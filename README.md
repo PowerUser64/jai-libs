@@ -1,54 +1,79 @@
 # Jai bindings
 
-Statically linked Jai bindings for six C and C++ libraries, built with [Jacket](https://github.com/matteopolak/jacket). Each one has a hand-written, idiomatic API over generated declarations, with tests and examples.
+Bindings that let [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)) programs use well-known C and C++ libraries as if they were native Jai modules. Add a folder to your import path, write `#import "sqlite"`, and you have a Jai-style API with the library linked statically into your program. They're built with [Jacket](https://github.com/matteopolak/jacket), an implementation of Jai.
 
-| Binding | Library | Provides | Archive |
+| Binding | Library | Use it for | Archive |
 |---|---|---|---|
 | [blake3](blake3/README.md) | BLAKE3 1.8.9 | Hashing, MACs, key derivation | In the repo |
-| [sqlite](sqlite/README.md) | SQLite 3.54.1 | SQL database, FTS5, user functions | In the repo |
+| [sqlite](sqlite/README.md) | SQLite 3.54.1 | SQL database, full-text search, user functions | In the repo |
 | [ffmpeg](ffmpeg/README.md) | FFmpeg 9.1 (LGPL build) | Decoding, encoding, muxing, scaling, resampling | In the repo |
-| [sherpa-onnx](sherpa-onnx/README.md) | sherpa-onnx 2.0.3 | Speech recognition, text to speech, VAD, keyword spotting | Fetch or build |
-| [llvm-faust](llvm-faust/README.md) | LLVM 23.1.3 for libfaust | IR building, object emission, JIT | Fetch or build |
-| [faust](faust/README.md) | Faust 2.95.5 | Compile and run Faust DSP from Jai | Fetch or build |
+| [sherpa-onnx](sherpa-onnx/README.md) | sherpa-onnx 2.0.3 | Speech recognition, text to speech, VAD, keyword spotting | Downloaded |
+| [llvm-faust](llvm-faust/README.md) | LLVM 23.1.3 for libfaust | Building IR, emitting objects, JIT compiling | Downloaded |
+| [faust](faust/README.md) | Faust 2.95.5 | Compiling and running Faust audio programs | Downloaded |
 
-## Using one
+## Quick start
 
 ```jai
 #import "Basic";
-#import "blake3";
+#import "sqlite";
 
 main :: () {
-    print("%\n", to_hex(hash("hello world")));
+    db := open(":memory:");
+    defer close(*db);
+    answer := query_value(db, int, "select 6 * 7");
+    print("%\n", answer);
 }
 ```
 
 ```sh
-jaic main.jai -import_dir path/to/jai-bindings/blake3 -exe main && ./main
+git clone https://github.com/PowerUser64/jai-bindings
+jaic main.jai -import_dir jai-bindings/sqlite -exe main && ./main
 ```
 
-## What you need
+To see everything working together:
 
-Jacket and a platform linker, the same things a Jai hello world needs: `cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio build tools on Windows. Jacket has no linker of its own, so this can't be avoided today. You don't need a compiler for the wrapped libraries, or any system package of them.
+```sh
+cd jai-bindings
+jaic build.jai -interp
+```
 
-The bigger archives are too large for git, so those bindings add one step: `jaic tools/fetch.jai -interp`. This uses only Jacket. **It can't work until the archives are published** (see Status). Until then, `jaic tools/build_libs.jai -interp` builds them, which does need a C and C++ compiler and the tools named in that binding's README.
+This provides every archive, runs each binding's tests and examples, then runs an [integration test](integration/all_bindings.jai) and a [demo](demo/demo.jai) in which all the libraries cooperate. The demo composes a tune with a JIT-compiled envelope and a Faust synthesizer, encodes it as a video, fingerprints the file and catalogs the result in a database.
+
+`jaic build.jai -interp -- <command> [binding...]` runs one part, where the command is `list`, `libs`, `test`, `examples`, `integration` or `demo`.
+
+## What every binding provides
+
+| Requirement | What it means here |
+|---|---|
+| **Nice to use** | A hand-written Jai API on top of the generated declarations, about as pleasant as the library's C++ API: `string` and slices, readable errors, `defer`-friendly cleanup, overloads, `for` loops over results. The raw C API stays available as `C`. |
+| **Statically linked** | The library and its dependencies end up inside your executable, with no shared library to ship. |
+| **Cross-platform** | Targets `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. See [Status](#status) for what's been proven. |
+| **Easy to start with** | One `-import_dir` and one `#import`. Archives too large for git take one extra command, which `build.jai` runs for you. |
+| **Examples and tests** | Runnable examples and tests that check real results against independently known values. |
+| **No system or compiler dependencies** | You don't need a compiler for the wrapped library, CMake, or any system package of it. |
+| **Build scripts in Jai** | Every script here is Jai, with a [generator](blake3/tools/generate.jai) and a [build script](blake3/tools/build_libs.jai) for each binding. |
+
+Each of these has a limit you should know about:
+
+- **A linker is still required.** Jacket doesn't include one, so even a Jai hello world needs `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio build tools on Windows.
+- **Executables still use the platform's standard libraries.** That's libc and libm, plus `libgcc_s` on Linux for the C++ bindings.
+- **Rebuilding archives is different.** Consumers never do this, but maintainers need a C/C++ compiler, and the ffmpeg, sherpa-onnx, llvm-faust and faust scripts call upstream's own tools from Jai: `configure` and `make`, CMake, `tar`.
 
 ## Status
 
-| Platform | State |
+<!-- CI-STATUS -->
+| Platform | Verified by |
 |---|---|
-| linux-x64 | Every binding's tests and examples ran, alone and combined, on Jacket release 0.44.0 and on a newer checkout |
-| linux-arm64 | Tests and examples ran under QEMU on archives cross-built with zig, except sherpa-onnx, where only recognition and text to speech ran. The combined program has not run |
-| macos-arm64, macos-x64, windows-x64 | **Compile-checked only.** These have never been linked or run. The archive scripts for these platforms have never run either, so expect first-run fixes |
+| linux-x64 | Every binding's tests and examples, the integration test and the demo, on Jacket 0.44.0 and on a newer source build |
+| linux-arm64 | Tests and examples under QEMU, except sherpa-onnx, where only recognition and text to speech ran |
+| macos-arm64, macos-x64, windows-x64 | Compile-checked only so far |
 
-**The GitHub workflows have never run.** Nothing here has been verified in CI yet.
+CI on GitHub Actions is being brought up across all five platforms.
+<!-- /CI-STATUS -->
 
-## Testing
+## Contributing a binding
 
-```sh
-jaic integration/run.jai -interp
-```
-
-This runs every binding's tests and examples, then [one program using all six together](integration/all_bindings.jai). sherpa-onnx's model tests skip themselves unless its models are downloaded.
+[MAKING_BINDINGS.md](MAKING_BINDINGS.md) walks through adding a library. [docs/JAI_BINDINGS_GUIDE.md](docs/JAI_BINDINGS_GUIDE.md) is the deeper reference. Claude Code picks up [the jai-bindings skill](.claude/skills/jai-bindings/SKILL.md) automatically when working in this repo.
 
 ## Publishing archives
 
@@ -62,8 +87,6 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 | sherpa-onnx | `sherpa-onnx` | `2.0.3` | `release` |
 | llvm-faust | `llvm-faust` | `23.1.3-1` | `release` |
 | faust | `faust` | `2.95.5` | `release` |
-
-`docs/JAI_BINDINGS_GUIDE.md` records what was learned about writing bindings with Jacket.
 
 ## Licenses
 

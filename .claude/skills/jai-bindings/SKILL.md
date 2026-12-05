@@ -1,0 +1,48 @@
+---
+name: jai-bindings
+description: Create, extend or debug statically linked Jai bindings to C or C++ libraries using the Jacket toolchain and this repository's layout. Use when asked to add a library to this repo, wrap a C API for Jai, run or fix Bindings_Generator, debug `#library` link errors or C++ runtime clashes, or make a binding pass CI on another platform.
+---
+
+# Jai bindings
+
+The full walkthrough is in `MAKING_BINDINGS.md`, with `docs/JAI_BINDINGS_GUIDE.md` as the deep reference. Read the walkthrough before starting a new binding. This file holds the decisions and failure modes that are easy to get wrong.
+
+## Start here
+
+1. Check the toolchain with `jacket --version`. A release has `native-libs`, which the generator and HTTP need. A build from a source checkout does not: it needs `JAIC_STDLIB=<checkout>/stdlib`, and can compile modules but not run generators or fetchers.
+2. Read the closest existing binding: `blake3` (small C), `sqlite` (rich C API), `ffmpeg` (upstream configure, huge headers), `sherpa-onnx` (C++ contained behind a C API), `llvm-faust`, `faust` (C++ library plus shim, merged with a dependency).
+3. Find the library's C API. If there's only C++, plan a small `extern "C"` shim. Do not point the generator at headers that include the STL: it never finishes.
+
+## Decisions already made
+
+- Prebuilt static archives, because Jacket can't compile C.
+- One merged archive per platform, because `#library` can't order dependent archives: unreferenced ones are dropped, and `link_always` ones link first.
+- `c.jai` generated and private (`C :: #import,file "c.jai"`), `link.jai` holding the `#library` lines, `module.jai` hand-written.
+- Generators run as programs (`jaic tools/generate.jai -interp`), because `#run` fails in 0.44.0.
+- Scripts are Jai, with `tools/build_common.jai`. Upstream's own configure or CMake may run only on the maintainer path.
+- Consumers need Jacket and a linker. Nothing else.
+
+## Always check
+
+- **Generated `c.jai`:** extern globals without `#elsewhere` read 0 with no error. Search for them after every generation.
+- **`filename` in generator options has a path:** a bare name can match a system library.
+- **`long` and `wchar_t`:** they change size on Windows, so a header using them needs per-platform handling.
+- **Fresh clone:** run `tools/build_libs.jai` from a clean `git clone`. Leftover files have hidden real bugs here.
+- **Both toolchains,** if the user works from a source checkout: stdlib signatures differ slightly.
+- **Combined link:** `jaic build.jai -interp -- integration`. Bundled libraries such as `dr_wav` or a C++ runtime are what clash.
+- **`git ls-files`** after building examples: their output must not be tracked.
+
+## Diagnosing link errors
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `undefined reference` to a dependency's symbol | Two archives, and one was dropped or linked first | Merge into one archive |
+| `__gxx_personality_v0`, `std::` undefined | Jacket adds no C++ runtime | Merge the runtime and localize it with `ld -r` plus `objcopy --keep-global-symbols`; on macOS use system `c++` |
+| `multiple definition of std::...` | Two bindings each embed a runtime | Localize each binding's runtime, or share one |
+| `no linker for ...` | No linker driver installed | The user needs `cc`, Xcode tools, or Visual Studio tools |
+| `foreign procedure ... is not available here` | `-interp` or `#run` calling a static library | Build natively |
+| `__isoc23_*` at the consumer | Archive built against a new glibc | Build on an old runner, or `zig cc -target ...gnu.2.28` |
+
+## Reporting honestly
+
+Say which platforms ran, which only compile-checked and which were not attempted, and never write "cross-platform" on the strength of `-check`. Only a CI run on that platform proves linking and ABI. Run tests rather than trusting a summary, and check whether tests were skipped: a passing run without models hides the inference tests. If a requirement can't be met, say so in the README and the final report.
