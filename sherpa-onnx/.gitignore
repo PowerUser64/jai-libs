@@ -1,0 +1,6 @@
+# Archives are far too big to commit; tools/fetch.jai or tools/build_libs.jai provide them.
+/sherpa-onnx/lib/
+# Downloaded by tools/fetch_model.jai.
+/models/
+# Anything the examples are told to write here
+/*.wav

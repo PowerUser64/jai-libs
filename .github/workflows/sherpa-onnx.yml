@@ -1,0 +1,11 @@
+name: sherpa-onnx
+on:
+  push:
+    paths: ["sherpa-onnx/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_binding.yml"]
+  pull_request:
+    paths: ["sherpa-onnx/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_binding.yml"]
+  workflow_dispatch:
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: sherpa-onnx, timeout: 90}
