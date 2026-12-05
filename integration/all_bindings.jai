@@ -1,0 +1,176 @@
+// Final integration test: every binding in one program, on one link line, working together.
+// A clash between the bindings' symbols or C++ runtimes shows up here as a link failure or a crash.
+//
+// Run with integration/run.jai, or by hand from the repo root:
+//   jaic integration/all_bindings.jai -import_dir blake3 -import_dir sqlite -import_dir llvm-faust \
+//        -import_dir sherpa-onnx -import_dir ffmpeg -import_dir faust -exe integration/all_bindings.bin
+#import "Basic";
+#import "File";
+#import "Math";
+#import "String";
+Blake3 :: #import "blake3";
+Sqlite :: #import "sqlite";
+Llvm   :: #import "llvm-faust";
+Sherpa :: #import "sherpa-onnx";
+Faust  :: #import "faust";
+#import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
+#load "../ffmpeg/examples/sample.jai";
+
+failures := 0;
+
+check :: (ok: bool, what: string, loc := #caller_location) {
+    print("%  %\n", ifx ok then "ok  " else "FAIL", what);
+    if !ok failures += 1;
+}
+
+// BLAKE3 against the official vector for empty input.
+test_blake3 :: () {
+    check(Blake3.to_hex(Blake3.hash("")) == "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262", "blake3: official empty-input vector");
+}
+
+// SQLite computes, and stores a BLAKE3 digest as a blob that it returns intact.
+test_sqlite :: () {
+    db, err := Sqlite.open(":memory:");
+    check(err.code == 0, "sqlite: open");
+    defer Sqlite.close(*db);
+    Sqlite.exec(db, "create table t(name text, digest blob)");
+    digest := Blake3.hash("stored");
+    view: [] u8 = digest;
+    Sqlite.exec(db, "insert into t values (?, ?)", "stored", view);
+    q := Sqlite.prepare(db, "select length(digest), hex(digest) from t where name = 'stored'");
+    defer Sqlite.finalize(*q);
+    has_row := Sqlite.step(q);
+    check(has_row, "sqlite: row returned");
+    check(Sqlite.column(q, 0, int) == 32, "sqlite: blob length");
+    check(Sqlite.column(q, 1, string) == to_upper_copy(Blake3.to_hex(digest)), "sqlite: blob matches the digest");
+}
+
+// LLVM builds and JIT-compiles a function, whose answer goes through the other bindings.
+Add :: #type (a: s32, b: s32) -> s32 #c_call;
+
+test_llvm :: () {
+    jit, jit_error := Llvm.jit_create();
+    check(!jit_error, "llvm: create JIT");
+    defer Llvm.dispose(*jit);
+    ctx := jit.llvm_context;
+    m := Llvm.module_create(ctx, "integration");
+    defer Llvm.dispose(m);
+    b := Llvm.builder_create(ctx);
+    defer Llvm.dispose(b);
+    i32 := Llvm.int_type(ctx, 32);
+    add := Llvm.add_function(m, "add", Llvm.function_type(i32, .[i32, i32]));
+    Llvm.position_at_end(b, Llvm.append_block(ctx, add, "entry"));
+    Llvm.build_ret(b, Llvm.build_add(b, Llvm.function_param(add, 0), Llvm.function_param(add, 1), "sum"));
+    check(!Llvm.verify_module(m), "llvm: module verifies");
+    add_error := Llvm.jit_add_module(*jit, *m);
+    check(!add_error, "llvm: JIT accepts module");
+    fn, lookup_error := Llvm.jit_lookup(*jit, "add", Add);
+    check(!lookup_error, "llvm: lookup");
+    check(fn(40, 2) == 42, "llvm: JIT-compiled add(40, 2) == 42");
+}
+
+// sherpa-onnx's WAV code round-trips a known sine wave. No model is needed.
+test_sherpa :: () {
+    print("      sherpa-onnx % with onnxruntime %\n", Sherpa.sherpa_version(), Sherpa.onnxruntime_version());
+    N :: 1600;
+    samples: [N] float32;
+    for * samples it.* = cast(float32) (0.5 * sin(TAU64 * 440.0 * it_index / 16000.0));
+    view: [] float32 = samples;
+    encoded := Sherpa.write_wave_to_memory(view, 16000);
+    check(encoded.count > N, "sherpa: wave encoded");
+    wave, error := Sherpa.read_wave_from_memory(encoded);
+    check(!error, "sherpa: wave decoded");
+    defer Sherpa.close(*wave);
+    check(wave.samples.count == N && wave.sample_rate == 16000, "sherpa: wave shape");
+    largest: float32;
+    for wave.samples largest = max(largest, abs(it - samples[it_index]));
+    check(largest < 0.001, "sherpa: samples within 16-bit rounding");
+}
+
+// FFmpeg encodes a clip and decodes it again. The decoded pixels and file are hashed by BLAKE3 and logged in SQLite.
+test_ffmpeg :: () {
+    set_ffmpeg_log_level(.ERROR);
+    path := "integration/.clip.mp4";
+    write_error := write_sample_clip(path);
+    check(write_error.code == 0, "ffmpeg: encoded a clip");
+    defer file_delete(path);
+    media, open_error := open_media(path);
+    check(open_error.code == 0, "ffmpeg: reopened the clip");
+    defer close_media(*media);
+    count := 0;
+    h: Blake3.Hasher;
+    Blake3.init(*h);
+    for frame: video_frames(*media) {
+        plane := plane_row(video_plane(frame, 0), 0);
+        Blake3.update(*h, plane);
+        count += 1;
+    }
+    check(count == 50, tprint("ffmpeg: decoded % video frames, expected 2 s at 25 fps", count));
+
+    db := Sqlite.open(":memory:");
+    defer Sqlite.close(*db);
+    Sqlite.exec(db, "create table clips(frames int, digest text)");
+    Sqlite.exec(db, "insert into clips values (?, ?)", count, Blake3.to_hex(Blake3.finalize(*h)));
+    q := Sqlite.prepare(db, "select frames, length(digest) from clips");
+    defer Sqlite.finalize(*q);
+    has_row := Sqlite.step(q);
+    check(has_row && Sqlite.column(q, 0, int) == count && Sqlite.column(q, 1, int) == 64, "ffmpeg: results stored in sqlite");
+}
+
+// Faust compiles DSP through its own LLVM, with its embedded standard library, in the same process as the JIT above.
+// Its output then travels: Faust -> sherpa-onnx writes a WAV -> FFmpeg decodes it -> BLAKE3 hashes the samples.
+test_faust :: () {
+    print("      libfaust %\n", Faust.version());
+    gain, gain_error := Faust.compile_dsp("process = _ * 0.5;");
+    check(!gain_error, "faust: compile a gain");
+    defer Faust.destroy(*gain);
+    input := float32.[1, 2, 3, 4];
+    output: [4] float32;
+    Faust.compute(*gain, .[input], .[output]);
+    check(output[0] == 0.5 && output[3] == 2, "faust: gain applied to known input");
+
+    osc, osc_error := Faust.compile_dsp("import(\"stdfaust.lib\"); process = os.osc(440);");
+    check(!osc_error, tprint("faust: stdfaust.lib usable without an install %", osc_error));
+    defer Faust.destroy(*osc);
+    RATE :: 48000;
+    samples := NewArray(RATE, float32);
+    defer array_free(samples);
+    no_inputs: [] [] float32;
+    outputs: [1] [] float32;
+    outputs[0] = samples;
+    Faust.compute(*osc, no_inputs, outputs);
+    peak: float32;
+    crossings := 0;
+    for samples {
+        peak = max(peak, abs(it));
+        if it_index && (samples[it_index - 1] < 0) != (it < 0) crossings += 1;
+    }
+    check(peak > 0.99 && peak <= 1.001, "faust: oscillator peak near 1");
+    check(abs(crossings - 880) <= 2, tprint("faust: one second at 440 Hz has about 880 zero crossings (%)", crossings));
+
+    path := "integration/.tone.wav";
+    check(Sherpa.write_wave(path, samples, RATE), "sherpa: wrote Faust's output as WAV");
+    defer file_delete(path);
+    set_ffmpeg_log_level(.ERROR);
+    media, open_error := open_media(path);
+    check(open_error.code == 0, "ffmpeg: opened that WAV");
+    defer close_media(*media);
+    decoded := 0;
+    for frame: audio_frames(*media) decoded += frame.nb_samples;
+    check(decoded == RATE, tprint("ffmpeg: decoded % samples, expected %", decoded, RATE));
+    sample_bytes: [] u8;
+    sample_bytes.data = cast(*u8) samples.data;
+    sample_bytes.count = samples.count * size_of(float32);
+    print("      tone digest %\n", Blake3.to_hex(Blake3.hash(sample_bytes)));
+}
+
+main :: () {
+    test_blake3();
+    test_sqlite();
+    test_llvm();
+    test_sherpa();
+    test_ffmpeg();
+    test_faust();
+    if failures { print("% FAILED\n", failures); exit(1); }
+    print("all bindings passed in one program\n");
+}

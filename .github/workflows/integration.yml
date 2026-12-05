@@ -1,0 +1,45 @@
+# All six bindings in one program, on every platform. Archives come from the same caches and scripts as each binding's
+# own workflow, so this is slow only when nothing is cached yet.
+name: integration
+on:
+  push:
+    branches: [trunk]
+  workflow_dispatch:
+jobs:
+  all:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04,     plat: linux-x64}
+          - {os: ubuntu-22.04-arm, plat: linux-arm64}
+          - {os: macos-15,         plat: macos-arm64}
+          - {os: macos-15-intel,   plat: macos-x64}
+          - {os: windows-2025,     plat: windows-x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: matteopolak/setup-jacket@v1
+        with: {version: 0.44.0}
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Install FFmpeg's build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y nasm make
+      - name: Install FFmpeg's build tools (Intel Mac)
+        if: matrix.plat == 'macos-x64'
+        run: brew install nasm
+      - name: Install FFmpeg's build tools (Windows)
+        if: runner.os == 'Windows'
+        run: C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils mingw-w64-x86_64-nasm
+      - name: Provide every archive
+        run: |
+          for lib in blake3 sqlite ffmpeg sherpa-onnx llvm-faust faust; do
+            (cd "$lib" && jaic tools/build_libs.jai -interp)
+          done
+      - name: Run everything
+        run: jaic integration/run.jai -interp

@@ -1,0 +1,11 @@
+name: faust
+on:
+  push:
+    paths: ["faust/**", "llvm-faust/tools/**", "tools/**", ".github/workflows/faust.yml", ".github/workflows/_binding.yml"]
+  pull_request:
+    paths: ["faust/**", "llvm-faust/tools/**", "tools/**", ".github/workflows/faust.yml", ".github/workflows/_binding.yml"]
+  workflow_dispatch:
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: faust, examples: hello sine_wav params, timeout: 150}

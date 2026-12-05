@@ -10,6 +10,8 @@ For engineers and agents writing `jai-bindings/$LIBRARY` (blake3, sqlite, sherpa
 | **[docs]** | Read in jacket's docs or source. Not run. |
 | **[inferred]** | My reasoning from the above. Treat as a hypothesis to test. |
 
+**Paths.** `/projects/jai-bindings/.scratch/` was the author's local scratch space and isn't in this repository, so the example code it refers to won't exist on your machine. The finished bindings beside this file are the working examples to read instead.
+
 **What has not been run.** Nothing here ran on macOS or Windows, or on a real GitHub Actions runner. Those parts are [docs] or [inferred], and CI is the first place they will be tested. A Windows cross-link under wine was attempted but not run: fetching the third-party llvm-mingw toolchain was blocked by this environment's permission layer.
 
 ---
