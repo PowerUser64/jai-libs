@@ -1,0 +1,11 @@
+name: llvm-faust
+on:
+  push:
+    paths: ["llvm-faust/**", "tools/**", ".github/workflows/llvm-faust.yml", ".github/workflows/_binding.yml"]
+  pull_request:
+    paths: ["llvm-faust/**", "tools/**", ".github/workflows/llvm-faust.yml", ".github/workflows/_binding.yml"]
+  workflow_dispatch:
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: llvm-faust, examples: hello loop emit_object}
