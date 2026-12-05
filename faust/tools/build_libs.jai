@@ -145,7 +145,8 @@ option :: (prefix: string, fallback: string) -> string {
 
 absolute :: (path: string) -> string {
     if begins_with(path, "/") || (path.count > 1 && path[1] == #char ":") return path;
-    return copy_string(get_absolute_path(path));
+    // get_absolute_path is empty for a path that doesn't exist yet, such as .build on a clean checkout.
+    return tprint("%/%", get_working_directory(), path);
 }
 
 verify_sha256 :: (path: string, want: string) {
