@@ -1,0 +1,62 @@
+# What someone using these bindings experiences: published archives only, and nothing that could compile C or C++.
+# Build tools are made unavailable first, so a missing archive fails here rather than being quietly rebuilt. The linker
+# stays, since jaic needs it even for hello world. Runs on current runners: the published archives are built on older
+# ones, and Jacket itself isn't patched here.
+name: consumer
+on:
+  push:
+    branches: [trunk]
+    paths: ["*/tools/prebuilts.sha256", "*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  consumer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04,     plat: linux-x64,   shell: bash}
+          - {os: ubuntu-24.04-arm, plat: linux-arm64, shell: bash}
+          - {os: macos-15,         plat: macos-arm64, shell: bash}
+          - {os: macos-15-intel,   plat: macos-x64,   shell: bash}
+          - {os: windows-2025,     plat: windows-x64, shell: pwsh}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Make build tools unavailable (Linux and macOS)
+        if: runner.os != 'Windows'
+        run: |
+          stubs="$RUNNER_TEMP/no-build-tools"
+          mkdir -p "$stubs"
+          for tool in nasm cmake ninja make gcc g++ c++ clang clang++ ar tar xz objcopy nm libtool zig; do
+            printf '#!/bin/sh\necho "$0 must not be needed by a consumer" >&2\nexit 127\n' > "$stubs/$tool"
+            chmod +x "$stubs/$tool"
+          done
+          # cc is the linker driver on Linux. It may link, not compile.
+          real_cc="$(command -v cc)"
+          printf '#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = "-c" ]; then echo "cc -c must not be needed by a consumer" >&2; exit 127; fi\ndone\nexec "%s" "$@"\n' "$real_cc" > "$stubs/cc"
+          chmod +x "$stubs/cc"
+          echo "$stubs" >> "$GITHUB_PATH"
+      - name: Make build tools unavailable (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          $tools = 'cl','ml64','lib','nmake','cmake','ninja','nasm','make','gcc','g++','clang','clang++','clang-cl','ar','zig'
+          Get-Command $tools -All -ErrorAction SilentlyContinue | Where-Object CommandType -eq Application | ForEach-Object { Remove-Item -Force $_.Source }
+          $left = Get-Command $tools -All -ErrorAction SilentlyContinue | Where-Object CommandType -eq Application
+          if ($left) { $left | Format-List Source; exit 1 }
+          Get-Command link
+      - name: Get the archives
+        run: jaic build.jai -interp -- libs prebuilt-only
+      - name: Build and run the examples
+        run: jaic build.jai -interp -- examples
+      - name: Build and run the program using every binding
+        run: jaic build.jai -interp -- integration
+      - name: Build and run the demo
+        run: jaic build.jai -interp -- demo

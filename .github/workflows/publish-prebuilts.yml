@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: write
+  actions: write  # to start the consumer check once archives are out
 
 jobs:
   build:
@@ -103,7 +104,9 @@ jobs:
           fi
           git diff --cached --quiet || git commit -m "Publish $LIB $VERSION prebuilts"
           for attempt in 1 2 3; do
-            git pull --rebase && git push && exit 0
+            git pull --rebase && git push && break
+            [ "$attempt" != 3 ] || exit 1
             sleep 15
           done
-          exit 1
+          # Pushes made with this workflow's token start nothing by themselves.
+          gh workflow run consumer.yml --ref "${{ github.ref_name }}"

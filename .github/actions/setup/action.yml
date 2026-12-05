@@ -16,6 +16,7 @@ runs:
       shell: bash
       run: |
         cd "${{ steps.jacket.outputs.path }}"
+        ldd --version | head -1 | grep -qE ' 2\.(39|[4-9][0-9])' && exit 0
         python3 "$GITHUB_ACTION_PATH/weaken_glibc.py" jaic jacket
     - if: runner.os == 'Windows'
       uses: ilammy/msvc-dev-cmd@v1
