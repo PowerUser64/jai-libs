@@ -21,6 +21,12 @@ host_platform :: () -> string {
     else { #assert(false, "unsupported host"); return ""; }
 }
 
+// True when the script was run with `-- force`.
+wants_force :: () -> bool {
+    for get_command_line_arguments() if it == "force" return true;
+    return false;
+}
+
 // Fails the whole script with a message.
 die :: (format: string, args: ..Any) {
     print("error: ");
@@ -136,6 +142,35 @@ fetch_and_unpack :: (url: string, sha256: string, cache_file: string, dest: stri
         write_entire_file(path, entry.bytes.data, entry.bytes.count);
         free_archive(*entry);
     }
+}
+
+// ---- Prebuilt archives too big to commit ------------------------------------------------------------------------
+
+// Where published archives live. Pass `-- base=<url>` to a fetch script to use a mirror.
+PREBUILT_BASE :: "https://github.com/PowerUser64/jai-bindings/releases/download";
+
+// Installs `<lib>-<platform>.tar.gz` from release tag `<lib>-<version>` into `dest`, if `marker` is not there yet.
+// `sums_file` lists `<sha256>  <asset name>` lines; every download is checked against it. A platform without a
+// line has not been published, and the error says what to do.
+fetch_prebuilt :: (lib: string, version: string, sums_file: string, marker: string, dest: string) {
+    if file_exists(marker) { print("% is already installed\n", marker); return; }
+    asset := tprint("%-%.tar.gz", lib, host_platform());
+    sums, read_ok := read_entire_file(sums_file);
+    want := "";
+    if read_ok for line: split(sums, "\n") {
+        fields := split(line, "  ");
+        if fields.count == 2 && trim(fields[1]) == asset want = trim(fields[0]);
+    }
+    if !want die("no published archive for %: % has no entry for %. Build it instead: jaic tools/build_libs.jai -interp", host_platform(), sums_file, asset);
+    base := PREBUILT_BASE;
+    for get_command_line_arguments() if begins_with(it, "base=") base = slice(it, 5, it.count - 5);
+    url := tprint("%/%-%/%", base, lib, version, asset);
+    make_directory_if_it_does_not_exist(dest, recursive = true);
+    cache := tprint("%/.%", dest, asset);
+    fetch_and_unpack(url, want, cache, dest);
+    file_delete(cache);
+    if !file_exists(marker) die("% did not contain %", asset, marker);
+    print("installed %\n", marker);
 }
 
 // ---- Compiling -----------------------------------------------------------------------------------------------

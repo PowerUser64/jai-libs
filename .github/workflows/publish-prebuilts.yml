@@ -1,0 +1,82 @@
+# Run by hand. Builds one binding's archive on every platform, then either commits it (small libraries) or uploads
+# it to a release and commits the checksums (large ones).
+name: publish-prebuilts
+on:
+  workflow_dispatch:
+    inputs:
+      lib: {description: Binding folder, type: string, required: true}
+      version: {description: "Library version; the release tag is <lib>-<version>", type: string, required: true}
+      mode:
+        description: commit stores archives in the repo, release uploads them
+        type: choice
+        options: [commit, release]
+        default: commit
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - {os: ubuntu-22.04,     plat: linux-x64}
+          - {os: ubuntu-22.04-arm, plat: linux-arm64}
+          - {os: macos-15,         plat: macos-arm64}
+          - {os: macos-15-intel,   plat: macos-x64}
+          - {os: windows-2025,     plat: windows-x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.lib }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: matteopolak/setup-jacket@v1
+        with: {version: 0.44.0}
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - run: jaic tools/build_libs.jai -interp -- force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.lib }}-${{ matrix.plat }}
+          path: ${{ inputs.lib }}/${{ inputs.lib }}/lib/${{ matrix.plat }}
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LIB: ${{ inputs.lib }}
+      VERSION: ${{ inputs.version }}
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: artifacts}
+      - name: Publish
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$MODE" = commit ]; then
+            for plat in linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64; do
+              mkdir -p "$LIB/$LIB/lib/$plat"
+              cp -R "artifacts/$LIB-$plat/." "$LIB/$LIB/lib/$plat/"
+            done
+            git add -f "$LIB/$LIB/lib"
+          else
+            tag="$LIB-$VERSION"
+            mkdir assets
+            for plat in linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64; do
+              (cd "artifacts/$LIB-$plat" && tar czf "$GITHUB_WORKSPACE/assets/$LIB-$plat.tar.gz" .)
+            done
+            gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag prebuilt archives" --notes "Prebuilt static archives for the $LIB binding."
+            gh release upload "$tag" assets/* --clobber
+            (cd assets && sha256sum *.tar.gz) > "$LIB/tools/prebuilts.sha256"
+            git add "$LIB/tools/prebuilts.sha256"
+          fi
+          git diff --cached --quiet || git commit -m "Publish $LIB $VERSION prebuilts"
+          git push

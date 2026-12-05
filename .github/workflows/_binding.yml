@@ -1,0 +1,48 @@
+# Tests one binding on every platform. Each <lib>.yml calls this with its folder name. A platform whose archive
+# isn't committed or published yet gets one built here first, so a clean checkout is always testable.
+name: binding
+on:
+  workflow_call:
+    inputs:
+      lib: {type: string, required: true}
+      examples: {description: Space-separated examples to build and run, type: string, default: hello}
+      timeout: {type: number, default: 60}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04,     plat: linux-x64}
+          - {os: ubuntu-22.04-arm, plat: linux-arm64}
+          - {os: macos-15,         plat: macos-arm64}
+          - {os: macos-15-intel,   plat: macos-x64}
+          - {os: windows-2025,     plat: windows-x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ inputs.timeout }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.lib }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: matteopolak/setup-jacket@v1
+        with: {version: 0.44.0}
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Restore built archives
+        uses: actions/cache@v4
+        with:
+          path: ${{ inputs.lib }}/${{ inputs.lib }}/lib/${{ matrix.plat }}
+          key: ${{ inputs.lib }}-${{ matrix.plat }}-${{ hashFiles(format('{0}/tools/**', inputs.lib), 'tools/**') }}
+      - name: Provide the archive
+        run: jaic tools/build_libs.jai -interp
+      - name: Run the examples
+        run: |
+          for example in ${{ inputs.examples }}; do
+            jaic "examples/$example.jai" -import_dir . -exe "examples/$example.bin"
+            "./examples/$example.bin"
+          done
+      - name: Run the tests
+        run: jacket test

@@ -1,5 +1,6 @@
 // Builds the prebuilt archive for the host and writes it to blake3/lib/<platform>/. Maintainers and CI only:
-//   jaic tools/build_libs.jai -interp
+//   jaic tools/build_libs.jai -interp            does nothing if the archive exists
+//   jaic tools/build_libs.jai -interp -- force   rebuilds
 // Needs a C compiler on PATH (cc, or cl + ml64 + lib from a Visual Studio prompt on Windows).
 #load "../../tools/build_common.jai";
 
@@ -10,6 +11,10 @@ SHA256  :: "ec0a7958a1b3cff84a1b70bde9e013c89a52ad0985c0c50471cd2d9255e402dc";
 main :: () {
     root := tprint("%..", #filepath);
     set_working_directory(root);
+    #if OS == .WINDOWS name := "blake3.lib"; else name := "libblake3.a";
+    output := tprint("blake3/lib/%/%", host_platform(), name);
+    if file_exists(output) && !wants_force() { print("% exists, nothing to do\n", output); return; }
+
     work := ".build";
     fetch_and_unpack(URL, SHA256, tprint("%/blake3-%.zip", work, VERSION), work);
     c := tprint("%/BLAKE3-%/c", work, VERSION);
@@ -28,8 +33,6 @@ main :: () {
     }
     objects := compile_c(sources, tprint("%/obj", work), flags);
 
-    #if OS == .WINDOWS name := "blake3.lib"; else name := "libblake3.a";
-    output := tprint("blake3/lib/%/%", host_platform(), name);
     archive_objects(objects, output);
 
     make_directory_if_it_does_not_exist("vendor/include", recursive = true);
