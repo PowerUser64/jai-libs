@@ -7,7 +7,7 @@ on:
   workflow_call:
     inputs:
       lib: {type: string, required: true}
-      depends_on: {description: Other files that decide the archive's contents, as a hashFiles pattern, type: string, default: 'tools/build_common.jai'}
+      depends_on: {description: "hashFiles pattern for other files deciding the archive's contents", type: string, default: tools/build_common.jai}
       timeout: {type: number, default: 90}
 
 jobs:

@@ -12,4 +12,4 @@ concurrency:
 jobs:
   binding:
     uses: ./.github/workflows/_binding.yml
-    with: {lib: faust, timeout: 150, depends_on: llvm-faust/tools/**}
+    with: {lib: faust, timeout: 150, depends_on: "llvm-faust/tools/**"}
