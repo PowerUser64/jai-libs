@@ -13,3 +13,5 @@ target/
 !/*/examples/*.md
 !/*/examples/*/
 # Large prebuilts are fetched from GitHub releases, not committed; a binding opts in below.
+# Built test programs
+*.bin

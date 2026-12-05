@@ -1,0 +1,58 @@
+# Tests the ffmpeg binding on every platform. This has its own job, not _binding.yml, because building the archive
+# needs tools the shared workflow does not install. A platform without a committed archive builds one
+# here; the cache keeps later runs fast. publish-prebuilts.yml has the same install steps.
+name: ffmpeg
+on:
+  push:
+    paths: ["ffmpeg/**", "tools/**", ".github/workflows/ffmpeg.yml"]
+  pull_request:
+    paths: ["ffmpeg/**", "tools/**", ".github/workflows/ffmpeg.yml"]
+  workflow_dispatch:
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04,     plat: linux-x64}
+          - {os: ubuntu-22.04-arm, plat: linux-arm64}
+          - {os: macos-15,         plat: macos-arm64}
+          - {os: macos-15-intel,   plat: macos-x64}
+          - {os: windows-2025,     plat: windows-x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+        working-directory: ffmpeg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: matteopolak/setup-jacket@v1
+        with: {version: 0.44.0}
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Restore built archives
+        id: archive
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg/ffmpeg/lib/${{ matrix.plat }}
+          key: ffmpeg-${{ matrix.plat }}-${{ hashFiles('ffmpeg/tools/**', 'tools/**') }}
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux' && steps.archive.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y nasm make
+      - name: Install build tools (macOS x64)
+        if: matrix.plat == 'macos-x64' && steps.archive.outputs.cache-hit != 'true'
+        run: brew install nasm
+      - name: Install build tools (Windows)
+        if: runner.os == 'Windows' && steps.archive.outputs.cache-hit != 'true'
+        run: C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils mingw-w64-x86_64-nasm
+      - name: Provide the archive
+        run: jaic tools/build_libs.jai -interp
+      - name: Run the examples
+        run: |
+          for example in hello generate probe decode_raw transcode; do
+            jaic "examples/$example.jai" -import_dir . -exe "examples/$example.bin"
+            "./examples/$example.bin"
+          done
+      - name: Run the tests
+        run: jacket test

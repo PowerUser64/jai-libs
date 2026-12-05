@@ -39,6 +39,15 @@ jobs:
         with: {version: 0.44.0}
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
+      - name: Install FFmpeg's build tools (Linux)
+        if: inputs.lib == 'ffmpeg' && runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y nasm make
+      - name: Install FFmpeg's build tools (Intel Mac)
+        if: inputs.lib == 'ffmpeg' && matrix.plat == 'macos-x64'
+        run: brew install nasm
+      - name: Install FFmpeg's build tools (Windows)
+        if: inputs.lib == 'ffmpeg' && runner.os == 'Windows'
+        run: C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils mingw-w64-x86_64-nasm
       - run: jaic tools/build_libs.jai -interp -- force
       - uses: actions/upload-artifact@v4
         with:
