@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       lib: {description: Binding folder, type: string, required: true}
+      module: {description: Module folder if it differs from lib, type: string, default: ''}
       version: {description: "Library version; the release tag is <lib>-<version>", type: string, required: true}
       mode:
         description: commit stores archives in the repo, release uploads them
@@ -42,7 +43,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.lib }}-${{ matrix.plat }}
-          path: ${{ inputs.lib }}/${{ inputs.lib }}/lib/${{ matrix.plat }}
+          path: ${{ inputs.lib }}/${{ inputs.module || inputs.lib }}/lib/${{ matrix.plat }}
           if-no-files-found: error
 
   publish:
@@ -51,6 +52,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       LIB: ${{ inputs.lib }}
+      MODULE: ${{ inputs.module || inputs.lib }}
       VERSION: ${{ inputs.version }}
       MODE: ${{ inputs.mode }}
     steps:
@@ -63,10 +65,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ "$MODE" = commit ]; then
             for plat in linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64; do
-              mkdir -p "$LIB/$LIB/lib/$plat"
-              cp -R "artifacts/$LIB-$plat/." "$LIB/$LIB/lib/$plat/"
+              mkdir -p "$LIB/$MODULE/lib/$plat"
+              cp -R "artifacts/$LIB-$plat/." "$LIB/$MODULE/lib/$plat/"
             done
-            git add -f "$LIB/$LIB/lib"
+            git add -f "$LIB/$MODULE/lib"
           else
             tag="$LIB-$VERSION"
             mkdir assets

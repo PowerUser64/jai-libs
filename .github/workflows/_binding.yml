@@ -5,6 +5,7 @@ on:
   workflow_call:
     inputs:
       lib: {type: string, required: true}
+      module: {description: Module folder inside the binding if it differs from lib, type: string, default: ''}
       examples: {description: Space-separated examples to build and run, type: string, default: hello}
       timeout: {type: number, default: 60}
 
@@ -34,7 +35,7 @@ jobs:
       - name: Restore built archives
         uses: actions/cache@v4
         with:
-          path: ${{ inputs.lib }}/${{ inputs.lib }}/lib/${{ matrix.plat }}
+          path: ${{ inputs.lib }}/${{ inputs.module || inputs.lib }}/lib/${{ matrix.plat }}
           key: ${{ inputs.lib }}-${{ matrix.plat }}-${{ hashFiles(format('{0}/tools/**', inputs.lib), 'tools/**') }}
       - name: Provide the archive
         run: jaic tools/build_libs.jai -interp

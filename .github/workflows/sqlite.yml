@@ -1,0 +1,11 @@
+name: sqlite
+on:
+  push:
+    paths: ["sqlite/**", "tools/**", ".github/workflows/sqlite.yml", ".github/workflows/_binding.yml"]
+  pull_request:
+    paths: ["sqlite/**", "tools/**", ".github/workflows/sqlite.yml", ".github/workflows/_binding.yml"]
+  workflow_dispatch:
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: sqlite, examples: hello notes}
