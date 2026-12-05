@@ -13,7 +13,7 @@
 //     all          all of the above, in order (the default)
 //
 // Name bindings to limit `libs`, `test` and `examples`, such as `-- test sqlite faust`. With `force`, `libs` rebuilds
-// from source even when an archive exists. Building from source needs a C/C++ compiler and the tools each binding's
+// from source even when an archive exists. With `prebuilt-only`, `libs` fails rather than building anything. Building from source needs a C/C++ compiler and the tools each binding's
 // README lists; everything else needs only Jacket and a linker.
 #import "Basic";
 #import "File";
@@ -75,7 +75,7 @@ has_published_archive :: (b: Binding) -> bool {
     return ok && contains(sums, tprint("%-%.tar.gz", b.name, HOST));
 }
 
-provide_archive :: (b: Binding, force: bool) -> bool {
+provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
     if force return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.name);
     if file_exists(archive_path(b)) {
         print("ok    % archive present\n", b.name);
@@ -88,7 +88,12 @@ provide_archive :: (b: Binding, force: bool) -> bool {
         if step(tprint("% fetcher builds", b.name), "jaic", "tools/fetch.jai", "-exe", fetcher, cwd = b.name) {
             if step(tprint("% archive downloaded", b.name), tprint("%/%/%", root, b.name, fetcher), cwd = b.name) return true;
         }
-        print("falling back to building % from source\n", b.name);
+        if !prebuilt_only print("falling back to building % from source\n", b.name);
+    }
+    if prebuilt_only {
+        print("FAIL  % has no usable published archive for %\n", b.name, HOST);
+        array_add(*failed, tprint("% archive", b.name));
+        return false;
     }
     return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", cwd = b.name);
 }
@@ -130,11 +135,13 @@ main :: () {
 
     command := "all";
     force := false;
+    prebuilt_only := false;
     chosen: [..] Binding;
     args := get_command_line_arguments();
     for arg, index: args {
         if index == 0 continue;
         if arg == "force" { force = true; continue; }
+        if arg == "prebuilt-only" { prebuilt_only = true; continue; }
         found := false;
         for BINDINGS if it.name == arg { array_add(*chosen, it); found = true; }
         if found continue;
@@ -151,7 +158,7 @@ main :: () {
     }
     if wants(command, "libs") {
         print("\n== archives for % ==\n", HOST);
-        for chosen provide_archive(it, force);
+        for chosen provide_archive(it, force, prebuilt_only);
     }
     if wants(command, "test") {
         print("\n== tests ==\n");

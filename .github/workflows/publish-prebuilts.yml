@@ -1,11 +1,13 @@
-# Run by hand. Builds one binding's archive on every platform, then either commits it (small libraries) or uploads
-# it to a release and commits the checksums (large ones).
+# Run by hand. Builds one binding's archive on every platform and runs its tests and examples against that archive, then
+# either commits it (small libraries) or uploads it to a release and commits the checksums (large ones). Nothing is
+# published unless every platform passes.
+#
+# Linux builds on the oldest runners there are, which sets the glibc floor. Windows steps use pwsh: see _binding.yml.
 name: publish-prebuilts
 on:
   workflow_dispatch:
     inputs:
       lib: {description: Binding folder, type: string, required: true}
-      module: {description: Module folder if it differs from lib, type: string, default: ''}
       version: {description: "Library version; the release tag is <lib>-<version>", type: string, required: true}
       mode:
         description: commit stores archives in the repo, release uploads them
@@ -19,41 +21,43 @@ permissions:
 jobs:
   build:
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-22.04,     plat: linux-x64}
-          - {os: ubuntu-22.04-arm, plat: linux-arm64}
-          - {os: macos-15,         plat: macos-arm64}
-          - {os: macos-15-intel,   plat: macos-x64}
-          - {os: windows-2025,     plat: windows-x64}
+          - {os: ubuntu-22.04,     plat: linux-x64,   shell: bash}
+          - {os: ubuntu-22.04-arm, plat: linux-arm64, shell: bash}
+          - {os: macos-15,         plat: macos-arm64, shell: bash}
+          - {os: macos-15-intel,   plat: macos-x64,   shell: bash}
+          - {os: windows-2025,     plat: windows-x64, shell: pwsh}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     defaults:
       run:
-        shell: bash
-        working-directory: ${{ inputs.lib }}
+        shell: ${{ matrix.shell }}
     steps:
       - uses: actions/checkout@v4
-      - uses: matteopolak/setup-jacket@v1
-        with: {version: 0.44.0}
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-      - name: Install FFmpeg's build tools (Linux)
-        if: inputs.lib == 'ffmpeg' && runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y nasm make
-      - name: Install FFmpeg's build tools (Intel Mac)
-        if: inputs.lib == 'ffmpeg' && matrix.plat == 'macos-x64'
-        run: brew install nasm
-      - name: Install FFmpeg's build tools (Windows)
-        if: inputs.lib == 'ffmpeg' && runner.os == 'Windows'
-        run: C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils mingw-w64-x86_64-nasm
-      - run: jaic tools/build_libs.jai -interp -- force
+      - uses: ./.github/actions/setup
+        with:
+          ffmpeg-tools: ${{ inputs.lib == 'ffmpeg' }}
+      - name: Build the archive
+        working-directory: ${{ inputs.lib }}
+        run: jaic tools/build_libs.jai -interp -- force
+      - name: Show which glibc symbols the archive needs
+        if: runner.os == 'Linux'
+        run: |
+          nm -u "${{ inputs.lib }}/${{ inputs.lib }}/lib/${{ matrix.plat }}"/*.a | grep -E '__isoc2|__isoc99|@GLIBC' | sort -u | head -40 || true
+          ldd --version | head -1
+      - name: Run the examples against it
+        run: jaic build.jai -interp -- examples ${{ inputs.lib }}
+      - name: Run the tests against it
+        run: jaic build.jai -interp -- test ${{ inputs.lib }}
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.lib }}-${{ matrix.plat }}
-          path: ${{ inputs.lib }}/${{ inputs.module || inputs.lib }}/lib/${{ matrix.plat }}
+          path: ${{ inputs.lib }}/${{ inputs.lib }}/lib/${{ matrix.plat }}
           if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
 
   publish:
     needs: build
@@ -61,7 +65,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       LIB: ${{ inputs.lib }}
-      MODULE: ${{ inputs.module || inputs.lib }}
       VERSION: ${{ inputs.version }}
       MODE: ${{ inputs.mode }}
     steps:
@@ -72,17 +75,26 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          PLATFORMS="linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"
           if [ "$MODE" = commit ]; then
-            for plat in linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64; do
-              mkdir -p "$LIB/$MODULE/lib/$plat"
-              cp -R "artifacts/$LIB-$plat/." "$LIB/$MODULE/lib/$plat/"
+            for plat in $PLATFORMS; do
+              du -h "artifacts/$LIB-$plat"/*
+              rm -rf "$LIB/$LIB/lib/$plat"
+              mkdir -p "$LIB/$LIB/lib/$plat"
+              cp -R "artifacts/$LIB-$plat/." "$LIB/$LIB/lib/$plat/"
             done
-            git add -f "$LIB/$MODULE/lib"
+            git add -f "$LIB/$LIB/lib"
           else
             tag="$LIB-$VERSION"
             mkdir assets
-            for plat in linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64; do
+            for plat in $PLATFORMS; do
               (cd "artifacts/$LIB-$plat" && tar czf "$GITHUB_WORKSPACE/assets/$LIB-$plat.tar.gz" .)
+              rm -rf "artifacts/$LIB-$plat"
+            done
+            ls -l assets
+            # GitHub refuses release assets of 2 GiB or more. Fail here, before anything is half uploaded.
+            for f in assets/*; do
+              [ "$(stat -c %s "$f")" -lt 2147483648 ] || { echo "$f is too big for a release asset"; exit 1; }
             done
             gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag prebuilt archives" --notes "Prebuilt static archives for the $LIB binding."
             gh release upload "$tag" assets/* --clobber
@@ -90,4 +102,8 @@ jobs:
             git add "$LIB/tools/prebuilts.sha256"
           fi
           git diff --cached --quiet || git commit -m "Publish $LIB $VERSION prebuilts"
-          git push
+          for attempt in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 15
+          done
+          exit 1
