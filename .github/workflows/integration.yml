@@ -1,40 +1,32 @@
-# All six bindings in one program, on every platform. Archives come from the same caches and scripts as each binding's
-# own workflow, so this is slow only when nothing is cached yet.
+# Everything in build.jai on every platform: tests, examples, one program using every binding, and the demo.
 name: integration
 on:
   push:
     branches: [trunk]
+    paths: ["build.jai", "integration/**", "demo/**", "tools/**", ".github/workflows/integration.yml", ".github/actions/**"]
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   all:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-22.04,     plat: linux-x64}
-          - {os: ubuntu-22.04-arm, plat: linux-arm64}
-          - {os: macos-15,         plat: macos-arm64}
-          - {os: macos-15-intel,   plat: macos-x64}
-          - {os: windows-2025,     plat: windows-x64}
+          - {os: ubuntu-22.04,     plat: linux-x64,   shell: bash}
+          - {os: ubuntu-22.04-arm, plat: linux-arm64, shell: bash}
+          - {os: macos-15,         plat: macos-arm64, shell: bash}
+          - {os: macos-15-intel,   plat: macos-x64,   shell: bash}
+          - {os: windows-2025,     plat: windows-x64, shell: pwsh}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     defaults:
       run:
-        shell: bash
+        shell: ${{ matrix.shell }}
     steps:
       - uses: actions/checkout@v4
-      - uses: matteopolak/setup-jacket@v1
-        with: {version: 0.44.0}
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-      - name: Install FFmpeg's build tools (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y nasm make
-      - name: Install FFmpeg's build tools (Intel Mac)
-        if: matrix.plat == 'macos-x64'
-        run: brew install nasm
-      - name: Install FFmpeg's build tools (Windows)
-        if: runner.os == 'Windows'
-        run: C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils mingw-w64-x86_64-nasm
+      - uses: ./.github/actions/setup
+        with: {ffmpeg-tools: 'true'}
       - name: Run everything
         run: jaic build.jai -interp

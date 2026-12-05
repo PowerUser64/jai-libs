@@ -1,11 +1,15 @@
 name: faust
 on:
   push:
-    paths: ["faust/**", "llvm-faust/tools/**", "tools/**", ".github/workflows/faust.yml", ".github/workflows/_binding.yml"]
+    branches: [trunk]
+    paths: ["faust/**", "llvm-faust/tools/**", "tools/**", "build.jai", ".github/workflows/faust.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["faust/**", "llvm-faust/tools/**", "tools/**", ".github/workflows/faust.yml", ".github/workflows/_binding.yml"]
+    paths: ["faust/**", "llvm-faust/tools/**", "tools/**", "build.jai", ".github/workflows/faust.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   binding:
     uses: ./.github/workflows/_binding.yml
-    with: {lib: faust, examples: hello sine_wav params, timeout: 150}
+    with: {lib: faust, timeout: 150, depends_on: llvm-faust/tools/**}

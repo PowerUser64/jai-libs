@@ -1,0 +1,33 @@
+# What every job needs after checkout: Jacket, a linker on PATH, and optionally the tools for building FFmpeg.
+name: Set up Jacket and a build environment
+inputs:
+  ffmpeg-tools:
+    description: Install what ffmpeg/tools/build_libs.jai needs
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - id: jacket
+      uses: matteopolak/setup-jacket@v1
+      with: {version: 0.44.0}
+    # ubuntu-22.04-arm is the oldest Linux ARM runner, and it sets the glibc floor of published archives.
+    - name: Allow Jacket to start on an older glibc
+      if: runner.os == 'Linux' && runner.arch == 'ARM64'
+      shell: bash
+      run: |
+        cd "${{ steps.jacket.outputs.path }}"
+        python3 "$GITHUB_ACTION_PATH/weaken_glibc.py" jaic jacket
+    - if: runner.os == 'Windows'
+      uses: ilammy/msvc-dev-cmd@v1
+    - name: Install FFmpeg's build tools (Linux)
+      if: inputs.ffmpeg-tools == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y nasm make
+    - name: Install FFmpeg's build tools (Intel Mac)
+      if: inputs.ffmpeg-tools == 'true' && runner.os == 'macOS' && runner.arch == 'X64'
+      shell: bash
+      run: brew install nasm
+    - name: Install FFmpeg's build tools (Windows)
+      if: inputs.ffmpeg-tools == 'true' && runner.os == 'Windows'
+      shell: pwsh
+      run: C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils mingw-w64-x86_64-nasm

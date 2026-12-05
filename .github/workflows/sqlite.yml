@@ -1,11 +1,15 @@
 name: sqlite
 on:
   push:
-    paths: ["sqlite/**", "tools/**", ".github/workflows/sqlite.yml", ".github/workflows/_binding.yml"]
+    branches: [trunk]
+    paths: ["sqlite/**", "tools/**", "build.jai", ".github/workflows/sqlite.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["sqlite/**", "tools/**", ".github/workflows/sqlite.yml", ".github/workflows/_binding.yml"]
+    paths: ["sqlite/**", "tools/**", "build.jai", ".github/workflows/sqlite.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   binding:
     uses: ./.github/workflows/_binding.yml
-    with: {lib: sqlite, examples: hello notes}
+    with: {lib: sqlite}

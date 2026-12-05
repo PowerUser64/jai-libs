@@ -1,13 +1,14 @@
-# Tests one binding on every platform. Each <lib>.yml calls this with its folder name. A platform whose archive
-# isn't committed or published yet gets one built here first, so a clean checkout is always testable.
+# Tests one binding on every platform through build.jai, as a user would. Each <lib>.yml calls this with its folder
+# name. A platform whose archive isn't committed or published gets one built here, kept in the cache.
+#
+# Windows steps use pwsh: under bash, `link` is Git's /usr/bin/link.exe, which comes before MSVC's on PATH.
 name: binding
 on:
   workflow_call:
     inputs:
       lib: {type: string, required: true}
-      module: {description: Module folder inside the binding if it differs from lib, type: string, default: ''}
-      examples: {description: Space-separated examples to build and run, type: string, default: hello}
-      timeout: {type: number, default: 60}
+      depends_on: {description: Other files that decide the archive's contents, as a hashFiles pattern, type: string, default: 'tools/build_common.jai'}
+      timeout: {type: number, default: 90}
 
 jobs:
   test:
@@ -15,35 +16,40 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-22.04,     plat: linux-x64}
-          - {os: ubuntu-22.04-arm, plat: linux-arm64}
-          - {os: macos-15,         plat: macos-arm64}
-          - {os: macos-15-intel,   plat: macos-x64}
-          - {os: windows-2025,     plat: windows-x64}
+          - {os: ubuntu-22.04,     plat: linux-x64,   shell: bash}
+          - {os: ubuntu-22.04-arm, plat: linux-arm64, shell: bash}
+          - {os: macos-15,         plat: macos-arm64, shell: bash}
+          - {os: macos-15-intel,   plat: macos-x64,   shell: bash}
+          - {os: windows-2025,     plat: windows-x64, shell: pwsh}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ inputs.timeout }}
     defaults:
       run:
-        shell: bash
-        working-directory: ${{ inputs.lib }}
+        shell: ${{ matrix.shell }}
+    env:
+      ARCHIVES: ${{ inputs.lib }}/${{ inputs.lib }}/lib/${{ matrix.plat }}
     steps:
       - uses: actions/checkout@v4
-      - uses: matteopolak/setup-jacket@v1
-        with: {version: 0.44.0}
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-      - name: Restore built archives
-        uses: actions/cache@v4
+      - name: Restore a built archive
+        id: cache
+        uses: actions/cache/restore@v4
         with:
-          path: ${{ inputs.lib }}/${{ inputs.module || inputs.lib }}/lib/${{ matrix.plat }}
-          key: ${{ inputs.lib }}-${{ matrix.plat }}-${{ hashFiles(format('{0}/tools/**', inputs.lib), 'tools/**') }}
+          path: ${{ env.ARCHIVES }}
+          # Covers the committed archive and the checksums too, so publishing can never leave an older archive in use.
+          key: ${{ inputs.lib }}-${{ matrix.os }}-${{ hashFiles(format('{0}/tools/**', inputs.lib), format('{0}/{0}/lib/{1}/**', inputs.lib, matrix.plat), 'tools/**', inputs.depends_on) }}
+      - uses: ./.github/actions/setup
+        with:
+          ffmpeg-tools: ${{ inputs.lib == 'ffmpeg' && steps.cache.outputs.cache-hit != 'true' }}
       - name: Provide the archive
-        run: jaic tools/build_libs.jai -interp
+        run: jaic build.jai -interp -- libs ${{ inputs.lib }}
+      # Saved now rather than at the end, so that a failing test doesn't mean building it all again.
+      - name: Save the built archive
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.ARCHIVES }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Run the examples
-        run: |
-          for example in ${{ inputs.examples }}; do
-            jaic "examples/$example.jai" -import_dir . -exe "examples/$example.bin"
-            "./examples/$example.bin"
-          done
+        run: jaic build.jai -interp -- examples ${{ inputs.lib }}
       - name: Run the tests
-        run: jacket test
+        run: jaic build.jai -interp -- test ${{ inputs.lib }}
