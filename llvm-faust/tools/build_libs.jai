@@ -23,7 +23,6 @@
 #load "../../tools/build_common.jai";
 #import "Hash_Table";
 #import "Sort";
-#if OS != .WINDOWS POSIX :: #import "POSIX";
 
 VERSION :: "23.1.3-1";
 BASE :: "https://github.com/grame-cncm/faust/releases/download/llvm-23.1.3-1";
@@ -155,27 +154,21 @@ default_libstdcxx :: () -> string {
     return path;
 }
 
-// GNU ar's MRI script: `addlib` keeps every member, including same-named ones.
+// GNU ar's MRI script: `addlib` keeps every member, including same-named ones. MRI scripts can't name a path with a
+// `+` in binutils 2.38 (ubuntu-22.04), so libstdc++.a goes in under another name.
 merge_with_ar :: (output: string, archives: [] string, libstdcxx: string) {
     if file_exists(output) file_delete(output);
+    runtime := tprint("%.runtime.a", output);
+    if !copy_file(libstdcxx, runtime) die("cannot copy %", libstdcxx);
+    defer file_delete(runtime);
     script: String_Builder;
     print_to_builder(*script, "create %\n", output);
     for archives print_to_builder(*script, "addlib %\n", it);
-    print_to_builder(*script, "addlib %\nsave\nend\n", libstdcxx);
-    // `ar -M` reads its script from stdin and stops at `end`.
-    print("$ ar -M (creating %)\n", output);
-    process: Process;
-    if !create_process(*process, "ar", "-M", capture_and_return_output = true) die("cannot run ar");
-    defer deinit(*process);
-    text := builder_to_string(*script);
-    if !write_to_process(*process, cast([] u8) text) die("cannot write to ar");
-    // ar waits for end of file even after `end`, and Process has no call that closes only the child's input.
-    #if OS != .WINDOWS {
-        POSIX.close(process.input.handle);
-        process.input.handle = -1;
-    }
-    ok, result := get_process_result(*process);
-    if !ok || result.type != .EXITED || result.exit_code != 0 die("ar -M failed: %", result);
+    print_to_builder(*script, "addlib %\nsave\nend\n", runtime);
+    path := tprint("%.mri", output);
+    if !write_entire_file(path, builder_to_string(*script)) die("cannot write %", path);
+    defer file_delete(path);
+    run("sh", "-c", tprint("ar -M < '%'", path));
 }
 
 // Which symbols get PREFIX:

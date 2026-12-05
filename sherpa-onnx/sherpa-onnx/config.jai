@@ -281,7 +281,7 @@ offline_config_from_folder :: (folder: string, prefer_int8 := true) -> Offline_R
         m.moonshine.preprocessor = pick(d, "preprocess");
         m.moonshine.encoder = pick(d, "encode");
         m.moonshine.uncached_decoder = pick(d, "uncached");
-        m.moonshine.cached_decoder = pick(d, "cached_decode");
+        m.moonshine.cached_decoder = pick(d, "cached_decode", except = "uncached");
         m.moonshine.merged_decoder = pick(d, "merged");
         if !m.moonshine.encoder return c, tprint("% looks like Moonshine, but has no encoder", folder);
     } else if encoder && decoder && joiner {
@@ -514,10 +514,12 @@ scan :: (folder: string, prefer_int8: bool) -> Folder {
 }
 
 // The .onnx file whose name contains `needle`, or "". Honors prefer_int8, falling back on the other kind.
-pick :: (d: Folder, needle: string) -> string {
+pick :: (d: Folder, needle: string, except := "") -> string {
     plain, quantized: string;
     for d.names {
-        if !ends_with(it, ".onnx") || !contains(to_lower_copy(it), needle) continue;
+        lower := to_lower_copy(it);
+        if !ends_with(it, ".onnx") || !contains(lower, needle) continue;
+        if except && contains(lower, except) continue;
         if contains(it, "int8") quantized = it;
         else plain = it;
     }

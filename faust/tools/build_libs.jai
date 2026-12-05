@@ -407,20 +407,10 @@ rename_symbols :: (map: string, input: string, output: string) {
 
 // GNU ar's MRI script: `addlib` keeps every member, including same-named ones.
 merge_with_ar :: (output: string, libfaust: string, llvm_archive: string) {
-    script := tprint("create %\naddlib %\naddlib %\nsave\nend\n", output, libfaust, llvm_archive);
-    print("$ ar -M (creating %)\n", output);
-    process: Process;
-    if !create_process(*process, "ar", "-M", capture_and_return_output = true) die("cannot run ar");
-    defer deinit(*process);
-    if !write_to_process(*process, cast([] u8) script) die("cannot write to ar");
-    // ar waits for end of file even after `end`, and Process has no call that closes only the child's input.
-    #if OS != .WINDOWS {
-        POSIX :: #import "POSIX";
-        POSIX.close(process.input.handle);
-        process.input.handle = -1;
-    }
-    ok, result := get_process_result(*process);
-    if !ok || result.type != .EXITED || result.exit_code != 0 die("ar -M failed: %", result);
+    path := tprint("%.mri", output);
+    if !write_entire_file(path, tprint("create %\naddlib %\naddlib %\nsave\nend\n", output, libfaust, llvm_archive)) die("cannot write %", path);
+    defer file_delete(path);
+    run("sh", "-c", tprint("ar -M < '%'", path));
 }
 
 // Compiling with a newer libstdc++ than llvm-faust's embeds shows up here rather than at a consumer's link.
