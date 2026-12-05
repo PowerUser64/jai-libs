@@ -1,0 +1,63 @@
+name: blake3
+on:
+  push:
+    paths: ["blake3/**", "tools/**", ".github/workflows/blake3.yml"]
+  pull_request:
+    paths: ["blake3/**", "tools/**", ".github/workflows/blake3.yml"]
+  workflow_dispatch:
+    inputs:
+      build_prebuilts:
+        description: Rebuild the archives and offer them as artifacts
+        type: boolean
+        default: false
+
+jobs:
+  prebuilts:
+    if: inputs.build_prebuilts
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04,     plat: linux-x64}
+          - {os: ubuntu-22.04-arm, plat: linux-arm64}
+          - {os: macos-15,         plat: macos-arm64}
+          - {os: macos-15-intel,   plat: macos-x64}
+          - {os: windows-2025,     plat: windows-x64}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: matteopolak/setup-jacket@v1
+        with: {version: 0.44.0}
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Build the archive
+        shell: bash
+        working-directory: blake3
+        run: jaic tools/build_libs.jai -interp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blake3-${{ matrix.plat }}
+          path: blake3/blake3/lib/${{ matrix.plat }}
+          if-no-files-found: error
+
+  test:
+    if: ${{ !inputs.build_prebuilts }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: matteopolak/setup-jacket@v1
+        with: {version: 0.44.0}
+      - name: Build and run the example
+        shell: bash
+        working-directory: blake3
+        run: |
+          jaic examples/hello.jai -import_dir . -exe hello
+          ./hello
+      - name: Tests
+        shell: bash
+        working-directory: blake3
+        run: jacket test

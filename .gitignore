@@ -1,0 +1,15 @@
+# Build outputs and scratch
+.build/
+target/
+.cache/
+*.o
+*.obj
+*.pdb
+*.exe
+*.rdi
+# Example and test binaries are built next to their sources
+/*/examples/*
+!/*/examples/*.jai
+!/*/examples/*.md
+!/*/examples/*/
+# Large prebuilts are fetched from GitHub releases, not committed; a binding opts in below.
