@@ -1,7 +1,7 @@
 // Final integration test: every binding in one program, on one link line, working together.
 // A clash between the bindings' symbols or C++ runtimes shows up here as a link failure or a crash.
 //
-// Run with integration/run.jai, or by hand from the repo root:
+// Run with `jaic build.jai -interp -- integration`, or by hand from the repo root:
 //   jaic integration/all_bindings.jai -import_dir blake3 -import_dir sqlite -import_dir llvm-faust \
 //        -import_dir sherpa-onnx -import_dir ffmpeg -import_dir faust -exe integration/all_bindings.bin
 #import "Basic";

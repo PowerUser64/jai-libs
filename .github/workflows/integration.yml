@@ -36,10 +36,5 @@ jobs:
       - name: Install FFmpeg's build tools (Windows)
         if: runner.os == 'Windows'
         run: C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils mingw-w64-x86_64-nasm
-      - name: Provide every archive
-        run: |
-          for lib in blake3 sqlite ffmpeg sherpa-onnx llvm-faust faust; do
-            (cd "$lib" && jaic tools/build_libs.jai -interp)
-          done
       - name: Run everything
-        run: jaic integration/run.jai -interp
+        run: jaic build.jai -interp
