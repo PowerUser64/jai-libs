@@ -1,0 +1,244 @@
+// Builds the prebuilt archive for the host and writes it to soloud/lib/<platform>/. Maintainers and CI only:
+//   jaic tools/build_libs.jai -interp            does nothing if the archive exists
+//   jaic tools/build_libs.jai -interp -- force   rebuilds
+//
+// This replaces SoLoud's GENie build: the sources are named here and compiled with `compile_c`, so nothing but a C and
+// C++ compiler is needed. No CMake, GENie, make or audio development package.
+//   Linux    cc (with C++ support), ld, objcopy, nm, ar. Backends: miniaudio, which dlopens ALSA, PulseAudio or JACK at
+//            run time, and the null driver.
+//   macOS    Xcode Command Line Tools. Backends: CoreAudio (AudioToolbox) and the null driver.
+//   Windows  A Visual Studio prompt (cl, lib). Backends: WASAPI, WinMM and the null driver.
+//
+// On Linux and macOS, everything is merged into one relocatable object in which only the C API stays global. The
+// bundled dr_wav, stb_vorbis and miniaudio, and the small C++ runtime in tools/soloud_shim.cpp, are then invisible to
+// the rest of the program. COFF has no such step, so on Windows the archive is plain objects over the /MD CRT.
+//
+// To cross-build for Linux, put a `cc` and `ar` for the target first on PATH, name the target and its other tools:
+//   jaic tools/build_libs.jai -interp -- force target=linux-arm64 ld=ld.lld objcopy=llvm-objcopy nm=llvm-nm
+#load "../../tools/build_common.jai";
+
+COMMIT :: "e82fd32c1f62183922f08c14c814a02b58db1873";
+URL    :: "https://github.com/jarikomppa/soloud/archive/e82fd32c1f62183922f08c14c814a02b58db1873.tar.gz";
+SHA256 :: "863c5a2501ac935fb88bb357b1375e50d75876dd1f37806f4045143f46dbf3f1";
+
+CPP_SOURCES :: string.[
+    "core/soloud.cpp", "core/soloud_audiosource.cpp", "core/soloud_bus.cpp", "core/soloud_core_3d.cpp",
+    "core/soloud_core_basicops.cpp", "core/soloud_core_faderops.cpp", "core/soloud_core_filterops.cpp",
+    "core/soloud_core_getters.cpp", "core/soloud_core_setters.cpp", "core/soloud_core_voicegroup.cpp",
+    "core/soloud_core_voiceops.cpp", "core/soloud_fader.cpp", "core/soloud_fft.cpp", "core/soloud_fft_lut.cpp",
+    "core/soloud_file.cpp", "core/soloud_filter.cpp", "core/soloud_misc.cpp", "core/soloud_queue.cpp",
+    "core/soloud_thread.cpp",
+
+    "filter/soloud_bassboostfilter.cpp", "filter/soloud_biquadresonantfilter.cpp", "filter/soloud_dcremovalfilter.cpp",
+    "filter/soloud_duckfilter.cpp", "filter/soloud_echofilter.cpp", "filter/soloud_eqfilter.cpp",
+    "filter/soloud_fftfilter.cpp", "filter/soloud_flangerfilter.cpp", "filter/soloud_freeverbfilter.cpp",
+    "filter/soloud_lofifilter.cpp", "filter/soloud_robotizefilter.cpp", "filter/soloud_waveshaperfilter.cpp",
+
+    "audiosource/ay/chipplayer.cpp", "audiosource/ay/sndbuffer.cpp", "audiosource/ay/sndchip.cpp",
+    "audiosource/ay/sndrender.cpp", "audiosource/ay/soloud_ay.cpp",
+    "audiosource/monotone/soloud_monotone.cpp",
+    "audiosource/noise/soloud_noise.cpp",
+    "audiosource/sfxr/soloud_sfxr.cpp",
+    "audiosource/speech/darray.cpp", "audiosource/speech/klatt.cpp", "audiosource/speech/resonator.cpp",
+    "audiosource/speech/soloud_speech.cpp", "audiosource/speech/tts.cpp",
+    "audiosource/tedsid/sid.cpp", "audiosource/tedsid/soloud_tedsid.cpp", "audiosource/tedsid/ted.cpp",
+    "audiosource/vic/soloud_vic.cpp",
+    "audiosource/vizsn/soloud_vizsn.cpp",
+    "audiosource/wav/dr_impl.cpp", "audiosource/wav/soloud_wav.cpp", "audiosource/wav/soloud_wavstream.cpp",
+
+    "backend/null/soloud_null.cpp",
+];
+
+C_SOURCES :: string.["audiosource/wav/stb_vorbis.c"];
+
+SHIM_EXPORTS :: string.[
+    "soloud_shim_engine_created", "soloud_shim_engine_destroyed", "soloud_shim_source_destroy",
+    "soloud_shim_source_engine", "soloud_shim_DuckFilter_create", "soloud_shim_DuckFilter_setParams",
+    "soloud_shim_EqFilter_create", "soloud_shim_EqFilter_setParam",
+];
+
+main :: () {
+    root := tprint("%..", #filepath);
+    set_working_directory(root);
+
+    platform := host_platform();
+    if option("target") platform = option("target");
+    windows := begins_with(platform, "windows");
+    macos := begins_with(platform, "macos");
+
+    output := tprint("soloud/lib/%/%", platform, ifx windows then "soloud.lib" else "libsoloud.a");
+    if file_exists(output) && !wants_force() { print("% exists, nothing to do\n", output); return; }
+
+    work := ".build";
+    source := tprint("%/soloud-%", work, COMMIT);
+    fetch_and_unpack(URL, SHA256, tprint("%/soloud-%.tar.gz", work, COMMIT), work);
+    make_directory_if_it_does_not_exist("vendor/include", recursive = true);
+    copy_file(tprint("%/include/soloud_c.h", source), "vendor/include/soloud_c.h");
+
+    cpp: [..] string;
+    for CPP_SOURCES array_add(*cpp, tprint("%/src/%", source, it));
+    array_add(*cpp, c_api_without_openmpt(source));
+    array_add(*cpp, "tools/soloud_shim.cpp");
+
+    flags: [..] string;
+    if windows {
+        for string.["/DNDEBUG", "/DSOLOUD_NO_ASSERTS", "/D_CRT_SECURE_NO_WARNINGS", "/DWITH_NULL", "/DWITH_WASAPI", "/DWITH_WINMM"]
+            array_add(*flags, it);
+        array_add(*flags, tprint("/I%/include", source));
+        array_add(*cpp, tprint("%/src/backend/wasapi/soloud_wasapi.cpp", source));
+        array_add(*cpp, tprint("%/src/backend/winmm/soloud_winmm.cpp", source));
+    } else {
+        for string.["-DNDEBUG", "-DSOLOUD_NO_ASSERTS", "-DWITH_NULL"] array_add(*flags, it);
+        array_add(*flags, tprint("-I%/include", source));
+        if macos {
+            array_add(*flags, "-DWITH_COREAUDIO");
+            array_add(*cpp, tprint("%/src/backend/coreaudio/soloud_coreaudio.cpp", source));
+        } else {
+            // miniaudio dlopens ALSA, PulseAudio and JACK at run time by default, so it needs none of their headers.
+            for string.["-DWITH_MINIAUDIO", "-DMA_NO_ENCODING", "-DMA_NO_GENERATION"] array_add(*flags, it);
+            array_add(*cpp, tprint("%/src/backend/miniaudio/soloud_miniaudio.cpp", source));
+        }
+    }
+
+    cpp_flags: [..] string;
+    array_add(*cpp_flags, ..flags);
+    if windows {
+        for string.["/EHs-c-", "/GR-", "/D_HAS_EXCEPTIONS=0"] array_add(*cpp_flags, it);
+    } else {
+        for string.["-std=c++11", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics"] array_add(*cpp_flags, it);
+    }
+
+    c: [..] string;
+    for C_SOURCES array_add(*c, tprint("%/src/%", source, it));
+
+    objects_dir := tprint("%/obj-%", work, platform);
+    objects: [..] string;
+    array_add(*objects, ..compile_c(cpp, objects_dir, cpp_flags));
+    array_add(*objects, ..compile_c(c, objects_dir, flags));
+
+    if windows {
+        archive_objects(objects, output);
+    } else {
+        api := public_symbols("vendor/include/soloud_c.h");
+        keep := tprint("%/keep-%.txt", work, platform);
+        builder: String_Builder;
+        for api print_to_builder(*builder, "%\n", ifx macos then tprint("_%", it) else it);
+        write_entire_file(keep, builder_to_string(*builder));
+        print("% public symbols\n", api.count);
+        merged := tprint("%/soloud-%.o", work, platform);
+        if macos merge_macos(objects, keep, merged);
+        else merge_linux(objects, keep, merged, api, work, platform);
+        archive_objects(.[merged], output);
+    }
+
+    if !file_exists(output) die("% was not written", output);
+    print("wrote %\n", output);
+}
+
+// `name=value` from the command line, or "".
+option :: (name: string) -> string {
+    prefix := tprint("%=", name);
+    for get_command_line_arguments() if begins_with(it, prefix) return slice(it, prefix.count, it.count - prefix.count);
+    return "";
+}
+
+option_or :: (name: string, fallback: string) -> string {
+    value := option(name);
+    return ifx value then value else fallback;
+}
+
+// Upstream's soloud_c.cpp defines every Openmpt_ function and so needs libopenmpt's wrapper. This writes a copy next to
+// it without them: each is a signature line, then a body that ends with `}` in column one.
+c_api_without_openmpt :: (source: string) -> string {
+    text, ok := read_entire_file(tprint("%/src/c_api/soloud_c.cpp", source));
+    if !ok die("cannot read soloud_c.cpp");
+    out: String_Builder;
+    skipping := false;
+    removed := 0;
+    for line: split(text, "\n") {
+        if skipping {
+            if begins_with(line, "}") skipping = false;
+            continue;
+        }
+        if contains(line, "Openmpt_") {
+            skipping = true;
+            removed += 1;
+            continue;
+        }
+        append(*out, line);
+        append(*out, "\n");
+    }
+    result := builder_to_string(*out);
+    if !removed || contains(result, "Openmpt_") die("soloud_c.cpp does not have the expected Openmpt_ functions");
+    print("removed % Openmpt functions from soloud_c.cpp\n", removed);
+    path := tprint("%/src/c_api/soloud_c_no_openmpt.cpp", source);
+    if !write_entire_file(path, result) die("cannot write %", path);
+    return path;
+}
+
+// Every function soloud_c.h declares, except Openmpt's, plus the shim's.
+public_symbols :: (header: string) -> [] string {
+    text, ok := read_entire_file(header);
+    if !ok die("cannot read %", header);
+    names: [..] string;
+    for line: split(text, "\n") {
+        open_at := find_index_from_left(line, "(");
+        if open_at < 0 || begins_with(line, " ") || begins_with(line, "\t") || begins_with(line, "/") || !contains(line, "_") continue;
+        begin := open_at;
+        while begin > 0 && line[begin - 1] != #char " " && line[begin - 1] != #char "*" begin -= 1;
+        name := slice(line, begin, open_at - begin);
+        if begins_with(name, "Openmpt_") continue;
+        array_add(*names, name);
+    }
+    if names.count < 400 die("only found % functions in %", names.count, header);
+    for SHIM_EXPORTS array_add(*names, it);
+    return names;
+}
+
+merge_linux :: (objects: [] string, keep: string, merged: string, api: [] string, work: string, platform: string) {
+    // COMDAT groups must be resolved now: left in place they keep their signature's name, and a later link could
+    // discard our private copy in favor of someone else's.
+    joined := tprint("%/soloud-%-all.o", work, platform);
+    args: [..] string;
+    array_add(*args, option_or("ld", "ld"), "-r", "-o", joined, "--force-group-allocation");
+    array_add(*args, ..objects);
+    run(..args);
+    run(option_or("objcopy", "objcopy"), "--strip-debug", tprint("--keep-global-symbols=%", keep), joined, merged);
+    check_exports(merged, api);
+}
+
+// Everything not listed becomes local when `ld -r` is given a list. If this linker refuses, a plain merge still works:
+// the shim's operators are weak, so only a clash with another copy of dr_wav and friends would then show up.
+merge_macos :: (objects: [] string, keep: string, merged: string) {
+    args: [..] string;
+    array_add(*args, "ld", "-r", "-o", merged, "-exported_symbols_list", keep);
+    array_add(*args, ..objects);
+    if run(..args, may_fail = true) == 0 return;
+    print("warning: ld -r with an export list failed, so bundled symbols stay global\n");
+    args.count = 0;
+    array_add(*args, "ld", "-r", "-o", merged);
+    array_add(*args, ..objects);
+    run(..args);
+}
+
+// Fails unless the object defines exactly the public names and needs nothing from a C++ runtime.
+check_exports :: (path: string, api: [] string) {
+    tool := option_or("nm", "nm");
+    result, out, err := run_command(tool, "-g", path, capture_and_return_output = true);
+    if result.type != .EXITED || result.exit_code != 0 die("% failed: %", tool, err);
+    exported := 0;
+    for line: split(out, "\n") {
+        fields: [..] string;
+        for split(line, " ") if it.count array_add(*fields, it);
+        if fields.count < 2 continue;
+        name := fields[fields.count - 1];
+        if fields.count >= 3 {
+            if !array_find(api, name) die("% is still global in %", name, path);
+            exported += 1;
+        } else if begins_with(name, "_Z") || begins_with(name, "__cxa_pure") || begins_with(name, "__gxx") || begins_with(name, "_Unwind") {
+            die("% still needs % from a C++ runtime", path, name);
+        }
+    }
+    if exported != api.count die("% public names, but % global definitions", api.count, exported);
+    print("exports exactly the % public symbols; no C++ runtime needed\n", exported);
+}

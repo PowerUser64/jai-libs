@@ -10,6 +10,7 @@ Bindings that let [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 | [sherpa-onnx](sherpa-onnx/README.md) | sherpa-onnx 2.0.3 | Speech recognition, text to speech, VAD, keyword spotting | Downloaded |
 | [llvm-faust](llvm-faust/README.md) | LLVM 23.1.3 for libfaust | Building IR, emitting objects, JIT compiling | Downloaded |
 | [faust](faust/README.md) | Faust 2.95.5 | Compiling and running Faust audio programs | Downloaded |
+| [soloud](soloud/README.md) | SoLoud at `e82fd32` | Sound playback, mixing, speech and effects synthesis, offline rendering | In the repo |
 
 ## Quick start
 
@@ -37,7 +38,7 @@ cd jai-bindings
 jaic build.jai -interp
 ```
 
-This provides every archive, runs each binding's tests and examples, then runs an [integration test](integration/all_bindings.jai) and a [demo](demo/demo.jai) in which all the libraries cooperate. The demo composes a tune with a JIT-compiled envelope and a Faust synthesizer, encodes it as a video, fingerprints the file and catalogs the result in a database.
+This provides every archive, runs each binding's tests and examples, then runs an [integration test](integration/all_bindings.jai) and a [demo](demo/demo.jai) in which all the libraries cooperate. The demo composes a tune with a JIT-compiled envelope and a Faust synthesizer, mixes spoken narration over it, encodes it as a video, fingerprints the file and catalogs the result in a database.
 
 `jaic build.jai -interp -- <command> [binding...]` runs one part, where the command is `list`, `libs`, `test`, `examples`, `integration` or `demo`.
 
@@ -87,6 +88,7 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 | sherpa-onnx | `sherpa-onnx` | `2.0.3` | `release` |
 | llvm-faust | `llvm-faust` | `23.1.3-1` | `release` |
 | faust | `faust` | `2.95.5` | `release` |
+| soloud | `soloud` | `e82fd32` | `commit` |
 
 ## Licenses
 

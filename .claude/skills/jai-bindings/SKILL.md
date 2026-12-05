@@ -10,7 +10,7 @@ The full walkthrough is in `MAKING_BINDINGS.md`, with `docs/JAI_BINDINGS_GUIDE.m
 ## Start here
 
 1. Check the toolchain with `jacket --version`. A release has `native-libs`, which the generator and HTTP need. A build from a source checkout does not: it needs `JAIC_STDLIB=<checkout>/stdlib`, and can compile modules but not run generators or fetchers.
-2. Read the closest existing binding: `blake3` (small C), `sqlite` (rich C API), `ffmpeg` (upstream configure, huge headers), `sherpa-onnx` (C++ contained behind a C API), `llvm-faust`, `faust` (C++ library plus shim, merged with a dependency).
+2. Read the closest existing binding: `blake3` (small C), `sqlite` (rich C API), `ffmpeg` (upstream configure, huge headers), `sherpa-onnx` (C++ contained behind a C API), `llvm-faust`, `faust` (C++ library plus shim, merged with a dependency), `soloud` (C++ compiled directly from Jai, no upstream build system).
 3. Find the library's C API. If there's only C++, plan a small `extern "C"` shim. Do not point the generator at headers that include the STL: it never finishes.
 
 ## Decisions already made

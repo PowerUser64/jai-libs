@@ -3,7 +3,7 @@
 //
 // Run with `jaic build.jai -interp -- integration`, or by hand from the repo root:
 //   jaic integration/all_bindings.jai -import_dir blake3 -import_dir sqlite -import_dir llvm-faust \
-//        -import_dir sherpa-onnx -import_dir ffmpeg -import_dir faust -exe integration/all_bindings.bin
+//        -import_dir sherpa-onnx -import_dir ffmpeg -import_dir faust -import_dir soloud -exe integration/all_bindings.bin
 #import "Basic";
 #import "File";
 #import "Math";
@@ -13,6 +13,7 @@ Sqlite :: #import "sqlite";
 Llvm   :: #import "llvm-faust";
 Sherpa :: #import "sherpa-onnx";
 Faust  :: #import "faust";
+Soloud :: #import "soloud";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../ffmpeg/examples/sample.jai";
 
@@ -164,6 +165,24 @@ test_faust :: () {
     print("      tone digest %\n", Blake3.to_hex(Blake3.hash(sample_bytes)));
 }
 
+// SoLoud renders with no audio device, and its speech synthesizer must make sound.
+test_soloud :: () {
+    engine: Soloud.Soloud;
+    init_error := Soloud.init(*engine, .NULL_DRIVER, sample_rate = 48000, channels = 1);
+    check(init_error.code == 0, "soloud: engine starts without an audio device");
+    defer Soloud.deinit(*engine);
+
+    speech, speech_error := Soloud.make_speech("all bindings together");
+    check(speech_error.code == 0, "soloud: speech made");
+    defer Soloud.destroy(speech);
+    Soloud.play(engine, speech);
+    spoken := Soloud.render_until_finished(engine, max_seconds = 10);
+    defer array_free(spoken);
+    peak: float32;
+    for spoken peak = max(peak, abs(it));
+    check(spoken.count > 4800 && peak > 0.01, tprint("soloud: rendered % samples of speech, peak %", spoken.count, peak));
+}
+
 main :: () {
     test_blake3();
     test_sqlite();
@@ -171,6 +190,7 @@ main :: () {
     test_sherpa();
     test_ffmpeg();
     test_faust();
+    test_soloud();
     if failures { print("% FAILED\n", failures); exit(1); }
     print("all bindings passed in one program\n");
 }

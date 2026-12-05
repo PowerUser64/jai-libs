@@ -1,0 +1,1239 @@
+// Everything here renders through the null driver with `mix`: no audio device, no network, no media files. Input is
+// generated here, and expected values come from the math (constant-power panning, the sine's own RMS, a filter's
+// response), not from earlier runs.
+#import "Basic";
+#import "Math";
+#import "File";
+#import "String";
+#import "Extensions/Testing";
+#import "soloud";
+
+RATE :: 44100;
+BLOCK :: 2048;
+// A hard clipper with no post-scaler: what goes in is what comes out, so levels can be checked exactly.
+exact_engine :: (channels: u32 = 2, sample_rate: u32 = RATE) -> Soloud {
+    engine: Soloud;
+    err := init(*engine, .NULL_DRIVER, cast(Soloud_Flags) 0, sample_rate, BLOCK, channels);
+    assert(err.code == .OK, err.message);
+    set_post_clip_scaler(engine, 1);
+    return engine;
+}
+
+CENTER :: 0.70710678;   // cos(45 degrees): each side's gain at pan 0
+
+sine :: (frequency: float64, amplitude: float64, seconds: float64, rate: int = RATE) -> [] float32 {
+    samples := NewArray(cast(int) (seconds * cast(float64) rate), float32);
+    for * samples it.* = cast(float32) (amplitude * sin(TAU64 * frequency * cast(float64) it_index / cast(float64) rate));
+    return samples;
+}
+
+// A view of one interleaved channel's RMS, over frames first..last-1.
+rms :: (samples: [] float32, channels: int, channel: int, first := 0, last := -1) -> float64 {
+    end := ifx last < 0 then samples.count / channels else last;
+    sum: float64;
+    for i: first..end-1 {
+        v := cast(float64) samples[i * channels + channel];
+        sum += v * v;
+    }
+    return sqrt(sum / cast(float64) (end - first));
+}
+
+peak :: (samples: [] float32) -> float64 {
+    p: float64;
+    for samples p = max(p, abs(cast(float64) it));
+    return p;
+}
+
+// Frequency from upward zero crossings, over one channel.
+frequency_of :: (samples: [] float32, channels: int, channel: int, rate: int = RATE) -> float64 {
+    frames := samples.count / channels;
+    first_cross, last_cross := -1, -1;
+    crossings := 0;
+    for i: 1..frames-1 {
+        a, b := samples[(i-1) * channels + channel], samples[i * channels + channel];
+        if a < 0 && b >= 0 {
+            if first_cross < 0 first_cross = i;
+            last_cross = i;
+            crossings += 1;
+        }
+    }
+    if crossings < 2 return 0;
+    return cast(float64) (crossings - 1) * cast(float64) rate / cast(float64) (last_cross - first_cross);
+}
+
+// The largest difference between the rendered channel and the input, allowing the one sample of latency the linear
+// resampler has. `gain` is what the channel should have applied.
+worst_difference :: (out: [] float32, input: [] float32, gain: float64) -> float64 {
+    worst: float64;
+    frames := min(out.count / 2 - 1, input.count);
+    for i: 0..frames-1 worst = max(worst, abs(cast(float64) out[(i+1)*2] - gain * cast(float64) input[i]));
+    return worst;
+}
+
+near :: (actual: float64, expected: float64, tolerance: float64) -> bool {
+    ok := abs(actual - expected) <= tolerance;
+    if !ok print("  expected % +- %, got %\n", expected, tolerance, actual);
+    return ok;
+}
+
+// A canonical PCM WAV file, written by hand so the decoder has something it didn't make.
+wav_bytes :: (samples: [] s16, channels: u16, rate: u32) -> [] u8 {
+    data_size := cast(u32) (samples.count * 2);
+    out := NewArray(44 + cast(int) data_size, u8);
+    put :: (out: [] u8, at: int, bytes: *void, n: int) { memcpy(out.data + at, bytes, n); }
+    u32_at :: (out: [] u8, at: int, v: u32) { x := v; put(out, at, *x, 4); }
+    u16_at :: (out: [] u8, at: int, v: u16) { x := v; put(out, at, *x, 2); }
+    put(out, 0, "RIFF".data, 4);
+    u32_at(out, 4, 36 + data_size);
+    put(out, 8, "WAVEfmt ".data, 8);
+    u32_at(out, 16, 16);
+    u16_at(out, 20, 1);
+    u16_at(out, 22, channels);
+    u32_at(out, 24, rate);
+    u32_at(out, 28, rate * channels * 2);
+    u16_at(out, 32, channels * 2);
+    u16_at(out, 34, 16);
+    put(out, 36, "data".data, 4);
+    u32_at(out, 40, data_size);
+    memcpy(out.data + 44, samples.data, data_size);
+    return out;
+}
+
+// ---- Levels and timing -----------------------------------------------------------------------------------------------
+
+sine_keeps_its_amplitude_and_frequency :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(440, 0.5, 1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+
+    play(engine, wav, volume = 1);
+    out := render(engine, 0.9);
+    defer array_free(out);
+
+    expected_peak := 0.5 * CENTER;
+    expect(near(peak(out), expected_peak, 0.002));
+    expect(near(rms(out, 2, 0), expected_peak / sqrt(2.0), 0.002));
+    expect(near(rms(out, 2, 1), expected_peak / sqrt(2.0), 0.002));
+    expect(near(frequency_of(out, 2, 0), 440, 0.5));
+
+    // Sample by sample: at equal rates the resampler must not change anything.
+    expect(near(worst_difference(out, samples, CENTER), 0, 0.0001));
+} @test
+
+volume_scales_linearly :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.8, 0.5);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+
+    for volume: float32.[1, 0.5, 0.125] {
+        voice := play(engine, wav, volume = volume);
+        out := render(engine, 0.25);
+        defer array_free(out);
+        expect(near(rms(out, 2, 0), cast(float64) volume * 0.8 * CENTER / sqrt(2.0), 0.002));
+        expect(near(get_volume(voice), volume, 0.0001));
+        stop(voice);
+    }
+
+    // The source's own volume is the default for its voices, and global volume multiplies.
+    set_volume(wav, 0.5);
+    set_global_volume(engine, 0.5);
+    expect(near(get_global_volume(engine), 0.5, 0.0001));
+    play(engine, wav);
+    out := render(engine, 0.25);
+    defer array_free(out);
+    expect(near(rms(out, 2, 0), 0.25 * 0.8 * CENTER / sqrt(2.0), 0.002));
+} @test
+
+pan_follows_constant_power :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 2);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    full := 0.5 / sqrt(2.0);
+
+    // Hard left and hard right silence the other side.
+    voice := play(engine, wav, volume = 1, pan = -1);
+    out := render(engine, 0.2);
+    expect(near(rms(out, 2, 0), full, 0.002));
+    expect(near(rms(out, 2, 1), 0, 0.0001));
+    array_free(out);
+
+    // set_pan on the same voice. Skip the block in which the change ramps in.
+    set_pan(voice, 1);
+    expect(near(get_pan(voice), 1, 0.0001));
+    out = render(engine, 0.2);
+    expect(near(rms(out, 2, 0, BLOCK), 0, 0.0001));
+    expect(near(rms(out, 2, 1, BLOCK), full, 0.002));
+    array_free(out);
+
+    // Partway: left gain cos((pan + 1) * pi / 4), right gain sin of the same.
+    set_pan(voice, 0.5);
+    out = render(engine, 0.2);
+    expect(near(rms(out, 2, 0, BLOCK), full * cos(1.5 * PI64 / 4), 0.002));
+    expect(near(rms(out, 2, 1, BLOCK), full * sin(1.5 * PI64 / 4), 0.002));
+    array_free(out);
+
+    set_pan_absolute(voice, 0.25, 1);
+    out = render(engine, 0.2);
+    expect(near(rms(out, 2, 0, BLOCK), full * 0.25, 0.002));
+    expect(near(rms(out, 2, 1, BLOCK), full, 0.002));
+    array_free(out);
+} @test
+
+roundoff_clipper_and_scaler_are_as_documented :: (t: *Test) {
+    engine: Soloud;
+    err := init(*engine, .NULL_DRIVER, sample_rate = RATE, buffer_size = BLOCK);    // default flags: CLIP_ROUNDOFF
+    expect(err.code == .OK);
+    defer deinit(*engine);
+    expect(near(get_post_clip_scaler(engine), 0.95, 0.0001));
+
+    // A constant level through hard-left panning, so its gain is 1. SoLoud's curve is 0.87x - 0.1x^3 up to x = 1.65,
+    // where it flattens out at 0.9862875; then comes the scaler.
+    samples := NewArray(RATE, float32);
+    defer array_free(samples);
+    for * samples it.* = 1;
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    voice := play(engine, wav, volume = 1, pan = -1);
+    out := render(engine, 0.1);
+    defer array_free(out);
+    expect(near(out[BLOCK], (0.87 - 0.1) * 0.95, 0.0005));
+
+    set_volume(voice, 3);
+    loud := render(engine, 0.1);
+    defer array_free(loud);
+    expect(near(loud[loud.count - 2], 0.9862875 * 0.95, 0.0005));
+} @test
+
+relative_speed_changes_pitch_and_length :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(500, 0.5, 1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+
+    voice := play(engine, wav, volume = 1);
+    expect(set_relative_play_speed(voice, 2).code == .OK);
+    expect(near(get_relative_play_speed(voice), 2, 0.0001));
+    out := render_until_finished(engine, 5);
+    defer array_free(out);
+    seconds := cast(float64) (out.count / 2) / RATE;
+    // One second at double speed is half a second, rounded up to the end of a mix block.
+    expect(near(seconds, 0.5, cast(float64) BLOCK / RATE + 0.02));
+    expect(near(frequency_of(out, 2, 0), 1000, 5));
+} @test
+
+source_rate_is_resampled_to_the_engine_rate :: (t: *Test) {
+    engine := exact_engine(sample_rate = 48000);
+    defer deinit(*engine);
+    expect(backend_sample_rate(engine) == 48000);
+    samples := sine(300, 0.5, 1, rate = 22050);
+    defer array_free(samples);
+    wav := wav_from_samples(samples, sample_rate = 22050);
+    defer destroy(wav);
+    expect(near(get_length(wav), 1, 0.001));
+
+    play(engine, wav, volume = 1);
+    out := render(engine, 0.5);
+    defer array_free(out);
+    expect(near(frequency_of(out, 2, 0, rate = 48000), 300, 1));
+    expect(near(rms(out, 2, 0, BLOCK), 0.5 * CENTER / sqrt(2.0), 0.01));
+} @test
+
+mono_engine_and_multichannel_output :: (t: *Test) {
+    samples := sine(1000, 0.5, 0.5);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+
+    mono := exact_engine(channels = 1);
+    defer deinit(*mono);
+    expect(backend_channels(mono) == 1);
+    play(mono, wav, volume = 1);
+    out := render(mono, 0.25);
+    defer array_free(out);
+    expect(out.count == RATE / 4);
+    expect(rms(out, 1, 0, BLOCK) > 0.1);
+
+    quad := exact_engine(channels = 4);
+    defer deinit(*quad);
+    play(quad, wav, volume = 1);
+    out4 := render(quad, 0.25);
+    defer array_free(out4);
+    expect(out4.count == RATE);
+    for 0..3 expect(rms(out4, 4, it, BLOCK) > 0.05);
+} @test
+
+mix_handles_any_length_and_16_bit :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 2);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    play(engine, wav, volume = 1);
+
+    // Far beyond the engine's scratch space, which would overflow if `mix` passed it through as one call.
+    big := NewArray(RATE * 2, float32);
+    defer array_free(big);
+    expect(mix(engine, big) == RATE);
+    expect(near(rms(big, 2, 0), 0.5 * CENTER / sqrt(2.0), 0.002));
+
+    // An odd count leaves half a frame, which comes back zeroed.
+    odd := NewArray(101, float32);
+    defer array_free(odd);
+    odd[100] = 9;
+    expect(mix(engine, odd) == 50);
+    expect(odd[100] == 0);
+
+    // The same signal as s16: the float value times 32767.
+    ints := NewArray(BLOCK, s16);
+    defer array_free(ints);
+    expect(mix(engine, ints) == BLOCK / 2);
+    max_int: int;
+    for ints max_int = max(max_int, abs(cast(int) it));
+    expect(near(cast(float64) max_int, 32767 * 0.5 * CENTER, 40));
+} @test
+
+offline_mixing_leaves_denormals_alone :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 0.1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    play(engine, wav);
+    out := render(engine, 0.05);
+    array_free(out);
+
+    // SoLoud sets flush-to-zero in the mixing thread unless told not to. Here that thread is the caller's.
+    tiny: float32 = 1.0e-30;
+    tiny *= 1.0e-10;
+    expect(tiny != 0);
+} @test
+
+// ---- Voices -----------------------------------------------------------------------------------------------------------
+
+stopping_a_voice_silences_it :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 0.2);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    set_looping(wav);
+
+    voice := play(engine, wav, volume = 1);
+    expect(is_valid(voice));
+    expect(get_looping(voice));
+    expect(voice_count(engine) == 1);
+    before := render(engine, 0.3);      // past the sound's end, to show the loop
+    defer array_free(before);
+    expect(rms(before, 2, 0, cast(int) (0.2 * RATE)) > 0.1);
+    expect(get_loop_count(voice) == 1);
+
+    stop(voice);
+    expect(!is_valid(voice));
+    expect(voice_count(engine) == 0);
+    after := render(engine, 0.1);
+    defer array_free(after);
+    expect(peak(after) == 0);
+
+    // Ended voices can still be asked things.
+    expect(get_volume(voice) == 0);
+    set_volume(voice, 1);
+} @test
+
+stopping_the_source_stops_all_its_voices :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 0.2);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    set_looping(wav);
+    a := play(engine, wav);
+    b := play(engine, wav);
+    expect(count_voices(engine, wav) == 2);
+    stop(wav);
+    expect(!is_valid(a) && !is_valid(b));
+    expect(count_voices(engine, wav) == 0);
+
+    c := play(engine, wav);
+    stop_all(engine);
+    expect(!is_valid(c));
+} @test
+
+a_sound_ends_by_itself :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 0.25);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    voice := play(engine, wav);
+    out := render_until_finished(engine, 10);
+    defer array_free(out);
+    expect(!is_valid(voice));
+    expect(near(cast(float64) (out.count / 2) / RATE, 0.25, cast(float64) BLOCK / RATE + 0.02));
+} @test
+
+pause_holds_the_position :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+
+    voice := play(engine, wav, volume = 1, paused = true);
+    expect(get_pause(voice));
+    quiet := render(engine, 0.1);
+    defer array_free(quiet);
+    expect(peak(quiet) == 0);
+    expect(near(stream_position(voice), 0, 0.0001));
+
+    set_pause(voice, false);
+    loud := render(engine, 0.1);
+    defer array_free(loud);
+    expect(rms(loud, 2, 0, BLOCK) > 0.2);
+    expect(near(stream_position(voice), 0.1, 0.002));
+
+    expect(seek(voice, 0.5).code == .OK);
+    expect(near(stream_position(voice), 0.5, 0.002));
+} @test
+
+faders_reach_their_targets :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 2);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    full := 0.5 * CENTER / sqrt(2.0);
+
+    voice := play(engine, wav, volume = 1);
+    fade_volume(voice, 0, 0.5);
+    out := render(engine, 0.5);
+    defer array_free(out);
+    // A linear fade: the second quarter of the fade averages 5/8 of full level, near enough 0.62 of the RMS.
+    quarter := RATE / 4;
+    early := rms(out, 2, 0, 0, quarter);
+    late := rms(out, 2, 0, quarter);
+    expect(early > 0.6 * full);
+    expect(late < 0.5 * full);
+    expect(get_volume(voice) < 0.1);
+    tail := render(engine, 0.1);
+    defer array_free(tail);
+    expect(near(rms(tail, 2, 0, BLOCK), 0, 0.002));
+
+    schedule_stop(voice, 0.05);
+    gone := render(engine, 0.2);
+    array_free(gone);
+    expect(!is_valid(voice));
+
+    // Pan fader, and speed fader, as a change in what the getters report.
+    other := play(engine, wav, volume = 1);
+    fade_pan(other, -1, 0.1);
+    fade_relative_play_speed(other, 2, 0.1);
+    done := render(engine, 0.3);
+    array_free(done);
+    expect(near(get_pan(other), -1, 0.001));
+    expect(near(get_relative_play_speed(other), 2, 0.001));
+
+    set_global_volume(engine, 1);
+    fade_global_volume(engine, 0, 0.1);
+    done = render(engine, 0.3);
+    array_free(done);
+    expect(near(get_global_volume(engine), 0, 0.001));
+} @test
+
+voice_groups_act_on_all_members :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.25, 1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+
+    group := make_voice_group(engine);
+    expect(group.handle != 0);
+    expect(is_empty(group));
+    a := play(engine, wav, volume = 1);
+    b := play(engine, wav, volume = 1);
+    expect(add(group, a).code == .OK);
+    expect(add(group, b).code == .OK);
+    expect(!is_empty(group));
+    set_volume(group, 0.5);
+    expect(near(get_volume(a), 0.5, 0.0001));
+    expect(near(get_volume(b), 0.5, 0.0001));
+
+    // Two equal voices at half volume add to one at full volume.
+    out := render(engine, 0.1);
+    defer array_free(out);
+    expect(near(rms(out, 2, 0, BLOCK), 0.25 * CENTER / sqrt(2.0), 0.002));
+
+    stop(group);
+    expect(!is_valid(a) && !is_valid(b));
+    expect(destroy(group).code == .OK);
+} @test
+
+// ---- Filters ----------------------------------------------------------------------------------------------------------
+
+// Renders one tone through a filter. Returns its RMS, skipping the settling time.
+filtered_level :: (filter: Filter, frequency: float64) -> float64 {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(frequency, 0.5, 1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    set_filter(wav, 0, filter);
+    play(engine, wav, volume = 1, pan = -1);
+    out := render(engine, 0.5);
+    defer array_free(out);
+    return rms(out, 2, 0, RATE / 8);
+}
+
+lowpass_attenuates_highs_and_passes_lows :: (t: *Test) {
+    filter, err := make_biquad(.LOWPASS, 500, 1);
+    expect(err.code == .OK);
+    defer destroy(filter);
+    unfiltered := 0.5 / sqrt(2.0);
+    // Two poles: about -12 dB per octave, so far above a -60 dB drop is expected for 500 Hz to 16 kHz (5 octaves).
+    expect(filtered_level(filter, 16000) < 0.002 * unfiltered);
+    expect(near(filtered_level(filter, 50), unfiltered, 0.05 * unfiltered));
+} @test
+
+highpass_is_the_opposite :: (t: *Test) {
+    filter := make_biquad(.HIGHPASS, 5000, 1);
+    defer destroy(filter);
+    unfiltered := 0.5 / sqrt(2.0);
+    expect(filtered_level(filter, 100) < 0.01 * unfiltered);
+    expect(near(filtered_level(filter, 15000), unfiltered, 0.1 * unfiltered));
+} @test
+
+live_filter_parameters_apply :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(8000, 0.5, 2);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    filter := make_biquad(.LOWPASS, 200, 1);
+    defer destroy(filter);
+    set_filter(wav, 0, filter);
+
+    voice := play(engine, wav, volume = 1, pan = -1);
+    low := render(engine, 0.3);
+    defer array_free(low);
+    expect(rms(low, 2, 0, BLOCK) < 0.01);
+
+    // Wet 0 is dry signal, whatever the filter is set to. Each change takes one block to arrive.
+    set_filter_parameter(voice, 0, Biquad_Param.WET, 0);
+    expect(near(get_filter_parameter(voice, 0, Biquad_Param.WET), 0, 0.0001));
+    dry := render(engine, 0.3);
+    defer array_free(dry);
+    expect(near(rms(dry, 2, 0, BLOCK), 0.5 / sqrt(2.0), 0.005));
+} @test
+
+global_filter_covers_the_whole_mix :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(16000, 0.5, 1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    filter := make_biquad(.LOWPASS, 300, 1);
+    defer destroy(filter);
+    set_global_filter(engine, 0, filter);
+    play(engine, wav, volume = 1);
+    out := render(engine, 0.5);
+    defer array_free(out);
+    expect(rms(out, 2, 0, RATE / 8) < 0.002);
+    clear_global_filter(engine, 0);
+} @test
+
+echo_repeats_an_impulse :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    // One second of silence with a single loud sample at the start.
+    samples := NewArray(RATE, float32);
+    defer array_free(samples);
+    samples[100] = 1;
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    filter, err := make_echo(0.1, 0.5);
+    expect(err.code == .OK);
+    defer destroy(filter);
+    set_filter(wav, 0, filter);
+    play(engine, wav, volume = 1, pan = -1);
+    out := render(engine, 0.45);
+    defer array_free(out);
+
+    // Peak in the window around each repeat, 0.1 seconds apart, halving each time.
+    window_peak :: (out: [] float32, seconds: float64) -> float64 {
+        center := cast(int) (seconds * RATE) + 100;
+        p: float64;
+        for i: max(center-90, 0)..center+90 p = max(p, abs(cast(float64) out[i * 2]));
+        return p;
+    }
+    expect(near(window_peak(out, 0), 1, 0.01));
+    expect(near(window_peak(out, 0.1), 0.5, 0.01));
+    expect(near(window_peak(out, 0.2), 0.25, 0.01));
+    expect(near(window_peak(out, 0.3), 0.125, 0.01));
+    // Between repeats, silence.
+    expect(window_peak(out, 0.05) < 0.001);
+} @test
+
+lofi_quantizes :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(200, 0.5, 0.5);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    filter := make_lofi(RATE, 2);       // 2 bits: at most a handful of distinct levels
+    defer destroy(filter);
+    set_filter(wav, 0, filter);
+    play(engine, wav, volume = 1, pan = -1);
+    out := render(engine, 0.25);
+    defer array_free(out);
+    distinct: [..] float32;
+    defer array_free(distinct);
+    for i: 0..out.count/2-1 array_add_if_unique(*distinct, out[i*2]);
+    expect(distinct.count >= 2 && distinct.count <= 8);
+} @test
+
+equalizer_cuts_a_band :: (t: *Test) {
+    eq := make_eq();
+    defer destroy(eq);
+    for 1..8 expect(set_band(eq, cast(u32) it, 0).code == .OK);
+    unfiltered := 0.5 / sqrt(2.0);
+    expect(filtered_level(eq, 1000) < 0.05 * unfiltered);
+    expect(set_band(eq, 0, 1).code == .INVALID_PARAMETER);
+    expect(set_band(eq, 9, 1).code == .INVALID_PARAMETER);
+    expect(set_band(eq, 1, 5).code == .INVALID_PARAMETER);
+} @test
+
+dc_removal_removes_dc :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := NewArray(RATE, float32);
+    defer array_free(samples);
+    for * samples it.* = 0.5;
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    filter := make_dc_removal(0.05);
+    defer destroy(filter);
+    set_filter(wav, 0, filter);
+    play(engine, wav, volume = 1, pan = -1);
+    out := render(engine, 0.8);
+    defer array_free(out);
+    expect(rms(out, 2, 0, RATE / 2) < 0.01);
+} @test
+
+every_filter_runs_and_reports_its_params :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    noise := make_noise();
+    defer destroy(noise);
+    noise_voice := play(engine, noise);
+    robot := make_robotize();
+    flanger := make_flanger();
+    freeverb := make_freeverb();
+    bass := make_bassboost();
+    shaper := make_waveshaper(0.5);
+    fft := make_fft();
+    duck := make_duck(engine, noise_voice);
+    defer { destroy(robot); destroy(flanger); destroy(freeverb); destroy(bass); destroy(shaper); destroy(fft); destroy(duck); }
+
+    filters := Filter.[robot, flanger, freeverb, bass, shaper, fft, duck];
+    for filter: filters {
+        level := filtered_level(filter, 1000);
+        expect(level > 0.001 && level == level);     // not silent, not NaN
+        expect(filter_param_count(filter) >= 1);
+        expect(filter_param_name(filter, 0) == "Wet");
+        expect(filter_param_max(filter, 0) == 1);
+        expect(filter_param_min(filter, 0) == 0);
+    }
+    expect(filter_param_count(freeverb) == 5);
+    expect(filter_param_name(freeverb, 2) == "Room size");
+    stop_all(engine);
+} @test
+
+// ---- Sources ----------------------------------------------------------------------------------------------------------
+
+speech_sounds_like_a_voice_for_the_right_length :: (t: *Test) {
+    engine: Soloud;
+    init(*engine, .NULL_DRIVER);
+    defer deinit(*engine);
+    speech, err := make_speech("The quick brown fox jumps over the lazy dog.");
+    expect(err.code == .OK);
+    defer destroy(speech);
+    voice := play(engine, speech);
+    out := render_until_finished(engine, 30);
+    defer array_free(out);
+
+    expect(!is_valid(voice));
+    seconds := cast(float64) (out.count / 2) / 44100;
+    expect(seconds > 1 && seconds < 8);       // nine words at a robot's pace
+    expect(peak(out) > 0.05);
+    expect(peak(out) <= 1);
+    // Speech is voiced: its energy is mostly below the sample rate's upper half, and it isn't DC.
+    expect(frequency_of(out, 2, 0) > 50);
+
+    // More text takes longer.
+    short := make_speech("Hi.");
+    defer destroy(short);
+    play(engine, short);
+    brief := render_until_finished(engine, 30);
+    defer array_free(brief);
+    expect(brief.count < out.count / 3);
+    expect(peak(brief) > 0.02);
+
+    // New text and a lower base pitch give a different result.
+    expect(set_text(short, "Hi.").code == .OK);
+    expect(set_params(short, base_frequency = 800, waveform = .SAW).code == .OK);
+    play(engine, short);
+    low := render_until_finished(engine, 30);
+    defer array_free(low);
+    expect(peak(low) > 0.02);
+    same := low.count == brief.count;
+    if same {
+        same = memcmp(low.data, brief.data, low.count * size_of(float32)) == 0;
+    }
+    expect(!same);
+} @test
+
+sfxr_presets_make_short_sounds_and_seeds_repeat :: (t: *Test) {
+    engine: Soloud;
+    init(*engine, .NULL_DRIVER);
+    defer deinit(*engine);
+
+    render_preset :: (engine: Soloud, preset: Sfxr_Preset, seed: s32) -> [] float32 {
+        sfxr, err := make_sfxr(preset, seed);
+        assert(err.code == .OK);
+        defer destroy(sfxr);
+        play(engine, sfxr);
+        return render_until_finished(engine, 30);
+    }
+
+    for preset: Sfxr_Preset.[.COIN, .LASER, .EXPLOSION, .POWERUP, .HURT, .JUMP, .BLIP] {
+        out := render_preset(engine, preset, 7);
+        defer array_free(out);
+        seconds := cast(float64) (out.count / 2) / 44100;
+        expect(seconds > 0.01 && seconds < 15);
+        expect(peak(out) > 0.01);
+        expect(peak(out) <= 1);
+    }
+
+    a := render_preset(engine, .LASER, 5);
+    b := render_preset(engine, .LASER, 5);
+    c := render_preset(engine, .LASER, 6);
+    defer { array_free(a); array_free(b); array_free(c); }
+    expect(a.count == b.count && memcmp(a.data, b.data, a.count * size_of(float32)) == 0);
+    expect(a.count != c.count || memcmp(a.data, c.data, a.count * size_of(float32)) != 0);
+} @test
+
+noise_is_random_with_no_dc_and_the_right_level :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    noise := make_noise(.WHITE);
+    defer destroy(noise);
+    play(engine, noise, volume = 1);
+    out := render(engine, 1);
+    defer array_free(out);
+    mean: float64;
+    for i: 0..out.count/2-1 mean += out[i*2];
+    mean /= cast(float64) (out.count / 2);
+    expect(abs(mean) < 0.01);
+    expect(rms(out, 2, 0) > 0.01);
+    set_type(noise, .PINK);
+} @test
+
+vic_makes_a_tone_at_its_register_frequency :: (t: *Test) {
+    engine: Soloud;
+    init(*engine, .NULL_DRIVER);
+    defer deinit(*engine);
+    vic := make_vic();
+    defer destroy(vic);
+    set_model(vic, .NTSC);
+    expect(get_model(vic) == .NTSC);
+    set_register(vic, .ALTO, 200);
+    expect(get_register(vic, .ALTO) == 200);
+    play(engine, vic, volume = 1);
+    out := render(engine, 0.25);
+    defer array_free(out);
+    expect(peak(out) > 0.01);
+    // NTSC clock 1022727 Hz. Alto divider: clock / 8 / (128 - (value & 127)) / 16... = (127 - 72) -> about 145 Hz; a
+    // range keeps this about the register doing something, since the formula is upstream's approximation.
+    frequency := frequency_of(out, 2, 0);
+    expect(frequency > 50 && frequency < 2000);
+    set_register(vic, .ALTO, 0);
+    silent := render(engine, 0.25);
+    defer array_free(silent);
+    expect(rms(silent, 2, 0, RATE / 8) < 0.001);
+} @test
+
+vizsn_speaks :: (t: *Test) {
+    engine: Soloud;
+    init(*engine, .NULL_DRIVER);
+    defer deinit(*engine);
+    vizsn := make_vizsn("hyvää päivää");
+    defer destroy(vizsn);
+    play(engine, vizsn);
+    out := render_until_finished(engine, 30);
+    defer array_free(out);
+    expect(peak(out) > 0.01);
+    expect(out.count > 44100 / 10);
+} @test
+
+// ---- WAV decoding -----------------------------------------------------------------------------------------------------
+
+wav_from_memory_decodes_exactly :: (t: *Test) {
+    N := RATE / 2;
+    pcm := NewArray(N, s16);
+    defer array_free(pcm);
+    for * pcm it.* = cast(s16) (12000 * sin(TAU64 * 300 * cast(float64) it_index / RATE));
+    bytes := wav_bytes(pcm, 1, RATE);
+    defer array_free(bytes);
+
+    wav, err := load_wav(bytes);
+    expect(err.code == .OK);
+    defer destroy(wav);
+    expect(near(get_length(wav), 0.5, 0.0001));
+
+    // The bytes needn't outlive the call, and SoLoud must not have taken ownership of them either.
+    memset(bytes.data, 0, bytes.count);
+
+    engine := exact_engine();
+    defer deinit(*engine);
+    voice := play(engine, wav, volume = 1, pan = -1);
+    out := render(engine, 0.4);
+    defer array_free(out);
+    expected := NewArray(N, float32);
+    defer array_free(expected);
+    for pcm expected[it_index] = cast(float32) it / 32768;
+    expect(near(worst_difference(out, expected, 1), 0, 0.0001));
+    expect(near(rms(out, 2, 1), 0, 0.00001));
+    stop(voice);
+} @test
+
+stereo_wav_keeps_its_channels_apart :: (t: *Test) {
+    N := RATE / 2;
+    pcm := NewArray(N * 2, s16);
+    defer array_free(pcm);
+    for i: 0..N-1 {
+        pcm[i*2]   = cast(s16) (16000 * sin(TAU64 * 400 * cast(float64) i / RATE));
+        pcm[i*2+1] = cast(s16) (8000 * sin(TAU64 * 1000 * cast(float64) i / RATE));
+    }
+    bytes := wav_bytes(pcm, 2, RATE);
+    defer array_free(bytes);
+    wav, err := load_wav(bytes);
+    expect(err.code == .OK);
+    defer destroy(wav);
+
+    engine := exact_engine();
+    defer deinit(*engine);
+    play(engine, wav, volume = 1);
+    out := render(engine, 0.4);
+    defer array_free(out);
+    expect(near(frequency_of(out, 2, 0), 400, 1));
+    expect(near(frequency_of(out, 2, 1), 1000, 1));
+    ratio := rms(out, 2, 0) / rms(out, 2, 1);
+    expect(near(ratio, 2, 0.02));
+} @test
+
+wav_stream_plays_from_a_private_copy :: (t: *Test) {
+    N := RATE / 2;
+    pcm := NewArray(N, s16);
+    defer array_free(pcm);
+    for * pcm it.* = cast(s16) (12000 * sin(TAU64 * 300 * cast(float64) it_index / RATE));
+    bytes := wav_bytes(pcm, 1, RATE);
+    defer array_free(bytes);
+
+    stream, err := load_wav_stream(bytes);
+    expect(err.code == .OK);
+    defer destroy(stream);
+    expect(near(get_length(stream), 0.5, 0.0001));
+    memset(bytes.data, 0, bytes.count);
+
+    engine := exact_engine();
+    defer deinit(*engine);
+    play(engine, stream, volume = 1, pan = -1);
+    out := render(engine, 0.25);
+    defer array_free(out);
+    expect(near(frequency_of(out, 2, 0), 300, 1));
+    expect(near(rms(out, 2, 0, BLOCK), 12000.0 / 32768 / sqrt(2.0), 0.002));
+} @test
+
+wav_from_a_file_on_disk :: (t: *Test) {
+    N := RATE / 4;
+    pcm := NewArray(N, s16);
+    defer array_free(pcm);
+    for * pcm it.* = cast(s16) (12000 * sin(TAU64 * 300 * cast(float64) it_index / RATE));
+    bytes := wav_bytes(pcm, 1, RATE);
+    defer array_free(bytes);
+    path := tprint("%soloud_test_tmp.wav", #filepath);
+    expect(write_entire_file(path, bytes.data, bytes.count));
+    defer file_delete(path);
+
+    wav, err := load_wav(path);
+    expect(err.code == .OK);
+    defer destroy(wav);
+    expect(near(get_length(wav), 0.25, 0.0001));
+
+    stream, stream_err := load_wav_stream(path);
+    expect(stream_err.code == .OK);
+    defer destroy(stream);
+    expect(near(get_length(stream), 0.25, 0.0001));
+} @test
+
+raw_integer_samples_convert :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+
+    ints := NewArray(RATE / 2, s16);
+    defer array_free(ints);
+    for * ints it.* = cast(s16) (16384 * sin(TAU64 * 500 * cast(float64) it_index / RATE));
+    wav16 := wav_from_samples(ints);
+    defer destroy(wav16);
+    play(engine, wav16, volume = 1, pan = -1);
+    out := render(engine, 0.25);
+    defer array_free(out);
+    expect(near(rms(out, 2, 0, BLOCK), 0.5 / sqrt(2.0), 0.002));
+    stop_all(engine);
+
+    bytes := NewArray(RATE / 2, u8);
+    defer array_free(bytes);
+    for * bytes it.* = cast(u8) (128 + 64 * sin(TAU64 * 500 * cast(float64) it_index / RATE));
+    wav8 := wav_from_samples(bytes);
+    defer destroy(wav8);
+    play(engine, wav8, volume = 1, pan = -1);
+    out8 := render(engine, 0.25);
+    defer array_free(out8);
+    expect(near(rms(out8, 2, 0, BLOCK), 0.5 / sqrt(2.0), 0.01));
+} @test
+
+raw_two_channel_samples_are_not_interleaved :: (t: *Test) {
+    N := RATE / 2;
+    samples := NewArray(N * 2, float32);
+    defer array_free(samples);
+    for i: 0..N-1 samples[i] = cast(float32) (0.5 * sin(TAU64 * 400 * cast(float64) i / RATE));
+    wav := wav_from_samples(samples, channels = 2);
+    defer destroy(wav);
+    expect(near(get_length(wav), 0.5, 0.001));
+    engine := exact_engine();
+    defer deinit(*engine);
+    play(engine, wav, volume = 1);
+    out := render(engine, 0.25);
+    defer array_free(out);
+    expect(near(frequency_of(out, 2, 0), 400, 1));
+    expect(peak(out) > 0.2);
+    expect(near(rms(out, 2, 1), 0, 0.0001));
+} @test
+
+// ---- Bus, queue, 3D ---------------------------------------------------------------------------------------------------
+
+bus_scales_and_filters_what_is_routed_to_it :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+
+    bus, err := make_bus();
+    expect(err.code == .OK);
+    defer destroy(bus);
+    bus_voice := play(engine, bus, volume = 1);
+    expect(is_valid(bus_voice));
+    voice := play(bus, wav, volume = 1);
+    expect(is_valid(voice));
+    first := render(engine, 0.2);
+    defer array_free(first);
+    level := rms(first, 2, 0, BLOCK);
+    // Through two center pans: one for the sound onto the bus, one for the bus onto the output.
+    expect(near(level, 0.5 * 0.5 / sqrt(2.0), 0.002));
+    expect(active_voice_count(bus) == 1);
+
+    // The bus's volume scales everything on it.
+    set_volume(bus_voice, 0.5);
+    second := render(engine, 0.2);
+    defer array_free(second);
+    expect(near(rms(second, 2, 0, BLOCK), level * 0.5, level * 0.02));
+
+    // Stopping the bus stops what's on it, and silence follows.
+    stop(bus_voice);
+    third := render(engine, 0.1);
+    defer array_free(third);
+    expect(peak(third) == 0);
+} @test
+
+annexed_voice_moves_to_the_bus :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    bus := make_bus();
+    defer destroy(bus);
+    bus_voice := play(engine, bus, volume = 1);
+    voice := play(engine, wav, volume = 1);
+    out := render(engine, 0.05);
+    array_free(out);
+    annex(bus, voice);
+    set_volume(bus_voice, 0);
+    quiet := render(engine, 0.2);
+    defer array_free(quiet);
+    expect(rms(quiet, 2, 0, BLOCK * 2) < 0.001);
+} @test
+
+queue_plays_in_order_without_a_gap :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    a_samples := sine(500, 0.5, 0.3);
+    b_samples := sine(1500, 0.5, 0.3);
+    defer { array_free(a_samples); array_free(b_samples); }
+    a := wav_from_samples(a_samples);
+    b := wav_from_samples(b_samples);
+    defer { destroy(a); destroy(b); }
+
+    queue, err := make_queue(RATE, 1);
+    expect(err.code == .OK);
+    defer destroy(queue);
+    // Before the queue is playing, it can't take sounds.
+    expect(play(queue, a).code == .INVALID_PARAMETER);
+    play(engine, queue, volume = 1);
+    expect(play(queue, a).code == .OK);
+    expect(play(queue, b).code == .OK);
+    expect(queue_count(queue) == 2);
+    expect(is_playing(queue, a));
+    expect(!is_playing(queue, b));
+
+    out := render(engine, 0.6);
+    defer array_free(out);
+    middle := out.count / 4;
+    view :: (out: [] float32, first: int, frames: int) -> [] float32 {
+        v: [] float32;
+        v.data = out.data + first * 2;
+        v.count = frames * 2;
+        return v;
+    }
+    expect(near(frequency_of(view(out, 2048, 8000), 2, 0), 500, 5));
+    expect(near(frequency_of(view(out, middle + 2048, 8000), 2, 0), 1500, 15));
+} @test
+
+distance_follows_upstreams_inverse_model :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    set_looping(wav);
+    set_3d_listener(engine, .{0, 0, 0}, .{0, 0, -1}, .{0, 1, 0});
+
+    // Straight ahead at the minimum distance, then ten times as far. The inverse model's gain is
+    // min / (min + rolloff (d - min)) = 0.1, and at this commit SoLoud applies it twice: to the channel volumes and to
+    // the overall volume (update3dVoices_internal, updateVoiceVolume_internal). So: 0.01.
+    voice := play_3d(engine, wav, .{0, 0, -1});
+    set_3d_min_max_distance(voice, 1, 1000);
+    set_3d_attenuation(voice, .INVERSE, 1);
+    update_3d_audio(engine);
+    near_out := render(engine, 0.2);
+    defer array_free(near_out);
+    close_level := rms(near_out, 2, 0, BLOCK);
+    expect(close_level > 0.05);
+
+    set_3d_source_position(voice, .{0, 0, -10});
+    update_3d_audio(engine);
+    far_out := render(engine, 0.2);
+    defer array_free(far_out);
+    far_level := rms(far_out, 2, 0, BLOCK);
+    expect(near(far_level / close_level, 0.01, 0.0005));
+} @test
+
+a_source_to_the_left_is_louder_on_the_left :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    set_3d_listener(engine, .{0, 0, 0}, .{0, 0, -1}, .{0, 1, 0});
+
+    voice := play_3d(engine, wav, .{-5, 0, 0});
+    set_3d_min_max_distance(voice, 1, 1000);
+    update_3d_audio(engine);
+    out := render(engine, 0.2);
+    defer array_free(out);
+    left, right := rms(out, 2, 0, BLOCK), rms(out, 2, 1, BLOCK);
+    expect(left > 0.05);
+    expect(left > right * 3);
+
+    set_3d_source_position(voice, .{5, 0, 0});
+    update_3d_audio(engine);
+    out2 := render(engine, 0.2);
+    defer array_free(out2);
+    expect(rms(out2, 2, 1, BLOCK) > rms(out2, 2, 0, BLOCK) * 3);
+} @test
+
+doppler_follows_upstreams_formula :: (t: *Test) {
+    engine := exact_engine();
+    defer deinit(*engine);
+    samples := sine(1000, 0.5, 1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    set_3d_listener(engine, .{0, 0, 0}, .{0, 0, -1}, .{0, 1, 0});
+    expect(set_3d_sound_speed(engine, 343).code == .OK);
+    expect(near(get_3d_sound_speed(engine), 343, 0.001));
+
+    // Moving away at 34.3 m/s, a tenth of the speed of sound. Physics says f' = f c / (c + v), but upstream's doppler()
+    // computes c / (c - v) with the velocity's component away from the listener: its sign is flipped, so 1000 / 0.9.
+    voice := play_3d(engine, wav, .{0, 0, -5}, velocity = .{0, 0, -34.3});
+    set_3d_min_max_distance(voice, 1, 1000);
+    set_3d_attenuation(voice, .NONE, 1);
+    update_3d_audio(engine);
+    out := render(engine, 0.3);
+    defer array_free(out);
+    expect(near(frequency_of(out, 2, 0), 1000.0 / 0.9, 5));
+} @test
+
+// ---- Lifetimes --------------------------------------------------------------------------------------------------------
+
+sources_may_outlive_their_engine :: (t: *Test) {
+    samples := sine(1000, 0.5, 0.2);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    speech := make_speech("Hello");
+    bus := make_bus();
+    queue := make_queue();
+
+    first := exact_engine();
+    play(first, wav);
+    play(first, speech);
+    play(first, bus);
+    play(first, queue);
+    deinit(*first);
+
+    // A new engine, quite possibly at the same address. A stale source must not stop one of its voices.
+    second := exact_engine();
+    defer deinit(*second);
+    other := wav_from_samples(samples);
+    defer destroy(other);
+    set_looping(other);
+    voice := play(second, other);
+
+    destroy(wav);
+    destroy(speech);
+    destroy(bus);
+    destroy(queue);
+    expect(is_valid(voice));
+} @test
+
+// ---- Errors -----------------------------------------------------------------------------------------------------------
+
+errors_are_readable :: (t: *Test) {
+    expect_equal(error_string(.OK), "No error");
+    expect_equal(error_string(.INVALID_PARAMETER), "Some parameter is invalid");
+    expect_equal(error_string(.FILE_NOT_FOUND), "File not found");
+    expect_equal(error_string(.FILE_LOAD_FAILED), "File found, but could not be loaded");
+    expect_equal(error_string(.OUT_OF_MEMORY), "Out of memory");
+
+    wav, err := load_wav("/no/such/file.wav");
+    defer destroy(wav);
+    expect(err.code == .FILE_NOT_FOUND);
+    expect_equal(err.message, "File not found");
+
+    stream, stream_err := load_wav_stream("/no/such/file.ogg");
+    defer destroy(stream);
+    expect(stream_err.code == .FILE_NOT_FOUND);
+} @test
+
+bad_data_is_refused :: (t: *Test) {
+    garbage: [256] u8;
+    for * garbage it.* = cast(u8) ((it_index * 37) & 0xff);
+    empty: [] u8;
+    no_samples: [] float32;
+
+    a, a_err := load_wav(garbage);
+    expect(a_err.code == .FILE_LOAD_FAILED);
+    expect(a_err.message.count > 0);
+    b, b_err := load_wav(empty);
+    expect(b_err.code == .INVALID_PARAMETER);
+    c, c_err := wav_from_samples(no_samples);
+    expect(c_err.code == .INVALID_PARAMETER);
+    one: [1] float32;
+    d, d_err := wav_from_samples(one, channels = 0);
+    expect(d_err.code == .INVALID_PARAMETER);
+    e, e_err := load_wav_stream(garbage);
+    expect(e_err.code == .FILE_LOAD_FAILED);
+    defer { destroy(a); destroy(b); destroy(c); destroy(d); destroy(e); }
+
+    monotone := make_monotone();
+    ted := make_ted_sid();
+    defer { destroy(monotone); destroy(ted); }
+    expect(load(monotone, garbage).code == .FILE_LOAD_FAILED);
+    expect(load(ted, garbage).code == .FILE_LOAD_FAILED);
+
+    sfxr, sfxr_err := make_sfxr(cast(Sfxr_Preset) 99);
+    defer destroy(sfxr);
+    expect(sfxr_err.code == .INVALID_PARAMETER);
+    expect(load_params(sfxr, garbage).code == .FILE_LOAD_FAILED);
+    expect(load_params(sfxr, "/no/such/params.sfx").code == .FILE_NOT_FOUND);
+} @test
+
+bad_engine_arguments_are_refused :: (t: *Test) {
+    engine: Soloud;
+    err := init(*engine, .NULL_DRIVER, channels = 3);
+    expect(err.code == .INVALID_PARAMETER);
+    expect(engine.ptr == null);
+    err = init(*engine, .NULL_DRIVER, buffer_size = 16);
+    expect(err.code == .INVALID_PARAMETER);
+    // A backend this build doesn't have.
+    err = init(*engine, .SDL2);
+    expect(err.code == .NOT_IMPLEMENTED);
+    expect(engine.ptr == null);
+
+    deinit(*engine);    // harmless
+
+    expect(init(*engine, .NULL_DRIVER).code == .OK);
+    defer deinit(*engine);
+    expect(backend_id(engine) == .NULL_DRIVER);
+    expect_equal(backend_name(engine), "null driver");
+    expect(soloud_version(engine) == 202002);
+
+    samples := sine(1000, 0.5, 0.1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer destroy(wav);
+    voice := play(engine, wav);
+    expect(set_relative_play_speed(voice, 0).code == .INVALID_PARAMETER);
+    expect(!is_valid(Voice.{}));
+    silent_bus := make_bus();
+    defer destroy(silent_bus);
+    expect(!is_valid(play(silent_bus, wav)));
+} @test
+
+init_or_null_always_ends_up_with_an_engine :: (t: *Test) {
+    // Headless machines get the null driver and machines with sound don't, so the check is that it works either way.
+    engine: Soloud;
+    is_null, err := init_or_null(*engine);
+    expect(err.code == .OK);
+    defer deinit(*engine);
+    expect(engine.ptr != null);
+    expect(is_null == (backend_id(engine) == .NULL_DRIVER));
+} @test

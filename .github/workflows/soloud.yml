@@ -1,0 +1,11 @@
+name: soloud
+on:
+  push:
+    paths: ["soloud/**", "tools/**", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml"]
+  pull_request:
+    paths: ["soloud/**", "tools/**", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml"]
+  workflow_dispatch:
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: soloud, examples: "hello render_to_wav play_tone"}

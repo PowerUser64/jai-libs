@@ -2,6 +2,7 @@
 //
 //     LLVM         JIT-compiles the envelope that shapes each note
 //     Faust        compiles a synthesizer from source and plays the melody
+//     SoLoud       speaks an introduction over the music, mixing offline with no audio device
 //     sherpa-onnx  writes the audio as a WAV, and with models present, speaks and transcribes a sentence
 //     FFmpeg       encodes a waveform video with AAC audio to an MP4, then decodes it to check it
 //     BLAKE3       fingerprints the published file
@@ -18,6 +19,7 @@ Blake3 :: #import "blake3";
 Faust  :: #import "faust";
 Llvm   :: #import "llvm-faust";
 Sherpa :: #import "sherpa-onnx";
+Soloud :: #import "soloud";
 Sqlite :: #import "sqlite";
 #import "ffmpeg"; // imported plainly: `for frame: audio_frames(*media)` needs it
 
@@ -101,6 +103,25 @@ compose :: (envelope: Envelope) -> [] float32 {
         position += count;
     }
     return song;
+}
+
+// Mixes speech over the song through SoLoud's offline renderer. Free the result.
+add_narration :: (song: [] float32) -> [] float32 {
+    engine: Soloud.Soloud;
+    init_error := Soloud.init(*engine, .NULL_DRIVER, sample_rate = RATE, channels = 1);
+    if init_error.code fail("SoLoud did not start: %", init_error.message);
+    defer Soloud.deinit(*engine);
+
+    music, music_error := Soloud.wav_from_samples(song, RATE);
+    if music_error.code fail("SoLoud refused the song: %", music_error.message);
+    defer Soloud.destroy(music);
+    speech, speech_error := Soloud.make_speech("A tune, made in Jai.");
+    if speech_error.code fail("SoLoud made no speech: %", speech_error.message);
+    defer Soloud.destroy(speech);
+
+    Soloud.play(engine, music, volume = 0.5);
+    Soloud.play(engine, speech, volume = 1);
+    return Soloud.render_until_finished(engine, max_seconds = 30);
 }
 
 draw_waveform :: (picture: *AVFrame, samples: [] float32, n: int) {
@@ -244,12 +265,20 @@ main :: () {
     print("llvm         % % % JIT: envelope(0.5) = %\n", major, minor, patch, envelope(0.5));
     if abs(envelope(0.5) - 0.5) > 0.0001 || envelope(1) != 1 fail("the envelope computed the wrong values");
 
-    song := compose(envelope);
-    defer array_free(song);
+    melody := compose(envelope);
+    defer array_free(melody);
     peak: float32;
-    for song peak = max(peak, abs(it));
-    print("faust        % rendered % samples, peak %\n", Faust.version(), song.count, peak);
-    if peak < 0.2 fail("the song is silent");
+    for melody peak = max(peak, abs(it));
+    print("faust        % rendered % samples, peak %\n", Faust.version(), melody.count, peak);
+    if peak < 0.2 fail("the melody is silent");
+
+    song := add_narration(melody);
+    defer array_free(song);
+    if song.count < melody.count fail("the mix has % samples, fewer than the % in the melody", song.count, melody.count);
+    difference: float32;
+    for melody difference = max(difference, abs(song[it_index] - it * 0.5));
+    print("soloud       mixed % samples offline; speech moved the mix by up to %\n", song.count, difference);
+    if difference < 0.01 fail("the speech is not in the mix");
 
     if !Sherpa.write_wave(wav_path, song, RATE) fail("cannot write %", wav_path);
     wave, wave_error := Sherpa.read_wave(wav_path);
