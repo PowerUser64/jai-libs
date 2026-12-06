@@ -153,17 +153,14 @@ hash_vectors :: (t: *Test) {
 } @test
 
 // The real recordings in upstream's tests/data are never committed. They're here only when a maintainer's build has
-// unpacked upstream's source, so each of these says so and passes when it isn't.
+// unpacked upstream's source, so a test needing one is reported as skipped when it isn't.
 upstream_data :: () -> string {
     return tprint("%../.build/chromaprint-1.6.2/tests/data/", #filepath);
 }
 
 read_raw_pcm :: (name: string) -> [] s16, found: bool {
     data, ok := read_entire_file(tprint("%1%2", upstream_data(), name), log_errors = false);
-    if !ok {
-        print("skipped: % isn't here; run tools/build_libs.jai to unpack upstream's source\n", name);
-        return .[], false;
-    }
+    if !ok return .[], false;
     samples: [] s16;
     samples.data = cast(*s16) data.data;
     samples.count = data.count / 2;
@@ -172,7 +169,7 @@ read_raw_pcm :: (name: string) -> [] s16, found: bool {
 
 upstreams_recording_gives_upstreams_fingerprint :: (t: *Test) {
     samples, found := read_raw_pcm("test_stereo_44100.raw");
-    if !found return;
+    if !found skip(t, "upstream's tests/data/test_stereo_44100.raw isn't here; run tools/build_libs.jai -- force to unpack upstream's source");
     defer free(samples.data);
     // Yes, upstream calls this stereo file mono in this test, and the expected value depends on it.
     fp, error := fingerprint(samples, 44100, 1);
