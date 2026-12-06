@@ -130,6 +130,10 @@ test_faust :: () {
     Faust.compute(*gain, .[input], .[output]);
     check(output[0] == 0.5 && output[3] == 2, "faust: gain applied to known input");
 
+    // libfaust reports this with a C++ exception, which has to unwind in a program holding every binding's runtime.
+    _, bad_error := Faust.compile_dsp("process = no_such_thing;");
+    check(bad_error != "", "faust: a bad program gives an error");
+
     osc, osc_error := Faust.compile_dsp("import(\"stdfaust.lib\"); process = os.osc(440);");
     check(!osc_error, tprint("faust: stdfaust.lib usable without an install %", osc_error));
     defer Faust.destroy(*osc);
