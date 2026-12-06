@@ -168,7 +168,7 @@ au_reports_latency :: () {
         seconds, status := latency(unit);
         expect_equal(status, 0);
         // Seconds, so compare in samples: exact up to the division's rounding.
-        expect(abs(seconds * rate - expected) < 1.0e-9, "AU latency % s at % Hz, not % samples", seconds, rate, expected);
+        expect(abs(seconds * rate - expected) < 1.0e-9, tprint("AU latency % s at % Hz, not % samples", seconds, rate, expected));
         input := impulse(256);
         output: [2] [] float;
         for * output it.* = NewArray(256, float,, temp);

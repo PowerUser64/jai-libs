@@ -606,3 +606,53 @@ COMPILE_TIME_HASH :: #run compile_time_hash();
 stretches_at_compile_time_with_the_same_result :: (t: *Test) {
     expect_equal(COMPILE_TIME_HASH, compile_time_hash());
 } @test
+
+// Pitch changed every few samples, as automation in a real-time pitch shifter does. Lowering the latency this way
+// can leave the stretcher with output the count doesn't let `pull` give; before `push` dropped it, push and pull
+// then both refused forever (with this seed, at about 14000 samples). Every call must take input or give output,
+// and the output must still come to the input's length at the end.
+streaming_survives_fast_pitch_changes :: (t: *Test) {
+    s: Stretcher;
+    ok := init(*s, 2, 1.0, 1.0, 48000, preserve_formants = true, fft_size = 4096);
+    assert(ok);
+    defer deinit(*s);
+    x: u64 = 10;
+    random :: (x: *u64) -> float64 {
+        x.* = x.* * 6364136223846793005 + 1442695040888963407;
+        return (cast(float64) (x.* >> 11)) / (cast(float64) (1 << 53));
+    }
+    block: [64] float32;
+    out_left: [4096] float32;
+    out_right: [4096] float32;
+    pushed, pulled := 0, 0;
+    stalls := 0;
+    while pushed < 100000 {
+        if random(*x) < 0.3 set_ratio(*s, 1.0, pow(2.0, (random(*x) * 26 - 13) / 12));
+        n := 1 + cast(int) (random(*x) * 63);
+        for i: 0..n - 1 block[i] = cast(float32) sin(0.01 * (pushed + i));
+        left: [] float32 = .{n, block.data};
+        while left.count {
+            consumed := push(*s, left, left);
+            left.data += consumed;
+            left.count -= consumed;
+            pushed += consumed;
+            got := 0;
+            while true {
+                k := pull(*s, out_left, out_right);
+                if !k break;
+                got += k;
+            }
+            pulled += got;
+            if !consumed && !got { stalls += 1; break; }
+        }
+        if stalls break;
+    }
+    expect_equal(stalls, 0);
+    finish(*s);
+    while true {
+        k := pull(*s, out_left, out_right);
+        if !k break;
+        pulled += k;
+    }
+    expect_equal(pulled, pushed);
+} @test

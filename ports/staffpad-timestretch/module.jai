@@ -193,7 +193,14 @@ push :: (s: *Stretcher, left: [] float32, right: [] float32 = .[]) -> consumed: 
         }
 
         if s.discard > 0 drop_output(s);
-        if s.core.available_output > 0 break;
+        if s.core.available_output > 0 {
+            if pullable(s) > 0 break;
+            // The stretcher has output the count doesn't let `pull` give: a change of factors lowered its latency,
+            // so it ran ahead of its input. Waiting would stall push and pull both, so drop it, which keeps the
+            // output aligned with the input. Upstream's wrapper never meets this, as it pulls by output count.
+            s.discard += s.core.available_output;
+            drop_output(s);
+        }
         wanted := next_feed_size(s);
         n := min(wanted - s.chunk_fill, left.count - consumed);
         copy_in(s, left, right, consumed, n);
@@ -216,8 +223,7 @@ finish :: (s: *Stretcher) {
 pull :: (s: *Stretcher, left: [] float32, right: [] float32 = .[]) -> frames: int {
     assert(s.channels != 0, "init the Stretcher first");
     assert(s.channels == 1 || right.count >= left.count);
-    expected := s.earlier_output + (cast(float64) s.frames_at_ratio) * s.ratio;
-    wanted := min(left.count, (cast(int) floor(expected + 0.5)) - s.emitted);
+    wanted := min(left.count, pullable(s));
     if wanted <= 0 return 0;
 
     done := 0;
@@ -360,6 +366,12 @@ feed_chunk :: (s: *Stretcher, n: int) {
     s.required = max(0, s.required - n);
     s.chunk_fill = 0;
     if s.discard > 0 drop_output(s);
+}
+
+// How many more frames `pull` may give: the input so far times the ratio, less what it gave.
+pullable :: (s: *Stretcher) -> int {
+    expected := s.earlier_output + (cast(float64) s.frames_at_ratio) * s.ratio;
+    return (cast(int) floor(expected + 0.5)) - s.emitted;
 }
 
 drop_output :: (s: *Stretcher) {

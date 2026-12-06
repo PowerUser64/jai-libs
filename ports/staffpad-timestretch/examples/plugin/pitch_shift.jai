@@ -67,12 +67,14 @@ Pitch_Shift :: struct {
     }
 
     reset :: (using p: *Pitch_Shift) {
+        if !fifo[0].count return;   // not active: some hosts reset before initializing
         Stretch.reset(*stretcher);
         for fifo memset(it.data, 0, it.count * size_of(float32));
         pulled, played = 0, 0;
     }
 
     process :: (using p: *Pitch_Shift, block: *Process_Block) {
+        if !fifo[0].count return;   // the core only processes while active; this is a guard
         // Parameter changes split the block, so they take effect at their own sample.
         wanted := pitch_factor(p);
         if wanted != pitch {
@@ -88,7 +90,8 @@ Pitch_Shift :: struct {
             consumed := Stretch.push(*stretcher, left, right);
             left.data += consumed; left.count -= consumed;
             right.data += consumed; right.count -= consumed;
-            drain(p);
+            // The Stretcher always takes input or gives output; never spin on the audio thread if it doesn't.
+            if !drain(p) && !consumed break;
         }
 
         for i: 0..block.frames - 1 {
@@ -103,14 +106,17 @@ Pitch_Shift :: struct {
     }
 
     // Takes everything the Stretcher has into the FIFO, in pieces that don't cross its end.
-    drain :: (using p: *Pitch_Shift) {
+    drain :: (using p: *Pitch_Shift) -> took: int {
+        took := 0;
         while true {
             start := pulled & mask;
             room := fifo[0].count - start;
             n := Stretch.pull(*stretcher, .{room, fifo[0].data + start}, .{room, fifo[1].data + start});
             if !n break;
             pulled += n;
+            took += n;
         }
+        return took;
     }
 
     apply_switches :: (using p: *Pitch_Shift) {

@@ -326,6 +326,28 @@ matches_the_port_streaming_api_sample_for_sample :: () {
     expected, lag = reference(left, right, from_the_top);
     expect(lag <= latency, tprint("from the top, the Stretcher lagged by %, past the latency %", lag, latency));
     expect_delayed_copy(output, expected, latency, "against Stretcher, from the top");
+
+    // Automation every few samples, as pluginval's parameter tests do: this once stalled the Stretcher (see the port's
+    // streaming_survives_fast_pitch_changes), which hung the plugin. 400 random changes in 60000 samples.
+    fast: [..] Change;
+    fast.allocator = temp;
+    x: u64 = 5;
+    random :: (x: *u64) -> float64 {
+        x.* = x.* * 6364136223846793005 + 1442695040888963407;
+        return (cast(float64) (x.* >> 11)) / (cast(float64) (1 << 53));
+    }
+    time := 0;
+    while time < 60000 {
+        array_add(*fast, .{time = time, semitones = cast(s32) (random(*x) * 25) - 12, cents = cast(float) (random(*x) * 200 - 100), formants = random(*x) < 0.5});
+        time += 1 + cast(int) (random(*x) * 300);
+    }
+    short_left: [] float = .{60000, left.data};
+    short_right: [] float = .{60000, right.data};
+    output, latency = run_clap(short_left, short_right, fast, sizes);
+    expected, lag = reference(short_left, short_right, fast, step = 1);
+    print("% fast changes: the Stretcher lagged at most %\n", fast.count, lag);
+    expect(lag <= latency, tprint("with fast changes, the Stretcher lagged by %, past the latency %", lag, latency));
+    expect_delayed_copy(output, expected, latency, "against Stretcher, with fast changes");
 }
 
 // The latency covers the Stretcher's worst lag: from the start at the highest pitch, jumps between the ends, and
