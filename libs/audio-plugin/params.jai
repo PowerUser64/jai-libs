@@ -49,6 +49,16 @@ Param_Info :: struct {
     size: s32;              // of the field, for INT and ENUM
     signed: bool;           // for INT and ENUM
     enum_names: [] string;  // for ENUM, in order of value from `min`
+    scale: Param_Scale;     // how the 0 to 1 a host or knob moves maps to the range (WIP: not yet used by formats)
+    centre: float64;        // for SKEW: the value at half travel
+}
+
+// WIP (param-scale): how normalized 0 to 1 maps onto min to max.
+Param_Scale :: enum u8 {
+    LINEAR;
+    LOG;        // equal ratios per equal travel; min must be above 0
+    SKEW;       // a power curve through `centre` at half travel
+    EXP;        // normalized is linear in e^value (Faust's [scale:exp])
 }
 
 // The parameters of `T`, from its `@Param` notes. Runs at compile time; a bad note stops the build with a message
@@ -188,7 +198,70 @@ join_runtime_params :: (fixed: [] Param_Info, extra: [] Param_Info, struct_size:
     return result;
 }
 
+// WIP (param-scale): a parameter's plain value as 0 to 1, through its scale. Not yet wired into the formats.
+param_to_normalized :: (p: Param_Info, plain: float64) -> float64 #no_context {
+    if !(p.max > p.min) return 0;
+    v := plain;
+    if v != v || v <= p.min return 0;
+    if v >= p.max return 1;
+    n: float64;
+    if p.scale == {
+        case .LOG;  n = nc_log(v / p.min) / nc_log(p.max / p.min);
+        case .SKEW; n = nc_pow((v - p.min) / (p.max - p.min), 1 / skew_exponent(p));
+        case .EXP;  d := nc_exp(p.min - p.max); n = (nc_exp(v - p.max) - d) / (1 - d);
+        case;       n = (v - p.min) / (p.max - p.min);
+    }
+    return ifx n < 0 then 0.0 else ifx n > 1 then 1.0 else n;
+}
+
+// WIP (param-scale): the inverse of [param_to_normalized].
+param_from_normalized :: (p: Param_Info, normalized: float64) -> float64 #no_context {
+    n := normalized;
+    if n != n || n <= 0 return p.min;
+    if n >= 1 return p.max;
+    if p.scale == {
+        case .LOG;  return p.min * nc_exp(n * nc_log(p.max / p.min));
+        case .SKEW; return p.min + (p.max - p.min) * nc_pow(n, skew_exponent(p));
+        case .EXP;  d := nc_exp(p.min - p.max); return p.max + nc_log(d + n * (1 - d));
+    }
+    return p.min + n * (p.max - p.min);
+}
+
 #scope_file
+
+skew_exponent :: (p: Param_Info) -> float64 #no_context {
+    return nc_log((p.centre - p.min) / (p.max - p.min)) / nc_log(0.5);
+}
+
+nc_pow :: (x: float64, y: float64) -> float64 #no_context { if x <= 0 return 0; return nc_exp(y * nc_log(x)); }
+
+// Natural log and e^x without a context, for the audio thread: x = m 2^e, atanh series on m.
+nc_log :: (x: float64) -> float64 #no_context {
+    if !(x > 0) return -1.0e308;
+    bits := (cast(*u64) *x).*;
+    e := cast(s64) ((bits >> 52) & 0x7FF) - 1023;
+    mb := (bits & 0x000F_FFFF_FFFF_FFFF) | 0x3FF0_0000_0000_0000;
+    m := (cast(*float64) *mb).*;
+    if m > 1.4142135623730951 { m *= 0.5; e += 1; }
+    z := (m - 1) / (m + 1);
+    z2 := z * z;
+    term := z;
+    total := z;
+    for k: 1..24 { term *= z2; total += term / cast(float64) (2 * k + 1); }
+    return 2 * total + cast(float64) e * 0.693147180559945309417;
+}
+
+nc_exp :: (x: float64) -> float64 #no_context {
+    if x > 709 return 1.0e308;
+    if x < -708 return 0;
+    k := cast(s64) (x * 1.4426950408889634 + ifx x >= 0 then 0.5 else -0.5);
+    r := (x - cast(float64) k * 0.6931471803691238) - cast(float64) k * 1.9082149292705877e-10;
+    term: float64 = 1;
+    total: float64 = 1;
+    for i: 1..20 { term *= r / cast(float64) i; total += term; }
+    bits := cast(u64) (k + 1023) << 52;
+    return total * (cast(*float64) *bits).*;
+}
 
 parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: *u8) -> Param_Info {
     param: Param_Info;
