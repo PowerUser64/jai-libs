@@ -49,6 +49,14 @@ close_window :: (e: *Editor) {
     w.* = .{};
 }
 
+// Shows or hides the window, as a host asks.
+show_window :: (e: *Editor, show: bool) {
+    w := *e.window;
+    if !w.display return;
+    if show x11.MapWindow(w.display, w.window); else x11.UnmapWindow(w.display, w.window);
+    x11.Flush(w.display);
+}
+
 // After a scale change: the window takes the canvas's new size.
 resize_window :: (e: *Editor) {
     w := *e.window;
