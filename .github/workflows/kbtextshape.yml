@@ -1,0 +1,15 @@
+name: kbtextshape
+on:
+  push:
+    branches: [trunk, "ci/kbtextshape"]
+    paths: ["bindings/kbtextshape/**", "tools/**", ".github/workflows/kbtextshape.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/kbtextshape/**", "tools/**", ".github/workflows/kbtextshape.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: kbtextshape}

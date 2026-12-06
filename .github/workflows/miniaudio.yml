@@ -1,0 +1,15 @@
+name: miniaudio
+on:
+  push:
+    branches: [trunk, "ci/audio-io"]
+    paths: ["bindings/miniaudio/**", "tools/**", ".github/workflows/miniaudio.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/miniaudio/**", "tools/**", ".github/workflows/miniaudio.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: miniaudio}
