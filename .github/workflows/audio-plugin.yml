@@ -123,10 +123,10 @@ jobs:
         with:
           path: libs/audio-plugin/.build/vst3-validator
           key: vst3-validator-3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96-${{ matrix.os }}
-      # Its CMake project configures the SDK's editor host too, which wants GTK 3 on Linux.
-      - name: Install GTK 3 for vst3sdk's CMake project
+      # Its CMake project configures the SDK's editor host too, which wants GTK 3 and gtkmm on Linux.
+      - name: Install GTK 3 and gtkmm for vst3sdk's CMake project
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.vst3-validator-cache.outputs.cache-hit != 'true' }}
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libgtkmm-3.0-dev
       - name: Build Steinberg's validator from vst3sdk
         if: ${{ !cancelled() && steps.vst3-validator-cache.outputs.cache-hit != 'true' }}
         run: jaic tools/build_vst3_validator.jai -interp
