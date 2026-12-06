@@ -18,6 +18,7 @@ Soxr   :: #import "soxr";
 Loudness :: #import "ebur128";
 Zstd   :: #import "zstd";
 Box2d  :: #import "box2d";
+Tree_Sitter :: #import "tree-sitter";
 Print  :: #import "chromaprint";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../../bindings/ffmpeg/examples/sample.jai";
@@ -293,6 +294,18 @@ test_box2d :: () {
     check(abs(Box2d.position(body).y - 94.97917) < 0.001, "box2d: free fall after one second");
 }
 
+// tree-sitter: a query finds the two parameters of a C function.
+test_tree_sitter :: () {
+    using Tree_Sitter;
+    tree, error := parse(language(.C), "int add(int a, int b) { return a + b; }");
+    defer close(*tree);
+    query, qe := compile_query(language(.C), "(parameter_declaration declarator: (identifier) @p)");
+    defer close(*query);
+    names: [..] string; defer array_free(names);
+    for captures(*query, root_node(*tree)) array_add(*names, text(it.node));
+    check(error.kind == .NONE && qe.kind == .NONE && names.count == 2 && names[0] == "a" && names[1] == "b", "tree-sitter: parameters a and b");
+}
+
 main :: () {
     test_blake3();
     test_sqlite();
@@ -307,6 +320,7 @@ main :: () {
     test_ebur128();
     test_zstd();
     test_box2d();
+    test_tree_sitter();
     if failures { print("% FAILED\n", failures); exit(1); }
     print("all bindings passed in one program\n");
 }

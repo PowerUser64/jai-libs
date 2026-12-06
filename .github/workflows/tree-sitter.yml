@@ -1,0 +1,15 @@
+name: tree-sitter
+on:
+  push:
+    branches: [trunk, "ci/tree-sitter"]
+    paths: ["bindings/tree-sitter/**", "tools/**", "build.jai", ".github/workflows/tree-sitter.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/tree-sitter/**", "tools/**", "build.jai", ".github/workflows/tree-sitter.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: tree-sitter}
