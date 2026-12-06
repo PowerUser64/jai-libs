@@ -41,6 +41,7 @@ jobs:
         with:
           ffmpeg-tools: ${{ inputs.lib == 'ffmpeg' && steps.cache.outputs.cache-hit != 'true' }}
       - name: Provide the archive
+        id: provide
         run: jaic build.jai -interp -- libs ${{ inputs.lib }}
       # Saved now rather than at the end, so that a failing test doesn't mean building it all again.
       - name: Save the built archive
@@ -51,5 +52,7 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Run the examples
         run: jaic build.jai -interp -- examples ${{ inputs.lib }}
+      # Runs whether or not an example failed, so one run shows both.
       - name: Run the tests
+        if: ${{ !cancelled() && steps.provide.outcome == 'success' }}
         run: jaic build.jai -interp -- test ${{ inputs.lib }}

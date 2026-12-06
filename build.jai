@@ -58,6 +58,7 @@ step :: (what: string, args: ..string, cwd := "", show_output := false) -> bool 
     if show_output && ok print("%", out);
     if !ok {
         if result.type == .FAILED_TO_LAUNCH print("could not start %; is it on PATH?\n", args[0]);
+        else print("% with code % (%)\n", result.type, result.exit_code, formatInt(cast,no_check(u32) result.exit_code, base = 16));
         print("%\n%\n", out, err);
         array_add(*failed, what);
     } else {
