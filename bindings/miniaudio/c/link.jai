@@ -1,0 +1,25 @@
+// The one place that knows where the prebuilt archive is. Paths are relative to this file.
+//
+// Always `,no_dll`: there is no shared build, so compile-time code (`#run`) can't call miniaudio, and can never
+// silently load a system copy of some other version. Audio devices call back on threads of their own, which `#run`
+// code can't take anyway.
+#if OS == .LINUX && CPU == .X64        miniaudio_lib :: #library,no_dll "../lib/linux-x64/libminiaudio";
+else #if OS == .LINUX && CPU == .ARM64 miniaudio_lib :: #library,no_dll "../lib/linux-arm64/libminiaudio";
+else #if OS == .MACOS && CPU == .ARM64 miniaudio_lib :: #library,no_dll "../lib/macos-arm64/libminiaudio";
+else #if OS == .MACOS && CPU == .X64   miniaudio_lib :: #library,no_dll "../lib/macos-x64/libminiaudio";
+else #if OS == .WINDOWS && CPU == .X64 miniaudio_lib :: #library,no_dll "../lib/windows-x64/miniaudio";
+else #assert(false, "miniaudio: no prebuilt library for this OS and CPU");
+
+// What the archive needs from the system, all part of the OS. On Linux, libm, pthread and dl from the C library; the
+// sound servers and ALSA are loaded with dlopen when a context opens, so nothing of theirs is linked. On macOS, Core
+// Audio's frameworks. On Windows, nothing: miniaudio loads WASAPI's COM libraries itself.
+#if OS == .LINUX {
+    miniaudio_m       :: #system_library,link_always "m";
+    miniaudio_pthread :: #system_library,link_always "pthread";
+    miniaudio_dl      :: #system_library,link_always "dl";
+}
+#if OS == .MACOS {
+    miniaudio_corefoundation :: #system_library,link_always "CoreFoundation";
+    miniaudio_coreaudio      :: #system_library,link_always "CoreAudio";
+    miniaudio_audiotoolbox   :: #system_library,link_always "AudioToolbox";
+}
