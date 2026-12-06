@@ -640,8 +640,8 @@ Time grows with dimensions times rows, so divide the row counts by 4 for 1,536 d
 | Platform | Status |
 |---|---|
 | `linux-x64` | Tests pass. vec1 picks AVX2 code at run time on a CPU that has it, and scalar code otherwise; a test fails if it picks scalar on an AVX2 CPU |
-| `linux-arm64` | Tests pass under qemu, with NEON. Not run on hardware |
-| `macos-arm64`, `macos-x64`, `windows-x64` | The committed archives don't contain vec1 yet, until the `publish-prebuilts` workflow rebuilds them: until then a program calling `enable_sqlite_vectors` there fails to link, with `sqlite3_vec1_init` undefined. Compile-checked only; nothing has run there |
+| `linux-arm64` | Tests pass on CI's arm64 runners and under qemu, with NEON |
+| `macos-arm64`, `macos-x64`, `windows-x64` | Tests pass in CI. The archives, built by the `publish-prebuilts` workflow, contain vec1 |
 
 vec1's x64 code is built twice, once with AVX2 and FMA, and the entry point checks the CPU itself (`cpuid`, and that the OS saves the AVX registers), so it needs nothing from the compiler's runtime. With MSVC, vec1's own check uses the `__cpuid` intrinsics.
 
@@ -654,12 +654,12 @@ Jacket and a platform linker, the same things a Jai hello world needs: `cc` on L
 | Platform | Archive | Status |
 |---|---|---|
 | `linux-x64` | committed, cross-built with `zig cc` against glibc 2.28, with vec1 | Tests pass |
-| `linux-arm64` | committed, cross-built with `zig cc` against glibc 2.28, with vec1 | Tests pass under qemu |
-| `macos-arm64`, `macos-x64`, `windows-x64` | committed, built by CI; **without vec1** until the next `publish-prebuilts` run | Tests and examples run by CI, before vec1. See [Platforms for vectors](#platforms-for-vectors) |
+| `linux-arm64` | committed, cross-built with `zig cc` against glibc 2.28, with vec1 | Tests and examples pass in CI, and under qemu |
+| `macos-arm64`, `macos-x64`, `windows-x64` | committed, built by the `publish-prebuilts` workflow, with vec1 | Tests and examples pass in CI |
 
-The ORM has the same status: its tests pass on `linux-x64` and, apart from the compile-time SQL checks, which a cross build skips, under qemu on `linux-arm64`. It compile-checks for Windows and both Macs. Its compile-time checks use `dlopen`, so they're untried on a Mac, and skipped on Windows.
+The ORM's tests run with the binding's, so they pass in CI on all five platforms too. Its compile-time SQL checks load a shared build of SQLite with `dlopen`: the committed `.so` on `linux-x64`, or one they build from the archive with `cc` on Linux and macOS. They're skipped on Windows and in cross builds. They ran on `linux-x64`; whether they ran on CI's Mac runners isn't shown in its log.
 
-To get the Windows archive until it is committed, run this once from a Visual Studio developer prompt, with a Jacket release toolchain. It needs the network, `cl` and `lib`:
+To rebuild the Windows archive yourself, run this once from a Visual Studio developer prompt, with a Jacket release toolchain. It needs the network, `cl` and `lib`:
 
 ```sh
 jaic tools/build_libs.jai -interp
