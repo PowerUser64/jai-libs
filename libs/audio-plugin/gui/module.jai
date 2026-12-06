@@ -23,11 +23,13 @@
 #import "Basic";
 #import "Math";
 #import "audio-plugin";
+#import "font";
 
 #load "font.jai";
 #load "canvas.jai";
 #load "ui.jai";
 #load "editor.jai";
+#load "text.jai";
 #load "qoi.jai";
 #load "png.jai";
 #load "window.jai";
