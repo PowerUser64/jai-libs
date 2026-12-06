@@ -291,3 +291,63 @@ give_input :: (ref: *void, flags: *AU.AudioUnitRenderActionFlags, stamp: *AU.Aud
     }
     return 0;
 }
+
+#scope_export
+
+// The unit's Cocoa editor, as a host gets it: kAudioUnitProperty_CocoaUI names a bundle and a class; NSBundle loads
+// the class, which must conform to AUCocoaUIBase, and its uiViewForAudioUnit:withSize: gives the view. The view is put
+// in a new window, so it can take mouse events. The error is temporary text.
+Au_Editor :: struct {
+    window: *void;
+    view: *void;
+    class_from_bundle: bool;    // NSBundle's classNamed: found the class, as hosts look it up
+}
+
+open_au_editor :: (instance: Au_Instance) -> Au_Editor, error: string {
+    info: AU.AudioUnitCocoaViewInfo;
+    size: u32 = size_of(AU.AudioUnitCocoaViewInfo);
+    status := AU.AudioUnitGetProperty(instance.unit, AU.kAudioUnitProperty_CocoaUI, AU.kAudioUnitScope_Global, 0, *info, *size);
+    if status != 0 return .{}, tprint("no CocoaUI property: %", status);
+    defer { AU.CFRelease(info.mCocoaAUViewBundleLocation); AU.CFRelease(info.mCocoaAUViewClass[0]); }
+    name := from_cf_string(info.mCocoaAUViewClass[0]);
+    ensure_application();
+    result: Au_Editor;
+    bundle := send(cls("NSBundle"), "bundleWithURL:", info.mCocoaAUViewBundleLocation);
+    factory_class: *void;
+    if bundle factory_class = send(bundle, "classNamed:", info.mCocoaAUViewClass[0]);
+    result.class_from_bundle = factory_class != null;
+    if !factory_class factory_class = objc_lookUpClass(temp_c_string(name));
+    if !factory_class return .{}, tprint("no class % at all", name);
+    proto := objc_getProtocol("AUCocoaUIBase");
+    if !proto || !class_conformsToProtocol(factory_class, proto) return .{}, tprint("% doesn't conform to AUCocoaUIBase", name);
+    factory := send(send(factory_class, "alloc"), "init");
+    defer send(factory, "release");
+    make := cast(#type (r: *void, s: *void, unit: *void, size: NS_Size) -> *void #c_call) cast(*void) objc_msgSend;
+    view := make(factory, sel("uiViewForAudioUnit:withSize:"), instance.unit, .{400, 300});
+    if !view return .{}, "uiViewForAudioUnit:withSize: gave no view";
+    height := send_frame_height(view);
+    init := cast(#type (r: *void, s: *void, rect: NS_Rect, style: u64, backing: u64, defer_: s8) -> *void #c_call) cast(*void) objc_msgSend;
+    window := init(send(cls("NSWindow"), "alloc"), sel("initWithContentRect:styleMask:backing:defer:"), .{.{100, 100}, .{400, height}}, 1, 2, 0);
+    send(window, "setReleasedWhenClosed:", null);
+    send(send(window, "contentView"), "addSubview:", view);
+    send(window, "orderFront:", null);
+    result.window = window;
+    result.view = view;
+    return result, "";
+}
+
+// Mouse input to the AU editor's view, at (x, y) in points from its top left.
+send_mouse :: (editor: Au_Editor, what: Mouse, x: int, y: int, time_ms: u64 = 0) {
+    if !editor.view || what == .WHEEL_UP || what == .WHEEL_DOWN return;
+    p := NS_Point.{cast(float64) x, send_frame_height(editor.view) - y};
+    type: u64 = ifx what == .PRESS then 1 else ifx what == .RELEASE then 2 else 6;
+    e := make_ns_mouse_event(editor.window, type, p, time_ms / 1000.0);
+    selector := ifx what == .PRESS then "mouseDown:" else ifx what == .RELEASE then "mouseUp:" else "mouseDragged:";
+    send(editor.view, selector, e);
+}
+
+// Closes the editor's window; the view, which the window held, is freed, and frees its editor.
+close :: (editor: *Au_Editor) {
+    if editor.window { send(editor.view, "removeFromSuperview"); send(editor.window, "close"); send(editor.window, "release"); }
+    editor.* = .{};
+}
