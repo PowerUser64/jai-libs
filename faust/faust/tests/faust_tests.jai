@@ -122,6 +122,29 @@ frequency_parameter_moves_the_sine :: (t: *Test) {
     expect(abs(crossings(out) - 1000) <= 1, tprint("% crossings at 1000 Hz", crossings(out)));
 } @test
 
+// Each of these is a call into the C library from compiled code, resolved when the program is linked by the JIT.
+math_functions_run :: (t: *Test) {
+    Case :: struct { faust: string; want: float64; }
+    CASES :: Case.[
+        .{"abs", 0.5}, .{"acos", 1.04719755}, .{"asin", 0.52359878}, .{"atan", 0.46364761}, .{"atan2(_, 2)", 0.24497866},
+        .{"ceil", 1}, .{"cos", 0.87758256}, .{"exp", 1.64872127}, .{"floor", 0}, .{"fmod(_, 0.3)", 0.2},
+        .{"log", -0.69314718}, .{"log10", -0.30102999}, .{"pow(_, 3)", 0.125}, .{"remainder(_, 0.3)", -0.1}, .{"rint", 0},
+        .{"round", 1}, .{"sin", 0.47942554}, .{"sqrt", 0.70710678}, .{"tan", 0.54630249},
+        .{"ma.cosh", 1.12762597}, .{"ma.sinh", 0.52109531}, .{"ma.tanh", 0.46211716}, .{"ma.asinh", 0.48121183},
+        .{"+(1) : ma.acosh", 0.96242365}, .{"ma.atanh", 0.54930614}, .{"ma.cbrt", 0.79370053}, .{"ma.hypot(_, 1)", 1.11803399},
+        .{"ma.erf", 0.52049988}, .{"ma.erfc", 0.47950012}, .{"ma.gamma", 1.77245385}, .{"ma.lgamma", 0.57236494},
+        .{"ma.copysign(_, -1)", -0.5}, .{"ma.ldexp(_, 3)", 4},
+    ];
+    for CASES {
+        dsp := compile_or_fail(t, tprint("import(\"stdfaust.lib\"); process = %;", it.faust));
+        defer destroy(*dsp);
+        input := float32.[0.5, 0.5];
+        out: [2] float32;
+        expect(compute(*dsp, .[input], .[out]));
+        expect(abs(cast(float64) out[1] - it.want) < 1.0e-5, tprint("%: got %, want %", it.faust, out[1], it.want));
+    }
+} @test
+
 routing_sends_channels_where_declared :: (t: *Test) {
     dsp := compile_or_fail(t, "process(a, b, c) = c * 2, a + b, a - b, b;");
     defer destroy(*dsp);

@@ -16,11 +16,34 @@ struct EmbeddedLibrary {
 extern const EmbeddedLibrary gFaustJaiLibraries[];
 extern const int             gFaustJaiLibraryCount;
 
+#ifdef _WIN32
+#include <math.h>
+// Declared in llvm-c/Support.h. The archive holds LLVM, so nothing more is needed to link it.
+extern "C" void LLVMAddSymbol(const char* name, void* value);
+
+// The JIT resolves C math functions by looking in the loaded DLLs, but on x64 MSVC defines these in its headers and the
+// CRT exports nothing by those names. Compiled code then calls address zero: `abs` in Faust crashed, as fabsf.
+static float jai_fabsf(float x) { return fabsf(x); }
+static float jai_hypotf(float x, float y) { return hypotf(x, y); }
+static float jai_ldexpf(float x, int e) { return ldexpf(x, e); }
+static float jai_frexpf(float x, int* e) { return frexpf(x, e); }
+
+static void register_inline_math()
+{
+    LLVMAddSymbol("fabsf", reinterpret_cast<void*>(jai_fabsf));
+    LLVMAddSymbol("hypotf", reinterpret_cast<void*>(jai_hypotf));
+    LLVMAddSymbol("ldexpf", reinterpret_cast<void*>(jai_ldexpf));
+    LLVMAddSymbol("frexpf", reinterpret_cast<void*>(jai_frexpf));
+}
+#else
+static void register_inline_math() {}
+#endif
+
 extern "C" {
 
 LIBFAUST_API bool faustjai_start(void)
 {
-    static const bool started = startMTDSPFactories();
+    static const bool started = (register_inline_math(), startMTDSPFactories());
     return started;
 }
 
