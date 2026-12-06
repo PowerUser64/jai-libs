@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Writes tests/golden.jai from Audacity's C++, for the tests that run without it. Usage:
-//     tools/oracle/build.sh AUDACITY_CHECKOUT ORACLE_DIR
+//     jaic tools/oracle/build.jai -interp -- AUDACITY_CHECKOUT ORACLE_DIR
 //     jaic tools/make_golden.jai -import_dir .. -exe .build/make_golden && .build/make_golden ORACLE_DIR WORK_DIR
 // Run from this folder. Each line of the table is, for one entry of CASES:
 //   the frames made;

@@ -168,7 +168,7 @@ C++ standard libraries also disagree: the standard fixes `mt19937` but not its d
 `tools/compare.jai` prints the table for every case, and `tools/make_golden.jai` regenerates the test values. To run them, you need a clone of Audacity at the pinned tag:
 
 ```sh
-tools/oracle/build.sh AUDACITY_CHECKOUT ORACLE_DIR
+jaic tools/oracle/build.jai -interp -- AUDACITY_CHECKOUT ORACLE_DIR
 jaic tools/compare.jai -import_dir .. -o -exe .build/compare && .build/compare ORACLE_DIR WORK_DIR
 jaic tools/make_golden.jai -import_dir .. -exe .build/make_golden && .build/make_golden ORACLE_DIR WORK_DIR
 ```
