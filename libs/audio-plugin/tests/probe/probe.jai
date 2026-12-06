@@ -1,7 +1,8 @@
 // A plugin for tests, which shows on its outputs what it was given and when:
 // - output 0 is the `level` parameter, so a change shows at the sample it lands on;
 // - output 1 is the key of the sounding note divided by 128, or 0, so notes and MIDI show where they land;
-// - a note off is answered with a NOTE_END event at the same sample, sent from the next stretch;
+// - a note off is answered with a NOTE_END event at the same sample, sent from the next stretch, and a MIDI control
+//   change is sent back unchanged the same way;
 // - with `allocate` on, process allocates, which the audio thread's allocator must stop.
 #import "Basic";
 #import "audio-plugin";
@@ -28,11 +29,18 @@ Probe :: struct {
     key: float;
     ended: Note;            // a note that ended, to report at the start of the next stretch
     has_ended: bool;
+    echo: [3] u8;           // a MIDI control change, to send back at the start of the next stretch
+    has_echo: bool;
 
     process :: (using probe: *Probe, block: *Process_Block) {
         if allocate {
             p := New(int);
             free(p);
+        }
+        if has_echo {
+            // A control change comes back unchanged, at its own sample.
+            send_event(block, .{kind = .MIDI, midi = echo});
+            has_echo = false;
         }
         if has_ended {
             // A stretch starts at the event that made it, so time 0 here is the note off's own sample.
@@ -57,8 +65,9 @@ Probe :: struct {
                 status := e.midi[0] & 0xF0;
                 if status == 0x90 && e.midi[2] > 0 key = e.midi[1] / 128.0;
                 else if status == 0x80 || status == 0x90 key = 0;
+                else if status == 0xB0 echo, has_echo = e.midi, true;
         }
     }
 }
 
-#insert #run export_plugin(Probe, .{formats = .[.CLAP]});
+#insert #run export_plugin(Probe, .{formats = .[.CLAP, .VST2]});
