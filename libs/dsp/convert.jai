@@ -15,7 +15,7 @@
 // deinterleave(float.[1, -1, 2, -2, 3, -3], .[left, right]);
 // assert(left[2] == 3 && right[2] == -3);
 // ```
-deinterleave :: (interleaved: [] $T, channels: [] [] T) {
+deinterleave :: (interleaved: [] $T, channels: [][] T) {
     if !channels.count return;
     frames := channels[0].count;
     n := channels.count;
@@ -27,7 +27,7 @@ deinterleave :: (interleaved: [] $T, channels: [] [] T) {
 }
 
 // Joins one slice per channel into interleaved frames, `L R L R ...`, the opposite of [deinterleave]. Doesn't allocate.
-interleave :: (channels: [] [] T, interleaved: [] $T) {
+interleave :: (channels: [][] T, interleaved: [] $T) {
     if !channels.count return;
     frames := channels[0].count;
     n := channels.count;
@@ -45,39 +45,51 @@ interleave :: (channels: [] [] T, interleaved: [] $T) {
 // float_to_int16(float.[0, 0.5, 1, -1], out);
 // assert(out[1] == 16384 && out[2] == 32767 && out[3] == -32768);
 // ```
-float_to_int16 :: (source: [] $T, destination: [] s16) #modify { return T == float32 || T == float64, "dsp.float_to_int16: source is [] float32 or [] float64"; } {
+float_to_int16 :: (source: [] $T, destination: [] s16) #modify {
+    return T == float32 || T == float64, "dsp.float_to_int16: source is [] float32 or [] float64";
+} {
     check_lengths(source.count, destination.count, "float_to_int16");
     for source destination[it_index] = cast(s16) quantize(it, 32768.0, -32768, 32767);
 }
 
 // Converts floats to 24-bit integers held in `s32`, rounding and clipping. Doesn't allocate.
-float_to_int24 :: (source: [] $T, destination: [] s32) #modify { return T == float32 || T == float64, "dsp.float_to_int24: source is [] float32 or [] float64"; } {
+float_to_int24 :: (source: [] $T, destination: [] s32) #modify {
+    return T == float32 || T == float64, "dsp.float_to_int24: source is [] float32 or [] float64";
+} {
     check_lengths(source.count, destination.count, "float_to_int24");
     for source destination[it_index] = cast(s32) quantize(it, 8388608.0, -8388608, 8388607);
 }
 
 // Converts floats to 32-bit integers, rounding and clipping. A `float32` holds only 24 bits, so from `float32` the
 // low 8 bits come out 0 unless the value is small. Doesn't allocate.
-float_to_int32 :: (source: [] $T, destination: [] s32) #modify { return T == float32 || T == float64, "dsp.float_to_int32: source is [] float32 or [] float64"; } {
+float_to_int32 :: (source: [] $T, destination: [] s32) #modify {
+    return T == float32 || T == float64, "dsp.float_to_int32: source is [] float32 or [] float64";
+} {
     check_lengths(source.count, destination.count, "float_to_int32");
     for source destination[it_index] = cast(s32) quantize(it, 2147483648.0, -2147483648, 2147483647);
 }
 
 // Converts 16-bit integers to floats from -1 up to 1. Doesn't allocate.
-int16_to_float :: (source: [] s16, destination: [] $T) #modify { return T == float32 || T == float64, "dsp.int16_to_float: destination is [] float32 or [] float64"; } {
+int16_to_float :: (source: [] s16, destination: [] $T) #modify {
+    return T == float32 || T == float64, "dsp.int16_to_float: destination is [] float32 or [] float64";
+} {
     check_lengths(source.count, destination.count, "int16_to_float");
     for source destination[it_index] = cast(T) (cast(float64) it / 32768.0);
 }
 
 // Converts 24-bit integers held in `s32` to floats from -1 up to 1. Values outside 24 bits are clipped first.
 // Doesn't allocate.
-int24_to_float :: (source: [] s32, destination: [] $T) #modify { return T == float32 || T == float64, "dsp.int24_to_float: destination is [] float32 or [] float64"; } {
+int24_to_float :: (source: [] s32, destination: [] $T) #modify {
+    return T == float32 || T == float64, "dsp.int24_to_float: destination is [] float32 or [] float64";
+} {
     check_lengths(source.count, destination.count, "int24_to_float");
     for source destination[it_index] = cast(T) (cast(float64) clamp(it, -8388608, 8388607) / 8388608.0);
 }
 
 // Converts 32-bit integers to floats from -1 up to 1; to `float32` they round to 24 bits. Doesn't allocate.
-int32_to_float :: (source: [] s32, destination: [] $T) #modify { return T == float32 || T == float64, "dsp.int32_to_float: destination is [] float32 or [] float64"; } {
+int32_to_float :: (source: [] s32, destination: [] $T) #modify {
+    return T == float32 || T == float64, "dsp.int32_to_float: destination is [] float32 or [] float64";
+} {
     check_lengths(source.count, destination.count, "int32_to_float");
     for source destination[it_index] = cast(T) (cast(float64) it / 2147483648.0);
 }
@@ -129,13 +141,17 @@ tick :: (dither: *Tpdf_Dither) -> float64 {
 }
 
 // Converts floats to 16-bit integers with TPDF dither, then rounding and clipping. Doesn't allocate.
-float_to_int16_dithered :: (source: [] $T, destination: [] s16, dither: *Tpdf_Dither) #modify { return T == float32 || T == float64, "dsp.float_to_int16_dithered: source is [] float32 or [] float64"; } {
+float_to_int16_dithered :: (source: [] $T, destination: [] s16, dither: *Tpdf_Dither) #modify {
+    return T == float32 || T == float64, "dsp.float_to_int16_dithered: source is [] float32 or [] float64";
+} {
     check_lengths(source.count, destination.count, "float_to_int16_dithered");
     for source destination[it_index] = cast(s16) quantize(it, 32768.0, -32768, 32767, tick(dither));
 }
 
 // Converts floats to 24-bit integers held in `s32` with TPDF dither, then rounding and clipping. Doesn't allocate.
-float_to_int24_dithered :: (source: [] $T, destination: [] s32, dither: *Tpdf_Dither) #modify { return T == float32 || T == float64, "dsp.float_to_int24_dithered: source is [] float32 or [] float64"; } {
+float_to_int24_dithered :: (source: [] $T, destination: [] s32, dither: *Tpdf_Dither) #modify {
+    return T == float32 || T == float64, "dsp.float_to_int24_dithered: source is [] float32 or [] float64";
+} {
     check_lengths(source.count, destination.count, "float_to_int24_dithered");
     for source destination[it_index] = cast(s32) quantize(it, 8388608.0, -8388608, 8388607, tick(dither));
 }

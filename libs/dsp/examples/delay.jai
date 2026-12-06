@@ -28,9 +28,9 @@ main :: () {
     peaks: [ECHOES + 1] float;
     with_denormals_flushed(#code {
         for n: 0..cast(int) (DELAY * (ECHOES + 1)) - 1 {
-            dry := ifx n < 480 then tick(*burst) else 0;          // 10 ms of noise
-            delay := DELAY + 48 * tick(*wobble);                  // ±1 ms
-            wet := read_cubic(*line, delay - 1);                  // written after reading: one sample less
+            dry := ifx n < 480 then tick(*burst) else 0; // 10 ms of noise
+            delay := DELAY + 48 * tick(*wobble); // ±1 ms
+            wet := read_cubic(*line, delay - 1); // written after reading: one sample less
             write(*line, dry + FEEDBACK * wet);
             out := dry + FEEDBACK * wet;
             echo := clamp(cast(int) ((n + 2400) / DELAY), 0, ECHOES);

@@ -31,15 +31,15 @@ Dsp_Waveform :: enum u8 {
 // osc: Poly_Blep_Oscillator;
 // init(*osc, sample_rate = 48000, frequency = 375, waveform = .SAW);
 // block: [128] float;
-// process(*osc, block);            // one cycle of 375 Hz is exactly 128 samples
+// process(*osc, block); // one cycle of 375 Hz is exactly 128 samples
 // assert(osc.phase == 0);
 // ```
-Poly_Blep_Oscillator :: struct (T: Type = float32) {
+Poly_Blep_Oscillator :: struct(T: Type = float32) {
     #assert(T == float32 || T == float64, "dsp.Poly_Blep_Oscillator: T is float32 or float64");
     waveform: Dsp_Waveform;
-    phase: float64;                 // where the next sample falls in the cycle, from 0 up to 1
-    increment: float64;             // phase per sample: frequency / sample_rate, from 0 up to 1/2
-    pulse_width: float64 = 0.5;     // SQUARE's high part of each cycle, from 0.01 to 0.99
+    phase: float64; // where the next sample falls in the cycle, from 0 up to 1
+    increment: float64; // phase per sample: frequency / sample_rate, from 0 up to 1/2
+    pulse_width: float64 = 0.5; // SQUARE's high part of each cycle, from 0.01 to 0.99
     sample_rate: float64;
 }
 
@@ -92,16 +92,16 @@ tick :: (osc: *Poly_Blep_Oscillator($T)) -> T {
             value = sin(TAU64 * t);
         case .SAW;
             value = 2 * t - 1;
-            value -= 2 * poly_blep(t, dt);                  // the fall of 2 at phase 0
+            value -= 2 * poly_blep(t, dt); // the fall of 2 at phase 0
         case .SQUARE;
             pw := osc.pulse_width;
             value = ifx t < pw then 1.0 else -1.0;
-            value += 2 * poly_blep(t, dt);                  // the rise of 2 at phase 0
-            value -= 2 * poly_blep(t - pw, dt);             // the fall at pulse_width
+            value += 2 * poly_blep(t, dt); // the rise of 2 at phase 0
+            value -= 2 * poly_blep(t - pw, dt); // the fall at pulse_width
         case .TRIANGLE;
-            if t < 0.25      value = 4 * t;
+            if t < 0.25 value = 4 * t;
             else if t < 0.75 value = 2 - 4 * t;
-            else             value = 4 * t - 4;
+            else value = 4 * t - 4;
             // The slope, 4 a cycle, so 4 dt a sample, turns down by 8 dt at 1/4 and up by 8 dt at 3/4.
             value -= 8 * dt * poly_blamp(t - 0.25, dt);
             value += 8 * dt * poly_blamp(t - 0.75, dt);
@@ -115,7 +115,7 @@ tick :: (osc: *Poly_Blep_Oscillator($T)) -> T {
 
 // Fills `out` with the next `out.count` samples. Doesn't allocate.
 process :: (osc: *Poly_Blep_Oscillator($T), out: [] T) {
-    for * out it.* = tick(osc);
+    for *out it.* = tick(osc);
 }
 
 #scope_module

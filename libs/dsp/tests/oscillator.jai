@@ -29,7 +29,7 @@ oscillator_frequency_by_zero_crossings :: (t: *Test) {
         }
         measured := (count - 1) * RATE / (last - first);
         expect(abs(measured - F) < 0.01, tprint("% measured % Hz", waveform, measured));
-        expect_equal(count, 2469, tprint("% crossings", waveform));     // 2 s of 1234.5 Hz
+        expect_equal(count, 2469, tprint("% crossings", waveform)); // 2 s of 1234.5 Hz
     }
 } @test
 
@@ -56,10 +56,10 @@ oscillator_phase_reset :: (t: *Test) {
     for 1..77 tick(*osc);
     reset(*osc, 1.25);
     expect_equal(osc.phase, 0.25);
-    expect_equal(tick(*osc), 1.0);                  // sin(π/2)
+    expect_equal(tick(*osc), 1.0); // sin(π/2)
     set_waveform(*osc, .SAW);
     reset(*osc, 0.25);
-    expect_equal(tick(*osc), -0.5);                 // 2 * 0.25 - 1, far from the jump
+    expect_equal(tick(*osc), -0.5); // 2 * 0.25 - 1, far from the jump
     reset(*osc, -0.125);
     expect_equal(osc.phase, 0.875);
 } @test
@@ -123,7 +123,7 @@ oscillator_poly_blep_reduces_aliasing :: (t: *Test) {
     RATE :: 48000.0;
     N :: 960;
     BINS :: N / 2 + 1;
-    HALF :: 241;                                        // the first bin above 12 kHz
+    HALF :: 241; // the first bin above 12 kHz
 
     // Power in bins from..to-1, leaving out DC and the harmonics, the multiples of 100 bins.
     alias_power :: (power: [] float64, from: int, to: int) -> float64 {
@@ -139,9 +139,9 @@ oscillator_poly_blep_reduces_aliasing :: (t: *Test) {
             p := 5000.0 * n / RATE;
             p -= floor(p);
             if waveform == {
-                case .SAW;    naive[n] = 2 * p - 1;
+                case .SAW; naive[n] = 2 * p - 1;
                 case .SQUARE; naive[n] = ifx p < 0.5 then 1.0 else -1.0;
-                case;         naive[n] = ifx p < 0.25 then 4 * p else ifx p < 0.75 then 2 - 4 * p else 4 * p - 4;
+                case; naive[n] = ifx p < 0.25 then 4 * p else ifx p < 0.75 then 2 - 4 * p else 4 * p - 4;
             }
         }
         osc: Poly_Blep_Oscillator(float64);

@@ -8,14 +8,20 @@
 // assert(abs(db_to_amplitude(-6.0206) - 0.5) < 1.0e-6);
 // ```
 db_to_amplitude :: (db: $T) -> T
-#modify { return float_or_float32(*T, "db_to_amplitude"); }
+#modify {
+    return float_or_float32(*T, "db_to_amplitude");
+}
+
 {
     return cast(T) pow(10.0, cast(float64) db / 20.0);
 } @UseResult
 
 // Linear amplitude to decibels: 0.5 is -6.0206 dB. 0 gives -infinity; a negative amplitude gives NaN.
 amplitude_to_db :: (amplitude: $T) -> T
-#modify { return float_or_float32(*T, "amplitude_to_db"); }
+#modify {
+    return float_or_float32(*T, "amplitude_to_db");
+}
+
 {
     return cast(T) (20.0 * log(cast(float64) amplitude) / LN_10);
 } @UseResult

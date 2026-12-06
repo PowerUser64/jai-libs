@@ -33,7 +33,7 @@ convert_edge_values :: (t: *Test) {
     expect_equal(back[2], 0.5);
     int24_to_float(s32.[-8388608, 8388607, 9000000], back);
     expect_equal(back[0], -1.0);
-    expect_equal(back[2], 8388607.0 / 8388608);       // clipped to 24 bits first
+    expect_equal(back[2], 8388607.0 / 8388608); // clipped to 24 bits first
     int32_to_float(s32.[-2147483648, 1073741824, 0], back);
     expect_equal(back[0], -1.0);
     expect_equal(back[1], 0.5);
@@ -43,7 +43,7 @@ convert_edge_values :: (t: *Test) {
 // and through float32 come back within float32's rounding, 128.
 convert_round_trips :: (t: *Test) {
     all16 := NewArray(65536, s16,, temp);
-    for * all16 it.* = cast(s16) (it_index - 32768);
+    for *all16 it.* = cast(s16) (it_index - 32768);
     floats := NewArray(65536, float32,, temp);
     int16_to_float(all16, floats);
     again16 := NewArray(65536, s16,, temp);
@@ -59,7 +59,7 @@ convert_round_trips :: (t: *Test) {
     same = true;
     start := -8388608;
     while start < 8388608 {
-        for * ints it.* = cast(s32) (start + it_index);
+        for *ints it.* = cast(s32) (start + it_index);
         int24_to_float(ints, f24);
         float_to_int24(f24, again);
         for ints if again[it_index] != it same = false;
@@ -69,7 +69,7 @@ convert_round_trips :: (t: *Test) {
 
     noise: White_Noise(float64);
     init(*noise, 3);
-    for * ints it.* = cast(s32) (tick(*noise) * 2147483647.0);
+    for *ints it.* = cast(s32) (tick(*noise) * 2147483647.0);
     ints[0] = -2147483648;
     ints[1] = 2147483647;
     f64 := NewArray(BLOCK, float64,, temp);
@@ -125,7 +125,7 @@ convert_tpdf_dither :: (t: *Test) {
     plain := NewArray(N, s16,, temp);
     for offset: float64.[0, 0.25, 0.3, 0.5, -0.7] {
         value := (1000 + offset) / 32768;
-        for * source it.* = value;
+        for *source it.* = value;
         dither: Tpdf_Dither;
         init(*dither, 77);
         float_to_int16_dithered(source, out, *dither);

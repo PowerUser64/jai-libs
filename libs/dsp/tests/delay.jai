@@ -33,7 +33,9 @@ delay_interpolation_is_exact_where_it_should_be :: (t: *Test) {
     line: Delay_Line(float64);
     init(*line, max_delay = 32);
     defer close(*line);
-    cubic :: (x: float64) -> float64 { return 0.001 * x * x * x - 0.05 * x * x + 0.3 * x - 2; }
+    cubic :: (x: float64) -> float64 {
+        return 0.001 * x * x * x - 0.05 * x * x + 0.3 * x - 2;
+    }
     LAST :: 40;
     for n: 0..LAST write(*line, cubic(cast(float64) n));
     for delay: float64.[1, 1.25, 2.5, 7.9, 30.125, 32] {
@@ -56,7 +58,11 @@ delay_interpolation_is_exact_where_it_should_be :: (t: *Test) {
 // cos(w/2), 0.79.
 delay_fractional_reads_have_their_group_delay :: (t: *Test) {
     LENGTH :: 400;
-    Read_Kind :: enum { LINEAR; CUBIC; ALLPASS; }
+    Read_Kind :: enum {
+        LINEAR;
+        CUBIC;
+        ALLPASS;
+    }
     impulse_response :: (kind: Read_Kind, delay: float64) -> [] float64 {
         line: Delay_Line(float64);
         init(*line, max_delay = 64);
@@ -65,8 +71,8 @@ delay_fractional_reads_have_their_group_delay :: (t: *Test) {
         for n: 0..LENGTH - 1 {
             write(*line, ifx n == 0 then 1.0 else 0.0);
             if kind == {
-                case .LINEAR;  h[n] = read_linear(*line, delay);
-                case .CUBIC;   h[n] = read_cubic(*line, delay);
+                case .LINEAR; h[n] = read_linear(*line, delay);
+                case .CUBIC; h[n] = read_cubic(*line, delay);
                 case .ALLPASS; h[n] = read_allpass(*line, delay);
             }
         }
@@ -132,7 +138,7 @@ delay_lifetime :: (t: *Test) {
     write(*line, 0.5);
     expect_equal(read(*line, 0), 0.5);
     expect_equal(read_cubic(*line, 3), 0.5);
-    init(*line, 1000);               // again: frees the first buffer
+    init(*line, 1000); // again: frees the first buffer
     expect_equal(line.buffer.count, 1024);
     close(*line);
     close(*line);

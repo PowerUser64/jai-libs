@@ -7,12 +7,12 @@
 // The bits of [float_mode] that flush denormals to zero on this CPU, or 0 where there are none.
 #if CPU == .X64 {
     // FTZ, bit 15, and DAZ, bit 6, of MXCSR.
-    FLUSH_TO_ZERO_FLAGS : u64 : 0x8040;
+    FLUSH_TO_ZERO_FLAGS: u64 : 0x8040;
 } else #if CPU == .ARM64 {
     // FZ, bit 24, of FPCR.
-    FLUSH_TO_ZERO_FLAGS : u64 : 1 << 24;
+    FLUSH_TO_ZERO_FLAGS: u64 : 1 << 24;
 } else {
-    FLUSH_TO_ZERO_FLAGS : u64 : 0;
+    FLUSH_TO_ZERO_FLAGS: u64 : 0;
 }
 
 // The CPU's floating-point control word on this thread: MXCSR on x64, FPCR on arm64.
@@ -46,7 +46,7 @@ set_float_mode :: (mode: u64) #no_context {
 // });
 // ```
 //
-// As in any `#expand`, a `return` inside the code returns from the procedure around it, skipping the restore.
+// As in any `#expand`, a `return` inside the code returns from the procedure around it; keep returns out of it.
 with_denormals_flushed :: (body: Code) #expand {
     __dsp_saved_float_mode := float_mode();
     set_float_mode(__dsp_saved_float_mode | FLUSH_TO_ZERO_FLAGS);

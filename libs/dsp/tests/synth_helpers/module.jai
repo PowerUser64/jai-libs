@@ -56,11 +56,17 @@ octave_slope_db :: (power: [] float64, first: int, octaves: int) -> slope: float
         low *= 2;
     }
     mx, my: float64;
-    for xs { mx += it; my += ys[it_index]; }
+    for xs {
+        mx += it;
+        my += ys[it_index];
+    }
     mx /= xs.count;
     my /= xs.count;
     num, den: float64;
-    for xs { num += (it - mx) * (ys[it_index] - my); den += (it - mx) * (it - mx); }
+    for xs {
+        num += (it - mx) * (ys[it_index] - my);
+        den += (it - mx) * (it - mx);
+    }
     slope := num / den;
     worst: float64;
     for xs worst = max(worst, abs(ys[it_index] - (my + slope * (it - mx))));

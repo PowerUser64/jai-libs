@@ -1,6 +1,5 @@
 // Decibels, and flush-to-zero: the flags reach the CPU, a denormal flushes inside and survives outside, and the mode
 // is put back.
-#import "Basic";
 #import "Math";
 #import "Extensions/Testing";
 #import "dsp";
@@ -30,7 +29,7 @@ levels_flush_to_zero :: (t: *Test) {
     // The smallest normal float32, 2^-126, times 0.5 is a denormal unless they flush to zero.
     smallest: [1] float32 = .[1.1754944e-38];
     half: [1] float32 = .[0.5];
-    inside, inside_mode: u64;
+    inside_mode: u64;
     product_inside: float32;
     with_denormals_flushed(#code {
         inside_mode = float_mode();

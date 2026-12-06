@@ -16,7 +16,10 @@ main :: () {
     frames := RATE * SECONDS;
     left := NewArray(frames, float32);
     right := NewArray(frames, float32);
-    defer { array_free(left); array_free(right); }
+    defer {
+        array_free(left);
+        array_free(right);
+    }
 
     osc: Poly_Blep_Oscillator;
     init(*osc, RATE, 220, .SAW);
@@ -24,12 +27,12 @@ main :: () {
     init(*hiss, seed = 1);
     gain := db_to_amplitude(-12.0);
     hiss_gain := db_to_amplitude(-40.0);
-    NOTE :: RATE / 2;                          // four notes of half a second
+    NOTE :: RATE / 2; // four notes of half a second
     for i: 0..frames - 1 {
         // A new waveform each note, at the same phase, so the change lands on its sample.
         if i % NOTE == 0 set_waveform(*osc, Dsp_Waveform.[.SAW, .SQUARE, .TRIANGLE, .SINE][i / NOTE]);
         k := i % NOTE;
-        fade := min(1.0, min(k, NOTE - 1 - k) / 480.0);     // 10 ms in and out
+        fade := min(1.0, min(k, NOTE - 1 - k) / 480.0); // 10 ms in and out
         x := tick(*osc) * gain * fade;
         left[i] = x;
         right[i] = x + tick(*hiss) * hiss_gain;
@@ -80,7 +83,7 @@ wav_bytes :: (pcm: [] s16, channels: int, rate: int) -> string {
     put_u32(*builder, cast(u32) (36 + data_size));
     append(*builder, "WAVEfmt ");
     put_u32(*builder, 16);
-    append(*builder, cast(*u8) *fmt, 16);      // the format chunk, without cbSize
+    append(*builder, cast(*u8) *fmt, 16); // the format chunk, without cbSize
     append(*builder, "data");
     put_u32(*builder, cast(u32) data_size);
     append(*builder, cast(*u8) pcm.data, data_size);

@@ -16,15 +16,15 @@ Dsp_Follower_Mode :: enum u8 {
 // f: Envelope_Follower;
 // init(*f, sample_rate = 1000, attack_ms = 10, release_ms = 100);
 // level: float;
-// for 1..10 level = tick(*f, 1);          // 10 samples, one attack time
+// for 1..10 level = tick(*f, 1); // 10 samples, one attack time
 // assert(abs(level - (1 - exp(-1.0))) < 1.0e-5);
 // ```
-Envelope_Follower :: struct (T: Type = float32) {
+Envelope_Follower :: struct(T: Type = float32) {
     #assert(T == float32 || T == float64, "dsp.Envelope_Follower: T is float32 or float64");
     mode: Dsp_Follower_Mode;
-    attack: T;              // the smoother's coefficient while rising, exp(-1 / attack time in samples)
-    release: T;             // and while falling
-    state: T;               // the level, or the mean square for RMS
+    attack: T; // the smoother's coefficient while rising, exp(-1 / attack time in samples)
+    release: T; // and while falling
+    state: T; // the level, or the mean square for RMS
 }
 
 // Sets the mode and times, with the level at 0. A time of 0 follows at once.

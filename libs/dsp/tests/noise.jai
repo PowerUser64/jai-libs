@@ -37,7 +37,7 @@ noise_seeds_are_deterministic :: (t: *Test) {
     init(*q, 9);
     block_p, block_q: [64] float;
     process(*p, block_p);
-    for * block_q it.* = tick(*q);
+    for *block_q it.* = tick(*q);
     for block_p expect_equal(it, block_q[it_index]);
 } @test
 
@@ -87,7 +87,10 @@ noise_pink_falls_3_db_an_octave :: (t: *Test) {
     // Its level: within ±1.5, with an RMS between 0.1 and 0.3.
     sum2: float64;
     peak: float64;
-    for pink { sum2 += it * it; peak = max(peak, abs(it)); }
+    for pink {
+        sum2 += it * it;
+        peak = max(peak, abs(it));
+    }
     rms := sqrt(sum2 / pink.count);
     print("    pink RMS %, peak %\n", rms, peak);
     expect(rms > 0.1 && rms < 0.3 && peak < 1.5, tprint("pink RMS %, peak %", rms, peak));

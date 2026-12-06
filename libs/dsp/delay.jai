@@ -20,13 +20,13 @@
 // assert(read(*line, 0) == 5 && read(*line, 3) == 2);
 // assert(read_linear(*line, 0.5) == 4.5);
 // ```
-Delay_Line :: struct (T: Type = float32) {
+Delay_Line :: struct(T: Type = float32) {
     #assert(T == float32 || T == float64, "dsp.Delay_Line: T is float32 or float64");
-    buffer: [] T;           // a power of two long, at least max_delay + 3
+    buffer: [] T; // a power of two long, at least max_delay + 3
     mask: int;
-    next: int;              // where the next sample is written
-    max_delay: int;         // the longest delay a read may ask for, in samples
-    allpass_output: T;      // read_allpass's last output, its one sample of state
+    next: int; // where the next sample is written
+    max_delay: int; // the longest delay a read may ask for, in samples
+    allpass_output: T; // read_allpass's last output, its one sample of state
     allocator: Allocator;
 }
 
@@ -54,7 +54,7 @@ close :: (line: *Delay_Line) {
 
 // Sets every sample and the allpass state to zero, keeping the buffer.
 reset :: (line: *Delay_Line) {
-    for * line.buffer it.* = 0;
+    for *line.buffer it.* = 0;
     line.allpass_output = 0;
 }
 
@@ -106,7 +106,10 @@ read_allpass :: (line: *Delay_Line($T), delay: float64) -> T {
     d := clamp(delay, 0.5, cast(float64) line.max_delay);
     whole := cast(int) floor(d);
     alpha := d - whole;
-    if alpha < 0.5 { alpha += 1; whole -= 1; }
+    if alpha < 0.5 {
+        alpha += 1;
+        whole -= 1;
+    }
     // H(z) = (eta + z^-1) / (1 + eta z^-1), whose delay at DC is alpha.
     eta := cast(T) ((1 - alpha) / (1 + alpha));
     y := eta * (sample_at(line, whole) - line.allpass_output) + sample_at(line, whole + 1);

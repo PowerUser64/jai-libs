@@ -14,7 +14,7 @@
 // init(*b, seed = 7);
 // for 1..100 assert(tick(*a) == tick(*b));
 // ```
-White_Noise :: struct (T: Type = float32) {
+White_Noise :: struct(T: Type = float32) {
     #assert(T == float32 || T == float64, "dsp.White_Noise: T is float32 or float64");
     state: u64;
 }
@@ -31,12 +31,12 @@ tick :: (noise: *White_Noise($T)) -> T {
 
 // Fills `out` with the next `out.count` samples. Doesn't allocate.
 process :: (noise: *White_Noise($T), out: [] T) {
-    for * out it.* = tick(noise);
+    for *out it.* = tick(noise);
 }
 
 // Pink noise: power falling by half, -3 dB, with each octave, with an RMS of about 0.2, rarely past ±1. The zero
 // value is seed 0 and works.
-Pink_Noise :: struct (T: Type = float32) {
+Pink_Noise :: struct(T: Type = float32) {
     #assert(T == float32 || T == float64, "dsp.Pink_Noise: T is float32 or float64");
     white: White_Noise(float64);
     b: [7] float64;
@@ -65,7 +65,7 @@ tick :: (noise: *Pink_Noise($T)) -> T {
 
 // Fills `out` with the next `out.count` samples. Doesn't allocate.
 process :: (noise: *Pink_Noise($T), out: [] T) {
-    for * out it.* = tick(noise);
+    for *out it.* = tick(noise);
 }
 
 #scope_module
