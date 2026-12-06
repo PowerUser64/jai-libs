@@ -45,7 +45,7 @@ BINDINGS :: Binding.[
     .{"tree-sitter", "bindings/tree-sitter", "tree-sitter", .["hello", "incremental", "queries"], .[]},
     .{"sodium", "bindings/sodium", "sodium", .["hello", "encrypt_file", "public_key"], .[]},
     .{"taglib", "bindings/taglib", "taglib", .["hello"], .["show_tags"]},
-    .{"git2", "bindings/git2", "git2", .["hello", "history", "sync"], .["clone_https"]},
+    .{"git2", "bindings/git2", "git2", .["hello", "history", "sync", "workflows"], .["clone_https"]},
     .{"onnxruntime", "bindings/onnxruntime", "onnxruntime", .["hello"], .["inspect"]},
     // Types and Jai code only: there is no archive.
     .{"vst3", "bindings/vst3", "", .["hello"], .[]},

@@ -1,6 +1,7 @@
 // libgit2: Git as a library. Create, open and clone repositories; read and write commits, trees, blobs and tags; walk
-// history; manage references and branches; stage files, see their status and diff them; check out; and fetch and push
-// over the local file system, `file://` URLs and HTTPS. SSH isn't built in yet.
+// history; manage references and branches; stage files, see their status and diff them; check out; merge, rebase and
+// stash; blame; read and write configuration; and fetch and push over the local file system, `file://` URLs and HTTPS.
+// SSH isn't built in yet.
 //
 // ```jai
 // // Git names every object by a hash of its type, size and content, so these are the same everywhere.
@@ -212,17 +213,22 @@ git2_set_certificate_locations :: (file := "", folder := "") -> Git_Error {
     return .{};
 }
 
-// The configuration levels libgit2 reads beside a repository's own: [git2_set_config_search_path] moves them.
+// The levels Git's configuration comes from, lowest priority first: a value at a higher level wins. The first four
+// are the user's and the system's, which [git2_set_config_search_path] moves; see [open_config] for reading and
+// writing them.
 Git_Config_Level :: enum s32 {
     PROGRAMDATA :: 1; // Windows only: %PROGRAMDATA%\Git\config
     SYSTEM :: 2; // /etc/gitconfig
     XDG :: 3; // ~/.config/git/config
     GLOBAL :: 4; // ~/.gitconfig
+    LOCAL :: 5; // The repository's own: .git/config
+    WORKTREE :: 6; // A linked worktree's own: .git/worktrees/<name>/config.worktree
+    APP :: 7; // The program's own, the highest: a file given to [add_config_file] at this level.
 }
 
-// Makes libgit2 look for the configuration of `level` in the folder `path` instead, for the whole process; "" restores
-// the default. Pointing every level at an empty folder keeps a program's results independent of the user's settings,
-// such as init.defaultBranch or core.autocrlf.
+// Makes libgit2 look for the configuration of `level` (`.PROGRAMDATA` to `.GLOBAL`) in the folder `path` instead, for
+// the whole process; "" restores the default. Pointing every level at an empty folder keeps a program's results
+// independent of the user's settings, such as init.defaultBranch or core.autocrlf.
 git2_set_config_search_path :: (level: Git_Config_Level, path: string) -> Git_Error {
     ensure_initialized();
     code := C.git2_jai_set_search_path(cast(s32) level, c_string_or_null(path));
@@ -1617,14 +1623,7 @@ checkout_head :: (repo: Git_Repository, options := Git_Checkout_Options.{}) -> G
 // Makes the working tree and index match the commit or tree `id`, leaving HEAD where it is: see [checkout_branch].
 checkout_tree :: (repo: Git_Repository, id: Git_Oid, options := Git_Checkout_Options.{}) -> Git_Error {
     if !repo.handle return not_open("checkout_tree", "Git_Repository");
-    object: *C.git_object;
-    code := C.git_object_lookup(*object, repo.handle, c_oid(*id), .ANY);
-    if code < 0 return make_error(code, "checkout_tree");
-    defer C.git_object_free(object);
-    opts := to_c(options);
-    code = C.git_checkout_tree(repo.handle, object, *opts);
-    if code < 0 return make_error(code, "checkout_tree");
-    return .{};
+    return checkout_object(repo, id, options, "checkout_tree");
 }
 
 // Switches to the local branch `name`, as `git switch` does: checks out its commit, then points HEAD at it.
@@ -1943,6 +1942,931 @@ write_pack :: (pb: *Git_Pack_Builder, folder: string) -> name: string, Git_Error
     return to_hex(from_c(C.git_packbuilder_hash(pb.handle))), .{};
 }
 
+// ---- Merging ------------------------------------------------------------------------------------------------------
+//
+// `git merge` in steps: [merge_analysis] says whether a merge is needed, [fast_forward] moves the branch when it
+// isn't, and [merge] merges into the index and working tree, leaving conflicts in the index ([conflicts]) and the
+// repository in the `.MERGE` state. Commit the result with [create_commit], giving HEAD and the merged commit as
+// parents and [merge_message] as the message, then [cleanup_state].
+
+// What merging a commit into HEAD would take, as [merge_analysis] finds it. More than one can be set: a commit HEAD
+// can fast-forward to can also be merged with a merge commit (`.NORMAL | .FASTFORWARD`).
+Git_Merge_Analysis :: enum_flags u32 {
+    NORMAL :: 1; // The histories have diverged, or a merge commit is possible: [merge] does it.
+    UP_TO_DATE :: 2; // HEAD has the commit in its history already: nothing to do.
+    FASTFORWARD :: 4; // HEAD's commit is in the other's history, so HEAD's branch can move there: [fast_forward].
+    UNBORN :: 8; // HEAD has no commit yet, so [fast_forward] makes its branch at the commit.
+}
+
+// What the repository's `merge.ff` setting asks for, as [merge_analysis] reports it.
+Git_Merge_Preference :: enum u32 {
+    NONE :: 0; // No setting: fast-forward when possible.
+    NO_FASTFORWARD :: 1; // `merge.ff = false`: always make a merge commit.
+    FASTFORWARD_ONLY :: 2; // `merge.ff = only`: fast-forward or nothing.
+}
+
+// Whose lines win where both sides changed the same part of a file. `.NORMAL` records a conflict.
+Git_Merge_Favor :: enum u32 {
+    NORMAL :: 0;
+    OURS :: 1;
+    THEIRS :: 2;
+    UNION :: 3; // Both sides' lines, ours first.
+}
+
+// How a conflict is written into the working tree's file. `.CONFIGURED` follows the repository's
+// `merge.conflictStyle`, as `git` does, and is `.MERGE` without one. `.MERGE` gives both sides between `<<<<<<<`,
+// `=======` and `>>>>>>>`; `.DIFF3` adds the ancestor's lines after `|||||||`; `.ZDIFF3` does that with the lines
+// both sides share moved out of the conflict.
+Git_Conflict_Style :: enum u32 {
+    CONFIGURED;
+    MERGE;
+    DIFF3;
+    ZDIFF3;
+}
+
+// How [merge], [merge_commits] and [start_rebase] merge.
+Git_Merge_Options :: struct {
+    find_renames := true; // Follow files one side renamed, as `git` does.
+    fail_on_conflict := false; // Stop with `.MERGE_CONFLICT` at the first conflict, changing nothing, instead of recording it.
+    favor := Git_Merge_Favor.NORMAL;
+    conflict_style := Git_Conflict_Style.CONFIGURED;
+    ignore_whitespace := false; // Changes in whitespace alone don't conflict.
+    checkout: Git_Checkout_Options; // How the working tree is updated. Safe by default: local changes in the way make it fail with `.CONFLICT`.
+}
+
+// What merging the commit `their` into HEAD would take, and what the repository's configuration prefers. Fails with
+// `.NOT_FOUND` if there's no such commit.
+merge_analysis :: (repo: Git_Repository, their: Git_Oid) -> Git_Merge_Analysis, Git_Merge_Preference, Git_Error {
+    NONE :: cast(Git_Merge_Analysis) 0;
+    if !repo.handle return NONE, .NONE, not_open("merge_analysis", "Git_Repository");
+    head: *C.git_annotated_commit;
+    code := C.git_annotated_commit_lookup(*head, repo.handle, c_oid(*their));
+    if code < 0 return NONE, .NONE, make_error(code, "merge_analysis");
+    defer C.git_annotated_commit_free(head);
+    analysis: C.git_merge_analysis_t;
+    preference: C.git_merge_preference_t;
+    code = C.git_merge_analysis(*analysis, *preference, repo.handle, *head, 1);
+    if code < 0 return NONE, .NONE, make_error(code, "merge_analysis");
+    return cast(Git_Merge_Analysis) analysis, cast(Git_Merge_Preference) preference, .{};
+}
+
+// What merging the branch `name` (such as "topic" or "origin/main") into HEAD would take. Fails with `.NOT_FOUND` if
+// there's no such branch.
+merge_analysis :: (repo: Git_Repository, name: string) -> Git_Merge_Analysis, Git_Merge_Preference, Git_Error {
+    id, error := branch_commit(repo, name, "merge_analysis");
+    if error.code != .OK return cast(Git_Merge_Analysis) 0, .NONE, error;
+    return merge_analysis(repo, id);
+}
+
+// Merges the commit `their` into HEAD, as `git merge --no-commit` does: the merged files go into the index and
+// working tree, a conflict is left in the index as its three sides (see [conflicts]) and in the file with conflict
+// markers, and the repository is left in the `.MERGE` state with MERGE_HEAD and MERGE_MSG written. Nothing is
+// committed. Fails with `.CONFLICT` and changes nothing when local changes are in the way.
+merge :: (repo: Git_Repository, their: Git_Oid, options := Git_Merge_Options.{}) -> Git_Error {
+    if !repo.handle return not_open("merge", "Git_Repository");
+    head: *C.git_annotated_commit;
+    code := C.git_annotated_commit_lookup(*head, repo.handle, c_oid(*their));
+    if code < 0 return make_error(code, "merge");
+    defer C.git_annotated_commit_free(head);
+    return merge_annotated(repo, head, options);
+}
+
+// Merges the branch `name`, such as "topic" or "origin/main", into HEAD, as `git merge --no-commit topic` does: as
+// [merge] does for a commit, with the branch's name in MERGE_MSG and the conflict markers. Fails with `.NOT_FOUND` if
+// there's no such branch.
+merge :: (repo: Git_Repository, name: string, options := Git_Merge_Options.{}) -> Git_Error {
+    if !repo.handle return not_open("merge", "Git_Repository");
+    ref: *C.git_reference;
+    code := C.git_reference_dwim(*ref, repo.handle, temp_c_string(name));
+    if code < 0 return make_error(code, "merge");
+    defer C.git_reference_free(ref);
+    head: *C.git_annotated_commit;
+    code = C.git_annotated_commit_from_ref(*head, repo.handle, ref);
+    if code < 0 return make_error(code, "merge");
+    defer C.git_annotated_commit_free(head);
+    return merge_annotated(repo, head, options);
+}
+
+// Merges the commits `ours` and `theirs` in memory, touching neither the working tree nor HEAD, as
+// `git merge-tree --write-tree` does, and returns the result as an index that belongs to no repository. Conflicts are
+// in it, for [conflicts]; without them, `write_tree(*index, repo)` stores the merged tree. Release it with [close].
+merge_commits :: (repo: Git_Repository, ours: Git_Oid, theirs: Git_Oid, options := Git_Merge_Options.{}) -> Git_Index, Git_Error {
+    if !repo.handle return .{}, not_open("merge_commits", "Git_Repository");
+    our_commit, their_commit: *C.git_commit;
+    code := C.git_commit_lookup(*our_commit, repo.handle, c_oid(*ours));
+    if code < 0 return .{}, make_error(code, "merge_commits");
+    defer C.git_commit_free(our_commit);
+    code = C.git_commit_lookup(*their_commit, repo.handle, c_oid(*theirs));
+    if code < 0 return .{}, make_error(code, "merge_commits");
+    defer C.git_commit_free(their_commit);
+    opts := to_c(options);
+    index: Git_Index;
+    code = C.git_merge_commits(*index.handle, repo.handle, our_commit, their_commit, *opts);
+    if code < 0 return .{}, make_error(code, "merge_commits");
+    return index, .{};
+} @Opens
+
+// Stores what's staged in an index that belongs to no repository, such as [merge_commits] gives, as trees in `repo`,
+// and returns the top tree's ID. Fails with `.UNMERGED` while the index holds conflicts.
+write_tree :: (index: *Git_Index, repo: Git_Repository) -> Git_Oid, Git_Error {
+    if !index.handle return .{}, not_open("write_tree", "Git_Index");
+    if !repo.handle return .{}, not_open("write_tree", "Git_Repository");
+    id: Git_Oid;
+    code := C.git_index_write_tree_to(c_oid(*id), index.handle, repo.handle);
+    if code < 0 return .{}, make_error(code, "write_tree");
+    return id, .{};
+}
+
+// Moves HEAD's branch to the commit `target` and checks it out, as `git merge --ff-only` does; with HEAD detached,
+// HEAD moves. With HEAD unborn, its branch is made at `target`. Fails with `.NON_FAST_FORWARD`, class `.MERGE`, when
+// HEAD's commit isn't in `target`'s history, and with `.CONFLICT` when local changes are in the way, leaving the
+// branch where it was in both cases.
+fast_forward :: (repo: Git_Repository, target: Git_Oid, options := Git_Checkout_Options.{}) -> Git_Error {
+    if !repo.handle return not_open("fast_forward", "Git_Repository");
+    branch, error := head_branch(repo);
+    if error.code != .OK return error;
+    head: Git_Oid;
+    head, error = head_id(repo);
+    unborn := error.code == .UNBORN_BRANCH;
+    if error.code != .OK && !unborn return error;
+    if !unborn && head != target {
+        descends: bool;
+        descends, error = is_descendant(repo, target, head);
+        if error.code != .OK return error;
+        if !descends return .{ .NON_FAST_FORWARD, .MERGE, tprint("git2.fast_forward: HEAD's commit % isn't in %'s history", to_hex(head, 7), to_hex(target, 7)) };
+    }
+    error = checkout_object(repo, target, options, "fast_forward");
+    if error.code != .OK return error;
+    if !branch return set_head_detached(repo, target);
+    ref: *C.git_reference;
+    message := temp_c_string(tprint("fast-forward to %", to_hex(target)));
+    code: s32;
+    if unborn code = C.git_reference_create(*ref, repo.handle, temp_c_string(branch), c_oid(*target), 0, message);
+    else code = C.git_reference_create_matching(*ref, repo.handle, temp_c_string(branch), c_oid(*target), 1, c_oid(*head), message);
+    if code < 0 return make_error(code, "fast_forward");
+    C.git_reference_free(ref);
+    return .{};
+}
+
+// One conflicted file, as [conflicts] gives it: its three sides as the index holds them. A side the file is missing
+// from (added on both sides, so with no ancestor; or deleted on one) is a zero [Git_Index_Entry], with the null ID.
+// Paths are borrowed from the index until it changes or is closed.
+Git_Conflict :: struct {
+    path: string;
+    ancestor: Git_Index_Entry; // Stage 1: the common ancestor's version.
+    ours: Git_Index_Entry; // Stage 2: HEAD's.
+    theirs: Git_Index_Entry; // Stage 3: the merged commit's.
+}
+
+// The conflicts in an index, for `for`. See [conflicts].
+Git_Conflicts :: struct {
+    index: Git_Index;
+    error: *Git_Error;
+}
+
+// Goes through the conflicted files of an index, sorted by path: `for c: conflicts(index)`. Each `it` is a
+// [Git_Conflict]. Resolve one by staging the file ([add_path], which drops its three sides) or [remove_path]; don't
+// change the index inside the loop. A failure ends the loop early and, if `error` is given, is stored there; it's
+// cleared when the loop starts.
+conflicts :: (index: Git_Index, error: *Git_Error = null) -> Git_Conflicts {
+    return .{ index, error };
+}
+
+for_expansion :: (list: Git_Conflicts, body: Code, flags: For_Flags) #expand {
+    #assert(flags == 0, "git2.conflicts: this goes forward, by value");
+    `it_index := -1;
+    `it: Git_Conflict;
+    if list.error list.error.* = .{};
+    iterator: *C.git_index_conflict_iterator;
+    if !list.index.handle {
+        if list.error list.error.* = not_open("conflicts", "Git_Index");
+    } else {
+        code := C.git_index_conflict_iterator_new(*iterator, list.index.handle);
+        if code < 0 && list.error list.error.* = make_error(code, "conflicts");
+    }
+    if iterator {
+        defer C.git_index_conflict_iterator_free(iterator);
+        while true {
+            ancestor, ours, theirs: *C.git_index_entry;
+            code := C.git_index_conflict_next(*ancestor, *ours, *theirs, iterator);
+            if code == GIT_ITEROVER break;
+            if code < 0 {
+                if list.error list.error.* = make_error(code, "conflicts");
+                break;
+            }
+            it_index += 1;
+            it = .{ ancestor = from_c(ancestor), ours = from_c(ours), theirs = from_c(theirs) };
+            named := ifx ours then ours else ifx theirs then theirs else ancestor;
+            if named it.path = to_string(named.path);
+            #insert body;
+        }
+    }
+}
+
+// What a repository is in the middle of, as `git status` says: a merge, a rebase, a cherry-pick and so on. `.NONE`
+// for nothing, and for a zero value.
+Git_Repository_State :: enum u32 {
+    NONE;
+    MERGE;
+    REVERT;
+    REVERT_SEQUENCE;
+    CHERRYPICK;
+    CHERRYPICK_SEQUENCE;
+    BISECT;
+    REBASE;
+    REBASE_INTERACTIVE;
+    REBASE_MERGE;
+    APPLY_MAILBOX;
+    APPLY_MAILBOX_OR_REBASE;
+}
+
+// What the repository is in the middle of.
+repository_state :: (repo: Git_Repository) -> Git_Repository_State {
+    if !repo.handle return .NONE;
+    state := C.git_repository_state(repo.handle);
+    if state < 0 return .NONE;
+    return cast(Git_Repository_State) state;
+} @UseResult
+
+// The message [merge] (or a revert or cherry-pick) prepared for the commit, from MERGE_MSG, such as
+// "Merge branch 'topic'\n", in temporary storage. Fails with `.NOT_FOUND` when there's none.
+merge_message :: (repo: Git_Repository) -> string, Git_Error {
+    if !repo.handle return "", not_open("merge_message", "Git_Repository");
+    buf: C.git_buf;
+    code := C.git_repository_message(*buf, repo.handle);
+    if code < 0 return "", make_error(code, "merge_message");
+    defer C.git_buf_dispose(*buf);
+    return copy_temporary_string(from_c(buf)), .{};
+}
+
+// Ends a merge, revert or cherry-pick, deleting MERGE_HEAD, MERGE_MSG and the like so the state is `.NONE`: after
+// committing the result, or, with [checkout_head] and `.FORCE` first, to give it up as `git merge --abort` does. The
+// index and working tree are left alone.
+cleanup_state :: (repo: Git_Repository) -> Git_Error {
+    if !repo.handle return not_open("cleanup_state", "Git_Repository");
+    code := C.git_repository_state_cleanup(repo.handle);
+    if code < 0 return make_error(code, "cleanup_state");
+    return .{};
+}
+
+// ---- Rebasing -----------------------------------------------------------------------------------------------------
+
+// A rebase in progress, as `git rebase` does it: [start_rebase], then for each operation, [commit_operation] (after
+// resolving any conflicts it left in the index), then [finish] or [abort]. Release it with [close], which doesn't
+// end the rebase: [open_rebase] picks it up again. `error` holds what stopped the last [operations] loop, if anything.
+Git_Rebase :: struct {
+    handle: *C.git_rebase;
+    error: Git_Error;
+}
+
+// How [start_rebase] goes.
+Git_Rebase_Options :: struct {
+    branch := ""; // The branch to rebase, such as "topic"; "" for HEAD's. It's moved to the result by [finish].
+    onto: Git_Oid; // Where to replay the commits; the null ID for `upstream` itself, as `git rebase upstream` does.
+    merge: Git_Merge_Options; // How each commit is applied, and how the working tree is updated.
+}
+
+// Starts rebasing the commits of a branch that aren't in `upstream`'s history onto `upstream`, or onto `options.onto`
+// as `git rebase --onto` does: checks out where they go, detaching HEAD, and plans one operation per commit, oldest
+// first. Nothing is replayed yet: see [operations]. The repository is in the `.REBASE_MERGE` state until [finish] or
+// [abort]. Fails, with class `.REBASE`, when the working tree or index has changes, and while a rebase is in progress
+// already.
+start_rebase :: (repo: Git_Repository, upstream: Git_Oid, options := Git_Rebase_Options.{}) -> Git_Rebase, Git_Error {
+    if !repo.handle return .{}, not_open("start_rebase", "Git_Repository");
+    branch, upstream_commit, onto: *C.git_annotated_commit;
+    defer {
+        if branch C.git_annotated_commit_free(branch);
+        if upstream_commit C.git_annotated_commit_free(upstream_commit);
+        if onto C.git_annotated_commit_free(onto);
+    }
+    code: s32;
+    if options.branch {
+        ref: *C.git_reference;
+        code = C.git_reference_dwim(*ref, repo.handle, temp_c_string(options.branch));
+        if code < 0 return .{}, make_error(code, "start_rebase");
+        defer C.git_reference_free(ref);
+        code = C.git_annotated_commit_from_ref(*branch, repo.handle, ref);
+        if code < 0 return .{}, make_error(code, "start_rebase");
+    }
+    code = C.git_annotated_commit_lookup(*upstream_commit, repo.handle, c_oid(*upstream));
+    if code < 0 return .{}, make_error(code, "start_rebase");
+    if !is_zero(options.onto) {
+        code = C.git_annotated_commit_lookup(*onto, repo.handle, c_oid(*options.onto));
+        if code < 0 return .{}, make_error(code, "start_rebase");
+    }
+    opts := to_c(options);
+    rebase: Git_Rebase;
+    code = C.git_rebase_init(*rebase.handle, repo.handle, branch, upstream_commit, onto, *opts);
+    if code < 0 return .{}, make_error(code, "start_rebase");
+    return rebase, .{};
+} @Opens
+
+// Picks up the rebase in progress in `repo`, as `git rebase --continue` would. Fails with `.NOT_FOUND` when there's
+// none.
+open_rebase :: (repo: Git_Repository, options := Git_Rebase_Options.{}) -> Git_Rebase, Git_Error {
+    if !repo.handle return .{}, not_open("open_rebase", "Git_Repository");
+    opts := to_c(options);
+    rebase: Git_Rebase;
+    code := C.git_rebase_open(*rebase.handle, repo.handle, *opts);
+    if code < 0 return .{}, make_error(code, "open_rebase");
+    return rebase, .{};
+} @Opens
+
+// Frees the rebase and zeroes it, leaving the rebase itself in progress. Safe twice, and on a zero or failed value.
+close :: (rebase: *Git_Rebase) {
+    if rebase.handle C.git_rebase_free(rebase.handle);
+    rebase.* = .{};
+}
+
+// What a rebase does with a commit. [start_rebase] plans only `.PICK`s.
+Git_Rebase_Operation_Type :: enum u32 {
+    PICK;
+    REWORD;
+    EDIT;
+    SQUASH;
+    FIXUP;
+    EXEC;
+}
+
+// One step of a rebase: the commit `id` to replay.
+Git_Rebase_Operation :: struct {
+    type: Git_Rebase_Operation_Type;
+    id: Git_Oid;
+}
+
+// How many operations the rebase has, done or not.
+operation_count :: (rebase: Git_Rebase) -> int {
+    if !rebase.handle return 0;
+    return cast(int) C.git_rebase_operation_entrycount(rebase.handle);
+} @UseResult
+
+// The operation `index`, from 0, and true; false past the last.
+operation :: (rebase: Git_Rebase, index: int) -> Git_Rebase_Operation, found: bool {
+    if !rebase.handle || index < 0 || index >= operation_count(rebase) return .{}, false;
+    op := C.git_rebase_operation_byindex(rebase.handle, cast(u64) index);
+    if !op return .{}, false;
+    return .{ cast(Git_Rebase_Operation_Type) op.type, from_c(*op.id) }, true;
+}
+
+// The commit the rebased branch was on before the rebase.
+original_head_id :: (rebase: Git_Rebase) -> Git_Oid {
+    if !rebase.handle return .{};
+    return from_c(C.git_rebase_orig_head_id(rebase.handle));
+} @UseResult
+
+// The commit the rebase replays onto.
+onto_id :: (rebase: Git_Rebase) -> Git_Oid {
+    if !rebase.handle return .{};
+    return from_c(C.git_rebase_onto_id(rebase.handle));
+} @UseResult
+
+// Applies the next operation's commit to the index and working tree, and returns it; `more` is false, with no error,
+// when every operation is done. A conflict isn't a failure: it's left in the index ([conflicts]) and the files, to
+// resolve and stage before [commit_operation].
+next_operation :: (rebase: *Git_Rebase) -> Git_Rebase_Operation, more: bool, Git_Error {
+    if !rebase.handle return .{}, false, not_open("next_operation", "Git_Rebase");
+    op: *C.git_rebase_operation;
+    code := C.git_rebase_next(*op, rebase.handle);
+    if code == GIT_ITEROVER return .{}, false, .{};
+    if code < 0 return .{}, false, make_error(code, "next_operation");
+    return .{ cast(Git_Rebase_Operation_Type) op.type, from_c(*op.id) }, true, .{};
+}
+
+// A rebase's operations, for `for`. See [operations].
+Git_Rebase_Operations :: struct {
+    rebase: *Git_Rebase;
+}
+
+// Applies the rebase's remaining operations one at a time: `for op: operations(*rebase)`, with [next_operation]
+// before each turn of the loop, so the body sees each applied and calls [commit_operation]. A failure ends the loop
+// early and is stored in `rebase.error`, which is cleared when the loop starts.
+operations :: (rebase: *Git_Rebase) -> Git_Rebase_Operations {
+    return .{ rebase };
+}
+
+for_expansion :: (list: Git_Rebase_Operations, body: Code, flags: For_Flags) #expand {
+    #assert(flags == 0, "git2.operations: this goes forward, by value");
+    `it_index := -1;
+    `it: Git_Rebase_Operation;
+    rebase := list.rebase;
+    rebase.error = .{};
+    while true {
+        more: bool;
+        error: Git_Error;
+        it, more, error = next_operation(rebase);
+        if error.code != .OK rebase.error = error;
+        if !more break;
+        it_index += 1;
+        #insert body;
+    }
+}
+
+// Commits what the current operation applied, as staged in the index, and returns the new commit's ID. The author
+// and message stay the original commit's unless given. Fails with `.UNMERGED` while the index holds conflicts, and
+// with `.APPLIED` when the commit would change nothing, because its change is already there: then skip it and go on.
+commit_operation :: (rebase: *Git_Rebase, committer: Git_Signature, author := Git_Signature.{}, message := "") -> Git_Oid, Git_Error {
+    if !rebase.handle return .{}, not_open("commit_operation", "Git_Rebase");
+    committer_c, error := to_c(committer, "commit_operation");
+    if error.code != .OK return .{}, error;
+    defer C.git_signature_free(committer_c);
+    author_c: *C.git_signature;
+    if author.name || author.email {
+        author_c, error = to_c(author, "commit_operation");
+        if error.code != .OK return .{}, error;
+    }
+    defer if author_c C.git_signature_free(author_c);
+    id: Git_Oid;
+    code := C.git_rebase_commit(c_oid(*id), rebase.handle, author_c, committer_c, null, c_string_or_null(message));
+    if code < 0 return .{}, make_error(code, "commit_operation");
+    return id, .{};
+}
+
+// Ends the rebase once every operation is done: moves the rebased branch to the last commit, points HEAD back at it,
+// and leaves the `.REBASE_MERGE` state.
+finish :: (rebase: *Git_Rebase) -> Git_Error {
+    if !rebase.handle return not_open("finish", "Git_Rebase");
+    code := C.git_rebase_finish(rebase.handle, null);
+    if code < 0 return make_error(code, "finish");
+    return .{};
+}
+
+// Gives the rebase up, as `git rebase --abort` does: the branch, HEAD, index and working tree go back to how they
+// were before [start_rebase]. Commits made so far stay in the object database, unreferenced.
+abort :: (rebase: *Git_Rebase) -> Git_Error {
+    if !rebase.handle return not_open("abort", "Git_Rebase");
+    code := C.git_rebase_abort(rebase.handle);
+    if code < 0 return make_error(code, "abort");
+    return .{};
+}
+
+// ---- Stashing -----------------------------------------------------------------------------------------------------
+
+// What [stash_save] puts away. By default, as `git stash` does: staged and unstaged changes to tracked files.
+Git_Stash_Options :: struct {
+    message := ""; // Recorded as "On <branch>: <message>"; "" gives `git`'s "WIP on <branch>: <commit> <summary>".
+    keep_index := false; // Leave what's staged in place, in the index and the working tree.
+    include_untracked := false; // Stash new files too, and remove them.
+    include_ignored := false; // Stash ignored files too, and remove them.
+    paths: [] string; // Only changes to these files, as `git stash push -- <paths>`: exact paths, not patterns. All, if empty.
+}
+
+// Puts the working tree's and index's changes away as a stash, as `git stash push` does, leaving both as HEAD has
+// them, and returns the stash commit's ID. The new stash is index 0, and older ones move up one. Fails with
+// `.NOT_FOUND` when there's nothing to stash (or, with `paths`, nothing in one of them), and with `.UNBORN_BRANCH`
+// before the first commit. `paths` can't be combined with `include_untracked` or `include_ignored`: libgit2 1.9.7
+// would stash every new file.
+stash_save :: (repo: Git_Repository, stasher: Git_Signature, options := Git_Stash_Options.{}) -> Git_Oid, Git_Error {
+    if !repo.handle return .{}, not_open("stash_save", "Git_Repository");
+    has_paths := options.paths.count > 0;
+    if has_paths && (options.include_untracked || options.include_ignored) {
+        return .{}, invalid("stash_save", "paths can't be combined with include_untracked or include_ignored");
+    }
+    sig, error := to_c(stasher, "stash_save");
+    if error.code != .OK return .{}, error;
+    defer C.git_signature_free(sig);
+    opts: C.git_stash_save_options;
+    C.git_stash_save_options_init(*opts, C.GIT_STASH_SAVE_OPTIONS_VERSION);
+    if options.keep_index opts.flags |= cast(u32) C.git_stash_flags.KEEP_INDEX;
+    if options.include_untracked opts.flags |= cast(u32) C.git_stash_flags.INCLUDE_UNTRACKED;
+    if options.include_ignored opts.flags |= cast(u32) C.git_stash_flags.INCLUDE_IGNORED;
+    opts.stasher = sig;
+    opts.message = c_string_or_null(options.message);
+    opts.paths = to_c(options.paths);
+    // After a stash limited to paths, libgit2 1.9.7 still resets every file to HEAD, losing changes to the others. So
+    // it's told to reset nothing, and those paths alone are reset here, as `git stash push -- <paths>` does.
+    if has_paths opts.flags |= cast(u32) C.git_stash_flags.KEEP_ALL;
+    id: Git_Oid;
+    code := C.git_stash_save_with_opts(c_oid(*id), repo.handle, *opts);
+    if code < 0 return .{}, make_error(code, "stash_save");
+    if has_paths {
+        reset_to: Git_Oid;
+        if options.keep_index {
+            // The stash's second parent is the index as it was.
+            stash: *C.git_commit;
+            code = C.git_commit_lookup(*stash, repo.handle, c_oid(*id));
+            if code < 0 return id, make_error(code, "stash_save");
+            defer C.git_commit_free(stash);
+            reset_to = from_c(C.git_commit_parent_id(stash, 1));
+        } else {
+            reset_to, error = head_id(repo);
+            if error.code != .OK return id, error;
+        }
+        error = checkout_object(repo, reset_to, .{ strategy = .FORCE, paths = options.paths }, "stash_save");
+        if error.code != .OK return id, error;
+    }
+    return id, .{};
+}
+
+// How [stash_apply] and [stash_pop] restore a stash.
+Git_Stash_Apply_Options :: struct {
+    reinstate_index := false; // Restore what was staged as staged, as `git stash apply --index` does; else it's all left unstaged.
+    checkout: Git_Checkout_Options; // Safe by default: changes in the way make it fail with `.CONFLICT`, changing nothing.
+}
+
+// Restores the stash `index` (0 is the newest) to the working tree, keeping it in the list, as `git stash apply`
+// does. Its changes are merged with the files as they are now: changes to the same lines are left as conflicts in
+// the index and the files, as a [merge] leaves them. Fails, changing nothing, with `.NOT_FOUND` if there's no such
+// stash, `.UNCOMMITTED` while the index has staged changes, and `.CONFLICT` when unstaged changes are in the way or,
+// with `reinstate_index`, what was staged can't be.
+stash_apply :: (repo: Git_Repository, index := 0, options := Git_Stash_Apply_Options.{}) -> Git_Error {
+    if !repo.handle return not_open("stash_apply", "Git_Repository");
+    if index < 0 return .{ .NOT_FOUND, .STASH, tprint("git2.stash_apply: no stash at index %", index) };
+    opts := to_c(options);
+    code := C.git_stash_apply(repo.handle, cast(u64) index, *opts);
+    if code < 0 return make_error(code, "stash_apply");
+    return .{};
+}
+
+// Restores the stash `index` (0 is the newest), as [stash_apply] does, and then drops it, as `git stash pop` does.
+// When applying fails, the stash is kept.
+stash_pop :: (repo: Git_Repository, index := 0, options := Git_Stash_Apply_Options.{}) -> Git_Error {
+    if !repo.handle return not_open("stash_pop", "Git_Repository");
+    if index < 0 return .{ .NOT_FOUND, .STASH, tprint("git2.stash_pop: no stash at index %", index) };
+    opts := to_c(options);
+    code := C.git_stash_pop(repo.handle, cast(u64) index, *opts);
+    if code < 0 return make_error(code, "stash_pop");
+    return .{};
+}
+
+// Deletes the stash `index` (0 is the newest) without applying it, as `git stash drop` does; newer ones keep their
+// index and older ones move down one. Fails with `.NOT_FOUND` if there's no such stash.
+stash_drop :: (repo: Git_Repository, index := 0) -> Git_Error {
+    if !repo.handle return not_open("stash_drop", "Git_Repository");
+    if index < 0 return .{ .NOT_FOUND, .STASH, tprint("git2.stash_drop: no stash at index %", index) };
+    code := C.git_stash_drop(repo.handle, cast(u64) index);
+    if code < 0 return make_error(code, "stash_drop");
+    return .{};
+}
+
+// One stash, as [stashes] gives it. `message` is borrowed for the loop.
+Git_Stash_Entry :: struct {
+    index: int; // 0 for the newest, as in `stash@{0}`.
+    message: string; // Such as "On main: wip" or "WIP on main: 3daf9bc Say hello".
+    id: Git_Oid; // The stash's commit.
+}
+
+// The stashes of a repository, for `for`. See [stashes].
+Git_Stashes :: struct {
+    repo: Git_Repository;
+    error: *Git_Error;
+}
+
+// Goes through the repository's stashes, newest first, as `git stash list` does: `for s: stashes(repo)`. Each `it` is
+// a [Git_Stash_Entry] whose message lasts until the loop ends. With no stashes, the loop doesn't run. A failure ends
+// the loop early and, if `error` is given, is stored there; it's cleared when the loop starts.
+stashes :: (repo: Git_Repository, error: *Git_Error = null) -> Git_Stashes {
+    return .{ repo, error };
+}
+
+for_expansion :: (list: Git_Stashes, body: Code, flags: For_Flags) #expand {
+    #assert(flags == 0, "git2.stashes: this goes forward, by value");
+    `it_index := -1;
+    `it: Git_Stash_Entry;
+    if list.error list.error.* = .{};
+    // libgit2's git_stash_foreach reads this same log; reading it directly lets the loop body run here.
+    reflog: *C.git_reflog;
+    if !list.repo.handle {
+        if list.error list.error.* = not_open("stashes", "Git_Repository");
+    } else {
+        code := C.git_reflog_read(*reflog, list.repo.handle, "refs/stash");
+        if code < 0 && list.error list.error.* = make_error(code, "stashes");
+    }
+    if reflog {
+        defer C.git_reflog_free(reflog);
+        count := cast(int) C.git_reflog_entrycount(reflog);
+        while it_index + 1 < count {
+            it_index += 1;
+            entry := C.git_reflog_entry_byindex(reflog, cast(u64) it_index);
+            if !entry continue;
+            it = .{ it_index, to_string(C.git_reflog_entry_message(entry)), from_c(C.git_reflog_entry_id_new(entry)) };
+            #insert body;
+        }
+    }
+}
+
+// ---- Blame --------------------------------------------------------------------------------------------------------
+
+// What [blame_file] looks at.
+Git_Blame_Options :: struct {
+    newest_commit: Git_Oid; // Blame the file as of this commit; the null ID for HEAD.
+    oldest_commit: Git_Oid; // Look no further back: older lines are put down to this commit, marked `is_boundary`.
+    first_line := 0; // Only lines first_line to last_line, counting from 1; 0 for the file's first and last.
+    last_line := 0;
+    first_parent := false; // Follow only the first parent of merges, as `git blame --first-parent` does.
+    ignore_whitespace := false; // Changes in whitespace alone don't count.
+    use_mailmap := false; // Give names and emails as the repository's .mailmap maps them.
+}
+
+// Who last changed each line of a file, as `git blame` shows it, in hunks: runs of lines from one commit. Release it
+// with [close].
+Git_Blame :: struct {
+    handle: *C.git_blame;
+}
+
+// Finds which commit last changed each line of the file at `path`, relative to the top of the working tree with "/",
+// as committed (the working tree's copy isn't read: see [blame_text]). Fails with `.NOT_FOUND` for a path that isn't
+// in the newest commit.
+blame_file :: (repo: Git_Repository, path: string, options := Git_Blame_Options.{}) -> Git_Blame, Git_Error {
+    if !repo.handle return .{}, not_open("blame_file", "Git_Repository");
+    opts: C.git_blame_options;
+    C.git_blame_options_init(*opts, C.GIT_BLAME_OPTIONS_VERSION);
+    opts.newest_commit = c_oid(*options.newest_commit).*;
+    opts.oldest_commit = c_oid(*options.oldest_commit).*;
+    if options.first_line < 0 || options.last_line < 0 || (options.last_line && options.first_line > options.last_line) {
+        return .{}, invalid("blame_file", tprint("lines % to % aren't a range", options.first_line, options.last_line));
+    }
+    opts.min_line = cast(u64) options.first_line;
+    opts.max_line = cast(u64) options.last_line;
+    if options.first_parent opts.flags |= cast(u32) C.git_blame_flag_t.FIRST_PARENT;
+    if options.ignore_whitespace opts.flags |= cast(u32) C.git_blame_flag_t.IGNORE_WHITESPACE;
+    if options.use_mailmap opts.flags |= cast(u32) C.git_blame_flag_t.USE_MAILMAP;
+    blame: Git_Blame;
+    code := C.git_blame_file(*blame.handle, repo.handle, temp_c_string(path), *opts);
+    if code < 0 return .{}, make_error(code, "blame_file");
+    return blame, .{};
+} @Opens
+
+// Blames `text`, an edited version of the file `base` blamed, as an editor would before saving: lines it shares with
+// the file keep their commits, and new or changed lines get the null ID. Release it with [close].
+blame_text :: (base: Git_Blame, text: string) -> Git_Blame, Git_Error {
+    if !base.handle return .{}, not_open("blame_text", "Git_Blame");
+    blame: Git_Blame;
+    code := C.git_blame_buffer(*blame.handle, base.handle, text.data, cast(u64) text.count);
+    if code < 0 return .{}, make_error(code, "blame_text");
+    return blame, .{};
+} @Opens
+
+// Frees the blame and zeroes it. Safe twice, and on a zero or failed value.
+close :: (blame: *Git_Blame) {
+    if blame.handle C.git_blame_free(blame.handle);
+    blame.* = .{};
+}
+
+// A run of lines last changed by one commit. Strings are borrowed from the blame until it's closed. For lines
+// [blame_text] found uncommitted, the IDs are null and the signatures zero.
+Git_Blame_Hunk :: struct {
+    start_line: int; // The first line, counting from 1.
+    line_count: int;
+    commit_id: Git_Oid; // The commit that last changed these lines.
+    author: Git_Signature; // That commit's author.
+    committer: Git_Signature;
+    original_path: string; // The file's path in that commit, which differs if it was renamed since.
+    original_start_line: int; // Where the lines started in that commit's version of the file.
+    is_boundary: bool; // True for lines put down to `oldest_commit` or to a first commit, which `git blame` marks with "^".
+}
+
+// How many hunks the blame has.
+hunk_count :: (blame: Git_Blame) -> int {
+    if !blame.handle return 0;
+    return cast(int) C.git_blame_hunkcount(blame.handle);
+} @UseResult
+
+// The hunks of a blame, for `for`. See [hunks].
+Git_Blame_Hunks :: struct {
+    blame: Git_Blame;
+}
+
+// Goes through a blame's hunks from the top of the file: `for h: hunks(blame)`. Each `it` is a [Git_Blame_Hunk].
+hunks :: (blame: Git_Blame) -> Git_Blame_Hunks {
+    return .{ blame };
+}
+
+for_expansion :: (list: Git_Blame_Hunks, body: Code, flags: For_Flags) #expand {
+    #assert(flags == 0, "git2.hunks: this goes forward, by value");
+    `it_index := -1;
+    `it: Git_Blame_Hunk;
+    count := hunk_count(list.blame);
+    while it_index + 1 < count {
+        it_index += 1;
+        hunk := C.git_blame_hunk_byindex(list.blame.handle, cast(u64) it_index);
+        if !hunk continue;
+        it = from_c(hunk);
+        #insert body;
+    }
+}
+
+// The hunk holding line `line`, counting from 1, and true; false past the end.
+hunk_for_line :: (blame: Git_Blame, line: int) -> Git_Blame_Hunk, found: bool {
+    if !blame.handle || line < 1 return .{}, false;
+    hunk := C.git_blame_hunk_byline(blame.handle, cast(u64) line);
+    if !hunk return .{}, false;
+    return from_c(hunk), true;
+}
+
+// ---- Configuration ------------------------------------------------------------------------------------------------
+
+// Git's configuration, as `git config` reads and writes it: one file, or several levels on top of each other where
+// the highest level with a value wins. Release it with [close].
+Git_Config :: struct {
+    handle: *C.git_config;
+}
+
+// The configuration `repo` uses: its own `.git/config` over the user's and the system's (see [Git_Config_Level]).
+// Reading gives the value from the highest level that has one; writing goes to `.LOCAL`, the repository's own.
+open_config :: (repo: Git_Repository) -> Git_Config, Git_Error {
+    if !repo.handle return .{}, not_open("open_config", "Git_Repository");
+    config: Git_Config;
+    code := C.git_repository_config(*config.handle, repo.handle);
+    if code < 0 return .{}, make_error(code, "open_config");
+    return config, .{};
+} @Opens
+
+// Only the level `level` of the configuration `repo` uses, such as `.LOCAL` or `.GLOBAL`, for reading and writing that
+// file alone, as `git config --local` or `--global` does. A user level whose file doesn't exist yet opens, and the first
+// write makes it. Fails with `.NOT_FOUND` for a level the repository doesn't read, such as `.WORKTREE` outside a linked
+// worktree with its own configuration.
+open_config :: (repo: Git_Repository, level: Git_Config_Level) -> Git_Config, Git_Error {
+    if !repo.handle return .{}, not_open("open_config", "Git_Repository");
+    all: *C.git_config;
+    code := C.git_repository_config(*all, repo.handle);
+    if code < 0 return .{}, make_error(code, "open_config");
+    defer C.git_config_free(all);
+    return open_level(all, level, "open_config");
+} @Opens
+
+// Only the level `level` of `config`. Fails with `.NOT_FOUND` when it has no file at that level.
+open_config :: (config: Git_Config, level: Git_Config_Level) -> Git_Config, Git_Error {
+    if !config.handle return .{}, not_open("open_config", "Git_Config");
+    return open_level(config.handle, level, "open_config");
+} @Opens
+
+// The configuration file at `path` on its own, as `git config --file` uses it. A missing file reads as empty and is
+// made by the first write.
+open_config_file :: (path: string) -> Git_Config, Git_Error {
+    ensure_initialized();
+    config: Git_Config;
+    code := C.git_config_open_ondisk(*config.handle, temp_c_string(path));
+    if code < 0 return .{}, make_error(code, "open_config_file");
+    return config, .{};
+} @Opens
+
+// An empty configuration, to build from files with [add_config_file].
+make_config :: () -> Git_Config, Git_Error {
+    ensure_initialized();
+    config: Git_Config;
+    code := C.git_config_new(*config.handle);
+    if code < 0 return .{}, make_error(code, "make_config");
+    return config, .{};
+} @Opens
+
+// Adds the file at `path` to `config` as the level `level`; a missing file reads as empty and is made by the first
+// write to that level. Fails with `.EXISTS` if the level has a file already, unless `force`, which replaces it.
+add_config_file :: (config: *Git_Config, path: string, level: Git_Config_Level, force := false) -> Git_Error {
+    if !config.handle return not_open("add_config_file", "Git_Config");
+    code := C.git_config_add_file_ondisk(config.handle, temp_c_string(path), cast(C.git_config_level_t) level, null, xx force);
+    if code < 0 return make_error(code, "add_config_file");
+    return .{};
+}
+
+// Frees the configuration and zeroes it. Everything written is on disk already. Safe twice, and on a zero or failed
+// value.
+close :: (config: *Git_Config) {
+    if config.handle C.git_config_free(config.handle);
+    config.* = .{};
+}
+
+// The value of `name`, such as "user.name" or "remote.origin.url", in temporary storage. Fails with `.NOT_FOUND` when
+// it isn't set. For a name set more than once, the last value at the highest level wins.
+get_string :: (config: Git_Config, name: string) -> string, Git_Error {
+    if !config.handle return "", not_open("get_string", "Git_Config");
+    buf: C.git_buf;
+    code := C.git_config_get_string_buf(*buf, config.handle, temp_c_string(name));
+    if code < 0 return "", make_error(code, "get_string");
+    defer C.git_buf_dispose(*buf);
+    return copy_temporary_string(from_c(buf)), .{};
+}
+
+// The value of `name` as a whole number, read as `git config --type=int` does: "10", "-3", "8k" (8192), "2m", "1g".
+// Fails with `.NOT_FOUND` when it isn't set, and with class `.CONFIG` for a value that isn't a number.
+get_int :: (config: Git_Config, name: string) -> int, Git_Error {
+    if !config.handle return 0, not_open("get_int", "Git_Config");
+    value: s64;
+    code := C.git_config_get_int64(*value, config.handle, temp_c_string(name));
+    if code < 0 return 0, make_error(code, "get_int");
+    return value, .{};
+}
+
+// The value of `name` as true or false, read as `git config --type=bool` does: "true", "yes", "on", a name with no value
+// and any number but 0 are true; "false", "no", "off", "0" and "" are false. Fails with `.NOT_FOUND` when it isn't set,
+// and with class `.CONFIG` for anything else.
+get_bool :: (config: Git_Config, name: string) -> bool, Git_Error {
+    if !config.handle return false, not_open("get_bool", "Git_Config");
+    value: s32;
+    code := C.git_config_get_bool(*value, config.handle, temp_c_string(name));
+    if code < 0 return false, make_error(code, "get_bool");
+    return value != 0, .{};
+}
+
+// The value of `name` as a path, read as `git config --type=path` does: a leading "~/" becomes the home folder. In
+// temporary storage. Fails with `.NOT_FOUND` when it isn't set.
+get_path :: (config: Git_Config, name: string) -> string, Git_Error {
+    if !config.handle return "", not_open("get_path", "Git_Config");
+    buf: C.git_buf;
+    code := C.git_config_get_path(*buf, config.handle, temp_c_string(name));
+    if code < 0 return "", make_error(code, "get_path");
+    defer C.git_buf_dispose(*buf);
+    return copy_temporary_string(from_c(buf)), .{};
+}
+
+// Sets `name` to `value` and writes the file, replacing the value there. On a configuration of several levels it
+// writes the highest file level: a repository's own for [open_config]. Fails, with class `.CONFIG`, for a name
+// without a section, such as "name" alone, and for one set more than once: see [add_value].
+set_string :: (config: Git_Config, name: string, value: string) -> Git_Error {
+    if !config.handle return not_open("set_string", "Git_Config");
+    code := C.git_config_set_string(config.handle, temp_c_string(name), temp_c_string(value));
+    if code < 0 return make_error(code, "set_string");
+    return .{};
+}
+
+// Sets `name` to the whole number `value`, as [set_string] does.
+set_int :: (config: Git_Config, name: string, value: int) -> Git_Error {
+    if !config.handle return not_open("set_int", "Git_Config");
+    code := C.git_config_set_int64(config.handle, temp_c_string(name), value);
+    if code < 0 return make_error(code, "set_int");
+    return .{};
+}
+
+// Sets `name` to "true" or "false", as [set_string] does.
+set_bool :: (config: Git_Config, name: string, value: bool) -> Git_Error {
+    if !config.handle return not_open("set_bool", "Git_Config");
+    code := C.git_config_set_bool(config.handle, temp_c_string(name), xx value);
+    if code < 0 return make_error(code, "set_bool");
+    return .{};
+}
+
+// Adds one more value for `name`, keeping those it has, as `git config --add` does: how a remote gets a second fetch
+// refspec.
+add_value :: (config: Git_Config, name: string, value: string) -> Git_Error {
+    if !config.handle return not_open("add_value", "Git_Config");
+    // A pattern that matches no value, so none is replaced.
+    code := C.git_config_set_multivar(config.handle, temp_c_string(name), "$^", temp_c_string(value));
+    if code < 0 return make_error(code, "add_value");
+    return .{};
+}
+
+// Removes `name` from the file, as `git config --unset` does. Fails with `.NOT_FOUND` when it isn't set there, and with
+// class `.CONFIG` for a name set more than once.
+remove_entry :: (config: Git_Config, name: string) -> Git_Error {
+    if !config.handle return not_open("remove_entry", "Git_Config");
+    code := C.git_config_delete_entry(config.handle, temp_c_string(name));
+    if code < 0 return make_error(code, "remove_entry");
+    return .{};
+}
+
+// One setting, as [entries] gives it. Strings are borrowed for one turn of the loop.
+Git_Config_Entry :: struct {
+    name: string; // As Git keys it: section and key in lower case, such as "user.name" or "remote.origin.url".
+    value: string; // As written; "" for a name with no value.
+    level: Git_Config_Level; // Which level's file it's from.
+}
+
+// The settings of a configuration, for `for`. See [entries].
+Git_Config_Entries :: struct {
+    config: Git_Config;
+    pattern: string;
+    error: *Git_Error;
+}
+
+// Goes through the settings in `config`, every level's, lowest level first and in each file's order, as
+// `git config --list --show-scope` lists them: `for e: entries(config)`. With `pattern`, a regular expression, only
+// names matching it ("^remote\\.origin\\."). A name set more than once, or at several levels, comes once per value.
+// Each `it` is a [Git_Config_Entry] whose strings last for that turn of the loop. A failure ends the loop early and,
+// if `error` is given, is stored there; it's cleared when the loop starts.
+entries :: (config: Git_Config, pattern := "", error: *Git_Error = null) -> Git_Config_Entries {
+    return .{ config, pattern, error };
+}
+
+for_expansion :: (list: Git_Config_Entries, body: Code, flags: For_Flags) #expand {
+    #assert(flags == 0, "git2.entries: this goes forward, by value");
+    `it_index := -1;
+    `it: Git_Config_Entry;
+    if list.error list.error.* = .{};
+    iterator: *C.git_config_iterator;
+    if !list.config.handle {
+        if list.error list.error.* = not_open("entries", "Git_Config");
+    } else {
+        code: s32;
+        if list.pattern code = C.git_config_iterator_glob_new(*iterator, list.config.handle, temp_c_string(list.pattern));
+        else code = C.git_config_iterator_new(*iterator, list.config.handle);
+        if code < 0 && list.error list.error.* = make_error(code, "entries");
+    }
+    if iterator {
+        defer C.git_config_iterator_free(iterator);
+        while true {
+            entry: *C.git_config_entry;
+            code := C.git_config_next(*entry, iterator);
+            if code == GIT_ITEROVER break;
+            if code < 0 {
+                if list.error list.error.* = make_error(code, "entries");
+                break;
+            }
+            it_index += 1;
+            it = .{ to_string(entry.name), to_string(entry.value), cast(Git_Config_Level) entry.level };
+            #insert body;
+        }
+    }
+}
+
 // ---- Private ------------------------------------------------------------------------------------------------------
 
 #scope_module
@@ -2215,4 +3139,115 @@ push_update_reference_thunk :: (refname: *u8, status: *u8, payload: *void) -> s3
         }
     }
     return 0;
+}
+
+// The commit the branch or reference `name` (as `git` takes it: "topic", "origin/main", "refs/heads/topic") is on.
+branch_commit :: (repo: Git_Repository, name: string, what: string) -> Git_Oid, Git_Error {
+    if !repo.handle return .{}, not_open(what, "Git_Repository");
+    ref: *C.git_reference;
+    code := C.git_reference_dwim(*ref, repo.handle, temp_c_string(name));
+    if code < 0 return .{}, make_error(code, what);
+    defer C.git_reference_free(ref);
+    resolved: *C.git_reference;
+    code = C.git_reference_resolve(*resolved, ref);
+    if code < 0 return .{}, make_error(code, what);
+    defer C.git_reference_free(resolved);
+    return from_c(C.git_reference_target(resolved)), .{};
+}
+
+merge_annotated :: (repo: Git_Repository, head: *C.git_annotated_commit, options: Git_Merge_Options) -> Git_Error {
+    opts := to_c(options);
+    checkout := to_c_checkout(options);
+    heads := head;
+    code := C.git_merge(repo.handle, *heads, 1, *opts, *checkout);
+    if code < 0 return make_error(code, "merge");
+    return .{};
+}
+
+to_c :: (options: Git_Merge_Options) -> C.git_merge_options {
+    opts: C.git_merge_options;
+    C.git_merge_options_init(*opts, C.GIT_MERGE_OPTIONS_VERSION);
+    flags: u32;
+    if options.find_renames flags |= cast(u32) C.git_merge_flag_t.FIND_RENAMES;
+    if options.fail_on_conflict flags |= cast(u32) C.git_merge_flag_t.FAIL_ON_CONFLICT;
+    opts.flags = flags;
+    opts.file_favor = cast(C.git_merge_file_favor_t) options.favor;
+    file_flags: u32;
+    if options.conflict_style == .MERGE file_flags |= cast(u32) C.git_merge_file_flag_t.STYLE_MERGE;
+    if options.conflict_style == .DIFF3 file_flags |= cast(u32) C.git_merge_file_flag_t.STYLE_DIFF3;
+    if options.conflict_style == .ZDIFF3 file_flags |= cast(u32) C.git_merge_file_flag_t.STYLE_ZDIFF3;
+    if options.ignore_whitespace file_flags |= cast(u32) C.git_merge_file_flag_t.IGNORE_WHITESPACE;
+    opts.file_flags = file_flags;
+    return opts;
+}
+
+// The checkout half of a merge's options: checkout writes the conflicted files, so it needs the conflict style too.
+to_c_checkout :: (options: Git_Merge_Options) -> C.git_checkout_options {
+    opts := to_c(options.checkout);
+    if options.conflict_style == .MERGE opts.checkout_strategy |= cast(u32) C.git_checkout_strategy_t.CONFLICT_STYLE_MERGE;
+    if options.conflict_style == .DIFF3 opts.checkout_strategy |= cast(u32) C.git_checkout_strategy_t.CONFLICT_STYLE_DIFF3;
+    if options.conflict_style == .ZDIFF3 opts.checkout_strategy |= cast(u32) C.git_checkout_strategy_t.CONFLICT_STYLE_ZDIFF3;
+    return opts;
+}
+
+to_c :: (options: Git_Rebase_Options) -> C.git_rebase_options {
+    opts: C.git_rebase_options;
+    C.git_rebase_options_init(*opts, C.GIT_REBASE_OPTIONS_VERSION);
+    opts.merge_options = to_c(options.merge);
+    opts.checkout_options = to_c_checkout(options.merge);
+    return opts;
+}
+
+to_c :: (options: Git_Stash_Apply_Options) -> C.git_stash_apply_options {
+    opts: C.git_stash_apply_options;
+    C.git_stash_apply_options_init(*opts, C.GIT_STASH_APPLY_OPTIONS_VERSION);
+    if options.reinstate_index opts.flags |= cast(u32) C.git_stash_apply_flags.REINSTATE_INDEX;
+    opts.checkout_options = to_c(options.checkout);
+    return opts;
+}
+
+// An index entry as a value, or a zero one for null.
+from_c :: (e: *C.git_index_entry) -> Git_Index_Entry {
+    if !e return .{};
+    return .{ path = to_string(e.path), id = from_c(*e.id), mode = cast(Git_File_Mode) e.mode, file_size = e.file_size,
+        stage = (e.flags & C.GIT_INDEX_ENTRY_STAGEMASK) >> C.GIT_INDEX_ENTRY_STAGESHIFT };
+}
+
+// A view of a git_buf's bytes, which go when it's disposed.
+from_c :: (buf: C.git_buf) -> string {
+    text: string;
+    text.data = buf.ptr;
+    text.count = cast(int) buf.size;
+    return text;
+}
+
+from_c :: (hunk: *C.git_blame_hunk) -> Git_Blame_Hunk {
+    return .{
+        start_line = cast(int) hunk.final_start_line_number,
+        line_count = cast(int) hunk.lines_in_hunk,
+        commit_id = from_c(*hunk.final_commit_id),
+        author = from_c(hunk.final_signature),
+        committer = from_c(hunk.final_committer),
+        original_path = to_string(hunk.orig_path),
+        original_start_line = cast(int) hunk.orig_start_line_number,
+        is_boundary = hunk.boundary != 0,
+    };
+}
+
+open_level :: (parent: *C.git_config, level: Git_Config_Level, what: string) -> Git_Config, Git_Error {
+    config: Git_Config;
+    code := C.git_config_open_level(*config.handle, parent, cast(C.git_config_level_t) level);
+    if code < 0 return .{}, make_error(code, what);
+    return config, .{};
+}
+
+checkout_object :: (repo: Git_Repository, id: Git_Oid, options: Git_Checkout_Options, what: string) -> Git_Error {
+    object: *C.git_object;
+    code := C.git_object_lookup(*object, repo.handle, c_oid(*id), .ANY);
+    if code < 0 return make_error(code, what);
+    defer C.git_object_free(object);
+    opts := to_c(options);
+    code = C.git_checkout_tree(repo.handle, object, *opts);
+    if code < 0 return make_error(code, what);
+    return .{};
 }
