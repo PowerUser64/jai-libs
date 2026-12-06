@@ -36,6 +36,7 @@ BINDINGS :: Binding.[
     .{"llvm-faust", "llvm-faust", .["hello", "loop", "emit_object"], .[]},
     .{"faust", "faust", .["hello", "params", "sine_wav"], .[]},
     .{"soloud", "soloud", .["hello", "render_to_wav"], .["play_tone"]},
+    .{"chromaprint", "chromaprint", .["hello"], .["compare"]},
 ];
 
 #if OS == .LINUX && CPU == .X64        HOST :: "linux-x64";

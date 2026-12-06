@@ -1,0 +1,6 @@
+[project]
+entry = "examples/hello.jai"
+import-path = ["."]
+
+[test]
+paths = ["chromaprint"]

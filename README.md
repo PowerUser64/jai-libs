@@ -11,6 +11,7 @@ Bindings that let [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 | [llvm-faust](llvm-faust/README.md) | LLVM 23.1.3 for libfaust | Building IR, emitting objects, JIT compiling | Downloaded |
 | [faust](faust/README.md) | Faust 2.95.5 | Compiling and running Faust audio programs | Downloaded |
 | [soloud](soloud/README.md) | SoLoud at `e82fd32` | Sound playback, mixing, speech and effects synthesis, offline rendering | In the repo |
+| [chromaprint](chromaprint/README.md) | Chromaprint 1.6.2 (LGPL as built) | Audio fingerprinting and comparing recordings | In the repo |
 
 ## Quick start
 
@@ -89,7 +90,8 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 | llvm-faust | `llvm-faust` | `23.1.3-1` | `release` |
 | faust | `faust` | `2.95.5` | `release` |
 | soloud | `soloud` | `e82fd32` | `commit` |
+| chromaprint | `chromaprint` | `1.6.2` | `commit` |
 
 ## Licenses
 
-Each binding's README names the license of its library. FFmpeg and libfaust are LGPL, and static linking carries relinking obligations for programs you distribute. This repository has no license of its own yet.
+Each binding's README names the license of its library. FFmpeg, libfaust and Chromaprint are LGPL as built here, and static linking carries relinking obligations for programs you distribute. This repository has no license of its own yet.
