@@ -142,7 +142,7 @@ By hand, on linux-x64, the test files were also given to other tools: `flac -t` 
 |---|---|---|
 | Linux | `c++` (GCC, for its `libstdc++.a`, `libgcc_eh.a` and `libgcc.a`), `ld`, `objcopy`, `ar` | `ld -r` merges everything with the C++ runtime into one object, `objcopy --keep-global-symbols` leaves only the shim's C API global, and the script fails if anything still needs an outside C++ runtime |
 | macOS | Xcode Command Line Tools | `ld -r -exported_symbols_list` hides everything but the C API; the system libc++ is linked by programs |
-| Windows | A Visual Studio prompt (`cl`, `lib`) | `/MD`, `/EHsc`, `/std:c++17`; plain objects in a `.lib`. TagLib's names are all in its own C++ namespace |
+| Windows | A Visual Studio prompt (`cl`, `lib`) | `/MD`, `/EHs` (not `/EHsc`, which would let MSVC drop the shim's `try` around TagLib), `/std:c++17`; plain objects in a `.lib`. TagLib's names are all in its own C++ namespace |
 
 The committed archives are built by the `publish-prebuilts` workflow: Linux on Ubuntu 22.04 and its arm64 counterpart, which sets the glibc floor at 2.35 and keeps any `__isoc23_*` symbols out. To cross-build for linux-arm64 locally, see the top of `tools/build_libs.jai`.
 

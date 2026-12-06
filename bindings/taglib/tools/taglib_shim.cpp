@@ -246,6 +246,17 @@ int finish_open(IOStream *stream, ByteVectorStream *memory, int32_t style, const
     return fail(code, message);
 }
 
+// Throws from a separate C++ function, as TagLib would.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+void shim_throw(int value)
+{
+    if (value >= 0) throw std::runtime_error("taglib runtime check " + std::to_string(value));
+}
+
 } // namespace
 
 extern "C" {
@@ -728,16 +739,6 @@ int taglib_shim_pictures_write(taglib_shim_file *f, const taglib_shim_pictures *
 }
 
 // ---- Runtime check ------------------------------------------------------------------------------------------------
-
-#if defined(_MSC_VER)
-__declspec(noinline)
-#else
-__attribute__((noinline))
-#endif
-static void shim_throw(int value)
-{
-    if (value >= 0) throw std::runtime_error("taglib runtime check " + std::to_string(value));
-}
 
 int32_t taglib_shim_runtime_check(void)
 {

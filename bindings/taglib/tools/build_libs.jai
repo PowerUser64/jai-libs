@@ -98,8 +98,10 @@ main :: () {
     for INCLUDE_DIRS array_add(*flags, ifx it then tprint("%1%2/taglib/%3", i, source, it) else tprint("%1%2/taglib", i, source));
     array_add(*flags, tprint("%1%2/source", i, utfcpp));
     array_add(*flags, tprint("%1vendor/include", i));
+    // /EHs, not /EHsc: with `c`, MSVC assumes extern "C" functions never throw and drops the shim's try/catch around
+    // them, so a TagLib exception would escape into Jai.
     if windows {
-        for string.["/nologo", "/c", "/O2", "/MD", "/std:c++17", "/EHsc", "/GR", "/utf-8", "/W0", "/DNOMINMAX",
+        for string.["/nologo", "/c", "/O2", "/MD", "/std:c++17", "/EHs", "/GR", "/utf-8", "/W0", "/DNOMINMAX",
                     "/D_CRT_SECURE_NO_WARNINGS"]
             array_add(*flags, it);
     } else {
