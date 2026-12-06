@@ -23,6 +23,7 @@ Bindings, in [bindings/](bindings/):
 | [taglib](bindings/taglib/README.md) | TagLib 2.3.2 | Reading and writing audio metadata, pictures and properties | In the repo | MPL-1.1 (or LGPL-2.1) |
 | [git2](bindings/git2/README.md) | libgit2 1.9.7 | Git repositories: history, commits, diffs, clone, fetch and push over HTTPS | In the repo | GPL-2.0 with a linking exception; bundled mbedTLS on Linux Apache-2.0 |
 | [onnxruntime](bindings/onnxruntime/README.md) | ONNX Runtime 1.28.2, CPU | Running ONNX models | Downloaded | MIT, with Apache-2.0, BSD, MPL-2.0 and other parts (see its README) |
+| [vst3](bindings/vst3/README.md) | VST3 C API, SDK 3.8.1 | Writing or hosting VST 3 plugins: the interfaces, IDs and types | None: types only | BSD-3-Clause |
 
 Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
 
