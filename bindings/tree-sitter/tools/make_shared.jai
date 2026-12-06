@@ -2,7 +2,7 @@
 // `#run parse(language(.C), ...)` works and the final program still links the archive. Maintainers only:
 //   jaic tools/make_shared.jai -interp
 //
-// It holds the runtime and the JSON and C grammars, about 1 MB. Python and Bash would more than double that, for a file
+// It holds the runtime and the JSON and C grammars, about 850 KB. Python and Bash would more than double that, for a file
 // committed to the repository, so they're left out: in `#run` they fail with "not available here". Pass `-- all` for
 // a local build with every grammar.
 //
