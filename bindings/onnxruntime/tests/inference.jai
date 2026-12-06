@@ -193,10 +193,11 @@ runs_every_element_type :: (t: *Test) {
         expect_equal(out[0].element_type, Ort_Element_Type.FLOAT16);
         c:, error = tensor_data(out[0], float16);
         require_equal(c.count, 4);
-        want := float32.[1.75, -1.5, 1025, 0.125];
-        for c expect_equal(cast(float32) it, want[it_index]);
-        // And the bits, for 1.75 = 0x3f00.
-        expect_equal(cast,force(u16) c[0], 0x3f00);
+        // 1.75, -1.5, 1025 and 0.125 as IEEE half bits (from Python's struct 'e'). Compared as bits, since float16
+        // arithmetic in Jai calls libgcc's half helpers on x86-64, which Ubuntu 22.04's static libgcc lacks, and the
+        // test program would then need libgcc_s: see tests/linking.jai.
+        want := u16.[0x3f00, 0xbe00, 0x6401, 0x3000];
+        for c expect_equal(cast,force(u16) it, want[it_index]);
     }
     // float64: Sub.
     {
@@ -238,7 +239,7 @@ runs_every_element_type :: (t: *Test) {
 } @test
 
 converts_between_types :: (t: *Test) {
-    // Cast float32 to float16 rounds to nearest even, as Jai's cast does.
+    // Cast float32 to float16 rounds to nearest even. Expected bits from Python's struct 'e' (IEEE half).
     session, error := open_session(unary_model("Cast", .FLOAT, .FLOAT16, .[4], .[.{ name = "to", i = cast(int) Ort_Element_Type.FLOAT16 }]));
     defer close(*session);
     require(error.kind == .NONE, error_text(error));
@@ -253,7 +254,7 @@ converts_between_types :: (t: *Test) {
     expect_equal(cast,force(u16) y[0], 0x3555);
     expect_equal(cast,force(u16) y[1], 0x7bff);
     expect_equal(cast,force(u16) y[2], 0x7c00); // infinity
-    for y expect_equal(cast,force(u16) it, cast,force(u16) cast(float16) x[it_index]);
+    expect_equal(cast,force(u16) y[3], 0x868e);
 } @test
 
 copies_when_asked :: (t: *Test) {

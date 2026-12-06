@@ -63,6 +63,8 @@ Jacket and a platform linker, the same things a Jai hello world needs. You don't
 | macOS | system `libc++`, Foundation, CoreFoundation | The system's, always present |
 | Windows | the Visual C++ runtime DLLs (`/MD`), as for every C++ binding here. ONNX Runtime's objects also name `dbghelp`, `setupapi`, `pathcch`, `dxgi` and `d3d12` from the Windows SDK | Microsoft's |
 
+One thing outside this archive can still bring in `libgcc_s` on Linux: Jai code doing `float16` arithmetic or casts on x86-64 calls libgcc's half-float helpers (`__extendhfsf2`, `__truncsfhf2`), which Ubuntu 22.04's GCC 11 `libgcc.a` lacks, so the linker takes them from the system's `libgcc_s.so.1`. That is Jacket's `float16`, not ONNX Runtime: passing `float16` slices through this binding converts nothing, and the tests compare half values as bits for this reason.
+
 Programs grow by about 35 MB on Linux, since ONNX Runtime is inside them. The published Linux archives are merged on Ubuntu 22.04 and need nothing newer than its glibc 2.35 (no `__isoc23_*`); the ONNX Runtime objects inside were compiled against glibc 2.17. Their stack note is non-executable: some of ONNX Runtime's assembly objects have none, so the build marks the merged object itself.
 
 ## API
