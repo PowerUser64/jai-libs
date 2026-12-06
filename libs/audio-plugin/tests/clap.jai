@@ -37,6 +37,7 @@ clap_and_au_adapters :: (t: *Test) {
     faust_reverb_checks();          // tests/faust_reverb.jai
     clap_editor_checks();           // tests/gui_clap.jai
     format_editor_checks();         // tests/gui_clap.jai
+    scale_editor_checks();          // tests/gui_scale.jai
     latency_checks();               // tests/latency.jai
 } @test
 

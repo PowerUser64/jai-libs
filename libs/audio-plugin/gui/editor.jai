@@ -52,6 +52,8 @@ Editor :: struct {
     ui: Ui;
     canvas: Canvas;
     scale: float64 = 1;
+    scale_source: Scale_Source;     // who said the scale: see scale.jai
+    resized: (data: *void);         // optional: the system's scale changed the size; ask the host (ui.host.data)
     width: int;             // logical
     height: int;
     shown: [] float64;      // the values last drawn, to tell when the audio thread or host changed one

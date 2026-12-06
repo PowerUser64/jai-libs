@@ -31,3 +31,4 @@
 #load "qoi.jai";
 #load "png.jai";
 #load "window.jai";
+#load "scale.jai";

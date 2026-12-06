@@ -18,6 +18,10 @@
 // - **macOS**: the window's `backingScaleFactor`. The view's size stays in points; the canvas is that many times
 //   larger, so it's drawn at the screen's own pixels.
 
+#scope_file
+#import "String";
+#scope_export
+
 Scale_Source :: enum u8 {
     DEFAULT;        // nothing said otherwise: 1
     HOST;           // the host's explicit scale
@@ -135,12 +139,12 @@ scale_from_dpi :: (dpi: u32) -> float64 {
 // yet when `parent` is null. With `e`'s own window open, its display connection is used.
 detect_system_scale :: (parent: *void = null, e: *Editor = null) -> scale: float64, source: Scale_Source {
     #if OS == .LINUX {
-        if e && e.window.display return detect_x11_scale(x11_scale_inputs(e.window.display, fresh = false));
+        if e && e.window.display return detect_x11_scale(x11_scale_inputs(e.window.display));
         if !load_x11() return 1, .DEFAULT;
         d := x11.OpenDisplay(null);
         if !d return 1, .DEFAULT;
         defer x11.CloseDisplay(d);
-        return detect_x11_scale(x11_scale_inputs(d, fresh = true));
+        return detect_x11_scale(x11_scale_inputs(d));
     } else #if OS == .WINDOWS {
         return scale_from_dpi(windows_dpi(parent)), .WINDOWS_DPI;
     } else #if OS == .MACOS {
@@ -168,9 +172,32 @@ use_system_scale :: (e: *Editor, parent: *void = null) -> size_changed: bool {
 }
 
 // The platform says the scale may have changed while the editor is open: detect it again and, if the size changed,
-// ask the host for it through [Editor_Host.resized].
+// ask the host for it through [Editor.resized].
 system_scale_changed :: (e: *Editor, parent: *void = null) {
-    if use_system_scale(e, parent) && e.ui.host.resized e.ui.host.resized(e.ui.host.data);
+    if use_system_scale(e, parent) && e.resized e.resized(e.ui.host.data);
+}
+
+#scope_module
+
+// The window of the XSETTINGS manager for screen 0, or 0.
+xsettings_owner :: (d: *void) -> u64 {
+    #if OS == .LINUX return x11.GetSelectionOwner(d, x11.InternAtom(d, "_XSETTINGS_S0", 0));
+    else return 0;
+}
+
+#if OS == .WINDOWS {
+    // The DPI of `hwnd`, or of the system with none; 96 on Windows before 10, which has neither call.
+    windows_dpi :: (hwnd: HWND) -> u32 {
+        user := GetModuleHandleW(wide("user32.dll"));
+        if !user return 96;
+        if hwnd {
+            for_window := cast(#type (hwnd: HWND) -> u32 #c_call) GetProcAddress(user, "GetDpiForWindow");
+            if for_window return for_window(hwnd);
+        }
+        for_system := cast(#type () -> u32 #c_call) GetProcAddress(user, "GetDpiForSystem");
+        if for_system return for_system();
+        return 96;
+    }
 }
 
 #scope_file
@@ -216,19 +243,15 @@ parse_whole_scale :: (text: string) -> float64, bool {
     // reading it, and Xlib's own handler would end the host's process.
     ignore_x_error :: (d: *void, event: *void) -> s32 #c_call { return 0; }
 
-    // What detect_x11_scale reads, from display `d`, in temporary storage. `fresh`: `d` was just opened, so
-    // XResourceManagerString (read when the display opened) is current; else the property is read again.
-    x11_scale_inputs :: (d: *void, fresh: bool) -> X11_Scale_Inputs {
+    // What detect_x11_scale reads, from display `d`, in temporary storage. The resources are the root window's
+    // RESOURCE_MANAGER property, read each time: XResourceManagerString is Xlib's copy of the same text, made when the
+    // display opened, so it wouldn't follow a change (xrdb -merge) while the editor is open.
+    x11_scale_inputs :: (d: *void) -> X11_Scale_Inputs {
         in: X11_Scale_Inputs;
-        if fresh {
-            text := x11.ResourceManagerString(d);
-            if text in.resources = copy_temporary_string(to_string(text));
-        } else {
-            in.resources = cast(string) x11_property(d, x11.RootWindow(d, 0), x11.InternAtom(d, "RESOURCE_MANAGER", 0));
-        }
+        in.resources = cast(string) x11_property(d, x11.RootWindow(d, 0), x11.InternAtom(d, "RESOURCE_MANAGER", 0));
         owner := xsettings_owner(d);
         if owner {
-            old := x11.SetErrorHandler(ignore_x_error);
+            old := x11.SetErrorHandler(cast(*void) ignore_x_error);
             in.xsettings = x11_property(d, owner, x11.InternAtom(d, "_XSETTINGS_SETTINGS", 0));
             x11.Sync(d, 0);
             x11.SetErrorHandler(old);
@@ -256,26 +279,4 @@ parse_whole_scale :: (text: string) -> float64, bool {
         return result;
     }
 
-#scope_module
-
-    // The window of the XSETTINGS manager for screen 0, or 0.
-    xsettings_owner :: (d: *void) -> u64 {
-        return x11.GetSelectionOwner(d, x11.InternAtom(d, "_XSETTINGS_S0", 0));
-    }
-}
-
-#if OS == .WINDOWS {
-    #scope_module
-    // The DPI of `hwnd`, or of the system with none; 96 on Windows before 10, which has neither call.
-    windows_dpi :: (hwnd: HWND) -> u32 {
-        user := GetModuleHandleW(wide("user32.dll"));
-        if !user return 96;
-        if hwnd {
-            for_window := cast(#type (hwnd: HWND) -> u32 #c_call) GetProcAddress(user, "GetDpiForWindow");
-            if for_window return for_window(hwnd);
-        }
-        for_system := cast(#type () -> u32 #c_call) GetProcAddress(user, "GetDpiForSystem");
-        if for_system return for_system();
-        return 96;
-    }
 }
