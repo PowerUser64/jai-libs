@@ -695,7 +695,7 @@ open_editor_window :: (w: *Standalone_Window, instance: *Plugin_Instance, class:
             c.cbSize = size_of(W_WNDCLASSEXW);
             c.lpfnWndProc = standalone_window_proc;
             c.lpszClassName = wide("JaiAudioPluginStandalone");
-            c.hCursor = LoadCursorW(null, IDC_ARROW);
+            c.hCursor = LoadCursorW(null, cast(*u16) IDC_ARROW);
             if !RegisterClassExW(*c) { destroy_editor(w.editor); w.editor = null; return "can't register the window class"; }
             standalone_class_registered = true;
         }
