@@ -80,7 +80,7 @@ What the ABI check can't see: the parameter types of function pointers, which ha
 
 ## Where it has run
 
-Locally on linux-x64, with Jacket 0.44.0 and with Jacket built from a source checkout: the 9 tests passed, none skipped, and the example ran natively and under `-interp`. CI (`lv2.yml`) runs the same and the ABI check on all five platforms; see the report for the runs.
+Locally on linux-x64, with Jacket 0.44.0 and with Jacket built from a source checkout: the 9 tests passed, none skipped, and the example ran natively and under `-interp`. CI (`lv2.yml`) runs the same and the ABI check with each platform's own C compiler: on linux-x64 and linux-arm64 in run 47656073494; on all five, see below.
 
 ## Regenerating
 
