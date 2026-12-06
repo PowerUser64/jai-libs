@@ -1,5 +1,6 @@
 // Streaming and offline filtering: against SciPy's lfilter, sosfilt and filtfilt (golden data), against a plain
 // difference equation, and against closed-form responses.
+// The golden data (GOLDEN_*) is loaded once, by tests/filter_design.jai: every tests/*.jai is one build.
 #import "Basic";
 #import "Math";
 #import "Random";
