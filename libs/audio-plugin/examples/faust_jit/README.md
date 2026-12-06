@@ -81,10 +81,15 @@ Beside the library file, then for a library inside a bundle (`FaustJit.vst3/Cont
 
 libfaust brings all of LLVM, and nearly all of it is kept however little is called (see bindings/faust's README). The build links with `--gc-sections` everywhere, and on Linux strips symbols (`-s`) and hides the archive's symbols from the library's exports (`--exclude-libs,ALL`), so only the nine plugin entry points are exported and a host with another LLVM loaded can't have its symbols bound in place of this one's.
 
-| Platform | Library (each format's copy) | Source |
+| Platform | One format's copy | Measured |
 |---|---|---|
-| linux-x64 | 78.5 MB (78,470,840 bytes) | measured here |
-| others | see the CI run below | the workflow's "Size of each format" step |
+| linux-x64 | 76.0 MiB (77,752 KiB; 78,470,840 bytes here) | CI run 47648576748, and here |
+| linux-arm64 | 68.6 MiB (70,224 KiB) | CI run 47648576748 |
+| macos-arm64 | 76.2 MiB (78,044 KiB) | CI run 47648576748 |
+| macos-x64 | 81.1 MiB (83,012 KiB) | CI run 47648576748 |
+| windows-x64 | 58.3 MiB (61,170,688 bytes) | CI run 47649464027 |
+
+The Unix CI figures are `du -sk` of each `.clap` (a bundle on macOS); the `.vst3`, VST 2 and `.component` builds are within a few KiB of them.
 
 Every format is a copy of the same library: CLAP, VST3 and VST 2 side by side are three copies. Compare 1.0 MB for the ahead-of-time lowpass (`Lowpass.clap`, 1,036,640 bytes on linux-x64, nearly all of it the framework and its editor).
 
@@ -115,6 +120,8 @@ That's why this is an example and not a plugin we ship: the repository distribut
 [tests/runtime_params.jai](../../tests/runtime_params.jai), in the framework's own tests, checks the core addition: bad entries left out, the rest joined after the fields, defaults set at creation, a request and a split block reaching them, and the state bytes.
 
 CI ([.github/workflows/audio-plugin-faust-jit.yml](../../../../.github/workflows/audio-plugin-faust-jit.yml)) also runs, through [tools/validate.jai](tools/validate.jai): clap-validator on `FaustJit.clap` and on the broken case (less `param-conversions`, which in clap-validator 0.4.1 divides by zero for a plugin with no parameters: `4000usize.div_ceil(param_info.len())` in `tests/plugin_instance/params.rs`, a bug of the validator's that later versions avoid by skipping the test); pluginval at strictness 10 with its GUI tests on the VST3, VST 2 (not on linux-arm64, which has only a source-built pluginval) and AU builds; Steinberg's validator on the VST3; and `auval -v aufx 9z6c Jail`.
+
+**In CI run 47649464027, on all five platforms** (linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64): the example's tests and the framework's (23 passed, 2 skipped) passed; clap-validator failed none of its tests on `FaustJit.clap` (33 passed and 11 skipped; 32 and 12 on Windows, which skips `scan-rtld-now`) or on the broken case; pluginval at strictness 10 with its GUI tests passed the VST3 build everywhere, the VST 2 build everywhere but linux-arm64, and the `.component` on both Macs; Steinberg's validator passed 47 of 47 tests on all five; and `auval -v aufx 9z6c Jail` printed AU VALIDATION SUCCEEDED on both Macs. The run before it (47648576748) passed the same on the four others; Windows failed to compile there for a missing declaration, fixed since.
 
 Locally on linux-x64 (Jacket 0.44.0, and the tests also on the source checkout): the tests passed; clap-validator passed `FaustJit.clap` (33 passed, 11 skipped, no warnings) and the broken case (30 passed, 13 skipped); pluginval at strictness 10 with GUI tests passed the VST3 and VST 2 builds under Xvfb.
 
