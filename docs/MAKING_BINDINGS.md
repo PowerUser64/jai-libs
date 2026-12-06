@@ -188,6 +188,13 @@ opens_and_closes :: (t: *Test) {
 - Cover error paths, not only success.
 - Don't use the network or commit media. Generate data in the test, and have anything needing a large download skip itself with a clear message.
 
+For float comparisons, golden files, oracle data, a test folder, skips and audio measurements, use [libs/testkit](../libs/testkit/README.md) rather than writing them again: add `"../../libs"` to `import-path` in the binding's `jacket.toml`, `libs/testkit/**` to its workflow's paths, and `#import "testkit";` beside `Extensions/Testing`. In particular:
+
+- `expect_all_close(got, want, .{ absolute = 1.0e-6, relative = 1.0e-5 })` reports the worst element and how many are off; `.{ ulps = 4 }` counts in the element type.
+- `dir := test_dir(t);`, first in the test, instead of `temp_dir(t)`, whose name Jacket 0.44.0 lets the first `tprint` overwrite.
+- `skip_unless_model(t, path, "fetch it with tools/fetch_model.jai")` and `env_or_skip(t, "VARIABLE", what)` skip with the standard message.
+- `expect_golden_floats("golden/x.f32", got, tolerance)`; a maintainer regenerates goldens with `TESTKIT_UPDATE_GOLDEN=1 jacket test`, which is refused in CI.
+
 Add `examples/hello.jai`, which must run with no arguments or downloads, and examples for each main use. Examples write their output to a gitignored location.
 
 Fence the examples in doc comments, ending in an `assert`, and `jacket test` runs them as tests.
