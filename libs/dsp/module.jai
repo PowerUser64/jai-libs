@@ -18,3 +18,5 @@ DSP_VERSION :: "0.1.0";
 
 // This library's version, as text. Static.
 dsp_version :: () -> string { return DSP_VERSION; } @UseResult
+
+#load "filter_design.jai"; // Loads filter.jai and smooth.jai too
