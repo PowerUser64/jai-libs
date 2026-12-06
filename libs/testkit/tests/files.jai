@@ -14,7 +14,7 @@ the_folder_survives_temporary_allocations :: (t: *Test) {
     defer free(kept);
 
     // Fill temporary storage from its start, where the runner left the folder's name.
-    for 1..200 tprint("% overwriting %", it, "temporary storage from the start");
+    for 1..200 _ = tprint("% overwriting %", it, "temporary storage from the start");
 
     expect_equal(test_dir(t), kept);
     expect_equal(temp_dir(t), kept, "the stdlib's temp_dir gives the kept copy too");
@@ -72,7 +72,7 @@ a_missing_file_skips_the_rest :: (t: *Test) {
 
 an_unset_variable_skips_the_rest :: (t: *Test) {
     run(t, "unset", (t: *Test) {
-        value := env_or_skip(t, "TESTKIT_SURELY_UNSET_VARIABLE", "a value");
+        _ = env_or_skip(t, "TESTKIT_SURELY_UNSET_VARIABLE", "a value");
         reached_after_skip[4] = true;
     });
     expect(!reached_after_skip[4], "env_or_skip went on with an unset variable");
@@ -93,6 +93,7 @@ raw_floats_round_trip :: (t: *Test) {
     path := tprint("%/nested/values.f32", dir);
     expect(save_floats(path, float32.[1, -2.5, 3.25]));
     text, ok := read_entire_file(path,, temp);
+    expect(ok);
     // 1.0f is 0x3f800000, -2.5f is 0xc0200000, 3.25f is 0x40500000, each little-endian.
     expect_equal(text, "\x00\x00\x80\x3f\x00\x00\x20\xc0\x00\x00\x50\x40");
 
@@ -116,7 +117,7 @@ npy :: (descr: string, shape: string, data: string, fortran := "False", version:
     builder: String_Builder;
     builder.allocator = temp;
     append(*builder, "\x93NUMPY");
-    append(*builder, cast(u8) version);
+    append(*builder, version);
     append(*builder, cast(u8) 0);
     append(*builder, cast(u8) (padded & 0xff));
     append(*builder, cast(u8) (padded >> 8));
