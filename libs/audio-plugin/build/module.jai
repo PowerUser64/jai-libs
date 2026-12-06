@@ -7,7 +7,8 @@
 // ```
 //
 // run with `jaic build.jai -import_dir path/to/jai-libs/libs`. For CLAP it writes `<name>.clap`: a bundle folder
-// with Info.plist on macOS, and on Linux and Windows the shared library itself, renamed.
+// with Info.plist on macOS, and on Linux and Windows the shared library itself, renamed. When the plugin exports
+// VST3 too, it writes `<name>.vst3`, a bundle folder on every platform.
 
 #import "Basic";
 #import "Compiler";
@@ -34,6 +35,9 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     output_dir := ifx b.output_dir then join_path(here, b.output_dir) else here;
     intermediate := join_path(output_dir, tprint(".build/%", b.name));
     make_directory_if_it_does_not_exist(intermediate, recursive = true);
+    // Written by a VST3 export while compiling, so its presence says to package a .vst3.
+    moduleinfo := join_path(intermediate, "moduleinfo.json");
+    if file_exists(moduleinfo) file_delete(moduleinfo);
 
     set_build_options_dc(.{do_output = false});
     w := compiler_create_workspace(tprint("% plugin", b.name));
@@ -79,6 +83,13 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
         if !copy_file(library, clap) { print("build_plugin: couldn't copy % to %\n", library, clap); return false; }
     }
     print("build_plugin: wrote %\n", clap);
+
+    if file_exists(moduleinfo) {
+        vst3 := join_path(output_dir, tprint("%.vst3", b.name));
+        bundle_id := ifx b.bundle_id then b.bundle_id else tprint("org.jai-libs.%", b.name);
+        if !write_vst3_bundle(vst3, library, moduleinfo, b.name, bundle_id, b.version) return false;
+        print("build_plugin: wrote %\n", vst3);
+    }
     return true;
 }
 
@@ -88,6 +99,25 @@ join_path :: (a: string, b: string) -> string {
     if !a return b;
     if ends_with(a, "/") || ends_with(a, "\\") return tprint("%1%2", a, b);
     return tprint("%1/%2", a, b);
+}
+
+// A .vst3 bundle, on every platform: name.vst3/Contents/<x86_64-linux, aarch64-linux, x86_64-win>/name.<so, vst3>,
+// or on macOS Contents/MacOS/name with Info.plist and PkgInfo; and Contents/Resources/moduleinfo.json.
+write_vst3_bundle :: (bundle: string, library: string, moduleinfo: string, name: string, bundle_id: string, version: string) -> bool {
+    if file_exists(bundle) delete_directory_tree(bundle);
+    #if OS == .MACOS {
+        if !write_bundle(bundle, library, name, bundle_id, version) return false;
+    } else {
+        #if OS == .WINDOWS      binary := tprint("%/Contents/x86_64-win/%.vst3", bundle, name);
+        else #if CPU == .ARM64  binary := tprint("%/Contents/aarch64-linux/%.so", bundle, name);
+        else                    binary := tprint("%/Contents/x86_64-linux/%.so", bundle, name);
+        make_directory_if_it_does_not_exist(path_strip_filename(binary), recursive = true);
+        if !copy_file(library, binary) { print("build_plugin: couldn't copy % to %\n", library, binary); return false; }
+    }
+    resources := tprint("%/Contents/Resources", bundle);
+    make_directory_if_it_does_not_exist(resources, recursive = true);
+    if !copy_file(moduleinfo, tprint("%/moduleinfo.json", resources)) { print("build_plugin: couldn't copy % into %\n", moduleinfo, bundle); return false; }
+    return true;
 }
 
 // A macOS bundle: name.clap/Contents/{Info.plist, PkgInfo, MacOS/name}.

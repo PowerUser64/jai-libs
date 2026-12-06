@@ -21,6 +21,7 @@
 #import "clap";
 C :: #import "clap/c";
 #load "library.jai";
+#load "vst3.jai";
 
 // A loaded CLAP library. Release it with [close].
 Clap_Library :: struct {
