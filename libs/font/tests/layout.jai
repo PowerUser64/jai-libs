@@ -76,10 +76,16 @@ a_shapers_glyphs_are_placed_as_given :: (t: *Test) {
     expect(l.glyphs[1].x == 3 * 64 && l.glyphs[1].y == -6 * 64 && l.glyphs[1].cluster == 0);
     expect(l.glyphs[2].x == 7 * 64 && l.glyphs[2].cluster == 3);
     expect_equal(l.width, 13 * 64);
-    // A cluster isn't split by a line break.
-    narrow := layout_shaped(*face, text, shaped, .{ size = 10, max_width = 8 });
+    // A cluster isn't split by a line break: here A and a dot are one cluster, which passes the width, so the line
+    // breaks before V instead.
+    together := Font_Shaped_Glyph.[
+        .{glyph = 2, cluster = 0, x_advance = 700},
+        .{glyph = 13, cluster = 0, x_advance = 300},
+        .{glyph = 5, cluster = 3, x_advance = 600},
+    ];
+    narrow := layout_shaped(*face, text, together, .{size = 10, max_width = 8});
     defer free_layout(*narrow);
-    expect(narrow.lines.count == 2 && narrow.lines[0].count == 2 && narrow.lines[1].count == 1);
+    expect(narrow.lines.count == 2 && narrow.lines[0].count == 2 && narrow.lines[1].count == 1, tprint("%", narrow.lines));
 } @test
 
 utf8_decodes_and_rejects :: (t: *Test) {

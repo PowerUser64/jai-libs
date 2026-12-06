@@ -131,12 +131,14 @@ layout_shaped :: (face: *Font_Face, text: string, shaped: [] Font_Shaped_Glyph, 
         }
         if max_width && i > start && !is_space(c) && font_scale(face, pen + s.x_advance, ppem64) > max_width {
             end := ifx break_at > start then break_at else i;
-            // A glyph of a cluster stays with the rest of it.
-            while end > start + 1 && shaped[end - 1].cluster == shaped[end].cluster end -= 1;
-            array_add(*ranges, .{ start, end, text_start, shaped[end].cluster });
-            start, text_start, break_at = end, shaped[end].cluster, -1;
-            pen = 0;
-            for k: end..i - 1 pen += shaped[k].x_advance;
+            // A glyph of a cluster stays with the rest of it; a line that is all one cluster doesn't break.
+            while end > start && shaped[end - 1].cluster == shaped[end].cluster end -= 1;
+            if end > start {
+                array_add(*ranges, .{ start, end, text_start, shaped[end].cluster });
+                start, text_start, break_at = end, shaped[end].cluster, -1;
+                pen = 0;
+                for k: end..i - 1 pen += shaped[k].x_advance;
+            }
         }
         pen += s.x_advance;
         i += 1;
