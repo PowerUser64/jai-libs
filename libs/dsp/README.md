@@ -66,7 +66,7 @@ procedures (`fft`, `convolve_fft`, `stft`, `welch_psd`, `mfcc`, ...) allocate th
 before `dsp`, plain `Complex` means Math's: write `Complex32`/`Complex64`, or `dsp.Complex(T)`, or import `dsp` first.
 
 **Accuracy** (checked by the tests): float64 transforms match an O(n²) DFT to 1e-13 of the peak for every size up to
-128 and NumPy to 1e-12; float32 to 1e-5. Windows match SciPy to 1e-14, STFT/ISTFT librosa to 1e-12, Welch SciPy to
+128 and NumPy to 1e-12; float32 to 1e-5. Windows match SciPy to 1e-14, STFT/ISTFT librosa to 1e-12 (1e-11 at the edges of an uncentred ISTFT, where the window-square sum is near 1e-4), Welch SciPy to
 1e-10, mel filterbanks librosa to 1e-9, MFCCs librosa to 1e-4 (librosa's own mel bank is float32), Whisper's log-mel
 to 1e-4.
 
