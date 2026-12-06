@@ -25,6 +25,7 @@ au_checks :: () {
     au_probe_parameters_and_midi();
     au_properties_refuse_what_they_should();
     au_denormals_flush_and_presets_keep_their_name();
+    au_editor_opens_and_drags();
 }
 
 au_GAIN_PARAM :: 0x046C1BF5;     // FNV-1a of "gain_db"
@@ -240,6 +241,24 @@ au_denormals_flush_and_presets_keep_their_name :: () {
     zeros := 0;
     for output if it == 0 zeros += 1;
     expect_equal(zeros, 64, "denormals came out of the Audio Unit");
+}
+
+au_editor_opens_and_drags :: () {
+    unit := au_open_gain();
+    defer close(*unit);
+    editor, error := open_au_editor(unit);
+    defer close(*editor);
+    expect_equal(error, "");
+    if error return;
+    expect(editor.class_from_bundle, "NSBundle's classNamed: didn't find the view factory class, as a host would look for it");
+    expect_equal(send_frame_height(editor.view), 152.0);
+    // Gain's knob at (60, 84) in points; 50 points up from 0 dB is 21 dB, as through CLAP.
+    send_mouse(editor, .PRESS, 60, 84, 1000);
+    send_mouse(editor, .MOVE, 60, 64, 1050);
+    send_mouse(editor, .MOVE, 62, 34, 1100);
+    send_mouse(editor, .RELEASE, 62, 34, 1150);
+    value := param_value(unit, au_GAIN_PARAM);
+    expect(abs(value - 21) < 1.0e-4, tprint("after the drag the unit says Gain is %, want 21", value));
 }
 
 }   // #if OS == .MACOS

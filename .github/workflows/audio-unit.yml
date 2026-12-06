@@ -3,7 +3,7 @@
 name: audio-unit
 on:
   push:
-    branches: [trunk, "ci/audio-plugin", "ci/au"]
+    branches: [trunk, "ci/audio-plugin", "ci/au", "ci/plugin-gui"]
     paths: ["bindings/audio-unit/**", ".github/workflows/audio-unit.yml", ".github/actions/**"]
   pull_request:
     paths: ["bindings/audio-unit/**", ".github/workflows/audio-unit.yml", ".github/actions/**"]

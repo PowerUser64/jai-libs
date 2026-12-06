@@ -21,6 +21,7 @@
 #import "clap";
 C :: #import "clap/c";
 #load "library.jai";
+#load "clap_gui.jai";
 #load "vst3.jai";
 #load "vst2.jai";
 #if OS == .MACOS #load "au.jai";
@@ -83,6 +84,11 @@ Clap_Instance_State :: struct {
     queued: [..] Queued_Event;      // for the next process call, in time order
     received: [..] Received_Event;  // what the plugin sent in the last process call
     rescans: int;                   // how often the plugin asked the host to rescan parameters
+    flush_requests: int;            // how often it asked for params.flush
+    timers: [8] struct { id: u32; period_ms: u32; };
+    timer_count: int;
+    resize_requests: int;
+    editor: Host_Editor_Window;     // the window the host gives the plugin's editor
     allocator: Allocator;
 }
 
@@ -105,6 +111,8 @@ Received_Event :: struct {
     note_id: s32;
     velocity: float64;
     midi: [3] u8;
+    param_id: u32;          // PARAM_VALUE, PARAM_GESTURE_BEGIN and _END
+    value: float64;         // PARAM_VALUE
 }
 
 // Loads the `.clap` at `path`, a file on Linux and Windows and a bundle folder on macOS, and calls its entry's init.
@@ -328,26 +336,7 @@ process :: (instance: Clap_Instance, inputs: [] [] float, outputs: [] [] float, 
     };
     out_events := C.clap_output_events.{
         ctx = instance.state,
-        try_push = (list: *C.clap_output_events, event: *C.clap_event_header) -> bool #c_call {
-            s := cast(*Clap_Instance_State) list.ctx;
-            r: Received_Event;
-            r.type = event.type;
-            r.time = event.time;
-            if event.space_id == C.CLAP_CORE_EVENT_SPACE_ID {
-                if event.type == xx C.CLAP_EVENT.NOTE_ON || event.type == xx C.CLAP_EVENT.NOTE_OFF || event.type == xx C.CLAP_EVENT.NOTE_END || event.type == xx C.CLAP_EVENT.NOTE_CHOKE {
-                    n := cast(*C.clap_event_note) event;
-                    r.key = n.key; r.note_id = n.note_id; r.velocity = n.velocity;
-                } else if event.type == xx C.CLAP_EVENT.MIDI {
-                    r.midi = (cast(*C.clap_event_midi) event).data;
-                }
-            }
-            new_context: #Context;
-            push_context new_context {
-                push_allocator(s.allocator);
-                array_add(*s.received, r);
-            }
-            return true;
-        },
+        try_push = collect_out_event,
     };
 
     // Sorted by time, as CLAP requires; queued order breaks ties.
@@ -438,7 +427,7 @@ load_state :: (instance: Clap_Instance, bytes: [] u8, chunk := 0) -> ok: bool {
     return instance.state_extension.load(instance.plugin, *in.stream);
 }
 
-#scope_file
+#scope_module
 
 queue :: (instance: Clap_Instance, e: Queued_Event) {
     push_allocator(instance.allocator);
@@ -465,12 +454,41 @@ host_params := C.clap_host_params.{
         (cast(*Clap_Instance_State) host.host_data).rescans += 1;
     },
     clear = (host: *C.clap_host, id: C.clap_id, flags: C.clap_param_clear_flags) #c_call {},
-    request_flush = (host: *C.clap_host) #c_call {},
+    request_flush = (host: *C.clap_host) #c_call { (cast(*Clap_Instance_State) host.host_data).flush_requests += 1; },
 };
 
 host_get_extension :: (host: *C.clap_host, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_PARAMS) return *host_params;
+    if clap_id_is(id, C.CLAP_EXT_GUI) return *host_gui;
+    if clap_id_is(id, C.CLAP_EXT_TIMER_SUPPORT) return *host_timer_support;
     return null;
+}
+
+// What the plugin sends back, from process or flush, kept in `received`.
+collect_out_event :: (list: *C.clap_output_events, event: *C.clap_event_header) -> bool #c_call {
+    s := cast(*Clap_Instance_State) list.ctx;
+    r: Received_Event;
+    r.type = event.type;
+    r.time = event.time;
+    if event.space_id == C.CLAP_CORE_EVENT_SPACE_ID {
+        if event.type == xx C.CLAP_EVENT.NOTE_ON || event.type == xx C.CLAP_EVENT.NOTE_OFF || event.type == xx C.CLAP_EVENT.NOTE_END || event.type == xx C.CLAP_EVENT.NOTE_CHOKE {
+            n := cast(*C.clap_event_note) event;
+            r.key = n.key; r.note_id = n.note_id; r.velocity = n.velocity;
+        } else if event.type == xx C.CLAP_EVENT.MIDI {
+            r.midi = (cast(*C.clap_event_midi) event).data;
+        } else if event.type == xx C.CLAP_EVENT.PARAM_VALUE {
+            v := cast(*C.clap_event_param_value) event;
+            r.param_id = v.param_id; r.value = v.value;
+        } else if event.type == xx C.CLAP_EVENT.PARAM_GESTURE_BEGIN || event.type == xx C.CLAP_EVENT.PARAM_GESTURE_END {
+            r.param_id = (cast(*C.clap_event_param_gesture) event).param_id;
+        }
+    }
+    new_context: #Context;
+    push_context new_context {
+        push_allocator(s.allocator);
+        array_add(*s.received, r);
+    }
+    return true;
 }
 
 #scope_module

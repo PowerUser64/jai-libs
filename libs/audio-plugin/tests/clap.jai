@@ -34,6 +34,8 @@ clap_and_au_adapters :: (t: *Test) {
     vst3_adapter();   // tests/vst3.jai, likewise
     #if OS == .MACOS au_checks();   // tests/au.jai
     examples_checks();              // tests/examples.jai
+    clap_editor_checks();           // tests/gui_clap.jai
+    format_editor_checks();         // tests/gui_clap.jai
 } @test
 
 #if OS == .WINDOWS EXE :: ".exe"; else EXE :: "";
