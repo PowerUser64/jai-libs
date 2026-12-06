@@ -119,11 +119,11 @@ As of 2026-12-06 (trunk at `ca1ffbd`):
 - **lv2:** the binding on all five, the plugin adapter on Linux.
 - **font, the TrueType text in plugin editors:** all five except one macOS arm64 job.
 - **miniaudio and standalone plugin apps:** Linux and Windows; archives tested on all five.
+- **Display scaling for plugin editors:** follows the host's scale, or else the desktop's (X11 `Xft.dpi`/XSETTINGS and GDK/Qt variables, Windows DPI, macOS backing scale). Verified on Linux only, under Xvfb; Windows and macOS detection is type-checked only.
 - **shell:** Linux only. macOS and Windows are only compile-checked, and its Windows process layer has never run.
 
 **Work in progress, on branches, not merged:**
 
-- **Display scaling for plugin editors** (`ci/gui-scale`): editors currently ignore the desktop's scale unless the host sends one.
 - **Logarithmic and skewed parameter scales** (`ci/param-scale`).
 - **VST 2 from Steinberg's official SDK only** (`ci/vst2-official`): replaces the clean-room [vst2](bindings/vst2/README.md) binding. VST 2 will then need your own copy of the SDK, and won't be tested in CI.
 - **Opus** (`ci/opus`) and **RNNoise** with a denoise plugin (`ci/rnnoise`): working on Linux, archives not yet published.
