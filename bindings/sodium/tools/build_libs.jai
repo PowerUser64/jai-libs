@@ -193,8 +193,13 @@ global_definitions :: (path: string, macos: bool) -> [] string {
         for split(line, " ") if it.count array_add(*fields, it);
         if fields.count < 3 continue;
         name := fields[fields.count - 1];
-        if macos && begins_with(name, "_") name = slice(name, 1, name.count - 1);
-        array_add(*names, name);
+        if macos {
+            // A name without the underscore is an assembly label C can't see, such as sandy2x's second name for each
+            // function; with one removed it would look like a duplicate of the C name.
+            if !begins_with(name, "_") continue;
+            name = slice(name, 1, name.count - 1);
+        }
+        array_add_if_unique(*names, name);
     }
     return names;
 }
@@ -203,8 +208,10 @@ global_definitions :: (path: string, macos: bool) -> [] string {
 write_keep_list :: (objects: [] string, keep: string, macos: bool) -> int {
     builder: String_Builder;
     count := 0;
+    seen: [..] string;
     for object: objects for global_definitions(object, macos) {
-        if !is_public(it) continue;
+        if !is_public(it) || array_find(seen, it) continue;
+        array_add(*seen, it);
         print_to_builder(*builder, "%1%2\n", ifx macos then "_" else "", it);
         count += 1;
     }
