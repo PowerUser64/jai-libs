@@ -33,6 +33,7 @@ clap_and_au_adapters :: (t: *Test) {
     vst2_adapter();   // tests/vst2.jai, here so the plugins are built once
     vst3_adapter();   // tests/vst3.jai, likewise
     #if OS == .MACOS au_checks();   // tests/au.jai
+    examples_checks();              // tests/examples.jai
 } @test
 
 #if OS == .WINDOWS EXE :: ".exe"; else EXE :: "";

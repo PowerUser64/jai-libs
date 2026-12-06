@@ -1,5 +1,5 @@
-// Runs Steinberg's VST3 validator (built by tools/build_vst3_validator.jai) on the VST3 bundles of the gain example
-// and the probe: its normal suite on both, and its extensive one (-e) on the gain example. Build them first. For CI
+// Runs Steinberg's VST3 validator (built by tools/build_vst3_validator.jai) on the VST3 bundles of the example plugins
+// and the probe: its normal suite on all, and its extensive one (-e) on the gain example. Build them first. For CI
 // and maintainers:
 //   jaic tools/run_vst3_validator.jai -interp
 // pluginval runs on them through tools/run_pluginval.jai -- vst3.
@@ -14,12 +14,14 @@ main :: () {
     set_working_directory(tprint("%..", #filepath));
     #if OS == .WINDOWS validator := ".build/vst3-validator/validator.exe";
     else               validator := ".build/vst3-validator/validator";
-    for string.[validator, "examples/gain/Gain.vst3", "tests/probe/Probe.vst3"] {
+    for string.[validator, "examples/gain/Gain.vst3", "tests/probe/Probe.vst3", "examples/faust_lowpass/Lowpass.vst3", "examples/synth/Synth.vst3"] {
         if !file_exists(it) { print("run_vst3_validator: % isn't there; see the top of this file\n", it); exit(1); }
     }
     step("validator, Gain.vst3", validator, "examples/gain/Gain.vst3");
     step("validator -e, Gain.vst3", validator, "-e", "examples/gain/Gain.vst3");
     step("validator, Probe.vst3", validator, "tests/probe/Probe.vst3");
+    step("validator, Lowpass.vst3", validator, "examples/faust_lowpass/Lowpass.vst3");
+    step("validator, Synth.vst3", validator, "examples/synth/Synth.vst3");
     print("\n");
     if failures.count {
         print("run_vst3_validator: % failed:\n", failures.count);
