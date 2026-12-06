@@ -20,7 +20,7 @@ main :: () {
     program, ok := read_entire_file(".build/pluginval/path.txt");
     if !ok die("run_pluginval: no pluginval; run tools/fetch_pluginval.jai first");
     for get_command_line_arguments() if it == "vst3" {
-        for string.["examples/gain/Gain", "examples/faust_lowpass/Lowpass", "examples/synth/Synth", "tests/probe/Probe"] {
+        for string.["examples/gain/Gain", "examples/faust_lowpass/Lowpass", "examples/faust_reverb/Reverb", "examples/synth/Synth", "tests/probe/Probe"] {
             plugin := get_absolute_path(tprint("%.vst3", it));
             if !plugin die("run_pluginval: %.vst3 isn't built", it);
             validate(program, plugin, skip_gui);
@@ -31,13 +31,13 @@ main :: () {
     #if OS == .WINDOWS      suffix := ".dll";
     else #if OS == .MACOS   suffix := ".vst";
     else                    suffix := ".so";
-    for string.["examples/gain/Gain", "examples/faust_lowpass/Lowpass", "examples/synth/Synth", "tests/probe/Probe"] {
+    for string.["examples/gain/Gain", "examples/faust_lowpass/Lowpass", "examples/faust_reverb/Reverb", "examples/synth/Synth", "tests/probe/Probe"] {
         plugin := get_absolute_path(tprint("%1%2", it, suffix));
         if !plugin die("run_pluginval: % isn't built", it);
         validate(program, plugin, skip_gui);
     }
     #if OS == .MACOS {
-        for string.["examples/gain/Gain", "examples/faust_lowpass/Lowpass", "examples/synth/Synth", "tests/probe/Probe"] {
+        for string.["examples/gain/Gain", "examples/faust_lowpass/Lowpass", "examples/faust_reverb/Reverb", "examples/synth/Synth", "tests/probe/Probe"] {
             plugin := get_absolute_path(tprint("%.component", it));
             if !plugin die("run_pluginval: %.component isn't built", it);
             validate(program, plugin, skip_gui);

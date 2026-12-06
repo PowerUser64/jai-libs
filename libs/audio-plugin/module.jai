@@ -75,6 +75,15 @@ Plugin_Info :: struct {
     state_version: u32 = 1;     // raise when a saved state's meaning changes; older states still load
     vst2_id: string;            // VST 2's four-character unique id; empty for one derived from `id` (see audio-plugin/vst2)
     vst3_class_id: string;      // VST3's class id, 32 hex digits; default: made from `id` (see audio-plugin/vst3)
+    tail_seconds: float64;      // how long the output goes on after the input falls silent, as a reverb's does; -1 for ever
+}
+
+// [Plugin_Info.tail_seconds] in samples, as the formats report it: 0 for none, 0xFFFF_FFFF for ever.
+tail_samples :: (info: Plugin_Info, sample_rate: float64) -> u32 #no_context {
+    if info.tail_seconds < 0 return 0xFFFF_FFFF;
+    samples := info.tail_seconds * sample_rate + 0.5;
+    if samples >= 0xFFFF_FFFF return 0xFFFF_FFFF;
+    return cast(u32) samples;
 }
 
 // The most channels a port may have.
