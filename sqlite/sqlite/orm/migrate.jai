@@ -53,7 +53,10 @@ load_migrations :: (folder: string, loc := #caller_location) -> [] Migration {
         }
         for out {
             if it.version == version {
-                compiler_report(tprint("load_migrations: % and % have the same number", it.name, short), loc);
+                // Named in order, since file_list's order depends on the file system.
+                first, second := it.name, short;
+                if compare(first, second) > 0 first, second = second, first;
+                compiler_report(tprint("load_migrations: % and % have the same number", first, second), loc);
                 return .[];
             }
         }
