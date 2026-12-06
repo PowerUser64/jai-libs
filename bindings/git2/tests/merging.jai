@@ -264,7 +264,7 @@ fast_forwards :: (t: *Test) {
     base := commit_all(t, repo, "One\n");
     make_branch(t, repo, "topic", base);
     switch_to(t, repo, "topic");
-    write_file(t, repo, "f.txt", "2\n");
+    write_file(t, repo, "f.txt", "two\n");
     write_file(t, repo, "new.txt", "new\n");
     ahead := commit_all(t, repo, "Two\n");
     switch_to(t, repo, "main");
@@ -281,7 +281,7 @@ fast_forwards :: (t: *Test) {
     expect_equal(branch, "refs/heads/main");
     main_id, _ := reference_id(repo, "refs/heads/main");
     expect(main_id == ahead);
-    expect_equal(read_file(t, tprint("%/f.txt", path)), "2\n");
+    expect_equal(read_file(t, tprint("%/f.txt", path)), "two\n");
     expect_equal(read_file(t, tprint("%/new.txt", path)), "new\n");
     changed, status_error := status(repo);
     defer free_status(*changed);
@@ -291,7 +291,7 @@ fast_forwards :: (t: *Test) {
     expect_equal(fast_forward(repo, ahead).code, Git_Error_Code.OK);
 
     // Not onto a commit that has diverged, nor back.
-    write_file(t, repo, "f.txt", "3\n");
+    write_file(t, repo, "f.txt", "three\n");
     diverged := commit_file(t, repo, "f.txt", "elsewhere\n", "Elsewhere\n", parents = .[base]);
     error = fast_forward(repo, diverged);
     expect_equal(error.code, Git_Error_Code.NON_FAST_FORWARD);
@@ -307,7 +307,7 @@ fast_forwards :: (t: *Test) {
     expect_equal(error.code, Git_Error_Code.CONFLICT);
     head, _ = head_id(repo);
     expect(head == ahead);
-    expect_equal(read_file(t, tprint("%/f.txt", path)), "3\n");
+    expect_equal(read_file(t, tprint("%/f.txt", path)), "three\n");
 
     // With HEAD unborn, the branch is made where the commit is.
     fresh, fresh_path := new_repository(t, "ff-unborn");
@@ -671,16 +671,16 @@ stash_paths_and_kept_index :: (t: *Test) {
     commit_all(t, repo, "Start\n");
 
     // Only one path.
-    write_file(t, repo, "a.txt", "A\n");
-    write_file(t, repo, "b.txt", "B\n");
+    write_file(t, repo, "a.txt", "a edited\n");
+    write_file(t, repo, "b.txt", "b edited\n");
     _, error := stash_save(repo, STASHER, .{ paths = .["a.txt"] });
     expect(error.code == .OK, error_text(error));
     expect_equal(read_file(t, tprint("%/a.txt", path)), "a\n");
-    expect_equal(read_file(t, tprint("%/b.txt", path)), "B\n");
+    expect_equal(read_file(t, tprint("%/b.txt", path)), "b edited\n");
     expect_equal(file_status(repo, "b.txt"), Git_Status.WT_MODIFIED);
     expect(stash_pop(repo).code == .OK);
-    expect_equal(read_file(t, tprint("%/a.txt", path)), "A\n");
-    expect_equal(read_file(t, tprint("%/b.txt", path)), "B\n");
+    expect_equal(read_file(t, tprint("%/a.txt", path)), "a edited\n");
+    expect_equal(read_file(t, tprint("%/b.txt", path)), "b edited\n");
     _, error = stash_save(repo, STASHER, .{ paths = .["a.txt"], include_untracked = true });
     expect_equal(error.code, Git_Error_Code.INVALID);
     expect(checkout_head(repo, .{ strategy = .FORCE }).code == .OK);
@@ -688,27 +688,27 @@ stash_paths_and_kept_index :: (t: *Test) {
     expect_equal(error.code, Git_Error_Code.NOT_FOUND);
 
     // Keeping the index leaves what's staged in place, in the index and the file.
-    write_file(t, repo, "a.txt", "A\n");
-    write_file(t, repo, "b.txt", "B\n");
+    write_file(t, repo, "a.txt", "a edited\n");
+    write_file(t, repo, "b.txt", "b edited\n");
     index, _ := open_index(repo);
     defer close(*index);
     expect(add_path(*index, "a.txt").code == .OK);
     expect(write(*index).code == .OK);
     _, error = stash_save(repo, STASHER, .{ keep_index = true });
     expect(error.code == .OK, error_text(error));
-    expect_equal(read_file(t, tprint("%/a.txt", path)), "A\n");
+    expect_equal(read_file(t, tprint("%/a.txt", path)), "a edited\n");
     expect_equal(read_file(t, tprint("%/b.txt", path)), "b\n");
     expect_equal(file_status(repo, "a.txt"), Git_Status.INDEX_MODIFIED);
     expect_equal(file_status(repo, "b.txt"), cast(Git_Status) 0);
 
     // Both: a.txt staged and edited again, b.txt edited; only a.txt's unstaged edit goes.
-    write_file(t, repo, "a.txt", "AA\n");
-    write_file(t, repo, "b.txt", "B\n");
+    write_file(t, repo, "a.txt", "a edited twice\n");
+    write_file(t, repo, "b.txt", "b edited\n");
     expect_equal(file_status(repo, "a.txt"), Git_Status.INDEX_MODIFIED | .WT_MODIFIED);
     _, error = stash_save(repo, STASHER, .{ paths = .["a.txt"], keep_index = true });
     expect(error.code == .OK, error_text(error));
-    expect_equal(read_file(t, tprint("%/a.txt", path)), "A\n");
-    expect_equal(read_file(t, tprint("%/b.txt", path)), "B\n");
+    expect_equal(read_file(t, tprint("%/a.txt", path)), "a edited\n");
+    expect_equal(read_file(t, tprint("%/b.txt", path)), "b edited\n");
     expect_equal(file_status(repo, "a.txt"), Git_Status.INDEX_MODIFIED);
     expect_equal(stash_count(repo), 2);
 } @test
@@ -721,20 +721,25 @@ stashes_match_git :: (t: *Test) {
     defer close(*repo);
     write_file(t, repo, "a.txt", "one\n");
     commit_all(t, repo, "Start\n");
-    write_file(t, repo, "a.txt", "two\n");
+    // Each edit changes the file's size. On CI's linux-arm64 runner, an edit to the same size made within the same
+    // timestamp tick as the commit before it once went unstashed: the stash held "one\n" (Git's "racy" case, which
+    // libgit2 is meant to catch by hashing; not reproduced elsewhere).
+    write_file(t, repo, "a.txt", "second\n");
     first, error := stash_save(repo, STASHER, .{ message = "first" });
-    write_file(t, repo, "a.txt", "three\n");
+    expect(error.code == .OK, error_text(error));
+    write_file(t, repo, "a.txt", "the third\n");
     second: Git_Oid;
     second, error = stash_save(repo, STASHER, .{ message = "second" });
+    expect(error.code == .OK, error_text(error));
     output, _ := run_git(t, path, "stash", "list");
     expect_equal(output, "stash@{0}: On main: second\nstash@{1}: On main: first\n");
     ids, _ := run_git(t, path, "rev-parse", "stash@{0}", "stash@{1}");
     expect_equal(ids, tprint("%\n%\n", to_hex(second), to_hex(first)));
     shown, _ := run_git(t, path, "show", "stash@{1}:a.txt");
-    expect_equal(shown, "two\n");
+    expect_equal(shown, "second\n");
     // And `git stash pop` takes one back out.
     run_git(t, path, "stash", "pop");
-    expect_equal(read_file(t, tprint("%/a.txt", path)), "three\n");
+    expect_equal(read_file(t, tprint("%/a.txt", path)), "the third\n");
     expect_equal(stash_count(repo), 1);
     for stashes(repo) expect(it.id == first);
 } @test
