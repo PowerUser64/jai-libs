@@ -1,0 +1,6 @@
+[project]
+entry = "examples/find_large_files.jai"
+import-path = [".."]
+
+[test]
+paths = ["."]
