@@ -1,0 +1,114 @@
+// audio-plugin: audio plugins written in Jai, for any plugin format, from one struct and one `process` procedure.
+//
+// The core here knows no plugin format. It's modelled on CLAP: a plugin has a descriptor, parameters, audio ports,
+// events with sample offsets, and a state it saves and loads. A format adapter, such as `audio-plugin/clap`, turns one
+// format's calls into calls on this core. The adapter interface is [Plugin_Class] and the procedures that take a
+// [Plugin_Instance]; the README describes it.
+//
+// An author writes a struct whose fields marked `@Param` are its parameters, with a `process` procedure inside it:
+//
+// ```jai,ignore
+// #import "audio-plugin";
+//
+// Gain :: struct {
+//     gain_db: float = 0; @Param(name=Gain,min=-60,max=24,unit=dB)
+//
+//     process :: (using gain: *Gain, block: *Process_Block) {
+//         amplitude := db_to_amplitude(gain_db);
+//         for channel: 0..block.outputs.count - 1 {
+//             for i: 0..block.frames - 1  block.outputs[channel][i] = block.inputs[channel][i] * amplitude;
+//         }
+//     }
+// }
+//
+// #insert export_plugin(Gain, .{id = "org.example.gain", name = "Gain", vendor = "Example"}, .{formats = .[.CLAP]});
+// ```
+//
+// and builds it with `audio-plugin/build` into a `.clap`. See examples/gain.
+//
+// Threads: `process` and the event hook run on the host's audio thread, with `context.allocator` set to an allocator
+// that stops the plugin loudly if anything allocates (see [Audio_Allocation_Policy]). Everything else runs on the host's
+// main thread. Parameter values cross between the two atomically, so neither ever sees half a value.
+//
+// Memory: instances, and the copies of the descriptor's text that adapters make, come from the default heap, not
+// `context.allocator`, since they live across many host calls.
+
+#import "Basic";
+#import "String";
+#import "Math";
+#import "Atomics";
+
+#load "params.jai";
+#load "events.jai";
+#load "state.jai";
+#load "allocator.jai";
+#load "instance.jai";
+#load "export.jai";
+#load "exported_data.jai";
+
+// What kind of plugin this is, which hosts use to sort plugins into menus.
+Plugin_Kind :: enum u8 {
+    EFFECT;         // audio in, audio out
+    INSTRUMENT;     // notes in, audio out
+    NOTE_EFFECT;    // notes in, notes out
+    ANALYZER;       // audio in, nothing changed
+}
+
+// Who made the plugin and what it is: the descriptor every format shows its host. Only `id`, `name` and `vendor` are
+// required. Fields added later get defaults, so an author's literal keeps compiling.
+Plugin_Info :: struct {
+    id: string;                 // unique and stable, in reverse-domain form: "org.example.gain"
+    name: string;
+    vendor: string;
+    version := "1.0.0";
+    description: string;
+    url: string;
+    manual_url: string;
+    support_url: string;
+    kind := Plugin_Kind.EFFECT;
+    features: [] string;        // more of CLAP's feature words, after the one `kind` gives: "utility", "stereo", "delay"
+    audio_inputs: s32 = 2;      // channels of the main audio input; 0 for none
+    audio_outputs: s32 = 2;     // channels of the main audio output; 0 for none
+    note_input := false;        // takes notes and MIDI; always true for an INSTRUMENT or NOTE_EFFECT
+    note_output := false;       // sends notes and MIDI
+    state_version: u32 = 1;     // raise when a saved state's meaning changes; older states still load
+}
+
+// The most channels a port may have.
+MAX_CHANNELS :: 32;
+
+// One stretch of audio to process, on the audio thread. `inputs` and `outputs` hold one slice per channel of the main
+// ports, each `frames` long, valid until `process` returns. An input and output channel may be the same memory, so
+// read a sample before writing its place. With events in a host's block, `process` is called once for each stretch
+// between them, so an event always takes effect at its own sample.
+Process_Block :: struct {
+    frames: int;
+    inputs: [] [] float;
+    outputs: [] [] float;
+    sample_rate: float64;
+    offset: int;                // where this stretch starts in the host's block
+    steady_time: s64 = -1;      // the host's sample count at the start of this stretch, or -1 if it gives none
+
+    output: *Event_Output;      // where [send_event] goes; null if the host takes no events back
+}
+
+// Sends an event to the host from `process`, at sample `time` of this block. Returns false if the host can take no
+// more, or takes no events at all.
+send_event :: (block: *Process_Block, event: Event, time := 0) -> bool {
+    if !block.output || !block.output.push return false;
+    sent := event;
+    sent.time = cast(s32) (block.offset + time);
+    return block.output.push(block.output.data, *sent);
+}
+
+// Decibels to linear amplitude: -6.0206 dB is 0.5, 0 dB is 1.
+db_to_amplitude :: (db: float) -> float {
+    return cast(float) pow(10.0, cast(float64) db / 20.0);
+} @UseResult
+
+LN10 :: 2.302585092994045684;
+
+// Linear amplitude to decibels. 0 gives -infinity.
+amplitude_to_db :: (amplitude: float) -> float {
+    return cast(float) (20.0 * log(cast(float64) amplitude) / LN10);
+} @UseResult

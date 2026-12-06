@@ -1,0 +1,92 @@
+// export_plugin: the one line that turns an author's struct into a plugin a host can load.
+
+// The plugin formats. Only CLAP has an adapter so far; asking for another stops the build with a message.
+Plugin_Format :: enum u8 {
+    CLAP;
+    VST3;
+    AU;
+    VST2;
+}
+
+Export_Options :: struct {
+    formats: [] Plugin_Format = .[.CLAP];
+}
+
+// Writes the code that exports plugin `T` in each of `options.formats`. Use it once per library, at the top level
+// of the program's main file, or a file it #loads (not in an imported module):
+//
+// ```jai,ignore
+// #insert export_plugin(Gain, .{formats = .[.CLAP]});
+// ```
+//
+// `T` must have, inside its struct:
+// - `INFO :: Plugin_Info.{...}`, its descriptor;
+// - `process :: (plugin: *T, block: *Process_Block)`, run on the audio thread for each stretch of audio.
+// It may have, also inside it:
+// - `event :: (plugin: *T, event: *Event)`, for notes and MIDI, run on the audio thread at the event's sample; PARAM
+//   events arrive too, after the field has its new value;
+// - `activate :: (plugin: *T, sample_rate: float64, max_frames: int)`, `deactivate :: (plugin: *T)`, on the main
+//   thread, to allocate and free what processing needs;
+// - `reset :: (plugin: *T)`, on the audio thread, to clear voices and delay lines.
+// Fields with `@Param` notes are its parameters (see params.jai), saved and loaded as its state (see state.jai).
+export_plugin :: ($T: Type, options: Export_Options = .{}) -> string {
+    _ := collect_params(T);   // stops the build here, naming the field, if a @Param note is wrong
+
+    // The exported procedures are in files this #loads: Jacket 0.44.0 exports a procedure only if it's declared in a
+    // file of the program's own, and not if it comes from an #insert or an imported module.
+    here := replace(#filepath, "\\", "/");
+    b: String_Builder;
+    print_to_builder(*b, "__AUDIO_PLUGIN_TYPE :: %;\n#load \"%export_class.jai\";\n", T, here);
+    for format: options.formats {
+        if format == {
+            case .CLAP; print_to_builder(*b, "#load \"%clap/export_clap.jai\";\n", here);
+            case;       print_to_builder(*b, "#assert(false, \"audio-plugin.export_plugin: there's no % adapter yet; CLAP is the only format so far\");\n", format);
+        }
+    }
+    return builder_to_string(*b);
+}
+
+// Stops the build if `info` lacks what every format needs. Runs at compile time.
+check_info :: (info: Plugin_Info) {
+    assert(info.id.count > 0, "audio-plugin: Plugin_Info needs an id, such as \"org.example.gain\"");
+    assert(info.name.count > 0, "audio-plugin: Plugin_Info % needs a name", info.id);
+    assert(info.vendor.count > 0, "audio-plugin: Plugin_Info % needs a vendor", info.id);
+    assert(info.audio_inputs >= 0 && info.audio_inputs <= MAX_CHANNELS, "audio-plugin: % has % input channels; 0 to % are allowed", info.id, info.audio_inputs, MAX_CHANNELS);
+    assert(info.audio_outputs >= 0 && info.audio_outputs <= MAX_CHANNELS, "audio-plugin: % has % output channels; 0 to % are allowed", info.id, info.audio_outputs, MAX_CHANNELS);
+    for info.features assert(it.count > 0 && !contains(it, " "), "audio-plugin: % has feature \"%\"; features are single words such as \"utility\"", info.id, it);
+}
+
+// The heap that instances and authors' structs come from: the default heap, whatever `context.allocator` is.
+plugin_heap :: () -> Allocator {
+    return heap();
+}
+
+// A new `T` with its defaults, from [plugin_heap]: what a Plugin_Class's `create` does.
+new_plugin_struct :: ($T: Type) -> *void {
+    return New(T,, heap());
+}
+
+// Frees what [new_plugin_struct] made.
+free_plugin_struct :: (user: *void) {
+    free(user,, heap());
+}
+
+// The Plugin_Class of `T`, which must have what [export_plugin] asks for. export_plugin uses this; a test can too,
+// to run a plugin in its own program with no format in between.
+make_plugin_class :: ($T: Type) -> Plugin_Class {
+    #assert(#exists(T.INFO), "audio-plugin.make_plugin_class: the plugin needs INFO :: Plugin_Info.{id = ..., name = ..., vendor = ...}; inside its struct");
+    #assert(#exists(T.process), "audio-plugin.make_plugin_class: the plugin needs process :: (plugin: *T, block: *Process_Block) inside its struct");
+    PARAMS :: #run collect_params(T);
+    #run check_info(T.INFO);
+    c: Plugin_Class;
+    c.info = T.INFO;
+    c.params = PARAMS;
+    c.create = () -> *void { return new_plugin_struct(T); };
+    c.destroy = free_plugin_struct;
+    c.process = (user: *void, block: *Process_Block) { T.process(cast(*T) user, block); };
+    #if #exists(T.event) c.handle_event = (user: *void, event: *Event) { T.event(cast(*T) user, event); };
+    #if #exists(T.activate) c.activate = (user: *void, sample_rate: float64, max_frames: int) { T.activate(cast(*T) user, sample_rate, max_frames); };
+    #if #exists(T.deactivate) c.deactivate = (user: *void) { T.deactivate(cast(*T) user); };
+    #if #exists(T.reset) c.reset = (user: *void) { T.reset(cast(*T) user); };
+    return c;
+}

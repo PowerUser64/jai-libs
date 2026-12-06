@@ -1,0 +1,482 @@
+// A CLAP host for tests: loads any `.clap`, lists its plugins and their parameters, and runs an instance on known
+// audio and events, all on the calling thread, which acts as both the main thread and the audio thread.
+//
+// ```jai,ignore
+// #import "audio-plugin/host";
+// library, error := open_clap("Gain.clap");
+// defer close(*library);
+// plugin := create_plugin(*library, library.plugins[0].id, sample_rate = 48000, max_frames = 512);
+// defer close(*plugin);
+// set_param(*plugin, plugin.params[0].id, -6.0206);
+// process(*plugin, inputs, outputs);
+// ```
+//
+// Memory: what it returns comes from `context.allocator`, and the library and plugin remember it, so [close] frees
+// under the same one. Errors are temporary text, empty on success.
+
+#import "Basic";
+#import "String";
+#import "File";
+#import "File_Utilities";
+#import "clap";
+C :: #import "clap/c";
+#load "library.jai";
+
+// A loaded CLAP library. Release it with [close].
+Clap_Library :: struct {
+    path: string;
+    shared: Shared_Library;
+    entry: *C.clap_plugin_entry;
+    factory: *C.clap_plugin_factory;
+    plugins: [] Clap_Plugin_Description;
+    initialized: bool;
+    allocator: Allocator;
+}
+
+// What a plugin's descriptor says.
+Clap_Plugin_Description :: struct {
+    id: string;
+    name: string;
+    vendor: string;
+    version: string;
+    description: string;
+    features: [] string;
+}
+
+// What a plugin says about one parameter.
+Host_Param :: struct {
+    id: u32;
+    name: string;
+    module: string;
+    min: float64;
+    max: float64;
+    default_value: float64;
+    flags: u32;          // CLAP_PARAM_* bits
+}
+
+// A plugin instance, active and processing. Release it with [close]. Its fields are on the heap, since the plugin
+// keeps a pointer to the host struct inside, so a copy of this is the same instance.
+Clap_Instance :: struct {
+    using state: *Clap_Instance_State;
+}
+
+Clap_Instance_State :: struct {
+    plugin: *C.clap_plugin;
+    host: C.clap_host;
+    params_extension: *C.clap_plugin_params;
+    state_extension: *C.clap_plugin_state;
+    audio_ports_extension: *C.clap_plugin_audio_ports;
+    note_ports_extension: *C.clap_plugin_note_ports;
+    params: [] Host_Param;
+    input_channels: int;
+    output_channels: int;
+    sample_rate: float64;
+    max_frames: int;
+    steady_time: s64;
+    active: bool;
+    processing: bool;
+
+    queued: [..] Queued_Event;      // for the next process call, in time order
+    received: [..] Received_Event;  // what the plugin sent in the last process call
+    rescans: int;                   // how often the plugin asked the host to rescan parameters
+    allocator: Allocator;
+}
+
+Queued_Event :: struct {
+    time: u32;
+    order: int;                     // keeps events at one time in the order they were queued
+    using storage: union {
+        header: C.clap_event_header;
+        note: C.clap_event_note;
+        param: C.clap_event_param_value;
+        midi: C.clap_event_midi;
+    };
+}
+
+// An event the plugin sent back, from the last [process].
+Received_Event :: struct {
+    type: u16;              // CLAP_EVENT_*
+    time: u32;
+    key: s16;
+    note_id: s32;
+    velocity: float64;
+    midi: [3] u8;
+}
+
+// Loads the `.clap` at `path`, a file on Linux and Windows and a bundle folder on macOS, and calls its entry's init.
+open_clap :: (path: string) -> Clap_Library, error: string {
+    library: Clap_Library;
+    library.allocator = context.allocator;
+    library.path = copy_string(path);
+    binary := path;
+    #if OS == .MACOS {
+        // The executable inside the bundle, named by Info.plist.
+        plist, ok := read_entire_file(tprint("%/Contents/Info.plist", path), log_errors = false,, temp);
+        if !ok { close(*library); return .{}, tprint("% has no Contents/Info.plist, so it isn't a bundle", path); }
+        name := plist_value(plist, "CFBundleExecutable");
+        if !name { close(*library); return .{}, tprint("%'s Info.plist has no CFBundleExecutable", path); }
+        binary = tprint("%/Contents/MacOS/%", path, name);
+    }
+    shared, error := open_shared_library(binary);
+    if error { close(*library); return .{}, error; }
+    library.shared = shared;
+    library.entry = cast(*C.clap_plugin_entry) find_symbol(shared, "clap_entry");
+    if !library.entry { close(*library); return .{}, tprint("% exports no clap_entry", path); }
+    v := library.entry.clap_version;
+    if !clap_version_is_compatible(.{v.major, v.minor, v.revision}) { close(*library); return .{}, tprint("% is CLAP %.%.%, which isn't compatible", path, v.major, v.minor, v.revision); }
+    if !library.entry.init || !library.entry.init(temp_c_string(path)) { close(*library); return .{}, tprint("%'s clap_entry.init failed", path); }
+    library.initialized = true;
+    library.factory = cast(*C.clap_plugin_factory) library.entry.get_factory(C.CLAP_PLUGIN_FACTORY_ID.data);
+    if !library.factory { close(*library); return .{}, tprint("% has no plugin factory", path); }
+    count := library.factory.get_plugin_count(library.factory);
+    plugins := NewArray(count, Clap_Plugin_Description);
+    for 0..count - 1 {
+        d := library.factory.get_plugin_descriptor(library.factory, it);
+        if !d { close(*library); return .{}, tprint("% gave no descriptor for plugin %", path, it); }
+        p := *plugins[it];
+        p.id = clap_string_copy(d.id);
+        p.name = clap_string_copy(d.name);
+        p.vendor = clap_string_copy(d.vendor);
+        p.version = clap_string_copy(d.version);
+        p.description = clap_string_copy(d.description);
+        features: [..] string;
+        if d.features {
+            i := 0;
+            while d.features[i] { array_add(*features, clap_string_copy(d.features[i])); i += 1; }
+        }
+        p.features = features;
+    }
+    library.plugins = plugins;
+    return library, "";
+} @Opens
+
+// Calls the entry's deinit and unloads the library. Close its plugins first. Safe twice, and on a zero value.
+close :: (library: *Clap_Library) {
+    if !library.allocator.proc return;
+    push_allocator(library.allocator);
+    if library.initialized && library.entry && library.entry.deinit library.entry.deinit();
+    close(*library.shared);
+    for library.plugins {
+        free(it.id); free(it.name); free(it.vendor); free(it.version); free(it.description);
+        for f: it.features free(f);
+        array_free(it.features);
+    }
+    array_free(library.plugins);
+    free(library.path);
+    library.* = .{};
+}
+
+// Creates plugin `id`, inits it, reads its parameters and ports, activates it and starts processing.
+create_plugin :: (library: *Clap_Library, id: string, sample_rate: float64 = 48000, max_frames := 512) -> Clap_Instance, error: string {
+    if !library.factory return .{}, "the library isn't open";
+    result: Clap_Instance;
+    result.state = New(Clap_Instance_State);
+    result.allocator = context.allocator;
+    result.host = .{
+        clap_version = C.CLAP_VERSION,
+        host_data = result.state,
+        name = "audio-plugin test host".data,
+        vendor = "jai-libs".data,
+        url = "".data,
+        version = "1.0".data,
+        get_extension = host_get_extension,
+        request_restart = (h: *C.clap_host) #c_call {},
+        request_process = (h: *C.clap_host) #c_call {},
+        request_callback = (h: *C.clap_host) #c_call {},
+    };
+    result.plugin = library.factory.create_plugin(library.factory, *result.host, temp_c_string(id));
+    if !result.plugin { close(*result); return .{}, tprint("the factory made no plugin %", id); }
+    if !result.plugin.init(result.plugin) {
+        result.plugin.destroy(result.plugin);
+        result.plugin = null;
+        close(*result);
+        return .{}, tprint("% failed to init", id);
+    }
+
+    ext :: (instance: Clap_Instance, id: string) -> *void {
+        return instance.plugin.get_extension(instance.plugin, id.data);
+    }
+    result.params_extension = ext(result, C.CLAP_EXT_PARAMS);
+    result.state_extension = ext(result, C.CLAP_EXT_STATE);
+    result.audio_ports_extension = ext(result, C.CLAP_EXT_AUDIO_PORTS);
+    result.note_ports_extension = ext(result, C.CLAP_EXT_NOTE_PORTS);
+
+    if result.params_extension {
+        pe := result.params_extension;
+        count := cast(int) pe.count(result.plugin);
+        params := NewArray(count, Host_Param);
+        result.params = params;
+        for 0..count - 1 {
+            info: C.clap_param_info;
+            if !pe.get_info(result.plugin, cast(u32) it, *info) { close(*result); return .{}, tprint("% gave no info for parameter %", id, it); }
+            params[it] = .{info.id, copy_string(to_string(info.name.data)), copy_string(to_string(info.module.data)), info.min_value, info.max_value, info.default_value, info.flags};
+        }
+    }
+    if result.audio_ports_extension {
+        port_channels :: (instance: Clap_Instance, is_input: bool) -> int {
+            ap := instance.audio_ports_extension;
+            if ap.count(instance.plugin, is_input) == 0 return 0;
+            info: C.clap_audio_port_info;
+            if !ap.get(instance.plugin, 0, is_input, *info) return 0;
+            return info.channel_count;
+        }
+        result.input_channels = port_channels(result, true);
+        result.output_channels = port_channels(result, false);
+    }
+
+    result.sample_rate = sample_rate;
+    result.max_frames = max_frames;
+    if !result.plugin.activate(result.plugin, sample_rate, 1, cast(u32) max_frames) { close(*result); return .{}, tprint("% failed to activate", id); }
+    result.active = true;
+    if !result.plugin.start_processing(result.plugin) { close(*result); return .{}, tprint("% failed to start processing", id); }
+    result.processing = true;
+    return result, "";
+} @Opens
+
+// Stops processing, deactivates and destroys the plugin. Safe twice, and on a zero value.
+close :: (instance: *Clap_Instance) {
+    if !instance.state return;
+    push_allocator(instance.allocator);
+    if instance.plugin {
+        if instance.processing instance.plugin.stop_processing(instance.plugin);
+        if instance.active instance.plugin.deactivate(instance.plugin);
+        instance.plugin.destroy(instance.plugin);
+    }
+    for instance.params { free(it.name); free(it.module); }
+    array_free(instance.params);
+    array_free(instance.queued);
+    array_free(instance.received);
+    free(instance.state);
+    instance.* = .{};
+}
+
+// The index of the parameter named `name` in `instance.params`, or -1.
+find_param :: (instance: Clap_Instance, name: string) -> int {
+    for instance.params if it.name == name return it_index;
+    return -1;
+} @UseResult
+
+// The plugin's value of parameter `id`, as it reports it. False if it has no such parameter.
+param_value :: (instance: Clap_Instance, id: u32) -> float64, ok: bool {
+    if !instance.params_extension return 0, false;
+    value: float64;
+    ok := instance.params_extension.get_value(instance.plugin, id, *value);
+    return value, ok;
+}
+
+// Queues a change of parameter `id` to `value` at sample `time` of the next [process] call.
+set_param :: (instance: Clap_Instance, id: u32, value: float64, time := 0) {
+    e: Queued_Event;
+    e.param.header = .{size_of(C.clap_event_param_value), cast(u32) time, C.CLAP_CORE_EVENT_SPACE_ID, xx C.CLAP_EVENT.PARAM_VALUE, 0};
+    e.param.param_id = id;
+    e.param.note_id = -1;
+    e.param.port_index = -1;
+    e.param.channel = -1;
+    e.param.key = -1;
+    e.param.value = value;
+    queue(instance, e);
+}
+
+// Queues a note on, or off with `on = false`, at sample `time` of the next [process] call.
+send_note :: (instance: Clap_Instance, key: int, velocity: float64, time := 0, on := true, channel := 0, note_id := -1) {
+    e: Queued_Event;
+    type := ifx on then C.CLAP_EVENT.NOTE_ON else C.CLAP_EVENT.NOTE_OFF;
+    e.note.header = .{size_of(C.clap_event_note), cast(u32) time, C.CLAP_CORE_EVENT_SPACE_ID, xx type, 0};
+    e.note.note_id = cast(s32) note_id;
+    e.note.port_index = 0;
+    e.note.channel = cast(s16) channel;
+    e.note.key = cast(s16) key;
+    e.note.velocity = velocity;
+    queue(instance, e);
+}
+
+// Queues a MIDI 1.0 message at sample `time` of the next [process] call.
+send_midi :: (instance: Clap_Instance, bytes: [3] u8, time := 0) {
+    e: Queued_Event;
+    e.midi.header = .{size_of(C.clap_event_midi), cast(u32) time, C.CLAP_CORE_EVENT_SPACE_ID, xx C.CLAP_EVENT.MIDI, 0};
+    e.midi.port_index = 0;
+    e.midi.data = bytes;
+    queue(instance, e);
+}
+
+// Runs one process call over `frames` samples, with the queued events, then clears the queue. `inputs` and `outputs`
+// hold one slice per channel, at least `frames` long; give the same slices for both to process in place. What the
+// plugin sends back is in `instance.received` until the next call. False if the plugin reported an error.
+process :: (instance: Clap_Instance, inputs: [] [] float, outputs: [] [] float, frames := -1) -> ok: bool {
+    n := frames;
+    if n < 0 n = ifx outputs.count then outputs[0].count else ifx inputs.count then inputs[0].count else 0;
+    assert(n <= instance.max_frames, "host.process: % frames, but the plugin was activated for at most %", n, instance.max_frames);
+    in_pointers := NewArray(inputs.count, *float,, temp);
+    out_pointers := NewArray(outputs.count, *float,, temp);
+    for inputs in_pointers[it_index] = it.data;
+    for outputs out_pointers[it_index] = it.data;
+    in_buffer := C.clap_audio_buffer.{data32 = in_pointers.data, channel_count = cast(u32) inputs.count};
+    out_buffer := C.clap_audio_buffer.{data32 = out_pointers.data, channel_count = cast(u32) outputs.count};
+
+    in_events := C.clap_input_events.{
+        ctx = instance.state,
+        size = (list: *C.clap_input_events) -> u32 #c_call { return cast(u32) (cast(*Clap_Instance_State) list.ctx).queued.count; },
+        get = (list: *C.clap_input_events, index: u32) -> *C.clap_event_header #c_call {
+            s := cast(*Clap_Instance_State) list.ctx;
+            if index >= cast(u32) s.queued.count return null;
+            return *s.queued[index].header;
+        },
+    };
+    out_events := C.clap_output_events.{
+        ctx = instance.state,
+        try_push = (list: *C.clap_output_events, event: *C.clap_event_header) -> bool #c_call {
+            s := cast(*Clap_Instance_State) list.ctx;
+            r: Received_Event;
+            r.type = event.type;
+            r.time = event.time;
+            if event.space_id == C.CLAP_CORE_EVENT_SPACE_ID {
+                if event.type == xx C.CLAP_EVENT.NOTE_ON || event.type == xx C.CLAP_EVENT.NOTE_OFF || event.type == xx C.CLAP_EVENT.NOTE_END || event.type == xx C.CLAP_EVENT.NOTE_CHOKE {
+                    n := cast(*C.clap_event_note) event;
+                    r.key = n.key; r.note_id = n.note_id; r.velocity = n.velocity;
+                } else if event.type == xx C.CLAP_EVENT.MIDI {
+                    r.midi = (cast(*C.clap_event_midi) event).data;
+                }
+            }
+            new_context: #Context;
+            push_context new_context {
+                push_allocator(s.allocator);
+                array_add(*s.received, r);
+            }
+            return true;
+        },
+    };
+
+    // Sorted by time, as CLAP requires; queued order breaks ties.
+    state := instance.state;
+    sort_events(state.queued);
+    state.received.count = 0;
+
+    p: C.clap_process;
+    p.steady_time = instance.steady_time;
+    p.frames_count = cast(u32) n;
+    p.audio_inputs = ifx inputs.count then *in_buffer else null;
+    p.audio_inputs_count = ifx inputs.count then 1 else 0;
+    p.audio_outputs = ifx outputs.count then *out_buffer else null;
+    p.audio_outputs_count = ifx outputs.count then 1 else 0;
+    p.in_events = *in_events;
+    p.out_events = *out_events;
+    status := instance.plugin.process(instance.plugin, *p);
+    state.queued.count = 0;
+    state.steady_time += n;
+    return status != xx C.CLAP_PROCESS.ERROR;
+}
+
+// The plugin's text for `value` of parameter `id`, in temporary storage. False if it gives none.
+value_to_text :: (instance: Clap_Instance, id: u32, value: float64) -> string, ok: bool {
+    if !instance.params_extension return "", false;
+    buffer := talloc(256);
+    if !instance.params_extension.value_to_text(instance.plugin, id, value, buffer, 256) return "", false;
+    return to_string(buffer), true;
+}
+
+// The value the plugin reads from `text` for parameter `id`. False if it can't.
+text_to_value :: (instance: Clap_Instance, id: u32, text: string) -> float64, ok: bool {
+    if !instance.params_extension return 0, false;
+    value: float64;
+    ok := instance.params_extension.text_to_value(instance.plugin, id, temp_c_string(text), *value);
+    return value, ok;
+}
+
+// The plugin's saved state, from `context.allocator`. `chunk` limits how much the stream takes per write, to test
+// a plugin's handling of partial writes; 0 takes everything offered. Empty on failure.
+save_state :: (instance: Clap_Instance, chunk := 0) -> [] u8, ok: bool {
+    if !instance.state_extension return .[], false;
+    Out :: struct { stream: C.clap_ostream; bytes: [..] u8; chunk: int; allocator: Allocator; }
+    out: Out;
+    out.chunk = chunk;
+    out.allocator = context.allocator;
+    out.stream = .{
+        ctx = *out,
+        write = (stream: *C.clap_ostream, buffer: *void, size: u64) -> s64 #c_call {
+            o := cast(*Out) stream.ctx;
+            n := cast(s64) size;
+            if o.chunk > 0 && n > o.chunk n = o.chunk;
+            new_context: #Context;
+            push_context new_context {
+                push_allocator(o.allocator);
+                view: [] u8;
+                view.count = n;
+                view.data = buffer;
+                array_add(*o.bytes, ..view);
+            }
+            return n;
+        },
+    };
+    if !instance.state_extension.save(instance.plugin, *out.stream) { array_free(out.bytes); return .[], false; }
+    return out.bytes, true;
+}
+
+// Loads `bytes` as the plugin's state. `chunk` limits how much each read gives, as for [save_state].
+load_state :: (instance: Clap_Instance, bytes: [] u8, chunk := 0) -> ok: bool {
+    if !instance.state_extension return false;
+    In :: struct { stream: C.clap_istream; bytes: [] u8; at: int; chunk: int; }
+    in: In;
+    in.bytes = bytes;
+    in.chunk = chunk;
+    in.stream = .{
+        ctx = *in,
+        read = (stream: *C.clap_istream, buffer: *void, size: u64) -> s64 #c_call {
+            i := cast(*In) stream.ctx;
+            n := i.bytes.count - i.at;
+            if n > cast(s64) size n = cast(s64) size;
+            if i.chunk > 0 && n > i.chunk n = i.chunk;
+            out := cast(*u8) buffer;
+            for 0..n - 1 out[it] = i.bytes[i.at + it];
+            i.at += n;
+            return n;
+        },
+    };
+    return instance.state_extension.load(instance.plugin, *in.stream);
+}
+
+#scope_file
+
+queue :: (instance: Clap_Instance, e: Queued_Event) {
+    push_allocator(instance.allocator);
+    copy := e;
+    copy.time = copy.header.time;
+    state := instance.state;
+    copy.order = state.queued.count;
+    array_add(*state.queued, copy);
+}
+
+sort_events :: (events: [] Queued_Event) {
+    // Insertion sort: a test queues a handful.
+    for i: 1..events.count - 1 {
+        j := i;
+        while j > 0 && (events[j - 1].time > events[j].time || (events[j - 1].time == events[j].time && events[j - 1].order > events[j].order)) {
+            events[j - 1], events[j] = events[j], events[j - 1];
+            j -= 1;
+        }
+    }
+}
+
+host_params := C.clap_host_params.{
+    rescan = (host: *C.clap_host, flags: C.clap_param_rescan_flags) #c_call {
+        (cast(*Clap_Instance_State) host.host_data).rescans += 1;
+    },
+    clear = (host: *C.clap_host, id: C.clap_id, flags: C.clap_param_clear_flags) #c_call {},
+    request_flush = (host: *C.clap_host) #c_call {},
+};
+
+host_get_extension :: (host: *C.clap_host, id: *u8) -> *void #c_call {
+    if clap_id_is(id, C.CLAP_EXT_PARAMS) return *host_params;
+    return null;
+}
+
+// The <string> after <key>name</key> in a property list, as temporary text; "" if there's none.
+plist_value :: (plist: string, name: string) -> string {
+    key := tprint("<key>%</key>", name);
+    at := find_index_from_left(plist, key);
+    if at < 0 return "";
+    rest := slice(plist, at + key.count, plist.count - at - key.count);
+    start := find_index_from_left(rest, "<string>");
+    end := find_index_from_left(rest, "</string>");
+    if start < 0 || end < start return "";
+    return slice(rest, start + 8, end - start - 8);
+}

@@ -12,7 +12,7 @@
 //     demo         tests/demo/demo.jai: every binding working together on one job
 //     all          all of the above, in order (the default)
 //
-// Libraries live in bindings/<name>/ and ports/<name>/. Name them to limit `libs`, `test` and `examples`, such as `-- test sqlite faust`. With `force`, `libs` rebuilds
+// Libraries live in bindings/<name>/, ports/<name>/ and libs/<name>/. Name them to limit `libs`, `test` and `examples`, such as `-- test sqlite faust`. With `force`, `libs` rebuilds
 // from source even when an archive exists. With `prebuilt-only`, `libs` fails rather than building anything. Building from source needs a C/C++ compiler and the tools each binding's
 // README lists; everything else needs only Jacket and a linker.
 #import "Basic";
@@ -23,7 +23,7 @@
 
 Binding :: struct {
     name: string;
-    folder: string;      // relative to the repo root: bindings/<name>, or ports/<name> for a library rewritten in Jai
+    folder: string;      // relative to the repo root: bindings/<name>, ports/<name> for a library rewritten in Jai, or libs/<name> for one written in Jai
     archive: string;     // file base name: lib<archive>.a, or <archive>.lib on Windows. Empty for pure Jai: nothing to provide
     run: [] string;      // examples that run with no arguments, needing no downloads
     compile: [] string;  // examples that only compile here, since they need a model or an input file
@@ -50,6 +50,9 @@ BINDINGS :: Binding.[
     // Types and Jai code only: there is no archive.
     .{"vst3", "bindings/vst3", "", .["hello"], .[]},
     .{"vst2", "bindings/vst2", "", .["hello"], .[]},
+    .{"clap", "bindings/clap", "", .["hello"], .[]},
+    // In libs/, pure Jai: a plugin's example is its build script, which compiles the plugin.
+    .{"audio-plugin", "libs/audio-plugin", "", .[], .["gain/build"]},
     // GPL, so it stays out of the combined test and demo: importing it would put those programs under the GPL too.
     .{"staffpad-timestretch", "ports/staffpad-timestretch", "", .["hello", "streaming"], .["stretch_wav"]},
 ];
