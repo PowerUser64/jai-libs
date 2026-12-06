@@ -1,0 +1,76 @@
+audacity-timestretch: notices for the code it was ported from
+
+The terms for this software as a whole are in LICENSE: GNU GPL, version 2 or later.
+
+
+Audacity
+========
+
+Ported from Audacity 3.7.9 (https://github.com/audacity/audacity, tag Audacity-3.7.9, commit
+86d74c770974b25188ca2f23bcce47c1181bd08a). Copyright the Audacity Team and contributors.
+
+- libraries/lib-time-and-pitch/StaffPad/TimeAndPitch.cpp and .h, CircularSampleBuffer.h, FourierTransform_pffft.cpp,
+  SamplesFloat.h, SimdTypes.h, VectorOps.h: StaffPad's time and pitch code, brought into Audacity by Matthieu Hodgkinson
+  ("Copy-paste of StaffPad's TimeAndPitch", e3c557fe8, May 2023) and since changed there. These files carry no license
+  header of their own, so Audacity's LICENSE.txt applies: "GPL version 2 (GPLv2) or (at your option) any later version
+  [...] is the default license used where no other license is specified". The folder has no terms of StaffPad's own.
+- libraries/lib-time-and-pitch/FormantShifter.cpp, StaffPadTimeAndPitch.cpp, TimeAndPitchInterface.h: by Matthieu
+  Hodgkinson. SPDX-License-Identifier: GPL-2.0-or-later where marked, and by the same default where not.
+- libraries/lib-utility/MathApprox.h (FastLog2): by Matthieu Hodgkinson, SPDX-License-Identifier: GPL-2.0-or-later,
+  "adapted from https://stackoverflow.com/a/28730362". MapToPositiveHalfIndex.h: by the same default.
+
+Not ported: libraries/lib-time-and-pitch/StaffPad/SimdComplexConversions_sse2.h (zlib license), the MSVC-only path.
+
+
+PFFFT and FFTPACK
+=================
+
+audacity-timestretch/fft.jai is a port of the real transform in lib-src/pffft/pffft.c, whose terms are:
+
+Copyright (c) 2013  Julien Pommier ( pommier@modartt.com )
+Copyright (c) 2020  Hayati Ayguen ( h_ayguen@web.de )
+
+Based on original fortran 77 code from FFTPACKv4 from NETLIB
+(http://www.netlib.org/fftpack), authored by Dr Paul Swarztrauber
+of NCAR, in 1985.
+
+As confirmed by the NCAR fftpack software curators, the following
+FFTPACKv5 license applies to FFTPACKv4 sources. My changes are
+released under the same terms.
+
+FFTPACK license:
+
+http://www.cisl.ucar.edu/css/software/fftpack5/ftpk.html
+
+Copyright (c) 2004 the University Corporation for Atmospheric
+Research ("UCAR"). All rights reserved. Developed by NCAR's
+Computational and Information Systems Laboratory, UCAR,
+www.cisl.ucar.edu.
+
+Redistribution and use of the Software in source and binary forms,
+with or without modification, is permitted provided that the
+following conditions are met:
+
+- Neither the names of NCAR's Computational and Information Systems
+Laboratory, the University Corporation for Atmospheric Research,
+nor the names of its sponsors or contributors may be used to
+endorse or promote products derived from this Software without
+specific prior written permission.  
+
+- Redistributions of source code must retain the above copyright
+notices, this list of conditions, and the disclaimer below.
+
+- Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions, and the disclaimer below in the
+documentation and/or other materials provided with the
+distribution.
+
+THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING, BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE CONTRIBUTORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS WITH THE
+SOFTWARE.
