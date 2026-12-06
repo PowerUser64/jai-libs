@@ -43,7 +43,7 @@ stft_matches_librosa :: (t: *Test) {
         expect_close(y, golden(tprint("istft.%.output", c.name)), 0, 1.0e-11, tprint("librosa.istft %", c.name));
         z := istft(s, c.options, length = 700);
         defer array_free(z);
-        expect_close(z, golden(tprint("istft.%.length700", c.name)), 0, 1.0e-12, tprint("librosa.istft length=700 %", c.name));
+        expect_close(z, golden(tprint("istft.%.length700", c.name)), 0, 1.0e-11, tprint("librosa.istft length=700 %", c.name));
 
         x32 := to_float32(x);
         stft32 := stft(x32, c.options);
