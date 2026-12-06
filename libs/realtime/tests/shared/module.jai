@@ -12,7 +12,7 @@ Stress_Result :: struct {
     items: s64; // items, values or operations checked
     errors: s64; // violations: out of order, torn, corrupted, wrong checksum, or a block handed out twice
     seconds: float64;
-    first_error: string; // what the first violation was, in temporary storage
+    first_error: string; // what the first violation was; never freed
 }
 
 // Items through a ring. `value` counts up from 1, and `check` is derived from it, so a slot read before its data
@@ -36,7 +36,7 @@ ring_stress :: (total: s64, capacity: int, max_chunk: int) -> Stress_Result {
 
     shared := Ring_Job.{ ring = *ring, total = total, max_chunk = max_chunk };
     producer: Thread;
-    assert(thread_init(*producer, ring_producer, temporary_storage_size = 0));
+    assert(thread_init(*producer, ring_producer));
     producer.data = *shared;
 
     result: Stress_Result;
@@ -85,7 +85,7 @@ queue_stress :: (total: s64, capacity: int) -> Stress_Result {
 
     shared := Queue_Job.{ queue = *queue, total = total };
     producer: Thread;
-    assert(thread_init(*producer, queue_producer, temporary_storage_size = 0));
+    assert(thread_init(*producer, queue_producer));
     producer.data = *shared;
 
     result: Stress_Result;
@@ -129,7 +129,7 @@ triple_buffer_stress :: (total: s64) -> Stress_Result {
 
     shared := Triple_Job.{ buffer = buffer, total = total };
     writer: Thread;
-    assert(thread_init(*writer, triple_writer, temporary_storage_size = 0));
+    assert(thread_init(*writer, triple_writer));
     writer.data = *shared;
 
     result: Stress_Result;
@@ -167,11 +167,11 @@ seqlock_stress :: (total: s64, readers: int) -> Stress_Result {
     jobs := NewArray(readers, Seqlock_Reader);
     defer array_free(jobs);
 
-    assert(thread_init(*threads[0], seqlock_writer, temporary_storage_size = 0));
+    assert(thread_init(*threads[0], seqlock_writer));
     threads[0].data = *job;
     for 0..readers - 1 {
         jobs[it] = .{ job = *job, result = *results[it] };
-        assert(thread_init(*threads[it + 1], seqlock_reader, temporary_storage_size = 0));
+        assert(thread_init(*threads[it + 1], seqlock_reader));
         threads[it + 1].data = *jobs[it];
     }
     started := current_time_monotonic();
@@ -211,11 +211,11 @@ pool_stress :: (threads: int, rounds: s64) -> Stress_Result {
 
     for 0..threads - 1 {
         jobs[it] = .{ pool = *pool, id = cast(u64) it + 1, rounds = rounds, result = *results[it] };
-        assert(thread_init(*workers[it], pool_worker, temporary_storage_size = 0));
+        assert(thread_init(*workers[it], pool_worker));
         workers[it].data = *jobs[it];
     }
-    assert(thread_init(*workers[threads], pool_mover_allocate, temporary_storage_size = 0));
-    assert(thread_init(*workers[threads + 1], pool_mover_free, temporary_storage_size = 0));
+    assert(thread_init(*workers[threads], pool_mover_allocate));
+    assert(thread_init(*workers[threads + 1], pool_mover_free));
     workers[threads].data = *mover;
     workers[threads + 1].data = *mover;
 
@@ -262,7 +262,7 @@ counting_allocator_proc :: (mode: Allocator_Mode, size: s64, old_size: s64, old_
 pool_calls_after_init :: () -> after_init: s64, by_init: s64, by_close: s64 {
     THREADS :: 4;
     threads: [THREADS] Thread;
-    for *threads assert(thread_init(it, pool_allocator_user, temporary_storage_size = 0));
+    for *threads assert(thread_init(it, pool_allocator_user));
 
     counting := Counting_Allocator.{ parent = context.allocator };
     pool: Block_Pool;
@@ -290,7 +290,10 @@ pool_calls_after_init :: () -> after_init: s64, by_init: s64, by_close: s64 {
 #scope_file
 
 note :: (result: *Stress_Result, what: string) {
-    if !result.errors result.first_error = copy_string(what,, temp);
+    // Copied to the heap a fresh context starts with: a worker thread's temporary storage goes when it does. It is
+    // never freed, which only matters when a check has already failed.
+    fresh: #Context;
+    if !result.errors result.first_error = copy_string(what,, fresh.allocator);
     result.errors += 1;
 }
 
