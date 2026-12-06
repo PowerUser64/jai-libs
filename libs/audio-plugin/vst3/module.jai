@@ -602,7 +602,13 @@ processor_methods :: () -> Vst3_Methods(Vst3.IAudioProcessorVtbl, Vst3.IAudioPro
     m.canProcessSampleSize = (this: *Vst3.IAudioProcessor, size: s32) -> Vst3.tresult #c_call {
         return ifx size == cast(s32) Vst3.SymbolicSampleSizes.kSample32 then Vst3.kResultTrue else Vst3.kResultFalse;
     };
-    m.getLatencySamples = (this: *Vst3.IAudioProcessor) -> u32 #c_call { return 0; };
+    // The value from activation once active; before that, at the rate setupProcessing gave.
+    m.getLatencySamples = (this: *Vst3.IAudioProcessor) -> u32 #c_call {
+        p := owner_of(this, Vst3_Plugin, "processor");
+        latency := 0;
+        with_main_context(#code { latency = plugin_latency(p.instance, p.sample_rate); });
+        return ifx latency > 0xFFFF_FFFF then 0xFFFF_FFFF else cast(u32) latency;
+    };
     m.setupProcessing = (this: *Vst3.IAudioProcessor, setup: *Vst3.ProcessSetup) -> Vst3.tresult #c_call {
         p := owner_of(this, Vst3_Plugin, "processor");
         if !setup || setup.sampleRate <= 0 || setup.maxSamplesPerBlock <= 0 return Vst3.kInvalidArgument;

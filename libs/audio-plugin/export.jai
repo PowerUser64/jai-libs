@@ -28,7 +28,10 @@ Export_Options :: struct {
 //   events arrive too, after the field has its new value;
 // - `activate :: (plugin: *T, sample_rate: float64, max_frames: int)`, `deactivate :: (plugin: *T)`, on the main
 //   thread, to allocate and free what processing needs;
-// - `reset :: (plugin: *T)`, on the audio thread, to clear voices and delay lines.
+// - `reset :: (plugin: *T)`, on the audio thread, to clear voices and delay lines;
+// - `latency :: (plugin: *T, sample_rate: float64) -> int`, on the main thread, the samples its output lags its input
+//   at that rate, for hosts to compensate. Hosts may ask before `activate`, so it must depend on the rate and nothing
+//   that changes while active; the core asks once per activation and reports that until the next.
 // Fields with `@Param` notes are its parameters (see params.jai), saved and loaded as its state (see state.jai).
 export_plugin :: ($T: Type, options: Export_Options = .{}) -> string {
     _ := collect_params(T);   // stops the build here, naming the field, if a @Param note is wrong
@@ -93,6 +96,7 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
     #if #exists(T.activate) c.activate = (user: *void, sample_rate: float64, max_frames: int) { T.activate(cast(*T) user, sample_rate, max_frames); };
     #if #exists(T.deactivate) c.deactivate = (user: *void) { T.deactivate(cast(*T) user); };
     #if #exists(T.reset) c.reset = (user: *void) { T.reset(cast(*T) user); };
+    #if #exists(T.latency) c.latency = (user: *void, sample_rate: float64) -> int { return T.latency(cast(*T) user, sample_rate); };
     return c;
 }
 

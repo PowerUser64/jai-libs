@@ -334,6 +334,11 @@ text_to_value :: (instance: Vst3_Instance, id: u32, text: string) -> float64, ok
 }
 
 // Queues a point for parameter `id`, at normalized `value`, at sample `time` of the next [process] call.
+// What the processor's getLatencySamples reports.
+latency :: (instance: Vst3_Instance) -> int {
+    return instance.processor.lpVtbl.getLatencySamples(instance.processor);
+}
+
 set_param :: (instance: Vst3_Instance, id: u32, value: float64, time := 0) {
     push_allocator(instance.allocator);
     array_add(*instance.queued_points, .{id, cast(s32) time, value, instance.queued_points.count});

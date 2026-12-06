@@ -370,6 +370,13 @@ process :: (instance: Clap_Instance, inputs: [] [] float, outputs: [] [] float, 
     return status != xx C.CLAP_PROCESS.ERROR;
 }
 
+// The latency the plugin reports through CLAP's latency extension, in samples. False if it has no such extension.
+latency :: (instance: Clap_Instance) -> int, ok: bool {
+    extension := cast(*C.clap_plugin_latency) instance.plugin.get_extension(instance.plugin, C.CLAP_EXT_LATENCY.data);
+    if !extension || !extension.get return 0, false;
+    return extension.get(instance.plugin), true;
+}
+
 // The plugin's text for `value` of parameter `id`, in temporary storage. False if it gives none.
 value_to_text :: (instance: Clap_Instance, id: u32, value: float64) -> string, ok: bool {
     if !instance.params_extension return "", false;

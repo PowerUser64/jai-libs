@@ -610,7 +610,9 @@ get_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
                 if scope == C.kAudioUnitScope_Input count = ifx p.in_channels > 0 then cast(u32) 1 else 0;
                 if scope > C.kAudioUnitScope_Output count = 0;
                 (cast(*u32) data).* = count;
-            case C.kAudioUnitProperty_Latency; #through;
+            case C.kAudioUnitProperty_Latency;
+                // In seconds: the value from activation once initialized, else at the rate set now.
+                (cast(*float64) data).* = (cast(float64) plugin_latency(p.instance, p.sample_rate)) / p.sample_rate;
             case C.kAudioUnitProperty_TailTime;
                 (cast(*float64) data).* = 0;
             case C.kAudioUnitProperty_SupportedNumChannels;
@@ -673,6 +675,10 @@ au_set_property :: (self: *void, id: C.AudioUnitPropertyID, scope: C.AudioUnitSc
     status: C.OSStatus;
     with_main_context(#code { status = set_property(p, id, scope, element, data, size); });
     if status == C.noErr property_changed(p, id, scope, element);
+    // A plugin's latency in seconds can follow its sample rate.
+    if status == C.noErr && class.latency && (id == C.kAudioUnitProperty_SampleRate || id == C.kAudioUnitProperty_StreamFormat) {
+        property_changed(p, C.kAudioUnitProperty_Latency, C.kAudioUnitScope_Global, 0);
+    }
     return status;
 }
 
