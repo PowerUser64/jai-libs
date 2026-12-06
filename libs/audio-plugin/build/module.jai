@@ -263,6 +263,8 @@ write_lv2_bundle :: (bundle: string, library: string, intermediate: string, b: P
     for string.["manifest.ttl", tprint("%.ttl", b.name)] {
         if !copy_file(tprint("%/%", intermediate, it), tprint("%/%", bundle, it)) { print("build_plugin: the LV2 export wrote no %\n", it); return false; }
     }
+    // The editor's font license goes inside the bundle too, since hosts and users copy an .lv2 folder as a whole.
+    if !copy_file(tprint("%../../font/data/OFL.txt", #filepath), tprint("%/NotoSans-OFL.txt", bundle)) { print("build_plugin: couldn't copy the font's OFL.txt into %\n", bundle); return false; }
     #if OS == .MACOS {
         result, out, err := run_command("codesign", "--force", "--sign", "-", tprint("%/%", bundle, binary), capture_and_return_output = true);
         if result.type != .EXITED || result.exit_code != 0 { print("build_plugin: codesign failed:\n%\n%\n", out, err); return false; }

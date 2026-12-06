@@ -47,7 +47,7 @@ open_lv2_or_fail :: (path: string) -> Lv2_Library {
 
 lv2_bundle_has_the_files :: () {
     path := gain_lv2();
-    for string.["manifest.ttl", "Gain.ttl", LV2_BINARY] expect(file_exists(tprint("%/%", path, it)), tprint("Gain.lv2 has no %", it));
+    for string.["manifest.ttl", "Gain.ttl", LV2_BINARY, "NotoSans-OFL.txt"] expect(file_exists(tprint("%/%", path, it)), tprint("Gain.lv2 has no %", it));
     library := open_lv2_or_fail(path);
     defer close(*library);
     expect_equal(library.binary, LV2_BINARY);
