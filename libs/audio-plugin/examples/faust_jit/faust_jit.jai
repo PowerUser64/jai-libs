@@ -32,25 +32,30 @@ FaustJit :: struct {
     zeros: [] float32;          // for program inputs beyond the plugin's two
     scratch: [] float32;        // for program outputs beyond the plugin's two
 
-    // Called once per loaded library, on the host's main thread, before any instance: compiles the program.
+    // Called once per loaded library, on the host's main thread, before any instance: compiles the program to learn
+    // its controls.
     runtime_params :: () -> [] Param_Info {
         return load_program();
     }
 
     activate :: (using f: *FaustJit, sample_rate: float64, max_frames: int) {
         dsp_count = 0;
-        if !program.factory.handle return;
+        if !program.compiled return;
+        // The same source as load_program compiled. While another instance is open, libfaust finds its factory
+        // and this costs nothing; otherwise it compiles again, here on the main thread. See compile_program.
+        factory, error := compile_program();
+        defer close(*factory);      // each instance holds a reference of its own
         // A mono program runs once per channel, as a stereo effect is expected to.
         wanted := ifx program.inputs <= 1 && program.outputs == 1 then 2 else 1;
         for 0..wanted - 1 {
-            dsp, error := create_dsp(program.factory, cast(int) sample_rate);
-            if error {
-                print("FaustJit: %\n", error, to_standard_error = true);
-                break;
-            }
+            if error break;
+            dsp: Faust_Dsp;
+            dsp, error = create_dsp(factory, cast(int) sample_rate);
+            if error break;
             dsps[it] = dsp;
             dsp_count += 1;
         }
+        if error print("FaustJit: % passes sound through: %\n", INFO.name, error, to_standard_error = true);
         push_allocator(plugin_heap());
         for * inputs it.* = NewArray(max_frames, float32);
         zeros = NewArray(max_frames, float32);
@@ -121,12 +126,14 @@ DEFAULT_SOURCE :: #run -> string {
 
 // What every instance shares, made once by load_program and only read after.
 Program :: struct {
-    factory: Faust_Factory;     // zero if the program didn't compile
+    compiled: bool;             // false if the program didn't compile
+    source: string;             // what was compiled, kept so that activate compiles exactly the same
+    folder: string;             // the .dsp's folder, searched for what it imports; "" for the built-in program
     inputs: int;
     outputs: int;
     controls: [..] Control;     // one per parameter, in order
     source_path: string;        // the file compiled, or "" for the built-in program
-    error: string;              // why there's no factory
+    error: string;              // why it didn't compile
 }
 
 Control :: struct {
@@ -139,11 +146,20 @@ program: Program;
 load_program :: () -> [] Param_Info {
     path := find_dsp_file();
     program.source_path = path;
-    factory: Faust_Factory;
+    program.source = DEFAULT_SOURCE;
     error: string;
-    if path factory, error = compile_factory_from_file(path);
-    else    factory, error = compile_factory(DEFAULT_SOURCE, name = DSP_NAME);
-
+    if path {
+        text, ok := read_entire_file(path, log_errors = false);
+        if ok {
+            program.source = text;
+            program.folder = copy_string(path_strip_filename(path));
+        } else {
+            error = tprint("can't read %", path);
+        }
+    }
+    factory: Faust_Factory;
+    if !error factory, error = compile_program();
+    defer close(*factory);
     probe: Faust_Dsp;
     if !error probe, error = create_dsp(factory, 48000);
     if !error && (probe.num_inputs > MAX_PROGRAM_CHANNELS || probe.num_outputs > MAX_PROGRAM_CHANNELS) {
@@ -152,7 +168,6 @@ load_program :: () -> [] Param_Info {
     error_file := ifx path then tprint("%.error.txt", path_strip_extension(path)) else "";
     if error {
         close(*probe);
-        close(*factory);
         program.error = copy_string(error);
         where := ifx path then path else "the built-in program";
         print("FaustJit: % didn't compile, so the plugin passes sound through unchanged:\n%\n", where, error, to_standard_error = true);
@@ -162,7 +177,7 @@ load_program :: () -> [] Param_Info {
     }
     if error_file && file_exists(error_file) file_delete(error_file);
     defer close(*probe);
-    program.factory = factory;
+    program.compiled = true;
     program.inputs = probe.num_inputs;
     program.outputs = probe.num_outputs;
 
@@ -202,6 +217,18 @@ load_program :: () -> [] Param_Info {
         array_add(*program.controls, .{item = index});
     }
     return params;
+}
+
+// Compiles the program's source. A Faust_Factory isn't kept between instances on purpose: libfaust keeps every live
+// factory in a global table, and the table's destructor, run when the host unloads the library, deletes what's left
+// in it after LLVM's own globals have gone, which crashes (seen under clap-validator, which unloads it after each
+// test). So factories live only as long as instances, and nothing is left when the library is unloaded.
+compile_program :: () -> Faust_Factory, error: string {
+    options: [..] string;
+    options.allocator = temp;
+    if program.folder array_add(*options, "-I", program.folder);
+    factory, error := compile_factory(program.source, options, name = DSP_NAME);
+    return factory, error;
 }
 
 // The control's label, or its path below the program's top group when another control has the same label.

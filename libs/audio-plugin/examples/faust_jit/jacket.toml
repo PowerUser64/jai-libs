@@ -1,0 +1,8 @@
+# The Faust JIT example is its own test root, since its tests need bindings/faust's archive, which the rest of
+# libs/audio-plugin doesn't: run `jacket test` here.
+[project]
+entry = "faust_jit.jai"
+import-path = ["../../..", "../../../../bindings"]
+
+[test]
+paths = ["."]
