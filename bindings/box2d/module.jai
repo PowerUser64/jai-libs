@@ -1280,6 +1280,33 @@ B2_Wheel_Joint_Def :: struct {
     internal_value: s32 = SECRET_COOKIE;
 }
 
+// Drives body B's velocity relative to body A towards `linear_velocity`, x and y each with its own force limit, and
+// leaves rotation alone: the way to steer a dynamic character, which Box2D calls a mover. A limit of 0 leaves that
+// axis free. Box2D marks this joint experimental.
+B2_Mover_Joint_Def :: struct {
+    using base: B2_Joint_Def;
+    linear_velocity: Vector2; // In m/s.
+    max_velocity_force: Vector2; // The most force along x and along y, in newtons.
+    internal_value: s32 = SECRET_COOKIE;
+}
+
+// A one-way spring between a dynamic character and the ground, along `normal`, holding body B's frame `rest_length`
+// above body A's along the y axis of body B's frame: the leg a dynamic character stands on. It pushes with at most
+// `max_compression_force` and pulls with at most `max_tension_force`; a `hertz` of 0 turns it off. Box2D marks this
+// joint experimental, and expects it to be made again each step, carrying `impulse` and `velocity` over.
+B2_Pogo_Joint_Def :: struct {
+    using base: B2_Joint_Def;
+    normal: Vector2; // The ground's normal at the contact, along which the spring pushes.
+    hertz: float;
+    damping_ratio: float;
+    rest_length: float;
+    max_tension_force: float; // How hard it holds the character to the ground, in newtons.
+    max_compression_force: float; // How hard it pushes the character up, in newtons.
+    impulse: float; // The spring's impulse to start from, as read with [impulse] from the last one.
+    velocity: float; // The spring's speed to start from, as read with [speed] from the last one.
+    internal_value: s32 = SECRET_COOKIE;
+}
+
 // A [B2_Joint] made from a [B2_Distance_Joint_Def].
 B2_Distance_Joint :: struct {
     #as using joint: B2_Joint;
@@ -1312,6 +1339,16 @@ B2_Weld_Joint :: struct {
 
 // A [B2_Joint] made from a [B2_Wheel_Joint_Def].
 B2_Wheel_Joint :: struct {
+    #as using joint: B2_Joint;
+}
+
+// A [B2_Joint] made from a [B2_Mover_Joint_Def].
+B2_Mover_Joint :: struct {
+    #as using joint: B2_Joint;
+}
+
+// A [B2_Joint] made from a [B2_Pogo_Joint_Def].
+B2_Pogo_Joint :: struct {
     #as using joint: B2_Joint;
 }
 
@@ -1363,6 +1400,16 @@ create_joint :: (world: B2_World, def: B2_Weld_Joint_Def) -> B2_Weld_Joint, erro
 
 create_joint :: (world: B2_World, def: B2_Wheel_Joint_Def) -> B2_Wheel_Joint, error: string {
     j, e := make_joint(world, def, #code C.CreateWheelJoint(to_c(world), cast(*C.WheelJointDef) *def));
+    return .{ j }, e;
+}
+
+create_joint :: (world: B2_World, def: B2_Mover_Joint_Def) -> B2_Mover_Joint, error: string {
+    j, e := make_joint(world, def, #code C.CreateMoverJoint(to_c(world), cast(*C.MoverJointDef) *def));
+    return .{ j }, e;
+}
+
+create_joint :: (world: B2_World, def: B2_Pogo_Joint_Def) -> B2_Pogo_Joint, error: string {
+    j, e := make_joint(world, def, #code C.CreatePogoJoint(to_c(world), cast(*C.PogoJointDef) *def));
     return .{ j }, e;
 }
 
@@ -1695,6 +1742,70 @@ set_max_velocity_torque :: (j: B2_Motor_Joint, torque: float) {
     C.MotorJoint_SetMaxVelocityTorque(to_c(j), torque);
 }
 
+// The velocity of body B relative to body A that the mover drives towards, in m/s.
+linear_velocity :: (j: B2_Mover_Joint) -> Vector2 {
+    check(j, "linear_velocity");
+    return C.MoverJoint_GetLinearVelocity(to_c(j));
+} @UseResult
+
+// Sets the velocity of body B relative to body A that the mover drives towards.
+set_linear_velocity :: (j: B2_Mover_Joint, velocity: Vector2) {
+    check(j, "set_linear_velocity");
+    C.MoverJoint_SetLinearVelocity(to_c(j), velocity);
+}
+
+// The most force the mover may apply along x and along y, in newtons.
+max_velocity_force :: (j: B2_Mover_Joint) -> Vector2 {
+    check(j, "max_velocity_force");
+    return C.MoverJoint_GetMaxVelocityForce(to_c(j));
+} @UseResult
+
+// Sets the most force the mover may apply along x and along y. 0 leaves that axis free.
+set_max_velocity_force :: (j: B2_Mover_Joint, force: Vector2) {
+    check(j, "set_max_velocity_force");
+    assert(force.x >= 0 && force.y >= 0, "box2d.set_max_velocity_force: the force % must not be negative", force);
+    C.MoverJoint_SetMaxVelocityForce(to_c(j), force);
+}
+
+// How far body B's frame is above body A's, along the y axis of body B's frame.
+length :: (j: B2_Pogo_Joint) -> float {
+    check(j, "length");
+    return C.PogoJoint_GetCurrentLength(to_c(j));
+} @UseResult
+
+// The length the spring holds.
+rest_length :: (j: B2_Pogo_Joint) -> float {
+    check(j, "rest_length");
+    return C.PogoJoint_GetRestLength(to_c(j));
+} @UseResult
+
+// Changes the length the spring holds.
+set_rest_length :: (j: B2_Pogo_Joint, length: float) {
+    check(j, "set_rest_length");
+    assert(length >= 0 && length < FLOAT32_INFINITY, "box2d.set_rest_length: the length % must be finite and not negative", length);
+    C.PogoJoint_SetRestLength(to_c(j), length);
+}
+
+// Sets the spring's stiffness, as a frequency, 0 turning it off, and its damping ratio.
+set_spring :: (j: B2_Pogo_Joint, hertz: float, damping_ratio: float) {
+    check(j, "set_spring");
+    C.PogoJoint_SetSpringHertz(to_c(j), hertz);
+    C.PogoJoint_SetSpringDampingRatio(to_c(j), damping_ratio);
+}
+
+// The spring's own speed, to carry over to the next pogo joint as `B2_Pogo_Joint_Def.velocity`.
+speed :: (j: B2_Pogo_Joint) -> float {
+    check(j, "speed");
+    return C.PogoJoint_GetCurrentSpeed(to_c(j));
+} @UseResult
+
+// The impulse the spring applied in the last sub-step, along `normal`, in newton-seconds: the force times the sub-step.
+// Carry it over to the next pogo joint as `B2_Pogo_Joint_Def.impulse`.
+impulse :: (j: B2_Pogo_Joint) -> float {
+    check(j, "impulse");
+    return C.PogoJoint_GetImpulse(to_c(j));
+} @UseResult
+
 // ---- Events ---------------------------------------------------------------------------------------------------------
 
 // Two shapes began touching. Only for shapes with `enable_contact_events`.
@@ -1949,6 +2060,440 @@ overlap_shape :: (world: B2_World, proxy: B2_Shape_Proxy, filter := B2_Query_Fil
     return found;
 } @UseResult
 
+// Casts `proxy`, in world coordinates, along `translation`, calling `callback` with `user` for each shape it meets, in
+// no particular order, as [cast_ray] does for a ray. `hit.point` is where the proxy first touches the shape. A shape the
+// proxy already overlaps is reported with a fraction of 0 and a zero normal. It runs on this thread, in this context.
+cast_shape :: (world: B2_World, proxy: B2_Shape_Proxy, translation: Vector2, user: *$T, callback: (user: *T, hit: B2_Ray_Hit) -> float, filter := B2_Query_Filter.{}) {
+    check_unlocked(world, "cast_shape");
+    assert(proxy.count >= 1 && proxy.count <= 8, "box2d.cast_shape: the proxy has % points; make it with make_proxy", proxy.count);
+    assert(finite(translation), "box2d.cast_shape: the translation % isn't finite", translation);
+    Bound :: struct {
+        f: type_of(callback);
+        user: *T;
+        caller: *#Context;
+    }
+    thunk :: (shape: C.ShapeId, point: Vector2, normal: Vector2, fraction: float, user_context: *void) -> float #c_call {
+        b := cast(*Bound) user_context;
+        result: float;
+        push_context b.caller.* {
+            result = b.f(b.user, .{ from_c(shape), point, normal, fraction });
+        }
+        return result;
+    }
+    bound := Bound.{ callback, user, *context };
+    C.World_CastShape(to_c(world), .{}, cast(*C.ShapeProxy) *proxy, translation, to_c(filter), xx thunk, *bound);
+}
+
+// Casts `proxy`, in world coordinates, along `translation`, and returns the first shape it meets, if `hit`: where it
+// touches, the shape's normal there, and the fraction of `translation` travelled. A shape the proxy starts inside is a
+// hit at fraction 0 with a zero normal.
+//
+// ```jai
+// #import "Math";
+// world := create_world();
+// defer close(*world);
+// wall := create_body(world, .{ position = .{ 10, 0 } });
+// create_shape(wall, make_box(1, 5)); // its face at x = 9
+//
+// ball, _ := make_proxy(.[Vector2.{ 0, 0 }], radius = 0.5);
+// result := cast_shape_closest(world, ball, .{ 20, 0 });
+// assert(result.hit && abs(result.fraction - 8.5 / 20) < 0.001); // the ball's edge reaches x = 9 after 8.5 m
+// assert(abs(result.point.x - 9) < 0.01 && abs(result.normal.x + 1) < 0.001);
+// ```
+cast_shape_closest :: (world: B2_World, proxy: B2_Shape_Proxy, translation: Vector2, filter := B2_Query_Filter.{}) -> B2_Ray_Result {
+    result: B2_Ray_Result;
+    result.fraction = 1;
+    cast_shape(world, proxy, translation, *result, (r: *B2_Ray_Result, hit: B2_Ray_Hit) -> float {
+        if hit.fraction <= r.fraction {
+            r.shape = hit.shape;
+            r.point = hit.point;
+            r.normal = hit.normal;
+            r.fraction = hit.fraction;
+            r.hit = true;
+        }
+        return hit.fraction;
+    }, filter);
+    return result;
+} @UseResult
+
+// ---- Character movers -----------------------------------------------------------------------------------------------
+
+// A line, or the half plane beside it: the points `p` with `dot(normal, p) - offset` positive are in front.
+B2_Plane :: struct {
+    normal: Vector2;
+    offset: float;
+}
+
+// Where a mover touches a shape, from [collide_mover]: `plane.normal` points from the shape towards the mover, and
+// `plane.offset` is how far the mover must go along it to stop touching. `point` is the nearest point on the shape, in
+// world coordinates.
+B2_Plane_Result :: struct {
+    plane: B2_Plane;
+    point: Vector2;
+    hit: bool; // False if the mover doesn't touch the shape; ignore the plane then.
+}
+
+// A plane for [solve_planes] and [clip_vector], usually one from [collide_mover].
+B2_Collision_Plane :: struct {
+    plane: B2_Plane;
+    push_limit: float = FLOAT32_MAX; // The farthest the plane may push the mover, in meters: lower makes it soft.
+    push: float; // How far it pushed, as [solve_planes] found.
+    clip_velocity := true; // Whether [clip_vector] clips against it; turn it off for a soft plane.
+}
+
+// How far `mover`, a capsule in world coordinates, can go along `translation` before it hits something, as a fraction
+// of `translation` from 0 to 1. It stops touching the shape, 0.005 m (Box2D's linear slop) into it. Unlike
+// [cast_shape], shapes the mover already overlaps don't stop it, so that it can move out of them, and one it only
+// touches lets it move 0.005 m closer. The capsule's radius must be above 0.01 m.
+cast_mover :: (world: B2_World, mover: B2_Capsule, translation: Vector2, filter := B2_Query_Filter.{}) -> float {
+    check_unlocked(world, "cast_mover");
+    assert(mover.radius > 2 * LINEAR_SLOP, "box2d.cast_mover: the capsule's radius % must be above %", mover.radius, 2 * LINEAR_SLOP);
+    assert(finite(translation), "box2d.cast_mover: the translation % isn't finite", translation);
+    return C.World_CastMover(to_c(world), .{}, cast(*C.Capsule) *mover, translation, to_c(filter));
+} @UseResult
+
+// Calls `callback` with `user` for each shape that `mover`, a capsule in world coordinates, touches, with the plane it
+// touches it on, until it returns false. Feed the planes to [solve_planes] to push the mover out. It runs on this
+// thread, in this context.
+collide_mover :: (world: B2_World, mover: B2_Capsule, user: *$T, callback: (user: *T, shape: B2_Shape, plane: B2_Plane_Result) -> bool, filter := B2_Query_Filter.{}) {
+    check_unlocked(world, "collide_mover");
+    assert(mover.radius >= 0, "box2d.collide_mover: the capsule's radius % is negative", mover.radius);
+    Bound :: struct {
+        f: type_of(callback);
+        user: *T;
+        caller: *#Context;
+    }
+    thunk :: (shape: C.ShapeId, plane: *C.PlaneResult, user_context: *void) -> bool #c_call {
+        b := cast(*Bound) user_context;
+        result: bool;
+        push_context b.caller.* {
+            // Box2D gives the point in the shape's body frame, though its header says world coordinates.
+            p := (cast(*B2_Plane_Result) plane).*;
+            p.point = transform_point(from_c(C.Body_GetTransform(C.Shape_GetBody(shape))), p.point);
+            result = b.f(b.user, from_c(shape), p);
+        }
+        return result;
+    }
+    bound := Bound.{ callback, user, *context };
+    C.World_CollideMover(to_c(world), .{}, cast(*C.Capsule) *mover, to_c(filter), xx thunk, *bound);
+}
+
+// The planes on which `mover` touches the world, as rigid planes that clip velocity, in an array from
+// `context.allocator`: what [solve_planes] takes.
+collide_mover :: (world: B2_World, mover: B2_Capsule, filter := B2_Query_Filter.{}) -> [..] B2_Collision_Plane {
+    found: [..] B2_Collision_Plane;
+    collide_mover(world, mover, *found, (found: *[..] B2_Collision_Plane, shape: B2_Shape, plane: B2_Plane_Result) -> bool {
+        if plane.hit array_add(found, .{ plane = plane.plane });
+        return true;
+    }, filter);
+    return found;
+} @UseResult
+
+// Finds how far a mover can go towards `target_delta` from where `planes` were found, pushing it out along each plane
+// as far as that plane's `push_limit`, and records each plane's `push`. Box2D leaves the mover 0.005 m (its linear
+// slop) into each plane, so that it stays in contact. Returns the movement and how many iterations it took, at most 20.
+//
+// ```jai
+// #import "Math";
+// floor := B2_Collision_Plane.[.{ plane = .{ normal = .{ 0, 1 }, offset = 0.1 } }]; // 0.1 m into the floor
+// delta := solve_planes(.{ 1, 0 }, floor);
+// assert(abs(delta.x - 1) < 0.0001 && abs(delta.y - 0.095) < 0.0001); // pushed out, less the slop
+// assert(clip_vector(.{ 3, -2 }, floor) == Vector2.{ 3, 0 }); // no more falling into it
+// ```
+solve_planes :: (target_delta: Vector2, planes: [] B2_Collision_Plane) -> delta: Vector2, iterations: int {
+    result := C.SolvePlanes(target_delta, cast(*C.CollisionPlane) planes.data, cast(s32) planes.count);
+    return result.delta, result.iterationCount;
+}
+
+// `vector`, such as a velocity, without the part going into any of `planes` that pushed the mover in the last
+// [solve_planes] and has `clip_velocity` set.
+clip_vector :: (vector: Vector2, planes: [] B2_Collision_Plane) -> Vector2 {
+    return C.ClipVector(vector, cast(*C.CollisionPlane) planes.data, cast(s32) planes.count);
+} @UseResult
+
+// ---- Explosions -----------------------------------------------------------------------------------------------------
+
+// An explosion, for [explode].
+B2_Explosion_Def :: struct {
+    mask_bits: u64 = 0xFFFF_FFFF_FFFF_FFFF; // Only shapes whose category meets these are pushed.
+    position: Vector2; // The center, in world coordinates.
+    radius: float; // Within this distance, shapes get the full impulse.
+    falloff: float; // Beyond `radius`, the impulse falls linearly to 0 over this distance.
+    impulse_per_length: float; // In newton-seconds per meter of the shape's width facing the center. Negative implodes.
+}
+
+// Pushes every dynamic body with a circle, capsule or polygon within `radius + falloff` of the center, as an impulse
+// at each shape's point nearest the center, directed away from it:
+//
+// ```text
+// impulse = impulse_per_length * width * scale
+// ```
+//
+// where width is the shape's extent across the line from the center, and scale is 1 up to `radius` and falls
+// linearly to 0 at `radius + falloff`. Sleeping bodies are woken. Fails on a closed world, during a step, or for
+// values Box2D rejects: a negative or non-finite radius or falloff, or a non-finite position or impulse.
+//
+// ```jai
+// #import "Math";
+// world := create_world(.{ gravity = .{ 0, 0 } });
+// defer close(*world);
+// ball := create_body(world, .{ type = .DYNAMIC, position = .{ 2, 0 } });
+// create_shape(ball, B2_Circle.{ radius = 0.5 }, .{ density = 1 });
+//
+// assert(explode(world, .{ radius = 5, impulse_per_length = 3 }) == "");
+// // 3 N·s/m on a ball 1 m wide, of mass π/4 kg, away from the origin.
+// assert(abs(linear_velocity(ball).x - 3 / (PI / 4)) < 0.001 && abs(linear_velocity(ball).y) < 0.0001);
+// ```
+explode :: (world: B2_World, def: B2_Explosion_Def) -> error: string {
+    error := unlocked_error(world, "explode");
+    if error return error;
+    c := C.ExplosionDef.{ def.mask_bits, def.position, def.radius, def.falloff, def.impulse_per_length };
+    begin_capture();
+    C.World_Explode(to_c(world), *c);
+    reason := end_capture();
+    if reason return tprint("box2d.explode: %", reason);
+    return "";
+}
+
+// ---- Snapshots ------------------------------------------------------------------------------------------------------
+
+// Saves everything that decides what the world does next, as bytes from `context.allocator`; free them with
+// `array_free`. [restore] puts the world back as it was, and [create_world_from_snapshot] makes a copy, which then
+// steps exactly as the original would. User data and callbacks aren't saved. The format may change with Box2D's
+// version, which marks snapshots experimental.
+//
+// ```jai
+// #import "Math";
+// world := create_world();
+// defer close(*world);
+// ball := create_body(world, .{ type = .DYNAMIC, position = .{ 0, 10 } });
+// create_shape(ball, B2_Circle.{ radius = 0.5 });
+//
+// saved := snapshot(world);
+// defer array_free(saved);
+// for 1..30 step(world, 1.0 / 60);
+// later := position(ball);
+//
+// assert(restore(world, saved) == "");
+// assert(position(ball) == Vector2.{ 0, 10 }); // the same id, back where it was
+// for 1..30 step(world, 1.0 / 60);
+// assert(position(ball) == later); // and it falls exactly as before
+// ```
+snapshot :: (world: B2_World) -> [] u8 {
+    check_unlocked(world, "snapshot");
+    size := C.World_GetSnapshot(to_c(world), null, 0);
+    image := NewArray(size, u8, false);
+    written := C.World_GetSnapshot(to_c(world), image.data, size);
+    assert(written == size, "box2d.snapshot: Box2D asked for % bytes and then for %", size, written);
+    return image;
+} @UseResult
+
+// Puts the world back as it was when `image` was saved from it with [snapshot]. Every id
+// from this world stays valid for the objects that existed then; objects made since are gone. User data on bodies,
+// shapes and joints becomes null; the world's own user data and callbacks stay. Not allowed during a step.
+//
+// Fails, leaving the world as it was, for an image that isn't a snapshot of this version of Box2D. An image that
+// passes that check but is damaged further in leaves the world unusable: close it.
+restore :: (world: B2_World, image: [] u8) -> error: string {
+    error := unlocked_error(world, "restore");
+    if error return error;
+    if image.count < 1 || image.count > S32_MAX return tprint("box2d.restore: an image of % bytes isn't a snapshot", image.count);
+    begin_capture();
+    ok := C.World_RestoreFromSnapshot(to_c(world), image.data, cast(s32) image.count);
+    reason := end_capture();
+    if !ok return tprint("box2d.restore: %", ifx reason then reason else "the image isn't a snapshot of this version of Box2D");
+    return "";
+}
+
+// Makes a new world from an image saved with [snapshot], running on `worker_count` threads. Its bodies, shapes and
+// joints have the original's slots, so it steps exactly as the original would, but they have no user data, and the
+// world has no callbacks. Pair it with [close], which is safe even when this fails. Fails for an image that isn't a
+// snapshot of this version of Box2D, or when 128 worlds are open.
+create_world_from_snapshot :: (image: [] u8, worker_count := 1) -> B2_World, error: string {
+    if worker_count < 1 return .{}, tprint("box2d.create_world_from_snapshot: worker_count is %; it must be at least 1", worker_count);
+    if image.count < 1 || image.count > S32_MAX return .{}, tprint("box2d.create_world_from_snapshot: an image of % bytes isn't a snapshot", image.count);
+    install_log_hook();
+    workers := cast(s32) min(worker_count, C.MAX_WORKERS);
+    begin_capture();
+    id := C.CreateWorldFromSnapshot(image.data, cast(s32) image.count, workers);
+    reason := end_capture();
+    if id.index1 == 0 {
+        return .{}, tprint("box2d.create_world_from_snapshot: %", ifx reason then reason else "the image isn't a snapshot of this version of Box2D, or all worlds are in use");
+    }
+    state := New(World_State);
+    state.allocator = context.allocator;
+    state.worker_count = workers;
+    C.World_SetUserData(id, state);
+    return from_c(id), "";
+} @Opens
+
+// ---- Debug drawing --------------------------------------------------------------------------------------------------
+
+// Procedures that draw what [draw] describes, each given `user`. Leave out any you don't need. Points, circles,
+// capsules, segments and boxes are in world coordinates; polygons and solid circles are in their body's frame, placed
+// by `transform`. Colors are 0xRRGGBB. Slices and text are borrowed for the call.
+B2_Debug_Draw :: struct(T: Type) {
+    polygon: (user: *T, transform: B2_Transform, vertices: [] Vector2, color: u32); // An outline.
+    solid_polygon: (user: *T, transform: B2_Transform, vertices: [] Vector2, radius: float, color: u32); // Rounded by `radius`.
+    circle: (user: *T, circle: B2_Circle, color: u32); // An outline.
+    solid_circle: (user: *T, transform: B2_Transform, circle: B2_Circle, color: u32); // Draw a line to show its rotation.
+    solid_capsule: (user: *T, capsule: B2_Capsule, color: u32);
+    segment: (user: *T, segment: B2_Segment, color: u32);
+    transform: (user: *T, transform: B2_Transform); // Axes of a length of your choosing.
+    point: (user: *T, point: Vector2, size: float, color: u32); // `size` is in pixels.
+    text: (user: *T, point: Vector2, text: string, color: u32);
+    bounds: (user: *T, aabb: B2_AABB, color: u32);
+}
+
+// What [draw] draws. The defaults are Box2D's: shapes only.
+B2_Draw_Options :: struct {
+    drawing_bounds := B2_AABB.{ .{ -FLOAT32_MAX, -FLOAT32_MAX }, .{ FLOAT32_MAX, FLOAT32_MAX } }; // Only what's inside.
+    force_scale: float = 1; // Meters per newton, for contact and joint forces.
+    joint_scale: float = 1;
+    shapes := true;
+    joints: bool;
+    joint_extras: bool;
+    bounds: bool; // Each shape's bounding box.
+    mass: bool; // Each dynamic body's center of mass and mass.
+    body_names: bool;
+    contacts: bool;
+    anchor_a: bool; // Contact points on shape A, instead of B.
+    contact_normals: bool;
+    contact_forces: bool;
+    friction_forces: bool;
+    contact_features: bool;
+    chain_normals: bool;
+    graph_colors: bool; // Color shapes by Box2D's constraint graph.
+    islands: bool;
+}
+
+// Describes the world to the procedures in `drawer`, each called with `user`, for drawing it as Box2D's own samples
+// do. Shapes come in colors by their state, such as asleep or static, or in `B2_Surface_Material.custom_color` where
+// that isn't 0. It runs on this thread, in this context. Not allowed during a step.
+//
+// ```jai
+// #import "Math";
+// world := create_world();
+// defer close(*world);
+// box := create_body(world, .{ type = .DYNAMIC, position = .{ 1, 2 } });
+// create_shape(box, make_box(0.5, 0.25));
+//
+// Seen :: struct {
+//     count: int;
+//     transform: B2_Transform;
+//     vertices: int;
+// }
+// seen: Seen;
+// draw(world, *seen, B2_Debug_Draw(Seen).{ solid_polygon = (s: *Seen, transform: B2_Transform, vertices: [] Vector2, radius: float, color: u32) {
+//     s.count += 1;
+//     s.transform = transform;
+//     s.vertices = vertices.count;
+// } });
+// assert(seen.count == 1 && seen.vertices == 4 && seen.transform.p == Vector2.{ 1, 2 });
+// ```
+draw :: (world: B2_World, user: *$T, drawer: B2_Debug_Draw(T), options := B2_Draw_Options.{}) {
+    check_unlocked(world, "draw");
+    assert(options.drawing_bounds.lower_bound.x <= options.drawing_bounds.upper_bound.x && options.drawing_bounds.lower_bound.y <= options.drawing_bounds.upper_bound.y,
+           "box2d.draw: the drawing bounds' lower bound is above their upper bound");
+    Bound :: struct {
+        d: B2_Debug_Draw(T);
+        user: *T;
+        caller: *#Context;
+    }
+    polygon :: (transform: C.Transform, vertices: *Vector2, count: s32, color: C.HexColor, user_context: *void) #c_call {
+        b := cast(*Bound) user_context;
+        push_context b.caller.* {
+            b.d.polygon(b.user, from_c(transform), view(Vector2, vertices, count), cast(u32) color);
+        }
+    }
+    solid_polygon :: (transform: C.Transform, vertices: *Vector2, count: s32, radius: float, color: C.HexColor, user_context: *void) #c_call {
+        b := cast(*Bound) user_context;
+        push_context b.caller.* {
+            b.d.solid_polygon(b.user, from_c(transform), view(Vector2, vertices, count), radius, cast(u32) color);
+        }
+    }
+    circle :: (center: Vector2, radius: float, color: C.HexColor, user_context: *void) #c_call {
+        b := cast(*Bound) user_context;
+        push_context b.caller.* {
+            b.d.circle(b.user, .{ center, radius }, cast(u32) color);
+        }
+    }
+    solid_circle :: (transform: C.Transform, center: Vector2, radius: float, color: C.HexColor, user_context: *void) #c_call {
+        b := cast(*Bound) user_context;
+        push_context b.caller.* {
+            b.d.solid_circle(b.user, from_c(transform), .{ center, radius }, cast(u32) color);
+        }
+    }
+    solid_capsule :: (p1: Vector2, p2: Vector2, radius: float, color: C.HexColor, user_context: *void) #c_call {
+        b := cast(*Bound) user_context;
+        push_context b.caller.* {
+            b.d.solid_capsule(b.user, .{ p1, p2, radius }, cast(u32) color);
+        }
+    }
+    segment :: (p1: Vector2, p2: Vector2, color: C.HexColor, user_context: *void) #c_call {
+        b := cast(*Bound) user_context;
+        push_context b.caller.* {
+            b.d.segment(b.user, .{ p1, p2 }, cast(u32) color);
+        }
+    }
+    transform :: (transform: C.Transform, user_context: *void) #c_call {
+        b := cast(*Bound) user_context;
+        push_context b.caller.* {
+            b.d.transform(b.user, from_c(transform));
+        }
+    }
+    point :: (p: Vector2, size: float, color: C.HexColor, user_context: *void) #c_call {
+        b := cast(*Bound) user_context;
+        push_context b.caller.* {
+            b.d.point(b.user, p, size, cast(u32) color);
+        }
+    }
+    text :: (p: Vector2, s: *u8, color: C.HexColor, user_context: *void) #c_call {
+        b := cast(*Bound) user_context;
+        push_context b.caller.* {
+            b.d.text(b.user, p, to_string(s), cast(u32) color);
+        }
+    }
+    bounds :: (aabb: C.AABB, color: C.HexColor, user_context: *void) #c_call {
+        b := cast(*Bound) user_context;
+        push_context b.caller.* {
+            b.d.bounds(b.user, from_c(aabb), cast(u32) color);
+        }
+    }
+    bound := Bound.{ drawer, user, *context };
+    c := C.DefaultDebugDraw();
+    if drawer.polygon c.DrawPolygonFcn = polygon;
+    if drawer.solid_polygon c.DrawSolidPolygonFcn = solid_polygon;
+    if drawer.circle c.DrawCircleFcn = circle;
+    if drawer.solid_circle c.DrawSolidCircleFcn = solid_circle;
+    if drawer.solid_capsule c.DrawSolidCapsuleFcn = solid_capsule;
+    if drawer.segment c.DrawLineFcn = segment;
+    if drawer.transform c.DrawTransformFcn = transform;
+    if drawer.point c.DrawPointFcn = point;
+    if drawer.text c.DrawStringFcn = text;
+    if drawer.bounds c.DrawBoundsFcn = bounds;
+    c.drawingBounds = to_c(options.drawing_bounds);
+    c.forceScale = options.force_scale;
+    c.jointScale = options.joint_scale;
+    c.drawShapes = options.shapes;
+    c.drawJoints = options.joints;
+    c.drawJointExtras = options.joint_extras;
+    c.drawBounds = options.bounds;
+    c.drawMass = options.mass;
+    c.drawBodyNames = options.body_names;
+    c.drawContacts = options.contacts;
+    c.drawAnchorA = options.anchor_a;
+    c.drawContactNormals = options.contact_normals;
+    c.drawContactForces = options.contact_forces;
+    c.drawFrictionForces = options.friction_forces;
+    c.drawContactFeatures = options.contact_features;
+    c.drawChainNormals = options.chain_normals;
+    c.drawGraphColors = options.graph_colors;
+    c.drawIslands = options.islands;
+    c._context = *bound;
+    C.World_Draw(to_c(world), *c);
+}
+
 // ---- World callbacks ------------------------------------------------------------------------------------------------
 
 // Calls `callback` with `user` for each contact of shapes with `enable_pre_solve_events`, after Box2D updates the
@@ -2081,6 +2626,13 @@ make_proxy :: (points: [] Vector2, radius := 0.0) -> B2_Shape_Proxy, error: stri
     return from_c(C.MakeProxy(points.data, cast(s32) points.count, radius)), "";
 } @UseResult
 
+// A shape proxy made from 1 to 8 points in a frame of their own, placed at `position` and turned by `rotation`.
+make_proxy :: (points: [] Vector2, radius: float, position: Vector2, rotation := B2_Rot.{}) -> B2_Shape_Proxy, error: string {
+    if points.count < 1 || points.count > 8 return .{}, tprint("box2d.make_proxy: % points; a proxy needs 1 to 8", points.count);
+    if !(radius >= 0) return .{}, tprint("box2d.make_proxy: the radius % is negative", radius);
+    return from_c(C.MakeOffsetProxy(points.data, cast(s32) points.count, radius, position, to_c(rotation))), "";
+} @UseResult
+
 // The mass of a circle of this density, with its center and its inertia about that center.
 compute_mass :: (circle: B2_Circle, density: float) -> B2_Mass_Data {
     return from_c(C.ComputeCircleMass(cast(*C.Circle) *circle, density));
@@ -2126,6 +2678,36 @@ cast_ray :: (polygon: B2_Polygon, origin: Vector2, translation: Vector2) -> B2_C
 cast_ray :: (segment: B2_Segment, origin: Vector2, translation: Vector2, one_sided := false) -> B2_Cast_Output {
     input := C.RayCastInput.{ origin, translation, 1 };
     return from_c(C.CastRaySegment(cast(*C.Segment) *segment, *input, one_sided));
+} @UseResult
+
+// Casts `proxy` along `translation` at a circle, both in the circle's frame. With `can_encroach`, a proxy with a radius
+// that starts touching may move a little closer. A proxy that starts overlapping hits at fraction 0.
+cast_shape :: (circle: B2_Circle, proxy: B2_Shape_Proxy, translation: Vector2, can_encroach := false) -> B2_Cast_Output {
+    input := C.ShapeCastInput.{ (cast(*C.ShapeProxy) *proxy).*, translation, 1, can_encroach };
+    return from_c(C.CastShapeCircle(cast(*C.Circle) *circle, *input));
+} @UseResult
+// Casts `proxy` at a capsule.
+cast_shape :: (capsule: B2_Capsule, proxy: B2_Shape_Proxy, translation: Vector2, can_encroach := false) -> B2_Cast_Output {
+    input := C.ShapeCastInput.{ (cast(*C.ShapeProxy) *proxy).*, translation, 1, can_encroach };
+    return from_c(C.CastShapeCapsule(cast(*C.Capsule) *capsule, *input));
+} @UseResult
+// Casts `proxy` at a segment.
+cast_shape :: (segment: B2_Segment, proxy: B2_Shape_Proxy, translation: Vector2, can_encroach := false) -> B2_Cast_Output {
+    input := C.ShapeCastInput.{ (cast(*C.ShapeProxy) *proxy).*, translation, 1, can_encroach };
+    return from_c(C.CastShapeSegment(cast(*C.Segment) *segment, *input));
+} @UseResult
+// Casts `proxy` at a polygon.
+//
+// ```jai
+// #import "Math";
+// box := make_box(1, 1); // its right face at x = 1
+// ball, _ := make_proxy(.[Vector2.{ 5, 0 }], radius = 0.5);
+// out := cast_shape(box, ball, .{ -10, 0 });
+// assert(out.hit && abs(out.fraction - 0.35) < 0.001); // 3.5 m of the 10
+// ```
+cast_shape :: (polygon: B2_Polygon, proxy: B2_Shape_Proxy, translation: Vector2, can_encroach := false) -> B2_Cast_Output {
+    input := C.ShapeCastInput.{ (cast(*C.ShapeProxy) *proxy).*, translation, 1, can_encroach };
+    return from_c(C.CastShapePolygon(cast(*C.Polygon) *polygon, *input));
 } @UseResult
 
 #scope_module
@@ -2401,6 +2983,8 @@ from_c :: (x: C.RayResult) -> B2_Ray_Result #expand {
         B2_Contact_Begin_Event, C.ContactBeginTouchEvent, B2_Contact_End_Event, C.ContactEndTouchEvent,
         B2_Contact_Hit_Event, C.ContactHitEvent, B2_Sensor_Begin_Event, C.SensorBeginTouchEvent,
         B2_Sensor_End_Event, C.SensorEndTouchEvent, B2_Body_Move_Event, C.BodyMoveEvent, B2_Joint_Event, C.JointEvent,
+        B2_Mover_Joint_Def, C.MoverJointDef, B2_Pogo_Joint_Def, C.PogoJointDef, B2_Explosion_Def, C.ExplosionDef,
+        B2_Plane, C.Plane, B2_Plane_Result, C.PlaneResult, B2_Collision_Plane, C.CollisionPlane,
     ];
     for i: 0..pairs.count / 2 - 1 {
         if !same_layout(pairs[i * 2], pairs[i * 2 + 1]) {

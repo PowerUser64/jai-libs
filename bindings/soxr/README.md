@@ -53,11 +53,13 @@ Everything from `#import "soxr"`. The doc comments in [module.jai](module.jai) h
 | | |
 |---|---|
 | `resample(input, input_rate, output_rate, channels = 1, quality = .HIGH, phase = .LINEAR)` | One call: all the output, `[] T` of the input's type, and an error |
-| `open_resampler(input_rate, output_rate, channels = 1, options)`, `close(*r)` | A stream at a fixed ratio. `Soxr_Options` holds the quality, phase, `steep`, the input and output types, `gain` and `dither` |
+| `resample(channels: [] [] T, input_rate, output_rate, quality, phase)` | The same for planar audio, one slice per channel: `[] [] T` back, one allocation, freed with `array_free` |
+| `open_resampler(input_rate, output_rate, channels = 1, options)`, `close(*r)` | A stream at a fixed ratio. `Soxr_Options` holds the quality, phase, `steep`, the input and output types, `gain`, `dither` and `planar` |
 | `open_variable_resampler(max_io_ratio, channels = 1, options)` | A stream whose ratio can change while it runs |
 | `process(*r, input, output: [] O)` | As much as fits in a fixed buffer: the part written, and how much input was used. Allocates nothing |
 | `process(*r, input, *output: [..] O)` | All of the input, appending what comes out |
 | `flush(*r, output)` | The end of the stream: what soxr still holds, into a buffer (call until empty) or appended to an array |
+| `process(*r, input: [] [] I, output: [] [] O)`, `process(*r, input, output: [] [..] O)`, `flush(*r, output)` | The same for a resampler opened with `planar`: a slice per channel in, and a buffer or an array per channel out. The buffer forms return frame counts per channel |
 | `reset(*r)` | Ready for a new stream with the same settings |
 | `set_io_ratio(*r, io_ratio, glide_frames = 0)` | Variable rate only: input frames per output frame, at once or gliding over that many output frames |
 | `delay(r)`, `clips(r)`, `engine(r)` | Frames still held, samples clipped to fit an integer type, and the engine soxr chose |
@@ -68,7 +70,8 @@ Everything from `#import "soxr"`. The doc comments in [module.jai](module.jai) h
 
 Things worth knowing:
 
-- **Samples are interleaved**, in slices of `float32`, `float64`, `s32` or `s16`. Any other element type is a compile-time error. Counts are samples, so a stereo slice of 200 holds 100 frames, and a slice that doesn't divide into the channels is an error. soxr's split-channel (planar) layout isn't wrapped; reach it through the raw API.
+- **Samples are interleaved**, in slices of `float32`, `float64`, `s32` or `s16`. Any other element type is a compile-time error. Counts are samples, so a stereo slice of 200 holds 100 frames, and a slice that doesn't divide into the channels is an error.
+- **Or planar**: one slice per channel, all the same length, as soxr's split-channel layout. The one-shot `resample` takes `[] [] T`, so write `([] float32).[left, right]` for two arrays. A stream is planar when opened with `Soxr_Options.planar`, in and out, and its `process` and `flush` then take a slice of channels; giving one layout to a resampler of the other is an error. Counts are frames. Both layouts give the same samples, bit for bit. Up to 32 channels, the planar buffer forms allocate nothing; above, the list of channel pointers soxr takes goes in temporary storage.
 - **Types:** floats run from -1 to 1, integers at full scale. A resampler can convert between them, such as `s16` in and `float32` out. `resample` keeps the input's type.
 - **Lengths:** a whole stream gives `frames * output_rate / input_rate` frames, rounded to the nearest, aligned in time with the input under the default linear phase. Pieces of any size give exactly the same samples as one call.
 - **Errors** are an `error: string` returned last, empty on success, in temporary storage. Never free them. soxr's own messages come through as they are, after the procedure's name, such as `soxr.set_io_ratio: ...`. Rates that aren't positive and finite, channel counts below 1 and mismatched slice types are caught here before soxr sees them.
@@ -118,6 +121,7 @@ The FFT is soxr's bundled PFFFT for the SIMD engines and its own Ooura FFT for t
 The tests in `tests/` generate all their audio, and check against what's known independently of soxr:
 
 - **Signals** (`signal.jai`): a 1 kHz sine at 44.1 → 48 kHz, 48 → 44.1 kHz, 2x, 1/3 and 44.1 → 8 kHz, for four recipes and three sample types, fitted against the analytic sine at the new rate: frequency by zero crossings within 0.01 Hz, amplitude within the passband ripple, phase 0 (soxr compensates its linear-phase delay), and what's left over below -110 dB at 20 bits and -150 dB at 28 bits. A tone at 10 kHz into 16 kHz, above the new Nyquist frequency, must be suppressed by about 6 dB per bit of each recipe's precision, and `.QUICK` must suppress it far less than `.VERY_HIGH` (it doesn't suppress it at all). A tone at 97% of Nyquist must pass a steep `.HIGH` filter, whose passband soxr's source sets at about 99%, and be attenuated by a normal one. Minimum and intermediate phase must shift a sine where linear doesn't.
+- **Planar** (`planar.jai`): for each sample type, recipes and phases, 1 to 40 channels, one-shot, streamed in odd pieces through fixed buffers and by appending, and at a gliding variable rate, the planar output equals the interleaved output for the same input, sample for sample. A 1 kHz tone on the left and 3 kHz on the right, 44.1 → 48 kHz, each fit the analytic sine at the new rate: amplitude within the passband ripple, phase 0, residual below -110 dB, no crosstalk. Every layout, channel-count and length mismatch is an error.
 - **Streams** (`streaming.jai`): output lengths for many lengths, ratios and channel counts; pieces of odd sizes, in and out, giving exactly the one-shot samples for every sample type; `delay` matching what `flush` gives; `reset`; type scaling at full scale; clipping; gain; channels staying apart.
 - **Variable rate** (`variable_rate.jai`): a 1 kHz tone at ratios from 0.5 to 3.7 comes out at that many kHz, and a glide moves between the two.
 - **API** (`api.jai`): errors, a zero value, a second `close`, the enums against the header, and soxr's by-value structs, which checks the `unsigned long` fields on each platform.

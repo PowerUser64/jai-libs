@@ -1,7 +1,7 @@
 name: soxr
 on:
   push:
-    branches: [trunk, "ci/soxr"]
+    branches: [trunk, "ci/soxr", "ci/box2d-soxr"]
     paths: ["bindings/soxr/**", "tools/**", "build.jai", ".github/workflows/soxr.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
     paths: ["bindings/soxr/**", "tools/**", "build.jai", ".github/workflows/soxr.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
