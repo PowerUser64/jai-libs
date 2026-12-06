@@ -1,17 +1,16 @@
 // Run from the binding's folder:
-//   jaic examples/hello.jai -import_dir . -exe hello && ./hello
+//   jaic examples/hello.jai -import_dir . -exe examples/hello.bin && ./examples/hello.bin
 #import "Basic";
 #import "blake3";
 
 main :: () {
-    print("blake3 %\n", version());
+    print("blake3 %\n", blake3_version());
 
     // One call.
     print("hash:      %\n", to_hex(hash("hello world")));
 
-    // Streaming gives the same answer.
+    // Streaming gives the same answer. A zero Hasher is ready to use.
     h: Hasher;
-    init(*h);
     update(*h, "hello ");
     update(*h, "world");
     print("streaming: %\n", to_hex(finalize(*h)));
@@ -23,8 +22,8 @@ main :: () {
     print("64 bytes:  %\n", to_hex(view));
 
     // A message authentication code, checked in constant time.
-    key: Key;
-    for * key it.* = cast(u8) it_index;
+    key: Blake3_Key;
+    for *key it.* = cast(u8) it_index;
     tag := hash_keyed(key, "a message");
     print("mac ok:    %\n", equal(tag, hash_keyed(key, "a message")));
     print("forged:    %\n", equal(tag, hash_keyed(key, "another message")));

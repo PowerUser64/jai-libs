@@ -1,4 +1,4 @@
-// Regenerates blake3/c.jai from vendor/include/blake3.h. Maintainers only; consumers never run this:
+// Regenerates blake3/c/module.jai from vendor/include/blake3.h. Maintainers only; consumers never run this:
 //   jaic tools/generate.jai -interp
 // Needs a C compiler and llvm-nm on PATH, and a built blake3/lib/<host>/ (see tools/build_libs.jai).
 #import "Basic";
@@ -20,5 +20,5 @@ main :: () {
     array_add(*o.strip_prefixes, "blake3_");
     array_add(*o.strip_prefixes, "BLAKE3_");
     o.footer = "#scope_file\n#load \"link.jai\";\n";
-    if !generate_bindings(o, "blake3/c.jai") exit(1);
+    if !generate_bindings(o, "blake3/c/module.jai") exit(1);
 }
