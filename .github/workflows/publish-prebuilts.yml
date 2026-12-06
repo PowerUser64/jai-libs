@@ -40,9 +40,37 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           ffmpeg-tools: ${{ inputs.lib == 'ffmpeg' }}
+      # A compiler cache per library and platform, kept between publish runs, so rebuilding after a small change
+      # recompiles only what changed. Our own compile_c uses it through JAI_LIBS_CCACHE, and CMake-based builds through
+      # its launcher variables. Windows' MSVC builds don't use it.
+      - name: Install ccache
+        if: runner.os != 'Windows'
+        run: ${{ runner.os == 'Linux' && 'sudo apt-get install -y ccache' || 'brew install ccache' }}
+      - name: Restore the compiler cache
+        if: runner.os != 'Windows'
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-${{ inputs.lib }}-${{ matrix.os }}-${{ github.run_id }}
+          restore-keys: ccache-${{ inputs.lib }}-${{ matrix.os }}-
       - name: Build the archive
         working-directory: bindings/${{ inputs.lib }}
-        run: jaic tools/build_libs.jai -interp -- force
+        env:
+          JAI_LIBS_CCACHE: ${{ runner.os != 'Windows' && '1' || '' }}
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_MAXSIZE: 2G
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CMAKE_C_COMPILER_LAUNCHER: ${{ runner.os != 'Windows' && 'ccache' || '' }}
+          CMAKE_CXX_COMPILER_LAUNCHER: ${{ runner.os != 'Windows' && 'ccache' || '' }}
+        run: |
+          jaic tools/build_libs.jai -interp -- force
+          ${{ runner.os != 'Windows' && 'ccache --show-stats || true' || '' }}
+      - name: Save the compiler cache
+        if: ${{ always() && runner.os != 'Windows' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-${{ inputs.lib }}-${{ matrix.os }}-${{ github.run_id }}
       - name: Show which glibc symbols the archive needs
         if: runner.os == 'Linux'
         run: |

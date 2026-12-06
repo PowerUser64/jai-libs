@@ -1,0 +1,5 @@
+# Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
+archive = "sherpa-onnx"
+run = ["hello"]
+compile = ["keywords", "speaker_id", "streaming", "transcribe_file", "tts", "vad"]
+windows_needs = ["onnxruntime"]   # on Windows its programs link onnxruntime's ONNX Runtime

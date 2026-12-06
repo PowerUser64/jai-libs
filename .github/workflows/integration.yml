@@ -3,7 +3,7 @@ name: integration
 on:
   push:
     branches: [trunk]
-    paths: ["build.jai", "tests/**", "tools/**", ".github/workflows/integration.yml", ".github/actions/**"]
+    paths: ["build.jai", "*/*/jai-libs.toml", "tests/**", "tools/**", ".github/workflows/integration.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

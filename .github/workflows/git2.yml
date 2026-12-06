@@ -2,9 +2,9 @@ name: git2
 on:
   push:
     branches: [trunk, "ci/git2", "ci/git2-apis"]
-    paths: ["bindings/git2/**", "tools/**", "build.jai", ".github/workflows/git2.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/git2/**", "tools/**", ".github/workflows/git2.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/git2/**", "tools/**", "build.jai", ".github/workflows/git2.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/git2/**", "tools/**", ".github/workflows/git2.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

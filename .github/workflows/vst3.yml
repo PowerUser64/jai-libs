@@ -5,9 +5,9 @@ name: vst3
 on:
   push:
     branches: [trunk, "ci/vst3"]
-    paths: ["bindings/vst3/**", "build.jai", ".github/workflows/vst3.yml", ".github/actions/**"]
+    paths: ["bindings/vst3/**", ".github/workflows/vst3.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/vst3/**", "build.jai", ".github/workflows/vst3.yml", ".github/actions/**"]
+    paths: ["bindings/vst3/**", ".github/workflows/vst3.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

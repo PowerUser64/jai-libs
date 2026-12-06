@@ -1,0 +1,3 @@
+# Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
+run = []
+compile = ["gain/build", "faust_lowpass/build", "synth/build"]

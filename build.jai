@@ -20,48 +20,93 @@
 #import "File_Utilities";
 #import "Process";
 #import "String";
+#import "Sort";
 
 Binding :: struct {
-    name: string;
-    folder: string;      // relative to the repo root: bindings/<name>, ports/<name> for a library rewritten in Jai, or libs/<name> for one written in Jai
-    archive: string;     // file base name: lib<archive>.a, or <archive>.lib on Windows. Empty for pure Jai: nothing to provide
-    run: [] string;      // examples that run with no arguments, needing no downloads
-    compile: [] string;  // examples that only compile here, since they need a model or an input file
+    name: string;          // the folder's name
+    folder: string;        // relative to the repo root: bindings/<name>, ports/<name> for a library rewritten in Jai, or libs/<name> for one written in Jai
+    archive: string;       // file base name: lib<archive>.a, or <archive>.lib on Windows. Empty for pure Jai: nothing to provide
+    run: [] string;        // examples that run with no arguments, needing no downloads
+    compile: [] string;    // examples that only compile here, since they need a model or an input file
+    windows_needs: [] string;  // other libraries whose archives this one's programs also link on Windows
 }
 
-BINDINGS :: Binding.[
-    .{"blake3", "bindings/blake3", "blake3", .["hello"], .[]},
-    .{"sqlite", "bindings/sqlite", "sqlite3", .["hello", "notes", "orm", "vectors"], .["orm_tracker/main"]},
-    .{"ffmpeg", "bindings/ffmpeg", "ffmpeg", .["hello", "generate"], .["decode_raw", "probe", "transcode"]},
-    .{"sherpa-onnx", "bindings/sherpa-onnx", "sherpa-onnx", .["hello"], .["keywords", "speaker_id", "streaming", "transcribe_file", "tts", "vad"]},
-    .{"llvm-faust", "bindings/llvm-faust", "llvm-faust", .["hello", "loop", "emit_object"], .[]},
-    .{"faust", "bindings/faust", "faust", .["hello", "params", "sine_wav"], .[]},
-    .{"soloud", "bindings/soloud", "soloud", .["hello", "render_to_wav"], .["play_tone"]},
-    .{"chromaprint", "bindings/chromaprint", "chromaprint", .["hello"], .["compare"]},
-    .{"soxr", "bindings/soxr", "soxr", .["hello", "realtime"], .[]},
-    .{"ebur128", "bindings/ebur128", "ebur128", .["hello", "normalize"], .[]},
-    .{"zstd", "bindings/zstd", "zstd", .["hello", "streaming", "dictionary"], .[]},
-    .{"box2d", "bindings/box2d", "box2d", .["hello", "queries"], .[]},
-    .{"tree-sitter", "bindings/tree-sitter", "tree-sitter", .["hello", "incremental", "queries"], .[]},
-    .{"sodium", "bindings/sodium", "sodium", .["hello", "encrypt_file", "public_key"], .[]},
-    .{"taglib", "bindings/taglib", "taglib", .["hello"], .["show_tags"]},
-    .{"git2", "bindings/git2", "git2", .["hello", "history", "sync", "workflows"], .["clone_https"]},
-    .{"onnxruntime", "bindings/onnxruntime", "onnxruntime", .["hello"], .["inspect"]},
-    // Types and Jai code only: there is no archive.
-    .{"vst3", "bindings/vst3", "", .["hello"], .[]},
-    .{"vst2", "bindings/vst2", "", .["hello"], .[]},
-    .{"clap", "bindings/clap", "", .["hello"], .[]},
-    .{"audio-unit", "bindings/audio-unit", "", .["hello"], .[]},
-    // In libs/, pure Jai: a plugin's example is its build script, which compiles the plugin.
-    .{"audio-plugin", "libs/audio-plugin", "", .[], .["gain/build", "faust_lowpass/build", "synth/build"]},
-    .{"dsp", "libs/dsp", "", .["hello"], .[]},
-    // GPL, so it stays out of the combined test and demo: importing it would put those programs under the GPL too.
-    .{"staffpad-timestretch", "ports/staffpad-timestretch", "", .["hello", "streaming"], .["stretch_wav"]},
-];
+// Every library, found by its jai-libs.toml: bindings/, then libs/, then ports/, each in name order. Adding a library
+// means adding its folder; nothing here changes, so other libraries' workflows aren't restarted. The file holds:
+//
+//     archive = "blake3"                  # optional: the archive's base name; leave it out for pure Jai
+//     run = ["hello"]                     # examples run with no arguments
+//     compile = ["transcode"]             # examples that only compile here
+//     windows_needs = ["onnxruntime"]     # optional
+//
+// one key per line, each value a quoted string or a list of them, `#` starting a comment. Ports are never on the
+// combined programs' import path: a GPL port must stay out of them.
+BINDINGS: [..] Binding;
 
-// On Windows, sherpa-onnx's programs also link onnxruntime's archive, so providing one provides the other.
-Windows_Need :: struct { binding: string; needs: string; }
-WINDOWS_NEEDS :: Windows_Need.[.{"sherpa-onnx", "onnxruntime"}];
+MANIFEST :: "jai-libs.toml";
+
+find_libraries :: () {
+    for kind: string.["bindings", "libs", "ports"] {
+        folders: [..] string;
+        visit_files(kind, false, *folders, (info: *File_Visit_Info, folders: *[..] string) {
+            if info.is_directory array_add(folders, copy_string(info.short_name));
+        }, visit_files = false, visit_directories = true);
+        quick_sort(folders, compare_strings);
+        for folders {
+            folder := tprint("%/%", kind, it);
+            text, ok := read_entire_file(tprint("%/%", folder, MANIFEST), log_errors = false);
+            if !ok continue;
+            b, error := parse_manifest(text);
+            if error { print("%/%: %\n", folder, MANIFEST, error); exit(2); }
+            b.name = it;
+            b.folder = folder;
+            array_add(*BINDINGS, b);
+        }
+    }
+}
+
+parse_manifest :: (text: string) -> Binding, error: string {
+    b: Binding;
+    for line_raw: split(text, "\n") {
+        line := trim(line_raw);
+        if !line || line[0] == #char "#" continue;
+        found, key, value := split_from_left(line, #char "=");
+        if !found return b, tprint("expected key = value, got: %", line);
+        key = trim(key);
+        value = trim(value);
+        hash := find_index_from_left(value, " #");
+        if hash >= 0 value = trim(slice(value, 0, hash));
+        strings: [..] string;
+        if value && value[0] == #char "[" {
+            if value[value.count - 1] != #char "]" return b, tprint("unterminated list for %", key);
+            inner := trim(slice(value, 1, value.count - 2));
+            if inner for part: split(inner, ",") {
+                item, error := unquote(trim(part));
+                if error return b, tprint("%: %", key, error);
+                array_add(*strings, item);
+            }
+        } else {
+            item, error := unquote(value);
+            if error return b, tprint("%: %", key, error);
+            array_add(*strings, item);
+        }
+        if key == {
+            case "archive";
+                if strings.count != 1 return b, "archive takes one string";
+                b.archive = strings[0];
+            case "run";           b.run = strings;
+            case "compile";       b.compile = strings;
+            case "windows_needs"; b.windows_needs = strings;
+            case; return b, tprint("unknown key %", key);
+        }
+    }
+    return b, "";
+}
+
+unquote :: (s: string) -> string, error: string {
+    if s.count < 2 || s[0] != #char "\"" || s[s.count - 1] != #char "\"" return "", tprint("expected a quoted string, got %", s);
+    return copy_string(slice(s, 1, s.count - 2)), "";
+}
 
 #if OS == .LINUX && CPU == .X64        HOST :: "linux-x64";
 else #if OS == .LINUX && CPU == .ARM64 HOST :: "linux-arm64";
@@ -112,7 +157,7 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
         passed += 1;
         return true;
     }
-    #if OS == .WINDOWS for need: WINDOWS_NEEDS if need.binding == b.name for BINDINGS if it.name == need.needs {
+    #if OS == .WINDOWS for need: b.windows_needs for BINDINGS if it.name == need {
         if !provide_archive(it, false, prebuilt_only) return false;
     }
     if force return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder);
@@ -171,6 +216,7 @@ build_and_run_combined :: (label: string, source: string, exe: string, show_outp
 main :: () {
     set_working_directory(#filepath);
     root = get_working_directory();
+    find_libraries();
 
     command := "all";
     force := false;
@@ -185,7 +231,7 @@ main :: () {
         for BINDINGS if it.name == arg { array_add(*chosen, it); found = true; }
         if found continue;
         if array_find(string.["list", "libs", "test", "examples", "integration", "demo", "all"], arg) command = arg;
-        else { print("unknown command or binding: %. See the top of build.jai.\n", arg); exit(2); }
+        else { print("unknown command or library: %. Libraries are the folders with a jai-libs.toml; see the top of build.jai.\n", arg); exit(2); }
     }
     if !chosen.count for BINDINGS array_add(*chosen, it);
 
