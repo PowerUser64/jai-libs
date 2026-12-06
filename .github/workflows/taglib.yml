@@ -1,10 +1,10 @@
 name: taglib
 on:
   push:
-    branches: [trunk, "ci/taglib"]
-    paths: ["bindings/taglib/**", "tools/**", ".github/workflows/taglib.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    branches: [trunk, "ci/testkit", "ci/taglib"]
+    paths: ["bindings/taglib/**", "libs/testkit/**", "tools/**", ".github/workflows/taglib.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/taglib/**", "tools/**", ".github/workflows/taglib.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/taglib/**", "libs/testkit/**", "tools/**", ".github/workflows/taglib.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
