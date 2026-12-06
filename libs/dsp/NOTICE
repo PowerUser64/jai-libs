@@ -1,5 +1,31 @@
 dsp is MIT licensed (see the repository's LICENSE). Algorithms and references it is based on, with their licenses:
 
+Filters (filter_design.jai, filter.jai, smooth.jai, tools/oracle/filters.py):
+- SciPy (BSD-3-Clause, Copyright (c) 2001-2002 Enthought, Inc. and 2003 onwards SciPy Developers): the IIR design
+  route of scipy.signal (buttap, cheb1ap, cheb2ap, besselap with Campos and Calderon's starting points and Aberth's
+  method, lp2lp/lp2hp/lp2bp/lp2bs_zpk, bilinear_zpk, zpk2sos with 'nearest' pairing), firwin, kaiserord,
+  kaiser_beta, lfilter_zi, sosfilt_zi and filtfilt's padding, re-implemented in Jai from SciPy's source. SciPy also
+  generates the golden test data.
+- Robert Bristow-Johnson, "Cookbook formulae for audio EQ biquad filter coefficients" (the Audio EQ Cookbook): the
+  RBJ designs.
+- Vadim Zavalishin, "The Art of VA Filter Design", and Andrew Simper, "Solving the continuous SVF equations using
+  trapezoidal integration and equivalent currents" (Cytomic technical paper): the trapezoidal state-variable and
+  one-pole filters, written from the papers' equations.
+- ITU-R BS.1770: the K-weighting coefficients the tests check against; the analog parameters that reproduce them at
+  any rate are the published constants libebur128 (MIT) uses.
+- Dekker (1971) and Knuth: double-double arithmetic for polishing Bessel polynomial roots.
+- PolyBLEP: V. Välimäki and A. Huovilainen, "Antialiasing oscillators in subtractive synthesis", IEEE Signal
+  Processing Magazine, 2007. PolyBLAMP: F. Esqueda, V. Välimäki and S. Bilbao, "Rounding corners with BLAMP", DAFx
+  2016. Written from the papers' definitions (oscillator.jai).
+- SplitMix64: G. Steele, D. Lea and C. Flood, "Fast splittable pseudorandom number generators", OOPSLA 2014; the
+  constants as in S. Vigna's public-domain splitmix64.c (noise.jai, convert.jai).
+- Pink noise filter coefficients: Paul Kellett's "refined" filter, posted to the music-dsp mailing list, 1999
+  (noise.jai). Only the published numbers are used.
+- Allpass fractional delay arranged as STK's DelayA (P. Cook and G. Scavone, The Synthesis ToolKit, MIT-like
+  license); Lagrange interpolation per T. Laakso, V. Välimäki, M. Karjalainen and U. Laine, "Splitting the unit
+  delay", IEEE Signal Processing Magazine, 1996 (delay.jai). No STK code is copied.
+- float_mode.jai and the decibel helpers moved here from libs/audio-plugin (this repository, MIT).
+
 FFTs, spectra and features (complex.jai, fft.jai, window.jai, hilbert.jai, convolve.jai, correlate.jai, spectral.jai,
 features.jai), written from the published algorithms, with no code copied:
 - The mixed-radix FFT is the Stockham autosort form of Cooley and Tukey's algorithm (J. W. Cooley, J. W. Tukey, 1965;

@@ -33,7 +33,7 @@ free_frames :: (frames: *Dsp_Frames) {
 
 // How a centred STFT pads the signal's ends by n_fft / 2: `ZEROS` (librosa's default, `pad_mode="constant"`) or
 // `REFLECT` (mirrored about the end samples, as `torch.stft` and Whisper do).
-Dsp_Padding :: enum u8 {
+Dsp_Stft_Padding :: enum u8 {
     ZEROS;
     REFLECT;
 }
@@ -46,7 +46,7 @@ Stft_Options :: struct {
     window := Dsp_Window.HANN; // periodic
     kaiser_beta: float64 = 8.6;
     center := true; // pad by n_fft / 2 at each end, so frame t is centred on sample t hop
-    padding := Dsp_Padding.ZEROS;
+    padding := Dsp_Stft_Padding.ZEROS;
 }
 
 // One-frame STFT state for streaming: a real FFT plan, the window and scratch. Make it with [init], release it with
@@ -334,7 +334,7 @@ stft_window :: ($T: Type, options: Stft_Options) -> [] T {
 }
 
 // Sample i of `x`, or of its padding beyond the ends.
-padded_sample :: inline (x: [] $T, i: int, padding: Dsp_Padding) -> T {
+padded_sample :: inline (x: [] $T, i: int, padding: Dsp_Stft_Padding) -> T {
     if i >= 0 && i < x.count return x[i];
     if padding == .ZEROS || x.count == 1 return 0;
     // Reflection about the end samples, without repeating them, as numpy.pad(mode="reflect"); it repeats for pads

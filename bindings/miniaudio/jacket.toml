@@ -1,0 +1,6 @@
+[project]
+entry = "examples/list_devices.jai"
+import-path = [".."]
+
+[test]
+paths = ["."]

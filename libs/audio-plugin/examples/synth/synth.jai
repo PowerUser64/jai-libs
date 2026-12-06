@@ -1,9 +1,10 @@
-// A small polyphonic synthesizer: up to 16 voices of sine or saw, each with a linear attack and release, the oldest
-// voice taken when a note needs one and none is free. Notes come as note events or MIDI, at their own samples.
+// A small polyphonic synthesizer: up to 16 voices of sine or band-limited (PolyBLEP) saw, from dsp, each with a linear
+// attack and release, the oldest voice taken when a note needs one and none is free. Notes come as note events or MIDI, at their own samples.
 #import "Basic";
 #import "Math";
 #import "audio-plugin";
 #import "audio-plugin/gui";
+#import "dsp";
 
 Waveform :: enum s32 { SINE; SAW; }
 
@@ -94,10 +95,8 @@ Synth :: struct {
                 } else if v.level < 1 {
                     v.level = min(cast(float64) 1, v.level + attack_step);
                 }
-                wave := ifx waveform == .SINE then sin(TAU64 * v.phase) else 2 * v.phase - 1;
-                sum += wave * v.level * v.note.velocity;
-                v.phase += v.increment;
-                if v.phase >= 1 v.phase -= 1;
+                set_waveform(*v.osc, ifx waveform == .SINE then Dsp_Waveform.SINE else .SAW);
+                sum += tick(*v.osc) * v.level * v.note.velocity;
             }
             out := cast(float) (sum * amplitude);
             for c: 0..block.outputs.count - 1 block.outputs[c][i] = out;
@@ -111,8 +110,7 @@ Voice :: struct {
     active: bool;
     releasing: bool;
     note: Note;
-    phase: float64;          // 0 to 1
-    increment: float64;      // of phase per sample
+    osc: Poly_Blep_Oscillator(float64);
     level: float64;          // the envelope, 0 to 1
     release_step: float64;
     order: s64;              // when it started
@@ -141,7 +139,8 @@ note_on :: (using s: *Synth, n: Note) {
         end_voice(s, v);
     }
     started += 1;
-    v.* = .{active = true, note = n, increment = key_frequency(n.key) / sample_rate, order = started};
+    v.* = .{active = true, note = n, order = started};
+    init(*v.osc, sample_rate, key_frequency(n.key));
     if attack_ms <= 0 v.level = 1;
 }
 

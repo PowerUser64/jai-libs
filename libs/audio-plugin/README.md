@@ -50,7 +50,7 @@ jacket test
 `libs/audio-plugin` needs `bindings/clap` and `bindings/vst3` beside it, in the same jai-libs layout: `build_plugin` adds both `libs/` and `bindings/` to the plugin's import path itself. So:
 
 1. Clone jai-libs and point your build script at it: `jaic build.jai -import_dir path/to/jai-libs/libs`.
-2. Or copy `libs/audio-plugin/`, `bindings/clap/` and `bindings/vst3/` into one folder and pass that folder, plus `import_dirs` in `Plugin_Build` if you move them apart. `Plugin_Build.link_args` passes more linker arguments, as `-link_arg` takes them.
+2. Or copy `libs/audio-plugin/`, `libs/dsp/` (its decibel helpers and floating-point mode come from there), `bindings/clap/` and `bindings/vst3/` into one folder and pass that folder, plus `import_dirs` in `Plugin_Build` if you move them apart. `Plugin_Build.link_args` passes more linker arguments, as `-link_arg` takes them.
 
 ## What you need
 
@@ -80,7 +80,7 @@ Fields with a `@Param` note are parameters. A float is continuous; an integer, b
 
 **Threads.** The adapter gives each host call a context of its own, with its own temporary storage. On the audio thread, `context.allocator` is an allocator that stops the plugin, printing what allocated, if `process` or `event` allocates, resizes or frees. Set `audio_allocation_policy` to `.REPORT` (print once, carry on), `.COUNT` or `.ALLOW` to change that; `.STOP` is the default so it's found while developing. Parameter values cross between threads as atomic 64-bit stores, so neither thread sees a torn value, and a value the main thread sets (a loaded state) reaches the struct at the start of the audio thread's next block.
 
-**Denormals.** Each audio-thread block runs with the CPU flushing denormals to zero (MXCSR FTZ and DAZ on x64, FPCR FZ on arm64, set through LLVM intrinsics in [float_mode.jai](float_mode.jai)), and the host's own mode is put back afterwards.
+**Denormals.** Each audio-thread block runs with the CPU flushing denormals to zero (MXCSR FTZ and DAZ on x64, FPCR FZ on arm64, set through LLVM intrinsics in [dsp's float_mode.jai](../dsp/float_mode.jai)), and the host's own mode is put back afterwards.
 
 **Limits now:** one plugin per library; one main audio port in and out, 32-bit floats, up to 32 channels; no resizable editor, latency that changes while active, transport, presets, note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see Jacket limits below).
 
@@ -359,6 +359,26 @@ Not done by us: we haven't opened these editors in any DAW. For each format, wit
 6. **HiDPI**: on a Retina Mac, or with display scaling at 200% on Windows or Linux, the editor should be sharp and the same size relative to the host's own controls. On Windows and Linux this needs the host to pass the scale (CLAP set_scale, VST3 setContentScaleFactor); a host that doesn't will show it at its 1x size.
 
 Report the host, its version, platform and scale, and what happened, especially anything that differs between formats.
+
+## Standalone
+
+`.STANDALONE` in `formats` (`export_plugin(Gain, .{formats = .[.CLAP, .VST3, .STANDALONE]})`) also makes the plugin a program of its own: `build_plugin` compiles the source a second time, as an executable, and writes `<name>` (`<name>.exe` on Windows) beside the plugin files. Its `main` is [standalone/module.jai](standalone/module.jai)'s, which runs the plugin on the computer's audio devices through [bindings/miniaudio](../../bindings/miniaudio/README.md) (WASAPI, Core Audio, PulseAudio, ALSA or JACK), with the same core every format uses: blocks split at events, the audio-thread allocator, flush-to-zero. `libs/audio-plugin` then needs `bindings/miniaudio` beside it, and the program links miniaudio's archive statically, so it needs nothing installed (on Linux, `ldd` shows only libc and libm; libX11 and the sound libraries are loaded at run time).
+
+```sh
+Gain --list                                    # backends and devices
+Gain                                           # the default devices, with the editor in a window
+Gain --input-file in.wav --output-file out.wav --set Gain=-6 --seconds 5 --no-gui
+Gain --state gain.state                        # loads it at start if it's there, saves it on exit
+Synth --midi-file song.mid --output 2          # notes from a file, to output device 2 of --list
+```
+
+- **Audio:** an effect gets a duplex device (input and output on one clock), an instrument or a plugin fed from `--input-file` a playback device, a plugin with no outputs a capture device; miniaudio converts to the plugin's channel counts and the device's rate. `--period` (default 256 frames) and `--periods` set the latency. `--backend null` plays into nothing on a timer, for machines with no sound card.
+- **Editor:** the plugin's editor (generic or its own) in a top-level window titled with its name: X11 on Linux, Win32, or AppKit with a Dock icon. Edits go to the core as a host's would. Closing the window exits; `--no-gui` runs without one, for `--seconds` or until stopped.
+- **State:** `--state PATH` loads the core's state bytes (state.jai's layout, the same as every format's) at start, then `--set NAME=VALUE` applies, and the state is saved there at a clean exit: the window closed or `--seconds` done. Stopping the program with Ctrl-C saves nothing.
+- **MIDI:** `--midi-file` plays a Standard MIDI File (format 0 or 1, following its tempo changes) into the plugin, each event at its own sample, notes as NOTE_ON and NOTE_OFF and the rest as MIDI. **Live MIDI input from a device isn't there yet:** it needs a separate native API on each platform (ALSA sequencer, CoreMIDI, WinMM), none of which miniaudio covers, and CI runners have no MIDI devices to test it with.
+- **Output file:** `--output-file` writes what the plugin produced, as 32-bit float WAV, through a ring buffer the main thread empties, so the audio thread never waits on the disk.
+
+**Checked** by [standalone/tests/standalone.jai](standalone/tests/standalone.jai), which builds [a gain](standalone/tests/gain/gain.jai) (CLAP and standalone from one source) and [an instrument whose output is the key held](standalone/tests/keys/keys.jai), then runs them as programs on the null device: a stereo ramp from a 16-bit WAV comes out at 10^(-6.0206/20) of itself within 1e-6, from the very first frame, then silence once the file ends; the saved state is the documented bytes, loads in a second run and gives the same output; with no state and no `--set`, the output is the input exactly; a MIDI file's notes land on frames 24000, 48000, 96000 and 144000 (480 ticks at 120 bpm, then at 60 bpm) exactly; the editor opens in a window (Xvfb on Linux); bad states, options, parameter names, values and files are refused with messages. Shifting the input or the MIDI events by a frame fails them. The workflow is [audio-plugin-standalone.yml](../../.github/workflows/audio-plugin-standalone.yml). Not checked anywhere, as CI has no sound card: real devices, the latency they reach, and dragging the editor's knobs in the standalone window by hand (the editor is the same one the format tests drag).
 
 ## License
 
