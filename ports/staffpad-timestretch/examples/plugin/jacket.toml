@@ -1,0 +1,8 @@
+# The pitch-shift plugin's tests, through libs/audio-plugin's test host. GPL-2.0-or-later, as the port.
+[project]
+entry = "pitch_shift.jai"
+import-path = ["../../..", "../../../../libs", "../../../../bindings"]
+
+[test]
+paths = ["."]
+timeout = 600

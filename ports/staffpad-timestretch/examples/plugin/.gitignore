@@ -1,0 +1,5 @@
+# Built plugins and their copies of the license terms
+PitchShift.*
+PitchShift-licenses/
+*.component
+.build/
