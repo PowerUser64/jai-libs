@@ -28,6 +28,7 @@ Plugin_Build :: struct {
     version := "1.0.0";                 // macOS CFBundleVersion
     optimized := true;                  // an optimized build; false for one easier to debug
     import_dirs: [] string;             // more folders to import modules from, relative to the build script
+    link_args: [] string;               // more linker arguments, as -link_arg takes them ("--gc-sections" is translated for each linker)
 }
 
 // Builds `b`, whose paths are relative to the folder of the build script calling this. Returns false, having
@@ -55,6 +56,12 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     array_add(*imports, libs, bindings);
     for b.import_dirs array_add(*imports, join_path(here, it));
     o.import_path = imports;
+    if b.link_args {
+        link: [..] string;
+        array_add(*link, ..o.additional_linker_arguments);
+        array_add(*link, ..b.link_args);
+        o.additional_linker_arguments = link;
+    }
     set_build_options(o, w);
 
     // Each format's export file leaves <format>.format here while compiling: see note_exported_format. The AU export

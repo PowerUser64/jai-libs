@@ -50,7 +50,11 @@ create_instance :: (class: *Plugin_Class) -> *Plugin_Instance {
     instance.class = class;
     instance.user = class.create();
     instance.values = NewArray(class.params.count, Param_Value,, heap());
-    for class.params publish(*instance.values[it_index], read_param(instance.user, it));
+    // A field's default is its initializer already; a run-time parameter's place starts at zero, so set them all.
+    for class.params {
+        write_param(instance.user, it, it.default_value);
+        publish(*instance.values[it_index], read_param(instance.user, it));
+    }
     instance.allocator_state.instance = instance;
     return instance;
 }

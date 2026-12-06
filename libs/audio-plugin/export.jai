@@ -28,7 +28,9 @@ Export_Options :: struct {
 //   events arrive too, after the field has its new value;
 // - `activate :: (plugin: *T, sample_rate: float64, max_frames: int)`, `deactivate :: (plugin: *T)`, on the main
 //   thread, to allocate and free what processing needs;
-// - `reset :: (plugin: *T)`, on the audio thread, to clear voices and delay lines.
+// - `reset :: (plugin: *T)`, on the audio thread, to clear voices and delay lines;
+// - `runtime_params :: () -> [] Param_Info`, parameters known only at run time, after the @Param ones (see
+//   join_runtime_params in params.jai).
 // Fields with `@Param` notes are its parameters (see params.jai), saved and loaded as its state (see state.jai).
 export_plugin :: ($T: Type, options: Export_Options = .{}) -> string {
     _ := collect_params(T);   // stops the build here, naming the field, if a @Param note is wrong
@@ -86,6 +88,12 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
     c: Plugin_Class;
     c.info = T.INFO;
     c.params = PARAMS;
+    #if #exists(T.runtime_params) {
+        // Known only now, at run time: see join_runtime_params in params.jai. The hook gets a context of its own.
+        extra: [] Param_Info;
+        with_main_context(#code { extra = T.runtime_params(); });
+        c.params = join_runtime_params(PARAMS, extra, size_of(T), T.INFO.name);
+    }
     c.create = () -> *void { return new_plugin_struct(T); };
     c.destroy = free_plugin_struct;
     c.process = (user: *void, block: *Process_Block) { T.process(cast(*T) user, block); };
