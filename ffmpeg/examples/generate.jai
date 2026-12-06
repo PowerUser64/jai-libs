@@ -5,11 +5,11 @@
 #load "sample.jai";
 
 main :: () {
-    set_ffmpeg_log_level(.ERROR);   // the library's default of INFO is chatty
+    set_ffmpeg_log_level(.ERROR); // the library's default of INFO is chatty
     args := get_command_line_arguments();
     path := ifx args.count > 1 then args[1] else "examples/generated.mp4";
     err := write_sample_clip(path);
-    if err.code {
+    if err.kind {
         print("%\n", err.message);
         exit(1);
     }

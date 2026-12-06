@@ -4,7 +4,7 @@ Bindings for [FFmpeg](https://ffmpeg.org) 9.1: open media files, iterate packets
 
 ## Quick start
 
-No build step on `linux-x64` or `linux-arm64`: the archive is in `ffmpeg/lib/`. The macOS and Windows archives aren't in the repo yet, so on those run `jaic tools/build_libs.jai -interp` first (see [Maintainers](#maintainers)) until the `publish-prebuilts` workflow has added them.
+No build step: the archives for all five targets are in `ffmpeg/lib/`.
 
 ```jai
 #import "Basic";
@@ -12,19 +12,18 @@ No build step on `linux-x64` or `linux-arm64`: the archive is in `ffmpeg/lib/`. 
 
 main :: () {
     media, err := open_media("movie.mp4");
-    if err.code { print("%\n", err.message); exit(1); }   // "opening movie.mp4: No such file or directory"
-    defer close_media(*media);
+    if err.kind { print("%\n", error_text(err)); exit(1); }   // "NOT_FOUND: opening movie.mp4: No such file or directory"
+    defer close(*media);
 
     for media.streams print("#%: % %\n", it.index, it.kind, it.codec_name);
     for frame: video_frames(*media) print("%x% at % s\n", frame.width, frame.height, frame_seconds(frame));
+    if media.last_error.kind print("%\n", error_text(media.last_error));
 }
 ```
 
 ```sh
 jaic main.jai -import_dir path/to/ffmpeg -exe main && ./main
 ```
-
-`-import_dir` names the folder that contains the `ffmpeg/` module, so this folder when you run it from a clone of this repo. You can instead copy the inner `ffmpeg/` module folder to `modules/` beside your program.
 
 Run the examples and tests from here. With no arguments, each example first generates a clip to work on.
 
@@ -36,6 +35,14 @@ jaic examples/decode_raw.jai -import_dir . -exe examples/decode_raw.bin && ./exa
 jaic examples/transcode.jai  -import_dir . -exe examples/transcode.bin  && ./examples/transcode.bin   # MP4 to FFV1 and FLAC, through a filter
 jacket test
 ```
+
+## Getting it into a project
+
+1. Copy `ffmpeg/` (the inner folder, holding `module.jai`) into `modules/` beside your program. It needs nothing else.
+2. Or point at it: `jaic main.jai -import_dir path/to/this/folder`.
+3. Or with Jacket: `jacket dep add <this repository> --name ffmpeg --module ffmpeg/ffmpeg`, then `jacket run`.
+
+`for` over the iterators needs a plain `#import "ffmpeg";`. With a named import, a local `using` of it works too.
 
 ## What you need
 
@@ -71,30 +78,56 @@ What that leaves out, and why:
 
 | Call | Purpose |
 |---|---|
-| `open_media(path)`, `open_media_memory(bytes)`, `close_media(*m)` | Open an input. `m.streams` has a typed `Stream_Info` per stream |
+| `open_media(path)`, `open_media_memory(bytes)`, `close(*m)` | Open an input. `m.streams` has a typed `Media_Stream_Info` per stream |
 | `for packet: packets(*m)` | Every packet, in file order |
 | `for frame: video_frames(*m)`, `audio_frames(*m)`, `frames(*m, stream)` | Decoded frames of one stream |
-| `for frame: decoded_frames(*m, packet)` | The frames of one packet; for decoding several streams in one pass |
-| `next_frame`, `read_packet`, `open_decoder`, `best_stream`, `seek_media`, `media_metadata` | The same without `for`, and the rest of input |
+| `for frame: decoded_frames(*m, packet)`, `drain_decoder(*m, stream)` | The frames of one packet, and what's left at the end; for decoding several streams in one pass |
+| `next_frame`, `read_packet`, `open_decoder`, `best_stream`, `seek`, `metadata` | The same without `for`, and the rest of input |
 | `video_plane(frame, i)`, `plane_row(plane, y)` | Pixel bytes of a video frame |
 | `audio_samples(frame, s16, channel)` | Samples of an audio frame as `[] T`, checked against its format |
-| `frame_seconds`, `to_seconds`, `frame_pixel_format`, `frame_sample_format` | Times and formats |
-| `alloc_video_frame`, `alloc_audio_frame`, `clone_frame`, `free_frame` | Frames of your own |
-| `make_scaler`, `scale_frame`, `close_scaler` | Convert size and pixel format, honoring the source's range and colorspace tags |
-| `make_resampler`, `resample_frame`, `close_resampler` | Convert rate, channels and sample format |
-| `make_filter_graph`, `for out: filtered_frames(*g, frame)`, `close_filter_graph` | One-in, one-out filters, written like `-vf` and `-af` |
+| `frame.pixel_format`, `frame.sample_format`, `frame_seconds`, `to_seconds`, `to_float64` | Formats, times and fractions |
+| `alloc_video_frame`, `alloc_audio_frame`, `clone_frame`, `make_writable`, `close(*frame)` | Frames of your own |
+| `make_scaler`, `scale_frame`, `close(*s)` | Convert size and pixel format, honoring the source's range and colorspace tags |
+| `make_resampler`, `resample_frame`, `flush_resampler`, `close(*r)` | Convert rate, channels and sample format |
+| `make_filter_graph`, `for out: filtered_frames(*g, frame)`, `drain_filter(*g)`, `close(*g)` | One-in, one-out filters, written like `-vf` and `-af` |
 | `create_media`, `add_video_stream`, `add_audio_stream`, `add_copy_stream` | Start an output |
-| `begin_writing`, `write_frame`, `write_packet`, `finish_writing`, `close_media_writer` | Write it. `write_frame` converts frames to fit the stream, and rechunks audio to the encoder's frame size |
-| `set_ffmpeg_log_level`, `set_ffmpeg_log_handler`, `reset_ffmpeg_log_handler` | Control logging, or receive log lines as strings |
-| `ffmpeg_version`, `ffmpeg_license`, `ffmpeg_configuration`, `has_decoder`, `has_encoder`, `decoder_names`, `encoder_names`, `muxer_names`, `demuxer_names` | What this build is |
+| `begin_writing`, `write_frame`, `write_packet`, `finish_writing`, `close(*w)` | Write it. `write_frame` converts frames to fit the stream, and rechunks audio to the encoder's frame size |
+| `set_ffmpeg_log_level`, `set_ffmpeg_log_handler`, `use_ffmpeg_context_logger`, `reset_ffmpeg_log_handler` | Control logging, or receive log lines |
+| `ffmpeg_version`, `ffmpeg_license`, `ffmpeg_configuration`, `ffmpeg_has_decoder`, `ffmpeg_has_encoder`, `ffmpeg_decoder_names`, `ffmpeg_encoder_names`, `ffmpeg_muxer_names`, `ffmpeg_demuxer_names` | What this build is |
 
-**Errors** are `Av_Error` values, returned last: `code` is 0 on success or a negative FFmpeg code to compare with `AVERROR_EOF`, `AVERROR_INVALIDDATA` and so on, and `message` is readable text from `av_strerror`, in temporary storage. Iterators can't return values, so a failure ends the loop and sets `m.last_error`.
+**Sizes** are plain `int`: a `w := 640` passes straight to a width. A size that isn't above zero, or doesn't fit FFmpeg's 32 bits, is an error.
 
-**C macros** are written by hand, with their C names: `AVERROR`, `AVUNERROR`, `FFERRTAG`, `MKTAG`, the `AVERROR_*` codes, `av_q2d`, `av_make_q`, `av_inv_q`, `av_cmp_q`, `av_err2str`, `AV_TIME_BASE_Q`, `AV_NOPTS_VALUE`, and the native-endian `AV_PIX_FMT_*` aliases. `AVERROR_EAGAIN` and `AVERROR_ENOSYS` have per-OS values, because errno does.
+**Errors** are `Ffmpeg_Error` values, returned last: `kind` is `.NONE` on success, or `.END_OF_FILE`, `.NOT_FOUND`, `.INVALID_DATA`, `.INVALID_ARGUMENT`, `.OUT_OF_MEMORY` or `.OTHER`. `code` is FFmpeg's own number, and `message` is readable text in temporary storage. `error_text(err)` gives one line. Errors never need freeing. Iterators can't return values, so a failure ends the loop and sets `m.last_error`, which `packets` and `frames` clear when they start. `decoded_frames` and `filtered_frames` run once per input inside a longer loop, so they leave it alone, and a failure stays until you look. A zero, failed or closed value gives `.INVALID_ARGUMENT`, or an empty result where the doc comment says so, and doesn't crash.
 
-**The raw C API** is available as `C`, under FFmpeg's own names: `C.avcodec_send_packet`, `C.AVCodecContext`. `AVFrame`, `AVPacket`, `AVRational`, `AVPixelFormat` and similar types are also exported directly.
+**Cleanup** is `close(*x)` for everything: it zeroes the value, and it's safe twice and on a zero or failed one, so `defer close(*x);` right after opening always works. Closing a borrowed frame only clears your copy.
 
-**Logging** goes to stderr at FFmpeg's default INFO level until you change it. A log handler can run on FFmpeg's worker threads with a fresh context.
+**Memory.** FFmpeg allocates its contexts, frames and packets with its own `av_malloc`, not `context.allocator`.
+
+| What | Comes from |
+|---|---|
+| `Media_File` and `Media_Writer` bookkeeping | `context.allocator` at the open, and freed there by `close`, whatever is current then. `,, temp` works if `close` comes before temporary storage is reset |
+| `Ffmpeg_Scaler`, `Ffmpeg_Resampler`, `Ffmpeg_Filter_Graph`, frames | FFmpeg's. No allocator is involved |
+| `ffmpeg_decoder_names` and the other lists | `context.allocator`, and `,, temp` works; the names in them are static |
+| A frame from an iterator, scaler, resampler or filter graph, and a packet from `packets` | Borrowed. Each doc comment says for how long. `clone_frame` keeps one |
+| `error.message`, `error_text` | Temporary |
+| `codec_name`, `container_name`, `pixel_format_name` | Static |
+| `metadata`, `language` | Borrowed from the `Media_File`, until `close` |
+
+**Frames and packets** are `Media_Frame` and `Media_Packet`: small values with `using raw` over FFmpeg's structs, so `frame.width` and `frame.pts` work, and `frame.pixel_format` is `frame.format` with its type. A zero value has a null `raw`, which `next_frame`, `read_packet` and the like give for "no more". Arguments are read-only in Jai, so to set a field on a frame passed in, write `frame.raw.pts = 1;`.
+
+**The raw C API** is out of plain imports, so another binding's `C` can't get in the way. To reach it, write `C :: #import "ffmpeg/c";` under FFmpeg's own names: `C.avcodec_send_packet`, `C.AVCodecContext`, and the hand-written macros `C.AVERROR_EOF`, `C.av_q2d`, `C.AV_PIX_FMT_RGB32`. It's the same module this one uses, so `frame.raw`, `packet.raw`, `media.format`, `stream.encoder` and `to_ffmpeg_error(code)` all connect straight to it. A few fields, such as `frame.color_range`, keep FFmpeg's C enums, because they come through `using`.
+
+**Logging** goes to stderr at FFmpeg's default INFO level until you change it. `use_ffmpeg_context_logger()` sends it to `context.logger`, captured at that call. `set_ffmpeg_log_handler` sends it to a procedure instead. Either can run on FFmpeg's worker threads, with a fresh context that has its own temporary storage. All of these are process-wide.
+
+## Using it at compile time
+
+Compile-time code can call FFmpeg if a shared build sits beside the archive. At 13 MB it isn't committed, so it's opt-in, on Linux only, and the file is git-ignored:
+
+```sh
+jaic tools/make_shared.jai -interp    # needs cc; writes ffmpeg/lib/<host>/libffmpeg.so
+```
+
+With it in place, `#run ffmpeg_version()` and `#run` scaling work, and the final program still links the static archive, with no shared library at run time. Without it, `#run` gives a clear error, and can't silently load a system `libffmpeg`, which may be another version. It has been run on linux-x64 only. C can't yet call back into `#run` code, so `open_media_memory` and log handlers don't work there, and `tests/compile_time.jai` only exists as a test when the file is there.
 
 ## Maintainers
 
@@ -109,12 +142,12 @@ Only needed when upgrading FFmpeg, or for platforms without an archive. `tools/b
 ```sh
 jaic tools/build_libs.jai -interp              # fetch pinned source, build ffmpeg/lib/<host>/, refresh vendor/ on linux-x64
 jaic tools/build_libs.jai -interp -- force     # rebuild; add jobs=10 for make -j10
-jaic tools/generate.jai -interp                # regenerate ffmpeg/c.jai from vendor/include; also needs llvm-nm
+jaic tools/generate.jai -interp                # regenerate ffmpeg/c/module.jai from vendor/include; also needs llvm-nm
 ```
 
 The committed Linux archives are built with `-- zig` and `-- zig-arm64`, which use `zig cc` for a glibc 2.28 floor. That's a convenience only: everything also builds with plain `cc`, which is what the workflow does.
 
-`.github/workflows/ffmpeg.yml` installs those tools and tests on all five platforms. `ffmpeg/c_extra.jai` holds the few hand-written declarations, chiefly the `va_list` functions that the generator omits. C `long` appears once in the public headers, in `AVIOContext`, and changes its layout on Windows: `generate.jai` patches that and adds checks.
+`.github/workflows/ffmpeg.yml` installs those tools and tests on all five platforms. `ffmpeg/c/c_extra.jai` holds the few hand-written declarations: the function-like macros, `ptrdiff_t`, and the `va_list` functions that the generator omits. C `long` appears once in the public headers, in `AVIOContext`, and changes its layout on Windows: `generate.jai` patches that and adds checks.
 
 ## License
 

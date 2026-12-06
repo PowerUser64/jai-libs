@@ -1,29 +1,29 @@
 // Macros, errors, enums, logging and what the build contains. Values are from FFmpeg's headers and documentation.
 
 error_codes_match_c_macros :: (t: *Test) {
-    expect_equal(MKTAG(#char "a", #char "b", #char "c", #char "d"), 0x64636261);
-    expect_equal(AVERROR_EOF, -541478725);                   // -MKTAG('E','O','F',' ')
-    expect_equal(AVERROR_INVALIDDATA, -1094995529);
-    expect_equal(AVERROR_BUG, -558323010);
-    expect_equal(AVERROR_DECODER_NOT_FOUND, -1128613112);
-    expect_equal(AVERROR_EXPERIMENTAL, -733130664);
-    expect_equal(AVERROR(22), -22);
-    expect_equal(AVUNERROR(-22), 22);
+    expect_equal(C.MKTAG(#char "a", #char "b", #char "c", #char "d"), 0x64636261);
+    expect_equal(C.AVERROR_EOF, -541478725); // -C.MKTAG('E','O','F',' ')
+    expect_equal(C.AVERROR_INVALIDDATA, -1094995529);
+    expect_equal(C.AVERROR_BUG, -558323010);
+    expect_equal(C.AVERROR_DECODER_NOT_FOUND, -1128613112);
+    expect_equal(C.AVERROR_EXPERIMENTAL, -733130664);
+    expect_equal(C.AVERROR(22), -22);
+    expect_equal(C.AVUNERROR(-22), 22);
 } @test
 
 errors_have_readable_text :: (t: *Test) {
-    expect_equal(av_err2str(AVERROR_EOF), "End of file");
-    expect_equal(av_err2str(AVERROR_INVALIDDATA), "Invalid data found when processing input");
-    expect_equal(av_err2str(AVERROR_DECODER_NOT_FOUND), "Decoder not found");
-    expect_equal(av_err2str(AVERROR_EINVAL), "Invalid argument");
-    expect_equal(av_err2str(AVERROR_ENOENT), "No such file or directory");
+    expect_equal(C.av_err2str(C.AVERROR_EOF), "End of file");
+    expect_equal(C.av_err2str(C.AVERROR_INVALIDDATA), "Invalid data found when processing input");
+    expect_equal(C.av_err2str(C.AVERROR_DECODER_NOT_FOUND), "Decoder not found");
+    expect_equal(C.av_err2str(C.AVERROR_EINVAL), "Invalid argument");
+    expect_equal(C.av_err2str(C.AVERROR_ENOENT), "No such file or directory");
 
-    ok := av_check(0);
+    ok := to_ffmpeg_error(0);
     expect_equal(ok.code, 0);
     expect_equal(ok.message, "");
-    expect_equal(av_check(5, "doing").code, 0);
-    failed := av_check(AVERROR_EOF, "reading");
-    expect_equal(failed.code, AVERROR_EOF);
+    expect_equal(to_ffmpeg_error(5, "doing").code, 0);
+    failed := to_ffmpeg_error(C.AVERROR_EOF, "reading");
+    expect_equal(failed.code, C.AVERROR_EOF);
     expect_equal(failed.message, "reading: End of file");
 } @test
 
@@ -39,15 +39,15 @@ eagain_constant_matches_the_library :: (t: *Test) {
     require_equal(C.avcodec_open2(decoder, codec, null), 0);
     frame := C.av_frame_alloc();
     defer C.av_frame_free(*frame);
-    expect_equal(C.avcodec_receive_frame(decoder, frame), AVERROR_EAGAIN);
+    expect_equal(C.avcodec_receive_frame(decoder, frame), C.AVERROR_EAGAIN);
 } @test
 
 negative_enum_values :: (t: *Test) {
-    expect_equal(cast(s32) AVPixelFormat.NONE, -1);
-    expect_equal(cast(s32) AVSampleFormat.NONE, -1);
-    expect_equal(cast(s32) AVMediaType.UNKNOWN, -1);
-    expect_equal(cast(s32) AVPixelFormat.YUV420P, 0);
-    expect_equal(cast(s32) AVMediaType.AUDIO, 1);
+    expect_equal(cast(s32) Ffmpeg_Pixel_Format.NONE, -1);
+    expect_equal(cast(s32) Ffmpeg_Sample_Format.NONE, -1);
+    expect_equal(cast(s32) C.AVMediaType.UNKNOWN, -1);
+    expect_equal(cast(s32) Ffmpeg_Pixel_Format.YUV420P, 0);
+    expect_equal(cast(s32) C.AVMediaType.AUDIO, 1);
     expect_equal(cast(s32) C.AVDiscard.AVDISCARD_NONE, -16);
     expect_equal(pixel_format_name(.YUV420P), "yuv420p");
     expect_equal(pixel_format_name(.NONE), "none");
@@ -55,29 +55,29 @@ negative_enum_values :: (t: *Test) {
     expect_equal(sample_format_name(.NONE), "none");
     expect_equal(C.AV_NOPTS_VALUE, S64_MIN);
     // The library reports the -1 value through a real call.
-    expect(C.av_get_pix_fmt("no such format") == AVPixelFormat.NONE);
-    expect(C.av_get_sample_fmt("no such format") == AVSampleFormat.NONE);
+    expect(C.av_get_pix_fmt("no such format") == Ffmpeg_Pixel_Format.NONE);
+    expect(C.av_get_sample_fmt("no such format") == Ffmpeg_Sample_Format.NONE);
 } @test
 
 native_endian_aliases :: (t: *Test) {
-    expect(C.av_get_pix_fmt("rgb32") == AV_PIX_FMT_RGB32);
-    expect(C.av_get_pix_fmt("bgr32") == AV_PIX_FMT_BGR32);
-    expect(C.av_get_pix_fmt("gray16") == AV_PIX_FMT_GRAY16);
-    expect(C.av_get_pix_fmt("yuv420p10") == AV_PIX_FMT_YUV420P10);
+    expect(C.av_get_pix_fmt("rgb32") == C.AV_PIX_FMT_RGB32);
+    expect(C.av_get_pix_fmt("bgr32") == C.AV_PIX_FMT_BGR32);
+    expect(C.av_get_pix_fmt("gray16") == C.AV_PIX_FMT_GRAY16);
+    expect(C.av_get_pix_fmt("yuv420p10") == C.AV_PIX_FMT_YUV420P10);
 } @test
 
 rationals :: (t: *Test) {
-    expect_near(av_q2d(av_make_q(1, 4)), 0.25, 0.0);
-    q := av_inv_q(av_make_q(1, 25));
+    expect_near(C.av_q2d(C.av_make_q(1, 4)), 0.25, 0.0);
+    q := C.av_inv_q(C.av_make_q(1, 25));
     expect_equal(q.num, 25);
     expect_equal(q.den, 1);
-    expect_equal(av_cmp_q(av_make_q(1, 2), av_make_q(2, 4)), 0);
-    expect_equal(av_cmp_q(av_make_q(1, 3), av_make_q(1, 2)), -1);
-    expect_equal(av_cmp_q(av_make_q(3, 4), av_make_q(1, 2)), 1);
+    expect_equal(C.av_cmp_q(C.av_make_q(1, 2), C.av_make_q(2, 4)), 0);
+    expect_equal(C.av_cmp_q(C.av_make_q(1, 3), C.av_make_q(1, 2)), -1);
+    expect_equal(C.av_cmp_q(C.av_make_q(3, 4), C.av_make_q(1, 2)), 1);
     // Struct by value through the C ABI.
-    expect_equal(C.av_rescale_q(100, av_make_q(1, 25), av_make_q(1, 1000)), 4000);
-    expect_near(to_seconds(90000, av_make_q(1, 90000)), 1.0, 0.0);
-    expect_near(to_seconds(AV_NOPTS_VALUE, av_make_q(1, 90000)), 0.0, 0.0);
+    expect_equal(C.av_rescale_q(100, C.av_make_q(1, 25), C.av_make_q(1, 1000)), 4000);
+    expect_near(to_seconds(90000, C.av_make_q(1, 90000)), 1.0, 0.0);
+    expect_near(to_seconds(MEDIA_NO_TIMESTAMP, C.av_make_q(1, 90000)), 0.0, 0.0);
 } @test
 
 build_is_lgpl_with_the_documented_components :: (t: *Test) {
@@ -85,18 +85,19 @@ build_is_lgpl_with_the_documented_components :: (t: *Test) {
     expect_equal(ffmpeg_license(), "LGPL version 2.1 or later");
     expect(!contains(ffmpeg_configuration(), "--enable-gpl"));
     expect(!contains(ffmpeg_configuration(), "--enable-nonfree"));
-    for string.["h264", "hevc", "vp9", "aac", "mp3", "opus", "flac"] expect(has_decoder(it), it);
-    for string.["mpeg4", "mjpeg", "ffv1", "aac", "flac"] expect(has_encoder(it), it);
-    expect(!has_encoder("libx264"));
-    expect(decoder_names().count >= 50);
-    expect(encoder_names().count >= 40);
-    expect(array_find(muxer_names(), "mp4"));
-    expect(array_find(demuxer_names(), "matroska,webm"));
+    for string.["h264", "hevc", "vp9", "aac", "mp3", "opus", "flac"] expect(ffmpeg_has_decoder(it), it);
+    for string.["mpeg4", "mjpeg", "ffv1", "aac", "flac"] expect(ffmpeg_has_encoder(it), it);
+    expect(!ffmpeg_has_encoder("libx264"));
+    expect(ffmpeg_decoder_names(,, temp).count >= 50);
+    expect(ffmpeg_encoder_names(,, temp).count >= 40);
+    expect(array_find(ffmpeg_muxer_names(,, temp), "mp4"));
+    expect(array_find(ffmpeg_demuxer_names(,, temp), "matroska,webm"));
 } @test
 
 // ---- Logging. These go through the real va_list callback path. -------------------------------------------------
 
 captured_level: Ffmpeg_Log_Level;
+
 captured_count: s32;
 captured_text: [256] u8;
 captured_length: s32;
@@ -108,7 +109,9 @@ capture_log :: (level: Ffmpeg_Log_Level, component: string, message: string) {
     memcpy(captured_text.data, message.data, captured_length);
 }
 
-captured :: () -> string { return to_string(captured_text.data, captured_length); }
+captured :: () -> string {
+    return to_string(captured_text.data, captured_length);
+}
 
 log_handler_formats_varargs :: (t: *Test) {
     set_ffmpeg_log_handler(capture_log);

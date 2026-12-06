@@ -10104,7 +10104,7 @@ AVCodecContext :: struct {
 // - encoding: unused
  sub_charenc_mode: s32;
 // Header containing style information for text subtitles. For SUBTITLE_ASS subtitle type, it
-// should contain the whole ASS [Script Info] and [V4+ Styles] section, plus the [Events] line and
+// should contain the whole ASS [Script Info] and [V4+ Styles] section, plus the `[Events]` line and
 // the Format line following. It shouldn't include any Dialogue line.
 //
 // - encoding: May be set by the caller before avcodec_open2() to an array allocated with the

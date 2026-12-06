@@ -1,4 +1,4 @@
-// Regenerates ffmpeg/c.jai from vendor/include. Maintainers only; consumers never run this:
+// Regenerates ffmpeg/c/module.jai from vendor/include. Maintainers only; consumers never run this:
 //   jaic tools/generate.jai -interp
 // Needs a C compiler and llvm-nm on PATH, and a built ffmpeg/lib/<host>/ (see tools/build_libs.jai).
 #import "Basic";
@@ -28,8 +28,8 @@ main :: () {
     else #if CPU == .ARM64 archive := "ffmpeg/lib/macos-arm64/libffmpeg";
     else archive := "ffmpeg/lib/macos-x64/libffmpeg";
     // The name carries a path on purpose: a bare name would also match a system library.
-    array_add(*o.libraries, .{filename = archive, identifier = "ffmpeg_lib"});
-    o.generate_library_declarations = false;     // link.jai picks the archive for each platform
+    array_add(*o.libraries, .{ filename = archive, identifier = "ffmpeg_lib" });
+    o.generate_library_declarations = false; // link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     for HEADERS array_add(*o.source_files, tprint("vendor/include/%", it));
     o.visitor = visit;
@@ -51,13 +51,16 @@ FILE :: struct {}   // opaque; only used as a pointer
 END;
     builder := generate_bindings(o);
     text := builder_to_string(*builder);
-    if !text.count { print("generation failed\n"); exit(1); }
+    if !text.count {
+        print("generation failed\n");
+        exit(1);
+    }
 
     for KEYWORDS {
         text = replace(text, tprint("(%:", it), tprint("(%_:", it));
         text = replace(text, tprint(", %:", it), tprint(", %_:", it));
     }
-    write_entire_file(".build/c_raw.jai", text);   // before the patches below, for looking at when one fails
+    write_entire_file(".build/c_raw.jai", text); // before the patches below, for looking at when one fails
     // AVIOContext is the only public use of C `long`. It changes the layout on Windows: `checksum` is 4 bytes there,
     // so it fits straight after an int and every later field moves up by 8 (guide 5.4). The generated layout checks are
     // for this host, so they apply off Windows, and the footer has the Windows numbers.
@@ -65,11 +68,19 @@ END;
     text = expect_replace(text, "update_checksum: (checksum: u64, buf: *u8, size: u32) -> u64 #c_call;", "update_checksum: (checksum: C_ulong, buf: *u8, size: u32) -> C_ulong #c_call;");
     text = expect_replace(text, "#assert(size_of(AVIOContext)", "#if OS != .WINDOWS #assert(size_of(AVIOContext)");
     text = expect_replace(text, "#assert(offset_of(AVIOContext,", "#if OS != .WINDOWS #assert(offset_of(AVIOContext,");
-    if !write_entire_file("ffmpeg/c.jai", text) { print("cannot write c.jai\n"); exit(1); }
+    // A header's comment names a section of an ASS file in brackets, which `jacket doc` would read as a doc link.
+    text = expect_replace(text, "plus the [Events] line and", "plus the `[Events]` line and");
+    if !write_entire_file("ffmpeg/c/module.jai", text) {
+        print("cannot write c/module.jai\n");
+        exit(1);
+    }
 }
 
 expect_replace :: (text: string, old: string, new: string) -> string {
-    if !contains(text, old) { print("generate.jai: expected to find: %\n", old); exit(1); }
+    if !contains(text, old) {
+        print("generate.jai: expected to find: %\n", old);
+        exit(1);
+    }
     return replace(text, old, new);
 }
 

@@ -206,7 +206,7 @@ main :: () {
         write_entire_file("vendor/VERSION", tprint("%\n%\n", VERSION, URL));
     }
 
-    // What the libraries say they need from the system. ffmpeg/link.jai has to cover this, so it's worth seeing in CI logs.
+    // What the libraries say they need from the system. ffmpeg/c/link.jai has to cover this, so it's worth seeing in CI logs.
     config, config_ok := read_entire_file(tprint("%/ffbuild/config.mak", build));
     if config_ok for line: split(config, "\n") {
         for LIBRARIES if begins_with(line, tprint("EXTRALIBS-%=", it)) print("%\n", line);

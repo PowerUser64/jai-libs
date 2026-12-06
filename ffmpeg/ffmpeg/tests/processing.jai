@@ -1,6 +1,6 @@
 // Scaling, resampling and filters, on frames with values worked out by hand.
 
-solid_rgb :: (width: s32, height: s32, r: u8, g: u8, b: u8) -> *AVFrame {
+solid_rgb :: (width: int, height: int, r: u8, g: u8, b: u8) -> Media_Frame {
     frame, _ := alloc_video_frame(width, height, .RGB24);
     plane := video_plane(frame, 0);
     for y: 0..plane.height - 1 {
@@ -16,19 +16,26 @@ solid_rgb :: (width: s32, height: s32, r: u8, g: u8, b: u8) -> *AVFrame {
 
 // The BT.601 limited-range values every video textbook lists for these colors.
 rgb_to_yuv_matches_bt601 :: (t: *Test) {
-    Case :: struct { r: u8; g: u8; b: u8; y: u8; u: u8; v: u8; }
+    Case :: struct {
+        r: u8;
+        g: u8;
+        b: u8;
+        y: u8;
+        u: u8;
+        v: u8;
+    }
     CASES :: Case.[
-        .{0, 0, 0, 16, 128, 128},
-        .{255, 255, 255, 235, 128, 128},
-        .{255, 0, 0, 81, 90, 240},
-        .{0, 255, 0, 145, 54, 34},
-        .{0, 0, 255, 41, 240, 110},
+        .{ 0, 0, 0, 16, 128, 128 },
+        .{ 255, 255, 255, 235, 128, 128 },
+        .{ 255, 0, 0, 81, 90, 240 },
+        .{ 0, 255, 0, 145, 54, 34 },
+        .{ 0, 0, 255, 41, 240, 110 },
     ];
     scaler := make_scaler(32, 32, .YUV420P);
-    defer close_scaler(*scaler);
+    defer close(*scaler);
     for c: CASES {
         source := solid_rgb(32, 32, c.r, c.g, c.b);
-        defer free_frame(*source);
+        defer close(*source);
         out, err := scale_frame(*scaler, source);
         require(err.code == 0, err.message);
         expect(abs(cast(int) plane_row(video_plane(out, 0), 16)[16] - c.y) <= 1, tprint("Y of % %", c, plane_row(video_plane(out, 0), 16)[16]));
@@ -39,14 +46,14 @@ rgb_to_yuv_matches_bt601 :: (t: *Test) {
 
 scaling_changes_size_and_keeps_values :: (t: *Test) {
     source, _ := alloc_video_frame(16, 16, .GRAY8);
-    defer free_frame(*source);
+    defer close(*source);
     plane := video_plane(source, 0);
     // Left half 50, right half 200.
-    for y: 0..15 for x: 0..15 plane_row(plane, y)[x] = cast(u8) (ifx x < 8 then 50 else 200);
+    for y: 0..15 for x : 0..15 plane_row(plane, y)[x] = cast(u8) (ifx x < 8 then 50 else 200);
     source.pts = 1234;
 
     scaler := make_scaler(64, 32, .GRAY8, .POINT);
-    defer close_scaler(*scaler);
+    defer close(*scaler);
     out, err := scale_frame(*scaler, source);
     require(err.code == 0, err.message);
     expect_equal(out.width, 64);
@@ -62,7 +69,7 @@ scaling_changes_size_and_keeps_values :: (t: *Test) {
 
     // A source of another size goes through the same scaler.
     other, _ := alloc_video_frame(32, 8, .GRAY8);
-    defer free_frame(*other);
+    defer close(*other);
     other_plane := video_plane(other, 0);
     for y: 0..7 memset(plane_row(other_plane, y).data, 77, 32);
     again, again_error := scale_frame(*scaler, other);
@@ -73,14 +80,14 @@ scaling_changes_size_and_keeps_values :: (t: *Test) {
 // One gray or colored YUV pixel to RGB, with and without the range and colorspace tags of the source.
 yuv_to_rgb :: (y: u8, u: u8, v: u8, range: C.AVColorRange, space: C.AVColorSpace) -> r: int, g: int, b: int {
     source, _ := alloc_video_frame(16, 16, .YUV444P);
-    defer free_frame(*source);
+    defer close(*source);
     source.color_range = range;
     source.colorspace = space;
-    planes := Video_Plane.[video_plane(source, 0), video_plane(source, 1), video_plane(source, 2)];
+    planes := Media_Video_Plane.[video_plane(source, 0), video_plane(source, 1), video_plane(source, 2)];
     values := u8.[y, u, v];
-    for plane, index: planes for row: 0..15 memset(plane_row(plane, row).data, values[index], 16);
+    for plane, index: planes for row : 0..15 memset(plane_row(plane, row).data, values[index], 16);
     scaler := make_scaler(16, 16, .RGB24);
-    defer close_scaler(*scaler);
+    defer close(*scaler);
     out, err := scale_frame(*scaler, source);
     expect_equal(err.code, 0, err.message);
     pixel := plane_row(video_plane(out, 0), 8);
@@ -104,7 +111,7 @@ video_plane_sizes :: (t: *Test) {
     // Odd sizes round chroma up.
     frame, err := alloc_video_frame(33, 17, .YUV420P);
     require(err.code == 0, err.message);
-    defer free_frame(*frame);
+    defer close(*frame);
     expect_equal(video_plane(frame, 0).row_bytes, 33);
     expect_equal(video_plane(frame, 0).height, 17);
     expect_equal(video_plane(frame, 1).row_bytes, 17);
@@ -114,14 +121,14 @@ video_plane_sizes :: (t: *Test) {
 
     rgb, rgb_error := alloc_video_frame(10, 10, .RGB24);
     require(rgb_error.code == 0, rgb_error.message);
-    defer free_frame(*rgb);
+    defer close(*rgb);
     expect_equal(video_plane(rgb, 0).row_bytes, 30);
     expect_null(video_plane(rgb, 1).data);
 } @test
 
 sample_format_conversion_values :: (t: *Test) {
     source, _ := alloc_audio_frame(4, 48000, 2, .FLTP);
-    defer free_frame(*source);
+    defer close(*source);
     left, right := audio_samples(source, float32, 0), audio_samples(source, float32, 1);
     expect_equal(left.count, 4);
     left[0], left[1], left[2], left[3] = 0.5, -0.5, 0.25, 0;
@@ -131,7 +138,7 @@ sample_format_conversion_values :: (t: *Test) {
     expect_equal(audio_samples(source, float32, 2).count, 0);
 
     resampler := make_resampler(48000, 2, .S16);
-    defer close_resampler(*resampler);
+    defer close(*resampler);
     out, err := resample_frame(*resampler, source);
     require(err.code == 0, err.message);
     expect_equal(out.nb_samples, 4);
@@ -147,12 +154,12 @@ resampling_changes_rate_and_keeps_pitch :: (t: *Test) {
     OUT_RATE :: 16000;
     TOTAL :: 48000;
     source, _ := alloc_audio_frame(TOTAL, IN_RATE, 1, .FLT);
-    defer free_frame(*source);
+    defer close(*source);
     values := audio_samples(source, float32);
-    for * values it.* = cast(float32) sine_sample(it_index, 440, IN_RATE, 0.8);
+    for *values it.* = cast(float32) sine_sample(it_index, 440, IN_RATE, 0.8);
 
     resampler := make_resampler(OUT_RATE, 1, .FLT);
-    defer close_resampler(*resampler);
+    defer close(*resampler);
 
     collected: [..] float32;
     defer array_free(collected);
@@ -161,7 +168,7 @@ resampling_changes_rate_and_keeps_pitch :: (t: *Test) {
     expect_equal(out.pts, 0);
     expect_equal(out.time_base.den, OUT_RATE);
     array_add(*collected, ..audio_samples(out, float32));
-    rest, rest_error := resample_frame(*resampler, null);
+    rest, rest_error := flush_resampler(*resampler);
     require(rest_error.code == 0, rest_error.message);
     array_add(*collected, ..audio_samples(rest, float32));
 
@@ -176,11 +183,11 @@ resampling_changes_rate_and_keeps_pitch :: (t: *Test) {
 
 channel_mix_to_mono :: (t: *Test) {
     source, _ := alloc_audio_frame(1000, 8000, 2, .FLTP);
-    defer free_frame(*source);
-    for * audio_samples(source, float32, 0) it.* = 0.5;
-    for * audio_samples(source, float32, 1) it.* = 0.5;
+    defer close(*source);
+    for *audio_samples(source, float32, 0) it.* = 0.5;
+    for *audio_samples(source, float32, 1) it.* = 0.5;
     resampler := make_resampler(8000, 1, .FLT);
-    defer close_resampler(*resampler);
+    defer close(*resampler);
     out, err := resample_frame(*resampler, source);
     require(err.code == 0, err.message);
     values := audio_samples(out, float32);
@@ -192,14 +199,14 @@ channel_mix_to_mono :: (t: *Test) {
 
 video_filter_flips :: (t: *Test) {
     source, _ := alloc_video_frame(WIDTH, HEIGHT, .YUV420P);
-    defer free_frame(*source);
+    defer close(*source);
     fill_yuv420(source, 0);
     source.pts = 0;
-    source.time_base = av_make_q(1, 25);
+    source.time_base = C.av_make_q(1, 25);
 
     graph, err := make_filter_graph("hflip", source);
     require(err.code == 0, err.message);
-    defer close_filter_graph(*graph);
+    defer close(*graph);
     count := 0;
     for output: filtered_frames(*graph, source) {
         expect_equal(output.width, WIDTH);
@@ -207,27 +214,27 @@ video_filter_flips :: (t: *Test) {
         expect_equal(output.time_base.den, 25);
         plane := video_plane(output, 0);
         wrong := 0;
-        for y: 0..HEIGHT - 1 for x: 0..WIDTH - 1 if plane_row(plane, y)[x] != luma_at(WIDTH - 1 - x, y, 0) wrong += 1;
+        for y: 0..HEIGHT - 1 for x : 0..WIDTH - 1 if plane_row(plane, y)[x] != luma_at(WIDTH - 1 - x, y, 0) wrong += 1;
         expect_equal(wrong, 0);
         count += 1;
     }
-    for output: filtered_frames(*graph, null) count += 1;
+    for output: drain_filter(*graph) count += 1;
     expect_equal(count, 1);
     expect_equal(graph.last_error.code, 0, graph.last_error.message);
 } @test
 
 video_filter_chain_changes_size :: (t: *Test) {
     source, _ := alloc_video_frame(WIDTH, HEIGHT, .YUV420P);
-    defer free_frame(*source);
+    defer close(*source);
     fill_yuv420(source, 0);
     graph, err := make_filter_graph("crop=20:10:0:0,format=gray", source);
     require(err.code == 0, err.message);
-    defer close_filter_graph(*graph);
+    defer close(*graph);
     count := 0;
     for output: filtered_frames(*graph, source) {
         expect_equal(output.width, 20);
         expect_equal(output.height, 10);
-        expect(frame_pixel_format(output) == .GRAY8);
+        expect(output.pixel_format == .GRAY8);
         count += 1;
     }
     expect_equal(count, 1);
@@ -235,21 +242,21 @@ video_filter_chain_changes_size :: (t: *Test) {
 
 audio_filter_scales_volume :: (t: *Test) {
     source, _ := alloc_audio_frame(256, 8000, 1, .FLTP);
-    defer free_frame(*source);
-    for * audio_samples(source, float32, 0) it.* = 0.8;
+    defer close(*source);
+    for *audio_samples(source, float32, 0) it.* = 0.8;
     source.pts = 0;
-    source.time_base = av_make_q(1, 8000);
+    source.time_base = C.av_make_q(1, 8000);
 
     graph, err := make_filter_graph("volume=0.5", source);
     require(err.code == 0, err.message);
-    defer close_filter_graph(*graph);
+    defer close(*graph);
     total := 0;
     for output: filtered_frames(*graph, source) {
         values := audio_samples(output, float32, 0);
         for values expect_near(it, 0.4, 0.001);
         total += values.count;
     }
-    for output: filtered_frames(*graph, null) total += output.nb_samples;
+    for output: drain_filter(*graph) total += output.nb_samples;
     expect_equal(total, 256);
 } @test
 
@@ -257,9 +264,9 @@ bad_filter_description_is_an_error :: (t: *Test) {
     set_ffmpeg_log_level(.QUIET);
     defer set_ffmpeg_log_level(.INFO);
     source, _ := alloc_video_frame(16, 16, .YUV420P);
-    defer free_frame(*source);
+    defer close(*source);
     graph, err := make_filter_graph("nosuchfilter=1", source);
-    defer close_filter_graph(*graph);
+    defer close(*graph);
     expect(err.code != 0);
     expect(contains(err.message, "nosuchfilter"), err.message);
 } @test
