@@ -78,6 +78,7 @@ Run it with `jaic tools/build_libs.jai -interp`, then:
 - **Windows:** output must be linkable by MSVC, built with `/MD`.
 - **C++ libraries:** Jacket never adds a C++ runtime to the link, and two archives that each embed one can clash. Prefer containing it, as `bindings/sherpa-onnx/tools/build_libs.jai` does: `ld -r` everything into one object with the runtime, then `objcopy --keep-global-symbols` so only the C API stays visible. On macOS, link the system libc++.
 - **Dependencies:** merge them all into the one archive (`ar -M` on Linux, `libtool -static` on macOS, `lib.exe` on Windows).
+- **Rebuild speed:** the `publish-prebuilts` workflow keeps a ccache per library and platform (Linux and macOS). `compile_c` uses it when `JAI_LIBS_CCACHE=1`, and CMake builds through `CMAKE_C_COMPILER_LAUNCHER`/`CMAKE_CXX_COMPILER_LAUNCHER`, so a script driving CMake should pass the environment through. Locally, the same variables work with your own ccache.
 - **Size:** commit archives up to about 20 MB. For larger ones, gitignore `lib/` in the binding's own `.gitignore` and add `tools/fetch.jai`, which calls `fetch_prebuilt` and checks downloads against `tools/prebuilts.sha256`.
 
 Always test the script from a fresh clone. Leftover files hide bugs: a `get_absolute_path` call that returns an empty string for a folder that doesn't exist yet got past every local run this way.
@@ -197,8 +198,16 @@ Quick start first, with a program someone can paste. Then what you need, the API
 
 ## 8. Add it to the repository
 
-1. Add an entry to `BINDINGS` in [build.jai](../build.jai), with its folder and its run and compile-only examples.
-2. Add `.github/workflows/mylib.yml`, modelled on [blake3.yml](../.github/workflows/blake3.yml).
+1. Add `bindings/mylib/jai-libs.toml`, which [build.jai](../build.jai) finds by itself: no list to edit, so adding a library doesn't restart other libraries' CI.
+
+   ```toml
+   archive = "mylib"          # lib<archive>.a, or <archive>.lib on Windows; leave it out for pure Jai
+   run = ["hello"]            # examples run with no arguments or downloads
+   compile = ["transcode"]    # examples that only compile here
+   windows_needs = []         # optional: libraries whose archives its programs also link on Windows
+   ```
+
+2. Add `.github/workflows/mylib.yml`, modelled on [blake3.yml](../.github/workflows/blake3.yml). Its paths are its own folder, `tools/**` and the shared workflow files, not `build.jai`: the integration workflow runs `build.jai` over every library on all five platforms whenever `build.jai` or any `jai-libs.toml` changes.
 3. Use it in [tests/integration/all_bindings.jai](../tests/integration/all_bindings.jai) and [tests/demo/demo.jai](../tests/demo/demo.jai), which catch symbol clashes.
 4. Add it to the table in [README.md](../README.md), with its license.
 5. Publish archives by running the `publish-prebuilts` workflow.

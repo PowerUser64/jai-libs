@@ -2,9 +2,9 @@ name: sodium
 on:
   push:
     branches: [trunk, "ci/sodium"]
-    paths: ["bindings/sodium/**", "tools/**", "build.jai", ".github/workflows/sodium.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/sodium/**", "tools/**", ".github/workflows/sodium.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/sodium/**", "tools/**", "build.jai", ".github/workflows/sodium.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/sodium/**", "tools/**", ".github/workflows/sodium.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

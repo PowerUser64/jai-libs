@@ -621,8 +621,8 @@ get_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
             case C.kAudioUnitProperty_Latency;
                 // In seconds: the value from activation once initialized, else at the rate set now.
                 (cast(*float64) data).* = (cast(float64) plugin_latency(p.instance, p.sample_rate)) / p.sample_rate;
-            case C.kAudioUnitProperty_TailTime;
-                (cast(*float64) data).* = 0;
+            case C.kAudioUnitProperty_TailTime;   // seconds; AU has no "for ever", so that's a day
+                (cast(*float64) data).* = ifx class.info.tail_seconds < 0 then 86400.0 else class.info.tail_seconds;
             case C.kAudioUnitProperty_SupportedNumChannels;
                 (cast(*C.AUChannelInfo) data).* = .{cast(s16) p.in_channels, cast(s16) p.out_channels};
             case C.kAudioUnitProperty_MaximumFramesPerSlice;
