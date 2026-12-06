@@ -47,7 +47,9 @@ BINDINGS :: Binding.[
     .{"taglib", "bindings/taglib", "taglib", .["hello"], .["show_tags"]},
     .{"git2", "bindings/git2", "git2", .["hello", "history", "sync"], .["clone_https"]},
     .{"onnxruntime", "bindings/onnxruntime", "onnxruntime", .["hello"], .["inspect"]},
+    // Types and Jai code only: there is no archive.
     .{"vst3", "bindings/vst3", "", .["hello"], .[]},
+    .{"vst2", "bindings/vst2", "", .["hello"], .[]},
     // GPL, so it stays out of the combined test and demo: importing it would put those programs under the GPL too.
     .{"staffpad-timestretch", "ports/staffpad-timestretch", "", .["hello", "streaming"], .["stretch_wav"]},
 ];
