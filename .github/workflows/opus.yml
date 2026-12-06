@@ -1,0 +1,63 @@
+name: opus
+on:
+  push:
+    branches: [trunk, "ci/opus"]
+    paths: ["bindings/opus/**", "tools/**", ".github/workflows/opus.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/opus/**", "tools/**", ".github/workflows/opus.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: opus}
+
+  # The RFC 6716/8251 test vectors are a 75 MB download, so the tests above skip them. This job fetches them and runs
+  # that test, on the same platforms, with the archive the binding job built or found.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+    steps:
+      - id: choose
+        env:
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
+          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
+            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
+          fi
+  vectors:
+    needs: [plan, binding]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the archive the binding job built
+        uses: actions/cache/restore@v4
+        with:
+          path: bindings/opus/lib/${{ matrix.plat }}
+          key: opus-${{ matrix.os }}-${{ hashFiles('bindings/opus/tools/**', format('bindings/opus/lib/{0}/**', matrix.plat), 'tools/**', 'tools/build_common.jai') }}
+      - uses: ./.github/actions/setup
+      - name: Provide the archive
+        run: jaic build.jai -interp -- libs opus
+      - name: Fetch the test vectors
+        working-directory: bindings/opus
+        run: jaic tools/fetch_testvectors.jai -interp
+      - name: Decode the test vectors and compare
+        working-directory: bindings/opus
+        run: jacket test --no-capture rfc8251_test_vectors opus_compare
