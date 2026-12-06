@@ -112,11 +112,11 @@ A build that left out the fast code would pass every correctness test, so `tests
 
 | Platform | Status |
 |---|---|
-| linux-x64 | STATUS |
-| linux-arm64 | STATUS |
-| macos-arm64, macos-x64, windows-x64 | STATUS |
+| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and the current checkout, and in CI on Ubuntu 22.04. The dispatch test saw AVX2 chosen locally |
+| linux-arm64 | Ran: all tests and examples in CI on Ubuntu 22.04, and locally under qemu, where the dispatch and compile-time tests skip themselves (no x64 ChaCha20 code, no arm64 `.so`) and AES-GCM ran on the ARM Crypto path |
+| macos-arm64, macos-x64, windows-x64 | Ran in CI: all tests and examples, against archives built there. The compile-time test skips itself |
 
-ARCHIVES
+The archives are 0.5 to 1.1 MB each. The Linux ones were built on Ubuntu 22.04 and need nothing newer than its glibc; the `.so` was linked with Zig for a glibc 2.28 floor, and needs 2.25.
 
 ## How it was checked
 
@@ -132,11 +132,11 @@ Linked with every other binding in this repository in one program on linux-x64, 
 
 ## Maintainers
 
-`tools/build_libs.jai` replaces libsodium's autotools and MSVC projects. It downloads the release tarball with a pinned SHA-256 (that of a tarball whose minisign signature checked out against libsodium's published key), copies the public headers and license into `vendor/`, and compiles every C file under `src/libsodium` (and the x64 assembly, except on Windows) with `compile_c`, each object in a folder mirroring its source's, with the defines upstream's `build.zig` (Linux and macOS) and `builds/msvc` (Windows, `/MD`) use. On Linux and macOS it merges the objects with `ld -r` and leaves only libsodium's prefixed names global. It does nothing if the archive exists, unless given `-- force`, and stops if the number of source files differs from 1.0.22's.
+`tools/build_libs.jai` replaces libsodium's autotools and MSVC projects. It downloads the release tarball with a pinned SHA-256 (that of a tarball whose minisign signature checked out against libsodium's published key), copies the public headers and license into `vendor/`, and compiles every C file under `src/libsodium` (and the x64 assembly, except on Windows) with `compile_c`, each object in a folder mirroring its source's, with the defines upstream's `build.zig` (Linux and macOS) and `builds/msvc` (Windows, `/MD`) use. On Linux and macOS it merges the objects with `ld -r` and leaves only libsodium's prefixed names global; on Linux it also checks that the result doesn't ask for an executable stack, which GNU `as` would otherwise give it. It does nothing if the archive exists, unless given `-- force`, and stops if the number of source files differs from 1.0.22's.
 
 | Platform | Needs |
 |---|---|
-| Linux | `cc`, `ar`, `ld`, `objcopy`, `nm` |
+| Linux | `cc`, `ar`, `ld`, `objcopy`, `nm`, `readelf` |
 | macOS | Xcode Command Line Tools |
 | Windows | A Visual Studio prompt (`cl`, `lib`) |
 
@@ -146,7 +146,7 @@ jaic tools/generate.jai -interp                # c/module.jai, from vendor/inclu
 jaic tools/make_shared.jai -interp             # the .so for compile-time use, on Linux, with zig for a glibc 2.28 floor
 ```
 
-To cross-build for arm64 Linux, put a `cc` and `ar` for it first on `PATH` (such as `zig cc -target aarch64-linux-gnu.2.28`) and run `jaic tools/build_libs.jai -interp -- force target=linux-arm64 ld=ld.lld objcopy=llvm-objcopy nm=llvm-nm`.
+To cross-build for arm64 Linux, put a `cc` and `ar` for it first on `PATH` (such as `zig cc -target aarch64-linux-gnu.2.28`) and run `jaic tools/build_libs.jai -interp -- force target=linux-arm64 ld=ld.lld objcopy=llvm-objcopy nm=llvm-nm readelf=llvm-readelf`.
 
 The headers use no `long` or `wchar_t`, so one generated module fits every platform. The generator points the two `extern` globals (`randombytes_sysrandom_implementation`, `randombytes_internal_implementation`) at the archive, and fails if their number changes.
 
