@@ -77,6 +77,12 @@ bad_parameters_are_reported :: (t: *Test) {
     expect_equal(bind(q, 0, 1).kind, Sqlite_Error_Kind.RANGE);
     expect_equal(bind(q, 2, "text").kind, Sqlite_Error_Kind.RANGE);
     expect_equal(bind_all(q, 1, 2).kind, Sqlite_Error_Kind.RANGE);
+    // Too few would otherwise leave the rest NULL without a word.
+    two := prepare(db, "select ?, ?");
+    defer close(*two);
+    expect_equal(bind_all(two, 1).kind, Sqlite_Error_Kind.RANGE);
+    expect_equal(bind_all(two, 1).message, "this statement has 2 parameters, but got 1 values");
+    expect_equal(bind_all(two, 1, 2).kind, Sqlite_Error_Kind.NONE);
 
     named := bind(q, ":nope", 1);
     expect_equal(named.kind, Sqlite_Error_Kind.RANGE);

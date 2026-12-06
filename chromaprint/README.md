@@ -4,7 +4,7 @@ Bindings for [Chromaprint](https://github.com/acoustid/chromaprint) 1.6.2, the a
 
 ## Quick start
 
-The Linux archives are already in `chromaprint/lib/`. macOS and Windows archives aren't committed yet, so on those build one first with `jaic tools/build_libs.jai -interp`, which needs a C++ compiler (see [Maintainers](#maintainers)).
+No build step. The archive for your platform is already in `chromaprint/lib/`.
 
 ```jai
 #import "Basic";
@@ -108,7 +108,7 @@ With `chromaprint/lib/linux-x64/libchromaprint.so` in place, which is committed,
 |---|---|
 | linux-x64 | Ran: all tests and examples, on both Jacket 0.44.0 and the current checkout |
 | linux-arm64 | Ran under qemu with a cross-built archive: all tests and examples, on 0.44.0 |
-| macos-arm64, macos-x64, windows-x64 | Compile-checked only. No archives yet: CI builds them, and they count as working once it has passed |
+| macos-arm64, macos-x64, windows-x64 | Tests and examples run by CI, with archives built by CI |
 
 ## How it was checked
 

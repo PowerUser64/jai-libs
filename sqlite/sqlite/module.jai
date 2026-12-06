@@ -494,6 +494,10 @@ bind_zeroblob :: (s: Sqlite_Stmt, index: int, count: int) -> Sqlite_Error {
 // A bare float literal in `..Any` is a float32, so 0.1 arrives as 0.100000001. Use a float64 variable or
 // `cast(float64) 0.1`. This applies to the arguments of `exec` and the query_* procedures too, though not to [bind].
 bind_all :: (s: Sqlite_Stmt, args: ..Any) -> Sqlite_Error {
+    // Parameters left out would silently read as NULL.
+    expected := cast(int) C.bind_parameter_count(s.handle);
+    if s.handle && args.count != expected
+        return simple_error(.RANGE, tprint("this statement has % parameters, but got % values", expected, args.count));
     for args {
         err := bind_any(s, it_index + 1, it);
         if err.kind return err;

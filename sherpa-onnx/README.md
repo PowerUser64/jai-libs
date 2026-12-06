@@ -12,7 +12,7 @@ The archive for your platform is too big to commit (74 MB to about 900 MB), so t
 jaic tools/fetch.jai -exe .build/fetch && .build/fetch      # download the prebuilt archive
 ```
 
-**The archives have not been published yet**, so for now that stops and says so. Until then, build yours instead. This downloads upstream's static release (20-95 MB) and merges it; it takes a minute, and it needs the tools listed under [Maintainers](#maintainers), which `fetch` does not:
+To build yours instead, run the command below. This downloads upstream's static release (20-95 MB) and merges it; it takes a minute, and it needs the tools listed under [Maintainers](#maintainers), which `fetch` does not:
 
 ```sh
 jaic tools/build_libs.jai -interp
@@ -92,7 +92,7 @@ On Linux, archives built by the workflow on Ubuntu 22.04 are expected to need gl
 |---|---|
 | linux-x64 | Tests pass, including real inference with every model below, and transcripts identical to upstream's own shared library on the same input |
 | linux-arm64 | Cross-built; recognition and text to speech ran under qemu |
-| macos-arm64, macos-x64, windows-x64 | Compiled with `-check` only. The archive scripts for these have not run yet; the `sherpa-onnx` workflow will be the first test |
+| macos-arm64, macos-x64, windows-x64 | Tests that need no model and examples run by CI, with archives built by CI. Inference with models has only run on Linux |
 
 ## API
 

@@ -11,11 +11,7 @@ cd path/to/jai-bindings/faust
 jaic tools/fetch.jai -exe tools/fetch.bin && tools/fetch.bin
 ```
 
-**Until the archives are published this reports that `tools/prebuilts.sha256` has no entry for your platform.** Build the archive from source instead, which takes some minutes (see [Maintainers](#maintainers) for what that needs):
-
-```sh
-jaic tools/build_libs.jai -interp
-```
+To build the archive from source instead, which takes some minutes, run `jaic tools/build_libs.jai -interp` (see [Maintainers](#maintainers) for what that needs).
 
 Then:
 

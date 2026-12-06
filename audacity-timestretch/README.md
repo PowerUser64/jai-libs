@@ -208,7 +208,7 @@ That's about 60% of the reference's speed. `V4` in [fft.jai](audacity-timestretc
 | Linux x64, native | All tests and examples run, on the v0.44.0 release and on the checkout toolchain |
 | Linux x64, `-interp` and `#run` | All tests run in the interpreter; one test stretches in `#run` and checks the same bits at run time |
 | Linux arm64 | All tests run under qemu, on the release toolchain; a compile check passes on the checkout |
-| Windows x64, macOS arm64, macOS x64 | Compile-checked only, on both toolchains |
+| Windows x64, macOS arm64, macOS x64 | Tests and examples run by CI. The reference C++ comparison itself ran on x64 only |
 
 The bit-exact tests assume strict IEEE arithmetic with no fused multiply-add, which is what LLVM generates here. CI on those platforms will be the first real test of that assumption.
 

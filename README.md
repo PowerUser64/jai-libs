@@ -5,13 +5,19 @@ Bindings that let [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 | Binding | Library | Use it for | Archive |
 |---|---|---|---|
 | [blake3](blake3/README.md) | BLAKE3 1.8.9 | Hashing, MACs, key derivation | In the repo |
-| [sqlite](sqlite/README.md) | SQLite 3.54.1 | SQL database, full-text search, user functions | In the repo |
+| [sqlite](sqlite/README.md) | SQLite 3.54.1 | SQL database, an ORM, full-text search, user functions | In the repo |
 | [ffmpeg](ffmpeg/README.md) | FFmpeg 9.1 (LGPL build) | Decoding, encoding, muxing, scaling, resampling | In the repo |
 | [sherpa-onnx](sherpa-onnx/README.md) | sherpa-onnx 2.0.3 | Speech recognition, text to speech, VAD, keyword spotting | Downloaded |
 | [llvm-faust](llvm-faust/README.md) | LLVM 23.1.3 for libfaust | Building IR, emitting objects, JIT compiling | Downloaded |
 | [faust](faust/README.md) | Faust 2.95.5 | Compiling and running Faust audio programs | Downloaded |
 | [soloud](soloud/README.md) | SoLoud at `e82fd32` | Sound playback, mixing, speech and effects synthesis, offline rendering | In the repo |
 | [chromaprint](chromaprint/README.md) | Chromaprint 1.6.2 (LGPL as built) | Audio fingerprinting and comparing recordings | In the repo |
+
+Also here is one library rewritten rather than bound:
+
+| Port | From | Use it for | License |
+|---|---|---|---|
+| [audacity-timestretch](audacity-timestretch/README.md) | Audacity 3.7.9's StaffPad code | High-quality time stretching and pitch shifting, in pure Jai | **GPL-2.0-or-later** |
 
 ## Quick start
 
@@ -20,7 +26,7 @@ Bindings that let [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 #import "sqlite";
 
 main :: () {
-    db := open(":memory:");
+    db := open_sqlite(":memory:");
     defer close(*db);
     answer := query_value(db, int, "select 6 * 7");
     print("%\n", answer);
@@ -58,19 +64,16 @@ This provides every archive, runs each binding's tests and examples, then runs a
 Each of these has a limit you should know about:
 
 - **A linker is still required.** Jacket doesn't include one, so even a Jai hello world needs `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio build tools on Windows.
-- **Executables still use the platform's standard libraries.** That's libc and libm, plus `libgcc_s` on Linux for the C++ bindings.
+- **Executables still use the platform's standard libraries.** That's libc and libm, plus `libgcc_s` on Linux for the C++ bindings. On Windows, C++ libraries built with `/MD` need `MSVCP140.dll`, from the Visual C++ runtime.
+- **On Windows, build from PowerShell or a developer prompt.** Git Bash's own `/usr/bin/link.exe` shadows MSVC's.
 - **Rebuilding archives is different.** Consumers never do this, but maintainers need a C/C++ compiler, and the ffmpeg, sherpa-onnx, llvm-faust and faust scripts call upstream's own tools from Jai: `configure` and `make`, CMake, `tar`.
 
 ## Status
 
 <!-- CI-STATUS -->
-| Platform | Verified by |
-|---|---|
-| linux-x64 | Every binding's tests and examples, the integration test and the demo, on Jacket 0.44.0 and on a newer source build |
-| linux-arm64 | Tests and examples under QEMU, except sherpa-onnx, where only recognition and text to speech ran |
-| macos-arm64, macos-x64, windows-x64 | Compile-checked only so far |
+Every binding's tests and examples, the integration test, the demo and a compiler-free consumer check run on GitHub Actions on all five platforms: `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. Workflow badges are on the Actions tab.
 
-CI on GitHub Actions is being brought up across all five platforms.
+CI has limits. sherpa-onnx's inference tests need downloaded models, so they've only run on Linux. The linux-arm64 jobs on Ubuntu 22.04 run a Jacket patched to start on older glibc, because the released arm64 compiler requires glibc 2.39; the consumer check runs an unpatched one on 24.04.
 <!-- /CI-STATUS -->
 
 ## Contributing a binding
@@ -94,4 +97,4 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 
 ## Licenses
 
-Each binding's README names the license of its library. FFmpeg, libfaust and Chromaprint are LGPL as built here, and static linking carries relinking obligations for programs you distribute. This repository has no license of its own yet.
+Each binding's README names the license of its library. FFmpeg, libfaust and Chromaprint are LGPL as built here, and static linking carries relinking obligations for programs you distribute. audacity-timestretch is GPL-2.0-or-later, so distributing a program that imports it means offering the whole program under GPL-compatible terms, with source. It's kept out of the integration test and demo for that reason. This repository has no license of its own yet.

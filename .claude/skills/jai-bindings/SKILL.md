@@ -17,7 +17,8 @@ The full walkthrough is in `MAKING_BINDINGS.md`, with `docs/JAI_BINDINGS_GUIDE.m
 
 - Prebuilt static archives, because Jacket can't compile C.
 - One merged archive per platform, because `#library` can't order dependent archives: unreferenced ones are dropped, and `link_always` ones link first.
-- `c.jai` generated and private (`C :: #import,file "c.jai"`), `link.jai` holding the `#library` lines, `module.jai` hand-written.
+- Generated code private in `c/module.jai` (`C :: #import,file "c/module.jai"` under `#scope_module`), `c/link.jai` holding the `#library` lines, `module.jai` hand-written, following the Conventions section of the walkthrough.
+- `chromaprint` is the best model of the conventions, since it was written to them from the start.
 - Generators run as programs (`jaic tools/generate.jai -interp`), because `#run` fails in 0.44.0.
 - Scripts are Jai, with `tools/build_common.jai`. Upstream's own configure or CMake may run only on the maintainer path.
 - Consumers need Jacket and a linker. Nothing else.
@@ -29,6 +30,8 @@ The full walkthrough is in `MAKING_BINDINGS.md`, with `docs/JAI_BINDINGS_GUIDE.m
 - **`long` and `wchar_t`:** they change size on Windows, so a header using them needs per-platform handling.
 - **Fresh clone:** run `tools/build_libs.jai` from a clean `git clone`. Leftover files have hidden real bugs here.
 - **Both toolchains,** if the user works from a source checkout: stdlib signatures differ slightly.
+- **The zero value and a second `close`:** neither may crash or give a wrong result. Test both.
+- **Names that take no arguments or are generic types:** prefix them. Otherwise the first import wins silently.
 - **Combined link:** `jaic build.jai -interp -- integration`. Bundled libraries such as `dr_wav` or a C++ runtime are what clash.
 - **`git ls-files`** after building examples: their output must not be tracked.
 
@@ -40,6 +43,7 @@ The full walkthrough is in `MAKING_BINDINGS.md`, with `docs/JAI_BINDINGS_GUIDE.m
 | `__gxx_personality_v0`, `std::` undefined | Jacket adds no C++ runtime | Merge the runtime and localize it with `ld -r` plus `objcopy --keep-global-symbols`; on macOS use system `c++` |
 | `multiple definition of std::...` | Two bindings each embed a runtime | Localize each binding's runtime, or share one |
 | `no linker for ...` | No linker driver installed | The user needs `cc`, Xcode tools, or Visual Studio tools |
+| Windows link errors in Git Bash | Git's `/usr/bin/link.exe` shadows MSVC's | Use PowerShell or a developer prompt |
 | `foreign procedure ... is not available here` | `-interp` or `#run` calling a static library | Build natively |
 | `__isoc23_*` at the consumer | Archive built against a new glibc | Build on an old runner, or `zig cc -target ...gnu.2.28` |
 

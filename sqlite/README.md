@@ -4,7 +4,7 @@ Bindings for [SQLite](https://sqlite.org) 3.54.1, in two layers. The **ORM** mak
 
 ## Quick start
 
-No build step on Linux and macOS: the archive for your platform is in `sqlite/lib/`. On Windows, build it once first; see [Platforms](#platforms).
+No build step. The archive for your platform is already in `sqlite/lib/`.
 
 ```jai
 #import "Basic";
@@ -461,8 +461,7 @@ Jacket and a platform linker, the same things a Jai hello world needs: `cc` on L
 |---|---|---|
 | `linux-x64` | committed, compiled against glibc 2.28 | Tests pass |
 | `linux-arm64` | committed, compiled against glibc 2.28 | Tests pass under qemu |
-| `macos-arm64`, `macos-x64` | committed, cross-built with `zig cc`, for macOS 11 | Module compile-checked and the archive links a C program; **not yet run on a Mac** |
-| `windows-x64` | **not committed yet** | Module compile-checked; **archive not built or run yet** |
+| `macos-arm64`, `macos-x64`, `windows-x64` | committed, built by CI | Tests and examples run by CI |
 
 The ORM has the same status: its tests pass on `linux-x64` and, apart from the compile-time SQL checks, which a cross build skips, under qemu on `linux-arm64`. It compile-checks for Windows and both Macs. Its compile-time checks use `dlopen`, so they're untried on a Mac, and skipped on Windows.
 

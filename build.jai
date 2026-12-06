@@ -23,20 +23,22 @@
 
 Binding :: struct {
     name: string;
-    archive: string;     // file base name: lib<archive>.a, or <archive>.lib on Windows
+    archive: string;     // file base name: lib<archive>.a, or <archive>.lib on Windows. Empty for pure Jai: nothing to provide
     run: [] string;      // examples that run with no arguments, needing no downloads
     compile: [] string;  // examples that only compile here, since they need a model or an input file
 }
 
 BINDINGS :: Binding.[
     .{"blake3", "blake3", .["hello"], .[]},
-    .{"sqlite", "sqlite3", .["hello", "notes"], .[]},
+    .{"sqlite", "sqlite3", .["hello", "notes", "orm"], .["orm_tracker/main"]},
     .{"ffmpeg", "ffmpeg", .["hello", "generate"], .["decode_raw", "probe", "transcode"]},
     .{"sherpa-onnx", "sherpa-onnx", .["hello"], .["keywords", "speaker_id", "streaming", "transcribe_file", "tts", "vad"]},
     .{"llvm-faust", "llvm-faust", .["hello", "loop", "emit_object"], .[]},
     .{"faust", "faust", .["hello", "params", "sine_wav"], .[]},
     .{"soloud", "soloud", .["hello", "render_to_wav"], .["play_tone"]},
     .{"chromaprint", "chromaprint", .["hello"], .["compare"]},
+    // GPL, so it stays out of the combined test and demo: importing it would put those programs under the GPL too.
+    .{"audacity-timestretch", "", .["hello", "streaming"], .["stretch_wav"]},
 ];
 
 #if OS == .LINUX && CPU == .X64        HOST :: "linux-x64";
@@ -68,6 +70,10 @@ step :: (what: string, args: ..string, cwd := "", show_output := false) -> bool 
     return ok;
 }
 
+has_archive :: (b: Binding) -> bool { return b.archive.count > 0; }
+
+archive_missing :: (b: Binding) -> bool { return has_archive(b) && !file_exists(archive_path(b)); }
+
 archive_path :: (b: Binding) -> string {
     #if OS == .WINDOWS file := tprint("%.lib", b.archive); else file := tprint("lib%.a", b.archive);
     return tprint("%/%/lib/%/%", b.name, b.name, HOST, file);
@@ -79,6 +85,11 @@ has_published_archive :: (b: Binding) -> bool {
 }
 
 provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
+    if !has_archive(b) {
+        print("ok    % is pure Jai, with no archive\n", b.name);
+        passed += 1;
+        return true;
+    }
     if force return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.name);
     if file_exists(archive_path(b)) {
         print("ok    % archive present\n", b.name);
@@ -102,12 +113,12 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
 }
 
 run_tests :: (b: Binding) {
-    if !file_exists(archive_path(b)) { missing(b); return; }
+    if archive_missing(b) { missing(b); return; }
     step(tprint("% tests", b.name), "jacket", "test", cwd = b.name);
 }
 
 run_examples :: (b: Binding) {
-    if !file_exists(archive_path(b)) { missing(b); return; }
+    if archive_missing(b) { missing(b); return; }
     for name: b.run {
         exe := tprint("examples/%.bin", name);
         if step(tprint("% builds %", b.name, name), "jaic", tprint("examples/%.jai", name), "-import_dir", ".", "-exe", exe, cwd = b.name)
@@ -124,10 +135,10 @@ missing :: (b: Binding) {
 
 // Builds a program that imports every binding, then runs it from the repo root.
 build_and_run_combined :: (label: string, source: string, exe: string, show_output := false) {
-    for BINDINGS if !file_exists(archive_path(it)) { missing(it); return; }
+    for BINDINGS if archive_missing(it) { missing(it); return; }
     command: [..] string;
     array_add(*command, "jaic", source);
-    for BINDINGS array_add(*command, "-import_dir", it.name);
+    for BINDINGS if has_archive(it) array_add(*command, "-import_dir", it.name);
     array_add(*command, "-exe", exe);
     if step(tprint("% builds", label), ..command) step(tprint("% runs", label), tprint("%/%", root, exe), show_output = show_output);
 }
@@ -156,7 +167,7 @@ main :: () {
     wants :: (command: string, name: string) -> bool { return command == "all" || command == name; }
 
     if command == "list" {
-        for chosen print("%  %\n", ifx file_exists(archive_path(it)) then "present" else "missing", it.name);
+        for chosen print("%  %\n", ifx !has_archive(it) then "no archive" else ifx file_exists(archive_path(it)) then "present" else "missing", it.name);
         return;
     }
     if wants(command, "libs") {

@@ -203,7 +203,7 @@ decode_video_count :: (path: string) -> Decoded {
 }
 
 // How alike the mix and the encoded file sound, from 0 to 1.
-compare_by_sound :: (song: [] float32, path: string) -> float64 {
+compare_by_sound :: (song: [] float32, path: string) -> same_song: float64, backwards: float64 {
     decoded: [..] s16;
     defer array_free(decoded);
     media, err := open_media(path);
@@ -222,7 +222,16 @@ compare_by_sound :: (song: [] float32, path: string) -> float64 {
     b, b_error := Print.fingerprint(decoded, RATE, 1);
     if b_error fail("cannot fingerprint the file: %", b_error);
     defer Print.free_fingerprint(*b);
-    return Print.similarity(a.raw, b.raw);
+
+    // The check needs to be able to fail, so also compare with the song played backwards.
+    for 0..original.count / 2 - 1 {
+        other := original.count - 1 - it;
+        original[it], original[other] = original[other], original[it];
+    }
+    c, c_error := Print.fingerprint(original, RATE, 1);
+    if c_error fail("cannot fingerprint the reversed mix: %", c_error);
+    defer Print.free_fingerprint(*c);
+    return Print.similarity(a.raw, b.raw), Print.similarity(c.raw, b.raw);
 }
 
 Summary :: struct { notes: int; seconds: float64; highest: string; }
@@ -320,9 +329,9 @@ main :: () {
     expected := frames * RATE / FPS;
     if abs(decoded.audio_samples_seen - expected) > 2048 fail("decoded % audio samples, expected about %", decoded.audio_samples_seen, expected);
 
-    likeness := compare_by_sound(song, mp4_path);
-    print("chromaprint  % the MP4's audio sounds % alike to the mix\n", Print.chromaprint_version(), likeness);
-    if likeness < 0.8 fail("the encoded audio no longer sounds like the mix");
+    likeness, backwards := compare_by_sound(song, mp4_path);
+    print("chromaprint  % the MP4 sounds % alike to the mix, and % alike to it played backwards\n", Print.chromaprint_version(), likeness, backwards);
+    if likeness < 0.8 || backwards >= likeness fail("the encoded audio no longer sounds like the mix");
 
     bytes, read_ok := read_entire_file(mp4_path);
     if !read_ok fail("cannot read %", mp4_path);

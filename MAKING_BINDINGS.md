@@ -21,8 +21,8 @@ mylib/
 ├── jacket.toml
 ├── mylib/                  the module people import
 │   ├── module.jai          the API you write by hand
-│   ├── c.jai               generated, never edited
-│   ├── link.jai            picks the archive for each platform
+│   ├── c/module.jai        generated, never edited, and private
+│   ├── c/link.jai          picks the archive for each platform
 │   ├── lib/<platform>/     libmylib.a, or mylib.lib on Windows
 │   └── tests/
 ├── examples/hello.jai
@@ -79,18 +79,18 @@ Always test the script from a fresh clone. Leftover files hide bugs: a `get_abso
 
 ## 3. Choose the archive for each platform
 
-`mylib/link.jai`, with paths relative to the file:
+`mylib/c/link.jai`, with paths relative to the file:
 
 ```jai
-#if OS == .LINUX && CPU == .X64        mylib_lib :: #library,no_dll "lib/linux-x64/libmylib";
-else #if OS == .LINUX && CPU == .ARM64 mylib_lib :: #library,no_dll "lib/linux-arm64/libmylib";
-else #if OS == .MACOS && CPU == .ARM64 mylib_lib :: #library,no_dll "lib/macos-arm64/libmylib";
-else #if OS == .MACOS && CPU == .X64   mylib_lib :: #library,no_dll "lib/macos-x64/libmylib";
-else #if OS == .WINDOWS && CPU == .X64 mylib_lib :: #library,no_dll "lib/windows-x64/mylib";
+#if OS == .LINUX && CPU == .X64        mylib_lib :: #library,no_dll "../lib/linux-x64/libmylib";
+else #if OS == .LINUX && CPU == .ARM64 mylib_lib :: #library,no_dll "../lib/linux-arm64/libmylib";
+else #if OS == .MACOS && CPU == .ARM64 mylib_lib :: #library,no_dll "../lib/macos-arm64/libmylib";
+else #if OS == .MACOS && CPU == .X64   mylib_lib :: #library,no_dll "../lib/macos-x64/libmylib";
+else #if OS == .WINDOWS && CPU == .X64 mylib_lib :: #library,no_dll "../lib/windows-x64/mylib";
 else #assert(false, "mylib: no prebuilt library for this OS and CPU");
 ```
 
-System libraries the archive needs go here too, as `#system_library,link_always "pthread";`. A library name must be a string literal, which is why this is an `#if` chain.
+System libraries the archive needs go here too, as `#system_library,link_always "pthread";`. A library name must be a string literal, which is why this is an `#if` chain. To let a small library run at compile time in `#run`, copy the `.so`-checking version in [chromaprint/chromaprint/c/link.jai](chromaprint/chromaprint/c/link.jai): without that check, removing `,no_dll` can silently load a system copy of the library.
 
 ## 4. Generate the raw declarations
 
@@ -111,7 +111,7 @@ main :: () {
     array_add(*o.strip_prefixes, "mylib_");
     array_add(*o.strip_prefixes, "MYLIB_");
     o.footer = "#scope_file\n#load \"link.jai\";\n";
-    if !generate_bindings(o, "mylib/c.jai") exit(1);
+    if !generate_bindings(o, "mylib/c/module.jai") exit(1);
 }
 ```
 
@@ -129,15 +129,18 @@ Run it with `jaic tools/generate.jai -interp`. Calling it from `#run` fails in 0
 
 ## 5. Write the API
 
-This is what makes it a binding worth using. `module.jai` loads the generated code privately and exposes a Jai API:
+This is what makes it a binding worth using. `module.jai` loads the generated code privately and exposes a Jai API, following [Conventions](#conventions):
 
 ```jai
 #import "Basic";
-C :: #import,file "c.jai";
+
+#scope_module
+C :: #import,file "c/module.jai";
+#scope_export
 
 Thing :: struct { handle: *C.thing; }
 
-open :: (path: string) -> Thing, error: string {
+open_thing :: (path: string) -> Thing, error: string {
     handle: *C.thing;
     code := C.open(temp_c_string(path), *handle);
     if code != 0 return .{}, to_string(C.strerror(code));
@@ -146,15 +149,15 @@ open :: (path: string) -> Thing, error: string {
 
 close :: (thing: *Thing) {
     if thing.handle C.close(thing.handle);
-    thing.handle = null;
+    thing.* = .{};
 }
 ```
 
 Aim for what a good C++ wrapper gives its users:
 
-- **Strings and slices:** take `string` and `[] T`, and do the C conversion inside. Say who owns anything you return.
+- **Strings and slices:** take `string` and `[] T`, and do the C conversion inside. Returned data comes from `context.allocator`, and each procedure says who owns what it returns.
 - **Errors as values:** multiple returns with the error last and a readable message, so callers never compare C integers.
-- **Cleanup that suits `defer`:** `close(*thing)` is safe to call twice.
+- **Cleanup that suits `defer`:** `close(*thing)` is safe to call twice, and a zero value fails clearly rather than crashing.
 - **Overloads and polymorphism:** `bind(stmt, 1, value)` for any type, `column(stmt, 0, string)`.
 - **`for` over things:** `for row: rows(*query)`, using `for_expansion`. It needs a plain `#import`, so keep your public names safe to import plainly, and leave raw names in `C`.
 - **Callbacks:** take a Jai procedure with typed user data, and hide the `#c_call` trampoline. A callback running on a thread C created needs a fresh `#Context`, which has no temporary storage until you give it some.
@@ -169,7 +172,7 @@ Tests go in `mylib/tests/` and run with `jacket test`:
 #import "mylib";
 
 opens_and_closes :: (t: *Test) {
-    thing, error := open("x");
+    thing, error := open_thing("x");
     expect_equal(error, "");
     close(*thing);
 } @test
@@ -180,6 +183,8 @@ opens_and_closes :: (t: *Test) {
 - Don't use the network or commit media. Generate data in the test, and have anything needing a large download skip itself with a clear message.
 
 Add `examples/hello.jai`, which must run with no arguments or downloads, and examples for each main use. Examples write their output to a gitignored location.
+
+Fence the examples in doc comments, ending in an `assert`, and `jacket test` runs them as tests.
 
 ## 7. Write the README
 
@@ -217,6 +222,252 @@ To run arm64 for real on x64 Linux, cross-build the archive with `zig cc -target
 
 A compile-check proves little about linking or ABI. A platform only counts as working once CI has run it there.
 
+## Conventions
+
+The test for every decision: would someone who didn't know this wraps C guess it? Compare against `stdlib/Extensions`, not against `xxHash` or `stb_image`.
+
+### Names
+
+- Procedures are `snake_case`, types are `Capitalized_Snake`, constants and enum members are `UPPER_SNAKE`. Enum members drop the C prefix: `.RGB24`, never `.AV_PIX_FMT_RGB24`.
+- Overload on the first parameter rather than adding a type to the name: `close(*media)`, not `close_media(*media)`. Overloads across modules resolve by type, so `init`, `reset` and `close` are safe.
+- **Anything taking no arguments gets the library's name:** `sqlite_version()`, never `version()`. These can't resolve by type.
+- **A type with a generic name gets the library's name:** `Sqlite_Error`, `Ffmpeg_Resampler`. When two modules export the same type name, the first import silently wins, so a generic `Resampler` or `Reader` can change meaning with import order. A program can't declare that name either (`declaration-hides-import`). Distinctive names such as `Voice` and `Hasher` may stay bare.
+- Don't use `get_` unless there's a matching `set_`.
+- A name means the same thing as in the stdlib: `finalize` isn't cleanup.
+
+### Layout of the raw API
+
+- The generated code goes in `<lib>/c/module.jai`, with `link.jai` beside it.
+- `C` is private:
+
+  ```jai
+  #scope_module
+  C :: #import,file "c/module.jai";
+  #scope_export
+  ```
+
+- Users who want raw calls import it under the name they choose: `C :: #import "sqlite/c";`. It's the same module, so `db.handle` passes straight to it. Say so at the top of `module.jai`.
+- Public signatures don't name `C.*` types, except in an advanced section marked as such.
+- Don't put raw names at the top level, because they'd show up in plain imports.
+
+### Lifetime
+
+| You got it from | You release it with |
+|---|---|
+| Any C-backed handle: `open*`, `make_*`, `create_*`, `compile_*`, `prepare` | `close(*x)` |
+| A slice or string returned by value | `free`, `array_free` |
+| A returned struct holding allocations | `free_<noun>(*x)` |
+
+- `close` takes a pointer, zeroes the struct, and is safe twice and on a zero or failed value. So this always works:
+
+  ```jai
+  x, err := open_thing();
+  defer close(*x);
+  if err ...
+  ```
+
+- For several handle types sharing a base, take the base by pointer. `*Wav` converts to `*Audio_Source` through `#as using`.
+- Never `destroy`, `dispose`, `release`, `deinit_x` or `close_x`.
+- **The zero value must work or fail clearly.** Never let an uninitialized struct produce wrong results. Use lazy initialization or an assertion. Native example: `Hash_Table`.
+- Add `} @Opens` to procedures that acquire something, so `jailint` reports `unclosed_resource`.
+
+### Memory
+
+Write exactly one sentence at the top of `module.jai` saying what the C library allocates and that it isn't `context.allocator`. Don't route the library's memory to `context.allocator` by default. It lives across many contexts, and a temporary allocator would corrupt it. An opt-in process-wide `use_allocator(a)` is fine where a hook exists.
+
+For what the wrapper itself returns or keeps:
+
+| What | Comes from | Example |
+|---|---|---|
+| Data the caller wants | `context.allocator`, and the caller writes `,, temp` for temporary use | `query_all`, `transcribe`, `render` |
+| Display text | Temporary storage, and it says so | `error_text`, `to_hex`, `print_ir`, `error.message` |
+| Data viewed in place | Borrowed, and it says for how long | `column`, frames from an iterator |
+| Names that never change | Static, and it says so | `codec_name` |
+
+- Anything a wrapper allocates and later frees must store `allocator: Allocator` and `push_allocator` it before freeing, or use `[..]`, which carries its own. `close` may run under a different allocator.
+- Every procedure returning a string or slice says which row applies.
+
+```jai
+Media :: struct { ...; allocator: Allocator; }
+open_media :: (...) { m.allocator = context.allocator; ... }
+close :: (m: *Media) { if !m.handle return; push_allocator(m.allocator); ... ; m.* = .{}; }
+```
+
+### Errors
+
+The result comes first and the error last.
+
+- **The library has failures callers branch on:** a struct and an enum, as `Extensions` does.
+
+  ```jai
+  Thing_Error_Kind :: enum u8 { NONE; NOT_FOUND; INVALID; OUT_OF_MEMORY; OTHER; }
+  Thing_Error :: struct {
+      kind: Thing_Error_Kind;
+      code: s32;       // the library's own number
+      message: string; // temporary
+  }
+  // One line, in temporary storage: "no error", or "NOT_FOUND: opening x".
+  error_text :: (error: Thing_Error) -> string { ... }
+  ```
+
+- **Only a message:** a named `error: string`, empty on success, so `if error` reads naturally.
+- **Yes or no, with no reason available:** `ok: bool`, which `jailint`'s `dropped_result` already checks.
+- Don't make callers compare C constants.
+- Don't say "see stderr". If C reports a reason only on stderr, check what you can first, and name the missing file.
+- Don't fail silently with an empty result.
+- An iterator can't return an error: use a field, `stmt.error`, documented on the iterator, and clear it when a loop starts.
+- Errors never need freeing.
+- Each binding defines its own type. Don't share one.
+
+### Callbacks
+
+Hide `#c_call` and take a Jai procedure and typed user data: `user: *$T, f: (user: *T, ...)`.
+
+| C calls back | Context to use | Pattern |
+|---|---|---|
+| Synchronously, during your call | **The caller's** | Put `*context` in the thunk, then `push_context t.caller.* { ... }` |
+| Synchronously, during a later call on the same handle | **The caller's** | Store `*context` on the handle for the duration of the call. sqlite: `set_clientdata` |
+| On a thread C created | **A new one**, with temporary storage and the captured logger | Below |
+
+A bare `#Context` has no temporary storage, so `tprint` and `log` allocate for good inside it. Give it its own:
+
+```jai
+with_callback_context :: (body: Code) #expand {
+    new_context: #Context;
+    push_context new_context {
+        page: [4096] u8 = ---;
+        storage: Temporary_Storage_Paged_Alloc;
+        storage.data = page.data;
+        storage.size = page.count;
+        storage.original_data = page.data;
+        storage.original_size = page.count;
+        storage.overflow_allocator = context.allocator;
+        context.temporary_storage = *storage.base;
+        defer reset_temporary_storage();
+        #insert body;
+    }
+}
+```
+
+### Logging
+
+- If the library can log through a hook, provide `use_context_logger()`. It captures `context.logger` and `context.logger_data` and is opt-in, as the hook is usually process-wide. Map severity to `.ERROR`, `.WARNING`, `.VERBOSE_ONLY` and `.VERY_VERBOSE_ONLY`.
+- If the library only writes to stderr, say so in the README.
+- A wrapper logs nothing by itself. It returns errors.
+
+### Types and enums
+
+- Use real `enum` and `enum_flags` in signatures, never bare integers. Hand-write them when the generator doesn't produce them.
+- Use `int` for counts and sizes and `string` and `[] T` for buffers, and do the C conversion inside. `xx` has no place in caller code. A `w := 640` must be able to pass straight to a width.
+- Hide a C struct behind a Jai struct with `using raw: *C_Struct` when callers need its fields, and add typed fields beside it. A raw pointer stays available as `.raw`.
+- Options with many fields go in a struct with defaults: `.{width = 640, height = 480}`.
+
+### Printing
+
+- Check `print("%", x)` on every public struct. Enums and member names should read properly.
+- Provide `error_text` for errors.
+- For values whose default print is useless, provide one procedure returning temporary text (`to_hex`).
+- Don't install a `struct_printer`.
+
+### Iteration
+
+```jai
+for_expansion :: (r: Stmt_Rows, body: Code, flags: For_Flags) #expand {
+    #assert(flags == 0, "rows() goes forward, by value");
+    ...
+}
+```
+
+- Always assert on the flags you don't support.
+- Say how long `it` lasts.
+- Tell users in the README that `for` needs a plain import. A local `using Name;` also works.
+
+### Compile-time diagnostics
+
+- Every polymorphic public procedure either accepts any `T` or rejects it at the call:
+
+  ```jai
+  bind :: (s: Stmt, index: int, value: $T) -> Sqlite_Error
+  #modify {
+      info := cast(*Type_Info) T;
+      if info.type == .INTEGER || info.type == .FLOAT || info.type == .ENUM || info.type == .BOOL return true;
+      return false, tprint("sqlite.bind: cannot bind a %; use an integer, float, ...", T);
+  }
+  { ... }
+  ```
+
+- `#assert(false, "...")` messages start with `library.procedure:` and list what's allowed.
+- Don't let a bad type reach a run-time check, or a `cast` deep inside the module.
+
+### Compile-time use
+
+`link.jai` uses the shared build only if it's there, and otherwise stays `,no_dll`, so `#run` can never silently use a system library:
+
+```jai
+#scope_file
+#import "Basic";
+#import "File_Utilities";
+#scope_export
+#if OS == .LINUX && CPU == .X64 {
+    #if #run file_exists(tprint("%lib/linux-x64/libthing.so", #filepath)) thing_lib :: #library "lib/linux-x64/libthing";
+    else                                                                  thing_lib :: #library,no_dll "lib/linux-x64/libthing";
+}
+```
+
+- Never remove `,no_dll` without this check.
+- Provide `tools/make_shared.jai`, which runs `cc -shared -o libthing.so -Wl,--whole-archive libthing.a -Wl,--no-whole-archive`. For archives with non-PIC assembly, add `-Wl,-Bsymbolic -Wl,-z,notext`.
+- Add a test that runs `#run` when the `.so` exists.
+- A `.so` under about 2 MB may be committed, for the platforms where it's been run.
+- Say in the README what works in `#run`, and that callbacks from C into `#run` code don't yet.
+
+### Missing archives
+
+A fetched archive's module checks for it at compile time and says what to run:
+
+```jai
+#scope_file
+#import "Basic";
+#import "Compiler";
+#import "File_Utilities";
+#run {
+    PLATFORM := "linux-x64";   // from your OS and CPU, as in link.jai
+    path := tprint("%lib/%/libthing.a", #filepath, PLATFORM);
+    if file_exists(path) return;
+    compiler_report(tprint("thing: the archive for % isn't here. Get it with:\n    jaic %../tools/fetch.jai -interp", PLATFORM, #filepath));
+}
+```
+
+Builds never touch the network by default. If a binding offers fetching on import, it's a program parameter, off by default: `#module_parameters()(AUTO_FETCH := false);`.
+
+### Module parameters
+
+Use only the second list (program parameters), so every importer shares one set of types. Use them only for what can't be decided at run time. Don't add parameters for anything the prebuilt archive fixes.
+
+### Documentation
+
+- `module.jai` starts with a comment: what it does, a runnable example, the memory rule, and how to reach the raw API.
+- Every public declaration has a comment directly above it, with its first sentence saying what it does. Mention failure and ownership. Skip what the signature says.
+- Examples are fenced, never indented:
+
+  ````jai
+  // ```jai
+  // assert(to_hex(hash("hello")) == "ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f");
+  // ```
+  ````
+
+  A plain `jai` fence runs under `jacket test`, so end it with an `assert`. Use `jai,no_run` for anything needing files or devices, and `jai,ignore` for fragments.
+- Link names as `[close]`, so hovers link too. Resolve every `broken_doc_link`.
+- Add `} @UseResult` to pure getters.
+- Before submitting: `jailint`, `jaifmt --check`, `jacket test`, and `jacket doc <lib> --check --no-test-examples`.
+
+### Getting it into a project
+
+Every README shows, in this order:
+
+1. Copy `<lib>/` into `modules/` beside your program. It needs nothing else.
+2. `jaic main.jai -import_dir path/to/<lib>`.
+3. `jacket dep add <repo> --name <lib> --module <lib>/<lib>`, then `jacket run`.
+
 ## Traps in the language
 
 | Trap | Instead |
@@ -229,4 +480,7 @@ A compile-check proves little about linking or ABI. A platform only counts as wo
 | A bare float literal in `..Any` arrives as `float32` | Pass a typed `float64` |
 | `-interp` and `#run` can't call static libraries | Use native builds for tests |
 | `-interp` starts in the main file's folder | Use `#filepath`, which ends in `/` |
+| `get_absolute_path` is empty for a path that doesn't exist yet | Create it first, or join `get_working_directory()` yourself |
+| Git Bash on Windows finds its own `/usr/bin/link.exe` before MSVC's | Build from PowerShell or a developer prompt |
+| A fresh `#Context` in a callback has no temporary storage, so `tprint` leaks | Give the callback its own |
 | `extract()` is unsupported on Windows | Use `fetch_and_unpack`, which writes entries itself |
