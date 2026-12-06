@@ -7,13 +7,16 @@
 // ```
 //
 // run with `jaic build.jai -import_dir path/to/jai-libs/libs`. For CLAP it writes `<name>.clap`: a bundle folder
-// with Info.plist on macOS, and on Linux and Windows the shared library itself, renamed.
+// with Info.plist on macOS, and on Linux and Windows the shared library itself, renamed. On macOS, when the plugin
+// exports `.AU`, it also writes `<name>.component`, with the AudioComponents entry in its Info.plist, and signs both
+// bundles ad hoc (`codesign --sign -`).
 
 #import "Basic";
 #import "Compiler";
 #import "File";
 #import "File_Utilities";
 #import "String";
+#import "Process";
 
 Plugin_Build :: struct {
     source: string;                     // the file that calls export_plugin, relative to the build script
@@ -52,6 +55,10 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     o.import_path = imports;
     set_build_options(o, w);
 
+    // Written by the AU export at compile time; left over from an earlier build, it would make a stale .component.
+    au_entry := tprint("%/AudioComponents.plist", intermediate);
+    if file_exists(au_entry) file_delete(au_entry);
+
     compiler_begin_intercept(w);
     add_build_file(join_path(here, b.source), w);
     failed := false;
@@ -73,7 +80,17 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     clap := join_path(output_dir, tprint("%.clap", b.name));
     #if OS == .MACOS {
         bundle_id := ifx b.bundle_id then b.bundle_id else tprint("org.jai-libs.%", b.name);
-        if !write_bundle(clap, library, b.name, bundle_id, b.version) return false;
+        if !write_bundle(clap, library, b.name, bundle_id, b.version, "") return false;
+        if !sign(clap) return false;
+        // The library exports both formats' entry points; a .component bundle is the AU's packaging.
+        entry, has_au := read_entire_file(au_entry, log_errors = false);
+        if has_au {
+            component := join_path(output_dir, tprint("%.component", b.name));
+            extra := tprint("\t<key>AudioComponents</key>\n\t<array>\n%\t</array>\n", entry);
+            if !write_bundle(component, library, b.name, tprint("%.component", bundle_id), b.version, extra) return false;
+            if !sign(component) return false;
+            print("build_plugin: wrote %\n", component);
+        }
     } else {
         if file_exists(clap) file_delete(clap);
         if !copy_file(library, clap) { print("build_plugin: couldn't copy % to %\n", library, clap); return false; }
@@ -91,7 +108,7 @@ join_path :: (a: string, b: string) -> string {
 }
 
 // A macOS bundle: name.clap/Contents/{Info.plist, PkgInfo, MacOS/name}.
-write_bundle :: (bundle: string, library: string, name: string, bundle_id: string, version: string) -> bool {
+write_bundle :: (bundle: string, library: string, name: string, bundle_id: string, version: string, extra: string) -> bool {
     if file_exists(bundle) delete_directory_tree(bundle);
     macos := tprint("%/Contents/MacOS", bundle);
     make_directory_if_it_does_not_exist(macos, recursive = true);
@@ -119,12 +136,20 @@ write_bundle :: (bundle: string, library: string, name: string, bundle_id: strin
 	<string>%3</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
-</dict>
+%4</dict>
 </plist>
-XML, xml_escape(name), xml_escape(bundle_id), xml_escape(version));
+XML, xml_escape(name), xml_escape(bundle_id), xml_escape(version), extra);
     if !write_entire_file(tprint("%/Contents/Info.plist", bundle), plist) return false;
     if !write_entire_file(tprint("%/Contents/PkgInfo", bundle), "BNDL????") return false;
     return true;
+}
+
+// An ad-hoc signature over the whole bundle, which arm64 Macs require before loading code, and which seals Info.plist.
+sign :: (bundle: string) -> bool {
+    result, out, err := run_command("codesign", "--force", "--sign", "-", bundle, capture_and_return_output = true);
+    if result.type == .EXITED && result.exit_code == 0 return true;
+    print("build_plugin: codesign --sign - % failed (it comes with Xcode's command line tools):\n%\n%\n", bundle, out, err);
+    return false;
 }
 
 xml_escape :: (s: string) -> string {

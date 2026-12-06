@@ -17,6 +17,7 @@ Probe :: struct {
         kind = .INSTRUMENT,
         features = .["stereo"],
         note_output = true,
+        audio_inputs = 0,
     };
 
     level: float64 = 0.5;      @Param(min=-1,max=1,digits=3)
@@ -61,4 +62,4 @@ Probe :: struct {
     }
 }
 
-#insert #run export_plugin(Probe, .{formats = .[.CLAP]});
+#insert #run export_plugin(Probe, .{formats = .[.CLAP, .AU]});

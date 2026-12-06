@@ -4,9 +4,9 @@ name: audio-plugin
 on:
   push:
     branches: [trunk, "ci/audio-plugin", "ci/au"]
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -82,3 +82,15 @@ jobs:
           ./.build/clap-validator/clap-validator validate examples/gain/Gain.clap
       - name: Validate Probe.clap, an instrument, with clap-validator
         run: ./.build/clap-validator/clap-validator validate tests/probe/Probe.clap
+      # The components are installed where the system looks, and the registrar restarted so it finds them at once.
+      - name: Validate the Audio Units with auval
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R examples/gain/Gain.component tests/probe/Probe.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -a | grep -i jail || true
+          auval -v aufx zamn Jail | tee auval-gain.txt
+          grep -q "AU VALIDATION SUCCEEDED" auval-gain.txt
+          auval -v aumu qmys Jail | tee auval-probe.txt
+          grep -q "AU VALIDATION SUCCEEDED" auval-probe.txt

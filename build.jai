@@ -51,6 +51,7 @@ BINDINGS :: Binding.[
     .{"vst3", "bindings/vst3", "", .["hello"], .[]},
     .{"vst2", "bindings/vst2", "", .["hello"], .[]},
     .{"clap", "bindings/clap", "", .["hello"], .[]},
+    .{"audio-unit", "bindings/audio-unit", "", .["hello"], .[]},
     // In libs/, pure Jai: a plugin's example is its build script, which compiles the plugin.
     .{"audio-plugin", "libs/audio-plugin", "", .[], .["gain/build"]},
     // GPL, so it stays out of the combined test and demo: importing it would put those programs under the GPL too.

@@ -1,4 +1,4 @@
-// A CLAP host for tests: loads any `.clap`, lists its plugins and their parameters, and runs an instance on known
+// A plugin host for tests. On macOS it also loads Audio Units: see au.jai. As a CLAP host, it loads any `.clap`, lists its plugins and their parameters, and runs an instance on known
 // audio and events, all on the calling thread, which acts as both the main thread and the audio thread.
 //
 // ```jai,ignore
@@ -21,6 +21,7 @@
 #import "clap";
 C :: #import "clap/c";
 #load "library.jai";
+#if OS == .MACOS #load "au.jai";
 
 // A loaded CLAP library. Release it with [close].
 Clap_Library :: struct {
@@ -51,7 +52,8 @@ Host_Param :: struct {
     min: float64;
     max: float64;
     default_value: float64;
-    flags: u32;          // CLAP_PARAM_* bits
+    flags: u32;          // CLAP_PARAM_* bits, or for an Audio Unit kAudioUnitParameterFlag_* bits
+    unit: string;        // an Audio Unit's custom unit name
 }
 
 // A plugin instance, active and processing. Release it with [close]. Its fields are on the heap, since the plugin
@@ -209,7 +211,7 @@ create_plugin :: (library: *Clap_Library, id: string, sample_rate: float64 = 480
         for 0..count - 1 {
             info: C.clap_param_info;
             if !pe.get_info(result.plugin, cast(u32) it, *info) { close(*result); return .{}, tprint("% gave no info for parameter %", id, it); }
-            params[it] = .{info.id, copy_string(to_string(info.name.data)), copy_string(to_string(info.module.data)), info.min_value, info.max_value, info.default_value, info.flags};
+            params[it] = .{info.id, copy_string(to_string(info.name.data)), copy_string(to_string(info.module.data)), info.min_value, info.max_value, info.default_value, info.flags, ""};
         }
     }
     if result.audio_ports_extension {
@@ -468,6 +470,8 @@ host_get_extension :: (host: *C.clap_host, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_PARAMS) return *host_params;
     return null;
 }
+
+#scope_module
 
 // The <string> after <key>name</key> in a property list, as temporary text; "" if there's none.
 plist_value :: (plist: string, name: string) -> string {
