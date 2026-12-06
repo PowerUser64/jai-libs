@@ -18,3 +18,5 @@ DSP_VERSION :: "0.1.0";
 
 // This library's version, as text. Static.
 dsp_version :: () -> string { return DSP_VERSION; } @UseResult
+
+#load "synth.jai";      // oscillators, noise, delay lines, followers, sample formats, decibels, denormals
