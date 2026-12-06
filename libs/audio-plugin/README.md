@@ -1,8 +1,8 @@
 # audio-plugin for Jai
 
-Audio plugins in pure Jai. You write one struct, whose fields marked `@Param` are the plugin's parameters, and a `process` procedure; one line exports it, and a three-line build script makes a `.clap`, and a VST 2 plugin if asked, that a host can load. No C or C++ is compiled or linked into a plugin.
+Audio plugins in pure Jai. You write one struct, whose fields marked `@Param` are the plugin's parameters, and a `process` procedure; one line exports it, and a three-line build script makes a `.clap`, and a VST 2 plugin and an Audio Unit if asked, that a host can load. No C or C++ is compiled or linked into a plugin.
 
-The core knows no plugin format. It's modelled on CLAP: a descriptor, parameters, audio ports, events at sample offsets, and saved state. A thin adapter per format turns that format's calls into calls on the core. CLAP and VST 2 have adapters so far; VST3 and AU (v2) are meant to follow without authors changing their code.
+The core knows no plugin format. It's modelled on CLAP: a descriptor, parameters, audio ports, events at sample offsets, and saved state. A thin adapter per format turns that format's calls into calls on the core. CLAP, VST 2 and Audio Units (v2, macOS) have adapters so far; VST3 is meant to follow without authors changing their code.
 
 ## Quick start
 
@@ -78,6 +78,8 @@ Fields with a `@Param` note are parameters. A float is continuous; an integer, b
 
 **Threads.** The adapter gives each host call a context of its own, with its own temporary storage. On the audio thread, `context.allocator` is an allocator that stops the plugin, printing what allocated, if `process` or `event` allocates, resizes or frees. Set `audio_allocation_policy` to `.REPORT` (print once, carry on), `.COUNT` or `.ALLOW` to change that; `.STOP` is the default so it's found while developing. Parameter values cross between threads as atomic 64-bit stores, so neither thread sees a torn value, and a value the main thread sets (a loaded state) reaches the struct at the start of the audio thread's next block.
 
+**Denormals.** Each audio-thread block runs with the CPU flushing denormals to zero (MXCSR FTZ and DAZ on x64, FPCR FZ on arm64, set through LLVM intrinsics in [float_mode.jai](float_mode.jai)), and the host's own mode is put back afterwards.
+
 **Limits now:** one plugin per library; one main audio port in and out, 32-bit floats, up to 32 channels; no GUI, latency, tail, transport, presets, note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see Jacket limits below).
 
 ## The adapter interface
@@ -94,12 +96,11 @@ A new format needs: a `Plugin_Format` member, a case in `export_plugin`, `<forma
 
 ## What the other formats will need
 
-Read from their SDKs' headers and the code here, not yet built or run (VST 2 is done: see above):
+Read from its SDK's headers and the code here, not yet built or run (VST 2 and AU are done: see below):
 
 - **VST3** (from steinbergmedia/vst3_c_api): one exported procedure, `GetPluginFactory`, plus `InitDll`/`ExitDll` on Windows, `ModuleEntry`/`ModuleExit` on Linux and `bundleEntry`/`bundleExit` on macOS, all functions, so no data symbol. COM-style objects with vtables, reference counting and `queryInterface` by 16-byte ids, for the component, edit controller, audio processor and streams; a 16-byte class id per plugin, which can be derived from `INFO.id` by hashing or given as a new `Plugin_Info` field with a default. Parameters are normalised 0 to 1 with per-block point queues (`IParamValueQueue`), which map onto `advance`/`deliver`; the controller and processor are separate objects, which the atomic values already allow. A `.vst3` bundle folder on every platform (`Contents/x86_64-linux/`, `Contents/x86_64-win/`, `Contents/MacOS/`), and `moduleinfo.json`. Validate with pluginval.
-- **AU v2** (macOS system frameworks): exported factory function named in the bundle's `Info.plist` `AudioComponents` entry, with four-character type, subtype and manufacturer codes (new `Plugin_Info` fields with defaults); a `.component` bundle with `-bundle` linking is usual, though a dynamic library may do; `AudioUnitGetProperty`/`SetProperty`/`Render` callbacks with Core Audio's types bound from the system headers, parameters as `AudioUnitParameterValue` with ramps, and state as a property list (this layout's bytes can go in as data). Validate with `auval`.
 
-Both take this core as it is, as VST 2 did; the format-specific parts are their entry points, packaging, and normalising parameter values, which `Param_Info` has the range for.
+It takes this core as it is, as VST 2 and AU did; the format-specific parts are their entry points, packaging, and normalising parameter values, which `Param_Info` has the range for.
 
 ## Jacket limits met, and how they're handled
 
@@ -115,9 +116,11 @@ Found in Jacket 0.44.0, both the release and the source checkout, with the evide
 
 `jacket test` here runs:
 
-- `tests/core.jai`, in-process with no adapter: parameters from notes (names, ranges, defaults, kinds, flags, enum names, ids), clamping, rounding and text both ways, reading and writing fields of every kind, state bytes against a layout written out by hand (ids are FNV-1a of the field names and the doubles are `struct.pack('<d')`, both from Python), loading older, partial, truncated, newer and foreign states, a block split at three events with each stretch's offset, length and parameter value checked, main-thread requests reaching the audio thread, and the audio allocator counting an allocation and a free.
+- `tests/core.jai`, in-process with no adapter: parameters from notes (names, ranges, defaults, kinds, flags, enum names, ids), clamping, rounding and text both ways, reading and writing fields of every kind, state bytes against a layout written out by hand (ids are FNV-1a of the field names and the doubles are `struct.pack('<d')`, both from Python), loading older, partial, truncated, newer and foreign states, a block split at three events with each stretch's offset, length and parameter value checked, main-thread requests reaching the audio thread, the audio allocator counting an allocation and a free, and denormals flushing to zero inside a block (a denormal input times 0.5 comes out 0) but not after it, with the flag bits back as they were.
 - `tests/clap.jai`, through the test host in `host/`, on `Gain.clap` and `tests/probe/Probe.clap`, both built by the test: the descriptor and features, the parameter's id, name, range, default and flags, -6.0206 dB halving a ramp within 1e-6 (10^(-6.0206/20) = 0.49999999501), automation points at samples 100 and 300 landing exactly there, in place, text conversions ("-6.02 dB"), state bytes equal to the documented ones, a round trip through streams that move one or three bytes at a time, bad states refused with nothing changed, the probe's five parameters of every kind, notes, MIDI and a parameter change landing on their samples, a NOTE_END sent back at the note off's sample, and a separate program that loads the probe, makes it allocate in `process`, and is stopped with the message on stderr.
 - `tests/vst2.jai`, run from the same test after the CLAP checks, through the test host's VST 2 side ([host/vst2.jai](host/vst2.jai)) on the VST 2 builds of both plugins: the effect's fields (magic, the derived ids `Mtkv` and `0QwU`, worked out separately in Python, version, channels, flags, category), names and `SUPPORTS` answers, the parameter's name, label and text at both ends of its range, -6.0206 dB (53.9794 / 84 in 0 to 1) halving a ramp within 1e-6 through `process_float` and `process_double`, a value set between blocks applying from the first sample of the next, the chunk equal to the documented bytes (the same as CLAP's) and loading into a second instance, bad chunks refused with nothing changed, the probe's notes from MIDI landing on their delta frames (40, 90, 150 and 200, the last a note-on with velocity 0), its control change coming back at frame 220 through host opcode 0x08, want-MIDI on resume, and a separate program that loads the probe as VST 2, makes it allocate in `process`, and is stopped.
+- `tests/au.jai`, on macOS, run from the same test after the CLAP and VST 2 checks, through the test host's AU side ([host/au.jai](host/au.jai)): it loads each `.component`'s library, registers its factory with `AudioComponentRegister` (or, if that fails, uses the copy CI installs), and drives it through Apple's `AudioUnitSetProperty`, `AudioUnitScheduleParameters`, `MusicDeviceMIDIEvent` and `AudioUnitRender`: the Info.plist codes (`aufx`/`zamn`/`Jail` and `aumu`/`qmys`/`Jail`, the subtypes worked out separately in Python), the parameter's name, range, flags and text, -6.0206 dB halving a ramp within 1e-6, scheduled changes at samples 100 and 300 landing there, a ramp from -60 to 0 dB over samples 64 to 192 passing -30 dB (0.0316228) at sample 128 and only rising, ClassInfo holding the documented bytes (the same as CLAP's) and restoring them in another instance, a state with another component's type and a bad one refused with nothing changed, the probe's enum names, custom unit and flags, MIDI notes at 40, 90, 150 and 200 landing there, too many frames refused, an unknown parameter refused, and denormal input coming out as zeros.
+- In `tests/clap.jai` too: a denormal input through the built, optimized `Gain.clap` comes out as zeros, and the host's floating-point mode is unchanged after.
 - [tests/vst2_c_host/host.c](tests/vst2_c_host/host.c), run in CI by `tests/vst2_c_host/run.jai` with the platform's C compiler (MSVC on Windows): a C host on vst.h loads both built plugins and checks the same things from C: the -6.0206 dB halving in 32 and 64 bits, the documented chunk bytes and loading them elsewhere, notes at their frames, and the event sent back.
 - pluginval 1.0.4 (Tracktion's release, which hosts VST 2) on both VST 2 builds at strictness 10, GUI tests skipped, by `tools/run_pluginval.jai`, on every platform but linux-arm64, which pluginval has no release for.
 - `tests/shared_library/`, run in CI: a minimal Jai shared library exporting a procedure and a data symbol, loaded with `dlopen`/`LoadLibraryW`, both read and the values checked.
@@ -132,7 +135,7 @@ clap-validator 0.4.1 (commit `152b982`) runs in CI on both plugins: the release 
 | macos-x64 | 33, 0, 11 | 35, 1, 8 |
 | windows-x64 | 31, 1, 12 | 34, 1, 9 |
 
-Every warning is `process-audio-denormals`: on x64 the plugin took 1.8 to 3.3 times as long on denormal input, because nothing sets the CPU's flush-to-zero mode yet. Doing that needs `#asm` on x64 and something else on arm64, where Jacket has no `#asm`; it's not done. Gain.clap's skips are for what it doesn't offer: `preset-discovery-crawl`, `-descriptor-consistency` and `-load` (no preset discovery), `process-audio-double-out-of-place` and `-in-place` (no 64-bit audio), `process-note-out-of-place-basic`, `-inconsistent` and `-wildcard` (an effect takes no notes), and `layout-audio-ports-activation`, `layout-audio-ports-config` and `layout-configurable-audio-ports` (those extensions aren't offered). Windows skips `scan-rtld-now` too, which is for Unix only.
+Every warning is `process-audio-denormals`. Since then the core flushes denormals (see Writing a plugin), and the tests show a built plugin turning denormal input into zeros; even so, in run 47634022025 the warning stayed on the x64 runners (3.5x on macos-x64, 4.4x on linux-x64, 3.7x on windows-x64), and none on arm64. Our guess, not checked: clap-validator makes the denormal input itself, inside the timed loop, on its own thread without flush-to-zero, and that is what's slow on those Intel runners. Here, on an AMD CPU, the ratio was 1.2 to 1.3 with flushing off and under 1.2 with it on. Gain.clap's skips are for what it doesn't offer: `preset-discovery-crawl`, `-descriptor-consistency` and `-load` (no preset discovery), `process-audio-double-out-of-place` and `-in-place` (no 64-bit audio), `process-note-out-of-place-basic`, `-inconsistent` and `-wildcard` (an effect takes no notes), and `layout-audio-ports-activation`, `layout-audio-ports-config` and `layout-configurable-audio-ports` (those extensions aren't offered). Windows skips `scan-rtld-now` too, which is for Unix only.
 
 ## Platforms
 
@@ -140,6 +143,8 @@ Every warning is `process-audio-denormals`: on x64 the plugin took 1.8 to 3.3 ti
 |---|---|
 | linux-x64 | Ran here: tests, gain example, clap-validator, on Jacket 0.44.0; tests also on the source checkout. And in CI |
 | linux-arm64, macos-arm64, macos-x64, windows-x64 | Ran in CI (run 47630525896): the shared-library check, the gain build, all tests including the test host, clap-validator on both plugins |
+
+Audio Units, in CI run 47634022025 on macos-arm64 and macos-x64: the tests, including tests/au.jai, passed; `auval -v aufx zamn Jail` and `auval -v aumu qmys Jail` printed AU VALIDATION SUCCEEDED with no warnings; and pluginval 1.0.4 at strictness 10 passed both `.component`s. An earlier run's auval warnings (the preset name not kept in ClassInfo, and processing in place reported but not done) are fixed. Whether the test host's in-process registration succeeded on the runners, or it used the installed copy, isn't recorded: the test prints it only when it fails. On Linux and Windows, `.AU` in `formats` is skipped, so the same source builds there; that ran in the same run.
 
 VST 2, in CI run 47632301272: on all five platforms the tests (including tests/vst2.jai) and the C host passed, and pluginval 1.0.4 at strictness 10 passed both VST 2 builds on linux-x64, macos-arm64, macos-x64 and windows-x64. linux-arm64 has no pluginval to run. The macOS `.vst` is a bundle around a dynamic library, as the `.clap` is, and pluginval loads it.
 
@@ -164,6 +169,18 @@ What a host gets:
 
 Not done: transport (the time info from host opcode 0x07 isn't read yet), speaker arrangements, bypass, offline processing, more than one plugin per library.
 
+## Audio Units
+
+`.AU` in `formats` (`export_plugin(Gain, .{formats = .[.CLAP, .VST2, .AU]})`) makes the same library an Audio Unit (version 2) on macOS, through [au/](au/module.jai), which uses [bindings/audio-unit](../../bindings/audio-unit/README.md). Elsewhere `.AU` is skipped, by design, so one formats list builds on every platform. On macOS `build_plugin` also writes `<name>.component`, a bundle whose Info.plist has the AudioComponents entry, and signs every bundle ad hoc with `codesign --sign -`, which arm64 Macs need before loading code. `libs/audio-plugin` then needs `bindings/audio-unit` beside it.
+
+**Codes**, derived from Plugin_Info so they don't change while `id` and `vendor` don't (`au_codes` in au/module.jai):
+- type: `aumu` for an INSTRUMENT, `aumi` for a NOTE_EFFECT, `aumf` for an effect with `note_input`, else `aufx`;
+- manufacturer: the vendor's first four letters or digits, the first upper-cased and the rest lower-cased, padded with `x`: "jai-libs" gives `Jail`. Apple keeps all-lower-case codes for itself;
+- subtype: FNV-1a (32-bit) of `id`, as four base-36 digits (0-9, a-z), least significant first;
+- version: `major << 16 | minor << 8 | patch` from `version`; name: "Vendor: Name"; factory: `AudioPluginAUFactory`.
+
+**What it does:** the factory and `Open`/`Close`/`Lookup`; Initialize (activating the core at the stream's sample rate and MaximumFramesPerSlice), Uninitialize, Reset; float32 non-interleaved stream formats with the plugin's channel counts; ParameterList, ParameterInfo (units: dB, Hz, %, s and ms map to Apple's, other units are custom, enums are indexed with ParameterValueStrings, `hidden` is ExpertMode, `readonly` MeterReadOnly, `no_automation` NonRealTime), ParameterStringFromValue and ValueFromString; Get/SetParameter, and ScheduleParameters with immediate events at their sample and ramps as a change every 16 samples; render pulling input through SetRenderCallback or MakeConnection, rendering in place when the host leaves the output buffers to it; MIDI for instruments and note effects, with note on and off turned into note events and the rest left as MIDI; ClassInfo as a dictionary whose `data` is the core's state bytes; PresentPreset, BypassEffect for effects, Latency and TailTime (both 0), property listeners and render notifications. Not done: MIDI output, more than one bus, the AudioChannelLayout properties, factory presets, a Cocoa view, AUv3.
+
 ## Testing in a DAW
 
 Not done by us: we haven't loaded these plugins in any DAW. To try one:
@@ -185,6 +202,16 @@ Report what host, version and platform you used, and what happened.
 
 Report the REAPER version, platform and what happened.
 
+**Audio Units, on macOS, in Logic Pro, GarageBand or REAPER.** Not done by us either:
+
+1. Build as above on a Mac; you get `Gain.component` beside `Gain.clap` and `Gain.vst`.
+2. Copy it: `cp -R examples/gain/Gain.component ~/Library/Audio/Plug-Ins/Components/`, then `killall -9 AudioComponentRegistrar` so the system notices it.
+3. Check the system sees it: `auval -v aufx zamn Jail` should end with AU VALIDATION SUCCEEDED. For the probe, an instrument, `auval -v aumu qmys Jail`.
+4. Logic Pro: open Plug-in Manager (Logic Pro > Settings > Plug-in Manager), find "jai-libs: Jai Gain", and if it isn't marked as passed, select it and click "Reset & Rescan Selection". On an audio track, add it from Audio Units > jai-libs. GarageBand: add it from the track's Plug-ins area, under Audio Units. REAPER: Options > Preferences > Plug-ins > AU, then pick it from the FX browser's AU list.
+5. Check, as for the other formats: Gain at -6.02 halves the level; automation moves it at the right place (Audio Units get sample offsets, so it should be exact); saving and reopening the project restores the value; for the probe on a software instrument track, notes from the keyboard or a region reach it (its output 1 shows the key).
+
+Report the host, its version, macOS version, Mac (Intel or Apple silicon) and what happened.
+
 ## License
 
-MIT, like the rest of the repository. CLAP itself is MIT (see [bindings/clap](../../bindings/clap/README.md)); vst2sdk is BSD-3-Clause (see [bindings/vst2](../../bindings/vst2/README.md)). clap-validator, which CI downloads to run beside the plugins and never links, is MIT too; pluginval, run the same way and never linked, is GPL-3.0.
+MIT, like the rest of the repository. CLAP itself is MIT (see [bindings/clap](../../bindings/clap/README.md)); vst2sdk is BSD-3-Clause (see [bindings/vst2](../../bindings/vst2/README.md)). clap-validator, which CI downloads to run beside the plugins and never links, is MIT too; pluginval, run the same way and never linked, is GPL-3.0. The Audio Unit side uses Apple's frameworks on the user's Mac, under Apple's terms; no Apple code or headers are in this repository (see [bindings/audio-unit](../../bindings/audio-unit/README.md)).
