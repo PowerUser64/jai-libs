@@ -12,6 +12,8 @@
 // On macOS, an AU export also gives `<name>.component`, with the AudioComponents entry in its Info.plist, and
 // every bundle is signed ad hoc (`codesign --sign -`), which arm64 Macs need before loading code.
 // For VST3, `<name>.vst3`: a bundle folder on every platform, with Contents/Resources/moduleinfo.json.
+// For STANDALONE, `<name>` (`<name>.exe` on Windows): the plugin as a program of its own, on the audio devices, from
+// a second compile of the source as an executable (see audio-plugin/standalone). It needs bindings/miniaudio.
 
 #import "Basic";
 #import "Compiler";
@@ -66,7 +68,7 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
 
     // Each format's export file leaves <format>.format here while compiling: see note_exported_format. The AU export
     // also writes its Info.plist entry, AudioComponents.plist.
-    for string.["CLAP", "VST2", "AU", "VST3"] {
+    for string.["CLAP", "VST2", "AU", "VST3", "STANDALONE"] {
         marker := tprint("%/%.format", intermediate, it);
         if file_exists(marker) file_delete(marker);
     }
@@ -126,11 +128,52 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
         if !package(library, join_path(output_dir, tprint("%.component", b.name)), b, extra, ".component", view_class, component_class) return false;
         wrote += 1;
     }
+    if file_exists(tprint("%/STANDALONE.format", intermediate)) {
+        if !build_standalone(b, here, output_dir, intermediate, imports) return false;
+        wrote += 1;
+    }
     if !wrote { print("build_plugin: % exports no format; does it call export_plugin?\n", b.source); return false; }
     return true;
 }
 
 #scope_file
+
+// Compiles the source again, as an executable whose `main` is audio-plugin/standalone's: `<name>` in `output_dir`.
+build_standalone :: (b: Plugin_Build, here: string, output_dir: string, intermediate: string, imports: [] string) -> bool {
+    w := compiler_create_workspace(tprint("% standalone", b.name));
+    o := get_build_options(w);
+    o.output_type = .EXECUTABLE;
+    o.output_path = output_dir;
+    o.intermediate_path = tprint("%/standalone", intermediate);
+    make_directory_if_it_does_not_exist(o.intermediate_path, recursive = true);
+    o.output_executable_name = b.name;      // .exe is appended on Windows
+    if b.optimized set_optimization(*o, .OPTIMIZED);
+    o.import_path = imports;
+    if b.link_args {
+        link: [..] string;
+        array_add(*link, ..o.additional_linker_arguments);
+        array_add(*link, ..b.link_args);
+        o.additional_linker_arguments = link;
+    }
+    set_build_options(o, w);
+    compiler_begin_intercept(w);
+    add_build_file(join_path(here, b.source), w);
+    failed := false;
+    while true {
+        message := compiler_wait_for_message();
+        if message.kind == .COMPLETE {
+            failed = (cast(*Message_Complete) message).error_code != .NONE;
+            break;
+        }
+    }
+    compiler_end_intercept(w);
+    if failed { print("build_plugin: % didn't compile as a standalone program\n", b.source); return false; }
+    #if OS == .WINDOWS exe := join_path(output_dir, tprint("%.exe", b.name));
+    else               exe := join_path(output_dir, b.name);
+    if !file_exists(exe) { print("build_plugin: the compiler said it built %, but it isn't there\n", exe); return false; }
+    print("build_plugin: wrote %\n", exe);
+    return true;
+}
 
 // Writes the library as `path`: a bundle on macOS, a renamed copy elsewhere.
 package :: (library: string, path: string, b: Plugin_Build, extra := "", id_suffix := "", rename_from := "", rename_to := "") -> bool {
