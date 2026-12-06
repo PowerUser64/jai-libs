@@ -120,14 +120,26 @@ Found in Jacket 0.44.0, both the release and the source checkout, with the evide
 - `tests/clap.jai`, through the test host in `host/`, on `Gain.clap` and `tests/probe/Probe.clap`, both built by the test: the descriptor and features, the parameter's id, name, range, default and flags, -6.0206 dB halving a ramp within 1e-6 (10^(-6.0206/20) = 0.49999999501), automation points at samples 100 and 300 landing exactly there, in place, text conversions ("-6.02 dB"), state bytes equal to the documented ones, a round trip through streams that move one or three bytes at a time, bad states refused with nothing changed, the probe's five parameters of every kind, notes, MIDI and a parameter change landing on their samples, a NOTE_END sent back at the note off's sample, and a separate program that loads the probe, makes it allocate in `process`, and is stopped with the message on stderr.
 - `tests/shared_library/`, run in CI: a minimal Jai shared library exporting a procedure and a data symbol, loaded with `dlopen`/`LoadLibraryW`, both read and the values checked.
 
-clap-validator 0.4.1 (commit `152b982`) runs in CI on both plugins. On linux-x64 here, `Gain.clap`: 44 tests, 33 passed, 0 failed, 0 warnings, 11 skipped. The skips are for what the plugin doesn't offer: `preset-discovery-crawl`, `-descriptor-consistency` and `-load` (no preset discovery), `process-audio-double-out-of-place` and `-in-place` (no 64-bit audio), `process-note-out-of-place-basic`, `-inconsistent` and `-wildcard` (an effect takes no notes), and `layout-audio-ports-activation`, `layout-audio-ports-config` and `layout-configurable-audio-ports` (those extensions aren't offered).
+clap-validator 0.4.1 (commit `152b982`) runs in CI on both plugins: the release build on four platforms, and on linux-arm64 the same commit built with cargo. In CI run 47630525896, on all five platforms, neither plugin failed any of the 44 tests:
+
+| | Gain.clap: passed, warnings, skipped | Probe.clap: passed, warnings, skipped |
+|---|---|---|
+| linux-x64 | 32, 1, 11 | 36, 0, 8 |
+| linux-arm64 | 33, 0, 11 | 36, 0, 8 |
+| macos-arm64 | 33, 0, 11 | 36, 0, 8 |
+| macos-x64 | 33, 0, 11 | 35, 1, 8 |
+| windows-x64 | 31, 1, 12 | 34, 1, 9 |
+
+Every warning is `process-audio-denormals`: on x64 the plugin took 1.8 to 3.3 times as long on denormal input, because nothing sets the CPU's flush-to-zero mode yet. Doing that needs `#asm` on x64 and something else on arm64, where Jacket has no `#asm`; it's not done. Gain.clap's skips are for what it doesn't offer: `preset-discovery-crawl`, `-descriptor-consistency` and `-load` (no preset discovery), `process-audio-double-out-of-place` and `-in-place` (no 64-bit audio), `process-note-out-of-place-basic`, `-inconsistent` and `-wildcard` (an effect takes no notes), and `layout-audio-ports-activation`, `layout-audio-ports-config` and `layout-configurable-audio-ports` (those extensions aren't offered). Windows skips `scan-rtld-now` too, which is for Unix only.
 
 ## Platforms
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: tests, gain example, clap-validator; Jacket 0.44.0 and the source checkout (tests and examples) |
-| linux-arm64, macos-arm64, macos-x64, windows-x64 | See the `audio-plugin` workflow |
+| linux-x64 | Ran here: tests, gain example, clap-validator, on Jacket 0.44.0; tests also on the source checkout. And in CI |
+| linux-arm64, macos-arm64, macos-x64, windows-x64 | Ran in CI (run 47630525896): the shared-library check, the gain build, all tests including the test host, clap-validator on both plugins |
+
+On macOS, the `.clap` bundle's executable is a dynamic library, not an `MH_BUNDLE`, and isn't code-signed beyond the linker's own ad-hoc signature on arm64. clap-validator loads it.
 
 ## Testing in a DAW
 
