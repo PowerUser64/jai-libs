@@ -273,16 +273,19 @@ find_dsp_file :: () -> string {
 // The path of the shared library this code is in.
 #if OS == .WINDOWS {
     #scope_file
-    Win :: #import "Windows";
     Utf8 :: #import "Windows_Utf8";
+    faust_jit_kernel32 :: #system_library "kernel32";
+    GetModuleHandleExW :: (flags: u32, name: *u16, module: **void) -> s32 #foreign faust_jit_kernel32;
+    GetModuleFileNameW :: (module: *void, name: *u16, size: u32) -> u32 #foreign faust_jit_kernel32;
+    FROM_ADDRESS :: 0x4;            // GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+    UNCHANGED_REFCOUNT :: 0x2;      // GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT
     #scope_export
 
     own_library_path :: () -> string {
-        module: Win.HMODULE;
-        flags := Win.GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | Win.GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
-        if !Win.GetModuleHandleExW(xx flags, cast(*u16) cast(*void) own_library_path, *module) return "";
+        module: *void;
+        if !GetModuleHandleExW(FROM_ADDRESS | UNCHANGED_REFCOUNT, cast(*u16) cast(*void) own_library_path, *module) return "";
         buffer: [4096] u16;
-        n := Win.GetModuleFileNameW(module, buffer.data, buffer.count);
+        n := GetModuleFileNameW(module, buffer.data, buffer.count);
         if n == 0 || n >= buffer.count return "";
         path, ok := Utf8.wide_to_utf8(buffer.data, cast(s32) n);
         if !ok return "";
