@@ -58,7 +58,8 @@ jobs:
       - name: Build and run the examples
         run: jaic build.jai -interp -- examples
       - name: Run the tests
-        run: jaic build.jai -interp -- test
+        # audio-plugin's editor tests open real windows: on Linux they need a display, so they run under Xvfb there.
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic build.jai -interp -- test
       - name: Build and run the program using every binding
         run: jaic build.jai -interp -- integration
       - name: Build and run the demo
