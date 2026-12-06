@@ -97,6 +97,12 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
     #if #exists(T.deactivate) c.deactivate = (user: *void) { T.deactivate(cast(*T) user); };
     #if #exists(T.reset) c.reset = (user: *void) { T.reset(cast(*T) user); };
     #if #exists(T.latency) c.latency = (user: *void, sample_rate: float64) -> int { return T.latency(cast(*T) user, sample_rate); };
+    #if #exists(T.editor) {
+        #assert(#exists(T.EDITOR_SIZE), "audio-plugin.make_plugin_class: a plugin with an editor procedure needs EDITOR_SIZE :: int.[width, height]; in logical pixels");
+        c.editor = (user: *void, ui: *void) { T.editor(cast(*T) user, xx ui); };
+        c.editor_width = T.EDITOR_SIZE[0];
+        c.editor_height = T.EDITOR_SIZE[1];
+    }
     return c;
 }
 

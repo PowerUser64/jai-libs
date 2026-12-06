@@ -65,6 +65,7 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     }
     au_entry := tprint("%/AudioComponents.plist", intermediate);
     if file_exists(au_entry) file_delete(au_entry);
+    if file_exists(tprint("%/AUViewClass.txt", intermediate)) file_delete(tprint("%/AUViewClass.txt", intermediate));
 
     compiler_begin_intercept(w);
     add_build_file(join_path(here, b.source), w);
@@ -108,7 +109,14 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
         entry, has_entry := read_entire_file(au_entry, log_errors = false);
         if !has_entry { print("build_plugin: % exports AU, but wrote no %\n", b.source, au_entry); return false; }
         extra := tprint("\t<key>AudioComponents</key>\n\t<array>\n%\t</array>\n", entry);
-        if !package(library, join_path(output_dir, tprint("%.component", b.name)), b, extra, ".component") return false;
+        // The editor's view factory class is in every copy of the library, under one name, and a process that loads the
+        // CLAP or VST3 copy too would have two classes of that name, and NSBundle might find the wrong one. The
+        // .component's copy gets a name of its own, which its CocoaUI property gives: see audio-plugin/au/view.jai.
+        view_class, has_class := read_entire_file(tprint("%/AUViewClass.txt", intermediate), log_errors = false);
+        if !has_class { print("build_plugin: % exports AU, but wrote no AUViewClass.txt\n", b.source); return false; }
+        component_class := copy_string(view_class,, temp);
+        component_class[16] = #char "C";     // "JaiAUViewFactory_..." to "JaiAUViewFactoryC..."
+        if !package(library, join_path(output_dir, tprint("%.component", b.name)), b, extra, ".component", view_class, component_class) return false;
         wrote += 1;
     }
     if !wrote { print("build_plugin: % exports no format; does it call export_plugin?\n", b.source); return false; }
@@ -118,10 +126,11 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
 #scope_file
 
 // Writes the library as `path`: a bundle on macOS, a renamed copy elsewhere.
-package :: (library: string, path: string, b: Plugin_Build, extra := "", id_suffix := "") -> bool {
+package :: (library: string, path: string, b: Plugin_Build, extra := "", id_suffix := "", rename_from := "", rename_to := "") -> bool {
     #if OS == .MACOS {
         bundle_id := ifx b.bundle_id then b.bundle_id else tprint("org.jai-libs.%", b.name);
         if !write_bundle(path, library, b.name, tprint("%1%2", bundle_id, id_suffix), b.version, extra) return false;
+        if rename_from && !rename_in_binary(tprint("%/Contents/MacOS/%", path, b.name), rename_from, rename_to) return false;
         if !sign(path) return false;
     } else {
         if file_exists(path) file_delete(path);
@@ -129,6 +138,24 @@ package :: (library: string, path: string, b: Plugin_Build, extra := "", id_suff
     }
     print("build_plugin: wrote %\n", path);
     return true;
+}
+
+// Replaces the one NUL-terminated string `from` in the file at `path` with `to`, of the same length.
+rename_in_binary :: (path: string, from: string, to: string) -> bool {
+    assert(from.count == to.count);
+    bytes, ok := read_entire_file(path);
+    if !ok { print("build_plugin: can't read %\n", path); return false; }
+    defer free(bytes);
+    found := -1;
+    for i: 1..bytes.count - from.count - 1 {
+        if bytes[i - 1] != 0 || bytes[i + from.count] != 0 continue;
+        if slice(bytes, i, from.count) != from continue;
+        if found >= 0 { print("build_plugin: % is in % twice\n", from, path); return false; }
+        found = i;
+    }
+    if found < 0 { print("build_plugin: no % in %\n", from, path); return false; }
+    memcpy(bytes.data + found, to.data, to.count);
+    return write_entire_file(path, bytes);
 }
 
 join_path :: (a: string, b: string) -> string {

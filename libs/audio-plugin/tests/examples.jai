@@ -16,6 +16,7 @@ examples_checks :: () {
     synth_release_lasts_its_time();
     synth_steals_the_oldest_voice();
     examples_in_other_formats();
+    example_editors_have_their_sizes();
 }
 
 #scope_file
@@ -370,4 +371,27 @@ examples_in_other_formats :: () {
             }
         }
     }
+}
+
+// Each example's editor through CLAP's gui extension, without a window: the generic one for one knob, the synth's own.
+example_editors_have_their_sizes :: () {
+    check :: (path: string, id: string, w: u32, h: u32) {
+        library, error := open_clap(path);
+        defer close(*library);
+        plugin, plugin_error := create_plugin(*library, id, SR, BLOCK);
+        defer close(*plugin);
+        expect_equal(plugin_error, "");
+        if plugin_error return;
+        g := gui_extension(plugin);
+        expect(g != null, tprint("% has no gui extension", id));
+        if !g return;
+        #if OS == .LINUX api := "x11"; else #if OS == .WINDOWS api := "win32"; else api := "cocoa";
+        expect(g.create(plugin.plugin, api.data, false));
+        gw, gh: u32;
+        expect(g.get_size(plugin.plugin, *gw, *gh));
+        expect(gw == w && gh == h, tprint("% has a % x % editor, want % x %", id, gw, gh, w, h));
+        g.destroy(plugin.plugin);
+    }
+    check(lowpass_path(), "org.jai-libs.audio-plugin.faust-lowpass", 120, 152);
+    check(synth_path(), "org.jai-libs.audio-plugin.synth", 410, 150);
 }

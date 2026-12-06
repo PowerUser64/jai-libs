@@ -1,8 +1,8 @@
 // The CLAP adapter: turns CLAP's entry point, factory, plugin and extension calls into calls on the audio-plugin core.
 // Authors never import this; [export_plugin] does, and exports the three entry procedures and `clap_entry`.
 //
-// Extensions given to hosts: audio-ports, note-ports (when the plugin takes or sends notes), params, state, and latency
-// (when the plugin has a `latency` procedure).
+// Extensions given to hosts: audio-ports, note-ports (when the plugin takes or sends notes), params, state, gui and
+// timer-support for the editor (see gui.jai), and latency (when the plugin has a `latency` procedure).
 //
 // Threads, as CLAP says: entry, factory, init, destroy, activate, deactivate, get_extension and the params and state
 // calls are on the main thread, apart from params.flush, which is on the audio thread while processing. process,
@@ -10,6 +10,8 @@
 
 #import "Basic";
 #import "audio-plugin";
+#import "audio-plugin/gui";
+#import "Atomics";
 #import "clap";
 C :: #import "clap/c";
 
@@ -50,7 +52,7 @@ entry_get_factory :: (id: *u8) -> *void #c_call {
     return null;
 }
 
-#scope_file
+#scope_module
 
 class: *Plugin_Class;
 initialized: s32;
@@ -106,6 +108,7 @@ Clap_Plugin :: struct {
     host_params: *C.clap_host_params;
     instance: *Plugin_Instance;
     processing: bool;
+    gui: Clap_Gui;
 }
 
 takes_notes :: () -> bool #no_context {
@@ -155,6 +158,7 @@ plugin_init :: (plugin: *C.clap_plugin) -> bool #c_call {
 
 plugin_destroy :: (plugin: *C.clap_plugin) #c_call {
     p := from(plugin);
+    gui_destroy(plugin);
     with_main_context(#code {
         destroy_instance(p.instance);
         free(p,, plugin_heap());
@@ -193,6 +197,8 @@ plugin_get_extension :: (plugin: *C.clap_plugin, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_AUDIO_PORTS) return *audio_ports_extension;
     if clap_id_is(id, C.CLAP_EXT_PARAMS) return *params_extension;
     if clap_id_is(id, C.CLAP_EXT_STATE) return *state_extension;
+    if clap_id_is(id, C.CLAP_EXT_GUI) && GUI_API != "" return *gui_extension;
+    if clap_id_is(id, C.CLAP_EXT_TIMER_SUPPORT) return *timer_extension;
     if clap_id_is(id, C.CLAP_EXT_NOTE_PORTS) && (takes_notes() || sends_notes()) return *note_ports_extension;
     if clap_id_is(id, C.CLAP_EXT_LATENCY) && class.latency return *latency_extension;
     return null;
@@ -222,6 +228,7 @@ plugin_process :: (plugin: *C.clap_plugin, process: *C.clap_process) -> C.clap_p
         output_count := port_channels(process.audio_outputs, process.audio_outputs_count, *outputs);
         for 0..cast(int) process.audio_outputs_count - 1 process.audio_outputs[it].constant_mask = 0;
 
+        send_gui_edits(p, process.out_events);   // the editor's, first: they're at time 0
         output: Event_Output;
         output.data = process.out_events;
         if process.out_events output.push = push_event;
@@ -429,6 +436,7 @@ params_text_to_value :: (plugin: *C.clap_plugin, id: C.clap_id, text: *u8, out: 
 // Parameter changes outside of process: on the audio thread while active, else on the main thread.
 params_flush :: (plugin: *C.clap_plugin, in: *C.clap_input_events, out: *C.clap_output_events) #c_call {
     p := from(plugin);
+    send_gui_edits(p, out);
     if !in return;
     with_audio_context(p.instance, #code {
         count := cast(int) in.size(in);
@@ -490,3 +498,5 @@ state_load :: (plugin: *C.clap_plugin, stream: *C.clap_istream) -> bool #c_call 
     if ok && p.host_params && p.host_params.rescan p.host_params.rescan(p.host, xx C.CLAP_PARAM_RESCAN.VALUES);
     return ok;
 }
+
+#load "gui.jai";

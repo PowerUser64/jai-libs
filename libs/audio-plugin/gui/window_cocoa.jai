@@ -1,0 +1,203 @@
+// The editor's window on macOS: an NSView subclass, made at run time through the Objective-C runtime, added to the
+// host's view. It draws the canvas as a CGImage, takes the mouse, and an NSTimer redraws what the audio thread or host
+// changed. All on the main thread, from the host's run loop.
+//
+// The class is named after this library's address, so two plugins built with this framework, loaded together, each
+// get their own.
+
+#load "cocoa.jai";
+
+Native_Window :: struct {
+    view: *void;
+    timer: *void;
+    owned_by_view: bool;    // a detached view (AU): the view, when the host frees it, frees the editor
+}
+
+open_window :: (e: *Editor, parent: *void) -> bool {
+    if e.window.view return true;
+    if !parent || !make_view_class() return false;
+    adopt_backing_scale(e, parent);
+    frame := NS_Rect.{.{0, 0}, .{cast(float64) e.width, cast(float64) e.height}};
+    view := send_rect(send(view_class, "alloc"), "initWithFrame:", frame);
+    if !view return false;
+    object_setIvar(view, editor_ivar, e);
+    send(parent, "addSubview:", view);
+    e.window.view = view;
+    e.window.timer = scheduled_timer(0.03, view, "jaiTick:");
+    render(e);
+    send_bool(view, "setNeedsDisplay:", true);
+    return true;
+}
+
+close_window :: (e: *Editor) {
+    w := *e.window;
+    if !w.view return;
+    if w.timer send(w.timer, "invalidate");
+    object_setIvar(w.view, editor_ivar, null);
+    send(w.view, "removeFromSuperview");
+    send(w.view, "release");
+    w.* = .{};
+}
+
+show_window :: (e: *Editor, show: bool) {
+    if e.window.view send_bool(e.window.view, "setHidden:", !show);
+}
+
+resize_window :: (e: *Editor) {
+    if !e.window.view return;
+    send_size(e.window.view, "setFrameSize:", .{cast(float64) e.width, cast(float64) e.height});
+    send_bool(e.window.view, "setNeedsDisplay:", true);
+}
+
+// Nothing to poll: AppKit calls the view.
+poll_window :: (e: *Editor) {}
+
+// The view of an open editor, for formats that hand the host a view rather than adding it to theirs (AU).
+make_detached_view :: (e: *Editor) -> *void {
+    if e.window.view return e.window.view;
+    if !make_view_class() return null;
+    frame := NS_Rect.{.{0, 0}, .{cast(float64) e.width, cast(float64) e.height}};
+    view := send_rect(send(view_class, "alloc"), "initWithFrame:", frame);
+    if !view return null;
+    object_setIvar(view, editor_ivar, e);
+    e.window.view = view;
+    e.window.owned_by_view = true;
+    render(e);
+    return view;
+}
+
+#scope_file
+
+view_class: *void;
+editor_ivar: *void;
+
+make_view_class :: () -> bool {
+    if view_class return true;
+    name := tprint("JaiAudioPluginView_%", formatInt(cast(u64) cast(*void) make_view_class, base = 16));
+    c := objc_allocateClassPair(cls("NSView"), temp_c_string(name), 0);
+    if !c {
+        // Made before, by this same library: reuse it.
+        view_class = objc_lookUpClass(temp_c_string(name));
+        if view_class editor_ivar = class_getInstanceVariable(view_class, "jaiEditor");
+        return view_class != null;
+    }
+    class_addIvar(c, "jaiEditor", 8, 3, "^v");
+    class_addMethod(c, sel("isFlipped"), cast(*void) view_is_flipped, "c@:");
+    class_addMethod(c, sel("acceptsFirstMouse:"), cast(*void) view_accepts_first_mouse, "c@:@");
+    class_addMethod(c, sel("drawRect:"), cast(*void) view_draw_rect, "v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
+    class_addMethod(c, sel("mouseDown:"), cast(*void) view_mouse_down, "v@:@");
+    class_addMethod(c, sel("mouseDragged:"), cast(*void) view_mouse_dragged, "v@:@");
+    class_addMethod(c, sel("mouseUp:"), cast(*void) view_mouse_up, "v@:@");
+    class_addMethod(c, sel("scrollWheel:"), cast(*void) view_scroll_wheel, "v@:@");
+    class_addMethod(c, sel("jaiTick:"), cast(*void) view_tick, "v@:@");
+    class_addMethod(c, sel("viewDidMoveToWindow"), cast(*void) view_did_move_to_window, "v@:");
+    class_addMethod(c, sel("dealloc"), cast(*void) view_dealloc, "v@:");
+    objc_registerClassPair(c);
+    view_class = c;
+    editor_ivar = class_getInstanceVariable(c, "jaiEditor");
+    return true;
+}
+
+editor_of :: (view: *void) -> *Editor #c_call { return cast(*Editor) object_getIvar(view, editor_ivar); }
+
+// The window's backing scale: 2 on a Retina screen. The view stays the same size in points.
+adopt_backing_scale :: (e: *Editor, view: *void) {
+    window := send(view, "window");
+    if !window return;
+    scale := send_f64(window, "backingScaleFactor");
+    if scale > 0 && scale != e.scale set_editor_scale(e, scale);
+}
+
+view_is_flipped :: (self: *void, _cmd: *void) -> s8 #c_call { return 0; }
+
+Objc_Super :: struct { receiver: *void; super_class: *void; }
+objc_msgSendSuper :: () #foreign objc_lib;
+
+// A detached view (AU) frees its editor when the host lets go of it; then NSView's own dealloc.
+view_dealloc :: (self: *void, _cmd: *void) #c_call {
+    e := editor_of(self);
+    with_main_context(#code {
+        if e && e.window.owned_by_view {
+            if e.window.timer send(e.window.timer, "invalidate");
+            e.window = .{};             // so close_window doesn't release the view a second time
+            object_setIvar(self, editor_ivar, null);
+            destroy_editor(e);
+        }
+        s := Objc_Super.{self, cls("NSView")};
+        f := cast(#type (s: *Objc_Super, op: *void) #c_call) cast(*void) objc_msgSendSuper;
+        f(*s, sel("dealloc"));
+    });
+}
+view_accepts_first_mouse :: (self: *void, _cmd: *void, event: *void) -> s8 #c_call { return 1; }
+
+view_did_move_to_window :: (self: *void, _cmd: *void) #c_call {
+    e := editor_of(self);
+    if !e return;
+    with_main_context(#code {
+        // The timer holds the view, so it runs only while the view is in a window: else the view could never be freed.
+        if e.window.owned_by_view {
+            in_window := send(self, "window") != null;
+            if in_window && !e.window.timer e.window.timer = scheduled_timer(0.03, self, "jaiTick:");
+            if !in_window && e.window.timer { send(e.window.timer, "invalidate"); e.window.timer = null; }
+        }
+        before := e.scale;
+        adopt_backing_scale(e, self);
+        if e.scale != before { render(e); send_bool(self, "setNeedsDisplay:", true); }
+    });
+}
+
+view_draw_rect :: (self: *void, _cmd: *void, dirty: NS_Rect) #c_call {
+    e := editor_of(self);
+    if !e return;
+    with_main_context(#code {
+        graphics := send(cls("NSGraphicsContext"), "currentContext");
+        ctx := ifx graphics then send(graphics, "CGContext") else null;
+        c := *e.canvas;
+        if ctx {
+        space := CGColorSpaceCreateDeviceRGB();
+        provider := CGDataProviderCreateWithData(null, c.pixels.data, cast(u64) (c.pixels.count * 4), null);
+        image := CGImageCreate(cast(u64) c.width, cast(u64) c.height, 8, 32, cast(u64) (c.width * 4), space, CANVAS_BITMAP_INFO, provider, null, 0, 0);
+        if image {
+            CGContextDrawImage(ctx, .{.{0, 0}, .{cast(float64) e.width, cast(float64) e.height}}, image);
+            CGImageRelease(image);
+        }
+        CGDataProviderRelease(provider);
+        CGColorSpaceRelease(space);
+        }
+    });
+}
+
+mouse :: (self: *void, event: *void, kind: Ui_Event_Kind) #c_call {
+    e := editor_of(self);
+    if !e return;
+    with_main_context(#code {
+        p := send_convert_point(self, send_point(event, "locationInWindow"), null);
+        ev: Ui_Event;
+        ev.kind = kind;
+        ev.x = p.x;
+        ev.y = e.height - p.y;      // the view isn't flipped: y counts up from the bottom
+        ev.time_ms = cast(s64) (send_f64(event, "timestamp") * 1000);
+        if kind == .WHEEL {
+            dy := send_f64(event, "scrollingDeltaY");
+            precise := send_s8(event, "hasPreciseScrollingDeltas") != 0;
+            ev.wheel = ifx precise then dy / 10 else dy;
+        }
+        if kind != .WHEEL || ev.wheel != 0 {
+            render(e, *ev);
+            send_bool(self, "setNeedsDisplay:", true);
+        }
+    });
+}
+
+view_mouse_down :: (self: *void, _cmd: *void, event: *void) #c_call { mouse(self, event, .PRESS); }
+view_mouse_dragged :: (self: *void, _cmd: *void, event: *void) #c_call { mouse(self, event, .MOVE); }
+view_mouse_up :: (self: *void, _cmd: *void, event: *void) #c_call { mouse(self, event, .RELEASE); }
+view_scroll_wheel :: (self: *void, _cmd: *void, event: *void) #c_call { mouse(self, event, .WHEEL); }
+
+view_tick :: (self: *void, _cmd: *void, timer: *void) #c_call {
+    e := editor_of(self);
+    if !e return;
+    with_main_context(#code {
+        if e.dirty || values_changed(e) { render(e); send_bool(self, "setNeedsDisplay:", true); }
+    });
+}

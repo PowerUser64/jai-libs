@@ -16,6 +16,12 @@ Plugin_Class :: struct {
     deactivate: (user: *void);                                  // null unless the author has one
     reset: (user: *void);                                       // null unless the author has one
     latency: (user: *void, sample_rate: float64) -> int;        // null unless the author has one: then it's 0
+
+    // A custom editor, drawn with audio-plugin/gui's widgets into `ui` (a *Ui), `editor_width` by `editor_height`
+    // logical pixels; null for the generic editor. From the author's `editor` procedure and `EDITOR_SIZE`.
+    editor: (user: *void, ui: *void);
+    editor_width: int;
+    editor_height: int;
 }
 
 // One parameter's value as both threads see it. Each u64 holds a float64's bits, read and written atomically.
