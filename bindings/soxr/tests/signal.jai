@@ -4,6 +4,7 @@
 #import "Math";
 #import "Extensions/Testing";
 #import "soxr";
+#import "testkit"; // signal_zero_crossing_frequency, signal_rms, level_db
 
 // A sine of `amplitude` at `frequency` Hz, sampled at `rate`, starting at phase 0, from `context.allocator`.
 make_sine :: ($T: Type, count: int, frequency: float64, rate: float64, amplitude := 0.5) -> [] T {
@@ -53,35 +54,6 @@ fit_sine :: (y: [] $T, frequency: float64, rate: float64, from: int, to: int, sc
     return .{ sqrt(a * a + b * b), atan2(b, a), sqrt(residual / (to - from)) };
 }
 
-// The frequency from upward zero crossings in [from, to), each placed by linear interpolation. Knows nothing of the
-// frequency expected.
-zero_crossing_frequency :: (y: [] $T, rate: float64, from: int, to: int) -> float64 {
-    first, last: float64 = -1, -1;
-    crossings := 0;
-    for n: from + 1..to - 1 {
-        a := cast(float64) y[n - 1];
-        b := cast(float64) y[n];
-        if a < 0 && b >= 0 {
-            at := (n - 1) + a / (a - b);
-            if first < 0 first = at;
-            last = at;
-            crossings += 1;
-        }
-    }
-    if crossings < 2 return 0;
-    return (crossings - 1) * rate / (last - first);
-}
-
-rms :: (y: [] $T, from: int, to: int) -> float64 {
-    sum: float64;
-    for n: from..to - 1 sum += cast(float64) y[n] * cast(float64) y[n];
-    return sqrt(sum / (to - from));
-}
-
-decibels :: (ratio: float64) -> float64 {
-    return 20 * log(ratio) / log(10.0);
-}
-
 // A 1 kHz sine through each conversion asked for, compared with the sine sampled directly at the new rate. soxr's
 // linear-phase output is aligned with its input, so the phase expected is that of the input: 0.
 Conversion :: struct {
@@ -113,8 +85,8 @@ check_sine :: (t: *Test, $T: Type, quality: Soxr_Quality, amplitude_tolerance: f
         to := out.count - out.count / 10;
         scale := ifx T == s16 then 1.0 / 32767 else 1.0;
         fit := fit_sine(out, FREQUENCY, c.to, from, to, scale);
-        frequency := zero_crossing_frequency(out, c.to, from, to);
-        residual_db := decibels(fit.residual / (AMPLITUDE / sqrt(2.0)));
+        frequency := signal_zero_crossing_frequency(array_view(out, from, to - from), c.to); // from interpolated upward zero crossings
+        residual_db := level_db(fit.residual / (AMPLITUDE / sqrt(2.0)));
         label := tprint("% % % -> %", T, quality, c.from, c.to);
         expect(abs(frequency - FREQUENCY) < 0.01, tprint("%: frequency %, not %", label, frequency, FREQUENCY));
         expect(abs(fit.amplitude / AMPLITUDE - 1) < amplitude_tolerance, tprint("%: amplitude %, not %", label, fit.amplitude, AMPLITUDE));
@@ -153,7 +125,7 @@ stopband_attenuation :: (quality: Soxr_Quality) -> float64 {
     defer array_free(out);
     if error || out.count != 16000 return 0;
     // Away from the edges, where the tone starts and stops abruptly and so has energy below 8 kHz.
-    return -decibels(rms(out, 4000, 12000) / (1 / sqrt(2.0)));
+    return -level_db(signal_rms(array_view(out, 4000, 8000)) / (1 / sqrt(2.0)));
 }
 
 tones_above_the_new_nyquist_are_suppressed :: (t: *Test) {
@@ -208,8 +180,8 @@ steep_filters_keep_more_of_the_band :: (t: *Test) {
         if process(*r, input, *out) || flush(*r, *out) || out.count != 44100 return 0;
         return fit_sine(out, FREQUENCY, 44100, 4410, 39690).amplitude / 0.5;
     }
-    normal := decibels(gain(input, false));
-    steep := decibels(gain(input, true));
+    normal := level_db(gain(input, false));
+    steep := level_db(gain(input, true));
     print("    21389 Hz: % dB, steep % dB\n", normal, steep);
     expect(normal < -1, tprint("97 percent of Nyquist came through .HIGH at % dB, as if inside its passband", normal));
     expect(abs(steep) < 0.01, tprint("97 percent of Nyquist came through a steep .HIGH at % dB, as if outside a passband ending near 99 percent", steep));
