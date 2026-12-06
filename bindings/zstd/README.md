@@ -126,9 +126,11 @@ Without that file, `#run` gives a clear error, and can't silently load a system 
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, on Jacket 0.44.0 and on the current source checkout, including `#run` |
-| linux-arm64 | Ran under qemu with a cross-built archive: all tests and examples, on 0.44.0 |
+| linux-x64 | Ran: all tests and examples, on Jacket 0.44.0 and on the current source checkout, including `#run`; and in CI |
+| linux-arm64 | Ran in CI, and under qemu: all tests and examples, on both toolchains. `#run` has no `.so` here, so its test skips |
 | macos-arm64, macos-x64, windows-x64 | Tests and examples run by CI, with archives built by CI |
+
+Every binding in this repository linked into one program with this one, and ran, on linux-x64.
 
 ## How it was checked
 
