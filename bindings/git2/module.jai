@@ -1984,7 +1984,7 @@ Git_Conflict_Style :: enum u32 {
     ZDIFF3;
 }
 
-// How [merge], [merge_commits], [start_rebase] and [stash_apply] merge.
+// How [merge], [merge_commits] and [start_rebase] merge.
 Git_Merge_Options :: struct {
     find_renames := true; // Follow files one side renamed, as `git` does.
     fail_on_conflict := false; // Stop with `.MERGE_CONFLICT` at the first conflict, changing nothing, instead of recording it.
