@@ -64,10 +64,10 @@ a_missing_file_skips_the_rest :: (t: *Test) {
     expect(!reached_after_skip[2], "skip_unless_archive went on past a missing archive");
 
     run(t, "present", (t: *Test) {
-        skip_unless_exists(t, #filepath, "this file's folder");
+        skip_unless_exists(t, tprint("%files.jai", #filepath), "this file");
         reached_after_skip[3] = true;
     });
-    expect(reached_after_skip[3], "skip_unless_exists skipped though the folder exists");
+    expect(reached_after_skip[3], "skip_unless_exists skipped though the file exists");
 } @test
 
 an_unset_variable_skips_the_rest :: (t: *Test) {
