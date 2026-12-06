@@ -21,6 +21,7 @@
 #import "clap";
 C :: #import "clap/c";
 #load "library.jai";
+#load "vst2.jai";
 #if OS == .MACOS #load "au.jai";
 
 // A loaded CLAP library. Release it with [close].

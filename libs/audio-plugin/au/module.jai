@@ -110,6 +110,7 @@ factory :: (description: *void, get_class: () -> *Plugin_Class #c_call) -> *void
         p.interface = .{Open = au_open, Close = au_close, Lookup = au_lookup};
         p.in_channels = cast(u32) class.info.audio_inputs;
         p.out_channels = cast(u32) class.info.audio_outputs;
+        p.in_place = ifx p.in_channels == p.out_channels then cast(u32) 1 else 0;
     });
     return *p.interface;
 }
@@ -428,7 +429,11 @@ au_render :: (self: *void, flags: *C.AudioUnitRenderActionFlags, time: *C.AudioT
     }
     out_buffers := io.mBuffers.data;
     for 0..cast(int) p.out_channels - 1 {
-        if !out_buffers[it].mData out_buffers[it].mData = p.output_storage.data + it * cast(int) p.max_frames;
+        // Given no buffer, render in place into the input's when processing in place, as reported, else into ours.
+        if !out_buffers[it].mData {
+            if p.in_place && it < cast(int) p.in_channels && inputs[it] out_buffers[it].mData = inputs[it];
+            else out_buffers[it].mData = p.output_storage.data + it * cast(int) p.max_frames;
+        }
         out_buffers[it].mDataByteSize = frames * 4;
         outputs[it] = cast(*float) out_buffers[it].mData;
     }
@@ -769,8 +774,9 @@ class_info :: (p: *Au_Plugin) -> C.CFPropertyListRef {
     put_number(d, "type", cast(s32) four_char_code(codes.type));
     put_number(d, "subtype", cast(s32) four_char_code(codes.subtype));
     put_number(d, "manufacturer", cast(s32) four_char_code(codes.manufacturer));
+    // "name" is the present preset's name, which hosts expect a saved state to keep.
     key := cf_string("name");
-    name := cf_string(class.info.name);
+    name := ifx p.preset_name then C.CFRetain(p.preset_name) else cf_string("Untitled");
     C.CFDictionarySetValue(d, key, name);
     C.CFRelease(key);
     C.CFRelease(name);
@@ -820,6 +826,14 @@ set_class_info :: (p: *Au_Plugin, list: C.CFPropertyListRef) -> C.OSStatus {
     bytes.data = C.CFDataGetBytePtr(data);
     bytes.count = C.CFDataGetLength(data);
     if load_state(p.instance, bytes) != "" return C.kAudioUnitErr_InvalidPropertyValue;
+    name_key := cf_string("name");
+    name := C.CFDictionaryGetValue(list, name_key);
+    C.CFRelease(name_key);
+    if name && C.CFGetTypeID(name) == C.CFStringGetTypeID() {
+        if p.preset_name C.CFRelease(p.preset_name);
+        p.preset_name = C.CFRetain(name);
+        p.preset_number = -1;
+    }
     return C.noErr;
 }
 

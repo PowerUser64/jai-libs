@@ -14,3 +14,5 @@
 *.dSYM
 .build/
 tests/probe/allocates
+*.vst
+tests/probe/allocates_vst2

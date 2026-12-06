@@ -1,12 +1,12 @@
 # libs/audio-plugin: pure Jai, so like staffpad-timestretch it tests directly rather than through _binding.yml.
-# A push to ci/audio-plugin runs Linux only unless its commit message holds [all platforms], as _binding.yml does.
+# A push to a ci/ branch runs Linux only unless its commit message holds [all platforms], as _binding.yml does.
 name: audio-plugin
 on:
   push:
-    branches: [trunk, "ci/audio-plugin", "ci/au"]
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
+    branches: [trunk, "ci/audio-plugin", "ci/vst2-adapter", "ci/au"]
+    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -90,6 +90,16 @@ jobs:
           ./.build/clap-validator/clap-validator validate examples/gain/Gain.clap
       - name: Validate Probe.clap, an instrument, with clap-validator
         run: ./.build/clap-validator/clap-validator validate tests/probe/Probe.clap
+      # VST 2: a host written in C drives the built plugins, then pluginval checks them. Tracktion's pluginval
+      # releases host VST 2; there's none for linux-arm64, and building one would need Steinberg's VST 2 SDK.
+      - name: Drive the VST 2 builds from a C host
+        run: jaic tests/vst2_c_host/run.jai -interp
+      - name: Get pluginval
+        if: matrix.plat != 'linux-arm64'
+        run: jaic tools/fetch_pluginval.jai -interp
+      - name: Validate the VST 2 builds, and the Audio Units on macOS, with pluginval
+        if: matrix.plat != 'linux-arm64'
+        run: jaic tools/run_pluginval.jai -interp
       # The components are installed where the system looks, and the registrar restarted so it finds them at once.
       - name: Validate the Audio Units with auval
         if: runner.os == 'macOS'

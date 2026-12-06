@@ -24,6 +24,7 @@ au_checks :: () {
     au_foreign_and_bad_states_are_refused();
     au_probe_parameters_and_midi();
     au_properties_refuse_what_they_should();
+    au_denormals_flush_and_presets_keep_their_name();
 }
 
 au_GAIN_PARAM :: 0x046C1BF5;     // FNV-1a of "gain_db"
@@ -224,6 +225,20 @@ au_properties_refuse_what_they_should :: () {
     expect_equal(process(unit, .[big, big], .[big, big]), kAudioUnitErr_TooManyFramesToProcess);
     kAudioUnitErr_InvalidParameter :: -10878;
     expect_equal(set_param_now(unit, 12345, 1), kAudioUnitErr_InvalidParameter);
+}
+
+au_denormals_flush_and_presets_keep_their_name :: () {
+    unit := au_open_gain();
+    defer close(*unit);
+    bits: u32 = 0x0000_1000;
+    tiny := (cast(*float) *bits).*;
+    input := NewArray(64, float,, temp);
+    for * input it.* = tiny;
+    output := NewArray(64, float,, temp);
+    expect_equal(process(unit, .[input, input], .[output, output]), 0);
+    zeros := 0;
+    for output if it == 0 zeros += 1;
+    expect_equal(zeros, 64, "denormals came out of the Audio Unit");
 }
 
 }   // #if OS == .MACOS
