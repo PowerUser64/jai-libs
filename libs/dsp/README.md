@@ -28,6 +28,9 @@ jaic examples/hello.jai -import_dir .. -exe .build/hello && .build/hello
 
 Files `complex.jai`, `fft.jai`, `window.jai`, `hilbert.jai`, `convolve.jai`, `correlate.jai`, `spectral.jai` and
 `features.jai`. Conventions are NumPy's, SciPy's and librosa's, and the tests check against them.
+Examples: `examples/spectrum.jai` (windowed FFT and Welch), `examples/convolve_reverb_ir.jai` (partitioned
+convolution of a two-second response), `examples/log_mel.jai` (Whisper's log-mel and MFCCs) and
+`examples/analytic_envelope.jai` (Hilbert envelope and lag finding), built as in the quick start.
 
 ```jai
 #import "dsp";
