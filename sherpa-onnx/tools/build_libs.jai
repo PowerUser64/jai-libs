@@ -185,6 +185,7 @@ merge_linux :: (work: string, unpacked: string, output: string) {
     if !ok die("cannot read %", merged);
     demoted := demote_unique_symbols(cast([] u8) bytes);
     print("% GNU_UNIQUE symbols made weak\n", demoted);
+    print("% transactional memory references made weak\n", weaken_tm_references(cast([] u8) bytes));
     if !write_entire_file(merged, bytes) die("cannot write %", merged);
     free(bytes);
 
@@ -306,6 +307,30 @@ demote_unique_symbols :: (b: [] u8) -> int {
             changed += 1;
         }
         at += ELF_SYM_SIZE;
+    }
+    return changed;
+}
+
+// libstdc++ declares libitm's symbols weak, but archives built on ubuntu-22.04 (binutils 2.38) listed them here as strong
+// undefined symbols. The program using all bindings then failed with "undefined reference to _ITM_RU1", reported from
+// the libstdc++ copy inside faust's archive, whose own references are the weak ones. So these go back to weak.
+weaken_tm_references :: (b: [] u8) -> int {
+    STB_GLOBAL :: 1;
+    STB_WEAK :: 2;
+    symtab := elf_symtab(b);
+    names := elf_section(b, symtab.link);
+    changed := 0;
+    at := symtab.offset;
+    end := symtab.offset + symtab.size;
+    while at < end {
+        defer at += ELF_SYM_SIZE;
+        info := b[at + 4];
+        if info >> 4 != STB_GLOBAL || read_u16(b, at + 6) != 0 continue;
+        name := to_string(b.data + names.offset + read_u32(b, at));
+        if begins_with(name, "_ITM_") || begins_with(name, "_ZGTt") {
+            b[at + 4] = (STB_WEAK << 4) | (info & 0xf);
+            changed += 1;
+        }
     }
     return changed;
 }
