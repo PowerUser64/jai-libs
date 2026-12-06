@@ -137,7 +137,7 @@ A *writer* has none of that: an OpusHead packet, an OpusTags packet, then audio 
 | Platform | Status |
 |---|---|
 | linux-x64 | Ran: all tests and examples, on Jacket 0.44.0 and the current checkout, plus the RFC 8251 test vectors |
-| linux-arm64 | Ran under qemu with a cross-built archive (Zig, glibc 2.28): the examples, and the tests (see the report) |
+| linux-arm64 | Ran under qemu with a cross-built archive (Zig, glibc 2.28): the three examples. The tests under qemu are unconfirmed locally; CI runs them on a real arm64 runner |
 | macos-arm64, macos-x64, windows-x64 | Run by CI only, with archives CI built: see the workflow |
 
 The archives are committed by the `publish-prebuilts` workflow (mode `commit`), about 0.6 to 1 MB each.
@@ -155,7 +155,7 @@ What's committed in `tests/`, all with audio generated in the test:
 - **FFmpeg, independently** (`with_ffmpeg.jai`, through this repository's FFmpeg binding, in the same program): a file written by FFmpeg's native Opus encoder and Ogg muxer reads here to exactly its length, frequency, level and alignment, and every page's CRC agrees with `ogg_crc`; a stereo file written here reads in FFmpeg's demuxer and native decoder to exactly its length, with its tags and channels. By hand, `ffprobe` and `ffmpeg` 8 also read the examples' files, 5.1 included, and decode them to the exact sample count.
 - **Errors and lifetimes**: bad rates, channel counts, frame sizes, settings and buffers; zero values; double `close`; writer states; `#run` at compile time.
 
-Each check was seen to fail when broken: see the commit that added this binding for the mutations tried (a pre-skip off by one, a CRC polynomial changed, FEC replaced by concealment, the decoder's delay misreported).
+Each of these mutations, tried one at a time on linux-x64, made tests fail: pre-skip one sample too long (1 of 4 Ogg tests), the CRC polynomial changed (6 of 7), `decode_fec` replaced by concealment (the FEC test), `lookahead` reported one sample high (both delay tests), and end trimming left out (3 of 4).
 
 Linked with every other binding in this repository in one program on linux-x64 (`tests/integration/all_bindings.jai` with `opus` imported): no symbol clashes. On Linux and macOS the archive exports only the 155 functions of opus's, opusfile's and the shim's public headers; libopus's internal `celt_*`, `silk_*` and `ec_*` names and libogg are private to it. On Windows, where COFF can't hide them, libogg's names are still renamed at compile time (`opus_private_ogg_*`), but libopus's internal names stay global: a program that links another copy of libopus on Windows would clash. FFmpeg's own Opus decoder uses `ff_` names and doesn't.
 
