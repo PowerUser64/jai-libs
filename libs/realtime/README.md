@@ -112,8 +112,8 @@ doc examples, and mutants:
 
 `tests/mutants/relaxed_orderings.jai` builds every acquire and release as relaxed and reports how many violations the
 stress checks see. That one is a measurement, not a pass/fail test: on x64 the hardware keeps stores and loads in
-order and there are none; CI runs it on every platform and prints the counts. On linux-arm64 (an Ampere/Neoverse
-runner) it caught 77 violations in its first run (stale or overwritten ring items, a corrupted queue message, a torn
+order and there are none; CI runs it on every platform and prints the counts. On the linux-arm64
+runner it caught 77 violations in its first run (stale or overwritten ring items, a corrupted queue message, a torn
 seqlock read) while the correct build passed the same checks, so there CI requires it to catch at least one.
 
 ## License
