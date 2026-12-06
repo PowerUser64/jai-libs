@@ -15,7 +15,7 @@ GAIN_ID :: "org.jai-libs.audio-plugin.gain";
 PROBE_ID :: "org.jai-libs.audio-plugin.probe";
 GAIN_PARAM :: 0x046C1BF5;     // FNV-1a of "gain_db"
 
-clap_adapter :: (t: *Test) {
+clap_and_au_adapters :: (t: *Test) {
     lists_the_gain_plugin();
     a_missing_plugin_is_an_error();
     gain_parameter_is_described();
@@ -28,6 +28,7 @@ clap_adapter :: (t: *Test) {
     probe_parameters_come_from_notes();
     notes_and_midi_land_on_their_samples();
     allocating_on_the_audio_thread_stops_the_plugin();
+    #if OS == .MACOS au_checks();   // tests/au.jai
 } @test
 
 #if OS == .WINDOWS EXE :: ".exe"; else EXE :: "";

@@ -13,7 +13,8 @@
 
 #if OS == .MACOS {
 
-au_adapter :: (t: *Test) {
+// Run by tests/clap.jai's test after its CLAP checks, so the two never build a plugin at the same time.
+au_checks :: () {
     au_components_are_described_in_info_plist();
     au_gain_parameter_is_described();
     au_minus_six_db_halves_the_signal();
@@ -23,7 +24,7 @@ au_adapter :: (t: *Test) {
     au_foreign_and_bad_states_are_refused();
     au_probe_parameters_and_midi();
     au_properties_refuse_what_they_should();
-} @test
+}
 
 au_GAIN_PARAM :: 0x046C1BF5;     // FNV-1a of "gain_db"
 
