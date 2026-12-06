@@ -159,6 +159,39 @@ custom_editor_renders_the_golden_image :: (t: *Test) {
     expect_golden(e.canvas, "custom_editor");
 } @test
 
+// The 8x8 bitmap font, the fallback: it draws exactly as editors did before TrueType text (these goldens are the
+// earlier generic_editor, generic_editor_2x and custom_editor images, unchanged).
+bitmap_text_renders_as_before :: (t: *Test) {
+    class := make_plugin_class(Gui_Tester);
+    for scale: float.[1, 2] {
+        host: Fake_Host;
+        e, instance := make_test_editor(*class, *host, scale);
+        defer { destroy_editor(e); destroy_instance(instance); }
+        e.ui.text_style = .BITMAP;
+        render(e);
+        expect_golden(e.canvas, ifx scale == 1 then "generic_editor_bitmap" else "generic_editor_2x_bitmap");
+    }
+    custom := make_plugin_class(Custom_Tester);
+    host: Fake_Host;
+    e, instance := make_test_editor(*custom, *host);
+    defer { destroy_editor(e); destroy_instance(instance); }
+    e.ui.text_style = .BITMAP;
+    render(e);
+    expect_golden(e.canvas, "custom_editor_bitmap");
+} @test
+
+// TrueType text at a scale between whole pixels, as a 150% screen gives: the glyphs are rasterized at 16.5 pixels
+// per em, not scaled from another size.
+generic_editor_renders_at_one_and_a_half :: (t: *Test) {
+    class := make_plugin_class(Gui_Tester);
+    host: Fake_Host;
+    e, instance := make_test_editor(*class, *host, 1.5);
+    defer { destroy_editor(e); destroy_instance(instance); }
+    render(e);
+    expect_golden(e.canvas, "generic_editor_1_5x");
+    expect(label_width(*e.ui, "Gain") > 15 && label_width(*e.ui, "Gain") < 30, tprint("%", label_width(*e.ui, "Gain")));
+} @test
+
 press :: (e: *Editor, x: float64, y: float64, time := 0) { ev := Ui_Event.{kind = .PRESS, x = x, y = y, time_ms = time}; render(e, *ev); }
 move :: (e: *Editor, x: float64, y: float64) { ev := Ui_Event.{kind = .MOVE, x = x, y = y}; render(e, *ev); }
 release :: (e: *Editor, x: float64, y: float64) { ev := Ui_Event.{kind = .RELEASE, x = x, y = y}; render(e, *ev); }
