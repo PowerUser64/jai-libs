@@ -9,6 +9,7 @@
 #import "String";
 Blake3 :: #import "blake3";
 Sqlite :: #import "sqlite";
+Vector :: #import "sqlite/vector";
 Llvm   :: #import "llvm-faust";
 Sherpa :: #import "sherpa-onnx";
 Faust  :: #import "faust";
@@ -44,6 +45,26 @@ test_sqlite :: () {
     check(has_row, "sqlite: row returned");
     check(Sqlite.column(q, 0, int) == 32, "sqlite: blob length");
     check(Sqlite.column(q, 1, string) == to_upper_copy(Blake3.to_hex(digest)), "sqlite: blob matches the digest");
+}
+
+// vec1 links beside every other binding: BLAKE3 digests become vectors, and the nearest one is found.
+test_sqlite_vectors :: () {
+    check(Vector.enable_sqlite_vectors().kind == .NONE, "sqlite/vector: enable vec1");
+    db := Sqlite.open_sqlite(":memory:");
+    defer Sqlite.close(*db);
+    check(Vector.create_vector_table(db, "digests", .L2).kind == .NONE, "sqlite/vector: create a vector table");
+    vectors: [3][8] float32;
+    for * v, i: vectors {
+        digest := Blake3.hash(tprint("vector %", i));
+        for * v.* it.* = cast(float32) digest[it_index] / 255;
+        check(Vector.insert_vector(db, "digests", i + 1, v.*).kind == .NONE, "sqlite/vector: insert");
+    }
+    query := vectors[1];
+    query[0] += 0.01;
+    hits, err := Vector.nearest(db, "digests", query, .{k = 1},, temp);
+    check(err.kind == .NONE && hits.count == 1 && hits[0].rowid == 2, "sqlite/vector: nearest finds the vector it came from");
+    info := Vector.vector_info(db);
+    check(begins_with(info, "version 0.8"), tprint("sqlite/vector: %", info));
 }
 
 // LLVM builds and JIT-compiles a function, whose answer goes through the other bindings.
@@ -224,6 +245,7 @@ test_chromaprint :: () {
 main :: () {
     test_blake3();
     test_sqlite();
+    test_sqlite_vectors();
     test_llvm();
     test_sherpa();
     test_ffmpeg();

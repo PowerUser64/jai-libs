@@ -31,7 +31,7 @@ Binding :: struct {
 
 BINDINGS :: Binding.[
     .{"blake3", "bindings/blake3", "blake3", .["hello"], .[]},
-    .{"sqlite", "bindings/sqlite", "sqlite3", .["hello", "notes", "orm"], .["orm_tracker/main"]},
+    .{"sqlite", "bindings/sqlite", "sqlite3", .["hello", "notes", "orm", "vectors"], .["orm_tracker/main"]},
     .{"ffmpeg", "bindings/ffmpeg", "ffmpeg", .["hello", "generate"], .["decode_raw", "probe", "transcode"]},
     .{"sherpa-onnx", "bindings/sherpa-onnx", "sherpa-onnx", .["hello"], .["keywords", "speaker_id", "streaming", "transcribe_file", "tts", "vad"]},
     .{"llvm-faust", "bindings/llvm-faust", "llvm-faust", .["hello", "loop", "emit_object"], .[]},
