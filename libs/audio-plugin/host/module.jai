@@ -24,6 +24,7 @@ C :: #import "clap/c";
 #load "clap_gui.jai";
 #load "vst3.jai";
 #load "vst2.jai";
+#load "lv2.jai";
 #if OS == .MACOS #load "au.jai";
 
 // A loaded CLAP library. Release it with [close].
