@@ -10,7 +10,7 @@
 // the README). This gets that one as well, through the repository's build.jai, published archives only.
 #load "../../../tools/build_common.jai";
 
-// The release the archives are published under: sherpa-onnx's version, then this repository's packaging revision.
+// The release the archives are published under: sherpa-onnx's version, plus "-N" for a later packaging of it.
 VERSION :: "2.0.3";
 
 main :: () {
