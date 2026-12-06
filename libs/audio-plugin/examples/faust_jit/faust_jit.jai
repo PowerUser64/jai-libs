@@ -213,7 +213,16 @@ load_program :: () -> [] Param_Info {
         } else {
             p.min, p.max, p.default_value = item.min, item.max, item.init;
             whole :: (x: float64) -> bool { return x == floor(x); }
-            if item.step == 1 && whole(p.min) && whole(p.max) && whole(p.default_value) p.flags |= .STEPPED;
+            // Faust's [scale:log] and [scale:exp] become the parameter's scale, so hosts' lanes and knobs follow it;
+            // such a control is continuous even with step 1. One the core can't use (log with min 0) stays linear.
+            scale_text := meta_value(item.metadata, "scale");
+            if scale_text == "log" p.scale = .LOG;
+            else if scale_text == "exp" p.scale = .EXP;
+            if p.scale != .LINEAR {
+                error := param_scale_error(p);
+                if error { print("FaustJit: % has [scale:%], but %; it stays linear\n", item.path, scale_text, error, to_standard_error = true); p.scale = .LINEAR; }
+            }
+            if p.scale == .LINEAR && item.step == 1 && whole(p.min) && whole(p.max) && whole(p.default_value) p.flags |= .STEPPED;
             p.digits = 2;
             if item.step > 0 && item.step < 1 p.digits = cast(s32) clamp(ceil(-log(cast(float64) item.step) / log(10.0) - 1.0e-9), 0, 6);
             else if item.step >= 1 p.digits = 0;

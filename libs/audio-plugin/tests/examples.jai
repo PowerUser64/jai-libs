@@ -16,6 +16,7 @@ examples_checks :: () {
     synth_release_lasts_its_time();
     synth_steals_the_oldest_voice();
     examples_in_other_formats();
+    lowpass_cutoff_is_logarithmic_in_every_format();
     example_editors_have_their_sizes();
 }
 
@@ -394,4 +395,108 @@ example_editors_have_their_sizes :: () {
     }
     check(lowpass_path(), "org.jai-libs.audio-plugin.faust-lowpass", 120, 152);
     check(synth_path(), "org.jai-libs.audio-plugin.synth", 410, 150);
+}
+
+// The lowpass's cutoff is scale=log (20 to 20000 Hz): a VST3 or VST 2 host's normalized 0.5 is the geometric mean,
+// sqrt(20 x 20000) = 632.4555320336759 Hz (Python), and the filter is then -3.01 dB there, which a linear mapping
+// (10010 Hz at 0.5) would put at a gain of 0.9980. CLAP keeps plain values: its range and text don't change. An old
+// state, which holds plain values, loads to the same cutoff.
+GEOMETRIC_MEAN :: 632.4555320336759;
+CUTOFF_ID :: 0x6B62_F120;       // FNV-1a of "cutoff", from Python
+
+lowpass_cutoff_is_logarithmic_in_every_format :: () {
+    #if OS == .WINDOWS      suffix := ".dll";
+    else #if OS == .MACOS   suffix := ".vst";
+    else                    suffix := ".so";
+    lowpass_path();
+    root := tprint("%../examples", #filepath);
+    gain_at_mean :: (out: [] float) -> float64 { return amplitude_at(array_view(out, 24000, 24000 - 384), GEOMETRIC_MEAN); }
+    {
+        library, error := open_vst3(tprint("%/faust_lowpass/Lowpass.vst3", root));
+        defer close(*library);
+        expect_equal(error, "");
+        if !error && library.classes.count {
+            plugin, plugin_error := create_plugin(*library, library.classes[0].cid, SR, BLOCK);
+            defer close(*plugin);
+            expect_equal(plugin_error, "");
+            if !plugin_error && plugin.params.count == 1 {
+                p := plugin.params[0];
+                // 1000 Hz is at ln(50)/ln(1000) (Python); continuous, so no steps.
+                expect(abs(p.default_normalized - 0.5663233347786729) < 1.0e-12 && p.step_count == 0, tprint("VST3: %", p));
+                half := normalized_to_plain(plugin, p.id, 0.5);
+                expect(abs(half - GEOMETRIC_MEAN) < 1.0e-9, tprint("VST3: normalized 0.5 is % Hz", half));
+                expect(abs(plain_to_normalized(plugin, p.id, GEOMETRIC_MEAN) - 0.5) < 1.0e-12);
+                text, ok := value_to_text(plugin, p.id, 0.5);
+                expect(ok && text == "632.5 Hz", tprint("VST3: 0.5 reads \"%\"", text));
+                back, back_ok := text_to_value(plugin, p.id, "200 Hz");     // a third of the way: 20 x 1000^(1/3)
+                expect(back_ok && abs(back - 1.0 / 3) < 1.0e-12, tprint("VST3: 200 Hz is at %", back));
+                set_param(plugin, p.id, 0.5);
+                input := sine(48000, GEOMETRIC_MEAN);
+                out := NewArray(48000, float,, temp);
+                r := NewArray(BLOCK, float,, temp);
+                for at: 0..48000 / BLOCK - 1 {
+                    in := array_view(input, at * BLOCK, BLOCK);
+                    expect(process(plugin, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]));
+                }
+                got := gain_at_mean(out);
+                expect(abs(got - 0.7071067811865475) < 2.0e-4, tprint("VST3: at normalized 0.5 the gain at % Hz is %", GEOMETRIC_MEAN, got));
+
+                // A state as any build writes it (state.jai's layout, state_version 1), cutoff 4000 Hz: the same plain value comes back.
+                OLD :: u8.[0x4A, 0x41, 0x50, 0x53, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0x20, 0xF1, 0x62, 0x6B, 0, 0, 0, 0, 0, 0x40, 0xAF, 0x40];
+                expect(load_state(plugin, OLD));
+                state_text := value_to_text(plugin, p.id, param_normalized(plugin, p.id));
+                expect_equal(state_text, "4000.0 Hz");
+                saved := save_state(plugin);
+                defer array_free(saved);
+                expect(saved.count == OLD.count && memcmp(saved.data, OLD.data, OLD.count) == 0, tprint("VST3: saved again, the state is %", saved));
+            }
+        }
+    }
+    {
+        library, error := open_vst2(tprint("%/faust_lowpass/Lowpass%", root, suffix));
+        defer close(*library);
+        expect_equal(error, "");
+        plugin, plugin_error := create_vst2_plugin(*library, SR, BLOCK);
+        defer close(*plugin);
+        expect_equal(plugin_error, "");
+        if !plugin_error {
+            p := plugin.instance;
+            expect(abs(get_parameter(p, 0) - 0.5663233347786729) < 1.0e-7, tprint("VST 2: 1000 Hz is %", get_parameter(p, 0)));
+            set_parameter(p, 0, 0.5);
+            expect_equal(parameter_display(p, 0), "632.5");
+            expect_equal(get_parameter(p, 0), 0.5);
+            input := sine(48000, GEOMETRIC_MEAN);
+            out := NewArray(48000, float,, temp);
+            r := NewArray(BLOCK, float,, temp);
+            for at: 0..48000 / BLOCK - 1 {
+                in := array_view(input, at * BLOCK, BLOCK);
+                expect(process(plugin, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]));
+            }
+            got := gain_at_mean(out);
+            expect(abs(got - 0.7071067811865475) < 2.0e-4, tprint("VST 2: at 0.5 the gain at % Hz is %", GEOMETRIC_MEAN, got));
+        }
+    }
+    {
+        library: Clap_Library;
+        plugin := open_lowpass(*library);
+        defer { close(*plugin); close(*library); }
+        p := plugin.params[0];
+        expect(p.min == 20 && p.max == 20000 && p.default_value == 1000, tprint("CLAP: %", p));
+        expect_equal(value_to_text(plugin, p.id, GEOMETRIC_MEAN), "632.5 Hz");
+        OLD :: u8.[0x4A, 0x41, 0x50, 0x53, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0x20, 0xF1, 0x62, 0x6B, 0, 0, 0, 0, 0, 0x40, 0xAF, 0x40];
+        expect(load_state(plugin, OLD));
+        v, ok := param_value(plugin, CUTOFF_ID);
+        expect(ok && v == 4000, tprint("CLAP: an old state's cutoff loads as %", v));
+    }
+    #if OS == .MACOS {
+        unit, error := open_au(tprint("%/faust_lowpass/Lowpass.component", root), SR, BLOCK);
+        defer close(*unit);
+        expect_equal(error, "");
+        if !error && unit.params.count == 1 {
+            p := unit.params[0];
+            // kAudioUnitParameterFlag_DisplayLogarithmic, 1 << 22 in Apple's AudioUnitProperties.h; the plain range stays.
+            expect(p.flags & 0x0040_0000 != 0, tprint("AU: flags % have no DisplayLogarithmic", p.flags));
+            expect(p.min == 20 && p.max == 20000 && p.default_value == 1000, tprint("AU: %", p));
+        }
+    }
 }

@@ -72,6 +72,26 @@ Inside the struct:
 
 Fields with a `@Param` note are parameters. A float is continuous; an integer, bool or enum is stepped, and an enum shows its values by name. The field's initializer is the default. The note takes comma-separated items with no spaces: `name=Output_Gain` (an underscore is a space; the default is the field name in title case), `min=`, `max=` (required for integers; 0 and 1 for floats), `unit=dB`, `digits=2`, `id=7`, and the words `hidden`, `readonly`, `bypass` and `no_automation`. A bad note stops the build with a message naming the field.
 
+**Parameter scales.** `scale=` says how the 0 to 1 of a host's automation lane, a generic editor and the plugin's own knobs maps onto a float parameter's range, so a frequency can feel even across its octaves:
+
+| Note | Value at normalized n | Half way | Needs |
+|---|---|---|---|
+| (none) or `scale=linear` | min + n (max - min) | the arithmetic mean | |
+| `scale=log` | min (max / min)^n | sqrt(min max): 632.46 Hz for 20 to 20000 Hz | min above 0 |
+| `centre=1000` (or `scale=skew,centre=1000`; `center=` too) | min + (max - min) n^k, k set so half way is the centre | exactly the centre | min < centre < max |
+| `scale=exp` | n = (e^v - e^min) / (e^max - e^min), Faust's `[scale:exp]` | finer near max | |
+
+For example `cutoff: float = 1000; @Param(min=20,max=20000,unit=Hz,scale=log)`. A scale other than linear on an integer, bool or enum, `scale=log` with min 0 or below, `scale=skew` without a centre, a centre outside the range, or `centre=` with another scale stops the build with a message naming the field; a run-time parameter (`runtime_params`, which has the same `scale` and `centre` fields) with one is left out, with the reason. `param_to_normalized` and `param_from_normalized` in [params.jai](params.jai) are the one mapping every format and the GUI use: exact inverses to rounding, increasing, min and max exactly at 0 and 1, and without a context, so they run on the audio thread. A stepped parameter takes equal shares of 0 to 1, one per value, as the VST3 SDK does (with s steps, min + k for n in [k/(s+1), (k+1)/(s+1))), and k steps up is at k/s. VST 2 used to round n x s to the nearest step instead: a normalized value the plugin itself reported, k/s, gives the same step either way, but a host's in-between value on a stepped parameter can now land one step lower than before.
+
+What each format does with it:
+
+- **VST3** and **VST 2**: normalized values go through the curve, both ways: `ParameterInfo.defaultNormalizedValue`, `getParamNormalized`/`setParamNormalized`, `normalizedParamToPlain`/`plainParamToNormalized`, `getParamStringByValue`/`getParamValueByString` and the audio thread's parameter queues; VST 2's `getParameter`/`setParameter` and automation. So host automation lanes, generic editors and controller mappings are logarithmic for a log parameter. Continuous parameters keep `stepCount` 0.
+- **CLAP**: parameters are plain values (min, max, default and every event), so nothing changes, and CLAP has no way to tell a host about a curve: `clap_param_info_flags` in `ext/params.h` (CLAP 1.2.11, in bindings/clap, and the same on CLAP's `main` and `next` branches) has only stepped, periodic, hidden, read-only, bypass, automatable, modulatable, requires-process and enum, and no draft extension under `ext/draft/` describes one (`mini-curve-display` draws a response curve for the host, not a knob mapping). A CLAP host's own lanes and generic sliders are linear in the plain value; the plugin's editor is logarithmic.
+- **Audio Units**: values are plain too; a log parameter gets `kAudioUnitParameterFlag_DisplayLogarithmic` (1 << 22, checked against the SDK by bindings/audio-unit's layout tool), which generic views use. Apple's square-root, squared, cubed, cube-root and exponential display flags aren't set: Apple's headers don't give their formulas, so none can be said to match a skew or Faust's exp.
+- **The GUI**: knobs and sliders point at, drag through and wheel through normalized values (a notch is 0.02 of the travel), so half a knob's travel on a 20 to 20000 Hz log parameter is 632.46 Hz.
+- **State** keeps plain values, so adding or changing a scale changes no saved state: a project saved before loads to the same values.
+- **Faust**: `[scale:log]` and `[scale:exp]` on a slider become the parameter's scale, both in examples/faust_jit (from libfaust's UI metadata; such a slider is continuous even with step 1, and one the core can't take, such as log with min 0, stays linear, with a message) and in tools/faust_aot (`Faust_Control.scale` in the generated `dsp.jai`, which the lowpass's and reverb's `#run` checks compare with their `@Param` notes). The metadata changes only the JSON string Faust embeds: the regenerated archives' code is identical, instruction for instruction, on all five platforms.
+
 **Sample-accurate events.** `process` is called once for each stretch between events, so a parameter change or note lands on its own sample: `block.offset` says where the stretch starts in the host's block. `send_event(block, event, time)` sends a note or MIDI event back to the host.
 
 **Parameter ids** default to the FNV-1a hash of the field's name, so renaming a field changes its id, which breaks saved automation and states. Give `id=` to rename safely.
@@ -333,6 +353,18 @@ Report the REAPER version, platform and what happened.
 5. Check, as for the other formats: Gain at -6.02 halves the level; automation moves it at the right place (Audio Units get sample offsets, so it should be exact); saving and reopening the project restores the value; for the probe on a software instrument track, notes from the keyboard or a region reach it (its output 1 shows the key).
 
 Report the host, its version, macOS version, Mac (Intel or Apple silicon) and what happened.
+
+### The lowpass's logarithmic cutoff in a DAW
+
+Not done by us either. examples/faust_lowpass's Cutoff is `scale=log` over 20 to 20000 Hz. Build it with `jaic examples/faust_lowpass/build.jai -import_dir ..`, install `Lowpass.vst3`, its VST 2 build and `Lowpass.clap` as above, and put "Jai Faust Lowpass" on a track with a bright sound (noise, or a mix):
+
+1. **VST3** (REAPER, Bitwig, Live, Cubase): open the host's generic controls for it (REAPER: the FX window's "UI" button; Live: the device's generic view; Cubase: "Switch to generic editor"). With the Cutoff slider at its middle it should read about 632.5 Hz, a quarter of the way about 112 Hz and three quarters about 3557 Hz, each quarter a factor of about 5.6 (linear would be 5015, 10010 and 15005 Hz). Turn the plugin's own knob half way: about 632.5 Hz too.
+2. Draw an automation lane for Cutoff from bottom to top in a straight line: the sound should brighten at an even rate through the octaves, and the lane's middle should be about 632.5 Hz.
+3. **VST 2** in REAPER: the same, with the generic slider showing "632.5" and the unit "Hz" at the middle.
+4. **CLAP** (Bitwig, REAPER): the plugin's own knob is logarithmic as in VST3, but the host's generic slider and automation lane are linear in Hz (about 10010 Hz at the middle), since CLAP can't describe a curve. A project saved in any format keeps the same Hz.
+5. **AU** (Logic, on a Mac): the generic view's Cutoff slider should be logarithmic.
+
+The reverb's Low crossover (50 to 1000 Hz) and HF damping (1500 to 23520 Hz) are logarithmic the same way: about 224 Hz and 5940 Hz at their middles.
 
 ### The reverb in a DAW
 
