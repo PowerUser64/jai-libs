@@ -59,6 +59,7 @@ jobs:
           jaic examples/gain/build.jai -import_dir ..
           jaic examples/faust_lowpass/build.jai -import_dir ..
           jaic examples/synth/build.jai -import_dir ..
+          jaic examples/faust_reverb/build.jai -import_dir ..
           jaic tests/probe/build.jai -import_dir ..
           jaic tests/latency/build.jai -import_dir ..
           jaic tests/lv2_runtime/build.jai -import_dir ..
@@ -81,7 +82,7 @@ jobs:
         run: |
           mkdir -p .build/lv2_ci
           rm -rf .build/lv2_ci/*
-          cp -R examples/gain/Gain.lv2 examples/faust_lowpass/Lowpass.lv2 examples/synth/Synth.lv2 tests/probe/Probe.lv2 tests/latency/Delay.lv2 tests/lv2_runtime/Runtime.lv2 .build/lv2_ci/
+          cp -R examples/gain/Gain.lv2 examples/faust_lowpass/Lowpass.lv2 examples/synth/Synth.lv2 examples/faust_reverb/Reverb.lv2 tests/probe/Probe.lv2 tests/latency/Delay.lv2 tests/lv2_runtime/Runtime.lv2 .build/lv2_ci/
           specs=/usr/lib/lv2
           if command -v brew >/dev/null; then specs="$(brew --prefix)/lib/lv2"; fi
           echo "LV2_PATH=$PWD/.build/lv2_ci:$specs" >> "$GITHUB_ENV"
@@ -98,7 +99,7 @@ jobs:
         if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: |
           lv2ls | grep jai-libs | tee lv2ls.txt
-          test "$(wc -l < lv2ls.txt)" -eq 6
+          test "$(wc -l < lv2ls.txt)" -eq 7
           for p in gain probe delay; do lv2info "$URI_PREFIX$p"; done
       - name: Drive the bundles through lilv from a C host
         if: ${{ !cancelled() && runner.os != 'Windows' }}
@@ -118,7 +119,7 @@ jobs:
         run: |
           jackd --no-realtime -d dummy -r 48000 -p 256 &
           sleep 3
-          for p in gain probe delay faust-lowpass synth; do
+          for p in gain probe delay faust-lowpass synth faust-reverb; do
             echo "== $p"
             # jalv prints the plugin's controls and runs it until stopped; 5 s of running is the check.
             set +e

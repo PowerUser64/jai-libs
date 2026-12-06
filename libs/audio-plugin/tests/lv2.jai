@@ -276,98 +276,186 @@ lv2_runtime_params_are_ports :: () {
     expect(abs(out[31] - input[31] * 2) < 1.0e-7, tprint("at level 2: % for %", out[31], input[31]));
 }
 
-// The editor, as an X11 UI in a window of the test host's, on Linux under Xvfb. A drag moves Gain as the CLAP editor
-// test's does (0 to 21 dB), which the UI sends to the host as port 4's new value, inside a touch.
+// The editor, as this platform's UI (X11 on Linux under Xvfb, Win32, Cocoa), in a window of the test host's. A drag
+// moves Gain as the CLAP editor test's does (0 to 21 dB), which the UI sends to the host as port 4's new value, inside
+// a touch; then the host tells it of -60 dB, and a drag starts from there.
 lv2_editor_writes_the_port :: () {
-    #if OS != .LINUX {
-        print("lv2_editor_writes_the_port: not run here; the test host opens LV2 editors only on Linux\n");
-        return;
-    } else {
+    #if OS == .LINUX {
         Posix :: #import "POSIX";
-        H :: #import "audio-plugin/host";   // its X11 declarations; the GUI module has the same ones
         if !Posix.getenv("DISPLAY") {
             expect(Posix.getenv("CI") == null, "no X server in CI: the tests should run under xvfb-run");
             print("lv2_editor_writes_the_port: skipped, no X server (DISPLAY isn't set)\n");
             return;
         }
-        library := open_lv2_or_fail(gain_lv2());
-        defer close(*library);
-        u := library.ui_descriptor;
-        if !u { expect(false, "no UI"); return; }
-        if !H.load_x11() { expect(false, "no libX11"); return; }
-        d := H.x11.OpenDisplay(null);
-        if !d { expect(false, "can't open the X display"); return; }
-        defer H.x11.CloseDisplay(d);
-        screen := H.x11.DefaultScreen(d);
-        parent := H.x11.CreateSimpleWindow(d, H.x11.RootWindow(d, screen), 0, 0, 400, 300, 0, 0, 0);
-        H.x11.MapWindow(d, parent);
-        H.x11.Sync(d, 0);
+    }
+    library := open_lv2_or_fail(gain_lv2());
+    defer close(*library);
+    u := library.ui_descriptor;
+    if !u { expect(false, "no UI"); return; }
+    window, error := open_ui_parent();
+    expect_equal(error, "");
+    if error return;
+    defer close_ui_parent(*window);
 
-        Ui_Host :: struct { writes: [..] float32; ports: [..] u32; touches: [..] string; width, height: s32; }
-        host: Ui_Host;
-        write := (controller: *void, port: u32, size: u32, protocol: u32, buffer: *void) #c_call {
-            h := cast(*Ui_Host) controller;
-            push_context,defer_pop;
-            if size == 4 && protocol == 0 { array_add(*h.writes, (cast(*float32) buffer).*,, temp); array_add(*h.ports, port,, temp); }
-        };
-        touch := Lv2.UI_Touch.{*host, (handle: *void, port: u32, grabbed: bool) #c_call {
-            h := cast(*Ui_Host) handle;
-            push_context,defer_pop;
-            array_add(*h.touches, tprint("% %", port, ifx grabbed then "grab" else "release"),, temp);
-        }};
-        resize := Lv2.UI_Resize.{*host, (handle: *void, w: s32, h: s32) -> s32 #c_call {
-            (cast(*Ui_Host) handle).width = w;
-            (cast(*Ui_Host) handle).height = h;
-            return 0;
-        }};
-        f_parent := Lv2.Feature.{Lv2.UI__parent.data, cast(*void) parent};
-        f_touch := Lv2.Feature.{Lv2.UI__touch.data, *touch};
-        f_resize := Lv2.Feature.{Lv2.UI__resize.data, *resize};
-        features := (*Lv2.Feature).[*f_parent, *f_touch, *f_resize, null];
-        widget: *void;
-        // A UI for another plugin's URI is refused.
-        expect(u.instantiate(u, "urn:other".data, "".data, write, *host, *widget, features.data) == null);
-        ui := u.instantiate(u, temp_c_string(library.uri), "".data, write, *host, *widget, features.data);
-        expect(ui != null, "the UI didn't instantiate");
-        if !ui return;
-        expect(widget != null, "the UI gave no widget");
-        expect(host.width == 120 && host.height == 152, tprint("the UI asked for % x %, want 120 x 152", host.width, host.height));
-        idle := cast(*Lv2.UI_Idle_Interface) u.extension_data(Lv2.UI__idleInterface.data);
-        expect(idle != null, "no idle interface");
-        if !idle return;
-        child := cast(u64) widget;
-        poll :: () #expand { H.x11.Sync(d, 0); idle.idle(ui); sleep_milliseconds(5); }
-        mouse :: (type: s32, x: int, y: int, button: u32, time: u64, mask: s64) #expand {
-            e := H.make_x_event(type, child, x, y, button, time);
-            H.x11.SendEvent(d, child, 0, mask, *e);
-            H.x11.Sync(d, 0);
+    Ui_Host :: struct { writes: [..] float32; ports: [..] u32; touches: [..] string; width, height: s32; }
+    host: Ui_Host;
+    write := (controller: *void, port: u32, size: u32, protocol: u32, buffer: *void) #c_call {
+        h := cast(*Ui_Host) controller;
+        push_context,defer_pop;
+        if size == 4 && protocol == 0 { array_add(*h.writes, (cast(*float32) buffer).*,, temp); array_add(*h.ports, port,, temp); }
+    };
+    touch := Lv2.UI_Touch.{*host, (handle: *void, port: u32, grabbed: bool) #c_call {
+        h := cast(*Ui_Host) handle;
+        push_context,defer_pop;
+        array_add(*h.touches, tprint("% %", port, ifx grabbed then "grab" else "release"),, temp);
+    }};
+    resize := Lv2.UI_Resize.{*host, (handle: *void, w: s32, h: s32) -> s32 #c_call {
+        (cast(*Ui_Host) handle).width = w;
+        (cast(*Ui_Host) handle).height = h;
+        return 0;
+    }};
+    f_parent := Lv2.Feature.{Lv2.UI__parent.data, window.parent_handle};
+    f_touch := Lv2.Feature.{Lv2.UI__touch.data, *touch};
+    f_resize := Lv2.Feature.{Lv2.UI__resize.data, *resize};
+    features := (*Lv2.Feature).[*f_parent, *f_touch, *f_resize, null];
+    widget: *void;
+    // A UI for another plugin's URI is refused.
+    expect(u.instantiate(u, "urn:other".data, "".data, write, *host, *widget, features.data) == null);
+    ui := u.instantiate(u, temp_c_string(library.uri), "".data, write, *host, *widget, features.data);
+    expect(ui != null, "the UI didn't instantiate");
+    if !ui return;
+    expect(widget != null, "the UI gave no widget");
+    window.child = widget;
+    expect(host.width == 120 && host.height == 152, tprint("the UI asked for % x %, want 120 x 152", host.width, host.height));
+    idle := cast(*Lv2.UI_Idle_Interface) u.extension_data(Lv2.UI__idleInterface.data);
+    expect(idle != null, "no idle interface");
+    if !idle return;
+    poll :: () #expand { pump_ui_parent(*window); idle.idle(ui); pump_ui_parent(*window); }
+    poll(); poll();
+    ui_mouse(*window, .PRESS, 60, 84, 1000);
+    poll();
+    ui_mouse(*window, .MOVE, 60, 64, 1050);
+    ui_mouse(*window, .MOVE, 62, 34, 1100);
+    poll();
+    ui_mouse(*window, .RELEASE, 62, 34, 1150);
+    poll(); poll();
+    expect(host.writes.count >= 1, "the UI wrote nothing");
+    if host.writes.count {
+        expect(abs(host.writes[host.writes.count - 1] - 21) < 1.0e-5, tprint("the last write was %, want 21", host.writes[host.writes.count - 1]));
+        for host.ports expect_equal(it, 4);
+    }
+    expect(host.touches.count == 2 && host.touches[0] == "4 grab" && host.touches[1] == "4 release", tprint("touches: %", host.touches));
+    // The host tells the UI of a new value; a drag then starts from there: up 50 pixels from -60 is -39 dB.
+    v: float32 = -60;
+    u.port_event(ui, 4, 4, 0, *v);
+    poll();
+    host.writes.count = 0;
+    ui_mouse(*window, .PRESS, 60, 84, 5000);
+    ui_mouse(*window, .MOVE, 60, 34, 5050);
+    ui_mouse(*window, .RELEASE, 60, 34, 5100);
+    poll(); poll();
+    if host.writes.count expect(abs(host.writes[host.writes.count - 1] + 39) < 1.0e-5, tprint("after port_event, the drag ended at %, want -39", host.writes[host.writes.count - 1]));
+    else expect(false, "the second drag wrote nothing");
+    u.cleanup(ui);
+}
+
+// A window of the host's for the UI to open in, per platform, with the same means of input as tests/gui_clap.jai's.
+H :: #import "audio-plugin/host";   // its window-system declarations; the GUI module has the same ones
+
+Ui_Parent :: struct {
+    parent_handle: *void;   // what ui:parent gives: an X11 window id, an HWND, an NSView
+    child: *void;           // the UI's widget
+    display: *void;         // X11
+    window: *void;          // macOS: the NSWindow
+}
+
+open_ui_parent :: () -> Ui_Parent, error: string {
+    w: Ui_Parent;
+    #if OS == .LINUX {
+        if !H.load_x11() return w, "no libX11";
+        w.display = H.x11.OpenDisplay(null);
+        if !w.display return w, "can't open the X display";
+        screen := H.x11.DefaultScreen(w.display);
+        parent := H.x11.CreateSimpleWindow(w.display, H.x11.RootWindow(w.display, screen), 0, 0, 400, 300, 0, 0, 0);
+        H.x11.MapWindow(w.display, parent);
+        H.x11.Sync(w.display, 0);
+        w.parent_handle = cast(*void) parent;
+    } else #if OS == .WINDOWS {
+        if !H.host_class_registered {
+            c: H.W_WNDCLASSEXW;
+            c.cbSize = size_of(H.W_WNDCLASSEXW);
+            c.lpfnWndProc = H.host_parent_proc;
+            c.lpszClassName = H.wide("JaiAudioPluginTestHost");
+            if !H.RegisterClassExW(*c) return w, "can't register the host's window class";
+            H.host_class_registered = true;
         }
-        poll(); poll();
-        mouse(H.X_BUTTON_PRESS, 60, 84, 1, 1000, H.X_BUTTON_PRESS_MASK);
-        poll();
-        mouse(H.X_MOTION_NOTIFY, 60, 64, 0, 1050, H.X_POINTER_MOTION_MASK);
-        mouse(H.X_MOTION_NOTIFY, 62, 34, 0, 1100, H.X_POINTER_MOTION_MASK);
-        poll();
-        mouse(H.X_BUTTON_RELEASE, 62, 34, 1, 1150, H.X_BUTTON_RELEASE_MASK);
-        poll(); poll();
-        expect(host.writes.count >= 1, "the UI wrote nothing");
-        if host.writes.count {
-            expect(abs(host.writes[host.writes.count - 1] - 21) < 1.0e-5, tprint("the last write was %, want 21", host.writes[host.writes.count - 1]));
-            for host.ports expect_equal(it, 4);
+        parent := H.CreateWindowExW(0, H.wide("JaiAudioPluginTestHost"), H.wide("test host"), H.WS_OVERLAPPEDWINDOW | H.WS_VISIBLE, 0, 0, 400, 300, null, null, null, null);
+        if !parent return w, "can't make the host's window";
+        w.parent_handle = cast(*void) parent;
+    } else #if OS == .MACOS {
+        H.ensure_application();
+        init := cast(#type (r: *void, s: *void, rect: H.NS_Rect, style: u64, backing: u64, defer_: s8) -> *void #c_call) cast(*void) H.objc_msgSend;
+        w.window = init(H.send(H.cls("NSWindow"), "alloc"), H.sel("initWithContentRect:styleMask:backing:defer:"), .{.{100, 100}, .{400, 300}}, 1, 2, 0);
+        if !w.window return w, "can't make an NSWindow";
+        H.send(w.window, "orderFront:", null);
+        w.parent_handle = H.send(w.window, "contentView");
+    } else {
+        return w, "the test host can't open editors on this platform";
+    }
+    return w, "";
+}
+
+close_ui_parent :: (w: *Ui_Parent) {
+    #if OS == .LINUX {
+        if w.display { H.x11.DestroyWindow(w.display, cast(u64) w.parent_handle); H.x11.CloseDisplay(w.display); }
+    } else #if OS == .WINDOWS {
+        if w.parent_handle H.DestroyWindow(cast(H.HWND) w.parent_handle);
+    } else #if OS == .MACOS {
+        if w.window H.send(w.window, "close");
+    }
+    w.* = .{};
+}
+
+// What a host's event loop does between calls: the window system's queue, and a little time.
+pump_ui_parent :: (w: *Ui_Parent) {
+    #if OS == .LINUX {
+        H.x11.Sync(w.display, 0);
+        sleep_milliseconds(5);
+    } else #if OS == .WINDOWS {
+        msg: H.W_MSG;
+        while H.PeekMessageW(*msg, null, 0, 0, H.PM_REMOVE) { H.TranslateMessage(*msg); H.DispatchMessageW(*msg); }
+        sleep_milliseconds(5);
+    } else #if OS == .MACOS {
+        if w.child H.send(w.child, "display");
+        H.run_loop_for(0.005);
+    }
+}
+
+ui_mouse :: (w: *Ui_Parent, what: H.Mouse, x: int, y: int, time_ms: u64) {
+    #if OS == .LINUX {
+        child := cast(u64) w.child;
+        e: H.X_Event;
+        if what == {
+            case .PRESS;   e = H.make_x_event(H.X_BUTTON_PRESS, child, x, y, 1, time_ms);
+            case .RELEASE; e = H.make_x_event(H.X_BUTTON_RELEASE, child, x, y, 1, time_ms);
+            case;          e = H.make_x_event(H.X_MOTION_NOTIFY, child, x, y, 0, time_ms);
         }
-        expect(host.touches.count == 2 && host.touches[0] == "4 grab" && host.touches[1] == "4 release", tprint("touches: %", host.touches));
-        // The host tells the UI of a new value; a drag then starts from there: up 50 pixels from -60 is -39 dB.
-        v: float32 = -60;
-        u.port_event(ui, 4, 4, 0, *v);
-        poll();
-        host.writes.count = 0;
-        mouse(H.X_BUTTON_PRESS, 60, 84, 1, 5000, H.X_BUTTON_PRESS_MASK);
-        mouse(H.X_MOTION_NOTIFY, 60, 34, 0, 5050, H.X_POINTER_MOTION_MASK);
-        mouse(H.X_BUTTON_RELEASE, 60, 34, 1, 5100, H.X_BUTTON_RELEASE_MASK);
-        poll(); poll();
-        if host.writes.count expect(abs(host.writes[host.writes.count - 1] + 39) < 1.0e-5, tprint("after port_event, the drag ended at %, want -39", host.writes[host.writes.count - 1]));
-        else expect(false, "the second drag wrote nothing");
-        u.cleanup(ui);
-        H.x11.DestroyWindow(d, parent);
+        mask := ifx what == .MOVE then H.X_POINTER_MOTION_MASK else ifx what == .RELEASE then H.X_BUTTON_RELEASE_MASK else H.X_BUTTON_PRESS_MASK;
+        H.x11.SendEvent(w.display, child, 0, mask, *e);
+        H.x11.Sync(w.display, 0);
+    } else #if OS == .WINDOWS {
+        child := cast(H.HWND) w.child;
+        if what == {
+            case .PRESS;   H.SendMessageW(child, H.WM_LBUTTONDOWN, H.MK_LBUTTON, H.make_lparam(x, y));
+            case .RELEASE; H.SendMessageW(child, H.WM_LBUTTONUP, 0, H.make_lparam(x, y));
+            case;          H.SendMessageW(child, H.WM_MOUSEMOVE, H.MK_LBUTTON, H.make_lparam(x, y));
+        }
+    } else #if OS == .MACOS {
+        frame_h := H.send_frame_height(w.child);
+        p := H.NS_Point.{cast(float64) x, frame_h - y};
+        type: u64 = ifx what == .PRESS then 1 else ifx what == .RELEASE then 2 else 6;
+        e := H.make_ns_mouse_event(w.window, type, p, time_ms / 1000.0);
+        selector := ifx what == .PRESS then "mouseDown:" else ifx what == .RELEASE then "mouseUp:" else "mouseDragged:";
+        H.send(w.child, selector, e);
     }
 }
