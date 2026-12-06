@@ -185,7 +185,6 @@ merge_linux :: (work: string, unpacked: string, output: string) {
     if !ok die("cannot read %", merged);
     demoted := demote_unique_symbols(cast([] u8) bytes);
     print("% GNU_UNIQUE symbols made weak\n", demoted);
-    print("% transactional memory references made weak\n", weaken_tm_references(cast([] u8) bytes));
     if !write_entire_file(merged, bytes) die("cannot write %", merged);
     free(bytes);
 
@@ -193,6 +192,13 @@ merge_linux :: (work: string, unpacked: string, output: string) {
     if !objcopy objcopy = "objcopy";
     private := tprint("%/sherpa-onnx-private.o", work);
     run(objcopy, "--strip-debug", tprint("--keep-global-symbols=%", keep_file), merged, private);
+
+    // After objcopy, since that is the step that loses these symbols' weakness.
+    bytes, ok = read_entire_file(private);
+    if !ok die("cannot read %", private);
+    print("% transactional memory references made weak\n", weaken_tm_references(cast([] u8) bytes));
+    if !write_entire_file(private, bytes) die("cannot write %", private);
+    free(bytes);
 
     check_exports(private, api);
 
@@ -311,9 +317,9 @@ demote_unique_symbols :: (b: [] u8) -> int {
     return changed;
 }
 
-// libstdc++ declares libitm's symbols weak, but archives built on ubuntu-22.04 (binutils 2.38) listed them here as strong
-// undefined symbols. The program using all bindings then failed with "undefined reference to _ITM_RU1", reported from
-// the libstdc++ copy inside faust's archive, whose own references are the weak ones. So these go back to weak.
+// libstdc++ declares libitm's symbols weak. They are still weak before objcopy runs on ubuntu-22.04 (binutils 2.38), and
+// strong in the object it writes. The program using all bindings then failed with "undefined reference to _ITM_RU1",
+// reported from the libstdc++ copy inside faust's archive, whose own references are the weak ones. So they go back.
 weaken_tm_references :: (b: [] u8) -> int {
     STB_GLOBAL :: 1;
     STB_WEAK :: 2;
