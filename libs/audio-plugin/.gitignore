@@ -1,0 +1,15 @@
+# Build output: shared libraries, plugin bundles, programs and their side files.
+*.so
+*.dylib
+*.dll
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.o
+*.obj
+*.exe
+*.bin
+*.clap
+*.dSYM
+.build/
