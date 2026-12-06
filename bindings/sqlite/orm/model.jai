@@ -130,6 +130,8 @@ model_problem :: (T: Type) -> string {
     }
     problem := check_member_notes(info);
     if problem return problem;
+    problem = vector_problem(info);
+    if problem return problem;
 
     columns := columns_for_checks(info);
     if !columns.count return tprint("%: a model needs at least one stored column", info.name);
@@ -306,12 +308,22 @@ create_indexes_sql :: (T: Type, table := "") -> string {
 
 // Creates a model's table and indexes, if they aren't there. It does not touch a table that exists with another shape:
 // see [plan_schema] for that.
+//
+// A model with `@vector` members also gets their vec1 tables and the triggers keeping them in step, which needs vec1
+// enabled on the connection: `enable_sqlite_vectors()` from `sqlite/vector`. Then it runs in one transaction.
 create_table :: (db: $D, $T: Type) -> Sqlite_Error
 #modify { return orm_model_modify(T, D); } {
     SQL :: #run -> string {
-        return tprint("%;\n%", create_table_sql(T), create_indexes_sql(T));
+        return tprint("%1;\n%2%3", create_table_sql(T), create_indexes_sql(T), create_vectors_sql(T));
     };
-    return exec(orm_db(db), SQL);
+    #if #run has_vectors(T) {
+        conn := orm_conn(db);
+        err := begin_vectors(conn);
+        if err.kind return err;
+        return end_vectors(conn, vector_hint(exec(conn.db, SQL)));
+    } else {
+        return exec(orm_db(db), SQL);
+    }
 }
 
 // Creates every model's table and indexes in one transaction, parents first. Foreign keys that form a cycle are fine,
@@ -348,7 +360,7 @@ create_tables :: (db: $D, $schema: [] Type, $call := #caller_code) -> Sqlite_Err
     if in_transaction(conn) {
         err := savepoint(conn, "orm_create_tables");
         if err.kind return err;
-        err = exec(conn, SQL);
+        err = vector_hint(exec(conn, SQL));
         if err.kind {
             rollback_to_savepoint(conn, "orm_create_tables");
             release_savepoint(conn, "orm_create_tables");
@@ -359,7 +371,7 @@ create_tables :: (db: $D, $schema: [] Type, $call := #caller_code) -> Sqlite_Err
     tx, err := begin(conn);
     if err.kind return err;
     defer rollback(*tx);
-    err = exec(conn, SQL);
+    err = vector_hint(exec(conn, SQL));
     if err.kind return err;
     return commit(*tx);
 }
@@ -374,7 +386,7 @@ schema_sql :: (schema: [] Type, call: Code = #code,null) -> string {
             report_at_call(problem, call);
             return "";
         }
-        print_to_builder(*b, "%;\n%", create_table_sql(it), create_indexes_sql(it));
+        print_to_builder(*b, "%1;\n%2%3", create_table_sql(it), create_indexes_sql(it), create_vectors_sql(it));
     }
     return builder_to_string(*b,, context.allocator);
 } @UseResult
@@ -385,7 +397,7 @@ orm_table_name :: (T: Type) -> string { return table_name(T); }
 
 STRUCT_NOTES :: string.["table", "primary_key", "unique", "index", "without_rowid", "not_strict"];
 MEMBER_NOTES :: string.["primary_key", "unique", "index", "default", "db_default", "references", "on_delete", "on_update",
-                        "ignore", "column", "renamed_from", "as_text", "as_blob", "json", "u64_bits", "flatten"];
+                        "ignore", "column", "renamed_from", "as_text", "as_blob", "json", "u64_bits", "flatten", "vector"];
 
 // In `#modify`: is `T` a usable model, and `D` a connection?
 orm_model_modify :: (T: Type, D: Type) -> bool, string {
@@ -447,6 +459,7 @@ add_columns :: (out: *[..] Model_Column, info: *Type_Info_Struct, member_prefix:
     for m: info.members {
         if m.flags & .CONSTANT continue;
         if note_present(m.notes, "ignore") continue;
+        if note_present(m.notes, "vector") continue;    // Stored in a vec1 table of its own: see vectors.jai.
         path := ifx member_prefix then sprint("%.%", member_prefix, m.name) else m.name;
         is_using := (m.flags & .USING) != 0;
         if m.type.type == .STRUCT && (is_using || note_present(m.notes, "flatten")) {

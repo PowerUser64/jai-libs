@@ -31,8 +31,9 @@
 // Memory, the same rule as `sqlite`: SQLite allocates its own connections and statements with `malloc`, not
 // `context.allocator`. Of what this module hands you:
 //   - Data you asked for ([insert], [find], [select], [select_value], [fetch], [query], the `load_*` procedures,
-//     [migration_status], [plan_schema], and `sqlite`'s `query_*` and `copy_row`) comes from `context.allocator`. Free it
-//     with `free_row`, `free_rows`, [free_loaded] or [free_plan], or pass `,, temp` or a pool at the call.
+//     [nearest_models], [migration_status], [plan_schema], and `sqlite`'s `query_*` and `copy_row`) comes from
+//     `context.allocator`. Free it with `free_row`, `free_rows`, [free_loaded] or [free_plan], or pass `,, temp` or a
+//     pool at the call.
 //   - Data read in place ([each], [read_model], [read_value]) is borrowed from SQLite until the next iteration.
 //   - Text for display ([to_sql], [filter_sql], [plan_as_sql], the `message` in a `Sqlite_Error`) is in temporary storage.
 //
@@ -41,6 +42,9 @@
 // theirs.
 //
 // To reach the raw C API alongside this, write `C :: #import "sqlite/c";`, which is the module this one uses.
+//
+// A `[N] float32` member with `@vector(N,cos)` or `@vector(N,l2)` is stored in a vec1 table of its own and searched with
+// [nearest_models]; that needs `enable_sqlite_vectors()` from `sqlite/vector` before opening the connection.
 //
 // Importing this module costs a program nothing unless it imports it: `sqlite` does not depend on it.
 
@@ -62,6 +66,7 @@
 #load "relations.jai";
 #load "dynamic.jai";
 #load "extras.jai";
+#load "vectors.jai";
 
 #scope_module
 

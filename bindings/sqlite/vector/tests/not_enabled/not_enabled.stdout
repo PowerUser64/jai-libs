@@ -1,0 +1,6 @@
+ERROR: no such module: vec1. Call enable_sqlite_vectors() before opening the connection, or enable_vectors(db) after
+ERROR: no such function: vec1_info. Call enable_sqlite_vectors() before opening the connection, or enable_vectors(db) after
+tables left: 0
+no error
+no error
+ERROR: no such module: vec1. Call enable_sqlite_vectors() before opening the connection, or enable_vectors(db) after

@@ -399,8 +399,8 @@ SQL_NULL :: Sql_Null.{};
 
 // Binds an integer to a parameter. `index` counts from 1. Every `bind` takes the same index, or a parameter's name, and
 // reports a bad one. The types are integers, enums, bool (as 0 or 1), float32, float64, string (as TEXT), [] u8 (as
-// BLOB), [Sql_Null] and [Sqlite_Value]; any other is a compile error. Strings and blobs are copied. See [bind_static] to
-// avoid that.
+// BLOB), arrays of float32 (as a vector: a BLOB of the floats), [Sql_Null] and [Sqlite_Value]; any other is a compile
+// error. Strings, blobs and vectors are copied. See [bind_static] to avoid that.
 bind :: (s: Sqlite_Stmt, index: int, value: int) -> Sqlite_Error {
     return checked(s, C.bind_int64(s.handle, cast(s32) index, value));
 }
@@ -441,7 +441,22 @@ bind :: (s: Sqlite_Stmt, index: int, value: Sqlite_Value) -> Sqlite_Error {
     }
 }
 
-// Binds the other widths of number, enums, and distinct types of what `bind` takes.
+// Binds the other widths of number, enums, distinct types of what `bind` takes, and arrays of float32.
+//
+// An array of float32 (`[] float32`, `[N] float32` or `[..] float32`) binds as a vector: a BLOB of `4 * count` bytes,
+// the floats in this machine's byte order, as the `sqlite/vector` module and SQLite's vec1 extension store them. It is
+// copied. Read one back with [column_vector].
+//
+// ```jai
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// q := prepare(db, "select length(?)");
+// defer close(*q);
+// v := float32.[1, 2.5, -3];
+// assert(bind(q, 1, v).kind == .NONE);
+// for row: rows(*q) assert(column(row, 0, int) == 12);
+// assert(query_value(db, int, "select length(?)", v) == 12);
+// ```
 bind :: (s: Sqlite_Stmt, index: int, value: $T) -> Sqlite_Error
 #modify { return bind_modify(T); } {
     v := value;
@@ -481,6 +496,12 @@ bind_static :: (s: Sqlite_Stmt, index: int, value: string) -> Sqlite_Error {
 // Binds a blob without copying. `value` must stay valid until that parameter is rebound or the statement is closed.
 bind_static :: (s: Sqlite_Stmt, index: int, value: [] u8) -> Sqlite_Error {
     return bind_blob(s, index, value, C.STATIC);
+}
+
+// Binds a vector without copying, for bulk inserts. `value` must stay valid until that parameter is rebound or the
+// statement is closed.
+bind_static :: (s: Sqlite_Stmt, index: int, value: [] float32) -> Sqlite_Error {
+    return bind_blob(s, index, vector_bytes(value), C.STATIC);
 }
 
 // Binds a blob of `count` zero bytes, to be filled in later with [blob_open].
@@ -691,9 +712,34 @@ column_or :: (s: Sqlite_Stmt, index: int, fallback: $T) -> T
     return column(s, index, T);
 } @UseResult
 
+// Copies a vector, a BLOB of float32s as [bind] writes them, from a column of the current row into `out`, which must
+// have room for exactly as many as it holds. A blob of another length, NULL, or any other type is a `.MISMATCH` error,
+// and leaves `out` alone. It copies rather than lending a view, since SQLite doesn't promise to align a blob for floats.
+//
+// ```jai
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// q := prepare(db, "select ?");
+// defer close(*q);
+// bind(q, 1, float32.[1, 2, 3]);
+// for row: rows(*q) {
+//     v: [3] float32;
+//     assert(column_vector(row, 0, v).kind == .NONE && v[2] == 3);
+//     short: [2] float32;
+//     assert(column_vector(row, 0, short).kind == .MISMATCH);
+// }
+// ```
+column_vector :: (s: Sqlite_Stmt, index: int, out: [] float32) -> Sqlite_Error {
+    if !s.handle return closed_error();
+    return read_vector(s, index, out.data, out.count, tprint("column %", index));
+}
+
 // Reads the current row into a struct: each column fills the member of that name, ignoring case. Other columns and
 // members are left alone, so members keep their defaults, and a member marked `@ignore` is never filled. Member types as
 // for [column], and strings and blobs are borrowed likewise. [copy_row] keeps one past the next step.
+//
+// A `[N] float32` member reads a vector as [column_vector] does, and NULL leaves it zero. A column that isn't a vector of
+// N floats is an error, and the struct comes back with the rest of the row read.
 //
 // ```jai
 // Person :: struct { name: string; age: int; }
@@ -706,11 +752,11 @@ column_or :: (s: Sqlite_Stmt, index: int, fallback: $T) -> T
 //     assert(p.name == "Ada" && p.age == 36);
 // }
 // ```
-row_as :: (s: Sqlite_Stmt, $T: Type) -> T
+row_as :: (s: Sqlite_Stmt, $T: Type) -> T, Sqlite_Error
 #modify { return struct_modify(T, "row_as"); } {
     out: T;
-    read_row(s, type_info(T), *out);
-    return out;
+    err := read_row(s, type_info(T), *out);
+    return out, err;
 } @UseResult
 
 // ---- One-call queries ---------------------------------------------------------------------------------------------
@@ -771,7 +817,8 @@ query_row :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> T, Sqlite_Er
     has_row:, err = step(s);
     if err.kind return zeroed(T), err;
     if !has_row return zeroed(T), no_rows_error();
-    out := row_as(s, T);
+    out, read_err := row_as(s, T);
+    if read_err.kind return zeroed(T), read_err;
     own(type_info(T), *out);
     return out, .{};
 } @UseResult
@@ -802,7 +849,11 @@ query_all :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> [] T, Sqlite
     err = bind_all(s, ..args);
     if err.kind return out, err;
     for row: rows(*s) {
-        item := row_as(row, T);
+        item, read_err := row_as(row, T);
+        if read_err.kind {
+            s.error = read_err;
+            break;
+        }
         own(type_info(T), *item);
         array_add(*out, item);
     }
@@ -1154,7 +1205,7 @@ checked :: (s: Sqlite_Stmt, rc: s32) -> Sqlite_Error {
 
 bind_modify :: (T: Type) -> bool, string {
     if can_bind(cast(*Type_Info) T) return true, "";
-    return false, tprint("sqlite.bind: cannot bind a %; use an integer, enum, bool, float, string, [] u8, Sql_Null or Sqlite_Value", T);
+    return false, tprint("sqlite.bind: cannot bind a %; use an integer, enum, bool, float, string, [] u8, an array of float32, Sql_Null or Sqlite_Value", T);
 }
 
 can_bind :: (t: *Type_Info) -> bool {
@@ -1168,7 +1219,8 @@ can_bind :: (t: *Type_Info) -> bool {
         case .VARIANT;
             return can_bind((cast(*Type_Info_Variant) t).variant_of);
         case .ARRAY;
-            return (cast(*Type_Info_Array) t).element_type == type_info(u8);
+            element := (cast(*Type_Info_Array) t).element_type;
+            return element == type_info(u8) || element == type_info(float32);
         case .POINTER;
             return (cast(*Type_Info_Pointer) t).pointer_to == type_info(void);    // For `null`, which binds NULL.
         case .STRUCT;
@@ -1337,6 +1389,31 @@ bind_blob :: (s: Sqlite_Stmt, index: int, value: [] u8, destructor: C.destructor
     return checked(s, C.bind_blob64(s.handle, cast(s32) index, data, cast(u64) value.count, destructor));
 }
 
+// The bytes of some float32s, in place.
+vector_bytes :: (value: [] float32) -> [] u8 {
+    bytes: [] u8;
+    bytes.data = cast(*u8) value.data;
+    bytes.count = value.count * size_of(float32);
+    return bytes;
+}
+
+// Copies a vector of exactly `count` floats from a column into `out`, or says why it can't. `label` names the column.
+read_vector :: (s: Sqlite_Stmt, index: int, out: *float32, count: int, label: string) -> Sqlite_Error {
+    i := cast(s32) index;
+    type := cast(Sqlite_Column_Type) C.column_type(s.handle, i);
+    if type != .BLOB {
+        what := ifx type == .NULL then "NULL" else tprint("%", type);
+        return simple_error(.MISMATCH, tprint("% is %, not a vector of % float32", label, what, count));
+    }
+    data := C.column_blob(s.handle, i);
+    bytes := C.column_bytes(s.handle, i);
+    if bytes != count * size_of(float32) {
+        return simple_error(.MISMATCH, tprint("% holds % bytes, and a vector of % float32 needs %", label, bytes, count, count * size_of(float32)));
+    }
+    if bytes memcpy(out, data, bytes);
+    return .{};
+}
+
 bind_any :: (s: Sqlite_Stmt, index: int, a: Any) -> Sqlite_Error {
     p := a.value_pointer;
     if a.type.type == {
@@ -1359,7 +1436,7 @@ bind_any :: (s: Sqlite_Stmt, index: int, a: Any) -> Sqlite_Error {
             return bind_any(s, index, inner);
         case .ARRAY;
             info := cast(*Type_Info_Array) a.type;
-            if info.element_type == type_info(u8) {
+            if info.element_type == type_info(u8) || info.element_type == type_info(float32) {
                 view: [] u8;
                 if info.array_type == .FIXED {
                     view.data = p;
@@ -1367,7 +1444,9 @@ bind_any :: (s: Sqlite_Stmt, index: int, a: Any) -> Sqlite_Error {
                 } else {
                     view = (cast(*[] u8) p).*;    // A dynamic array starts with the same two fields as a view.
                 }
-                return bind(s, index, view);
+                if info.element_type == type_info(u8) return bind(s, index, view);
+                view.count *= size_of(float32);    // Each float is four bytes of the blob.
+                return bind_blob(s, index, view, C.TRANSIENT);
             }
         case .POINTER;
             if !(cast(**void) p).* return bind(s, index, SQL_NULL);
@@ -1409,16 +1488,24 @@ equal_nocase :: (a: string, b: string) -> bool {
     return true;
 }
 
-read_row :: (s: Sqlite_Stmt, info: *Type_Info, out: *void) {
+// Reads every column it has a member for. The first failure is returned, and the rest of the row is still read.
+read_row :: (s: Sqlite_Stmt, info: *Type_Info, out: *void) -> Sqlite_Error {
+    first: Sqlite_Error;
     for i: 0..column_count(s) - 1 {
         member := find_member(cast(*Type_Info_Struct) info, column_name(s, i));
         if !member continue;
-        read_column(s, i, member.type, (cast(*u8) out) + member.offset_in_bytes);
+        err := read_column(s, i, member.type, (cast(*u8) out) + member.offset_in_bytes);
+        if err.kind && !first.kind {
+            first = err;
+            first.message = tprint("%.%: %", (cast(*Type_Info_Struct) info).name, member.name, err.message);
+        }
     }
+    return first;
 }
 
-// [column], for a type only known at run time. A member of a type it cannot read is left alone.
-read_column :: (s: Sqlite_Stmt, index: int, type: *Type_Info, p: *void) {
+// [column], for a type only known at run time. A member of a type it cannot read is left alone. Only a fixed array of
+// float32, a vector, can fail.
+read_column :: (s: Sqlite_Stmt, index: int, type: *Type_Info, p: *void) -> Sqlite_Error {
     if type.type == {
         case .INTEGER;
             write_integer(p, type.runtime_size, column(s, index, s64));
@@ -1435,10 +1522,17 @@ read_column :: (s: Sqlite_Stmt, index: int, type: *Type_Info, p: *void) {
             info := cast(*Type_Info_Array) type;
             if info.element_type == type_info(u8) && info.array_type == .VIEW {
                 (cast(*[] u8) p).* = column(s, index, [] u8);
+            } else if info.element_type == type_info(float32) && info.array_type == .FIXED {
+                if is_null(s, index) {
+                    memset(p, 0, info.array_count * size_of(float32));
+                    return .{};
+                }
+                return read_vector(s, index, cast(*float32) p, info.array_count, tprint("column %", column_name(s, index)));
             }
         case .STRUCT;
             if type == type_info(Sqlite_Value) { (cast(*Sqlite_Value) p).* = column(s, index, Sqlite_Value); }
     }
+    return .{};
 }
 
 write_integer :: (p: *void, size: int, value: s64) {

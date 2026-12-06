@@ -10,11 +10,58 @@
 // `free_row`, or call [insert_id] if all you want is the key.
 insert :: (db: $D, value: $T) -> T, Sqlite_Error
 #modify { return orm_whole_model_modify(T, D); } {
+    conn := orm_conn(db);
+    #if #run has_vectors(T) {
+        err := begin_vectors(conn);
+        if err.kind return no_row(T), err;
+        out:, err = insert_row(conn, *value);
+        if !err.kind {
+            #insert #run rowid_code(T, "out");
+            err = write_vectors(conn, *value, rowid, .INSERT);
+            #insert #run copy_vectors_code(T, "value", "out");
+        }
+        err = end_vectors(conn, err);
+        if err.kind {
+            free_row(*out);
+            return no_row(T), err;
+        }
+        return out, .{};
+    } else {
+        out, err := insert_row(conn, *value);
+        return out, err;
+    }
+}
+
+// Inserts a row and returns its key, allocating nothing.
+insert_id :: (db: $D, value: $T) -> Orm_Id(T), Sqlite_Error
+#modify {
+    ok, message := orm_whole_model_modify(T, D);
+    if !ok return false, message;
+    return orm_id_modify(T);
+} {
+    conn := orm_conn(db);
+    #if #run has_vectors(T) {
+        err := begin_vectors(conn);
+        if err.kind return .{}, err;
+        out:, err = insert_id_row(conn, *value);
+        if !err.kind err = write_vectors(conn, *value, out.value, .INSERT);
+        err = end_vectors(conn, err);
+        if err.kind return .{}, err;
+        return out, .{};
+    } else {
+        out, err := insert_id_row(conn, *value);
+        return out, err;
+    }
+}
+
+#scope_module
+
+insert_row :: (conn: Orm_Conn, value: *$T) -> T, Sqlite_Error {
     SQL :: #run insert_sql(T, returning = true);
-    s, err := orm_prepare(orm_conn(db), SQL);
+    s, err := orm_prepare(conn, SQL);
     if err.kind return no_row(T), err;
     defer orm_release(*s);
-    err = bind_insert(s, *value);
+    err = bind_insert(s, value);
     if err.kind return no_row(T), err;
     has_row:, err = step(s.stmt);
     if err.kind return no_row(T), with_sql(err, SQL);
@@ -25,30 +72,25 @@ insert :: (db: $D, value: $T) -> T, Sqlite_Error
     return out, .{};
 }
 
-// Inserts a row and returns its key, allocating nothing.
-insert_id :: (db: $D, value: $T) -> Orm_Id(T), Sqlite_Error
-#modify {
-    ok, message := orm_whole_model_modify(T, D);
-    if !ok return false, message;
-    return orm_id_modify(T);
-} {
+insert_id_row :: (conn: Orm_Conn, value: *$T) -> Orm_Id(T), Sqlite_Error {
     SQL :: #run insert_sql(T, returning = false);
     out: Orm_Id(T);
-    conn := orm_conn(db);
     s, err := orm_prepare(conn, SQL);
     if err.kind return out, err;
     defer orm_release(*s);
-    err = bind_insert(s, *value);
+    err = bind_insert(s, value);
     if err.kind return out, err;
     err = orm_run(*s);
     if err.kind return out, err;
     out.value = last_insert_rowid(conn.db);
     #if #run !single_key(type_info(T)).auto_key {
         // The key was given, and a rowid alias is the only key last_insert_rowid speaks for.
-        out = id_of(value);
+        out = id_of(value.*);
     }
     return out, .{};
 }
+
+#scope_export
 
 // Inserts many rows in one transaction with one prepared statement, or none if any fails. Inside a transaction of
 // yours it joins it, and rolls back only its own rows.
@@ -72,6 +114,12 @@ insert_many :: (db: $D, values: [] $T) -> Sqlite_Error
             if err.kind {
                 err = with_sql(err, SQL);
                 break;
+            }
+            #if #run has_vectors(T) {
+                #insert #run rowid_code(T, "value");
+                if rowid == 0 rowid = last_insert_rowid(conn.db);
+                err = write_vectors(conn, value, rowid, .INSERT);
+                if err.kind break;
             }
         }
     }
@@ -122,21 +170,43 @@ find :: (db: $D, id: Orm_Id($T)) -> T, found: bool, Sqlite_Error
 
 // Writes every non-key column of a row, found by key. @db_default columns belong to the database, so they aren't
 // written. No such row is not an error: `changes(db)` is 0.
+//
+// A model's `@vector` members are written too, in the same transaction.
 update :: (db: $D, value: $T) -> Sqlite_Error
 #modify {
     ok, message := orm_keyed_modify(T, D);
     if !ok return false, message;
-    if !has_updatable_column(T) return false, tprint("update: % has only key columns, so there is nothing to write", T);
+    if !has_updatable_column(T) && !has_vectors(T) return false, tprint("update: % has only key columns, so there is nothing to write", T);
     return true, "";
 } {
+    conn := orm_conn(db);
+    #if #run has_vectors(T) {
+        err := begin_vectors(conn);
+        if err.kind return err;
+        err = update_row(conn, *value);
+        if !err.kind && changes(conn.db) > 0 {
+            #insert #run rowid_code(T, "value");
+            err = write_vectors(conn, *value, rowid, .REPLACE);
+        }
+        return end_vectors(conn, err);
+    } else {
+        return update_row(conn, *value);
+    }
+}
+
+#scope_module
+
+update_row :: (conn: Orm_Conn, value: *$T) -> Sqlite_Error {
     SQL :: #run update_sql(T);
-    s, err := orm_prepare(orm_conn(db), SQL);
+    s, err := orm_prepare(conn, SQL);
     if err.kind return err;
     defer orm_release(*s);
-    err = bind_update(s, *value);
+    err = bind_update(s, value);
     if err.kind return err;
     return orm_run(*s);
 }
+
+#scope_export
 
 // Deletes a row, found by key. No such row is not an error: `changes(db)` is 0.
 delete :: (db: $D, value: $T) -> Sqlite_Error
@@ -197,12 +267,31 @@ delete_by_id :: (db: $D, $T: Type, key: $K) -> Sqlite_Error
 //     assert(err2.kind == .NONE && stored2.age == 3);
 // }
 // ```
+//
+// A model's `@vector` members are written in the same transaction: replaced by default, and with your own `set`, kept
+// as they were on a row that was already there.
 upsert :: (db: $D, value: $T, $conflict: Code, $set: Code = NO_CODE, $call := #caller_code) -> T, Sqlite_Error
 #modify { return orm_model_modify(T, D); }
 #expand {
     conn := orm_conn(db);
+    #if #run has_vectors(T) {
+        vector_err := begin_vectors(conn);
+        if vector_err.kind return no_row(T), vector_err;
+    }
     #insert #run upsert_code(T, conflict, set, call);
     result, last := finish_upsert(*s, *value, err);
+    #if #run has_vectors(T) {
+        if !last.kind {
+            #insert #run rowid_code(T, "result");
+            last = write_vectors(conn, *value, rowid, #run ifx is_no_order(code_root(set)) then Vector_Write.REPLACE else .KEEP);
+            if !last.kind last = read_vectors_back(conn, *result, rowid);
+        }
+        last = end_vectors(conn, last);
+        if last.kind {
+            free_row(*result);
+            return no_row(T), last;
+        }
+    }
     return result, last;
 }
 
@@ -438,7 +527,8 @@ to_sql :: ($T: Type, $where: Code = ALL_ROWS, $order_by: Code = NO_ORDER, $desce
 
 // ---- Reading and binding a whole model: the escape hatch --------------------------------------------------------
 
-// Reads the current row into `out` by position, in the model's column order. Strings and blobs borrow from SQLite.
+// Reads the current row into `out` by position, in the model's column order, then its `@vector` members, as
+// [column_list] gives them. Strings and blobs borrow from SQLite.
 read_model :: (s: Sqlite_Stmt, out: *$T) -> Sqlite_Error {
     err: Sqlite_Error;
     #insert #run read_model_code(T);
@@ -501,7 +591,13 @@ key_type_check :: (T: Type, K: Type) -> bool, string {
 
 // ---- SQL ----------------------------------------------------------------------------------------------------------
 
+// The model's columns, then each `@vector` member read from its vec1 table, which needs FROM to name the model's table.
 column_list_sql :: (T: Type) -> string {
+    return tprint("%1%2", base_column_list_sql(T), vector_columns_sql(T));
+}
+
+// Only the model's own columns, as RETURNING needs: the vectors are written after it.
+base_column_list_sql :: (T: Type) -> string {
     b: String_Builder;
     for columns_for_checks(cast(*Type_Info_Struct) T) {
         if it_index append(*b, ", ");
@@ -529,7 +625,7 @@ insert_sql :: (T: Type, returning: bool) -> string {
         append(*b, "?");
     }
     append(*b, ")");
-    if returning print_to_builder(*b, " RETURNING %", column_list_sql(T));
+    if returning print_to_builder(*b, " RETURNING %", base_column_list_sql(T));
     return builder_to_string(*b);
 }
 
@@ -558,6 +654,8 @@ update_sql :: (T: Type) -> string {
         print_to_builder(*b, "% = ?", sql_name(it.name));
         written += 1;
     }
+    // A model with nothing but its key and vectors: this finds the row, so that changes() says whether it's there.
+    if !written for keys print_to_builder(*b, "%1% = %2", ifx it_index then ", " else "", sql_name(it.name));
     print_to_builder(*b, " WHERE %", key_condition(T));
     return builder_to_string(*b);
 }
@@ -579,12 +677,14 @@ label_of :: (T: Type, c: Model_Column) -> string {
 
 read_model_code :: (T: Type) -> string {
     b: String_Builder;
-    for columns_for_checks(cast(*Type_Info_Struct) T) {
+    columns := columns_for_checks(cast(*Type_Info_Struct) T);
+    for columns {
         reader := "read_value";
         if it.as_text reader = "read_enum_text";
         if it.as_json reader = "read_json";
         print_to_builder(*b, "err = %(s, %, *out.%, %); if err.kind return err;\n", reader, it_index, it.member, quoted(label_of(T, it)));
     }
+    append(*b, read_vectors_code(T, columns.count));
     return builder_to_string(*b);
 }
 
@@ -908,6 +1008,6 @@ upsert_code :: (T: Type, conflict: Code, set: Code, call: Code) -> string {
     // With nothing else to change, a no-op update still makes RETURNING give the row that's there: a get-or-create.
     if !assignments assignments = tprint("% = excluded.%", sql_name(targets[0]), sql_name(targets[0]));
     action := tprint("DO UPDATE SET %", assignments);
-    sql := tprint("% ON CONFLICT(%) % RETURNING %", insert_sql(T, returning = false), builder_to_string(*target), action, column_list_sql(T));
+    sql := tprint("% ON CONFLICT(%) % RETURNING %", insert_sql(T, returning = false), builder_to_string(*target), action, base_column_list_sql(T));
     return statement_code(*w, sql, first_parameter = written + 1);
 }

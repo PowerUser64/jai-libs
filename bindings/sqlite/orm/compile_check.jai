@@ -48,7 +48,7 @@ fetch_checked :: (db: $D, $schema: [] Type, $T: Type, $sql: string, args: ..Any,
 
 // Checks a statement while compiling, for SQL you run some other way: `#run check_sql(SCHEMA, "delete from users");`.
 check_sql :: (schema: [] Type, sql: string, loc := #caller_location) {
-    problem, _ := compile_time_problem(schema, sql, null, false, -1);
+    problem, _ := compile_time_problem(schema, sql, null, false, -1, loc);
     if problem compiler_report(problem, loc);
 }
 
@@ -73,7 +73,7 @@ check_sql :: (schema: [] Type, sql: string, loc := #caller_location) {
 // main :: () { }
 // ```
 check_migrations :: (schema: [] Type, migrations: [] Orm_Migration, loc := #caller_location) {
-    problem := migrations_problem(schema, migrations);
+    problem := migrations_problem(schema, migrations, loc);
     if problem compiler_report(problem, loc);
 }
 
@@ -95,6 +95,7 @@ Ct_Step     :: #type (statement: *void) -> s32 #c_call;
 Ct_Errmsg   :: #type (db: *void) -> *u8 #c_call;
 Ct_Int      :: #type (statement: *void) -> s32 #c_call;
 Ct_Name     :: #type (statement: *void, index: s32) -> *u8 #c_call;
+Ct_Auto     :: #type (entry: *void) -> s32 #c_call;
 
 Compile_Time_Sqlite :: struct {
     tried: bool;
@@ -111,10 +112,12 @@ Compile_Time_Sqlite :: struct {
     column_decltype_: Ct_Name;
     column_text_: Ct_Name;
     parameter_count_: Ct_Int;
+    has_vec1: bool;          // vec1 is in the library, and registered with every connection it opens.
 }
 
 compile_time_sqlite: Compile_Time_Sqlite;
 compile_time_note_given := false;
+vector_note_given := false;
 
 // One connection per distinct set of tables, kept across the whole compile.
 Compile_Time_Connection :: struct { ddl: string; db: *void; problem: string; }
@@ -126,9 +129,24 @@ skip_note :: (reason: string, loc: Source_Code_Location) {
     compiler_report(tprint("sqlite/orm: SQL is not being checked while compiling, since %", reason), loc, mode = .WARNING);
 }
 
+// "vec1" in the name, so that one built before vec1 joined the archive isn't reused.
 library_file_name :: () -> string {
     extension := ifx BUILD_OS == .MACOS then "dylib" else "so";
-    return tprint("libsqlite3_check_%.%", C.VERSION, extension);
+    return tprint("libsqlite3_check_%_vec1.%", C.VERSION, extension);
+}
+
+// A schema with @vector members needs vec1 in the compile-time SQLite. Without it, its SQL is skipped, with a note,
+// rather than failing on tables that do exist when the program runs.
+vectors_unavailable :: (schema: [] Type, loc: Source_Code_Location) -> bool {
+    if compile_time_sqlite.has_vec1 return false;
+    for schema if has_vectors(it) {
+        if !vector_note_given {
+            vector_note_given = true;
+            compiler_report("sqlite/orm: SQL for models with @vector members is not being checked while compiling, since the compile-time SQLite has no vec1. Rebuild it with tools/make_shared.jai, or delete .build", loc, mode = .WARNING);
+        }
+        return true;
+    }
+    return false;
 }
 
 // The shared build beside the host's archive, if there is one: what `#run` on the sqlite module itself would call.
@@ -217,6 +235,10 @@ load_check_library :: () -> bool, reason: string {
         sqlite.column_text_ = cast(Ct_Name) symbol(lib, "sqlite3_column_text");
         sqlite.parameter_count_ = cast(Ct_Int) symbol(lib, "sqlite3_bind_parameter_count");
         if !sqlite.open_ || !sqlite.prepare_ || !sqlite.parameter_count_ return false, tprint("% is not a SQLite library", path);
+        // vec1 is in the same archive. Registering it is C calling C, so it works while compiling.
+        vec1_init := symbol(lib, "sqlite3_vec1_init");
+        auto_extension := cast(Ct_Auto) symbol(lib, "sqlite3_auto_extension");
+        if vec1_init && auto_extension sqlite.has_vec1 = auto_extension(vec1_init) == 0;
         sqlite.loaded = true;
         return true, "";
     } else {
@@ -246,12 +268,13 @@ schema_connection :: (ddl: string) -> db: *void, problem: string {
 }
 
 // What's wrong with this SQL, or "". The second result is true if the check ran at all.
-compile_time_problem :: (schema: [] Type, sql: string, row: *Type_Info_Struct, allow_extra: bool, argument_count: int) -> problem: string, checked: bool {
+compile_time_problem :: (schema: [] Type, sql: string, row: *Type_Info_Struct, allow_extra: bool, argument_count: int, loc := #caller_location) -> problem: string, checked: bool {
     loaded, reason := load_check_library();
     if !loaded {
         skip_note(reason, #location());
         return "", false;
     }
+    if vectors_unavailable(schema, loc) return "", false;
     ddl := schema_sql(schema);
     db, schema_problem := schema_connection(ddl);
     if schema_problem return schema_problem, true;
@@ -277,7 +300,7 @@ compile_time_problem :: (schema: [] Type, sql: string, row: *Type_Info_Struct, a
     }
     if !row return "", true;
 
-    columns := columns_for_checks(row);
+    columns := fetch_columns(row);
     count := sqlite.column_count_(statement);
     seen := NewArray(columns.count, bool,, temp);
     for i: 0..count - 1 {
@@ -337,16 +360,17 @@ check_query :: (schema: [] Type, T: Type, sql: string, allow_extra: bool, call: 
         skip_note(reason, loc);
         return;
     }
-    problem := compile_time_problem(schema, sql, cast(*Type_Info_Struct) T, allow_extra, ifx count_arguments then arguments_after_sql(call, sql) else -1);
+    problem := compile_time_problem(schema, sql, cast(*Type_Info_Struct) T, allow_extra, ifx count_arguments then arguments_after_sql(call, sql) else -1, loc);
     if problem compiler_report(problem, loc);
 }
 
-migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration) -> string {
+migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration, loc := #caller_location) -> string {
     loaded, reason := load_check_library();
     if !loaded {
         skip_note(reason, #location());
         return "";
     }
+    if vectors_unavailable(schema, loc) return "";
     sqlite := *compile_time_sqlite;
     replayed: *void;
     name := ":memory:";
@@ -374,6 +398,10 @@ migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration) -> string 
                 if !have return tprint("the models have a table % that the migrations never create", table);
                 return tprint("the migrations and the model disagree about table %: the migrations give [%], and the model wants [%]", table, have, want);
             }
+        }
+        for vector: vector_members(cast(*Type_Info_Struct) it) {
+            sql := tprint("SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = '%1' AND sql LIKE %2", replace(vector.table, "'", "''",, temp), "'%USING vec1(%'");
+            if single_text(replayed, sql,, temp) != "1" return tprint("the models have a vector table % (for %.%) that the migrations never create", vector.table, table, vector.member);
         }
     }
     return "";

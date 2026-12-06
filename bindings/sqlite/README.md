@@ -2,6 +2,8 @@
 
 Bindings for [SQLite](https://sqlite.org) 3.54.1, in two layers. The **ORM** makes a struct the schema and a Jai expression the filter, checks both while compiling, and never runs SQL you can't see. The **binding** underneath has connections, prepared statements with typed bind and column, `for row: rows(*stmt)`, transactions, errors as values, blobs, Jai procedures as SQL functions and rows as structs. FTS5 and the JSON functions are built in. Use either, or both at once on one connection: raw SQL is always there.
 
+**Vector search** comes from [vec1](https://sqlite.org/vec1.html), the SQLite project's own extension, through `sqlite/vector`: nearest neighbours over float32 embeddings, exact or approximate, with filters, and as a `@vector` member of an ORM model. vec1 is pre-1.0; see [Vector search](#vector-search) before relying on it.
+
 ## Quick start
 
 No build step. The archive for your platform is already in `lib/`.
@@ -73,6 +75,7 @@ jaic examples/orm.jai -import_dir .. -exe examples/orm.bin && ./examples/orm.bin
 jaic examples/orm_tracker/main.jai -import_dir .. -exe examples/orm_tracker/tracker.bin && ./examples/orm_tracker/tracker.bin   # a small application
 jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin
 jaic examples/notes.jai -import_dir .. -exe examples/notes.bin && ./examples/notes.bin
+jaic examples/vectors.jai -import_dir .. -exe examples/vectors.bin && ./examples/vectors.bin              # vector search
 jacket test
 ```
 
@@ -157,6 +160,7 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@json` | member | JSON text with a `json_valid` check. Filters can reach inside it |
 | `@u64_bits` | `u64` member | Accept storing the bit pattern. Without it, a `u64` is a compile error, since SQL would see 2^64-1 as -1 |
 | `@renamed_from(old)` | member | Tells the planner this is a rename. Renames are never guessed |
+| `@vector(N,cos)`, `@vector(N,l2)` | `[N] float32` member | Stored in a vec1 table of its own and searchable with `nearest_models`: see [Vector members](#vector-members). Add `,none` for an index of `none` |
 | `@not_strict`, `@without_rowid` | struct | Table options |
 | `@x_anything` | either | Yours: the ORM ignores notes starting with `x_`, and rejects other names it doesn't know, so `@primay_key` fails |
 
@@ -173,6 +177,7 @@ Member types:
 | `Orm_Id(T)` | INTEGER, a foreign key | `id_of(row)`, or `.{42}`. Self and mutual references are fine |
 | `#type,distinct` | as its base | `Unix_Seconds :: #type,distinct s64` works with SQL's date functions |
 | `Apollo_Time` | INTEGER, unix milliseconds | |
+| `[N] float32` with `@vector` | A vec1 table, `<table>_<member>` | See [Vector members](#vector-members) |
 | A struct with `SQL_TYPE`, `sql_encode` and `sql_decode` | as it says | Your own codec. Anything it allocates is yours to free |
 
 Anything else, such as pointers, `Any` or `[..] T`, is a compile error naming the member, unless it has `@json` or `@ignore`.
@@ -447,9 +452,141 @@ Measured on Linux x64 with release v0.44.0, best of 3, 8 members per model and 7
 
 A program using `@json` also compiles `Extensions/Json`, which only happens if a model has that note. Running, with 500,000 rows of 8 columns and an optimized build (`-o`): `each` takes 143 ms against `row_as` at 158 ms, with its checks. In an unoptimized build it's 340 ms against 649 ms. `insert_many` was within 2% of hand-written binds when optimized, and 31% slower unoptimized. 200,000 lookups took 43 ms through the cache and 330 ms without.
 
-### Vector columns
+### Vector members
 
-A `[N] float32` with `@as_blob` already stores as a little-endian blob of `N * 4` bytes, with a length check, and round-trips. There's no vector index or distance function yet, and `sql("...")` can reach a function you add with `create_function`.
+A `[N] float32` with `@vector(N,cos)` or `@vector(N,l2)` isn't a column of the model's table. It lives in a vec1 table of its own, `<table>_<member>`, keyed by the row's integer key, and the ORM keeps the two in step:
+
+```jai
+#import "Basic";
+#import "sqlite";
+#import "sqlite/orm";
+#import "sqlite/vector";
+
+Doc :: struct @table(docs) {
+    id:        s64;           @primary_key
+    title:     string;
+    year:      int;
+    embedding: [384] float32; @vector(384,cos)
+}
+
+main :: () {
+    enable_sqlite_vectors();                  // Before opening: vec1 must be on the connection.
+    db := open_database("docs.db");
+    defer close(*db);
+    create_table(db, Doc);                    // docs, docs_embedding, and two triggers.
+
+    doc: Doc;
+    doc.title = "cats";
+    doc.year = 2024;
+    for * doc.embedding it.* = 0.01;          // Your model's output, in practice.
+    insert_id(db, doc);
+
+    query: [384] float32;
+    for * query it.* = 0.02;
+    since := 2020;
+    hits, err := nearest_models(db, Doc, .embedding, query, k = 5, where = (#code it.year >= since));
+    defer free_rows(hits);
+    for hits print("% %\n", it.row.title, it.distance);
+}
+```
+
+| Operation | What happens to the vector |
+|---|---|
+| `create_table`, `create_tables` | Creates `<table>_<member>` with the note's metric and a flat index (or `none`), only if it isn't there, so a trained index is never replaced. Adds a trigger deleting the vector with its row, and one moving it when the key changes |
+| `insert`, `insert_id`, `insert_many` | Writes it in the same transaction as the row, under the row's key. A vector vec1 refuses, such as one holding NaN, undoes the row too, with a message naming the member |
+| `update` | Replaces it |
+| `upsert` | Replaces it by default. With your own `set`, a row that was already there keeps its vector, and a new row gets the one given |
+| `delete`, `delete_by_id`, `delete_where`, `delete_all`, a cascade | The trigger deletes it. Rollback restores both |
+| `find`, `select`, `find_where`, `each`, `load_many`, `load_one`, `select_dynamic` | Read it back, exactly. A row written without the ORM has no vector, and reading it is an error saying so |
+| `fetch` | Needs a result column named after the member, as for any other: `select d.*, v.vector as embedding from docs d join docs_embedding v on v.rowid = d.id`. `select * from docs` is an error, never a zero vector |
+| `nearest_models(db, T, .member, query, k = 10, where = ALL_ROWS, candidates = 0, nprobe = 0)` | The k nearest rows that match `where`, as `[] Orm_Neighbor(T)` with `.row` and `.distance`. Distances are always recomputed from the stored vectors. `.member` may also be written `#code it.member` |
+| `vector_table_name(T, .member)` | `"docs_embedding"`, for `train_vector_index`, `vector_recall` and your own SQL |
+| `plan_schema`, `check_schema` | Plan a missing vector table as a `CREATE_TABLE` step. vec1's own tables are left alone: the planner compares only the model's table, and never rebuilds a virtual table. A rebuild of the model's table keeps the vectors and recreates the triggers |
+| `check_model`, any ORM call | Reject a length that disagrees with the array, an element that isn't float32, a model without a one-column integer `@primary_key`, an unknown metric, and `@vector` together with another storage note |
+
+The compile-time SQL checks (`fetch_checked`, `check_sql`, `check_migrations`) know vec1, so SQL using `docs_embedding` is checked like any other, and `check_migrations` reports a vector table the migrations never create. If the compile-time SQLite has no vec1, such as one built before it was added, SQL for models with `@vector` members is skipped with a warning on your line instead of failing; rebuild it with `tools/make_shared.jai`, or delete `.build`.
+
+To make search approximate, train the vector table like any other: `train_vector_index(db, vector_table_name(Doc, .embedding))`. `nearest_models` then asks the index for `candidates` rows (10 * k by default) and keeps the k nearest by true distance. Measure what that costs with `vector_recall`, as below.
+
+## Vector search
+
+`sqlite/vector` adds [vec1](https://sqlite.org/vec1.html), the SQLite project's own vector-search extension, compiled into the same archive. A program that doesn't call `enable_sqlite_vectors` or `enable_vectors` links none of it.
+
+**Status: vec1 is version 0.8.** Its file format and SQL may change before 1.0, and its authors list testing as work still to do; memory-safety fixes were landing in December 2026, which is why this pins a newer copy than the one tagged 3.54.1. So keep the vectors you store reproducible, expect to re-embed after an upgrade, and treat a database file holding vec1 tables as trusted input.
+
+```jai
+#import "Basic";
+#import "sqlite";
+#import "sqlite/vector";
+
+main :: () {
+    enable_sqlite_vectors();                 // Once, before opening connections.
+    db := open_sqlite(":memory:");
+    defer close(*db);
+
+    create_vector_table(db, "docs_vec", .COSINE, .FLAT, "year");    // A vector column, and a metadata column.
+    insert_vector(db, "docs_vec", 1, float32.[0.9, 0.1, 0], 2021);
+    insert_vector(db, "docs_vec", 2, float32.[0.1, 0.9, 0], 2024);
+    insert_vector(db, "docs_vec", 3, float32.[0.8, 0.3, 0.1], 2024);
+
+    hits, err := nearest(db, "docs_vec", float32.[1, 0, 0], .{k = 2, filter = "year >= ?"}, 2022);
+    defer array_free(hits);
+    if err.kind { print("%\n", error_text(err)); exit(1); }
+    for hits print("row % at distance %\n", it.rowid, it.distance);    // row 3, then row 2
+}
+```
+
+A vector is an array of float32, stored as a BLOB of its bytes in this machine's byte order. `sqlite` binds `[] float32`, `[N] float32` and `[..] float32` that way everywhere (`bind`, `exec`, the `query_*` procedures, `bind_struct`), `column_vector(row, i, out)` copies one back, and `row_as` fills a `[N] float32` member, failing on a blob of the wrong length rather than leaving zeros.
+
+| `sqlite/vector` | |
+|---|---|
+| `enable_sqlite_vectors() -> err` | vec1 on every connection opened afterwards, process-wide. Safe twice |
+| `enable_vectors(db) -> err` | vec1 on one connection that's already open |
+| `vector_info(db) -> string, err` | `"version 0.8 (AVX2, multi-threaded)"`: the code vec1 chose for this processor |
+| `create_vector_table(db, name, metric = .COSINE, index = .FLAT, metadata..) -> err` | `.L2` or `.COSINE`; `.FLAT` or `.NONE` |
+| `insert_vector(db, table, rowid, vector, metadata..) -> err` | For many rows, prepare the INSERT yourself and `bind` each vector, or `bind_static` |
+| `nearest(db, table, query, options, filter_arguments..) -> [] Sqlite_Neighbor, err` | `.rowid` and `.distance`, nearest first, in `context.allocator`. Options: `k`, `filter`, `rerank`, `candidates`, `nprobe` |
+| `vector_table_info(db, table) -> Sqlite_Vector_Table, err` | Metric, index, whether it's approximate, dimensions |
+| `train_vector_index(db, table, options) -> err` | An approximate index: `buckets`, `quantizer` (`.OPQ`, `.PQ`, `.BQ`, `.NONE`), `code_size`, `sample`, `threads` |
+| `vector_recall(db, table, queries, options, filter_arguments..) -> float64, err` | How much of the true k nearest `nearest` finds with those options |
+
+In SQL, the same table answers `SELECT rowid, distance FROM docs_vec(:query, 10)`, and `vec1_l2_distance(a, b)`, `vec1_cos_distance(a, b)`, `vec1_info()`, `vec1_train` and `vec1_config` are there; see vec1's [reference](https://sqlite.org/vec1ref.html). L2 distances are squared. Cosine distance is 1 minus the cosine similarity, from 0 to 2.
+
+### How big, and which index
+
+Measured with 384 dimensions on one AMD Ryzen AI MAX+ 395 core, with AVX2 ([research notes](../../docs/research/sqlite-vector.md)):
+
+| Vectors | Use | Expect |
+|---|---|---|
+| Under about 5,000 | `.FLAT` or `.NONE` | Effectively instant |
+| Up to about 100,000 | `.FLAT`, the default | Under about 30 ms a query exactly, about 50 ms without AVX2. **Most uses stop here** |
+| 100,000 to about 2 million | `train_vector_index` with OPQ, `code_size` 64, and reranking (the default); measure recall against the exact answer | 1–7 ms a query on the data tried. Nobody has published vec1 numbers beyond 1.3 million |
+| Beyond that | Untested here; consider a dedicated vector store | |
+
+Time grows with dimensions times rows, so divide the row counts by 4 for 1,536 dimensions.
+
+**Approximate search needs measured recall.** A trained index finds candidates from compressed codes, and how many true neighbours it misses depends heavily on the data: recall@10 measured from **0.31 to 0.98** across real embeddings and synthetic data, with reranking, at the settings tried. `nearest` reranks by default: on a trained table with compressed codes it asks the index for `candidates` rows (10 * k by default) and keeps the k nearest by true distance, so the distances it returns are exact even when the set isn't. Run `vector_recall` on queries like your real ones, not rows of the table itself, and raise `nprobe`, `candidates` or `code_size` until it's enough. vec1 needs at least 128 training vectors a bucket.
+
+**Filters.** `filter` is SQL on the table's metadata columns. vec1 applies a comparison on a metadata column (`=`, `<`, `IS NULL` and so on) inside the search. Anything else, even a bare `in_stock`, is applied afterwards; `nearest` then has vec1 keep proposing rows until k pass, so the count stays right. vec1 can't do that on an index of `.NONE`, so there a filtered `nearest` compares every row directly, which is what that index does anyway. `nearest_models` does the same with `where` on the model's columns.
+
+### Limits
+
+- **float32 only**: no int8, float16 or bit vectors.
+- **L2 and cosine only**: no dot product. For normalized vectors, cosine gives the same order.
+- **No partition keys.** Metadata columns, up to 255, are the way to filter inside the search.
+- 2 to 4,096 dimensions, and every vector in a table has the length of the first.
+- Vectors are stored in machine byte order. All five targets here are little-endian.
+- `vec1_train` with several threads uses native threads. Its `progress` callback hasn't been tried with a Jai procedure.
+
+### Platforms for vectors
+
+| Platform | Status |
+|---|---|
+| `linux-x64` | Tests pass. vec1 picks AVX2 code at run time on a CPU that has it, and scalar code otherwise; a test fails if it picks scalar on an AVX2 CPU |
+| `linux-arm64` | Tests pass under qemu, with NEON. Not run on hardware |
+| `macos-arm64`, `macos-x64`, `windows-x64` | The committed archives don't contain vec1 yet, until the `publish-prebuilts` workflow rebuilds them: until then a program calling `enable_sqlite_vectors` there fails to link, with `sqlite3_vec1_init` undefined. Compile-checked only; nothing has run there |
+
+vec1's x64 code is built twice, once with AVX2 and FMA, and the entry point checks the CPU itself (`cpuid`, and that the OS saves the AVX registers), so it needs nothing from the compiler's runtime. With MSVC, vec1's own check uses the `__cpuid` intrinsics.
 
 ## What you need
 
@@ -459,9 +596,9 @@ Jacket and a platform linker, the same things a Jai hello world needs: `cc` on L
 
 | Platform | Archive | Status |
 |---|---|---|
-| `linux-x64` | committed, compiled against glibc 2.28 | Tests pass |
-| `linux-arm64` | committed, compiled against glibc 2.28 | Tests pass under qemu |
-| `macos-arm64`, `macos-x64`, `windows-x64` | committed, built by CI | Tests and examples run by CI |
+| `linux-x64` | committed, cross-built with `zig cc` against glibc 2.28, with vec1 | Tests pass |
+| `linux-arm64` | committed, cross-built with `zig cc` against glibc 2.28, with vec1 | Tests pass under qemu |
+| `macos-arm64`, `macos-x64`, `windows-x64` | committed, built by CI; **without vec1** until the next `publish-prebuilts` run | Tests and examples run by CI, before vec1. See [Platforms for vectors](#platforms-for-vectors) |
 
 The ORM has the same status: its tests pass on `linux-x64` and, apart from the compile-time SQL checks, which a cross build skips, under qemu on `linux-arm64`. It compile-checks for Windows and both Macs. Its compile-time checks use `dlopen`, so they're untried on a Mac, and skipped on Windows.
 
@@ -591,6 +728,16 @@ The pinned amalgamation, with these options:
 
 JSON functions are part of SQLite itself since 3.38.
 
+vec1 0.8 comes from SQLite's trunk at commit [`2e92e83`](https://github.com/sqlite/sqlite/commit/2e92e83d024a93c4d430b7fadce45d13c2817a41), `ext/vec1/vec1.c`, checked against its SHA-256, rather than from 3.54.1, whose copy lacks memory-safety fixes. It is compiled with `-O3` (`/O2` with MSVC) and these options:
+
+| Option | Why |
+|---|---|
+| `VEC1_STATIC` | Built in, not as a loadable extension, which `SQLITE_OMIT_LOAD_EXTENSION` rules out anyway |
+| `sqlite3_extension_init=sqlite3_vec1_init` | Every extension's entry point has that generic name |
+| `__STRICT_ANSI__` | **Needed**: otherwise its profiling timer executes `rdtscp` unconditionally with GCC and Clang on x64, and the program dies with SIGILL on a CPU without it. MSVC builds never had that code |
+| `NDEBUG` | vec1's `assert`s are for its own development |
+| `VEC1SIMD=SCALAR`, `VEC1SIMD=AVX2` | x64 only: two objects, `tools/vec1/vec1_scalar.c` and `vec1_avx2.c`, the second with `-mavx2 -mfma` (`/arch:AVX2`), chosen at run time |
+
 ## Maintainers
 
 Only needed when upgrading SQLite. These scripts need the Jacket release toolchain and a C compiler, and the generator also needs `llvm-nm`.
@@ -609,6 +756,8 @@ The committed Linux and macOS archives were cross-built with `zig cc`, which pin
 jaic tools/build_libs.jai -interp -- force zig=linux-x64     # or linux-arm64, macos-arm64, macos-x64
 ```
 
-To upgrade, change `VERSION`, `URL`, `SHA256` and `FOLDER` in `tools/build_libs.jai`, rebuild every platform, regenerate, and update the version in the tests.
+To upgrade, change `VERSION`, `URL`, `SHA256` and `FOLDER` in `tools/build_libs.jai`, rebuild every platform, regenerate, and update the version in the tests. Re-pin vec1 at the same time: `VEC1_COMMIT` and `VEC1_SHA256` (`sha256sum` of `ext/vec1/vec1.c` at that commit), and check that `__STRICT_ANSI__` is still the only guard around `rdtscp` in `vec1HardwareTimer`. The vec1 tests check `vec1_info()` against the version.
 
-SQLite itself is [in the public domain](https://sqlite.org/copyright.html).
+`tools/vec1/` holds three small wrappers that include `vec1.c`: they give the x64 objects different names, and `vec1_scalar.c` replaces vec1's use of `__builtin_cpu_supports`, which needs `__cpu_model` from libgcc or compiler-rt at link time, with a direct `cpuid` check.
+
+SQLite itself is [in the public domain](https://sqlite.org/copyright.html), and so is vec1 (its file header says so, in SQLite's usual blessing).

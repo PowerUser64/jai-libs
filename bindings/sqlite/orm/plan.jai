@@ -155,6 +155,8 @@ Schema_Model :: struct {
     rebuild_sql: string;    // The same, as "orm_new_table".
     index_sql: string;
     renames: [] Column_Rename;
+    vector_tables: [] string;    // The vec1 tables of its @vector members,
+    vectors_sql: string;         // and the DDL making any that are missing, with their triggers.
 }
 
 schema_models :: (schema: [] Type, call: Code) -> [] Schema_Model {
@@ -170,6 +172,10 @@ schema_models :: (schema: [] Type, call: Code) -> [] Schema_Model {
         m.create_sql = create_table_sql(it, if_not_exists = false);
         m.rebuild_sql = create_table_sql(it, if_not_exists = false, name = tprint("orm_new_%", m.table));
         m.index_sql = create_indexes_sql(it);
+        m.vectors_sql = create_vectors_sql(it);
+        vector_tables: [..] string;
+        for vector: vector_members(cast(*Type_Info_Struct) it) array_add(*vector_tables, vector.table);
+        m.vector_tables = vector_tables;
         renames: [..] Column_Rename;
         for c: columns_for_checks(cast(*Type_Info_Struct) it) {
             if c.renamed_from array_add(*renames, .{c.renamed_from, c.name});
@@ -324,12 +330,27 @@ plan_models :: (db: Sqlite_Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_E
             add_step(*steps, .CREATE_TABLE, model.table, "", model.create_sql, "");
             statements := split(model.index_sql, ";\n",, temp);
             for statements if it add_step(*steps, .CREATE_INDEX, model.table, "", it, "");
-            continue;
+        } else {
+            err = plan_table(*steps, db, shadow, model);
+            if err.kind {
+                free_steps(*steps);
+                return plan, err;
+            }
         }
-        err = plan_table(*steps, db, shadow, model);
-        if err.kind {
-            free_steps(*steps);
-            return plan, err;
+        // A vec1 table is made once and never rebuilt here: its own shadow tables are vec1's business, and only the
+        // model's table is compared.
+        missing_vectors := false;
+        for model.vector_tables {
+            found: int;
+            found, err = query_value(db, int, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", it);
+            if err.kind {
+                free_steps(*steps);
+                return plan, err;
+            }
+            if !found missing_vectors = true;
+        }
+        if missing_vectors {
+            add_step(*steps, .CREATE_TABLE, model.table, "", trim_right(model.vectors_sql, ";\n"), "the vec1 tables of its @vector members, and their triggers");
         }
     }
     plan.steps = steps;

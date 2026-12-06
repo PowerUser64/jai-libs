@@ -125,7 +125,29 @@ fetch_modify :: (T: Type, D: Type) -> bool, string {
 }
 
 field_count :: (T: Type) -> int {
-    return columns_for_checks(cast(*Type_Info_Struct) T).count;
+    return fetch_columns(cast(*Type_Info_Struct) T).count;
+}
+
+// What `fetch` fills: the model's columns, then its `@vector` members, each from a result column of its member's name.
+fetch_columns :: (info: *Type_Info_Struct) -> [] Model_Column {
+    columns := columns_for_checks(info);
+    vectors := vector_members(info);
+    if !vectors.count return columns;
+    out: [..] Model_Column;
+    out.allocator = ifx #compile_time then context.allocator else temp;
+    array_add(*out, ..columns);
+    for vectors {
+        c: Model_Column;
+        c.name = it.member;
+        c.member = it.member;
+        c.short = it.member;
+        c.type = it.type;
+        c.value_type = it.type;
+        c.sql_type = "BLOB";
+        c.class = .BLOB;
+        array_add(*out, c);
+    }
+    return out;
 }
 
 // Anything [bind_value] takes, through Any. The binding's own `bind_any` doesn't know Orm_Nullable, Orm_Id or distinct types.
@@ -205,6 +227,16 @@ bind_all_from :: (s: Sqlite_Stmt, index: int, a: Any) -> Sqlite_Error {
                 }
                 return bind(s, index, view);
             }
+            if info.element_type == type_info(float32) {    // A vector, as `sqlite` binds one.
+                floats: [] float32;
+                if info.array_type == .FIXED {
+                    floats.data = p;
+                    floats.count = info.array_count;
+                } else {
+                    floats = (cast(*[] float32) p).*;
+                }
+                return bind(s, index, floats);
+            }
         case .POINTER;
             if !(cast(**void) p).* return bind(s, index, SQL_NULL);
         case .STRUCT;
@@ -216,7 +248,7 @@ bind_all_from :: (s: Sqlite_Stmt, index: int, a: Any) -> Sqlite_Error {
 
 // For each member, the index of the result column of that name.
 map_fields :: (s: Sqlite_Stmt, $T: Type, map: [] s32, allow_extra: bool, sql: string) -> Sqlite_Error {
-    columns := columns_for_checks(cast(*Type_Info_Struct) T);
+    columns := fetch_columns(cast(*Type_Info_Struct) T);
     count := column_count(s);
     for * map it.* = -1;
     for i: 0..count - 1 {
@@ -242,7 +274,7 @@ read_mapped :: (s: Sqlite_Stmt, out: *$T, map: [] s32) -> Sqlite_Error {
     err: Sqlite_Error;
     #insert #run -> string {
         b: String_Builder;
-        for columns_for_checks(cast(*Type_Info_Struct) T) {
+        for fetch_columns(cast(*Type_Info_Struct) T) {
             reader := "read_value";
             if it.as_text reader = "read_enum_text";
             if it.as_json reader = "read_json";

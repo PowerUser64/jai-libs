@@ -1,0 +1,3 @@
+ERROR: no such module: vec1. A model with @vector needs vec1: call enable_sqlite_vectors() from sqlite/vector before opening the connection
+ERROR: no such module: vec1. A model with @vector needs vec1: call enable_sqlite_vectors() from sqlite/vector before opening the connection
+tables left: 0
