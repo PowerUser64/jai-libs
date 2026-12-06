@@ -7,6 +7,7 @@
 #import "String";
 #import "Math";
 #import "Extensions/Testing";
+#import "Process";
 #import "git2";
 
 // SHA-1 (FIPS 180-4), written here so object IDs are checked against something other than libgit2. Checked against
@@ -93,11 +94,27 @@ signature_line :: (sig: Git_Signature) -> string {
 ADA :: Git_Signature.{ name = "Ada Lovelace", email = "ada@example.com", time = 1700000000, offset_minutes = 0 };
 GRACE :: Git_Signature.{ name = "Grace Hopper", email = "grace@example.com", time = 1700003600, offset_minutes = -300 };
 
+// Jacket's test runner makes the test's folder name in temporary storage and then resets it, so the name lasts only
+// until the test's first temporary allocation overwrites it. This copies it out first; call it before anything else.
+pinned: *Test;
+
+pin_temp_dir :: (t: *Test) {
+    root := t;
+    while root.parent root = root.parent;
+    if pinned == root return;
+    pinned = root;
+    root.temp_dir = copy_string(root.temp_dir);
+    cleanup(t, (data: *void) {
+        free(data);
+    }, root.temp_dir.data);
+}
+
 // Makes libgit2 ignore the user's and system's git configuration (init.defaultBranch, core.autocrlf, ...), by pointing
 // every level at an empty folder. Process-wide, so done once.
 isolated := false;
 
 isolate_config :: (t: *Test) {
+    pin_temp_dir(t);
     if isolated return;
     folder := tprint("%/empty-config", temp_dir(t));
     make_directory_if_it_does_not_exist(folder, recursive = true);
@@ -175,4 +192,63 @@ read_file :: (t: *Test, path: string) -> string {
     text, ok := read_entire_file(path,, temp);
     if !ok fail(t, tprint("couldn't read %", path));
     return text;
+}
+
+// The `git` program, for tests that compare with it. They skip, saying so, when it isn't on the PATH.
+GIT_PROGRAM :: #ifx OS == .WINDOWS then "git.exe" else "git";
+git_checked := false;
+git_present := false;
+
+have_git :: () -> bool {
+    if git_checked return git_present;
+    git_checked = true;
+    result, output, errors, timed_out := run_command(GIT_PROGRAM, "--version", capture_and_return_output = true, timeout_ms = 60000);
+    free_output(output, errors);
+    git_present = !timed_out && result.type == .EXITED && result.exit_code == 0;
+    return git_present;
+}
+
+// run_command's strings, empty ones too, are allocations.
+free_output :: (output: string, errors: string) {
+    free(output);
+    free(errors);
+}
+
+// Runs `git` in `folder` with the settings that would change its output pinned, whatever the user's or system's
+// configuration says, and returns what it printed, in temporary storage. Fails the test if it exits with anything
+// but `expect_exit`.
+run_git :: (t: *Test, folder: string, args: ..string, expect_exit: s32 = 0) -> string, ok: bool {
+    all: [..] string;
+    all.allocator = temp;
+    array_add(*all, GIT_PROGRAM, "-c", "core.autocrlf=false", "-c", "core.quotepath=false", "-c", "safe.directory=*",
+        "-c", "merge.conflictStyle=merge", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+        "-c", "advice.detachedHead=false", "-c", "color.ui=false");
+    array_add(*all, ..args);
+    // Not into temporary storage: what run_command makes there doesn't survive it.
+    result, output, errors, timed_out := run_command(..all, working_directory = folder, capture_and_return_output = true, timeout_ms = 120000);
+    defer free_output(output, errors);
+    if timed_out || result.type != .EXITED || result.exit_code != expect_exit {
+        fail(t, tprint("git % gave % (exit %): %", join(..args, " ",, temp), result.type, result.exit_code, errors));
+        return copy_string(output,, temp), false;
+    }
+    return copy_string(output,, temp), true;
+}
+
+// A local branch at `id`.
+make_branch :: (t: *Test, repo: Git_Repository, name: string, id: Git_Oid) {
+    error := create_branch(repo, name, id);
+    if error.code != .OK fail(t, error_text(error));
+}
+
+// Switches to the branch `name`, as `git switch` does.
+switch_to :: (t: *Test, repo: Git_Repository, name: string) {
+    error := checkout_branch(repo, name);
+    if error.code != .OK fail(t, error_text(error));
+}
+
+// The ID `git hash-object` gives `content`, worked out here, as a Git_Oid.
+blob_id :: (content: string) -> Git_Oid {
+    id, ok := parse_oid(git_object_hex("blob", content));
+    assert(ok);
+    return id;
 }

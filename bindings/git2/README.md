@@ -1,6 +1,6 @@
 # git2 for Jai
 
-Git as a library, through [libgit2](https://libgit2.org) 1.9.7: create, open and clone repositories, read and write commits, trees, blobs and tags, walk history, manage branches and references, stage files, see their status, diff them, check out, and fetch and push over the local file system, `file://` URLs and HTTPS. libgit2 is linked statically, with its own zlib, HTTP parser, regular expressions, diff engine and SHA-1, and with mbedTLS on Linux; there's no shared library to ship and no system Git, OpenSSL or zlib involved.
+Git as a library, through [libgit2](https://libgit2.org) 1.9.7: create, open and clone repositories, read and write commits, trees, blobs and tags, walk history, manage branches and references, stage files, see their status, diff them, check out, merge, rebase, stash, blame, read and write configuration, and fetch and push over the local file system, `file://` URLs and HTTPS. libgit2 is linked statically, with its own zlib, HTTP parser, regular expressions, diff engine and SHA-1, and with mbedTLS on Linux; there's no shared library to ship and no system Git, OpenSSL or zlib involved.
 
 ## Quick start
 
@@ -56,6 +56,7 @@ jacket test
 | [hello](examples/hello.jai) | Makes a repository in a temporary folder, commits a file, reads the commit back |
 | [history](examples/history.jai) | Commits through the working tree and index, then shows what `git log`, `git status` and `git diff` would |
 | [sync](examples/sync.jai) | Clones over a `file://` URL, fetches new work, pushes to a bare repository |
+| [workflows](examples/workflows.jai) | Sets `user.name` through the configuration, merges a branch with a conflict and resolves it, stashes and pops an edit, rebases a branch, and blames a file |
 | [clone_https](examples/clone_https.jai) | Needs the network: clones a public repository over HTTPS, checks known commit IDs, and checks that a self-signed and an expired certificate are refused |
 
 ## Getting it into a project
@@ -64,7 +65,7 @@ jacket test
 2. Or point at it: `jaic main.jai -import_dir path/to/jai-libs/bindings`.
 3. Or with Jacket: `jacket dep add <this repository> --name git2 --module bindings/git2`, then `jacket run`.
 
-`for` over a tree's entries, history, references, branches, the index or a diff needs a plain `#import "git2"`, or a `using` of a named import.
+`for` over a tree's entries, history, references, branches, the index, a diff, a merge's conflicts, a rebase's operations, stashes, a blame's hunks or configuration entries needs a plain `#import "git2"`, or a `using` of a named import.
 
 ## What you need
 
@@ -102,6 +103,12 @@ Everything from `#import "git2"`. The doc comments in [module.jai](module.jai) h
 | `status(repo, .{include_untracked, find_renames})`, `free_status(*list)`, `file_status(repo, path)` | `git status`, with `Git_Status` flags such as `.WT_MODIFIED` and `.INDEX_NEW` |
 | `diff_trees`, `diff_tree_to_workdir`, `diff_index_to_workdir`, `diff_tree_to_index`, `for d: deltas(diff)`, `patch_text(diff)`, `diff_stats(diff)` | `git diff`, file by file or as patch text |
 | `checkout_head`, `checkout_tree(repo, id, .{strategy = .FORCE})`, `checkout_branch(repo, "topic")` | Update the working tree |
+| `merge_analysis(repo, "topic")`, `fast_forward(repo, id)`, `merge(repo, "topic", .{favor, conflict_style, fail_on_conflict})`, `merge_commits(repo, ours, theirs)`, `write_tree(*index, repo)` | `git merge`: `Git_Merge_Analysis` flags (`.UP_TO_DATE`, `.FASTFORWARD`, `.NORMAL`, `.UNBORN`), a merge into the index and working tree, or one in memory |
+| `for c: conflicts(index)`, `repository_state(repo)`, `merge_message(repo)`, `cleanup_state(repo)` | A merge's conflicts (`path`, and `ancestor`, `ours`, `theirs` index entries), the `.MERGE` state, MERGE_MSG, and ending it |
+| `start_rebase(repo, upstream, .{branch, onto})`, `open_rebase`, `for op: operations(*rebase)`, `next_operation`, `commit_operation(*rebase, committer)`, `finish`, `abort`, `operation_count`, `operation` | `git rebase`, one commit at a time |
+| `stash_save(repo, stasher, .{message, keep_index, include_untracked, paths})`, `stash_apply(repo, 0, .{reinstate_index})`, `stash_pop`, `stash_drop`, `for s: stashes(repo)` | `git stash`: `index`, `message`, `id` for each, newest first |
+| `blame_file(repo, path, .{newest_commit, oldest_commit, first_line, last_line})`, `blame_text(blame, text)`, `for h: hunks(blame)`, `hunk_for_line(blame, n)`, `hunk_count` | `git blame`: `start_line`, `line_count`, `commit_id`, `author`, `committer`, `original_path`, `original_start_line`, `is_boundary` |
+| `open_config(repo)`, `open_config(repo, .GLOBAL)`, `open_config_file(path)`, `make_config`, `add_config_file`, `get_string`, `get_int`, `get_bool`, `get_path`, `set_string`, `set_int`, `set_bool`, `add_value`, `remove_entry`, `for e: entries(config, "^user\\.")` | `git config`, merged over every level or at one level (`Git_Config_Level`: `.SYSTEM`, `.XDG`, `.GLOBAL`, `.LOCAL`, ...); each entry's `name`, `value` and `level` |
 | `clone(url, path, .{bare, branch, depth, callbacks})`, `create_remote`, `lookup_remote`, `fetch(*remote)`, `push(*remote, refspecs)` | Remotes over paths, `file://` and HTTPS |
 | `on_progress(*callbacks, user, proc)`, `on_credentials(*callbacks, user, proc)`, `user_pass_credential(user, password)` | Callbacks for clone, fetch and push |
 | `make_pack_builder`, `insert_history`, `insert_commit`, `insert_object`, `write_pack(*pb, folder)` | Pack files |
@@ -111,14 +118,16 @@ Things worth knowing:
 
 - **Setup** is automatic: the first call sets libgit2 up, once, safely from any thread. It's never torn down; its memory goes when the process ends.
 - **Errors** are a `Git_Error` returned last: `code` to branch on (`.OK`, `.NOT_FOUND`, `.EXISTS`, `.UNBORN_BRANCH`, `.CONFLICT`, `.NON_FAST_FORWARD`, `.AUTH`, `.CERTIFICATE`, `.MISMATCH`, ...: libgit2's own codes), `error_class` for which part of libgit2 reported it (`.REPOSITORY`, `.ODB`, `.NET`, `.SSL`, ...), and `message`, in temporary storage, naming the procedure and giving libgit2's reason. `error_text(error)` makes one line of it. A zero or closed handle gives `.INVALID`. Errors never need freeing.
-- **Memory.** libgit2 allocates its handles and objects with `malloc`, and `close` frees them. Text and data from an object (a commit's message, a blob's content, a tree entry's name, a diff's paths) are borrowed from it until it's closed. `to_hex`, error messages and a few small strings that say so are in temporary storage. What's returned for keeping (`patch_text`, `read_object`, `status`) comes from `context.allocator`, and the caller frees it: `free`, `array_free`, `free_status`.
-- **Iterators** say how long `it` lasts: a tree's entries and a diff's deltas as long as the tree or diff, references and branches for one turn of the loop. A loop that can fail (references, branches, history) stops early and leaves the error where it says: `walk.error`, or an `error` pointer passed in.
+- **Memory.** libgit2 allocates its handles and objects with `malloc`, and `close` frees them. Text and data from an object (a commit's message, a blob's content, a tree entry's name, a diff's paths, a blame's paths) are borrowed from it until it's closed. `to_hex`, error messages, configuration values, `merge_message` and a few small strings that say so are in temporary storage. What's returned for keeping (`patch_text`, `read_object`, `status`) comes from `context.allocator`, and the caller frees it: `free`, `array_free`, `free_status`.
+- **Iterators** say how long `it` lasts: a tree's entries, a diff's deltas and a blame's hunks as long as the tree, diff or blame, references, branches and configuration entries for one turn of the loop, stashes until the loop ends. A loop that can fail (references, branches, history, conflicts, stashes, configuration entries, a rebase's operations) stops early and leaves the error where it says: `walk.error`, `rebase.error`, or an `error` pointer passed in.
 - **Callbacks** run on the calling thread, during the call, in the caller's context, so `tprint` and `context.allocator` work in them as anywhere. Typed user data: `on_progress(*options.callbacks, *my_state, (state: *My_State, p: Git_Transfer_Progress) -> bool { ... })`.
 - **Credentials.** With no credentials callback, a server asking for a login makes the call fail. The callback is asked again with `attempt` one higher when the server refuses an answer, so give up after a try: return `.{}`. Over HTTPS most hosts take an access token as the password. On Windows, `.DEFAULT` answers with the user's own Windows login, for NTLM and Negotiate.
 - **Certificates** are always checked; there's no way here to accept a bad one. A refusal is `.CERTIFICATE`.
 - **Paths** are UTF-8 everywhere, with `/` or, on Windows, `\`. libgit2 converts them to UTF-16 on Windows. Paths inside a repository (`add_path`, `file_status`, tree paths) are relative to its top, with `/`.
 - **Pushing to a repository on this computer** (a path or `file://` URL) writes into it directly. On Windows, close any handle this process has open on that repository first: the push may need to replace a pack file the open handle holds, which Windows refuses, and libgit2 then gives no reason. (Seen in CI on Windows; the cause is inferred from where libgit2 failed.)
 - **Threads.** A repository and anything from it belong to one thread at a time. Open the repository once per thread to use it from several.
+- **Merging and rebasing** leave conflicts in the index (`for c: conflicts(index)`) and the files, with `git`'s markers; a conflict isn't an error. Resolve one by writing the file and `add_path`, then commit (`create_commit` with both parents after a merge, `commit_operation` in a rebase). The conflict style follows the repository's `merge.conflictStyle` unless `conflict_style` says otherwise. Local changes a merge, fast-forward or stash would overwrite make it fail with `.CONFLICT` (a stash applied over staged changes: `.UNCOMMITTED`) and change nothing; a rebase won't start with any local changes (class `.REBASE`).
+- **Stashing only some paths** works as `git stash push -- <paths>` does, with exact paths. libgit2 1.9.7 itself, given paths, still resets every other file to HEAD afterwards, losing its changes; this module tells it to reset nothing and resets the given paths itself. With paths, `include_untracked` and `include_ignored` are refused (`.INVALID`), since libgit2 would stash every new file.
 - **Logging.** libgit2 prints nothing; neither does this module.
 
 ### Not included
@@ -126,7 +135,7 @@ Things worth knowing:
 - **SSH** isn't built in, and an `ssh://` or `git@host:path` URL fails with libgit2's "unsupported URL protocol". The credential types already list the SSH kinds, and `Git_Credential_Kind` has room for an SSH key, so it can be added without changing what's here.
 - **The SHA-256 object format.** libgit2 has it only as an experimental build option, which changes its API. This build is SHA-1 only, with collision detection (SHA-1DC), as `git` uses. libgit2's own SHA-256 code is compiled in for hashing, but no repository can use it.
 - **NTLM and Negotiate on Linux and macOS** (libgit2's `ntlmclient` and GSSAPI). WinHTTP does both on Windows.
-- Merging, rebasing, cherry-picking, stashing, blame, submodules, worktrees, notes and the configuration API have no Jai wrapper yet. They're in the raw API below.
+- Cherry-picking, reverting, submodules, worktrees, notes and patches from a merge of single files (`git_merge_file`) have no Jai wrapper yet. They're in the raw API below.
 
 ### The raw C API
 
@@ -154,7 +163,7 @@ There's no shared build of the archive, so libgit2 can't be called from `#run`. 
 
 ## How it was checked
 
-No test uses the network. Repositories are made in each test's temporary folder, with the user's Git configuration shut out, and every ID is checked against SHA-1 computed in the test itself ([tests/support/module.jai](tests/support/module.jai), checked against FIPS 180-4's vectors), over the object's bytes written out by hand.
+No test uses the network. The tests that compare with the `git` program skip, saying so, where it isn't installed (and the `git merge-tree` one where it's older than 2.38). Repositories are made in each test's temporary folder, with the user's Git configuration shut out, and every ID is checked against SHA-1 computed in the test itself ([tests/support/module.jai](tests/support/module.jai), checked against FIPS 180-4's vectors), over the object's bytes written out by hand.
 
 - **Objects:** blob IDs against `git hash-object` (`hello\n` is `ce013625...`, the empty tree `4b825dc6...`, the empty blob `e69de29b...`); commits with fixed authors, committers, times and time zones (+0000 and -0500), with and without parents; trees with files, executables and folders in Git's order; annotated and lightweight tags; binary blobs.
 - **History:** merge bases and ancestry in a history with a branch and a merge, and a revision walk's order, reversed and with commits hidden.
@@ -162,6 +171,11 @@ No test uses the network. Repositories are made in each test's temporary folder,
 - **Index and status:** `add_all` writes the tree Git would; modified, deleted, new and staged files show as `git status` would; staging data with no file behind it.
 - **Diffs:** the patch text for a known change, compared character for character with what `git diff` printed for the same commits (abbreviated IDs computed in the test), plus deltas, stats, path limits, untracked files, staged changes and rename detection.
 - **Checkout:** a safe checkout refusing to overwrite an edit, forced checkouts, one path, switching branches, a dry run.
+- **Merging:** a clean merge's file, tree and merge commit worked out by hand (and the same tree from an in-memory merge); a conflict's three sides as blob IDs of known text, the conflicted file's exact bytes in each style (`.MERGE`, `.DIFF3`, and `merge.conflictStyle` from the configuration), and its resolution; favouring a side; fast-forwards, including from an unborn HEAD, refused for a diverged commit and over a local edit; merges refused over a local edit or with `fail_on_conflict`, changing nothing; missing branches and commits. With `git` installed, `git merge-tree --write-tree` gives the same tree and the same conflict entries, and `git merge` in an identical repository writes the same file, `git ls-files -u` and MERGE_HEAD.
+- **Rebasing:** two commits replayed onto another branch, with the new commit IDs worked out by hand (original authors and messages, the rebaser as committer); an already-applied change refused with `.APPLIED`; a conflict, refused commit (`.UNMERGED`), reopening with `open_rebase` and `abort` restoring branch, HEAD and file; refusals over local changes, of a second rebase, and for missing commits and branches.
+- **Stashing:** an unstaged edit with CR LF and a zero byte, a staged edit and a new file stashed and restored byte for byte, with the stash commit's tree and parents worked out by hand; git's default message; `reinstate_index`; refusals over staged changes (`.UNCOMMITTED`) and an unstaged edit (`.CONFLICT`) keeping the stash; `paths` leaving other files' changes alone, with and without `keep_index`; pop, drop and missing indexes; an unborn HEAD. With `git` installed, `git stash list`, `git rev-parse stash@{n}` and `git show` agree, and `git stash pop` takes back a stash made here.
+- **Blame:** a file written by two known authors, line by line, with root-commit lines marked as boundary lines as `git` marks them; as of an older commit, a line range, a stopping commit, an uncommitted edit through `blame_text`, and failures. With `git` installed, `git blame --porcelain` names the same commit for every line.
+- **Configuration:** values written to `.git/config` with the bytes checked, read back as strings, numbers (`8k` is 8192), booleans and with case-blind names; one level alone; writing the global level creating its file; several values for one name; removal; stacked files where the higher level wins, each file written alone with its exact bytes checked; failures for missing names, values of the wrong type, names without a section and names with several values. With `git` installed, `git config --file` reads what was written here, and this reads what it wrote, listed entry for entry the same.
 - **Remotes:** cloning over `file://` and plain paths (bare, one branch), the progress callback's exact object counts, fetching new commits, pruning, pushing (including a refused non-fast-forward push, a forced one and a deletion), and a clone cancelled from its progress callback.
 - **Packs:** a whole history and part of one packed, the pack's header read, then the objects read back by another repository from it.
 - **Damage:** an object file whose content hashes to another ID is refused with `.MISMATCH`, and one that isn't zlib data with libgit2's "failed to inflate".
