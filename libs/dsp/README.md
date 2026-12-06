@@ -4,8 +4,7 @@ Signal processing in pure Jai: FFTs, windows, filter design and streaming filter
 features, oscillators, delay lines and sample-format conversion. It needs no C library, so it builds anywhere Jacket
 does, with only a linker.
 
-**Status: being written.** This folder is the skeleton; each area is added on its own branch and listed here once it
-is merged and has passed CI on all five platforms.
+**Status:** FFT and spectral analysis, filters, synthesis and utilities are in. Each area's section says what ran where.
 
 ## Quick start
 

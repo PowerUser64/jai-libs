@@ -37,7 +37,7 @@ Libraries, in [libs/](libs/), written in Jai from the start:
 | [audio-plugin](libs/audio-plugin/README.md) | Writing audio plugins as one Jai struct: CLAP, VST3, VST 2 and Audio Unit v2 (macOS) from one source, with editors drawn in pure Jai, standalone apps, and a Jai test host. Not yet tested in a DAW | MIT |
 | [testkit](libs/testkit/README.md) | Shared test helpers: tolerance and golden-file checks, standard skips, signal measurements, timing | MIT |
 | [realtime](libs/realtime/README.md) | Lock-free building blocks for audio threads: SPSC ring and queue, triple buffer, seqlock, a real-time-safe pool allocator | MIT |
-| [dsp](libs/dsp/README.md) | Signal processing: filter design and streaming filters, oscillators, noise, delay lines, followers, sample formats (FFT and spectral analysis in progress) | MIT |
+| [dsp](libs/dsp/README.md) | Signal processing: FFT of any size, windows, convolution, STFT and mel/MFCC features, filter design and streaming filters, oscillators, noise, delay lines, sample formats | MIT |
 | [midi](libs/midi/README.md) | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE | MIT |
 | [font](libs/font/README.md) | TrueType fonts in pure Jai: parsing, kerning, an anti-aliased rasterizer and layout; bundles Noto Sans | MIT (Noto Sans: OFL-1.1) |
 
