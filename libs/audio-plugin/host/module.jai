@@ -111,7 +111,7 @@ open_clap :: (path: string) -> Clap_Library, error: string {
     binary := path;
     #if OS == .MACOS {
         // The executable inside the bundle, named by Info.plist.
-        plist, ok := read_entire_file(tprint("%/Contents/Info.plist", path), log_errors = false);
+        plist, ok := read_entire_file(tprint("%/Contents/Info.plist", path), log_errors = false,, temp);
         if !ok { close(*library); return .{}, tprint("% has no Contents/Info.plist, so it isn't a bundle", path); }
         name := plist_value(plist, "CFBundleExecutable");
         if !name { close(*library); return .{}, tprint("%'s Info.plist has no CFBundleExecutable", path); }
