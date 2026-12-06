@@ -1,7 +1,8 @@
 // Runs pluginval (fetched by tools/fetch_pluginval.jai) on the VST 2 builds of the example plugins and the probe, and on
 // macOS on their Audio Units too, or with `-- vst3` on their VST3 bundles instead, at strictness 10 with its GUI tests,
 // which open each plugin's editor (on Linux, run this under xvfb-run). Build them first; pluginval finds an Audio Unit through the system, so install
-// the .components in ~/Library/Audio/Plug-Ins/Components as well. For CI and maintainers:
+// the .components in ~/Library/Audio/Plug-Ins/Components as well. Its "Editor Automation" test takes 36 to 54 s on macOS
+// runners, past pluginval's default 30 s timeout, hence --timeout-ms. For CI and maintainers:
 //   jaic tools/run_pluginval.jai -interp [-- vst3]
 #load "../../../tools/build_common.jai";
 
