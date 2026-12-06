@@ -3,7 +3,7 @@
 name: audio-plugin
 on:
   push:
-    branches: [trunk, "ci/audio-plugin"]
+    branches: [trunk, "ci/audio-plugin", "ci/au"]
     paths: ["libs/audio-plugin/**", "bindings/clap/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
   pull_request:
     paths: ["libs/audio-plugin/**", "bindings/clap/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]

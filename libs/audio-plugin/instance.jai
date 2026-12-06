@@ -223,9 +223,13 @@ with_main_context :: (body: Code) #expand {
     }
 }
 
-// Runs `body` in a context for the audio thread: allocating goes to the audio allocator (see allocator.jai), and
-// temporary storage has a small page of its own, which overflows into the same allocator.
+// Runs `body` in a context for the audio thread: allocating goes to the audio allocator (see allocator.jai),
+// temporary storage has a small page of its own, which overflows into the same allocator, and denormals flush to
+// zero, with the host's floating-point mode put back afterwards (see float_mode.jai).
 with_audio_context :: (instance: *Plugin_Instance, body: Code) #expand {
+    __host_float_mode := float_mode();
+    set_float_mode(__host_float_mode | AUDIO_FLOAT_FLAGS);
+    defer set_float_mode(__host_float_mode);
     __audio_context: #Context;
     __audio_context.allocator = .{audio_allocator_proc, *instance.allocator_state};
     push_context __audio_context {
