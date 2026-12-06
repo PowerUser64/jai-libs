@@ -26,15 +26,21 @@ Chacha20_Implementation :: struct {
     chacha20_ssse3: Chacha20_Implementation #elsewhere sodium_lib "crypto_stream_chacha20_dolbeau_ssse3_implementation";
 }
 
-// The fastest of `runs` timings of `f` filling `buffer`.
-fastest :: (f: (c: *u8, clen: u64, n: *u8, k: *u8) -> s32 #c_call, buffer: [] u8, runs := 7) -> float64 {
+Chacha20_Stream :: #type (c: *u8, clen: u64, n: *u8, k: *u8) -> s32 #c_call;
+
+// The fastest of `rounds` timings of each of `fs` filling its own buffer. The functions take turns within each round,
+// so a change in the CPU's clock speed partway through affects them all alike rather than favouring whichever ran in
+// a fast stretch.
+fastest_of_each :: (fs: [3] Chacha20_Stream, buffers: [3] [] u8, rounds := 15) -> [3] float64 {
     nonce: [8] u8;
     key: [32] u8;
-    best: float64 = 1.0e9;
-    for 1..runs {
-        start := seconds_since_init();
-        f(buffer.data, cast(u64) buffer.count, nonce.data, key.data);
-        best = min(best, seconds_since_init() - start);
+    best: [3] float64 = .[1.0e9, 1.0e9, 1.0e9];
+    for 1..rounds {
+        for f, index: fs {
+            start := seconds_since_init();
+            f(buffers[index].data, cast(u64) buffers[index].count, nonce.data, key.data);
+            best[index] = min(best[index], seconds_since_init() - start);
+        }
     }
     return best;
 }
@@ -56,9 +62,8 @@ dispatch_uses_the_cpus_simd :: (t: *Test) {
 
         fast := ifx features.avx2 then chacha20_avx2 else chacha20_ssse3;
         name := ifx features.avx2 then "AVX2" else "SSSE3";
-        t_dispatched := fastest(C.crypto_stream_chacha20, dispatched);
-        t_portable := fastest(chacha20_ref.stream, portable);
-        t_simd := fastest(fast.stream, simd);
+        times := fastest_of_each(.[C.crypto_stream_chacha20, chacha20_ref.stream, fast.stream], .[dispatched, portable, simd]);
+        t_dispatched, t_portable, t_simd := times[0], times[1], times[2];
 
         // All three give the same keystream.
         expect(constant_time_equal(dispatched, portable), "portable and dispatched ChaCha20 disagree");
