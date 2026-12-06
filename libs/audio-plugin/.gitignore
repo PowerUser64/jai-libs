@@ -20,3 +20,4 @@ tests/probe/allocates_vst3
 *.vst3
 # The Faust example's DSP, compiled ahead of time, is committed.
 !examples/faust_lowpass/faust/lib/**
+tests/golden/*.actual.*
