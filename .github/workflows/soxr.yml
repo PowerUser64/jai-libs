@@ -1,10 +1,10 @@
 name: soxr
 on:
   push:
-    branches: [trunk, "ci/soxr", "ci/box2d-soxr"]
-    paths: ["bindings/soxr/**", "tools/**", ".github/workflows/soxr.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    branches: [trunk, "ci/testkit", "ci/soxr", "ci/box2d-soxr"]
+    paths: ["bindings/soxr/**", "libs/testkit/**", "tools/**", ".github/workflows/soxr.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/soxr/**", "tools/**", ".github/workflows/soxr.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/soxr/**", "libs/testkit/**", "tools/**", ".github/workflows/soxr.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
