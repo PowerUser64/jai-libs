@@ -30,6 +30,7 @@ Au_Instance_State :: struct {
     sample_rate: float64;
     max_frames: int;
     sample_time: float64;
+    registered_here: bool;      // registered by this process, rather than found installed
     inputs: [] [] float;        // what the render callback gives, during process
     allocator: Allocator;
 }
@@ -81,7 +82,12 @@ open_au :: (path: string, sample_rate: float64 = 48000, max_frames := 512) -> Au
     name := cf_string(component.name);
     registered := AU.AudioComponentRegister(*description, name, component.version, factory);
     AU.CFRelease(name);
-    if !registered { close(*result); return .{}, "AudioComponentRegister failed"; }
+    result.registered_here = registered != null;
+    if !registered {
+        // Registering in-process can fail; then use the copy installed in ~/Library/Audio/Plug-Ins/Components, if any.
+        registered = AU.AudioComponentFindNext(null, *description);
+        if !registered { close(*result); return .{}, tprint("AudioComponentRegister failed, and no %/%/% is installed", component.type, component.subtype, component.manufacturer); }
+    }
     unit: AU.AudioComponentInstance;
     status := AU.AudioComponentInstanceNew(registered, *unit);
     if status != 0 || !unit { close(*result); return .{}, tprint("AudioComponentInstanceNew failed: %", status); }

@@ -53,6 +53,14 @@ jobs:
           ./tests/shared_library/check.exe
       - name: Build the gain example as a .clap
         run: jaic examples/gain/build.jai -import_dir ..
+      # The test host registers each Audio Unit in its own process, and falls back to the installed copy if it can't.
+      - name: Install the Audio Units
+        if: runner.os == 'macOS'
+        run: |
+          jaic tests/probe/build.jai -import_dir ..
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R examples/gain/Gain.component tests/probe/Probe.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
       - name: Run the tests, with the test host
         run: jacket test
       # clap-validator has release builds for every platform here but linux-arm64, which builds the same commit.
@@ -86,7 +94,6 @@ jobs:
       - name: Validate the Audio Units with auval
         if: runner.os == 'macOS'
         run: |
-          mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R examples/gain/Gain.component tests/probe/Probe.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
           auval -a | grep -i jail || true

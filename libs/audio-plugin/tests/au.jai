@@ -71,6 +71,7 @@ au_components_are_described_in_info_plist :: () {
 au_gain_parameter_is_described :: () {
     unit := au_open_gain();
     defer close(*unit);
+    print("Gain.component: % in this process\n", ifx unit.registered_here then "registered" else "not registered, so using the installed copy,");
     expect_equal(unit.input_channels, 2);
     expect_equal(unit.output_channels, 2);
     expect_equal(unit.params.count, 1);
