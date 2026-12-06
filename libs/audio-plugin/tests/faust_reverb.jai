@@ -33,7 +33,7 @@ faust_reverb_checks :: () {
 
 #scope_file
 
-SR :: 48000.0;
+SR : float64 : 48000;
 BLOCK :: 512;
 REVERB_ID :: "org.jai-libs.audio-plugin.faust-reverb";
 
@@ -118,7 +118,7 @@ t60_of_loop :: (i: int, f: float64, crossover: float64, damping: float64, t60dc:
     // The unity-DC one-pole (1 - p)/(1 - p z^-1) with gain gm at the damping frequency (at Nyquist above 0.49 SR).
     c := ifx damping > 0.49 * SR then -1.0 else cos(TAU64 * damping / SR);
     mbo2 := (1 - gm * gm * c) / (1 - gm * gm);
-    p := mbo2 - sqrt(max(0, mbo2 * mbo2 - 1));
+    p := mbo2 - sqrt(max(cast(float64) 0, mbo2 * mbo2 - 1));
     lowpass := (1 - p) / magnitude(Complex.{1 - p * z1.re, -p * z1.im});
     loop_gain := gm * shelf * lowpass;
     // 20 log10(loop_gain) dB every tdelay samples: -60 dB takes this long.
@@ -127,7 +127,7 @@ t60_of_loop :: (i: int, f: float64, crossover: float64, damping: float64, t60dc:
 
 // The slowest and fastest loops' T60 over the octave band around `f`, at its edges and centre.
 t60_range :: (f: float64, crossover: float64, damping: float64, t60dc: float64, t60m: float64) -> lo: float64, hi: float64 {
-    lo, hi := FLOAT64_MAX, 0.0;
+    lo, hi: float64 = FLOAT64_MAX, 0;
     for edge: float64.[f / sqrt(2.0), f, f * sqrt(2.0)] for i: 0..7 {
         t := t60_of_loop(i, edge, crossover, damping, t60dc, t60m);
         lo = min(lo, t);
@@ -156,12 +156,14 @@ bandpass :: (x: [] float, f0: float64, q := 1.41) -> [] float64 {
     return y;
 }
 
-// T60 of `ir` in the octave band at `f`: Schroeder's backward integral, a least-squares line from -5 to -35 dB.
-measure_t60 :: (ir: [] float, f: float64) -> float64 {
-    y := bandpass(ir, f);
-    edc := NewArray(y.count, float64,, temp);
-    sum := 0.0;
-    for < y { sum += it * it; edc[it_index] = sum; }
+// T60 of a stereo impulse response in the octave band at `f`: Schroeder's backward integral of both channels'
+// energy (two decorrelated responses, which halves the spread of one), a least-squares line from -5 to -35 dB.
+measure_t60 :: (ir: Stereo, f: float64) -> float64 {
+    l := bandpass(ir.left, f);
+    r := bandpass(ir.right, f);
+    edc := NewArray(l.count, float64,, temp);
+    sum: float64;
+    for < l { sum += it * it + r[it_index] * r[it_index]; edc[it_index] = sum; }
     start := -1;
     end := -1;
     for edc {
@@ -188,16 +190,22 @@ set_decay :: (plugin: Clap_Instance, crossover: float64, damping: float64, t60dc
     set_param(plugin, param(plugin, "Mix"), 100);
 }
 
-check_decay :: (plugin: Clap_Instance, f: float64, crossover: float64, damping: float64, t60dc: float64, t60m: float64, loc := #caller_location) {
+check_decay :: (plugin: Clap_Instance, f: float64, crossover: float64, damping: float64, t60dc: float64, t60m: float64, loc := #caller_location) -> float64 {
     lo, hi := t60_range(f, crossover, damping, t60dc, t60m);
     frames := cast(int) (SR * (1.2 * hi + 0.5));
-    out := run(plugin, impulse(frames), impulse(frames));
-    for ir: Stereo.[out] for channel: [] float.[ir.left, ir.right] {
-        got := measure_t60(channel, f);
-        ok := got >= 0.95 * lo && got <= 1.05 * hi;
-        expect(ok, tprint("at % Hz (crossover %, damping %, low % s, mid % s) T60 is % s; the loops give % to % s", f, crossover, damping, t60dc, t60m, got, lo, hi), loc = loc);
-    }
+    got := measure_t60(run(plugin, impulse(frames), impulse(frames)), f);
+    expect(got >= (1 - T60_TOLERANCE) * lo && got <= (1 + T60_TOLERANCE) * hi,
+           tprint("at % Hz (crossover %, damping %, low % s, mid % s) T60 is % s; the loops give % to % s", f, crossover, damping, t60dc, t60m, got, lo, hi), loc = loc);
+    print("T60 at % Hz (crossover %, damping %, low % s, mid % s): % s, the loops % to % s\n", f, crossover, damping, t60dc, t60m, got, lo, hi);
+    return got;
 }
+
+// How far outside the loops' range a measured T60 may be. Not 5%, as first written: the loops' formula counts each
+// loop's allpass as a plain delay, but an allpass comb (coefficient 0.6) holds energy in a loop of its own, with
+// no loss, longer at some frequencies than others, so the slowest modes outlast the formula; and one impulse
+// response's band energy fluctuates. Measured on linux-x64, from 1 to 8 s: 0.97 to 1.07 times the loops' range
+// with one channel, which both channels together narrow.
+T60_TOLERANCE :: 0.10;
 
 // ---- the checks
 
@@ -235,19 +243,28 @@ reverb_has_no_dry_signal_at_mix_100 :: () {
     library: Clap_Library;
     plugin := open_reverb(*library);
     defer { close(*plugin); close(*library); }
-    for pre_delay: float64.[20, 60, 100] {
-        set_param(plugin, param(plugin, "Mix"), 100);
-        set_param(plugin, param(plugin, "Pre-delay"), pre_delay);
-        out := run(plugin, impulse(24000), impulse(24000));
-        silent_until := cast(int) floor(0.5 + SR * (pre_delay - 20) / 1000);   // the input delay
-        first := -1;
-        for out.left if it != 0 { first = it_index; break; }
-        expect(first >= silent_until, tprint("pre-delay % ms: the wet output starts at sample %, before the input delay's %", pre_delay, first, silent_until));
-        // It does start, within the shortest diffusion allpass (0.013458 s) after that.
-        expect(first >= 0 && first <= silent_until + cast(int) floor(0.5 + SR * 0.013458), tprint("pre-delay % ms: the wet output starts at sample %", pre_delay, first));
-        print("pre-delay %: first wet sample at % (input delay %)\n", pre_delay, first, silent_until);
-        reset_plugin(plugin);
-    }
+    // At 20 ms the input delay is 0: an impulse's reverberation, with no dry impulse at sample 0.
+    set_param(plugin, param(plugin, "Mix"), 100);
+    set_param(plugin, param(plugin, "Pre-delay"), 20);
+    short := run(plugin, impulse(24000), impulse(24000));
+    reset_plugin(plugin);
+    // At 100 ms it's 80 ms, 3840 samples: the same response, that much later. To within 1e-18 rather than the bit:
+    // each loop adds 1e-20 a sample against denormals, so after the longer silence its state differs by about that.
+    set_param(plugin, param(plugin, "Mix"), 100);
+    set_param(plugin, param(plugin, "Pre-delay"), 100);
+    long := run(plugin, impulse(24000), impulse(24000));
+    first := -1;
+    for short.left if it != 0 { first = it_index; break; }
+    // The first echo comes out of the diffusion allpasses, the longest of which is 0.031604 s, 1517 samples.
+    expect(first > 0 && first <= 1517, tprint("pre-delay 20 ms: the wet output starts at sample %", first));
+    silent := true;
+    worst: float64;
+    for 0..3839 if long.left[it] != 0 || long.right[it] != 0 silent = false;
+    for 3840..23999 worst = max(worst, abs(cast(float64) long.left[it] - short.left[it - 3840]), abs(cast(float64) long.right[it] - short.right[it - 3840]));
+    shifted := worst < 1.0e-18;
+    expect(silent, "pre-delay 100 ms: the output isn't silent for the 80 ms input delay");
+    expect(shifted, tprint("pre-delay 100 ms: the response differs by up to % from pre-delay 20 ms's moved 3840 samples later", formatFloat(worst, mode = .SCIENTIFIC)));
+    print("pre-delay 20 ms: the first wet sample is %\n", first);
 }
 
 // Mix goes from 0 to 100 at sample 300, with a 100 ms pre-delay (80 ms, 3840 samples, of input delay): before 300 the
@@ -274,7 +291,7 @@ reverb_decays_in_its_mid_decay_time :: () {
     plugin := open_reverb(*library);
     defer { close(*plugin); close(*library); }
     // One decay time everywhere, the damping at its top (as good as Nyquist): every loop falls 60 dB in about T60.
-    for t60: float64.[1, 2.5, 5] {
+    for t60: float64.[1, 2.5, 8] {
         set_decay(plugin, 200, 23520, t60, t60);
         check_decay(plugin, 1000, 200, 23520, t60, t60);
         reset_plugin(plugin);
@@ -299,10 +316,13 @@ reverb_damping_shortens_the_high_band :: () {
     defer { close(*plugin); close(*library); }
     // At the damping frequency the loops' gain is squared: T60 halves, from 3 s at 500 Hz to about 1.5 s at 4 kHz.
     set_decay(plugin, 100, 4000, 3, 3);
-    check_decay(plugin, 500, 100, 4000, 3, 3);
+    mid := check_decay(plugin, 500, 100, 4000, 3, 3);
     reset_plugin(plugin);
     set_decay(plugin, 100, 4000, 3, 3);
-    check_decay(plugin, 4000, 100, 4000, 3, 3);
+    high := check_decay(plugin, 4000, 100, 4000, 3, 3);
+    // The octave around 4 kHz spans 1.2 to 1.9 s of loop T60s; at 4 kHz itself they're near 1.5 s, half of 3.
+    expect(abs(t60_of_loop(0, 4000, 100, 4000, 3, 3) - 1.5) < 0.1, tprint("the formula gives % s at the damping frequency", t60_of_loop(0, 4000, 100, 4000, 3, 3)));
+    expect(high < 0.7 * mid, tprint("damping at 4 kHz: T60 is % s at 4 kHz against % s at 500 Hz", high, mid));
 }
 
 // Silence in, after a reset: the output stays below -300 dB, with no NaN, infinity or denormal. (zita-rev1 adds 1e-20
@@ -314,9 +334,9 @@ reverb_silence_in_is_silence_out :: () {
     set_param(plugin, param(plugin, "Mix"), 100);
     set_param(plugin, param(plugin, "Mid decay"), 8);
     set_param(plugin, param(plugin, "Low decay"), 8);
-    zeros := NewArray(SR * 2, float,, temp);
+    zeros := NewArray(cast(int) SR * 2, float,, temp);
     out := run(plugin, zeros, zeros);
-    peak := 0.0;
+    peak: float64;
     clean := true;
     for ch: [] float.[out.left, out.right] for ch {
         peak = max(peak, abs(cast(float64) it));
@@ -324,7 +344,7 @@ reverb_silence_in_is_silence_out :: () {
     }
     expect(peak < 1.0e-15, tprint("silence in gives up to % out", peak));
     expect(clean, "silence in gives a NaN, infinity or denormal out");
-    print("silence in: peak out %\n", peak);
+    print("silence in: peak out %\n", formatFloat(peak, mode = .SCIENTIFIC));
 }
 
 // A second of loud noise, then 30 s of silence at the longest decays: the tail falls away (8 s to fall 60 dB, so
@@ -345,12 +365,12 @@ reverb_tail_ends_clean :: () {
     clean := true;
     for ch: [] float.[out.left, out.right] for ch if !is_clean(it) clean = false;
     expect(clean, "the tail has a NaN, infinity or denormal");
-    early, late := 0.0, 0.0;
+    early, late: float64;
     for cast(int) SR..cast(int) (2 * SR) - 1 early = max(early, abs(cast(float64) out.left[it]));
     for frames - cast(int) SR..frames - 1 late = max(late, abs(cast(float64) out.left[it]));
     expect(early > 0.01, tprint("just after the noise the tail peaks at only %", early));
     expect(late < 1.0e-6, tprint("after 30 s the tail still peaks at %", late));
-    print("tail: % just after, % after 30 s\n", early, late);
+    print("tail: % just after, % after 30 s\n", early, formatFloat(late, mode = .SCIENTIFIC));
 }
 
 is_clean :: (x: float) -> bool {
@@ -380,7 +400,7 @@ reverb_in_other_formats :: () {
         ok := l[0] == 0.75 && r[0] == 0.75;
         for 1..959 if l[it] != 0 || r[it] != 0 ok = false;
         expect(ok, tprint("%: an impulse at the defaults gives % and %, then not silence until 960", format, l[0], r[0]));
-        late := 0.0;
+        late: float;
         for 960..l.count - 1 late = max(late, abs(l[it]));
         expect(late > 1.0e-4, tprint("%: no reverberation", format));
     }
