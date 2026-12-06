@@ -54,6 +54,7 @@ BINDINGS :: Binding.[
     .{"audio-unit", "bindings/audio-unit", "", .["hello"], .[]},
     // In libs/, pure Jai: a plugin's example is its build script, which compiles the plugin.
     .{"audio-plugin", "libs/audio-plugin", "", .[], .["gain/build", "faust_lowpass/build", "synth/build"]},
+    .{"dsp", "libs/dsp", "", .["hello"], .[]},
     // GPL, so it stays out of the combined test and demo: importing it would put those programs under the GPL too.
     .{"staffpad-timestretch", "ports/staffpad-timestretch", "", .["hello", "streaming"], .["stretch_wav"]},
 ];
