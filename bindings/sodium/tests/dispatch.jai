@@ -1,0 +1,110 @@
+// libsodium picks SIMD code at run time. If the archive were built without the HAVE_*INTRIN_H defines, the fast
+// code would compile to nothing and every CPU would silently get the portable code, which passes every correctness
+// test. These tests check that the fast paths exist, agree with the portable code, and are the ones chosen.
+#import "Basic";
+#import "String";
+#import "Extensions/Testing";
+#import "sodium";
+#scope_file
+C :: #import "sodium/c";
+#scope_export
+
+
+// libsodium's table of ChaCha20 functions (crypto_stream/chacha20/stream_chacha20.h): one table per implementation,
+// with `crypto_stream_chacha20` calling through whichever `sodium_init` picked.
+Chacha20_Implementation :: struct {
+    stream: (c: *u8, clen: u64, n: *u8, k: *u8) -> s32 #c_call;
+    stream_ietf_ext: (c: *u8, clen: u64, n: *u8, k: *u8) -> s32 #c_call;
+    stream_xor_ic: (c: *u8, m: *u8, mlen: u64, n: *u8, ic: u64, k: *u8) -> s32 #c_call;
+    stream_ietf_ext_xor_ic: (c: *u8, m: *u8, mlen: u64, n: *u8, ic: u32, k: *u8) -> s32 #c_call;
+}
+
+#if CPU == .X64 {
+    sodium_lib :: C.sodium_lib;
+    chacha20_ref: Chacha20_Implementation #elsewhere sodium_lib "crypto_stream_chacha20_ref_implementation";
+    chacha20_avx2: Chacha20_Implementation #elsewhere sodium_lib "crypto_stream_chacha20_dolbeau_avx2_implementation";
+    chacha20_ssse3: Chacha20_Implementation #elsewhere sodium_lib "crypto_stream_chacha20_dolbeau_ssse3_implementation";
+}
+
+// The fastest of `runs` timings of `f` filling `buffer`.
+fastest :: (f: (c: *u8, clen: u64, n: *u8, k: *u8) -> s32 #c_call, buffer: [] u8, runs := 7) -> float64 {
+    nonce: [8] u8;
+    key: [32] u8;
+    best: float64 = 1.0e9;
+    for 1..runs {
+        start := seconds_since_init();
+        f(buffer.data, cast(u64) buffer.count, nonce.data, key.data);
+        best = min(best, seconds_since_init() - start);
+    }
+    return best;
+}
+
+dispatch_uses_the_cpus_simd :: (t: *Test) {
+    #if CPU != .X64 {
+        skip(t, "the ChaCha20 SIMD implementations are x64 only; AES-GCM's choice on arm64 is checked below");
+    } else {
+        features := sodium_cpu_features();
+        if !features.avx2 && !features.ssse3 {
+            skip(t, "this CPU has neither AVX2 nor SSSE3, so libsodium rightly uses portable ChaCha20 code");
+            return;
+        }
+        push_allocator(temp);
+        size :: 8 * 1024 * 1024;
+        dispatched := NewArray(size, u8);
+        portable := NewArray(size, u8);
+        simd := NewArray(size, u8);
+
+        fast := ifx features.avx2 then chacha20_avx2 else chacha20_ssse3;
+        name := ifx features.avx2 then "AVX2" else "SSSE3";
+        t_dispatched := fastest(C.crypto_stream_chacha20, dispatched);
+        t_portable := fastest(chacha20_ref.stream, portable);
+        t_simd := fastest(fast.stream, simd);
+
+        // All three give the same keystream.
+        expect(constant_time_equal(dispatched, portable), "portable and dispatched ChaCha20 disagree");
+        expect(constant_time_equal(simd, portable), tprint("% and portable ChaCha20 disagree", name));
+
+        // The chosen one runs at the SIMD code's speed, well clear of the portable code's. On this machine's AVX2
+        // the portable code takes several times as long; 1.5 leaves room for a noisy shared runner.
+        log("ChaCha20 over 8 MiB: dispatched %ms, % %ms, portable %ms", t_dispatched * 1000, name, t_simd * 1000, t_portable * 1000);
+        expect(t_portable > 1.5 * t_dispatched, tprint("dispatched ChaCha20 (%s) isn't clearly faster than the portable code (%s): the % path wasn't chosen", t_dispatched, t_portable, name));
+        expect(t_dispatched < 1.3 * t_simd, tprint("dispatched ChaCha20 (%s) is slower than the % code (%s)", t_dispatched, name, t_simd));
+    }
+} @test
+
+// AES-256-GCM is offered only when the CPU has the instructions for it, so whether libsodium offers it shows whether
+// its hardware AES path was built and detected.
+aes_gcm_follows_the_cpu :: (t: *Test) {
+    features := sodium_cpu_features();
+    available := C.crypto_aead_aes256gcm_is_available() == 1;
+    #if CPU == .X64 expect_equal(available, features.aesni && features.pclmul);
+    else expect_equal(available, features.armcrypto);
+    if !available {
+        skip(t, "this CPU has no AES instructions, so libsodium rightly offers no AES-GCM");
+        return;
+    }
+    // Then it works: the encryption of 16 zero bytes under a zero key and nonce, NIST's GCM test case 2 for AES-256
+    // (from "The Galois/Counter Mode of Operation", test case 14).
+    key: [32] u8;
+    nonce: [12] u8;
+    message: [16] u8;
+    sealed: [32] u8;
+    written: u64;
+    expect_equal(C.crypto_aead_aes256gcm_encrypt(sealed.data, *written, message.data, 16, null, 0, null, nonce.data, key.data), 0);
+    expect_equal(encode_hex(sealed,, temp), "cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919");
+} @test
+
+// What this host offers, for the logs: CI's runners differ.
+cpu_features_are_consistent :: (t: *Test) {
+    f := sodium_cpu_features();
+    log("CPU features: %", f);
+    #if CPU == .X64 {
+        expect(f.sse2, "every x64 CPU has SSE2");
+        expect(!f.neon && !f.armcrypto);
+        if f.avx2 expect(f.avx);
+        if f.avx512f expect(f.avx2);
+    } else {
+        expect(f.neon, "every AArch64 CPU libsodium runs on has NEON");
+        expect(!f.sse2 && !f.avx2);
+    }
+} @test

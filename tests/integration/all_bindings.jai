@@ -19,6 +19,7 @@ Loudness :: #import "ebur128";
 Zstd   :: #import "zstd";
 Box2d  :: #import "box2d";
 Tree_Sitter :: #import "tree-sitter";
+Sodium :: #import "sodium";
 Print  :: #import "chromaprint";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../../bindings/ffmpeg/examples/sample.jai";
@@ -306,6 +307,16 @@ test_tree_sitter :: () {
     check(error.kind == .NONE && qe.kind == .NONE && names.count == 2 && names[0] == "a" && names[1] == "b", "tree-sitter: parameters a and b");
 }
 
+// sodium: RFC 8032's Ed25519 test 1, an empty message signed with a known seed.
+test_sodium :: () {
+    seed, _ := Sodium.decode_hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",, temp);
+    fixed: [32] u8;
+    check(seed.count == 32, "sodium: decode the RFC 8032 seed");
+    memcpy(fixed.data, seed.data, 32);
+    pair := Sodium.key_pair_from_seed(Sodium.Ed25519_Key_Pair, fixed);
+    check(Sodium.encode_hex(Sodium.sign("", pair.secret_key)) == "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b", "sodium: RFC 8032 test 1");
+}
+
 main :: () {
     test_blake3();
     test_sqlite();
@@ -321,6 +332,7 @@ main :: () {
     test_zstd();
     test_box2d();
     test_tree_sitter();
+    test_sodium();
     if failures { print("% FAILED\n", failures); exit(1); }
     print("all bindings passed in one program\n");
 }

@@ -19,6 +19,7 @@ Bindings, in [bindings/](bindings/):
 | [zstd](bindings/zstd/README.md) | Zstandard 1.6.0 | Fast compression: one-shot, streaming, dictionaries | In the repo | BSD-3-Clause (or GPL-2.0, at your option) |
 | [box2d](bindings/box2d/README.md) | Box2D 3.2.0 | 2D rigid-body physics: bodies, shapes, joints, queries, events | In the repo | MIT |
 | [tree-sitter](bindings/tree-sitter/README.md) | tree-sitter 0.27.2, with JSON, C, Python and Bash grammars | Incremental parsing, syntax trees and queries | In the repo | MIT |
+| [sodium](bindings/sodium/README.md) | libsodium 1.0.22 | Encryption, signatures, key exchange, password hashing | In the repo | ISC |
 
 Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
 
@@ -119,6 +120,7 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 | zstd | `zstd` | `1.6.0` | `commit` |
 | box2d | `box2d` | `3.2.0` | `commit` |
 | tree-sitter | `tree-sitter` | `0.27.2` | `commit` |
+| sodium | `sodium` | `1.0.22` | `commit` |
 
 ## Licenses
 
