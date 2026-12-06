@@ -610,9 +610,10 @@ get_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
                 if scope == C.kAudioUnitScope_Input count = ifx p.in_channels > 0 then cast(u32) 1 else 0;
                 if scope > C.kAudioUnitScope_Output count = 0;
                 (cast(*u32) data).* = count;
-            case C.kAudioUnitProperty_Latency; #through;
-            case C.kAudioUnitProperty_TailTime;
+            case C.kAudioUnitProperty_Latency;
                 (cast(*float64) data).* = 0;
+            case C.kAudioUnitProperty_TailTime;   // seconds; AU has no "for ever", so that's a day
+                (cast(*float64) data).* = ifx class.info.tail_seconds < 0 then 86400.0 else class.info.tail_seconds;
             case C.kAudioUnitProperty_SupportedNumChannels;
                 (cast(*C.AUChannelInfo) data).* = .{cast(s16) p.in_channels, cast(s16) p.out_channels};
             case C.kAudioUnitProperty_MaximumFramesPerSlice;

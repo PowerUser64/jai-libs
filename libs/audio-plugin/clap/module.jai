@@ -193,6 +193,7 @@ plugin_get_extension :: (plugin: *C.clap_plugin, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_PARAMS) return *params_extension;
     if clap_id_is(id, C.CLAP_EXT_STATE) return *state_extension;
     if clap_id_is(id, C.CLAP_EXT_NOTE_PORTS) && (takes_notes() || sends_notes()) return *note_ports_extension;
+    if clap_id_is(id, C.CLAP_EXT_TAIL) && class.info.tail_seconds != 0 return *tail_extension;
     return null;
 }
 
@@ -310,6 +311,15 @@ push_event :: (data: *void, event: *Event) -> bool {
     }
     return false;
 }
+
+// --- tail, for a plugin whose output outlasts its input
+
+tail_extension := C.clap_plugin_tail.{
+    get = (plugin: *C.clap_plugin) -> u32 #c_call {
+        samples := tail_samples(class.info, from(plugin).instance.sample_rate);
+        return ifx samples > 0x7FFF_FFFF then 0x7FFF_FFFF else samples;     // INT32_MAX and above: for ever
+    },
+};
 
 // --- audio-ports
 
