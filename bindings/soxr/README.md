@@ -109,9 +109,9 @@ The FFT is soxr's bundled PFFFT for the SIMD engines and its own Ooura FFT for t
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, on both Jacket 0.44.0 and the current checkout, and with SIMD turned off at run time |
-| linux-arm64 | Ran under qemu with a cross-built archive: all tests and examples, on 0.44.0 |
-| macos-arm64, macos-x64, windows-x64 | Tests and examples run by CI, with archives built by CI |
+| linux-x64 | Ran: all tests and examples, on both Jacket 0.44.0 and the current checkout, also with SIMD turned off at run time (`SOXR_USE_SIMD=0`, where only the engine-name test differs, as it should). Also in CI |
+| linux-arm64 | Ran under qemu, and in CI on an arm64 runner: all tests and examples |
+| macos-arm64, macos-x64, windows-x64 | Ran in CI: all tests and examples, with archives built there |
 
 ## How it was checked
 
@@ -134,7 +134,7 @@ Linked with every other binding in this repository in one program, on linux-x64:
 | macOS | Xcode Command Line Tools |
 | Windows | A Visual Studio prompt (`cl`, `lib`) |
 
-The Linux archives (about 350 KB for x64, 170 KB for arm64) are built for a glibc 2.28 floor. `tools/build_libs.jai` has a cross-build mode; see the top of that file.
+The committed archives were built and tested on each platform by the `publish-prebuilts` workflow: from 160 KB (macos-arm64) to 360 KB (linux-x64), and 630 KB for Windows. Linux's were built on Ubuntu 22.04 and name no `__isoc23_*` symbols. To build locally for a lower glibc floor, put a `cc` running `zig cc -target x86_64-linux-gnu.2.28` first on PATH; `tools/build_libs.jai` also has a cross-build mode, described at its top.
 
 ```sh
 jaic tools/build_libs.jai -interp -- force     # the archive
