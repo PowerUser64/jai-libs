@@ -28,12 +28,13 @@ Bindings, in [bindings/](bindings/):
 | [clap](bindings/clap/README.md) | CLAP 1.2.11 | Writing or hosting CLAP plugins: every header, as Jai types | None: types only | MIT |
 | [audio-unit](bindings/audio-unit/README.md) | Apple's Audio Unit v2 C API, the part plugins need | Writing Audio Unit v2 plugins on macOS; written from Apple's public docs, as Apple's headers can't be redistributed | None: Apple's system frameworks | MIT (this repo's own declarations) |
 | [kbtextshape](bindings/kbtextshape/README.md) | kb_text_shape 2.33 | Text shaping for every script: ligatures, kerning, Arabic, Indic, bidi runs, emoji | In the repo | Zlib |
+| [miniaudio](bindings/miniaudio/README.md) | miniaudio 0.11.26 | Live audio in and out: playback, capture and duplex devices with a callback; WAV, FLAC and MP3 decoding | In the repo | Public domain or MIT-0 |
 
 Libraries, in [libs/](libs/), written in Jai from the start:
 
 | Library | Use it for | License |
 |---|---|---|
-| [audio-plugin](libs/audio-plugin/README.md) | Writing audio plugins as one Jai struct: CLAP, VST3, VST 2 and Audio Unit v2 (macOS) from one source, with editors drawn in pure Jai and a Jai test host. Not yet tested in a DAW | MIT |
+| [audio-plugin](libs/audio-plugin/README.md) | Writing audio plugins as one Jai struct: CLAP, VST3, VST 2 and Audio Unit v2 (macOS) from one source, with editors drawn in pure Jai, standalone apps, and a Jai test host. Not yet tested in a DAW | MIT |
 | [testkit](libs/testkit/README.md) | Shared test helpers: tolerance and golden-file checks, standard skips, signal measurements, timing | MIT |
 | [realtime](libs/realtime/README.md) | Lock-free building blocks for audio threads: SPSC ring and queue, triple buffer, seqlock, a real-time-safe pool allocator | MIT |
 | [dsp](libs/dsp/README.md) | Signal processing: filter design and streaming filters, oscillators, noise, delay lines, followers, sample formats (FFT and spectral analysis in progress) | MIT |
