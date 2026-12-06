@@ -1,0 +1,63 @@
+# libs/midi: pure Jai, so like dsp it tests directly rather than through _binding.yml.
+# A push to ci/midi runs Linux only unless its commit message holds [all platforms], as _binding.yml does.
+# examples/audio_plugin_events.jai imports libs/audio-plugin, so changes to that library's events run this too.
+name: midi
+on:
+  push:
+    branches: [trunk, "ci/midi"]
+    paths: ["libs/midi/**", "libs/audio-plugin/*.jai", ".github/workflows/midi.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["libs/midi/**", "libs/audio-plugin/*.jai", ".github/workflows/midi.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+    steps:
+      - id: choose
+        env:
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
+          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
+            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+        working-directory: libs/midi
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Build and run the examples
+        run: |
+          jaic examples/hello.jai -import_dir .. -o -exe examples/hello.exe
+          ./examples/hello.exe
+          jaic examples/write_melody.jai -import_dir .. -o -exe examples/write_melody.exe
+          ./examples/write_melody.exe
+          jaic examples/dump_smf.jai -import_dir .. -o -exe examples/dump_smf.exe
+          ./examples/dump_smf.exe .build/melody.mid
+          jaic examples/audio_plugin_events.jai -import_dir .. -o -exe examples/audio_plugin_events.exe
+          ./examples/audio_plugin_events.exe
+      - name: Run the example in the interpreter
+        run: jaic examples/hello.jai -import_dir .. -interp
+      - name: Run the tests
+        run: jacket test

@@ -1,0 +1,4 @@
+.build/
+tests/golden/*.actual.*
+examples/output/
+examples/*.exe

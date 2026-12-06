@@ -1,0 +1,6 @@
+[project]
+entry = "tests/gain/gain.jai"
+import-path = ["../..", "../../../bindings"]
+
+[test]
+paths = ["."]

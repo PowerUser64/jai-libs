@@ -1,10 +1,11 @@
 // The planar (split-channel) layout: one slice per channel must give exactly the samples the interleaved layout gives
 // for the same input, one-shot and streaming, and a known tone per channel must come out as the analytic one.
-// make_noise, same and data_type are in streaming.jai; make_sine and fit_sine in signal.jai.
+// make_noise, same and data_type are in streaming.jai; make_sine and fit_sine in signal.jai; level_db in testkit.
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
 #import "soxr";
+#import "testkit";
 
 // The channels of interleaved `samples`, each from `context.allocator`.
 split :: (samples: [] $T, channels: int) -> [][] T {
@@ -232,11 +233,11 @@ planar_tones_come_out_as_the_analytic_sines :: (t: *Test) {
     l := fit_sine(out[0], 1000, TO, 2400, 45600);
     expect_near(l.amplitude, 0.5, 0.0005);
     expect_near(l.phase, 0, 0.0001);
-    expect(l.residual < 0.5 * pow(10, -110 / 20.0), tprint("left: residual % (% dB)", l.residual, decibels(l.residual / 0.5)));
+    expect(l.residual < 0.5 * pow(10, -110 / 20.0), tprint("left: residual % (% dB)", l.residual, level_db(l.residual / 0.5)));
     r := fit_sine(out[1], 3000, TO, 2400, 45600);
     expect_near(r.amplitude, 0.25, 0.00025);
     expect_near(r.phase, 0, 0.0001);
-    expect(r.residual < 0.25 * pow(10, -110 / 20.0), tprint("right: residual % (% dB)", r.residual, decibels(r.residual / 0.25)));
+    expect(r.residual < 0.25 * pow(10, -110 / 20.0), tprint("right: residual % (% dB)", r.residual, level_db(r.residual / 0.25)));
     // No crosstalk: the left channel has no 3 kHz in it.
     cross := fit_sine(out[0], 3000, TO, 2400, 45600);
     expect(cross.amplitude < 1.0e-6, tprint("3 kHz on the left at %", cross.amplitude));
