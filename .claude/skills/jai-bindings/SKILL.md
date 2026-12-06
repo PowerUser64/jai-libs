@@ -48,6 +48,7 @@ The full walkthrough is in `docs/MAKING_BINDINGS.md`, with `docs/JAI_BINDINGS_GU
 | `foreign procedure ... is not available here` | `-interp` or `#run` calling a static library | Build natively |
 | `required native library uuid could not be loaded` (Windows, in `#run`) | A `link_always` system library with no DLL | Add `,no_dll` to it |
 | A committed `.so` gives "not available here" in CI only | It needs a newer glibc than the runner's | `tools/make_shared.jai`, which uses `zig cc` with a 2.28 floor |
+| C++ exceptions stop being caught in a combined program, or `.eh_frame` warnings, on Ubuntu 22.04 | `ld -r --gc-sections` with binutils 2.38 broke the archive's unwind tables | Drop `--gc-sections` from `ld -r`; link a test program and check for the warning, which jaic doesn't show |
 | `__isoc23_*` at the consumer | Archive built against a new glibc | Build on an old runner, or `zig cc -target ...gnu.2.28` |
 
 ## Reporting honestly
