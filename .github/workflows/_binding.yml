@@ -11,16 +11,36 @@ on:
       timeout: {type: number, default: 90}
 
 jobs:
+  # Which platforms to run. macOS and Windows runners are few, so a push to a working branch runs Linux only, and every
+  # platform runs on trunk, on pull requests, when started by hand, and for a commit whose message holds [all platforms].
+  # publish-prebuilts always tests all five.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+    steps:
+      - id: choose
+        env:
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
+          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
+            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
+            echo "Running every platform"
+          else
+            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
+            echo "Running Linux only: a branch push. Put [all platforms] in the commit message for all five."
+          fi
+
   test:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-22.04,     plat: linux-x64,   shell: bash}
-          - {os: ubuntu-22.04-arm, plat: linux-arm64, shell: bash}
-          - {os: macos-15,         plat: macos-arm64, shell: bash}
-          - {os: macos-15-intel,   plat: macos-x64,   shell: bash}
-          - {os: windows-2025,     plat: windows-x64, shell: pwsh}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ inputs.timeout }}
     defaults:
