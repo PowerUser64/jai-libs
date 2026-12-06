@@ -1,0 +1,15 @@
+name: rnnoise
+on:
+  push:
+    branches: [trunk, "ci/rnnoise"]
+    paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: rnnoise}
