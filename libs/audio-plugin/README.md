@@ -50,7 +50,7 @@ jacket test
 `libs/audio-plugin` needs `bindings/clap` and `bindings/vst3` beside it, in the same jai-libs layout: `build_plugin` adds both `libs/` and `bindings/` to the plugin's import path itself. So:
 
 1. Clone jai-libs and point your build script at it: `jaic build.jai -import_dir path/to/jai-libs/libs`.
-2. Or copy `libs/audio-plugin/`, `bindings/clap/` and `bindings/vst3/` into one folder and pass that folder, plus `import_dirs` in `Plugin_Build` if you move them apart.
+2. Or copy `libs/audio-plugin/`, `bindings/clap/` and `bindings/vst3/` into one folder and pass that folder, plus `import_dirs` in `Plugin_Build` if you move them apart. `Plugin_Build.link_args` passes more linker arguments, as `-link_arg` takes them.
 
 ## What you need
 
@@ -67,6 +67,7 @@ Inside the struct:
 | `event :: (p: *T, e: *Event)` | Optional. On the audio thread, at the event's sample: notes, note expressions, MIDI, and parameter changes after the field has its new value |
 | `activate :: (p: *T, sample_rate: float64, max_frames: int)`, `deactivate :: (p: *T)` | Optional. On the main thread. Allocate here |
 | `reset :: (p: *T)` | Optional. On the audio thread: clear voices and delay lines |
+| `runtime_params :: () -> [] Param_Info` | Optional. Parameters known only at run time, such as a program's controls loaded from a file, after the `@Param` ones. Called once per loaded library on the main thread, before any instance; each names a place in the struct by `offset`, which the core treats as a field. Bad entries are left out with a message. See `join_runtime_params` in [params.jai](params.jai) and [examples/faust_jit](examples/faust_jit/README.md) |
 
 Fields with a `@Param` note are parameters. A float is continuous; an integer, bool or enum is stepped, and an enum shows its values by name. The field's initializer is the default. The note takes comma-separated items with no spaces: `name=Output_Gain` (an underscore is a space; the default is the field name in title case), `min=`, `max=` (required for integers; 0 and 1 for floats), `unit=dB`, `digits=2`, `id=7`, and the words `hidden`, `readonly`, `bypass` and `no_automation`. A bad note stops the build with a message naming the field.
 
@@ -242,6 +243,7 @@ Each exports every format (CLAP, VST3, VST 2, and AU on macOS), builds with `jai
 | [faust_lowpass](examples/faust_lowpass/lowpass.jai) | Faust's `fi.lowpass(1, cutoff)`, compiled ahead of time | `aufx lb9c Jail` |
 | [faust_reverb](examples/faust_reverb/reverb.jai) | Faust's `re.zita_rev1_stereo` with a dry/wet mix: six controls, stereo, 2 MB of state, a 12 s tail | `aufx u83d Jail` |
 | [synth](examples/synth/synth.jai) | Up to 16 voices of sine or saw, linear attack and release, the oldest voice stolen | `aumu 665f Jail` |
+| [faust_jit](examples/faust_jit/README.md) | A Faust program compiled at run time from `FaustJit.dsp` beside the plugin, its controls as parameters (`runtime_params`). Needs bindings/faust's archive, is about 78 MB, links LGPL libfaust; tested and validated by its own workflow, audio-plugin-faust-jit.yml | `aufx 9z6c Jail` |
 
 To try one in a DAW, follow [Testing in a DAW](#testing-in-a-daw) with its name in place of Gain: the steps for CLAP, VST3, VST 2 and AU are the same.
 

@@ -146,6 +146,48 @@ find_param :: (params: [] Param_Info, id: u32) -> int #no_context {
     return -1;
 } @UseResult
 
+// The id a parameter gets from `key` when it has no id= of its own: FNV-1a (32 bits), as for a field's name. For
+// parameters made at run time (see [join_runtime_params]), from something stable such as a control's path.
+param_id :: (key: string) -> u32 {
+    return fnv1a(key);
+} @UseResult
+
+// Parameters known only at run time: a plugin may have `runtime_params :: () -> [] Param_Info` inside its struct,
+// which [make_plugin_class] calls once per loaded library, on the thread of the host's first call into it (CLAP's
+// init, VST3's GetPluginFactory, VST 2's VSTPluginMain, the AU factory: all the main thread), before any instance
+// exists. Each one it returns is described as a @Param note would be, and still names a place in the struct by
+// `offset` (and `size`, `signed` for INT and ENUM), such as an element of an array field, which the core reads and
+// writes as it does a field: the same atomics, sample-accurate events and state. `field` may be empty.
+//
+// This joins them after the @Param ones, into heap memory that lasts as long as the library. One that's wrong (no
+// name, a range that's empty or doesn't hold its default, a place outside the struct, an id already taken) is left out,
+// with the reason on standard error, so a bad run-time list can't stop the host. STEPPED is set for integers, bools and
+// enums, and ENUM for enums, as for fields; AUTOMATABLE isn't, so say it if you want it.
+join_runtime_params :: (fixed: [] Param_Info, extra: [] Param_Info, struct_size: s64, plugin: string) -> [] Param_Info {
+    push_allocator(heap());
+    result := NewArray(fixed.count + extra.count, Param_Info);
+    for fixed result[it_index] = it;
+    count := fixed.count;
+    for extra {
+        p := it;
+        if p.kind == .INT || p.kind == .BOOL || p.kind == .ENUM p.flags |= .STEPPED;
+        if p.kind == .ENUM p.flags |= .ENUM;
+        if p.kind == .FLOAT32 p.size = 4;
+        if p.kind == .FLOAT64 p.size = 8;
+        if p.kind == .BOOL p.size = 1;
+        error := check_runtime_param(p, struct_size);
+        if !error for 0..count - 1 if result[it].id == p.id error = tprint("its id % is taken by \"%\"", p.id, result[it].name);
+        if error {
+            print("audio-plugin: % leaves out run-time parameter % \"%\": %\n", plugin, it_index, p.name, error, to_standard_error = true);
+            continue;
+        }
+        result[count] = p;
+        count += 1;
+    }
+    result.count = count;
+    return result;
+}
+
 #scope_file
 
 parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: *u8) -> Param_Info {
@@ -230,6 +272,21 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
     }
     assert(param.default_value >= param.min && param.default_value <= param.max, "audio-plugin: % starts at %, outside its range % to %", member.name, param.default_value, param.min, param.max);
     return param;
+}
+
+check_runtime_param :: (p: Param_Info, struct_size: s64) -> error: string {
+    if !p.name return "it has no name";
+    if p.id == 0xFFFF_FFFF return "its id is 0xFFFFFFFF, which formats reserve to mean none";
+    if p.kind == .INT || p.kind == .ENUM {
+        if p.size != 1 && p.size != 2 && p.size != 4 && p.size != 8 return tprint("its size is %; integers are 1, 2, 4 or 8 bytes", p.size);
+    }
+    if p.offset < 0 || p.offset + p.size > struct_size return tprint("bytes % to % are outside the struct, which is % bytes", p.offset, p.offset + p.size, struct_size);
+    if !(p.min < p.max) return tprint("its range % to % is empty", p.min, p.max);
+    if !(p.default_value >= p.min && p.default_value <= p.max) return tprint("its default % is outside % to %", p.default_value, p.min, p.max);
+    if p.kind == .BOOL && (p.min != 0 || p.max != 1) return "a bool's range is 0 to 1";
+    if p.kind == .ENUM && p.enum_names.count != cast(int) (p.max - p.min) + 1 return tprint("it has % names for % values", p.enum_names.count, cast(int) (p.max - p.min) + 1);
+    if p.flags & .BYPASS && p.kind != .BOOL return "only a bool can be the bypass";
+    return "";
 }
 
 number :: (field: string, key: string, text: string) -> float64 {
