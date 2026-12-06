@@ -36,6 +36,7 @@ clap_and_au_adapters :: (t: *Test) {
     examples_checks();              // tests/examples.jai
     clap_editor_checks();           // tests/gui_clap.jai
     format_editor_checks();         // tests/gui_clap.jai
+    latency_checks();               // tests/latency.jai
 } @test
 
 #if OS == .WINDOWS EXE :: ".exe"; else EXE :: "";

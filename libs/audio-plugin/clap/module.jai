@@ -1,8 +1,8 @@
 // The CLAP adapter: turns CLAP's entry point, factory, plugin and extension calls into calls on the audio-plugin core.
 // Authors never import this; [export_plugin] does, and exports the three entry procedures and `clap_entry`.
 //
-// Extensions given to hosts: audio-ports, note-ports (when the plugin takes or sends notes), params, state, and gui
-// and timer-support for the editor (see gui.jai).
+// Extensions given to hosts: audio-ports, note-ports (when the plugin takes or sends notes), params, state, gui and
+// timer-support for the editor (see gui.jai), and latency (when the plugin has a `latency` procedure).
 //
 // Threads, as CLAP says: entry, factory, init, destroy, activate, deactivate, get_extension and the params and state
 // calls are on the main thread, apart from params.flush, which is on the audio thread while processing. process,
@@ -200,8 +200,20 @@ plugin_get_extension :: (plugin: *C.clap_plugin, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_GUI) && GUI_API != "" return *gui_extension;
     if clap_id_is(id, C.CLAP_EXT_TIMER_SUPPORT) return *timer_extension;
     if clap_id_is(id, C.CLAP_EXT_NOTE_PORTS) && (takes_notes() || sends_notes()) return *note_ports_extension;
+    if clap_id_is(id, C.CLAP_EXT_LATENCY) && class.latency return *latency_extension;
     return null;
 }
+
+// --- latency: asked on the main thread while activating or active, so it's the value from activation.
+
+latency_extension := C.clap_plugin_latency.{
+    get = (plugin: *C.clap_plugin) -> u32 #c_call {
+        p := from(plugin);
+        latency := 0;
+        with_main_context(#code { latency = plugin_latency(p.instance, p.instance.sample_rate); });
+        return ifx latency > 0xFFFF_FFFF then 0xFFFF_FFFF else cast(u32) latency;
+    },
+};
 
 // --- process
 

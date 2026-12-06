@@ -175,6 +175,14 @@ param_value :: (instance: Au_Instance, id: u32) -> float64, ok: bool {
     return v, status == 0;
 }
 
+// kAudioUnitProperty_Latency, in seconds, and the unit's status.
+latency :: (instance: Au_Instance) -> float64, s32 {
+    seconds: float64;
+    size: u32 = size_of(float64);
+    status := AU.AudioUnitGetProperty(instance.unit, AU.kAudioUnitProperty_Latency, AU.kAudioUnitScope_Global, 0, *seconds, *size);
+    return seconds, status;
+}
+
 // Schedules parameter `id` to become `value` at sample `time` of the next [process], as AudioUnitScheduleParameters
 // does for automation. Returns the unit's status.
 set_param :: (instance: Au_Instance, id: u32, value: float64, time := 0) -> s32 {

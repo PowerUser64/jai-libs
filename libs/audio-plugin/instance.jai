@@ -15,6 +15,7 @@ Plugin_Class :: struct {
     activate: (user: *void, sample_rate: float64, max_frames: int);   // null unless the author has one
     deactivate: (user: *void);                                  // null unless the author has one
     reset: (user: *void);                                       // null unless the author has one
+    latency: (user: *void, sample_rate: float64) -> int;        // null unless the author has one: then it's 0
 
     // A custom editor, drawn with audio-plugin/gui's widgets into `ui` (a *Ui), `editor_width` by `editor_height`
     // logical pixels; null for the generic editor. From the author's `editor` procedure and `EDITOR_SIZE`.
@@ -40,6 +41,7 @@ Plugin_Instance :: struct {
     sample_rate: float64;
     max_frames: int;
     active: bool;                   // between activate and deactivate, written on the main thread
+    latency: int;                   // samples, as the plugin reported it at activation
 
     audio_allocations: s64;         // allocations the audio thread made, counted under every policy
     allocator_state: Audio_Allocator_State;
@@ -86,8 +88,19 @@ activate :: (instance: *Plugin_Instance, sample_rate: float64, max_frames: int) 
     }
     apply_requests(instance);
     if instance.class.activate instance.class.activate(instance.user, sample_rate, max_frames);
+    instance.latency = 0;
+    instance.latency = plugin_latency(instance, sample_rate);
     instance.active = true;
 }
+
+// The plugin's latency in samples, the delay its output has behind its input, for the host to compensate. While
+// active, what it reported at activation; otherwise what it would report at `sample_rate`, for hosts that ask before
+// activating. 0 for a plugin with no `latency` procedure. On the main thread.
+plugin_latency :: (instance: *Plugin_Instance, sample_rate: float64) -> int {
+    if instance.active return instance.latency;
+    if !instance.class.latency || sample_rate <= 0 return 0;
+    return max(0, instance.class.latency(instance.user, sample_rate));
+} @UseResult
 
 deactivate :: (instance: *Plugin_Instance) {
     if !instance.active return;

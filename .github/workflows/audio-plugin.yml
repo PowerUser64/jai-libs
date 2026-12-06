@@ -3,7 +3,7 @@
 name: audio-plugin
 on:
   push:
-    branches: [trunk, "ci/audio-plugin", "ci/vst2-adapter", "ci/au", "ci/vst3-adapter", "ci/plugin-examples", "ci/plugin-gui"]
+    branches: [trunk, "ci/audio-plugin", "ci/vst2-adapter", "ci/au", "ci/vst3-adapter", "ci/plugin-examples", "ci/plugin-gui", "ci/demo-staffpad"]
     paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
   pull_request:
     paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
@@ -61,8 +61,9 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           jaic tests/probe/build.jai -import_dir ..
+          jaic tests/latency/build.jai -import_dir ..
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/synth/Synth.component tests/probe/Probe.component ~/Library/Audio/Plug-Ins/Components/
+          cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/synth/Synth.component tests/probe/Probe.component tests/latency/Delay.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
       # On Linux the editor tests need an X server: Xvfb, which the Ubuntu runners have.
       - name: Run the tests, with the test host
@@ -102,6 +103,8 @@ jobs:
         run: |
           ./.build/clap-validator/clap-validator validate examples/faust_lowpass/Lowpass.clap
           ./.build/clap-validator/clap-validator validate examples/synth/Synth.clap
+      - name: Validate Delay.clap, which reports latency, with clap-validator
+        run: ./.build/clap-validator/clap-validator validate tests/latency/Delay.clap
       # A measurement, not a check: Null.clap writes silence and never reads its input, so the ratio this test reports
       # for it is clap-validator's own work (see the README). Three times, since it's a timing.
       - name: Measure clap-validator's denormals test with a plugin that does nothing
@@ -135,6 +138,10 @@ jobs:
           grep -q "AU VALIDATION SUCCEEDED" auval-lowpass.txt
           auval -v aumu 665f Jail | tee auval-synth.txt
           grep -q "AU VALIDATION SUCCEEDED" auval-synth.txt
+          cp -R tests/latency/Delay.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aufx r3ud Jail | tee auval-delay.txt
+          grep -q "AU VALIDATION SUCCEEDED" auval-delay.txt
       # VST3: pluginval as above, and on linux-arm64, where there's no release, built from the same tag with CMake; it
       # can host VST3 without any SDK of Steinberg's. Steinberg's validator is built from vst3sdk on each platform.
       - name: Restore pluginval built from source
