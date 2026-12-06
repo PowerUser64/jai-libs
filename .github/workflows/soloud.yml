@@ -1,11 +1,15 @@
 name: soloud
 on:
   push:
-    paths: ["soloud/**", "tools/**", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml"]
+    branches: [trunk]
+    paths: ["soloud/**", "tools/**", "build.jai", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["soloud/**", "tools/**", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml"]
+    paths: ["soloud/**", "tools/**", "build.jai", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   binding:
     uses: ./.github/workflows/_binding.yml
-    with: {lib: soloud, examples: "hello render_to_wav play_tone"}
+    with: {lib: soloud}
