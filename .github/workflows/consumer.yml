@@ -7,7 +7,7 @@ name: consumer
 on:
   push:
     branches: [trunk]
-    paths: ["*/tools/prebuilts.sha256", "*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml"]
+    paths: ["*/tools/prebuilts.sha256", "*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
