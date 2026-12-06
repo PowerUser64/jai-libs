@@ -6,7 +6,7 @@ No audio device code is included: you give it samples and it gives you samples. 
 
 ## Quick start
 
-The archive for your platform is too big to commit (74-110 MB), so there is one extra step: get it once, from this folder. On Windows this also gets the onnxruntime binding's archive (about 840 MB), which programs link there.
+The archive for your platform is too big to commit (74-110 MB), so there is one extra step: get it once, from this folder. On Windows this also gets the onnxruntime binding's archive (about 840 MB), which programs link there; sherpa-onnx's own Windows download is 17 MB.
 
 ```sh
 jaic tools/fetch.jai -exe .build/fetch && .build/fetch      # download the prebuilt archive
