@@ -84,9 +84,9 @@ Each of these has a limit you should know about:
 ## Status
 
 <!-- CI-STATUS -->
-Every binding's tests and examples, the integration test, the demo and a compiler-free consumer check run on GitHub Actions on all five platforms: `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. Workflow badges are on the Actions tab.
+Last confirmed on trunk at `45fb9a5` (2026-12-06): all 19 workflows passed on all five platforms, `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. That covers the tests and examples of all 17 bindings (blake3, sqlite, ffmpeg, sherpa-onnx, llvm-faust, faust, soloud, chromaprint, soxr, ebur128, zstd, box2d, tree-sitter, sodium, taglib, git2, onnxruntime), the integration test with every binding in one program, the demo, a compiler-free consumer check, git2's HTTPS clone, and onnxruntime beside sherpa-onnx in one program. The staffpad-timestretch port's workflow runs only when its folder changes; it last passed on all five platforms at `d5051a2`. Workflow badges are on the Actions tab.
 
-CI has limits. sherpa-onnx's inference tests need downloaded models, so they've only run on Linux. The linux-arm64 jobs on Ubuntu 22.04 run a Jacket patched to start on older glibc, because the released arm64 compiler requires glibc 2.39; the consumer check runs an unpatched one on 24.04.
+CI has limits. sherpa-onnx's inference tests need downloaded models, so they've only run on Linux, and they skip in CI. chromaprint's comparison with upstream's own recording needs upstream's test data, so it skips in CI too. The linux-arm64 jobs on Ubuntu 22.04 run a Jacket patched to start on older glibc, because the released arm64 compiler requires glibc 2.39; the consumer check runs an unpatched one on 24.04.
 <!-- /CI-STATUS -->
 
 ## Layout
