@@ -1,0 +1,2099 @@
+typedef int8 size 1
+typedef uint8 size 1
+typedef uchar size 1
+typedef int16 size 2
+typedef uint16 size 2
+typedef int32 size 4
+typedef uint32 size 4
+typedef int64 size 8
+typedef uint64 size 8
+typedef TSize size 8
+typedef tresult size 4
+typedef TPtrInt size 8
+typedef TBool size 1
+typedef char8 size 1
+typedef char16 size 2
+typedef tchar size 2
+typedef CStringA size 8
+typedef CStringW size 8
+typedef CString size 8
+typedef FIDString size 8
+typedef UCoord size 4
+typedef LARGE_INT size 8
+typedef TUID size 16
+typedef Linux_TimerInterval size 8
+typedef Linux_FileDescriptor size 4
+typedef TChar size 2
+typedef String128 size 256
+typedef CString size 8
+typedef MediaType size 4
+typedef BusDirection size 4
+typedef BusType size 4
+typedef IoMode size 4
+typedef UnitID size 4
+typedef ParamValue size 8
+typedef ParamID size 4
+typedef ProgramListID size 4
+typedef CtrlNumber size 2
+typedef TQuarterNotes size 8
+typedef TSamples size 8
+typedef ColorSpec size 4
+typedef Sample32 size 4
+typedef Sample64 size 8
+typedef SampleRate size 8
+typedef SpeakerArrangement size 8
+typedef Speaker size 8
+typedef NoteExpressionTypeID size 4
+typedef NoteExpressionValue size 8
+typedef KeyswitchTypeID size 4
+typedef PhysicalUITypeID size 4
+typedef KnobMode size 4
+typedef ChannelContext_ColorSpec size 4
+typedef ChannelContext_ColorComponent size 1
+typedef PrefetchableSupport size 4
+typedef DataExchangeQueueID size 4
+typedef DataExchangeBlockID size 4
+typedef DataExchangeUserContextID size 4
+typedef MidiGroup size 1
+typedef MidiChannel size 1
+typedef BusIndex size 4
+const kNoInterface 02400080
+const kResultOk 00000000
+const kResultTrue 00000000
+const kResultFalse 01000000
+const kInvalidArgument 57000780
+const kNotImplemented 01400080
+const kInternalError 05400080
+const kNotInitialized ffff0080
+const kOutOfMemory 0e000780
+typedef IPlugViewContentScaleSupport_ScaleFactor size 4
+typedef IAttributeList_AttrID size 8
+typedef IProgress_ID size 8
+typedef IContextMenu_Item size 264
+enum IBStream_IStreamSeekMode.kIBSeekSet 00000000
+enum IBStream_IStreamSeekMode.kIBSeekCur 01000000
+enum IBStream_IStreamSeekMode.kIBSeekEnd 02000000
+enum NoteExpressionTypeIDs.kVolumeTypeID 00000000
+enum NoteExpressionTypeIDs.kPanTypeID 01000000
+enum NoteExpressionTypeIDs.kTuningTypeID 02000000
+enum NoteExpressionTypeIDs.kVibratoTypeID 03000000
+enum NoteExpressionTypeIDs.kExpressionTypeID 04000000
+enum NoteExpressionTypeIDs.kBrightnessTypeID 05000000
+enum NoteExpressionTypeIDs.kTextTypeID 06000000
+enum NoteExpressionTypeIDs.kPhonemeTypeID 07000000
+enum NoteExpressionTypeIDs.kCustomStart a0860100
+enum NoteExpressionTypeIDs.kCustomEnd 400d0300
+enum NoteExpressionTypeIDs.kMidi2AssignablePerNoteControllerStart 28110300
+enum NoteExpressionTypeIDs.kMidi2AssignablePerNoteControllerEnd 27120300
+enum NoteExpressionTypeIDs.kMidi2RegisteredPerNoteControllerStart 10150300
+enum NoteExpressionTypeIDs.kMidi2RegisteredPerNoteControllerPlayingPosition 1c150300
+enum NoteExpressionTypeIDs.kMidi2RegisteredPerNoteControllerEnd 0f160300
+enum NoteExpressionTypeIDs.kMidi2NoteOnAttributeStart f8180300
+enum NoteExpressionTypeIDs.kMidi2NoteOnOrchestralArticulationStart 08190300
+enum NoteExpressionTypeIDs.kMidi2NoteOnOrchestralArticulationEnd 17190300
+enum NoteExpressionTypeIDs.kMidi2NoteOnAttributeEnd f7190300
+enum NoteExpressionTypeIDs.kMidi2NoteOffAttributeStart e01c0300
+enum NoteExpressionTypeIDs.kMidi2NoteOffOrchestralArticulation f01c0300
+enum NoteExpressionTypeIDs.kMidi2NoteOffAttributeEnd df1d0300
+enum NoteExpressionTypeIDs.kInvalidTypeID ffffffff
+enum NoteExpressionTypeInfo_NoteExpressionTypeFlags.kIsBipolar 01000000
+enum NoteExpressionTypeInfo_NoteExpressionTypeFlags.kIsOneShot 02000000
+enum NoteExpressionTypeInfo_NoteExpressionTypeFlags.kIsAbsolute 04000000
+enum NoteExpressionTypeInfo_NoteExpressionTypeFlags.kAssociatedParameterIDValid 08000000
+enum KeyswitchTypeIDs.kNoteOnKeyswitchTypeID 00000000
+enum KeyswitchTypeIDs.kOnTheFlyKeyswitchTypeID 01000000
+enum KeyswitchTypeIDs.kOnReleaseKeyswitchTypeID 02000000
+enum KeyswitchTypeIDs.kKeyRangeTypeID 03000000
+enum PhysicalUITypeIDs.kPUIXMovement 00000000
+enum PhysicalUITypeIDs.kPUIYMovement 01000000
+enum PhysicalUITypeIDs.kPUIPressure 02000000
+enum PhysicalUITypeIDs.kPUITypeCount 03000000
+enum PhysicalUITypeIDs.kInvalidPUITypeID ffffffff
+enum PFactoryInfo_FactoryFlags.kNoFlags 00000000
+enum PFactoryInfo_FactoryFlags.kClassesDiscardable 01000000
+enum PFactoryInfo_FactoryFlags.kLicenseCheck 02000000
+enum PFactoryInfo_FactoryFlags.kComponentNonDiscardable 08000000
+enum PFactoryInfo_FactoryFlags.kUnicode 10000000
+enum PClassInfo_ClassCardinality.kManyInstances ffffff7f
+enum MediaTypes.kAudio 00000000
+enum MediaTypes.kEvent 01000000
+enum MediaTypes.kNumMediaTypes 02000000
+enum BusDirections.kInput 00000000
+enum BusDirections.kOutput 01000000
+enum BusTypes.kMain 00000000
+enum BusTypes.kAux 01000000
+enum BusInfo_BusFlags.kDefaultActive 01000000
+enum BusInfo_BusFlags.kIsControlVoltage 02000000
+enum IoModes.kSimple 00000000
+enum IoModes.kAdvanced 01000000
+enum IoModes.kOfflineProcessing 02000000
+enum ParameterInfo_ParameterFlags.kNoFlags 00000000
+enum ParameterInfo_ParameterFlags.kCanAutomate 01000000
+enum ParameterInfo_ParameterFlags.kIsReadOnly 02000000
+enum ParameterInfo_ParameterFlags.kIsWrapAround 04000000
+enum ParameterInfo_ParameterFlags.kIsList 08000000
+enum ParameterInfo_ParameterFlags.kIsHidden 10000000
+enum ParameterInfo_ParameterFlags.kIsProgramChange 00800000
+enum ParameterInfo_ParameterFlags.kIsBypass 00000100
+enum RestartFlags.kReloadComponent 01000000
+enum RestartFlags.kIoChanged 02000000
+enum RestartFlags.kParamValuesChanged 04000000
+enum RestartFlags.kLatencyChanged 08000000
+enum RestartFlags.kParamTitlesChanged 10000000
+enum RestartFlags.kMidiCCAssignmentChanged 20000000
+enum RestartFlags.kNoteExpressionChanged 40000000
+enum RestartFlags.kIoTitlesChanged 80000000
+enum RestartFlags.kPrefetchableSupportChanged 00010000
+enum RestartFlags.kRoutingInfoChanged 00020000
+enum RestartFlags.kKeyswitchChanged 00040000
+enum RestartFlags.kParamIDMappingChanged 00080000
+enum IProgress_ProgressType.AsyncStateRestoration 00000000
+enum IProgress_ProgressType.UIBackgroundTask 01000000
+enum KnobModes.kCircularMode 00000000
+enum KnobModes.kRelativCircularMode 01000000
+enum KnobModes.kLinearMode 02000000
+enum FrameRate_FrameRateFlags.kPullDownRate 01000000
+enum FrameRate_FrameRateFlags.kDropRate 02000000
+enum Chord_Masks.kChordMask ff0f0000
+enum Chord_Masks.kReservedMask 00f00000
+enum ProcessContext_StatesAndFlags.kPlaying 02000000
+enum ProcessContext_StatesAndFlags.kCycleActive 04000000
+enum ProcessContext_StatesAndFlags.kRecording 08000000
+enum ProcessContext_StatesAndFlags.kSystemTimeValid 00010000
+enum ProcessContext_StatesAndFlags.kContTimeValid 00000200
+enum ProcessContext_StatesAndFlags.kProjectTimeMusicValid 00020000
+enum ProcessContext_StatesAndFlags.kBarPositionValid 00080000
+enum ProcessContext_StatesAndFlags.kCycleValid 00100000
+enum ProcessContext_StatesAndFlags.kTempoValid 00040000
+enum ProcessContext_StatesAndFlags.kTimeSigValid 00200000
+enum ProcessContext_StatesAndFlags.kChordValid 00000400
+enum ProcessContext_StatesAndFlags.kSmpteValid 00400000
+enum ProcessContext_StatesAndFlags.kClockValid 00800000
+enum NoteIDUserRange.kNoteIDUserRangeLowerBound f0d8ffff
+enum NoteIDUserRange.kNoteIDUserRangeUpperBound 18fcffff
+enum DataEvent_DataTypes.kMidiSysEx 00000000
+enum Event_EventFlags.kIsLive 01000000
+enum Event_EventFlags.kUserReserved1 00400000
+enum Event_EventFlags.kUserReserved2 00800000
+enum Event_EventTypes.kNoteOnEvent 00000000
+enum Event_EventTypes.kNoteOffEvent 01000000
+enum Event_EventTypes.kDataEvent 02000000
+enum Event_EventTypes.kPolyPressureEvent 03000000
+enum Event_EventTypes.kNoteExpressionValueEvent 04000000
+enum Event_EventTypes.kNoteExpressionTextEvent 05000000
+enum Event_EventTypes.kChordEvent 06000000
+enum Event_EventTypes.kScaleEvent 07000000
+enum Event_EventTypes.kNoteExpressionIntValueEvent 08000000
+enum Event_EventTypes.kLegacyMIDICCOutEvent ffff0000
+enum IContextMenuItem_Flags.kIsSeparator 01000000
+enum IContextMenuItem_Flags.kIsDisabled 02000000
+enum IContextMenuItem_Flags.kIsChecked 04000000
+enum IContextMenuItem_Flags.kIsGroupStart 0a000000
+enum IContextMenuItem_Flags.kIsGroupEnd 11000000
+enum ControllerNumbers.kCtrlBankSelectMSB 00000000
+enum ControllerNumbers.kCtrlModWheel 01000000
+enum ControllerNumbers.kCtrlBreath 02000000
+enum ControllerNumbers.kCtrlFoot 04000000
+enum ControllerNumbers.kCtrlPortaTime 05000000
+enum ControllerNumbers.kCtrlDataEntryMSB 06000000
+enum ControllerNumbers.kCtrlVolume 07000000
+enum ControllerNumbers.kCtrlBalance 08000000
+enum ControllerNumbers.kCtrlPan 0a000000
+enum ControllerNumbers.kCtrlExpression 0b000000
+enum ControllerNumbers.kCtrlEffect1 0c000000
+enum ControllerNumbers.kCtrlEffect2 0d000000
+enum ControllerNumbers.kCtrlGPC1 10000000
+enum ControllerNumbers.kCtrlGPC2 11000000
+enum ControllerNumbers.kCtrlGPC3 12000000
+enum ControllerNumbers.kCtrlGPC4 13000000
+enum ControllerNumbers.kCtrlBankSelectLSB 20000000
+enum ControllerNumbers.kCtrlDataEntryLSB 26000000
+enum ControllerNumbers.kCtrlSustainOnOff 40000000
+enum ControllerNumbers.kCtrlPortaOnOff 41000000
+enum ControllerNumbers.kCtrlSustenutoOnOff 42000000
+enum ControllerNumbers.kCtrlSoftPedalOnOff 43000000
+enum ControllerNumbers.kCtrlLegatoFootSwOnOff 44000000
+enum ControllerNumbers.kCtrlHold2OnOff 45000000
+enum ControllerNumbers.kCtrlSoundVariation 46000000
+enum ControllerNumbers.kCtrlFilterCutoff 47000000
+enum ControllerNumbers.kCtrlReleaseTime 48000000
+enum ControllerNumbers.kCtrlAttackTime 49000000
+enum ControllerNumbers.kCtrlFilterResonance 4a000000
+enum ControllerNumbers.kCtrlDecayTime 4b000000
+enum ControllerNumbers.kCtrlVibratoRate 4c000000
+enum ControllerNumbers.kCtrlVibratoDepth 4d000000
+enum ControllerNumbers.kCtrlVibratoDelay 4e000000
+enum ControllerNumbers.kCtrlSoundCtrler10 4f000000
+enum ControllerNumbers.kCtrlGPC5 50000000
+enum ControllerNumbers.kCtrlGPC6 51000000
+enum ControllerNumbers.kCtrlGPC7 52000000
+enum ControllerNumbers.kCtrlGPC8 53000000
+enum ControllerNumbers.kCtrlPortaControl 54000000
+enum ControllerNumbers.kCtrlEff1Depth 5b000000
+enum ControllerNumbers.kCtrlEff2Depth 5c000000
+enum ControllerNumbers.kCtrlEff3Depth 5d000000
+enum ControllerNumbers.kCtrlEff4Depth 5e000000
+enum ControllerNumbers.kCtrlEff5Depth 5f000000
+enum ControllerNumbers.kCtrlDataIncrement 60000000
+enum ControllerNumbers.kCtrlDataDecrement 61000000
+enum ControllerNumbers.kCtrlNRPNSelectLSB 62000000
+enum ControllerNumbers.kCtrlNRPNSelectMSB 63000000
+enum ControllerNumbers.kCtrlRPNSelectLSB 64000000
+enum ControllerNumbers.kCtrlRPNSelectMSB 65000000
+enum ControllerNumbers.kCtrlAllSoundsOff 78000000
+enum ControllerNumbers.kCtrlResetAllCtrlers 79000000
+enum ControllerNumbers.kCtrlLocalCtrlOnOff 7a000000
+enum ControllerNumbers.kCtrlAllNotesOff 7b000000
+enum ControllerNumbers.kCtrlOmniModeOff 7c000000
+enum ControllerNumbers.kCtrlOmniModeOn 7d000000
+enum ControllerNumbers.kCtrlPolyModeOnOff 7e000000
+enum ControllerNumbers.kCtrlPolyModeOn 7f000000
+enum ControllerNumbers.kAfterTouch 80000000
+enum ControllerNumbers.kPitchBend 81000000
+enum ControllerNumbers.kCountCtrlNumber 82000000
+enum ControllerNumbers.kCtrlProgramChange 82000000
+enum ControllerNumbers.kCtrlPolyPressure 83000000
+enum ControllerNumbers.kCtrlQuarterFrame 84000000
+enum ControllerNumbers.kSystemSongSelect 85000000
+enum ControllerNumbers.kSystemSongPointer 86000000
+enum ControllerNumbers.kSystemCableSelect 87000000
+enum ControllerNumbers.kSystemTuneRequest 88000000
+enum ControllerNumbers.kSystemMidiClockStart 89000000
+enum ControllerNumbers.kSystemMidiClockContinue 8a000000
+enum ControllerNumbers.kSystemMidiClockStop 8b000000
+enum ControllerNumbers.kSystemActiveSensing 8c000000
+enum ChannelContext_ChannelPluginLocation.kPreVolumeFader 00000000
+enum ChannelContext_ChannelPluginLocation.kPostVolumeFader 01000000
+enum ChannelContext_ChannelPluginLocation.kUsedAsPanner 02000000
+enum ePrefetchableSupport.kIsNeverPrefetchable 00000000
+enum ePrefetchableSupport.kIsYetPrefetchable 01000000
+enum ePrefetchableSupport.kIsNotYetPrefetchable 02000000
+enum ePrefetchableSupport.kNumPrefetchableSupport 03000000
+enum IAutomationState_AutomationStates.kNoAutomation 00000000
+enum IAutomationState_AutomationStates.kReadState 01000000
+enum IAutomationState_AutomationStates.kWriteState 02000000
+enum IAutomationState_AutomationStates.kReadWriteState 03000000
+enum ComponentFlags.kDistributable 01000000
+enum ComponentFlags.kSimpleModeSupported 02000000
+enum SymbolicSampleSizes.kSample32 00000000
+enum SymbolicSampleSizes.kSample64 01000000
+enum ProcessModes.kRealtime 00000000
+enum ProcessModes.kPrefetch 01000000
+enum ProcessModes.kOffline 02000000
+enum IProcessContextRequirements_Flags.kNeedSystemTime 01000000
+enum IProcessContextRequirements_Flags.kNeedContinousTimeSamples 02000000
+enum IProcessContextRequirements_Flags.kNeedProjectTimeMusic 04000000
+enum IProcessContextRequirements_Flags.kNeedBarPositionMusic 08000000
+enum IProcessContextRequirements_Flags.kNeedCycleMusic 10000000
+enum IProcessContextRequirements_Flags.kNeedSamplesToNextClock 20000000
+enum IProcessContextRequirements_Flags.kNeedTempo 40000000
+enum IProcessContextRequirements_Flags.kNeedTimeSignature 80000000
+enum IProcessContextRequirements_Flags.kNeedChord 00010000
+enum IProcessContextRequirements_Flags.kNeedFrameRate 00020000
+enum IProcessContextRequirements_Flags.kNeedTransportState 00040000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kCoreSoundSustainAndStrikes 00000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kStaccatosAndShorts 01000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kSameNoteTrillsRepeats 02000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kIntervallicTrills 03000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kAdditionalColors 04000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kPitchAndDynamicGestures 05000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kScalesRunsAndArpeggios 06000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kEffectsAndNoises 07000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kReserved1 08000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kReserved2 09000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kCustomNoteOn1 0a000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kCustomNoteOn2 0b000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kCustomNoteOn3 0c000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kCustomNoteOn4 0d000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kCustomNoteOn5 0e000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kCustomNoteOn6 0f000000
+enum NoteOnOrchestralArticulation_IInfo_Classification.kReserved3 10000000
+enum TransportPositionType.Samples 00000000
+enum TransportPositionType.QuarterNotes 01000000
+enum ITransportControl_Action.Locate 00000000
+enum ITransportControl_Action.PlaybackStart 01000000
+enum ITransportControl_Action.PlaybackStop 02000000
+enum ITransportControl_Action.LocateAndPlaybackStart 03000000
+enum ITransportControl_Action.PlaybackStopAndLocate 04000000
+enum ITransportControl_Action.RecordOnPlaybackStart 05000000
+enum ITransportControl_Action.LocateAndRecordOnPlaybackStart 06000000
+enum ITransportControl_Action.RecordOff 07000000
+enum ITransportControl_Action.RecordOffPlaybackStop 08000000
+enum ITransportControl_Action.RecordOffPlaybackStopAndLocate 09000000
+enum ITransportControl_Action.SetCycleStart 0a000000
+enum ITransportControl_Action.SetCycleEnd 0b000000
+enum ITransportControl_Action.CycleOn 0c000000
+enum ITransportControl_Action.CycleOff 0d000000
+const kMaxInt32 ffffff7f
+const kMinInt32 00000080
+const kMaxLong ffffff7f
+const kMinLong 00000080
+const kMaxInt32u ffffffff
+const kMaxInt64 ffffffffffffff7f
+const kMinInt64 0000000000000080
+const kMaxInt64u ffffffffffffffff
+string kPlatformStringWin WIN
+string kPlatformStringMac MAC
+string kPlatformStringIOS IOS
+string kPlatformStringLinux Linux
+const kMaxCoord ffffff7f
+const kMinCoord 01000080
+string kPlatformTypeHWND HWND
+string kPlatformTypeHIView HIView
+string kPlatformTypeNSView NSView
+string kPlatformTypeUIView UIView
+string kPlatformTypeX11EmbedWindowID X11EmbedWindowID
+string kPlatformTypeWaylandSurfaceID WaylandSurfaceID
+const kPrintfBufferSize 00100000
+const kNoParamId ffffffff
+const kMinParamId 00000000
+const kMaxParamId ffffff7f
+const kStepCountContinuous 00000000
+const kStepCountToggle 01000000
+string SDKVersionString VST 3.8.1
+const SDKVersionMajor 03000000
+const SDKVersionMinor 08000000
+const SDKVersionSub 01000000
+const SDKVersion 01080300
+const SDKVersion_3_8_0 00080300
+const SDKVersion_3_7_14 0e070300
+const SDKVersion_3_7_13 0d070300
+const SDKVersion_3_7_12 0c070300
+const SDKVersion_3_7_11 0b070300
+const SDKVersion_3_7_10 0a070300
+const SDKVersion_3_7_9 09070300
+const SDKVersion_3_7_8 08070300
+const SDKVersion_3_7_7 07070300
+const SDKVersion_3_7_6 06070300
+const SDKVersion_3_7_5 05070300
+const SDKVersion_3_7_4 04070300
+const SDKVersion_3_7_3 03070300
+const SDKVersion_3_7_2 02070300
+const SDKVersion_3_7_1 01070300
+const SDKVersion_3_7_0 00070300
+const SDKVersion_3_6_14 0e060300
+const SDKVersion_3_6_13 0d060300
+const SDKVersion_3_6_12 0c060300
+const SDKVersion_3_6_11 0b060300
+const SDKVersion_3_6_10 0a060300
+const SDKVersion_3_6_9 09060300
+const SDKVersion_3_6_8 08060300
+const SDKVersion_3_6_7 07060300
+const SDKVersion_3_6_6 06060300
+const SDKVersion_3_6_5 05060300
+const SDKVersion_3_6_0 00060300
+const SDKVersion_3_5_0 00050300
+const SDKVersion_3_1_0 00010300
+const SDKVersion_3_0_0 00000300
+const kDefaultFactoryFlags 10000000
+string PresetAttributes_kPlugInName PlugInName
+string PresetAttributes_kPlugInCategory PlugInCategory
+string PresetAttributes_kInstrument MusicalInstrument
+string PresetAttributes_kStyle MusicalStyle
+string PresetAttributes_kCharacter MusicalCharacter
+string PresetAttributes_kStateType StateType
+string PresetAttributes_kFilePathStringType FilePathString
+string PresetAttributes_kName Name
+string PresetAttributes_kFileName FileName
+string StateType_kProject Project
+string StateType_kDefault Default
+string StateType_kTrackPreset TrackPreset
+string MusicalInstrument_kAccordion Accordion
+string MusicalInstrument_kAccordionAccordion Accordion|Accordion
+string MusicalInstrument_kAccordionHarmonica Accordion|Harmonica
+string MusicalInstrument_kAccordionOther Accordion|Other
+string MusicalInstrument_kBass Bass
+string MusicalInstrument_kBassABass Bass|A. Bass
+string MusicalInstrument_kBassEBass Bass|E. Bass
+string MusicalInstrument_kBassSynthBass Bass|Synth Bass
+string MusicalInstrument_kBassOther Bass|Other
+string MusicalInstrument_kBrass Brass
+string MusicalInstrument_kBrassFrenchHorn Brass|French Horn
+string MusicalInstrument_kBrassTrumpet Brass|Trumpet
+string MusicalInstrument_kBrassTrombone Brass|Trombone
+string MusicalInstrument_kBrassTuba Brass|Tuba
+string MusicalInstrument_kBrassSection Brass|Section
+string MusicalInstrument_kBrassSynth Brass|Synth
+string MusicalInstrument_kBrassOther Brass|Other
+string MusicalInstrument_kChromaticPerc Chromatic Perc
+string MusicalInstrument_kChromaticPercBell Chromatic Perc|Bell
+string MusicalInstrument_kChromaticPercMallett Chromatic Perc|Mallett
+string MusicalInstrument_kChromaticPercWood Chromatic Perc|Wood
+string MusicalInstrument_kChromaticPercPercussion Chromatic Perc|Percussion
+string MusicalInstrument_kChromaticPercTimpani Chromatic Perc|Timpani
+string MusicalInstrument_kChromaticPercOther Chromatic Perc|Other
+string MusicalInstrument_kDrumPerc Drum&Perc
+string MusicalInstrument_kDrumPercDrumsetGM Drum&Perc|Drumset GM
+string MusicalInstrument_kDrumPercDrumset Drum&Perc|Drumset
+string MusicalInstrument_kDrumPercDrumMenues Drum&Perc|Drum Menues
+string MusicalInstrument_kDrumPercBeats Drum&Perc|Beats
+string MusicalInstrument_kDrumPercPercussion Drum&Perc|Percussion
+string MusicalInstrument_kDrumPercKickDrum Drum&Perc|Kick Drum
+string MusicalInstrument_kDrumPercSnareDrum Drum&Perc|Snare Drum
+string MusicalInstrument_kDrumPercToms Drum&Perc|Toms
+string MusicalInstrument_kDrumPercHiHats Drum&Perc|HiHats
+string MusicalInstrument_kDrumPercCymbals Drum&Perc|Cymbals
+string MusicalInstrument_kDrumPercOther Drum&Perc|Other
+string MusicalInstrument_kEthnic Ethnic
+string MusicalInstrument_kEthnicAsian Ethnic|Asian
+string MusicalInstrument_kEthnicAfrican Ethnic|African
+string MusicalInstrument_kEthnicEuropean Ethnic|European
+string MusicalInstrument_kEthnicLatin Ethnic|Latin
+string MusicalInstrument_kEthnicAmerican Ethnic|American
+string MusicalInstrument_kEthnicAlien Ethnic|Alien
+string MusicalInstrument_kEthnicOther Ethnic|Other
+string MusicalInstrument_kGuitar Guitar/Plucked
+string MusicalInstrument_kGuitarAGuitar Guitar/Plucked|A. Guitar
+string MusicalInstrument_kGuitarEGuitar Guitar/Plucked|E. Guitar
+string MusicalInstrument_kGuitarHarp Guitar/Plucked|Harp
+string MusicalInstrument_kGuitarEthnic Guitar/Plucked|Ethnic
+string MusicalInstrument_kGuitarOther Guitar/Plucked|Other
+string MusicalInstrument_kKeyboard Keyboard
+string MusicalInstrument_kKeyboardClavi Keyboard|Clavi
+string MusicalInstrument_kKeyboardEPiano Keyboard|E. Piano
+string MusicalInstrument_kKeyboardHarpsichord Keyboard|Harpsichord
+string MusicalInstrument_kKeyboardOther Keyboard|Other
+string MusicalInstrument_kMusicalFX Musical FX
+string MusicalInstrument_kMusicalFXHitsStabs Musical FX|Hits&Stabs
+string MusicalInstrument_kMusicalFXMotion Musical FX|Motion
+string MusicalInstrument_kMusicalFXSweeps Musical FX|Sweeps
+string MusicalInstrument_kMusicalFXBeepsBlips Musical FX|Beeps&Blips
+string MusicalInstrument_kMusicalFXScratches Musical FX|Scratches
+string MusicalInstrument_kMusicalFXOther Musical FX|Other
+string MusicalInstrument_kOrgan Organ
+string MusicalInstrument_kOrganElectric Organ|Electric
+string MusicalInstrument_kOrganPipe Organ|Pipe
+string MusicalInstrument_kOrganOther Organ|Other
+string MusicalInstrument_kPiano Piano
+string MusicalInstrument_kPianoAPiano Piano|A. Piano
+string MusicalInstrument_kPianoEGrand Piano|E. Grand
+string MusicalInstrument_kPianoOther Piano|Other
+string MusicalInstrument_kSoundFX Sound FX
+string MusicalInstrument_kSoundFXNature Sound FX|Nature
+string MusicalInstrument_kSoundFXMechanical Sound FX|Mechanical
+string MusicalInstrument_kSoundFXSynthetic Sound FX|Synthetic
+string MusicalInstrument_kSoundFXOther Sound FX|Other
+string MusicalInstrument_kStrings Strings
+string MusicalInstrument_kStringsViolin Strings|Violin
+string MusicalInstrument_kStringsViola Strings|Viola
+string MusicalInstrument_kStringsCello Strings|Cello
+string MusicalInstrument_kStringsBass Strings|Bass
+string MusicalInstrument_kStringsSection Strings|Section
+string MusicalInstrument_kStringsSynth Strings|Synth
+string MusicalInstrument_kStringsOther Strings|Other
+string MusicalInstrument_kSynthLead Synth Lead
+string MusicalInstrument_kSynthLeadAnalog Synth Lead|Analog
+string MusicalInstrument_kSynthLeadDigital Synth Lead|Digital
+string MusicalInstrument_kSynthLeadArpeggio Synth Lead|Arpeggio
+string MusicalInstrument_kSynthLeadOther Synth Lead|Other
+string MusicalInstrument_kSynthPad Synth Pad
+string MusicalInstrument_kSynthPadSynthChoir Synth Pad|Synth Choir
+string MusicalInstrument_kSynthPadAnalog Synth Pad|Analog
+string MusicalInstrument_kSynthPadDigital Synth Pad|Digital
+string MusicalInstrument_kSynthPadMotion Synth Pad|Motion
+string MusicalInstrument_kSynthPadOther Synth Pad|Other
+string MusicalInstrument_kSynthComp Synth Comp
+string MusicalInstrument_kSynthCompAnalog Synth Comp|Analog
+string MusicalInstrument_kSynthCompDigital Synth Comp|Digital
+string MusicalInstrument_kSynthCompOther Synth Comp|Other
+string MusicalInstrument_kVocal Vocal
+string MusicalInstrument_kVocalLeadVocal Vocal|Lead Vocal
+string MusicalInstrument_kVocalAdlibs Vocal|Adlibs
+string MusicalInstrument_kVocalChoir Vocal|Choir
+string MusicalInstrument_kVocalSolo Vocal|Solo
+string MusicalInstrument_kVocalFX Vocal|FX
+string MusicalInstrument_kVocalSpoken Vocal|Spoken
+string MusicalInstrument_kVocalOther Vocal|Other
+string MusicalInstrument_kWoodwinds Woodwinds
+string MusicalInstrument_kWoodwindsEthnic Woodwinds|Ethnic
+string MusicalInstrument_kWoodwindsFlute Woodwinds|Flute
+string MusicalInstrument_kWoodwindsOboe Woodwinds|Oboe
+string MusicalInstrument_kWoodwindsEnglHorn Woodwinds|Engl. Horn
+string MusicalInstrument_kWoodwindsClarinet Woodwinds|Clarinet
+string MusicalInstrument_kWoodwindsSaxophone Woodwinds|Saxophone
+string MusicalInstrument_kWoodwindsBassoon Woodwinds|Bassoon
+string MusicalInstrument_kWoodwindsOther Woodwinds|Other
+string MusicalStyle_kAlternativeIndie Alternative/Indie
+string MusicalStyle_kAlternativeIndieGothRock Alternative/Indie|Goth Rock
+string MusicalStyle_kAlternativeIndieGrunge Alternative/Indie|Grunge
+string MusicalStyle_kAlternativeIndieNewWave Alternative/Indie|New Wave
+string MusicalStyle_kAlternativeIndiePunk Alternative/Indie|Punk
+string MusicalStyle_kAlternativeIndieCollegeRock Alternative/Indie|College Rock
+string MusicalStyle_kAlternativeIndieDarkWave Alternative/Indie|Dark Wave
+string MusicalStyle_kAlternativeIndieHardcore Alternative/Indie|Hardcore
+string MusicalStyle_kAmbientChillOut Ambient/ChillOut
+string MusicalStyle_kAmbientChillOutNewAgeMeditation Ambient/ChillOut|New Age/Meditation
+string MusicalStyle_kAmbientChillOutDarkAmbient Ambient/ChillOut|Dark Ambient
+string MusicalStyle_kAmbientChillOutDowntempo Ambient/ChillOut|Downtempo
+string MusicalStyle_kAmbientChillOutLounge Ambient/ChillOut|Lounge
+string MusicalStyle_kBlues Blues
+string MusicalStyle_kBluesAcousticBlues Blues|Acoustic Blues
+string MusicalStyle_kBluesCountryBlues Blues|Country Blues
+string MusicalStyle_kBluesElectricBlues Blues|Electric Blues
+string MusicalStyle_kBluesChicagoBlues Blues|Chicago Blues
+string MusicalStyle_kClassical Classical
+string MusicalStyle_kClassicalBaroque Classical|Baroque
+string MusicalStyle_kClassicalChamberMusic Classical|Chamber Music
+string MusicalStyle_kClassicalMedieval Classical|Medieval
+string MusicalStyle_kClassicalModernComposition Classical|Modern Composition
+string MusicalStyle_kClassicalOpera Classical|Opera
+string MusicalStyle_kClassicalGregorian Classical|Gregorian
+string MusicalStyle_kClassicalRenaissance Classical|Renaissance
+string MusicalStyle_kClassicalClassic Classical|Classic
+string MusicalStyle_kClassicalRomantic Classical|Romantic
+string MusicalStyle_kClassicalSoundtrack Classical|Soundtrack
+string MusicalStyle_kCountry Country
+string MusicalStyle_kCountryCountryWestern Country|Country/Western
+string MusicalStyle_kCountryHonkyTonk Country|Honky Tonk
+string MusicalStyle_kCountryUrbanCowboy Country|Urban Cowboy
+string MusicalStyle_kCountryBluegrass Country|Bluegrass
+string MusicalStyle_kCountryAmericana Country|Americana
+string MusicalStyle_kCountrySquaredance Country|Squaredance
+string MusicalStyle_kCountryNorthAmericanFolk Country|North American Folk
+string MusicalStyle_kElectronicaDance Electronica/Dance
+string MusicalStyle_kElectronicaDanceMinimal Electronica/Dance|Minimal
+string MusicalStyle_kElectronicaDanceClassicHouse Electronica/Dance|Classic House
+string MusicalStyle_kElectronicaDanceElektroHouse Electronica/Dance|Elektro House
+string MusicalStyle_kElectronicaDanceFunkyHouse Electronica/Dance|Funky House
+string MusicalStyle_kElectronicaDanceIndustrial Electronica/Dance|Industrial
+string MusicalStyle_kElectronicaDanceElectronicBodyMusic Electronica/Dance|Electronic Body Music
+string MusicalStyle_kElectronicaDanceTripHop Electronica/Dance|Trip Hop
+string MusicalStyle_kElectronicaDanceTechno Electronica/Dance|Techno
+string MusicalStyle_kElectronicaDanceDrumNBassJungle Electronica/Dance|Drum'n'Bass/Jungle
+string MusicalStyle_kElectronicaDanceElektro Electronica/Dance|Elektro
+string MusicalStyle_kElectronicaDanceTrance Electronica/Dance|Trance
+string MusicalStyle_kElectronicaDanceDub Electronica/Dance|Dub
+string MusicalStyle_kElectronicaDanceBigBeats Electronica/Dance|Big Beats
+string MusicalStyle_kExperimental Experimental
+string MusicalStyle_kExperimentalNewMusic Experimental|New Music
+string MusicalStyle_kExperimentalFreeImprovisation Experimental|Free Improvisation
+string MusicalStyle_kExperimentalElectronicArtMusic Experimental|Electronic Art Music
+string MusicalStyle_kExperimentalNoise Experimental|Noise
+string MusicalStyle_kJazz Jazz
+string MusicalStyle_kJazzNewOrleansJazz Jazz|New Orleans Jazz
+string MusicalStyle_kJazzTraditionalJazz Jazz|Traditional Jazz
+string MusicalStyle_kJazzOldtimeJazzDixiland Jazz|Oldtime Jazz/Dixiland
+string MusicalStyle_kJazzFusion Jazz|Fusion
+string MusicalStyle_kJazzAvantgarde Jazz|Avantgarde
+string MusicalStyle_kJazzLatinJazz Jazz|Latin Jazz
+string MusicalStyle_kJazzFreeJazz Jazz|Free Jazz
+string MusicalStyle_kJazzRagtime Jazz|Ragtime
+string MusicalStyle_kPop Pop
+string MusicalStyle_kPopBritpop Pop|Britpop
+string MusicalStyle_kPopRock Pop|Pop/Rock
+string MusicalStyle_kPopTeenPop Pop|Teen Pop
+string MusicalStyle_kPopChartDance Pop|Chart Dance
+string MusicalStyle_kPop80sPop Pop|80's Pop
+string MusicalStyle_kPopDancehall Pop|Dancehall
+string MusicalStyle_kPopDisco Pop|Disco
+string MusicalStyle_kRockMetal Rock/Metal
+string MusicalStyle_kRockMetalBluesRock Rock/Metal|Blues Rock
+string MusicalStyle_kRockMetalClassicRock Rock/Metal|Classic Rock
+string MusicalStyle_kRockMetalHardRock Rock/Metal|Hard Rock
+string MusicalStyle_kRockMetalRockRoll Rock/Metal|Rock &amp; Roll
+string MusicalStyle_kRockMetalSingerSongwriter Rock/Metal|Singer/Songwriter
+string MusicalStyle_kRockMetalHeavyMetal Rock/Metal|Heavy Metal
+string MusicalStyle_kRockMetalDeathBlackMetal Rock/Metal|Death/Black Metal
+string MusicalStyle_kRockMetalNuMetal Rock/Metal|NuMetal
+string MusicalStyle_kRockMetalReggae Rock/Metal|Reggae
+string MusicalStyle_kRockMetalBallad Rock/Metal|Ballad
+string MusicalStyle_kRockMetalAlternativeRock Rock/Metal|Alternative Rock
+string MusicalStyle_kRockMetalRockabilly Rock/Metal|Rockabilly
+string MusicalStyle_kRockMetalThrashMetal Rock/Metal|Thrash Metal
+string MusicalStyle_kRockMetalProgressiveRock Rock/Metal|Progressive Rock
+string MusicalStyle_kUrbanHipHopRB Urban (Hip-Hop / R&B)
+string MusicalStyle_kUrbanHipHopRBClassic Urban (Hip-Hop / R&B)|Classic R&B
+string MusicalStyle_kUrbanHipHopRBModern Urban (Hip-Hop / R&B)|Modern R&B
+string MusicalStyle_kUrbanHipHopRBPop Urban (Hip-Hop / R&B)|R&B Pop
+string MusicalStyle_kUrbanHipHopRBWestCoastHipHop Urban (Hip-Hop / R&B)|WestCoast Hip-Hop
+string MusicalStyle_kUrbanHipHopRBEastCoastHipHop Urban (Hip-Hop / R&B)|EastCoast Hip-Hop
+string MusicalStyle_kUrbanHipHopRBRapHipHop Urban (Hip-Hop / R&B)|Rap/Hip Hop
+string MusicalStyle_kUrbanHipHopRBSoul Urban (Hip-Hop / R&B)|Soul
+string MusicalStyle_kUrbanHipHopRBFunk Urban (Hip-Hop / R&B)|Funk
+string MusicalStyle_kWorldEthnic World/Ethnic
+string MusicalStyle_kWorldEthnicAfrica World/Ethnic|Africa
+string MusicalStyle_kWorldEthnicAsia World/Ethnic|Asia
+string MusicalStyle_kWorldEthnicCeltic World/Ethnic|Celtic
+string MusicalStyle_kWorldEthnicEurope World/Ethnic|Europe
+string MusicalStyle_kWorldEthnicKlezmer World/Ethnic|Klezmer
+string MusicalStyle_kWorldEthnicScandinavia World/Ethnic|Scandinavia
+string MusicalStyle_kWorldEthnicEasternEurope World/Ethnic|Eastern Europe
+string MusicalStyle_kWorldEthnicIndiaOriental World/Ethnic|India/Oriental
+string MusicalStyle_kWorldEthnicNorthAmerica World/Ethnic|North America
+string MusicalStyle_kWorldEthnicSouthAmerica World/Ethnic|South America
+string MusicalStyle_kWorldEthnicAustralia World/Ethnic|Australia
+string MusicalCharacter_kMono Mono
+string MusicalCharacter_kPoly Poly
+string MusicalCharacter_kSplit Split
+string MusicalCharacter_kLayer Layer
+string MusicalCharacter_kGlide Glide
+string MusicalCharacter_kGlissando Glissando
+string MusicalCharacter_kMajor Major
+string MusicalCharacter_kMinor Minor
+string MusicalCharacter_kSingle Single
+string MusicalCharacter_kEnsemble Ensemble
+string MusicalCharacter_kAcoustic Acoustic
+string MusicalCharacter_kElectric Electric
+string MusicalCharacter_kAnalog Analog
+string MusicalCharacter_kDigital Digital
+string MusicalCharacter_kVintage Vintage
+string MusicalCharacter_kModern Modern
+string MusicalCharacter_kOld Old
+string MusicalCharacter_kNew New
+string MusicalCharacter_kClean Clean
+string MusicalCharacter_kDistorted Distorted
+string MusicalCharacter_kDry Dry
+string MusicalCharacter_kProcessed Processed
+string MusicalCharacter_kHarmonic Harmonic
+string MusicalCharacter_kDissonant Dissonant
+string MusicalCharacter_kClear Clear
+string MusicalCharacter_kNoisy Noisy
+string MusicalCharacter_kThin Thin
+string MusicalCharacter_kRich Rich
+string MusicalCharacter_kDark Dark
+string MusicalCharacter_kBright Bright
+string MusicalCharacter_kCold Cold
+string MusicalCharacter_kWarm Warm
+string MusicalCharacter_kMetallic Metallic
+string MusicalCharacter_kWooden Wooden
+string MusicalCharacter_kGlass Glass
+string MusicalCharacter_kPlastic Plastic
+string MusicalCharacter_kPercussive Percussive
+string MusicalCharacter_kSoft Soft
+string MusicalCharacter_kFast Fast
+string MusicalCharacter_kSlow Slow
+string MusicalCharacter_kShort Short
+string MusicalCharacter_kLong Long
+string MusicalCharacter_kAttack Attack
+string MusicalCharacter_kRelease Release
+string MusicalCharacter_kDecay Decay
+string MusicalCharacter_kSustain Sustain
+string MusicalCharacter_kFastAttack Fast Attack
+string MusicalCharacter_kSlowAttack Slow Attack
+string MusicalCharacter_kShortRelease Short Release
+string MusicalCharacter_kLongRelease Long Release
+string MusicalCharacter_kStatic Static
+string MusicalCharacter_kMoving Moving
+string MusicalCharacter_kLoop Loop
+string MusicalCharacter_kOneShot One Shot
+string ViewType_kEditor editor
+const kSpeakerL 0100000000000000
+const kSpeakerR 0200000000000000
+const kSpeakerC 0400000000000000
+const kSpeakerLfe 0800000000000000
+const kSpeakerLs 1000000000000000
+const kSpeakerRs 2000000000000000
+const kSpeakerLc 4000000000000000
+const kSpeakerRc 8000000000000000
+const kSpeakerS 0001000000000000
+const kSpeakerCs 0001000000000000
+const kSpeakerSl 0002000000000000
+const kSpeakerSr 0004000000000000
+const kSpeakerTc 0008000000000000
+const kSpeakerTfl 0010000000000000
+const kSpeakerTfc 0020000000000000
+const kSpeakerTfr 0040000000000000
+const kSpeakerTrl 0080000000000000
+const kSpeakerTrc 0000010000000000
+const kSpeakerTrr 0000020000000000
+const kSpeakerLfe2 0000040000000000
+const kSpeakerM 0000080000000000
+const kSpeakerACN0 0000100000000000
+const kSpeakerACN1 0000200000000000
+const kSpeakerACN2 0000400000000000
+const kSpeakerACN3 0000800000000000
+const kSpeakerACN4 0000000040000000
+const kSpeakerACN5 0000000080000000
+const kSpeakerACN6 0000000000010000
+const kSpeakerACN7 0000000000020000
+const kSpeakerACN8 0000000000040000
+const kSpeakerACN9 0000000000080000
+const kSpeakerACN10 0000000000100000
+const kSpeakerACN11 0000000000200000
+const kSpeakerACN12 0000000000400000
+const kSpeakerACN13 0000000000800000
+const kSpeakerACN14 0000000000000100
+const kSpeakerACN15 0000000000000200
+const kSpeakerACN16 0000000000000400
+const kSpeakerACN17 0000000000000800
+const kSpeakerACN18 0000000000001000
+const kSpeakerACN19 0000000000002000
+const kSpeakerACN20 0000000000004000
+const kSpeakerACN21 0000000000008000
+const kSpeakerACN22 0000000000000001
+const kSpeakerACN23 0000000000000002
+const kSpeakerACN24 0000000000000004
+const kSpeakerTsl 0000000100000000
+const kSpeakerTsr 0000000200000000
+const kSpeakerLcs 0000000400000000
+const kSpeakerRcs 0000000800000000
+const kSpeakerBfl 0000001000000000
+const kSpeakerBfc 0000002000000000
+const kSpeakerBfr 0000004000000000
+const kSpeakerPl 0000008000000000
+const kSpeakerPr 0000000001000000
+const kSpeakerBsl 0000000002000000
+const kSpeakerBsr 0000000004000000
+const kSpeakerBrl 0000000008000000
+const kSpeakerBrc 0000000010000000
+const kSpeakerBrr 0000000020000000
+const kSpeakerLw 0000000000000008
+const kSpeakerRw 0000000000000010
+const SpeakerArr_kEmpty 0000000000000000
+const SpeakerArr_kMono 0000080000000000
+const SpeakerArr_kStereo 0300000000000000
+const SpeakerArr_kStereoWide 0000000000000018
+const SpeakerArr_kStereoSurround 3000000000000000
+const SpeakerArr_kStereoCenter c000000000000000
+const SpeakerArr_kStereoSide 0006000000000000
+const SpeakerArr_kStereoCLfe 0c00000000000000
+const SpeakerArr_kStereoTF 0050000000000000
+const SpeakerArr_kStereoTS 0000000300000000
+const SpeakerArr_kStereoTR 0080020000000000
+const SpeakerArr_kStereoBF 0000005000000000
+const SpeakerArr_kCineFront c700000000000000
+const SpeakerArr_k30Cine 0700000000000000
+const SpeakerArr_k31Cine 0f00000000000000
+const SpeakerArr_k30Music 0301000000000000
+const SpeakerArr_k31Music 0b01000000000000
+const SpeakerArr_k40Cine 0701000000000000
+const SpeakerArr_k41Cine 0f01000000000000
+const SpeakerArr_k40Music 3300000000000000
+const SpeakerArr_k41Music 3b00000000000000
+const SpeakerArr_k50 3700000000000000
+const SpeakerArr_k51 3f00000000000000
+const SpeakerArr_k60Cine 3701000000000000
+const SpeakerArr_k61Cine 3f01000000000000
+const SpeakerArr_k60Music 3306000000000000
+const SpeakerArr_k61Music 3b06000000000000
+const SpeakerArr_k70Cine f700000000000000
+const SpeakerArr_k71Cine ff00000000000000
+const SpeakerArr_k71CineFullFront ff00000000000000
+const SpeakerArr_k70Music 3706000000000000
+const SpeakerArr_k71Music 3f06000000000000
+const SpeakerArr_k71CineFullRear 3f00000c00000000
+const SpeakerArr_k71CineSideFill 3f06000000000000
+const SpeakerArr_k71Proximity 3f00008001000000
+const SpeakerArr_k80Cine f701000000000000
+const SpeakerArr_k81Cine ff01000000000000
+const SpeakerArr_k80Music 3707000000000000
+const SpeakerArr_k81Music 3f07000000000000
+const SpeakerArr_k90Cine f706000000000000
+const SpeakerArr_k91Cine ff06000000000000
+const SpeakerArr_k100Cine f707000000000000
+const SpeakerArr_k101Cine ff07000000000000
+const SpeakerArr_kAmbi1stOrderACN 0000f00000000000
+const SpeakerArr_kAmbi2cdOrderACN 0000f000c0070000
+const SpeakerArr_kAmbi3rdOrderACN 0000f000c0ff0300
+const SpeakerArr_kAmbi4thOrderACN 0000f000c0ffff07
+const SpeakerArr_kAmbi5thOrderACN ffffffff0f000000
+const SpeakerArr_kAmbi6thOrderACN ffffffffffff0100
+const SpeakerArr_kAmbi7thOrderACN ffffffffffffffff
+const SpeakerArr_k80Cube 33d0020000000000
+const SpeakerArr_k40_4 33d0020000000000
+const SpeakerArr_k71CineTopCenter 3f09000000000000
+const SpeakerArr_k71CineCenterHigh 3f21000000000000
+const SpeakerArr_k70CineFrontHigh 3750000000000000
+const SpeakerArr_k70MPEG3D 3750000000000000
+const SpeakerArr_k50_2 3750000000000000
+const SpeakerArr_k71CineFrontHigh 3f50000000000000
+const SpeakerArr_k71MPEG3D 3f50000000000000
+const SpeakerArr_k51_2 3f50000000000000
+const SpeakerArr_k70CineSideHigh 3700000300000000
+const SpeakerArr_k50_2_TS 3700000300000000
+const SpeakerArr_k71CineSideHigh 3f00000300000000
+const SpeakerArr_k51_2_TS 3f00000300000000
+const SpeakerArr_k81MPEG3D 3b70002000000000
+const SpeakerArr_k41_4_1 3b70002000000000
+const SpeakerArr_k90 37d0020000000000
+const SpeakerArr_k50_4 37d0020000000000
+const SpeakerArr_k91 3fd0020000000000
+const SpeakerArr_k51_4 3fd0020000000000
+const SpeakerArr_k50_4_1 37d0022000000000
+const SpeakerArr_k51_4_1 3fd0022000000000
+const SpeakerArr_k70_2 3706000300000000
+const SpeakerArr_k71_2 3f06000300000000
+const SpeakerArr_k91Atmos 3f06000300000000
+const SpeakerArr_k70_2_TF 3756000000000000
+const SpeakerArr_k71_2_TF 3f56000000000000
+const SpeakerArr_k70_3 3756010000000000
+const SpeakerArr_k72_3 3f56050000000000
+const SpeakerArr_k70_4 37d6020000000000
+const SpeakerArr_k71_4 3fd6020000000000
+const SpeakerArr_k111MPEG3D 3fd6020000000000
+const SpeakerArr_k70_6 37d6020300000000
+const SpeakerArr_k71_6 3fd6020300000000
+const SpeakerArr_k90_4 f7d6020000000000
+const SpeakerArr_k91_4 ffd6020000000000
+const SpeakerArr_k90_6 f7d6020300000000
+const SpeakerArr_k91_6 ffd6020300000000
+const SpeakerArr_k90_4_W 37d6020000000018
+const SpeakerArr_k91_4_W 3fd6020000000018
+const SpeakerArr_k90_6_W 37d6020300000018
+const SpeakerArr_k91_6_W 3fd6020300000018
+const SpeakerArr_k100 37d8020000000000
+const SpeakerArr_k50_5 37d8020000000000
+const SpeakerArr_k101 3fd8020000000000
+const SpeakerArr_k101MPEG3D 3fd8020000000000
+const SpeakerArr_k51_5 3fd8020000000000
+const SpeakerArr_k102 3ff0060000000000
+const SpeakerArr_k52_5 3ff0060000000000
+const SpeakerArr_k110 37f8020000000000
+const SpeakerArr_k50_6 37f8020000000000
+const SpeakerArr_k111 3ff8020000000000
+const SpeakerArr_k51_6 3ff8020000000000
+const SpeakerArr_k122 fff0060000000000
+const SpeakerArr_k72_5 fff0060000000000
+const SpeakerArr_k130 37fe020000000000
+const SpeakerArr_k131 3ffe020000000000
+const SpeakerArr_k140 33d6025028000000
+const SpeakerArr_k60_4_4 33d6025028000000
+const SpeakerArr_k220 f7ff037300000000
+const SpeakerArr_k100_9_3 f7ff037300000000
+const SpeakerArr_k222 ffff077300000000
+const SpeakerArr_k102_9_3 ffff077300000000
+const SpeakerArr_k50_5_3 37f0027000000000
+const SpeakerArr_k51_5_3 3ff0027000000000
+const SpeakerArr_k50_2_2 3700005300000000
+const SpeakerArr_k50_4_2 37d0025000000000
+const SpeakerArr_k70_4_2 37d6025000000000
+const SpeakerArr_k50_5_Sony 37f0020000000000
+const SpeakerArr_k40_2_2 0407000306000000
+const SpeakerArr_k40_4_2 33d0025000000000
+const SpeakerArr_k50_3_2 3770005000000000
+const SpeakerArr_k30_5_2 07f0025000000000
+const SpeakerArr_k40_4_4 33d0025028000000
+const SpeakerArr_k50_4_4 37d0025028000000
+string SpeakerArr_kStringEmpty 
+string SpeakerArr_kStringMono Mono
+string SpeakerArr_kStringStereo Stereo
+string SpeakerArr_kStringStereoWide Stereo (Lw Rw)
+string SpeakerArr_kStringStereoR Stereo (Ls Rs)
+string SpeakerArr_kStringStereoC Stereo (Lc Rc)
+string SpeakerArr_kStringStereoSide Stereo (Sl Sr)
+string SpeakerArr_kStringStereoCLfe Stereo (C LFE)
+string SpeakerArr_kStringStereoTF Stereo (Tfl Tfr)
+string SpeakerArr_kStringStereoTS Stereo (Tsl Tsr)
+string SpeakerArr_kStringStereoTR Stereo (Trl Trr)
+string SpeakerArr_kStringStereoBF Stereo (Bfl Bfr)
+string SpeakerArr_kStringCineFront Cine Front
+string SpeakerArr_kString30Cine LRC
+string SpeakerArr_kString30Music LRS
+string SpeakerArr_kString31Cine LRC+LFE
+string SpeakerArr_kString31Music LRS+LFE
+string SpeakerArr_kString40Cine LRCS
+string SpeakerArr_kString40Music Quadro
+string SpeakerArr_kString41Cine LRCS+LFE
+string SpeakerArr_kString41Music Quadro+LFE
+string SpeakerArr_kString50 5.0
+string SpeakerArr_kString51 5.1
+string SpeakerArr_kString60Cine 6.0 Cine
+string SpeakerArr_kString60Music 6.0 Music
+string SpeakerArr_kString61Cine 6.1 Cine
+string SpeakerArr_kString61Music 6.1 Music
+string SpeakerArr_kString70Cine 7.0 SDDS
+string SpeakerArr_kString70CineOld 7.0 Cine (SDDS)
+string SpeakerArr_kString70Music 7.0
+string SpeakerArr_kString70MusicOld 7.0 Music (Dolby)
+string SpeakerArr_kString71Cine 7.1 SDDS
+string SpeakerArr_kString71CineOld 7.1 Cine (SDDS)
+string SpeakerArr_kString71Music 7.1
+string SpeakerArr_kString71MusicOld 7.1 Music (Dolby)
+string SpeakerArr_kString71CineTopCenter 7.1 Cine Top Center
+string SpeakerArr_kString71CineCenterHigh 7.1 Cine Center High
+string SpeakerArr_kString71CineFullRear 7.1 Cine Full Rear
+string SpeakerArr_kString51_2 5.1.2
+string SpeakerArr_kString50_2 5.0.2
+string SpeakerArr_kString50_2TopSide 5.0.2 Top Side
+string SpeakerArr_kString51_2TopSide 5.1.2 Top Side
+string SpeakerArr_kString71Proximity 7.1 Proximity
+string SpeakerArr_kString80Cine 8.0 Cine
+string SpeakerArr_kString80Music 8.0 Music
+string SpeakerArr_kString40_4 8.0 Cube
+string SpeakerArr_kString81Cine 8.1 Cine
+string SpeakerArr_kString81Music 8.1 Music
+string SpeakerArr_kString90Cine 9.0 Cine
+string SpeakerArr_kString91Cine 9.1 Cine
+string SpeakerArr_kString100Cine 10.0 Cine
+string SpeakerArr_kString101Cine 10.1 Cine
+string SpeakerArr_kString52_5 5.2.5
+string SpeakerArr_kString72_5 12.2
+string SpeakerArr_kString50_4 5.0.4
+string SpeakerArr_kString51_4 5.1.4
+string SpeakerArr_kString50_4_1 5.0.4.1
+string SpeakerArr_kString51_4_1 5.1.4.1
+string SpeakerArr_kString70_2 7.0.2
+string SpeakerArr_kString71_2 7.1.2
+string SpeakerArr_kString70_2_TF 7.0.2 Top Front
+string SpeakerArr_kString71_2_TF 7.1.2 Top Front
+string SpeakerArr_kString70_3 7.0.3
+string SpeakerArr_kString72_3 7.2.3
+string SpeakerArr_kString70_4 7.0.4
+string SpeakerArr_kString71_4 7.1.4
+string SpeakerArr_kString70_6 7.0.6
+string SpeakerArr_kString71_6 7.1.6
+string SpeakerArr_kString90_4 9.0.4 ITU
+string SpeakerArr_kString91_4 9.1.4 ITU
+string SpeakerArr_kString90_6 9.0.6 ITU
+string SpeakerArr_kString91_6 9.1.6 ITU
+string SpeakerArr_kString90_4_W 9.0.4
+string SpeakerArr_kString91_4_W 9.1.4
+string SpeakerArr_kString90_6_W 9.0.6
+string SpeakerArr_kString91_6_W 9.1.6
+string SpeakerArr_kString50_5 10.0 Auro-3D
+string SpeakerArr_kString51_5 10.1 Auro-3D
+string SpeakerArr_kString50_6 11.0 Auro-3D
+string SpeakerArr_kString51_6 11.1 Auro-3D
+string SpeakerArr_kString130 13.0 Auro-3D
+string SpeakerArr_kString131 13.1 Auro-3D
+string SpeakerArr_kString41_4_1 8.1 MPEG
+string SpeakerArr_kString60_4_4 14.0
+string SpeakerArr_kString220 22.0
+string SpeakerArr_kString222 22.2
+string SpeakerArr_kString50_5_3 5.0.5.3
+string SpeakerArr_kString51_5_3 5.1.5.3
+string SpeakerArr_kString50_2_2 5.0.2.2
+string SpeakerArr_kString50_4_2 5.0.4.2
+string SpeakerArr_kString70_4_2 7.0.4.2
+string SpeakerArr_kString50_5_Sony 5.0.5 Sony
+string SpeakerArr_kString40_2_2 4.0.3.2
+string SpeakerArr_kString40_4_2 4.0.4.2
+string SpeakerArr_kString50_3_2 5.0.3.2
+string SpeakerArr_kString30_5_2 3.0.5.2
+string SpeakerArr_kString40_4_4 4.0.4.4
+string SpeakerArr_kString50_4_4 5.0.4.4
+string SpeakerArr_kStringAmbi1stOrder 1OA
+string SpeakerArr_kStringAmbi2cdOrder 2OA
+string SpeakerArr_kStringAmbi3rdOrder 3OA
+string SpeakerArr_kStringAmbi4thOrder 4OA
+string SpeakerArr_kStringAmbi5thOrder 5OA
+string SpeakerArr_kStringAmbi6thOrder 6OA
+string SpeakerArr_kStringAmbi7thOrder 7OA
+string SpeakerArr_kStringMonoS M
+string SpeakerArr_kStringStereoS L R
+string SpeakerArr_kStringStereoWideS Lw Rw
+string SpeakerArr_kStringStereoRS Ls Rs
+string SpeakerArr_kStringStereoCS Lc Rc
+string SpeakerArr_kStringStereoSS Sl Sr
+string SpeakerArr_kStringStereoCLfeS C LFE
+string SpeakerArr_kStringStereoTFS Tfl Tfr
+string SpeakerArr_kStringStereoTSS Tsl Tsr
+string SpeakerArr_kStringStereoTRS Trl Trr
+string SpeakerArr_kStringStereoBFS Bfl Bfr
+string SpeakerArr_kStringCineFrontS L R C Lc Rc
+string SpeakerArr_kString30CineS L R C
+string SpeakerArr_kString30MusicS L R S
+string SpeakerArr_kString31CineS L R C LFE
+string SpeakerArr_kString31MusicS L R LFE S
+string SpeakerArr_kString40CineS L R C S
+string SpeakerArr_kString40MusicS L R Ls Rs
+string SpeakerArr_kString41CineS L R C LFE S
+string SpeakerArr_kString41MusicS L R LFE Ls Rs
+string SpeakerArr_kString50S L R C Ls Rs
+string SpeakerArr_kString51S L R C LFE Ls Rs
+string SpeakerArr_kString60CineS L R C Ls Rs Cs
+string SpeakerArr_kString60MusicS L R Ls Rs Sl Sr
+string SpeakerArr_kString61CineS L R C LFE Ls Rs Cs
+string SpeakerArr_kString61MusicS L R LFE Ls Rs Sl Sr
+string SpeakerArr_kString70CineS L R C Ls Rs Lc Rc
+string SpeakerArr_kString70MusicS L R C Ls Rs Sl Sr
+string SpeakerArr_kString71CineS L R C LFE Ls Rs Lc Rc
+string SpeakerArr_kString71MusicS L R C LFE Ls Rs Sl Sr
+string SpeakerArr_kString80CineS L R C Ls Rs Lc Rc Cs
+string SpeakerArr_kString80MusicS L R C Ls Rs Cs Sl Sr
+string SpeakerArr_kString81CineS L R C LFE Ls Rs Lc Rc Cs
+string SpeakerArr_kString81MusicS L R C LFE Ls Rs Cs Sl Sr
+string SpeakerArr_kString40_4S L R Ls Rs Tfl Tfr Trl Trr
+string SpeakerArr_kString71CineTopCenterS L R C LFE Ls Rs Cs Tc
+string SpeakerArr_kString71CineCenterHighS L R C LFE Ls Rs Cs Tfc
+string SpeakerArr_kString71CineFullRearS L R C LFE Ls Rs Lcs Rcs
+string SpeakerArr_kString50_2S L R C Ls Rs Tfl Tfr
+string SpeakerArr_kString51_2S L R C LFE Ls Rs Tfl Tfr
+string SpeakerArr_kString50_2TopSideS L R C Ls Rs Tsl Tsr
+string SpeakerArr_kString51_2TopSideS L R C LFE Ls Rs Tsl Tsr
+string SpeakerArr_kString71ProximityS L R C LFE Ls Rs Pl Pr
+string SpeakerArr_kString90CineS L R C Ls Rs Lc Rc Sl Sr
+string SpeakerArr_kString91CineS L R C LFE Ls Rs Lc Rc Sl Sr
+string SpeakerArr_kString100CineS L R C Ls Rs Lc Rc Cs Sl Sr
+string SpeakerArr_kString101CineS L R C LFE Ls Rs Lc Rc Cs Sl Sr
+string SpeakerArr_kString50_4S L R C Ls Rs Tfl Tfr Trl Trr
+string SpeakerArr_kString51_4S L R C LFE Ls Rs Tfl Tfr Trl Trr
+string SpeakerArr_kString50_4_1S L R C Ls Rs Tfl Tfr Trl Trr Bfc
+string SpeakerArr_kString51_4_1S L R C LFE Ls Rs Tfl Tfr Trl Trr Bfc
+string SpeakerArr_kString70_2S L R C Ls Rs Sl Sr Tsl Tsr
+string SpeakerArr_kString71_2S L R C LFE Ls Rs Sl Sr Tsl Tsr
+string SpeakerArr_kString70_2_TFS L R C Ls Rs Sl Sr Tfl Tfr
+string SpeakerArr_kString71_2_TFS L R C LFE Ls Rs Sl Sr Tfl Tfr
+string SpeakerArr_kString70_3S L R C Ls Rs Sl Sr Tfl Tfr Trc
+string SpeakerArr_kString72_3S L R C LFE Ls Rs Sl Sr Tfl Tfr Trc LFE2
+string SpeakerArr_kString70_4S L R C Ls Rs Sl Sr Tfl Tfr Trl Trr
+string SpeakerArr_kString71_4S L R C LFE Ls Rs Sl Sr Tfl Tfr Trl Trr
+string SpeakerArr_kString70_6S L R C Ls Rs Sl Sr Tfl Tfr Trl Trr Tsl Tsr
+string SpeakerArr_kString71_6S L R C LFE Ls Rs Sl Sr Tfl Tfr Trl Trr Tsl Tsr
+string SpeakerArr_kString90_4S L R C Ls Rs Lc Rc Sl Sr Tfl Tfr Trl Trr
+string SpeakerArr_kString91_4S L R C LFE Ls Rs Lc Rc Sl Sr Tfl Tfr Trl Trr
+string SpeakerArr_kString90_6S L R C Ls Rs Lc Rc Sl Sr Tfl Tfr Trl Trr Tsl Tsr
+string SpeakerArr_kString91_6S L R C LFE Ls Rs Lc Rc Sl Sr Tfl Tfr Trl Trr Tsl Tsr
+string SpeakerArr_kString90_4_WS L R C Ls Rs Sl Sr Tfl Tfr Trl Trr Lw Rw
+string SpeakerArr_kString91_4_WS L R C LFE Ls Rs Sl Sr Tfl Tfr Trl Trr Lw Rw
+string SpeakerArr_kString90_6_WS L R C Ls Rs Sl Sr Tfl Tfr Trl Trr Tsl Tsr Lw Rw
+string SpeakerArr_kString91_6_WS L R C LFE Ls Rs Sl Sr Tfl Tfr Trl Trr Tsl Tsr Lw Rw
+string SpeakerArr_kString50_5S L R C Ls Rs Tc Tfl Tfr Trl Trr
+string SpeakerArr_kString51_5S L R C LFE Ls Rs Tc Tfl Tfr Trl Trr
+string SpeakerArr_kString50_5_SonyS L R C Ls Rs Tfl Tfc Tfr Trl Trr
+string SpeakerArr_kString50_6S L R C Ls Rs Tc Tfl Tfc Tfr Trl Trr
+string SpeakerArr_kString51_6S L R C LFE Ls Rs Tc Tfl Tfc Tfr Trl Trr
+string SpeakerArr_kString130S L R C Ls Rs Sl Sr Tc Tfl Tfc Tfr Trl Trr
+string SpeakerArr_kString131S L R C LFE Ls Rs Sl Sr Tc Tfl Tfc Tfr Trl Trr
+string SpeakerArr_kString52_5S L R C LFE Ls Rs Tfl Tfc Tfr Trl Trr LFE2
+string SpeakerArr_kString72_5S L R C LFE Ls Rs Lc Rc Tfl Tfc Tfr Trl Trr LFE2
+string SpeakerArr_kString41_4_1S L R LFE Ls Rs Tfl Tfc Tfr Bfc
+string SpeakerArr_kString30_5_2S L R C Tfl Tfc Tfr Trl Trr Bfl Bfr
+string SpeakerArr_kString40_2_2S C Sl Sr Cs Tfc Tsl Tsr Trc
+string SpeakerArr_kString40_4_2S L R Ls Rs Tfl Tfr Trl Trr Bfl Bfr
+string SpeakerArr_kString40_4_4S L R Ls Rs Tfl Tfr Trl Trr Bfl Bfr Brl Brr
+string SpeakerArr_kString50_4_4S L R C Ls Rs Tfl Tfr Trl Trr Bfl Bfr Brl Brr
+string SpeakerArr_kString60_4_4S L R Ls Rs Sl Sr Tfl Tfr Trl Trr Bfl Bfr Brl Brr
+string SpeakerArr_kString50_5_3S L R C Ls Rs Tfl Tfc Tfr Trl Trr Bfl Bfc Bfr
+string SpeakerArr_kString51_5_3S L R C LFE Ls Rs Tfl Tfc Tfr Trl Trr Bfl Bfc Bfr
+string SpeakerArr_kString50_2_2S L R C Ls Rs Tsl Tsr Bfl Bfr
+string SpeakerArr_kString50_3_2S L R C Ls Rs Tfl Tfc Tfr Bfl Bfr
+string SpeakerArr_kString50_4_2S L R C Ls Rs Tfl Tfr Trl Trr Bfl Bfr
+string SpeakerArr_kString70_4_2S L R C Ls Rs Sl Sr Tfl Tfr Trl Trr Bfl Bfr
+string SpeakerArr_kString222S L R C LFE Ls Rs Lc Rc Cs Sl Sr Tc Tfl Tfc Tfr Trl Trc Trr LFE2 Tsl Tsr Bfl Bfc Bfr
+string SpeakerArr_kString220S L R C Ls Rs Lc Rc Cs Sl Sr Tc Tfl Tfc Tfr Trl Trc Trr Tsl Tsr Bfl Bfc Bfr
+string SpeakerArr_kStringAmbi1stOrderS 0 1 2 3
+string SpeakerArr_kStringAmbi2cdOrderS 0 1 2 3 4 5 6 7 8
+string SpeakerArr_kStringAmbi3rdOrderS 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+string SpeakerArr_kStringAmbi4thOrderS 0..24
+string SpeakerArr_kStringAmbi5thOrderS 0..35
+string SpeakerArr_kStringAmbi6thOrderS 0..48
+string SpeakerArr_kStringAmbi7thOrderS 0..63
+string CurveType_kSegment segment
+string CurveType_kValueList valueList
+string Attributes_kStyle style
+string Attributes_kLEDStyle ledStyle
+string Attributes_kSwitchStyle switchStyle
+string Attributes_kKnobTurnsPerFullRange turnsPerFullRange
+string Attributes_kFunction function
+string Attributes_kFlags flags
+string AttributesFunction_kPanPosCenterXFunc PanPosCenterX
+string AttributesFunction_kPanPosCenterYFunc PanPosCenterY
+string AttributesFunction_kPanPosFrontLeftXFunc PanPosFrontLeftX
+string AttributesFunction_kPanPosFrontLeftYFunc PanPosFrontLeftY
+string AttributesFunction_kPanPosFrontRightXFunc PanPosFrontRightX
+string AttributesFunction_kPanPosFrontRightYFunc PanPosFrontRightY
+string AttributesFunction_kPanRotationFunc PanRotation
+string AttributesFunction_kPanLawFunc PanLaw
+string AttributesFunction_kPanMirrorModeFunc PanMirrorMode
+string AttributesFunction_kPanLfeGainFunc PanLfeGain
+string AttributesFunction_kGainReductionFunc GainReduction
+string AttributesFunction_kSoloFunc Solo
+string AttributesFunction_kMuteFunc Mute
+string AttributesFunction_kVolumeFunc Volume
+string AttributesStyle_kInverseStyle inverse
+string AttributesStyle_kLEDWrapLeftStyle wrapLeft
+string AttributesStyle_kLEDWrapRightStyle wrapRight
+string AttributesStyle_kLEDSpreadStyle spread
+string AttributesStyle_kLEDBoostCutStyle boostCut
+string AttributesStyle_kLEDSingleDotStyle singleDot
+string AttributesStyle_kSwitchPushStyle push
+string AttributesStyle_kSwitchPushIncLoopedStyle pushIncLooped
+string AttributesStyle_kSwitchPushDecLoopedStyle pushDecLooped
+string AttributesStyle_kSwitchPushIncStyle pushInc
+string AttributesStyle_kSwitchPushDecStyle pushDec
+string AttributesStyle_kSwitchLatchStyle latch
+string AttributesFlags_kHideableFlag hideable
+string ChannelContext_kChannelUIDKey channel uid
+string ChannelContext_kChannelUIDLengthKey channel uid length
+string ChannelContext_kChannelRuntimeIDKey channel runtime id
+string ChannelContext_kChannelNameKey channel name
+string ChannelContext_kChannelNameLengthKey channel name length
+string ChannelContext_kChannelColorKey channel color
+string ChannelContext_kChannelIndexKey channel index
+string ChannelContext_kChannelIndexNamespaceOrderKey channel index namespace order
+string ChannelContext_kChannelIndexNamespaceKey channel index namespace
+string ChannelContext_kChannelIndexNamespaceLengthKey channel index namespace length
+string ChannelContext_kChannelImageKey channel image
+string ChannelContext_kChannelPluginLocationKey channel plugin location
+const InvalidDataExchangeQueueID ffffff7f
+const InvalidDataExchangeBlockID ffffff7f
+string PlugType_kFx Fx
+string PlugType_kFxAnalyzer Fx|Analyzer
+string PlugType_kFxBass Fx|Bass
+string PlugType_kFxChannelStrip Fx|Channel Strip
+string PlugType_kFxDelay Fx|Delay
+string PlugType_kFxDistortion Fx|Distortion
+string PlugType_kFxDrums Fx|Drums
+string PlugType_kFxDynamics Fx|Dynamics
+string PlugType_kFxEQ Fx|EQ
+string PlugType_kFxFilter Fx|Filter
+string PlugType_kFxGenerator Fx|Generator
+string PlugType_kFxGuitar Fx|Guitar
+string PlugType_kFxInstrument Fx|Instrument
+string PlugType_kFxInstrumentExternal Fx|Instrument|External
+string PlugType_kFxMastering Fx|Mastering
+string PlugType_kFxMicrophone Fx|Microphone
+string PlugType_kFxModulation Fx|Modulation
+string PlugType_kFxNetwork Fx|Network
+string PlugType_kFxPitchShift Fx|Pitch Shift
+string PlugType_kFxRestoration Fx|Restoration
+string PlugType_kFxReverb Fx|Reverb
+string PlugType_kFxSpatial Fx|Spatial
+string PlugType_kFxSurround Fx|Surround
+string PlugType_kFxTools Fx|Tools
+string PlugType_kFxVocals Fx|Vocals
+string PlugType_kInstrument Instrument
+string PlugType_kInstrumentDrum Instrument|Drum
+string PlugType_kInstrumentExternal Instrument|External
+string PlugType_kInstrumentPiano Instrument|Piano
+string PlugType_kInstrumentSampler Instrument|Sampler
+string PlugType_kInstrumentSynth Instrument|Synth
+string PlugType_kInstrumentSynthSampler Instrument|Synth|Sampler
+string PlugType_kAmbisonics Ambisonics
+string PlugType_kAnalyzer Analyzer
+string PlugType_kNoOfflineProcess NoOfflineProcess
+string PlugType_kOnlyARA OnlyARA
+string PlugType_kOnlyOfflineProcess OnlyOfflineProcess
+string PlugType_kOnlyRealTime OnlyRT
+string PlugType_kSpatial Spatial
+string PlugType_kSpatialFx Spatial|Fx
+string PlugType_kUpDownMix Up-Downmix
+string PlugType_kMono Mono
+string PlugType_kStereo Stereo
+string PlugType_kSurround Surround
+const kNoTail 00000000
+const kInfiniteTail ffffffff
+const kRootUnitId 00000000
+const kNoParentUnitId ffffffff
+const kNoProgramListId ffffffff
+const kAllProgramInvalid ffffffff
+string FunctionNameType_kCompGainReduction Comp:GainReduction
+string FunctionNameType_kCompGainReductionMax Comp:GainReductionMax
+string FunctionNameType_kCompGainReductionPeakHold Comp:GainReductionPeakHold
+string FunctionNameType_kCompResetGainReductionMax Comp:ResetGainReductionMax
+string FunctionNameType_kLowLatencyMode LowLatencyMode
+string FunctionNameType_kDryWetMix DryWetMix
+string FunctionNameType_kRandomize Randomize
+string FunctionNameType_kRandomizeAroundCurrent RandomizeAroundCurrent
+string FunctionNameType_kPanPosCenterX PanPosCenterX
+string FunctionNameType_kPanPosCenterY PanPosCenterY
+string FunctionNameType_kPanPosCenterZ PanPosCenterZ
+struct ViewRect size 16 align 4
+field ViewRect.left 0
+field ViewRect.top 4
+field ViewRect.right 8
+field ViewRect.bottom 12
+struct NoteExpressionValueDescription size 32 align 8
+field NoteExpressionValueDescription.defaultValue 0
+field NoteExpressionValueDescription.minimum 8
+field NoteExpressionValueDescription.maximum 16
+field NoteExpressionValueDescription.stepCount 24
+struct NoteExpressionValueEvent size 16 align 8
+field NoteExpressionValueEvent.typeId 0
+field NoteExpressionValueEvent.noteId 4
+field NoteExpressionValueEvent.value 8
+struct NoteExpressionIntValueEvent size 16 align 8
+field NoteExpressionIntValueEvent.typeId 0
+field NoteExpressionIntValueEvent.noteId 4
+field NoteExpressionIntValueEvent.value 8
+struct NoteExpressionTextEvent size 24 align 8
+field NoteExpressionTextEvent.typeId 0
+field NoteExpressionTextEvent.noteId 4
+field NoteExpressionTextEvent.textLen 8
+field NoteExpressionTextEvent.text 16
+struct NoteExpressionTypeInfo size 816 align 8
+field NoteExpressionTypeInfo.typeId 0
+field NoteExpressionTypeInfo.title 4
+field NoteExpressionTypeInfo.shortTitle 260
+field NoteExpressionTypeInfo.units 516
+field NoteExpressionTypeInfo.unitId 772
+field NoteExpressionTypeInfo.valueDesc 776
+field NoteExpressionTypeInfo.associatedParameterId 808
+field NoteExpressionTypeInfo.flags 812
+struct KeyswitchInfo size 536 align 4
+field KeyswitchInfo.typeId 0
+field KeyswitchInfo.title 4
+field KeyswitchInfo.shortTitle 260
+field KeyswitchInfo.keyswitchMin 516
+field KeyswitchInfo.keyswitchMax 520
+field KeyswitchInfo.keyRemapped 524
+field KeyswitchInfo.unitId 528
+field KeyswitchInfo.flags 532
+struct PhysicalUIMap size 8 align 4
+field PhysicalUIMap.physicalUITypeID 0
+field PhysicalUIMap.noteExpressionTypeID 4
+struct PhysicalUIMapList size 16 align 8
+field PhysicalUIMapList.count 0
+field PhysicalUIMapList.map 8
+struct PFactoryInfo size 452 align 4
+field PFactoryInfo.vendor 0
+field PFactoryInfo.url 64
+field PFactoryInfo.email 320
+field PFactoryInfo.flags 448
+struct PClassInfo size 116 align 4
+field PClassInfo.cid 0
+field PClassInfo.cardinality 16
+field PClassInfo.category 20
+field PClassInfo.name 52
+struct PClassInfo2 size 440 align 4
+field PClassInfo2.cid 0
+field PClassInfo2.cardinality 16
+field PClassInfo2.category 20
+field PClassInfo2.name 52
+field PClassInfo2.classFlags 116
+field PClassInfo2.subCategories 120
+field PClassInfo2.vendor 248
+field PClassInfo2.version 312
+field PClassInfo2.sdkVersion 376
+struct PClassInfoW size 696 align 4
+field PClassInfoW.cid 0
+field PClassInfoW.cardinality 16
+field PClassInfoW.category 20
+field PClassInfoW.name 52
+field PClassInfoW.classFlags 180
+field PClassInfoW.subCategories 184
+field PClassInfoW.vendor 312
+field PClassInfoW.version 440
+field PClassInfoW.sdkVersion 568
+struct BusInfo size 276 align 4
+field BusInfo.mediaType 0
+field BusInfo.direction 4
+field BusInfo.channelCount 8
+field BusInfo.name 12
+field BusInfo.busType 268
+field BusInfo.flags 272
+struct RoutingInfo size 12 align 4
+field RoutingInfo.mediaType 0
+field RoutingInfo.busIndex 4
+field RoutingInfo.channel 8
+struct ParameterInfo size 792 align 8
+field ParameterInfo.id 0
+field ParameterInfo.title 4
+field ParameterInfo.shortTitle 260
+field ParameterInfo.units 516
+field ParameterInfo.stepCount 772
+field ParameterInfo.defaultNormalizedValue 776
+field ParameterInfo.unitId 784
+field ParameterInfo.flags 788
+struct FrameRate size 8 align 4
+field FrameRate.framesPerSecond 0
+field FrameRate.flags 4
+struct Chord size 4 align 2
+field Chord.keyNote 0
+field Chord.rootNote 1
+field Chord.chordMask 2
+struct ProcessContext size 112 align 8
+field ProcessContext.state 0
+field ProcessContext.sampleRate 8
+field ProcessContext.projectTimeSamples 16
+field ProcessContext.systemTime 24
+field ProcessContext.continousTimeSamples 32
+field ProcessContext.projectTimeMusic 40
+field ProcessContext.barPositionMusic 48
+field ProcessContext.cycleStartMusic 56
+field ProcessContext.cycleEndMusic 64
+field ProcessContext.tempo 72
+field ProcessContext.timeSigNumerator 80
+field ProcessContext.timeSigDenominator 84
+field ProcessContext.chord 88
+field ProcessContext.smpteOffsetSubframes 92
+field ProcessContext.frameRate 96
+field ProcessContext.samplesToNextClock 104
+struct NoteOnEvent size 20 align 4
+field NoteOnEvent.channel 0
+field NoteOnEvent.pitch 2
+field NoteOnEvent.tuning 4
+field NoteOnEvent.velocity 8
+field NoteOnEvent.length 12
+field NoteOnEvent.noteId 16
+struct NoteOffEvent size 16 align 4
+field NoteOffEvent.channel 0
+field NoteOffEvent.pitch 2
+field NoteOffEvent.velocity 4
+field NoteOffEvent.noteId 8
+field NoteOffEvent.tuning 12
+struct DataEvent size 16 align 8
+field DataEvent.size 0
+field DataEvent.type 4
+field DataEvent.bytes 8
+struct PolyPressureEvent size 12 align 4
+field PolyPressureEvent.channel 0
+field PolyPressureEvent.pitch 2
+field PolyPressureEvent.pressure 4
+field PolyPressureEvent.noteId 8
+struct ChordEvent size 16 align 8
+field ChordEvent.root 0
+field ChordEvent.bassNote 2
+field ChordEvent.mask 4
+field ChordEvent.textLen 6
+field ChordEvent.text 8
+struct ScaleEvent size 16 align 8
+field ScaleEvent.root 0
+field ScaleEvent.mask 2
+field ScaleEvent.textLen 4
+field ScaleEvent.text 8
+struct LegacyMIDICCOutEvent size 4 align 1
+field LegacyMIDICCOutEvent.controlNumber 0
+field LegacyMIDICCOutEvent.channel 1
+field LegacyMIDICCOutEvent.value 2
+field LegacyMIDICCOutEvent.value2 3
+struct Event size 48 align 8
+field Event.busIndex 0
+field Event.sampleOffset 4
+field Event.ppqPosition 8
+field Event.flags 16
+field Event.type 18
+field Event.noteOn 24
+field Event.noteOff 24
+field Event.data 24
+field Event.polyPressure 24
+field Event.noteExpressionValue 24
+field Event.noteExpressionText 24
+field Event.noteExpressionIntValue 24
+field Event.chord 24
+field Event.scale 24
+field Event.midiCCOut 24
+struct RepresentationInfo size 256 align 1
+field RepresentationInfo.vendor 0
+field RepresentationInfo.name 64
+field RepresentationInfo.version 128
+field RepresentationInfo.host 192
+struct IContextMenuItem size 264 align 4
+field IContextMenuItem.name 0
+field IContextMenuItem.tag 256
+field IContextMenuItem.flags 260
+struct DataExchangeBlock size 16 align 8
+field DataExchangeBlock.data 0
+field DataExchangeBlock.size 8
+field DataExchangeBlock.blockID 12
+struct ProcessSetup size 24 align 8
+field ProcessSetup.processMode 0
+field ProcessSetup.symbolicSampleSize 4
+field ProcessSetup.maxSamplesPerBlock 8
+field ProcessSetup.sampleRate 16
+struct AudioBusBuffers size 24 align 8
+field AudioBusBuffers.numChannels 0
+field AudioBusBuffers.silenceFlags 8
+field AudioBusBuffers.channelBuffers32 16
+field AudioBusBuffers.channelBuffers64 16
+struct ProcessData size 80 align 8
+field ProcessData.processMode 0
+field ProcessData.symbolicSampleSize 4
+field ProcessData.numSamples 8
+field ProcessData.numInputs 12
+field ProcessData.numOutputs 16
+field ProcessData.inputs 24
+field ProcessData.outputs 32
+field ProcessData.inputParameterChanges 40
+field ProcessData.outputParameterChanges 48
+field ProcessData.inputEvents 56
+field ProcessData.outputEvents 64
+field ProcessData.processContext 72
+struct Midi2Controller size 2 align 1
+field Midi2Controller.byte1 0
+field Midi2Controller.byte2 1
+struct Midi2ControllerParamIDAssignment size 12 align 4
+field Midi2ControllerParamIDAssignment.pId 0
+field Midi2ControllerParamIDAssignment.busIndex 4
+field Midi2ControllerParamIDAssignment.channel 8
+field Midi2ControllerParamIDAssignment.controller 9
+struct Midi2ControllerParamIDAssignmentList size 16 align 8
+field Midi2ControllerParamIDAssignmentList.count 0
+field Midi2ControllerParamIDAssignmentList.map 8
+struct Midi1ControllerParamIDAssignment size 12 align 4
+field Midi1ControllerParamIDAssignment.pId 0
+field Midi1ControllerParamIDAssignment.busIndex 4
+field Midi1ControllerParamIDAssignment.channel 8
+field Midi1ControllerParamIDAssignment.controller 10
+struct Midi1ControllerParamIDAssignmentList size 16 align 8
+field Midi1ControllerParamIDAssignmentList.count 0
+field Midi1ControllerParamIDAssignmentList.map 8
+struct NoteOnOrchestralArticulation_Variations size 16 align 1
+field NoteOnOrchestralArticulation_Variations.variation 0
+struct NoteOnOrchestralArticulation_ClassificationVariations size 272 align 1
+field NoteOnOrchestralArticulation_ClassificationVariations.classification 0
+struct TransportPosition size 16 align 8
+field TransportPosition.type 0
+field TransportPosition.samples 8
+field TransportPosition.quarterNotes 8
+struct UnitInfo size 268 align 4
+field UnitInfo.id 0
+field UnitInfo.parentUnitId 4
+field UnitInfo.name 8
+field UnitInfo.programListId 264
+struct ProgramListInfo size 264 align 4
+field ProgramListInfo.id 0
+field ProgramListInfo.name 4
+field ProgramListInfo.programCount 260
+struct FUnknownVtbl size 24 align 8
+field FUnknownVtbl.queryInterface 0
+field FUnknownVtbl.addRef 8
+field FUnknownVtbl.release 16
+struct FUnknown size 8 align 8
+field FUnknown.lpVtbl 0
+iid FUnknown_iid 0000000000000000c000000000000046
+struct IPlugViewContentScaleSupportVtbl size 32 align 8
+field IPlugViewContentScaleSupportVtbl.queryInterface 0
+field IPlugViewContentScaleSupportVtbl.addRef 8
+field IPlugViewContentScaleSupportVtbl.release 16
+field IPlugViewContentScaleSupportVtbl.setContentScaleFactor 24
+struct IPlugViewContentScaleSupport size 8 align 8
+field IPlugViewContentScaleSupport.lpVtbl 0
+iid IPlugViewContentScaleSupport_iid 9096ed65c48a25458aadef7a72ea703f
+struct IPlugViewVtbl size 120 align 8
+field IPlugViewVtbl.queryInterface 0
+field IPlugViewVtbl.addRef 8
+field IPlugViewVtbl.release 16
+field IPlugViewVtbl.isPlatformTypeSupported 24
+field IPlugViewVtbl.attached 32
+field IPlugViewVtbl.removed 40
+field IPlugViewVtbl.onWheel 48
+field IPlugViewVtbl.onKeyDown 56
+field IPlugViewVtbl.onKeyUp 64
+field IPlugViewVtbl.getSize 72
+field IPlugViewVtbl.onSize 80
+field IPlugViewVtbl.onFocus 88
+field IPlugViewVtbl.setFrame 96
+field IPlugViewVtbl.canResize 104
+field IPlugViewVtbl.checkSizeConstraint 112
+struct IPlugView size 8 align 8
+field IPlugView.lpVtbl 0
+iid IPlugView_iid 0725c35b60d0ea49a6151b522b755b29
+struct IPlugFrameVtbl size 32 align 8
+field IPlugFrameVtbl.queryInterface 0
+field IPlugFrameVtbl.addRef 8
+field IPlugFrameVtbl.release 16
+field IPlugFrameVtbl.resizeView 24
+struct IPlugFrame size 8 align 8
+field IPlugFrame.lpVtbl 0
+iid IPlugFrame_iid 01af7f36a9af93468d4da2a0ed0882a3
+struct Linux_IEventHandlerVtbl size 32 align 8
+field Linux_IEventHandlerVtbl.queryInterface 0
+field Linux_IEventHandlerVtbl.addRef 8
+field Linux_IEventHandlerVtbl.release 16
+field Linux_IEventHandlerVtbl.onFDIsSet 24
+struct Linux_IEventHandler size 8 align 8
+field Linux_IEventHandler.lpVtbl 0
+iid Linux_IEventHandler_iid c9651e56a0136f49813a2c35654d7983
+struct Linux_ITimerHandlerVtbl size 32 align 8
+field Linux_ITimerHandlerVtbl.queryInterface 0
+field Linux_ITimerHandlerVtbl.addRef 8
+field Linux_ITimerHandlerVtbl.release 16
+field Linux_ITimerHandlerVtbl.onTimer 24
+struct Linux_ITimerHandler size 8 align 8
+field Linux_ITimerHandler.lpVtbl 0
+iid Linux_ITimerHandler_iid 4fd9bd1042417447821fad8feca72ca9
+struct Linux_IRunLoopVtbl size 56 align 8
+field Linux_IRunLoopVtbl.queryInterface 0
+field Linux_IRunLoopVtbl.addRef 8
+field Linux_IRunLoopVtbl.release 16
+field Linux_IRunLoopVtbl.registerEventHandler 24
+field Linux_IRunLoopVtbl.unregisterEventHandler 32
+field Linux_IRunLoopVtbl.registerTimer 40
+field Linux_IRunLoopVtbl.unregisterTimer 48
+struct Linux_IRunLoop size 8 align 8
+field Linux_IRunLoop.lpVtbl 0
+iid Linux_IRunLoop_iid 6653c31876971a4f9c5b83857a871389
+struct IBStreamVtbl size 56 align 8
+field IBStreamVtbl.queryInterface 0
+field IBStreamVtbl.addRef 8
+field IBStreamVtbl.release 16
+field IBStreamVtbl.read 24
+field IBStreamVtbl.write 32
+field IBStreamVtbl.seek 40
+field IBStreamVtbl.tell 48
+struct IBStream size 8 align 8
+field IBStream.lpVtbl 0
+iid IBStream_iid a26ebfc3993052479b6bf9901ee33e9b
+struct ISizeableStreamVtbl size 40 align 8
+field ISizeableStreamVtbl.queryInterface 0
+field ISizeableStreamVtbl.addRef 8
+field ISizeableStreamVtbl.release 16
+field ISizeableStreamVtbl.getStreamSize 24
+field ISizeableStreamVtbl.setStreamSize 32
+struct ISizeableStream size 8 align 8
+field ISizeableStream.lpVtbl 0
+iid ISizeableStream_iid 9e54f9042fe06e4e87e86a8747f4e17f
+struct INoteExpressionControllerVtbl size 56 align 8
+field INoteExpressionControllerVtbl.queryInterface 0
+field INoteExpressionControllerVtbl.addRef 8
+field INoteExpressionControllerVtbl.release 16
+field INoteExpressionControllerVtbl.getNoteExpressionCount 24
+field INoteExpressionControllerVtbl.getNoteExpressionInfo 32
+field INoteExpressionControllerVtbl.getNoteExpressionStringByValue 40
+field INoteExpressionControllerVtbl.getNoteExpressionValueByString 48
+struct INoteExpressionController size 8 align 8
+field INoteExpressionController.lpVtbl 0
+iid INoteExpressionController_iid 59f8f8b723417248911695814f3721a3
+struct IKeyswitchControllerVtbl size 40 align 8
+field IKeyswitchControllerVtbl.queryInterface 0
+field IKeyswitchControllerVtbl.addRef 8
+field IKeyswitchControllerVtbl.release 16
+field IKeyswitchControllerVtbl.getKeyswitchCount 24
+field IKeyswitchControllerVtbl.getKeyswitchInfo 32
+struct IKeyswitchController size 8 align 8
+field IKeyswitchController.lpVtbl 0
+iid IKeyswitchController_iid d3762f1ffbbf964bb99527a55ebccef4
+struct INoteExpressionPhysicalUIMappingVtbl size 32 align 8
+field INoteExpressionPhysicalUIMappingVtbl.queryInterface 0
+field INoteExpressionPhysicalUIMappingVtbl.addRef 8
+field INoteExpressionPhysicalUIMappingVtbl.release 16
+field INoteExpressionPhysicalUIMappingVtbl.getPhysicalUIMapping 24
+struct INoteExpressionPhysicalUIMapping size 8 align 8
+field INoteExpressionPhysicalUIMapping.lpVtbl 0
+iid INoteExpressionPhysicalUIMapping_iid ff7830b0d294c84a90ccd303d4133324
+struct IPluginBaseVtbl size 40 align 8
+field IPluginBaseVtbl.queryInterface 0
+field IPluginBaseVtbl.addRef 8
+field IPluginBaseVtbl.release 16
+field IPluginBaseVtbl.initialize 24
+field IPluginBaseVtbl.terminate 32
+struct IPluginBase size 8 align 8
+field IPluginBase.lpVtbl 0
+iid IPluginBase_iid db8d88226e15ae458358b34808190625
+struct IPluginFactoryVtbl size 56 align 8
+field IPluginFactoryVtbl.queryInterface 0
+field IPluginFactoryVtbl.addRef 8
+field IPluginFactoryVtbl.release 16
+field IPluginFactoryVtbl.getFactoryInfo 24
+field IPluginFactoryVtbl.countClasses 32
+field IPluginFactoryVtbl.getClassInfo 40
+field IPluginFactoryVtbl.createInstance 48
+struct IPluginFactory size 8 align 8
+field IPluginFactory.lpVtbl 0
+iid IPluginFactory_iid 1c814d7a11521f4aaed9d2ee0b43bf9f
+struct IPluginFactory2Vtbl size 64 align 8
+field IPluginFactory2Vtbl.queryInterface 0
+field IPluginFactory2Vtbl.addRef 8
+field IPluginFactory2Vtbl.release 16
+field IPluginFactory2Vtbl.getFactoryInfo 24
+field IPluginFactory2Vtbl.countClasses 32
+field IPluginFactory2Vtbl.getClassInfo 40
+field IPluginFactory2Vtbl.createInstance 48
+field IPluginFactory2Vtbl.getClassInfo2 56
+struct IPluginFactory2 size 8 align 8
+field IPluginFactory2.lpVtbl 0
+iid IPluginFactory2_iid 50b607004bf20b4ca464edb9f00b2abb
+struct IPluginFactory3Vtbl size 80 align 8
+field IPluginFactory3Vtbl.queryInterface 0
+field IPluginFactory3Vtbl.addRef 8
+field IPluginFactory3Vtbl.release 16
+field IPluginFactory3Vtbl.getFactoryInfo 24
+field IPluginFactory3Vtbl.countClasses 32
+field IPluginFactory3Vtbl.getClassInfo 40
+field IPluginFactory3Vtbl.createInstance 48
+field IPluginFactory3Vtbl.getClassInfo2 56
+field IPluginFactory3Vtbl.getClassInfoUnicode 64
+field IPluginFactory3Vtbl.setHostContext 72
+struct IPluginFactory3 size 8 align 8
+field IPluginFactory3.lpVtbl 0
+iid IPluginFactory3_iid aba2554523c1574e9b12291036878931
+struct IComponentVtbl size 112 align 8
+field IComponentVtbl.queryInterface 0
+field IComponentVtbl.addRef 8
+field IComponentVtbl.release 16
+field IComponentVtbl.initialize 24
+field IComponentVtbl.terminate 32
+field IComponentVtbl.getControllerClassId 40
+field IComponentVtbl.setIoMode 48
+field IComponentVtbl.getBusCount 56
+field IComponentVtbl.getBusInfo 64
+field IComponentVtbl.getRoutingInfo 72
+field IComponentVtbl.activateBus 80
+field IComponentVtbl.setActive 88
+field IComponentVtbl.setState 96
+field IComponentVtbl.getState 104
+struct IComponent size 8 align 8
+field IComponent.lpVtbl 0
+iid IComponent_iid 31ff31e8d5f20143928ebbee25697802
+struct IAttributeListVtbl size 88 align 8
+field IAttributeListVtbl.queryInterface 0
+field IAttributeListVtbl.addRef 8
+field IAttributeListVtbl.release 16
+field IAttributeListVtbl.setInt 24
+field IAttributeListVtbl.getInt 32
+field IAttributeListVtbl.setFloat 40
+field IAttributeListVtbl.getFloat 48
+field IAttributeListVtbl.setString 56
+field IAttributeListVtbl.getString 64
+field IAttributeListVtbl.setBinary 72
+field IAttributeListVtbl.getBinary 80
+struct IAttributeList size 8 align 8
+field IAttributeList.lpVtbl 0
+iid IAttributeList_iid eb0a5f1e7fcc3345a254401138ad5ee4
+struct IStreamAttributesVtbl size 40 align 8
+field IStreamAttributesVtbl.queryInterface 0
+field IStreamAttributesVtbl.addRef 8
+field IStreamAttributesVtbl.release 16
+field IStreamAttributesVtbl.getFileName 24
+field IStreamAttributesVtbl.getAttributes 32
+struct IStreamAttributes size 8 align 8
+field IStreamAttributes.lpVtbl 0
+iid IStreamAttributes_iid fc2fced6afef8c4b9e74f1bb12da44b4
+struct IRemapParamIDVtbl size 32 align 8
+field IRemapParamIDVtbl.queryInterface 0
+field IRemapParamIDVtbl.addRef 8
+field IRemapParamIDVtbl.release 16
+field IRemapParamIDVtbl.getCompatibleParamID 24
+struct IRemapParamID size 8 align 8
+field IRemapParamID.lpVtbl 0
+iid IRemapParamID_iid 1e02882b866246b6b49df76a5663061c
+struct IComponentHandlerVtbl size 56 align 8
+field IComponentHandlerVtbl.queryInterface 0
+field IComponentHandlerVtbl.addRef 8
+field IComponentHandlerVtbl.release 16
+field IComponentHandlerVtbl.beginEdit 24
+field IComponentHandlerVtbl.performEdit 32
+field IComponentHandlerVtbl.endEdit 40
+field IComponentHandlerVtbl.restartComponent 48
+struct IComponentHandler size 8 align 8
+field IComponentHandler.lpVtbl 0
+iid IComponentHandler_iid a3bea093d00bdb458e890b0cc1e46ac6
+struct IComponentHandler2Vtbl size 56 align 8
+field IComponentHandler2Vtbl.queryInterface 0
+field IComponentHandler2Vtbl.addRef 8
+field IComponentHandler2Vtbl.release 16
+field IComponentHandler2Vtbl.setDirty 24
+field IComponentHandler2Vtbl.requestOpenEditor 32
+field IComponentHandler2Vtbl.startGroupEdit 40
+field IComponentHandler2Vtbl.finishGroupEdit 48
+struct IComponentHandler2 size 8 align 8
+field IComponentHandler2.lpVtbl 0
+iid IComponentHandler2_iid b3b440f060a3ec45abcdc045b4d5a2cc
+struct IComponentHandlerBusActivationVtbl size 32 align 8
+field IComponentHandlerBusActivationVtbl.queryInterface 0
+field IComponentHandlerBusActivationVtbl.addRef 8
+field IComponentHandlerBusActivationVtbl.release 16
+field IComponentHandlerBusActivationVtbl.requestBusActivation 24
+struct IComponentHandlerBusActivation size 8 align 8
+field IComponentHandlerBusActivation.lpVtbl 0
+iid IComponentHandlerBusActivation_iid c1027d064e5b4d27a92d90fd6eaf7240
+struct IProgressVtbl size 48 align 8
+field IProgressVtbl.queryInterface 0
+field IProgressVtbl.addRef 8
+field IProgressVtbl.release 16
+field IProgressVtbl.start 24
+field IProgressVtbl.update 32
+field IProgressVtbl.finish 40
+struct IProgress size 8 align 8
+field IProgress.lpVtbl 0
+iid IProgress_iid 5bdcc900909d544291a388c8b4e91b69
+struct IEditControllerVtbl size 144 align 8
+field IEditControllerVtbl.queryInterface 0
+field IEditControllerVtbl.addRef 8
+field IEditControllerVtbl.release 16
+field IEditControllerVtbl.initialize 24
+field IEditControllerVtbl.terminate 32
+field IEditControllerVtbl.setComponentState 40
+field IEditControllerVtbl.setState 48
+field IEditControllerVtbl.getState 56
+field IEditControllerVtbl.getParameterCount 64
+field IEditControllerVtbl.getParameterInfo 72
+field IEditControllerVtbl.getParamStringByValue 80
+field IEditControllerVtbl.getParamValueByString 88
+field IEditControllerVtbl.normalizedParamToPlain 96
+field IEditControllerVtbl.plainParamToNormalized 104
+field IEditControllerVtbl.getParamNormalized 112
+field IEditControllerVtbl.setParamNormalized 120
+field IEditControllerVtbl.setComponentHandler 128
+field IEditControllerVtbl.createView 136
+struct IEditController size 8 align 8
+field IEditController.lpVtbl 0
+iid IEditController_iid e3bbd7dc42778d44a874aacc979c759e
+struct IEditController2Vtbl size 48 align 8
+field IEditController2Vtbl.queryInterface 0
+field IEditController2Vtbl.addRef 8
+field IEditController2Vtbl.release 16
+field IEditController2Vtbl.setKnobMode 24
+field IEditController2Vtbl.openHelp 32
+field IEditController2Vtbl.openAboutBox 40
+struct IEditController2 size 8 align 8
+field IEditController2.lpVtbl 0
+iid IEditController2_iid 59fe4e7f20f36749ac27a3aeafb63038
+struct IMidiMappingVtbl size 32 align 8
+field IMidiMappingVtbl.queryInterface 0
+field IMidiMappingVtbl.addRef 8
+field IMidiMappingVtbl.release 16
+field IMidiMappingVtbl.getMidiControllerAssignment 24
+struct IMidiMapping size 8 align 8
+field IMidiMapping.lpVtbl 0
+iid IMidiMapping_iid f7f90fdfb7496946b63ab7327adbf5e5
+struct IEditControllerHostEditingVtbl size 40 align 8
+field IEditControllerHostEditingVtbl.queryInterface 0
+field IEditControllerHostEditingVtbl.addRef 8
+field IEditControllerHostEditingVtbl.release 16
+field IEditControllerHostEditingVtbl.beginEditFromHost 24
+field IEditControllerHostEditingVtbl.endEditFromHost 32
+struct IEditControllerHostEditing size 8 align 8
+field IEditControllerHostEditing.lpVtbl 0
+iid IEditControllerHostEditing_iid 081227c159709840b9dd34b36bb0195e
+struct IComponentHandlerSystemTimeVtbl size 32 align 8
+field IComponentHandlerSystemTimeVtbl.queryInterface 0
+field IComponentHandlerSystemTimeVtbl.addRef 8
+field IComponentHandlerSystemTimeVtbl.release 16
+field IComponentHandlerSystemTimeVtbl.getSystemTime 24
+struct IComponentHandlerSystemTime size 8 align 8
+field IComponentHandlerSystemTime.lpVtbl 0
+iid IComponentHandlerSystemTime_iid 5630e5f955d1d54cb7695e1b7b0f7745
+struct IEventListVtbl size 48 align 8
+field IEventListVtbl.queryInterface 0
+field IEventListVtbl.addRef 8
+field IEventListVtbl.release 16
+field IEventListVtbl.getEventCount 24
+field IEventListVtbl.getEvent 32
+field IEventListVtbl.addEvent 40
+struct IEventList size 8 align 8
+field IEventList.lpVtbl 0
+iid IEventList_iid 14422c3a6334fe49b2c4f397b9695a44
+struct IMessageVtbl size 48 align 8
+field IMessageVtbl.queryInterface 0
+field IMessageVtbl.addRef 8
+field IMessageVtbl.release 16
+field IMessageVtbl.getMessageID 24
+field IMessageVtbl.setMessageID 32
+field IMessageVtbl.getAttributes 40
+struct IMessage size 8 align 8
+field IMessage.lpVtbl 0
+iid IMessage_iid 3b036f93c0c6db47bb0882f813c1e613
+struct IConnectionPointVtbl size 48 align 8
+field IConnectionPointVtbl.queryInterface 0
+field IConnectionPointVtbl.addRef 8
+field IConnectionPointVtbl.release 16
+field IConnectionPointVtbl.connect 24
+field IConnectionPointVtbl.disconnect 32
+field IConnectionPointVtbl.notify 40
+struct IConnectionPoint size 8 align 8
+field IConnectionPoint.lpVtbl 0
+iid IConnectionPoint_iid 6f15a4706e6e2640989148bfaa60d8d1
+struct IXmlRepresentationControllerVtbl size 32 align 8
+field IXmlRepresentationControllerVtbl.queryInterface 0
+field IXmlRepresentationControllerVtbl.addRef 8
+field IXmlRepresentationControllerVtbl.release 16
+field IXmlRepresentationControllerVtbl.getXmlRepresentationStream 24
+struct IXmlRepresentationController size 8 align 8
+field IXmlRepresentationController.lpVtbl 0
+iid IXmlRepresentationController_iid 71041aa8c348c44dac30c9e13c8393d5
+struct IComponentHandler3Vtbl size 32 align 8
+field IComponentHandler3Vtbl.queryInterface 0
+field IComponentHandler3Vtbl.addRef 8
+field IComponentHandler3Vtbl.release 16
+field IComponentHandler3Vtbl.createContextMenu 24
+struct IComponentHandler3 size 8 align 8
+field IComponentHandler3.lpVtbl 0
+iid IComponentHandler3_iid 1716f1696bd20d40a4b6b9647b6ebbab
+struct IContextMenuTargetVtbl size 32 align 8
+field IContextMenuTargetVtbl.queryInterface 0
+field IContextMenuTargetVtbl.addRef 8
+field IContextMenuTargetVtbl.release 16
+field IContextMenuTargetVtbl.executeMenuItem 24
+struct IContextMenuTarget size 8 align 8
+field IContextMenuTarget.lpVtbl 0
+iid IContextMenuTarget_iid 752edf3cd3854441bf86d36bd7c4894d
+struct IContextMenuVtbl size 64 align 8
+field IContextMenuVtbl.queryInterface 0
+field IContextMenuVtbl.addRef 8
+field IContextMenuVtbl.release 16
+field IContextMenuVtbl.getItemCount 24
+field IContextMenuVtbl.getItem 32
+field IContextMenuVtbl.addItem 40
+field IContextMenuVtbl.removeItem 48
+field IContextMenuVtbl.popup 56
+struct IContextMenu size 8 align 8
+field IContextMenu.lpVtbl 0
+iid IContextMenu_iid 63c8932e9c0c884597dbecf5ad17817d
+struct IMidiLearnVtbl size 32 align 8
+field IMidiLearnVtbl.queryInterface 0
+field IMidiLearnVtbl.addRef 8
+field IMidiLearnVtbl.release 16
+field IMidiLearnVtbl.onLiveMIDIControllerInput 24
+struct IMidiLearn size 8 align 8
+field IMidiLearn.lpVtbl 0
+iid IMidiLearn_iid cc49246b9741b540ab3c79dac5fe5c86
+struct ChannelContext_IInfoListenerVtbl size 32 align 8
+field ChannelContext_IInfoListenerVtbl.queryInterface 0
+field ChannelContext_IInfoListenerVtbl.addRef 8
+field ChannelContext_IInfoListenerVtbl.release 16
+field ChannelContext_IInfoListenerVtbl.setChannelContextInfos 24
+struct ChannelContext_IInfoListener size 8 align 8
+field ChannelContext_IInfoListener.lpVtbl 0
+iid ChannelContext_IInfoListener_iid 8147190f988dda4abba0c1efc011d8d0
+struct IPrefetchableSupportVtbl size 32 align 8
+field IPrefetchableSupportVtbl.queryInterface 0
+field IPrefetchableSupportVtbl.addRef 8
+field IPrefetchableSupportVtbl.release 16
+field IPrefetchableSupportVtbl.getPrefetchableSupport 24
+struct IPrefetchableSupport size 8 align 8
+field IPrefetchableSupport.lpVtbl 0
+iid IPrefetchableSupport_iid da4fe58a30e9b946a28555bcdc98e21e
+struct IDataExchangeHandlerVtbl size 56 align 8
+field IDataExchangeHandlerVtbl.queryInterface 0
+field IDataExchangeHandlerVtbl.addRef 8
+field IDataExchangeHandlerVtbl.release 16
+field IDataExchangeHandlerVtbl.openQueue 24
+field IDataExchangeHandlerVtbl.closeQueue 32
+field IDataExchangeHandlerVtbl.lockBlock 40
+field IDataExchangeHandlerVtbl.freeBlock 48
+struct IDataExchangeHandler size 8 align 8
+field IDataExchangeHandler.lpVtbl 0
+iid IDataExchangeHandler_iid bd51d536f56f084fb48e830d8bd5a03b
+struct IDataExchangeReceiverVtbl size 48 align 8
+field IDataExchangeReceiverVtbl.queryInterface 0
+field IDataExchangeReceiverVtbl.addRef 8
+field IDataExchangeReceiverVtbl.release 16
+field IDataExchangeReceiverVtbl.queueOpened 24
+field IDataExchangeReceiverVtbl.queueClosed 32
+field IDataExchangeReceiverVtbl.onDataExchangeBlocksReceived 40
+struct IDataExchangeReceiver size 8 align 8
+field IDataExchangeReceiver.lpVtbl 0
+iid IDataExchangeReceiver_iid dc59a745fa840749abcb61752fc786b6
+struct IAutomationStateVtbl size 32 align 8
+field IAutomationStateVtbl.queryInterface 0
+field IAutomationStateVtbl.addRef 8
+field IAutomationStateVtbl.release 16
+field IAutomationStateVtbl.setAutomationState 24
+struct IAutomationState size 8 align 8
+field IAutomationState.lpVtbl 0
+iid IAutomationState_iid 7f28e8b4b31baa4683a4666768937bab
+struct IInterAppAudioHostVtbl size 88 align 8
+field IInterAppAudioHostVtbl.queryInterface 0
+field IInterAppAudioHostVtbl.addRef 8
+field IInterAppAudioHostVtbl.release 16
+field IInterAppAudioHostVtbl.getScreenSize 24
+field IInterAppAudioHostVtbl.connectedToHost 32
+field IInterAppAudioHostVtbl.switchToHost 40
+field IInterAppAudioHostVtbl.sendRemoteControlEvent 48
+field IInterAppAudioHostVtbl.getHostIcon 56
+field IInterAppAudioHostVtbl.scheduleEventFromUI 64
+field IInterAppAudioHostVtbl.createPresetManager 72
+field IInterAppAudioHostVtbl.showSettingsView 80
+struct IInterAppAudioHost size 8 align 8
+field IInterAppAudioHost.lpVtbl 0
+iid IInterAppAudioHost_iid 3d74e50cdf685e41ae285bd4e2cdc8fd
+struct IInterAppAudioConnectionNotificationVtbl size 32 align 8
+field IInterAppAudioConnectionNotificationVtbl.queryInterface 0
+field IInterAppAudioConnectionNotificationVtbl.addRef 8
+field IInterAppAudioConnectionNotificationVtbl.release 16
+field IInterAppAudioConnectionNotificationVtbl.onInterAppAudioConnectionStateChange 24
+struct IInterAppAudioConnectionNotification size 8 align 8
+field IInterAppAudioConnectionNotification.lpVtbl 0
+iid IInterAppAudioConnectionNotification_iid 2dc72060c25fa14ab0950db5d7d6d5cf
+struct IInterAppAudioPresetManagerVtbl size 56 align 8
+field IInterAppAudioPresetManagerVtbl.queryInterface 0
+field IInterAppAudioPresetManagerVtbl.addRef 8
+field IInterAppAudioPresetManagerVtbl.release 16
+field IInterAppAudioPresetManagerVtbl.runLoadPresetBrowser 24
+field IInterAppAudioPresetManagerVtbl.runSavePresetBrowser 32
+field IInterAppAudioPresetManagerVtbl.loadNextPreset 40
+field IInterAppAudioPresetManagerVtbl.loadPreviousPreset 48
+struct IInterAppAudioPresetManager size 8 align 8
+field IInterAppAudioPresetManager.lpVtbl 0
+iid IInterAppAudioPresetManager_iid c4fce6adc9461d4eb3b49a80c93fefdd
+struct IAudioProcessorVtbl size 88 align 8
+field IAudioProcessorVtbl.queryInterface 0
+field IAudioProcessorVtbl.addRef 8
+field IAudioProcessorVtbl.release 16
+field IAudioProcessorVtbl.setBusArrangements 24
+field IAudioProcessorVtbl.getBusArrangement 32
+field IAudioProcessorVtbl.canProcessSampleSize 40
+field IAudioProcessorVtbl.getLatencySamples 48
+field IAudioProcessorVtbl.setupProcessing 56
+field IAudioProcessorVtbl.setProcessing 64
+field IAudioProcessorVtbl.process 72
+field IAudioProcessorVtbl.getTailSamples 80
+struct IAudioProcessor size 8 align 8
+field IAudioProcessor.lpVtbl 0
+iid IAudioProcessor_iid 993f0442dab73c45a569e79d9aaec33d
+struct IAudioPresentationLatencyVtbl size 32 align 8
+field IAudioPresentationLatencyVtbl.queryInterface 0
+field IAudioPresentationLatencyVtbl.addRef 8
+field IAudioPresentationLatencyVtbl.release 16
+field IAudioPresentationLatencyVtbl.setAudioPresentationLatencySamples 24
+struct IAudioPresentationLatency size 8 align 8
+field IAudioPresentationLatency.lpVtbl 0
+iid IAudioPresentationLatency_iid 78ce9e307debae4f8b2225d909fd08b6
+struct IProcessContextRequirementsVtbl size 32 align 8
+field IProcessContextRequirementsVtbl.queryInterface 0
+field IProcessContextRequirementsVtbl.addRef 8
+field IProcessContextRequirementsVtbl.release 16
+field IProcessContextRequirementsVtbl.getProcessContextRequirements 24
+struct IProcessContextRequirements size 8 align 8
+field IProcessContextRequirements.lpVtbl 0
+iid IProcessContextRequirements_iid 0343652a76ef3d4e95b5fe83730ef6d0
+struct IMidiMapping2Vtbl size 56 align 8
+field IMidiMapping2Vtbl.queryInterface 0
+field IMidiMapping2Vtbl.addRef 8
+field IMidiMapping2Vtbl.release 16
+field IMidiMapping2Vtbl.getNumMidi2ControllerAssignments 24
+field IMidiMapping2Vtbl.getMidi2ControllerAssignments 32
+field IMidiMapping2Vtbl.getNumMidi1ControllerAssignments 40
+field IMidiMapping2Vtbl.getMidi1ControllerAssignments 48
+struct IMidiMapping2 size 8 align 8
+field IMidiMapping2.lpVtbl 0
+iid IMidiMapping2_iid 884be16df903094fa2552f0f9326593e
+struct IMidiLearn2Vtbl size 40 align 8
+field IMidiLearn2Vtbl.queryInterface 0
+field IMidiLearn2Vtbl.addRef 8
+field IMidiLearn2Vtbl.release 16
+field IMidiLearn2Vtbl.onLiveMidi2ControllerInput 24
+field IMidiLearn2Vtbl.onLiveMidi1ControllerInput 32
+struct IMidiLearn2 size 8 align 8
+field IMidiLearn2.lpVtbl 0
+iid IMidiLearn2_iid 8a497ef0867827438b431ceda3c553fc
+struct IHostApplicationVtbl size 40 align 8
+field IHostApplicationVtbl.queryInterface 0
+field IHostApplicationVtbl.addRef 8
+field IHostApplicationVtbl.release 16
+field IHostApplicationVtbl.getName 24
+field IHostApplicationVtbl.createInstance 32
+struct IHostApplication size 8 align 8
+field IHostApplication.lpVtbl 0
+iid IHostApplication_iid cc95e5582ddb69498b6aaf8c36a664e5
+struct IVst3ToVst2WrapperVtbl size 24 align 8
+field IVst3ToVst2WrapperVtbl.queryInterface 0
+field IVst3ToVst2WrapperVtbl.addRef 8
+field IVst3ToVst2WrapperVtbl.release 16
+struct IVst3ToVst2Wrapper size 8 align 8
+field IVst3ToVst2Wrapper.lpVtbl 0
+iid IVst3ToVst2Wrapper_iid ec3a63291c1de247bb85b97bd36eac61
+struct IVst3ToAUWrapperVtbl size 24 align 8
+field IVst3ToAUWrapperVtbl.queryInterface 0
+field IVst3ToAUWrapperVtbl.addRef 8
+field IVst3ToAUWrapperVtbl.release 16
+struct IVst3ToAUWrapper size 8 align 8
+field IVst3ToAUWrapper.lpVtbl 0
+iid IVst3ToAUWrapper_iid c5c6b8a395c08846b0916f0bb697aa44
+struct IVst3ToAAXWrapperVtbl size 24 align 8
+field IVst3ToAAXWrapperVtbl.queryInterface 0
+field IVst3ToAAXWrapperVtbl.addRef 8
+field IVst3ToAAXWrapperVtbl.release 16
+struct IVst3ToAAXWrapper size 8 align 8
+field IVst3ToAAXWrapper.lpVtbl 0
+iid IVst3ToAAXWrapper_iid c69d316dc5604262b32c951b93bef4c6
+struct IVst3WrapperMPESupportVtbl size 40 align 8
+field IVst3WrapperMPESupportVtbl.queryInterface 0
+field IVst3WrapperMPESupportVtbl.addRef 8
+field IVst3WrapperMPESupportVtbl.release 16
+field IVst3WrapperMPESupportVtbl.enableMPEInputProcessing 24
+field IVst3WrapperMPESupportVtbl.setMPEInputDeviceSettings 32
+struct IVst3WrapperMPESupport size 8 align 8
+field IVst3WrapperMPESupport.lpVtbl 0
+iid IVst3WrapperMPESupport_iid 67901444cf42f94b8800b750f7359fe3
+struct IParameterFinderVtbl size 32 align 8
+field IParameterFinderVtbl.queryInterface 0
+field IParameterFinderVtbl.addRef 8
+field IParameterFinderVtbl.release 16
+field IParameterFinderVtbl.findParameter 24
+struct IParameterFinder size 8 align 8
+field IParameterFinder.lpVtbl 0
+iid IParameterFinder_iid 0283610f5d218745a512073c77b9d383
+struct NoteOnOrchestralArticulation_IInfoVtbl size 32 align 8
+field NoteOnOrchestralArticulation_IInfoVtbl.queryInterface 0
+field NoteOnOrchestralArticulation_IInfoVtbl.addRef 8
+field NoteOnOrchestralArticulation_IInfoVtbl.release 16
+field NoteOnOrchestralArticulation_IInfoVtbl.getVariationsInfo 24
+struct NoteOnOrchestralArticulation_IInfo size 8 align 8
+field NoteOnOrchestralArticulation_IInfo.lpVtbl 0
+iid NoteOnOrchestralArticulation_IInfo_iid b4a9347dca89f4459284a9fd4dd9c906
+struct ITransportControlVtbl size 40 align 8
+field ITransportControlVtbl.queryInterface 0
+field ITransportControlVtbl.addRef 8
+field ITransportControlVtbl.release 16
+field ITransportControlVtbl.requestAction 24
+field ITransportControlVtbl.isActionSupported 32
+struct ITransportControl size 8 align 8
+field ITransportControl.lpVtbl 0
+iid ITransportControl_iid 2df552d74300a048b431b045f0dca49c
+struct IUnitHandlerVtbl size 40 align 8
+field IUnitHandlerVtbl.queryInterface 0
+field IUnitHandlerVtbl.addRef 8
+field IUnitHandlerVtbl.release 16
+field IUnitHandlerVtbl.notifyUnitSelection 24
+field IUnitHandlerVtbl.notifyProgramListChange 32
+struct IUnitHandler size 8 align 8
+field IUnitHandler.lpVtbl 0
+iid IUnitHandler_iid f847514b54466b488dab30ba163a3c56
+struct IUnitHandler2Vtbl size 32 align 8
+field IUnitHandler2Vtbl.queryInterface 0
+field IUnitHandler2Vtbl.addRef 8
+field IUnitHandler2Vtbl.release 16
+field IUnitHandler2Vtbl.notifyUnitByBusChange 24
+struct IUnitHandler2 size 8 align 8
+field IUnitHandler2.lpVtbl 0
+iid IUnitHandler2_iid df8c9ff89e69a54b96aac9a481452b01
+struct IUnitInfoVtbl size 120 align 8
+field IUnitInfoVtbl.queryInterface 0
+field IUnitInfoVtbl.addRef 8
+field IUnitInfoVtbl.release 16
+field IUnitInfoVtbl.getUnitCount 24
+field IUnitInfoVtbl.getUnitInfo 32
+field IUnitInfoVtbl.getProgramListCount 40
+field IUnitInfoVtbl.getProgramListInfo 48
+field IUnitInfoVtbl.getProgramName 56
+field IUnitInfoVtbl.getProgramInfo 64
+field IUnitInfoVtbl.hasProgramPitchNames 72
+field IUnitInfoVtbl.getProgramPitchName 80
+field IUnitInfoVtbl.getSelectedUnit 88
+field IUnitInfoVtbl.selectUnit 96
+field IUnitInfoVtbl.getUnitByBus 104
+field IUnitInfoVtbl.setUnitProgramData 112
+struct IUnitInfo size 8 align 8
+field IUnitInfo.lpVtbl 0
+iid IUnitInfo_iid b5d64b3d3a91d24fa886e768a5eb92c1
+struct IProgramListDataVtbl size 48 align 8
+field IProgramListDataVtbl.queryInterface 0
+field IProgramListDataVtbl.addRef 8
+field IProgramListDataVtbl.release 16
+field IProgramListDataVtbl.programDataSupported 24
+field IProgramListDataVtbl.getProgramData 32
+field IProgramListDataVtbl.setProgramData 40
+struct IProgramListData size 8 align 8
+field IProgramListData.lpVtbl 0
+iid IProgramListData_iid 1fb08386357b704fa2651dec353af4ff
+struct IUnitDataVtbl size 48 align 8
+field IUnitDataVtbl.queryInterface 0
+field IUnitDataVtbl.addRef 8
+field IUnitDataVtbl.release 16
+field IUnitDataVtbl.unitDataSupported 24
+field IUnitDataVtbl.getUnitData 32
+field IUnitDataVtbl.setUnitData 40
+struct IUnitData size 8 align 8
+field IUnitData.lpVtbl 0
+iid IUnitData_iid 1196386c91d35d45b870b83394a0efdd
+struct IPlugInterfaceSupportVtbl size 32 align 8
+field IPlugInterfaceSupportVtbl.queryInterface 0
+field IPlugInterfaceSupportVtbl.addRef 8
+field IPlugInterfaceSupportVtbl.release 16
+field IPlugInterfaceSupportVtbl.isPlugInterfaceSupported 24
+struct IPlugInterfaceSupport size 8 align 8
+field IPlugInterfaceSupport.lpVtbl 0
+iid IPlugInterfaceSupport_iid 9e8bb54faa9e0f4eab361c1cccb56fea
+struct IParameterFunctionNameVtbl size 32 align 8
+field IParameterFunctionNameVtbl.queryInterface 0
+field IParameterFunctionNameVtbl.addRef 8
+field IParameterFunctionNameVtbl.release 16
+field IParameterFunctionNameVtbl.getParameterIDFromFunctionName 24
+struct IParameterFunctionName size 8 align 8
+field IParameterFunctionName.lpVtbl 0
+iid IParameterFunctionName_iid dce1216d19914b9da2a02fef6c1ae55c
+struct IParamValueQueueVtbl size 56 align 8
+field IParamValueQueueVtbl.queryInterface 0
+field IParamValueQueueVtbl.addRef 8
+field IParamValueQueueVtbl.release 16
+field IParamValueQueueVtbl.getParameterId 24
+field IParamValueQueueVtbl.getPointCount 32
+field IParamValueQueueVtbl.getPoint 40
+field IParamValueQueueVtbl.addPoint 48
+struct IParamValueQueue size 8 align 8
+field IParamValueQueue.lpVtbl 0
+iid IParamValueQueue_iid 183a260107ed6f4f98c9d3564686f9ba
+struct IParameterChangesVtbl size 48 align 8
+field IParameterChangesVtbl.queryInterface 0
+field IParameterChangesVtbl.addRef 8
+field IParameterChangesVtbl.release 16
+field IParameterChangesVtbl.getParameterCount 24
+field IParameterChangesVtbl.getParameterData 32
+field IParameterChangesVtbl.addParameterData 40
+struct IParameterChanges size 8 align 8
+field IParameterChanges.lpVtbl 0
+iid IParameterChanges_iid 639677a4b60b564ab44384a8466feb9d
