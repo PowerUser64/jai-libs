@@ -8,7 +8,11 @@
 //            object; everything except the C API is then made local, so the C++ runtime inside cannot clash with any
 //            other library in the program. Needs tar + bzip2, cc, ld, objcopy, ar and a g++ that knows its libstdc++.a.
 //   macOS    `libtool -static`. The system libc++ is used at link time. Needs tar and Xcode Command Line Tools.
-//   Windows  `lib.exe`, from upstream's static /MD build. Needs tar (ships with Windows) and a Visual Studio prompt.
+//   Windows  `lib.exe`, from upstream's static /MD build, leaving ONNX Runtime out: COFF archives can't hide symbols,
+//            so a private copy is impossible, and programs link `bindings/onnxruntime`'s archive instead (see
+//            c/link.jai and the README). The only name sherpa-onnx's own objects need from it is `OrtGetApiBase`.
+//            Afterwards this provides that archive too, as `build.jai -- libs onnxruntime` would. Needs tar (ships
+//            with Windows) and a Visual Studio prompt.
 //
 // Upstream only publishes .tar.bz2, which Extensions/Archive cannot read; that is why `tar` is needed here. Consumers
 // never run this. See tools/fetch.jai for the prebuilt download.
@@ -17,6 +21,7 @@
 //   jaic tools/build_libs.jai -interp -- force target=linux-arm64 libstdcxx=<path> libgcc_eh=<path> libgcc=<path>
 //        "cc=zig cc -target aarch64-linux-gnu.2.28" ld=ld.lld objcopy=llvm-objcopy ar=llvm-ar
 #load "../../../tools/build_common.jai";
+#load "coff_archive.jai";
 
 VERSION :: "2.0.3";
 HEADER_SHA256 :: "1f738de63a206328253ff471edda96b011fa1bd6f2a028f82967a7761abc2edd";
@@ -41,6 +46,9 @@ MEMBERS :: string.[
     "kaldi-hmm-gmm-core", "kaldi-native-fbank-core", "kaldi-native-io-core", "kissfft-float", "ssentencepiece_core",
     "utf8proc", "onnxruntime",
 ];
+
+// Upstream's member that is ONNX Runtime. Left out on Windows, where `bindings/onnxruntime` provides it.
+ONNXRUNTIME_MEMBER :: "onnxruntime";
 
 C_API_MEMBER :: "sherpa-onnx-c-api";
 
@@ -80,8 +88,9 @@ main :: () {
     if windows {
         args: [..] string;
         array_add(*args, "lib", "/NOLOGO", tprint("/OUT:%", output), tprint("%/%", unpacked, library_file(C_API_MEMBER, true)));
-        for MEMBERS array_add(*args, tprint("%/%", unpacked, library_file(it, true)));
+        for MEMBERS if it != ONNXRUNTIME_MEMBER array_add(*args, tprint("%/%", unpacked, library_file(it, true)));
         run(..args);
+        check_no_onnxruntime(output);
     } else if begins_with(platform, "macos") {
         args: [..] string;
         array_add(*args, "libtool", "-static", "-no_warning_for_no_symbols", "-o", output, tprint("%/%", unpacked, library_file(C_API_MEMBER, false)));
@@ -93,6 +102,26 @@ main :: () {
 
     if !file_exists(output) die("% was not written", output);
     print("wrote %\n", output);
+
+    // Building for the host only: the archive is needed to link anything, but not to write this one.
+    if windows && platform == host_platform() provide_onnxruntime();
+}
+
+// ---- Windows --------------------------------------------------------------------------------------------------
+
+// Fails if the archive defines any of ONNX Runtime, which would make the linker take some of it from here and the rest
+// from `bindings/onnxruntime`.
+check_no_onnxruntime :: (path: string) {
+    names, error := coff_archive_symbols(path);
+    if error die("%", error);
+    for names if is_onnxruntime_symbol(it) die("% still defines %, from ONNX Runtime", path, it);
+    if !array_find(names, "SherpaOnnxGetVersionStr") die("% doesn't define sherpa-onnx's C API", path);
+    print("% defines % symbols, none of them ONNX Runtime's\n", path, names.count);
+}
+
+// `bindings/onnxruntime`'s archive, which programs link on Windows: kept if there, else downloaded, else built.
+provide_onnxruntime :: () {
+    run("jaic", "build.jai", "-interp", "--", "libs", "onnxruntime", cwd = "../..");
 }
 
 // `name=value` from the command line, or "".

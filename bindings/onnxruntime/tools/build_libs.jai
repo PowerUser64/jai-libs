@@ -13,8 +13,8 @@
 //   macOS    `ld -r` with `-exported_symbol _OrtJaiGetApiBase`, which makes every other symbol local in the one object it
 //            writes; then `libtool -static`. The system libc++ is used at link time. Needs Xcode Command Line Tools.
 //   Windows  `lib.exe`, from the static /MD build, unchanged, plus `entry.obj`. COFF archives can't hide symbols, so
-//            ONNX Runtime stays global there; see the README for why that is safe beside sherpa-onnx. Needs tar (ships
-//            with Windows) and a Visual Studio prompt.
+//            ONNX Runtime stays global there. sherpa-onnx's Windows archive leaves its own out and links this one, so a
+//            program has one copy; see the README. Needs tar (ships with Windows) and a Visual Studio prompt.
 //
 // Consumers never run this. See tools/fetch.jai for the prebuilt download.
 //

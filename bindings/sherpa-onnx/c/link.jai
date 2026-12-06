@@ -20,9 +20,19 @@
     else #if OS == .MACOS && CPU == .X64   path := "lib/macos-x64/libsherpa-onnx.a";
     else #if OS == .WINDOWS && CPU == .X64 path := "lib/windows-x64/sherpa-onnx.lib";
     else return;
-    if file_exists(tprint("%../%", #filepath, path)) return;
-    compiler_report(tprint("sherpa-onnx: the archive % isn't here. Get it with:\n    cd %.. && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", path, #filepath));
+    if !file_exists(tprint("%../%", #filepath, path)) {
+        compiler_report(tprint("sherpa-onnx: the archive % isn't here. Get it with:\n    cd %.. && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", path, #filepath));
+    }
+    // On Windows, ONNX Runtime comes from the onnxruntime binding beside this one. The fetch above gets it too.
+    #if OS == .WINDOWS {
+        if !file_exists(tprint("%../%", #filepath, ONNXRUNTIME_ARCHIVE)) {
+            compiler_report(tprint("sherpa-onnx: on Windows it needs the onnxruntime binding's archive, %, which isn't here. Get it with:\n    cd %../../onnxruntime && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", ONNXRUNTIME_ARCHIVE, #filepath));
+        }
+    }
 }
+
+// Relative to the folder above this file. The onnxruntime binding must sit beside this one, as it does in this repository.
+ONNXRUNTIME_ARCHIVE :: "../onnxruntime/lib/windows-x64/onnxruntime.lib";
 
 LIBRARY_NAME :: "sherpa-onnx";
 #if OS == .LINUX && !IS_CROSS_COMPILING Dl :: #import "POSIX";
@@ -53,11 +63,19 @@ shared_build_loads :: (name: string) -> bool {
 }
 else #if OS == .MACOS && CPU == .ARM64 sherpa_lib :: #library,no_dll "../lib/macos-arm64/libsherpa-onnx";
 else #if OS == .MACOS && CPU == .X64   sherpa_lib :: #library,no_dll "../lib/macos-x64/libsherpa-onnx";
-else #if OS == .WINDOWS && CPU == .X64 sherpa_lib :: #library,no_dll "../lib/windows-x64/sherpa-onnx";
+else #if OS == .WINDOWS && CPU == .X64 {
+    sherpa_lib :: #library,no_dll "../lib/windows-x64/sherpa-onnx";
+    // sherpa-onnx's Windows archive leaves ONNX Runtime out, and finds `OrtGetApiBase` here: one ONNX Runtime per program,
+    // the onnxruntime binding's, shared with that binding if the program imports it too. COFF archives can't hide
+    // symbols, so a private copy as on Linux and macOS isn't possible. Any ONNX Runtime 1.x from 1.28 on works: sherpa-onnx
+    // 2.0.3 asks for version 28 of the C API, and reaches ONNX Runtime through nothing else. See the README.
+    onnxruntime_lib :: #library,no_dll,link_always "../../onnxruntime/lib/windows-x64/onnxruntime";
+}
 else #assert(false, "sherpa-onnx: no prebuilt library for this OS and CPU");
 
 // macOS: the C++ runtime is the system's, and onnxruntime uses Foundation. Linux needs nothing more: the C++ runtime is
-// inside the archive. Windows needs nothing more either: the objects name their system libraries themselves.
+// inside the archive. Windows needs nothing more either: the objects name their system libraries themselves, and
+// ONNX Runtime is linked above.
 #if OS == .MACOS {
     cpp_runtime :: #library,system,link_always "c++";
     foundation :: #system_library,link_always "Foundation";
