@@ -121,17 +121,21 @@ session, error := open_session("model.onnx", options);
 
 ## With sherpa-onnx in the same program
 
-[sherpa-onnx](../sherpa-onnx/) has its own copy of ONNX Runtime 1.28.2 inside its archive. Both bindings work in one program on Linux; [tools/check_with_sherpa.jai](tools/check_with_sherpa.jai) runs sherpa-onnx's recognizer and this binding's models alternately and at the same time, and the workflow runs it on every platform. How the two copies stay apart differs by platform:
+[sherpa-onnx](../sherpa-onnx/) has its own copy of ONNX Runtime 1.28.2 inside its archive on Linux and macOS, and uses this binding's on Windows. Both bindings work in one program; [tools/check_with_sherpa.jai](tools/check_with_sherpa.jai) runs sherpa-onnx's recognizer and this binding's models alternately and at the same time, and the workflow runs it on every platform. How the two copies stay apart differs by platform:
 
 | Platform | sherpa-onnx's archive | This archive | In one program |
 |---|---|---|---|
 | Linux | Every symbol but its C API hidden | Every symbol but `OrtJaiGetApiBase` hidden | Two independent copies |
 | macOS | ONNX Runtime fully global (`libtool -static`): `_OrtGetApiBase` and 46,000 `onnxruntime::` symbols | Every symbol but `_OrtJaiGetApiBase` made local by `ld -r -exported_symbol` | Two independent copies |
-| Windows | ONNX Runtime fully global: COFF archives can't hide symbols | The same, plus `OrtJaiGetApiBase` | **One shared copy.** All 887 objects of the ONNX Runtime library are byte-identical in both archives, so the linker takes each from whichever archive comes first and never both |
+| Windows | No ONNX Runtime at all: its archive leaves it out, and its `c/link.jai` links this archive | ONNX Runtime fully global (COFF archives can't hide symbols), plus `OrtJaiGetApiBase` | **One shared copy**, this binding's |
 
 One trap was found and handled on linux-arm64: sherpa-onnx's published archive refers *strongly* to `_ZTHN3re25hooks7contextE`, the TLS init function of RE2's `hooks::context`, which nothing defines. objcopy in binutils 2.38 turned the weak reference strong; alone it's harmless, since the final link drops the code using it, but beside a second RE2 that keeps that code, the link failed with "undefined reference to TLS init function for re2::hooks::context". So this archive renames its weak references to absent C++ symbols to private names (`OrtJaiWeak.*`), and keeps them weak, and the two link.
 
-So on Windows the two bindings must keep using the same ONNX Runtime build, csukuangfj's `win-x64-static_lib-MD-Release` of the same version. If either upgrades alone, a program using both would get duplicate-symbol errors, or a silent mix of two versions. The way out, should that be needed, is for sherpa-onnx's Windows archive to leave ONNX Runtime out and link this binding's. Sharing also means one ONNX Runtime environment on Windows: whichever binding starts ONNX Runtime first sets its logger, so `use_context_logger()` may not see messages there if sherpa-onnx started first.
+On Windows, then, sherpa-onnx runs on this binding's ONNX Runtime, and the two can be upgraded separately as long as this one stays new enough for sherpa-onnx: sherpa-onnx 2.0.3 refers to ONNX Runtime only through `OrtGetApiBase` and asks for version 28 of the C API, which any 1.x from 1.28 on provides. A newer sherpa-onnx may need a newer one; its README says which. Upgrading this binding to a version Microsoft built with a newer Visual Studio means linking with at least that Visual Studio, for sherpa-onnx users on Windows too. [sherpa-onnx's README](../sherpa-onnx/README.md#onnx-runtime-on-windows) has the details, and its `tests/linking.jai` checks the archives: no ONNX Runtime symbol in sherpa-onnx's, `OrtGetApiBase` in this one.
+
+Earlier both Windows archives held the same 887 ONNX Runtime objects, byte for byte, and the linker took each from whichever came first, which tied the two bindings to one build. The other way out, giving sherpa-onnx a private copy by renaming its 236,000 ONNX Runtime symbols in every object (llvm-objcopy's `--redefine-syms` works on COFF), was not taken: the objects' linker directives (`/alternatename`) name symbols too and would need rewriting, it doubles the ONNX Runtime in programs using both, and sherpa-onnx's download would stay at 900 MB.
+
+Sharing also means one ONNX Runtime environment on Windows: whichever binding starts ONNX Runtime first sets its logger, so `use_context_logger()` may not see messages there if sherpa-onnx started first.
 
 ## Where ONNX Runtime comes from
 
@@ -145,9 +149,9 @@ The archives repackage csukuangfj's [onnxruntime-libs](https://github.com/csukua
 | macos-x64 | `onnxruntime-osx-x86_64-static_lib-1.28.2.zip` |
 | windows-x64 | `onnxruntime-win-x64-static_lib-MD-Release-1.28.2.tar.bz2` |
 
-Nothing is compiled from ONNX Runtime's source here, for three reasons. Microsoft's repository (`github.com/microsoft/onnxruntime`) was unreachable when this was made, returning 404 for the repository, its tags and its source archives, so there was no source to build. A from-source build takes 10-20 GB and hours per platform. And on Windows, coexisting with sherpa-onnx needs byte-identical objects (above).
+Nothing is compiled from ONNX Runtime's source here, for two reasons. Microsoft's repository (`github.com/microsoft/onnxruntime`) was unreachable when this was made, returning 404 for the repository, its tags and its source archives, so there was no source to build. A from-source build takes 10-20 GB and hours per platform.
 
-The cost is **no XNNPACK**: these builds have the CPU provider only, and Microsoft publishes no static builds. Version 1.28.2 is three minor versions behind csukuangfj's newest, 1.31.0, and ONNX Runtime's newest on PyPI, 1.32.0; it's pinned to match sherpa-onnx for the Windows reason above.
+The cost is **no XNNPACK**: these builds have the CPU provider only, and Microsoft publishes no static builds. Version 1.28.2 is three minor versions behind csukuangfj's newest, 1.31.0, and ONNX Runtime's newest on PyPI, 1.32.0; it's pinned to the same version sherpa-onnx 2.0.3 uses, though on Windows sherpa-onnx would run on any 1.x from 1.28 on (above).
 
 ## Platforms
 

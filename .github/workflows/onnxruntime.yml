@@ -1,7 +1,7 @@
 name: onnxruntime
 on:
   push:
-    branches: [trunk, "ci/onnxruntime"]
+    branches: [trunk, "ci/onnxruntime", "ci/ort-windows"]
     paths: ["bindings/onnxruntime/**", "bindings/sherpa-onnx/**", "tools/**", "build.jai", ".github/workflows/onnxruntime.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
     paths: ["bindings/onnxruntime/**", "bindings/sherpa-onnx/**", "tools/**", "build.jai", ".github/workflows/onnxruntime.yml", ".github/workflows/_binding.yml", ".github/actions/**"]

@@ -5,9 +5,13 @@
 //
 // Archives are checked against tools/prebuilts.sha256, which the publish-prebuilts workflow fills in. Until that has
 // run, this stops and says so; build the archive instead with tools/build_libs.jai.
+//
+// On Windows, programs also link `bindings/onnxruntime`'s archive, since this one leaves ONNX Runtime out there (see
+// the README). This gets that one as well, through the repository's build.jai, published archives only.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "2.0.3";
+// The release the archives are published under: sherpa-onnx's version, plus "-N" for a later packaging of it.
+VERSION :: "2.0.3-2";
 
 main :: () {
     root := tprint("%..", #filepath);
@@ -16,4 +20,5 @@ main :: () {
     else name := "libsherpa-onnx.a";
     dest := tprint("lib/%", host_platform());
     fetch_prebuilt("sherpa-onnx", VERSION, "tools/prebuilts.sha256", tprint("%/%", dest, name), dest);
+    #if OS == .WINDOWS run("jaic", "build.jai", "-interp", "--", "libs", "onnxruntime", "prebuilt-only", cwd = "../..");
 }

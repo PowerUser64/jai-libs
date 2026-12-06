@@ -124,7 +124,7 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 | blake3 | `blake3` | `1.8.9` | `commit` |
 | sqlite | `sqlite` | `3.54.1` | `commit` |
 | ffmpeg | `ffmpeg` | `9.1` | `commit` |
-| sherpa-onnx | `sherpa-onnx` | `2.0.3` | `release` |
+| sherpa-onnx | `sherpa-onnx` | `2.0.3-2` | `release` |
 | llvm-faust | `llvm-faust` | `23.1.3-1` | `release` |
 | faust | `faust` | `2.95.5` | `release` |
 | soloud | `soloud` | `e82fd32` | `commit` |
