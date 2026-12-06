@@ -40,6 +40,7 @@ BINDINGS :: Binding.[
     .{"chromaprint", "bindings/chromaprint", "chromaprint", .["hello"], .["compare"]},
     .{"soxr", "bindings/soxr", "soxr", .["hello", "realtime"], .[]},
     .{"ebur128", "bindings/ebur128", "ebur128", .["hello", "normalize"], .[]},
+    .{"zstd", "bindings/zstd", "zstd", .["hello", "streaming", "dictionary"], .[]},
     // GPL, so it stays out of the combined test and demo: importing it would put those programs under the GPL too.
     .{"staffpad-timestretch", "ports/staffpad-timestretch", "", .["hello", "streaming"], .["stretch_wav"]},
 ];

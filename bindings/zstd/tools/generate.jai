@@ -1,0 +1,52 @@
+// Regenerates c/module.jai from vendor/include/. Maintainers only; consumers never run this:
+//   jaic tools/generate.jai -interp
+// Needs a C compiler and llvm-nm on PATH, and a built lib/<host>/ (see tools/build_libs.jai).
+//
+// The headers are read with ZSTD_STATIC_LINKING_ONLY and ZDICT_STATIC_LINKING_ONLY, so the advanced API is bound too:
+// it's safe here because the archive is linked statically and matches these headers exactly.
+#import "Basic";
+#import "String";
+#import "File";
+#import "Bindings_Generator";
+
+main :: () {
+    set_working_directory(tprint("%..", #filepath));
+    o: Generate_Bindings_Options;
+    #if OS == .WINDOWS archive := "lib/windows-x64/zstd";
+    else #if OS == .LINUX && CPU == .X64 archive := "lib/linux-x64/libzstd";
+    else #if OS == .LINUX archive := "lib/linux-arm64/libzstd";
+    else #if CPU == .ARM64 archive := "lib/macos-arm64/libzstd";
+    else archive := "lib/macos-x64/libzstd";
+    // The name carries a path on purpose: a bare name would also match a system libzstd.
+    array_add(*o.libraries, .{ filename = archive, identifier = "zstd_lib" });
+    o.generate_library_declarations = false; // link.jai picks the archive for each platform
+    array_add(*o.include_paths, "vendor/include");
+    array_add(*o.source_files, "vendor/include/zstd.h", "vendor/include/zdict.h", "vendor/include/zstd_errors.h");
+    array_add(*o.extra_clang_arguments, "-DZSTD_STATIC_LINKING_ONLY", "-DZDICT_STATIC_LINKING_ONLY");
+    o.footer = "#scope_file\n#load \"link.jai\";\n";
+    if !generate_bindings(o, "c/module.jai") exit(1);
+    fix_ternaries("c/module.jai");
+}
+
+// The generator copies C's `?:` in macro constants, which Jai spells `ifx`. zstd has one, ZSTD_HASHLOG_MAX; any other
+// stops this script, so that a new one is looked at rather than broken.
+fix_ternaries :: (path: string) {
+    text, ok := read_entire_file(path);
+    if !ok {
+        print("cannot read %\n", path);
+        exit(1);
+    }
+    FROM :: "ZSTD_HASHLOG_MAX :: (ZSTD_WINDOWLOG_MAX < 30) ? ZSTD_WINDOWLOG_MAX : 30;";
+    TO :: "ZSTD_HASHLOG_MAX :: ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30;";
+    text = replace(text, FROM, TO);
+    for line: split(text, "\n") {
+        code := line;
+        comment := find_index_from_left(code, "//");
+        if comment >= 0 code.count = comment;
+        if contains(code, " ? ") {
+            print("an unconverted ternary in %: %\n", path, line);
+            exit(1);
+        }
+    }
+    write_entire_file(path, text);
+}

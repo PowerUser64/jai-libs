@@ -16,6 +16,7 @@ Faust  :: #import "faust";
 Soloud :: #import "soloud";
 Soxr   :: #import "soxr";
 Loudness :: #import "ebur128";
+Zstd   :: #import "zstd";
 Print  :: #import "chromaprint";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../../bindings/ffmpeg/examples/sample.jai";
@@ -270,6 +271,15 @@ test_ebur128 :: () {
     check(abs(measure(-33) - -33) < 0.1, "ebur128: 10 dB quieter is -33 LUFS");
 }
 
+// zstd: a frame made by the zstd program (printf 'Hello, zstd!' > f && zstd -19 --check f).
+test_zstd :: () {
+    frame := u8.[0x28,0xb5,0x2f,0xfd,0x24,0x0c,0x61,0x00,0x00,0x48,0x65,0x6c,0x6c,0x6f,0x2c,0x20,0x7a,0x73,0x74,0x64,0x21,0x6d,0xd9,0x67,0x0a];
+    text, error := Zstd.decompress(frame);
+    defer array_free(text);
+    check(error.kind == .NONE && cast(string) text == "Hello, zstd!", "zstd: decompresses a frame from the zstd program");
+    check(Zstd.frame_header(frame).content_size == 12, "zstd: reads its header");
+}
+
 main :: () {
     test_blake3();
     test_sqlite();
@@ -282,6 +292,7 @@ main :: () {
     test_chromaprint();
     test_soxr();
     test_ebur128();
+    test_zstd();
     if failures { print("% FAILED\n", failures); exit(1); }
     print("all bindings passed in one program\n");
 }

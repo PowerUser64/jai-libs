@@ -1,0 +1,15 @@
+name: zstd
+on:
+  push:
+    branches: [trunk, "ci/zstd"]
+    paths: ["bindings/zstd/**", "tools/**", "build.jai", ".github/workflows/zstd.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/zstd/**", "tools/**", "build.jai", ".github/workflows/zstd.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: zstd}
