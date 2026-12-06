@@ -15,18 +15,6 @@
 #include <utility>
 #include <vector>
 
-#ifdef _WIN32
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  include <windows.h>
-#else
-#  include <sys/stat.h>
-#endif
-
 #include "taglib.h"
 #include "fileref.h"
 #include "tag.h"
@@ -65,6 +53,19 @@
 #include "dsdifffile.h"
 #include "shortenfile.h"
 #include "matroskafile.h"
+
+// After TagLib's headers, so that none of windows.h's macros can reach them.
+#ifdef _WIN32
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#else
+#  include <sys/stat.h>
+#endif
 
 using namespace TagLib;
 
