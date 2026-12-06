@@ -12,6 +12,7 @@
 #import "File_Utilities";
 #import "Extensions/Testing";
 #import "taglib";
+#import "testkit"; // test_dir
 
 // ---- Bytes --------------------------------------------------------------------------------------------------------
 
