@@ -1,6 +1,6 @@
 // export_plugin: the one line that turns an author's struct into a plugin a host can load.
 
-// The plugin formats. CLAP and VST3 have adapters so far; asking for another stops the build with a message.
+// The plugin formats. CLAP, VST3 and VST2 have adapters so far; asking for another stops the build with a message.
 Plugin_Format :: enum u8 {
     CLAP;
     VST3;
@@ -41,7 +41,8 @@ export_plugin :: ($T: Type, options: Export_Options = .{}) -> string {
         if format == {
             case .CLAP; print_to_builder(*b, "#load \"%clap/export_clap.jai\";\n", here);
             case .VST3; print_to_builder(*b, "#load \"%vst3/export_vst3.jai\";\n", here);
-            case;       print_to_builder(*b, "#assert(false, \"audio-plugin.export_plugin: there's no % adapter yet; CLAP and VST3 are the formats so far\");\n", format);
+            case .VST2; print_to_builder(*b, "#load \"%vst2/export_vst2.jai\";\n", here);
+            case;       print_to_builder(*b, "#assert(false, \"audio-plugin.export_plugin: there's no % adapter yet; CLAP, VST3 and VST2 have one\");\n", format);
         }
     }
     return builder_to_string(*b);
@@ -90,4 +91,14 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
     #if #exists(T.deactivate) c.deactivate = (user: *void) { T.deactivate(cast(*T) user); };
     #if #exists(T.reset) c.reset = (user: *void) { T.reset(cast(*T) user); };
     return c;
+}
+
+// At compile time, in a plugin's own build: leaves `<format>.format` beside the shared library, which tells
+// build_plugin to package it for that format. Each `<format>/export_<format>.jai` calls it.
+note_exported_format :: (format: string) {
+    Compiler :: #import "Compiler";
+    File :: #import "File";
+    o := Compiler.get_build_options();
+    if o.output_type != .DYNAMIC_LIBRARY || !o.output_path return;
+    File.write_entire_file(tprint("%/%.format", o.output_path, format), format);
 }

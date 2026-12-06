@@ -37,3 +37,5 @@ __audio_plugin_vst3_get_factory :: () -> *void #c_call { return __Audio_Plugin_V
     path := ifx o.output_path then __Basic.tprint("%/moduleinfo.json", o.output_path) else "moduleinfo.json";
     __File.write_entire_file(path, __Audio_Plugin_Vst3.vst3_moduleinfo(__AUDIO_PLUGIN_TYPE.INFO, name));
 }
+
+#run __Audio_Plugin.note_exported_format("VST3");

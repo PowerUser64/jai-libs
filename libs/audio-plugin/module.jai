@@ -72,6 +72,7 @@ Plugin_Info :: struct {
     note_input := false;        // takes notes and MIDI; always true for an INSTRUMENT or NOTE_EFFECT
     note_output := false;       // sends notes and MIDI
     state_version: u32 = 1;     // raise when a saved state's meaning changes; older states still load
+    vst2_id: string;            // VST 2's four-character unique id; empty for one derived from `id` (see audio-plugin/vst2)
     vst3_class_id: string;      // VST3's class id, 32 hex digits; default: made from `id` (see audio-plugin/vst3)
 }
 

@@ -11,7 +11,7 @@
 //   539C277D6D340312D5D3888748D9004C;
 // - the state bytes, as in tests/clap.jai.
 //
-// One test, @serial: it builds the same plugins as the CLAP test, and two builds of one plugin at once would clash.
+// Called from tests/clap.jai's one test, after the CLAP checks, so the plugins are built once.
 #import "Basic";
 #import "Math";
 #import "String";
@@ -27,7 +27,7 @@ VST3_PROBE_CID :: "539C277D6D340312D5D3888748D9004C";
 VST3_GAIN_PARAM :: 0x046C1BF5;
 MINUS_6_DB_NORMALIZED :: 0.6426119047619048;
 
-vst3_adapter :: (t: *Test) {
+vst3_adapter :: () {
     vst3_bundle_is_laid_out();
     vst3_lists_the_gain_class();
     vst3_moduleinfo_matches_the_factory();
@@ -41,23 +41,12 @@ vst3_adapter :: (t: *Test) {
     vst3_probe_parameters_come_from_notes();
     vst3_notes_land_on_their_samples();
     vst3_allocating_on_the_audio_thread_stops_the_plugin();
-} @test @serial
-
-vst3_built: [..] string;
-
-// Builds a plugin with its build script once per run, and gives the path to the .vst3 it wrote.
-vst3_build :: (script: string, bundle: string) -> string {
-    root := tprint("%..", #filepath);
-    path := tprint("%/%", root, bundle);
-    for vst3_built if it == path return path;
-    result, out, err := run_command("jaic", script, "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
-    assert(result.exit_code == 0, "building % failed:\n%\n%", script, out, err);
-    array_add(*vst3_built, copy_string(path,, temp),, temp);
-    return path;
 }
 
-vst3_gain_path :: () -> string { return vst3_build("examples/gain/build.jai", "examples/gain/Gain.vst3"); }
-vst3_probe_path :: () -> string { return vst3_build("tests/probe/build.jai", "tests/probe/Probe.vst3"); }
+// The bundles beside the .clap files tests/clap.jai builds: one build makes every format.
+vst3_gain_path :: () -> string { return vst3_beside(gain_path()); }
+vst3_probe_path :: () -> string { return vst3_beside(probe_path()); }
+vst3_beside :: (clap: string) -> string { return tprint("%.vst3", slice(clap, 0, clap.count - 5)); }
 
 vst3_cid :: (text: string) -> Tuid {
     id, ok := tuid_from_text(text);

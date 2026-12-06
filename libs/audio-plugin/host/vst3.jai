@@ -106,7 +106,7 @@ open_vst3 :: (path: string) -> Vst3_Library, error: string {
     #if OS == .MACOS {
         plist, ok := read_entire_file(tprint("%/Contents/Info.plist", path), log_errors = false,, temp);
         if !ok { close(*library); return .{}, tprint("% has no Contents/Info.plist, so it isn't a bundle", path); }
-        executable := plist_value(plist, "CFBundleExecutable");
+        executable := vst3_plist_value(plist, "CFBundleExecutable");
         if !executable { close(*library); return .{}, tprint("%'s Info.plist has no CFBundleExecutable", path); }
         binary := tprint("%/Contents/MacOS/%", path, executable);
     } else #if OS == .WINDOWS {
@@ -455,6 +455,18 @@ load_state :: (instance: Vst3_Instance, bytes: [] u8, chunk := 0) -> ok: bool {
 }
 
 #scope_file
+
+// The <string> after <key>name</key> in a property list, as temporary text; "" if there's none.
+vst3_plist_value :: (plist: string, name: string) -> string {
+    key := tprint("<key>%</key>", name);
+    at := find_index_from_left(plist, key);
+    if at < 0 return "";
+    rest := slice(plist, at + key.count, plist.count - at - key.count);
+    start := find_index_from_left(rest, "<string>");
+    end := find_index_from_left(rest, "</string>");
+    if start < 0 || end < start return "";
+    return slice(rest, start + 8, end - start - 8);
+}
 
 sort_points :: (points: [] Queued_Point) {
     for i: 1..points.count - 1 {

@@ -1,8 +1,8 @@
 # audio-plugin for Jai
 
-Audio plugins in pure Jai. You write one struct, whose fields marked `@Param` are the plugin's parameters, and a `process` procedure; one line exports it, and a three-line build script makes a `.clap` a host can load. No C or C++ is compiled or linked into a plugin.
+Audio plugins in pure Jai. You write one struct, whose fields marked `@Param` are the plugin's parameters, and a `process` procedure; one line exports it, and a three-line build script makes a `.clap`, and VST3 and VST 2 plugins if asked, that a host can load. No C or C++ is compiled or linked into a plugin.
 
-The core knows no plugin format. It's modelled on CLAP: a descriptor, parameters, audio ports, events at sample offsets, and saved state. A thin adapter per format turns that format's calls into calls on the core. CLAP is the only adapter so far; VST3, AU (v2) and VST2 are meant to follow without authors changing their code.
+The core knows no plugin format. It's modelled on CLAP: a descriptor, parameters, audio ports, events at sample offsets, and saved state. A thin adapter per format turns that format's calls into calls on the core. CLAP, VST3 and VST 2 have adapters so far; AU (v2) is meant to follow without authors changing their code.
 
 ## Quick start
 
@@ -24,7 +24,7 @@ Gain :: struct {
     }
 }
 
-#insert #run export_plugin(Gain, .{formats = .[.CLAP]});
+#insert #run export_plugin(Gain, .{formats = .[.CLAP, .VST3]});
 ```
 
 `build.jai`, beside it:
@@ -35,10 +35,10 @@ Gain :: struct {
 ```
 
 ```sh
-jaic build.jai -import_dir path/to/jai-libs/libs      # writes Gain.clap
+jaic build.jai -import_dir path/to/jai-libs/libs      # writes Gain.clap and Gain.vst3
 ```
 
-`Gain.clap` is the shared library, renamed, on Linux and Windows, and a bundle folder with an `Info.plist` on macOS. The full example is [examples/gain](examples/gain/gain.jai). From this folder:
+`Gain.clap` is the shared library, renamed, on Linux and Windows, and a bundle folder with an `Info.plist` on macOS. `Gain.vst3` is a bundle folder on every platform (see [VST3](#vst3)). Both come from the one library, which exports both formats' entry points. The full example is [examples/gain](examples/gain/gain.jai). From this folder:
 
 ```sh
 jaic examples/gain/build.jai -import_dir ..
@@ -47,10 +47,10 @@ jacket test
 
 ## Getting it into a project
 
-`libs/audio-plugin` needs `bindings/clap` beside it, in the same jai-libs layout: `build_plugin` adds both `libs/` and `bindings/` to the plugin's import path itself. So:
+`libs/audio-plugin` needs `bindings/clap` and `bindings/vst3` beside it, in the same jai-libs layout: `build_plugin` adds both `libs/` and `bindings/` to the plugin's import path itself. So:
 
 1. Clone jai-libs and point your build script at it: `jaic build.jai -import_dir path/to/jai-libs/libs`.
-2. Or copy `libs/audio-plugin/` and `bindings/clap/` into one folder and pass that folder, plus `import_dirs` in `Plugin_Build` if you move them apart.
+2. Or copy `libs/audio-plugin/`, `bindings/clap/` and `bindings/vst3/` into one folder and pass that folder, plus `import_dirs` in `Plugin_Build` if you move them apart.
 
 ## What you need
 
@@ -90,17 +90,30 @@ Everything an adapter uses is in [instance.jai](instance.jai), [params.jai](para
 - Contexts: wrap each host call in `with_main_context(#code {...})` or `with_audio_context(instance, #code {...})`.
 - Exporting: `export_plugin` writes `__AUDIO_PLUGIN_TYPE :: T;` and `#load`s `export_class.jai` and one `<format>/export_<format>.jai` per format. That file declares the format's exported entry procedures with `#program_export`, calling into the adapter module, and any data symbols with `exported_data_asm` (below). The adapter module itself (`audio-plugin/clap`) holds the format's structs and callbacks.
 
-A new format needs: a `Plugin_Format` member, a case in `export_plugin`, `<format>/export_<format>.jai`, the adapter module, and packaging in `build_plugin`.
+A new format needs: a `Plugin_Format` member, a case in `export_plugin`, `<format>/export_<format>.jai`, the adapter module, and packaging in `build_plugin`. The export file calls `#run __Audio_Plugin.note_exported_format("<FORMAT>")`, which leaves a marker beside the library while it compiles, so `build_plugin` packages only the formats the source exports.
+
+## VST3
+
+[vst3/module.jai](vst3/module.jai) is the adapter, on [bindings/vst3](../../bindings/vst3/README.md) (Steinberg's VST3 C API from SDK 3.8.1), and [vst3/export_vst3.jai](vst3/export_vst3.jai) exports `GetPluginFactory` and the platform's module entry and exit: `ModuleEntry`/`ModuleExit` on Linux, `bundleEntry`/`bundleExit` on macOS, `InitDll`/`ExitDll` on Windows. All are procedures, so no data symbol is needed.
+
+- **One object, single component.** The plugin's one class is an IComponent, IAudioProcessor, IEditController and IProcessContextRequirements in one object, and `getControllerClassId` says there's no separate controller class, so hosts get the controller by querying the component. That's what the SDK's own `SingleComponentEffect` does, and what iPlug2's VST3 builds do by default, which hosts load. It keeps the processor and controller on one core instance, whose values already cross threads atomically. Steinberg's validator reports it as "Processor and edit controller united" and passes it. The cost is that a host can't run the two halves in different processes or on different machines; the class doesn't claim `kDistributable`.
+- **The class id** is `Plugin_Info.vst3_class_id`, 32 hex digits, if set, and otherwise four FNV-1a hashes of `"vst3-<n>:<id>"` for n 0 to 3. Changing `id` changes it, which hosts see as a different plugin; to keep the id of a plugin released before, set `vst3_class_id`.
+- **Categories.** "Audio Module Class", with subcategories "Fx", "Instrument" or "Fx|Analyzer" from `kind`, then those of `features` that VST3 has a word for ("utility" is "Tools", "stereo" is "Stereo", "reverb" is "Reverb", and so on, in `FEATURE_WORDS`).
+- **Parameters** are the core's, with VST3 ids the core ids with the top bit cleared (VST3 wants them below 2^31; a clash stops the factory and says which). Values are normalized linearly over the core's `min` to `max`; stepped ones have `stepCount` = `max - min` and map back as the SDK's `RangeParameter` does, each value taking an equal share of 0 to 1. An enum is `kIsList`, `hidden` is `kIsHidden`, `readonly` is `kIsReadOnly`, `bypass` is `kIsBypass`, and anything automatable is `kCanAutomate`. Text both ways is the core's.
+- **Processing.** Every point of every parameter queue and every input event is merged into one list, sorted by sample offset, and the core's runner splits the block at each, so a change lands on its own sample. VST3's linear ramp between two points of a queue becomes a step at each point. A call with no samples applies the changes only. 32-bit samples only: `canProcessSampleSize` refuses 64-bit. At most 4096 points and events per call are taken; more are dropped.
+- **Events in**: note on and off, with note ids, and poly pressure as a PRESSURE expression. VST3 doesn't send MIDI controllers, pitch bend or channel pressure as events, only through an `IMidiMapping` to parameters, which this adapter doesn't offer yet, so a plugin's `MIDI` events don't arrive in VST3. **Events out**, with `send_event`: note on and off, MIDI notes as VST3 notes, and MIDI controllers, channel pressure, pitch bend and program change as legacy MIDI CC events. NOTE_END and NOTE_CHOKE have no VST3 form and aren't sent.
+- **Buses**: one main audio input and output, with the core's channel counts (mono, stereo, or the first n speakers), and an event input and output of 16 channels when the plugin takes or sends notes. `setBusArrangements` accepts only those arrangements, so hosts fall back to them.
+- **State** is the core's bytes, unchanged, through `IComponent::getState`/`setState`, read and written in whatever pieces the stream moves. After `setState` the adapter calls the host's `restartComponent(kParamValuesChanged)`. `setComponentState` loads the same bytes again, which changes nothing; the controller has no state of its own.
+- **Bundle**, from `build_plugin`: `Name.vst3/Contents/x86_64-linux/Name.so` (`aarch64-linux` on arm64), `Name.vst3/Contents/x86_64-win/Name.vst3`, or on macOS `Name.vst3/Contents/MacOS/Name` with `Info.plist` and `PkgInfo`; and `Contents/Resources/moduleinfo.json` on all, written by the plugin's own compile from the same procedures as the factory, so they agree. On macOS the executable is a dynamic library, as for CLAP.
+- **Not yet**: an editor (`createView` gives none), `IMidiMapping`, note expression, units and programs, latency and tail, 64-bit processing, more than one bus each way.
 
 ## What the other formats will need
 
-Read from their SDKs' headers and the code here, not yet built or run:
+Read from their SDKs' headers and the code here, not yet built or run (VST3 and VST 2 are done: see their sections):
 
-- **VST3** (from steinbergmedia/vst3_c_api): one exported procedure, `GetPluginFactory`, plus `InitDll`/`ExitDll` on Windows, `ModuleEntry`/`ModuleExit` on Linux and `bundleEntry`/`bundleExit` on macOS, all functions, so no data symbol. COM-style objects with vtables, reference counting and `queryInterface` by 16-byte ids, for the component, edit controller, audio processor and streams; a 16-byte class id per plugin, which can be derived from `INFO.id` by hashing or given as a new `Plugin_Info` field with a default. Parameters are normalised 0 to 1 with per-block point queues (`IParamValueQueue`), which map onto `advance`/`deliver`; the controller and processor are separate objects, which the atomic values already allow. A `.vst3` bundle folder on every platform (`Contents/x86_64-linux/`, `Contents/x86_64-win/`, `Contents/MacOS/`), and `moduleinfo.json`. Validate with pluginval.
 - **AU v2** (macOS system frameworks): exported factory function named in the bundle's `Info.plist` `AudioComponents` entry, with four-character type, subtype and manufacturer codes (new `Plugin_Info` fields with defaults); a `.component` bundle with `-bundle` linking is usual, though a dynamic library may do; `AudioUnitGetProperty`/`SetProperty`/`Render` callbacks with Core Audio's types bound from the system headers, parameters as `AudioUnitParameterValue` with ramps, and state as a property list (this layout's bytes can go in as data). Validate with `auval`.
-- **VST2** (from Xaymar's clean-room vst2sdk): one exported function, `VSTPluginMain` (and `main` on macOS), returning an `AEffect` struct the plugin owns, whose `dispatcher` handles opcodes; parameters are 0 to 1 floats with no sample offsets, so events land at block starts unless MIDI's `deltaFrames` are used; state as a chunk (`effGetChunk`), which can be this layout. A plain shared library, `.dll`/`.so`, or a `.vst` bundle on macOS.
 
-All three take this core as it is; the format-specific parts are their entry points, packaging, and normalising parameter values, which `Param_Info` has the range for.
+AU can take this core as it is, as VST3 and VST 2 did; the format-specific parts are its entry points, packaging, and normalising parameter values, which `Param_Info` has the range for.
 
 ## Jacket limits met, and how they're handled
 
@@ -118,6 +131,10 @@ Found in Jacket 0.44.0, both the release and the source checkout, with the evide
 
 - `tests/core.jai`, in-process with no adapter: parameters from notes (names, ranges, defaults, kinds, flags, enum names, ids), clamping, rounding and text both ways, reading and writing fields of every kind, state bytes against a layout written out by hand (ids are FNV-1a of the field names and the doubles are `struct.pack('<d')`, both from Python), loading older, partial, truncated, newer and foreign states, a block split at three events with each stretch's offset, length and parameter value checked, main-thread requests reaching the audio thread, and the audio allocator counting an allocation and a free.
 - `tests/clap.jai`, through the test host in `host/`, on `Gain.clap` and `tests/probe/Probe.clap`, both built by the test: the descriptor and features, the parameter's id, name, range, default and flags, -6.0206 dB halving a ramp within 1e-6 (10^(-6.0206/20) = 0.49999999501), automation points at samples 100 and 300 landing exactly there, in place, text conversions ("-6.02 dB"), state bytes equal to the documented ones, a round trip through streams that move one or three bytes at a time, bad states refused with nothing changed, the probe's five parameters of every kind, notes, MIDI and a parameter change landing on their samples, a NOTE_END sent back at the note off's sample, and a separate program that loads the probe, makes it allocate in `process`, and is stopped with the message on stderr.
+- `tests/vst2.jai`, run from the same test after the CLAP checks, through the test host's VST 2 side ([host/vst2.jai](host/vst2.jai)) on the VST 2 builds of both plugins: the effect's fields (magic, the derived ids `Mtkv` and `0QwU`, worked out separately in Python, version, channels, flags, category), names and `SUPPORTS` answers, the parameter's name, label and text at both ends of its range, -6.0206 dB (53.9794 / 84 in 0 to 1) halving a ramp within 1e-6 through `process_float` and `process_double`, a value set between blocks applying from the first sample of the next, the chunk equal to the documented bytes (the same as CLAP's) and loading into a second instance, bad chunks refused with nothing changed, the probe's notes from MIDI landing on their delta frames (40, 90, 150 and 200, the last a note-on with velocity 0), its control change coming back at frame 220 through host opcode 0x08, want-MIDI on resume, and a separate program that loads the probe as VST 2, makes it allocate in `process`, and is stopped.
+- [tests/vst2_c_host/host.c](tests/vst2_c_host/host.c), run in CI by `tests/vst2_c_host/run.jai` with the platform's C compiler (MSVC on Windows): a C host on vst.h loads both built plugins and checks the same things from C: the -6.0206 dB halving in 32 and 64 bits, the documented chunk bytes and loading them elsewhere, notes at their frames, and the event sent back.
+- pluginval 1.0.4 (Tracktion's release, which hosts VST 2) on both VST 2 builds at strictness 10, GUI tests skipped, by `tools/run_pluginval.jai`, on every platform but linux-arm64, which pluginval has no release for.
+- `tests/vst3.jai`, run from the same test after the VST 2 checks, through the test host's VST3 half ([host/vst3.jai](host/vst3.jai), which plays a host's part only through VST3's interfaces), on `Gain.vst3` and `Probe.vst3`, built from the same sources: the bundle's layout for the platform, the factory's info and class (category, subcategories "Fx|Tools|Stereo", SDK version, cardinality), the class id against one computed in Python, moduleinfo.json agreeing with the factory, the parameter's id, title, units, default and flags, normalized values both ways ((60 - 6.0206) / 84 = 0.6426119047619048), -6.0206 dB halving a ramp within 1e-6, points at samples 100 and 300 landing exactly there, in place, text both ways, the same documented state bytes as CLAP's, a round trip through streams moving one or three bytes at a time with `restartComponent(kParamValuesChanged)` after it, bad states refused with nothing changed, the probe's five parameters (ids, step counts, flags, stepped values taking equal shares of 0 to 1), a parameter point and four notes queued out of order landing on their samples, and the probe stopped for allocating on the audio thread.
 - `tests/shared_library/`, run in CI: a minimal Jai shared library exporting a procedure and a data symbol, loaded with `dlopen`/`LoadLibraryW`, both read and the values checked.
 
 clap-validator 0.4.1 (commit `152b982`) runs in CI on both plugins: the release build on four platforms, and on linux-arm64 the same commit built with cargo. In CI run 47630525896, on all five platforms, neither plugin failed any of the 44 tests:
@@ -132,6 +149,13 @@ clap-validator 0.4.1 (commit `152b982`) runs in CI on both plugins: the release 
 
 Every warning is `process-audio-denormals`: on x64 the plugin took 1.8 to 3.3 times as long on denormal input, because nothing sets the CPU's flush-to-zero mode yet. Doing that needs `#asm` on x64 and something else on arm64, where Jacket has no `#asm`; it's not done. Gain.clap's skips are for what it doesn't offer: `preset-discovery-crawl`, `-descriptor-consistency` and `-load` (no preset discovery), `process-audio-double-out-of-place` and `-in-place` (no 64-bit audio), `process-note-out-of-place-basic`, `-inconsistent` and `-wildcard` (an effect takes no notes), and `layout-audio-ports-activation`, `layout-audio-ports-config` and `layout-configurable-audio-ports` (those extensions aren't offered). Windows skips `scan-rtld-now` too, which is for Unix only.
 
+pluginval 1.0.4 (Tracktion, GPL-3.0, run as a separate program) and Steinberg's validator (vst3sdk v3.8.1_build_84, MIT, built from source in CI) run on both `.vst3` bundles, through [tools/run_pluginval.jai](tools/run_pluginval.jai) `-- vst3` and [tools/run_vst3_validator.jai](tools/run_vst3_validator.jai). On linux-arm64, which has no pluginval release, CI builds pluginval 1.0.4 from its tag with CMake; it hosts VST3 without any Steinberg SDK.
+
+- pluginval at strictness level 10, its highest, GUI tests skipped, which runs every test it has at several sample rates and block sizes, including parameters fuzzed while processing and set from other threads. For the probe, "Parameter thread safety" and "Fuzz parameters" are left out ([tests/probe/pluginval_disabled.txt](tests/probe/pluginval_disabled.txt)): they set every parameter at random while processing, and the probe's hidden Allocate parameter makes `process` allocate, which stops the plugin by design; `tests/vst3.jai` checks that it does.
+- Steinberg's validator, its normal suite on both and its extensive one (`-e`) on the gain example.
+
+VST3_RESULTS_PLACEHOLDER
+
 ## Platforms
 
 | Platform | Status |
@@ -139,7 +163,28 @@ Every warning is `process-audio-denormals`: on x64 the plugin took 1.8 to 3.3 ti
 | linux-x64 | Ran here: tests, gain example, clap-validator, on Jacket 0.44.0; tests also on the source checkout. And in CI |
 | linux-arm64, macos-arm64, macos-x64, windows-x64 | Ran in CI (run 47630525896): the shared-library check, the gain build, all tests including the test host, clap-validator on both plugins |
 
+VST 2, in CI run 47632301272: on all five platforms the tests (including tests/vst2.jai) and the C host passed, and pluginval 1.0.4 at strictness 10 passed both VST 2 builds on linux-x64, macos-arm64, macos-x64 and windows-x64. linux-arm64 has no pluginval to run. The macOS `.vst` is a bundle around a dynamic library, as the `.clap` is, and pluginval loads it.
+
 On macOS, the `.clap` bundle's executable is a dynamic library, not an `MH_BUNDLE`, and isn't code-signed beyond the linker's own ad-hoc signature on arm64. clap-validator loads it.
+
+## VST 2
+
+`.VST2` in `formats` (`export_plugin(Gain, .{formats = .[.CLAP, .VST2]})`) makes the same library a VST 2 plugin too, through [vst2/](vst2/module.jai), which uses [bindings/vst2](../../bindings/vst2/README.md): Xaymar's clean-room vst2sdk, with DPF's layouts where the two disagree. `build_plugin` then also writes `<name>.so` on Linux, `<name>.dll` on Windows, and on macOS a `<name>.vst` bundle like the `.clap` one. It's the same library, so the `.clap` and the VST 2 file can sit side by side. `libs/audio-plugin` then needs `bindings/vst2` beside it as well as `bindings/clap`.
+
+**Naming.** "VST" is Steinberg's trademark, and neither vst2sdk nor this library gives any right to it. Nothing here puts "VST" in a plugin's metadata: hosts see `Plugin_Info.name` and `vendor`. Don't call your plugin a VST plugin, in its name or anywhere else, unless you have Steinberg's permission; describing it as working in hosts that load VST 2 plugins is a matter for you and your lawyer.
+
+What a host gets:
+
+- **Exports:** `VSTPluginMain`, and `main` on Linux and macOS, which older hosts look for.
+- **Unique id:** `Plugin_Info.vst2_id` if it's four characters, else four derived from `Plugin_Info.id`: each byte of the id's 32-bit FNV-1a hash, most significant first, picks one of the 62 characters `A-Z a-z 0-9` (byte mod 62). The gain example's `org.jai-libs.audio-plugin.gain` hashes to 0x886B62AB and gives `Mtkv`. Changing `id` changes it, and hosts file saved projects under it, so set `vst2_id` to keep an old one.
+- **Version:** `version` "1.2.3" as 1·1000 + 2·100 + 3·10 = 1230.
+- **Parameters:** every `@Param`, as VST 2's 0 to 1 mapped linearly onto its range (stepped ones round; an enum's values show by name). Name (16 bytes), unit as the label (8), value as text without the unit (24): the sizes DPF writes, larger than vst.h's 8. Text can set a value (`PARAM_VALUE_FROM_STRING`). VST 2 gives parameter changes no sample offsets, so a value set during a block applies from the start of the next one; `hidden` and `readonly` mean nothing to VST 2, so such parameters show like the others.
+- **State:** a chunk, in exactly the layout of the CLAP state ([state.jai](state.jai)), for the bank and the one program alike.
+- **MIDI**, when the plugin takes notes: events arrive at their delta frames, so a stretch of `process` starts at each. Note on and off become `NOTE_ON` and `NOTE_OFF` (key, channel, velocity / 127, note id -1); everything else stays `MIDI`; sysex is dropped. The plugin answers `SUPPORTS` "receiveVstEvents" and "receiveVstMidiEvent" with yes, and asks for MIDI (host opcode 0x06) on every resume. What it sends with `send_event` goes back to the host after the block, through host opcode 0x08, as MIDI at the same frames; `NOTE_END` and `NOTE_CHOKE` have no VST 2 form and are dropped.
+- **Audio:** `process_float`, and `process_double` through 32-bit buffers made on resume. Resume activates the core with the last sample rate and block size the host gave (44100 and 1024 until it gives one).
+- **Category:** instrument for `.INSTRUMENT` (with the instrument flag), metering for `.ANALYZER`, effect otherwise. No editor, no programs beyond one called "Default", no tail, no latency.
+
+Not done: transport (the time info from host opcode 0x07 isn't read yet), speaker arrangements, bypass, offline processing, more than one plugin per library.
 
 ## Testing in a DAW
 
@@ -150,8 +195,29 @@ Not done by us: we haven't loaded these plugins in any DAW. To try one:
 3. In a CLAP host (Bitwig Studio, REAPER, FL Studio 2024 or later, Studio One 6.5 or later), rescan plugins and add "Jai Gain" from "jai-libs" to an audio track.
 4. Check: the level drops by 6 dB at Gain -6.02; automating Gain moves the level smoothly and at the right place; saving and reopening the project restores the value; the host's plugin scanner reports no errors.
 
+For VST3:
+
+1. Build as above; it writes `examples/gain/Gain.vst3`, a folder on every platform.
+2. Copy the whole `Gain.vst3` folder to the VST3 folder: `~/.vst3` on Linux, `~/Library/Audio/Plug-Ins/VST3` on macOS, `C:\Program Files\Common Files\VST3` on Windows.
+3. Open it in a host and rescan:
+   - **REAPER** (all three platforms): Options > Preferences > Plug-ins > VST, "Re-scan", then add "Jai Gain" from the FX browser's VST3 list.
+   - **Bitwig Studio** (all three): Settings > Locations, check the VST3 folder is listed, rescan, then find "Jai Gain" under jai-libs in the browser.
+   - **Ableton Live** (macOS, Windows): Preferences > Plug-Ins, turn on "Use VST3 Plug-In System Folders", "Rescan", then Plug-Ins > jai-libs > Jai Gain.
+   - **Cubase or Nuendo** (macOS, Windows): Studio > VST Plug-in Manager shows "Jai Gain" under Fx; if it's in the blocklist, the reason is shown there. Cubase is Steinberg's own and the strictest about VST3.
+4. Check the same as for CLAP, plus: the plugin is listed under the Tools or Fx category, its one parameter shows as "Gain" in dB, and a project saved with it in one host opens with the same value in the same host.
+
 Report what host, version and platform you used, and what happened.
+
+**VST 2, in REAPER** (it loads VST 2 plugins on Linux, macOS and Windows). Not done by us either:
+
+1. Build as above; the gain example exports `.VST2` too, so you get `Gain.so`, `Gain.dll` or `Gain.vst` beside `Gain.clap`.
+2. Copy it to a folder of its own, say `~/vst-test` (Linux), `~/Library/Audio/Plug-Ins/VST` (macOS) or `C:\vst-test` (Windows), without the `.clap`, so the VST 2 one is what you test.
+3. In REAPER: Options > Preferences > Plug-ins > VST, add that folder to the VST plug-in paths, click "Clear cache/re-scan".
+4. Add "Jai Gain (jai-libs)" to a track (it's listed under VST, as REAPER calls the format). Check: Gain at -6.02 halves the level; the generic controls show "Gain", values like "-6.02" and the unit "dB"; automating Gain changes the level (at block boundaries: VST 2 has no sample offsets); saving and reopening the project restores the value; and for the probe (`tests/probe`), MIDI notes from a MIDI item reach it.
+5. REAPER shows the plugin's id under the FX browser's info: it should be `Mtkv` for the gain example.
+
+Report the REAPER version, platform and what happened.
 
 ## License
 
-MIT, like the rest of the repository. CLAP itself is MIT (see [bindings/clap](../../bindings/clap/README.md)). clap-validator, which CI downloads to run beside the plugins and never links, is MIT too.
+MIT, like the rest of the repository. CLAP itself is MIT (see [bindings/clap](../../bindings/clap/README.md)); vst2sdk is BSD-3-Clause (see [bindings/vst2](../../bindings/vst2/README.md)); Steinberg's VST3 C API, which the VST3 adapter uses, is BSD-3-Clause (see [bindings/vst3](../../bindings/vst3/README.md)). clap-validator, which CI downloads to run beside the plugins and never links, is MIT too; pluginval, run the same way and never linked, is GPL-3.0; Steinberg's validator, which CI builds from vst3sdk (MIT) and runs the same way, is never linked or committed. VST is a trademark of Steinberg Media Technologies GmbH; this project isn't affiliated with or endorsed by Steinberg.

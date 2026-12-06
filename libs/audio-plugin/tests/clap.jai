@@ -28,6 +28,8 @@ clap_adapter :: (t: *Test) {
     probe_parameters_come_from_notes();
     notes_and_midi_land_on_their_samples();
     allocating_on_the_audio_thread_stops_the_plugin();
+    vst2_adapter();   // tests/vst2.jai, here so the plugins are built once
+    vst3_adapter();   // tests/vst3.jai, likewise
 } @test
 
 #if OS == .WINDOWS EXE :: ".exe"; else EXE :: "";
