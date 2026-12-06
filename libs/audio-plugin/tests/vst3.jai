@@ -5,8 +5,8 @@
 // Worked out independently, in Python:
 // - 10^(-6.0206/20) = 0.49999999501, and -6.0206 dB normalized in -60 to 24 is (60 - 6.0206) / 84 = 0.6426119047619048;
 // - the parameter ids, FNV-1a of the field names with the top bit cleared: gain_db 0x046C1BF5, level 0x1B99E7DD
-//   (0x9B99E7DD before), mode 0x6C6EE012 (0xEC6EE012 before), steps 0x2C35B134, enabled 0x02F3B39E, allocate
-//   0x218EB122;
+//   (0x9B99E7DD before), mode 0x6C6EE012 (0xEC6EE012 before), steps 0x2C35B134, enabled 0x02F3B39E, spare
+//   0x312F0B60;
 // - the class ids, four FNV-1a hashes of "vst3-<n>:<Plugin_Info.id>": gain A1D5BA925E9A346BFD130A1C4B02CD85, probe
 //   539C277D6D340312D5D3888748D9004C;
 // - the state bytes, as in tests/clap.jai.
@@ -316,8 +316,8 @@ vst3_probe_parameters_come_from_notes :: () {
     expect(steps.id == 0x2C35B134 && steps.step_count == 10 && steps.units == "steps" && abs(steps.default_normalized - 0.3) < 1.0e-15 && steps.flags == 1, tprint("%", steps));
     enabled := plugin.params[3];
     expect(enabled.id == 0x02F3B39E && enabled.step_count == 1 && enabled.default_normalized == 1 && enabled.flags == 1, tprint("%", enabled));
-    allocate := plugin.params[4];
-    expect(allocate.id == 0x218EB122 && allocate.step_count == 1 && allocate.default_normalized == 0 && allocate.flags == 16, tprint("%", allocate));
+    spare := plugin.params[4];
+    expect(spare.id == 0x312F0B60 && spare.title == "Spare" && spare.step_count == 1 && spare.default_normalized == 0 && spare.flags == 16, tprint("%", spare));
 
     // Stepped values take equal shares of 0 to 1, as the SDK's RangeParameter does: Mode's three are below 1/3,
     // below 2/3, and the rest.

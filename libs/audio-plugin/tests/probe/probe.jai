@@ -3,9 +3,12 @@
 // - output 1 is the key of the sounding note divided by 128, or 0, so notes and MIDI show where they land;
 // - a note off is answered with a NOTE_END event at the same sample, sent from the next stretch, and a MIDI control
 //   change is sent back unchanged the same way;
-// - with `allocate` on, process allocates, which the audio thread's allocator must stop.
+// - with AUDIO_PLUGIN_PROBE_ALLOCATE=1 in the environment when it activates, process allocates, which the audio
+//   thread's allocator must stop (see allocate_switch.jai: no host or validator can reach it);
+// - `spare` is a hidden, non-automatable parameter that does nothing, so each format's flags for those show.
 #import "Basic";
 #import "audio-plugin";
+#load "allocate_switch.jai";
 
 Probe_Mode :: enum s32 { CLEAN; WARM; HARD_CLIP; }
 
@@ -24,13 +27,18 @@ Probe :: struct {
     mode := Probe_Mode.WARM;   @Param
     steps: s32 = 3;            @Param(min=0,max=10,unit=steps)
     enabled := true;           @Param
-    allocate := false;         @Param(hidden,no_automation)
+    spare := false;            @Param(hidden,no_automation)
 
+    allocate: bool;         // not a parameter: from the environment, at activation
     key: float;
     ended: Note;            // a note that ended, to report at the start of the next stretch
     has_ended: bool;
     echo: [3] u8;           // a MIDI control change, to send back at the start of the next stretch
     has_echo: bool;
+
+    activate :: (using probe: *Probe, sample_rate: float64, max_frames: int) {
+        allocate = probe_allocation_requested();
+    }
 
     process :: (using probe: *Probe, block: *Process_Block) {
         if allocate {
