@@ -1,0 +1,275 @@
+// The adapter interface: [Plugin_Class] describes a plugin type with its procedures erased to `*void`, and
+// [Plugin_Instance] is one instance a host made. A format adapter calls only what's in this file, on the threads each
+// procedure names, and every format's adapter shares it. See the README for the whole contract.
+
+// A plugin type, made by [export_plugin] from the author's struct. Adapters read it and never change it.
+Plugin_Class :: struct {
+    info: Plugin_Info;
+    params: [] Param_Info;
+
+    // The author's procedures, called through the instance procedures below rather than directly.
+    create: () -> *void;                                        // a new struct with its defaults, from the heap
+    destroy: (user: *void);
+    process: (user: *void, block: *Process_Block);
+    handle_event: (user: *void, event: *Event);                 // null unless the author has an `event` procedure
+    activate: (user: *void, sample_rate: float64, max_frames: int);   // null unless the author has one
+    deactivate: (user: *void);                                  // null unless the author has one
+    reset: (user: *void);                                       // null unless the author has one
+}
+
+// One parameter's value as both threads see it. Each u64 holds a float64's bits, read and written atomically.
+Param_Value :: struct {
+    current: u64;       // the value the audio thread last applied, for the main thread to read
+    requested: u64;     // a value the main thread set, waiting for the audio thread
+    has_request: u32;   // 1 while `requested` waits
+}
+
+// One instance of a plugin. Adapters hold it; authors never see it.
+Plugin_Instance :: struct {
+    class: *Plugin_Class;
+    user: *void;                    // the author's struct; only the audio thread writes it while active
+    values: [] Param_Value;
+    any_request: u32;               // 1 when some parameter has a request
+
+    sample_rate: float64;
+    max_frames: int;
+    active: bool;                   // between activate and deactivate, written on the main thread
+
+    audio_allocations: s64;         // allocations the audio thread made, counted under every policy
+    allocator_state: Audio_Allocator_State;
+
+    zeros: [] float;                // max_frames of silence, for an input the host doesn't give
+    scratch: [] float;              // max_frames to write to, for an output the host doesn't take
+}
+
+// --- Main thread
+
+// Makes an instance with every parameter at its default. Release it with [destroy_instance].
+create_instance :: (class: *Plugin_Class) -> *Plugin_Instance {
+    instance := New(Plugin_Instance,, heap());
+    instance.class = class;
+    instance.user = class.create();
+    instance.values = NewArray(class.params.count, Param_Value,, heap());
+    for class.params publish(*instance.values[it_index], read_param(instance.user, it));
+    instance.allocator_state.instance = instance;
+    return instance;
+}
+
+destroy_instance :: (instance: *Plugin_Instance) {
+    if !instance return;
+    if instance.active deactivate(instance);
+    instance.class.destroy(instance.user);
+    push_allocator(heap());
+    array_free(instance.values);
+    free(instance);
+}
+
+// Prepares for processing at `sample_rate`, in blocks of at most `max_frames`. Allocate here, never in process.
+activate :: (instance: *Plugin_Instance, sample_rate: float64, max_frames: int) {
+    if instance.active deactivate(instance);
+    instance.sample_rate = sample_rate;
+    instance.max_frames = max_frames;
+    {
+        push_allocator(heap());
+        instance.zeros = NewArray(max_frames, float);
+        instance.scratch = NewArray(max_frames, float);
+    }
+    apply_requests(instance);
+    if instance.class.activate instance.class.activate(instance.user, sample_rate, max_frames);
+    instance.active = true;
+}
+
+deactivate :: (instance: *Plugin_Instance) {
+    if !instance.active return;
+    instance.active = false;
+    if instance.class.deactivate instance.class.deactivate(instance.user);
+    push_allocator(heap());
+    array_free(instance.zeros);
+    array_free(instance.scratch);
+    instance.zeros = .[];
+    instance.scratch = .[];
+}
+
+// Asks for parameter `index` to become `value`. The audio thread applies it at its next block, or at once if the
+// instance isn't active. [param_value] gives the new value straight away.
+request_param :: (instance: *Plugin_Instance, index: int, value: float64) {
+    v := clamp_param(instance.class.params[index], value);
+    slot := *instance.values[index];
+    atomic_store(*slot.requested, to_bits(v));
+    atomic_store(*slot.has_request, 1);
+    atomic_store(*slot.current, to_bits(v));
+    atomic_store(*instance.any_request, 1);
+    if !instance.active apply_requests(instance);
+}
+
+// Appends the instance's state to `out`: see state.jai for the layout.
+save_state :: (instance: *Plugin_Instance, out: *[..] u8) {
+    values := NewArray(instance.class.params.count, float64,, temp);
+    for 0..values.count - 1 values[it] = param_value(instance, it);
+    encode_state(instance.class, values, out);
+}
+
+// Loads a state that [save_state] made, by this or an earlier version of the plugin. On an error, returned as
+// temporary text, nothing changes.
+load_state :: (instance: *Plugin_Instance, bytes: [] u8) -> error: string {
+    values := NewArray(instance.class.params.count, float64,, temp);
+    for instance.class.params values[it_index] = it.default_value;
+    error := decode_state(instance.class, bytes, values);
+    if error return error;
+    for values request_param(instance, it_index, it);
+    return "";
+}
+
+// --- Any thread
+
+// The parameter's current value: what the audio thread last applied, or what the main thread last asked for.
+param_value :: (instance: *Plugin_Instance, index: int) -> float64 #no_context {
+    return from_bits(atomic_load(*instance.values[index].current));
+} @UseResult
+
+// --- Audio thread
+
+// Walks one host block, splitting it at events so each lands on its own sample. Use it as
+//     runner := begin_block(instance, frames, inputs, outputs, output);
+//     for each event in time order { advance(*runner, event.time); deliver(*runner, *event); }
+//     finish_block(*runner);
+Block_Runner :: struct {
+    instance: *Plugin_Instance;
+    block: Process_Block;
+    frames: int;
+    done: int;
+    inputs: [] *float;
+    outputs: [] *float;
+    input_views: [MAX_CHANNELS] [] float;
+    output_views: [MAX_CHANNELS] [] float;
+}
+
+// Starts a block of `frames` samples. `inputs` and `outputs` hold a pointer per channel, as the host gives them; a
+// null or missing channel reads as silence or writes nowhere. Applies any values the main thread asked for.
+begin_block :: (instance: *Plugin_Instance, frames: int, inputs: [] *float, outputs: [] *float, output: *Event_Output = null, steady_time: s64 = -1) -> Block_Runner {
+    runner: Block_Runner;
+    runner.instance = instance;
+    runner.frames = min(frames, instance.max_frames);
+    runner.inputs = inputs;
+    runner.outputs = outputs;
+    runner.block.sample_rate = instance.sample_rate;
+    runner.block.output = output;
+    runner.block.steady_time = steady_time;
+    if atomic_load(*instance.any_request) apply_requests(instance);
+    return runner;
+}
+
+// Processes from where the block got to up to sample `time`.
+advance :: (runner: *Block_Runner, time: int) {
+    end := clamp(time, runner.done, runner.frames);
+    if end <= runner.done return;
+    info := *runner.instance.class.info;
+    b := *runner.block;
+    b.frames = end - runner.done;
+    b.offset = runner.done;
+    b.inputs = view_channels(runner.input_views, info.audio_inputs, runner.inputs, runner.instance.zeros, runner.done, b.frames);
+    b.outputs = view_channels(runner.output_views, info.audio_outputs, runner.outputs, runner.instance.scratch, runner.done, b.frames);
+    runner.instance.class.process(runner.instance.user, b);
+    if runner.block.steady_time >= 0 runner.block.steady_time += b.frames;
+    runner.done = end;
+}
+// Applies one event at the point the block has reached: a PARAM to the struct, then the author's event hook.
+deliver :: (runner: *Block_Runner, event: *Event) {
+    deliver_event(runner.instance, event, runner.done);
+}
+
+// Processes the rest of the block.
+finish_block :: (runner: *Block_Runner) {
+    advance(runner, runner.frames);
+}
+
+// Applies an event outside of a block, as CLAP's flush does when the host isn't processing.
+deliver_event :: (instance: *Plugin_Instance, event: *Event, time := 0) {
+    if event.kind == .PARAM {
+        if event.param_index < 0 || event.param_index >= instance.class.params.count return;
+        param := instance.class.params[event.param_index];
+        v := clamp_param(param, event.value);
+        write_param(instance.user, param, v);
+        atomic_store(*instance.values[event.param_index].current, to_bits(v));
+    }
+    if instance.class.handle_event {
+        e := event.*;
+        e.time = 0;
+        instance.class.handle_event(instance.user, *e);
+    }
+}
+
+// Clears the plugin's sound, such as delay lines and voices, as if processing started again.
+reset :: (instance: *Plugin_Instance) {
+    if instance.class.reset instance.class.reset(instance.user);
+}
+
+// --- Contexts, for adapters
+
+// Runs `body` in a context for a host's call on its main thread: the heap, and temporary storage of its own.
+with_main_context :: (body: Code) #expand {
+    __main_context: #Context;
+    push_context __main_context {
+        __page: [8192] u8 = ---;
+        __storage: Temporary_Storage_Paged_Alloc;
+        __storage.data = __page.data;
+        __storage.size = __page.count;
+        __storage.original_data = __page.data;
+        __storage.original_size = __page.count;
+        __storage.overflow_allocator = context.allocator;
+        context.temporary_storage = *__storage.base;
+        defer reset_temporary_storage();
+        #insert body;
+    }
+}
+
+// Runs `body` in a context for the audio thread: allocating goes to the audio allocator (see allocator.jai), and
+// temporary storage has a small page of its own, which overflows into the same allocator.
+with_audio_context :: (instance: *Plugin_Instance, body: Code) #expand {
+    __audio_context: #Context;
+    __audio_context.allocator = .{audio_allocator_proc, *instance.allocator_state};
+    push_context __audio_context {
+        __page: [4096] u8 = ---;
+        __storage: Temporary_Storage_Paged_Alloc;
+        __storage.data = __page.data;
+        __storage.size = __page.count;
+        __storage.original_data = __page.data;
+        __storage.original_size = __page.count;
+        __storage.overflow_allocator = context.allocator;
+        context.temporary_storage = *__storage.base;
+        defer reset_temporary_storage();
+        #insert body;
+    }
+}
+
+#scope_module
+
+heap :: () -> Allocator {
+    return .{default_allocator_proc, null};
+}
+
+to_bits :: (v: float64) -> u64 { x := v; return (cast(*u64) *x).*; }
+from_bits :: (b: u64) -> float64 #no_context { x := b; return (cast(*float64) *x).*; }
+
+publish :: (slot: *Param_Value, v: float64) { atomic_store(*slot.current, to_bits(v)); }
+
+// Moves the main thread's requests into the struct. On the audio thread, or the main thread while inactive.
+apply_requests :: (instance: *Plugin_Instance) {
+    if !atomic_exchange(*instance.any_request, 0) return;
+    for * slot: instance.values {
+        if !atomic_exchange(*slot.has_request, 0) continue;
+        v := from_bits(atomic_load(*slot.requested));
+        write_param(instance.user, instance.class.params[it_index], v);
+    }
+}
+
+view_channels :: (views: [] [] float, wanted: s32, pointers: [] *float, fallback: [] float, start: int, frames: int) -> [] [] float {
+    count := min(cast(int) wanted, MAX_CHANNELS);
+    for 0..count - 1 {
+        p := ifx it < pointers.count then pointers[it] else null;
+        if p views[it] = .{frames, p + start};
+        else     views[it] = .{frames, fallback.data + start};
+    }
+    result: [] [] float = .{count, views.data};
+    return result;
+}

@@ -1,0 +1,7 @@
+# Build output.
+*.exe
+*.bin
+*.pdb
+*.o
+*.obj
+.build/

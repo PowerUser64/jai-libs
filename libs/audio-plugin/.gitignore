@@ -13,3 +13,4 @@
 *.clap
 *.dSYM
 .build/
+tests/probe/allocates
