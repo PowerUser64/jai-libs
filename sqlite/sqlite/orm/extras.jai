@@ -1,0 +1,187 @@
+// Projections, JSON columns, interpolated raw SQL.
+
+#scope_export
+
+// A real struct holding some of a model's members, with their notes: select only what you need, and `update` only
+// those columns. Its table is the parent's.
+//
+//     Contact :: Partial(User, "id, email");
+//     rows, err := select(db, Contact, #code it.age > 3);
+//     err = update(db, Contact.{id = 1, email = "new"});    // Leaves the other columns alone.
+Partial :: struct(T: Type, fields: string) {
+    #insert #run partial_body(T, fields);
+}
+
+// Raw SQL with its values written where they go, as real code:
+//
+//     rows, err := query(db, User, "select * from users where age > %min and name like %who");
+//     rows, err = query(db, User, "select * from users where age > %(min + 1)");
+//
+// Each hole becomes a bound parameter, so a value can't change the SQL. `%%` is a percent sign, so SQL's modulo is
+// written `age %% 2`; inside '...' a `%` is just text. A program can bake a schema to check the SQL while compiling, as
+// with [fetch_checked]: `q :: #bake_arguments query(schema = SCHEMA);`.
+query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
+#modify { return fetch_modify(T, D); }
+#expand {
+    SQL :: #run holes_to_parameters(sql);
+    #if schema.count #run check_query(schema, T, SQL, allow_extra, call, count_arguments = false);
+    rows, err := fetch(db, T, SQL, ..args, allow_extra = allow_extra);
+    return rows, err;
+} @Interpolates("sql")
+
+#scope_module
+
+partial_problem :: (T: Type, fields: string) -> string {
+    info := cast(*Type_Info_Struct) T;
+    for name: split(fields, ",",, temp) {
+        trimmed := trim(name);
+        found := false;
+        for info.members if it.name == trimmed found = true;
+        if !found return tprint("Partial(%): % has no member `%`", info.name, info.name, trimmed);
+    }
+    return "";
+}
+
+// A typo leaves that member out, and is reported where the Partial is used: a struct has no call to report at.
+partial_body :: (T: Type, fields: string) -> string {
+    info := cast(*Type_Info_Struct) T;
+    b: String_Builder;
+    for name: split(fields, ",") {
+        trimmed := trim(name);
+        for m: info.members {
+            if m.name != trimmed continue;
+            print_to_builder(*b, "%1: type_of(T.%1);", m.name);
+            for m.notes print_to_builder(*b, " @%", it);
+            append(*b, "\n");
+        }
+    }
+    return builder_to_string(*b);
+}
+
+is_partial :: (T: Type) -> bool {
+    return is_poly(cast(*Type_Info) T, type_info(Partial(Partial_Probe, "id")));
+}
+
+Partial_Probe :: struct { id: s64; }
+
+partial_parent :: (T: Type) -> Type, fields: string {
+    s := cast(*Type_Info_Struct) T;
+    first := s.specified_parameters[0];
+    second := s.specified_parameters[1];
+    parent := (cast(*Type) *s.constant_storage[first.offset_into_constant_storage]).*;
+    fields := (cast(*string) *s.constant_storage[second.offset_into_constant_storage]).*;
+    return parent, fields;
+}
+
+// `%` to `?`, outside quotes and comments, and `%%` to `%`.
+holes_to_parameters :: (sql: string) -> string {
+    b: String_Builder;
+    i := 0;
+    while i < sql.count {
+        c := sql[i];
+        if c == #char "'" || c == #char "\"" {
+            j := i + 1;
+            while j < sql.count && sql[j] != c j += 1;
+            append(*b, slice(sql, i, j + 1 - i));
+            i = j + 1;
+        } else if c == #char "-" && i + 1 < sql.count && sql[i + 1] == #char "-" {
+            j := i;
+            while j < sql.count && sql[j] != #char "\n" j += 1;
+            append(*b, slice(sql, i, j - i));
+            i = j;
+        } else if c == #char "/" && i + 1 < sql.count && sql[i + 1] == #char "*" {
+            j := i + 2;
+            while j + 1 < sql.count && !(sql[j] == #char "*" && sql[j + 1] == #char "/") j += 1;
+            append(*b, slice(sql, i, j + 2 - i));
+            i = j + 2;
+        } else if c == #char "%" {
+            if i + 1 < sql.count && sql[i + 1] == #char "%" {
+                append(*b, #char "%");
+                i += 2;
+            } else {
+                append(*b, #char "?");
+                i += 1;
+            }
+        } else {
+            append(*b, c);
+            i += 1;
+        }
+    }
+    return builder_to_string(*b);
+}
+
+// ---- @json ---------------------------------------------------------------------------------------------------------
+
+// A @json member decodes into temporary storage, as the nearest thing to borrowing, so an `each` loop leaves no garbage.
+// `copy_members` then gives it a deep copy in the caller's allocator. These import the JSON module only when a model
+// uses @json, since it costs compile time.
+read_json :: (s: Stmt, index: int, out: *$V, label: string) -> Sqlite_Error {
+    Json :: #import "Extensions/Json";
+    #if #run is_poly(type_info(V), type_info(Nullable(int))) {
+        if column_type(s, index) == .NULL {
+            out.has_value = false;
+            return .{};
+        }
+        out.has_value = true;
+        return read_json(s, index, *out.value, label);
+    } else {
+        stored := column_type(s, index);
+        if stored == .NULL return null_error(label);
+        if stored != .TEXT return storage_error(label, stored, "JSON text");
+        text := column(s, index, string);
+        value, error := Json.from_json(V, text,, temp);
+        if error.kind != .NONE {
+            return orm_error(.MISMATCH, tprint("%: the JSON could not be read as a %: %", label, V, error.message));
+        }
+        out.* = value;
+        return .{};
+    }
+}
+
+bind_json :: (s: Stmt, index: int, value: $V) -> Sqlite_Error {
+    Json :: #import "Extensions/Json";
+    #if #run is_poly(type_info(V), type_info(Nullable(int))) {
+        if !value.has_value return bind(s, index, SQL_NULL);
+        return bind_json(s, index, value.value);
+    } else {
+        return bind(s, index, Json.to_json(value,, temp));
+    }
+}
+
+copy_json_member :: (member: *$V) {
+    Json :: #import "Extensions/Json";
+    #if #run is_poly(type_info(V), type_info(Nullable(int))) {
+        if member.has_value copy_json_member(*member.value);
+    } else {
+        text := Json.to_json(member.*,, temp);
+        value, _ := Json.from_json(V, text);
+        member.* = value;
+    }
+}
+
+// Frees what a decoded value holds: its strings and arrays, however deep.
+free_deep :: (type: *Type_Info, p: *void) {
+    if type.type == {
+        case .STRING;
+            view := cast(*string) p;
+            if view.count free(view.data);
+            view.* = "";
+        case .STRUCT;
+            info := cast(*Type_Info_Struct) type;
+            for info.members {
+                if it.flags & .CONSTANT continue;
+                free_deep(it.type, (cast(*u8) p) + it.offset_in_bytes);
+            }
+        case .ARRAY;
+            info := cast(*Type_Info_Array) type;
+            if info.array_type == .FIXED {
+                for i: 0..info.array_count - 1 free_deep(info.element_type, (cast(*u8) p) + i * info.element_type.runtime_size);
+            } else {
+                view := cast(*[] u8) p;
+                for i: 0..view.count - 1 free_deep(info.element_type, view.data + i * info.element_type.runtime_size);
+                if view.data free(view.data);
+                view.count = 0;
+                view.data = null;
+            }
+    }
+}

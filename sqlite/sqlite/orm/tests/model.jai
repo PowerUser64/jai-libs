@@ -1,0 +1,257 @@
+// Stage 0 and 1: notes become columns, and models become exactly this DDL.
+
+Small :: struct { id: s64; @primary_key name: string; }
+
+Named :: struct @table(accounts) {
+    id: s64; @primary_key
+    label: string; @column(display_name)
+    skip: int; @ignore
+}
+
+Stamps :: struct { created: s64; @db_default(unixepoch()) changed: s64; }
+
+Stamped :: struct {
+    using stamps: Stamps;
+    id: s64; @primary_key
+}
+
+Address :: struct { city: string; zip: Nullable(string); }
+
+Home :: struct {
+    id: s64; @primary_key
+    where_: Address; @flatten
+}
+
+Tree :: struct {
+    id: s64; @primary_key
+    parent: Nullable(Id(Tree)); @on_delete(set_null)
+}
+
+Husband :: struct { id: s64; @primary_key wife: Nullable(Id(Wife)); }
+Wife :: struct { id: s64; @primary_key husband: Nullable(Id(Husband)); }
+
+Reserved :: struct @table(order) {
+    id: s64; @primary_key
+    group_: int; @column(group)
+    select_: string; @column(select)
+}
+
+Composite :: struct @primary_key(a,b) @unique(b,c) @index(c,d) {
+    a: s64;
+    b: s64;
+    c: string;
+    d: string;
+}
+
+Indexed :: struct {
+    id: s64; @primary_key
+    a: int; @index(a_b)
+    b: int; @index(a_b)
+    c: int; @unique(c_d)
+    d: int; @unique(c_d)
+}
+
+Rowless :: struct @without_rowid @not_strict { code: string; @primary_key value: int; }
+
+Text_Key :: struct { code: string; @primary_key }
+
+columns_read_from_notes :: (t: *Test) {
+    columns := model_columns(Person,, temp);
+    names: [..] string; names.allocator = temp;
+    for columns array_add(*names, it.name);
+    expect_equal(join(..names, ",",, temp), "id,email_address,age,nick,state,perm,org,score");
+
+    expect_equal(columns[1].member, "email");
+    expect(columns[1].unique);
+    expect(!columns[1].nullable);
+    expect(columns[3].nullable);
+    expect_equal(columns[3].sql_type, "TEXT");
+    expect_equal(columns[4].class, Value_Class.ENUM);
+    expect_equal(columns[5].class, Value_Class.FLAGS);
+    expect(columns[0].primary_key && columns[0].auto_key);
+    expect_equal(columns[6].reference_table, "orgs");
+    expect_equal(columns[6].reference_column, "id");
+    expect_equal(columns[6].on_delete, "CASCADE");
+    expect_equal(columns[7].sql_type, "REAL");
+} @test
+
+using_members_flatten :: (t: *Test) {
+    columns := model_columns(Stamped,, temp);
+    expect_equal(columns.count, 3);
+    expect_equal(columns[0].name, "created");
+    expect_equal(columns[0].member, "stamps.created");
+    expect_equal(columns[0].short, "created");
+    expect_equal(columns[0].db_default, "unixepoch()");
+} @test
+
+flatten_prefixes_columns :: (t: *Test) {
+    columns := model_columns(Home,, temp);
+    expect_equal(columns[1].name, "where__city");
+    expect_equal(columns[1].member, "where_.city");
+    expect_equal(columns[2].name, "where__zip");
+    expect(columns[2].nullable);
+} @test
+
+exact_ddl :: (t: *Test) {
+    expect_equal(create_table_sql(Small,, temp), "CREATE TABLE IF NOT EXISTS \"Small\" (\"id\" INTEGER PRIMARY KEY, \"name\" TEXT NOT NULL) STRICT");
+    expect_equal(create_table_sql(Named,, temp), "CREATE TABLE IF NOT EXISTS \"accounts\" (\"id\" INTEGER PRIMARY KEY, \"display_name\" TEXT NOT NULL) STRICT");
+    expect_equal(create_table_sql(Tree,, temp), "CREATE TABLE IF NOT EXISTS \"Tree\" (\"id\" INTEGER PRIMARY KEY, \"parent\" INTEGER REFERENCES \"Tree\"(\"id\") ON DELETE SET NULL) STRICT");
+    expect_equal(create_table_sql(Composite,, temp), "CREATE TABLE IF NOT EXISTS \"Composite\" (\"a\" INTEGER NOT NULL, \"b\" INTEGER NOT NULL, \"c\" TEXT NOT NULL, \"d\" TEXT NOT NULL, PRIMARY KEY (\"a\", \"b\"), UNIQUE (\"b\", \"c\")) STRICT");
+    expect_equal(create_table_sql(Rowless,, temp), "CREATE TABLE IF NOT EXISTS \"Rowless\" (\"code\" TEXT PRIMARY KEY NOT NULL, \"value\" INTEGER NOT NULL) WITHOUT ROWID");
+    expect_equal(create_table_sql(Text_Key,, temp), "CREATE TABLE IF NOT EXISTS \"Text_Key\" (\"code\" TEXT PRIMARY KEY NOT NULL) STRICT");
+    expect_equal(create_indexes_sql(Indexed,, temp), "CREATE INDEX IF NOT EXISTS \"a_b\" ON \"Indexed\" (\"a\", \"b\");\n");
+    expect_equal(create_indexes_sql(Composite,, temp), "CREATE INDEX IF NOT EXISTS \"Composite_c_d_idx\" ON \"Composite\" (\"c\", \"d\");\n");
+} @test
+
+ddl_is_a_compile_time_constant :: (t: *Test) {
+    SQL :: #run create_table_sql(Small);
+    expect_equal(SQL, create_table_sql(Small,, temp));
+} @test
+
+pragma_table_info_agrees :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    expect_equal(create_table(db, Person).code, Sqlite_Code.OK);
+    Info :: struct { name: string; type: string; notnull: int; dflt_value: Sqlite_Value; pk: int; }
+    rows := query_all(db, Info, "select name, type, \"notnull\", dflt_value, pk from pragma_table_info('people')");
+    expect_equal(rows.count, 8);
+    expect_equal(rows[0].name, "id");
+    expect_equal(rows[0].pk, 1);
+    expect_equal(rows[1].name, "email_address");
+    expect_equal(rows[1].type, "TEXT");
+    expect_equal(rows[1].notnull, 1);
+    expect_equal(rows[2].dflt_value.text, "18");
+    expect_equal(rows[3].notnull, 0);
+    expect_equal(raw_int(db, "select strict from pragma_table_list('people')"), 1);
+    expect_equal(raw_text(db, "select name from pragma_index_list('people') where origin = 'c'"), "people_age_idx");
+} @test
+
+create_table_twice_is_fine :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    expect_equal(create_table(db, Small).code, Sqlite_Code.OK);
+    exec(db, "insert into Small(name) values ('kept')");
+    expect_equal(create_table(db, Small).code, Sqlite_Code.OK);
+    expect_equal(raw_text(db, "select name from Small"), "kept");
+} @test
+
+reserved_words_and_quotes_in_names :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    expect_equal(create_table(db, Reserved).code, Sqlite_Code.OK);
+    expect_equal(raw_int(db, "select count(*) from pragma_table_info('order') where name = 'group' or name = 'select'"), 2);
+    stored, err := insert(db, Reserved.{group_ = 7, select_ = "x"});
+    defer free_row(*stored);
+    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(stored.group_, 7);
+    expect_equal(raw_int(db, "select \"group\" from \"order\""), 7);
+    expect_equal(raw_text(db, "select \"select\" from \"order\""), "x");
+
+    // A note can't hold a `"`, but a table name given in code can, and it must stay one identifier.
+    sql := create_table_sql(Small, name = "we\"ird; drop table orgs; --",, temp);
+    expect_equal(exec(db, sql).code, Sqlite_Code.OK);
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema where name = 'we\"ird; drop table orgs; --'"), 1);
+} @test
+
+strict_catches_wrong_types_and_can_be_turned_off :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Small);
+    err := exec(db, "insert into Small(name) values (x'00')");
+    expect_equal(err.code, Sqlite_Code.CONSTRAINT);
+    expect_equal(err.extended, cast(s32) C.CONSTRAINT_DATATYPE);
+    expect_equal(err.message, "cannot store BLOB value in TEXT column Small.name");
+
+    create_table(db, Rowless);
+    expect_equal(exec(db, "insert into Rowless(code, value) values ('a', 'not a number')").code, Sqlite_Code.OK);
+} @test
+
+composite_and_named_constraints_hold :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Composite);
+    expect_equal(exec(db, "insert into Composite values (1, 1, 'c', 'd')").code, Sqlite_Code.OK);
+    err := exec(db, "insert into Composite values (1, 1, 'x', 'y')");
+    expect_equal(err.extended, cast(s32) C.CONSTRAINT_PRIMARYKEY);
+    err = exec(db, "insert into Composite values (2, 1, 'c', 'y')");
+    expect_equal(err.extended, cast(s32) C.CONSTRAINT_UNIQUE);
+
+    create_table(db, Indexed);
+    expect_equal(exec(db, "insert into Indexed(a, b, c, d) values (1, 2, 3, 4)").code, Sqlite_Code.OK);
+    err = exec(db, "insert into Indexed(a, b, c, d) values (1, 2, 3, 4)");
+    expect_equal(err.extended, cast(s32) C.CONSTRAINT_UNIQUE);
+    expect_equal(raw_text(db, "select group_concat(name) from pragma_index_info('a_b')"), "a,b");
+} @test
+
+create_tables_orders_parents_first_in_one_transaction :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    // Person is listed first, and references Org.
+    err := create_tables(db, Type.[Person, Org]);
+    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(raw_text(db, "select group_concat(name) from (select name from sqlite_schema where type = 'table' order by rowid)"), "orgs,people");
+    expect(!in_transaction(db));
+    // Self and mutual references: SQLite resolves them when used.
+    expect_equal(create_tables(db, Type.[Tree, Husband, Wife]).code, Sqlite_Code.OK);
+    expect_equal(exec(db, "insert into Husband values (1, null); insert into Wife values (1, 1); update Husband set wife = 1").code, Sqlite_Code.OK);
+} @test
+
+create_tables_rolls_back_as_a_whole :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    // An index named like the existing table makes the script fail after its first table.
+    exec(db, "create table Husband_blocker(x); create view Wife as select 1");
+    err := create_tables(db, Type.[Small, Wife]);
+    // `Wife` the view makes IF NOT EXISTS a no-op, so force a real failure through a clashing name.
+    if err.code == .OK {
+        exec(db, "drop view Wife");
+        exec(db, "drop table Small");
+        exec(db, "create table people_age_idx(x)");
+        err = create_tables(db, Type.[Small, Org, Person]);
+        expect_equal(err.code, Sqlite_Code.ERROR);
+        expect_equal(raw_int(db, "select count(*) from sqlite_schema where name in ('Small', 'orgs', 'people')"), 0);
+    }
+    expect(!in_transaction(db));
+} @test
+
+cascades_run_when_foreign_keys_are_on :: (t: *Test) {
+    db := people_db(); defer close(*db);
+    expect_equal(raw_int(db, "select count(*) from people where org = 1"), 2);
+    exec(db, "delete from orgs where id = 1");
+    expect_equal(raw_int(db, "select count(*) from people"), 2);
+    err := exec(db, "insert into people(email_address, age, state, perm, score, org) values ('z', 1, 0, 0, 0, 99)");
+    expect_equal(err.extended, cast(s32) C.CONSTRAINT_FOREIGNKEY);
+} @test
+
+open_database_enables_foreign_keys :: (t: *Test) {
+    d := open_database(":memory:"); defer close(*d);
+    expect_equal(query_value(d, int, "pragma foreign_keys"), 1);
+    plain := open(":memory:"); defer close(*plain);
+    expect_equal(query_value(plain, int, "pragma foreign_keys"), 0);
+    expect_equal(configure(plain).code, Sqlite_Code.OK);
+    expect_equal(query_value(plain, int, "pragma foreign_keys"), 1);
+    close(*d);
+    close(*d);    // Safe twice.
+} @test
+
+Referencing :: struct {
+    id: s64; @primary_key
+    org: s64; @references(orgs.id) @on_delete(restrict) @on_update(cascade)
+    label: string = "x"; @default('x')
+    flag: bool = true; @default(1)
+    ratio: float64 = 1.5; @default(1.5)
+    seen: Nullable(int); @default(7)
+}
+
+references_and_defaults_of_each_kind :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    expect_equal(create_table_sql(Referencing,, temp), "CREATE TABLE IF NOT EXISTS \"Referencing\" (\"id\" INTEGER PRIMARY KEY, \"org\" INTEGER NOT NULL REFERENCES \"orgs\"(\"id\") ON DELETE RESTRICT ON UPDATE CASCADE, \"label\" TEXT NOT NULL DEFAULT 'x', \"flag\" INTEGER NOT NULL DEFAULT 1, \"ratio\" REAL NOT NULL DEFAULT 1.5, \"seen\" INTEGER DEFAULT 7) STRICT");
+    create_tables(db, Type.[Org, Referencing]);
+    exec(db, "insert into orgs(id, name) values (1, 'x')");
+    exec(db, "insert into Referencing(org) values (1)");
+    expect_equal(raw_text(db, "select label from Referencing"), "x");
+    expect_equal(raw_int(db, "select flag from Referencing"), 1);
+    expect_equal(raw_int(db, "select seen from Referencing"), 7);
+    expect_equal(exec(db, "delete from orgs").code, Sqlite_Code.CONSTRAINT);    // RESTRICT.
+    exec(db, "update orgs set id = 5");
+    expect_equal(raw_int(db, "select org from Referencing"), 5);
+} @test
+
+ids_of_a_table_keep_type_safety_and_key_columns_follow_notes :: (t: *Test) {
+    Renamed_Key :: struct @table(rk) { key: s64; @primary_key @column(the_key) }
+    Pointing :: struct @table(pt) { id: s64; @primary_key r: Id(Renamed_Key); }
+    expect_equal(create_table_sql(Pointing,, temp), "CREATE TABLE IF NOT EXISTS \"pt\" (\"id\" INTEGER PRIMARY KEY, \"r\" INTEGER NOT NULL REFERENCES \"rk\"(\"the_key\")) STRICT");
+} @test

@@ -1,0 +1,1242 @@
+// The filter walker. It turns the syntax tree of a `#code it.age > min` into constant SQL and a list of parameters, and
+// checks its types as it goes, so that a mistake is reported on the line where it was written. It knows the type of
+// each column; the type of each parameter is checked by a #run placed after the parameter's local in the generated
+// code, using the same rules.
+
+#scope_module
+
+// What an operand is.
+Operand_Kind :: enum u8 {
+    BAD;
+    VALUE;         // Has `class`, and a `column` if it is a plain column.
+    PARAMETER;     // A value from the caller's scope; its type is checked later.
+    NULL;          // The `null` literal.
+    ENUM_LITERAL;  // `.NAME`: its value depends on the other side.
+    ANY;           // sql(...): trust the writer.
+}
+
+Operand :: struct {
+    kind: Operand_Kind;
+    class: Value_Class;
+    column: *Model_Column;
+    parameter: int = -1;
+    text: string;
+    node: *Code_Node;
+    integer_literal: bool;
+}
+
+Parameter_Binding :: enum u8 { VALUE; LIST; ENUM_TEXT; }
+
+// What a parameter must be, for the check that runs when its type is known.
+Filter_Parameter :: struct {
+    text: string;           // Jai text, evaluated in the caller's scope.
+    node: *Code_Node;
+    names: [..] string;     // Names it uses, checked with #exists so a typo lands on the user's line.
+    binding: Parameter_Binding;
+    expected: Value_Class;
+    numeric: bool;          // Any number will do, for arithmetic.
+    column: *Model_Column;
+    nullable_allowed: bool;
+    context_text: string;
+}
+
+Filter_Walk :: struct {
+    info: *Type_Info_Struct;
+    columns: [] Model_Column;
+    parameters: [..] Filter_Parameter;
+    problem: string;
+    problem_node: *Code_Node;
+    allow_excluded: bool;
+    table_prefix: string;
+}
+
+fail :: (w: *Filter_Walk, node: *Code_Node, message: string) -> Operand {
+    if !w.problem {
+        w.problem = message;
+        w.problem_node = node;
+    }
+    return .{kind = .BAD, node = node};
+}
+
+code_root :: (code: Code) -> *Code_Node {
+    root := compiler_get_nodes(code);
+    while root && root.kind == .DIRECTIVE_CODE root = (cast(*Code_Directive_Code) root).expression;
+    return root;
+}
+
+expression_text :: (node: *Code_Node) -> string {
+    b: String_Builder;
+    Print.print_expression(*b, node);
+    return builder_to_string(*b);
+}
+
+// A tidier form of the same, for messages: the printer parenthesizes everything. The parentheses of a call stay.
+display_text :: (node: *Code_Node) -> string {
+    text := expression_text(node);
+    b: String_Builder;
+    keep: [..] bool;
+    for i: 0..text.count - 1 {
+        c := text[i];
+        if c == #char "(" {
+            is_call := i > 0 && is_word_character(text[i - 1]);
+            array_add(*keep, is_call);
+            if is_call append(*b, c);
+        } else if c == #char ")" {
+            if keep.count {
+                if keep[keep.count - 1] append(*b, c);
+                keep.count -= 1;
+            }
+        } else {
+            append(*b, c);
+        }
+    }
+    return builder_to_string(*b);
+}
+
+is_it :: (node: *Code_Node) -> bool {
+    return node && node.kind == .IDENT && (cast(*Code_Ident) node).name == "it";
+}
+
+mentions_it :: (node: *Code_Node) -> bool {
+    if !node return false;
+    if node.kind == {
+        case .IDENT;
+            return is_it(node);
+        case .LITERAL;
+            literal := cast(*Code_Literal) node;
+            if literal.value_type == .ARRAY && literal.array_literal_info {
+                for literal.array_literal_info.array_members if mentions_it(it) return true;
+            }
+            if literal.value_type == .STRUCT && literal.struct_literal_info {
+                for literal.struct_literal_info.arguments if mentions_it(it) return true;
+            }
+            return false;
+        case .BINARY_OPERATOR;
+            b := cast(*Code_Binary_Operator) node;
+            // Only the left of a `.` can be `it`: `x.it` is a member called it.
+            if b.operator_type == #char "." return mentions_it(b.left);
+            return mentions_it(b.left) || mentions_it(b.right);
+        case .UNARY_OPERATOR;
+            return mentions_it((cast(*Code_Unary_Operator) node).subexpression);
+        case .PROCEDURE_CALL;
+            call := cast(*Code_Procedure_Call) node;
+            for call.arguments_unsorted if mentions_it(it.expression) return true;
+            return false;
+        case .CAST;
+            return mentions_it((cast(*Code_Cast) node).expression);
+    }
+    // Anything else, look at the words.
+    return text_mentions_it(expression_text(node));
+}
+
+text_mentions_it :: (text: string) -> bool {
+    for i: 0..text.count - 2 {
+        if text[i] == #char "i" && text[i + 1] == #char "t" {
+            before := i == 0 || !is_word_character(text[i - 1]);
+            after := i + 2 >= text.count || !is_word_character(text[i + 2]);
+            if before && after return true;
+        }
+    }
+    return false;
+}
+
+is_word_character :: (c: u8) -> bool {
+    return (c >= #char "a" && c <= #char "z") || (c >= #char "A" && c <= #char "Z") || (c >= #char "0" && c <= #char "9") || c == #char "_" || c == #char ".";
+}
+
+// "age" from it.age, "a.b" from it.a.b, or "" if it isn't such a path.
+it_path :: (node: *Code_Node) -> string {
+    if node.kind != .BINARY_OPERATOR return "";
+    b := cast(*Code_Binary_Operator) node;
+    if b.operator_type != #char "." || !b.right || b.right.kind != .IDENT return "";
+    name := (cast(*Code_Ident) b.right).name;
+    if is_it(b.left) return name;
+    if !b.left return "";
+    left := it_path(b.left);
+    if !left return "";
+    return tprint("%.%", left, name);
+}
+
+find_column :: (w: *Filter_Walk, path: string) -> *Model_Column {
+    for * w.columns if it.member == path || it.short == path return it;
+    return null;
+}
+
+walk :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
+    if w.problem return .{kind = .BAD, node = node};
+    if !node return fail(w, node, "an empty expression");
+
+    call_name := sql_call_name(node);
+    if !call_name && !mentions_it(node) {
+        return walk_constant(w, node);
+    }
+    if node.kind == {
+        case .BINARY_OPERATOR;
+            b := cast(*Code_Binary_Operator) node;
+            if b.operator_type == #char "." return walk_column(w, node);
+            return walk_binary(w, b);
+        case .UNARY_OPERATOR;
+            return walk_unary(w, cast(*Code_Unary_Operator) node);
+        case .PROCEDURE_CALL;
+            return walk_call(w, cast(*Code_Procedure_Call) node);
+        case .IDENT;
+            return fail(w, node, "`it` alone is the whole row. Name a column: it.age");
+    }
+    return fail(w, node, tprint("`%` has no SQL form", display_text(node)));
+}
+
+walk_column :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
+    path := it_path(node);
+    if !path return fail(w, node, tprint("`%` has no SQL form", display_text(node)));
+
+    column := find_column(w, path);
+    if column return column_operand(w, column, node);
+
+    // A nullable or Id member can be reached through its own field.
+    for suffix: string.[".value"] {
+        if ends_with(path, suffix) {
+            inner := find_column(w, slice(path, 0, path.count - suffix.count));
+            if inner && (inner.nullable || inner.class == .ID) {
+                out := column_operand(w, inner, node);
+                if inner.class == .ID out.class = .INT;
+                return out;
+            }
+        }
+    }
+
+    // A path into a JSON column.
+    for * w.columns {
+        if !it.as_json || !begins_with(path, tprint("%.", it.member)) continue;
+        return json_path_operand(w, it, slice(path, it.member.count + 1, path.count - it.member.count - 1), node);
+    }
+
+    member := find_struct_member(w.info, path);
+    if member && note_present(member.notes, "ignore") {
+        return fail(w, node, tprint("%.% is @ignore, so it is not stored and a filter cannot use it", w.info.name, path));
+    }
+    message := tprint("% has no column `%`", w.info.name, path);
+    similar := closest_column(w, path);
+    if similar message = tprint("%. Did you mean `%`?", message, similar);
+    return fail(w, node, message);
+}
+
+column_operand :: (w: *Filter_Walk, column: *Model_Column, node: *Code_Node) -> Operand {
+    out: Operand;
+    out.kind = .VALUE;
+    out.class = column.class;
+    out.column = column;
+    out.text = tprint("%1%2", w.table_prefix, sql_name(column.name));
+    out.node = node;
+    return out;
+}
+
+// it.prefs.font_size on a @json member. The type of the path comes from the member's struct.
+json_path_operand :: (w: *Filter_Walk, column: *Model_Column, path: string, node: *Code_Node) -> Operand {
+    t := column.value_type;
+    for part: split(path, ".") {
+        if t.type != .STRUCT return fail(w, node, tprint("`%` is not a struct, so it has no field `%`", type_text(t), part));
+        member: *Type_Info_Struct_Member;
+        for * (cast(*Type_Info_Struct) t).members if it.name == part member = it;
+        if !member return fail(w, node, tprint("% has no field `%`", type_text(t), part));
+        t = member.type;
+    }
+    out: Operand;
+    out.kind = .VALUE;
+    probe: Model_Column;
+    probe.value_type = t;
+    classify(*probe);
+    if probe.class == .NONE return fail(w, node, tprint("`%` is a %, which a filter cannot compare", path, type_text(t)));
+    out.class = probe.class;
+    out.text = tprint("(% ->> '$.%')", sql_name(column.name), path);
+    out.node = node;
+    return out;
+}
+
+find_struct_member :: (info: *Type_Info_Struct, path: string) -> *Type_Info_Struct_Member {
+    for * info.members {
+        if it.flags & .CONSTANT continue;
+        if it.name == path return it;
+        if (it.flags & .USING) && it.type.type == .STRUCT {
+            inner := find_struct_member(cast(*Type_Info_Struct) it.type, path);
+            if inner return inner;
+        }
+    }
+    return null;
+}
+
+walk_constant :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
+    out: Operand;
+    out.node = node;
+    if node.kind == .LITERAL {
+        literal := cast(*Code_Literal) node;
+        if literal.value_type == {
+            case .POINTER;
+                out.kind = .NULL;
+                out.text = "NULL";
+                return out;
+            case .NUMBER;
+                out.kind = .VALUE;
+                if literal.value_flags & .FLOAT {
+                    out.class = .FLOAT;
+                    out.text = float_literal_sql(literal._float64);
+                } else {
+                    out.class = .INT;
+                    out.integer_literal = true;
+                    out.text = tprint("%", literal._s64);
+                }
+                return out;
+            case .STRING;
+                // A NUL can't be written in SQL text, so that one goes as a parameter.
+                if find_index_from_left(literal._string, 0) < 0 {
+                    out.kind = .VALUE;
+                    out.class = .TEXT;
+                    out.text = tprint("'%'", replace(literal._string, "'", "''"));
+                    return out;
+                }
+            case .BOOLEAN;
+                out.kind = .VALUE;
+                out.class = .BOOL;
+                out.text = ifx literal._s64 != 0 then "1" else "0";
+                return out;
+        }
+    }
+    if node.kind == .BINARY_OPERATOR {
+        b := cast(*Code_Binary_Operator) node;
+        if b.operator_type == #char "." && !b.left {
+            out.kind = .ENUM_LITERAL;
+            out.text = (cast(*Code_Ident) b.right).name;
+            return out;
+        }
+    }
+    if node.kind == .UNARY_OPERATOR {
+        // -3 is often a literal under a unary operator. Keep it in the SQL.
+        u := cast(*Code_Unary_Operator) node;
+        if u.operator_type == #char "-" && u.subexpression.kind == .LITERAL {
+            inner := walk_constant(w, u.subexpression);
+            if inner.kind == .VALUE && (inner.class == .INT || inner.class == .FLOAT) {
+                inner.text = tprint("-%", inner.text);
+                return inner;
+            }
+        }
+    }
+    return new_parameter(w, node);
+}
+
+float_literal_sql :: (value: float64) -> string {
+    return tprint("%", formatFloat(value, mode = .SCIENTIFIC, trailing_width = 17, zero_removal = .NO));
+}
+
+new_parameter :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
+    p: Filter_Parameter;
+    p.text = expression_text(node);
+    p.node = node;
+    collect_names(*p.names, node);
+    array_add(*w.parameters, p);
+    out: Operand;
+    out.kind = .PARAMETER;
+    out.parameter = w.parameters.count - 1;
+    out.text = "?";
+    out.node = node;
+    return out;
+}
+
+// The names a parameter expression needs. `a.b.c` is one name, since #exists takes the path.
+collect_names :: (names: *[..] string, node: *Code_Node) {
+    if !node return;
+    if node.kind == {
+        case .IDENT;
+            array_add(names, (cast(*Code_Ident) node).name);
+        case .BINARY_OPERATOR;
+            b := cast(*Code_Binary_Operator) node;
+            if b.operator_type == #char "." {
+                if b.left {
+                    path := dotted_path(node);
+                    if path array_add(names, path);
+                    else    collect_names(names, b.left);
+                }
+            } else {
+                collect_names(names, b.left);
+                collect_names(names, b.right);
+            }
+        case .UNARY_OPERATOR;
+            collect_names(names, (cast(*Code_Unary_Operator) node).subexpression);
+        case .PROCEDURE_CALL;
+            c := cast(*Code_Procedure_Call) node;
+            collect_names(names, c.procedure_expression);
+            for c.arguments_unsorted collect_names(names, it.expression);
+    }
+}
+
+dotted_path :: (node: *Code_Node) -> string {
+    if node.kind == .IDENT return (cast(*Code_Ident) node).name;
+    if node.kind != .BINARY_OPERATOR return "";
+    b := cast(*Code_Binary_Operator) node;
+    if b.operator_type != #char "." || !b.left || !b.right || b.right.kind != .IDENT return "";
+    left := dotted_path(b.left);
+    if !left return "";
+    return tprint("%.%", left, (cast(*Code_Ident) b.right).name);
+}
+
+// Binary operators. `==` on two columns, on a column and a parameter, and so on. Each side is walked first; then each
+// tells the other what it should be, which is how `.NAME` gets its value and a parameter gets its expected type.
+walk_binary :: (w: *Filter_Walk, b: *Code_Binary_Operator) -> Operand {
+    op := b.operator_type;
+    if op == {
+        case .LOGICAL_AND; #through;
+        case .LOGICAL_OR;
+            left := walk(w, b.left);
+            right := walk(w, b.right);
+            word := ifx op == .LOGICAL_AND then "AND" else "OR";
+            if !need_condition(w, *left, word) || !need_condition(w, *right, word) return .{kind = .BAD};
+            return condition(tprint("(% % %)", left.text, word, right.text), b);
+
+        case .IS_EQUAL; #through;
+        case .IS_NOT_EQUAL;
+            return walk_equality(w, b);
+
+        case #char "<"; #through;
+        case #char ">"; #through;
+        case .LESS_OR_EQUAL; #through;
+        case .GREATER_OR_EQUAL;
+            left := walk(w, b.left);
+            right := walk(w, b.right);
+            if !unify(w, *left, *right, b) return .{kind = .BAD};
+            if left.kind == .NULL || right.kind == .NULL {
+                return fail(w, b, "Comparing with null this way matches nothing in SQL. Use == null or != null");
+            }
+            sides := *left;
+            for 0..1 {
+                if sides.class == .BOOL || sides.class == .JSON return fail(w, b, tprint("`%` cannot be ordered", display_text(sides.node)));
+                sides = *right;
+            }
+            return condition(tprint("(% % %)", left.text, operator_text(op), right.text), b);
+
+        case #char "+"; #through;
+        case #char "-"; #through;
+        case #char "*"; #through;
+        case #char "/";
+            return walk_arithmetic(w, b, false);
+
+        case #char "%"; #through;
+        case #char "&"; #through;
+        case #char "|"; #through;
+        case .SHIFT_LEFT; #through;
+        case .SHIFT_RIGHT;
+            return walk_arithmetic(w, b, true);
+
+        case #char "=";
+            return fail(w, b, "`=` assigns. In a filter, use ==");
+    }
+    return fail(w, b, tprint("SQL has no form of the operator in `%`", display_text(b)));
+}
+
+operator_text :: (op: Operator_Type) -> string {
+    if op == {
+        case #char "<"; return "<";
+        case #char ">"; return ">";
+        case .LESS_OR_EQUAL; return "<=";
+        case .GREATER_OR_EQUAL; return ">=";
+        case #char "+"; return "+";
+        case #char "-"; return "-";
+        case #char "*"; return "*";
+        case #char "/"; return "/";
+        case #char "%"; return "%";
+        case #char "&"; return "&";
+        case #char "|"; return "|";
+        case .SHIFT_LEFT; return "<<";
+        case .SHIFT_RIGHT; return ">>";
+    }
+    return "?";
+}
+
+condition :: (text: string, node: *Code_Node) -> Operand {
+    out: Operand;
+    out.kind = .VALUE;
+    out.class = .BOOL;
+    out.text = text;
+    out.node = node;
+    return out;
+}
+
+walk_equality :: (w: *Filter_Walk, b: *Code_Binary_Operator) -> Operand {
+    left := walk(w, b.left);
+    right := walk(w, b.right);
+    if w.problem return .{kind = .BAD};
+    equal := b.operator_type == .IS_EQUAL;
+
+    if left.kind == .NULL || right.kind == .NULL {
+        other := ifx left.kind == .NULL then right else left;
+        if other.kind == .NULL return fail(w, b, "null compared with null is always the same. Remove it");
+        if other.kind == .PARAMETER return fail(w, b, tprint("`%` is not a column, so comparing it with null says nothing about the row", display_text(other.node)));
+        if other.column && !other.column.nullable {
+            return fail(w, b, tprint("%.% is not Nullable, so it is never null", w.info.name, other.column.member));
+        }
+        return condition(tprint("(% %)", other.text, ifx equal then "IS NULL" else "IS NOT NULL"), b);
+    }
+    if !unify(w, *left, *right, b) return .{kind = .BAD};
+    // `x = NULL` matches nothing, so a Nullable parameter would hide a bug here.
+    if left.kind == .PARAMETER w.parameters[left.parameter].context_text = display_text(b);
+    if right.kind == .PARAMETER w.parameters[right.parameter].context_text = display_text(b);
+    return condition(tprint("(% % %)", left.text, ifx equal then "=" else "<>", right.text), b);
+}
+
+walk_arithmetic :: (w: *Filter_Walk, b: *Code_Binary_Operator, integers_only: bool) -> Operand {
+    left := walk(w, b.left);
+    right := walk(w, b.right);
+    if w.problem return .{kind = .BAD};
+
+    // (it.flags & .C) and (it.flags & mask): flags with flags.
+    if b.operator_type == #char "&" || b.operator_type == #char "|" {
+        if left.class == .FLAGS || right.class == .FLAGS {
+            if !unify(w, *left, *right, b) return .{kind = .BAD};
+            out := ifx left.class == .FLAGS then left else right;
+            out.text = tprint("(% % %)", left.text, operator_text(b.operator_type), right.text);
+            out.column = null;
+            out.node = b;
+            return out;
+        }
+    }
+    if !need_number(w, *left, integers_only, b) || !need_number(w, *right, integers_only, b) return .{kind = .BAD};
+
+    out: Operand;
+    out.kind = .VALUE;
+    out.class = ifx left.class == .FLOAT || right.class == .FLOAT then Value_Class.FLOAT else .INT;
+    out.text = tprint("(% % %)", left.text, operator_text(b.operator_type), right.text);
+    out.node = b;
+    return out;
+}
+
+walk_unary :: (w: *Filter_Walk, u: *Code_Unary_Operator) -> Operand {
+    inner := walk(w, u.subexpression);
+    if w.problem return .{kind = .BAD};
+    if u.operator_type == {
+        case #char "!";
+            if !need_condition(w, *inner, "!") return .{kind = .BAD};
+            return condition(tprint("(NOT %)", inner.text), u);
+        case #char "-"; #through;
+        case #char "~";
+            if !need_number(w, *inner, u.operator_type == #char "~", u) return .{kind = .BAD};
+            out := inner;
+            out.column = null;
+            out.text = tprint("(% %)", ifx u.operator_type == #char "-" then "-" else "~", inner.text);
+            out.node = u;
+            return out;
+    }
+    return fail(w, u, tprint("SQL has no form of the operator in `%`", display_text(u)));
+}
+
+need_condition :: (w: *Filter_Walk, a: *Operand, word: string) -> bool {
+    if w.problem return false;
+    if a.kind == .ANY return true;
+    if a.kind == .PARAMETER {
+        w.parameters[a.parameter].expected = .BOOL;
+        return true;
+    }
+    if a.kind == .VALUE && a.class == .BOOL return true;
+    fail(w, a.node, tprint("`%` is %, and % needs true or false", display_text(a.node), class_text(a.class), word));
+    return false;
+}
+
+need_number :: (w: *Filter_Walk, a: *Operand, integers_only: bool, node: *Code_Node) -> bool {
+    if w.problem return false;
+    if a.kind == .ANY return true;
+    if a.kind == .PARAMETER {
+        p := *w.parameters[a.parameter];
+        p.numeric = true;
+        p.expected = ifx integers_only then Value_Class.INT else .FLOAT;
+        return true;
+    }
+    if a.kind == .VALUE && (a.class == .INT || a.class == .ID || (a.class == .FLOAT && !integers_only)) return true;
+    wanted := ifx integers_only then "an integer" else "a number";
+    fail(w, node, tprint("`%` is %, and this needs %", display_text(a.node), class_text(a.class), wanted));
+    return false;
+}
+
+class_text :: (class: Value_Class) -> string {
+    if class == {
+        case .BOOL;    return "a bool";
+        case .INT;     return "an integer";
+        case .FLOAT;   return "a float";
+        case .TEXT;    return "text";
+        case .BLOB;    return "a blob";
+        case .ENUM;    return "an enum";
+        case .FLAGS;   return "enum_flags";
+        case .ID;      return "an Id";
+        case .SPECIAL; return "a custom type";
+        case .JSON;    return "JSON";
+    }
+    return "null";
+}
+
+// Two sides of a comparison must be comparable. Fills in what a parameter or `.NAME` should be from the other side.
+unify :: (w: *Filter_Walk, a: *Operand, b: *Operand, node: *Code_Node) -> bool {
+    if w.problem return false;
+    if a.kind == .ANY || b.kind == .ANY return true;
+    if a.kind == .ENUM_LITERAL && b.kind == .ENUM_LITERAL {
+        fail(w, node, "both sides are bare enum values, so neither says which enum they are from");
+        return false;
+    }
+    if a.kind == .ENUM_LITERAL return resolve_enum_literal(w, a, b);
+    if b.kind == .ENUM_LITERAL return resolve_enum_literal(w, b, a);
+    if a.kind == .NULL || b.kind == .NULL return true;
+
+    if a.kind == .PARAMETER && b.kind == .PARAMETER return true;
+    if a.kind == .PARAMETER { expect_like(w, a, b); return true; }
+    if b.kind == .PARAMETER { expect_like(w, b, a); return true; }
+
+    if comparable(a, b) return true;
+    fail(w, node, tprint("`%` is % and `%` is %, so they cannot be compared", display_text(a.node), class_text(a.class), display_text(b.node), class_text(b.class)));
+    return false;
+}
+
+comparable :: (a: *Operand, b: *Operand) -> bool {
+    if a.class == b.class {
+        if a.column && b.column && a.class == .ID return a.column.value_type == b.column.value_type;
+        if a.column && b.column && (a.class == .ENUM || a.class == .FLAGS) return a.column.value_type == b.column.value_type;
+        return true;
+    }
+    numeric :: (o: *Operand) -> bool { return o.class == .INT || o.class == .FLOAT; }
+    if numeric(a) && numeric(b) return true;
+    // A column's Id against a plain integer literal or expression, and (flags & x) against 0.
+    if (a.class == .ID && b.class == .INT) || (a.class == .INT && b.class == .ID) return true;
+    if (a.class == .FLAGS && b.integer_literal) || (b.class == .FLAGS && a.integer_literal) return true;
+    return false;
+}
+
+expect_like :: (w: *Filter_Walk, parameter: *Operand, other: *Operand) {
+    p := *w.parameters[parameter.parameter];
+    p.expected = other.class;
+    p.column = other.column;
+    if other.column && other.column.as_text p.binding = .ENUM_TEXT;
+    if p.binding == .ENUM_TEXT parameter.text = "?";
+}
+
+resolve_enum_literal :: (w: *Filter_Walk, literal: *Operand, other: *Operand) -> bool {
+    if other.kind == .ANY {
+        fail(w, literal.node, tprint("`.%` needs an enum column beside it to say which enum it is from", literal.text));
+        return false;
+    }
+    if (other.class != .ENUM && other.class != .FLAGS) || !other.column {
+        fail(w, literal.node, tprint("`.%` needs an enum column on the other side, and `%` is %", literal.text, display_text(other.node), class_text(other.class)));
+        return false;
+    }
+    info := enum_info(other.column.value_type);
+    for info.names {
+        if it != literal.text continue;
+        literal.kind = .VALUE;
+        literal.class = other.class;
+        literal.text = ifx other.column.as_text then tprint("'%'", it) else tprint("%", info.values[it_index]);
+        return true;
+    }
+    fail(w, literal.node, tprint("% has no value %", info.name, literal.text));
+    return false;
+}
+
+enum_info :: (t: *Type_Info) -> *Type_Info_Enum {
+    while t.type == .VARIANT t = (cast(*Type_Info_Variant) t).variant_of;
+    return cast(*Type_Info_Enum) t;
+}
+
+// The name of a call the walker treats as SQL. These names always mean SQL in a filter, even with no column in them.
+sql_call_name :: (node: *Code_Node) -> string {
+    if node.kind != .PROCEDURE_CALL return "";
+    call := cast(*Code_Procedure_Call) node;
+    if call.procedure_expression.kind != .IDENT return "";
+    name := (cast(*Code_Ident) call.procedure_expression).name;
+    if array_find(SQL_CALLS, name) return name;
+    return "";
+}
+
+SQL_CALLS :: string.["like", "glob", "in", "not_in", "between", "lower", "upper", "length", "abs", "coalesce", "is_same", "sql", "count", "sum", "avg", "min", "max", "excluded"];
+
+walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
+    name := sql_call_name(call);
+    if !name {
+        return fail(w, call, tprint("`%` has no SQL form here. A filter can call: %, and a raw sql(\"...\") fragment", display_text(call), join(..SQL_CALLS, ", ")));
+    }
+    args := call.arguments_unsorted;
+    argument_count :: (w: *Filter_Walk, call: *Code_Procedure_Call, name: string, wanted: int) -> bool {
+        if call.arguments_unsorted.count == wanted return true;
+        fail(w, call, tprint("%: takes % argument%, and this has %", name, wanted, ifx wanted == 1 then "" else "s", call.arguments_unsorted.count));
+        return false;
+    }
+    if name == {
+        case "like"; #through;
+        case "glob";
+            if !argument_count(w, call, name, 2) return .{kind = .BAD};
+            left := walk(w, args[0].expression);
+            right := walk(w, args[1].expression);
+            if !need_text(w, *left, call) || !need_text(w, *right, call) return .{kind = .BAD};
+            return condition(tprint("(% % %)", left.text, ifx name == "like" then "LIKE" else "GLOB", right.text), call);
+
+        case "in"; #through;
+        case "not_in";
+            if !argument_count(w, call, name, 2) return .{kind = .BAD};
+            left := walk(w, args[0].expression);
+            right := walk(w, args[1].expression);
+            if w.problem return .{kind = .BAD};
+            if right.kind != .PARAMETER {
+                return fail(w, args[1].expression, tprint("%: the list must be an array from your code, such as `ids` or `int.[1,2,3]`", name));
+            }
+            if left.kind == .VALUE expect_like(w, *right, *left);
+            p := *w.parameters[right.parameter];
+            if p.binding == .ENUM_TEXT return fail(w, call, tprint("%: a list of @as_text enums is not supported. Use `||`, or raw SQL", name));
+            p.binding = .LIST;
+            return condition(tprint("(% % (SELECT value FROM json_each(?)))", left.text, ifx name == "in" then "IN" else "NOT IN"), call);
+
+        case "between";
+            if !argument_count(w, call, name, 3) return .{kind = .BAD};
+            value := walk(w, args[0].expression);
+            low := walk(w, args[1].expression);
+            high := walk(w, args[2].expression);
+            if !unify(w, *value, *low, call) || !unify(w, *value, *high, call) return .{kind = .BAD};
+            return condition(tprint("(% BETWEEN % AND %)", value.text, low.text, high.text), call);
+
+        case "lower"; #through;
+        case "upper";
+            if !argument_count(w, call, name, 1) return .{kind = .BAD};
+            inner := walk(w, args[0].expression);
+            if !need_text(w, *inner, call) return .{kind = .BAD};
+            out: Operand;
+            out.kind = .VALUE;
+            out.class = .TEXT;
+            out.text = tprint("%(%)", name, inner.text);
+            out.node = call;
+            return out;
+
+        case "length"; #through;
+        case "count";
+            if name == "count" && args.count == 0 {
+                out: Operand;
+                out.kind = .VALUE;
+                out.class = .INT;
+                out.text = "count(*)";
+                out.node = call;
+                return out;
+            }
+            if !argument_count(w, call, name, 1) return .{kind = .BAD};
+            inner := walk(w, args[0].expression);
+            if w.problem return .{kind = .BAD};
+            out: Operand;
+            out.kind = .VALUE;
+            out.class = .INT;
+            out.text = tprint("%(%)", name, inner.text);
+            out.node = call;
+            return out;
+
+        case "abs"; #through;
+        case "sum"; #through;
+        case "avg"; #through;
+        case "min"; #through;
+        case "max";
+            if !argument_count(w, call, name, 1) return .{kind = .BAD};
+            inner := walk(w, args[0].expression);
+            if w.problem return .{kind = .BAD};
+            out := inner;
+            out.kind = .VALUE;
+            out.column = null;
+            if name == "avg" out.class = .FLOAT;
+            out.text = tprint("%(%)", name, inner.text);
+            out.node = call;
+            return out;
+
+        case "coalesce";
+            if !argument_count(w, call, name, 2) return .{kind = .BAD};
+            left := walk(w, args[0].expression);
+            right := walk(w, args[1].expression);
+            if !unify(w, *left, *right, call) return .{kind = .BAD};
+            out := ifx left.kind == .VALUE then left else right;
+            out.column = null;
+            out.text = tprint("coalesce(%, %)", left.text, right.text);
+            out.node = call;
+            return out;
+
+        case "is_same";
+            if !argument_count(w, call, name, 2) return .{kind = .BAD};
+            left := walk(w, args[0].expression);
+            right := walk(w, args[1].expression);
+            if !unify(w, *left, *right, call) return .{kind = .BAD};
+            if left.kind == .PARAMETER w.parameters[left.parameter].nullable_allowed = true;
+            if right.kind == .PARAMETER w.parameters[right.parameter].nullable_allowed = true;
+            return condition(tprint("(% IS %)", left.text, right.text), call);
+
+        case "excluded";
+            if !w.allow_excluded return fail(w, call, "excluded(...) only means something in the `set` of an upsert");
+            if !argument_count(w, call, name, 1) return .{kind = .BAD};
+            inner := walk(w, args[0].expression);
+            if w.problem return .{kind = .BAD};
+            if !inner.column return fail(w, call, "excluded(...) takes a column");
+            out := inner;
+            out.text = tprint("excluded.%", sql_name(inner.column.name));
+            out.node = call;
+            return out;
+
+        case "sql";
+            return walk_raw_sql(w, call);
+    }
+    return fail(w, call, tprint("`%` has no SQL form here", name));
+}
+
+need_text :: (w: *Filter_Walk, a: *Operand, node: *Code_Node) -> bool {
+    if w.problem return false;
+    if a.kind == .ANY return true;
+    if a.kind == .PARAMETER {
+        w.parameters[a.parameter].expected = .TEXT;
+        return true;
+    }
+    if a.kind == .VALUE && a.class == .TEXT return true;
+    fail(w, node, tprint("`%` is %, and this needs text", display_text(a.node), class_text(a.class)));
+    return false;
+}
+
+// sql("lower(%(it.name)) = %who"): raw SQL with holes. %(it.col) is a column, %name and %(expr) are parameters, and
+// %% is a percent sign. This is the escape hatch, so its type is taken on trust.
+walk_raw_sql :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
+    args := call.arguments_unsorted;
+    if args.count != 1 || args[0].expression.kind != .LITERAL || (cast(*Code_Literal) args[0].expression).value_type != .STRING {
+        return fail(w, call, "sql(...) takes one string literal");
+    }
+    text := (cast(*Code_Literal) args[0].expression)._string;
+    b: String_Builder;
+    i := 0;
+    while i < text.count {
+        c := text[i];
+        if c == #char "'" {
+            // A string in the SQL: copied as it is.
+            j := i + 1;
+            while j < text.count && text[j] != #char "'" j += 1;
+            append(*b, slice(text, i, j + 1 - i));
+            i = j + 1;
+            continue;
+        }
+        if c != #char "%" {
+            append(*b, c);
+            i += 1;
+            continue;
+        }
+        i += 1;
+        if i >= text.count return fail(w, call, "sql(...): a % at the end. Write %% for a percent sign");
+        if text[i] == #char "%" {
+            append(*b, #char "%");
+            i += 1;
+            continue;
+        }
+        expression: string;
+        if text[i] == #char "(" {
+            depth := 1;
+            start := i + 1;
+            i += 1;
+            while i < text.count && depth > 0 {
+                if text[i] == #char "(" depth += 1;
+                if text[i] == #char ")" depth -= 1;
+                i += 1;
+            }
+            if depth != 0 return fail(w, call, "sql(...): a %( that is never closed");
+            expression = slice(text, start, i - 1 - start);
+        } else {
+            start := i;
+            while i < text.count && is_word_character(text[i]) i += 1;
+            if start == i return fail(w, call, "sql(...): % must be followed by a name or (expression). Write %% for a percent sign");
+            expression = slice(text, start, i - start);
+        }
+        if begins_with(expression, "it.") {
+            path := slice(expression, 3, expression.count - 3);
+            column := find_column(w, path);
+            if !column {
+                message := tprint("% has no column `%`", w.info.name, path);
+                similar := closest_column(w, path);
+                if similar message = tprint("%. Did you mean `%`?", message, similar);
+                return fail(w, call, message);
+            }
+            append(*b, sql_name(column.name));
+        } else {
+            p: Filter_Parameter;
+            p.text = expression;
+            p.node = call;
+            p.nullable_allowed = true;
+            if is_plain_path(expression) array_add(*p.names, expression);
+            array_add(*w.parameters, p);
+            append(*b, "?");
+        }
+    }
+    out: Operand;
+    out.kind = .ANY;
+    out.text = tprint("(%)", builder_to_string(*b));
+    out.node = call;
+    return out;
+}
+
+is_plain_path :: (text: string) -> bool {
+    if !text.count return false;
+    for 0..text.count - 1 if !is_word_character(text[it]) return false;
+    return true;
+}
+
+closest_column :: (w: *Filter_Walk, path: string) -> string {
+    best := "";
+    best_distance := 3;
+    for w.columns {
+        distance := edit_distance(path, it.short);
+        if distance < best_distance {
+            best = it.short;
+            best_distance = distance;
+        }
+    }
+    return best;
+}
+
+edit_distance :: (a: string, b: string) -> int {
+    row := NewArray(b.count + 1, int,, temp);
+    for j: 0..b.count row[j] = j;
+    for i: 1..a.count {
+        previous := row[0];
+        row[0] = i;
+        for j: 1..b.count {
+            current := row[j];
+            cost := ifx a[i - 1] == b[j - 1] then 0 else 1;
+            row[j] = min(min(row[j] + 1, row[j - 1] + 1), previous + cost);
+            previous = current;
+        }
+    }
+    return row[b.count];
+}
+
+// ---- Parameter checks: these run in the generated code, where the parameter's type is known ------------------------
+
+// One check, called from a `#run` in the generated code.
+check_parameter :: (actual: *Type_Info, T: Type, column_index: int, expected: Value_Class, numeric: bool, nullable_allowed: bool, list: bool, file: string, line: int, character: int, text: string, context_text: string) {
+    column: *Model_Column;
+    if column_index >= 0 column = *columns_for_checks(cast(*Type_Info_Struct) T)[column_index];
+    problem := parameter_problem(actual, column, expected, numeric, nullable_allowed, list, text, context_text);
+    if problem compiler_report(file, line, character, problem);
+}
+
+parameter_problem :: (actual: *Type_Info, column: *Model_Column, expected: Value_Class, numeric: bool, nullable_allowed: bool, list: bool, text: string, context_text: string) -> string {
+    a := actual;
+    if list {
+        if a.type != .ARRAY return tprint("`%` is a %, and a list here must be an array", text, type_text(a));
+        a = (cast(*Type_Info_Array) a).element_type;
+    }
+    if is_poly(a, type_info(Nullable(int))) {
+        if !nullable_allowed {
+            what := ifx context_text then tprint("In `%`, ", context_text) else "";
+            return tprint("%`%` is a Nullable, and SQL's `= NULL` matches nothing, so an empty one would never find the NULL rows. Use is_same(a, b) for that, or compare with .value", what, text);
+        }
+        a = (cast(*Type_Info_Struct) a).members[0].type;
+    }
+
+    wanted := expected;
+    if expected == .NONE return "";
+
+    described := ifx column then tprint("`%` (%)", column.member, type_text(column.value_type)) else class_text(expected);
+
+    mismatch :: (text: string, a: *Type_Info, described: string) -> string {
+        return tprint("`%` is a %, which cannot be compared with %", text, type_text(a), described);
+    }
+
+    base := a;
+    while base.type == .VARIANT base = (cast(*Type_Info_Variant) base).variant_of;
+
+    // A column of a special type wants that exact type.
+    if column && column.class == .SPECIAL {
+        if a != column.value_type return mismatch(text, a, described);
+        return "";
+    }
+
+    if wanted == {
+        case .INT;
+            if numeric && base.type == .FLOAT {
+                // Fine for arithmetic: (it.age + x), unless it can't be exact.
+                if base.runtime_size == 4 return float32_message(text);
+                return "";
+            }
+            if base.type == .INTEGER return "";
+            if is_poly(a, type_info(Id(Nullable(int)))) return "";
+            return mismatch(text, a, described);
+        case .FLOAT;
+            if base.type == .INTEGER return "";
+            if base.type == .FLOAT {
+                if base.runtime_size == 4 && !(column && column.value_type == type_info(float32)) return float32_message(text);
+                return "";
+            }
+            return mismatch(text, a, described);
+        case .BOOL;
+            if base.type == .BOOL return "";
+            return mismatch(text, a, described);
+        case .TEXT;
+            if base.type == .STRING return "";
+            return mismatch(text, a, described);
+        case .BLOB;
+            if base.type == .ARRAY && (cast(*Type_Info_Array) base).element_type.type != .STRUCT return "";
+            return mismatch(text, a, described);
+        case .ID;
+            if base.type == .INTEGER return "";
+            if column && a == column.value_type return "";
+            return mismatch(text, a, described);
+        case .ENUM; #through;
+        case .FLAGS;
+            if column {
+                if a == column.value_type return "";
+                if wanted == .FLAGS && base.type == .INTEGER return "";
+                return mismatch(text, a, described);
+            }
+            if base.type == .ENUM || base.type == .INTEGER return "";
+            return mismatch(text, a, described);
+    }
+    return "";
+}
+
+float32_message :: (text: string) -> string {
+    return tprint("`%` is a float32, and it would be compared as a float64, so 0.1 would not equal 0.1. Use cast(float64), or declare it float64", text);
+}
+
+// ---- What the macros insert ----------------------------------------------------------------------------------------
+
+report_walk :: (w: *Filter_Walk, fallback: Code) {
+    if w.problem_node compiler_report(w.problem, make_location(w.problem_node));
+    else report_at_call(w.problem, fallback);
+}
+
+// Walks a filter. "" sql means there is no WHERE. `required` is the name of the bulk call that refuses to run with no
+// filter, and `all_name` is what to use instead.
+walk_filter :: (w: *Filter_Walk, where: Code, required: string, all_name: string) -> string {
+    root := code_root(where);
+    if swallowed_context_argument(w, root) return "";
+    if is_literal_true(root) {
+        if required {
+            fail(w, root, tprint("% with `true` would touch every row. Say so with %", required, all_name));
+        }
+        return "";
+    }
+    if !mentions_it(root) && !sql_call_name(root) {
+        fail(w, root, tprint("This filter never mentions `it`, so it says nothing about the row. Write it.column, as in `it.age > 3`"));
+        return "";
+    }
+    result := walk(w, root);
+    if w.problem return "";
+    if result.kind == .ANY return result.text;
+    if result.kind != .VALUE || result.class != .BOOL {
+        fail(w, root, tprint("A filter must be true or false, and `%` is %", display_text(root), class_text(result.class)));
+        return "";
+    }
+    return result.text;
+}
+
+// `#code it.age > 3,, temp` parses with the `,,` inside the #code, and only the `temp` comes through. There's nothing to
+// recover, so say what to write instead of complaining about the `temp`.
+swallowed_context_argument :: (w: *Filter_Walk, root: *Code_Node) -> bool {
+    is_temp := root && root.kind == .IDENT && (cast(*Code_Ident) root).name == "temp";
+    is_assignment := root && root.kind == .BINARY_OPERATOR && (cast(*Code_Binary_Operator) root).operator_type == #char "=" && (cast(*Code_Binary_Operator) root).left.kind == .IDENT;
+    if !is_temp && !is_assignment return false;
+    fail(w, root, "`,,` right after a #code goes inside the #code, and the filter is lost. Put the #code in parentheses: select(db, T, (#code it.age > 3),, temp)");
+    return true;
+}
+
+is_literal_true :: (node: *Code_Node) -> bool {
+    if !node || node.kind != .LITERAL return false;
+    literal := cast(*Code_Literal) node;
+    return literal.value_type == .BOOLEAN && literal._s64 != 0;
+}
+
+is_no_order :: (node: *Code_Node) -> bool {
+    return !node || (node.kind == .LITERAL && (cast(*Code_Literal) node).value_type == .POINTER);
+}
+
+// `it.age`, `desc(it.age)`, or an array of those, as ORDER BY terms. `descending` flips the ones that don't say.
+walk_order :: (w: *Filter_Walk, order_by: Code, descending: bool) -> string {
+    root := code_root(order_by);
+    if is_no_order(root) return "";
+    if swallowed_context_argument(w, root) return "";
+    terms: [..] *Code_Node;
+    if root.kind == .LITERAL && (cast(*Code_Literal) root).value_type == .ARRAY {
+        for (cast(*Code_Literal) root).array_literal_info.array_members array_add(*terms, it);
+    } else {
+        array_add(*terms, root);
+    }
+    b: String_Builder;
+    for term: terms {
+        if it_index append(*b, ", ");
+        node := term;
+        direction := ifx descending then " DESC" else "";
+        if node.kind == .PROCEDURE_CALL {
+            call := cast(*Code_Procedure_Call) node;
+            name := "";
+            if call.procedure_expression.kind == .IDENT name = (cast(*Code_Ident) call.procedure_expression).name;
+            if name == "desc" || name == "asc" {
+                if call.arguments_unsorted.count != 1 {
+                    fail(w, node, tprint("%: takes one column", name));
+                    return "";
+                }
+                direction = ifx name == "desc" then " DESC" else " ASC";
+                node = call.arguments_unsorted[0].expression;
+            }
+        }
+        if !mentions_it(node) && !sql_call_name(node) {
+            fail(w, node, tprint("`%` does not mention `it`. Order by a column, as in `it.age`", display_text(node)));
+            return "";
+        }
+        operand := walk(w, node);
+        if w.problem return "";
+        print_to_builder(*b, "%1%2", operand.text, direction);
+    }
+    return builder_to_string(*b);
+}
+
+// `it.age = x;` or a block of them, or `it.age += x`, as the body of UPDATE SET.
+walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
+    root := code_root(set);
+    statements: [..] *Code_Node;
+    if root.kind == .BLOCK {
+        for (cast(*Code_Block) root).statements array_add(*statements, it);
+    } else {
+        array_add(*statements, root);
+    }
+    b: String_Builder;
+    for statement: statements {
+        if it_index append(*b, ", ");
+        if statement.kind != .BINARY_OPERATOR {
+            fail(w, statement, tprint("`%` is not an assignment. Write `it.column = value`", display_text(statement)));
+            return "";
+        }
+        assign := cast(*Code_Binary_Operator) statement;
+        op := assign.operator_type;
+        compound := "";
+        if op == {
+            case #char "=";
+            case .PLUS_ASSIGN;  compound = "+";
+            case .MINUS_ASSIGN; compound = "-";
+            case .TIMES_ASSIGN; compound = "*";
+            case .DIV_ASSIGN;   compound = "/";
+            case;
+                fail(w, statement, tprint("`%` is not an assignment. Write `it.column = value`", display_text(statement)));
+                return "";
+        }
+        target := walk_column(w, assign.left);
+        if w.problem return "";
+        if !target.column {
+            fail(w, assign.left, "Only a whole column can be assigned here");
+            return "";
+        }
+        value := walk(w, assign.right);
+        if w.problem return "";
+        if value.kind == .NULL {
+            if !target.column.nullable {
+                fail(w, statement, tprint("%.% is not Nullable, so it cannot be set to null", w.info.name, target.column.member));
+                return "";
+            }
+        } else {
+            if !unify(w, *target, *value, statement) return "";
+            if value.kind == .PARAMETER w.parameters[value.parameter].nullable_allowed = true;
+        }
+        if compound print_to_builder(*b, "% = (% % %)", target.text, target.text, compound, value.text);
+        else        print_to_builder(*b, "% = %", target.text, value.text);
+    }
+    return builder_to_string(*b);
+}
+
+// A Jai string literal holding `text`.
+quoted :: (text: string) -> string {
+    b: String_Builder;
+    append(*b, "\"");
+    for i: 0..text.count - 1 {
+        c := text[i];
+        if c == {
+            case #char "\""; append(*b, "\\\"");
+            case #char "\\"; append(*b, "\\\\");
+            case #char "\n"; append(*b, "\\n");
+            case #char "\r"; append(*b, "\\r");
+            case #char "\t"; append(*b, "\\t");
+            case 0;          append(*b, "\\0");
+            case;            append(*b, c);
+        }
+    }
+    append(*b, "\"");
+    return builder_to_string(*b);
+}
+
+// Inserts: the SQL, the parameters as locals evaluated once in the caller's scope, a compile-time check of each, a
+// prepared statement in `s` with its bindings done, and `err`.
+statement_code :: (w: *Filter_Walk, sql: string, conn := "conn", first_parameter := 1) -> string {
+    b: String_Builder;
+    print_to_builder(*b, "SQL :: %;\n", quoted(sql));
+    for w.parameters append_parameter(*b, it, it_index, w);
+    print_to_builder(*b, "s, err := orm_prepare(%, SQL);\n", conn);
+    for w.parameters append_bind(*b, it, it_index, first_parameter + it_index);
+    return builder_to_string(*b);
+}
+
+append_parameter :: (b: *String_Builder, p: Filter_Parameter, index: int, w: *Filter_Walk) {
+    location := make_location(p.node);
+    file := location.fully_pathed_filename;
+    for p.names {
+        print_to_builder(b, "#if !#insert,scope(call) %1 #run compiler_report(%2, %3, %4, %5);\n",
+                         quoted(tprint("#exists(%)", it)), quoted(file), location.line_number, location.character_number,
+                         quoted(tprint("Unknown name `%` in this filter", it)));
+    }
+    print_to_builder(b, "P%1 := (#insert,scope(call) %2);\n", index, quoted(p.text));
+    column_index := -1;
+    if p.column column_index = (p.column - w.columns.data);
+    print_to_builder(b, "#run check_parameter(type_info(type_of(P%1)), T, %2, .%3, %4, %5, %6, %7, %8, %9, ",
+                     index, column_index, p.expected, p.numeric, p.nullable_allowed, p.binding == .LIST, quoted(file), location.line_number, location.character_number);
+    print_to_builder(b, "%, %);\n", quoted(display_text(p.node)), quoted(p.context_text));
+}
+
+append_bind :: (b: *String_Builder, p: Filter_Parameter, index: int, position: int) {
+    if p.binding == {
+        case .VALUE;     print_to_builder(b, "if !err.code err = bind_value(s, %1, P%2);\n", position, index);
+        case .LIST;      print_to_builder(b, "if !err.code err = bind_list(s, %1, P%2);\n", position, index);
+        case .ENUM_TEXT; print_to_builder(b, "if !err.code err = bind_enum_text(s, %1, P%2);\n", position, index);
+    }
+}
+
+// An array as JSON, for `IN (SELECT value FROM json_each(?))`: one parameter however long the list is.
+bind_list :: (s: Stmt, index: int, list: $L) -> Sqlite_Error {
+    b: String_Builder;
+    b.allocator = temp;
+    append(*b, "[");
+    for list {
+        if it_index append(*b, ",");
+        append_json_value(*b, it);
+    }
+    append(*b, "]");
+    return bind(s, index, builder_to_string(*b,, temp));
+}
+
+append_json_value :: (b: *String_Builder, value: $V) {
+    SHAPE :: #run shape_of(type_info(V));
+    #if SHAPE == .STRING {
+        append_json_string(b, value);
+    } else #if SHAPE == .ID {
+        print_to_builder(b, "%", value.value);
+    } else #if SHAPE == .BOOL {
+        append(b, ifx value then "1" else "0");
+    } else #if SHAPE == .ENUM || SHAPE == .FLAGS {
+        raw: s64 = cast,no_check(s64) value;
+        print_to_builder(b, "%", raw);
+    } else #if SHAPE == .FLOAT {
+        print_to_builder(b, "%", formatFloat(cast(float64) value, mode = .SCIENTIFIC, trailing_width = 17, zero_removal = .NO));
+    } else #if SHAPE == .VARIANT {
+        Base :: #run base_type(type_info(V));
+        append_json_value(b, cast(Base) value);
+    } else #if SHAPE == .INT {
+        print_to_builder(b, "%", value);
+    } else {
+        #run compiler_report(tprint("sqlite/orm: a list of % cannot be used in a filter", V));
+    }
+}
+
+append_json_string :: (b: *String_Builder, value: string) {
+    append(b, "\"");
+    for i: 0..value.count - 1 {
+        c := value[i];
+        if c == #char "\"" || c == #char "\\" {
+            append(b, #char "\\");
+            append(b, c);
+        } else if c < 0x20 {
+            print_to_builder(b, "\\u%", formatInt(c, base = 16, minimum_digits = 4));
+        } else {
+            append(b, c);
+        }
+    }
+    append(b, "\"");
+}

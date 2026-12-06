@@ -1,0 +1,626 @@
+// Comparing models with a live database, and bringing it into line when you say so. Nothing here runs by itself: a plan
+// is a value you look at, apply, or write out as a migration file.
+
+#scope_export
+
+Plan_Step_Kind :: enum u8 {
+    CREATE_TABLE;
+    CREATE_INDEX;
+    CHANGE_INDEX;      // An index of the same name now has other columns.
+    ADD_COLUMN;
+    RENAME_COLUMN;     // Declared with @renamed_from. Renames are never guessed.
+    DROP_COLUMN;       // Loses data.
+    REBUILD;           // The table is recreated and its rows copied: SQLite's twelve-step procedure.
+    BLOCKED;           // Can't be done by any plan; `note` says why.
+}
+
+// What `apply_plan` may do. Tables, indexes, and columns that are nullable or have a default are ADDITIVE.
+Plan_Allow :: enum_flags u8 {
+    ADDITIVE;
+    RENAME;
+    DROP_COLUMN;
+    REBUILD;
+}
+
+Plan_Step :: struct {
+    kind: Plan_Step_Kind;
+    table: string;
+    column: string;
+    sql: string;         // Empty when BLOCKED.
+    note: string;
+    loses_data: bool;
+}
+
+Schema_Plan :: struct {
+    steps: [] Plan_Step;
+}
+
+// Compares models with the database and returns what would bring it into line, changing nothing. An empty plan means
+// they agree. It compares what SQLite reports (columns, types, NOT NULL, defaults, keys, foreign keys, unique
+// constraints, indexes, STRICT, WITHOUT ROWID) rather than SQL text, against the same models loaded into a private
+// in-memory database. Tables and indexes it doesn't know are left alone, and CHECK constraints aren't compared.
+//
+//     plan, err := plan_schema(db, SCHEMA);
+//     defer free_plan(*plan);
+//     for plan.steps print("% %\n", it.kind, it.sql);
+plan_schema :: (db: $D, $schema: [] Type, $call := #caller_code) -> Schema_Plan, Sqlite_Error
+#modify { return orm_db_modify(D); } {
+    MODELS :: #run schema_models(schema, call);
+    plan, err := plan_models(orm_db(db), MODELS);
+    return plan, err;
+}
+
+// Applies a plan, or nothing: if any step isn't allowed or is BLOCKED, it says which and changes nothing. There is no
+// default for `allow`, so the risk is written at the call. Everything runs in one transaction. A REBUILD turns foreign
+// keys off around that transaction, which is the only way to keep child rows from being cascaded away, checks them
+// before committing, and restores them afterwards. It refuses to run inside an open transaction.
+//
+//     err = apply_plan(db, plan, allow = .ADDITIVE);
+//     err = apply_plan(db, plan, allow = .ADDITIVE | .RENAME | .DROP_COLUMN | .REBUILD);
+apply_plan :: (db: $D, plan: Schema_Plan, allow: Plan_Allow) -> Sqlite_Error
+#modify { return orm_db_modify(D); } {
+    return apply_steps(orm_db(db), plan, allow);
+}
+
+// The plan as the text of a migration file, for review and for [migrate]. BLOCKED steps become comments, since a plan
+// that has them can't run as it stands. In temporary storage.
+plan_as_sql :: (plan: Schema_Plan) -> string {
+    b: String_Builder;
+    b.allocator = temp;
+    for plan.steps if it.kind == .REBUILD {
+        append(*b, "-- orm: foreign-keys-off\n");
+        break;
+    }
+    for plan.steps {
+        if it.note print_to_builder(*b, "-- %: %\n", it.kind, it.note);
+        if it.sql print_to_builder(*b, "%;\n", it.sql);
+    }
+    return builder_to_string(*b,, temp);
+}
+
+free_plan :: (plan: *Schema_Plan) {
+    for plan.steps {
+        free(it.table);
+        free(it.column);
+        free(it.sql);
+        free(it.note);
+    }
+    array_free(plan.steps);
+    plan.steps = .[];
+}
+
+// An error unless the database matches the models. Cheap enough for startup, a handful of PRAGMA queries per table. It
+// changes nothing, so it is a way to notice drift and refuse to run, without adopting automatic changes.
+check_schema :: (db: $D, $schema: [] Type, $call := #caller_code) -> Sqlite_Error
+#modify { return orm_db_modify(D); } {
+    MODELS :: #run schema_models(schema, call);
+    plan, err := plan_models(orm_db(db), MODELS,, temp);
+    if err.code return err;
+    if !plan.steps.count return .{};
+    first := plan.steps[0];
+    what := ifx first.column then tprint("%.%", first.table, first.column) else first.table;
+    return orm_error(.SCHEMA, tprint("the database differs from the models in % place(s). First: % %. %", plan.steps.count, first.kind, what, first.note));
+}
+
+#scope_module
+
+Column_Rename :: struct { from: string; to: string; }
+
+Schema_Model :: struct {
+    table: string;
+    create_sql: string;     // CREATE TABLE "table".
+    rebuild_sql: string;    // The same, as "orm_new_table".
+    index_sql: string;
+    renames: [] Column_Rename;
+}
+
+schema_models :: (schema: [] Type, call: Code) -> [] Schema_Model {
+    out: [..] Schema_Model;
+    for ordered_schema(schema, call) {
+        problem := model_problem(it);
+        if problem {
+            report_at_call(problem, call);
+            return out;
+        }
+        m: Schema_Model;
+        m.table = table_name(it);
+        m.create_sql = create_table_sql(it, if_not_exists = false);
+        m.rebuild_sql = create_table_sql(it, if_not_exists = false, name = tprint("orm_new_%", m.table));
+        m.index_sql = create_indexes_sql(it);
+        renames: [..] Column_Rename;
+        for c: columns_for_checks(cast(*Type_Info_Struct) it) {
+            if c.renamed_from array_add(*renames, .{c.renamed_from, c.name});
+        }
+        m.renames = renames;
+        array_add(*out, m);
+    }
+    return out;
+}
+
+Live_Column :: struct {
+    name: string;
+    type: string;
+    notnull: int;
+    dflt_value: Nullable(string);
+    pk: int;
+}
+
+Live_Key :: struct {
+    from_: string;
+    table_: string;
+    to_: Nullable(string);
+    on_update: string;
+    on_delete: string;
+}
+
+Live_Index :: struct {
+    name: string;
+    is_unique: int;
+    origin: string;
+    columns: string;
+    sql: Nullable(string);
+}
+
+COLUMNS_SQL :: "SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info(?) ORDER BY cid";
+KEYS_SQL :: "SELECT \"from\" AS from_, \"table\" AS table_, \"to\" AS to_, on_update, on_delete FROM pragma_foreign_key_list(?) ORDER BY id, seq";
+INDEXES_SQL :: #string SQL
+    SELECT il.name, il."unique" AS is_unique, il.origin,
+           coalesce((SELECT group_concat(ii.name) FROM (SELECT name FROM pragma_index_info(il.name) ORDER BY seqno) AS ii), '') AS columns,
+           (SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = il.name) AS sql
+    FROM pragma_index_list(?) AS il ORDER BY il.name
+SQL;
+
+Live_Table :: struct {
+    columns: [] Live_Column;
+    keys: [] Live_Key;
+    indexes: [] Live_Index;
+    strict: int;
+    without_rowid: int;
+}
+
+read_live_table :: (db: Db, table: string) -> Live_Table, Sqlite_Error {
+    out: Live_Table;
+    err: Sqlite_Error;
+    out.columns, err = fetch(db, Live_Column, COLUMNS_SQL, table);
+    if err.code return out, err;
+    out.keys, err = fetch(db, Live_Key, KEYS_SQL, table);
+    if err.code return out, err;
+    out.indexes, err = fetch(db, Live_Index, INDEXES_SQL, table);
+    if err.code return out, err;
+    Options :: struct { strict: int; wr: int; }
+    options: [] Options;
+    options, err = fetch(db, Options, "SELECT strict, wr FROM pragma_table_list(?)", table);
+    if err.code return out, err;
+    if options.count {
+        out.strict = options[0].strict;
+        out.without_rowid = options[0].wr;
+    }
+    return out, .{};
+}
+
+add_step :: (steps: *[..] Plan_Step, kind: Plan_Step_Kind, table: string, column: string, sql: string, note: string, loses_data := false) {
+    step: Plan_Step;
+    step.kind = kind;
+    step.table = copy_string(table);
+    step.column = copy_string(column);
+    step.sql = copy_string(sql);
+    step.note = copy_string(note);
+    step.loses_data = loses_data;
+    array_add(steps, step);
+}
+
+find_live_column :: (columns: [] Live_Column, name: string) -> *Live_Column {
+    for * columns if equal_ignoring_case(it.name, name) return it;
+    return null;
+}
+
+equal_ignoring_case :: (a: string, b: string) -> bool {
+    if a.count != b.count return false;
+    for i: 0..a.count - 1 if to_lower(a[i]) != to_lower(b[i]) return false;
+    return true;
+}
+
+same_default :: (a: Nullable(string), b: Nullable(string)) -> bool {
+    if a.has_value != b.has_value return false;
+    return !a.has_value || a.value == b.value;
+}
+
+// ALTER TABLE ADD COLUMN takes only a constant default. PRAGMA table_info gives an expression without its parentheses,
+// so this looks for what a constant can be: a number, a string, a blob, NULL, TRUE or FALSE.
+default_needs_rebuild :: (value: string) -> bool {
+    if !value.count return false;
+    upper := to_upper_copy(value,, temp);
+    if upper == "NULL" || upper == "TRUE" || upper == "FALSE" return false;
+    first := value[0];
+    if first == #char "'" return false;
+    if (first == #char "x" || first == #char "X") && value.count > 1 && value[1] == #char "'" return false;
+    _, ok, rest := string_to_float64(value);
+    return !ok || rest.count > 0;
+}
+
+// Does a member of a unique constraint, in the wanted table, include this column?
+in_unique_constraint :: (indexes: [] Live_Index, column: string) -> bool {
+    for indexes {
+        if it.origin != "u" continue;
+        for split(it.columns, ",",, temp) if it == column return true;
+    }
+    return false;
+}
+
+has_key_on :: (keys: [] Live_Key, column: string) -> bool {
+    for keys if it.from_ == column return true;
+    return false;
+}
+
+plan_models :: (db: Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_Error {
+    plan: Schema_Plan;
+    steps: [..] Plan_Step;
+
+    // The models, in a database of their own: SQLite tells us what they mean, in the same words it uses for the real one.
+    shadow, err := open(":memory:");
+    if err.code return plan, err;
+    defer close(*shadow);
+    for models {
+        err = exec(shadow, it.create_sql);
+        if !err.code err = exec(shadow, it.index_sql);
+        if err.code {
+            out := err;
+            out.message = tprint("table %: %", it.table, err.message);
+            return plan, out;
+        }
+    }
+
+    for model: models {
+        exists: int;
+        exists, err = query_value(db, int, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", model.table);
+        if err.code {
+            free_steps(*steps);
+            return plan, err;
+        }
+        if !exists {
+            add_step(*steps, .CREATE_TABLE, model.table, "", model.create_sql, "");
+            statements := split(model.index_sql, ";\n",, temp);
+            for statements if it add_step(*steps, .CREATE_INDEX, model.table, "", it, "");
+            continue;
+        }
+        err = plan_table(*steps, db, shadow, model);
+        if err.code {
+            free_steps(*steps);
+            return plan, err;
+        }
+    }
+    plan.steps = steps;
+    return plan, .{};
+}
+
+free_steps :: (steps: *[..] Plan_Step) {
+    p: Schema_Plan;
+    p.steps = steps.*;
+    free_plan(*p);
+    steps.count = 0;
+    steps.data = null;
+    steps.allocated = 0;
+}
+
+plan_table :: (steps: *[..] Plan_Step, db: Db, shadow: Db, model: Schema_Model) -> Sqlite_Error {
+    table := model.table;
+    live, err := read_live_table(db, table,, temp);
+    if err.code return err;
+    want:, err = read_live_table(shadow, table,, temp);
+    if err.code return err;
+
+    rebuild_reasons: [..] string;
+    rebuild_reasons.allocator = temp;
+    lost: [..] string;
+    lost.allocator = temp;
+    renames: [..] Column_Rename;
+    renames.allocator = temp;
+    additions: [..] *Live_Column;
+    additions.allocator = temp;
+    blocked := false;
+
+    // Declared renames first, so those columns aren't seen as one dropped and one added.
+    for model.renames {
+        rename := it;
+        if find_live_column(live.columns, rename.to) continue;       // Already done: a note left in the model is fine.
+        if !find_live_column(live.columns, rename.from) continue;
+        array_add(*renames, rename);
+    }
+    renamed_to :: (renames: [] Column_Rename, name: string) -> string {
+        for renames if it.from == name return it.to;
+        return name;
+    }
+
+    for * column: want.columns {
+        from := column.name;
+        for renames if it.to == column.name from = it.from;
+        have := find_live_column(live.columns, from);
+        if !have {
+            array_add(*additions, column);
+            continue;
+        }
+        if !equal_ignoring_case(have.type, column.type) {
+            array_add(*rebuild_reasons, tprint("% changes type from % to %", column.name, have.type, column.type));
+        }
+        if have.notnull != column.notnull {
+            array_add(*rebuild_reasons, tprint("% becomes %", column.name, ifx column.notnull then "NOT NULL" else "nullable"));
+        }
+        if !same_default(have.dflt_value, column.dflt_value) {
+            array_add(*rebuild_reasons, tprint("% changes default", column.name));
+        }
+        if have.pk != column.pk array_add(*rebuild_reasons, tprint("% changes in the primary key", column.name));
+    }
+
+    droppable: [..] string;
+    droppable.allocator = temp;
+    for * column: live.columns {
+        name := renamed_to(renames, column.name);
+        if find_live_column(want.columns, name) continue;
+        array_add(*lost, column.name);
+        // SQLite refuses DROP COLUMN for these, so they take the long way round.
+        indexed := false;
+        for live.indexes {
+            for part: split(it.columns, ",",, temp) if part == column.name indexed = true;
+        }
+        if column.pk || indexed || has_key_on(live.keys, column.name) {
+            array_add(*rebuild_reasons, tprint("% is dropped, and it is a key or is indexed", column.name));
+        } else {
+            array_add(*droppable, column.name);
+        }
+    }
+
+    // Foreign keys, compared as whole rows.
+    if !same_keys(live.keys, want.keys, renames) array_add(*rebuild_reasons, "its foreign keys change");
+
+    // Unique constraints come from the table's definition, so changing them takes a rebuild.
+    if !same_unique_constraints(live.indexes, want.indexes, renames) array_add(*rebuild_reasons, "its unique constraints change");
+
+    if live.strict != want.strict array_add(*rebuild_reasons, ifx want.strict then "it becomes STRICT" else "it stops being STRICT");
+    if live.without_rowid != want.without_rowid array_add(*rebuild_reasons, "WITHOUT ROWID changes");
+
+    // Columns to add.
+    for additions {
+        needs_value := it.notnull != 0 && !it.dflt_value.has_value && it.pk == 0;
+        if needs_value {
+            add_step(steps, .BLOCKED, table, it.name, "", tprint("% is NOT NULL with no @default, so existing rows would have no value. Give it a default or make it Nullable", it.name));
+            blocked = true;
+            continue;
+        }
+        if it.pk array_add(*rebuild_reasons, tprint("% is added to the primary key", it.name));
+        else if it.dflt_value.has_value && default_needs_rebuild(it.dflt_value.value) array_add(*rebuild_reasons, tprint("% is added with an expression default", it.name));
+        else if in_unique_constraint(want.indexes, it.name) array_add(*rebuild_reasons, tprint("% is added with a UNIQUE constraint", it.name));
+        else if has_key_on(want.keys, it.name) && it.dflt_value.has_value && it.dflt_value.value != "NULL" array_add(*rebuild_reasons, tprint("% is added with a foreign key and a default", it.name));
+    }
+    if blocked return .{};
+
+    if rebuild_reasons.count {
+        script := rebuild_script(db, model, live, want, renames);
+        lost_text := ifx lost.count then tprint(". Drops %, losing its data", join(..lost, ", ",, temp)) else "";
+        add_step(steps, .REBUILD, table, "", script, tprint("%1: %2%3", table, join(..rebuild_reasons, "; ",, temp), lost_text), loses_data = lost.count > 0);
+        return .{};
+    }
+
+    // Simple changes, one statement each.
+    for renames {
+        sql := tprint("ALTER TABLE % RENAME COLUMN % TO %", sql_name(table), sql_name(it.from), sql_name(it.to));
+        add_step(steps, .RENAME_COLUMN, table, it.to, sql, tprint("from %", it.from));
+    }
+    for additions {
+        definition := column_definition_from(model.create_sql, it.name);
+        sql := tprint("ALTER TABLE % ADD COLUMN %", sql_name(table), definition);
+        add_step(steps, .ADD_COLUMN, table, it.name, sql, "");
+    }
+    for droppable {
+        sql := tprint("ALTER TABLE % DROP COLUMN %", sql_name(table), sql_name(it));
+        add_step(steps, .DROP_COLUMN, table, it, sql, tprint("column % would be dropped, losing its data", it), loses_data = true);
+    }
+
+    // Indexes declared by the model. An index the model doesn't name is left alone.
+    for wanted: want.indexes {
+        if wanted.origin != "c" continue;
+        have: *Live_Index;
+        for * live.indexes if it.name == wanted.name have = it;
+        if !have {
+            add_step(steps, .CREATE_INDEX, table, "", wanted.sql.value, "");
+        } else if have.columns != mapped_columns(wanted.columns, renames) || have.is_unique != wanted.is_unique {
+            add_step(steps, .CHANGE_INDEX, table, "", tprint("DROP INDEX %;\n%", sql_name(wanted.name), wanted.sql.value), tprint("index % changes", wanted.name));
+        }
+    }
+    return .{};
+}
+
+// The live name of a wanted list of columns, under pending renames.
+mapped_columns :: (columns: string, renames: [] Column_Rename) -> string {
+    if !renames.count return columns;
+    parts := split(columns, ",",, temp);
+    for * parts {
+        for rename: renames if it.* == rename.to it.* = rename.from;
+    }
+    return join(..parts, ",",, temp);
+}
+
+same_keys :: (live: [] Live_Key, want: [] Live_Key, renames: [] Column_Rename) -> bool {
+    if live.count != want.count return false;
+    for w: want {
+        from := w.from_;
+        for renames if it.to == from from = it.from;
+        found := false;
+        for l: live {
+            if l.from_ == from && equal_ignoring_case(l.table_, w.table_) && same_default(l.to_, w.to_) && l.on_update == w.on_update && l.on_delete == w.on_delete found = true;
+        }
+        if !found return false;
+    }
+    return true;
+}
+
+same_unique_constraints :: (live: [] Live_Index, want: [] Live_Index, renames: [] Column_Rename) -> bool {
+    count_unique :: (list: [] Live_Index) -> int {
+        n := 0;
+        for list if it.origin == "u" n += 1;
+        return n;
+    }
+    if count_unique(live) != count_unique(want) return false;
+    for w: want {
+        if w.origin != "u" continue;
+        columns := mapped_columns(w.columns, renames);
+        found := false;
+        for l: live if l.origin == "u" && l.columns == columns found = true;
+        if !found return false;
+    }
+    return true;
+}
+
+// The text of one column's definition, from a CREATE TABLE this module wrote: it starts with the quoted name, and ends
+// at a comma or parenthesis outside any quotes or brackets.
+column_definition_from :: (create_sql: string, column: string) -> string {
+    open_at := find_index_from_left(create_sql, #char "(");
+    i := open_at + 1;
+    depth := 0;
+    start := i;
+    while i < create_sql.count {
+        c := create_sql[i];
+        if c == #char "\"" || c == #char "'" {
+            quote := c;
+            i += 1;
+            while i < create_sql.count && create_sql[i] != quote i += 1;
+        } else if c == #char "(" {
+            depth += 1;
+        } else if c == #char ")" && depth > 0 {
+            depth -= 1;
+        } else if (c == #char "," || c == #char ")") && depth == 0 {
+            piece := trim(slice(create_sql, start, i - start));
+            if begins_with(piece, sql_name(column)) return piece;
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return sql_name(column);
+}
+
+// SQLite's twelve steps, minus the parts around the transaction, which [apply_steps] and [migrate] do.
+rebuild_script :: (db: Db, model: Schema_Model, live: Live_Table, want: Live_Table, renames: [] Column_Rename) -> string {
+    table := sql_name(model.table);
+    fresh := sql_name(tprint("orm_new_%", model.table));
+
+    columns: String_Builder;
+    columns.allocator = temp;
+    sources: String_Builder;
+    sources.allocator = temp;
+    copied := 0;
+    for column: want.columns {
+        from := column.name;
+        for renames if it.to == column.name from = it.from;
+        if !find_live_column(live.columns, from) continue;
+        if copied {
+            append(*columns, ", ");
+            append(*sources, ", ");
+        }
+        append(*columns, sql_name(column.name));
+        append(*sources, sql_name(from));
+        copied += 1;
+    }
+
+    b: String_Builder;
+    b.allocator = temp;
+    append(*b, "PRAGMA legacy_alter_table = ON;\n");
+    print_to_builder(*b, "%;\n", model.rebuild_sql);
+    print_to_builder(*b, "INSERT INTO % (%) SELECT % FROM %;\n", fresh, builder_to_string(*columns,, temp), builder_to_string(*sources,, temp), table);
+    print_to_builder(*b, "DROP TABLE %;\n", table);
+    print_to_builder(*b, "ALTER TABLE % RENAME TO %;\n", fresh, table);
+    // The model's indexes, then the table's other indexes and triggers as they were: DROP TABLE removed them all.
+    if model.index_sql append(*b, model.index_sql);
+    for index: live.indexes {
+        if index.origin != "c" || !index.sql.has_value continue;
+        if contains(model.index_sql, sql_name(index.name)) continue;
+        // One on a column that's going away goes with it, and one on a renamed column is written again. Otherwise it is
+        // recreated as it was, expressions and all. If an expression names a column that's gone, the plan fails safely.
+        missing := false;
+        renamed := false;
+        parts: [] string;
+        if index.columns parts = split(index.columns, ",",, temp);
+        for * part: parts {
+            for renames if it.from == part.* {
+                part.* = it.to;
+                renamed = true;
+            }
+            if !find_live_column(want.columns, part.*) missing = true;
+        }
+        if missing continue;
+        if renamed {
+            print_to_builder(*b, "CREATE %1INDEX %2 ON %3 (", ifx index.is_unique then "UNIQUE " else "", sql_name(index.name), table);
+            for parts {
+                if it_index append(*b, ", ");
+                append(*b, sql_name(it));
+            }
+            append(*b, ");\n");
+        } else {
+            print_to_builder(*b, "%;\n", index.sql.value);
+        }
+    }
+    triggers, err := query_all(db, Stored_Sql, "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = ? AND sql IS NOT NULL", model.table);
+    if !err.code for triggers print_to_builder(*b, "%;\n", it.sql);
+    append(*b, "PRAGMA legacy_alter_table = OFF");
+    return builder_to_string(*b,, temp);
+}
+
+Stored_Sql :: struct { sql: string; }
+
+allowed_by :: (step: Plan_Step, allow: Plan_Allow) -> bool {
+    if step.kind == {
+        case .CREATE_TABLE; #through;
+        case .CREATE_INDEX; #through;
+        case .CHANGE_INDEX; #through;
+        case .ADD_COLUMN;
+            return (allow & .ADDITIVE) != 0;
+        case .RENAME_COLUMN;
+            return (allow & .RENAME) != 0;
+        case .DROP_COLUMN;
+            return (allow & .DROP_COLUMN) != 0;
+        case .REBUILD;
+            if !(allow & .REBUILD) return false;
+            return !step.loses_data || (allow & .DROP_COLUMN) != 0;
+    }
+    return false;
+}
+
+apply_steps :: (db: Db, plan: Schema_Plan, allow: Plan_Allow) -> Sqlite_Error {
+    has_rebuild := false;
+    for plan.steps {
+        if it.kind == .BLOCKED return orm_error(.CONSTRAINT, tprint("apply_plan: blocked on %.%: %. Nothing was changed", it.table, it.column, it.note));
+        if !allowed_by(it, allow) {
+            return orm_error(.CONSTRAINT, tprint("apply_plan: % on % is not allowed by %. Nothing was changed. %", it.kind, it.table, allow, it.note));
+        }
+        if it.kind == .REBUILD has_rebuild = true;
+    }
+    if !plan.steps.count return .{};
+    if in_transaction(db) return orm_error(.MISUSE, "apply_plan: a transaction is open. A plan runs in its own, and can't turn foreign keys off inside one");
+
+    restore_foreign_keys := false;
+    if has_rebuild {
+        was_on, err := query_value(db, int, "PRAGMA foreign_keys");
+        if err.code return err;
+        restore_foreign_keys = was_on != 0;
+        err = exec(db, "PRAGMA foreign_keys = OFF");
+        if err.code return err;
+    }
+    defer if restore_foreign_keys exec(db, "PRAGMA foreign_keys = ON");
+    defer if has_rebuild exec(db, "PRAGMA legacy_alter_table = OFF");
+
+    err := exec(db, "BEGIN IMMEDIATE");
+    if err.code return err;
+    defer if in_transaction(db) exec(db, "ROLLBACK");
+
+    for plan.steps {
+        err = exec(db, it.sql);
+        if err.code {
+            out := err;
+            out.message = tprint("apply_plan: % on %: %. Nothing was changed", it.kind, it.table, err.message);
+            return out;
+        }
+    }
+    if has_rebuild {
+        err = check_foreign_keys(db);
+        if err.code return err;
+    }
+    return exec(db, "COMMIT");
+}

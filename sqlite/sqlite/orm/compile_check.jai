@@ -1,0 +1,338 @@
+// Checking raw SQL while compiling, against a real SQLite and the DDL of your models. `#run` can't call the static
+// archive the program links, so this loads a shared build of the same library with dlopen, which leaves the final
+// program with no dependency on it. It only ever adds confidence: when the library isn't there, or this is a cross
+// build, the checks are skipped with a one-line note and the build carries on.
+//
+// The library is made on demand from the committed archive with `cc`, into a `.build` folder beside this module, the
+// first time a check needs it. To change that policy, see the module parameters in module.jai.
+
+#scope_export
+
+// `fetch`, with its SQL checked while compiling: syntax, tables and columns against `schema`, the number of arguments,
+// each result column against a member of `T`, and each member against a result column. A mistake is a compile error on
+// this line. A program usually bakes its schema once:
+//
+//     SCHEMA :: Type.[Org, User];
+//     checked :: #bake_arguments fetch_checked(schema = SCHEMA);
+//
+//     rows, err := checked(db, Row, "select email, age as n from users where age > ?", 1);
+fetch_checked :: (db: $D, $schema: [] Type, $T: Type, $sql: string, args: ..Any, $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
+#modify { return fetch_modify(T, D); }
+#expand {
+    #run check_query(schema, T, sql, allow_extra, call);
+    rows, err := fetch(db, T, sql, ..args, allow_extra = allow_extra);
+    return rows, err;
+}
+
+// Checks a statement while compiling, for SQL you run some other way: `#run check_sql(SCHEMA, "delete from users");`.
+check_sql :: (schema: [] Type, sql: string, loc := #caller_location) {
+    problem, _ := compile_time_problem(schema, sql, null, false, -1);
+    if problem compiler_report(problem, loc);
+}
+
+// Replays migrations on an empty database while compiling, and reports where the result differs from the models, so a
+// model and its migrations can't drift apart unnoticed.
+//
+//     #run check_migrations(SCHEMA, MIGRATIONS);
+check_migrations :: (schema: [] Type, migrations: [] Migration, loc := #caller_location) {
+    problem := migrations_problem(schema, migrations);
+    if problem compiler_report(problem, loc);
+}
+
+#scope_module
+
+#if (BUILD_OS == .LINUX || BUILD_OS == .MACOS) && !IS_CROSS_COMPILING {
+    Dl :: #import "POSIX";
+    CAN_LOAD_LIBRARY :: true;
+} else {
+    CAN_LOAD_LIBRARY :: false;
+}
+
+Ct_Open     :: #type (path: *u8, db: **void) -> s32 #c_call;
+Ct_Close    :: #type (db: *void) -> s32 #c_call;
+Ct_Exec     :: #type (db: *void, sql: *u8, callback: *void, argument: *void, error: **u8) -> s32 #c_call;
+Ct_Prepare  :: #type (db: *void, sql: *u8, count: s32, statement: **void, tail: **u8) -> s32 #c_call;
+Ct_Finalize :: #type (statement: *void) -> s32 #c_call;
+Ct_Step     :: #type (statement: *void) -> s32 #c_call;
+Ct_Errmsg   :: #type (db: *void) -> *u8 #c_call;
+Ct_Int      :: #type (statement: *void) -> s32 #c_call;
+Ct_Name     :: #type (statement: *void, index: s32) -> *u8 #c_call;
+
+Compile_Time_Sqlite :: struct {
+    tried: bool;
+    loaded: bool;
+    open_: Ct_Open;
+    close_: Ct_Close;
+    exec_: Ct_Exec;
+    prepare_: Ct_Prepare;
+    finalize_: Ct_Finalize;
+    step_: Ct_Step;
+    errmsg_: Ct_Errmsg;
+    column_count_: Ct_Int;
+    column_name_: Ct_Name;
+    column_decltype_: Ct_Name;
+    column_text_: Ct_Name;
+    parameter_count_: Ct_Int;
+}
+
+compile_time_sqlite: Compile_Time_Sqlite;
+compile_time_note_given := false;
+
+// One connection per distinct set of tables, kept across the whole compile.
+Compile_Time_Connection :: struct { ddl: string; db: *void; problem: string; }
+compile_time_connections: [..] Compile_Time_Connection;
+
+skip_note :: (reason: string, loc: Source_Code_Location) {
+    if compile_time_note_given return;
+    compile_time_note_given = true;
+    compiler_report(tprint("sqlite/orm: SQL is not being checked while compiling, since %", reason), loc, mode = .WARNING);
+}
+
+library_file_name :: () -> string {
+    extension := ifx BUILD_OS == .MACOS then "dylib" else "so";
+    return tprint("libsqlite3_check_%.%", C.VERSION, extension);
+}
+
+host_archive :: () -> string {
+    #if BUILD_OS == .LINUX && BUILD_CPU == .X64        return tprint("%../lib/linux-x64/libsqlite3.a", #filepath);
+    else #if BUILD_OS == .LINUX && BUILD_CPU == .ARM64 return tprint("%../lib/linux-arm64/libsqlite3.a", #filepath);
+    else #if BUILD_OS == .MACOS && BUILD_CPU == .ARM64 return tprint("%../lib/macos-arm64/libsqlite3.a", #filepath);
+    else #if BUILD_OS == .MACOS && BUILD_CPU == .X64   return tprint("%../lib/macos-x64/libsqlite3.a", #filepath);
+    else return "";
+}
+
+// A quote-safe path for a shell command.
+shell_quoted :: (text: string) -> string {
+    return tprint("'%'", replace(text, "'", "'\\''",, temp));
+}
+
+// Builds the library with the C compiler that linking needs anyway. Through libc's `system`, since it doesn't run any
+// Jai in the child process, which `run_command` does and which doesn't work while compiling. A temporary name and a
+// rename keep two compilers running at once from loading a half-written file.
+build_check_library :: (path: string, folder: string) -> bool {
+    #if CAN_LOAD_LIBRARY {
+        System :: #type (command: *u8) -> s32 #c_call;
+        self := Dl.dlopen(null, Dl.RTLD_NOW);
+        run := cast(System) Dl.dlsym(self, "system");
+        if !run return false;
+        archive := host_archive();
+        if !archive || !file_exists(archive) return false;
+        make_directory_if_it_does_not_exist(folder);
+        temporary := tprint("%.%.tmp", path, cast(int) Dl.getpid());
+        link := ifx BUILD_OS == .MACOS
+            then tprint("cc -dynamiclib -o % -Wl,-force_load,%", shell_quoted(temporary), shell_quoted(archive))
+            else tprint("cc -shared -o % -Wl,--whole-archive % -Wl,--no-whole-archive -lm -lpthread", shell_quoted(temporary), shell_quoted(archive));
+        command := tprint("% 2>/dev/null && mv % %", link, shell_quoted(temporary), shell_quoted(path));
+        return run(temp_c_string(command)) == 0 && file_exists(path);
+    } else {
+        return false;
+    }
+}
+
+// Loads the library, once per compile. False, with a reason, if it can't.
+load_check_library :: () -> bool, reason: string {
+    sqlite := *compile_time_sqlite;
+    if sqlite.tried return sqlite.loaded, "the compile-time library could not be loaded";
+    sqlite.tried = true;
+
+    #if CAN_LOAD_LIBRARY {
+        folder := tprint("%../.build", #filepath);
+        path := ifx CHECK_LIBRARY then CHECK_LIBRARY else tprint("%/%", folder, library_file_name());
+        if !file_exists(path) {
+            if !BUILD_CHECK_LIBRARY return false, tprint("% does not exist and BUILD_CHECK_LIBRARY is off", path);
+            if !build_check_library(path, folder) return false, "`cc` could not build the compile-time library";
+        }
+        lib := Dl.dlopen(temp_c_string(path), Dl.RTLD_NOW);
+        if !lib return false, tprint("% could not be loaded", path);
+
+        symbol :: (lib: *void, name: string) -> *void { return Dl.dlsym(lib, temp_c_string(name)); }
+        sqlite.open_ = cast(Ct_Open) symbol(lib, "sqlite3_open");
+        sqlite.close_ = cast(Ct_Close) symbol(lib, "sqlite3_close");
+        sqlite.exec_ = cast(Ct_Exec) symbol(lib, "sqlite3_exec");
+        sqlite.prepare_ = cast(Ct_Prepare) symbol(lib, "sqlite3_prepare_v2");
+        sqlite.finalize_ = cast(Ct_Finalize) symbol(lib, "sqlite3_finalize");
+        sqlite.step_ = cast(Ct_Step) symbol(lib, "sqlite3_step");
+        sqlite.errmsg_ = cast(Ct_Errmsg) symbol(lib, "sqlite3_errmsg");
+        sqlite.column_count_ = cast(Ct_Int) symbol(lib, "sqlite3_column_count");
+        sqlite.column_name_ = cast(Ct_Name) symbol(lib, "sqlite3_column_name");
+        sqlite.column_decltype_ = cast(Ct_Name) symbol(lib, "sqlite3_column_decltype");
+        sqlite.column_text_ = cast(Ct_Name) symbol(lib, "sqlite3_column_text");
+        sqlite.parameter_count_ = cast(Ct_Int) symbol(lib, "sqlite3_bind_parameter_count");
+        if !sqlite.open_ || !sqlite.prepare_ || !sqlite.parameter_count_ return false, tprint("% is not a SQLite library", path);
+        sqlite.loaded = true;
+        return true, "";
+    } else {
+        if IS_CROSS_COMPILING return false, "this is a cross build";
+        return false, "this host has no compile-time library yet";
+    }
+}
+
+c_string_to_text :: (p: *u8) -> string {
+    if !p return "";
+    return to_string(p);
+}
+
+// The DDL of a schema in a connection of its own. "" and no problem means a new one; a broken schema is a problem.
+schema_connection :: (ddl: string) -> db: *void, problem: string {
+    for compile_time_connections if it.ddl == ddl return it.db, it.problem;
+    sqlite := *compile_time_sqlite;
+    entry: Compile_Time_Connection;
+    entry.ddl = copy_string(ddl);
+    name := ":memory:";
+    sqlite.open_(temp_c_string(name), *entry.db);
+    if sqlite.exec_(entry.db, temp_c_string(ddl), null, null, null) != 0 {
+        entry.problem = tprint("the schema's own DDL fails: %", c_string_to_text(sqlite.errmsg_(entry.db)));
+    }
+    array_add(*compile_time_connections, entry);
+    return entry.db, entry.problem;
+}
+
+// What's wrong with this SQL, or "". The second result is true if the check ran at all.
+compile_time_problem :: (schema: [] Type, sql: string, row: *Type_Info_Struct, allow_extra: bool, argument_count: int) -> problem: string, checked: bool {
+    loaded, reason := load_check_library();
+    if !loaded {
+        skip_note(reason, #location());
+        return "", false;
+    }
+    ddl := schema_sql(schema);
+    db, schema_problem := schema_connection(ddl);
+    if schema_problem return schema_problem, true;
+
+    sqlite := *compile_time_sqlite;
+    statement: *void;
+    tail: *u8;
+    text := temp_c_string(sql);
+    if sqlite.prepare_(db, text, cast(s32) sql.count, *statement, *tail) != 0 {
+        return copy_string(c_string_to_text(sqlite.errmsg_(db))), true;
+    }
+    if !statement return "this SQL holds no statement", true;
+    defer sqlite.finalize_(statement);
+
+    if tail && tail.* != 0 {
+        rest := trim(to_string(tail));
+        if rest return "fetch takes one SQL statement, and this has more", true;
+    }
+
+    if argument_count >= 0 {
+        wanted := sqlite.parameter_count_(statement);
+        if wanted != argument_count return tprint("this SQL takes % parameter%, and the call passes %", wanted, ifx wanted == 1 then "" else "s", argument_count), true;
+    }
+    if !row return "", true;
+
+    columns := columns_for_checks(row);
+    count := sqlite.column_count_(statement);
+    seen := NewArray(columns.count, bool,, temp);
+    for i: 0..count - 1 {
+        name := c_string_to_text(sqlite.column_name_(statement, i));
+        member := -1;
+        for columns if equal_ignoring_case(it.name, name) member = it_index;
+        if member < 0 {
+            if allow_extra continue;
+            return tprint("the result column '%' has no member in %", name, row.name), true;
+        }
+        seen[member] = true;
+        declared := c_string_to_text(sqlite.column_decltype_(statement, i));
+        if declared && !storage_matches(columns[member], declared) {
+            return tprint("the result column '%' is declared %, and %.% is stored as %", name, declared, row.name, columns[member].member, columns[member].sql_type), true;
+        }
+    }
+    for columns {
+        if !seen[it_index] return tprint("%.% has no result column, which would need to be named '%'", row.name, it.member, it.name), true;
+    }
+    return "", true;
+}
+
+// Only columns read straight from a table have a declared type. Expressions don't, so they aren't checked: guessing is
+// worse than saying nothing.
+storage_matches :: (column: Model_Column, declared: string) -> bool {
+    upper := to_upper_copy(declared,, temp);
+    if upper == column.sql_type return true;
+    // A `real` member can read an integer column, and text and blobs convert.
+    if column.sql_type == "REAL" && upper == "INTEGER" return true;
+    if (column.sql_type == "TEXT" && upper == "BLOB") || (column.sql_type == "BLOB" && upper == "TEXT") return true;
+    // Anything else is a type SQLite's affinity rules let through, in a table that isn't STRICT.
+    return upper != "INTEGER" && upper != "REAL" && upper != "TEXT" && upper != "BLOB";
+}
+
+// How many arguments a call passes after the SQL, if that can be told from its syntax: a spread can't.
+arguments_after_sql :: (call: Code, sql: string) -> int {
+    root := compiler_get_nodes(call);
+    if !root || root.kind != .PROCEDURE_CALL return -1;
+    node := cast(*Code_Procedure_Call) root;
+    after := -1;
+    for node.arguments_unsorted {
+        if it.name continue;
+        if it.expression.node_flags & .EXPRESSION_IS_SPREAD return -1;
+        if after >= 0 {
+            after += 1;
+            continue;
+        }
+        if it.expression.kind == .LITERAL && (cast(*Code_Literal) it.expression).value_type == .STRING after = 0;
+    }
+    return after;
+}
+
+check_query :: (schema: [] Type, T: Type, sql: string, allow_extra: bool, call: Code, count_arguments := true) {
+    loc := make_location(compiler_get_nodes(call));
+    loaded, reason := load_check_library();
+    if !loaded {
+        skip_note(reason, loc);
+        return;
+    }
+    problem := compile_time_problem(schema, sql, cast(*Type_Info_Struct) T, allow_extra, ifx count_arguments then arguments_after_sql(call, sql) else -1);
+    if problem compiler_report(problem, loc);
+}
+
+migrations_problem :: (schema: [] Type, migrations: [] Migration) -> string {
+    loaded, reason := load_check_library();
+    if !loaded {
+        skip_note(reason, #location());
+        return "";
+    }
+    sqlite := *compile_time_sqlite;
+    replayed: *void;
+    name := ":memory:";
+    sqlite.open_(temp_c_string(name), *replayed);
+    defer sqlite.close_(replayed);
+    for migrations {
+        if sqlite.exec_(replayed, temp_c_string(it.sql), null, null, null) != 0 {
+            return tprint("migration %: %", it.name, c_string_to_text(sqlite.errmsg_(replayed)));
+        }
+    }
+    models: *void;
+    sqlite.open_(temp_c_string(name), *models);
+    defer sqlite.close_(models);
+    ddl := schema_sql(schema);
+    if sqlite.exec_(models, temp_c_string(ddl), null, null, null) != 0 {
+        return tprint("the schema's own DDL fails: %", c_string_to_text(sqlite.errmsg_(models)));
+    }
+    for ordered_schema(schema, #code,null) {
+        table := table_name(it);
+        for query: DESCRIBE_TABLE {
+            sql := replace(query, "%TABLE%", replace(table, "'", "''",, temp),, temp);
+            want := single_text(models, sql);
+            have := single_text(replayed, sql);
+            if want != have {
+                if !have return tprint("the models have a table % that the migrations never create", table);
+                return tprint("the migrations and the model disagree about table %: the migrations give [%], and the model wants [%]", table, have, want);
+            }
+        }
+    }
+    return "";
+}
+
+DESCRIBE_TABLE :: string.[
+    "SELECT group_concat(name || ' ' || upper(type) || ' ' || \"notnull\" || ' ' || coalesce(dflt_value, '-') || ' ' || pk, ', ') FROM (SELECT * FROM pragma_table_info('%TABLE%') ORDER BY name)",
+    "SELECT group_concat(\"from\" || '>' || \"table\" || '.' || coalesce(\"to\", '') || ' ' || on_update || ' ' || on_delete, ', ') FROM (SELECT * FROM pragma_foreign_key_list('%TABLE%') ORDER BY \"from\")",
+    "SELECT group_concat(name, ', ') FROM (SELECT name FROM pragma_index_list('%TABLE%') WHERE origin = 'c' ORDER BY name)",
+    "SELECT 'strict=' || strict || ' without_rowid=' || wr FROM pragma_table_list('%TABLE%')",
+];
+
+single_text :: (db: *void, sql: string) -> string {
+    sqlite := *compile_time_sqlite;
+    statement: *void;
+    if sqlite.prepare_(db, temp_c_string(sql), cast(s32) sql.count, *statement, null) != 0 return "";
+    defer sqlite.finalize_(statement);
+    if sqlite.step_(statement) != C.ROW return "";
+    return copy_string(c_string_to_text(sqlite.column_text_(statement, 0)));
+}

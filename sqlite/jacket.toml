@@ -3,4 +3,4 @@ entry = "examples/hello.jai"
 import-path = ["."]
 
 [test]
-paths = ["sqlite"]
+paths = ["sqlite", "sqlite/orm"]

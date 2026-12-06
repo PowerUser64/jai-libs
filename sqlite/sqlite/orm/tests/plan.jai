@@ -1,0 +1,362 @@
+// Stage 4: planning. V1 to V3 are versions of one table, all named the same, so `@table` is what ties them together.
+
+Acct1 :: struct @table(accounts) {
+    id: s64; @primary_key
+    email: string;
+}
+
+Acct2 :: struct @table(accounts) {
+    id: s64; @primary_key
+    email: string;
+    age: int = 18; @default(18) @index
+    nick: Nullable(string);
+}
+
+Acct_Renamed :: struct @table(accounts) {
+    id: s64; @primary_key
+    mail: string; @renamed_from(email)
+}
+
+Acct_Needs_Value :: struct @table(accounts) {
+    id: s64; @primary_key
+    email: string;
+    required: string;
+}
+
+Acct_Unique :: struct @table(accounts) {
+    id: s64; @primary_key
+    email: string; @unique
+}
+
+Acct_Dropped :: struct @table(accounts) {
+    id: s64; @primary_key
+}
+
+Acct_Expression :: struct @table(accounts) {
+    id: s64; @primary_key
+    email: string;
+    created: s64; @db_default(unixepoch())
+}
+
+Acct_Type_Changed :: struct @table(accounts) {
+    id: s64; @primary_key
+    email: [] u8;
+}
+
+Acct_Not_Null :: struct @table(accounts) {
+    id: s64; @primary_key
+    email: string;
+    nick: string = "none"; @default('none')
+}
+
+Parent1 :: struct @table(parent) { id: s64; @primary_key name: string; }
+Parent2 :: struct @table(parent) { id: s64; @primary_key name: string; extra: s64; @db_default(1+1) }
+Child :: struct @table(child) { id: s64; @primary_key parent: Id(Parent1); @on_delete(cascade) }
+
+kinds_of :: (plan: Schema_Plan) -> string {
+    names: [..] string;
+    names.allocator = temp;
+    for plan.steps array_add(*names, tprint("%", it.kind));
+    return join(..names, " ",, temp);
+}
+
+matching_models_plan_nothing :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Acct2);
+    plan, err := plan_schema(db, Type.[Acct2]); defer free_plan(*plan);
+    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(plan.steps.count, 0);
+    expect_equal(check_schema(db, Type.[Acct2]).code, Sqlite_Code.OK);
+} @test
+
+a_new_table_is_planned_and_applied :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    plan, err := plan_schema(db, Type.[Acct2]); defer free_plan(*plan);
+    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(kinds_of(plan), "CREATE_TABLE CREATE_INDEX");
+    // Nothing happened yet.
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema"), 0);
+    expect_equal(apply_plan(db, plan, allow = .ADDITIVE).code, Sqlite_Code.OK);
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema where name in ('accounts', 'accounts_age_idx')"), 2);
+    again, _ := plan_schema(db, Type.[Acct2]); defer free_plan(*again);
+    expect_equal(again.steps.count, 0);
+} @test
+
+additive_columns_keep_the_data :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Acct1);
+    exec(db, "insert into accounts(email) values ('a'), ('b')");
+
+    plan, err := plan_schema(db, Type.[Acct2]); defer free_plan(*plan);
+    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(kinds_of(plan), "ADD_COLUMN ADD_COLUMN CREATE_INDEX");
+    expect_equal(plan.steps[0].sql, "ALTER TABLE \"accounts\" ADD COLUMN \"age\" INTEGER NOT NULL DEFAULT 18");
+    expect_equal(plan.steps[1].sql, "ALTER TABLE \"accounts\" ADD COLUMN \"nick\" TEXT");
+    expect(!plan.steps[0].loses_data);
+
+    expect(check_schema(db, Type.[Acct2]).code == .SCHEMA);
+    expect_equal(apply_plan(db, plan, allow = .ADDITIVE).code, Sqlite_Code.OK);
+    expect_equal(raw_int(db, "select sum(age) from accounts"), 36);
+    expect_equal(raw_int(db, "select count(*) from accounts where nick is null"), 2);
+    expect_equal(check_schema(db, Type.[Acct2]).code, Sqlite_Code.OK);
+} @test
+
+not_null_without_a_default_is_blocked :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Acct1);
+    exec(db, "insert into accounts(email) values ('a')");
+    plan, err := plan_schema(db, Type.[Acct_Needs_Value]); defer free_plan(*plan);
+    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(kinds_of(plan), "BLOCKED");
+    expect(contains(plan.steps[0].note, "required is NOT NULL with no @default"), plan.steps[0].note);
+    err = apply_plan(db, plan, allow = .ADDITIVE | .RENAME | .DROP_COLUMN | .REBUILD);
+    expect_equal(err.code, Sqlite_Code.CONSTRAINT);
+    expect(contains(err.message, "Nothing was changed"), err.message);
+    expect_equal(raw_int(db, "select count(*) from pragma_table_info('accounts')"), 2);
+    // And a plan with such a step comments it out when written as a file.
+    text := plan_as_sql(plan);
+    expect(contains(text, "-- BLOCKED"), text);
+} @test
+
+renames_are_declared_and_keep_data :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Acct1);
+    exec(db, "insert into accounts(email) values ('kept')");
+    plan, err := plan_schema(db, Type.[Acct_Renamed]); defer free_plan(*plan);
+    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(kinds_of(plan), "RENAME_COLUMN");
+    refused := apply_plan(db, plan, allow = .ADDITIVE);
+    expect_equal(refused.code, Sqlite_Code.CONSTRAINT);
+    expect_equal(raw_int(db, "select count(*) from pragma_table_info('accounts') where name = 'email'"), 1);
+    expect_equal(apply_plan(db, plan, allow = .RENAME).code, Sqlite_Code.OK);
+    expect_equal(raw_text(db, "select mail from accounts"), "kept");
+    // The note can stay in the model afterwards.
+    again, _ := plan_schema(db, Type.[Acct_Renamed]); defer free_plan(*again);
+    expect_equal(again.steps.count, 0);
+} @test
+
+an_undeclared_rename_is_a_drop_and_an_add :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    exec(db, "create table accounts(id integer primary key, oldname text not null) strict");
+    plan, _ := plan_schema(db, Type.[Acct1]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "BLOCKED");    // email has no default, so never guessed to be oldname.
+} @test
+
+dropping_a_column_names_the_risk :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Acct1);
+    exec(db, "insert into accounts(email) values ('gone')");
+    plan, _ := plan_schema(db, Type.[Acct_Dropped]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "DROP_COLUMN");
+    expect(plan.steps[0].loses_data);
+    expect_equal(apply_plan(db, plan, allow = .ADDITIVE).code, Sqlite_Code.CONSTRAINT);
+    expect_equal(raw_text(db, "select email from accounts"), "gone");
+    expect_equal(apply_plan(db, plan, allow = .DROP_COLUMN).code, Sqlite_Code.OK);
+    expect_equal(raw_int(db, "select count(*) from pragma_table_info('accounts') where name = 'email'"), 0);
+    expect_equal(raw_int(db, "select count(*) from accounts"), 1);
+} @test
+
+a_rebuild_with_a_lost_column_needs_both_permissions :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Acct2);    // age is indexed, so DROP COLUMN can't do it.
+    exec(db, "insert into accounts(email) values ('a')");
+    plan, _ := plan_schema(db, Type.[Acct1]); defer free_plan(*plan);
+    expect_equal(plan.steps[0].kind, Plan_Step_Kind.REBUILD);
+    expect(plan.steps[0].loses_data);
+    expect_equal(apply_plan(db, plan, allow = .REBUILD).code, Sqlite_Code.CONSTRAINT);
+    expect_equal(raw_int(db, "select count(*) from pragma_table_info('accounts')"), 4);
+    expect_equal(apply_plan(db, plan, allow = .REBUILD | .DROP_COLUMN).code, Sqlite_Code.OK);
+    expect_equal(raw_int(db, "select count(*) from pragma_table_info('accounts')"), 2);
+    expect_equal(raw_text(db, "select email from accounts"), "a");
+    // The index on the lost column went with it.
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema where name = 'accounts_age_idx'"), 0);
+} @test
+
+a_rebuild_that_renames_keeps_hand_made_indexes :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Acct1);
+    exec(db, "insert into accounts(email) values ('a'); create index by_email on accounts(email);");
+    // Becoming not-strict takes a rebuild, and the rename comes along with it.
+    Acct_Loose :: struct @table(accounts) @not_strict { id: s64; @primary_key mail: string; @renamed_from(email) }
+    plan, _ := plan_schema(db, Type.[Acct_Loose]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "REBUILD");
+    err := apply_plan(db, plan, allow = .REBUILD);
+    expect_equal(err.code, Sqlite_Code.OK, err.message);
+    expect_equal(raw_text(db, "select mail from accounts"), "a");
+    expect_equal(raw_text(db, "select group_concat(name) from pragma_index_info('by_email')"), "mail");
+} @test
+
+unique_and_expression_defaults_need_a_rebuild :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Acct1);
+    exec(db, "insert into accounts(email) values ('a'), ('b')");
+
+    plan, _ := plan_schema(db, Type.[Acct_Unique]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "REBUILD");
+    expect(!plan.steps[0].loses_data);
+    expect_equal(apply_plan(db, plan, allow = .ADDITIVE).code, Sqlite_Code.CONSTRAINT);
+    expect_equal(apply_plan(db, plan, allow = .REBUILD).code, Sqlite_Code.OK);
+    expect_equal(exec(db, "insert into accounts(email) values ('a')").extended, cast(s32) C.CONSTRAINT_UNIQUE);
+    again, _ := plan_schema(db, Type.[Acct_Unique]); defer free_plan(*again);
+    expect_equal(again.steps.count, 0);
+
+    expression, _ := plan_schema(db, Type.[Acct_Expression]); defer free_plan(*expression);
+    expect_equal(expression.steps[0].kind, Plan_Step_Kind.REBUILD);
+    expect_equal(apply_plan(db, expression, allow = .REBUILD).code, Sqlite_Code.OK);
+    expect(raw_int(db, "select min(created) from accounts") > 1000000000);
+    expect_equal(raw_int(db, "select count(*) from accounts"), 2);
+} @test
+
+a_rebuild_that_cannot_convert_fails_safely :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Acct1);
+    exec(db, "insert into accounts(email) values ('text, not a blob')");
+    plan, _ := plan_schema(db, Type.[Acct_Type_Changed]); defer free_plan(*plan);
+    expect_equal(plan.steps[0].kind, Plan_Step_Kind.REBUILD);
+    expect(contains(plan.steps[0].note, "email changes type from TEXT to BLOB"), plan.steps[0].note);
+    err := apply_plan(db, plan, allow = .REBUILD);
+    expect_equal(err.code, Sqlite_Code.CONSTRAINT);
+    expect(contains(err.message, "cannot store TEXT value in BLOB column"), err.message);
+    expect(contains(err.message, "Nothing was changed"), err.message);
+    expect(!in_transaction(db));
+    expect_equal(raw_text(db, "select email from accounts"), "text, not a blob");
+    expect_equal(raw_text(db, "select type from pragma_table_info('accounts') where name = 'email'"), "TEXT");
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema where name like 'orm_new%'"), 0);
+    expect_equal(raw_int(db, "PRAGMA legacy_alter_table"), 0);
+} @test
+
+tightening_to_not_null_with_nulls_in_place_fails_safely :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    exec(db, "create table accounts(id integer primary key, email text not null, nick text) strict");
+    exec(db, "insert into accounts(email, nick) values ('a', null)");
+    plan, _ := plan_schema(db, Type.[Acct_Not_Null]); defer free_plan(*plan);
+    expect_equal(plan.steps[0].kind, Plan_Step_Kind.REBUILD);
+    err := apply_plan(db, plan, allow = .REBUILD);
+    expect_equal(err.code, Sqlite_Code.CONSTRAINT);
+    expect_equal(err.extended, cast(s32) C.CONSTRAINT_NOTNULL);
+    expect_equal(raw_int(db, "select count(*) from accounts where nick is null"), 1);
+} @test
+
+family_db :: () -> Db {
+    db := memory_db();
+    create_tables(db, Type.[Parent1, Child]);
+    exec(db, "insert into parent values (1, 'p'); insert into child values (1, 1), (2, 1);");
+    return db;
+}
+
+a_rebuild_keeps_children_and_restores_foreign_keys :: (t: *Test) {
+    db := family_db(); defer close(*db);
+    plan, err := plan_schema(db, Type.[Parent2]); defer free_plan(*plan);
+    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(kinds_of(plan), "REBUILD");
+    expect_equal(apply_plan(db, plan, allow = .REBUILD).code, Sqlite_Code.OK);
+
+    expect_equal(raw_int(db, "select count(*) from child"), 2);    // 2 of 2.
+    expect_equal(raw_int(db, "select extra from parent"), 2);
+    expect_equal(raw_int(db, "PRAGMA foreign_keys"), 1);
+    expect_equal(raw_int(db, "select count(*) from pragma_foreign_key_check"), 0);
+    expect_equal(raw_int(db, "PRAGMA legacy_alter_table"), 0);
+    // The child's foreign key still works, in both directions.
+    expect_equal(exec(db, "insert into child values (3, 99)").extended, cast(s32) C.CONSTRAINT_FOREIGNKEY);
+    exec(db, "delete from parent where id = 1");
+    expect_equal(raw_int(db, "select count(*) from child"), 0);
+} @test
+
+a_rebuild_written_as_a_migration_file_keeps_children_too :: (t: *Test) {
+    db := family_db(); defer close(*db);
+    plan, _ := plan_schema(db, Type.[Parent2]); defer free_plan(*plan);
+    text := plan_as_sql(plan);
+    expect(begins_with(text, "-- orm: foreign-keys-off\n"), text);
+    list := Migration.[.{1, "0001.sql", text}];
+    applied, err := migrate(db, list);
+    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(applied, 1);
+    expect_equal(raw_int(db, "select count(*) from child"), 2);
+    expect_equal(raw_int(db, "PRAGMA foreign_keys"), 1);
+    expect_equal(check_schema(db, Type.[Parent2]).code, Sqlite_Code.OK);
+} @test
+
+indexes_triggers_and_views_survive_a_rebuild :: (t: *Test) {
+    db := family_db(); defer close(*db);
+    exec(db, #string SQL
+        create table log(what text);
+        create index parent_hand_made on parent(name);
+        create trigger parent_logged after insert on parent begin insert into log values (new.name); end;
+        create view parent_names as select name from parent;
+    SQL);
+    plan, _ := plan_schema(db, Type.[Parent2]); defer free_plan(*plan);
+    err := apply_plan(db, plan, allow = .REBUILD);
+    expect_equal(err.code, Sqlite_Code.OK, err.message);
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema where name = 'parent_hand_made'"), 1);
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema where name = 'parent_logged'"), 1);
+    expect_equal(raw_text(db, "select name from parent_names"), "p");
+    exec(db, "insert into parent(id, name) values (2, 'q')");
+    expect_equal(raw_text(db, "select what from log"), "q");
+} @test
+
+an_expression_index_does_not_stop_a_plan :: (t: *Test) {
+    db := family_db(); defer close(*db);
+    exec(db, "create index parent_lower on parent(lower(name))");
+    plan, err := plan_schema(db, Type.[Parent2]); defer free_plan(*plan);
+    expect_equal(err.code, Sqlite_Code.OK, err.message);
+    err = apply_plan(db, plan, allow = .REBUILD);
+    expect_equal(err.code, Sqlite_Code.OK, err.message);
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema where name = 'parent_lower'"), 1);
+} @test
+
+a_rebuild_that_breaks_a_key_rolls_back :: (t: *Test) {
+    db := family_db(); defer close(*db);
+    // A child pointing nowhere, slipped in with enforcement off.
+    exec(db, "PRAGMA foreign_keys = OFF; insert into child values (9, 99); PRAGMA foreign_keys = ON;");
+    plan, _ := plan_schema(db, Type.[Parent2]); defer free_plan(*plan);
+    err := apply_plan(db, plan, allow = .REBUILD);
+    expect_equal(err.code, Sqlite_Code.CONSTRAINT);
+    expect(contains(err.message, "break a foreign key"), err.message);
+    expect_equal(raw_int(db, "select count(*) from pragma_table_info('parent') where name = 'extra'"), 0);
+    expect_equal(raw_int(db, "select count(*) from child"), 3);
+    expect_equal(raw_int(db, "PRAGMA foreign_keys"), 1);
+} @test
+
+a_rebuild_inside_a_transaction_is_refused :: (t: *Test) {
+    db := family_db(); defer close(*db);
+    plan, _ := plan_schema(db, Type.[Parent2]); defer free_plan(*plan);
+    exec(db, "BEGIN");
+    err := apply_plan(db, plan, allow = .REBUILD);
+    expect_equal(err.code, Sqlite_Code.MISUSE);
+    expect(in_transaction(db));
+    exec(db, "ROLLBACK");
+    expect_equal(raw_int(db, "select count(*) from pragma_table_info('parent') where name = 'extra'"), 0);
+} @test
+
+an_empty_plan_applies_as_a_no_op :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    empty: Schema_Plan;
+    expect_equal(apply_plan(db, empty, allow = .ADDITIVE).code, Sqlite_Code.OK);
+    expect_equal(plan_as_sql(empty), "");
+} @test
+
+changing_foreign_keys_is_noticed :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    exec(db, "create table parent(id integer primary key, name text not null) strict");
+    exec(db, "create table child(id integer primary key, parent integer not null) strict");
+    plan, _ := plan_schema(db, Type.[Parent1, Child]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "REBUILD");
+    expect(contains(plan.steps[0].note, "its foreign keys change"), plan.steps[0].note);
+} @test
+
+a_table_that_is_not_strict_is_noticed :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    exec(db, "create table parent(id integer primary key, name text not null)");
+    plan, _ := plan_schema(db, Type.[Parent1]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "REBUILD");
+    expect(contains(plan.steps[0].note, "it becomes STRICT"), plan.steps[0].note);
+} @test
+
+check_schema_names_the_first_difference :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Acct1);
+    err := check_schema(db, Type.[Acct2]);
+    expect_equal(err.code, Sqlite_Code.SCHEMA);
+    expect(contains(err.message, "the database differs from the models in 3 place(s)"), err.message);
+    expect(contains(err.message, "accounts.age"), err.message);
+} @test
