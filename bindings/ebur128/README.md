@@ -103,9 +103,11 @@ With `lib/linux-x64/libebur128.so` in place, which is committed, compile-time co
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, on Jacket 0.44.0 and the current checkout |
-| linux-arm64 | Ran under qemu with a cross-built archive: all tests but the compile-time one, which has no `.so` there, and the examples |
-| linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64 | Tests and examples run by CI, with archives built by CI |
+| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and the current checkout, and in CI on Ubuntu 22.04 |
+| linux-arm64 | Ran: all tests and examples in CI on Ubuntu 22.04, and locally under qemu, where the compile-time test skips itself, as there's no `.so` for arm64 |
+| macos-arm64, macos-x64, windows-x64 | Ran in CI: all tests and examples, with archives built there. The compile-time test skips itself |
+
+The archives are 30 to 70 KB each. The Linux ones were built on Ubuntu 22.04 and need nothing newer than its glibc; the `.so` was linked with Zig for a glibc 2.28 floor.
 
 ## How it was checked
 
