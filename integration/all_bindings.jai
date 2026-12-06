@@ -3,7 +3,7 @@
 //
 // Run with `jaic build.jai -interp -- integration`, or by hand from the repo root:
 //   jaic integration/all_bindings.jai -import_dir blake3 -import_dir sqlite -import_dir llvm-faust \
-//        -import_dir sherpa-onnx -import_dir ffmpeg -import_dir faust -import_dir soloud -exe integration/all_bindings.bin
+//        -import_dir sherpa-onnx -import_dir ffmpeg -import_dir faust -import_dir soloud -import_dir chromaprint -exe integration/all_bindings.bin
 #import "Basic";
 #import "File";
 #import "Math";
@@ -14,6 +14,7 @@ Llvm   :: #import "llvm-faust";
 Sherpa :: #import "sherpa-onnx";
 Faust  :: #import "faust";
 Soloud :: #import "soloud";
+Print  :: #import "chromaprint";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../ffmpeg/examples/sample.jai";
 
@@ -31,15 +32,15 @@ test_blake3 :: () {
 
 // SQLite computes, and stores a BLAKE3 digest as a blob that it returns intact.
 test_sqlite :: () {
-    db, err := Sqlite.open(":memory:");
-    check(err.code == 0, "sqlite: open");
+    db, err := Sqlite.open_sqlite(":memory:");
+    check(err.kind == .NONE, "sqlite: open");
     defer Sqlite.close(*db);
     Sqlite.exec(db, "create table t(name text, digest blob)");
     digest := Blake3.hash("stored");
     view: [] u8 = digest;
     Sqlite.exec(db, "insert into t values (?, ?)", "stored", view);
     q := Sqlite.prepare(db, "select length(digest), hex(digest) from t where name = 'stored'");
-    defer Sqlite.finalize(*q);
+    defer Sqlite.close(*q);
     has_row := Sqlite.step(q);
     check(has_row, "sqlite: row returned");
     check(Sqlite.column(q, 0, int) == 32, "sqlite: blob length");
@@ -50,14 +51,14 @@ test_sqlite :: () {
 Add :: #type (a: s32, b: s32) -> s32 #c_call;
 
 test_llvm :: () {
-    jit, jit_error := Llvm.jit_create();
+    jit, jit_error := Llvm.llvm_jit_create();
     check(!jit_error, "llvm: create JIT");
-    defer Llvm.dispose(*jit);
+    defer Llvm.close(*jit);
     ctx := jit.llvm_context;
     m := Llvm.module_create(ctx, "integration");
-    defer Llvm.dispose(m);
+    defer Llvm.close(*m);
     b := Llvm.builder_create(ctx);
-    defer Llvm.dispose(b);
+    defer Llvm.close(*b);
     i32 := Llvm.int_type(ctx, 32);
     add := Llvm.add_function(m, "add", Llvm.function_type(i32, .[i32, i32]));
     Llvm.position_at_end(b, Llvm.append_block(ctx, add, "entry"));
@@ -77,8 +78,9 @@ test_sherpa :: () {
     samples: [N] float32;
     for * samples it.* = cast(float32) (0.5 * sin(TAU64 * 440.0 * it_index / 16000.0));
     view: [] float32 = samples;
-    encoded := Sherpa.write_wave_to_memory(view, 16000);
-    check(encoded.count > N, "sherpa: wave encoded");
+    encoded, encode_error := Sherpa.write_wave_to_memory(view, 16000,, temp);
+    check(!encode_error, "sherpa: wave encoded");
+    check(encoded.count > N, "sherpa: wave has data");
     wave, error := Sherpa.read_wave_from_memory(encoded);
     check(!error, "sherpa: wave decoded");
     defer Sherpa.close(*wave);
@@ -97,7 +99,7 @@ test_ffmpeg :: () {
     defer file_delete(path);
     media, open_error := open_media(path);
     check(open_error.code == 0, "ffmpeg: reopened the clip");
-    defer close_media(*media);
+    defer close(*media);
     count := 0;
     h: Blake3.Hasher;
     Blake3.init(*h);
@@ -108,12 +110,12 @@ test_ffmpeg :: () {
     }
     check(count == 50, tprint("ffmpeg: decoded % video frames, expected 2 s at 25 fps", count));
 
-    db := Sqlite.open(":memory:");
+    db := Sqlite.open_sqlite(":memory:");
     defer Sqlite.close(*db);
     Sqlite.exec(db, "create table clips(frames int, digest text)");
     Sqlite.exec(db, "insert into clips values (?, ?)", count, Blake3.to_hex(Blake3.finalize(*h)));
     q := Sqlite.prepare(db, "select frames, length(digest) from clips");
-    defer Sqlite.finalize(*q);
+    defer Sqlite.close(*q);
     has_row := Sqlite.step(q);
     check(has_row && Sqlite.column(q, 0, int) == count && Sqlite.column(q, 1, int) == 64, "ffmpeg: results stored in sqlite");
 }
@@ -121,10 +123,10 @@ test_ffmpeg :: () {
 // Faust compiles DSP through its own LLVM, with its embedded standard library, in the same process as the JIT above.
 // Its output then travels: Faust -> sherpa-onnx writes a WAV -> FFmpeg decodes it -> BLAKE3 hashes the samples.
 test_faust :: () {
-    print("      libfaust %\n", Faust.version());
+    print("      libfaust %\n", Faust.faust_version());
     gain, gain_error := Faust.compile_dsp("process = _ * 0.5;");
     check(!gain_error, "faust: compile a gain");
-    defer Faust.destroy(*gain);
+    defer Faust.close(*gain);
     input := float32.[1, 2, 3, 4];
     output: [4] float32;
     Faust.compute(*gain, .[input], .[output]);
@@ -136,7 +138,7 @@ test_faust :: () {
 
     osc, osc_error := Faust.compile_dsp("import(\"stdfaust.lib\"); process = os.osc(440);");
     check(!osc_error, tprint("faust: stdfaust.lib usable without an install %", osc_error));
-    defer Faust.destroy(*osc);
+    defer Faust.close(*osc);
     RATE :: 48000;
     samples := NewArray(RATE, float32);
     defer array_free(samples);
@@ -154,12 +156,12 @@ test_faust :: () {
     check(abs(crossings - 880) <= 2, tprint("faust: one second at 440 Hz has about 880 zero crossings (%)", crossings));
 
     path := "integration/.tone.wav";
-    check(Sherpa.write_wave(path, samples, RATE), "sherpa: wrote Faust's output as WAV");
+    check(!Sherpa.write_wave(path, samples, RATE), "sherpa: wrote Faust's output as WAV");
     defer file_delete(path);
     set_ffmpeg_log_level(.ERROR);
     media, open_error := open_media(path);
     check(open_error.code == 0, "ffmpeg: opened that WAV");
-    defer close_media(*media);
+    defer close(*media);
     decoded := 0;
     for frame: audio_frames(*media) decoded += frame.nb_samples;
     check(decoded == RATE, tprint("ffmpeg: decoded % samples, expected %", decoded, RATE));
@@ -174,17 +176,50 @@ test_soloud :: () {
     engine: Soloud.Soloud;
     init_error := Soloud.init(*engine, .NULL_DRIVER, sample_rate = 48000, channels = 1);
     check(init_error.code == 0, "soloud: engine starts without an audio device");
-    defer Soloud.deinit(*engine);
+    defer Soloud.close(*engine);
 
-    speech, speech_error := Soloud.make_speech("all bindings together");
+    speech, speech_error := Soloud.make_soloud_speech("all bindings together");
     check(speech_error.code == 0, "soloud: speech made");
-    defer Soloud.destroy(speech);
+    defer Soloud.close(*speech);
     Soloud.play(engine, speech);
     spoken := Soloud.render_until_finished(engine, max_seconds = 10);
     defer array_free(spoken);
     peak: float32;
     for spoken peak = max(peak, abs(it));
     check(spoken.count > 4800 && peak > 0.01, tprint("soloud: rendered % samples of speech, peak %", spoken.count, peak));
+}
+
+// Chromaprint matches a recording to a quieter copy of itself, and tells it apart from a different tone.
+test_chromaprint :: () {
+    print("      chromaprint %\n", Print.chromaprint_version());
+    RATE :: 11025;
+    N :: RATE * 10;
+    tone :: (out: [] s16, hz_a: float64, hz_b: float64, gain: float64) {
+        for * out {
+            t := cast(float64) it_index / RATE;
+            // Stepped between two pitches each half second, as a constant tone gives a featureless fingerprint.
+            hz := ifx (cast(int) (t * 2)) % 2 == 0 then hz_a else hz_b;
+            it.* = cast(s16) (gain * 20000 * sin(TAU64 * hz * t));
+        }
+    }
+    original := NewArray(N, s16); defer array_free(original);
+    quieter  := NewArray(N, s16); defer array_free(quieter);
+    other    := NewArray(N, s16); defer array_free(other);
+    tone(original, 440, 660, 1);
+    tone(quieter,  440, 660, 0.5);
+    tone(other,    311, 1244, 1);
+
+    a, a_error := Print.fingerprint(original, RATE, 1);
+    check(!a_error, "chromaprint: fingerprint made");
+    defer Print.free_fingerprint(*a);
+    b := Print.fingerprint(quieter, RATE, 1);
+    defer Print.free_fingerprint(*b);
+    c := Print.fingerprint(other, RATE, 1);
+    defer Print.free_fingerprint(*c);
+    same := Print.similarity(a.raw, b.raw);
+    different := Print.similarity(a.raw, c.raw);
+    check(same > 0.95, tprint("chromaprint: a quieter copy matches (%)", same));
+    check(different < same - 0.1, tprint("chromaprint: a different tone scores lower (%)", different));
 }
 
 main :: () {
@@ -195,6 +230,7 @@ main :: () {
     test_ffmpeg();
     test_faust();
     test_soloud();
+    test_chromaprint();
     if failures { print("% FAILED\n", failures); exit(1); }
     print("all bindings passed in one program\n");
 }
