@@ -1,14 +1,23 @@
 // Runs pluginval (fetched by tools/fetch_pluginval.jai) on the VST 2 builds of the gain example and the probe, and on
-// macOS on their Audio Units too, at strictness 10 with the GUI tests skipped (the plugins have no GUI). Build them
-// first; pluginval finds an Audio Unit through the system, so install the .components in
-// ~/Library/Audio/Plug-Ins/Components as well. For CI and maintainers:
-//   jaic tools/run_pluginval.jai -interp
+// macOS on their Audio Units too, or with `-- vst3` on their VST3 bundles instead, at strictness 10 with the GUI tests
+// skipped (the plugins have no GUI). Build them first; pluginval finds an Audio Unit through the system, so install
+// the .components in ~/Library/Audio/Plug-Ins/Components as well. For CI and maintainers:
+//   jaic tools/run_pluginval.jai -interp [-- vst3]
 #load "../../../tools/build_common.jai";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
     program, ok := read_entire_file(".build/pluginval/path.txt");
     if !ok die("run_pluginval: no pluginval; run tools/fetch_pluginval.jai first");
+    for get_command_line_arguments() if it == "vst3" {
+        for string.["examples/gain/Gain", "tests/probe/Probe"] {
+            plugin := get_absolute_path(tprint("%.vst3", it));
+            if !plugin die("run_pluginval: %.vst3 isn't built", it);
+            run(program, "--strictness-level", "10", "--skip-gui-tests", "--validate-in-process", "--validate", plugin);
+        }
+        print("run_pluginval: both VST3 plugins passed\n");
+        return;
+    }
     #if OS == .WINDOWS      suffix := ".dll";
     else #if OS == .MACOS   suffix := ".vst";
     else                    suffix := ".so";

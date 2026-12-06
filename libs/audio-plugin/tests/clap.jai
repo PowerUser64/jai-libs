@@ -31,6 +31,7 @@ clap_and_au_adapters :: (t: *Test) {
     allocating_on_the_audio_thread_stops_the_plugin();
     denormals_flush_inside_the_plugin_only();
     vst2_adapter();   // tests/vst2.jai, here so the plugins are built once
+    vst3_adapter();   // tests/vst3.jai, likewise
     #if OS == .MACOS au_checks();   // tests/au.jai
 } @test
 
@@ -269,8 +270,8 @@ probe_parameters_come_from_notes :: () {
     expect(steps.name == "Steps" && steps.min == 0 && steps.max == 10 && steps.default_value == 3 && steps.flags == 1 | 32);
     enabled := plugin.params[3];
     expect(enabled.name == "Enabled" && enabled.min == 0 && enabled.max == 1 && enabled.default_value == 1 && enabled.flags == 1 | 32);
-    allocate := plugin.params[4];
-    expect(allocate.name == "Allocate" && allocate.default_value == 0 && allocate.flags == 1 | 4);
+    spare := plugin.params[4];
+    expect(spare.name == "Spare" && spare.default_value == 0 && spare.flags == 1 | 4);
 
     expect_equal(value_to_text(plugin, mode.id, 2), "Hard Clip");
     expect_equal(value_to_text(plugin, steps.id, 7), "7 steps");

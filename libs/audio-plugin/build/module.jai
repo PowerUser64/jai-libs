@@ -11,6 +11,7 @@
 // Windows. On macOS each is a bundle folder with an Info.plist; elsewhere it's the shared library itself, renamed.
 // On macOS, an AU export also gives `<name>.component`, with the AudioComponents entry in its Info.plist, and
 // every bundle is signed ad hoc (`codesign --sign -`), which arm64 Macs need before loading code.
+// For VST3, `<name>.vst3`: a bundle folder on every platform, with Contents/Resources/moduleinfo.json.
 
 #import "Basic";
 #import "Compiler";
@@ -58,7 +59,7 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
 
     // Each format's export file leaves <format>.format here while compiling: see note_exported_format. The AU export
     // also writes its Info.plist entry, AudioComponents.plist.
-    for string.["CLAP", "VST2", "AU"] {
+    for string.["CLAP", "VST2", "AU", "VST3"] {
         marker := tprint("%/%.format", intermediate, it);
         if file_exists(marker) file_delete(marker);
     }
@@ -95,6 +96,14 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
         if !package(library, join_path(output_dir, vst2), b) return false;
         wrote += 1;
     }
+    if file_exists(tprint("%/VST3.format", intermediate)) {
+        // The VST3 export also wrote moduleinfo.json here, from the same procedures as its factory.
+        vst3 := join_path(output_dir, tprint("%.vst3", b.name));
+        bundle_id := ifx b.bundle_id then b.bundle_id else tprint("org.jai-libs.%", b.name);
+        if !write_vst3_bundle(vst3, library, tprint("%/moduleinfo.json", intermediate), b.name, bundle_id, b.version) return false;
+        print("build_plugin: wrote %\n", vst3);
+        wrote += 1;
+    }
     #if OS == .MACOS if file_exists(tprint("%/AU.format", intermediate)) {
         entry, has_entry := read_entire_file(au_entry, log_errors = false);
         if !has_entry { print("build_plugin: % exports AU, but wrote no %\n", b.source, au_entry); return false; }
@@ -126,6 +135,26 @@ join_path :: (a: string, b: string) -> string {
     if !a return b;
     if ends_with(a, "/") || ends_with(a, "\\") return tprint("%1%2", a, b);
     return tprint("%1/%2", a, b);
+}
+
+// A .vst3 bundle, on every platform: name.vst3/Contents/<x86_64-linux, aarch64-linux, x86_64-win>/name.<so, vst3>,
+// or on macOS Contents/MacOS/name with Info.plist and PkgInfo; and Contents/Resources/moduleinfo.json.
+write_vst3_bundle :: (bundle: string, library: string, moduleinfo: string, name: string, bundle_id: string, version: string) -> bool {
+    if file_exists(bundle) delete_directory_tree(bundle);
+    #if OS == .MACOS {
+        if !write_bundle(bundle, library, name, bundle_id, version, "") return false;
+    } else {
+        #if OS == .WINDOWS      binary := tprint("%/Contents/x86_64-win/%.vst3", bundle, name);
+        else #if CPU == .ARM64  binary := tprint("%/Contents/aarch64-linux/%.so", bundle, name);
+        else                    binary := tprint("%/Contents/x86_64-linux/%.so", bundle, name);
+        make_directory_if_it_does_not_exist(path_strip_filename(binary), recursive = true);
+        if !copy_file(library, binary) { print("build_plugin: couldn't copy % to %\n", library, binary); return false; }
+    }
+    resources := tprint("%/Contents/Resources", bundle);
+    make_directory_if_it_does_not_exist(resources, recursive = true);
+    if !copy_file(moduleinfo, tprint("%/moduleinfo.json", resources)) { print("build_plugin: couldn't copy % into %\n", moduleinfo, bundle); return false; }
+    #if OS == .MACOS if !sign(bundle) return false;     // last, so the signature covers moduleinfo.json
+    return true;
 }
 
 // A macOS bundle: name.clap, name.vst or name.component, /Contents/{Info.plist, PkgInfo, MacOS/name}. `extra` goes

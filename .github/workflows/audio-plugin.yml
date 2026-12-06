@@ -3,10 +3,10 @@
 name: audio-plugin
 on:
   push:
-    branches: [trunk, "ci/audio-plugin", "ci/vst2-adapter", "ci/au"]
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
+    branches: [trunk, "ci/audio-plugin", "ci/vst2-adapter", "ci/au", "ci/vst3-adapter"]
+    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -95,7 +95,7 @@ jobs:
       - name: Drive the VST 2 builds from a C host
         run: jaic tests/vst2_c_host/run.jai -interp
       - name: Get pluginval
-        if: matrix.plat != 'linux-arm64'
+        if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
         run: jaic tools/fetch_pluginval.jai -interp
       - name: Validate the VST 2 builds, and the Audio Units on macOS, with pluginval
         if: matrix.plat != 'linux-arm64'
@@ -111,3 +111,44 @@ jobs:
           grep -q "AU VALIDATION SUCCEEDED" auval-gain.txt
           auval -v aumu qmys Jail | tee auval-probe.txt
           grep -q "AU VALIDATION SUCCEEDED" auval-probe.txt
+      # VST3: pluginval as above, and on linux-arm64, where there's no release, built from the same tag with CMake; it
+      # can host VST3 without any SDK of Steinberg's. Steinberg's validator is built from vst3sdk on each platform.
+      - name: Restore pluginval built from source
+        if: ${{ !cancelled() && matrix.plat == 'linux-arm64' }}
+        id: pluginval-cache
+        uses: actions/cache@v4
+        with:
+          path: libs/audio-plugin/.build/pluginval
+          key: pluginval-ed19c2c16b57a6d94db391bea3ef4a80b769d5bf-${{ matrix.os }}
+      - name: Build pluginval from source
+        if: ${{ !cancelled() && matrix.plat == 'linux-arm64' && steps.pluginval-cache.outputs.cache-hit != 'true' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ladspa-sdk libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev
+          git clone --quiet --depth 1 --branch v1.0.4 --recurse-submodules --shallow-submodules https://github.com/Tracktion/pluginval.git .build/pluginval-src
+          test "$(git -C .build/pluginval-src rev-parse HEAD)" = ed19c2c16b57a6d94db391bea3ef4a80b769d5bf
+          cmake -S .build/pluginval-src -B .build/pluginval-src/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build .build/pluginval-src/build --target pluginval --parallel 4
+          mkdir -p .build/pluginval
+          cp .build/pluginval-src/build/pluginval_artefacts/Release/pluginval .build/pluginval/pluginval
+          printf '%s' .build/pluginval/pluginval > .build/pluginval/path.txt
+      - name: Validate the VST3 builds with pluginval
+        if: ${{ !cancelled() }}
+        run: jaic tools/run_pluginval.jai -interp -- vst3
+      - name: Restore Steinberg's validator
+        if: ${{ !cancelled() }}
+        id: vst3-validator-cache
+        uses: actions/cache@v4
+        with:
+          path: libs/audio-plugin/.build/vst3-validator
+          key: vst3-validator-3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96-${{ matrix.os }}
+      # Its CMake project configures the SDK's editor host too, which wants GTK 3 and gtkmm on Linux.
+      - name: Install GTK 3 and gtkmm for vst3sdk's CMake project
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.vst3-validator-cache.outputs.cache-hit != 'true' }}
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libgtkmm-3.0-dev
+      - name: Build Steinberg's validator from vst3sdk
+        if: ${{ !cancelled() && steps.vst3-validator-cache.outputs.cache-hit != 'true' }}
+        run: jaic tools/build_vst3_validator.jai -interp
+      - name: Validate the VST3 builds with Steinberg's validator
+        if: ${{ !cancelled() }}
+        run: jaic tools/run_vst3_validator.jai -interp

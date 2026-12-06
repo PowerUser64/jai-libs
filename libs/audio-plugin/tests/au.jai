@@ -193,16 +193,16 @@ au_probe_parameters_and_midi :: () {
     expect_equal(unit.params.count, 5);
     mode := find_param(unit, "Mode");
     steps := find_param(unit, "Steps");
-    allocate := find_param(unit, "Allocate");
-    expect(mode >= 0 && steps >= 0 && allocate >= 0);
-    if mode < 0 || steps < 0 || allocate < 0 return;
+    spare := find_param(unit, "Spare");
+    expect(mode >= 0 && steps >= 0 && spare >= 0);
+    if mode < 0 || steps < 0 || spare < 0 return;
     names := value_strings(unit, unit.params[mode].id);
     expect(names.count == 3 && names[2] == "Hard Clip", tprint("%", names));
-    // Indexed with value strings, and steps a custom unit named "steps"; Allocate is hidden (ExpertMode).
+    // Indexed with value strings, and steps a custom unit named "steps"; Spare is hidden (ExpertMode).
     expect((unit.params[mode].flags & 0x20_0000) != 0);
     expect_equal(unit.params[steps].unit, "steps");
-    expect((unit.params[allocate].flags & 0x400_0000) != 0);
-    expect((unit.params[allocate].flags & 0x100_0000) != 0, "Allocate is no_automation, so it should be NonRealTime");
+    expect((unit.params[spare].flags & 0x400_0000) != 0);
+    expect((unit.params[spare].flags & 0x100_0000) != 0, "Spare is no_automation, so it should be NonRealTime");
 
     level := unit.params[find_param(unit, "Level")].id;
     l := NewArray(256, float,, temp);
