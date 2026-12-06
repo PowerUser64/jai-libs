@@ -1,9 +1,19 @@
 // SPDX-License-Identifier: MIT
-// shell: write shell-script-like programs in Jai. WORK IN PROGRESS: commands as values (no shell parsing), real OS
-// pipelines mixing processes and Jai stages, redirection, pipefail-style errors, text built-ins.
+// shell: shell scripting in Jai. Commands are values whose arguments are never split or expanded ([cmd]); they run
+// alone or joined by real OS pipes with Jai stages in between (`cmd("a") | filter_lines(f) | cmd("b")`), with
+// redirection, timeouts and background jobs. A failing command is an error value naming the command, its exit code
+// and the end of its stderr, with pipefail semantics. Built-ins written in Jai cover the usual commands (ls, cp, mv,
+// guarded rm, mkdir, find, grep, sort, uniq, wc, cut, tr, sed, head, tail) the same way on every platform.
 //
-// Memory: a Shell_Command and Shell_Pipeline borrow their strings and keep their lists in temporary storage;
-// captured output and returned lines come from context.allocator; error strings are temporary.
+// ```jai,only(linux, macos)
+// text, error := output(cmd("printf", "b\na\nb\n") | sort(unique = true));
+// assert(!error && text == "a\nb");
+// free(text);
+// ```
+//
+// Memory: this library calls no C allocator of its own. A Shell_Command and a Shell_Pipeline borrow their strings and
+// keep their lists in temporary storage; captured output, lines and other returned data come from
+// context.allocator; error strings are temporary.
 #import "Basic";
 #import "String";
 #import "Thread";
@@ -14,6 +24,8 @@
 #load "command.jai";
 #load "filters.jai";
 #load "text.jai";
+#load "files.jai";
+#load "glob.jai";
 #if OS == .WINDOWS #load "platform_windows.jai";
 else #load "platform_posix.jai";
 

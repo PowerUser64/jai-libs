@@ -54,7 +54,7 @@ os_open_read :: (path: string) -> Fd, error: string {
 }
 
 os_open_write :: (path: string, append: bool) -> Fd, error: string {
-    flags := O_WRONLY | O_CREAT | O_CLOEXEC;
+    flags: s32 = O_WRONLY | O_CREAT | O_CLOEXEC;
     if append flags |= O_APPEND; else flags |= O_TRUNC;
     fd := c_open(temp_c_string(path), flags, 438);
     if fd < 0 return INVALID_FD, tprint("can't open % for writing: %", path, os_error_text());

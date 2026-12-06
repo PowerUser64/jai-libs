@@ -31,7 +31,7 @@ split_lines :: (text: string) -> [..] string {
 free_lines :: (lines: *[..] string) {
     for lines.* free(it);
     array_free(lines.*);
-    lines.* = .{};
+    lines.count = 0; lines.data = null; lines.allocated = 0;
 }
 
 // The lines joined with "\n" and ending in one, from `context.allocator`.
@@ -410,8 +410,11 @@ free_sed :: (e: *Sed_Editor) {
 // In temporary storage.
 apply_sed :: (e: *Sed_Editor, line: string) -> string {
     if e.params.regex {
-        if e.params.all return Regex.replace_all(*e.re, line, e.params.replacement,, temp);
-        return Regex.replace(*e.re, line, e.params.replacement,, temp);
+        // Not `,, temp`: the regex keeps a search cache allocated during the call, and frees it with the regex.
+        replaced := ifx e.params.all then Regex.replace_all(*e.re, line, e.params.replacement) else Regex.replace(*e.re, line, e.params.replacement);
+        result := copy_string(replaced,, temp);
+        free(replaced);
+        return result;
     }
     if e.params.all return replace(line, e.params.pattern, e.params.replacement,, temp);
     at := find_index_from_left(line, e.params.pattern);

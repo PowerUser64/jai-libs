@@ -350,8 +350,13 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
     if s.collector result.output = builder_to_string(*s.collector.builder);
 
     // pipefail: the last failing stage decides.
-    result.status = .EXITED;
-    result.exit_code = 0;
+    // With nothing failing, the last stage's own ending (an unchecked exit code, say) is the answer.
+    if stages {
+        last := stages[stages.count - 1];
+        result.status = ifx last.status == .NOT_RUN then .EXITED else last.status;
+        result.exit_code = ifx last.status == .EXITED then last.exit_code else 0;
+        result.signal = last.signal;
+    }
     failures: [..] string;
     failures.allocator = temp;
     for r, i: stages {
@@ -564,6 +569,8 @@ pump_proc :: (thread: *Thread) -> s64 {
             writer := Shell_Writer.{fd = p.output};
             error := p.filter.proc(*reader, *writer, *p.filter);
             flush(*writer);
+            array_free(reader.data);
+            array_free(writer.buffer);
             // A filter whose reader went away (`... | head -1`) has done its job.
             if error && !writer.closed p.error = copy_string(error);
             // Drain what's left so the stage before isn't blocked or killed for nothing... unless the filter chose to

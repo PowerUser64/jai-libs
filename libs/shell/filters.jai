@@ -6,6 +6,7 @@ Shell_Reader :: struct {
     fd: Fd;
     data: [..] u8;
     start: int;
+    scanned: int;   // bytes after `start` known to hold no newline
     eof: bool;
 }
 
@@ -21,15 +22,18 @@ Shell_Writer :: struct {
 // is still a line.
 read_line :: (r: *Shell_Reader) -> line: string, ok: bool {
     while true {
-        for i: r.start..r.data.count-1 {
+        for i: r.start + r.scanned..r.data.count-1 {
             if r.data[i] == #char "\n" {
                 line := string.{i - r.start, r.data.data + r.start};
                 r.start = i + 1;
+                r.scanned = 0;
                 if line && line[line.count-1] == #char "\r" line.count -= 1;
                 return line, true;
             }
         }
+        r.scanned = r.data.count - r.start;
         if r.eof {
+            r.scanned = 0;
             if r.start < r.data.count {
                 line := string.{r.data.count - r.start, r.data.data + r.start};
                 r.start = r.data.count;
@@ -52,6 +56,7 @@ read_chunk :: (r: *Shell_Reader) -> string, ok: bool {
     }
     chunk := string.{r.data.count - r.start, r.data.data + r.start};
     r.start = r.data.count;
+    r.scanned = 0;
     return chunk, true;
 }
 

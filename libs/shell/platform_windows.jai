@@ -66,7 +66,8 @@ os_block_sigpipe_on_this_thread :: () {}
 // Starts `program` with `argv` quoted into one command line by the rules the Microsoft C runtime uses to split it
 // again. A .bat or .cmd file runs through cmd.exe, which re-parses the line, so arguments that cmd could read as
 // syntax (`%`, `"`, line breaks) are refused rather than escaped.
-os_spawn :: (program: string, argv: [] string, environment: [] string, use_environment: bool, directory: string, stdin: Fd, stdout: Fd, stderr: Fd) -> Os_Process, error: string {
+os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_environment: bool, directory: string, stdin: Fd, stdout: Fd, stderr: Fd) -> Os_Process, error: string {
+    program := program_in;
     builder: String_Builder;
     builder.allocator = temp;
     lower := to_lower_copy(program,, temp);
@@ -289,7 +290,7 @@ os_temp_base :: () -> string {
 
 os_make_temp_dir :: (prefix: string) -> string, error: string {
     base := os_temp_base();
-    seed := cast(u64) GetTickCount64() ^ (cast(u64) GetCurrentProcessId() << 20);
+    seed := cast(u64) GetTickCount64() ^ ((cast(u64) GetCurrentProcessId()) << 20);
     for 1..100 {
         seed = seed * 6364136223846793005 + 1442695040888963407;
         path := tprint("%/%0%", base, prefix, formatInt(seed >> 24, base = 36));
