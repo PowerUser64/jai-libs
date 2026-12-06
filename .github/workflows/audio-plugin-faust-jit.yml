@@ -1,0 +1,163 @@
+# libs/audio-plugin/examples/faust_jit: an effect that compiles Faust at run time with bindings/faust's libfaust and LLVM.
+# Separate from audio-plugin.yml because it needs bindings/faust's archive, which is fetched here. A push to a ci/
+# branch runs Linux only unless its commit message holds [all platforms], as audio-plugin.yml does.
+name: audio-plugin-faust-jit
+on:
+  push:
+    branches: [trunk, "ci/demo-faust-jit"]
+    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+    steps:
+      - id: choose
+        env:
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
+          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
+            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+        working-directory: libs/audio-plugin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Restore bindings/faust's archive
+        id: faust-cache
+        uses: actions/cache@v4
+        with:
+          path: bindings/faust/lib/${{ matrix.plat }}
+          key: faust-prebuilt-${{ matrix.plat }}-${{ hashFiles('bindings/faust/tools/prebuilts.sha256') }}
+      # The published archive, checked against bindings/faust/tools/prebuilts.sha256.
+      - name: Get bindings/faust's archive
+        if: steps.faust-cache.outputs.cache-hit != 'true'
+        working-directory: .
+        run: jaic build.jai -interp -- libs faust prebuilt-only
+      - name: Build the Faust JIT example, in every format
+        run: jaic examples/faust_jit/build.jai -import_dir ..
+      - name: Size of each format
+        if: runner.os != 'Windows'
+        run: du -sk examples/faust_jit/FaustJit.clap examples/faust_jit/FaustJit.vst3 examples/faust_jit/FaustJit.so examples/faust_jit/FaustJit.vst examples/faust_jit/FaustJit.component 2>/dev/null || true
+      - name: Size of each format
+        if: runner.os == 'Windows'
+        run: Get-ChildItem -Recurse examples/faust_jit/FaustJit.clap, examples/faust_jit/FaustJit.dll, examples/faust_jit/FaustJit.vst3 | Where-Object { -not $_.PSIsContainer } | Format-Table FullName, Length
+      # The test host registers each Audio Unit in its own process, and falls back to the installed copy if it can't.
+      - name: Install the Audio Unit
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R examples/faust_jit/FaustJit.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+      - name: Run the example's tests, with the test host
+        if: runner.os != 'Linux'
+        working-directory: libs/audio-plugin/examples/faust_jit
+        run: jacket test
+      - name: Run the example's tests, with the test host, under Xvfb
+        if: runner.os == 'Linux'
+        working-directory: libs/audio-plugin/examples/faust_jit
+        run: xvfb-run -a jacket test
+      # The core's own tests, which include the run-time parameter list (tests/runtime_params.jai).
+      - name: Run the framework's tests
+        if: runner.os != 'Linux'
+        run: jacket test
+      - name: Run the framework's tests, under Xvfb
+        if: runner.os == 'Linux'
+        run: xvfb-run -a jacket test
+      # clap-validator has release builds for every platform here but linux-arm64, which builds the same commit.
+      - name: Get clap-validator
+        if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
+        run: jaic tools/fetch_validator.jai -interp
+      - name: Restore clap-validator built from source
+        if: ${{ !cancelled() && matrix.plat == 'linux-arm64' }}
+        id: validator-cache
+        uses: actions/cache@v4
+        with:
+          path: libs/audio-plugin/.build/clap-validator-cargo
+          key: clap-validator-152b9823e992d782c5c1fd33bca0295478b919aa-${{ matrix.os }}
+      - name: Build clap-validator from source
+        if: ${{ !cancelled() && matrix.plat == 'linux-arm64' && steps.validator-cache.outputs.cache-hit != 'true' }}
+        run: |
+          command -v cargo || { curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; . "$HOME/.cargo/env"; }
+          cargo install --locked --git https://github.com/free-audio/clap-validator --rev 152b9823e992d782c5c1fd33bca0295478b919aa --root .build/clap-validator-cargo
+      - name: Put clap-validator in place
+        if: ${{ !cancelled() && matrix.plat == 'linux-arm64' }}
+        run: |
+          mkdir -p .build/clap-validator
+          cp .build/clap-validator-cargo/bin/clap-validator .build/clap-validator/clap-validator
+      - name: Validate FaustJit.clap, and the case whose program doesn't compile, with clap-validator
+        if: ${{ !cancelled() }}
+        run: jaic examples/faust_jit/tools/validate.jai -interp -- clap
+      - name: Get pluginval
+        if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
+        run: jaic tools/fetch_pluginval.jai -interp
+      - name: Restore pluginval built from source
+        if: ${{ !cancelled() && matrix.plat == 'linux-arm64' }}
+        id: pluginval-cache
+        uses: actions/cache@v4
+        with:
+          path: libs/audio-plugin/.build/pluginval
+          key: pluginval-ed19c2c16b57a6d94db391bea3ef4a80b769d5bf-${{ matrix.os }}
+      - name: Build pluginval from source
+        if: ${{ !cancelled() && matrix.plat == 'linux-arm64' && steps.pluginval-cache.outputs.cache-hit != 'true' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ladspa-sdk libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev
+          git clone --quiet --depth 1 --branch v1.0.4 --recurse-submodules --shallow-submodules https://github.com/Tracktion/pluginval.git .build/pluginval-src
+          test "$(git -C .build/pluginval-src rev-parse HEAD)" = ed19c2c16b57a6d94db391bea3ef4a80b769d5bf
+          cmake -S .build/pluginval-src -B .build/pluginval-src/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build .build/pluginval-src/build --target pluginval --parallel 4
+          mkdir -p .build/pluginval
+          cp .build/pluginval-src/build/pluginval_artefacts/Release/pluginval .build/pluginval/pluginval
+          printf '%s' .build/pluginval/pluginval > .build/pluginval/path.txt
+      - name: Validate the VST3, VST 2 and AU builds with pluginval, GUI tests included
+        if: ${{ !cancelled() }}
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic examples/faust_jit/tools/validate.jai -interp -- pluginval
+      - name: Validate the Audio Unit with auval
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          cp -R examples/faust_jit/FaustJit.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aufx 9z6c Jail | tee auval-faust-jit.txt
+          grep -q "AU VALIDATION SUCCEEDED" auval-faust-jit.txt
+      - name: Restore Steinberg's validator
+        if: ${{ !cancelled() }}
+        id: vst3-validator-cache
+        uses: actions/cache@v4
+        with:
+          path: libs/audio-plugin/.build/vst3-validator
+          key: vst3-validator-3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96-${{ matrix.os }}
+      # Its CMake project configures the SDK's editor host too, which wants GTK 3 and gtkmm on Linux.
+      - name: Install GTK 3 and gtkmm for vst3sdk's CMake project
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.vst3-validator-cache.outputs.cache-hit != 'true' }}
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libgtkmm-3.0-dev
+      - name: Build Steinberg's validator from vst3sdk
+        if: ${{ !cancelled() && steps.vst3-validator-cache.outputs.cache-hit != 'true' }}
+        run: jaic tools/build_vst3_validator.jai -interp
+      - name: Validate FaustJit.vst3 with Steinberg's validator
+        if: ${{ !cancelled() }}
+        run: jaic examples/faust_jit/tools/validate.jai -interp -- vst3-validator

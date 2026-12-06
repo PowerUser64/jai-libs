@@ -1,0 +1,29 @@
+{
+  "Name": "",
+  "Version": "1.0.0",
+  "Factory Info": {
+    "Vendor": "jai-libs",
+    "URL": "https://github.com/PowerUser64/jai-libs",
+    "E-Mail": "",
+    "Flags": {
+      "Unicode": true,
+      "Classes Discardable": false,
+      "Component Non Discardable": false
+    }
+  },
+  "Compatibility": [],
+  "Classes": [
+    {
+      "CID": "AD3577B6EF2C1F9561F06828276573D7",
+      "Category": "Audio Module Class",
+      "Name": "Jai Faust JIT",
+      "Vendor": "jai-libs",
+      "Version": "1.0.0",
+      "SDKVersion": "VST 3.8.1",
+      "Sub Categories": ["Fx", "Stereo"],
+      "Class Flags": 0,
+      "Cardinality": 2147483647,
+      "Snapshots": []
+    }
+  ]
+}
