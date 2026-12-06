@@ -1,0 +1,4 @@
+# Built by tests/standalone.jai
+tests/gain/Gain
+tests/keys/Keys
+tests/*/*.clap
