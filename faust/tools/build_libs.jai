@@ -278,6 +278,9 @@ configure_and_build :: (source: string, build: string, llvm_tree: string, platfo
         "-DLLVM_LIBS=", "-DLLVM_LD_FLAGS=", "-DLLVM_SYS_LIBS=",
         "-DLLVM_DEFINITIONS=-D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS");
     #if OS == .MACOS array_add(*args, "-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0");
+    // Faust's Windows code picks narrow or wide calls by _MBCS. Visual Studio's generator defines it, but Ninja and NMake
+    // don't, and the wide path doesn't compile. The rest is CMake's default, which this setting replaces.
+    #if OS == .WINDOWS array_add(*args, "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /GR /EHsc /D_MBCS");
 
     if gcc11 {
         triple := ifx platform == "linux-arm64" then "aarch64-linux-gnu" else "x86_64-linux-gnu";
