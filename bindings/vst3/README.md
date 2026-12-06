@@ -103,8 +103,9 @@ What the ABI check can't see: the parameter types of vtable entries, which have 
 
 ## Where it has run
 
-<!-- filled in from CI below -->
-Locally, on Linux x64: the tests, the example natively and under `-interp`, with Jacket 0.44.0 as released and from a source checkout. On Linux arm64 under QEMU: the binding's half of the ABI table and the example. The example also passes `-check` for Windows and both macOS targets.
+In GitHub CI ([run 47628742395](https://github.com/PowerUser64/jai-libs/actions/runs/47628742395)), on linux-x64 and linux-arm64 (Ubuntu 22.04), macos-arm64 (macOS 15), macos-x64 (macOS 15 Intel) and windows-x64 (Windows Server 2025), with Jacket 0.44.0: the example built and ran natively and under `-interp`, all 23 tests passed with none skipped, and each platform's own C compiler (gcc, Apple clang, MSVC) built `abi_dump.c` and printed exactly the reference, all 2,100 lines.
+
+Locally, on Linux x64, the tests and the example also pass with Jacket built from a source checkout.
 
 ## Regenerating
 

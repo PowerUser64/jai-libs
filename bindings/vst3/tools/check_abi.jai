@@ -14,7 +14,8 @@ main :: () {
     #if OS == .WINDOWS {
         exe := ".build/abi_dump.exe";
         reference := "tests/abi/reference-windows.txt";
-        build := string.["cl", "/nologo", "/std:c11", "/W3", "/Fo.build/abi_dump.obj", "/Fe.build/abi_dump.exe", "tests/abi/abi_dump.c"];
+        // C4116 is the unnamed struct inside ALIGNOF, on purpose.
+        build := string.["cl", "/nologo", "/std:c11", "/W3", "/wd4116", "/Fo.build/abi_dump.obj", "/Fe.build/abi_dump.exe", "tests/abi/abi_dump.c"];
     } else {
         exe := ".build/abi_dump";
         reference := "tests/abi/reference-unix.txt";
