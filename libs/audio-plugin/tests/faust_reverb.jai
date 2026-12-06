@@ -14,7 +14,7 @@
 // - the mix is linear: dry (1 - m) + wet m, so at 0 the output is the input to the bit, and at 100 it holds no dry.
 //
 // The decay checks are a loose check of the design (see T60_TOLERANCE); the strict check that the archives are
-// reverb.dsp is tests/faust_jit, against libfaust's own compilers, sample for sample.
+// reverb.dsp is tests/faust_aot_check, against libfaust's own compilers, sample for sample.
 //
 // The decay is measured as ISO 3382 does: the impulse response through an octave-wide bandpass (an RBJ biquad, Q
 // 1.41), its energy integrated backwards from the end (Schroeder), and a line fitted to the dB curve from -5 to -35 dB;
