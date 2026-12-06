@@ -151,8 +151,8 @@ main :: () {
     } else {
         api: [..] string;
         array_add(*api, ..public_symbols("vendor/include/rnnoise.h", "RNNOISE_EXPORT "));
-        array_add(*api, ..public_symbols("vendor/include/rnnoise_jai.h", "const char *", "long long "));
-        if api.count != 12 die("expected 12 public functions, found %: %", api.count, api);
+        array_add(*api, ..public_symbols("vendor/include/rnnoise_jai.h", "const char *", "long long ", "unsigned int "));
+        if api.count != 13 die("expected 13 public functions, found %: %", api.count, api);
         keep := tprint("%/keep-%.txt", work, platform);
         builder: String_Builder;
         for api print_to_builder(*builder, "%\n", ifx macos then tprint("_%", it) else it);

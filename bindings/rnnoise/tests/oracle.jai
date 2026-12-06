@@ -1,21 +1,31 @@
 // Bit-for-bit agreement with upstream's own programs, built by tools/oracle.jai with upstream's autotools:
 // - rnnoise_demo's output on each of tests/signals.jai's ORACLE_CASES, as recorded in tests/golden/<simd>.txt;
 // - dump_weights_blob's weights_blob.bin, against rnnoise_default_model_blob, from tests/golden/weights_blob.txt.
-// RNNoise's x64 AVX2, SSE4.1 and SSE2 paths and its NEON path round differently, so each has its own golden file; a
-// CPU on a path with no golden file here skips the first test, and says so.
+// RNNoise's x64 AVX2, SSE4.1 and SSE2 paths and its NEON path round differently, and on x64 so do CPUs whose
+// approximate reciprocal instruction differs (Intel and AMD), so each has its own golden file, named by
+// golden_name(); a machine with no golden file here skips the first test, and says so. CI's oracle job builds
+// upstream's demo on its own machine, sets RNNOISE_GOLDEN_DIR to the folder it wrote, and RNNOISE_REQUIRE_GOLDEN=1 so
+// that the test can't skip.
 //
 // A mutation that shows the first test can fail: in module.jai's s16 denoise_frame, round the output instead of
 // truncating it (`cast(s16) floor(clamped + 0.5)`) and every case's hash differs.
 #import "Basic";
 #import "File";
 #import "String";
+#import "Extensions/Environment";
 #import "Extensions/Testing";
 #import "rnnoise";
 
 matches_upstream_rnnoise_demo :: (t: *Test) {
-    path := tprint("%golden/%.txt", #filepath, rnnoise_simd());
+    path := tprint("%/%.txt", golden_dir(), golden_name());
     text, ok := read_entire_file(path,, temp);
-    if !ok skip(t, tprint("no golden output for RNNoise's % code path, which this CPU runs; make it with tools/oracle.jai", rnnoise_simd()));
+    if !ok {
+        if environment_variable("RNNOISE_REQUIRE_GOLDEN") == "1" {
+            fail(t, tprint("no %", path));
+            return;
+        }
+        skip(t, tprint("no golden output for this machine (%); make it with tools/oracle.jai", golden_name()));
+    }
     checked := 0;
     for line: split(text, "\n",, temp) {
         if !line || line[0] == #char "#" continue;
@@ -44,7 +54,7 @@ matches_upstream_rnnoise_demo :: (t: *Test) {
 } @test
 
 default_model_blob_matches_dump_weights_blob :: (t: *Test) {
-    text, ok := read_entire_file(tprint("%golden/weights_blob.txt", #filepath),, temp);
+    text, ok := read_entire_file(tprint("%/weights_blob.txt", golden_dir()),, temp);
     require(ok);
     blob := rnnoise_default_model_blob();
     defer array_free(blob);
@@ -60,6 +70,19 @@ default_model_blob_matches_dump_weights_blob :: (t: *Test) {
 } @test
 
 #scope_file
+golden_dir :: () -> string {
+    dir := environment_variable("RNNOISE_GOLDEN_DIR");
+    return ifx dir then dir else tprint("%golden", #filepath);
+}
+
+// "neon" on arm64; on x64 the code path and the CPU's RCPPS fingerprint, as tools/oracle.jai names its files.
+golden_name :: () -> string {
+    C :: #import "rnnoise/c";
+    signature := C.rnnoise_jai_rcp_signature();
+    if !signature return rnnoise_simd();
+    return tprint("%-%", rnnoise_simd(), formatInt(signature, base = 16, minimum_digits = 8));
+}
+
 hex :: (x: u64) -> string {
     return tprint("%", formatInt(x, base = 16, minimum_digits = 16));
 }

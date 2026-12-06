@@ -3,6 +3,7 @@
 #import "File";
 #import "File_Utilities";
 #import "String";
+#import "Extensions/Environment";
 #import "Extensions/Testing";
 #import "rnnoise";
 
@@ -113,7 +114,7 @@ a_loaded_model_gives_the_built_in_models_output :: (t: *Test) {
 
 temp_folder :: () -> string {
     #if OS == .WINDOWS {
-        folder := get_environment_variable("TEMP");
+        folder := environment_variable("TEMP");
         return ifx folder then folder else ".";
     } else {
         return tprint("%..", #filepath);

@@ -15,7 +15,11 @@
 // Each case in tests/signals.jai's ORACLE_CASES is written as 16-bit PCM and given to rnnoise_demo, which reads 480
 // samples at a time, denoises, converts each output back to 16 bits by C's truncation, and drops the first frame. The
 // output's FNV-1a hash, length and RMS go in tests/golden/<simd>.txt, named for the code path the CPU runs: RNNoise
-// picks AVX2, SSE4.1 or SSE2 code at run time on x64, NEON on arm64, and they round differently.
+// picks AVX2, SSE4.1 or SSE2 code at run time on x64, NEON on arm64, and they round differently. On x64 the name also
+// carries the CPU's RCPPS fingerprint (tools/include/rcp_signature.h, printed by tools/rcp_signature.c, built here):
+// that code's tanh and sigmoid start from the approximate reciprocal instruction, whose results differ between Intel
+// and AMD, so tests/golden/avx2-<fingerprint>.txt. Pass `out=<folder>` to write there instead of tests/golden, as CI
+// does to compare with upstream on its own machine (rnnoise.yml's oracle job).
 #load "../../../tools/build_common.jai";
 #load "../tests/signals.jai";
 
@@ -34,6 +38,13 @@ main :: () {
     simd := option("simd");
     if !simd simd = detect_simd(platform);
     if !simd die("can't tell which code path this CPU runs; pass simd=avx2, sse4.1, sse2 or neon");
+    if x64 && !cross {
+        signature_program := tprint("%/.build/rcp_signature", root);
+        run("cc", "-O2", "-Itools/include", "-o", signature_program, "tools/rcp_signature.c");
+        result, out := run_command(signature_program, capture_and_return_output = true);
+        if result.type != .EXITED || result.exit_code != 0 die("tools/rcp_signature.c failed");
+        simd = tprint("%-%", simd, trim(out));
+    }
 
     work := ".build";
     fetch_and_unpack(URL, SHA256, tprint("%/rnnoise-%.tar.gz", work, VERSION), work);
@@ -77,8 +88,9 @@ main :: () {
         rms := sqrt(mean_power(output)) / 32768;
         print_to_builder(*golden, "% 0x% % 0x% %\n", name, hex(fnv1a64(as_bytes(input))), output.count, hex(fnv1a64(cast([] u8) data)), formatFloat(rms, trailing_width = 9));
     }
-    make_directory_if_it_does_not_exist("tests/golden", recursive = true);
-    target := tprint("tests/golden/%.txt", simd);
+    golden_dir := option_or("out", "tests/golden");
+    make_directory_if_it_does_not_exist(golden_dir, recursive = true);
+    target := tprint("%/%.txt", golden_dir, simd);
     write_entire_file(target, builder_to_string(*golden));
     print("wrote %\n", target);
 
@@ -90,7 +102,7 @@ main :: () {
     blob, ok := read_entire_file(tprint("%/weights_blob.bin", build));
     if !ok die("dump_weights_blob wrote no weights_blob.bin");
     line := tprint("% 0x% %\n", blob.count, hex(fnv1a64(cast([] u8) blob)), sha256_hex(cast([] u8) blob));
-    blob_file := "tests/golden/weights_blob.txt";
+    blob_file := tprint("%/weights_blob.txt", golden_dir);
     previous, had := read_entire_file(blob_file);
     if had && !ends_with(previous, line) die("weights_blob.bin on % differs from what % holds:\n%", platform, blob_file, line);
     write_entire_file(blob_file, tprint("# Written by tools/oracle.jai from upstream's dump_weights_blob %: size fnv1a64 sha256\n%", VERSION, line));
@@ -101,9 +113,21 @@ hex :: (x: u64) -> string {
     return tprint("%", formatInt(x, base = 16, minimum_digits = 16));
 }
 
-// The code path RNNoise picks, read from what Linux says the CPU has, in the order x86/x86cpu.c tests it.
+// The code path RNNoise picks, read from what the system says the CPU has, in the order x86/x86cpu.c tests it.
 detect_simd :: (platform: string) -> string {
     if ends_with(platform, "arm64") return "neon";
+    #if OS == .MACOS {
+        result, out := run_command("sysctl", "-n", "machdep.cpu.features", "machdep.cpu.leaf7_features", capture_and_return_output = true);
+        if result.type != .EXITED || result.exit_code != 0 return "";
+        words := split(to_upper_copy(out), " ");
+        has_word :: (words: [] string, w: string) -> bool {
+            for words if trim(it) == w return true;
+            return false;
+        }
+        if has_word(words, "AVX2") && has_word(words, "FMA") return "avx2";
+        if has_word(words, "SSE4.1") return "sse4.1";
+        return "sse2";
+    }
     #if OS != .LINUX return "";
     // read_entire_file sees /proc files as empty, so ask cat.
     result, cpuinfo := run_command("cat", "/proc/cpuinfo", capture_and_return_output = true);

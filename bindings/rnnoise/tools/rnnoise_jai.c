@@ -2,11 +2,16 @@
  * SPDX-License-Identifier: MIT
  *
  * rnnoise_jai_simd        which of RNNoise's code paths this CPU runs: what its run-time dispatch picked on x64.
+ * rnnoise_jai_rcp_signature  a fingerprint of the CPU's approximate reciprocal, which RNNoise's x64 code rounds with
+ *                            (tools/include/rcp_signature.h); 0 elsewhere
  * rnnoise_jai_default_model  the built-in model as a weights blob, in exactly the format upstream's dump_weights_blob
  *                            writes (src/write_weights.c), so it can be loaded back with rnnoise_model_from_buffer. */
 #include <string.h>
 #include "nnet.h"
 #include "cpu_support.h"
+#include "rcp_signature.h"
+
+unsigned int rnnoise_jai_rcp_signature(void) { return rnnoise_jai_rcp_signature_impl(); }
 
 const char *rnnoise_jai_simd(void) {
 #if defined(RNN_ENABLE_X86_RTCD)

@@ -46,6 +46,9 @@ rnnoise_model_free :: (model: *RNNModel) -> void #c_call #foreign rnnoise_lib;
 // Which code path RNNoise's neural network runs on this CPU: "avx2", "sse4.1" or "sse2" on x64,
 // "neon" on arm64.
 rnnoise_jai_simd :: () -> *u8 #c_call #foreign rnnoise_lib;
+// A fingerprint of the CPU's approximate reciprocal instruction, whose results differ between x64
+// CPUs and which RNNoise's SSE and AVX code uses; 0 on other CPUs.
+rnnoise_jai_rcp_signature :: () -> u32 #c_call #foreign rnnoise_lib;
 // Writes the built-in model, as a weights blob, to `out` if it has room for it, and returns the
 // blob's size.
 rnnoise_jai_default_model :: (out: *u8, capacity: s64) -> s64 #c_call #foreign rnnoise_lib;
