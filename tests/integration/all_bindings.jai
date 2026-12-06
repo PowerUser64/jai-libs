@@ -17,6 +17,7 @@ Soloud :: #import "soloud";
 Soxr   :: #import "soxr";
 Loudness :: #import "ebur128";
 Zstd   :: #import "zstd";
+Box2d  :: #import "box2d";
 Print  :: #import "chromaprint";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../../bindings/ffmpeg/examples/sample.jai";
@@ -280,6 +281,18 @@ test_zstd :: () {
     check(Zstd.frame_header(frame).content_size == 12, "zstd: reads its header");
 }
 
+// box2d: one second of free fall, against the semi-implicit Euler result for 60 steps of 4 substeps.
+test_box2d :: () {
+    world, error := Box2d.create_world(.{gravity = .{0, -10}});
+    defer Box2d.close(*world);
+    check(error == "", "box2d: create a world");
+    body := Box2d.create_body(world, .{type = .DYNAMIC, position = .{0, 100}});
+    Box2d.create_shape(body, Box2d.B2_Circle.{radius = 0.5});
+    for 1..60 Box2d.step(world, 1.0 / 60, 4);
+    // 100 - g/2 - g*h/2 with h = 1/240
+    check(abs(Box2d.position(body).y - 94.97917) < 0.001, "box2d: free fall after one second");
+}
+
 main :: () {
     test_blake3();
     test_sqlite();
@@ -293,6 +306,7 @@ main :: () {
     test_soxr();
     test_ebur128();
     test_zstd();
+    test_box2d();
     if failures { print("% FAILED\n", failures); exit(1); }
     print("all bindings passed in one program\n");
 }

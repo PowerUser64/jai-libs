@@ -17,6 +17,7 @@ Bindings, in [bindings/](bindings/):
 | [soxr](bindings/soxr/README.md) | libsoxr 0.1.3 | High-quality sample-rate conversion, one-shot, streaming or variable-rate | In the repo | **LGPL-2.1-or-later**; bundled PFFFT BSD-style |
 | [ebur128](bindings/ebur128/README.md) | libebur128 1.2.6 | Loudness, loudness range and true peak, per EBU R 128 | In the repo | MIT |
 | [zstd](bindings/zstd/README.md) | Zstandard 1.6.0 | Fast compression: one-shot, streaming, dictionaries | In the repo | BSD-3-Clause (or GPL-2.0, at your option) |
+| [box2d](bindings/box2d/README.md) | Box2D 3.2.0 | 2D rigid-body physics: bodies, shapes, joints, queries, events | In the repo | MIT |
 
 Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
 
@@ -115,6 +116,7 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 | soxr | `soxr` | `0.1.3` | `commit` |
 | ebur128 | `ebur128` | `1.2.6` | `commit` |
 | zstd | `zstd` | `1.6.0` | `commit` |
+| box2d | `box2d` | `3.2.0` | `commit` |
 
 ## Licenses
 

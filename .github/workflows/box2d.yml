@@ -1,0 +1,15 @@
+name: box2d
+on:
+  push:
+    branches: [trunk, "ci/box2d"]
+    paths: ["bindings/box2d/**", "tools/**", "build.jai", ".github/workflows/box2d.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/box2d/**", "tools/**", "build.jai", ".github/workflows/box2d.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: box2d}

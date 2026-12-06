@@ -41,6 +41,7 @@ BINDINGS :: Binding.[
     .{"soxr", "bindings/soxr", "soxr", .["hello", "realtime"], .[]},
     .{"ebur128", "bindings/ebur128", "ebur128", .["hello", "normalize"], .[]},
     .{"zstd", "bindings/zstd", "zstd", .["hello", "streaming", "dictionary"], .[]},
+    .{"box2d", "bindings/box2d", "box2d", .["hello", "queries"], .[]},
     // GPL, so it stays out of the combined test and demo: importing it would put those programs under the GPL too.
     .{"staffpad-timestretch", "ports/staffpad-timestretch", "", .["hello", "streaming"], .["stretch_wav"]},
 ];
