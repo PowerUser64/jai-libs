@@ -115,6 +115,14 @@ Channels: one or two, as upstream. Two go through mid and side, with spectral pe
 
 With `formant_sample_rate` above 0, set `t.shift_formants = true` to turn the formant shifter on.
 
+## A pitch-shift plugin
+
+[examples/plugin](examples/plugin/README.md) is a real-time pitch shifter, semitones and cents with formant preservation, as a CLAP, VST3, VST 2 and Audio Unit plugin, built on [libs/audio-plugin](../../libs/audio-plugin/README.md) from one Jai file. It's GPL like this port, so a build you distribute must come with its source. It reports a latency of 6649 samples at 44.1 and 48 kHz. Its tests compare it sample for sample with `Stretcher`, and CI validates it with clap-validator, pluginval, Steinberg's validator and auval, in this port's workflow.
+
+```sh
+jaic examples/plugin/build.jai -import_dir ../../libs
+```
+
 ## The algorithm
 
 A phase-locked vocoder. Each hop is windowed with a Hann window and transformed. Spectral peaks advance by the phase their frequency predicts, and the bins around each peak keep their phase relation to it, out to the lowest point between peaks. Factors that aren't whole numbers come from integer hops whose rounding errors accumulate. Pitch shifting resamples the input with a 6-point Lagrange interpolator, and stretches to compensate. Formant preservation weights the bins using a cepstral envelope.
@@ -227,4 +235,4 @@ What it means for a program that imports this module:
 - **Using it only in `#run`**, so that none of this code ends up in the binary, looks like merely running a GPL program as a tool. Ask a lawyer if you're relying on that for a closed-source product.
 - **Other licenses:** MIT, BSD, zlib and the like combine freely. Apache-2.0 needs GPLv3, which "or later" allows. Anything proprietary doesn't.
 
-This module stands alone: no other binding here depends on it, and it isn't part of `tests/integration/all_bindings.jai` or `tests/demo/demo.jai`, so those stay free of these terms.
+This module stands alone: no other binding here depends on it, and it isn't part of `tests/integration/all_bindings.jai` or `tests/demo/demo.jai`, so those stay free of these terms. The plugin in [examples/plugin](examples/plugin/README.md) imports it, and so is GPL too; it lives inside this folder for that reason, and nothing outside imports the plugin.
