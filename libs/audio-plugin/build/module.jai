@@ -6,8 +6,9 @@
 // #run build_plugin(.{source = "gain.jai", name = "Gain"});
 // ```
 //
-// run with `jaic build.jai -import_dir path/to/jai-libs/libs`. For CLAP it writes `<name>.clap`: a bundle folder
-// with Info.plist on macOS, and on Linux and Windows the shared library itself, renamed.
+// run with `jaic build.jai -import_dir path/to/jai-libs/libs`. It packages the library for each format the source
+// exports: for CLAP, `<name>.clap`; for VST2, `<name>.vst` on macOS, `<name>.so` on Linux and `<name>.dll` on
+// Windows. On macOS each is a bundle folder with an Info.plist; elsewhere it's the shared library itself, renamed.
 
 #import "Basic";
 #import "Compiler";
@@ -52,6 +53,12 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     o.import_path = imports;
     set_build_options(o, w);
 
+    // Each format's export file leaves <format>.format here while compiling: see note_exported_format.
+    for string.["CLAP", "VST2"] {
+        marker := tprint("%/%.format", intermediate, it);
+        if file_exists(marker) file_delete(marker);
+    }
+
     compiler_begin_intercept(w);
     add_build_file(join_path(here, b.source), w);
     failed := false;
@@ -70,19 +77,36 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     else                    library := tprint("%/%.so", intermediate, b.name);
     if !file_exists(library) { print("build_plugin: the compiler said it built %, but it isn't there\n", library); return false; }
 
-    clap := join_path(output_dir, tprint("%.clap", b.name));
-    #if OS == .MACOS {
-        bundle_id := ifx b.bundle_id then b.bundle_id else tprint("org.jai-libs.%", b.name);
-        if !write_bundle(clap, library, b.name, bundle_id, b.version) return false;
-    } else {
-        if file_exists(clap) file_delete(clap);
-        if !copy_file(library, clap) { print("build_plugin: couldn't copy % to %\n", library, clap); return false; }
+    wrote := 0;
+    if file_exists(tprint("%/CLAP.format", intermediate)) {
+        if !package(library, join_path(output_dir, tprint("%.clap", b.name)), b) return false;
+        wrote += 1;
     }
-    print("build_plugin: wrote %\n", clap);
+    if file_exists(tprint("%/VST2.format", intermediate)) {
+        #if OS == .WINDOWS    vst2 := tprint("%.dll", b.name);
+        else #if OS == .MACOS vst2 := tprint("%.vst", b.name);
+        else                  vst2 := tprint("%.so", b.name);
+        if !package(library, join_path(output_dir, vst2), b) return false;
+        wrote += 1;
+    }
+    if !wrote { print("build_plugin: % exports no format; does it call export_plugin?\n", b.source); return false; }
     return true;
 }
 
 #scope_file
+
+// Writes the library as `path`: a bundle on macOS, a renamed copy elsewhere.
+package :: (library: string, path: string, b: Plugin_Build) -> bool {
+    #if OS == .MACOS {
+        bundle_id := ifx b.bundle_id then b.bundle_id else tprint("org.jai-libs.%", b.name);
+        if !write_bundle(path, library, b.name, bundle_id, b.version) return false;
+    } else {
+        if file_exists(path) file_delete(path);
+        if !copy_file(library, path) { print("build_plugin: couldn't copy % to %\n", library, path); return false; }
+    }
+    print("build_plugin: wrote %\n", path);
+    return true;
+}
 
 join_path :: (a: string, b: string) -> string {
     if !a return b;
@@ -90,7 +114,7 @@ join_path :: (a: string, b: string) -> string {
     return tprint("%1/%2", a, b);
 }
 
-// A macOS bundle: name.clap/Contents/{Info.plist, PkgInfo, MacOS/name}.
+// A macOS bundle: name.clap or name.vst, /Contents/{Info.plist, PkgInfo, MacOS/name}.
 write_bundle :: (bundle: string, library: string, name: string, bundle_id: string, version: string) -> bool {
     if file_exists(bundle) delete_directory_tree(bundle);
     macos := tprint("%/Contents/MacOS", bundle);

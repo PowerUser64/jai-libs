@@ -13,3 +13,5 @@ __audio_plugin_clap_get_factory :: (id: *u8) -> *void #c_call { return __Audio_P
 
 // clap_entry is data, which #program_export can't export: see audio-plugin/exported_data.jai.
 __AUDIO_PLUGIN_CLAP_ENTRY :: #run __Audio_Plugin_Clap.clap_entry_asm("audio_plugin_clap_init", "audio_plugin_clap_deinit", "audio_plugin_clap_get_factory"); @Module_Asm
+
+#run __Audio_Plugin.note_exported_format("CLAP");
