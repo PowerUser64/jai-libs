@@ -3,7 +3,7 @@
 name: audio-plugin
 on:
   push:
-    branches: [trunk, "ci/audio-plugin", "ci/vst2-adapter", "ci/au", "ci/vst3-adapter", "ci/plugin-examples", "ci/plugin-gui", "ci/demo-staffpad"]
+    branches: [trunk, "ci/audio-plugin", "ci/vst2-adapter", "ci/au", "ci/vst3-adapter", "ci/plugin-examples", "ci/plugin-gui", "ci/demo-staffpad", "ci/demo-faust-llvm"]
     paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
   pull_request:
     paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
@@ -55,6 +55,7 @@ jobs:
         run: |
           jaic examples/gain/build.jai -import_dir ..
           jaic examples/faust_lowpass/build.jai -import_dir ..
+          jaic examples/faust_reverb/build.jai -import_dir ..
           jaic examples/synth/build.jai -import_dir ..
       # The test host registers each Audio Unit in its own process, and falls back to the installed copy if it can't.
       - name: Install the Audio Units
@@ -63,7 +64,7 @@ jobs:
           jaic tests/probe/build.jai -import_dir ..
           jaic tests/latency/build.jai -import_dir ..
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/synth/Synth.component tests/probe/Probe.component tests/latency/Delay.component ~/Library/Audio/Plug-Ins/Components/
+          cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/faust_reverb/Reverb.component examples/synth/Synth.component tests/probe/Probe.component tests/latency/Delay.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
       # On Linux the editor tests need an X server: Xvfb, which the Ubuntu runners have.
       - name: Run the tests, with the test host
@@ -72,6 +73,21 @@ jobs:
       - name: Run the tests, with the test host, under Xvfb
         if: runner.os == 'Linux'
         run: xvfb-run -a jacket test
+      # The Faust reverb's ahead-of-time archives against libfaust's own JIT and interpreter, sample for sample
+      # (tests/faust_aot_check). bindings/faust's archive is fetched as audio-plugin-faust-jit.yml does; the reverb
+      # plugin doesn't link it.
+      - name: Restore bindings/faust's archive
+        id: faust-cache
+        uses: actions/cache@v4
+        with:
+          path: bindings/faust/lib/${{ matrix.plat }}
+          key: faust-prebuilt-${{ matrix.plat }}-${{ hashFiles('bindings/faust/tools/prebuilts.sha256') }}
+      - name: Get bindings/faust's archive
+        if: steps.faust-cache.outputs.cache-hit != 'true'
+        working-directory: .
+        run: jaic build.jai -interp -- libs faust prebuilt-only
+      - name: Compare the Faust reverb with libfaust's JIT and interpreter
+        run: jaic tests/faust_aot_check/run.jai -interp
       # clap-validator has release builds for every platform here but linux-arm64, which builds the same commit.
       - name: Get clap-validator
         if: matrix.plat != 'linux-arm64'
@@ -102,6 +118,7 @@ jobs:
       - name: Validate the Faust lowpass and the synth with clap-validator
         run: |
           ./.build/clap-validator/clap-validator validate examples/faust_lowpass/Lowpass.clap
+          ./.build/clap-validator/clap-validator validate examples/faust_reverb/Reverb.clap
           ./.build/clap-validator/clap-validator validate examples/synth/Synth.clap
       - name: Validate Delay.clap, which reports latency, with clap-validator
         run: ./.build/clap-validator/clap-validator validate tests/latency/Delay.clap
@@ -121,13 +138,14 @@ jobs:
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
         run: jaic tools/fetch_pluginval.jai -interp
       - name: Validate the VST 2 builds, and the Audio Units on macOS, with pluginval
+        env: {PLUGINVAL_SKIP_GUI: "${{ matrix.plat == 'macos-x64' && '1' || '' }}"}   # see tools/run_pluginval.jai
         if: matrix.plat != 'linux-arm64'
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp
       # The components are installed where the system looks, and the registrar restarted so it finds them at once.
       - name: Validate the Audio Units with auval
         if: runner.os == 'macOS'
         run: |
-          cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/synth/Synth.component tests/probe/Probe.component ~/Library/Audio/Plug-Ins/Components/
+          cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/faust_reverb/Reverb.component examples/synth/Synth.component tests/probe/Probe.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
           auval -a | grep -i jail || true
           auval -v aufx zamn Jail | tee auval-gain.txt
@@ -136,6 +154,8 @@ jobs:
           grep -q "AU VALIDATION SUCCEEDED" auval-probe.txt
           auval -v aufx lb9c Jail | tee auval-lowpass.txt
           grep -q "AU VALIDATION SUCCEEDED" auval-lowpass.txt
+          auval -v aufx u83d Jail | tee auval-reverb.txt
+          grep -q "AU VALIDATION SUCCEEDED" auval-reverb.txt
           auval -v aumu 665f Jail | tee auval-synth.txt
           grep -q "AU VALIDATION SUCCEEDED" auval-synth.txt
           cp -R tests/latency/Delay.component ~/Library/Audio/Plug-Ins/Components/
@@ -164,6 +184,7 @@ jobs:
           cp .build/pluginval-src/build/pluginval_artefacts/Release/pluginval .build/pluginval/pluginval
           printf '%s' .build/pluginval/pluginval > .build/pluginval/path.txt
       - name: Validate the VST3 builds with pluginval
+        env: {PLUGINVAL_SKIP_GUI: "${{ matrix.plat == 'macos-x64' && '1' || '' }}"}   # see tools/run_pluginval.jai
         if: ${{ !cancelled() }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp -- vst3
       - name: Restore Steinberg's validator

@@ -624,7 +624,9 @@ processor_methods :: () -> Vst3_Methods(Vst3.IAudioProcessorVtbl, Vst3.IAudioPro
         return Vst3.kResultOk;
     };
     m.process = plugin_process;
-    m.getTailSamples = (this: *Vst3.IAudioProcessor) -> u32 #c_call { return Vst3.kNoTail; };
+    m.getTailSamples = (this: *Vst3.IAudioProcessor) -> u32 #c_call {
+        return tail_samples(class.info, owner_of(this, Vst3_Plugin, "processor").sample_rate);   // kNoTail is 0, kInfiniteTail all ones
+    };
     return m;
 }
 

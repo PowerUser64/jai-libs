@@ -2,9 +2,9 @@ name: ffmpeg
 on:
   push:
     branches: [trunk]
-    paths: ["bindings/ffmpeg/**", "tools/**", "build.jai", ".github/workflows/ffmpeg.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/ffmpeg/**", "tools/**", ".github/workflows/ffmpeg.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/ffmpeg/**", "tools/**", "build.jai", ".github/workflows/ffmpeg.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/ffmpeg/**", "tools/**", ".github/workflows/ffmpeg.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

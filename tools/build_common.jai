@@ -3,6 +3,7 @@
 //
 // Covers: naming the host platform, running tools with logging, downloading and verifying pinned source
 // archives, and compiling plus archiving C sources with the host's compiler.
+#import "Extensions/Environment";
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -195,6 +196,8 @@ compile_c :: (sources: [] string, out_dir: string, flags: [] string) -> [] strin
         } else {
             obj := tprint("%/%.o", out_dir, base);
             cc := "cc";
+            // CI's publish workflow sets JAI_LIBS_CCACHE=1 to reuse objects from its last run (see publish-prebuilts.yml).
+            if environment_variable("JAI_LIBS_CCACHE") == "1" array_add(*args, "ccache");
             #if OS == .MACOS  array_add(*args, cc, "-mmacosx-version-min=11.0"); else array_add(*args, cc);
             array_add(*args, "-c", "-O3", "-fPIC", "-o", obj);
             array_add(*args, ..flags);

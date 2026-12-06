@@ -2,9 +2,9 @@ name: box2d
 on:
   push:
     branches: [trunk, "ci/box2d", "ci/box2d-soxr"]
-    paths: ["bindings/box2d/**", "tools/**", "build.jai", ".github/workflows/box2d.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/box2d/**", "tools/**", ".github/workflows/box2d.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/box2d/**", "tools/**", "build.jai", ".github/workflows/box2d.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/box2d/**", "tools/**", ".github/workflows/box2d.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
