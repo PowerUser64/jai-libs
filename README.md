@@ -33,6 +33,7 @@ Libraries, in [libs/](libs/), written in Jai from the start:
 | Library | Use it for | License |
 |---|---|---|
 | [audio-plugin](libs/audio-plugin/README.md) | Writing audio plugins as one Jai struct: CLAP, VST3, VST 2 and Audio Unit v2 (macOS) from one source, with editors drawn in pure Jai and a Jai test host. Not yet tested in a DAW | MIT |
+| [testkit](libs/testkit/README.md) | Shared test helpers: tolerance and golden-file checks, standard skips, signal measurements, timing | MIT |
 
 Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
 
