@@ -25,3 +25,6 @@ target/
 # Demo output
 /tests/demo/out/
 *.db
+
+# testkit golden-check output from a failing test
+*.actual
