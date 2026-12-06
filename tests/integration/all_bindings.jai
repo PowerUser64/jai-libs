@@ -22,6 +22,7 @@ Tree_Sitter :: #import "tree-sitter";
 Sodium :: #import "sodium";
 Tags   :: #import "taglib";
 TagC   :: #import "taglib/c";
+Git2   :: #import "git2";
 Print  :: #import "chromaprint";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../../bindings/ffmpeg/examples/sample.jai";
@@ -339,6 +340,15 @@ test_taglib :: () {
     check(Tags.audio_properties(again).length_ms == 500, "taglib: half a second of audio");
 }
 
+// git2: object IDs that git itself gives, with no repository and no network.
+test_git2 :: () {
+    hello, error := Git2.hash_object("hello\n");
+    check(error.code == .OK && Git2.to_hex(hello) == "ce013625030ba8dba906f756967f9e9ca394464a", "git2: hash-object of hello");
+    tree, e2 := Git2.hash_object("", .TREE);
+    check(e2.code == .OK && Git2.to_hex(tree) == "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "git2: the empty tree");
+    #if OS == .LINUX check(Git2.git2_https_backend() == "mbedtls", "git2: HTTPS through its own mbedTLS");
+}
+
 main :: () {
     test_blake3();
     test_sqlite();
@@ -356,6 +366,7 @@ main :: () {
     test_tree_sitter();
     test_sodium();
     test_taglib();
+    test_git2();
     if failures { print("% FAILED\n", failures); exit(1); }
     print("all bindings passed in one program\n");
 }

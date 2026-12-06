@@ -1,0 +1,214 @@
+# git2 for Jai
+
+Git as a library, through [libgit2](https://libgit2.org) 1.9.7: create, open and clone repositories, read and write commits, trees, blobs and tags, walk history, manage branches and references, stage files, see their status, diff them, check out, and fetch and push over the local file system, `file://` URLs and HTTPS. libgit2 is linked statically, with its own zlib, HTTP parser, regular expressions, diff engine and SHA-1, and with mbedTLS on Linux; there's no shared library to ship and no system Git, OpenSSL or zlib involved.
+
+## Quick start
+
+```jai
+#import "Basic";
+#import "git2";
+
+main :: () {
+    repo, error := init_repository("notes", .{initial_branch = "main"});
+    defer close(*repo);
+    if error.code != .OK { print("%\n", error_text(error)); exit(1); }
+
+    // A file, a folder listing it, and a commit of that folder.
+    blob:, error = write_blob(repo, "hello\n");
+    builder: Git_Tree_Builder;
+    builder, error = make_tree_builder(repo);
+    defer close(*builder);
+    insert(*builder, "hello.txt", blob, .BLOB);
+    tree:, error = write_tree(*builder);
+
+    me := Git_Signature.{name = "Ada Lovelace", email = "ada@example.com", time = 1700000000};
+    commit:, error = create_commit(repo, "HEAD", me, me, "Say hello\n", tree);
+    print("%\n", to_hex(commit));   // 3daf9bcc44f860b288e656802d219596b2324c1f, as `git commit-tree` gives
+}
+```
+
+Cloning over HTTPS, with progress and, for private repositories, a token:
+
+```jai
+options: Git_Clone_Options;
+on_progress(*options.callbacks, null, (user: *void, p: Git_Transfer_Progress) -> bool {
+    print("\r% of % objects", p.received_objects, p.total_objects);
+    return true;   // false cancels
+});
+token := "...";
+on_credentials(*options.callbacks, *token, (token: *string, request: Git_Credential_Request) -> Git_Credential {
+    if request.attempt > 1 return .{};  // refused once: give up
+    return user_pass_credential("x-access-token", token.*);
+});
+repo, error := clone("https://github.com/libgit2/TestGitRepository", "TestGitRepository", options);
+defer close(*repo);
+```
+
+Run the examples and tests from here:
+
+```sh
+jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin
+jacket test
+```
+
+| Example | What it does |
+|---|---|
+| [hello](examples/hello.jai) | Makes a repository in a temporary folder, commits a file, reads the commit back |
+| [history](examples/history.jai) | Commits through the working tree and index, then shows what `git log`, `git status` and `git diff` would |
+| [sync](examples/sync.jai) | Clones over a `file://` URL, fetches new work, pushes to a bare repository |
+| [clone_https](examples/clone_https.jai) | Needs the network: clones a public repository over HTTPS, checks known commit IDs, and checks that a self-signed and an expired certificate are refused |
+
+## Getting it into a project
+
+1. Copy this folder, `bindings/git2/`, into `modules/` beside your program. It needs nothing else.
+2. Or point at it: `jaic main.jai -import_dir path/to/jai-libs/bindings`.
+3. Or with Jacket: `jacket dep add <this repository> --name git2 --module bindings/git2`, then `jacket run`.
+
+`for` over a tree's entries, history, references, branches, the index or a diff needs a plain `#import "git2"`, or a `using` of a named import.
+
+## What you need
+
+Jacket and the platform's linker, which Jacket uses for every program: Xcode Command Line Tools on macOS, MSVC Build Tools on Windows, and `cc`/`ld` on Linux. Nothing else at build time: no CMake, no libgit2, OpenSSL, zlib or PCRE package. At run time, only what the system has anyway:
+
+- **Linux:** libc and libpthread. **The one thing read from the system is its list of trusted certificate authorities,** for HTTPS. mbedTLS, inside the archive, doesn't know where a distribution keeps them, so on first use the binding looks, in order, for the file named by `SSL_CERT_FILE`, then `/etc/ssl/certs/ca-certificates.crt` (Debian, Ubuntu, Arch), `/etc/pki/tls/certs/ca-bundle.crt` (Fedora, RHEL), `/etc/ssl/ca-bundle.pem` (openSUSE), `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem` and `/etc/ssl/cert.pem` (Alpine), and failing those the folder named by `SSL_CERT_DIR`, then `/etc/ssl/certs`. `git2_certificate_location()` says what it found; `git2_set_certificate_locations(file, folder)` points it elsewhere. With none found, every HTTPS connection fails its certificate check; nothing falls back to trusting the server.
+- **macOS:** the Security and CoreFoundation frameworks and libiconv, which are always there. HTTPS goes through SecureTransport, which checks certificates against the system's keychains.
+- **Windows:** WinHTTP, Winsock, secur32, crypt32, rpcrt4, ole32 and advapi32, which are always there. HTTPS goes through WinHTTP, which checks certificates against the Windows certificate store. The archive is built against the `/MD` CRT, like every C runtime Jacket links.
+
+libgit2 reads Git configuration as `git` does (the repository's `.git/config`, `~/.gitconfig`, `~/.config/git/config`, `/etc/gitconfig`) for settings such as `init.defaultBranch` and `core.autocrlf`. `git2_set_config_search_path(level, folder)` moves or empties those.
+
+## API
+
+Everything from `#import "git2"`. The doc comments in [module.jai](module.jai) have the details, and `jacket doc` renders them.
+
+| | |
+|---|---|
+| `open_repository(path, search_parents = false)`, `init_repository(path, .{bare, initial_branch, origin_url})`, `close(*repo)` | Open or create. `close` is safe twice, and on a zero or failed value, for every handle here |
+| `workdir(repo)`, `git_dir(repo)`, `is_bare`, `is_head_unborn`, `head_id`, `head_branch`, `set_head`, `set_head_detached` | The repository and its HEAD |
+| `Git_Oid`, `to_hex(id)`, `to_hex(id, 7)`, `parse_oid(hex)`, `is_zero`, `==` | Object IDs |
+| `hash_object(data, .BLOB)` | The ID data would have, as `git hash-object` gives |
+| `lookup_commit`, `lookup_tree`, `lookup_blob`, `lookup_tag`, `read_object` | Read objects |
+| `message`, `summary`, `author`, `committer`, `tree_id`, `parent_count`, `parent_id`, `object_id` | A commit's fields. Text is borrowed from the commit until it's closed |
+| `for entry: entries(tree)`, `entry_count`, `find_entry(tree, name)`, `entry_by_path(tree, "src/main.c")` | A tree's entries: `name`, `id`, `type`, `mode` |
+| `content(blob)`, `is_binary(blob)` | A file's bytes, borrowed from the blob |
+| `name(tag)`, `message(tag)`, `target(tag)`, `tagger(tag)` | An annotated tag |
+| `write_blob`, `write_object`, `make_tree_builder`, `insert`, `remove_entry`, `write_tree(*builder)` | Write objects |
+| `create_commit(repo, update_ref, author, committer, message, tree, parents)`, `signature_now(name, email)` | Commits, with signatures as values: `Git_Signature.{name, email, time, offset_minutes}` |
+| `create_tag`, `create_lightweight_tag` | Tags |
+| `reference_id(repo, "refs/heads/main")`, `resolve_revision(repo, "main~2")`, `create_reference`, `delete_reference`, `for ref: references(repo, "refs/tags/*")` | References |
+| `create_branch`, `delete_branch`, `for b: branches(repo, .LOCAL)` | Branches: `name`, `reference`, `target`, `is_head` |
+| `merge_base(repo, a, b)`, `is_descendant(repo, commit, ancestor)` | History questions |
+| `open_revwalk(repo, .TOPOLOGICAL \| .TIME)`, `push`, `push_head`, `hide`, `for id: commits(*walk)` | `git log` |
+| `open_index(repo)`, `add_path`, `add_all`, `add_data`, `remove_path`, `read_tree`, `write(*index)`, `write_tree(*index)`, `for e: entries(index)` | The staging area |
+| `status(repo, .{include_untracked, find_renames})`, `free_status(*list)`, `file_status(repo, path)` | `git status`, with `Git_Status` flags such as `.WT_MODIFIED` and `.INDEX_NEW` |
+| `diff_trees`, `diff_tree_to_workdir`, `diff_index_to_workdir`, `diff_tree_to_index`, `for d: deltas(diff)`, `patch_text(diff)`, `diff_stats(diff)` | `git diff`, file by file or as patch text |
+| `checkout_head`, `checkout_tree(repo, id, .{strategy = .FORCE})`, `checkout_branch(repo, "topic")` | Update the working tree |
+| `clone(url, path, .{bare, branch, depth, callbacks})`, `create_remote`, `lookup_remote`, `fetch(*remote)`, `push(*remote, refspecs)` | Remotes over paths, `file://` and HTTPS |
+| `on_progress(*callbacks, user, proc)`, `on_credentials(*callbacks, user, proc)`, `user_pass_credential(user, password)` | Callbacks for clone, fetch and push |
+| `make_pack_builder`, `insert_history`, `insert_commit`, `insert_object`, `write_pack(*pb, folder)` | Pack files |
+| `git2_version()`, `git2_https_backend()`, `git2_certificate_location()`, `git2_set_certificate_locations`, `git2_set_config_search_path`, `git2_set_timeouts` | The library |
+
+Things worth knowing:
+
+- **Setup** is automatic: the first call sets libgit2 up, once, safely from any thread. It's never torn down; its memory goes when the process ends.
+- **Errors** are a `Git_Error` returned last: `code` to branch on (`.OK`, `.NOT_FOUND`, `.EXISTS`, `.UNBORN_BRANCH`, `.CONFLICT`, `.NON_FAST_FORWARD`, `.AUTH`, `.CERTIFICATE`, `.MISMATCH`, ...: libgit2's own codes), `error_class` for which part of libgit2 reported it (`.REPOSITORY`, `.ODB`, `.NET`, `.SSL`, ...), and `message`, in temporary storage, naming the procedure and giving libgit2's reason. `error_text(error)` makes one line of it. A zero or closed handle gives `.INVALID`. Errors never need freeing.
+- **Memory.** libgit2 allocates its handles and objects with `malloc`, and `close` frees them. Text and data from an object (a commit's message, a blob's content, a tree entry's name, a diff's paths) are borrowed from it until it's closed. `to_hex`, error messages and a few small strings that say so are in temporary storage. What's returned for keeping (`patch_text`, `read_object`, `status`) comes from `context.allocator`, and the caller frees it: `free`, `array_free`, `free_status`.
+- **Iterators** say how long `it` lasts: a tree's entries and a diff's deltas as long as the tree or diff, references and branches for one turn of the loop. A loop that can fail (references, branches, history) stops early and leaves the error where it says: `walk.error`, or an `error` pointer passed in.
+- **Callbacks** run on the calling thread, during the call, in the caller's context, so `tprint` and `context.allocator` work in them as anywhere. Typed user data: `on_progress(*options.callbacks, *my_state, (state: *My_State, p: Git_Transfer_Progress) -> bool { ... })`.
+- **Credentials.** With no credentials callback, a server asking for a login makes the call fail. The callback is asked again with `attempt` one higher when the server refuses an answer, so give up after a try: return `.{}`. Over HTTPS most hosts take an access token as the password. On Windows, `.DEFAULT` answers with the user's own Windows login, for NTLM and Negotiate.
+- **Certificates** are always checked; there's no way here to accept a bad one. A refusal is `.CERTIFICATE`.
+- **Paths** are UTF-8 everywhere, with `/` or, on Windows, `\`. libgit2 converts them to UTF-16 on Windows. Paths inside a repository (`add_path`, `file_status`, tree paths) are relative to its top, with `/`.
+- **Pushing to a repository on this computer** (a path or `file://` URL) writes into it directly. On Windows, close any handle this process has open on that repository first: the push may need to replace a pack file the open handle holds, which Windows refuses, and libgit2 then gives no reason. (Seen in CI on Windows; the cause is inferred from where libgit2 failed.)
+- **Threads.** A repository and anything from it belong to one thread at a time. Open the repository once per thread to use it from several.
+- **Logging.** libgit2 prints nothing; neither does this module.
+
+### Not included
+
+- **SSH** isn't built in, and an `ssh://` or `git@host:path` URL fails with libgit2's "unsupported URL protocol". The credential types already list the SSH kinds, and `Git_Credential_Kind` has room for an SSH key, so it can be added without changing what's here.
+- **The SHA-256 object format.** libgit2 has it only as an experimental build option, which changes its API. This build is SHA-1 only, with collision detection (SHA-1DC), as `git` uses. libgit2's own SHA-256 code is compiled in for hashing, but no repository can use it.
+- **NTLM and Negotiate on Linux and macOS** (libgit2's `ntlmclient` and GSSAPI). WinHTTP does both on Windows.
+- Merging, rebasing, cherry-picking, stashing, blame, submodules, worktrees, notes and the configuration API have no Jai wrapper yet. They're in the raw API below.
+
+### The raw C API
+
+Everything libgit2 declares in `git2.h`, under its C names, is in the module `git2/c`. It's private to this module, so plain imports stay clean. To reach it, import it under a name you choose. It's the same module, so `repo.handle` passes straight to it:
+
+```jai
+C :: #import "git2/c";
+count := C.git_repository_is_shallow(repo.handle);
+```
+
+`git_libgit2_opts`, which is variadic, isn't usable from Jai on every platform (Apple's arm64 passes variadic arguments differently), so [tools/git2_jai.c](tools/git2_jai.c), compiled into the archive, wraps the options this module uses with fixed arguments: `C.git2_jai_set_ssl_cert_locations` and the like.
+
+### Compile time
+
+There's no shared build of the archive, so libgit2 can't be called from `#run`. `,no_dll` keeps `#run` from silently loading a system libgit2 instead.
+
+## Platforms
+
+| Platform | TLS | Status |
+|---|---|---|
+| linux-x64 | mbedTLS 3.6.8, in the archive | Ran: all tests and examples, locally on Jacket 0.44.0 and on the current checkout, and in CI on Ubuntu 22.04; HTTPS clone and certificate refusals locally and in CI. Linked and run in one program with every other binding in this repository |
+| linux-arm64 | mbedTLS 3.6.8, in the archive | Ran: all tests and examples in CI on Ubuntu 22.04 arm64, and locally under qemu (with the HTTPS example too); HTTPS in CI |
+| macos-arm64, macos-x64 | SecureTransport (system) | Ran: all tests and examples in CI on macOS 15 (arm64 and Intel); HTTPS in CI |
+| windows-x64 | WinHTTP (system) | Ran: all tests and examples in CI on Windows Server 2025; HTTPS in CI |
+
+## How it was checked
+
+No test uses the network. Repositories are made in each test's temporary folder, with the user's Git configuration shut out, and every ID is checked against SHA-1 computed in the test itself ([tests/support/module.jai](tests/support/module.jai), checked against FIPS 180-4's vectors), over the object's bytes written out by hand.
+
+- **Objects:** blob IDs against `git hash-object` (`hello\n` is `ce013625...`, the empty tree `4b825dc6...`, the empty blob `e69de29b...`); commits with fixed authors, committers, times and time zones (+0000 and -0500), with and without parents; trees with files, executables and folders in Git's order; annotated and lightweight tags; binary blobs.
+- **History:** merge bases and ancestry in a history with a branch and a merge, and a revision walk's order, reversed and with commits hidden.
+- **References and branches:** creating, forcing, listing, deleting, refusing to delete the current branch, revision expressions (`main~1`, short IDs), detached HEAD.
+- **Index and status:** `add_all` writes the tree Git would; modified, deleted, new and staged files show as `git status` would; staging data with no file behind it.
+- **Diffs:** the patch text for a known change, compared character for character with what `git diff` printed for the same commits (abbreviated IDs computed in the test), plus deltas, stats, path limits, untracked files, staged changes and rename detection.
+- **Checkout:** a safe checkout refusing to overwrite an edit, forced checkouts, one path, switching branches, a dry run.
+- **Remotes:** cloning over `file://` and plain paths (bare, one branch), the progress callback's exact object counts, fetching new commits, pruning, pushing (including a refused non-fast-forward push, a forced one and a deletion), and a clone cancelled from its progress callback.
+- **Packs:** a whole history and part of one packed, the pack's header read, then the objects read back by another repository from it.
+- **Damage:** an object file whose content hashes to another ID is refused with `.MISMATCH`, and one that isn't zlib data with libgit2's "failed to inflate".
+- **Errors and handles:** opening a folder that isn't a repository (`.NOT_FOUND`, class `.REPOSITORY`), every handle type's zero value and second `close`, libgit2's feature flags (HTTPS and threads on, SSH and SHA-256 off).
+
+[examples/clone_https.jai](examples/clone_https.jai) is the HTTPS check, run by this binding's workflow on all five platforms: it clones https://github.com/libgit2/TestGitRepository and checks two commit IDs that `git ls-remote` reports, then checks that https://self-signed.badssl.com and https://expired.badssl.com are refused with `.CERTIFICATE`.
+
+## Maintainers
+
+`tools/build_libs.jai` replaces libgit2's CMake. It downloads libgit2's release (and on Linux mbedTLS's) with pinned SHA-256s, writes the `git2_features.h` and PCRE2 `config.h` that CMake would generate for each platform, with the answers CMake's checks give there, and compiles the sources CMake's lists name, eight at a time (`jobs=N` to change it). It does nothing if the archive exists, unless given `-- force`.
+
+| Platform | Needs | Then |
+|---|---|---|
+| Linux | `cc`, `ar`, `ld`, `objcopy`, `nm`, `readelf` | `ld -r` merges everything into one object, and `objcopy --keep-global-symbols` leaves only names starting `git_`, `giterr_` and `git2_jai_` global, so the bundled zlib, mbedTLS, PCRE2, llhttp and xdiff can't clash with other copies (Jacket's own HTTP module links mbedTLS). The script checks that, that nothing asks for an executable stack, and that no `__isoc23_*` symbols are needed |
+| macOS | Xcode Command Line Tools | `ld -r -exported_symbols_list` does the same |
+| Windows | A Visual Studio prompt (`cl`, `lib`) | `/MD`; plain objects in a `.lib`. zlib is compiled with `Z_PREFIX`, so its names start `z_`; PCRE2's start `pcre2_`, llhttp's `llhttp_`, xdiff's `xdl_` |
+
+The committed archives are built by the `publish-prebuilts` workflow, Linux on Ubuntu 22.04 and its arm64 counterpart, which sets the glibc floor. They're 4.0 MB (linux-x64), 4.2 MB (linux-arm64), 2.0 MB (macos-arm64), 2.3 MB (macos-x64) and 6.3 MB (windows-x64). To cross-build for linux-arm64 locally, see the top of `tools/build_libs.jai`.
+
+```sh
+jaic tools/build_libs.jai -interp -- force     # the archive
+jaic tools/generate.jai -interp                # c/module.jai, from vendor/include/git2.h
+```
+
+## License
+
+libgit2 is under the **GNU General Public License, version 2, with a linking exception** ([vendor/licenses/libgit2-COPYING](vendor/licenses/libgit2-COPYING)). The exception says:
+
+> In addition to the permissions in the GNU General Public License, the authors give you unlimited permission to link the compiled version of this library into combinations with other programs, and to distribute those combinations without any restriction coming from the use of this file. (The General Public License restrictions do apply in other respects; for example, they cover modification of the file, and distribution when not linked into a combined executable.)
+
+So a program that links this binding, closed-source or under any license, can be distributed without the GPL applying to it on libgit2's account. The GPL does still cover libgit2 itself: changes to libgit2's files, or distributing libgit2 other than linked into a program (as this repository's archive files), come under its terms.
+
+What's in the archive, as libgit2's COPYING and each component's own files state:
+
+| Part | License |
+|---|---|
+| libgit2 1.9.7 | GPL-2.0 with the linking exception above |
+| xdiff (`deps/xdiff`), from LibXDiff by way of Git | Its files' headers say LGPL-2.1 or later. libgit2 ships it as part of the library, under the terms above; its COPYING lists no separate notice for it |
+| zlib (`deps/zlib`) | zlib License |
+| llhttp (`deps/llhttp`) | MIT |
+| PCRE2 (`deps/pcre2`) | PCRE2's BSD licence (the JIT isn't built) |
+| SHA-1 collision detection (`src/util/hash/sha1dc`) | MIT |
+| SHA-224/256 from RFC 6234 (`src/util/hash/rfc6234`) | The IETF Trust's BSD-style terms, in COPYING |
+| wildmatch, `git_fs_path_basename_r` (from Android), xoroshiro256**, sheredom's utf8.h | BSD; BSD; public domain; public domain (the Unlicense), as COPYING lists them |
+| mbedTLS 3.6.8, Linux only | Apache-2.0 or GPL-2.0-or-later, at your option ([vendor/licenses/mbedtls-LICENSE](vendor/licenses/mbedtls-LICENSE)). Apache-2.0 asks that programs carry its notice |
+| This binding's Jai code and `tools/git2_jai.c` | MIT, as the repository |
+
+Not in the archive, though their notices are in COPYING: ntlmclient (and the portions of Team Explorer Everywhere, LLVM, Unicode and RFC 1320 it uses), the WinHTTP definitions for MinGW, the OpenSSL headers, and the Clar test framework.
+
+A program you distribute should carry these notices: libgit2's COPYING covers most of them, and mbedTLS's LICENSE the rest on Linux.

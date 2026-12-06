@@ -1,0 +1,72 @@
+name: git2
+on:
+  push:
+    branches: [trunk, "ci/git2"]
+    paths: ["bindings/git2/**", "tools/**", "build.jai", ".github/workflows/git2.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/git2/**", "tools/**", "build.jai", ".github/workflows/git2.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: git2}
+
+  # The tests can't use the network, so HTTPS is proven here instead: on each platform, examples/clone_https.jai clones
+  # a public repository over HTTPS through that platform's TLS (mbedTLS, SecureTransport, WinHTTP), checks known
+  # commit IDs, and checks that servers with a self-signed and an expired certificate are refused. It runs when the
+  # binding job runs every platform, by the same rule as _binding.yml's plan job.
+  https-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      all: ${{ steps.choose.outputs.all }}
+    steps:
+      - id: choose
+        env:
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
+            echo "all=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "all=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping the HTTPS check: a branch push runs Linux only. Put [all platforms] in the commit message."
+          fi
+
+  https:
+    needs: [https-plan, binding]
+    if: needs.https-plan.outputs.all == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04,     plat: linux-x64,   shell: bash}
+          - {os: ubuntu-22.04-arm, plat: linux-arm64, shell: bash}
+          - {os: macos-15,         plat: macos-arm64, shell: bash}
+          - {os: macos-15-intel,   plat: macos-x64,   shell: bash}
+          - {os: windows-2025,     plat: windows-x64, shell: pwsh}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      # The same key as _binding.yml's, so an archive the binding job built is reused.
+      - name: Restore a built archive
+        uses: actions/cache/restore@v4
+        with:
+          path: bindings/git2/lib/${{ matrix.plat }}
+          key: git2-${{ matrix.os }}-${{ hashFiles('bindings/git2/tools/**', format('bindings/git2/lib/{0}/**', matrix.plat), 'tools/**', 'tools/build_common.jai') }}
+      - uses: ./.github/actions/setup
+      - name: Provide the archive
+        run: jaic build.jai -interp -- libs git2
+      - name: Build the HTTPS example
+        working-directory: bindings/git2
+        run: jaic examples/clone_https.jai -import_dir .. -exe examples/clone_https.exe
+      - name: Clone over HTTPS and refuse bad certificates
+        working-directory: bindings/git2
+        run: ./examples/clone_https.exe

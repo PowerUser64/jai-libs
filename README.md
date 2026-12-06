@@ -21,6 +21,7 @@ Bindings, in [bindings/](bindings/):
 | [tree-sitter](bindings/tree-sitter/README.md) | tree-sitter 0.27.2, with JSON, C, Python and Bash grammars | Incremental parsing, syntax trees and queries | In the repo | MIT |
 | [sodium](bindings/sodium/README.md) | libsodium 1.0.22 | Encryption, signatures, key exchange, password hashing | In the repo | ISC |
 | [taglib](bindings/taglib/README.md) | TagLib 2.3.2 | Reading and writing audio metadata, pictures and properties | In the repo | MPL-1.1 (or LGPL-2.1) |
+| [git2](bindings/git2/README.md) | libgit2 1.9.7 | Git repositories: history, commits, diffs, clone, fetch and push over HTTPS | In the repo | GPL-2.0 with a linking exception; bundled mbedTLS on Linux Apache-2.0 |
 
 Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
 
@@ -123,6 +124,7 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 | tree-sitter | `tree-sitter` | `0.27.2` | `commit` |
 | sodium | `sodium` | `1.0.22` | `commit` |
 | taglib | `taglib` | `2.3.2` | `commit` |
+| git2 | `git2` | `1.9.7` | `commit` |
 
 ## Licenses
 
