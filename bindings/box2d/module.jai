@@ -269,7 +269,7 @@ box2d_has_avx2 :: () -> bool {
 } @UseResult
 
 // Sends Box2D's warnings to `context.logger` as `.WARNING`, from now on and process-wide, instead of to stdout, where
-// they go by default. Box2D warns, for example, when a step is asked of a world in the middle of a step.
+// they go by default. Box2D warns, for example, when the raw API gives it a NaN or a negative friction.
 use_context_logger :: () {
     log_target = context.logger;
     log_target_data = context.logger_data;
