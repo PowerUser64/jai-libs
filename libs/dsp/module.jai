@@ -20,3 +20,4 @@ DSP_VERSION :: "0.1.0";
 dsp_version :: () -> string { return DSP_VERSION; } @UseResult
 
 #load "filter_design.jai"; // Loads filter.jai and smooth.jai too
+#load "synth.jai";      // oscillators, noise, delay lines, followers, sample formats, decibels, denormals
