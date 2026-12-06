@@ -1,0 +1,7 @@
+[project]
+entry = "examples/hello.jai"
+import-path = [".."]
+
+[test]
+# Not ".": with it, jacket test skips the orm module nested inside.
+paths = ["../sqlite", "../sqlite/orm"]

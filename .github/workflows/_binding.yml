@@ -1,5 +1,5 @@
-# Tests one binding on every platform through build.jai, as a user would. Each <lib>.yml calls this with its folder
-# name. A platform whose archive isn't committed or published gets one built here, kept in the cache.
+# Tests one binding on every platform through build.jai, as a user would. Each <lib>.yml calls this with its name,
+# the folder under bindings/. A platform whose archive isn't committed or published gets one built here, kept in the cache.
 #
 # Windows steps use pwsh: under bash, `link` is Git's /usr/bin/link.exe, which comes before MSVC's on PATH.
 name: binding
@@ -27,7 +27,7 @@ jobs:
       run:
         shell: ${{ matrix.shell }}
     env:
-      ARCHIVES: ${{ inputs.lib }}/${{ inputs.lib }}/lib/${{ matrix.plat }}
+      ARCHIVES: bindings/${{ inputs.lib }}/lib/${{ matrix.plat }}
     steps:
       - uses: actions/checkout@v4
       - name: Restore a built archive
@@ -36,7 +36,7 @@ jobs:
         with:
           path: ${{ env.ARCHIVES }}
           # Covers the committed archive and the checksums too, so publishing can never leave an older archive in use.
-          key: ${{ inputs.lib }}-${{ matrix.os }}-${{ hashFiles(format('{0}/tools/**', inputs.lib), format('{0}/{0}/lib/{1}/**', inputs.lib, matrix.plat), 'tools/**', inputs.depends_on) }}
+          key: ${{ inputs.lib }}-${{ matrix.os }}-${{ hashFiles(format('bindings/{0}/tools/**', inputs.lib), format('bindings/{0}/lib/{1}/**', inputs.lib, matrix.plat), 'tools/**', inputs.depends_on) }}
       - uses: ./.github/actions/setup
         with:
           ffmpeg-tools: ${{ inputs.lib == 'ffmpeg' && steps.cache.outputs.cache-hit != 'true' }}

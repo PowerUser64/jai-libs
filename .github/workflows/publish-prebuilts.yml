@@ -7,7 +7,7 @@ name: publish-prebuilts
 on:
   workflow_dispatch:
     inputs:
-      lib: {description: Binding folder, type: string, required: true}
+      lib: {description: Binding name, the folder under bindings/, type: string, required: true}
       version: {description: "Library version; the release tag is <lib>-<version>", type: string, required: true}
       mode:
         description: commit stores archives in the repo, release uploads them
@@ -41,12 +41,12 @@ jobs:
         with:
           ffmpeg-tools: ${{ inputs.lib == 'ffmpeg' }}
       - name: Build the archive
-        working-directory: ${{ inputs.lib }}
+        working-directory: bindings/${{ inputs.lib }}
         run: jaic tools/build_libs.jai -interp -- force
       - name: Show which glibc symbols the archive needs
         if: runner.os == 'Linux'
         run: |
-          nm -u "${{ inputs.lib }}/${{ inputs.lib }}/lib/${{ matrix.plat }}"/*.a | grep -E '__isoc2|__isoc99|@GLIBC' | sort -u | head -40 || true
+          nm -u "bindings/${{ inputs.lib }}/lib/${{ matrix.plat }}"/*.a | grep -E '__isoc2|__isoc99|@GLIBC' | sort -u | head -40 || true
           ldd --version | head -1
       - name: Run the examples against it
         run: jaic build.jai -interp -- examples ${{ inputs.lib }}
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.lib }}-${{ matrix.plat }}
-          path: ${{ inputs.lib }}/${{ inputs.lib }}/lib/${{ matrix.plat }}
+          path: bindings/${{ inputs.lib }}/lib/${{ matrix.plat }}
           if-no-files-found: error
           retention-days: 7
           compression-level: 1
@@ -80,11 +80,11 @@ jobs:
           if [ "$MODE" = commit ]; then
             for plat in $PLATFORMS; do
               du -h "artifacts/$LIB-$plat"/*
-              rm -rf "$LIB/$LIB/lib/$plat"
-              mkdir -p "$LIB/$LIB/lib/$plat"
-              cp -R "artifacts/$LIB-$plat/." "$LIB/$LIB/lib/$plat/"
+              rm -rf "bindings/$LIB/lib/$plat"
+              mkdir -p "bindings/$LIB/lib/$plat"
+              cp -R "artifacts/$LIB-$plat/." "bindings/$LIB/lib/$plat/"
             done
-            git add -f "$LIB/$LIB/lib"
+            git add -f "bindings/$LIB/lib"
           else
             tag="$LIB-$VERSION"
             mkdir assets
@@ -99,8 +99,8 @@ jobs:
             done
             gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag prebuilt archives" --notes "Prebuilt static archives for the $LIB binding."
             gh release upload "$tag" assets/* --clobber
-            (cd assets && sha256sum *.tar.gz) > "$LIB/tools/prebuilts.sha256"
-            git add "$LIB/tools/prebuilts.sha256"
+            (cd assets && sha256sum *.tar.gz) > "bindings/$LIB/tools/prebuilts.sha256"
+            git add "bindings/$LIB/tools/prebuilts.sha256"
           fi
           git diff --cached --quiet || git commit -m "Publish $LIB $VERSION prebuilts"
           for attempt in 1 2 3; do

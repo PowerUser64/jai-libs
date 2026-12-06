@@ -2,7 +2,7 @@
 name: Set up Jacket and a build environment
 inputs:
   ffmpeg-tools:
-    description: Install what ffmpeg/tools/build_libs.jai needs
+    description: Install what bindings/ffmpeg/tools/build_libs.jai needs
     default: 'false'
 runs:
   using: composite

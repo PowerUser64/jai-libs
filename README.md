@@ -1,23 +1,25 @@
-# Jai bindings
+# jai-libs
 
-Bindings that let [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)) programs use well-known C and C++ libraries as if they were native Jai modules. Add a folder to your import path, write `#import "sqlite"`, and you have a Jai-style API with the library linked statically into your program. They're built with [Jacket](https://github.com/matteopolak/jacket), an implementation of Jai.
+Libraries for [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)). Most are bindings that let Jai programs use well-known C and C++ libraries as if they were native Jai modules, and a few are ports, rewritten in Jai. Add a folder to your import path, write `#import "sqlite"`, and you have a Jai-style API with the library linked statically into your program. Everything is built with [Jacket](https://github.com/matteopolak/jacket), an implementation of Jai.
 
-| Binding | Library | Use it for | Archive |
-|---|---|---|---|
-| [blake3](blake3/README.md) | BLAKE3 1.8.9 | Hashing, MACs, key derivation | In the repo |
-| [sqlite](sqlite/README.md) | SQLite 3.54.1 | SQL database, an ORM, full-text search, user functions | In the repo |
-| [ffmpeg](ffmpeg/README.md) | FFmpeg 9.1 (LGPL build) | Decoding, encoding, muxing, scaling, resampling | In the repo |
-| [sherpa-onnx](sherpa-onnx/README.md) | sherpa-onnx 2.0.3 | Speech recognition, text to speech, VAD, keyword spotting | Downloaded |
-| [llvm-faust](llvm-faust/README.md) | LLVM 23.1.3 for libfaust | Building IR, emitting objects, JIT compiling | Downloaded |
-| [faust](faust/README.md) | Faust 2.95.5 | Compiling and running Faust audio programs | Downloaded |
-| [soloud](soloud/README.md) | SoLoud at `e82fd32` | Sound playback, mixing, speech and effects synthesis, offline rendering | In the repo |
-| [chromaprint](chromaprint/README.md) | Chromaprint 1.6.2 (LGPL as built) | Audio fingerprinting and comparing recordings | In the repo |
+Bindings, in [bindings/](bindings/):
 
-Also here is one library rewritten rather than bound:
+| Binding | Library | Use it for | Archive | Library's license |
+|---|---|---|---|---|
+| [blake3](bindings/blake3/README.md) | BLAKE3 1.8.9 | Hashing, MACs, key derivation | In the repo | CC0-1.0, Apache-2.0 or Apache-2.0 with LLVM exception |
+| [sqlite](bindings/sqlite/README.md) | SQLite 3.54.1 | SQL database, an ORM, full-text search, user functions | In the repo | Public domain |
+| [ffmpeg](bindings/ffmpeg/README.md) | FFmpeg 9.1 | Decoding, encoding, muxing, scaling, resampling | In the repo | **LGPL-2.1-or-later** as built |
+| [sherpa-onnx](bindings/sherpa-onnx/README.md) | sherpa-onnx 2.0.3 | Speech recognition, text to speech, VAD, keyword spotting | Downloaded | Apache-2.0; onnxruntime MIT |
+| [llvm-faust](bindings/llvm-faust/README.md) | LLVM 23.1.3 for libfaust | Building IR, emitting objects, JIT compiling | Downloaded | Apache-2.0 with LLVM exception |
+| [faust](bindings/faust/README.md) | Faust 2.95.5 | Compiling and running Faust audio programs | Downloaded | **LGPL-2.1-or-later** |
+| [soloud](bindings/soloud/README.md) | SoLoud at `e82fd32` | Sound playback, mixing, speech and effects synthesis, offline rendering | In the repo | zlib/libpng |
+| [chromaprint](bindings/chromaprint/README.md) | Chromaprint 1.6.2 | Audio fingerprinting and comparing recordings | In the repo | **LGPL-2.1-or-later** as built |
+
+Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
 
 | Port | From | Use it for | License |
 |---|---|---|---|
-| [audacity-timestretch](audacity-timestretch/README.md) | Audacity 3.7.9's StaffPad code | High-quality time stretching and pitch shifting, in pure Jai | **GPL-2.0-or-later** |
+| [staffpad-timestretch](ports/staffpad-timestretch/README.md) | StaffPad's time stretching, as in Audacity 3.7.9 | High-quality time stretching and pitch shifting | **GPL-2.0-or-later** |
 
 ## Quick start
 
@@ -34,18 +36,20 @@ main :: () {
 ```
 
 ```sh
-git clone https://github.com/PowerUser64/jai-bindings
-jaic main.jai -import_dir jai-bindings/sqlite -exe main && ./main
+git clone https://github.com/PowerUser64/jai-libs
+jaic main.jai -import_dir jai-libs/bindings -exe main && ./main
 ```
+
+`-import_dir jai-libs/bindings` makes every binding importable. Add `-import_dir jai-libs/ports` for the ports, after reading their licenses.
 
 To see everything working together:
 
 ```sh
-cd jai-bindings
+cd jai-libs
 jaic build.jai -interp
 ```
 
-This provides every archive, runs each binding's tests and examples, then runs an [integration test](integration/all_bindings.jai) and a [demo](demo/demo.jai) in which all the libraries cooperate. The demo composes a tune with a JIT-compiled envelope and a Faust synthesizer, mixes spoken narration over it, encodes it as a video, fingerprints the file and catalogs the result in a database.
+This provides every archive, runs each binding's tests and examples, then runs an [integration test](tests/integration/all_bindings.jai) and a [demo](tests/demo/demo.jai) in which all the libraries cooperate. The demo composes a tune with a JIT-compiled envelope and a Faust synthesizer, mixes spoken narration over it, encodes it as a video, fingerprints the file and catalogs the result in a database.
 
 `jaic build.jai -interp -- <command> [binding...]` runs one part, where the command is `list`, `libs`, `test`, `examples`, `integration` or `demo`.
 
@@ -59,7 +63,7 @@ This provides every archive, runs each binding's tests and examples, then runs a
 | **Easy to start with** | One `-import_dir` and one `#import`. Archives too large for git take one extra command, which `build.jai` runs for you. |
 | **Examples and tests** | Runnable examples and tests that check real results against independently known values. |
 | **No system or compiler dependencies** | You don't need a compiler for the wrapped library, CMake, or any system package of it. |
-| **Build scripts in Jai** | Every script here is Jai, with a [generator](blake3/tools/generate.jai) and a [build script](blake3/tools/build_libs.jai) for each binding. |
+| **Build scripts in Jai** | Every script here is Jai, with a [generator](bindings/blake3/tools/generate.jai) and a [build script](bindings/blake3/tools/build_libs.jai) for each binding. |
 
 Each of these has a limit you should know about:
 
@@ -76,9 +80,20 @@ Every binding's tests and examples, the integration test, the demo and a compile
 CI has limits. sherpa-onnx's inference tests need downloaded models, so they've only run on Linux. The linux-arm64 jobs on Ubuntu 22.04 run a Jacket patched to start on older glibc, because the released arm64 compiler requires glibc 2.39; the consumer check runs an unpatched one on 24.04.
 <!-- /CI-STATUS -->
 
+## Layout
+
+| Folder | What's in it |
+|---|---|
+| `bindings/<name>/` | One binding: `module.jai` and `c/` (the module), `lib/` (archives), `tests/`, `examples/`, `tools/`, `vendor/` and a README |
+| `ports/<name>/` | One library rewritten in Jai, laid out the same way, with no archive |
+| `tests/` | The integration test and the demo, which use every binding at once |
+| `tools/` | Helpers shared by the bindings' maintainer scripts |
+| `docs/` | How to make a binding, the deep reference, and research notes |
+| `build.jai` | Builds and checks everything |
+
 ## Contributing a binding
 
-[MAKING_BINDINGS.md](MAKING_BINDINGS.md) walks through adding a library. [docs/JAI_BINDINGS_GUIDE.md](docs/JAI_BINDINGS_GUIDE.md) is the deeper reference. Claude Code picks up [the jai-bindings skill](.claude/skills/jai-bindings/SKILL.md) automatically when working in this repo.
+[docs/MAKING_BINDINGS.md](docs/MAKING_BINDINGS.md) walks through adding a library. [docs/JAI_BINDINGS_GUIDE.md](docs/JAI_BINDINGS_GUIDE.md) is the deeper reference. Claude Code picks up [the jai-bindings skill](.claude/skills/jai-bindings/SKILL.md) automatically when working in this repo.
 
 ## Publishing archives
 
@@ -97,4 +112,6 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 
 ## Licenses
 
-Each binding's README names the license of its library. FFmpeg, libfaust and Chromaprint are LGPL as built here, and static linking carries relinking obligations for programs you distribute. audacity-timestretch is GPL-2.0-or-later, so distributing a program that imports it means offering the whole program under GPL-compatible terms, with source. It's kept out of the integration test and demo for that reason. This repository has no license of its own yet.
+This repository's own code is under the [MIT License](LICENSE): the bindings' Jai code, the build scripts and the docs. That doesn't extend to the libraries the bindings wrap, the archives built from them, or the copies of their headers under `vendor/`, which keep their own licenses, listed in the table above and in each binding's README. A program linking a binding has to meet the wrapped library's terms too: FFmpeg, libfaust and Chromaprint are LGPL as built here, and static linking carries relinking obligations for programs you distribute.
+
+[ports/staffpad-timestretch](ports/staffpad-timestretch/) is the exception. It's derived from Audacity's GPL code, so it's under the GPL, version 2 or later, as its own [LICENSE](ports/staffpad-timestretch/LICENSE) says, and the MIT License doesn't cover it. Distributing a program that imports it means offering the whole program under GPL-compatible terms, with source. It's kept out of the integration test and demo for that reason.

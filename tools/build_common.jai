@@ -1,5 +1,5 @@
 // Helpers shared by the bindings' maintainer scripts (`<lib>/tools/*.jai`). Consumers never run this.
-// Load it with: #load "../../tools/build_common.jai";
+// Load it with: #load "../../../tools/build_common.jai";
 //
 // Covers: naming the host platform, running tools with logging, downloading and verifying pinned source
 // archives, and compiling plus archiving C sources with the host's compiler.
@@ -147,7 +147,7 @@ fetch_and_unpack :: (url: string, sha256: string, cache_file: string, dest: stri
 // ---- Prebuilt archives too big to commit ------------------------------------------------------------------------
 
 // Where published archives live. Pass `-- base=<url>` to a fetch script to use a mirror.
-PREBUILT_BASE :: "https://github.com/PowerUser64/jai-bindings/releases/download";
+PREBUILT_BASE :: "https://github.com/PowerUser64/jai-libs/releases/download";
 
 // Installs `<lib>-<platform>.tar.gz` from release tag `<lib>-<version>` into `dest`, if `marker` is not there yet.
 // `sums_file` lists `<sha256>  <asset name>` lines; every download is checked against it. A platform without a

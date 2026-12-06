@@ -10,7 +10,7 @@ For engineers and agents writing `jai-bindings/$LIBRARY` (blake3, sqlite, sherpa
 | **[docs]** | Read in jacket's docs or source. Not run. |
 | **[inferred]** | My reasoning from the above. Treat as a hypothesis to test. |
 
-**Paths.** `/projects/jai-bindings/.scratch/` was the author's local scratch space and isn't in this repository, so the example code it refers to won't exist on your machine. The finished bindings beside this file are the working examples to read instead.
+**Paths.** `/projects/jai-bindings/.scratch/` was the author's local scratch space and isn't in this repository, so the example code it refers to won't exist on your machine. The finished bindings in `bindings/` are the working examples to read instead. Where this guide's layout or paths differ from them, [MAKING_BINDINGS.md](MAKING_BINDINGS.md) and the bindings are current: the repository was restructured after this research, and is now `jai-libs`.
 
 **What has not been run.** Nothing here ran on macOS or Windows, or on a real GitHub Actions runner. Those parts are [docs] or [inferred], and CI is the first place they will be tested. A Windows cross-link under wine was attempted but not run: fetching the third-party llvm-mingw toolchain was blocked by this environment's permission layer.
 
@@ -701,38 +701,34 @@ Keep Windows in `declarations/windows.jai`-style files; `#if OS == .WINDOWS #loa
 
 ### 6.1 Recommended layout
 
-Working example (tested end to end): `.scratch/research/t11_repo/jai-bindings/sqlite/` [verified].
+The research version of this layout, tested end to end in `.scratch/research/t11_repo/`, nested the module in a folder of the same name. This repository has since flattened it: one folder is both the module and everything around it [verified: every binding's tests, examples and CI on the release toolchain].
 
 ```
-jai-bindings/$LIBRARY/
-├── jacket.toml                   # entry = example, import-path = ["."], [test] paths
-├── README.md                     # one-line import, what you need (Jacket + linker), license of the wrapped library
-├── $LIBRARY/                     # THE MODULE. Copy or add this folder to -import_dir's parent
-│   ├── module.jai                # ergonomic API. `C :: #import,file "c.jai";`
-│   ├── c.jai                     # generated raw bindings. Never edited
-│   ├── link.jai                  # #if chain of #library lines; footer-loaded by c.jai
-│   ├── lib/
-│   │   ├── linux-x64/lib$LIBRARY.a
-│   │   ├── linux-arm64/lib$LIBRARY.a
-│   │   ├── macos-arm64/lib$LIBRARY.a
-│   │   ├── macos-x64/lib$LIBRARY.a
-│   │   └── windows-x64/$LIBRARY.lib
-│   └── tests/                    # jacket test
-│       ├── basic.jai             # @test procedures
-│       ├── golden.jai
-│       └── golden.stdout
-├── examples/hello.jai
+bindings/$LIBRARY/                # THE MODULE. -import_dir bindings makes it importable by name
+├── module.jai                    # ergonomic API. `C :: #import,file "c/module.jai";` under #scope_module
+├── c/module.jai                  # generated raw bindings. Never edited
+├── c/link.jai                    # #if chain of #library lines; footer-loaded by c/module.jai
+├── lib/
+│   ├── linux-x64/lib$LIBRARY.a
+│   ├── linux-arm64/lib$LIBRARY.a
+│   ├── macos-arm64/lib$LIBRARY.a
+│   ├── macos-x64/lib$LIBRARY.a
+│   └── windows-x64/$LIBRARY.lib
+├── tests/                        # jacket test
+├── examples/hello.jai            # built with -import_dir ..
 ├── tools/                        # maintainer-only
 │   ├── generate.jai              # jaic tools/generate.jai -interp
 │   ├── build_libs.jai            # drives cc/cmake, merges archives
 │   └── fetch.jai                 # for big libraries: URL + SHA-256 per platform
-└── vendor/include/               # pinned headers for the generator
+├── vendor/include/               # pinned headers for the generator
+├── jacket.toml                   # entry = example, import-path = [".."], [test] paths = ["."]
+└── README.md                     # one-line import, what you need (Jacket + linker), license of the wrapped library
 ```
 
 Why this split [verified to work; alternatives failed]:
 
-- **Generated code in a private sub-module (`C :: #import,file "c.jai"`).** `#load`ing raw names into the module and importing plainly creates clashes (`free`, `exec`, `close` all stripped). `declaration-hides-import` applies when the generated file is loaded into a program. A sub-module keeps `Sqlite.C.exec` reachable and the top-level clean.
-- **`#library` in `link.jai`, loaded by the generator's `footer`.** `c.jai`'s `#foreign` needs the library name in its own scope. `generate_library_declarations = false` keeps generation host-independent.
+- **Generated code in a private sub-module (`C :: #import,file "c/module.jai"`).** `#load`ing raw names into the module and importing plainly creates clashes (`free`, `exec`, `close` all stripped). `declaration-hides-import` applies when the generated file is loaded into a program. A sub-module keeps `Sqlite.C.exec` reachable and the top-level clean.
+- **`#library` in `c/link.jai`, loaded by the generator's `footer`.** `c/module.jai`'s `#foreign` needs the library name in its own scope. `generate_library_declarations = false` keeps generation host-independent.
 - **Top-level API is plain-importable** so `for row: rows(*q)` works (section 1.6).
 
 `t11_repo/jai-bindings/sqlite/tools/generate.jai` is the template:
@@ -780,9 +776,9 @@ Output: `[0] alan is 41`, `[1] ada is 36`, and a 1.9 MB exe with only libc and l
 
 | Way | Result |
 |---|---|
-| `jaic app.jai -import_dir jai-bindings/sqlite` | [verified] |
+| `jaic app.jai -import_dir jai-libs/bindings` | [verified] |
 | `modules/` next to the main file | [verified] |
-| `jacket.toml` `[project] import-path = ["jai-bindings/sqlite"]`, then `jacket run` | [verified: `t11_repo/jacket.toml`] |
+| `jacket.toml` `[project] import-path = ["jai-libs/bindings"]`, then `jacket run` | [verified in the research layout: `t11_repo/jacket.toml`] |
 | Build metaprogram `options.import_path` (copy existing, append) | [verified: `t18_build/build.jai`] |
 | `jacket dep add owner/repo` (git submodule under `modules/`) | [docs]. Natural distribution for separate repos. Note: submodule clones vendored binaries too |
 
@@ -913,15 +909,15 @@ Useful fields: `additional_linker_arguments`, `use_custom_link_command`, `minimu
 ## 8. Quick start: new binding checklist
 
 1. `. /projects/jai-bindings/.scratch/research/env.sh`, or install a release; `jacket --version`.
-2. Copy `t11_repo/jai-bindings/sqlite` to `jai-bindings/$LIBRARY`.
+2. Copy `bindings/chromaprint` to `bindings/$LIBRARY`, the binding written to the Conventions from the start.
 3. Vendor pinned headers to `vendor/include/`.
-4. Write `tools/build_libs.jai`: compile with `-fPIC`, merge to one archive at `$LIBRARY/lib/<plat>/lib$LIBRARY.a`. For C++: libc++ merged.
+4. Write `tools/build_libs.jai`: compile with `-fPIC`, merge to one archive at `lib/<plat>/lib$LIBRARY.a`. For C++: libc++ merged.
 5. Write `tools/generate.jai`: `filename` with path; `footer` loads `link.jai`; `generate_library_declarations = false`. Run with `jaic tools/generate.jai -interp`.
-6. `grep -nE '^[a-z_0-9]+: ' $LIBRARY/c.jai` for extern globals missing `#elsewhere`. Fix with a visitor.
+6. `grep -nE '^[a-z_0-9]+: ' c/module.jai` for extern globals missing `#elsewhere`. Fix with a visitor.
 7. Hand-write macros (`TRANSIENT`), and resolve keyword clashes by post-processing.
 8. Write `module.jai`: `open`/`close`, `Error` returns, overloads, `..Any`, `for_expansion`, `$T`.
-9. `jaic examples/hello.jai -import_dir .`, then `ldd`, and `nm | grep yourlib_`.
-10. `jacket test`. `jaic examples/hello.jai -import_dir . -check -os windows` etc. as a cheap gate.
+9. `jaic examples/hello.jai -import_dir ..`, then `ldd`, and `nm | grep yourlib_`.
+10. `jacket test`. `jaic examples/hello.jai -import_dir .. -check -os windows` etc. as a cheap gate.
 11. Add the library to the CI matrix. Run on all hosts; only then call it cross-platform.
 
 ---

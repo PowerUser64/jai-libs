@@ -2,9 +2,9 @@ name: sherpa-onnx
 on:
   push:
     branches: [trunk]
-    paths: ["sherpa-onnx/**", "tools/**", "build.jai", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/sherpa-onnx/**", "tools/**", "build.jai", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["sherpa-onnx/**", "tools/**", "build.jai", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/sherpa-onnx/**", "tools/**", "build.jai", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

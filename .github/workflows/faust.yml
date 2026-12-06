@@ -2,9 +2,9 @@ name: faust
 on:
   push:
     branches: [trunk]
-    paths: ["faust/**", "llvm-faust/tools/**", "tools/**", "build.jai", ".github/workflows/faust.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/faust/**", "bindings/llvm-faust/tools/**", "tools/**", "build.jai", ".github/workflows/faust.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["faust/**", "llvm-faust/tools/**", "tools/**", "build.jai", ".github/workflows/faust.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/faust/**", "bindings/llvm-faust/tools/**", "tools/**", "build.jai", ".github/workflows/faust.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -12,4 +12,4 @@ concurrency:
 jobs:
   binding:
     uses: ./.github/workflows/_binding.yml
-    with: {lib: faust, timeout: 150, depends_on: "llvm-faust/tools/**"}
+    with: {lib: faust, timeout: 150, depends_on: "bindings/llvm-faust/tools/**"}

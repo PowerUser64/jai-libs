@@ -2,9 +2,9 @@ name: sqlite
 on:
   push:
     branches: [trunk]
-    paths: ["sqlite/**", "tools/**", "build.jai", ".github/workflows/sqlite.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/sqlite/**", "tools/**", "build.jai", ".github/workflows/sqlite.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["sqlite/**", "tools/**", "build.jai", ".github/workflows/sqlite.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/sqlite/**", "tools/**", "build.jai", ".github/workflows/sqlite.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

@@ -2,9 +2,9 @@ name: soloud
 on:
   push:
     branches: [trunk]
-    paths: ["soloud/**", "tools/**", "build.jai", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/soloud/**", "tools/**", "build.jai", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["soloud/**", "tools/**", "build.jai", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/soloud/**", "tools/**", "build.jai", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

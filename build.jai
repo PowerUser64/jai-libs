@@ -8,11 +8,11 @@
 //     libs         provide archives: keep what exists, else download a published one, else build from source
 //     test         each binding's `jacket test`
 //     examples     build each binding's examples, and run those needing no downloads or input
-//     integration  integration/all_bindings.jai: every binding in one program, checked
-//     demo         demo/demo.jai: every binding working together on one job
+//     integration  tests/integration/all_bindings.jai: every binding in one program, checked
+//     demo         tests/demo/demo.jai: every binding working together on one job
 //     all          all of the above, in order (the default)
 //
-// Name bindings to limit `libs`, `test` and `examples`, such as `-- test sqlite faust`. With `force`, `libs` rebuilds
+// Libraries live in bindings/<name>/ and ports/<name>/. Name them to limit `libs`, `test` and `examples`, such as `-- test sqlite faust`. With `force`, `libs` rebuilds
 // from source even when an archive exists. With `prebuilt-only`, `libs` fails rather than building anything. Building from source needs a C/C++ compiler and the tools each binding's
 // README lists; everything else needs only Jacket and a linker.
 #import "Basic";
@@ -23,22 +23,23 @@
 
 Binding :: struct {
     name: string;
+    folder: string;      // relative to the repo root: bindings/<name>, or ports/<name> for a library rewritten in Jai
     archive: string;     // file base name: lib<archive>.a, or <archive>.lib on Windows. Empty for pure Jai: nothing to provide
     run: [] string;      // examples that run with no arguments, needing no downloads
     compile: [] string;  // examples that only compile here, since they need a model or an input file
 }
 
 BINDINGS :: Binding.[
-    .{"blake3", "blake3", .["hello"], .[]},
-    .{"sqlite", "sqlite3", .["hello", "notes", "orm"], .["orm_tracker/main"]},
-    .{"ffmpeg", "ffmpeg", .["hello", "generate"], .["decode_raw", "probe", "transcode"]},
-    .{"sherpa-onnx", "sherpa-onnx", .["hello"], .["keywords", "speaker_id", "streaming", "transcribe_file", "tts", "vad"]},
-    .{"llvm-faust", "llvm-faust", .["hello", "loop", "emit_object"], .[]},
-    .{"faust", "faust", .["hello", "params", "sine_wav"], .[]},
-    .{"soloud", "soloud", .["hello", "render_to_wav"], .["play_tone"]},
-    .{"chromaprint", "chromaprint", .["hello"], .["compare"]},
+    .{"blake3", "bindings/blake3", "blake3", .["hello"], .[]},
+    .{"sqlite", "bindings/sqlite", "sqlite3", .["hello", "notes", "orm"], .["orm_tracker/main"]},
+    .{"ffmpeg", "bindings/ffmpeg", "ffmpeg", .["hello", "generate"], .["decode_raw", "probe", "transcode"]},
+    .{"sherpa-onnx", "bindings/sherpa-onnx", "sherpa-onnx", .["hello"], .["keywords", "speaker_id", "streaming", "transcribe_file", "tts", "vad"]},
+    .{"llvm-faust", "bindings/llvm-faust", "llvm-faust", .["hello", "loop", "emit_object"], .[]},
+    .{"faust", "bindings/faust", "faust", .["hello", "params", "sine_wav"], .[]},
+    .{"soloud", "bindings/soloud", "soloud", .["hello", "render_to_wav"], .["play_tone"]},
+    .{"chromaprint", "bindings/chromaprint", "chromaprint", .["hello"], .["compare"]},
     // GPL, so it stays out of the combined test and demo: importing it would put those programs under the GPL too.
-    .{"audacity-timestretch", "", .["hello", "streaming"], .["stretch_wav"]},
+    .{"staffpad-timestretch", "ports/staffpad-timestretch", "", .["hello", "streaming"], .["stretch_wav"]},
 ];
 
 #if OS == .LINUX && CPU == .X64        HOST :: "linux-x64";
@@ -76,11 +77,11 @@ archive_missing :: (b: Binding) -> bool { return has_archive(b) && !file_exists(
 
 archive_path :: (b: Binding) -> string {
     #if OS == .WINDOWS file := tprint("%.lib", b.archive); else file := tprint("lib%.a", b.archive);
-    return tprint("%/%/lib/%/%", b.name, b.name, HOST, file);
+    return tprint("%/lib/%/%", b.folder, HOST, file);
 }
 
 has_published_archive :: (b: Binding) -> bool {
-    sums, ok := read_entire_file(tprint("%/tools/prebuilts.sha256", b.name), log_errors = false);
+    sums, ok := read_entire_file(tprint("%/tools/prebuilts.sha256", b.folder), log_errors = false);
     return ok && contains(sums, tprint("%-%.tar.gz", b.name, HOST));
 }
 
@@ -90,7 +91,7 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
         passed += 1;
         return true;
     }
-    if force return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.name);
+    if force return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder);
     if file_exists(archive_path(b)) {
         print("ok    % archive present\n", b.name);
         passed += 1;
@@ -99,8 +100,8 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
     if has_published_archive(b) {
         // Compiled first: unpacking large archives under -interp takes minutes.
         fetcher := "tools/fetch.bin";
-        if step(tprint("% fetcher builds", b.name), "jaic", "tools/fetch.jai", "-exe", fetcher, cwd = b.name) {
-            if step(tprint("% archive downloaded", b.name), tprint("%/%/%", root, b.name, fetcher), cwd = b.name) return true;
+        if step(tprint("% fetcher builds", b.name), "jaic", "tools/fetch.jai", "-exe", fetcher, cwd = b.folder) {
+            if step(tprint("% archive downloaded", b.name), tprint("%/%/%", root, b.folder, fetcher), cwd = b.folder) return true;
         }
         if !prebuilt_only print("falling back to building % from source\n", b.name);
     }
@@ -109,23 +110,23 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
         array_add(*failed, tprint("% archive", b.name));
         return false;
     }
-    return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", cwd = b.name);
+    return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", cwd = b.folder);
 }
 
 run_tests :: (b: Binding) {
     if archive_missing(b) { missing(b); return; }
-    step(tprint("% tests", b.name), "jacket", "test", cwd = b.name);
+    step(tprint("% tests", b.name), "jacket", "test", cwd = b.folder);
 }
 
 run_examples :: (b: Binding) {
     if archive_missing(b) { missing(b); return; }
     for name: b.run {
         exe := tprint("examples/%.bin", name);
-        if step(tprint("% builds %", b.name, name), "jaic", tprint("examples/%.jai", name), "-import_dir", ".", "-exe", exe, cwd = b.name)
-            step(tprint("% runs %", b.name, name), tprint("%/%/%", root, b.name, exe), cwd = b.name);
+        if step(tprint("% builds %", b.name, name), "jaic", tprint("examples/%.jai", name), "-import_dir", "..", "-exe", exe, cwd = b.folder)
+            step(tprint("% runs %", b.name, name), tprint("%/%/%", root, b.folder, exe), cwd = b.folder);
     }
     for name: b.compile
-        step(tprint("% builds %", b.name, name), "jaic", tprint("examples/%.jai", name), "-import_dir", ".", "-exe", tprint("examples/%.bin", name), cwd = b.name);
+        step(tprint("% builds %", b.name, name), "jaic", tprint("examples/%.jai", name), "-import_dir", "..", "-exe", tprint("examples/%.bin", name), cwd = b.folder);
 }
 
 missing :: (b: Binding) {
@@ -133,12 +134,12 @@ missing :: (b: Binding) {
     array_add(*failed, tprint("% archive", b.name));
 }
 
-// Builds a program that imports every binding, then runs it from the repo root.
+// Builds a program that imports every binding, then runs it from the repo root. Ports aren't on its import path.
 build_and_run_combined :: (label: string, source: string, exe: string, show_output := false) {
     for BINDINGS if archive_missing(it) { missing(it); return; }
     command: [..] string;
     array_add(*command, "jaic", source);
-    for BINDINGS if has_archive(it) array_add(*command, "-import_dir", it.name);
+    array_add(*command, "-import_dir", "bindings");
     array_add(*command, "-exe", exe);
     if step(tprint("% builds", label), ..command) step(tprint("% runs", label), tprint("%/%", root, exe), show_output = show_output);
 }
@@ -184,11 +185,11 @@ main :: () {
     }
     if wants(command, "integration") {
         print("\n== every binding in one program ==\n");
-        build_and_run_combined("integration test", "integration/all_bindings.jai", "integration/all_bindings.bin");
+        build_and_run_combined("integration test", "tests/integration/all_bindings.jai", "tests/integration/all_bindings.bin");
     }
     if wants(command, "demo") {
         print("\n== demo ==\n");
-        build_and_run_combined("demo", "demo/demo.jai", "demo/demo.bin", show_output = true);
+        build_and_run_combined("demo", "tests/demo/demo.jai", "tests/demo/demo.bin", show_output = true);
     }
 
     print("\n");

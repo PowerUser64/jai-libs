@@ -2,9 +2,9 @@ name: chromaprint
 on:
   push:
     branches: [trunk]
-    paths: ["chromaprint/**", "tools/**", "build.jai", ".github/workflows/chromaprint.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/chromaprint/**", "tools/**", "build.jai", ".github/workflows/chromaprint.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["chromaprint/**", "tools/**", "build.jai", ".github/workflows/chromaprint.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/chromaprint/**", "tools/**", "build.jai", ".github/workflows/chromaprint.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

@@ -1,0 +1,2 @@
+# The merged archives hold all of LLVM. tools/fetch.jai or tools/build_libs.jai provides them.
+/lib/

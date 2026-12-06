@@ -8,10 +8,14 @@ target/
 *.exe
 *.rdi
 # Example and test binaries are built next to their sources
-/*/examples/*
-!/*/examples/*.jai
-!/*/examples/*.md
-!/*/examples/*/
+/bindings/*/examples/*
+!/bindings/*/examples/*.jai
+!/bindings/*/examples/*.md
+!/bindings/*/examples/*/
+/ports/*/examples/*
+!/ports/*/examples/*.jai
+!/ports/*/examples/*.md
+!/ports/*/examples/*/
 # Large prebuilts are fetched from GitHub releases, not committed; a binding opts in below.
 # Built test programs
 *.bin
@@ -19,5 +23,5 @@ target/
 *.wav
 *.mp4
 # Demo output
-demo/out/
+/tests/demo/out/
 *.db
