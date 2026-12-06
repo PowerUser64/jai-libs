@@ -40,7 +40,7 @@ else #assert(false, "llvm-faust: no prebuilt library for this OS and CPU");
     llvm_faust_psapi :: #system_library,link_always "psapi";
     llvm_faust_shell32 :: #system_library,link_always "shell32";
     llvm_faust_ole32 :: #system_library,link_always "ole32";
-    llvm_faust_uuid :: #system_library,link_always "uuid";
+    llvm_faust_uuid :: #system_library,link_always,no_dll "uuid";   // a static library only, so never loaded in `#run`
     llvm_faust_advapi32 :: #system_library,link_always "advapi32";
     llvm_faust_ws2_32 :: #system_library,link_always "ws2_32";
     llvm_faust_ntdll :: #system_library,link_always "ntdll";

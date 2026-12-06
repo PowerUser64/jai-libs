@@ -216,3 +216,77 @@ archive_objects :: (objects: [] string, output: string) {
     array_add(*args, ..objects);
     run(..args);
 }
+
+// ---- Shared builds for compile-time use ------------------------------------------------------------------------
+
+// The oldest glibc a committed Linux `.so` may need. Ubuntu 22.04 has 2.35, and anything newer than the floor here stops
+// the file loading on an older system, which shows up as "foreign procedure ... is not available here" in `#run`.
+SHARED_GLIBC_FLOOR :: "2.28";
+
+// Links `archive` whole into the shared library `output`, for `#run` on Linux. `libraries` are extra linker arguments,
+// such as "-lm". Uses `zig cc` with a glibc floor of SHARED_GLIBC_FLOOR, since `cc` ties the file to this machine's glibc.
+// Run the script with `-- local` to use `cc` anyway, for a file that stays on this machine; don't commit that one.
+make_shared_library :: (archive: string, output: string, libraries: ..string) {
+    #if OS != .LINUX die("this only makes Linux shared libraries");
+    if !file_exists(archive) die("% isn't here. Build or fetch the archive first.", archive);
+    local := false;
+    for get_command_line_arguments() if it == "local" local = true;
+
+    args: [..] string;
+    if local {
+        array_add(*args, "cc");
+    } else {
+        #if CPU == .X64 triple := "x86_64-linux-gnu"; else triple := "aarch64-linux-gnu";
+        result := run_command("zig", "version", capture_and_return_output = true);
+        if result.type != .EXITED || result.exit_code != 0 {
+            die("`zig` isn't on PATH. It gives the .so a glibc % floor; run with `-- local` to use cc for this machine only.", SHARED_GLIBC_FLOOR);
+        }
+        array_add(*args, "zig", "cc", "-target", tprint("%.%", triple, SHARED_GLIBC_FLOOR));
+    }
+    array_add(*args, "-shared", "-o", output, "-Wl,--whole-archive", archive, "-Wl,--no-whole-archive");
+    array_add(*args, ..libraries);
+    array_add(*args, "-Wl,-z,noexecstack");
+    if !local array_add(*args, "-s");   // zig adds debug info, ten times the size of blake3's code
+    run(..args);
+
+    // Check what was written, where objdump is here to do it.
+    result, out := run_command("objdump", "-T", output, capture_and_return_output = true);
+    if result.type == .EXITED && result.exit_code == 0 {
+        newest := newest_glibc_version(out);
+        print("wrote %, needing glibc %\n", output, ifx newest then newest else "(none)");
+        if !local && newest && compare_versions(newest, SHARED_GLIBC_FLOOR) > 0 {
+            die("% needs glibc %, newer than the floor %", output, newest, SHARED_GLIBC_FLOOR);
+        }
+    } else {
+        print("wrote % (no objdump to check its glibc version)\n", output);
+    }
+    if local print("built with cc: this file needs this machine's glibc, so don't commit it\n");
+}
+
+// The highest `GLIBC_x.y[.z]` named in `objdump -T` output, or "".
+newest_glibc_version :: (objdump_output: string) -> string {
+    newest := "";
+    rest := objdump_output;
+    while true {
+        found, _, after := split_from_left(rest, "GLIBC_");
+        if !found break;
+        end := 0;
+        while end < after.count && (is_digit(after[end]) || after[end] == #char ".") end += 1;
+        version := slice(after, 0, end);
+        if version && (!newest || compare_versions(version, newest) > 0) newest = version;
+        rest = slice(after, end, after.count - end);
+    }
+    return newest;
+}
+
+// Compares dotted version numbers: negative, zero or positive.
+compare_versions :: (a: string, b: string) -> int {
+    left := split(a, ".",, temp);
+    right := split(b, ".",, temp);
+    for 0..max(left.count, right.count) - 1 {
+        x := ifx it < left.count then string_to_int(left[it]) else 0;
+        y := ifx it < right.count then string_to_int(right[it]) else 0;
+        if x != y return x - y;
+    }
+    return 0;
+}

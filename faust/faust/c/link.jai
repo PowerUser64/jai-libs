@@ -53,7 +53,7 @@ else #assert(false, "faust: no prebuilt library for this OS and CPU");
     faust_psapi :: #system_library,link_always "psapi";
     faust_shell32 :: #system_library,link_always "shell32";
     faust_ole32 :: #system_library,link_always "ole32";
-    faust_uuid :: #system_library,link_always "uuid";
+    faust_uuid :: #system_library,link_always,no_dll "uuid";   // a static library only, so never loaded in `#run`
     faust_advapi32 :: #system_library,link_always "advapi32";
     faust_ws2_32 :: #system_library,link_always "ws2_32";
     faust_ntdll :: #system_library,link_always "ntdll";

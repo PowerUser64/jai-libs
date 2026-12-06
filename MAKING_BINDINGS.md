@@ -401,21 +401,35 @@ for_expansion :: (r: Stmt_Rows, body: Code, flags: For_Flags) #expand {
 
 ### Compile-time use
 
-`link.jai` uses the shared build only if it's there, and otherwise stays `,no_dll`, so `#run` can never silently use a system library:
+`link.jai` uses the shared build only if it's there and loads, and otherwise stays `,no_dll`, so `#run` can never silently use a system library:
 
 ```jai
 #scope_file
 #import "Basic";
+#import "Compiler";
 #import "File_Utilities";
+LIBRARY_NAME :: "thing";
+#if OS == .LINUX && !IS_CROSS_COMPILING Dl :: #import "POSIX";
+
+shared_build_loads :: (name: string) -> bool {
+    path := tprint("%../lib/%", #filepath, name);
+    if !file_exists(path) return false;
+    #if OS == .LINUX && !IS_CROSS_COMPILING {
+        if Dl.dlopen(temp_c_string(path), Dl.RTLD_NOW) return true;
+        compiler_report(tprint("%: % is here but can't be loaded, ...", LIBRARY_NAME, path), mode = .WARNING);
+    }
+    return false;
+}
 #scope_export
 #if OS == .LINUX && CPU == .X64 {
-    #if #run file_exists(tprint("%lib/linux-x64/libthing.so", #filepath)) thing_lib :: #library "lib/linux-x64/libthing";
-    else                                                                  thing_lib :: #library,no_dll "lib/linux-x64/libthing";
+    #if #run shared_build_loads("linux-x64/libthing.so") thing_lib :: #library "../lib/linux-x64/libthing";
+    else                                                 thing_lib :: #library,no_dll "../lib/linux-x64/libthing";
 }
 ```
 
-- Never remove `,no_dll` without this check.
-- Provide `tools/make_shared.jai`, which runs `cc -shared -o libthing.so -Wl,--whole-archive libthing.a -Wl,--no-whole-archive`. For archives with non-PIC assembly, add `-Wl,-Bsymbolic -Wl,-z,notext`.
+- Never remove `,no_dll` without this check. Copy the full version from [chromaprint/chromaprint/c/link.jai](chromaprint/chromaprint/c/link.jai).
+- Provide `tools/make_shared.jai`, which calls `make_shared_library` from `tools/build_common.jai`. It links with `zig cc -target x86_64-linux-gnu.2.28` and refuses a result needing a newer glibc: a `.so` built with this machine's `cc` needed glibc 2.44, wouldn't load on Ubuntu 22.04 or 24.04, and broke CI. For archives with non-PIC assembly, pass `-Wl,-Bsymbolic` and `-Wl,-z,notext`.
+- A system library with no DLL, such as Windows' `uuid`, must be `#system_library,link_always,no_dll`. Without `,no_dll`, any foreign call in `#run`, even `file_exists`, tries to load it and fails.
 - Add a test that runs `#run` when the `.so` exists.
 - A `.so` under about 2 MB may be committed, for the platforms where it's been run.
 - Say in the README what works in `#run`, and that callbacks from C into `#run` code don't yet.

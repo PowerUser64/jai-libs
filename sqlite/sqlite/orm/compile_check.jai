@@ -190,6 +190,17 @@ load_check_library :: () -> bool, reason: string {
             if !build_check_library(path, folder) return false, "`cc` could not build the compile-time library";
         }
         lib := Dl.dlopen(temp_c_string(path), Dl.RTLD_NOW);
+        if !lib && !CHECK_LIBRARY && path == shared_library() {
+            // The shared build shipped beside the archive won't load here, most likely for needing a newer glibc. One
+            // built on this machine will.
+            reason := "perhaps it needs a newer glibc";
+            path = tprint("%/%", folder, library_file_name());
+            if !file_exists(path) {
+                if !BUILD_CHECK_LIBRARY return false, tprint("% could not be loaded (%), and BUILD_CHECK_LIBRARY is off", shared_library(), reason);
+                if !build_check_library(path, folder) return false, tprint("% could not be loaded (%), and `cc` could not build another", shared_library(), reason);
+            }
+            lib = Dl.dlopen(temp_c_string(path), Dl.RTLD_NOW);
+        }
         if !lib return false, tprint("% could not be loaded", path);
 
         symbol :: (lib: *void, name: string) -> *void { return Dl.dlsym(lib, temp_c_string(name)); }

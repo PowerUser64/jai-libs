@@ -45,6 +45,8 @@ The full walkthrough is in `MAKING_BINDINGS.md`, with `docs/JAI_BINDINGS_GUIDE.m
 | `no linker for ...` | No linker driver installed | The user needs `cc`, Xcode tools, or Visual Studio tools |
 | Windows link errors in Git Bash | Git's `/usr/bin/link.exe` shadows MSVC's | Use PowerShell or a developer prompt |
 | `foreign procedure ... is not available here` | `-interp` or `#run` calling a static library | Build natively |
+| `required native library uuid could not be loaded` (Windows, in `#run`) | A `link_always` system library with no DLL | Add `,no_dll` to it |
+| A committed `.so` gives "not available here" in CI only | It needs a newer glibc than the runner's | `tools/make_shared.jai`, which uses `zig cc` with a 2.28 floor |
 | `__isoc23_*` at the consumer | Archive built against a new glibc | Build on an old runner, or `zig cc -target ...gnu.2.28` |
 
 ## Reporting honestly
