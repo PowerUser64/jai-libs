@@ -83,7 +83,7 @@ au_gain_parameter_is_described :: () {
     expect_equal(p.name, "Gain");
     expect(p.min == -60 && p.max == 24 && p.default_value == 0, tprint("%", p));
     // kAudioUnitParameterFlag_IsReadable | IsWritable | HasCFNameString | CanRamp
-    expect_equal(p.flags, 0x4000_0000 | 0x8000_0000 | 0x0800_0000 | 0x0200_0000);
+    expect_equal(p.flags, 0x4000_0000 | 0x8000_0000 | 0x0800_0000 | 0x0200_0000);   // not NonRealTime: it can be automated
     text, ok := value_to_text(unit, au_GAIN_PARAM, -6.0206);
     expect(ok);
     expect_equal(text, "-6.02 dB");
@@ -202,6 +202,7 @@ au_probe_parameters_and_midi :: () {
     expect((unit.params[mode].flags & 0x20_0000) != 0);
     expect_equal(unit.params[steps].unit, "steps");
     expect((unit.params[allocate].flags & 0x400_0000) != 0);
+    expect((unit.params[allocate].flags & 0x100_0000) != 0, "Allocate is no_automation, so it should be NonRealTime");
 
     level := unit.params[find_param(unit, "Level")].id;
     l := NewArray(256, float,, temp);
