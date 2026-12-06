@@ -44,8 +44,9 @@ main :: () {
     }
     defer close(*audio);
 
-    if !write_wave(args[3], audio.samples, audio.sample_rate) {
-        print("cannot write %\n", args[3]);
+    error = write_wave(args[3], audio.samples, audio.sample_rate);
+    if error {
+        print("%\n", error);
         exit(1);
     }
     print("wrote % seconds to %\n", cast(float32) audio.samples.count / cast(float32) audio.sample_rate, args[3]);

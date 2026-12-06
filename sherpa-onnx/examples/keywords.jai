@@ -38,6 +38,10 @@ main :: () {
     }
     defer close(*wave);
 
-    count := spot_keywords(spotter, wave.samples, wave.sample_rate, cast(*void) null, report);
+    count:, error = spot_keywords(spotter, wave.samples, wave.sample_rate, cast(*void) null, report);
+    if error {
+        print("%\n", error);
+        exit(1);
+    }
     print("% found\n", count);
 }

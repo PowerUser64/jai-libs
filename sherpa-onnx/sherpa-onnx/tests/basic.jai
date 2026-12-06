@@ -55,7 +55,7 @@ reads_a_handmade_wav :: (t: *Test) {
 
 writes_the_standard_format :: (t: *Test) {
     samples := float32.[0, 0.5, -0.5];
-    bytes := write_wave_to_memory(samples, 16000);
+    bytes := write_wave_to_memory(samples, 16000,, temp);
     expect_equal(bytes.count, 44 + 3 * 2);
     as_text := to_string(bytes.data, 4);
     expect_equal(as_text, "RIFF");
@@ -78,7 +78,7 @@ wav_round_trip_through_a_file :: (t: *Test) {
     defer array_free(tone);
     for *tone it.* = 0.5 * sin(2 * PI * 440 * cast(float32) it_index / cast(float32) rate);
 
-    require(write_wave(path, tone, rate));
+    require(write_wave(path, tone, rate) == "");
     wave, error := read_wave(path);
     defer close(*wave);
     require(error == "");
@@ -109,7 +109,7 @@ wav_errors :: (t: *Test) {
     expect(error.count > 0);
 
     samples := float32.[0, 0.5];
-    expect(!write_wave(tprint("%/no/such/folder/x.wav", dir), samples, 16000));
+    expect(write_wave(tprint("%/no/such/folder/x.wav", dir), samples, 16000) != "");
 } @test
 
 multi_channel_round_trip :: (t: *Test) {
@@ -119,7 +119,7 @@ multi_channel_round_trip :: (t: *Test) {
     channels: [2][] float32;
     channels[0] = left;
     channels[1] = right;
-    require(write_wave_channels(path, channels, 22050));
+    require(write_wave_channels(path, channels, 22050) == "");
 
     wave, error := read_wave_channels(path);
     defer close(*wave);
@@ -132,7 +132,7 @@ multi_channel_round_trip :: (t: *Test) {
 
     too_short := float32.[0.25];
     channels[1] = too_short;
-    expect(!write_wave_channels(path, channels, 22050));
+    expect(write_wave_channels(path, channels, 22050) != "");
 } @test
 
 // ---- Configs ----
@@ -369,7 +369,7 @@ resampling_keeps_the_pitch :: (t: *Test) {
     r, error := open_resampler(in_rate, out_rate);
     defer close(*r);
     require(error == "");
-    out := resample(r, tone, flush = true);
+    out := resample(r, tone, flush = true,, temp);
     expect(abs(out.count - 8000) <= 2, tprint("% samples", out.count));
     crossings := upward_crossings(out);
     expect(abs(crossings - 440) <= 2, tprint("% cycles in a second", crossings));
@@ -396,28 +396,28 @@ speaker_manager_with_made_up_embeddings :: (t: *Test) {
     stranger := float32.[0, 0, 1, 0];
     short := float32.[1, 0];
 
-    expect(add_speaker(m, "alice", alice));
-    expect(add_speaker(m, "bob", bob));
-    expect(!add_speaker(m, "wrong-size", short));
+    expect_equal(add_speaker(m, "alice", alice), "");
+    expect_equal(add_speaker(m, "bob", bob), "");
+    expect(add_speaker(m, "wrong-size", short) != "");
     expect_equal(num_speakers(m), 2);
     expect(has_speaker(m, "alice"));
     expect(!has_speaker(m, "carol"));
 
-    names := all_speakers(m);
+    names := all_speakers(m,, temp);
     require(names.count == 2);
     expect(array_find(names, "alice") && array_find(names, "bob"));
 
-    expect_equal(search_speaker(m, alice_close), "alice");
-    expect_equal(search_speaker(m, bob), "bob");
-    expect_equal(search_speaker(m, stranger), "");
-    expect_equal(search_speaker(m, short), "");
+    expect_equal(search_speaker(m, alice_close,, temp), "alice");
+    expect_equal(search_speaker(m, bob,, temp), "bob");
+    expect_equal(search_speaker(m, stranger,, temp), "");
+    expect_equal(search_speaker(m, short,, temp), "");
 
     expect(verify_speaker(m, "alice", alice_close));
     expect(!verify_speaker(m, "bob", alice_close));
     expect(!verify_speaker(m, "alice", short));
 
     between := float32.[0.8, 0.6, 0, 0];
-    matches := best_speakers(m, between, threshold = 0.1, count = 5);
+    matches := best_speakers(m, between, threshold = 0.1, count = 5,, temp);
     require(matches.count == 2);
     expect_equal(matches[0].name, "alice");
     expect_equal(matches[1].name, "bob");
@@ -426,7 +426,7 @@ speaker_manager_with_made_up_embeddings :: (t: *Test) {
     samples: [2][] float32;
     samples[0] = alice;
     samples[1] = alice_close;
-    expect(add_speaker(m, "alice-averaged", samples));
+    expect_equal(add_speaker(m, "alice-averaged", samples), "");
     expect(verify_speaker(m, "alice-averaged", alice));
 
     expect(remove_speaker(m, "bob"));

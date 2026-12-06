@@ -32,12 +32,29 @@ main :: () {
     }
     defer close(*wave);
 
-    stream := create_stream(recognizer);
+    stream:, error = create_stream(recognizer);
+    if error {
+        print("%\n", error);
+        exit(1);
+    }
     defer close(*stream);
-    accept_waveform(stream, wave.samples, wave.sample_rate);
-    decode(recognizer, stream);
+    error = accept_waveform(*stream, wave.samples, wave.sample_rate);
+    if error {
+        print("%\n", error);
+        exit(1);
+    }
+    error = decode(recognizer, stream);
+    if error {
+        print("%\n", error);
+        exit(1);
+    }
 
-    result := get_result(stream);
+    result:, error = stream_result(stream);
+    if error {
+        print("%\n", error);
+        exit(1);
+    }
+    defer free_result(*result);
     print("%\n", result.text);
     print("% tokens; the last begins % seconds in\n", result.tokens.count, ifx result.timestamps.count then result.timestamps[result.timestamps.count - 1] else 0);
 }

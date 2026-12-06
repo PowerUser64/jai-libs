@@ -42,9 +42,21 @@ main :: () {
         exit(1);
     }
 
-    for find_speech(vad, wave.samples) {
+    segments:, error = find_speech(vad, wave.samples);
+    if error {
+        print("%\n", error);
+        exit(1);
+    }
+    defer free_segments(*segments);
+
+    for segments {
         from := cast(float32) it.start / 16000;
         to := cast(float32) (it.start + it.samples.count) / 16000;
-        print("%s to %s: %\n", from, to, transcribe(recognizer, it.samples, 16000));
+        text, text_error := transcribe(recognizer, it.samples, 16000,, temp);
+        if text_error {
+            print("%s to %s: %\n", from, to, text_error);
+            continue;
+        }
+        print("%s to %s: %\n", from, to, text);
     }
 }

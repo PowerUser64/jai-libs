@@ -1,10 +1,11 @@
 // Typed configuration, in Jai strings. Each struct mirrors the C struct of the same purpose member for member, with the
 // same member names, so upstream's documentation applies directly. An empty string means "not set". Numbers left at 0
-// get upstream's defaults, except where a default below says otherwise.
+// get upstream's defaults, except where a default below says otherwise. Whole numbers are `int` here, and checked on the
+// way to C.
 
-Feature_Config :: struct {
-    sample_rate: s32 = 16000; // of the model; audio at any other rate is resampled for you
-    feature_dim: s32 = 80;
+Sherpa_Feature_Config :: struct {
+    sample_rate: int = 16000; // of the model; audio at any other rate is resampled for you
+    feature_dim: int = 80;
 }
 
 Homophone_Replacer_Config :: struct {
@@ -30,7 +31,7 @@ Online_Model_Config :: struct {
         model: string;
     };
     tokens: string;
-    num_threads: s32 = 1;
+    num_threads: int = 1;
     provider: string = "cpu";
     debug: bool;
     model_type: string; // leave empty to read it from the model's metadata
@@ -40,10 +41,10 @@ Online_Model_Config :: struct {
 }
 
 Online_Recognizer_Config :: struct {
-    feat_config: Feature_Config;
+    feat_config: Sherpa_Feature_Config;
     model_config: Online_Model_Config;
     decoding_method: string = "greedy_search"; // or modified_beam_search
-    max_active_paths: s32 = 4;
+    max_active_paths: int = 4;
 
     // Endpointing splits a long stream into utterances; see [is_endpoint].
     enable_endpoint: bool = true;
@@ -56,7 +57,7 @@ Online_Recognizer_Config :: struct {
     hotwords_score: float32 = 1.5;
     ctc_fst_decoder_config: struct {
         graph: string;
-        max_active: s32;
+        max_active: int;
     };
     rule_fsts, rule_fars: string;
     blank_penalty: float32;
@@ -79,14 +80,14 @@ Offline_Model_Config :: struct {
         encoder, decoder: string;
         language: string; // empty: detect it, on multilingual models
         task: string = "transcribe";
-        tail_paddings: s32 = -1;
+        tail_paddings: int = -1;
         enable_token_timestamps, enable_segment_timestamps: bool;
     };
     tdnn: struct {
         model: string;
     };
     tokens: string;
-    num_threads: s32 = 1;
+    num_threads: int = 1;
     debug: bool;
     provider: string = "cpu";
     model_type: string;
@@ -124,9 +125,9 @@ Offline_Model_Config :: struct {
     };
     funasr_nano: struct {
         encoder_adaptor, llm, embedding, tokenizer, system_prompt, user_prompt: string;
-        max_new_tokens: s32;
+        max_new_tokens: int;
         temperature, top_p: float32;
-        seed: s32;
+        seed: int;
         language: string;
         itn: bool = true;
         hotwords: string;
@@ -136,9 +137,9 @@ Offline_Model_Config :: struct {
     };
     qwen3_asr: struct {
         conv_frontend, encoder, decoder, tokenizer: string;
-        max_total_len, max_new_tokens: s32;
+        max_total_len, max_new_tokens: int;
         temperature, top_p: float32;
-        seed: s32;
+        seed: int;
         hotwords: string;
     };
     cohere_transcribe: struct {
@@ -148,14 +149,14 @@ Offline_Model_Config :: struct {
 }
 
 Offline_Recognizer_Config :: struct {
-    feat_config: Feature_Config;
+    feat_config: Sherpa_Feature_Config;
     model_config: Offline_Model_Config;
     lm_config: struct {
         model: string;
         scale: float32;
     };
     decoding_method: string = "greedy_search"; // or modified_beam_search
-    max_active_paths: s32 = 4;
+    max_active_paths: int = 4;
     hotwords_file: string;
     hotwords_score: float32 = 1.5;
     rule_fsts, rule_fars: string;
@@ -163,17 +164,17 @@ Offline_Recognizer_Config :: struct {
     hr: Homophone_Replacer_Config;
     ctc_fst_decoder_config: struct {
         graph: string;
-        max_active: s32;
+        max_active: int;
     };
 }
 
 // ---- Keyword spotting -------------------------------------------------------------------------------------------
 
 Keyword_Spotter_Config :: struct {
-    feat_config: Feature_Config;
+    feat_config: Sherpa_Feature_Config;
     model_config: Online_Model_Config;
-    max_active_paths: s32 = 4;
-    num_trailing_blanks: s32 = 1;
+    max_active_paths: int = 4;
+    num_trailing_blanks: int = 1;
     keywords_score: float32 = 1;
     keywords_threshold: float32 = 0.25;
     keywords_file: string;
@@ -187,15 +188,15 @@ Vad_Model_Config :: struct {
     threshold: float32 = 0.5;
     min_silence_duration: float32 = 0.5; // seconds
     min_speech_duration: float32 = 0.25; // seconds
-    window_size: s32; // samples; 0 picks the model's own: 512 for Silero, 256 for TEN
+    window_size: int; // samples; 0 picks the model's own: 512 for Silero, 256 for TEN
     max_speech_duration: float32 = 20; // seconds
 }
 
 Vad_Config :: struct {
     silero_vad: Vad_Model_Config;
     ten_vad: Vad_Model_Config;
-    sample_rate: s32 = 16000;
-    num_threads: s32 = 1;
+    sample_rate: int = 16000;
+    num_threads: int = 1;
     provider: string = "cpu";
     debug: bool;
 }
@@ -209,7 +210,7 @@ Tts_Model_Config :: struct {
         length_scale: float32;
         dict_dir: string;
     };
-    num_threads: s32 = 1;
+    num_threads: int = 1;
     debug: bool;
     provider: string = "cpu";
     matcha: struct {
@@ -233,7 +234,7 @@ Tts_Model_Config :: struct {
     };
     pocket: struct {
         lm_flow, lm_main, encoder, decoder, text_conditioner, vocab_json, token_scores_json: string;
-        voice_embedding_cache_capacity: s32;
+        voice_embedding_cache_capacity: int;
     };
     supertonic: struct {
         duration_predictor, text_encoder, vector_estimator, vocoder, tts_json, unicode_indexer, voice_style: string;
@@ -243,7 +244,7 @@ Tts_Model_Config :: struct {
 Tts_Config :: struct {
     model: Tts_Model_Config;
     rule_fsts, rule_fars: string;
-    max_num_sentences: s32 = 1; // how many sentences to synthesize at a time
+    max_num_sentences: int = 1; // how many sentences to synthesize at a time
     silence_scale: float32 = 0.2;
 }
 
@@ -251,7 +252,7 @@ Tts_Config :: struct {
 
 Speaker_Embedding_Config :: struct {
     model: string;
-    num_threads: s32 = 1;
+    num_threads: int = 1;
     debug: bool;
     provider: string = "cpu";
 }
@@ -259,8 +260,9 @@ Speaker_Embedding_Config :: struct {
 // ---- Finding the files in a model folder ------------------------------------------------------------------------
 
 // These read the files that upstream's model archives contain, and work out which kind of model it is. The result is a
-// plain struct, so change anything you like before opening it. Its strings use temporary storage: open the recognizer
-// before the next `reset_temporary_storage`. On failure `error` says what was missing.
+// plain struct, so change anything you like before opening it. Its strings are temporary, whatever `context.allocator`
+// is, because nothing could tell them from strings you assign yourself in order to free them: open the recognizer, which
+// copies what it keeps, before the next `reset_temporary_storage`. On failure `error` says what was missing.
 //
 // `prefer_int8` picks quantized `.int8.onnx` files when a folder has both: smaller and quicker, slightly less accurate.
 
@@ -355,10 +357,11 @@ keyword_config_from_folder :: (folder: string, prefer_int8 := true) -> Keyword_S
     return c, "";
 }
 
-// `model` is a Silero or TEN VAD .onnx file; which one is read from its name.
+// `model` is a Silero or TEN VAD .onnx file; which one is read from its name, and it's Silero unless the name says TEN.
 vad_config_from_file :: (model: string) -> Vad_Config {
     c: Vad_Config;
-    if contains(to_lower_copy(path_filename(model)), "ten") {
+    name := to_lower_copy(path_filename(model));
+    if !contains(name, "silero") && contains(name, "ten") {
         c.ten_vad.model = model;
     } else {
         c.silero_vad.model = model;
@@ -425,7 +428,79 @@ tts_config_from_folder :: (folder: string, prefer_int8 := true) -> Tts_Config, e
     return c, "";
 }
 
+// ---- Advanced: reaching the C API --------------------------------------------------------------------------------
+
+// The C form of a config, for use with `C :: #import "sherpa-onnx/c";`. Its strings are temporary.
+to_c :: (config: Offline_Recognizer_Config) -> C.OfflineRecognizerConfig {
+    c: C.OfflineRecognizerConfig;
+    fill(*c, config);
+    return c;
+} @UseResult
+
+to_c :: (config: Online_Recognizer_Config) -> C.OnlineRecognizerConfig {
+    c: C.OnlineRecognizerConfig;
+    fill(*c, config);
+    c.hotwords_buf_size = cast(s32) config.hotwords_buf.count;
+    c.model_config.tokens_buf_size = cast(s32) config.model_config.tokens_buf.count;
+    return c;
+} @UseResult
+
+to_c :: (config: Keyword_Spotter_Config) -> C.KeywordSpotterConfig {
+    c: C.KeywordSpotterConfig;
+    fill(*c, config);
+    c.keywords_buf_size = cast(s32) config.keywords_buf.count;
+    c.model_config.tokens_buf_size = cast(s32) config.model_config.tokens_buf.count;
+    return c;
+} @UseResult
+
+to_c :: (config: Vad_Config) -> C.VadModelConfig {
+    c: C.VadModelConfig;
+    fill(*c, config);
+    return c;
+} @UseResult
+
+to_c :: (config: Tts_Config) -> C.OfflineTtsConfig {
+    c: C.OfflineTtsConfig;
+    fill(*c, config);
+    return c;
+} @UseResult
+
 #scope_module
+
+// The first file a config names that isn't there, as an error, or "" if they all are. sherpa-onnx reports these only on
+// stderr. Every string member names a file or folder, except those in NOT_PATHS. An unset one is empty.
+config_problem :: (procedure: string, config: $T) -> string {
+    named := 0;
+    problem := missing_file(procedure, "", *config, cast(*Type_Info_Struct) type_info(T), *named);
+    if problem return problem;
+    if !named return tprint("sherpa-onnx.%: this config names no model files. Fill it in, or start from a *_config_from_folder procedure", procedure);
+    return "";
+}
+
+missing_file :: (procedure: string, prefix: string, data: *void, info: *Type_Info_Struct, named: *int) -> string {
+    for member: info.members {
+        if member.offset_in_bytes < 0 continue;
+        at := data + member.offset_in_bytes;
+        if member.type.type == .STRUCT {
+            problem := missing_file(procedure, ifx prefix then tprint("%.%", prefix, member.name) else member.name, at, cast(*Type_Info_Struct) member.type, named);
+            if problem return problem;
+        } else if member.type.type == .STRING {
+            value := (cast(*string) at).*;
+            if !value || array_find(NOT_PATHS, member.name) continue;
+            named.* += 1;
+            paths := string.[value];
+            list: [] string = paths;
+            if member.name == "rule_fsts" || member.name == "rule_fars" list = split(value, ",",, temp);
+            for path: list if !file_exists(path) return tprint("sherpa-onnx.%: % names a file that isn't there: %", procedure, ifx prefix then tprint("%.%", prefix, member.name) else member.name, path);
+        }
+    }
+    return "";
+}
+
+NOT_PATHS :: string.[
+    "provider", "model_type", "modeling_unit", "decoding_method", "language", "lang", "task", "src_lang", "tgt_lang",
+    "system_prompt", "user_prompt", "hotwords", "tokens_buf", "hotwords_buf", "keywords_buf",
+];
 
 // Converts a mirror struct to its C struct. Strings use temporary storage; the C library copies what it keeps.
 fill :: (dest: *$D, source: $S) {
@@ -451,7 +526,12 @@ copy_members :: (dest: *void, dest_info: *Type_Info_Struct, source: *void, sourc
             }
         } else if tag == .BOOL {
             (cast(*s32) b).* = cast(s32) ifx (cast(*bool) a).* then 1 else 0;
-        } else if tag == .INTEGER || tag == .FLOAT {
+        } else if tag == .INTEGER {
+            assert(to.type.runtime_size == size_of(s32));
+            value := (cast(*int) a).*;
+            assert(value >= S32_MIN && value <= S32_MAX, "sherpa-onnx: % is too large for %", value, from.name);
+            (cast(*s32) b).* = cast,trunc(s32) value;
+        } else if tag == .FLOAT {
             assert(from.type.runtime_size == to.type.runtime_size);
             memcpy(b, a, from.type.runtime_size);
         } else if tag == .STRUCT {
@@ -544,7 +624,7 @@ trim_right :: (s: string, chars: string) -> string {
     while result.count {
         last := result[result.count - 1];
         found := false;
-        for 0..chars.count - 1 if chars[it] == last found = true;
+        for chars if it == last found = true;
         if !found break;
         result.count -= 1;
     }
@@ -553,6 +633,6 @@ trim_right :: (s: string, chars: string) -> string {
 
 to_lower_copy :: (s: string) -> string {
     out := copy_temporary_string(s);
-    for 0..out.count - 1 if out[it] >= #char "A" && out[it] <= #char "Z" out[it] += 32;
+    for *out if it.* >= #char "A" && it.* <= #char "Z" it.* += 32;
     return out;
 }

@@ -1,4 +1,4 @@
-// Regenerates sherpa-onnx/c.jai from vendor/include/c-api.h. Maintainers only; consumers never run this:
+// Regenerates sherpa-onnx/c/module.jai from vendor/include/c-api.h. Maintainers only; consumers never run this:
 //   jaic tools/generate.jai -interp
 // Needs a C compiler and llvm-nm on PATH, and a built sherpa-onnx/lib/<host>/ (see tools/build_libs.jai).
 //
@@ -23,5 +23,5 @@ main :: () {
     o.try_to_preserve_comments = false; // the header's documentation lives upstream; it would be 5,000 lines here
     array_add(*o.extra_clang_arguments, "-std=c2x"); // so `f()` in the header means no arguments, not C89 "unspecified"
     o.footer = "#scope_file\n#load \"link.jai\";\n";
-    if !generate_bindings(o, "sherpa-onnx/c.jai") exit(1);
+    if !generate_bindings(o, "sherpa-onnx/c/module.jai") exit(1);
 }

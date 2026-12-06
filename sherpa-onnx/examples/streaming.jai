@@ -42,6 +42,11 @@ main :: () {
     defer close(*wave);
 
     display: Display;
-    text := transcribe_streaming(recognizer, wave.samples, wave.sample_rate, *display, show);
+    text:, error = transcribe_streaming(recognizer, wave.samples, wave.sample_rate, *display, show);
+    if error {
+        print("%\n", error);
+        exit(1);
+    }
+    defer free(text);
     print("\n% updates\n%\n", display.updates, text);
 }

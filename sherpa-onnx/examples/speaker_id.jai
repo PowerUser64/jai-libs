@@ -35,7 +35,12 @@ main :: () {
             exit(1);
         }
         defer close(*wave);
-        return compute_embedding(extractor, wave.samples, wave.sample_rate);
+        embedding:, error = compute_embedding(extractor, wave.samples, wave.sample_rate);
+        if error {
+            print("%: %\n", path, error);
+            exit(1);
+        }
+        return embedding;
     }
 
     for 3..args.count - 1 {
@@ -44,14 +49,30 @@ main :: () {
             print("expected <name>=<file.wav>, not %\n", args[it]);
             exit(1);
         }
-        if !add_speaker(manager, parts[0], embed(extractor, parts[1])) {
-            print("cannot enroll %\n", parts[0]);
+        embedding := embed(extractor, parts[1]);
+        defer array_free(embedding);
+        error = add_speaker(manager, parts[0], embedding);
+        if error {
+            print("%\n", error);
             exit(1);
         }
     }
 
     unknown := embed(extractor, args[2]);
-    for best_speakers(manager, unknown, threshold = 0, count = 5) print("%: %\n", it.name, it.score);
-    name := search_speaker(manager, unknown, 0.3);
+    defer array_free(unknown);
+    best:, error = best_speakers(manager, unknown, threshold = 0, count = 5);
+    if error {
+        print("%\n", error);
+        exit(1);
+    }
+    defer array_free(best);
+    for best print("%: %\n", it.name, it.score);
+
+    name:, error = search_speaker(manager, unknown, 0.3);
+    if error {
+        print("%\n", error);
+        exit(1);
+    }
+    defer free(name);
     print("it is: %\n", ifx name then name else "nobody enrolled");
 }

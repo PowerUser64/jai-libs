@@ -42,7 +42,10 @@ main :: () {
     assert(!error, error);
     defer close(*wave);
 
-    print("%\n", transcribe(recognizer, wave));
+    text:, error = transcribe(recognizer, wave);
+    assert(!error, error);
+    defer free(text);
+    print("%\n", text);
 }
 ```
 
@@ -50,9 +53,15 @@ main :: () {
 jaic main.jai -import_dir path/to/sherpa-onnx -exe main && ./main
 ```
 
-`-import_dir` names the folder that contains the `sherpa-onnx/` module, so this folder when you run it from a clone of this repo.
+`-import_dir` names the folder that contains the `sherpa-onnx/` module, so this folder when you run it from a clone of this repo. Without the archive, the compile stops and says how to get it.
 
-Run the examples and tests from here:
+## Getting it into a project
+
+1. Copy `sherpa-onnx/` (the inner folder, holding `module.jai`) into `modules/` beside your program, with its archive fetched into `lib/`. It needs nothing else.
+2. Or point at it: `jaic main.jai -import_dir path/to/this/folder`.
+3. Or with Jacket: `jacket dep add <this repository> --name sherpa-onnx --module sherpa-onnx/sherpa-onnx`, then `jacket run`.
+
+## Run from here
 
 ```sh
 jaic examples/hello.jai -import_dir . -exe examples/hello.bin && examples/hello.bin     # needs no model
@@ -87,9 +96,32 @@ On Linux, archives built by the workflow on Ubuntu 22.04 are expected to need gl
 
 ## API
 
-Every object with C resources has `close(*x)`, which is safe after a failed open and safe to call twice, so `defer close(*x)` works everywhere. `open_*` returns the object and an `error` string, empty on success; upstream prints the detailed reason on stderr. Missing and corrupt model files are errors, not crashes.
+Every object with C resources has `close(*x)`, which zeroes it and is safe after a failed open and safe to call twice, so `defer close(*x)` works everywhere. Close streams before the recognizer they came from. A zero or closed value gives an error, or an assertion from the few procedures with nowhere to put one (`is_ready`, `reset`, `num_speakers` and their like).
 
-Text and arrays returned by value use temporary storage: copy what you keep, and call `reset_temporary_storage` now and then in long-running loops. Audio is mono `float32` from -1 to 1. Recognizers accept any sample rate and resample for you.
+Errors come last and are empty on success, so `if error` reads naturally. A missing file is named, along with the config member that names it.
+
+**Memory.** sherpa-onnx and onnxruntime allocate their own state with C++ `new` and `malloc`, not `context.allocator`, and offer no hook. What this binding hands you comes from `context.allocator`, so `,, temp` works on any call:
+
+| You got | Release it with |
+|---|---|
+| A `string` or `[] float32`: `transcribe`, `resample`, `compute_embedding`, `search_speaker`, `write_wave_to_memory` | `free`, `array_free` |
+| `all_speakers`, `best_speakers`: their text shares the array's allocation | `array_free` |
+| `Offline_Result`, `Online_Result`, `Keyword_Result` | `free_result(*r)` |
+| `Speech_Segment`, or the list from `find_speech` | `free_segment(*s)`, `free_segments(*list)` |
+| Anything from an `open_*`, `create_stream`, `read_wave*`, `generate` | `close(*x)` |
+| Error text, and the strings in a `*_config_from_folder` config, which are temporary | Nothing. Open what you're opening before the next `reset_temporary_storage` |
+
+The `free_` procedures and `close` remember the allocator, so they may run under another one. `samples` in a `Sherpa_Wave` or `Sherpa_Audio` is borrowed, and lasts until `close`.
+
+Audio is mono `float32` from -1 to 1, at any sample rate from 1000 Hz to 1 MHz. Recognizers resample for you. Whole numbers, including those in configs, are `int`.
+
+**Logging.** sherpa-onnx writes its own diagnostics to stderr, with paths from the machine that built it, and has no hook to route them. This binding logs nothing itself. It returns errors.
+
+**What can still end your program.** sherpa-onnx calls `exit` or lets a C++ exception escape in some situations it can't report. Those this binding can see coming are errors: a sample rate out of range, a clip under `OFFLINE_MIN_SECONDS`, a second clip on an offline stream, an unknown `decoding_method`, a Silero rate other than 16000, a bad `buffer_seconds`. These remain, because they depend on what's inside the model:
+
+- a real model file in the wrong member, such as an encoder given as a decoder, or a transducer given as Whisper;
+- a `feature_dim` the model doesn't take, which fails at the first decode;
+- a positive `window_size` the VAD model doesn't take.
 
 ### Configs
 
@@ -111,9 +143,9 @@ Only zipformer transducers and Piper have been run from a real folder. The other
 |---|---|
 | `open_recognizer(config)` | Takes either config, giving an `Offline_Recognizer` or `Online_Recognizer` |
 | `transcribe(recognizer, wave)` or `(recognizer, samples, rate)` | Offline, in one call |
-| `create_stream(recognizer, hotwords = ...)`, `accept_waveform`, `decode`, `get_result` | Offline, with tokens, timestamps and language. `decode` also takes a `[] Offline_Stream` as a batch |
+| `create_stream(recognizer, hotwords = ...)`, `accept_waveform(*stream, ...)`, `decode`, `stream_result`, `free_result` | Offline, with tokens, timestamps and language. A stream takes one clip, and so takes a pointer. `decode` also takes a `[] Offline_Stream` as a batch |
 | `transcribe_streaming(recognizer, samples, rate, *user, on_text)` | Online, calling `on_text(user, text, is_final)` as the text changes |
-| `accept_silence`, `accept_waveform`, `is_ready`, `decode_ready`, `get_result`, `is_endpoint`, `reset`, `input_finished` | Online, by hand, for live audio |
+| `accept_silence`, `accept_waveform`, `is_ready`, `decode_ready`, `stream_result`, `is_endpoint`, `reset`, `input_finished` | Online, by hand, for live audio |
 
 For live audio, lead with `accept_silence` and end with `input_finished`, which adds silence of its own: streaming models can lose the first and last words otherwise. The same goes for upstream's own programs, which pad by the same amounts.
 
@@ -121,17 +153,17 @@ For live audio, lead with `accept_silence` and end with `input_finished`, which 
 
 | Call | Purpose |
 |---|---|
-| `open_tts`, `generate(tts, text, options)` | Speech as an `Audio`, which you `close` |
+| `open_tts`, `generate(tts, text, options)` | Speech as a `Sherpa_Audio`, which you `close`. Options are a `Tts_Options` |
 | `generate(tts, text, *user, on_chunk, options)` | Also hands over audio as it is made; `on_chunk` returns false to stop |
 | `sample_rate(tts)`, `num_speakers(tts)` | |
-| `open_vad`, `find_speech(vad, samples)` | All speech segments in some audio, in one call |
-| `accept_waveform(vad, samples)`, `next_segment`, `is_speech`, `flush`, `reset` | The same, for live audio |
+| `open_vad`, `find_speech(vad, samples)`, `free_segments` | All speech segments in some audio, in one call |
+| `accept_waveform(vad, samples)`, `next_segment`, `free_segment`, `is_speech`, `flush`, `reset` | The same, for live audio |
 | `open_keyword_spotter`, `spot_keywords(spotter, samples, rate, *user, on_keyword)` | Calls back for each keyword found |
-| `create_stream(spotter, keywords = ...)`, `is_ready`, `decode`, `get_result`, `reset` | The same, by hand |
+| `create_stream(spotter, keywords = ...)`, `is_ready`, `decode`, `stream_result`, `free_result`, `reset` | The same, by hand |
 | `open_speaker_embedding_extractor`, `compute_embedding`, `dimension` | A vector describing a voice |
 | `open_speaker_manager`, `add_speaker`, `remove_speaker`, `has_speaker`, `all_speakers`, `search_speaker`, `best_speakers`, `verify_speaker` | Enrolling voices and looking them up |
 
-Keywords are written as the model's tokens, not as text, since the C API has no converter: `▁LOVE LY ▁CHI L D @LOVELY_CHILD`, one per line. Upstream's `sherpa-onnx-cli text2token` makes them.
+Keywords are written as the model's tokens, not as text, since the C API has no converter: `▁LOVE LY ▁CHI L D @LOVELY_CHILD`, one per line. Upstream's `sherpa-onnx-cli text2token` makes them. Keywords and hotwords that don't encode are skipped with a line on stderr, and aren't an error here, since sherpa-onnx doesn't report them.
 
 Piper voices no longer use espeak-ng in this version of sherpa-onnx, so they need a phoneme lexicon beside the model. `fetch_model tts` includes one, and `lexicon-en-us.txt` is in upstream's `tts-models` release.
 
@@ -139,13 +171,27 @@ Piper voices no longer use espeak-ng in this version of sherpa-onnx, so they nee
 
 | Call | Purpose |
 |---|---|
-| `read_wave(path)`, `read_wave_from_memory(bytes)` | Mono file into a `Wave`, which you `close` |
+| `read_wave(path)`, `read_wave_from_memory(bytes)` | A file's first channel into a `Sherpa_Wave`, which you `close` |
 | `write_wave(path, samples, rate)`, `write_wave_to_memory(samples, rate)` | 16-bit PCM |
 | `read_wave_channels(path)`, `write_wave_channels(path, channels, rate)` | Several channels |
-| `open_resampler(from, to)`, `resample(r, samples, flush = false)` | Changing the sample rate |
+| `open_resampler(from, to)`, `resample(r, samples, flush = false)` | Changing the sample rate, with a `Sherpa_Resampler` |
 | `sherpa_version()`, `onnxruntime_version()`, `sherpa_git_sha1()` | |
 
-The raw C API is available as `C`, with `SherpaOnnx` stripped from its names, for example `C.CreateOfflineRecognizer`. Punctuation, audio tagging, diarization, denoising, source separation, language identification, forced alignment and diacritization are reachable that way; `to_c(config)` converts the configs above for it.
+The raw C API stays out of plain imports. Write `C :: #import "sherpa-onnx/c";` to reach it, with `SherpaOnnx` stripped from its names, for example `C.CreateOfflineRecognizer`. It's the module this one uses, so `x.handle` passes straight to it. Punctuation, audio tagging, diarization, denoising, source separation, language identification, forced alignment and diacritization are reachable that way; `to_c(config)` converts the configs above for it.
+
+### Using it at compile time
+
+With a shared build beside the Linux archive, compile-time code can call this module, and the final program still links the archive:
+
+```sh
+jaic tools/make_shared.jai -interp     # needs cc; about 37 MB, so it's opt-in and not committed
+```
+
+```jai
+VERSION :: #run sherpa_version();
+```
+
+Without one, `#run` calling into sherpa-onnx is a compile error rather than a silent use of some system library. Callbacks from C into `#run` code don't work yet, so `generate` with `on_chunk` can't run there. Nothing has been run this way on macOS or Windows.
 
 ## Models
 
@@ -164,7 +210,7 @@ Only needed when upgrading sherpa-onnx or building an archive yourself. Consumer
 
 ```sh
 jaic tools/build_libs.jai -interp   # download and merge upstream's static build into sherpa-onnx/lib/<host>/
-jaic tools/generate.jai -interp     # regenerate sherpa-onnx/c.jai from vendor/include/c-api.h; needs cc and llvm-nm
+jaic tools/generate.jai -interp     # regenerate sherpa-onnx/c/module.jai from vendor/include/c-api.h; needs cc and llvm-nm
 ```
 
 Nothing is compiled from upstream source: k2-fsa publishes static builds, with static onnxruntime, for all five platforms, and building onnxruntime from source would be far slower and more fragile. These scripts are written in Jai and drive these tools:

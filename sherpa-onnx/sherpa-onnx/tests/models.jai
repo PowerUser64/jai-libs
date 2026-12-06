@@ -40,14 +40,15 @@ offline_transcribes_exactly :: (t: *Test) {
     wave := read_wave(tprint("%/test_wavs/0.wav", folder));
     defer close(*wave);
     require(wave.handle != null);
-    expect_equal(transcribe(recognizer, wave), TRANSCRIPT_0);
+    expect_equal(transcribe(recognizer, wave,, temp), TRANSCRIPT_0);
 
     // The long-hand route, with the details.
     stream := create_stream(recognizer);
     defer close(*stream);
-    accept_waveform(stream, wave.samples, wave.sample_rate);
-    decode(recognizer, stream);
-    result := get_result(stream);
+    require(accept_waveform(*stream, wave.samples, wave.sample_rate) == "");
+    require(decode(recognizer, stream) == "");
+    result := stream_result(stream);
+    defer free_result(*result);
     expect_equal(result.text, TRANSCRIPT_0);
     expect(result.tokens.count > 10);
     expect_equal(result.timestamps.count, result.tokens.count);
@@ -78,11 +79,12 @@ offline_handles_other_rates_and_batches :: (t: *Test) {
     streams[1] = create_stream(recognizer);
     defer close(*streams[0]);
     defer close(*streams[1]);
-    accept_waveform(streams[0], first.samples, first.sample_rate);
-    accept_waveform(streams[1], second.samples, second.sample_rate);
-    decode(recognizer, streams);
-    expect_equal(get_result(streams[0]).text, TRANSCRIPT_0);
-    expect(contains(get_result(streams[1]).text, "HESTER PRYNNE"), get_result(streams[1]).text);
+    require(accept_waveform(*streams[0], first.samples, first.sample_rate) == "");
+    require(accept_waveform(*streams[1], second.samples, second.sample_rate) == "");
+    require(decode(recognizer, streams) == "");
+    expect_equal(stream_result(streams[0],, temp).text, TRANSCRIPT_0);
+    heard_second := stream_result(streams[1],, temp).text;
+    expect(contains(heard_second, "HESTER PRYNNE"), heard_second);
 } @test
 
 streaming_matches_upstream_and_calls_back :: (t: *Test) {
@@ -108,7 +110,7 @@ streaming_matches_upstream_and_calls_back :: (t: *Test) {
         else seen.partials += 1;
         if text.count < seen.longest && !is_final seen.longest = -1000000; // partial results only ever grow here
         seen.longest = max(seen.longest, text.count);
-    });
+    },, temp);
     expect_equal(text, STREAMING_0);
     expect(seen.partials > 3, tprint("% partial results", seen.partials));
     expect_equal(seen.finals, 1);
@@ -121,7 +123,7 @@ streaming_matches_upstream_and_calls_back :: (t: *Test) {
     accept_waveform(stream, wave.samples, wave.sample_rate);
     input_finished(stream, wave.sample_rate);
     decode_ready(recognizer, stream);
-    expect_equal(get_result(recognizer, stream).text, STREAMING_0);
+    expect_equal(stream_result(recognizer, stream,, temp).text, STREAMING_0);
 } @test
 
 voice_activity_finds_the_speech :: (t: *Test) {
@@ -143,7 +145,7 @@ voice_activity_finds_the_speech :: (t: *Test) {
     defer close(*vad);
     require(error == "");
 
-    segments := find_speech(vad, audio);
+    segments := find_speech(vad, audio,, temp);
     require(segments.count >= 1);
     first := segments[0];
     last := segments[segments.count - 1];
@@ -155,7 +157,7 @@ voice_activity_finds_the_speech :: (t: *Test) {
     // Silence alone has none.
     quiet := NewArray(3 * 16000, float32);
     defer array_free(quiet);
-    expect_equal(find_speech(vad, quiet).count, 0);
+    expect_equal(find_speech(vad, quiet,, temp).count, 0);
 } @test
 
 keywords_are_spotted_in_the_right_clips :: (t: *Test) {
@@ -211,7 +213,7 @@ speakers_are_told_apart :: (t: *Test) {
     embed :: (extractor: Speaker_Embedding_Extractor, path: string) -> [] float32 {
         wave := read_wave(path);
         defer close(*wave);
-        return compute_embedding(extractor, wave.samples, wave.sample_rate);
+        return compute_embedding(extractor, wave.samples, wave.sample_rate,, temp);
     }
     one := embed(extractor, tprint("%/test_wavs/0.wav", clips));
     two := embed(extractor, tprint("%/test_wavs/1.wav", clips));
@@ -220,10 +222,10 @@ speakers_are_told_apart :: (t: *Test) {
 
     manager := open_speaker_manager(dim);
     defer close(*manager);
-    expect(add_speaker(manager, "speaker-1089", one));
-    expect(add_speaker(manager, "speaker-1221", two));
+    expect_equal(add_speaker(manager, "speaker-1089", one), "");
+    expect_equal(add_speaker(manager, "speaker-1221", two), "");
 
-    expect_equal(search_speaker(manager, two_again, 0.3), "speaker-1221");
+    expect_equal(search_speaker(manager, two_again, 0.3,, temp), "speaker-1221");
     expect(verify_speaker(manager, "speaker-1221", two_again, 0.3));
     expect(!verify_speaker(manager, "speaker-1089", two_again, 0.3));
 } @test
@@ -268,7 +270,7 @@ text_to_speech_round_trips_through_recognition :: (t: *Test) {
     recognizer, recognizer_error := open_recognizer(config_ears);
     defer close(*recognizer);
     require(recognizer_error == "");
-    heard := transcribe(recognizer, audio.samples, audio.sample_rate);
+    heard := transcribe(recognizer, audio.samples, audio.sample_rate,, temp);
     for string.["QUICK", "BROWN", "FOX", "LAZY", "DOG"] expect(contains(heard, it), heard);
 
     // A slower voice takes longer; stopping early stops early.
@@ -284,4 +286,292 @@ text_to_speech_round_trips_through_recognition :: (t: *Test) {
     });
     defer close(*stopped);
     expect_equal(stops.calls, 1);
+} @test
+
+// ---- What used to end the program, or give a silently wrong answer ----
+
+// Each of these aborted in sherpa-onnx, with an exception it doesn't catch, before the checks in accept_waveform and decode.
+offline_refuses_what_upstream_aborts_on :: (t: *Test) {
+    folder := model_path(OFFLINE_DIR);
+    if !file_exists(folder) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", folder));
+    config := offline_config_from_folder(folder);
+    recognizer, error := open_recognizer(config);
+    defer close(*recognizer);
+    require(error == "");
+
+    empty: [] float32;
+    text, too_little := transcribe(recognizer, empty, 16000,, temp);
+    expect(contains(too_little, "too little"), too_little);
+    expect_equal(text, "");
+
+    tiny: [560] float32;
+    _, too_little = transcribe(recognizer, tiny, 16000,, temp);
+    expect(contains(too_little, "too little"), too_little);
+
+    // Just long enough, measured against the sample rate rather than the count.
+    enough: [3200] float32;
+    _, too_little = transcribe(recognizer, enough, 16000,, temp);
+    expect_equal(too_little, "");
+    _, too_little = transcribe(recognizer, enough, 48000,, temp);
+    expect(contains(too_little, "too little"), too_little);
+
+    _, zero_rate := transcribe(recognizer, enough, 0,, temp);
+    expect(contains(zero_rate, "sample rate"), zero_rate);
+    _, negative_rate := transcribe(recognizer, enough, -1,, temp);
+    expect(contains(negative_rate, "sample rate"), negative_rate);
+    _, zero_wave := transcribe(recognizer, Sherpa_Wave.{},, temp);
+    expect(contains(zero_wave, "sample rate"), zero_wave);
+
+    // No audio yet, then audio twice.
+    stream, stream_error := create_stream(recognizer);
+    defer close(*stream);
+    require(stream_error == "");
+    no_audio := decode(recognizer, stream);
+    expect(contains(no_audio, "no audio"), no_audio);
+    require(accept_waveform(*stream, enough, 16000) == "");
+    again := accept_waveform(*stream, enough, 16000);
+    expect(contains(again, "already"), again);
+    expect_equal(decode(recognizer, stream), "");
+
+    // A batch: nothing to do, a stream with nothing in it, and one that was never opened.
+    none: [] Offline_Stream;
+    expect_equal(decode(recognizer, none), "");
+    fresh, fresh_error := create_stream(recognizer);
+    defer close(*fresh);
+    require(fresh_error == "");
+    batch: [2] Offline_Stream;
+    batch[0] = stream;
+    batch[1] = fresh;
+    no_audio = decode(recognizer, batch);
+    expect(contains(no_audio, "stream 1 has no audio"), no_audio);
+    batch[1] = .{};
+    not_opened := decode(recognizer, batch);
+    expect(contains(not_opened, "stream 1 isn't open"), not_opened);
+} @test
+
+online_refuses_what_upstream_aborts_on :: (t: *Test) {
+    folder := model_path(ONLINE_DIR);
+    if !file_exists(folder) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", folder));
+    config := online_config_from_folder(folder);
+    recognizer, error := open_recognizer(config);
+    defer close(*recognizer);
+    require(error == "");
+
+    samples: [1600] float32;
+    Nothing :: struct {}
+    nothing: Nothing;
+    _, zero_rate := transcribe_streaming(recognizer, samples, 0, *nothing, (n: *Nothing, text: string, is_final: bool) {},, temp);
+    expect(contains(zero_rate, "sample rate"), zero_rate);
+
+    stream, stream_error := create_stream(recognizer);
+    defer close(*stream);
+    require(stream_error == "");
+    too_slow := accept_waveform(stream, samples, 1);
+    expect(contains(too_slow, "sample rate"), too_slow);
+
+    // Not ready yet: nothing has been fed. This is a no-op rather than undefined.
+    expect(!is_ready(recognizer, stream));
+    expect_equal(decode(recognizer, stream), "");
+
+    streams: [1] Online_Stream;
+    streams[0] = stream;
+    expect_equal(decode(recognizer, streams), "");
+    streams[0] = .{};
+    not_opened := decode(recognizer, streams);
+    expect(contains(not_opened, "stream 0 isn't open"), not_opened);
+} @test
+
+// sherpa-onnx calls exit() on all of these, or refuses them with nothing but a line on stderr.
+recognizer_configs_are_checked_first :: (t: *Test) {
+    folder := model_path(OFFLINE_DIR);
+    if !file_exists(folder) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", folder));
+    config := offline_config_from_folder(folder);
+    config.decoding_method = "nope";
+    a, bad_method := open_recognizer(config);
+    defer close(*a);
+    expect(contains(bad_method, "decoding_method"), bad_method);
+
+    config.decoding_method = "greedy_search";
+    config.hotwords_file = tprint("%/tokens.txt", folder);
+    b, bad_hotwords := open_recognizer(config);
+    defer close(*b);
+    expect(contains(bad_hotwords, "modified_beam_search"), bad_hotwords);
+
+    config.hotwords_file = "";
+    config.rule_fsts = tprint("%/tokens.txt,/no/such/rule.fst", folder);
+    c, bad_rule := open_recognizer(config);
+    defer close(*c);
+    expect(contains(bad_rule, "rule_fsts") && contains(bad_rule, "/no/such/rule.fst"), bad_rule);
+
+    online := online_config_from_folder(model_path(ONLINE_DIR));
+    online.decoding_method = "nope";
+    d, online_bad_method := open_recognizer(online);
+    defer close(*d);
+    expect(contains(online_bad_method, "decoding_method"), online_bad_method);
+} @test
+
+// Everything a result holds goes back to the allocator it came from, whichever is current at the free.
+results_free_under_any_allocator :: (t: *Test) {
+    offline_folder := model_path(OFFLINE_DIR);
+    if !file_exists(offline_folder) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", offline_folder));
+    online_folder := model_path(ONLINE_DIR);
+    if !file_exists(online_folder) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", online_folder));
+    wave := read_wave(tprint("%/test_wavs/0.wav", offline_folder));
+    defer close(*wave);
+
+    a: Counts;
+    b: Counts;
+    from_a := Allocator.{ counting, *a };
+    from_b := Allocator.{ counting, *b };
+
+    recognizer, error := open_recognizer(offline_config_from_folder(offline_folder));
+    defer close(*recognizer);
+    require(error == "");
+    stream := create_stream(recognizer);
+    defer close(*stream);
+    require(accept_waveform(*stream, wave.samples, wave.sample_rate) == "");
+    require(decode(recognizer, stream) == "");
+    result := stream_result(stream,, from_a);
+    expect_equal(result.text, TRANSCRIPT_0);
+    expect(a.live > 0);
+    free_result(*result,, from_b);
+    expect_equal(a.live, 0);
+    expect_equal(b.frees, 0);
+    expect_equal(result.text, "");
+    free_result(*result,, from_b);
+
+    text := transcribe(recognizer, wave,, from_a);
+    expect_equal(text, TRANSCRIPT_0);
+    expect_equal(a.live, 1);
+    free(text,, from_a);
+    expect_equal(a.live, 0);
+
+    online, online_error := open_recognizer(online_config_from_folder(online_folder));
+    defer close(*online);
+    require(online_error == "");
+    live := create_stream(online);
+    defer close(*live);
+    require(accept_waveform(live, wave.samples, wave.sample_rate) == "");
+    require(input_finished(live, wave.sample_rate) == "");
+    require(decode_ready(online, live) == "");
+    so_far := stream_result(online, live,, from_a);
+    expect(so_far.tokens.count > 0);
+    free_result(*so_far,, from_b);
+    expect_equal(a.live, 0);
+    expect_equal(b.frees, 0);
+
+    Nothing :: struct {}
+    nothing: Nothing;
+    all := transcribe_streaming(online, wave.samples, wave.sample_rate, *nothing, (n: *Nothing, text: string, is_final: bool) {},, from_a);
+    expect_equal(a.live, 1); // Nothing of its own working left behind.
+    free(all,, from_a);
+    expect_equal(a.live, 0);
+} @test
+
+segments_free_under_any_allocator :: (t: *Test) {
+    model := model_path(VAD_FILE);
+    if !file_exists(model) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", model));
+    clips := model_path(ONLINE_DIR);
+    if !file_exists(clips) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", clips));
+    speech := read_wave(tprint("%/test_wavs/0.wav", clips));
+    defer close(*speech);
+    vad, error := open_vad(vad_config_from_file(model));
+    defer close(*vad);
+    require(error == "");
+
+    a: Counts;
+    b: Counts;
+    from_a := Allocator.{ counting, *a };
+    from_b := Allocator.{ counting, *b };
+    segments := find_speech(vad, speech.samples,, from_a);
+    require(segments.count >= 1);
+    expect(segments[0].samples.count > 0);
+    free_segments(*segments,, from_b);
+    expect_equal(a.live, 0);
+    expect_equal(b.frees, 0);
+    expect_equal(segments.count, 0);
+    free_segments(*segments,, from_b);
+
+    require(accept_waveform(vad, speech.samples) == "");
+    flush(vad);
+    one, found := next_segment(vad,, from_a);
+    require(found);
+    free_segment(*one,, from_b);
+    expect_equal(a.live, 0);
+    reset(vad);
+} @test
+
+keyword_results_free_under_any_allocator :: (t: *Test) {
+    folder := model_path(KWS_DIR);
+    if !file_exists(folder) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", folder));
+    clips := model_path(ONLINE_DIR);
+    if !file_exists(clips) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", clips));
+    config := keyword_config_from_folder(folder);
+    config.keywords_buf = "▁ L IGHT ▁UP @LIGHT_UP\n";
+    config.keywords_file = "";
+    spotter, error := open_keyword_spotter(config);
+    defer close(*spotter);
+    require(error == "");
+    wave := read_wave(tprint("%/test_wavs/0.wav", clips));
+    defer close(*wave);
+
+    a: Counts;
+    b: Counts;
+    stream := create_stream(spotter);
+    defer close(*stream);
+    require(accept_waveform(stream, wave.samples, wave.sample_rate) == "");
+    require(input_finished(stream, wave.sample_rate) == "");
+    detected := false;
+    while is_ready(spotter, stream) {
+        require(decode(spotter, stream) == "");
+        found := stream_result(spotter, stream,, Allocator.{ counting, *a });
+        if found.keyword detected = true;
+        free_result(*found,, Allocator.{ counting, *b });
+        expect_equal(a.live, 0);
+        if detected break;
+    }
+    expect(detected);
+    expect_equal(b.frees, 0);
+
+    no_keywords := config;
+    no_keywords.keywords_buf = "";
+    silent, no_keywords_error := open_keyword_spotter(no_keywords);
+    defer close(*silent);
+    expect(contains(no_keywords_error, "no keywords"), no_keywords_error);
+} @test
+
+embedding_failures_say_why :: (t: *Test) {
+    model := model_path(SPEAKER);
+    if !file_exists(model) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", model));
+    extractor, error := open_speaker_embedding_extractor(.{ model = model });
+    defer close(*extractor);
+    require(error == "");
+
+    empty: [] float32;
+    v, too_little := compute_embedding(extractor, empty, 16000);
+    expect(contains(too_little, "too little"), too_little);
+    expect_equal(v.count, 0);
+    samples := float32.[0.1, 0.2];
+    _, too_little = compute_embedding(extractor, samples, 16000);
+    expect(contains(too_little, "too little"), too_little);
+    _, zero_rate := compute_embedding(extractor, samples, 0);
+    expect(contains(zero_rate, "sample rate"), zero_rate);
+} @test
+
+text_to_speech_failures_say_why :: (t: *Test) {
+    voice := model_path(PIPER_DIR);
+    if !file_exists(voice) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", voice));
+    tts, error := open_tts(tts_config_from_folder(voice));
+    defer close(*tts);
+    require(error == "");
+
+    nothing, no_text := generate(tts, "");
+    defer close(*nothing);
+    expect(no_text != "");
+    expect(!contains(no_text, "stderr"), no_text);
+
+    wrong, no_speaker := generate(tts, "Hello there.", .{ speaker = 99 });
+    defer close(*wrong);
+    expect(contains(no_speaker, "speaker 99"), no_speaker);
+    expect_equal(wrong.samples.count, 0);
 } @test

@@ -8,16 +8,17 @@ main :: () {
     print("sherpa-onnx % on onnxruntime %\n", sherpa_version(), onnxruntime_version());
 
     // A second of a 440 Hz tone, there and back through a WAV file.
-    rate: s32 = 16000;
+    rate := 16000;
     tone := NewArray(rate, float32);
     defer array_free(tone);
     for *tone it.* = 0.5 * sin(2 * PI * 440 * cast(float32) it_index / cast(float32) rate);
 
-    if !write_wave("hello.wav", tone, rate) {
-        print("cannot write hello.wav\n");
+    error := write_wave("hello.wav", tone, rate);
+    if error {
+        print("%\n", error);
         exit(1);
     }
-    wave, error := read_wave("hello.wav");
+    wave:, error = read_wave("hello.wav");
     if error {
         print("%\n", error);
         exit(1);
@@ -26,7 +27,17 @@ main :: () {
     print("read back % samples at % Hz\n", wave.samples.count, wave.sample_rate);
 
     // Halve the rate.
-    resampler := open_resampler(rate, rate / 2);
+    resampler:, error = open_resampler(rate, rate / 2);
+    if error {
+        print("%\n", error);
+        exit(1);
+    }
     defer close(*resampler);
-    print("resampled to % samples\n", resample(resampler, wave.samples, flush = true).count);
+    halved:, error = resample(resampler, wave.samples, flush = true);
+    if error {
+        print("%\n", error);
+        exit(1);
+    }
+    defer array_free(halved);
+    print("resampled to % samples\n", halved.count);
 }
