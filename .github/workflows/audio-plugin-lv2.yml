@@ -86,7 +86,7 @@ jobs:
           if command -v brew >/dev/null; then specs="$(brew --prefix)/lib/lv2"; fi
           echo "LV2_PATH=$PWD/.build/lv2_ci:$specs" >> "$GITHUB_ENV"
           ls "$specs"
-      - name: Validate the Turtle with lv2_validate and sord_validate
+      - name: Validate the Turtle with lv2_validate (sord_validate against the LV2 schemas)
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
           for b in .build/lv2_ci/*.lv2; do
@@ -132,8 +132,11 @@ jobs:
           kill %1 || true
 
   lv2lint:
-    # lv2lint isn't in Ubuntu 22.04's archive; 24.04 has it.
-    runs-on: ubuntu-24.04
+    # lv2lint isn't packaged for Ubuntu 22.04 (or 24.04), so it's built from its 0.16.2 tag (Artistic-2.0, run as a separate
+    # program, never linked). Whitelisted with -s: the entry points of the library's other formats (CLAP, VST3, VST 2),
+    # which the one library exports by design, and the Faust lowpass's generated DSP procedures. What's left are warnings,
+    # listed in the README.
+    runs-on: ubuntu-22.04
     timeout-minutes: 20
     defaults:
       run:
@@ -145,23 +148,25 @@ jobs:
         run: |
           jaic examples/gain/build.jai -import_dir ..
           jaic examples/synth/build.jai -import_dir ..
+          jaic examples/faust_lowpass/build.jai -import_dir ..
           jaic tests/probe/build.jai -import_dir ..
           jaic tests/latency/build.jai -import_dir ..
-      - name: Install lv2lint
+      - name: Build lv2lint 0.16.2
         run: |
           sudo apt-get update
-          sudo apt-get install -y lv2lint lv2-dev
-      # Reported, not yet a gate: what lv2lint says is in the README.
+          sudo apt-get install -y lv2-dev liblilv-dev libelf-dev libx11-dev meson ninja-build
+          git clone --quiet --depth 1 --branch 0.16.2 https://git.open-music-kontrollers.ch/~hp/lv2lint .build/lv2lint-src
+          test "$(git -C .build/lv2lint-src rev-parse HEAD)" = ea7126042356d245610ecf7a56354dd196fafff7
+          meson setup .build/lv2lint-src/build .build/lv2lint-src -Delf-tests=enabled -Dx11-tests=enabled
+          ninja -C .build/lv2lint-src/build -j4
       - name: Lint each plugin
-        continue-on-error: true
         run: |
           mkdir -p .build/lv2_ci
-          cp -R examples/gain/Gain.lv2 examples/synth/Synth.lv2 tests/probe/Probe.lv2 tests/latency/Delay.lv2 .build/lv2_ci/
+          cp -R examples/gain/Gain.lv2 examples/synth/Synth.lv2 examples/faust_lowpass/Lowpass.lv2 tests/probe/Probe.lv2 tests/latency/Delay.lv2 .build/lv2_ci/
           export LV2_PATH=$PWD/.build/lv2_ci:/usr/lib/lv2
-          status=0
-          for p in gain synth probe delay; do
+          for p in gain synth faust-lowpass probe delay; do
             echo "== $p"
-            uri="urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.$p"
-            lv2lint "$uri" || status=1
+            xvfb-run -a .build/lv2lint-src/build/lv2lint -S warn \
+              -s ModuleEntry -s ModuleExit -s GetPluginFactory -s VSTPluginMain -s main -s 'audio_plugin_clap_*' -s clap_entry \
+              -s '*lowpass' "urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.$p"
           done
-          exit $status

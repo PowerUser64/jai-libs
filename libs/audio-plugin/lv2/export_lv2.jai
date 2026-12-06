@@ -14,16 +14,19 @@ __audio_plugin_lv2_descriptor :: (index: u32) -> *void #c_call { return __Audio_
 #program_export "lv2ui_descriptor"
 __audio_plugin_lv2ui_descriptor :: (index: u32) -> *void #c_call { return __Audio_Plugin_Lv2.ui_entry(index, __audio_plugin_class_c); }
 
-// Writes manifest.ttl and the plugin's .ttl into `folder` (a C string, ending in no separator), naming the library
+// Only for a plugin with run-time parameters, so other plugins export nothing LV2 doesn't define (lv2lint checks):
+// writes manifest.ttl and the plugin's .ttl into `folder` (a C string, ending in no separator), naming the library
 // `binary`, from the class the library serves, run-time parameters and all. Returns false if a file can't be written.
-#program_export "audio_plugin_lv2_ttl"
-__audio_plugin_lv2_ttl :: (folder: *u8, binary: *u8, name: *u8) -> bool #c_call {
-    class := __audio_plugin_class_c();
-    ok := false;
-    __Audio_Plugin.with_main_context(#code {
-        ok = __Audio_Plugin_Lv2.write_lv2_ttl(to_string(folder), class.info, class.params, class.latency != null, to_string(binary), to_string(name));
-    });
-    return ok;
+#if #exists(__AUDIO_PLUGIN_TYPE.runtime_params) {
+    #program_export "audio_plugin_lv2_ttl"
+    __audio_plugin_lv2_ttl :: (folder: *u8, binary: *u8, name: *u8) -> bool #c_call {
+        class := __audio_plugin_class_c();
+        ok := false;
+        __Audio_Plugin.with_main_context(#code {
+            ok = __Audio_Plugin_Lv2.write_lv2_ttl(to_string(folder), class.info, class.params, class.latency != null, to_string(binary), to_string(name));
+        });
+        return ok;
+    }
 }
 
 #run {

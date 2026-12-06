@@ -2,7 +2,7 @@
 
 Audio plugins in pure Jai. You write one struct, whose fields marked `@Param` are the plugin's parameters, and a `process` procedure; one line exports it, and a three-line build script makes a `.clap`, and VST3, VST 2 and Audio Unit plugins if asked, that a host can load. No C or C++ is compiled or linked into a plugin.
 
-The core knows no plugin format. It's modelled on CLAP: a descriptor, parameters, audio ports, events at sample offsets, and saved state. A thin adapter per format turns that format's calls into calls on the core. CLAP, VST3, VST 2 and Audio Units (v2, macOS) have adapters so far; VST3 is meant to follow without authors changing their code.
+The core knows no plugin format. It's modelled on CLAP: a descriptor, parameters, audio ports, events at sample offsets, and saved state. A thin adapter per format turns that format's calls into calls on the core. CLAP, VST3, VST 2, LV2 and Audio Units (v2, macOS) have adapters so far; VST3 is meant to follow without authors changing their code.
 
 ## Quick start
 
@@ -47,7 +47,7 @@ jacket test
 
 ## Getting it into a project
 
-`libs/audio-plugin` needs `bindings/clap` and `bindings/vst3` beside it, in the same jai-libs layout: `build_plugin` adds both `libs/` and `bindings/` to the plugin's import path itself. So:
+`libs/audio-plugin` needs `bindings/clap`, `bindings/vst3` and `bindings/lv2` beside it, in the same jai-libs layout: `build_plugin` adds both `libs/` and `bindings/` to the plugin's import path itself. So:
 
 1. Clone jai-libs and point your build script at it: `jaic build.jai -import_dir path/to/jai-libs/libs`.
 2. Or copy `libs/audio-plugin/`, `bindings/clap/` and `bindings/vst3/` into one folder and pass that folder, plus `import_dirs` in `Plugin_Build` if you move them apart. `Plugin_Build.link_args` passes more linker arguments, as `-link_arg` takes them.
@@ -116,7 +116,35 @@ A new format needs: a `Plugin_Format` member, a case in `export_plugin`, `<forma
 
 ## Formats
 
-Every format planned has an adapter now: CLAP, VST3, VST 2 and Audio Units, each described in its own section.
+Every format planned has an adapter now: CLAP, VST3, VST 2, Audio Units and LV2, each described in its own section.
+
+## LV2
+
+`.LV2` in `formats` (`export_plugin(Gain, .{formats = .[.CLAP, .VST3, .LV2]})`) makes the same library an LV2 plugin, through [lv2/](lv2/module.jai), which uses [bindings/lv2](../../bindings/lv2/README.md) (the LV2 1.18.10 headers, ISC). The library exports `lv2_descriptor` and `lv2ui_descriptor`, and `build_plugin` writes a bundle folder, the same on every platform: `Gain.lv2/` holding the library (`Gain.so`, `Gain.dylib` or `Gain.dll`), `manifest.ttl` and `Gain.ttl`. The examples, the probe and the delay all export it. `libs/audio-plugin` then needs `bindings/lv2` beside it.
+
+**The Turtle is generated**, not written by hand: the plugin's own compile writes both files ([lv2/export_lv2.jai](lv2/export_lv2.jai)) from `Plugin_Info` and the @Param list, through the same [lv2_ports](lv2/module.jai) the adapter serves, so the two can't disagree. A plugin with `runtime_params` has parameters only its running library knows: there the library exports `audio_plugin_lv2_ttl`, and `build_plugin` builds a small program that loads it and has it write the files ([tests/lv2_runtime](tests/lv2_runtime/runtime.jai) is checked so). LV2 hosts read the Turtle before loading anything, so if a run-time list changes later (faust_jit's `.dsp` edited), build again; LV2's dynmanifest, which few hosts support, isn't used.
+
+**URIs**, derived from `Plugin_Info.id` so they stay put while it does ([lv2_plugin_uri](lv2/module.jai)): the plugin is `urn:jai-libs:audio-plugin:<id>`, with any character but letters, digits, `.`, `-` and `_` percent-encoded (`urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.gain`); `Plugin_Info.lv2_uri` replaces it, to keep a URI released before. The editor is the plugin's URI with `#ui`, and the state property `#state`. Changing `id` changes them, which hosts see as another plugin. `lv2:minorVersion` and `lv2:microVersion` are `version`'s minor and patch: LV2 has no major version, since an incompatible plugin takes a new URI.
+
+**Ports**, in index order: audio inputs `in_1`..., outputs `out_1`...; when the plugin takes notes, an atom input (`events_in`, an atom:Sequence supporting midi:MidiEvent, the lv2:control port); when it sends them, an atom output (`events_out`); a latency output (`latency`, lv2:reportsLatency) when it has a `latency` procedure; then a control port per parameter, named by its field (`gain_db`), or `param_<id>` for one with no field (a run-time one) or a taken name. Ranges and defaults are the parameter's; integers and enums are `lv2:integer`, enums also `lv2:enumeration` with a scale point per value, bools `lv2:toggled`, `hidden` is `pprops:notOnGUI`, `no_automation` `pprops:notAutomatic`, and `readonly` parameters are control *outputs*, which the plugin writes after each run. Units: dB, Hz, kHz, ms, s, %, bpm, cents and semitones are LV2's own; any other is a `units:Unit` of its own with a render format from `digits`. Hosts key a port by its symbol in sessions and presets, so renaming a field changes its symbol even with `id=` kept: give the field its old name back, or keep both.
+
+**Why control ports and not patch:writable parameters.** Control ports are what every LV2 host has: Ardour, Carla, REAPER, Qtractor, jalv and lv2apply show, automate and save them, and give a generic editor for them. Parameters as `patch:writable` properties changed through atom messages would give sample-accurate changes, but hosts support them unevenly (REAPER's and older Carla's generic UIs don't show them, lv2apply can't set them), and hosts don't automate them the same way. So parameters are control ports, read at the start of each `run`: a host's change lands on the block's first sample, as for VST 2. A port is applied only when its value changed since the last run, and it starts as seen at its `lv2:default`, so a state restored before the first run isn't overwritten by ports the host never moved; a host that later moves a port wins.
+
+**MIDI**: events in the input sequence arrive at their frames, so `process` is split there. Note on and off become NOTE_ON and NOTE_OFF (velocity 0 is a note off), other channel messages stay MIDI; sysex and longer messages are dropped. What `send_event` sends goes into the output sequence at its frame; NOTE_END and NOTE_CHOKE have no MIDI form and are dropped. `urid:map` is a required feature only for plugins with MIDI ports; an effect lists it as optional, since without it only the state is lost (lv2apply, for one, gives no features).
+
+**State**: the state extension, `save` storing the core's state bytes ([state.jai](state.jai), the same as every format's) as one property, `<uri>#state`, of type atom:Chunk, POD and portable; `restore` loads them and refuses another type, a missing property or bytes that aren't a state, changing nothing. Hosts save control ports beside it (lilv does), and both agree, since the state holds the values the ports gave.
+
+**Block size**: from the options feature, `bufsz:maxBlockLength` (else `nominalBlockLength`), the size the core is activated with; without one, 4096. A longer `run` is split into stretches, events and all, so hosts that give no bound still work (`bufsz:boundedBlockLength` is optional).
+
+**Latency** is the `latency` port, the core's value (see [Latency](#latency)) written after each run. **Tail**: LV2 has no way to report one, in 1.18.10 or in its repository since, so `tail_seconds` isn't reported in LV2; hosts work it out themselves or process until silence.
+
+**The editor** is the same as every format's, as an LV2 UI in the plugin's own library: `ui:X11UI` on Linux, `ui:WindowsUI` on Windows, `ui:CocoaUI` on macOS, embedded in the window `ui:parent` gives, with `ui:idleInterface` (required: the host's idle calls poll the X11 window) and `ui:resize`. It talks to the plugin only through ports, so it needs no instance-access and works when a host runs it apart: it draws from values the host gives it (`port_event`, subscribed with `ui:portNotification` for every parameter), and a drag sends the new value through the host's write function, inside `ui:touch` grab and release when the host offers it. ([lv2/ui.jai](lv2/ui.jai))
+
+**Not done**: patch-based parameters, presets (`pset:`), port groups, a latency change while active, `lv2:enabled` for the bypass (it's the inverse of the core's bypass, so the parameter stays a plain toggle), worker (not needed: nothing slow happens in `run`), sysex, CV ports, a separate UI binary (LV2 recommends one; the single library is what DPF also does, and hosts load it).
+
+**How it was checked.** [tests/lv2.jai](tests/lv2.jai), from the shared test, through the test host's LV2 side ([host/lv2.jai](host/lv2.jai)), on every platform: the bundle's files and the manifest's binary, URI and UI class for the platform; the ports parsed from the Turtle (symbols, indices, ranges, units, the probe's enum scale points, custom unit, toggles and port properties, the MIDI port); -6.0206 dB halving a ramp within 1e-6 over a 300-frame run split into blocks of 64, and in place; a port change applying from the next run's first sample; the state bytes equal to the documented ones (the port's float as a double) under `<uri>#state` as atom:Chunk, restored into an instance whose port stayed at its default (the state plays) until the host moves the port (the port wins), and a state of another type, under another key or not a state refused with nothing changed; running with no features at all, as lv2apply does, with the state answering ERR_NO_FEATURE and the probe refusing to start without urid:map; the probe's notes from MIDI at frames 40, 90, 150 and 200 (the last a note on with velocity 0) landing there, and its control change sent back at frame 220, alone; the delay's latency port reading 48 at 48 kHz and 44 at 44.1 kHz with an impulse coming out that late; a run-time parameter as a port (`param_10`) that changes the output; and on Linux, the editor as an X11 UI in a window of the test host's under Xvfb, refusing another plugin's URI, asking `ui:resize` for 120 x 152, a 50-pixel drag writing port 4 up to 21 dB inside one touch grab and release, and after `port_event` sets -60 dB, a drag starting from there (-39 dB).
+
+[tests/lv2_c_host/host.c](tests/lv2_c_host/host.c), on lilv, the LV2 project's own host library, which reads the Turtle as Ardour, Carla, jalv and Qtractor do: the plugins found by URI with their names, classes (UtilityPlugin, InstrumentPlugin), ports, ranges, scale points, port properties, MIDI support, extension data, latency port and the one UI of the platform's class in the same binary; then run through lilv's instances: the same -6.0206 dB halving, a 1500-frame run with a 512-frame bound, the state's documented bytes, restored with the port at its default, a bad state refused, and a state saved and restored through `lilv_state_new_from_instance` and `lilv_state_restore`, as hosts keep sessions; the probe's notes and its control change at frame 150; the delay's 48-sample latency and impulse. And lv2apply (lilv's command-line host) renders a second of stereo noise through Gain.lv2 at -6.0206 dB and Lowpass.lv2 at 2500 Hz, which [tests/lv2apply/compare.jai](tests/lv2apply/compare.jai) compares with the same input through the CLAP builds in the test host: locally the two were identical, to the bit, for both. Locally (lilv 0.28.0, Arch Linux), `lv2_validate` found 0 errors in each bundle.
 
 ## Jacket limits met, and how they're handled
 
@@ -347,6 +375,21 @@ Not done by us either. Build it with `jaic examples/faust_reverb/build.jai -impo
 
 Report what host, version and platform you used, and what happened.
 
+### LV2 in a DAW
+
+Not done by us: we haven't loaded these plugins in any DAW. LV2 is mostly a Linux format, but Ardour, Carla and REAPER load it on macOS and Windows too. To try one:
+
+1. Build it: `jaic examples/gain/build.jai -import_dir ..` from this folder, on the platform you'll test. You get `examples/gain/Gain.lv2/`, a folder on every platform.
+2. Copy the whole folder to an LV2 folder: `~/.lv2` on Linux, `~/Library/Audio/Plug-Ins/LV2` on macOS, `%APPDATA%\LV2` (or `C:\Program Files\Common Files\LV2`) on Windows. Check what the system sees, where lilv's tools are installed (`lilv-utils` on Debian and Ubuntu, `lilv` in Homebrew): `lv2ls | grep jai-libs` lists `urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.gain`, and `lv2info` on that URI shows its ports and its editor.
+3. Open it in a host and rescan:
+   - **Ardour** (Linux, macOS, Windows): Window > Plugin Manager, "Rescan" if it isn't listed; then on an audio track's mixer strip, New Plugin > Plugin Selector, search "Jai Gain", type LV2. Double-click it for the editor; Edit with generic controls is in its context menu.
+   - **Carla** (Linux, macOS, Windows): Add Plugin, refresh with LV2 ticked, pick "Jai Gain"; "Show custom GUI" opens the editor, the plugin's own window shows the generic controls.
+   - **REAPER** (Linux, macOS, Windows): Options > Preferences > Plug-ins > LV2, check the folder is on the LV2 path, "Re-scan", then add "LV2: Jai Gain (jai-libs)" from the FX browser.
+   - **jalv** (Linux), the quickest: `jalv.gtk3 urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.gain` with JACK running, or the console `jalv -c gain_db=-6.0206 <URI>`.
+4. Check: Gain at -6.02 halves the level; automating it changes the level at block starts (LV2 control ports have no sample offsets); saving and reopening the session restores the value; the editor's knob and the host's own control for Gain move together, both ways; closing and reopening the editor shows the current value; for the probe (`tests/probe`, `urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.probe`), an instrument, notes from a MIDI track reach it (its output 1 shows the key); for the delay (`tests/latency`), the host shows 48 samples of latency at 48 kHz and compensates for it.
+
+Report the host, its version, platform and what happened, and whether the editor opened embedded.
+
 ### Editors, in each format
 
 Not done by us: we haven't opened these editors in any DAW. For each format, with the plugin installed as above:
@@ -362,4 +405,4 @@ Report the host, its version, platform and scale, and what happened, especially 
 
 ## License
 
-MIT, like the rest of the repository. CLAP itself is MIT (see [bindings/clap](../../bindings/clap/README.md)); vst2sdk is BSD-3-Clause (see [bindings/vst2](../../bindings/vst2/README.md)); Steinberg's VST3 C API, which the VST3 adapter uses, is BSD-3-Clause (see [bindings/vst3](../../bindings/vst3/README.md)). clap-validator, which CI downloads to run beside the plugins and never links, is MIT too; pluginval, run the same way and never linked, is GPL-3.0. The Audio Unit side uses Apple's frameworks on the user's Mac, under Apple's terms; no Apple code or headers are in this repository (see [bindings/audio-unit](../../bindings/audio-unit/README.md)). Steinberg's validator, which CI builds from vst3sdk (MIT) and runs the same way, is never linked or committed. VST is a trademark of Steinberg Media Technologies GmbH; this project isn't affiliated with or endorsed by Steinberg.
+MIT, like the rest of the repository. CLAP itself is MIT (see [bindings/clap](../../bindings/clap/README.md)); vst2sdk is BSD-3-Clause (see [bindings/vst2](../../bindings/vst2/README.md)); Steinberg's VST3 C API, which the VST3 adapter uses, is BSD-3-Clause (see [bindings/vst3](../../bindings/vst3/README.md)). clap-validator, which CI downloads to run beside the plugins and never links, is MIT too; pluginval, run the same way and never linked, is GPL-3.0. The Audio Unit side uses Apple's frameworks on the user's Mac, under Apple's terms; no Apple code or headers are in this repository (see [bindings/audio-unit](../../bindings/audio-unit/README.md)). Steinberg's validator, which CI builds from vst3sdk (MIT) and runs the same way, is never linked or committed. The LV2 headers in bindings/lv2 are ISC (see [bindings/lv2](../../bindings/lv2/README.md)); lilv, lv2apply, jalv and lv2_validate (ISC) and lv2lint (Artistic-2.0), which CI installs or builds to run beside the plugins, are never linked into them; the lilv C host in tests/ links lilv only into itself. VST is a trademark of Steinberg Media Technologies GmbH; this project isn't affiliated with or endorsed by Steinberg.
