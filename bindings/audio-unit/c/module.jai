@@ -264,7 +264,7 @@ kAudioUnitProperty_PresentPreset :: 36;
 kAudioUnitProperty_ParameterValueFromString :: 38;
 kAudioUnitProperty_ShouldAllocateBuffer :: 51;
 kMusicDeviceProperty_InstrumentCount :: 1000;
-kAudioUnitProperty_CocoaUI :: 4013;
+kAudioUnitProperty_CocoaUI :: 31;
 
 // AUEventListenerNotify's event types
 kAudioUnitEvent_ParameterValueChange :: 0;

@@ -16,7 +16,10 @@ cocoa_view_info :: (info: *C.AudioUnitCocoaViewInfo) -> bool {
     path := bundle_path();
     if !path return false;
     info.mCocoaAUViewBundleLocation = C.CFURLCreateFromFileSystemRepresentation(null, path.data, path.count, 1);
-    info.mCocoaAUViewClass[0] = cf_string(view_factory_class_name(class.info));
+    // The .component's own copy of the class: build_plugin renamed it there (see build/module.jai).
+    name := copy_string(view_factory_class_name(class.info),, temp);
+    name[16] = #char "C";
+    info.mCocoaAUViewClass[0] = cf_string(name);
     return info.mCocoaAUViewBundleLocation != null;
 }
 

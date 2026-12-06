@@ -100,6 +100,7 @@ write_component_entry :: (info: Plugin_Info) {
 		</dict>
 XML, c.type, c.subtype, c.manufacturer, xml(c.name), xml(info.description), c.version, AU_FACTORY_NAME);
     write_entire_file(tprint("%/AudioComponents.plist", dir), text);
+    write_entire_file(tprint("%/AUViewClass.txt", dir), view_factory_class_name(info));
 }
 
 // The factory the system calls for each new instance.

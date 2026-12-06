@@ -80,7 +80,7 @@ Fields with a `@Param` note are parameters. A float is continuous; an integer, b
 
 **Denormals.** Each audio-thread block runs with the CPU flushing denormals to zero (MXCSR FTZ and DAZ on x64, FPCR FZ on arm64, set through LLVM intrinsics in [float_mode.jai](float_mode.jai)), and the host's own mode is put back afterwards.
 
-**Limits now:** one plugin per library; one main audio port in and out, 32-bit floats, up to 32 channels; no GUI, latency, tail, transport, presets, note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see Jacket limits below).
+**Limits now:** one plugin per library; one main audio port in and out, 32-bit floats, up to 32 channels; no resizable editor, latency, tail, transport, presets, note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see Jacket limits below).
 
 ## The adapter interface
 
@@ -204,7 +204,29 @@ Not done: transport (the time info from host opcode 0x07 isn't read yet), speake
 - subtype: FNV-1a (32-bit) of `id`, as four base-36 digits (0-9, a-z), least significant first;
 - version: `major << 16 | minor << 8 | patch` from `version`; name: "Vendor: Name"; factory: `AudioPluginAUFactory`.
 
-**What it does:** the factory and `Open`/`Close`/`Lookup`; Initialize (activating the core at the stream's sample rate and MaximumFramesPerSlice), Uninitialize, Reset; float32 non-interleaved stream formats with the plugin's channel counts; ParameterList, ParameterInfo (units: dB, Hz, %, s and ms map to Apple's, other units are custom, enums are indexed with ParameterValueStrings, `hidden` is ExpertMode, `readonly` MeterReadOnly, `no_automation` NonRealTime), ParameterStringFromValue and ValueFromString; Get/SetParameter, and ScheduleParameters with immediate events at their sample and ramps as a change every 16 samples; render pulling input through SetRenderCallback or MakeConnection, rendering in place when the host leaves the output buffers to it; MIDI for instruments and note effects, with note on and off turned into note events and the rest left as MIDI; ClassInfo as a dictionary whose `data` is the core's state bytes; PresentPreset, BypassEffect for effects, Latency and TailTime (both 0), property listeners and render notifications. Not done: MIDI output, more than one bus, the AudioChannelLayout properties, factory presets, a Cocoa view, AUv3.
+**What it does:** the factory and `Open`/`Close`/`Lookup`; Initialize (activating the core at the stream's sample rate and MaximumFramesPerSlice), Uninitialize, Reset; float32 non-interleaved stream formats with the plugin's channel counts; ParameterList, ParameterInfo (units: dB, Hz, %, s and ms map to Apple's, other units are custom, enums are indexed with ParameterValueStrings, `hidden` is ExpertMode, `readonly` MeterReadOnly, `no_automation` NonRealTime), ParameterStringFromValue and ValueFromString; Get/SetParameter, and ScheduleParameters with immediate events at their sample and ramps as a change every 16 samples; render pulling input through SetRenderCallback or MakeConnection, rendering in place when the host leaves the output buffers to it; MIDI for instruments and note effects, with note on and off turned into note events and the rest left as MIDI; ClassInfo as a dictionary whose `data` is the core's state bytes; PresentPreset, BypassEffect for effects, Latency and TailTime (both 0), property listeners and render notifications. Not done: MIDI output, more than one bus, the AudioChannelLayout properties, factory presets, AUv3. The editor is a Cocoa view: see Editors.
+
+## Editors
+
+Every plugin gets an editor, drawn by [audio-plugin/gui](gui/module.jai) in pure Jai: a software renderer draws immediate-mode widgets into a pixel buffer, which is copied to a native child window inside the host's. No GPU, and no graphics library: X11 on Linux, an HWND with GDI's `StretchDIBits` on Windows, an NSView with Core Graphics on macOS.
+
+**The generic editor** is made from the @Param list: a header with the plugin's name and vendor, then a knob for each parameter, or a switch for a bool, in rows of up to four; hidden parameters are left out and read-only ones can't be moved. Knobs drag vertically (200 logical pixels for the whole range), take the wheel (2% of the range a notch, or one step for stepped parameters), and go back to the default on a double click. Each knob shows the parameter's name and its value as text.
+
+**A layout of its own:** put `EDITOR_SIZE :: int.[width, height];` (logical pixels) and `editor :: (p: *T, ui: *Ui)` in the plugin's struct and `#import "audio-plugin/gui"`; `editor` then draws with the same widgets, `knob(ui, "field", x, y)`, `toggle`, `slider`, `label`, `fill_rect_l`, by field name. The synth does this ([synth.jai](examples/synth/synth.jai)). Read values through the widgets or `ui.host.value`, never the struct's fields, which belong to the audio thread.
+
+**Threads.** The editor runs on the host's main thread. A widget's edit goes to the core at once, through the same atomic path as automation, and to the host as a gesture: CLAP's PARAM_GESTURE_BEGIN, PARAM_VALUE and PARAM_GESTURE_END events (queued, and sent from the next process or params.flush, which the editor asks for); VST3's IComponentHandler beginEdit, performEdit and endEdit; VST 2's host opcodes for begin, automate and end; and for an Audio Unit, AUEventListenerNotify's begin and end of a gesture with AUParameterSet for the value. A timer (the host's on Linux, the window's own on Windows and macOS) redraws whenever a value changed elsewhere, from automation or the host.
+
+**Formats.** CLAP: the `gui` extension, embedded only (no floating window), with `timer-support` on Linux. VST3: `IPlugView` from `createView("editor")`, with `IPlugViewContentScaleSupport` and, on Linux, a timer from the frame's `IRunLoop`. VST 2: `EDITOR_GET_RECT`, `EDITOR_OPEN`, `EDITOR_CLOSE` and `EDITOR_KEEP_ALIVE` (idle). Audio Unit: `kAudioUnitProperty_CocoaUI`, naming the `.component` bundle and a view factory class conforming to `AUCocoaUIBase`. That class is written into the plugin's image as Objective-C metadata in module assembly, as clang would emit it ([au/view.jai](au/view.jai)): one made at run time through the runtime worked, but NSBundle's `classNamed:`, which hosts use to find it, didn't find it (CI run 47641335320), since it looks only at classes from the bundle's own image.
+
+**HiDPI.** The editor draws at a scale, the canvas that many times larger than its logical size. macOS gives the window's backing scale to the view; CLAP's `set_scale` and VST3's `setContentScaleFactor` set it on Linux and Windows. Text is the 8x8 font at a whole number of pixels per font pixel, so it stays sharp.
+
+**Text** is Daniel Hepper's [font8x8](https://github.com/dhepper/font8x8) (commit `8e279d2`), printable ASCII, which is in the public domain, as its README and header say: it's based on Marcel Sondaar's font8x8 and IBM's public-domain VGA fonts.
+
+**Deterministic rendering.** Shapes are anti-aliased by exact coverage at each pixel's centre, with only +, -, *, / and sqrt, which IEEE 754 rounds the same everywhere, and polynomials of its own for sin, cos and atan2 rather than libm, whose results differ between platforms. So a render is the same, pixel for pixel, on all five platforms, and the tests compare against golden images exactly (QOI files in tests/golden/; a mismatch writes the actual image as QOI and PNG beside it). That held in CI on all five platforms (run 47639834088).
+
+**What a plugin needs at run time for its editor:** on Linux, libX11, which is loaded with dlopen when an editor first opens, so a plugin without one still loads (it just has no editor); on Windows, user32 and gdi32; on macOS, AppKit, Core Graphics and libobjc, which every Mac has.
+
+**Limits:** one size per editor (hosts can't resize it, and it doesn't ask to be resized); no keyboard input, text entry or tooltips; X11 only on Linux, not Wayland (hosts run plugins under XWayland); a CLAP floating window isn't offered; the scroll wheel on macOS isn't tested, since a test can't make a scroll event with a delta.
 
 ## Examples
 
@@ -278,6 +300,19 @@ Report the REAPER version, platform and what happened.
 5. Check, as for the other formats: Gain at -6.02 halves the level; automation moves it at the right place (Audio Units get sample offsets, so it should be exact); saving and reopening the project restores the value; for the probe on a software instrument track, notes from the keyboard or a region reach it (its output 1 shows the key).
 
 Report the host, its version, macOS version, Mac (Intel or Apple silicon) and what happened.
+
+### Editors, in each format
+
+Not done by us: we haven't opened these editors in any DAW. For each format, with the plugin installed as above:
+
+1. **Open** the plugin's editor (CLAP and VST3 in Bitwig Studio or REAPER; VST 2 in REAPER; AU in Logic Pro, GarageBand or REAPER on macOS). The gain example shows one knob, "Gain", under a header reading "Jai Gain" and "jai-libs"; the synth shows its own layout, titled "JAI SYNTH".
+2. **Drag** the Gain knob up and down: the value under it changes, the sound follows, and the host's own control for Gain (its generic view, or the automation lane) moves with it. Double-click it: it goes back to 0.00 dB. Turn the mouse wheel over it: 1.68 dB a notch.
+3. **Automate**: record a drag as automation (the host should show one gesture per drag), then play it back with the editor open: the knob should follow the automation.
+4. **Resize**: the editor has one size. Check the host's window fits it and that the host doesn't offer to resize it, or, if it does, that nothing breaks.
+5. **Close and reopen** the editor a few times, and with audio playing: it should come back showing the current values.
+6. **HiDPI**: on a Retina Mac, or with display scaling at 200% on Windows or Linux, the editor should be sharp and the same size relative to the host's own controls. On Windows and Linux this needs the host to pass the scale (CLAP set_scale, VST3 setContentScaleFactor); a host that doesn't will show it at its 1x size.
+
+Report the host, its version, platform and scale, and what happened, especially anything that differs between formats.
 
 ## License
 
