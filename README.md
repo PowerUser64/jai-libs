@@ -14,6 +14,8 @@ Bindings, in [bindings/](bindings/):
 | [faust](bindings/faust/README.md) | Faust 2.95.5 | Compiling and running Faust audio programs | Downloaded | **LGPL-2.1-or-later** |
 | [soloud](bindings/soloud/README.md) | SoLoud at `e82fd32` | Sound playback, mixing, speech and effects synthesis, offline rendering | In the repo | zlib/libpng |
 | [chromaprint](bindings/chromaprint/README.md) | Chromaprint 1.6.2 | Audio fingerprinting and comparing recordings | In the repo | **LGPL-2.1-or-later** as built |
+| [soxr](bindings/soxr/README.md) | libsoxr 0.1.3 | High-quality sample-rate conversion, one-shot, streaming or variable-rate | In the repo | **LGPL-2.1-or-later**; bundled PFFFT BSD-style |
+| [ebur128](bindings/ebur128/README.md) | libebur128 1.2.6 | Loudness, loudness range and true peak, per EBU R 128 | In the repo | MIT |
 
 Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
 
@@ -109,9 +111,11 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 | faust | `faust` | `2.95.5` | `release` |
 | soloud | `soloud` | `e82fd32` | `commit` |
 | chromaprint | `chromaprint` | `1.6.2` | `commit` |
+| soxr | `soxr` | `0.1.3` | `commit` |
+| ebur128 | `ebur128` | `1.2.6` | `commit` |
 
 ## Licenses
 
-This repository's own code is under the [MIT License](LICENSE): the bindings' Jai code, the build scripts and the docs. That doesn't extend to the libraries the bindings wrap, the archives built from them, or the copies of their headers under `vendor/`, which keep their own licenses, listed in the table above and in each binding's README. A program linking a binding has to meet the wrapped library's terms too: FFmpeg, libfaust and Chromaprint are LGPL as built here, and static linking carries relinking obligations for programs you distribute.
+This repository's own code is under the [MIT License](LICENSE): the bindings' Jai code, the build scripts and the docs. That doesn't extend to the libraries the bindings wrap, the archives built from them, or the copies of their headers under `vendor/`, which keep their own licenses, listed in the table above and in each binding's README. A program linking a binding has to meet the wrapped library's terms too: FFmpeg, libfaust, Chromaprint and libsoxr are LGPL as built here, and static linking carries relinking obligations for programs you distribute.
 
 [ports/staffpad-timestretch](ports/staffpad-timestretch/) is the exception. It's derived from Audacity's GPL code, so it's under the GPL, version 2 or later, as its own [LICENSE](ports/staffpad-timestretch/LICENSE) says, and the MIT License doesn't cover it. Distributing a program that imports it means offering the whole program under GPL-compatible terms, with source. It's kept out of the integration test and demo for that reason.

@@ -14,6 +14,8 @@ Llvm   :: #import "llvm-faust";
 Sherpa :: #import "sherpa-onnx";
 Faust  :: #import "faust";
 Soloud :: #import "soloud";
+Soxr   :: #import "soxr";
+Loudness :: #import "ebur128";
 Print  :: #import "chromaprint";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../../bindings/ffmpeg/examples/sample.jai";
@@ -242,6 +244,32 @@ test_chromaprint :: () {
     check(different < same - 0.1, tprint("chromaprint: a different tone scores lower (%)", different));
 }
 
+// soxr: a sine resampled to a new rate is the same sine, sampled there.
+test_soxr :: () {
+    tone: [44100] float32;
+    for *tone it.* = cast(float32) (0.5 * sin(TAU64 * 1000 * it_index / 44100.0));
+    out, error := Soxr.resample(tone, 44100, 48000);
+    defer array_free(out);
+    check(error == "" && out.count == 48000, "soxr: one second at 48 kHz");
+    worst: float64;
+    for i: 4800..43199 worst = max(worst, abs(out[i] - 0.5 * sin(TAU64 * 1000 * i / 48000.0)));
+    check(worst < 1.0e-4, "soxr: the analytic sine at the new rate");
+}
+
+// ebur128: EBU Tech 3341's first two cases, a 1 kHz stereo sine at -23 and -33 dBFS.
+test_ebur128 :: () {
+    measure :: (dbfs: float64) -> float64 {
+        samples := NewArray(48000 * 10 * 2, float32,, temp);
+        amplitude := pow(10.0, dbfs / 20);
+        for *samples it.* = cast(float32) (amplitude * sin(TAU64 * 1000 * (it_index / 2) / 48000.0));
+        summary, error := Loudness.measure_loudness(samples, channels = 2, sample_rate = 48000);
+        check(error.kind == .NONE, "ebur128: measure");
+        return summary.integrated;
+    }
+    check(abs(measure(-23) - -23) < 0.1, "ebur128: EBU Tech 3341 case 1 is -23 LUFS");
+    check(abs(measure(-33) - -33) < 0.1, "ebur128: 10 dB quieter is -33 LUFS");
+}
+
 main :: () {
     test_blake3();
     test_sqlite();
@@ -252,6 +280,8 @@ main :: () {
     test_faust();
     test_soloud();
     test_chromaprint();
+    test_soxr();
+    test_ebur128();
     if failures { print("% FAILED\n", failures); exit(1); }
     print("all bindings passed in one program\n");
 }
