@@ -1,0 +1,7 @@
+# Archives are far too big to commit; tools/fetch.jai or tools/build_libs.jai provide them.
+/lib/
+# Downloads and the unpacked build, made by tools/build_libs.jai and tools/fetch.jai.
+/.build/
+# Example and test programs, and what examples write.
+*.bin
+/target/

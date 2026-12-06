@@ -1,0 +1,5 @@
+b031d18ab5b448ecc2ff2ad32584dfadb4c1da626e4f03ce473b474fec7fd58b  onnxruntime-linux-arm64.tar.gz
+feb226cd3b9e70b36e55937a8bacaa342937fd23d9d70a56e5edd07988ea0421  onnxruntime-linux-x64.tar.gz
+c897d971fb9e14eb61f54662290392cd0edb160288c5bf348ae12d208cb91ca0  onnxruntime-macos-arm64.tar.gz
+fbf19a4119ea377aeef1cd428f15f89cc01b178ce0c15bb7e3348c5a0a1e1c47  onnxruntime-macos-x64.tar.gz
+df41064fd38ddedfba210cf13d26bacce9e80741c19960613a87d839022ccf53  onnxruntime-windows-x64.tar.gz
