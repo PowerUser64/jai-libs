@@ -73,6 +73,8 @@ WM_MOUSEMOVE :: 0x0200;
 WM_LBUTTONDOWN :: 0x0201;
 WM_LBUTTONUP :: 0x0202;
 WM_MOUSEWHEEL :: 0x020A;
+WM_DPICHANGED :: 0x02E0;
+WM_DPICHANGED_AFTERPARENT :: 0x02E3;
 WS_CHILD :: 0x40000000;
 WS_VISIBLE :: 0x10000000;
 WS_CLIPSIBLINGS :: 0x04000000;
@@ -119,6 +121,10 @@ GetWindow :: (hwnd: HWND, cmd: u32) -> HWND #foreign user32;
 LoadCursorW :: (instance: HINSTANCE, name: *u16) -> *void #foreign user32;
 StretchDIBits :: (hdc: HDC, x: s32, y: s32, w: s32, h: s32, sx: s32, sy: s32, sw: s32, sh: s32, bits: *void, info: *W_BITMAPINFO, usage: u32, rop: u32) -> s32 #foreign gdi32;
 GetModuleHandleExW :: (flags: u32, name: *u16, module: *HINSTANCE) -> s32 #foreign kernel32;
+GetModuleHandleW :: (name: *u16) -> HINSTANCE #foreign kernel32;
+GetProcAddress :: (module: HINSTANCE, name: *u8) -> *void #foreign kernel32;
+GetParent :: (hwnd: HWND) -> HWND #foreign user32;
+GetClientRect :: (hwnd: HWND, rect: *W_RECT) -> s32 #foreign user32;
 
 // lParam's packed client coordinates, signed.
 lparam_x :: (l: s64) -> int { return cast(int) cast,no_check(s16) (l & 0xFFFF); }

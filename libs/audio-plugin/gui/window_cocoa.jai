@@ -66,6 +66,15 @@ make_detached_view :: (e: *Editor) -> *void {
     return view;
 }
 
+// The backing scale of `view`'s window, or of the main screen with no view or window; 0 if neither says.
+backing_scale_of :: (view: *void) -> float64 {
+    window := ifx view then send(view, "window") else null;
+    if window return send_f64(window, "backingScaleFactor");
+    screen := send(cls("NSScreen"), "mainScreen");
+    if screen return send_f64(screen, "backingScaleFactor");
+    return 0;
+}
+
 #scope_file
 
 view_class: *void;
@@ -91,6 +100,8 @@ make_view_class :: () -> bool {
     class_addMethod(c, sel("scrollWheel:"), cast(*void) view_scroll_wheel, "v@:@");
     class_addMethod(c, sel("jaiTick:"), cast(*void) view_tick, "v@:@");
     class_addMethod(c, sel("viewDidMoveToWindow"), cast(*void) view_did_move_to_window, "v@:");
+    class_addMethod(c, sel("viewDidChangeBackingProperties"), cast(*void) view_did_change_backing, "v@:");
+    class_addMethod(c, sel("jaiScale"), cast(*void) view_scale, "d@:");
     class_addMethod(c, sel("dealloc"), cast(*void) view_dealloc, "v@:");
     objc_registerClassPair(c);
     view_class = c;
@@ -100,12 +111,15 @@ make_view_class :: () -> bool {
 
 editor_of :: (view: *void) -> *Editor #c_call { return cast(*Editor) object_getIvar(view, editor_ivar); }
 
-// The window's backing scale: 2 on a Retina screen. The view stays the same size in points.
+// The window's backing scale: 2 on a Retina screen. The view stays the same size in points; the canvas is drawn
+// that many times larger, at the screen's pixels.
 adopt_backing_scale :: (e: *Editor, view: *void) {
     window := send(view, "window");
     if !window return;
     scale := send_f64(window, "backingScaleFactor");
-    if scale > 0 && scale != e.scale set_editor_scale(e, scale);
+    if scale <= 0 return;
+    e.scale_source = .BACKING;
+    if scale != e.scale set_editor_scale(e, scale);
 }
 
 view_is_flipped :: (self: *void, _cmd: *void) -> s8 #c_call { return 0; }
@@ -144,6 +158,23 @@ view_did_move_to_window :: (self: *void, _cmd: *void) #c_call {
         adopt_backing_scale(e, self);
         if e.scale != before { render(e); send_bool(self, "setNeedsDisplay:", true); }
     });
+}
+
+// The window moved to a screen with another backing scale.
+view_did_change_backing :: (self: *void, _cmd: *void) #c_call {
+    e := editor_of(self);
+    if !e return;
+    with_main_context(#code {
+        before := e.scale;
+        adopt_backing_scale(e, self);
+        if e.scale != before { render(e); send_bool(self, "setNeedsDisplay:", true); }
+    });
+}
+
+// The scale the editor draws at, for a test to compare with the window's backing scale.
+view_scale :: (self: *void, _cmd: *void) -> float64 #c_call {
+    e := editor_of(self);
+    return ifx e then e.scale else 0;
 }
 
 view_draw_rect :: (self: *void, _cmd: *void, dirty: NS_Rect) #c_call {
