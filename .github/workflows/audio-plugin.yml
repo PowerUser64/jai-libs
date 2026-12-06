@@ -3,7 +3,7 @@
 name: audio-plugin
 on:
   push:
-    branches: [trunk, "ci/audio-plugin", "ci/vst2-adapter", "ci/au", "ci/vst3-adapter", "ci/plugin-examples"]
+    branches: [trunk, "ci/audio-plugin", "ci/vst2-adapter", "ci/au", "ci/vst3-adapter", "ci/plugin-examples", "ci/plugin-gui"]
     paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
   pull_request:
     paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
@@ -64,8 +64,13 @@ jobs:
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/synth/Synth.component tests/probe/Probe.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
+      # On Linux the editor tests need an X server: Xvfb, which the Ubuntu runners have.
       - name: Run the tests, with the test host
+        if: runner.os != 'Linux'
         run: jacket test
+      - name: Run the tests, with the test host, under Xvfb
+        if: runner.os == 'Linux'
+        run: xvfb-run -a jacket test
       # clap-validator has release builds for every platform here but linux-arm64, which builds the same commit.
       - name: Get clap-validator
         if: matrix.plat != 'linux-arm64'
@@ -114,7 +119,7 @@ jobs:
         run: jaic tools/fetch_pluginval.jai -interp
       - name: Validate the VST 2 builds, and the Audio Units on macOS, with pluginval
         if: matrix.plat != 'linux-arm64'
-        run: jaic tools/run_pluginval.jai -interp
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp
       # The components are installed where the system looks, and the registrar restarted so it finds them at once.
       - name: Validate the Audio Units with auval
         if: runner.os == 'macOS'
@@ -153,7 +158,7 @@ jobs:
           printf '%s' .build/pluginval/pluginval > .build/pluginval/path.txt
       - name: Validate the VST3 builds with pluginval
         if: ${{ !cancelled() }}
-        run: jaic tools/run_pluginval.jai -interp -- vst3
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp -- vst3
       - name: Restore Steinberg's validator
         if: ${{ !cancelled() }}
         id: vst3-validator-cache

@@ -15,6 +15,8 @@
 #import "Atomics";
 #import "String";
 #import "audio-plugin";
+#import "audio-plugin/gui";
+#import "Math";
 #import "vst3";
 
 // ---- Entry points, called from export_vst3.jai --------------------------------------------------------------------
@@ -143,7 +145,7 @@ JSON, json_escape(module_name), json_escape(info.version), json_escape(info.vend
 
 // ---- What follows is the adapter's own ----------------------------------------------------------------------------
 
-#scope_file
+#scope_module
 
 class: *Plugin_Class;
 class_id: Tuid;
@@ -858,7 +860,7 @@ controller_methods :: () -> Vst3_Methods(Vst3.IEditControllerVtbl, Vst3.IEditCon
         if handler handler.lpVtbl.addRef(handler);
         return Vst3.kResultTrue;
     };
-    m.createView = (this: *Vst3.IEditController, name: *u8) -> *Vst3.IPlugView #c_call { return null; };
+    m.createView = (this: *Vst3.IEditController, name: *u8) -> *Vst3.IPlugView #c_call { return create_view(owner_of(this, Vst3_Plugin, "controller"), name); };
     return m;
 }
 
@@ -879,3 +881,5 @@ setup_vtables :: () {
     controller_vtable = vtable(controller_methods());
     requirements_vtable = vtable(requirements_methods());
 }
+
+#load "view.jai";

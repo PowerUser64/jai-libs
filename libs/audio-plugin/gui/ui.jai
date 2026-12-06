@@ -1,0 +1,262 @@
+// Immediate-mode widgets: each call draws a widget and handles the input aimed at it, in one pass. The editor runs a
+// pass for every input event and whenever a parameter's value changes, so nothing is missed between frames.
+//
+// Coordinates are logical pixels; the canvas is `scale` times larger, for HiDPI screens.
+
+// What a widget changes a parameter through: the format adapter's begin, perform and end of an edit, which tell the
+// host about the gesture, and the value as it is now. Values are plain, in the parameter's own range.
+Editor_Host :: struct {
+    data: *void;
+    begin_edit: (data: *void, index: int);
+    perform_edit: (data: *void, index: int, value: float64);
+    end_edit: (data: *void, index: int);
+    value: (data: *void, index: int) -> float64;
+}
+
+Ui_Event_Kind :: enum u8 { MOVE; PRESS; RELEASE; WHEEL; }
+
+// One input event, in logical pixels. `time_ms` is the platform's clock, for telling a double click.
+Ui_Event :: struct {
+    kind: Ui_Event_Kind;
+    x: float64;
+    y: float64;
+    wheel: float64;     // WHEEL: notches, positive away from the user
+    time_ms: s64;
+}
+
+Theme :: struct {
+    background := #run rgb(0x24, 0x27, 0x2E);
+    header := #run rgb(0x18, 0x1A, 0x1F);
+    track := #run rgb(0x3A, 0x3F, 0x4A);
+    accent := #run rgb(0x4F, 0xB3, 0xE8);
+    text := #run rgb(0xE6, 0xE8, 0xEC);
+    dim_text := #run rgb(0x9A, 0xA0, 0xAA);
+    knob := #run rgb(0x2F, 0x33, 0x3C);
+}
+
+DRAG_PIXELS :: 200.0;           // logical pixels of vertical drag for a knob's whole range
+DOUBLE_CLICK_MS :: 400;
+WHEEL_STEP :: 0.02;             // of the range, a notch, for continuous parameters
+
+Ui :: struct {
+    canvas: *Canvas;
+    scale: float64 = 1;
+    theme: Theme;
+    params: [] Param_Info;
+    host: Editor_Host;
+
+    // This pass's input.
+    mouse_x: float64 = -1;
+    mouse_y: float64 = -1;
+    mouse_down: bool;
+    pressed: bool;
+    released: bool;
+    double_clicked: bool;
+    wheel: float64;
+
+    // What's being dragged, across passes.
+    active := -1;               // the parameter index, or -1
+    drag_start_y: float64;
+    drag_start: float64;        // normalized value when the drag began
+    last_press_ms: s64 = -1000000;
+    last_press_x: float64;
+    last_press_y: float64;
+}
+
+// Sets up a pass for `event`, or for no input with `event = null`.
+begin_pass :: (ui: *Ui, event: *Ui_Event) {
+    ui.pressed = false;
+    ui.released = false;
+    ui.double_clicked = false;
+    ui.wheel = 0;
+    if !event return;
+    ui.mouse_x = event.x;
+    ui.mouse_y = event.y;
+    if event.kind == {
+        case .PRESS;
+            ui.pressed = true;
+            ui.mouse_down = true;
+            near := abs(event.x - ui.last_press_x) <= 4 && abs(event.y - ui.last_press_y) <= 4;
+            ui.double_clicked = near && event.time_ms - ui.last_press_ms <= DOUBLE_CLICK_MS;
+            ui.last_press_ms = ifx ui.double_clicked then -1000000 else event.time_ms;
+            ui.last_press_x = event.x;
+            ui.last_press_y = event.y;
+        case .RELEASE;
+            ui.released = true;
+            ui.mouse_down = false;
+        case .WHEEL;
+            ui.wheel = event.wheel;
+    }
+}
+
+// Ends a pass: a release outside every widget still ends a drag.
+end_pass :: (ui: *Ui) {
+    if ui.released && ui.active >= 0 {
+        ui.host.end_edit(ui.host.data, ui.active);
+        ui.active = -1;
+    }
+}
+
+// The index of the parameter whose struct field is `field`, or -1.
+param_index :: (ui: *Ui, field: string) -> int {
+    for ui.params if it.field == field return it_index;
+    return -1;
+}
+
+normalized :: (p: Param_Info, plain: float64) -> float64 {
+    return clamp((plain - p.min) / (p.max - p.min), 0.0, 1.0);
+}
+
+plain :: (p: Param_Info, normalized: float64) -> float64 {
+    return clamp_param(p, p.min + clamp(normalized, 0.0, 1.0) * (p.max - p.min));
+}
+
+// --- Drawing helpers in logical pixels
+
+fill_rect_l :: (ui: *Ui, x: float64, y: float64, w: float64, h: float64, color: Color) {
+    s := ui.scale;
+    fill_rect(ui.canvas, cast(int) floor(x * s + 0.5), cast(int) floor(y * s + 0.5), cast(int) floor(w * s + 0.5), cast(int) floor(h * s + 0.5), color);
+}
+
+// The text scale: whole font pixels, so the 8x8 font stays sharp.
+text_scale :: (ui: *Ui) -> int {
+    return max(1, cast(int) floor(ui.scale + 0.5));
+}
+
+// Text centred on x, its top at y.
+label_centered :: (ui: *Ui, x: float64, y: float64, text: string, color: Color) {
+    ts := text_scale(ui);
+    w := text_width(text, ts);
+    draw_text(ui.canvas, cast(int) floor(x * ui.scale + 0.5) - w / 2, cast(int) floor(y * ui.scale + 0.5), text, color, ts);
+}
+
+label :: (ui: *Ui, x: float64, y: float64, text: string, color: Color) {
+    draw_text(ui.canvas, cast(int) floor(x * ui.scale + 0.5), cast(int) floor(y * ui.scale + 0.5), text, color, text_scale(ui));
+}
+
+// --- Widgets
+
+KNOB_SIZE :: 56.0;      // logical pixels across
+
+// A knob for parameter `index`, its top left at (x, y), with its name above and its value below. Drag up or down,
+// turn the wheel, or double-click for the default. Returns whether it changed the value.
+knob :: (ui: *Ui, index: int, x: float64, y: float64) -> bool {
+    if index < 0 || index >= ui.params.count return false;
+    p := ui.params[index];
+    cx := x + KNOB_SIZE / 2;
+    cy := y + 14 + KNOB_SIZE / 2;
+    inside := ui.mouse_x >= x && ui.mouse_x < x + KNOB_SIZE && ui.mouse_y >= y + 14 && ui.mouse_y < y + 14 + KNOB_SIZE;
+    changed := interact(ui, index, inside, vertical = true);
+
+    value := ui.host.value(ui.host.data, index);
+    n := normalized(p, value);
+    s := ui.scale;
+    label_centered(ui, cx, y, p.name, ui.theme.text);
+    A0 :: -0.75 * PI64;
+    A1 :: 0.75 * PI64;
+    r := (KNOB_SIZE / 2 - 4) * s;
+    fill_circle(ui.canvas, cx * s, cy * s, r - 5 * s, ui.theme.knob);
+    draw_arc(ui.canvas, cx * s, cy * s, r, 4 * s, A0, A1, ui.theme.track);
+    a := A0 + n * (A1 - A0);
+    if n > 0.001 draw_arc(ui.canvas, cx * s, cy * s, r, 4 * s, A0, a, ui.theme.accent);
+    draw_line(ui.canvas, cx * s, cy * s, cx * s + (r - 6 * s) * det_sin(a), cy * s - (r - 6 * s) * det_cos(a), 3 * s, ui.theme.text);
+    label_centered(ui, cx, y + 14 + KNOB_SIZE + 4, param_to_text(p, value), ui.theme.dim_text);
+    return changed;
+}
+
+knob :: (ui: *Ui, field: string, x: float64, y: float64) -> bool {
+    return knob(ui, param_index(ui, field), x, y);
+}
+
+TOGGLE_W :: 44.0;
+TOGGLE_H :: 22.0;
+
+// An on/off switch for a parameter, its name above. Click to flip it.
+toggle :: (ui: *Ui, index: int, x: float64, y: float64) -> bool {
+    if index < 0 || index >= ui.params.count return false;
+    p := ui.params[index];
+    inside := ui.mouse_x >= x && ui.mouse_x < x + TOGGLE_W && ui.mouse_y >= y + 14 && ui.mouse_y < y + 14 + TOGGLE_H;
+    changed := false;
+    if ui.pressed && inside && !(p.flags & .READ_ONLY) {
+        v := ui.host.value(ui.host.data, index);
+        ui.host.begin_edit(ui.host.data, index);
+        ui.host.perform_edit(ui.host.data, index, ifx v >= 0.5 * (p.min + p.max) then p.min else p.max);
+        ui.host.end_edit(ui.host.data, index);
+        changed = true;
+    }
+    on := normalized(p, ui.host.value(ui.host.data, index)) >= 0.5;
+    s := ui.scale;
+    label_centered(ui, x + TOGGLE_W / 2, y, p.name, ui.theme.text);
+    fill_rounded_rect(ui.canvas, x * s, (y + 14) * s, TOGGLE_W * s, TOGGLE_H * s, TOGGLE_H / 2 * s, ifx on then ui.theme.accent else ui.theme.track);
+    knob_x := ifx on then x + TOGGLE_W - TOGGLE_H / 2 else x + TOGGLE_H / 2;
+    fill_circle(ui.canvas, knob_x * s, (y + 14 + TOGGLE_H / 2) * s, (TOGGLE_H / 2 - 3) * s, ui.theme.text);
+    return changed;
+}
+
+toggle :: (ui: *Ui, field: string, x: float64, y: float64) -> bool {
+    return toggle(ui, param_index(ui, field), x, y);
+}
+
+// A horizontal slider `w` wide, its name above and value to its right. Drag along it, or wheel, or double-click.
+slider :: (ui: *Ui, index: int, x: float64, y: float64, w: float64) -> bool {
+    if index < 0 || index >= ui.params.count return false;
+    p := ui.params[index];
+    inside := ui.mouse_x >= x && ui.mouse_x < x + w && ui.mouse_y >= y + 12 && ui.mouse_y < y + 30;
+    changed := interact(ui, index, inside, vertical = false, length = w);
+    n := normalized(p, ui.host.value(ui.host.data, index));
+    s := ui.scale;
+    label(ui, x, y, p.name, ui.theme.text);
+    fill_rounded_rect(ui.canvas, x * s, (y + 18) * s, w * s, 6 * s, 3 * s, ui.theme.track);
+    if n > 0 fill_rounded_rect(ui.canvas, x * s, (y + 18) * s, n * w * s, 6 * s, 3 * s, ui.theme.accent);
+    fill_circle(ui.canvas, (x + n * w) * s, (y + 21) * s, 7 * s, ui.theme.text);
+    label(ui, x + w + 10, y + 17, param_to_text(p, ui.host.value(ui.host.data, index)), ui.theme.dim_text);
+    return changed;
+}
+
+slider :: (ui: *Ui, field: string, x: float64, y: float64, w: float64) -> bool {
+    return slider(ui, param_index(ui, field), x, y, w);
+}
+
+#scope_file
+
+// Dragging, wheel and double-click for a continuous control; `inside` says whether the mouse is over it.
+interact :: (ui: *Ui, index: int, inside: bool, vertical: bool, length: float64 = DRAG_PIXELS) -> bool {
+    p := ui.params[index];
+    if p.flags & .READ_ONLY return false;
+    h := ui.host;
+    if ui.pressed && inside {
+        if ui.double_clicked {
+            h.begin_edit(h.data, index);
+            h.perform_edit(h.data, index, p.default_value);
+            h.end_edit(h.data, index);
+            return true;
+        }
+        ui.active = index;
+        ui.drag_start_y = ifx vertical then ui.mouse_y else ui.mouse_x;
+        ui.drag_start = normalized(p, h.value(h.data, index));
+        h.begin_edit(h.data, index);
+        return false;
+    }
+    if ui.active == index && ui.mouse_down && !ui.pressed {
+        moved := ifx vertical then ui.drag_start_y - ui.mouse_y else ui.mouse_x - ui.drag_start_y;
+        v := plain(p, ui.drag_start + moved / length);
+        if v != h.value(h.data, index) {
+            h.perform_edit(h.data, index, v);
+            return true;
+        }
+        return false;
+    }
+    if ui.wheel != 0 && inside && ui.active < 0 {
+        current := h.value(h.data, index);
+        v: float64;
+        if p.flags & .STEPPED v = clamp_param(p, current + (ifx ui.wheel > 0 then 1.0 else -1.0));
+        else v = plain(p, normalized(p, current) + ui.wheel * WHEEL_STEP);
+        if v != current {
+            h.begin_edit(h.data, index);
+            h.perform_edit(h.data, index, v);
+            h.end_edit(h.data, index);
+            return true;
+        }
+    }
+    return false;
+}
