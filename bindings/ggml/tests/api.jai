@@ -1,6 +1,7 @@
 // The ggml binding: what it reports, every CPU variant computing the same products as Jai does, backends, logging.
 #import "Basic";
 #import "String";
+#import "Math";
 #import "Extensions/Testing";
 #import "ggml";
 C :: #import "ggml/c";
@@ -194,3 +195,90 @@ logs_to_the_context_logger :: (t: *Test) {
     configured := ggml_log_hook();
     expect(configured);
 } @test
+
+// Quantized weights, as llama.cpp uses them: Q4_0 and Q8_0, in the CPU's plain buffer and in its repacking buffer,
+// which converts Q4_0 into the layouts the SIMD kernels want. Every variant must agree with the baseline variant
+// (the activations are quantized the same way everywhere, so only rounding differs), and the baseline with the exact
+// float product within the quantization's own error.
+every_cpu_variant_multiplies_quantized_weights :: (t: *Test) {
+    M :: 64; N :: 8; K :: 256;
+    a := NewArray(M * K, float32,, temp);
+    b := NewArray(N * K, float32,, temp);
+    for *a it.* = cast(float32) sin(cast(float64) it_index * 0.37) * 0.5;
+    for *b it.* = cast(float32) cos(cast(float64) it_index * 0.11);
+    exact := reference_product(a, b, M, N, K);
+    variants := ggml_cpu_variants(,, temp);
+    for type: C.ggml_type.[.Q4_0, .Q8_0] for repack: bool.[false, true] {
+        base: [] float32;
+        base_name := "";
+        for variant: variants {
+            if variant.score == 0 continue;
+            backend, error := open_cpu_variant_backend(variant.name);
+            defer close(*backend);
+            require(error == "", error);
+            got, buffer_name := quantized_product_on(backend, a, b, M, N, K, type, repack);
+            if buffer_name == "none" continue;
+            require(got.count == M * N, tprint("% % %: compute failed", variant.name, type, buffer_name));
+            if !base.count {
+                base = got;
+                base_name = variant.name;
+                worst := 0.0;
+                for got worst = max(worst, abs(it - exact[it_index]));
+                // Q4_0 keeps 4 bits a weight; the sums are of 256 terms of size up to 0.5.
+                limit := ifx type == .Q4_0 then 0.5 else 0.05;
+                expect(worst < limit, tprint("% % %: off the exact product by %", variant.name, type, buffer_name, worst));
+                continue;
+            }
+            worst := 0.0;
+            for got worst = max(worst, abs(it - base[it_index]));
+            expect(worst < 0.01, tprint("% % in %: differs from % by %", variant.name, type, buffer_name, base_name, worst));
+        }
+    }
+}  @test
+
+// `a` quantized to `type` as the weights, in the repacking buffer if asked and there is one; `b` as F32.
+quantized_product_on :: (backend: Ggml_Backend, a: [] float32, b: [] float32, m: int, n: int, k: int, type: C.ggml_type, repack: bool) -> [] float32, buffer: string {
+    params := C.ggml_init_params.{mem_size = 8 * C.ggml_tensor_overhead() + C.ggml_graph_overhead(), no_alloc = true};
+    weights_ctx := C.ggml_init(params);
+    defer C.ggml_free(weights_ctx);
+    ctx := C.ggml_init(params);
+    defer C.ggml_free(ctx);
+    ta := C.ggml_new_tensor_2d(weights_ctx, type, k, m);
+    tb := C.ggml_new_tensor_2d(ctx, .F32, k, n);
+    tc := C.ggml_mul_mat(ctx, ta, tb);
+    graph := C.ggml_new_graph(ctx);
+    C.ggml_build_forward_expand(graph, tc);
+
+    buft := C.ggml_backend_get_default_buffer_type(backend.handle);
+    if repack {
+        reg := C.ggml_backend_dev_backend_reg(backend.device);
+        get := cast(C.ggml_backend_dev_get_extra_bufts_t) C.ggml_backend_reg_get_proc_address(reg, "ggml_backend_dev_get_extra_bufts");
+        if get {
+            extra := get(backend.device);
+            while extra && extra.* {
+                if C.ggml_backend_buft_name(extra.*) && to_string(C.ggml_backend_buft_name(extra.*)) == "CPU_REPACK" buft = extra.*;
+                extra += 1;
+            }
+        }
+    }
+    name := copy_string(to_string(C.ggml_backend_buft_name(buft)),, temp);
+    weights := C.ggml_backend_alloc_ctx_tensors_from_buft(weights_ctx, buft);
+    defer C.ggml_backend_buffer_free(weights);
+    if repack C.ggml_backend_buffer_set_usage(weights, .WEIGHTS);
+    // A variant with no repacked kernel for this type leaves the tensor without its repacking traits; llama.cpp then
+    // keeps the weights in the plain buffer, as this does.
+    if repack && name == "CPU_REPACK" && !ta.extra return .[], "none";
+    rest := C.ggml_backend_alloc_ctx_tensors(ctx, backend.handle);
+    defer C.ggml_backend_buffer_free(rest);
+
+    bytes := cast(int) C.ggml_row_size(type, k) * m;
+    q := NewArray(bytes, u8,, temp);
+    C.ggml_quantize_chunk(type, a.data, q.data, 0, m, k, null);
+    C.ggml_backend_tensor_set(ta, q.data, 0, cast(u64) bytes);
+    C.ggml_backend_tensor_set(tb, b.data, 0, cast(u64) (b.count * 4));
+    set_threads(backend, 2);
+    if C.ggml_backend_graph_compute(backend.handle, graph) != .SUCCESS return .[], name;
+    c := NewArray(m * n, float32,, temp);
+    C.ggml_backend_tensor_get(tc, c.data, 0, cast(u64) (c.count * 4));
+    return c, name;
+}
