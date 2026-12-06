@@ -14,7 +14,6 @@ GGML_DEFAULT_GRAPH_SIZE :: 2048;
 GGML_MEM_ALIGN :: 16;
 GGML_EXIT_SUCCESS :: 0x0;
 GGML_EXIT_ABORTED :: 1;
-// TODO: convert to enum https://github.com/ggml-org/llama.cpp/pull/16187#discussion_r2388538726
 GGML_ROPE_TYPE_NORMAL :: 0x0;
 GGML_ROPE_TYPE_NEOX :: 2;
 GGML_ROPE_TYPE_MROPE :: 8;
@@ -22,16 +21,12 @@ GGML_ROPE_TYPE_VISION :: 24;
 GGML_ROPE_TYPE_IMROPE :: 40;
 GGML_MROPE_SECTIONS :: 4;
 GGML_N_TASKS_MAX :: -1;
-// Meta backend
 GGML_BACKEND_META_MAX_DEVICES :: 16;
 GGUF_MAGIC :: "GGUF";
 GGUF_VERSION :: 3;
 GGUF_KEY_GENERAL_ALIGNMENT :: "general.alignment";
 GGUF_DEFAULT_ALIGNMENT :: 32;
-// Function type used in fatal error callbacks
 ggml_abort_callback_t :: #type (error_message: *u8) -> void #c_call;
-// Set the abort callback (passing null will restore original abort functionality: printing a
-// message to stdout) Returns the old callback for chaining
 ggml_set_abort_callback :: (callback: ggml_abort_callback_t) -> ggml_abort_callback_t #c_call #foreign ggml_lib;
 ggml_abort :: (file: *u8, line: s32, fmt: *u8, varargs_0: ..Any) -> void #c_call #foreign ggml_lib;
 ggml_status :: enum s32 {
@@ -44,15 +39,12 @@ ggml_status :: enum s32 {
  ABORTED :: cast(s32) (1);
  GGML_STATUS_ABORTED :: ABORTED;
 }
-// get ggml_status name string
 ggml_status_to_string :: (status: ggml_status) -> *u8 #c_call #foreign ggml_lib;
-// ieee 754-2008 half-precision float16 todo: make this not an integral type
 ggml_fp16_t :: u16;
 ggml_fp16_to_fp32 :: (unknown0: ggml_fp16_t) -> float32 #c_call #foreign ggml_lib;
 ggml_fp32_to_fp16 :: (unknown0: float32) -> ggml_fp16_t #c_call #foreign ggml_lib;
 ggml_fp16_to_fp32_row :: (unknown0: *ggml_fp16_t, unknown1: *float32, unknown2: s64) -> void #c_call #foreign ggml_lib;
 ggml_fp32_to_fp16_row :: (unknown0: *float32, unknown1: *ggml_fp16_t, unknown2: s64) -> void #c_call #foreign ggml_lib;
-// google brain half-precision bfloat16
 ggml_bf16_t :: struct {
  bits: u16 #align 2;
 }
@@ -67,7 +59,6 @@ ggml_fp8_e4m3_t :: struct {
 ggml_object :: struct {} // Native incomplete type; pointers only.
 ggml_context :: struct {} // Native incomplete type; pointers only.
 ggml_cgraph :: struct {} // Native incomplete type; pointers only.
-// NOTE: always add types at the end of the enum to keep backward compatibility
 ggml_type :: enum u32 {
  F32 :: cast(u32) (0);
  GGML_TYPE_F32 :: F32;
@@ -131,9 +122,9 @@ ggml_type :: enum u32 {
  GGML_TYPE_TQ1_0 :: TQ1_0;
  TQ2_0 :: cast(u32) (35);
  GGML_TYPE_TQ2_0 :: TQ2_0;
- MXFP4 :: cast(u32) (39); // MXFP4 (1 block)
+ MXFP4 :: cast(u32) (39);
  GGML_TYPE_MXFP4 :: MXFP4;
- NVFP4 :: cast(u32) (40); // NVFP4 (4 blocks, E4M3 scale)
+ NVFP4 :: cast(u32) (40);
  GGML_TYPE_NVFP4 :: NVFP4;
  Q1_0 :: cast(u32) (41);
  GGML_TYPE_Q1_0 :: Q1_0;
@@ -144,11 +135,6 @@ ggml_type :: enum u32 {
  COUNT :: cast(u32) (44);
  GGML_TYPE_COUNT :: COUNT;
 }
-// [TAG_GGML_PREC] this enum is used to declare the allowed numerical precision/data-types types
-// that can be used during the compute of an op the declared types can be:
-// - result accumulation type
-// - source tensor data representation type
-// - etc. the precision parameters are stored as ggml_tensor.op_params to the respective ops
 ggml_prec :: enum u32 {
  UNDEFINED :: cast(u32) (0);
  GGML_PREC_UNDEFINED :: UNDEFINED;
@@ -163,75 +149,72 @@ ggml_prec :: enum u32 {
  Q4 :: cast(u32) (40);
  GGML_PREC_Q4 :: Q4;
 }
-// op hint
 ggml_op_hint :: enum u32 {
  NONE :: cast(u32) (0);
  GGML_HINT_NONE :: NONE;
  SRC0_IS_HADAMARD :: cast(u32) (1);
  GGML_HINT_SRC0_IS_HADAMARD :: SRC0_IS_HADAMARD;
 }
-// model file types
 ggml_ftype :: enum s32 {
  UNKNOWN :: cast(s32) (-1);
  GGML_FTYPE_UNKNOWN :: UNKNOWN;
  ALL_F32 :: cast(s32) (0);
  GGML_FTYPE_ALL_F32 :: ALL_F32;
- MOSTLY_F16 :: cast(s32) (1); // except 1d tensors
+ MOSTLY_F16 :: cast(s32) (1);
  GGML_FTYPE_MOSTLY_F16 :: MOSTLY_F16;
- MOSTLY_Q4_0 :: cast(s32) (2); // except 1d tensors
+ MOSTLY_Q4_0 :: cast(s32) (2);
  GGML_FTYPE_MOSTLY_Q4_0 :: MOSTLY_Q4_0;
- MOSTLY_Q4_1 :: cast(s32) (3); // except 1d tensors
+ MOSTLY_Q4_1 :: cast(s32) (3);
  GGML_FTYPE_MOSTLY_Q4_1 :: MOSTLY_Q4_1;
- MOSTLY_Q4_1_SOME_F16 :: cast(s32) (4); // tok_embeddings.weight and output.weight are F16
+ MOSTLY_Q4_1_SOME_F16 :: cast(s32) (4);
  GGML_FTYPE_MOSTLY_Q4_1_SOME_F16 :: MOSTLY_Q4_1_SOME_F16;
- MOSTLY_Q8_0 :: cast(s32) (7); // except 1d tensors
+ MOSTLY_Q8_0 :: cast(s32) (7);
  GGML_FTYPE_MOSTLY_Q8_0 :: MOSTLY_Q8_0;
- MOSTLY_Q5_0 :: cast(s32) (8); // except 1d tensors
+ MOSTLY_Q5_0 :: cast(s32) (8);
  GGML_FTYPE_MOSTLY_Q5_0 :: MOSTLY_Q5_0;
- MOSTLY_Q5_1 :: cast(s32) (9); // except 1d tensors
+ MOSTLY_Q5_1 :: cast(s32) (9);
  GGML_FTYPE_MOSTLY_Q5_1 :: MOSTLY_Q5_1;
- MOSTLY_Q2_K :: cast(s32) (10); // except 1d tensors
+ MOSTLY_Q2_K :: cast(s32) (10);
  GGML_FTYPE_MOSTLY_Q2_K :: MOSTLY_Q2_K;
- MOSTLY_Q3_K :: cast(s32) (11); // except 1d tensors
+ MOSTLY_Q3_K :: cast(s32) (11);
  GGML_FTYPE_MOSTLY_Q3_K :: MOSTLY_Q3_K;
- MOSTLY_Q4_K :: cast(s32) (12); // except 1d tensors
+ MOSTLY_Q4_K :: cast(s32) (12);
  GGML_FTYPE_MOSTLY_Q4_K :: MOSTLY_Q4_K;
- MOSTLY_Q5_K :: cast(s32) (13); // except 1d tensors
+ MOSTLY_Q5_K :: cast(s32) (13);
  GGML_FTYPE_MOSTLY_Q5_K :: MOSTLY_Q5_K;
- MOSTLY_Q6_K :: cast(s32) (14); // except 1d tensors
+ MOSTLY_Q6_K :: cast(s32) (14);
  GGML_FTYPE_MOSTLY_Q6_K :: MOSTLY_Q6_K;
- MOSTLY_IQ2_XXS :: cast(s32) (15); // except 1d tensors
+ MOSTLY_IQ2_XXS :: cast(s32) (15);
  GGML_FTYPE_MOSTLY_IQ2_XXS :: MOSTLY_IQ2_XXS;
- MOSTLY_IQ2_XS :: cast(s32) (16); // except 1d tensors
+ MOSTLY_IQ2_XS :: cast(s32) (16);
  GGML_FTYPE_MOSTLY_IQ2_XS :: MOSTLY_IQ2_XS;
- MOSTLY_IQ3_XXS :: cast(s32) (17); // except 1d tensors
+ MOSTLY_IQ3_XXS :: cast(s32) (17);
  GGML_FTYPE_MOSTLY_IQ3_XXS :: MOSTLY_IQ3_XXS;
- MOSTLY_IQ1_S :: cast(s32) (18); // except 1d tensors
+ MOSTLY_IQ1_S :: cast(s32) (18);
  GGML_FTYPE_MOSTLY_IQ1_S :: MOSTLY_IQ1_S;
- MOSTLY_IQ4_NL :: cast(s32) (19); // except 1d tensors
+ MOSTLY_IQ4_NL :: cast(s32) (19);
  GGML_FTYPE_MOSTLY_IQ4_NL :: MOSTLY_IQ4_NL;
- MOSTLY_IQ3_S :: cast(s32) (20); // except 1d tensors
+ MOSTLY_IQ3_S :: cast(s32) (20);
  GGML_FTYPE_MOSTLY_IQ3_S :: MOSTLY_IQ3_S;
- MOSTLY_IQ2_S :: cast(s32) (21); // except 1d tensors
+ MOSTLY_IQ2_S :: cast(s32) (21);
  GGML_FTYPE_MOSTLY_IQ2_S :: MOSTLY_IQ2_S;
- MOSTLY_IQ4_XS :: cast(s32) (22); // except 1d tensors
+ MOSTLY_IQ4_XS :: cast(s32) (22);
  GGML_FTYPE_MOSTLY_IQ4_XS :: MOSTLY_IQ4_XS;
- MOSTLY_IQ1_M :: cast(s32) (23); // except 1d tensors
+ MOSTLY_IQ1_M :: cast(s32) (23);
  GGML_FTYPE_MOSTLY_IQ1_M :: MOSTLY_IQ1_M;
- MOSTLY_BF16 :: cast(s32) (24); // except 1d tensors
+ MOSTLY_BF16 :: cast(s32) (24);
  GGML_FTYPE_MOSTLY_BF16 :: MOSTLY_BF16;
- MOSTLY_MXFP4 :: cast(s32) (25); // except 1d tensors
+ MOSTLY_MXFP4 :: cast(s32) (25);
  GGML_FTYPE_MOSTLY_MXFP4 :: MOSTLY_MXFP4;
- MOSTLY_NVFP4 :: cast(s32) (26); // except 1d tensors
+ MOSTLY_NVFP4 :: cast(s32) (26);
  GGML_FTYPE_MOSTLY_NVFP4 :: MOSTLY_NVFP4;
- MOSTLY_Q1_0 :: cast(s32) (27); // except 1d tensors
+ MOSTLY_Q1_0 :: cast(s32) (27);
  GGML_FTYPE_MOSTLY_Q1_0 :: MOSTLY_Q1_0;
- MOSTLY_Q2_0 :: cast(s32) (28); // except 1d tensors
+ MOSTLY_Q2_0 :: cast(s32) (28);
  GGML_FTYPE_MOSTLY_Q2_0 :: MOSTLY_Q2_0;
- MOSTLY_F8_E4M3 :: cast(s32) (29); // except 1d tensors
+ MOSTLY_F8_E4M3 :: cast(s32) (29);
  GGML_FTYPE_MOSTLY_F8_E4M3 :: MOSTLY_F8_E4M3;
 }
-// available tensor operations:
 ggml_op :: enum u32 {
  NONE :: cast(u32) (0);
  GGML_OP_NONE :: NONE;
@@ -279,7 +262,7 @@ ggml_op :: enum u32 {
  GGML_OP_CONCAT :: CONCAT;
  SILU_BACK :: cast(u32) (22);
  GGML_OP_SILU_BACK :: SILU_BACK;
- NORM :: cast(u32) (23); // normalize
+ NORM :: cast(u32) (23);
  GGML_OP_NORM :: NORM;
  RMS_NORM :: cast(u32) (24);
  GGML_OP_RMS_NORM :: RMS_NORM;
@@ -519,20 +502,19 @@ ggml_log_level :: enum u32 {
  GGML_LOG_LEVEL_WARN :: WARN;
  ERROR :: cast(u32) (4);
  GGML_LOG_LEVEL_ERROR :: ERROR;
- CONT :: cast(u32) (5); // continue previous log
+ CONT :: cast(u32) (5);
  GGML_LOG_LEVEL_CONT :: CONT;
 }
-// this tensor...
 ggml_tensor_flag :: enum u32 {
- INPUT :: cast(u32) (1); // ...is an input for the GGML compute graph
+ INPUT :: cast(u32) (1);
  GGML_TENSOR_FLAG_INPUT :: INPUT;
- OUTPUT :: cast(u32) (2); // ...is an output for the GGML compute graph
+ OUTPUT :: cast(u32) (2);
  GGML_TENSOR_FLAG_OUTPUT :: OUTPUT;
- PARAM :: cast(u32) (4); // ...contains trainable parameters
+ PARAM :: cast(u32) (4);
  GGML_TENSOR_FLAG_PARAM :: PARAM;
- LOSS :: cast(u32) (8); // ...defines loss for numerical optimization (multiple loss tensors add up)
+ LOSS :: cast(u32) (8);
  GGML_TENSOR_FLAG_LOSS :: LOSS;
- COMPUTE :: cast(u32) (16); // ...must be computed
+ COMPUTE :: cast(u32) (16);
  GGML_TENSOR_FLAG_COMPUTE :: COMPUTE;
 }
 ggml_tri_type :: enum u32 {
@@ -546,42 +528,32 @@ ggml_tri_type :: enum u32 {
  GGML_TRI_TYPE_LOWER :: LOWER;
 }
 ggml_init_params :: struct {
- mem_size: u64 #align 8; // bytes
- mem_buffer: *void; // if NULL, memory will be allocated internally
- no_alloc: bool; // don't allocate memory for the tensor data
+ mem_size: u64 #align 8;
+ mem_buffer: *void;
+ no_alloc: bool;
 }
-// n-dimensional tensor
 ggml_tensor :: struct {
  type: ggml_type #align 8;
  ggml_backend_buffer :: struct {} // Native incomplete type; pointers only.
  buffer: *ggml_backend_buffer;
- ne: [4] s64; // number of elements
-// stride in bytes: nb[0] = ggml_type_size(type) nb[1] = nb[0] * (ne[0] / ggml_blck_size(type)) +
-// padding nb[i] = nb[i-1] * ne[i-1]
+ ne: [4] s64;
  nb: [4] u64;
-// compute data
  op: ggml_op;
-// op params - allocated as int32_t for alignment
  op_params: [16] s32;
  flags: s32;
  src: [10] *ggml_tensor;
-// source tensor and offset for views
  view_src: *ggml_tensor;
  view_offs: u64;
  data: *void;
  name: [64] u8;
- extra: *void; // extra things e.g. for ggml-cuda.cu
+ extra: *void;
  padding: [8] u8;
 }
 GGML_TENSOR_SIZE: u64 : cast(u64) (336);
-// Abort callback If not NULL, called before ggml computation If it returns true, the computation is
-// aborted
 ggml_abort_callback :: #type (data: *void) -> bool #c_call;
-// GUID types
 ggml_guid :: [16] u8;
 ggml_guid_t :: *ggml_guid;
 ggml_guid_matches :: (guid_a: ggml_guid_t, guid_b: ggml_guid_t) -> bool #c_call #foreign ggml_lib;
-// misc
 ggml_version :: () -> *u8 #c_call #foreign ggml_lib;
 ggml_commit :: () -> *u8 #c_call #foreign ggml_lib;
 ggml_time_init :: () -> void #c_call #foreign ggml_lib;
@@ -589,7 +561,6 @@ ggml_time_ms :: () -> s64 #c_call #foreign ggml_lib;
 ggml_time_us :: () -> s64 #c_call #foreign ggml_lib;
 ggml_cycles :: () -> s64 #c_call #foreign ggml_lib;
 ggml_cycles_per_ms :: () -> s64 #c_call #foreign ggml_lib;
-// accepts a UTF-8 path, even on Windows
 ggml_fopen :: (fname: *u8, mode: *u8) -> *FILE #c_call #foreign ggml_lib;
 ggml_print_object :: (obj: *ggml_object) -> void #c_call #foreign ggml_lib;
 ggml_print_objects :: (ctx: *ggml_context) -> void #c_call #foreign ggml_lib;
@@ -608,7 +579,6 @@ ggml_glu_op_name :: (op: ggml_glu_op) -> *u8 #c_call #foreign ggml_lib;
 ggml_op_desc :: (t: *ggml_tensor) -> *u8 #c_call #foreign ggml_lib;
 ggml_element_size :: (tensor: *ggml_tensor) -> u64 #c_call #foreign ggml_lib;
 ggml_is_quantized :: (type: ggml_type) -> bool #c_call #foreign ggml_lib;
-// TODO: temporary until model loading of ggml examples is refactored
 ggml_ftype_to_ggml_type :: (ftype: ggml_ftype) -> ggml_type #c_call #foreign ggml_lib;
 ggml_is_transposed :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_is_permuted :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
@@ -619,8 +589,6 @@ ggml_is_vector :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_is_matrix :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_is_3d :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_n_dims :: (tensor: *ggml_tensor) -> s32 #c_call #foreign ggml_lib;
-// returns whether the tensor elements can be iterated over with a flattened index (no gaps, no
-// permutation)
 ggml_is_contiguous :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_is_contiguous_0 :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_is_contiguous_1 :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
@@ -628,20 +596,14 @@ ggml_is_contiguous_2 :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib
 ggml_is_contiguous_to_1 :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_is_contiguous_to_2 :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_is_contiguous_to_3 :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
-// returns whether the tensor elements are allocated as one contiguous block of memory (no gaps, but
-// permutation ok)
 ggml_is_contiguously_allocated :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
-// true for tensor that is stored in memory as CxWxHxN and has been permuted to WxHxCxN
 ggml_is_contiguous_channels :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
-// true if the elements in dimension 0 are contiguous, or there is just 1 block of elements
 ggml_is_contiguous_rows :: (tensor: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_are_same_shape :: (t0: *ggml_tensor, t1: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_are_same_stride :: (t0: *ggml_tensor, t1: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_can_repeat :: (t0: *ggml_tensor, t1: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
-// use this to compute the memory overhead of a tensor
 ggml_tensor_overhead :: () -> u64 #c_call #foreign ggml_lib;
 ggml_validate_row_data :: (type: ggml_type, data: *void, nbytes: u64) -> bool #c_call #foreign ggml_lib;
-// main
 ggml_init :: (params: ggml_init_params) -> *ggml_context #c_call #foreign ggml_lib;
 ggml_reset :: (ctx: *ggml_context) -> void #c_call #foreign ggml_lib;
 ggml_free :: (ctx: *ggml_context) -> void #c_call #foreign ggml_lib;
@@ -659,11 +621,9 @@ ggml_new_tensor_4d :: (ctx: *ggml_context, type: ggml_type, ne0: s64, ne1: s64, 
 ggml_new_buffer :: (ctx: *ggml_context, nbytes: u64) -> *void #c_call #foreign ggml_lib;
 ggml_dup_tensor :: (ctx: *ggml_context, src: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_view_tensor :: (ctx: *ggml_context, src: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// Context tensor enumeration and lookup
 ggml_get_first_tensor :: (ctx: *ggml_context) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_get_next_tensor :: (ctx: *ggml_context, tensor: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_get_tensor :: (ctx: *ggml_context, name: *u8) -> *ggml_tensor #c_call #foreign ggml_lib;
-// Converts a flat index into coordinates
 ggml_unravel_index :: (tensor: *ggml_tensor, i: s64, i0: *s64, i1: *s64, i2: *s64, i3: *s64) -> void #c_call #foreign ggml_lib;
 ggml_get_unary_op :: (tensor: *ggml_tensor) -> ggml_unary_op #c_call #foreign ggml_lib;
 ggml_get_glu_op :: (tensor: *ggml_tensor) -> ggml_glu_op #c_call #foreign ggml_lib;
@@ -672,22 +632,16 @@ ggml_get_data_f32 :: (tensor: *ggml_tensor) -> *float32 #c_call #foreign ggml_li
 ggml_get_name :: (tensor: *ggml_tensor) -> *u8 #c_call #foreign ggml_lib;
 ggml_set_name :: (tensor: *ggml_tensor, name: *u8) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_format_name :: (tensor: *ggml_tensor, fmt: *u8, varargs_0: ..Any) -> *ggml_tensor #c_call #foreign ggml_lib;
-// Tensor flags
 ggml_set_input :: (tensor: *ggml_tensor) -> void #c_call #foreign ggml_lib;
 ggml_set_output :: (tensor: *ggml_tensor) -> void #c_call #foreign ggml_lib;
 ggml_set_param :: (tensor: *ggml_tensor) -> void #c_call #foreign ggml_lib;
 ggml_set_loss :: (tensor: *ggml_tensor) -> void #c_call #foreign ggml_lib;
-// operations on tensors with backpropagation
 ggml_dup :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// in-place, returns view(a)
 ggml_dup_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_add :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_add_inplace :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_add_cast :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, type: ggml_type) -> *ggml_tensor #c_call #foreign ggml_lib;
-// dst[i0, i1, i2] = a[i0, i1, i2] + b[i0, ids[i1, i2]] an id of -1 adds nothing: dst[i0, i1, i2] =
-// a[i0, i1, i2]
 ggml_add_id :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, ids: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// dst = a view(dst, nb1, nb2, nb3, offset) += b return dst
 ggml_acc :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, nb1: u64, nb2: u64, nb3: u64, offset: u64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_acc_inplace :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, nb1: u64, nb2: u64, nb3: u64, offset: u64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_sub :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
@@ -710,25 +664,15 @@ ggml_sin :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #forei
 ggml_sin_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_cos :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_cos_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// return scalar
 ggml_sum :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// sums along rows, with input shape [a,b,c,d] return shape [1,b,c,d]
 ggml_sum_rows :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_cumsum :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// mean along rows
 ggml_mean :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// argmax along rows
 ggml_argmax :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// count number of equal elements in a and b
 ggml_count_equal :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// if a is the same shape as b, and a is not parameter, return a otherwise, return a new tensor:
-// repeat(a) to fit in b
 ggml_repeat :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// repeat a to the specified shape
 ggml_repeat_4d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64, ne1: s64, ne2: s64, ne3: s64) -> *ggml_tensor #c_call #foreign ggml_lib;
-// sums repetitions in a into shape of b
 ggml_repeat_back :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// concat a and b along dim used in stable-diffusion
 ggml_concat :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, dim: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_abs :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_abs_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
@@ -749,19 +693,14 @@ ggml_sigmoid :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #f
 ggml_sigmoid_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_gelu :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_gelu_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// GELU using erf (error function) when possible some backends may fallback to approximation based
-// on Abramowitz and Stegun formula
 ggml_gelu_erf :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_gelu_erf_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_gelu_quick :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_gelu_quick_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_silu :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_silu_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// a - dy b - x
 ggml_silu_back :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// hardswish(x) = x * relu6(x + 3) / 6
 ggml_hardswish :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// hardsigmoid(x) = relu6(x + 3) / 6
 ggml_hardsigmoid :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_exp :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_exp_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
@@ -771,16 +710,9 @@ ggml_ceil :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #fore
 ggml_ceil_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_round :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_round_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// Truncates the fractional part of each element in the tensor (towards zero). For example:
-// trunc(3.7) = 3.0, trunc(-2.9) = -2.0 Similar to std::trunc in C/C++.
 ggml_trunc :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_trunc_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// xIELU activation function x = x * (c_a(alpha_n) + c_b(alpha_p, beta) * sigmoid(beta * x)) + eps *
-// (x > 0) where c_a = softplus and c_b(a, b) = softplus(a) + b are constraining functions that
-// constrain the positive and negative source alpha values respectively
 ggml_xielu :: (ctx: *ggml_context, a: *ggml_tensor, alpha_n: float32, alpha_p: float32, beta: float32, eps: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// gated linear unit ops A: n columns, r rows, result is n / 2 columns, r rows, expects gate in
-// second half of row, unless swapped is true
 ggml_glu :: (ctx: *ggml_context, a: *ggml_tensor, op: ggml_glu_op, swapped: bool) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_reglu :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_reglu_swapped :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
@@ -792,7 +724,6 @@ ggml_geglu_erf :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call 
 ggml_geglu_erf_swapped :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_geglu_quick :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_geglu_quick_swapped :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// A: n columns, r rows, B: n columns, r rows,
 ggml_glu_split :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, op: ggml_glu_op) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_reglu_split :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_geglu_split :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
@@ -801,236 +732,88 @@ ggml_geglu_erf_split :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -
 ggml_geglu_quick_split :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_swiglu_oai :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, alpha: float32, limit: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_swiglu_clamp :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, limit: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// normalize along rows
 ggml_norm :: (ctx: *ggml_context, a: *ggml_tensor, eps: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_norm_inplace :: (ctx: *ggml_context, a: *ggml_tensor, eps: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_rms_norm :: (ctx: *ggml_context, a: *ggml_tensor, eps: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_rms_norm_inplace :: (ctx: *ggml_context, a: *ggml_tensor, eps: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// group normalize along ne0*ne1*n_groups used in stable-diffusion
 ggml_group_norm :: (ctx: *ggml_context, a: *ggml_tensor, n_groups: s32, eps: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_group_norm_inplace :: (ctx: *ggml_context, a: *ggml_tensor, n_groups: s32, eps: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// l2 normalize along rows used in rwkv v7
 ggml_l2_norm :: (ctx: *ggml_context, a: *ggml_tensor, eps: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_l2_norm_inplace :: (ctx: *ggml_context, a: *ggml_tensor, eps: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// a - x b - dy
 ggml_rms_norm_back :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, eps: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// [TAG_GGML_PREC] set the minimum required accumulator type for the implementation to use during
-// the compute for example:
-// - GGML_PREC_F32 - requires accumulation of the results in F32
-// - GGML_PREC_BF16 - can accumulate the results in BF16, F32
-// - GGML_PREC_F16 - can accumulate the results in F16, F32
-// - GGML_PREC_Q8 - not allowed
-// - GGML_PREC_Q4 - not allowed
-//
-// return false on faliure
 ggml_prec_set_acc :: (a: *ggml_tensor, prec: ggml_prec) -> bool #c_call #foreign ggml_lib;
-// [TAG_GGML_PREC] set the smallest rank that the implementation can use to internally convert the
-// src[idx] data to ranks in decreasing order:
-// - GGML_PREC_F32 - GGML_TYPE_F32
-// - GGML_PREC_BF16 - GGML_TYPE_BF16
-// - GGML_PREC_F16 - GGML_TYPE_F16,
-// - GGML_PREC_Q8 - GGML_TYPE_Q8_0, GGML_TYPE_Q8_1, GGML_TYPE_Q8_K, etc.
-// - GGML_PREC_Q4 - GGML_TYPE_Q4_0, GGML_TYPE_Q4_1, GGML_TYPE_Q4_K, GGML_TYPE_NVFP4,
-//   GGML_TYPE_MXFP4, etc.
-//
-// for example:
-// - ggml_prec_set_src(a, GGML_PREC_Q8, 1):
-//     - allows the implementation to quantize F32, BF16, F16 data of src[1] down to GGML_TYPE_Q8_0
-//     - cannot quantize it down to GGML_TYPE_Q4_0 or GGML_TYPE_NVFP4
-// - ggml_prec_set_src(a, GGML_PREC_Q4, 1):
-//     - allows the implementation to quantize F32, BF16, F16 data of src[1] down to 4-bit datatypes such as GGML_TYPE_Q4_K, GGML_TYPE_NVFP4 etc.
-//
-// return false on faliure
 ggml_prec_set_src :: (a: *ggml_tensor, prec: ggml_prec, idx: s32) -> bool #c_call #foreign ggml_lib;
-// [TAG_GGML_PREC] get the accumulator / src[idx] precision set by the functions above return
-// GGML_PREC_UNDEFINED when the op does not carry the requested precision
 ggml_prec_get_acc :: (a: *ggml_tensor) -> ggml_prec #c_call #foreign ggml_lib;
 ggml_prec_get_src :: (a: *ggml_tensor, idx: s32) -> ggml_prec #c_call #foreign ggml_lib;
-// A: k columns, n rows => [ne03, ne02, n, k] B: k columns, m rows (i.e. we transpose it internally)
-// => [ne03 * x, ne02 * y, m, k] result is n columns, m rows => [ne03 * x, ne02 * y, m, n]
 ggml_mul_mat :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// change the hint of a matrix multiplication
 ggml_mul_mat_set_hint :: (a: *ggml_tensor, hint: ggml_op_hint) -> void #c_call #foreign ggml_lib;
-// indirect matrix multiplication an id of -1 skips the slot and zeroes the matching row of the
-// result
-//
-// [TAG_MUL_MAT_ID_DUPLICATE_ID] note: this op has undefined behaviour if a given `a` is referenced
-// more than once for a given `b`
-//       (i.e. duplicate experts per token are not guaranteed to be supported in all backends)
-// TODO: add backend support:
-// https://github.com/ggml-org/llama.cpp/pull/29998#issuecomment-6153742533 the CPU backend skips
-// negative ids, their rows of the result are zero
 ggml_mul_mat_id :: (ctx: *ggml_context, as: *ggml_tensor, b: *ggml_tensor, ids: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// A: m columns, n rows, B: p columns, n rows, result is m columns, p rows
 ggml_out_prod :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// operations on tensors without backpropagation
 ggml_scale :: (ctx: *ggml_context, a: *ggml_tensor, s: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// in-place, returns view(a)
 ggml_scale_inplace :: (ctx: *ggml_context, a: *ggml_tensor, s: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// x = s * a + b
 ggml_scale_bias :: (ctx: *ggml_context, a: *ggml_tensor, s: float32, b: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_scale_bias_inplace :: (ctx: *ggml_context, a: *ggml_tensor, s: float32, b: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// b -> view(a,offset,nb1,nb2,3), return modified a
 ggml_set :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, nb1: u64, nb2: u64, nb3: u64, offset: u64) -> *ggml_tensor #c_call #foreign ggml_lib;
-// b -> view(a,offset,nb1,nb2,3), return view(a)
 ggml_set_inplace :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, nb1: u64, nb2: u64, nb3: u64, offset: u64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_set_1d :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, offset: u64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_set_1d_inplace :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, offset: u64) -> *ggml_tensor #c_call #foreign ggml_lib;
-// b -> view(a,offset,nb1,nb2,3), return modified a
 ggml_set_2d :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, nb1: u64, offset: u64) -> *ggml_tensor #c_call #foreign ggml_lib;
-// b -> view(a,offset,nb1,nb2,3), return view(a)
 ggml_set_2d_inplace :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, nb1: u64, offset: u64) -> *ggml_tensor #c_call #foreign ggml_lib;
-// a -> b, return view(b)
 ggml_cpy :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// note: casting from f32 to i32 will discard the fractional part
 ggml_cast :: (ctx: *ggml_context, a: *ggml_tensor, type: ggml_type) -> *ggml_tensor #c_call #foreign ggml_lib;
-// make contiguous
 ggml_cont :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// make contiguous, with new shape
 ggml_cont_1d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_cont_2d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64, ne1: s64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_cont_3d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64, ne1: s64, ne2: s64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_cont_4d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64, ne1: s64, ne2: s64, ne3: s64) -> *ggml_tensor #c_call #foreign ggml_lib;
-// return view(a), b specifies the new shape TODO: when we start computing gradient, make a copy
-// instead of view
 ggml_reshape :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// return view(a) TODO: when we start computing gradient, make a copy instead of view
 ggml_reshape_1d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_reshape_2d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64, ne1: s64) -> *ggml_tensor #c_call #foreign ggml_lib;
-// return view(a) TODO: when we start computing gradient, make a copy instead of view
 ggml_reshape_3d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64, ne1: s64, ne2: s64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_reshape_4d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64, ne1: s64, ne2: s64, ne3: s64) -> *ggml_tensor #c_call #foreign ggml_lib;
-// offset in bytes
 ggml_view_1d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64, offset: u64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_view_2d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64, ne1: s64, nb1: u64, offset: u64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_view_3d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64, ne1: s64, ne2: s64, nb1: u64, nb2: u64, offset: u64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_view_4d :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64, ne1: s64, ne2: s64, ne3: s64, nb1: u64, nb2: u64, nb3: u64, offset: u64) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_permute :: (ctx: *ggml_context, a: *ggml_tensor, axis0: s32, axis1: s32, axis2: s32, axis3: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// alias for ggml_permute(ctx, a, 1, 0, 2, 3)
 ggml_transpose :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// supports 4D a: a [n_embd, ne1, ne2, ne3] b I32 [n_rows, ne2, ne3, 1]
-//
-// return [n_embd, n_rows, ne2, ne3]
 ggml_get_rows :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_get_rows_back :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, c: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// a TD [n_embd, ne1, ne2, ne3] b TS [n_embd, n_rows, ne02, ne03] | ne02 == ne2, ne03 == ne3 c I64
-// [n_rows, ne11, ne12, 1] | c[i] in [0, ne1)
-//
-// undefined behavior if destination rows overlap
-//
-// broadcast: ne2 % ne11 == 0 ne3 % ne12 == 0
-//
-// return view(a)
 ggml_set_rows :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, c: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_diag :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_clamp :: (ctx: *ggml_context, a: *ggml_tensor, min: float32, max: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// in-place, returns view(a)
 ggml_clamp_inplace :: (ctx: *ggml_context, a: *ggml_tensor, min: float32, max: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_soft_max :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// in-place, returns view(a)
 ggml_soft_max_inplace :: (ctx: *ggml_context, a: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// a [ne0, ne01, ne02, ne03] mask [ne0, ne11, ne12, ne13] | ne11 >= ne01, F16 or F32, optional
-//
-// broadcast: ne02 % ne12 == 0 ne03 % ne13 == 0
-//
-// fused soft_max(a*scale + mask*(ALiBi slope)) max_bias = 0.0f for no ALiBi
 ggml_soft_max_ext :: (ctx: *ggml_context, a: *ggml_tensor, mask: *ggml_tensor, scale: float32, max_bias: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_soft_max_ext_inplace :: (ctx: *ggml_context, a: *ggml_tensor, mask: *ggml_tensor, scale: float32, max_bias: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_soft_max_add_sinks :: (a: *ggml_tensor, sinks: *ggml_tensor) -> void #c_call #foreign ggml_lib;
 ggml_soft_max_ext_back :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, scale: float32, max_bias: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// in-place, returns view(a)
 ggml_soft_max_ext_back_inplace :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, scale: float32, max_bias: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// rotary position embedding if (mode & 1) - skip n_past elements (NOT SUPPORTED) if (mode &
-// GGML_ROPE_TYPE_NEOX) - GPT-NeoX style
-//
-// b is an int32 vector with size a->ne[2], it contains the positions
 ggml_rope :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, n_dims: s32, mode: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// in-place, returns view(a)
 ggml_rope_inplace :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, n_dims: s32, mode: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// RoPE operations with extended options a is the input tensor to apply RoPE to, shape [n_embd,
-// n_head, n_token] b is an int32 vector with size n_token c is freq factors (e.g. phi3-128k),
-// (optional) mode can be GGML_ROPE_TYPE_NORMAL or NEOX; for MROPE and VISION mode, use
-// ggml_rope_multi
-//
-// pseudo-code for computing theta: for i in [0, n_dims/2):
-//     theta[i] = b[i] * powf(freq_base, -2.0 * i / n_dims);
-//     theta[i] = theta[i] / c[i];  # if c is provided, divide theta by c
-//     theta[i] = rope_yarn(theta[i], ...);  # note: theta = theta * freq_scale is applied here
-//
-// other params are used by YaRN RoPE scaling, these default values will disable YaRN: freq_scale =
-// 1.0f ext_factor = 0.0f attn_factor = 1.0f beta_fast = 0.0f beta_slow = 0.0f
-//
-// example: (marking: c = cos, s = sin, 0 = unrotated) given a single head with size = 8 -->
-// [00000000] GGML_ROPE_TYPE_NORMAL n_dims = 4 --> [cscs0000] GGML_ROPE_TYPE_NORMAL n_dims = 8 -->
-// [cscscscs] GGML_ROPE_TYPE_NEOX n_dims = 4 --> [ccss0000] GGML_ROPE_TYPE_NEOX n_dims = 8 -->
-// [ccccssss]
 ggml_rope_ext :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, c: *ggml_tensor, n_dims: s32, mode: s32, n_ctx_orig: s32, freq_base: float32, freq_scale: float32, ext_factor: float32, attn_factor: float32, beta_fast: float32, beta_slow: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// multi-dimensional RoPE, for Qwen-VL and similar vision models mode can be either VISION, MROPE,
-// IMROPE, cannot be combined with NORMAL or NEOX sections specify how many dimensions to rotate in
-// each section: section length is equivalent to number of cos/sin pairs, NOT the number of dims
-// (i.e. sum of 4 sections are expected to be n_dims/2) last sections can be 0, means ignored all
-// other options are identical to ggml_rope_ext
-//
-// important note:
-// - NEOX ordering is automatically applied and cannot be disabled for MROPE and VISION
-//     if you need normal ordering, there are 2 methods:
-//     (1) split the tensor manually using ggml_view
-//     (2) permute the weight upon conversion
-// - for VISION, n_dims must be head_size/2
-//
-// example M-RoPE: given sections = [t=4, y=2, x=2, 0] given a single head with size = 18 -->
-// [000000000000000000] GGML_ROPE_TYPE_MROPE n_dims = 16 --> [ttttyyxxttttyyxx00] (cos/sin are
-// applied in NEOX ordering) GGML_ROPE_TYPE_IMROPE n_dims = 16 --> [ttyxttyxttyxttyx00] (interleaved
-// M-RoPE, still NEOX ordering) note: the theta for each dim is computed the same way as
-// ggml_rope_ext, no matter the section
-//        in other words, idx used for theta: [0123456789... until n_dims/2], not reset for each section
-//
-// example vision RoPE: given sections = [y=4, x=4, 0, 0] (last 2 sections are ignored) given a
-// single head with size = 8 --> [00000000] GGML_ROPE_TYPE_VISION n_dims = 4 --> [yyyyxxxx] other
-// values of n_dims are untested and is undefined behavior note: unlike MROPE, the theta for each
-// dim is computed differently for each section
-//        in other words, idx used for theta: [0123] for y section, then [0123] for x section
 ggml_rope_multi :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, c: *ggml_tensor, n_dims: s32, sections: *s32, mode: s32, n_ctx_orig: s32, freq_base: float32, freq_scale: float32, ext_factor: float32, attn_factor: float32, beta_fast: float32, beta_slow: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// in-place, returns view(a)
 ggml_rope_ext_inplace :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, c: *ggml_tensor, n_dims: s32, mode: s32, n_ctx_orig: s32, freq_base: float32, freq_scale: float32, ext_factor: float32, attn_factor: float32, beta_fast: float32, beta_slow: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_rope_multi_inplace :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, c: *ggml_tensor, n_dims: s32, sections: *s32, mode: s32, n_ctx_orig: s32, freq_base: float32, freq_scale: float32, ext_factor: float32, attn_factor: float32, beta_fast: float32, beta_slow: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// rotary position embedding backward, i.e compute dx from dy a - dy
 ggml_rope_ext_back :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, c: *ggml_tensor, n_dims: s32, mode: s32, n_ctx_orig: s32, freq_base: float32, freq_scale: float32, ext_factor: float32, attn_factor: float32, beta_fast: float32, beta_slow: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_rope_multi_back :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, c: *ggml_tensor, n_dims: s32, sections: *s32, mode: s32, n_ctx_orig: s32, freq_base: float32, freq_scale: float32, ext_factor: float32, attn_factor: float32, beta_fast: float32, beta_slow: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// set the offset dims for RoPE a must be GGML_OP_ROPE or GGML_OP_ROPE_BACK vision RoPE is not
-// supported example: (marking: x = rotated, 0 = unrotated)
-//     n_embd = 10, n_dims = 4, offset = 2 --> [00xxxx0000]
 ggml_rope_set_offset :: (a: *ggml_tensor, n_offs: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// control rounding of YaRN correction bounds (default: true)
 ggml_rope_set_truncate :: (a: *ggml_tensor, truncate: bool) -> *ggml_tensor #c_call #foreign ggml_lib;
-// im2col converts data into a format that effectively results in a convolution when combined with
-// matrix multiplication
 ggml_im2col :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, s0: s32, s1: s32, p0: s32, p1: s32, d0: s32, d1: s32, is_2D: bool, dst_type: ggml_type) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_im2col_back :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, ne: *s64, s0: s32, s1: s32, p0: s32, p1: s32, d0: s32, d1: s32, is_2D: bool) -> *ggml_tensor #c_call #foreign ggml_lib;
-// col2im_1d: scatter-add GEMM columns back to 1D signal a: [K*OC, T_in] (columns from matmul, K =
-// a->ne[0]/OC) result: [T_out, OC] where T_out = (T_in - 1)*s0 + K - 2*p0
 ggml_col2im_1d :: (ctx: *ggml_context, a: *ggml_tensor, s0: s32, oc: s32, p0: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_conv_1d :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, s0: s32, p0: s32, d0: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// conv_1d with padding = half alias for ggml_conv_1d(a, b, s, a->ne[0]/2, d)
 ggml_conv_1d_ph :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, s: s32, d: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// depthwise TODO: this is very likely wrong for some cases! - needs more testing
 ggml_conv_1d_dw :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, s0: s32, p0: s32, d0: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_conv_1d_dw_ph :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, s0: s32, d0: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_conv_transpose_1d :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, s0: s32, p0: s32, d0: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_conv_2d :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, s0: s32, s1: s32, p0: s32, p1: s32, d0: s32, d1: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_im2col_3d :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, IC: s64, s0: s32, s1: s32, s2: s32, p0: s32, p1: s32, p2: s32, d0: s32, d1: s32, d2: s32, dst_type: ggml_type) -> *ggml_tensor #c_call #foreign ggml_lib;
-// a: [OC*IC, KD, KH, KW] b: [N*IC, ID, IH, IW] result: [N*OC, OD, OH, OW]
 ggml_conv_3d :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, IC: s64, s0: s32, s1: s32, s2: s32, p0: s32, p1: s32, p2: s32, d0: s32, d1: s32, d2: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// kernel size is a->ne[0] x a->ne[1] stride is equal to kernel size padding is zero example: a: 16
-// 16 3 768 b: 1024 1024 3 1 res: 64 64 768 1 used in sam
 ggml_conv_2d_sk_p0 :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// kernel size is a->ne[0] x a->ne[1] stride is 1 padding is half example: a: 3 3 256 256 b: 64 64
-// 256 1 res: 64 64 256 1 used in sam
 ggml_conv_2d_s1_ph :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// depthwise (via im2col and mul_mat)
 ggml_conv_2d_dw :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, s0: s32, s1: s32, p0: s32, p1: s32, d0: s32, d1: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// Depthwise 2D convolution may be faster than ggml_conv_2d_dw, but not available in all backends a:
-// KW KH 1 C convolution kernel b: W H C N input data res: W_out H_out C N
 ggml_conv_2d_dw_direct :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, stride0: s32, stride1: s32, pad0: s32, pad1: s32, dilation0: s32, dilation1: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_conv_transpose_2d_p0 :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, stride: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_conv_2d_direct :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, s0: s32, s1: s32, p0: s32, p1: s32, d0: s32, d1: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
@@ -1044,8 +827,6 @@ ggml_op_pool :: enum u32 {
  GGML_OP_POOL_COUNT :: COUNT;
 }
 ggml_pool_1d :: (ctx: *ggml_context, a: *ggml_tensor, op: ggml_op_pool, k0: s32, s0: s32, p0: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// the result will have 2*p0 padding for the first dimension and 2*p1 padding for the second
-// dimension
 ggml_pool_2d :: (ctx: *ggml_context, a: *ggml_tensor, op: ggml_op_pool, k0: s32, k1: s32, s0: s32, s1: s32, p0: float32, p1: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_pool_2d_back :: (ctx: *ggml_context, a: *ggml_tensor, af: *ggml_tensor, op: ggml_op_pool, k0: s32, k1: s32, s0: s32, s1: s32, p0: float32, p1: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_scale_mode :: enum u32 {
@@ -1064,34 +845,18 @@ ggml_scale_flag :: enum u32 {
  ANTIALIAS :: cast(u32) (512);
  GGML_SCALE_FLAG_ANTIALIAS :: ANTIALIAS;
 }
-// interpolate multiplies ne0 and ne1 by scale factor
 ggml_upscale :: (ctx: *ggml_context, a: *ggml_tensor, scale_factor: s32, mode: ggml_scale_mode) -> *ggml_tensor #c_call #foreign ggml_lib;
-// Up- or downsamples the input to the specified size. 2D scale modes (eg. bilinear) are applied to
-// the first two dimensions.
 ggml_interpolate :: (ctx: *ggml_context, a: *ggml_tensor, ne0: s64, ne1: s64, ne2: s64, ne3: s64, mode: u32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// pad each dimension with zeros: [x, ..., x] -> [x, ..., x, 0, ..., 0]
 ggml_pad :: (ctx: *ggml_context, a: *ggml_tensor, p0: s32, p1: s32, p2: s32, p3: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// pad each dimension with values on the other side of the torus (looping around)
 ggml_pad_circular :: (ctx: *ggml_context, a: *ggml_tensor, p0: s32, p1: s32, p2: s32, p3: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_pad_ext :: (ctx: *ggml_context, a: *ggml_tensor, lp0: s32, rp0: s32, lp1: s32, rp1: s32, lp2: s32, rp2: s32, lp3: s32, rp3: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// pad each dimension with values on the other side of the torus (looping around)
 ggml_pad_ext_circular :: (ctx: *ggml_context, a: *ggml_tensor, lp0: s32, rp0: s32, lp1: s32, rp1: s32, lp2: s32, rp2: s32, lp3: s32, rp3: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// pad each dimension with reflection: [a, b, c, d] -> [b, a, b, c, d, c]
 ggml_pad_reflect_1d :: (ctx: *ggml_context, a: *ggml_tensor, p0: s32, p1: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// Move tensor elements by an offset given for each dimension. Elements that are shifted beyond the
-// last position are wrapped around to the beginning.
 ggml_roll :: (ctx: *ggml_context, a: *ggml_tensor, shift0: s32, shift1: s32, shift2: s32, shift3: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// Convert matrix into a triangular one (upper, strict upper, lower or strict lower) by writing
-// zeroes everywhere outside the masked area
 ggml_tri :: (ctx: *ggml_context, a: *ggml_tensor, type: ggml_tri_type) -> *ggml_tensor #c_call #foreign ggml_lib;
-// Fill tensor a with constant c
 ggml_fill :: (ctx: *ggml_context, a: *ggml_tensor, c: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_fill_inplace :: (ctx: *ggml_context, a: *ggml_tensor, c: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// Ref:
-// https://github.com/CompVis/stable-diffusion/blob/main/ldm/modules/diffusionmodules/util.py#L151
-// timesteps: [N,] return: [N, dim]
 ggml_timestep_embedding :: (ctx: *ggml_context, timesteps: *ggml_tensor, dim: s32, max_period: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// sort rows
 ggml_sort_order :: enum u32 {
  ASC :: cast(u32) (0);
  GGML_SORT_ORDER_ASC :: ASC;
@@ -1099,121 +864,38 @@ ggml_sort_order :: enum u32 {
  GGML_SORT_ORDER_DESC :: DESC;
 }
 ggml_argsort :: (ctx: *ggml_context, a: *ggml_tensor, order: ggml_sort_order) -> *ggml_tensor #c_call #foreign ggml_lib;
-// similar to ggml_top_k but implemented as `argsort` + `view`
 ggml_argsort_top_k :: (ctx: *ggml_context, a: *ggml_tensor, k: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// top k elements per row note: the resulting top k indices are in no particular order
 ggml_top_k :: (ctx: *ggml_context, a: *ggml_tensor, k: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_arange :: (ctx: *ggml_context, start: float32, stop: float32, step: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// q: [n_embd_k, n_batch, n_head, ne3 ] k: [n_embd_k, n_kv, n_head_kv, ne3 ] v: [n_embd_v, n_kv,
-// n_head_kv, ne3 ] !! not transposed !! mask: [n_kv, n_batch, ne32, ne33] res: [n_embd_v, n_head,
-// n_batch, ne3 ] !! permuted !!
-//
-// broadcast: n_head % n_head_kv == 0 n_head % ne32 == 0 ne3 % ne33 == 0
 ggml_flash_attn_ext :: (ctx: *ggml_context, q: *ggml_tensor, k: *ggml_tensor, v: *ggml_tensor, mask: *ggml_tensor, scale: float32, max_bias: float32, logit_softcap: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// same as ggml_flash_attn_ext, but each q slice attends to its own list of K/V rows q: [n_embd_k,
-// n_batch, n_head, ne3] k: [n_embd_k, n_rows, n_head_kv, 1 ] shared by all q slices v: [n_embd_v,
-// n_rows, n_head_kv, 1 ] mask: [n_kv, n_batch, ne32, ne3] kv_rows: [n_kv, ne3] I32, mask column i
-// of slice i3 uses row kv_rows[i, i3] of k and v negative rows are padding, their mask entries must
-// be -inf
 ggml_flash_attn_ext_rows :: (ctx: *ggml_context, q: *ggml_tensor, k: *ggml_tensor, v: *ggml_tensor, mask: *ggml_tensor, kv_rows: *ggml_tensor, scale: float32, max_bias: float32, logit_softcap: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_flash_attn_ext_get_prec :: (a: *ggml_tensor) -> ggml_prec #c_call #foreign ggml_lib;
-// Use finite mask entries as a sparse K/V set. Set 0 to disable. n_kv_max must bound the number of
-// finite entries in every mask row.
 ggml_flash_attn_ext_set_n_kv_max :: (a: *ggml_tensor, n_kv_max: s32) -> void #c_call #foreign ggml_lib;
 ggml_flash_attn_ext_add_sinks :: (a: *ggml_tensor, sinks: *ggml_tensor) -> void #c_call #foreign ggml_lib;
-// TODO: needs to be adapted to ggml_flash_attn_ext
 ggml_flash_attn_back :: (ctx: *ggml_context, q: *ggml_tensor, k: *ggml_tensor, v: *ggml_tensor, d: *ggml_tensor, masked: bool) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_ssm_conv :: (ctx: *ggml_context, sx: *ggml_tensor, c: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_ssm_scan :: (ctx: *ggml_context, s: *ggml_tensor, x: *ggml_tensor, dt: *ggml_tensor, A: *ggml_tensor, B: *ggml_tensor, C: *ggml_tensor, ids: *ggml_tensor, K: s64) -> *ggml_tensor #c_call #foreign ggml_lib;
-// partition into non-overlapping windows with padding if needed example: a: 768 64 64 1 w: 14 res:
-// 768 14 14 25 used in sam
 ggml_win_part :: (ctx: *ggml_context, a: *ggml_tensor, w: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// reverse of ggml_win_part used in sam
 ggml_win_unpart :: (ctx: *ggml_context, a: *ggml_tensor, w0: s32, h0: s32, w: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_unary :: (ctx: *ggml_context, a: *ggml_tensor, op: ggml_unary_op) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_unary_inplace :: (ctx: *ggml_context, a: *ggml_tensor, op: ggml_unary_op) -> *ggml_tensor #c_call #foreign ggml_lib;
-// used in sam
 ggml_get_rel_pos :: (ctx: *ggml_context, a: *ggml_tensor, qh: s32, kh: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// used in sam
 ggml_add_rel_pos :: (ctx: *ggml_context, a: *ggml_tensor, pw: *ggml_tensor, ph: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_add_rel_pos_inplace :: (ctx: *ggml_context, a: *ggml_tensor, pw: *ggml_tensor, ph: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_rwkv_wkv6 :: (ctx: *ggml_context, k: *ggml_tensor, v: *ggml_tensor, r: *ggml_tensor, tf: *ggml_tensor, td: *ggml_tensor, state: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_gated_linear_attn :: (ctx: *ggml_context, k: *ggml_tensor, v: *ggml_tensor, q: *ggml_tensor, g: *ggml_tensor, state: *ggml_tensor, scale: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_rwkv_wkv7 :: (ctx: *ggml_context, r: *ggml_tensor, w: *ggml_tensor, k: *ggml_tensor, v: *ggml_tensor, a: *ggml_tensor, b: *ggml_tensor, state: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// Solves a specific equation of the form Ax=B, where A is a triangular matrix without zeroes on the
-// diagonal (i.e. invertible). B can have any number of columns, but must have the same number of
-// rows as A If A is [n, n] and B is [n, m], then the result will be [n, m] as well Has O(n^3)
-// complexity (unlike most matrix ops out there), so use on cases where n > 100 sparingly, pre-chunk
-// if necessary.
-//
-// If left = false, solves xA=B instead If lower = false, assumes upper triangular instead If uni =
-// true, assumes diagonal of A to be all ones (will override actual values)
-//
-// TODO: currently only lower, right, non-unitriangular variant is implemented
 ggml_solve_tri :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, left: bool, lower: bool, uni: bool) -> *ggml_tensor #c_call #foreign ggml_lib;
-// TODO: add ggml_gated_delta_net_set_bcast() to be able to configure Q, K broadcast type: tiled vs
-// interleaved [TAG_GGML_GDN_BCAST] ref:
-// https://github.com/ggml-org/llama.cpp/pull/19468#discussion_r2786394306
-//
-// tensor shapes (S_k == S_v, H_v % H_k == 0): q, k : [S_k, H_k, n_tokens, n_seqs] v : [S_v, H_v,
-// n_tokens, n_seqs] g : [1, H_v, n_tokens, n_seqs] (scalar gate) or [S_v, H_v, n_tokens, n_seqs]
-// (KDA) beta : [1, H_v, n_tokens, n_seqs] state : [S_v, S_v, H_v, n_seqs] -- initial recurrent
-// state s0
-//
-// the output packs the attention scores [S_v, H_v, n_tokens, n_seqs] followed by K state snapshots,
-// most-recent first (slot 0 = final state, slot s = state s tokens back). K == 1 keeps only the
-// final state; when n_tokens < K only slots 0..n_tokens-1 are written. when n_tokens > K only slot
-// 0 is guaranteed; backends may leave slots 1..K-1 unwritten.
 ggml_gated_delta_net :: (ctx: *ggml_context, q: *ggml_tensor, k: *ggml_tensor, v: *ggml_tensor, g: *ggml_tensor, beta: *ggml_tensor, state: *ggml_tensor, K: s64) -> *ggml_tensor #c_call #foreign ggml_lib;
-// DSA lightning indexer
-//
-// q: [n_embd_idx, n_head_idx, n_batch, ne3 ] k: [n_embd_idx, 1, n_kv, ne3 ] weights: [n_head_idx,
-// n_batch, 1, ne3 ] !! prescaled !! mask: [n_kv, n_batch, 1, ne33] !! f16 !! res: [n_kv, n_batch,
-// 1, ne3 ]
-//
-// broadcast: ne3 % ne33 == 0
 ggml_lightning_indexer :: (ctx: *ggml_context, q: *ggml_tensor, k: *ggml_tensor, weights: *ggml_tensor, mask: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// DeepSeek V4 hyper-connections (ref. https://arxiv.org/pdf/2512.24880) In short these operations
-// are replacements for the original residual connection (x = transformer(x) + x) using a richer
-// representation through streams.
-//
-// hc_comb: mixes [(2 + hc)*hc, n_tokens], scale [3], base [(2 + hc)*hc]
-//          -> [dst_hc, src_hc, n_tokens]
-// logits[dst, src, t] = mixes[2*hc + dst + hc*src, t]*scale[2]
-//                         + base[2*hc + dst + hc*src]
-// Softmax over dst, add eps, normalize over src, then repeat normalization over dst followed by src
-// for iterations 1 through n_iter - 1.
 ggml_dsv4_hc_comb :: (ctx: *ggml_context, mixes: *ggml_tensor, scale: *ggml_tensor, base: *ggml_tensor, eps: float32, n_iter: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// hc_pre: x [n_embd, hc, n_tokens], weights [hc, n_tokens] -> [n_embd, n_tokens] result[i, t] =
-// sum_h x[i, h, t]*weights[h, t]
 ggml_dsv4_hc_pre :: (ctx: *ggml_context, x: *ggml_tensor, weights: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// hc_pre with a per-element gate (Qwen3.8-Flash-Next): gate [n_embd, hc, n_tokens] result[i, t] =
-// scale*sum_h x[i, h, t]*sigmoid(gate[i, h, t])
 ggml_dsv4_hc_pre_gated :: (ctx: *ggml_context, x: *ggml_tensor, gate: *ggml_tensor, scale: float32) -> *ggml_tensor #c_call #foreign ggml_lib;
-// hc_post: x [n_embd, n_tokens], residual [n_embd, hc, n_tokens],
-//          post [hc, n_tokens], comb [dst_hc, src_hc, n_tokens]
-//          -> [n_embd, hc, n_tokens]
-// result[i, dst, t] = x[i, t]*post[dst, t]
-//                       + sum_src residual[i, src, t]*comb[dst, src, t]
-// comb == NULL uses the identity: result[i, dst, t] = x[i, t]*post[dst, t] + residual[i, dst, t]
 ggml_dsv4_hc_post :: (ctx: *ggml_context, x: *ggml_tensor, residual: *ggml_tensor, post: *ggml_tensor, comb: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// top-k sparse attention mask: keep the mask cells of the live picks and the extra cells, set the
-// rest to -inf
-//
-// mask: [n_kv, m1, m2, m3] f16 or f32, broadcast to the rows of top_k top_k: [n_top, ne1, ne2, ne3]
-// i32, picks of each row score: [n_pick, ne1, ne2, ne3] f32, can be NULL: a pick is live when its
-// score is above -inf, else every pick is live blocks: [n_blk, n_pick] i32, can be NULL: the member
-// cells of each pick, else a pick is a cell extra: [n_extra, ne1, ne2, ne3] i32, can be NULL: cells
-// of each row kept without a pick res: [n_kv, ne1, ne2, ne3] same type as mask
-//
-// res[c, i] = mask[c, i % m] when c is a cell of a live pick of row i or an extra cell of row i,
-// else -inf picks and cells out of range are skipped
 ggml_top_k_mask :: (ctx: *ggml_context, mask: *ggml_tensor, top_k: *ggml_tensor, score: *ggml_tensor, blocks: *ggml_tensor, extra: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// custom operators
 ggml_custom1_op_t :: #type (dst: *ggml_tensor, a: *ggml_tensor, ith: s32, nth: s32, userdata: *void) -> void #c_call;
 ggml_custom2_op_t :: #type (dst: *ggml_tensor, a: *ggml_tensor, b: *ggml_tensor, ith: s32, nth: s32, userdata: *void) -> void #c_call;
 ggml_custom3_op_t :: #type (dst: *ggml_tensor, a: *ggml_tensor, b: *ggml_tensor, c: *ggml_tensor, ith: s32, nth: s32, userdata: *void) -> void #c_call;
-// n_tasks == GGML_N_TASKS_MAX means to use max number of tasks
 ggml_map_custom1 :: (ctx: *ggml_context, a: *ggml_tensor, fun: ggml_custom1_op_t, n_tasks: s32, userdata: *void) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_map_custom1_inplace :: (ctx: *ggml_context, a: *ggml_tensor, fun: ggml_custom1_op_t, n_tasks: s32, userdata: *void) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_map_custom2 :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, fun: ggml_custom2_op_t, n_tasks: s32, userdata: *void) -> *ggml_tensor #c_call #foreign ggml_lib;
@@ -1223,40 +905,14 @@ ggml_map_custom3_inplace :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tenso
 ggml_custom_op_t :: #type (dst: *ggml_tensor, ith: s32, nth: s32, userdata: *void) -> void #c_call;
 ggml_custom_4d :: (ctx: *ggml_context, type: ggml_type, ne0: s64, ne1: s64, ne2: s64, ne3: s64, args: **ggml_tensor, n_args: s32, fun: ggml_custom_op_t, n_tasks: s32, userdata: *void) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_custom_inplace :: (ctx: *ggml_context, a: *ggml_tensor, args: **ggml_tensor, n_args: s32, fun: ggml_custom_op_t, n_tasks: s32, userdata: *void) -> *ggml_tensor #c_call #foreign ggml_lib;
-// loss function
 ggml_cross_entropy_loss :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_cross_entropy_loss_back :: (ctx: *ggml_context, a: *ggml_tensor, b: *ggml_tensor, c: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// AdamW optimizer step Paper: https://arxiv.org/pdf/1711.05101v3.pdf PyTorch:
-// https://pytorch.org/docs/stable/generated/torch.optim.AdamW.html
 ggml_opt_step_adamw :: (ctx: *ggml_context, a: *ggml_tensor, grad: *ggml_tensor, m: *ggml_tensor, v: *ggml_tensor, adamw_params: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// stochastic gradient descent step (with weight decay)
 ggml_opt_step_sgd :: (ctx: *ggml_context, a: *ggml_tensor, grad: *ggml_tensor, sgd_params: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// build forward multiple tensors and select one of them for computing this is useful for creating
-// graphs that have constant topology but compute different things based on the input ref:
-// https://github.com/ggml-org/llama.cpp/pull/18550
-//
-// nodes: | - build forward into the graph but do not compute c - build forward into the graph and
-// compute
-//
-// | | ... c ... | | | ... c ... | | | ... c ... | [0 1 ... idx ... n-1] <--
-// ggml_build_forward_select(..., n, idx)
-//               c
-//               c
-//
-// example: struct ggml_tensor * curs[3];
-//
-// curs[0] = compute0(...); curs[1] = compute1(...); curs[2] = compute2(...);
-//
-// int idx = select_branch(some_input);
-//
-// struct ggml_tensor * out = ggml_build_forward_select(cgraph, curs, 3, idx);
 ggml_build_forward_select :: (cgraph: *ggml_cgraph, tensors: **ggml_tensor, n_tensors: s32, idx: s32) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_build_forward_expand :: (cgraph: *ggml_cgraph, tensor: *ggml_tensor) -> void #c_call #foreign ggml_lib;
-// add the tensor and its parents to the graph without marking them for compute the flag is set
-// later, when the tensor is reached from a node that computes
 ggml_build_forward_order :: (cgraph: *ggml_cgraph, tensor: *ggml_tensor) -> void #c_call #foreign ggml_lib;
 ggml_build_backward_expand :: (ctx: *ggml_context, cgraph: *ggml_cgraph, grad_accs: **ggml_tensor) -> void #c_call #foreign ggml_lib;
-// graph allocation in a context
 ggml_new_graph :: (ctx: *ggml_context) -> *ggml_cgraph #c_call #foreign ggml_lib;
 ggml_new_graph_custom :: (ctx: *ggml_context, size: u64, grads: bool) -> *ggml_cgraph #c_call #foreign ggml_lib;
 ggml_graph_dup :: (ctx: *ggml_context, cgraph: *ggml_cgraph, force_grads: bool) -> *ggml_cgraph #c_call #foreign ggml_lib;
@@ -1273,45 +929,28 @@ ggml_graph_overhead_custom :: (size: u64, grads: bool) -> u64 #c_call #foreign g
 ggml_graph_get_tensor :: (cgraph: *ggml_cgraph, name: *u8) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_graph_get_grad :: (cgraph: *ggml_cgraph, node: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_graph_get_grad_acc :: (cgraph: *ggml_cgraph, node: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// print info and performance information for the graph
 ggml_graph_print :: (cgraph: *ggml_cgraph) -> void #c_call #foreign ggml_lib;
-// dump the graph into a file using the dot format
 ggml_graph_dump_dot :: (gb: *ggml_cgraph, cgraph: *ggml_cgraph, filename: *u8) -> void #c_call #foreign ggml_lib;
-// TODO these functions were sandwiched in the old optimization interface, is there a better place
-// for them?
 ggml_log_callback :: #type (level: ggml_log_level, text: *u8, user_data: *void) -> void #c_call;
-// Set callback for all future logging events. If this is not called, or NULL is supplied,
-// everything is output on stderr.
 ggml_log_get :: (log_callback: *ggml_log_callback, user_data: **void) -> void #c_call #foreign ggml_lib;
 ggml_log_set :: (log_callback: ggml_log_callback, user_data: *void) -> void #c_call #foreign ggml_lib;
 ggml_set_zero :: (tensor: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
-// - ggml_quantize_init can be called multiple times with the same type it will only initialize the
-//   quantization tables for the first call or after ggml_quantize_free automatically called by
-//   ggml_quantize_chunk for convenience
-//
-// - ggml_quantize_free will free any memory allocated by ggml_quantize_init call this at the end of
-//   the program to avoid memory leaks
-//
-// note: these are thread-safe
 ggml_quantize_init :: (type: ggml_type) -> void #c_call #foreign ggml_lib;
 ggml_quantize_free :: () -> void #c_call #foreign ggml_lib;
-// some quantization type cannot be used without an importance matrix
 ggml_quantize_requires_imatrix :: (type: ggml_type) -> bool #c_call #foreign ggml_lib;
-// calls ggml_quantize_init internally (i.e. can allocate memory)
 ggml_quantize_chunk :: (type: ggml_type, src: *float32, dst: *void, start: s64, nrows: s64, n_per_row: s64, imatrix: *float32) -> u64 #c_call #foreign ggml_lib;
 ggml_to_float_t :: #type (x: *void, y: *float32, k: s64) -> void #c_call;
 ggml_from_float_t :: #type (x: *float32, y: *void, k: s64) -> void #c_call;
 ggml_type_traits :: struct {
  type_name: *u8 #align 8;
  blck_size: s64;
- blck_size_interleave: s64; // interleave elements in blocks
+ blck_size_interleave: s64;
  type_size: u64;
  is_quantized: bool;
  to_float: ggml_to_float_t;
  from_float_ref: ggml_from_float_t;
 }
 ggml_get_type_traits :: (type: ggml_type) -> *ggml_type_traits #c_call #foreign ggml_lib;
-// scheduling priorities
 ggml_sched_priority :: enum s32 {
  LOW :: cast(s32) (-1);
  GGML_SCHED_PRIO_LOW :: LOW;
@@ -1324,15 +963,13 @@ ggml_sched_priority :: enum s32 {
  REALTIME :: cast(s32) (3);
  GGML_SCHED_PRIO_REALTIME :: REALTIME;
 }
-// threadpool params Use ggml_threadpool_params_default() or ggml_threadpool_params_init() to
-// populate the defaults
 ggml_threadpool_params :: struct {
- cpumask: [512] bool #align 4; // mask of cpu cores (all-zeros means use default affinity settings)
- n_threads: s32; // number of threads
- prio: ggml_sched_priority; // thread priority
- poll: u32; // polling level (0 - no polling, 100 - aggressive polling)
- strict_cpu: bool; // strict cpu placement
- paused: bool; // start in paused state
+ cpumask: [512] bool #align 4;
+ n_threads: s32;
+ prio: ggml_sched_priority;
+ poll: u32;
+ strict_cpu: bool;
+ paused: bool;
 }
 ggml_threadpool :: struct {} // Native incomplete type; pointers only.
 ggml_threadpool_t :: *ggml_threadpool;
@@ -1344,7 +981,6 @@ ggml_backend_buffer_type_t :: *ggml_backend_buffer_type;
 ggml_backend_buffer_t :: *ggml_tensor.ggml_backend_buffer;
 ggml_backend :: struct {} // Native incomplete type; pointers only.
 ggml_backend_t :: *ggml_backend;
-// Tensor allocator
 ggml_tallocr :: struct {
  buffer: ggml_backend_buffer_t #align 8;
  base: *void;
@@ -1354,30 +990,16 @@ ggml_tallocr :: struct {
 ggml_tallocr_new :: (buffer: ggml_backend_buffer_t) -> ggml_tallocr #c_call #foreign ggml_lib;
 ggml_tallocr_alloc :: (talloc: *ggml_tallocr, tensor: *ggml_tensor) -> ggml_status #c_call #foreign ggml_lib;
 ggml_gallocr :: struct {} // Native incomplete type; pointers only.
-// special tensor flags for use with the graph allocator: ggml_set_input(): all input tensors are
-// allocated at the beginning of the graph in non-overlapping addresses ggml_set_output(): output
-// tensors are never freed and never overwritten
 ggml_gallocr_t :: *ggml_gallocr;
 ggml_gallocr_new :: (buft: ggml_backend_buffer_type_t) -> ggml_gallocr_t #c_call #foreign ggml_lib;
 ggml_gallocr_new_n :: (bufts: *ggml_backend_buffer_type_t, n_bufs: s32) -> ggml_gallocr_t #c_call #foreign ggml_lib;
 ggml_gallocr_free :: (galloc: ggml_gallocr_t) -> void #c_call #foreign ggml_lib;
-// pre-allocate buffers from a measure graph - does not allocate or modify the graph call with a
-// worst-case graph to avoid buffer reallocations not strictly required for single buffer usage:
-// ggml_gallocr_alloc_graph will reallocate the buffers automatically if needed returns false if the
-// buffer allocation failed ggml_gallocr_resrve_n_size writes the buffer sizes per galloc buffer
-// that would be allocated by ggml_gallocr_reserve_n to sizes
 ggml_gallocr_reserve :: (galloc: ggml_gallocr_t, graph: *ggml_cgraph) -> bool #c_call #foreign ggml_lib;
 ggml_gallocr_reserve_n_size :: (galloc: ggml_gallocr_t, graph: *ggml_cgraph, node_buffer_ids: *s32, leaf_buffer_ids: *s32, sizes: *u64) -> void #c_call #foreign ggml_lib;
 ggml_gallocr_reserve_n :: (galloc: ggml_gallocr_t, graph: *ggml_cgraph, node_buffer_ids: *s32, leaf_buffer_ids: *s32) -> bool #c_call #foreign ggml_lib;
-// automatic reallocation if the topology changes when using a single buffer returns false if using
-// multiple buffers and a re-allocation is needed (call ggml_gallocr_reserve_n first to set the node
-// buffers)
 ggml_gallocr_alloc_graph :: (galloc: ggml_gallocr_t, graph: *ggml_cgraph) -> bool #c_call #foreign ggml_lib;
 ggml_gallocr_get_buffer_size :: (galloc: ggml_gallocr_t, buffer_id: s32) -> u64 #c_call #foreign ggml_lib;
-// returns the size of the buffer that would be allocated by
-// ggml_backend_alloc_ctx_tensors_from_buft. returns 0 on failure
 ggml_backend_alloc_ctx_tensors_from_buft_size :: (ctx: *ggml_context, buft: ggml_backend_buffer_type_t) -> u64 #c_call #foreign ggml_lib;
-// returns NULL on failure or if all tensors in ctx are already allocated or zero-sized
 ggml_backend_alloc_ctx_tensors_from_buft :: (ctx: *ggml_context, buft: ggml_backend_buffer_type_t) -> *ggml_tensor.ggml_backend_buffer #c_call #foreign ggml_lib;
 ggml_backend_alloc_ctx_tensors :: (ctx: *ggml_context, backend: ggml_backend_t) -> *ggml_tensor.ggml_backend_buffer #c_call #foreign ggml_lib;
 ggml_backend_event :: struct {} // Native incomplete type; pointers only.
@@ -1387,7 +1009,6 @@ ggml_backend_reg :: struct {} // Native incomplete type; pointers only.
 ggml_backend_reg_t :: *ggml_backend_reg;
 ggml_backend_device :: struct {} // Native incomplete type; pointers only.
 ggml_backend_dev_t :: *ggml_backend_device;
-// Backend buffer type
 ggml_backend_buft_name :: (buft: ggml_backend_buffer_type_t) -> *u8 #c_call #foreign ggml_lib;
 ggml_backend_buft_alloc_buffer :: (buft: ggml_backend_buffer_type_t, size: u64) -> ggml_backend_buffer_t #c_call #foreign ggml_lib;
 ggml_backend_buft_alloc_buffer_n :: (buft: ggml_backend_buffer_type_t, tensors: **ggml_tensor, n_tensors: s32) -> ggml_backend_buffer_t #c_call #foreign ggml_lib;
@@ -1397,7 +1018,6 @@ ggml_backend_buft_get_alloc_size :: (buft: ggml_backend_buffer_type_t, tensor: *
 ggml_backend_buft_get_alloc_size_n :: (buft: ggml_backend_buffer_type_t, tensors: **ggml_tensor, n_tensors: s32) -> u64 #c_call #foreign ggml_lib;
 ggml_backend_buft_is_host :: (buft: ggml_backend_buffer_type_t) -> bool #c_call #foreign ggml_lib;
 ggml_backend_buft_get_device :: (buft: ggml_backend_buffer_type_t) -> ggml_backend_dev_t #c_call #foreign ggml_lib;
-// Backend buffer
 ggml_backend_buffer_usage :: enum u32 {
  ANY :: cast(u32) (0);
  GGML_BACKEND_BUFFER_USAGE_ANY :: ANY;
@@ -1420,10 +1040,8 @@ ggml_backend_buffer_set_usage :: (buffer: ggml_backend_buffer_t, usage: ggml_bac
 ggml_backend_buffer_get_usage :: (buffer: ggml_backend_buffer_t) -> ggml_backend_buffer_usage #c_call #foreign ggml_lib;
 ggml_backend_buffer_get_type :: (buffer: ggml_backend_buffer_t) -> ggml_backend_buffer_type_t #c_call #foreign ggml_lib;
 ggml_backend_buffer_reset :: (buffer: ggml_backend_buffer_t) -> void #c_call #foreign ggml_lib;
-// tensor copy between different backends
 ggml_backend_tensor_copy :: (src: *ggml_tensor, dst: *ggml_tensor) -> void #c_call #foreign ggml_lib;
 ggml_backend_tensor_copy_n :: (srcs: **ggml_tensor, dsts: **ggml_tensor, n_tensors: u64) -> void #c_call #foreign ggml_lib;
-// Backend (stream)
 ggml_backend_guid :: (backend: ggml_backend_t) -> ggml_guid_t #c_call #foreign ggml_lib;
 ggml_backend_name :: (backend: ggml_backend_t) -> *u8 #c_call #foreign ggml_lib;
 ggml_backend_free :: (backend: ggml_backend_t) -> void #c_call #foreign ggml_lib;
@@ -1435,7 +1053,6 @@ ggml_backend_tensor_set_async :: (backend: ggml_backend_t, tensor: *ggml_tensor,
 ggml_backend_tensor_get_async :: (backend: ggml_backend_t, tensor: *ggml_tensor, data: *void, offset: u64, size: u64) -> void #c_call #foreign ggml_lib;
 ggml_backend_tensor_set_2d_async :: (backend: ggml_backend_t, tensor: *ggml_tensor, data: *void, offset: u64, size: u64, n_copies: u64, stride_tensor: u64, stride_data: u64) -> void #c_call #foreign ggml_lib;
 ggml_backend_tensor_get_2d_async :: (backend: ggml_backend_t, tensor: *ggml_tensor, data: *void, offset: u64, size: u64, n_copies: u64, stride_tensor: u64, stride_data: u64) -> void #c_call #foreign ggml_lib;
-// "offset" refers to the offset in tensor->data for setting/getting data
 ggml_backend_tensor_set :: (tensor: *ggml_tensor, data: *void, offset: u64, size: u64) -> void #c_call #foreign ggml_lib;
 ggml_backend_tensor_get :: (tensor: *ggml_tensor, data: *void, offset: u64, size: u64) -> void #c_call #foreign ggml_lib;
 ggml_backend_tensor_set_2d :: (tensor: *ggml_tensor, data: *void, offset: u64, size: u64, n_copies: u64, stride_tensor: u64, stride_data: u64) -> void #c_call #foreign ggml_lib;
@@ -1449,22 +1066,16 @@ ggml_backend_graph_plan_free :: (backend: ggml_backend_t, plan: ggml_backend_gra
 ggml_backend_graph_plan_compute :: (backend: ggml_backend_t, plan: ggml_backend_graph_plan_t) -> ggml_status #c_call #foreign ggml_lib;
 ggml_backend_graph_compute :: (backend: ggml_backend_t, cgraph: *ggml_cgraph) -> ggml_status #c_call #foreign ggml_lib;
 ggml_backend_graph_compute_async :: (backend: ggml_backend_t, cgraph: *ggml_cgraph) -> ggml_status #c_call #foreign ggml_lib;
-// NOTE: will be removed, use device version instead
 ggml_backend_supports_op :: (backend: ggml_backend_t, op: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_backend_supports_buft :: (backend: ggml_backend_t, buft: ggml_backend_buffer_type_t) -> bool #c_call #foreign ggml_lib;
 ggml_backend_offload_op :: (backend: ggml_backend_t, op: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
-// asynchronous copy the copy is performed after all the currently queued operations in backend_src
-// backend_dst will wait for the copy to complete before performing other operations automatic
-// fallback to sync copy if async is not supported
 ggml_backend_tensor_copy_async :: (backend_src: ggml_backend_t, backend_dst: ggml_backend_t, src: *ggml_tensor, dst: *ggml_tensor) -> void #c_call #foreign ggml_lib;
 ggml_backend_get_device :: (backend: ggml_backend_t) -> ggml_backend_dev_t #c_call #foreign ggml_lib;
-// Events
 ggml_backend_event_new :: (device: ggml_backend_dev_t) -> ggml_backend_event_t #c_call #foreign ggml_lib;
 ggml_backend_event_free :: (event: ggml_backend_event_t) -> void #c_call #foreign ggml_lib;
 ggml_backend_event_record :: (event: ggml_backend_event_t, backend: ggml_backend_t) -> void #c_call #foreign ggml_lib;
 ggml_backend_event_synchronize :: (event: ggml_backend_event_t) -> void #c_call #foreign ggml_lib;
 ggml_backend_event_wait :: (backend: ggml_backend_t, event: ggml_backend_event_t) -> void #c_call #foreign ggml_lib;
-// Backend device
 ggml_backend_dev_type :: enum u32 {
  CPU :: cast(u32) (0);
  GGML_BACKEND_DEVICE_TYPE_CPU :: CPU;
@@ -1477,35 +1088,20 @@ ggml_backend_dev_type :: enum u32 {
  META :: cast(u32) (4);
  GGML_BACKEND_DEVICE_TYPE_META :: META;
 }
-// functionality supported by the device
 ggml_backend_dev_caps :: struct {
-// asynchronous operations
  async: bool #align 1;
-// pinned host buffer
  host_buffer: bool;
-// creating buffers from host ptr
  buffer_from_host_ptr: bool;
-// event synchronization
  events: bool;
-// mmap is supported for loading
  mmap_support: bool;
 }
-// all the device properties
 ggml_backend_dev_props :: struct {
-// device name
  name: *u8 #align 8;
-// device description
  description: *u8;
-// device free memory in bytes
  memory_free: u64;
-// device total memory in bytes
  memory_total: u64;
-// device type
  type: ggml_backend_dev_type;
-// device id for PCI devices, this should be the lower-case PCI bus id formatted as
-// "domain:bus:device.function" (e.g. "0000:c1:00.0") if the id is unknown, this should be NULL
  device_id: *u8;
-// device capabilities
  caps: ggml_backend_dev_caps;
 }
 ggml_backend_dev_name :: (device: ggml_backend_dev_t) -> *u8 #c_call #foreign ggml_lib;
@@ -1521,158 +1117,65 @@ ggml_backend_dev_buffer_from_host_ptr :: (device: ggml_backend_dev_t, ptr: *void
 ggml_backend_dev_supports_op :: (device: ggml_backend_dev_t, op: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
 ggml_backend_dev_supports_buft :: (device: ggml_backend_dev_t, buft: ggml_backend_buffer_type_t) -> bool #c_call #foreign ggml_lib;
 ggml_backend_dev_offload_op :: (device: ggml_backend_dev_t, op: *ggml_tensor) -> bool #c_call #foreign ggml_lib;
-// Backend (reg)
 ggml_backend_reg_name :: (reg: ggml_backend_reg_t) -> *u8 #c_call #foreign ggml_lib;
 ggml_backend_reg_dev_count :: (reg: ggml_backend_reg_t) -> u64 #c_call #foreign ggml_lib;
 ggml_backend_reg_dev_get :: (reg: ggml_backend_reg_t, index: u64) -> ggml_backend_dev_t #c_call #foreign ggml_lib;
 ggml_backend_reg_get_proc_address :: (reg: ggml_backend_reg_t, name: *u8) -> *void #c_call #foreign ggml_lib;
-// Context management and operations for faster communication between backends, used for tensor
-// parallelism (meta backend)
 ggml_backend_comm_init_t :: #type (backends: *ggml_backend_t, n_backends: u64) -> *void #c_call;
-// Builds the communicator for the case where each rank is a separate process, so a process owns one
-// backend of the communicator rather than all of them.
-//
-// The caller provides bootstrap_callback, which moves bytes between the ranks before the
-// communicator exists. Each rank passes size bytes in send_buf, and recv_buf receives world_size *
-// size bytes in rank order. The backend decides what to exchange and how many times to call it, and
-// every rank must make the same calls in the same order. comm_init_rank blocks until all world_size
-// ranks have joined.
 ggml_backend_comm_bootstrap_callback :: #type (user_data: *void, send_buf: *void, recv_buf: *void, size: u64) -> bool #c_call;
 ggml_backend_comm_init_rank_t :: #type (backend: ggml_backend_t, rank: s32, world_size: s32, bootstrap_callback: ggml_backend_comm_bootstrap_callback, bootstrap_callback_data: *void) -> *void #c_call;
 ggml_backend_comm_free_t :: #type (comm_ctx: *void) -> void #c_call;
 ggml_backend_comm_allreduce_tensor_t :: #type (comm_ctx: *void, tensors: **ggml_tensor) -> bool #c_call;
-// Split buffer type for tensor parallelism (old)
 ggml_backend_split_buffer_type_t :: #type (main_device: s32, tensor_split: *float32) -> ggml_backend_buffer_type_t #c_call;
-// Set the number of threads for the backend
 ggml_backend_set_n_threads_t :: #type (backend: ggml_backend_t, n_threads: s32) -> void #c_call;
-// Get additional buffer types provided by the device (returns a NULL-terminated array)
 ggml_backend_dev_get_extra_bufts_t :: #type (device: ggml_backend_dev_t) -> *ggml_backend_buffer_type_t #c_call;
-// Set the abort callback for the backend
 ggml_backend_set_abort_callback_t :: #type (backend: ggml_backend_t, abort_callback: ggml_abort_callback, abort_callback_data: *void) -> void #c_call;
-// Get a list of feature flags supported by the backend (returns a NULL-terminated array)
 ggml_backend_feature :: struct {
  name: *u8 #align 8;
  value: *u8;
 }
 ggml_backend_get_features_t :: #type (reg: ggml_backend_reg_t) -> *ggml_backend_feature #c_call;
-// Backend registry
 ggml_backend_register :: (reg: ggml_backend_reg_t) -> void #c_call #foreign ggml_lib;
 ggml_backend_device_register :: (device: ggml_backend_dev_t) -> void #c_call #foreign ggml_lib;
-// Backend (reg) enumeration
 ggml_backend_reg_count :: () -> u64 #c_call #foreign ggml_lib;
 ggml_backend_reg_get :: (index: u64) -> ggml_backend_reg_t #c_call #foreign ggml_lib;
 ggml_backend_reg_by_name :: (name: *u8) -> ggml_backend_reg_t #c_call #foreign ggml_lib;
-// Device enumeration
 ggml_backend_dev_count :: () -> u64 #c_call #foreign ggml_lib;
 ggml_backend_dev_get :: (index: u64) -> ggml_backend_dev_t #c_call #foreign ggml_lib;
 ggml_backend_dev_by_name :: (name: *u8) -> ggml_backend_dev_t #c_call #foreign ggml_lib;
 ggml_backend_dev_by_type :: (type: ggml_backend_dev_type) -> ggml_backend_dev_t #c_call #foreign ggml_lib;
-// Direct backend (stream) initialization = ggml_backend_dev_init(ggml_backend_dev_by_name(name),
-// params)
 ggml_backend_init_by_name :: (name: *u8, params: *u8) -> ggml_backend_t #c_call #foreign ggml_lib;
-// = ggml_backend_dev_init(ggml_backend_dev_by_type(type), params)
 ggml_backend_init_by_type :: (type: ggml_backend_dev_type, params: *u8) -> ggml_backend_t #c_call #foreign ggml_lib;
-// = ggml_backend_dev_init(ggml_backend_dev_by_type(GPU) OR ggml_backend_dev_by_type(CPU), NULL)
 ggml_backend_init_best :: () -> ggml_backend_t #c_call #foreign ggml_lib;
-// Load a backend from a dynamic library and register it
 ggml_backend_load :: (path: *u8) -> ggml_backend_reg_t #c_call #foreign ggml_lib;
-// Unload a backend if loaded dynamically and unregister it
 ggml_backend_unload :: (reg: ggml_backend_reg_t) -> void #c_call #foreign ggml_lib;
-// Load all known backends from dynamic libraries
 ggml_backend_load_all :: () -> void #c_call #foreign ggml_lib;
 ggml_backend_load_all_from_path :: (dir_path: *u8) -> void #c_call #foreign ggml_lib;
 ggml_backend_sched :: struct {} // Native incomplete type; pointers only.
-// The backend scheduler allows for multiple backend devices to be used together Handles compute
-// buffer allocation, assignment of tensors to backends, and copying of tensors between backends The
-// backends are selected based on:
-// - the backend that supports the operation
-// - the location of the pre-allocated tensors (e.g. the weights)
-//
-//      Example usage:
-//
-// operations that use tensors allocated in a buffer with USAGE_WEIGHTS will be assigned preferably
-// to run on the same backend as the buffer
-//        ggml_backend_buffer_set_usage(buf_weights, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
-//
-//        sched = ggml_backend_sched_new({backend_gpu, backend_gpu2, backend_cpu}, NULL, num_backends, GGML_DEFAULT_GRAPH_SIZE, false, true);
-//
-// initialize buffers from a max size graph (optional)
-//        reserve_graph = build_graph(sched, max_batch_size);
-//
-// manually assign nodes to a backend (optional, should not be needed in most cases)
-//        struct ggml_tensor * node = ggml_mul_mat(ctx, ...);
-//        ggml_backend_sched_set_tensor_backend(sched, node, backend_gpu);
-//
-//        ggml_backend_sched_reserve(sched, reserve_graph);
-//
-// compute
-//        graph = build_graph(sched); // the graph and its tensors are single-use in terms of allocation, multi-use in terms of computation
-//        for (int i = 0; i < 10; ++i) {
-//            ggml_backend_sched_graph_compute(sched, graph); // on the first iteration the graph is allocated automatically
-//        }
-//
-// if there are graph inputs:
-//        graph = build_graph(sched); // get a new graph that is not allocated (the metadata for the old graph is freed once ggml_free is called)
-//        ggml_backend_sched_reset(sched); // clear the allocation of the previous graph
-//        ggml_backend_sched_alloc_graph(sched, graph); // explicitly allocate the new graph but do not execute it
-//        ggml_backend_tensor_set(input_tensor, ...); // copy data to the newly allocated graph tensors
-//        ggml_backend_sched_graph_compute(sched, graph); // execute the graph
-//
-// as an alternative to the above it is also possible to assign the inputs to a dedicated context
-// and allocate them statically via ggml_backend_alloc_ctx_tensors }
 ggml_backend_sched_t :: *ggml_backend_sched;
-// Evaluation callback for each node in the graph (set with ggml_backend_sched_set_eval_callback)
-// when ask == true, the scheduler wants to know if the user wants to observe this node this allows
-// the scheduler to batch nodes together in order to evaluate them in a single call
-//
-// when ask == false, the scheduler is passing the node tensor to the user for observation if the
-// user returns false, the scheduler will cancel the graph compute
 ggml_backend_sched_eval_callback :: #type (t: *ggml_tensor, ask: bool, user_data: *void) -> bool #c_call;
-// Callback while copying input weights of a split if the user returns false the scheduler simply
-// copies the entire weight the callback is called only for input weights in host buffers the
-// callback is called after all non-weight inputs of the split have been copied `src` is the tensor
-// in the previous split `dst` is the copy of `src` in the split `graph` is the compute graph of the
-// split
 ggml_backend_sched_copy_callback :: #type (backend: ggml_backend_t, src: *ggml_tensor, dst: *ggml_tensor, graph: *ggml_cgraph, user_data: *void) -> bool #c_call;
-// Callback when the buffers reserved for a graph are not sufficient and have to be reserved again
-// it happens on the graph allocation path and costs a synchronization of the backends `sched` is
-// the scheduler `graph` is the compute graph being allocated `backend_ids_changed` is true if the
-// backend assignment of the graph nodes changed since the last allocation `graph_size_changed` is
-// true if the graph size changed since the last allocation
 ggml_backend_sched_realloc_callback :: #type (sched: ggml_backend_sched_t, graph: *ggml_cgraph, backend_ids_changed: bool, graph_size_changed: bool, user_data: *void) -> void #c_call;
-// Initialize a backend scheduler, backends with low index are given priority over backends with
-// high index
 ggml_backend_sched_new :: (backends: *ggml_backend_t, bufts: *ggml_backend_buffer_type_t, n_backends: s32, graph_size: u64, parallel: bool, op_offload: bool) -> ggml_backend_sched_t #c_call #foreign ggml_lib;
 ggml_backend_sched_free :: (sched: ggml_backend_sched_t) -> void #c_call #foreign ggml_lib;
-// Initialize backend buffers from a measure graph
 ggml_backend_sched_reserve_size :: (sched: ggml_backend_sched_t, measure_graph: *ggml_cgraph, sizes: *u64) -> void #c_call #foreign ggml_lib;
 ggml_backend_sched_reserve :: (sched: ggml_backend_sched_t, measure_graph: *ggml_cgraph) -> bool #c_call #foreign ggml_lib;
 ggml_backend_sched_get_n_backends :: (sched: ggml_backend_sched_t) -> s32 #c_call #foreign ggml_lib;
 ggml_backend_sched_get_backend :: (sched: ggml_backend_sched_t, i: s32) -> ggml_backend_t #c_call #foreign ggml_lib;
-// Get the number of splits of the last graph
 ggml_backend_sched_get_n_splits :: (sched: ggml_backend_sched_t) -> s32 #c_call #foreign ggml_lib;
 ggml_backend_sched_get_n_copies :: (sched: ggml_backend_sched_t) -> s32 #c_call #foreign ggml_lib;
 ggml_backend_sched_get_buffer_type :: (sched: ggml_backend_sched_t, backend: ggml_backend_t) -> ggml_backend_buffer_type_t #c_call #foreign ggml_lib;
 ggml_backend_sched_get_buffer_size :: (sched: ggml_backend_sched_t, backend: ggml_backend_t) -> u64 #c_call #foreign ggml_lib;
 ggml_backend_sched_set_tensor_backend :: (sched: ggml_backend_sched_t, node: *ggml_tensor, backend: ggml_backend_t) -> void #c_call #foreign ggml_lib;
 ggml_backend_sched_get_tensor_backend :: (sched: ggml_backend_sched_t, node: *ggml_tensor) -> ggml_backend_t #c_call #foreign ggml_lib;
-// Split graph without allocating it
 ggml_backend_sched_split_graph :: (sched: ggml_backend_sched_t, graph: *ggml_cgraph) -> void #c_call #foreign ggml_lib;
-// Allocate and compute graph on the backend scheduler
 ggml_backend_sched_alloc_graph :: (sched: ggml_backend_sched_t, graph: *ggml_cgraph) -> bool #c_call #foreign ggml_lib;
 ggml_backend_sched_graph_compute :: (sched: ggml_backend_sched_t, graph: *ggml_cgraph) -> ggml_status #c_call #foreign ggml_lib;
 ggml_backend_sched_graph_compute_async :: (sched: ggml_backend_sched_t, graph: *ggml_cgraph) -> ggml_status #c_call #foreign ggml_lib;
 ggml_backend_sched_synchronize :: (sched: ggml_backend_sched_t) -> void #c_call #foreign ggml_lib;
-// Reset all assignments and allocators - must be called before changing the node backends or
-// allocating a new graph. This in effect deallocates all tensors that were previously allocated and
-// leaves them with dangling pointers. The correct way to use this API is to discard the deallocated
-// tensors and create new ones.
 ggml_backend_sched_reset :: (sched: ggml_backend_sched_t) -> void #c_call #foreign ggml_lib;
-// Set a callback to be called for each resulting node during graph compute
 ggml_backend_sched_set_eval_callback :: (sched: ggml_backend_sched_t, callback: ggml_backend_sched_eval_callback, user_data: *void) -> void #c_call #foreign ggml_lib;
-// Set a callback to be called when the inputs weights of a split are being copied
 ggml_backend_sched_set_copy_callback :: (sched: ggml_backend_sched_t, callback: ggml_backend_sched_copy_callback, user_data: *void) -> void #c_call #foreign ggml_lib;
-// Set a callback to be called when the compute buffers of a graph are being reallocated
 ggml_backend_sched_set_realloc_callback :: (sched: ggml_backend_sched_t, callback: ggml_backend_sched_realloc_callback, user_data: *void) -> void #c_call #foreign ggml_lib;
 ggml_backend_meta_split_axis :: enum u32 {
  _0 :: cast(u32) (0);
@@ -1683,9 +1186,9 @@ ggml_backend_meta_split_axis :: enum u32 {
  GGML_BACKEND_SPLIT_AXIS_2 :: _2;
  _3 :: cast(u32) (3);
  GGML_BACKEND_SPLIT_AXIS_3 :: _3;
- MIRRORED :: cast(u32) (10); // all values on all backends
+ MIRRORED :: cast(u32) (10);
  GGML_BACKEND_SPLIT_AXIS_MIRRORED :: MIRRORED;
- PARTIAL :: cast(u32) (11); // each backend has a partial sum
+ PARTIAL :: cast(u32) (11);
  GGML_BACKEND_SPLIT_AXIS_PARTIAL :: PARTIAL;
  NONE :: cast(u32) (98);
  GGML_BACKEND_SPLIT_AXIS_NONE :: NONE;
@@ -1695,51 +1198,26 @@ ggml_backend_meta_split_axis :: enum u32 {
 ggml_backend_meta_split_axis_name :: (split_axis: ggml_backend_meta_split_axis) -> *u8 #c_call #foreign ggml_lib;
 ggml_backend_meta_split_state :: struct {
  axis: ggml_backend_meta_split_axis #align 8;
-// for tensors with axis >= 0 && axis < GGML_MAX_DIMS:
-// - each device has a slice of the tensor along the split axis
-// - most tensors have n_segments == 1 and a contiguous slice of the tensor data
-// - some tensors have an inhomogenenous data layout along the split axis,
-//     those tensors are divided into segments which are each individually split across devices
-//     (this usually happens when multiple tensors are fused into a single one)
-// - ne has one entry per segment and device and that segment repeats nr times,
-//     in total when accounting for repetitions the segments add up to ggml_tensor::ne for that axis,
-//     the outer/inner loops are over segments/devices like [seg0_dev0_r0, seg0_dev1_r0, seg0_dev0_r1, seg0_dev1_r1, seg1_dev0_r0, seg1_dev1_r0],
-// - for example, a transformer may have a fused QKV matrix rather than 3 matrices, those would be
-//   3 separate segments
-//     that each need to be split individually across devices so that each device gets a slice of Q, K, and V,
-//     the Q matrix can be larger than the K and V matrices so this can either be expressed as 3 segments or as 2 segments
-//     where the segment for K/V repeats twice
  ne: [256] s64;
  nr: [16] u32;
  n_segments: u32;
 }
-// function to assign split states for statically allocated tensors, compute tensor split states
-// will be assigned to be compatible:
 ggml_backend_meta_get_split_state_t :: #type (tensor: *ggml_tensor, userdata: *void) -> ggml_backend_meta_split_state #c_call;
-// create a new meta device from "simple" devices, meta buffer type/buffer/backend is then derived
-// from this: TODO: this looks a bit strange - a backend API creates a device. I think we should try
-//       express this as a backend registry functionality instead
 ggml_backend_meta_device :: (devs: *ggml_backend_dev_t, n_devs: u64, get_split_state: ggml_backend_meta_get_split_state_t, get_split_state_ud: *void) -> ggml_backend_dev_t #c_call #foreign ggml_lib;
-// Utils
 ggml_backend_graph_copy :: struct {
  buffer: ggml_backend_buffer_t #align 8;
  ctx_allocated: *ggml_context;
  ctx_unallocated: *ggml_context;
  graph: *ggml_cgraph;
 }
-// Copy a graph to a different backend
 ggml_backend_graph_copy_ :: (backend: ggml_backend_t, graph: *ggml_cgraph) -> ggml_backend_graph_copy #c_call #foreign ggml_lib "ggml_backend_graph_copy";
 ggml_backend_graph_copy_free :: (copy: ggml_backend_graph_copy) -> void #c_call #foreign ggml_lib;
 ggml_backend_eval_callback :: #type (node_index: s32, t1: *ggml_tensor, t2: *ggml_tensor, user_data: *void) -> bool #c_call;
-// Compare the output of two backends
 ggml_backend_compare_graph_backend :: (backend1: ggml_backend_t, backend2: ggml_backend_t, graph: *ggml_cgraph, callback: ggml_backend_eval_callback, user_data: *void, test_nodes: **ggml_tensor, num_test_nodes: u64) -> bool #c_call #foreign ggml_lib;
-// Tensor initialization
 ggml_backend_tensor_alloc :: (buffer: ggml_backend_buffer_t, tensor: *ggml_tensor, addr: *void) -> ggml_status #c_call #foreign ggml_lib;
 ggml_backend_view_init :: (tensor: *ggml_tensor) -> ggml_status #c_call #foreign ggml_lib;
-// CPU buffer types are always available
 ggml_backend_cpu_buffer_from_ptr :: (ptr: *void, size: u64) -> ggml_backend_buffer_t #c_call #foreign ggml_lib;
 ggml_backend_cpu_buffer_type :: () -> ggml_backend_buffer_type_t #c_call #foreign ggml_lib;
-// types that can be stored as GGUF KV data
 gguf_type :: enum u32 {
  UINT8 :: cast(u32) (0);
  GGUF_TYPE_UINT8 :: UINT8;
@@ -1767,24 +1245,19 @@ gguf_type :: enum u32 {
  GGUF_TYPE_INT64 :: INT64;
  FLOAT64 :: cast(u32) (12);
  GGUF_TYPE_FLOAT64 :: FLOAT64;
- COUNT :: cast(u32) (13); // marks the end of the enum
+ COUNT :: cast(u32) (13);
  GGUF_TYPE_COUNT :: COUNT;
 }
 gguf_context :: struct {} // Native incomplete type; pointers only.
 gguf_init_params :: struct {
  no_alloc: bool #align 8;
-// if not NULL, create a ggml_context and allocate the tensor data in it
  ctx: **ggml_context;
 }
-// callback to simulate or wrap a FILE pointer - read up to `len` bytes at `offset` into `output`
-// and return the number of bytes read
 gguf_reader_callback_t :: #type (userdata: *void, output: *void, offset: u64, len: u64) -> u64 #c_call;
 gguf_init_empty :: () -> *gguf_context #c_call #foreign ggml_lib;
 gguf_init_from_file_ptr :: (file: *FILE, params: gguf_init_params) -> *gguf_context #c_call #foreign ggml_lib;
 gguf_init_from_file :: (fname: *u8, params: gguf_init_params) -> *gguf_context #c_call #foreign ggml_lib;
 gguf_init_from_buffer :: (data: *void, size: u64, params: gguf_init_params) -> *gguf_context #c_call #foreign ggml_lib;
-// max_chunk_read is the maximum number of bytes that the GGUF code will read at once from the
-// callback, a value of 0 means no limit
 gguf_init_from_callback :: (callback: gguf_reader_callback_t, userdata: *void, max_chunk_read: u64, max_expected_size: u64, params: gguf_init_params) -> *gguf_context #c_call #foreign ggml_lib;
 gguf_free :: (ctx: *gguf_context) -> void #c_call #foreign ggml_lib;
 gguf_type_name :: (type: gguf_type) -> *u8 #c_call #foreign ggml_lib;
@@ -1796,7 +1269,6 @@ gguf_find_key :: (ctx: *gguf_context, key: *u8) -> s64 #c_call #foreign ggml_lib
 gguf_get_key :: (ctx: *gguf_context, key_id: s64) -> *u8 #c_call #foreign ggml_lib;
 gguf_get_kv_type :: (ctx: *gguf_context, key_id: s64) -> gguf_type #c_call #foreign ggml_lib;
 gguf_get_arr_type :: (ctx: *gguf_context, key_id: s64) -> gguf_type #c_call #foreign ggml_lib;
-// will abort if the wrong type is used for the key
 gguf_get_val_u8 :: (ctx: *gguf_context, key_id: s64) -> u8 #c_call #foreign ggml_lib;
 gguf_get_val_i8 :: (ctx: *gguf_context, key_id: s64) -> s8 #c_call #foreign ggml_lib;
 gguf_get_val_u16 :: (ctx: *gguf_context, key_id: s64) -> u16 #c_call #foreign ggml_lib;
@@ -1811,10 +1283,7 @@ gguf_get_val_bool :: (ctx: *gguf_context, key_id: s64) -> bool #c_call #foreign 
 gguf_get_val_str :: (ctx: *gguf_context, key_id: s64) -> *u8 #c_call #foreign ggml_lib;
 gguf_get_val_data :: (ctx: *gguf_context, key_id: s64) -> *void #c_call #foreign ggml_lib;
 gguf_get_arr_n :: (ctx: *gguf_context, key_id: s64) -> u64 #c_call #foreign ggml_lib;
-// get raw pointer to the first element of the array with the given key_id for bool arrays, note
-// that they are always stored as int8 on all platforms (usually this makes no difference)
 gguf_get_arr_data :: (ctx: *gguf_context, key_id: s64) -> *void #c_call #foreign ggml_lib;
-// get ith C string from array with given key_id
 gguf_get_arr_str :: (ctx: *gguf_context, key_id: s64, i: u64) -> *u8 #c_call #foreign ggml_lib;
 gguf_get_n_tensors :: (ctx: *gguf_context) -> s64 #c_call #foreign ggml_lib;
 gguf_find_tensor :: (ctx: *gguf_context, name: *u8) -> s64 #c_call #foreign ggml_lib;
@@ -1823,9 +1292,7 @@ gguf_get_tensor_name :: (ctx: *gguf_context, tensor_id: s64) -> *u8 #c_call #for
 gguf_get_tensor_ne :: (ctx: *gguf_context, tensor_id: s64) -> *s64 #c_call #foreign ggml_lib;
 gguf_get_tensor_type :: (ctx: *gguf_context, tensor_id: s64) -> ggml_type #c_call #foreign ggml_lib;
 gguf_get_tensor_size :: (ctx: *gguf_context, tensor_id: s64) -> u64 #c_call #foreign ggml_lib;
-// removes key if it exists, returns id that the key had prior to removal (-1 if it didn't exist)
 gguf_remove_key :: (ctx: *gguf_context, key: *u8) -> s64 #c_call #foreign ggml_lib;
-// overrides an existing KV pair or adds a new one, the new KV pair is always at the back
 gguf_set_val_u8 :: (ctx: *gguf_context, key: *u8, val: u8) -> void #c_call #foreign ggml_lib;
 gguf_set_val_i8 :: (ctx: *gguf_context, key: *u8, val: s8) -> void #c_call #foreign ggml_lib;
 gguf_set_val_u16 :: (ctx: *gguf_context, key: *u8, val: u16) -> void #c_call #foreign ggml_lib;
@@ -1838,27 +1305,15 @@ gguf_set_val_i64 :: (ctx: *gguf_context, key: *u8, val: s64) -> void #c_call #fo
 gguf_set_val_f64 :: (ctx: *gguf_context, key: *u8, val: float64) -> void #c_call #foreign ggml_lib;
 gguf_set_val_bool :: (ctx: *gguf_context, key: *u8, val: bool) -> void #c_call #foreign ggml_lib;
 gguf_set_val_str :: (ctx: *gguf_context, key: *u8, val: *u8) -> void #c_call #foreign ggml_lib;
-// creates a new array with n elements of the given type and copies the corresponding number of
-// bytes from data
 gguf_set_arr_data :: (ctx: *gguf_context, key: *u8, type: gguf_type, data: *void, n: u64) -> void #c_call #foreign ggml_lib;
-// creates a new array with n strings and copies the corresponding strings from data
 gguf_set_arr_str :: (ctx: *gguf_context, key: *u8, data: **u8, n: u64) -> void #c_call #foreign ggml_lib;
-// set or add KV pairs from another context
 gguf_set_kv :: (ctx: *gguf_context, src: *gguf_context) -> void #c_call #foreign ggml_lib;
-// add tensor to GGUF context, tensor name must be unique
 gguf_add_tensor :: (ctx: *gguf_context, tensor: *ggml_tensor) -> void #c_call #foreign ggml_lib;
-// after changing a tensor's type, the offsets of all tensors with higher indices are immediately
-// recalculated in such a way that the tensor data remains as one contiguous block (except for
-// padding)
 gguf_set_tensor_type :: (ctx: *gguf_context, name: *u8, type: ggml_type) -> void #c_call #foreign ggml_lib;
-// assumes that at least gguf_get_tensor_size bytes can be read from data
 gguf_set_tensor_data :: (ctx: *gguf_context, name: *u8, data: *void) -> void #c_call #foreign ggml_lib;
-// write the entire context to a binary file
 gguf_write_to_file_ptr :: (ctx: *gguf_context, file: *FILE, only_meta: bool) -> bool #c_call #foreign ggml_lib;
 gguf_write_to_file :: (ctx: *gguf_context, fname: *u8, only_meta: bool) -> bool #c_call #foreign ggml_lib;
-// get the size in bytes of the meta data (header, kv pairs, tensor info) including padding
 gguf_get_meta_size :: (ctx: *gguf_context) -> u64 #c_call #foreign ggml_lib;
-// writes the meta data to pointer "data"
 gguf_get_meta_data :: (ctx: *gguf_context, data: *void) -> void #c_call #foreign ggml_lib;
 ggml_opt_dataset :: struct {} // Native incomplete type; pointers only.
 ggml_opt_context :: struct {} // Native incomplete type; pointers only.
@@ -1866,9 +1321,6 @@ ggml_opt_result :: struct {} // Native incomplete type; pointers only.
 ggml_opt_dataset_t :: *ggml_opt_dataset;
 ggml_opt_context_t :: *ggml_opt_context;
 ggml_opt_result_t :: *ggml_opt_result;
-// built-in loss types, i.e. the built-in quantities minimized by the optimizer custom loss types
-// can be defined via mean or sum which simply reduce the outputs for all datapoints to a single
-// value
 ggml_opt_loss_type :: enum u32 {
  MEAN :: cast(u32) (0);
  GGML_OPT_LOSS_TYPE_MEAN :: MEAN;
@@ -1879,20 +1331,14 @@ ggml_opt_loss_type :: enum u32 {
  MEAN_SQUARED_ERROR :: cast(u32) (3);
  GGML_OPT_LOSS_TYPE_MEAN_SQUARED_ERROR :: MEAN_SQUARED_ERROR;
 }
-// ====== Dataset ======
 ggml_opt_dataset_init :: (type_data: ggml_type, type_label: ggml_type, ne_datapoint: s64, ne_label: s64, ndata: s64, ndata_shard: s64) -> ggml_opt_dataset_t #c_call #foreign ggml_lib;
 ggml_opt_dataset_free :: (dataset: ggml_opt_dataset_t) -> void #c_call #foreign ggml_lib;
-// get underlying tensors that store the data
 ggml_opt_dataset_ndata :: (dataset: ggml_opt_dataset_t) -> s64 #c_call #foreign ggml_lib;
 ggml_opt_dataset_data :: (dataset: ggml_opt_dataset_t) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_opt_dataset_labels :: (dataset: ggml_opt_dataset_t) -> *ggml_tensor #c_call #foreign ggml_lib;
-// shuffle idata first datapoints from dataset with RNG from opt_ctx, shuffle all datapoints if
-// idata is negative
 ggml_opt_dataset_shuffle :: (opt_ctx: ggml_opt_context_t, dataset: ggml_opt_dataset_t, idata: s64) -> void #c_call #foreign ggml_lib;
-// get batch at position ibatch from dataset and copy the data to data_batch and labels_batch
 ggml_opt_dataset_get_batch :: (dataset: ggml_opt_dataset_t, data_batch: *ggml_tensor, labels_batch: *ggml_tensor, ibatch: s64) -> void #c_call #foreign ggml_lib;
 ggml_opt_dataset_get_batch_host :: (dataset: ggml_opt_dataset_t, data_batch: *void, nb_data_batch: u64, labels_batch: *void, ibatch: s64) -> void #c_call #foreign ggml_lib;
-// ====== Model / Context ======
 ggml_opt_build_type :: enum u32 {
  FORWARD :: cast(u32) (10);
  GGML_OPT_BUILD_TYPE_FORWARD :: FORWARD;
@@ -1909,101 +1355,71 @@ ggml_opt_optimizer_type :: enum u32 {
  COUNT :: cast(u32) (2);
  GGML_OPT_OPTIMIZER_TYPE_COUNT :: COUNT;
 }
-// parameters that control which optimizer is used and how said optimizer tries to find the minimal
-// loss
 ggml_opt_optimizer_params :: struct {
  adamw: struct {
-  alpha: float32 #align 4; // learning rate
-  beta1: float32; // first AdamW momentum
-  beta2: float32; // second AdamW momentum
-  eps: float32; // epsilon for numerical stability
-  wd: float32; // weight decay - 0.0f to disable
+  alpha: float32 #align 4;
+  beta1: float32;
+  beta2: float32;
+  eps: float32;
+  wd: float32;
  } #align 4;
  sgd: struct {
-  alpha: float32 #align 4; // learning rate
-  wd: float32; // weight decay
+  alpha: float32 #align 4;
+  wd: float32;
  };
 }
-// callback to calculate optimizer parameters prior to a backward pass userdata can be used to pass
-// arbitrary data
 ggml_opt_get_optimizer_params :: #type (userdata: *void) -> ggml_opt_optimizer_params #c_call;
-// returns the default optimizer params (constant, hard-coded values) userdata is not used
 ggml_opt_get_default_optimizer_params :: (userdata: *void) -> ggml_opt_optimizer_params #c_call #foreign ggml_lib;
-// casts userdata to ggml_opt_optimizer_params and returns it
 ggml_opt_get_constant_optimizer_params :: (userdata: *void) -> ggml_opt_optimizer_params #c_call #foreign ggml_lib;
-// parameters for initializing a new optimization context
 ggml_opt_params :: struct {
- backend_sched: ggml_backend_sched_t #align 8; // defines which backends are used to construct the compute graphs
-// by default the forward graph needs to be reconstructed for each eval if ctx_compute, inputs, and
-// outputs are set the graphs are instead allocated statically
+ backend_sched: ggml_backend_sched_t #align 8;
  ctx_compute: *ggml_context;
  inputs: *ggml_tensor;
  outputs: *ggml_tensor;
  loss_type: ggml_opt_loss_type;
  build_type: ggml_opt_build_type;
- opt_period: s32; // after how many gradient accumulation steps an optimizer step should be done
- get_opt_pars: ggml_opt_get_optimizer_params; // callback for calculating optimizer parameters
- get_opt_pars_ud: *void; // userdata for calculating optimizer parameters
-// only GGML_OPT_OPTIMIZER_TYPE_ADAMW needs m, v momenta per parameter tensor
+ opt_period: s32;
+ get_opt_pars: ggml_opt_get_optimizer_params;
+ get_opt_pars_ud: *void;
  optimizer: ggml_opt_optimizer_type;
 }
-// get parameters for an optimization context with defaults set where possible parameters for which
-// no sensible defaults exist are supplied as arguments to this function
 ggml_opt_default_params :: (backend_sched: ggml_backend_sched_t, loss_type: ggml_opt_loss_type) -> ggml_opt_params #c_call #foreign ggml_lib;
 ggml_opt_init :: (params: ggml_opt_params) -> ggml_opt_context_t #c_call #foreign ggml_lib;
 ggml_opt_free :: (opt_ctx: ggml_opt_context_t) -> void #c_call #foreign ggml_lib;
-// set gradients to zero, initialize loss, and optionally reset the optimizer
 ggml_opt_reset :: (opt_ctx: ggml_opt_context_t, optimizer: bool) -> void #c_call #foreign ggml_lib;
 ggml_opt_static_graphs :: (opt_ctx: ggml_opt_context_t) -> bool #c_call #foreign ggml_lib;
-// get underlying tensors that store data if not using static graphs these pointers become invalid
-// with the next call to ggml_opt_alloc
 ggml_opt_inputs :: (opt_ctx: ggml_opt_context_t) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_opt_outputs :: (opt_ctx: ggml_opt_context_t) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_opt_labels :: (opt_ctx: ggml_opt_context_t) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_opt_loss :: (opt_ctx: ggml_opt_context_t) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_opt_pred :: (opt_ctx: ggml_opt_context_t) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_opt_ncorrect :: (opt_ctx: ggml_opt_context_t) -> *ggml_tensor #c_call #foreign ggml_lib;
-// get the gradient accumulator for a node from the forward graph
 ggml_opt_grad_acc :: (opt_ctx: ggml_opt_context_t, node: *ggml_tensor) -> *ggml_tensor #c_call #foreign ggml_lib;
 ggml_opt_context_optimizer_type :: (unknown0: ggml_opt_context_t) -> ggml_opt_optimizer_type #c_call #foreign ggml_lib;
 ggml_opt_optimizer_name :: (unknown0: ggml_opt_optimizer_type) -> *u8 #c_call #foreign ggml_lib;
-// ====== Optimization Result ======
 ggml_opt_result_init :: () -> ggml_opt_result_t #c_call #foreign ggml_lib;
 ggml_opt_result_free :: (result: ggml_opt_result_t) -> void #c_call #foreign ggml_lib;
 ggml_opt_result_reset :: (result: ggml_opt_result_t) -> void #c_call #foreign ggml_lib;
-// get data from result, uncertainties are optional and can be ignored by passing NULL
 ggml_opt_result_ndata :: (result: ggml_opt_result_t, ndata: *s64) -> void #c_call #foreign ggml_lib;
 ggml_opt_result_loss :: (result: ggml_opt_result_t, loss: *float64, unc: *float64) -> void #c_call #foreign ggml_lib;
 ggml_opt_result_pred :: (result: ggml_opt_result_t, pred: *s32) -> void #c_call #foreign ggml_lib;
 ggml_opt_result_accuracy :: (result: ggml_opt_result_t, accuracy: *float64, unc: *float64) -> void #c_call #foreign ggml_lib;
-// if not using static graphs, this function must be called prior to ggml_opt_alloc
 ggml_opt_prepare_alloc :: (opt_ctx: ggml_opt_context_t, ctx_compute: *ggml_context, gf: *ggml_cgraph, inputs: *ggml_tensor, outputs: *ggml_tensor) -> void #c_call #foreign ggml_lib;
-// allocate the next graph for evaluation, either forward or forward + backward must be called
-// exactly once prior to calling ggml_opt_eval
 ggml_opt_alloc :: (opt_ctx: ggml_opt_context_t, backward: bool) -> void #c_call #foreign ggml_lib;
-// do forward pass, increment result if not NULL, do backward pass if allocated
 ggml_opt_eval :: (opt_ctx: ggml_opt_context_t, result: ggml_opt_result_t) -> void #c_call #foreign ggml_lib;
-// signature for a callback while evaluating opt_ctx on dataset, called after an evaluation
 ggml_opt_epoch_callback :: #type (train: bool, opt_ctx: ggml_opt_context_t, dataset: ggml_opt_dataset_t, result: ggml_opt_result_t, ibatch: s64, ibatch_max: s64, t_start_us: s64) -> void #c_call;
-// do training on front of dataset, do evaluation only on back of dataset
 ggml_opt_epoch :: (opt_ctx: ggml_opt_context_t, dataset: ggml_opt_dataset_t, result_train: ggml_opt_result_t, result_eval: ggml_opt_result_t, idata_split: s64, callback_train: ggml_opt_epoch_callback, callback_eval: ggml_opt_epoch_callback) -> void #c_call #foreign ggml_lib;
-// callback that prints a progress bar on stderr
 ggml_opt_epoch_callback_progress_bar :: (train: bool, opt_ctx: ggml_opt_context_t, dataset: ggml_opt_dataset_t, result: ggml_opt_result_t, ibatch: s64, ibatch_max: s64, t_start_us: s64) -> void #c_call #foreign ggml_lib;
-// fit model defined by inputs and outputs to dataset
 ggml_opt_fit :: (backend_sched: ggml_backend_sched_t, ctx_compute: *ggml_context, inputs: *ggml_tensor, outputs: *ggml_tensor, dataset: ggml_opt_dataset_t, loss_type: ggml_opt_loss_type, optimizer: ggml_opt_optimizer_type, get_opt_pars: ggml_opt_get_optimizer_params, nepoch: s64, nbatch_logical: s64, val_split: float32, silent: bool) -> void #c_call #foreign ggml_lib;
-// The number of CPU backend variants in the archive.
 ggml_jai_cpu_variant_count :: () -> s32 #c_call #foreign ggml_lib;
-// The name of variant `i`, upstream's (haswell, armv8.2_1, apple_m1...), or NULL.
 ggml_jai_cpu_variant_name :: (i: s32) -> *u8 #c_call #foreign ggml_lib;
-// Upstream's score of variant `i` on this machine: 0 if it can't run here.
 ggml_jai_cpu_variant_score :: (i: s32) -> s32 #c_call #foreign ggml_lib;
-// Variant `i`'s backend registration, or NULL if it can't run here.
 ggml_jai_cpu_variant_reg :: (i: s32) -> ggml_backend_reg_t #c_call #foreign ggml_lib;
-// The variant in use.
 ggml_jai_cpu_variant_chosen :: () -> s32 #c_call #foreign ggml_lib;
-// Asks for variant `i` before ggml's registry starts; returns whether it will be used.
 ggml_jai_cpu_variant_prefer :: (i: s32) -> s32 #c_call #foreign ggml_lib;
 
 #scope_file
+// C's stdio FILE, which the generator leaves out; pointers only.
+FILE :: struct {}
 #scope_file
 #load "link.jai";

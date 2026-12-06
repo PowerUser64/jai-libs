@@ -14,7 +14,6 @@ GGML_DEFAULT_GRAPH_SIZE :: 2048;
 GGML_MEM_ALIGN :: 16;
 GGML_EXIT_SUCCESS :: 0x0;
 GGML_EXIT_ABORTED :: 1;
-// TODO: convert to enum https://github.com/ggml-org/llama.cpp/pull/16187#discussion_r2388538726
 GGML_ROPE_TYPE_NORMAL :: 0x0;
 GGML_ROPE_TYPE_NEOX :: 2;
 GGML_ROPE_TYPE_MROPE :: 8;
@@ -22,13 +21,11 @@ GGML_ROPE_TYPE_VISION :: 24;
 GGML_ROPE_TYPE_IMROPE :: 40;
 GGML_MROPE_SECTIONS :: 4;
 GGML_N_TASKS_MAX :: -1;
-// Meta backend
 GGML_BACKEND_META_MAX_DEVICES :: 16;
 WHISPER_SAMPLE_RATE :: 16000;
 WHISPER_N_FFT :: 400;
 WHISPER_HOP_LENGTH :: 160;
 WHISPER_CHUNK_SIZE :: 30;
-// Function type used in fatal error callbacks
 ggml_abort_callback_t :: #type (error_message: *u8) -> void #c_call;
 ggml_status :: enum s32 {
  ALLOC_FAILED :: cast(s32) (-2);
@@ -40,9 +37,7 @@ ggml_status :: enum s32 {
  ABORTED :: cast(s32) (1);
  GGML_STATUS_ABORTED :: ABORTED;
 }
-// ieee 754-2008 half-precision float16 todo: make this not an integral type
 ggml_fp16_t :: u16;
-// google brain half-precision bfloat16
 ggml_bf16_t :: struct {
  bits: u16 #align 2;
 }
@@ -52,7 +47,6 @@ ggml_fp8_e4m3_t :: struct {
 ggml_object :: struct {} // Native incomplete type; pointers only.
 ggml_context :: struct {} // Native incomplete type; pointers only.
 ggml_cgraph :: struct {} // Native incomplete type; pointers only.
-// NOTE: always add types at the end of the enum to keep backward compatibility
 ggml_type :: enum u32 {
  F32 :: cast(u32) (0);
  GGML_TYPE_F32 :: F32;
@@ -116,9 +110,9 @@ ggml_type :: enum u32 {
  GGML_TYPE_TQ1_0 :: TQ1_0;
  TQ2_0 :: cast(u32) (35);
  GGML_TYPE_TQ2_0 :: TQ2_0;
- MXFP4 :: cast(u32) (39); // MXFP4 (1 block)
+ MXFP4 :: cast(u32) (39);
  GGML_TYPE_MXFP4 :: MXFP4;
- NVFP4 :: cast(u32) (40); // NVFP4 (4 blocks, E4M3 scale)
+ NVFP4 :: cast(u32) (40);
  GGML_TYPE_NVFP4 :: NVFP4;
  Q1_0 :: cast(u32) (41);
  GGML_TYPE_Q1_0 :: Q1_0;
@@ -129,11 +123,6 @@ ggml_type :: enum u32 {
  COUNT :: cast(u32) (44);
  GGML_TYPE_COUNT :: COUNT;
 }
-// [TAG_GGML_PREC] this enum is used to declare the allowed numerical precision/data-types types
-// that can be used during the compute of an op the declared types can be:
-// - result accumulation type
-// - source tensor data representation type
-// - etc. the precision parameters are stored as ggml_tensor.op_params to the respective ops
 ggml_prec :: enum u32 {
  UNDEFINED :: cast(u32) (0);
  GGML_PREC_UNDEFINED :: UNDEFINED;
@@ -148,75 +137,72 @@ ggml_prec :: enum u32 {
  Q4 :: cast(u32) (40);
  GGML_PREC_Q4 :: Q4;
 }
-// op hint
 ggml_op_hint :: enum u32 {
  NONE :: cast(u32) (0);
  GGML_HINT_NONE :: NONE;
  SRC0_IS_HADAMARD :: cast(u32) (1);
  GGML_HINT_SRC0_IS_HADAMARD :: SRC0_IS_HADAMARD;
 }
-// model file types
 ggml_ftype :: enum s32 {
  UNKNOWN :: cast(s32) (-1);
  GGML_FTYPE_UNKNOWN :: UNKNOWN;
  ALL_F32 :: cast(s32) (0);
  GGML_FTYPE_ALL_F32 :: ALL_F32;
- MOSTLY_F16 :: cast(s32) (1); // except 1d tensors
+ MOSTLY_F16 :: cast(s32) (1);
  GGML_FTYPE_MOSTLY_F16 :: MOSTLY_F16;
- MOSTLY_Q4_0 :: cast(s32) (2); // except 1d tensors
+ MOSTLY_Q4_0 :: cast(s32) (2);
  GGML_FTYPE_MOSTLY_Q4_0 :: MOSTLY_Q4_0;
- MOSTLY_Q4_1 :: cast(s32) (3); // except 1d tensors
+ MOSTLY_Q4_1 :: cast(s32) (3);
  GGML_FTYPE_MOSTLY_Q4_1 :: MOSTLY_Q4_1;
- MOSTLY_Q4_1_SOME_F16 :: cast(s32) (4); // tok_embeddings.weight and output.weight are F16
+ MOSTLY_Q4_1_SOME_F16 :: cast(s32) (4);
  GGML_FTYPE_MOSTLY_Q4_1_SOME_F16 :: MOSTLY_Q4_1_SOME_F16;
- MOSTLY_Q8_0 :: cast(s32) (7); // except 1d tensors
+ MOSTLY_Q8_0 :: cast(s32) (7);
  GGML_FTYPE_MOSTLY_Q8_0 :: MOSTLY_Q8_0;
- MOSTLY_Q5_0 :: cast(s32) (8); // except 1d tensors
+ MOSTLY_Q5_0 :: cast(s32) (8);
  GGML_FTYPE_MOSTLY_Q5_0 :: MOSTLY_Q5_0;
- MOSTLY_Q5_1 :: cast(s32) (9); // except 1d tensors
+ MOSTLY_Q5_1 :: cast(s32) (9);
  GGML_FTYPE_MOSTLY_Q5_1 :: MOSTLY_Q5_1;
- MOSTLY_Q2_K :: cast(s32) (10); // except 1d tensors
+ MOSTLY_Q2_K :: cast(s32) (10);
  GGML_FTYPE_MOSTLY_Q2_K :: MOSTLY_Q2_K;
- MOSTLY_Q3_K :: cast(s32) (11); // except 1d tensors
+ MOSTLY_Q3_K :: cast(s32) (11);
  GGML_FTYPE_MOSTLY_Q3_K :: MOSTLY_Q3_K;
- MOSTLY_Q4_K :: cast(s32) (12); // except 1d tensors
+ MOSTLY_Q4_K :: cast(s32) (12);
  GGML_FTYPE_MOSTLY_Q4_K :: MOSTLY_Q4_K;
- MOSTLY_Q5_K :: cast(s32) (13); // except 1d tensors
+ MOSTLY_Q5_K :: cast(s32) (13);
  GGML_FTYPE_MOSTLY_Q5_K :: MOSTLY_Q5_K;
- MOSTLY_Q6_K :: cast(s32) (14); // except 1d tensors
+ MOSTLY_Q6_K :: cast(s32) (14);
  GGML_FTYPE_MOSTLY_Q6_K :: MOSTLY_Q6_K;
- MOSTLY_IQ2_XXS :: cast(s32) (15); // except 1d tensors
+ MOSTLY_IQ2_XXS :: cast(s32) (15);
  GGML_FTYPE_MOSTLY_IQ2_XXS :: MOSTLY_IQ2_XXS;
- MOSTLY_IQ2_XS :: cast(s32) (16); // except 1d tensors
+ MOSTLY_IQ2_XS :: cast(s32) (16);
  GGML_FTYPE_MOSTLY_IQ2_XS :: MOSTLY_IQ2_XS;
- MOSTLY_IQ3_XXS :: cast(s32) (17); // except 1d tensors
+ MOSTLY_IQ3_XXS :: cast(s32) (17);
  GGML_FTYPE_MOSTLY_IQ3_XXS :: MOSTLY_IQ3_XXS;
- MOSTLY_IQ1_S :: cast(s32) (18); // except 1d tensors
+ MOSTLY_IQ1_S :: cast(s32) (18);
  GGML_FTYPE_MOSTLY_IQ1_S :: MOSTLY_IQ1_S;
- MOSTLY_IQ4_NL :: cast(s32) (19); // except 1d tensors
+ MOSTLY_IQ4_NL :: cast(s32) (19);
  GGML_FTYPE_MOSTLY_IQ4_NL :: MOSTLY_IQ4_NL;
- MOSTLY_IQ3_S :: cast(s32) (20); // except 1d tensors
+ MOSTLY_IQ3_S :: cast(s32) (20);
  GGML_FTYPE_MOSTLY_IQ3_S :: MOSTLY_IQ3_S;
- MOSTLY_IQ2_S :: cast(s32) (21); // except 1d tensors
+ MOSTLY_IQ2_S :: cast(s32) (21);
  GGML_FTYPE_MOSTLY_IQ2_S :: MOSTLY_IQ2_S;
- MOSTLY_IQ4_XS :: cast(s32) (22); // except 1d tensors
+ MOSTLY_IQ4_XS :: cast(s32) (22);
  GGML_FTYPE_MOSTLY_IQ4_XS :: MOSTLY_IQ4_XS;
- MOSTLY_IQ1_M :: cast(s32) (23); // except 1d tensors
+ MOSTLY_IQ1_M :: cast(s32) (23);
  GGML_FTYPE_MOSTLY_IQ1_M :: MOSTLY_IQ1_M;
- MOSTLY_BF16 :: cast(s32) (24); // except 1d tensors
+ MOSTLY_BF16 :: cast(s32) (24);
  GGML_FTYPE_MOSTLY_BF16 :: MOSTLY_BF16;
- MOSTLY_MXFP4 :: cast(s32) (25); // except 1d tensors
+ MOSTLY_MXFP4 :: cast(s32) (25);
  GGML_FTYPE_MOSTLY_MXFP4 :: MOSTLY_MXFP4;
- MOSTLY_NVFP4 :: cast(s32) (26); // except 1d tensors
+ MOSTLY_NVFP4 :: cast(s32) (26);
  GGML_FTYPE_MOSTLY_NVFP4 :: MOSTLY_NVFP4;
- MOSTLY_Q1_0 :: cast(s32) (27); // except 1d tensors
+ MOSTLY_Q1_0 :: cast(s32) (27);
  GGML_FTYPE_MOSTLY_Q1_0 :: MOSTLY_Q1_0;
- MOSTLY_Q2_0 :: cast(s32) (28); // except 1d tensors
+ MOSTLY_Q2_0 :: cast(s32) (28);
  GGML_FTYPE_MOSTLY_Q2_0 :: MOSTLY_Q2_0;
- MOSTLY_F8_E4M3 :: cast(s32) (29); // except 1d tensors
+ MOSTLY_F8_E4M3 :: cast(s32) (29);
  GGML_FTYPE_MOSTLY_F8_E4M3 :: MOSTLY_F8_E4M3;
 }
-// available tensor operations:
 ggml_op :: enum u32 {
  NONE :: cast(u32) (0);
  GGML_OP_NONE :: NONE;
@@ -264,7 +250,7 @@ ggml_op :: enum u32 {
  GGML_OP_CONCAT :: CONCAT;
  SILU_BACK :: cast(u32) (22);
  GGML_OP_SILU_BACK :: SILU_BACK;
- NORM :: cast(u32) (23); // normalize
+ NORM :: cast(u32) (23);
  GGML_OP_NORM :: NORM;
  RMS_NORM :: cast(u32) (24);
  GGML_OP_RMS_NORM :: RMS_NORM;
@@ -504,20 +490,19 @@ ggml_log_level :: enum u32 {
  GGML_LOG_LEVEL_WARN :: WARN;
  ERROR :: cast(u32) (4);
  GGML_LOG_LEVEL_ERROR :: ERROR;
- CONT :: cast(u32) (5); // continue previous log
+ CONT :: cast(u32) (5);
  GGML_LOG_LEVEL_CONT :: CONT;
 }
-// this tensor...
 ggml_tensor_flag :: enum u32 {
- INPUT :: cast(u32) (1); // ...is an input for the GGML compute graph
+ INPUT :: cast(u32) (1);
  GGML_TENSOR_FLAG_INPUT :: INPUT;
- OUTPUT :: cast(u32) (2); // ...is an output for the GGML compute graph
+ OUTPUT :: cast(u32) (2);
  GGML_TENSOR_FLAG_OUTPUT :: OUTPUT;
- PARAM :: cast(u32) (4); // ...contains trainable parameters
+ PARAM :: cast(u32) (4);
  GGML_TENSOR_FLAG_PARAM :: PARAM;
- LOSS :: cast(u32) (8); // ...defines loss for numerical optimization (multiple loss tensors add up)
+ LOSS :: cast(u32) (8);
  GGML_TENSOR_FLAG_LOSS :: LOSS;
- COMPUTE :: cast(u32) (16); // ...must be computed
+ COMPUTE :: cast(u32) (16);
  GGML_TENSOR_FLAG_COMPUTE :: COMPUTE;
 }
 ggml_tri_type :: enum u32 {
@@ -531,38 +516,29 @@ ggml_tri_type :: enum u32 {
  GGML_TRI_TYPE_LOWER :: LOWER;
 }
 ggml_init_params :: struct {
- mem_size: u64 #align 8; // bytes
- mem_buffer: *void; // if NULL, memory will be allocated internally
- no_alloc: bool; // don't allocate memory for the tensor data
+ mem_size: u64 #align 8;
+ mem_buffer: *void;
+ no_alloc: bool;
 }
-// n-dimensional tensor
 ggml_tensor :: struct {
  type: ggml_type #align 8;
  ggml_backend_buffer :: struct {} // Native incomplete type; pointers only.
  buffer: *ggml_backend_buffer;
- ne: [4] s64; // number of elements
-// stride in bytes: nb[0] = ggml_type_size(type) nb[1] = nb[0] * (ne[0] / ggml_blck_size(type)) +
-// padding nb[i] = nb[i-1] * ne[i-1]
+ ne: [4] s64;
  nb: [4] u64;
-// compute data
  op: ggml_op;
-// op params - allocated as int32_t for alignment
  op_params: [16] s32;
  flags: s32;
  src: [10] *ggml_tensor;
-// source tensor and offset for views
  view_src: *ggml_tensor;
  view_offs: u64;
  data: *void;
  name: [64] u8;
- extra: *void; // extra things e.g. for ggml-cuda.cu
+ extra: *void;
  padding: [8] u8;
 }
 GGML_TENSOR_SIZE: u64 : cast(u64) (336);
-// Abort callback If not NULL, called before ggml computation If it returns true, the computation is
-// aborted
 ggml_abort_callback :: #type (data: *void) -> bool #c_call;
-// GUID types
 ggml_guid :: [16] u8;
 ggml_guid_t :: *ggml_guid;
 ggml_op_pool :: enum u32 {
@@ -589,33 +565,28 @@ ggml_scale_flag :: enum u32 {
  ANTIALIAS :: cast(u32) (512);
  GGML_SCALE_FLAG_ANTIALIAS :: ANTIALIAS;
 }
-// sort rows
 ggml_sort_order :: enum u32 {
  ASC :: cast(u32) (0);
  GGML_SORT_ORDER_ASC :: ASC;
  DESC :: cast(u32) (1);
  GGML_SORT_ORDER_DESC :: DESC;
 }
-// custom operators
 ggml_custom1_op_t :: #type (dst: *ggml_tensor, a: *ggml_tensor, ith: s32, nth: s32, userdata: *void) -> void #c_call;
 ggml_custom2_op_t :: #type (dst: *ggml_tensor, a: *ggml_tensor, b: *ggml_tensor, ith: s32, nth: s32, userdata: *void) -> void #c_call;
 ggml_custom3_op_t :: #type (dst: *ggml_tensor, a: *ggml_tensor, b: *ggml_tensor, c: *ggml_tensor, ith: s32, nth: s32, userdata: *void) -> void #c_call;
 ggml_custom_op_t :: #type (dst: *ggml_tensor, ith: s32, nth: s32, userdata: *void) -> void #c_call;
-// TODO these functions were sandwiched in the old optimization interface, is there a better place
-// for them?
 ggml_log_callback :: #type (level: ggml_log_level, text: *u8, user_data: *void) -> void #c_call;
 ggml_to_float_t :: #type (x: *void, y: *float32, k: s64) -> void #c_call;
 ggml_from_float_t :: #type (x: *float32, y: *void, k: s64) -> void #c_call;
 ggml_type_traits :: struct {
  type_name: *u8 #align 8;
  blck_size: s64;
- blck_size_interleave: s64; // interleave elements in blocks
+ blck_size_interleave: s64;
  type_size: u64;
  is_quantized: bool;
  to_float: ggml_to_float_t;
  from_float_ref: ggml_from_float_t;
 }
-// scheduling priorities
 ggml_sched_priority :: enum s32 {
  LOW :: cast(s32) (-1);
  GGML_SCHED_PRIO_LOW :: LOW;
@@ -628,15 +599,13 @@ ggml_sched_priority :: enum s32 {
  REALTIME :: cast(s32) (3);
  GGML_SCHED_PRIO_REALTIME :: REALTIME;
 }
-// threadpool params Use ggml_threadpool_params_default() or ggml_threadpool_params_init() to
-// populate the defaults
 ggml_threadpool_params :: struct {
- cpumask: [512] bool #align 4; // mask of cpu cores (all-zeros means use default affinity settings)
- n_threads: s32; // number of threads
- prio: ggml_sched_priority; // thread priority
- poll: u32; // polling level (0 - no polling, 100 - aggressive polling)
- strict_cpu: bool; // strict cpu placement
- paused: bool; // start in paused state
+ cpumask: [512] bool #align 4;
+ n_threads: s32;
+ prio: ggml_sched_priority;
+ poll: u32;
+ strict_cpu: bool;
+ paused: bool;
 }
 ggml_threadpool :: struct {} // Native incomplete type; pointers only.
 ggml_threadpool_t :: *ggml_threadpool;
@@ -645,7 +614,6 @@ ggml_backend_buffer_type_t :: *ggml_backend_buffer_type;
 ggml_backend_buffer_t :: *ggml_tensor.ggml_backend_buffer;
 ggml_backend :: struct {} // Native incomplete type; pointers only.
 ggml_backend_t :: *ggml_backend;
-// Tensor allocator
 ggml_tallocr :: struct {
  buffer: ggml_backend_buffer_t #align 8;
  base: *void;
@@ -653,9 +621,6 @@ ggml_tallocr :: struct {
  offset: u64;
 }
 ggml_gallocr :: struct {} // Native incomplete type; pointers only.
-// special tensor flags for use with the graph allocator: ggml_set_input(): all input tensors are
-// allocated at the beginning of the graph in non-overlapping addresses ggml_set_output(): output
-// tensors are never freed and never overwritten
 ggml_gallocr_t :: *ggml_gallocr;
 ggml_backend_event :: struct {} // Native incomplete type; pointers only.
 ggml_backend_event_t :: *ggml_backend_event;
@@ -664,7 +629,6 @@ ggml_backend_reg :: struct {} // Native incomplete type; pointers only.
 ggml_backend_reg_t :: *ggml_backend_reg;
 ggml_backend_device :: struct {} // Native incomplete type; pointers only.
 ggml_backend_dev_t :: *ggml_backend_device;
-// Backend buffer
 ggml_backend_buffer_usage :: enum u32 {
  ANY :: cast(u32) (0);
  GGML_BACKEND_BUFFER_USAGE_ANY :: ANY;
@@ -673,7 +637,6 @@ ggml_backend_buffer_usage :: enum u32 {
  COMPUTE :: cast(u32) (2);
  GGML_BACKEND_BUFFER_USAGE_COMPUTE :: COMPUTE;
 }
-// Backend device
 ggml_backend_dev_type :: enum u32 {
  CPU :: cast(u32) (0);
  GGML_BACKEND_DEVICE_TYPE_CPU :: CPU;
@@ -686,124 +649,40 @@ ggml_backend_dev_type :: enum u32 {
  META :: cast(u32) (4);
  GGML_BACKEND_DEVICE_TYPE_META :: META;
 }
-// functionality supported by the device
 ggml_backend_dev_caps :: struct {
-// asynchronous operations
  async: bool #align 1;
-// pinned host buffer
  host_buffer: bool;
-// creating buffers from host ptr
  buffer_from_host_ptr: bool;
-// event synchronization
  events: bool;
-// mmap is supported for loading
  mmap_support: bool;
 }
-// all the device properties
 ggml_backend_dev_props :: struct {
-// device name
  name: *u8 #align 8;
-// device description
  description: *u8;
-// device free memory in bytes
  memory_free: u64;
-// device total memory in bytes
  memory_total: u64;
-// device type
  type: ggml_backend_dev_type;
-// device id for PCI devices, this should be the lower-case PCI bus id formatted as
-// "domain:bus:device.function" (e.g. "0000:c1:00.0") if the id is unknown, this should be NULL
  device_id: *u8;
-// device capabilities
  caps: ggml_backend_dev_caps;
 }
-// Context management and operations for faster communication between backends, used for tensor
-// parallelism (meta backend)
 ggml_backend_comm_init_t :: #type (backends: *ggml_backend_t, n_backends: u64) -> *void #c_call;
-// Builds the communicator for the case where each rank is a separate process, so a process owns one
-// backend of the communicator rather than all of them.
-//
-// The caller provides bootstrap_callback, which moves bytes between the ranks before the
-// communicator exists. Each rank passes size bytes in send_buf, and recv_buf receives world_size *
-// size bytes in rank order. The backend decides what to exchange and how many times to call it, and
-// every rank must make the same calls in the same order. comm_init_rank blocks until all world_size
-// ranks have joined.
 ggml_backend_comm_bootstrap_callback :: #type (user_data: *void, send_buf: *void, recv_buf: *void, size: u64) -> bool #c_call;
 ggml_backend_comm_init_rank_t :: #type (backend: ggml_backend_t, rank: s32, world_size: s32, bootstrap_callback: ggml_backend_comm_bootstrap_callback, bootstrap_callback_data: *void) -> *void #c_call;
 ggml_backend_comm_free_t :: #type (comm_ctx: *void) -> void #c_call;
 ggml_backend_comm_allreduce_tensor_t :: #type (comm_ctx: *void, tensors: **ggml_tensor) -> bool #c_call;
-// Split buffer type for tensor parallelism (old)
 ggml_backend_split_buffer_type_t :: #type (main_device: s32, tensor_split: *float32) -> ggml_backend_buffer_type_t #c_call;
-// Set the number of threads for the backend
 ggml_backend_set_n_threads_t :: #type (backend: ggml_backend_t, n_threads: s32) -> void #c_call;
-// Get additional buffer types provided by the device (returns a NULL-terminated array)
 ggml_backend_dev_get_extra_bufts_t :: #type (device: ggml_backend_dev_t) -> *ggml_backend_buffer_type_t #c_call;
-// Set the abort callback for the backend
 ggml_backend_set_abort_callback_t :: #type (backend: ggml_backend_t, abort_callback: ggml_abort_callback, abort_callback_data: *void) -> void #c_call;
-// Get a list of feature flags supported by the backend (returns a NULL-terminated array)
 ggml_backend_feature :: struct {
  name: *u8 #align 8;
  value: *u8;
 }
 ggml_backend_get_features_t :: #type (reg: ggml_backend_reg_t) -> *ggml_backend_feature #c_call;
 ggml_backend_sched :: struct {} // Native incomplete type; pointers only.
-// The backend scheduler allows for multiple backend devices to be used together Handles compute
-// buffer allocation, assignment of tensors to backends, and copying of tensors between backends The
-// backends are selected based on:
-// - the backend that supports the operation
-// - the location of the pre-allocated tensors (e.g. the weights)
-//
-//      Example usage:
-//
-// operations that use tensors allocated in a buffer with USAGE_WEIGHTS will be assigned preferably
-// to run on the same backend as the buffer
-//        ggml_backend_buffer_set_usage(buf_weights, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
-//
-//        sched = ggml_backend_sched_new({backend_gpu, backend_gpu2, backend_cpu}, NULL, num_backends, GGML_DEFAULT_GRAPH_SIZE, false, true);
-//
-// initialize buffers from a max size graph (optional)
-//        reserve_graph = build_graph(sched, max_batch_size);
-//
-// manually assign nodes to a backend (optional, should not be needed in most cases)
-//        struct ggml_tensor * node = ggml_mul_mat(ctx, ...);
-//        ggml_backend_sched_set_tensor_backend(sched, node, backend_gpu);
-//
-//        ggml_backend_sched_reserve(sched, reserve_graph);
-//
-// compute
-//        graph = build_graph(sched); // the graph and its tensors are single-use in terms of allocation, multi-use in terms of computation
-//        for (int i = 0; i < 10; ++i) {
-//            ggml_backend_sched_graph_compute(sched, graph); // on the first iteration the graph is allocated automatically
-//        }
-//
-// if there are graph inputs:
-//        graph = build_graph(sched); // get a new graph that is not allocated (the metadata for the old graph is freed once ggml_free is called)
-//        ggml_backend_sched_reset(sched); // clear the allocation of the previous graph
-//        ggml_backend_sched_alloc_graph(sched, graph); // explicitly allocate the new graph but do not execute it
-//        ggml_backend_tensor_set(input_tensor, ...); // copy data to the newly allocated graph tensors
-//        ggml_backend_sched_graph_compute(sched, graph); // execute the graph
-//
-// as an alternative to the above it is also possible to assign the inputs to a dedicated context
-// and allocate them statically via ggml_backend_alloc_ctx_tensors }
 ggml_backend_sched_t :: *ggml_backend_sched;
-// Evaluation callback for each node in the graph (set with ggml_backend_sched_set_eval_callback)
-// when ask == true, the scheduler wants to know if the user wants to observe this node this allows
-// the scheduler to batch nodes together in order to evaluate them in a single call
-//
-// when ask == false, the scheduler is passing the node tensor to the user for observation if the
-// user returns false, the scheduler will cancel the graph compute
 ggml_backend_sched_eval_callback :: #type (t: *ggml_tensor, ask: bool, user_data: *void) -> bool #c_call;
-// Callback while copying input weights of a split if the user returns false the scheduler simply
-// copies the entire weight the callback is called only for input weights in host buffers the
-// callback is called after all non-weight inputs of the split have been copied `src` is the tensor
-// in the previous split `dst` is the copy of `src` in the split `graph` is the compute graph of the
-// split
 ggml_backend_sched_copy_callback :: #type (backend: ggml_backend_t, src: *ggml_tensor, dst: *ggml_tensor, graph: *ggml_cgraph, user_data: *void) -> bool #c_call;
-// Callback when the buffers reserved for a graph are not sufficient and have to be reserved again
-// it happens on the graph allocation path and costs a synchronization of the backends `sched` is
-// the scheduler `graph` is the compute graph being allocated `backend_ids_changed` is true if the
-// backend assignment of the graph nodes changed since the last allocation `graph_size_changed` is
-// true if the graph size changed since the last allocation
 ggml_backend_sched_realloc_callback :: #type (sched: ggml_backend_sched_t, graph: *ggml_cgraph, backend_ids_changed: bool, graph_size_changed: bool, user_data: *void) -> void #c_call;
 ggml_backend_meta_split_axis :: enum u32 {
  _0 :: cast(u32) (0);
@@ -814,9 +693,9 @@ ggml_backend_meta_split_axis :: enum u32 {
  GGML_BACKEND_SPLIT_AXIS_2 :: _2;
  _3 :: cast(u32) (3);
  GGML_BACKEND_SPLIT_AXIS_3 :: _3;
- MIRRORED :: cast(u32) (10); // all values on all backends
+ MIRRORED :: cast(u32) (10);
  GGML_BACKEND_SPLIT_AXIS_MIRRORED :: MIRRORED;
- PARTIAL :: cast(u32) (11); // each backend has a partial sum
+ PARTIAL :: cast(u32) (11);
  GGML_BACKEND_SPLIT_AXIS_PARTIAL :: PARTIAL;
  NONE :: cast(u32) (98);
  GGML_BACKEND_SPLIT_AXIS_NONE :: NONE;
@@ -825,28 +704,11 @@ ggml_backend_meta_split_axis :: enum u32 {
 }
 ggml_backend_meta_split_state :: struct {
  axis: ggml_backend_meta_split_axis #align 8;
-// for tensors with axis >= 0 && axis < GGML_MAX_DIMS:
-// - each device has a slice of the tensor along the split axis
-// - most tensors have n_segments == 1 and a contiguous slice of the tensor data
-// - some tensors have an inhomogenenous data layout along the split axis,
-//     those tensors are divided into segments which are each individually split across devices
-//     (this usually happens when multiple tensors are fused into a single one)
-// - ne has one entry per segment and device and that segment repeats nr times,
-//     in total when accounting for repetitions the segments add up to ggml_tensor::ne for that axis,
-//     the outer/inner loops are over segments/devices like [seg0_dev0_r0, seg0_dev1_r0, seg0_dev0_r1, seg0_dev1_r1, seg1_dev0_r0, seg1_dev1_r0],
-// - for example, a transformer may have a fused QKV matrix rather than 3 matrices, those would be
-//   3 separate segments
-//     that each need to be split individually across devices so that each device gets a slice of Q, K, and V,
-//     the Q matrix can be larger than the K and V matrices so this can either be expressed as 3 segments or as 2 segments
-//     where the segment for K/V repeats twice
  ne: [256] s64;
  nr: [16] u32;
  n_segments: u32;
 }
-// function to assign split states for statically allocated tensors, compute tensor split states
-// will be assigned to be compatible:
 ggml_backend_meta_get_split_state_t :: #type (tensor: *ggml_tensor, userdata: *void) -> ggml_backend_meta_split_state #c_call;
-// Utils
 ggml_backend_graph_copy :: struct {
  buffer: ggml_backend_buffer_t #align 8;
  ctx_allocated: *ggml_context;
@@ -854,20 +716,15 @@ ggml_backend_graph_copy :: struct {
  graph: *ggml_cgraph;
 }
 ggml_backend_eval_callback :: #type (node_index: s32, t1: *ggml_tensor, t2: *ggml_tensor, user_data: *void) -> bool #c_call;
-// the compute plan that needs to be prepared for ggml_graph_compute() since
-// https://github.com/ggml-org/ggml/issues/287
 ggml_cplan :: struct {
- work_size: u64 #align 8; // size of work buffer, calculated by `ggml_graph_plan()`
- work_data: *u8; // work buffer, to be allocated by caller before calling to `ggml_graph_compute()`
+ work_size: u64 #align 8;
+ work_data: *u8;
  n_threads: s32;
  threadpool: *ggml_threadpool;
-// abort ggml_graph_compute when true
  abort_callback: ggml_abort_callback;
  abort_callback_data: *void;
-// use only reference implementations
  use_ref: bool;
 }
-// numa strategies
 ggml_numa_strategy :: enum u32 {
  DISABLED :: cast(u32) (0);
  GGML_NUMA_STRATEGY_DISABLED :: DISABLED;
@@ -882,127 +739,77 @@ ggml_numa_strategy :: enum u32 {
  COUNT :: cast(u32) (5);
  GGML_NUMA_STRATEGY_COUNT :: COUNT;
 }
-// Internal types and functions exposed for tests and benchmarks
 ggml_vec_dot_t :: #type (n: s32, s: *float32, bs: u64, x: *void, bx: u64, y: *void, by: u64, nrc: s32) -> void #c_call;
 ggml_type_traits_cpu :: struct {
  from_float: ggml_from_float_t #align 8;
  vec_dot: ggml_vec_dot_t;
  vec_dot_type: ggml_type;
- nrows: s64; // number of rows to process simultaneously
+ nrows: s64;
 }
-// C interface
-//
-// The following interface is thread-safe as long as the sample whisper_context is not used by
-// multiple threads concurrently.
-//
-// Basic usage:
-//
-//     #include "whisper.h"
-//
-//     ...
-//
-//     whisper_context_params cparams = whisper_context_default_params();
-//
-//     struct whisper_context * ctx = whisper_init_from_file_with_params("/path/to/ggml-base.en.bin", cparams);
-//
-//     if (whisper_full(ctx, wparams, pcmf32.data(), pcmf32.size()) != 0) {
-//         fprintf(stderr, "failed to process audio\n");
-//         return 7;
-//     }
-//
-//     const int n_segments = whisper_full_n_segments(ctx);
-//     for (int i = 0; i < n_segments; ++i) {
-//         const char * text = whisper_full_get_segment_text(ctx, i);
-//         printf("%s", text);
-//     }
-//
-//     whisper_free(ctx);
-//
-//     ...
-//
-// This is a demonstration of the most straightforward usage of the library. "pcmf32" contains the
-// RAW audio data in 32-bit floating point format.
-//
-// The interface also allows for more fine-grained control over the computation, but it requires a
-// deeper understanding of how the model works.
 whisper_context :: struct {} // Native incomplete type; pointers only.
 whisper_state :: struct {} // Native incomplete type; pointers only.
-// Parameters for the whisper_full() function If you change the order or add new parameters, make
-// sure to update the default values in whisper.cpp: whisper_full_default_params()
 whisper_full_params :: struct {
  strategy: whisper_sampling_strategy #align 8;
  n_threads: s32;
- n_max_text_ctx: s32; // max tokens to use from past text as prompt for the decoder
- offset_ms: s32; // start offset in ms
- duration_ms: s32; // audio duration to process in ms
+ n_max_text_ctx: s32;
+ offset_ms: s32;
+ duration_ms: s32;
  translate: bool;
- no_context: bool; // do not use past transcription (if any) as initial prompt for the decoder
- no_timestamps: bool; // do not generate timestamps
- single_segment: bool; // force single segment output (useful for streaming)
- print_special: bool; // print special tokens (e.g. <SOT>, <EOT>, <BEG>, etc.)
- print_progress: bool; // print progress information
- print_realtime: bool; // print results from within whisper.cpp (avoid it, use callback instead)
- print_timestamps: bool; // print timestamps for each text segment when printing realtime
- token_timestamps: bool; // enable token-level timestamps
- thold_pt: float32; // timestamp token probability threshold (~0.01)
- thold_ptsum: float32; // timestamp token sum probability threshold (~0.01)
- max_len: s32; // max segment length in characters
- split_on_word: bool; // split on word rather than on token (when used with max_len)
- max_tokens: s32; // max tokens per segment (0 = no limit)
- debug_mode: bool; // enable debug_mode provides extra info (eg. Dump log_mel)
- audio_ctx: s32; // overwrite the audio context size (0 = use default)
- tdrz_enable: bool; // enable tinydiarize speaker turn detection
-// A regular expression that matches tokens to suppress
+ no_context: bool;
+ no_timestamps: bool;
+ single_segment: bool;
+ print_special: bool;
+ print_progress: bool;
+ print_realtime: bool;
+ print_timestamps: bool;
+ token_timestamps: bool;
+ thold_pt: float32;
+ thold_ptsum: float32;
+ max_len: s32;
+ split_on_word: bool;
+ max_tokens: s32;
+ debug_mode: bool;
+ audio_ctx: s32;
+ tdrz_enable: bool;
  suppress_regex: *u8;
-// tokens to provide to the whisper decoder as initial prompt these are prepended to any existing
-// text context from a previous call use whisper_tokenize() to convert text to tokens maximum of
-// whisper_n_text_ctx()/2 tokens are used (typically 224)
  initial_prompt: *u8;
- carry_initial_prompt: bool; // if true, always prepend initial_prompt to every decode window (may reduce conditioning on previous text)
+ carry_initial_prompt: bool;
  prompt_tokens: *whisper_token;
  prompt_n_tokens: s32;
-// for auto-detection, set to nullptr, "" or "auto"
  language: *u8;
  detect_language: bool;
- suppress_blank: bool; // ref: https://github.com/openai/whisper/blob/f82bc59f5ea234d4b97fb2860842ed38519f7e65/whisper/decoding.py#L89
- suppress_nst: bool; // non-speech tokens, ref: https://github.com/openai/whisper/blob/7858aa9c08d98f75575035ecd6481f462d66ca27/whisper/tokenizer.py#L224-L253
- temperature: float32; // initial decoding temperature, ref: https://ai.stackexchange.com/a/32478
- max_initial_ts: float32; // ref: https://github.com/openai/whisper/blob/f82bc59f5ea234d4b97fb2860842ed38519f7e65/whisper/decoding.py#L97
- length_penalty: float32; // ref: https://github.com/openai/whisper/blob/f82bc59f5ea234d4b97fb2860842ed38519f7e65/whisper/transcribe.py#L267
-// fallback parameters ref:
-// https://github.com/openai/whisper/blob/f82bc59f5ea234d4b97fb2860842ed38519f7e65/whisper/transcribe.py#L274-L278
+ suppress_blank: bool;
+ suppress_nst: bool;
+ temperature: float32;
+ max_initial_ts: float32;
+ length_penalty: float32;
  temperature_inc: float32;
- entropy_thold: float32; // similar to OpenAI's "compression_ratio_threshold"
+ entropy_thold: float32;
  logprob_thold: float32;
  no_speech_thold: float32;
  greedy: struct {
-  best_of: s32 #align 4; // ref: https://github.com/openai/whisper/blob/f82bc59f5ea234d4b97fb2860842ed38519f7e65/whisper/transcribe.py#L264
+  best_of: s32 #align 4;
  };
  beam_search: struct {
-  beam_size: s32 #align 4; // ref: https://github.com/openai/whisper/blob/f82bc59f5ea234d4b97fb2860842ed38519f7e65/whisper/transcribe.py#L265
-  patience: float32; // TODO: not implemented, ref: https://arxiv.org/pdf/2204.05424.pdf
+  beam_size: s32 #align 4;
+  patience: float32;
  };
-// called for every newly generated text segment
  new_segment_callback: whisper_new_segment_callback;
  new_segment_callback_user_data: *void;
-// called on each progress update
  progress_callback: whisper_progress_callback;
  progress_callback_user_data: *void;
-// called each time before the encoder starts
  encoder_begin_callback: whisper_encoder_begin_callback;
  encoder_begin_callback_user_data: *void;
-// called each time before ggml computation starts
  abort_callback: ggml_abort_callback;
  abort_callback_user_data: *void;
-// called by each decoder to filter obtained logits
  logits_filter_callback: whisper_logits_filter_callback;
  logits_filter_callback_user_data: *void;
  grammar_rules: **whisper_grammar_element;
  n_grammar_rules: u64;
  i_start_rule: u64;
  grammar_penalty: float32;
- vad: bool; // Enable VAD
- vad_model_path: *u8; // Path to VAD model
+ vad: bool;
+ vad_model_path: *u8;
  vad_params: whisper_vad_params;
 }
 whisper_pos :: s32;
@@ -1011,7 +818,7 @@ whisper_seq_id :: s32;
 whisper_alignment_heads_preset :: enum u32 {
  NONE :: cast(u32) (0);
  WHISPER_AHEADS_NONE :: NONE;
- N_TOP_MOST :: cast(u32) (1); // All heads from the N-top-most text-layers
+ N_TOP_MOST :: cast(u32) (1);
  WHISPER_AHEADS_N_TOP_MOST :: N_TOP_MOST;
  CUSTOM :: cast(u32) (2);
  WHISPER_AHEADS_CUSTOM :: CUSTOM;
@@ -1051,27 +858,24 @@ whisper_aheads :: struct {
 whisper_context_params :: struct {
  use_gpu: bool #align 8;
  flash_attn: bool;
- gpu_device: s32; // CUDA device
-// [EXPERIMENTAL] Token-level timestamps with DTW
+ gpu_device: s32;
  dtw_token_timestamps: bool;
  dtw_aheads_preset: whisper_alignment_heads_preset;
  dtw_n_top: s32;
  dtw_aheads: whisper_aheads;
- dtw_mem_size: u64; // TODO: remove
+ dtw_mem_size: u64;
 }
 whisper_token_data :: struct {
- id: whisper_token #align 8; // token id
- tid: whisper_token; // forced timestamp token id
- p: float32; // probability of the token
- plog: float32; // log probability of the token
- pt: float32; // probability of the timestamp token
- ptsum: float32; // sum of probabilities of all timestamp tokens
- t0: s64; // start time of the token
- t1: s64; // end time of the token
-// [EXPERIMENTAL] Token-level timestamps with DTW do not use if you haven't computed token-level
-// timestamps with dtw Roughly corresponds to the moment in audio in which the token was output
+ id: whisper_token #align 8;
+ tid: whisper_token;
+ p: float32;
+ plog: float32;
+ pt: float32;
+ ptsum: float32;
+ t0: s64;
+ t1: s64;
  t_dtw: s64;
- vlen: float32; // voice length of the token
+ vlen: float32;
 }
 whisper_model_loader :: struct {
  _context: *void #align 8;
@@ -1079,7 +883,6 @@ whisper_model_loader :: struct {
  eof: (ctx: *void) -> bool #c_call;
  close: (ctx: *void) -> void #c_call;
 }
-// grammar element type
 whisper_gretype :: enum u32 {
  END :: cast(u32) (0);
  WHISPER_GRETYPE_END :: END;
@@ -1098,25 +901,20 @@ whisper_gretype :: enum u32 {
 }
 whisper_grammar_element :: struct {
  type: whisper_gretype #align 4;
- value: u32; // Unicode code point or rule ID
+ value: u32;
 }
 whisper_vad_params :: struct {
- threshold: float32 #align 4; // Probability threshold to consider as speech.
- min_speech_duration_ms: s32; // Min duration for a valid speech segment.
- min_silence_duration_ms: s32; // Min silence duration to consider speech as ended.
- max_speech_duration_s: float32; // Max duration of a speech segment before forcing a new segment.
- speech_pad_ms: s32; // Padding added before and after speech segments.
- samples_overlap: float32; // Overlap in seconds when copying audio samples from speech segment.
+ threshold: float32 #align 4;
+ min_speech_duration_ms: s32;
+ min_silence_duration_ms: s32;
+ max_speech_duration_s: float32;
+ speech_pad_ms: s32;
+ samples_overlap: float32;
 }
 whisper_version :: () -> *u8 #c_call #foreign whisper_lib;
-// Various functions for loading a ggml whisper model. Allocate (almost) all memory needed for the
-// model. Return NULL on failure
 whisper_init_from_file_with_params :: (path_model: *u8, params: whisper_context_params) -> *whisper_context #c_call #foreign whisper_lib;
 whisper_init_from_buffer_with_params :: (buffer: *void, buffer_size: u64, params: whisper_context_params) -> *whisper_context #c_call #foreign whisper_lib;
 whisper_init_with_params :: (loader: *whisper_model_loader, params: whisper_context_params) -> *whisper_context #c_call #foreign whisper_lib;
-// These are the same as the above, but the internal state of the context is not allocated
-// automatically It is the responsibility of the caller to allocate the state using
-// whisper_init_state() (#523)
 whisper_init_from_file_with_params_no_state :: (path_model: *u8, params: whisper_context_params) -> *whisper_context #c_call #foreign whisper_lib;
 whisper_init_from_buffer_with_params_no_state :: (buffer: *void, buffer_size: u64, params: whisper_context_params) -> *whisper_context #c_call #foreign whisper_lib;
 whisper_init_with_params_no_state :: (loader: *whisper_model_loader, params: whisper_context_params) -> *whisper_context #c_call #foreign whisper_lib;
@@ -1127,69 +925,26 @@ whisper_init_from_file_no_state :: (path_model: *u8) -> *whisper_context #c_call
 whisper_init_from_buffer_no_state :: (buffer: *void, buffer_size: u64) -> *whisper_context #c_call #foreign whisper_lib;
 whisper_init_no_state :: (loader: *whisper_model_loader) -> *whisper_context #c_call #foreign whisper_lib;
 whisper_init_state :: (ctx: *whisper_context) -> *whisper_state #c_call #foreign whisper_lib;
-// Given a context, enable use of OpenVINO for encode inference. model_path: Optional path to
-// OpenVINO encoder IR model. If set to nullptr,
-//                      the path will be generated from the ggml model path that was passed
-//                      in to whisper_init_from_file. For example, if 'path_model' was
-//                      "/path/to/ggml-base.en.bin", then OpenVINO IR model path will be
-//                      assumed to be "/path/to/ggml-base.en-encoder-openvino.xml".
-// device: OpenVINO device to run inference on ("CPU", "GPU", etc.) cache_dir: Optional cache
-// directory that can speed up init time, especially for
-//                     GPU, by caching compiled 'blobs' there.
-//                     Set to nullptr if not used.
-// Returns 0 on success. If OpenVINO is not enabled in build, this simply returns 1.
 whisper_ctx_init_openvino_encoder_with_state :: (ctx: *whisper_context, state: *whisper_state, model_path: *u8, device: *u8, cache_dir: *u8) -> s32 #c_call #foreign whisper_lib;
 whisper_ctx_init_openvino_encoder :: (ctx: *whisper_context, model_path: *u8, device: *u8, cache_dir: *u8) -> s32 #c_call #foreign whisper_lib;
-// Frees all allocated memory
 whisper_free :: (ctx: *whisper_context) -> void #c_call #foreign whisper_lib;
 whisper_free_state :: (state: *whisper_state) -> void #c_call #foreign whisper_lib;
 whisper_free_params :: (params: *whisper_full_params) -> void #c_call #foreign whisper_lib;
 whisper_free_context_params :: (params: *whisper_context_params) -> void #c_call #foreign whisper_lib;
-// Convert RAW PCM audio to log mel spectrogram. The resulting spectrogram is stored inside the
-// default state of the provided whisper context. Returns 0 on success
 whisper_pcm_to_mel :: (ctx: *whisper_context, samples: *float32, n_samples: s32, n_threads: s32) -> s32 #c_call #foreign whisper_lib;
 whisper_pcm_to_mel_with_state :: (ctx: *whisper_context, state: *whisper_state, samples: *float32, n_samples: s32, n_threads: s32) -> s32 #c_call #foreign whisper_lib;
-// This can be used to set a custom log mel spectrogram inside the default state of the provided
-// whisper context. Use this instead of whisper_pcm_to_mel() if you want to provide your own log mel
-// spectrogram. n_mel must be 80 Returns 0 on success
 whisper_set_mel :: (ctx: *whisper_context, data: *float32, n_len: s32, n_mel: s32) -> s32 #c_call #foreign whisper_lib;
 whisper_set_mel_with_state :: (ctx: *whisper_context, state: *whisper_state, data: *float32, n_len: s32, n_mel: s32) -> s32 #c_call #foreign whisper_lib;
-// Run the Whisper encoder on the log mel spectrogram stored inside the default state in the
-// provided whisper context. Make sure to call whisper_pcm_to_mel() or whisper_set_mel() first.
-// offset can be used to specify the offset of the first frame in the spectrogram. Returns 0 on
-// success
 whisper_encode :: (ctx: *whisper_context, offset: s32, n_threads: s32) -> s32 #c_call #foreign whisper_lib;
 whisper_encode_with_state :: (ctx: *whisper_context, state: *whisper_state, offset: s32, n_threads: s32) -> s32 #c_call #foreign whisper_lib;
-// Run the Whisper decoder to obtain the logits and probabilities for the next token. Make sure to
-// call whisper_encode() first. tokens + n_tokens is the provided context for the decoder. n_past is
-// the number of tokens to use from previous decoder calls. Returns 0 on success TODO: add support
-// for multiple decoders
 whisper_decode :: (ctx: *whisper_context, tokens: *whisper_token, n_tokens: s32, n_past: s32, n_threads: s32) -> s32 #c_call #foreign whisper_lib;
 whisper_decode_with_state :: (ctx: *whisper_context, state: *whisper_state, tokens: *whisper_token, n_tokens: s32, n_past: s32, n_threads: s32) -> s32 #c_call #foreign whisper_lib;
-// Convert the provided text into tokens. The tokens pointer must be large enough to hold the
-// resulting tokens. Returns the number of tokens on success, no more than n_max_tokens Returns a
-// negative number on failure - the number of tokens that would have been returned TODO: not sure if
-// correct
 whisper_tokenize :: (ctx: *whisper_context, text: *u8, tokens: *whisper_token, n_max_tokens: s32) -> s32 #c_call #foreign whisper_lib;
-// Return the number of tokens in the provided text Equivalent to: -whisper_tokenize(ctx, text,
-// NULL, 0)
 whisper_token_count :: (ctx: *whisper_context, text: *u8) -> s32 #c_call #foreign whisper_lib;
-// Largest language id (i.e. number of available languages - 1)
 whisper_lang_max_id :: () -> s32 #c_call #foreign whisper_lib;
-// Return the id of the specified language, returns -1 if not found Examples: "de" -> 2 "german" ->
-// 2
 whisper_lang_id :: (lang: *u8) -> s32 #c_call #foreign whisper_lib;
-// Return the short string of the specified language id (e.g. 2 -> "de"), returns nullptr if not
-// found
 whisper_lang_str :: (id: s32) -> *u8 #c_call #foreign whisper_lib;
-// Return the short string of the specified language name (e.g. 2 -> "german"), returns nullptr if
-// not found
 whisper_lang_str_full :: (id: s32) -> *u8 #c_call #foreign whisper_lib;
-// Use mel data at offset_ms to try and auto-detect the spoken language Make sure to call
-// whisper_pcm_to_mel() or whisper_set_mel() first Returns the top language id or negative on
-// failure If not null, fills the lang_probs array with the probabilities of all languages The array
-// must be whisper_lang_max_id() + 1 in size ref:
-// https://github.com/openai/whisper/blob/main/whisper/decoding.py#L18-L69
 whisper_lang_auto_detect :: (ctx: *whisper_context, offset_ms: s32, n_threads: s32, lang_probs: *float32) -> s32 #c_call #foreign whisper_lib;
 whisper_lang_auto_detect_with_state :: (ctx: *whisper_context, state: *whisper_state, offset_ms: s32, n_threads: s32, lang_probs: *float32) -> s32 #c_call #foreign whisper_lib;
 whisper_n_len :: (ctx: *whisper_context) -> s32 #c_call #foreign whisper_lib;
@@ -1210,14 +965,10 @@ whisper_model_n_text_layer :: (ctx: *whisper_context) -> s32 #c_call #foreign wh
 whisper_model_n_mels :: (ctx: *whisper_context) -> s32 #c_call #foreign whisper_lib;
 whisper_model_ftype :: (ctx: *whisper_context) -> s32 #c_call #foreign whisper_lib;
 whisper_model_type :: (ctx: *whisper_context) -> s32 #c_call #foreign whisper_lib;
-// Token logits obtained from the last call to whisper_decode() The logits for the last token are
-// stored in the last row Rows: n_tokens Cols: n_vocab
 whisper_get_logits :: (ctx: *whisper_context) -> *float32 #c_call #foreign whisper_lib;
 whisper_get_logits_from_state :: (state: *whisper_state) -> *float32 #c_call #foreign whisper_lib;
-// Token Id -> String. Uses the vocabulary in the provided context
 whisper_token_to_str :: (ctx: *whisper_context, token: whisper_token) -> *u8 #c_call #foreign whisper_lib;
 whisper_model_type_readable :: (ctx: *whisper_context) -> *u8 #c_call #foreign whisper_lib;
-// Special tokens
 whisper_token_eot :: (ctx: *whisper_context) -> whisper_token #c_call #foreign whisper_lib;
 whisper_token_sot :: (ctx: *whisper_context) -> whisper_token #c_call #foreign whisper_lib;
 whisper_token_solm :: (ctx: *whisper_context) -> whisper_token #c_call #foreign whisper_lib;
@@ -1226,10 +977,8 @@ whisper_token_nosp :: (ctx: *whisper_context) -> whisper_token #c_call #foreign 
 whisper_token_not :: (ctx: *whisper_context) -> whisper_token #c_call #foreign whisper_lib;
 whisper_token_beg :: (ctx: *whisper_context) -> whisper_token #c_call #foreign whisper_lib;
 whisper_token_lang :: (ctx: *whisper_context, lang_id: s32) -> whisper_token #c_call #foreign whisper_lib;
-// Task tokens
 whisper_token_translate :: (ctx: *whisper_context) -> whisper_token #c_call #foreign whisper_lib;
 whisper_token_transcribe :: (ctx: *whisper_context) -> whisper_token #c_call #foreign whisper_lib;
-// Performance information from the default state.
 whisper_timings :: struct {
  sample_ms: float32 #align 4;
  encode_ms: float32;
@@ -1240,107 +989,68 @@ whisper_timings :: struct {
 whisper_get_timings :: (ctx: *whisper_context) -> *whisper_timings #c_call #foreign whisper_lib;
 whisper_print_timings :: (ctx: *whisper_context) -> void #c_call #foreign whisper_lib;
 whisper_reset_timings :: (ctx: *whisper_context) -> void #c_call #foreign whisper_lib;
-// Print system information
 whisper_print_system_info :: () -> *u8 #c_call #foreign whisper_lib;
-// Available sampling strategies
 whisper_sampling_strategy :: enum u32 {
- GREEDY :: cast(u32) (0); // similar to OpenAI's GreedyDecoder
+ GREEDY :: cast(u32) (0);
  WHISPER_SAMPLING_GREEDY :: GREEDY;
- BEAM_SEARCH :: cast(u32) (1); // similar to OpenAI's BeamSearchDecoder
+ BEAM_SEARCH :: cast(u32) (1);
  WHISPER_SAMPLING_BEAM_SEARCH :: BEAM_SEARCH;
 }
-// Text segment callback Called on every newly generated text segment Use the whisper_full_...()
-// functions to obtain the text segments
 whisper_new_segment_callback :: #type (ctx: *whisper_context, state: *whisper_state, n_new: s32, user_data: *void) -> void #c_call;
-// Progress callback
 whisper_progress_callback :: #type (ctx: *whisper_context, state: *whisper_state, progress: s32, user_data: *void) -> void #c_call;
-// Encoder begin callback If not NULL, called before the encoder starts If it returns false, the
-// computation is aborted
 whisper_encoder_begin_callback :: #type (ctx: *whisper_context, state: *whisper_state, user_data: *void) -> bool #c_call;
-// Logits filter callback Can be used to modify the logits before sampling If not NULL, called after
-// applying temperature to logits
 whisper_logits_filter_callback :: #type (ctx: *whisper_context, state: *whisper_state, tokens: *whisper_token_data, n_tokens: s32, logits: *float32, user_data: *void) -> void #c_call;
-// NOTE: this function allocates memory, and it is the responsibility of the caller to free the
-// pointer - see whisper_free_context_params & whisper_free_params()
 whisper_context_default_params_by_ref :: () -> *whisper_context_params #c_call #foreign whisper_lib;
 whisper_context_default_params :: () -> whisper_context_params #c_call #foreign whisper_lib;
 whisper_full_default_params_by_ref :: (strategy: whisper_sampling_strategy) -> *whisper_full_params #c_call #foreign whisper_lib;
 whisper_full_default_params :: (strategy: whisper_sampling_strategy) -> whisper_full_params #c_call #foreign whisper_lib;
-// Run the entire model: PCM -> log mel spectrogram -> encoder -> decoder -> text Not thread safe
-// for same context Uses the specified decoding strategy to obtain the text.
 whisper_full :: (ctx: *whisper_context, params: whisper_full_params, samples: *float32, n_samples: s32) -> s32 #c_call #foreign whisper_lib;
 whisper_full_with_state :: (ctx: *whisper_context, state: *whisper_state, params: whisper_full_params, samples: *float32, n_samples: s32) -> s32 #c_call #foreign whisper_lib;
-// Split the input audio in chunks and process each chunk separately using whisper_full_with_state()
-// Result is stored in the default state of the context Not thread safe if executed in parallel on
-// the same context. It seems this approach can offer some speedup in some cases. However, the
-// transcription accuracy can be worse at the beginning and end of each chunk.
 whisper_full_parallel :: (ctx: *whisper_context, params: whisper_full_params, samples: *float32, n_samples: s32, n_processors: s32) -> s32 #c_call #foreign whisper_lib;
-// Number of generated text segments A segment can be a few words, a sentence, or even a paragraph.
 whisper_full_n_segments :: (ctx: *whisper_context) -> s32 #c_call #foreign whisper_lib;
 whisper_full_n_segments_from_state :: (state: *whisper_state) -> s32 #c_call #foreign whisper_lib;
-// Language id associated with the context's default state
 whisper_full_lang_id :: (ctx: *whisper_context) -> s32 #c_call #foreign whisper_lib;
-// Language id associated with the provided state
 whisper_full_lang_id_from_state :: (state: *whisper_state) -> s32 #c_call #foreign whisper_lib;
-// Get the start and end time of the specified segment
 whisper_full_get_segment_t0 :: (ctx: *whisper_context, i_segment: s32) -> s64 #c_call #foreign whisper_lib;
 whisper_full_get_segment_t0_from_state :: (state: *whisper_state, i_segment: s32) -> s64 #c_call #foreign whisper_lib;
 whisper_full_get_segment_t1 :: (ctx: *whisper_context, i_segment: s32) -> s64 #c_call #foreign whisper_lib;
 whisper_full_get_segment_t1_from_state :: (state: *whisper_state, i_segment: s32) -> s64 #c_call #foreign whisper_lib;
-// Get whether the next segment is predicted as a speaker turn
 whisper_full_get_segment_speaker_turn_next :: (ctx: *whisper_context, i_segment: s32) -> bool #c_call #foreign whisper_lib;
 whisper_full_get_segment_speaker_turn_next_from_state :: (state: *whisper_state, i_segment: s32) -> bool #c_call #foreign whisper_lib;
-// Get the text of the specified segment
 whisper_full_get_segment_text :: (ctx: *whisper_context, i_segment: s32) -> *u8 #c_call #foreign whisper_lib;
 whisper_full_get_segment_text_from_state :: (state: *whisper_state, i_segment: s32) -> *u8 #c_call #foreign whisper_lib;
-// Get number of tokens in the specified segment
 whisper_full_n_tokens :: (ctx: *whisper_context, i_segment: s32) -> s32 #c_call #foreign whisper_lib;
 whisper_full_n_tokens_from_state :: (state: *whisper_state, i_segment: s32) -> s32 #c_call #foreign whisper_lib;
-// Get the token text of the specified token in the specified segment
 whisper_full_get_token_text :: (ctx: *whisper_context, i_segment: s32, i_token: s32) -> *u8 #c_call #foreign whisper_lib;
 whisper_full_get_token_text_from_state :: (ctx: *whisper_context, state: *whisper_state, i_segment: s32, i_token: s32) -> *u8 #c_call #foreign whisper_lib;
 whisper_full_get_token_id :: (ctx: *whisper_context, i_segment: s32, i_token: s32) -> whisper_token #c_call #foreign whisper_lib;
 whisper_full_get_token_id_from_state :: (state: *whisper_state, i_segment: s32, i_token: s32) -> whisper_token #c_call #foreign whisper_lib;
-// Get token data for the specified token in the specified segment This contains probabilities,
-// timestamps, etc.
 whisper_full_get_token_data :: (ctx: *whisper_context, i_segment: s32, i_token: s32) -> whisper_token_data #c_call #foreign whisper_lib;
 whisper_full_get_token_data_from_state :: (state: *whisper_state, i_segment: s32, i_token: s32) -> whisper_token_data #c_call #foreign whisper_lib;
-// Get the start/end time of the specified token, in centiseconds. When VAD is enabled these are
-// mapped back to the original audio timeline (a token landing in a removed inter-segment silence
-// snaps to the nearest speech boundary), unlike whisper_full_get_token_data().t0/t1 which stay in
-// VAD-processed time. Without VAD the raw token times are returned unchanged.
 whisper_full_get_token_t0 :: (ctx: *whisper_context, i_segment: s32, i_token: s32) -> s64 #c_call #foreign whisper_lib;
 whisper_full_get_token_t0_from_state :: (state: *whisper_state, i_segment: s32, i_token: s32) -> s64 #c_call #foreign whisper_lib;
 whisper_full_get_token_t1 :: (ctx: *whisper_context, i_segment: s32, i_token: s32) -> s64 #c_call #foreign whisper_lib;
 whisper_full_get_token_t1_from_state :: (state: *whisper_state, i_segment: s32, i_token: s32) -> s64 #c_call #foreign whisper_lib;
-// Get the probability of the specified token in the specified segment
 whisper_full_get_token_p :: (ctx: *whisper_context, i_segment: s32, i_token: s32) -> float32 #c_call #foreign whisper_lib;
 whisper_full_get_token_p_from_state :: (state: *whisper_state, i_segment: s32, i_token: s32) -> float32 #c_call #foreign whisper_lib;
-// Access the speech segments detected by the internal VAD (only when params.vad = true). Times are
-// on the original audio timeline, in centiseconds. The count is 0 when VAD was not used, so callers
-// can reuse whisper's own speech boundaries instead of running a separate VAD pass.
 whisper_full_n_vad_segments :: (ctx: *whisper_context) -> s32 #c_call #foreign whisper_lib;
 whisper_full_n_vad_segments_from_state :: (state: *whisper_state) -> s32 #c_call #foreign whisper_lib;
 whisper_full_get_vad_segment_t0 :: (ctx: *whisper_context, i: s32) -> s64 #c_call #foreign whisper_lib;
 whisper_full_get_vad_segment_t0_from_state :: (state: *whisper_state, i: s32) -> s64 #c_call #foreign whisper_lib;
 whisper_full_get_vad_segment_t1 :: (ctx: *whisper_context, i: s32) -> s64 #c_call #foreign whisper_lib;
 whisper_full_get_vad_segment_t1_from_state :: (state: *whisper_state, i: s32) -> s64 #c_call #foreign whisper_lib;
-// Voice Activity Detection (VAD)
 whisper_vad_context :: struct {} // Native incomplete type; pointers only.
 whisper_vad_default_params :: () -> whisper_vad_params #c_call #foreign whisper_lib;
 whisper_vad_context_params :: struct {
- n_threads: s32 #align 4; // The number of threads to use for processing.
+ n_threads: s32 #align 4;
  use_gpu: bool;
- gpu_device: s32; // CUDA device
+ gpu_device: s32;
 }
 whisper_vad_default_context_params :: () -> whisper_vad_context_params #c_call #foreign whisper_lib;
 whisper_vad_init_from_file_with_params :: (path_model: *u8, params: whisper_vad_context_params) -> *whisper_vad_context #c_call #foreign whisper_lib;
 whisper_vad_init_with_params :: (loader: *whisper_model_loader, params: whisper_vad_context_params) -> *whisper_vad_context #c_call #foreign whisper_lib;
 whisper_vad_detect_speech :: (vctx: *whisper_vad_context, samples: *float32, n_samples: s32) -> bool #c_call #foreign whisper_lib;
-// Like whisper_vad_detect_speech, but does not reset LSTM state. Use for streaming: call
-// whisper_vad_reset_state() between utterances.
 whisper_vad_detect_speech_no_reset :: (vctx: *whisper_vad_context, samples: *float32, n_samples: s32) -> bool #c_call #foreign whisper_lib;
-// Reset LSTM hidden/cell states to zero.
 whisper_vad_reset_state :: (vctx: *whisper_vad_context) -> void #c_call #foreign whisper_lib;
 whisper_vad_n_probs :: (vctx: *whisper_vad_context) -> s32 #c_call #foreign whisper_lib;
 whisper_vad_probs :: (vctx: *whisper_vad_context) -> *float32 #c_call #foreign whisper_lib;
@@ -1352,14 +1062,11 @@ whisper_vad_segments_get_segment_t0 :: (segments: *whisper_vad_segments, i_segme
 whisper_vad_segments_get_segment_t1 :: (segments: *whisper_vad_segments, i_segment: s32) -> float32 #c_call #foreign whisper_lib;
 whisper_vad_free_segments :: (segments: *whisper_vad_segments) -> void #c_call #foreign whisper_lib;
 whisper_vad_free :: (ctx: *whisper_vad_context) -> void #c_call #foreign whisper_lib;
-// Temporary helpers needed for exposing ggml interface
 whisper_bench_memcpy :: (n_threads: s32) -> s32 #c_call #foreign whisper_lib;
 whisper_bench_memcpy_str :: (n_threads: s32) -> *u8 #c_call #foreign whisper_lib;
 whisper_bench_ggml_mul_mat :: (n_threads: s32) -> s32 #c_call #foreign whisper_lib;
 whisper_bench_ggml_mul_mat_str :: (n_threads: s32) -> *u8 #c_call #foreign whisper_lib;
-// Control logging output; default behavior is to print to stderr
 whisper_log_set :: (log_callback: ggml_log_callback, user_data: *void) -> void #c_call #foreign whisper_lib;
-// Get the no_speech probability for the specified segment
 whisper_full_get_segment_no_speech_prob :: (ctx: *whisper_context, i_segment: s32) -> float32 #c_call #foreign whisper_lib;
 whisper_full_get_segment_no_speech_prob_from_state :: (state: *whisper_state, i_segment: s32) -> float32 #c_call #foreign whisper_lib;
 whisper_jai_init_from_file_no_state :: (path: *u8, params: *whisper_context_params) -> *whisper_context #c_call #foreign whisper_lib;

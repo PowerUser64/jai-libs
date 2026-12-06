@@ -23,6 +23,7 @@ main :: () {
     array_add(*o.source_files, "vendor/include/whisper.h");
     array_add(*o.source_files, "vendor/include/whisper_jai.h");
     o.generate_compile_time_struct_checks = false;
+    o.try_to_preserve_comments = false; // the headers' comments use [brackets] that read as broken doc links; read them there
     o.visitor = only_whisper_functions;
     o.footer = "#scope_file\n#load \"link.jai\";\n";
     if !generate_bindings(o, "c/module.jai") exit(1);

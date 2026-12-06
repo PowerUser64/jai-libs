@@ -25,7 +25,8 @@ main :: () {
     for string.["ggml.h", "ggml-alloc.h", "ggml-backend.h", "gguf.h", "ggml-opt.h", "ggml-jai.h"]
         array_add(*o.source_files, tprint("vendor/include/%", it));
     o.generate_compile_time_struct_checks = false;
-    o.footer = "#scope_file\n#load \"link.jai\";\n";
+    o.try_to_preserve_comments = false; // the headers' comments use [brackets] that read as broken doc links; read them there
+    o.footer = "// C's stdio FILE, which the generator leaves out; pointers only.\nFILE :: struct {}\n#scope_file\n#load \"link.jai\";\n";
     if !generate_bindings(o, "c/module.jai") exit(1);
 
     // Parameters named after Jai keywords don't compile, so they get an underscore.
