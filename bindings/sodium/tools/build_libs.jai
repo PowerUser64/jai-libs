@@ -5,7 +5,7 @@
 // This replaces libsodium's autotools and MSVC projects: every .c (and, on x64 Unix, .S) file under src/libsodium is
 // compiled with `compile_c`, with the defines upstream's build.zig and builds/msvc use for each platform. Nothing but a
 // C compiler is needed:
-//   Linux    cc, ar, ld, objcopy, nm.
+//   Linux    cc, ar, ld, objcopy, nm, readelf.
 //   macOS    Xcode Command Line Tools.
 //   Windows  A Visual Studio prompt (cl, lib).
 //
@@ -27,7 +27,7 @@
 // `nm` below. COFF has no such step, so the Windows archive is plain objects.
 //
 // To cross-build for Linux, put a `cc` and `ar` for the target first on PATH, name the target and its other tools:
-//   jaic tools/build_libs.jai -interp -- force target=linux-arm64 ld=ld.lld objcopy=llvm-objcopy nm=llvm-nm
+//   jaic tools/build_libs.jai -interp -- force target=linux-arm64 ld=ld.lld objcopy=llvm-objcopy nm=llvm-nm readelf=llvm-readelf
 #load "../../../tools/build_common.jai";
 #import "Sort";
 
@@ -106,6 +106,9 @@ main :: () {
         // build.zig's flags, plus -w: libsodium's own build shows these warnings too. -fvisibility=hidden matters only
         // to the Linux shared build for `#run`; on macOS it would stop `ld -r` keeping the prefixed internal names global.
         if !macos array_add(*flags, "-fvisibility=hidden");
+        // Assembly files that compile to nothing (the parts sandy2x.S includes) get no .note.GNU-stack from GNU as,
+        // which would mark the merged object, and every program linking it, as needing an executable stack.
+        if linux array_add(*flags, "-Wa,--noexecstack");
         array_add(*flags, "-fno-strict-aliasing", "-fno-strict-overflow", "-fwrapv", "-flax-vector-conversions",
             "-Werror=vla", "-w");
     }
@@ -224,11 +227,12 @@ merge_linux :: (objects: [] string, merged: string, work: string, platform: stri
     public := write_keep_list(objects, keep, macos = false);
     joined := tprint("%/sodium-%-all.o", work, platform);
     args: [..] string;
-    array_add(*args, option_or("ld", "ld"), "-r", "-o", joined);
+    array_add(*args, option_or("ld", "ld"), "-r", "-z", "noexecstack", "-o", joined);
     array_add(*args, ..objects);
     run(..args);
     run(option_or("objcopy", "objcopy"), "--strip-debug", tprint("--keep-global-symbols=%", keep), joined, merged);
     check_exports(merged, public, macos = false);
+    check_stack_not_executable(merged);
 }
 
 // Everything not listed becomes local when `ld -r` is given a list.
@@ -248,6 +252,23 @@ check_exports :: (path: string, public: int, macos: bool) {
     for names if !is_public(it) die("% is still global in %", it, path);
     if names.count != public die("% public names in the objects, but % global definitions in %", public, names.count, path);
     print("% global symbols, all prefixed %\n", names.count, PUBLIC_PREFIXES);
+}
+
+// Fails if the object asks for an executable stack: a .note.GNU-stack section with the X flag.
+check_stack_not_executable :: (path: string) {
+    tool := option_or("readelf", "readelf");
+    result, out, err := run_command(tool, "-S", "-W", path, capture_and_return_output = true);
+    if result.type != .EXITED || result.exit_code != 0 die("% failed on %: %", tool, path, err);
+    for line: split(out, "\n") {
+        if !contains(line, ".note.GNU-stack") continue;
+        fields: [..] string;
+        for split(line, " ") if it.count array_add(*fields, it);
+        // [Nr] Name Type Address Off Size ES Flg Lk Inf Al. With no flags, Flg is missing and that place is ES's, a number.
+        if fields.count >= 4 && contains(fields[fields.count - 4], "X") die("% asks for an executable stack", path);
+        print("the stack stays non-executable\n");
+        return;
+    }
+    die("% has no .note.GNU-stack, so linkers would make the stack executable", path);
 }
 
 // `name=value` from the command line, or "".
