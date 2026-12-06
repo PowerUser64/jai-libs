@@ -37,6 +37,12 @@ SR : float64 : 48000;
 BLOCK :: 512;
 REVERB_ID :: "org.jai-libs.audio-plugin.faust-reverb";
 
+// What counts as silence where the design gives exact zeros: -120 dB. On x64 those samples are exactly 0 (or 1e-20,
+// the offset each loop adds against denormals). On arm64, where LLVM fuses multiply-adds (Faust's IR allows it),
+// terms that cancel exactly on x64 leave rounding residues: up to 2.2e-8 measured in CI on linux-arm64, where the
+// diffusion allpasses' direct paths cancel, at the very sample the input delay ends.
+QUIET :: 1.0e-6;
+
 TDELAYS :: float64.[0.153129, 0.210389, 0.127837, 0.256891, 0.174713, 0.192303, 0.125000, 0.219991];
 
 reverb_path :: () -> string { return build("examples/faust_reverb/build.jai", "examples/faust_reverb/Reverb.clap"); }
@@ -248,20 +254,20 @@ reverb_has_no_dry_signal_at_mix_100 :: () {
     set_param(plugin, param(plugin, "Pre-delay"), 20);
     short := run(plugin, impulse(24000), impulse(24000));
     reset_plugin(plugin);
-    // At 100 ms it's 80 ms, 3840 samples: the same response, that much later. To within 1e-18 rather than the bit:
-    // each loop adds 1e-20 a sample against denormals, so after the longer silence its state differs by about that.
+    // At 100 ms it's 80 ms, 3840 samples: the same response, that much later, within QUIET (on x64 within 1e-18, the
+    // 1e-20 each loop adds a sample against denormals; on arm64 within 2.2e-8, from fused multiply-adds).
     set_param(plugin, param(plugin, "Mix"), 100);
     set_param(plugin, param(plugin, "Pre-delay"), 100);
     long := run(plugin, impulse(24000), impulse(24000));
     first := -1;
-    for short.left if it != 0 { first = it_index; break; }
+    for short.left if abs(it) >= QUIET { first = it_index; break; }
     // The first echo comes out of the diffusion allpasses, the longest of which is 0.031604 s, 1517 samples.
     expect(first > 0 && first <= 1517, tprint("pre-delay 20 ms: the wet output starts at sample %", first));
     silent := true;
     worst: float64;
-    for 0..3839 if long.left[it] != 0 || long.right[it] != 0 silent = false;
+    for 0..3839 if abs(long.left[it]) >= QUIET || abs(long.right[it]) >= QUIET silent = false;
     for 3840..23999 worst = max(worst, abs(cast(float64) long.left[it] - short.left[it - 3840]), abs(cast(float64) long.right[it] - short.right[it - 3840]));
-    shifted := worst < 1.0e-18;
+    shifted := worst < QUIET;
     expect(silent, "pre-delay 100 ms: the output isn't silent for the 80 ms input delay");
     expect(shifted, tprint("pre-delay 100 ms: the response differs by up to % from pre-delay 20 ms's moved 3840 samples later", formatFloat(worst, mode = .SCIENTIFIC)));
     print("pre-delay 20 ms: the first wet sample is %\n", first);
@@ -281,7 +287,7 @@ reverb_mix_changes_on_its_sample :: () {
     expect(process(plugin, .[left, right], .[out.left, out.right]));
     dry_before, silent_after := true, true;
     for 0..299 if out.left[it] != left[it] || out.right[it] != right[it] dry_before = false;
-    for 300..BLOCK - 1 if out.left[it] != 0 || out.right[it] != 0 silent_after = false;
+    for 300..BLOCK - 1 if abs(out.left[it]) >= QUIET || abs(out.right[it]) >= QUIET silent_after = false;
     expect(dry_before, "before the mix's change at sample 300 the output isn't the input");
     expect(silent_after, "after the mix's change to 100 at sample 300 the dry signal is still there");
 }
@@ -398,7 +404,7 @@ reverb_in_other_formats :: () {
     root := tprint("%../examples/faust_reverb", #filepath);
     check :: (format: string, l: [] float, r: [] float) #expand {
         ok := l[0] == 0.75 && r[0] == 0.75;
-        for 1..959 if l[it] != 0 || r[it] != 0 ok = false;
+        for 1..959 if abs(l[it]) >= QUIET || abs(r[it]) >= QUIET ok = false;
         expect(ok, tprint("%: an impulse at the defaults gives % and %, then not silence until 960", format, l[0], r[0]));
         late: float;
         for 960..l.count - 1 late = max(late, abs(l[it]));

@@ -272,12 +272,13 @@ Building the plugin then needs nothing but Jacket and a linker, like any other: 
 
 - the six parameters' names, ranges, defaults and text;
 - Mix 0: the output is the input to the bit, a second of different noise on each channel;
-- Mix 100: no dry impulse; the response at Pre-delay 100 ms is the one at 20 ms moved exactly 3840 samples (80 ms of input delay) later, within 1e-18 (each loop adds 1e-20 a sample against denormals), and silent before; its first echo comes within the longest diffusion allpass (1517 samples) of the input delay;
-- Mix moving from 0 to 100 at sample 300 of a block: the input exactly before it, silence exactly after (the reverberation hasn't started);
+- "Silent" below means under 1e-6 (-120 dB). On x64 those samples are exactly 0 or 1e-20 (the offset each loop adds against denormals); on arm64, where LLVM fuses multiply-adds, terms that cancel exactly on x64 leave residues, up to 2.2e-8 in CI on linux-arm64 (run 47647388438, where exact checks failed);
+- Mix 100: no dry impulse; the response at Pre-delay 100 ms is the one at 20 ms moved 3840 samples (80 ms of input delay) later, within 1e-6 (within 1e-18 on x64), and silent before; its first echo comes within the longest diffusion allpass (1517 samples) of the input delay (at 918 samples, the 19.1 ms allpass);
+- Mix moving from 0 to 100 at sample 300 of a block: the input exactly before it, silence after (the reverberation hasn't started);
 - decay: the T60 measured from the impulse response (both channels, octave band, Schroeder integral, -5 to -35 dB) against each loop's T60 worked out from its length, the decay settings and the shelf and damping filters' formulas, which bound it since the matrix is orthogonal: with one decay time of 1, 2.5 and 8 s at 1 kHz; 6 s low and 1.5 s mid with a 500 Hz crossover at 63 Hz and at 2 kHz; and damping at 4 kHz shortening the 4 kHz band's decay to under 0.7 of the 500 Hz band's (3 s), the formula giving 1.5 s at 4 kHz itself. The tolerance is 10% outside the loops' range. Measured on linux-x64: 1.059 s at 1 s (6.5% over the slowest loop's 0.994 s), 2.541 at 2.5, 8.127 at 8, 5.785 at 63 Hz (loops 5.65 to 5.93), 1.828 at 2 kHz (1.41 to 1.76). It's above the range because the loops' formula treats each allpass as a plain delay, where an allpass comb holds energy in a lossless loop of its own; 5%, the first tolerance written, failed at 1 s;
 - silence in, after a reset: under 1e-15 out (3.5e-20 measured), and no NaN, infinity or denormal; a second of loud noise at the longest decays then 30 s of silence: the tail falls below 1e-6 (9e-11 measured), with no NaN, infinity or denormal on the way. The adapters run blocks with denormals flushed, so the last shows the output stays clean, not that the DSP would without that;
 - the tail reported: 580,800 samples at 48 kHz through CLAP, VST3 and VST 2, 12.1 s through AU;
-- through the VST3, VST 2 and AU hosts, at the defaults: an impulse gives 0.75 (the dry 75%) and then exact silence for the 960 samples of input delay, then reverberation.
+- through the VST3, VST 2 and AU hosts, at the defaults: an impulse gives 0.75 (the dry 75%) and then silence for the 960 samples of input delay, then reverberation.
 
 ### The synth
 
