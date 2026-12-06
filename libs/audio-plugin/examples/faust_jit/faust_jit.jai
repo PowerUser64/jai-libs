@@ -55,7 +55,12 @@ FaustJit :: struct {
             dsps[it] = dsp;
             dsp_count += 1;
         }
-        if error print("FaustJit: % passes sound through: %\n", INFO.name, error, to_standard_error = true);
+        if error {
+            // All or nothing, so a mono program never runs on one channel only.
+            for 0..dsp_count - 1 close(*dsps[it]);
+            dsp_count = 0;
+            print("FaustJit: % passes sound through: %\n", INFO.name, error, to_standard_error = true);
+        }
         push_allocator(plugin_heap());
         for * inputs it.* = NewArray(max_frames, float32);
         zeros = NewArray(max_frames, float32);
