@@ -1,6 +1,6 @@
-// The Audio Unit adapter, through the test host's AU side, on macOS only: the gain example and tests/probe, built
+// The Audio Unit adapter, through the test host's AU side, on macOS only: the gain example and tests/probe, au_built
 // here, registered in this process and driven through Apple's AudioUnit calls. One test, as in tests/clap.jai, since
-// the plugins are built once.
+// the plugins are au_built once.
 //
 // Independent values: the subtypes "zamn" and "qmys" are FNV-1a of the plugins' ids in base 36, computed in Python;
 // "Jail" is the vendor rule applied by hand to "jai-libs"; 10^(-6.0206/20) = 0.49999999501.
@@ -14,48 +14,48 @@
 #if OS == .MACOS {
 
 au_adapter :: (t: *Test) {
-    components_are_described_in_info_plist();
-    gain_parameter_is_described();
-    minus_six_db_halves_the_signal();
-    an_automation_point_lands_on_its_sample();
-    a_ramp_moves_between_its_ends();
-    state_round_trips_through_class_info();
-    foreign_and_bad_states_are_refused();
-    probe_parameters_and_midi();
-    properties_refuse_what_they_should();
+    au_components_are_described_in_info_plist();
+    au_gain_parameter_is_described();
+    au_minus_six_db_halves_the_signal();
+    au_an_automation_point_lands_on_its_sample();
+    au_a_ramp_moves_between_its_ends();
+    au_state_round_trips_through_class_info();
+    au_foreign_and_bad_states_are_refused();
+    au_probe_parameters_and_midi();
+    au_properties_refuse_what_they_should();
 } @test
 
-GAIN_PARAM :: 0x046C1BF5;     // FNV-1a of "gain_db"
+au_GAIN_PARAM :: 0x046C1BF5;     // FNV-1a of "gain_db"
 
-built: [..] string;
+au_built: [..] string;
 
-build :: (script: string, component: string) -> string {
+au_build :: (script: string, component: string) -> string {
     root := tprint("%..", #filepath);
     path := tprint("%/%", root, component);
-    for built if it == path return path;
+    for au_built if it == path return path;
     result, out, err := run_command("jaic", script, "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
     assert(result.exit_code == 0, "building % failed:\n%\n%", script, out, err);
-    array_add(*built, copy_string(path,, temp),, temp);
+    array_add(*au_built, copy_string(path,, temp),, temp);
     return path;
 }
 
-gain_path :: () -> string { return build("examples/gain/build.jai", "examples/gain/Gain.component"); }
-probe_path :: () -> string { return build("tests/probe/build.jai", "tests/probe/Probe.component"); }
+au_gain_path :: () -> string { return au_build("examples/gain/build.jai", "examples/gain/Gain.component"); }
+au_probe_path :: () -> string { return au_build("tests/probe/build.jai", "tests/probe/Probe.component"); }
 
-open_gain :: (max_frames := 512) -> Au_Instance {
-    unit, error := open_au(gain_path(), 48000, max_frames);
+au_open_gain :: (max_frames := 512) -> Au_Instance {
+    unit, error := open_au(au_gain_path(), 48000, max_frames);
     assert(error == "", "%", error);
     return unit;
 }
 
-ramp :: (frames: int, scale: float = 1) -> [] float {
+au_ramp :: (frames: int, scale: float = 1) -> [] float {
     r := NewArray(frames, float,, temp);
     for * r it.* = scale * (it_index + 1) / cast(float) frames;
     return r;
 }
 
-components_are_described_in_info_plist :: () {
-    c, error := read_au_component(gain_path());
+au_components_are_described_in_info_plist :: () {
+    c, error := read_au_component(au_gain_path());
     expect_equal(error, "");
     expect_equal(c.type, "aufx");
     expect_equal(c.subtype, "zamn");
@@ -63,41 +63,41 @@ components_are_described_in_info_plist :: () {
     expect_equal(c.name, "jai-libs: Jai Gain");
     expect_equal(c.version, 0x10000);          // 1.0.0
     expect_equal(c.factory, "AudioPluginAUFactory");
-    p, error2 := read_au_component(probe_path());
+    p, error2 := read_au_component(au_probe_path());
     expect_equal(error2, "");
     expect(p.type == "aumu" && p.subtype == "qmys" && p.manufacturer == "Jail" && p.version == 0x100, tprint("%", p));
 }
 
-gain_parameter_is_described :: () {
-    unit := open_gain();
+au_gain_parameter_is_described :: () {
+    unit := au_open_gain();
     defer close(*unit);
     expect_equal(unit.input_channels, 2);
     expect_equal(unit.output_channels, 2);
     expect_equal(unit.params.count, 1);
     if unit.params.count != 1 return;
     p := unit.params[0];
-    expect_equal(p.id, GAIN_PARAM);
+    expect_equal(p.id, au_GAIN_PARAM);
     expect_equal(p.name, "Gain");
     expect(p.min == -60 && p.max == 24 && p.default_value == 0, tprint("%", p));
     // kAudioUnitParameterFlag_IsReadable | IsWritable | HasCFNameString | CanRamp
     expect_equal(p.flags, 0x4000_0000 | 0x8000_0000 | 0x0800_0000 | 0x0200_0000);
-    text, ok := value_to_text(unit, GAIN_PARAM, -6.0206);
+    text, ok := value_to_text(unit, au_GAIN_PARAM, -6.0206);
     expect(ok);
     expect_equal(text, "-6.02 dB");
 }
 
-minus_six_db_halves_the_signal :: () {
-    unit := open_gain();
+au_minus_six_db_halves_the_signal :: () {
+    unit := au_open_gain();
     defer close(*unit);
-    left := ramp(256);
-    right := ramp(256, -0.5);
+    left := au_ramp(256);
+    right := au_ramp(256, -0.5);
     out_left := NewArray(256, float,, temp);
     out_right := NewArray(256, float,, temp);
     expect_equal(process(unit, .[left, right], .[out_left, out_right]), 0);
     for 0..255 if out_left[it] != left[it] || out_right[it] != right[it] { expect(false, tprint("0 dB changed sample %", it)); break; }
 
-    expect_equal(set_param_now(unit, GAIN_PARAM, -6.0206), 0);
-    value := param_value(unit, GAIN_PARAM);
+    expect_equal(set_param_now(unit, au_GAIN_PARAM, -6.0206), 0);
+    value := param_value(unit, au_GAIN_PARAM);
     expect(abs(value - -6.0206) < 1.0e-5, tprint("reads back %", value));
     expect_equal(process(unit, .[left, right], .[out_left, out_right]), 0);
     worst := 0.0;
@@ -108,13 +108,13 @@ minus_six_db_halves_the_signal :: () {
     expect(worst < 1.0e-6, tprint("off by % from half", worst));
 }
 
-an_automation_point_lands_on_its_sample :: () {
-    unit := open_gain();
+au_an_automation_point_lands_on_its_sample :: () {
+    unit := au_open_gain();
     defer close(*unit);
-    input := ramp(512);
+    input := au_ramp(512);
     output := NewArray(512, float,, temp);
-    expect_equal(set_param(unit, GAIN_PARAM, -6.0206, time = 100), 0);
-    expect_equal(set_param(unit, GAIN_PARAM, 0, time = 300), 0);
+    expect_equal(set_param(unit, au_GAIN_PARAM, -6.0206, time = 100), 0);
+    expect_equal(set_param(unit, au_GAIN_PARAM, 0, time = 300), 0);
     expect_equal(process(unit, .[input, input], .[output, output]), 0);
     for 0..511 {
         want := ifx it >= 100 && it < 300 then input[it] * 0.5 else input[it];
@@ -125,15 +125,15 @@ an_automation_point_lands_on_its_sample :: () {
     expect_equal(output[0], input[0]);
 }
 
-a_ramp_moves_between_its_ends :: () {
-    unit := open_gain();
+au_a_ramp_moves_between_its_ends :: () {
+    unit := au_open_gain();
     defer close(*unit);
     ones := NewArray(256, float,, temp);
     for * ones it.* = 1;
     output := NewArray(256, float,, temp);
     // From -60 dB to 0 dB over samples 64 to 192, in steps of 16 samples.
-    set_param_now(unit, GAIN_PARAM, -60);
-    expect_equal(ramp_param(unit, GAIN_PARAM, -60, 0, 64, 128), 0);
+    set_param_now(unit, au_GAIN_PARAM, -60);
+    expect_equal(ramp_param(unit, au_GAIN_PARAM, -60, 0, 64, 128), 0);
     expect_equal(process(unit, .[ones, ones], .[output, output]), 0);
     expect(abs(output[0] - 0.001) < 1.0e-6, tprint("before: %", output[0]));
     // At sample 128, half way: -30 dB, 0.0316228.
@@ -144,10 +144,10 @@ a_ramp_moves_between_its_ends :: () {
     expect(rising, "the ramp went down somewhere");
 }
 
-state_round_trips_through_class_info :: () {
-    a := open_gain();
+au_state_round_trips_through_class_info :: () {
+    a := au_open_gain();
     defer close(*a);
-    set_param_now(a, GAIN_PARAM, -12);
+    set_param_now(a, au_GAIN_PARAM, -12);
     saved, ok := save_state(a);
     defer array_free(saved);
     expect(ok);
@@ -158,30 +158,30 @@ state_round_trips_through_class_info :: () {
     ];
     expect(cast(string) saved == cast(string) EXPECTED, tprint("saved %", saved));
 
-    b := open_gain();
+    b := au_open_gain();
     defer close(*b);
     expect_equal(load_state(b, saved), 0);
-    expect_equal(param_value(b, GAIN_PARAM), -12.0);
-    input := ramp(64);
+    expect_equal(param_value(b, au_GAIN_PARAM), -12.0);
+    input := au_ramp(64);
     output := NewArray(64, float,, temp);
     process(b, .[input, input], .[output, output]);
     expect(abs(output[63] - input[63] * pow(10.0, -12.0 / 20.0)) < 1.0e-6, tprint("% after loading", output[63]));
 }
 
-foreign_and_bad_states_are_refused :: () {
-    unit := open_gain();
+au_foreign_and_bad_states_are_refused :: () {
+    unit := au_open_gain();
     defer close(*unit);
-    set_param_now(unit, GAIN_PARAM, 3);
+    set_param_now(unit, au_GAIN_PARAM, 3);
     good := save_state(unit);
     defer array_free(good);
     kAudioUnitErr_InvalidPropertyValue :: -10851;
     expect_equal(load_state(unit, good, type_override = "aumu"), kAudioUnitErr_InvalidPropertyValue);
     expect_equal(load_state(unit, cast([] u8) "not a state"), kAudioUnitErr_InvalidPropertyValue);
-    expect_equal(param_value(unit, GAIN_PARAM), 3.0);
+    expect_equal(param_value(unit, au_GAIN_PARAM), 3.0);
 }
 
-probe_parameters_and_midi :: () {
-    unit, error := open_au(probe_path());
+au_probe_parameters_and_midi :: () {
+    unit, error := open_au(au_probe_path());
     defer close(*unit);
     expect_equal(error, "");
     if error return;
@@ -214,8 +214,8 @@ probe_parameters_and_midi :: () {
     expect(r[149] == 0 && r[150] == 0.25 && r[199] == 0.25 && r[200] == 0, tprint("second note: % % % %", r[149], r[150], r[199], r[200]));
 }
 
-properties_refuse_what_they_should :: () {
-    unit := open_gain(max_frames = 128);
+au_properties_refuse_what_they_should :: () {
+    unit := au_open_gain(max_frames = 128);
     defer close(*unit);
     big := NewArray(256, float,, temp);
     kAudioUnitErr_TooManyFramesToProcess :: -10874;

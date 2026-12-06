@@ -62,11 +62,11 @@ main :: () {
 // % structs, % fields, % constants.
 #import "Basic";
 #import "Extensions/Testing";
-C :: #import "audio-unit/c";
+Au_C :: #import "audio-unit/c";
 
 layout_matches_the_sdk :: (t: *Test) {
 HEADER, structs, fields, constants);
-    append(*test, body);
+    append(*test, replace(body, "(C.", "(Au_C."));
     append(*test, "} @test\n");
     append(*test, CHECKS);
     write_entire_file("tests/layout_values.jai", builder_to_string(*test));
