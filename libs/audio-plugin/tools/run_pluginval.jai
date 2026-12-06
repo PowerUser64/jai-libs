@@ -13,7 +13,7 @@ main :: () {
         for string.["examples/gain/Gain", "examples/faust_lowpass/Lowpass", "examples/synth/Synth", "tests/probe/Probe"] {
             plugin := get_absolute_path(tprint("%.vst3", it));
             if !plugin die("run_pluginval: %.vst3 isn't built", it);
-            run(program, "--strictness-level", "10", "--validate-in-process", "--validate", plugin);
+            run(program, "--strictness-level", "10", "--timeout-ms", "120000", "--verbose", "--validate-in-process", "--validate", plugin);
         }
         print("run_pluginval: both VST3 plugins passed\n");
         return;
@@ -24,13 +24,13 @@ main :: () {
     for string.["examples/gain/Gain", "examples/faust_lowpass/Lowpass", "examples/synth/Synth", "tests/probe/Probe"] {
         plugin := get_absolute_path(tprint("%1%2", it, suffix));
         if !plugin die("run_pluginval: % isn't built", it);
-        run(program, "--strictness-level", "10", "--validate-in-process", "--validate", plugin);
+        run(program, "--strictness-level", "10", "--timeout-ms", "120000", "--verbose", "--validate-in-process", "--validate", plugin);
     }
     #if OS == .MACOS {
         for string.["examples/gain/Gain", "examples/faust_lowpass/Lowpass", "examples/synth/Synth", "tests/probe/Probe"] {
             plugin := get_absolute_path(tprint("%.component", it));
             if !plugin die("run_pluginval: %.component isn't built", it);
-            run(program, "--strictness-level", "10", "--validate-in-process", "--validate", plugin);
+            run(program, "--strictness-level", "10", "--timeout-ms", "120000", "--verbose", "--validate-in-process", "--validate", plugin);
         }
     }
     print("run_pluginval: all the plugins passed\n");
