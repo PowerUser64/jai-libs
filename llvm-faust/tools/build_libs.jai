@@ -154,8 +154,9 @@ default_libstdcxx :: () -> string {
     return path;
 }
 
-// GNU ar's MRI script: `addlib` keeps every member, including same-named ones. MRI scripts can't name a path with a
-// `+` in binutils 2.38 (ubuntu-22.04), so libstdc++.a goes in under another name.
+// GNU ar's MRI script: `addlib` keeps every member, including same-named ones. libstdc++.a goes in under a name without
+// a `+`: on ubuntu-22.04 (binutils 2.38) `ar -M` exited 9 until this and the way ar is started changed together. The `+`
+// is a suspicion, not a finding, since the failing runs did not capture ar's error. `run` now shows it if this recurs.
 merge_with_ar :: (output: string, archives: [] string, libstdcxx: string) {
     if file_exists(output) file_delete(output);
     runtime := tprint("%.runtime.a", output);

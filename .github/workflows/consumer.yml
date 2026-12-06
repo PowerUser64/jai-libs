@@ -1,7 +1,8 @@
 # What someone using these bindings experiences: published archives only, and nothing that could compile C or C++.
 # Build tools are made unavailable first, so a missing archive fails here rather than being quietly rebuilt. The linker
 # stays, since jaic needs it even for hello world. Runs on current runners: the published archives are built on older
-# ones, and Jacket itself isn't patched here.
+# ones, and these glibcs are new enough that the setup action leaves Jacket's linux-arm64 release unpatched, as a real
+# user has it.
 name: consumer
 on:
   push:
@@ -56,6 +57,8 @@ jobs:
         run: jaic build.jai -interp -- libs prebuilt-only
       - name: Build and run the examples
         run: jaic build.jai -interp -- examples
+      - name: Run the tests
+        run: jaic build.jai -interp -- test
       - name: Build and run the program using every binding
         run: jaic build.jai -interp -- integration
       - name: Build and run the demo
