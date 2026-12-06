@@ -474,12 +474,14 @@ select_value :: (db: $D, $V: Type, $T: Type, $expression: Code, $where: Code = A
 //     assert(err.kind == .NONE && n == 1);
 // }
 // ```
+//
+// A `@vector` member can be set too, to a `[N] float32` (or a slice of N) from your code: `#code it.embedding = v`. Each
+// matching row gets that vector, in the same transaction as the other columns.
 update_where :: (db: $D, $T: Type, $set: Code, $where: Code, $call := #caller_code) -> int, Sqlite_Error
 #modify { return orm_model_modify(T, D); }
 #expand {
     conn := orm_conn(db);
     #insert #run update_where_code(T, set, where, call, "update_where");
-    n, last := finish_write(*s, conn, err);
     return n, last;
 }
 
@@ -489,7 +491,6 @@ update_all :: (db: $D, $T: Type, $set: Code, $call := #caller_code) -> int, Sqli
 #expand {
     conn := orm_conn(db);
     #insert #run update_where_code(T, set, ALL_ROWS, call, "");
-    n, last := finish_write(*s, conn, err);
     return n, last;
 }
 
@@ -930,17 +931,53 @@ exists_code :: (T: Type, where: Code, call: Code) -> string {
     return statement_code(*w, tprint("SELECT EXISTS (%)", inner));
 }
 
+// Inserts code leaving the count in `n` and the error in `last`.
 update_where_code :: (T: Type, set: Code, where: Code, call: Code, required: string) -> string {
     w := new_walk(T);
+    w.allow_vector_sets = true;
     assignments := walk_assignments(*w, set);
+    first_condition := w.parameters.count;
     condition := walk_filter(*w, where, required, tprint("update_all(db, %, ...)", T));
     if w.problem {
         report_walk(*w, call);
         return "";
     }
-    sql := tprint("UPDATE % SET %", sql_name(orm_table_name(T)), assignments);
+    table := sql_name(orm_table_name(T));
+    sql := tprint("UPDATE % SET %", table, assignments);
     if condition sql = tprint("% WHERE %", sql, condition);
-    return statement_code(*w, sql);
+    if !w.vector_sets.count return tprint("%n, last := finish_write(*s, conn, err);\n", statement_code(*w, sql));
+
+    // Vectors live in tables of their own. The matching rows' keys are read first, before anything changes, and each
+    // gets the vector; then the model's own columns are updated, if any are set. All of it in one savepoint.
+    b: String_Builder;
+    keys_sql := tprint("SELECT %.% FROM %", table, sql_name(vector_key(w.info).name), table);
+    if condition keys_sql = tprint("% WHERE %", keys_sql, condition);
+    print_to_builder(*b, "KEYS_SQL :: %;\n", quoted(keys_sql));
+    for w.parameters append_parameter(*b, it, it_index, *w);
+    append(*b, "n: int;\nlast: Sqlite_Error;\n");
+    for w.vector_sets {
+        p := w.parameters[it];
+        print_to_builder(*b, "if !last.kind last = vector_length_error(P%1.count, %2, %3);\n", it, p.vector.dimensions, quoted(tprint("%.%", w.info.name, p.vector.member)));
+    }
+    append(*b, "if !last.kind last = begin_vectors(conn);\nif !last.kind {\n");
+    append(*b, "    keys: [..] s64;\n    keys.allocator = temp;\n    {\n        s, err := orm_prepare(conn, KEYS_SQL);\n");
+    append_binds(*b, *w, first_condition, w.parameters.count, 1);
+    append(*b, "        last = collect_keys(*s, err, *keys);\n    }\n");
+    append(*b, "    for rowid: keys {\n");
+    for w.vector_sets {
+        p := w.parameters[it];
+        print_to_builder(*b, "        if !last.kind last = %;\n", write_vector_call(T, p.vector, "rowid", tprint("P%", it), ".REPLACE"));
+    }
+    append(*b, "        if last.kind break;\n    }\n");
+    if assignments {
+        print_to_builder(*b, "    if !last.kind {\n        SQL :: %;\n        s, err := orm_prepare(conn, SQL);\n", quoted(sql));
+        append_binds(*b, *w, 0, w.parameters.count, 1);
+        append(*b, "        n, last = finish_write(*s, conn, err);\n    }\n");
+    } else {
+        append(*b, "    n = keys.count;\n");
+    }
+    append(*b, "    last = end_vectors(conn, last);\n    if last.kind n = 0;\n}\n");
+    return builder_to_string(*b);
 }
 
 delete_where_code :: (T: Type, where: Code, call: Code, required: string) -> string {

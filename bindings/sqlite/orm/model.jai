@@ -397,7 +397,8 @@ orm_table_name :: (T: Type) -> string { return table_name(T); }
 
 STRUCT_NOTES :: string.["table", "primary_key", "unique", "index", "without_rowid", "not_strict"];
 MEMBER_NOTES :: string.["primary_key", "unique", "index", "default", "db_default", "references", "on_delete", "on_update",
-                        "ignore", "column", "renamed_from", "as_text", "as_blob", "json", "u64_bits", "flatten", "vector"];
+                        "ignore", "column", "renamed_from", "as_text", "as_blob", "json", "u64_bits", "flatten", "vector",
+                        "vector_filter"];
 
 // In `#modify`: is `T` a usable model, and `D` a connection?
 orm_model_modify :: (T: Type, D: Type) -> bool, string {

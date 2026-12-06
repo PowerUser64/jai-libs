@@ -1,7 +1,7 @@
 name: sqlite
 on:
   push:
-    branches: [trunk]
+    branches: [trunk, "ci/orm-gaps"]
     paths: ["bindings/sqlite/**", "tools/**", "build.jai", ".github/workflows/sqlite.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
     paths: ["bindings/sqlite/**", "tools/**", "build.jai", ".github/workflows/sqlite.yml", ".github/workflows/_binding.yml", ".github/actions/**"]

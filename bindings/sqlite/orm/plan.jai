@@ -157,6 +157,7 @@ Schema_Model :: struct {
     renames: [] Column_Rename;
     vector_tables: [] string;    // The vec1 tables of its @vector members,
     vectors_sql: string;         // and the DDL making any that are missing, with their triggers.
+    vector_columns: string;      // The columns each should have: "vector,year".
 }
 
 schema_models :: (schema: [] Type, call: Code) -> [] Schema_Model {
@@ -176,6 +177,7 @@ schema_models :: (schema: [] Type, call: Code) -> [] Schema_Model {
         vector_tables: [..] string;
         for vector: vector_members(cast(*Type_Info_Struct) it) array_add(*vector_tables, vector.table);
         m.vector_tables = vector_tables;
+        m.vector_columns = vector_table_columns(cast(*Type_Info_Struct) it);
         renames: [..] Column_Rename;
         for c: columns_for_checks(cast(*Type_Info_Struct) it) {
             if c.renamed_from array_add(*renames, .{c.renamed_from, c.name});
@@ -347,7 +349,20 @@ plan_models :: (db: Sqlite_Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_E
                 free_steps(*steps);
                 return plan, err;
             }
-            if !found missing_vectors = true;
+            if !found {
+                missing_vectors = true;
+                continue;
+            }
+            // vec1 tables can't gain or lose columns, so a change to the @vector_filter columns is for you to make.
+            have: string;
+            have, err = query_value(db, string, "SELECT group_concat(name, ',') FROM (SELECT name FROM pragma_table_info(?) ORDER BY cid)", it,, temp);
+            if err.kind {
+                free_steps(*steps);
+                return plan, vector_hint(err);
+            }
+            if have != model.vector_columns {
+                add_step(*steps, .BLOCKED, it, "", "", tprint("the vec1 table % has the columns (%), and the model's @vector_filter members want (%). A vec1 table can't gain or lose columns, so the planner won't change it: see the README's Vector members for how to remake it", it, have, model.vector_columns));
+            }
         }
         if missing_vectors {
             add_step(*steps, .CREATE_TABLE, model.table, "", trim_right(model.vectors_sql, ";\n"), "the vec1 tables of its @vector members, and their triggers");

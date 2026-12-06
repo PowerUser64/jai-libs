@@ -128,7 +128,8 @@ field_count :: (T: Type) -> int {
     return fetch_columns(cast(*Type_Info_Struct) T).count;
 }
 
-// What `fetch` fills: the model's columns, then its `@vector` members, each from a result column of its member's name.
+// What `fetch` fills: the model's columns, then its `@vector` members, each from a result column named as its column
+// would be: `embedding`, or `meta_embedding` through @flatten.
 fetch_columns :: (info: *Type_Info_Struct) -> [] Model_Column {
     columns := columns_for_checks(info);
     vectors := vector_members(info);
@@ -138,9 +139,9 @@ fetch_columns :: (info: *Type_Info_Struct) -> [] Model_Column {
     array_add(*out, ..columns);
     for vectors {
         c: Model_Column;
-        c.name = it.member;
+        c.name = it.column;
         c.member = it.member;
-        c.short = it.member;
+        c.short = it.short;
         c.type = it.type;
         c.value_type = it.type;
         c.sql_type = "BLOB";
