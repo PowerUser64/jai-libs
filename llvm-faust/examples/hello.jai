@@ -8,18 +8,18 @@ main :: () {
     major, minor, patch := llvm_version();
     print("LLVM %.%.%\n", major, minor, patch);
 
-    jit, jit_error := jit_create();
+    jit, jit_error := llvm_jit_create();
     if jit_error {
         print("cannot start the JIT: %\n", jit_error);
         exit(1);
     }
-    defer dispose(*jit);
+    defer close(*jit);
     ctx := jit.llvm_context;
 
     m := module_create(ctx, "hello");
-    defer dispose(m); // a no-op once the JIT has taken it
+    defer close(*m); // does nothing once the JIT has taken it
     b := builder_create(ctx);
-    defer dispose(b);
+    defer close(*b);
 
     i32 := int_type(ctx, 32);
     add := add_function(m, "add", function_type(i32, .[i32, i32]));

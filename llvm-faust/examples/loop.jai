@@ -5,18 +5,18 @@
 Sum_To :: #type (n: s64) -> s64 #c_call;
 
 main :: () {
-    jit, error := jit_create();
+    jit, error := llvm_jit_create();
     if error {
         print("cannot start the JIT: %\n", error);
         exit(1);
     }
-    defer dispose(*jit);
+    defer close(*jit);
     ctx := jit.llvm_context;
 
     m := module_create(ctx, "loop");
-    defer dispose(m);
+    defer close(*m);
     b := builder_create(ctx);
-    defer dispose(b);
+    defer close(*b);
 
     i64 := int_type(ctx, 64);
     fn := add_function(m, "sum_to", function_type(i64, .[i64]));
@@ -32,7 +32,7 @@ main :: () {
     total := build_phi(b, i64, "total");
     next_total := build_add(b, total, i, "next_total");
     next_i := build_add(b, i, const_int(i64, 1), "next_i");
-    build_cond_br(b, build_icmp(b, .IntSLE, next_i, function_param(fn, 0), "more"), loop, done);
+    build_cond_br(b, build_icmp(b, .SLE, next_i, function_param(fn, 0), "more"), loop, done);
     add_incoming(i, const_int(i64, 1), entry);
     add_incoming(i, next_i, loop);
     add_incoming(total, const_int(i64, 0), entry);

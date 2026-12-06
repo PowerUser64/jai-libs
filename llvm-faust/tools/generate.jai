@@ -1,4 +1,4 @@
-// Regenerates llvm-faust/c.jai from vendor/include. Maintainers only; consumers never run this:
+// Regenerates llvm-faust/c/module.jai from vendor/include. Maintainers only; consumers never run this:
 //   jaic tools/generate.jai -interp
 // Needs a C compiler and llvm-nm on PATH, and a built archive for this host (tools/build_libs.jai). The llvm-c headers
 // are identical on all five platforms and use no plain `long` or `wchar_t`, so one generated file serves them all.
@@ -23,7 +23,7 @@ main :: () {
     else #if CPU == .ARM64 archive := "llvm-faust/lib/macos-arm64/libllvm-faust";
     else archive := "llvm-faust/lib/macos-x64/libllvm-faust";
     array_add(*o.libraries, .{ filename = archive, identifier = "llvm_faust_lib" });
-    o.generate_library_declarations = false; // link.jai picks the archive for each platform
+    o.generate_library_declarations = false; // c/link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     for string.["Analysis", "BitReader", "BitWriter", "Comdat", "Core", "DebugInfo", "Disassembler", "Error", "ErrorHandling",
                 "ExecutionEngine", "IRReader", "LLJIT", "LLJITUtils", "Linker", "Object", "Orc", "OrcEE", "Support",
@@ -33,5 +33,5 @@ main :: () {
     o.footer = "#scope_file\n#load \"link.jai\";\n";
     o.try_to_preserve_comments = false;
     o.visitor = omit_host_constants;
-    if !generate_bindings(o, "llvm-faust/c.jai") exit(1);
+    if !generate_bindings(o, "llvm-faust/c/module.jai") exit(1);
 }

@@ -13,7 +13,7 @@ No_Args :: #type () -> s32 #c_call;
 // Adds `add`, the same IR hello.jai builds.
 add_add :: (ctx: Llvm_Context, m: Llvm_Module) -> Llvm_Value {
     b := builder_create(ctx);
-    defer dispose(b);
+    defer close(*b);
     i32 := int_type(ctx, 32);
     fn := add_function(m, "add", function_type(i32, .[i32, i32]));
     position_at_end(b, append_block(ctx, fn, "entry"));
@@ -24,7 +24,7 @@ add_add :: (ctx: Llvm_Context, m: Llvm_Module) -> Llvm_Value {
 // Adds `sum_to(n)`: 1 + 2 + ... + n, as a loop with phi nodes.
 add_sum_to :: (ctx: Llvm_Context, m: Llvm_Module) -> Llvm_Value {
     b := builder_create(ctx);
-    defer dispose(b);
+    defer close(*b);
     i64 := int_type(ctx, 64);
     fn := add_function(m, "sum_to", function_type(i64, .[i64]));
     entry := append_block(ctx, fn, "entry");
@@ -40,7 +40,7 @@ add_sum_to :: (ctx: Llvm_Context, m: Llvm_Module) -> Llvm_Value {
     total := build_phi(b, i64, "total");
     next_total := build_add(b, total, i, "next_total");
     next_i := build_add(b, i, const_int(i64, 1), "next_i");
-    build_cond_br(b, build_icmp(b, .IntSLE, next_i, n, "more"), loop, done);
+    build_cond_br(b, build_icmp(b, .SLE, next_i, n, "more"), loop, done);
     add_incoming(i, const_int(i64, 1), entry);
     add_incoming(i, next_i, loop);
     add_incoming(total, const_int(i64, 0), entry);
@@ -63,9 +63,9 @@ reports_version :: (t: *Test) {
 } @test
 
 jit_add_returns_known_values :: (t: *Test) {
-    jit, error := jit_create();
+    jit, error := llvm_jit_create();
     require(error == "");
-    defer dispose(*jit);
+    defer close(*jit);
     m := module_create(jit.llvm_context, "m");
     add_add(jit.llvm_context, m);
     expect_equal(verify_module(m), "");
@@ -79,8 +79,8 @@ jit_add_returns_known_values :: (t: *Test) {
 } @test
 
 jit_loop_returns_known_values :: (t: *Test) {
-    jit := jit_create();
-    defer dispose(*jit);
+    jit := llvm_jit_create();
+    defer close(*jit);
     m := module_create(jit.llvm_context, "m");
     add_sum_to(jit.llvm_context, m);
     expect_equal(verify_module(m), "");
@@ -94,12 +94,12 @@ jit_loop_returns_known_values :: (t: *Test) {
 } @test
 
 jit_float_math :: (t: *Test) {
-    jit := jit_create();
-    defer dispose(*jit);
+    jit := llvm_jit_create();
+    defer close(*jit);
     ctx := jit.llvm_context;
     m := module_create(ctx, "m");
     b := builder_create(ctx);
-    defer dispose(b);
+    defer close(*b);
     f64 := double_type(ctx);
     fn := add_function(m, "halve_and_add_one", function_type(f64, .[f64]));
     position_at_end(b, append_block(ctx, fn, "entry"));
@@ -113,12 +113,12 @@ jit_float_math :: (t: *Test) {
 } @test
 
 jit_calls_libc_and_jai :: (t: *Test) {
-    jit := jit_create();
-    defer dispose(*jit);
+    jit := llvm_jit_create();
+    defer close(*jit);
     ctx := jit.llvm_context;
     m := module_create(ctx, "m");
     b := builder_create(ctx);
-    defer dispose(b);
+    defer close(*b);
     i32 := int_type(ctx, 32);
     i64 := int_type(ctx, 64);
     ptr := ptr_type(ctx);
@@ -150,8 +150,8 @@ jai_triple :: (x: s32) -> s32 #c_call {
 }
 
 jit_errors_become_strings :: (t: *Test) {
-    jit := jit_create();
-    defer dispose(*jit);
+    jit := llvm_jit_create();
+    defer close(*jit);
 
     missing, error := jit_lookup(*jit, "no_such_function", Unary_I64);
     expect(missing == null);
@@ -168,10 +168,10 @@ jit_errors_become_strings :: (t: *Test) {
 } @test
 
 verifier_rejects_missing_terminator :: (t: *Test) {
-    ctx := context_create();
-    defer dispose(ctx);
+    ctx := llvm_context_create();
+    defer close(*ctx);
     m := module_create(ctx, "m");
-    defer dispose(m);
+    defer close(*m);
     fn := add_function(m, "bad", function_type(void_type(ctx)));
     append_block(ctx, fn, "entry"); // a block must end in a terminator; this one is empty
     expect(!verify_function(fn));
@@ -181,12 +181,12 @@ verifier_rejects_missing_terminator :: (t: *Test) {
 } @test
 
 verifier_rejects_wrong_return_type :: (t: *Test) {
-    ctx := context_create();
-    defer dispose(ctx);
+    ctx := llvm_context_create();
+    defer close(*ctx);
     m := module_create(ctx, "m");
-    defer dispose(m);
+    defer close(*m);
     b := builder_create(ctx);
-    defer dispose(b);
+    defer close(*b);
     i32 := int_type(ctx, 32);
     fn := add_function(m, "bad", function_type(i32));
     position_at_end(b, append_block(ctx, fn, "entry"));
@@ -195,10 +195,10 @@ verifier_rejects_wrong_return_type :: (t: *Test) {
 } @test
 
 verifier_accepts_good_ir :: (t: *Test) {
-    ctx := context_create();
-    defer dispose(ctx);
+    ctx := llvm_context_create();
+    defer close(*ctx);
     m := module_create(ctx, "m");
-    defer dispose(m);
+    defer close(*m);
     add_add(ctx, m);
     add_sum_to(ctx, m);
     expect_equal(verify_module(m), "");
@@ -209,12 +209,12 @@ verifier_accepts_good_ir :: (t: *Test) {
 } @test
 
 parses_ir_and_reports_errors :: (t: *Test) {
-    ctx := context_create();
-    defer dispose(ctx);
+    ctx := llvm_context_create();
+    defer close(*ctx);
     m, error := parse_ir(ctx, "define i32 @seven() {\n  ret i32 7\n}\n");
     expect_equal(error, "");
     require(m != null);
-    defer dispose(m);
+    defer close(*m);
     expect(module_function(m, "seven") != null);
     expect(module_function(m, "eight") == null);
     bad, bad_error := parse_ir(ctx, "define i32 @oops( {\n");
@@ -223,29 +223,30 @@ parses_ir_and_reports_errors :: (t: *Test) {
 } @test
 
 bitcode_round_trip :: (t: *Test) {
-    ctx := context_create();
-    defer dispose(ctx);
+    ctx := llvm_context_create();
+    defer close(*ctx);
     m := module_create(ctx, "m");
-    defer dispose(m);
+    defer close(*m);
     add_add(ctx, m);
     bytes := write_bitcode(m);
+    defer array_free(bytes);
     require(bytes.count > 4);
     expect_equal(bytes[0], 0x42);
     expect_equal(bytes[1], 0x43); // "BC"
     back, error := parse_ir(ctx, cast(string) bytes);
     expect_equal(error, "");
     require(back != null);
-    defer dispose(back);
+    defer close(*back);
     expect(module_function(back, "add") != null);
 } @test
 
 optimizer_folds_and_keeps_results :: (t: *Test) {
-    init_native_target();
-    tm, error := target_machine_create();
+    llvm_init_native_target();
+    tm, error := llvm_target_machine_create();
     require(error == "");
-    defer dispose(tm);
-    jit := jit_create();
-    defer dispose(*jit);
+    defer close(*tm);
+    jit := llvm_jit_create();
+    defer close(*jit);
     m := module_create(jit.llvm_context, "m");
     add_sum_to(jit.llvm_context, m);
     configure_module(m, tm);
@@ -259,8 +260,8 @@ optimizer_folds_and_keeps_results :: (t: *Test) {
     expect_equal(sum_to(100000), 5000050000);
 
     // Through memory and arithmetic to a constant: the optimized text must say so.
-    ctx := context_create();
-    defer dispose(ctx);
+    ctx := llvm_context_create();
+    defer close(*ctx);
     folded, parse_error := parse_ir(ctx, #string IR
 define i32 @seven() {
   %slot = alloca i32
@@ -272,7 +273,7 @@ define i32 @seven() {
 IR);
     expect_equal(parse_error, "");
     require(folded != null);
-    defer dispose(folded);
+    defer close(*folded);
     expect(contains_text(print_ir(folded), "alloca"));
     expect_equal(optimize(folded, "default<O2>"), "");
     expect(!contains_text(print_ir(folded), "alloca"));
@@ -282,18 +283,19 @@ IR);
 } @test
 
 emits_native_object_to_memory_and_file :: (t: *Test) {
-    init_native_target();
-    tm, error := target_machine_create();
+    llvm_init_native_target();
+    tm, error := llvm_target_machine_create();
     require(error == "");
-    defer dispose(tm);
-    ctx := context_create();
-    defer dispose(ctx);
+    defer close(*tm);
+    ctx := llvm_context_create();
+    defer close(*ctx);
     m := module_create(ctx, "m");
-    defer dispose(m);
+    defer close(*m);
     add_add(ctx, m);
     configure_module(m, tm);
 
     bytes, emit_error := emit_to_memory(tm, m);
+    defer array_free(bytes);
     expect_equal(emit_error, "");
     require(bytes.count > 16);
     #if OS == .LINUX {
@@ -306,6 +308,7 @@ emits_native_object_to_memory_and_file :: (t: *Test) {
         expect(bytes[0] == 0x64 && bytes[1] == 0x86);
     }
     symbols, symbols_error := object_symbols(bytes);
+    defer array_free(symbols);
     expect_equal(symbols_error, "");
     found := false;
     for symbols if it == "add" || it == "_add" found = true;
@@ -321,6 +324,7 @@ emits_native_object_to_memory_and_file :: (t: *Test) {
     expect(memcmp(from_file.data, bytes.data, bytes.count) == 0);
 
     assembly := emit_to_memory(tm, m, assembly = true);
+    defer array_free(assembly);
     expect(contains_text(cast(string) assembly, "add"));
 
     bad := emit_object_file(tm, m, "/no/such/directory/x.o");
@@ -328,9 +332,9 @@ emits_native_object_to_memory_and_file :: (t: *Test) {
 } @test
 
 cross_compiles_for_every_target :: (t: *Test) {
-    init_all_targets();
-    ctx := context_create();
-    defer dispose(ctx);
+    llvm_init_all_targets();
+    ctx := llvm_context_create();
+    defer close(*ctx);
     Case :: struct {
         triple: string;
         magic: [] u8;
@@ -346,20 +350,21 @@ cross_compiles_for_every_target :: (t: *Test) {
         .{ "wasm32-unknown-unknown", .[0x00, 0x61, 0x73, 0x6d], 0, 0x00 },
     ];
     for c: cases {
-        tm, error := target_machine_create(c.triple);
+        tm, error := llvm_target_machine_create(c.triple);
         expect_equal(error, "");
         if error continue;
-        defer dispose(tm);
+        defer close(*tm);
         m := module_create(ctx, "m");
-        defer dispose(m);
+        defer close(*m);
         add_add(ctx, m);
         configure_module(m, tm);
         bytes, emit_error := emit_to_memory(tm, m);
+        defer array_free(bytes);
         expect_equal(emit_error, "");
         require(bytes.count > 20);
         for c.magic expect_equal(bytes[it_index], it);
         expect_equal(bytes[c.machine_at], c.machine);
     }
-    _, unknown := target_machine_create("not-a-real-target");
+    _, unknown := llvm_target_machine_create("not-a-real-target");
     expect(unknown.count > 0);
 } @test
