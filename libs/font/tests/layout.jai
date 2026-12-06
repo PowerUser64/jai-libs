@@ -79,11 +79,11 @@ a_shapers_glyphs_are_placed_as_given :: (t: *Test) {
     // A cluster isn't split by a line break: here A and a dot are one cluster, which passes the width, so the line
     // breaks before V instead.
     together := Font_Shaped_Glyph.[
-        .{glyph = 2, cluster = 0, x_advance = 700},
-        .{glyph = 13, cluster = 0, x_advance = 300},
-        .{glyph = 5, cluster = 3, x_advance = 600},
+        .{ glyph = 2, cluster = 0, x_advance = 700 },
+        .{ glyph = 13, cluster = 0, x_advance = 300 },
+        .{ glyph = 5, cluster = 3, x_advance = 600 },
     ];
-    narrow := layout_shaped(*face, text, together, .{size = 10, max_width = 8});
+    narrow := layout_shaped(*face, text, together, .{ size = 10, max_width = 8 });
     defer free_layout(*narrow);
     expect(narrow.lines.count == 2 && narrow.lines[0].count == 2 && narrow.lines[1].count == 1, tprint("%", narrow.lines));
 } @test
@@ -117,4 +117,36 @@ line_metrics_scale :: (t: *Test) {
     a, d, h = line_metrics(*noto, 20);
     // 1069 and -293 units at 20/1000: 21.38 and -5.86 pixels.
     expect(a == 1368 && d == -375 && h == 1368 + 375, tprint("% % %", a, d, h));
+} @test
+
+out_of_order_clusters_stay_together :: (t: *Test) {
+    // As kb_text_shape gives an Indic pre-base matra: a glyph of a later cluster before its base's. Here "AAV" with
+    // V drawn before the second A; the two are one group (cluster 1), which no line breaks into.
+    face := open_test_font("SYNTHETIC");
+    reordered := Font_Shaped_Glyph.[
+        .{ glyph = 2, cluster = 0, x_advance = 700 },
+        .{ glyph = 5, cluster = 2, x_advance = 600 },
+        .{ glyph = 2, cluster = 1, x_advance = 700 },
+    ];
+    l := layout_shaped(*face, "AAV", reordered, .{ size = 10, max_width = 10 });
+    defer free_layout(*l);
+    expect(l.lines.count == 2 && l.lines[1].count == 2 && l.lines[1].text_start == 1 && l.lines[1].text_end == 3, tprint("%", l.lines));
+    expect(l.glyphs[1].cluster == 2 && l.glyphs[2].cluster == 1, "placed glyphs keep the shaper's clusters");
+    // After a space: "AA VA" with the last two reordered. The second line's text starts at the group's least
+    // cluster, the V.
+    spaced := Font_Shaped_Glyph.[
+        .{ glyph = 2, cluster = 0, x_advance = 700 },
+        .{ glyph = 2, cluster = 1, x_advance = 700 },
+        .{ glyph = 1, cluster = 2, x_advance = 250 },
+        .{ glyph = 2, cluster = 4, x_advance = 700 },
+        .{ glyph = 5, cluster = 3, x_advance = 600 },
+    ];
+    s := layout_shaped(*face, "AA VA", spaced, .{ size = 10, max_width = 16 });
+    defer free_layout(*s);
+    expect(s.lines.count == 2 && s.lines[0].count == 3 && s.lines[1].text_start == 3 && s.lines[1].text_end == 5, tprint("%", s.lines));
+    // A no-break space isn't a place to break: the second line runs on past it and breaks inside the word, where a
+    // space would have let it break before "AA".
+    nbsp := layout_text(*face, "AA AA\xC2\xA0AA", .{ size = 10, max_width = 30 });
+    defer free_layout(*nbsp);
+    expect(nbsp.lines.count == 3 && nbsp.lines[1].count == 4, tprint("%", nbsp.lines));
 } @test

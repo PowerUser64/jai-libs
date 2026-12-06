@@ -77,7 +77,7 @@ Layout is two steps so a real shaper can replace the first. `shape_simple` is ri
 without ligatures or marks. For complex scripts, a shaper (such as kb_text_shape or HarfBuzz) gives glyph IDs,
 advances, offsets and clusters; put them in `Font_Shaped_Glyph`s, in font units, with `cluster` the byte offset of
 the glyph's text, and call `layout_shaped`. It breaks lines at clusters following a space, tab or hyphen, never
-inside a cluster, and at line feeds; the placed glyphs keep their clusters, and each line its range of the text.
+inside a cluster, and at line feeds. Clusters needn't increase: where a shaper puts a later cluster first (an Indic pre-base matra), the glyphs between are kept together as one cluster; the placed glyphs keep their clusters, and each line its range of the text.
 Rasterizing and caching take glyph IDs, so they work unchanged.
 
 ## How it works
@@ -120,7 +120,7 @@ the documentation, or GPL-2.0) with each one. This library is MIT, like the rest
 
 ## Tests
 
-`jacket test` runs 20 tests and 2 doc examples, checked against values from independent sources:
+`jacket test` runs 21 tests and 2 doc examples, checked against values from independent sources:
 
 - `tables.jai`: every metric of head, hhea, maxp and OS/2, the character map at 2,080 code points (Noto Sans, format
   4) and 178 of each synthetic font (format 12), and the advance, bearing, box, points and contours of 28 glyphs of Noto
@@ -134,7 +134,7 @@ the documentation, or GPL-2.0) with each one. This library is MIT, like the rest
   and the synthetic font at 12, 17.5, 20, 33.25 and 40 pixels per em against FreeType 2.14.1's unhinted rendering.
   FreeType flattens curves more coarsely (to about 1/16 pixel, against 1/64 here) and rounds points to 1/64 pixel, so
   the test allows 24 levels at a pixel and a mean of 6 over the pixels edges cross; the worst seen is 18 and 5.4.
-- `layout.jai`, `cache.jai`: line breaking at spaces, hyphens and line feeds and inside long words, kerning in
+- `layout.jai`, `cache.jai`: line breaking at spaces, hyphens and line feeds (not no-break spaces) and inside long words, clusters out of order (as for Indic pre-base matras) kept together, kerning in
   layout, a shaper's offsets and clusters, UTF-8 decoding and its errors, line metrics; the cache's bitmaps against
   `render_glyph`'s at each subpixel position, and its atlas growing, emptying and refusing a glyph too big for it.
 - `golden.jai`: two paragraphs at 13 and 21.5 pixels per em against PGM images, exactly.

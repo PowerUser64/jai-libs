@@ -91,8 +91,9 @@ layout_text :: (face: *Font_Face, text: string, options := Font_Layout_Options.{
     return layout_shaped(face, text, shaped, options);
 }
 
-// Glyphs from a shaper, for `text`, placed on lines. A line breaks before a glyph whose cluster follows a space, a
-// tab or a hyphen, when the next word would pass `max_width`, and after a line feed (whose glyph isn't placed). A
+// Glyphs from a shaper, for `text`, placed on lines. Clusters needn't increase: where a shaper puts a later
+// cluster first (as for an Indic pre-base matra), the glyphs between are kept together as one. A line breaks before a
+// glyph whose cluster follows a space, a tab or a hyphen, when the next word would pass `max_width`, and after a line feed (whose glyph isn't placed). A
 // word wider than the line breaks between glyphs. Allocated from `context.allocator`.
 layout_shaped :: (face: *Font_Face, text: string, shaped: [] Font_Shaped_Glyph, options := Font_Layout_Options.{}) -> Font_Layout {
     layout: Font_Layout;
@@ -113,6 +114,27 @@ layout_shaped :: (face: *Font_Face, text: string, shaped: [] Font_Shaped_Glyph, 
     }
     ranges: [..] Range;
     ranges.allocator = temp;
+    // Clusters, merged where a shaper gives them out of order (an Indic pre-base matra comes before its base, with a
+    // later cluster): a line may break between glyphs i - 1 and i only if every cluster before is below every
+    // cluster from i on, and each group between such places takes its least cluster.
+    group := NewArray(shaped.count, int,, temp);
+    suffix_min := NewArray(shaped.count + 1, int,, temp);
+    suffix_min[shaped.count] = S64_MAX;
+    for < k: 0..shaped.count - 1 suffix_min[k] = min(shaped[k].cluster, suffix_min[k + 1]);
+    {
+        k, prefix_max := 0, S64_MIN;
+        while k < shaped.count {
+            first, least := k, shaped[k].cluster;
+            prefix_max = max(prefix_max, shaped[k].cluster);
+            k += 1;
+            while k < shaped.count && prefix_max >= suffix_min[k] {
+                prefix_max = max(prefix_max, shaped[k].cluster);
+                least = min(least, shaped[k].cluster);
+                k += 1;
+            }
+            for j: first..k - 1 group[j] = least;
+        }
+    }
     start, text_start, pen := 0, 0, 0;
     break_at := -1;
     i := 0;
@@ -125,17 +147,18 @@ layout_shaped :: (face: *Font_Face, text: string, shaped: [] Font_Shaped_Glyph, 
             i += 1;
             continue;
         }
-        if i > start && shaped[i - 1].cluster != s.cluster && !is_space(c) {
-            p := char_at(text, shaped[i - 1].cluster);
-            if is_space(p) || p == #char "-" break_at = i;
+        // A break is allowed before a new group whose text follows a space, tab or hyphen (not a no-break space).
+        if i > start && group[i - 1] != group[i] && !is_space(c) && group[i] > 0 {
+            p := text[group[i] - 1];
+            if p == #char " " || p == #char "\t" || p == #char "-" break_at = i;
         }
         if max_width && i > start && !is_space(c) && font_scale(face, pen + s.x_advance, ppem64) > max_width {
             end := ifx break_at > start then break_at else i;
             // A glyph of a cluster stays with the rest of it; a line that is all one cluster doesn't break.
-            while end > start && shaped[end - 1].cluster == shaped[end].cluster end -= 1;
+            while end > start && group[end - 1] == group[end] end -= 1;
             if end > start {
-                array_add(*ranges, .{ start, end, text_start, shaped[end].cluster });
-                start, text_start, break_at = end, shaped[end].cluster, -1;
+                array_add(*ranges, .{ start, end, text_start, group[end] });
+                start, text_start, break_at = end, group[end], -1;
                 pen = 0;
                 for k: end..i - 1 pen += shaped[k].x_advance;
             }
