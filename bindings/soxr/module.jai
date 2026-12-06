@@ -1,6 +1,7 @@
 // soxr, the SoX Resampler: high-quality sample-rate conversion. [resample] converts audio held in memory in one call;
 // a [Soxr_Resampler] converts a stream piece by piece, with fixed buffers for real-time use, and
-// [open_variable_resampler] makes one whose rate can glide while it runs.
+// [open_variable_resampler] makes one whose rate can glide while it runs. Samples are interleaved in one slice, or
+// planar: one slice per channel.
 //
 // ```jai
 // sawtooth: [44100] float32; // one second at 44.1 kHz
@@ -78,6 +79,7 @@ Soxr_Options :: struct {
     output_type := Soxr_Data_Type.FLOAT32;
     gain := 1.0; // Linear, applied while converting. Integer output that would overflow is clipped: see [clips].
     dither := true; // Adds TPDF dither when rounding to `.INT16` output, as soxr does by default. Ignored otherwise.
+    planar := false; // One slice per channel, in and out, instead of interleaved samples: see the planar [process].
 }
 
 // soxr's version, such as "0.1.3". Static.
@@ -133,6 +135,85 @@ resample :: (input: [] $T, input_rate: float64, output_rate: float64, channels :
     return output, "";
 } @UseResult
 
+// Converts planar audio held in memory, one slice per channel, all the same length, from `input_rate` to
+// `output_rate`, and returns all of it, one slice per channel, as [resample] does for interleaved audio. The result is
+// one allocation from `context.allocator`, channels and all: free it with `array_free`.
+//
+// Fails as the interleaved [resample] does, and when the channels differ in length.
+//
+// ```jai
+// #import "Math";
+// left: [300] float32;
+// right: [300] float32;
+// for 0..299 {
+//     left[it] = 0.25;
+//     right[it] = -0.25;
+// }
+// out, error := resample(([] float32).[left, right], 48000, 16000, quality = .VERY_HIGH);
+// defer array_free(out);
+// assert(error == "" && out.count == 2 && out[0].count == 100 && out[1].count == 100);
+// assert(abs(out[0][50] - 0.25) < 0.001 && abs(out[1][50] + 0.25) < 0.001); // each channel stays apart
+// ```
+resample :: (input: [][] $T, input_rate: float64, output_rate: float64, quality := Soxr_Quality.HIGH, phase := Soxr_Phase.LINEAR) -> [][] T, error: string
+#modify {
+    return is_sample_type(T), "soxr.resample: samples must be float32, float64, s32 or s16";
+}
+
+{
+    options: Soxr_Options;
+    options.quality = quality;
+    options.phase = phase;
+    options.input_type = data_type_of(T);
+    options.output_type = options.input_type;
+    options.dither = false; // So that one-shot results are repeatable.
+    options.planar = true;
+    r, error := open_resampler(input_rate, output_rate, input.count, options);
+    defer close(*r);
+    if error return .[], replace_prefix(error, "soxr.open_resampler", "soxr.resample");
+    frames := input[0].count;
+    for input if it.count != frames return .[], tprint("soxr.resample: channel % has % samples, and channel 0 has %", it_index, it.count, frames);
+
+    // One block: the channels' slices, then each channel's samples, room for a few frames more than soxr gives.
+    capacity := cast(int) ceil(cast(float64) frames * output_rate / input_rate) + 16;
+    header := input.count * size_of([] T);
+    block := alloc(header + input.count * capacity * size_of(T));
+    output: [][] T;
+    output.data = cast(*[] T) block;
+    output.count = input.count;
+    for *output {
+        it.data = cast(*T) (cast(*u8) block + header) + it_index * capacity;
+        it.count = capacity;
+    }
+
+    written := 0;
+    rest := NewArray(input.count, [] T,, temp);
+    views := NewArray(input.count, [] T,, temp);
+    used := 0;
+    while true {
+        for *views it.* = array_view(output[it_index], written, capacity - written);
+        for *rest it.* = array_view(input[it_index], used, frames - used);
+        w, u, e := process(*r, rest, views);
+        if e error = e;
+        if error || (w == 0 && u == 0) break;
+        written += w;
+        used += u;
+    }
+    while !error {
+        for *views it.* = array_view(output[it_index], written, capacity - written);
+        w, e := flush(*r, views);
+        if e error = e;
+        if error || w == 0 break;
+        written += w;
+    }
+    if !error && written == capacity error = "soxr.resample: soxr gave more output than expected";
+    if error {
+        free(block);
+        return .[], replace_prefix(replace_prefix(error, "soxr.process", "soxr.resample"), "soxr.flush", "soxr.resample");
+    }
+    for *output it.count = written;
+    return output, "";
+} @UseResult
+
 // A stream being resampled: [open_resampler] or [open_variable_resampler], any number of [process] calls, then
 // [flush] for the end of the stream, with [close] at the end. The size of the pieces makes no difference to the
 // result.
@@ -159,6 +240,7 @@ Soxr_Resampler :: struct {
     io_ratio: float64; // Input rate over output rate. For a variable-rate one, the last given to [set_io_ratio].
     max_io_ratio: float64; // The largest [set_io_ratio] takes. The same as `io_ratio` for a fixed rate.
     variable_rate: bool;
+    planar: bool; // Takes and gives one slice per channel, from `Soxr_Options.planar`.
     ended: bool; // [flush] has been called since opening or [reset].
 }
 
@@ -240,7 +322,7 @@ process :: (r: *Soxr_Resampler, input: [] $I, output: [] $O) -> written: [] O, u
 }
 
 {
-    error := check_call(r, data_type_of(I), data_type_of(O), input.count, "process");
+    error := check_call(r, data_type_of(I), data_type_of(O), input.count, "process", planar = false);
     if error return .[], 0, error;
     if output.count % r.channels return .[], 0, tprint("soxr.process: an output of % samples doesn't divide into % channels", output.count, r.channels);
 
@@ -262,7 +344,7 @@ process :: (r: *Soxr_Resampler, input: [] $I, output: *[..] $O) -> error: string
 }
 
 {
-    error := check_call(r, data_type_of(I), data_type_of(O), input.count, "process");
+    error := check_call(r, data_type_of(I), data_type_of(O), input.count, "process", planar = false);
     if error return error;
 
     empty: I;
@@ -291,7 +373,7 @@ flush :: (r: *Soxr_Resampler, output: [] $O) -> written: [] O, error: string
 }
 
 {
-    error := check_call(r, r.input_type, data_type_of(O), 0, "flush", ending = true);
+    error := check_call(r, r.input_type, data_type_of(O), 0, "flush", planar = false, ending = true);
     if error return .[], error;
     if output.count % r.channels return .[], tprint("soxr.flush: an output of % samples doesn't divide into % channels", output.count, r.channels);
     r.ended = true;
@@ -309,7 +391,7 @@ flush :: (r: *Soxr_Resampler, output: *[..] $O) -> error: string
 }
 
 {
-    error := check_call(r, r.input_type, data_type_of(O), 0, "flush", ending = true);
+    error := check_call(r, r.input_type, data_type_of(O), 0, "flush", planar = false, ending = true);
     if error return error;
     r.ended = true;
     ROOM :: 4096;
@@ -319,6 +401,149 @@ flush :: (r: *Soxr_Resampler, output: *[..] $O) -> error: string
         odone: u64;
         c_error := C.soxr_process(r.handle, null, 0, null, output.data + start, ROOM, *odone);
         output.count = start + cast(int) odone * r.channels;
+        if c_error return soxr_error("flush", c_error);
+        if !odone break;
+    }
+    return "";
+}
+
+// Resamples planar audio, one slice per channel, as much as fits in `output`, one slice per channel, and returns how many
+// frames were written to each output channel and how many were used from each input channel. The resampler must have
+// been opened with `planar` set, and the slices must number its channels, the input ones all the same length and the
+// output ones too. Otherwise it's as the interleaved [process]: call it again with the rest, and with empty slices
+// once the input runs out, before [flush]. Up to 32 channels, nothing is allocated; with more, the lists of channels
+// soxr takes go in temporary storage.
+//
+// ```jai
+// options: Soxr_Options;
+// options.planar = true;
+// r := open_resampler(44100, 22050, channels = 2, options);
+// defer close(*r);
+// left, right: [1000] float32;
+// out_left, out_right: [256] float32;
+// input := ([] float32).[left, right];
+// output := ([] float32).[out_left, out_right];
+// total := 0;
+// while input[0].count {
+//     written, used, error := process(*r, input, output);
+//     assert(error == "");
+//     total += written;
+//     for *input {
+//         it.data += used;
+//         it.count -= used;
+//     }
+// }
+// while true {
+//     written, error := flush(*r, output);
+//     assert(error == "");
+//     if !written break;
+//     total += written;
+// }
+// assert(total == 500);
+// ```
+process :: (r: *Soxr_Resampler, input: [][] $I, output: [][] $O) -> written: int, used: int, error: string
+#modify {
+    return is_sample_type(I) && is_sample_type(O), "soxr.process: samples must be float32, float64, s32 or s16";
+}
+
+{
+    error := check_planar(r, data_type_of(I), data_type_of(O), input.count, output.count, "process");
+    if error return 0, 0, error;
+    frames := input[0].count;
+    for input if it.count != frames return 0, 0, tprint("soxr.process: input channel % has % samples, and channel 0 has %", it_index, it.count, frames);
+    room := output[0].count;
+    for output if it.count != room return 0, 0, tprint("soxr.process: output channel % has room for % samples, and channel 0 for %", it_index, it.count, room);
+
+    empty_in: I;
+    empty_out: O;
+    stack_in: [STACK_CHANNELS] *void = ---;
+    stack_out: [STACK_CHANNELS] *void = ---;
+    ins := channel_pointers(input, *empty_in, stack_in);
+    outs := channel_pointers(output, *empty_out, stack_out);
+    idone, odone: u64;
+    c_error := C.soxr_process(r.handle, ins, cast(u64) frames, *idone, outs, cast(u64) room, *odone);
+    if c_error return 0, 0, soxr_error("process", c_error);
+    return cast(int) odone, cast(int) idone, "";
+}
+
+// Resamples all of `input`, planar, appending all the output soxr can give for it so far to `output`, an array per
+// channel. This allocates as the arrays grow; for a real-time thread, use the overload taking output slices.
+process :: (r: *Soxr_Resampler, input: [][] $I, output: [][..] $O) -> error: string
+#modify {
+    return is_sample_type(I) && is_sample_type(O), "soxr.process: samples must be float32, float64, s32 or s16";
+}
+
+{
+    error := check_planar(r, data_type_of(I), data_type_of(O), input.count, output.count, "process");
+    if error return error;
+    frames := input[0].count;
+    for input if it.count != frames return tprint("soxr.process: input channel % has % samples, and channel 0 has %", it_index, it.count, frames);
+    start := output[0].count;
+    for output if it.count != start return tprint("soxr.process: output channel % holds % samples, and channel 0 %", it_index, it.count, start);
+
+    empty_in: I;
+    stack_in: [STACK_CHANNELS] *void = ---;
+    stack_out: [STACK_CHANNELS] *void = ---;
+    ins := channel_pointers(input, *empty_in, stack_in);
+    // Given no `idone`, soxr takes all the input at once and keeps what doesn't fit in the output for the next call.
+    while true {
+        room := cast(int) ceil(frames / r.io_ratio) + 64;
+        outs := grow_channels(output, start, room, stack_out);
+        odone: u64;
+        c_error := C.soxr_process(r.handle, ins, cast(u64) frames, null, outs, cast(u64) room, *odone);
+        start += cast(int) odone;
+        for *output it.count = start;
+        if c_error return soxr_error("process", c_error);
+        frames = 0;
+        if cast(int) odone < room break;
+    }
+    return "";
+}
+
+// Ends the input of a planar resampler, and returns how many frames of what soxr still holds it wrote to each channel
+// of `output`. Call it until it returns 0. After this, [process] fails until [reset].
+flush :: (r: *Soxr_Resampler, output: [][] $O) -> written: int, error: string
+#modify {
+    return is_sample_type(O), "soxr.flush: samples must be float32, float64, s32 or s16";
+}
+
+{
+    error := check_planar(r, r.input_type, data_type_of(O), r.channels, output.count, "flush", ending = true);
+    if error return 0, error;
+    room := output[0].count;
+    for output if it.count != room return 0, tprint("soxr.flush: output channel % has room for % samples, and channel 0 for %", it_index, it.count, room);
+    r.ended = true;
+    if !room return 0, "";
+    empty_out: O;
+    stack_out: [STACK_CHANNELS] *void = ---;
+    outs := channel_pointers(output, *empty_out, stack_out);
+    odone: u64;
+    c_error := C.soxr_process(r.handle, null, 0, null, outs, cast(u64) room, *odone);
+    if c_error return 0, soxr_error("flush", c_error);
+    return cast(int) odone, "";
+}
+
+// Ends the input of a planar resampler, and appends everything soxr still holds to `output`, an array per channel.
+// After this, [process] fails until [reset].
+flush :: (r: *Soxr_Resampler, output: [][..] $O) -> error: string
+#modify {
+    return is_sample_type(O), "soxr.flush: samples must be float32, float64, s32 or s16";
+}
+
+{
+    error := check_planar(r, r.input_type, data_type_of(O), r.channels, output.count, "flush", ending = true);
+    if error return error;
+    start := output[0].count;
+    for output if it.count != start return tprint("soxr.flush: output channel % holds % samples, and channel 0 %", it_index, it.count, start);
+    r.ended = true;
+    ROOM :: 4096;
+    stack_out: [STACK_CHANNELS] *void = ---;
+    while true {
+        outs := grow_channels(output, start, ROOM, stack_out);
+        odone: u64;
+        c_error := C.soxr_process(r.handle, null, 0, null, outs, ROOM, *odone);
+        start += cast(int) odone;
+        for *output it.count = start;
         if c_error return soxr_error("flush", c_error);
         if !odone break;
     }
@@ -418,7 +643,8 @@ create :: (input_rate: float64, output_rate: float64, channels: int, options: So
     if options.steep recipe |= C.SOXR_STEEP_FILTER;
     quality := C.soxr_quality_spec_(recipe, ifx variable_rate then cast(C.C_Ulong) C.SOXR_VR else 0);
 
-    io := C.soxr_io_spec_(cast(C.soxr_datatype_t) options.input_type, cast(C.soxr_datatype_t) options.output_type);
+    split := ifx options.planar then cast(u32) C.soxr_datatype_t.SPLIT else 0;
+    io := C.soxr_io_spec_(cast(C.soxr_datatype_t) ((cast(u32) options.input_type) | split), cast(C.soxr_datatype_t) ((cast(u32) options.output_type) | split));
     io.scale = options.gain;
     if !options.dither io.flags |= C.SOXR_NO_DITHER;
 
@@ -440,16 +666,51 @@ create :: (input_rate: float64, output_rate: float64, channels: int, options: So
     r.io_ratio = input_rate / output_rate;
     r.max_io_ratio = r.io_ratio;
     r.variable_rate = variable_rate;
+    r.planar = options.planar;
     return r, "";
 }
 
-check_call :: (r: *Soxr_Resampler, input: Soxr_Data_Type, output: Soxr_Data_Type, input_count: int, procedure: string, ending := false) -> error: string {
+check_call :: (r: *Soxr_Resampler, input: Soxr_Data_Type, output: Soxr_Data_Type, input_count: int, procedure: string, planar: bool, ending := false) -> error: string {
     if !r.handle return tprint("soxr.%: this Soxr_Resampler isn't open; get one from open_resampler", procedure);
+    if r.planar != planar {
+        if r.planar return tprint("soxr.%: the resampler is planar; give it one slice per channel", procedure);
+        return tprint("soxr.%: the resampler takes interleaved samples; open it with Soxr_Options.planar for one slice per channel", procedure);
+    }
     if r.ended && !ending return tprint("soxr.%: the input has ended with flush; call reset to start again", procedure);
     if !ending && input != r.input_type return tprint("soxr.%: the resampler takes %, not %", procedure, type_name(r.input_type), type_name(input));
     if output != r.output_type return tprint("soxr.%: the resampler gives %, not %", procedure, type_name(r.output_type), type_name(output));
     if input_count % r.channels return tprint("soxr.%: % samples don't divide into % channels", procedure, input_count, r.channels);
     return "";
+}
+
+check_planar :: (r: *Soxr_Resampler, input: Soxr_Data_Type, output: Soxr_Data_Type, input_channels: int, output_channels: int, procedure: string, ending := false) -> error: string {
+    error := check_call(r, input, output, 0, procedure, planar = true, ending = ending);
+    if error return error;
+    if input_channels != r.channels return tprint("soxr.%: % input channels, for a resampler of %", procedure, input_channels, r.channels);
+    if output_channels != r.channels return tprint("soxr.%: % output channels, for a resampler of %", procedure, output_channels, r.channels);
+    return "";
+}
+
+STACK_CHANNELS :: 32;
+
+// The list of channel pointers soxr takes for planar data: in `stack` for up to STACK_CHANNELS channels, otherwise in
+// temporary storage. A channel with no samples points at `empty`, since soxr reads a null list as the end of input.
+channel_pointers :: (channels: [][] $T, empty: *T, stack: [] *void) -> **void {
+    list := stack;
+    if channels.count > stack.count list = NewArray(channels.count, *void, false,, temp);
+    for channels list[it_index] = ifx it.count then cast(*void) it.data else cast(*void) empty;
+    return list.data;
+}
+
+// Makes room for `room` more frames after `start` in every channel, and lists where they begin.
+grow_channels :: (channels: [][..] $T, start: int, room: int, stack: [] *void) -> **void {
+    list := stack;
+    if channels.count > stack.count list = NewArray(channels.count, *void, false,, temp);
+    for *channels {
+        array_resize(it, start + room, initialize = false);
+        list[it_index] = it.data + start;
+    }
+    return list.data;
 }
 
 soxr_error :: (procedure: string, c_error: *u8) -> string {

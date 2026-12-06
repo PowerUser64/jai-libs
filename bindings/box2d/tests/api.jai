@@ -219,6 +219,30 @@ defaults_match_box2d :: (t: *Test) {
     expect(same(B2_Revolute_Joint_Def.{}, C.DefaultRevoluteJointDef()), "revolute joint def");
     expect(same(B2_Weld_Joint_Def.{}, C.DefaultWeldJointDef()), "weld joint def");
     expect(same(B2_Wheel_Joint_Def.{}, C.DefaultWheelJointDef()), "wheel joint def");
+    expect(same(B2_Mover_Joint_Def.{}, C.DefaultMoverJointDef()), "mover joint def");
+    expect(same(B2_Pogo_Joint_Def.{}, C.DefaultPogoJointDef()), "pogo joint def");
+    expect(same(B2_Explosion_Def.{}, C.DefaultExplosionDef()), "explosion def");
+
+    d := B2_Draw_Options.{};
+    cd := C.DefaultDebugDraw();
+    expect(same(d.drawing_bounds, cd.drawingBounds), "drawing bounds");
+    expect_equal(d.force_scale, cd.forceScale);
+    expect_equal(d.joint_scale, cd.jointScale);
+    expect_equal(d.shapes, cd.drawShapes);
+    expect_equal(d.joints, cd.drawJoints);
+    expect_equal(d.joint_extras, cd.drawJointExtras);
+    expect_equal(d.bounds, cd.drawBounds);
+    expect_equal(d.mass, cd.drawMass);
+    expect_equal(d.body_names, cd.drawBodyNames);
+    expect_equal(d.contacts, cd.drawContacts);
+    expect_equal(d.anchor_a, cd.drawAnchorA);
+    expect_equal(d.contact_normals, cd.drawContactNormals);
+    expect_equal(d.contact_forces, cd.drawContactForces);
+    expect_equal(d.friction_forces, cd.drawFrictionForces);
+    expect_equal(d.contact_features, cd.drawContactFeatures);
+    expect_equal(d.chain_normals, cd.drawChainNormals);
+    expect_equal(d.graph_colors, cd.drawGraphColors);
+    expect_equal(d.islands, cd.drawIslands);
 
     w := B2_World_Def.{};
     cw := C.DefaultWorldDef();
@@ -438,3 +462,203 @@ logger_receives_box2d_warnings :: (t: *Test) {
     if got.messages.count expect(contains(got.messages[0], "friction"), got.messages[0]);
     expect_equal(friction(shape), 0.6); // unchanged
 } @test
+
+// A snapshot puts a world back exactly: the same ids, the same positions, and the same steps after.
+snapshots_restore_exactly :: (t: *Test) {
+    world := create_world();
+    defer close(*world);
+    ground := create_body(world, .{ position = .{ 0, -1 } });
+    create_shape(ground, make_box(20, 1));
+    boxes: [10] B2_Body;
+    for *boxes {
+        it.* = create_body(world, .{ type = .DYNAMIC, position = .{ 0.3 * it_index, 1 + 1.1 * it_index }, angular_velocity = 0.5 });
+        create_shape(it.*, make_box(0.5, 0.5));
+    }
+    for 1..20 step(world, 1.0 / 60);
+
+    saved := snapshot(world);
+    defer array_free(saved);
+    expect(saved.count > 0);
+    hash_then := state_hash(world);
+    before: [10] B2_Transform;
+    for boxes before[it_index] = transform(it);
+
+    for 1..60 step(world, 1.0 / 60);
+    later: [10] B2_Transform;
+    for boxes later[it_index] = transform(it);
+    hash_later := state_hash(world);
+    expect(hash_later != hash_then);
+
+    // Things made after the snapshot are gone; user data is gone; the world's own stays.
+    extra := create_body(world, .{ type = .DYNAMIC });
+    mark := 7;
+    set_user_data(boxes[0], *mark);
+    set_user_data(world, *mark);
+
+    expect_equal(restore(world, saved), "");
+    expect(!is_valid(extra), "a body made after the snapshot is gone");
+    expect(user_data(boxes[0], int) == null, "body user data is nulled");
+    expect(user_data(world) == *mark, "the world's user data stays");
+    expect_equal(state_hash(world), hash_then);
+    for boxes {
+        expect(is_valid(it));
+        expect(same_transform(transform(it), before[it_index]), tprint("box % is back where it was", it_index));
+    }
+    for 1..60 step(world, 1.0 / 60);
+    for boxes expect(same_transform(transform(it), later[it_index]), tprint("box % steps as before", it_index));
+    expect_equal(state_hash(world), hash_later);
+
+    // A copy steps exactly as the original did.
+    copy, error := create_world_from_snapshot(saved);
+    defer close(*copy);
+    expect_equal(error, "");
+    expect(is_valid(copy) && copy != world);
+    expect(user_data(copy) == null);
+    expect_equal(counts(copy).bodies, 11);
+    for 1..60 step(copy, 1.0 / 60);
+    found := overlap_aabb(copy, .{ .{ -100, 0 }, .{ 100, 100 } });
+    defer array_free(found);
+    matched := 0;
+    for found {
+        b := body_of(it);
+        if body_type(b) != .DYNAMIC continue;
+        // The copy's bodies have the original's slots.
+        for boxes if b.index1 == it.index1 && b.generation == it.generation {
+            expect(same_transform(transform(b), later[it_index]), tprint("the copy's box % steps as the original's", it_index));
+            matched += 1;
+        }
+    }
+    expect_equal(matched, 10);
+} @test
+
+snapshot_errors :: (t: *Test) {
+    world := create_world();
+    defer close(*world);
+    ball := create_body(world, .{ type = .DYNAMIC, position = .{ 0, 5 } });
+    create_shape(ball, B2_Circle.{ radius = 0.5 });
+
+    junk: [64] u8;
+    for *junk it.* = cast,trunc(u8) (it_index * 37);
+    error := restore(world, junk);
+    expect(error != "" && begins_with(error, "box2d.restore: "), error);
+    expect(is_valid(ball) && position(ball) == Vector2.{ 0, 5 }, "a rejected image leaves the world as it was");
+    empty: [] u8;
+    expect_equal(restore(world, empty), "box2d.restore: an image of 0 bytes isn't a snapshot");
+
+    copy, copy_error := create_world_from_snapshot(junk);
+    expect(!is_valid(copy) && begins_with(copy_error, "box2d.create_world_from_snapshot: "), copy_error);
+    close(*copy);
+    _, workers_error := create_world_from_snapshot(junk, worker_count = 0);
+    expect_equal(workers_error, "box2d.create_world_from_snapshot: worker_count is 0; it must be at least 1");
+
+    closed: B2_World;
+    expect_equal(restore(closed, junk), "box2d.restore: the world is zero or closed");
+} @test
+
+// Debug drawing hands each kind of shape to its own procedure, typed, in world coordinates or with its transform.
+draw_gives_typed_shapes :: (t: *Test) {
+    world := create_world(.{ gravity = .{ 0, 0 } });
+    defer close(*world);
+    crate := create_body(world, .{ type = .DYNAMIC, position = .{ 1, 2 }, rotation = make_rot(PI / 2), name = "crate" });
+    create_shape(crate, make_box(0.5, 0.25), .{ material = .{ custom_color = 0x123456 } });
+    ball := create_body(world, .{ type = .DYNAMIC, position = .{ -3, 0 } });
+    create_shape(ball, B2_Circle.{ center = .{ 0.5, 0 }, radius = 0.75 });
+    pill := create_body(world, .{ position = .{ 0, -4 } });
+    create_shape(pill, B2_Capsule.{ .{ -1, 0 }, .{ 1, 0 }, 0.25 });
+    line := create_body(world, .{ position = .{ 5, 5 } });
+    create_shape(line, B2_Segment.{ .{ 0, 0 }, .{ 2, 0 } });
+
+    Seen :: struct {
+        polygons: int;
+        polygon_transform: B2_Transform;
+        polygon_vertices: [8] Vector2;
+        polygon_count: int;
+        polygon_color: u32;
+        circles: int;
+        circle_transform: B2_Transform;
+        circle: B2_Circle;
+        capsules: int;
+        capsule: B2_Capsule;
+        segments: int;
+        segment: B2_Segment;
+        bounds: int;
+        texts: [..] string;
+    }
+    seen: Seen;
+    defer {
+        for seen.texts free(it);
+        array_free(seen.texts);
+    }
+    drawer: B2_Debug_Draw(Seen);
+    drawer.solid_polygon = (s: *Seen, transform: B2_Transform, vertices: [] Vector2, radius: float, color: u32) {
+        s.polygons += 1;
+        s.polygon_transform = transform;
+        s.polygon_count = vertices.count;
+        for vertices s.polygon_vertices[it_index] = it;
+        s.polygon_color = color;
+    };
+    drawer.solid_circle = (s: *Seen, transform: B2_Transform, circle: B2_Circle, color: u32) {
+        s.circles += 1;
+        s.circle_transform = transform;
+        s.circle = circle;
+    };
+    drawer.solid_capsule = (s: *Seen, capsule: B2_Capsule, color: u32) {
+        s.capsules += 1;
+        s.capsule = capsule;
+    };
+    drawer.segment = (s: *Seen, segment: B2_Segment, color: u32) {
+        s.segments += 1;
+        s.segment = segment;
+    };
+    drawer.bounds = (s: *Seen, aabb: B2_AABB, color: u32) {
+        s.bounds += 1;
+    };
+    drawer.text = (s: *Seen, point: Vector2, text: string, color: u32) {
+        array_add(*s.texts, copy_string(text));
+    };
+
+    draw(world, *seen, drawer);
+    expect_equal(seen.polygons, 1);
+    expect_equal(seen.polygon_count, 4);
+    expect(seen.polygon_transform.p == Vector2.{ 1, 2 });
+    expect_near(angle(seen.polygon_transform.q), PI / 2, 0.002);
+    expect(seen.polygon_vertices[0] == Vector2.{ -0.5, -0.25 } && seen.polygon_vertices[2] == Vector2.{ 0.5, 0.25 }, "vertices in the body's frame");
+    expect_equal(seen.polygon_color, 0x123456);
+    expect_equal(seen.circles, 1);
+    expect(seen.circle_transform.p == Vector2.{ -3, 0 });
+    expect(seen.circle.center == Vector2.{ 0.5, 0 } && seen.circle.radius == 0.75, "the circle in its body's frame");
+    expect_equal(seen.capsules, 1);
+    expect(seen.capsule.center1 == Vector2.{ -1, -4 } && seen.capsule.center2 == Vector2.{ 1, -4 } && seen.capsule.radius == 0.25, "the capsule in world coordinates");
+    expect_equal(seen.segments, 1);
+    expect(seen.segment.point1 == Vector2.{ 5, 5 } && seen.segment.point2 == Vector2.{ 7, 5 }, "the segment in world coordinates");
+    expect_equal(seen.bounds, 0);
+    expect_equal(seen.texts.count, 0);
+
+    // Options: bounds and names, and no shapes.
+    reset :: (s: *Seen) {
+        for s.texts free(it);
+        array_free(s.texts);
+        s.* = .{};
+    }
+    reset(*seen);
+    draw(world, *seen, drawer, .{ shapes = false, bounds = true, body_names = true });
+    expect_equal(seen.polygons, 0);
+    expect_equal(seen.bounds, 4);
+    found_name := false;
+    for seen.texts if it == "crate" found_name = true;
+    expect(found_name, "the body's name is drawn");
+
+    // Only what's inside the drawing bounds.
+    reset(*seen);
+    draw(world, *seen, drawer, .{ drawing_bounds = .{ .{ 4, 4 }, .{ 8, 6 } } });
+    expect_equal(seen.segments, 1);
+    expect_equal(seen.polygons + seen.circles + seen.capsules, 0);
+
+    // A drawer with nothing set draws nothing, and everything turned on doesn't crash it.
+    empty: B2_Debug_Draw(Seen);
+    draw(world, *seen, empty, .{ joints = true, joint_extras = true, bounds = true, mass = true, body_names = true, contacts = true, contact_normals = true, contact_forces = true, friction_forces = true, contact_features = true, graph_colors = true, islands = true });
+} @test
+
+same_transform :: (a: B2_Transform, b: B2_Transform) -> bool {
+    return a.p == b.p && a.q.c == b.q.c && a.q.s == b.q.s;
+}
