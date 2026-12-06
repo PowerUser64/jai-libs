@@ -176,7 +176,11 @@ merge_macos :: (work: string, platform: string, archive: string, output: string)
         defined += 1;
     }
     if defined != 1 die("% global definitions in %, expected only _%", defined, merged, ENTRY);
-    print("exports only _%\n", ENTRY);
+    // And ONNX Runtime really is inside, as a local definition, rather than left for the final link to find elsewhere.
+    result, out, err, _ = run_command("nm", "-u", merged, capture_and_return_output = true);
+    if result.type != .EXITED || result.exit_code != 0 die("nm failed: %", err);
+    for line: split(out, "\n") if trim(line) == "_OrtGetApiBase" || begins_with(trim(line), "__ZN11onnxruntime") die("% still needs % from outside", merged, trim(line));
+    print("exports only _%, with ONNX Runtime inside\n", ENTRY);
 
     run("libtool", "-static", "-no_warning_for_no_symbols", "-o", output, merged);
 }
@@ -217,24 +221,38 @@ merge_linux :: (work: string, archive: string, output: string) {
     array_add(*args, "--end-group");
     run(..args);
 
-    // objcopy cannot localize STB_GNU_UNIQUE, which libstdc++ uses for template statics, so demote those first.
+    // objcopy cannot localize STB_GNU_UNIQUE, which libstdc++ uses for template statics, so demote those first. And
+    // the C++ and transactional-memory names this object refers to weakly but nobody defines, such as the TLS init
+    // function of re2::hooks::context, get private names: they mean "absent, so 0", but under their own names another
+    // archive's strong reference to the same name makes the final link fail. sherpa-onnx's linux-arm64 archive has
+    // exactly that reference.
     bytes, ok := read_entire_file(merged);
     if !ok die("cannot read %", merged);
     demoted := demote_unique_symbols(cast([] u8) bytes);
     print("% GNU_UNIQUE symbols made weak\n", demoted);
     if !write_entire_file(merged, bytes) die("cannot write %", merged);
+    renames: String_Builder;
+    renamed := 0;
+    for weak_undefined_names(cast([] u8) bytes) {
+        if !begins_with(it, "_Z") && !begins_with(it, "_ITM_") continue;
+        print_to_builder(*renames, "% %%\n", it, WEAK_PREFIX, it);
+        renamed += 1;
+    }
+    print("% weak references to absent C++ symbols made private\n", renamed);
+    renames_file := tprint("%/renames.txt", work);
+    write_entire_file(renames_file, builder_to_string(*renames));
     free(bytes);
 
     objcopy := option("objcopy");
     if !objcopy objcopy = "objcopy";
     private := tprint("%/onnxruntime-private.o", work);
-    run(objcopy, "--strip-debug", tprint("--keep-global-symbols=%", keep_file), merged, private);
+    run(objcopy, "--strip-debug", tprint("--keep-global-symbols=%", keep_file), tprint("--redefine-syms=%", renames_file), merged, private);
     file_delete(merged);
 
-    // After objcopy, since that is the step that loses these symbols' weakness.
+    // After objcopy, since objcopy in binutils 2.38 (Ubuntu 22.04) turns weak undefined symbols into strong ones.
     bytes, ok = read_entire_file(private);
     if !ok die("cannot read %", private);
-    print("% transactional memory references made weak\n", weaken_tm_references(cast([] u8) bytes));
+    print("% references made weak again\n", weaken_references(cast([] u8) bytes));
     if !write_entire_file(private, bytes) die("cannot write %", private);
     free(bytes);
 
@@ -324,9 +342,29 @@ demote_unique_symbols :: (b: [] u8) -> int {
     return changed;
 }
 
-// libstdc++ declares libitm's symbols weak. They are still weak before objcopy runs on ubuntu-22.04 (binutils 2.38), and
-// strong in the object it writes, which breaks programs linking another libstdc++ copy (faust's) as well. So they go back.
-weaken_tm_references :: (b: [] u8) -> int {
+// The prefix for weak references to absent symbols, which keeps them out of reach of other archives' references.
+WEAK_PREFIX :: "OrtJaiWeak.";
+
+// Names of undefined symbols this object refers to weakly.
+weak_undefined_names :: (b: [] u8) -> [..] string {
+    STB_WEAK :: 2;
+    symtab := elf_symtab(b);
+    names := elf_section(b, symtab.link);
+    result: [..] string;
+    at := symtab.offset;
+    end := symtab.offset + symtab.size;
+    while at < end {
+        defer at += ELF_SYM_SIZE;
+        if b[at + 4] >> 4 != STB_WEAK || read_u16(b, at + 6) != 0 continue;
+        name := to_string(b.data + names.offset + read_u32(b, at));
+        if name array_add(*result, copy_string(name));
+    }
+    return result;
+}
+
+// libstdc++ declares libitm's symbols weak, and the renamed references above are weak too. objcopy in binutils 2.38 makes
+// them strong in the object it writes, which then fails to link, so they go back.
+weaken_references :: (b: [] u8) -> int {
     STB_GLOBAL :: 1;
     STB_WEAK :: 2;
     symtab := elf_symtab(b);
@@ -339,7 +377,7 @@ weaken_tm_references :: (b: [] u8) -> int {
         info := b[at + 4];
         if info >> 4 != STB_GLOBAL || read_u16(b, at + 6) != 0 continue;
         name := to_string(b.data + names.offset + read_u32(b, at));
-        if begins_with(name, "_ITM_") || begins_with(name, "_ZGTt") {
+        if begins_with(name, WEAK_PREFIX) || begins_with(name, "_ITM_") || begins_with(name, "_ZGTt") {
             b[at + 4] = (STB_WEAK << 4) | (info & 0xf);
             changed += 1;
         }
@@ -366,6 +404,8 @@ check_exports :: (path: string) {
         if defined {
             exported += 1;
             if name != ENTRY die("% is still global in %", name, path);
+        } else if begins_with(name, WEAK_PREFIX) {
+            if b[at + 4] >> 4 != 2 die("% should be a weak reference", name);
         } else if begins_with(name, "_ZN") || begins_with(name, "_ZS") || begins_with(name, "__cxx") || begins_with(name, "__gxx") || begins_with(name, "_Unwind") || begins_with(name, "Ort") {
             array_add(*outside, copy_string(name));
         }
