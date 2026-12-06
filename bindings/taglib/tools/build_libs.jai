@@ -132,6 +132,7 @@ main :: () {
         make_directory_if_it_does_not_exist(tprint("lib/%", platform), recursive = true);
         if file_exists(output) file_delete(output);
         run(option_or("ar", "ar"), "rcs", output, merged);
+        if !macos && !option("target") check_linked_program(output, work);
     }
 
     if !file_exists(output) die("% was not written", output);
@@ -278,8 +279,9 @@ merge_linux :: (objects: [] string, keep: string, merged: string, api: [] string
     joined := tprint("%/taglib-%-all.o", work, platform);
     args: [..] string;
     array_add(*args, linker, "-r", "-o", joined, "--force-group-allocation");
-    // GNU ld can drop unreachable sections here; lld refuses --gc-sections together with -r.
-    if !contains(linker, "lld") array_add(*args, "--gc-sections");
+    // No --gc-sections: binutils 2.38, on the Ubuntu 22.04 runners that build the published archives, leaves
+    // R_X86_64_NONE relocations in .eh_frame for what it drops, and the final link then builds no .eh_frame_hdr
+    // table. That broke C++ exceptions in other libraries of the same program, faust's among them.
     for api array_add(*args, "-u", it);
     array_add(*args, ..objects);
     array_add(*args, "--start-group");
@@ -304,6 +306,21 @@ merge_linux :: (objects: [] string, keep: string, merged: string, api: [] string
     free(bytes);
 
     check_exports(merged, api);
+}
+
+// Links a small C program against the archive and runs it: the linker must accept the archive's unwind tables, which
+// it reports only as a warning, and a C++ exception must be caught inside it. Without the table that warning means,
+// exceptions in other C++ libraries of the same program stopped working.
+check_linked_program :: (archive: string, work: string) {
+    source := tprint("%/check_archive.c", work);
+    program := tprint("%/check_archive", work);
+    write_or_die(source, "#include <stdio.h>\nint taglib_shim_runtime_check(void);\nint main(void) { int ok = taglib_shim_runtime_check(); printf(\"runtime check %d\\n\", ok); return ok == 1 ? 0 : 1; }\n");
+    result, out, err := run_command("cc", source, archive, "-lm", "-lpthread", "-o", program, capture_and_return_output = true);
+    print("%1%2", out, err);
+    if result.type != .EXITED || result.exit_code != 0 die("cannot link a program against %", archive);
+    if contains(out, "eh_frame") || contains(err, "eh_frame") die("the linker rejected the unwind tables in %", archive);
+    run(program);
+    print("a linked program catches C++ exceptions inside the archive\n");
 }
 
 // A file the host's GCC ships.
