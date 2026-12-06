@@ -1,6 +1,7 @@
 // export_plugin: the one line that turns an author's struct into a plugin a host can load.
 
-// The plugin formats. CLAP and VST2 have adapters so far; asking for another stops the build with a message.
+// The plugin formats. CLAP, VST2 and AU (version 2, macOS only: skipped elsewhere) have adapters; asking for
+// another stops the build with a message.
 Plugin_Format :: enum u8 {
     CLAP;
     VST3;
@@ -41,7 +42,9 @@ export_plugin :: ($T: Type, options: Export_Options = .{}) -> string {
         if format == {
             case .CLAP; print_to_builder(*b, "#load \"%clap/export_clap.jai\";\n", here);
             case .VST2; print_to_builder(*b, "#load \"%vst2/export_vst2.jai\";\n", here);
-            case;       print_to_builder(*b, "#assert(false, \"audio-plugin.export_plugin: there's no % adapter yet; CLAP and VST2 have one\");\n", format);
+            // Audio Units exist only on macOS; elsewhere .AU is skipped, so one formats list builds everywhere.
+            case .AU;   #if OS == .MACOS print_to_builder(*b, "#load \"%au/export_au.jai\";\n", here);
+            case;       print_to_builder(*b, "#assert(false, \"audio-plugin.export_plugin: there's no % adapter yet; CLAP, VST2 and AU have one\");\n", format);
         }
     }
     return builder_to_string(*b);
