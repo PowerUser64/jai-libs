@@ -163,6 +163,7 @@ compress :: (data: [] u8, level := ZSTD_DEFAULT_LEVEL) -> [] u8, Zstd_Error {
     return compress(data, Zstd_Options.{ level = level });
 } @UseResult
 
+// [compress] for text.
 compress :: (text: string, level := ZSTD_DEFAULT_LEVEL) -> [] u8, Zstd_Error {
     return compress(cast([] u8) text, Zstd_Options.{ level = level });
 } @UseResult
@@ -176,6 +177,7 @@ compress :: (data: [] u8, options: Zstd_Options) -> [] u8, Zstd_Error {
     return compress(*c, data);
 } @UseResult
 
+// [compress] for text, with options.
 compress :: (text: string, options: Zstd_Options) -> [] u8, Zstd_Error {
     return compress(cast([] u8) text, options);
 } @UseResult
@@ -265,8 +267,8 @@ compress :: (c: *Zstd_Compressor, data: [] u8) -> [] u8, Zstd_Error {
     buffer := uninitialized_bytes(cast(int) bound);
     // One call ending the frame is ZSTD_compress2, which gives the same bytes; that one crashes when called in `#run`
     // by a Jacket built from source after 0.44.0, and this doesn't.
-    input := C.ZSTD_inBuffer.{src = data.data, size = cast(u64) data.count};
-    output := C.ZSTD_outBuffer.{dst = buffer.data, size = bound};
+    input := C.ZSTD_inBuffer.{ src = data.data, size = cast(u64) data.count };
+    output := C.ZSTD_outBuffer.{ dst = buffer.data, size = bound };
     remaining := C.ZSTD_compressStream2(c.handle, *output, *input, .end);
     if C.ZSTD_isError(remaining) || remaining != 0 {
         array_free(buffer);
@@ -286,6 +288,7 @@ compress :: (c: *Zstd_Compressor, data: [] u8) -> [] u8, Zstd_Error {
     return buffer, .{};
 } @UseResult
 
+// [compress] with a compressor, for text.
 compress :: (c: *Zstd_Compressor, text: string) -> [] u8, Zstd_Error {
     return compress(c, cast([] u8) text);
 } @UseResult
@@ -308,6 +311,7 @@ feed :: (c: *Zstd_Compressor, data: [] u8, out: *[..] u8) -> Zstd_Error {
     return stream(c, data, out, .continue);
 }
 
+// [feed] for text.
 feed :: (c: *Zstd_Compressor, text: string, out: *[..] u8) -> Zstd_Error {
     return feed(c, cast([] u8) text, out);
 }
@@ -494,6 +498,7 @@ train_dictionary :: (samples: [][] u8, max_size := 112640) -> [] u8, Zstd_Error 
     return dictionary, .{};
 } @UseResult
 
+// [train_dictionary] for text samples.
 train_dictionary :: (samples: [] string, max_size := 112640) -> [] u8, Zstd_Error {
     views := NewArray(samples.count, [] u8,, temp);
     for samples views[it_index] = cast([] u8) it;
@@ -641,7 +646,7 @@ apply_options :: (cctx: *C.ZSTD_CCtx, o: Zstd_Options) -> Zstd_Error {
         // here rather than at the first compress; what it reads is kept for later frames.
         scratch: [64] u8;
         input: C.ZSTD_inBuffer;
-        output := C.ZSTD_outBuffer.{dst = scratch.data, size = scratch.count};
+        output := C.ZSTD_outBuffer.{ dst = scratch.data, size = scratch.count };
         result = C.ZSTD_compressStream2(cctx, *output, *input, .end);
         C.ZSTD_CCtx_reset(cctx, .session_only);
         if C.ZSTD_isError(result) return library_error(result);

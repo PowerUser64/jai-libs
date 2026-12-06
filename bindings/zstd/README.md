@@ -134,7 +134,7 @@ Without that file, `#run` gives a clear error, and can't silently load a system 
 
 The tests decompress frames made outside this binding: by the reference `zstd` program (the commands are in `tests/vectors.jai`), and upstream's golden test frames, including the three that must fail as corrupt. They check content sizes, window sizes and checksum fields against `zstd -lv` and `xxhsum -H64`, and that `compress` gives exactly the bytes the `zstd` program gives for the same input and settings. Damaged, cut-short, wrong-magic and wrong-dictionary frames must fail with the right kind, and a trained dictionary must at least halve the size of small records compared with none.
 
-By hand, on linux-x64: `zstd -t` and `zstd -lv` accept `examples/streaming.log.zst`, streamed by this binding, and report its checksum.
+By hand, on linux-x64, with the `zstd` program 1.6.0: `zstd -t` and `zstd -lv` accept `examples/streaming.log.zst`, streamed by this binding, and report its checksum. A dictionary trained here and a frame compressed with it decode with `zstd -d -D`, which reports the same dictionary ID, and without the dictionary fail with "Dictionary mismatch".
 
 ## License
 
