@@ -1,0 +1,61 @@
+# libs/font: pure Jai, so like dsp it tests directly rather than through _binding.yml.
+# A push to ci/font runs Linux only unless its commit message holds [all platforms], as _binding.yml does.
+name: font
+on:
+  push:
+    branches: [trunk, "ci/font"]
+    paths: ["libs/font/**", ".github/workflows/font.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["libs/font/**", ".github/workflows/font.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+    steps:
+      - id: choose
+        env:
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
+          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
+            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+        working-directory: libs/font
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Build and run the examples
+        run: |
+          jaic examples/hello.jai -import_dir .. -o -exe examples/hello.exe
+          ./examples/hello.exe
+          jaic examples/render_text.jai -import_dir .. -o -exe examples/render_text.exe
+          ./examples/render_text.exe
+      - name: Run the examples in the interpreter
+        run: |
+          jaic examples/hello.jai -import_dir .. -interp
+          jaic examples/render_text.jai -import_dir .. -interp
+      # Includes the golden images of text, compared exactly: the same pixels on every platform.
+      - name: Run the tests
+        run: jacket test
