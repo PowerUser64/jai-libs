@@ -303,6 +303,7 @@ vst3_probe_parameters_come_from_notes :: () {
     plugin, plugin_error := create_plugin(*library, vst3_cid(VST3_PROBE_CID));
     defer close(*plugin);
     expect_equal(plugin_error, "");
+    expect_equal(plugin.input_channels, 0);   // an instrument, with no audio input
     expect_equal(plugin.event_inputs, 16);
     expect_equal(plugin.event_outputs, 16);
     expect_equal(plugin.params.count, 5);

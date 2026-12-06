@@ -24,4 +24,4 @@ Gain :: struct {
     }
 }
 
-#insert #run export_plugin(Gain, .{formats = .[.CLAP, .VST3, .VST2]});
+#insert #run export_plugin(Gain, .{formats = .[.CLAP, .VST3, .VST2, .AU]});

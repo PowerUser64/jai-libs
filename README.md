@@ -26,12 +26,13 @@ Bindings, in [bindings/](bindings/):
 | [vst3](bindings/vst3/README.md) | VST3 C API, SDK 3.8.1 | Writing or hosting VST 3 plugins: the interfaces, IDs and types | None: types only | BSD-3-Clause |
 | [vst2](bindings/vst2/README.md) | Xaymar's clean-room VST 2.x SDK v0.4.0 | Writing or hosting VST 2 plugins; plugins can't use the VST name or logo without Steinberg's permission | None: types only | BSD-3-Clause |
 | [clap](bindings/clap/README.md) | CLAP 1.2.11 | Writing or hosting CLAP plugins: every header, as Jai types | None: types only | MIT |
+| [audio-unit](bindings/audio-unit/README.md) | Apple's Audio Unit v2 C API, the part plugins need | Writing Audio Unit v2 plugins on macOS; written from Apple's public docs, as Apple's headers can't be redistributed | None: Apple's system frameworks | MIT (this repo's own declarations) |
 
 Libraries, in [libs/](libs/), written in Jai from the start:
 
 | Library | Use it for | License |
 |---|---|---|
-| [audio-plugin](libs/audio-plugin/README.md) | Writing audio plugins as one Jai struct: CLAP and VST 2 so far, with a Jai test host. VST3 and AU adapters are being written. Not yet tested in a DAW | MIT |
+| [audio-plugin](libs/audio-plugin/README.md) | Writing audio plugins as one Jai struct: CLAP, VST 2 and Audio Unit v2 (macOS) so far, with a Jai test host. A VST3 adapter is being finished. Not yet tested in a DAW | MIT |
 
 Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
 

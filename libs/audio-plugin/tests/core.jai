@@ -24,6 +24,7 @@ Tester :: struct {
     events_seen: [16] Event_Kind;
     event_count: int;
     allocate: bool;
+    float_mode_seen: u64;
 
     process :: (using t: *Tester, block: *Process_Block) {
         if call_count < calls.count {
@@ -32,6 +33,7 @@ Tester :: struct {
         }
         for i: 0..block.frames - 1  block.outputs[0][i] = block.inputs[0][i] * drive;
         if allocate { p := alloc(100); free(p); }
+        float_mode_seen = float_mode();
     }
 
     event :: (using t: *Tester, e: *Event) {
@@ -256,4 +258,30 @@ decibels :: (t: *Test) {
     expect_equal(db_to_amplitude(0), 1.0);
     expect(abs(db_to_amplitude(20) - 10) < 1.0e-5);
     expect(abs(amplitude_to_db(0.5) - -6.0206) < 1.0e-4);
+} @test
+
+denormals_flush_inside_process_only :: (t: *Test) {
+    class := make_plugin_class(Tester);
+    instance := create_instance(*class);
+    defer destroy_instance(instance);
+    activate(instance, 48000, 16);
+    before := float_mode();
+    expect_equal(before & AUDIO_FLOAT_FLAGS, 0, "the test should start with denormals on");
+    input, output: [16] float;
+    // The smallest normal float32, 2^-126, times 0.5 gives a denormal unless they flush to zero.
+    for * input it.* = 1.1754944e-38;
+    tester := cast(*Tester) instance.user;
+    request_param(instance, 0, 0.5);
+    with_audio_context(instance, #code {
+        runner := begin_block(instance, 16, *float.[input.data], *float.[output.data]);
+        finish_block(*runner);
+    });
+    expect(AUDIO_FLOAT_FLAGS != 0, "this CPU has no flush-to-zero mode here");
+    expect_equal(tester.float_mode_seen & AUDIO_FLOAT_FLAGS, AUDIO_FLOAT_FLAGS);
+    expect_equal(output[0], 0.0);
+    after := float_mode();
+    expect_equal(after & AUDIO_FLOAT_FLAGS, 0);
+    // Outside, a denormal stays one.
+    product := input[0] * tester.drive;
+    expect(product > 0, "denormals were left flushing after the block");
 } @test

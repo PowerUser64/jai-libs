@@ -45,6 +45,7 @@
 #load "instance.jai";
 #load "export.jai";
 #load "exported_data.jai";
+#load "float_mode.jai";
 
 // What kind of plugin this is, which hosts use to sort plugins into menus.
 Plugin_Kind :: enum u8 {

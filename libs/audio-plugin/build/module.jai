@@ -9,6 +9,8 @@
 // run with `jaic build.jai -import_dir path/to/jai-libs/libs`. It packages the library for each format the source
 // exports: for CLAP, `<name>.clap`; for VST2, `<name>.vst` on macOS, `<name>.so` on Linux and `<name>.dll` on
 // Windows. On macOS each is a bundle folder with an Info.plist; elsewhere it's the shared library itself, renamed.
+// On macOS, an AU export also gives `<name>.component`, with the AudioComponents entry in its Info.plist, and
+// every bundle is signed ad hoc (`codesign --sign -`), which arm64 Macs need before loading code.
 // For VST3, `<name>.vst3`: a bundle folder on every platform, with Contents/Resources/moduleinfo.json.
 
 #import "Basic";
@@ -16,6 +18,7 @@
 #import "File";
 #import "File_Utilities";
 #import "String";
+#import "Process";
 
 Plugin_Build :: struct {
     source: string;                     // the file that calls export_plugin, relative to the build script
@@ -54,11 +57,14 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     o.import_path = imports;
     set_build_options(o, w);
 
-    // Each format's export file leaves <format>.format here while compiling: see note_exported_format.
-    for string.["CLAP", "VST2", "VST3"] {
+    // Each format's export file leaves <format>.format here while compiling: see note_exported_format. The AU export
+    // also writes its Info.plist entry, AudioComponents.plist.
+    for string.["CLAP", "VST2", "AU", "VST3"] {
         marker := tprint("%/%.format", intermediate, it);
         if file_exists(marker) file_delete(marker);
     }
+    au_entry := tprint("%/AudioComponents.plist", intermediate);
+    if file_exists(au_entry) file_delete(au_entry);
 
     compiler_begin_intercept(w);
     add_build_file(join_path(here, b.source), w);
@@ -98,6 +104,13 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
         print("build_plugin: wrote %\n", vst3);
         wrote += 1;
     }
+    #if OS == .MACOS if file_exists(tprint("%/AU.format", intermediate)) {
+        entry, has_entry := read_entire_file(au_entry, log_errors = false);
+        if !has_entry { print("build_plugin: % exports AU, but wrote no %\n", b.source, au_entry); return false; }
+        extra := tprint("\t<key>AudioComponents</key>\n\t<array>\n%\t</array>\n", entry);
+        if !package(library, join_path(output_dir, tprint("%.component", b.name)), b, extra, ".component") return false;
+        wrote += 1;
+    }
     if !wrote { print("build_plugin: % exports no format; does it call export_plugin?\n", b.source); return false; }
     return true;
 }
@@ -105,10 +118,11 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
 #scope_file
 
 // Writes the library as `path`: a bundle on macOS, a renamed copy elsewhere.
-package :: (library: string, path: string, b: Plugin_Build) -> bool {
+package :: (library: string, path: string, b: Plugin_Build, extra := "", id_suffix := "") -> bool {
     #if OS == .MACOS {
         bundle_id := ifx b.bundle_id then b.bundle_id else tprint("org.jai-libs.%", b.name);
-        if !write_bundle(path, library, b.name, bundle_id, b.version) return false;
+        if !write_bundle(path, library, b.name, tprint("%1%2", bundle_id, id_suffix), b.version, extra) return false;
+        if !sign(path) return false;
     } else {
         if file_exists(path) file_delete(path);
         if !copy_file(library, path) { print("build_plugin: couldn't copy % to %\n", library, path); return false; }
@@ -128,7 +142,7 @@ join_path :: (a: string, b: string) -> string {
 write_vst3_bundle :: (bundle: string, library: string, moduleinfo: string, name: string, bundle_id: string, version: string) -> bool {
     if file_exists(bundle) delete_directory_tree(bundle);
     #if OS == .MACOS {
-        if !write_bundle(bundle, library, name, bundle_id, version) return false;
+        if !write_bundle(bundle, library, name, bundle_id, version, "") return false;
     } else {
         #if OS == .WINDOWS      binary := tprint("%/Contents/x86_64-win/%.vst3", bundle, name);
         else #if CPU == .ARM64  binary := tprint("%/Contents/aarch64-linux/%.so", bundle, name);
@@ -139,11 +153,13 @@ write_vst3_bundle :: (bundle: string, library: string, moduleinfo: string, name:
     resources := tprint("%/Contents/Resources", bundle);
     make_directory_if_it_does_not_exist(resources, recursive = true);
     if !copy_file(moduleinfo, tprint("%/moduleinfo.json", resources)) { print("build_plugin: couldn't copy % into %\n", moduleinfo, bundle); return false; }
+    #if OS == .MACOS if !sign(bundle) return false;     // last, so the signature covers moduleinfo.json
     return true;
 }
 
-// A macOS bundle: name.clap or name.vst, /Contents/{Info.plist, PkgInfo, MacOS/name}.
-write_bundle :: (bundle: string, library: string, name: string, bundle_id: string, version: string) -> bool {
+// A macOS bundle: name.clap, name.vst or name.component, /Contents/{Info.plist, PkgInfo, MacOS/name}. `extra` goes
+// into Info.plist's dictionary.
+write_bundle :: (bundle: string, library: string, name: string, bundle_id: string, version: string, extra: string) -> bool {
     if file_exists(bundle) delete_directory_tree(bundle);
     macos := tprint("%/Contents/MacOS", bundle);
     make_directory_if_it_does_not_exist(macos, recursive = true);
@@ -171,12 +187,20 @@ write_bundle :: (bundle: string, library: string, name: string, bundle_id: strin
 	<string>%3</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
-</dict>
+%4</dict>
 </plist>
-XML, xml_escape(name), xml_escape(bundle_id), xml_escape(version));
+XML, xml_escape(name), xml_escape(bundle_id), xml_escape(version), extra);
     if !write_entire_file(tprint("%/Contents/Info.plist", bundle), plist) return false;
     if !write_entire_file(tprint("%/Contents/PkgInfo", bundle), "BNDL????") return false;
     return true;
+}
+
+// An ad-hoc signature over the whole bundle, which arm64 Macs require before loading code, and which seals Info.plist.
+sign :: (bundle: string) -> bool {
+    result, out, err := run_command("codesign", "--force", "--sign", "-", bundle, capture_and_return_output = true);
+    if result.type == .EXITED && result.exit_code == 0 return true;
+    print("build_plugin: codesign --sign - % failed (it comes with Xcode's command line tools):\n%\n%\n", bundle, out, err);
+    return false;
 }
 
 xml_escape :: (s: string) -> string {

@@ -1,0 +1,62 @@
+# bindings/audio-unit: types, constants and Apple framework procedures, with no archive, so like staffpad-timestretch it tests directly rather than
+# through _binding.yml. A push to a working branch runs Linux only unless its commit message holds [all platforms].
+name: audio-unit
+on:
+  push:
+    branches: [trunk, "ci/audio-plugin", "ci/au"]
+    paths: ["bindings/audio-unit/**", ".github/workflows/audio-unit.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/audio-unit/**", ".github/workflows/audio-unit.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+    steps:
+      - id: choose
+        env:
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
+          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
+            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+        working-directory: bindings/audio-unit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Run the example
+        run: |
+          jaic examples/hello.jai -import_dir .. -exe examples/hello.exe
+          ./examples/hello.exe
+      - name: Run the tests
+        run: jacket test
+      # c/module.jai is written by hand; this measures it against the SDK's real headers and fails on any difference.
+      - name: Check the declarations against the macOS SDK
+        if: runner.os == 'macOS'
+        run: |
+          jaic tools/layout.jai -interp
+          git status --porcelain -- tests/layout_values.jai
+          if [ -n "$(git status --porcelain -- tests/layout_values.jai)" ]; then git diff -- tests/layout_values.jai; cat tests/layout_values.jai; exit 1; fi
+          jacket test

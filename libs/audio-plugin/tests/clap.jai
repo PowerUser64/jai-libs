@@ -10,12 +10,13 @@
 #import "Process";
 #import "Extensions/Testing";
 #import "audio-plugin/host";
+AP :: #import "audio-plugin";
 
 GAIN_ID :: "org.jai-libs.audio-plugin.gain";
 PROBE_ID :: "org.jai-libs.audio-plugin.probe";
 GAIN_PARAM :: 0x046C1BF5;     // FNV-1a of "gain_db"
 
-clap_adapter :: (t: *Test) {
+clap_and_au_adapters :: (t: *Test) {
     lists_the_gain_plugin();
     a_missing_plugin_is_an_error();
     gain_parameter_is_described();
@@ -28,8 +29,10 @@ clap_adapter :: (t: *Test) {
     probe_parameters_come_from_notes();
     notes_and_midi_land_on_their_samples();
     allocating_on_the_audio_thread_stops_the_plugin();
+    denormals_flush_inside_the_plugin_only();
     vst2_adapter();   // tests/vst2.jai, here so the plugins are built once
     vst3_adapter();   // tests/vst3.jai, likewise
+    #if OS == .MACOS au_checks();   // tests/au.jai
 } @test
 
 #if OS == .WINDOWS EXE :: ".exe"; else EXE :: "";
@@ -323,4 +326,26 @@ allocating_on_the_audio_thread_stops_the_plugin :: () {
     expect(!(stopped.type == .EXITED && stopped.exit_code == 0), "the process carried on after allocating");
     expect(contains(stopped_err, "Probe allocated") && contains(stopped_err, "on the audio thread"), tprint("stderr was: %", stopped_err));
     expect(!contains(stopped_out, "process returned"), tprint("stdout was: %", stopped_out));
+}
+
+// A built plugin, optimized, flushes denormal input to zero, and leaves the host's floating-point mode as it found it.
+denormals_flush_inside_the_plugin_only :: () {
+    library: Clap_Library;
+    plugin := open_gain(*library);
+    defer { close(*plugin); close(*library); }
+    bits: u32 = 0x0000_1000;                 // a denormal float32, about 5.7e-42
+    tiny := (cast(*float) *bits).*;
+    input := NewArray(64, float,, temp);
+    for * input it.* = tiny;
+    output := NewArray(64, float,, temp);
+    before := AP.float_mode();
+    expect(process(plugin, .[input, input], .[output, output]));
+    expect_equal(AP.float_mode() & AP.AUDIO_FLOAT_FLAGS, before & AP.AUDIO_FLOAT_FLAGS);
+    expect(AP.AUDIO_FLOAT_FLAGS != 0);
+    zeros := 0;
+    for output if it == 0 zeros += 1;
+    expect_equal(zeros, 64, "denormals came out of the plugin");
+    // Here, with the host's mode, the same multiplication keeps the denormal.
+    one := 1.0;
+    expect(tiny * cast(float) one != 0);
 }

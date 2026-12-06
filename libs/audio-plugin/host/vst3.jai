@@ -358,8 +358,11 @@ send_note :: (instance: Vst3_Instance, key: int, velocity: float64, time := 0, o
 // Runs one process call over `frames` samples, with the queued points and events, then clears them. As for CLAP:
 // one slice per channel, at least `frames` long, the same slices for both to process in place; what the plugin
 // sends back is in `instance.received`. False if the plugin returned an error.
-process :: (instance: Vst3_Instance, inputs: [] [] float, outputs: [] [] float, frames := -1) -> ok: bool {
+process :: (instance: Vst3_Instance, given_inputs: [] [] float, given_outputs: [] [] float, frames := -1) -> ok: bool {
     s := instance.state;
+    // A bus only where the plugin has one: the probe, an instrument, has no audio input.
+    inputs := ifx s.input_channels then given_inputs else .[];
+    outputs := ifx s.output_channels then given_outputs else .[];
     n := frames;
     if n < 0 n = ifx outputs.count then outputs[0].count else ifx inputs.count then inputs[0].count else 0;
     assert(n <= s.max_frames, "host.process: % frames, but the plugin was set up for at most %", n, s.max_frames);
