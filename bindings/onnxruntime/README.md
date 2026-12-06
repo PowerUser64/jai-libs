@@ -63,7 +63,7 @@ Jacket and a platform linker, the same things a Jai hello world needs. You don't
 | macOS | system `libc++`, Foundation, CoreFoundation | The system's, always present |
 | Windows | the Visual C++ runtime DLLs (`/MD`), as for every C++ binding here. ONNX Runtime's objects also name `dbghelp`, `setupapi`, `pathcch`, `dxgi` and `d3d12` from the Windows SDK | Microsoft's |
 
-Programs grow by about 35 MB on Linux, since ONNX Runtime is inside them. Linux archives built by the workflow on Ubuntu 22.04 need glibc 2.35 or newer at most; the objects themselves were compiled for glibc 2.17.
+Programs grow by about 35 MB on Linux, since ONNX Runtime is inside them. The published Linux archives are merged on Ubuntu 22.04 and need nothing newer than its glibc 2.35 (no `__isoc23_*`); the ONNX Runtime objects inside were compiled against glibc 2.17. Their stack note is non-executable: some of ONNX Runtime's assembly objects have none, so the build marks the merged object itself.
 
 ## API
 
@@ -163,7 +163,7 @@ The cost is **no XNNPACK**: these builds have the CPU provider only, and Microso
 - **Zero values and a second `close`** for every type, and closed values.
 - **Threads:** one session run from two threads at once, and two sessions on two threads, 200 runs each, all checked.
 - **XNNPACK** is tested against the CPU provider when a build has it; this one doesn't, so that test checks the `.NOT_IMPLEMENTED` error and then skips.
-- `ldd` on a Linux program shows only libc and libm, and its stack isn't executable.
+- `ldd` on a Linux program shows only libc and libm, and `readelf -l` shows a non-executable stack (`GNU_STACK RW`), checked with archives built here and in CI.
 
 ## Maintainers
 

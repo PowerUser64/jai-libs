@@ -214,7 +214,8 @@ merge_linux :: (work: string, archive: string, output: string) {
     if !linker linker = "ld";
     merged := tprint("%/onnxruntime-merged.o", work);
     args: [..] string;
-    array_add(*args, linker, "-r", "-o", merged, "--force-group-allocation");
+    // Some of ONNX Runtime's assembly objects have no .note.GNU-stack, which would make every program's stack executable.
+    array_add(*args, linker, "-r", "-o", merged, "--force-group-allocation", "-z", "noexecstack");
     array_add(*args, "-u", ENTRY, "-u", "__cxa_pure_virtual");
     array_add(*args, entry, compat, "--start-group", archive);
     for runtime array_add(*args, it);
@@ -253,6 +254,8 @@ merge_linux :: (work: string, archive: string, output: string) {
     bytes, ok = read_entire_file(private);
     if !ok die("cannot read %", private);
     print("% references made weak again\n", weaken_references(cast([] u8) bytes));
+    // binutils 2.38 marks the merged object's stack note executable even with -z noexecstack, so it is cleared here.
+    if clear_executable_stack(cast([] u8) bytes) print("stack note made non-executable\n");
     if !write_entire_file(private, bytes) die("cannot write %", private);
     free(bytes);
 
@@ -383,6 +386,30 @@ weaken_references :: (b: [] u8) -> int {
         }
     }
     return changed;
+}
+
+// Clears SHF_EXECINSTR on .note.GNU-stack, which is what decides whether programs get an executable stack, and dies if
+// there's no such section. Returns whether it changed anything.
+clear_executable_stack :: (b: [] u8) -> bool {
+    SHF_EXECINSTR :: 4;
+    count := cast(u64) read_u16(b, 60);
+    if !count count = elf_section(b, 0).size;
+    names_index := cast(u64) read_u16(b, 62);
+    if names_index == 0xffff names_index = elf_section(b, 0).link;
+    names := elf_section(b, names_index);
+    table := read_u64(b, 40);
+    entry := read_u16(b, 58);
+    for i: 0..cast(int) count - 1 {
+        at := table + cast(u64) i * entry;
+        name := to_string(b.data + names.offset + read_u32(b, at));
+        if name != ".note.GNU-stack" continue;
+        flags := read_u64(b, at + 8);
+        if !(flags & SHF_EXECINSTR) return false;
+        (cast(*u64) (b.data + at + 8)).* = flags & ~cast(u64) SHF_EXECINSTR;
+        return true;
+    }
+    die("no .note.GNU-stack section, so programs would get an executable stack");
+    return false;
 }
 
 // Fails unless the object defines only the entry point, and needs nothing C++ from outside.
