@@ -119,7 +119,7 @@ jobs:
         run: jaic tools/fetch_pluginval.jai -interp
       - name: Validate the VST 2 builds, and the Audio Units on macOS, with pluginval
         if: matrix.plat != 'linux-arm64'
-        run: jaic tools/run_pluginval.jai -interp
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp
       # The components are installed where the system looks, and the registrar restarted so it finds them at once.
       - name: Validate the Audio Units with auval
         if: runner.os == 'macOS'
@@ -158,7 +158,7 @@ jobs:
           printf '%s' .build/pluginval/pluginval > .build/pluginval/path.txt
       - name: Validate the VST3 builds with pluginval
         if: ${{ !cancelled() }}
-        run: jaic tools/run_pluginval.jai -interp -- vst3
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp -- vst3
       - name: Restore Steinberg's validator
         if: ${{ !cancelled() }}
         id: vst3-validator-cache

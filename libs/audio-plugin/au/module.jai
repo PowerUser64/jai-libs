@@ -11,6 +11,7 @@
 #import "Compiler";
 #import "audio-plugin";
 #import "audio-unit";
+#import "audio-plugin/gui";
 C :: #import "audio-unit/c";
 
 // What an Audio Unit is called to the system.
@@ -115,7 +116,7 @@ factory :: (description: *void, get_class: () -> *Plugin_Class #c_call) -> *void
     return *p.interface;
 }
 
-#scope_file
+#scope_module
 
 class: *Plugin_Class;
 
@@ -541,6 +542,12 @@ property_info :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSc
         case C.kMusicDeviceProperty_InstrumentCount;
             if scope != G || class.info.kind != .INSTRUMENT return .{status = C.kAudioUnitErr_InvalidProperty};
             return .{size_of(u32), false, 0};
+        case C.kAudioUnitProperty_CocoaUI;
+            if scope != G return bad_scope;
+            return .{size_of(C.AudioUnitCocoaViewInfo), false, 0};
+        case PRIVATE_PROPERTY_PLUGIN;
+            if scope != G return bad_scope;
+            return .{size_of(*void), false, 0};
     }
     return .{status = C.kAudioUnitErr_InvalidProperty};
 }
@@ -657,6 +664,10 @@ get_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
                 else preset.presetName = cf_string("Untitled");
             case C.kMusicDeviceProperty_InstrumentCount;
                 (cast(*u32) data).* = 0;
+            case C.kAudioUnitProperty_CocoaUI;
+                if !cocoa_view_info(cast(*C.AudioUnitCocoaViewInfo) data) return C.kAudioUnitErr_InvalidProperty;
+            case PRIVATE_PROPERTY_PLUGIN;
+                (cast(**void) data).* = p;
         }
         size.* = info.size;
         return C.noErr;
@@ -844,3 +855,5 @@ xml :: (s: string) -> string {
     r = replace(r, "<", "&lt;");
     return replace(r, ">", "&gt;");
 }
+
+#load "view.jai";

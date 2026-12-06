@@ -10,6 +10,7 @@
 Native_Window :: struct {
     view: *void;
     timer: *void;
+    owned_by_view: bool;    // a detached view (AU): the view, when the host frees it, frees the editor
 }
 
 open_window :: (e: *Editor, parent: *void) -> bool {
@@ -60,7 +61,7 @@ make_detached_view :: (e: *Editor) -> *void {
     if !view return null;
     object_setIvar(view, editor_ivar, e);
     e.window.view = view;
-    e.window.timer = scheduled_timer(0.03, view, "jaiTick:");
+    e.window.owned_by_view = true;
     render(e);
     return view;
 }
@@ -90,6 +91,7 @@ make_view_class :: () -> bool {
     class_addMethod(c, sel("scrollWheel:"), cast(*void) view_scroll_wheel, "v@:@");
     class_addMethod(c, sel("jaiTick:"), cast(*void) view_tick, "v@:@");
     class_addMethod(c, sel("viewDidMoveToWindow"), cast(*void) view_did_move_to_window, "v@:");
+    class_addMethod(c, sel("dealloc"), cast(*void) view_dealloc, "v@:");
     objc_registerClassPair(c);
     view_class = c;
     editor_ivar = class_getInstanceVariable(c, "jaiEditor");
@@ -107,12 +109,37 @@ adopt_backing_scale :: (e: *Editor, view: *void) {
 }
 
 view_is_flipped :: (self: *void, _cmd: *void) -> s8 #c_call { return 0; }
+
+Objc_Super :: struct { receiver: *void; super_class: *void; }
+objc_msgSendSuper :: () #foreign objc_lib;
+
+// A detached view (AU) frees its editor when the host lets go of it; then NSView's own dealloc.
+view_dealloc :: (self: *void, _cmd: *void) #c_call {
+    e := editor_of(self);
+    with_main_context(#code {
+        if e && e.window.owned_by_view {
+            if e.window.timer send(e.window.timer, "invalidate");
+            e.window = .{};             // so close_window doesn't release the view a second time
+            object_setIvar(self, editor_ivar, null);
+            destroy_editor(e);
+        }
+        s := Objc_Super.{self, cls("NSView")};
+        f := cast(#type (s: *Objc_Super, op: *void) #c_call) cast(*void) objc_msgSendSuper;
+        f(*s, sel("dealloc"));
+    });
+}
 view_accepts_first_mouse :: (self: *void, _cmd: *void, event: *void) -> s8 #c_call { return 1; }
 
 view_did_move_to_window :: (self: *void, _cmd: *void) #c_call {
     e := editor_of(self);
     if !e return;
     with_main_context(#code {
+        // The timer holds the view, so it runs only while the view is in a window: else the view could never be freed.
+        if e.window.owned_by_view {
+            in_window := send(self, "window") != null;
+            if in_window && !e.window.timer e.window.timer = scheduled_timer(0.03, self, "jaiTick:");
+            if !in_window && e.window.timer { send(e.window.timer, "invalidate"); e.window.timer = null; }
+        }
         before := e.scale;
         adopt_backing_scale(e, self);
         if e.scale != before { render(e); send_bool(self, "setNeedsDisplay:", true); }

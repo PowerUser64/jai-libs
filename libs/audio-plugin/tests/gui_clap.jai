@@ -2,6 +2,55 @@
 // synthetic mouse events go through the window system to the editor: X11 on Linux, where it needs an X server (CI
 // runs the tests under xvfb-run), Win32 on Windows, AppKit on macOS. Run from tests/clap.jai's one test.
 
+// VST 2 and VST3 say what an editor is and how big, the same as CLAP. pluginval opens them, with its GUI tests on.
+format_editor_checks :: () {
+    #if OS == .WINDOWS      suffix := ".dll";
+    else #if OS == .MACOS   suffix := ".vst";
+    else                    suffix := ".so";
+    {
+        library, error := open_vst2(tprint("%../examples/gain/Gain%", #filepath, suffix));
+        defer close(*library);
+        expect_equal(error, "");
+        plugin, plugin_error := create_vst2_plugin(*library);
+        defer close(*plugin);
+        expect_equal(plugin_error, "");
+        if !plugin_error {
+            rect: *Vst2_Rect;
+            expect_equal(dispatch(plugin.instance, .EDITOR_GET_RECT, ptr = *rect), 1);
+            #if OS == .MACOS { W :: 120; H :: 152; } else { W :: 120; H :: 152; }   // points on macOS, pixels elsewhere, at scale 1
+            expect(rect != null && rect.right - rect.left == W && rect.bottom - rect.top == H, tprint("VST 2 editor rect %", rect.*));
+            expect_equal(dispatch(plugin.instance, .EDITOR_CLOSE), 1);
+        }
+    }
+    {
+        library, error := open_vst3(tprint("%../examples/gain/Gain.vst3", #filepath));
+        defer close(*library);
+        expect_equal(error, "");
+        if !error && library.classes.count {
+            plugin, plugin_error := create_plugin(*library, library.classes[0].cid, 48000, 512);
+            defer close(*plugin);
+            expect_equal(plugin_error, "");
+            if !plugin_error {
+                c := plugin.controller;
+                view := c.lpVtbl.createView(c, "editor".data);
+                expect(view != null, "the VST3 controller made no editor view");
+                expect(c.lpVtbl.createView(c, "other".data) == null, "a view other than \"editor\" was made");
+                if view {
+                    #if OS == .LINUX        platform :: "X11EmbedWindowID";
+                    else #if OS == .WINDOWS platform :: "HWND";
+                    else                    platform :: "NSView";
+                    expect_equal(view.lpVtbl.isPlatformTypeSupported(view, platform.data), Vst3.kResultTrue);
+                    expect_equal(view.lpVtbl.isPlatformTypeSupported(view, "nothing".data), Vst3.kResultFalse);
+                    size: Vst3.ViewRect;
+                    expect_equal(view.lpVtbl.getSize(view, *size), Vst3.kResultOk);
+                    expect(size.right - size.left == 120 && size.bottom - size.top == 152, tprint("VST3 view %", size));
+                    view.lpVtbl.release(view);
+                }
+            }
+        }
+    }
+}
+
 clap_editor_checks :: () {
 
     if OS == .LINUX && !has_display() {

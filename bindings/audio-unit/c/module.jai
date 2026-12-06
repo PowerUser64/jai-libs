@@ -27,6 +27,7 @@ MusicDeviceInstrumentID :: u32;
 MusicDeviceGroupID :: u32;
 NoteInstanceID :: u32;
 CFTypeRef :: *void;
+CFURLRef :: *void;
 CFStringRef :: *void;
 CFDictionaryRef :: *void;
 CFMutableDictionaryRef :: *void;
@@ -177,6 +178,35 @@ HostCallbackInfo :: struct {
     transportStateProc2: *void;
 }
 
+AudioUnitParameter :: struct {
+    mAudioUnit: AudioUnit;
+    mParameterID: AudioUnitParameterID;
+    mScope: AudioUnitScope;
+    mElement: AudioUnitElement;
+}
+
+AudioUnitProperty :: struct {
+    mAudioUnit: AudioUnit;
+    mPropertyID: AudioUnitPropertyID;
+    mScope: AudioUnitScope;
+    mElement: AudioUnitElement;
+}
+
+AudioUnitEvent_Argument :: union {   // jai-only: the C union is anonymous
+    mParameter: AudioUnitParameter;
+    mProperty: AudioUnitProperty;
+}
+
+AudioUnitEvent :: struct {
+    mEventType: u32;
+    mArgument: AudioUnitEvent_Argument;
+}
+
+AudioUnitCocoaViewInfo :: struct {
+    mCocoaAUViewBundleLocation: CFURLRef;
+    mCocoaAUViewClass: [1] CFStringRef;
+}
+
 AudioComponentPlugInInterface :: struct {
     Open: (self: *void, mInstance: AudioComponentInstance) -> OSStatus #c_call;
     Close: (self: *void) -> OSStatus #c_call;
@@ -234,6 +264,13 @@ kAudioUnitProperty_PresentPreset :: 36;
 kAudioUnitProperty_ParameterValueFromString :: 38;
 kAudioUnitProperty_ShouldAllocateBuffer :: 51;
 kMusicDeviceProperty_InstrumentCount :: 1000;
+kAudioUnitProperty_CocoaUI :: 4013;
+
+// AUEventListenerNotify's event types
+kAudioUnitEvent_ParameterValueChange :: 0;
+kAudioUnitEvent_BeginParameterChangeGesture :: 1;
+kAudioUnitEvent_EndParameterChangeGesture :: 2;
+kAudioUnitEvent_PropertyChange :: 3;
 
 // Errors
 kAudio_UnimplementedError :: -4;
@@ -323,6 +360,8 @@ noErr :: 0;
     AudioUnitRender :: (inUnit: AudioUnit, ioActionFlags: *AudioUnitRenderActionFlags, inTimeStamp: *AudioTimeStamp, inOutputBusNumber: u32, inNumberFrames: u32, ioData: *AudioBufferList) -> OSStatus #foreign audio_toolbox;
     AudioUnitReset :: (inUnit: AudioUnit, inScope: AudioUnitScope, inElement: AudioUnitElement) -> OSStatus #foreign audio_toolbox;
     MusicDeviceMIDIEvent :: (inUnit: AudioUnit, inStatus: u32, inData1: u32, inData2: u32, inOffsetSampleFrame: u32) -> OSStatus #foreign audio_toolbox;
+    AUEventListenerNotify :: (inSendingListener: *void, inSendingObject: *void, inEvent: *AudioUnitEvent) -> OSStatus #foreign audio_toolbox;
+    AUParameterSet :: (inSendingListener: *void, inSendingObject: *void, inParameter: *AudioUnitParameter, inValue: AudioUnitParameterValue, inBufferOffsetInFrames: u32) -> OSStatus #foreign audio_toolbox;
 
     CFRetain :: (cf: CFTypeRef) -> CFTypeRef #foreign core_foundation;
     CFRelease :: (cf: CFTypeRef) #foreign core_foundation;
@@ -344,6 +383,7 @@ noErr :: 0;
     CFArrayCreate :: (allocator: CFAllocatorRef, values: **void, numValues: CFIndex, callBacks: *void) -> CFArrayRef #foreign core_foundation;
     CFArrayGetCount :: (theArray: CFArrayRef) -> CFIndex #foreign core_foundation;
     CFArrayGetValueAtIndex :: (theArray: CFArrayRef, idx: CFIndex) -> *void #foreign core_foundation;
+    CFURLCreateFromFileSystemRepresentation :: (allocator: CFAllocatorRef, buffer: *u8, length: CFIndex, isDirectory: Boolean) -> CFURLRef #foreign core_foundation;
 
     // Pass their addresses: `*kCFTypeDictionaryKeyCallBacks`.
     kCFTypeDictionaryKeyCallBacks: [48] u8 #elsewhere core_foundation;

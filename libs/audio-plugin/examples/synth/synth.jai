@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "audio-plugin";
+#import "audio-plugin/gui";
 
 Waveform :: enum s32 { SINE; SAW; }
 
@@ -33,6 +34,21 @@ Synth :: struct {
     started: s64;             // counts note ons, to find the oldest voice
     ended: [MAX_VOICES * 2] Note;   // voices that ended in an event, reported at the start of the next stretch
     ended_count: int;
+
+    // A layout of its own, rather than the generic editor: a title and the five controls in a row. Values are read
+    // through the widgets, never the fields, which belong to the audio thread.
+    EDITOR_SIZE :: int.[410, 150];
+    editor :: (s: *Synth, ui: *Ui) {
+        clear(ui.canvas, ui.theme.background);
+        fill_rect_l(ui, 0, 0, 410, 30, ui.theme.header);
+        label(ui, 12, 11, "JAI SYNTH", ui.theme.accent);
+        label(ui, 300, 11, "16 voices max", ui.theme.dim_text);
+        x := 17.0;
+        for string.["gain_db", "attack_ms", "release_ms", "voices", "waveform"] {
+            knob(ui, it, x, 44);
+            x += 78;
+        }
+    }
 
     activate :: (using s: *Synth, rate: float64, max_frames: int) {
         sample_rate = rate;
