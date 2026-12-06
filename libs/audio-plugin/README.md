@@ -154,7 +154,7 @@ pluginval 1.0.4 (Tracktion, GPL-3.0, run as a separate program) and Steinberg's 
 - pluginval at strictness level 10, its highest, GUI tests skipped, which runs every test it has at several sample rates and block sizes, including parameters fuzzed while processing and set from other threads. For the probe, "Parameter thread safety" and "Fuzz parameters" are left out ([tests/probe/pluginval_disabled.txt](tests/probe/pluginval_disabled.txt)): they set every parameter at random while processing, and the probe's hidden Allocate parameter makes `process` allocate, which stops the plugin by design; `tests/vst3.jai` checks that it does.
 - Steinberg's validator, its normal suite on both and its extensive one (`-e`) on the gain example.
 
-VST3_RESULTS_PLACEHOLDER
+In CI run 47633506738, on all five platforms (linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64): pluginval passed both bundles, and Steinberg's validator passed 47 of 47 tests on each and 537 of 537 in the extensive run on the gain example, reporting "Processor and edit controller united". On linux-arm64 the pluginval was the one built from source; elsewhere it was the release.
 
 ## Platforms
 
@@ -162,6 +162,8 @@ VST3_RESULTS_PLACEHOLDER
 |---|---|
 | linux-x64 | Ran here: tests, gain example, clap-validator, on Jacket 0.44.0; tests also on the source checkout. And in CI |
 | linux-arm64, macos-arm64, macos-x64, windows-x64 | Ran in CI (run 47630525896): the shared-library check, the gain build, all tests including the test host, clap-validator on both plugins |
+
+VST3, in CI run 47633506738: on all five platforms the tests (including tests/vst3.jai), pluginval and Steinberg's validator passed. Locally on linux-x64, the same, with pluginval's release and a validator built here. The macOS `.vst3` is a bundle around a dynamic library, as the `.clap` is, and both validators load it.
 
 VST 2, in CI run 47632301272: on all five platforms the tests (including tests/vst2.jai) and the C host passed, and pluginval 1.0.4 at strictness 10 passed both VST 2 builds on linux-x64, macos-arm64, macos-x64 and windows-x64. linux-arm64 has no pluginval to run. The macOS `.vst` is a bundle around a dynamic library, as the `.clap` is, and pluginval loads it.
 
