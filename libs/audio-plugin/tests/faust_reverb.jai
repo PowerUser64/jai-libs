@@ -13,6 +13,9 @@
 // - the input is delayed by (pre-delay - 20) ms before the network, so the reverberation is exactly silent until then;
 // - the mix is linear: dry (1 - m) + wet m, so at 0 the output is the input to the bit, and at 100 it holds no dry.
 //
+// The decay checks are a loose check of the design (see T60_TOLERANCE); the strict check that the archives are
+// reverb.dsp is tests/faust_jit, against libfaust's own compilers, sample for sample.
+//
 // The decay is measured as ISO 3382 does: the impulse response through an octave-wide bandpass (an RBJ biquad, Q
 // 1.41), its energy integrated backwards from the end (Schroeder), and a line fitted to the dB curve from -5 to -35 dB;
 // T60 is -60 dB over its slope.
@@ -37,11 +40,14 @@ SR : float64 : 48000;
 BLOCK :: 512;
 REVERB_ID :: "org.jai-libs.audio-plugin.faust-reverb";
 
-// What counts as silence where the design gives exact zeros: -120 dB. On x64 those samples are exactly 0 (or 1e-20,
-// the offset each loop adds against denormals). On arm64, where LLVM fuses multiply-adds (Faust's IR allows it),
-// terms that cancel exactly on x64 leave rounding residues: up to 2.2e-8 measured in CI on linux-arm64, where the
-// diffusion allpasses' direct paths cancel, at the very sample the input delay ends.
-QUIET :: 1.0e-6;
+// zita-rev1's loops add 1e-20 a sample against denormals (reverbs.lib line 359, `staynormal = 10.0^(-20)`, added
+// in each loop's filter, line 370), so its output is never exactly 0 for long; everything else is exact. That offset
+// first reaches the output 4618 samples after the state is cleared: round the shortest feedback path, line 3's
+// 6136 - 1517 = 4619 samples, less the one-sample delay of Faust's `~`, which is counted in the loop's length but
+// comes before the offset is added. After that it's below STAYNORMAL_BOUND: 1e-20 in each of 8 loops, through a
+// unit-gain network and a wet gain under 1, can't reach 1e-18.
+STAYNORMAL_FROM :: 4618;
+STAYNORMAL_BOUND :: 1.0e-18;
 
 TDELAYS :: float64.[0.153129, 0.210389, 0.127837, 0.256891, 0.174713, 0.192303, 0.125000, 0.219991];
 
@@ -254,20 +260,20 @@ reverb_has_no_dry_signal_at_mix_100 :: () {
     set_param(plugin, param(plugin, "Pre-delay"), 20);
     short := run(plugin, impulse(24000), impulse(24000));
     reset_plugin(plugin);
-    // At 100 ms it's 80 ms, 3840 samples: the same response, that much later, within QUIET (on x64 within 1e-18, the
-    // 1e-20 each loop adds a sample against denormals; on arm64 within 2.2e-8, from fused multiply-adds).
+    // At 100 ms it's 80 ms, 3840 samples: the same response, that much later, to within the loops' 1e-20 offsets,
+    // which start at the clear, not at the impulse.
     set_param(plugin, param(plugin, "Mix"), 100);
     set_param(plugin, param(plugin, "Pre-delay"), 100);
     long := run(plugin, impulse(24000), impulse(24000));
     first := -1;
-    for short.left if abs(it) >= QUIET { first = it_index; break; }
+    for short.left if it != 0 || short.right[it_index] != 0 { first = it_index; break; }
     // The first echo comes out of the diffusion allpasses, the longest of which is 0.031604 s, 1517 samples.
     expect(first > 0 && first <= 1517, tprint("pre-delay 20 ms: the wet output starts at sample %", first));
     silent := true;
     worst: float64;
-    for 0..3839 if abs(long.left[it]) >= QUIET || abs(long.right[it]) >= QUIET silent = false;
+    for 0..3839 if long.left[it] != 0 || long.right[it] != 0 silent = false;
     for 3840..23999 worst = max(worst, abs(cast(float64) long.left[it] - short.left[it - 3840]), abs(cast(float64) long.right[it] - short.right[it - 3840]));
-    shifted := worst < QUIET;
+    shifted := worst < STAYNORMAL_BOUND;
     expect(silent, "pre-delay 100 ms: the output isn't silent for the 80 ms input delay");
     expect(shifted, tprint("pre-delay 100 ms: the response differs by up to % from pre-delay 20 ms's moved 3840 samples later", formatFloat(worst, mode = .SCIENTIFIC)));
     print("pre-delay 20 ms: the first wet sample is %\n", first);
@@ -287,7 +293,7 @@ reverb_mix_changes_on_its_sample :: () {
     expect(process(plugin, .[left, right], .[out.left, out.right]));
     dry_before, silent_after := true, true;
     for 0..299 if out.left[it] != left[it] || out.right[it] != right[it] dry_before = false;
-    for 300..BLOCK - 1 if abs(out.left[it]) >= QUIET || abs(out.right[it]) >= QUIET silent_after = false;
+    for 300..BLOCK - 1 if out.left[it] != 0 || out.right[it] != 0 silent_after = false;
     expect(dry_before, "before the mix's change at sample 300 the output isn't the input");
     expect(silent_after, "after the mix's change to 100 at sample 300 the dry signal is still there");
 }
@@ -331,8 +337,9 @@ reverb_damping_shortens_the_high_band :: () {
     expect(high < 0.7 * mid, tprint("damping at 4 kHz: T60 is % s at 4 kHz against % s at 500 Hz", high, mid));
 }
 
-// Silence in, after a reset: the output stays below -300 dB, with no NaN, infinity or denormal. (zita-rev1 adds 1e-20
-// in each loop so that its state never decays into denormals; that offset is all there is.)
+// Silence into a fresh instance: exact zeros until the loops' 1e-20 offset comes round (STAYNORMAL_FROM), then under
+// STAYNORMAL_BOUND, with no NaN, infinity or denormal. Then a second of loud noise and a reset: silence in gives the
+// same output to the bit, so the reset clears all 2 MB of state.
 reverb_silence_in_is_silence_out :: () {
     library: Clap_Library;
     plugin := open_reverb(*library);
@@ -341,16 +348,25 @@ reverb_silence_in_is_silence_out :: () {
     set_param(plugin, param(plugin, "Mid decay"), 8);
     set_param(plugin, param(plugin, "Low decay"), 8);
     zeros := NewArray(cast(int) SR * 2, float,, temp);
-    out := run(plugin, zeros, zeros);
+    fresh := run(plugin, zeros, zeros);
+    exact, bounded, clean := true, true, true;
     peak: float64;
-    clean := true;
-    for ch: [] float.[out.left, out.right] for ch {
+    for ch: [] float.[fresh.left, fresh.right] for ch {
+        if it_index < STAYNORMAL_FROM && it != 0 exact = false;
         peak = max(peak, abs(cast(float64) it));
         if !is_clean(it) clean = false;
     }
-    expect(peak < 1.0e-15, tprint("silence in gives up to % out", peak));
+    expect(exact, tprint("silence into a fresh instance isn't exactly 0 for its first % samples", STAYNORMAL_FROM));
+    expect(peak < STAYNORMAL_BOUND, tprint("silence into a fresh instance gives up to % out", formatFloat(peak, mode = .SCIENTIFIC)));
     expect(clean, "silence in gives a NaN, infinity or denormal out");
-    print("silence in: peak out %\n", formatFloat(peak, mode = .SCIENTIFIC));
+    print("silence in: exact 0 for % samples, then up to %\n", STAYNORMAL_FROM, formatFloat(peak, mode = .SCIENTIFIC));
+
+    run(plugin, noise(cast(int) SR, 7), noise(cast(int) SR, 8));
+    reset_plugin(plugin);
+    again := run(plugin, zeros, zeros);
+    same := true;
+    for 0..zeros.count - 1 if again.left[it] != fresh.left[it] || again.right[it] != fresh.right[it] { same = false; break; }
+    expect(same, "after sound and a reset, silence in doesn't give what it gave a fresh instance");
 }
 
 // A second of loud noise, then 30 s of silence at the longest decays: the tail falls away (8 s to fall 60 dB, so
@@ -404,7 +420,7 @@ reverb_in_other_formats :: () {
     root := tprint("%../examples/faust_reverb", #filepath);
     check :: (format: string, l: [] float, r: [] float) #expand {
         ok := l[0] == 0.75 && r[0] == 0.75;
-        for 1..959 if abs(l[it]) >= QUIET || abs(r[it]) >= QUIET ok = false;
+        for 1..959 if l[it] != 0 || r[it] != 0 ok = false;
         expect(ok, tprint("%: an impulse at the defaults gives % and %, then not silence until 960", format, l[0], r[0]));
         late: float;
         for 960..l.count - 1 late = max(late, abs(l[it]));
