@@ -313,7 +313,10 @@ zero_values_assert_where_there_is_no_error_to_return :: (t: *Test) {
 // ---- Errors say why ----
 
 no_error_points_at_stderr :: (t: *Test) {
-    dir := temp_dir(t);
+    // temp_dir(t)'s name is in temporary storage that the test runner has already reset (Jacket 0.44.0), so the next
+    // temporary allocation would overwrite it: copy it out first, as faust's and git2's tests do.
+    dir := copy_string(temp_dir(t));
+    defer free(dir);
     junk := "this is not an ONNX model";
     path := tprint("%/silero_vad.onnx", dir);
     write_entire_file(path, junk);

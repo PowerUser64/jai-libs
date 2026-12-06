@@ -207,8 +207,11 @@ non_ascii_paths_work :: (t: *Test) {
 } @test
 
 missing_and_unreadable_paths_have_their_own_kinds :: (t: *Test) {
+    // temp_dir(t)'s name is in temporary storage that the test runner has already reset (Jacket 0.44.0), so the next
+    // temporary allocation would overwrite it: copy it out first, as faust's and git2's tests do.
+    dir := copy_string(temp_dir(t));
+    defer free(dir);
     push_allocator(temp);
-    dir := temp_dir(t);
     cases :: struct { path: string; kind: Taglib_Error_Kind; };
     text_named_flac := tprint("%/not really.flac", dir);
     write_entire_file(text_named_flac, "Just some text.");
