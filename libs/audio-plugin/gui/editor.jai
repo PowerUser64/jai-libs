@@ -30,7 +30,7 @@ generic_editor :: (ui: *Ui, class: *Plugin_Class) {
     clear(ui.canvas, ui.theme.background);
     fill_rect_l(ui, 0, 0, xx w, HEADER_H, ui.theme.header);
     label(ui, PADDING, (HEADER_H - 8) / 2, class.info.name, ui.theme.text);
-    vendor_w := cast(float64) text_width(class.info.vendor, 1);
+    vendor_w := label_width(ui, class.info.vendor);
     label(ui, w - PADDING - vendor_w, (HEADER_H - 8) / 2, class.info.vendor, ui.theme.dim_text);
     i := 0;
     for p, index: class.params {
@@ -67,6 +67,8 @@ create_editor :: (instance: *Plugin_Instance, host: Editor_Host, scale: float64 
     e.ui.params = e.class.params;
     e.ui.host = host;
     e.shown = NewArray(e.class.params.count, float64,, plugin_heap());
+    e.ui.glyphs = make_glyph_cache(font_noto_sans());
+    e.ui.glyphs.allocator = plugin_heap();
     set_editor_scale(e, scale);
     return e;
 }
@@ -76,6 +78,7 @@ destroy_editor :: (e: *Editor) {
     close_window(e);
     push_allocator(plugin_heap());
     free_canvas(*e.canvas);
+    free_glyph_cache(*e.ui.glyphs);
     array_free(e.shown);
     free(e);
 }

@@ -140,6 +140,15 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
         wrote += 1;
     }
     if !wrote { print("build_plugin: % exports no format; does it call export_plugin?\n", b.source); return false; }
+    // Every editor draws its text in Noto Sans, built into the plugin from libs/font, whose license (SIL OFL 1.1)
+    // must go with it: copied into <name>-licenses/ beside the plugin.
+    licenses := join_path(output_dir, tprint("%-licenses", b.name));
+    make_directory_if_it_does_not_exist(licenses);
+    if !copy_file(tprint("%/font/data/OFL.txt", libs), tprint("%/NotoSans-OFL.txt", licenses)) {
+        print("build_plugin: couldn't copy libs/font/data/OFL.txt into %\n", licenses);
+        return false;
+    }
+    print("build_plugin: wrote %/NotoSans-OFL.txt\n", licenses);
     return true;
 }
 
