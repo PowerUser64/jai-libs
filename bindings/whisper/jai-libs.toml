@@ -1,0 +1,5 @@
+# Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
+archive = "whisper"
+run = ["hello"]
+compile = ["transcribe_file"]
+windows_needs = ["ggml"]   # its programs link ggml's archive; on Linux and macOS, tools/fetch.jai and build_libs.jai get it
