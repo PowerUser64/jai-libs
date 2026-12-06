@@ -350,6 +350,9 @@ lv2_editor_writes_the_port :: () {
     u.port_event(ui, 4, 4, 0, *v);
     poll();
     host.writes.count = 0;
+    // Windows' editor tells a double click (back to the default) by its own clock, not the times given here: wait
+    // past the 600 ms a double click may take, so this press starts a drag.
+    sleep_milliseconds(700);
     ui_mouse(*window, .PRESS, 60, 84, 5000);
     ui_mouse(*window, .MOVE, 60, 34, 5050);
     ui_mouse(*window, .RELEASE, 60, 34, 5100);
