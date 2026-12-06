@@ -29,4 +29,5 @@ jobs:
       - uses: ./.github/actions/setup
         with: {ffmpeg-tools: 'true'}
       - name: Run everything
-        run: jaic build.jai -interp
+        # audio-plugin's editor tests open real windows: on Linux they need a display, so everything runs under Xvfb there.
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic build.jai -interp
