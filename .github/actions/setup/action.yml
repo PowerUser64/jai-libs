@@ -9,7 +9,11 @@ runs:
   steps:
     - id: jacket
       uses: matteopolak/setup-jacket@v1
-      with: {version: 0.44.0}
+      with:
+        version: 0.44.0
+        # The cache key doesn't tell ARM runners apart, so a copy patched below would reach newer ones too, and the
+        # consumer check would no longer be running Jacket as released.
+        cache: ${{ runner.os != 'Linux' || runner.arch != 'ARM64' }}
     # ubuntu-22.04-arm is the oldest Linux ARM runner, and it sets the glibc floor of published archives.
     - name: Allow Jacket to start on an older glibc
       if: runner.os == 'Linux' && runner.arch == 'ARM64'
