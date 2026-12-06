@@ -107,7 +107,7 @@ Every ORM call takes a `Sqlite_Db` or a `Orm_Database`. The cache keeps statemen
 
 ### Models
 
-Any struct can be a model. A member is `NOT NULL` unless it is a `Orm_Nullable(T)`, and tables are `STRICT` unless you say otherwise, so `cannot store BLOB value in TEXT column` catches real bugs.
+Any struct can be a model. A member is `NOT NULL` unless it is a `Orm_Nullable(T)`, and tables are `STRICT` unless you say otherwise, so `cannot store BLOB value in TEXT column` catches real bugs. SQLite older than 3.37 (2021) can't open a database file holding a `STRICT` table, so use `@not_strict` on a model whose file other, older tools must read.
 
 ```jai
 Status :: enum u8 { ACTIVE; BANNED = 5; }
