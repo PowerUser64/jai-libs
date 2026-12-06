@@ -141,6 +141,8 @@ Every warning is `process-audio-denormals`: on x64 the plugin took 1.8 to 3.3 ti
 | linux-x64 | Ran here: tests, gain example, clap-validator, on Jacket 0.44.0; tests also on the source checkout. And in CI |
 | linux-arm64, macos-arm64, macos-x64, windows-x64 | Ran in CI (run 47630525896): the shared-library check, the gain build, all tests including the test host, clap-validator on both plugins |
 
+VST 2, in CI run 47632301272: on all five platforms the tests (including tests/vst2.jai) and the C host passed, and pluginval 1.0.4 at strictness 10 passed both VST 2 builds on linux-x64, macos-arm64, macos-x64 and windows-x64. linux-arm64 has no pluginval to run. The macOS `.vst` is a bundle around a dynamic library, as the `.clap` is, and pluginval loads it.
+
 On macOS, the `.clap` bundle's executable is a dynamic library, not an `MH_BUNDLE`, and isn't code-signed beyond the linker's own ad-hoc signature on arm64. clap-validator loads it.
 
 ## VST 2
