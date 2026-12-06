@@ -23,6 +23,9 @@ main :: () {
     check(error);
     check(set_string(config, "user.name", "Ada Lovelace"));
     check(set_string(config, "user.email", "ada@example.com"));
+    // Files as written, whatever the system says: Git for Windows sets core.autocrlf, which would check files out with
+    // CR LF and make the checks below fail.
+    check(set_bool(config, "core.autocrlf", false));
     me := Git_Signature.{ time = 1700000000 };
     me.name, error = get_string(config, "user.name");
     check(error);
