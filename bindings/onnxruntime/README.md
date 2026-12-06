@@ -149,11 +149,13 @@ The cost is **no XNNPACK**: these builds have the CPU provider only, and Microso
 
 ## Platforms
 
-| Platform | Status |
+| Platform | What has run |
 |---|---|
-| linux-x64 | Tests, examples and the sherpa-onnx check run locally and in CI |
-| linux-arm64 | Cross-built here, tests (all but one needing `jacket test`'s temporary folder) and the sherpa-onnx check run under qemu; and in CI |
-| macos-arm64, macos-x64, windows-x64 | Tests, examples and the sherpa-onnx check run in CI, with archives built in CI |
+| linux-x64 | Tests, examples and the sherpa-onnx check, locally (glibc 2.44) and in CI (Ubuntu 22.04), with archives built both ways; the combined program with every binding here, locally |
+| linux-arm64 | In CI (Ubuntu 22.04); locally, cross-built, with the tests and the sherpa-onnx check under qemu (all but one test, which needs `jacket test`'s temporary folder) |
+| macos-arm64, macos-x64, windows-x64 | Tests, examples and the sherpa-onnx check in CI, with archives built in CI. Nothing local |
+
+XNNPACK has run nowhere: no build here has it.
 
 ## How it was checked
 
@@ -163,7 +165,7 @@ The cost is **no XNNPACK**: these builds have the CPU provider only, and Microso
 - **Zero values and a second `close`** for every type, and closed values.
 - **Threads:** one session run from two threads at once, and two sessions on two threads, 200 runs each, all checked.
 - **XNNPACK** is tested against the CPU provider when a build has it; this one doesn't, so that test checks the `.NOT_IMPLEMENTED` error and then skips.
-- `ldd` on a Linux program shows only libc and libm, and `readelf -l` shows a non-executable stack (`GNU_STACK RW`), checked with archives built here and in CI.
+- **Linking,** on Linux, by [tests/linking.jai](tests/linking.jai) on the test program itself: its `DT_NEEDED` entries name no C++ runtime or ONNX Runtime, no shared ONNX Runtime or libstdc++ is loaded, and its stack isn't executable. `ldd` on the examples agrees.
 
 ## Maintainers
 
