@@ -119,9 +119,10 @@ There's no shared build of the archive, so TagLib can't be called from `#run`. `
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, on Jacket 0.44.0 and on the current checkout, and in one program with every other binding in this repository |
-| linux-arm64 | Ran under qemu with an archive cross-built by Zig against libc++: all tests and examples |
-| macos-arm64, macos-x64, windows-x64 | Tests and examples compile-checked locally; run by CI, with archives built by CI |
+| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and on the current checkout, and in CI on Ubuntu 22.04. Linked and run in one program with every other binding in this repository, where faust's C++ exceptions and this archive's both work |
+| linux-arm64 | Ran: all tests and examples in CI on Ubuntu 22.04 arm64, and locally under qemu, with the published archive and with one cross-built by Zig against libc++ |
+| macos-arm64, macos-x64 | Ran: all tests and examples in CI, on macOS 15 |
+| windows-x64 | Ran in CI, on Windows Server 2025: all tests and examples, including the non-ASCII path and the read-only file. The unreadable-file test skips itself, as Windows has no portable way to take away read permission |
 
 ## How it was checked
 
@@ -131,6 +132,8 @@ All the media is made in the tests, byte by byte from the specifications, in [te
 - **Writing:** what TagLib writes, parsed here and checked against the specifications: the ID3v2.4 header, syncsafe sizes, frame IDs and flags, text encodings, `COMM`'s language and description, `APIC`'s MIME type, picture type and data, the ID3v1 tag's fields and genre number, RIFF chunk sizes and padding and INFO's terminating zeros, FLAC's block headers, `VORBIS_COMMENT` and `PICTURE` layouts. The audio after the tags must come through byte for byte.
 - **Audio properties** against what the files were built with: sample rate, channels, bits per sample, and length from the frame count, sample count or STREAMINFO.
 - **Errors:** missing files and folders, a folder, an unreadable file, a read-only file that reads but won't save, text named `.flac`, truncated FLACs, bad arguments, and the zero value and a second `close`. A file name with non-ASCII characters is written, opened, saved and read again.
+
+`C.taglib_shim_runtime_check()` throws and catches a C++ exception inside the archive on every platform. It found that MSVC's `/EHsc` dropped the shim's `try` blocks, hence `/EHs`.
 
 By hand, on linux-x64, the test files were also given to other tools: `flac -t` 1.5 passed the hand-built FLAC and the one TagLib wrote, CRCs included, and `ffprobe` read the same tags, durations and sample rates from all six files.
 
@@ -144,7 +147,9 @@ By hand, on linux-x64, the test files were also given to other tools: `flac -t` 
 | macOS | Xcode Command Line Tools | `ld -r -exported_symbols_list` hides everything but the C API; the system libc++ is linked by programs |
 | Windows | A Visual Studio prompt (`cl`, `lib`) | `/MD`, `/EHs` (not `/EHsc`, which would let MSVC drop the shim's `try` around TagLib), `/std:c++17`; plain objects in a `.lib`. TagLib's names are all in its own C++ namespace |
 
-The committed archives are built by the `publish-prebuilts` workflow: Linux on Ubuntu 22.04 and its arm64 counterpart, which sets the glibc floor at 2.35 and keeps any `__isoc23_*` symbols out. To cross-build for linux-arm64 locally, see the top of `tools/build_libs.jai`.
+The committed archives are built by the `publish-prebuilts` workflow: Linux on Ubuntu 22.04 and its arm64 counterpart, which sets the glibc floor at 2.35 and keeps any `__isoc23_*` symbols out. They're 6.3 MB on Linux, 1.6 to 1.9 MB on macOS and 12 MB on Windows, where every object keeps its own copies of the STL templates it uses. To cross-build for linux-arm64 locally, see the top of `tools/build_libs.jai`.
+
+On Linux the script ends by linking and running a small C program against the archive. That catches a problem `nm` can't see: with `ld -r --gc-sections`, binutils 2.38 left `R_X86_64_NONE` relocations in `.eh_frame`, so programs linking the archive got no `.eh_frame_hdr` table, and C++ exceptions in other libraries of the same program stopped being caught. The linker says so only as a warning, which `jaic` doesn't show.
 
 ```sh
 jaic tools/build_libs.jai -interp -- force     # the archive
