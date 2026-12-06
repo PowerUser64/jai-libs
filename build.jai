@@ -44,6 +44,7 @@ BINDINGS :: Binding.[
     .{"box2d", "bindings/box2d", "box2d", .["hello", "queries"], .[]},
     .{"tree-sitter", "bindings/tree-sitter", "tree-sitter", .["hello", "incremental", "queries"], .[]},
     .{"sodium", "bindings/sodium", "sodium", .["hello", "encrypt_file", "public_key"], .[]},
+    .{"taglib", "bindings/taglib", "taglib", .["hello"], .["show_tags"]},
     // GPL, so it stays out of the combined test and demo: importing it would put those programs under the GPL too.
     .{"staffpad-timestretch", "ports/staffpad-timestretch", "", .["hello", "streaming"], .["stretch_wav"]},
 ];

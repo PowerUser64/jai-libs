@@ -1,0 +1,15 @@
+name: taglib
+on:
+  push:
+    branches: [trunk, "ci/taglib"]
+    paths: ["bindings/taglib/**", "tools/**", "build.jai", ".github/workflows/taglib.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/taglib/**", "tools/**", "build.jai", ".github/workflows/taglib.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: taglib}

@@ -20,6 +20,7 @@ Bindings, in [bindings/](bindings/):
 | [box2d](bindings/box2d/README.md) | Box2D 3.2.0 | 2D rigid-body physics: bodies, shapes, joints, queries, events | In the repo | MIT |
 | [tree-sitter](bindings/tree-sitter/README.md) | tree-sitter 0.27.2, with JSON, C, Python and Bash grammars | Incremental parsing, syntax trees and queries | In the repo | MIT |
 | [sodium](bindings/sodium/README.md) | libsodium 1.0.22 | Encryption, signatures, key exchange, password hashing | In the repo | ISC |
+| [taglib](bindings/taglib/README.md) | TagLib 2.3.2 | Reading and writing audio metadata, pictures and properties | In the repo | MPL-1.1 (or LGPL-2.1) |
 
 Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
 
@@ -121,6 +122,7 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 | box2d | `box2d` | `3.2.0` | `commit` |
 | tree-sitter | `tree-sitter` | `0.27.2` | `commit` |
 | sodium | `sodium` | `1.0.22` | `commit` |
+| taglib | `taglib` | `2.3.2` | `commit` |
 
 ## Licenses
 

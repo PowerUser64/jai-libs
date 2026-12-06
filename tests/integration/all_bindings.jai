@@ -20,6 +20,8 @@ Zstd   :: #import "zstd";
 Box2d  :: #import "box2d";
 Tree_Sitter :: #import "tree-sitter";
 Sodium :: #import "sodium";
+Tags   :: #import "taglib";
+TagC   :: #import "taglib/c";
 Print  :: #import "chromaprint";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../../bindings/ffmpeg/examples/sample.jai";
@@ -317,6 +319,26 @@ test_sodium :: () {
     check(Sodium.encode_hex(Sodium.sign("", pair.secret_key)) == "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b", "sodium: RFC 8032 test 1");
 }
 
+// taglib: a C++ exception thrown and caught inside the archive, beside every other C++ runtime here, and a title
+// written into a WAV in memory and read back from its bytes.
+test_taglib :: () {
+    check(TagC.taglib_shim_runtime_check() == 1, "taglib: C++ exception inside the archive");
+    wav: [44 + 4000] u8;   // half a second of 8 kHz 8-bit mono
+    header :: u8.[0x52,0x49,0x46,0x46, 0xC4,0x0F,0,0, 0x57,0x41,0x56,0x45, 0x66,0x6D,0x74,0x20, 16,0,0,0, 1,0, 1,0,
+                  0x40,0x1F,0,0, 0x40,0x1F,0,0, 1,0, 8,0, 0x64,0x61,0x74,0x61, 0xA0,0x0F,0,0];
+    memcpy(wav.data, header.data, header.count);
+    file, error := Tags.open_tag_memory(wav);
+    defer Tags.close(*file);
+    check(error.kind == .NONE, "taglib: open a WAV in memory");
+    check(Tags.set_title(*file, "Café ☃").kind == .NONE && Tags.save(*file).kind == .NONE, "taglib: set a title and save");
+    saved, bytes_error := Tags.bytes(file,, temp);
+    again, again_error := Tags.open_tag_memory(saved);
+    defer Tags.close(*again);
+    t, tags_error := Tags.tags(again,, temp);
+    check(bytes_error.kind == .NONE && again_error.kind == .NONE && tags_error.kind == .NONE && t.title == "Café ☃", "taglib: the title survives a round trip");
+    check(Tags.audio_properties(again).length_ms == 500, "taglib: half a second of audio");
+}
+
 main :: () {
     test_blake3();
     test_sqlite();
@@ -333,6 +355,7 @@ main :: () {
     test_box2d();
     test_tree_sitter();
     test_sodium();
+    test_taglib();
     if failures { print("% FAILED\n", failures); exit(1); }
     print("all bindings passed in one program\n");
 }
