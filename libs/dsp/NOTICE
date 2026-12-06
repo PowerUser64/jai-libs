@@ -1,3 +1,13 @@
 dsp is MIT licensed (see the repository's LICENSE). Algorithms and references it is based on, with their licenses:
 
-(none yet)
+- PolyBLEP: V. Välimäki and A. Huovilainen, "Antialiasing oscillators in subtractive synthesis", IEEE Signal
+  Processing Magazine, 2007. PolyBLAMP: F. Esqueda, V. Välimäki and S. Bilbao, "Rounding corners with BLAMP", DAFx
+  2016. Written from the papers' definitions (oscillator.jai).
+- SplitMix64: G. Steele, D. Lea and C. Flood, "Fast splittable pseudorandom number generators", OOPSLA 2014; the
+  constants as in S. Vigna's public-domain splitmix64.c (noise.jai, convert.jai).
+- Pink noise filter coefficients: Paul Kellett's "refined" filter, posted to the music-dsp mailing list, 1999
+  (noise.jai). Only the published numbers are used.
+- Allpass fractional delay arranged as STK's DelayA (P. Cook and G. Scavone, The Synthesis ToolKit, MIT-like
+  license); Lagrange interpolation per T. Laakso, V. Välimäki, M. Karjalainen and U. Laine, "Splitting the unit
+  delay", IEEE Signal Processing Magazine, 1996 (delay.jai). No STK code is copied.
+- float_mode.jai and the decibel helpers moved here from libs/audio-plugin (this repository, MIT).

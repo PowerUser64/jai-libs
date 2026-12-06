@@ -52,5 +52,11 @@ jobs:
           ./examples/hello.exe
       - name: Run the example in the interpreter
         run: jaic examples/hello.jai -import_dir .. -interp
+      - name: Build and run the synthesis examples
+        run: |
+          jaic examples/tone.jai -import_dir .. -exe examples/tone.exe
+          ./examples/tone.exe
+          jaic examples/delay.jai -import_dir .. -exe examples/delay.exe
+          ./examples/delay.exe
       - name: Run the tests
         run: jacket test

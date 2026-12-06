@@ -50,7 +50,7 @@ jacket test
 `libs/audio-plugin` needs `bindings/clap` and `bindings/vst3` beside it, in the same jai-libs layout: `build_plugin` adds both `libs/` and `bindings/` to the plugin's import path itself. So:
 
 1. Clone jai-libs and point your build script at it: `jaic build.jai -import_dir path/to/jai-libs/libs`.
-2. Or copy `libs/audio-plugin/`, `bindings/clap/` and `bindings/vst3/` into one folder and pass that folder, plus `import_dirs` in `Plugin_Build` if you move them apart. `Plugin_Build.link_args` passes more linker arguments, as `-link_arg` takes them.
+2. Or copy `libs/audio-plugin/`, `libs/dsp/` (its decibel helpers and floating-point mode come from there), `bindings/clap/` and `bindings/vst3/` into one folder and pass that folder, plus `import_dirs` in `Plugin_Build` if you move them apart. `Plugin_Build.link_args` passes more linker arguments, as `-link_arg` takes them.
 
 ## What you need
 
@@ -80,7 +80,7 @@ Fields with a `@Param` note are parameters. A float is continuous; an integer, b
 
 **Threads.** The adapter gives each host call a context of its own, with its own temporary storage. On the audio thread, `context.allocator` is an allocator that stops the plugin, printing what allocated, if `process` or `event` allocates, resizes or frees. Set `audio_allocation_policy` to `.REPORT` (print once, carry on), `.COUNT` or `.ALLOW` to change that; `.STOP` is the default so it's found while developing. Parameter values cross between threads as atomic 64-bit stores, so neither thread sees a torn value, and a value the main thread sets (a loaded state) reaches the struct at the start of the audio thread's next block.
 
-**Denormals.** Each audio-thread block runs with the CPU flushing denormals to zero (MXCSR FTZ and DAZ on x64, FPCR FZ on arm64, set through LLVM intrinsics in [float_mode.jai](float_mode.jai)), and the host's own mode is put back afterwards.
+**Denormals.** Each audio-thread block runs with the CPU flushing denormals to zero (MXCSR FTZ and DAZ on x64, FPCR FZ on arm64, set through LLVM intrinsics in [dsp's float_mode.jai](../dsp/float_mode.jai)), and the host's own mode is put back afterwards.
 
 **Limits now:** one plugin per library; one main audio port in and out, 32-bit floats, up to 32 channels; no resizable editor, latency that changes while active, transport, presets, note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see Jacket limits below).
 
