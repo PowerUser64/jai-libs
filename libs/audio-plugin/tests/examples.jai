@@ -181,6 +181,14 @@ synth_plays_in_tune :: () {
         send_note(plugin, key, 0, on = false);
         render_synth(plugin, BLOCK);
     }
+    // The saw, dsp's PolyBLEP oscillator, too.
+    set_param(plugin, param(plugin, "Waveform"), 1);
+    send_note(plugin, 69, 1);
+    out := render_synth(plugin, 48000);
+    got := zero_crossing_frequency(out);
+    expect(abs(got - 440) < 0.01, tprint("the saw plays A4 at % Hz", got));
+    send_note(plugin, 69, 0, on = false);
+    render_synth(plugin, BLOCK);
 }
 
 synth_notes_start_and_stop_on_their_samples :: () {
