@@ -1,4 +1,4 @@
-// Regenerates soloud/c.jai from vendor/include/soloud_c.h. Maintainers only; consumers never run this:
+// Regenerates soloud/c/module.jai from vendor/include/soloud_c.h. Maintainers only; consumers never run this:
 //   jaic tools/generate.jai -interp
 // Needs a C compiler and llvm-nm on PATH, and a built soloud/lib/<host>/ (see tools/build_libs.jai).
 //
@@ -35,11 +35,11 @@ main :: () {
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/soloud_c.h");
     o.footer = tprint("#scope_export\n%#scope_file\n#load \"link.jai\";\n", SHIM);
-    if !generate_bindings(o, "soloud/c.jai") exit(1);
+    if !generate_bindings(o, "soloud/c/module.jai") exit(1);
 
     // The header's `Soloud_create()` is an old-style empty parameter list, which the generator reads as variadic.
-    text, ok := read_entire_file("soloud/c.jai");
+    text, ok := read_entire_file("soloud/c/module.jai");
     if !ok exit(1);
     fixed := replace(text, "(varargs_0: ..Any)", "()");
-    if !write_entire_file("soloud/c.jai", fixed) exit(1);
+    if !write_entire_file("soloud/c/module.jai", fixed) exit(1);
 }

@@ -12,23 +12,23 @@ main :: () {
 
     engine: Soloud;
     err := init(*engine, .NULL_DRIVER, sample_rate = 44100);
-    if err.code die("cannot start the engine", err);
-    defer deinit(*engine);
+    if err.kind die("cannot start the engine", err);
+    defer close(*engine);
 
-    speech, speech_err := make_speech("Rendered offline by Jai, with no audio device.");
-    if speech_err.code die("cannot make the speech", speech_err);
-    defer destroy(speech);
+    speech, speech_err := make_soloud_speech("Rendered offline by Jai, with no audio device.");
+    if speech_err.kind die("cannot make the speech", speech_err);
+    defer close(*speech);
     coin, coin_err := make_sfxr(.COIN, seed = 3);
-    if coin_err.code die("cannot make the coin", coin_err);
-    defer destroy(coin);
+    if coin_err.kind die("cannot make the coin", coin_err);
+    defer close(*coin);
     laser, laser_err := make_sfxr(.LASER, seed = 5);
-    if laser_err.code die("cannot make the laser", laser_err);
-    defer destroy(laser);
+    if laser_err.kind die("cannot make the laser", laser_err);
+    defer close(*laser);
 
     // A room around everything, on the whole mix.
-    echo, echo_err := make_echo(0.15, 0.3);
-    if echo_err.code die("cannot make the echo", echo_err);
-    defer destroy(echo);
+    echo, echo_err := make_echo_filter(0.15, 0.3);
+    if echo_err.kind die("cannot make the echo", echo_err);
+    defer close(*echo);
     set_global_filter(engine, 0, echo);
 
     play(engine, speech, volume = 2);
@@ -56,7 +56,7 @@ die :: (what: string, err: Soloud_Error) {
     exit(1);
 }
 
-write_wav :: (path: string, samples: [] float32, channels: u32, rate: u32) -> bool {
+write_wav :: (path: string, samples: [] float32, channels: int, rate: int) -> bool {
     file, ok := file_open(path, for_writing = true);
     if !ok return false;
     defer file_close(*file);
@@ -70,10 +70,10 @@ write_wav :: (path: string, samples: [] float32, channels: u32, rate: u32) -> bo
     put(*file, 36 + data_size);
     file_write(*file, "WAVEfmt ".data, 8);
     put(*file, cast(u32) 16);
-    put(*file, cast(u16) 1);                    // PCM
+    put(*file, cast(u16) 1); // PCM
     put(*file, cast(u16) channels);
-    put(*file, rate);
-    put(*file, rate * channels * 2);
+    put(*file, cast(u32) rate);
+    put(*file, cast(u32) (rate * channels * 2));
     put(*file, cast(u16) (channels * 2));
     put(*file, cast(u16) 16);
     file_write(*file, "data".data, 4);

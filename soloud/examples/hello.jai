@@ -7,20 +7,20 @@
 main :: () {
     engine: Soloud;
     is_null, err := init_or_null(*engine);
-    if err.code {
+    if err.kind {
         print("cannot start the engine: %\n", err.message);
         exit(1);
     }
-    defer deinit(*engine);
+    defer close(*engine);
     if is_null print("No audio device: falling back to the null driver, so you will hear nothing.\n");
-    print("Using % at % Hz, % channels, SoLoud %\n", backend_name(engine), backend_sample_rate(engine), backend_channels(engine), soloud_version(engine));
+    print("Using % at % Hz, % channels, SoLoud %\n", backend_name(engine), backend_sample_rate(engine), backend_channels(engine), soloud_version());
 
     coin, coin_err := make_sfxr(.COIN, seed = 3);
-    if coin_err.code {
+    if coin_err.kind {
         print("cannot make the sound: %\n", coin_err.message);
         exit(1);
     }
-    defer destroy(coin);
+    defer close(*coin);
     voice := play(engine, coin);
 
     if is_null {

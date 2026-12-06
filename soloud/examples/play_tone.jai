@@ -8,23 +8,23 @@
 main :: () {
     engine: Soloud;
     is_null, err := init_or_null(*engine);
-    if err.code {
+    if err.kind {
         print("cannot start the engine: %\n", err.message);
         exit(1);
     }
-    defer deinit(*engine);
+    defer close(*engine);
     print("Using %\n", backend_name(engine));
 
     RATE :: 44100;
     samples := NewArray(RATE, float32);
     defer array_free(samples);
-    for * samples it.* = 0.5 * sin(cast(float32) (TAU64 * 440 * cast(float64) it_index / RATE));
+    for *samples it.* = 0.5 * sin(cast(float32) (TAU64 * 440 * cast(float64) it_index / RATE));
     tone, tone_err := wav_from_samples(samples, RATE);
-    if tone_err.code {
+    if tone_err.kind {
         print("cannot load the tone: %\n", tone_err.message);
         exit(1);
     }
-    defer destroy(tone);
+    defer close(*tone);
 
     voice := play(engine, tone);
     fade_volume(voice, 0, 1);
