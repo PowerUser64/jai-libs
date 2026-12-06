@@ -377,7 +377,7 @@ Not done by us: we haven't opened these editors in any DAW. For each format, wit
 
 ### Editor scale, in each host
 
-Not done by us in any DAW. The gain example's editor is 120 x 152 at 100%: expect 150 x 190 at 125%, 180 x 228 at 150%, 240 x 304 at 200%, as the host shows it. (Text stays at whole font pixels until the TrueType text lands, so at 125% and 150% it's smaller than the rest.) For each, check the size, that the knob follows a drag under the pointer, and that changing the scale with the editor open resizes it (or closing and reopening does).
+Not done by us in any DAW. The gain example's editor is 120 x 152 at 100%: expect 150 x 190 at 125%, 180 x 228 at 150%, 240 x 304 at 200%, as the host shows it. For each, check the size, that the knob follows a drag under the pointer, and that changing the scale with the editor open resizes it (or closing and reopening does).
 
 **Linux** (X11 session, or Wayland with the X11 apps' scaling described above). Set the scale one of these ways, then start the host from that environment:
 - the desktop's display scaling (GNOME: Settings, Displays, Scale; KDE: Display Configuration, Scale), which sets Xft.dpi or XSETTINGS; check with `xrdb -query | grep dpi`;
