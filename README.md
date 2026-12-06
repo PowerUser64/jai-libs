@@ -25,6 +25,13 @@ Bindings, in [bindings/](bindings/):
 | [onnxruntime](bindings/onnxruntime/README.md) | ONNX Runtime 1.28.2, CPU | Running ONNX models | Downloaded | MIT, with Apache-2.0, BSD, MPL-2.0 and other parts (see its README) |
 | [vst3](bindings/vst3/README.md) | VST3 C API, SDK 3.8.1 | Writing or hosting VST 3 plugins: the interfaces, IDs and types | None: types only | BSD-3-Clause |
 | [vst2](bindings/vst2/README.md) | Xaymar's clean-room VST 2.x SDK v0.4.0 | Writing or hosting VST 2 plugins; plugins can't use the VST name or logo without Steinberg's permission | None: types only | BSD-3-Clause |
+| [clap](bindings/clap/README.md) | CLAP 1.2.11 | Writing or hosting CLAP plugins: every header, as Jai types | None: types only | MIT |
+
+Libraries, in [libs/](libs/), written in Jai from the start:
+
+| Library | Use it for | License |
+|---|---|---|
+| [audio-plugin](libs/audio-plugin/README.md) | Writing audio plugins as one Jai struct; CLAP so far, with a Jai test host. VST3, AU and VST2 adapters are planned. Not yet tested in a DAW | MIT |
 
 Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
 
@@ -51,7 +58,7 @@ git clone https://github.com/PowerUser64/jai-libs
 jaic main.jai -import_dir jai-libs/bindings -exe main && ./main
 ```
 
-`-import_dir jai-libs/bindings` makes every binding importable. Add `-import_dir jai-libs/ports` for the ports, after reading their licenses.
+`-import_dir jai-libs/bindings` makes every binding importable. Add `-import_dir jai-libs/libs` for the Jai libraries, and `-import_dir jai-libs/ports` for the ports, after reading their licenses.
 
 To see everything working together:
 
@@ -96,6 +103,7 @@ CI has limits. sherpa-onnx's inference tests need downloaded models, so they've 
 | Folder | What's in it |
 |---|---|
 | `bindings/<name>/` | One binding: `module.jai` and `c/` (the module), `lib/` (archives), `tests/`, `examples/`, `tools/`, `vendor/` and a README |
+| `libs/<name>/` | A library written in Jai, with no C behind it, laid out like a binding without `c/`, `lib/` and `vendor/` |
 | `ports/<name>/` | One library rewritten in Jai, laid out the same way, with no archive |
 | `tests/` | The integration test and the demo, which use every binding at once |
 | `tools/` | Helpers shared by the bindings' maintainer scripts |
