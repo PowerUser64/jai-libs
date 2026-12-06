@@ -113,8 +113,8 @@ CI runners have no sound devices, so CI proves the API, the callback thread and 
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Tests and examples ran here. CI: see below |
-| linux-arm64, macos-arm64, macos-x64, windows-x64 | CI: see below |
+| linux-x64 | Tests and examples ran here, and in CI |
+| linux-arm64, macos-arm64, macos-x64, windows-x64 | Archives built, and the examples and tests run against them, by publish-prebuilts run 47656138717 (all five green); then miniaudio.yml on all five, below |
 
 ## Regenerating
 
