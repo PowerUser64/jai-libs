@@ -76,6 +76,7 @@ Plugin_Info :: struct {
     vst2_id: string;            // VST 2's four-character unique id; empty for one derived from `id` (see audio-plugin/vst2)
     vst3_class_id: string;      // VST3's class id, 32 hex digits; default: made from `id` (see audio-plugin/vst3)
     tail_seconds: float64;      // how long the output goes on after the input falls silent, as a reverb's does; -1 for ever
+    lv2_uri: string;            // LV2's plugin URI; default: made from `id` (see audio-plugin/lv2)
 }
 
 // [Plugin_Info.tail_seconds] in samples, as the formats report it: 0 for none, 0xFFFF_FFFF for ever.

@@ -1,0 +1,63 @@
+# bindings/lv2: the LV2 headers as types and constants, pure Jai with no archive, like vst3.yml. Besides the examples
+# and tests, each platform's own C compiler (cl on Windows, cc elsewhere) builds tests/abi/abi_dump.c from the vendored
+# headers and must print exactly the reference the tests hold the binding to.
+name: lv2
+on:
+  push:
+    branches: [trunk, "ci/lv2"]
+    paths: ["bindings/lv2/**", ".github/workflows/lv2.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/lv2/**", ".github/workflows/lv2.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # As in _binding.yml: a push to a working branch runs Linux only, unless its commit message holds [all platforms].
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+    steps:
+      - id: choose
+        env:
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          linux='{"os":"ubuntu-22.04","shell":"bash"},{"os":"ubuntu-22.04-arm","shell":"bash"}'
+          others='{"os":"macos-15","shell":"bash"},{"os":"macos-15-intel","shell":"bash"},{"os":"windows-2025","shell":"pwsh"}'
+          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
+            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
+            echo "Running Linux only: a branch push. Put [all platforms] in the commit message for all five."
+          fi
+
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Run the examples
+        run: jaic build.jai -interp -- examples lv2
+      - name: Run the tests
+        if: ${{ !cancelled() }}
+        run: jaic build.jai -interp -- test lv2
+      - name: Run an example in the interpreter
+        if: ${{ !cancelled() }}
+        working-directory: bindings/lv2
+        run: jaic examples/hello.jai -import_dir .. -interp
+      - name: Check the reference against this platform's C compiler
+        if: ${{ !cancelled() }}
+        working-directory: bindings/lv2
+        run: jaic tools/check_abi.jai -interp

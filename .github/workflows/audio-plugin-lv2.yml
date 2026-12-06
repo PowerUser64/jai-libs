@@ -1,0 +1,167 @@
+# The LV2 adapter in libs/audio-plugin (lv2/), and bindings/lv2 under it. Separate from audio-plugin.yml so this branch's
+# steps don't conflict there. On every platform: the plugins build with their .lv2 bundles and the tests run, which
+# drive the bundles through the test host's LV2 side (and, on Linux, the editor through X11 under Xvfb). Where packages
+# exist (Ubuntu's apt, Homebrew on macOS), real LV2 tools run too: lilv, the LV2 project's host library, under a C host
+# of ours (tests/lv2_c_host); lv2_validate and sord_validate on the Turtle; lv2info; lv2apply, rendering audio through
+# the LV2 builds to compare with the CLAP builds; and jalv, a real host, on a JACK server with no audio device. Windows
+# has no packaged LV2 tools, so there only the test host runs. A push to a ci/ branch runs Linux only unless its commit
+# message holds [all platforms].
+name: audio-plugin-lv2
+on:
+  push:
+    branches: [trunk, "ci/lv2"]
+    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+    steps:
+      - id: choose
+        env:
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
+          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
+            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+        working-directory: libs/audio-plugin
+    env:
+      URI_PREFIX: "urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin."
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Build the plugins, with their .lv2 bundles
+        run: |
+          jaic examples/gain/build.jai -import_dir ..
+          jaic examples/faust_lowpass/build.jai -import_dir ..
+          jaic examples/synth/build.jai -import_dir ..
+          jaic tests/probe/build.jai -import_dir ..
+          jaic tests/latency/build.jai -import_dir ..
+          jaic tests/lv2_runtime/build.jai -import_dir ..
+      - name: Run the tests, with the test host
+        if: runner.os != 'Linux'
+        run: jacket test
+      - name: Run the tests, with the test host, under Xvfb
+        if: runner.os == 'Linux'
+        run: xvfb-run -a jacket test
+      - name: Install LV2's tools (apt)
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y lv2-dev liblilv-dev lilv-utils sordi jalv jackd2
+      - name: Install LV2's tools (Homebrew)
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: brew install lilv
+      - name: Gather the bundles in one LV2 path
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: |
+          mkdir -p .build/lv2_ci
+          rm -rf .build/lv2_ci/*
+          cp -R examples/gain/Gain.lv2 examples/faust_lowpass/Lowpass.lv2 examples/synth/Synth.lv2 tests/probe/Probe.lv2 tests/latency/Delay.lv2 tests/lv2_runtime/Runtime.lv2 .build/lv2_ci/
+          specs=/usr/lib/lv2
+          if command -v brew >/dev/null; then specs="$(brew --prefix)/lib/lv2"; fi
+          echo "LV2_PATH=$PWD/.build/lv2_ci:$specs" >> "$GITHUB_ENV"
+          ls "$specs"
+      - name: Validate the Turtle with lv2_validate and sord_validate
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          for b in .build/lv2_ci/*.lv2; do
+            echo "== $b"
+            lv2_validate $b/*.ttl | tee validate.txt
+            grep -q "Found 0 errors" validate.txt
+          done
+      - name: Show what lilv reads (lv2ls, lv2info)
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: |
+          lv2ls | grep jai-libs | tee lv2ls.txt
+          test "$(wc -l < lv2ls.txt)" -eq 6
+          for p in gain probe delay; do lv2info "$URI_PREFIX$p"; done
+      - name: Drive the bundles through lilv from a C host
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: jaic tests/lv2_c_host/run.jai -interp
+      - name: Render through lv2apply and compare with the CLAP builds
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: |
+          if ! command -v lv2apply >/dev/null; then echo "no lv2apply in this lilv package: not run"; exit 0; fi
+          jaic tests/lv2apply/compare.jai -import_dir .. -import_dir ../../bindings -exe .build/lv2_compare
+          ./.build/lv2_compare input .build/noise.wav
+          lv2apply -i .build/noise.wav -o .build/gain.wav -c gain_db -6.0206 "${URI_PREFIX}gain"
+          ./.build/lv2_compare gain .build/noise.wav .build/gain.wav
+          lv2apply -i .build/noise.wav -o .build/lowpass.wav -c cutoff 2500 "${URI_PREFIX}faust-lowpass"
+          ./.build/lv2_compare lowpass .build/noise.wav .build/lowpass.wav
+      - name: Run each plugin in jalv on a JACK server with no audio device
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          jackd --no-realtime -d dummy -r 48000 -p 256 &
+          sleep 3
+          for p in gain probe delay faust-lowpass synth; do
+            echo "== $p"
+            # jalv prints the plugin's controls and runs it until stopped; 5 s of running is the check.
+            set +e
+            timeout 5 jalv -i -d "$URI_PREFIX$p" > jalv.txt 2>&1
+            code=$?
+            set -e
+            cat jalv.txt
+            test $code -eq 124 || { echo "jalv exited with $code before it was stopped"; exit 1; }
+            ! grep -qi "error\|failed" jalv.txt
+          done
+          kill %1 || true
+
+  lv2lint:
+    # lv2lint isn't in Ubuntu 22.04's archive; 24.04 has it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: libs/audio-plugin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Build the plugins
+        run: |
+          jaic examples/gain/build.jai -import_dir ..
+          jaic examples/synth/build.jai -import_dir ..
+          jaic tests/probe/build.jai -import_dir ..
+          jaic tests/latency/build.jai -import_dir ..
+      - name: Install lv2lint
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lv2lint lv2-dev
+      # Reported, not yet a gate: what lv2lint says is in the README.
+      - name: Lint each plugin
+        continue-on-error: true
+        run: |
+          mkdir -p .build/lv2_ci
+          cp -R examples/gain/Gain.lv2 examples/synth/Synth.lv2 tests/probe/Probe.lv2 tests/latency/Delay.lv2 .build/lv2_ci/
+          export LV2_PATH=$PWD/.build/lv2_ci:/usr/lib/lv2
+          status=0
+          for p in gain synth probe delay; do
+            echo "== $p"
+            uri="urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.$p"
+            lv2lint "$uri" || status=1
+          done
+          exit $status

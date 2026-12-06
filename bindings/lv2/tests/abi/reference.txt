@@ -1,0 +1,764 @@
+const ATOM_REFERENCE_TYPE 0
+const EVENT_AUDIO_STAMP 0
+const UI_INVALID_PORT_INDEX 4294967295
+typedef Handle size 8
+struct Feature size 16 align 8
+field Feature.URI 0
+field Feature.data 8
+struct Descriptor size 64 align 8
+field Descriptor.URI 0
+field Descriptor.instantiate 8
+field Descriptor.connect_port 16
+field Descriptor.activate 24
+field Descriptor.run 32
+field Descriptor.deactivate 40
+field Descriptor.cleanup 48
+field Descriptor.extension_data 56
+typedef Descriptor_Function size 8
+typedef Lib_Handle size 8
+struct Lib_Descriptor size 32 align 8
+field Lib_Descriptor.handle 0
+field Lib_Descriptor.size 8
+field Lib_Descriptor.cleanup 16
+field Lib_Descriptor.get_plugin 24
+typedef Lib_Descriptor_Function size 8
+struct Atom size 8 align 4
+field Atom.size 0
+field Atom.type 4
+struct Atom_Int size 12 align 4
+field Atom_Int.atom 0
+field Atom_Int.body 8
+struct Atom_Long size 16 align 8
+field Atom_Long.atom 0
+field Atom_Long.body 8
+struct Atom_Float size 12 align 4
+field Atom_Float.atom 0
+field Atom_Float.body 8
+struct Atom_Double size 16 align 8
+field Atom_Double.atom 0
+field Atom_Double.body 8
+typedef Atom_Bool size 12
+struct Atom_URID size 12 align 4
+field Atom_URID.atom 0
+field Atom_URID.body 8
+struct Atom_String size 8 align 4
+field Atom_String.atom 0
+struct Atom_Literal_Body size 8 align 4
+field Atom_Literal_Body.datatype 0
+field Atom_Literal_Body.lang 4
+struct Atom_Literal size 16 align 4
+field Atom_Literal.atom 0
+field Atom_Literal.body 8
+struct Atom_Tuple size 8 align 4
+field Atom_Tuple.atom 0
+struct Atom_Vector_Body size 8 align 4
+field Atom_Vector_Body.child_size 0
+field Atom_Vector_Body.child_type 4
+struct Atom_Vector size 16 align 4
+field Atom_Vector.atom 0
+field Atom_Vector.body 8
+struct Atom_Property_Body size 16 align 4
+field Atom_Property_Body.key 0
+field Atom_Property_Body._context 4
+field Atom_Property_Body.value 8
+struct Atom_Property size 24 align 4
+field Atom_Property.atom 0
+field Atom_Property.body 8
+struct Atom_Object_Body size 8 align 4
+field Atom_Object_Body.id 0
+field Atom_Object_Body.otype 4
+struct Atom_Object size 16 align 4
+field Atom_Object.atom 0
+field Atom_Object.body 8
+struct Atom_Event size 16 align 8
+field Atom_Event.time 0
+field Atom_Event.body 8
+struct Atom_Sequence_Body size 8 align 4
+field Atom_Sequence_Body.unit 0
+field Atom_Sequence_Body.pad 4
+struct Atom_Sequence size 16 align 4
+field Atom_Sequence.atom 0
+field Atom_Sequence.body 8
+struct Extension_Data_Feature size 8 align 8
+field Extension_Data_Feature.data_access 0
+const EVENT_PPQN 3136573440
+struct Event size 12 align 4
+field Event.frames 0
+field Event.subframes 4
+field Event.type 8
+field Event.size 10
+struct Event_Buffer size 24 align 8
+field Event_Buffer.data 0
+field Event_Buffer.header_size 8
+field Event_Buffer.stamp_type 10
+field Event_Buffer.event_count 12
+field Event_Buffer.capacity 16
+field Event_Buffer.size 20
+typedef Event_Callback_Data size 8
+struct Event_Feature size 24 align 8
+field Event_Feature.callback_data 0
+field Event_Feature.lv2_event_ref 8
+field Event_Feature.lv2_event_unref 16
+typedef URID_Map_Handle size 8
+typedef URID_Unmap_Handle size 8
+typedef URID size 4
+struct URID_Map size 16 align 8
+field URID_Map.handle 0
+field URID_Map.map 8
+struct URID_Unmap size 16 align 8
+field URID_Unmap.handle 0
+field URID_Unmap.unmap 8
+typedef Log_Handle size 8
+struct Log_Log size 24 align 8
+field Log_Log.handle 0
+field Log_Log.printf 8
+field Log_Log.vprintf 16
+enum Midi_Message_Type size 4 values 19
+enum Midi_Message_Type #0 0
+enum Midi_Message_Type #1 128
+enum Midi_Message_Type #2 144
+enum Midi_Message_Type #3 160
+enum Midi_Message_Type #4 176
+enum Midi_Message_Type #5 192
+enum Midi_Message_Type #6 208
+enum Midi_Message_Type #7 224
+enum Midi_Message_Type #8 240
+enum Midi_Message_Type #9 241
+enum Midi_Message_Type #10 242
+enum Midi_Message_Type #11 243
+enum Midi_Message_Type #12 246
+enum Midi_Message_Type #13 248
+enum Midi_Message_Type #14 250
+enum Midi_Message_Type #15 251
+enum Midi_Message_Type #16 252
+enum Midi_Message_Type #17 254
+enum Midi_Message_Type #18 255
+enum Midi_Controller size 4 values 72
+enum Midi_Controller #0 0
+enum Midi_Controller #1 1
+enum Midi_Controller #2 2
+enum Midi_Controller #3 4
+enum Midi_Controller #4 5
+enum Midi_Controller #5 6
+enum Midi_Controller #6 7
+enum Midi_Controller #7 8
+enum Midi_Controller #8 10
+enum Midi_Controller #9 11
+enum Midi_Controller #10 12
+enum Midi_Controller #11 13
+enum Midi_Controller #12 16
+enum Midi_Controller #13 17
+enum Midi_Controller #14 18
+enum Midi_Controller #15 19
+enum Midi_Controller #16 32
+enum Midi_Controller #17 33
+enum Midi_Controller #18 34
+enum Midi_Controller #19 36
+enum Midi_Controller #20 37
+enum Midi_Controller #21 38
+enum Midi_Controller #22 39
+enum Midi_Controller #23 40
+enum Midi_Controller #24 42
+enum Midi_Controller #25 43
+enum Midi_Controller #26 44
+enum Midi_Controller #27 45
+enum Midi_Controller #28 48
+enum Midi_Controller #29 49
+enum Midi_Controller #30 50
+enum Midi_Controller #31 51
+enum Midi_Controller #32 64
+enum Midi_Controller #33 65
+enum Midi_Controller #34 66
+enum Midi_Controller #35 67
+enum Midi_Controller #36 68
+enum Midi_Controller #37 69
+enum Midi_Controller #38 70
+enum Midi_Controller #39 71
+enum Midi_Controller #40 72
+enum Midi_Controller #41 73
+enum Midi_Controller #42 74
+enum Midi_Controller #43 75
+enum Midi_Controller #44 76
+enum Midi_Controller #45 77
+enum Midi_Controller #46 78
+enum Midi_Controller #47 79
+enum Midi_Controller #48 80
+enum Midi_Controller #49 81
+enum Midi_Controller #50 82
+enum Midi_Controller #51 83
+enum Midi_Controller #52 84
+enum Midi_Controller #53 91
+enum Midi_Controller #54 92
+enum Midi_Controller #55 93
+enum Midi_Controller #56 94
+enum Midi_Controller #57 95
+enum Midi_Controller #58 96
+enum Midi_Controller #59 97
+enum Midi_Controller #60 98
+enum Midi_Controller #61 99
+enum Midi_Controller #62 100
+enum Midi_Controller #63 101
+enum Midi_Controller #64 120
+enum Midi_Controller #65 121
+enum Midi_Controller #66 122
+enum Midi_Controller #67 123
+enum Midi_Controller #68 124
+enum Midi_Controller #69 125
+enum Midi_Controller #70 126
+enum Midi_Controller #71 127
+enum Options_Context size 4 values 4
+enum Options_Context #0 0
+enum Options_Context #1 1
+enum Options_Context #2 2
+enum Options_Context #3 3
+struct Options_Option size 32 align 8
+field Options_Option._context 0
+field Options_Option.subject 4
+field Options_Option.key 8
+field Options_Option.size 12
+field Options_Option.type 16
+field Options_Option.value 24
+enum Options_Status size 4 values 5
+enum Options_Status #0 0
+enum Options_Status #1 1
+enum Options_Status #2 2
+enum Options_Status #3 4
+enum Options_Status #4 8
+struct Options_Interface size 16 align 8
+field Options_Interface.get 0
+field Options_Interface.set 8
+enum Resize_Port_Status size 4 values 3
+enum Resize_Port_Status #0 0
+enum Resize_Port_Status #1 1
+enum Resize_Port_Status #2 2
+typedef Resize_Port_Feature_Data size 8
+struct Resize_Port_Resize size 16 align 8
+field Resize_Port_Resize.data 0
+field Resize_Port_Resize.resize 8
+typedef State_Handle size 8
+typedef State_Free_Path_Handle size 8
+typedef State_Map_Path_Handle size 8
+typedef State_Make_Path_Handle size 8
+enum State_Flags size 4 values 3
+enum State_Flags #0 1
+enum State_Flags #1 2
+enum State_Flags #2 4
+enum State_Status size 4 values 7
+enum State_Status #0 0
+enum State_Status #1 1
+enum State_Status #2 2
+enum State_Status #3 3
+enum State_Status #4 4
+enum State_Status #5 5
+enum State_Status #6 6
+typedef State_Store_Function size 8
+typedef State_Retrieve_Function size 8
+struct State_Interface size 16 align 8
+field State_Interface.save 0
+field State_Interface.restore 8
+struct State_Map_Path size 24 align 8
+field State_Map_Path.handle 0
+field State_Map_Path.abstract_path 8
+field State_Map_Path.absolute_path 16
+struct State_Make_Path size 16 align 8
+field State_Make_Path.handle 0
+field State_Make_Path.path 8
+struct State_Free_Path size 16 align 8
+field State_Free_Path.handle 0
+field State_Free_Path.free_path 8
+typedef UI_Widget size 8
+typedef UI_Handle size 8
+typedef UI_Controller size 8
+typedef UI_Feature_Handle size 8
+typedef UI_Write_Function size 8
+struct UI_Descriptor size 40 align 8
+field UI_Descriptor.URI 0
+field UI_Descriptor.instantiate 8
+field UI_Descriptor.cleanup 16
+field UI_Descriptor.port_event 24
+field UI_Descriptor.extension_data 32
+struct UI_Resize size 16 align 8
+field UI_Resize.handle 0
+field UI_Resize.ui_resize 8
+struct UI_Port_Map size 16 align 8
+field UI_Port_Map.handle 0
+field UI_Port_Map.port_index 8
+struct UI_Port_Subscribe size 24 align 8
+field UI_Port_Subscribe.handle 0
+field UI_Port_Subscribe.subscribe 8
+field UI_Port_Subscribe.unsubscribe 16
+struct UI_Touch size 16 align 8
+field UI_Touch.handle 0
+field UI_Touch.touch 8
+enum UI_Request_Value_Status size 4 values 4
+enum UI_Request_Value_Status #0 0
+enum UI_Request_Value_Status #1 1
+enum UI_Request_Value_Status #2 2
+enum UI_Request_Value_Status #3 3
+struct UI_Request_Value size 16 align 8
+field UI_Request_Value.handle 0
+field UI_Request_Value.request 8
+struct UI_Idle_Interface size 8 align 8
+field UI_Idle_Interface.idle 0
+struct UI_Show_Interface size 16 align 8
+field UI_Show_Interface.show 0
+field UI_Show_Interface.hide 8
+struct UI_Peak_Data size 12 align 4
+field UI_Peak_Data.period_start 0
+field UI_Peak_Data.period_size 4
+field UI_Peak_Data.peak 8
+typedef UI_DescriptorFunction size 8
+typedef URI_Map_Callback_Data size 8
+struct URI_Map_Feature size 16 align 8
+field URI_Map_Feature.callback_data 0
+field URI_Map_Feature.uri_to_id 8
+enum Worker_Status size 4 values 3
+enum Worker_Status #0 0
+enum Worker_Status #1 1
+enum Worker_Status #2 2
+typedef Worker_Respond_Handle size 8
+typedef Worker_Respond_Function size 8
+struct Worker_Interface size 24 align 8
+field Worker_Interface.work 0
+field Worker_Interface.work_response 8
+field Worker_Interface.end_run 16
+typedef Worker_Schedule_Handle size 8
+struct Worker_Schedule size 16 align 8
+field Worker_Schedule.handle 0
+field Worker_Schedule.schedule_work 8
+string CORE_URI http://lv2plug.in/ns/lv2core
+string CORE_PREFIX http://lv2plug.in/ns/lv2core#
+string CORE__AllpassPlugin http://lv2plug.in/ns/lv2core#AllpassPlugin
+string CORE__AmplifierPlugin http://lv2plug.in/ns/lv2core#AmplifierPlugin
+string CORE__AnalyserPlugin http://lv2plug.in/ns/lv2core#AnalyserPlugin
+string CORE__AudioPort http://lv2plug.in/ns/lv2core#AudioPort
+string CORE__BandpassPlugin http://lv2plug.in/ns/lv2core#BandpassPlugin
+string CORE__CVPort http://lv2plug.in/ns/lv2core#CVPort
+string CORE__ChorusPlugin http://lv2plug.in/ns/lv2core#ChorusPlugin
+string CORE__CombPlugin http://lv2plug.in/ns/lv2core#CombPlugin
+string CORE__CompressorPlugin http://lv2plug.in/ns/lv2core#CompressorPlugin
+string CORE__ConstantPlugin http://lv2plug.in/ns/lv2core#ConstantPlugin
+string CORE__ControlPort http://lv2plug.in/ns/lv2core#ControlPort
+string CORE__ConverterPlugin http://lv2plug.in/ns/lv2core#ConverterPlugin
+string CORE__DelayPlugin http://lv2plug.in/ns/lv2core#DelayPlugin
+string CORE__DistortionPlugin http://lv2plug.in/ns/lv2core#DistortionPlugin
+string CORE__DynamicsPlugin http://lv2plug.in/ns/lv2core#DynamicsPlugin
+string CORE__EQPlugin http://lv2plug.in/ns/lv2core#EQPlugin
+string CORE__EnvelopePlugin http://lv2plug.in/ns/lv2core#EnvelopePlugin
+string CORE__ExpanderPlugin http://lv2plug.in/ns/lv2core#ExpanderPlugin
+string CORE__ExtensionData http://lv2plug.in/ns/lv2core#ExtensionData
+string CORE__Feature http://lv2plug.in/ns/lv2core#Feature
+string CORE__FilterPlugin http://lv2plug.in/ns/lv2core#FilterPlugin
+string CORE__FlangerPlugin http://lv2plug.in/ns/lv2core#FlangerPlugin
+string CORE__FunctionPlugin http://lv2plug.in/ns/lv2core#FunctionPlugin
+string CORE__GatePlugin http://lv2plug.in/ns/lv2core#GatePlugin
+string CORE__GeneratorPlugin http://lv2plug.in/ns/lv2core#GeneratorPlugin
+string CORE__HighpassPlugin http://lv2plug.in/ns/lv2core#HighpassPlugin
+string CORE__InputPort http://lv2plug.in/ns/lv2core#InputPort
+string CORE__InstrumentPlugin http://lv2plug.in/ns/lv2core#InstrumentPlugin
+string CORE__LimiterPlugin http://lv2plug.in/ns/lv2core#LimiterPlugin
+string CORE__LowpassPlugin http://lv2plug.in/ns/lv2core#LowpassPlugin
+string CORE__MixerPlugin http://lv2plug.in/ns/lv2core#MixerPlugin
+string CORE__ModulatorPlugin http://lv2plug.in/ns/lv2core#ModulatorPlugin
+string CORE__MultiEQPlugin http://lv2plug.in/ns/lv2core#MultiEQPlugin
+string CORE__OscillatorPlugin http://lv2plug.in/ns/lv2core#OscillatorPlugin
+string CORE__OutputPort http://lv2plug.in/ns/lv2core#OutputPort
+string CORE__ParaEQPlugin http://lv2plug.in/ns/lv2core#ParaEQPlugin
+string CORE__PhaserPlugin http://lv2plug.in/ns/lv2core#PhaserPlugin
+string CORE__PitchPlugin http://lv2plug.in/ns/lv2core#PitchPlugin
+string CORE__Plugin http://lv2plug.in/ns/lv2core#Plugin
+string CORE__PluginBase http://lv2plug.in/ns/lv2core#PluginBase
+string CORE__Point http://lv2plug.in/ns/lv2core#Point
+string CORE__Port http://lv2plug.in/ns/lv2core#Port
+string CORE__PortProperty http://lv2plug.in/ns/lv2core#PortProperty
+string CORE__Resource http://lv2plug.in/ns/lv2core#Resource
+string CORE__ReverbPlugin http://lv2plug.in/ns/lv2core#ReverbPlugin
+string CORE__ScalePoint http://lv2plug.in/ns/lv2core#ScalePoint
+string CORE__SimulatorPlugin http://lv2plug.in/ns/lv2core#SimulatorPlugin
+string CORE__SpatialPlugin http://lv2plug.in/ns/lv2core#SpatialPlugin
+string CORE__Specification http://lv2plug.in/ns/lv2core#Specification
+string CORE__SpectralPlugin http://lv2plug.in/ns/lv2core#SpectralPlugin
+string CORE__UtilityPlugin http://lv2plug.in/ns/lv2core#UtilityPlugin
+string CORE__WaveshaperPlugin http://lv2plug.in/ns/lv2core#WaveshaperPlugin
+string CORE__appliesTo http://lv2plug.in/ns/lv2core#appliesTo
+string CORE__binary http://lv2plug.in/ns/lv2core#binary
+string CORE__connectionOptional http://lv2plug.in/ns/lv2core#connectionOptional
+string CORE__control http://lv2plug.in/ns/lv2core#control
+string CORE__default http://lv2plug.in/ns/lv2core#default
+string CORE__designation http://lv2plug.in/ns/lv2core#designation
+string CORE__documentation http://lv2plug.in/ns/lv2core#documentation
+string CORE__enabled http://lv2plug.in/ns/lv2core#enabled
+string CORE__enumeration http://lv2plug.in/ns/lv2core#enumeration
+string CORE__extensionData http://lv2plug.in/ns/lv2core#extensionData
+string CORE__freeWheeling http://lv2plug.in/ns/lv2core#freeWheeling
+string CORE__hardRTCapable http://lv2plug.in/ns/lv2core#hardRTCapable
+string CORE__inPlaceBroken http://lv2plug.in/ns/lv2core#inPlaceBroken
+string CORE__index http://lv2plug.in/ns/lv2core#index
+string CORE__integer http://lv2plug.in/ns/lv2core#integer
+string CORE__isLive http://lv2plug.in/ns/lv2core#isLive
+string CORE__latency http://lv2plug.in/ns/lv2core#latency
+string CORE__maximum http://lv2plug.in/ns/lv2core#maximum
+string CORE__microVersion http://lv2plug.in/ns/lv2core#microVersion
+string CORE__minimum http://lv2plug.in/ns/lv2core#minimum
+string CORE__minorVersion http://lv2plug.in/ns/lv2core#minorVersion
+string CORE__name http://lv2plug.in/ns/lv2core#name
+string CORE__optionalFeature http://lv2plug.in/ns/lv2core#optionalFeature
+string CORE__port http://lv2plug.in/ns/lv2core#port
+string CORE__portProperty http://lv2plug.in/ns/lv2core#portProperty
+string CORE__project http://lv2plug.in/ns/lv2core#project
+string CORE__prototype http://lv2plug.in/ns/lv2core#prototype
+string CORE__reportsLatency http://lv2plug.in/ns/lv2core#reportsLatency
+string CORE__requiredFeature http://lv2plug.in/ns/lv2core#requiredFeature
+string CORE__sampleRate http://lv2plug.in/ns/lv2core#sampleRate
+string CORE__scalePoint http://lv2plug.in/ns/lv2core#scalePoint
+string CORE__symbol http://lv2plug.in/ns/lv2core#symbol
+string CORE__toggled http://lv2plug.in/ns/lv2core#toggled
+string ATOM_URI http://lv2plug.in/ns/ext/atom
+string ATOM_PREFIX http://lv2plug.in/ns/ext/atom#
+string ATOM__Atom http://lv2plug.in/ns/ext/atom#Atom
+string ATOM__AtomPort http://lv2plug.in/ns/ext/atom#AtomPort
+string ATOM__Blank http://lv2plug.in/ns/ext/atom#Blank
+string ATOM__Bool http://lv2plug.in/ns/ext/atom#Bool
+string ATOM__Chunk http://lv2plug.in/ns/ext/atom#Chunk
+string ATOM__Double http://lv2plug.in/ns/ext/atom#Double
+string ATOM__Event http://lv2plug.in/ns/ext/atom#Event
+string ATOM__Float http://lv2plug.in/ns/ext/atom#Float
+string ATOM__Int http://lv2plug.in/ns/ext/atom#Int
+string ATOM__Literal http://lv2plug.in/ns/ext/atom#Literal
+string ATOM__Long http://lv2plug.in/ns/ext/atom#Long
+string ATOM__Number http://lv2plug.in/ns/ext/atom#Number
+string ATOM__Object http://lv2plug.in/ns/ext/atom#Object
+string ATOM__Path http://lv2plug.in/ns/ext/atom#Path
+string ATOM__Property http://lv2plug.in/ns/ext/atom#Property
+string ATOM__Resource http://lv2plug.in/ns/ext/atom#Resource
+string ATOM__Sequence http://lv2plug.in/ns/ext/atom#Sequence
+string ATOM__Sound http://lv2plug.in/ns/ext/atom#Sound
+string ATOM__String http://lv2plug.in/ns/ext/atom#String
+string ATOM__Tuple http://lv2plug.in/ns/ext/atom#Tuple
+string ATOM__URI http://lv2plug.in/ns/ext/atom#URI
+string ATOM__URID http://lv2plug.in/ns/ext/atom#URID
+string ATOM__Vector http://lv2plug.in/ns/ext/atom#Vector
+string ATOM__atomTransfer http://lv2plug.in/ns/ext/atom#atomTransfer
+string ATOM__beatTime http://lv2plug.in/ns/ext/atom#beatTime
+string ATOM__bufferType http://lv2plug.in/ns/ext/atom#bufferType
+string ATOM__childType http://lv2plug.in/ns/ext/atom#childType
+string ATOM__eventTransfer http://lv2plug.in/ns/ext/atom#eventTransfer
+string ATOM__frameTime http://lv2plug.in/ns/ext/atom#frameTime
+string ATOM__supports http://lv2plug.in/ns/ext/atom#supports
+string ATOM__timeUnit http://lv2plug.in/ns/ext/atom#timeUnit
+string BUF_SIZE_URI http://lv2plug.in/ns/ext/buf-size
+string BUF_SIZE_PREFIX http://lv2plug.in/ns/ext/buf-size#
+string BUF_SIZE__boundedBlockLength http://lv2plug.in/ns/ext/buf-size#boundedBlockLength
+string BUF_SIZE__coarseBlockLength http://lv2plug.in/ns/ext/buf-size#coarseBlockLength
+string BUF_SIZE__fixedBlockLength http://lv2plug.in/ns/ext/buf-size#fixedBlockLength
+string BUF_SIZE__maxBlockLength http://lv2plug.in/ns/ext/buf-size#maxBlockLength
+string BUF_SIZE__minBlockLength http://lv2plug.in/ns/ext/buf-size#minBlockLength
+string BUF_SIZE__nominalBlockLength http://lv2plug.in/ns/ext/buf-size#nominalBlockLength
+string BUF_SIZE__powerOf2BlockLength http://lv2plug.in/ns/ext/buf-size#powerOf2BlockLength
+string BUF_SIZE__sequenceSize http://lv2plug.in/ns/ext/buf-size#sequenceSize
+string DATA_ACCESS_URI http://lv2plug.in/ns/ext/data-access
+string DATA_ACCESS_PREFIX http://lv2plug.in/ns/ext/data-access#
+string EVENT_URI http://lv2plug.in/ns/ext/event
+string EVENT_PREFIX http://lv2plug.in/ns/ext/event#
+string EVENT__Event http://lv2plug.in/ns/ext/event#Event
+string EVENT__EventPort http://lv2plug.in/ns/ext/event#EventPort
+string EVENT__FrameStamp http://lv2plug.in/ns/ext/event#FrameStamp
+string EVENT__TimeStamp http://lv2plug.in/ns/ext/event#TimeStamp
+string EVENT__generatesTimeStamp http://lv2plug.in/ns/ext/event#generatesTimeStamp
+string EVENT__generic http://lv2plug.in/ns/ext/event#generic
+string EVENT__inheritsEvent http://lv2plug.in/ns/ext/event#inheritsEvent
+string EVENT__inheritsTimeStamp http://lv2plug.in/ns/ext/event#inheritsTimeStamp
+string EVENT__supportsEvent http://lv2plug.in/ns/ext/event#supportsEvent
+string EVENT__supportsTimeStamp http://lv2plug.in/ns/ext/event#supportsTimeStamp
+string INSTANCE_ACCESS_URI http://lv2plug.in/ns/ext/instance-access
+string LOG_URI http://lv2plug.in/ns/ext/log
+string LOG_PREFIX http://lv2plug.in/ns/ext/log#
+string LOG__Entry http://lv2plug.in/ns/ext/log#Entry
+string LOG__Error http://lv2plug.in/ns/ext/log#Error
+string LOG__Note http://lv2plug.in/ns/ext/log#Note
+string LOG__Trace http://lv2plug.in/ns/ext/log#Trace
+string LOG__Warning http://lv2plug.in/ns/ext/log#Warning
+string LOG__log http://lv2plug.in/ns/ext/log#log
+string MIDI_URI http://lv2plug.in/ns/ext/midi
+string MIDI_PREFIX http://lv2plug.in/ns/ext/midi#
+string MIDI__ActiveSense http://lv2plug.in/ns/ext/midi#ActiveSense
+string MIDI__Aftertouch http://lv2plug.in/ns/ext/midi#Aftertouch
+string MIDI__Bender http://lv2plug.in/ns/ext/midi#Bender
+string MIDI__ChannelPressure http://lv2plug.in/ns/ext/midi#ChannelPressure
+string MIDI__Chunk http://lv2plug.in/ns/ext/midi#Chunk
+string MIDI__Clock http://lv2plug.in/ns/ext/midi#Clock
+string MIDI__Continue http://lv2plug.in/ns/ext/midi#Continue
+string MIDI__Controller http://lv2plug.in/ns/ext/midi#Controller
+string MIDI__MidiEvent http://lv2plug.in/ns/ext/midi#MidiEvent
+string MIDI__NoteOff http://lv2plug.in/ns/ext/midi#NoteOff
+string MIDI__NoteOn http://lv2plug.in/ns/ext/midi#NoteOn
+string MIDI__ProgramChange http://lv2plug.in/ns/ext/midi#ProgramChange
+string MIDI__QuarterFrame http://lv2plug.in/ns/ext/midi#QuarterFrame
+string MIDI__Reset http://lv2plug.in/ns/ext/midi#Reset
+string MIDI__SongPosition http://lv2plug.in/ns/ext/midi#SongPosition
+string MIDI__SongSelect http://lv2plug.in/ns/ext/midi#SongSelect
+string MIDI__Start http://lv2plug.in/ns/ext/midi#Start
+string MIDI__Stop http://lv2plug.in/ns/ext/midi#Stop
+string MIDI__SystemCommon http://lv2plug.in/ns/ext/midi#SystemCommon
+string MIDI__SystemExclusive http://lv2plug.in/ns/ext/midi#SystemExclusive
+string MIDI__SystemMessage http://lv2plug.in/ns/ext/midi#SystemMessage
+string MIDI__SystemRealtime http://lv2plug.in/ns/ext/midi#SystemRealtime
+string MIDI__Tick http://lv2plug.in/ns/ext/midi#Tick
+string MIDI__TuneRequest http://lv2plug.in/ns/ext/midi#TuneRequest
+string MIDI__VoiceMessage http://lv2plug.in/ns/ext/midi#VoiceMessage
+string MIDI__benderValue http://lv2plug.in/ns/ext/midi#benderValue
+string MIDI__binding http://lv2plug.in/ns/ext/midi#binding
+string MIDI__byteNumber http://lv2plug.in/ns/ext/midi#byteNumber
+string MIDI__channel http://lv2plug.in/ns/ext/midi#channel
+string MIDI__chunk http://lv2plug.in/ns/ext/midi#chunk
+string MIDI__controllerNumber http://lv2plug.in/ns/ext/midi#controllerNumber
+string MIDI__controllerValue http://lv2plug.in/ns/ext/midi#controllerValue
+string MIDI__noteNumber http://lv2plug.in/ns/ext/midi#noteNumber
+string MIDI__pressure http://lv2plug.in/ns/ext/midi#pressure
+string MIDI__programNumber http://lv2plug.in/ns/ext/midi#programNumber
+string MIDI__property http://lv2plug.in/ns/ext/midi#property
+string MIDI__songNumber http://lv2plug.in/ns/ext/midi#songNumber
+string MIDI__songPosition http://lv2plug.in/ns/ext/midi#songPosition
+string MIDI__status http://lv2plug.in/ns/ext/midi#status
+string MIDI__statusMask http://lv2plug.in/ns/ext/midi#statusMask
+string MIDI__velocity http://lv2plug.in/ns/ext/midi#velocity
+string MORPH_URI http://lv2plug.in/ns/ext/morph
+string MORPH_PREFIX http://lv2plug.in/ns/ext/morph#
+string MORPH__AutoMorphPort http://lv2plug.in/ns/ext/morph#AutoMorphPort
+string MORPH__MorphPort http://lv2plug.in/ns/ext/morph#MorphPort
+string MORPH__interface http://lv2plug.in/ns/ext/morph#interface
+string MORPH__supportsType http://lv2plug.in/ns/ext/morph#supportsType
+string MORPH__currentType http://lv2plug.in/ns/ext/morph#currentType
+string OPTIONS_URI http://lv2plug.in/ns/ext/options
+string OPTIONS_PREFIX http://lv2plug.in/ns/ext/options#
+string OPTIONS__Option http://lv2plug.in/ns/ext/options#Option
+string OPTIONS__interface http://lv2plug.in/ns/ext/options#interface
+string OPTIONS__options http://lv2plug.in/ns/ext/options#options
+string OPTIONS__requiredOption http://lv2plug.in/ns/ext/options#requiredOption
+string OPTIONS__supportedOption http://lv2plug.in/ns/ext/options#supportedOption
+string PARAMETERS_URI http://lv2plug.in/ns/ext/parameters
+string PARAMETERS_PREFIX http://lv2plug.in/ns/ext/parameters#
+string PARAMETERS__CompressorControls http://lv2plug.in/ns/ext/parameters#CompressorControls
+string PARAMETERS__ControlGroup http://lv2plug.in/ns/ext/parameters#ControlGroup
+string PARAMETERS__EnvelopeControls http://lv2plug.in/ns/ext/parameters#EnvelopeControls
+string PARAMETERS__FilterControls http://lv2plug.in/ns/ext/parameters#FilterControls
+string PARAMETERS__OscillatorControls http://lv2plug.in/ns/ext/parameters#OscillatorControls
+string PARAMETERS__amplitude http://lv2plug.in/ns/ext/parameters#amplitude
+string PARAMETERS__attack http://lv2plug.in/ns/ext/parameters#attack
+string PARAMETERS__bypass http://lv2plug.in/ns/ext/parameters#bypass
+string PARAMETERS__cutoffFrequency http://lv2plug.in/ns/ext/parameters#cutoffFrequency
+string PARAMETERS__decay http://lv2plug.in/ns/ext/parameters#decay
+string PARAMETERS__delay http://lv2plug.in/ns/ext/parameters#delay
+string PARAMETERS__dryLevel http://lv2plug.in/ns/ext/parameters#dryLevel
+string PARAMETERS__frequency http://lv2plug.in/ns/ext/parameters#frequency
+string PARAMETERS__gain http://lv2plug.in/ns/ext/parameters#gain
+string PARAMETERS__hold http://lv2plug.in/ns/ext/parameters#hold
+string PARAMETERS__pulseWidth http://lv2plug.in/ns/ext/parameters#pulseWidth
+string PARAMETERS__ratio http://lv2plug.in/ns/ext/parameters#ratio
+string PARAMETERS__release http://lv2plug.in/ns/ext/parameters#release
+string PARAMETERS__resonance http://lv2plug.in/ns/ext/parameters#resonance
+string PARAMETERS__sampleRate http://lv2plug.in/ns/ext/parameters#sampleRate
+string PARAMETERS__sustain http://lv2plug.in/ns/ext/parameters#sustain
+string PARAMETERS__threshold http://lv2plug.in/ns/ext/parameters#threshold
+string PARAMETERS__waveform http://lv2plug.in/ns/ext/parameters#waveform
+string PARAMETERS__wetDryRatio http://lv2plug.in/ns/ext/parameters#wetDryRatio
+string PARAMETERS__wetLevel http://lv2plug.in/ns/ext/parameters#wetLevel
+string PATCH_URI http://lv2plug.in/ns/ext/patch
+string PATCH_PREFIX http://lv2plug.in/ns/ext/patch#
+string PATCH__Ack http://lv2plug.in/ns/ext/patch#Ack
+string PATCH__Delete http://lv2plug.in/ns/ext/patch#Delete
+string PATCH__Copy http://lv2plug.in/ns/ext/patch#Copy
+string PATCH__Error http://lv2plug.in/ns/ext/patch#Error
+string PATCH__Get http://lv2plug.in/ns/ext/patch#Get
+string PATCH__Message http://lv2plug.in/ns/ext/patch#Message
+string PATCH__Move http://lv2plug.in/ns/ext/patch#Move
+string PATCH__Patch http://lv2plug.in/ns/ext/patch#Patch
+string PATCH__Post http://lv2plug.in/ns/ext/patch#Post
+string PATCH__Put http://lv2plug.in/ns/ext/patch#Put
+string PATCH__Request http://lv2plug.in/ns/ext/patch#Request
+string PATCH__Response http://lv2plug.in/ns/ext/patch#Response
+string PATCH__Set http://lv2plug.in/ns/ext/patch#Set
+string PATCH__accept http://lv2plug.in/ns/ext/patch#accept
+string PATCH__add http://lv2plug.in/ns/ext/patch#add
+string PATCH__body http://lv2plug.in/ns/ext/patch#body
+string PATCH__context http://lv2plug.in/ns/ext/patch#context
+string PATCH__destination http://lv2plug.in/ns/ext/patch#destination
+string PATCH__property http://lv2plug.in/ns/ext/patch#property
+string PATCH__readable http://lv2plug.in/ns/ext/patch#readable
+string PATCH__remove http://lv2plug.in/ns/ext/patch#remove
+string PATCH__request http://lv2plug.in/ns/ext/patch#request
+string PATCH__subject http://lv2plug.in/ns/ext/patch#subject
+string PATCH__sequenceNumber http://lv2plug.in/ns/ext/patch#sequenceNumber
+string PATCH__value http://lv2plug.in/ns/ext/patch#value
+string PATCH__wildcard http://lv2plug.in/ns/ext/patch#wildcard
+string PATCH__writable http://lv2plug.in/ns/ext/patch#writable
+string PORT_GROUPS_URI http://lv2plug.in/ns/ext/port-groups
+string PORT_GROUPS_PREFIX http://lv2plug.in/ns/ext/port-groups#
+string PORT_GROUPS__DiscreteGroup http://lv2plug.in/ns/ext/port-groups#DiscreteGroup
+string PORT_GROUPS__Element http://lv2plug.in/ns/ext/port-groups#Element
+string PORT_GROUPS__FivePointOneGroup http://lv2plug.in/ns/ext/port-groups#FivePointOneGroup
+string PORT_GROUPS__FivePointZeroGroup http://lv2plug.in/ns/ext/port-groups#FivePointZeroGroup
+string PORT_GROUPS__FourPointZeroGroup http://lv2plug.in/ns/ext/port-groups#FourPointZeroGroup
+string PORT_GROUPS__Group http://lv2plug.in/ns/ext/port-groups#Group
+string PORT_GROUPS__InputGroup http://lv2plug.in/ns/ext/port-groups#InputGroup
+string PORT_GROUPS__MidSideGroup http://lv2plug.in/ns/ext/port-groups#MidSideGroup
+string PORT_GROUPS__MonoGroup http://lv2plug.in/ns/ext/port-groups#MonoGroup
+string PORT_GROUPS__OutputGroup http://lv2plug.in/ns/ext/port-groups#OutputGroup
+string PORT_GROUPS__SevenPointOneGroup http://lv2plug.in/ns/ext/port-groups#SevenPointOneGroup
+string PORT_GROUPS__SevenPointOneWideGroup http://lv2plug.in/ns/ext/port-groups#SevenPointOneWideGroup
+string PORT_GROUPS__SixPointOneGroup http://lv2plug.in/ns/ext/port-groups#SixPointOneGroup
+string PORT_GROUPS__StereoGroup http://lv2plug.in/ns/ext/port-groups#StereoGroup
+string PORT_GROUPS__ThreePointZeroGroup http://lv2plug.in/ns/ext/port-groups#ThreePointZeroGroup
+string PORT_GROUPS__center http://lv2plug.in/ns/ext/port-groups#center
+string PORT_GROUPS__centerLeft http://lv2plug.in/ns/ext/port-groups#centerLeft
+string PORT_GROUPS__centerRight http://lv2plug.in/ns/ext/port-groups#centerRight
+string PORT_GROUPS__element http://lv2plug.in/ns/ext/port-groups#element
+string PORT_GROUPS__group http://lv2plug.in/ns/ext/port-groups#group
+string PORT_GROUPS__left http://lv2plug.in/ns/ext/port-groups#left
+string PORT_GROUPS__lowFrequencyEffects http://lv2plug.in/ns/ext/port-groups#lowFrequencyEffects
+string PORT_GROUPS__mainInput http://lv2plug.in/ns/ext/port-groups#mainInput
+string PORT_GROUPS__mainOutput http://lv2plug.in/ns/ext/port-groups#mainOutput
+string PORT_GROUPS__rearCenter http://lv2plug.in/ns/ext/port-groups#rearCenter
+string PORT_GROUPS__rearLeft http://lv2plug.in/ns/ext/port-groups#rearLeft
+string PORT_GROUPS__rearRight http://lv2plug.in/ns/ext/port-groups#rearRight
+string PORT_GROUPS__right http://lv2plug.in/ns/ext/port-groups#right
+string PORT_GROUPS__side http://lv2plug.in/ns/ext/port-groups#side
+string PORT_GROUPS__sideChainOf http://lv2plug.in/ns/ext/port-groups#sideChainOf
+string PORT_GROUPS__sideLeft http://lv2plug.in/ns/ext/port-groups#sideLeft
+string PORT_GROUPS__sideRight http://lv2plug.in/ns/ext/port-groups#sideRight
+string PORT_GROUPS__source http://lv2plug.in/ns/ext/port-groups#source
+string PORT_GROUPS__subGroupOf http://lv2plug.in/ns/ext/port-groups#subGroupOf
+string PORT_PROPS_URI http://lv2plug.in/ns/ext/port-props
+string PORT_PROPS_PREFIX http://lv2plug.in/ns/ext/port-props#
+string PORT_PROPS__causesArtifacts http://lv2plug.in/ns/ext/port-props#causesArtifacts
+string PORT_PROPS__continuousCV http://lv2plug.in/ns/ext/port-props#continuousCV
+string PORT_PROPS__discreteCV http://lv2plug.in/ns/ext/port-props#discreteCV
+string PORT_PROPS__displayPriority http://lv2plug.in/ns/ext/port-props#displayPriority
+string PORT_PROPS__expensive http://lv2plug.in/ns/ext/port-props#expensive
+string PORT_PROPS__hasStrictBounds http://lv2plug.in/ns/ext/port-props#hasStrictBounds
+string PORT_PROPS__logarithmic http://lv2plug.in/ns/ext/port-props#logarithmic
+string PORT_PROPS__notAutomatic http://lv2plug.in/ns/ext/port-props#notAutomatic
+string PORT_PROPS__notOnGUI http://lv2plug.in/ns/ext/port-props#notOnGUI
+string PORT_PROPS__rangeSteps http://lv2plug.in/ns/ext/port-props#rangeSteps
+string PORT_PROPS__supportsStrictBounds http://lv2plug.in/ns/ext/port-props#supportsStrictBounds
+string PORT_PROPS__trigger http://lv2plug.in/ns/ext/port-props#trigger
+string PRESETS_URI http://lv2plug.in/ns/ext/presets
+string PRESETS_PREFIX http://lv2plug.in/ns/ext/presets#
+string PRESETS__Bank http://lv2plug.in/ns/ext/presets#Bank
+string PRESETS__Preset http://lv2plug.in/ns/ext/presets#Preset
+string PRESETS__bank http://lv2plug.in/ns/ext/presets#bank
+string PRESETS__preset http://lv2plug.in/ns/ext/presets#preset
+string PRESETS__value http://lv2plug.in/ns/ext/presets#value
+string RESIZE_PORT_URI http://lv2plug.in/ns/ext/resize-port
+string RESIZE_PORT_PREFIX http://lv2plug.in/ns/ext/resize-port#
+string RESIZE_PORT__asLargeAs http://lv2plug.in/ns/ext/resize-port#asLargeAs
+string RESIZE_PORT__minimumSize http://lv2plug.in/ns/ext/resize-port#minimumSize
+string RESIZE_PORT__resize http://lv2plug.in/ns/ext/resize-port#resize
+string STATE_URI http://lv2plug.in/ns/ext/state
+string STATE_PREFIX http://lv2plug.in/ns/ext/state#
+string STATE__State http://lv2plug.in/ns/ext/state#State
+string STATE__interface http://lv2plug.in/ns/ext/state#interface
+string STATE__loadDefaultState http://lv2plug.in/ns/ext/state#loadDefaultState
+string STATE__freePath http://lv2plug.in/ns/ext/state#freePath
+string STATE__makePath http://lv2plug.in/ns/ext/state#makePath
+string STATE__mapPath http://lv2plug.in/ns/ext/state#mapPath
+string STATE__state http://lv2plug.in/ns/ext/state#state
+string STATE__threadSafeRestore http://lv2plug.in/ns/ext/state#threadSafeRestore
+string STATE__StateChanged http://lv2plug.in/ns/ext/state#StateChanged
+string TIME_URI http://lv2plug.in/ns/ext/time
+string TIME_PREFIX http://lv2plug.in/ns/ext/time#
+string TIME__Time http://lv2plug.in/ns/ext/time#Time
+string TIME__Position http://lv2plug.in/ns/ext/time#Position
+string TIME__Rate http://lv2plug.in/ns/ext/time#Rate
+string TIME__position http://lv2plug.in/ns/ext/time#position
+string TIME__barBeat http://lv2plug.in/ns/ext/time#barBeat
+string TIME__bar http://lv2plug.in/ns/ext/time#bar
+string TIME__beat http://lv2plug.in/ns/ext/time#beat
+string TIME__beatUnit http://lv2plug.in/ns/ext/time#beatUnit
+string TIME__beatsPerBar http://lv2plug.in/ns/ext/time#beatsPerBar
+string TIME__beatsPerMinute http://lv2plug.in/ns/ext/time#beatsPerMinute
+string TIME__frame http://lv2plug.in/ns/ext/time#frame
+string TIME__framesPerSecond http://lv2plug.in/ns/ext/time#framesPerSecond
+string TIME__speed http://lv2plug.in/ns/ext/time#speed
+string UI_URI http://lv2plug.in/ns/extensions/ui
+string UI_PREFIX http://lv2plug.in/ns/extensions/ui#
+string UI__CocoaUI http://lv2plug.in/ns/extensions/ui#CocoaUI
+string UI__Gtk3UI http://lv2plug.in/ns/extensions/ui#Gtk3UI
+string UI__GtkUI http://lv2plug.in/ns/extensions/ui#GtkUI
+string UI__PortNotification http://lv2plug.in/ns/extensions/ui#PortNotification
+string UI__PortProtocol http://lv2plug.in/ns/extensions/ui#PortProtocol
+string UI__Qt4UI http://lv2plug.in/ns/extensions/ui#Qt4UI
+string UI__Qt5UI http://lv2plug.in/ns/extensions/ui#Qt5UI
+string UI__UI http://lv2plug.in/ns/extensions/ui#UI
+string UI__WindowsUI http://lv2plug.in/ns/extensions/ui#WindowsUI
+string UI__X11UI http://lv2plug.in/ns/extensions/ui#X11UI
+string UI__binary http://lv2plug.in/ns/extensions/ui#binary
+string UI__fixedSize http://lv2plug.in/ns/extensions/ui#fixedSize
+string UI__idleInterface http://lv2plug.in/ns/extensions/ui#idleInterface
+string UI__noUserResize http://lv2plug.in/ns/extensions/ui#noUserResize
+string UI__notifyType http://lv2plug.in/ns/extensions/ui#notifyType
+string UI__parent http://lv2plug.in/ns/extensions/ui#parent
+string UI__plugin http://lv2plug.in/ns/extensions/ui#plugin
+string UI__portIndex http://lv2plug.in/ns/extensions/ui#portIndex
+string UI__portMap http://lv2plug.in/ns/extensions/ui#portMap
+string UI__portNotification http://lv2plug.in/ns/extensions/ui#portNotification
+string UI__portSubscribe http://lv2plug.in/ns/extensions/ui#portSubscribe
+string UI__protocol http://lv2plug.in/ns/extensions/ui#protocol
+string UI__requestValue http://lv2plug.in/ns/extensions/ui#requestValue
+string UI__floatProtocol http://lv2plug.in/ns/extensions/ui#floatProtocol
+string UI__peakProtocol http://lv2plug.in/ns/extensions/ui#peakProtocol
+string UI__resize http://lv2plug.in/ns/extensions/ui#resize
+string UI__showInterface http://lv2plug.in/ns/extensions/ui#showInterface
+string UI__touch http://lv2plug.in/ns/extensions/ui#touch
+string UI__ui http://lv2plug.in/ns/extensions/ui#ui
+string UI__updateRate http://lv2plug.in/ns/extensions/ui#updateRate
+string UI__windowTitle http://lv2plug.in/ns/extensions/ui#windowTitle
+string UI__scaleFactor http://lv2plug.in/ns/extensions/ui#scaleFactor
+string UI__foregroundColor http://lv2plug.in/ns/extensions/ui#foregroundColor
+string UI__backgroundColor http://lv2plug.in/ns/extensions/ui#backgroundColor
+string UNITS_URI http://lv2plug.in/ns/extensions/units
+string UNITS_PREFIX http://lv2plug.in/ns/extensions/units#
+string UNITS__Conversion http://lv2plug.in/ns/extensions/units#Conversion
+string UNITS__Unit http://lv2plug.in/ns/extensions/units#Unit
+string UNITS__bar http://lv2plug.in/ns/extensions/units#bar
+string UNITS__beat http://lv2plug.in/ns/extensions/units#beat
+string UNITS__bpm http://lv2plug.in/ns/extensions/units#bpm
+string UNITS__cent http://lv2plug.in/ns/extensions/units#cent
+string UNITS__cm http://lv2plug.in/ns/extensions/units#cm
+string UNITS__coef http://lv2plug.in/ns/extensions/units#coef
+string UNITS__conversion http://lv2plug.in/ns/extensions/units#conversion
+string UNITS__db http://lv2plug.in/ns/extensions/units#db
+string UNITS__degree http://lv2plug.in/ns/extensions/units#degree
+string UNITS__frame http://lv2plug.in/ns/extensions/units#frame
+string UNITS__hz http://lv2plug.in/ns/extensions/units#hz
+string UNITS__inch http://lv2plug.in/ns/extensions/units#inch
+string UNITS__khz http://lv2plug.in/ns/extensions/units#khz
+string UNITS__km http://lv2plug.in/ns/extensions/units#km
+string UNITS__m http://lv2plug.in/ns/extensions/units#m
+string UNITS__mhz http://lv2plug.in/ns/extensions/units#mhz
+string UNITS__midiNote http://lv2plug.in/ns/extensions/units#midiNote
+string UNITS__mile http://lv2plug.in/ns/extensions/units#mile
+string UNITS__min http://lv2plug.in/ns/extensions/units#min
+string UNITS__mm http://lv2plug.in/ns/extensions/units#mm
+string UNITS__ms http://lv2plug.in/ns/extensions/units#ms
+string UNITS__name http://lv2plug.in/ns/extensions/units#name
+string UNITS__oct http://lv2plug.in/ns/extensions/units#oct
+string UNITS__pc http://lv2plug.in/ns/extensions/units#pc
+string UNITS__prefixConversion http://lv2plug.in/ns/extensions/units#prefixConversion
+string UNITS__render http://lv2plug.in/ns/extensions/units#render
+string UNITS__s http://lv2plug.in/ns/extensions/units#s
+string UNITS__semitone12TET http://lv2plug.in/ns/extensions/units#semitone12TET
+string UNITS__symbol http://lv2plug.in/ns/extensions/units#symbol
+string UNITS__unit http://lv2plug.in/ns/extensions/units#unit
+string URI_MAP_URI http://lv2plug.in/ns/ext/uri-map
+string URI_MAP_PREFIX http://lv2plug.in/ns/ext/uri-map#
+string URID_URI http://lv2plug.in/ns/ext/urid
+string URID_PREFIX http://lv2plug.in/ns/ext/urid#
+string URID__map http://lv2plug.in/ns/ext/urid#map
+string URID__unmap http://lv2plug.in/ns/ext/urid#unmap
+string URID_MAP_URI http://lv2plug.in/ns/ext/urid#map
+string URID_UNMAP_URI http://lv2plug.in/ns/ext/urid#unmap
+string WORKER_URI http://lv2plug.in/ns/ext/worker
+string WORKER_PREFIX http://lv2plug.in/ns/ext/worker#
+string WORKER__interface http://lv2plug.in/ns/ext/worker#interface
+string WORKER__schedule http://lv2plug.in/ns/ext/worker#schedule
