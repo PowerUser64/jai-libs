@@ -1,12 +1,12 @@
 # sherpa-onnx for Jai
 
-Bindings for [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.3 with onnxruntime 1.28.2 built in: speech recognition (non-streaming and streaming), text to speech, voice activity detection, keyword spotting and speaker identification, all running locally. A typed, Jai-string API sits on top of the C API, and everything is linked statically.
+Bindings for [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.3 with onnxruntime 1.28.2 built in (on Windows, the [onnxruntime binding](../onnxruntime/README.md)'s instead: see [ONNX Runtime on Windows](#onnx-runtime-on-windows)): speech recognition (non-streaming and streaming), text to speech, voice activity detection, keyword spotting and speaker identification, all running locally. A typed, Jai-string API sits on top of the C API, and everything is linked statically.
 
 No audio device code is included: you give it samples and it gives you samples. WAV reading and writing are included.
 
 ## Quick start
 
-The archive for your platform is too big to commit (74 MB to about 900 MB), so there is one extra step: get it once, from this folder.
+The archive for your platform is too big to commit (74-110 MB), so there is one extra step: get it once, from this folder. On Windows this also gets the onnxruntime binding's archive (about 840 MB), which programs link there.
 
 ```sh
 jaic tools/fetch.jai -exe .build/fetch && .build/fetch      # download the prebuilt archive
@@ -84,6 +84,18 @@ What your program ends up depending on:
 | macOS | system `libc++`, Foundation, CoreFoundation | The system's, which is always present |
 | Windows | the Visual C++ runtime DLLs (`/MD`). onnxruntime's objects also ask the linker for `d3d12`, `dxgi`, `dbghelp`, `setupapi` and `pathcch`, all in the Windows SDK | Microsoft's. Use Visual Studio 2022 or newer |
 
+### ONNX Runtime on Windows
+
+On Linux and macOS the archive has its own private onnxruntime, and a program can also link a different one, such as the [onnxruntime binding](../onnxruntime/README.md)'s, without either noticing the other. That needs symbols made local, which `ld -r` and objcopy do on Linux and `ld -r -exported_symbol` on macOS (the onnxruntime binding hides its copy there). COFF archives have no local symbols and MSVC's tools can't hide them, so on Windows two copies in one program would collide, or the linker would quietly take some objects from each.
+
+So on Windows this archive leaves onnxruntime out, and [c/link.jai](c/link.jai) links the onnxruntime binding's archive, `../onnxruntime/lib/windows-x64/onnxruntime.lib`, instead. Every program has exactly one onnxruntime, shared with the onnxruntime binding when it imports that too. What that means:
+
+- **The onnxruntime binding must sit beside this one**, as it does in this repository (`bindings/onnxruntime`). `tools/fetch.jai`, `tools/build_libs.jai` and `build.jai -- libs sherpa-onnx` get its archive too; a missing one is a compile error saying how to get it.
+- **Which versions work.** sherpa-onnx's own objects need one symbol from onnxruntime, `OrtGetApiBase` (checked against upstream's 2.0.3 objects: it's the only name they refer to that only onnxruntime defines), and through it ask for version 28 of the C API (`GetApi(28)`, read from the compiled `Ort::GetApi`). onnxruntime keeps older C API versions working in newer releases, so any onnxruntime 1.x from 1.28 on serves sherpa-onnx 2.0.3; an older one returns no API, and sherpa-onnx can't start. A newer sherpa-onnx may ask for a newer version, which the onnxruntime binding must then have. The objects must also agree on the `/MD` runtime, as the onnxruntime binding's `/MD` build does, and link with a Visual Studio at least as new as the newest one that built them.
+- `onnxruntime_version()` reports the onnxruntime binding's version, and sherpa-onnx's onnxruntime messages go to whichever logger started onnxruntime first.
+
+[tests/linking.jai](tests/linking.jai) checks this on Windows: the archive defines no onnxruntime symbol, the onnxruntime binding's defines `OrtGetApiBase`, and both bindings report the same version. Since no other onnxruntime is linked, every test here that runs a model on Windows runs on the onnxruntime binding's.
+
 On Linux, archives built by the workflow on Ubuntu 22.04 are expected to need glibc 2.34 or newer; none has been built there yet. The archives built here have run on glibc 2.36 and 2.44.
 
 ### What has been run
@@ -92,7 +104,7 @@ On Linux, archives built by the workflow on Ubuntu 22.04 are expected to need gl
 |---|---|
 | linux-x64 | Tests pass, including real inference with every model below, and transcripts identical to upstream's own shared library on the same input |
 | linux-arm64 | Cross-built; recognition and text to speech ran under qemu |
-| macos-arm64, macos-x64, windows-x64 | Tests that need no model and examples run by CI, with archives built by CI. Inference with models has only run on Linux |
+| macos-arm64, macos-x64, windows-x64 | Tests that need no model and examples run by CI, with archives built by CI. Inference with a model runs there in the onnxruntime workflow's `with-sherpa-onnx` job, which transcribes a clip |
 
 ## API
 
@@ -219,11 +231,11 @@ Nothing is compiled from upstream source: k2-fsa publishes static builds, with s
 |---|---|---|
 | Linux | `tar`, `bzip2`, `cc`, `ld`, `objcopy`, `ar`, `g++` (for finding `libstdc++.a`) | `ld -r` joins what the C API reaches with `libstdc++.a`, `libgcc_eh.a` and `libgcc.a` into one object, then every symbol except the C API is made local. Pass `force` to rebuild, and see the top of the script for cross-building |
 | macOS | `tar`, `libtool` | Upstream's archives merged with `libtool -static` |
-| Windows | `tar`, `lib.exe`, from a Visual Studio developer prompt | Upstream's `/MD` archives merged with `lib.exe` |
+| Windows | `tar`, `lib.exe`, from a Visual Studio developer prompt | Upstream's `/MD` archives, all but `onnxruntime.lib`, merged with `lib.exe`; the result is checked to define no onnxruntime symbol, and then the onnxruntime binding's archive is provided |
 
 Upstream built its Linux objects on glibc 2.17, and `tools/compat_glibc.c` supplies `__xstat` and friends, which newer glibc no longer lets you link.
 
-To publish, run the `publish-prebuilts` workflow with `lib: sherpa-onnx`, `version: 2.0.3` and `mode: release`. That fills in `tools/prebuilts.sha256`, which `tools/fetch.jai` checks against.
+To publish, run the `publish-prebuilts` workflow with `lib: sherpa-onnx`, `version: 2.0.3-2` and `mode: release` (`-2` is this repository's second packaging of 2.0.3, the one leaving onnxruntime out on Windows; `tools/fetch.jai`'s `VERSION` names it). That fills in `tools/prebuilts.sha256`, which `tools/fetch.jai` checks against.
 
 ## License
 

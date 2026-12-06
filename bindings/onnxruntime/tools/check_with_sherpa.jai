@@ -1,5 +1,6 @@
-// Checks that this binding and sherpa-onnx, which has its own ONNX Runtime inside, work in one program: both run
-// inference, alternately and at the same time. Needs sherpa-onnx's archive and its offline model:
+// Checks that this binding and sherpa-onnx work in one program: both run inference, alternately and at the same time,
+// with two separate ONNX Runtimes on Linux and macOS, where sherpa-onnx has its own inside, and one shared on Windows.
+// Needs sherpa-onnx's archive and its offline model:
 //   (cd ../sherpa-onnx && jaic tools/fetch.jai -exe .build/fetch && .build/fetch && jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model offline)
 //   jaic tools/check_with_sherpa.jai -import_dir .. -exe .build/check_with_sherpa && .build/check_with_sherpa
 // Set SHERPA_ONNX_MODELS to use a model folder other than ../sherpa-onnx/models. Exits 1 on any failure.
@@ -31,8 +32,18 @@ main :: () {
         exit(1);
     }
 
-    print("this binding's ONNX Runtime: %\n", Ort.onnxruntime_version());
-    print("sherpa-onnx's ONNX Runtime:  %\n", Sherpa.onnxruntime_version());
+    ours_version := Ort.onnxruntime_version();
+    their_version := Sherpa.onnxruntime_version();
+    print("this binding's ONNX Runtime: %\n", ours_version);
+    print("sherpa-onnx's ONNX Runtime:  %\n", their_version);
+    // On Linux and macOS sherpa-onnx's ONNX Runtime is its own, private copy, the one it was built with. On Windows its
+    // archive leaves ONNX Runtime out, and it uses this binding's (see the README); sherpa-onnx's tests/linking.jai
+    // checks the archives. The text's address can't tell copies apart: linkers merge identical string constants.
+    #if OS == .WINDOWS {
+        check(their_version == ours_version, "sherpa-onnx uses this binding's ONNX Runtime");
+    } else {
+        check(their_version == "1.28.2", "sherpa-onnx has its own ONNX Runtime 1.28.2");
+    }
 
     // Ours first, so its ONNX Runtime environment exists before sherpa-onnx starts its own.
     check(ours_adds(), "this binding runs a model");

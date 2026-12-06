@@ -58,6 +58,10 @@ BINDINGS :: Binding.[
     .{"staffpad-timestretch", "ports/staffpad-timestretch", "", .["hello", "streaming"], .["stretch_wav"]},
 ];
 
+// On Windows, sherpa-onnx's programs also link onnxruntime's archive, so providing one provides the other.
+Windows_Need :: struct { binding: string; needs: string; }
+WINDOWS_NEEDS :: Windows_Need.[.{"sherpa-onnx", "onnxruntime"}];
+
 #if OS == .LINUX && CPU == .X64        HOST :: "linux-x64";
 else #if OS == .LINUX && CPU == .ARM64 HOST :: "linux-arm64";
 else #if OS == .MACOS && CPU == .ARM64 HOST :: "macos-arm64";
@@ -106,6 +110,9 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
         print("ok    % is pure Jai, with no archive\n", b.name);
         passed += 1;
         return true;
+    }
+    #if OS == .WINDOWS for need: WINDOWS_NEEDS if need.binding == b.name for BINDINGS if it.name == need.needs {
+        if !provide_archive(it, false, prebuilt_only) return false;
     }
     if force return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder);
     if file_exists(archive_path(b)) {
