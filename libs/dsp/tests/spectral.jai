@@ -38,8 +38,11 @@ stft_matches_librosa :: (t: *Test) {
 
         y := istft(s, c.options);
         defer array_free(y);
-        // Uncentred, the last samples are divided by a squared-window sum near 1e-4, which magnifies rounding by
-        // about 1e4: hence 1e-11 rather than the forward transform's 1e-12.
+        // Uncentred, the first and last samples are covered by one frame only, at window point 1 (or n - 1), where the
+        // periodic Hann window of 256 is w = sin²(π/256) = 1.5e-4. The ISTFT there is frame·w / w² = frame / w, so the
+        // inverse FFT's rounding (about 1e-16 of values near 1) grows by 1/w = 6.6e3, to about 1e-12. Measured: 3.0e-12
+        // at sample 955 on linux-x64 and 1.0e-12 at sample 1 on windows-x64 against librosa; every other sample is within
+        // 1e-12. Hence 1e-11 for the ISTFT checks, about three times the worst measured error.
         expect_close(y, golden(tprint("istft.%.output", c.name)), 0, 1.0e-11, tprint("librosa.istft %", c.name));
         z := istft(s, c.options, length = 700);
         defer array_free(z);
