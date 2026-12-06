@@ -1,3 +1,15 @@
 dsp is MIT licensed (see the repository's LICENSE). Algorithms and references it is based on, with their licenses:
 
-(none yet)
+FFTs, spectra and features (complex.jai, fft.jai, window.jai, hilbert.jai, convolve.jai, correlate.jai, spectral.jai,
+features.jai), written from the published algorithms, with no code copied:
+- The mixed-radix FFT is the Stockham autosort form of Cooley and Tukey's algorithm (J. W. Cooley, J. W. Tukey, 1965;
+  T. G. Stockham, 1966). Sizes with large prime factors use L. I. Bluestein's chirp-z algorithm (1970). The real FFT
+  is the standard packing of n reals as n/2 complex points with a split afterwards.
+- Window definitions follow F. J. Harris (1978) and J. F. Kaiser (1974) with SciPy's coefficients and conventions
+  (scipy.signal.windows, BSD-3-Clause, https://scipy.org).
+- The STFT, ISTFT, mel filterbank, power_to_db and MFCC follow librosa's documented definitions (ISC,
+  https://librosa.org) and M. Slaney's Auditory Toolbox mel scale; Welch's method follows P. D. Welch (1967) and
+  scipy.signal.welch; whisper_log_mel follows OpenAI Whisper's whisper/audio.py (MIT, https://github.com/openai/whisper).
+- Partitioned convolution: W. G. Gardner, "Efficient convolution without input-output delay" (1995), and F. Wefers,
+  "Partitioned convolution algorithms for real-time auralization" (2015).
+PFFFT (BSD-like) and pocketfft (BSD-3-Clause) were used only as speed references, built outside this repository.

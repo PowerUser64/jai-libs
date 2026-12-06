@@ -18,3 +18,6 @@ DSP_VERSION :: "0.1.0";
 
 // This library's version, as text. Static.
 dsp_version :: () -> string { return DSP_VERSION; } @UseResult
+
+// dsp-fft: complex numbers, FFTs, windows, the Hilbert transform, convolution, correlation, STFTs and audio features.
+#load "complex.jai"; #load "fft.jai"; #load "window.jai"; #load "hilbert.jai"; #load "convolve.jai"; #load "correlate.jai"; #load "spectral.jai"; #load "features.jai";
