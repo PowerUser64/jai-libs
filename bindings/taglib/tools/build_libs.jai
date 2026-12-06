@@ -99,9 +99,10 @@ main :: () {
     array_add(*flags, tprint("%1%2/source", i, utfcpp));
     array_add(*flags, tprint("%1vendor/include", i));
     // /EHs, not /EHsc: with `c`, MSVC assumes extern "C" functions never throw and drops the shim's try/catch around
-    // them, so a TagLib exception would escape into Jai.
+    // them, so a TagLib exception would escape into Jai. /O1 and /Zc:inline keep the .lib small: every object carries
+    // its own copies of the STL templates it uses, and at /O2 without /Zc:inline the archive came to 29 MB.
     if windows {
-        for string.["/nologo", "/c", "/O2", "/MD", "/std:c++17", "/EHs", "/GR", "/utf-8", "/W0", "/DNOMINMAX",
+        for string.["/nologo", "/c", "/O1", "/Zc:inline", "/MD", "/std:c++17", "/EHs", "/GR", "/utf-8", "/W0", "/DNOMINMAX",
                     "/D_CRT_SECURE_NO_WARNINGS"]
             array_add(*flags, it);
     } else {
