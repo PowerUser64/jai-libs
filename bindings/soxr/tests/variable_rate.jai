@@ -3,6 +3,7 @@
 #import "Math";
 #import "Extensions/Testing";
 #import "soxr";
+#import "testkit"; // signal_zero_crossing_frequency, signal_peak
 
 RATE :: 48000.0;
 
@@ -14,25 +15,11 @@ make_tone :: (frames: int, frequency: float64) -> [] float32 {
 
 // Upward zero crossings in [from, to), each placed by linear interpolation, give the frequency at RATE.
 frequency_between :: (y: [] float32, from: int, to: int) -> float64 {
-    first, last: float64 = -1, -1;
-    crossings := 0;
-    for n: from + 1..to - 1 {
-        a, b := cast(float64) y[n - 1], cast(float64) y[n];
-        if a < 0 && b >= 0 {
-            at := (n - 1) + a / (a - b);
-            if first < 0 first = at;
-            last = at;
-            crossings += 1;
-        }
-    }
-    if crossings < 2 return 0;
-    return (crossings - 1) * RATE / (last - first);
+    return signal_zero_crossing_frequency(array_view(y, from, to - from), RATE);
 }
 
 peak_between :: (y: [] float32, from: int, to: int) -> float64 {
-    peak: float64;
-    for n: from..to - 1 peak = max(peak, abs(cast(float64) y[n]));
-    return peak;
+    return signal_peak(array_view(y, from, to - from));
 }
 
 // A 1 kHz tone played at ratio r comes out at r kHz, in 1/r as many frames.
