@@ -25,7 +25,7 @@ Operand :: struct {
     integer_literal: bool;
 }
 
-Parameter_Binding :: enum u8 { VALUE; LIST; ENUM_TEXT; }
+Parameter_Binding :: enum u8 { VALUE; LIST; ENUM_TEXT; VECTOR; }    // VECTOR: written to a vector table, not bound here.
 
 // What a parameter must be, for the check that runs when its type is known.
 Filter_Parameter :: struct {
@@ -38,6 +38,7 @@ Filter_Parameter :: struct {
     column: *Model_Column;
     nullable_allowed: bool;
     context_text: string;
+    vector: *Vector_Member;    // For VECTOR: the member it's assigned to.
 }
 
 Filter_Walk :: struct {
@@ -47,7 +48,10 @@ Filter_Walk :: struct {
     problem: string;
     problem_node: *Code_Node;
     allow_excluded: bool;
-    table_prefix: string;
+    table_prefix: string;      // Put before each column, as `"docs".`.
+    vector_alias: string;      // Put before a @vector_filter column instead, to read the vector table's copy: `v.`.
+    allow_vector_sets: bool;   // Whether an assignment may set a @vector member, as update_where's may.
+    vector_sets: [..] int;     // The parameters such assignments use, of binding VECTOR.
 }
 
 fail :: (w: *Filter_Walk, node: *Code_Node, message: string) -> Operand {
@@ -210,6 +214,9 @@ walk_column :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
         return json_path_operand(w, it, slice(path, it.member.count + 1, path.count - it.member.count - 1), node);
     }
 
+    if find_vector_member(w.info, path) {
+        return fail(w, node, tprint("%.% is a @vector member, kept in a vec1 table of its own, so a filter can't compare it. Search it with nearest_models", w.info.name, path));
+    }
     member := find_struct_member(w.info, path);
     if member && note_present(member.notes, "ignore") {
         return fail(w, node, tprint("%.% is @ignore, so it is not stored and a filter cannot use it", w.info.name, path));
@@ -225,9 +232,15 @@ column_operand :: (w: *Filter_Walk, column: *Model_Column, node: *Code_Node) -> 
     out.kind = .VALUE;
     out.class = column.class;
     out.column = column;
-    out.text = tprint("%1%2", w.table_prefix, sql_name(column.name));
+    out.text = column_text(w, column);
     out.node = node;
     return out;
+}
+
+// A column as SQL, with the walk's prefix.
+column_text :: (w: *Filter_Walk, column: *Model_Column) -> string {
+    if w.vector_alias && note_present(column.notes, "vector_filter") return tprint("%1%2", w.vector_alias, sql_name(column.name));
+    return tprint("%1%2", w.table_prefix, sql_name(column.name));
 }
 
 // it.prefs.font_size on a @json member. The type of the path comes from the member's struct.
@@ -247,7 +260,7 @@ json_path_operand :: (w: *Filter_Walk, column: *Model_Column, path: string, node
     classify(*probe);
     if probe.class == .NONE return fail(w, node, tprint("`%` is a %, which a filter cannot compare", path, type_text(t)));
     out.class = probe.class;
-    out.text = tprint("(% ->> '$.%')", sql_name(column.name), path);
+    out.text = tprint("(% ->> '$.%')", column_text(w, column), path);
     out.node = node;
     return out;
 }
@@ -848,7 +861,7 @@ walk_raw_sql :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
                 if similar message = tprint("%. Did you mean `%`?", message, similar);
                 return fail(w, call, message);
             }
-            append(*b, sql_name(column.name));
+            append(*b, column_text(w, column));
         } else {
             p: Filter_Parameter;
             p.text = expression;
@@ -1092,8 +1105,8 @@ walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
         array_add(*statements, root);
     }
     b: String_Builder;
+    written := 0;
     for statement: statements {
-        if it_index append(*b, ", ");
         if statement.kind != .BINARY_OPERATOR {
             fail(w, statement, tprint("`%` is not an assignment. Write `it.column = value`", display_text(statement)));
             return "";
@@ -1110,6 +1123,26 @@ walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
             case;
                 fail(w, statement, tprint("`%` is not an assignment. Write `it.column = value`", display_text(statement)));
                 return "";
+        }
+        vector := find_vector_member(w.info, it_path(assign.left));
+        if vector {
+            if !w.allow_vector_sets {
+                fail(w, assign.left, tprint("%.% is a @vector member, and only update_where and update_all can set one. upsert writes the vector of the row given", w.info.name, vector.member));
+                return "";
+            }
+            if op != #char "=" {
+                fail(w, statement, tprint("%.% is a vector: set it with =", w.info.name, vector.member));
+                return "";
+            }
+            if mentions_it(assign.right) || sql_call_name(assign.right) {
+                fail(w, assign.right, tprint("%.% can only be set to a value from your code, a [%] float32", w.info.name, vector.member, vector.dimensions));
+                return "";
+            }
+            value := new_parameter(w, assign.right);
+            w.parameters[value.parameter].binding = .VECTOR;
+            w.parameters[value.parameter].vector = vector;
+            array_add(*w.vector_sets, value.parameter);
+            continue;
         }
         target := walk_column(w, assign.left);
         if w.problem return "";
@@ -1128,6 +1161,8 @@ walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
             if !unify(w, *target, *value, statement) return "";
             if value.kind == .PARAMETER w.parameters[value.parameter].nullable_allowed = true;
         }
+        if written append(*b, ", ");
+        written += 1;
         if compound print_to_builder(*b, "% = (% % %)", target.text, target.text, compound, value.text);
         else        print_to_builder(*b, "% = %", target.text, value.text);
     }
@@ -1161,8 +1196,19 @@ statement_code :: (w: *Filter_Walk, sql: string, conn := "conn", first_parameter
     print_to_builder(*b, "SQL :: %;\n", quoted(sql));
     for w.parameters append_parameter(*b, it, it_index, w);
     print_to_builder(*b, "s, err := orm_prepare(%, SQL);\n", conn);
-    for w.parameters append_bind(*b, it, it_index, first_parameter + it_index);
+    append_binds(*b, w, 0, w.parameters.count, first_parameter);
     return builder_to_string(*b);
+}
+
+// Binds parameters `from` to `to - 1`, but not the VECTOR ones, which aren't in the SQL, numbering from `first`.
+append_binds :: (b: *String_Builder, w: *Filter_Walk, from: int, to: int, first: int) {
+    position := first;
+    for i: from..to - 1 {
+        p := w.parameters[i];
+        if p.binding == .VECTOR continue;
+        append_bind(b, p, i, position);
+        position += 1;
+    }
 }
 
 append_parameter :: (b: *String_Builder, p: Filter_Parameter, index: int, w: *Filter_Walk) {
@@ -1174,6 +1220,11 @@ append_parameter :: (b: *String_Builder, p: Filter_Parameter, index: int, w: *Fi
                          quoted(tprint("Unknown name `%` in this filter", it)));
     }
     print_to_builder(b, "P%1 := (#insert,scope(call) %2);\n", index, quoted(p.text));
+    if p.binding == .VECTOR {
+        print_to_builder(b, "#run check_vector_parameter(type_info(type_of(P%1)), %2, %3, %4, %5, %6, %7);\n", index, p.vector.dimensions,
+                         quoted(tprint("%.%", w.info.name, p.vector.member)), quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)));
+        return;
+    }
     column_index := -1;
     if p.column column_index = (p.column - w.columns.data);
     print_to_builder(b, "#run check_parameter(type_info(type_of(P%1)), T, %2, .%3, %4, %5, %6, %7, %8, %9, ",

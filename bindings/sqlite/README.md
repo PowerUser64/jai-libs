@@ -160,7 +160,8 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@json` | member | JSON text with a `json_valid` check. Filters can reach inside it |
 | `@u64_bits` | `u64` member | Accept storing the bit pattern. Without it, a `u64` is a compile error, since SQL would see 2^64-1 as -1 |
 | `@renamed_from(old)` | member | Tells the planner this is a rename. Renames are never guessed |
-| `@vector(N,cos)`, `@vector(N,l2)` | `[N] float32` member | Stored in a vec1 table of its own and searchable with `nearest_models`: see [Vector members](#vector-members). Add `,none` for an index of `none` |
+| `@vector(N,cos)`, `@vector(N,l2)` | `[N] float32` member | Stored in a vec1 table of its own and searchable with `nearest_models`: see [Vector members](#vector-members). Add `,none` for an index of `none`. Works inside `using` and `@flatten` structs |
+| `@vector_filter` | member of a model with `@vector` | A copy of the column in each vector table, so that `nearest_models` filters on it during the search: see [Filters during the search](#filters-during-the-search) |
 | `@not_strict`, `@without_rowid` | struct | Table options |
 | `@x_anything` | either | Yours: the ORM ignores notes starting with `x_`, and rejects other names it doesn't know, so `@primay_key` fails |
 
@@ -177,7 +178,7 @@ Member types:
 | `Orm_Id(T)` | INTEGER, a foreign key | `id_of(row)`, or `.{42}`. Self and mutual references are fine |
 | `#type,distinct` | as its base | `Unix_Seconds :: #type,distinct s64` works with SQL's date functions |
 | `Apollo_Time` | INTEGER, unix milliseconds | |
-| `[N] float32` with `@vector` | A vec1 table, `<table>_<member>` | See [Vector members](#vector-members) |
+| `[N] float32` with `@vector` | A vec1 table, `<table>_<member>` (`<table>_<member>_<field>` through `@flatten`) | See [Vector members](#vector-members) |
 | A struct with `SQL_TYPE`, `sql_encode` and `sql_decode` | as it says | Your own codec. Anything it allocates is yours to free |
 
 Anything else, such as pointers, `Any` or `[..] T`, is a compile error naming the member, unless it has `@json` or `@ignore`.
@@ -494,19 +495,75 @@ main :: () {
 |---|---|
 | `create_table`, `create_tables` | Creates `<table>_<member>` with the note's metric and a flat index (or `none`), only if it isn't there, so a trained index is never replaced. Adds a trigger deleting the vector with its row, and one moving it when the key changes |
 | `insert`, `insert_id`, `insert_many` | Writes it in the same transaction as the row, under the row's key. A vector vec1 refuses, such as one holding NaN, undoes the row too, with a message naming the member |
-| `update` | Replaces it |
+| `update` | Replaces it. Through an `Orm_Partial` that holds the vector, too |
+| `update_where`, `update_all` | `#code it.embedding = v` gives every matching row the vector `v`, a `[N] float32` or a slice of N, alongside any columns set in the same `#code`. Which rows match is decided before anything changes. The count is of matching rows. A wrong length or a NaN changes nothing. A filter can't compare a vector, and `upsert`'s `set` can't assign one |
 | `upsert` | Replaces it by default. With your own `set`, a row that was already there keeps its vector, and a new row gets the one given |
 | `delete`, `delete_by_id`, `delete_where`, `delete_all`, a cascade | The trigger deletes it. Rollback restores both |
 | `find`, `select`, `find_where`, `each`, `load_many`, `load_one`, `select_dynamic` | Read it back, exactly. A row written without the ORM has no vector, and reading it is an error saying so |
-| `fetch` | Needs a result column named after the member, as for any other: `select d.*, v.vector as embedding from docs d join docs_embedding v on v.rowid = d.id`. `select * from docs` is an error, never a zero vector |
-| `nearest_models(db, T, .member, query, k = 10, where = ALL_ROWS, candidates = 0, nprobe = 0)` | The k nearest rows that match `where`, as `[] Orm_Neighbor(T)` with `.row` and `.distance`. Distances are always recomputed from the stored vectors. `.member` may also be written `#code it.member` |
+| `fetch` | Needs a result column named as its column would be (`embedding`, or `meta_embedding` through `@flatten`), as for any other: `select d.*, v.vector as embedding from docs d join docs_embedding v on v.rowid = d.id`. `select * from docs` is an error, never a zero vector |
+| `nearest_models(db, T, .member, query, k = 10, where = ALL_ROWS, candidates = 0, nprobe = 0)` | The k nearest rows that match `where`, as `[] Orm_Neighbor(T)` with `.row` and `.distance`. Distances are always recomputed from the stored vectors. `.member` may also be written `#code it.member`; a member inside a `@flatten` struct is named by its path, `#code it.meta.embedding`. `T` may be an `Orm_Partial` that holds the vector, with or without the key |
+| `nearest_models_sql(T, .member, where)` | The SQL `nearest_models` runs, as a constant, to read or to `EXPLAIN QUERY PLAN` |
 | `vector_table_name(T, .member)` | `"docs_embedding"`, for `train_vector_index`, `vector_recall` and your own SQL |
-| `plan_schema`, `check_schema` | Plan a missing vector table as a `CREATE_TABLE` step. vec1's own tables are left alone: the planner compares only the model's table, and never rebuilds a virtual table. A rebuild of the model's table keeps the vectors and recreates the triggers |
-| `check_model`, any ORM call | Reject a length that disagrees with the array, an element that isn't float32, a model without a one-column integer `@primary_key`, an unknown metric, and `@vector` together with another storage note |
+| `plan_schema`, `check_schema` | Plan a missing vector table as a `CREATE_TABLE` step. vec1's own tables are left alone: the planner compares only the model's table and the vector table's columns, and never rebuilds a virtual table, so a vector table whose `@vector_filter` columns differ is a `BLOCKED` step (see below). A rebuild of the model's table keeps the vectors and recreates the triggers |
+| `check_model`, any ORM call | Reject a length that disagrees with the array, an element that isn't float32, a model without a one-column integer `@primary_key`, an unknown metric, `@vector` together with another storage note, two vector members that would share a table, and a misused `@vector_filter` |
 
-The compile-time SQL checks (`fetch_checked`, `check_sql`, `check_migrations`) know vec1, so SQL using `docs_embedding` is checked like any other, and `check_migrations` reports a vector table the migrations never create. If the compile-time SQLite has no vec1, such as one built before it was added, SQL for models with `@vector` members is skipped with a warning on your line instead of failing; rebuild it with `tools/make_shared.jai`, or delete `.build`.
+The compile-time SQL checks (`fetch_checked`, `check_sql`, `check_migrations`) know vec1, so SQL using `docs_embedding` is checked like any other, and `check_migrations` reports a vector table the migrations never create, one whose columns differ from the model's `@vector_filter` columns, and, for a model with them, a missing `<table>_<member>_key` trigger. If the compile-time SQLite has no vec1, such as one built before it was added, SQL for models with `@vector` members is skipped with a warning on your line instead of failing; rebuild it with `tools/make_shared.jai`, or delete `.build`.
 
 To make search approximate, train the vector table like any other: `train_vector_index(db, vector_table_name(Doc, .embedding))`. `nearest_models` then asks the index for `candidates` rows (10 * k by default) and keeps the k nearest by true distance. Measure what that costs with `vector_recall`, as below.
+
+#### Filters during the search
+
+By default `where` is applied after vec1 proposes a row: `nearest_models` joins each proposal to the model's table, checks `where`, and has vec1 keep proposing until k rows pass. That's exact on a flat index, but a filter that few rows pass makes vec1 propose, and the ORM join, many rows that are thrown away.
+
+`@vector_filter` on a column puts a copy of it in each of the model's vector tables, as a vec1 metadata column, and `nearest_models` reads that copy in `where`, so vec1 compares it while it searches and only counts rows that pass:
+
+```jai
+Item :: struct @table(items) {
+    id:        s64;           @primary_key
+    category:  int;           @vector_filter
+    lang:      string;        @vector_filter
+    name:      string;
+    embedding: [384] float32; @vector(384,cos)
+}
+
+hits := nearest_models(db, Item, .embedding, query, k = 10, where = (#code it.category == c && it.lang == "en" && it.name != skip));
+```
+
+What vec1 can do itself, and so what the ORM can hand it, is a comparison of one `@vector_filter` column with a value: `==`, `<`, `<=`, `>`, `>=`, `== null`, `!= null`, `is_same`, and `in(it.x, list)`, joined with `&&`. Here vec1 checks `category` and `lang`. Everything else is still applied afterwards, exactly as without the note: `!=` (vec1 has no not-equal), `||` between different columns, arithmetic such as `it.price + 1 > 2`, `like`, and any column without the note, such as `name` above. The answer is the same either way; only the work differs. To see which parts vec1 takes, run `EXPLAIN QUERY PLAN` on `nearest_models_sql(Item, .embedding, where)`: the vector table's line ends in `INDEX 5:P` followed by a letter per comparison vec1 makes (A is `=`, B `<`, C `>`, D `<=`, E `>=`, F `IS`, G `IS NULL`, H `IS NOT NULL`, I `IN`) and the metadata column's number in hex.
+
+Measured on one AMD Ryzen AI MAX+ 395 core with AVX2, an optimized build (`-o`) and an in-memory database, averaging 20 queries for k = 10, one run each, so read them as a rough guide:
+
+| Vectors | Rows passing the filter | `where` afterwards | With `@vector_filter` |
+|---|---|---|---|
+| 50,000 × 384, flat | 1% | 27 ms a query | 12 ms |
+| 50,000 × 384, flat | 10% | 14 ms | 12 ms |
+| 20,000 × 384, trained (PQ, 48 bytes), clustered synthetic data | 1% | 7.0 ms, recall@10 1.0 | 1.1 ms, recall@10 1.0 |
+| 20,000 × 384, trained, the same | 10% | 1.5 ms | 0.9 ms |
+
+The copies are kept in step by the database itself: inserts copy them from the row just written (defaults included), and a trigger, `<table>_<member>_key`, copies them whenever the row's key or one of them changes, whoever runs the UPDATE, so raw SQL, `update_where`, `upsert`, cascades and rollbacks all keep them right. vec1 compares the copies with SQLite's rules, without the column's type affinity, so a value compares as it is stored; the ORM's type checks already keep text from being compared with a number.
+
+The note takes an integer, float, bool, string, enum (`@as_text` too), `Orm_Id` or `Orm_Nullable` of those; not the key, which is the vector table's rowid already; and a column whose name vec1 can use (letters, digits and `_`, and not `vector`, `distance`, `rowid`, `cmd` or `arg`: rename it with `@column`). vec1 allows 255 of them.
+
+**Adding or removing a `@vector_filter` on a table that exists** changes the vector table's columns, and a vec1 table can't gain or lose columns. `plan_schema` and `check_schema` report it as a `BLOCKED` step rather than rebuilding the table, as with any virtual table. Remake it in a migration of your own, which keeps the vectors but not a trained index (train again afterwards), then run `create_table` or apply a plan to make the new trigger:
+
+```sql
+CREATE VIRTUAL TABLE items_embedding_new USING vec1(vector, category, lang);
+INSERT INTO items_embedding_new(cmd, arg) VALUES ('rebuild', '{index:"flat", distance:"cos"}');
+INSERT INTO items_embedding_new(rowid, vector, category, lang)
+    SELECT v.rowid, v.vector, i.category, i.lang FROM items_embedding v JOIN items i ON i.id = v.rowid;
+DROP TRIGGER items_embedding_delete;
+DROP TRIGGER items_embedding_key;
+DROP TABLE items_embedding;
+ALTER TABLE items_embedding_new RENAME TO items_embedding;
+```
+
+The triggers go first because SQLite refuses to rename a table while a trigger names one that's missing. A test runs this recipe.
+
+#### Vectors in nested structs and partial rows
+
+A `@vector` member can sit inside a struct the model holds through `using` or `@flatten`, named as a column would be: `using stamp: Stamp` holding `shade` gives `docs_shade`, found with `.shade` or `#code it.stamp.shade`; `meta: Meta; @flatten` holding `embedding` gives `docs_meta_embedding`, found with `#code it.meta.embedding`. Two vector members that would get the same table are a compile error.
+
+An `Orm_Partial` that names a vector member reads it, writes it with `update` (which needs the key, as always) and `update_where`, and searches it with `nearest_models`. Without the key it still finds its vectors, by the model's key.
 
 ## Vector search
 

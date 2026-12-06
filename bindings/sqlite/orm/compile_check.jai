@@ -402,6 +402,14 @@ migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration, loc := #ca
         for vector: vector_members(cast(*Type_Info_Struct) it) {
             sql := tprint("SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = '%1' AND sql LIKE %2", replace(vector.table, "'", "''",, temp), "'%USING vec1(%'");
             if single_text(replayed, sql,, temp) != "1" return tprint("the models have a vector table % (for %.%) that the migrations never create", vector.table, table, vector.member);
+            columns := tprint("SELECT group_concat(name, ',') FROM (SELECT name FROM pragma_table_info('%') ORDER BY cid)", replace(vector.table, "'", "''",, temp));
+            want := single_text(models, columns,, temp);
+            have := single_text(replayed, columns,, temp);
+            if want != have return tprint("the migrations give the vector table % the columns (%), and the model's @vector_filter members want (%)", vector.table, have, want);
+            if vector_filters(cast(*Type_Info_Struct) it).count {
+                trigger := tprint("SELECT count(*) FROM sqlite_schema WHERE type = 'trigger' AND name = '%_key'", replace(vector.table, "'", "''",, temp));
+                if single_text(replayed, trigger,, temp) != "1" return tprint("the migrations never create the trigger %_key, which copies the @vector_filter columns of % into %. A plan for an empty database prints it: plan_as_sql(plan_schema(db, schema))", vector.table, table, vector.table);
+            }
         }
     }
     return "";

@@ -44,7 +44,8 @@
 // To reach the raw C API alongside this, write `C :: #import "sqlite/c";`, which is the module this one uses.
 //
 // A `[N] float32` member with `@vector(N,cos)` or `@vector(N,l2)` is stored in a vec1 table of its own and searched with
-// [nearest_models]; that needs `enable_sqlite_vectors()` from `sqlite/vector` before opening the connection.
+// [nearest_models]; that needs `enable_sqlite_vectors()` from `sqlite/vector` before opening the connection. A column
+// noted `@vector_filter` is copied into the vector tables, so that the search can filter on it as it goes.
 //
 // Importing this module costs a program nothing unless it imports it: `sqlite` does not depend on it.
 

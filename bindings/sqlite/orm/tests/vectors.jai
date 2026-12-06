@@ -376,6 +376,18 @@ nearest_models_reranks_a_trained_index :: (t: *Test) {
         }
         wanted += 5;
     }
+    // A filter on a table with compressed codes: vec1 streams, and the default 10 * k candidates are reranked.
+    for q: 0..4 {
+        query: [8] float32;
+        fill_vector(*f, query);
+        title := "d";
+        hits, hits_err := nearest_models(db, Vec_Doc, .embedding, query, k = 5, nprobe = 16, where = (#code it.title == title),, temp);
+        expect(hits_err.kind == .NONE && hits.count == 5, tprint("a filtered search of a trained index: % rows, %", hits.count, error_text(hits_err)));
+        for hits {
+            expect(abs(it.distance - cos_distance(docs[it.row.id - 1].embedding, query)) < 1.0e-5, "a true distance, filtered");
+            if it_index expect(hits[it_index - 1].distance <= it.distance, "nearest first, filtered");
+        }
+    }
     control := cast(float64) found[0] / cast(float64) wanted;
     recall := cast(float64) found[1] / cast(float64) wanted;
     expect(recall >= 0.95, tprint("recall % with 200 candidates from every bucket", recall));
