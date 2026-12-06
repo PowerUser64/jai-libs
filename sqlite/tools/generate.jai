@@ -1,8 +1,8 @@
-// Regenerates sqlite/c.jai from vendor/include/sqlite3.h. Maintainers only; consumers never run this:
+// Regenerates sqlite/c/module.jai from vendor/include/sqlite3.h. Maintainers only; consumers never run this:
 //   jaic tools/generate.jai -interp
 // Needs a C compiler and llvm-nm on PATH, and a built sqlite/lib/<host>/ (see tools/build_libs.jai).
 //
-// sqlite3.h uses `long` only in sqlite3_win32_*, which the Unix archive lacks, so they are dropped and one c.jai is
+// sqlite3.h uses `long` only in sqlite3_win32_*, which the Unix archive lacks, so they are dropped and one module is
 // right for every platform.
 #import "Basic";
 #import "String";
@@ -51,5 +51,5 @@ main :: () {
     o.try_to_preserve_comments = false;              // The header's long comments are on sqlite.org, and they lint badly.
     o.visitor = visitor;
     o.footer = FOOTER;
-    if !generate_bindings(o, "sqlite/c.jai") exit(1);
+    if !generate_bindings(o, "sqlite/c/module.jai") exit(1);
 }

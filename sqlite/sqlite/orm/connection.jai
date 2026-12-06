@@ -1,15 +1,16 @@
-// Connections with an optional statement cache. Every ORM call accepts a plain Db (prepares and finalizes each time) or
-// a Database (reuses statements).
+// Connections with an optional statement cache. Every ORM call accepts a plain Sqlite_Db (prepares and finalizes each time) or
+// an Orm_Database (reuses statements).
 
 #scope_export
 
-// A connection that remembers prepared statements. It is a `Db` for every call in `sqlite`, and it stays valid when
+// A connection that remembers prepared statements. It is a `Sqlite_Db` for every call in `sqlite`, and it stays valid when
 // copied, since the cache is behind a pointer. It belongs to one thread at a time.
-Database :: struct {
-    using #as db: Db;
+Orm_Database :: struct {
+    using #as db: Sqlite_Db;
     cache: *Statement_Cache;
 }
 
+// What a [Orm_Database] remembers. Its counters are there to look at.
 Statement_Cache :: struct {
     entries: [] Cached_Statement;
     used: int;
@@ -20,22 +21,23 @@ Statement_Cache :: struct {
     allocator: Allocator;
 }
 
+// One entry in a [Statement_Cache].
 Cached_Statement :: struct {
     sql: string;
-    stmt: Stmt;
+    stmt: Sqlite_Stmt;
     last_used: s64;
 }
 
 // Opens a connection for ORM use: foreign keys on, a busy timeout, and a statement cache of `cache_capacity` entries
 // (0 for none). `wal` turns on write-ahead logging, for a file on a local disk. Check the error, then
 // `defer close(*db);`, which is safe to call twice.
-open_database :: (path: string, flags: Open_Flags = Open_Flags.READWRITE | .CREATE, cache_capacity := 128, foreign_keys := true, wal := false, busy_milliseconds := 5000) -> Database, Sqlite_Error {
-    d: Database;
-    handle, err := open(path, flags);
-    if err.code return d, err;
+open_database :: (path: string, flags: Sqlite_Open_Flags = Sqlite_Open_Flags.READWRITE | .CREATE, cache_capacity := 128, foreign_keys := true, wal := false, busy_milliseconds := 5000) -> Orm_Database, Sqlite_Error {
+    d: Orm_Database;
+    handle, err := open_sqlite(path, flags);
+    if err.kind return d, err;
     d.db = handle;
     err = configure(d.db, foreign_keys = foreign_keys, wal = wal, busy_milliseconds = busy_milliseconds);
-    if err.code {
+    if err.kind {
         close(*d.db);
         return d, err;
     }
@@ -45,25 +47,26 @@ open_database :: (path: string, flags: Open_Flags = Open_Flags.READWRITE | .CREA
         d.cache.entries = NewArray(cache_capacity, Cached_Statement);
     }
     return d, .{};
-}
+} @Opens
 
-// Sets the connection options an ORM program usually wants on a plain Db. `open` leaves SQLite's defaults, in which
+// Sets the connection options an ORM program usually wants on a plain Sqlite_Db. `open` leaves SQLite's defaults, in which
 // foreign keys are not enforced, and neither this module's `create_table` nor anything else changes a pragma behind
 // your back.
-configure :: (db: Db, foreign_keys := true, wal := false, busy_milliseconds := 5000) -> Sqlite_Error {
+configure :: (db: Sqlite_Db, foreign_keys := true, wal := false, busy_milliseconds := 5000) -> Sqlite_Error {
     err := exec(db, ifx foreign_keys then "PRAGMA foreign_keys = ON" else "PRAGMA foreign_keys = OFF");
-    if err.code return err;
+    if err.kind return err;
     err = busy_timeout(db, busy_milliseconds);
-    if err.code return err;
+    if err.kind return err;
     if wal {
         err = exec(db, "PRAGMA journal_mode = WAL");
-        if err.code return err;
+        if err.kind return err;
     }
     return .{};
 }
 
-// Finalizes the cached statements, frees the cache and closes the connection. Safe to call twice.
-close :: (d: *Database) {
+// Finalizes the cached statements, frees the cache, closes the connection and zeroes it. Safe twice, and on a zero or
+// failed value. A copy made earlier must not be used after this.
+close :: (d: *Orm_Database) {
     clear_statement_cache(d.*);
     if d.cache {
         push_allocator(d.cache.allocator);
@@ -72,16 +75,17 @@ close :: (d: *Database) {
         d.cache = null;
     }
     close(*d.db);
+    d.* = .{};
 }
 
 // Finalizes everything in the cache. Handy before a VACUUM or when you know the statements are finished with.
-clear_statement_cache :: (d: Database) {
+clear_statement_cache :: (d: Orm_Database) {
     cache := d.cache;
     if !cache return;
     push_allocator(cache.allocator);
     for * cache.entries {
         if it.sql.data {
-            finalize(*it.stmt);
+            close(*it.stmt);
             free(it.sql.data);
             it.* = .{};
         }
@@ -93,21 +97,21 @@ clear_statement_cache :: (d: Database) {
 
 // What a generated call works with: the connection, and the cache if it has one.
 Orm_Conn :: struct {
-    db: Db;
+    db: Sqlite_Db;
     cache: *Statement_Cache;
 }
 
-orm_conn :: (d: Db) -> Orm_Conn { return .{d, null}; }
-orm_conn :: (d: Database) -> Orm_Conn { return .{d.db, d.cache}; }
-orm_conn :: (d: *Database) -> Orm_Conn { return .{d.db, d.cache}; }
+orm_conn :: (d: Sqlite_Db) -> Orm_Conn { return .{d, null}; }
+orm_conn :: (d: Orm_Database) -> Orm_Conn { return .{d.db, d.cache}; }
+orm_conn :: (d: *Orm_Database) -> Orm_Conn { return .{d.db, d.cache}; }
 
-orm_db :: (d: Db) -> Db { return d; }
-orm_db :: (d: Database) -> Db { return d.db; }
-orm_db :: (d: *Database) -> Db { return d.db; }
+orm_db :: (d: Sqlite_Db) -> Sqlite_Db { return d; }
+orm_db :: (d: Orm_Database) -> Sqlite_Db { return d.db; }
+orm_db :: (d: *Orm_Database) -> Sqlite_Db { return d.db; }
 
 // A statement in use. `from_cache` says it goes back to the cache rather than being finalized.
 Orm_Stmt :: struct {
-    using #as stmt: Stmt;
+    using #as stmt: Sqlite_Stmt;
     from_cache: bool;
 }
 
@@ -149,13 +153,13 @@ orm_prepare :: (conn: Orm_Conn, sql: string) -> Orm_Stmt, Sqlite_Error {
     cache.prepares += 1;
     s, err := prepare(conn.db, sql, persistent = true);
     out.stmt = s;
-    if err.code return out, with_sql(err, sql);   // A failed prepare is not cached.
+    if err.kind return out, with_sql(err, sql);   // A failed prepare is not cached.
 
     slot := free_slot;
     if !slot {
         if !oldest return out, .{};               // All busy: this one stays private.
         slot = oldest;
-        finalize(*slot.stmt);
+        close(*slot.stmt);
         push_allocator(cache.allocator);
         free(slot.sql.data);
         slot.* = .{};
@@ -182,7 +186,7 @@ orm_release :: (s: *Orm_Stmt) {
         clear_bindings(s.stmt);
         s.handle = null;
     } else {
-        finalize(*s.stmt);
+        close(*s.stmt);
     }
 }
 
@@ -190,7 +194,7 @@ orm_release :: (s: *Orm_Stmt) {
 orm_run :: (s: *Orm_Stmt) -> Sqlite_Error {
     while true {
         has_row, err := step(s.stmt);
-        if err.code return with_sql(err, sql_text(s.stmt));
+        if err.kind return with_sql(err, sql_text(s.stmt));
         if !has_row break;
     }
     return .{};

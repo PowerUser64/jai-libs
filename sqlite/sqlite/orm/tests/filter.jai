@@ -1,7 +1,7 @@
 // Stage 3: filters become exact SQL, bind their parameters, and find exactly the rows known to match.
 
 Flagged :: struct { id: s64; @primary_key perm: Perm; }
-Stored_Name :: struct { id: s64; @primary_key state: Status; @as_text maybe: Nullable(Status); @as_text }
+Stored_Name :: struct { id: s64; @primary_key state: Status; @as_text maybe: Orm_Nullable(Status); @as_text }
 
 sql_text_is_exact :: (t: *Test) {
     min := 3;
@@ -31,7 +31,7 @@ locals_bind_and_find_the_known_rows :: (t: *Test) {
     db := people_db(); defer close(*db);
     min := 30;
     rows, err := select(db, Person, #code it.age > min, order_by = #code it.id); defer free_rows(rows);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_ids(rows, 1, 4);
     expect_equal(rows[0].email, "ada@x");
     expect_equal(rows[0].nick.value, "A");
@@ -56,7 +56,7 @@ null_means_is_null :: (t: *Test) {
 
 nullable_parameters_are_compared_with_is_same :: (t: *Test) {
     db := people_db(); defer close(*db);
-    none: Nullable(string);
+    none: Orm_Nullable(string);
     has := some("A");
     a := select(db, Person, #code is_same(it.nick, none), order_by = #code it.id); defer free_rows(a);
     expect_ids(a, 2, 3);
@@ -134,11 +134,11 @@ in_lists_of_every_kind :: (t: *Test) {
     // Empty is false, and not an error.
     none: [] int;
     e, err := select(db, Person, #code in(it.age, none)); defer free_rows(e);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(e.count, 0);
     f := select(db, Person, #code not_in(it.age, none)); defer free_rows(f);
     expect_equal(f.count, 4);
-    org_ids: [2] Id(Org);
+    org_ids: [2] Orm_Id(Org);
     org_ids[0].value = 2;
     org_ids[1].value = 3;
     g := select(db, Person, #code in(it.org, org_ids)); defer free_rows(g);
@@ -147,7 +147,7 @@ in_lists_of_every_kind :: (t: *Test) {
 
 ids_compare_with_ids_and_integers :: (t: *Test) {
     db := people_db(); defer close(*db);
-    org: Id(Org);
+    org: Orm_Id(Org);
     org.value = 2;
     a := select(db, Person, #code it.org == org); defer free_rows(a);
     expect_ids(a, 3);
@@ -173,7 +173,7 @@ a_parameter_with_a_side_effect_runs_once :: (t: *Test) {
 string_literals_are_escaped :: (t: *Test) {
     db := people_db(); defer close(*db);
     rows, err := select(db, Person, #code it.email == "o'neil"); defer free_rows(rows);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_ids(rows, 4);
     with_nul := select(db, Person, #code it.email == "a\0b"); defer free_rows(with_nul);
     expect_equal(with_nul.count, 0);
@@ -183,7 +183,7 @@ values_cannot_inject_sql :: (t: *Test) {
     db := people_db(); defer close(*db);
     evil := "'; drop table people; --";
     a, err := select(db, Person, #code it.email == evil); defer free_rows(a);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(a.count, 0);
     b := select(db, Person, #code like(it.email, evil)); defer free_rows(b);
     expect_equal(b.count, 0);
@@ -248,17 +248,17 @@ boundaries_empty_table_no_rows :: (t: *Test) {
     db := memory_db(); defer close(*db);
     create_tables(db, Type.[Org, Person]);
     rows, err := select(db, Person, #code it.age > 3); defer free_rows(rows);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(rows.count, 0);
     n, err2 := count(db, Person);
     expect_equal(n, 0);
-    expect_equal(err2.code, Sqlite_Code.OK);
+    expect_equal(err2.kind, Sqlite_Error_Kind.NONE);
     has, err3 := exists(db, Person);
     expect(!has);
-    expect_equal(err3.code, Sqlite_Code.OK);
+    expect_equal(err3.kind, Sqlite_Error_Kind.NONE);
     _, found, err4 := find_where(db, Person, #code it.age > 3);
     expect(!found);
-    expect_equal(err4.code, Sqlite_Code.OK);
+    expect_equal(err4.kind, Sqlite_Error_Kind.NONE);
 } @test
 
 count_exists_and_values :: (t: *Test) {
@@ -267,23 +267,23 @@ count_exists_and_values :: (t: *Test) {
     expect_equal(count(db, Person, #code it.age >= 25), 3);
     expect(exists(db, Person, #code it.email == "ada@x"));
     expect(!exists(db, Person, #code it.email == "nobody"));
-    total, err := select_value(db, Nullable(int), Person, #code sum(it.age));
-    expect_equal(err.code, Sqlite_Code.OK);
+    total, err := select_value(db, Orm_Nullable(int), Person, #code sum(it.age));
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(total.value, 36 + 25 + 10 + 70);
     oldest := select_value(db, int, Person, #code max(it.age), #code it.state == .ACTIVE);
     expect_equal(oldest, 70);
-    none := select_value(db, Nullable(int), Person, #code sum(it.age), #code it.age > 1000);
+    none := select_value(db, Orm_Nullable(int), Person, #code sum(it.age), #code it.age > 1000);
     expect(!none.has_value);
     // An aggregate over nothing is NULL, so a plain member says so.
     _, err2 := select_value(db, int, Person, #code sum(it.age), #code it.age > 1000);
-    expect_equal(err2.code, Sqlite_Code.MISMATCH);
+    expect_equal(err2.kind, Sqlite_Error_Kind.MISMATCH);
 } @test
 
 update_where_changes_only_matching_rows :: (t: *Test) {
     db := people_db(); defer close(*db);
     bump := 1;
     n, err := update_where(db, Person, #code it.age = it.age + bump, #code it.state == .ACTIVE);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(n, 3);
     expect_equal(raw_int(db, "select sum(age) from people"), 141 + 3);
     expect_equal(raw_int(db, "select age from people where id = 2"), 25);
@@ -292,7 +292,7 @@ update_where_changes_only_matching_rows :: (t: *Test) {
     expect_equal(raw_int(db, "select age from people where id = 2"), 30);
 
     n, err = update_where(db, Person, #code { it.age = 1; it.nick = null; it.state = .BANNED; it.email = "new"; }, #code it.id == 1);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(n, 1);
     expect_equal(raw_text(db, "select age || coalesce(nick, 'null') || state || email_address from people where id = 1"), "1null5new");
 
@@ -305,7 +305,7 @@ update_where_changes_only_matching_rows :: (t: *Test) {
 
     // A failure comes back as a value, with no rows changed.
     n, err = update_where(db, Person, #code it.email = "same", #code it.id > 0);
-    expect_equal(err.code, Sqlite_Code.CONSTRAINT);
+    expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
     expect_equal(n, 0);
     expect_equal(raw_int(db, "select count(*) from people where email_address = 'same'"), 0);
 } @test
@@ -313,7 +313,7 @@ update_where_changes_only_matching_rows :: (t: *Test) {
 delete_where_and_delete_all :: (t: *Test) {
     db := people_db(); defer close(*db);
     n, err := delete_where(db, Person, #code it.age < 20);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(n, 1);
     expect_equal(raw_int(db, "select count(*) from people where id = 3"), 0);
     expect_equal(raw_int(db, "select count(*) from people"), 3);
@@ -337,7 +337,7 @@ each_reads_one_at_a_time :: (t: *Test) {
         array_add(*seen, u.id);
         expect_equal(it_index, seen.count - 1);
     }
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(seen.count, 3);
     expect_equal(seen[2], 4);
 } @test
@@ -356,7 +356,7 @@ each_can_break_and_start_again :: (t: *Test) {
         break;
     }
     // A statement left mid-step would block this.
-    expect_equal(exec(db, "drop table people").code, Sqlite_Code.OK);
+    expect_equal(exec(db, "drop table people").kind, Sqlite_Error_Kind.NONE);
 } @test
 
 each_reports_failures_in_its_error :: (t: *Test) {
@@ -366,12 +366,12 @@ each_reports_failures_in_its_error :: (t: *Test) {
     close(*db);
     for each(db, Person, error = *err) ran += 1;
     expect_equal(ran, 0);
-    expect_equal(err.code, Sqlite_Code.MISUSE);
+    expect_equal(err.kind, Sqlite_Error_Kind.MISUSE);
 
     db = memory_db(); defer close(*db);
     for each(db, Person, error = *err) ran += 1;
     expect_equal(ran, 0);
-    expect_equal(err.code, Sqlite_Code.ERROR);
+    expect_equal(err.kind, Sqlite_Error_Kind.ERROR);
     expect(contains(err.message, "no such table: people"), err.message);
     expect(contains(err.message, "SELECT"), err.message);
 
@@ -380,25 +380,25 @@ each_reports_failures_in_its_error :: (t: *Test) {
     Loose3 :: struct { id: s64; @primary_key name: string; }
     for each(db, Loose3, order_by = #code it.id, error = *err) ran += 1;
     expect_equal(ran, 1);
-    expect_equal(err.message, "Loose3.name: the value is NULL, but the member is not Nullable");
+    expect_equal(err.message, "Loose3.name: the value is NULL, but the member is not Orm_Nullable");
 } @test
 
 each_returning_from_a_body_cleans_up :: (t: *Test) {
     db := people_db(); defer close(*db);
-    first_email :: (db: Db) -> string {
+    first_email :: (db: Sqlite_Db) -> string {
         err: Sqlite_Error;
         for each(db, Person, order_by = #code it.id, error = *err) return copy_string(it.email,, temp);
         return "";
     }
     expect_equal(first_email(db), "ada@x");
-    expect_equal(exec(db, "drop table people").code, Sqlite_Code.OK);
+    expect_equal(exec(db, "drop table people").kind, Sqlite_Error_Kind.NONE);
 } @test
 
 find_where_takes_the_first :: (t: *Test) {
     db := people_db(); defer close(*db);
     row, found, err := find_where(db, Person, #code it.age > 20, order_by = #code desc(it.age)); defer free_row(*row);
     expect(found);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(row.id, 4);
     expect_equal(row.email, "o'neil");
 } @test

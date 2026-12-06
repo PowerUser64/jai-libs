@@ -3,6 +3,7 @@
 
 #scope_export
 
+// What a [Plan_Step] does.
 Plan_Step_Kind :: enum u8 {
     CREATE_TABLE;
     CREATE_INDEX;
@@ -22,6 +23,7 @@ Plan_Allow :: enum_flags u8 {
     REBUILD;
 }
 
+// One change in a [Schema_Plan]. Its strings belong to the plan.
 Plan_Step :: struct {
     kind: Plan_Step_Kind;
     table: string;
@@ -31,8 +33,10 @@ Plan_Step :: struct {
     loses_data: bool;
 }
 
+// What [plan_schema] returns. Release it with [free_plan].
 Schema_Plan :: struct {
     steps: [] Plan_Step;
+    allocator: Allocator;
 }
 
 // Compares models with the database and returns what would bring it into line, changing nothing. An empty plan means
@@ -40,23 +44,59 @@ Schema_Plan :: struct {
 // constraints, indexes, STRICT, WITHOUT ROWID) rather than SQL text, against the same models loaded into a private
 // in-memory database. Tables and indexes it doesn't know are left alone, and CHECK constraints aren't compared.
 //
-//     plan, err := plan_schema(db, SCHEMA);
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     plan, err := plan_schema(db, Type.[User]);
 //     defer free_plan(*plan);
-//     for plan.steps print("% %\n", it.kind, it.sql);
+//     assert(err.kind == .NONE && plan.steps[0].kind == .CREATE_TABLE);
+// }
+// ```
 plan_schema :: (db: $D, $schema: [] Type, $call := #caller_code) -> Schema_Plan, Sqlite_Error
 #modify { return orm_db_modify(D); } {
     MODELS :: #run schema_models(schema, call);
     plan, err := plan_models(orm_db(db), MODELS);
     return plan, err;
-}
+} @UseResult
 
 // Applies a plan, or nothing: if any step isn't allowed or is BLOCKED, it says which and changes nothing. There is no
 // default for `allow`, so the risk is written at the call. Everything runs in one transaction. A REBUILD turns foreign
 // keys off around that transaction, which is the only way to keep child rows from being cascaded away, checks them
 // before committing, and restores them afterwards. It refuses to run inside an open transaction.
 //
-//     err = apply_plan(db, plan, allow = .ADDITIVE);
-//     err = apply_plan(db, plan, allow = .ADDITIVE | .RENAME | .DROP_COLUMN | .REBUILD);
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     plan, err := plan_schema(db, Type.[User]);
+//     defer free_plan(*plan);
+//     assert(apply_plan(db, plan, allow = .ADDITIVE).kind == .NONE);
+//     assert(check_schema(db, Type.[User]).kind == .NONE);
+// }
+// ```
+//
+// A plan with more in it names what it may do: `allow = .ADDITIVE | .RENAME | .DROP_COLUMN | .REBUILD`.
 apply_plan :: (db: $D, plan: Schema_Plan, allow: Plan_Allow) -> Sqlite_Error
 #modify { return orm_db_modify(D); } {
     return apply_steps(orm_db(db), plan, allow);
@@ -76,9 +116,12 @@ plan_as_sql :: (plan: Schema_Plan) -> string {
         if it.sql print_to_builder(*b, "%;\n", it.sql);
     }
     return builder_to_string(*b,, temp);
-}
+} @UseResult
 
+// Frees a [Schema_Plan] under the allocator it was made with, and zeroes it. Safe twice, and on a zero or failed value.
 free_plan :: (plan: *Schema_Plan) {
+    if !plan.allocator.proc return;
+    push_allocator(plan.allocator);
     for plan.steps {
         free(it.table);
         free(it.column);
@@ -86,7 +129,7 @@ free_plan :: (plan: *Schema_Plan) {
         free(it.note);
     }
     array_free(plan.steps);
-    plan.steps = .[];
+    plan.* = .{};
 }
 
 // An error unless the database matches the models. Cheap enough for startup, a handful of PRAGMA queries per table. It
@@ -95,7 +138,7 @@ check_schema :: (db: $D, $schema: [] Type, $call := #caller_code) -> Sqlite_Erro
 #modify { return orm_db_modify(D); } {
     MODELS :: #run schema_models(schema, call);
     plan, err := plan_models(orm_db(db), MODELS,, temp);
-    if err.code return err;
+    if err.kind return err;
     if !plan.steps.count return .{};
     first := plan.steps[0];
     what := ifx first.column then tprint("%.%", first.table, first.column) else first.table;
@@ -141,14 +184,14 @@ Live_Column :: struct {
     name: string;
     type: string;
     notnull: int;
-    dflt_value: Nullable(string);
+    dflt_value: Orm_Nullable(string);
     pk: int;
 }
 
 Live_Key :: struct {
     from_: string;
     table_: string;
-    to_: Nullable(string);
+    to_: Orm_Nullable(string);
     on_update: string;
     on_delete: string;
 }
@@ -158,7 +201,7 @@ Live_Index :: struct {
     is_unique: int;
     origin: string;
     columns: string;
-    sql: Nullable(string);
+    sql: Orm_Nullable(string);
 }
 
 COLUMNS_SQL :: "SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info(?) ORDER BY cid";
@@ -178,19 +221,19 @@ Live_Table :: struct {
     without_rowid: int;
 }
 
-read_live_table :: (db: Db, table: string) -> Live_Table, Sqlite_Error {
+read_live_table :: (db: Sqlite_Db, table: string) -> Live_Table, Sqlite_Error {
     out: Live_Table;
     err: Sqlite_Error;
     out.columns, err = fetch(db, Live_Column, COLUMNS_SQL, table);
-    if err.code return out, err;
+    if err.kind return out, err;
     out.keys, err = fetch(db, Live_Key, KEYS_SQL, table);
-    if err.code return out, err;
+    if err.kind return out, err;
     out.indexes, err = fetch(db, Live_Index, INDEXES_SQL, table);
-    if err.code return out, err;
+    if err.kind return out, err;
     Options :: struct { strict: int; wr: int; }
     options: [] Options;
     options, err = fetch(db, Options, "SELECT strict, wr FROM pragma_table_list(?)", table);
-    if err.code return out, err;
+    if err.kind return out, err;
     if options.count {
         out.strict = options[0].strict;
         out.without_rowid = options[0].wr;
@@ -220,7 +263,7 @@ equal_ignoring_case :: (a: string, b: string) -> bool {
     return true;
 }
 
-same_default :: (a: Nullable(string), b: Nullable(string)) -> bool {
+same_default :: (a: Orm_Nullable(string), b: Orm_Nullable(string)) -> bool {
     if a.has_value != b.has_value return false;
     return !a.has_value || a.value == b.value;
 }
@@ -252,18 +295,18 @@ has_key_on :: (keys: [] Live_Key, column: string) -> bool {
     return false;
 }
 
-plan_models :: (db: Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_Error {
+plan_models :: (db: Sqlite_Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_Error {
     plan: Schema_Plan;
     steps: [..] Plan_Step;
 
     // The models, in a database of their own: SQLite tells us what they mean, in the same words it uses for the real one.
-    shadow, err := open(":memory:");
-    if err.code return plan, err;
+    shadow, err := open_sqlite(":memory:");
+    if err.kind return plan, err;
     defer close(*shadow);
     for models {
         err = exec(shadow, it.create_sql);
-        if !err.code err = exec(shadow, it.index_sql);
-        if err.code {
+        if !err.kind err = exec(shadow, it.index_sql);
+        if err.kind {
             out := err;
             out.message = tprint("table %: %", it.table, err.message);
             return plan, out;
@@ -273,7 +316,7 @@ plan_models :: (db: Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_Error {
     for model: models {
         exists: int;
         exists, err = query_value(db, int, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", model.table);
-        if err.code {
+        if err.kind {
             free_steps(*steps);
             return plan, err;
         }
@@ -284,30 +327,32 @@ plan_models :: (db: Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_Error {
             continue;
         }
         err = plan_table(*steps, db, shadow, model);
-        if err.code {
+        if err.kind {
             free_steps(*steps);
             return plan, err;
         }
     }
     plan.steps = steps;
+    plan.allocator = context.allocator;
     return plan, .{};
 }
 
 free_steps :: (steps: *[..] Plan_Step) {
     p: Schema_Plan;
     p.steps = steps.*;
+    p.allocator = context.allocator;
     free_plan(*p);
     steps.count = 0;
     steps.data = null;
     steps.allocated = 0;
 }
 
-plan_table :: (steps: *[..] Plan_Step, db: Db, shadow: Db, model: Schema_Model) -> Sqlite_Error {
+plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: Schema_Model) -> Sqlite_Error {
     table := model.table;
     live, err := read_live_table(db, table,, temp);
-    if err.code return err;
+    if err.kind return err;
     want:, err = read_live_table(shadow, table,, temp);
-    if err.code return err;
+    if err.kind return err;
 
     rebuild_reasons: [..] string;
     rebuild_reasons.allocator = temp;
@@ -378,11 +423,11 @@ plan_table :: (steps: *[..] Plan_Step, db: Db, shadow: Db, model: Schema_Model) 
     if live.strict != want.strict array_add(*rebuild_reasons, ifx want.strict then "it becomes STRICT" else "it stops being STRICT");
     if live.without_rowid != want.without_rowid array_add(*rebuild_reasons, "WITHOUT ROWID changes");
 
-    // Columns to add.
+    // Orm_Columns to add.
     for additions {
         needs_value := it.notnull != 0 && !it.dflt_value.has_value && it.pk == 0;
         if needs_value {
-            add_step(steps, .BLOCKED, table, it.name, "", tprint("% is NOT NULL with no @default, so existing rows would have no value. Give it a default or make it Nullable", it.name));
+            add_step(steps, .BLOCKED, table, it.name, "", tprint("% is NOT NULL with no @default, so existing rows would have no value. Give it a default or make it Orm_Nullable", it.name));
             blocked = true;
             continue;
         }
@@ -498,7 +543,7 @@ column_definition_from :: (create_sql: string, column: string) -> string {
 }
 
 // SQLite's twelve steps, minus the parts around the transaction, which [apply_steps] and [migrate] do.
-rebuild_script :: (db: Db, model: Schema_Model, live: Live_Table, want: Live_Table, renames: [] Column_Rename) -> string {
+rebuild_script :: (db: Sqlite_Db, model: Schema_Model, live: Live_Table, want: Live_Table, renames: [] Column_Rename) -> string {
     table := sql_name(model.table);
     fresh := sql_name(tprint("orm_new_%", model.table));
 
@@ -557,8 +602,8 @@ rebuild_script :: (db: Db, model: Schema_Model, live: Live_Table, want: Live_Tab
             print_to_builder(*b, "%;\n", index.sql.value);
         }
     }
-    triggers, err := query_all(db, Stored_Sql, "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = ? AND sql IS NOT NULL", model.table);
-    if !err.code for triggers print_to_builder(*b, "%;\n", it.sql);
+    triggers, err := query_all(db, Stored_Sql, "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = ? AND sql IS NOT NULL", model.table,, temp);
+    if !err.kind for triggers print_to_builder(*b, "%;\n", it.sql);
     append(*b, "PRAGMA legacy_alter_table = OFF");
     return builder_to_string(*b,, temp);
 }
@@ -583,7 +628,7 @@ allowed_by :: (step: Plan_Step, allow: Plan_Allow) -> bool {
     return false;
 }
 
-apply_steps :: (db: Db, plan: Schema_Plan, allow: Plan_Allow) -> Sqlite_Error {
+apply_steps :: (db: Sqlite_Db, plan: Schema_Plan, allow: Plan_Allow) -> Sqlite_Error {
     has_rebuild := false;
     for plan.steps {
         if it.kind == .BLOCKED return orm_error(.CONSTRAINT, tprint("apply_plan: blocked on %.%: %. Nothing was changed", it.table, it.column, it.note));
@@ -598,21 +643,21 @@ apply_steps :: (db: Db, plan: Schema_Plan, allow: Plan_Allow) -> Sqlite_Error {
     restore_foreign_keys := false;
     if has_rebuild {
         was_on, err := query_value(db, int, "PRAGMA foreign_keys");
-        if err.code return err;
+        if err.kind return err;
         restore_foreign_keys = was_on != 0;
         err = exec(db, "PRAGMA foreign_keys = OFF");
-        if err.code return err;
+        if err.kind return err;
     }
     defer if restore_foreign_keys exec(db, "PRAGMA foreign_keys = ON");
     defer if has_rebuild exec(db, "PRAGMA legacy_alter_table = OFF");
 
     err := exec(db, "BEGIN IMMEDIATE");
-    if err.code return err;
+    if err.kind return err;
     defer if in_transaction(db) exec(db, "ROLLBACK");
 
     for plan.steps {
         err = exec(db, it.sql);
-        if err.code {
+        if err.kind {
             out := err;
             out.message = tprint("apply_plan: % on %: %. Nothing was changed", it.kind, it.table, err.message);
             return out;
@@ -620,7 +665,7 @@ apply_steps :: (db: Db, plan: Schema_Plan, allow: Plan_Allow) -> Sqlite_Error {
     }
     if has_rebuild {
         err = check_foreign_keys(db);
-        if err.code return err;
+        if err.kind return err;
     }
     return exec(db, "COMMIT");
 }

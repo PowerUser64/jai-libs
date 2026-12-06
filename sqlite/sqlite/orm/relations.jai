@@ -1,4 +1,4 @@
-// Relationships are explicit batch loads. Nothing loads by itself: an `Id(T)` holds a number, and reading a member never
+// Relationships are explicit batch loads. Nothing loads by itself: an `Orm_Id(T)` holds a number, and reading a member never
 // runs SQL. Each of these runs one statement however many rows it is given, by binding the ids as one JSON array, which
 // also keeps it well clear of SQLite's limit on bound variables.
 
@@ -8,22 +8,53 @@
 Loaded_Many :: struct(T: Type) {
     rows: [] T;
     groups: [] [] T;    // groups[i] holds the children of parents[i]. A parent with none has an empty slice.
+    allocator: Allocator;
 }
 
 // The parents of many children.
 Loaded_One :: struct(T: Type) {
     rows: [] T;         // Each parent once.
     of: [] *T;          // of[i] is the parent of children[i], or null if its key is NULL or points at nothing.
+    allocator: Allocator;
 }
 
-// Loads the children of each parent. The foreign key is the `Id(P)` member of `Child`, found by type when there is only
+// Loads the children of each parent. The foreign key is the `Orm_Id(P)` member of `Child`, found by type when there is only
 // one; say which with `#code it.author` when there are more. `where` and `order_by` narrow and order within each
 // parent. Parents that appear twice get the same slice. Free it all with [free_loaded].
 //
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// Org :: struct @table(orgs) { id: s64; @primary_key name: string; }
+// Post :: struct @table(posts) {
+//     id:     s64;      @primary_key
+//     title:  string;
+//     author: Orm_Id(User);
+// }
+// SCHEMA :: Type.[Org, User, Post];
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_tables(db, SCHEMA);
+//     ada := insert_id(db, User.{email = "ada@x", age = 36});
+//     insert_id(db, Post.{title = "first", author = ada});
+//
 //     users, err := select(db, User, #code it.age > 30);
+//     defer free_rows(users);
 //     posts, err2 := load_many(db, users, Post);
 //     defer free_loaded(*posts);
-//     for u, i: users  for posts.groups[i]  print("% wrote %\n", u.email, it.title);
+//     assert(err2.kind == .NONE && posts.groups[0][0].title == "first");
+// }
+// ```
 load_many :: (db: $D, parents: [] $P, $Child: Type, $foreign_key: Code = NO_CODE, $where: Code = ALL_ROWS, $order_by: Code = NO_ORDER, $call := #caller_code) -> Loaded_Many(Child), Sqlite_Error
 #modify {
     ok, message := orm_model_modify(Child, D);
@@ -36,14 +67,44 @@ load_many :: (db: $D, parents: [] $P, $Child: Type, $foreign_key: Code = NO_CODE
     #insert #run load_many_code(P, Child, foreign_key, where, order_by, call);
     loaded, last := finish_load_many(*s, parents, Child, err, FOREIGN_KEY_PATH);
     return loaded, last;
-}
+} @UseResult
 
 // Loads the parent of each child, with each parent read once however many children point at it. The foreign key is the
-// `Id(Parent)` member of the child, found by type when there is only one. A NULL key gives a null in `of`.
+// `Orm_Id(Parent)` member of the child, found by type when there is only one. A NULL key gives a null in `of`.
 //
-//     authors, err := load_one(db, posts, User);
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// Org :: struct @table(orgs) { id: s64; @primary_key name: string; }
+// Post :: struct @table(posts) {
+//     id:     s64;      @primary_key
+//     title:  string;
+//     author: Orm_Id(User);
+// }
+// SCHEMA :: Type.[Org, User, Post];
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_tables(db, SCHEMA);
+//     ada := insert_id(db, User.{email = "ada@x", age = 36});
+//     insert_id(db, Post.{title = "first", author = ada});
+//
+//     posts, err := select(db, Post);
+//     defer free_rows(posts);
+//     authors, err2 := load_one(db, posts, User);
 //     defer free_loaded(*authors);
-//     for posts  if authors.of[it_index]  print("% by %\n", it.title, authors.of[it_index].email);
+//     assert(err2.kind == .NONE && authors.of[0].email == "ada@x");
+// }
+// ```
 load_one :: (db: $D, children: [] $C, $Parent: Type, $foreign_key: Code = NO_CODE, $call := #caller_code) -> Loaded_One(Parent), Sqlite_Error
 #modify {
     ok, message := orm_model_modify(Parent, D);
@@ -55,15 +116,23 @@ load_one :: (db: $D, children: [] $C, $Parent: Type, $foreign_key: Code = NO_COD
     #insert #run load_one_code(C, Parent, foreign_key, call);
     loaded, last := finish_load_one(*s, children, Parent, err, FOREIGN_KEY_PATH);
     return loaded, last;
-}
+} @UseResult
 
+// Frees what [load_many] returned under the allocator it was made with, and zeroes it. Safe twice, and on a zero or
+// failed value.
 free_loaded :: (loaded: *Loaded_Many($T)) {
+    if !loaded.allocator.proc return;
+    push_allocator(loaded.allocator);
     free_rows(loaded.rows);
     array_free(loaded.groups);
     loaded.* = .{};
 }
 
+// Frees what [load_one] returned under the allocator it was made with, and zeroes it. Safe twice, and on a zero or failed
+// value.
 free_loaded :: (loaded: *Loaded_One($T)) {
+    if !loaded.allocator.proc return;
+    push_allocator(loaded.allocator);
     free_rows(loaded.rows);
     array_free(loaded.of);
     loaded.* = .{};
@@ -72,7 +141,27 @@ free_loaded :: (loaded: *Loaded_One($T)) {
 // How many statements `code` runs on this connection, so a test can prove there are no hidden queries. Statements run
 // by triggers aren't counted.
 //
-//     n := count_statements(db, #code { posts = load_many(db, users, Post); });
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_table(db, User);
+//     users: [] User;
+//     n := count_statements(db, #code { users = select(db, User); });
+//     defer free_rows(users);
+//     assert(n == 1);
+// }
+// ```
 count_statements :: (db: $D, code: Code) -> int
 #modify { return orm_db_modify(D); }
 #expand {
@@ -101,7 +190,7 @@ foreign_key_of :: (w: *Filter_Walk, Child: Type, Parent: Type, foreign_key: Code
         operand := walk_column(w, root);
         if w.problem return null;
         if !operand.column || operand.column.target != cast(*Type_Info_Struct) Parent {
-            fail(w, root, tprint("`%` is not an Id(%)", display_text(root), Parent));
+            fail(w, root, tprint("`%` is not an Orm_Id(%)", display_text(root), Parent));
             return null;
         }
         return operand.column;
@@ -110,12 +199,12 @@ foreign_key_of :: (w: *Filter_Walk, Child: Type, Parent: Type, foreign_key: Code
     for * w.columns {
         if it.target != cast(*Type_Info_Struct) Parent continue;
         if found {
-            fail(w, null, tprint("% has more than one Id(%): % and %. Say which with #code it.%", Child, Parent, found.member, it.member, found.member));
+            fail(w, null, tprint("% has more than one Orm_Id(%): % and %. Say which with #code it.%", Child, Parent, found.member, it.member, found.member));
             return null;
         }
         found = it;
     }
-    if !found fail(w, null, tprint("% has no member of type Id(%)", Child, Parent));
+    if !found fail(w, null, tprint("% has no member of type Orm_Id(%)", Child, Parent));
     return found;
 }
 
@@ -144,7 +233,7 @@ load_many_code :: (P: Type, Child: Type, foreign_key: Code, where: Code, order_b
     out: String_Builder;
     print_to_builder(*out, "FOREIGN_KEY_PATH :: %;\n", quoted(fk_path(column)));
     append(*out, statement_code(*w, builder_to_string(*b), first_parameter = 2));
-    print_to_builder(*out, "if !err.code err = bind_parent_ids(s, parents, %);\n", quoted(key.member));
+    print_to_builder(*out, "if !err.kind err = bind_parent_ids(s, parents, %);\n", quoted(key.member));
     return builder_to_string(*out);
 }
 
@@ -163,12 +252,12 @@ load_one_code :: (C: Type, Parent: Type, foreign_key: Code, call: Code) -> strin
     print_to_builder(*out, "IS_NULLABLE :: %;\n", column.nullable);
     print_to_builder(*out, "SQL :: %;\n", quoted(sql));
     append(*out, "s, err := orm_prepare(conn, SQL);\n");
-    print_to_builder(*out, "if !err.code err = bind_child_ids(s, children, %, %);\n", quoted(column.member), column.nullable);
+    print_to_builder(*out, "if !err.kind err = bind_child_ids(s, children, %, %);\n", quoted(column.member), column.nullable);
     return builder_to_string(*out);
 }
 
 // The ids as one JSON array, on parameter 1.
-bind_parent_ids :: (s: Stmt, parents: [] $P, $key: string) -> Sqlite_Error {
+bind_parent_ids :: (s: Sqlite_Stmt, parents: [] $P, $key: string) -> Sqlite_Error {
     b: String_Builder;
     b.allocator = temp;
     append(*b, "[");
@@ -180,7 +269,7 @@ bind_parent_ids :: (s: Stmt, parents: [] $P, $key: string) -> Sqlite_Error {
     return bind(s, 1, builder_to_string(*b,, temp));
 }
 
-bind_child_ids :: (s: Stmt, children: [] $C, $member: string, $nullable: bool) -> Sqlite_Error {
+bind_child_ids :: (s: Sqlite_Stmt, children: [] $C, $member: string, $nullable: bool) -> Sqlite_Error {
     b: String_Builder;
     b.allocator = temp;
     append(*b, "[");
@@ -220,14 +309,15 @@ new_slots :: (entries: int) -> [] Id_Slot {
 finish_load_many :: (s: *Orm_Stmt, parents: [] $P, $Child: Type, first_error: Sqlite_Error, $path: string) -> Loaded_Many(Child), Sqlite_Error {
     defer orm_release(s);
     out: Loaded_Many(Child);
-    if first_error.code return out, first_error;
+    out.allocator = context.allocator;
+    if first_error.kind return out, first_error;
     out.groups = NewArray(parents.count, [] Child);
     if !parents.count return out, .{};
 
     rows: [..] Child;
     while true {
         has_row, err := step(s.stmt);
-        if err.code {
+        if err.kind {
             out.rows = rows;
             free_loaded(*out);
             return out, with_sql(err, sql_text(s.stmt));
@@ -235,7 +325,7 @@ finish_load_many :: (s: *Orm_Stmt, parents: [] $P, $Child: Type, first_error: Sq
         if !has_row break;
         item: Child;
         err = read_model(s.stmt, *item);
-        if err.code {
+        if err.kind {
             out.rows = rows;
             free_loaded(*out);
             return out, err;
@@ -277,14 +367,15 @@ parent_key_path :: (P: Type) -> string {
 finish_load_one :: (s: *Orm_Stmt, children: [] $C, $Parent: Type, first_error: Sqlite_Error, $path: string) -> Loaded_One(Parent), Sqlite_Error {
     defer orm_release(s);
     out: Loaded_One(Parent);
-    if first_error.code return out, first_error;
+    out.allocator = context.allocator;
+    if first_error.kind return out, first_error;
     out.of = NewArray(children.count, *Parent);
     if !children.count return out, .{};
 
     rows: [..] Parent;
     while true {
         has_row, err := step(s.stmt);
-        if err.code {
+        if err.kind {
             out.rows = rows;
             free_loaded(*out);
             return out, with_sql(err, sql_text(s.stmt));
@@ -292,7 +383,7 @@ finish_load_one :: (s: *Orm_Stmt, children: [] $C, $Parent: Type, first_error: S
         if !has_row break;
         item: Parent;
         err = read_model(s.stmt, *item);
-        if err.code {
+        if err.kind {
             out.rows = rows;
             free_loaded(*out);
             return out, err;

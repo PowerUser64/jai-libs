@@ -3,36 +3,38 @@
 #scope_export
 
 // A value that may be NULL. The zero value is NULL; build one with [some] and read `.value` after checking `.has_value`.
-Nullable :: struct(T: Type) {
+Orm_Nullable :: struct(T: Type) {
     value: T;
     has_value: bool;
 }
 
-some :: (value: $T) -> Nullable(T) {
-    out: Nullable(T);
+// An [Orm_Nullable] holding this value.
+some :: (value: $T) -> Orm_Nullable(T) {
+    out: Orm_Nullable(T);
     out.value = value;
     out.has_value = true;
     return out;
-}
+} @UseResult
 
-or_else :: (n: Nullable($T), fallback: T) -> T {
+// The value inside, or `fallback` if it holds none.
+or_else :: (n: Orm_Nullable($T), fallback: T) -> T {
     return ifx n.has_value then n.value else fallback;
-}
+} @UseResult
 
 // A typed foreign key: the id of a row of `Target`. It holds a number and nothing else. Reading it never runs SQL.
 // Self and mutual references are fine. Get one from a row with [id_of], or write `.{42}`.
-Id :: struct(Target: Type) {
+Orm_Id :: struct(Target: Type) {
     value: s64;
 }
 
-operator == :: (a: Id($T), b: Id(T)) -> bool { return a.value == b.value; }
+operator == :: (a: Orm_Id($T), b: Orm_Id(T)) -> bool { return a.value == b.value; }
 
-// The `Id` of a stored row.
-id_of :: (row: $T) -> Id(T) #modify { return orm_id_modify(T); } {
-    out: Id(T);
+// The `Orm_Id` of a stored row.
+id_of :: (row: $T) -> Orm_Id(T) #modify { return orm_id_modify(T); } {
+    out: Orm_Id(T);
     out.value = #insert #run tprint("row.%;", single_key_member(T));
     return out;
-}
+} @UseResult
 
 // One stored column of a model, as the ORM sees it.
 Model_Column :: struct {
@@ -40,7 +42,7 @@ Model_Column :: struct {
     member: string;          // Path from the struct: "stamps.created".
     short: string;           // What a filter may also write: "created", for a member reached through `using`.
     type: *Type_Info;        // As declared.
-    value_type: *Type_Info;  // With Nullable removed.
+    value_type: *Type_Info;  // With Orm_Nullable removed.
     sql_type: string;        // INTEGER, REAL, TEXT or BLOB.
     class: Value_Class;
     nullable: bool;
@@ -49,7 +51,7 @@ Model_Column :: struct {
     unique: bool;
     default_sql: string;     // From @default, or empty.
     db_default: string;      // From @db_default, or empty.
-    target: *Type_Info_Struct;    // For Id(T).
+    target: *Type_Info_Struct;    // For Orm_Id(T).
     reference_table: string;
     reference_column: string;
     on_delete: string;       // SQL words, such as "CASCADE".
@@ -70,7 +72,7 @@ model_columns :: (T: Type) -> [] Model_Column {
     out: [..] Model_Column;
     add_columns(*out, cast(*Type_Info_Struct) T, "", "", 0, false);
     return out;
-}
+} @UseResult
 
 // The name of a model's table: @table, or the struct's name.
 table_name :: (T: Type) -> string {
@@ -81,11 +83,24 @@ table_name :: (T: Type) -> string {
     info := cast(*Type_Info_Struct) T;
     name, found := note_value(info.notes, "table");
     return ifx found then name else info.name;
-}
+} @UseResult
 
 // Reports a broken model at this line. Every ORM call checks anyway, so this is only for finding out sooner:
 //
-//     #run check_model(User);
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// #run check_model(User);
+// main :: () { }
+// ```
 check_model :: (T: Type, loc := #caller_location) {
     problem := model_problem(T);
     if problem compiler_report(problem, loc);
@@ -99,7 +114,7 @@ model_problem :: (T: Type) -> string {
     partial := is_partial(T);
     if partial {
         parent, fields := partial_parent(T);
-        if is_partial(parent) return "A Partial of a Partial isn't supported. Name the fields on the model";
+        if is_partial(parent) return "A Orm_Partial of an Orm_Partial isn't supported. Name the fields on the model";
         problem := partial_problem(parent, fields);
         if problem return problem;
         parent_problem := model_problem(parent);
@@ -151,7 +166,7 @@ model_problem :: (T: Type) -> string {
             }
         }
         if (note_present(it.notes, "on_delete") || note_present(it.notes, "on_update")) && !it.reference_table {
-            return tprint("%.%: @on_delete and @on_update need a foreign key: use Id(T) or @references", info.name, it.member);
+            return tprint("%.%: @on_delete and @on_update need a foreign key: use Orm_Id(T) or @references", info.name, it.member);
         }
         reference, has_reference := note_value(it.notes, "references");
         if has_reference {
@@ -160,8 +175,8 @@ model_problem :: (T: Type) -> string {
         }
         if it.target {
             key := single_key(it.target);
-            if !key.name return tprint("%.%: Id(%) needs % to have a one-column key", info.name, it.member, it.target.name, it.target.name);
-            if key.class != .INT && key.class != .ID return tprint("%.%: Id(%) needs an integer key, but %.% is %", info.name, it.member, it.target.name, it.target.name, key.member, key.sql_type);
+            if !key.name return tprint("%.%: Orm_Id(%) needs % to have a one-column key", info.name, it.member, it.target.name, it.target.name);
+            if key.class != .INT && key.class != .ID return tprint("%.%: Orm_Id(%) needs an integer key, but %.% is %", info.name, it.member, it.target.name, it.target.name, key.member, key.sql_type);
         }
         mismatch := default_mismatch(info, it);
         if mismatch return mismatch;
@@ -190,7 +205,7 @@ model_problem :: (T: Type) -> string {
         for split(note_argument(note), ",") if !column_for_member(columns, it) return tprint("%: @%: no stored member named %", info.name, note, it);
     }
     return "";
-}
+} @UseResult
 
 // CREATE TABLE IF NOT EXISTS for a model, in `context.allocator`. Usable in #run: `SQL :: #run create_table_sql(User);`.
 create_table_sql :: (T: Type, if_not_exists := true, name := "") -> string {
@@ -245,7 +260,7 @@ create_table_sql :: (T: Type, if_not_exists := true, name := "") -> string {
         append(*b, " WITHOUT ROWID");
     }
     return builder_to_string(*b,, context.allocator);
-}
+} @UseResult
 
 // CREATE INDEX IF NOT EXISTS for each index a model declares, as statements ending in `;`, or "". In `context.allocator`.
 create_indexes_sql :: (T: Type, table := "") -> string {
@@ -287,7 +302,7 @@ create_indexes_sql :: (T: Type, table := "") -> string {
         append(*b, ");\n");
     }
     return builder_to_string(*b,, context.allocator);
-}
+} @UseResult
 
 // Creates a model's table and indexes, if they aren't there. It does not touch a table that exists with another shape:
 // see [plan_schema] for that.
@@ -302,17 +317,39 @@ create_table :: (db: $D, $T: Type) -> Sqlite_Error
 // Creates every model's table and indexes in one transaction, parents first. Foreign keys that form a cycle are fine,
 // because SQLite only resolves them when they are used.
 //
-//     SCHEMA :: Type.[Org, User, Post];
-//     err := create_tables(db, SCHEMA);
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// Org :: struct @table(orgs) { id: s64; @primary_key name: string; }
+// Post :: struct @table(posts) {
+//     id:     s64;      @primary_key
+//     author: Orm_Id(User);
+// }
+// SCHEMA :: Type.[Org, User, Post];
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     assert(create_tables(db, SCHEMA).kind == .NONE);
+// }
+// ```
 create_tables :: (db: $D, $schema: [] Type, $call := #caller_code) -> Sqlite_Error
 #modify { return orm_db_modify(D); } {
     SQL :: #run schema_sql(schema, call);
     conn := orm_db(db);
     if in_transaction(conn) {
         err := savepoint(conn, "orm_create_tables");
-        if err.code return err;
+        if err.kind return err;
         err = exec(conn, SQL);
-        if err.code {
+        if err.kind {
             rollback_to_savepoint(conn, "orm_create_tables");
             release_savepoint(conn, "orm_create_tables");
             return err;
@@ -320,10 +357,10 @@ create_tables :: (db: $D, $schema: [] Type, $call := #caller_code) -> Sqlite_Err
         return release_savepoint(conn, "orm_create_tables");
     }
     tx, err := begin(conn);
-    if err.code return err;
+    if err.kind return err;
     defer rollback(*tx);
     err = exec(conn, SQL);
-    if err.code return err;
+    if err.kind return err;
     return commit(*tx);
 }
 
@@ -340,7 +377,7 @@ schema_sql :: (schema: [] Type, call: Code = #code,null) -> string {
         print_to_builder(*b, "%;\n%", create_table_sql(it), create_indexes_sql(it));
     }
     return builder_to_string(*b,, context.allocator);
-}
+} @UseResult
 
 #scope_module
 
@@ -366,8 +403,8 @@ orm_model_modify :: (T: Type) -> bool, string {
 }
 
 orm_db_modify :: (D: Type) -> bool, string {
-    if D == Db || D == Database || D == *Database return true, "";
-    return false, tprint("the first argument must be a Db or a Database, not %", D);
+    if D == Sqlite_Db || D == Orm_Database || D == *Orm_Database return true, "";
+    return false, tprint("the first argument must be a Sqlite_Db or an Orm_Database, not %", D);
 }
 
 orm_id_modify :: (T: Type) -> bool, string {
@@ -428,7 +465,7 @@ add_columns :: (out: *[..] Model_Column, info: *Type_Info_Struct, member_prefix:
         c.name = ifx has_name then renamed else sprint("%1%2", column_prefix, m.name);
         c.type = m.type;
         c.value_type = m.type;
-        if is_poly(c.type, type_info(Nullable(int))) {
+        if is_poly(c.type, type_info(Orm_Nullable(int))) {
             c.nullable = true;
             c.value_type = (cast(*Type_Info_Struct) c.type).members[0].type;
         }
@@ -443,7 +480,7 @@ add_columns :: (out: *[..] Model_Column, info: *Type_Info_Struct, member_prefix:
 
         classify(*c);
 
-        if is_poly(c.value_type, type_info(Id(Nullable(int)))) {
+        if is_poly(c.value_type, type_info(Orm_Id(Orm_Nullable(int)))) {
             c.target = id_target(c.value_type);
             c.reference_table = table_name(xx c.target);
             key := single_key_name(c.target);
@@ -477,7 +514,7 @@ classify :: (c: *Model_Column) {
         c.class = .JSON;
         return;
     }
-    if is_poly(t, type_info(Id(Nullable(int)))) {
+    if is_poly(t, type_info(Orm_Id(Orm_Nullable(int)))) {
         c.sql_type = "INTEGER";
         c.class = .ID;
         return;

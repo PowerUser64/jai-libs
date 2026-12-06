@@ -15,16 +15,16 @@ User :: struct @table(users) {
     id:      s64;              @primary_key
     email:   string;           @unique
     age:     int = 18;         @index @default(18)
-    nick:    Nullable(string);
+    nick:    Orm_Nullable(string);
     state:   Status;
-    org:     Id(Org);          @on_delete(cascade)
+    org:     Orm_Id(Org);          @on_delete(cascade)
     created: s64;              @db_default(unixepoch())
     cache:   string;           @ignore
 }
 
 Post :: struct @table(posts) {
     id:     s64;     @primary_key
-    author: Id(User); @index @on_delete(cascade)
+    author: Orm_Id(User); @index @on_delete(cascade)
     title:  string;
 }
 
@@ -32,11 +32,11 @@ SCHEMA :: Type.[Org, User, Post];
 
 main :: () {
     db, err := open_database(":memory:");
-    if err.code { print("%\n", err.message); exit(1); }
+    if err.kind { print("%\n", err.message); exit(1); }
     defer close(*db);
 
     err = create_tables(db, SCHEMA);
-    if err.code { print("%\n", err.message); exit(1); }
+    if err.kind { print("%\n", err.message); exit(1); }
 
     // Rows go in. A key of 0 means "assign one", and the Jai initializer is the default.
     acme := insert_id(db, Org.{name = "Acme"});
@@ -53,7 +53,7 @@ main :: () {
     domain := "%@example.com";
     rows, select_err := select(db, User, #code it.age >= least && like(it.email, domain) && it.state == .ACTIVE, order_by = #code it.email);
     defer free_rows(rows);
-    if select_err.code print("%\n", select_err.message);
+    if select_err.kind print("%\n", select_err.message);
     for rows print("adult: % (%)\n", it.email, ifx it.nick.has_value then it.nick.value else "no nick");
     print("that SQL was: %\n", to_sql(User, #code it.age >= 30 && it.nick != null, #code desc(it.age)));
 
@@ -68,7 +68,7 @@ main :: () {
     // Change rows. The filter isn't optional: delete_all and update_all are what say "every row".
     bump := 1;
     changed := update_where(db, User, #code it.age += bump, #code it.state == .ACTIVE);
-    total := select_value(db, Nullable(int), User, #code sum(it.age));
+    total := select_value(db, Orm_Nullable(int), User, #code sum(it.age));
     print("% birthdays, ages now add up to %\n", changed, total.value);
 
     // Relationships load explicitly, in one statement, and reading a member never runs SQL.
@@ -93,7 +93,7 @@ main :: () {
     Row :: struct { name: string; users: int; }
     report, report_err := fetch(db, Row, "select o.name, count(*) as users from users u join orgs o on o.id = u.org group by o.id");
     defer free_rows(report);
-    if report_err.code print("%\n", report_err.message);
+    if report_err.kind print("%\n", report_err.message);
     print("% has % users\n", report[0].name, report[0].users);
     print("% total, through the plain binding\n", query_value(db, int, "select count(*) from users"));
 

@@ -1,10 +1,10 @@
 // One procedure per Jai type reads and binds its values, shared by every model, so the per-model code is just a list
-// of calls. NULL into a non-Nullable member, or a value of the wrong storage class, is an error value: never a zero.
+// of calls. NULL into a non-Orm_Nullable member, or a value of the wrong storage class, is an error value: never a zero.
 
 #scope_export
 
 // Reads a result column into a value. `label` names it in errors. Strings and blobs borrow from SQLite, like `column`.
-read_value :: (s: Stmt, index: int, out: *$V, label: string) -> Sqlite_Error {
+read_value :: (s: Sqlite_Stmt, index: int, out: *$V, label: string) -> Sqlite_Error {
     SHAPE :: #run shape_of(type_info(V));
     #if SHAPE == .NULLABLE {
         if column_type(s, index) == .NULL {
@@ -63,7 +63,7 @@ read_value :: (s: Stmt, index: int, out: *$V, label: string) -> Sqlite_Error {
             probe: V = ---;
             raw: type_of(V.sql_encode(probe));
             err := read_value(s, index, *raw, label);
-            if err.code return err;
+            if err.kind return err;
             out.* = V.sql_decode(raw);
         } else {
             #run compiler_report(tprint("sqlite/orm: cannot read a column into a %", V));
@@ -72,8 +72,8 @@ read_value :: (s: Stmt, index: int, out: *$V, label: string) -> Sqlite_Error {
     }
 }
 
-// Binds a value to a parameter: anything [read_value] reads, and NULL for an empty Nullable.
-bind_value :: (s: Stmt, index: int, value: $V) -> Sqlite_Error {
+// Binds a value to a parameter: anything [read_value] reads, and NULL for an empty Orm_Nullable.
+bind_value :: (s: Sqlite_Stmt, index: int, value: $V) -> Sqlite_Error {
     SHAPE :: #run shape_of(type_info(V));
     #if SHAPE == .NULLABLE {
         if !value.has_value return bind(s, index, SQL_NULL);
@@ -135,8 +135,8 @@ shape_of :: (t: *Type_Info) -> Value_Shape {
                 return .BYTES;
             }
         case .STRUCT;
-            if is_poly(t, type_info(Nullable(int))) return .NULLABLE;
-            if is_poly(t, type_info(Id(Nullable(int)))) return .ID;
+            if is_poly(t, type_info(Orm_Nullable(int))) return .NULLABLE;
+            if is_poly(t, type_info(Orm_Id(Orm_Nullable(int)))) return .ID;
             info := cast(*Type_Info_Struct) t;
             if find_constant(info, "sql_encode") && find_constant(info, "sql_decode") return .CODEC;
     }
@@ -154,10 +154,10 @@ enum_has_value :: (t: *Type_Info, raw: s64) -> bool {
 }
 
 null_error :: (label: string) -> Sqlite_Error {
-    return orm_error(.MISMATCH, tprint("%: the value is NULL, but the member is not Nullable", label));
+    return orm_error(.MISMATCH, tprint("%: the value is NULL, but the member is not Orm_Nullable", label));
 }
 
-storage_error :: (label: string, stored: Column_Type, wanted: string) -> Sqlite_Error {
+storage_error :: (label: string, stored: Sqlite_Column_Type, wanted: string) -> Sqlite_Error {
     return orm_error(.MISMATCH, tprint("%: the value is %, but the member needs %", label, stored, wanted));
 }
 
@@ -174,8 +174,8 @@ enum_error :: (label: string, raw: s64, V: Type) -> Sqlite_Error {
 }
 
 // An enum stored by name (@as_text).
-read_enum_text :: (s: Stmt, index: int, out: *$V, label: string) -> Sqlite_Error {
-    #if #run is_poly(type_info(V), type_info(Nullable(int))) {
+read_enum_text :: (s: Sqlite_Stmt, index: int, out: *$V, label: string) -> Sqlite_Error {
+    #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
         if column_type(s, index) == .NULL {
             out.has_value = false;
             return .{};
@@ -198,8 +198,8 @@ read_enum_text :: (s: Stmt, index: int, out: *$V, label: string) -> Sqlite_Error
     }
 }
 
-bind_enum_text :: (s: Stmt, index: int, value: $V) -> Sqlite_Error {
-    #if #run is_poly(type_info(V), type_info(Nullable(int))) {
+bind_enum_text :: (s: Sqlite_Stmt, index: int, value: $V) -> Sqlite_Error {
+    #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
         if !value.has_value return bind(s, index, SQL_NULL);
         return bind_enum_text(s, index, value.value);
     } else {
@@ -210,17 +210,17 @@ bind_enum_text :: (s: Stmt, index: int, value: $V) -> Sqlite_Error {
     }
 }
 
-orm_error :: (code: Sqlite_Code, message: string) -> Sqlite_Error {
+orm_error :: (code: Sqlite_Error_Kind, message: string) -> Sqlite_Error {
     e: Sqlite_Error;
-    e.code = code;
-    e.extended = cast(s32) code;
+    e.kind = code;
+    e.code = cast(s32) code;
     e.message = message;
     return e;
 }
 
 // Adds the SQL to a message, for failures to prepare or run a generated statement.
 with_sql :: (err: Sqlite_Error, sql: string) -> Sqlite_Error {
-    if !err.code || err.code == .DONE return err;
+    if !err.kind || err.kind == .DONE return err;
     out := err;
     out.message = tprint("% (in: %)", err.message, sql);
     return out;
@@ -240,8 +240,9 @@ copy_view :: (p: *void) {
     view.* = out;
 }
 
-free_view :: (p: *void) {
-    view := cast(*string) p;
-    if view.count free(view.data);
-    view.* = "";
+// A row for a result that found nothing: all zero, not even its defaults, so that freeing it has nothing to trip on.
+no_row :: ($T: Type) -> T {
+    out: T = ---;
+    memset(*out, 0, size_of(T));
+    return out;
 }

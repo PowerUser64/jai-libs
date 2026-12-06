@@ -2,7 +2,7 @@
 
 Row1 :: struct @table(row1) { id: s64; @primary_key n: int; }
 
-row1_db :: () -> Db {
+row1_db :: () -> Sqlite_Db {
     db := memory_db();
     create_table(db, Row1);
     return db;
@@ -15,7 +15,7 @@ commits_at_the_end_of_the_body :: (t: *Test) {
         expect(in_transaction(db));
         insert_id(db, Row1.{n = 1});
     }
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect(!in_transaction(db));
     expect_equal(raw_int(db, "select count(*) from row1"), 1);
 } @test
@@ -27,7 +27,7 @@ break_rolls_back :: (t: *Test) {
         insert_id(db, Row1.{n = 1});
         break;
     }
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect(!in_transaction(db));
     expect_equal(raw_int(db, "select count(*) from row1"), 0);
 } @test
@@ -49,7 +49,7 @@ continue_ends_the_body_and_commits :: (t: *Test) {
 
 return_rolls_back :: (t: *Test) {
     db := row1_db(); defer close(*db);
-    leave :: (db: Db) -> int {
+    leave :: (db: Sqlite_Db) -> int {
         err: Sqlite_Error;
         for transaction(db, *err) {
             insert_id(db, Row1.{n = 1});
@@ -69,12 +69,12 @@ a_reason_set_in_the_body_survives :: (t: *Test) {
     for transaction(db, *err) {
         insert_id(db, Row1.{n = 1});
         _, e := insert_id(db, Row1.{n = 1});
-        if e.code {
+        if e.kind {
             err = e;
             break;
         }
     }
-    expect_equal(err.code, Sqlite_Code.CONSTRAINT);
+    expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
     expect_equal(raw_int(db, "select count(*) from row1"), 0);
 } @test
 
@@ -88,14 +88,14 @@ nested_inner_break_keeps_the_outer :: (t: *Test) {
             expect_equal(raw_int(db, "select count(*) from row1"), 2);
             break;
         }
-        expect_equal(inner_err.code, Sqlite_Code.OK);
+        expect_equal(inner_err.kind, Sqlite_Error_Kind.NONE);
         expect(in_transaction(db));
         expect_equal(raw_int(db, "select count(*) from row1"), 1);
         for transaction(db, *inner_err) {
             insert_id(db, Row1.{n = 3});
         }
     }
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect(!in_transaction(db));
     expect_equal(raw_text(db, "select group_concat(n) from (select n from row1 order by n)"), "1,3");
 } @test
@@ -113,35 +113,35 @@ an_outer_break_undoes_a_committed_inner :: (t: *Test) {
 immediate_mode_takes_the_lock_now :: (t: *Test) {
     path := test_file(t, "immediate.db");
     defer remove_test_file(path);
-    a := open(path); defer close(*a);
-    b := open(path); defer close(*b);
+    a := open_sqlite(path); defer close(*a);
+    b := open_sqlite(path); defer close(*b);
     create_table(a, Row1);
     err, err2: Sqlite_Error;
     ran := false;
     for transaction(a, *err, mode = .IMMEDIATE) {
         for transaction(b, *err2, mode = .IMMEDIATE) ran = true;
         expect(!ran);
-        expect_equal(err2.code, Sqlite_Code.BUSY);
+        expect_equal(err2.kind, Sqlite_Error_Kind.BUSY);
     }
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
 } @test
 
 busy_at_commit_is_reported_and_rolled_back :: (t: *Test) {
     path := test_file(t, "busy.db");
     defer remove_test_file(path);
-    writer := open(path); defer close(*writer);
-    reader := open(path); defer close(*reader);
+    writer := open_sqlite(path); defer close(*writer);
+    reader := open_sqlite(path); defer close(*reader);
     create_table(writer, Row1);
     insert_id(writer, Row1.{n = 1});
 
     // A reader holding a shared lock stops a rollback-journal commit.
     q := prepare(reader, "select * from row1");
-    defer finalize(*q);
+    defer close(*q);
     step(q);
 
     err: Sqlite_Error;
     for transaction(writer, *err) insert_id(writer, Row1.{n = 2});
-    expect_equal(err.code, Sqlite_Code.BUSY);
+    expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
     expect(!in_transaction(writer));
     reset(q);
     expect_equal(raw_int(writer, "select count(*) from row1"), 1);
@@ -154,5 +154,5 @@ a_failed_begin_skips_the_body :: (t: *Test) {
     ran := false;
     for transaction(db, *err) ran = true;
     expect(!ran);
-    expect_equal(err.code, Sqlite_Code.MISUSE);
+    expect_equal(err.kind, Sqlite_Error_Kind.MISUSE);
 } @test

@@ -192,7 +192,7 @@ walk_column :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
     column := find_column(w, path);
     if column return column_operand(w, column, node);
 
-    // A nullable or Id member can be reached through its own field.
+    // A nullable or Orm_Id member can be reached through its own field.
     for suffix: string.[".value"] {
         if ends_with(path, suffix) {
             inner := find_column(w, slice(path, 0, path.count - suffix.count));
@@ -469,12 +469,12 @@ walk_equality :: (w: *Filter_Walk, b: *Code_Binary_Operator) -> Operand {
         if other.kind == .NULL return fail(w, b, "null compared with null is always the same. Remove it");
         if other.kind == .PARAMETER return fail(w, b, tprint("`%` is not a column, so comparing it with null says nothing about the row", display_text(other.node)));
         if other.column && !other.column.nullable {
-            return fail(w, b, tprint("%.% is not Nullable, so it is never null", w.info.name, other.column.member));
+            return fail(w, b, tprint("%.% is not Orm_Nullable, so it is never null", w.info.name, other.column.member));
         }
         return condition(tprint("(% %)", other.text, ifx equal then "IS NULL" else "IS NOT NULL"), b);
     }
     if !unify(w, *left, *right, b) return .{kind = .BAD};
-    // `x = NULL` matches nothing, so a Nullable parameter would hide a bug here.
+    // `x = NULL` matches nothing, so an Orm_Nullable parameter would hide a bug here.
     if left.kind == .PARAMETER w.parameters[left.parameter].context_text = display_text(b);
     if right.kind == .PARAMETER w.parameters[right.parameter].context_text = display_text(b);
     return condition(tprint("(% % %)", left.text, ifx equal then "=" else "<>", right.text), b);
@@ -561,7 +561,7 @@ class_text :: (class: Value_Class) -> string {
         case .BLOB;    return "a blob";
         case .ENUM;    return "an enum";
         case .FLAGS;   return "enum_flags";
-        case .ID;      return "an Id";
+        case .ID;      return "an Orm_Id";
         case .SPECIAL; return "a custom type";
         case .JSON;    return "JSON";
     }
@@ -597,7 +597,7 @@ comparable :: (a: *Operand, b: *Operand) -> bool {
     }
     numeric :: (o: *Operand) -> bool { return o.class == .INT || o.class == .FLOAT; }
     if numeric(a) && numeric(b) return true;
-    // A column's Id against a plain integer literal or expression, and (flags & x) against 0.
+    // A column's Orm_Id against a plain integer literal or expression, and (flags & x) against 0.
     if (a.class == .ID && b.class == .INT) || (a.class == .INT && b.class == .ID) return true;
     if (a.class == .FLAGS && b.integer_literal) || (b.class == .FLAGS && a.integer_literal) return true;
     return false;
@@ -917,10 +917,10 @@ parameter_problem :: (actual: *Type_Info, column: *Model_Column, expected: Value
         if a.type != .ARRAY return tprint("`%` is a %, and a list here must be an array", text, type_text(a));
         a = (cast(*Type_Info_Array) a).element_type;
     }
-    if is_poly(a, type_info(Nullable(int))) {
+    if is_poly(a, type_info(Orm_Nullable(int))) {
         if !nullable_allowed {
             what := ifx context_text then tprint("In `%`, ", context_text) else "";
-            return tprint("%`%` is a Nullable, and SQL's `= NULL` matches nothing, so an empty one would never find the NULL rows. Use is_same(a, b) for that, or compare with .value", what, text);
+            return tprint("%`%` is an Orm_Nullable, and SQL's `= NULL` matches nothing, so an empty one would never find the NULL rows. Use is_same(a, b) for that, or compare with .value", what, text);
         }
         a = (cast(*Type_Info_Struct) a).members[0].type;
     }
@@ -951,7 +951,7 @@ parameter_problem :: (actual: *Type_Info, column: *Model_Column, expected: Value
                 return "";
             }
             if base.type == .INTEGER return "";
-            if is_poly(a, type_info(Id(Nullable(int)))) return "";
+            if is_poly(a, type_info(Orm_Id(Orm_Nullable(int)))) return "";
             return mismatch(text, a, described);
         case .FLOAT;
             if base.type == .INTEGER return "";
@@ -1121,7 +1121,7 @@ walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
         if w.problem return "";
         if value.kind == .NULL {
             if !target.column.nullable {
-                fail(w, statement, tprint("%.% is not Nullable, so it cannot be set to null", w.info.name, target.column.member));
+                fail(w, statement, tprint("%.% is not Orm_Nullable, so it cannot be set to null", w.info.name, target.column.member));
                 return "";
             }
         } else {
@@ -1183,14 +1183,14 @@ append_parameter :: (b: *String_Builder, p: Filter_Parameter, index: int, w: *Fi
 
 append_bind :: (b: *String_Builder, p: Filter_Parameter, index: int, position: int) {
     if p.binding == {
-        case .VALUE;     print_to_builder(b, "if !err.code err = bind_value(s, %1, P%2);\n", position, index);
-        case .LIST;      print_to_builder(b, "if !err.code err = bind_list(s, %1, P%2);\n", position, index);
-        case .ENUM_TEXT; print_to_builder(b, "if !err.code err = bind_enum_text(s, %1, P%2);\n", position, index);
+        case .VALUE;     print_to_builder(b, "if !err.kind err = bind_value(s, %1, P%2);\n", position, index);
+        case .LIST;      print_to_builder(b, "if !err.kind err = bind_list(s, %1, P%2);\n", position, index);
+        case .ENUM_TEXT; print_to_builder(b, "if !err.kind err = bind_enum_text(s, %1, P%2);\n", position, index);
     }
 }
 
 // An array as JSON, for `IN (SELECT value FROM json_each(?))`: one parameter however long the list is.
-bind_list :: (s: Stmt, index: int, list: $L) -> Sqlite_Error {
+bind_list :: (s: Sqlite_Stmt, index: int, list: $L) -> Sqlite_Error {
     b: String_Builder;
     b.allocator = temp;
     append(*b, "[");

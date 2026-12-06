@@ -4,6 +4,7 @@
 #import "String";
 #import "Extensions/Testing";
 #import "sqlite";
+C :: #import "sqlite/c";
 #import "sqlite/orm";
 
 Status :: enum u8 { ACTIVE; BANNED = 5; }
@@ -19,38 +20,38 @@ Person :: struct @table(people) {
     id:     s64;              @primary_key
     email:  string;           @unique @column(email_address)
     age:    int = 18;         @index @default(18)
-    nick:   Nullable(string);
+    nick:   Orm_Nullable(string);
     state:  Status;
     perm:   Perm;
-    org:    Nullable(Id(Org)); @on_delete(cascade)
+    org:    Orm_Nullable(Orm_Id(Org)); @on_delete(cascade)
     score:  float64;
     cache:  string;           @ignore
 }
 
-memory_db :: () -> Db {
-    db, err := open(":memory:");
-    assert(err.code == .OK);
+memory_db :: () -> Sqlite_Db {
+    db, err := open_sqlite(":memory:");
+    assert(err.kind == .NONE);
     exec(db, "PRAGMA foreign_keys = ON");
     return db;
 }
 
 // The first column of the first row of raw SQL, as text.
-raw_text :: (db: Db, sql: string, args: ..Any) -> string {
-    v, err := query_value(db, string, sql, ..args);
-    assert(err.code == .OK, "% in %", err.message, sql);
+raw_text :: (db: Sqlite_Db, sql: string, args: ..Any) -> string {
+    v, err := query_value(db, string, sql, ..args,, temp);
+    assert(err.kind == .NONE, "% in %", err.message, sql);
     return v;
 }
 
-raw_int :: (db: Db, sql: string, args: ..Any) -> int {
+raw_int :: (db: Sqlite_Db, sql: string, args: ..Any) -> int {
     v, err := query_value(db, int, sql, ..args);
-    assert(err.code == .OK, "% in %", err.message, sql);
+    assert(err.kind == .NONE, "% in %", err.message, sql);
     return v;
 }
 
-people_db :: () -> Db {
+people_db :: () -> Sqlite_Db {
     db := memory_db();
     err := create_tables(db, Type.[Org, Person]);
-    assert(err.code == .OK, "%", err.message);
+    assert(err.kind == .NONE, "%", err.message);
     // Raw, so these tests do not depend on `insert`.
     exec(db, #string SQL
         insert into orgs(id, name) values (1, 'Acme'), (2, 'Globex');

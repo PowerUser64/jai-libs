@@ -5,17 +5,67 @@
 // A real struct holding some of a model's members, with their notes: select only what you need, and `update` only
 // those columns. Its table is the parent's.
 //
-//     Contact :: Partial(User, "id, email");
-//     rows, err := select(db, Contact, #code it.age > 3);
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// Contact :: Orm_Partial(User, "id, email");
+// SCHEMA :: Type.[User];
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_tables(db, SCHEMA);
+//     insert_id(db, User.{email = "a@x", age = 40});
+//     rows, err := select(db, Contact, #code it.id > 0);
+//     defer free_rows(rows);
+//     assert(err.kind == .NONE && rows[0].email == "a@x");
 //     err = update(db, Contact.{id = 1, email = "new"});    // Leaves the other columns alone.
-Partial :: struct(T: Type, fields: string) {
+//     assert(err.kind == .NONE);
+//     assert(query_value(db, int, "select age from users where email = 'new'") == 40);
+// }
+// ```
+Orm_Partial :: struct(T: Type, fields: string) {
     #insert #run partial_body(T, fields);
 }
 
 // Raw SQL with its values written where they go, as real code:
 //
-//     rows, err := query(db, User, "select * from users where age > %min and name like %who");
-//     rows, err = query(db, User, "select * from users where age > %(min + 1)");
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// SCHEMA :: Type.[User];
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_tables(db, SCHEMA);
+//     insert_id(db, User.{email = "a@x", age = 40});
+//     min := 30;
+//     who := "a%";
+//     rows, err := query(db, User, "select * from users where age > %min and email like %who");
+//     defer free_rows(rows);
+//     assert(err.kind == .NONE && rows.count == 1);
+//     more, err2 := query(db, User, "select * from users where age > %(min + 10)");
+//     defer free_rows(more);
+//     assert(err2.kind == .NONE && more.count == 0);
+// }
+// ```
 //
 // Each hole becomes a bound parameter, so a value can't change the SQL. `%%` is a percent sign, so SQL's modulo is
 // written `age %% 2`; inside '...' a `%` is just text. A program can bake a schema to check the SQL while compiling, as
@@ -37,12 +87,12 @@ partial_problem :: (T: Type, fields: string) -> string {
         trimmed := trim(name);
         found := false;
         for info.members if it.name == trimmed found = true;
-        if !found return tprint("Partial(%): % has no member `%`", info.name, info.name, trimmed);
+        if !found return tprint("Orm_Partial(%): % has no member `%`", info.name, info.name, trimmed);
     }
     return "";
-}
+} @UseResult
 
-// A typo leaves that member out, and is reported where the Partial is used: a struct has no call to report at.
+// A typo leaves that member out, and is reported where the Orm_Partial is used: a struct has no call to report at.
 partial_body :: (T: Type, fields: string) -> string {
     info := cast(*Type_Info_Struct) T;
     b: String_Builder;
@@ -59,7 +109,7 @@ partial_body :: (T: Type, fields: string) -> string {
 }
 
 is_partial :: (T: Type) -> bool {
-    return is_poly(cast(*Type_Info) T, type_info(Partial(Partial_Probe, "id")));
+    return is_poly(cast(*Type_Info) T, type_info(Orm_Partial(Partial_Probe, "id")));
 }
 
 Partial_Probe :: struct { id: s64; }
@@ -113,11 +163,11 @@ holes_to_parameters :: (sql: string) -> string {
 // ---- @json ---------------------------------------------------------------------------------------------------------
 
 // A @json member decodes into temporary storage, as the nearest thing to borrowing, so an `each` loop leaves no garbage.
-// `copy_members` then gives it a deep copy in the caller's allocator. These import the JSON module only when a model
+// `copy_members` then gives it a deep copy in the caller's allocator, which `free_row` frees. These import the JSON module only when a model
 // uses @json, since it costs compile time.
-read_json :: (s: Stmt, index: int, out: *$V, label: string) -> Sqlite_Error {
+read_json :: (s: Sqlite_Stmt, index: int, out: *$V, label: string) -> Sqlite_Error {
     Json :: #import "Extensions/Json";
-    #if #run is_poly(type_info(V), type_info(Nullable(int))) {
+    #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
         if column_type(s, index) == .NULL {
             out.has_value = false;
             return .{};
@@ -138,9 +188,9 @@ read_json :: (s: Stmt, index: int, out: *$V, label: string) -> Sqlite_Error {
     }
 }
 
-bind_json :: (s: Stmt, index: int, value: $V) -> Sqlite_Error {
+bind_json :: (s: Sqlite_Stmt, index: int, value: $V) -> Sqlite_Error {
     Json :: #import "Extensions/Json";
-    #if #run is_poly(type_info(V), type_info(Nullable(int))) {
+    #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
         if !value.has_value return bind(s, index, SQL_NULL);
         return bind_json(s, index, value.value);
     } else {
@@ -150,38 +200,11 @@ bind_json :: (s: Stmt, index: int, value: $V) -> Sqlite_Error {
 
 copy_json_member :: (member: *$V) {
     Json :: #import "Extensions/Json";
-    #if #run is_poly(type_info(V), type_info(Nullable(int))) {
+    #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
         if member.has_value copy_json_member(*member.value);
     } else {
         text := Json.to_json(member.*,, temp);
         value, _ := Json.from_json(V, text);
         member.* = value;
-    }
-}
-
-// Frees what a decoded value holds: its strings and arrays, however deep.
-free_deep :: (type: *Type_Info, p: *void) {
-    if type.type == {
-        case .STRING;
-            view := cast(*string) p;
-            if view.count free(view.data);
-            view.* = "";
-        case .STRUCT;
-            info := cast(*Type_Info_Struct) type;
-            for info.members {
-                if it.flags & .CONSTANT continue;
-                free_deep(it.type, (cast(*u8) p) + it.offset_in_bytes);
-            }
-        case .ARRAY;
-            info := cast(*Type_Info_Array) type;
-            if info.array_type == .FIXED {
-                for i: 0..info.array_count - 1 free_deep(info.element_type, (cast(*u8) p) + i * info.element_type.runtime_size);
-            } else {
-                view := cast(*[] u8) p;
-                for i: 0..view.count - 1 free_deep(info.element_type, view.data + i * info.element_type.runtime_size);
-                if view.data free(view.data);
-                view.count = 0;
-                view.data = null;
-            }
     }
 }

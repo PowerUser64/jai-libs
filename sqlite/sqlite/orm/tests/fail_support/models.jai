@@ -10,10 +10,10 @@ User :: struct @table(users) {
     id:    s64;              @primary_key
     email: string;           @unique
     age:   int;
-    nick:  Nullable(string);
+    nick:  Orm_Nullable(string);
     state: Status;
     score: float64;
-    org:   Id(Org);
+    org:   Orm_Id(Org);
     cache: string;           @ignore
 }
 Keyless :: struct { name: string; }

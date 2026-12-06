@@ -3,13 +3,15 @@
 
 #scope_export
 
-Migration :: struct {
+// One numbered SQL file. See [load_migrations].
+Orm_Migration :: struct {
     version: int;
     name: string;           // The file name.
     sql: string;
 }
 
-Migration_Status :: enum u8 {
+// Where a migration stands, as told by [migration_status].
+Orm_Migration_Status :: enum u8 {
     PENDING;        // Not run yet.
     APPLIED;        // Run, and the text still matches.
     MODIFIED;       // Run, and the text has changed since.
@@ -17,18 +19,21 @@ Migration_Status :: enum u8 {
     OUT_OF_ORDER;   // Not run, though a later one has been.
 }
 
-Migration_State :: struct {
+// One entry from [migration_status].
+Orm_Migration_State :: struct {
     version: int;
     name: string;
-    status: Migration_Status;
+    status: Orm_Migration_Status;
 }
 
 // Reads `NNNN_name.sql` files from a folder relative to the calling file, at compile time, so nothing is needed on disk
 // when the program runs. A bad name or a repeated number is a compile error.
 //
-//     MIGRATIONS :: #run load_migrations("db/migrations");
-//     applied, err := migrate(db, MIGRATIONS);
-load_migrations :: (folder: string, loc := #caller_location) -> [] Migration {
+// ```jai,ignore
+// MIGRATIONS :: #run load_migrations("db/migrations");
+// applied, err := migrate(db, MIGRATIONS);
+// ```
+load_migrations :: (folder: string, loc := #caller_location) -> [] Orm_Migration {
     directory := tprint("%/%", directory_of(loc.fully_pathed_filename), folder);
 
     files := file_list(directory);
@@ -36,7 +41,7 @@ load_migrations :: (folder: string, loc := #caller_location) -> [] Migration {
         compiler_report(tprint("load_migrations: no files in %", directory), loc);
         return .[];
     }
-    out: [..] Migration;
+    out: [..] Orm_Migration;
     for path: files {
         short := path;
         i := last_separator(short);
@@ -74,22 +79,46 @@ load_migrations :: (folder: string, loc := #caller_location) -> [] Migration {
 // Two connections can race: each takes the write lock and looks again, so a migration runs once. Set a busy timeout.
 //
 // The first line of a file can change how it runs:
-//     -- orm: foreign-keys-off   Foreign keys are off around the transaction, and checked before commit. Use it for a
-//                                table rebuild: with them on, dropping the old table deletes the child rows.
-//     -- orm: no-transaction     Runs outside a transaction. If it fails, it may be left half done.
-migrate :: (db: $D, migrations: [] Migration, allow_modified := false, allow_out_of_order := false) -> applied: int, Sqlite_Error
+//   - `-- orm: foreign-keys-off`: foreign keys are off around the transaction, and checked before commit. Use it for a
+//     table rebuild: with them on, dropping the old table deletes the child rows.
+//   - `-- orm: no-transaction`: runs outside a transaction. If it fails, it may be left half done.
+//
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     MIGRATIONS :: Orm_Migration.[.{1, "0001_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);"}];
+//     applied, err := migrate(db, MIGRATIONS);
+//     assert(err.kind == .NONE && applied == 1);
+//
+//     states, err2 := migration_status(db, MIGRATIONS);
+//     defer free_rows(states);
+//     assert(err2.kind == .NONE && states[0].status == .APPLIED);
+// }
+// ```
+migrate :: (db: $D, migrations: [] Orm_Migration, allow_modified := false, allow_out_of_order := false) -> applied: int, Sqlite_Error
 #modify { return orm_db_modify(D); } {
     applied, err := run_migrations(orm_db(db), migrations, allow_modified, allow_out_of_order);
     return applied, err;
 }
 
-// Where each migration stands, in version order, without changing anything but creating the ledger table. The array
-// is in `context.allocator`; the names in it are from your list or temporary storage.
-migration_status :: (db: $D, migrations: [] Migration) -> [] Migration_State, Sqlite_Error
+// Where each migration stands, in version order, without changing anything but creating the ledger table. The array and
+// its names are in `context.allocator`: free them with `free_rows`, or pass `,, temp`.
+migration_status :: (db: $D, migrations: [] Orm_Migration) -> [] Orm_Migration_State, Sqlite_Error
 #modify { return orm_db_modify(D); } {
     states, err := migration_states(orm_db(db), migrations);
     return states, err;
-}
+} @UseResult
 
 #scope_module
 
@@ -117,7 +146,7 @@ migration_version :: (name: string) -> int, ok: bool {
     return value, true;
 }
 
-sort_migrations :: (list: [] Migration) {
+sort_migrations :: (list: [] Orm_Migration) {
     for i: 1..list.count - 1 {
         item := list[i];
         j := i;
@@ -148,42 +177,42 @@ first_line_says :: (sql: string, word: string) -> bool {
 
 Ledger_Row :: struct { version: int; name: string; digest: string; }
 
-migration_states :: (db: Db, migrations: [] Migration) -> [] Migration_State, Sqlite_Error {
-    out: [..] Migration_State;
+migration_states :: (db: Sqlite_Db, migrations: [] Orm_Migration) -> [] Orm_Migration_State, Sqlite_Error {
+    out: [..] Orm_Migration_State;
     err := exec(db, LEDGER_SQL);
-    if err.code return out, err;
+    if err.kind return out, err;
     ledger: [] Ledger_Row;
-    ledger, err = query_all(db, Ledger_Row, "SELECT version, name, digest FROM orm_migrations ORDER BY version");
-    if err.code return out, err;
+    ledger, err = query_all(db, Ledger_Row, "SELECT version, name, digest FROM orm_migrations ORDER BY version",, temp);
+    if err.kind return out, err;
 
     highest := -1;
     for ledger if it.version > highest highest = it.version;
     for m: migrations {
-        state: Migration_State;
+        state: Orm_Migration_State;
         state.version = m.version;
-        state.name = m.name;
+        state.name = copy_string(m.name);
         recorded: *Ledger_Row;
         for * ledger if it.version == m.version recorded = it;
         if recorded {
-            state.status = ifx recorded.digest == migration_digest(m.sql) then Migration_Status.APPLIED else .MODIFIED;
+            state.status = ifx recorded.digest == migration_digest(m.sql) then Orm_Migration_Status.APPLIED else .MODIFIED;
         } else {
-            state.status = ifx m.version < highest then Migration_Status.OUT_OF_ORDER else .PENDING;
+            state.status = ifx m.version < highest then Orm_Migration_Status.OUT_OF_ORDER else .PENDING;
         }
         array_add(*out, state);
     }
     for row: ledger {
         known := false;
         for migrations if it.version == row.version known = true;
-        if !known array_add(*out, .{row.version, row.name, .MISSING});
+        if !known array_add(*out, .{row.version, copy_string(row.name), .MISSING});
     }
     return out, .{};
 }
 
-run_migrations :: (db: Db, migrations: [] Migration, allow_modified: bool, allow_out_of_order: bool) -> int, Sqlite_Error {
+run_migrations :: (db: Sqlite_Db, migrations: [] Orm_Migration, allow_modified: bool, allow_out_of_order: bool) -> int, Sqlite_Error {
     if in_transaction(db) return 0, orm_error(.MISUSE, "migrate: a transaction is open. Migrations open their own");
 
     states, err := migration_states(db, migrations,, temp);
-    if err.code return 0, err;
+    if err.kind return 0, err;
     for states {
         if it.status == {
             case .MODIFIED;
@@ -198,7 +227,7 @@ run_migrations :: (db: Db, migrations: [] Migration, allow_modified: bool, allow
     applied := 0;
     for m: migrations {
         ran, failure := run_one_migration(db, m);
-        if failure.code {
+        if failure.kind {
             out := failure;
             out.message = tprint("migration %: %", m.name, failure.message);
             return applied, out;
@@ -208,13 +237,13 @@ run_migrations :: (db: Db, migrations: [] Migration, allow_modified: bool, allow
     return applied, .{};
 }
 
-run_one_migration :: (db: Db, m: Migration) -> ran: bool, Sqlite_Error {
+run_one_migration :: (db: Sqlite_Db, m: Orm_Migration) -> ran: bool, Sqlite_Error {
     if first_line_says(m.sql, "no-transaction") {
         already, err := query_value(db, int, "SELECT count(*) FROM orm_migrations WHERE version = ?", m.version);
-        if err.code return false, err;
+        if err.kind return false, err;
         if already return false, .{};
         err = exec(db, m.sql);
-        if err.code return false, err;
+        if err.kind return false, err;
         return true, record_migration(db, m);
     }
 
@@ -223,44 +252,44 @@ run_one_migration :: (db: Db, m: Migration) -> ran: bool, Sqlite_Error {
     if foreign_keys_off {
         // This does nothing inside a transaction, which is why it comes first, and why it is checked.
         was_on, err := query_value(db, int, "PRAGMA foreign_keys");
-        if err.code return false, err;
+        if err.kind return false, err;
         restore_foreign_keys = was_on != 0;
         err = exec(db, "PRAGMA foreign_keys = OFF");
-        if err.code return false, err;
+        if err.kind return false, err;
     }
     defer if restore_foreign_keys exec(db, "PRAGMA foreign_keys = ON");
 
     err := exec(db, "BEGIN IMMEDIATE");
-    if err.code return false, err;
+    if err.kind return false, err;
     defer if in_transaction(db) exec(db, "ROLLBACK");
 
     // Now that we hold the write lock, look again: another connection may have got here first.
     already:, err = query_value(db, int, "SELECT count(*) FROM orm_migrations WHERE version = ?", m.version);
-    if err.code return false, err;
+    if err.kind return false, err;
     if already return false, .{};
 
     err = exec(db, m.sql);
-    if err.code return false, err;
+    if err.kind return false, err;
     if foreign_keys_off {
         err = check_foreign_keys(db);
-        if err.code return false, err;
+        if err.kind return false, err;
     }
     err = record_migration(db, m);
-    if err.code return false, err;
+    if err.kind return false, err;
     err = exec(db, "COMMIT");
-    if err.code return false, err;
+    if err.kind return false, err;
     return true, .{};
 }
 
-record_migration :: (db: Db, m: Migration) -> Sqlite_Error {
+record_migration :: (db: Sqlite_Db, m: Orm_Migration) -> Sqlite_Error {
     return exec(db, "INSERT INTO orm_migrations (version, name, digest) VALUES (?, ?, ?)", m.version, m.name, migration_digest(m.sql));
 }
 
 // An error naming the first row whose foreign key points nowhere.
-check_foreign_keys :: (db: Db) -> Sqlite_Error {
+check_foreign_keys :: (db: Sqlite_Db) -> Sqlite_Error {
     Violation :: struct { table_name: string; row: Sqlite_Value; parent: string; }
-    rows, err := query_all(db, Violation, "SELECT \"table\" AS table_name, rowid AS row, parent FROM pragma_foreign_key_check");
-    if err.code return err;
+    rows, err := query_all(db, Violation, "SELECT \"table\" AS table_name, rowid AS row, parent FROM pragma_foreign_key_check",, temp);
+    if err.kind return err;
     if !rows.count return .{};
     first := rows[0];
     return orm_error(.CONSTRAINT, tprint("% row(s) break a foreign key, the first in table % (rowid %) pointing at %. Nothing was changed", rows.count, first.table_name, first.row.integer, first.parent));

@@ -15,7 +15,7 @@ Stamped :: struct {
     id: s64; @primary_key
 }
 
-Address :: struct { city: string; zip: Nullable(string); }
+Address :: struct { city: string; zip: Orm_Nullable(string); }
 
 Home :: struct {
     id: s64; @primary_key
@@ -24,11 +24,11 @@ Home :: struct {
 
 Tree :: struct {
     id: s64; @primary_key
-    parent: Nullable(Id(Tree)); @on_delete(set_null)
+    parent: Orm_Nullable(Orm_Id(Tree)); @on_delete(set_null)
 }
 
-Husband :: struct { id: s64; @primary_key wife: Nullable(Id(Wife)); }
-Wife :: struct { id: s64; @primary_key husband: Nullable(Id(Husband)); }
+Husband :: struct { id: s64; @primary_key wife: Orm_Nullable(Orm_Id(Wife)); }
+Wife :: struct { id: s64; @primary_key husband: Orm_Nullable(Orm_Id(Husband)); }
 
 Reserved :: struct @table(order) {
     id: s64; @primary_key
@@ -110,9 +110,9 @@ ddl_is_a_compile_time_constant :: (t: *Test) {
 
 pragma_table_info_agrees :: (t: *Test) {
     db := memory_db(); defer close(*db);
-    expect_equal(create_table(db, Person).code, Sqlite_Code.OK);
+    expect_equal(create_table(db, Person).kind, Sqlite_Error_Kind.NONE);
     Info :: struct { name: string; type: string; notnull: int; dflt_value: Sqlite_Value; pk: int; }
-    rows := query_all(db, Info, "select name, type, \"notnull\", dflt_value, pk from pragma_table_info('people')");
+    rows := query_all(db, Info, "select name, type, \"notnull\", dflt_value, pk from pragma_table_info('people')",, temp);
     expect_equal(rows.count, 8);
     expect_equal(rows[0].name, "id");
     expect_equal(rows[0].pk, 1);
@@ -127,26 +127,26 @@ pragma_table_info_agrees :: (t: *Test) {
 
 create_table_twice_is_fine :: (t: *Test) {
     db := memory_db(); defer close(*db);
-    expect_equal(create_table(db, Small).code, Sqlite_Code.OK);
+    expect_equal(create_table(db, Small).kind, Sqlite_Error_Kind.NONE);
     exec(db, "insert into Small(name) values ('kept')");
-    expect_equal(create_table(db, Small).code, Sqlite_Code.OK);
+    expect_equal(create_table(db, Small).kind, Sqlite_Error_Kind.NONE);
     expect_equal(raw_text(db, "select name from Small"), "kept");
 } @test
 
 reserved_words_and_quotes_in_names :: (t: *Test) {
     db := memory_db(); defer close(*db);
-    expect_equal(create_table(db, Reserved).code, Sqlite_Code.OK);
+    expect_equal(create_table(db, Reserved).kind, Sqlite_Error_Kind.NONE);
     expect_equal(raw_int(db, "select count(*) from pragma_table_info('order') where name = 'group' or name = 'select'"), 2);
     stored, err := insert(db, Reserved.{group_ = 7, select_ = "x"});
     defer free_row(*stored);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(stored.group_, 7);
     expect_equal(raw_int(db, "select \"group\" from \"order\""), 7);
     expect_equal(raw_text(db, "select \"select\" from \"order\""), "x");
 
     // A note can't hold a `"`, but a table name given in code can, and it must stay one identifier.
     sql := create_table_sql(Small, name = "we\"ird; drop table orgs; --",, temp);
-    expect_equal(exec(db, sql).code, Sqlite_Code.OK);
+    expect_equal(exec(db, sql).kind, Sqlite_Error_Kind.NONE);
     expect_equal(raw_int(db, "select count(*) from sqlite_schema where name = 'we\"ird; drop table orgs; --'"), 1);
 } @test
 
@@ -154,27 +154,27 @@ strict_catches_wrong_types_and_can_be_turned_off :: (t: *Test) {
     db := memory_db(); defer close(*db);
     create_table(db, Small);
     err := exec(db, "insert into Small(name) values (x'00')");
-    expect_equal(err.code, Sqlite_Code.CONSTRAINT);
-    expect_equal(err.extended, cast(s32) C.CONSTRAINT_DATATYPE);
+    expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
+    expect_equal(err.code, cast(s32) C.CONSTRAINT_DATATYPE);
     expect_equal(err.message, "cannot store BLOB value in TEXT column Small.name");
 
     create_table(db, Rowless);
-    expect_equal(exec(db, "insert into Rowless(code, value) values ('a', 'not a number')").code, Sqlite_Code.OK);
+    expect_equal(exec(db, "insert into Rowless(code, value) values ('a', 'not a number')").kind, Sqlite_Error_Kind.NONE);
 } @test
 
 composite_and_named_constraints_hold :: (t: *Test) {
     db := memory_db(); defer close(*db);
     create_table(db, Composite);
-    expect_equal(exec(db, "insert into Composite values (1, 1, 'c', 'd')").code, Sqlite_Code.OK);
+    expect_equal(exec(db, "insert into Composite values (1, 1, 'c', 'd')").kind, Sqlite_Error_Kind.NONE);
     err := exec(db, "insert into Composite values (1, 1, 'x', 'y')");
-    expect_equal(err.extended, cast(s32) C.CONSTRAINT_PRIMARYKEY);
+    expect_equal(err.code, cast(s32) C.CONSTRAINT_PRIMARYKEY);
     err = exec(db, "insert into Composite values (2, 1, 'c', 'y')");
-    expect_equal(err.extended, cast(s32) C.CONSTRAINT_UNIQUE);
+    expect_equal(err.code, cast(s32) C.CONSTRAINT_UNIQUE);
 
     create_table(db, Indexed);
-    expect_equal(exec(db, "insert into Indexed(a, b, c, d) values (1, 2, 3, 4)").code, Sqlite_Code.OK);
+    expect_equal(exec(db, "insert into Indexed(a, b, c, d) values (1, 2, 3, 4)").kind, Sqlite_Error_Kind.NONE);
     err = exec(db, "insert into Indexed(a, b, c, d) values (1, 2, 3, 4)");
-    expect_equal(err.extended, cast(s32) C.CONSTRAINT_UNIQUE);
+    expect_equal(err.code, cast(s32) C.CONSTRAINT_UNIQUE);
     expect_equal(raw_text(db, "select group_concat(name) from pragma_index_info('a_b')"), "a,b");
 } @test
 
@@ -182,12 +182,12 @@ create_tables_orders_parents_first_in_one_transaction :: (t: *Test) {
     db := memory_db(); defer close(*db);
     // Person is listed first, and references Org.
     err := create_tables(db, Type.[Person, Org]);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(raw_text(db, "select group_concat(name) from (select name from sqlite_schema where type = 'table' order by rowid)"), "orgs,people");
     expect(!in_transaction(db));
     // Self and mutual references: SQLite resolves them when used.
-    expect_equal(create_tables(db, Type.[Tree, Husband, Wife]).code, Sqlite_Code.OK);
-    expect_equal(exec(db, "insert into Husband values (1, null); insert into Wife values (1, 1); update Husband set wife = 1").code, Sqlite_Code.OK);
+    expect_equal(create_tables(db, Type.[Tree, Husband, Wife]).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(exec(db, "insert into Husband values (1, null); insert into Wife values (1, 1); update Husband set wife = 1").kind, Sqlite_Error_Kind.NONE);
 } @test
 
 create_tables_rolls_back_as_a_whole :: (t: *Test) {
@@ -196,12 +196,12 @@ create_tables_rolls_back_as_a_whole :: (t: *Test) {
     exec(db, "create table Husband_blocker(x); create view Wife as select 1");
     err := create_tables(db, Type.[Small, Wife]);
     // `Wife` the view makes IF NOT EXISTS a no-op, so force a real failure through a clashing name.
-    if err.code == .OK {
+    if err.kind == .NONE {
         exec(db, "drop view Wife");
         exec(db, "drop table Small");
         exec(db, "create table people_age_idx(x)");
         err = create_tables(db, Type.[Small, Org, Person]);
-        expect_equal(err.code, Sqlite_Code.ERROR);
+        expect_equal(err.kind, Sqlite_Error_Kind.ERROR);
         expect_equal(raw_int(db, "select count(*) from sqlite_schema where name in ('Small', 'orgs', 'people')"), 0);
     }
     expect(!in_transaction(db));
@@ -213,15 +213,15 @@ cascades_run_when_foreign_keys_are_on :: (t: *Test) {
     exec(db, "delete from orgs where id = 1");
     expect_equal(raw_int(db, "select count(*) from people"), 2);
     err := exec(db, "insert into people(email_address, age, state, perm, score, org) values ('z', 1, 0, 0, 0, 99)");
-    expect_equal(err.extended, cast(s32) C.CONSTRAINT_FOREIGNKEY);
+    expect_equal(err.code, cast(s32) C.CONSTRAINT_FOREIGNKEY);
 } @test
 
 open_database_enables_foreign_keys :: (t: *Test) {
     d := open_database(":memory:"); defer close(*d);
     expect_equal(query_value(d, int, "pragma foreign_keys"), 1);
-    plain := open(":memory:"); defer close(*plain);
+    plain := open_sqlite(":memory:"); defer close(*plain);
     expect_equal(query_value(plain, int, "pragma foreign_keys"), 0);
-    expect_equal(configure(plain).code, Sqlite_Code.OK);
+    expect_equal(configure(plain).kind, Sqlite_Error_Kind.NONE);
     expect_equal(query_value(plain, int, "pragma foreign_keys"), 1);
     close(*d);
     close(*d);    // Safe twice.
@@ -233,7 +233,7 @@ Referencing :: struct {
     label: string = "x"; @default('x')
     flag: bool = true; @default(1)
     ratio: float64 = 1.5; @default(1.5)
-    seen: Nullable(int); @default(7)
+    seen: Orm_Nullable(int); @default(7)
 }
 
 references_and_defaults_of_each_kind :: (t: *Test) {
@@ -245,13 +245,13 @@ references_and_defaults_of_each_kind :: (t: *Test) {
     expect_equal(raw_text(db, "select label from Referencing"), "x");
     expect_equal(raw_int(db, "select flag from Referencing"), 1);
     expect_equal(raw_int(db, "select seen from Referencing"), 7);
-    expect_equal(exec(db, "delete from orgs").code, Sqlite_Code.CONSTRAINT);    // RESTRICT.
+    expect_equal(exec(db, "delete from orgs").kind, Sqlite_Error_Kind.CONSTRAINT);    // RESTRICT.
     exec(db, "update orgs set id = 5");
     expect_equal(raw_int(db, "select org from Referencing"), 5);
 } @test
 
 ids_of_a_table_keep_type_safety_and_key_columns_follow_notes :: (t: *Test) {
     Renamed_Key :: struct @table(rk) { key: s64; @primary_key @column(the_key) }
-    Pointing :: struct @table(pt) { id: s64; @primary_key r: Id(Renamed_Key); }
+    Pointing :: struct @table(pt) { id: s64; @primary_key r: Orm_Id(Renamed_Key); }
     expect_equal(create_table_sql(Pointing,, temp), "CREATE TABLE IF NOT EXISTS \"pt\" (\"id\" INTEGER PRIMARY KEY, \"r\" INTEGER NOT NULL REFERENCES \"rk\"(\"the_key\")) STRICT");
 } @test

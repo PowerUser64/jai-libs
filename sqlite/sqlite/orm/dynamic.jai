@@ -1,26 +1,22 @@
 // A filter built while running, for the case `#code` can't serve: search forms and the like, where which conditions
 // apply isn't known until then. Everything else should use `#code`, which is checked more closely, costs nothing when
 // running and needs no parentheses. Text is built in temporary storage and isn't cached. Values are always bound.
-//
-//     Users: Columns(User);
-//     q := Users.age > min;
-//     if name q = q & (Users.name == name);       // Parentheses: `&` binds tighter than `==`.
-//     rows, err := select_dynamic(db, User, q);
 
 #scope_export
 
 // One typed member per stored column of `T`, named like it. `Users.age > "x"` doesn't compile.
-Columns :: struct(T: Type) {
+Orm_Columns :: struct(T: Type) {
     #insert #run columns_struct_body(T);
 }
 
-Col :: struct(T: Type, V: Type) {
+// A column of `T` holding a `V`, to compare with values or other columns: `Users.age > 30`.
+Orm_Col :: struct(T: Type, V: Type) {
     name: string;
 }
 
 // A condition on rows of `T`. The zero value is no condition, which `select_dynamic` refuses unless you asked for it
 // with [every_row].
-Expr :: struct(T: Type) {
+Orm_Expr :: struct(T: Type) {
     sql: string;
     values: [] Sqlite_Value;
     order: string;
@@ -29,24 +25,26 @@ Expr :: struct(T: Type) {
     every: bool;
 }
 
-Sort_Direction :: enum u8 { ASC; DESC; }
+// Which way [sorted] goes.
+Orm_Sort_Direction :: enum u8 { ASC; DESC; }
 
-every_row :: ($T: Type) -> Expr(T) {
-    out: Expr(T);
+// A condition every row meets, to build on.
+every_row :: ($T: Type) -> Orm_Expr(T) {
+    out: Orm_Expr(T);
     out.every = true;
     return out;
-}
+} @UseResult
 
-operator == :: (a: Col($T, $V), b: V) -> Expr(T) #symmetric { return compare(a, "=", b); }
-operator != :: (a: Col($T, $V), b: V) -> Expr(T) #symmetric { return compare(a, "<>", b); }
-operator <  :: (a: Col($T, $V), b: V) -> Expr(T) { return compare(a, "<", b); }
-operator <= :: (a: Col($T, $V), b: V) -> Expr(T) { return compare(a, "<=", b); }
-operator >  :: (a: Col($T, $V), b: V) -> Expr(T) { return compare(a, ">", b); }
-operator >= :: (a: Col($T, $V), b: V) -> Expr(T) { return compare(a, ">=", b); }
+operator == :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) #symmetric { return compare(a, "=", b); }
+operator != :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) #symmetric { return compare(a, "<>", b); }
+operator <  :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, "<", b); }
+operator <= :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, "<=", b); }
+operator >  :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, ">", b); }
+operator >= :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, ">=", b); }
 
-operator & :: (a: Expr($T), b: Expr(T)) -> Expr(T) { return combine(a, "AND", b); }
-operator | :: (a: Expr($T), b: Expr(T)) -> Expr(T) { return combine(a, "OR", b); }
-operator ! :: (a: Expr($T)) -> Expr(T) {
+operator & :: (a: Orm_Expr($T), b: Orm_Expr(T)) -> Orm_Expr(T) { return combine(a, "AND", b); }
+operator | :: (a: Orm_Expr($T), b: Orm_Expr(T)) -> Orm_Expr(T) { return combine(a, "OR", b); }
+operator ! :: (a: Orm_Expr($T)) -> Orm_Expr(T) {
     out := a;
     out.sql = tprint("(NOT %)", a.sql);
     return out;
@@ -54,44 +52,77 @@ operator ! :: (a: Expr($T)) -> Expr(T) {
 
 // All of them, or any of them. With none, the result is no condition, which `select_dynamic` refuses: an empty list of
 // conditions shouldn't quietly match every row.
-all_of :: (conditions: ..Expr($T)) -> Expr(T) {
-    out: Expr(T);
+all_of :: (conditions: ..Orm_Expr($T)) -> Orm_Expr(T) {
+    out: Orm_Expr(T);
     for conditions out = ifx it_index then out & it else it;
     return out;
-}
+} @UseResult
 
-any_of :: (conditions: ..Expr($T)) -> Expr(T) {
-    out: Expr(T);
+// True when any of `conditions` is. With none, no rows.
+any_of :: (conditions: ..Orm_Expr($T)) -> Orm_Expr(T) {
+    out: Orm_Expr(T);
     for conditions out = ifx it_index then out | it else it;
     return out;
-}
+} @UseResult
 
-is_null :: (a: Col($T, $V)) -> Expr(T) {
-    out: Expr(T);
+// True for a row where this column is NULL.
+is_null :: (a: Orm_Col($T, $V)) -> Orm_Expr(T) {
+    out: Orm_Expr(T);
     out.sql = tprint("(% IS NULL)", sql_name(a.name));
     return out;
 }
 
-matches :: (a: Col($T, string), pattern: string) -> Expr(T) {
+// SQL `LIKE`: `%` matches any text and `_` any one character.
+matches :: (a: Orm_Col($T, string), pattern: string) -> Orm_Expr(T) {
     return compare(a, "LIKE", pattern);
-}
+} @UseResult
 
-sorted :: (q: Expr($T), by: Col(T, $V), direction := Sort_Direction.ASC) -> Expr(T) {
+// The same condition, with its rows in this order.
+sorted :: (q: Orm_Expr($T), by: Orm_Col(T, $V), direction := Orm_Sort_Direction.ASC) -> Orm_Expr(T) {
     out := q;
     term := tprint("%1%2", sql_name(by.name), ifx direction == .DESC then " DESC" else "");
     out.order = ifx q.order then tprint("%, %", q.order, term) else term;
     return out;
-}
+} @UseResult
 
-limited :: (q: Expr($T), limit: int, offset := 0) -> Expr(T) {
+// The same condition, taking at most `limit` rows after skipping `offset`.
+limited :: (q: Orm_Expr($T), limit: int, offset := 0) -> Orm_Expr(T) {
     out := q;
     out.limit = limit;
     out.offset = offset;
     return out;
-}
+} @UseResult
 
-// The rows matching a condition, in `context.allocator`: free them with [free_rows].
-select_dynamic :: (db: $D, $T: Type, q: Expr(T)) -> [] T, Sqlite_Error
+// The rows matching a condition, in `context.allocator`: free them with `free_rows`.
+//
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_table(db, User);
+//     insert_id(db, User.{email = "a@x", age = 40});
+//
+//     Users: Orm_Columns(User);
+//     min := 30;
+//     name := "a@x";
+//     q := Users.age > min;
+//     if name q = q & (Users.email == name);    // Parentheses: `&` binds tighter than `==`.
+//     rows, err := select_dynamic(db, User, q);
+//     defer free_rows(rows);
+//     assert(err.kind == .NONE && rows.count == 1);
+// }
+// ```
+select_dynamic :: (db: $D, $T: Type, q: Orm_Expr(T)) -> [] T, Sqlite_Error
 #modify { return orm_model_modify(T, D); } {
     empty: [] T;
     if !q.sql && !q.every {
@@ -101,26 +132,26 @@ select_dynamic :: (db: $D, $T: Type, q: Expr(T)) -> [] T, Sqlite_Error
     TABLE :: #run sql_name(orm_table_name(T));
     sql := dynamic_sql(COLUMNS, TABLE, q.sql, q.order);
     s, err := prepare(orm_db(db), sql);
-    if err.code return empty, with_sql(err, sql);
-    defer finalize(*s);
+    if err.kind return empty, with_sql(err, sql);
+    defer close(*s);
     for q.values {
         err = bind(s, it_index + 1, it);
-        if err.code return empty, err;
+        if err.kind return empty, err;
     }
     err = bind(s, q.values.count + 1, q.limit);
-    if err.code return empty, err;
+    if err.kind return empty, err;
     err = bind(s, q.values.count + 2, q.offset);
-    if err.code return empty, err;
+    if err.kind return empty, err;
 
     orm_s: Orm_Stmt;
     orm_s.stmt = s;
     s.handle = null;
     rows, last := collect_rows(*orm_s, T, .{});
     return rows, last;
-}
+} @UseResult
 
 // The SQL a condition has become, for logs and tests, in temporary storage.
-expr_sql :: (q: Expr($T)) -> string { return q.sql; }
+expr_sql :: (q: Orm_Expr($T)) -> string { return q.sql; } @UseResult
 
 #scope_module
 
@@ -129,7 +160,7 @@ columns_struct_body :: (T: Type) -> string {
     for columns_for_checks(cast(*Type_Info_Struct) T) {
         name := it.short;
         if find_index_from_left(name, #char ".") >= 0 name = replace(name, ".", "_");
-        print_to_builder(*b, "%1: Col(T, %2) = .{%3};\n", name, value_type_name(T, it), quoted(it.name));
+        print_to_builder(*b, "%1: Orm_Col(T, %2) = .{%3};\n", name, value_type_name(T, it), quoted(it.name));
     }
     return builder_to_string(*b);
 }
@@ -141,15 +172,15 @@ value_type_name :: (T: Type, c: Model_Column) -> string {
     return tprint("type_of(T.%)", path);
 }
 
-compare :: (a: Col($T, $V), op: string, b: V) -> Expr(T) {
-    out: Expr(T);
+compare :: (a: Orm_Col($T, $V), op: string, b: V) -> Orm_Expr(T) {
+    out: Orm_Expr(T);
     out.sql = tprint("(% % ?)", sql_name(a.name), op);
     out.values = NewArray(1, Sqlite_Value,, temp);
     out.values[0] = to_sqlite_value(b);
     return out;
 }
 
-combine :: (a: Expr($T), op: string, b: Expr(T)) -> Expr(T) {
+combine :: (a: Orm_Expr($T), op: string, b: Orm_Expr(T)) -> Orm_Expr(T) {
     out := a;
     out.sql = tprint("(% % %)", a.sql, op, b.sql);
     out.values = NewArray(a.values.count + b.values.count, Sqlite_Value,, temp);

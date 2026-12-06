@@ -3,8 +3,9 @@
 // program with no dependency on it. It only ever adds confidence: when the library isn't there, or this is a cross
 // build, the checks are skipped with a one-line note and the build carries on.
 //
-// The library is made on demand from the committed archive with `cc`, into a `.build` folder beside this module, the
-// first time a check needs it. To change that policy, see the module parameters in module.jai.
+// The library is the shared build beside the archive, where there is one (see tools/make_shared.jai). Otherwise it's made
+// on demand from the committed archive with `cc`, into a `.build` folder beside this module, the first time a check needs
+// it. To change that policy, see the module parameters in module.jai.
 
 #scope_export
 
@@ -12,10 +13,31 @@
 // each result column against a member of `T`, and each member against a result column. A mistake is a compile error on
 // this line. A program usually bakes its schema once:
 //
-//     SCHEMA :: Type.[Org, User];
-//     checked :: #bake_arguments fetch_checked(schema = SCHEMA);
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
 //
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// SCHEMA :: Type.[User];
+// checked :: #bake_arguments fetch_checked(schema = SCHEMA);
+// Row :: struct { email: string; n: int; }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_tables(db, SCHEMA);
+//     insert_id(db, User.{email = "a@x", age = 40});
 //     rows, err := checked(db, Row, "select email, age as n from users where age > ?", 1);
+//     defer free_rows(rows);
+//     assert(err.kind == .NONE && rows[0].n == 40);
+// }
+// ```
 fetch_checked :: (db: $D, $schema: [] Type, $T: Type, $sql: string, args: ..Any, $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
 #modify { return fetch_modify(T, D); }
 #expand {
@@ -33,8 +55,24 @@ check_sql :: (schema: [] Type, sql: string, loc := #caller_location) {
 // Replays migrations on an empty database while compiling, and reports where the result differs from the models, so a
 // model and its migrations can't drift apart unnoticed.
 //
-//     #run check_migrations(SCHEMA, MIGRATIONS);
-check_migrations :: (schema: [] Type, migrations: [] Migration, loc := #caller_location) {
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// MIGRATIONS :: Orm_Migration.[
+//     .{1, "0001_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, age INTEGER NOT NULL) STRICT;"},
+// ];
+// #run check_migrations(Type.[User], MIGRATIONS);
+// main :: () { }
+// ```
+check_migrations :: (schema: [] Type, migrations: [] Orm_Migration, loc := #caller_location) {
     problem := migrations_problem(schema, migrations);
     if problem compiler_report(problem, loc);
 }
@@ -93,6 +131,14 @@ library_file_name :: () -> string {
     return tprint("libsqlite3_check_%.%", C.VERSION, extension);
 }
 
+// The shared build beside the host's archive, if there is one: what `#run` on the sqlite module itself would call.
+shared_library :: () -> string {
+    archive := host_archive();
+    if !archive return "";
+    path := tprint("%.so", slice(archive, 0, archive.count - 2));
+    return ifx file_exists(path) then path else "";
+}
+
 host_archive :: () -> string {
     #if BUILD_OS == .LINUX && BUILD_CPU == .X64        return tprint("%../lib/linux-x64/libsqlite3.a", #filepath);
     else #if BUILD_OS == .LINUX && BUILD_CPU == .ARM64 return tprint("%../lib/linux-arm64/libsqlite3.a", #filepath);
@@ -137,7 +183,8 @@ load_check_library :: () -> bool, reason: string {
 
     #if CAN_LOAD_LIBRARY {
         folder := tprint("%../.build", #filepath);
-        path := ifx CHECK_LIBRARY then CHECK_LIBRARY else tprint("%/%", folder, library_file_name());
+        path := ifx CHECK_LIBRARY then CHECK_LIBRARY else shared_library();
+        if !path path = tprint("%/%", folder, library_file_name());
         if !file_exists(path) {
             if !BUILD_CHECK_LIBRARY return false, tprint("% does not exist and BUILD_CHECK_LIBRARY is off", path);
             if !build_check_library(path, folder) return false, "`cc` could not build the compile-time library";
@@ -283,7 +330,7 @@ check_query :: (schema: [] Type, T: Type, sql: string, allow_extra: bool, call: 
     if problem compiler_report(problem, loc);
 }
 
-migrations_problem :: (schema: [] Type, migrations: [] Migration) -> string {
+migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration) -> string {
     loaded, reason := load_check_library();
     if !loaded {
         skip_note(reason, #location());

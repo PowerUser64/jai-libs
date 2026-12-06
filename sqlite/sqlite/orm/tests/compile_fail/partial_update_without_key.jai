@@ -1,6 +1,6 @@
-// test: compile_fail("partial_update_without_key.jai:5:19: error[call-mismatch]: in call to `update`: #modify rejected the arguments to `update`: Partial(T=User, fields=\"email\") has no key member")
+// test: compile_fail("partial_update_without_key.jai:5:26: error[call-mismatch]: in call to `update`: #modify rejected the arguments to `update`: Orm_Partial(T=User, fields=\"email\") has no key member")
 #load "../fail_support/models.jai";
-A :: Partial(User, "email");
+A :: Orm_Partial(User, "email");
 main :: () {
-    db: Db; a: A; update(db, a);
+    db: Sqlite_Db; a: A; update(db, a);
 }

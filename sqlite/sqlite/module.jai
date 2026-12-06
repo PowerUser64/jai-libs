@@ -1,32 +1,45 @@
 // SQLite, statically linked, with a Jai-flavoured API.
 //
-//     #import "sqlite";
+// ```jai
+// db, err := open_sqlite(":memory:");
+// defer close(*db);
+// assert(err.kind == .NONE, "%", error_text(err));
 //
-//     db, err := open("app.db");
-//     if err.code { log_error("%", err.message); return; }
-//     defer close(*db);
+// exec(db, "create table people(name text, age int)");
+// exec(db, "insert into people values (?, ?)", "Ada", 36);
 //
-//     exec(db, "create table if not exists people(name text, age int)");
-//     exec(db, "insert into people values (?, ?)", "Ada", 36);
+// q := prepare(db, "select name, age from people where age > ?");
+// defer close(*q);
+// bind(q, 1, 30);
+// for row: rows(*q) assert(column(row, 0, string) == "Ada" && column(row, 1, int) == 36);
 //
-//     q := prepare(db, "select name, age from people where age > ?");
-//     defer finalize(*q);
-//     bind(q, 1, 30);
-//     for row: rows(*q) print("% is %\n", column(row, 0, string), column(row, 1, int));
+// name := query_value(db, string, "select name from people",, temp);
+// assert(name == "Ada");
+// ```
 //
-// Procedures that can fail return a [Sqlite_Error] last; its `code` is `.OK` (zero) on success, and you may ignore it
-// when you don't care. Strings read from a row are borrowed from SQLite; see [column]. Strings in an error, and those
-// returned by the query_* procedures, are in temporary storage, so `copy_string` what you want to keep.
+// Procedures that can fail return a [Sqlite_Error] last; its `kind` is `.NONE` (zero) on success, and [error_text] gives
+// it as one line.
 //
-// The whole C API stays available as `C`, without its prefix: `C.libversion()`, `C.db_status(...)`.
+// Memory: SQLite allocates its own connections, statements and caches with `malloc`, not `context.allocator`. Anything
+// this module hands you follows one rule:
+//   - Data you asked for ([query_value], [query_row], [query_all], [copy_row]) comes from `context.allocator`. Free it
+//     with `free`, `array_free`, [free_row] or [free_rows] under the same allocator, or write `,, temp` at the call.
+//   - Data read in place ([column], [row_as], arguments to a function) is borrowed from SQLite. Each says for how long.
+//   - Text for display ([error_text], `error.message`, [expanded_sql]) is in temporary storage.
+//   - Names that never change ([sqlite_version]) are static.
+//
+// The raw C API stays out of plain imports. To reach it, write `C :: #import "sqlite/c";`, which is the module this one
+// uses, without SQLite's prefix: `C.libversion()`, `C.db_status(db.handle, ...)`.
 
-C :: #import,file "c.jai";
+#scope_module
+C :: #import,file "c/module.jai";
+#scope_export
 
 // ---- Errors -------------------------------------------------------------------------------------------------------
 
-// SQLite's primary result codes.
-Sqlite_Code :: enum s32 {
-    OK         :: 0;
+// What kind of failure: SQLite's primary result codes, with `.NONE` for success.
+Sqlite_Error_Kind :: enum s32 {
+    NONE       :: 0;
     ERROR      :: 1;
     INTERNAL   :: 2;
     PERM       :: 3;
@@ -59,21 +72,74 @@ Sqlite_Code :: enum s32 {
     DONE       :: 101;
 }
 
-// What went wrong. `code == .OK` means nothing did. `message` is in temporary storage.
+// What went wrong. `kind == .NONE` means nothing did. Nothing in it needs freeing.
 Sqlite_Error :: struct {
-    code: Sqlite_Code;
-    extended: s32;       // The precise code; compare with the `C` constants, such as `C.CONSTRAINT_UNIQUE`.
-    message: string;
-    offset: s32 = -1;    // For a syntax error, the byte offset in the SQL where it was found; otherwise -1.
+    kind: Sqlite_Error_Kind;
+    code: s32;          // SQLite's precise number. For a broken constraint, [failed_constraint] names it.
+    message: string;    // In temporary storage, or static.
+    offset: s32 = -1;   // For a syntax error, the byte offset in the SQL where it was found; otherwise -1.
 }
+
+// The error as one line, in temporary storage: "no error", or "CONSTRAINT: UNIQUE constraint failed: t.a".
+//
+// ```jai
+// assert(error_text(Sqlite_Error.{}) == "no error");
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// assert(error_text(exec(db, "nonsense")) == "ERROR: near \"nonsense\": syntax error");
+// ```
+error_text :: (error: Sqlite_Error) -> string {
+    if error.kind == .NONE return "no error";
+    return tprint("%: %", error.kind, error.message);
+} @UseResult
+
+// Which constraint a `.CONSTRAINT` error broke.
+Sqlite_Constraint :: enum s32 {
+    NONE        :: 0;    // Not a constraint failure.
+    CHECK       :: 1;
+    COMMIT_HOOK :: 2;
+    FOREIGN_KEY :: 3;
+    FUNCTION    :: 4;
+    NOT_NULL    :: 5;
+    PRIMARY_KEY :: 6;
+    TRIGGER     :: 7;
+    UNIQUE      :: 8;
+    VTAB        :: 9;
+    ROWID       :: 10;
+    PINNED      :: 11;
+    DATATYPE    :: 12;
+}
+
+// Which constraint this error broke, or `.NONE` if it's some other error.
+//
+// ```jai
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// exec(db, "create table t(a unique)");
+// exec(db, "insert into t values (1)");
+// assert(failed_constraint(exec(db, "insert into t values (1)")) == .UNIQUE);
+// assert(failed_constraint(exec(db, "nonsense")) == .NONE);
+// ```
+failed_constraint :: (error: Sqlite_Error) -> Sqlite_Constraint {
+    if error.kind != .CONSTRAINT return .NONE;
+    // SQLite's extended constraint codes are CONSTRAINT | (n << 8), and the enum holds n.
+    n := error.code >> 8;
+    if n < 1 || n > xx Sqlite_Constraint.DATATYPE return .NONE;
+    return cast(Sqlite_Constraint) n;
+} @UseResult
 
 // ---- Connections --------------------------------------------------------------------------------------------------
 
-Db :: struct {
-    handle: *C.sqlite3;
+// A connection. Get one from [open_sqlite] and release it with [close]. A zero or closed value isn't open: calls that can
+// fail report `.MISUSE`, and the rest read as empty, with 0, false or "".
+//
+// With SQLite's default serialized mode, one connection may be used from several threads.
+Sqlite_Db :: struct {
+    handle: *C.sqlite3;    // Passes straight to the raw API: `C :: #import "sqlite/c";`.
 }
 
-Open_Flags :: enum_flags u32 {
+// How [open_sqlite] opens a file.
+Sqlite_Open_Flags :: enum_flags u32 {
     READONLY     :: 0x00000001;
     READWRITE    :: 0x00000002;
     CREATE       :: 0x00000004;
@@ -85,9 +151,9 @@ Open_Flags :: enum_flags u32 {
 }
 
 // Opens a database file, UTF-8 path, creating it by default. Use ":memory:" for a private in-memory database, and ""
-// for a private temporary one on disk. Check the error, then `defer close(*db);`.
-open :: (path: string, flags: Open_Flags = Open_Flags.READWRITE | .CREATE) -> Db, Sqlite_Error {
-    db: Db;
+// for a private temporary one on disk. Pair it with [close], which is safe even when this fails.
+open_sqlite :: (path: string, flags: Sqlite_Open_Flags = Sqlite_Open_Flags.READWRITE | .CREATE) -> Sqlite_Db, Sqlite_Error {
+    db: Sqlite_Db;
     handle: *C.sqlite3;
     rc := C.open_v2(temp_c_string(path), *handle, cast(s32) flags, null);
     if rc != C.OK {
@@ -97,98 +163,168 @@ open :: (path: string, flags: Open_Flags = Open_Flags.READWRITE | .CREATE) -> Db
     }
     db.handle = handle;
     return db, .{};
-}
+} @Opens
 
-// Closes the connection. Safe to call twice. A statement you have not finalized keeps the connection's memory alive
-// until you do, so nothing dangles.
-close :: (db: *Db) {
+// Closes the connection and zeroes it. Safe twice, and on a zero or failed value. A statement you haven't closed keeps
+// the connection's memory alive until you do, so nothing dangles.
+close :: (db: *Sqlite_Db) {
     if db.handle C.close_v2(db.handle);
-    db.handle = null;
+    db.* = .{};
 }
 
 // Runs SQL. With no arguments, `sql` may hold many statements separated by semicolons. With arguments, it must be one
 // statement, or you get an error; they are bound to its parameters in order, as in [bind_all].
 //
-//     exec(db, "create table t(a); create index t_a on t(a);");
-//     exec(db, "insert into t values (?)", 42);
-exec :: (db: Db, sql: string, args: ..Any) -> Sqlite_Error {
+// ```jai
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// assert(exec(db, "create table t(a); create index t_a on t(a);").kind == .NONE);
+// assert(exec(db, "insert into t values (?)", 42).kind == .NONE);
+// assert(query_value(db, int, "select a from t") == 42);
+// ```
+exec :: (db: Sqlite_Db, sql: string, args: ..Any) -> Sqlite_Error {
     if !db.handle return closed_error();
     if args.count == 0 {
-        rc := C.exec(db.handle, temp_c_string(sql), null, null, null);
+        text := temp_c_string(sql);
+        rc: s32;
+        in_caller_context(db.handle, #code { rc = C.exec(db.handle, text, null, null, null); });
         return ifx rc == C.OK then Sqlite_Error.{} else make_error(db.handle, rc);
     }
     s, err := prepare_one(db, sql);
-    if err.code return err;
-    defer finalize(*s);
+    if err.kind return err;
+    defer close(*s);
     return exec(s, ..args);
 }
 
 // The rowid of the most recent successful INSERT.
-last_insert_rowid :: (db: Db) -> s64 { return C.last_insert_rowid(db.handle); }
+last_insert_rowid :: (db: Sqlite_Db) -> s64 {
+    if !db.handle return 0;
+    return C.last_insert_rowid(db.handle);
+} @UseResult
 
 // Rows changed by the most recent INSERT, UPDATE or DELETE.
-changes :: (db: Db) -> s64 { return C.changes64(db.handle); }
+changes :: (db: Sqlite_Db) -> s64 {
+    if !db.handle return 0;
+    return C.changes64(db.handle);
+} @UseResult
 
 // Rows changed since the connection opened.
-total_changes :: (db: Db) -> s64 { return C.total_changes64(db.handle); }
+total_changes :: (db: Sqlite_Db) -> s64 {
+    if !db.handle return 0;
+    return C.total_changes64(db.handle);
+} @UseResult
 
 // How long to wait on a locked database before failing with `.BUSY`. By default, SQLite does not wait.
-busy_timeout :: (db: Db, milliseconds: int) -> Sqlite_Error {
+busy_timeout :: (db: Sqlite_Db, milliseconds: int) -> Sqlite_Error {
+    if !db.handle return closed_error();
     rc := C.busy_timeout(db.handle, cast(s32) milliseconds);
     return ifx rc == C.OK then Sqlite_Error.{} else make_error(db.handle, rc);
 }
 
 // Stops running queries on this connection, from any thread. They fail with `.INTERRUPT`.
-interrupt :: (db: Db) { C.interrupt(db.handle); }
+interrupt :: (db: Sqlite_Db) {
+    if db.handle C.interrupt(db.handle);
+}
 
 // True when a transaction is open.
-in_transaction :: (db: Db) -> bool { return C.get_autocommit(db.handle) == 0; }
+in_transaction :: (db: Sqlite_Db) -> bool {
+    if !db.handle return false;
+    return C.get_autocommit(db.handle) == 0;
+} @UseResult
 
-// SQLite's version, such as "3.54.1".
-sqlite_version :: () -> string { return to_string(C.libversion()); }
+// SQLite's version, such as "3.54.1". Static.
+sqlite_version :: () -> string { return to_string(C.libversion()); } @UseResult
 
 // SQLite's version as a number, such as 3054001.
-sqlite_version_number :: () -> int { return C.libversion_number(); }
+sqlite_version_number :: () -> int { return C.libversion_number(); } @UseResult
+
+// Sends SQLite's own log (syntax errors, recoveries, misuse) to the current `context.logger`, from now on. This is
+// opt-in because it applies to the whole process. SQLite doesn't guard this setting against threads, so call it while
+// no other thread is using SQLite. The logger may then be called from any thread that uses SQLite, in a fresh context.
+// Notices arrive as `.VERBOSE_ONLY`, warnings as `.WARNING` and the rest as `.ERROR`.
+//
+// ```jai
+// count: int;
+// counter :: (message: string, data: *void, info: Log_Info) { (cast(*int) data).* += 1; }
+// context.logger = counter;
+// context.logger_data = *count;
+// assert(use_context_logger().kind == .NONE);
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// exec(db, "nonsense");
+// assert(count == 1);
+// ```
+use_context_logger :: () -> Sqlite_Error {
+    log_target = context.logger;
+    log_target_data = context.logger_data;
+    rc := C.config(C.CONFIG_LOG, log_trampoline, cast(*void) null);
+    return ifx rc == C.OK then Sqlite_Error.{} else make_error(null, rc);
+}
 
 // ---- Prepared statements ------------------------------------------------------------------------------------------
 
-Stmt :: struct {
-    handle: *C.stmt;
+// A compiled statement. Get one from [prepare] and release it with [close]. A zero or closed value isn't open: calls that
+// can fail report `.MISUSE`, and the rest read as empty, with 0, false, NULL or "".
+Sqlite_Stmt :: struct {
+    handle: *C.stmt;        // Passes straight to the raw API: `C :: #import "sqlite/c";`.
     error: Sqlite_Error;    // Set when a `for row: rows(*stmt)` loop ends because of a failure. Check it after the loop.
 }
 
-// Compiles one statement. `tail` is the SQL after it, for walking a script; it borrows from `sql`.
-// SQL with no statement in it, such as a comment, gives an error. Check it, then `defer finalize(*stmt);`.
-prepare :: (db: Db, sql: string, persistent := false) -> Stmt, Sqlite_Error, tail: string {
-    s: Stmt;
-    if !db.handle return s, closed_error(), "";
+// Compiles the first statement in `sql`, ignoring any others; see [prepare_next] to walk them. SQL with no statement in
+// it, such as a comment, gives an error. Pair it with [close], which is safe even when this fails.
+prepare :: (db: Sqlite_Db, sql: string, persistent := false) -> Sqlite_Stmt, Sqlite_Error {
+    s, _, err := prepare_next(db, sql, persistent);
+    return s, err;
+} @Opens
+
+// Compiles the first statement in `sql`, and gives the SQL after it, borrowed from `sql`, for walking a script. An
+// exhausted script gives `.MISUSE`, as there is no statement left.
+//
+// ```jai
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// a, rest, err := prepare_next(db, "select 1; select 2");
+// defer close(*a);
+// assert(err.kind == .NONE && rest == " select 2");
+// b, end, err2 := prepare_next(db, rest);
+// defer close(*b);
+// assert(err2.kind == .NONE && end == "");
+// ```
+prepare_next :: (db: Sqlite_Db, sql: string, persistent := false) -> Sqlite_Stmt, tail: string, Sqlite_Error {
+    s: Sqlite_Stmt;
+    if !db.handle return s, "", closed_error();
     end: *u8;
     flags: u32 = xx ifx persistent then C.PREPARE_PERSISTENT else 0;
-    rc := C.prepare_v3(db.handle, sql.data, cast(s32) sql.count, flags, *s.handle, *end);
-    if rc != C.OK return s, make_error(db.handle, rc), "";
+    rc: s32;
+    in_caller_context(db.handle, #code { rc = C.prepare_v3(db.handle, sql.data, cast(s32) sql.count, flags, *s.handle, *end); });
+    if rc != C.OK return s, "", make_error(db.handle, rc);
     tail := to_string(end, sql.count - (end - sql.data));
-    if !s.handle return s, simple_error(.MISUSE, "prepare: the SQL holds no statement"), tail;
-    return s, .{}, tail;
-}
+    if !s.handle return s, tail, simple_error(.MISUSE, "prepare: the SQL holds no statement");
+    return s, tail, .{};
+} @Opens
 
-// Frees the statement. Safe to call twice.
-finalize :: (s: *Stmt) {
-    C.finalize(s.handle);
-    s.handle = null;
+// Frees the statement and zeroes it. Safe twice, and on a zero or failed value.
+close :: (s: *Sqlite_Stmt) {
+    if s.handle C.finalize(s.handle);
+    s.* = .{};
 }
 
 // Rewinds, ready to run again. Bindings stay; see [clear_bindings].
-reset :: (s: Stmt) {
+reset :: (s: Sqlite_Stmt) {
+    if !s.handle return;
     C.reset(s.handle);    // Its code only repeats a failure of the last step, which that step already reported.
 }
 
 // Sets every parameter to NULL.
-clear_bindings :: (s: Stmt) { C.clear_bindings(s.handle); }
+clear_bindings :: (s: Sqlite_Stmt) {
+    if !s.handle return;
+    C.clear_bindings(s.handle);
+}
 
 // Advances one row. Returns true when a row is ready to read, and false when the statement has finished.
-step :: (s: Stmt) -> has_row: bool, Sqlite_Error {
+step :: (s: Sqlite_Stmt) -> has_row: bool, Sqlite_Error {
     if !s.handle return false, closed_error();
-    rc := C.step(s.handle);
+    rc := step_in_context(s.handle);
     if rc == C.ROW  return true, .{};
     if rc == C.DONE return false, .{};
     return false, make_error(C.db_handle(s.handle), rc);
@@ -196,80 +332,106 @@ step :: (s: Stmt) -> has_row: bool, Sqlite_Error {
 
 // Binds `args` if there are any, runs the statement to completion, and rewinds it, so it can go round again.
 //
-//     insert := prepare(db, "insert into t values (?, ?)");
-//     defer finalize(*insert);
-//     for names exec(insert, it, it_index);
-exec :: (s: Stmt, args: ..Any) -> Sqlite_Error {
+// ```jai
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// exec(db, "create table t(name, position)");
+// insert := prepare(db, "insert into t values (?, ?)");
+// defer close(*insert);
+// for string.["a", "b"] assert(exec(insert, it, it_index).kind == .NONE);
+// assert(query_value(db, int, "select count(*) from t") == 2);
+// ```
+exec :: (s: Sqlite_Stmt, args: ..Any) -> Sqlite_Error {
     if !s.handle return closed_error();
     C.reset(s.handle);
     if args.count {
         err := bind_all(s, ..args);
-        if err.code return err;
+        if err.kind return err;
     }
     defer C.reset(s.handle);
     while true {
-        rc := C.step(s.handle);
+        rc := step_in_context(s.handle);
         if rc == C.DONE return .{};
         if rc != C.ROW  return make_error(C.db_handle(s.handle), rc);
     }
     return .{};
 }
 
-// The SQL it was prepared from.
-sql_text :: (s: Stmt) -> string { return to_string(C.sql(s.handle)); }
+// The SQL it was prepared from, borrowed until the statement is closed.
+sql_text :: (s: Sqlite_Stmt) -> string {
+    if !s.handle return "";
+    return to_string(C.sql(s.handle));
+} @UseResult
 
 // The SQL with parameters filled in, in temporary storage.
-expanded_sql :: (s: Stmt) -> string {
+expanded_sql :: (s: Sqlite_Stmt) -> string {
+    if !s.handle return "";
     p := C.expanded_sql(s.handle);
     if !p return "";
     defer C.free(p);
-    return copy_temporary_string(to_string(p));
-}
+    return copy_string(to_string(p),, temp);
+} @UseResult
 
 // True when running it cannot change the database.
-is_readonly :: (s: Stmt) -> bool { return C.stmt_readonly(s.handle) != 0; }
+is_readonly :: (s: Sqlite_Stmt) -> bool {
+    if !s.handle return false;
+    return C.stmt_readonly(s.handle) != 0;
+} @UseResult
 
-parameter_count :: (s: Stmt) -> int { return C.bind_parameter_count(s.handle); }
+// How many parameters it takes.
+parameter_count :: (s: Sqlite_Stmt) -> int {
+    if !s.handle return 0;
+    return C.bind_parameter_count(s.handle);
+} @UseResult
 
 // The 1-based index of ":name", "@name" or "$name", including the prefix. 0 when there is none.
-parameter_index :: (s: Stmt, name: string) -> int {
+parameter_index :: (s: Sqlite_Stmt, name: string) -> int {
+    if !s.handle return 0;
     return C.bind_parameter_index(s.handle, temp_c_string(name));
-}
+} @UseResult
 
 // ---- Binding parameters -------------------------------------------------------------------------------------------
 
 // Binds NULL: `bind(stmt, 1, SQL_NULL)`, `exec(db, "insert into t values (?)", SQL_NULL)`.
 Sql_Null :: struct {}
+// The value of [Sql_Null].
 SQL_NULL :: Sql_Null.{};
 
-// Binds a value to a parameter. `index` counts from 1. These types work:
-//     integers, enums, bool (as 0 or 1), float32, float64, string (as TEXT), [] u8 (as BLOB), Sql_Null, Sqlite_Value
-// Strings and blobs are copied. See [bind_static] to avoid that.
-bind :: (s: Stmt, index: int, value: int) -> Sqlite_Error {
+// Binds an integer to a parameter. `index` counts from 1. Every `bind` takes the same index, or a parameter's name, and
+// reports a bad one. The types are integers, enums, bool (as 0 or 1), float32, float64, string (as TEXT), [] u8 (as
+// BLOB), [Sql_Null] and [Sqlite_Value]; any other is a compile error. Strings and blobs are copied. See [bind_static] to
+// avoid that.
+bind :: (s: Sqlite_Stmt, index: int, value: int) -> Sqlite_Error {
     return checked(s, C.bind_int64(s.handle, cast(s32) index, value));
 }
 
-bind :: (s: Stmt, index: int, value: float64) -> Sqlite_Error {
+// Binds a float, as for the integer form.
+bind :: (s: Sqlite_Stmt, index: int, value: float64) -> Sqlite_Error {
     return checked(s, C.bind_double(s.handle, cast(s32) index, value));
 }
 
-bind :: (s: Stmt, index: int, value: string) -> Sqlite_Error {
+// Binds a copy of a string, as TEXT.
+bind :: (s: Sqlite_Stmt, index: int, value: string) -> Sqlite_Error {
     return bind_text(s, index, value, C.TRANSIENT);
 }
 
-bind :: (s: Stmt, index: int, value: [] u8) -> Sqlite_Error {
+// Binds a copy of some bytes, as a BLOB.
+bind :: (s: Sqlite_Stmt, index: int, value: [] u8) -> Sqlite_Error {
     return bind_blob(s, index, value, C.TRANSIENT);
 }
 
-bind :: (s: Stmt, index: int, value: bool) -> Sqlite_Error {
+// Binds true as 1 and false as 0.
+bind :: (s: Sqlite_Stmt, index: int, value: bool) -> Sqlite_Error {
     return bind(s, index, cast(int) ifx value then 1 else 0);
 }
 
-bind :: (s: Stmt, index: int, value: Sql_Null) -> Sqlite_Error {
+// Binds NULL.
+bind :: (s: Sqlite_Stmt, index: int, value: Sql_Null) -> Sqlite_Error {
     return checked(s, C.bind_null(s.handle, cast(s32) index));
 }
 
-bind :: (s: Stmt, index: int, value: Sqlite_Value) -> Sqlite_Error {
+// Binds whatever a [Sqlite_Value] holds.
+bind :: (s: Sqlite_Stmt, index: int, value: Sqlite_Value) -> Sqlite_Error {
     if value.type == {
         case .INTEGER; return bind(s, index, value.integer);
         case .FLOAT;   return bind(s, index, value.real);
@@ -279,54 +441,62 @@ bind :: (s: Stmt, index: int, value: Sqlite_Value) -> Sqlite_Error {
     }
 }
 
-// The other widths of number, and enums.
-bind :: (s: Stmt, index: int, value: $T) -> Sqlite_Error {
+// Binds the other widths of number, enums, and distinct types of what `bind` takes.
+bind :: (s: Sqlite_Stmt, index: int, value: $T) -> Sqlite_Error
+#modify { return bind_modify(T); } {
     v := value;
     return bind_any(s, index, v);
 }
 
 // Binds to a named parameter, spelled as in the SQL: `bind(stmt, ":name", "Ada")`.
-bind :: (s: Stmt, name: string, value: $T) -> Sqlite_Error {
+bind :: (s: Sqlite_Stmt, name: string, value: $T) -> Sqlite_Error
+#modify { return bind_modify(T); } {
+    if !s.handle return closed_error();
     index := parameter_index(s, name);
     if index == 0 return simple_error(.RANGE, tprint("no parameter named %", name));
     return bind(s, index, value);
 }
 
-// The literal 1 must bind as an integer, and 0.1 as a float64 without passing through float32.
-bind :: (s: Stmt, name: string, value: int) -> Sqlite_Error {
+// Binds an integer to a named parameter: the literal 1 must bind as an integer.
+bind :: (s: Sqlite_Stmt, name: string, value: int) -> Sqlite_Error {
+    if !s.handle return closed_error();
     index := parameter_index(s, name);
     if index == 0 return simple_error(.RANGE, tprint("no parameter named %", name));
     return bind(s, index, value);
 }
 
-bind :: (s: Stmt, name: string, value: float64) -> Sqlite_Error {
+// Binds a float to a named parameter: the literal 0.1 must bind as a float64, without passing through float32.
+bind :: (s: Sqlite_Stmt, name: string, value: float64) -> Sqlite_Error {
+    if !s.handle return closed_error();
     index := parameter_index(s, name);
     if index == 0 return simple_error(.RANGE, tprint("no parameter named %", name));
     return bind(s, index, value);
 }
 
-// Binds without copying. `value` must stay valid until that parameter is rebound or the statement is finalized.
-bind_static :: (s: Stmt, index: int, value: string) -> Sqlite_Error {
+// Binds text without copying. `value` must stay valid until that parameter is rebound or the statement is closed.
+bind_static :: (s: Sqlite_Stmt, index: int, value: string) -> Sqlite_Error {
     return bind_text(s, index, value, C.STATIC);
 }
 
-bind_static :: (s: Stmt, index: int, value: [] u8) -> Sqlite_Error {
+// Binds a blob without copying. `value` must stay valid until that parameter is rebound or the statement is closed.
+bind_static :: (s: Sqlite_Stmt, index: int, value: [] u8) -> Sqlite_Error {
     return bind_blob(s, index, value, C.STATIC);
 }
 
 // Binds a blob of `count` zero bytes, to be filled in later with [blob_open].
-bind_zeroblob :: (s: Stmt, index: int, count: int) -> Sqlite_Error {
+bind_zeroblob :: (s: Sqlite_Stmt, index: int, count: int) -> Sqlite_Error {
     return checked(s, C.bind_zeroblob64(s.handle, cast(s32) index, cast(u64) count));
 }
 
-// Binds every value in order, from parameter 1. Types as for [bind]. A null pointer binds NULL.
+// Binds every value in order, from parameter 1. Types as for [bind]. A null pointer binds NULL. As these arrive as `Any`,
+// a value of another type is an error when it runs, not when it compiles.
 //
 // A bare float literal in `..Any` is a float32, so 0.1 arrives as 0.100000001. Use a float64 variable or
 // `cast(float64) 0.1`. This applies to the arguments of `exec` and the query_* procedures too, though not to [bind].
-bind_all :: (s: Stmt, args: ..Any) -> Sqlite_Error {
+bind_all :: (s: Sqlite_Stmt, args: ..Any) -> Sqlite_Error {
     for args {
         err := bind_any(s, it_index + 1, it);
-        if err.code return err;
+        if err.kind return err;
     }
     return .{};
 }
@@ -334,14 +504,22 @@ bind_all :: (s: Stmt, args: ..Any) -> Sqlite_Error {
 // Binds the members of a struct to the parameters named after them. Every parameter needs a member; other members are
 // ignored. Member types as for [bind].
 //
-//     Person :: struct { name: string; age: int; }
-//     insert := prepare(db, "insert into people(name, age) values (:name, :age)");
-//     bind_struct(insert, Person.{"Ada", 36});
-//     exec(insert);
-bind_struct :: (s: Stmt, value: $T) -> Sqlite_Error {
+// ```jai
+// Person :: struct { name: string; age: int; }
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// exec(db, "create table people(name, age)");
+// insert := prepare(db, "insert into people(name, age) values (:name, :age)");
+// defer close(*insert);
+// assert(bind_struct(insert, Person.{"Ada", 36}).kind == .NONE);
+// assert(exec(insert).kind == .NONE);
+// assert(query_value(db, int, "select age from people where name = 'Ada'") == 36);
+// ```
+bind_struct :: (s: Sqlite_Stmt, value: $T) -> Sqlite_Error
+#modify { return struct_modify(T, "bind_struct"); } {
+    if !s.handle return closed_error();
     v := value;
     info := type_info(T);
-    #assert(type_info(T).type == .STRUCT, "bind_struct needs a struct");
     for i: 1..parameter_count(s) {
         full := to_string(C.bind_parameter_name(s.handle, cast(s32) i));
         if !full return simple_error(.RANGE, tprint("parameter % has no name to find a member by", i));
@@ -354,28 +532,39 @@ bind_struct :: (s: Stmt, value: $T) -> Sqlite_Error {
         a.type = member.type;
         a.value_pointer = (cast(*u8) *v) + member.offset_in_bytes;
         err := bind_any(s, i, a);
-        if err.code return err;
+        if err.kind return err;
     }
     return .{};
 }
 
 // ---- Reading rows -------------------------------------------------------------------------------------------------
 
-// Steps through a statement's rows. It rewinds before and after, so `break` is fine and it can run again.
-// A failure ends the loop and is left in `stmt.error`.
+// Steps through a statement's rows. It rewinds before and after, so `break` is fine and it can run again. `it` is the
+// statement itself, for [column] and [row_as]; what they read lasts until the next row. A failure ends the loop and is
+// left in `stmt.error`, which starts each loop clear.
 //
-//     for row: rows(*stmt) print("%: %\n", it_index, column(row, 0, string));
-//     if stmt.error.code log_error("%", stmt.error.message);
-rows :: (s: *Stmt) -> Stmt_Rows {
+// `for` needs a plain `#import "sqlite";` or a local `using`, as a named import doesn't reach this iterator.
+//
+// ```jai
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// q := prepare(db, "select 'a' union all select 'b' order by 1");
+// defer close(*q);
+// for row: rows(*q) assert(column(row, 0, string) == (ifx it_index == 0 then "a" else "b"));
+// assert(q.error.kind == .NONE);
+// ```
+rows :: (s: *Sqlite_Stmt) -> Sqlite_Rows {
     return .{s};
+} @UseResult
+
+// What [rows] returns, for `for` to go over.
+Sqlite_Rows :: struct {
+    stmt: *Sqlite_Stmt;
 }
 
-Stmt_Rows :: struct {
-    stmt: *Stmt;
-}
-
-for_expansion :: (r: Stmt_Rows, body: Code, flags: For_Flags) #expand {
-    #assert(flags == 0, "rows() iterates forward, by value");
+// See [rows].
+for_expansion :: (r: Sqlite_Rows, body: Code, flags: For_Flags) #expand {
+    #assert(flags == 0, "sqlite.rows: this goes forward, by value");
     s := r.stmt;
     s.error = .{};
     `it_index := -1;
@@ -385,7 +574,7 @@ for_expansion :: (r: Stmt_Rows, body: Code, flags: For_Flags) #expand {
         C.reset(s.handle);
         defer C.reset(s.handle);
         while true {
-            rc := C.step(s.handle);
+            rc := step_in_context(s.handle);
             if rc != C.ROW {
                 if rc != C.DONE s.error = make_error(C.db_handle(s.handle), rc);
                 break;
@@ -398,7 +587,7 @@ for_expansion :: (r: Stmt_Rows, body: Code, flags: For_Flags) #expand {
 }
 
 // The types SQLite stores.
-Column_Type :: enum s32 {
+Sqlite_Column_Type :: enum s32 {
     INTEGER :: 1;
     FLOAT   :: 2;
     TEXT    :: 3;
@@ -406,38 +595,55 @@ Column_Type :: enum s32 {
     NULL    :: 5;
 }
 
-// Any value, for when the type is only known when running. Text and blobs are borrowed, like those from [column].
+// Any value, for when the type is only known when running. Text and blobs are borrowed, like those from [column], except
+// from a query_* procedure, which makes it own them: release one with [free_row].
 Sqlite_Value :: struct {
-    type: Column_Type = .NULL;
+    type: Sqlite_Column_Type = .NULL;
     integer: s64;
     real: float64;
     text: string;
     blob: [] u8;
 }
 
-column_count :: (s: Stmt) -> int { return C.column_count(s.handle); }
+// How many columns each row has.
+column_count :: (s: Sqlite_Stmt) -> int {
+    if !s.handle return 0;
+    return C.column_count(s.handle);
+} @UseResult
 
-// A result column's name, valid until the statement is finalized.
-column_name :: (s: Stmt, index: int) -> string { return to_string(C.column_name(s.handle, cast(s32) index)); }
+// A result column's name, borrowed until the statement is closed.
+column_name :: (s: Sqlite_Stmt, index: int) -> string {
+    if !s.handle return "";
+    return to_string(C.column_name(s.handle, cast(s32) index));
+} @UseResult
 
 // The index of the result column called `name`, ignoring case; -1 when there is none.
-column_index :: (s: Stmt, name: string) -> int {
+column_index :: (s: Sqlite_Stmt, name: string) -> int {
     for i: 0..column_count(s) - 1 if equal_nocase(column_name(s, i), name) return i;
     return -1;
-}
+} @UseResult
 
 // The type of this value in the current row. Each row can differ.
-column_type :: (s: Stmt, index: int) -> Column_Type { return cast(Column_Type) C.column_type(s.handle, cast(s32) index); }
+column_type :: (s: Sqlite_Stmt, index: int) -> Sqlite_Column_Type {
+    if !s.handle return .NULL;
+    return cast(Sqlite_Column_Type) C.column_type(s.handle, cast(s32) index);
+} @UseResult
 
-is_null :: (s: Stmt, index: int) -> bool { return C.column_type(s.handle, cast(s32) index) == C.NULL; }
+// True when this value in the current row is NULL.
+is_null :: (s: Sqlite_Stmt, index: int) -> bool {
+    if !s.handle return true;
+    return C.column_type(s.handle, cast(s32) index) == C.NULL;
+} @UseResult
 
-// Reads a column of the current row, as `T`. `index` counts from 0. These types work:
-//     integers, enums, bool, float32, float64, string, [] u8, Sqlite_Value
+// Reads a column of the current row, as `T`. `index` counts from 0. `T` may be an integer, an enum, bool, float32,
+// float64, string, [] u8 or [Sqlite_Value]; any other is a compile error.
+//
 // SQLite converts if it must, so asking for an int from TEXT '12' gives 12. NULL reads as 0, false or empty: use
 // [is_null] or [column_or] when that matters. Integers too big for `T` are truncated.
 //
-// A string or [] u8 borrows from SQLite. It is valid until the next step, reset or finalize. `copy_string` to keep it.
-column :: (s: Stmt, index: int, $T: Type) -> T {
+// A string or [] u8 is borrowed from SQLite, valid until the next step, reset or close. `copy_string` to keep it.
+column :: (s: Sqlite_Stmt, index: int, $T: Type) -> T
+#modify { return column_modify(T, "column"); } {
     i := cast(s32) index;
     #if T == string {
         p := C.column_text(s.handle, i);
@@ -449,7 +655,7 @@ column :: (s: Stmt, index: int, $T: Type) -> T {
         return out;
     } else #if T == Sqlite_Value {
         out: Sqlite_Value;
-        out.type = cast(Column_Type) C.column_type(s.handle, i);
+        out.type = cast(Sqlite_Column_Type) C.column_type(s.handle, i);
         if out.type == {
             case .INTEGER; out.integer = C.column_int64(s.handle, i);
             case .FLOAT;   out.real = C.column_double(s.handle, i);
@@ -461,203 +667,328 @@ column :: (s: Stmt, index: int, $T: Type) -> T {
         return C.column_int64(s.handle, i) != 0;
     } else #if type_info(T).type == .FLOAT {
         return cast(T) C.column_double(s.handle, i);
-    } else #if type_info(T).type == .INTEGER || type_info(T).type == .ENUM {
-        return cast,no_check(T) C.column_int64(s.handle, i);
     } else {
-        #assert(false, "column: unsupported type");
+        return cast,no_check(T) C.column_int64(s.handle, i);
     }
-}
+} @UseResult
 
-// Reads a column by name. A column that is not there reads as 0, false or empty.
-column :: (s: Stmt, name: string, $T: Type) -> T {
+// Reads a column by name. A column that is not there reads as 0, false or empty. Strings and blobs are borrowed likewise.
+column :: (s: Sqlite_Stmt, name: string, $T: Type) -> T
+#modify { return column_modify(T, "column"); } {
     index := column_index(s, name);
     if index < 0 { none: T; return none; }
     return column(s, index, T);
-}
+} @UseResult
 
-// Reads a column, giving `fallback` if it is NULL: `column_or(row, 1, -1)`.
-column_or :: (s: Stmt, index: int, fallback: $T) -> T {
+// Reads a column, giving `fallback` if it is NULL: `column_or(row, 1, -1)`. Strings and blobs are borrowed likewise.
+column_or :: (s: Sqlite_Stmt, index: int, fallback: $T) -> T
+#modify { return column_modify(T, "column_or"); } {
     if is_null(s, index) return fallback;
     return column(s, index, T);
-}
+} @UseResult
 
 // Reads the current row into a struct: each column fills the member of that name, ignoring case. Other columns and
-// members are left alone, so members keep their defaults. Member types as for [column]; strings borrow likewise.
+// members are left alone, so members keep their defaults, and a member marked `@ignore` is never filled. Member types as
+// for [column], and strings and blobs are borrowed likewise. [copy_row] keeps one past the next step.
 //
-//     Person :: struct { name: string; age: int; }
-//     for row: rows(*q) { p := row_as(row, Person); ... }
-row_as :: (s: Stmt, $T: Type) -> T {
-    #assert(type_info(T).type == .STRUCT, "row_as needs a struct");
+// ```jai
+// Person :: struct { name: string; age: int; }
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// q := prepare(db, "select 'Ada' as name, 36 as age");
+// defer close(*q);
+// for row: rows(*q) {
+//     p := row_as(row, Person);
+//     assert(p.name == "Ada" && p.age == 36);
+// }
+// ```
+row_as :: (s: Sqlite_Stmt, $T: Type) -> T
+#modify { return struct_modify(T, "row_as"); } {
     out: T;
     read_row(s, type_info(T), *out);
     return out;
-}
+} @UseResult
 
 // ---- One-call queries ---------------------------------------------------------------------------------------------
 
-// Runs a query for its first row's first column. A query with no rows gives `.DONE`. Strings and blobs are copied to
-// temporary storage.
+// Runs a query for its first row's first column, as `T`, as for [column]. A query with no rows gives `.DONE`.
 //
-//     count, err := query_value(db, int, "select count(*) from people where age > ?", 30);
-query_value :: (db: Db, $T: Type, sql: string, args: ..Any) -> T, Sqlite_Error {
+// A string, blob or text in a [Sqlite_Value] comes from `context.allocator`: release it with `free`, `array_free` or
+// [free_row], or write `,, temp` at the call. Numbers allocate nothing.
+//
+// ```jai
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// n, err := query_value(db, int, "select 6 * ?", 7);
+// assert(err.kind == .NONE && n == 42);
+//
+// text := query_value(db, string, "select 'hi'");
+// defer free(text);
+// assert(text == "hi");
+//
+// assert(query_value(db, string, "select 'for now'",, temp) == "for now");
+// ```
+query_value :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> T, Sqlite_Error
+#modify { return column_modify(T, "query_value"); } {
     none: T;
     s, err := prepare_one(db, sql);
-    if err.code return none, err;
-    defer finalize(*s);
+    if err.kind return none, err;
+    defer close(*s);
     err = bind_all(s, ..args);
-    if err.code return none, err;
+    if err.kind return none, err;
     has_row:, err = step(s);
-    if err.code return none, err;
+    if err.kind return none, err;
     if !has_row return none, no_rows_error();
-    return temporary_copy(column(s, 0, T)), .{};
-}
-
-// Runs a query for its first row, as a struct with [row_as]. A query with no rows gives `.DONE`. Strings and blobs are
-// copied to temporary storage.
-query_row :: (db: Db, $T: Type, sql: string, args: ..Any) -> T, Sqlite_Error {
-    none: T;
-    s, err := prepare_one(db, sql);
-    if err.code return none, err;
-    defer finalize(*s);
-    err = bind_all(s, ..args);
-    if err.code return none, err;
-    has_row:, err = step(s);
-    if err.code return none, err;
-    if !has_row return none, no_rows_error();
-    out := row_as(s, T);
-    copy_members_to_temporary(type_info(T), *out);
+    out := column(s, 0, T);
+    own(type_info(T), *out);
     return out, .{};
-}
+} @UseResult
 
-// Runs a query for every row, each a struct as from [row_as]. The array, strings and blobs are in temporary storage.
-query_all :: (db: Db, $T: Type, sql: string, args: ..Any) -> [] T, Sqlite_Error {
-    out: [..] T;
-    out.allocator = temp;
+// Runs a query for its first row, as a struct with [row_as]. A query with no rows gives `.DONE`, with every member zero.
+//
+// Its strings and blobs come from `context.allocator`, including any default a member kept: release them with [free_row],
+// which is safe on a failed result, or write `,, temp` at the call.
+//
+// ```jai
+// Person :: struct { name: string; age: int; }
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// p, err := query_row(db, Person, "select 'Ada' as name, 36 as age");
+// defer free_row(*p);
+// assert(err.kind == .NONE && p.name == "Ada" && p.age == 36);
+// ```
+query_row :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> T, Sqlite_Error
+#modify { return struct_modify(T, "query_row"); } {
     s, err := prepare_one(db, sql);
-    if err.code return out, err;
-    defer finalize(*s);
+    if err.kind return zeroed(T), err;
+    defer close(*s);
     err = bind_all(s, ..args);
-    if err.code return out, err;
+    if err.kind return zeroed(T), err;
+    has_row:, err = step(s);
+    if err.kind return zeroed(T), err;
+    if !has_row return zeroed(T), no_rows_error();
+    out := row_as(s, T);
+    own(type_info(T), *out);
+    return out, .{};
+} @UseResult
+
+// Runs a query for every row, each a struct as from [row_as]. A failure gives no rows.
+//
+// The array and its strings and blobs come from `context.allocator`: release them with [free_rows], or write `,, temp`
+// at the call.
+//
+// ```jai
+// Person :: struct { name: string; age: int; }
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// exec(db, "create table people(name, age); insert into people values ('Ada', 36), ('Alan', 41)");
+//
+// people, err := query_all(db, Person, "select name, age from people where age > ? order by age", 30);
+// defer free_rows(people);
+// assert(err.kind == .NONE && people.count == 2 && people[1].name == "Alan");
+//
+// for query_all(db, Person, "select name, age from people",, temp) assert(it.age > 30);
+// ```
+query_all :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> [] T, Sqlite_Error
+#modify { return struct_modify(T, "query_all"); } {
+    out: [..] T;
+    s, err := prepare_one(db, sql);
+    if err.kind return out, err;
+    defer close(*s);
+    err = bind_all(s, ..args);
+    if err.kind return out, err;
     for row: rows(*s) {
         item := row_as(row, T);
-        copy_members_to_temporary(type_info(T), *item);
+        own(type_info(T), *item);
         array_add(*out, item);
     }
-    return out, s.error;
+    if s.error.kind {
+        free_rows(cast([] T) out);
+        none: [] T;
+        return none, s.error;
+    }
+    return out, .{};
+} @UseResult
+
+// A deep copy of a struct in `context.allocator`, for keeping a row past the next step. Its strings, arrays and nested
+// structs are copied, apart from members marked `@ignore`. Release it with [free_row].
+//
+// ```jai
+// Person :: struct { name: string; age: int; }
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// q := prepare(db, "select 'Ada' as name, 36 as age");
+// defer close(*q);
+// kept: Person;
+// for row: rows(*q) kept = copy_row(row_as(row, Person));
+// defer free_row(*kept);
+// assert(kept.name == "Ada");
+// ```
+copy_row :: (row: $T) -> T
+#modify { return struct_modify(T, "copy_row"); } {
+    out := row;
+    own(type_info(T), *out);
+    return out;
+} @UseResult
+
+// Frees what a struct from [query_row], [copy_row] or a `sqlite/orm` call owns, and empties those members, so a second
+// call does nothing. It frees every string and array below it, apart from members marked `@ignore`, so it isn't for a
+// struct holding anything else. Call it under the allocator the row was made with.
+free_row :: (row: *$T)
+#modify { return struct_modify(T, "free_row"); } {
+    free_owned(type_info(T), row);
+}
+
+// Frees rows from [query_all] or a `sqlite/orm` call, and the array. Call it under the allocator they were made with.
+free_rows :: (rows: [] $T)
+#modify { return struct_modify(T, "free_rows"); } {
+    for * rows free_row(it);
+    array_free(rows);
 }
 
 // ---- Transactions -------------------------------------------------------------------------------------------------
 
-Transaction_Mode :: enum {
+// How [begin] takes locks.
+Sqlite_Transaction_Mode :: enum {
     DEFERRED;      // Takes locks when first needed.
     IMMEDIATE;     // Takes the write lock now, so later statements cannot fail with `.BUSY`.
     EXCLUSIVE;     // Also keeps readers out, outside WAL mode.
 }
 
-Transaction :: struct {
-    db: Db;
+// A transaction from [begin]. A zero value isn't open.
+Sqlite_Transaction :: struct {
+    db: Sqlite_Db;
     open: bool;
 }
 
-// Starts a transaction. `defer rollback(*tx);` then undoes it on every path that doesn't reach `commit(*tx)`:
+// Starts a transaction. `defer rollback(*tx);` then undoes it on every path that doesn't reach `commit(*tx)`.
 //
+// ```jai
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// exec(db, "create table t(a)");
+// {
 //     tx, err := begin(db);
-//     if err.code return err;
 //     defer rollback(*tx);
-//     err = exec(db, "update accounts set balance = balance - 10 where id = 1");
-//     if err.code return err;
-//     return commit(*tx);
-begin :: (db: Db, mode := Transaction_Mode.DEFERRED) -> Transaction, Sqlite_Error {
-    tx: Transaction;
+//     assert(err.kind == .NONE);
+//     exec(db, "insert into t values (1)");
+//     assert(commit(*tx).kind == .NONE);
+// }
+// {
+//     tx := begin(db);
+//     defer rollback(*tx);
+//     exec(db, "insert into t values (2)");
+// }
+// assert(query_value(db, int, "select count(*) from t") == 1);
+// ```
+begin :: (db: Sqlite_Db, mode := Sqlite_Transaction_Mode.DEFERRED) -> Sqlite_Transaction, Sqlite_Error {
+    tx: Sqlite_Transaction;
     tx.db = db;
     sql := ifx mode == .IMMEDIATE then "BEGIN IMMEDIATE" else ifx mode == .EXCLUSIVE then "BEGIN EXCLUSIVE" else "BEGIN";
     err := exec(db, sql);
-    tx.open = err.code == .OK;
+    tx.open = err.kind == .NONE;
     return tx, err;
 }
 
 // Makes the changes permanent. If this fails with `.BUSY`, the transaction stays open, and you can try again.
-commit :: (tx: *Transaction) -> Sqlite_Error {
+commit :: (tx: *Sqlite_Transaction) -> Sqlite_Error {
     if !tx.open return simple_error(.MISUSE, "commit: the transaction is not open");
     err := exec(tx.db, "COMMIT");
-    if err.code == .OK tx.open = false;
+    if err.kind == .NONE tx.open = false;
     return err;
 }
 
 // Undoes the changes. Does nothing when the transaction has already ended, so it is safe to defer.
-rollback :: (tx: *Transaction) -> Sqlite_Error {
+rollback :: (tx: *Sqlite_Transaction) -> Sqlite_Error {
     if !tx.open return .{};
     tx.open = false;
+    if !tx.db.handle return closed_error();
     // SQLite itself rolls back after some failures, such as a full disk.
     if !in_transaction(tx.db) return .{};
     return exec(tx.db, "ROLLBACK");
 }
 
-// Savepoints nest, and work inside or outside a transaction.
-savepoint :: (db: Db, name: string) -> Sqlite_Error {
+// Starts a savepoint. Savepoints nest, and work inside or outside a transaction.
+savepoint :: (db: Sqlite_Db, name: string) -> Sqlite_Error {
     return exec(db, tprint("SAVEPOINT %", quote_identifier(name)));
 }
 
 // Keeps the changes since the savepoint, and forgets it.
-release_savepoint :: (db: Db, name: string) -> Sqlite_Error {
+release_savepoint :: (db: Sqlite_Db, name: string) -> Sqlite_Error {
     return exec(db, tprint("RELEASE %", quote_identifier(name)));
 }
 
 // Undoes the changes since the savepoint, and keeps it.
-rollback_to_savepoint :: (db: Db, name: string) -> Sqlite_Error {
+rollback_to_savepoint :: (db: Sqlite_Db, name: string) -> Sqlite_Error {
     return exec(db, tprint("ROLLBACK TO %", quote_identifier(name)));
 }
 
 // ---- Scalar functions ---------------------------------------------------------------------------------------------
 
-// Details of the current call, for a function that asks for them with a first parameter of `*Function_Call`.
-Function_Call :: struct {
-    ctx: *C._context;
+// Details of the current call, for a function that asks for them with a first parameter of `*Sqlite_Function_Call`.
+Sqlite_Function_Call :: struct {
+    ctx: *C._context;    // For the raw API's `result_*` calls: `C :: #import "sqlite/c";`.
     user_data: *void;    // As given to [create_function].
     failed: bool;
 }
 
 // Makes the query fail with this message. What the function then returns is ignored.
-set_error :: (call: *Function_Call, message: string) {
+set_error :: (call: *Sqlite_Function_Call, message: string) {
     call.failed = true;
     C.result_error(call.ctx, message.data, cast(s32) message.count);
 }
 
 // Adds a function to SQL, using any Jai procedure. Its parameters say how many arguments it takes and how they are
-// converted; SQLite rejects calls with the wrong number.
+// converted; SQLite rejects calls with the wrong number. A type SQL can't pass is a compile error.
 //
-//     create_function(db, "add", (a: int, b: int) -> int { return a + b; });
-//     sum := query_value(db, int, "select add(2, 3)");
-//
-// Parameters are as for [column], with the same NULL behavior; ask for a Sqlite_Value to see NULL. Results are as for
+// Parameters are as for [column], with the same NULL behavior; ask for a [Sqlite_Value] to see NULL. Results are as for
 // [bind], and string and blob results are copied, so temporary ones are fine. No result gives NULL. Strings and blobs
 // you are passed are valid during the call.
 //
-// A first parameter of `call: *Function_Call` gets `call.user_data`, and can fail with [set_error].
+// A first parameter of `call: *Sqlite_Function_Call` gets `call.user_data`, and can fail with [set_error].
 //
 // Set `deterministic` when the result depends only on the arguments, which lets SQLite optimize and use it in indexes.
-// The procedure runs on the thread stepping the query, with a fresh context: the default allocator and logger, and
-// temporary storage that lasts for the call. The function stays registered until the connection closes.
-create_function :: (db: Db, name: string, f: $F, deterministic := false, user_data: *void = null) -> Sqlite_Error {
-    #assert(type_info(F).type == .PROCEDURE, "create_function needs a procedure");
+// The function stays registered until the connection closes.
+//
+// The procedure runs in the context of whoever is running the query, with its allocator, logger and `#add_context`
+// fields, and what it puts in temporary storage is released when it returns. This holds for every call in this module.
+// If you step a statement through the raw API, it runs in a fresh context instead, with the default allocator and logger
+// and temporary storage of its own. `create_function` can't be used in `#run`, as C can't yet call back into
+// compile-time code.
+//
+// ```jai
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// create_function(db, "add_up", (a: int, b: int) -> int { return a + b; });
+// assert(query_value(db, int, "select add_up(2, 3)") == 5);
+//
+// create_function(db, "shout", (s: string) -> string { return tprint("%!", s); });
+// assert(query_value(db, string, "select shout('hi')",, temp) == "hi!");
+// ```
+create_function :: (db: Sqlite_Db, name: string, f: $F, deterministic := false, user_data: *void = null) -> Sqlite_Error
+#modify { return function_modify(F); } {
     Bound :: struct {
         f: F;
         user_data: *void;
+        state: *Callback_State;
     }
     trampoline :: (ctx: *C._context, argc: s32, argv: **C.value) #c_call {
         bound := cast(*Bound) C.user_data(ctx);
-        with_callback_context(#code {
-            call: Function_Call;
+        with_callback_context(bound.state.caller, #code {
+            call: Sqlite_Function_Call;
             call.ctx = ctx;
             call.user_data = bound.user_data;
             #insert #run function_call_code(type_info(F));
         });
     }
     if !db.handle return closed_error();
+    state, err := callback_state_for(db.handle);
+    if err.kind return err;
     bound := cast(*Bound) C.malloc(size_of(Bound));
     if !bound return simple_error(.NOMEM, "out of memory");
     bound.f = f;
     bound.user_data = user_data;
+    bound.state = state;
     flags: s32 = C.UTF8;
     if deterministic flags |= C.DETERMINISTIC;
     // SQLite frees `bound` with C.free when the function is replaced or the connection closes, or if this fails.
@@ -669,25 +1000,54 @@ create_function :: (db: Db, name: string, f: $F, deterministic := false, user_da
 // Adds a collation to SQL, as in `order by name collate my_order`. `compare` returns a negative number, zero or a
 // positive number, and must be consistent. Its strings are valid during the call. Its context is as for
 // [create_function].
-create_collation :: (db: Db, name: string, compare: Collation_Compare) -> Sqlite_Error {
-    rc := C.create_collation_v2(db.handle, temp_c_string(name), C.UTF8, cast(*void) compare, collation_trampoline, null);
+//
+// ```jai
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// create_collation(db, "by_length", (a: string, b: string) -> int { return a.count - b.count; });
+// assert(query_value(db, string, "select s from (select 'aa' as s union all select 'b') order by s collate by_length",, temp) == "b");
+// ```
+create_collation :: (db: Sqlite_Db, name: string, compare: Sqlite_Collation_Compare) -> Sqlite_Error {
+    if !db.handle return closed_error();
+    state, err := callback_state_for(db.handle);
+    if err.kind return err;
+    bound := cast(*Bound_Collation) C.malloc(size_of(Bound_Collation));
+    if !bound return simple_error(.NOMEM, "out of memory");
+    bound.compare = compare;
+    bound.state = state;
+    // SQLite frees `bound` with C.free when the collation is replaced or the connection closes, or if this fails.
+    rc := C.create_collation_v2(db.handle, temp_c_string(name), C.UTF8, bound, collation_trampoline, C.free);
     return ifx rc == C.OK then Sqlite_Error.{} else make_error(db.handle, rc);
 }
 
-Collation_Compare :: #type (a: string, b: string) -> int;
+// What [create_collation] takes.
+Sqlite_Collation_Compare :: #type (a: string, b: string) -> int;
 
 // ---- Blobs a piece at a time --------------------------------------------------------------------------------------
 
-// A handle for reading and writing part of an existing blob, without holding it all in memory. Writing cannot change
-// its size: make the space first with [bind_zeroblob] or `zeroblob(n)` in SQL.
-Blob_Stream :: struct {
-    handle: *C.blob;
-    db: Db;
+// A handle for reading and writing part of an existing blob, without holding it all in memory. Get one from [blob_open]
+// and release it with [close]. Writing cannot change its size: make the space first with [bind_zeroblob] or `zeroblob(n)`
+// in SQL.
+Sqlite_Blob :: struct {
+    handle: *C.blob;    // Passes straight to the raw API: `C :: #import "sqlite/c";`.
+    db: Sqlite_Db;
 }
 
-blob_open :: (db: Db, table: string, column: string, rowid: s64, writable := false, schema := "main") -> Blob_Stream, Sqlite_Error {
-    b: Blob_Stream;
-    b.db = db;
+// Opens a blob by its table, column and rowid. Pair it with [close], which is safe even when this fails.
+//
+// ```jai
+// db := open_sqlite(":memory:");
+// defer close(*db);
+// exec(db, "create table t(data); insert into t values (x'0102')");
+// b, err := blob_open(db, "t", "data", 1);
+// defer close(*b);
+// assert(err.kind == .NONE && blob_size(b) == 2);
+// first: [1] u8;
+// assert(blob_read(b, first).kind == .NONE && first[0] == 1);
+// ```
+blob_open :: (db: Sqlite_Db, table: string, column: string, rowid: s64, writable := false, schema := "main") -> Sqlite_Blob, Sqlite_Error {
+    b: Sqlite_Blob;
+    if !db.handle return b, closed_error();
     rc := C.blob_open(db.handle, temp_c_string(schema), temp_c_string(table), temp_c_string(column), rowid,
                       cast(s32) ifx writable then 1 else 0, *b.handle);
     if rc != C.OK {
@@ -696,25 +1056,32 @@ blob_open :: (db: Db, table: string, column: string, rowid: s64, writable := fal
         b.handle = null;
         return b, err;
     }
+    b.db = db;
     return b, .{};
+} @Opens
+
+// Closes the blob and zeroes it. Safe twice, and on a zero or failed value.
+close :: (b: *Sqlite_Blob) {
+    if b.handle C.blob_close(b.handle);
+    b.* = .{};
 }
 
-// Safe to call twice.
-blob_close :: (b: *Blob_Stream) {
-    C.blob_close(b.handle);
-    b.handle = null;
-}
-
-blob_size :: (b: Blob_Stream) -> int { return C.blob_bytes(b.handle); }
+// How many bytes the blob holds.
+blob_size :: (b: Sqlite_Blob) -> int {
+    if !b.handle return 0;
+    return C.blob_bytes(b.handle);
+} @UseResult
 
 // Fills `out` from `offset` bytes into the blob. Reading past the end is an error.
-blob_read :: (b: Blob_Stream, out: [] u8, offset := 0) -> Sqlite_Error {
+blob_read :: (b: Sqlite_Blob, out: [] u8, offset := 0) -> Sqlite_Error {
+    if !b.handle return closed_error();
     rc := C.blob_read(b.handle, out.data, cast(s32) out.count, cast(s32) offset);
     return ifx rc == C.OK then Sqlite_Error.{} else make_error(b.db.handle, rc);
 }
 
 // Writes `data` at `offset` bytes into the blob. Writing past the end is an error.
-blob_write :: (b: Blob_Stream, data: [] u8, offset := 0) -> Sqlite_Error {
+blob_write :: (b: Sqlite_Blob, data: [] u8, offset := 0) -> Sqlite_Error {
+    if !b.handle return closed_error();
     rc := C.blob_write(b.handle, data.data, cast(s32) data.count, cast(s32) offset);
     return ifx rc == C.OK then Sqlite_Error.{} else make_error(b.db.handle, rc);
 }
@@ -723,7 +1090,8 @@ blob_write :: (b: Blob_Stream, data: [] u8, offset := 0) -> Sqlite_Error {
 
 // Copies a whole database, while it may be in use, over `destination`'s contents: an online backup, or a way to save
 // a ":memory:" database to a file.
-backup :: (source: Db, destination: Db) -> Sqlite_Error {
+backup :: (source: Sqlite_Db, destination: Sqlite_Db) -> Sqlite_Error {
+    if !source.handle || !destination.handle return closed_error();
     b := C.backup_init(destination.handle, "main", source.handle, "main");
     if !b return make_error(destination.handle, C.errcode(destination.handle));
     C.backup_step(b, -1);
@@ -738,12 +1106,12 @@ backup :: (source: Db, destination: Db) -> Sqlite_Error {
 
 make_error :: (handle: *C.sqlite3, rc: s32) -> Sqlite_Error {
     e: Sqlite_Error;
-    e.code = cast(Sqlite_Code) (rc & 0xff);
-    e.extended = rc;
+    e.kind = cast(Sqlite_Error_Kind) (rc & 0xff);
+    e.code = rc;
     // errmsg only describes rc when the connection recorded it: a misused statement, say, reports without recording.
     if handle && (C.errcode(handle) & 0xff) == (rc & 0xff) {
-        e.extended = C.extended_errcode(handle);
-        e.message = copy_temporary_string(to_string(C.errmsg(handle)));
+        e.code = C.extended_errcode(handle);
+        e.message = copy_string(to_string(C.errmsg(handle)),, temp);
         e.offset = C.error_offset(handle);
     } else {
         e.message = to_string(C.errstr(rc));   // A static string, for SQLite's lifetime.
@@ -751,10 +1119,10 @@ make_error :: (handle: *C.sqlite3, rc: s32) -> Sqlite_Error {
     return e;
 }
 
-simple_error :: (code: Sqlite_Code, message: string) -> Sqlite_Error {
+simple_error :: (kind: Sqlite_Error_Kind, message: string) -> Sqlite_Error {
     e: Sqlite_Error;
-    e.code = code;
-    e.extended = cast(s32) code;
+    e.kind = kind;
+    e.code = cast(s32) kind;
     e.message = message;
     return e;
 }
@@ -772,53 +1140,200 @@ no_rows_error :: () -> Sqlite_Error {
     return simple_error(.DONE, "the query returned no rows");
 }
 
-checked :: (s: Stmt, rc: s32) -> Sqlite_Error {
+checked :: (s: Sqlite_Stmt, rc: s32) -> Sqlite_Error {
     if rc == C.OK return .{};
-    return make_error(ifx s.handle then C.db_handle(s.handle) else null, rc);
+    if !s.handle return closed_error();
+    return make_error(C.db_handle(s.handle), rc);
 }
 
-copy_temporary_string :: (s: string) -> string {
-    if !s.count return "";
-    out: string;
-    out.count = s.count;
-    out.data = talloc(s.count);
-    memcpy(out.data, s.data, s.count);
+// ---- What the compile-time checks accept ---------------------------------------------------------------------------
+
+bind_modify :: (T: Type) -> bool, string {
+    if can_bind(cast(*Type_Info) T) return true, "";
+    return false, tprint("sqlite.bind: cannot bind a %; use an integer, enum, bool, float, string, [] u8, Sql_Null or Sqlite_Value", T);
+}
+
+can_bind :: (t: *Type_Info) -> bool {
+    if t.type == {
+        case .INTEGER; #through;
+        case .FLOAT;   #through;
+        case .ENUM;    #through;
+        case .BOOL;    #through;
+        case .STRING;
+            return true;
+        case .VARIANT;
+            return can_bind((cast(*Type_Info_Variant) t).variant_of);
+        case .ARRAY;
+            return (cast(*Type_Info_Array) t).element_type == type_info(u8);
+        case .POINTER;
+            return (cast(*Type_Info_Pointer) t).pointer_to == type_info(void);    // For `null`, which binds NULL.
+        case .STRUCT;
+            return t == type_info(Sql_Null) || t == type_info(Sqlite_Value);
+    }
+    return false;
+}
+
+column_modify :: (T: Type, procedure: string) -> bool, string {
+    if can_read(cast(*Type_Info) T) return true, "";
+    return false, tprint("sqlite.%: cannot read a %; use an integer, enum, bool, float, string, [] u8 or Sqlite_Value", procedure, T);
+}
+
+can_read :: (t: *Type_Info) -> bool {
+    if t.type == {
+        case .INTEGER; #through;
+        case .FLOAT;   #through;
+        case .ENUM;    #through;
+        case .BOOL;    #through;
+        case .STRING;
+            return true;
+    }
+    return t == type_info([] u8) || t == type_info(Sqlite_Value);
+}
+
+struct_modify :: (T: Type, procedure: string) -> bool, string {
+    if (cast(*Type_Info) T).type == .STRUCT return true, "";
+    return false, tprint("sqlite.%: this works on a struct, and % isn't one", procedure, T);
+}
+
+function_modify :: (F: Type) -> bool, string {
+    info := cast(*Type_Info) F;
+    if info.type != .PROCEDURE return false, tprint("sqlite.create_function: this takes a procedure, and % isn't one", F);
+    procedure := cast(*Type_Info_Procedure) info;
+    if procedure.return_types.count > 1 return false, "sqlite.create_function: a function returns one value at most";
+    if procedure.return_types.count == 1 {
+        result := procedure.return_types[0];
+        if !can_read(result) && result != type_info(Sql_Null) {
+            return false, tprint("sqlite.create_function: cannot return a %; use an integer, bool, float, string, [] u8, Sql_Null or Sqlite_Value", (cast(*Type) *result).*);
+        }
+    }
+    for procedure.argument_types {
+        if it_index == 0 && it == type_info(*Sqlite_Function_Call) continue;
+        if function_type_name(it) continue;
+        return false, tprint("sqlite.create_function: SQL cannot pass a %; use an integer, bool, float, string, [] u8 or Sqlite_Value", (cast(*Type) *it).*);
+    }
+    return true, "";
+}
+
+// ---- Who owns what --------------------------------------------------------------------------------------------------
+
+// A zero T, not even with its defaults, so that a failed result has nothing a free could trip on.
+zeroed :: ($T: Type) -> T {
+    out: T = ---;
+    memset(*out, 0, size_of(T));
     return out;
 }
 
-copy_temporary_bytes :: (b: [] u8) -> [] u8 {
-    if !b.count { none: [] u8; return none; }
-    out: [] u8;
-    out.count = b.count;
-    out.data = talloc(b.count);
-    memcpy(out.data, b.data, b.count);
-    return out;
+// A member this module leaves alone: not read, not copied, not freed.
+is_ignored :: (member: *Type_Info_Struct_Member) -> bool {
+    if member.flags & .CONSTANT return true;
+    for member.notes if it == "ignore" return true;
+    return false;
 }
 
-temporary_copy :: (value: string) -> string { return copy_temporary_string(value); }
-temporary_copy :: (value: [] u8) -> [] u8 { return copy_temporary_bytes(value); }
-temporary_copy :: (value: Sqlite_Value) -> Sqlite_Value {
-    out := value;
-    out.text = copy_temporary_string(value.text);
-    out.blob = copy_temporary_bytes(value.blob);
-    return out;
+// A type whose values `sqlite/orm` turns to and from SQL by its own procedures. What it holds is its own business.
+has_own_codec :: (info: *Type_Info_Struct) -> bool {
+    for info.members if it.flags & .CONSTANT && it.name == "sql_encode" return true;
+    return false;
 }
-temporary_copy :: (value: $T) -> T { return value; }
+
+holds_memory :: (type: *Type_Info) -> bool {
+    return type.type == .STRING || type.type == .ARRAY || type.type == .STRUCT || type.type == .VARIANT;
+}
+
+// Replaces what's borrowed in a value with copies from `context.allocator`, however deep.
+own :: (type: *Type_Info, p: *void) {
+    if type.type == {
+        case .STRING;
+            view := cast(*string) p;
+            if view.count view.* = copy_string(view.*);
+            else          view.* = "";
+        case .VARIANT;
+            own((cast(*Type_Info_Variant) type).variant_of, p);
+        case .STRUCT;
+            info := cast(*Type_Info_Struct) type;
+            if has_own_codec(info) return;
+            for * info.members {
+                if !is_ignored(it) own(it.type, (cast(*u8) p) + it.offset_in_bytes);
+            }
+        case .ARRAY;
+            info := cast(*Type_Info_Array) type;
+            element := info.element_type;
+            size := element.runtime_size;
+            if info.array_type == .FIXED {
+                if holds_memory(element) for i: 0..info.array_count - 1 own(element, (cast(*u8) p) + i * size);
+                return;
+            }
+            view := cast(*[] u8) p;    // Every array that isn't fixed starts with these two fields.
+            if !view.count {
+                view.data = null;
+            } else {
+                from := view.data;
+                view.data = alloc(view.count * size);
+                memcpy(view.data, from, view.count * size);
+                if holds_memory(element) for i: 0..view.count - 1 own(element, view.data + i * size);
+            }
+            if info.array_type == .RESIZABLE {
+                resizable := cast(*Resizable_Array) p;
+                resizable.allocated = resizable.count;
+                resizable.allocator = context.allocator;
+            }
+    }
+}
+
+// Frees what [own] made, or anything else shaped like it, and empties it.
+free_owned :: (type: *Type_Info, p: *void) {
+    if type.type == {
+        case .STRING;
+            view := cast(*string) p;
+            if view.count free(view.data);
+            view.* = "";
+        case .VARIANT;
+            free_owned((cast(*Type_Info_Variant) type).variant_of, p);
+        case .STRUCT;
+            info := cast(*Type_Info_Struct) type;
+            if has_own_codec(info) return;
+            for * info.members {
+                if !is_ignored(it) free_owned(it.type, (cast(*u8) p) + it.offset_in_bytes);
+            }
+        case .ARRAY;
+            info := cast(*Type_Info_Array) type;
+            element := info.element_type;
+            size := element.runtime_size;
+            if info.array_type == .FIXED {
+                if holds_memory(element) for i: 0..info.array_count - 1 free_owned(element, (cast(*u8) p) + i * size);
+                return;
+            }
+            view := cast(*[] u8) p;
+            if holds_memory(element) for i: 0..view.count - 1 free_owned(element, view.data + i * size);
+            if info.array_type == .RESIZABLE {
+                resizable := cast(*Resizable_Array) p;
+                if resizable.data {
+                    if resizable.allocator.proc push_allocator(resizable.allocator);
+                    free(resizable.data);
+                }
+                resizable.* = .{};
+                return;
+            }
+            if view.data free(view.data);
+            view.count = 0;
+            view.data = null;
+    }
+}
 
 // A byte for empty values to point at, because a null pointer would bind NULL instead.
 EMPTY_BYTE: u8;
 
-bind_text :: (s: Stmt, index: int, value: string, destructor: C.destructor_type) -> Sqlite_Error {
+bind_text :: (s: Sqlite_Stmt, index: int, value: string, destructor: C.destructor_type) -> Sqlite_Error {
     data := ifx value.count then value.data else *EMPTY_BYTE;
     return checked(s, C.bind_text64(s.handle, cast(s32) index, data, cast(u64) value.count, destructor, C.UTF8));
 }
 
-bind_blob :: (s: Stmt, index: int, value: [] u8, destructor: C.destructor_type) -> Sqlite_Error {
+bind_blob :: (s: Sqlite_Stmt, index: int, value: [] u8, destructor: C.destructor_type) -> Sqlite_Error {
     data := ifx value.count then value.data else *EMPTY_BYTE;
     return checked(s, C.bind_blob64(s.handle, cast(s32) index, data, cast(u64) value.count, destructor));
 }
 
-bind_any :: (s: Stmt, index: int, a: Any) -> Sqlite_Error {
+bind_any :: (s: Sqlite_Stmt, index: int, a: Any) -> Sqlite_Error {
     p := a.value_pointer;
     if a.type.type == {
         case .INTEGER;
@@ -833,6 +1348,11 @@ bind_any :: (s: Stmt, index: int, a: Any) -> Sqlite_Error {
             return bind(s, index, (cast(*float64) p).*);
         case .STRING;
             return bind(s, index, (cast(*string) p).*);
+        case .VARIANT;
+            inner: Any;
+            inner.type = (cast(*Type_Info_Variant) a.type).variant_of;
+            inner.value_pointer = p;
+            return bind_any(s, index, inner);
         case .ARRAY;
             info := cast(*Type_Info_Array) a.type;
             if info.element_type == type_info(u8) {
@@ -851,7 +1371,7 @@ bind_any :: (s: Stmt, index: int, a: Any) -> Sqlite_Error {
             if a.type == type_info(Sql_Null) return bind(s, index, SQL_NULL);
             if a.type == type_info(Sqlite_Value) return bind(s, index, (cast(*Sqlite_Value) p).*);
     }
-    return simple_error(.MISMATCH, tprint("cannot bind parameter % of type %", index, a.type.type));
+    return simple_error(.MISMATCH, tprint("sqlite.bind: cannot bind parameter % of type %", index, (cast(*Type) *a.type).*));
 }
 
 integer_from :: (p: *void, size: int, signed: bool) -> int {
@@ -873,7 +1393,7 @@ integer_from :: (p: *void, size: int, signed: bool) -> int {
 
 find_member :: (info: *Type_Info_Struct, name: string) -> *Type_Info_Struct_Member {
     for * info.members {
-        if it.flags & .CONSTANT continue;
+        if is_ignored(it) continue;
         if equal_nocase(it.name, name) return it;
     }
     return null;
@@ -885,7 +1405,7 @@ equal_nocase :: (a: string, b: string) -> bool {
     return true;
 }
 
-read_row :: (s: Stmt, info: *Type_Info, out: *void) {
+read_row :: (s: Sqlite_Stmt, info: *Type_Info, out: *void) {
     for i: 0..column_count(s) - 1 {
         member := find_member(cast(*Type_Info_Struct) info, column_name(s, i));
         if !member continue;
@@ -894,7 +1414,7 @@ read_row :: (s: Stmt, info: *Type_Info, out: *void) {
 }
 
 // [column], for a type only known at run time. A member of a type it cannot read is left alone.
-read_column :: (s: Stmt, index: int, type: *Type_Info, p: *void) {
+read_column :: (s: Sqlite_Stmt, index: int, type: *Type_Info, p: *void) {
     if type.type == {
         case .INTEGER;
             write_integer(p, type.runtime_size, column(s, index, s64));
@@ -926,53 +1446,38 @@ write_integer :: (p: *void, size: int, value: s64) {
     }
 }
 
-copy_members_to_temporary :: (info: *Type_Info, value: *void) {
-    for member: (cast(*Type_Info_Struct) info).members {
-        if member.flags & .CONSTANT continue;
-        p := (cast(*u8) value) + member.offset_in_bytes;
-        if member.type.type == .STRING {
-            (cast(*string) p).* = copy_temporary_string((cast(*string) p).*);
-        } else if member.type == type_info([] u8) {
-            (cast(*[] u8) p).* = copy_temporary_bytes((cast(*[] u8) p).*);
-        } else if member.type == type_info(Sqlite_Value) {
-            (cast(*Sqlite_Value) p).* = temporary_copy((cast(*Sqlite_Value) p).*);
-        }
-    }
-}
-
 // Prepares one statement, for calls whose arguments only make sense for one, so more is an error rather than ignored.
-prepare_one :: (db: Db, sql: string) -> Stmt, Sqlite_Error {
-    s, err, tail := prepare(db, sql);
-    if err.code return s, err;
-    next, next_err := prepare(db, tail);
-    finalize(*next);
+prepare_one :: (db: Sqlite_Db, sql: string) -> Sqlite_Stmt, Sqlite_Error {
+    s, tail, err := prepare_next(db, sql);
+    if err.kind return s, err;
+    next, _, next_err := prepare_next(db, tail);
+    close(*next);
     // An error here just means no statement, as with trailing comments, unless the rest is bad SQL.
-    if next_err.code != .MISUSE {
-        finalize(*s);
-        if next_err.code return s, next_err;
+    if next_err.kind != .MISUSE {
+        close(*s);
+        if next_err.kind return s, next_err;
         return s, simple_error(.MISUSE, "this call takes one SQL statement; prepare the others separately");
     }
     return s, .{};
 }
 
-// How many arguments SQL calls a function with: its parameters, without a leading *Function_Call.
+// How many arguments SQL calls a function with: its parameters, without a leading *Sqlite_Function_Call.
 function_arity :: (info: *Type_Info) -> s32 {
     procedure := cast(*Type_Info_Procedure) info;
     count := procedure.argument_types.count;
-    if count && procedure.argument_types[0] == type_info(*Function_Call) count -= 1;
+    if count && procedure.argument_types[0] == type_info(*Sqlite_Function_Call) count -= 1;
     return cast(s32) count;
 }
 
 // Writes the middle of a function's trampoline: read each argument, make the call, hand back the result.
 function_call_code :: (info: *Type_Info) -> string {
     procedure := cast(*Type_Info_Procedure) info;
-    assert(procedure.return_types.count <= 1, "create_function: a function returns one value at most");
     b: String_Builder;
     returns := procedure.return_types.count == 1;
     if returns print_to_builder(*b, "result := ");
     print_to_builder(*b, "bound.f(");
     first := 0;
-    if procedure.argument_types.count && procedure.argument_types[0] == type_info(*Function_Call) {
+    if procedure.argument_types.count && procedure.argument_types[0] == type_info(*Sqlite_Function_Call) {
         print_to_builder(*b, "*call");
         first = 1;
     }
@@ -1000,7 +1505,6 @@ function_type_name :: (type: *Type_Info) -> string {
     if type == type_info(u16)          return "u16";
     if type == type_info(u32)          return "u32";
     if type == type_info(u64)          return "u64";
-    assert(false, "create_function: a parameter has a type SQL cannot pass");
     return "";
 }
 
@@ -1015,7 +1519,7 @@ argument :: (v: *C.value, $T: Type) -> T {
         return out;
     } else #if T == Sqlite_Value {
         out: Sqlite_Value;
-        out.type = cast(Column_Type) C.value_type(v);
+        out.type = cast(Sqlite_Column_Type) C.value_type(v);
         if out.type == {
             case .INTEGER; out.integer = C.value_int64(v);
             case .FLOAT;   out.real = C.value_double(v);
@@ -1056,31 +1560,115 @@ set_result :: (ctx: *C._context, value: Sqlite_Value) {
 set_result :: (ctx: *C._context, value: float32) { C.result_double(ctx, value); }
 set_result :: (ctx: *C._context, value: $T) { C.result_int64(ctx, cast,no_check(s64) value); }
 
+// How a callback finds the caller's context. One per connection that has callbacks, owned by the connection through
+// SQLite's client data. `caller` is set only while this module holds the connection's mutex and is inside SQLite, so two
+// threads sharing a connection can't see each other's context, and a function that runs a query of its own on the same
+// connection gets its caller back when that query ends.
+Callback_State :: struct {
+    caller: *#Context;
+}
+
+CALLBACK_STATE_KEY :: "jai.sqlite.callback_state";    // String literals end in a zero byte, as SQLite needs.
+
+// Set for good once any connection has a callback, so that a program with none pays nothing per step. Reading it without
+// a lock is fine: a query can't call a function that wasn't registered before the query started.
+callbacks_in_use: bool;
+
+// The connection's state, made if it has none.
+callback_state_for :: (handle: *C.sqlite3) -> *Callback_State, Sqlite_Error {
+    callbacks_in_use = true;
+    state := cast(*Callback_State) C.get_clientdata(handle, CALLBACK_STATE_KEY.data);
+    if state return state, .{};
+    state = cast(*Callback_State) C.malloc(size_of(Callback_State));
+    if !state return null, simple_error(.NOMEM, "out of memory");
+    state.caller = null;
+    rc := C.set_clientdata(handle, CALLBACK_STATE_KEY.data, state, C.free);
+    if rc != C.OK {
+        C.free(state);
+        return null, make_error(handle, rc);
+    }
+    return state, .{};
+}
+
+// Runs `body`, which calls SQLite on this connection, with callbacks able to find this context.
+in_caller_context :: (handle: *C.sqlite3, body: Code) #expand {
+    state: *Callback_State;
+    if callbacks_in_use state = cast(*Callback_State) C.get_clientdata(handle, CALLBACK_STATE_KEY.data);
+    if state {
+        mutex := C.db_mutex(handle);    // Recursive, and null on a NOMUTEX connection, where entering does nothing.
+        C.mutex_enter(mutex);
+        saved := state.caller;
+        state.caller = *context;
+        #insert body;
+        state.caller = saved;
+        C.mutex_leave(mutex);
+    } else {
+        #insert body;
+    }
+}
+
+step_in_context :: (stmt: *C.stmt) -> s32 {
+    rc: s32;
+    in_caller_context(C.db_handle(stmt), #code { rc = C.step(stmt); });
+    return rc;
+}
+
+Bound_Collation :: struct {
+    compare: Sqlite_Collation_Compare;
+    state: *Callback_State;
+}
+
 collation_trampoline :: (user: *void, a_count: s32, a: *void, b_count: s32, b: *void) -> s32 #c_call {
+    bound := cast(*Bound_Collation) user;
     result: s32;
-    with_callback_context(#code {
-        compare := cast(Collation_Compare) user;
-        n := compare(to_string(cast(*u8) a, a_count), to_string(cast(*u8) b, b_count));
+    with_callback_context(bound.state.caller, #code {
+        n := bound.compare(to_string(cast(*u8) a, a_count), to_string(cast(*u8) b, b_count));
         result = cast(s32) (ifx n < 0 then -1 else ifx n > 0 then 1 else 0);
     });
     return result;
 }
 
-// Runs `body` as Jai code from inside a #c_call. SQLite may be stepping on any thread, so there is no context to borrow.
-// A bare #Context has no temporary storage, and tprint would then allocate for good, so each call gets its own, which
-// ends with the call. SQLite has copied the result by then.
-with_callback_context :: (body: Code) #expand {
-    new_context: #Context;
-    push_context new_context {
-        page: [4096] u8 = ---;
-        storage: Temporary_Storage_Paged_Alloc;
-        storage.data = page.data;
-        storage.size = page.count;
-        storage.original_data = page.data;
-        storage.original_size = page.count;
-        storage.overflow_allocator = context.allocator;
-        context.temporary_storage = *storage.base;
-        defer reset_temporary_storage();
-        #insert body;
+// Runs `body` as Jai code from inside a #c_call, in the caller's context when there is one. What it puts in temporary
+// storage ends with the call: SQLite has copied the result by then, and a query can call a function a million times.
+//
+// With no caller, as under the raw API, it gets a fresh context. A bare #Context has no temporary storage, and tprint
+// would then allocate for good, so it gets its own.
+with_callback_context :: (caller: *#Context, body: Code) #expand {
+    if caller {
+        push_context caller.* {
+            mark := get_temporary_storage_mark();
+            defer set_temporary_storage_mark(mark);
+            #insert body;
+        }
+    } else {
+        new_context: #Context;
+        push_context new_context {
+            page: [4096] u8 = ---;
+            storage: Temporary_Storage_Paged_Alloc;
+            storage.data = page.data;
+            storage.size = page.count;
+            storage.original_data = page.data;
+            storage.original_size = page.count;
+            storage.overflow_allocator = context.allocator;
+            context.temporary_storage = *storage.base;
+            defer reset_temporary_storage();
+            #insert body;
+        }
     }
+}
+
+// ---- SQLite's log ---------------------------------------------------------------------------------------------------
+
+log_target: Logger;
+log_target_data: *void;
+
+log_trampoline :: (user: *void, code: s32, message: *u8) #c_call {
+    with_callback_context(null, #code {
+        context.logger = log_target;
+        context.logger_data = log_target_data;
+        info: Log_Info;
+        kind := code & 0xff;
+        info.common_flags = ifx kind == C.NOTICE then Log_Flags.VERBOSE_ONLY else ifx kind == C.WARNING then Log_Flags.WARNING else .ERROR;
+        log_target(to_string(message), log_target_data, info);
+    });
 }

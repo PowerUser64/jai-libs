@@ -15,12 +15,12 @@ User :: struct @table(users) {
     id:    s64;    @primary_key
     email: string; @unique
     age:   int = 18;
-    nick:  Nullable(string);
+    nick:  Orm_Nullable(string);
 }
 
 main :: () {
     db, err := open_database(":memory:");
-    if err.code { print("%\n", err.message); exit(1); }
+    if err.kind { print("%\n", err.message); exit(1); }
     defer close(*db);
 
     create_table(db, User);
@@ -52,15 +52,15 @@ Without the ORM, the binding alone:
 #import "sqlite";
 
 main :: () {
-    db, err := open("people.db");
-    if err.code { print("%\n", err.message); exit(1); }
+    db, err := open_sqlite("people.db");
+    if err.kind { print("%\n", err.message); exit(1); }
     defer close(*db);
 
     exec(db, "create table if not exists people(name text, age int)");
     exec(db, "insert into people values (?, ?)", "Ada", 36);
 
     q := prepare(db, "select name, age from people where age > ?");
-    defer finalize(*q);
+    defer close(*q);
     bind(q, 1, 30);
     for row: rows(*q) print("% is %\n", column(row, 0, string), column(row, 1, int));
 }
@@ -76,34 +76,40 @@ jaic examples/notes.jai -import_dir . -exe examples/notes.bin && ./examples/note
 jacket test
 ```
 
+## Getting it into a project
+
+1. Copy `sqlite/` (the inner folder, holding `module.jai`) into `modules/` beside your program. It needs nothing else.
+2. Or point at it: `jaic main.jai -import_dir path/to/this/folder`.
+3. Or with Jacket: `jacket dep add <this repository> --name sqlite --module sqlite/sqlite`, then `jacket run`.
+
 ## The ORM
 
 `#import "sqlite/orm"` is a separate module, so a program that imports only `sqlite` compiles and links exactly as if it didn't exist.
 
 Three promises hold everywhere:
 
-- **No hidden queries.** Every statement comes from a call you can see. Reading a member never runs SQL, and an `Id(T)` holds a number. `count_statements(db, #code {...})` proves it in a test.
-- **Raw SQL is always available.** `Database` is a `Db`, so `exec`, `prepare` and `query_all` work on it, and every SQL string the ORM runs can be seen with `to_sql`, `filter_sql` and `create_table_sql`.
-- **Errors are values.** Everything that can fail returns a `Sqlite_Error` last, with a message naming the table, column and SQL where they apply, as in `users.nick: the value is NULL, but the member is not Nullable`. No row found is not an error: `find` returns `found`.
+- **No hidden queries.** Every statement comes from a call you can see. Reading a member never runs SQL, and an `Orm_Id(T)` holds a number. `count_statements(db, #code {...})` proves it in a test.
+- **Raw SQL is always available.** `Orm_Database` is a `Sqlite_Db`, so `exec`, `prepare` and `query_all` work on it, and every SQL string the ORM runs can be seen with `to_sql`, `filter_sql` and `create_table_sql`.
+- **Errors are values.** Everything that can fail returns a `Sqlite_Error` last, with a message naming the table, column and SQL where they apply, as in `users.nick: the value is NULL, but the member is not Orm_Nullable`. No row found is not an error: `find` returns `found`.
 
 ### Connections
 
 | | |
 |---|---|
-| `open_database(path, cache_capacity = 128, foreign_keys = true, wal = false, busy_milliseconds = 5000) -> Database, err` | A `Db` plus a statement cache, with foreign keys on. `close(*db)`, safe twice |
-| `configure(db, foreign_keys = true, wal = false, busy_milliseconds = 5000)` | The same settings for a plain `Db`. `open` leaves SQLite's defaults, where foreign keys aren't enforced |
+| `open_database(path, cache_capacity = 128, foreign_keys = true, wal = false, busy_milliseconds = 5000) -> Orm_Database, err` | A `Sqlite_Db` plus a statement cache, with foreign keys on. `close(*db)`, safe twice |
+| `configure(db, foreign_keys = true, wal = false, busy_milliseconds = 5000)` | The same settings for a plain `Sqlite_Db`. `open_sqlite` leaves SQLite's defaults, where foreign keys aren't enforced |
 | `clear_statement_cache(db)` | `db.cache.prepares` and `db.cache.hits` show what it's doing |
 
-Every ORM call takes a `Db` or a `Database`. The cache keeps statements per connection by SQL text, evicts the least recently used, and gives a nested loop on the same SQL its own statement. SQLite recompiles a cached statement when the schema changes. A `Database` belongs to one thread at a time.
+Every ORM call takes a `Sqlite_Db` or a `Orm_Database`. The cache keeps statements per connection by SQL text, evicts the least recently used, and gives a nested loop on the same SQL its own statement. SQLite recompiles a cached statement when the schema changes. A `Orm_Database` belongs to one thread at a time.
 
 ### Models
 
-Any struct can be a model. A member is `NOT NULL` unless it is a `Nullable(T)`, and tables are `STRICT` unless you say otherwise, so `cannot store BLOB value in TEXT column` catches real bugs.
+Any struct can be a model. A member is `NOT NULL` unless it is a `Orm_Nullable(T)`, and tables are `STRICT` unless you say otherwise, so `cannot store BLOB value in TEXT column` catches real bugs.
 
 ```jai
 Status :: enum u8 { ACTIVE; BANNED = 5; }
 Stamps :: struct { created: s64; @db_default(unixepoch()) }
-Address :: struct { city: string; zip: Nullable(string); }
+Address :: struct { city: string; zip: Orm_Nullable(string); }
 
 Org :: struct @table(orgs) {
     id:   s64;    @primary_key
@@ -115,10 +121,10 @@ User :: struct @table(users) {
     id:     s64;              @primary_key
     email:  string;           @unique @column(email_address)
     age:    int = 18;         @index @default(18)
-    nick:   Nullable(string);
+    nick:   Orm_Nullable(string);
     state:  Status;           @as_text
-    org:    Id(Org);          @on_delete(cascade)
-    boss:   Nullable(Id(User));
+    org:    Orm_Id(Org);          @on_delete(cascade)
+    boss:   Orm_Nullable(Orm_Id(User));
     home:   Address;          @flatten
     avatar: [] u8;
     cache:  string;           @ignore
@@ -141,7 +147,7 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@index(a,b)` | struct | Composite index |
 | `@default(sql)` | member | A literal default. It must agree with the Jai initializer, or the build stops |
 | `@db_default(expr)` | member | An SQL expression. The database owns this column: `insert` and `update` leave it out, and `insert` reads it back |
-| `@references(table.column)` | member | A foreign key on a plain integer. Prefer `Id(T)`, which is checked |
+| `@references(table.column)` | member | A foreign key on a plain integer. Prefer `Orm_Id(T)`, which is checked |
 | `@on_delete(x)`, `@on_update(x)` | member | `cascade`, `restrict`, `set_null`, `set_default`, `no_action` |
 | `@column(name)` | member | Column name differs from the member's |
 | `@ignore` | member | Not stored |
@@ -163,8 +169,8 @@ Member types:
 | `string`, `[] u8` | TEXT, BLOB | Embedded NUL round-trips. Empty isn't NULL |
 | `[N] u8` | BLOB | Length checked by a `CHECK` and on read |
 | `enum`, `enum_flags` | INTEGER, or TEXT with `@as_text` | A number or name that isn't in a plain enum is an error when read |
-| `Nullable(T)` | as `T`, nullable | The zero value is NULL. `some(x)`, `.has_value`, `.value`, `or_else(x, fallback)` |
-| `Id(T)` | INTEGER, a foreign key | `id_of(row)`, or `.{42}`. Self and mutual references are fine |
+| `Orm_Nullable(T)` | as `T`, nullable | The zero value is NULL. `some(x)`, `.has_value`, `.value`, `or_else(x, fallback)` |
+| `Orm_Id(T)` | INTEGER, a foreign key | `id_of(row)`, or `.{42}`. Self and mutual references are fine |
 | `#type,distinct` | as its base | `Unix_Seconds :: #type,distinct s64` works with SQL's date functions |
 | `Apollo_Time` | INTEGER, unix milliseconds | |
 | A struct with `SQL_TYPE`, `sql_encode` and `sql_decode` | as it says | Your own codec. Anything it allocates is yours to free |
@@ -179,7 +185,7 @@ id, err2 := insert_id(db, Org.{name = "Acme"});                  // Just the key
 err3 := insert_many(db, rows);                                   // One statement, one transaction, all or nothing.
 
 user, found, err4 := find(db, User, 42);                         // By key. Not found: found = false, err OK.
-org, ok, err5 := find(db, user.org);                             // An Id knows its table.
+org, ok, err5 := find(db, user.org);                             // An Orm_Id knows its table.
 first, ok2, err6 := find_where(db, User, #code it.email == e, order_by = #code it.age);
 
 err7 := update(db, user);                                        // Every non-key column, by key.
@@ -189,7 +195,7 @@ err9 := delete_by_id(db, User, 42);
 rows, err10 := select(db, User, #code it.age > min, order_by = #code it.age, limit = 10, offset = 20);
 n, err11 := count(db, User, #code it.state == .ACTIVE);
 any, err12 := exists(db, User, #code it.age > 100);
-total, err13 := select_value(db, Nullable(int), User, #code sum(it.age));      // A sum over no rows is NULL.
+total, err13 := select_value(db, Orm_Nullable(int), User, #code sum(it.age));      // A sum over no rows is NULL.
 
 for u: each(db, User, #code it.age > min, error = *err) print("%\n", u.email); // One at a time. `error` is required.
 
@@ -213,13 +219,13 @@ stored, err = upsert(db, tally, #code it.word, set = #code it.n += 1);
 |---|---|
 | `it.age > 3`, `it.age > min` | `("age" > 3)`, `("age" > ?)` |
 | `it.nick == null`, `it.nick != null` | `("nick" IS NULL)`, `("nick" IS NOT NULL)` |
-| `is_same(it.nick, maybe_nick)` | `("nick" IS ?)`, where an empty Nullable finds the NULLs |
+| `is_same(it.nick, maybe_nick)` | `("nick" IS ?)`, where an empty Orm_Nullable finds the NULLs |
 | `&&`, `\|\|`, `!` | `AND`, `OR`, `NOT` |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | `=`, `<>`, `<`, `<=`, `>`, `>=` |
 | `+`, `-`, `*`, `/`, `%`, `&`, `\|`, `<<`, `>>`, unary `-`, `~` | The same |
 | `it.state == .BANNED`, `it.state == wanted` | `("state" = 5)`, or `'BANNED'` with `@as_text` |
 | `(it.flags & .READ) != 0` | `(("flags" & 1) <> 0)` |
-| `it.org == user.org`, `it.org == 7` | An `Id` compares with the same `Id`, or an integer |
+| `it.org == user.org`, `it.org == 7` | An `Orm_Id` compares with the same `Orm_Id`, or an integer |
 | `it.created`, `it.stamps.created` | A member through `using` |
 | `it.home.city` | `"home_city"`, through `@flatten` |
 | `it.prefs.font_size > 10` | `("prefs" ->> '$.font_size' > 10)`, through `@json` |
@@ -232,13 +238,13 @@ stored, err = upsert(db, tally, #code it.word, set = #code it.n += 1);
 
 `order_by` takes `#code it.age`, `#code desc(it.age)`, or `#code .[it.state, desc(it.id)]`.
 
-The compiler can't see inside `#code`, so the ORM checks it, and reports on your line: unknown columns, with a suggestion; `it.age > "x"`; `.MISSING`; a call with no SQL form; a filter that never mentions `it`; a filter that isn't true or false; `it.age == null` on a member that can't be; and each parameter's type against its column, including an `Id(Post)` against an `Id(Org)`.
+The compiler can't see inside `#code`, so the ORM checks it, and reports on your line: unknown columns, with a suggestion; `it.age > "x"`; `.MISSING`; a call with no SQL form; a filter that never mentions `it`; a filter that isn't true or false; `it.age == null` on a member that can't be; and each parameter's type against its column, including an `Orm_Id(Post)` against an `Orm_Id(Org)`.
 
 Things to know:
 
 - **`it` in a filter always means the row.** Inside `for`, copy the loop's `it` to a local first, or name the loop variable.
 - **A float32 parameter is a compile error,** since `f := 0.1` would compare as 0.100000001 and match nothing. Write `f: float64 = 0.1` or `cast(float64) f`. A literal in the filter is exact.
-- **A `Nullable` parameter with `==` is a compile error,** since `= NULL` matches nothing, so an empty one would never find a row. Use `is_same`, or compare `.value`.
+- **A `Orm_Nullable` parameter with `==` is a compile error,** since `= NULL` matches nothing, so an empty one would never find a row. Use `is_same`, or compare `.value`.
 - **The names in the table above are SQL in a filter,** even with no column in them. To call your own `lower`, put the result in a local.
 - **`,,` right after a `#code` goes inside the `#code`,** which loses the filter. Parentheses fix it: `select(db, User, (#code it.age > 3),, temp)`. The ORM stops the build with that advice if you forget.
 - A combination of bare enum names has no type to go by: write `Perm.READ | .WRITE` for `(it.perm & (Perm.READ | .WRITE))`.
@@ -247,13 +253,14 @@ Things to know:
 
 | API | Rows | Strings, blobs | Lifetime |
 |---|---|---|---|
-| `select`, `find`, `find_where`, `insert`, `upsert`, `fetch`, `fetch_one`, `query`, `select_dynamic`, `load_many`, `load_one`, `copy_row` | `context.allocator` | `context.allocator` | Until you free them |
+| `select`, `find`, `find_where`, `insert`, `upsert`, `select_value`, `fetch`, `fetch_one`, `fetch_value`, `query`, `select_dynamic`, `load_many`, `load_one`, `migration_status`, `plan_schema`, and the binding's `query_all`, `query_row`, `query_value`, `copy_row` | `context.allocator` | `context.allocator` | Until you free them |
 | `each` | One, on the stack | **Borrowed** from SQLite | Until the next iteration |
 | `read_model`, and the binding's `column`, `row_as` | Yours | **Borrowed** from SQLite | Until the next `step` |
-| The binding's `query_all`, `query_row`, `query_value` | Temporary | Temporary | Until temporary storage resets |
-| `Sqlite_Error.message` | | Temporary | Until temporary storage resets |
+| `Sqlite_Error.message`, `error_text`, `expanded_sql`, `to_sql`, `filter_sql`, `plan_as_sql` | | Temporary | Until temporary storage resets |
 
-Free with `free_rows(rows)`, `free_row(*row)` or `free_loaded(*loaded)`, under the allocator the rows were made with. `free_row` is safe twice. Or don't free at all:
+That's one rule across both layers: data you asked for comes from `context.allocator`, text for display is temporary, and what's read in place is borrowed.
+
+Free with `free_rows(rows)` or `free_row(*row)`, which belong to the binding and work on rows from either layer, under the allocator the rows were made with. A string or blob from `query_value` or `select_value` is `free` or `array_free`. `free_row` is safe twice, and on a row that wasn't found. `free_loaded(*loaded)` and `free_plan(*plan)` remember their allocator. Members marked `@ignore` are neither copied nor freed. Or don't free at all:
 
 ```jai
 rows, err := select(db, User, (#code it.age > 3),, temp);    // Parentheses, because of the `,,`.
@@ -269,7 +276,7 @@ SQLite's own memory is not `context.allocator`, and never is.
 
 ### Reads are strict
 
-NULL into a member that isn't `Nullable`, a value of the wrong storage class, an integer too big for its member, a fixed blob of the wrong length and an enum value that doesn't exist are each a `.MISMATCH` error naming the column. They are never a silent zero. The binding's `row_as` and `query_*` keep their more forgiving rules, for code that uses them.
+NULL into a member that isn't `Orm_Nullable`, a value of the wrong storage class, an integer too big for its member, a fixed blob of the wrong length and an enum value that doesn't exist are each a `.MISMATCH` error naming the column. They are never a silent zero. The binding's `row_as` and `query_*` keep their more forgiving rules, for code that uses them.
 
 ### Raw SQL with the model's mapping
 
@@ -281,7 +288,7 @@ row, found, err3 := fetch_one(db, User, "select * from users where id = ?", 7);
 n, err4 := fetch_value(db, int, "select count(*) from users");
 ```
 
-Columns map by name, once per statement, in any order, following `@column`. A result column with no member, or a member with no result column, is an error, and `allow_extra = true` ignores extra columns. So is the wrong number of arguments, which SQLite would otherwise read as NULL. Arguments can be `Nullable`, `Id`, and distinct types.
+Orm_Columns map by name, once per statement, in any order, following `@column`. A result column with no member, or a member with no result column, is an error, and `allow_extra = true` ignores extra columns. So is the wrong number of arguments, which SQLite would otherwise read as NULL. Arguments can be `Orm_Nullable`, `Orm_Id`, and distinct types.
 
 With holes, where each value is written in the SQL and still bound:
 
@@ -322,12 +329,12 @@ The `#run` loads a shared build of the same SQLite with `dlopen`, so your progra
 err: Sqlite_Error;
 for transaction(db, *err) {
     order, e := insert(db, Order.{total = 5});
-    if e.code { err = e; break; }       // `break` rolls back, keeping your reason in `err`.
+    if e.kind { err = e; break; }       // `break` rolls back, keeping your reason in `err`.
     defer free_row(*order);
     insert_id(db, Line.{order = id_of(order)});
     if nothing_to_do return;            // `return` rolls back too.
 }                                       // The end commits. `continue` ends the body, so it commits too.
-if err.code print("not saved: %\n", err.message);
+if err.kind print("not saved: %\n", err.message);
 ```
 
 `transaction(db, *err, mode = .IMMEDIATE)` takes the write lock at once. Inside another transaction it becomes a savepoint, so an inner `break` undoes only the inner body. A failed commit lands in `err`, and is rolled back.
@@ -338,7 +345,7 @@ There is no `user.posts`. Relations load when you ask, each in one statement how
 
 ```jai
 users, err := select(db, User, #code it.age > 30);
-posts, err2 := load_many(db, users, Post);           // Finds the Id(User) member. If there are several: #code it.author
+posts, err2 := load_many(db, users, Post);           // Finds the Orm_Id(User) member. If there are several: #code it.author
 defer free_loaded(*posts);
 for u, i: users  for posts.groups[i]  print("% wrote %\n", u.email, it.title);
 
@@ -355,7 +362,7 @@ A loop that calls `find` per row is plain to see, and allowed. On SQLite it cost
 For search forms, where which conditions apply isn't known until then. Everything else should use `#code`, which checks more and costs nothing when running.
 
 ```jai
-Users: Columns(User);
+Users: Orm_Columns(User);
 q := Users.age > min;
 if name q = q & (Users.name == name);                    // Parentheses: `&` binds tighter than `==`.
 rows, err := select_dynamic(db, User, sorted(q, Users.age, .DESC));
@@ -367,12 +374,12 @@ rows, err := select_dynamic(db, User, sorted(q, Users.age, .DESC));
 ### Partial rows
 
 ```jai
-Contact :: Partial(User, "id, email");
+Contact :: Orm_Partial(User, "id, email");
 rows, err := select(db, Contact, #code it.id > 3);       // Reads only those columns.
 err = update(db, Contact.{id = 1, email = "new"});       // Writes only those columns.
 ```
 
-A `Partial` needs the key to `update`, and can't `insert`. A typo in the field list is reported where it's first used.
+An `Orm_Partial` needs the key to `update`, and can't `insert`. A typo in the field list is reported where it's first used.
 
 ### Migrations
 
@@ -416,10 +423,10 @@ The planner doesn't notice a table removed from your models, leaves alone indexe
 ### Limits
 
 - `Calendar_Time`, and storing dates as text, aren't supported. Use `Apollo_Time`, or a distinct `s64` of unix seconds.
-- A foreign key from an `Id(T)` needs `T` to have a one-column integer key. Composite foreign keys are raw SQL.
+- A foreign key from an `Orm_Id(T)` needs `T` to have a one-column integer key. Composite foreign keys are raw SQL.
 - `@as_text` enums can't be used with `in`.
 - A filter that needs a subquery or a join is raw SQL, through `fetch` or `sql("...")`.
-- Generic names can clash: a program can't declare its own `Id`, `Nullable`, `Database`, `Migration`, `Partial`, `Columns`, `Col` or `Expr` beside a plain import of this module. Declare yours in `#scope_file`, or import the ORM with a name and `using` it inside a procedure.
+- The `for` iterators `each` and `transaction` need a plain import, or a local `using`. Every other name stays out of your way: types carry the `Orm_` prefix, so a program can declare its own `Id`, `Nullable`, `Database` or `Migration`.
 
 Compile errors land on your line, except one kind: a mistake **inside** a parameter expression that isn't an unknown name, such as `it.id > foo("x")` where `foo` takes an int. That one is reported in `<#insert at .../crud.jai>`, with your expression quoted and `foo`'s declaration as a note.
 
@@ -471,21 +478,23 @@ On glibc older than 2.34, pthreads are a separate library, so linking should nee
 
 ## The binding's API
 
-Procedures that can fail return a `Sqlite_Error` last, with `code` (`.OK` is zero, so `if err.code` works), `extended` (`C.CONSTRAINT_UNIQUE` and so on), `message` and `offset`. Messages are in temporary storage.
+Procedures that can fail return a `Sqlite_Error` last, with `kind` (`.NONE` is zero, so `if err.kind` works), `code` (SQLite's precise number), `message` and `offset`. `error_text(err)` gives it as one line, and `failed_constraint(err)` says which constraint broke: `.UNIQUE`, `.FOREIGN_KEY` and so on. Nothing in an error needs freeing.
 
 | Connection | |
 |---|---|
-| `open(path, flags = .READWRITE \| .CREATE) -> Db, err` | `":memory:"` works. `close(*db)` |
+| `open_sqlite(path, flags = .READWRITE \| .CREATE) -> Sqlite_Db, err` | `":memory:"` works. `close(*db)` |
 | `exec(db, sql) -> err` | Runs any number of statements |
 | `exec(db, sql, args..) -> err` | Runs one statement with bound arguments; refuses more than one |
 | `last_insert_rowid`, `changes`, `total_changes`, `busy_timeout`, `interrupt`, `in_transaction` | |
 | `backup(source, destination) -> err` | Online copy; saves `:memory:` to a file |
 | `sqlite_version()`, `sqlite_version_number()` | |
+| `use_context_logger() -> err` | Sends SQLite's own log to the current `context.logger`. Opt-in, as it applies to the whole process |
 
 | Statements | |
 |---|---|
-| `prepare(db, sql, persistent = false) -> Stmt, err, tail` | `finalize(*stmt)` |
-| `bind(stmt, index_or_":name", value) -> err` | Integers of any width, enums, bool, float32/64, string, `[] u8`, `SQL_NULL`, `Sqlite_Value` |
+| `prepare(db, sql, persistent = false) -> Sqlite_Stmt, err` | `close(*stmt)`, safe twice |
+| `prepare_next(db, sql, persistent = false) -> Sqlite_Stmt, tail, err` | For walking a script: `tail` is the SQL after the first statement |
+| `bind(stmt, index_or_":name", value) -> err` | Integers of any width, enums, bool, float32/64, string, `[] u8`, `SQL_NULL`, `Sqlite_Value`, and distinct types of those. Any other type is a compile error |
 | `bind_all(stmt, args..)`, `bind_struct(stmt, value)` | In order, or by parameter name |
 | `bind_static`, `bind_zeroblob`, `clear_bindings`, `parameter_count`, `parameter_index` | |
 | `step(stmt) -> has_row, err`, `reset(stmt)` | |
@@ -496,15 +505,23 @@ Procedures that can fail return a `Sqlite_Error` last, with `code` (`.OK` is zer
 | `row_as(row, T)` | The row as a struct, matching column names to member names |
 | `sql_text`, `expanded_sql`, `is_readonly` | |
 
-| Whole queries | Strings, blobs and arrays land in temporary storage |
+| Whole queries | Strings, blobs and arrays come from `context.allocator`, so free them or write `,, temp` at the call |
 |---|---|
-| `query_value(db, T, sql, args..) -> T, err` | First column of the first row. No rows gives `.DONE` |
-| `query_row(db, T, sql, args..) -> T, err` | First row as a struct |
-| `query_all(db, T, sql, args..) -> [] T, err` | Every row as structs |
+| `query_value(db, T, sql, args..) -> T, err` | First column of the first row. No rows gives `.DONE`. `free` a string, `array_free` a blob |
+| `query_row(db, T, sql, args..) -> T, err` | First row as a struct. `free_row(*row)`, which is safe when it failed |
+| `query_all(db, T, sql, args..) -> [] T, err` | Every row as structs. `free_rows(rows)`. A failure gives no rows |
+| `copy_row(row) -> T` | A deep copy of a struct, to keep a row past the next `step` |
+
+```jai
+name := query_value(db, string, "select name from people limit 1",, temp);    // Gone at the next temporary storage reset.
+
+people, err := query_all(db, Person, "select name, age from people");         // Yours.
+defer free_rows(people);
+```
 
 | Transactions | |
 |---|---|
-| `begin(db, mode = .DEFERRED) -> Transaction, err` | Or `.IMMEDIATE`, `.EXCLUSIVE` |
+| `begin(db, mode = .DEFERRED) -> Sqlite_Transaction, err` | Or `.IMMEDIATE`, `.EXCLUSIVE` |
 | `commit(*tx) -> err` | |
 | `rollback(*tx) -> err` | Does nothing if already ended, so `defer rollback(*tx);` straight after `begin` |
 | `savepoint`, `release_savepoint`, `rollback_to_savepoint` | |
@@ -512,29 +529,51 @@ Procedures that can fail return a `Sqlite_Error` last, with `code` (`.OK` is zer
 | Functions | |
 |---|---|
 | `create_function(db, name, proc, deterministic = false, user_data = null) -> err` | Any Jai procedure. Its signature sets the SQL arity and conversions |
-| `set_error(call, message)` | For a procedure whose first parameter is `call: *Function_Call`, which also has `call.user_data` |
+| `set_error(call, message)` | For a procedure whose first parameter is `call: *Sqlite_Function_Call`, which also has `call.user_data` |
 | `create_collation(db, name, compare) -> err` | `(a: string, b: string) -> int` |
 
 ```jai
-create_function(db, "add", (a: int, b: int) -> int { return a + b; }, deterministic = true);
-sum := query_value(db, int, "select add(2, 3)");
+create_function(db, "add_up", (a: int, b: int) -> int { return a + b; }, deterministic = true);
+sum := query_value(db, int, "select add_up(2, 3)");
 ```
 
 | Blobs in pieces | |
 |---|---|
-| `blob_open(db, table, column, rowid, writable = false) -> Blob_Stream, err` | `blob_close(*stream)` |
+| `blob_open(db, table, column, rowid, writable = false) -> Sqlite_Blob, err` | `close(*stream)`, safe twice |
 | `blob_size`, `blob_read(stream, out, offset)`, `blob_write(stream, data, offset)` | Size is fixed; make room with `bind_zeroblob` |
 
-The whole C API is available as `C`, without its prefix: `C.db_status(...)`, `C.CONSTRAINT_UNIQUE`.
+The raw C API stays out of plain imports. To reach it, write `C :: #import "sqlite/c";`, without SQLite's prefix: `C.db_status(db.handle, ...)`, `C.CONSTRAINT_UNIQUE`. It's the same module the binding uses, so `db.handle`, `stmt.handle` and `blob.handle` pass straight to it.
+
+`for` over `rows` (and the ORM's `each` and `transaction`) needs a plain `#import`, or a local `using`, as a named import doesn't reach the iterator.
+
+### Callbacks and context
+
+A procedure given to `create_function` or `create_collation` runs in the context of whoever is running the query: its allocator, its logger and its `#add_context` fields, as if the query had called it directly. What it puts in temporary storage is released when it returns, so a function called a million times by one query doesn't pile up.
+
+This works through `sqlite3_set_clientdata`: the binding keeps the caller's context on the connection while it's inside SQLite, holding the connection's mutex so that threads sharing a connection each see their own. A function can run queries on its own connection, and its caller's context comes back afterwards. If you step a statement through the raw API (`C.step`), the callback has no caller to find, and gets a fresh context with the default allocator and logger and temporary storage of its own.
+
+### Using it at compile time
+
+With `sqlite/lib/linux-x64/libsqlite3.so` beside the archive, which is committed, `#run` can use the binding, and the final program still links the archive statically:
+
+```jai
+ANSWER :: #run -> int {
+    db := open_sqlite(":memory:");
+    defer close(*db);
+    return query_value(db, int, "select 6 * 7");
+};
+```
+
+Without a shared build, as on other platforms, `#run` fails with a clear link error, and never finds a system libsqlite3 by mistake. For Linux on arm64, make one with `jaic tools/make_shared.jai -interp`. C can't yet call back into compile-time code, so `create_function` and `create_collation` don't work in `#run`. The ORM's SQL checks use the same library where it's there, and otherwise build their own.
 
 ### Lifetimes and traps
 
-- A `string` or `[] u8` from `column` borrows from SQLite until the next `step`, `reset` or `finalize`. `copy_string` it to keep it. `row_as` borrows in the same way. The `query_*` procedures copy to temporary storage.
+- A `string` or `[] u8` from `column` borrows from SQLite until the next `step`, `reset` or `close`. `copy_string` it to keep it. `row_as` borrows in the same way, and `copy_row` keeps a whole row. The `query_*` procedures copy to `context.allocator`.
 - Strings and blobs you `bind` are copied; `bind_static` skips that.
 - NULL reads as `0`, `false` or empty. Use `is_null`, `column_or`, or `Sqlite_Value` when that matters. Bind it with `SQL_NULL` or a null pointer.
 - Empty strings and blobs bind as empty, not NULL.
 - `bind(q, 1, 0.1)` is exact. A bare float literal through `..Any` (the arguments of `exec` and `query_*`) is a float32 and arrives as 0.100000001, so write `cast(float64) 0.1` or pass a `float64` variable.
-- Functions and collations run with a fresh context: the default allocator and logger, plus temporary storage that lasts for the call.
+- A zero or closed `Sqlite_Db`, `Sqlite_Stmt` or `Sqlite_Blob` gives `.MISUSE` from anything that can fail, and everything else reads as empty: 0, false, NULL or `""`. `close` is safe on one.
 
 ## How SQLite is built
 
@@ -543,7 +582,7 @@ The pinned amalgamation, with these options:
 | Option | Why |
 |---|---|
 | `SQLITE_THREADSAFE=1` | SQLite's default. A connection may be shared between threads |
-| `SQLITE_OMIT_LOAD_EXTENSION` | No `dlopen`. `C.load_extension` is not there |
+| `SQLITE_OMIT_LOAD_EXTENSION` | No `dlopen`. The raw module's `load_extension` is not there |
 | `SQLITE_ENABLE_FTS5` | Full-text search |
 | `SQLITE_ENABLE_MATH_FUNCTIONS` | `sqrt`, `pow` and friends in SQL |
 | `SQLITE_DQS=0` | **Differs from a stock SQLite**: `"x"` is always an identifier, never a mistyped string. SQLite's own recommendation |
@@ -559,7 +598,8 @@ Only needed when upgrading SQLite. These scripts need the Jacket release toolcha
 
 ```sh
 jaic tools/build_libs.jai -interp     # fetch the pinned zip, build sqlite/lib/<host>/, refresh vendor/include
-jaic tools/generate.jai -interp       # regenerate sqlite/c.jai from the header
+jaic tools/generate.jai -interp       # regenerate sqlite/c/module.jai from the header
+jaic tools/make_shared.jai -interp    # rebuild the Linux shared library beside the archive, for #run
 ```
 
 `build_libs` does nothing if the archive exists; add `-- force` to rebuild. No upstream build system is involved: it runs the C compiler on the amalgamation directly. On Windows, run them from a Visual Studio developer prompt.

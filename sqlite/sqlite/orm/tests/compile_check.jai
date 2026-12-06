@@ -9,7 +9,7 @@ Check_User :: struct @table(c_users) {
     id: s64; @primary_key
     email: string; @column(email_address)
     age: int;
-    org: Id(Check_Org);
+    org: Orm_Id(Check_Org);
 }
 CHECK_SCHEMA :: Type.[Check_Org, Check_User];
 checked :: #bake_arguments fetch_checked(schema = CHECK_SCHEMA);
@@ -24,34 +24,34 @@ checked_queries_run_like_fetch :: (t: *Test) {
 
     rows, err := checked(db, Row_Email_N, "select email_address, age as n from c_users where age > ? order by age", 35);
     defer free_rows(rows);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(rows.count, 1);
     expect_equal(rows[0].email_address, "b@x");
     expect_equal(rows[0].n, 40);
 
     grouped, err2 := checked(db, Org_Count, "select o.name, count(*) as users from c_users u join c_orgs o on o.id = u.org group by o.id");
     defer free_rows(grouped);
-    expect_equal(err2.code, Sqlite_Code.OK);
+    expect_equal(err2.kind, Sqlite_Error_Kind.NONE);
     expect_equal(grouped[0].users, 2);
 
     // Without a bake, the same thing.
     direct, err3 := fetch_checked(db, CHECK_SCHEMA, Check_User, "select * from c_users order by id");
     defer free_rows(direct);
-    expect_equal(err3.code, Sqlite_Code.OK);
+    expect_equal(err3.kind, Sqlite_Error_Kind.NONE);
     expect_equal(direct[1].email, "b@x");
 
     // Extra columns, if you say so.
     extra, err4 := checked(db, Org_Count, "select name, 1 as users, 2 as other from c_orgs", allow_extra = true);
     defer free_rows(extra);
-    expect_equal(err4.code, Sqlite_Code.OK);
+    expect_equal(err4.kind, Sqlite_Error_Kind.NONE);
 
     // A check is for what a statement means, and a run can still fail for other reasons.
     close(*db);
     _, err5 := checked(db, Org_Count, "select name, 1 as users from c_orgs");
-    expect_equal(err5.code, Sqlite_Code.MISUSE);
+    expect_equal(err5.kind, Sqlite_Error_Kind.MISUSE);
 } @test
 
-CHECK_MIGRATIONS :: Migration.[
+CHECK_MIGRATIONS :: Orm_Migration.[
     .{1, "0001.sql", "CREATE TABLE c_orgs (id INTEGER PRIMARY KEY, name TEXT NOT NULL) STRICT;"},
     .{2, "0002.sql", "CREATE TABLE c_users (id INTEGER PRIMARY KEY, email_address TEXT NOT NULL, age INTEGER NOT NULL, org INTEGER NOT NULL REFERENCES c_orgs(id)) STRICT;"},
 ];
@@ -61,9 +61,9 @@ the_migrations_that_passed_the_check_give_the_model :: (t: *Test) {
     #run check_migrations(CHECK_SCHEMA, CHECK_MIGRATIONS);
     db := memory_db(); defer close(*db);
     applied, err := migrate(db, CHECK_MIGRATIONS);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(applied, 2);
-    expect_equal(check_schema(db, CHECK_SCHEMA).code, Sqlite_Code.OK);
+    expect_equal(check_schema(db, CHECK_SCHEMA).kind, Sqlite_Error_Kind.NONE);
 } @test
 
 interpolated_sql_can_be_checked_too :: (t: *Test) {
@@ -73,6 +73,6 @@ interpolated_sql_can_be_checked_too :: (t: *Test) {
     least := 10;
     rows, err := query(db, Row_Email_N, "select email_address, age as n from c_users where age > %least", schema = CHECK_SCHEMA);
     defer free_rows(rows);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(rows[0].n, 30);
 } @test

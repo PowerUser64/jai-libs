@@ -1,6 +1,6 @@
-// test: compile_fail("partial_typo.jai:5:18: error[call-mismatch]: in call to `select`: #modify rejected the arguments to `select`: Partial(User): User has no member `emial`")
+// test: compile_fail("partial_typo.jai:5:25: error[call-mismatch]: in call to `select`: #modify rejected the arguments to `select`: Orm_Partial(User): User has no member `emial`")
 #load "../fail_support/models.jai";
-Contact :: Partial(User, "id, emial");
+Contact :: Orm_Partial(User, "id, emial");
 main :: () {
-    db: Db; r := select(db, Contact);
+    db: Sqlite_Db; r := select(db, Contact);
 }

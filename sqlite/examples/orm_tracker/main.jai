@@ -26,23 +26,23 @@ Person :: struct @table(people) {
 
 Issue :: struct @table(issues) {
     id:       s64;                  @primary_key
-    project:  Id(Project);          @index @on_delete(cascade)
+    project:  Orm_Id(Project);          @index @on_delete(cascade)
     title:    string;
     status:   Status;               @as_text
-    assignee: Nullable(Id(Person)); @on_delete(set_null)
+    assignee: Orm_Nullable(Orm_Id(Person)); @on_delete(set_null)
     opened:   s64;                  @db_default(unixepoch())
     priority: Priority = .NORMAL;   @default(1)
 }
 
 Comment :: struct @table(comments) {
     id:     s64;        @primary_key
-    issue:  Id(Issue);  @index @on_delete(cascade)
-    author: Id(Person);
+    issue:  Orm_Id(Issue);  @index @on_delete(cascade)
+    author: Orm_Id(Person);
     body:   string;
 }
 
 // A cheap read of just what a list needs.
-Issue_Line :: Partial(Issue, "id, title, priority");
+Issue_Line :: Orm_Partial(Issue, "id, title, priority");
 
 SCHEMA :: Type.[Project, Person, Issue, Comment];
 MIGRATIONS :: #run load_migrations("migrations");
@@ -52,12 +52,12 @@ MIGRATIONS :: #run load_migrations("migrations");
 checked :: #bake_arguments fetch_checked(schema = SCHEMA);
 
 fail_on :: (err: Sqlite_Error, what: string, loc := #caller_location) {
-    if !err.code return;
+    if !err.kind return;
     print("% failed: %\n", what, err.message);
     exit(1);
 }
 
-seed :: (db: Database) -> Sqlite_Error {
+seed :: (db: Orm_Database) -> Sqlite_Error {
     err: Sqlite_Error;
     for transaction(db, *err) {
         engine := insert_id(db, Project.{name = "Engine"});
@@ -74,7 +74,7 @@ seed :: (db: Database) -> Sqlite_Error {
             .{project = docs, title = "Fix the index", priority = .LOW, assignee = some(linus)},
         ];
         err = insert_many(db, issues);
-        if err.code break;
+        if err.kind break;
 
         comments := Comment.[
             .{issue = .{1}, author = grace, body = "Happens below 5 degrees."},
@@ -82,15 +82,15 @@ seed :: (db: Database) -> Sqlite_Error {
             .{issue = .{4}, author = linus, body = "Shipped."},
         ];
         err = insert_many(db, comments);
-        if err.code break;
+        if err.kind break;
     }
     return err;
 }
 
-show_open_work :: (db: Database) -> Sqlite_Error {
+show_open_work :: (db: Orm_Database) -> Sqlite_Error {
     print("\nOpen work, most urgent first:\n");
     issues, err := select(db, Issue, #code it.status != .DONE, order_by = #code .[desc(it.priority), it.id]);
-    if err.code return err;
+    if err.kind return err;
     defer free_rows(issues);
 
     // One statement for each relation, however many issues there are.
@@ -98,11 +98,11 @@ show_open_work :: (db: Database) -> Sqlite_Error {
     comments: Loaded_Many(Comment);
     statements := count_statements(db, #code {
         people, err = load_one(db, issues, Person);
-        if !err.code comments, err = load_many(db, issues, Comment);
+        if !err.kind comments, err = load_many(db, issues, Comment);
     });
     defer free_loaded(*people);
     defer free_loaded(*comments);
-    if err.code return err;
+    if err.kind return err;
 
     for issues {
         who := ifx people.of[it_index] then people.of[it_index].name else "nobody";
@@ -113,23 +113,23 @@ show_open_work :: (db: Database) -> Sqlite_Error {
 }
 
 // Moves an issue on, and closes it with a comment: both or neither.
-close_issue :: (db: Database, issue: Id(Issue), author: Id(Person), note: string) -> Sqlite_Error {
+close_issue :: (db: Orm_Database, issue: Orm_Id(Issue), author: Orm_Id(Person), note: string) -> Sqlite_Error {
     err: Sqlite_Error;
     for transaction(db, *err, mode = .IMMEDIATE) {
         n:, err = update_where(db, Issue, #code it.status = .DONE, #code it.id == issue);
-        if err.code break;
+        if err.kind break;
         if n != 1 {
-            err.code = .NOTFOUND;
+            err.kind = .NOTFOUND;
             err.message = tprint("there is no issue %", issue.value);
             break;
         }
         _, err = insert_id(db, Comment.{issue = issue, author = author, body = note});
-        if err.code break;
+        if err.kind break;
     }
     return err;
 }
 
-report_by_person :: (db: Database) -> Sqlite_Error {
+report_by_person :: (db: Orm_Database) -> Sqlite_Error {
     Row :: struct { name: string; open: int; urgent: int; }
     rows, err := checked(db, Row, #string SQL
         select p.name,
@@ -138,7 +138,7 @@ report_by_person :: (db: Database) -> Sqlite_Error {
         from people p join issues i on i.assignee = p.id
         group by p.id order by open desc, p.name
     SQL);
-    if err.code return err;
+    if err.kind return err;
     defer free_rows(rows);
     print("\nBy person:\n");
     for rows print("  %: % open, % urgent\n", it.name, it.open, it.urgent);

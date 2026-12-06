@@ -4,15 +4,15 @@ Plain_User :: struct @table(plain_users) {
     id: s64; @primary_key
     name: string; @column(full_name)
     age: int;
-    nick: Nullable(string);
+    nick: Orm_Nullable(string);
     state: Status;
     bio: string;
 }
 
-Contact :: Partial(Plain_User, "id, name");
-Reader_Only :: Partial(Plain_User, "name, age");
+Contact :: Orm_Partial(Plain_User, "id, name");
+Reader_Only :: Orm_Partial(Plain_User, "name, age");
 
-users_db :: () -> Db {
+users_db :: () -> Sqlite_Db {
     db := memory_db();
     create_table(db, Plain_User);
     exec(db, #string SQL
@@ -24,7 +24,7 @@ users_db :: () -> Db {
 
 dynamic_filters_bind_their_values :: (t: *Test) {
     db := users_db(); defer close(*db);
-    Users: Columns(Plain_User);
+    Users: Orm_Columns(Plain_User);
     min := 20;
     q := Users.age > min;
     expect_equal(q.sql, "(\"age\" > ?)");
@@ -35,14 +35,14 @@ dynamic_filters_bind_their_values :: (t: *Test) {
     expect_equal(q.values.count, 2);
     expect_equal(q.values[1].text, "Ada");
     rows, err := select_dynamic(db, Plain_User, q); defer free_rows(rows);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(rows.count, 1);
     expect_equal(rows[0].bio, "long text");
 } @test
 
 dynamic_filters_compose :: (t: *Test) {
     db := users_db(); defer close(*db);
-    Users: Columns(Plain_User);
+    Users: Orm_Columns(Plain_User);
     a := select_dynamic(db, Plain_User, sorted(any_of(Users.age < 15, Users.age > 30), Users.age, .DESC)); defer free_rows(a);
     expect_equal(a.count, 2);
     expect_equal(a[0].id, 1);
@@ -60,25 +60,25 @@ dynamic_filters_compose :: (t: *Test) {
 
 an_empty_dynamic_filter_must_say_so :: (t: *Test) {
     db := users_db(); defer close(*db);
-    empty: Expr(Plain_User);
+    empty: Orm_Expr(Plain_User);
     rows, err := select_dynamic(db, Plain_User, empty);
-    expect_equal(err.code, Sqlite_Code.MISUSE);
+    expect_equal(err.kind, Sqlite_Error_Kind.MISUSE);
     expect(contains(err.message, "every_row(Plain_User)"), err.message);
     expect_equal(rows.count, 0);
-    none: [] Expr(Plain_User);
+    none: [] Orm_Expr(Plain_User);
     _, err2 := select_dynamic(db, Plain_User, all_of(..none));
-    expect_equal(err2.code, Sqlite_Code.MISUSE);
+    expect_equal(err2.kind, Sqlite_Error_Kind.MISUSE);
     all, err3 := select_dynamic(db, Plain_User, every_row(Plain_User)); defer free_rows(all);
-    expect_equal(err3.code, Sqlite_Code.OK);
+    expect_equal(err3.kind, Sqlite_Error_Kind.NONE);
     expect_equal(all.count, 3);
 } @test
 
 dynamic_values_cannot_inject :: (t: *Test) {
     db := users_db(); defer close(*db);
-    Users: Columns(Plain_User);
+    Users: Orm_Columns(Plain_User);
     evil := "'; drop table plain_users; --";
     rows, err := select_dynamic(db, Plain_User, Users.name == evil); defer free_rows(rows);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(rows.count, 0);
     expect_equal(raw_int(db, "select count(*) from plain_users"), 3);
 } @test
@@ -95,7 +95,7 @@ partial_is_a_real_struct_with_the_parents_table :: (t: *Test) {
 partial_reads_only_its_columns :: (t: *Test) {
     db := users_db(); defer close(*db);
     rows, err := select(db, Contact, #code it.id > 1, order_by = #code it.id); defer free_rows(rows);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(rows.count, 2);
     expect_equal(rows[0].name, "Bob");
     // Prove it from SQL: a filter on a member it doesn't have is an error at compile time (see compile_fail), and the
@@ -105,7 +105,7 @@ partial_reads_only_its_columns :: (t: *Test) {
 
 partial_update_leaves_other_columns_alone :: (t: *Test) {
     db := users_db(); defer close(*db);
-    expect_equal(update(db, Contact.{id = 1, name = "Ada L."}).code, Sqlite_Code.OK);
+    expect_equal(update(db, Contact.{id = 1, name = "Ada L."}).kind, Sqlite_Error_Kind.NONE);
     expect_equal(raw_text(db, "select full_name from plain_users where id = 1"), "Ada L.");
     expect_equal(raw_int(db, "select age from plain_users where id = 1"), 36);
     expect_equal(raw_text(db, "select bio from plain_users where id = 1"), "long text");
@@ -114,7 +114,7 @@ partial_update_leaves_other_columns_alone :: (t: *Test) {
 partial_without_a_key_can_still_read :: (t: *Test) {
     db := users_db(); defer close(*db);
     rows, err := select(db, Reader_Only, order_by = #code desc(it.age), limit = 1); defer free_rows(rows);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(rows[0].name, "Ada");
 } @test
 
@@ -122,7 +122,7 @@ Prefs :: struct { theme: string; font_size: int; tags: [] string; }
 Profile :: struct @table(profiles) {
     id: s64; @primary_key
     prefs: Prefs; @json
-    maybe: Nullable(Prefs); @json
+    maybe: Orm_Nullable(Prefs); @json
 }
 
 json_round_trips :: (t: *Test) {
@@ -130,7 +130,7 @@ json_round_trips :: (t: *Test) {
     create_table(db, Profile);
     stored, err := insert(db, Profile.{prefs = .{theme = "dark", font_size = 12, tags = string.["a", "b"]}});
     defer free_row(*stored);
-    expect_equal(err.code, Sqlite_Code.OK, err.message);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
     expect_equal(stored.prefs.theme, "dark");
     expect_equal(stored.prefs.font_size, 12);
     expect_equal(stored.prefs.tags.count, 2);
@@ -157,7 +157,7 @@ json_paths_in_filters :: (t: *Test) {
     expect_equal(filter_sql(Profile, #code it.prefs.font_size > 10), "((\"prefs\" ->> '$.font_size') > 10)");
     size := 10;
     rows, err := select(db, Profile, #code it.prefs.font_size > size); defer free_rows(rows);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(rows.count, 1);
     expect_equal(rows[0].id, 1);
     other := select(db, Profile, #code it.prefs.theme == "light"); defer free_rows(other);
@@ -169,7 +169,7 @@ nullable_json_with_a_value_and_copies :: (t: *Test) {
     create_table(db, Profile);
     stored, err := insert(db, Profile.{prefs = .{theme = "a"}, maybe = some(Prefs.{theme = "b", tags = string.["x"]})});
     defer free_row(*stored);
-    expect_equal(err.code, Sqlite_Code.OK, err.message);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
     expect(stored.maybe.has_value);
     expect_equal(stored.maybe.value.tags[0], "x");
     expect_equal(raw_text(db, "select maybe ->> '$.theme' from profiles"), "b");
@@ -177,7 +177,7 @@ nullable_json_with_a_value_and_copies :: (t: *Test) {
     kept: Profile;
     for each(db, Profile, error = *each_err) kept = copy_row(it);
     defer free_row(*kept);
-    expect_equal(each_err.code, Sqlite_Code.OK);
+    expect_equal(each_err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(kept.maybe.value.theme, "b");
 } @test
 
@@ -185,12 +185,12 @@ invalid_json_is_an_error_value :: (t: *Test) {
     db := memory_db(); defer close(*db);
     create_table(db, Profile);
     // The CHECK refuses it, so a table made some other way is how it could arrive.
-    expect_equal(exec(db, "insert into profiles(id, prefs) values (1, 'not json')").extended, cast(s32) C.CONSTRAINT_CHECK);
+    expect_equal(exec(db, "insert into profiles(id, prefs) values (1, 'not json')").code, cast(s32) C.CONSTRAINT_CHECK);
     exec(db, "PRAGMA ignore_check_constraints = ON");
     exec(db, "insert into profiles(id, prefs) values (1, 'not json')");
     row, found, err := find(db, Profile, 1);
     expect(!found);
-    expect_equal(err.code, Sqlite_Code.MISMATCH);
+    expect_equal(err.kind, Sqlite_Error_Kind.MISMATCH);
     expect(contains(err.message, "profiles.prefs: the JSON could not be read as a Prefs"), err.message);
 } @test
 
@@ -200,14 +200,14 @@ Money :: struct {
     sql_encode :: (m: Money) -> s64 { return m.cents; }
     sql_decode :: (raw: s64) -> Money { return .{raw}; }
 }
-Priced :: struct @table(priced) { id: s64; @primary_key price: Money; maybe: Nullable(Money); }
+Priced :: struct @table(priced) { id: s64; @primary_key price: Money; maybe: Orm_Nullable(Money); }
 
 codecs_choose_their_own_storage :: (t: *Test) {
     db := memory_db(); defer close(*db);
     create_table(db, Priced);
     expect_equal(raw_text(db, "select type from pragma_table_info('priced') where name = 'price'"), "INTEGER");
     stored, err := insert(db, Priced.{price = .{250}, maybe = some(Money.{5})});
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(stored.price.cents, 250);
     expect_equal(stored.maybe.value.cents, 5);
     expect_equal(raw_int(db, "select price from priced"), 250);
@@ -222,7 +222,7 @@ interpolated_holes_are_bound :: (t: *Test) {
     who := "A%";
     rows, err := query(db, Plain_User, "select * from plain_users where age > %min and full_name like %who");
     defer free_rows(rows);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(rows.count, 1);
     expect_equal(rows[0].id, 1);
 
@@ -240,10 +240,10 @@ percent_in_quotes_stays_and_doubled_is_modulo :: (t: *Test) {
     db := users_db(); defer close(*db);
     min := 0;
     a, err := query(db, Plain_User, "select * from plain_users where full_name like 'A%' and age > %min"); defer free_rows(a);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(a.count, 1);
     b, err2 := query(db, Plain_User, "select * from plain_users where age %% 2 = 1 and age > %min"); defer free_rows(b);
-    expect_equal(err2.code, Sqlite_Code.OK);
+    expect_equal(err2.kind, Sqlite_Error_Kind.NONE);
     expect_equal(b.count, 1);
     expect_equal(b[0].id, 2);
 } @test
@@ -252,7 +252,7 @@ interpolated_values_cannot_inject :: (t: *Test) {
     db := users_db(); defer close(*db);
     evil := "'; drop table plain_users; --";
     rows, err := query(db, Plain_User, "select * from plain_users where full_name = %evil"); defer free_rows(rows);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(rows.count, 0);
     expect_equal(raw_int(db, "select count(*) from plain_users"), 3);
 } @test

@@ -3,18 +3,18 @@
 Author :: struct @table(authors) { id: s64; @primary_key name: string; age: int; }
 Book :: struct @table(books) {
     id: s64; @primary_key
-    writer: Id(Author); @index @on_delete(cascade)
+    writer: Orm_Id(Author); @index @on_delete(cascade)
     title: string;
-    editor: Nullable(Id(Author));
+    editor: Orm_Nullable(Orm_Id(Author));
     rating: int;
 }
 // One foreign key, so it can be found by type.
-Chapter :: struct @table(chapters) { id: s64; @primary_key book: Id(Book); @index words: int; }
-Review :: struct @table(reviews) { id: s64; @primary_key book: Nullable(Id(Book)); text: string; }
+Chapter :: struct @table(chapters) { id: s64; @primary_key book: Orm_Id(Book); @index words: int; }
+Review :: struct @table(reviews) { id: s64; @primary_key book: Orm_Nullable(Orm_Id(Book)); text: string; }
 
-library_db :: () -> Db {
+library_db :: () -> Sqlite_Db {
     db := memory_db();
-    assert(create_tables(db, Type.[Author, Book, Chapter, Review]).code == .OK);
+    assert(create_tables(db, Type.[Author, Book, Chapter, Review]).kind == .NONE);
     exec(db, #string SQL
         insert into authors(id, name, age) values (1, 'Ann', 50), (2, 'Bo', 30), (3, 'Cy', 40);
         insert into books(id, writer, title, editor, rating) values
@@ -34,7 +34,7 @@ groups_line_up_with_parents_in_one_statement :: (t: *Test) {
     n := count_statements(db, #code { books, err = load_many(db, authors, Book, #code it.writer); });
     defer free_loaded(*books);
     expect_equal(n, 1);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(books.groups.count, 3);
     expect_equal(books.groups[0].count, 3);
     expect_equal(books.groups[1].count, 1);
@@ -48,7 +48,7 @@ the_foreign_key_is_found_by_type_when_there_is_one :: (t: *Test) {
     db := library_db(); defer close(*db);
     books := select(db, Book, order_by = #code it.id); defer free_rows(books);
     chapters, err := load_many(db, books, Chapter); defer free_loaded(*chapters);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(chapters.groups[0].count, 2);
     expect_equal(chapters.groups[2].count, 1);
     expect_equal(chapters.groups[2][0].words, 8);
@@ -60,7 +60,7 @@ filter_and_order_within_each_parent :: (t: *Test) {
     least := 2;
     books, err := load_many(db, authors, Book, #code it.writer, where = #code it.rating >= least, order_by = #code desc(it.rating));
     defer free_loaded(*books);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(books.groups[0].count, 2);
     expect_equal(books.groups[0][0].title, "A1");
     expect_equal(books.groups[0][1].title, "A2");
@@ -70,7 +70,7 @@ no_parents_runs_nothing_much :: (t: *Test) {
     db := library_db(); defer close(*db);
     none: [] Author;
     books, err := load_many(db, none, Book, #code it.writer); defer free_loaded(*books);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(books.rows.count, 0);
     expect_equal(books.groups.count, 0);
 } @test
@@ -80,7 +80,7 @@ a_parent_given_twice_gets_the_same_children :: (t: *Test) {
     one := select(db, Author, #code it.id == 2); defer free_rows(one);
     twice := Author.[one[0], one[0]];
     books, err := load_many(db, twice, Book, #code it.writer); defer free_loaded(*books);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(books.rows.count, 1);
     expect_equal(books.groups[0].count, 1);
     expect_equal(books.groups[1].count, 1);
@@ -105,7 +105,7 @@ past_the_bound_variable_limit :: (t: *Test) {
     n := count_statements(db, #code { books, err = load_many(db, authors, Book, #code it.writer); });
     defer free_loaded(*books);
     expect_equal(n, 1);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(books.groups[39999][0].title, "last");
     expect_equal(books.groups[0][0].title, "first");
     expect_equal(books.groups[32766][0].title, "past");
@@ -120,7 +120,7 @@ load_one_reads_each_parent_once :: (t: *Test) {
     n := count_statements(db, #code { authors, err = load_one(db, books, Author, #code it.writer); });
     defer free_loaded(*authors);
     expect_equal(n, 1);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(authors.rows.count, 2);    // Four books, two writers.
     expect_equal(authors.of.count, 4);
     expect_equal(authors.of[0].name, "Ann");
@@ -132,14 +132,14 @@ load_one_with_a_nullable_key_gives_null :: (t: *Test) {
     db := library_db(); defer close(*db);
     books := select(db, Book, order_by = #code it.id); defer free_rows(books);
     editors, err := load_one(db, books, Author, #code it.editor); defer free_loaded(*editors);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(editors.of[0].name, "Bo");
     expect(editors.of[1] == null);
     expect_equal(editors.of[2].name, "Ann");
 
     reviews := select(db, Review, order_by = #code it.id); defer free_rows(reviews);
     reviewed, err2 := load_one(db, reviews, Book); defer free_loaded(*reviewed);
-    expect_equal(err2.code, Sqlite_Code.OK);
+    expect_equal(err2.kind, Sqlite_Error_Kind.NONE);
     expect_equal(reviewed.of[0].title, "A1");
     expect(reviewed.of[1] == null);
 } @test
@@ -148,7 +148,7 @@ load_one_with_no_children :: (t: *Test) {
     db := library_db(); defer close(*db);
     none: [] Book;
     authors, err := load_one(db, none, Author, #code it.writer); defer free_loaded(*authors);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(authors.rows.count, 0);
 } @test
 
@@ -156,7 +156,7 @@ a_nullable_foreign_key_skips_nulls_from_the_parent_side :: (t: *Test) {
     db := library_db(); defer close(*db);
     books := select(db, Book, order_by = #code it.id); defer free_rows(books);
     reviews, err := load_many(db, books, Review); defer free_loaded(*reviews);
-    expect_equal(err.code, Sqlite_Code.OK);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(reviews.rows.count, 1);
     expect_equal(reviews.groups[0][0].text, "good");
 } @test
@@ -194,9 +194,9 @@ each_call_is_exactly_its_statements :: (t: *Test) {
 load_failures_are_values :: (t: *Test) {
     db := library_db(); defer close(*db);
     books := select(db, Book, #code it.id == 10); defer free_rows(books);
-    expect_equal(exec(db, "drop table chapters").code, Sqlite_Code.OK);
+    expect_equal(exec(db, "drop table chapters").kind, Sqlite_Error_Kind.NONE);
     chapters, err := load_many(db, books, Chapter);
-    expect_equal(err.code, Sqlite_Code.ERROR);
+    expect_equal(err.kind, Sqlite_Error_Kind.ERROR);
     expect(contains(err.message, "no such table: chapters"), err.message);
     expect_equal(chapters.rows.count, 0);
     free_loaded(*chapters);
@@ -205,7 +205,7 @@ load_failures_are_values :: (t: *Test) {
 foreign_key_cascades_through_load :: (t: *Test) {
     db := library_db(); defer close(*db);
     exec(db, "delete from chapters; delete from reviews; update books set editor = null");
-    expect_equal(delete_by_id(db, Author, 1).code, Sqlite_Code.OK);
+    expect_equal(delete_by_id(db, Author, 1).kind, Sqlite_Error_Kind.NONE);
     expect_equal(raw_int(db, "select count(*) from books"), 1);
     expect_equal(raw_text(db, "select title from books"), "B1");
 } @test

@@ -5,25 +5,51 @@
 // Runs any SQL, reading every row into `T` by column name, once per statement. Members follow `@column`. NULL into a
 // plain member is an error, as is a result column with no member or a member with no column: `allow_extra = true`
 // ignores extra columns, and members marked @ignore never count. Results are in `context.allocator`: free with
-// [free_rows].
+// `free_rows`.
 //
-//     Row :: struct { author: string; posts: int; }
-//     rows, err := fetch(db, Row, "select u.email as author, count(*) as posts from posts p join users u on u.id = p.author group by 1");
-//     rows, err = fetch(db, User, "select * from users where age > ?", min);
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// SCHEMA :: Type.[User];
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_tables(db, SCHEMA);
+//     insert_id(db, User.{email = "a@x", age = 40});
+//     Row :: struct { email: string; doubled: int; }
+//     rows, err := fetch(db, Row, "select email, age * 2 as doubled from users");
+//     defer free_rows(rows);
+//     assert(err.kind == .NONE && rows[0].doubled == 80);
+//
+//     min := 30;
+//     users, err2 := fetch(db, User, "select * from users where age > ?", min);
+//     defer free_rows(users);
+//     assert(err2.kind == .NONE && users.count == 1);
+// }
+// ```
 fetch :: (db: $D, $T: Type, sql: string, args: ..Any, allow_extra := false) -> [] T, Sqlite_Error
 #modify { return fetch_modify(T, D); } {
     out: [..] T;
     s, err := orm_prepare(orm_conn(db), sql);
-    if err.code return out, err;
+    if err.kind return out, err;
     defer orm_release(*s);
     err = bind_arguments(s.stmt, args);
-    if err.code return out, err;
+    if err.kind return out, err;
     map: [#run field_count(T)] s32 = ---;
     err = map_fields(s.stmt, T, map, allow_extra, sql);
-    if err.code return out, err;
+    if err.kind return out, err;
     while true {
         has_row, step_err := step(s.stmt);
-        if step_err.code {
+        if step_err.kind {
             free_rows(cast([] T) out);
             empty: [] T;
             return empty, with_sql(step_err, sql);
@@ -31,7 +57,7 @@ fetch :: (db: $D, $T: Type, sql: string, args: ..Any, allow_extra := false) -> [
         if !has_row break;
         item: T;
         err = read_mapped(s.stmt, *item, map);
-        if err.code {
+        if err.kind {
             free_rows(cast([] T) out);
             empty: [] T;
             return empty, err;
@@ -40,31 +66,28 @@ fetch :: (db: $D, $T: Type, sql: string, args: ..Any, allow_extra := false) -> [
         array_add(*out, item);
     }
     return out, .{};
-}
+} @UseResult
 
 // The first row of any SQL into `T`, by the rules of [fetch]. Not found is not an error.
 fetch_one :: (db: $D, $T: Type, sql: string, args: ..Any, allow_extra := false) -> T, found: bool, Sqlite_Error
 #modify { return fetch_modify(T, D); } {
-    out: T;
     s, err := orm_prepare(orm_conn(db), sql);
-    if err.code return out, false, err;
+    if err.kind return no_row(T), false, err;
     defer orm_release(*s);
     err = bind_arguments(s.stmt, args);
-    if err.code return out, false, err;
+    if err.kind return no_row(T), false, err;
     map: [#run field_count(T)] s32 = ---;
     err = map_fields(s.stmt, T, map, allow_extra, sql);
-    if err.code return out, false, err;
+    if err.kind return no_row(T), false, err;
     has_row, step_err := step(s.stmt);
-    if step_err.code return out, false, with_sql(step_err, sql);
-    if !has_row return out, false, .{};
+    if step_err.kind return no_row(T), false, with_sql(step_err, sql);
+    if !has_row return no_row(T), false, .{};
+    out: T;
     err = read_mapped(s.stmt, *out, map);
-    if err.code {
-        empty: T;
-        return empty, false, err;
-    }
+    if err.kind return no_row(T), false, err;
     copy_members(*out);
     return out, true, .{};
-}
+} @UseResult
 
 // The first column of the first row. A string or blob is in `context.allocator`. A query with no rows gives `.DONE`, as
 // with `query_value`.
@@ -72,22 +95,22 @@ fetch_value :: (db: $D, $V: Type, sql: string, args: ..Any) -> V, Sqlite_Error
 #modify { return orm_db_modify(D); } {
     out: V;
     s, err := orm_prepare(orm_conn(db), sql);
-    if err.code return out, err;
+    if err.kind return out, err;
     defer orm_release(*s);
     err = bind_arguments(s.stmt, args);
-    if err.code return out, err;
+    if err.kind return out, err;
     has_row, step_err := step(s.stmt);
-    if step_err.code return out, with_sql(step_err, sql);
+    if step_err.kind return out, with_sql(step_err, sql);
     if !has_row return out, orm_error(.DONE, "the query returned no rows");
     err = read_value(s.stmt, 0, *out, column_name(s.stmt, 0));
-    if err.code return out, err;
+    if err.kind return out, err;
     #if V == string || V == [] u8 {
         copy_view(*out);
-    } else #if V == Nullable(string) || V == Nullable([] u8) {
+    } else #if V == Orm_Nullable(string) || V == Orm_Nullable([] u8) {
         copy_view(*out.value);
     }
     return out, .{};
-}
+} @UseResult
 
 #scope_module
 
@@ -105,21 +128,21 @@ field_count :: (T: Type) -> int {
     return columns_for_checks(cast(*Type_Info_Struct) T).count;
 }
 
-// Anything [bind_value] takes, through Any. The binding's own `bind_any` doesn't know Nullable, Id or distinct types.
+// Anything [bind_value] takes, through Any. The binding's own `bind_any` doesn't know Orm_Nullable, Orm_Id or distinct types.
 // The count must match, since SQLite would silently read a missing parameter as NULL.
-bind_arguments :: (s: Stmt, args: [] Any) -> Sqlite_Error {
+bind_arguments :: (s: Sqlite_Stmt, args: [] Any) -> Sqlite_Error {
     wanted := parameter_count(s);
     if wanted != args.count {
         return orm_error(.RANGE, tprint("this SQL takes % parameter%, and the call passes % (in: %)", wanted, ifx wanted == 1 then "" else "s", args.count, sql_text(s)));
     }
     for args {
         err := bind_argument(s, it_index + 1, it);
-        if err.code return err;
+        if err.kind return err;
     }
     return .{};
 }
 
-bind_argument :: (s: Stmt, index: int, a: Any) -> Sqlite_Error {
+bind_argument :: (s: Sqlite_Stmt, index: int, a: Any) -> Sqlite_Error {
     t := a.type;
     p := a.value_pointer;
     while t.type == .VARIANT {
@@ -128,8 +151,8 @@ bind_argument :: (s: Stmt, index: int, a: Any) -> Sqlite_Error {
     }
     if t.type == .STRUCT {
         if t == type_info(Apollo_Time) return bind_value(s, index, (cast(*Apollo_Time) p).*);
-        if is_poly(t, type_info(Id(Nullable(int)))) return bind(s, index, (cast(*s64) p).*);
-        if is_poly(t, type_info(Nullable(int))) {
+        if is_poly(t, type_info(Orm_Id(Orm_Nullable(int)))) return bind(s, index, (cast(*s64) p).*);
+        if is_poly(t, type_info(Orm_Nullable(int))) {
             info := cast(*Type_Info_Struct) t;
             has_value := (cast(*bool) ((cast(*u8) p) + info.members[1].offset_in_bytes)).*;
             if !has_value return bind(s, index, SQL_NULL);
@@ -146,7 +169,7 @@ bind_argument :: (s: Stmt, index: int, a: Any) -> Sqlite_Error {
 }
 
 // bind_all always starts at parameter 1, so walk one value through a one-element call on the right index.
-bind_all_from :: (s: Stmt, index: int, a: Any) -> Sqlite_Error {
+bind_all_from :: (s: Sqlite_Stmt, index: int, a: Any) -> Sqlite_Error {
     p := a.value_pointer;
     t := a.type;
     if t.type == {
@@ -192,7 +215,7 @@ bind_all_from :: (s: Stmt, index: int, a: Any) -> Sqlite_Error {
 }
 
 // For each member, the index of the result column of that name.
-map_fields :: (s: Stmt, $T: Type, map: [] s32, allow_extra: bool, sql: string) -> Sqlite_Error {
+map_fields :: (s: Sqlite_Stmt, $T: Type, map: [] s32, allow_extra: bool, sql: string) -> Sqlite_Error {
     columns := columns_for_checks(cast(*Type_Info_Struct) T);
     count := column_count(s);
     for * map it.* = -1;
@@ -215,7 +238,7 @@ map_fields :: (s: Stmt, $T: Type, map: [] s32, allow_extra: bool, sql: string) -
     return .{};
 }
 
-read_mapped :: (s: Stmt, out: *$T, map: [] s32) -> Sqlite_Error {
+read_mapped :: (s: Sqlite_Stmt, out: *$T, map: [] s32) -> Sqlite_Error {
     err: Sqlite_Error;
     #insert #run -> string {
         b: String_Builder;
@@ -223,7 +246,7 @@ read_mapped :: (s: Stmt, out: *$T, map: [] s32) -> Sqlite_Error {
             reader := "read_value";
             if it.as_text reader = "read_enum_text";
             if it.as_json reader = "read_json";
-            print_to_builder(*b, "err = %(s, map[%], *out.%, %); if err.code return err;\n", reader, it_index, it.member, quoted(label_of(T, it)));
+            print_to_builder(*b, "err = %(s, map[%], *out.%, %); if err.kind return err;\n", reader, it_index, it.member, quoted(label_of(T, it)));
         }
         return builder_to_string(*b);
     };
