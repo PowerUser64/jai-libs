@@ -122,7 +122,7 @@ Miniaudio_Error :: struct {
     message: string;
 }
 
-// The error as one line, in temporary storage: "no error", or "NO_DEVICE: miniaudio.open_device: No device.".
+// The error as one line, in temporary storage: "no error", or "NO_DEVICE: miniaudio.open_device: No device (ma_result -204)".
 //
 // ```jai
 // assert(error_text(Miniaudio_Error.{}) == "no error");
@@ -598,7 +598,7 @@ from_result :: (code: s32, procedure: string) -> Miniaudio_Error {
         case -300;  kind = .DEVICE_FAILED;
         case;       kind = .OTHER;
     }
-    return make_error(kind, code, procedure, to_string(C.result_text(code)));
+    return make_error(kind, code, procedure, tprint("% (ma_result %)", to_string(C.result_text(code)), code));
 }
 
 flag :: (b: bool) -> s32 { return cast(s32) ifx b then 1 else 0; }
