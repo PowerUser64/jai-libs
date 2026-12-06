@@ -25,3 +25,17 @@ Filters (filter_design.jai, filter.jai, smooth.jai, tools/oracle/filters.py):
   license); Lagrange interpolation per T. Laakso, V. Välimäki, M. Karjalainen and U. Laine, "Splitting the unit
   delay", IEEE Signal Processing Magazine, 1996 (delay.jai). No STK code is copied.
 - float_mode.jai and the decibel helpers moved here from libs/audio-plugin (this repository, MIT).
+
+FFTs, spectra and features (complex.jai, fft.jai, window.jai, hilbert.jai, convolve.jai, correlate.jai, spectral.jai,
+features.jai), written from the published algorithms, with no code copied:
+- The mixed-radix FFT is the Stockham autosort form of Cooley and Tukey's algorithm (J. W. Cooley, J. W. Tukey, 1965;
+  T. G. Stockham, 1966). Sizes with large prime factors use L. I. Bluestein's chirp-z algorithm (1970). The real FFT
+  is the standard packing of n reals as n/2 complex points with a split afterwards.
+- Window definitions follow F. J. Harris (1978) and J. F. Kaiser (1974) with SciPy's coefficients and conventions
+  (scipy.signal.windows, BSD-3-Clause, https://scipy.org).
+- The STFT, ISTFT, mel filterbank, power_to_db and MFCC follow librosa's documented definitions (ISC,
+  https://librosa.org) and M. Slaney's Auditory Toolbox mel scale; Welch's method follows P. D. Welch (1967) and
+  scipy.signal.welch; whisper_log_mel follows OpenAI Whisper's whisper/audio.py (MIT, https://github.com/openai/whisper).
+- Partitioned convolution: W. G. Gardner, "Efficient convolution without input-output delay" (1995), and F. Wefers,
+  "Partitioned convolution algorithms for real-time auralization" (2015).
+PFFFT (BSD-like) and pocketfft (BSD-3-Clause) were used only as speed references, built outside this repository.

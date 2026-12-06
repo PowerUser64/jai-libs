@@ -58,6 +58,30 @@ jobs:
           ./examples/tone.exe
           jaic examples/delay.jai -import_dir .. -exe examples/delay.exe
           ./examples/delay.exe
+      - name: Build and run examples/spectrum
+        run: |
+          jaic examples/spectrum.jai -import_dir .. -o -exe examples/spectrum.exe
+          ./examples/spectrum.exe
+      - name: Run examples/spectrum in the interpreter
+        run: jaic examples/spectrum.jai -import_dir .. -interp
+      - name: Build and run examples/convolve_reverb_ir
+        run: |
+          jaic examples/convolve_reverb_ir.jai -import_dir .. -o -exe examples/convolve_reverb_ir.exe
+          ./examples/convolve_reverb_ir.exe
+      - name: Run examples/convolve_reverb_ir in the interpreter
+        run: jaic examples/convolve_reverb_ir.jai -import_dir .. -interp
+      - name: Build and run examples/log_mel
+        run: |
+          jaic examples/log_mel.jai -import_dir .. -o -exe examples/log_mel.exe
+          ./examples/log_mel.exe
+      - name: Run examples/log_mel in the interpreter
+        run: jaic examples/log_mel.jai -import_dir .. -interp
+      - name: Build and run examples/analytic_envelope
+        run: |
+          jaic examples/analytic_envelope.jai -import_dir .. -o -exe examples/analytic_envelope.exe
+          ./examples/analytic_envelope.exe
+      - name: Run examples/analytic_envelope in the interpreter
+        run: jaic examples/analytic_envelope.jai -import_dir .. -interp
       - name: Run the tests
         run: jacket test
       # Filters (dsp-filters).
