@@ -457,7 +457,8 @@ reverb_in_other_formats :: () {
             tail: float64;
             size: u32 = size_of(float64);
             expect_equal(AU.AudioUnitGetProperty(unit.unit, AU.kAudioUnitProperty_TailTime, AU.kAudioUnitScope_Global, 0, *tail, *size), 0);
-            expect_equal(tail, 12.1);
+            want: float64 = 12.1;     // typed: a bare 12.1 would reach expect_equal as float32
+            expect_equal(tail, want);
             input := impulse(frames);
             l, r := NewArray(frames, float,, temp), NewArray(frames, float,, temp);
             for at: 0..frames / BLOCK - 1 {
