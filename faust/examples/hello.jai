@@ -3,7 +3,7 @@
 #import "faust";
 
 main :: () {
-    print("libfaust %\n", version());
+    print("libfaust %\n", faust_version());
 
     dsp, error := compile_dsp(#string END
         declare name "half";
@@ -13,11 +13,11 @@ main :: () {
         print("compile error: %\n", error);
         exit(1);
     }
-    defer destroy(*dsp);
+    defer close(*dsp);
     print("% in, % out, at % Hz\n", dsp.num_inputs, dsp.num_outputs, dsp.sample_rate);
 
     input := float32.[1, 2, 3, 4];
     output: [4] float32;
     compute(*dsp, .[input], .[output]);
-    print("%\n", output);   // [0.5, 1, 1.5, 2]
+    print("%\n", output); // [0.5, 1, 1.5, 2]
 }

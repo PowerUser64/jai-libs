@@ -1,4 +1,4 @@
-// Regenerates faust/c.jai from vendor/include. Maintainers only; consumers never run this:
+// Regenerates faust/c/module.jai from vendor/include. Maintainers only; consumers never run this:
 //   jaic tools/generate.jai -interp
 // Needs a C compiler and llvm-nm on PATH, and a built archive for this host (tools/build_libs.jai). The headers use no
 // plain `long` or `wchar_t`, so one generated file serves all five platforms. MSVC sees `typedef void` for the opaque
@@ -26,5 +26,5 @@ main :: () {
     if !ok exit(1);
     // A C declaration `f()` says nothing about its parameters and arrives as variadic; upstream means `f(void)`.
     text := replace(builder_to_string(*builder), "(varargs_0: ..Any)", "()");
-    if !write_entire_file("faust/c.jai", text) exit(1);
+    if !write_entire_file("faust/c/module.jai", text) exit(1);
 }

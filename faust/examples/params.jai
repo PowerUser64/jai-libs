@@ -24,7 +24,7 @@ main :: () {
         print("compile error: %\n", error);
         exit(1);
     }
-    defer destroy(*dsp);
+    defer close(*dsp);
 
     print("program:\n");
     for dsp.metadata if it.key == "name" || it.key == "author" print("  % = %\n", it.key, it.value);

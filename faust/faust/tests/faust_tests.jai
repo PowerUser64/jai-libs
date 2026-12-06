@@ -1,11 +1,14 @@
 // Every expected number here comes from Jai arithmetic or a hand-worked sequence, not from an earlier run of Faust.
 #import "Basic";
 #import "File";
+#import "File_Utilities";
 #import "Math";
+#import "Process";
 #import "String";
 #import "Thread";
 #import "Extensions/Testing";
 #import "faust";
+C :: #import "faust/c";
 
 same :: (got: float32, want: float32, loc := #caller_location) {
     if got != want expect(false, tprint("got %, want %", got, want), loc);
@@ -14,7 +17,7 @@ same :: (got: float32, want: float32, loc := #caller_location) {
 // Deterministic input: a linear congruential generator, in [-1, 1).
 noise :: (samples: [] float32, seed: u32 = 12345) {
     x := seed;
-    for * samples {
+    for *samples {
         x = x * 1664525 + 1013904223;
         it.* = (cast(float32) (x >> 8) / 8388608.0) - 1.0;
     }
@@ -31,7 +34,7 @@ compile_or_fail :: (t: *Test, source: string, backend := Faust_Backend.LLVM, opt
 sine_formula_matches_jai_math :: (t: *Test) {
     // Faust computes this in float32, and n * w loses precision as n grows, hence 1.0e-3 after 4800 samples.
     dsp := compile_or_fail(t, "import(\"stdfaust.lib\"); process = sin(2 * ma.PI * 440 * ba.time / ma.SR);");
-    defer destroy(*dsp);
+    defer close(*dsp);
     expect_equal(dsp.num_inputs, 0);
     expect_equal(dsp.num_outputs, 1);
     out: [4800] float32;
@@ -49,7 +52,7 @@ sine_formula_matches_jai_math :: (t: *Test) {
 library_oscillator_matches_jai_math :: (t: *Test) {
     // os.osc is a 65536-entry table lookup: the error bound is the table's spacing times the slope, 2*pi/65536 at worst.
     dsp := compile_or_fail(t, "import(\"stdfaust.lib\"); process = os.osc(440);");
-    defer destroy(*dsp);
+    defer close(*dsp);
     out: [48000] float32;
     expect(compute(*dsp, .[], .[out]));
     for out {
@@ -64,7 +67,7 @@ library_oscillator_matches_jai_math :: (t: *Test) {
 
 gain_scales_known_input :: (t: *Test) {
     dsp := compile_or_fail(t, "process = *(0.25);");
-    defer destroy(*dsp);
+    defer close(*dsp);
     input: [1000] float32;
     noise(input);
     out: [1000] float32;
@@ -74,7 +77,7 @@ gain_scales_known_input :: (t: *Test) {
 
 parameter_changes_take_effect :: (t: *Test) {
     dsp := compile_or_fail(t, "gain = hslider(\"gain\", 1, 0, 2, 0.01); process = *(gain);");
-    defer destroy(*dsp);
+    defer close(*dsp);
     input: [64] float32;
     noise(input);
     out: [64] float32;
@@ -108,7 +111,7 @@ parameter_changes_take_effect :: (t: *Test) {
 
 frequency_parameter_moves_the_sine :: (t: *Test) {
     dsp := compile_or_fail(t, "import(\"stdfaust.lib\"); process = os.osc(hslider(\"freq\", 100, 1, 20000, 1));");
-    defer destroy(*dsp);
+    defer close(*dsp);
     out: [48000] float32;
     crossings :: (samples: [] float32) -> int {
         n := 0;
@@ -124,20 +127,23 @@ frequency_parameter_moves_the_sine :: (t: *Test) {
 
 // Each of these is a call into the C library from compiled code, resolved when the program is linked by the JIT.
 math_functions_run :: (t: *Test) {
-    Case :: struct { faust: string; want: float64; }
+    Case :: struct {
+        faust: string;
+        want: float64;
+    }
     CASES :: Case.[
-        .{"abs", 0.5}, .{"acos", 1.04719755}, .{"asin", 0.52359878}, .{"atan", 0.46364761}, .{"atan2(_, 2)", 0.24497866},
-        .{"ceil", 1}, .{"cos", 0.87758256}, .{"exp", 1.64872127}, .{"floor", 0}, .{"fmod(_, 0.3)", 0.2},
-        .{"log", -0.69314718}, .{"log10", -0.30102999}, .{"pow(_, 3)", 0.125}, .{"remainder(_, 0.3)", -0.1}, .{"rint", 0},
-        .{"round", 1}, .{"sin", 0.47942554}, .{"sqrt", 0.70710678}, .{"tan", 0.54630249},
-        .{"ma.cosh", 1.12762597}, .{"ma.sinh", 0.52109531}, .{"ma.tanh", 0.46211716}, .{"ma.asinh", 0.48121183},
-        .{"+(1) : ma.acosh", 0.96242365}, .{"ma.atanh", 0.54930614}, .{"ma.cbrt", 0.79370053}, .{"ma.hypot(_, 1)", 1.11803399},
-        .{"ma.erf", 0.52049988}, .{"ma.erfc", 0.47950012}, .{"ma.gamma", 1.77245385}, .{"ma.lgamma", 0.57236494},
-        .{"ma.copysign(_, -1)", -0.5}, .{"ma.ldexp(_, 3)", 4},
+        .{ "abs", 0.5 }, .{ "acos", 1.04719755 }, .{ "asin", 0.52359878 }, .{ "atan", 0.46364761 }, .{ "atan2(_, 2)", 0.24497866 },
+        .{ "ceil", 1 }, .{ "cos", 0.87758256 }, .{ "exp", 1.64872127 }, .{ "floor", 0 }, .{ "fmod(_, 0.3)", 0.2 },
+        .{ "log", -0.69314718 }, .{ "log10", -0.30102999 }, .{ "pow(_, 3)", 0.125 }, .{ "remainder(_, 0.3)", -0.1 }, .{ "rint", 0 },
+        .{ "round", 1 }, .{ "sin", 0.47942554 }, .{ "sqrt", 0.70710678 }, .{ "tan", 0.54630249 },
+        .{ "ma.cosh", 1.12762597 }, .{ "ma.sinh", 0.52109531 }, .{ "ma.tanh", 0.46211716 }, .{ "ma.asinh", 0.48121183 },
+        .{ "+(1) : ma.acosh", 0.96242365 }, .{ "ma.atanh", 0.54930614 }, .{ "ma.cbrt", 0.79370053 }, .{ "ma.hypot(_, 1)", 1.11803399 },
+        .{ "ma.erf", 0.52049988 }, .{ "ma.erfc", 0.47950012 }, .{ "ma.gamma", 1.77245385 }, .{ "ma.lgamma", 0.57236494 },
+        .{ "ma.copysign(_, -1)", -0.5 }, .{ "ma.ldexp(_, 3)", 4 },
     ];
     for CASES {
         dsp := compile_or_fail(t, tprint("import(\"stdfaust.lib\"); process = %;", it.faust));
-        defer destroy(*dsp);
+        defer close(*dsp);
         input := float32.[0.5, 0.5];
         out: [2] float32;
         expect(compute(*dsp, .[input], .[out]));
@@ -147,7 +153,7 @@ math_functions_run :: (t: *Test) {
 
 routing_sends_channels_where_declared :: (t: *Test) {
     dsp := compile_or_fail(t, "process(a, b, c) = c * 2, a + b, a - b, b;");
-    defer destroy(*dsp);
+    defer close(*dsp);
     expect_equal(dsp.num_inputs, 3);
     expect_equal(dsp.num_outputs, 4);
     a, b, c: [256] float32;
@@ -166,7 +172,7 @@ routing_sends_channels_where_declared :: (t: *Test) {
 
 swapping_stereo_channels :: (t: *Test) {
     dsp := compile_or_fail(t, "import(\"stdfaust.lib\"); process = ro.cross(2);");
-    defer destroy(*dsp);
+    defer close(*dsp);
     l := float32.[1, 2, 3];
     r := float32.[-1, -2, -3];
     out_l, out_r: [3] float32;
@@ -178,8 +184,8 @@ swapping_stereo_channels :: (t: *Test) {
 } @test
 
 wrong_buffers_are_refused :: (t: *Test) {
-    dsp := compile_or_fail(t, "process = _, _;" );
-    defer destroy(*dsp);
+    dsp := compile_or_fail(t, "process = _, _;");
+    defer close(*dsp);
     x, y, z: [8] float32;
     short: [4] float32;
     expect(!compute(*dsp, .[x], .[y, z]));
@@ -191,7 +197,7 @@ wrong_buffers_are_refused :: (t: *Test) {
 state_survives_blocks_and_clears :: (t: *Test) {
     // A running sum: y[n] = x[n] + y[n-1], worked by hand below.
     dsp := compile_or_fail(t, "process = + ~ _;");
-    defer destroy(*dsp);
+    defer close(*dsp);
     input := float32.[1, 2, 3, 4];
     out: [4] float32;
     expect(compute(*dsp, .[input], .[out]));
@@ -208,9 +214,9 @@ state_survives_blocks_and_clears :: (t: *Test) {
 block_size_does_not_change_the_result :: (t: *Test) {
     source := "import(\"stdfaust.lib\"); process = fi.lowpass(2, 1000) : de.delay(100, 37);";
     whole := compile_or_fail(t, source);
-    defer destroy(*whole);
+    defer close(*whole);
     pieces := compile_or_fail(t, source);
-    defer destroy(*pieces);
+    defer close(*pieces);
     input: [1024] float32;
     noise(input);
     a, b: [1024] float32;
@@ -218,8 +224,8 @@ block_size_does_not_change_the_result :: (t: *Test) {
     done := 0;
     while done < 1024 {
         n := min(61, 1024 - done);
-        in_view: [] float32 = .{n, input.data + done};
-        out_view: [] float32 = .{n, b.data + done};
+        in_view: [] float32 = .{ n, input.data + done };
+        out_view: [] float32 = .{ n, b.data + done };
         expect(compute(*pieces, .[in_view], .[out_view]));
         done += n;
     }
@@ -228,7 +234,7 @@ block_size_does_not_change_the_result :: (t: *Test) {
 
 sample_rate_reaches_the_program :: (t: *Test) {
     dsp := compile_or_fail(t, "import(\"stdfaust.lib\"); process = ma.SR;", sample_rate = 44100);
-    defer destroy(*dsp);
+    defer close(*dsp);
     expect_equal(dsp.sample_rate, 44100);
     out: [2] float32;
     expect(compute(*dsp, .[], .[out]));
@@ -246,7 +252,7 @@ invalid_source_is_an_error_value :: (t: *Test) {
     expect(error != "");
     expect(contains(error, "nonexistent_symbol"), tprint("message: %", error));
     expect(dsp.handle == null);
-    destroy(*dsp); // harmless
+    close(*dsp); // harmless
 
     _, syntax := compile_dsp("process = = ;");
     expect(syntax != "");
@@ -268,7 +274,7 @@ invalid_source_is_an_error_value :: (t: *Test) {
 
     // And the compiler is still in working order after all that.
     fine := compile_or_fail(t, "process = 1;");
-    defer destroy(*fine);
+    defer close(*fine);
     out: [1] float32;
     expect(compute(*fine, .[], .[out]));
     same(out[0], 1);
@@ -282,6 +288,7 @@ other_sample_formats_are_refused :: (t: *Test) {
 
 interpreter_reports_errors_too :: (t: *Test) {
     dsp, error := compile_dsp("process = nonexistent_symbol;", backend = .INTERPRETER);
+    defer close(*dsp);
     expect(contains(error, "nonexistent_symbol"), tprint("message: %", error));
     expect(dsp.handle == null);
 } @test
@@ -303,7 +310,7 @@ ui_walk_has_labels_ranges_and_metadata :: (t: *Test) {
     check :: (t: *Test, backend: Faust_Backend) {
         dsp, error := compile_dsp(UI_SOURCE, name = "ui_test", backend = backend);
         expect_equal(error, "");
-        defer destroy(*dsp);
+        defer close(*dsp);
 
         expect_equal(meta_value(dsp.metadata, "name"), "ui test");
         expect_equal(meta_value(dsp.metadata, "author"), "tests");
@@ -364,7 +371,7 @@ ui_walk_has_labels_ranges_and_metadata :: (t: *Test) {
 ambiguous_names_are_refused :: (t: *Test) {
     source := "process = hslider(\"h:a/gain\", 1, 0, 1, 0.1), hslider(\"h:b/gain\", 0.5, 0, 1, 0.1);";
     dsp := compile_or_fail(t, source);
-    defer destroy(*dsp);
+    defer close(*dsp);
     expect(find_param(*dsp, "gain") == null);
     expect(!set_param(*dsp, "gain", 0));
     expect(set_param(*dsp, "a/gain", 0.2));
@@ -380,13 +387,13 @@ ambiguous_names_are_refused :: (t: *Test) {
 instances_of_one_factory_are_independent :: (t: *Test) {
     factory, error := compile_factory("process = + ~ _;");
     expect_equal(error, "");
-    defer destroy(*factory);
+    defer close(*factory);
     a, a_error := create_dsp(factory);
     expect_equal(a_error, "");
-    defer destroy(*a);
+    defer close(*a);
     b, b_error := create_dsp(factory);
     expect_equal(b_error, "");
-    defer destroy(*b);
+    defer close(*b);
     one := float32.[1];
     out: [1] float32;
     for 1..3 compute(*a, .[one], .[out]);
@@ -395,7 +402,7 @@ instances_of_one_factory_are_independent :: (t: *Test) {
     same(out[0], 1);
     c, c_error := clone(*a);
     expect_equal(c_error, "");
-    defer destroy(*c);
+    defer close(*c);
     compute(*c, .[one], .[out]);
     same(out[0], 1);
     compute(*a, .[one], .[out]);
@@ -411,12 +418,12 @@ instances_work_at_any_optimization_level :: (t: *Test) {
         out: [1] float32;
         expect(compute(*dsp, .[input], .[out]));
         same(out[0], 6);
-        destroy(*dsp);
+        close(*dsp);
     }
-    target := machine_target();
+    target := faust_machine_target(,, temp);
     dsp, error := compile_dsp("process = *(2);", target = target);
     expect_equal(error, "");
-    destroy(*dsp);
+    close(*dsp);
 } @test
 
 an_instance_outlives_its_factory_handle :: (t: *Test) {
@@ -424,8 +431,8 @@ an_instance_outlives_its_factory_handle :: (t: *Test) {
     expect_equal(error, "");
     dsp, instance_error := create_dsp(factory);
     expect_equal(instance_error, "");
-    defer destroy(*dsp);
-    destroy(*factory);
+    defer close(*dsp);
+    close(*factory);
     expect(factory.handle == null);
     input := float32.[2];
     out: [1] float32;
@@ -437,26 +444,26 @@ the_same_program_shares_a_factory :: (t: *Test) {
     source := "process = *(7);";
     a, a_error := compile_factory(source);
     expect_equal(a_error, "");
-    defer destroy(*a);
+    defer close(*a);
     b, b_error := compile_factory(source);
     expect_equal(b_error, "");
-    defer destroy(*b);
+    defer close(*b);
     expect(a.handle == b.handle);
-    key := sha_key(a);
+    key := sha_key(a,, temp);
     expect_equal(key.count, 40);
 
     found_any := false;
-    for all_factory_keys() if it == key found_any = true;
+    for all_factory_keys(,, temp) if it == key found_any = true;
     expect(found_any);
 
     c, found := factory_from_sha_key(key);
     expect(found);
     expect(c.handle == a.handle);
-    destroy(*c);
+    close(*c);
     // Other options, other factory.
     d, d_error := compile_factory(source, options = .["-vec"]);
     expect_equal(d_error, "");
-    defer destroy(*d);
+    defer close(*d);
     expect(d.handle != a.handle);
     _, nothing := factory_from_sha_key("not a key");
     expect(!nothing);
@@ -465,28 +472,28 @@ the_same_program_shares_a_factory :: (t: *Test) {
 factory_queries_answer :: (t: *Test) {
     factory, error := compile_factory("import(\"stdfaust.lib\"); process = os.osc(hslider(\"freq\", 440, 20, 8000, 1));", name = "query_me");
     expect_equal(error, "");
-    defer destroy(*factory);
-    expect_equal(factory_name(factory), "query_me");
-    json := factory_json(factory);
-    expect(contains(json, "\"name\": \"query_me\""), tprint("%", json));
+    defer close(*factory);
+    expect_equal(factory_name(factory,, temp), "query_me");
+    json := factory_json(factory,, temp);
+    expect(contains(json, "\"name\": \"query_me\""), json);
     expect(contains(json, "\"freq\""));
-    libraries := factory_libraries(factory);
+    libraries := factory_libraries(factory,, temp);
     has_stdfaust := false;
     for libraries if contains(it, "stdfaust.lib") has_stdfaust = true;
     expect(has_stdfaust, tprint("%", libraries));
-    expect(contains(factory_target(factory), ":"));
-    expect(factory_dsp_code(factory) != "");
-    expect(factory_compile_options(factory) != "");
+    expect(contains(factory_target(factory,, temp), ":"));
+    expect(factory_dsp_code(factory,, temp) != "");
+    expect(factory_compile_options(factory,, temp) != "");
 } @test
 
 // Runs both for 256 samples of the same input, expecting exactly the same output.
 expect_same_output :: (t: *Test, a: Faust_Factory, b: Faust_Factory, tolerance: float32 = 0) {
     x, x_error := create_dsp(a);
     expect_equal(x_error, "");
-    defer destroy(*x);
+    defer close(*x);
     y, y_error := create_dsp(b);
     expect_equal(y_error, "");
-    defer destroy(*y);
+    defer close(*y);
     expect_equal(x.num_inputs, y.num_inputs);
     expect_equal(x.num_outputs, y.num_outputs);
     expect_equal(x.params.count, y.params.count);
@@ -503,29 +510,29 @@ SAVED_SOURCE :: "import(\"stdfaust.lib\"); process = fi.lowpass(2, hslider(\"cut
 saved_factories_load_and_run_the_same :: (t: *Test) {
     factory, error := compile_factory(SAVED_SOURCE);
     expect_equal(error, "");
-    defer destroy(*factory);
+    defer close(*factory);
 
     // Each read makes a separate compile-side object, and a key that matches the original returns the original, so
     // compare outputs. A fresh process would not have the original in its table; see the file tests for that shape.
-    bitcode := write_bitcode(factory);
+    bitcode := write_bitcode(factory,, temp);
     expect(bitcode != "");
     from_bitcode, bitcode_error := read_bitcode(bitcode);
     expect_equal(bitcode_error, "");
-    defer destroy(*from_bitcode);
+    defer close(*from_bitcode);
     expect_same_output(t, factory, from_bitcode);
 
-    ir := write_ir(factory);
+    ir := write_ir(factory,, temp);
     expect(contains(ir, "define"));
     from_ir, ir_error := read_ir(ir);
     expect_equal(ir_error, "");
-    defer destroy(*from_ir);
+    defer close(*from_ir);
     expect_same_output(t, factory, from_ir);
 
-    machine := write_machine_code(factory);
+    machine := write_machine_code(factory,, temp);
     expect(machine != "");
     from_machine, machine_error := read_machine_code(machine);
     expect_equal(machine_error, "");
-    defer destroy(*from_machine);
+    defer close(*from_machine);
     expect_same_output(t, factory, from_machine);
 
     _, bad := read_ir("this is not IR");
@@ -535,18 +542,24 @@ saved_factories_load_and_run_the_same :: (t: *Test) {
 saved_factory_files_load_and_run_the_same :: (t: *Test) {
     factory, error := compile_factory(SAVED_SOURCE);
     expect_equal(error, "");
-    defer destroy(*factory);
+    defer close(*factory);
     for name: string.["test_saved.bc", "test_saved.ll", "test_saved.mc"] {
         defer file_delete(name);
         loaded: Faust_Factory;
         load_error: string;
         if name == {
-            case "test_saved.bc"; expect(save_bitcode(factory, name)); loaded, load_error = load_bitcode(name);
-            case "test_saved.ll"; expect(save_ir(factory, name)); loaded, load_error = load_ir(name);
-            case "test_saved.mc"; expect(save_machine_code(factory, name)); loaded, load_error = load_machine_code(name);
+            case "test_saved.bc";
+                expect(save_bitcode(factory, name));
+                loaded, load_error = load_bitcode(name);
+            case "test_saved.ll";
+                expect(save_ir(factory, name));
+                loaded, load_error = load_ir(name);
+            case "test_saved.mc";
+                expect(save_machine_code(factory, name));
+                loaded, load_error = load_machine_code(name);
         }
         expect_equal(load_error, "");
-        defer destroy(*loaded);
+        defer close(*loaded);
         expect_same_output(t, factory, loaded);
     }
 } @test
@@ -554,12 +567,12 @@ saved_factory_files_load_and_run_the_same :: (t: *Test) {
 interpreter_bitcode_round_trip :: (t: *Test) {
     factory, error := compile_factory(SAVED_SOURCE, backend = .INTERPRETER);
     expect_equal(error, "");
-    defer destroy(*factory);
-    bitcode := write_bitcode(factory);
+    defer close(*factory);
+    bitcode := write_bitcode(factory,, temp);
     expect(bitcode != "");
     loaded, load_error := read_bitcode(bitcode, backend = .INTERPRETER);
     expect_equal(load_error, "");
-    defer destroy(*loaded);
+    defer close(*loaded);
     // The interpreter's bitcode is text, and writes constants to limited precision.
     expect_same_output(t, factory, loaded, tolerance = 1.0e-4);
 } @test
@@ -569,9 +582,9 @@ interpreter_bitcode_round_trip :: (t: *Test) {
 interpreter_matches_llvm :: (t: *Test) {
     source := "import(\"stdfaust.lib\"); process = _ * 0.5 + os.osc(hslider(\"f\", 220, 20, 8000, 1)) * 0.25 : fi.lowpass(1, 3000);";
     a := compile_or_fail(t, source, .LLVM);
-    defer destroy(*a);
+    defer close(*a);
     b := compile_or_fail(t, source, .INTERPRETER);
-    defer destroy(*b);
+    defer close(*b);
     input: [2048] float32;
     noise(input);
     out_a, out_b: [2048] float32;
@@ -585,7 +598,7 @@ interpreter_matches_llvm :: (t: *Test) {
 // ---- Standard library -------------------------------------------------------------------------------------------------
 
 every_embedded_library_is_importable :: (t: *Test) {
-    names := embedded_libraries();
+    names := faust_embedded_libraries(,, temp);
     expect(names.count >= 40, tprint("only % libraries", names.count));
     has :: (names: [] string, name: string) -> bool {
         for names if it == name return true;
@@ -594,8 +607,8 @@ every_embedded_library_is_importable :: (t: *Test) {
     expect(has(names, "stdfaust.lib"));
     expect(has(names, "oscillators.lib"));
     expect(has(names, "filters.lib"));
-    expect(contains(embedded_library("stdfaust.lib"), "library(\"oscillators.lib\")"));
-    expect_equal(embedded_library("no_such.lib"), "");
+    expect(contains(faust_embedded_library("stdfaust.lib"), "library(\"oscillators.lib\")"));
+    expect_equal(faust_embedded_library("no_such.lib"), "");
 
     for names {
         if !ends_with(it, ".lib") || contains(it, "/") continue;
@@ -604,7 +617,7 @@ every_embedded_library_is_importable :: (t: *Test) {
         source := tprint("import(\"%\"); process = _;", it);
         factory, error := compile_factory(source, backend = .INTERPRETER);
         expect_equal(error, "");
-        destroy(*factory);
+        close(*factory);
     }
 } @test
 
@@ -612,7 +625,7 @@ a_library_in_a_subfolder_finds_its_neighbours :: (t: *Test) {
     // stdfaust.lib's `dx` is dx7/dx7.lib, whose operator.lib imports pitchenv.lib by bare name.
     factory, error := compile_factory("import(\"stdfaust.lib\"); process = dx.fdbkscalef(0);", backend = .INTERPRETER);
     expect_equal(error, "");
-    destroy(*factory);
+    close(*factory);
 } @test
 
 a_local_library_wins_over_an_embedded_one :: (t: *Test) {
@@ -624,7 +637,7 @@ a_local_library_wins_over_an_embedded_one :: (t: *Test) {
     defer file_delete(path);
     dsp, error := compile_dsp("import(\"mylib.lib\"); process = answer;", options = .["-I", name]);
     expect_equal(error, "");
-    defer destroy(*dsp);
+    defer close(*dsp);
     out: [1] float32;
     expect(compute(*dsp, .[], .[out]));
     same(out[0], 42);
@@ -636,10 +649,10 @@ files_compile_too :: (t: *Test) {
     defer file_delete(path);
     factory, error := compile_factory_from_file(path);
     expect_equal(error, "");
-    defer destroy(*factory);
+    defer close(*factory);
     dsp, instance_error := create_dsp(factory);
     expect_equal(instance_error, "");
-    defer destroy(*dsp);
+    defer close(*dsp);
     input := float32.[4];
     out: [1] float32;
     expect(compute(*dsp, .[input], .[out]));
@@ -649,45 +662,44 @@ files_compile_too :: (t: *Test) {
 // ---- Tools ------------------------------------------------------------------------------------------------------------
 
 version_and_target :: (t: *Test) {
-    expect(begins_with(version(), "2.95.5"), version());
-    expect(contains(version(), "23.1.3"), version());
-    expect(contains(machine_target(), ":"));
+    expect(begins_with(faust_version(), "2.95.5"), faust_version());
+    expect(contains(faust_version(), "23.1.3"), faust_version());
+    expect(contains(faust_machine_target(,, temp), ":"));
     expect_equal(FAUST_VERSION, "2.95.5");
 } @test
 
 sha1_matches_the_published_vector :: (t: *Test) {
     push_allocator(temp);
-    expect_equal(to_upper_copy(sha1("abc")), "A9993E364706816ABA3E25717850C26C9CD0D89D");
+    expect_equal(to_upper_copy(faust_sha1("abc")), "A9993E364706816ABA3E25717850C26C9CD0D89D");
 } @test
 
 expanding_inlines_the_libraries :: (t: *Test) {
-    expanded, key, error := expand_source("import(\"stdfaust.lib\"); process = os.osc(440);");
+    expanded, key, error := faust_expand_source("import(\"stdfaust.lib\"); process = os.osc(440);",, temp);
     expect_equal(error, "");
     expect(contains(expanded, "process"));
     expect(key != "");
     expect(!contains(expanded, "import("));
-    _, _, bad := expand_source("process = oops;");
+    _, _, bad := faust_expand_source("process = oops;");
     expect(bad != "");
 } @test
 
 translating_to_c :: (t: *Test) {
-    code, error := translate("process = *(0.5);", "c", name = "half");
+    code, error := faust_translate("process = *(0.5);", "c", name = "half",, temp);
     expect_equal(error, "");
-    expect(contains(code, "computehalf") || contains(code, "compute"), tprint("%", code));
-    _, bad := translate("process = oops;", "c");
+    expect(contains(code, "computehalf") || contains(code, "compute"), code);
+    _, bad := faust_translate("process = oops;", "c");
     expect(bad != "");
 } @test
 
 // ---- Signals and boxes ------------------------------------------------------------------------------------------------
 
 a_program_built_from_signals :: (t: *Test) {
-    begin_lib_context();
-    defer end_lib_context();
+    faust_lib_context();
     // out = in * 0.5 + 1
     out := C.CsigAdd(C.CsigMul(C.CsigInput(0), C.CsigReal(0.5)), C.CsigInt(1));
     factory, error := compile_factory_from_signals("from_signals", .[out]);
     expect_equal(error, "");
-    defer destroy(*factory);
+    defer close(*factory);
 
     // A nested compile from text would destroy `out`'s state, so it is refused.
     _, refused := compile_factory("process = _;");
@@ -695,7 +707,7 @@ a_program_built_from_signals :: (t: *Test) {
 
     dsp, instance_error := create_dsp(factory);
     expect_equal(instance_error, "");
-    defer destroy(*dsp);
+    defer close(*dsp);
     input := float32.[0, 1, 2, -2];
     want := float32.[1, 1.5, 2, 0];
     output: [4] float32;
@@ -704,16 +716,15 @@ a_program_built_from_signals :: (t: *Test) {
 } @test
 
 a_program_built_from_boxes :: (t: *Test) {
-    begin_lib_context();
-    defer end_lib_context();
+    faust_lib_context();
     // process = _ * 3
     box := C.CboxSeq(C.CboxPar(C.CboxWire(), C.CboxReal(3)), C.CboxMul());
     factory, error := compile_factory_from_box("from_boxes", box);
     expect_equal(error, "");
-    defer destroy(*factory);
+    defer close(*factory);
     dsp, instance_error := create_dsp(factory);
     expect_equal(instance_error, "");
-    defer destroy(*dsp);
+    defer close(*dsp);
     input := float32.[1, -2];
     output: [2] float32;
     expect(compute(*dsp, .[input], .[output]));
@@ -735,13 +746,16 @@ compile_on_a_thread :: (thread: *Thread) -> s64 {
         gain := job.index * 10 + round + 1;
         source := tprint("import(\"stdfaust.lib\"); process = *(%) : +(os.osc(0) * 0);", gain);
         dsp, error := compile_dsp(source);
-        if error { job.failures += 1; continue; }
+        if error {
+            job.failures += 1;
+            continue;
+        }
         input: [32] float32;
         output: [32] float32;
-        for * input it.* = cast(float32) it_index;
+        for *input it.* = cast(float32) it_index;
         compute(*dsp, .[input], .[output]);
         for output if it != input[it_index] * gain job.failures += 1;
-        destroy(*dsp);
+        close(*dsp);
         reset_temporary_storage();
     }
     return 0;
@@ -750,13 +764,13 @@ compile_on_a_thread :: (thread: *Thread) -> s64 {
 compiling_on_several_threads_at_once :: (t: *Test) {
     jobs: [4] Thread_Job;
     threads: [4] Thread;
-    for * threads {
+    for *threads {
         jobs[it_index].index = it_index;
         thread_init(it, compile_on_a_thread);
         it.data = *jobs[it_index];
         thread_start(it);
     }
-    for * threads {
+    for *threads {
         while !thread_is_done(it) sleep_milliseconds(1);
         thread_deinit(it);
     }
@@ -774,7 +788,7 @@ audio_on_a_thread :: (thread: *Thread) -> s64 {
     job := cast(*Audio_Job) thread.data;
     input: [64] float32;
     output: [64] float32;
-    for * input it.* = cast(float32) it_index;
+    for *input it.* = cast(float32) it_index;
     while !job.done {
         compute(job.dsp, .[input], .[output]);
         for output if it != input[it_index] * 2 job.failures += 1;
@@ -785,7 +799,7 @@ audio_on_a_thread :: (thread: *Thread) -> s64 {
 
 audio_runs_while_another_thread_compiles :: (t: *Test) {
     dsp := compile_or_fail(t, "process = *(2);");
-    defer destroy(*dsp);
+    defer close(*dsp);
     job: Audio_Job;
     job.dsp = *dsp;
     thread: Thread;
@@ -796,11 +810,513 @@ audio_runs_while_another_thread_compiles :: (t: *Test) {
     for 1..6 {
         other, error := compile_dsp(tprint("import(\"stdfaust.lib\"); process = fi.lowpass(%, 1000);", it));
         expect_equal(error, "");
-        destroy(*other);
+        close(*other);
     }
     job.done = true;
     while !thread_is_done(*thread) sleep_milliseconds(1);
     thread_deinit(*thread);
     expect(job.blocks > 0);
     expect_equal(job.failures, 0);
+} @test
+
+// ---- Cleanup and zero values ------------------------------------------------------------------------------------------
+
+close_is_safe_twice_and_on_a_zero_value :: (t: *Test) {
+    dsp := compile_or_fail(t, "process = *(2);");
+    close(*dsp);
+    expect(dsp.handle == null);
+    expect(dsp.ui.data == null);
+    close(*dsp);
+
+    factory, error := compile_factory("process = *(2);");
+    expect_equal(error, "");
+    close(*factory);
+    expect(factory.handle == null);
+    close(*factory);
+
+    zero_dsp: Faust_Dsp;
+    close(*zero_dsp);
+    zero_factory: Faust_Factory;
+    close(*zero_factory);
+} @test
+
+close_frees_under_the_allocator_that_made_the_instance :: (t: *Test) {
+    counts: Counts;
+    a := Allocator.{ counting, *counts };
+    dsp, error := compile_dsp(UI_SOURCE,, a);
+    expect_equal(error, "");
+    expect(counts.allocations > 0);
+    close(*dsp); // Under the test's allocator, whose leak check would see any of it.
+    expect_equal(counts.frees, counts.allocations);
+} @test
+
+caught_assertion: string;
+
+catch_assertion :: (loc: Source_Code_Location, message: string) -> bool {
+    caught_assertion = message;
+    return false;
+}
+
+expect_assertion :: (text: string, body: Code, loc := #caller_location) #expand {
+    caught_assertion = "";
+    catching := context;
+    catching.assertion_failed = catch_assertion;
+    push_context catching {
+        #insert body;
+    }
+    expect(contains(caught_assertion, text), tprint("wanted an assertion with \"%\", got \"%\"", text, caught_assertion), loc);
+}
+
+a_zero_factory_fails_clearly :: (t: *Test) {
+    zero: Faust_Factory;
+    NOT_OPEN :: "this Faust_Factory isn't open";
+
+    expect_assertion(NOT_OPEN, #code {
+        expect_equal(sha_key(zero), "");
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect_equal(factory_name(zero), "");
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect_equal(factory_json(zero), "");
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect_equal(factory_libraries(zero).count, 0);
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect_equal(factory_warnings(zero).count, 0);
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect_equal(factory_compile_options(zero), "");
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect_equal(factory_target(zero), "");
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect_equal(factory_dsp_code(zero), "");
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect_equal(write_bitcode(zero), "");
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect_equal(write_ir(zero), "");
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect_equal(write_machine_code(zero), "");
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect(!save_ir(zero, "unused.ll"));
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect(!save_machine_code(zero, "unused.mc"));
+    });
+
+    expect(!save_bitcode(zero, "unused.bc"));
+    expect(!file_exists("unused.bc"));
+    expect(retain(zero).handle == null);
+    dsp, error := create_dsp(zero);
+    defer close(*dsp);
+    expect(dsp.handle == null);
+    expect(contains(error, NOT_OPEN), error);
+} @test
+
+a_zero_dsp_fails_clearly :: (t: *Test) {
+    zero: Faust_Dsp;
+    NOT_OPEN :: "this Faust_Dsp isn't open";
+
+    expect(!compute(*zero, .[], .[]));
+    expect_assertion(NOT_OPEN, #code {
+        compute(*zero, 16, null, null);
+    });
+    expect_assertion(NOT_OPEN, #code {
+        expect_equal(render(*zero, 16).count, 0);
+    });
+    expect_assertion(NOT_OPEN, #code {
+        init(*zero, 48000);
+    });
+    expect_assertion(NOT_OPEN, #code {
+        clear_state(*zero);
+    });
+    expect_assertion(NOT_OPEN, #code {
+        reset_params(*zero);
+    });
+    expect_equal(zero.sample_rate, 0);
+
+    _, clone_error := clone(*zero);
+    expect(contains(clone_error, NOT_OPEN), clone_error);
+    expect(find_param(*zero, "x") == null);
+    expect(!set_param(*zero, "x", 1));
+    _, found := get_param(*zero, "x");
+    expect(!found);
+
+    // A closed one is a zero one.
+    dsp := compile_or_fail(t, "process = 1;");
+    close(*dsp);
+    out: [1] float32;
+    expect(!compute(*dsp, .[], .[out]));
+    same(out[0], 0);
+} @test
+
+items_without_a_value_fail_clearly :: (t: *Test) {
+    dsp := compile_or_fail(t, UI_SOURCE);
+    defer close(*dsp);
+    missing := find_param(*dsp, "no such control");
+    expect(missing == null);
+    expect_assertion("isn't a control", #code {
+        set_param(missing, 1);
+    });
+    expect_assertion("has no value", #code {
+        same(get_param(missing), 0);
+    });
+
+    group := *dsp.ui[0];
+    expect(is_group(group.*));
+    expect_assertion("isn't a control", #code {
+        set_param(group, 1);
+    });
+    expect_assertion("has no value", #code {
+        same(get_param(group), 0);
+    });
+
+    meter := find_param(*dsp, "meter");
+    expect_assertion("isn't a control", #code {
+        set_param(meter, 1);
+    });
+} @test
+
+llvm_only_calls_say_so_on_an_interpreter_factory :: (t: *Test) {
+    factory, error := compile_factory("process = _;", backend = .INTERPRETER);
+    expect_equal(error, "");
+    defer close(*factory);
+    expect_assertion("needs the LLVM backend", #code {
+        expect_equal(write_ir(factory), "");
+    });
+    expect_assertion("needs the LLVM backend", #code {
+        expect(!save_ir(factory, "unused.ll"));
+    });
+    expect_assertion("needs the LLVM backend", #code {
+        expect_equal(write_machine_code(factory), "");
+    });
+    expect_assertion("needs the LLVM backend", #code {
+        expect(!save_machine_code(factory, "unused.mc"));
+    });
+} @test
+
+a_bad_sample_rate_is_refused :: (t: *Test) {
+    dsp, error := compile_dsp("process = _;", sample_rate = 0);
+    defer close(*dsp);
+    expect(dsp.handle == null);
+    expect(contains(error, "isn't a sample rate"), error);
+
+    fine := compile_or_fail(t, "process = _;", sample_rate = 44100);
+    defer close(*fine);
+    expect_assertion("isn't a sample rate", #code {
+        init(*fine, -1);
+    });
+    expect_equal(fine.sample_rate, 44100);
+} @test
+
+// ---- Errors that name their cause -------------------------------------------------------------------------------------
+
+a_missing_file_is_named :: (t: *Test) {
+    for backend: Faust_Backend.[.LLVM, .INTERPRETER] {
+        factory, error := compile_factory_from_file("/no/such/program.dsp", backend = backend);
+        defer close(*factory);
+        expect(factory.handle == null);
+        expect(contains(error, "/no/such/program.dsp"), error);
+    }
+} @test
+
+// ---- Saving ------------------------------------------------------------------------------------------------------------
+
+// Without the original in upstream's table, as in a later run of the program.
+saved_files_load_after_the_original_is_gone :: (t: *Test) {
+    for name: string.["test_gone.bc", "test_gone.ll", "test_gone.mc"] {
+        // A program of its own for each, so nothing else holds it in the table.
+        factory, error := compile_factory(tprint("process = *(%);", it_index + 11));
+        expect_equal(error, "");
+        defer file_delete(name);
+        loaded: Faust_Factory;
+        load_error: string;
+        if name == {
+            case "test_gone.bc";
+                expect(save_bitcode(factory, name));
+                close(*factory);
+                loaded, load_error = load_bitcode(name);
+            case "test_gone.ll";
+                expect(save_ir(factory, name));
+                close(*factory);
+                loaded, load_error = load_ir(name);
+            case "test_gone.mc";
+                expect(save_machine_code(factory, name));
+                close(*factory);
+                loaded, load_error = load_machine_code(name);
+        }
+        expect_equal(load_error, "");
+        defer close(*loaded);
+        dsp, dsp_error := create_dsp(loaded);
+        expect_equal(dsp_error, "");
+        defer close(*dsp);
+        input := float32.[2];
+        out: [1] float32;
+        expect(compute(*dsp, .[input], .[out]));
+        same(out[0], cast(float32) (2 * (it_index + 11)));
+    }
+} @test
+
+interpreter_bitcode_files_round_trip :: (t: *Test) {
+    factory, error := compile_factory("process = *(21);", backend = .INTERPRETER);
+    expect_equal(error, "");
+    path := "test_interpreter.fbc";
+    defer file_delete(path);
+    expect(save_bitcode(factory, path));
+    close(*factory);
+    loaded, load_error := load_bitcode(path, backend = .INTERPRETER);
+    expect_equal(load_error, "");
+    defer close(*loaded);
+    dsp, dsp_error := create_dsp(loaded);
+    expect_equal(dsp_error, "");
+    defer close(*dsp);
+    input := float32.[2];
+    out: [1] float32;
+    expect(compute(*dsp, .[input], .[out]));
+    same(out[0], 42);
+
+    // Upstream only reads this extension, and says so.
+    _, wrong_extension := load_bitcode("test_interpreter.bc", backend = .INTERPRETER);
+    expect(contains(wrong_extension, ".fbc"), wrong_extension);
+} @test
+
+// ---- Who owns what ----------------------------------------------------------------------------------------------------
+
+Counts :: struct {
+    allocations: int;
+    frees: int;
+}
+
+counting :: (mode: Allocator_Mode, size: s64, old_size: s64, old: *void, data: *void) -> *void {
+    counts := cast(*Counts) data;
+    if mode == .ALLOCATE || (mode == .RESIZE && !old) counts.allocations += 1;
+    if mode == .FREE && old counts.frees += 1;
+    return context.default_allocator.proc(mode, size, old_size, old, context.default_allocator.data);
+}
+
+returned_data_comes_from_the_context_allocator :: (t: *Test) {
+    factory, error := compile_factory("import(\"stdfaust.lib\"); process = os.osc(440);", name = "owned");
+    expect_equal(error, "");
+    defer close(*factory);
+
+    counts: Counts;
+    a := Allocator.{ counting, *counts };
+    push_allocator(a);
+
+    // Each is one block from `a`, freed the way its comment says.
+    expect_one_string :: (text: string, counts: *Counts, loc := #caller_location) #expand {
+        expect(text != "", "empty", loc);
+        expect_equal(counts.allocations, counts.frees + 1, loc = loc);
+        free(text);
+        expect_equal(counts.allocations, counts.frees, loc = loc);
+    }
+    expect_one_string(sha_key(factory), *counts);
+    expect_one_string(factory_name(factory), *counts);
+    expect_one_string(factory_json(factory), *counts);
+    expect_one_string(factory_compile_options(factory), *counts);
+    expect_one_string(factory_target(factory), *counts);
+    expect_one_string(factory_dsp_code(factory), *counts);
+    expect_one_string(write_bitcode(factory), *counts);
+    expect_one_string(write_ir(factory), *counts);
+    expect_one_string(write_machine_code(factory), *counts);
+    expect_one_string(faust_machine_target(), *counts);
+    expect_one_string(faust_sha1("abc"), *counts);
+
+    code, code_error := faust_translate("process = _;", "c");
+    expect_equal(code_error, "");
+    expect_one_string(code, *counts);
+
+    expanded, key, expand_error := faust_expand_source("process = _;");
+    expect_equal(expand_error, "");
+    expect_equal(counts.allocations, counts.frees + 2);
+    free(expanded);
+    free(key);
+    expect_equal(counts.allocations, counts.frees);
+
+    // Lists are one block with their text, and don't depend on temporary storage.
+    libraries := factory_libraries(factory);
+    expect(libraries.count > 0);
+    copy := copy_string(libraries[0],, temp);
+    expect_equal(counts.allocations, counts.frees + 1);
+    expect(libraries[0] == copy);
+    array_free(libraries);
+    expect_equal(counts.allocations, counts.frees);
+
+    keys := all_factory_keys();
+    expect(keys.count > 0);
+    expect_equal(counts.allocations, counts.frees + 1);
+    array_free(keys);
+    expect_equal(counts.allocations, counts.frees);
+
+    names := faust_embedded_libraries();
+    expect(names.count > 0);
+    expect_equal(counts.allocations, counts.frees + 1);
+    reset_temporary_storage();
+    expect(array_find(names, "stdfaust.lib"));
+    array_free(names);
+    expect_equal(counts.allocations, counts.frees);
+} @test
+
+// ---- Library context and the global lock ------------------------------------------------------------------------------
+
+Lock_Job :: struct {
+    finished: bool;
+    failures: int;
+}
+
+compile_when_the_lock_is_free :: (thread: *Thread) -> s64 {
+    job := cast(*Lock_Job) thread.data;
+    dsp, error := compile_dsp("process = *(31);");
+    if error job.failures += 1;
+    close(*dsp);
+    reset_temporary_storage();
+    job.finished = true;
+    return 0;
+}
+
+lib_context_holds_the_global_lock_for_its_scope :: (t: *Test) {
+    job: Lock_Job;
+    thread: Thread;
+    thread_init(*thread, compile_when_the_lock_is_free);
+    thread.data = *job;
+    {
+        faust_lib_context();
+        input := C.CsigInput(0);
+        thread_start(*thread);
+        sleep_milliseconds(100);
+        expect(!job.finished, "another thread compiled inside the scope");
+
+        // And what this scope had built is still there to use.
+        factory, error := compile_factory_from_signals("held", .[C.CsigMul(input, C.CsigReal(0.5))]);
+        expect_equal(error, "");
+        close(*factory);
+        expect(!job.finished, "another thread compiled inside the scope");
+    }
+    while !thread_is_done(*thread) sleep_milliseconds(1);
+    thread_deinit(*thread);
+    expect(job.finished);
+    expect_equal(job.failures, 0);
+} @test
+
+lib_context_ends_when_its_block_returns :: (t: *Test) {
+    leave_early :: () -> bool {
+        faust_lib_context();
+        _, refused := compile_factory("process = _;");
+        return refused != "";
+    }
+    expect(leave_early());
+    // Both the flag and the lock have gone: this thread compiles, and so does another.
+    fine := compile_or_fail(t, "process = *(5);");
+    close(*fine);
+
+    job: Lock_Job;
+    thread: Thread;
+    thread_init(*thread, compile_when_the_lock_is_free);
+    thread.data = *job;
+    thread_start(*thread);
+    while !thread_is_done(*thread) sleep_milliseconds(1);
+    thread_deinit(*thread);
+    expect_equal(job.failures, 0);
+} @test
+
+lib_contexts_do_not_nest :: (t: *Test) {
+    faust_lib_context();
+    input := C.CsigInput(0);
+    expect_assertion("already open", #code {
+        faust_lib_context();
+    });
+    // The first scope is intact.
+    factory, error := compile_factory_from_signals("still_open", .[input]);
+    expect_equal(error, "");
+    close(*factory);
+} @test
+
+building_outside_a_lib_context_is_an_error :: (t: *Test) {
+    from_signals, signals_error := compile_factory_from_signals("nope", .[]);
+    defer close(*from_signals);
+    expect(from_signals.handle == null);
+    expect(contains(signals_error, "faust_lib_context"), signals_error);
+    from_box, box_error := compile_factory_from_box("nope", null);
+    defer close(*from_box);
+    expect(from_box.handle == null);
+    expect(contains(box_error, "faust_lib_context"), box_error);
+} @test
+
+null_programs_are_an_error :: (t: *Test) {
+    faust_lib_context();
+    _, no_signals := compile_factory_from_signals("nope", .[]);
+    expect(contains(no_signals, "at least one"), no_signals);
+    _, null_signal := compile_factory_from_signals("nope", .[C.CsigInput(0), null]);
+    expect(contains(null_signal, "signal 1 is null"), null_signal);
+    _, null_box := compile_factory_from_box("nope", null);
+    expect(contains(null_box, "null"), null_box);
+} @test
+
+// ---- What a plain import gives, and compile-time use -------------------------------------------------------------------
+
+// Asks jaic about a small program using this copy of the module: -check, so nothing is linked. `dir` is a copy of
+// temp_dir(t), taken first thing in the test: on 0.44.0 that string is in temporary storage, and the next tprint overwrites it.
+jaic_check :: (dir: string, source: string, import_dir := "") -> launched: bool, passed: bool, output: string {
+    push_allocator(temp);
+    path := tprint("%/check_me.jai", dir);
+    expect(write_entire_file(path, source), path);
+    folder := ifx import_dir then import_dir else tprint("%../..", #filepath);
+    result, output, errors, _ := run_command("jaic", path, "-import_dir", folder, "-check", capture_and_return_output = true);
+    if result.type == .FAILED_TO_LAUNCH return false, false, "";
+    return true, result.type == .EXITED && result.exit_code == 0, tprint("%\n%", output, errors);
+}
+
+compile_time_use_says_why_it_cannot_work :: (t: *Test) {
+    dir := copy_string(temp_dir(t));
+    defer free(dir);
+    PROGRAM :: "#import \"Basic\";\n#import \"faust\";\n%\nmain :: () {}\n";
+
+    launched, passed, output := jaic_check(dir, tprint(PROGRAM, "main_time :: () { print(\"%\", faust_version()); }"));
+    if !launched skip(t, "jaic isn't on PATH");
+    expect(passed, output); // The same call is fine at run time, so what's below is about `#run`.
+
+    for string.["#run faust_version();", "#run compile_dsp(\"process = _;\");", "#run { faust_lib_context(); }"] {
+        _, refused, message := jaic_check(dir, tprint(PROGRAM, it));
+        expect(!refused, it);
+        expect(contains(message, "libfaust can't run at compile time"), message);
+    }
+} @test
+
+plain_imports_leave_the_generic_names_alone :: (t: *Test) {
+    dir := copy_string(temp_dir(t));
+    defer free(dir);
+    launched, passed, output := jaic_check(dir, "#import \"Basic\";\n#import \"faust\";\nC :: 1;\nversion :: () -> int { return 2; }\nmain :: () { print(\"% % %\", C, version(), faust_version()); }\n");
+    if !launched skip(t, "jaic isn't on PATH");
+    expect(passed, output);
+
+    _, raw_compiled, _ := jaic_check(dir, "#import \"faust\";\nmain :: () { x := C.FAUSTVERSION; }\n");
+    expect(!raw_compiled, "C reached through a plain import");
+
+    _, reached, reach_output := jaic_check(dir, "#import \"faust\";\nC :: #import \"faust/c\";\nmain :: () { faust_lib_context(); s := C.CsigInput(0); compile_factory_from_signals(\"x\", .[s]); }\n");
+    expect(reached, reach_output);
+} @test
+
+a_missing_archive_says_what_to_run :: (t: *Test) {
+    dir := copy_string(temp_dir(t));
+    defer free(dir);
+    push_allocator(temp);
+
+    copy := tprint("%/no_archive/faust", dir);
+    make_directory_if_it_does_not_exist(tprint("%/c", copy), recursive = true);
+    expect(copy_file(tprint("%../module.jai", #filepath), tprint("%/module.jai", copy)));
+    expect(copy_file(tprint("%../c/module.jai", #filepath), tprint("%/c/module.jai", copy)));
+    expect(copy_file(tprint("%../c/link.jai", #filepath), tprint("%/c/link.jai", copy)));
+
+    launched, passed, output := jaic_check(dir, "#import \"faust\";\nmain :: () {}\n", tprint("%/no_archive", dir));
+    if !launched skip(t, "jaic isn't on PATH");
+    expect(!passed);
+    expect(contains(output, "the archive for this platform isn't here"), output);
+    expect(contains(output, "tools/fetch.jai"), output);
 } @test

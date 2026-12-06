@@ -17,7 +17,7 @@ main :: () {
         print("compile error: %\n", error);
         exit(1);
     }
-    defer destroy(*dsp);
+    defer close(*dsp);
 
     frames := SAMPLE_RATE * SECONDS;
     channels := render(*dsp, frames);
