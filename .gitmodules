@@ -1,0 +1,4 @@
+[submodule "jacket"]
+	path = jacket
+	url = https://github.com/matteopolak/jacket.git
+	shallow = true
