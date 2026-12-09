@@ -1,0 +1,117 @@
+# Temporary: embeddings of candidate inputs across builds, and what GCC 12's archives need against GCC 11's. Jacket 0.45.0.
+name: ggml-arm-diag
+on:
+  push:
+    branches: ["ci/ggml"]
+    paths: [".github/diag/**", ".github/workflows/ggml-arm-diag.yml"]
+concurrency:
+  group: ggml-arm-diag-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    strategy:
+      fail-fast: false
+      matrix:
+        gcc: [{name: gcc12, options: ""}, {name: gcc11, options: "cc=gcc-11 cxx=g++-11"}]
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the models
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bindings/whisper/models
+            bindings/llama/models
+          key: ggml-family-models-${{ hashFiles('bindings/whisper/tools/fetch_model.jai', 'bindings/llama/tools/fetch_model.jai') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - id: jacket
+        uses: matteopolak/setup-jacket@v1
+        with: {version: 0.45.0, cache: false}
+      - name: Allow Jacket to start on an older glibc
+        run: |
+          cd "${{ steps.jacket.outputs.path }}"
+          ldd --version | head -1 | grep -qE ' 2\.(39|[4-9][0-9])' && exit 0
+          python3 "$GITHUB_WORKSPACE/.github/actions/setup/weaken_glibc.py" jaic jacket
+      - name: Build
+        run: |
+          cd bindings/ggml && jaic tools/build_libs.jai -interp -- force ${{ matrix.gcc.options }} 2>&1 | tail -2
+          cd ../llama && jaic tools/build_libs.jai -interp -- force 2>&1 | tail -1
+          cd ../whisper && jaic tools/build_libs.jai -interp -- force 2>&1 | tail -1
+      - name: What the archives and programs need
+        run: |
+          mkdir -p out/needs
+          ldd --version | head -1 > out/needs/glibc.txt
+          for b in ggml whisper llama; do
+            a=bindings/$b/lib/linux-arm64/lib$b.a
+            ls -l $a | awk '{print $5}' > out/needs/$b.size
+            nm -u $a | awk 'NF==2{print $2}' | sort -u > out/needs/$b.undefined
+            nm -g --defined-only $a 2>/dev/null | awk 'NF==3{print $3}' | grep -vE '^(ggml_|gguf_|whisper_|llama_)' | sort -u > out/needs/$b.foreign-globals
+            grep -E '^(_Z|__cxa|__cxx|__gxx|_Unwind)' out/needs/$b.undefined > out/needs/$b.cxx-undefined || true
+            (cd bindings/$b && jaic examples/hello.jai -import_dir .. -exe examples/hello.bin)
+            p=bindings/$b/examples/hello.bin
+            readelf -d $p | grep NEEDED | sed -E 's/.*\[(.*)\]/\1/' | sort > out/needs/$b.needed
+            objdump -T $p | grep -oE 'GLIBC(XX)?_[0-9.]+|CXXABI_[0-9.]+|GCC_[0-9.]+' | sort -uV > out/needs/$b.versions
+            objdump -T $p | awk '/GLIBC_/{print $NF, $(NF-1)}' | sort -u > out/needs/$b.glibc-symbols
+            (cd bindings/$b && ./examples/hello.bin > /dev/null && echo hello-ok) > out/needs/$b.hello 2>&1 || echo hello-failed >> out/needs/$b.hello
+          done
+      - name: Embeddings through the binding
+        if: matrix.gcc.name == 'gcc12'
+        run: |
+          jaic .github/diag/embed_texts.jai -import_dir bindings -exe .github/diag/embed_texts.bin
+          mkdir -p out/emb
+          for v in armv8.0_1 armv8.2_1 armv8.2_2 armv8.6_1; do
+            .github/diag/embed_texts.bin $v bindings/llama/models/stories15M-q4_0.gguf .github/diag/texts.txt > out/emb/binding-$v.txt
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binding-${{ matrix.gcc.name }}
+          path: out
+          retention-days: 3
+  upstream:
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [{name: gcc12, c: gcc-12, cxx: g++-12}, {name: clang14, c: clang-14, cxx: clang++-14}]
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the models
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bindings/whisper/models
+            bindings/llama/models
+          key: ggml-family-models-${{ hashFiles('bindings/whisper/tools/fetch_model.jai', 'bindings/llama/tools/fetch_model.jai') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Build upstream
+        env: { CC: "${{ matrix.cc.c }}", CXX: "${{ matrix.cc.cxx }}" }
+        run: |
+          curl -fsSL -o l.tgz https://github.com/ggml-org/llama.cpp/archive/refs/tags/b12359.tar.gz
+          echo "e2eadc0fd06f81abea3b8012584e67bea3b403d91bcd1b3072b656cbcb2fb4bb  l.tgz" | sha256sum -c
+          tar xzf l.tgz
+          cd llama.cpp-b12359
+          sed -i '/ggml_add_cpu_backend_variant(armv9\.2/d' ggml/src/CMakeLists.txt
+          cmake -S . -B b -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_CURL=OFF > cfg.log 2>&1 || { tail -40 cfg.log; exit 1; }
+          cmake --build b -j4 --target llama 2>&1 | tail -1
+      - name: Embeddings of each text under each variant
+        run: |
+          cd llama.cpp-b12359
+          ${{ matrix.cc.cxx }} -O2 -std=c++17 $GITHUB_WORKSPACE/bindings/llama/tools/oracle/embed_oracle.cpp -Iinclude -Iggml/include -Lb/bin -lllama -lggml -lggml-base -Wl,-rpath,'$ORIGIN' -o b/bin/embed_oracle
+          cd b/bin; mkdir all; mv libggml-cpu-*.so all/
+          O=$GITHUB_WORKSPACE/out/emb; mkdir -p $O
+          for f in all/libggml-cpu-*.so; do
+            v=$(basename $f .so); v=${v#libggml-cpu-}; cp $f .
+            while IFS= read -r t; do
+              echo "TEXT $t"; ./embed_oracle $GITHUB_WORKSPACE/bindings/llama/models/stories15M-q4_0.gguf "$t" 2>/dev/null
+            done < $GITHUB_WORKSPACE/.github/diag/texts.txt > $O/${{ matrix.cc.name }}-$v.txt
+            rm libggml-cpu-$v.so
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-${{ matrix.cc.name }}
+          path: out
+          retention-days: 3
