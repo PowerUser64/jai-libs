@@ -2,32 +2,11 @@
 #import "Basic";
 #import "Extensions/Testing";
 #import "blake3";
-// Private to the module, so a plain import leaves this name free.
+// Private to the module, so a plain import leaves this name free: compile_fail/plain_import_has_no_c.jai.
 C :: #import "blake3/c";
 
-// All of these would fail to compile, or be ambiguous, if a plain import exported them.
-version :: () -> string {
-    return "the program's own";
-}
-
-Digest :: struct {
-    mine: int;
-}
-
-Key :: struct {
-    mine: int;
-}
-
-KEY_LEN :: "the program's own";
-OUT_LEN :: "the program's own";
-
-plain_import_leaves_generic_names_free :: (t: *Test) {
-    expect_equal(version(), "the program's own");
-    d: Digest;
-    k: Key;
-    expect_equal(d.mine + k.mine, 0);
-    expect_equal(KEY_LEN, OUT_LEN);
-} @test
+// A plain import costs a program none of these names. Declaring them here would prove nothing: the program's own wins.
+#assert !#exists(version) && !#exists(Digest) && !#exists(Key) && !#exists(KEY_LEN) && !#exists(OUT_LEN);
 
 reports_version :: (t: *Test) {
     expect_equal(blake3_version(), "1.8.9");

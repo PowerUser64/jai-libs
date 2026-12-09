@@ -60,7 +60,8 @@ Ui :: struct {
     active := -1;               // the parameter index, or -1
     drag_start_y: float64;
     drag_start: float64;        // normalized value when the drag began
-    last_press_ms: s64 = -1000000;
+    last_press_ms: s64;
+    press_can_pair: bool;       // last_press_ms is a press a next one could make a double click with
     last_press_x: float64;
     last_press_y: float64;
 }
@@ -79,8 +80,12 @@ begin_pass :: (ui: *Ui, event: *Ui_Event) {
             ui.pressed = true;
             ui.mouse_down = true;
             near := abs(event.x - ui.last_press_x) <= 4 && abs(event.y - ui.last_press_y) <= 4;
-            ui.double_clicked = near && event.time_ms - ui.last_press_ms <= DOUBLE_CLICK_MS;
-            ui.last_press_ms = ifx ui.double_clicked then -1000000 else event.time_ms;
+            // Platform clocks can be negative or wrap (Windows' is a signed 32 bits of milliseconds since boot, negative
+            // after 24.8 days), so no time is special, and one that went backwards is no double click.
+            since := event.time_ms - ui.last_press_ms;
+            ui.double_clicked = ui.press_can_pair && near && since >= 0 && since <= DOUBLE_CLICK_MS;
+            ui.press_can_pair = !ui.double_clicked;
+            ui.last_press_ms = event.time_ms;
             ui.last_press_x = event.x;
             ui.last_press_y = event.y;
         case .RELEASE;

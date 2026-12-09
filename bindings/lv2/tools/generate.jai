@@ -49,9 +49,11 @@ main :: () {
         }
         if begins_with(line, "lv2_atom_assert_double_fits_in_64_bits ") { removed += 1; continue; }
         // A top-level string constant: one of the URIs, written below with the rest.
-        if line.count && is_ident_char(line[0]) && contains(line, " :: \"") && ends_with(line, "\";") {
+        // Bindings_Generator may follow it with the header's comment.
+        end_of_value := find_index_from_left(line, "\";");
+        if line.count && is_ident_char(line[0]) && contains(line, " :: \"") && end_of_value > 0 {
             name := slice(line, 0, find_index_from_left(line, " ::"));
-            value := slice(line, name.count + 5, line.count - name.count - 7);
+            value := slice(line, name.count + 5, end_of_value - name.count - 5);
             found := false;
             for uris if it[0] == name {
                 if it[1] != value { print("generate: % is \"%\" from Bindings_Generator but \"%\" from the header\n", name, value, it[1]); exit(1); }

@@ -1292,7 +1292,7 @@ compile_time_use_says_why_it_cannot_work :: (t: *Test) {
 plain_imports_leave_the_generic_names_alone :: (t: *Test) {
     dir := copy_string(temp_dir(t));
     defer free(dir);
-    launched, passed, output := jaic_check(dir, "#import \"Basic\";\n#import \"faust\";\nC :: 1;\nversion :: () -> int { return 2; }\nmain :: () { print(\"% % %\", C, version(), faust_version()); }\n");
+    launched, passed, output := jaic_check(dir, "#import \"faust\";\n#assert !#exists(C) && !#exists(version);\nmain :: () {}\n");
     if !launched skip(t, "jaic isn't on PATH");
     expect(passed, output);
 
