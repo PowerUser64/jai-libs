@@ -314,4 +314,4 @@ find_dsp_file :: () -> string {
 
 #run assert(MAX_CONTROLS * size_of(float32) <= size_of(type_of(FaustJit.values)));
 
-#insert #run export_plugin(FaustJit, .{formats = .[.CLAP, .VST3, .VST2, .AU]});
+#insert #run export_plugin(FaustJit, .{formats = .[.CLAP, .VST3, .AU]});

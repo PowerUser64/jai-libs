@@ -10,7 +10,6 @@ Scales :: struct {
         vendor = "jai-libs",
         version = "0.1.0",
         features = .["utility", "stereo"],
-        vst2_id = "JlSc",
     };
 
     cutoff: float = 1000;   @Param(min=20,max=20000,unit=Hz,scale=log)
@@ -26,4 +25,4 @@ Scales :: struct {
     }
 }
 
-#insert #run export_plugin(Scales, .{formats = .[.CLAP, .VST3, .VST2, .LV2]});
+#insert #run export_plugin(Scales, .{formats = .[.CLAP, .VST3, .LV2]});

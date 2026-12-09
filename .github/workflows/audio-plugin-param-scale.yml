@@ -8,7 +8,7 @@ name: audio-plugin-param-scale
 on:
   push:
     branches: ["ci/param-scale"]
-    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-param-scale.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-param-scale.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -116,17 +116,9 @@ jobs:
           ./.build/clap-validator/clap-validator validate tests/null/Null.clap -t process-audio-denormals
           ./.build/clap-validator/clap-validator validate tests/null/Null.clap -t process-audio-denormals
           ./.build/clap-validator/clap-validator validate tests/null/Null.clap -t process-audio-denormals
-      # VST 2: a host written in C drives the built plugins, then pluginval checks them. Tracktion's pluginval
-      # releases host VST 2; there's none for linux-arm64, and building one would need Steinberg's VST 2 SDK.
-      - name: Drive the VST 2 builds from a C host
-        run: jaic tests/vst2_c_host/run.jai -interp
       - name: Get pluginval
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
         run: jaic tools/fetch_pluginval.jai -interp
-      - name: Validate the VST 2 builds, and the Audio Units on macOS, with pluginval
-        env: {PLUGINVAL_SKIP_GUI: "${{ matrix.plat == 'macos-x64' && '1' || '' }}"}   # see tools/run_pluginval.jai
-        if: matrix.plat != 'linux-arm64'
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp
       # The components are installed where the system looks, and the registrar restarted so it finds them at once.
       - name: Validate the Audio Units with auval
         if: runner.os == 'macOS'
@@ -169,10 +161,10 @@ jobs:
           mkdir -p .build/pluginval
           cp .build/pluginval-src/build/pluginval_artefacts/Release/pluginval .build/pluginval/pluginval
           printf '%s' .build/pluginval/pluginval > .build/pluginval/path.txt
-      - name: Validate the VST3 builds with pluginval
+      - name: Validate the VST3 builds, and the Audio Units on macOS, with pluginval
         env: {PLUGINVAL_SKIP_GUI: "${{ matrix.plat == 'macos-x64' && '1' || '' }}"}   # see tools/run_pluginval.jai
         if: ${{ !cancelled() }}
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp -- vst3
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp
       - name: Restore Steinberg's validator
         if: ${{ !cancelled() }}
         id: vst3-validator-cache
@@ -228,7 +220,7 @@ jobs:
         run: jaic examples/faust_jit/build.jai -import_dir ..
       - name: Size of each format
         if: runner.os != 'Windows'
-        run: du -sk examples/faust_jit/FaustJit.clap examples/faust_jit/FaustJit.vst3 examples/faust_jit/FaustJit.so examples/faust_jit/FaustJit.vst examples/faust_jit/FaustJit.component 2>/dev/null || true
+        run: du -sk examples/faust_jit/FaustJit.clap examples/faust_jit/FaustJit.vst3 examples/faust_jit/FaustJit.component 2>/dev/null || true
       - name: Size of each format
         if: runner.os == 'Windows'
         run: Get-ChildItem -Recurse examples/faust_jit/FaustJit.clap, examples/faust_jit/FaustJit.dll, examples/faust_jit/FaustJit.vst3 | Where-Object { -not $_.PSIsContainer } | Format-Table FullName, Length
@@ -300,7 +292,7 @@ jobs:
           mkdir -p .build/pluginval
           cp .build/pluginval-src/build/pluginval_artefacts/Release/pluginval .build/pluginval/pluginval
           printf '%s' .build/pluginval/pluginval > .build/pluginval/path.txt
-      - name: Validate the VST3, VST 2 and AU builds with pluginval, GUI tests included
+      - name: Validate the VST3 and AU builds with pluginval, GUI tests included
         if: ${{ !cancelled() }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic examples/faust_jit/tools/validate.jai -interp -- pluginval
       - name: Validate the Audio Unit with auval

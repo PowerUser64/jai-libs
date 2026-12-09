@@ -1,4 +1,4 @@
-// What a test needs to check an editor's scale through real windows on X11: a bare parent window for a VST 2 or
+// What a test needs to check an editor's scale through real windows on X11: a bare parent window for a
 // VST3 editor, the size of a window, and standing in for xrdb (the root's RESOURCE_MANAGER property, which holds
 // Xft.dpi) and for an XSETTINGS manager (which holds Xft/DPI). Linux only; elsewhere there's nothing here.
 

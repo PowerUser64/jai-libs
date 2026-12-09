@@ -1,5 +1,5 @@
-// The example plugins, examples/faust_lowpass and examples/synth, through the test host: fully as CLAP, and as VST3,
-// VST 2 and (on macOS) AU for the values that show the same DSP is behind every format. Run from tests/clap.jai's one test,
+// The example plugins, examples/faust_lowpass and examples/synth, through the test host: fully as CLAP, and as VST3
+// and (on macOS) AU for the values that show the same DSP is behind every format. Run from tests/clap.jai's one test,
 // after its own checks, so that no two builds of a plugin run at once.
 //
 // Independent values, worked out in Python:
@@ -269,48 +269,10 @@ synth_steals_the_oldest_voice :: () {
 // The same DSP through the other formats' hosts, at their defaults: the lowpass -3.01 dB at its cutoff, the synth's
 // A4 at 440 Hz (after its 5 ms attack).
 examples_in_other_formats :: () {
-    #if OS == .WINDOWS      suffix := ".dll";
-    else #if OS == .MACOS   suffix := ".vst";
-    else                    suffix := ".so";
     lowpass_path();
     synth_path();
     root := tprint("%../examples", #filepath);
 
-    {
-        library, error := open_vst2(tprint("%/faust_lowpass/Lowpass%", root, suffix));
-        defer close(*library);
-        expect_equal(error, "");
-        plugin, plugin_error := create_vst2_plugin(*library, SR, BLOCK);
-        defer close(*plugin);
-        expect_equal(plugin_error, "");
-        if !plugin_error {
-            input := sine(48000, 1000);
-            out := NewArray(48000, float,, temp);
-            r := NewArray(BLOCK, float,, temp);
-            for at: 0..48000 / BLOCK - 1 {
-                in := array_view(input, at * BLOCK, BLOCK);
-                expect(process(plugin, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]));
-            }
-            got := amplitude_at(array_view(out, 24000, 24000 - 384), 1000);
-            expect(abs(got - 0.7071067811865475) < 2.0e-4, tprint("VST 2: at the cutoff the gain is %", got));
-        }
-    }
-    {
-        library, error := open_vst2(tprint("%/synth/Synth%", root, suffix));
-        defer close(*library);
-        expect_equal(error, "");
-        plugin, plugin_error := create_vst2_plugin(*library, SR, BLOCK);
-        defer close(*plugin);
-        expect_equal(plugin_error, "");
-        if !plugin_error {
-            send_midi(plugin, .[0x90, 69, 127]);
-            out := NewArray(48000, float,, temp);
-            r := NewArray(BLOCK, float,, temp);
-            for at: 0..48000 / BLOCK - 1 expect(process(plugin, .[], .[array_view(out, at * BLOCK, BLOCK), r]));
-            got := zero_crossing_frequency(array_view(out, 480, 48000 - 480 - 384));
-            expect(abs(got - 440) < 0.01, tprint("VST 2: A4 plays at % Hz", got));
-        }
-    }
     {
         library, error := open_vst3(tprint("%/faust_lowpass/Lowpass.vst3", root));
         defer close(*library);
@@ -406,7 +368,7 @@ example_editors_have_their_sizes :: () {
     check(synth_path(), "org.jai-libs.audio-plugin.synth", 410, 150);
 }
 
-// The lowpass's cutoff is scale=log (20 to 20000 Hz): a VST3 or VST 2 host's normalized 0.5 is the geometric mean,
+// The lowpass's cutoff is scale=log (20 to 20000 Hz): a VST3 host's normalized 0.5 is the geometric mean,
 // sqrt(20 x 20000) = 632.4555320336759 Hz (Python), and the filter is then -3.01 dB there, which a linear mapping
 // (10010 Hz at 0.5) would put at a gain of 0.9980. CLAP keeps plain values: its range and text don't change. An old
 // state, which holds plain values, loads to the same cutoff.
@@ -414,9 +376,6 @@ GEOMETRIC_MEAN: float64: 632.4555320336759;
 CUTOFF_ID :: 0x6B62_F120;       // FNV-1a of "cutoff", from Python
 
 lowpass_cutoff_is_logarithmic_in_every_format :: () {
-    #if OS == .WINDOWS      suffix := ".dll";
-    else #if OS == .MACOS   suffix := ".vst";
-    else                    suffix := ".so";
     lowpass_path();
     root := tprint("%../examples", #filepath);
     gain_at_mean :: (out: [] float) -> float64 { return amplitude_at(array_view(out, 24000, 24000 - 384), GEOMETRIC_MEAN); }
@@ -462,30 +421,6 @@ lowpass_cutoff_is_logarithmic_in_every_format :: () {
         }
     }
     {
-        library, error := open_vst2(tprint("%/faust_lowpass/Lowpass%", root, suffix));
-        defer close(*library);
-        expect_equal(error, "");
-        plugin, plugin_error := create_vst2_plugin(*library, SR, BLOCK);
-        defer close(*plugin);
-        expect_equal(plugin_error, "");
-        if !plugin_error {
-            p := plugin.instance;
-            expect(abs(get_parameter(p, 0) - 0.5663233347786729) < 1.0e-7, tprint("VST 2: 1000 Hz is %", get_parameter(p, 0)));
-            set_parameter(p, 0, 0.5);
-            expect_equal(parameter_display(p, 0), "632.5");
-            expect_equal(get_parameter(p, 0), 0.5);
-            input := sine(48000, GEOMETRIC_MEAN);
-            out := NewArray(48000, float,, temp);
-            r := NewArray(BLOCK, float,, temp);
-            for at: 0..48000 / BLOCK - 1 {
-                in := array_view(input, at * BLOCK, BLOCK);
-                expect(process(plugin, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]));
-            }
-            got := gain_at_mean(out);
-            expect(abs(got - 0.7071067811865475) < 2.0e-4, tprint("VST 2: at 0.5 the gain at % Hz is %", GEOMETRIC_MEAN, got));
-        }
-    }
-    {
         library: Clap_Library;
         plugin := open_lowpass(*library);
         defer { close(*plugin); close(*library); }
@@ -527,9 +462,6 @@ every_scale_in_every_format :: () {
     EXP_OF_HALF: float64: 0.3775406687981455;
     ONE_FRAME :: 64;
 
-    #if OS == .WINDOWS      suffix := ".dll";
-    else #if OS == .MACOS   suffix := ".vst";
-    else                    suffix := ".so";
     build("tests/param_scales/build.jai", "tests/param_scales/Scales.clap");
     root := tprint("%../tests/param_scales", #filepath);
     input := NewArray(ONE_FRAME, float,, temp);
@@ -557,9 +489,12 @@ every_scale_in_every_format :: () {
                         n := cast(float64) i / 20;
                         back := plain_to_normalized(plugin, p.id, normalized_to_plain(plugin, p.id, n));
                         expect(abs(back - n) < 1.0e-12, tprint("VST3 %: normalized % comes back as %", c.title, n, back));
+                        plugin.controller.lpVtbl.setParamNormalized(plugin.controller, p.id, n);
+                        stored := param_normalized(plugin, p.id);
+                        expect(abs(stored - n) < 1.0e-12, tprint("VST3 %: the controller keeps normalized % as %", c.title, n, stored));
                     }
                 }
-                amount := plugin.params[1].id;      // in @Param order, which the VST 2 checks below rely on too
+                amount := plugin.params[1].id;
                 shape := plugin.params[2].id;
                 expect(plugin.params[1].title == "Amount" && plugin.params[2].title == "Shape", tprint("VST3: %", plugin.params));
                 back, ok := text_to_value(plugin, amount, "0.1");
@@ -574,35 +509,6 @@ every_scale_in_every_format :: () {
                 expect(abs(left[ONE_FRAME - 1] - SKEW_QUARTER) < 1.0e-6, tprint("VST3: a quarter of amount's travel reaches the audio thread as %", left[ONE_FRAME - 1]));
                 expect(abs(right[ONE_FRAME - 1] - EXP_HALF) < 1.0e-6, tprint("VST3: half of shape's travel reaches the audio thread as %", right[ONE_FRAME - 1]));
             } else if !plugin_error expect_equal(plugin.params.count, CASES.count);
-        }
-    }
-
-    // VST 2: its parameters are 0 to 1 in 32 bits, so the checks are as fine as that. In @Param order.
-    {
-        library, error := open_vst2(tprint("%/Scales%", root, suffix));
-        defer close(*library);
-        expect_equal(error, "");
-        plugin, plugin_error := create_vst2_plugin(*library, SR, BLOCK);
-        defer close(*plugin);
-        expect_equal(plugin_error, "");
-        if !plugin_error {
-            p := plugin.instance;
-            for c, index: CASES {
-                got := get_parameter(p, cast(s32) index);
-                expect(abs(got - c.default_normalized) < 1.0e-6, tprint("VST 2 %: default is at %", c.title, got));
-                for i: 0..20 {
-                    n := cast(float) i / 20;
-                    set_parameter(p, cast(s32) index, n);
-                    expect(abs(get_parameter(p, cast(s32) index) - n) < 1.0e-6, tprint("VST 2 %: % comes back as %", c.title, n, get_parameter(p, cast(s32) index)));
-                }
-            }
-            set_parameter(p, 1, 0.25);
-            set_parameter(p, 2, 0.5);
-            left := NewArray(ONE_FRAME, float,, temp);
-            right := NewArray(ONE_FRAME, float,, temp);
-            expect(process(plugin, .[input, input], .[left, right]));
-            expect(abs(left[ONE_FRAME - 1] - SKEW_QUARTER) < 1.0e-5, tprint("VST 2: a quarter of amount's travel reaches the audio thread as %", left[ONE_FRAME - 1]));
-            expect(abs(right[ONE_FRAME - 1] - EXP_HALF) < 1.0e-5, tprint("VST 2: half of shape's travel reaches the audio thread as %", right[ONE_FRAME - 1]));
         }
     }
 

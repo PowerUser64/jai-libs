@@ -10,9 +10,9 @@ name: audio-plugin-lv2
 on:
   push:
     branches: [trunk, "ci/lv2"]
-    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -118,7 +118,7 @@ jobs:
 
   lv2lint:
     # lv2lint isn't packaged for Ubuntu 22.04 (or 24.04), so it's built from its 0.16.2 tag (Artistic-2.0, run as a separate
-    # program, never linked). Whitelisted with -s: the entry points of the library's other formats (CLAP, VST3, VST 2),
+    # program, never linked). Whitelisted with -s: the entry points of the library's other formats (CLAP, VST3),
     # which the one library exports by design, and the Faust lowpass's generated DSP procedures. What's left are warnings,
     # listed in the README.
     runs-on: ubuntu-22.04
@@ -152,6 +152,6 @@ jobs:
           for p in gain synth faust-lowpass probe delay; do
             echo "== $p"
             xvfb-run -a .build/lv2lint-src/build/lv2lint -S warn \
-              -s ModuleEntry -s ModuleExit -s GetPluginFactory -s VSTPluginMain -s main -s 'audio_plugin_clap_*' -s clap_entry \
+              -s ModuleEntry -s ModuleExit -s GetPluginFactory -s 'audio_plugin_clap_*' -s clap_entry \
               -s '*lowpass' "urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.$p"
           done

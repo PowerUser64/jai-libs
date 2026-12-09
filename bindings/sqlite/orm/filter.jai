@@ -2,6 +2,10 @@
 // checks its types as it goes, so that a mistake is reported on the line where it was written. It knows the type of
 // each column; the type of each parameter is checked by a #run placed after the parameter's local in the generated
 // code, using the same rules.
+//
+// Some lines here, in `mentions_it` and the walker's small helpers, are the same as in Jacket's
+// stdlib/Extensions/Postgres/orm.jai, whether copied or arrived at alike. That file is available under the MIT License,
+// Copyright (c) 2026 Matthew Polak (stdlib/LICENSE.md, stdlib/LICENSE-MIT).
 
 #scope_module
 

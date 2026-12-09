@@ -56,7 +56,7 @@ Param_Info :: struct {
     centre: float64;        // for SKEW: the value at half travel, strictly between min and max
 }
 
-// How normalized 0 to 1 (VST3's and VST 2's values, host automation lanes, generic editors, the GUI's knobs and
+// How normalized 0 to 1 (VST3's values, host automation lanes, generic editors, the GUI's knobs and
 // sliders) maps onto a parameter's plain min to max. Saved states and CLAP keep plain values, so a scale changes
 // nothing stored. Only continuous (float) parameters take one other than LINEAR.
 Param_Scale :: enum u8 {
@@ -169,7 +169,7 @@ param_id :: (key: string) -> u32 {
 
 // Parameters known only at run time: a plugin may have `runtime_params :: () -> [] Param_Info` inside its struct,
 // which [make_plugin_class] calls once per loaded library, on the thread of the host's first call into it (CLAP's
-// init, VST3's GetPluginFactory, VST 2's VSTPluginMain, the AU factory: all the main thread), before any instance
+// init, VST3's GetPluginFactory, the AU factory: all the main thread), before any instance
 // exists. Each one it returns is described as a @Param note would be, and still names a place in the struct by
 // `offset` (and `size`, `signed` for INT and ENUM), such as an element of an array field, which the core reads and
 // writes as it does a field: the same atomics, sample-accurate events and state. `field` may be empty.
@@ -203,7 +203,7 @@ join_runtime_params :: (fixed: [] Param_Info, extra: [] Param_Info, struct_size:
     return result;
 }
 
-// A parameter's plain value as 0 to 1, through its scale: what VST3 and VST 2 hosts see, and where a knob points.
+// A parameter's plain value as 0 to 1, through its scale: what VST3 hosts see, and where a knob points.
 // Outside the range clamps; NaN gives 0. min gives exactly 0 and max exactly 1. A stepped parameter's value k steps
 // up gives k / steps. Exact inverse of [param_from_normalized], to rounding. No context: safe on the audio thread.
 param_to_normalized :: (p: Param_Info, plain: float64) -> float64 #no_context {
