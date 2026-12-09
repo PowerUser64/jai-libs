@@ -91,7 +91,8 @@ Things worth knowing:
 
 `jacket test` runs 17 tests, of which one, on real speech, is skipped unless a recording is at hand; nothing else needs files or a network.
 
-- **Against upstream's own programs** ([tests/oracle.jai](tests/oracle.jai)): [tools/oracle.jai](tools/oracle.jai) builds upstream's `rnnoise_demo` and `dump_weights_blob` with upstream's autotools, runs the demo on the signals in [tests/signals.jai](tests/signals.jai) (a synthetic voice at 5 dB SNR, tones and a chirp at 10 dB, noise alone), and records hashes of its output in `tests/golden/`. The tests run the same 16-bit input through this binding and must match bit for bit, and `rnnoise_default_model_blob()` must equal `weights_blob.bin`. On x64 the output depends on the CPU, not only the code path: RNNoise's SSE and AVX tanh and sigmoid start from `RCPPS`, the approximate reciprocal instruction, whose results differ between Intel and AMD (found when a CI runner disagreed with goldens made on an AMD Ryzen). So x64 golden files are named for the path and a fingerprint of the CPU's `RCPPS` (`avx2-45a86427.txt` is AMD Zen 5's), and a machine with none skips that test and says so. `neon.txt` was made with a cross build under qemu. CI's `oracle` job in rnnoise.yml builds upstream's demo on each Linux and macOS runner and compares there, so every CPU CI meets is checked. The signals use no libm, so they're the same bits everywhere.
+- **Against upstream's own programs** ([tests/oracle.jai](tests/oracle.jai)): [tools/oracle.jai](tools/oracle.jai) builds upstream's `rnnoise_demo` and `dump_weights_blob` with upstream's autotools, runs the demo on the signals in [tests/signals.jai](tests/signals.jai) (a synthetic voice at 5 dB SNR, tones and a chirp at 10 dB, noise alone), and records hashes of its output in `tests/golden/`. The tests run the same 16-bit input through this binding and must match bit for bit, and `rnnoise_default_model_blob()` must equal `weights_blob.bin`. On x64 the output depends on the CPU, not only the code path: RNNoise's SSE and AVX tanh and sigmoid start from `RCPPS`, the approximate reciprocal instruction, whose results differ between Intel and AMD (found when a CI runner disagreed with goldens made on an AMD Ryzen). So x64 golden files are named for the path and a fingerprint of the CPU's `RCPPS`: `avx2-45a86427.txt` is AMD's (made on a Zen 5), and `avx2-cfdcea0d.txt` is Intel's (from CI's macos-x64 runner; a linux-x64 runner with the same fingerprint gave the same hashes). `neon.txt` was made with a cross build under qemu; CI's macos-arm64 and linux-arm64 runners give the same hashes. CI's `oracle` job in rnnoise.yml builds upstream's demo on each Linux and macOS runner and compares there, and there a missing file is a failure, so every Linux and macOS CPU CI meets is checked against upstream.
+  **A gap, kept:** a machine with no golden file for its fingerprint skips this comparison, says so, and stays green. Windows has no upstream build to compare with, so a Windows runner with a new CPU compares nothing: its only check of RNNoise's exact output is this file. Before `avx2-cfdcea0d.txt` existed, 2 of the 3 Windows oracle runs on this branch skipped this way. Accepting "either output" would hide a real change, so the file is always chosen by the measured fingerprint.
 - **Quality, against known clean signals** ([tests/quality.jai](tests/quality.jai)): white noise added at a known SNR to a synthetic voice; the output SNR must improve by at least 9, 6 and 2 dB at 0, 5 and 10 dB input SNR (measured 11.7 to 11.9, 7.8 to 8.0 and 3.4 to 3.5 dB, five seeds, on AVX2 and NEON alike); tones and chirps come out at least 25 dB down; silence comes out exactly silent; voice probability stays under 0.05 on average on noise and over 0.9 within the voice's syllables. The file's header gives every measurement and the margins.
 - **Streaming and delays** ([tests/streaming.jai](tests/streaming.jai)): blocks of any size give exactly the whole-frame output, a frame later; cross-correlating with the clean voice finds the delays (960, 1440 and 0) independently of the constants.
 - **API** ([tests/api.jai](tests/api.jai)): `close` twice and on zero values; bad, truncated and missing models fail with reasons; a model loaded from the built-in blob gives the built-in model's output exactly, and one with changed weights doesn't.
@@ -99,7 +100,13 @@ Things worth knowing:
 
 ## Platforms
 
-See the report of the latest CI run in the commit history; the archive for each platform is built and tested by `publish-prebuilts`, which uploads it to the release `rnnoise-0.2`. Locally, on linux-x64 (AVX2), all tests passed on Jacket 0.44.0 and on the source checkout, and on linux-arm64 under qemu with an archive cross-built by `zig cc`. The combined program in `tests/integration` links and runs with this binding added, on linux-x64.
+| Platform | Status |
+|---|---|
+| linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64 | Tests and examples run by CI on Jacket 0.45.0, against archives built there. On Linux and macOS, rnnoise.yml's `oracle` job also compares with upstream's demo built on the same machine, bit for bit |
+| windows-x64 | No upstream build: only the committed golden data, see the gap under [Tests](#tests) |
+| linux-x64 | Also run locally on both 0.45.0 toolchains, and in one program with every other binding, including opus |
+
+The archives are published by the `publish-prebuilts` workflow (mode `release`) to this repository's release `rnnoise-0.2`.
 
 ## Maintainers
 
@@ -107,7 +114,7 @@ See the report of the latest CI run in the commit history; the archive for each 
 jaic tools/fetch.jai -interp                 # the published archive for this machine, into lib/<platform>/
 jaic tools/build_libs.jai -interp            # the archive for this machine, into lib/<platform>/
 jaic tools/generate.jai -interp              # c/module.jai from vendor/include/
-jaic tools/oracle.jai -interp                # golden data from upstream's rnnoise_demo (Linux, needs sh and make)
+jaic tools/oracle.jai -interp                # golden data from upstream's rnnoise_demo (Linux or macOS, needs sh and make)
 ```
 
 `build_libs.jai` compiles upstream's sources itself: no autotools, CMake or Python. Its header lists everything it does, and the three places it departs from upstream:
