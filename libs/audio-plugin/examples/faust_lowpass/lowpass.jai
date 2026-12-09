@@ -58,4 +58,4 @@ Lowpass :: struct {
     assert(FAUST_INPUTS == 2 && FAUST_OUTPUTS == 2, "faust_lowpass: lowpass.dsp should be stereo");
 }
 
-#insert #run export_plugin(Lowpass, .{formats = .[.CLAP, .VST3, .VST2, .AU, .LV2]});
+#insert #run export_plugin(Lowpass, .{formats = .[.CLAP, .VST3, .AU, .LV2]});

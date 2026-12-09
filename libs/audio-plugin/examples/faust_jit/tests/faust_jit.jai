@@ -43,9 +43,6 @@ faust_jit :: (t: *Test) {
 
 #scope_file
 
-#if OS == .WINDOWS      VST2_SUFFIX :: ".dll";
-else #if OS == .MACOS   VST2_SUFFIX :: ".vst";
-else                    VST2_SUFFIX :: ".so";
 
 here :: () -> string { return tprint("%..", #filepath); }
 case_dir :: (name: string) -> string { return tprint("%/.build/cases/%", here(), name); }
@@ -59,7 +56,7 @@ build_plugin_and_cases :: () {
         dir := case_dir(name);
         if file_exists(dir) delete_directory_tree(dir);
         make_directory_if_it_does_not_exist(dir, recursive = true);
-        for plugin: string.["FaustJit.clap", "FaustJit.vst3", tprint("FaustJit%", VST2_SUFFIX)] {
+        for plugin: string.["FaustJit.clap", "FaustJit.vst3"] {
             from := tprint("%/%", here(), plugin);
             to := tprint("%/%", dir, plugin);
             if is_directory(from) {
@@ -342,25 +339,6 @@ other_formats_compile_the_same_program :: () {
                 got := amplitude_at(array_view(out, 24000, 24000 - 384), 12000);
                 expect(abs(got - 0.70710678) < 2.0e-4, tprint("VST3: at 12000 Hz the gain is %", got));
             }
-        }
-    }
-    {
-        library, error := open_vst2(tprint("%/FaustJit%", case_dir("comb"), VST2_SUFFIX));
-        defer close(*library);
-        expect_equal(error, "");
-        plugin, plugin_error := create_vst2_plugin(*library, SR, BLOCK);
-        defer close(*plugin);
-        expect_equal(plugin_error, "");
-        if !plugin_error {
-            expect_equal(plugin.instance.effect.num_params, 2);
-            out := NewArray(48000, float,, temp);
-            r := NewArray(BLOCK, float,, temp);
-            for at: 0..48000 / BLOCK - 1 {
-                in := array_view(input, at * BLOCK, BLOCK);
-                expect(process(plugin, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]));
-            }
-            got := amplitude_at(array_view(out, 24000, 24000 - 384), 12000);
-            expect(abs(got - 0.70710678) < 2.0e-4, tprint("VST 2: at 12000 Hz the gain is %", got));
         }
     }
     // An Audio Unit is found through the system, which may give the installed copy, so it runs the default program.
