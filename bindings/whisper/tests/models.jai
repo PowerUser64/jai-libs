@@ -213,6 +213,7 @@ transcribes_from_two_threads_at_once :: (t: *Test) {
     }
     for *threads { Thread.thread_is_done(it, -1); Thread.thread_deinit(it); }
     for jobs {
+        defer free(it.text);
         expect(it.ok, tprint("thread % failed", it_index));
         expect_equal(it.text, GREEDY[1].text);
     }
