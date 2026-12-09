@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Builds pitch_shift.jai into PitchShift.clap, PitchShift.vst3, the VST 2 file and on macOS PitchShift.component,
+// Builds pitch_shift.jai into PitchShift.clap, PitchShift.vst3 and on macOS PitchShift.component,
 // beside this file, and copies the license terms that must go with them into PitchShift-licenses/. From the port's
 // folder (ports/staffpad-timestretch):
 //   jaic examples/plugin/build.jai -import_dir ../../libs

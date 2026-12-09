@@ -135,10 +135,6 @@ custom_editor_renders_at_each_scale :: (t: *Test) {
 // while open, and the host's own scale wins. On Linux, with Xft.dpi and XSETTINGS set on the X server (Xvfb in CI)
 // by the test itself; elsewhere, the host's scale only, and the system's is printed.
 scale_editor_checks :: () {
-    #if OS == .WINDOWS      vst2_suffix := ".dll";
-    else #if OS == .MACOS   vst2_suffix := ".vst";
-    else                    vst2_suffix := ".so";
-    vst2_path := tprint("%../examples/gain/Gain%", #filepath, vst2_suffix);
     vst3_path := tprint("%../examples/gain/Gain.vst3", #filepath);
 
     #if OS == .LINUX {
@@ -190,6 +186,8 @@ scale_editor_checks :: () {
             expect(g.set_scale(plugin.plugin, 1.25), "set_scale was refused");
             g.get_size(plugin.plugin, *w, *h);
             expect(w == 150 && h == 190, tprint("CLAP after set_scale(1.25): % x %", w, h));
+            cw, ch = x_window_size(plugin.editor.display, plugin.editor.child);
+            expect(cw == 150 && ch == 190, tprint("CLAP's window after set_scale(1.25): % x %", cw, ch));
             set_x_resources("Xft.dpi:\t96\n");
             run_timers(plugin, 3);
             g.get_size(plugin.plugin, *w, *h);
@@ -267,6 +265,8 @@ scale_editor_checks :: () {
             if scale {
                 scale.lpVtbl.setContentScaleFactor(scale, 1.25);
                 expect(frame.width == 150 && frame.height == 190, tprint("VST3 after setContentScaleFactor(1.25): % x %", frame.width, frame.height));
+                cw, ch = x_window_size(window.display, window.child);
+                expect(cw == 150 && ch == 190, tprint("VST3's window after setContentScaleFactor(1.25): % x %", cw, ch));
                 set_x_resources("Xft.dpi:\t96\n");
                 calls := frame.calls;
                 poll_vst3_view(view);
@@ -276,45 +276,41 @@ scale_editor_checks :: () {
             view.lpVtbl.removed(view);
         }
 
-        // VST 2: EDITOR_GET_RECT and the window at Xft.dpi 144, a change while open through host opcode 0x0F, then
-        // the host's 'PreS' 'AeCs' scale winning.
-        set_x_resources("Xft.dpi:\t144\n");
+        // VST3 again: setContentScaleFactor before the editor exists sizes it from the start, and the system can't
+        // change it. Xft.dpi is 96 from above, so a window at 1.25 can only be the host's.
         {
-            library, error := open_vst2(vst2_path);
+            library, error := open_vst3(vst3_path);
             defer close(*library);
             expect_equal(error, "");
-            plugin, plugin_error := create_vst2_plugin(*library);
+            if error || !library.classes.count return;
+            plugin, plugin_error := create_plugin(*library, library.classes[0].cid, 48000, 512);
             defer close(*plugin);
             expect_equal(plugin_error, "");
-            if error || plugin_error return;
-            rect: *Vst2_Rect;
-            dispatch(plugin.instance, .EDITOR_GET_RECT, ptr = *rect);
-            expect(rect && rect.right == 180 && rect.bottom == 228, tprint("VST 2 rect at Xft.dpi 144: %", rect.*));
-            window, window_error := open_host_window(180, 228);
+            if plugin_error return;
+            c := plugin.controller;
+            view := c.lpVtbl.createView(c, "editor".data);
+            expect(view != null);
+            if !view return;
+            defer view.lpVtbl.release(view);
+            scale: *Vst3.IPlugViewContentScaleSupport;
+            view.lpVtbl.queryInterface(view, *Vst3.IPlugViewContentScaleSupport_iid, cast(**void) *scale);
+            expect(scale != null);
+            if !scale return;
+            defer scale.lpVtbl.release(scale);
+            scale.lpVtbl.setContentScaleFactor(scale, 1.25);
+            size: Vst3.ViewRect;
+            view.lpVtbl.getSize(view, *size);
+            expect(size.right - size.left == 150 && size.bottom - size.top == 190, tprint("VST3 size after setContentScaleFactor(1.25) before opening: %", size));
+            window, window_error := open_host_window(150, 190);
             defer close_host_window(*window);
             expect_equal(window_error, "");
             if window_error return;
-            expect_equal(dispatch(plugin.instance, .EDITOR_OPEN, ptr = cast(*void) window.parent), 1);
+            expect_equal(view.lpVtbl.attached(view, cast(*void) window.parent, "X11EmbedWindowID".data), Vst3.kResultOk);
             cw, ch := x_window_size(window.display, find_editor_child(*window));
-            expect(cw == 180 && ch == 228, tprint("VST 2's window at Xft.dpi 144: % x %", cw, ch));
-            print("scale_editor_checks: VST 2 at Xft.dpi 144 came up at % x %\n", cw, ch);
-            set_x_resources("Xft.dpi:\t192\n");
-            for 1..3 dispatch(plugin.instance, .EDITOR_KEEP_ALIVE);
-            expect(plugin.resize_calls == 1 && plugin.resize_width == 240 && plugin.resize_height == 304, tprint("VST 2 asked for % x % (% calls)", plugin.resize_width, plugin.resize_height, plugin.resize_calls));
-            dispatch(plugin.instance, .EDITOR_GET_RECT, ptr = *rect);
-            expect(rect.right == 240 && rect.bottom == 304, tprint("VST 2 rect after Xft.dpi 192: %", rect.*));
-            expect_equal(dispatch(plugin.instance, .CUSTOM, VST2_SCALE_INDEX, VST2_SCALE_VALUE, null, 1.25), 1);
-            expect(plugin.resize_calls == 2 && plugin.resize_width == 150 && plugin.resize_height == 190, tprint("VST 2 after 'PreS' 1.25 asked for % x %", plugin.resize_width, plugin.resize_height));
-            set_x_resources("Xft.dpi:\t96\n");
-            for 1..3 dispatch(plugin.instance, .EDITOR_KEEP_ALIVE);
-            expect(plugin.resize_calls == 2, "the system's scale replaced the host's (VST 2)");
-            cw, ch = x_window_size(window.display, window.child);
-            expect(cw == 150 && ch == 190, tprint("VST 2's window after 'PreS' 1.25: % x %", cw, ch));
-            dispatch(plugin.instance, .EDITOR_CLOSE);
-            // A 'PreS' before the editor exists sizes it from the start.
-            dispatch(plugin.instance, .EDITOR_GET_RECT, ptr = *rect);
-            expect(rect.right == 150 && rect.bottom == 190, tprint("VST 2 rect after reopening: %", rect.*));
-            dispatch(plugin.instance, .EDITOR_CLOSE);
+            expect(cw == 150 && ch == 190, tprint("VST3's window, scaled before opening: % x %", cw, ch));
+            view.lpVtbl.getSize(view, *size);
+            expect(size.right - size.left == 150 && size.bottom - size.top == 190, tprint("VST3 size once open: %", size));
+            view.lpVtbl.removed(view);
         }
     } else {
         // The host's scale (none on macOS, where sizes are points), and the system's printed.
@@ -339,17 +335,33 @@ scale_editor_checks :: () {
         }
         close_editor(plugin);
 
+        // VST3's host scale before the editor exists. macOS has no such thing: sizes are points there.
         #if OS == .WINDOWS {
-            library2, error := open_vst2(vst2_path);
+            library2, error := open_vst3(vst3_path);
             defer close(*library2);
-            plugin2, plugin_error := create_vst2_plugin(*library2);
-            defer close(*plugin2);
-            if !error && !plugin_error {
-                expect_equal(dispatch(plugin2.instance, .CUSTOM, VST2_SCALE_INDEX, VST2_SCALE_VALUE, null, 1.5), 1);
-                rect: *Vst2_Rect;
-                dispatch(plugin2.instance, .EDITOR_GET_RECT, ptr = *rect);
-                expect(rect.right == 180 && rect.bottom == 228, tprint("VST 2 rect after 'PreS' 1.5: %", rect.*));
-                dispatch(plugin2.instance, .EDITOR_CLOSE);
+            expect_equal(error, "");
+            if !error && library2.classes.count {
+                plugin2, plugin_error := create_plugin(*library2, library2.classes[0].cid, 48000, 512);
+                defer close(*plugin2);
+                expect_equal(plugin_error, "");
+                if !plugin_error {
+                    c := plugin2.controller;
+                    view := c.lpVtbl.createView(c, "editor".data);
+                    expect(view != null);
+                    if view {
+                        scale: *Vst3.IPlugViewContentScaleSupport;
+                        view.lpVtbl.queryInterface(view, *Vst3.IPlugViewContentScaleSupport_iid, cast(**void) *scale);
+                        expect(scale != null);
+                        if scale {
+                            scale.lpVtbl.setContentScaleFactor(scale, 1.5);
+                            size: Vst3.ViewRect;
+                            view.lpVtbl.getSize(view, *size);
+                            expect(size.right - size.left == 180 && size.bottom - size.top == 228, tprint("VST3 size after setContentScaleFactor(1.5): %", size));
+                            scale.lpVtbl.release(scale);
+                        }
+                        view.lpVtbl.release(view);
+                    }
+                }
             }
         }
     }

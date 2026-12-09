@@ -154,7 +154,7 @@ param_id :: (key: string) -> u32 {
 
 // Parameters known only at run time: a plugin may have `runtime_params :: () -> [] Param_Info` inside its struct,
 // which [make_plugin_class] calls once per loaded library, on the thread of the host's first call into it (CLAP's
-// init, VST3's GetPluginFactory, VST 2's VSTPluginMain, the AU factory: all the main thread), before any instance
+// init, VST3's GetPluginFactory, the AU factory: all the main thread), before any instance
 // exists. Each one it returns is described as a @Param note would be, and still names a place in the struct by
 // `offset` (and `size`, `signed` for INT and ENUM), such as an element of an array field, which the core reads and
 // writes as it does a field: the same atomics, sample-accurate events and state. `field` may be empty.
