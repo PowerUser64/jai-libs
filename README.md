@@ -1,0 +1,1 @@
+Anchor for release vst3-3.8.1 of jai-libs. It holds no source: the release's assets are the point.
