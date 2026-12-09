@@ -19,12 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-This license covers this repository's own work. It does not cover:
-
-- ports/staffpad-timestretch/, which is derived from GPL code and is under the
-  GNU General Public License, version 2 or later: see its own LICENSE and
-  NOTICE files.
-- The libraries that the bindings wrap, the archives built from them, and the
-  copies of their headers and license texts under bindings/*/vendor/, which
-  keep their own licenses, named in each binding's README.

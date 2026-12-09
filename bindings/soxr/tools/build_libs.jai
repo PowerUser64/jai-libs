@@ -166,7 +166,10 @@ copy_sources :: (from: string, dest: string, arm64: bool) {
             text = replace(text, "defined __arm__", "(defined __arm__ || defined __aarch64__)");
             text = replace(text, "defined(__arm__)", "(defined(__arm__) || defined(__aarch64__))");
             text = replace(text, "#ifdef __arm__", "#if defined __arm__ || defined __aarch64__");
-            if text != before patched += 1;
+            if text != before {
+                patched += 1;
+                text = join("/* Changed by jai-libs, 2026-12-05: the tests for __arm__ also accept __aarch64__. */\n", text);
+            }
         }
         write_entire_file(tprint("%/%", dest, path_filename(it)), text);
     }

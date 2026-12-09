@@ -184,6 +184,7 @@ The generator keeps upstream's names, adds the bundled grammars' functions and `
 | Part | License |
 |---|---|
 | tree-sitter runtime | MIT, (c) 2018 Max Brunsfeld |
+| ICU's UTF macros in the runtime (`lib/src/unicode/`) | ICU license, (c) Unicode, Inc. |
 | tree-sitter-json | MIT, (c) 2014 Max Brunsfeld |
 | tree-sitter-c | MIT, (c) 2014 Max Brunsfeld |
 | tree-sitter-python | MIT, (c) 2016 Max Brunsfeld |
