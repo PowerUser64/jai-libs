@@ -1,0 +1,97 @@
+# Temporary: names the cause of the linux-arm64 llama difference. Removed before the branch merges.
+name: ggml-arm-diag
+on:
+  push:
+    branches: ["ci/ggml"]
+    paths: [".github/diag/**", ".github/workflows/ggml-arm-diag.yml"]
+concurrency:
+  group: ggml-arm-diag-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore built archives
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bindings/ggml/lib/linux-arm64
+            bindings/whisper/lib/linux-arm64
+            bindings/llama/lib/linux-arm64
+          key: ggml-family-ubuntu-22.04-arm-${{ hashFiles('bindings/ggml/tools/**', 'bindings/whisper/tools/**', 'bindings/llama/tools/**', 'bindings/ggml/vendor/**', 'tools/**') }}
+      - name: Restore the models
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bindings/whisper/models
+            bindings/llama/models
+          key: ggml-family-models-${{ hashFiles('bindings/whisper/tools/fetch_model.jai', 'bindings/llama/tools/fetch_model.jai') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: ./.github/actions/setup
+      - name: CPU
+        run: |
+          lscpu; grep -m1 Features /proc/cpuinfo; ls /usr/bin | grep -E '^(gcc|g\+\+|clang|clang\+\+)(-[0-9]+)?$'; gcc --version | head -1
+      - run: jaic build.jai -interp -- libs ggml whisper llama
+      - name: Each variant of the binding
+        run: |
+          jaic .github/diag/variant_tokens.jai -import_dir bindings -exe .github/diag/variant_tokens.bin
+          for v in best armv8.0_1 armv8.2_1 armv8.2_2 armv8.6_1; do
+            .github/diag/variant_tokens.bin $v bindings/llama/models/stories15M-q4_0.gguf || echo "$v failed: $?"
+          done
+  upstream:
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [{c: gcc-11, cxx: g++-11, drop: "armv9"}, {c: clang-14, cxx: clang++-14, drop: "armv9"}, {c: gcc-12, cxx: g++-12, drop: "armv9"}]
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the models
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bindings/whisper/models
+            bindings/llama/models
+          key: ggml-family-models-${{ hashFiles('bindings/whisper/tools/fetch_model.jai', 'bindings/llama/tools/fetch_model.jai') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Build upstream
+        env: { CC: "${{ matrix.cc.c }}", CXX: "${{ matrix.cc.cxx }}" }
+        run: |
+          which $CC $CXX || sudo apt-get install -y $CC $CXX
+          $CC --version | head -1
+          curl -fsSL -o l.tgz https://github.com/ggml-org/llama.cpp/archive/refs/tags/b12359.tar.gz
+          echo "e2eadc0fd06f81abea3b8012584e67bea3b403d91bcd1b3072b656cbcb2fb4bb  l.tgz" | sha256sum -c
+          tar xzf l.tgz
+          cd llama.cpp-b12359
+          sed -i '/ggml_add_cpu_backend_variant(armv9\.2/d' ggml/src/CMakeLists.txt
+          cmake -S . -B b -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_CURL=OFF > cfg.log 2>&1 || { tail -40 cfg.log; exit 1; }
+          cmake --build b -j4 --target llama llama-simple 2>&1 | grep -E 'error|Error|Built target' | head -60
+          ls -l b/bin
+      - name: Oracles
+        run: |
+          cd llama.cpp-b12359
+          O=../bindings/llama/tools/oracle
+          sed 's/llama_model_params model_params = llama_model_default_params();/&\n    if (getenv("NOREPACK")) model_params.use_extra_bufts = false;/; 1i #include <cstdlib>' $O/simple_ids.cpp > simple_ids.cpp
+          ${{ matrix.cc.cxx }} -O2 -std=c++17 simple_ids.cpp -Iinclude -Iggml/include -Lb/bin -lllama -lggml -lggml-base -Wl,-rpath,'$ORIGIN' -o b/bin/simple_ids
+          ${{ matrix.cc.cxx }} -O2 -std=c++17 $O/embed_oracle.cpp -Iinclude -Iggml/include -Lb/bin -lllama -lggml -lggml-base -Wl,-rpath,'$ORIGIN' -o b/bin/embed_oracle
+      - name: Each variant of upstream, alone beside the program
+        run: |
+          cd llama.cpp-b12359/b/bin
+          M=$GITHUB_WORKSPACE/bindings/llama/models/stories15M-q4_0.gguf
+          P="Once upon a time, there was a little girl named Lily."
+          mkdir all; mv libggml-cpu-*.so all/
+          for f in all/libggml-cpu-*.so; do
+            v=$(basename $f); cp $f .
+            echo "=== $v"
+            ./llama-simple -m $M -n 16 "$P" 2>&1 | grep -E 'loaded|load_backend|Once upon' | head -3 || true
+            ./simple_ids -m $M -n 16 "$P" 2>&1 >/dev/null | grep -E '^ *[0-9]+|ids|load_backend' | tail -3 || true
+            ./simple_ids -m $M -n 16 "$P" 2>/dev/null | tail -2 | cut -c1-200 || true
+            NOREPACK=1 ./simple_ids -m $M -n 16 "$P" 2>/dev/null | tail -2 | cut -c1-200 || true
+            ./embed_oracle $M "The cat sat on the mat." 2>/dev/null | head -c 120; echo
+            rm ./$v
+          done
