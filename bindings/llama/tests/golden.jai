@@ -2,8 +2,6 @@
 // (ggml 1.0.0, as here) and GGML_CPU_ALL_VARIANTS, with its default 4 threads. Texts are what follows the prompt, less
 // the newline llama-simple ends with. The two programs are in tools/oracle.
 //   GREEDY_*   examples/simple/simple.cpp, unchanged but for printing each token's id: `llama-simple -n 64` on PROMPT
-//   SAMPLED_*  the same program with its greedy sampler swapped for top-k 40, top-p 0.95 (min_keep 1), temperature 0.8
-//              and a random pick seeded with 42, in that order
 //   EMBEDDING  through upstream's libllama, as examples/embedding would (it asserts on this model at b12359):
 //              EMBEDDING_TEXT tokenized with its special tokens, decoded in one batch, mean-pooled, then divided by its L2 norm
 //   PROMPT_TOKENS  `llama-tokenize -p PROMPT --ids`
@@ -33,15 +31,6 @@ GREEDY_TOKENS :: Llama_Token.[
 ];
 
 GREEDY_TEXT :: " She loved to play outside and explore the world around her. One day, she went on a walk in the forest and saw a big, scary bear. She was scared and didn't know what to do.\nSuddenly, she heard a voice behind her. It was her mom! \"";
-
-SAMPLED_TOKENS :: Llama_Token.[
-    2296, 18012, 304, 1708, 5377, 322, 6505, 278, 17952, 29889, 3118, 2462, 29892, 1183, 1476, 263,
-    528, 4901, 6584, 1460, 373, 278, 5962, 29889, 2296, 18691, 372, 701, 322, 10018, 372, 304,
-    902, 16823, 29889, 13, 29908, 29924, 290, 1357, 29892, 825, 338, 445, 3026, 4433, 365, 2354,
-    29889, 13, 29908, 7058, 29915, 29879, 263, 6584, 1460, 29892, 365, 2354, 29889, 887, 508, 18864,
-];
-
-SAMPLED_TEXT :: " She loved to play outside and watch the birds. One day, she found a shiny penny on the ground. She picked it up and showed it to her mom.\n\"Mommy, what is this?\" asked Lily.\n\"That's a penny, Lily. You can spend";
 
 EMBEDDING_TEXT :: "The cat sat on the mat.";
 

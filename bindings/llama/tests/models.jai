@@ -97,37 +97,43 @@ greedy_matches_llama_simple :: (t: *Test) {
     expect_equal(ctx.used, PROMPT_TOKENS.count + GREEDY_TOKENS.count - 1);
 } @test @serial
 
-seeded_sampling_matches_upstream :: (t: *Test) {
+// A seed replays and another differs, on a real model. What a seed gives here isn't compared with a list, since it depends on the
+// compiler and instruction set; tests/sampler.jai explains why, and compares the samplers with upstream's exactly.
+seeded_sampling_replays :: (t: *Test) {
     model := open_model(t);
     defer close(*model);
     ctx, error := open_llama_context(*model, .{context_size = 512});
     defer close(*ctx);
     require(error.kind == .NONE, error_text(error));
+    COUNT :: 64;
     sampler := make_sampler(.{temperature = 0.8, top_k = 40, top_p = 0.95, min_p = 0, seed = 42});
     defer close(*sampler);
     expect_equal(sampler_seed(sampler), 42);
-    result:, error = generate(*ctx, *sampler, PROMPT, .{max_tokens = SAMPLED_TOKENS.count});
+    result:, error = generate(*ctx, *sampler, PROMPT, .{max_tokens = COUNT});
     defer free_generation(*result);
     require(error.kind == .NONE, error_text(error));
-    expect_tokens(result.tokens, SAMPLED_TOKENS);
-    expect_equal(result.text, SAMPLED_TEXT);
+    expect_equal(result.tokens.count, COUNT);
+    // The text is the tokens' pieces, one after another.
+    pieces: String_Builder;
+    for result.tokens append(*pieces, token_piece(model, it, special = true));
+    expect_equal(result.text, builder_to_string(*pieces,, temp));
 
     // The same chain written out step by step gives the same, from a fresh start.
     clear(*ctx);
     steps := Llama_Sampler_Step.[.{kind = .TOP_K, count = 40}, .{kind = .TOP_P, value = 0.95}, .{kind = .TEMPERATURE, value = 0.8}, .{kind = .DISTRIBUTION, seed = 42}];
     by_hand := make_sampler(steps);
     defer close(*by_hand);
-    again:, error = generate(*ctx, *by_hand, PROMPT, .{max_tokens = 16},, temp);
+    again:, error = generate(*ctx, *by_hand, PROMPT, .{max_tokens = COUNT},, temp);
     require(error.kind == .NONE);
-    expect_tokens(again.tokens, array_view(SAMPLED_TOKENS, 0, 16));
+    expect_tokens(again.tokens, result.tokens);
 
     // Another seed goes elsewhere.
     clear(*ctx);
     other := make_sampler(.{temperature = 0.8, top_k = 40, top_p = 0.95, min_p = 0, seed = 7});
     defer close(*other);
-    different:, error = generate(*ctx, *other, PROMPT, .{max_tokens = SAMPLED_TOKENS.count},, temp);
-    same := different.tokens.count == SAMPLED_TOKENS.count;
-    if same for different.tokens if it != SAMPLED_TOKENS[it_index] same = false;
+    different:, error = generate(*ctx, *other, PROMPT, .{max_tokens = COUNT},, temp);
+    same := different.tokens.count == result.tokens.count;
+    if same for different.tokens if it != result.tokens[it_index] same = false;
     expect(!same, "seed 7 gave what seed 42 gave");
 } @test @serial
 

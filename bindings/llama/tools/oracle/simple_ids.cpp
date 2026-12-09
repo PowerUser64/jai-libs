@@ -6,6 +6,7 @@
 //       -Wl,-rpath,<bin> -o <bin>/simple_ids
 //   simple_ids -m stories15M-q4_0.gguf -n 64 "<prompt>" 2>ids.txt
 //   ORACLE_TEMP=0.8 ORACLE_TOPK=40 ORACLE_TOPP=0.95 ORACLE_SEED=42 simple_ids ...
+// The seeded form feeds no golden list, since its output depends on the build (see tests/sampler.jai); it's for comparing builds.
 #include "llama.h"
 #include <clocale>
 #include <cstdio>
