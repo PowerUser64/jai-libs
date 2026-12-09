@@ -41,7 +41,7 @@ runs:
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ steps.resolve.outputs.dir }}
-        key: jacket-mirror-${{ inputs.jacket-version }}-${{ steps.resolve.outputs.platform }}
+        key: ${{ inputs.jacket-tag }}-${{ steps.resolve.outputs.platform }}
     - name: Get Jacket from this repository's mirror of its release
       shell: bash
       env:
