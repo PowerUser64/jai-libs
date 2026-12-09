@@ -6,6 +6,9 @@
 //     min=-60 max=24     the range; required for integers, 0 to 1 for floats if left out
 //     unit=dB            shown after the value
 //     digits=2           decimal places shown, for floats (default 2)
+//     scale=log          how the host's and the knobs' travel maps onto the range (floats only; see [Param_Scale]):
+//                        linear (the default), log (min must be above 0), exp, or skew with centre=
+//     centre=1000        the value at half travel, for a skew curve (also center=; implies scale=skew)
 //     id=7               a fixed id, kept in saved states and host automation (default: a hash of the field's name)
 //     hidden             not shown to users
 //     readonly           shown but not set by the host: a meter
@@ -49,6 +52,18 @@ Param_Info :: struct {
     size: s32;              // of the field, for INT and ENUM
     signed: bool;           // for INT and ENUM
     enum_names: [] string;  // for ENUM, in order of value from `min`
+    scale: Param_Scale;     // how a host's or knob's 0 to 1 maps onto min to max; see [param_from_normalized]
+    centre: float64;        // for SKEW: the value at half travel, strictly between min and max
+}
+
+// How normalized 0 to 1 (VST3's values, host automation lanes, generic editors, the GUI's knobs and
+// sliders) maps onto a parameter's plain min to max. Saved states and CLAP keep plain values, so a scale changes
+// nothing stored. Only continuous (float) parameters take one other than LINEAR.
+Param_Scale :: enum u8 {
+    LINEAR;     // value = min + n (max - min)
+    LOG;        // value = min (max/min)^n: equal ratios for equal travel, so half way is sqrt(min max). min > 0
+    SKEW;       // value = min + (max - min) n^k, k chosen so that half way is exactly `centre`
+    EXP;        // n = (e^value - e^min) / (e^max - e^min): Faust's [scale:exp], finer near the top of the range
 }
 
 // The parameters of `T`, from its `@Param` notes. Runs at compile time; a bad note stops the build with a message
@@ -188,7 +203,92 @@ join_runtime_params :: (fixed: [] Param_Info, extra: [] Param_Info, struct_size:
     return result;
 }
 
+// A parameter's plain value as 0 to 1, through its scale: what VST3 hosts see, and where a knob points.
+// Outside the range clamps; NaN gives 0. min gives exactly 0 and max exactly 1. A stepped parameter's value k steps
+// up gives k / steps. Exact inverse of [param_from_normalized], to rounding. No context: safe on the audio thread.
+param_to_normalized :: (p: Param_Info, plain: float64) -> float64 #no_context {
+    if !(p.max > p.min) return 0;
+    v := plain;
+    if v != v || v <= p.min return 0;
+    if v >= p.max return 1;
+    n: float64;
+    if p.flags & .STEPPED n = (v - p.min) / (p.max - p.min);
+    else if p.scale == {
+        case .LOG;  n = nc_log(v / p.min) / nc_log(p.max / p.min);
+        case .SKEW; n = nc_pow((v - p.min) / (p.max - p.min), 1 / skew_exponent(p));
+        case .EXP;  d := nc_exp(p.min - p.max); n = (nc_exp(v - p.max) - d) / (1 - d);
+        case;       n = (v - p.min) / (p.max - p.min);
+    }
+    return ifx n < 0 then 0.0 else ifx n > 1 then 1.0 else n;
+}
+
+// The plain value at normalized `n` (clamped to 0 to 1; NaN gives min), through the parameter's scale. A stepped
+// parameter takes equal shares of 0 to 1, one per value, as the VST3 SDK's RangeParameter::toPlain does: with s
+// steps, value min + k for n in [k / (s+1), (k+1) / (s+1)). No context: safe on the audio thread.
+param_from_normalized :: (p: Param_Info, normalized: float64) -> float64 #no_context {
+    n := normalized;
+    if n != n || n <= 0 return p.min;
+    if n >= 1 return p.max;
+    if p.flags & .STEPPED {
+        steps := p.max - p.min;
+        k := cast(float64) cast(s64) (n * (steps + 1));     // n > 0, so truncation is floor
+        if k > steps k = steps;
+        return p.min + k;
+    }
+    if p.scale == {
+        case .LOG;  return p.min * nc_exp(n * nc_log(p.max / p.min));
+        case .SKEW; return p.min + (p.max - p.min) * nc_pow(n, skew_exponent(p));
+        case .EXP;  d := nc_exp(p.min - p.max); return p.max + nc_log(d + n * (1 - d));
+    }
+    return p.min + n * (p.max - p.min);
+}
+
+// Why `p`'s scale can't be used, or "" if it can: LOG needs min above 0, SKEW a centre strictly inside the range,
+// and only continuous parameters take a scale other than LINEAR.
+param_scale_error :: (p: Param_Info) -> string {
+    if p.scale == .LINEAR return "";
+    if p.flags & .STEPPED || p.kind == .INT || p.kind == .BOOL || p.kind == .ENUM
+        return tprint("scale=% is for continuous (float) parameters; a stepped one is always linear", to_lower_copy(tprint("%", p.scale)));
+    if p.scale == .LOG && !(p.min > 0) return tprint("scale=log needs min above 0, and min is %", p.min);
+    if p.scale == .SKEW && !(p.centre > p.min && p.centre < p.max) return tprint("scale=skew needs centre= strictly between min % and max %, and centre is %", p.min, p.max, p.centre);
+    return "";
+}
+
 #scope_file
+
+skew_exponent :: (p: Param_Info) -> float64 #no_context {
+    return nc_log((p.centre - p.min) / (p.max - p.min)) / nc_log(0.5);
+}
+
+nc_pow :: (x: float64, y: float64) -> float64 #no_context { if x <= 0 return 0; return nc_exp(y * nc_log(x)); }
+
+// Natural log and e^x without a context, for the audio thread: x = m 2^e, atanh series on m.
+nc_log :: (x: float64) -> float64 #no_context {
+    if !(x > 0) return -1.0e308;
+    bits := (cast(*u64) *x).*;
+    e := cast(s64) ((bits >> 52) & 0x7FF) - 1023;
+    mb := (bits & 0x000F_FFFF_FFFF_FFFF) | 0x3FF0_0000_0000_0000;
+    m := (cast(*float64) *mb).*;
+    if m > 1.4142135623730951 { m *= 0.5; e += 1; }
+    z := (m - 1) / (m + 1);
+    z2 := z * z;
+    term := z;
+    total := z;
+    for k: 1..24 { term *= z2; total += term / cast(float64) (2 * k + 1); }
+    return 2 * total + cast(float64) e * 0.693147180559945309417;
+}
+
+nc_exp :: (x: float64) -> float64 #no_context {
+    if x > 709 return 1.0e308;
+    if x < -708 return 0;
+    k := cast(s64) (x * 1.4426950408889634 + ifx x >= 0 then 0.5 else -0.5);
+    r := (x - cast(float64) k * 0.6931471803691238) - cast(float64) k * 1.9082149292705877e-10;
+    term: float64 = 1;
+    total: float64 = 1;
+    for i: 1..20 { term *= r / cast(float64) i; total += term; }
+    bits := cast(u64) (k + 1023) << 52;
+    return total * (cast(*float64) *bits).*;
+}
 
 parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: *u8) -> Param_Info {
     param: Param_Info;
@@ -200,6 +300,7 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
 
     t := member.type;
     has_min, has_max := false;
+    has_scale, has_centre := false;
     if t.type == {
         case .FLOAT;
             param.kind = ifx t.runtime_size == 4 then .FLOAT32 else .FLOAT64;
@@ -255,7 +356,18 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
                 case "readonly"; param.flags |= .READ_ONLY;
                 case "bypass";   param.flags |= .BYPASS;
                 case "no_automation"; param.flags &= ~.AUTOMATABLE;
-                case; assert(false, "audio-plugin: % has an unknown @Param item \"%\"; known are name, min, max, unit, digits, id, hidden, readonly, bypass and no_automation", member.name, item);
+                case "scale";
+                    if value == {
+                        case "linear"; param.scale = .LINEAR;
+                        case "log";    param.scale = .LOG;
+                        case "exp";    param.scale = .EXP;
+                        case "skew";   param.scale = .SKEW;
+                        case; assert(false, "audio-plugin: % has @Param scale=%; known scales are linear, log, exp and skew (with centre=)", member.name, value);
+                    }
+                    has_scale = true;
+                case "centre"; #through;
+                case "center"; param.centre = number(member.name, key, value); has_centre = true;
+                case; assert(false, "audio-plugin: % has an unknown @Param item \"%\"; known are name, min, max, unit, digits, id, scale, centre, hidden, readonly, bypass and no_automation", member.name, item);
             }
         }
     }
@@ -263,6 +375,11 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
     if param.flags & .BYPASS assert(param.kind == .BOOL, "audio-plugin: % is marked bypass, so it must be a bool", member.name);
     assert(param.min < param.max, "audio-plugin: % has min % and max %; min must be smaller", member.name, param.min, param.max);
     assert(param.id != 0xFFFF_FFFF, "audio-plugin: % has id 0xFFFFFFFF, which formats reserve to mean none", member.name);
+    if has_centre && !has_scale param.scale = .SKEW;
+    assert(!has_centre || param.scale == .SKEW, "audio-plugin: % has centre=, which only scale=skew uses", member.name);
+    assert(param.scale != .SKEW || has_centre, "audio-plugin: % has scale=skew, which needs centre=, the value at half travel", member.name);
+    scale_error := param_scale_error(param);
+    assert(!scale_error, "audio-plugin: %: %", member.name, scale_error);
 
     if param.kind == {
         case .FLOAT32; param.default_value = (cast(*float32) default_pointer).*;
@@ -286,7 +403,7 @@ check_runtime_param :: (p: Param_Info, struct_size: s64) -> error: string {
     if p.kind == .BOOL && (p.min != 0 || p.max != 1) return "a bool's range is 0 to 1";
     if p.kind == .ENUM && p.enum_names.count != cast(int) (p.max - p.min) + 1 return tprint("it has % names for % values", p.enum_names.count, cast(int) (p.max - p.min) + 1);
     if p.flags & .BYPASS && p.kind != .BOOL return "only a bool can be the bypass";
-    return "";
+    return param_scale_error(p);
 }
 
 number :: (field: string, key: string, text: string) -> float64 {

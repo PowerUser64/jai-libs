@@ -16,6 +16,8 @@ examples_checks :: () {
     synth_release_lasts_its_time();
     synth_steals_the_oldest_voice();
     examples_in_other_formats();
+    lowpass_cutoff_is_logarithmic_in_every_format();
+    every_scale_in_every_format();
     example_editors_have_their_sizes();
 }
 
@@ -364,4 +366,181 @@ example_editors_have_their_sizes :: () {
     }
     check(lowpass_path(), "org.jai-libs.audio-plugin.faust-lowpass", 120, 152);
     check(synth_path(), "org.jai-libs.audio-plugin.synth", 410, 150);
+}
+
+// The lowpass's cutoff is scale=log (20 to 20000 Hz): a VST3 host's normalized 0.5 is the geometric mean,
+// sqrt(20 x 20000) = 632.4555320336759 Hz (Python), and the filter is then -3.01 dB there, which a linear mapping
+// (10010 Hz at 0.5) would put at a gain of 0.9980. CLAP keeps plain values: its range and text don't change. An old
+// state, which holds plain values, loads to the same cutoff.
+GEOMETRIC_MEAN: float64: 632.4555320336759;
+CUTOFF_ID :: 0x6B62_F120;       // FNV-1a of "cutoff", from Python
+
+lowpass_cutoff_is_logarithmic_in_every_format :: () {
+    lowpass_path();
+    root := tprint("%../examples", #filepath);
+    gain_at_mean :: (out: [] float) -> float64 { return amplitude_at(array_view(out, 24000, 24000 - 384), GEOMETRIC_MEAN); }
+    {
+        library, error := open_vst3(tprint("%/faust_lowpass/Lowpass.vst3", root));
+        defer close(*library);
+        expect_equal(error, "");
+        if !error && library.classes.count {
+            plugin, plugin_error := create_plugin(*library, library.classes[0].cid, SR, BLOCK);
+            defer close(*plugin);
+            expect_equal(plugin_error, "");
+            if !plugin_error && plugin.params.count == 1 {
+                p := plugin.params[0];
+                // 1000 Hz is at ln(50)/ln(1000) (Python); continuous, so no steps.
+                expect(abs(p.default_normalized - 0.5663233347786729) < 1.0e-12 && p.step_count == 0, tprint("VST3: %", p));
+                half := normalized_to_plain(plugin, p.id, 0.5);
+                expect(abs(half - GEOMETRIC_MEAN) < 1.0e-9, tprint("VST3: normalized 0.5 is % Hz", half));
+                expect(abs(plain_to_normalized(plugin, p.id, GEOMETRIC_MEAN) - 0.5) < 1.0e-12);
+                text, ok := value_to_text(plugin, p.id, 0.5);
+                expect(ok && text == "632.5 Hz", tprint("VST3: 0.5 reads \"%\"", text));
+                back, back_ok := text_to_value(plugin, p.id, "200 Hz");     // a third of the way: 20 x 1000^(1/3)
+                expect(back_ok && abs(back - cast(float64) 1 / 3) < 1.0e-12, tprint("VST3: 200 Hz is at %", back));
+                set_param(plugin, p.id, 0.5);
+                input := sine(48000, GEOMETRIC_MEAN);
+                out := NewArray(48000, float,, temp);
+                r := NewArray(BLOCK, float,, temp);
+                for at: 0..48000 / BLOCK - 1 {
+                    in := array_view(input, at * BLOCK, BLOCK);
+                    expect(process(plugin, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]));
+                }
+                got := gain_at_mean(out);
+                expect(abs(got - 0.7071067811865475) < 2.0e-4, tprint("VST3: at normalized 0.5 the gain at % Hz is %", GEOMETRIC_MEAN, got));
+
+                // A state as any build writes it (state.jai's layout, state_version 1), cutoff 4000 Hz: the same plain value comes back.
+                OLD :: u8.[0x4A, 0x41, 0x50, 0x53, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0x20, 0xF1, 0x62, 0x6B, 0, 0, 0, 0, 0, 0x40, 0xAF, 0x40];
+                expect(load_state(plugin, OLD));
+                state_text := value_to_text(plugin, p.id, param_normalized(plugin, p.id));
+                expect_equal(state_text, "4000.0 Hz");
+                saved := save_state(plugin);
+                defer array_free(saved);
+                expect(saved.count == OLD.count && memcmp(saved.data, OLD.data, OLD.count) == 0, tprint("VST3: saved again, the state is %", saved));
+            }
+        }
+    }
+    {
+        library: Clap_Library;
+        plugin := open_lowpass(*library);
+        defer { close(*plugin); close(*library); }
+        p := plugin.params[0];
+        expect(p.min == 20 && p.max == 20000 && p.default_value == 1000, tprint("CLAP: %", p));
+        expect_equal(value_to_text(plugin, p.id, GEOMETRIC_MEAN), "632.5 Hz");
+        OLD :: u8.[0x4A, 0x41, 0x50, 0x53, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0x20, 0xF1, 0x62, 0x6B, 0, 0, 0, 0, 0, 0x40, 0xAF, 0x40];
+        expect(load_state(plugin, OLD));
+        v, ok := param_value(plugin, CUTOFF_ID);
+        expect(ok && v == 4000, tprint("CLAP: an old state's cutoff loads as %", v));
+    }
+    #if OS == .MACOS {
+        unit, error := open_au(tprint("%/faust_lowpass/Lowpass.component", root), SR, BLOCK);
+        defer close(*unit);
+        expect_equal(error, "");
+        if !error && unit.params.count == 1 {
+            p := unit.params[0];
+            // kAudioUnitParameterFlag_DisplayLogarithmic, 1 << 22 in Apple's AudioUnitProperties.h; the plain range stays.
+            expect(p.flags & 0x0040_0000 != 0, tprint("AU: flags % have no DisplayLogarithmic", p.flags));
+            expect(p.min == 20 && p.max == 20000 && p.default_value == 1000, tprint("AU: %", p));
+        }
+    }
+}
+
+// tests/param_scales has a parameter of each scale, and writes the skew and the exp to its outputs. The curves' values
+// are from Python, as in tests/param_scale.jai: log over 20 to 20000 is 632.4555320336759 half way and 1000 Hz is at
+// ln(50)/ln(1000) = 0.5663233347786729; skew over 0 to 10 with centre 1 is 1 half way and 0.1 a quarter of the way;
+// exp over 0 to 1 is ln((1 + e)/2) = 0.6201145069582775 half way, and 0.5 is at (sqrt(e) - 1)/(e - 1) = 0.3775406687981455.
+every_scale_in_every_format :: () {
+    Scale_Case :: struct { title: string; symbol: string; default_normalized: float64; half_way: float64; }
+    CASES :: Scale_Case.[
+        .{"Cutoff", "cutoff", 0.5663233347786729, 632.4555320336759},
+        .{"Amount", "amount", 0.5, 1},
+        .{"Shape", "shape", 0.3775406687981455, 0.6201145069582775},
+        .{"Mix", "mix", 0.5, 0.5},
+    ];
+    SKEW_QUARTER: float64: 0.1;
+    EXP_HALF: float64: 0.6201145069582775;
+    EXP_OF_HALF: float64: 0.3775406687981455;
+    ONE_FRAME :: 64;
+
+    build("tests/param_scales/build.jai", "tests/param_scales/Scales.clap");
+    root := tprint("%../tests/param_scales", #filepath);
+    input := NewArray(ONE_FRAME, float,, temp);
+
+    // VST3: every direction of the controller, for every scale, and what the audio thread gets from a queue.
+    {
+        library, error := open_vst3(tprint("%/Scales.vst3", root));
+        defer close(*library);
+        expect_equal(error, "");
+        if !error && library.classes.count {
+            plugin, plugin_error := create_plugin(*library, library.classes[0].cid, SR, BLOCK);
+            defer close(*plugin);
+            expect_equal(plugin_error, "");
+            if !plugin_error && plugin.params.count == CASES.count {
+                for c: CASES {
+                    at := find_param(plugin, c.title);
+                    expect(at >= 0, tprint("VST3: no %", c.title));
+                    if at < 0 continue;
+                    p := plugin.params[at];
+                    expect(abs(p.default_normalized - c.default_normalized) < 1.0e-6, tprint("VST3 %: default is at %", c.title, p.default_normalized));
+                    half := normalized_to_plain(plugin, p.id, 0.5);
+                    expect(abs(half - c.half_way) < 1.0e-9, tprint("VST3 %: normalized 0.5 is %", c.title, half));
+                    expect(abs(plain_to_normalized(plugin, p.id, c.half_way) - 0.5) < 1.0e-12, tprint("VST3 %: % isn't half way", c.title, c.half_way));
+                    for i: 0..20 {
+                        n := cast(float64) i / 20;
+                        back := plain_to_normalized(plugin, p.id, normalized_to_plain(plugin, p.id, n));
+                        expect(abs(back - n) < 1.0e-12, tprint("VST3 %: normalized % comes back as %", c.title, n, back));
+                        plugin.controller.lpVtbl.setParamNormalized(plugin.controller, p.id, n);
+                        stored := param_normalized(plugin, p.id);
+                        expect(abs(stored - n) < 1.0e-12, tprint("VST3 %: the controller keeps normalized % as %", c.title, n, stored));
+                    }
+                }
+                amount := plugin.params[1].id;
+                shape := plugin.params[2].id;
+                expect(plugin.params[1].title == "Amount" && plugin.params[2].title == "Shape", tprint("VST3: %", plugin.params));
+                back, ok := text_to_value(plugin, amount, "0.1");
+                expect(ok && abs(back - cast(float64) 0.25) < 1.0e-12, tprint("VST3: amount 0.1 is at %", back));
+                back, ok = text_to_value(plugin, shape, "0.5");
+                expect(ok && abs(back - EXP_OF_HALF) < 1.0e-12, tprint("VST3: shape 0.5 is at %", back));
+                set_param(plugin, amount, 0.25);
+                set_param(plugin, shape, 0.5);
+                left := NewArray(ONE_FRAME, float,, temp);
+                right := NewArray(ONE_FRAME, float,, temp);
+                expect(process(plugin, .[input, input], .[left, right]));
+                expect(abs(left[ONE_FRAME - 1] - SKEW_QUARTER) < 1.0e-6, tprint("VST3: a quarter of amount's travel reaches the audio thread as %", left[ONE_FRAME - 1]));
+                expect(abs(right[ONE_FRAME - 1] - EXP_HALF) < 1.0e-6, tprint("VST3: half of shape's travel reaches the audio thread as %", right[ONE_FRAME - 1]));
+            } else if !plugin_error expect_equal(plugin.params.count, CASES.count);
+        }
+    }
+
+    // LV2: ports hold plain values, so a value goes to the audio thread as it is; only the log parameter says it's log,
+    // and LV2 has no property for the other curves.
+    {
+        library, error := open_lv2(tprint("%/Scales.lv2", root));
+        defer close(*library);
+        expect_equal(error, "");
+        if !error {
+            expect(contains(library.ttl, "@prefix pprops: <http://lv2plug.in/ns/ext/port-props#> ."), "Scales.ttl doesn't declare pprops:");
+            for c: CASES {
+                port := find_port(*library, c.symbol);
+                expect(port != null, tprint("LV2: no port %", c.symbol));
+                if !port continue;
+                logarithmic := contains(port.properties, "pprops:logarithmic");
+                expect(logarithmic == (c.symbol == "cutoff"), tprint("LV2 %: pprops:logarithmic is %:\n%", c.symbol, logarithmic, port.properties));
+            }
+            cutoff := find_port(*library, "cutoff");
+            if cutoff expect(cutoff.min == 20 && cutoff.max == 20000 && cutoff.default_value == 1000, tprint("LV2 cutoff: % to %, default %", cutoff.min, cutoff.max, cutoff.default_value));
+            plugin, plugin_error := create_lv2_plugin(*library, SR, BLOCK);
+            expect_equal(plugin_error, "");
+            if !plugin_error {
+                defer close(*plugin);
+                set_control(plugin, "amount", SKEW_QUARTER);
+                set_control(plugin, "shape", EXP_HALF);
+                left := NewArray(ONE_FRAME, float,, temp);
+                right := NewArray(ONE_FRAME, float,, temp);
+                process(plugin, .[input, input], .[left, right]);
+                expect(abs(left[ONE_FRAME - 1] - SKEW_QUARTER) < 1.0e-6, tprint("LV2: amount % reaches the audio thread as %", SKEW_QUARTER, left[ONE_FRAME - 1]));
+                expect(abs(right[ONE_FRAME - 1] - EXP_HALF) < 1.0e-6, tprint("LV2: shape % reaches the audio thread as %", EXP_HALF, right[ONE_FRAME - 1]));
+            }
+        }
+    }
 }

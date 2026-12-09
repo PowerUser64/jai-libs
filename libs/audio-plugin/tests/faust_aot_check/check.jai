@@ -14,6 +14,7 @@
 #import "Basic";
 #import "File";
 #import "Math";
+#import "Process";
 #import "faust";
 #import "audio-plugin/host";
 
@@ -35,6 +36,13 @@ SETTINGS :: Setting.[
 ];
 
 main :: () {
+    // libfaust's JIT compiles for the CPU LLVM names, with no list of features. This program died of SIGILL once on a
+    // linux-x64 runner, as the Faust JIT example's test had: say what it's about to compile for, before it does.
+    print("libfaust compiles for %\n", faust_machine_target());
+    #if OS == .LINUX {
+        _, cpu := run_command("grep", "-m2", "-E", "^(model name|flags)", "/proc/cpuinfo", capture_and_return_output = true,, temp);
+        print("%", cpu);
+    }
     root := tprint("%../..", #filepath);
     source, ok := read_entire_file(tprint("%/examples/faust_reverb/reverb.dsp", root));
     if !ok { print("faust_aot_check: can't read reverb.dsp\n"); exit(1); }

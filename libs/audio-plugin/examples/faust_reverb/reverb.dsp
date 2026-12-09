@@ -3,8 +3,8 @@
 declare name "reverb";
 import("stdfaust.lib");
 predelay = hslider("[0]Pre-delay[unit:ms]", 40, 20, 100, 1);             // until the reverberation begins
-crossover = hslider("[1]Low crossover[unit:Hz]", 200, 50, 1000, 1);      // between the low and mid decay bands
-damping = hslider("[4]HF damping[unit:Hz]", 6000, 1500, 23520, 1);       // where the decay is half the mid band's
+crossover = hslider("[1]Low crossover[unit:Hz][scale:log]", 200, 50, 1000, 1);      // between the low and mid decay bands
+damping = hslider("[4]HF damping[unit:Hz][scale:log]", 6000, 1500, 23520, 1);       // where the decay is half the mid band's
 low_t60 = hslider("[2]Low decay[unit:s]", 3, 1, 8, 0.1);                  // T60 at 0 Hz
 mid_t60 = hslider("[3]Mid decay[unit:s]", 2, 1, 8, 0.1);                  // T60 between the crossover and damping
 percent = hslider("[5]Mix[unit:%]", 25, 0, 100, 1);                       // 0 all dry, 100 all reverberation
