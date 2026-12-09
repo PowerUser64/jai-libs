@@ -1,6 +1,6 @@
 // Builds upstream's own rnnoise_demo and dump_weights_blob with upstream's autotools, runs them, and writes what they
 // output as the golden data the tests compare with: tests/golden/<simd>.txt and tests/golden/weights_blob.txt.
-// Maintainers only, on Linux (or macOS with `simd=` given); consumers and CI never run it:
+// For maintainers and CI's oracle job (rnnoise.yml), on Linux or macOS; consumers never run it:
 //   jaic tools/oracle.jai -interp
 //   jaic tools/oracle.jai -interp -- target=linux-arm64 runner=/path/to/qemu-aarch64-wrapper     (from x64 Linux)
 // Needs sh, make, a C compiler, and for the arm64 build `zig` (as the cross compiler) and a way to run arm64 programs.
