@@ -117,7 +117,7 @@ With `formant_sample_rate` above 0, set `t.shift_formants = true` to turn the fo
 
 ## A pitch-shift plugin
 
-[examples/plugin](examples/plugin/README.md) is a real-time pitch shifter, semitones and cents with formant preservation, as a CLAP, VST3, VST 2 and Audio Unit plugin, built on [libs/audio-plugin](../../libs/audio-plugin/README.md) from one Jai file. It's GPL like this port, so a build you distribute must come with its source. It reports a latency of 6649 samples at 44.1 and 48 kHz. Its tests compare it sample for sample with `Stretcher`, and CI validates it with clap-validator, pluginval, Steinberg's validator and auval, in this port's workflow.
+[examples/plugin](examples/plugin/README.md) is a real-time pitch shifter, semitones and cents with formant preservation, as a CLAP, VST3 and Audio Unit plugin, built on [libs/audio-plugin](../../libs/audio-plugin/README.md) from one Jai file. It's GPL like this port, so a build you distribute must come with its source. It reports a latency of 6649 samples at 44.1 and 48 kHz. Its tests compare it sample for sample with `Stretcher`, and CI validates it with clap-validator, pluginval, Steinberg's validator and auval, in this port's workflow.
 
 ```sh
 jaic examples/plugin/build.jai -import_dir ../../libs

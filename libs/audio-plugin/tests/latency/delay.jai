@@ -12,7 +12,6 @@ Delay :: struct {
         vendor = "jai-libs",
         version = "0.1.0",
         features = .["delay", "stereo"],
-        vst2_id = "JlDy",
     };
 
     mix: float = 1; @Param(min=0,max=1)    // a parameter, so hosts and validators have one to move; 1 is all delayed
@@ -54,4 +53,4 @@ Delay :: struct {
     }
 }
 
-#insert #run export_plugin(Delay, .{formats = .[.CLAP, .VST3, .VST2, .AU, .LV2]});
+#insert #run export_plugin(Delay, .{formats = .[.CLAP, .VST3, .AU, .LV2]});

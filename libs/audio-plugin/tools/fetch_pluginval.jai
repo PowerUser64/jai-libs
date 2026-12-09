@@ -1,8 +1,7 @@
 // Downloads pluginval 1.0.4 (Tracktion's release of 2024-12-04) for this machine, checks its SHA-256, and unpacks it
 // to .build/pluginval/, giving the program's path in .build/pluginval/path.txt. For CI and maintainers:
 //   jaic tools/fetch_pluginval.jai -interp
-// Tracktion builds its releases with VST 2 hosting, so they load this library's VST 2 plugins; a build from source
-// would need Steinberg's VST 2 SDK for that, which isn't used here. There's no release for linux-arm64.
+// There's no release for linux-arm64: CI builds the same tag from source there.
 // pluginval is GPL-3.0: it only runs beside the plugins, and nothing of it is linked or committed.
 #load "../../../tools/build_common.jai";
 

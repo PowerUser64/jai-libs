@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// A real-time pitch shifter: StaffPad's phase vocoder from Audacity, through this folder's port, as a CLAP, VST3, VST 2
+// A real-time pitch shifter: StaffPad's phase vocoder from Audacity, through this folder's port, as a CLAP, VST3
 // and Audio Unit plugin built with libs/audio-plugin. Pitch in semitones and cents, with Audacity's formant
 // preservation and imaging reduction as switches.
 //
@@ -26,7 +26,6 @@ Pitch_Shift :: struct {
         description = "Pitch shifting with StaffPad's phase vocoder, from Audacity (GPL-2.0-or-later)",
         url = "https://github.com/PowerUser64/jai-libs",
         features = .["pitch-shifter", "stereo"],
-        vst2_id = "JlPs",
     };
 
     semitones: s32 = 0;         @Param(min=-12,max=12,unit=st,id=1)
@@ -154,4 +153,4 @@ max_lag :: (window: int) -> int {
     return cast(int) ceil(core_latency * (MAX_PITCH * 2.0 / 3.0 + 1.0 / 3.0)) + window / 4 + window / 16;
 }
 
-#insert #run export_plugin(Pitch_Shift, .{formats = .[.CLAP, .VST3, .VST2, .AU]});
+#insert #run export_plugin(Pitch_Shift, .{formats = .[.CLAP, .VST3, .AU]});

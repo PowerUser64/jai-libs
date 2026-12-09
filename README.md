@@ -24,7 +24,6 @@ Bindings, in [bindings/](bindings/):
 | [git2](bindings/git2/README.md) | libgit2 1.9.7 | Git repositories: history, commits, diffs, clone, fetch and push over HTTPS | In the repo | GPL-2.0 with a linking exception; bundled mbedTLS on Linux Apache-2.0 |
 | [onnxruntime](bindings/onnxruntime/README.md) | ONNX Runtime 1.28.2, CPU | Running ONNX models | Downloaded | MIT, with Apache-2.0, BSD, MPL-2.0 and other parts (see its README) |
 | [vst3](bindings/vst3/README.md) | VST3 C API, SDK 3.8.1 | Writing or hosting VST 3 plugins: the interfaces, IDs and types | None: types only | BSD-3-Clause |
-| [vst2](bindings/vst2/README.md) | Xaymar's clean-room VST 2.x SDK v0.4.0 (**being replaced** by Steinberg's official SDK, supplied by you: see Status) | Writing or hosting VST 2 plugins; plugins can't use the VST name or logo without Steinberg's permission | None: types only | BSD-3-Clause |
 | [clap](bindings/clap/README.md) | CLAP 1.2.11 | Writing or hosting CLAP plugins: every header, as Jai types | None: types only | MIT |
 | [audio-unit](bindings/audio-unit/README.md) | Apple's Audio Unit v2 C API, the part plugins need | Writing Audio Unit v2 plugins on macOS; written from Apple's public docs, as Apple's headers can't be redistributed | None: Apple's system frameworks | MIT (this repo's own declarations) |
 | [lv2](bindings/lv2/README.md) | LV2 1.18.10 headers | Writing or hosting LV2 plugins: the types and URIs | None: types only | ISC |
@@ -35,7 +34,7 @@ Libraries, in [libs/](libs/), written in Jai from the start:
 
 | Library | Use it for | License |
 |---|---|---|
-| [audio-plugin](libs/audio-plugin/README.md) | Writing audio plugins as one Jai struct: CLAP, VST3, VST 2, LV2 and Audio Unit v2 (macOS) from one source, with editors drawn in pure Jai, standalone apps, and a Jai test host. Not yet tested in a DAW | MIT |
+| [audio-plugin](libs/audio-plugin/README.md) | Writing audio plugins as one Jai struct: CLAP, VST3, LV2 and Audio Unit v2 (macOS) from one source, with editors drawn in pure Jai, standalone apps, and a Jai test host. Not yet tested in a DAW | MIT |
 | [testkit](libs/testkit/README.md) | Shared test helpers: tolerance and golden-file checks, standard skips, signal measurements, timing | MIT |
 | [realtime](libs/realtime/README.md) | Lock-free building blocks for audio threads: SPSC ring and queue, triple buffer, seqlock, a real-time-safe pool allocator | MIT |
 | [dsp](libs/dsp/README.md) | Signal processing: FFT of any size, windows, convolution, STFT and mel/MFCC features, filter design and streaming filters, oscillators, noise, delay lines, sample formats | MIT |
@@ -110,7 +109,7 @@ As of 2026-12-06 (trunk at `ca1ffbd`):
 **Done and verified on all five platforms** (`linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64`, `windows-x64`) by GitHub CI, last fully green on trunk at `636331c`:
 
 - **Bindings:** blake3, sqlite (with the ORM and vectors), ffmpeg, sherpa-onnx, llvm-faust, faust, soloud, chromaprint, soxr, ebur128, zstd, box2d, tree-sitter, sodium, taglib, git2, onnxruntime, and the types-only vst3, clap and audio-unit.
-- **libs/audio-plugin:** CLAP, VST3, VST 2 and AU, the software-rendered editor, the example plugins, latency/tail/run-time parameters.
+- **libs/audio-plugin:** CLAP, VST3 and AU, the software-rendered editor, the example plugins, latency/tail/run-time parameters.
 - **Also:** the staffpad-timestretch port, testkit, realtime, the integration test, the demo, and the compiler-free consumer check.
 
 **Done, merged after `636331c`, not yet confirmed on every platform on trunk.** Each passed its own branch CI on the platforms listed, and its tests on Linux on both toolchains, but trunk CI for these commits hasn't finished:
@@ -127,7 +126,6 @@ As of 2026-12-06 (trunk at `ca1ffbd`):
 **Work in progress, on branches, not merged:**
 
 - **Logarithmic and skewed parameter scales** (`ci/param-scale`).
-- **VST 2 from Steinberg's official SDK only** (`ci/vst2-official`): replaces the clean-room [vst2](bindings/vst2/README.md) binding. VST 2 will then need your own copy of the SDK, and won't be tested in CI.
 - **Opus** (`ci/opus`) and **RNNoise** with a denoise plugin (`ci/rnnoise`): working on Linux, archives not yet published.
 - **whisper.cpp and llama.cpp** on a shared ggml (`ci/ggml`): working on linux-x64, but llama gives wrong output on linux-arm64.
 

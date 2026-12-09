@@ -1,5 +1,5 @@
-// The example plugins, examples/faust_lowpass and examples/synth, through the test host: fully as CLAP, and as VST3,
-// VST 2 and (on macOS) AU for the values that show the same DSP is behind every format. Run from tests/clap.jai's one test,
+// The example plugins, examples/faust_lowpass and examples/synth, through the test host: fully as CLAP, and as VST3
+// and (on macOS) AU for the values that show the same DSP is behind every format. Run from tests/clap.jai's one test,
 // after its own checks, so that no two builds of a plugin run at once.
 //
 // Independent values, worked out in Python:
@@ -267,48 +267,10 @@ synth_steals_the_oldest_voice :: () {
 // The same DSP through the other formats' hosts, at their defaults: the lowpass -3.01 dB at its cutoff, the synth's
 // A4 at 440 Hz (after its 5 ms attack).
 examples_in_other_formats :: () {
-    #if OS == .WINDOWS      suffix := ".dll";
-    else #if OS == .MACOS   suffix := ".vst";
-    else                    suffix := ".so";
     lowpass_path();
     synth_path();
     root := tprint("%../examples", #filepath);
 
-    {
-        library, error := open_vst2(tprint("%/faust_lowpass/Lowpass%", root, suffix));
-        defer close(*library);
-        expect_equal(error, "");
-        plugin, plugin_error := create_vst2_plugin(*library, SR, BLOCK);
-        defer close(*plugin);
-        expect_equal(plugin_error, "");
-        if !plugin_error {
-            input := sine(48000, 1000);
-            out := NewArray(48000, float,, temp);
-            r := NewArray(BLOCK, float,, temp);
-            for at: 0..48000 / BLOCK - 1 {
-                in := array_view(input, at * BLOCK, BLOCK);
-                expect(process(plugin, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]));
-            }
-            got := amplitude_at(array_view(out, 24000, 24000 - 384), 1000);
-            expect(abs(got - 0.7071067811865475) < 2.0e-4, tprint("VST 2: at the cutoff the gain is %", got));
-        }
-    }
-    {
-        library, error := open_vst2(tprint("%/synth/Synth%", root, suffix));
-        defer close(*library);
-        expect_equal(error, "");
-        plugin, plugin_error := create_vst2_plugin(*library, SR, BLOCK);
-        defer close(*plugin);
-        expect_equal(plugin_error, "");
-        if !plugin_error {
-            send_midi(plugin, .[0x90, 69, 127]);
-            out := NewArray(48000, float,, temp);
-            r := NewArray(BLOCK, float,, temp);
-            for at: 0..48000 / BLOCK - 1 expect(process(plugin, .[], .[array_view(out, at * BLOCK, BLOCK), r]));
-            got := zero_crossing_frequency(array_view(out, 480, 48000 - 480 - 384));
-            expect(abs(got - 440) < 0.01, tprint("VST 2: A4 plays at % Hz", got));
-        }
-    }
     {
         library, error := open_vst3(tprint("%/faust_lowpass/Lowpass.vst3", root));
         defer close(*library);

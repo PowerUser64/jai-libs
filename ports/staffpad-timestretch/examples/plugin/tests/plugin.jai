@@ -20,7 +20,6 @@
 #import "Extensions/Testing";
 #import "audio-plugin/host";
 #import "vst3";
-#import "vst2";
 Stretch :: #import "staffpad-timestretch";
 
 RATE :: cast(float64) 48000;
@@ -33,9 +32,6 @@ CENTS :: 2;
 FORMANTS :: 3;
 REDUCE_IMAGING :: 4;
 
-#if OS == .WINDOWS      VST2_SUFFIX :: ".dll";
-else #if OS == .MACOS   VST2_SUFFIX :: ".vst";
-else                    VST2_SUFFIX :: ".so";
 
 built := false;
 plugin_path :: (suffix: string) -> string {
@@ -226,14 +222,6 @@ reports_its_latency_in_every_format :: () {
         close(*instance);
         close(*vst3);
 
-        vst2, vst2_error := open_vst2(plugin_path(VST2_SUFFIX));
-        assert(vst2_error == "", "%", vst2_error);
-        effect, effect_error := create_vst2_plugin(*vst2, rate, MAX_FRAMES);
-        assert(effect_error == "", "%", effect_error);
-        expect_equal(latency(effect), expected);
-        close(*effect);
-        close(*vst2);
-
         #if OS == .MACOS {
             unit, unit_error := open_au(plugin_path(".component"), rate, MAX_FRAMES);
             assert(unit_error == "", "%", unit_error);
@@ -377,7 +365,7 @@ the_latency_covers_the_worst_lag :: () {
     }
 }
 
-// The same plugin through VST3, VST 2 and on macOS AU: an octave up, set before the first block, comes out the same
+// The same plugin through VST3 and on macOS AU: an octave up, set before the first block, comes out the same
 // as through CLAP, bit for bit, and so does 0 semitones.
 every_format_gives_the_same_audio :: () {
     frames := 24000;
@@ -399,18 +387,6 @@ every_format_gives_the_same_audio :: () {
         close(*instance);
         close(*vst3);
         expect_same(vst3_out, clap_out, tprint("VST3, % semitones", n));
-
-        vst2, vst2_error := open_vst2(plugin_path(VST2_SUFFIX));
-        assert(vst2_error == "", "%", vst2_error);
-        effect, effect_error := create_vst2_plugin(*vst2, RATE, MAX_FRAMES);
-        assert(effect_error == "", "%", effect_error);
-        set_parameter(effect.instance, 0, cast(float32) normalized);
-        vst2_out := run_blocks(input, (ins: [2][] float, outs: [2][] float, first: bool, data: *void) -> bool {
-            return process((cast(*Vst2_Host_Plugin) data).*, ins, outs);
-        }, *effect);
-        close(*effect);
-        close(*vst2);
-        expect_same(vst2_out, clap_out, tprint("VST 2, % semitones", n));
 
         #if OS == .MACOS {
             unit, unit_error := open_au(plugin_path(".component"), RATE, MAX_FRAMES);

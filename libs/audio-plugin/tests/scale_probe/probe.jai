@@ -1,4 +1,4 @@
-// Opens the gain example's editor through CLAP, VST3 and VST 2, as the test host, and checks that each comes up at
+// Opens the gain example's editor through CLAP and VST3, as the test host, and checks that each comes up at
 // the scale the system gives, without the test setting anything: for CI, after the real xrdb has set Xft.dpi on an
 // Xvfb started with -noreset (else the server would clear it when xrdb disconnects). Build the plugins first, then
 // from libs/audio-plugin:
@@ -6,7 +6,6 @@
 #import "Basic";
 #import "Math";
 #import "audio-plugin/host";
-#import "vst2";
 #import "vst3";
 
 main :: () {
@@ -47,18 +46,6 @@ main :: () {
         view.lpVtbl.getSize(view, *size);
         check("VST3", size.right - size.left, size.bottom - size.top);
         view.lpVtbl.release(view);
-        close(*plugin);
-        close(*library);
-    }
-    {
-        library, error := open_vst2(tprint("%/examples/gain/Gain.so", root));
-        if error { print("scale_probe: %\n", error); exit(1); }
-        plugin, plugin_error := create_vst2_plugin(*library);
-        if plugin_error { print("scale_probe: %\n", plugin_error); exit(1); }
-        rect: *Vst2_Rect;
-        dispatch(plugin.instance, .EDITOR_GET_RECT, ptr = *rect);
-        check("VST 2", rect.right - rect.left, rect.bottom - rect.top);
-        dispatch(plugin.instance, .EDITOR_CLOSE);
         close(*plugin);
         close(*library);
     }
