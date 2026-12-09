@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gcc: [{name: gcc12, options: ""}, {name: gcc11, options: "cc=gcc-11 cxx=g++-11"}]
+        gcc: [{name: narrow, options: ""}, {name: gcc11, options: "cxx=g++-11"}]
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 60
     steps:
@@ -56,62 +56,21 @@ jobs:
             objdump -T $p | awk '/GLIBC_/{print $NF, $(NF-1)}' | sort -u > out/needs/$b.glibc-symbols
             (cd bindings/$b && ./examples/hello.bin > /dev/null && echo hello-ok) > out/needs/$b.hello 2>&1 || echo hello-failed >> out/needs/$b.hello
           done
-      - name: Embeddings through the binding
-        if: matrix.gcc.name == 'gcc12'
+      - name: ggml tests
+        continue-on-error: true
+        run: cd bindings/ggml && jacket test 2>&1 | grep -vE '^ +(PASS|SLOW)' | cut -c1-180 | head -30
+      - name: llama tests
+        continue-on-error: true
+        run: cd bindings/llama && jacket test 2>&1 | grep -vE '^ +(PASS|SLOW)' | cut -c1-180 | head -40
+      - name: whisper tests
+        continue-on-error: true
+        run: cd bindings/whisper && jacket test 2>&1 | grep -vE '^ +(PASS|SLOW)' | cut -c1-180 | head -20
+      - name: Which compilers are in the archive
         run: |
-          jaic .github/diag/embed_texts.jai -import_dir bindings -exe .github/diag/embed_texts.bin
-          mkdir -p out/emb
-          for v in armv8.0_1 armv8.2_1 armv8.2_2 armv8.6_1; do
-            .github/diag/embed_texts.bin $v bindings/llama/models/stories15M-q4_0.gguf .github/diag/texts.txt > out/emb/binding-$v.txt
-          done
+          mkdir -p x; cd x; ar x ../bindings/ggml/lib/linux-arm64/libggml.a
+          for f in *.o; do readelf -p .comment $f | grep -oE 'GCC: .*' | sort | uniq -c; done
       - uses: actions/upload-artifact@v4
         with:
           name: binding-${{ matrix.gcc.name }}
-          path: out
-          retention-days: 3
-  upstream:
-    strategy:
-      fail-fast: false
-      matrix:
-        cc: [{name: gcc12, c: gcc-12, cxx: g++-12}, {name: clang14, c: clang-14, cxx: clang++-14}]
-    runs-on: ubuntu-22.04-arm
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - name: Restore the models
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            bindings/whisper/models
-            bindings/llama/models
-          key: ggml-family-models-${{ hashFiles('bindings/whisper/tools/fetch_model.jai', 'bindings/llama/tools/fetch_model.jai') }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
-      - name: Build upstream
-        env: { CC: "${{ matrix.cc.c }}", CXX: "${{ matrix.cc.cxx }}" }
-        run: |
-          curl -fsSL -o l.tgz https://github.com/ggml-org/llama.cpp/archive/refs/tags/b12359.tar.gz
-          echo "e2eadc0fd06f81abea3b8012584e67bea3b403d91bcd1b3072b656cbcb2fb4bb  l.tgz" | sha256sum -c
-          tar xzf l.tgz
-          cd llama.cpp-b12359
-          sed -i '/ggml_add_cpu_backend_variant(armv9\.2/d' ggml/src/CMakeLists.txt
-          cmake -S . -B b -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_CURL=OFF > cfg.log 2>&1 || { tail -40 cfg.log; exit 1; }
-          cmake --build b -j4 --target llama 2>&1 | tail -1
-      - name: Embeddings of each text under each variant
-        run: |
-          cd llama.cpp-b12359
-          ${{ matrix.cc.cxx }} -O2 -std=c++17 $GITHUB_WORKSPACE/bindings/llama/tools/oracle/embed_oracle.cpp -Iinclude -Iggml/include -Lb/bin -lllama -lggml -lggml-base -Wl,-rpath,'$ORIGIN' -o b/bin/embed_oracle
-          cd b/bin; mkdir all; mv libggml-cpu-*.so all/
-          O=$GITHUB_WORKSPACE/out/emb; mkdir -p $O
-          for f in all/libggml-cpu-*.so; do
-            v=$(basename $f .so); v=${v#libggml-cpu-}; cp $f .
-            while IFS= read -r t; do
-              echo "TEXT $t"; ./embed_oracle $GITHUB_WORKSPACE/bindings/llama/models/stories15M-q4_0.gguf "$t" 2>/dev/null
-            done < $GITHUB_WORKSPACE/.github/diag/texts.txt > $O/${{ matrix.cc.name }}-$v.txt
-            rm libggml-cpu-$v.so
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: upstream-${{ matrix.cc.name }}
           path: out
           retention-days: 3
