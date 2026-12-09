@@ -52,6 +52,9 @@ main :: () {
     work := ".build";
     fetch_and_unpack(URL, SHA256, tprint("%/rnnoise-%.tar.gz", work, VERSION), work);
     source := tprint("%/%/rnnoise-%", root, work, VERSION);
+    // fetch_and_unpack doesn't keep the tarball's file modes. configure is run through sh, but the Makefile runs
+    // install-sh itself as MKDIR_P where `mkdir -p` isn't GNU's, as on macOS.
+    run("chmod", "+x", tprint("%/install-sh", source));
     build := tprint("%/%/oracle-%", root, work, platform);
     make_directory_if_it_does_not_exist(build, recursive = true);
 
