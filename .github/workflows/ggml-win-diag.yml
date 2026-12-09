@@ -1,0 +1,86 @@
+# Temporary: why the model tests are about 10 times slower on Windows. Removed before the branch merges.
+name: ggml-win-diag
+on:
+  push:
+    branches: ["ci/ggml"]
+    paths: [".github/diag/**", ".github/workflows/ggml-win-diag.yml"]
+concurrency:
+  group: ggml-win-diag-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore built archives
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bindings/ggml/lib/windows-x64
+            bindings/whisper/lib/windows-x64
+            bindings/llama/lib/windows-x64
+          key: ggml-family-windows-2025-${{ hashFiles('bindings/ggml/tools/**', 'bindings/whisper/tools/**', 'bindings/llama/tools/**', 'bindings/ggml/vendor/**', 'tools/**') }}
+          fail-on-cache-miss: true
+      - name: Restore the models
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bindings/whisper/models
+            bindings/llama/models
+          key: ggml-family-models-${{ hashFiles('bindings/whisper/tools/fetch_model.jai', 'bindings/llama/tools/fetch_model.jai') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: ./.github/actions/setup
+      - name: The CPU
+        run: |
+          Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List
+      - name: Each variant alone
+        run: |
+          jaic .github/diag/win_speed.jai -import_dir bindings -exe .github/diag/win_speed.bin
+          foreach ($v in "best","x64","sse42","sandybridge","haswell","skylakex","icelake","alderlake") {
+            & .github/diag/win_speed.bin $v bindings/llama/models/stories15M-q4_0.gguf
+          }
+      - name: llama tests, one at a time
+        continue-on-error: true
+        run: |
+          cd bindings/llama
+          jacket test --test-threads 1 --timeout 600 2>&1 | Select-String -Pattern 'Summary|FAIL|TIMEOUT|greedy_matches|seeded_sampling|agrees_with|embeds_as|largest difference|token \d+ is'
+      - name: whisper tests, one at a time
+        continue-on-error: true
+        run: |
+          cd bindings/whisper
+          jacket test --test-threads 1 --timeout 600 2>&1 | Select-String -Pattern 'Summary|FAIL|TIMEOUT|PASS \[ *\d\d'
+  upstream:
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [{name: msvc, args: ""}, {name: clang-cl, args: "-T ClangCL"}]
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the models
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bindings/whisper/models
+            bindings/llama/models
+          key: ggml-family-models-${{ hashFiles('bindings/whisper/tools/fetch_model.jai', 'bindings/llama/tools/fetch_model.jai') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Build upstream
+        run: |
+          curl.exe -fsSL -o l.tgz https://github.com/ggml-org/llama.cpp/archive/refs/tags/b12359.tar.gz
+          (Get-FileHash l.tgz -Algorithm SHA256).Hash
+          tar xzf l.tgz
+          cd llama.cpp-b12359
+          cmake -S . -B b ${{ matrix.tool.args }} -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_OPENMP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_CURL=OFF | Select-Object -Last 3
+          cmake --build b --config Release -j4 --target llama-simple | Select-Object -Last 2
+      - name: Speed
+        run: |
+          $m = "$env:GITHUB_WORKSPACE/bindings/llama/models/stories15M-q4_0.gguf"
+          cd llama.cpp-b12359/b/bin/Release
+          & ./llama-simple.exe -m $m -n 16 "Once upon a time, there was a little girl named Lily." 2>&1 | Select-String -Pattern 'Once upon|decoded|system_info|load_tensors: *CPU_REPACK|sampling time|eval time'
