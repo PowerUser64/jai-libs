@@ -2,5 +2,5 @@
 run = []
 compile = ["gain/build", "faust_lowpass/build", "faust_reverb/build", "synth/build", "denoise/build"]
 needs = ["audio-unit", "clap", "dsp", "font", "lv2", "miniaudio", "vst3", "rnnoise"]
-version = "0.1.0"
+version = "0.1.0-1"
 license = "MIT"
