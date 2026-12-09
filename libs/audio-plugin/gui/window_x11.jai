@@ -15,6 +15,11 @@ Native_Window :: struct {
     image_w: int;
     image_h: int;
     image_data: *void;      // the pixels it was made over: the canvas's, until a scale change makes new ones
+    // Where a change of scale shows (scale.jai): the root's RESOURCE_MANAGER and the XSETTINGS manager's settings.
+    root: u64;
+    settings_window: u64;
+    resource_atom: u64;
+    settings_atom: u64;
 }
 
 // Opens the editor in `parent`, an X11 window id. False if there's no X server or library.
@@ -35,6 +40,7 @@ open_window :: (e: *Editor, parent: *void) -> bool {
     w.window = x11.CreateSimpleWindow(d, w.parent, 0, 0, cast(u32) pw, cast(u32) ph, 0, 0, e.ui.theme.background);
     x11.SelectInput(d, w.window, X_EXPOSURE_MASK | X_BUTTON_PRESS_MASK | X_BUTTON_RELEASE_MASK | X_POINTER_MOTION_MASK);
     x11.MapWindow(d, w.window);
+    watch_scale(w);
     render(e);
     blit(e);
     return true;
@@ -72,9 +78,16 @@ poll_window :: (e: *Editor) {
     w := *e.window;
     if !w.display return;
     drew := false;
+    scale_changed := false;
     while x11.Pending(w.display) {
         xe: X_Event;
         x11.NextEvent(w.display, *xe);
+        if xe.type == X_PROPERTY_NOTIFY {
+            window := x_event_window(*xe);
+            atom := x_event_atom(*xe);
+            if (window == w.root && atom == w.resource_atom) || (window == w.settings_window && atom == w.settings_atom) scale_changed = true;
+            continue;
+        }
         if x_event_window(*xe) != w.window continue;
         ev: Ui_Event;
         ev.x = x_event_x(*xe) / e.scale;
@@ -101,11 +114,34 @@ poll_window :: (e: *Editor) {
         render(e, *ev);
         drew = true;
     }
+    if scale_changed {
+        system_scale_changed(e);
+        drew = true;
+    }
     if e.dirty || values_changed(e) { render(e); drew = true; }
     if drew || !w.image blit(e);
 }
 
 #scope_file
+
+// Asks X for PropertyNotify on the root window (xrdb changing Xft.dpi) and on the XSETTINGS manager's window, so
+// poll_window sees the scale change. A manager that starts later isn't watched.
+watch_scale :: (w: *Native_Window) {
+    d := w.display;
+    w.root = x11.RootWindow(d, 0);
+    w.resource_atom = x11.InternAtom(d, "RESOURCE_MANAGER", 0);
+    w.settings_atom = x11.InternAtom(d, "_XSETTINGS_SETTINGS", 0);
+    x11.SelectInput(d, w.root, X_PROPERTY_CHANGE_MASK);
+    w.settings_window = xsettings_owner(d);
+    if w.settings_window {
+        old := x11.SetErrorHandler(cast(*void) ignore_x_error_window);
+        x11.SelectInput(d, w.settings_window, X_PROPERTY_CHANGE_MASK);
+        x11.Sync(d, 0);
+        x11.SetErrorHandler(old);
+    }
+}
+
+ignore_x_error_window :: (d: *void, event: *void) -> s32 #c_call { return 0; }
 
 blit :: (e: *Editor) {
     w := *e.window;
