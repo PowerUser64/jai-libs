@@ -17,10 +17,10 @@ main :: () {
     ww := cast(int) floor(120 * want + 0.5);
     wh := cast(int) floor(152 * want + 0.5);
     failed := false;
-    check :: (format: string, w: int, h: int) #expand {
+    check :: (format: string, w: int, h: int, caller := #scope_caller) #expand {
         ok := w == ww && h == wh;
         print("scale_probe: % editor % x %, want % x % (scale %): %\n", format, w, h, ww, wh, want, ifx ok then "ok" else "WRONG");
-        if !ok `failed = true;
+        if !ok caller.failed = true;
     }
 
     {

@@ -61,8 +61,8 @@ each_bound_is_inclusive_and_alone_enough :: (t: *Test) {
 } @test
 
 nan_and_infinity :: (t: *Test) {
-    nan := FLOAT64_NAN;
-    inf := FLOAT64_INFINITY;
+    nan: float64 = FLOAT64_NAN;
+    inf: float64 = FLOAT64_INFINITY;
     expect(!is_close(nan, nan, .{ absolute = 1.0e300 }), "NaN is close to nothing by default");
     expect(!is_close(nan, 1.0, .{ absolute = 1.0e300 }));
     expect(is_close(nan, nan, .{ nans_match = true }));

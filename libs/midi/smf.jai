@@ -611,13 +611,13 @@ read_track :: (track: *Smf_Track, b: [] u8, start: int, end: int, index: int) ->
     vlq :: () -> u32 #expand {
         value, count := vlq_decode(array_view(body, pos));
         if count <= 0 {
-            `return .{ ifx count == 0 then Smf_Error_Kind.TRUNCATED else .BAD_QUANTITY, pos, tprint("track % has a bad variable-length quantity", index) };
+            return,invoker .{ ifx count == 0 then Smf_Error_Kind.TRUNCATED else .BAD_QUANTITY, pos, tprint("track % has a bad variable-length quantity", index) };
         }
         pos += count;
         return value;
     }
     payload :: (length: u32) -> [] u8 #expand {
-        if pos + cast(int) length > end `return .{ .TRUNCATED, pos, tprint("track % ends inside an event of % bytes", index, length) };
+        if pos + cast(int) length > end return,invoker .{ .TRUNCATED, pos, tprint("track % ends inside an event of % bytes", index, length) };
         result := array_view(body, pos, cast(int) length);
         pos += cast(int) length;
         return result;

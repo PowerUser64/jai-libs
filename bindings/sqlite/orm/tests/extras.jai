@@ -48,7 +48,7 @@ dynamic_filters_compose :: (t: *Test) {
     expect_equal(a[0].id, 1);
     b := select_dynamic(db, Plain_User, all_of(Users.age > 5, Users.state == Status.ACTIVE)); defer free_rows(b);
     expect_equal(b.count, 2);
-    c := select_dynamic(db, Plain_User, !(Users.age > 5)); defer free_rows(c);
+    c := select_dynamic(db, Plain_User, not_of(Users.age > 5)); defer free_rows(c);
     expect_equal(c.count, 0);
     d := select_dynamic(db, Plain_User, is_null(Users.nick)); defer free_rows(d);
     expect_equal(d.count, 2);
