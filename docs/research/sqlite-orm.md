@@ -13,7 +13,7 @@ Rerun an experiment with `cd /projects/jai-bindings/.scratch/sqlite-orm && ./run
 **Licensing rules for the builder**
 
 - rezich/SQLite has no license. Copy nothing from it.
-- Jacket's `stdlib/Extensions/Postgres/orm.jai` is AGPLv3 with a runtime exception. That exception covers compiling against it, not pasting it into this repo. Learn from it and write your own code.
+- Jacket's `stdlib/Extensions/Postgres/orm.jai` is AGPLv3 with a runtime exception. That exception covers compiling against it, not pasting it into this repo. Learn from it and write your own code. (Since this was written, Jacket's `stdlib/LICENSE.md` also offers the stdlib under MIT or Apache-2.0, at your option, except files with their own terms.)
 - `orm_proto.jai` in the scratch folder is a throwaway proof. I wrote its expression walker right after reading `orm.jai`, and the operator table is close to it. Do not lift the prototype either: write the walker fresh from the description in M5.
 
 ---
@@ -1006,7 +1006,7 @@ Stages 0-3 make a useful release on their own. Stage 4 makes it safe for real da
 6. **Forward-only migrations** (recommended, like Jacket's Postgres), or add down files.
 7. **Strict NULL read into non-nullable members:** an error in ORM reads (recommended), with cost to measure.
 8. **Jacket-specific features.** `@Interpolates` and the type-home operator lookup don't exist in other Jai compilers [R]. The bindings are explicitly built with Jacket, so I assumed that's fine.
-9. **Licensing.** Jacket's Postgres ORM is a close model, and the builder is told to treat it as ideas only, since it is AGPL with a runtime exception. Confirm that reading is right if anyone wants to reuse code directly.
+9. **Licensing.** Jacket's Postgres ORM is a close model, and the builder is told to treat it as ideas only, since it is AGPL with a runtime exception. Confirm that reading is right if anyone wants to reuse code directly. (Jacket's `stdlib/LICENSE.md` now also offers MIT or Apache-2.0.)
 
 ---
 
