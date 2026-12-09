@@ -6,11 +6,17 @@ on:
   pull_request:
     paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch:
+    inputs:
+      macos_oracle_only:
+        description: Run only the oracle on the two Macs, to make a golden file without a whole macOS pass
+        type: boolean
+        default: false
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   binding:
+    if: ${{ !inputs.macos_oracle_only }}
     uses: ./.github/workflows/_binding.yml
     with: {lib: rnnoise}
 
@@ -30,10 +36,14 @@ jobs:
           REF: ${{ github.ref_name }}
           EVENT: ${{ github.event_name }}
           MESSAGE: ${{ github.event.head_commit.message }}
+          MACOS_ONLY: ${{ inputs.macos_oracle_only }}
         run: |
           linux='{"os":"ubuntu-22.04","plat":"linux-x64"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64"}'
-          others='{"os":"macos-15","plat":"macos-arm64"},{"os":"macos-15-intel","plat":"macos-x64"},{"os":"windows-2025","plat":"windows-x64"}'
-          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
+          macs='{"os":"macos-15","plat":"macos-arm64"},{"os":"macos-15-intel","plat":"macos-x64"}'
+          others="$macs"',{"os":"windows-2025","plat":"windows-x64"}'
+          if [ "$MACOS_ONLY" = true ]; then
+            echo "matrix=[$macs]" >> "$GITHUB_OUTPUT"
+          elif [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
             echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
           else
             echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
