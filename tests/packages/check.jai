@@ -1,5 +1,6 @@
 // Tests the packages themselves, on the platform it runs on, with no checkout of this repository involved:
-//   jaic check.jai -interp -- <folder holding the downloaded assets> <platform> <scratch folder>
+//   jaic check.jai -interp -- <folder holding the downloaded assets> <platform> <empty scratch folder>
+// Give absolute paths: -interp starts in this file's folder.
 // Every package for this platform, and every platform-independent one, is unpacked from both its .tar.gz and its .zip into
 // empty folders. The two must hold the same files. Then a small program is compiled against the unpacked package and run:
 // the program in this folder named for the library if there is one, else the first example its manifest runs (the copy
