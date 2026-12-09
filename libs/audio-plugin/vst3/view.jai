@@ -18,6 +18,8 @@ Vst3_View :: struct {
     frame: *Vst3.IPlugFrame;
     run_loop: *Vst3.Linux_IRunLoop;
     scale_factor: float64 = 1;
+    host_scaled: bool;      // the host called setContentScaleFactor: its scale wins over the system's
+    detected: bool;         // scale_factor holds the system's scale
 }
 
 view_vtable: Vst3.IPlugViewVtbl;
@@ -95,6 +97,10 @@ detach :: (v: *Vst3_View) #c_call {
 // The editor's size as VST3 wants it: points on macOS, pixels elsewhere.
 view_size :: (v: *Vst3_View) -> s32, s32 {
     if !v.editor {
+        if !v.host_scaled && !v.detected {
+            v.scale_factor = detect_system_scale();
+            v.detected = true;
+        }
         w, h := editor_logical_size(class);
         #if OS == .MACOS return cast(s32) w, cast(s32) h;
         return cast(s32) floor(w * v.scale_factor + 0.5), cast(s32) floor(h * v.scale_factor + 0.5);
@@ -115,8 +121,15 @@ view_methods :: () -> Vst3_Methods(Vst3.IPlugViewVtbl, Vst3.IPlugView) {
         if !parent || !type || !c_string_is(type, VIEW_PLATFORM) return Vst3.kResultFalse;
         ok := false;
         with_main_context(#code {
-            if !v.editor v.editor = create_editor(v.plugin.instance, .{v, editor_begin, editor_perform, editor_end, editor_value}, v.scale_factor);
+            if !v.editor {
+                v.editor = create_editor(v.plugin.instance, .{v, editor_begin, editor_perform, editor_end, editor_value}, v.scale_factor);
+                v.editor.resized = editor_resized;
+                if v.host_scaled v.editor.scale_source = .HOST;
+            }
+            // The system's scale, unless the host gave one; the parent's may differ from what getSize said.
+            changed := use_system_scale(v.editor, parent);
             ok = open_window(v.editor, parent);
+            if ok && changed editor_resized(v);
         });
         if !ok return Vst3.kResultFalse;
         #if OS == .LINUX {
@@ -174,15 +187,8 @@ scale_methods :: () -> Vst3_Methods(Vst3.IPlugViewContentScaleSupportVtbl, Vst3.
         if factor <= 0 return Vst3.kInvalidArgument;
         with_main_context(#code {
             v.scale_factor = factor;
-            if v.editor {
-                set_editor_scale(v.editor, factor);
-                resize_window(v.editor);
-                if v.frame {
-                    w, h := view_size(v);
-                    rect := Vst3.ViewRect.{0, 0, w, h};
-                    v.frame.lpVtbl.resizeView(v.frame, *v.view, *rect);
-                }
-            }
+            v.host_scaled = true;
+            if v.editor && set_host_scale(v.editor, factor) editor_resized(v);
         });
         return Vst3.kResultOk;
     };
@@ -197,6 +203,15 @@ timer_methods :: () -> Vst3_Methods(Vst3.Linux_ITimerHandlerVtbl, Vst3.Linux_ITi
         if v.editor with_main_context(#code { poll_window(v.editor); });
     };
     return m;
+}
+
+// The editor's size changed with the scale: ask the frame for it.
+editor_resized :: (data: *void) {
+    v := cast(*Vst3_View) data;
+    if !v.frame return;
+    w, h := view_size(v);
+    rect := Vst3.ViewRect.{0, 0, w, h};
+    v.frame.lpVtbl.resizeView(v.frame, *v.view, *rect);
 }
 
 editor_value :: (data: *void, index: int) -> float64 {

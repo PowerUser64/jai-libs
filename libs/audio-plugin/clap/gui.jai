@@ -50,10 +50,8 @@ gui_extension := C.clap_plugin_gui.{
         #if OS == .MACOS return false;
         p := from(plugin);
         if !p.gui.editor || scale <= 0 return false;
-        with_main_context(#code {
-            set_editor_scale(p.gui.editor, scale);
-            resize_window(p.gui.editor);
-        });
+        // The host's scale wins over the system's (gui/scale.jai); the host asks for the size after this.
+        with_main_context(#code { set_host_scale(p.gui.editor, scale); });
         return true;
     },
     get_size = (plugin: *C.clap_plugin, width: *u32, height: *u32) -> bool #c_call {
@@ -107,6 +105,9 @@ gui_create :: (plugin: *C.clap_plugin, api: *u8, is_floating: bool) -> bool #c_c
     with_main_context(#code {
         host := Editor_Host.{p, editor_begin, editor_perform, editor_end, editor_value};
         p.gui.editor = create_editor(p.instance, host);
+        p.gui.editor.resized = editor_resized;
+        // The system's scale, until the host sets one: many Linux hosts never call set_scale.
+        use_system_scale(p.gui.editor);
         if p.host.get_extension {
             p.gui.host_gui = cast(*C.clap_host_gui) p.host.get_extension(p.host, C.CLAP_EXT_GUI.data);
             p.gui.host_timer = cast(*C.clap_host_timer_support) p.host.get_extension(p.host, C.CLAP_EXT_TIMER_SUPPORT.data);
@@ -135,7 +136,10 @@ gui_set_parent :: (plugin: *C.clap_plugin, window: *C.clap_window) -> bool #c_ca
     with_main_context(#code {
         #if OS == .LINUX parent := cast(*void) window.x11;
         else             parent := window.ptr;
+        // The parent's own scale (on Windows, its monitor's) may differ from what get_size reported.
+        changed := use_system_scale(p.gui.editor, parent);
         ok = open_window(p.gui.editor, parent);
+        if ok && changed editor_resized(p);
     });
     if !ok return false;
     // X11 has no callbacks: the host's timer polls it. Windows and macOS windows have timers of their own.
@@ -151,6 +155,15 @@ gui_set_parent :: (plugin: *C.clap_plugin, window: *C.clap_window) -> bool #c_ca
 
 editor_value :: (data: *void, index: int) -> float64 {
     return param_value((cast(*Clap_Plugin) data).instance, index);
+}
+
+// The system's scale changed the editor's size: ask the host for it, in get_size's units.
+editor_resized :: (data: *void) {
+    p := cast(*Clap_Plugin) data;
+    if !p.gui.editor || !p.gui.host_gui || !p.gui.host_gui.request_resize return;
+    w, h := physical_size(p.gui.editor);
+    #if OS == .MACOS { w = p.gui.editor.width; h = p.gui.editor.height; }
+    p.gui.host_gui.request_resize(p.host, cast(u32) w, cast(u32) h);
 }
 
 editor_begin :: (data: *void, index: int) {

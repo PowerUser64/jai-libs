@@ -7,6 +7,8 @@
 Native_Window :: struct {
     hwnd: HWND;
     capturing: bool;
+    parent: HWND;
+    dpi: u32;           // the parent's DPI when last looked at, to see it change
 }
 
 // Opens the editor in `parent`, an HWND.
@@ -17,6 +19,8 @@ open_window :: (e: *Editor, parent: *void) -> bool {
     hwnd := CreateWindowExW(0, wide(class_name), wide(""), WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, cast(s32) pw, cast(s32) ph, parent, null, module_instance, null);
     if !hwnd return false;
     e.window.hwnd = hwnd;
+    e.window.parent = parent;
+    e.window.dpi = windows_dpi(parent);
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, cast(s64) e);
     SetTimer(hwnd, 1, 30, null);
     open_windows += 1;
@@ -52,6 +56,14 @@ resize_window :: (e: *Editor) {
 poll_window :: (e: *Editor) {}
 
 #scope_file
+
+check_dpi :: (e: *Editor) {
+    dpi := windows_dpi(e.window.parent);
+    if dpi == e.window.dpi return;
+    e.window.dpi = dpi;
+    system_scale_changed(e, e.window.parent);
+    InvalidateRect(e.window.hwnd, null, 0);
+}
 
 class_name: string;
 class_atom: u16;
@@ -108,7 +120,13 @@ window_proc :: (hwnd: HWND, message: u32, wparam: u64, lparam: s64) -> s64 #c_ca
                 ev.wheel = cast,no_check(s16) ((wparam >> 16) & 0xFFFF) / 120.0;
                 render(e, *ev);
                 InvalidateRect(hwnd, null, 0);
+            case WM_DPICHANGED; #through;
+            case WM_DPICHANGED_AFTERPARENT;
+                check_dpi(e);
             case WM_TIMER;
+                // A host that is per-monitor aware (v1) moves its window to another monitor without telling the
+                // child: look at the parent's DPI each tick too, which is cheap.
+                check_dpi(e);
                 if e.dirty || values_changed(e) { render(e); InvalidateRect(hwnd, null, 0); }
             case WM_ERASEBKGND;
                 // Nothing: the paint covers it all, and erasing would flicker.

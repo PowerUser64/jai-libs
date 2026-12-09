@@ -72,4 +72,4 @@ Reverb :: struct {
     assert(FAUST_INPUTS == 2 && FAUST_OUTPUTS == 2, "faust_reverb: reverb.dsp should be stereo");
 }
 
-#insert #run export_plugin(Reverb, .{formats = .[.CLAP, .VST3, .VST2, .AU]});
+#insert #run export_plugin(Reverb, .{formats = .[.CLAP, .VST3, .VST2, .AU, .LV2]});

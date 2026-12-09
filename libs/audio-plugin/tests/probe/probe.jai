@@ -79,4 +79,4 @@ Probe :: struct {
     }
 }
 
-#insert #run export_plugin(Probe, .{formats = .[.CLAP, .VST3, .VST2, .AU]});
+#insert #run export_plugin(Probe, .{formats = .[.CLAP, .VST3, .VST2, .AU, .LV2]});
