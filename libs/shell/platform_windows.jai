@@ -62,37 +62,46 @@ os_open_null :: (for_writing: bool) -> Fd, error: string {
 }
 
 os_block_sigpipe_on_this_thread :: () {}
+os_no_sigpipe :: (fd: Fd) {}
 
 // Starts `program` with `argv` quoted into one command line by the rules the Microsoft C runtime uses to split it
 // again. A .bat or .cmd file runs through cmd.exe, which re-parses the line, so arguments that cmd could read as
-// syntax (`%`, `"`, line breaks) are refused rather than escaped.
-os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_environment: bool, directory: string, stdin: Fd, stdout: Fd, stderr: Fd) -> Os_Process, error: string {
-    program := program_in;
+// syntax (`%`, `"`, line breaks) are refused rather than escaped. With `script`, the last argument is text for cmd.exe
+// itself (see [system_shell]): it follows `/c` in one pair of quotes, untouched, since cmd doesn't use the C runtime's rules.
+os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_environment: bool, directory: string, stdin: Fd, stdout: Fd, stderr: Fd, script := false) -> Os_Process, error: string {
+    program := to_backslashes(program_in);
     builder: String_Builder;
     builder.allocator = temp;
     lower := to_lower_copy(program,, temp);
     if ends_with(lower, ".bat") || ends_with(lower, ".cmd") {
+        batch_refused :: (s: string) -> string {
+            for c: cast([] u8) s if c == #char "%" || c == #char "\"" || c == #char "\n" || c == #char "\r" return string.{1, *c};
+            return "";
+        }
+        bad := batch_refused(program);
+        if bad return .{}, tprint("% is a batch file, which cmd.exe re-parses, and its path holds %", program, bad);
         for argv if it_index > 0 {
-            for c: cast([] u8) it if c == #char "%" || c == #char "\"" || c == #char "\n" || c == #char "\r"
-                return .{}, tprint("% is a batch file, which cmd.exe re-parses, and argument % holds % : pass such text another way", program, it_index, string.{1, *c});
+            bad = batch_refused(it);
+            if bad return .{}, tprint("% is a batch file, which cmd.exe re-parses, and argument % holds % : pass such text another way", program, it_index, bad);
         }
         system_root, _ := os_get_env("SystemRoot");
         append(*builder, "cmd.exe /d /e:ON /v:OFF /s /c \"");
-        append_windows_quoted(*builder, program);
+        append_windows_quoted(*builder, program, for_cmd = true);
         for argv if it_index > 0 { append(*builder, " "); append_windows_quoted(*builder, it, for_cmd = true); }
         append(*builder, "\"");
         program = tprint("%\\System32\\cmd.exe", system_root);
     } else {
         for argv {
             if it_index > 0 append(*builder, " ");
-            append_windows_quoted(*builder, it);
+            if script && it_index == argv.count - 1 { append(*builder, "\""); append(*builder, it); append(*builder, "\""); }
+            else append_windows_quoted(*builder, it);
         }
     }
     command_line := builder_to_string(*builder,, temp);
     if command_line.count >= 32767 return .{}, "the command line is longer than Windows allows (32767 characters)";
 
     env_block: *u16;
-    flags: u32 = CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
+    flags: u32 = CREATE_UNICODE_ENVIRONMENT;
     if use_environment {
         env_builder: String_Builder;
         env_builder.allocator = temp;
@@ -102,47 +111,52 @@ os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_en
         env_block = wide(text, terminate = false);
     }
 
-    handles := Fd.[stdin, stdout, stderr];
-    unique: [3] Fd;
-    unique_count: u64;
-    old_flags: [3] u32;
-    for h: handles {
+    // The child inherits private duplicates, and only those (PROC_THREAD_ATTRIBUTE_HANDLE_LIST), so a pipe end being set
+    // up for another stage or job can't leak into it, and spawns on other threads never see a shared handle's flags change.
+    // A handle that can't be duplicated (this program started without it) leaves the child without one.
+    this_process := GetCurrentProcess();
+    child_handles: [3] Fd;
+    inherited: [3] Fd;
+    inherited_count := 0;
+    defer for 0..inherited_count-1 CloseHandle(inherited[it]);
+    parent_handles := Fd.[stdin, stdout, stderr];
+    for h, i: parent_handles {
         if !h continue;
-        seen := false;
-        for 0..unique_count-1 if unique[it] == h seen = true;
-        if seen continue;
-        GetHandleInformation(h, *old_flags[unique_count]);
-        SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-        unique[unique_count] = h;
-        unique_count += 1;
+        duplicate: *void;
+        if !DuplicateHandle(this_process, h, this_process, *duplicate, 0, 1, DUPLICATE_SAME_ACCESS) continue;
+        child_handles[i] = duplicate;
+        inherited[inherited_count] = duplicate;
+        inherited_count += 1;
     }
-    defer for 0..unique_count-1 SetHandleInformation(unique[it], HANDLE_FLAG_INHERIT, old_flags[it] & HANDLE_FLAG_INHERIT);
 
     startup: Startup_Info_Ex;
-    startup.info.cb = size_of(Startup_Info_Ex);
+    startup.info.cb = size_of(Startup_Info);
     startup.info.dwFlags = STARTF_USESTDHANDLES;
-    startup.info.hStdInput = stdin;
-    startup.info.hStdOutput = stdout;
-    startup.info.hStdError = stderr;
+    startup.info.hStdInput = child_handles[0];
+    startup.info.hStdOutput = child_handles[1];
+    startup.info.hStdError = child_handles[2];
 
     inherit: s32 = 0;
-    list_bytes: u64;
-    InitializeProcThreadAttributeList(null, 1, 0, *list_bytes);
-    list := talloc(cast(s64) list_bytes);
+    list: *void;
     list_ready := false;
-    if unique_count > 0 && InitializeProcThreadAttributeList(list, 1, 0, *list_bytes) {
-        list_ready = true;
-        if UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unique.data, unique_count * size_of(Fd), null, null) {
-            startup.attributes = list;
-            inherit = 1;
-        }
-    }
     defer if list_ready DeleteProcThreadAttributeList(list);
-    if !startup.attributes flags &= ~EXTENDED_STARTUPINFO_PRESENT;
+    if inherited_count > 0 {
+        list_bytes: u64;
+        InitializeProcThreadAttributeList(null, 1, 0, *list_bytes);
+        list = talloc(cast(s64) list_bytes);
+        if !InitializeProcThreadAttributeList(list, 1, 0, *list_bytes) return .{}, tprint("InitializeProcThreadAttributeList: %", os_error_text());
+        list_ready = true;
+        if !UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited.data, cast(u64) inherited_count * size_of(Fd), null, null)
+            return .{}, tprint("UpdateProcThreadAttribute: %", os_error_text());
+        startup.info.cb = size_of(Startup_Info_Ex);
+        startup.attributes = list;
+        flags |= EXTENDED_STARTUPINFO_PRESENT;
+        inherit = 1;
+    }
 
     info: Process_Information;
     wide_directory: *u16;
-    if directory wide_directory = wide(directory);
+    if directory wide_directory = wide(to_backslashes(directory));
     if !CreateProcessW(wide(program), wide(command_line), null, null, inherit, flags, env_block, wide_directory, *startup, *info)
         return .{}, os_error_text();
     CloseHandle(info.hThread);
@@ -181,6 +195,7 @@ os_unset_env :: (name: string) -> bool {
 
 os_get_env :: (name: string) -> string, found: bool {
     buffer: [32768] u16;
+    SetLastError(0);   // an empty variable also returns 0, and leaves the last error alone
     n := GetEnvironmentVariableW(wide(name), buffer.data, buffer.count);
     if n == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND return "", false;
     return narrow(buffer.data, n), true;
@@ -272,7 +287,7 @@ os_is_executable :: (path: string) -> bool {
     return false;
 }
 
-// PATHEXT in lower case, with ".exe" first when it is listed.
+// PATHEXT in lower case, in its order.
 os_executable_suffixes :: () -> [] string {
     value, found := os_get_env("PATHEXT");
     if !found || !value value = ".COM;.EXE;.BAT;.CMD";
@@ -446,7 +461,7 @@ FILE_ATTRIBUTE_DIRECTORY :: 0x10;
 FILE_ATTRIBUTE_NORMAL :: 0x80;
 FILE_ATTRIBUTE_REPARSE_POINT :: 0x400;
 FILE_FLAG_BACKUP_SEMANTICS :: 0x0200_0000;
-HANDLE_FLAG_INHERIT :: 0x1;
+DUPLICATE_SAME_ACCESS :: 0x2;
 STARTF_USESTDHANDLES :: 0x100;
 CREATE_UNICODE_ENVIRONMENT :: 0x400;
 EXTENDED_STARTUPINFO_PRESENT :: 0x80000;
@@ -468,8 +483,9 @@ ReadFile :: (h: *void, buffer: *void, count: u32, got: *u32, overlapped: *void) 
 WriteFile :: (h: *void, buffer: *void, count: u32, wrote: *u32, overlapped: *void) -> s32 #foreign kernel32;
 CreateFileW :: (name: *u16, access: u32, share: u32, security: *void, disposition: u32, flags: u32, template: *void) -> *void #foreign kernel32;
 GetLastError :: () -> u32 #foreign kernel32;
-GetHandleInformation :: (h: *void, flags: *u32) -> s32 #foreign kernel32;
-SetHandleInformation :: (h: *void, mask: u32, flags: u32) -> s32 #foreign kernel32;
+SetLastError :: (code: u32) #foreign kernel32;
+GetCurrentProcess :: () -> *void #foreign kernel32;
+DuplicateHandle :: (from_process: *void, h: *void, to_process: *void, duplicate: **void, access: u32, inherit: s32, options: u32) -> s32 #foreign kernel32;
 InitializeProcThreadAttributeList :: (list: *void, count: u32, flags: u32, size: *u64) -> s32 #foreign kernel32;
 UpdateProcThreadAttribute :: (list: *void, flags: u32, attribute: u64, value: *void, size: u64, previous: *void, returned: *u64) -> s32 #foreign kernel32;
 DeleteProcThreadAttributeList :: (list: *void) #foreign kernel32;
