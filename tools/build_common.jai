@@ -145,22 +145,29 @@ fetch_and_unpack :: (url: string, sha256: string, cache_file: string, dest: stri
     }
 }
 
-// ---- Prebuilt archives too big to commit ------------------------------------------------------------------------
+// ---- Prebuilt archives -------------------------------------------------------------------------------------------
 
-// Where published archives live. Pass `-- base=<url>` to a fetch script to use a mirror.
+// Where published archives live: release tag <lib>-<version> in this repository. Tag names and checksums are all that
+// locate and check an archive, so nothing here depends on any commit's hash. Pass `-- base=<url>` to a fetch script to use a mirror.
 PREBUILT_BASE :: "https://github.com/PowerUser64/jai-libs/releases/download";
 
-// Installs `<lib>-<platform>.tar.gz` from release tag `<lib>-<version>` into `dest`, if `marker` is not there yet.
-// `sums_file` lists `<sha256>  <asset name>` lines; every download is checked against it. A platform without a
-// line has not been published, and the error says what to do.
+// Installs `<lib>-<platform>.tar.gz` from release tag `<lib>-<version>` into `dest`, if `marker` is not there yet or was
+// installed from a different published archive. `dest/.prebuilt.sha256` records which one; an archive without that file
+// was built here, and is kept. `sums_file` lists `<sha256>  <asset name>` lines; every download is checked against it.
+// A platform without a line has not been published, and the error says what to do.
 fetch_prebuilt :: (lib: string, version: string, sums_file: string, marker: string, dest: string) {
-    if file_exists(marker) { print("% is already installed\n", marker); return; }
     asset := tprint("%-%.tar.gz", lib, host_platform());
+    stamp := tprint("%/.prebuilt.sha256", dest);
     sums, read_ok := read_entire_file(sums_file);
     want := "";
     if read_ok for line: split(sums, "\n") {
         fields := split(line, "  ");
         if fields.count == 2 && trim(fields[1]) == asset want = trim(fields[0]);
+    }
+    if file_exists(marker) {
+        installed, has_stamp := read_entire_file(stamp, log_errors = false);
+        if !has_stamp || !want || trim(installed) == want { print("% is already installed\n", marker); return; }
+        print("% is from an older published archive; replacing it\n", marker);
     }
     if !want die("no published archive for %: % has no entry for %. Build it instead: jaic tools/build_libs.jai -interp", host_platform(), sums_file, asset);
     base := PREBUILT_BASE;
@@ -171,6 +178,7 @@ fetch_prebuilt :: (lib: string, version: string, sums_file: string, marker: stri
     fetch_and_unpack(url, want, cache, dest);
     file_delete(cache);
     if !file_exists(marker) die("% did not contain %", asset, marker);
+    write_entire_file(stamp, want);
     print("installed %\n", marker);
 }
 
@@ -222,13 +230,13 @@ archive_objects :: (objects: [] string, output: string) {
 
 // ---- Shared builds for compile-time use ------------------------------------------------------------------------
 
-// The oldest glibc a committed Linux `.so` may need. Ubuntu 22.04 has 2.35, and anything newer than the floor here stops
+// The oldest glibc a published Linux `.so` may need. Ubuntu 22.04 has 2.35, and anything newer than the floor here stops
 // the file loading on an older system, which shows up as "foreign procedure ... is not available here" in `#run`.
 SHARED_GLIBC_FLOOR :: "2.28";
 
 // Links `archive` whole into the shared library `output`, for `#run` on Linux. `libraries` are extra linker arguments,
 // such as "-lm". Uses `zig cc` with a glibc floor of SHARED_GLIBC_FLOOR, since `cc` ties the file to this machine's glibc.
-// Run the script with `-- local` to use `cc` anyway, for a file that stays on this machine; don't commit that one.
+// Run the script with `-- local` to use `cc` anyway, for a file that stays on this machine; don't publish that one.
 make_shared_library :: (archive: string, output: string, libraries: ..string) {
     #if OS != .LINUX die("this only makes Linux shared libraries");
     if !file_exists(archive) die("% isn't here. Build or fetch the archive first.", archive);
@@ -263,7 +271,7 @@ make_shared_library :: (archive: string, output: string, libraries: ..string) {
     } else {
         print("wrote % (no objdump to check its glibc version)\n", output);
     }
-    if local print("built with cc: this file needs this machine's glibc, so don't commit it\n");
+    if local print("built with cc: this file needs this machine's glibc, so don't publish it\n");
 }
 
 // The highest `GLIBC_x.y[.z]` named in `objdump -T` output, or "".

@@ -2,3 +2,4 @@
 archive = "chromaprint"
 run = ["hello"]
 compile = ["compare"]
+shared = ["linux-x64"]

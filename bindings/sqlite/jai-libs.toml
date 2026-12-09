@@ -2,3 +2,4 @@
 archive = "sqlite3"
 run = ["hello", "notes", "orm", "vectors"]
 compile = ["orm_tracker/main"]
+shared = ["linux-x64"]

@@ -2,3 +2,4 @@
 archive = "tree-sitter"
 run = ["hello", "incremental", "queries"]
 compile = []
+shared = ["linux-x64"]

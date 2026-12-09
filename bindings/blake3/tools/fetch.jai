@@ -1,0 +1,13 @@
+// Installs the published archive for this platform into lib/<platform>/, checked against tools/prebuilts.sha256.
+// `jaic build.jai -interp -- libs blake3` runs this. VERSION is the release tag's version: release blake3-<VERSION>.
+#load "../../../tools/build_common.jai";
+
+VERSION :: "1.8.9-1";
+
+main :: () {
+    set_working_directory(tprint("%..", #filepath));
+    dest := tprint("lib/%", host_platform());
+    #if OS == .WINDOWS name := "blake3.lib";
+    else name := "libblake3.a";
+    fetch_prebuilt("blake3", VERSION, "tools/prebuilts.sha256", tprint("%/%", dest, name), dest);
+}

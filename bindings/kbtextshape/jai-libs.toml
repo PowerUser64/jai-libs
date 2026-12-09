@@ -2,3 +2,4 @@
 archive = "kbtextshape"
 run = ["hello", "wrap"]
 compile = []
+shared = ["linux-x64"]

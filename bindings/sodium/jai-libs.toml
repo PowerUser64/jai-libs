@@ -2,3 +2,4 @@
 archive = "sodium"
 run = ["hello", "encrypt_file", "public_key"]
 compile = []
+shared = ["linux-x64"]

@@ -2,3 +2,4 @@
 archive = "blake3"
 run = ["hello"]
 compile = []
+shared = ["linux-x64"]

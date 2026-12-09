@@ -2,3 +2,4 @@
 archive = "zstd"
 run = ["hello", "streaming", "dictionary"]
 compile = []
+shared = ["linux-x64"]

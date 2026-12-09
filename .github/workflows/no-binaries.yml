@@ -1,0 +1,12 @@
+# Compiled files live on releases, not in git, and other binary files need a line in .github/no-binaries/allowed.txt.
+name: no-binaries
+on:
+  push:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/no-binaries/check.py

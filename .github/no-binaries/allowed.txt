@@ -1,0 +1,11 @@
+# Binary files allowed in git. Compiled output never is, whatever this says: it goes on a release (docs/MAKING_BINDINGS.md).
+# One pattern per line, relative to the repo root; * stays within a folder, ** crosses folders. Keep this short.
+libs/font/data/NotoSans-Regular.ttf
+libs/font/tests/data/synthetic*.tt?
+libs/font/tests/golden/*.pgm
+libs/audio-plugin/tests/golden/*.qoi
+libs/midi/tests/fixtures/*.mid
+libs/testkit/tests/golden/*.f32
+bindings/kbtextshape/tests/fonts/*.ttf
+bindings/onnxruntime/tests/data/onnx_node/**/*.onnx
+bindings/onnxruntime/tests/data/onnx_node/**/*.pb

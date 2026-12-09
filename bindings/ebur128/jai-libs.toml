@@ -2,3 +2,4 @@
 archive = "ebur128"
 run = ["hello", "normalize"]
 compile = []
+shared = ["linux-x64"]
