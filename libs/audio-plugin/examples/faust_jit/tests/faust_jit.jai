@@ -50,14 +50,9 @@ faust_jit :: (t: *Test) {
 // another runner. Should it happen again, this says on which CPU.
 print_the_cpu :: () {
     #if OS == .LINUX {
-        text, ok := read_entire_file("/proc/cpuinfo", log_errors = false);
-        if !ok return;
-        model, flags := false;
-        for line: split(text, "\n") {
-            if !model && begins_with(line, "model name") { print("%\n", line); model = true; }
-            if !flags && begins_with(line, "flags") { print("%\n", line); flags = true; }
-            if model && flags break;
-        }
+        // Through grep, since /proc/cpuinfo reports a size of 0 to read_entire_file.
+        _, out := run_command("grep", "-m2", "-E", "^(model name|flags)", "/proc/cpuinfo", capture_and_return_output = true,, temp);
+        print("%", out);
     }
 }
 

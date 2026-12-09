@@ -410,7 +410,7 @@ example_editors_have_their_sizes :: () {
 // sqrt(20 x 20000) = 632.4555320336759 Hz (Python), and the filter is then -3.01 dB there, which a linear mapping
 // (10010 Hz at 0.5) would put at a gain of 0.9980. CLAP keeps plain values: its range and text don't change. An old
 // state, which holds plain values, loads to the same cutoff.
-GEOMETRIC_MEAN :: 632.4555320336759;
+GEOMETRIC_MEAN: float64: 632.4555320336759;
 CUTOFF_ID :: 0x6B62_F120;       // FNV-1a of "cutoff", from Python
 
 lowpass_cutoff_is_logarithmic_in_every_format :: () {
@@ -438,7 +438,7 @@ lowpass_cutoff_is_logarithmic_in_every_format :: () {
                 text, ok := value_to_text(plugin, p.id, 0.5);
                 expect(ok && text == "632.5 Hz", tprint("VST3: 0.5 reads \"%\"", text));
                 back, back_ok := text_to_value(plugin, p.id, "200 Hz");     // a third of the way: 20 x 1000^(1/3)
-                expect(back_ok && abs(back - 1.0 / 3) < 1.0e-12, tprint("VST3: 200 Hz is at %", back));
+                expect(back_ok && abs(back - cast(float64) 1 / 3) < 1.0e-12, tprint("VST3: 200 Hz is at %", back));
                 set_param(plugin, p.id, 0.5);
                 input := sine(48000, GEOMETRIC_MEAN);
                 out := NewArray(48000, float,, temp);
@@ -522,9 +522,9 @@ every_scale_in_every_format :: () {
         .{"Shape", "shape", 0.3775406687981455, 0.6201145069582775},
         .{"Mix", "mix", 0.5, 0.5},
     ];
-    SKEW_QUARTER :: 0.1;
-    EXP_HALF :: 0.6201145069582775;
-    EXP_OF_HALF :: 0.3775406687981455;
+    SKEW_QUARTER: float64: 0.1;
+    EXP_HALF: float64: 0.6201145069582775;
+    EXP_OF_HALF: float64: 0.3775406687981455;
     ONE_FRAME :: 64;
 
     #if OS == .WINDOWS      suffix := ".dll";
@@ -554,7 +554,7 @@ every_scale_in_every_format :: () {
                     expect(abs(half - c.half_way) < 1.0e-9, tprint("VST3 %: normalized 0.5 is %", c.title, half));
                     expect(abs(plain_to_normalized(plugin, p.id, c.half_way) - 0.5) < 1.0e-12, tprint("VST3 %: % isn't half way", c.title, c.half_way));
                     for i: 0..20 {
-                        n := i / 20.0;
+                        n := cast(float64) i / 20;
                         back := plain_to_normalized(plugin, p.id, normalized_to_plain(plugin, p.id, n));
                         expect(abs(back - n) < 1.0e-12, tprint("VST3 %: normalized % comes back as %", c.title, n, back));
                     }
@@ -563,7 +563,7 @@ every_scale_in_every_format :: () {
                 shape := plugin.params[2].id;
                 expect(plugin.params[1].title == "Amount" && plugin.params[2].title == "Shape", tprint("VST3: %", plugin.params));
                 back, ok := text_to_value(plugin, amount, "0.1");
-                expect(ok && abs(back - 0.25) < 1.0e-12, tprint("VST3: amount 0.1 is at %", back));
+                expect(ok && abs(back - cast(float64) 0.25) < 1.0e-12, tprint("VST3: amount 0.1 is at %", back));
                 back, ok = text_to_value(plugin, shape, "0.5");
                 expect(ok && abs(back - EXP_OF_HALF) < 1.0e-12, tprint("VST3: shape 0.5 is at %", back));
                 set_param(plugin, amount, 0.25);

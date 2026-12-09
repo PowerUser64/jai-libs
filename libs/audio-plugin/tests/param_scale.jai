@@ -30,7 +30,7 @@ Scaled :: struct {
 
 SCALED :: #run collect_params(Scaled);
 
-close_to :: (got: float64, want: float64, relative := 1.0e-14) -> bool {
+close_to :: (got: float64, want: float64, relative: float64 = 1.0e-14) -> bool {
     return abs(got - want) <= relative * max(abs(want), 1.0e-300);
 }
 
@@ -46,7 +46,7 @@ log_half_way_is_the_geometric_mean :: (t: *Test) {
     p := SCALED[0];
     got := param_from_normalized(p, 0.5);
     expect(close_to(got, 632.4555320336759), tprint("half way is %", got));
-    expect(close_to(param_from_normalized(p, 1.0 / 3), 200.0, 1.0e-13), tprint("a third is %", param_from_normalized(p, 1.0 / 3)));
+    expect(close_to(param_from_normalized(p, cast(float64) 1 / 3), 200.0, 1.0e-13), tprint("a third is %", param_from_normalized(p, cast(float64) 1 / 3)));
     expect(close_to(param_to_normalized(p, 632.4555320336759), 0.5));
     expect(close_to(param_to_normalized(p, 1000), 0.5663233347786729));
     // The endpoints are exact, and outside the range clamps.
@@ -88,7 +88,7 @@ linear_is_unchanged :: (t: *Test) {
     expect_equal(param_to_normalized(p, 0.75), 0.75);
     gain := p;
     gain.min, gain.max = -60, 24;
-    expect(close_to(param_to_normalized(gain, -6.0206), 53.9794 / 84), tprint("%", param_to_normalized(gain, -6.0206)));
+    expect(close_to(param_to_normalized(gain, -6.0206), cast(float64) 53.9794 / 84), tprint("%", param_to_normalized(gain, -6.0206)));
 } @test
 
 // Every scale, across the range: the two directions undo each other, and the curve only goes up.
