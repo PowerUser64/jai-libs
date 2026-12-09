@@ -120,9 +120,10 @@ hex :: (x: u64) -> string {
 detect_simd :: (platform: string) -> string {
     if ends_with(platform, "arm64") return "neon";
     #if OS == .MACOS {
-        result, out := run_command("sysctl", "-n", "machdep.cpu.features", "machdep.cpu.leaf7_features", capture_and_return_output = true);
-        if result.type != .EXITED || result.exit_code != 0 return "";
-        words := split(to_upper_copy(out), " ");
+        // Other names than the Linux code's below: #if opens no scope.
+        sysctl, features := run_command("sysctl", "-n", "machdep.cpu.features", "machdep.cpu.leaf7_features", capture_and_return_output = true);
+        if sysctl.type != .EXITED || sysctl.exit_code != 0 return "";
+        words := split(to_upper_copy(replace(features, "\n", " ")), " ");
         has_word :: (words: [] string, w: string) -> bool {
             for words if trim(it) == w return true;
             return false;
