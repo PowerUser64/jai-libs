@@ -41,6 +41,9 @@ jobs:
 
   oracle:
     needs: [binding, oracle-plan]
+    # Each platform's comparison stands on its own, so a failure on one platform's binding job doesn't hide the others'.
+    # A failed binding job still fails the workflow.
+    if: ${{ !cancelled() && needs.oracle-plan.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:

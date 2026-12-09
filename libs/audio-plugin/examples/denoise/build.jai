@@ -3,6 +3,9 @@
 //   jaic examples/denoise/build.jai -import_dir ..     (from libs/audio-plugin)
 // Needs bindings/rnnoise's archive for this platform, in bindings/rnnoise/lib/ (committed, or built with its
 // tools/build_libs.jai).
+#import "Basic";
+#import "File_Utilities";
+#import "String";
 #import "audio-plugin/build";
 
 // On Linux, keep the archive's symbols out of the library's exports, so another RNNoise in the host's process can't be
@@ -10,4 +13,14 @@
 #if OS == .LINUX LINK :: string.["-Wl,--exclude-libs,ALL"];
 else LINK :: string.[];
 
-#run build_plugin(.{ source = "denoise.jai", name = "Denoise", link_args = LINK });
+#run {
+    if !build_plugin(.{ source = "denoise.jai", name = "Denoise", link_args = LINK }) exit(1);
+    // RNNoise's license must go with a build, like the font's, which build_plugin puts in this folder.
+    here := path_strip_filename(#filepath);
+    target := tprint("%Denoise-licenses/rnnoise-COPYING", here);
+    if !copy_file(tprint("%../../../../bindings/rnnoise/vendor/licenses/rnnoise-COPYING", here), target) {
+        print("couldn't write %\n", target);
+        exit(1);
+    }
+    print("wrote %\n", target);
+};
