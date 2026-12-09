@@ -369,6 +369,7 @@ static void delay(void) {
 
 int main(int argc, char** argv) {
     if (argc < 2) { printf("usage: host <LV2_PATH>\n"); return 2; }
+    setvbuf(stdout, NULL, _IOLBF, 0);   /* so a crash in a plugin or lilv doesn't lose the lines before it */
     options[0] = (LV2_Options_Option) {LV2_OPTIONS_INSTANCE, 0, map_uri(NULL, LV2_BUF_SIZE__maxBlockLength), sizeof(int32_t), map_uri(NULL, LV2_ATOM__Int), &max_block};
     memset(&options[1], 0, sizeof options[1]);
     world = lilv_world_new();

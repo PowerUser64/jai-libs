@@ -1,0 +1,60 @@
+# Temporary, for ci/plugin-platforms: one Mac and Windows, the tests and the lilv host only. Removed before merging.
+name: plugin-platforms-diag
+on:
+  push:
+    branches: ["ci/plugin-platforms"]
+    paths: ["libs/audio-plugin/**", ".github/workflows/plugin-platforms-diag.yml"]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, plat: macos-arm64, shell: bash}
+          - {os: windows-2025, plat: windows-x64, shell: pwsh}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+        working-directory: libs/audio-plugin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Build
+        run: |
+          jaic examples/gain/build.jai -import_dir ..
+          jaic examples/faust_lowpass/build.jai -import_dir ..
+          jaic examples/synth/build.jai -import_dir ..
+          jaic examples/faust_reverb/build.jai -import_dir ..
+          jaic tests/probe/build.jai -import_dir ..
+          jaic tests/latency/build.jai -import_dir ..
+          jaic tests/lv2_runtime/build.jai -import_dir ..
+      - name: Tests
+        run: jacket test
+      - name: lilv
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: brew install lilv
+      - name: C host
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        continue-on-error: true
+        run: jaic tests/lv2_c_host/run.jai -interp
+      - name: Crash reports
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        continue-on-error: true
+        run: |
+          ls -la ~/Library/Logs/DiagnosticReports/ || true
+          for f in ~/Library/Logs/DiagnosticReports/*lv2_c_host*; do echo "== $f"; cat "$f"; done || true
+      - name: C host under lldb
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        continue-on-error: true
+        run: lldb --batch -o run -k "bt all" -k "image list" -k quit -- .build/lv2_c_host "$PWD/.build/lv2_path:$(brew --prefix)/lib/lv2"
+      - name: C host with ASan
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        continue-on-error: true
+        run: |
+          cc -g -fsanitize=address -std=c11 -o .build/lv2_c_host_asan tests/lv2_c_host/host.c $(pkg-config --cflags --libs lilv-0) -lm
+          ASAN_OPTIONS=detect_leaks=0 .build/lv2_c_host_asan "$PWD/.build/lv2_path:$(brew --prefix)/lib/lv2"
