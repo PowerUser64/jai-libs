@@ -5,3 +5,4 @@ compile = ["play_tone"]
 shared = ["linux-x64"]
 version = "e82fd32-1"
 license = "zlib/libpng; bundled parts Unlicense, MIT-0, public domain or WTFPL"
+license_files = ["vendor/licenses/soloud-LICENSE"]

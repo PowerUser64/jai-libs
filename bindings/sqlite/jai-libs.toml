@@ -5,3 +5,4 @@ compile = ["orm_tracker/main"]
 shared = ["linux-x64"]
 version = "3.54.1-1"
 license = "Public domain"
+license_files = ["vendor/licenses/sqlite-public-domain.txt"]

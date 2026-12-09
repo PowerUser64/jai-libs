@@ -6,3 +6,4 @@ shared = ["linux-x64"]
 version = "1.6.2-1"
 license = "LGPL-2.1-or-later as built; its own code MIT; KissFFT BSD-3-Clause"
 source = ["https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-1.6.2.tar.gz#d54ada62c16b2db396d3251ec54fc7a58909c163131a1cfcf7fa6407dbc14360"]
+license_files = ["vendor/licenses/LGPL-2.1.txt", "vendor/licenses/chromaprint-LICENSE.md", "vendor/licenses/kissfft-BSD-3-Clause", "vendor/licenses/kissfft-COPYING", "vendor/licenses/resample2-notice.txt"]

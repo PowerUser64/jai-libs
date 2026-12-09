@@ -35,6 +35,8 @@ Library :: struct {
     windows_needs: [..] string;
     shared: [..] string;
     source: [..] string;
+    license_files: [..] string;
+    example_needs: [..] string;
     gpl: bool;        // ports/: labelled in its file name
 }
 
@@ -64,6 +66,8 @@ read_library :: (name: string) -> Library {
         many(*doc, "windows_needs", *lib.windows_needs);
         many(*doc, "shared", *lib.shared);
         many(*doc, "source", *lib.source);
+        many(*doc, "license_files", *lib.license_files);
+        many(*doc, "example_needs", *lib.example_needs);
         if !lib.version die("%/jai-libs.toml has no version", folder);
         if !lib.license die("%/jai-libs.toml has no license", folder);
         return lib;
@@ -94,14 +98,14 @@ left_out :: (relative: string) -> bool {
     return false;
 }
 
-// Upstream's license text must be there for anything with compiled code from upstream in it.
-has_upstream_license :: (lib: *Library) -> bool {
-    for tracked_files(lib.folder) {
-        relative := to_lower_copy(slice(it, lib.folder.count + 1, it.count - lib.folder.count - 1));
-        if begins_with(relative, "vendor/licenses/") return true;
-        if begins_with(relative, "vendor/") && !contains(slice(relative, 7, relative.count - 7), "/") && (contains(relative, "licen") || contains(relative, "copying")) return true;
+// Every upstream license text the manifest lists must be there and tracked, and a library with an archive must list some: that
+// compiled code carries other people's licenses, and any one text wouldn't show they're all here.
+check_license_files :: (lib: *Library) {
+    if lib.archive && !lib.license_files.count die("% has an archive, so its jai-libs.toml needs license_files", lib.name);
+    tracked := tracked_files(lib.folder);
+    for lib.license_files {
+        if !array_find(tracked, tprint("%/%", lib.folder, it)) die("% lists %, which git doesn't track", lib.name, it);
     }
-    return false;
 }
 
 copy_into :: (source: string, dest: string) {
@@ -127,6 +131,7 @@ write_note :: (dest: string, lib: *Library, platform: string) {
     print_to_builder(*b, "Copy this folder into your modules folder and `#import \"%\";`, or use `jaic main.jai -import_dir <the folder holding it>`.\n", lib.name);
     needs := lib.needs;
     if needs.count print_to_builder(*b, "It imports these, which you need beside it: %.\n", join(..needs, ", "));
+    if lib.example_needs.count print_to_builder(*b, "Some of its examples also import: %.\n", join(..lib.example_needs, ", "));
     if platform == "windows-x64" && lib.windows_needs.count print_to_builder(*b, "On Windows it also needs: %.\n", join(..lib.windows_needs, ", "));
     if lib.gpl print_to_builder(*b, "\nTHIS LIBRARY IS UNDER THE GPL (GPL-2.0-or-later), unlike most of jai-libs. A program using it must be distributed under the GPL's terms. See LICENSE and NOTICE.\n");
     if lib.source.count print_to_builder(*b, "\nThis library is copyleft as built. Linking it statically brings relinking obligations for programs you distribute: see the README's License section. Upstream's source and how this was built are on the same release, as %-%-source.tar.gz.\n", lib.name, lib.version);
@@ -146,7 +151,7 @@ stage_library :: (lib: *Library, platform: string, root: string, compiled: strin
     if file_exists("NOTICE") {
         copy_into("NOTICE", ifx file_exists(tprint("%/NOTICE", dest)) then tprint("%/NOTICE-jai-libs", dest) else tprint("%/NOTICE", dest));
     }
-    if lib.archive && !has_upstream_license(lib) die("% has no upstream license text: add it under vendor/licenses/", lib.name);
+    check_license_files(lib);
     if compiled {
         // A library with an archive has it under lib/<platform>; audio-plugin's compiled files go under examples/.
         if lib.archive copy_tree(compiled, tprint("%/lib/%", dest, platform));
@@ -219,8 +224,8 @@ write_meta :: (out: string, lib: *Library) {
         append(*b, "]");
         return builder_to_string(*b);
     }
-    text := tprint("{\n  \"name\": \"%\",\n  \"version\": \"%\",\n  \"license\": \"%\",\n  \"needs\": %,\n  \"windows_needs\": %,\n  \"compiled\": %,\n  \"kept_apart\": %\n}\n",
-        lib.name, lib.version, lib.license, list(lib.needs), list(lib.windows_needs), ifx file_exists(tprint("%/tools/fetch.jai", lib.folder)) then "true" else "false", ifx lib.gpl then "true" else "false");
+    text := tprint("{\n  \"name\": \"%\",\n  \"version\": \"%\",\n  \"license\": \"%\",\n  \"needs\": %,\n  \"windows_needs\": %,\n  \"example_needs\": %,\n  \"compiled\": %,\n  \"kept_apart\": %\n}\n",
+        lib.name, lib.version, lib.license, list(lib.needs), list(lib.windows_needs), list(lib.example_needs), ifx file_exists(tprint("%/tools/fetch.jai", lib.folder)) then "true" else "false", ifx lib.gpl then "true" else "false");
     if !write_entire_file(tprint("%/%-%.json", out, lib.name, lib.version), text) die("cannot write the metadata");
 }
 

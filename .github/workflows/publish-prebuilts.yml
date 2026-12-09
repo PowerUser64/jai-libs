@@ -155,7 +155,7 @@ jobs:
 
   publish:
     needs: [plan, build]
-    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
@@ -172,6 +172,7 @@ jobs:
       - name: Publish
         shell: bash
         run: |
+          [ "$HAS_ARCHIVE" = true ] || [ "$HAS_ARCHIVE" = false ] || { echo "::error::The plan didn't say whether $LIB has an archive."; exit 1; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           PLATFORMS="linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"
@@ -207,6 +208,20 @@ jobs:
             [ ! -f "assets/$LIB-$manifest_version-source.tar.gz" ] || [ "$manifest_version" = "$VERSION" ] || mv "assets/$LIB-$manifest_version-source.tar.gz" "assets/$LIB-$VERSION-source.tar.gz"
           fi
           ls -l assets
+          # Nothing else tests a library with nothing compiled at publishing: both formats, in empty folders, must hold the same
+          # files, and a small program must build and run against them with nothing else here.
+          if [ "$HAS_ARCHIVE" = false ] && [ -z "$(sed -n 's/^needs *= *\[\(.*\)\]/\1/p' "$folder/jai-libs.toml")" ]; then
+            stem=$(cd assets && ls *-any.tar.gz | sed 's/\.tar\.gz$//')
+            mkdir -p "$RUNNER_TEMP/from_tar" "$RUNNER_TEMP/from_zip" "$RUNNER_TEMP/run"
+            tar xzf "assets/$stem.tar.gz" -C "$RUNNER_TEMP/from_tar"
+            unzip -q "assets/$stem.zip" -d "$RUNNER_TEMP/from_zip"
+            diff -r "$RUNNER_TEMP/from_tar" "$RUNNER_TEMP/from_zip"
+            example=$(sed -n "s/.*case \"$LIB\"; return \"\(.*\)\";/\1/p" tests/packages/programs.jai)
+            if [ -f "tests/packages/$LIB.jai" ]; then program="$GITHUB_WORKSPACE/tests/packages/$LIB.jai"; else program="$RUNNER_TEMP/from_tar/$LIB/examples/$example.jai"; fi
+            [ -f "$program" ] || { echo "::error::No program for $LIB: add it to tests/packages/programs.jai."; exit 1; }
+            (cd "$RUNNER_TEMP/from_tar/$LIB" && jaic "$program" -import_dir "$RUNNER_TEMP/from_tar" -exe "$RUNNER_TEMP/run/check" && "$RUNNER_TEMP/run/check")
+            rm -rf "$RUNNER_TEMP/from_tar" "$RUNNER_TEMP/from_zip"
+          fi
           (cd assets && sha256sum * > "$GITHUB_WORKSPACE/SHA256SUMS")
           cp SHA256SUMS assets/
           tree=$(gh api "repos/$GITHUB_REPOSITORY/git/trees" -f 'tree[][path]=README.md' -f 'tree[][mode]=100644' -f 'tree[][type]=blob' \

@@ -3,3 +3,4 @@ run = ["hello", "dump_smf", "write_melody", "audio_plugin_events"]
 compile = []
 version = "0.1.0"
 license = "MIT"
+example_needs = ["audio-plugin"]

@@ -5,3 +5,4 @@ compile = []
 shared = ["linux-x64"]
 version = "1.0.22-1"
 license = "ISC"
+license_files = ["vendor/licenses/libsodium-LICENSE"]

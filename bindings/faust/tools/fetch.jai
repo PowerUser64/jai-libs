@@ -4,7 +4,7 @@
 // Pass `-- base=<url>` to -interp, or `base=<url>` to the program, to use a mirror.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "2.95.5-2";
+VERSION :: "2.95.5-3";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

@@ -5,3 +5,4 @@ compile = ["decode_raw", "probe", "transcode"]
 version = "9.1-1"
 license = "LGPL-2.1-or-later"
 source = ["https://ffmpeg.org/releases/ffmpeg-9.1.tar.gz#a7a5c7219a9232e2017f7584922b50e96c1d6d7b55737184f94e394a229d13c7"]
+license_files = ["vendor/COPYING.LGPLv2.1", "vendor/LICENSE.md"]

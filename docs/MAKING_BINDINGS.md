@@ -80,7 +80,7 @@ Run it with `jaic tools/build_libs.jai -interp`, then:
 - **Dependencies:** merge them all into the one archive (`ar -M` on Linux, `libtool -static` on macOS, `lib.exe` on Windows).
 - **Rebuild speed:** the `publish-prebuilts` workflow keeps a ccache per library and platform (Linux and macOS). `compile_c` uses it when `JAI_LIBS_CCACHE=1`, and CMake builds through `CMAKE_C_COMPILER_LAUNCHER`/`CMAKE_CXX_COMPILER_LAUNCHER`, so a script driving CMake should pass the environment through. Locally, the same variables work with your own ccache.
 - **Never commit compiled files.** Archives, `.so` files and objects go on a release of this repository, whatever their size, and the `no-binaries` workflow fails if one is added to git. Add `tools/fetch.jai`, which calls `fetch_prebuilt` and checks downloads against `tools/prebuilts.sha256`; copy [blake3's](../bindings/blake3/tools/fetch.jai). `build.jai` runs it when the archive is missing or a newer release is listed.
-- **Licenses:** put the upstream license text under `vendor/licenses/`. `publish-prebuilts` puts it in every asset, under `LICENSES/`, and refuses to publish without it.
+- **Licenses:** put every upstream license text the compiled code needs under `vendor/licenses/`, including those of whatever it bundles, and list each in `license_files` in `jai-libs.toml`. Packages hold that folder, and `tools/package.jai` refuses to make one if a listed file is missing, or a library with an archive lists none.
 
 Always test the script from a fresh clone. Leftover files hide bugs: a `get_absolute_path` call that returns an empty string for a folder that doesn't exist yet got past every local run this way.
 
@@ -213,7 +213,8 @@ Quick start first, with a program someone can paste. Then what you need, the API
    run = ["hello"]            # examples run with no arguments or downloads
    compile = ["transcode"]    # examples that only compile here
    windows_needs = []         # optional: libraries whose archives its programs also link on Windows
-   needs = []                 # optional: other libraries its module imports. `libs` provides them, and its package includes them
+   needs = []                 # optional: other libraries its module imports. `libs` provides them and the package index lists them; its package doesn't hold them
+   example_needs = []         # optional: libraries only its examples import
    shared = []                # optional: platforms whose release also holds a .so for `#run`, such as ["linux-x64"]
    ```
 
