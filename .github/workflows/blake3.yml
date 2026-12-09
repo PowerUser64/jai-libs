@@ -5,7 +5,7 @@ on:
     paths: ["bindings/blake3/**", "tools/**", ".github/workflows/blake3.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
     paths: ["bindings/blake3/**", "tools/**", ".github/workflows/blake3.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
-  workflow_dispatch:
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

@@ -1,35 +1,20 @@
 # libs/shell: pure Jai, so it tests directly rather than through _binding.yml, as dsp.yml does.
-# A push to ci/shell runs Linux only unless its commit message holds [all platforms].
+# _platforms.yml chooses its platforms. Commands in one step are joined with && because pwsh otherwise goes on after a
+# failure.
 name: shell
 on:
   push:
-    branches: [trunk, "ci/shell"]
+    branches: [trunk, "ci/shell", "ci/shell-platforms"]
     paths: ["libs/shell/**", ".github/workflows/shell.yml", ".github/actions/**"]
   pull_request:
     paths: ["libs/shell/**", ".github/workflows/shell.yml", ".github/actions/**"]
-  workflow_dispatch:
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   plan:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.choose.outputs.matrix }}
-    steps:
-      - id: choose
-        env:
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
-          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
-          fi
+    uses: ./.github/workflows/_platforms.yml
 
   test:
     needs: plan
@@ -48,20 +33,20 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Build and run the examples
         run: |
-          jaic examples/find_large_files.jai -import_dir .. -exe examples/find_large_files.exe
-          ./examples/find_large_files.exe --top 3 .
-          jaic examples/log_grep.jai -import_dir .. -exe examples/log_grep.exe
-          ./examples/log_grep.exe
-          jaic examples/backup_port.jai -import_dir .. -exe examples/backup_port.exe
-          ./examples/backup_port.exe
-          jaic examples/build_project.jai -import_dir .. -exe examples/build_project.exe
-          ./examples/build_project.exe
-          jaic tools/jai_script.jai -import_dir .. -exe examples/jai-script.exe
+          jaic examples/find_large_files.jai -import_dir .. -exe examples/find_large_files.exe &&
+          ./examples/find_large_files.exe --top 3 . &&
+          jaic examples/log_grep.jai -import_dir .. -exe examples/log_grep.exe &&
+          ./examples/log_grep.exe &&
+          jaic examples/backup_port.jai -import_dir .. -exe examples/backup_port.exe &&
+          ./examples/backup_port.exe &&
+          jaic examples/build_project.jai -import_dir .. -exe examples/build_project.exe &&
+          ./examples/build_project.exe &&
+          jaic tools/jai_script.jai -import_dir .. -exe examples/jai-script.exe &&
           ./examples/jai-script.exe examples/find_large_files.jai --top 2 .
       - name: Run the examples in the interpreter
         run: |
-          jaic examples/log_grep.jai -interp
-          jaic examples/backup_port.jai -interp
+          jaic examples/log_grep.jai -interp &&
+          jaic examples/backup_port.jai -interp &&
           jaic examples/build_project.jai -interp
       - name: Run a shebang script
         if: runner.os != 'Windows'

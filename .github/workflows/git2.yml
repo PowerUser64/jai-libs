@@ -5,7 +5,7 @@ on:
     paths: ["bindings/git2/**", "tools/**", ".github/workflows/git2.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
     paths: ["bindings/git2/**", "tools/**", ".github/workflows/git2.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
-  workflow_dispatch:
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -19,22 +19,7 @@ jobs:
   # commit IDs, and checks that servers with a self-signed and an expired certificate are refused. It runs when the
   # binding job runs every platform, by the same rule as _binding.yml's plan job.
   https-plan:
-    runs-on: ubuntu-latest
-    outputs:
-      all: ${{ steps.choose.outputs.all }}
-    steps:
-      - id: choose
-        env:
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "all=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "all=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping the HTTPS check: a branch push runs Linux only. Put [all platforms] in the commit message."
-          fi
+    uses: ./.github/workflows/_platforms.yml
 
   https:
     needs: [https-plan, binding]
@@ -42,12 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-22.04,     plat: linux-x64,   shell: bash}
-          - {os: ubuntu-22.04-arm, plat: linux-arm64, shell: bash}
-          - {os: macos-15,         plat: macos-arm64, shell: bash}
-          - {os: macos-15-intel,   plat: macos-x64,   shell: bash}
-          - {os: windows-2025,     plat: windows-x64, shell: pwsh}
+        include: ${{ fromJSON(needs.https-plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:

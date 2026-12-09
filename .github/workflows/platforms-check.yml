@@ -1,0 +1,46 @@
+# Tries every case of _platforms.yml using only Linux runners, and checks that no workflow chooses its own platforms.
+name: platforms-check
+on:
+  push:
+    branches: [trunk, "ci/macos-trunk"]
+    paths: [".github/workflows/**"]
+  workflow_dispatch:
+jobs:
+  case:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {case: "trunk push", event: "push", ref: "trunk", message: "Merge ci/x", full: "unset", expect: "linux-x64 linux-arm64 windows-x64"}
+          - {case: "trunk push with the switch off", event: "push", ref: "trunk", message: "Merge ci/x", full: "true", expect: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
+          - {case: "trunk push with [all platforms]", event: "push", ref: "trunk", message: "Merge ci/x [all platforms]", full: "unset", expect: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
+          - {case: "trunk dispatch", event: "workflow_dispatch", ref: "trunk", platforms: "all", message: "none", full: "unset", expect: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
+          - {case: "dispatch with no input", event: "workflow_dispatch", ref: "ci/x", message: "none", full: "unset", expect: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
+          - {case: "branch dispatch no-macos", event: "workflow_dispatch", ref: "ci/x", platforms: "no-macos", message: "none", full: "unset", expect: "linux-x64 linux-arm64 windows-x64"}
+          - {case: "branch dispatch linux", event: "workflow_dispatch", ref: "ci/x", platforms: "linux", message: "none", full: "unset", expect: "linux-x64 linux-arm64"}
+          - {case: "branch push", event: "push", ref: "ci/x", message: "A change", full: "unset", expect: "linux-x64 linux-arm64"}
+          - {case: "branch push with the switch off", event: "push", ref: "ci/x", message: "A change", full: "true", expect: "linux-x64 linux-arm64"}
+          - {case: "branch push with [all platforms]", event: "push", ref: "ci/x", message: "A change [all platforms]", full: "unset", expect: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
+          - {case: "pull request", event: "pull_request", ref: "1/merge", message: "none", full: "unset", expect: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
+    uses: ./.github/workflows/_platforms.yml
+    with:
+      test_event: ${{ matrix.event }}
+      test_ref: ${{ matrix.ref }}
+      test_message: ${{ matrix.message }}
+      test_platforms: ${{ matrix.platforms }}
+      test_full: ${{ matrix.full }}
+      test_expect: ${{ matrix.expect }}
+
+  every-workflow-uses-it:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {sparse-checkout: .github/workflows, filter: "blob:none"}
+      - name: Only the workflows that always run all five may name a macOS runner
+        run: |
+          cd .github/workflows
+          if grep -l 'macos-15' *.yml | grep -vxE '_platforms.yml|platforms-check.yml|integration.yml|consumer.yml|publish-prebuilts.yml|packages.yml'; then
+            echo "::error::Those workflows list their own platforms. Use _platforms.yml: see docs/MAKING_BINDINGS.md."
+            exit 1
+          fi

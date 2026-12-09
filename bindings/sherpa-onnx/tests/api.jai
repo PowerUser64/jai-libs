@@ -6,31 +6,8 @@
 #import "Extensions/Testing";
 #import "sherpa-onnx";
 
-// None of these may clash with what a plain import brings in: each of them used to, or nearly. A program can't declare a
-// name that an import exports, so this failing to compile is the failure.
-C :: "my own C";
-
-Resampler :: struct {
-    mine: int;
-}
-
-Wave :: struct {
-    mine: int;
-}
-
-Audio :: struct {
-    mine: int;
-}
-
-version :: () -> string {
-    return "my own version";
-}
-
-generic_names_stay_free :: (t: *Test) {
-    expect_equal(C, "my own C");
-    expect_equal(version(), "my own version");
-    expect_equal(Resampler.{ 1 }.mine + Wave.{ 2 }.mine + Audio.{ 3 }.mine, 6);
-} @test
+// A plain import costs a program none of these names. Declaring them here would prove nothing: the program's own wins.
+#assert !#exists(C) && !#exists(Resampler) && !#exists(Wave) && !#exists(Audio) && !#exists(version);
 
 // The raw API is one import away, and it's the module the wrapper uses: handles pass straight to it.
 Raw :: #import "sherpa-onnx/c";
