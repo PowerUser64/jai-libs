@@ -212,7 +212,7 @@ signal_delay :: (reference: [] $T, delayed: [] $U, max_lag: s64) -> Testkit_Dela
     scale := sqrt(energy_a * energy_b);
 
     best: Testkit_Delay;
-    best_sum := -FLOAT64_INFINITY;
+    best_sum: float64 = -FLOAT64_INFINITY;
     for lag: -max_lag..max_lag {
         sum := correlation_at(reference, delayed, lag);
         if sum > best_sum {

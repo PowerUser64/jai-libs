@@ -193,12 +193,12 @@ expect_all_close :: (got: [] $T, want: [] T, tolerance: Testkit_Tolerance, messa
 
 // [expect_all_close], then returns from the calling procedure on a failure.
 require_all_close :: (got: [] $T, want: [] T, tolerance: Testkit_Tolerance, message := "", loc := #caller_location) #expand {
-    if !expect_all_close(got, want, tolerance, message, loc) `return;
+    if !expect_all_close(got, want, tolerance, message, loc) return,invoker;
 }
 
 // [expect_close], then returns from the calling procedure on a failure.
 require_close :: (got: float64, want: float64, tolerance: Testkit_Tolerance, message := "", loc := #caller_location) #expand {
-    if !expect_close(got, want, tolerance, message, loc) `return;
+    if !expect_close(got, want, tolerance, message, loc) return,invoker;
 }
 
 #scope_module

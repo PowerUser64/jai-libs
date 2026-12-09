@@ -44,7 +44,7 @@ operator >= :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, ">=
 
 operator & :: (a: Orm_Expr($T), b: Orm_Expr(T)) -> Orm_Expr(T) { return combine(a, "AND", b); }
 operator | :: (a: Orm_Expr($T), b: Orm_Expr(T)) -> Orm_Expr(T) { return combine(a, "OR", b); }
-operator ! :: (a: Orm_Expr($T)) -> Orm_Expr(T) {
+not_of :: (a: Orm_Expr($T)) -> Orm_Expr(T) {
     out := a;
     out.sql = tprint("(NOT %)", a.sql);
     return out;
