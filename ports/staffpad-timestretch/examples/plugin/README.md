@@ -23,7 +23,7 @@ cd examples/plugin && jacket test                        # on Linux, under xvfb-
 jaic tools/validate.jai -interp                          # clap-validator, pluginval, Steinberg's validator (see below)
 ```
 
-The VST 2 file is `PitchShift.so` on Linux, `PitchShift.dll` on Windows and `PitchShift.vst` on macOS. You need Jacket 0.44.0 and the platform's linker, as for any plugin from `libs/audio-plugin`; the plugin needs nothing at run time beyond what that README lists.
+The VST 2 file is `PitchShift.so` on Linux, `PitchShift.dll` on Windows and `PitchShift.vst` on macOS. You need Jacket 0.45.0 and the platform's linker, as for any plugin from `libs/audio-plugin`; the plugin needs nothing at run time beyond what that README lists.
 
 ## Latency
 

@@ -35,7 +35,7 @@ open_shared_library :: (path: string) -> Shared_Library, error: string {
 // The address of the exported symbol `name`, or null if the library has none.
 find_symbol :: (library: Shared_Library, name: string) -> *void {
     if !library.handle return null;
-    #if OS == .WINDOWS return Win.GetProcAddress(cast(Win.HMODULE) library.handle, temp_c_string(name));
+    #if OS == .WINDOWS return cast(*void) Win.GetProcAddress(cast(Win.HMODULE) library.handle, temp_c_string(name));
     else return Posix.dlsym(library.handle, temp_c_string(name));
 } @UseResult
 

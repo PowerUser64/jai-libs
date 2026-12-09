@@ -1,19 +1,71 @@
 # What every job needs after checkout: Jacket, a linker on PATH, and optionally the tools for building FFmpeg.
 name: Set up Jacket and a build environment
 inputs:
+  jacket-version:
+    description: The version to install. Its checksums must be committed here as jacket-<version>.sha256.
+    default: 0.45.0
+  jacket-tag:
+    description: The tag of the release holding that version in this repository
+    default: jacket-0.45.0-1
   ffmpeg-tools:
     description: Install what bindings/ffmpeg/tools/build_libs.jai needs
     default: 'false'
 runs:
   using: composite
   steps:
-    - id: jacket
-      uses: matteopolak/setup-jacket@v1
+    - name: Work out which Jacket to get
+      id: resolve
+      shell: bash
+      env:
+        VERSION: ${{ inputs.jacket-version }}
+      run: |
+        case "$RUNNER_OS/$RUNNER_ARCH" in
+          Linux/X64) platform=linux-x64 ;;
+          Linux/ARM64) platform=linux-arm64 ;;
+          macOS/ARM64) platform=macos-arm64 ;;
+          macOS/X64) platform=macos-x64 ;;
+          Windows/X64) platform=windows-x64 ;;
+          *) echo "::error::no Jacket mirrored for $RUNNER_OS/$RUNNER_ARCH" >&2; exit 1 ;;
+        esac
+        ext=tar.gz
+        [ "$RUNNER_OS" != Windows ] || ext=zip
+        {
+          echo "platform=$platform"
+          echo "root=jacket-$platform"
+          echo "archive=jacket-$platform.$ext"
+          echo "dir=${RUNNER_TOOL_CACHE:-$RUNNER_TEMP}/jacket/$VERSION/$platform"
+        } >> "$GITHUB_OUTPUT"
+    # The cache key doesn't tell ARM runners apart, so a copy patched below would reach newer ones too, and the
+    # consumer check would no longer be running Jacket as released.
+    - if: runner.os != 'Linux' || runner.arch != 'ARM64'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
-        version: 0.44.0
-        # The cache key doesn't tell ARM runners apart, so a copy patched below would reach newer ones too, and the
-        # consumer check would no longer be running Jacket as released.
-        cache: ${{ runner.os != 'Linux' || runner.arch != 'ARM64' }}
+        path: ${{ steps.resolve.outputs.dir }}
+        key: ${{ inputs.jacket-tag }}-${{ steps.resolve.outputs.platform }}
+    - name: Get Jacket from this repository's mirror of its release
+      shell: bash
+      env:
+        VERSION: ${{ inputs.jacket-version }}
+        TAG: ${{ inputs.jacket-tag }}
+        ARCHIVE: ${{ steps.resolve.outputs.archive }}
+        ROOT: ${{ steps.resolve.outputs.root }}
+        DIR: ${{ steps.resolve.outputs.dir }}
+        SUMS: ${{ github.action_path }}/jacket-${{ inputs.jacket-version }}.sha256
+      run: bash "$GITHUB_ACTION_PATH/install_jacket.sh"
+    - name: Put Jacket on PATH
+      id: jacket
+      shell: bash
+      env:
+        DIR: ${{ steps.resolve.outputs.dir }}
+        ROOT: ${{ steps.resolve.outputs.root }}
+      run: |
+        path="$DIR/$ROOT"
+        stdlib="$path/stdlib"
+        if [ "$RUNNER_OS" = Windows ]; then path="$(cygpath -w "$path")"; stdlib="$(cygpath -w "$stdlib")"; fi
+        echo "$path" >> "$GITHUB_PATH"
+        echo "JAIC_STDLIB=$stdlib" >> "$GITHUB_ENV"
+        echo "path=$path" >> "$GITHUB_OUTPUT"
+        echo "Jacket on PATH: $path"
     # ubuntu-22.04-arm is the oldest Linux ARM runner, and it sets the glibc floor of published archives.
     - name: Allow Jacket to start on an older glibc
       if: runner.os == 'Linux' && runner.arch == 'ARM64'

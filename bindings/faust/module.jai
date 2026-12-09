@@ -784,9 +784,9 @@ faust_translate :: (source: string, language: string, options: [] string = .[], 
 // defer close(*factory);
 // assert(error == "", error);
 // ```
-faust_lib_context :: () #expand {
+faust_lib_context :: (caller := #scope_caller) #expand {
     entered := begin_lib_context();
-    `defer if entered end_lib_context();
+    defer,scope(caller) if entered end_lib_context();
 }
 
 // A factory whose outputs are `signals`. Call inside a [faust_lib_context] scope; outside one, this returns an error.

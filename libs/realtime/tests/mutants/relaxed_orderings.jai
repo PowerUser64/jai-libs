@@ -11,11 +11,11 @@ main :: () {
     for get_command_line_arguments() if it == "--require-catch" require_catch = true;
     rounds := 5;
     total: s64;
-    report :: (name: string, result: Stress_Result) #expand {
+    report :: (name: string, result: Stress_Result, caller := #scope_caller) #expand {
         print("relaxed %: % violations in % checked (% s)", name, result.errors, result.items, formatFloat(result.seconds, trailing_width = 2));
         if result.errors print(", the first: %", result.first_error);
         print("\n");
-        `total += result.errors;
+        caller.total += result.errors;
     }
     for 1..rounds {
         report("ring push/pop", ring_stress(10_000_000, capacity = 64, max_chunk = 1));

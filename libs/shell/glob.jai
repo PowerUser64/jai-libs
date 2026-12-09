@@ -119,9 +119,9 @@ shell_cwd :: () -> string {
 //     return error;     // back in the old folder here
 // }
 // ```
-push_dir :: (path: string) -> error: string #expand {
+push_dir :: (path: string, caller := #scope_caller) -> error: string #expand {
     __old_dir := copy_string(os_cwd());
-    `defer { os_chdir(__old_dir); free(__old_dir); }
+    defer,scope(caller) { os_chdir(__old_dir); free(__old_dir); }
     return os_chdir(expand_tilde(path));
 }
 
@@ -147,10 +147,10 @@ unset_env :: (name: string) -> bool { return os_unset_env(name); }
 shell_env :: () -> [..] string { return os_env_list(); }
 
 // Sets a variable until the end of the calling scope, when its old value (or its absence) comes back.
-push_env :: (name: string, value: string) #expand {
+push_env :: (name: string, value: string, caller := #scope_caller) #expand {
     __old_value, __was_set := os_get_env(name);
     __old_copy := copy_string(__old_value);
-    `defer {
+    defer,scope(caller) {
         if __was_set os_set_env(name, __old_copy); else os_unset_env(name);
         free(__old_copy);
     }
