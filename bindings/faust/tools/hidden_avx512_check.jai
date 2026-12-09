@@ -14,7 +14,7 @@ on_illegal_instruction :: (signal: s32, info: *siginfo_t, ucontext: *void) #c_ca
     new_context: #Context;
     push_context new_context {
         print("SIGILL at page offset 0x%\n", formatInt(cast(u64) info.si_addr & 0xfff, base = 16));
-        exit(132);
+        _exit(132);
     }
 }
 
