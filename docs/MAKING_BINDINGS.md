@@ -243,6 +243,23 @@ To run arm64 for real on x64 Linux, cross-build the archive with `zig cc -target
 
 A compile-check proves little about linking or ABI. A platform only counts as working once CI has run it there.
 
+### CI platforms
+
+[_platforms.yml](../.github/workflows/_platforms.yml) is the one place that chooses platforms: a branch push runs Linux, `[all platforms]` in the commit message and `workflow_dispatch` run all five.
+
+**Temporary, while a queue of branches merges:** a push to `trunk` skips macOS, so green there means Linux and Windows only, and each run carries a "macOS deliberately skipped" notice. `integration` and `consumer` still run macOS. `publish-prebuilts` and `packages` aren't affected.
+
+- **Turning it off:** `gh variable set TRUNK_MACOS_FULL -R PowerUser64/jai-libs --body true`. No commit is needed, and with no variable the skip applies.
+- **The full run on trunk.** Don't merge while it runs, because a push cancels the matching dispatched run:
+  ```sh
+  grep -l '^  workflow_dispatch' .github/workflows/*.yml | xargs -n1 basename \
+    | grep -vxE 'publish-prebuilts.yml|mirror-jacket.yml|packages.yml|platforms-check.yml' \
+    | xargs -n1 gh workflow run -R PowerUser64/jai-libs --ref trunk
+  ```
+- **Dispatching without Macs:** `gh workflow run mylib.yml --ref ci/me -f platforms=no-macos` (or `linux`). `integration` and `consumer` don't take this input.
+
+A new workflow follows this by default through `_binding.yml`. One with its own matrix uses `plan: {uses: ./.github/workflows/_platforms.yml}` and `include: ${{ fromJSON(needs.plan.outputs.matrix) }}`, and never names a macOS runner: `platforms-check.yml` fails if it does. Declare the input with `workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}`.
+
 ## Conventions
 
 The test for every decision: would someone who didn't know this wraps C guess it? Compare against `stdlib/Extensions`, not against `xxHash` or `stb_image`.
