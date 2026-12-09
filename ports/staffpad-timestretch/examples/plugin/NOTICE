@@ -14,6 +14,11 @@ build.jai copies this file, ../../LICENSE and ../../NOTICE into PitchShift-licen
   libobjc, linked dynamically as system libraries; nothing of them is in the plugin. On Linux the editor loads libX11
   at run time, also a system library.
 - The editor's 8x8 font is from font8x8 (font8x8_basic.h), which is in the public domain.
+- Jacket's standard library, parts of which compile into the plugin: AGPL-3.0-or-later with a runtime library exception,
+  or MIT, or Apache-2.0, at your option, as Jacket's stdlib/LICENSE.md says.
+
+Also in the plugin, and not part of the list above: the editor's text is drawn with Noto Sans (libs/font/data), a font
+under the SIL Open Font License 1.1. build_plugin copies its text beside the plugin as NotoSans-OFL.txt.
 
 
 jai-libs (libs/audio-plugin and the bindings)

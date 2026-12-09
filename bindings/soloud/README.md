@@ -165,4 +165,4 @@ The `soloud` GitHub workflow runs `tools/build_libs.jai` on all five platforms, 
 
 ## License
 
-SoLoud is under the zlib/libpng license. The libraries it bundles are all liberal: dr_wav, dr_mp3, dr_flac, stb_vorbis and miniaudio are public domain or MIT-0 at your option, the speech synthesizer and AY player are public domain, and tedplay is under the Unlicense. See upstream's [legal page](http://soloud-audio.com/legal.html).
+SoLoud is under the zlib/libpng license. The libraries it bundles are all liberal: dr_wav, dr_mp3, dr_flac, stb_vorbis and miniaudio are public domain or MIT-0 at your option, the speech synthesizer and AY player are public domain, tedplay is under the Unlicense, and vizsn is under the WTFPL, as its source says. See upstream's [legal page](http://soloud-audio.com/legal.html).
