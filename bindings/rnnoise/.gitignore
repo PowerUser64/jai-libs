@@ -1,2 +1,2 @@
-# Prebuilt archives are published to GitHub Releases, never committed.
-lib/
+# Prebuilt archives are published to GitHub Releases, never committed: tools/fetch.jai or tools/build_libs.jai provides them.
+/lib/

@@ -4,7 +4,13 @@ Bindings for [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) 0.2, Xiph's noise s
 
 ## Quick start
 
-From the repository's root, get the archive for your platform into `lib/` (a published one, or built from source if there's none): `jaic build.jai -interp -- libs rnnoise`.
+Get the archive for your platform into `lib/`. It's published on this repository's GitHub Releases and checked against `tools/prebuilts.sha256`; nothing compiled is committed. From this folder:
+
+```sh
+jaic tools/fetch.jai -exe tools/fetch.bin && tools/fetch.bin
+```
+
+Or from the repository's root, `jaic build.jai -interp -- libs rnnoise`, which builds it from source if there's no published archive.
 
 ```jai
 #import "Basic";
@@ -93,11 +99,12 @@ Things worth knowing:
 
 ## Platforms
 
-See the report of the latest CI run in the commit history; the archive for each platform is built by `publish-prebuilts`. Locally, on linux-x64 (AVX2), all tests passed on Jacket 0.44.0 and on the source checkout, and on linux-arm64 under qemu with an archive cross-built by `zig cc`. The combined program in `tests/integration` links and runs with this binding added, on linux-x64.
+See the report of the latest CI run in the commit history; the archive for each platform is built and tested by `publish-prebuilts`, which uploads it to the release `rnnoise-0.2`. Locally, on linux-x64 (AVX2), all tests passed on Jacket 0.44.0 and on the source checkout, and on linux-arm64 under qemu with an archive cross-built by `zig cc`. The combined program in `tests/integration` links and runs with this binding added, on linux-x64.
 
 ## Maintainers
 
 ```sh
+jaic tools/fetch.jai -interp                 # the published archive for this machine, into lib/<platform>/
 jaic tools/build_libs.jai -interp            # the archive for this machine, into lib/<platform>/
 jaic tools/generate.jai -interp              # c/module.jai from vendor/include/
 jaic tools/oracle.jai -interp                # golden data from upstream's rnnoise_demo (Linux, needs sh and make)
