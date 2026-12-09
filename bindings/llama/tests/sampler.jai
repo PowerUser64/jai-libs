@@ -6,9 +6,10 @@
 // on one machine, from one seed: its MSVC AVX2 build ends a 64-token continuation in 1623 322, its MSVC AVX-512 build in 508
 // 788, and its clang-cl AVX2 build in 508 18864. Across 40 seeds, its x64 variants never agreed over all 64 tokens.
 //
-// The expected tokens are the same from upstream built with libstdc++ and with LLVM's libc++, so there's one list. The
-// random pick goes through std::uniform_real_distribution and expf, which a standard library or C library could change: if
-// one ever differs here, it needs a list of its own, chosen by the library the archive is built with.
+// One list serves every standard library tried: upstream built with libstdc++ and with LLVM's libc++ picks the same, and this
+// test passes through the Windows archive, built with MSVC's. The random pick goes through std::uniform_real_distribution and
+// expf, which a standard library or C library could change: if one ever differs here, it needs a list of its own, chosen by
+// the library the archive is built with.
 #import "Basic";
 #import "Extensions/Testing";
 #import "ggml";

@@ -9,36 +9,16 @@ name: ggml
 on:
   push:
     branches: [trunk, "ci/ggml"]
-    paths: ["bindings/ggml/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/actions/**"]
+    paths: ["bindings/ggml/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/ggml/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/actions/**"]
-  workflow_dispatch:
+    paths: ["bindings/ggml/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # As in _binding.yml: a branch push runs Linux only, unless its commit message holds [all platforms].
-  plan:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.choose.outputs.matrix }}
-    steps:
-      - id: choose
-        env:
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
-          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
-          elif printf '%s' "$MESSAGE" | grep -qF '[windows]'; then
-            echo "matrix=[$linux,{\"os\":\"windows-2025\",\"plat\":\"windows-x64\",\"shell\":\"pwsh\"}]" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
-          fi
+  plan: {uses: ./.github/workflows/_platforms.yml}
 
   test:
     needs: plan
