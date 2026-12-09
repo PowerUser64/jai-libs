@@ -1,0 +1,1 @@
+Anchor for release sodium-1.0.22-1 of jai-libs. It holds no source: the release's assets are the point.
