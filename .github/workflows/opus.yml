@@ -14,11 +14,11 @@ jobs:
     uses: ./.github/workflows/_binding.yml
     with: {lib: opus}
 
-  # The RFC 6716/8251 test vectors are a 75 MB download, so the tests above skip them. This job fetches them and runs
-  # that test, on the same platforms, with the archive the binding job built or found.
   plan:
     uses: ./.github/workflows/_platforms.yml
 
+  # The RFC 6716/8251 test vectors are a 75 MB download, so the tests above skip them. This job fetches them and runs
+  # that test, on the same platforms, with the archive the binding job built or found.
   vectors:
     needs: [plan, binding]
     strategy:

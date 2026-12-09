@@ -124,7 +124,7 @@ opus's `*_ctl` functions are variadic, which Jai can't call portably (arm64 macO
 
 ### Using it at compile time
 
-With `lib/linux-x64/libopus.so` in place, compile-time code can call everything here: `#run` can encode a sound into a constant, and the final program still links the static archive. Without that file, `#run` gives a clear error, and can't silently load a system `libopus`. It is not committed: `tools/make_shared.jai` makes it for the host, from the archive. Only linux-x64 has been run. Nothing here calls back from C, so the known problem with callbacks into `#run` doesn't arise.
+The linux-x64 archive comes with `lib/linux-x64/libopus.so`. With it in place, compile-time code can call everything here: `#run` can encode a sound into a constant, and the final program still links the static archive. Without that file, `#run` gives a clear error, and can't silently load a system `libopus`. `tools/make_shared.jai` makes it for the host, from the archive; publishing does this too. Only linux-x64 has been run. Nothing here calls back from C, so the known problem with callbacks into `#run` doesn't arise.
 
 ## Why opusfile for reading, and Jai for writing
 
@@ -136,9 +136,8 @@ A *writer* has none of that: an OpusHead packet, an OpusTags packet, then audio 
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, on Jacket 0.44.0 and the current checkout, plus the RFC 8251 test vectors |
-| linux-arm64 | Ran under qemu with a cross-built archive (Zig, glibc 2.28): the three examples. The tests under qemu are unconfirmed locally; CI runs them on a real arm64 runner |
-| macos-arm64, macos-x64, windows-x64 | Run by CI only, with archives CI built: see the workflow |
+| linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64 | Tests and examples run by CI on Jacket 0.45.0, against archives built there. The `opus` workflow also decodes the RFC 8251 test vectors on each |
+| linux-x64 | Also ran locally on Jacket 0.45.0 with the test vectors, and `#run` from the published `.so` |
 
 The archives are published by the `publish-prebuilts` workflow (mode `release`) to this repository's release `opus-1.6.1`, about 0.6 to 1 MB each.
 
