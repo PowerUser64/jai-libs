@@ -68,7 +68,9 @@ main :: () {
     check(ts_error.kind == .NONE, "tree-sitter: a parser for C");
     Tree_Sitter.close(*ts_parser);
     check(size_of(Vst2.Vst2_Effect) > 0, "vst2: types");
-    check(Vst3.make_tuid(1, 2, 3, 4)[3] != 0, "vst3: make_tuid");
+    // A TUID's first word is stored little-endian on Windows, where it's COM's GUID, and big-endian elsewhere.
+    tuid := Vst3.make_tuid(0x01020304, 0, 0, 0);
+    check(tuid[0] == (ifx OS == .WINDOWS then 4 else 1), "vst3: make_tuid");
     check(Zstd.zstd_version().count > 0, "zstd: version");
     info: Plugin.Plugin_Info;
     check(info.id.count == 0, "audio-plugin: types");
