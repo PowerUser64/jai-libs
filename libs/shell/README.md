@@ -32,12 +32,16 @@ main :: () {
 
 ## Status
 
-| Platform | Status |
-|---|---|
-| linux-x64 | tests and examples verified, natively and under `-interp`, locally and in CI |
-| linux-arm64 | in CI's Linux matrix (see the report for the run) |
-| macos-arm64, macos-x64 | compile-checked only (`-check -target ...`); not run |
-| windows-x64 | compile-checked only (`-check -os windows`); **not run**. The Windows process layer (CreateProcessW, command-line quoting, `.bat` handling, PATHEXT) has never executed |
+The examples and tests (native and `-interp`) run in CI on all five platforms, on Jacket 0.45.0 (`.github/workflows/shell.yml`).
+Last checked in [run 48218357136](https://github.com/PowerUser64/jai-libs/actions/runs/48218357136):
+
+| Platform | Tests run (each mode) | Skipped |
+|---|---|---|
+| linux-x64, linux-arm64, macos-arm64, macos-x64 | 62 | 2, Windows-only |
+| windows-x64 | 54 | 10, using Unix tools (`tests/posix.jai`, `against_coreutils`); `tests/processes.jai` covers the same behaviours there |
+
+The process layer runs against a real child process on all of them, including `CreateProcessW`, command-line quoting,
+`.cmd` files and PATHEXT on Windows. See [Differences between platforms](#differences-between-platforms).
 
 ## Getting it
 
@@ -83,8 +87,8 @@ path helpers (`realpath`, `which`, `expand_tilde`, `shell_cwd`, `env`) are in te
 
 - `cmd("prog", "arg", ...)` and `add_args(*c, ..list)`. Fields: `dir`, `env` (`set_env(*c, k, v)`, `unset_env(*c, k)`),
   `clear_env`, `stdin`, `stdout`, `stderr`, `check` (default true), `ok_exit_codes`, `timeout_ms`.
-- `system_shell("ls *.txt | wc -l")` is the opt-in way to use shell syntax (`/bin/sh -c`, or `cmd.exe /d /s /c`).
-  Never build it from untrusted text.
+- `system_shell("ls *.txt | wc -l")` is the opt-in way to use shell syntax (`/bin/sh -c`, or `cmd.exe /d /s /c`, which
+  gets the text untouched). Never build it from untrusted text.
 - Running: `run(c) -> Shell_Result, error`, `output(c) -> string, error` (trailing newlines trimmed, like `$(...)`),
   `lines(c)`, `capture(c)` (exact bytes and the result), and `succeeds(c) -> bool` for `if`.
 - Jobs: `start(c, capture_output = false) -> Shell_Job, error`, then `wait(*job)`, `is_running`, `kill(*job, force)`,
@@ -118,9 +122,9 @@ in well under a second, in constant memory, except `sort` and `tail`, which must
   `sort(numeric, reverse, unique)`, `uniq(count)`, `wc()`, `cut(fields, delimiter)`, `tr(from, to)`, `tr_delete`,
   and `sed(pattern, replacement, regex, all)`.
 - **pipefail:** every stage's status counts, and the last failing stage gives the pipeline's `exit_code`, as with
-  bash's `set -o pipefail`. One exception: a stage before the last that dies of SIGPIPE because a later stage
-  stopped reading (`yes | head -1`) counts as success, where bash would report 141. On Windows there's no SIGPIPE,
-  and a writer that notices the closed pipe exits with its own code, which counts as a failure.
+  bash's `set -o pipefail`. One exception on Linux and macOS: a stage before the last that dies of SIGPIPE because a
+  later stage stopped reading (`yes | head -1`) counts as success, where bash would report 141. Windows has no SIGPIPE,
+  see below.
 
 ### Files, text, environment
 
@@ -158,25 +162,28 @@ Each one runs with no arguments and cleans up after itself.
 
 ## Tests
 
-`jacket test` and `jacket test --interp`: 47 tests and doc tests. They cover:
+`jacket test` and `jacket test --interp`. They cover:
 
-- Exit codes, `check`, `ok_exit_codes`, missing programs, and stderr in error messages.
-- Output trimming, redirection to a file, appending and truncating.
-- Per-command environment and `clear_env`, scoped `cd` and environment restored after an early error return.
-- Jobs and kill.
-- 50 MB through Jai stages with no process, and 50 MiB through five stages (exact line and byte counts).
-- 10 MB captures, pipefail and SIGPIPE, stdin from text and files, `2>&1` and `1>&2`, timeouts, and arguments with
-  `$HOME`, `*` and `; rm -rf /` arriving untouched.
-- Globbing over a generated tree (including a Unicode name with spaces), `find`, `grep -r`, and the file built-ins.
-- Symbolic links: `rm -r` on a link removes only the link.
-- **The rm guards**, against the home folder (also as `~/.` and `~/../name`), the current folder, its parents through
+- **Every platform, against a real process** (`tests/processes.jai`). `tests/helper/child.jai` is built with `jaic`
+  (so `jaic` must be on PATH) and run as the child: exit codes, arguments with quotes, backslashes, shell syntax, line
+  breaks and non-ASCII text arriving byte for byte, 50 MiB through four processes and a Jai stage, 10 MB captures,
+  stdin from text, files and NUL, `>`, `>>`, `2>&1`, `1>&2`, per-command, inherited and cleared environments, the working
+  directory, PATH lookup, pipefail, a reader that stops early, timeouts, kills, concurrent jobs, and pipe ends not
+  leaking into other children.
+- **Windows only:** `sort`, `findstr` and `cmd` from the system, `.cmd` files (arguments, exit code, PATHEXT lookup, and the
+  refusal of `%`, `"` and line breaks).
+- **Linux and macOS only** (`tests/posix.jai`, `against_coreutils`), because they use tools Windows doesn't have: the
+  same behaviours through `yes`, `head`, `sort`, `wc` and `sh`, and `sort`, `sort -r/-u/-n/-nu`, `cut`, `uniq`, `tr` and
+  `wc` compared with the installed tools on 3000 generated lines (skipped when a tool is missing).
+- **Everywhere, with no process:** 50 MB through Jai stages, globbing over a generated tree (including a Unicode name with
+  spaces), `find`, `grep -r`, the file built-ins, the text built-ins against known values and as stages, and
+  **the rm guards**, against the home folder (also as `~/.` and `~/../name`), the current folder, its parents through
   relative paths, `/` and `.`/`..`.
-- The text built-ins against known values, and the same commands as stages.
+- Symbolic links: `rm -r` on a link removes only the link. This is skipped only on Windows, and only when the account lacks
+  the privilege to make links.
 
-On Linux and macOS, `sort`, `sort -r/-u/-n/-nu`, `cut`, `uniq`, `tr` and `wc` are compared with the installed tools on
-3000 generated lines, and skipped when a tool is missing. Destructive tests only touch the test's own temporary
-folder. Two mutations were checked to fail the suite: dropping the "above the current folder" guard fails
-`rm_guards`, and a glob that accepts any character fails `globbing`.
+Destructive tests only touch the test's own temporary folder. Mutations checked to fail the suite: dropping the "above
+the current folder" guard fails `rm_guards`, and a glob that accepts any character fails `globbing`.
 
 ## Design
 
@@ -218,13 +225,32 @@ What Jacket's stdlib provides, and why this library starts its own processes:
   links), `String`, `Thread`, `Extensions/Regex` (linear time, no backtracking) for `grep` and `sed`, and
   `Extensions/Args`. `Extensions/Environment` only reads, so setting variables is done here.
 
-Children start with no blocked signals and SIGPIPE at its default. Pump threads block SIGPIPE, so a closed reader is
-an EPIPE rather than this program dying.
+Children start with no blocked signals and SIGPIPE at its default. For this program's own writes to a pipe, a closed
+reader is an EPIPE rather than this program dying: pump threads block SIGPIPE on Linux, where it goes to the writing
+thread, and set `F_SETNOSIGPIPE` on those pipes on macOS, where it goes to the whole process.
 
 On Windows, arguments are quoted with the rules the Microsoft C runtime uses to split them again. A `.bat` or `.cmd`
 runs through `cmd.exe`, which re-parses the line, so arguments holding `%`, `"` or a line break are refused rather than
-"escaped" (the BatBadBut class of bugs). Programs are found on PATH with PATHEXT, never in the current folder. All of
-this is written but unverified on Windows (see Status).
+"escaped" (the BatBadBut class of bugs). Programs are found on PATH with PATHEXT, never in the current folder.
+
+## Differences between platforms
+
+Each of these has its own assertion per platform in `tests/processes.jai`.
+
+| | Linux, macOS | Windows |
+|---|---|---|
+| A reader stops early (`yes \| head -1`) | the writer dies of SIGPIPE, which counts as success for a stage before the last | no SIGPIPE: the write fails and the program picks its own exit code, which counts as a failure, though the output is kept |
+| `kill(*job)` | SIGTERM (`force`: SIGKILL); status `SIGNALED`, with `signal` set | `TerminateProcess` either way; status `EXITED`, exit code 1 |
+| Exit codes | low 8 bits | all 32 bits |
+| Environment names | case-sensitive | case-insensitive: the later `set_env` replaces the earlier one |
+| `system_shell` | `/bin/sh -c` syntax | `cmd.exe` syntax, so scripts usually differ |
+| `.bat`, `.cmd` | not applicable | run through `cmd.exe`, with the refusals above |
+| Program lookup | the execute bit | the extension must be in PATHEXT; it may be left out of the name |
+| `chmod` | the mode | only the read-only bit |
+| `ln_s` | always available | needs Developer Mode or an administrator |
+| `is_link` | a symbolic link | any reparse point, which includes symbolic links, junctions and some cloud-storage folders |
+
+A relative program path given along with `c.dir` isn't read the same way everywhere, so use an absolute path in that case.
 
 ## What a bash user will still miss
 

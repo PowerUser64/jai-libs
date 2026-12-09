@@ -1,18 +1,11 @@
 // The module's promises about memory, cleanup, misuse and names: what a native Jai library would promise.
 
 // A program may use these generic names: the module's are `Ffmpeg_Resampler` and so on, and its `C` is private, so
-// neither silently resolves to another binding's, as they did by import order. These two would be `declaration-hides-import`.
-Resampler :: struct {
-    mine: int;
-}
-
-Scaler :: struct {
-    mine: int;
-}
+// neither silently resolves to another binding's, as they did by import order. A program declaring them would prove
+// nothing, since the program's own wins, so these ask whether the import brings them. `C`: compile_fail/plain_import_has_no_c.jai.
+#assert !#exists(Resampler) && !#exists(Scaler);
 
 generic_names_stay_the_programs :: (t: *Test) {
-    expect_equal(size_of(Resampler), 8);
-    expect_equal(size_of(Scaler), 8);
     expect(size_of(Ffmpeg_Resampler) > 8);
 } @test
 

@@ -95,10 +95,10 @@ flush :: (w: *Shell_Writer) -> bool {
 // A stage keeping the lines for which `keep` is true, as `grep` does with a test written in Jai. It runs on its own
 // thread, so `keep` must not touch the caller's temporary storage.
 //
-// ```jai,only(linux, macos)
+// ```jai
 // is_even :: (line: string) -> bool { n, ok := string_to_int(line); return ok && n % 2 == 0; }
-// text, error := output(cmd("seq", "1", "10") | filter_lines(is_even));
-// assert(!error && text == "2\n4\n6\n8\n10");
+// text, error := output(system_shell("echo 1&& echo 2&& echo 3&& echo 4") | filter_lines(is_even));
+// assert(!error && text == "2\n4");
 // free(text);
 // ```
 filter_lines :: (keep: (line: string) -> bool) -> Shell_Filter {
