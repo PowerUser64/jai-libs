@@ -10,13 +10,14 @@ declare copyright "jai-libs contributors";
 // Written for jai-libs, MIT-licensed. From Faust's standard library it uses only maths.lib (ma.SR, ma.PI, ma.tanh),
 // whose LGPL exception lets code compiled from it take any license.
 //
-// Each slider becomes a plugin parameter. [id:n] fixes the parameter's id, so saved projects and automation keep
+// Each slider becomes a plugin parameter; [scale:log] makes its knob and hosts' automation lanes logarithmic (min above 0),
+// as for Tone. [id:n] fixes the parameter's id, so saved projects and automation keep
 // finding it when the slider is renamed or moved; without it the id is a hash of the slider's path.
 
 import("stdfaust.lib");
 
 drive = hslider("Drive[unit:dB][id:1]", 0, 0, 36, 0.1) : db2lin : smooth;
-tone = hslider("Tone[unit:Hz][id:2]", 20000, 200, 20000, 1) : smooth;
+tone = hslider("Tone[unit:Hz][scale:log][id:2]", 20000, 200, 20000, 1) : smooth;
 level = hslider("Level[unit:dB][id:3]", 0, -36, 12, 0.1) : db2lin : smooth;
 
 db2lin(db) = pow(10, db / 20);

@@ -17,7 +17,7 @@ Lowpass :: struct {
     };
 
     // The same control as lowpass.dsp's hslider; the #run below checks they agree.
-    cutoff: float = 1000; @Param(name=Cutoff,min=20,max=20000,unit=Hz,digits=1)
+    cutoff: float = 1000; @Param(name=Cutoff,min=20,max=20000,unit=Hz,digits=1,scale=log)
 
     dsp: *void;         // FAUST_SIZE bytes of the Faust DSP's state
 
@@ -53,9 +53,16 @@ Lowpass :: struct {
 #run {
     c := FAUST_CONTROLS[0];
     p := collect_params(Lowpass)[0];
-    assert(c.label == "cutoff" && p.min == c.min && p.max == c.max && p.default_value == c.init && p.unit == c.unit,
+    assert(c.label == "cutoff" && p.min == c.min && p.max == c.max && p.default_value == c.init && p.unit == c.unit && p.scale == faust_scale(c),
            "faust_lowpass: the Cutoff parameter doesn't match lowpass.dsp's control: %", c);
     assert(FAUST_INPUTS == 2 && FAUST_OUTPUTS == 2, "faust_lowpass: lowpass.dsp should be stereo");
+}
+
+// The Param_Scale that a control's [scale:...] metadata means.
+faust_scale :: (c: Faust_Control) -> Param_Scale {
+    if c.scale == "log" return .LOG;
+    if c.scale == "exp" return .EXP;
+    return .LINEAR;
 }
 
 #insert #run export_plugin(Lowpass, .{formats = .[.CLAP, .VST3, .AU, .LV2]});
