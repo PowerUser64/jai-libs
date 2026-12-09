@@ -44,6 +44,8 @@ C :: #import,file "c/module.jai";
 #import "Math";
 #scope_export
 
+#load "target.jai";
+
 // The Faust version of the headers this binding was generated from. [faust_version] asks the linked library.
 FAUST_VERSION :: C.FAUSTVERSION;
 
@@ -129,7 +131,8 @@ is_group :: (item: Faust_Ui_Item) -> bool {
 
 // Compiles Faust source into a running instance in one call. `options` are the arguments of the `faust` command, such
 // as "-I", "folder" or "-vec". Returns a zero [Faust_Dsp] and the compiler's message on failure, and [close] accepts
-// that too. `opt_level` -1 is LLVM's highest; `target` "" is this machine.
+// that too. `opt_level` -1 is LLVM's highest; `target` "" is [faust_runnable_target], and anything else, as "triple:cpu", is
+// used as given.
 //
 // ```jai
 // #import "String";
@@ -161,7 +164,7 @@ compile_factory :: (source: string, options: [] string = .[], name := "faust", b
     handle: *void;
     if #complete backend == {
         case .LLVM;
-            handle = C.createCDSPFactoryFromString(temp_c_string(name), temp_c_string(source), argc, argv, temp_c_string(target), message.data, cast(s32) opt_level);
+            handle = C.createCDSPFactoryFromString(temp_c_string(name), temp_c_string(source), argc, argv, temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
         case .INTERPRETER;
             handle = C.createCInterpreterDSPFactoryFromString(temp_c_string(name), temp_c_string(source), argc, argv, message.data);
     }
@@ -179,7 +182,7 @@ compile_factory_from_file :: (path: string, options: [] string = .[], backend :=
     handle: *void;
     if #complete backend == {
         case .LLVM;
-            handle = C.createCDSPFactoryFromFile(temp_c_string(path), argc, argv, temp_c_string(target), message.data, cast(s32) opt_level);
+            handle = C.createCDSPFactoryFromFile(temp_c_string(path), argc, argv, temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
         case .INTERPRETER;
             handle = C.createCInterpreterDSPFactoryFromFile(temp_c_string(path), argc, argv, message.data);
     }
@@ -331,7 +334,7 @@ read_bitcode :: (data: string, backend := Faust_Backend.LLVM, target := "", opt_
     message: [ERROR_BUFFER] u8;
     handle: *void;
     if #complete backend == {
-        case .LLVM; handle = C.readCDSPFactoryFromBitcode(temp_c_string(data), temp_c_string(target), message.data, cast(s32) opt_level);
+        case .LLVM; handle = C.readCDSPFactoryFromBitcode(temp_c_string(data), temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
         case .INTERPRETER; handle = C.readCInterpreterDSPFactoryFromBitcode(temp_c_string(data), message.data);
     }
     return factory_or_error(handle, backend, message.data);
@@ -355,7 +358,7 @@ load_bitcode :: (path: string, backend := Faust_Backend.LLVM, target := "", opt_
     message: [ERROR_BUFFER] u8;
     handle: *void;
     if #complete backend == {
-        case .LLVM; handle = C.readCDSPFactoryFromBitcodeFile(temp_c_string(path), temp_c_string(target), message.data, cast(s32) opt_level);
+        case .LLVM; handle = C.readCDSPFactoryFromBitcodeFile(temp_c_string(path), temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
         case .INTERPRETER; handle = C.readCInterpreterDSPFactoryFromBitcodeFile(temp_c_string(path), message.data);
     }
     return factory_or_error(handle, backend, message.data);
@@ -373,7 +376,7 @@ read_ir :: (ir: string, target := "", opt_level := -1) -> Faust_Factory, error: 
     refuse_compile_time("read_ir");
     C.faustjai_start();
     message: [ERROR_BUFFER] u8;
-    handle := C.readCDSPFactoryFromIR(temp_c_string(ir), temp_c_string(target), message.data, cast(s32) opt_level);
+    handle := C.readCDSPFactoryFromIR(temp_c_string(ir), temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
     return factory_or_error(handle, .LLVM, message.data);
 } @Opens
 
@@ -389,7 +392,7 @@ load_ir :: (path: string, target := "", opt_level := -1) -> Faust_Factory, error
     refuse_compile_time("load_ir");
     C.faustjai_start();
     message: [ERROR_BUFFER] u8;
-    handle := C.readCDSPFactoryFromIRFile(temp_c_string(path), temp_c_string(target), message.data, cast(s32) opt_level);
+    handle := C.readCDSPFactoryFromIRFile(temp_c_string(path), temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
     return factory_or_error(handle, .LLVM, message.data);
 } @Opens
 
@@ -406,7 +409,7 @@ read_machine_code :: (data: string, target := "") -> Faust_Factory, error: strin
     refuse_compile_time("read_machine_code");
     C.faustjai_start();
     message: [ERROR_BUFFER] u8;
-    handle := C.readCDSPFactoryFromMachine(temp_c_string(data), temp_c_string(target), message.data);
+    handle := C.readCDSPFactoryFromMachine(temp_c_string(data), temp_c_string(jit_target(target)), message.data);
     return factory_or_error(handle, .LLVM, message.data);
 } @Opens
 
@@ -422,7 +425,7 @@ load_machine_code :: (path: string, target := "") -> Faust_Factory, error: strin
     refuse_compile_time("load_machine_code");
     C.faustjai_start();
     message: [ERROR_BUFFER] u8;
-    handle := C.readCDSPFactoryFromMachineFile(temp_c_string(path), temp_c_string(target), message.data);
+    handle := C.readCDSPFactoryFromMachineFile(temp_c_string(path), temp_c_string(jit_target(target)), message.data);
     return factory_or_error(handle, .LLVM, message.data);
 } @Opens
 
@@ -676,7 +679,9 @@ faust_version :: () -> string {
     return to_string(C.getCLibFaustVersion());
 } @UseResult
 
-// This machine's LLVM target, "triple:cpu". From `context.allocator`.
+// libfaust's own choice of target for this machine, "triple:cpu", from `context.allocator`. On x64 this is LLVM's name for
+// the CPU, which may imply instructions it can't run: [faust_runnable_target] is what compiling uses by default. Passing
+// this as `target` gets libfaust's choice regardless.
 faust_machine_target :: () -> string {
     refuse_compile_time("faust_machine_target");
     return take_string(C.getCDSPMachineTarget());
@@ -806,7 +811,7 @@ compile_factory_from_signals :: (name: string, signals: [] C.Signal, options: []
     argc, argv := c_arguments(options);
     handle: *void;
     if #complete backend == {
-        case .LLVM; handle = C.createCDSPFactoryFromSignals(temp_c_string(name), list.data, argc, argv, temp_c_string(target), message.data, cast(s32) opt_level);
+        case .LLVM; handle = C.createCDSPFactoryFromSignals(temp_c_string(name), list.data, argc, argv, temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
         case .INTERPRETER; handle = C.createCInterpreterDSPFactoryFromSignals(temp_c_string(name), list.data, argc, argv, message.data);
     }
     return factory_or_error(handle, backend, message.data);
@@ -823,7 +828,7 @@ compile_factory_from_box :: (name: string, box: C.Box, options: [] string = .[],
     argc, argv := c_arguments(options);
     handle: *void;
     if #complete backend == {
-        case .LLVM; handle = C.createCDSPFactoryFromBoxes(temp_c_string(name), box, argc, argv, temp_c_string(target), message.data, cast(s32) opt_level);
+        case .LLVM; handle = C.createCDSPFactoryFromBoxes(temp_c_string(name), box, argc, argv, temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
         case .INTERPRETER; handle = C.createCInterpreterDSPFactoryFromBoxes(temp_c_string(name), box, argc, argv, message.data);
     }
     return factory_or_error(handle, backend, message.data);
