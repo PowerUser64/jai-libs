@@ -1,0 +1,1 @@
+Anchor for release sqlite-3.54.1-1 of jai-libs. It holds no source: the release's assets are the point.
