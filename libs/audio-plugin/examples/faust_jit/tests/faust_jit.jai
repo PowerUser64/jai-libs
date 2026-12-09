@@ -28,6 +28,7 @@ DELAY_ID :: 0xAE6622F0;
 MIX_ID :: 0x61EFAEA9;
 
 faust_jit :: (t: *Test) {
+    print_the_cpu();
     build_plugin_and_cases();
     the_default_program_has_its_controls_as_parameters();
     the_default_program_filters_as_its_formula_says();
@@ -43,6 +44,22 @@ faust_jit :: (t: *Test) {
 } @test
 
 #scope_file
+
+// Shown only if the test fails. libfaust's JIT compiles for the CPU LLVM names, with no list of features, so its code
+// depends on the machine, and one CI run of this test died of SIGILL in code outside any library, which passed on
+// another runner. Should it happen again, this says on which CPU.
+print_the_cpu :: () {
+    #if OS == .LINUX {
+        text, ok := read_entire_file("/proc/cpuinfo", log_errors = false);
+        if !ok return;
+        model, flags := false;
+        for line: split(text, "\n") {
+            if !model && begins_with(line, "model name") { print("%\n", line); model = true; }
+            if !flags && begins_with(line, "flags") { print("%\n", line); flags = true; }
+            if model && flags break;
+        }
+    }
+}
 
 #if OS == .WINDOWS      VST2_SUFFIX :: ".dll";
 else #if OS == .MACOS   VST2_SUFFIX :: ".vst";

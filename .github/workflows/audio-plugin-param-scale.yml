@@ -231,6 +231,13 @@ jobs:
         if: steps.faust-cache.outputs.cache-hit != 'true'
         working-directory: .
         run: jaic build.jai -interp -- libs faust prebuilt-only
+      # libfaust's JIT compiles for the CPU LLVM names (setMCPU(getHostCPUName()), no feature list), so what it may emit
+      # depends on the runner. One run of this job died of SIGILL in JIT code; its log didn't say on which CPU.
+      - name: Show this runner's CPU
+        if: runner.os == 'Linux'
+        run: |
+          grep -m1 'model name' /proc/cpuinfo || true
+          grep -m1 -E '^(flags|Features)' /proc/cpuinfo || true
       - name: Build the Faust JIT example, in every format
         run: jaic examples/faust_jit/build.jai -import_dir ..
       - name: Size of each format
@@ -356,6 +363,21 @@ jobs:
           ./examples/hello.exe
       - name: Run the tests
         run: jacket test
+      # The flag scale=log sets, by name from Apple's own header: what it says, then the compiler's comparison.
+      - name: Compare kAudioUnitParameterFlag_DisplayLogarithmic with AudioToolbox's header
+        if: runner.os == 'macOS'
+        run: |
+          echo "SDK $(xcrun --show-sdk-version): $(xcrun --show-sdk-path)"
+          grep -n 'kAudioUnitParameterFlag_DisplayLogarithmic' "$(xcrun --show-sdk-path)/System/Library/Frameworks/AudioToolbox.framework/Headers/AudioUnitProperties.h"
+          mkdir -p .build
+          cat > .build/display_logarithmic.c <<'END'
+          #include <stdio.h>
+          #include <AudioToolbox/AudioToolbox.h>
+          _Static_assert(kAudioUnitParameterFlag_DisplayLogarithmic == 0x400000, "not 0x400000");
+          int main(void) { printf("kAudioUnitParameterFlag_DisplayLogarithmic = 0x%lx\n", (unsigned long) kAudioUnitParameterFlag_DisplayLogarithmic); return 0; }
+          END
+          cc .build/display_logarithmic.c -o .build/display_logarithmic -framework AudioToolbox
+          ./.build/display_logarithmic
       # c/module.jai is written by hand; this measures it against the SDK's real headers and fails on any difference.
       - name: Check the declarations against the macOS SDK
         if: runner.os == 'macOS'
