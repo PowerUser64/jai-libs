@@ -11,6 +11,8 @@
 // It's upstream's build, from the same pinned release tarball as tools/build_libs.jai, with configure's defaults plus
 // `--enable-x86-rtcd` on x64 (as the archive has it) and CFLAGS="-O2 -ffp-contract=off": the archive is built without
 // floating-point contraction, so the oracle is too (see build_libs.jai). Pass `cflags=...` to try others.
+// `--disable-dependency-tracking` changes no compiler flags that affect the code: it's a one-off build, and configure's
+// tracking bootstrap fails with the make on GitHub's macOS runners.
 //
 // Each case in tests/signals.jai's ORACLE_CASES is written as 16-bit PCM and given to rnnoise_demo, which reads 480
 // samples at a time, denoises, converts each output back to 16 bits by C's truncation, and drops the first frame. The
@@ -55,7 +57,7 @@ main :: () {
 
     cflags := option_or("cflags", "-O2 -ffp-contract=off");
     configure: [..] string;
-    array_add(*configure, "sh", tprint("%/configure", source), "--disable-shared", "--disable-doc", "--disable-maintainer-mode", tprint("CFLAGS=%", cflags), tprint("CPPFLAGS=-I%/tools/include", root));
+    array_add(*configure, "sh", tprint("%/configure", source), "--disable-shared", "--disable-doc", "--disable-maintainer-mode", "--disable-dependency-tracking", tprint("CFLAGS=%", cflags), tprint("CPPFLAGS=-I%/tools/include", root));
     if x64 array_add(*configure, "--enable-x86-rtcd");
     if cross {
         if platform != "linux-arm64" die("only target=linux-arm64 is set up for cross builds");
