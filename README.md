@@ -1,5 +1,7 @@
 # jai-libs
 
+**Licenses:** the code written here is MIT, but most bindings wrap libraries with their own licenses, and some have real duties when you ship: LGPL for FFmpeg, Faust, Chromaprint and soxr (relinking and source), GPL for the staffpad port (your whole program), and GPL or AGPL for some functions in Faust's own libraries. Check [the table](#licenses) before you pick, and read [NOTICE](NOTICE) before you ship. Nothing here is legal advice.
+
 Libraries for [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)). Most are bindings that let Jai programs use well-known C and C++ libraries as if they were native Jai modules, and a few are ports, rewritten in Jai. Add a folder to your import path, write `#import "sqlite"`, and you have a Jai-style API with the library linked statically into your program. Everything is built with [Jacket](https://github.com/matteopolak/jacket), an implementation of Jai.
 
 Bindings, in [bindings/](bindings/):
@@ -179,8 +181,36 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 
 ## Licenses
 
-CI gets Jacket 0.45.0 from an [unmodified mirror](https://github.com/PowerUser64/jai-libs/releases/tag/jacket-0.45.0-1) in this repository, so an upstream release disappearing can't stop it; install Jacket yourself [from upstream](https://github.com/matteopolak/jacket). Jacket's compiler and tools are AGPL-3.0, with a runtime library exception for its standard library; this repository stays MIT. The `jacket/` submodule pins the matching source for reference: nothing builds it, and clones don't need it.
+What each library is under as built here, and what that asks of a program you distribute. A short summary, not legal advice: each library's README has the detail.
 
-This repository's own code is under the [MIT License](LICENSE): the bindings' Jai code, the build scripts and the docs. That doesn't extend to the libraries the bindings wrap, the archives built from them, or the copies of their headers under `vendor/`, which keep their own licenses, listed in the table above and in each binding's README. A program linking a binding has to meet the wrapped library's terms too: FFmpeg, libfaust, Chromaprint and libsoxr are LGPL as built here, and static linking carries relinking obligations for programs you distribute.
+| Library | License as built | When you ship |
+|---|---|---|
+| blake3 | CC0-1.0, Apache-2.0 or Apache-2.0 with LLVM exception | Nothing, under CC0 |
+| sqlite | Public domain | Nothing |
+| miniaudio | Unlicense or MIT-0 | Nothing |
+| soloud | zlib/libpng; bundled parts Unlicense, MIT-0, public domain or WTFPL | Nothing |
+| kbtextshape | zlib | Nothing |
+| box2d, clap, audio-unit | MIT | Notices |
+| ebur128 | MIT; `queue.h` BSD-3-Clause; R128Scan notice | Notices |
+| tree-sitter | MIT; ICU's UTF macros under the ICU license | Notices |
+| zstd | BSD-3-Clause chosen, from BSD-3-Clause or GPL-2.0; divsufsort MIT | Notices |
+| sodium, lv2 | ISC | Notices |
+| vst3 | BSD-3-Clause; no right to the VST name or logo | Notices |
+| llvm-faust | Apache-2.0 with LLVM exception | Notices |
+| git2 | GPL-2.0 with a linking exception; parts under LGPL, BSD, zlib and MIT; mbedTLS on Linux Apache-2.0 | Notices |
+| sherpa-onnx | Apache-2.0; onnxruntime and many third-party parts, including MPL-2.0 Eigen | Notices + source link |
+| onnxruntime | MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 Eigen parts | Notices + source link |
+| taglib | MPL-1.1 chosen, from MPL-1.1 or LGPL-2.1; utfcpp BSL-1.0 | Notices + source link |
+| ffmpeg | LGPL-2.1-or-later | Relink + source |
+| chromaprint | LGPL-2.1-or-later as built, for its FFmpeg-derived `resample2`; its own code MIT; KissFFT BSD-3-Clause | Relink + source |
+| soxr | LGPL-2.1-or-later; PFFFT BSD-style; Ooura notice | Relink + source |
+| faust, with libfaust linked in | LGPL-2.1-or-later; LLVM; libstdc++ on Linux; 51 Faust library files under their own terms, some functions GPL or AGPL | Relink + source, and [check the functions](bindings/faust/README.md#license) |
+| Faust code compiled ahead of time, no libfaust | The terms of the Faust functions it uses: exception, STK-4.3 or MIT, or for some GPL or AGPL | Depends: [check the functions](bindings/faust/README.md#license) |
+| libs/ | MIT; libs/font's Noto Sans OFL-1.1 | Notices |
+| staffpad-timestretch | GPL-2.0-or-later; PFFFT BSD-style | Whole program GPL |
+
+CI gets Jacket 0.45.0 from an [unmodified mirror](https://github.com/PowerUser64/jai-libs/releases/tag/jacket-0.45.0-1) in this repository, so an upstream release disappearing can't stop it; install Jacket yourself [from upstream](https://github.com/matteopolak/jacket). Jacket's compiler and tools are AGPL-3.0-or-later, with a runtime library exception for programs compiled with it; its standard library is also available under MIT or Apache-2.0; this repository stays MIT. The `jacket/` submodule pins the matching source for reference: nothing builds it, and clones don't need it.
+
+This repository's own code is under the [MIT License](LICENSE): the hand-written Jai, the build scripts and the docs. That doesn't extend to the libraries the bindings wrap, the archives built from them, or the copies of their headers under `vendor/`, which keep their own licenses, listed in the table above and in each binding's README. It also doesn't extend to the generated bindings (`bindings/*/c/`), which are generated from upstream's headers and keep upstream's license where they're more than plain declarations; or to the fonts, test data from other projects, Faust-generated `.ll` files and objects, and `jacket/`. [NOTICE](NOTICE) has the full list. A program linking a binding has to meet the wrapped library's terms too: FFmpeg, libfaust, Chromaprint and libsoxr are LGPL as built here, and static linking carries relinking obligations for programs you distribute.
 
 [ports/staffpad-timestretch](ports/staffpad-timestretch/) is the exception. It's derived from Audacity's GPL code, so it's under the GPL, version 2 or later, as its own [LICENSE](ports/staffpad-timestretch/LICENSE) says, and the MIT License doesn't cover it. Distributing a program that imports it means offering the whole program under GPL-compatible terms, with source. It's kept out of the integration test and demo for that reason.
