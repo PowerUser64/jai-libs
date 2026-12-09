@@ -106,14 +106,16 @@ jobs:
         with: {name: index, path: draft}
       - name: Publish it as the latest release, and check the stable URL
         run: |
-          last=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/index-" --jq '.[].ref' | sed 's#.*/index-##' | sort -n | tail -1)
+          # Drafts have no tag yet but do hold a name, and an edit by name could reach one of them, so count those too.
+          last=$( { gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/index-" --jq '.[].ref' | sed 's#.*/index-##'
+                    gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | sed -n 's/^index-//p'; } | sort -n | tail -1)
           TAG="index-$(( ${last:-0} + 1 ))"
           tree=$(gh api "repos/$GITHUB_REPOSITORY/git/trees" -f 'tree[][path]=README.md' -f 'tree[][mode]=100644' -f 'tree[][type]=blob' \
             -f "tree[][content]=Anchor for release $TAG of jai-libs. It holds no source: the release's assets are the point." --jq .sha)
           anchor=$(gh api "repos/$GITHUB_REPOSITORY/git/commits" -f "message=Anchor for release $TAG" -f "tree=$tree" --jq .sha)
-          gh release create "$TAG" draft/index.json -R "$GITHUB_REPOSITORY" --draft --latest=false --target "$anchor" --title "Package index $TAG" \
+          # With its asset named here, gh makes a draft, uploads and publishes that same release, by its id.
+          gh release create "$TAG" draft/index.json -R "$GITHUB_REPOSITORY" --latest --target "$anchor" --title "Package index $TAG" \
             --notes "Every library in jai-libs: each platform's URL, SHA-256 and size, with license and dependencies. Stable URL: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json"
-          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
           for attempt in 1 2 3 4 5 6; do
             sleep 20
             if curl -fsSL -o stable.json "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json" && cmp stable.json draft/index.json; then

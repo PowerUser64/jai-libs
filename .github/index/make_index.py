@@ -99,6 +99,11 @@ def main():
             print(f"leaving out {tag}: no such library here")
             continue
         fields = manifests[name]
+        if fields.get("version") != version:
+            gone = [needed for needed in meta["needs"] + meta["windows_needs"] if needed not in manifests]
+            if gone:
+                print(f"leaving out {tag}: it needs {', '.join(gone)}, no longer here")
+                continue
         if fields.get("version") == version:
             for key in ("license", "needs", "windows_needs", "example_needs"):
                 if key in fields:
