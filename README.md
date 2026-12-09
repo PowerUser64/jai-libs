@@ -1,0 +1,1 @@
+Anchor for release onnxruntime-1.28.2-2 of jai-libs. It holds no source: the release's assets are the point.
