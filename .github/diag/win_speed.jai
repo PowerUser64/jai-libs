@@ -16,5 +16,12 @@ main :: () {
     ms := to_milliseconds(current_time_monotonic() - start);
     print("binding % ran %: 16 tokens in % ms; first %, ", variant, ggml_cpu_variant(), ms, result.tokens[0]);
     for ggml_cpu_features() if it.value != "0" print("%=% ", it.name, it.value);
+    print("\n  greedy:");
+    for result.tokens print(" %", it);
+    clear(*ctx);
+    seeded := make_sampler(.{temperature = 0.8, top_k = 40, top_p = 0.95, min_p = 0, seed = 42});
+    sampled:, error = generate(*ctx, *seeded, "Once upon a time, there was a little girl named Lily.", .{max_tokens = 64});
+    print("\n  seeded last 6:");
+    for array_view(sampled.tokens, 58, 6) print(" %", it);
     print("\n");
 }

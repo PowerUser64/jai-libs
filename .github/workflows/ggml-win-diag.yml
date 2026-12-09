@@ -38,20 +38,10 @@ jobs:
           Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List
       - name: Each variant alone
         run: |
-          jaic .github/diag/win_speed.jai -import_dir bindings -exe .github/diag/win_speed.bin
+          jaic .github/diag/win_speed.jai -import_dir bindings -exe .github/diag/win_speed.exe
           foreach ($v in "best","x64","sse42","sandybridge","haswell","skylakex","icelake","alderlake") {
-            & .github/diag/win_speed.bin $v bindings/llama/models/stories15M-q4_0.gguf
+            & .github/diag/win_speed.exe $v bindings/llama/models/stories15M-q4_0.gguf
           }
-      - name: llama tests, one at a time
-        continue-on-error: true
-        run: |
-          cd bindings/llama
-          jacket test -j 1 --timeout 600 2>&1 | Select-String -Pattern 'Summary|FAIL|TIMEOUT|greedy_matches|seeded_sampling|agrees_with|embeds_as|largest difference|token \d+ is'
-      - name: whisper tests, one at a time
-        continue-on-error: true
-        run: |
-          cd bindings/whisper
-          jacket test -j 1 --timeout 600 2>&1 | Select-String -Pattern 'Summary|FAIL|TIMEOUT|PASS \[ *\d\d'
   upstream:
     strategy:
       fail-fast: false
@@ -79,8 +69,15 @@ jobs:
           cd llama.cpp-b12359
           cmake -S . -B b ${{ matrix.tool.args }} -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_OPENMP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_CURL=OFF | Select-Object -Last 3
           cmake --build b --config Release -j4 --target llama-simple | Select-Object -Last 2
+          $o = "$env:GITHUB_WORKSPACE/bindings/llama/tools/oracle/simple_ids.cpp"
+          Add-Content b/CMakeListsNote.txt "oracle"
+          Copy-Item $o examples/simple/simple.cpp
+          cmake --build b --config Release -j4 --target llama-simple | Select-Object -Last 1
       - name: Speed
         run: |
           $m = "$env:GITHUB_WORKSPACE/bindings/llama/models/stories15M-q4_0.gguf"
           cd llama.cpp-b12359/b/bin/Release
-          & ./llama-simple.exe -m $m -n 16 "Once upon a time, there was a little girl named Lily." 2>&1 | Select-String -Pattern 'Once upon|decoded|system_info|load_tensors: *CPU_REPACK|sampling time|eval time'
+          & ./llama-simple.exe -m $m -n 64 "Once upon a time, there was a little girl named Lily." 2>$null | Select-Object -Last 2
+          $env:ORACLE_TEMP="0.8"; $env:ORACLE_TOPK="40"; $env:ORACLE_TOPP="0.95"; $env:ORACLE_SEED="42"
+          & ./llama-simple.exe -m $m -n 64 "Once upon a time, there was a little girl named Lily." 2>seeded.err | Select-Object -Last 2
+          Get-Content seeded.err | Select-String -Pattern '^\s*\d+[ ,]|ids' | Select-Object -Last 2
