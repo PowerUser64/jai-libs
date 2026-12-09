@@ -1,7 +1,7 @@
 # Writes index.json: every published library version in this repository's releases, with each platform's URL, SHA-256 and size,
 # and its license and what it needs. A release counts if it's published, not a prerelease, and holds <lib>-<version>.json and
 # SHA256SUMS, which older releases don't: those are left out. Usage: make_index.py <owner/repo> <output file>
-import json, subprocess, sys, urllib.request
+import json, os, re, subprocess, sys, urllib.request
 
 PLATFORMS = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "windows-x64"]
 
@@ -55,6 +55,14 @@ def main():
         source = f"{tag}-source.tar.gz"
         if source in assets:
             entry["source"] = asset(source)
+        # The newest statement of a library's license is its manifest here, if this is the version it names.
+        for kind in ("bindings", "libs", "ports"):
+            manifest = f"{kind}/{name}/jai-libs.toml"
+            if os.path.exists(manifest):
+                with open(manifest) as f:
+                    fields = dict(re.findall(r'^(version|license) = "(.*)"$', f.read(), re.M))
+                if fields.get("version") == version:
+                    entry["license"] = fields["license"]
         library = libraries.setdefault(name, {"latest": version, "versions": {}})
         library["latest"] = version  # releases are in publishing order
         library["versions"][version] = entry

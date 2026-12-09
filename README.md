@@ -11,7 +11,7 @@ Bindings, in [bindings/](bindings/):
 | [blake3](bindings/blake3/README.md) | BLAKE3 1.8.9 | Hashing, MACs, key derivation | Release | CC0-1.0, Apache-2.0 or Apache-2.0 with LLVM exception |
 | [sqlite](bindings/sqlite/README.md) | SQLite 3.54.1 | SQL database, an ORM, full-text search, user functions | Release | Public domain |
 | [ffmpeg](bindings/ffmpeg/README.md) | FFmpeg 9.1 | Decoding, encoding, muxing, scaling, resampling | Release | **LGPL-2.1-or-later** as built |
-| [sherpa-onnx](bindings/sherpa-onnx/README.md) | sherpa-onnx 2.0.3 | Speech recognition, text to speech, VAD, keyword spotting | Downloaded | Apache-2.0; onnxruntime MIT |
+| [sherpa-onnx](bindings/sherpa-onnx/README.md) | sherpa-onnx 2.0.3 | Speech recognition, text to speech, VAD, keyword spotting | Downloaded | Apache-2.0; onnxruntime and many third-party parts, including MPL-2.0 Eigen |
 | [llvm-faust](bindings/llvm-faust/README.md) | LLVM 23.1.3 for libfaust | Building IR, emitting objects, JIT compiling | Downloaded | Apache-2.0 with LLVM exception |
 | [faust](bindings/faust/README.md) | Faust 2.95.5 | Compiling and running Faust audio programs | Downloaded | **LGPL-2.1-or-later** |
 | [soloud](bindings/soloud/README.md) | SoLoud at `e82fd32` | Sound playback, mixing, speech and effects synthesis, offline rendering | Release | zlib/libpng |
@@ -20,7 +20,7 @@ Bindings, in [bindings/](bindings/):
 | [ebur128](bindings/ebur128/README.md) | libebur128 1.2.6 | Loudness, loudness range and true peak, per EBU R 128 | Release | MIT |
 | [zstd](bindings/zstd/README.md) | Zstandard 1.6.0 | Fast compression: one-shot, streaming, dictionaries | Release | BSD-3-Clause (or GPL-2.0, at your option) |
 | [box2d](bindings/box2d/README.md) | Box2D 3.2.0 | 2D rigid-body physics: bodies, shapes, joints, queries, events | Release | MIT |
-| [tree-sitter](bindings/tree-sitter/README.md) | tree-sitter 0.27.2, with JSON, C, Python and Bash grammars | Incremental parsing, syntax trees and queries | Release | MIT |
+| [tree-sitter](bindings/tree-sitter/README.md) | tree-sitter 0.27.2, with JSON, C, Python and Bash grammars | Incremental parsing, syntax trees and queries | Release | MIT; ICU's UTF macros under the ICU license |
 | [sodium](bindings/sodium/README.md) | libsodium 1.0.22 | Encryption, signatures, key exchange, password hashing | Release | ISC |
 | [taglib](bindings/taglib/README.md) | TagLib 2.3.2 | Reading and writing audio metadata, pictures and properties | Release | MPL-1.1 (or LGPL-2.1) |
 | [git2](bindings/git2/README.md) | libgit2 1.9.7 | Git repositories: history, commits, diffs, clone, fetch and push over HTTPS | Release | GPL-2.0 with a linking exception; bundled mbedTLS on Linux Apache-2.0 |
@@ -31,7 +31,7 @@ Bindings, in [bindings/](bindings/):
 | [audio-unit](bindings/audio-unit/README.md) | Apple's Audio Unit v2 C API, the part plugins need | Writing Audio Unit v2 plugins on macOS; written from Apple's public docs, as Apple's headers can't be redistributed | None: Apple's system frameworks | MIT (this repo's own declarations) |
 | [lv2](bindings/lv2/README.md) | LV2 1.18.10 headers | Writing or hosting LV2 plugins: the types and URIs | None: types only | ISC |
 | [kbtextshape](bindings/kbtextshape/README.md) | kb_text_shape 2.33 | Text shaping for every script: ligatures, kerning, Arabic, Indic, bidi runs, emoji | Release | Zlib |
-| [miniaudio](bindings/miniaudio/README.md) | miniaudio 0.11.26 | Live audio in and out: playback, capture and duplex devices with a callback; WAV, FLAC and MP3 decoding | Release | Public domain or MIT-0 |
+| [miniaudio](bindings/miniaudio/README.md) | miniaudio 0.11.26 | Live audio in and out: playback, capture and duplex devices with a callback; WAV, FLAC and MP3 decoding | Release | Unlicense or MIT-0 |
 
 Libraries, in [libs/](libs/), written in Jai from the start:
 

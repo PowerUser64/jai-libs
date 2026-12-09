@@ -143,6 +143,10 @@ stage_library :: (lib: *Library, platform: string, root: string, compiled: strin
         copy_into(it, tprint("%/%", dest, relative));
     }
     if !file_exists(tprint("%/LICENSE", dest)) copy_into("LICENSE", tprint("%/LICENSE", dest));
+    // The repository's NOTICE says what its MIT license doesn't cover. A library with its own NOTICE keeps that name.
+    if file_exists("NOTICE") {
+        copy_into("NOTICE", ifx file_exists(tprint("%/NOTICE", dest)) then tprint("%/NOTICE-jai-libs", dest) else tprint("%/NOTICE", dest));
+    }
     if lib.archive && !has_upstream_license(lib) die("% has no upstream license text: add it under vendor/licenses/", lib.name);
     if compiled {
         // A library with an archive has it under lib/<platform>; audio-plugin's compiled files go under examples/.
@@ -203,6 +207,7 @@ make_source :: (out: string, lib: *Library, work: string) {
         if contains(it, "/licenses/") || contains(lower, "licen") || begins_with(lower, "copying") copy_into(it, tprint("%/licenses/%", root, path_filename(it)));
     }
     copy_into("LICENSE", tprint("%/licenses/jai-libs-LICENSE", root));
+    if file_exists("NOTICE") copy_into("NOTICE", tprint("%/licenses/jai-libs-NOTICE", root));
     if !write_entire_file(tprint("%/README.txt", root), builder_to_string(*b)) die("cannot write the README");
     pack_tar(out, top, work, top);
 }

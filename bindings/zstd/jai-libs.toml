@@ -4,4 +4,4 @@ run = ["hello", "streaming", "dictionary"]
 compile = []
 shared = ["linux-x64"]
 version = "1.6.0-1"
-license = "BSD-3-Clause OR GPL-2.0-only"
+license = "BSD-3-Clause chosen, from BSD-3-Clause or GPL-2.0; divsufsort MIT"
