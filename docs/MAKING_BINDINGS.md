@@ -4,7 +4,7 @@ How to add a library to this repository. Follow the steps in order, and copy fro
 
 ## Before you start
 
-You need [Jacket](https://github.com/matteopolak/jacket) 0.44.0, a C compiler, and `llvm-nm` for the generator. Consumers of your binding will need only Jacket and a linker.
+You need [Jacket](https://github.com/matteopolak/jacket) 0.45.0, a C compiler, and `llvm-nm` for the generator. Consumers of your binding will need only Jacket and a linker.
 
 Two facts shape everything below:
 
@@ -526,6 +526,9 @@ A port is a library rewritten in Jai rather than bound, kept in `ports/<name>/`.
 | `cast(T) a << n` shifts before casting | `(cast(T) a) << n` |
 | `cast([] u8) floats` keeps the element count | Set `.data` and `.count` yourself |
 | A bare float literal in `..Any` arrives as `float32` | Pass a typed `float64` |
+| `x := FLOAT64_INFINITY` (or `FLOAT64_NAN`) is a `float32` in 0.45.0 | `x: float64 = FLOAT64_INFINITY;` |
+| `.[0.5, 1.5]` with nothing typing it is `float64` elements in 0.45.0, `float32` on the source checkout | `float64.[0.5, 1.5]` or `float32.[0.5, 1.5]` |
+| `operator !` must return `bool` in 0.45.0 | A named procedure |
 | `-interp` and `#run` can't call static libraries | Use native builds for tests |
 | `-interp` starts in the main file's folder | Use `#filepath`, which ends in `/` |
 | `get_absolute_path` is empty for a path that doesn't exist yet | Create it first, or join `get_working_directory()` yourself |

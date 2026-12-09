@@ -372,7 +372,7 @@ Users: Orm_Columns(User);
 q := Users.age > min;
 if name q = q & (Users.name == name);                    // Parentheses: `&` binds tighter than `==`.
 rows, err := select_dynamic(db, User, sorted(q, Users.age, .DESC));
-// also: any_of(a, b), all_of(a, b), !q, is_null(Users.nick), matches(Users.name, "a%"), limited(q, 10, offset = 20)
+// also: any_of(a, b), all_of(a, b), not_of(q), is_null(Users.nick), matches(Users.name, "a%"), limited(q, 10, offset = 20)
 ```
 
 `Users.age > "x"` and a condition on the wrong table don't compile. No condition is `.MISUSE` rather than every row: `every_row(User)` says you mean that.

@@ -623,7 +623,7 @@ apply_options :: (cctx: *C.ZSTD_CCtx, o: Zstd_Options) -> Zstd_Error {
         return .{};
     }
     check :: (error: Zstd_Error) #expand {
-        if error.kind `return error;
+        if error.kind return,invoker error;
     }
 
     check(set(.compressionLevel, o.level));

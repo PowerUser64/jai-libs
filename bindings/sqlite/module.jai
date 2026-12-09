@@ -588,11 +588,11 @@ Sqlite_Rows :: struct {
 }
 
 // See [rows].
-for_expansion :: (r: Sqlite_Rows, body: Code, flags: For_Flags) #expand {
+for_expansion :: (r: Sqlite_Rows, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "sqlite.rows: this goes forward, by value");
     s := r.stmt;
     s.error = .{};
-    `it_index := -1;
+    it_index := -1;
     if !s.handle {
         s.error = closed_error();
     } else {
@@ -605,8 +605,9 @@ for_expansion :: (r: Sqlite_Rows, body: Code, flags: For_Flags) #expand {
                 break;
             }
             it_index += 1;
-            `it := s.*;
-            #insert body;
+            it := s.*;
+            #scope_bind(iterators)(it_index, it);
+            #insert,scope(body_scope) body;
         }
     }
 }

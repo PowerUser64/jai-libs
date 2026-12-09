@@ -9,7 +9,7 @@ run :: (name: string, signal: Signal, ratio: float64, pitch: float64, formants :
     SECONDS :: 30;
     interleaved, channels := make_signal(signal, SECONDS * 44100);
     defer array_free(interleaved);
-    best := FLOAT64_INFINITY;
+    best: float64 = FLOAT64_INFINITY;
     for 1..3 {
         if channels == 1 {
             start := seconds_since_init();

@@ -417,10 +417,10 @@ Midi_Byte_Stream :: struct {
     bytes: [] u8;
 }
 
-for_expansion :: (s: Midi_Byte_Stream, body: Code, flags: For_Flags) #expand {
+for_expansion :: (s: Midi_Byte_Stream, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "midi_messages: goes forward, by value");
-    `it: Midi_Message;
-    `it_index := -1;
+    it: Midi_Message;
+    it_index := -1;
     next := 0;
     while true {
         if s.parser.pending.kind != .NONE {
@@ -440,7 +440,8 @@ for_expansion :: (s: Midi_Byte_Stream, body: Code, flags: For_Flags) #expand {
             if !found break;
         }
         it_index += 1;
-        #insert body;
+        #scope_bind(iterators)(it, it_index);
+        #insert,scope(body_scope) body;
     }
 }
 

@@ -53,7 +53,7 @@ Transaction_Block :: struct {
 }
 
 // See [transaction].
-for_expansion :: (block: Transaction_Block, body: Code, flags: For_Flags) #expand {
+for_expansion :: (block: Transaction_Block, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "sqlite/orm: transaction() is not a loop you can reverse or take by pointer");
     db := block.db;
     block.error.* = .{};
@@ -62,8 +62,8 @@ for_expansion :: (block: Transaction_Block, body: Code, flags: For_Flags) #expan
     if opened.kind {
         block.error.* = opened;
     } else {
-        `it := db;
-        `it_index := 0;
+        it := db;
+        it_index := 0;
         done := false;
         // The body sits in the first pass of a loop: reaching the second means it ended or used `continue`. A `break` or
         // `return` never gets there.
@@ -81,7 +81,8 @@ for_expansion :: (block: Transaction_Block, body: Code, flags: For_Flags) #expan
                 }
                 break;
             }
-            #insert body;
+            #scope_bind(iterators)(it, it_index);
+            #insert,scope(body_scope) body;
         }
     }
 }

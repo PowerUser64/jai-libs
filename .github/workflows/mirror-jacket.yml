@@ -4,7 +4,8 @@
 # either disagrees with upstream, and a tag already used is never touched.
 #
 # Releases here are immutable, and a release's tag keeps its commit's history reachable. So the tag goes on the
-# history-less anchor commit, never on trunk, and the release is a draft until every file is up.
+# history-less anchor commit, never on trunk, and the release is a draft until every file is up. Each release has its
+# own anchor: make one through the API (git/trees, then git/commits with no parents) and pass its SHA.
 name: mirror-jacket
 on:
   workflow_dispatch:
@@ -12,9 +13,6 @@ on:
       version: {description: "Jacket version without the v, such as 0.45.0", type: string, required: true}
       tag: {description: "Release tag here, such as jacket-0.45.0-1", type: string, required: true}
       anchor: {description: "Full SHA of the history-less anchor commit to tag", type: string, required: true}
-  push:
-    branches: ["ci/jacket-045"]
-    paths: [".github/workflows/mirror-jacket.yml"]
 permissions:
   contents: write
 jobs:
@@ -23,9 +21,9 @@ jobs:
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ inputs.version || '0.45.0' }}
-      TAG: ${{ inputs.tag || 'jacket-0.45.0-1' }}
-      ANCHOR: ${{ inputs.anchor || '1aa0ecb41e69b98a1cfa75d46b668fb166127aed' }}
+      VERSION: ${{ inputs.version }}
+      TAG: ${{ inputs.tag }}
+      ANCHOR: ${{ inputs.anchor }}
       UPSTREAM: matteopolak/jacket
       ASSETS: jacket-linux-x64.tar.gz jacket-linux-arm64.tar.gz jacket-macos-arm64.tar.gz jacket-macos-x64.tar.gz jacket-windows-x64.zip
     steps:
