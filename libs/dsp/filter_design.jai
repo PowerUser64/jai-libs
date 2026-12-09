@@ -55,12 +55,13 @@ Sos :: struct {
 }
 
 // Visits the sections in use, in order, with `it` a copy of each and `it_index` its position.
-for_expansion :: (sos: Sos, body: Code, flags: For_Flags) #expand {
+for_expansion :: (sos: Sos, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "dsp.for_expansion: a Sos goes forward, by value");
     for i: 0..sos.count - 1 {
-        `it := sos.sections[i];
-        `it_index := i;
-        #insert body;
+        it := sos.sections[i];
+        it_index := i;
+        #scope_bind(iterators)(it, it_index);
+        #insert,scope(body_scope) body;
     }
 }
 

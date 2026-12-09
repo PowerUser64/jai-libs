@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lets a Jacket 0.44.0 linux-arm64 release run on glibc older than 2.39.
+"""Lets a Jacket linux-arm64 release (checked on 0.45.0) run on glibc older than 2.39.
 
 The release's executables use pidfd_spawnp and pidfd_getpid as weak symbols, and cope when they are absent. The
 linux-x64 release marks the GLIBC_2.39 version need WEAK to match, so it runs on Ubuntu 22.04. The linux-arm64 release

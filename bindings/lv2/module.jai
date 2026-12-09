@@ -62,18 +62,19 @@ sequence_events :: (sequence: *Lv2.Atom_Sequence) -> Lv2_Sequence_Events #no_con
 // Walks a sequence forward (C's `LV2_ATOM_SEQUENCE_FOREACH`): `it` is a `*Lv2.Atom_Event` into the sequence's own
 // memory, valid as long as it is; `it_index` counts from 0. An event that claims more bytes than the sequence holds ends
 // the walk.
-for_expansion :: (events: Lv2_Sequence_Events, body: Code, flags: For_Flags) #expand {
+for_expansion :: (events: Lv2_Sequence_Events, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "lv2.sequence_events: the walk goes forward, by pointer, and can't be reversed");
     if events.sequence {
-        `it_index := 0;
+        it_index := 0;
         __start := (cast(*u8) *events.sequence.body);
         __size := events.sequence.atom.size;
         __at := size_of(Lv2.Atom_Sequence_Body);
         while __at + size_of(Lv2.Atom_Event) <= __size {
-            `it := cast(*Lv2.Atom_Event) (__start + __at);
+            it := cast(*Lv2.Atom_Event) (__start + __at);
             if __at + size_of(Lv2.Atom_Event) + it.body.size > __size break;
             __at += size_of(Lv2.Atom_Event) + atom_pad_size(it.body.size);
-            #insert body;
+            #scope_bind(iterators)(it_index, it);
+            #insert,scope(body_scope) body;
             it_index += 1;
         }
     }
