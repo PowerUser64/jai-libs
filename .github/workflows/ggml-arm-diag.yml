@@ -30,7 +30,14 @@ jobs:
           key: ggml-family-models-${{ hashFiles('bindings/whisper/tools/fetch_model.jai', 'bindings/llama/tools/fetch_model.jai') }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
-      - uses: ./.github/actions/setup
+      - id: jacket
+        uses: matteopolak/setup-jacket@v1
+        with: {version: 0.45.0, cache: false}
+      - name: Allow Jacket to start on an older glibc
+        run: |
+          cd "${{ steps.jacket.outputs.path }}"
+          ldd --version | head -1 | grep -qE ' 2\.(39|[4-9][0-9])' && exit 0
+          python3 "$GITHUB_WORKSPACE/.github/actions/setup/weaken_glibc.py" jaic jacket
       - name: CPU
         run: |
           lscpu; grep -m1 Features /proc/cpuinfo; ls /usr/bin | grep -E '^(gcc|g\+\+|clang|clang\+\+)(-[0-9]+)?$'; gcc --version | head -1
@@ -45,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cc: [{c: gcc-11, cxx: g++-11, drop: "armv9"}, {c: clang-14, cxx: clang++-14, drop: "armv9"}, {c: gcc-12, cxx: g++-12, drop: "armv9"}]
+        cc: [{c: gcc-11, cxx: g++-11}, {c: gcc-12, cxx: g++-12}, {c: clang-14, cxx: clang++-14}]
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 90
     steps:
@@ -79,19 +86,27 @@ jobs:
           sed 's/llama_model_params model_params = llama_model_default_params();/&\n    if (getenv("NOREPACK")) model_params.use_extra_bufts = false;/; 1i #include <cstdlib>' $O/simple_ids.cpp > simple_ids.cpp
           ${{ matrix.cc.cxx }} -O2 -std=c++17 simple_ids.cpp -Iinclude -Iggml/include -Lb/bin -lllama -lggml -lggml-base -Wl,-rpath,'$ORIGIN' -o b/bin/simple_ids
           ${{ matrix.cc.cxx }} -O2 -std=c++17 $O/embed_oracle.cpp -Iinclude -Iggml/include -Lb/bin -lllama -lggml -lggml-base -Wl,-rpath,'$ORIGIN' -o b/bin/embed_oracle
+      - name: Each kernel against its generic version, and the disassembly
+        run: |
+          ${{ matrix.cc.cxx }} -O1 -std=c++17 .github/diag/kernels.cpp -ldl -o kernels
+          cd llama.cpp-b12359/b/bin
+          for f in libggml-cpu-*.so; do echo "=== $f"; $GITHUB_WORKSPACE/kernels ./$f; done
+          for fn in ggml_gemv_q4_0_4x8_q8_0 ggml_gemm_q4_0_4x8_q8_0; do
+            echo "##### $fn in armv8.6_1"
+            objdump -d --no-show-raw-insn --disassemble=$fn libggml-cpu-armv8.6_1.so | grep -E '^ +[0-9a-f]+:' | cut -f2- | head -140
+          done
       - name: Each variant of upstream, alone beside the program
         run: |
           cd llama.cpp-b12359/b/bin
           M=$GITHUB_WORKSPACE/bindings/llama/models/stories15M-q4_0.gguf
           P="Once upon a time, there was a little girl named Lily."
+          G=$GITHUB_WORKSPACE/bindings/llama/tests/golden.jai
           mkdir all; mv libggml-cpu-*.so all/
           for f in all/libggml-cpu-*.so; do
             v=$(basename $f); cp $f .
             echo "=== $v"
-            ./llama-simple -m $M -n 16 "$P" 2>&1 | grep -E 'loaded|load_backend|Once upon' | head -3 || true
-            ./simple_ids -m $M -n 16 "$P" 2>&1 >/dev/null | grep -E '^ *[0-9]+|ids|load_backend' | tail -3 || true
-            ./simple_ids -m $M -n 16 "$P" 2>/dev/null | tail -2 | cut -c1-200 || true
-            NOREPACK=1 ./simple_ids -m $M -n 16 "$P" 2>/dev/null | tail -2 | cut -c1-200 || true
-            ./embed_oracle $M "The cat sat on the mat." 2>/dev/null | head -c 120; echo
+            ./simple_ids -m $M -n 16 "$P" 2>/dev/null | tail -1 | cut -c1-140 || true
+            NOREPACK=1 ./simple_ids -m $M -n 16 "$P" 2>/dev/null | tail -1 | sed 's/^/  no repack: /' | cut -c1-140 || true
+            ./embed_oracle $M "The cat sat on the mat." 2>/dev/null | python3 -I $GITHUB_WORKSPACE/.github/diag/embed_diff.py $G
             rm ./$v
           done
