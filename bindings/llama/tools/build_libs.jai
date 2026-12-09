@@ -47,7 +47,7 @@ main :: () {
     source := tprint("%/llama.cpp-%", work, TAG);
     if !file_exists(tprint("%/src/llama.cpp", source)) fetch_and_unpack(URL, SHA256, tprint("%/llama.cpp-%.tar.gz", work, TAG), work);
     if !file_exists("vendor/include/llama.h") copy_or_die(tprint("%/include/llama.h", source), "vendor/include/llama.h");
-    if !file_exists("vendor/LICENSE-llama.cpp") copy_or_die(tprint("%/LICENSE", source), "vendor/LICENSE-llama.cpp");
+    if !file_exists("vendor/licenses/LICENSE-llama.cpp") copy_or_die(tprint("%/LICENSE", source), "vendor/licenses/LICENSE-llama.cpp");
 
     generated := tprint("%/gen-%", work, platform);
     write_or_die(tprint("%/llama-version.h", generated), tprint("#pragma once\n\n#define LLAMA_VERSION \"%\"\n#define LLAMA_COMMIT  \"%\"\n", VERSION, COMMIT));

@@ -45,7 +45,7 @@ main :: () {
     source := tprint("%/whisper.cpp-%", work, VERSION);
     fetch_and_unpack(URL, SHA256, tprint("%/whisper.cpp-%.tar.gz", work, VERSION), work);
     if !file_exists("vendor/include/whisper.h") copy_or_die(tprint("%/include/whisper.h", source), "vendor/include/whisper.h");
-    if !file_exists("vendor/LICENSE-whisper.cpp") copy_or_die(tprint("%/LICENSE", source), "vendor/LICENSE-whisper.cpp");
+    if !file_exists("vendor/licenses/LICENSE-whisper.cpp") copy_or_die(tprint("%/LICENSE", source), "vendor/licenses/LICENSE-whisper.cpp");
 
     d := ifx windows then "/D" else "-D";
     i := ifx windows then "/I" else "-I";

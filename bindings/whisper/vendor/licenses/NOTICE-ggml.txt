@@ -1,0 +1,4 @@
+Parts of ggml carry attributions of their own, under the MIT terms in LICENSE-ggml.
+
+src/ggml-cpu/ops.cpp, verbatim:
+    // MIT licensed. Copyright (c) 2023 Jeffrey Quesnelle and Bowen Peng.

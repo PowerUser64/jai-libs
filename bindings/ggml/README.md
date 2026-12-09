@@ -132,4 +132,4 @@ On linux-arm64 the script compiles `ggml-cpu/arch/arm/repack.cpp` with `g++-12`,
 
 ## License
 
-ggml is MIT ([vendor/LICENSE-ggml](vendor/LICENSE-ggml)), copyright the ggml authors; the headers in `vendor/include` are ggml's, MIT. The compiled sources include the YaRN RoPE code in `ops.cpp`, MIT (Jeffrey Quesnelle and Bowen Peng). Nothing else third-party is compiled: llamafile's sgemm and KleidiAI are off. On Linux the archive also contains libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception.
+ggml is MIT ([vendor/licenses/LICENSE-ggml](vendor/licenses/LICENSE-ggml)), copyright the ggml authors; the headers in `vendor/include` are ggml's, MIT. The compiled sources include the YaRN RoPE code in `ops.cpp`, MIT (Jeffrey Quesnelle and Bowen Peng). Nothing else third-party is compiled: llamafile's sgemm and KleidiAI are off. On Linux the archive also contains libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception.

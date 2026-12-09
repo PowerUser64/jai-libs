@@ -382,5 +382,5 @@ vendor_files :: () {
         target := tprint("vendor/include/%", name);
         if !file_exists(target) copy_or_die(it, target);
     }
-    if !file_exists("vendor/LICENSE-ggml") copy_or_die(tprint("%/LICENSE", source), "vendor/LICENSE-ggml");
+    if !file_exists("vendor/licenses/LICENSE-ggml") copy_or_die(tprint("%/LICENSE", source), "vendor/licenses/LICENSE-ggml");
 }

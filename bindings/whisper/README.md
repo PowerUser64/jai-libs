@@ -107,4 +107,4 @@ whisper.cpp's two library sources and [tools/whisper_jai.cpp](tools/whisper_jai.
 
 ## License
 
-whisper.cpp is MIT ([vendor/LICENSE-whisper.cpp](vendor/LICENSE-whisper.cpp)), copyright the ggml authors, and so is ggml, which it runs on. No third-party code is compiled into this archive beyond ggml's (see its README). The tiny.en model is OpenAI's Whisper, MIT, converted by whisper.cpp's authors; it's downloaded, not part of this repository. On Linux the archive also contains libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception.
+whisper.cpp is MIT ([vendor/licenses/LICENSE-whisper.cpp](vendor/licenses/LICENSE-whisper.cpp)), copyright the ggml authors, and so is ggml, which it runs on. No third-party code is compiled into this archive beyond ggml's (see its README). The tiny.en model is OpenAI's Whisper, MIT, converted by whisper.cpp's authors; it's downloaded, not part of this repository. On Linux the archive also contains libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception.
