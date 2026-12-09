@@ -79,8 +79,7 @@ jobs:
           $m = "$env:GITHUB_WORKSPACE/bindings/llama/models/stories15M-q4_0.gguf"
           cd llama.cpp-b12359/b/bin/Release
           & ./llama-simple.exe -m $m -n 64 "Once upon a time, there was a little girl named Lily." 2>greedy.err | Select-Object -Last 1
-          (Get-Content greedy.err | Select-String -Pattern 'ids|^\s*\d+\s*$' | Select-Object -Last 3) -join ' '
+          "GREEDY first 4 and last 2: " + ((Get-Content greedy.err | Select-String -Pattern '^ORACLE_ID' | ForEach-Object { $_.Line -replace 'ORACLE_ID ','' } | Select-Object -First 4 -Last 2) -join ' ')
           $env:ORACLE_TEMP="0.8"; $env:ORACLE_TOPK="40"; $env:ORACLE_TOPP="0.95"; $env:ORACLE_SEED="42"
           & ./llama-simple.exe -m $m -n 64 "Once upon a time, there was a little girl named Lily." 2>seeded.err | Select-Object -Last 2
-          "SEEDED IDS last 6:"; Get-Content seeded.err | Select-String -Pattern '^\s*-?\d+\s*$' | Select-Object -Last 6 | ForEach-Object { $_.Line.Trim() }
-          Get-Content seeded.err | Where-Object { $_ -notmatch 'llama_|print_info|load|ggml_|graph|sched|^\s*$' } | Select-Object -Last 4
+          "SEEDED count and last 6: " + (Get-Content seeded.err | Select-String -Pattern '^ORACLE_ID').Count + " : " + ((Get-Content seeded.err | Select-String -Pattern '^ORACLE_ID' | ForEach-Object { $_.Line -replace 'ORACLE_ID ','' } | Select-Object -Last 6) -join ' ')
