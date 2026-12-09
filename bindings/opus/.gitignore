@@ -1,2 +1,2 @@
-# Archives come from this repository's release opus-1.6.1: tools/fetch.jai or tools/build_libs.jai provides them.
+# Packages come from this repository's release opus-<version>: tools/fetch.jai or tools/build_libs.jai provides lib/.
 /lib/

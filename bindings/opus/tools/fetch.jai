@@ -1,7 +1,5 @@
 // Installs the published archive for this platform into lib/<platform>/, checked against tools/prebuilts.sha256.
-//   jaic tools/fetch.jai -exe tools/fetch.bin && tools/fetch.bin
-//   jaic tools/fetch.jai -interp
-// Pass `-- base=<url>` to -interp, or `base=<url>` to the program, to use a mirror.
+// `jaic build.jai -interp -- libs opus` runs this. VERSION is the release tag's version: release opus-<VERSION>.
 #load "../../../tools/build_common.jai";
 
 VERSION :: "1.6.1";
