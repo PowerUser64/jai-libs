@@ -2,6 +2,8 @@
 // saying so, if the model or recording is missing. Get them with
 //   jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model
 // Set WHISPER_MODELS to use a folder other than models/.
+// Serial: each test here starts ggml's worker threads, which spin while they wait. Running several at once on a small machine
+// oversubscribes it: on the 4-thread Windows runners this took tests from seconds to past the 120-second limit.
 #import "Basic";
 #import "String";
 #import "Math";
@@ -74,7 +76,7 @@ greedy_matches_whisper_cli :: (t: *Test) {
     require(error.kind == .NONE, error_text(error));
     expect_equal(transcript.language, "en");
     expect_segments(transcript.segments, GREEDY);
-} @test
+} @test @serial
 
 greedy_tokens_match_whisper_cli :: (t: *Test) {
     f := open_fixture(t);
@@ -102,7 +104,7 @@ greedy_tokens_match_whisper_cli :: (t: *Test) {
             expect_equal(token_text(f.whisper, g.id), g.text);
         }
     }
-} @test
+} @test @serial
 
 beam_search_matches_whisper_cli :: (t: *Test) {
     f := open_fixture(t);
@@ -111,7 +113,7 @@ beam_search_matches_whisper_cli :: (t: *Test) {
     defer free_transcript(*transcript);
     require(error.kind == .NONE, error_text(error));
     expect_segments(transcript.segments, BEAM);
-} @test
+} @test @serial
 
 word_segments_match_whisper_cli :: (t: *Test) {
     f := open_fixture(t);
@@ -120,7 +122,7 @@ word_segments_match_whisper_cli :: (t: *Test) {
     defer free_transcript(*transcript);
     require(error.kind == .NONE, error_text(error));
     expect_segments(transcript.segments, WORDS);
-} @test
+} @test @serial
 
 untimed_matches_whisper_cli :: (t: *Test) {
     f := open_fixture(t);
@@ -130,7 +132,7 @@ untimed_matches_whisper_cli :: (t: *Test) {
     builder: String_Builder;
     for transcript.segments append(*builder, it.text);
     expect_equal(builder_to_string(*builder,, temp), UNTIMED);
-} @test
+} @test @serial
 
 tokenizer_agrees_with_the_model :: (t: *Test) {
     f := open_fixture(t);
@@ -145,7 +147,7 @@ tokenizer_agrees_with_the_model :: (t: *Test) {
     expect_equal(builder_to_string(*builder,, temp), " And so my fellow Americans");
     expect_equal(token_text(f.whisper, -1), "");
     expect_equal(token_text(f.whisper, 1 << 20), "");
-} @test
+} @test @serial
 
 Progress :: struct {
     percents: [..] int;
@@ -170,7 +172,7 @@ calls_back_as_it_goes :: (t: *Test) {
     expect(progress.percents.count > 0, "no progress");
     for 1..progress.percents.count - 1 expect(progress.percents[it] >= progress.percents[it - 1]);
     expect(progress.asked > 0, "should_abort never asked");
-} @test
+} @test @serial
 
 stops_when_asked :: (t: *Test) {
     f := open_fixture(t);
@@ -185,7 +187,7 @@ stops_when_asked :: (t: *Test) {
     again:, error = transcribe(*f.whisper, f.samples, .{threads = 4},, temp);
     expect(error.kind == .NONE);
     expect_segments(again.segments, GREEDY);
-} @test
+} @test @serial
 
 transcribes_from_two_threads_at_once :: (t: *Test) {
     f := open_fixture(t);
@@ -213,7 +215,7 @@ transcribes_from_two_threads_at_once :: (t: *Test) {
         expect(it.ok, tprint("thread % failed", it_index));
         expect_equal(it.text, GREEDY[1].text);
     }
-} @test
+} @test @serial
 
 opens_from_memory :: (t: *Test) {
     model := model_path("ggml-tiny.en.bin");
@@ -230,7 +232,7 @@ opens_from_memory :: (t: *Test) {
     defer close(*whisper);
     require(error.kind == .NONE, error_text(error));
     expect_equal(whisper.model_type, "tiny");
-} @test
+} @test @serial
 
 refuses_bad_input :: (t: *Test) {
     f := open_fixture(t);
@@ -244,4 +246,4 @@ refuses_bad_input :: (t: *Test) {
     expect_equal(german.kind, Whisper_Error_Kind.INVALID_INPUT);
     _, translate := transcribe(*f.whisper, f.samples, .{translate = true});
     expect_equal(translate.kind, Whisper_Error_Kind.INVALID_INPUT);
-} @test
+} @test @serial

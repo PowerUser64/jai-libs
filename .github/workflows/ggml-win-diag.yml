@@ -46,7 +46,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tool: [{name: msvc, args: ""}, {name: clang-cl, args: "-T ClangCL"}]
+        tool:
+          - {name: msvc-avx2, args: "-DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON"}
+          - {name: msvc-avx512, args: "-DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_AVX512=ON -DGGML_AVX512_VBMI=ON -DGGML_AVX512_VNNI=ON"}
+          - {name: clang-cl-avx2, args: "-T ClangCL -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON"}
     runs-on: windows-2025
     timeout-minutes: 90
     defaults: {run: {shell: pwsh}}
@@ -67,17 +70,17 @@ jobs:
           (Get-FileHash l.tgz -Algorithm SHA256).Hash
           tar xzf l.tgz
           cd llama.cpp-b12359
-          cmake -S . -B b ${{ matrix.tool.args }} -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_OPENMP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_CURL=OFF | Select-Object -Last 3
-          cmake --build b --config Release -j4 --target llama-simple | Select-Object -Last 2
-          $o = "$env:GITHUB_WORKSPACE/bindings/llama/tools/oracle/simple_ids.cpp"
-          Add-Content b/CMakeListsNote.txt "oracle"
-          Copy-Item $o examples/simple/simple.cpp
+          cmake -S . -B b ${{ matrix.tool.args }} -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_CURL=OFF | Select-Object -Last 3
+          Copy-Item "$env:GITHUB_WORKSPACE/bindings/llama/tools/oracle/simple_ids.cpp" examples/simple/simple.cpp
+          (Get-Item examples/simple/simple.cpp).LastWriteTime = Get-Date
           cmake --build b --config Release -j4 --target llama-simple | Select-Object -Last 1
       - name: Speed
         run: |
           $m = "$env:GITHUB_WORKSPACE/bindings/llama/models/stories15M-q4_0.gguf"
           cd llama.cpp-b12359/b/bin/Release
-          & ./llama-simple.exe -m $m -n 64 "Once upon a time, there was a little girl named Lily." 2>$null | Select-Object -Last 2
+          & ./llama-simple.exe -m $m -n 64 "Once upon a time, there was a little girl named Lily." 2>greedy.err | Select-Object -Last 1
+          (Get-Content greedy.err | Select-String -Pattern 'ids|^\s*\d+\s*$' | Select-Object -Last 3) -join ' '
           $env:ORACLE_TEMP="0.8"; $env:ORACLE_TOPK="40"; $env:ORACLE_TOPP="0.95"; $env:ORACLE_SEED="42"
           & ./llama-simple.exe -m $m -n 64 "Once upon a time, there was a little girl named Lily." 2>seeded.err | Select-Object -Last 2
-          Get-Content seeded.err | Select-String -Pattern '^\s*\d+[ ,]|ids' | Select-Object -Last 2
+          "SEEDED IDS last 6:"; Get-Content seeded.err | Select-String -Pattern '^\s*-?\d+\s*$' | Select-Object -Last 6 | ForEach-Object { $_.Line.Trim() }
+          Get-Content seeded.err | Where-Object { $_ -notmatch 'llama_|print_info|load|ggml_|graph|sched|^\s*$' } | Select-Object -Last 4

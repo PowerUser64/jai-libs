@@ -2,6 +2,8 @@
 // itself, saying so, if its model is missing. Get them with
 //   jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model
 // Set LLAMA_MODELS to use a folder other than models/.
+// Serial: each test here starts ggml's worker threads, which spin while they wait. Running several at once on a small machine
+// oversubscribes it: on the 4-thread Windows runners this took tests from seconds to past the 120-second limit.
 #import "Basic";
 #import "String";
 #import "Math";
@@ -51,7 +53,7 @@ describes_the_model :: (t: *Test) {
     expect_equal(end_of_text(model), 2);
     expect(is_end_of_generation(model, 2));
     expect(!is_end_of_generation(model, 2296));
-} @test
+} @test @serial
 
 tokenizes_as_upstream :: (t: *Test) {
     model := open_model(t);
@@ -75,7 +77,7 @@ tokenizes_as_upstream :: (t: *Test) {
         round := detokenize(model, tokenize(model, it, add_special = false,, temp),, temp);
         expect_equal(round, it);
     }
-} @test
+} @test @serial
 
 greedy_matches_llama_simple :: (t: *Test) {
     model := open_model(t);
@@ -93,7 +95,7 @@ greedy_matches_llama_simple :: (t: *Test) {
     expect_equal(result.text, GREEDY_TEXT);
     expect_equal(result.stop, Llama_Stop.MAX_TOKENS);
     expect_equal(ctx.used, PROMPT_TOKENS.count + GREEDY_TOKENS.count - 1);
-} @test
+} @test @serial
 
 seeded_sampling_matches_upstream :: (t: *Test) {
     model := open_model(t);
@@ -127,7 +129,7 @@ seeded_sampling_matches_upstream :: (t: *Test) {
     same := different.tokens.count == SAMPLED_TOKENS.count;
     if same for different.tokens if it != SAMPLED_TOKENS[it_index] same = false;
     expect(!same, "seed 7 gave what seed 42 gave");
-} @test
+} @test @serial
 
 Stream :: struct {
     pieces: [..] string;
@@ -168,7 +170,7 @@ streams_each_token :: (t: *Test) {
     rest:, error = generate(*ctx, *sampler, token_piece(model, GREEDY_TOKENS[10]), .{max_tokens = 4},, temp);
     require(error.kind == .NONE, error_text(error));
     expect(rest.tokens.count == 4);
-} @test
+} @test @serial
 
 fills_the_context :: (t: *Test) {
     model := open_model(t);
@@ -189,7 +191,7 @@ fills_the_context :: (t: *Test) {
     ok:, error = generate(*ctx, *sampler, PROMPT, .{max_tokens = 4},, temp);
     expect(error.kind == .NONE, error_text(error));
     expect_tokens(ok.tokens, array_view(GREEDY_TOKENS, 0, 4));
-} @test
+} @test @serial
 
 stops_when_flagged :: (t: *Test) {
     model := open_model(t);
@@ -208,7 +210,7 @@ stops_when_flagged :: (t: *Test) {
     result:, error = generate(*ctx, *sampler, PROMPT, .{max_tokens = 8},, temp);
     expect(error.kind == .NONE, error_text(error));
     expect_tokens(result.tokens, array_view(GREEDY_TOKENS, 0, 8));
-} @test
+} @test @serial
 
 embeds_as_upstream :: (t: *Test) {
     model := open_model(t);
@@ -246,7 +248,7 @@ embeds_as_upstream :: (t: *Test) {
     defer close(*sampler);
     _, cannot := generate(*ctx, *sampler, "x");
     expect_equal(cannot.kind, Llama_Error_Kind.INVALID_INPUT);
-} @test
+} @test @serial
 
 // Inputs on which every upstream build tried agrees to about 1e-7 (see golden.jai). 1e-4 allows for the adding order of
 // other CPU variants, far below the values' own size (~0.05).
@@ -267,7 +269,7 @@ agrees_with_upstream_to_rounding :: (t: *Test) {
     check(*ctx, "Hello", EMBEDDING_HELLO);
     check(*ctx, "Be kind to others.", EMBEDDING_KIND);
     check(*ctx, "My dog likes to chase cats.", EMBEDDING_DOG);
-} @test
+} @test @serial
 
 applies_chat_templates :: (t: *Test) {
     // Upstream's own cases from tests/test-chat-template.cpp at b12359: its conversation, two of its templates and the
@@ -303,7 +305,7 @@ applies_chat_templates :: (t: *Test) {
 
     names := llama_chat_templates(,, temp);
     expect(array_find(names, "chatml") && array_find(names, "llama3") && array_find(names, "gemma"), tprint("%", names));
-} @test
+} @test @serial
 
 chats_with_a_model :: (t: *Test) {
     // stories15M has no chat template of its own, so the conversation is formatted with a named one and its special
@@ -321,13 +323,13 @@ chats_with_a_model :: (t: *Test) {
     require(error.kind == .NONE, error_text(error));
     expect(result.tokens.count == 8);
     expect(result.prompt_tokens > 8);
-} @test
+} @test @serial
 
 loads_only_the_vocabulary :: (t: *Test) {
     model := open_model(t, options = .{vocabulary_only = true});
     defer close(*model);
     expect_tokens(tokenize(model, PROMPT,, temp), PROMPT_TOKENS);
-} @test
+} @test @serial
 
 reports_loading_progress :: (t: *Test) {
     path := model_path(STORIES);
@@ -346,7 +348,7 @@ reports_loading_progress :: (t: *Test) {
     defer close(*stopped);
     expect_equal(stop_error.kind, Llama_Error_Kind.ABORTED);
     expect(stopped.handle == null);
-} @test
+} @test @serial
 
 the_tiny_model_runs_too :: (t: *Test) {
     model := open_model(t, "stories260K.gguf");
@@ -360,4 +362,4 @@ the_tiny_model_runs_too :: (t: *Test) {
     require(error.kind == .NONE, error_text(error));
     expect_tokens(result.tokens, TINY_TOKENS);
     expect_equal(result.text, TINY_TEXT);
-} @test
+} @test @serial
