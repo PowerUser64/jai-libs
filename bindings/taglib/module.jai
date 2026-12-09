@@ -297,12 +297,13 @@ Taglib_Properties :: struct {
 
 // `for map` gives each [Taglib_Property] in turn as `it`, with `it_index`; it lives as long as the map. This needs a
 // plain `#import "taglib"`, or a `using` of it.
-for_expansion :: (map: Taglib_Properties, body: Code, flags: For_Flags) #expand {
+for_expansion :: (map: Taglib_Properties, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "taglib.properties: a property map goes forward, by value");
     for index: 0..map.entries.count - 1 {
-        `it := map.entries[index];
-        `it_index := index;
-        #insert body;
+        it := map.entries[index];
+        it_index := index;
+        #scope_bind(iterators)(it, it_index);
+        #insert,scope(body_scope) body;
     }
 }
 

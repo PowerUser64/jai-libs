@@ -394,24 +394,25 @@ Each_Row :: struct(T: Type, where: Code, order_by: Code, descending: bool, call:
 }
 
 // See [each].
-for_expansion :: (e: Each_Row($T, $where, $order_by, $descending, $call), body: Code, flags: For_Flags) #expand {
+for_expansion :: (e: Each_Row($T, $where, $order_by, $descending, $call), body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "sqlite/orm: each() goes forward, by value");
     conn := e.conn;
     limit := e.limit;
     offset := e.offset;
     #insert #run select_code(T, where, order_by, descending, call, true);
     defer orm_release(*s);
-    `it_index := -1;
-    `it: T;
+    it_index := -1;
+    it: T;
     e.error.* = .{};
     while !err.kind {
         has_row, step_err := step(s.stmt);
         if step_err.kind { err = with_sql(step_err, SQL); break; }
         if !has_row break;
         it_index += 1;
-        err = read_model(s.stmt, *`it);
+        err = read_model(s.stmt, *it);
         if err.kind break;
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
     e.error.* = err;
 }

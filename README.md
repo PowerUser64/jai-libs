@@ -179,6 +179,8 @@ Run the `publish-prebuilts` workflow by hand for each binding:
 
 ## Licenses
 
+CI gets Jacket 0.45.0 from an [unmodified mirror](https://github.com/PowerUser64/jai-libs/releases/tag/jacket-0.45.0-1) in this repository, so an upstream release disappearing can't stop it; install Jacket yourself [from upstream](https://github.com/matteopolak/jacket). Jacket's compiler and tools are AGPL-3.0, with a runtime library exception for its standard library; this repository stays MIT. The `jacket/` submodule pins the matching source for reference: nothing builds it, and clones don't need it.
+
 This repository's own code is under the [MIT License](LICENSE): the bindings' Jai code, the build scripts and the docs. That doesn't extend to the libraries the bindings wrap, the archives built from them, or the copies of their headers under `vendor/`, which keep their own licenses, listed in the table above and in each binding's README. A program linking a binding has to meet the wrapped library's terms too: FFmpeg, libfaust, Chromaprint and libsoxr are LGPL as built here, and static linking carries relinking obligations for programs you distribute.
 
 [ports/staffpad-timestretch](ports/staffpad-timestretch/) is the exception. It's derived from Audacity's GPL code, so it's under the GPL, version 2 or later, as its own [LICENSE](ports/staffpad-timestretch/LICENSE) says, and the MIT License doesn't cover it. Distributing a program that imports it means offering the whole program under GPL-compatible terms, with source. It's kept out of the integration test and demo for that reason.
