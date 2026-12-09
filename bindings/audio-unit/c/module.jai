@@ -315,6 +315,7 @@ kAudioUnitParameterFlag_CFNameRelease :: 0x10;
 kAudioUnitParameterFlag_MeterReadOnly :: 0x8000;
 kAudioUnitParameterFlag_ValuesHaveStrings :: 0x200000;
 kAudioUnitParameterFlag_CanRamp :: 0x2000000;
+kAudioUnitParameterFlag_DisplayLogarithmic :: 0x400000;
 kAudioUnitParameterFlag_ExpertMode :: 0x4000000;
 kAudioUnitParameterFlag_NonRealTime :: 0x1000000;
 kAudioUnitParameterFlag_HasCFNameString :: 0x8000000;

@@ -75,6 +75,7 @@ main :: () {
     // doesn't ship its own copy.
     copy_or_die(tprint("%/lib/src/parser.h", source), "vendor/include/tree_sitter/parser.h");
     copy_or_die(tprint("%/LICENSE", source), "vendor/licenses/tree-sitter-LICENSE");
+    copy_or_die(tprint("%/lib/src/unicode/LICENSE", source), "vendor/licenses/tree-sitter-icu-LICENSE");
     for g: GRAMMARS {
         copy_or_die(tprint("%/%/LICENSE", work, g.folder), tprint("vendor/licenses/tree-sitter-%-LICENSE", g.name));
         make_directory_if_it_does_not_exist(tprint("tests/corpus/%", g.name), recursive = true);

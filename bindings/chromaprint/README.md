@@ -98,9 +98,9 @@ print("%\n", C.chromaprint_get_algorithm(f.handle));
 
 ### Using it at compile time
 
-With `lib/linux-x64/libchromaprint.so` in place, which is committed, compile-time code can call everything here. For example, `#run` can fingerprint a built-in sound, and the final program still links the static archive, with no shared library at run time. Without that file, `#run` gives a clear error, and can't silently load a system `libchromaprint`, which may be another version.
+With `lib/linux-x64/libchromaprint.so` in place, which comes with the published archive, compile-time code can call everything here. For example, `#run` can fingerprint a built-in sound, and the final program still links the static archive, with no shared library at run time. Without that file, `#run` gives a clear error, and can't silently load a system `libchromaprint`, which may be another version.
 
-`tools/make_shared.jai` makes this file for the host. Only Linux x64 has been run, and only there is the file committed. Nothing in this module calls back from C, so the known problem with callbacks into `#run` doesn't arise.
+`tools/make_shared.jai` makes this file for the host. Only Linux x64 has been run, and only there is the file published. Nothing in this module calls back from C, so the known problem with callbacks into `#run` doesn't arise.
 
 ## Platforms
 
@@ -136,7 +136,7 @@ Linked with every other binding in this repository in one program, on linux-x64:
 | macOS | Xcode Command Line Tools |
 | Windows | A Visual Studio prompt (`cl`, `lib`) |
 
-The committed Linux archives (about 140 KB each) were built with Zig for a glibc 2.28 floor. `tools/build_libs.jai` has a cross-build mode for that; see the top of that file. A plain build with GCC on the host works too, and fails if anything from a C++ runtime is left over.
+The published Linux archives (about 140 KB each) were built with Zig for a glibc 2.28 floor. `tools/build_libs.jai` has a cross-build mode for that; see the top of that file. A plain build with GCC on the host works too, and fails if anything from a C++ runtime is left over.
 
 ```sh
 jaic tools/build_libs.jai -interp -- force     # the archive

@@ -170,13 +170,16 @@ static void gain(void) {
     double worst = 0;
     for (int c = 0; c < 2; c++) for (int i = 0; i < 256; i++) { double e = fabs(out[c][i] - in[c][i] * 0.49999999501); if (e > worst) worst = e; }
     CHECK(worst < 1e-6, "-6.0206 dB is off by %g", worst);
-    /* A run longer than maxBlockLength is split, not cut. */
-    float long_in[1500], long_out[1500];
-    for (int i = 0; i < 1500; i++) long_in[i] = 1;
-    lilv_instance_connect_port(inst, 0, long_in);
-    lilv_instance_connect_port(inst, 2, long_out);
+    /* A run longer than maxBlockLength is split, not cut. Every audio port needs the room: the plugin writes them all. */
+    float long_in[2][1500], long_out[2][1500];
+    for (int c = 0; c < 2; c++) {
+        for (int i = 0; i < 1500; i++) long_in[c][i] = 1;
+        lilv_instance_connect_port(inst, c, long_in[c]);
+        lilv_instance_connect_port(inst, 2 + c, long_out[c]);
+    }
     lilv_instance_run(inst, 1500);
-    CHECK(fabsf(long_out[1499] - 0.5f) < 1e-6 && fabsf(long_out[700] - 0.5f) < 1e-6, "a 1500-frame run gives %g at 1499", long_out[1499]);
+    for (int c = 0; c < 2; c++)
+        CHECK(fabsf(long_out[c][1499] - 0.5f) < 1e-6 && fabsf(long_out[c][700] - 0.5f) < 1e-6, "a 1500-frame run gives %g at 1499 on channel %d", long_out[c][1499], c);
 
     /* The state: the core's bytes, as an atom:Chunk under the plugin's key. */
     const LV2_State_Interface* si = (const LV2_State_Interface*) lilv_instance_get_extension_data(inst, LV2_STATE__interface);
@@ -367,8 +370,21 @@ static void delay(void) {
     printf("delay: done\n");
 }
 
+/* tests/param_scales: lilv sees pprops:logarithmic on the log parameter and on nothing else. */
+static void scales(void) {
+    const LilvPlugin* p = find("urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.scales");
+    if (!p) return;
+    const char* logarithmic = "http://lv2plug.in/ns/ext/port-props#logarithmic";
+    CHECK(has_property(p, port_by_symbol(p, "cutoff"), logarithmic), "cutoff, scale=log, isn't logarithmic");
+    CHECK(!has_property(p, port_by_symbol(p, "amount"), logarithmic), "amount, a skew, is logarithmic");
+    CHECK(!has_property(p, port_by_symbol(p, "shape"), logarithmic), "shape, scale=exp, is logarithmic");
+    CHECK(!has_property(p, port_by_symbol(p, "mix"), logarithmic), "mix, linear, is logarithmic");
+    printf("scales: done\n");
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { printf("usage: host <LV2_PATH>\n"); return 2; }
+    setvbuf(stdout, NULL, _IOLBF, 0);   /* so a crash in a plugin or lilv doesn't lose the lines before it */
     options[0] = (LV2_Options_Option) {LV2_OPTIONS_INSTANCE, 0, map_uri(NULL, LV2_BUF_SIZE__maxBlockLength), sizeof(int32_t), map_uri(NULL, LV2_ATOM__Int), &max_block};
     memset(&options[1], 0, sizeof options[1]);
     world = lilv_world_new();
@@ -379,6 +395,7 @@ int main(int argc, char** argv) {
     gain();
     probe();
     delay();
+    scales();
     lilv_world_free(world);
     if (failures) { printf("%d checks failed\n", failures); return 1; }
     printf("all checks passed\n");

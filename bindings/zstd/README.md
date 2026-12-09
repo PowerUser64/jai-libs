@@ -97,7 +97,7 @@ C.ZSTD_CCtx_setParameter(compressor.handle, .targetCBlockSize, 4096);
 
 ### Using it at compile time
 
-With `lib/linux-x64/libzstd.so` in place, which is committed, compile-time code can call everything here. For example, `#run` can compress an asset that the program embeds, and the final program still links the static archive, with no shared library at run time:
+With `lib/linux-x64/libzstd.so` in place, which comes with the published archive, compile-time code can call everything here. For example, `#run` can compress an asset that the program embeds, and the final program still links the static archive, with no shared library at run time:
 
 ```jai
 ASSET  :: #run read_entire_file("asset.txt");
@@ -110,7 +110,7 @@ pack :: (text: string) -> string {
 }
 ```
 
-Without that file, `#run` gives a clear error, and can't silently load a system `libzstd`, which may be another version. `tools/make_shared.jai` makes the file for the host. Only linux-x64 has been run, and only there is the file committed. Nothing in this module calls back from C, so the known problem with callbacks into `#run` doesn't arise.
+Without that file, `#run` gives a clear error, and can't silently load a system `libzstd`, which may be another version. `tools/make_shared.jai` makes the file for the host. Only linux-x64 has been run, and only there is the file published. Nothing in this module calls back from C, so the known problem with callbacks into `#run` doesn't arise.
 
 ## How it's built
 

@@ -2,3 +2,6 @@
 archive = "box2d"
 run = ["hello", "queries"]
 compile = []
+version = "3.2.0-1"
+license = "MIT"
+license_files = ["vendor/licenses/box2d-LICENSE"]

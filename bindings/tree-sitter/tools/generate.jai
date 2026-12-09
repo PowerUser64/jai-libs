@@ -48,7 +48,7 @@ main :: () {
         exit(1);
     }
     // A parameter named `string` shadows the type and doesn't compile.
-    BEFORE :: "TSDecodeFunction :: #type (string: *u8,";
+    BEFORE :: "TSDecodeFunction :: #type (_string: *u8,";
     if !contains(text, BEFORE) {
         print("error: TSDecodeFunction has changed; check its parameter names\n");
         exit(1);

@@ -258,6 +258,42 @@ wheel_and_double_click :: (t: *Test) {
     expect_equal(host.values[0], 0.0);
 } @test
 
+// Windows gives GetMessageTime, a signed 32 bits of milliseconds since boot: negative from 24.8 days of uptime, and
+// jumping from the most positive to the most negative value then. The times here are what it would give.
+double_clicks_on_a_clock_that_goes_negative_and_wraps :: (t: *Test) {
+    class := make_plugin_class(Gui_Tester);
+    host: Fake_Host;
+    e, instance := make_test_editor(*class, *host);
+    defer { destroy_editor(e); destroy_instance(instance); }
+    click :: (time: int) #expand {
+        press(e, KNOB_X, KNOB_Y, time = time);
+        release(e, KNOB_X, KNOB_Y);
+    }
+    // The very first press, at a negative time, in the place a press was never made at.
+    MINUS_25_DAYS :: -2000000000;
+    host.values[0] = 0;
+    click(MINUS_25_DAYS);
+    expect_equal(host.values[0], 0.0, "one click was a double click");
+    // A double click still works there.
+    click(MINUS_25_DAYS + 200);
+    expect_equal(host.values[0], -6.0, "no double click at a negative time");
+    // And it's over: long after, one click on the same spot is one click.
+    host.values[0] = 0;
+    click(MINUS_25_DAYS + 5000);
+    expect_equal(host.values[0], 0.0, "a click long after a double click was another double click");
+    // A third click soon after a double click is the start of a new pair, not a second double click.
+    click(MINUS_25_DAYS + 20000);
+    click(MINUS_25_DAYS + 20200);
+    host.values[0] = 0;
+    click(MINUS_25_DAYS + 20300);
+    expect_equal(host.values[0], 0.0, "the click after a double click paired with it");
+    // The wrap: the clock goes from the most positive to the most negative, so the difference is hugely negative.
+    host.values[0] = 0;
+    click(2147483000);
+    click(-2147483000);
+    expect_equal(host.values[0], 0.0, "the clock's wrap was taken for a double click");
+} @test
+
 toggles_flip_and_read_only_stays :: (t: *Test) {
     class := make_plugin_class(Gui_Tester);
     host: Fake_Host;

@@ -12,10 +12,8 @@ visitor :: (decl: *Declaration, parent: *Declaration) -> Declaration_Visit_Resul
     // The generator drops `extern` from globals, which would make them new, zeroed Jai variables (guide 2.5).
     // sqlite3_version is a `const char[]`, not a pointer; it is declared by hand in the footer so it keeps its address.
     if !parent && decl.kind == .DECLARATION {
-        if decl.name == "sqlite3_version" decl.decl_flags |= .OMIT_FROM_OUTPUT;
-        if decl.name == "sqlite3_temp_directory" || decl.name == "sqlite3_data_directory" {
-            decl.foreign_name = decl.name;
-            decl.library = find_lib_for_foreign_name(decl.name);
+        if decl.name == "sqlite3_version" || decl.name == "sqlite3_temp_directory" || decl.name == "sqlite3_data_directory" {
+            decl.decl_flags |= .OMIT_FROM_OUTPUT;
         }
     }
     return .RECURSE;
@@ -25,8 +23,8 @@ FOOTER :: #string END
 #scope_export
 // Hand-written: what the generator cannot express (guide 2.5).
 version: [1] u8 #elsewhere sqlite3_lib "sqlite3_version";    // Really `const char[]`: use `version.data`.
-STATIC    :: cast(destructor_type) null;
-TRANSIENT :: cast(destructor_type) cast(*void) -1;
+temp_directory: *u8 #elsewhere sqlite3_lib "sqlite3_temp_directory";
+data_directory: *u8 #elsewhere sqlite3_lib "sqlite3_data_directory";
 
 // vec1, the vector-search extension built into the same archive (tools/build_libs.jai). Its entry point, for
 // `auto_extension`; `sqlite/vector` wraps it. A program that never calls it links none of vec1.

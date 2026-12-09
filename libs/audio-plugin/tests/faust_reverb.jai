@@ -1,4 +1,4 @@
-// The Faust reverb, examples/faust_reverb, through the test host: fully as CLAP, and as VST3, VST 2 and (on macOS) AU
+// The Faust reverb, examples/faust_reverb, through the test host: fully as CLAP, and as VST3 and (on macOS) AU
 // for what shows the same DSP is behind every format. Run from tests/clap.jai's one test, after the other examples.
 //
 // What's known independently of Faust's code, from zita-rev1's design as reverbs.lib documents it and plain algebra:
@@ -413,9 +413,6 @@ reverb_reports_its_tail :: () {
 // At the defaults (mix 25, pre-delay 40 ms: 960 samples of input delay) an impulse gives 0.75 at once and then silence
 // until the reverberation, through every format's host.
 reverb_in_other_formats :: () {
-    #if OS == .WINDOWS      suffix := ".dll";
-    else #if OS == .MACOS   suffix := ".vst";
-    else                    suffix := ".so";
     reverb_path();
     root := tprint("%../examples/faust_reverb", #filepath);
     check :: (format: string, l: [] float, r: [] float) #expand {
@@ -427,24 +424,6 @@ reverb_in_other_formats :: () {
         expect(late > 1.0e-4, tprint("%: no reverberation", format));
     }
     frames := 8 * BLOCK;
-    {
-        library, error := open_vst2(tprint("%/Reverb%", root, suffix));
-        defer close(*library);
-        expect_equal(error, "");
-        plugin, plugin_error := create_vst2_plugin(*library, SR, BLOCK);
-        defer close(*plugin);
-        expect_equal(plugin_error, "");
-        if !plugin_error {
-            expect_equal(dispatch(plugin.instance, .GET_TAIL_SAMPLES), 580800);
-            input := impulse(frames);
-            l, r := NewArray(frames, float,, temp), NewArray(frames, float,, temp);
-            for at: 0..frames / BLOCK - 1 {
-                in := array_view(input, at * BLOCK, BLOCK);
-                expect(process(plugin, .[in, in], .[array_view(l, at * BLOCK, BLOCK), array_view(r, at * BLOCK, BLOCK)]));
-            }
-            check("VST 2", l, r);
-        }
-    }
     {
         library, error := open_vst3(tprint("%/Reverb.vst3", root));
         defer close(*library);

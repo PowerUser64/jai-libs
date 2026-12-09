@@ -1,5 +1,5 @@
 // Builds host.c against lilv (pkg-config lilv-0: liblilv-dev on Ubuntu, `brew install lilv` on macOS) and runs it on
-// the gain example, the probe and the delay, built first with their build scripts, with only their bundles and the
+// the gain example, the probe, the delay and tests/param_scales, built first with their build scripts, with only their bundles and the
 // LV2 specifications on LV2_PATH. For CI and maintainers, from libs/audio-plugin:
 //   jaic tests/lv2_c_host/run.jai -interp
 // lilv has no package for the Windows runners, so this is Linux and macOS only.
@@ -11,10 +11,11 @@ main :: () {
     run("jaic", "examples/gain/build.jai", "-import_dir", "..");
     run("jaic", "tests/probe/build.jai", "-import_dir", "..");
     run("jaic", "tests/latency/build.jai", "-import_dir", "..");
+    run("jaic", "tests/param_scales/build.jai", "-import_dir", "..");
     path := ".build/lv2_path";
     if file_exists(path) delete_directory_tree(path);
     make_directory_if_it_does_not_exist(path, recursive = true);
-    for string.["examples/gain/Gain.lv2", "tests/probe/Probe.lv2", "tests/latency/Delay.lv2"] {
+    for string.["examples/gain/Gain.lv2", "tests/probe/Probe.lv2", "tests/latency/Delay.lv2", "tests/param_scales/Scales.lv2"] {
         run("cp", "-R", it, tprint("%/", path));
     }
     result, flags, err := run_command("pkg-config", "--cflags", "--libs", "lilv-0", capture_and_return_output = true);

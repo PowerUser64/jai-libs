@@ -1,8 +1,7 @@
 // Where an editor's scale comes from. A host's explicit scale always wins: CLAP's gui.set_scale, VST3's
-// IPlugViewContentScaleSupport::setContentScaleFactor, or VST 2's effVendorSpecific 'PreS' 'AeCs' (see
-// vst2/module.jai). Without one, the adapters ask the system when the editor is made, again when it opens in the
+// IPlugViewContentScaleSupport::setContentScaleFactor. Without one, the adapters ask the system when the editor is made, again when it opens in the
 // host's window, and whenever the platform says the scale changed while it's open; then they ask the host for the new
-// size (CLAP request_resize, VST3 IPlugFrame::resizeView, VST 2 host opcode 0x0F).
+// size (CLAP request_resize, VST3 IPlugFrame::resizeView).
 //
 // From the system:
 // - **X11** (Linux, and XWayland): [detect_x11_scale] on what the X server and environment say. The DPI is the
@@ -157,7 +156,7 @@ detect_system_scale :: (parent: *void = null, e: *Editor = null) -> scale: float
 }
 
 // The host's own scale: it wins over the system's from now on. An open window takes the new size; the host, having
-// said the scale, asks for the size itself (CLAP, VST3) or is told by the adapter (VST 2).
+// said the scale, asks for the size itself.
 set_host_scale :: (e: *Editor, scale: float64) -> size_changed: bool {
     e.scale_source = .HOST;
     return apply_scale(e, scale);

@@ -1,3 +1,6 @@
 # Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
 run = []
 compile = ["gain/build", "faust_lowpass/build", "faust_reverb/build", "synth/build"]
+needs = ["audio-unit", "clap", "dsp", "font", "lv2", "miniaudio", "vst3"]
+version = "0.1.0"
+license = "MIT"

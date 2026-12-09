@@ -3,3 +3,6 @@ archive = "sherpa-onnx"
 run = ["hello"]
 compile = ["keywords", "speaker_id", "streaming", "transcribe_file", "tts", "vad"]
 windows_needs = ["onnxruntime"]   # on Windows its programs link onnxruntime's ONNX Runtime
+version = "2.0.3-5"
+license = "Apache-2.0; onnxruntime and many third-party parts, including MPL-2.0 Eigen"
+license_files = ["vendor/licenses/LICENSE-onnxruntime", "vendor/licenses/ThirdPartyNotices.txt", "vendor/licenses/kaldi-decoder-LICENSE", "vendor/licenses/kaldi-hmm-gmm-LICENSE", "vendor/licenses/kaldi-native-fbank-LICENSE", "vendor/licenses/kaldi-native-io-LICENSE", "vendor/licenses/kaldifst-LICENSE", "vendor/licenses/kissfft-COPYING", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/openfst-COPYING", "vendor/licenses/sherpa-onnx-LICENSE", "vendor/licenses/ssentencepiece-LICENSE", "vendor/licenses/utf8proc-LICENSE.md"]

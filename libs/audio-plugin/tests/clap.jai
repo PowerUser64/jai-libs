@@ -28,10 +28,10 @@ clap_and_au_adapters :: (t: *Test) {
     bad_states_are_refused();
     probe_parameters_come_from_notes();
     notes_and_midi_land_on_their_samples();
+    a_midi_control_change_comes_back_on_its_sample();
     allocating_on_the_audio_thread_stops_the_plugin();
     denormals_flush_inside_the_plugin_only();
-    vst2_adapter();   // tests/vst2.jai, here so the plugins are built once
-    vst3_adapter();   // tests/vst3.jai, likewise
+    vst3_adapter();   // tests/vst3.jai, here so the plugins are built once
     #if OS == .MACOS au_checks();   // tests/au.jai
     examples_checks();              // tests/examples.jai
     faust_reverb_checks();          // tests/faust_reverb.jai
@@ -315,6 +315,32 @@ notes_and_midi_land_on_their_samples :: () {
         e := plugin.received[0];
         expect(e.type == 3 && e.time == 90 && e.key == 64, tprint("received %", e));
     }
+}
+
+// The plugin's raw MIDI out at its own sample, a note on of velocity 0 ending a note, and events lasting one block.
+a_midi_control_change_comes_back_on_its_sample :: () {
+    library, error := open_clap(probe_path());
+    defer close(*library);
+    plugin, plugin_error := create_plugin(*library, PROBE_ID);
+    defer close(*plugin);
+    expect_equal(plugin_error, "");
+    if plugin_error return;
+    l := NewArray(256, float,, temp);
+    r := NewArray(256, float,, temp);
+    silence := NewArray(256, float,, temp);
+    send_midi(plugin, .[0x91, 32, 100], time = 150);
+    send_midi(plugin, .[0x91, 32, 0], time = 200);    // velocity 0: a note off
+    send_midi(plugin, .[0xB0, 7, 99], time = 220);    // a control change, which the probe sends back
+    expect(process(plugin, .[silence, silence], .[l, r]));
+    expect(r[149] == 0 && r[150] == 0.25 && r[199] == 0.25 && r[200] == 0, tprint("note: % % % %", r[149], r[150], r[199], r[200]));
+    expect_equal(plugin.received.count, 1);
+    if plugin.received.count {
+        e := plugin.received[0];
+        expect(e.type == xx C.CLAP_EVENT.MIDI && e.time == 220 && e.midi[0] == 0xB0 && e.midi[1] == 7 && e.midi[2] == 99, tprint("received %", e));
+    }
+    expect(process(plugin, .[silence, silence], .[l, r]));
+    expect_equal(plugin.received.count, 0);
+    expect(r[0] == 0 && r[255] == 0, tprint("after: % %", r[0], r[255]));
 }
 
 allocating_on_the_audio_thread_stops_the_plugin :: () {

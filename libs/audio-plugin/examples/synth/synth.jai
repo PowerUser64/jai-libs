@@ -104,7 +104,7 @@ Synth :: struct {
     }
 }
 
-#insert #run export_plugin(Synth, .{formats = .[.CLAP, .VST3, .VST2, .AU, .LV2]});
+#insert #run export_plugin(Synth, .{formats = .[.CLAP, .VST3, .AU, .LV2]});
 
 Voice :: struct {
     active: bool;
