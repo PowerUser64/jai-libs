@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs tree-sitter` runs this. VERSION is the release tag's version: release tree-sitter-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "0.27.2";
+VERSION :: "0.27.2-1";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

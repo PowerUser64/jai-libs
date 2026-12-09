@@ -7,7 +7,7 @@
 // run, this stops and says so; build the archive instead with tools/build_libs.jai.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "1.28.2-1";
+VERSION :: "1.28.2-2";
 
 main :: () {
     root := tprint("%..", #filepath);

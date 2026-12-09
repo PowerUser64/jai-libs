@@ -8,7 +8,7 @@
 #   workflow_dispatch                 all five, or its `platforms` input: all, no-macos, or linux
 #   pull_request                      all five
 #
-# integration.yml, consumer.yml, publish-prebuilts.yml and packages.yml list their own platforms and always run all five.
+# integration.yml, consumer.yml, publish-prebuilts.yml and index.yml list their own platforms and always run all five.
 name: platforms
 on:
   workflow_call:

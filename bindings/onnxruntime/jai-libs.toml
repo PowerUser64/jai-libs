@@ -2,3 +2,5 @@
 archive = "onnxruntime"
 run = ["hello"]
 compile = ["inspect"]
+version = "1.28.2-2"
+license = "MIT, with other parts: see its README"

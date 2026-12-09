@@ -3,3 +3,5 @@ archive = "sherpa-onnx"
 run = ["hello"]
 compile = ["keywords", "speaker_id", "streaming", "transcribe_file", "tts", "vad"]
 windows_needs = ["onnxruntime"]   # on Windows its programs link onnxruntime's ONNX Runtime
+version = "2.0.3-4"
+license = "Apache-2.0, with other parts: see its README"

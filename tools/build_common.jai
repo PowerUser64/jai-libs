@@ -115,7 +115,9 @@ sha256_hex :: (data: [] u8) -> string {
 
 // Downloads (unless already cached), verifies SHA-256 and unpacks a .zip or .tar.gz into `dest`. Entries are
 // written by hand because `extract()` is unsupported on Windows in jacket 0.44.0; hence the path checks.
-fetch_and_unpack :: (url: string, sha256: string, cache_file: string, dest: string) {
+// With `member`, only entries whose names start with it are written, without that prefix, and with `only_containing`, only
+// those whose names hold that too.
+fetch_and_unpack :: (url: string, sha256: string, cache_file: string, dest: string, member := "", only_containing := "") {
     if !file_exists(cache_file) download(url, cache_file);
     bytes, ok := read_entire_file(cache_file);
     if !ok die("cannot read %", cache_file);
@@ -134,7 +136,15 @@ fetch_and_unpack :: (url: string, sha256: string, cache_file: string, dest: stri
         unsafe := begins_with(e.name, "/") || contains(e.name, ":") || contains(e.name, "\\");
         for part: split(e.name, "/") if part == ".." unsafe = true;
         if unsafe die("unsafe path in archive: %", e.name);
-        path := tprint("%/%", dest, e.name);
+        name := e.name;
+        if begins_with(name, "./") name = slice(name, 2, name.count - 2);
+        if member {
+            if !begins_with(name, member) continue;
+            name = slice(name, member.count, name.count - member.count);
+            if !name continue;
+        }
+        if only_containing && !contains(name, only_containing) continue;
+        path := tprint("%/%", dest, name);
         if e.kind == .DIRECTORY { make_directory_if_it_does_not_exist(path, recursive = true); continue; }
         if e.kind != .FILE continue;
         make_directory_if_it_does_not_exist(path_strip_filename(path), recursive = true);
@@ -151,12 +161,15 @@ fetch_and_unpack :: (url: string, sha256: string, cache_file: string, dest: stri
 // locate and check an archive, so nothing here depends on any commit's hash. Pass `-- base=<url>` to a fetch script to use a mirror.
 PREBUILT_BASE :: "https://github.com/PowerUser64/jai-libs/releases/download";
 
-// Installs `<lib>-<platform>.tar.gz` from release tag `<lib>-<version>` into `dest`, if `marker` is not there yet or was
+// Installs this platform's compiled files from release tag `<lib>-<version>` into `dest`, if `marker` is not there yet or was
 // installed from a different published archive. `dest/.prebuilt.sha256` records which one; an archive without that file
 // was built here, and is kept. `sums_file` lists `<sha256>  <asset name>` lines; every download is checked against it.
 // A platform without a line has not been published, and the error says what to do.
-fetch_prebuilt :: (lib: string, version: string, sums_file: string, marker: string, dest: string) {
-    asset := tprint("%-%.tar.gz", lib, host_platform());
+// The asset, `<lib>-<platform>.tar.gz` or `.zip` on Windows, is also the package a user downloads: `<lib>/` with the module's
+// source. Only `member` (by default the platform's `<lib>/lib/<platform>/`) is unpacked here, as the rest is in this checkout.
+fetch_prebuilt :: (lib: string, version: string, sums_file: string, marker: string, dest: string, member := "", only_containing := "") {
+    asset := tprint("%-%.%", lib, host_platform(), ifx OS == .WINDOWS then "zip" else "tar.gz");
+    wanted := ifx member then member else tprint("%/lib/%/", lib, host_platform());
     stamp := tprint("%/.prebuilt.sha256", dest);
     sums, read_ok := read_entire_file(sums_file);
     want := "";
@@ -175,7 +188,7 @@ fetch_prebuilt :: (lib: string, version: string, sums_file: string, marker: stri
     url := tprint("%/%-%/%", base, lib, version, asset);
     make_directory_if_it_does_not_exist(dest, recursive = true);
     cache := tprint("%/.%", dest, asset);
-    fetch_and_unpack(url, want, cache, dest);
+    fetch_and_unpack(url, want, cache, dest, wanted, only_containing);
     file_delete(cache);
     if !file_exists(marker) die("% did not contain %", asset, marker);
     write_entire_file(stamp, want);

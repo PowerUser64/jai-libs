@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs miniaudio` runs this. VERSION is the release tag's version: release miniaudio-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "0.11.26";
+VERSION :: "0.11.26-1";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

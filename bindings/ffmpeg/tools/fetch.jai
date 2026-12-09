@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs ffmpeg` runs this. VERSION is the release tag's version: release ffmpeg-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "9.1";
+VERSION :: "9.1-1";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

@@ -1,3 +1,5 @@
 # Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
 run = ["hello"]
 compile = []
+version = "1.18.10"
+license = "ISC"

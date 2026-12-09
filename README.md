@@ -86,22 +86,17 @@ jaic build.jai -interp -- libs                 # every library, about 770 MB on 
 jaic build.jai -interp -- libs blake3 sqlite   # only these, and what they need
 ```
 
-Without it, the compiler stops with a message giving that command. `git pull` can bring a newer archive: run `libs` again and it replaces what changed. If you'd rather not clone at all, download a package instead: see [Packages](#packages).
+Without it, the compiler stops with a message giving that command. `git pull` can bring a newer archive: run `libs` again and it replaces what changed. If you'd rather not clone at all, download a package instead: see [Packages](#packages). The `libs` command takes only the compiled files from a package, since the rest is in your clone.
 
 `jaic build.jai -interp -- <command> [binding...]` runs one part, where the command is `list`, `libs`, `test`, `examples`, `integration` or `demo`.
 
 ## Packages
 
-Each [packages release](https://github.com/PowerUser64/jai-libs/releases) has ready-to-use downloads, each as `.tar.gz` and `.zip`, with `SHA256SUMS` covering them all:
+Think of the releases as a package repository. Each library version has its own release, tagged `<library>-<version>`, with one file per platform: `.tar.gz` for `linux-x64`, `linux-arm64`, `macos-arm64` and `macos-x64`, and `.zip` for `windows-x64`. A library with nothing compiled in it has one `<library>-any` file in each format. Each file holds a `<library>/` folder with the module, that platform's archives, the README and licenses, and the examples; the tests and build scripts are only in this repository.
 
-| Package | What's in it |
-|---|---|
-| `<library>-<platform>` | One library and what it imports, with that platform's archives, for `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` or `windows-x64` |
-| `<library>-any` | One library with nothing compiled in it: written in Jai, or types only |
-| `jai-libs-all-<platform>` | Every library but the GPL one, for one platform |
-| `staffpad-timestretch-GPL-any` | The GPL-2.0-or-later port, kept apart from the rest |
+[The package index](https://github.com/PowerUser64/jai-libs/releases/latest/download/index.json) lists every library and version: for each platform, the URL, SHA-256 and size, plus its license and what it needs (`needs`, and `windows_needs` on Windows). A library's own `PACKAGE.txt` says the same. To use one, unpack it and whatever it needs into your modules folder, or use `jaic main.jai -import_dir <the folder holding them>`. All you need is Jacket and a linker.
 
-Unpack one and either copy its folders into your modules folder, or use `jaic main.jai -import_dir <the unpacked folder>`. Each library's folder has its README and licenses, and its examples. The tests and build scripts are only in this repository. All you need is Jacket and a linker.
+Releases of copyleft libraries (FFmpeg, Faust, Chromaprint, soxr, libgit2, TagLib) also hold `<library>-<version>-source.tar.gz`: upstream's exact source, how it was built, and the license texts. `staffpad-timestretch` is GPL-2.0-or-later, unlike the rest, and its files are labelled `-GPL-`.
 
 ## What every binding provides
 
@@ -179,15 +174,13 @@ CI has limits:
 
 ## Publishing archives
 
-Compiled files are never committed: a check fails CI if a binary is added (allowed data files are listed in `.github/no-binaries/allowed.txt`). They live on releases of this repository, one tag per library version, `<lib>-<version>`, and each library's `tools/prebuilts.sha256` holds their checksums, so a replaced file is caught. To publish, run the `publish-prebuilts` workflow by hand; [docs/MAKING_BINDINGS.md](docs/MAKING_BINDINGS.md) has the steps:
+Compiled files are never committed: a check fails CI if a binary is added (allowed data files are listed in `.github/no-binaries/allowed.txt`). They live in each library's release files, and its `tools/prebuilts.sha256` holds their checksums, so a replaced file is caught. To publish, set `version` in the library's `jai-libs.toml` and `VERSION` in its `tools/fetch.jai`, then run the `publish-prebuilts` workflow by hand; [docs/MAKING_BINDINGS.md](docs/MAKING_BINDINGS.md) has the steps:
 
 ```sh
 gh workflow run publish-prebuilts.yml -f lib=<lib> -f version=<version>
 ```
 
-A version can be published once. For a rebuild of the same upstream version, use `<version>-1`, `-2` and so on, and change `VERSION` in the library's `tools/fetch.jai` to match first.
-
-Downloadable packages are made by the `packages` workflow, from the same releases, tagged `packages-YYYY.MM.DD`.
+A version can be published once. For a rebuild or a fix to the same upstream version, use `<version>-1`, `-2` and so on. A fix to a module's source reaches people using packages only with a new release. The `index` workflow regenerates the package index afterwards, as a new `index-<n>` release marked latest, so every other release must be published with `--latest=false`.
 
 ## Licenses
 

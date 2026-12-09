@@ -1,14 +1,18 @@
-// Maintainers and CI only. Makes the downloadable packages: one per library per platform, one for each library that has
-// nothing compiled in it, and one with all the libraries per platform, each as .tar.gz and .zip.
-//   jaic tools/package.jai -exe .build/package && .build/package <out folder> <platform or "any">
-// `any` makes the platform-independent packages, everything else one platform's. Published archives are downloaded and
-// checked against each library's tools/prebuilts.sha256. Only files tracked by git go in, so a package can't pick up
-// build output or anything else lying around. Run it from the repo root. .github/workflows/packages.yml drives this.
+// Maintainers and CI only. Makes one library's release assets, which are both what people download and what `build.jai`
+// fetches:
+//   jaic tools/package.jai -exe .build/package
+//   .build/package <out folder> <library> <platform> <folder holding that platform's compiled files>
+//   .build/package <out folder> <library> any         for a library with nothing compiled in it
+//   .build/package <out folder> <library> source      upstream's source, for libraries whose manifest has `source`
+//   .build/package <out folder> <library> meta        <library>-<version>.json, which the package index reads
+// A platform's asset is <library>-<platform>.tar.gz, or .zip on Windows; `any` is one of each. Each holds <library>/, ready to
+// drop into a modules folder. Only files tracked by git go in, so an asset can't pick up build output or anything else lying
+// around, plus the compiled files given. A library imports others through `needs`, which the index lists: they aren't copied
+// in. Run it from the repo root. publish-prebuilts.yml drives this.
 //
 // Needs `tar` and `zip` on PATH.
 #load "build_common.jai";
 #import "Extensions/Toml";
-#import "Sort";
 
 PLATFORMS :: string.["linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "windows-x64"];
 
@@ -24,64 +28,48 @@ KEPT_FOR_EXAMPLES :: string.["tests/fonts/", "tests/fixtures/"];
 Library :: struct {
     name: string;
     folder: string;
+    version: string;
+    license: string;
     archive: string;
     needs: [..] string;
     windows_needs: [..] string;
-    published: bool;  // has compiled files on a release: its archive, or audio-plugin's examples' DSP
-    gpl: bool;        // ports/: never in the all-libraries package
+    shared: [..] string;
+    source: [..] string;
+    gpl: bool;        // ports/: labelled in its file name
 }
 
-libraries: [..] Library;
-
-find_library :: (name: string) -> *Library {
-    for * libraries if it.name == name return it;
-    die("no library named %", name);
-    return null;
-}
-
-read_libraries :: () {
+read_library :: (name: string) -> Library {
     for kind: string.["bindings", "libs", "ports"] {
-        names: [..] string;
-        visit_files(kind, false, *names, (info: *File_Visit_Info, names: *[..] string) {
-            if info.is_directory array_add(names, copy_string(info.short_name));
-        }, visit_files = false, visit_directories = true);
-        quick_sort(names, compare_strings);
-        for names {
-            folder := tprint("%/%", kind, it);
-            text, ok := read_entire_file(tprint("%/jai-libs.toml", folder), log_errors = false);
-            if !ok continue;
-            doc, error := parse_toml(text);
-            if error.kind != .NONE die("%/jai-libs.toml: %", folder, error.message);
-            lib: Library;
-            lib.name = it;
-            lib.folder = folder;
-            lib.gpl = kind == "ports";
-            value := toml_get(doc.root, "archive");
-            if value lib.archive = copy_string(value.text);
-            value = toml_get(doc.root, "needs");
-            if value for value.items array_add(*lib.needs, copy_string(it.text));
-            value = toml_get(doc.root, "windows_needs");
-            if value for value.items array_add(*lib.windows_needs, copy_string(it.text));
-            lib.published = file_exists(tprint("%/tools/prebuilts.sha256", folder));
-            if lib.archive && !lib.published die("% has an archive but no tools/prebuilts.sha256: publish it first", lib.name);
-            array_add(*libraries, lib);
+        folder := tprint("%/%", kind, name);
+        text, ok := read_entire_file(tprint("%/jai-libs.toml", folder), log_errors = false);
+        if !ok continue;
+        doc, error := parse_toml(text);
+        if error.kind != .NONE die("%/jai-libs.toml: %", folder, error.message);
+        lib: Library;
+        lib.name = name;
+        lib.folder = folder;
+        lib.gpl = kind == "ports";
+        one :: (doc: *Toml_Document, key: string) -> string {
+            value := toml_get(doc.root, key);
+            return ifx value then copy_string(value.text) else "";
         }
+        many :: (doc: *Toml_Document, key: string, out: *[..] string) {
+            value := toml_get(doc.root, key);
+            if value for value.items array_add(out, copy_string(it.text));
+        }
+        lib.version = one(*doc, "version");
+        lib.license = one(*doc, "license");
+        lib.archive = one(*doc, "archive");
+        many(*doc, "needs", *lib.needs);
+        many(*doc, "windows_needs", *lib.windows_needs);
+        many(*doc, "shared", *lib.shared);
+        many(*doc, "source", *lib.source);
+        if !lib.version die("%/jai-libs.toml has no version", folder);
+        if !lib.license die("%/jai-libs.toml has no license", folder);
+        return lib;
     }
-}
-
-// The library, and everything it needs on this platform, each once, in order.
-closure :: (lib: *Library, platform: string, out: *[..] *Library) {
-    array_add_if_unique(out, lib);
-    for lib.needs closure(find_library(it), platform, out);
-    if platform == "windows-x64" for lib.windows_needs closure(find_library(it), platform, out);
-}
-
-// True if this library's package differs between platforms.
-is_compiled :: (lib: *Library) -> bool {
-    all: [..] *Library;
-    closure(lib, "windows-x64", *all);
-    for all if it.published return true;
-    return false;
+    die("no library named %", name);
+    return .{};
 }
 
 tracked_files :: (folder: string) -> [] string {
@@ -121,32 +109,32 @@ copy_into :: (source: string, dest: string) {
     if !copy_file(source, dest) die("cannot copy % to %", source, dest);
 }
 
-fetch_version :: (lib: *Library) -> string {
-    text, ok := read_entire_file(tprint("%/tools/fetch.jai", lib.folder));
-    if !ok die("% has no tools/fetch.jai", lib.name);
-    found, _, after := split_from_left(text, "VERSION :: \"");
-    if !found die("%/tools/fetch.jai names no VERSION", lib.folder);
-    _, version := split_from_left(after, #char "\"");
-    return version;
+copy_tree :: (from: string, to: string) {
+    Copy :: struct { from: string; to: string; }
+    state := Copy.{from, to};
+    visit_files(from, true, *state, (info: *File_Visit_Info, state: *Copy) {
+        relative := slice(info.full_name, state.from.count + 1, info.full_name.count - state.from.count - 1);
+        copy_into(info.full_name, tprint("%/%", state.to, relative));
+    });
 }
 
-// Downloads once per run: several packages use the same archive.
-unpack_published :: (lib: *Library, platform: string, dest: string, work: string) {
-    asset := tprint("%-%.tar.gz", lib.name, platform);
-    sums, ok := read_entire_file(tprint("%/tools/prebuilts.sha256", lib.folder));
-    if !ok die("no checksums for %", lib.name);
-    want := "";
-    for line: split(sums, "\n") {
-        fields := split(line, "  ");
-        if fields.count == 2 && trim(fields[1]) == asset want = trim(fields[0]);
-    }
-    if !want die("% has no published archive for %", lib.name, platform);
-    url := tprint("%/%-%/%", PREBUILT_BASE, lib.name, fetch_version(lib), asset);
-    make_directory_if_it_does_not_exist(dest, recursive = true);
-    fetch_and_unpack(url, want, tprint("%/%", work, asset), dest);
+// A short note beside the library's own README, saying what this file is.
+write_note :: (dest: string, lib: *Library, platform: string) {
+    b: String_Builder;
+    print_to_builder(*b, "% %, from https://github.com/PowerUser64/jai-libs\nLicense: %\n\n", lib.name, lib.version, lib.license);
+    if platform == "any" append(*b, "Written in Jai or types only, so this works on every platform jai-libs supports.\n\n");
+    else print_to_builder(*b, "For %. Static archives are included, so a linker is all you need beside Jacket.\n\n", platform);
+    print_to_builder(*b, "Copy this folder into your modules folder and `#import \"%\";`, or use `jaic main.jai -import_dir <the folder holding it>`.\n", lib.name);
+    needs := lib.needs;
+    if needs.count print_to_builder(*b, "It imports these, which you need beside it: %.\n", join(..needs, ", "));
+    if platform == "windows-x64" && lib.windows_needs.count print_to_builder(*b, "On Windows it also needs: %.\n", join(..lib.windows_needs, ", "));
+    if lib.gpl print_to_builder(*b, "\nTHIS LIBRARY IS UNDER THE GPL (GPL-2.0-or-later), unlike most of jai-libs. A program using it must be distributed under the GPL's terms. See LICENSE and NOTICE.\n");
+    if lib.name == "vst2" append(*b, "\nThis holds only what's in the jai-libs repository and nothing from Steinberg's VST 2 SDK. If the README says the SDK is needed, you must supply your own copy.\n");
+    if lib.source.count print_to_builder(*b, "\nThis library is copyleft as built. Linking it statically brings relinking obligations for programs you distribute: see the README's License section. Upstream's source and how this was built are on the same release, as %-%-source.tar.gz.\n", lib.name, lib.version);
+    if !write_entire_file(tprint("%/PACKAGE.txt", dest), builder_to_string(*b)) die("cannot write PACKAGE.txt in %", dest);
 }
 
-stage_library :: (lib: *Library, platform: string, root: string, work: string) {
+stage_library :: (lib: *Library, platform: string, root: string, compiled: string) {
     dest := tprint("%/%", root, lib.name);
     for tracked_files(lib.folder) {
         relative := slice(it, lib.folder.count + 1, it.count - lib.folder.count - 1);
@@ -156,82 +144,110 @@ stage_library :: (lib: *Library, platform: string, root: string, work: string) {
     }
     if !file_exists(tprint("%/LICENSE", dest)) copy_into("LICENSE", tprint("%/LICENSE", dest));
     if lib.archive && !has_upstream_license(lib) die("% has no upstream license text: add it under vendor/licenses/", lib.name);
-    if lib.published {
-        if platform == "any" die("% has compiled files, so it can't be platform-independent", lib.name);
-        if lib.archive unpack_published(lib, platform, tprint("%/lib/%", dest, platform), work);
-        else           unpack_published(lib, platform, tprint("%/examples", dest), work);
+    if compiled {
+        // A library with an archive has it under lib/<platform>; audio-plugin's compiled files go under examples/.
+        if lib.archive copy_tree(compiled, tprint("%/lib/%", dest, platform));
+        else           copy_tree(compiled, tprint("%/examples", dest));
     }
+    write_note(dest, lib, platform);
 }
 
-write_readme :: (root: string, title: string, libs: [] *Library, platform: string) {
+check_size :: (path: string) {
+    file, ok := file_open(path);
+    if !ok die("cannot open %", path);
+    size := file_length(file);
+    file_close(*file);
+    print("%  % MiB\n", path, size / (1024 * 1024));
+    if size >= ASSET_LIMIT die("% is %, over GitHub's limit of 2 GiB per release asset", path, size);
+}
+
+pack_tar :: (out: string, name: string, staged: string, top: string) {
+    run("tar", "czf", tprint("%/%.tar.gz", out, name), "-C", staged, top);
+    check_size(tprint("%/%.tar.gz", out, name));
+}
+
+pack_zip :: (out: string, name: string, staged: string, top: string) {
+    run("zip", "-q", "-r", "-9", "-X", tprint("%/%.zip", out, name), top, cwd = staged);
+    check_size(tprint("%/%.zip", out, name));
+}
+
+// Upstream's exact archives, checked against the manifest, with how this was built and the license texts.
+make_source :: (out: string, lib: *Library, work: string) {
+    if !lib.source.count die("% lists no source", lib.name);
+    top := tprint("%-%-source", lib.name, lib.version);
+    root := tprint("%/%", work, top);
+    make_directory_if_it_does_not_exist(tprint("%/upstream", root), recursive = true);
     b: String_Builder;
-    print_to_builder(*b, "%\n\n", title);
-    if platform == "any" print_to_builder(*b, "Written in Jai or types only, so this works on every platform jai-libs supports.\n\n");
-    else print_to_builder(*b, "For %. Static archives are included, so a linker is all you need beside Jacket.\n\n", platform);
-    append(*b, "To use it, either copy the folders here into your modules folder, or point the compiler at this one:\n\n    jaic main.jai -import_dir <this folder>\n\nThen `#import \"<library>\";`. Each folder has the library's README, its license, and its upstream licenses under vendor/.\nWhat's here:\n\n");
-    for libs print_to_builder(*b, "    %\n", it.name);
-    for libs if it.gpl {
-        print_to_builder(*b, "\n% IS UNDER THE GPL (GPL-2.0-or-later), UNLIKE THE REST OF jai-libs. A program using it must be distributed under the GPL's terms. See its LICENSE and NOTICE.\n", it.name);
+    print_to_builder(*b, "The source of % % as jai-libs builds it.\n\nupstream/ holds upstream's archives, byte for byte:\n", lib.name, lib.version);
+    for entry: lib.source {
+        found, url, sha := split_from_left(entry, #char "#");
+        if !found die("% source should be <url>#<sha256>: %", lib.name, entry);
+        file := path_filename(url);
+        path := tprint("%/upstream/%", root, file);
+        download(url, path);
+        bytes, ok := read_entire_file(path);
+        if !ok die("cannot read %", path);
+        actual := sha256_hex(cast([] u8) bytes);
+        if actual != sha die("sha256 mismatch for %: expected %, got %", url, sha, actual);
+        print_to_builder(*b, "    %  from %, sha256 %\n", file, url, sha);
     }
-    for libs if it.name == "vst2" {
-        append(*b, "\nvst2: this package holds only what's in the jai-libs repository and nothing from Steinberg's VST 2 SDK. If its README says the SDK is needed, you must supply your own copy.\n");
+    append(*b, "\nbuild/ holds this repository's build script, with any patches and shims, for that version. To rebuild, run it from a clone of jai-libs at this release:\n    jaic tools/build_libs.jai -interp -- force\n\nlicenses/ holds the license texts.\n");
+    for tracked_files(tprint("%/tools", lib.folder)) {
+        relative := slice(it, lib.folder.count + 7, it.count - lib.folder.count - 7);
+        if relative == "prebuilts.sha256" || relative == "fetch.jai" continue;
+        copy_into(it, tprint("%/build/%", root, relative));
     }
-    print_to_builder(*b, "\nLinking statically brings each library's license terms into your program: FFmpeg, libfaust, Chromaprint and libsoxr are LGPL as built, with relinking obligations for programs you distribute. See each README's License section.\n");
-    if !write_entire_file(tprint("%/README.txt", root), builder_to_string(*b)) die("cannot write the README in %", root);
+    copy_into("tools/build_common.jai", tprint("%/build/build_common.jai", root));
+    for tracked_files(tprint("%/vendor", lib.folder)) {
+        lower := to_lower_copy(path_filename(it));
+        if contains(it, "/licenses/") || contains(lower, "licen") || begins_with(lower, "copying") copy_into(it, tprint("%/licenses/%", root, path_filename(it)));
+    }
+    copy_into("LICENSE", tprint("%/licenses/jai-libs-LICENSE", root));
+    if !write_entire_file(tprint("%/README.txt", root), builder_to_string(*b)) die("cannot write the README");
+    pack_tar(out, top, work, top);
 }
 
-// One folder, as <name>.tar.gz and <name>.zip in `out`, with <name>/ at the top of each.
-pack :: (out: string, name: string, staged: string) {
-    run("tar", "czf", tprint("%/%.tar.gz", out, name), "-C", staged, name);
-    run("zip", "-q", "-r", "-9", "-X", tprint("%/%.zip", out, name), name, cwd = staged);
-    for extension: string.["tar.gz", "zip"] {
-        path := tprint("%/%.%", out, name, extension);
-        file, ok := file_open(path);
-        if !ok die("cannot open %", path);
-        size := file_length(file);
-        file_close(*file);
-        print("%  % MiB\n", path, size / (1024 * 1024));
-        if size >= ASSET_LIMIT die("% is %, over GitHub's limit of 2 GiB per release asset", path, size);
+write_meta :: (out: string, lib: *Library) {
+    list :: (items: [] string) -> string {
+        b: String_Builder;
+        append(*b, "[");
+        for items { if it_index append(*b, ", "); print_to_builder(*b, "\"%\"", it); }
+        append(*b, "]");
+        return builder_to_string(*b);
     }
-}
-
-make_package :: (out: string, name: string, title: string, libs: [] *Library, platform: string, work: string) {
-    staged := tprint("%/staging", work);
-    root := tprint("%/%", staged, name);
-    make_directory_if_it_does_not_exist(root, recursive = true);
-    for libs stage_library(it, platform, root, work);
-    write_readme(root, title, libs, platform);
-    pack(out, name, staged);
-    delete_directory(staged);
+    text := tprint("{\n  \"name\": \"%\",\n  \"version\": \"%\",\n  \"license\": \"%\",\n  \"needs\": %,\n  \"windows_needs\": %,\n  \"compiled\": %,\n  \"kept_apart\": %\n}\n",
+        lib.name, lib.version, lib.license, list(lib.needs), list(lib.windows_needs), ifx file_exists(tprint("%/tools/fetch.jai", lib.folder)) then "true" else "false", ifx lib.gpl then "true" else "false");
+    if !write_entire_file(tprint("%/%-%.json", out, lib.name, lib.version), text) die("cannot write the metadata");
 }
 
 main :: () {
     args := get_command_line_arguments();
-    if args.count != 3 die("usage: package <out folder> <platform or any>");
+    if args.count < 4 die("usage: package <out folder> <library> <platform, any, source or meta> [compiled files]");
     out := args[1];
-    platform := args[2];
-    if platform != "any" && !array_find(PLATFORMS, platform) die("unknown platform %", platform);
-    read_libraries();
     make_directory_if_it_does_not_exist(out, recursive = true);
     out = get_absolute_path(out);
-    work := tprint("%/.package-work", out);
-    make_directory_if_it_does_not_exist(work, recursive = true);
+    lib := read_library(args[2]);
+    what := args[3];
+    compiled := "";
+    if args.count > 4 compiled = get_absolute_path(args[4]);
 
-    bundle: [..] *Library;
-    for * lib: libraries {
-        libs: [..] *Library;
-        closure(lib, platform, *libs);
-        if lib.gpl {
-            if platform == "any" make_package(out, tprint("%-GPL-any", lib.name), tprint("% (GPL-2.0-or-later)", lib.name), libs, platform, work);
-            continue;
-        }
-        array_add(*bundle, lib);
-        if is_compiled(lib) {
-            if platform != "any" make_package(out, tprint("%-%", lib.name, platform), lib.name, libs, platform, work);
-        } else if platform == "any" {
-            make_package(out, tprint("%-any", lib.name), lib.name, libs, platform, work);
-        }
+    if what == "meta" { write_meta(out, *lib); return; }
+    work := tprint("%/.package-work-%-%", out, lib.name, what);
+    make_directory_if_it_does_not_exist(work, recursive = true);
+    if what == "source" {
+        make_source(out, *lib, work);
+    } else if what == "any" {
+        stage_library(*lib, what, work, compiled);
+        name := tprint("%-any", ifx lib.gpl then tprint("%-GPL", lib.name) else lib.name);
+        pack_tar(out, name, work, lib.name);
+        pack_zip(out, name, work, lib.name);
+    } else {
+        if !array_find(PLATFORMS, what) die("unknown platform %", what);
+        if !compiled die("% needs its compiled files for %", lib.name, what);
+        stage_library(*lib, what, work, compiled);
+        name := tprint("%-%", lib.name, what);
+        if what == "windows-x64" pack_zip(out, name, work, lib.name);
+        else pack_tar(out, name, work, lib.name);
     }
-    if platform != "any" make_package(out, tprint("jai-libs-all-%", platform), "All jai-libs libraries", bundle, platform, work);
     delete_directory(work);
 }

@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs sqlite` runs this. VERSION is the release tag's version: release sqlite-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "3.54.1";
+VERSION :: "3.54.1-1";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

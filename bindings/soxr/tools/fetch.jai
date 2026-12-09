@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs soxr` runs this. VERSION is the release tag's version: release soxr-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "0.1.3";
+VERSION :: "0.1.3-1";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

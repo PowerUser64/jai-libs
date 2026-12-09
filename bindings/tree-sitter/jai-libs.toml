@@ -3,3 +3,5 @@ archive = "tree-sitter"
 run = ["hello", "incremental", "queries"]
 compile = []
 shared = ["linux-x64"]
+version = "0.27.2-1"
+license = "MIT"

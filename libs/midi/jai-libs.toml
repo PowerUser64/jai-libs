@@ -1,3 +1,5 @@
 # Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
 run = ["hello", "dump_smf", "write_melody", "audio_plugin_events"]
 compile = []
+version = "0.1.0"
+license = "MIT"

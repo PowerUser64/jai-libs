@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs git2` runs this. VERSION is the release tag's version: release git2-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "1.9.7";
+VERSION :: "1.9.7-1";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

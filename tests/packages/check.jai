@@ -1,10 +1,10 @@
-// Tests the packages themselves, on the platform it runs on, with no checkout of this repository involved:
-//   jaic check.jai -interp -- <folder holding the downloaded assets> <platform> <empty scratch folder>
+// Tests the released packages themselves, on the platform it runs on, with no checkout of this repository involved:
+//   jaic check.jai -interp -- <folder from .github/index/fetch_platform.py> <platform> <empty scratch folder>
 // Give absolute paths: -interp starts in this file's folder.
-// Every package for this platform, and every platform-independent one, is unpacked from both its .tar.gz and its .zip into
-// empty folders. The two must hold the same files. Then a small program is compiled against the unpacked package and run:
-// the program in this folder named for the library if there is one, else the first example its manifest runs (the copy
-// shipped in the package). The all-libraries package runs all_libraries.jai, which must import every library in it.
+// For each library in the index: its file and those of the libraries it needs are unpacked into an empty folder, and a small
+// program is compiled against them and run. That's the program in this folder named for the library if there is one, else the
+// first example its manifest runs, the copy shipped in the package. Then every library but those kept apart goes in one
+// folder, and all_libraries.jai, which must import each, runs against that.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -42,32 +42,7 @@ unpack :: (asset: string, into: string) -> bool {
     return run_quiet(tprint("tar %", path_filename(asset)), "tar", "-xf", asset, "-C", into);
 }
 
-list_files :: (root: string) -> [] string {
-    files: [..] string;
-    collect :: (info: *File_Visit_Info, files: *[..] string) { array_add(files, copy_string(info.full_name)); }
-    visit_files(root, true, *files, collect);
-    for * files it.* = slice(it.*, root.count, it.count - root.count);
-    quick_sort(files, compare_strings);
-    return files;
-}
-
-same_trees :: (a: string, b: string, name: string) -> bool {
-    left := list_files(a);
-    right := list_files(b);
-    if left.count != right.count { fail("% : .tar.gz has % files, .zip has %", name, left.count, right.count); return false; }
-    for left {
-        if it != right[it_index] { fail("%: .tar.gz has %, .zip has %", name, it, right[it_index]); return false; }
-        x, x_ok := read_entire_file(tprint("%/%", a, it));
-        y, y_ok := read_entire_file(tprint("%/%", b, it));
-        same := x_ok && y_ok && x == y;
-        free(x); free(y);
-        if !same { fail("%: % differs between .tar.gz and .zip", name, it); return false; }
-    }
-    print("ok    % : .tar.gz and .zip hold the same % files\n", name, left.count);
-    return true;
-}
-
-// The first example the library's own manifest runs isn't in the package (the manifest is left out), so these name them.
+// The first example the library's own manifest runs: the manifest isn't in the package, so these name them.
 #load "programs.jai";
 
 compile_and_run :: (name: string, source: string, import_dir: string, work: string, check_dir: string, cwd: string) {
@@ -79,18 +54,22 @@ compile_and_run :: (name: string, source: string, import_dir: string, work: stri
     checks += 1;
 }
 
-check_licenses :: (root: string, name: string) {
-    visit :: (info: *File_Visit_Info, found: *bool) {
-        if info.is_directory && info.short_name != "." {
-            if file_exists(tprint("%/module.jai", info.full_name)) && !file_exists(tprint("%/LICENSE", info.full_name)) && !file_exists(tprint("%/LICENSE.md", info.full_name)) {
-                print("FAIL  no LICENSE in %\n", info.full_name);
-                found.* = false;
-            }
-        }
+check_library_files :: (root: string, lib: string) {
+    for string.["LICENSE", "README.md", "PACKAGE.txt", "module.jai"] {
+        if !file_exists(tprint("%/%/%", root, lib, it)) fail("% has no %", lib, it);
     }
-    ok := true;
-    visit_files(root, false, *ok, visit, visit_files = false, visit_directories = true);
-    if !ok array_add(*failures, tprint("% is missing a license", name));
+}
+
+Entry :: struct {
+    name: string;
+    file: string;
+    apart: bool;
+    closure: [] string;   // the library and all it needs, on this platform
+}
+
+entry_named :: (entries: [] Entry, name: string) -> *Entry {
+    for * entries if it.name == name return it;
+    return null;
 }
 
 main :: () {
@@ -98,64 +77,54 @@ main :: () {
     arguments: [..] string;
     for args if it_index > 0 && it != "--" array_add(*arguments, it);
     if arguments.count != 3 { print("usage: check.jai -interp -- <assets> <platform> <scratch>\n"); exit(2); }
-    assets := get_absolute_path(arguments[0]);
+    assets := arguments[0];
     platform := arguments[1];
     scratch := arguments[2];
     make_directory_if_it_does_not_exist(scratch, recursive = true);
-    scratch = get_absolute_path(scratch);
     here := #filepath;
 
-    names: [..] string;
-    collect :: (info: *File_Visit_Info, names: *[..] string) {
-        if ends_with(info.short_name, ".tar.gz") array_add(names, copy_string(slice(info.short_name, 0, info.short_name.count - ".tar.gz".count)));
+    // <name> <file> <kept apart: 0 or 1> <the library and what it needs, comma-separated>
+    listing, ok := read_entire_file(tprint("%/libraries.txt", assets));
+    if !ok { print("no libraries.txt in %\n", assets); exit(1); }
+    entries: [..] Entry;
+    for line: split(listing, "\n") {
+        fields := split(trim(line), " ");
+        if fields.count != 4 continue;
+        array_add(*entries, .{name = fields[0], file = fields[1], apart = fields[2] == "1", closure = split(fields[3], ",")});
     }
-    visit_files(assets, false, *names, collect);
-    quick_sort(names, compare_strings);
-    if !names.count { print("no packages in %\n", assets); exit(1); }
+    if !entries.count { print("no libraries listed\n"); exit(1); }
 
-    packages := 0;
-    for package: names {
-        is_platform := ends_with(package, tprint("-%", platform));
-        if !is_platform && !ends_with(package, "-any") continue;
-        packages += 1;
-        print("\n== % ==\n", package);
-        from_tar := tprint("%/%/tar", scratch, package);
-        from_zip := tprint("%/%/zip", scratch, package);
-        if !unpack(tprint("%/%.tar.gz", assets, package), from_tar) continue;
-        if !file_exists(tprint("%/%.zip", assets, package)) { fail("% has no .zip", package); continue; }
-        if !unpack(tprint("%/%.zip", assets, package), from_zip) continue;
-        same_trees(from_tar, from_zip, package);
-        root := tprint("%/%", from_tar, package);
-        zip_root := tprint("%/%", from_zip, package);
-        if !file_exists(tprint("%/README.txt", root)) fail("% has no README.txt", package);
-        check_licenses(root, package);
-
-        if begins_with(package, "jai-libs-all-") {
-            check_bundle_imports(root, here);
-            // Both formats: the bundle is the package most people will take.
-            compile_and_run(tprint("% (tar.gz)", package), tprint("%/all_libraries.jai", here), root, tprint("%/%/run_tar", scratch, package), here, scratch);
-            compile_and_run(tprint("% (zip)", package), tprint("%/all_libraries.jai", here), zip_root, tprint("%/%/run_zip", scratch, package), here, scratch);
-            continue;
+    for entry: entries {
+        print("\n== % ==\n", entry.name);
+        root := tprint("%/%/modules", scratch, entry.name);
+        unpacked := true;
+        for entry.closure {
+            other := entry_named(entries, it);
+            if !other { fail("% needs %, which isn't in the index", entry.name, it); unpacked = false; continue; }
+            if !unpack(tprint("%/%", assets, other.file), root) unpacked = false;
         }
-        lib := package;
-        if is_platform lib = slice(package, 0, package.count - platform.count - 1);
-        else lib = slice(package, 0, package.count - "-any".count);
-        if ends_with(lib, "-GPL") lib = slice(lib, 0, lib.count - "-GPL".count);
-        own := tprint("%/%.jai", here, lib);
-        source := ifx file_exists(own) then own else tprint("%/%/examples/%.jai", root, lib, first_program(lib));
-        compile_and_run(package, source, root, tprint("%/%/run", scratch, package), here, tprint("%/%", root, lib));
+        if !unpacked continue;
+        check_library_files(root, entry.name);
+        own := tprint("%/%.jai", here, entry.name);
+        source := ifx file_exists(own) then own else tprint("%/%/examples/%.jai", root, entry.name, first_program(entry.name));
+        compile_and_run(entry.name, source, root, tprint("%/%/run", scratch, entry.name), here, tprint("%/%", root, entry.name));
         // A real plugin, linking the ahead-of-time DSP that comes with the package.
-        if lib == "audio-plugin" {
-            run_quiet("audio-plugin builds the Faust reverb plugin", "jaic", "examples/faust_reverb/build.jai", "-import_dir", "..", cwd = tprint("%/%", root, lib));
-        }
-        // One library is built from each format, as well as every package being compared file by file.
-        if lib == "zstd" {
-            source = ifx file_exists(own) then own else tprint("%/%/examples/%.jai", zip_root, lib, first_program(lib));
-            compile_and_run(tprint("% (zip)", package), source, zip_root, tprint("%/%/run_zip", scratch, package), here, tprint("%/%", zip_root, lib));
+        if entry.name == "audio-plugin" {
+            run_quiet("audio-plugin builds the Faust reverb plugin", "jaic", "examples/faust_reverb/build.jai", "-import_dir", "..", cwd = tprint("%/%", root, entry.name));
         }
     }
-    print("\n% packages, % programs built and run, on %\n", packages, checks, platform);
-    if !packages { print("no packages for %\n", platform); exit(1); }
+
+    print("\n== every library in one program ==\n");
+    together := tprint("%/all/modules", scratch);
+    names: [..] string;
+    for entries if !it.apart {
+        array_add(*names, it.name);
+        unpack(tprint("%/%", assets, it.file), together);
+    }
+    check_all_imported(names, here);
+    compile_and_run("all libraries", tprint("%/all_libraries.jai", here), together, tprint("%/all/run", scratch), here, scratch);
+
+    print("\n% libraries, % programs built and run, on %\n", entries.count, checks, platform);
     if failures.count {
         print("% FAILED:\n", failures.count);
         for failures print("  %\n", it);
@@ -164,17 +133,13 @@ main :: () {
     print("ALL PASSED\n");
 }
 
-// all_libraries.jai must import every library in the bundle, so that a new one can't be left out by accident.
-check_bundle_imports :: (root: string, here: string) {
+// all_libraries.jai must import every library not kept apart, so that a new one can't be left out by accident.
+check_all_imported :: (names: [] string, here: string) {
     source, ok := read_entire_file(tprint("%/all_libraries.jai", here));
     if !ok { fail("no all_libraries.jai"); return; }
-    names: [..] string;
-    visit :: (info: *File_Visit_Info, names: *[..] string) { if info.is_directory array_add(names, copy_string(info.short_name)); }
-    visit_files(root, false, *names, visit, visit_files = false, visit_directories = true);
     for names {
-        if !contains(source, tprint("#import \"%\"", it)) fail("all_libraries.jai doesn't import %, which the bundle holds", it);
+        if !contains(source, tprint("#import \"%\"", it)) fail("all_libraries.jai doesn't import %, which the index holds", it);
     }
     if contains(source, "staffpad") fail("all_libraries.jai mentions the GPL port");
-    if array_find(names, "staffpad-timestretch") fail("the bundle holds the GPL port");
-    print("ok    the bundle's % libraries are all imported by all_libraries.jai\n", names.count);
+    print("ok    all_libraries.jai imports all % libraries\n", names.count);
 }

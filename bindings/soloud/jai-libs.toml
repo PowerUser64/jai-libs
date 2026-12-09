@@ -3,3 +3,5 @@ archive = "soloud"
 run = ["hello", "render_to_wav"]
 compile = ["play_tone"]
 shared = ["linux-x64"]
+version = "e82fd32-1"
+license = "Zlib"

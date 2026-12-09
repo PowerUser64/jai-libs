@@ -3,3 +3,5 @@ archive = "blake3"
 run = ["hello"]
 compile = []
 shared = ["linux-x64"]
+version = "1.8.9-2"
+license = "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception"

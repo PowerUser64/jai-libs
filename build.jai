@@ -43,6 +43,9 @@ Binding :: struct {
 //     windows_needs = ["onnxruntime"]     # optional
 //     needs = ["miniaudio"]               # optional: libraries its module imports, which `libs` provides too
 //     shared = ["linux-x64"]              # optional: also publish a .so from tools/make_shared.jai, for `#run`
+//     version = "1.2.3-1"                 # the release this library is published as: tag <folder name>-<version>
+//     license = "MIT"                     # for the package index
+//     source = ["<url>#<sha256>"]         # copyleft libraries: upstream's archives, attached to each release
 //
 // one key per line, each value a quoted string or a list of them, `#` starting a comment. Ports are never on the
 // combined programs' import path: a GPL port must stay out of them.
@@ -104,6 +107,9 @@ parse_manifest :: (text: string) -> Binding, error: string {
             case "windows_needs"; b.windows_needs = strings;
             case "needs";         b.needs = strings;
             case "shared";        b.shared = strings;
+            case "version";       // read by tools/package.jai and publish-prebuilts.yml
+            case "license";       // the same
+            case "source";        // the same
             case; return b, tprint("unknown key %", key);
         }
     }
@@ -155,7 +161,7 @@ archive_path :: (b: Binding) -> string {
 
 has_published_archive :: (b: Binding) -> bool {
     sums, ok := read_entire_file(tprint("%/tools/prebuilts.sha256", b.folder), log_errors = false);
-    return ok && contains(sums, tprint("%-%.tar.gz", b.name, HOST));
+    return ok && contains(sums, tprint("%-%.", b.name, HOST));
 }
 
 // True when the archive here was fetched from a published one that tools/prebuilts.sha256 no longer lists, as after a

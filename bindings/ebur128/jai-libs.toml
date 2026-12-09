@@ -3,3 +3,5 @@ archive = "ebur128"
 run = ["hello", "normalize"]
 compile = []
 shared = ["linux-x64"]
+version = "1.2.6-1"
+license = "MIT"

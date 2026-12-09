@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs sodium` runs this. VERSION is the release tag's version: release sodium-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "1.0.22";
+VERSION :: "1.0.22-1";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

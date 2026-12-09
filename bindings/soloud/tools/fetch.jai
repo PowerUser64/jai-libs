@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs soloud` runs this. VERSION is the release tag's version: release soloud-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "e82fd32";
+VERSION :: "e82fd32-1";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

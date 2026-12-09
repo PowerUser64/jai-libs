@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs blake3` runs this. VERSION is the release tag's version: release blake3-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "1.8.9-1";
+VERSION :: "1.8.9-2";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

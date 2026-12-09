@@ -3,3 +3,5 @@ archive = "sodium"
 run = ["hello", "encrypt_file", "public_key"]
 compile = []
 shared = ["linux-x64"]
+version = "1.0.22-1"
+license = "ISC"
