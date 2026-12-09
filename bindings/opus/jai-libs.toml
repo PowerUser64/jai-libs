@@ -1,0 +1,8 @@
+# Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
+archive = "opus"
+run = ["hello", "encode_wav", "decode_file"]
+compile = []
+shared = ["linux-x64"]
+version = "1.6.1"
+license = "BSD-3-Clause"
+license_files = ["vendor/licenses/opus-COPYING", "vendor/licenses/opusfile-COPYING", "vendor/licenses/libogg-COPYING"]
