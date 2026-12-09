@@ -87,7 +87,9 @@ main :: () {
         output.data = cast(*s16) data.data;
         output.count = data.count / 2;
         rms := sqrt(mean_power(output)) / 32768;
-        print_to_builder(*golden, "% 0x% % 0x% %\n", name, hex(fnv1a64(as_bytes(input))), output.count, hex(fnv1a64(cast([] u8) data)), formatFloat(rms, trailing_width = 9));
+        // Trimmed because formatFloat pads a dropped trailing zero with a space, which would make a sixth field.
+        rms_text := trim(tprint("%", formatFloat(rms, trailing_width = 9)));
+        print_to_builder(*golden, "% 0x% % 0x% %\n", name, hex(fnv1a64(as_bytes(input))), output.count, hex(fnv1a64(cast([] u8) data)), rms_text);
     }
     golden_dir := option_or("out", "tests/golden");
     make_directory_if_it_does_not_exist(golden_dir, recursive = true);
