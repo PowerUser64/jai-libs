@@ -6,7 +6,7 @@
 #
 # A real release is tagged packages-YYYY.MM.DD (add -N for a second one that day), and only from trunk. Anything else must
 # be a prerelease, tagged packages-test-<anything>. A push to this workflow's own branch below tests it: Linux only and left
-# as a draft, unless the commit message has [all platforms].
+# as a draft, unless the commit message has [all platforms], or [no macos], which leaves out the scarce macOS runners and still publishes the test release.
 name: packages
 on:
   push:
@@ -49,8 +49,17 @@ jobs:
           all=true
           [ "$LINUX_ONLY" != true ] || all=false
           if [ "$EVENT" = push ] && ! printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then all=false; fi
-          echo "all=$all" >> "$GITHUB_OUTPUT"
-          if [ "$all" = true ]; then echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"; else echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"; fi
+          windows='{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          if [ "$EVENT" = push ] && printf '%s' "$MESSAGE" | grep -qF '[no macos]'; then
+            echo "all=true" >> "$GITHUB_OUTPUT"
+            echo "matrix=[$linux,$windows]" >> "$GITHUB_OUTPUT"
+          elif [ "$all" = true ]; then
+            echo "all=true" >> "$GITHUB_OUTPUT"
+            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
+          else
+            echo "all=false" >> "$GITHUB_OUTPUT"
+            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
+          fi
 
   draft:
     runs-on: ubuntu-24.04
