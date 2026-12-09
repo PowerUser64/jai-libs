@@ -95,7 +95,7 @@ linear_is_unchanged :: (t: *Test) {
 round_trips_are_exact_and_monotonic :: (t: *Test) {
     for p: SCALED {
         if p.flags & .STEPPED continue;
-        previous := -FLOAT64_INFINITY;
+        previous: float64 = -FLOAT64_INFINITY;
         worst_n, worst_v: float64;
         N :: 4000;
         for i: 0..N {
