@@ -95,6 +95,9 @@ jobs:
         run: |
           jaic examples/eq.jai -import_dir .. -interp
           jaic examples/filter_response.jai -import_dir .. -interp
+      - name: Get libebur128's archive
+        working-directory: .
+        run: jaic build.jai -interp -- libs ebur128
       - name: Check K-weighting against libebur128
         run: |
           jaic tools/check_ebur128.jai -import_dir .. -import_dir ../../bindings -o -exe tools/check_ebur128.exe

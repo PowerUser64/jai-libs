@@ -142,6 +142,10 @@ main :: () {
         own := tprint("%/%.jai", here, lib);
         source := ifx file_exists(own) then own else tprint("%/%/examples/%.jai", root, lib, first_program(lib));
         compile_and_run(package, source, root, tprint("%/%/run", scratch, package), here, tprint("%/%", root, lib));
+        // A real plugin, linking the ahead-of-time DSP that comes with the package.
+        if lib == "audio-plugin" {
+            run_quiet("audio-plugin builds the Faust reverb plugin", "jaic", "examples/faust_reverb/build.jai", "-import_dir", "..", cwd = tprint("%/%", root, lib));
+        }
         // One library is built from each format, as well as every package being compared file by file.
         if lib == "zstd" {
             source = ifx file_exists(own) then own else tprint("%/%/examples/%.jai", zip_root, lib, first_program(lib));

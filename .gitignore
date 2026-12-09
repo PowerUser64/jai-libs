@@ -17,9 +17,9 @@ target/
 !/ports/*/examples/*.md
 !/ports/*/examples/*/
 # Compiled files never go in git: they live on GitHub releases and build.jai fetches them. See docs/MAKING_BINDINGS.md.
-/bindings/*/lib/
-/libs/*/lib/
-/ports/*/lib/
+/bindings/*/lib
+/libs/*/lib
+/ports/*/lib
 *.a
 *.lib
 *.so

@@ -39,3 +39,29 @@ else #if OS == .MACOS && CPU == .ARM64 kbtextshape_lib :: #library,no_dll "../li
 else #if OS == .MACOS && CPU == .X64   kbtextshape_lib :: #library,no_dll "../lib/macos-x64/libkbtextshape";
 else #if OS == .WINDOWS && CPU == .X64 kbtextshape_lib :: #library,no_dll "../lib/windows-x64/kbtextshape";
 else #assert(false, "kbtextshape: no prebuilt library for this OS and CPU");
+
+// The archive isn't in git: it comes from a release, or with a package. Inside `#run`, OS and CPU are the machine compiling,
+// so a cross-target check, which links nothing, isn't asked for an archive it doesn't need.
+#scope_file
+#import "Basic";
+#import "Compiler";
+#import "File_Utilities";
+
+#if OS == .LINUX && CPU == .X64 TARGET_ARCHIVE :: "linux-x64/libkbtextshape.a";
+else #if OS == .LINUX && CPU == .ARM64 TARGET_ARCHIVE :: "linux-arm64/libkbtextshape.a";
+else #if OS == .MACOS && CPU == .ARM64 TARGET_ARCHIVE :: "macos-arm64/libkbtextshape.a";
+else #if OS == .MACOS && CPU == .X64 TARGET_ARCHIVE :: "macos-x64/libkbtextshape.a";
+else #if OS == .WINDOWS && CPU == .X64 TARGET_ARCHIVE :: "windows-x64/kbtextshape.lib";
+else TARGET_ARCHIVE :: "";
+
+#run {
+    host := "";
+    if OS == .LINUX && CPU == .X64 host = "linux-x64/libkbtextshape.a";
+    if OS == .LINUX && CPU == .ARM64 host = "linux-arm64/libkbtextshape.a";
+    if OS == .MACOS && CPU == .ARM64 host = "macos-arm64/libkbtextshape.a";
+    if OS == .MACOS && CPU == .X64 host = "macos-x64/libkbtextshape.a";
+    if OS == .WINDOWS && CPU == .X64 host = "windows-x64/kbtextshape.lib";
+    if host != TARGET_ARCHIVE return;
+    if file_exists(tprint("%../lib/%", #filepath, TARGET_ARCHIVE)) return;
+    compiler_report(tprint("kbtextshape: the archive for this platform isn't here (%../lib/%). In a clone of jai-libs, get it with:\n    jaic build.jai -interp -- libs kbtextshape", #filepath, TARGET_ARCHIVE));
+}

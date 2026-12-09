@@ -79,7 +79,8 @@ Run it with `jaic tools/build_libs.jai -interp`, then:
 - **C++ libraries:** Jacket never adds a C++ runtime to the link, and two archives that each embed one can clash. Prefer containing it, as `bindings/sherpa-onnx/tools/build_libs.jai` does: `ld -r` everything into one object with the runtime, then `objcopy --keep-global-symbols` so only the C API stays visible. On macOS, link the system libc++.
 - **Dependencies:** merge them all into the one archive (`ar -M` on Linux, `libtool -static` on macOS, `lib.exe` on Windows).
 - **Rebuild speed:** the `publish-prebuilts` workflow keeps a ccache per library and platform (Linux and macOS). `compile_c` uses it when `JAI_LIBS_CCACHE=1`, and CMake builds through `CMAKE_C_COMPILER_LAUNCHER`/`CMAKE_CXX_COMPILER_LAUNCHER`, so a script driving CMake should pass the environment through. Locally, the same variables work with your own ccache.
-- **Size:** commit archives up to about 20 MB. For larger ones, gitignore `lib/` in the binding's own `.gitignore` and add `tools/fetch.jai`, which calls `fetch_prebuilt` and checks downloads against `tools/prebuilts.sha256`.
+- **Never commit compiled files.** Archives, `.so` files and objects go on a release of this repository, whatever their size, and the `no-binaries` workflow fails if one is added to git. Add `tools/fetch.jai`, which calls `fetch_prebuilt` and checks downloads against `tools/prebuilts.sha256`; copy [blake3's](../bindings/blake3/tools/fetch.jai). `build.jai` runs it when the archive is missing or a newer release is listed.
+- **Licenses:** put the upstream license text under `vendor/licenses/`. `publish-prebuilts` puts it in every asset, under `LICENSES/`, and refuses to publish without it.
 
 Always test the script from a fresh clone. Leftover files hide bugs: a `get_absolute_path` call that returns an empty string for a folder that doesn't exist yet got past every local run this way.
 
@@ -212,12 +213,14 @@ Quick start first, with a program someone can paste. Then what you need, the API
    run = ["hello"]            # examples run with no arguments or downloads
    compile = ["transcode"]    # examples that only compile here
    windows_needs = []         # optional: libraries whose archives its programs also link on Windows
+   needs = []                 # optional: other libraries its module imports. `libs` provides them, and its package includes them
+   shared = []                # optional: platforms whose release also holds a .so for `#run`, such as ["linux-x64"]
    ```
 
 2. Add `.github/workflows/mylib.yml`, modelled on [blake3.yml](../.github/workflows/blake3.yml). Its paths are its own folder, `tools/**` and the shared workflow files, not `build.jai`: the integration workflow runs `build.jai` over every library on all five platforms whenever `build.jai` or any `jai-libs.toml` changes.
 3. Use it in [tests/integration/all_bindings.jai](../tests/integration/all_bindings.jai) and [tests/demo/demo.jai](../tests/demo/demo.jai), which catch symbol clashes.
 4. Add it to the table in [README.md](../README.md), with its license.
-5. Publish archives by running the `publish-prebuilts` workflow.
+5. Publish archives: set `VERSION` in `tools/fetch.jai`, push, then `gh workflow run publish-prebuilts.yml -f lib=mylib -f version=<version> --ref <your branch>`. It builds on all five platforms from an empty `lib/`, tests what it built, uploads to a draft release `mylib-<version>`, checks the draft and publishes it, and commits `tools/prebuilts.sha256`. Add `-f test=true` and a version like `1.2.3-test1` for a trial, which is a prerelease and commits nothing. A version can be published only once, since releases can be immutable, so use `<version>-1` for a rebuild. Also add the library to `tests/packages/all_libraries.jai` and `tests/packages/programs.jai`.
 
 ## 9. Check it
 
@@ -452,12 +455,12 @@ shared_build_loads :: (name: string) -> bool {
 - Provide `tools/make_shared.jai`, which calls `make_shared_library` from `tools/build_common.jai`. It links with `zig cc -target x86_64-linux-gnu.2.28` and refuses a result needing a newer glibc: a `.so` built with this machine's `cc` needed glibc 2.44, wouldn't load on Ubuntu 22.04 or 24.04, and broke CI. For archives with non-PIC assembly, pass `-Wl,-Bsymbolic` and `-Wl,-z,notext`.
 - A system library with no DLL, such as Windows' `uuid`, must be `#system_library,link_always,no_dll`. Without `,no_dll`, any foreign call in `#run`, even `file_exists`, tries to load it and fails.
 - Add a test that runs `#run` when the `.so` exists.
-- A `.so` under about 2 MB may be committed, for the platforms where it's been run.
+- Declare `shared = ["linux-x64"]` in `jai-libs.toml`, for the platforms where it's been run: `publish-prebuilts` then builds the `.so` and puts it in that platform's asset. Don't commit one.
 - Say in the README what works in `#run`, and that callbacks from C into `#run` code don't yet.
 
 ### Missing archives
 
-A fetched archive's module checks for it at compile time and says what to run:
+Archives are always fetched, so a module checks for its archive at compile time and says what to run:
 
 ```jai
 #scope_file
@@ -468,7 +471,7 @@ A fetched archive's module checks for it at compile time and says what to run:
     PLATFORM := "linux-x64";   // from your OS and CPU, as in link.jai
     path := tprint("%lib/%/libthing.a", #filepath, PLATFORM);
     if file_exists(path) return;
-    compiler_report(tprint("thing: the archive for % isn't here. Get it with:\n    jaic %../tools/fetch.jai -interp", PLATFORM, #filepath));
+    compiler_report(tprint("thing: the archive for % isn't here. In a clone of jai-libs, get it with:\n    jaic build.jai -interp -- libs thing", PLATFORM));
 }
 ```
 
