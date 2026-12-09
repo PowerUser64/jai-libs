@@ -220,7 +220,7 @@ jacket is an independent implementation of Jai with a stricter surface. The full
 | `#place a; b: T;` | `#overlay(a) b: T;` |
 | `.{1, 2}` where trailing fields have defaults | `.{a = 1, b = 2}` |
 | `for x: .[1,2,3]` | `for x: s64.[1,2,3]` |
-| A program declaration named like an import's export (`declaration-hides-import`) | Rename, or put it in a module. Bindings hit this: stripped names such as `free` collide with `Basic.free` [verified] |
+| A program declaration named like an import's export: the program's own silently wins on 0.45.0, and it's `declaration-hides-import` on the source checkout | Rename, or put it in a module. Bindings hit this: stripped names such as `free` collide with `Basic.free` [verified] |
 | `` `name `` backticks in macros: a deprecation warning in the program's own files, silent in libraries | `return,invoker`, `defer,scope(caller)` |
 | `get_command_line_arguments()` under `-interp` with no `--` | Returns an empty array, so check `count` [verified] |
 
@@ -727,7 +727,7 @@ bindings/$LIBRARY/                # THE MODULE. -import_dir bindings makes it im
 
 Why this split [verified to work; alternatives failed]:
 
-- **Generated code in a private sub-module (`C :: #import,file "c/module.jai"`).** `#load`ing raw names into the module and importing plainly creates clashes (`free`, `exec`, `close` all stripped). `declaration-hides-import` applies when the generated file is loaded into a program. A sub-module keeps `Sqlite.C.exec` reachable and the top-level clean.
+- **Generated code in a private sub-module (`C :: #import,file "c/module.jai"`).** `#load`ing raw names into the module and importing plainly creates clashes (`free`, `exec`, `close` all stripped). Loaded into a program instead, the program's declarations silently win on 0.45.0, and it's `declaration-hides-import` on the source checkout. A sub-module keeps `Sqlite.C.exec` reachable and the top-level clean.
 - **`#library` in `c/link.jai`, loaded by the generator's `footer`.** `c/module.jai`'s `#foreign` needs the library name in its own scope. `generate_library_declarations = false` keeps generation host-independent.
 - **Top-level API is plain-importable** so `for row: rows(*q)` works (section 1.6).
 
