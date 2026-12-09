@@ -1,0 +1,125 @@
+# The package index: one JSON file listing every library version, with each platform's URL, SHA-256 and size, and its license
+# and what it needs. Generated here, never by hand. Each update is a new release, index-<n>, on a commit with no history, and is
+# marked the repository's latest, so this URL is stable even with immutable releases on:
+#     https://github.com/PowerUser64/jai-libs/releases/latest/download/index.json
+# So every other release must be published with --latest=false.
+#
+# Nothing is published until every URL and hash has been checked. With `check` set, the listed platforms also download the
+# packages, unpack them with no checkout of this repository, and compile and run programs against them (tests/packages/check.jai).
+# Only an explicit dispatch publishes; a push checks and publishes nothing.
+name: index
+on:
+  push:
+    branches: [trunk, "ci/no-binaries"]
+    paths: [".github/workflows/index.yml", ".github/index/**", "tests/packages/**"]
+  workflow_dispatch:
+    inputs:
+      check:
+        description: Which platforms run the package check. publish-prebuilts starts this with none, having tested already
+        type: choice
+        options: [all, no-macos, linux, none]
+        default: all
+      publish:
+        description: Publish the index if everything passes
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: index
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      matrix: ${{ steps.tag.outputs.matrix }}
+      run_check: ${{ steps.tag.outputs.run_check }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the index and check it against what's published
+        run: |
+          python3 -I .github/index/make_index.py "$GITHUB_REPOSITORY" index.json
+          python3 -I .github/index/verify_index.py index.json
+      - uses: actions/upload-artifact@v4
+        with: {name: index, path: index.json, retention-days: 7}
+      - name: Choose the platforms
+        id: tag
+        env:
+          CHECK: ${{ github.event_name == 'push' && 'no-macos' || inputs.check }}
+        run: |
+          linux='{"os":"ubuntu-24.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-24.04-arm","plat":"linux-arm64","shell":"bash"}'
+          macos='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"}'
+          windows='{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          run_check=true
+          case "$CHECK" in
+            all) matrix="[$linux,$macos,$windows]" ;;
+            no-macos) matrix="[$linux,$windows]" ;;
+            linux) matrix="[$linux]" ;;
+            *) matrix="[$linux]"; run_check=false ;;
+          esac
+          { echo "matrix=$matrix"; echo "run_check=$run_check"; } >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: generate
+    if: needs.generate.outputs.run_check == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.generate.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      # Only the setup action and the check programs: none of the libraries' source is on this machine.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            /.github/actions/
+            /.github/index/
+            /tests/packages/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v4
+        with: {name: index, path: "${{ runner.temp }}"}
+      - name: Download this platform's packages through the index
+        run: |
+          python3 -I .github/index/fetch_platform.py "${{ runner.temp }}/index.json" "${{ matrix.plat }}" "${{ runner.temp }}/assets"
+      - name: Unpack, compile and run
+        working-directory: ${{ runner.temp }}
+        run: jaic "${{ github.workspace }}/tests/packages/check.jai" -interp -- "${{ runner.temp }}/assets" "${{ matrix.plat }}" "${{ runner.temp }}/check"
+
+  publish:
+    needs: [generate, check]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish && needs.generate.result == 'success' && (needs.check.result == 'success' || needs.check.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: index, path: draft}
+      - name: Publish it as the latest release, and check the stable URL
+        run: |
+          last=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/index-" --jq '.[].ref' | sed 's#.*/index-##' | sort -n | tail -1)
+          TAG="index-$(( ${last:-0} + 1 ))"
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/trees" -f 'tree[][path]=README.md' -f 'tree[][mode]=100644' -f 'tree[][type]=blob' \
+            -f "tree[][content]=Anchor for release $TAG of jai-libs. It holds no source: the release's assets are the point." --jq .sha)
+          anchor=$(gh api "repos/$GITHUB_REPOSITORY/git/commits" -f "message=Anchor for release $TAG" -f "tree=$tree" --jq .sha)
+          gh release create "$TAG" draft/index.json -R "$GITHUB_REPOSITORY" --draft --latest=false --target "$anchor" --title "Package index $TAG" \
+            --notes "Every library in jai-libs: each platform's URL, SHA-256 and size, with license and dependencies. Stable URL: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json"
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+          for attempt in 1 2 3 4 5 6; do
+            sleep 20
+            if curl -fsSL -o stable.json "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json" && cmp stable.json draft/index.json; then
+              echo "The stable URL serves $TAG"
+              exit 0
+            fi
+          done
+          echo "::error::releases/latest/download/index.json doesn't serve $TAG"
+          exit 1

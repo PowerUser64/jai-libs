@@ -40,7 +40,7 @@ jobs:
       - name: Only the workflows that always run all five may name a macOS runner
         run: |
           cd .github/workflows
-          if grep -l 'macos-15' *.yml | grep -vxE '_platforms.yml|platforms-check.yml|integration.yml|consumer.yml|publish-prebuilts.yml|packages.yml'; then
+          if grep -l 'macos-15' *.yml | grep -vxE '_platforms.yml|platforms-check.yml|integration.yml|consumer.yml|publish-prebuilts.yml|index.yml'; then
             echo "::error::Those workflows list their own platforms. Use _platforms.yml: see docs/MAKING_BINDINGS.md."
             exit 1
           fi

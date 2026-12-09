@@ -32,6 +32,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      - name: Get the examples' compiled DSP and the archives audio-plugin imports
+        working-directory: .
+        run: jaic build.jai -interp -- libs audio-plugin
       - name: Build the example plugins and the probe, in every format
         run: |
           jaic examples/gain/build.jai -import_dir ..

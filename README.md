@@ -8,29 +8,29 @@ Bindings, in [bindings/](bindings/):
 
 | Binding | Library | Use it for | Archive | Library's license |
 |---|---|---|---|---|
-| [blake3](bindings/blake3/README.md) | BLAKE3 1.8.9 | Hashing, MACs, key derivation | In the repo | CC0-1.0, Apache-2.0 or Apache-2.0 with LLVM exception |
-| [sqlite](bindings/sqlite/README.md) | SQLite 3.54.1 | SQL database, an ORM, full-text search, user functions | In the repo | Public domain |
-| [ffmpeg](bindings/ffmpeg/README.md) | FFmpeg 9.1 | Decoding, encoding, muxing, scaling, resampling | In the repo | **LGPL-2.1-or-later** as built |
-| [sherpa-onnx](bindings/sherpa-onnx/README.md) | sherpa-onnx 2.0.3 | Speech recognition, text to speech, VAD, keyword spotting | Downloaded | Apache-2.0; onnxruntime MIT |
+| [blake3](bindings/blake3/README.md) | BLAKE3 1.8.9 | Hashing, MACs, key derivation | Release | CC0-1.0, Apache-2.0 or Apache-2.0 with LLVM exception |
+| [sqlite](bindings/sqlite/README.md) | SQLite 3.54.1 | SQL database, an ORM, full-text search, user functions | Release | Public domain |
+| [ffmpeg](bindings/ffmpeg/README.md) | FFmpeg 9.1 | Decoding, encoding, muxing, scaling, resampling | Release | **LGPL-2.1-or-later** as built |
+| [sherpa-onnx](bindings/sherpa-onnx/README.md) | sherpa-onnx 2.0.3 | Speech recognition, text to speech, VAD, keyword spotting | Downloaded | Apache-2.0; onnxruntime and many third-party parts, including MPL-2.0 Eigen |
 | [llvm-faust](bindings/llvm-faust/README.md) | LLVM 23.1.3 for libfaust | Building IR, emitting objects, JIT compiling | Downloaded | Apache-2.0 with LLVM exception |
 | [faust](bindings/faust/README.md) | Faust 2.95.5 | Compiling and running Faust audio programs | Downloaded | **LGPL-2.1-or-later** |
-| [soloud](bindings/soloud/README.md) | SoLoud at `e82fd32` | Sound playback, mixing, speech and effects synthesis, offline rendering | In the repo | zlib/libpng |
-| [chromaprint](bindings/chromaprint/README.md) | Chromaprint 1.6.2 | Audio fingerprinting and comparing recordings | In the repo | **LGPL-2.1-or-later** as built |
-| [soxr](bindings/soxr/README.md) | libsoxr 0.1.3 | High-quality sample-rate conversion, one-shot, streaming or variable-rate | In the repo | **LGPL-2.1-or-later**; bundled PFFFT BSD-style |
-| [ebur128](bindings/ebur128/README.md) | libebur128 1.2.6 | Loudness, loudness range and true peak, per EBU R 128 | In the repo | MIT |
-| [zstd](bindings/zstd/README.md) | Zstandard 1.6.0 | Fast compression: one-shot, streaming, dictionaries | In the repo | BSD-3-Clause (or GPL-2.0, at your option) |
-| [box2d](bindings/box2d/README.md) | Box2D 3.2.0 | 2D rigid-body physics: bodies, shapes, joints, queries, events | In the repo | MIT |
-| [tree-sitter](bindings/tree-sitter/README.md) | tree-sitter 0.27.2, with JSON, C, Python and Bash grammars | Incremental parsing, syntax trees and queries | In the repo | MIT |
-| [sodium](bindings/sodium/README.md) | libsodium 1.0.22 | Encryption, signatures, key exchange, password hashing | In the repo | ISC |
-| [taglib](bindings/taglib/README.md) | TagLib 2.3.2 | Reading and writing audio metadata, pictures and properties | In the repo | MPL-1.1 (or LGPL-2.1) |
-| [git2](bindings/git2/README.md) | libgit2 1.9.7 | Git repositories: history, commits, diffs, clone, fetch and push over HTTPS | In the repo | GPL-2.0 with a linking exception; bundled mbedTLS on Linux Apache-2.0 |
+| [soloud](bindings/soloud/README.md) | SoLoud at `e82fd32` | Sound playback, mixing, speech and effects synthesis, offline rendering | Release | zlib/libpng |
+| [chromaprint](bindings/chromaprint/README.md) | Chromaprint 1.6.2 | Audio fingerprinting and comparing recordings | Release | **LGPL-2.1-or-later** as built |
+| [soxr](bindings/soxr/README.md) | libsoxr 0.1.3 | High-quality sample-rate conversion, one-shot, streaming or variable-rate | Release | **LGPL-2.1-or-later**; bundled PFFFT BSD-style |
+| [ebur128](bindings/ebur128/README.md) | libebur128 1.2.6 | Loudness, loudness range and true peak, per EBU R 128 | Release | MIT |
+| [zstd](bindings/zstd/README.md) | Zstandard 1.6.0 | Fast compression: one-shot, streaming, dictionaries | Release | BSD-3-Clause (or GPL-2.0, at your option) |
+| [box2d](bindings/box2d/README.md) | Box2D 3.2.0 | 2D rigid-body physics: bodies, shapes, joints, queries, events | Release | MIT |
+| [tree-sitter](bindings/tree-sitter/README.md) | tree-sitter 0.27.2, with JSON, C, Python and Bash grammars | Incremental parsing, syntax trees and queries | Release | MIT; ICU's UTF macros under the ICU license |
+| [sodium](bindings/sodium/README.md) | libsodium 1.0.22 | Encryption, signatures, key exchange, password hashing | Release | ISC |
+| [taglib](bindings/taglib/README.md) | TagLib 2.3.2 | Reading and writing audio metadata, pictures and properties | Release | MPL-1.1 (or LGPL-2.1) |
+| [git2](bindings/git2/README.md) | libgit2 1.9.7 | Git repositories: history, commits, diffs, clone, fetch and push over HTTPS | Release | GPL-2.0 with a linking exception; bundled mbedTLS on Linux Apache-2.0 |
 | [onnxruntime](bindings/onnxruntime/README.md) | ONNX Runtime 1.28.2, CPU | Running ONNX models | Downloaded | MIT, with Apache-2.0, BSD, MPL-2.0 and other parts (see its README) |
 | [vst3](bindings/vst3/README.md) | VST3 C API, SDK 3.8.1 | Writing or hosting VST 3 plugins: the interfaces, IDs and types | None: types only | BSD-3-Clause |
 | [clap](bindings/clap/README.md) | CLAP 1.2.11 | Writing or hosting CLAP plugins: every header, as Jai types | None: types only | MIT |
 | [audio-unit](bindings/audio-unit/README.md) | Apple's Audio Unit v2 C API, the part plugins need | Writing Audio Unit v2 plugins on macOS; written from Apple's public docs, as Apple's headers can't be redistributed | None: Apple's system frameworks | MIT (this repo's own declarations) |
 | [lv2](bindings/lv2/README.md) | LV2 1.18.10 headers | Writing or hosting LV2 plugins: the types and URIs | None: types only | ISC |
-| [kbtextshape](bindings/kbtextshape/README.md) | kb_text_shape 2.33 | Text shaping for every script: ligatures, kerning, Arabic, Indic, bidi runs, emoji | In the repo | Zlib |
-| [miniaudio](bindings/miniaudio/README.md) | miniaudio 0.11.26 | Live audio in and out: playback, capture and duplex devices with a callback; WAV, FLAC and MP3 decoding | In the repo | Public domain or MIT-0 |
+| [kbtextshape](bindings/kbtextshape/README.md) | kb_text_shape 2.33 | Text shaping for every script: ligatures, kerning, Arabic, Indic, bidi runs, emoji | Release | Zlib |
+| [miniaudio](bindings/miniaudio/README.md) | miniaudio 0.11.26 | Live audio in and out: playback, capture and duplex devices with a callback; WAV, FLAC and MP3 decoding | Release | Unlicense or MIT-0 |
 
 Libraries, in [libs/](libs/), written in Jai from the start:
 
@@ -80,7 +80,24 @@ jaic build.jai -interp
 
 This provides every archive, runs each binding's tests and examples, then runs an [integration test](tests/integration/all_bindings.jai) and a [demo](tests/demo/demo.jai) in which all the libraries cooperate. The demo composes a tune with a JIT-compiled envelope and a Faust synthesizer, mixes spoken narration over it, encodes it as a video, fingerprints the file and catalogs the result in a database.
 
+**Compiled archives aren't in git.** After cloning, a binding needs its archive before anything can link against it, and one command downloads and checks it, needing only Jacket:
+
+```sh
+jaic build.jai -interp -- libs                 # every library, about 770 MB on disk
+jaic build.jai -interp -- libs blake3 sqlite   # only these, and what they need
+```
+
+Without it, the compiler stops with a message giving that command. `git pull` can bring a newer archive: run `libs` again and it replaces what changed. If you'd rather not clone at all, download a package instead: see [Packages](#packages). The `libs` command takes only the compiled files from a package, since the rest is in your clone.
+
 `jaic build.jai -interp -- <command> [binding...]` runs one part, where the command is `list`, `libs`, `test`, `examples`, `integration` or `demo`.
+
+## Packages
+
+Think of the releases as a package repository. Each library version has its own release, tagged `<library>-<version>`, with one file per platform: `.tar.gz` for `linux-x64`, `linux-arm64`, `macos-arm64` and `macos-x64`, and `.zip` for `windows-x64`. A library with nothing compiled in it has one `<library>-any` file in each format. Each file holds a `<library>/` folder with the module, that platform's archives, the README and licenses, and the examples; the tests and build scripts are only in this repository.
+
+[The package index](https://github.com/PowerUser64/jai-libs/releases/latest/download/index.json) lists every library and version: for each platform, the URL, SHA-256 and size, plus its license and what it needs (`needs`, and `windows_needs` on Windows). A library's own `PACKAGE.txt` says the same. To use one, unpack it and whatever it needs into your modules folder, or use `jaic main.jai -import_dir <the folder holding them>`. All you need is Jacket and a linker.
+
+Releases of copyleft libraries (FFmpeg, Faust, Chromaprint, soxr, libgit2, TagLib) also hold `<library>-<version>-source.tar.gz`: upstream's exact source, how it was built, and the license texts. `staffpad-timestretch` is GPL-2.0-or-later, unlike the rest, and its files are labelled `-GPL-`.
 
 ## What every binding provides
 
@@ -89,7 +106,7 @@ This provides every archive, runs each binding's tests and examples, then runs a
 | **Nice to use** | A hand-written Jai API on top of the generated declarations, about as pleasant as the library's C++ API: `string` and slices, readable errors, `defer`-friendly cleanup, overloads, `for` loops over results. The raw C API stays available as `C`. |
 | **Statically linked** | The library and its dependencies end up inside your executable, with no shared library to ship. |
 | **Cross-platform** | Targets `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. See [Status](#status) for what's been proven. |
-| **Easy to start with** | One `-import_dir` and one `#import`. Archives too large for git take one extra command, which `build.jai` runs for you. |
+| **Easy to start with** | One `-import_dir` and one `#import`. Archives come from a GitHub release, in one command that `build.jai` runs for you, or ready-made in a package. |
 | **Examples and tests** | Runnable examples and tests that check real results against independently known values. |
 | **No system or compiler dependencies** | You don't need a compiler for the wrapped library, CMake, or any system package of it. |
 | **Build scripts in Jai** | Every script here is Jai, with a [generator](bindings/blake3/tools/generate.jai) and a [build script](bindings/blake3/tools/build_libs.jai) for each binding. |
@@ -143,7 +160,7 @@ CI has limits:
 
 | Folder | What's in it |
 |---|---|
-| `bindings/<name>/` | One binding: `module.jai` and `c/` (the module), `lib/` (archives), `tests/`, `examples/`, `tools/`, `vendor/` and a README |
+| `bindings/<name>/` | One binding: `module.jai` and `c/` (the module), `lib/` (archives, fetched and not in git), `tests/`, `examples/`, `tools/`, `vendor/` and a README |
 | `libs/<name>/` | A library written in Jai, with no C behind it, laid out like a binding without `c/`, `lib/` and `vendor/` |
 | `ports/<name>/` | One library rewritten in Jai, laid out the same way, with no archive |
 | `tests/` | The integration test and the demo, which use every binding at once |
@@ -157,27 +174,13 @@ CI has limits:
 
 ## Publishing archives
 
-Run the `publish-prebuilts` workflow by hand for each binding:
+Compiled files are never committed: a check fails CI if a binary is added (allowed data files are listed in `.github/no-binaries/allowed.txt`). They live in each library's release files, and its `tools/prebuilts.sha256` holds their checksums, so a replaced file is caught. To publish, set `version` in the library's `jai-libs.toml` and `VERSION` in its `tools/fetch.jai`, then run the `publish-prebuilts` workflow by hand; [docs/MAKING_BINDINGS.md](docs/MAKING_BINDINGS.md) has the steps:
 
-| Binding | `lib` | `version` | `mode` |
-|---|---|---|---|
-| blake3 | `blake3` | `1.8.9` | `commit` |
-| sqlite | `sqlite` | `3.54.1` | `commit` |
-| ffmpeg | `ffmpeg` | `9.1` | `commit` |
-| sherpa-onnx | `sherpa-onnx` | `2.0.3-2` | `release` |
-| llvm-faust | `llvm-faust` | `23.1.3-1` | `release` |
-| faust | `faust` | `2.95.5` | `release` |
-| soloud | `soloud` | `e82fd32` | `commit` |
-| chromaprint | `chromaprint` | `1.6.2` | `commit` |
-| soxr | `soxr` | `0.1.3` | `commit` |
-| ebur128 | `ebur128` | `1.2.6` | `commit` |
-| zstd | `zstd` | `1.6.0` | `commit` |
-| box2d | `box2d` | `3.2.0` | `commit` |
-| tree-sitter | `tree-sitter` | `0.27.2` | `commit` |
-| sodium | `sodium` | `1.0.22` | `commit` |
-| taglib | `taglib` | `2.3.2` | `commit` |
-| git2 | `git2` | `1.9.7` | `commit` |
-| onnxruntime | `onnxruntime` | `1.28.2` | `release` |
+```sh
+gh workflow run publish-prebuilts.yml -f lib=<lib> -f version=<version>
+```
+
+A version can be published once. For a rebuild or a fix to the same upstream version, use `<version>-1`, `-2` and so on. A fix to a module's source reaches people using packages only with a new release. The `index` workflow regenerates the package index afterwards, as a new `index-<n>` release marked latest, so every other release must be published with `--latest=false`.
 
 ## Licenses
 

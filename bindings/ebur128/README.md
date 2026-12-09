@@ -97,7 +97,7 @@ C's `unsigned long`, used for sample rates and durations, is `C.C_Ulong` there: 
 
 ### Using it at compile time
 
-With `lib/linux-x64/libebur128.so` in place, which is committed, compile-time code can call everything here: `#run measure_loudness(...)` works, and the final program still links the static archive, with no shared library at run time. Without that file, `#run` gives a clear error, and can't silently load a system `libebur128`, which may be another version. `tools/make_shared.jai` makes the file for the host. Only linux-x64 has one. Nothing here calls back from C, so the known problem with callbacks into `#run` doesn't arise.
+With `lib/linux-x64/libebur128.so` in place, which comes with the published archive, compile-time code can call everything here: `#run measure_loudness(...)` works, and the final program still links the static archive, with no shared library at run time. Without that file, `#run` gives a clear error, and can't silently load a system `libebur128`, which may be another version. `tools/make_shared.jai` makes the file for the host. Only linux-x64 has one. Nothing here calls back from C, so the known problem with callbacks into `#run` doesn't arise.
 
 ## Platforms
 
@@ -137,7 +137,7 @@ jaic tools/generate.jai -interp                # c/module.jai, from vendor/inclu
 jaic tools/make_shared.jai -interp             # the .so for compile-time use, on Linux
 ```
 
-The generator rewrites the header's `unsigned long` parameters and field as `C_Ulong`, defined per platform in the generated file, and fails if their number changes. The committed archives were built by the `publish-prebuilts` workflow, the Linux ones on Ubuntu 22.04.
+The generator rewrites the header's `unsigned long` parameters and field as `C_Ulong`, defined per platform in the generated file, and fails if their number changes. The published archives were built by the `publish-prebuilts` workflow, the Linux ones on Ubuntu 22.04.
 
 ## License
 

@@ -653,9 +653,9 @@ Jacket and a platform linker, the same things a Jai hello world needs: `cc` on L
 
 | Platform | Archive | Status |
 |---|---|---|
-| `linux-x64` | committed, cross-built with `zig cc` against glibc 2.28, with vec1 | Tests pass |
-| `linux-arm64` | committed, cross-built with `zig cc` against glibc 2.28, with vec1 | Tests and examples pass in CI, and under qemu |
-| `macos-arm64`, `macos-x64`, `windows-x64` | committed, built by the `publish-prebuilts` workflow, with vec1 | Tests and examples pass in CI |
+| `linux-x64` | published, cross-built with `zig cc` against glibc 2.28, with vec1 | Tests pass |
+| `linux-arm64` | published, cross-built with `zig cc` against glibc 2.28, with vec1 | Tests and examples pass in CI, and under qemu |
+| `macos-arm64`, `macos-x64`, `windows-x64` | published, built by the `publish-prebuilts` workflow, with vec1 | Tests and examples pass in CI |
 
 The ORM's tests run with the binding's, so they pass in CI on all five platforms too. Its compile-time SQL checks load a shared build of SQLite with `dlopen`: the committed `.so` on `linux-x64`, or one they build from the archive with `cc` on Linux and macOS. They're skipped on Windows and in cross builds. They ran on `linux-x64`; whether they ran on CI's Mac runners isn't shown in its log.
 
@@ -747,7 +747,7 @@ This works through `sqlite3_set_clientdata`: the binding keeps the caller's cont
 
 ### Using it at compile time
 
-With `lib/linux-x64/libsqlite3.so` beside the archive, which is committed, `#run` can use the binding, and the final program still links the archive statically:
+With `lib/linux-x64/libsqlite3.so` beside the archive, which comes with the published archive, `#run` can use the binding, and the final program still links the archive statically:
 
 ```jai
 ANSWER :: #run -> int {
@@ -807,7 +807,7 @@ jaic tools/make_shared.jai -interp    # rebuild the Linux shared library beside 
 
 `build_libs` does nothing if the archive exists; add `-- force` to rebuild. No upstream build system is involved: it runs the C compiler on the amalgamation directly. On Windows, run them from a Visual Studio developer prompt.
 
-The committed Linux and macOS archives were cross-built with `zig cc`, which pins the glibc floor; CI and the plain command above don't need zig:
+The published Linux and macOS archives were cross-built with `zig cc`, which pins the glibc floor; CI and the plain command above don't need zig:
 
 ```sh
 jaic tools/build_libs.jai -interp -- force zig=linux-x64     # or linux-arm64, macos-arm64, macos-x64

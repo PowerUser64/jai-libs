@@ -37,6 +37,9 @@ jobs:
           path: bindings/miniaudio/lib/${{ matrix.plat }}
           key: miniaudio-${{ matrix.os }}-${{ hashFiles('bindings/miniaudio/tools/**', format('bindings/miniaudio/lib/{0}/**', matrix.plat), 'tools/**') }}
       - uses: ./.github/actions/setup
+      - name: Get the examples' compiled DSP and the archives audio-plugin imports
+        working-directory: .
+        run: jaic build.jai -interp -- libs audio-plugin
       - name: Provide bindings/miniaudio's archive
         run: jaic build.jai -interp -- libs miniaudio
       - name: Build the standalone gain, as a user would

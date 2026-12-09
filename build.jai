@@ -5,7 +5,8 @@
 //
 // Commands:
 //     list         the bindings, and whether this platform's archive is in place
-//     libs         provide archives: keep what exists, else download a published one, else build from source
+//     libs         provide archives: keep what exists, else download a published one, checked against the library's
+//                  tools/prebuilts.sha256, else build from source. Archives are never committed
 //     test         each binding's `jacket test`
 //     examples     build each binding's examples, and run those needing no downloads or input
 //     integration  tests/integration/all_bindings.jai: every binding in one program, checked
@@ -29,6 +30,8 @@ Binding :: struct {
     run: [] string;        // examples that run with no arguments, needing no downloads
     compile: [] string;    // examples that only compile here, since they need a model or an input file
     windows_needs: [] string;  // other libraries whose archives this one's programs also link on Windows
+    needs: [] string;      // other libraries its module imports, on every platform
+    shared: [] string;     // platforms whose published archive also holds a .so, for `#run`. Read by publish-prebuilts.yml
 }
 
 // Every library, found by its jai-libs.toml: bindings/, then libs/, then ports/, each in name order. Adding a library
@@ -38,6 +41,13 @@ Binding :: struct {
 //     run = ["hello"]                     # examples run with no arguments
 //     compile = ["transcode"]             # examples that only compile here
 //     windows_needs = ["onnxruntime"]     # optional
+//     needs = ["miniaudio"]               # optional: libraries its module imports, which `libs` provides too
+//     shared = ["linux-x64"]              # optional: also publish a .so from tools/make_shared.jai, for `#run`
+//     version = "1.2.3-1"                 # the release this library is published as: tag <folder name>-<version>
+//     license = "MIT"                     # for the package index
+//     source = ["<url>#<sha256>"]         # copyleft libraries: upstream's archives, attached to each release
+//     license_files = ["vendor/licenses/x"]  # with an archive: every upstream license text its compiled code needs
+//     example_needs = ["audio-plugin"]    # optional: libraries only its examples import, which its package doesn't need
 //
 // one key per line, each value a quoted string or a list of them, `#` starting a comment. Ports are never on the
 // combined programs' import path: a GPL port must stay out of them.
@@ -97,6 +107,13 @@ parse_manifest :: (text: string) -> Binding, error: string {
             case "run";           b.run = strings;
             case "compile";       b.compile = strings;
             case "windows_needs"; b.windows_needs = strings;
+            case "needs";         b.needs = strings;
+            case "shared";        b.shared = strings;
+            case "version";       // read by tools/package.jai and publish-prebuilts.yml
+            case "license";       // the same
+            case "source";        // the same
+            case "license_files"; // the same: the upstream license texts its package must hold
+            case "example_needs"; // the same: libraries only its examples import
             case; return b, tprint("unknown key %", key);
         }
     }
@@ -148,38 +165,122 @@ archive_path :: (b: Binding) -> string {
 
 has_published_archive :: (b: Binding) -> bool {
     sums, ok := read_entire_file(tprint("%/tools/prebuilts.sha256", b.folder), log_errors = false);
-    return ok && contains(sums, tprint("%-%.tar.gz", b.name, HOST));
+    return ok && contains(sums, tprint("%-%.", b.name, HOST));
+}
+
+// The first line of a fetch's stamp: which published asset it came from.
+stamp_asset :: (folder: string) -> string, bool {
+    stamp, ok := read_entire_file(tprint("%/.prebuilt.sha256", folder), log_errors = false);
+    if !ok return "", false;
+    found, first := split_from_left(stamp, #char "\n");
+    return trim(ifx found then first else stamp), true;
+}
+
+// True when what's in `folder` was fetched from a published asset that tools/prebuilts.sha256 no longer lists, as after a
+// `git pull` that moved to a new release. Something built here has no stamp, and is left alone.
+fetched_is_old :: (b: Binding, folder: string) -> bool {
+    asset, ok := stamp_asset(folder);
+    if !ok return false;
+    sums, has_sums := read_entire_file(tprint("%/tools/prebuilts.sha256", b.folder), log_errors = false);
+    return has_sums && !contains(sums, asset);
+}
+
+verifier_state := 0;  // 0 not built, 1 built, -1 failed
+VERIFIER :: ".build/verify_fetched.bin";
+
+// Rehashes what was fetched into `folder` against the checksums recorded then. Compiled, as hashing gigabytes in the interpreter
+// would take minutes: about 20 seconds for every library.
+fetched_files_match :: (folder: string) -> bool {
+    if verifier_state == 0 {
+        make_directory_if_it_does_not_exist(".build");
+        verifier_state = ifx step("checksum tool builds", "jaic", "tools/verify_fetched.jai", "-exe", VERIFIER) then 1 else -1;
+    }
+    if verifier_state < 0 return false;
+    result, out := run_command(tprint("%/%", root, VERIFIER), folder, capture_and_return_output = true);
+    if result.type == .EXITED && result.exit_code == 0 return true;
+    print("%", out);
+    return false;
+}
+
+// Forget a fetch, so that the next one installs afresh, or so that a local build isn't later taken for it.
+clear_stamp :: (folder: string) { file_delete(tprint("%/.prebuilt.sha256", folder)); }
+
+fetch_published :: (b: Binding) -> bool {
+    // Compiled first: unpacking large archives under -interp takes minutes.
+    fetcher := "tools/fetch.bin";
+    if !step(tprint("% fetcher builds", b.name), "jaic", "tools/fetch.jai", "-exe", fetcher, cwd = b.folder) return false;
+    return step(tprint("% archive downloaded", b.name), tprint("%/%/%", root, b.folder, fetcher), cwd = b.folder);
 }
 
 provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
+    for need: b.needs for BINDINGS if it.name == need {
+        if !provide_archive(it, false, prebuilt_only) return false;
+    }
     if !has_archive(b) {
-        print("ok    % is pure Jai, with no archive\n", b.name);
-        passed += 1;
-        return true;
+        // A library written in Jai can still have compiled files on a release, such as audio-plugin's examples' DSP.
+        if !file_exists(tprint("%/tools/fetch.jai", b.folder)) {
+            print("ok    % is pure Jai, with no archive\n", b.name);
+            passed += 1;
+            return true;
+        }
+        if !has_published_archive(b) {
+            print("FAIL  % fetches compiled files, but tools/prebuilts.sha256 lists none for %\n", b.name, HOST);
+            array_add(*failed, tprint("% compiled files", b.name));
+            return false;
+        }
+        extras := tprint("%/examples", b.folder);
+        _, fetched := stamp_asset(extras);
+        if fetched && !fetched_is_old(b, extras) && fetched_files_match(extras) {
+            print("ok    % compiled files present, and match their checksums\n", b.name);
+            passed += 1;
+            return true;
+        }
+        if fetched clear_stamp(extras);
+        return fetch_published(b);
     }
     #if OS == .WINDOWS for need: b.windows_needs for BINDINGS if it.name == need {
         if !provide_archive(it, false, prebuilt_only) return false;
     }
-    if force return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder);
+    lib_folder := tprint("%/lib/%", b.folder, HOST);
+    if force {
+        clear_stamp(lib_folder);
+        return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder);
+    }
     if file_exists(archive_path(b)) {
-        print("ok    % archive present\n", b.name);
-        passed += 1;
-        return true;
+        _, fetched := stamp_asset(lib_folder);
+        if !fetched {
+            if prebuilt_only {
+                print("FAIL  % has an archive here that wasn't fetched, so nothing can check it. Delete % to fetch one\n", b.name, lib_folder);
+                array_add(*failed, tprint("% archive", b.name));
+                return false;
+            }
+            print("ok    % archive present, built here, so there's no checksum to check it against\n", b.name);
+            passed += 1;
+            return true;
+        }
+        if !fetched_is_old(b, lib_folder) {
+            if fetched_files_match(lib_folder) {
+                print("ok    % archive present, and matches its checksums\n", b.name);
+                passed += 1;
+                return true;
+            }
+            print("% archive doesn't match its checksums, so fetching it again\n", b.name);
+            clear_stamp(lib_folder);
+            file_delete(archive_path(b));
+        }
     }
     if has_published_archive(b) {
-        // Compiled first: unpacking large archives under -interp takes minutes.
-        fetcher := "tools/fetch.bin";
-        if step(tprint("% fetcher builds", b.name), "jaic", "tools/fetch.jai", "-exe", fetcher, cwd = b.folder) {
-            if step(tprint("% archive downloaded", b.name), tprint("%/%/%", root, b.folder, fetcher), cwd = b.folder) return true;
-        }
-        if !prebuilt_only print("falling back to building % from source\n", b.name);
+        if fetch_published(b) return true;
+        if !prebuilt_only print("couldn't fetch %, so building it from source instead\n", b.name);
     }
     if prebuilt_only {
         print("FAIL  % has no usable published archive for %\n", b.name, HOST);
         array_add(*failed, tprint("% archive", b.name));
         return false;
     }
-    return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", cwd = b.folder);
+    // Forced, so that an old archive here is really replaced rather than "built" by being left alone.
+    clear_stamp(lib_folder);
+    return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder);
 }
 
 run_tests :: (b: Binding) {

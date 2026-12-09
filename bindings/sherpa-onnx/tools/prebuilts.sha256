@@ -1,5 +1,6 @@
-47c858eaadd3f7828bc2b92c51e5d3b8213c0a95819cb29cebf7eebfa4444b18  sherpa-onnx-linux-arm64.tar.gz
-2302a5d2d01a4a7d1649784f9eb0f75b6412e235deab48e6a15de0cbc61ce0e9  sherpa-onnx-linux-x64.tar.gz
-ccff8f8460743bf4d7d02392f1c793d8411871d5d8ac3bf4b98bd4b0fd60fa92  sherpa-onnx-macos-arm64.tar.gz
-38171fe829b633f163032f8211447deb5d9624302af917e604191be4fae1d108  sherpa-onnx-macos-x64.tar.gz
-3c8c818647d2f9e024141068db4d3275429cf2e788100253ce608cceb3514456  sherpa-onnx-windows-x64.tar.gz
+a29bc1ea6fa46a097d156cfb40789149d515bb63624394cbb651e6950d500fed  sherpa-onnx-2.0.3-5.json
+8f9ec17c9991a267486f9b408549848008776073eba665a5467e0e0c2402303c  sherpa-onnx-linux-arm64.tar.gz
+d760257bb17066e99dda71b70a6fe23e64d0e5500b537c814faa0e65d81bf93b  sherpa-onnx-linux-x64.tar.gz
+b8455b4809d9fd05bd609e6fc94b801abba6a91511c1bdaa4820c975b3acf9c9  sherpa-onnx-macos-arm64.tar.gz
+524d6fc464633440ec311bd2a6585ea47853c458ad023be39fd17baad73cdf0a  sherpa-onnx-macos-x64.tar.gz
+2c3dfc0b33664be98baf88eb5b52c6ce50084021af260ab268a4a760d4e1cca0  sherpa-onnx-windows-x64.zip

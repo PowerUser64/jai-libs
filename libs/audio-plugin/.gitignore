@@ -17,7 +17,10 @@ tests/probe/allocates
 tests/probe/allocates_vst3
 *.vst3
 *.lv2
-# The Faust example's DSP, compiled ahead of time, is committed.
-!examples/faust_lowpass/faust/lib/**
+# The Faust examples' DSP, compiled ahead of time, is published on a release: see tools/fetch.jai.
+/examples/*/faust/lib/
 tests/golden/*.actual.*
 *-licenses/
+/examples/.prebuilt.sha256
+/examples/LICENSES/
+tests/probe/allocates_vst2

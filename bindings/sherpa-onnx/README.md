@@ -196,7 +196,7 @@ The raw C API stays out of plain imports. Write `C :: #import "sherpa-onnx/c";` 
 With a shared build beside the Linux archive, compile-time code can call this module, and the final program still links the archive:
 
 ```sh
-jaic tools/make_shared.jai -interp     # needs zig; about 37 MB, so it's opt-in and not committed
+jaic tools/make_shared.jai -interp     # needs zig; about 37 MB, so it's opt-in and not published
 ```
 
 ```jai
