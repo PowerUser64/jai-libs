@@ -46,12 +46,12 @@ jobs:
         continue-on-error: true
         run: |
           cd bindings/llama
-          jacket test --test-threads 1 --timeout 600 2>&1 | Select-String -Pattern 'Summary|FAIL|TIMEOUT|greedy_matches|seeded_sampling|agrees_with|embeds_as|largest difference|token \d+ is'
+          jacket test -j 1 --timeout 600 2>&1 | Select-String -Pattern 'Summary|FAIL|TIMEOUT|greedy_matches|seeded_sampling|agrees_with|embeds_as|largest difference|token \d+ is'
       - name: whisper tests, one at a time
         continue-on-error: true
         run: |
           cd bindings/whisper
-          jacket test --test-threads 1 --timeout 600 2>&1 | Select-String -Pattern 'Summary|FAIL|TIMEOUT|PASS \[ *\d\d'
+          jacket test -j 1 --timeout 600 2>&1 | Select-String -Pattern 'Summary|FAIL|TIMEOUT|PASS \[ *\d\d'
   upstream:
     strategy:
       fail-fast: false
