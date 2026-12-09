@@ -218,8 +218,9 @@ What Jacket's stdlib provides, and why this library starts its own processes:
   links), `String`, `Thread`, `Extensions/Regex` (linear time, no backtracking) for `grep` and `sed`, and
   `Extensions/Args`. `Extensions/Environment` only reads, so setting variables is done here.
 
-Children start with no blocked signals and SIGPIPE at its default. Pump threads block SIGPIPE, so a closed reader is
-an EPIPE rather than this program dying.
+Children start with no blocked signals and SIGPIPE at its default. For this program's own writes to a pipe, a closed
+reader is an EPIPE rather than this program dying: pump threads block SIGPIPE on Linux, where it goes to the writing
+thread, and set `F_SETNOSIGPIPE` on those pipes on macOS, where it goes to the whole process.
 
 On Windows, arguments are quoted with the rules the Microsoft C runtime uses to split them again. A `.bat` or `.cmd`
 runs through `cmd.exe`, which re-parses the line, so arguments holding `%`, `"` or a line break are refused rather than

@@ -66,13 +66,21 @@ os_open_null :: (for_writing: bool) -> Fd, error: string {
     return os_open_read("/dev/null");
 }
 
-// Pump threads write into pipes whose reader may have gone; with SIGPIPE blocked on that thread the write fails with
-// EPIPE instead of killing the program. A SIGPIPE left pending on the thread is discarded when it ends.
+// Pump threads write into pipes whose reader may have gone. On Linux the SIGPIPE goes to the writing thread, so with it
+// blocked there the write fails with EPIPE instead of killing the program, and a pending one is discarded when the
+// thread ends. macOS sends it to the process instead, so any other thread would take it: see os_no_sigpipe.
 os_block_sigpipe_on_this_thread :: () {
     set: Sigset;
     c_sigemptyset(*set);
     c_sigaddset(*set, SIGPIPE);
     c_pthread_sigmask(SIG_BLOCK, *set, null);
+}
+
+// For a pipe end only this program writes: a write after the reader has gone just fails, on macOS too. The setting
+// belongs to the open pipe end and is shared with whoever else holds it, so it's never for an end a child gets, which
+// must die of SIGPIPE as usual, or for this program's own stdout.
+os_no_sigpipe :: (fd: Fd) {
+    #if OS == .MACOS c_fcntl(fd, F_SETNOSIGPIPE, cast(s32) 1);
 }
 
 // Starts `program` (a path) with `argv`, the three standard handles and, if `environment` isn't null, that environment.
@@ -275,6 +283,7 @@ libc :: #system_library "libc";
     Spawn_File_Actions :: *void;
     Spawn_Attributes :: *void;
     SIG_BLOCK :: 1;
+    F_SETNOSIGPIPE :: 73;
     O_CREAT :: 0x200; O_TRUNC :: 0x400; O_APPEND :: 0x8; O_CLOEXEC :: 0x1000000;
     EINTR :: 4;
     Tm :: struct { sec, min, hour, mday, mon, year, wday, yday, isdst: s32; gmtoff: s64; zone: *u8; }

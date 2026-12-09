@@ -624,6 +624,7 @@ open_redirect_in :: (r: Shell_Redirect, s: *Job_State, stage: int, feeders: *[..
             read_end, write_end, error := os_pipe();
             if error return .{}, error;
             feeder := new_pump(s, .FEED, stage);
+            os_no_sigpipe(write_end);
             feeder.output = write_end;
             feeder.output_owned = true;
             feeder.text = r.value;
@@ -723,6 +724,7 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool) -> Shell_Job, error: string 
             f.input_owned = stage_in.owned;
             f.output = stage_out.fd;
             f.output_owned = stage_out.owned;
+            if stage_out.owned os_no_sigpipe(stage_out.fd);
             if f.input == INVALID_FD { f.input, _ = os_open_null(false); f.input_owned = true; }
             if f.output == INVALID_FD { f.output, _ = os_open_null(true); f.output_owned = true; }
             continue;

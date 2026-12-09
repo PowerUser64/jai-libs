@@ -430,6 +430,13 @@ reader_goes_away :: (t: *Test) {
     expect_equal(error, "");
     expect_equal(text, "z\nz");
     free(text);
+    // So does the thread writing a large from_text to a child that never reads it. Neither may kill this program.
+    big := talloc_string(3_000_000);
+    memset(big.data, #char "x", big.count);
+    c := cmd(child, "exit", "0");
+    c.stdin = from_text(big);
+    _, error = run(c);
+    expect_equal(error, "");
 } @test @timeout(60)
 
 timeouts :: (t: *Test) {

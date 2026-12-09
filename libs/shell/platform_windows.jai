@@ -62,6 +62,7 @@ os_open_null :: (for_writing: bool) -> Fd, error: string {
 }
 
 os_block_sigpipe_on_this_thread :: () {}
+os_no_sigpipe :: (fd: Fd) {}
 
 // Starts `program` with `argv` quoted into one command line by the rules the Microsoft C runtime uses to split it
 // again. A .bat or .cmd file runs through cmd.exe, which re-parses the line, so arguments that cmd could read as
