@@ -1,0 +1,2 @@
+# Windows runners check out with CRLF otherwise, and bash and the checksum lookup would both fail.
+* text eol=lf
