@@ -5,9 +5,9 @@ name: audio-plugin-faust-jit
 on:
   push:
     branches: [trunk, "ci/demo-faust-jit"]
-    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -49,7 +49,7 @@ jobs:
         run: jaic examples/faust_jit/build.jai -import_dir ..
       - name: Size of each format
         if: runner.os != 'Windows'
-        run: du -sk examples/faust_jit/FaustJit.clap examples/faust_jit/FaustJit.vst3 examples/faust_jit/FaustJit.so examples/faust_jit/FaustJit.vst examples/faust_jit/FaustJit.component 2>/dev/null || true
+        run: du -sk examples/faust_jit/FaustJit.clap examples/faust_jit/FaustJit.vst3 examples/faust_jit/FaustJit.component 2>/dev/null || true
       - name: Size of each format
         if: runner.os == 'Windows'
         run: Get-ChildItem -Recurse examples/faust_jit/FaustJit.clap, examples/faust_jit/FaustJit.dll, examples/faust_jit/FaustJit.vst3 | Where-Object { -not $_.PSIsContainer } | Format-Table FullName, Length
@@ -121,7 +121,7 @@ jobs:
           mkdir -p .build/pluginval
           cp .build/pluginval-src/build/pluginval_artefacts/Release/pluginval .build/pluginval/pluginval
           printf '%s' .build/pluginval/pluginval > .build/pluginval/path.txt
-      - name: Validate the VST3, VST 2 and AU builds with pluginval, GUI tests included
+      - name: Validate the VST3 and AU builds with pluginval, GUI tests included
         if: ${{ !cancelled() }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic examples/faust_jit/tools/validate.jai -interp -- pluginval
       - name: Validate the Audio Unit with auval

@@ -1,7 +1,7 @@
 // Runs the validators on the Faust JIT example, as tools/run_pluginval.jai and tools/run_vst3_validator.jai do for
 // the other examples: clap-validator on FaustJit.clap and on the test case whose program doesn't compile (less one
 // test, below); pluginval at
-// strictness 10 with its GUI tests (under xvfb-run on Linux) on the VST 2 and VST3 builds, and the Audio Unit on
+// strictness 10 with its GUI tests (under xvfb-run on Linux) on the VST3 build, and the Audio Unit on
 // macOS (installed in ~/Library/Audio/Plug-Ins/Components first); and Steinberg's validator on FaustJit.vst3.
 // Build the example and run its tests first (they make .build/cases/), and fetch or build the validators with
 // libs/audio-plugin's tools, which put them in libs/audio-plugin/.build/. Then, from libs/audio-plugin:
@@ -37,12 +37,8 @@ main :: () {
     if wanted("pluginval") {
         program, ok := read_entire_file(".build/pluginval/path.txt");
         if !ok die("validate: no pluginval; run tools/fetch_pluginval.jai first");
-        #if OS == .WINDOWS      vst2 := "FaustJit.dll";
-        else #if OS == .MACOS   vst2 := "FaustJit.vst";
-        else                    vst2 := "FaustJit.so";
         plugins: [..] string;
         array_add(*plugins, "FaustJit.vst3");
-        if host_platform() != "linux-arm64" array_add(*plugins, vst2);   // the source-built pluginval there has no VST 2
         #if OS == .MACOS array_add(*plugins, "FaustJit.component");
         for plugins run(program, "--strictness-level", "10", "--timeout-ms", "120000", "--verbose", "--validate-in-process", "--validate", tprint("%/%", example, it));
     }

@@ -56,11 +56,11 @@ jobs:
       - name: Run the tests, with the test host, under Xvfb
         if: runner.os == 'Linux'
         run: xvfb-run -a jacket test
-      # Tracktion's pluginval releases host VST 2 (and Audio Units on macOS); there's none for linux-arm64.
+      # pluginval has no release for linux-arm64.
       - name: Get pluginval
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
         run: jaic tools/fetch_pluginval.jai -interp
-      - name: Validate the VST 2 builds, and the Audio Units on macOS, with pluginval, editors included
+      - name: Validate the VST3 builds, and the Audio Units on macOS, with pluginval, editors included
         env: {PLUGINVAL_SKIP_GUI: "${{ matrix.plat == 'macos-x64' && '1' || '' }}"}   # see tools/run_pluginval.jai
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp

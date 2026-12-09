@@ -7,8 +7,8 @@
 // ```
 //
 // run with `jaic build.jai -import_dir path/to/jai-libs/libs`. It packages the library for each format the source
-// exports: for CLAP, `<name>.clap`; for VST2, `<name>.vst` on macOS, `<name>.so` on Linux and `<name>.dll` on
-// Windows. On macOS each is a bundle folder with an Info.plist; elsewhere it's the shared library itself, renamed.
+// exports: for CLAP, `<name>.clap`. On macOS that's a bundle folder with an Info.plist; elsewhere it's the shared
+// library itself, renamed.
 // On macOS, an AU export also gives `<name>.component`, with the AudioComponents entry in its Info.plist, and
 // every bundle is signed ad hoc (`codesign --sign -`), which arm64 Macs need before loading code.
 // For VST3, `<name>.vst3`: a bundle folder on every platform, with Contents/Resources/moduleinfo.json.
@@ -68,7 +68,7 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
 
     // Each format's export file leaves <format>.format here while compiling: see note_exported_format. The AU export
     // also writes its Info.plist entry, AudioComponents.plist.
-    for string.["CLAP", "VST2", "AU", "VST3", "STANDALONE", "LV2"] {
+    for string.["CLAP", "AU", "VST3", "STANDALONE", "LV2"] {
         marker := tprint("%/%.format", intermediate, it);
         if file_exists(marker) file_delete(marker);
     }
@@ -98,13 +98,6 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     wrote := 0;
     if file_exists(tprint("%/CLAP.format", intermediate)) {
         if !package(library, join_path(output_dir, tprint("%.clap", b.name)), b) return false;
-        wrote += 1;
-    }
-    if file_exists(tprint("%/VST2.format", intermediate)) {
-        #if OS == .WINDOWS    vst2 := tprint("%.dll", b.name);
-        else #if OS == .MACOS vst2 := tprint("%.vst", b.name);
-        else                  vst2 := tprint("%.so", b.name);
-        if !package(library, join_path(output_dir, vst2), b) return false;
         wrote += 1;
     }
     if file_exists(tprint("%/VST3.format", intermediate)) {
@@ -296,7 +289,7 @@ JAI, replace(tprint("%../", #filepath), "\\", "/"), replace(library, "\\", "/"),
     return true;
 }
 
-// A macOS bundle: name.clap, name.vst or name.component, /Contents/{Info.plist, PkgInfo, MacOS/name}. `extra` goes
+// A macOS bundle: name.clap or name.component, /Contents/{Info.plist, PkgInfo, MacOS/name}. `extra` goes
 // into Info.plist's dictionary.
 write_bundle :: (bundle: string, library: string, name: string, bundle_id: string, version: string, extra: string) -> bool {
     if file_exists(bundle) delete_directory_tree(bundle);

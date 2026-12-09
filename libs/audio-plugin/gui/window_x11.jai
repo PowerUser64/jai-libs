@@ -1,5 +1,5 @@
 // The editor's window on Linux: an X11 child of the host's window, on the editor's own display connection. X has no
-// callbacks into the plugin, so a host's timer (CLAP's timer-support, VST3's IRunLoop, VST 2's idle call) calls
+// callbacks into the plugin, so a host's timer (CLAP's timer-support, VST3's IRunLoop) calls
 // [poll_window], which handles what X has queued and redraws.
 
 #load "x11.jai";

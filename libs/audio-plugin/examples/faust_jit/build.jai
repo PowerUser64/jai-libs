@@ -1,4 +1,4 @@
-// Builds faust_jit.jai into FaustJit.clap, FaustJit.vst3, the VST 2 build and, on macOS, FaustJit.component, beside
+// Builds faust_jit.jai into FaustJit.clap, FaustJit.vst3 and, on macOS, FaustJit.component, beside
 // this file:
 //   jaic examples/faust_jit/build.jai -import_dir ..     (from libs/audio-plugin)
 // Needs bindings/faust's archive (bindings/faust/tools/fetch.jai), which holds libfaust and LLVM: see the README.
