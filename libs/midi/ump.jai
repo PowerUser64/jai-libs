@@ -77,10 +77,10 @@ Ump_Words :: struct {
     words: [] u32;
 }
 
-for_expansion :: (w: Ump_Words, body: Code, flags: For_Flags) #expand {
+for_expansion :: (w: Ump_Words, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "ump_packets: goes forward, by value");
-    `it_index := -1;
-    `it: Ump;
+    it_index := -1;
+    it: Ump;
     position := 0;
     while position < w.words.count {
         count := ump_word_count(w.words[position]);
@@ -89,7 +89,8 @@ for_expansion :: (w: Ump_Words, body: Code, flags: For_Flags) #expand {
         for k: 0..count - 1 it.words[k] = w.words[position + k];
         position += count;
         it_index += 1;
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
 }
 

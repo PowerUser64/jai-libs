@@ -247,14 +247,14 @@ capture :: (location: Source_Code_Location, message: string) -> bool {
 }
 
 // The call must assert, once, naming itself, and then not go on into C.
-expect_refused :: (name: string, call: Code, loc := #caller_location) #expand {
+expect_refused :: (name: string, call: Code, loc := #caller_location, caller := #scope_caller) #expand {
     before := assertions;
     push_context {
         context.assertion_failed = capture;
         #insert call;
     }
     if assertions != before + 1 || !contains(last_assertion, tprint("soloud.%:", name)) {
-        fail(`t, tprint("% should assert: % assertions, last \"%\"", name, assertions - before, last_assertion), loc);
+        fail(caller.t, tprint("% should assert: % assertions, last \"%\"", name, assertions - before, last_assertion), loc);
     }
 }
 
@@ -614,9 +614,9 @@ zero_sources_return_errors_where_they_can :: (t: *Test) {
     floats: [4] float32;
     ints: [4] s16;
 
-    says_not_open :: (error: Soloud_Error, call: string, loc := #caller_location) #expand {
+    says_not_open :: (error: Soloud_Error, call: string, loc := #caller_location, caller := #scope_caller) #expand {
         if error.kind != .INVALID_PARAMETER || !contains(error.message, tprint("soloud.%:", call)) || !contains(error.message, "isn't open") {
-            fail(`t, tprint("wanted % to say it isn't open, got %", call, error), loc);
+            fail(caller.t, tprint("wanted % to say it isn't open, got %", call, error), loc);
         }
     }
     says_not_open(load(wav, "x"), "load");

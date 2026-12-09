@@ -486,11 +486,11 @@ Loudness_Readings :: struct(T: Type) {
     interval_ms: int;
 }
 
-for_expansion :: (r: Loudness_Readings, body: Code, flags: For_Flags) #expand {
+for_expansion :: (r: Loudness_Readings, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "ebur128.readings: this goes forward, by value");
     m := r.meter;
     m.error = .{};
-    `it_index := -1;
+    it_index := -1;
     if !m.handle {
         m.error = not_open("readings");
     } else if r.interval_ms <= 0 {
@@ -511,12 +511,13 @@ for_expansion :: (r: Loudness_Readings, body: Code, flags: For_Flags) #expand {
             }
             done += piece.count;
             it_index += 1;
-            `it: Loudness_Reading;
+            it: Loudness_Reading;
             it.seconds = cast(float64) m.frames / m.sample_rate;
             it.momentary = momentary_loudness(m);
             short_term, short_error := short_term_loudness(m);
             it.short_term = ifx short_error.kind then FLOAT64_NAN else short_term;
-            #insert body;
+            #scope_bind(iterators)(it_index, it);
+            #insert,scope(body_scope) body;
         }
     }
 }
