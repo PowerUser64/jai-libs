@@ -2,3 +2,7 @@
 archive = "rnnoise"
 run = ["hello", "resample"]
 compile = ["denoise_wav"]
+needs = ["soxr"]
+version = "0.2"
+license = "BSD-3-Clause"
+license_files = ["vendor/licenses/rnnoise-COPYING"]

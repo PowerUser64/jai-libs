@@ -1,0 +1,23 @@
+jai-libs: what the MIT License here covers
+
+LICENSE is the MIT License. It covers this repository's own work: the hand-written Jai, the build scripts and the docs.
+It doesn't cover the following, which keep their own licenses. The root README's Licenses section has a table of what
+each library is under.
+
+- ports/staffpad-timestretch/, which is derived from GPL code and is under the GNU General Public License, version 2 or
+  later: see its own LICENSE and NOTICE files.
+- The libraries that the bindings wrap, the archives built from them, and the copies of their headers and license texts
+  under bindings/*/vendor/, named in each binding's README.
+- Generated bindings, bindings/*/c/: these files are generated from upstream's headers, and keep upstream's license
+  where they're more than plain declarations. Many hold upstream's comments.
+- Fonts: libs/font/data/ (Noto Sans, SIL Open Font License 1.1, with its text there) and
+  bindings/kbtextshape/tests/fonts/ (Noto fonts, the same license, see that binding's README).
+- Test data from other projects: bindings/onnxruntime/tests/data/onnx_node/ (Apache-2.0, with its LICENSE there) and
+  bindings/tree-sitter/tests/corpus/ (MIT, with the texts in that binding's vendor/licenses/).
+- Code the Faust compiler generated: the .ll files in libs/audio-plugin/examples/*/faust/ and the objects compiled from
+  them. These carry the terms of the Faust library functions they use, listed in the NOTICE beside each example.
+- jacket/, a submodule pointing at Jacket's source: AGPL-3.0-or-later with a runtime library exception, its standard
+  library also available under MIT or Apache-2.0, as its own license files say.
+- Any other file with its own license header or notice.
+
+Nothing here is legal advice.

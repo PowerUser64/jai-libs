@@ -52,7 +52,6 @@ the_core_reports_latency_from_the_plugin :: (t: *Test) {
 latency_checks :: () {
     clap_reports_latency();
     vst3_reports_latency();
-    vst2_reports_latency();
     #if OS == .MACOS au_reports_latency();
 }
 
@@ -128,31 +127,6 @@ vst3_reports_latency :: () {
 
     gain: Vst3_Library;
     plugin := vst3_open_gain(*gain);
-    defer { close(*plugin); close(*gain); }
-    expect_equal(latency(plugin), 0);
-}
-
-vst2_reports_latency :: () {
-    delay_clap_path();
-    for rate: float64.[48000, 44100] {
-        library, error := open_vst2(tprint("%../tests/latency/Delay%", #filepath, VST2_SUFFIX));
-        defer close(*library);
-        assert(error == "", "%", error);
-        plugin, plugin_error := create_vst2_plugin(*library, rate, 256);
-        defer close(*plugin);
-        assert(plugin_error == "", "%", plugin_error);
-        expected := ifx rate == 48000 then 48 else 44;
-        expect_equal(latency(plugin), expected);
-        input := impulse(256);
-        output: [2] [] float;
-        for * output it.* = NewArray(256, float,, temp);
-        expect(process(plugin, input, output));
-        expect_equal(impulse_lands_at(output[0]), IMPULSE_AT + expected);
-        expect_equal(impulse_lands_at(output[1]), IMPULSE_AT + expected);
-    }
-
-    gain: Vst2_Library;
-    plugin := open_vst2_plugin(*gain, gain_vst2_path());
     defer { close(*plugin); close(*gain); }
     expect_equal(latency(plugin), 0);
 }

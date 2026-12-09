@@ -1,3 +1,5 @@
 # Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
 run = ["find_large_files", "log_grep", "backup_port", "build_project"]
 compile = []
+version = "0.1.0"
+license = "MIT"

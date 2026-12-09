@@ -238,28 +238,14 @@ step_count :: (p: Param_Info) -> s32 #no_context {
     return cast(s32) (p.max - p.min);
 }
 
+// Through the parameter's scale (params.jai), so a log parameter's automation lane is logarithmic; stepped takes
+// equal shares of 0 to 1, as the SDK's RangeParameter::toPlain does.
 to_normalized :: (p: Param_Info, plain: float64) -> float64 #no_context {
-    if p.max <= p.min return 0;
-    n := (plain - p.min) / (p.max - p.min);
-    if n != n return 0;
-    if n < 0 n = 0;
-    if n > 1 n = 1;
-    return n;
+    return param_to_normalized(p, plain);
 }
 
-// The SDK's mapping: continuous is linear; stepped takes equal shares of 0 to 1, as RangeParameter::toPlain does.
 to_plain :: (p: Param_Info, normalized: float64) -> float64 #no_context {
-    n := normalized;
-    if n != n n = 0;
-    if n < 0 n = 0;
-    if n > 1 n = 1;
-    steps := step_count(p);
-    if steps > 0 {
-        k := floor_f64(n * (steps + 1));
-        if k > steps k = cast(float64) steps;
-        return p.min + k;
-    }
-    return p.min + n * (p.max - p.min);
+    return param_from_normalized(p, normalized);
 }
 
 floor_f64 :: (x: float64) -> float64 #no_context {

@@ -1,6 +1,6 @@
 // Runs the validators on the denoise example, as tools/run_pluginval.jai and tools/run_vst3_validator.jai do for the
 // other examples: clap-validator on Denoise.clap; pluginval at strictness 10 (with its GUI tests, under xvfb-run on
-// Linux; without them on macos-x64, as PLUGINVAL_SKIP_GUI there says) on the VST 2 and VST3 builds, and the Audio Unit
+// Linux; without them on macos-x64, as PLUGINVAL_SKIP_GUI there says) on the VST3 build, and the Audio Unit
 // on macOS (installed in ~/Library/Audio/Plug-Ins/Components first); and Steinberg's validator on Denoise.vst3.
 // Build the example first, and fetch or build the validators with libs/audio-plugin's tools, which put them in
 // libs/audio-plugin/.build/. Then, from libs/audio-plugin:
@@ -31,12 +31,8 @@ main :: () {
     if wanted("pluginval") {
         program, ok := read_entire_file(".build/pluginval/path.txt");
         if !ok die("validate: no pluginval; run tools/fetch_pluginval.jai first");
-        #if OS == .WINDOWS vst2 := "Denoise.dll";
-        else #if OS == .MACOS vst2 := "Denoise.vst";
-        else vst2 := "Denoise.so";
         plugins: [..] string;
         array_add(*plugins, "Denoise.vst3");
-        if host_platform() != "linux-arm64" array_add(*plugins, vst2); // the source-built pluginval there has no VST 2
         #if OS == .MACOS array_add(*plugins, "Denoise.component");
         skip_gui := environment_variable("PLUGINVAL_SKIP_GUI") == "1";
         for plugins {

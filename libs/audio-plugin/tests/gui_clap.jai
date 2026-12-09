@@ -2,26 +2,8 @@
 // synthetic mouse events go through the window system to the editor: X11 on Linux, where it needs an X server (CI
 // runs the tests under xvfb-run), Win32 on Windows, AppKit on macOS. Run from tests/clap.jai's one test.
 
-// VST 2 and VST3 say what an editor is and how big, the same as CLAP. pluginval opens them, with its GUI tests on.
+// VST3 says what an editor is and how big, the same as CLAP. pluginval opens it, with its GUI tests on.
 format_editor_checks :: () {
-    #if OS == .WINDOWS      suffix := ".dll";
-    else #if OS == .MACOS   suffix := ".vst";
-    else                    suffix := ".so";
-    {
-        library, error := open_vst2(tprint("%../examples/gain/Gain%", #filepath, suffix));
-        defer close(*library);
-        expect_equal(error, "");
-        plugin, plugin_error := create_vst2_plugin(*library);
-        defer close(*plugin);
-        expect_equal(plugin_error, "");
-        if !plugin_error {
-            rect: *Vst2_Rect;
-            expect_equal(dispatch(plugin.instance, .EDITOR_GET_RECT, ptr = *rect), 1);
-            #if OS == .MACOS { W :: 120; H :: 152; } else { W :: 120; H :: 152; }   // points on macOS, pixels elsewhere, at scale 1
-            expect(rect != null && rect.right - rect.left == W && rect.bottom - rect.top == H, tprint("VST 2 editor rect %", rect.*));
-            expect_equal(dispatch(plugin.instance, .EDITOR_CLOSE), 1);
-        }
-    }
     {
         library, error := open_vst3(tprint("%../examples/gain/Gain.vst3", #filepath));
         defer close(*library);
@@ -58,6 +40,10 @@ clap_editor_checks :: () {
         print("clap_editor_checks: skipped, no X server (DISPLAY isn't set)\n");
         return;
     }
+    // An X server resets when its last client leaves, as Xvfb does without -noreset, and refuses connections meanwhile:
+    // closing the editor and opening it again below would race with that, and lost under load. One connection, kept
+    // open for the rest of the test, stops it; a desktop's X server always has other clients.
+    #if OS == .LINUX resources_display();
     library: Clap_Library;
     plugin := open_gain(*library);
     defer { close(*plugin); close(*library); }

@@ -1,4 +1,4 @@
-// A noise suppressor for voice: RNNoise, through bindings/rnnoise, as a CLAP, VST3, VST 2 and Audio Unit plugin. Each
+// A noise suppressor for voice: RNNoise, through bindings/rnnoise, as a CLAP, VST3 and Audio Unit plugin. Each
 // channel of the stereo input gets its own denoiser. One parameter, Mix, blends the denoised signal with the input,
 // delayed to line up with it.
 //
@@ -21,7 +21,6 @@ Denoise :: struct {
         description = "Removes noise from speech with RNNoise (48 kHz only)",
         url = "https://github.com/PowerUser64/jai-libs",
         features = .["restoration", "stereo"],
-        vst2_id = "JlDn",
     };
 
     mix: float = 100; @Param(min=0,max=100,unit=%,digits=0,id=1)
@@ -97,4 +96,4 @@ Denoise :: struct {
     }
 }
 
-#insert #run export_plugin(Denoise, .{ formats = .[.CLAP, .VST3, .VST2, .AU] });
+#insert #run export_plugin(Denoise, .{ formats = .[.CLAP, .VST3, .AU] });

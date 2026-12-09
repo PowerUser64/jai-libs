@@ -81,7 +81,7 @@ The wrappers don't see raw initialization, and start a `Hasher` afresh if only `
 
 ### Using it at compile time
 
-With `lib/linux-x64/libblake3.so` in place, which is committed (277 KB), compile-time code can call everything here. The final program still links the static archive, with no shared library at run time:
+With `lib/linux-x64/libblake3.so` in place, which comes with the published archive (277 KB), compile-time code can call everything here. The final program still links the static archive, with no shared library at run time:
 
 ```jai
 SCHEMA_DIGEST :: #run hash(#string END
@@ -89,7 +89,7 @@ create table notes(id int);
 END);
 ```
 
-Without that file, `#run` gives a clear error, and can't silently load a system `libblake3`, which may be another version. `tools/make_shared.jai` makes it for the host. Only Linux x64 has been run, and only there is the file committed. Nothing in this module calls back from C, so the known problem with callbacks into `#run` doesn't arise.
+Without that file, `#run` gives a clear error, and can't silently load a system `libblake3`, which may be another version. `tools/make_shared.jai` makes it for the host. Only Linux x64 has been run, and only there is the file published. Nothing in this module calls back from C, so the known problem with callbacks into `#run` doesn't arise.
 
 ## Maintainers
 

@@ -34,6 +34,7 @@ vst3_adapter :: () {
     vst3_gain_parameter_is_described();
     vst3_minus_six_db_halves_the_signal();
     vst3_an_automation_point_lands_on_its_sample();
+    vst3_a_value_set_before_a_block_applies_to_all_of_it();
     vst3_values_read_back_as_text();
     vst3_state_is_the_documented_bytes();
     vst3_state_round_trips();
@@ -206,6 +207,23 @@ vst3_an_automation_point_lands_on_its_sample :: () {
     expect(abs(output[100] - expected[100] * 0.5) < 1.0e-6);
     expect(abs(output[299] - expected[299] * 0.5) < 1.0e-6);
     expect(abs(output[300] - expected[300]) < 1.0e-6);
+}
+
+// Through the controller, as a host's generic editor or a host thread would: request_param, not a queued point, so it
+// reaches the audio thread at the start of the next block.
+vst3_a_value_set_before_a_block_applies_to_all_of_it :: () {
+    library: Vst3_Library;
+    plugin := vst3_open_gain(*library);
+    defer { close(*plugin); close(*library); }
+    input := vst3_ramp(128);
+    output := NewArray(128, float,, temp);
+    expect(process(plugin, .[input, input], .[output, output]));
+    c := plugin.controller;
+    expect_equal(c.lpVtbl.setParamNormalized(c, VST3_GAIN_PARAM, 0), Vst3.kResultOk);   // -60 dB, set between blocks
+    expect(process(plugin, .[input, input], .[output, output]));
+    amplitude := pow(10.0, -60.0 / 20.0);
+    expect(abs(output[0] - input[0] * amplitude) < 1.0e-9, tprint("first sample %", output[0]));
+    expect(abs(output[127] - input[127] * amplitude) < 1.0e-9, tprint("last sample %", output[127]));
 }
 
 vst3_values_read_back_as_text :: () {

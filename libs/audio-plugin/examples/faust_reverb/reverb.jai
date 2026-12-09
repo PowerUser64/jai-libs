@@ -20,10 +20,10 @@ Reverb :: struct {
 
     // The same controls as reverb.dsp's sliders, in the same order; the #run below checks they agree.
     pre_delay: float = 40;      @Param(name=Pre-delay,min=20,max=100,unit=ms,digits=0,id=1)
-    low_crossover: float = 200; @Param(name=Low_crossover,min=50,max=1000,unit=Hz,digits=0,id=2)
+    low_crossover: float = 200; @Param(name=Low_crossover,min=50,max=1000,unit=Hz,digits=0,id=2,scale=log)
     low_decay: float = 3;       @Param(name=Low_decay,min=1,max=8,unit=s,digits=1,id=3)
     mid_decay: float = 2;       @Param(name=Mid_decay,min=1,max=8,unit=s,digits=1,id=4)
-    hf_damping: float = 6000;   @Param(name=HF_damping,min=1500,max=23520,unit=Hz,digits=0,id=5)
+    hf_damping: float = 6000;   @Param(name=HF_damping,min=1500,max=23520,unit=Hz,digits=0,id=5,scale=log)
     mix: float = 25;            @Param(name=Mix,min=0,max=100,unit=%,digits=0,id=6)
 
     dsp: *void;                 // FAUST_SIZE bytes of the Faust DSP's state
@@ -66,10 +66,17 @@ Reverb :: struct {
     assert(params.count == FAUST_CONTROLS.count, "faust_reverb: % parameters, but reverb.dsp has % controls", params.count, FAUST_CONTROLS.count);
     for c: FAUST_CONTROLS {
         p := params[it_index];
-        assert(p.name == c.label && p.min == c.min && p.max == c.max && p.default_value == c.init && p.unit == c.unit,
+        assert(p.name == c.label && p.min == c.min && p.max == c.max && p.default_value == c.init && p.unit == c.unit && p.scale == faust_scale(c),
                "faust_reverb: parameter % (%) doesn't match reverb.dsp's control %", it_index, p.name, c);
     }
     assert(FAUST_INPUTS == 2 && FAUST_OUTPUTS == 2, "faust_reverb: reverb.dsp should be stereo");
 }
 
-#insert #run export_plugin(Reverb, .{formats = .[.CLAP, .VST3, .VST2, .AU, .LV2]});
+// The Param_Scale that a control's [scale:...] metadata means.
+faust_scale :: (c: Faust_Control) -> Param_Scale {
+    if c.scale == "log" return .LOG;
+    if c.scale == "exp" return .EXP;
+    return .LINEAR;
+}
+
+#insert #run export_plugin(Reverb, .{formats = .[.CLAP, .VST3, .AU, .LV2]});

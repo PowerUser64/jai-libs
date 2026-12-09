@@ -2,3 +2,7 @@
 archive = "ebur128"
 run = ["hello", "normalize"]
 compile = []
+shared = ["linux-x64"]
+version = "1.2.6-1"
+license = "MIT; queue.h BSD-3-Clause; R128Scan notice"
+license_files = ["vendor/licenses/R128Scan.txt", "vendor/licenses/libebur128-COPYING", "vendor/licenses/queue.h-BSD-3-Clause"]

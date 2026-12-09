@@ -4,13 +4,13 @@ Bindings for [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) 0.2, Xiph's noise s
 
 ## Quick start
 
-Get the archive for your platform into `lib/`. It's published on this repository's GitHub Releases and checked against `tools/prebuilts.sha256`; nothing compiled is committed. From this folder:
+Get the archive for your platform into `lib/`. It's published on this repository's release `rnnoise-0.2` and checked against `tools/prebuilts.sha256`; nothing compiled is committed. From the repository's root:
 
 ```sh
-jaic tools/fetch.jai -exe tools/fetch.bin && tools/fetch.bin
+jaic build.jai -interp -- libs rnnoise
 ```
 
-Or from the repository's root, `jaic build.jai -interp -- libs rnnoise`, which builds it from source if there's no published archive.
+That also fetches bindings/soxr, which two of the examples use (the library itself doesn't), and builds from source if nothing is published for your platform.
 
 ```jai
 #import "Basic";

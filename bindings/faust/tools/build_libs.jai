@@ -198,7 +198,7 @@ add_our_sources :: (source: string, root: string) {
 END;
     found, before, after := split_from_left(text, MARK);
     if !found die("% changed upstream: the place to patch is gone", reader);
-    include :: "#include \"jai_shim/faust_jai.h\"\n";
+    include :: "// Changed by jai-libs, 2026-12-05: the standard library is compiled in; see faustjai_embedded_library below.\n#include \"jai_shim/faust_jai.h\"\n";
     patched := join(include, before, NEW, MARK, after);
     if !write_entire_file(reader, patched) die("cannot write %", reader);
 }

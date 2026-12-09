@@ -2,3 +2,7 @@
 archive = "kbtextshape"
 run = ["hello", "wrap"]
 compile = []
+shared = ["linux-x64"]
+version = "2.33-1"
+license = "zlib"
+license_files = ["vendor/licenses/kb_text_shape-LICENSE"]

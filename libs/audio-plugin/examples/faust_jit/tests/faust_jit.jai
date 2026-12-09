@@ -28,6 +28,7 @@ DELAY_ID :: 0xAE6622F0;
 MIX_ID :: 0x61EFAEA9;
 
 faust_jit :: (t: *Test) {
+    print_the_cpu();
     build_plugin_and_cases();
     the_default_program_has_its_controls_as_parameters();
     the_default_program_filters_as_its_formula_says();
@@ -39,13 +40,21 @@ faust_jit :: (t: *Test) {
     a_mono_program_runs_on_each_channel();
     a_broken_program_is_reported_and_passes_sound_through();
     other_formats_compile_the_same_program();
+    tone_is_logarithmic_from_its_scale_metadata();
 } @test
 
 #scope_file
 
-#if OS == .WINDOWS      VST2_SUFFIX :: ".dll";
-else #if OS == .MACOS   VST2_SUFFIX :: ".vst";
-else                    VST2_SUFFIX :: ".so";
+// Shown only if the test fails. libfaust's JIT compiles for the CPU LLVM names, with no list of features, so its code
+// depends on the machine, and one CI run of this test died of SIGILL in code outside any library, which passed on
+// another runner. Should it happen again, this says on which CPU.
+print_the_cpu :: () {
+    #if OS == .LINUX {
+        // Through grep, since /proc/cpuinfo reports a size of 0 to read_entire_file.
+        _, out := run_command("grep", "-m2", "-E", "^(model name|flags)", "/proc/cpuinfo", capture_and_return_output = true,, temp);
+        print("%", out);
+    }
+}
 
 here :: () -> string { return tprint("%..", #filepath); }
 case_dir :: (name: string) -> string { return tprint("%/.build/cases/%", here(), name); }
@@ -59,7 +68,7 @@ build_plugin_and_cases :: () {
         dir := case_dir(name);
         if file_exists(dir) delete_directory_tree(dir);
         make_directory_if_it_does_not_exist(dir, recursive = true);
-        for plugin: string.["FaustJit.clap", "FaustJit.vst3", tprint("FaustJit%", VST2_SUFFIX)] {
+        for plugin: string.["FaustJit.clap", "FaustJit.vst3"] {
             from := tprint("%/%", here(), plugin);
             to := tprint("%/%", dir, plugin);
             if is_directory(from) {
@@ -344,25 +353,6 @@ other_formats_compile_the_same_program :: () {
             }
         }
     }
-    {
-        library, error := open_vst2(tprint("%/FaustJit%", case_dir("comb"), VST2_SUFFIX));
-        defer close(*library);
-        expect_equal(error, "");
-        plugin, plugin_error := create_vst2_plugin(*library, SR, BLOCK);
-        defer close(*plugin);
-        expect_equal(plugin_error, "");
-        if !plugin_error {
-            expect_equal(plugin.instance.effect.num_params, 2);
-            out := NewArray(48000, float,, temp);
-            r := NewArray(BLOCK, float,, temp);
-            for at: 0..48000 / BLOCK - 1 {
-                in := array_view(input, at * BLOCK, BLOCK);
-                expect(process(plugin, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]));
-            }
-            got := amplitude_at(array_view(out, 24000, 24000 - 384), 12000);
-            expect(abs(got - 0.70710678) < 2.0e-4, tprint("VST 2: at 12000 Hz the gain is %", got));
-        }
-    }
     // An Audio Unit is found through the system, which may give the installed copy, so it runs the default program.
     #if OS == .MACOS {
         unit, error := open_au(tprint("%/FaustJit.component", here()), SR, BLOCK);
@@ -381,4 +371,34 @@ other_formats_compile_the_same_program :: () {
             expect(abs(got - 0.94246356) < 2.0e-4, tprint("AU: at 10000 Hz the gain is %", got));
         }
     }
+}
+
+// FaustJit.dsp's Tone has [scale:log] over 200 to 20000 Hz: continuous (not stepped, though its step is 1), and a
+// VST3 host's normalized 0.5 is the geometric mean, sqrt(200 x 20000) = 2000 Hz; the default 20000 is at 1.
+tone_is_logarithmic_from_its_scale_metadata :: () {
+    {
+        library: Clap_Library;
+        plugin, ok := open_case(*library, "");
+        defer { close(*plugin); close(*library); }
+        if ok {
+            tone := plugin.params[param_index(plugin, 2)];
+            expect(!(tone.flags & xx C.CLAP_PARAM.IS_STEPPED), "Tone, a [scale:log] slider, shouldn't be stepped");
+            expect(tone.min == 200 && tone.max == 20000, tprint("%", tone));
+        }
+    }
+    library, error := open_vst3(tprint("%/FaustJit.vst3", here()));
+    defer close(*library);
+    expect_equal(error, "");
+    if error || !library.classes.count return;
+    plugin, plugin_error := create_plugin(*library, library.classes[0].cid, SR, BLOCK);
+    defer close(*plugin);
+    expect_equal(plugin_error, "");
+    if plugin_error return;
+    for plugin.params if it.id == 2 {
+        expect(it.step_count == 0 && it.default_normalized == 1, tprint("VST3 Tone: %", it));
+    }
+    half := normalized_to_plain(plugin, 2, 0.5);
+    expect(abs(half - 2000) < 1.0e-9, tprint("VST3: Tone at normalized 0.5 is % Hz", half));
+    drive := normalized_to_plain(plugin, 1, 0.5);      // Drive, 0 to 36 dB with no scale: linear
+    expect(abs(drive - 18) < 1.0e-12, tprint("VST3: Drive at normalized 0.5 is % dB", drive));
 }

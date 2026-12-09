@@ -1,5 +1,5 @@
 // The denoise example, built with its build script and driven through libs/audio-plugin's test host in every format
-// (CLAP, VST3, VST 2, and the Audio Unit on macOS), against values known without the plugin:
+// (CLAP, VST3, and the Audio Unit on macOS), against values known without the plugin:
 //
 // - the latency it reports is bindings/rnnoise's RNNOISE_STREAM_LATENCY, 1440 samples, at 48 kHz, and 0 at 44.1 kHz;
 // - at 48 kHz with Mix at 100%, each channel's output is bindings/rnnoise's own streaming `denoise`, run here on the
@@ -23,15 +23,11 @@ ID :: "org.jai-libs.audio-plugin.denoise";
 MIX :: 1;
 FRAMES :: 48000;
 
-#if OS == .WINDOWS VST2_SUFFIX :: ".dll";
-else #if OS == .MACOS VST2_SUFFIX :: ".vst";
-else VST2_SUFFIX :: ".so";
 
 denoise_plugin :: (t: *Test) {
     build();
     clap_checks();
     vst3_checks();
-    vst2_checks();
     #if OS == .MACOS au_checks();
 } @test
 
@@ -204,25 +200,6 @@ vst3_checks :: () {
             assert(process(plugin, view(in, b.at, b.n), view(out, b.at, b.n)));
         }
         expect_same(out, ifx rate == 48000 then want else in, tprint("VST3 at % Hz", rate));
-    }
-}
-
-vst2_checks :: () {
-    in := input();
-    want := expected(in);
-    for rate: float64.[48000, 44100] {
-        library, error := open_vst2(tprint("%/Denoise%", here(), VST2_SUFFIX));
-        assert(error == "", "%", error);
-        defer close(*library);
-        plugin, plugin_error := create_vst2_plugin(*library, rate, 512);
-        assert(plugin_error == "", "%", plugin_error);
-        defer close(*plugin);
-        expect_equal(latency(plugin), ifx rate == 48000 then RNNOISE_STREAM_LATENCY else 0);
-        out := outputs();
-        for b: blocks(.[512]) {
-            assert(process(plugin, view(in, b.at, b.n), view(out, b.at, b.n)));
-        }
-        expect_same(out, ifx rate == 48000 then want else in, tprint("VST 2 at % Hz", rate));
     }
 }
 

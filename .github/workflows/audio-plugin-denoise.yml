@@ -5,9 +5,9 @@ name: audio-plugin-denoise
 on:
   push:
     branches: [trunk, "ci/rnnoise"]
-    paths: ["libs/audio-plugin/**", "bindings/rnnoise/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-denoise.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/rnnoise/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-denoise.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/rnnoise/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-denoise.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/rnnoise/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-denoise.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -97,7 +97,7 @@ jobs:
           mkdir -p .build/pluginval
           cp .build/pluginval-src/build/pluginval_artefacts/Release/pluginval .build/pluginval/pluginval
           printf '%s' .build/pluginval/pluginval > .build/pluginval/path.txt
-      - name: Validate the VST3, VST 2 and AU builds with pluginval, GUI tests included
+      - name: Validate the VST3 and AU builds with pluginval, GUI tests included
         if: ${{ !cancelled() }}
         env:
           PLUGINVAL_SKIP_GUI: ${{ matrix.plat == 'macos-x64' && '1' || '' }}
