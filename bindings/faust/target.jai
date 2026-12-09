@@ -110,16 +110,18 @@ jit_target :: (target: string) -> string {
 
 #scope_file
 
-this_machines_features :: () -> Faust_X86_Features {
-    info := X64.get_cpu_info();
-    xcr0: u64;
-    // XGETBV is an illegal instruction without OSXSAVE.
-    if X64.check_feature(info.feature_leaves, .OSXSAVE) {
-        high, low, index: u32;
-        #asm { xgetbv high, low, index; }
-        xcr0 = ((cast(u64) high) << 32) | low;
+#if CPU == .X64 {
+    this_machines_features :: () -> Faust_X86_Features {
+        info := X64.get_cpu_info();
+        xcr0: u64;
+        // XGETBV is an illegal instruction without OSXSAVE.
+        if X64.check_feature(info.feature_leaves, .OSXSAVE) {
+            high, low, index: u32;
+            #asm { xgetbv high, low, index; }
+            xcr0 = ((cast(u64) high) << 32) | low;
+        }
+        return faust_x86_features(info.feature_leaves, xcr0);
     }
-    return faust_x86_features(info.feature_leaves, xcr0);
 }
 
 using Faust_X86_Features;
