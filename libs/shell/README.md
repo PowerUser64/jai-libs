@@ -32,9 +32,16 @@ main :: () {
 
 ## Status
 
-The tests and examples are written to run on linux-x64, linux-arm64, macos-arm64, macos-x64 and windows-x64, natively
-and under `-interp`, in CI (`.github/workflows/shell.yml`). The process layer is exercised on all of them by
-`tests/processes.jai`, against a real child process. See [Differences between platforms](#differences-between-platforms).
+The examples and tests (native and `-interp`) run in CI on all five platforms, on Jacket 0.45.0 (`.github/workflows/shell.yml`).
+Last checked in [run 48218357136](https://github.com/PowerUser64/jai-libs/actions/runs/48218357136):
+
+| Platform | Tests run (each mode) | Skipped |
+|---|---|---|
+| linux-x64, linux-arm64, macos-arm64, macos-x64 | 62 | 2, Windows-only |
+| windows-x64 | 54 | 10, using Unix tools (`tests/posix.jai`, `against_coreutils`); `tests/processes.jai` covers the same behaviours there |
+
+The process layer runs against a real child process on all of them, including `CreateProcessW`, command-line quoting,
+`.cmd` files and PATHEXT on Windows. See [Differences between platforms](#differences-between-platforms).
 
 ## Getting it
 
