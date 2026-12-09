@@ -1,0 +1,1 @@
+Anchor for release zstd-1.6.0-1 of jai-libs. It holds no source: the release's assets are the point.
