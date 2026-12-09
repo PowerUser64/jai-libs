@@ -18,6 +18,8 @@ ASSET_LIMIT : s64 : 2147483648;
 // Under a library's folder, these aren't part of what a user needs.
 LEFT_OUT_FOLDERS :: string.["tests/", "tools/", "benches/", "lib/"];
 LEFT_OUT_FILES :: string.["jacket.toml", "jai-libs.toml", ".gitignore"];
+// Test data that the shipped examples read.
+KEPT_FOR_EXAMPLES :: string.["tests/fonts/", "tests/fixtures/"];
 
 Library :: struct {
     name: string;
@@ -98,6 +100,7 @@ refuse_sdk_paths :: (path: string) {
 }
 
 left_out :: (relative: string) -> bool {
+    for KEPT_FOR_EXAMPLES if begins_with(relative, it) return false;
     for LEFT_OUT_FOLDERS if begins_with(relative, it) || contains(relative, tprint("/%", it)) return !begins_with(relative, "vendor/");
     for LEFT_OUT_FILES if relative == it return true;
     return false;

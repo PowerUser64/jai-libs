@@ -73,7 +73,8 @@ compile_and_run :: (name: string, source: string, import_dir: string, work: stri
     make_directory_if_it_does_not_exist(work, recursive = true);
     #if OS == .WINDOWS exe := tprint("%/check.exe", work); else exe := tprint("%/check", work);
     if !run_quiet(tprint("% builds %", name, path_filename(source)), "jaic", source, "-import_dir", import_dir, "-exe", exe, cwd = cwd) return;
-    run_quiet(tprint("% runs %", name, path_filename(source)), exe, cwd = work);
+    // From the library's folder, as build.jai does: some examples write under examples/.
+    run_quiet(tprint("% runs %", name, path_filename(source)), exe, cwd = cwd);
     checks += 1;
 }
 

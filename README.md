@@ -82,7 +82,7 @@ This provides every archive, runs each binding's tests and examples, then runs a
 **Compiled archives aren't in git.** After cloning, a binding needs its archive before anything can link against it, and one command downloads and checks it, needing only Jacket:
 
 ```sh
-jaic build.jai -interp -- libs                 # every library, about 400 MB on disk
+jaic build.jai -interp -- libs                 # every library, about 770 MB on disk
 jaic build.jai -interp -- libs blake3 sqlite   # only these, and what they need
 ```
 

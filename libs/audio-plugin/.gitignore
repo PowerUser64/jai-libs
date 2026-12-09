@@ -23,3 +23,5 @@ tests/probe/allocates_vst3
 /examples/*/faust/lib/
 tests/golden/*.actual.*
 *-licenses/
+/examples/.prebuilt.sha256
+/examples/LICENSES/
