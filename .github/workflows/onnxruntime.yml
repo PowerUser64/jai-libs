@@ -5,7 +5,7 @@ on:
     paths: ["bindings/onnxruntime/**", "bindings/sherpa-onnx/**", "tools/**", ".github/workflows/onnxruntime.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
     paths: ["bindings/onnxruntime/**", "bindings/sherpa-onnx/**", "tools/**", ".github/workflows/onnxruntime.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
-  workflow_dispatch:
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -16,23 +16,7 @@ jobs:
 
   # Which platforms the sherpa-onnx check runs on, by the same rule as _binding.yml.
   plan:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.choose.outputs.matrix }}
-    steps:
-      - id: choose
-        env:
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
-          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
-          fi
+    uses: ./.github/workflows/_platforms.yml
 
   # sherpa-onnx has its own ONNX Runtime inside. Both run inference in one program: tools/check_with_sherpa.jai.
   with-sherpa-onnx:

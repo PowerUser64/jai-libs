@@ -50,6 +50,7 @@ Shell_Command :: struct {
     check := true;                     // a failure is an error; false accepts any exit code (still an error if it can't start)
     ok_exit_codes: [] int;             // exit codes that count as success; empty means only 0
     timeout_ms := -1;                  // killed after this long, which is an error; -1 waits for ever
+    script: bool;                      // from [system_shell]: the last argument is text for cmd.exe (Windows)
 }
 
 Shell_Env_Change :: struct {
@@ -162,7 +163,9 @@ unset_env :: (c: *Shell_Command, name: string) {
 system_shell :: (script: string) -> Shell_Command {
     #if OS == .WINDOWS {
         root, _ := os_get_env("SystemRoot");
-        return cmd(tprint("%\\System32\\cmd.exe", root), "/d", "/s", "/c", script);
+        c := cmd(tprint("%\\System32\\cmd.exe", root), "/d", "/s", "/c", script);
+        c.script = true;
+        return c;
     } else {
         return cmd("/bin/sh", "-c", script);
     }
@@ -216,9 +219,9 @@ run :: (c: Shell_Command) -> Shell_Result, error: string { r, e := run(to_pipeli
 // Runs and returns standard output, without the trailing newlines (as `$(...)` does), from `context.allocator`.
 // What was captured is returned even when `error` isn't empty.
 //
-// ```jai,only(linux, macos)
-// text, error := output(cmd("printf", "%s-%s\\n", "a b", "c"));
-// assert(!error && text == "a b-c");
+// ```jai
+// text, error := output(system_shell("echo a-b"));
+// assert(!error && text == "a-b");
 // free(text);
 // ```
 output :: (p: Shell_Pipeline) -> string, error: string {
@@ -621,6 +624,7 @@ open_redirect_in :: (r: Shell_Redirect, s: *Job_State, stage: int, feeders: *[..
             read_end, write_end, error := os_pipe();
             if error return .{}, error;
             feeder := new_pump(s, .FEED, stage);
+            os_no_sigpipe(write_end);
             feeder.output = write_end;
             feeder.output_owned = true;
             feeder.text = r.value;
@@ -720,8 +724,9 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool) -> Shell_Job, error: string 
             f.input_owned = stage_in.owned;
             f.output = stage_out.fd;
             f.output_owned = stage_out.owned;
-            if !f.input { f.input, _ = os_open_null(false); f.input_owned = true; }
-            if !f.output { f.output, _ = os_open_null(true); f.output_owned = true; }
+            if stage_out.owned os_no_sigpipe(stage_out.fd);
+            if f.input == INVALID_FD { f.input, _ = os_open_null(false); f.input_owned = true; }
+            if f.output == INVALID_FD { f.output, _ = os_open_null(true); f.output_owned = true; }
             continue;
         }
 
@@ -791,7 +796,7 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool) -> Shell_Job, error: string 
                 if child_out < 0 { child_out, _ = os_open_null(true); }
                 if child_err < 0 { child_err, _ = os_open_null(true); }
             }
-            entry.process, error = os_spawn(program, c.argv, environment, use_environment, c.dir, child_in, child_out, child_err);
+            entry.process, error = os_spawn(program, c.argv, environment, use_environment, c.dir, child_in, child_out, child_err, c.script);
             if error error = tprint("can't start %: %", program, error);
         }
         if error {
@@ -827,7 +832,7 @@ child_environment :: (c: Shell_Command) -> [] string {
         }
         if !change.unset array_add(*result, tprint("%=%", change.name, change.value));
     }
-    #if OS == .WINDOWS quick_sort(result, (a, b) => compare_env_names(a, b));
+    #if OS == .WINDOWS quick_sort(result, compare_env_names);   // Windows documents the block as sorted by name
     return result;
 }
 
@@ -837,10 +842,12 @@ same_env_name :: (a: string, b: string) -> bool {
 }
 
 #if OS == .WINDOWS {
-    compare_env_names :: (a: string, b: string) -> int {
-        la := to_upper_copy(a,, temp);
-        lb := to_upper_copy(b,, temp);
-        return compare_strings(la, lb);
+    compare_env_names :: (a: string, b: string) -> s64 {
+        name :: (entry: string) -> string {
+            eq := find_index_from_left(entry, #char "=");
+            return to_upper_copy(ifx eq >= 0 then slice(entry, 0, eq) else entry,, temp);
+        }
+        return compare_strings(name(a), name(b));
     }
 }
 

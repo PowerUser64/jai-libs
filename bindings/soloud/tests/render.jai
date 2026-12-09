@@ -20,7 +20,7 @@ exact_engine :: (channels := 2, sample_rate := RATE) -> Soloud {
     return engine;
 }
 
-CENTER :: 0.70710678; // cos(45 degrees): each side's gain at pan 0
+CENTER: float64 : 0.70710678; // cos(45 degrees): each side's gain at pan 0
 
 sine :: (frequency: float64, amplitude: float64, seconds: float64, rate: int = RATE) -> [] float32 {
     samples := NewArray(cast(int) (seconds * cast(float64) rate), float32);

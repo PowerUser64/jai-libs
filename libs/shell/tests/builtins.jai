@@ -116,7 +116,9 @@ links :: (t: *Test) {
     mkdir(tprint("%/target", root));
     write_file(tprint("%/target/f", root), "f");
     error := ln_s("target", tprint("%/link", root));
-    if error { log(t, "symbolic links unavailable here: %", error); return; }
+    // Only Windows may refuse, and only for want of the privilege (Developer Mode or an administrator).
+    #if OS == .WINDOWS { if contains(error, "needs a privilege") { skip(t, error); return; } }
+    expect_equal(error, "");
     expect(is_link(tprint("%/link", root)));
     expect(is_file(tprint("%/link/f", root)));
     // rm of a link removes the link, never what it points to, even recursively.

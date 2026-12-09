@@ -5,8 +5,8 @@
 // and the end of its stderr, with pipefail semantics. Built-ins written in Jai cover the usual commands (ls, cp, mv,
 // guarded rm, mkdir, find, grep, sort, uniq, wc, cut, tr, sed, head, tail) the same way on every platform.
 //
-// ```jai,only(linux, macos)
-// text, error := output(cmd("printf", "b\na\nb\n") | sort(unique = true));
+// ```jai
+// text, error := output(system_shell("echo b&& echo a&& echo b") | sort(unique = true));
 // assert(!error && text == "a\nb");
 // free(text);
 // ```
