@@ -16,6 +16,7 @@ Llvm        :: #import "llvm-faust";
 Lv2         :: #import "lv2";
 Miniaudio   :: #import "miniaudio";
 Onnx        :: #import "onnxruntime";
+Opus        :: #import "opus";
 Rnnoise     :: #import "rnnoise";
 Sherpa      :: #import "sherpa-onnx";
 Sodium      :: #import "sodium";
@@ -58,6 +59,7 @@ main :: () {
     check(size_of(Lv2.Lv2.Descriptor) > 0, "lv2: types");
     check(Miniaudio.miniaudio_version().count > 0, "miniaudio: version");
     check(Onnx.onnxruntime_version().count > 0, "onnxruntime: version");
+    check(Opus.opus_version() == "libopus 1.6.1", "opus: version");
     check(Rnnoise.rnnoise_simd().count > 0, "rnnoise: code path");
     check(Sherpa.sherpa_version().count > 0, "sherpa-onnx: version");
     check(Sodium.sodium_version().count > 0, "sodium: version");
