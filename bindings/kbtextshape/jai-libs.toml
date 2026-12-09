@@ -1,0 +1,4 @@
+# Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
+archive = "kbtextshape"
+run = ["hello", "wrap"]
+compile = []

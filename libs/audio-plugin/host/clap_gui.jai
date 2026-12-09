@@ -59,7 +59,13 @@ else {
 
 host_gui := C.clap_host_gui.{
     resize_hints_changed = (host: *C.clap_host) #c_call {},
-    request_resize = (host: *C.clap_host, w: u32, h: u32) -> bool #c_call { (cast(*Clap_Instance_State) host.host_data).resize_requests += 1; return false; },
+    request_resize = (host: *C.clap_host, w: u32, h: u32) -> bool #c_call {
+        s := cast(*Clap_Instance_State) host.host_data;
+        s.resize_requests += 1;
+        s.resize_width = w;
+        s.resize_height = h;
+        return false;
+    },
     request_show = (host: *C.clap_host) -> bool #c_call { return false; },
     request_hide = (host: *C.clap_host) -> bool #c_call { return false; },
     closed = (host: *C.clap_host, was_destroyed: bool) #c_call {},

@@ -1,3 +1,41 @@
 dsp is MIT licensed (see the repository's LICENSE). Algorithms and references it is based on, with their licenses:
 
-(none yet)
+Filters (filter_design.jai, filter.jai, smooth.jai, tools/oracle/filters.py):
+- SciPy (BSD-3-Clause, Copyright (c) 2001-2002 Enthought, Inc. and 2003 onwards SciPy Developers): the IIR design
+  route of scipy.signal (buttap, cheb1ap, cheb2ap, besselap with Campos and Calderon's starting points and Aberth's
+  method, lp2lp/lp2hp/lp2bp/lp2bs_zpk, bilinear_zpk, zpk2sos with 'nearest' pairing), firwin, kaiserord,
+  kaiser_beta, lfilter_zi, sosfilt_zi and filtfilt's padding, re-implemented in Jai from SciPy's source. SciPy also
+  generates the golden test data.
+- Robert Bristow-Johnson, "Cookbook formulae for audio EQ biquad filter coefficients" (the Audio EQ Cookbook): the
+  RBJ designs.
+- Vadim Zavalishin, "The Art of VA Filter Design", and Andrew Simper, "Solving the continuous SVF equations using
+  trapezoidal integration and equivalent currents" (Cytomic technical paper): the trapezoidal state-variable and
+  one-pole filters, written from the papers' equations.
+- ITU-R BS.1770: the K-weighting coefficients the tests check against; the analog parameters that reproduce them at
+  any rate are the published constants libebur128 (MIT) uses.
+- Dekker (1971) and Knuth: double-double arithmetic for polishing Bessel polynomial roots.
+- PolyBLEP: V. Välimäki and A. Huovilainen, "Antialiasing oscillators in subtractive synthesis", IEEE Signal
+  Processing Magazine, 2007. PolyBLAMP: F. Esqueda, V. Välimäki and S. Bilbao, "Rounding corners with BLAMP", DAFx
+  2016. Written from the papers' definitions (oscillator.jai).
+- SplitMix64: G. Steele, D. Lea and C. Flood, "Fast splittable pseudorandom number generators", OOPSLA 2014; the
+  constants as in S. Vigna's public-domain splitmix64.c (noise.jai, convert.jai).
+- Pink noise filter coefficients: Paul Kellett's "refined" filter, posted to the music-dsp mailing list, 1999
+  (noise.jai). Only the published numbers are used.
+- Allpass fractional delay arranged as STK's DelayA (P. Cook and G. Scavone, The Synthesis ToolKit, MIT-like
+  license); Lagrange interpolation per T. Laakso, V. Välimäki, M. Karjalainen and U. Laine, "Splitting the unit
+  delay", IEEE Signal Processing Magazine, 1996 (delay.jai). No STK code is copied.
+- float_mode.jai and the decibel helpers moved here from libs/audio-plugin (this repository, MIT).
+
+FFTs, spectra and features (complex.jai, fft.jai, window.jai, hilbert.jai, convolve.jai, correlate.jai, spectral.jai,
+features.jai), written from the published algorithms, with no code copied:
+- The mixed-radix FFT is the Stockham autosort form of Cooley and Tukey's algorithm (J. W. Cooley, J. W. Tukey, 1965;
+  T. G. Stockham, 1966). Sizes with large prime factors use L. I. Bluestein's chirp-z algorithm (1970). The real FFT
+  is the standard packing of n reals as n/2 complex points with a split afterwards.
+- Window definitions follow F. J. Harris (1978) and J. F. Kaiser (1974) with SciPy's coefficients and conventions
+  (scipy.signal.windows, BSD-3-Clause, https://scipy.org).
+- The STFT, ISTFT, mel filterbank, power_to_db and MFCC follow librosa's documented definitions (ISC,
+  https://librosa.org) and M. Slaney's Auditory Toolbox mel scale; Welch's method follows P. D. Welch (1967) and
+  scipy.signal.welch; whisper_log_mel follows OpenAI Whisper's whisper/audio.py (MIT, https://github.com/openai/whisper).
+- Partitioned convolution: W. G. Gardner, "Efficient convolution without input-output delay" (1995), and F. Wefers,
+  "Partitioned convolution algorithms for real-time auralization" (2015).
+PFFFT (BSD-like) and pocketfft (BSD-3-Clause) were used only as speed references, built outside this repository.

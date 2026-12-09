@@ -1,0 +1,13 @@
+font is MIT licensed (see the repository's LICENSE). It follows these algorithms and specifications, writing its own
+code:
+
+- The OpenType specification 1.9.1 (Microsoft), and Apple's TrueType Reference Manual for composite glyph flags.
+- Signed-area accumulation for exact-coverage rasterizing, as in font-rs by Raph Levien
+  (https://github.com/raphlinus/font-rs, Apache-2.0 or MIT) and stb_truetype 2's rasterizer by Sean Barrett
+  (https://github.com/nothings/stb, public domain or MIT). Here in integers rather than floats.
+
+It bundles, in data/, Noto Sans Regular 2.015 (subset), Copyright 2022 The Noto Project Authors
+(https://github.com/notofonts/latin-greek-cyrillic), under the SIL Open Font License 1.1, in data/OFL.txt.
+
+Used only at maintainer time, to generate the tests' expected values (their output is committed, their code isn't):
+fontTools (MIT), HarfBuzz through uharfbuzz (MIT and Apache-2.0), FreeType 2.14.1 (FreeType License or GPL-2.0).

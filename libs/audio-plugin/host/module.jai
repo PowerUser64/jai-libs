@@ -24,6 +24,8 @@ C :: #import "clap/c";
 #load "clap_gui.jai";
 #load "vst3.jai";
 #load "vst2.jai";
+#load "lv2.jai";
+#load "editor_scale.jai";
 #if OS == .MACOS #load "au.jai";
 
 // A loaded CLAP library. Release it with [close].
@@ -88,6 +90,8 @@ Clap_Instance_State :: struct {
     timers: [8] struct { id: u32; period_ms: u32; };
     timer_count: int;
     resize_requests: int;
+    resize_width: u32;              // the last size the editor asked for
+    resize_height: u32;
     editor: Host_Editor_Window;     // the window the host gives the plugin's editor
     allocator: Allocator;
 }
