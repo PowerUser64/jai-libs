@@ -221,8 +221,9 @@ embeds_as_upstream :: (t: *Test) {
     require(e.count == EMBEDDING.count, tprint("% values", e.count));
     worst: float64 = 0;
     for e worst = max(worst, abs(cast(float64) it - EMBEDDING[it_index]));
-    // Other CPU variants add in other orders, so allow for rounding, far below the values' own size (~0.05).
-    expect(worst < 1.0e-4, tprint("largest difference from upstream %", worst));
+    // This input sits on a rounding tie (see golden.jai), so CPU variants and compilers land on either side of it. Upstream's
+    // own builds differ from this value by up to 0.0023. The strict comparison is agrees_with_upstream_to_rounding, below.
+    expect(worst < 0.005, tprint("largest difference from upstream %", worst));
     norm: float64;
     for e norm += cast(float64) it * it;
     expect(abs(norm - 1) < 1.0e-5, tprint("|e|² = %", norm));
@@ -245,6 +246,27 @@ embeds_as_upstream :: (t: *Test) {
     defer close(*sampler);
     _, cannot := generate(*ctx, *sampler, "x");
     expect_equal(cannot.kind, Llama_Error_Kind.INVALID_INPUT);
+} @test
+
+// Inputs on which every upstream build tried agrees to about 1e-7 (see golden.jai). 1e-4 allows for the adding order of
+// other CPU variants, far below the values' own size (~0.05).
+agrees_with_upstream_to_rounding :: (t: *Test) {
+    model := open_model(t);
+    defer close(*model);
+    ctx, error := open_llama_context(*model, .{context_size = 512, threads = 4, embeddings = true, pooling = .MEAN});
+    defer close(*ctx);
+    require(error.kind == .NONE, error_text(error));
+    check :: (ctx: *Llama_Context, text: string, want: [] float64, loc := #caller_location) {
+        e, error := embed(ctx, text,, temp);
+        require(error.kind == .NONE, error_text(error));
+        require(e.count == want.count, tprint("% values for %", e.count, text));
+        worst: float64 = 0;
+        for e worst = max(worst, abs(cast(float64) it - want[it_index]));
+        expect(worst < 1.0e-4, tprint("largest difference from upstream on \"%\": %", text, worst), loc = loc);
+    }
+    check(*ctx, "Hello", EMBEDDING_HELLO);
+    check(*ctx, "Be kind to others.", EMBEDDING_KIND);
+    check(*ctx, "My dog likes to chase cats.", EMBEDDING_DOG);
 } @test
 
 applies_chat_templates :: (t: *Test) {

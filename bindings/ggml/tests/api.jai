@@ -202,7 +202,7 @@ logs_to_the_context_logger :: (t: *Test) {
 // float product within the quantization's own error.
 // Repacked kernels take rows in fours and run the rest through another function (gemv rather than gemm), so the row
 // counts cover both: a whole number of fours, none, and a remainder. A llama model's output layer has one row at a time.
-// GCC 11 miscompiles what armv8.6_1 runs on Q8_0 for those (see choose_arm_compiler in tools/build_libs.jai).
+// GCC 11 miscompiles what armv8.6_1 runs on Q8_0 for those (see ARM_MISCOMPILED_BY_GCC_11 in tools/build_libs.jai).
 every_cpu_variant_multiplies_quantized_weights :: (t: *Test) {
     M :: 64; K :: 256;
     a := NewArray(M * K, float32,, temp);

@@ -95,7 +95,7 @@ Against upstream, built in a scratch folder from the same release tarball with i
 - greedy generation: 64 tokens from stories15M and 32 from stories260K, **token for token** what `llama-simple` gives (its source with one line added to print ids), and the same text;
 - sampling with top-k 40, top-p 0.95, temperature 0.8 and seed 42: token for token what the same program gives with that chain; the chain written step by step agrees, and another seed doesn't;
 - the prompt's tokens are what `llama-tokenize` gives; tokenizer round trips of plain and Unicode text;
-- the mean-pooled, normalized embedding of a sentence within 1e-4 of upstream's (upstream's `llama-embedding` asserts on this model at b12359, so the oracle calls libllama as it would); like sentences are closer than unlike ones;
+- the mean-pooled, normalized embeddings of three sentences within 1e-4 of upstream's (upstream's `llama-embedding` asserts on this model at b12359, so the oracle calls libllama as it would), and of a fourth within 0.005, since it sits on a rounding tie that upstream's own builds land on either side of (see `tests/golden.jai`); like sentences are closer than unlike ones;
 - chat templates: upstream's own cases from `tests/test-chat-template.cpp` (its conversation, chatml and gemma, by Jinja text and by name), and its invalid template;
 - streaming, stopping from the callback, a full context, the abort flag, loading progress and stopping it, vocabulary-only loading, zero values.
 

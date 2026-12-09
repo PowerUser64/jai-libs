@@ -18,8 +18,8 @@
 //            ggml's own C API stays global, and the C++ runtime is the /MD one.
 //
 // Tools:
-//   Linux    cc, c++ (GCC, whose libstdc++.a, libgcc_eh.a and libgcc.a go in), ld, objcopy, ar. On arm64, gcc-12 and g++-12:
-//            GCC 11 miscompiles vld1_s8_x4 (see choose_arm_compiler).
+//   Linux    cc, c++ (GCC, whose libstdc++.a, libgcc_eh.a and libgcc.a go in), ld, objcopy, ar. On arm64, also g++-12 for
+//            one source that GCC 11 miscompiles (see ARM_MISCOMPILED_BY_GCC_11).
 //   macOS    Xcode Command Line Tools
 //   Windows  A Visual Studio prompt (cl, lib), and llvm-objcopy and llvm-nm
 //
@@ -109,7 +109,7 @@ main :: () {
         print("% exists, nothing to do\n", output);
         return;
     }
-    choose_arm_compiler();
+    check_arm_compiler();
 
     work = ".build";
     source = tprint("%/ggml-%", work, VERSION);
@@ -159,7 +159,9 @@ main :: () {
         array_add(*sources, tprint("ggml-cpu/arch/%/quants.c", arch_dir), tprint("ggml-cpu/arch/%/repack.cpp", arch_dir));
         for sources {
             object := tprint("%/cpu-%/%.%", objects_dir, v.name, replace(it, "/", "_"), object_extension());
+            default_cxx = ifx platform == "linux-arm64" && it == ARM_MISCOMPILED_BY_GCC_11 then "g++-12" else "c++";
             array_add(*jobs, compile_job(tprint("%/src/%", source, it), object, windows, flags, c_standard(), cxx_standard()));
+            default_cxx = "c++";
             array_add(*objects, object);
         }
         // Upstream compiles the score function apart, without the instruction-set flags, so that it can run anywhere.
@@ -222,19 +224,20 @@ main :: () {
     print("wrote %\n", output);
 }
 
-// GCC 11 returns vld1_s8_x4's four 8-byte vectors wrongly: it stores the registers 16 bytes apart and reads them back 8
-// bytes apart, so val[1] and val[3] come out as zeros and val[2] holds val[1]. ggml_gemv_q8_0_4x8_q8_0 and
-// ggml_gemv_q1_0_4x8_q8_0 use it, and the first is what armv8.6_1 runs for Q8_0 weights with fewer than 4 rows left, such
-// as a llama model's output layer: generation is garbage from its first token. GCC 12 and clang compile it correctly.
-// every_cpu_variant_multiplies_quantized_weights in tests/api.jai fails on an archive built with GCC 11.
+// GCC 10 and 11 return vld1_s8_x4's four 8-byte vectors wrongly, at any optimization level: they store the registers 16
+// bytes apart and read them back 8 bytes apart, so val[1] and val[3] come out as zeros and val[2] holds val[1]. This is
+// the only source that uses it, in ggml_gemv_q8_0_4x8_q8_0 and ggml_gemv_q1_0_4x8_q8_0. armv8.6_1 runs the first for Q8_0
+// weights with fewer than 4 rows left, such as a llama model's output layer: generation is garbage from its first token.
+// Only this source goes through g++-12. Building everything with GCC 12 would merge its libgcc_eh, whose unwinder needs
+// _dl_find_object from glibc 2.35, raising what programs need from glibc 2.34.
+// every_cpu_variant_multiplies_quantized_weights in tests/api.jai fails on an archive with GCC 11's copy.
+ARM_MISCOMPILED_BY_GCC_11 :: "ggml-cpu/arch/arm/repack.cpp";
+
 // Naming a compiler on the command line overrides this.
-choose_arm_compiler :: () {
-    if platform != "linux-arm64" || option("cc") || option("cxx") return;
+check_arm_compiler :: () {
+    if platform != "linux-arm64" || option("cxx") return;
     result := run_command("g++-12", "--version", capture_and_return_output = true);
-    if result.type != .EXITED || result.exit_code != 0 die("building ggml for linux-arm64 needs gcc-12 and g++-12: GCC 11 miscompiles it (see choose_arm_compiler)");
-    default_cc = "gcc-12";
-    default_cxx = "g++-12";
-    runtime_gxx = "g++-12";
+    if result.type != .EXITED || result.exit_code != 0 die("building ggml for linux-arm64 needs g++-12 for %: see ARM_MISCOMPILED_BY_GCC_11", ARM_MISCOMPILED_BY_GCC_11);
 }
 
 keep_entries: [] string;

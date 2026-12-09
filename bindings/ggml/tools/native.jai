@@ -30,10 +30,8 @@ target_platform :: () -> string {
     return host_platform();
 }
 
-// The compilers used when the command line names none, and the g++ whose C++ runtime gets merged on Linux.
-default_cc := "cc";
+// The C++ compiler used when the command line names none. A build script can change it for particular sources.
 default_cxx := "c++";
-runtime_gxx := "g++";
 
 // A tool from the command line (`cc=zig cc -target ...`), split into words, or the default.
 tool_words :: (name: string, fallback: string) -> [..] string {
@@ -71,7 +69,7 @@ compile_job :: (source: string, object: string, windows: bool, common: [] string
     } else {
         // CI's publish workflow sets JAI_LIBS_CCACHE=1 to reuse objects from its last run (see publish-prebuilts.yml).
         if Environment.environment_variable("JAI_LIBS_CCACHE") == "1" array_add(*args, "ccache");
-        array_add(*args, ..tool_words(ifx is_cpp then "cxx" else "cc", ifx is_cpp then default_cxx else default_cc));
+        array_add(*args, ..tool_words(ifx is_cpp then "cxx" else "cc", ifx is_cpp then default_cxx else "cc"));
     }
     array_add(*args, ..common);
     if is_cpp array_add(*args, ..cxx_flags);
@@ -129,9 +127,9 @@ run_jobs :: (jobs: [] Compile_Job, reuse := false) {
 
 // A file the host's GCC ships, such as libstdc++.a.
 compiler_file :: (file_name: string) -> string {
-    result, out, err := run_command(runtime_gxx, tprint("-print-file-name=%", file_name), capture_and_return_output = true);
+    result, out, err := run_command("g++", tprint("-print-file-name=%", file_name), capture_and_return_output = true);
     path := trim(out);
-    if result.type != .EXITED || result.exit_code != 0 || !contains(path, "/") die("% cannot find %: %. Pass runtime=<archives> instead.", runtime_gxx, file_name, err);
+    if result.type != .EXITED || result.exit_code != 0 || !contains(path, "/") die("g++ cannot find %: %. Pass runtime=<archives> instead.", file_name, err);
     return copy_string(path);
 }
 
