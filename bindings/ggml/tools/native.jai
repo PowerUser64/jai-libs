@@ -224,18 +224,23 @@ is_cxx_runtime_name :: (name: string) -> bool {
 
 // ---- Merging, macOS -------------------------------------------------------------------------------------------
 
-// Defined external symbols of Mach-O objects, from `nm -g -U -j`.
+// Defined external symbols of Mach-O objects, from `nm -g -U -m`, which marks each one. A hidden symbol is listed too, as a
+// "private external"; it's already out of reach of other objects, and `ld -exported_symbols_list` refuses to export one.
 macos_defined_symbols :: (objects: [] string) -> [..] string {
     names: [..] string;
     args: [..] string;
-    array_add(*args, "nm", "-g", "-U", "-j");
+    array_add(*args, "nm", "-g", "-U", "-m");
     array_add(*args, ..objects);
     result, out, err := run_command(..args, capture_and_return_output = true);
     if result.type != .EXITED || result.exit_code != 0 die("nm failed: %", err);
     for line: split(out, "\n") {
-        name := trim(line);
-        if !name || ends_with(name, ":") continue;
-        array_add_if_unique(*names, copy_string(name));
+        words := split(trim(line), " ");
+        for word, index: words {
+            if word != "external" continue;
+            if index > 0 && words[index - 1] == "private" break;
+            if index + 1 < words.count array_add_if_unique(*names, copy_string(words[index + 1]));
+            break;
+        }
     }
     return names;
 }

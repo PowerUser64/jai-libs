@@ -200,7 +200,8 @@ transcribes_from_two_threads_at_once :: (t: *Test) {
         job := cast(*Job) thread.data;
         transcript, error := transcribe(job.whisper, job.samples, .{threads = 2},, temp);
         job.ok = error.kind == .NONE && transcript.segments.count == 2;
-        if job.ok job.text = transcript.segments[1].text;
+        // Copied: the transcript is in this thread's temporary storage, which goes when the thread does.
+        if job.ok job.text = copy_string(transcript.segments[1].text);
         return 0;
     }
     for *jobs {
