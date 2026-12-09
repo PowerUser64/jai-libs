@@ -23,3 +23,29 @@ faust_class_init :: (sample_rate: s32) #foreign faust_dsp_lib "classInitlowpass"
 faust_instance_constants :: (dsp: *void, sample_rate: s32) #foreign faust_dsp_lib "instanceConstantslowpass";
 faust_instance_clear :: (dsp: *void) #foreign faust_dsp_lib "instanceClearlowpass";
 faust_compute :: (dsp: *void, count: s32, inputs: **float, outputs: **float) #foreign faust_dsp_lib "computelowpass";
+
+// The compiled DSP isn't in git. It comes from a release, or with a package. Inside `#run`, OS and CPU are the machine compiling, so
+// a cross-target check, which links nothing, isn't asked for files it doesn't need.
+#scope_file
+#import "Basic";
+#import "Compiler";
+#import "File_Utilities";
+
+#if OS == .LINUX && CPU == .X64        TARGET_DSP :: "linux-x64/liblowpass_faust.a";
+else #if OS == .LINUX && CPU == .ARM64 TARGET_DSP :: "linux-arm64/liblowpass_faust.a";
+else #if OS == .MACOS && CPU == .ARM64 TARGET_DSP :: "macos-arm64/liblowpass_faust.a";
+else #if OS == .MACOS && CPU == .X64   TARGET_DSP :: "macos-x64/liblowpass_faust.a";
+else #if OS == .WINDOWS && CPU == .X64 TARGET_DSP :: "windows-x64/lowpass_faust.lib";
+else TARGET_DSP :: "";
+
+#run {
+    host := "";
+    if OS == .LINUX && CPU == .X64     host = "linux-x64/liblowpass_faust.a";
+    if OS == .LINUX && CPU == .ARM64   host = "linux-arm64/liblowpass_faust.a";
+    if OS == .MACOS && CPU == .ARM64   host = "macos-arm64/liblowpass_faust.a";
+    if OS == .MACOS && CPU == .X64     host = "macos-x64/liblowpass_faust.a";
+    if OS == .WINDOWS && CPU == .X64   host = "windows-x64/lowpass_faust.lib";
+    if host != TARGET_DSP return;
+    if file_exists(tprint("%lib/%", #filepath, TARGET_DSP)) return;
+    compiler_report(tprint("audio-plugin: the compiled DSP for this example isn't here (%lib/%). In a clone of jai-libs, get it with:\n    jaic build.jai -interp -- libs audio-plugin", #filepath, TARGET_DSP));
+}

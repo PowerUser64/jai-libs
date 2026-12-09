@@ -87,7 +87,8 @@ tracked_files :: (folder: string) -> [] string {
 
 // Nothing of Steinberg's SDK is ever tracked here, but a package is no place to find out otherwise.
 refuse_sdk_paths :: (path: string) {
-    if contains(path, ".scratch") || contains(path, "pluginterfaces")
+    name := path_filename(path);
+    if contains(path, ".scratch") || contains(path, "pluginterfaces") || name == "aeffect.h" || name == "aeffectx.h"
         die("% looks like part of Steinberg's SDK, which must never be packaged", path);
 }
 
