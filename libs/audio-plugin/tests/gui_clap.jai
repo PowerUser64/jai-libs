@@ -58,6 +58,10 @@ clap_editor_checks :: () {
         print("clap_editor_checks: skipped, no X server (DISPLAY isn't set)\n");
         return;
     }
+    // An X server resets when its last client leaves, as Xvfb does without -noreset, and refuses connections meanwhile:
+    // closing the editor and opening it again below would race with that, and lost under load. One connection, kept
+    // open for the rest of the test, stops it; a desktop's X server always has other clients.
+    #if OS == .LINUX resources_display();
     library: Clap_Library;
     plugin := open_gain(*library);
     defer { close(*plugin); close(*library); }

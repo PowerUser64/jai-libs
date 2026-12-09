@@ -12,13 +12,12 @@
 OUTPUT :: "c/module.jai";
 
 // The header's `extern` globals. The generator drops `extern`, which would make them new, zeroed Jai variables, so
-// the visitor points them at the archive.
+// the footer points them at the archive.
 EXTERN_GLOBALS :: string.["randombytes_sysrandom_implementation", "randombytes_internal_implementation"];
 
 visitor :: (decl: *Declaration, parent: *Declaration) -> Declaration_Visit_Result {
     if !parent && decl.kind == .DECLARATION && array_find(EXTERN_GLOBALS, decl.name) {
-        decl.foreign_name = decl.name;
-        decl.library = find_lib_for_foreign_name(decl.name);
+        decl.decl_flags |= .OMIT_FROM_OUTPUT; // written in the footer
         found_globals += 1;
     }
     return .RECURSE;
@@ -27,6 +26,8 @@ visitor :: (decl: *Declaration, parent: *Declaration) -> Declaration_Visit_Resul
 found_globals := 0;
 
 FOOTER :: #string END
+randombytes_internal_implementation: randombytes_implementation #elsewhere sodium_lib;
+randombytes_sysrandom_implementation: randombytes_implementation #elsewhere sodium_lib;
 
 #scope_file
 #load "link.jai";

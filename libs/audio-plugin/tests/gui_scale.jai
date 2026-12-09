@@ -106,7 +106,9 @@ host_scale_wins :: (t: *Test) {
     host: Fake_Host;
     e, instance := make_test_editor(*class, *host);
     defer { destroy_editor(e); destroy_instance(instance); }
-    expect(set_host_scale(e, 1.5));
+    // The size in pixels changed, but set_host_scale says whether the host must be asked for a new size, and on macOS
+    // it needn't be: sizes it sees are points, which a scale doesn't change. The checks below see that the scale took.
+    expect_equal(set_host_scale(e, 1.5), OS != .MACOS);
     expect_equal(e.scale_source, Scale_Source.HOST);
     expect(!use_system_scale(e), "the system's scale replaced the host's");
     expect_equal(e.scale, 1.5);
