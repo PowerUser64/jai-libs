@@ -1311,6 +1311,7 @@ a_missing_archive_says_what_to_run :: (t: *Test) {
     copy := tprint("%/no_archive/faust", dir);
     make_directory_if_it_does_not_exist(tprint("%/c", copy), recursive = true);
     expect(copy_file(tprint("%../module.jai", #filepath), tprint("%/module.jai", copy)));
+    expect(copy_file(tprint("%../target.jai", #filepath), tprint("%/target.jai", copy)));
     expect(copy_file(tprint("%../c/module.jai", #filepath), tprint("%/c/module.jai", copy)));
     expect(copy_file(tprint("%../c/link.jai", #filepath), tprint("%/c/link.jai", copy)));
 

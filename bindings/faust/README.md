@@ -110,7 +110,7 @@ Calling something on a zero or closed `Faust_Factory` or `Faust_Dsp` fails clear
 | Interface | `dsp.ui` (all groups and widgets in order), `dsp.params` (those with values), `dsp.metadata`; each item has `kind`, `label`, `path`, `depth`, `init`, `min`, `max`, `step`, `zone`, `metadata`, `url`; `meta_value(item.metadata, "unit")`, `is_group`, `is_input_control` |
 | Factories | `compile_factory`, `compile_factory_from_file`, `create_dsp(factory, rate)`, `retain`, `factory_from_sha_key`, `all_factory_keys`; `sha_key`, `factory_name`, `factory_json`, `factory_libraries`, `factory_warnings`, `factory_compile_options`, `factory_target`, `factory_dsp_code` |
 | Saving | `write_bitcode`/`read_bitcode`, `save_bitcode`/`load_bitcode`; `write_ir`/`read_ir`, `save_ir`/`load_ir`; `write_machine_code`/`read_machine_code`, `save_machine_code`/`load_machine_code`. The interpreter has bitcode only. |
-| Tools | `faust_version`, `FAUST_VERSION`, `faust_machine_target`, `faust_expand_source`, `faust_translate(source, "c")`, `faust_sha1`, `faust_embedded_libraries`, `faust_embedded_library` |
+| Tools | `faust_version`, `FAUST_VERSION`, `faust_machine_target`, `faust_runnable_target`, `faust_expand_source`, `faust_translate(source, "c")`, `faust_sha1`, `faust_embedded_libraries`, `faust_embedded_library` |
 | Signals and boxes | `faust_lib_context`, `compile_factory_from_signals`, `compile_factory_from_box`, with `C.CsigMul`, `C.CboxSeq` and so on from the raw API |
 
 `set_param` takes a label (`"freq"`), a full path (`"/synth/osc/freq"`) or the end of a path (`"osc/freq"`). A name that matches two controls is refused rather than guessed. It searches linearly, so for per-block changes keep what `find_param` returns. Values are clamped to the declared range unless you pass `clamp = false`. Meters can be read and not set.
@@ -137,6 +137,12 @@ Soundfiles aren't wrapped: a `soundfile` primitive shows up in `dsp.ui` with its
 ### The standard library
 
 `import("stdfaust.lib")` needs nothing on disk: the 51 `.lib` files of Faust 2.95.5 are data in the archive, so a program keeps working when it is moved to another machine. Files on disk are looked for first, in the working directory and in folders you pass as `options = .["-I", "folder"]`, so your own libraries work as usual and can replace an embedded one. Faust's usual system folders such as `/usr/share/faust` and `FAUST_LIB_PATH` are ignored, so an installed Faust of another version can't change what your program compiles to.
+
+### Which CPU the JIT compiles for
+
+libfaust compiles for the CPU LLVM names, with all of that name's features. LLVM names AMD CPUs (and many Intel ones) mostly by family and model, so a machine with AVX-512 hidden, as on many cloud VMs, is still `znver4` and would crash with an illegal instruction when the code runs. So on x64 the compile procedures, given `target` `""`, use `faust_runnable_target()`: LLVM's name if CPUID and XGETBV show that this machine has everything it implies, otherwise the best of `x86-64-v3`, `x86-64-v2` and `x86-64`. A CPU LLVM names but this binding doesn't list (older or low-power ones, and those after Zen 5 and Meteor Lake) also gets one of those, which loses only LLVM's tuning for it. Elsewhere, libfaust's own choice stands.
+
+To override it, pass any `target`, "triple:cpu": `faust_machine_target()` is libfaust's own choice. The raw C API has no such check. It runs when compiling, never in `compute`. A factory's `sha_key` and `factory_target` reflect the target it was really built for.
 
 ### Threads and global state
 
