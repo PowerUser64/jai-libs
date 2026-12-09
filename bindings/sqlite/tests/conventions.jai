@@ -1,24 +1,8 @@
 // The conventions: the raw module, names that can't clash, cleanup, zero values, errors.
 
-// A plain import costs a program none of these names.
-Db :: struct { mine: int; }
-Stmt :: struct { mine: int; }
-Transaction :: struct { mine: int; }
-Column_Type :: struct { mine: int; }
-Open_Flags :: struct { mine: int; }
-Function_Call :: struct { mine: int; }
-Blob_Stream :: struct { mine: int; }
-open :: (path: string, mode: int) -> int { return mode; }
-finalize :: (x: int) -> int { return x; }
-version :: () -> int { return 1; }
-
-plain_names_are_free_for_the_program :: (t: *Test) {
-    d: Db;
-    expect_equal(d.mine, 0);
-    expect_equal(open("x", 2), 2);
-    expect_equal(finalize(3), 3);
-    expect_equal(version(), 1);
-} @test
+// A plain import costs a program none of these names. Declaring them here would prove nothing: the program's own wins.
+#assert !#exists(Db) && !#exists(Stmt) && !#exists(Transaction) && !#exists(Column_Type) && !#exists(Open_Flags);
+#assert !#exists(Function_Call) && !#exists(Blob_Stream) && !#exists(open) && !#exists(finalize) && !#exists(version);
 
 the_raw_module_is_the_same_module :: (t: *Test) {
     db := memory_db(); defer close(*db);
