@@ -1,7 +1,8 @@
 # Parameter scales in libs/audio-plugin (scale=log/exp/skew, params.jai) on the ci/param-scale branch: the
 # framework's tests and validators as audio-plugin.yml runs them, the Faust JIT example's as audio-plugin-faust-jit.yml
 # does (its [scale:log] Tone), and bindings/audio-unit's check against the macOS SDK (the DisplayLogarithmic constant
-# added there). The three jobs are those workflows' own, unchanged; on trunk those workflows run them, so this one runs
+# added there). The three jobs are those workflows' own, plus a print of the runner's CPU and a comparison of that
+# constant with AudioToolbox's header; on trunk those workflows run them, so this one runs
 # only on the branch. A push runs Linux only unless its commit message holds [all platforms].
 name: audio-plugin-param-scale
 on:
