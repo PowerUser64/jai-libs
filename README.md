@@ -1,0 +1,1 @@
+Anchor for release jacket-0.45.0-1 of jai-libs. It holds no source: the release's assets are the point.
