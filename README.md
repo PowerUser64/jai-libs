@@ -1,0 +1,1 @@
+Anchor for release chromaprint-1.6.2-1 of jai-libs. It holds no source: the release's assets are the point.
