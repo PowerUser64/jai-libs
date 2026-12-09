@@ -88,8 +88,8 @@ case_9_short_term_is_steady :: (t: *Test) {
     meter, error := open_loudness_meter(2, RATE, .SHORT_TERM);
     defer close(*meter);
     expect_kind(error, .NONE);
-    count, low, high := 0, FLOAT64_INFINITY, -FLOAT64_INFINITY;
-    momentary_low, momentary_high := FLOAT64_INFINITY, -FLOAT64_INFINITY;
+    count, low, high := 0, cast(float64) FLOAT64_INFINITY, cast(float64) -FLOAT64_INFINITY;
+    momentary_low, momentary_high := cast(float64) FLOAT64_INFINITY, cast(float64) -FLOAT64_INFINITY;
     for readings(*meter, samples) {
         if it.seconds < 3 continue;
         count += 1;
@@ -121,7 +121,7 @@ highest_short_term :: (offset: float64, interval_ms: int) -> float64 {
     defer array_free(samples);
     meter := open_loudness_meter(2, RATE, .SHORT_TERM);
     defer close(*meter);
-    highest := -FLOAT64_INFINITY;
+    highest: float64 = -FLOAT64_INFINITY;
     for readings(*meter, samples, interval_ms) highest = max(highest, it.short_term);
     return highest;
 }
@@ -132,7 +132,7 @@ case_12_momentary_is_steady :: (t: *Test) {
     defer array_free(samples);
     meter := open_loudness_meter(2, RATE, .MOMENTARY);
     defer close(*meter);
-    low, high := FLOAT64_INFINITY, -FLOAT64_INFINITY;
+    low, high := cast(float64) FLOAT64_INFINITY, cast(float64) -FLOAT64_INFINITY;
     for readings(*meter, samples, interval_ms = 20) {
         if it.seconds < 0.4 continue;
         low = min(low, it.momentary);
@@ -151,7 +151,7 @@ case_13_momentary_maximum :: (t: *Test) {
         defer array_free(samples);
         meter := open_loudness_meter(2, RATE, .MOMENTARY);
         defer close(*meter);
-        highest := -FLOAT64_INFINITY;
+        highest: float64 = -FLOAT64_INFINITY;
         for readings(*meter, samples, interval_ms = 10) highest = max(highest, it.momentary);
         expect_near(highest, -23, TOLERANCE);
         // Read every 100 ms, a burst 50 ms off the grid is missed by over half a LU.
@@ -160,7 +160,7 @@ case_13_momentary_maximum :: (t: *Test) {
             defer array_free(late);
             coarse := open_loudness_meter(2, RATE, .MOMENTARY);
             defer close(*coarse);
-            missed := -FLOAT64_INFINITY;
+            missed: float64 = -FLOAT64_INFINITY;
             for readings(*coarse, late, interval_ms = 100) missed = max(missed, it.momentary);
             expect(missed < -23.5, tprint("got %", missed));
         }

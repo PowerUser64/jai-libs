@@ -467,7 +467,7 @@ Loudness_Reading :: struct {
 // for *tone it.* = xx (0.1 * sin(TAU64 * 1000 * it_index / 48000.0));
 // meter := open_loudness_meter(1, 48000, .MOMENTARY);
 // defer close(*meter);
-// loudest := -FLOAT64_INFINITY;
+// loudest: float64 = -FLOAT64_INFINITY;
 // for reading: readings(*meter, tone, interval_ms = 100) loudest = max(loudest, reading.momentary);
 // assert(meter.error.kind == .NONE && meter.frames == 48000);
 // assert(abs(loudest - -23.0) < 0.1); // a mono sine at -20 dBFS: 3 dB below the stereo one
@@ -486,11 +486,11 @@ Loudness_Readings :: struct(T: Type) {
     interval_ms: int;
 }
 
-for_expansion :: (r: Loudness_Readings, body: Code, flags: For_Flags) #expand {
+for_expansion :: (r: Loudness_Readings, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "ebur128.readings: this goes forward, by value");
     m := r.meter;
     m.error = .{};
-    `it_index := -1;
+    it_index := -1;
     if !m.handle {
         m.error = not_open("readings");
     } else if r.interval_ms <= 0 {
@@ -511,12 +511,13 @@ for_expansion :: (r: Loudness_Readings, body: Code, flags: For_Flags) #expand {
             }
             done += piece.count;
             it_index += 1;
-            `it: Loudness_Reading;
+            it: Loudness_Reading;
             it.seconds = cast(float64) m.frames / m.sample_rate;
             it.momentary = momentary_loudness(m);
             short_term, short_error := short_term_loudness(m);
             it.short_term = ifx short_error.kind then FLOAT64_NAN else short_term;
-            #insert body;
+            #scope_bind(iterators)(it_index, it);
+            #insert,scope(body_scope) body;
         }
     }
 }

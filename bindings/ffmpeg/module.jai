@@ -459,15 +459,16 @@ Media_Packet_Iterator :: struct {
 }
 
 // Runs a `for` loop over [packets].
-for_expansion :: (iterator: Media_Packet_Iterator, body: Code, flags: For_Flags) #expand {
+for_expansion :: (iterator: Media_Packet_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "ffmpeg.packets: goes forward, by value");
     iterator.media.last_error = .{};
-    `it_index := -1;
+    it_index := -1;
     while true {
-        `it := read_packet(iterator.media);
+        it := read_packet(iterator.media);
         if !it.raw break;
         it_index += 1;
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
 }
 
@@ -555,15 +556,16 @@ Media_Frame_Iterator :: struct {
 }
 
 // Runs a `for` loop over [frames].
-for_expansion :: (iterator: Media_Frame_Iterator, body: Code, flags: For_Flags) #expand {
+for_expansion :: (iterator: Media_Frame_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "ffmpeg.frames: goes forward, by value");
     iterator.media.last_error = .{};
-    `it_index := -1;
+    it_index := -1;
     while true {
-        `it := next_frame(iterator.media, iterator.stream_index);
+        it := next_frame(iterator.media, iterator.stream_index);
         if !it.raw break;
         it_index += 1;
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
 }
 
@@ -590,9 +592,9 @@ Media_Decode_Iterator :: struct {
 }
 
 // Runs a `for` loop over [decoded_frames] or [drain_decoder].
-for_expansion :: (iterator: Media_Decode_Iterator, body: Code, flags: For_Flags) #expand {
+for_expansion :: (iterator: Media_Decode_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "ffmpeg.decoded_frames: goes forward, by value");
-    `it_index := -1;
+    it_index := -1;
     decoder, open_error := open_decoder(iterator.media, iterator.stream_index);
     if open_error.kind iterator.media.last_error = open_error;
     else {
@@ -600,10 +602,11 @@ for_expansion :: (iterator: Media_Decode_Iterator, body: Code, flags: For_Flags)
         if send_result < 0 && send_result != AVERROR_EOF
             iterator.media.last_error = to_ffmpeg_error(send_result, tprint("decoding stream %", iterator.stream_index));
         while true {
-            `it := receive_decoded(iterator.media, iterator.stream_index, decoder);
+            it := receive_decoded(iterator.media, iterator.stream_index, decoder);
             if !it.raw break;
             it_index += 1;
-            #insert body;
+            #scope_bind(iterators)(it_index, it);
+            #insert,scope(body_scope) body;
         }
     }
 }
@@ -1111,16 +1114,17 @@ Ffmpeg_Filter_Iterator :: struct {
 }
 
 // Runs a `for` loop over [filtered_frames] or [drain_filter].
-for_expansion :: (iterator: Ffmpeg_Filter_Iterator, body: Code, flags: For_Flags) #expand {
+for_expansion :: (iterator: Ffmpeg_Filter_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "ffmpeg.filtered_frames: goes forward, by value");
-    `it_index := -1;
+    it_index := -1;
     push_error := ifx iterator.at_end then finish_filter_input(iterator.graph) else push_filter_frame(iterator.graph, iterator.input);
     if push_error.kind iterator.graph.last_error = push_error;
     while true {
-        `it := pull_filter_frame(iterator.graph);
+        it := pull_filter_frame(iterator.graph);
         if !it.raw break;
         it_index += 1;
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
 }
 

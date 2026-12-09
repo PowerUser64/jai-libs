@@ -687,10 +687,10 @@ Ts_Children :: struct {
     named_only: bool;
 }
 
-for_expansion :: (list: Ts_Children, body: Code, flags: For_Flags) #expand {
+for_expansion :: (list: Ts_Children, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "tree-sitter.children: this goes forward, by value");
-    `it_index := -1;
-    `it: Ts_Node;
+    it_index := -1;
+    it: Ts_Node;
     parent := list.node;
     if usable(parent, "children") {
         cursor := C.ts_tree_cursor_new(parent.raw);
@@ -709,7 +709,8 @@ for_expansion :: (list: Ts_Children, body: Code, flags: For_Flags) #expand {
             else if list.named_only continue;
             it_index = ifx list.named_only then named_position else position;
             it = .{ raw, parent.tree, parent.serial };
-            #insert body;
+            #scope_bind(iterators)(it_index, it);
+            #insert,scope(body_scope) body;
         }
     }
 }
@@ -742,10 +743,10 @@ Ts_Walk_Step :: struct {
     field: string;
 }
 
-for_expansion :: (w: Ts_Walk, body: Code, flags: For_Flags) #expand {
+for_expansion :: (w: Ts_Walk, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "tree-sitter.walk: this goes forward, by value");
-    `it_index := -1;
-    `it: Ts_Walk_Step;
+    it_index := -1;
+    it: Ts_Walk_Step;
     start := w.node;
     if usable(start, "walk") {
         cursor := C.ts_tree_cursor_new(start.raw);
@@ -771,7 +772,8 @@ for_expansion :: (w: Ts_Walk, body: Code, flags: For_Flags) #expand {
             first = false;
             it_index += 1;
             it = .{ .{ C.ts_tree_cursor_current_node(*cursor), start.tree, start.serial }, depth, to_string(C.ts_tree_cursor_current_field_name(*cursor)) };
-            #insert body;
+            #scope_bind(iterators)(it_index, it);
+            #insert,scope(body_scope) body;
         }
     }
 }
@@ -995,10 +997,10 @@ Ts_Query_Captures :: struct {
     node: Ts_Node;
 }
 
-for_expansion :: (run: Ts_Query_Matches, body: Code, flags: For_Flags) #expand {
+for_expansion :: (run: Ts_Query_Matches, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "tree-sitter.matches: this goes forward, by value");
-    `it_index := -1;
-    `it: Ts_Match;
+    it_index := -1;
+    it: Ts_Match;
     query := run.query;
     cursor := start_query(query, run.node, "matches");
     defer if cursor C.ts_query_cursor_delete(cursor);
@@ -1012,14 +1014,15 @@ for_expansion :: (run: Ts_Query_Matches, body: Code, flags: For_Flags) #expand {
         found.count = 0;
         for i: 0..cast(int) m.capture_count - 1 array_add(*found, to_capture(query, m, m.captures[i], run.node.tree));
         it = .{ m.pattern_index, found };
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
 }
 
-for_expansion :: (run: Ts_Query_Captures, body: Code, flags: For_Flags) #expand {
+for_expansion :: (run: Ts_Query_Captures, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "tree-sitter.captures: this goes forward, by value");
-    `it_index := -1;
-    `it: Ts_Capture;
+    it_index := -1;
+    it: Ts_Capture;
     query := run.query;
     cursor := start_query(query, run.node, "captures");
     defer if cursor C.ts_query_cursor_delete(cursor);
@@ -1033,7 +1036,8 @@ for_expansion :: (run: Ts_Query_Captures, body: Code, flags: For_Flags) #expand 
         }
         it_index += 1;
         it = to_capture(query, m, m.captures[capture_index], run.node.tree);
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
 }
 
