@@ -3,7 +3,7 @@
 # upstream release (see .github/workflows/mirror-jacket.yml), and checks it against the checksums committed next to
 # this script, so a replaced asset fails the job.
 set -euo pipefail
-base="${JACKET_MIRROR:-https://github.com/PowerUser64/jai-libs/releases/download}/jacket-$VERSION"
+base="${JACKET_MIRROR:-https://github.com/PowerUser64/jai-libs/releases/download}/$TAG"
 
 if [ -f "$DIR/$ROOT/.setup-complete" ]; then
   echo "Using the cached Jacket $VERSION in $DIR"

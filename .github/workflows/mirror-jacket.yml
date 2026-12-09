@@ -1,12 +1,20 @@
 # Copies a Jacket release, byte for byte, to a release of this repository, which is where .github/actions/setup gets
 # Jacket from. Run it by hand for a new version after committing upstream's SHA256SUMS as
 # .github/actions/setup/jacket-<version>.sha256 and pointing the jacket/ submodule at the tag: the copy is refused if
-# either disagrees with upstream, and a version already mirrored is never touched.
+# either disagrees with upstream, and a tag already used is never touched.
+#
+# Releases here are immutable, and a release's tag keeps its commit's history reachable. So the tag goes on the
+# history-less anchor commit, never on trunk, and the release is a draft until every file is up.
 name: mirror-jacket
 on:
   workflow_dispatch:
     inputs:
       version: {description: "Jacket version without the v, such as 0.45.0", type: string, required: true}
+      tag: {description: "Release tag here, such as jacket-0.45.0-1", type: string, required: true}
+      anchor: {description: "Full SHA of the history-less anchor commit to tag", type: string, required: true}
+  push:
+    branches: ["ci/jacket-045"]
+    paths: [".github/workflows/mirror-jacket.yml"]
 permissions:
   contents: write
 jobs:
@@ -15,15 +23,22 @@ jobs:
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ inputs.version }}
+      VERSION: ${{ inputs.version || '0.45.0' }}
+      TAG: ${{ inputs.tag || 'jacket-0.45.0-1' }}
+      ANCHOR: ${{ inputs.anchor || '1aa0ecb41e69b98a1cfa75d46b668fb166127aed' }}
       UPSTREAM: matteopolak/jacket
       ASSETS: jacket-linux-x64.tar.gz jacket-linux-arm64.tar.gz jacket-macos-arm64.tar.gz jacket-macos-x64.tar.gz jacket-windows-x64.zip
     steps:
       - uses: actions/checkout@v4
-      - name: Refuse a version already mirrored
+      - name: Refuse a used tag, or an anchor with history
         run: |
-          if gh release view "jacket-$VERSION" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "::error::jacket-$VERSION already exists; a published mirror is never replaced"
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::$TAG already exists; a published mirror is never replaced"
+            exit 1
+          fi
+          parents="$(gh api "repos/$GITHUB_REPOSITORY/commits/$ANCHOR" --jq '.parents | length')"
+          if [ "$parents" != 0 ]; then
+            echo "::error::$ANCHOR has $parents parents; the tag must go on a commit without history"
             exit 1
           fi
       - name: Download from upstream and verify
@@ -63,18 +78,23 @@ jobs:
           - **Upstream:** https://github.com/$UPSTREAM
           NOTES
           sed -i 's/^          //' notes.md
-          gh release create "jacket-$VERSION" assets/* -R "$GITHUB_REPOSITORY" --target "${{ github.event.repository.default_branch }}" \
+          gh release create "$TAG" assets/* -R "$GITHUB_REPOSITORY" --draft --target "$ANCHOR" \
             --title "Jacket $VERSION (mirror)" --notes-file notes.md --latest=false
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest=false
       - name: Download from the mirror and verify
         run: |
           mkdir again
           cd again
           for f in SHA256SUMS SOURCE-SHA256SUMS $ASSETS "jacket-$VERSION-source.tar.gz" LICENSE LICENSE-EXCEPTION; do
-            curl -fsSL --retry 3 -o "$f" "https://github.com/$GITHUB_REPOSITORY/releases/download/jacket-$VERSION/$f"
+            curl -fsSL --retry 3 -o "$f" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$f"
             cmp "$f" "../assets/$f"
           done
           cmp SHA256SUMS "$GITHUB_WORKSPACE/.github/actions/setup/jacket-$VERSION.sha256"
           for f in $ASSETS; do grep -E "^[0-9a-f]{64}  $f\$" SHA256SUMS | sha256sum -c -; done
           sha256sum -c SOURCE-SHA256SUMS
-          gh release view "jacket-$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,name,assets --jq '{tagName,name,isDraft,isPrerelease,assets:[.assets[].name]}'
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isImmutable,isPrerelease,tagName,name,assets --jq '{tagName,name,isDraft,isImmutable,isPrerelease,assets:[.assets[].name]}'
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$ANCHOR" ]
+          # What immutable releases require: nothing uploaded after publishing.
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.published_at as $p | .assets[] | select(.created_at > $p) | .name' > late
+          [ ! -s late ] || { echo "::error::uploaded after publishing:"; cat late; exit 1; }
           gh release list -R "$GITHUB_REPOSITORY" --limit 10
