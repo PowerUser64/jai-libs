@@ -467,7 +467,7 @@ Loudness_Reading :: struct {
 // for *tone it.* = xx (0.1 * sin(TAU64 * 1000 * it_index / 48000.0));
 // meter := open_loudness_meter(1, 48000, .MOMENTARY);
 // defer close(*meter);
-// loudest := -FLOAT64_INFINITY;
+// loudest: float64 = -FLOAT64_INFINITY;
 // for reading: readings(*meter, tone, interval_ms = 100) loudest = max(loudest, reading.momentary);
 // assert(meter.error.kind == .NONE && meter.frames == 48000);
 // assert(abs(loudest - -23.0) < 0.1); // a mono sine at -20 dBFS: 3 dB below the stereo one
