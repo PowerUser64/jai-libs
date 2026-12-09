@@ -4,7 +4,7 @@ Bindings for [libopus](https://opus-codec.org) 1.6.1, the codec of WebRTC, Disco
 
 ## Quick start
 
-No build step for consumers: the archive for your platform is in `lib/` (see [Platforms](#platforms) for which are committed).
+No build step for consumers: `jaic build.jai -interp -- libs opus` downloads the archive for your platform into `lib/`, checked against `tools/prebuilts.sha256`.
 
 ```jai
 #import "Basic";
@@ -140,7 +140,7 @@ A *writer* has none of that: an OpusHead packet, an OpusTags packet, then audio 
 | linux-arm64 | Ran under qemu with a cross-built archive (Zig, glibc 2.28): the three examples. The tests under qemu are unconfirmed locally; CI runs them on a real arm64 runner |
 | macos-arm64, macos-x64, windows-x64 | Run by CI only, with archives CI built: see the workflow |
 
-The archives are committed by the `publish-prebuilts` workflow (mode `commit`), about 0.6 to 1 MB each.
+The archives are published by the `publish-prebuilts` workflow (mode `release`) to this repository's release `opus-1.6.1`, about 0.6 to 1 MB each.
 
 ## How it was checked
 
