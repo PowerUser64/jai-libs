@@ -23,3 +23,4 @@ tests/golden/*.actual.*
 *-licenses/
 /examples/.prebuilt.sha256
 /examples/LICENSES/
+tests/probe/allocates_vst2

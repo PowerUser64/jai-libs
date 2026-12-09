@@ -110,12 +110,13 @@ param_index :: (ui: *Ui, field: string) -> int {
     return -1;
 }
 
+// Through the parameter's scale (params.jai), so a log knob's travel is logarithmic.
 normalized :: (p: Param_Info, plain: float64) -> float64 {
-    return clamp((plain - p.min) / (p.max - p.min), 0.0, 1.0);
+    return param_to_normalized(p, plain);
 }
 
 plain :: (p: Param_Info, normalized: float64) -> float64 {
-    return clamp_param(p, p.min + clamp(normalized, 0.0, 1.0) * (p.max - p.min));
+    return clamp_param(p, param_from_normalized(p, normalized));
 }
 
 // --- Drawing helpers in logical pixels

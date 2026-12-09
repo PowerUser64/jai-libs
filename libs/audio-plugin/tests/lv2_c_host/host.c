@@ -370,6 +370,18 @@ static void delay(void) {
     printf("delay: done\n");
 }
 
+/* tests/param_scales: lilv sees pprops:logarithmic on the log parameter and on nothing else. */
+static void scales(void) {
+    const LilvPlugin* p = find("urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.scales");
+    if (!p) return;
+    const char* logarithmic = "http://lv2plug.in/ns/ext/port-props#logarithmic";
+    CHECK(has_property(p, port_by_symbol(p, "cutoff"), logarithmic), "cutoff, scale=log, isn't logarithmic");
+    CHECK(!has_property(p, port_by_symbol(p, "amount"), logarithmic), "amount, a skew, is logarithmic");
+    CHECK(!has_property(p, port_by_symbol(p, "shape"), logarithmic), "shape, scale=exp, is logarithmic");
+    CHECK(!has_property(p, port_by_symbol(p, "mix"), logarithmic), "mix, linear, is logarithmic");
+    printf("scales: done\n");
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { printf("usage: host <LV2_PATH>\n"); return 2; }
     setvbuf(stdout, NULL, _IOLBF, 0);   /* so a crash in a plugin or lilv doesn't lose the lines before it */
@@ -383,6 +395,7 @@ int main(int argc, char** argv) {
     gain();
     probe();
     delay();
+    scales();
     lilv_world_free(world);
     if (failures) { printf("%d checks failed\n", failures); return 1; }
     printf("all checks passed\n");

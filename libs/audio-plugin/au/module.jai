@@ -755,6 +755,8 @@ parameter_info :: (param: Param_Info, out: *C.AudioUnitParameterInfo) {
     if param.flags & .HIDDEN out.flags |= C.kAudioUnitParameterFlag_ExpertMode;
     if param.flags & .ENUM out.flags |= C.kAudioUnitParameterFlag_ValuesHaveStrings;
     if !(param.flags & .STEPPED) out.flags |= C.kAudioUnitParameterFlag_CanRamp;
+    // Apple's display curves are only hints for generic views; log is the one that matches a scale exactly.
+    if param.scale == .LOG out.flags |= C.kAudioUnitParameterFlag_DisplayLogarithmic;
     // AU has no "not automatable"; hosts (JUCE's among them) read NonRealTime as that.
     if !(param.flags & .AUTOMATABLE) out.flags |= C.kAudioUnitParameterFlag_NonRealTime;
     out.unit = C.kAudioUnitParameterUnit_Generic;

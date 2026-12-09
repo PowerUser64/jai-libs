@@ -6,15 +6,15 @@ FAUST_SIZE :: 2048532;           // bytes of DSP state, allocated by the caller
 FAUST_INPUTS :: 2;
 FAUST_OUTPUTS :: 2;
 
-Faust_Control :: struct { label: string; unit: string; offset: int; init: float; min: float; max: float; step: float; }
+Faust_Control :: struct { label: string; unit: string; offset: int; init: float; min: float; max: float; step: float; scale: string; }
 
 FAUST_CONTROLS :: Faust_Control.[
-    .{"Pre-delay", "ms", 65616, 40, 20, 100, 1},
-    .{"Low crossover", "Hz", 65560, 200, 50, 1000, 1},
-    .{"Low decay", "s", 65592, 3, 1, 8, 0.1},
-    .{"Mid decay", "s", 65544, 2, 1, 8, 0.1},
-    .{"HF damping", "Hz", 65580, 6000, 1500, 23520, 1},
-    .{"Mix", "%", 0, 25, 0, 100, 1},
+    .{"Pre-delay", "ms", 65616, 40, 20, 100, 1, ""},
+    .{"Low crossover", "Hz", 65560, 200, 50, 1000, 1, "log"},
+    .{"Low decay", "s", 65592, 3, 1, 8, 0.1, ""},
+    .{"Mid decay", "s", 65544, 2, 1, 8, 0.1, ""},
+    .{"HF damping", "Hz", 65580, 6000, 1500, 23520, 1, "log"},
+    .{"Mix", "%", 0, 25, 0, 100, 1, ""},
 ];
 
 #if OS == .LINUX && CPU == .X64        faust_dsp_lib :: #library,no_dll "lib/linux-x64/libreverb_faust";
