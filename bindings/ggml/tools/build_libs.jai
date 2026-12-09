@@ -290,7 +290,9 @@ common_flags :: () -> [..] string {
         for string.["/nologo", "/c", "/O2", "/MD", "/utf-8", "/W0", "/DNDEBUG", "/D_CRT_SECURE_NO_WARNINGS"] array_add(*flags, it);
     } else {
         for string.["-c", "-O3", "-DNDEBUG", "-fPIC", "-w"] array_add(*flags, it);
-        if macos array_add(*flags, "-arch", mac_arch, "-mmacosx-version-min=11.0");
+        // -fno-common: an uninitialized C global (ggml's lookup tables) is otherwise a common symbol, which `ld -r
+        // -exported_symbols_list` can't hide, so each variant's table would meet the others'.
+        if macos array_add(*flags, "-arch", mac_arch, "-mmacosx-version-min=11.0", "-fno-common");
     }
     array_add(*flags, define("GGML_SCHED_MAX_COPIES=4"), define("_XOPEN_SOURCE=600"));
     if begins_with(platform, "linux") array_add(*flags, define("_GNU_SOURCE"));
