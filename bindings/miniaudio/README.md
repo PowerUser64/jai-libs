@@ -45,7 +45,7 @@ main :: () {
 
 ## What you need
 
-Jacket 0.44.0 and the platform's linker. Nothing else at link time on any platform:
+Jacket 0.45.0 and the platform's linker. Nothing else at link time on any platform:
 
 | Platform | Linked | Loaded at run time |
 |---|---|---|

@@ -54,7 +54,7 @@ jacket test
 
 ## What you need
 
-Jacket 0.44.0 and the platform's linker: `cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio Build Tools on Windows. A plugin needs only libc and libm at run time on Linux (checked with `ldd`), and the C runtime on Windows.
+Jacket 0.45.0 and the platform's linker: `cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio Build Tools on Windows. A plugin needs only libc and libm at run time on Linux (checked with `ldd`), and the C runtime on Windows.
 
 ## Writing a plugin
 

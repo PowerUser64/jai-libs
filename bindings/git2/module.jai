@@ -605,15 +605,16 @@ entries :: (tree: Git_Tree) -> Git_Tree_Entries {
     return .{ tree };
 }
 
-for_expansion :: (list: Git_Tree_Entries, body: Code, flags: For_Flags) #expand {
+for_expansion :: (list: Git_Tree_Entries, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "git2.entries: this goes forward, by value");
-    `it_index := -1;
-    `it: Git_Tree_Entry;
+    it_index := -1;
+    it: Git_Tree_Entry;
     count := entry_count(list.tree);
     while it_index + 1 < count {
         it_index += 1;
         it = from_c_entry(C.git_tree_entry_byindex(list.tree.handle, cast(u64) it_index));
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
 }
 
@@ -965,10 +966,10 @@ references :: (repo: Git_Repository, glob := "", error: *Git_Error = null) -> Gi
     return .{ repo, glob, error };
 }
 
-for_expansion :: (list: Git_References, body: Code, flags: For_Flags) #expand {
+for_expansion :: (list: Git_References, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "git2.references: this goes forward, by value");
-    `it_index := -1;
-    `it: Git_Reference_Info;
+    it_index := -1;
+    it: Git_Reference_Info;
     if list.error list.error.* = .{};
     iterator: *C.git_reference_iterator;
     code: s32;
@@ -992,7 +993,8 @@ for_expansion :: (list: Git_References, body: Code, flags: For_Flags) #expand {
             defer C.git_reference_free(ref);
             it_index += 1;
             it = reference_info(ref);
-            #insert body;
+            #scope_bind(iterators)(it_index, it);
+            #insert,scope(body_scope) body;
         }
     }
 }
@@ -1027,10 +1029,10 @@ branches :: (repo: Git_Repository, type := Git_Branch_Type.LOCAL, error: *Git_Er
     return .{ repo, type, error };
 }
 
-for_expansion :: (list: Git_Branches, body: Code, flags: For_Flags) #expand {
+for_expansion :: (list: Git_Branches, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "git2.branches: this goes forward, by value");
-    `it_index := -1;
-    `it: Git_Branch_Info;
+    it_index := -1;
+    it: Git_Branch_Info;
     if list.error list.error.* = .{};
     iterator: *C.git_branch_iterator;
     if !list.repo.handle {
@@ -1057,7 +1059,8 @@ for_expansion :: (list: Git_Branches, body: Code, flags: For_Flags) #expand {
             info := reference_info(ref);
             it = .{ name = to_string(short), reference = info.name, target = info.target, type = cast(Git_Branch_Type) type,
                 is_head = C.git_branch_is_head(ref) == 1 };
-            #insert body;
+            #scope_bind(iterators)(it_index, it);
+            #insert,scope(body_scope) body;
         }
     }
 }
@@ -1182,10 +1185,10 @@ commits :: (walk: *Git_Revwalk) -> Git_Revwalk_Commits {
     return .{ walk };
 }
 
-for_expansion :: (list: Git_Revwalk_Commits, body: Code, flags: For_Flags) #expand {
+for_expansion :: (list: Git_Revwalk_Commits, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "git2.commits: this goes forward, by value");
-    `it_index := -1;
-    `it: Git_Oid;
+    it_index := -1;
+    it: Git_Oid;
     walk := list.walk;
     walk.error = .{};
     if !walk.handle walk.error = not_open("commits", "Git_Revwalk");
@@ -1197,7 +1200,8 @@ for_expansion :: (list: Git_Revwalk_Commits, body: Code, flags: For_Flags) #expa
             break;
         }
         it_index += 1;
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
 }
 
@@ -1320,10 +1324,10 @@ entries :: (index: Git_Index) -> Git_Index_Entries {
     return .{ index };
 }
 
-for_expansion :: (list: Git_Index_Entries, body: Code, flags: For_Flags) #expand {
+for_expansion :: (list: Git_Index_Entries, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "git2.entries: this goes forward, by value");
-    `it_index := -1;
-    `it: Git_Index_Entry;
+    it_index := -1;
+    it: Git_Index_Entry;
     count := entry_count(list.index);
     while it_index + 1 < count {
         it_index += 1;
@@ -1331,7 +1335,8 @@ for_expansion :: (list: Git_Index_Entries, body: Code, flags: For_Flags) #expand
         if !e continue;
         it = .{ path = to_string(e.path), id = from_c(*e.id), mode = cast(Git_File_Mode) e.mode, file_size = e.file_size,
             stage = (e.flags & C.GIT_INDEX_ENTRY_STAGEMASK) >> C.GIT_INDEX_ENTRY_STAGESHIFT };
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
 }
 
@@ -1530,10 +1535,10 @@ deltas :: (diff: Git_Diff) -> Git_Diff_Deltas {
     return .{ diff };
 }
 
-for_expansion :: (list: Git_Diff_Deltas, body: Code, flags: For_Flags) #expand {
+for_expansion :: (list: Git_Diff_Deltas, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "git2.deltas: this goes forward, by value");
-    `it_index := -1;
-    `it: Git_Diff_Delta;
+    it_index := -1;
+    it: Git_Diff_Delta;
     count := delta_count(list.diff);
     while it_index + 1 < count {
         it_index += 1;
@@ -1550,7 +1555,8 @@ for_expansion :: (list: Git_Diff_Deltas, body: Code, flags: For_Flags) #expand {
             similarity = d.similarity,
             is_binary = (d.flags & cast(u32) C.git_diff_flag_t.BINARY) != 0,
         };
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
 }
 
@@ -2132,10 +2138,10 @@ conflicts :: (index: Git_Index, error: *Git_Error = null) -> Git_Conflicts {
     return .{ index, error };
 }
 
-for_expansion :: (list: Git_Conflicts, body: Code, flags: For_Flags) #expand {
+for_expansion :: (list: Git_Conflicts, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "git2.conflicts: this goes forward, by value");
-    `it_index := -1;
-    `it: Git_Conflict;
+    it_index := -1;
+    it: Git_Conflict;
     if list.error list.error.* = .{};
     iterator: *C.git_index_conflict_iterator;
     if !list.index.handle {
@@ -2158,7 +2164,8 @@ for_expansion :: (list: Git_Conflicts, body: Code, flags: For_Flags) #expand {
             it = .{ ancestor = from_c(ancestor), ours = from_c(ours), theirs = from_c(theirs) };
             named := ifx ours then ours else ifx theirs then theirs else ancestor;
             if named it.path = to_string(named.path);
-            #insert body;
+            #scope_bind(iterators)(it_index, it);
+            #insert,scope(body_scope) body;
         }
     }
 }
@@ -2344,10 +2351,10 @@ operations :: (rebase: *Git_Rebase) -> Git_Rebase_Operations {
     return .{ rebase };
 }
 
-for_expansion :: (list: Git_Rebase_Operations, body: Code, flags: For_Flags) #expand {
+for_expansion :: (list: Git_Rebase_Operations, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "git2.operations: this goes forward, by value");
-    `it_index := -1;
-    `it: Git_Rebase_Operation;
+    it_index := -1;
+    it: Git_Rebase_Operation;
     rebase := list.rebase;
     rebase.error = .{};
     while true {
@@ -2357,7 +2364,8 @@ for_expansion :: (list: Git_Rebase_Operations, body: Code, flags: For_Flags) #ex
         if error.code != .OK rebase.error = error;
         if !more break;
         it_index += 1;
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
 }
 
@@ -2518,10 +2526,10 @@ stashes :: (repo: Git_Repository, error: *Git_Error = null) -> Git_Stashes {
     return .{ repo, error };
 }
 
-for_expansion :: (list: Git_Stashes, body: Code, flags: For_Flags) #expand {
+for_expansion :: (list: Git_Stashes, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "git2.stashes: this goes forward, by value");
-    `it_index := -1;
-    `it: Git_Stash_Entry;
+    it_index := -1;
+    it: Git_Stash_Entry;
     if list.error list.error.* = .{};
     // libgit2's git_stash_foreach reads this same log; reading it directly lets the loop body run here.
     reflog: *C.git_reflog;
@@ -2539,7 +2547,8 @@ for_expansion :: (list: Git_Stashes, body: Code, flags: For_Flags) #expand {
             entry := C.git_reflog_entry_byindex(reflog, cast(u64) it_index);
             if !entry continue;
             it = .{ it_index, to_string(C.git_reflog_entry_message(entry)), from_c(C.git_reflog_entry_id_new(entry)) };
-            #insert body;
+            #scope_bind(iterators)(it_index, it);
+            #insert,scope(body_scope) body;
         }
     }
 }
@@ -2631,17 +2640,18 @@ hunks :: (blame: Git_Blame) -> Git_Blame_Hunks {
     return .{ blame };
 }
 
-for_expansion :: (list: Git_Blame_Hunks, body: Code, flags: For_Flags) #expand {
+for_expansion :: (list: Git_Blame_Hunks, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "git2.hunks: this goes forward, by value");
-    `it_index := -1;
-    `it: Git_Blame_Hunk;
+    it_index := -1;
+    it: Git_Blame_Hunk;
     count := hunk_count(list.blame);
     while it_index + 1 < count {
         it_index += 1;
         hunk := C.git_blame_hunk_byindex(list.blame.handle, cast(u64) it_index);
         if !hunk continue;
         it = from_c(hunk);
-        #insert body;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
     }
 }
 
@@ -2836,10 +2846,10 @@ entries :: (config: Git_Config, pattern := "", error: *Git_Error = null) -> Git_
     return .{ config, pattern, error };
 }
 
-for_expansion :: (list: Git_Config_Entries, body: Code, flags: For_Flags) #expand {
+for_expansion :: (list: Git_Config_Entries, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "git2.entries: this goes forward, by value");
-    `it_index := -1;
-    `it: Git_Config_Entry;
+    it_index := -1;
+    it: Git_Config_Entry;
     if list.error list.error.* = .{};
     iterator: *C.git_config_iterator;
     if !list.config.handle {
@@ -2862,7 +2872,8 @@ for_expansion :: (list: Git_Config_Entries, body: Code, flags: For_Flags) #expan
             }
             it_index += 1;
             it = .{ to_string(entry.name), to_string(entry.value), cast(Git_Config_Level) entry.level };
-            #insert body;
+            #scope_bind(iterators)(it_index, it);
+            #insert,scope(body_scope) body;
         }
     }
 }

@@ -206,8 +206,8 @@ everything_closes_when_zero_and_twice :: (t: *Test) {
 // These used to crash (Tts, the manager, the extractor), hang (Vad) or give an empty answer as if all was well.
 zero_values_are_errors :: (t: *Test) {
     samples := float32.[0, 0.5];
-    isnt_open :: (error: string) #expand {
-        `expect(contains(error, "isn't open"), error);
+    isnt_open :: (error: string, caller := #scope_caller) #expand {
+        caller.expect(contains(error, "isn't open"), error);
     }
 
     _, e1 := transcribe(Offline_Recognizer.{}, samples, 16000);
@@ -282,10 +282,10 @@ zero_values_assert_where_there_is_no_error_to_return :: (t: *Test) {
         q: Sherpa_Resampler;
 
         expected := 0;
-        check :: (result: $T, wanted: T) #expand {
-            `expected += 1;
+        check :: (result: $T, wanted: T, caller := #scope_caller) #expand {
+            caller.expected += 1;
             expect_equal(result, wanted);
-            expect_equal(assertions_seen, `expected);
+            expect_equal(assertions_seen, caller.expected);
         }
         check(is_ready(r, s), false);
         check(is_endpoint(r, s), false);

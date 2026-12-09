@@ -27,7 +27,7 @@ For engineers and agents writing `jai-bindings/$LIBRARY` (blake3, sqlite, sherpa
 
 ### 0.1 Which toolchain to use
 
-Two "0.44.0"s exist and they differ:
+The release is now v0.45.0; the table below is from when it was v0.44.0, and the checkout column still holds. Two "0.44.0"s existed and they differ:
 
 | | `jacket/target/release` (checkout) | Release archive `v0.44.0` |
 |---|---|---|
@@ -585,7 +585,7 @@ Backends: Cranelift does unoptimized x86-64 builds and hands LLVM what it cannot
 
 ### 5.2 Installing in GitHub Actions
 
-Release **`v0.44.0`** exists and is "Latest" [verified, `gh release list -R matteopolak/jacket`, published 2026-12-02]. `matteopolak/setup-jacket` has tags `v1`, `v1.0.0`, `v1.1.0` [verified]. It downloads the matching archive, checks `SHA256SUMS`, puts the unpacked release folder on PATH, and sets `JAIC_STDLIB`; runner mapping covers all six platforms [verified by reading its scripts]. Not run on an actual runner. With `tools: all` (the default) the whole release folder goes on PATH, so `jacket` is available too, though the action's docs only list the four tools.
+Release **`v0.45.0`** is the only upstream release [verified, `gh release list -R matteopolak/jacket`, published 2026-12-07]; upstream rewrote its history and v0.44.0 is gone. This repository's CI gets Jacket from its own unmodified mirror, `.github/actions/setup` and `mirror-jacket.yml`. `matteopolak/setup-jacket` has tags `v1`, `v1.0.0`, `v1.1.0` [verified]. It downloads the matching archive, checks `SHA256SUMS`, puts the unpacked release folder on PATH, and sets `JAIC_STDLIB`; runner mapping covers all six platforms [verified by reading its scripts]. Not run on an actual runner. With `tools: all` (the default) the whole release folder goes on PATH, so `jacket` is available too, though the action's docs only list the four tools.
 
 ```yaml
 name: ci
@@ -604,7 +604,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: matteopolak/setup-jacket@v1
         with:
-          version: 0.44.0
+          version: 0.45.0
       - run: jaic --version
       - name: Build and run the example
         shell: bash
@@ -624,14 +624,14 @@ Alternatives:
 
 ```sh
 # Linux/macOS, without the action. [The checkout's install.sh verified on Linux with both dirs overridden: installed 0.44.0, `jacket --version` and `jaic -print_stdlib` correct. The hosted URL was not fetched.]
-curl -fsSL https://jacket.matteopolak.com/install.sh | JAI_VERSION=0.44.0 sh     # JAI_INSTALL_DIR, JAI_BIN_DIR move it
+curl -fsSL https://jacket.matteopolak.com/install.sh | JAI_VERSION=0.45.0 sh     # JAI_INSTALL_DIR, JAI_BIN_DIR move it
 # Windows [docs]
 irm https://jacket.matteopolak.com/install.ps1 | iex
 ```
 
-Or download the archive directly: `gh release download v0.44.0 -R matteopolak/jacket -p jacket-linux-x64.tar.gz` [verified]; archives are `jacket-{linux-x64,linux-arm64,macos-arm64,macos-x64}.tar.gz` and `jacket-windows-{x64,arm64}.zip`, with `SHA256SUMS` beside them. `linux-x64` is 177 MB; the top folder is `jacket-linux-x64/`.
+Or download the archive directly: `gh release download v0.45.0 -R matteopolak/jacket -p jacket-linux-x64.tar.gz` [verified]; archives are `jacket-{linux-x64,linux-arm64,macos-arm64,macos-x64}.tar.gz` and `jacket-windows-{x64,arm64}.zip`, with `SHA256SUMS` beside them. `linux-x64` is 177 MB; the top folder is `jacket-linux-x64/`.
 
-Pin the project: `jacket.toml`'s `[toolchain] version = "0.44.0"` makes other releases refuse to build [docs].
+Pin the project: `jacket.toml`'s `[toolchain] version = "0.45.0"` makes other releases refuse to build [docs].
 
 ### 5.3 Prebuilt-building job
 
@@ -650,7 +650,7 @@ Pin the project: `jacket.toml`'s `[toolchain] version = "0.44.0"` makes other re
     steps:
       - uses: actions/checkout@v4
       - uses: matteopolak/setup-jacket@v1
-        with: {version: 0.44.0}
+        with: {version: 0.45.0}
       - shell: bash
         run: jaic jai-bindings/${{ inputs.lib }}/tools/build_libs.jai     # Jai script drives cc/cmake/make
       - uses: actions/upload-artifact@v4
@@ -793,7 +793,7 @@ import-path = ["."]
 paths = ["sqlite"]
 
 [toolchain]
-version = "0.44.0"               # other releases refuse this project [docs]
+version = "0.45.0"               # other releases refuse this project [docs]
 ```
 
 `name`/`version` belong in `[package]`: `unknown setting project.name` under `[project]` [verified]. `jacket build` and `jacket run` write to `target/out/host/<profile>/`; `jacket test` needs a project or test root [verified]. `jacket new app` writes `jacket.toml`, `build.jai`, `main.jai` [verified].
@@ -892,7 +892,7 @@ Useful fields: `additional_linker_arguments`, `use_custom_link_command`, `minimu
 7. `rm` on this machine is aliased to `trash` and fails on this volume. Use `command rm` in scripts.
 8. zsh treats `echo ====` as filename expansion. Avoid in scripted output.
 9. Everything macOS- and Windows-specific in this guide is unverified locally. Budget time for the first CI run.
-10. `docs/` describes HEAD; the 0.44.0 `stdlib/` is the truth.
+10. `docs/` describes HEAD; the release's `stdlib/` is the truth.
 
 ### Library-by-library warnings [inferred, from the above]
 

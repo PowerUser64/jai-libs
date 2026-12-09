@@ -485,7 +485,7 @@ bad_arguments_give_errors :: (t: *Test) {
     wrong(#code stretch(input, 1.5, fft_size = 1000));
     wrong(#code stretch(input, 1.5, fft_size = 16));
     wrong(#code stretch(input, 1.5, fft_size = (1 << 21)));
-    infinity := FLOAT64_INFINITY;
+    infinity: float64 = FLOAT64_INFINITY;
     nan := infinity - infinity;
     wrong(#code stretch(input, infinity));
     wrong(#code stretch(input, nan));
