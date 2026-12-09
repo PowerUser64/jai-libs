@@ -1,8 +1,8 @@
 // Builds denoise.jai into Denoise.clap, Denoise.vst3, the VST 2 build and, on macOS, Denoise.component, beside this
 // file:
 //   jaic examples/denoise/build.jai -import_dir ..     (from libs/audio-plugin)
-// Needs bindings/rnnoise's archive for this platform, in bindings/rnnoise/lib/ (committed, or built with its
-// tools/build_libs.jai).
+// Needs bindings/rnnoise's archive for this platform, in bindings/rnnoise/lib/ (from the repository's root:
+// jaic build.jai -interp -- libs rnnoise).
 #import "Basic";
 #import "File_Utilities";
 #import "String";

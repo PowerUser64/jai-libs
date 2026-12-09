@@ -15,7 +15,7 @@ jaic examples/denoise/build.jai -import_dir ..        # writes Denoise.clap, Den
 jaic examples/denoise/tools/validate.jai -interp      # clap-validator, pluginval and Steinberg's validator, once fetched
 ```
 
-It needs bindings/rnnoise's archive for the platform in `bindings/rnnoise/lib/` (committed). On Linux the plugin is linked with `--exclude-libs,ALL`, so RNNoise's symbols stay private to it. The AU is `aufx vw9c Jail`.
+It needs bindings/rnnoise's archive for the platform in `bindings/rnnoise/lib/`: from the repository's root, `jaic build.jai -interp -- libs rnnoise`. On Linux the plugin is linked with `--exclude-libs,ALL`, so RNNoise's symbols stay private to it. The AU is `aufx vw9c Jail`.
 
 **Tests** ([tests/denoise.jai](tests/denoise.jai)), in every format: the reported latency is 1440 at 48 kHz and 0 at 44.1 kHz; at Mix 100 % each channel's output is bindings/rnnoise's own streaming `denoise` on the same input, sample for sample, in blocks of 512, 480 and mixed sizes (and that binding's tests check RNNoise against upstream's `rnnoise_demo` bit for bit); at Mix 0 % the output is the input exactly 1440 samples late; at 44.1 kHz it's the input; silence stays silent. CI runs them with clap-validator, pluginval and Steinberg's validator in [audio-plugin-denoise.yml](../../../../.github/workflows/audio-plugin-denoise.yml), plus `auval` on macOS.
 

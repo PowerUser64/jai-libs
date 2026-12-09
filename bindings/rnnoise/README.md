@@ -4,7 +4,7 @@ Bindings for [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) 0.2, Xiph's noise s
 
 ## Quick start
 
-No build step. The archive for your platform is already in `lib/`.
+From the repository's root, get the archive for your platform into `lib/` (a published one, or built from source if there's none): `jaic build.jai -interp -- libs rnnoise`.
 
 ```jai
 #import "Basic";
@@ -44,7 +44,7 @@ jacket test
 
 ## Getting it into a project
 
-1. Copy this folder, `bindings/rnnoise/`, into `modules/` beside your program. It needs nothing else.
+1. Copy this folder, `bindings/rnnoise/`, with its archive in `lib/`, into `modules/` beside your program. It needs nothing else.
 2. Or point at it: `jaic main.jai -import_dir path/to/jai-libs/bindings`.
 3. Or with Jacket: `jacket dep add <this repository> --name rnnoise --module bindings/rnnoise`, then `jacket run`.
 

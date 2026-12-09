@@ -1,5 +1,5 @@
 # libs/audio-plugin/examples/denoise: RNNoise as a plugin, through bindings/rnnoise. Separate from audio-plugin.yml
-# because it needs bindings/rnnoise's archive, which build.jai provides here (committed, or built from source). A push to
+# because it needs bindings/rnnoise's archive, which build.jai provides here (published, or built from source). A push to
 # a ci/ branch runs Linux only unless its commit message holds [all platforms], as audio-plugin.yml does.
 name: audio-plugin-denoise
 on:

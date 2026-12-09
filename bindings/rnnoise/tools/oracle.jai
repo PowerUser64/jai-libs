@@ -39,7 +39,7 @@ main :: () {
     if !simd simd = detect_simd(platform);
     if !simd die("can't tell which code path this CPU runs; pass simd=avx2, sse4.1, sse2 or neon");
     if x64 && !cross {
-        make_directory_if_it_does_not_exist(tprint("%/.build", root), recursive = true);   // absent when the archive is committed
+        make_directory_if_it_does_not_exist(tprint("%/.build", root), recursive = true);   // absent when the archive was fetched
         signature_program := tprint("%/.build/rcp_signature", root);
         run("cc", "-O2", "-Itools/include", "-o", signature_program, "tools/rcp_signature.c");
         result, out := run_command(signature_program, capture_and_return_output = true);
