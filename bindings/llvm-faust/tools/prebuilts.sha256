@@ -1,5 +1,6 @@
-950871e901bb892ae374b25abfd6a15f9e0e9fb47fbad815c40c1e4e32c36fef  llvm-faust-linux-x64.tar.gz
-82c1a5cb394b9767e2d54ccbdf7011a39c2ebac7e1a3fcf35ece0bbb4ece0cda  llvm-faust-linux-arm64.tar.gz
-54e963f81aef4dc44778a8963074d17706cee19f8cf5a13cc8e7b408762d75a2  llvm-faust-macos-arm64.tar.gz
-cc6d2b9596b35cabbbfd1c91b4c20a5671862ba66a4e2bee278c88cce3de3a74  llvm-faust-macos-x64.tar.gz
-755cc5f1613a14ab799cfd8ea30b80cbee2e5ddeed77d1efaf8381912508bfa8  llvm-faust-windows-x64.tar.gz
+8dcfe9945227c49fa9195a6ee0909ec4cc3c14fe01f9f76eca7641cb3be99313  llvm-faust-23.1.3-3.json
+5f7ec3d9c7b3c982095ac3b45df7444aab2dbbf5afad4831f46650f9d959b43e  llvm-faust-linux-arm64.tar.gz
+148d77dc21363ba7177886e4bc11f7389cffc24a14cdaf1e8e5e4e1cc2014cb0  llvm-faust-linux-x64.tar.gz
+edb6d06c3099f25d4968a6dc5225f86631bd749013a0234c418e8c69d09de0ee  llvm-faust-macos-arm64.tar.gz
+686681462625ef6f29980f169aebb89c7e4ec919ed54dba7fb0199ce586935b2  llvm-faust-macos-x64.tar.gz
+a58369c3cdb44f96b0c69207afa4bb9fd13421b61a4fc9f02ab98c349059ed6f  llvm-faust-windows-x64.zip

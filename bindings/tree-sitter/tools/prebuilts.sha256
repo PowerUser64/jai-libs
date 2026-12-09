@@ -1,5 +1,6 @@
-a57c0e6980690d0220c568f0fe792c5b6143bbe140401290bcddc8b8fc2b465e  tree-sitter-linux-x64.tar.gz
-a36e7cea84018b9c55ba2d0f4fa9687588b7a147f983a848d4b2ed80859d47ca  tree-sitter-linux-arm64.tar.gz
-916bc6f459d0d1501fc93217017596bb57a6daa0a0df079cfe568b1996f8a32b  tree-sitter-macos-arm64.tar.gz
-8673bd0bdbbbd1ac68aef300fcee71a90bf43efeb3748ac26b7f94ff77d2728e  tree-sitter-macos-x64.tar.gz
-91c97ca2fa5f2e07a84c612adfa329d34af575894e426885e89da78a9c5cd787  tree-sitter-windows-x64.tar.gz
+5a600f4b2889ed02b3031adf01d220c585e67ad358687a7df6eb13b02434c28f  tree-sitter-0.27.2-1.json
+6608483291fbf956fa5f9792ae9732e8c3551867f6c23244340daeaa514b41e8  tree-sitter-linux-arm64.tar.gz
+856ab5a933f1dd855c36adccb890c8067a51e3dcff32a89a6e944c4e72650153  tree-sitter-linux-x64.tar.gz
+27cafa18a664688856e24b25e984d0e64b7d60c45c13b4da97da005bbc82b36d  tree-sitter-macos-arm64.tar.gz
+4b5481718f865fada8060aac01e32926ad78e35e3bac750eda93b1f5f74eb295  tree-sitter-macos-x64.tar.gz
+70b42a5266b8826c6da9538b62fc3ef5f5b28536303135c837100bae7d8e47dc  tree-sitter-windows-x64.zip
