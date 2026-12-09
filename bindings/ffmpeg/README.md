@@ -121,7 +121,7 @@ What that leaves out, and why:
 
 ## Using it at compile time
 
-Compile-time code can call FFmpeg if a shared build sits beside the archive. At 13 MB it isn't committed, so it's opt-in, on Linux only, and the file is git-ignored:
+Compile-time code can call FFmpeg if a shared build sits beside the archive. At 13 MB it isn't published, so it's opt-in, on Linux only, and the file is git-ignored:
 
 ```sh
 jaic tools/make_shared.jai -interp    # needs zig; writes lib/<host>/libffmpeg.so
@@ -145,7 +145,7 @@ jaic tools/build_libs.jai -interp -- force     # rebuild; add jobs=10 for make -
 jaic tools/generate.jai -interp                # regenerate c/module.jai from vendor/include; also needs llvm-nm
 ```
 
-The committed Linux archives are built with `-- zig` and `-- zig-arm64`, which use `zig cc` for a glibc 2.28 floor. That's a convenience only: everything also builds with plain `cc`, which is what the workflow does.
+The published Linux archives are built with `-- zig` and `-- zig-arm64`, which use `zig cc` for a glibc 2.28 floor. That's a convenience only: everything also builds with plain `cc`, which is what the workflow does.
 
 `.github/workflows/ffmpeg.yml` installs those tools and tests on all five platforms. `c/c_extra.jai` holds the few hand-written declarations: the function-like macros, `ptrdiff_t`, and the `va_list` functions that the generator omits. C `long` appears once in the public headers, in `AVIOContext`, and changes its layout on Windows: `generate.jai` patches that and adds checks.
 

@@ -138,7 +138,7 @@ Linked with every other binding in this repository in one program, on linux-x64:
 | macOS | Xcode Command Line Tools |
 | Windows | A Visual Studio prompt (`cl`, `lib`) |
 
-The committed archives were built and tested on each platform by the `publish-prebuilts` workflow: from 160 KB (macos-arm64) to 360 KB (linux-x64), and 630 KB for Windows. Linux's were built on Ubuntu 22.04 and name no `__isoc23_*` symbols. To build locally for a lower glibc floor, put a `cc` running `zig cc -target x86_64-linux-gnu.2.28` first on PATH; `tools/build_libs.jai` also has a cross-build mode, described at its top.
+The published archives were built and tested on each platform by the `publish-prebuilts` workflow: from 160 KB (macos-arm64) to 360 KB (linux-x64), and 630 KB for Windows. Linux's were built on Ubuntu 22.04 and name no `__isoc23_*` symbols. To build locally for a lower glibc floor, put a `cc` running `zig cc -target x86_64-linux-gnu.2.28` first on PATH; `tools/build_libs.jai` also has a cross-build mode, described at its top.
 
 ```sh
 jaic tools/build_libs.jai -interp -- force     # the archive

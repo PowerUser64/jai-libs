@@ -23,7 +23,6 @@ C :: #import "clap/c";
 #load "library.jai";
 #load "clap_gui.jai";
 #load "vst3.jai";
-#load "vst2.jai";
 #load "lv2.jai";
 #load "editor_scale.jai";
 #if OS == .MACOS #load "au.jai";

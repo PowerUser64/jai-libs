@@ -53,14 +53,15 @@ FAUST_SIZE :: %2;           // bytes of DSP state, allocated by the caller
 FAUST_INPUTS :: %3;
 FAUST_OUTPUTS :: %4;
 
-Faust_Control :: struct { label: string; unit: string; offset: int; init: float; min: float; max: float; step: float; }
+Faust_Control :: struct { label: string; unit: string; offset: int; init: float; min: float; max: float; step: float; scale: string; }
 
 FAUST_CONTROLS :: Faust_Control.[
 JAI, FAUST_VERSION, size, dsp.num_inputs, dsp.num_outputs, dsp_file);
     i := 0;
     for dsp.params {
         if !is_input_control(it) continue;
-        print_to_builder(*b, "    .{\"%\", \"%\", %, %, %, %, %},\n", it.label, meta_value(it.metadata, "unit"), offsets[i], it.init, it.min, it.max, it.step);
+        // scale is Faust's [scale:...] metadata, "" when there's none: "log" or "exp" for a plugin's Param_Scale.
+        print_to_builder(*b, "    .{\"%\", \"%\", %, %, %, %, %, \"%\"},\n", it.label, meta_value(it.metadata, "unit"), offsets[i], it.init, it.min, it.max, it.step, meta_value(it.metadata, "scale"));
         i += 1;
     }
     print_to_builder(*b, #string JAI

@@ -9,29 +9,13 @@ on:
     paths: ["libs/dsp/**", ".github/workflows/audio-plugin-dsp.yml"]
   pull_request:
     paths: ["libs/dsp/**", ".github/workflows/audio-plugin-dsp.yml"]
-  workflow_dispatch:
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   plan:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.choose.outputs.matrix }}
-    steps:
-      - id: choose
-        env:
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
-          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
-          fi
+    uses: ./.github/workflows/_platforms.yml
 
   test:
     needs: plan
@@ -48,6 +32,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      - name: Get the examples' compiled DSP and the archives audio-plugin imports
+        working-directory: .
+        run: jaic build.jai -interp -- libs audio-plugin
       - name: A Jai shared library exports a procedure and a data symbol
         run: |
           jaic tests/shared_library/build.jai
@@ -132,17 +119,9 @@ jobs:
           ./.build/clap-validator/clap-validator validate tests/null/Null.clap -t process-audio-denormals
           ./.build/clap-validator/clap-validator validate tests/null/Null.clap -t process-audio-denormals
           ./.build/clap-validator/clap-validator validate tests/null/Null.clap -t process-audio-denormals
-      # VST 2: a host written in C drives the built plugins, then pluginval checks them. Tracktion's pluginval
-      # releases host VST 2; there's none for linux-arm64, and building one would need Steinberg's VST 2 SDK.
-      - name: Drive the VST 2 builds from a C host
-        run: jaic tests/vst2_c_host/run.jai -interp
       - name: Get pluginval
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
         run: jaic tools/fetch_pluginval.jai -interp
-      - name: Validate the VST 2 builds, and the Audio Units on macOS, with pluginval
-        env: {PLUGINVAL_SKIP_GUI: "${{ matrix.plat == 'macos-x64' && '1' || '' }}"}   # see tools/run_pluginval.jai
-        if: matrix.plat != 'linux-arm64'
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp
       # The components are installed where the system looks, and the registrar restarted so it finds them at once.
       - name: Validate the Audio Units with auval
         if: runner.os == 'macOS'
@@ -164,8 +143,8 @@ jobs:
           killall -9 AudioComponentRegistrar || true
           auval -v aufx r3ud Jail | tee auval-delay.txt
           grep -q "AU VALIDATION SUCCEEDED" auval-delay.txt
-      # VST3: pluginval as above, and on linux-arm64, where there's no release, built from the same tag with CMake; it
-      # can host VST3 without any SDK of Steinberg's. Steinberg's validator is built from vst3sdk on each platform.
+      # pluginval: on linux-arm64, where there's no release, built from the same tag with CMake; it can host VST3
+      # without any SDK of Steinberg's. Steinberg's validator is built from vst3sdk on each platform.
       - name: Restore pluginval built from source
         if: ${{ !cancelled() && matrix.plat == 'linux-arm64' }}
         id: pluginval-cache
@@ -185,10 +164,10 @@ jobs:
           mkdir -p .build/pluginval
           cp .build/pluginval-src/build/pluginval_artefacts/Release/pluginval .build/pluginval/pluginval
           printf '%s' .build/pluginval/pluginval > .build/pluginval/path.txt
-      - name: Validate the VST3 builds with pluginval
+      - name: Validate the VST3 builds, and the Audio Units on macOS, with pluginval
         env: {PLUGINVAL_SKIP_GUI: "${{ matrix.plat == 'macos-x64' && '1' || '' }}"}   # see tools/run_pluginval.jai
         if: ${{ !cancelled() }}
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp -- vst3
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp
       - name: Restore Steinberg's validator
         if: ${{ !cancelled() }}
         id: vst3-validator-cache

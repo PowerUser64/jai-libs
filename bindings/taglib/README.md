@@ -147,7 +147,7 @@ By hand, on linux-x64, the test files were also given to other tools: `flac -t` 
 | macOS | Xcode Command Line Tools | `ld -r -exported_symbols_list` hides everything but the C API; the system libc++ is linked by programs |
 | Windows | A Visual Studio prompt (`cl`, `lib`) | `/MD`, `/EHs` (not `/EHsc`, which would let MSVC drop the shim's `try` around TagLib), `/std:c++17`; plain objects in a `.lib`. TagLib's names are all in its own C++ namespace |
 
-The committed archives are built by the `publish-prebuilts` workflow: Linux on Ubuntu 22.04 and its arm64 counterpart, which sets the glibc floor at 2.35 and keeps any `__isoc23_*` symbols out. They're 6.3 MB on Linux, 1.6 to 1.9 MB on macOS and 12 MB on Windows, where every object keeps its own copies of the STL templates it uses. To cross-build for linux-arm64 locally, see the top of `tools/build_libs.jai`.
+The published archives are built by the `publish-prebuilts` workflow: Linux on Ubuntu 22.04 and its arm64 counterpart, which sets the glibc floor at 2.35 and keeps any `__isoc23_*` symbols out. They're 6.3 MB on Linux, 1.6 to 1.9 MB on macOS and 12 MB on Windows, where every object keeps its own copies of the STL templates it uses. To cross-build for linux-arm64 locally, see the top of `tools/build_libs.jai`.
 
 On Linux the script ends by linking and running a small C program against the archive. That catches a problem `nm` can't see: with `ld -r --gc-sections`, binutils 2.38 left `R_X86_64_NONE` relocations in `.eh_frame`, so programs linking the archive got no `.eh_frame_hdr` table, and C++ exceptions in other libraries of the same program stopped being caught. The linker says so only as a warning, which `jaic` doesn't show.
 

@@ -136,7 +136,7 @@ The bundled grammars are there as `C.tree_sitter_json()` and so on, and `C.ts_cu
 
 ### Using it at compile time
 
-With `lib/linux-x64/libtree-sitter.so` in place, which is committed, compile-time code can parse and query: a metaprogram can `#run` over C headers or JSON while the program compiles, and the final program still links the static archive, with no shared library at run time. The `.so` holds the runtime and the JSON and C grammars, 850 KB; Python and Bash would make it over 2.5 MB, so in `#run` they fail with "not available here". Without the file, `#run` gives a clear error and can't silently load a system `libtree-sitter`, which may be another version. `tools/make_shared.jai` makes it for the host. Only linux-x64 has one. Nothing here calls back from C, so the known problem with callbacks into `#run` doesn't arise.
+With `lib/linux-x64/libtree-sitter.so` in place, which comes with the published archive, compile-time code can parse and query: a metaprogram can `#run` over C headers or JSON while the program compiles, and the final program still links the static archive, with no shared library at run time. The `.so` holds the runtime and the JSON and C grammars, 850 KB; Python and Bash would make it over 2.5 MB, so in `#run` they fail with "not available here". Without the file, `#run` gives a clear error and can't silently load a system `libtree-sitter`, which may be another version. `tools/make_shared.jai` makes it for the host. Only linux-x64 has one. Nothing here calls back from C, so the known problem with callbacks into `#run` doesn't arise.
 
 ## Platforms
 
@@ -146,7 +146,7 @@ With `lib/linux-x64/libtree-sitter.so` in place, which is committed, compile-tim
 | linux-arm64 | Ran: all tests and examples in CI on Ubuntu 22.04, and locally under qemu, where the compile-time test skips itself, as there's no `.so` for arm64 |
 | macos-arm64, macos-x64, windows-x64 | Ran in CI: all tests and examples, with archives built there. The compile-time test skips itself |
 
-The committed archives were built and tested on each platform by the `publish-prebuilts` workflow: 2.7 to 2.9 MB, and 3.3 MB for Windows. The Linux ones were built on Ubuntu 22.04 and name no `__isoc23_*` symbols; the `.so` was linked with Zig for a glibc 2.28 floor.
+The published archives were built and tested on each platform by the `publish-prebuilts` workflow: 2.7 to 2.9 MB, and 3.3 MB for Windows. The Linux ones were built on Ubuntu 22.04 and name no `__isoc23_*` symbols; the `.so` was linked with Zig for a glibc 2.28 floor.
 
 ## How it was checked
 
@@ -184,6 +184,7 @@ The generator keeps upstream's names, adds the bundled grammars' functions and `
 | Part | License |
 |---|---|
 | tree-sitter runtime | MIT, (c) 2018 Max Brunsfeld |
+| ICU's UTF macros in the runtime (`lib/src/unicode/`) | ICU license, (c) Unicode, Inc. |
 | tree-sitter-json | MIT, (c) 2014 Max Brunsfeld |
 | tree-sitter-c | MIT, (c) 2014 Max Brunsfeld |
 | tree-sitter-python | MIT, (c) 2016 Max Brunsfeld |

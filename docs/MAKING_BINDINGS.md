@@ -79,7 +79,8 @@ Run it with `jaic tools/build_libs.jai -interp`, then:
 - **C++ libraries:** Jacket never adds a C++ runtime to the link, and two archives that each embed one can clash. Prefer containing it, as `bindings/sherpa-onnx/tools/build_libs.jai` does: `ld -r` everything into one object with the runtime, then `objcopy --keep-global-symbols` so only the C API stays visible. On macOS, link the system libc++.
 - **Dependencies:** merge them all into the one archive (`ar -M` on Linux, `libtool -static` on macOS, `lib.exe` on Windows).
 - **Rebuild speed:** the `publish-prebuilts` workflow keeps a ccache per library and platform (Linux and macOS). `compile_c` uses it when `JAI_LIBS_CCACHE=1`, and CMake builds through `CMAKE_C_COMPILER_LAUNCHER`/`CMAKE_CXX_COMPILER_LAUNCHER`, so a script driving CMake should pass the environment through. Locally, the same variables work with your own ccache.
-- **Size:** commit archives up to about 20 MB. For larger ones, gitignore `lib/` in the binding's own `.gitignore` and add `tools/fetch.jai`, which calls `fetch_prebuilt` and checks downloads against `tools/prebuilts.sha256`.
+- **Never commit compiled files.** Archives, `.so` files and objects go on a release of this repository, whatever their size, and the `no-binaries` workflow fails if one is added to git. Add `tools/fetch.jai`, which calls `fetch_prebuilt` and checks downloads against `tools/prebuilts.sha256`; copy [blake3's](../bindings/blake3/tools/fetch.jai). `build.jai` runs it when the archive is missing or a newer release is listed.
+- **Licenses:** put every upstream license text the compiled code needs under `vendor/licenses/`, including those of whatever it bundles, and list each in `license_files` in `jai-libs.toml`. Packages hold that folder, and `tools/package.jai` refuses to make one if a listed file is missing, or a library with an archive lists none.
 
 Always test the script from a fresh clone. Leftover files hide bugs: a `get_absolute_path` call that returns an empty string for a folder that doesn't exist yet got past every local run this way.
 
@@ -212,12 +213,17 @@ Quick start first, with a program someone can paste. Then what you need, the API
    run = ["hello"]            # examples run with no arguments or downloads
    compile = ["transcode"]    # examples that only compile here
    windows_needs = []         # optional: libraries whose archives its programs also link on Windows
+   needs = []                 # optional: other libraries its module imports. `libs` provides them and the package index lists them; its package doesn't hold them
+   example_needs = []         # optional: libraries only its examples import
+   shared = []                # optional: platforms whose release also holds a .so for `#run`, such as ["linux-x64"]
    ```
 
 2. Add `.github/workflows/mylib.yml`, modelled on [blake3.yml](../.github/workflows/blake3.yml). Its paths are its own folder, `tools/**` and the shared workflow files, not `build.jai`: the integration workflow runs `build.jai` over every library on all five platforms whenever `build.jai` or any `jai-libs.toml` changes.
 3. Use it in [tests/integration/all_bindings.jai](../tests/integration/all_bindings.jai) and [tests/demo/demo.jai](../tests/demo/demo.jai), which catch symbol clashes.
 4. Add it to the table in [README.md](../README.md), with its license.
-5. Publish archives by running the `publish-prebuilts` workflow.
+5. Publish: set `version` in `jai-libs.toml` and `VERSION` in `tools/fetch.jai`, push, then `gh workflow run publish-prebuilts.yml -f lib=mylib -f version=<version> --ref <your branch>`. For a library with an archive it builds on all five platforms from an empty `lib/`, and tests what it built. Then it makes the release's files (`mylib-<platform>.tar.gz`, `mylib-windows-x64.zip`, `mylib-<version>.json`, `SHA256SUMS`, and `mylib-<version>-source.tar.gz` when the manifest has `source`), uploads them to a draft `mylib-<version>`, checks the draft and publishes it, commits `tools/prebuilts.sha256`, and updates the package index. A library with nothing compiled gets `mylib-any.tar.gz` and `.zip`. Add `-f test=true` and a version like `1.2.3-test1` for a trial, which is a prerelease, stays out of the index and commits nothing. A version can be published only once, since releases can be immutable, so use `<version>-1` for a rebuild. Also add the library to `tests/packages/all_libraries.jai` and `tests/packages/programs.jai`. A copyleft library lists upstream's archives in `source = ["<url>#<sha256>"]`.
+
+   audio-plugin's examples' DSP isn't built by that workflow: `tools/faust_aot.jai` makes it on one machine. To publish it, put the files in a folder as they sit under `examples/` and run `tools/package.jai` once per platform with that folder, then upload the results the same way.
 
 ## 9. Check it
 
@@ -243,6 +249,23 @@ To run arm64 for real on x64 Linux, cross-build the archive with `zig cc -target
 
 A compile-check proves little about linking or ABI. A platform only counts as working once CI has run it there.
 
+### CI platforms
+
+[_platforms.yml](../.github/workflows/_platforms.yml) is the one place that chooses platforms: a branch push runs Linux, `[all platforms]` in the commit message and `workflow_dispatch` run all five.
+
+**Temporary, while a queue of branches merges:** a push to `trunk` skips macOS, so green there means Linux and Windows only, and each run carries a "macOS deliberately skipped" notice. `integration` and `consumer` still run macOS. `publish-prebuilts` and `packages` aren't affected.
+
+- **Turning it off:** `gh variable set TRUNK_MACOS_FULL -R PowerUser64/jai-libs --body true`. No commit is needed, and with no variable the skip applies.
+- **The full run on trunk.** Don't merge while it runs, because a push cancels the matching dispatched run:
+  ```sh
+  grep -l '^  workflow_dispatch' .github/workflows/*.yml | xargs -n1 basename \
+    | grep -vxE 'publish-prebuilts.yml|mirror-jacket.yml|packages.yml|platforms-check.yml' \
+    | xargs -n1 gh workflow run -R PowerUser64/jai-libs --ref trunk
+  ```
+- **Dispatching without Macs:** `gh workflow run mylib.yml --ref ci/me -f platforms=no-macos` (or `linux`). `integration` and `consumer` don't take this input.
+
+A new workflow follows this by default through `_binding.yml`. One with its own matrix uses `plan: {uses: ./.github/workflows/_platforms.yml}` and `include: ${{ fromJSON(needs.plan.outputs.matrix) }}`, and never names a macOS runner: `platforms-check.yml` fails if it does. Declare the input with `workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}`.
+
 ## Conventions
 
 The test for every decision: would someone who didn't know this wraps C guess it? Compare against `stdlib/Extensions`, not against `xxHash` or `stb_image`.
@@ -252,7 +275,7 @@ The test for every decision: would someone who didn't know this wraps C guess it
 - Procedures are `snake_case`, types are `Capitalized_Snake`, constants and enum members are `UPPER_SNAKE`. Enum members drop the C prefix: `.RGB24`, never `.AV_PIX_FMT_RGB24`.
 - Overload on the first parameter rather than adding a type to the name: `close(*media)`, not `close_media(*media)`. Overloads across modules resolve by type, so `init`, `reset` and `close` are safe.
 - **Anything taking no arguments gets the library's name:** `sqlite_version()`, never `version()`. These can't resolve by type.
-- **A type with a generic name gets the library's name:** `Sqlite_Error`, `Ffmpeg_Resampler`. When two modules export the same type name, the first import silently wins, so a generic `Resampler` or `Reader` can change meaning with import order. A program can't declare that name either (`declaration-hides-import`). Distinctive names such as `Voice` and `Hasher` may stay bare.
+- **A type with a generic name gets the library's name:** `Sqlite_Error`, `Ffmpeg_Resampler`. When two modules export the same type name, the first import silently wins, so a generic `Resampler` or `Reader` can change meaning with import order. A program declaring that name silently hides the module's on 0.45.0, and the source checkout refuses it (`declaration-hides-import`). So a test guards a name with `#assert !#exists(Name);` under a plain import, not by declaring it. Distinctive names such as `Voice` and `Hasher` may stay bare.
 - Don't use `get_` unless there's a matching `set_`.
 - A name means the same thing as in the stdlib: `finalize` isn't cleanup.
 
@@ -452,12 +475,12 @@ shared_build_loads :: (name: string) -> bool {
 - Provide `tools/make_shared.jai`, which calls `make_shared_library` from `tools/build_common.jai`. It links with `zig cc -target x86_64-linux-gnu.2.28` and refuses a result needing a newer glibc: a `.so` built with this machine's `cc` needed glibc 2.44, wouldn't load on Ubuntu 22.04 or 24.04, and broke CI. For archives with non-PIC assembly, pass `-Wl,-Bsymbolic` and `-Wl,-z,notext`.
 - A system library with no DLL, such as Windows' `uuid`, must be `#system_library,link_always,no_dll`. Without `,no_dll`, any foreign call in `#run`, even `file_exists`, tries to load it and fails.
 - Add a test that runs `#run` when the `.so` exists.
-- A `.so` under about 2 MB may be committed, for the platforms where it's been run.
+- Declare `shared = ["linux-x64"]` in `jai-libs.toml`, for the platforms where it's been run: `publish-prebuilts` then builds the `.so` and puts it in that platform's asset. Don't commit one.
 - Say in the README what works in `#run`, and that callbacks from C into `#run` code don't yet.
 
 ### Missing archives
 
-A fetched archive's module checks for it at compile time and says what to run:
+Archives are always fetched, so a module checks for its archive at compile time and says what to run:
 
 ```jai
 #scope_file
@@ -468,7 +491,7 @@ A fetched archive's module checks for it at compile time and says what to run:
     PLATFORM := "linux-x64";   // from your OS and CPU, as in link.jai
     path := tprint("%lib/%/libthing.a", #filepath, PLATFORM);
     if file_exists(path) return;
-    compiler_report(tprint("thing: the archive for % isn't here. Get it with:\n    jaic %../tools/fetch.jai -interp", PLATFORM, #filepath));
+    compiler_report(tprint("thing: the archive for % isn't here. In a clone of jai-libs, get it with:\n    jaic build.jai -interp -- libs thing", PLATFORM));
 }
 ```
 
@@ -523,7 +546,7 @@ A port is a library rewritten in Jai rather than bound, kept in `ports/<name>/`.
 | `cast(T) a << n` shifts before casting | `(cast(T) a) << n` |
 | `cast([] u8) floats` keeps the element count | Set `.data` and `.count` yourself |
 | A bare float literal in `..Any` arrives as `float32` | Pass a typed `float64` |
-| `x := FLOAT64_INFINITY` (or `FLOAT64_NAN`) is a `float32` in 0.45.0 | `x: float64 = FLOAT64_INFINITY;` |
+| `x := FLOAT64_INFINITY` (or `FLOAT64_NAN`), and `x := 0.12345678` or `K :: 0.12345678` with 8 or 9 significant digits, are `float32` in 0.45.0 and `float64` on the source checkout (the literals warn `convert-literal-float32`) | `x: float64 = 0.12345678;` |
 | `.[0.5, 1.5]` with nothing typing it is `float64` elements in 0.45.0, `float32` on the source checkout | `float64.[0.5, 1.5]` or `float32.[0.5, 1.5]` |
 | `operator !` must return `bool` in 0.45.0 | A named procedure |
 | `-interp` and `#run` can't call static libraries | Use native builds for tests |

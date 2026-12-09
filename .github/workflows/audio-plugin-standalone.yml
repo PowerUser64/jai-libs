@@ -9,29 +9,13 @@ on:
     paths: ["libs/audio-plugin/**", "bindings/miniaudio/**", "bindings/clap/**", ".github/workflows/audio-plugin-standalone.yml", ".github/actions/**"]
   pull_request:
     paths: ["libs/audio-plugin/**", "bindings/miniaudio/**", "bindings/clap/**", ".github/workflows/audio-plugin-standalone.yml", ".github/actions/**"]
-  workflow_dispatch:
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   plan:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.choose.outputs.matrix }}
-    steps:
-      - id: choose
-        env:
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
-          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
-          fi
+    uses: ./.github/workflows/_platforms.yml
 
   test:
     needs: plan
@@ -53,6 +37,9 @@ jobs:
           path: bindings/miniaudio/lib/${{ matrix.plat }}
           key: miniaudio-${{ matrix.os }}-${{ hashFiles('bindings/miniaudio/tools/**', format('bindings/miniaudio/lib/{0}/**', matrix.plat), 'tools/**') }}
       - uses: ./.github/actions/setup
+      - name: Get the examples' compiled DSP and the archives audio-plugin imports
+        working-directory: .
+        run: jaic build.jai -interp -- libs audio-plugin
       - name: Provide bindings/miniaudio's archive
         run: jaic build.jai -interp -- libs miniaudio
       - name: Build the standalone gain, as a user would

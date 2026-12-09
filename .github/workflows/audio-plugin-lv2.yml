@@ -10,32 +10,16 @@ name: audio-plugin-lv2
 on:
   push:
     branches: [trunk, "ci/lv2"]
-    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**"]
-  workflow_dispatch:
+    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**"]
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   plan:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.choose.outputs.matrix }}
-    steps:
-      - id: choose
-        env:
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
-          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
-          fi
+    uses: ./.github/workflows/_platforms.yml
 
   test:
     needs: plan
@@ -54,6 +38,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      - name: Get the examples' compiled DSP and the archives audio-plugin imports
+        working-directory: .
+        run: jaic build.jai -interp -- libs audio-plugin
       - name: Build the plugins, with their .lv2 bundles
         run: |
           jaic examples/gain/build.jai -import_dir ..
@@ -134,7 +121,7 @@ jobs:
 
   lv2lint:
     # lv2lint isn't packaged for Ubuntu 22.04 (or 24.04), so it's built from its 0.16.2 tag (Artistic-2.0, run as a separate
-    # program, never linked). Whitelisted with -s: the entry points of the library's other formats (CLAP, VST3, VST 2),
+    # program, never linked). Whitelisted with -s: the entry points of the library's other formats (CLAP, VST3),
     # which the one library exports by design, and the Faust lowpass's generated DSP procedures. What's left are warnings,
     # listed in the README.
     runs-on: ubuntu-22.04
@@ -145,6 +132,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      - name: Get the examples' compiled DSP and the archives audio-plugin imports
+        working-directory: .
+        run: jaic build.jai -interp -- libs audio-plugin
       - name: Build the plugins
         run: |
           jaic examples/gain/build.jai -import_dir ..
@@ -168,6 +158,6 @@ jobs:
           for p in gain synth faust-lowpass probe delay; do
             echo "== $p"
             xvfb-run -a .build/lv2lint-src/build/lv2lint -S warn \
-              -s ModuleEntry -s ModuleExit -s GetPluginFactory -s VSTPluginMain -s main -s 'audio_plugin_clap_*' -s clap_entry \
+              -s ModuleEntry -s ModuleExit -s GetPluginFactory -s 'audio_plugin_clap_*' -s clap_entry \
               -s '*lowpass' "urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.$p"
           done

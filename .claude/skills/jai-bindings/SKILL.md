@@ -16,7 +16,7 @@ The full walkthrough is in `docs/MAKING_BINDINGS.md`, with `docs/JAI_BINDINGS_GU
 
 ## Decisions already made
 
-- Prebuilt static archives, because Jacket can't compile C.
+- Prebuilt static archives, because Jacket can't compile C. They live on GitHub releases, never in git: `tools/fetch.jai` and `tools/prebuilts.sha256` (see docs/MAKING_BINDINGS.md), and the `no-binaries` workflow enforces it.
 - One merged archive per platform, because `#library` can't order dependent archives: unreferenced ones are dropped, and `link_always` ones link first.
 - Generated code private in `c/module.jai` (`C :: #import,file "c/module.jai"` under `#scope_module`), `c/link.jai` holding the `#library` lines, `module.jai` hand-written, following the Conventions section of the walkthrough.
 - `chromaprint` is the best model of the conventions, since it was written to them from the start.
@@ -47,7 +47,7 @@ The full walkthrough is in `docs/MAKING_BINDINGS.md`, with `docs/JAI_BINDINGS_GU
 | Windows link errors in Git Bash | Git's `/usr/bin/link.exe` shadows MSVC's | Use PowerShell or a developer prompt |
 | `foreign procedure ... is not available here` | `-interp` or `#run` calling a static library | Build natively |
 | `required native library uuid could not be loaded` (Windows, in `#run`) | A `link_always` system library with no DLL | Add `,no_dll` to it |
-| A committed `.so` gives "not available here" in CI only | It needs a newer glibc than the runner's | `tools/make_shared.jai`, which uses `zig cc` with a 2.28 floor |
+| A published `.so` gives "not available here" in CI only | It needs a newer glibc than the runner's | `tools/make_shared.jai`, which uses `zig cc` with a 2.28 floor |
 | C++ exceptions stop being caught in a combined program, or `.eh_frame` warnings, on Ubuntu 22.04 | `ld -r --gc-sections` with binutils 2.38 broke the archive's unwind tables | Drop `--gc-sections` from `ld -r`; link a test program and check for the warning, which jaic doesn't show |
 | `__isoc23_*` at the consumer | Archive built against a new glibc | Build on an old runner, or `zig cc -target ...gnu.2.28` |
 

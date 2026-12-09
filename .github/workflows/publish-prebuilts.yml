@@ -1,26 +1,54 @@
-# Run by hand. Builds one binding's archive on every platform and runs its tests and examples against that archive, then
-# either commits it (small libraries) or uploads it to a release and commits the checksums (large ones). Nothing is
-# published unless every platform passes.
+# Run by hand. Publishes one library as release <lib>-<version>: one file per platform, .tar.gz or .zip on Windows, each both
+# what people download and what build.jai fetches, holding the module and its compiled files. A library with nothing compiled
+# gets one <lib>-any of each format. Copyleft libraries also get upstream's source. Then it commits the checksums and updates
+# the package index. For a library with an archive, it builds on every platform and runs the tests and examples against that
+# first, and nothing is published unless every platform passes. Compiled files never go in git.
+#
+# Releases in this repository are immutable once published: assets can't change, and the tag can't move or be reused. So
+# the release is a draft until its assets are in place and checked, and a version can be published only once; a rebuild
+# gets a new version such as 1.2.3-1. Its tag points at a new commit with no parents and no source, so that it pins no
+# history, and nothing depends on any commit's hash.
 #
 # Linux builds on the oldest runners there are, which sets the glibc floor. Windows steps use pwsh: see _binding.yml.
 name: publish-prebuilts
 on:
   workflow_dispatch:
     inputs:
-      lib: {description: Binding name, the folder under bindings/, type: string, required: true}
+      lib: {description: "Library name: its folder under bindings/, libs/ or ports/", type: string, required: true}
       version: {description: "Library version; the release tag is <lib>-<version>", type: string, required: true}
       mode:
-        description: commit stores archives in the repo, release uploads them
+        description: Only release remains. Archives are no longer committed; this stays so older commands keep working
         type: choice
-        options: [commit, release]
-        default: commit
+        options: [release]
+        default: release
+      test:
+        description: "A trial: marks the release a prerelease and commits nothing. Name the version so it's clearly one, such as 1.2.3-test1"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
   actions: write  # to start the consumer check once archives are out
 
 jobs:
+  # Whether this library has an archive to build. audio-plugin's examples' DSP is made by hand: see docs/MAKING_BINDINGS.md.
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      has_archive: ${{ steps.plan.outputs.has_archive }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          LIB: ${{ inputs.lib }}
+        run: |
+          manifest=$(ls bindings/"$LIB"/jai-libs.toml libs/"$LIB"/jai-libs.toml ports/"$LIB"/jai-libs.toml 2>/dev/null | head -1)
+          [ -n "$manifest" ] || { echo "::error::No library named $LIB."; exit 1; }
+          if grep -qE '^archive *=' "$manifest"; then echo "has_archive=true" >> "$GITHUB_OUTPUT"; else echo "has_archive=false" >> "$GITHUB_OUTPUT"; fi
+
   build:
+    needs: plan
+    if: needs.plan.outputs.has_archive == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -53,6 +81,18 @@ jobs:
           path: .ccache
           key: ccache-${{ inputs.lib }}-${{ matrix.os }}-${{ github.run_id }}
           restore-keys: ccache-${{ inputs.lib }}-${{ matrix.os }}-
+      # Everything published must be built in this run, so nothing that was already in lib/ can get into a release.
+      - name: Start from an empty lib folder
+        shell: bash
+        run: |
+          if [ -n "$(git ls-files "bindings/${{ inputs.lib }}/lib")" ]; then
+            echo "::error::bindings/${{ inputs.lib }}/lib has committed files. Remove them from git: this workflow publishes only what it builds."
+            git ls-files "bindings/${{ inputs.lib }}/lib"
+            exit 1
+          fi
+          rm -rf "bindings/${{ inputs.lib }}/lib"
+          touch "$RUNNER_TEMP/build-started"
+          sleep 2
       - name: Build the archive
         working-directory: bindings/${{ inputs.lib }}
         env:
@@ -71,6 +111,31 @@ jobs:
         with:
           path: .ccache
           key: ccache-${{ inputs.lib }}-${{ matrix.os }}-${{ github.run_id }}
+      # A .so for `#run`, for libraries declaring shared = ["<platform>"] in jai-libs.toml. zig gives it a low glibc floor.
+      - name: See whether this platform publishes a shared build
+        id: shared
+        shell: bash
+        run: |
+          if grep -E '^shared *=' "bindings/${{ inputs.lib }}/jai-libs.toml" | grep -qF '"${{ matrix.plat }}"'; then
+            echo "wanted=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.shared.outputs.wanted == 'true'
+        uses: mlugg/setup-zig@v2
+        with: {version: 0.14.1}
+      - name: Build the shared library
+        if: steps.shared.outputs.wanted == 'true'
+        working-directory: bindings/${{ inputs.lib }}
+        run: jaic tools/make_shared.jai -interp
+      - name: Check that everything in lib is from this run
+        shell: bash
+        run: |
+          old="$(find "bindings/${{ inputs.lib }}/lib/${{ matrix.plat }}" -type f ! -newer "$RUNNER_TEMP/build-started")"
+          if [ -n "$old" ]; then
+            echo "::error::These files weren't built in this run:"
+            echo "$old"
+            exit 1
+          fi
+          ls -l "bindings/${{ inputs.lib }}/lib/${{ matrix.plat }}"
       - name: Show which glibc symbols the archive needs
         if: runner.os == 'Linux'
         run: |
@@ -89,52 +154,107 @@ jobs:
           compression-level: 1
 
   publish:
-    needs: build
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
       LIB: ${{ inputs.lib }}
       VERSION: ${{ inputs.version }}
-      MODE: ${{ inputs.mode }}
+      TEST: ${{ inputs.test }}
+      HAS_ARCHIVE: ${{ needs.plan.outputs.has_archive }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.has_archive == 'true'
         with: {path: artifacts}
       - name: Publish
+        shell: bash
         run: |
+          [ "$HAS_ARCHIVE" = true ] || [ "$HAS_ARCHIVE" = false ] || { echo "::error::The plan didn't say whether $LIB has an archive."; exit 1; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           PLATFORMS="linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"
-          if [ "$MODE" = commit ]; then
+          tag="$LIB-$VERSION"
+          folder=$(dirname "$(ls bindings/"$LIB"/jai-libs.toml libs/"$LIB"/jai-libs.toml ports/"$LIB"/jai-libs.toml 2>/dev/null | head -1)")
+          # A name can be published once, so stop before anything is uploaded if this one can't work.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::$tag already exists. Published releases can't change: use a new version, such as $VERSION-1."
+            exit 1
+          fi
+          if [ "$TEST" != true ]; then
+            grep -qE "^version *= *\"$VERSION\"" "$folder/jai-libs.toml" || { echo "::error::$folder/jai-libs.toml must say version = \"$VERSION\" first."; exit 1; }
+            if [ -f "$folder/tools/fetch.jai" ]; then
+              grep -qF "VERSION :: \"$VERSION\"" "$folder/tools/fetch.jai" || { echo "::error::$folder/tools/fetch.jai must say VERSION :: \"$VERSION\" first."; exit 1; }
+            fi
+          fi
+          mkdir -p .build
+          jaic tools/package.jai -exe .build/package
+          if [ "$HAS_ARCHIVE" = true ]; then
             for plat in $PLATFORMS; do
-              du -h "artifacts/$LIB-$plat"/*
-              rm -rf "bindings/$LIB/lib/$plat"
-              mkdir -p "bindings/$LIB/lib/$plat"
-              cp -R "artifacts/$LIB-$plat/." "bindings/$LIB/lib/$plat/"
-            done
-            git add -f "bindings/$LIB/lib"
-          else
-            tag="$LIB-$VERSION"
-            mkdir assets
-            for plat in $PLATFORMS; do
-              (cd "artifacts/$LIB-$plat" && tar czf "$GITHUB_WORKSPACE/assets/$LIB-$plat.tar.gz" .)
+              .build/package assets "$LIB" "$plat" "artifacts/$LIB-$plat"
               rm -rf "artifacts/$LIB-$plat"
             done
-            ls -l assets
-            # GitHub refuses release assets of 2 GiB or more. Fail here, before anything is half uploaded.
-            for f in assets/*; do
-              [ "$(stat -c %s "$f")" -lt 2147483648 ] || { echo "$f is too big for a release asset"; exit 1; }
-            done
-            gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag prebuilt archives" --notes "Prebuilt static archives for the $LIB binding."
-            gh release upload "$tag" assets/* --clobber
-            (cd assets && sha256sum *.tar.gz) > "bindings/$LIB/tools/prebuilts.sha256"
-            git add "bindings/$LIB/tools/prebuilts.sha256"
+          else
+            .build/package assets "$LIB" any
           fi
-          git diff --cached --quiet || git commit -m "Publish $LIB $VERSION prebuilts"
+          if grep -qE '^source *=' "$folder/jai-libs.toml"; then .build/package assets "$LIB" source; fi
+          # The name in the metadata comes from the manifest, so a trial's differs: it isn't in the index anyway.
+          .build/package assets "$LIB" meta
+          if [ "$TEST" = true ]; then
+            manifest_version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$folder/jai-libs.toml")
+            [ "$manifest_version" = "$VERSION" ] || mv "assets/$LIB-$manifest_version.json" "assets/$LIB-$VERSION-trial.json"
+            [ ! -f "assets/$LIB-$manifest_version-source.tar.gz" ] || [ "$manifest_version" = "$VERSION" ] || mv "assets/$LIB-$manifest_version-source.tar.gz" "assets/$LIB-$VERSION-source.tar.gz"
+          fi
+          ls -l assets
+          # Nothing else tests a library with nothing compiled at publishing: both formats, in empty folders, must hold the same
+          # files, and a small program must build and run against them with nothing else here.
+          if [ "$HAS_ARCHIVE" = false ] && [ -z "$(sed -n 's/^needs *= *\[\(.*\)\]/\1/p' "$folder/jai-libs.toml")" ]; then
+            stem=$(cd assets && ls *-any.tar.gz | sed 's/\.tar\.gz$//')
+            mkdir -p "$RUNNER_TEMP/from_tar" "$RUNNER_TEMP/from_zip" "$RUNNER_TEMP/run"
+            tar xzf "assets/$stem.tar.gz" -C "$RUNNER_TEMP/from_tar"
+            unzip -q "assets/$stem.zip" -d "$RUNNER_TEMP/from_zip"
+            diff -r "$RUNNER_TEMP/from_tar" "$RUNNER_TEMP/from_zip"
+            example=$(sed -n "s/.*case \"$LIB\"; return \"\(.*\)\";/\1/p" tests/packages/programs.jai)
+            if [ -f "tests/packages/$LIB.jai" ]; then program="$GITHUB_WORKSPACE/tests/packages/$LIB.jai"; else program="$RUNNER_TEMP/from_tar/$LIB/examples/$example.jai"; fi
+            [ -f "$program" ] || { echo "::error::No program for $LIB: add it to tests/packages/programs.jai."; exit 1; }
+            (cd "$RUNNER_TEMP/from_tar/$LIB" && jaic "$program" -import_dir "$RUNNER_TEMP/from_tar" -exe "$RUNNER_TEMP/run/check" && "$RUNNER_TEMP/run/check")
+            rm -rf "$RUNNER_TEMP/from_tar" "$RUNNER_TEMP/from_zip"
+          fi
+          (cd assets && sha256sum * > "$GITHUB_WORKSPACE/SHA256SUMS")
+          cp SHA256SUMS assets/
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/trees" -f 'tree[][path]=README.md' -f 'tree[][mode]=100644' -f 'tree[][type]=blob' \
+            -f "tree[][content]=Anchor for release $tag of jai-libs. It holds no source: the release's assets are the point." --jq .sha)
+          anchor=$(gh api "repos/$GITHUB_REPOSITORY/git/commits" -f "message=Anchor for release $tag" -f "tree=$tree" --jq .sha)
+          prerelease=""
+          [ "$TEST" != true ] || prerelease=--prerelease
+          gh release create "$tag" --draft $prerelease --latest=false --target "$anchor" --title "$LIB $VERSION" \
+            --notes "$LIB $VERSION. One file per platform: .tar.gz for Linux and macOS, .zip for Windows, each holding $LIB/ with its compiled files, ready to drop into a modules folder. See PACKAGE.txt inside for the license and what it needs. All libraries are listed in https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json."
+          gh release upload "$tag" assets/*
+          # Check what GitHub holds before making it permanent. A draft that fails here can be deleted, and burns no name.
+          mkdir check
+          gh release download "$tag" -D check
+          (cd check && sha256sum -c ../SHA256SUMS)
+          [ "$(ls check | wc -l)" = "$(ls assets | wc -l)" ] || { echo "the draft holds unexpected assets"; exit 1; }
+          gh release edit "$tag" --draft=false --latest=false
+          [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false ]
+          # Holds whether or not the repository's immutable releases setting is on: nothing was added after publishing,
+          # and the tag pins no history.
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '. as $r | [.assets[] | select(.created_at > $r.published_at or .updated_at > $r.published_at)] | length' | grep -qx 0
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$anchor" --jq '.parents | length')" = 0 ]
+          if [ "$TEST" = true ]; then
+            echo "A trial: leaving tools/prebuilts.sha256 alone."
+            exit 0
+          fi
+          cp SHA256SUMS "$folder/tools/prebuilts.sha256"
+          git add "$folder/tools/prebuilts.sha256"
+          git diff --cached --quiet || git commit -m "Publish $LIB $VERSION"
           for attempt in 1 2 3; do
             git pull --rebase && git push && break
             [ "$attempt" != 3 ] || exit 1
             sleep 15
           done
           # Pushes made with this workflow's token start nothing by themselves.
-          gh workflow run consumer.yml --ref "${{ github.ref_name }}"
+          if [ "$HAS_ARCHIVE" = true ]; then gh workflow run consumer.yml --ref "${{ github.ref_name }}"; fi
+          gh workflow run index.yml --ref "${{ github.ref_name }}" -f check=none -f publish="${{ github.ref_name == 'trunk' }}"

@@ -98,7 +98,7 @@ C.crypto_scalarmult(shared.data, my_secret.data, their_public.data);
 
 ### Using it at compile time
 
-With `lib/linux-x64/libsodium.so` in place, which is committed, compile-time code can hash: `HASH :: #run blake2b("...")` works, and the final program still links the static archive, with no shared library at run time. Without that file, `#run` gives a clear error, and can't silently load a system `libsodium`, which may be another version. `tools/make_shared.jai` makes the file for the host. Only linux-x64 has one.
+With `lib/linux-x64/libsodium.so` in place, which comes with the published archive, compile-time code can hash: `HASH :: #run blake2b("...")` works, and the final program still links the static archive, with no shared library at run time. Without that file, `#run` gives a clear error, and can't silently load a system `libsodium`, which may be another version. `tools/make_shared.jai` makes the file for the host. Only linux-x64 has one.
 
 Randomness is refused at compile time on every platform, whether or not the shared build is there: `random_bytes`, `fill_random`, `random_uniform`, `generate_key_pair`, `sealed_box_encrypt` and `hash_password` stop the compile with a message, because a key, nonce or salt made in `#run` would be built into the executable, the same for every copy. Deterministic operations given a key you supply, such as `key_pair_from_seed`, still run, so don't put a real secret in your source.
 

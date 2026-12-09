@@ -7,24 +7,20 @@ name: staffpad-timestretch
 on:
   push:
     branches: [trunk, "ci/demo-staffpad"]
-    paths: ["ports/staffpad-timestretch/**", ".github/workflows/staffpad-timestretch.yml", ".github/actions/**", "libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**"]
+    paths: ["ports/staffpad-timestretch/**", ".github/workflows/staffpad-timestretch.yml", ".github/actions/**", "libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**"]
   pull_request:
-    paths: ["ports/staffpad-timestretch/**", ".github/workflows/staffpad-timestretch.yml", ".github/actions/**", "libs/audio-plugin/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**"]
-  workflow_dispatch:
+    paths: ["ports/staffpad-timestretch/**", ".github/workflows/staffpad-timestretch.yml", ".github/actions/**", "libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**"]
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   test:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-22.04,     shell: bash}
-          - {os: ubuntu-22.04-arm, shell: bash}
-          - {os: macos-15,         shell: bash}
-          - {os: macos-15-intel,   shell: bash}
-          - {os: windows-2025,     shell: pwsh}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -47,23 +43,7 @@ jobs:
         run: jacket test
 
   plan:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.choose.outputs.matrix }}
-    steps:
-      - id: choose
-        env:
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
-          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
-          fi
+    uses: ./.github/workflows/_platforms.yml
 
   plugin:
     needs: plan
@@ -141,9 +121,9 @@ jobs:
           mkdir -p .build/pluginval
           cp .build/pluginval-src/build/pluginval_artefacts/Release/pluginval .build/pluginval/pluginval
           printf '%s' .build/pluginval/pluginval > .build/pluginval/path.txt
-      # Strictness 10 with its editor tests, which open the plugin's editor: under Xvfb on Linux. The VST 2 build too,
-      # except on linux-arm64, whose pluginval is built from source without VST 2; the .component on macOS.
-      - name: Validate the VST 2, VST3 and AU builds with pluginval
+      # Strictness 10 with its editor tests, which open the plugin's editor: under Xvfb on Linux. The .vst3, and the
+      # .component on macOS.
+      - name: Validate the VST3 and AU builds with pluginval
         if: ${{ !cancelled() }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/validate.jai -interp -- pluginval
       - name: Restore Steinberg's validator

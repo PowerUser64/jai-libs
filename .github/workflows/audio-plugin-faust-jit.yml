@@ -5,32 +5,16 @@ name: audio-plugin-faust-jit
 on:
   push:
     branches: [trunk, "ci/demo-faust-jit"]
-    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
-  workflow_dispatch:
+    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   plan:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.choose.outputs.matrix }}
-    steps:
-      - id: choose
-        env:
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
-          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
-          fi
+    uses: ./.github/workflows/_platforms.yml
 
   test:
     needs: plan
@@ -47,6 +31,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      - name: Get the examples' compiled DSP and the archives audio-plugin imports
+        working-directory: .
+        run: jaic build.jai -interp -- libs audio-plugin
       - name: Restore bindings/faust's archive
         id: faust-cache
         uses: actions/cache@v4
@@ -62,7 +49,7 @@ jobs:
         run: jaic examples/faust_jit/build.jai -import_dir ..
       - name: Size of each format
         if: runner.os != 'Windows'
-        run: du -sk examples/faust_jit/FaustJit.clap examples/faust_jit/FaustJit.vst3 examples/faust_jit/FaustJit.so examples/faust_jit/FaustJit.vst examples/faust_jit/FaustJit.component 2>/dev/null || true
+        run: du -sk examples/faust_jit/FaustJit.clap examples/faust_jit/FaustJit.vst3 examples/faust_jit/FaustJit.component 2>/dev/null || true
       - name: Size of each format
         if: runner.os == 'Windows'
         run: Get-ChildItem -Recurse examples/faust_jit/FaustJit.clap, examples/faust_jit/FaustJit.dll, examples/faust_jit/FaustJit.vst3 | Where-Object { -not $_.PSIsContainer } | Format-Table FullName, Length
@@ -134,7 +121,7 @@ jobs:
           mkdir -p .build/pluginval
           cp .build/pluginval-src/build/pluginval_artefacts/Release/pluginval .build/pluginval/pluginval
           printf '%s' .build/pluginval/pluginval > .build/pluginval/path.txt
-      - name: Validate the VST3, VST 2 and AU builds with pluginval, GUI tests included
+      - name: Validate the VST3 and AU builds with pluginval, GUI tests included
         if: ${{ !cancelled() }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic examples/faust_jit/tools/validate.jai -interp -- pluginval
       - name: Validate the Audio Unit with auval

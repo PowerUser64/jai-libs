@@ -6,10 +6,10 @@ FAUST_SIZE :: 28;           // bytes of DSP state, allocated by the caller
 FAUST_INPUTS :: 2;
 FAUST_OUTPUTS :: 2;
 
-Faust_Control :: struct { label: string; unit: string; offset: int; init: float; min: float; max: float; step: float; }
+Faust_Control :: struct { label: string; unit: string; offset: int; init: float; min: float; max: float; step: float; scale: string; }
 
 FAUST_CONTROLS :: Faust_Control.[
-    .{"cutoff", "Hz", 8, 1000, 20, 20000, 1},
+    .{"cutoff", "Hz", 8, 1000, 20, 20000, 1, "log"},
 ];
 
 #if OS == .LINUX && CPU == .X64        faust_dsp_lib :: #library,no_dll "lib/linux-x64/liblowpass_faust";

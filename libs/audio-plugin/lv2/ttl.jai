@@ -82,6 +82,7 @@ lv2_plugin_ttl :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool) 
             if p.flags & .ENUM array_add(*properties, "lv2:enumeration");
             if p.flags & .HIDDEN array_add(*properties, "pprops:notOnGUI");
             if !(p.flags & .AUTOMATABLE) array_add(*properties, "pprops:notAutomatic");
+            if p.scale == .LOG array_add(*properties, "pprops:logarithmic");   // LV2 has no property for a skew or Faust's exp
             if properties print_to_builder(*b, " ;\n        lv2:portProperty %", join(..properties, separator = ", ",, temp));
             if p.flags & .ENUM {
                 for name, i: p.enum_names {

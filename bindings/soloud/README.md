@@ -161,8 +161,8 @@ SoLoud's GENie build isn't used. `tools/build_libs.jai` names the sources and co
 
 How the C++ is handled, on Linux and macOS: SoLoud is built with `-fno-exceptions -fno-rtti -fno-threadsafe-statics`, and `tools/soloud_shim.cpp` supplies `operator new`, `operator delete` and `__cxa_pure_virtual`, so no libstdc++ or libc++ is linked. Then `ld -r` merges everything into one object, and only the C API stays global. The bundled dr_wav, dr_mp3, dr_flac, stb_vorbis and miniaudio can't clash with anything else in your program. Windows uses plain objects over the `/MD` C runtime, which supplies the C++ parts.
 
-The `soloud` GitHub workflow runs `tools/build_libs.jai` on all five platforms, building whichever archive isn't committed, before testing.
+The `soloud` GitHub workflow runs `tools/build_libs.jai` on all five platforms, building whichever archive isn't published, before testing.
 
 ## License
 
-SoLoud is under the zlib/libpng license. The libraries it bundles are all liberal: dr_wav, dr_mp3, dr_flac, stb_vorbis and miniaudio are public domain or MIT-0 at your option, the speech synthesizer and AY player are public domain, and tedplay is under the Unlicense. See upstream's [legal page](http://soloud-audio.com/legal.html).
+SoLoud is under the zlib/libpng license. The libraries it bundles are all liberal: dr_wav, dr_mp3, dr_flac, stb_vorbis and miniaudio are public domain or MIT-0 at your option, the speech synthesizer and AY player are public domain, tedplay is under the Unlicense, and vizsn is under the WTFPL, as its source says. See upstream's [legal page](http://soloud-audio.com/legal.html).

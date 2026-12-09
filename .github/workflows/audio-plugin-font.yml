@@ -9,29 +9,13 @@ on:
     paths: ["libs/font/**", "libs/audio-plugin/**", ".github/workflows/audio-plugin-font.yml", ".github/actions/**"]
   pull_request:
     paths: ["libs/font/**", "libs/audio-plugin/**", ".github/workflows/audio-plugin-font.yml", ".github/actions/**"]
-  workflow_dispatch:
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   plan:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.choose.outputs.matrix }}
-    steps:
-      - id: choose
-        env:
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
-          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
-          fi
+    uses: ./.github/workflows/_platforms.yml
 
   test:
     needs: plan
@@ -48,6 +32,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      - name: Get the examples' compiled DSP and the archives audio-plugin imports
+        working-directory: .
+        run: jaic build.jai -interp -- libs audio-plugin
       - name: Build the example plugins and the probe, in every format
         run: |
           jaic examples/gain/build.jai -import_dir ..
@@ -69,11 +56,11 @@ jobs:
       - name: Run the tests, with the test host, under Xvfb
         if: runner.os == 'Linux'
         run: xvfb-run -a jacket test
-      # Tracktion's pluginval releases host VST 2 (and Audio Units on macOS); there's none for linux-arm64.
+      # pluginval has no release for linux-arm64.
       - name: Get pluginval
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
         run: jaic tools/fetch_pluginval.jai -interp
-      - name: Validate the VST 2 builds, and the Audio Units on macOS, with pluginval, editors included
+      - name: Validate the VST3 builds, and the Audio Units on macOS, with pluginval, editors included
         env: {PLUGINVAL_SKIP_GUI: "${{ matrix.plat == 'macos-x64' && '1' || '' }}"}   # see tools/run_pluginval.jai
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/run_pluginval.jai -interp

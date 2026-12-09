@@ -124,13 +124,13 @@ None of these are listed in upstream's documented limitations.
 | Platform | Status |
 |---|---|
 | linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and the current checkout, and in CI |
-| linux-arm64, macos-arm64, macos-x64, windows-x64 | Ran in CI: all tests and examples, against the committed archives, which CI built (publish-prebuilts run 47655126377) |
+| linux-arm64, macos-arm64, macos-x64, windows-x64 | Ran in CI: all tests and examples, against the published archives, which CI built (publish-prebuilts run 47655126377) |
 
 The archives are 560 KB to 800 KB each. The Linux ones were built on Ubuntu 22.04 and need nothing newer than its glibc.
 
 ### Using it at compile time
 
-With `lib/linux-x64/libkbtextshape.so` in place, which is committed, compile-time code can call everything here: `#run` can shape a string, and the final program still links the static archive. Without it, `#run` gives a clear error and can't load some other library by mistake. `tools/make_shared.jai` makes the file. Only linux-x64 has one. Nothing here calls back from C.
+With `lib/linux-x64/libkbtextshape.so` in place, which comes with the published archive, compile-time code can call everything here: `#run` can shape a string, and the final program still links the static archive. Without it, `#run` gives a clear error and can't load some other library by mistake. `tools/make_shared.jai` makes the file. Only linux-x64 has one. Nothing here calls back from C.
 
 ## Maintainers
 

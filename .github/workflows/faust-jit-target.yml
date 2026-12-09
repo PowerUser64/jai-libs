@@ -1,0 +1,44 @@
+# The JIT's default target, on a CPU that lacks what its name implies: QEMU's EPYC-Genoa has Zen 4's family and model, so
+# LLVM calls it znver4, and no AVX-512, because QEMU's emulator doesn't have it. That is what a cloud VM with AVX-512 hidden
+# looks like. libfaust's own choice must crash there (or the check proves nothing), and the binding's must run.
+name: faust-jit-target
+on:
+  push:
+    branches: [trunk, "ci/faust-jit-target"]
+    paths: ["bindings/faust/**", "libs/audio-plugin/examples/faust_jit/FaustJit.dsp", ".github/workflows/faust-jit-target.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/faust/**", "libs/audio-plugin/examples/faust_jit/FaustJit.dsp", ".github/workflows/faust-jit-target.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  hidden-avx512:
+    # 24.04, not the 22.04 the other jobs build on, for a QEMU with AVX2 and EPYC-Genoa (8.2).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Restore bindings/faust's archive
+        id: faust-cache
+        uses: actions/cache@v4
+        with:
+          path: bindings/faust/lib/linux-x64
+          key: faust-prebuilt-linux-x64-${{ hashFiles('bindings/faust/tools/prebuilts.sha256') }}
+      - name: Get bindings/faust's archive
+        if: steps.faust-cache.outputs.cache-hit != 'true'
+        run: jaic build.jai -interp -- libs faust prebuilt-only
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user
+      - name: Build the check
+        working-directory: bindings/faust
+        run: jaic tools/hidden_avx512_check.jai -import_dir .. -exe hidden_avx512_check
+      - name: libfaust's choice crashes, and the binding's runs
+        working-directory: bindings/faust
+        run: |
+          dsp=../../libs/audio-plugin/examples/faust_jit/FaustJit.dsp
+          status=0
+          qemu-x86_64 -cpu EPYC-Genoa ./hidden_avx512_check "$dsp" libfaust || status=$?
+          echo "libfaust's choice exited $status"
+          [ "$status" = 132 ]
+          qemu-x86_64 -cpu EPYC-Genoa ./hidden_avx512_check "$dsp" default
