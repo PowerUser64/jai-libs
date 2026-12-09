@@ -7,9 +7,6 @@ on:
   workflow_dispatch:
     inputs:
       version: {description: "Jacket version without the v, such as 0.45.0", type: string, required: true}
-  push:
-    branches: ["ci/jacket-045"]
-    paths: [".github/workflows/mirror-jacket.yml"]
 permissions:
   contents: write
 jobs:
@@ -18,7 +15,7 @@ jobs:
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ inputs.version || '0.45.0' }}
+      VERSION: ${{ inputs.version }}
       UPSTREAM: matteopolak/jacket
       ASSETS: jacket-linux-x64.tar.gz jacket-linux-arm64.tar.gz jacket-macos-arm64.tar.gz jacket-macos-x64.tar.gz jacket-windows-x64.zip
     steps:
