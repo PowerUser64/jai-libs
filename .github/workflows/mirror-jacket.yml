@@ -3,8 +3,8 @@
 # .github/actions/setup/jacket-<version>.sha256 and pointing the jacket/ submodule at the tag: the copy is refused if
 # either disagrees with upstream, and a tag already used is never touched.
 #
-# Releases here are immutable, and a release's tag keeps its commit's history reachable. So the tag goes on the
-# history-less anchor commit, never on trunk, and the release is a draft until every file is up. Each release has its
+# A release's tag keeps its commit's history reachable, so the tag goes on a history-less anchor commit, never on trunk.
+# The release is a draft until every file is up, because with immutable releases on, a published one takes no uploads. Each release has its
 # own anchor: make one through the API (git/trees, then git/commits with no parents) and pass its SHA.
 name: mirror-jacket
 on:

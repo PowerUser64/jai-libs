@@ -269,7 +269,7 @@ The test for every decision: would someone who didn't know this wraps C guess it
 - Procedures are `snake_case`, types are `Capitalized_Snake`, constants and enum members are `UPPER_SNAKE`. Enum members drop the C prefix: `.RGB24`, never `.AV_PIX_FMT_RGB24`.
 - Overload on the first parameter rather than adding a type to the name: `close(*media)`, not `close_media(*media)`. Overloads across modules resolve by type, so `init`, `reset` and `close` are safe.
 - **Anything taking no arguments gets the library's name:** `sqlite_version()`, never `version()`. These can't resolve by type.
-- **A type with a generic name gets the library's name:** `Sqlite_Error`, `Ffmpeg_Resampler`. When two modules export the same type name, the first import silently wins, so a generic `Resampler` or `Reader` can change meaning with import order. A program can't declare that name either (`declaration-hides-import`). Distinctive names such as `Voice` and `Hasher` may stay bare.
+- **A type with a generic name gets the library's name:** `Sqlite_Error`, `Ffmpeg_Resampler`. When two modules export the same type name, the first import silently wins, so a generic `Resampler` or `Reader` can change meaning with import order. A program declaring that name silently hides the module's on 0.45.0, and the source checkout refuses it (`declaration-hides-import`). So a test guards a name with `#assert !#exists(Name);` under a plain import, not by declaring it. Distinctive names such as `Voice` and `Hasher` may stay bare.
 - Don't use `get_` unless there's a matching `set_`.
 - A name means the same thing as in the stdlib: `finalize` isn't cleanup.
 
@@ -540,7 +540,7 @@ A port is a library rewritten in Jai rather than bound, kept in `ports/<name>/`.
 | `cast(T) a << n` shifts before casting | `(cast(T) a) << n` |
 | `cast([] u8) floats` keeps the element count | Set `.data` and `.count` yourself |
 | A bare float literal in `..Any` arrives as `float32` | Pass a typed `float64` |
-| `x := FLOAT64_INFINITY` (or `FLOAT64_NAN`) is a `float32` in 0.45.0 | `x: float64 = FLOAT64_INFINITY;` |
+| `x := FLOAT64_INFINITY` (or `FLOAT64_NAN`), and `x := 0.12345678` or `K :: 0.12345678` with 8 or 9 significant digits, are `float32` in 0.45.0 and `float64` on the source checkout (the literals warn `convert-literal-float32`) | `x: float64 = 0.12345678;` |
 | `.[0.5, 1.5]` with nothing typing it is `float64` elements in 0.45.0, `float32` on the source checkout | `float64.[0.5, 1.5]` or `float32.[0.5, 1.5]` |
 | `operator !` must return `bool` in 0.45.0 | A named procedure |
 | `-interp` and `#run` can't call static libraries | Use native builds for tests |
