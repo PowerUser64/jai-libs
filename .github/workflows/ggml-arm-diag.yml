@@ -46,7 +46,12 @@ jobs:
           sed 's/llama_model_params model_params = llama_model_default_params();/&\n    if (getenv("NOREPACK")) model_params.use_extra_bufts = false;/; 1i #include <cstdlib>' $O/simple_ids.cpp > simple_ids.cpp
           ${{ matrix.cc.cxx }} -O2 -std=c++17 simple_ids.cpp -Iinclude -Iggml/include -Lb/bin -lllama -lggml -lggml-base -Wl,-rpath,'$ORIGIN' -o b/bin/simple_ids
           ${{ matrix.cc.cxx }} -O2 -std=c++17 $O/embed_oracle.cpp -Iinclude -Iggml/include -Lb/bin -lllama -lggml -lggml-base -Wl,-rpath,'$ORIGIN' -o b/bin/embed_oracle
-      - name: Which file, which optimization
+      - name: Each kernel against its generic version, with varied scales
+        run: |
+          ${{ matrix.cc.cxx }} -O1 -std=c++17 .github/diag/kernels.cpp -ldl -o kernels
+          cd llama.cpp-b12359/b/bin
+          for f in libggml-cpu-armv8.2_1.so libggml-cpu-armv8.6_1.so; do echo "=== $f"; $GITHUB_WORKSPACE/kernels ./$f; done
+      - name: Which function
         run: |
           which gcc-12 g++-12 || sudo apt-get install -y gcc-12 g++-12
           cd llama.cpp-b12359/b

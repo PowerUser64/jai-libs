@@ -40,28 +40,30 @@ def rebuild_all(variant, extra):
 V = 'armv8.6_1'
 alone(V)
 print('baseline GCC 11, right text:', generates(), flush=True)
-flipped = []
-for e in entries(V):
-    compile_one(e, swap=('gcc-12', 'g++-12')); link(V)
+e = [x for x in entries(V) if x['file'].endswith('arch/arm/repack.cpp')][0]
+args = shlex.split(e['command'])
+obj = os.path.join(e['directory'], args[args.index('-o') + 1])
+shutil.copy(obj, 'o11.o')
+compile_one(e, swap=('gcc-12', 'g++-12')); shutil.copy(obj, 'o12.o')
+names = [l.split()[2] for l in subprocess.run(['nm', '--defined-only', '-g', 'o11.o'], capture_output=True, text=True).stdout.splitlines() if l.split()[1] == 'T']
+print(len(names), 'global functions in the GCC 11 object', flush=True)
+d = 'ggml/src'
+base = open(f'{d}/CMakeFiles/ggml-cpu-{V}.dir/link.txt').read()
+m = re.search(r'-o \S+', base)
+extra = os.path.abspath('one.o')
+cmd = base[:m.end()] + ' ' + extra + base[m.end():]
+culprits = []
+for n in names:
+    subprocess.run(['objcopy', f'--weaken-symbol={n}', 'o11.o', obj], check=True)
+    subprocess.run(['objcopy', f'--keep-global-symbol={n}', 'o12.o', extra], check=True)
+    subprocess.run(cmd, shell=True, cwd=d, check=True, capture_output=True)
     good = generates()
-    print(f'{short(e):45} from GCC 12 alone: {"RIGHT" if good else "garbage"}', flush=True)
-    if good: flipped.append(e)
-    compile_one(e); link(V)
-print('files that fix it:', [short(e) for e in flipped], flush=True)
-FLAGS = ['-O2', '-O1', '-fno-tree-vectorize', '-fno-tree-slp-vectorize', '-fno-tree-loop-vectorize', '-fno-vect-cost-model',
-         '-msve-vector-bits=128', '-fno-strict-aliasing', '-march=armv8.6-a+dotprod+fp16+i8mm+nosve']
-for e in flipped:
-    for f in FLAGS:
-        # Later options win, so these go at the end of the options by way of the compile command's own order.
-        args = shlex.split(e['command']); i = args.index('-o'); args[i:i] = [f]
-        r = subprocess.run(args, cwd=e['directory'], capture_output=True, text=True)
-        if r.returncode: print(short(e), f, 'compile failed', r.stderr[-200:]); continue
-        link(V); print(f'{short(e):35} GCC 11 {f:45}: {"RIGHT" if generates() else "garbage"}', flush=True)
-    compile_one(e); link(V)
+    if good: culprits.append(n); print(f'{n}: GCC 12 alone makes it RIGHT', flush=True)
+print('functions that fix it alone:', culprits, flush=True)
+for n in culprits:
+    for f in ['o11.o', 'o12.o']:
+        print(f'##### {n} from {f}', flush=True)
+        r = subprocess.run(['objdump', '-dr', '--no-show-raw-insn', f'--disassemble={n}', f], capture_output=True, text=True).stdout
+        print('\n'.join(l for l in r.splitlines() if l.startswith((' ', '\t')))[:9000], flush=True)
+shutil.copy('o11.o', obj); link(V)
 restore()
-for v in ['armv8.0_1', 'armv8.2_1']:
-    alone(v)
-    print(f'{v} GCC 11 as built:          {embedding()}', flush=True)
-    rebuild_all(v, ['-ffp-contract=off'])
-    print(f'{v} GCC 11 -ffp-contract=off: {embedding()}', flush=True)
-    restore()
