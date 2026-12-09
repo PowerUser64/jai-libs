@@ -124,7 +124,7 @@ opus's `*_ctl` functions are variadic, which Jai can't call portably (arm64 macO
 
 ### Using it at compile time
 
-With `lib/linux-x64/libopus.so` in place, which is committed, compile-time code can call everything here: `#run` can encode a sound into a constant, and the final program still links the static archive. Without that file, `#run` gives a clear error, and can't silently load a system `libopus`. `tools/make_shared.jai` makes it for the host. Only linux-x64 has been run. Nothing here calls back from C, so the known problem with callbacks into `#run` doesn't arise.
+With `lib/linux-x64/libopus.so` in place, compile-time code can call everything here: `#run` can encode a sound into a constant, and the final program still links the static archive. Without that file, `#run` gives a clear error, and can't silently load a system `libopus`. It is not committed: `tools/make_shared.jai` makes it for the host, from the archive. Only linux-x64 has been run. Nothing here calls back from C, so the known problem with callbacks into `#run` doesn't arise.
 
 ## Why opusfile for reading, and Jai for writing
 
