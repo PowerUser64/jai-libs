@@ -26,6 +26,16 @@ X11 :: struct {
     PutImage: (d: *void, drawable: u64, gc: *void, image: *void, sx: s32, sy: s32, dx: s32, dy: s32, w: u32, h: u32) -> s32 #c_call;
     QueryTree: (d: *void, w: u64, root: *u64, parent: *u64, children: **u64, count: *u32) -> s32 #c_call;
     Free: (p: *void) -> s32 #c_call;
+    // For the scale (scale.jai), and for tests standing in for xrdb and an XSETTINGS manager.
+    ResourceManagerString: (d: *void) -> *u8 #c_call;
+    InternAtom: (d: *void, name: *u8, only_if_exists: s32) -> u64 #c_call;
+    GetSelectionOwner: (d: *void, selection: u64) -> u64 #c_call;
+    SetSelectionOwner: (d: *void, selection: u64, owner: u64, time: u64) -> s32 #c_call;
+    GetWindowProperty: (d: *void, w: u64, property: u64, offset: s64, length: s64, delete: s32, req_type: u64, actual_type: *u64, actual_format: *s32, count: *u64, bytes_after: *u64, data: **u8) -> s32 #c_call;
+    ChangeProperty: (d: *void, w: u64, property: u64, type: u64, format: s32, mode: s32, data: *u8, count: s32) -> s32 #c_call;
+    DeleteProperty: (d: *void, w: u64, property: u64) -> s32 #c_call;
+    SetErrorHandler: (handler: *void) -> *void #c_call;
+    GetGeometry: (d: *void, drawable: u64, root: *u64, x: *s32, y: *s32, w: *u32, h: *u32, border: *u32, depth: *u32) -> s32 #c_call;
 }
 
 x11: X11;
@@ -42,12 +52,19 @@ X_BUTTON_PRESS :: 4;
 X_BUTTON_RELEASE :: 5;
 X_MOTION_NOTIFY :: 6;
 X_EXPOSE :: 12;
+X_PROPERTY_NOTIFY :: 28;
 
 X_EXPOSURE_MASK :: 1 << 15;
 X_BUTTON_PRESS_MASK :: 1 << 2;
 X_BUTTON_RELEASE_MASK :: 1 << 3;
 X_POINTER_MOTION_MASK :: 1 << 6;
 X_ZPIXMAP :: 2;
+X_PROPERTY_CHANGE_MASK :: 1 << 22;
+X_XA_STRING :: 31;
+X_PROP_MODE_REPLACE :: 0;
+
+// A PropertyNotify's atom, at 40.
+x_event_atom :: (e: *X_Event) -> u64 { return (cast(*u64) ((cast(*u8) e) + 40)).*; }
 
 x_event_window :: (e: *X_Event) -> u64 { return (cast(*u64) ((cast(*u8) e) + 32)).*; }
 x_event_time :: (e: *X_Event) -> u64 { return (cast(*u64) ((cast(*u8) e) + 56)).*; }

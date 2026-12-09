@@ -65,4 +65,4 @@ faust_scale :: (c: Faust_Control) -> Param_Scale {
     return .LINEAR;
 }
 
-#insert #run export_plugin(Lowpass, .{formats = .[.CLAP, .VST3, .VST2, .AU]});
+#insert #run export_plugin(Lowpass, .{formats = .[.CLAP, .VST3, .VST2, .AU, .LV2]});

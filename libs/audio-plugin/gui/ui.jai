@@ -44,6 +44,8 @@ Ui :: struct {
     theme: Theme;
     params: [] Param_Info;
     host: Editor_Host;
+    text_style: Ui_Text_Style;  // TRUETYPE, or BITMAP for the 8x8 font
+    glyphs: Font_Glyph_Cache;   // the TrueType glyphs drawn so far, made on first use
 
     // This pass's input.
     mouse_x: float64 = -1;
@@ -126,13 +128,11 @@ text_scale :: (ui: *Ui) -> int {
 
 // Text centred on x, its top at y.
 label_centered :: (ui: *Ui, x: float64, y: float64, text: string, color: Color) {
-    ts := text_scale(ui);
-    w := text_width(text, ts);
-    draw_text(ui.canvas, cast(int) floor(x * ui.scale + 0.5) - w / 2, cast(int) floor(y * ui.scale + 0.5), text, color, ts);
+    draw_label_text_centered(ui, x, y, text, color);
 }
 
 label :: (ui: *Ui, x: float64, y: float64, text: string, color: Color) {
-    draw_text(ui.canvas, cast(int) floor(x * ui.scale + 0.5), cast(int) floor(y * ui.scale + 0.5), text, color, text_scale(ui));
+    draw_label_text(ui, x, y, text, color);
 }
 
 // --- Widgets

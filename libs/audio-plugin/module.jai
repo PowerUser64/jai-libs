@@ -45,7 +45,17 @@
 #load "instance.jai";
 #load "export.jai";
 #load "exported_data.jai";
-#load "float_mode.jai";
+
+// The decibel helpers and the floating-point mode live in dsp (libs/dsp), and are re-exported here, so a plugin can
+// use them without importing dsp. Importing dsp as well is fine: they're the same procedures.
+#scope_module
+Dsp :: #import "dsp";
+#scope_export
+using,only(db_to_amplitude, amplitude_to_db, float_mode, set_float_mode, FLUSH_TO_ZERO_FLAGS) Dsp;
+
+// The bits of [float_mode] that flush denormals to zero, which each audio-thread block sets: dsp's
+// FLUSH_TO_ZERO_FLAGS.
+AUDIO_FLOAT_FLAGS :: FLUSH_TO_ZERO_FLAGS;
 
 // What kind of plugin this is, which hosts use to sort plugins into menus.
 Plugin_Kind :: enum u8 {
@@ -76,6 +86,7 @@ Plugin_Info :: struct {
     vst2_id: string;            // VST 2's four-character unique id; empty for one derived from `id` (see audio-plugin/vst2)
     vst3_class_id: string;      // VST3's class id, 32 hex digits; default: made from `id` (see audio-plugin/vst3)
     tail_seconds: float64;      // how long the output goes on after the input falls silent, as a reverb's does; -1 for ever
+    lv2_uri: string;            // LV2's plugin URI; default: made from `id` (see audio-plugin/lv2)
 }
 
 // [Plugin_Info.tail_seconds] in samples, as the formats report it: 0 for none, 0xFFFF_FFFF for ever.
@@ -113,14 +124,5 @@ send_event :: (block: *Process_Block, event: Event, time := 0) -> bool {
     return block.output.push(block.output.data, *sent);
 }
 
-// Decibels to linear amplitude: -6.0206 dB is 0.5, 0 dB is 1.
-db_to_amplitude :: (db: float) -> float {
-    return cast(float) pow(10.0, cast(float64) db / 20.0);
-} @UseResult
-
+// ln 10. Kept for code that used it; dsp does its own decibel arithmetic.
 LN10 :: 2.302585092994045684;
-
-// Linear amplitude to decibels. 0 gives -infinity.
-amplitude_to_db :: (amplitude: float) -> float {
-    return cast(float) (20.0 * log(cast(float64) amplitude) / LN10);
-} @UseResult

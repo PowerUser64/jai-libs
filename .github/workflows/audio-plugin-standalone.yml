@@ -1,0 +1,78 @@
+# libs/audio-plugin/standalone: plugins as programs of their own, on the audio devices through bindings/miniaudio.
+# Separate from audio-plugin.yml because it needs bindings/miniaudio's archive, provided here (committed, or built from
+# source and cached). Runners have no sound card, so the programs run on miniaudio's null device. A push to a ci/ branch
+# runs Linux only unless its commit message holds [all platforms].
+name: audio-plugin-standalone
+on:
+  push:
+    branches: [trunk, "ci/audio-io"]
+    paths: ["libs/audio-plugin/**", "bindings/miniaudio/**", "bindings/clap/**", ".github/workflows/audio-plugin-standalone.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["libs/audio-plugin/**", "bindings/miniaudio/**", "bindings/clap/**", ".github/workflows/audio-plugin-standalone.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+    steps:
+      - id: choose
+        env:
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
+          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
+            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore bindings/miniaudio's archive
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: bindings/miniaudio/lib/${{ matrix.plat }}
+          key: miniaudio-${{ matrix.os }}-${{ hashFiles('bindings/miniaudio/tools/**', format('bindings/miniaudio/lib/{0}/**', matrix.plat), 'tools/**') }}
+      - uses: ./.github/actions/setup
+      - name: Provide bindings/miniaudio's archive
+        run: jaic build.jai -interp -- libs miniaudio
+      - name: Build the standalone gain, as a user would
+        working-directory: libs/audio-plugin
+        run: jaic standalone/tests/gain/build.jai -import_dir ..
+      - name: Its help, and the null backend's devices
+        working-directory: libs/audio-plugin/standalone/tests/gain
+        run: |
+          ./Gain --help
+          ./Gain --list --backend null
+      # Runners have no sound card: this shows what the default backend makes of that, and may fail.
+      - name: The default backend's devices
+        continue-on-error: true
+        working-directory: libs/audio-plugin/standalone/tests/gain
+        run: ./Gain --list
+      - name: Run the standalone tests
+        if: runner.os != 'Linux'
+        working-directory: libs/audio-plugin/standalone
+        run: jacket test
+      - name: Run the standalone tests, under Xvfb
+        if: runner.os == 'Linux'
+        working-directory: libs/audio-plugin/standalone
+        run: xvfb-run -a jacket test

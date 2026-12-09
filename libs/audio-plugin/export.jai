@@ -1,12 +1,15 @@
 // export_plugin: the one line that turns an author's struct into a plugin a host can load.
 
-// The plugin formats. CLAP, VST3, VST2 and AU (version 2, macOS only: skipped elsewhere) have adapters; asking
-// for another stops the build with a message.
+// The plugin formats. CLAP, VST3, VST2, LV2 and AU (version 2, macOS only: skipped elsewhere) have adapters; asking
+// for another stops the build with a message. STANDALONE isn't a plugin format but a program of its own, on the audio
+// devices, which build_plugin compiles separately as an executable: see audio-plugin/standalone.
 Plugin_Format :: enum u8 {
     CLAP;
     VST3;
     AU;
     VST2;
+    LV2;
+    STANDALONE;
 }
 
 Export_Options :: struct {
@@ -43,14 +46,27 @@ export_plugin :: ($T: Type, options: Export_Options = .{}) -> string {
     here := replace(#filepath, "\\", "/");
     b: String_Builder;
     print_to_builder(*b, "__AUDIO_PLUGIN_TYPE :: %;\n#load \"%export_class.jai\";\n", T, here);
+
+    // Compiled as an executable with .STANDALONE asked for, the program is the standalone app and exports no plugin
+    // format; compiled as a library, .STANDALONE only leaves a marker for build_plugin, which then builds the app.
+    if array_find(options.formats, .STANDALONE) {
+        Compiler :: #import "Compiler";
+        if Compiler.get_build_options().output_type == .EXECUTABLE {
+            print_to_builder(*b, "#load \"%standalone/export_standalone.jai\";\n", here);
+            return builder_to_string(*b);
+        }
+        print_to_builder(*b, "#run __Audio_Plugin.note_exported_format(\"STANDALONE\");\n");
+    }
     for format: options.formats {
         if format == {
             case .CLAP; print_to_builder(*b, "#load \"%clap/export_clap.jai\";\n", here);
             case .VST3; print_to_builder(*b, "#load \"%vst3/export_vst3.jai\";\n", here);
             case .VST2; print_to_builder(*b, "#load \"%vst2/export_vst2.jai\";\n", here);
+            case .LV2;  print_to_builder(*b, "#load \"%lv2/export_lv2.jai\";\n", here);
             // Audio Units exist only on macOS; elsewhere .AU is skipped, so one formats list builds everywhere.
             case .AU;   #if OS == .MACOS print_to_builder(*b, "#load \"%au/export_au.jai\";\n", here);
-            case;       print_to_builder(*b, "#assert(false, \"audio-plugin.export_plugin: there's no % adapter yet; CLAP, VST3, VST2 and AU have one\");\n", format);
+            case .STANDALONE;   // above
+            case;       print_to_builder(*b, "#assert(false, \"audio-plugin.export_plugin: there's no % adapter yet; CLAP, VST3, VST2, LV2 and AU have one\");\n", format);
         }
     }
     return builder_to_string(*b);
