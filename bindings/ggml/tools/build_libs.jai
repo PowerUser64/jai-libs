@@ -18,7 +18,8 @@
 //            ggml's own C API stays global, and the C++ runtime is the /MD one.
 //
 // Tools:
-//   Linux    cc, c++ (GCC, whose libstdc++.a, libgcc_eh.a and libgcc.a go in), ld, objcopy, ar
+//   Linux    cc, c++ (GCC, whose libstdc++.a, libgcc_eh.a and libgcc.a go in), ld, objcopy, ar. On arm64, gcc-12 and g++-12:
+//            GCC 11 miscompiles vld1_s8_x4 (see choose_arm_compiler).
 //   macOS    Xcode Command Line Tools
 //   Windows  A Visual Studio prompt (cl, lib), and llvm-objcopy and llvm-nm
 //
@@ -108,6 +109,7 @@ main :: () {
         print("% exists, nothing to do\n", output);
         return;
     }
+    choose_arm_compiler();
 
     work = ".build";
     source = tprint("%/ggml-%", work, VERSION);
@@ -218,6 +220,21 @@ main :: () {
     }
     if !file_exists(output) die("% was not written", output);
     print("wrote %\n", output);
+}
+
+// GCC 11 returns vld1_s8_x4's four 8-byte vectors wrongly: it stores the registers 16 bytes apart and reads them back 8
+// bytes apart, so val[1] and val[3] come out as zeros and val[2] holds val[1]. ggml_gemv_q8_0_4x8_q8_0 and
+// ggml_gemv_q1_0_4x8_q8_0 use it, and the first is what armv8.6_1 runs for Q8_0 weights with fewer than 4 rows left, such
+// as a llama model's output layer: generation is garbage from its first token. GCC 12 and clang compile it correctly.
+// every_cpu_variant_multiplies_quantized_weights in tests/api.jai fails on an archive built with GCC 11.
+// Naming a compiler on the command line overrides this.
+choose_arm_compiler :: () {
+    if platform != "linux-arm64" || option("cc") || option("cxx") return;
+    result := run_command("g++-12", "--version", capture_and_return_output = true);
+    if result.type != .EXITED || result.exit_code != 0 die("building ggml for linux-arm64 needs gcc-12 and g++-12: GCC 11 miscompiles it (see choose_arm_compiler)");
+    default_cc = "gcc-12";
+    default_cxx = "g++-12";
+    runtime_gxx = "g++-12";
 }
 
 keep_entries: [] string;

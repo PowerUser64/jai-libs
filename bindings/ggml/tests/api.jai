@@ -197,41 +197,46 @@ logs_to_the_context_logger :: (t: *Test) {
 } @test
 
 // Quantized weights, as llama.cpp uses them: Q4_0 and Q8_0, in the CPU's plain buffer and in its repacking buffer,
-// which converts Q4_0 into the layouts the SIMD kernels want. Every variant must agree with the baseline variant
-// (the activations are quantized the same way everywhere, so only rounding differs), and the baseline with the exact
+// which converts them into the layouts the SIMD kernels want. Every variant must agree with the first that runs the
+// case (the activations are quantized the same way everywhere, so only rounding differs), and that one with the exact
 // float product within the quantization's own error.
+// Repacked kernels take rows in fours and run the rest through another function (gemv rather than gemm), so the row
+// counts cover both: a whole number of fours, none, and a remainder. A llama model's output layer has one row at a time.
+// GCC 11 miscompiles what armv8.6_1 runs on Q8_0 for those (see choose_arm_compiler in tools/build_libs.jai).
 every_cpu_variant_multiplies_quantized_weights :: (t: *Test) {
-    M :: 64; N :: 8; K :: 256;
+    M :: 64; K :: 256;
     a := NewArray(M * K, float32,, temp);
-    b := NewArray(N * K, float32,, temp);
     for *a it.* = cast(float32) sin(cast(float64) it_index * 0.37) * 0.5;
-    for *b it.* = cast(float32) cos(cast(float64) it_index * 0.11);
-    exact := reference_product(a, b, M, N, K);
     variants := ggml_cpu_variants(,, temp);
-    for type: C.ggml_type.[.Q4_0, .Q8_0] for repack: bool.[false, true] {
-        base: [] float32;
-        base_name := "";
-        for variant: variants {
-            if variant.score == 0 continue;
-            backend, error := open_cpu_variant_backend(variant.name);
-            defer close(*backend);
-            require(error == "", error);
-            got, buffer_name := quantized_product_on(backend, a, b, M, N, K, type, repack);
-            if buffer_name == "none" continue;
-            require(got.count == M * N, tprint("% % %: compute failed", variant.name, type, buffer_name));
-            if !base.count {
-                base = got;
-                base_name = variant.name;
+    for N: int.[8, 1, 3, 5] {
+        b := NewArray(N * K, float32,, temp);
+        for *b it.* = cast(float32) cos(cast(float64) it_index * 0.11);
+        exact := reference_product(a, b, M, N, K);
+        for type: C.ggml_type.[.Q4_0, .Q8_0] for repack: bool.[false, true] {
+            base: [] float32;
+            base_name := "";
+            for variant: variants {
+                if variant.score == 0 continue;
+                backend, error := open_cpu_variant_backend(variant.name);
+                defer close(*backend);
+                require(error == "", error);
+                got, buffer_name := quantized_product_on(backend, a, b, M, N, K, type, repack);
+                if buffer_name == "none" continue;
+                require(got.count == M * N, tprint("% % % rows %: compute failed", variant.name, type, buffer_name, N));
+                if !base.count {
+                    base = got;
+                    base_name = variant.name;
+                    worst := 0.0;
+                    for got worst = max(worst, abs(it - exact[it_index]));
+                    // Q4_0 keeps 4 bits a weight; the sums are of 256 terms of size up to 0.5.
+                    limit := ifx type == .Q4_0 then 0.5 else 0.05;
+                    expect(worst < limit, tprint("% % % rows %: off the exact product by %", variant.name, type, buffer_name, N, worst));
+                    continue;
+                }
                 worst := 0.0;
-                for got worst = max(worst, abs(it - exact[it_index]));
-                // Q4_0 keeps 4 bits a weight; the sums are of 256 terms of size up to 0.5.
-                limit := ifx type == .Q4_0 then 0.5 else 0.05;
-                expect(worst < limit, tprint("% % %: off the exact product by %", variant.name, type, buffer_name, worst));
-                continue;
+                for got worst = max(worst, abs(it - base[it_index]));
+                expect(worst < 0.01, tprint("% % in % rows %: differs from % by %", variant.name, type, buffer_name, N, base_name, worst));
             }
-            worst := 0.0;
-            for got worst = max(worst, abs(it - base[it_index]));
-            expect(worst < 0.01, tprint("% % in %: differs from % by %", variant.name, type, buffer_name, base_name, worst));
         }
     }
 }  @test
