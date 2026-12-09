@@ -26,6 +26,7 @@ matches_upstream_rnnoise_demo :: (t: *Test) {
         }
         skip(t, tprint("no golden output for this machine (%); make it with tools/oracle.jai", golden_name()));
     }
+    log("comparing with %", path);
     checked := 0;
     for line: split(text, "\n",, temp) {
         if !line || line[0] == #char "#" continue;

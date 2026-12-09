@@ -17,7 +17,8 @@ jobs:
   # Upstream's own rnnoise_demo, built here with upstream's configure and make (tools/oracle.jai), against this
   # binding's output on the same machine, bit for bit. The committed golden data covers only the CPUs it was made on:
   # RNNoise's x64 output depends on the CPU's approximate-reciprocal instruction (see tests/oracle.jai). Windows has
-  # no upstream build system to run, so it relies on the committed data.
+  # no upstream build system to run, so its job only runs the comparison with the committed data, which the last step
+  # does everywhere with its output showing: a passing build.jai hides which golden file was used, or a skip.
   # Which platforms, as _binding.yml chooses them: Linux only for a branch push without [all platforms].
   oracle-plan:
     runs-on: ubuntu-latest
@@ -31,9 +32,9 @@ jobs:
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           linux='{"os":"ubuntu-22.04","plat":"linux-x64"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64"}'
-          macs='{"os":"macos-15","plat":"macos-arm64"},{"os":"macos-15-intel","plat":"macos-x64"}'
+          others='{"os":"macos-15","plat":"macos-arm64"},{"os":"macos-15-intel","plat":"macos-x64"},{"os":"windows-2025","plat":"windows-x64"}'
           if [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "matrix=[$linux,$macs]" >> "$GITHUB_OUTPUT"
+            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
           else
             echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
           fi
@@ -52,14 +53,20 @@ jobs:
       - name: Provide the archive
         run: jaic build.jai -interp -- libs rnnoise
       - name: Build and run upstream's rnnoise_demo and dump_weights_blob
+        if: runner.os != 'Windows'
         working-directory: bindings/rnnoise
         run: jaic tools/oracle.jai -interp -- out=.build/ci-golden
       - name: Show what it wrote
+        if: runner.os != 'Windows'
         working-directory: bindings/rnnoise
         run: cat .build/ci-golden/*.txt
       - name: Compare with this binding
+        if: runner.os != 'Windows'
         working-directory: bindings/rnnoise
         env:
           RNNOISE_GOLDEN_DIR: ${{ github.workspace }}/bindings/rnnoise/.build/ci-golden
           RNNOISE_REQUIRE_GOLDEN: "1"
         run: jacket test matches_upstream_rnnoise_demo default_model_blob_matches_dump_weights_blob
+      - name: Compare with the committed golden data, showing which file this CPU chose
+        working-directory: bindings/rnnoise
+        run: jacket test --no-capture matches_upstream_rnnoise_demo
