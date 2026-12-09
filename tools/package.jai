@@ -83,8 +83,8 @@ tracked_files :: (folder: string) -> [] string {
 
 // Nothing of Steinberg's SDK is ever tracked here, but a package is no place to find out otherwise.
 refuse_sdk_paths :: (path: string) {
-    if contains(path, ".scratch") || contains(path, "vst2-sdk") || contains(path, "pluginterfaces")
-        die("% looks like part of the VST 2 SDK, which must never be packaged", path);
+    if contains(path, ".scratch") || contains(path, "pluginterfaces")
+        die("% looks like part of Steinberg's SDK, which must never be packaged", path);
 }
 
 left_out :: (relative: string) -> bool {
@@ -129,7 +129,6 @@ write_note :: (dest: string, lib: *Library, platform: string) {
     if needs.count print_to_builder(*b, "It imports these, which you need beside it: %.\n", join(..needs, ", "));
     if platform == "windows-x64" && lib.windows_needs.count print_to_builder(*b, "On Windows it also needs: %.\n", join(..lib.windows_needs, ", "));
     if lib.gpl print_to_builder(*b, "\nTHIS LIBRARY IS UNDER THE GPL (GPL-2.0-or-later), unlike most of jai-libs. A program using it must be distributed under the GPL's terms. See LICENSE and NOTICE.\n");
-    if lib.name == "vst2" append(*b, "\nThis holds only what's in the jai-libs repository and nothing from Steinberg's VST 2 SDK. If the README says the SDK is needed, you must supply your own copy.\n");
     if lib.source.count print_to_builder(*b, "\nThis library is copyleft as built. Linking it statically brings relinking obligations for programs you distribute: see the README's License section. Upstream's source and how this was built are on the same release, as %-%-source.tar.gz.\n", lib.name, lib.version);
     if !write_entire_file(tprint("%/PACKAGE.txt", dest), builder_to_string(*b)) die("cannot write PACKAGE.txt in %", dest);
 }

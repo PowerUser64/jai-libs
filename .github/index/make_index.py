@@ -55,14 +55,18 @@ def main():
         source = f"{tag}-source.tar.gz"
         if source in assets:
             entry["source"] = asset(source)
-        # The newest statement of a library's license is its manifest here, if this is the version it names.
+        # The newest statement of a library's license is its manifest here, if this is the version it names. A library with no
+        # published version here has been dropped, and its old releases aren't listed.
+        fields = {}
         for kind in ("bindings", "libs", "ports"):
             manifest = f"{kind}/{name}/jai-libs.toml"
             if os.path.exists(manifest):
                 with open(manifest) as f:
                     fields = dict(re.findall(r'^(version|license) = "(.*)"$', f.read(), re.M))
-                if fields.get("version") == version:
-                    entry["license"] = fields["license"]
+        if "version" not in fields:
+            continue
+        if fields["version"] == version:
+            entry["license"] = fields["license"]
         library = libraries.setdefault(name, {"latest": version, "versions": {}})
         library["latest"] = version  # releases are in publishing order
         library["versions"][version] = entry

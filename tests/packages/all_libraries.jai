@@ -23,7 +23,6 @@ Soxr        :: #import "soxr";
 Sqlite      :: #import "sqlite";
 Taglib      :: #import "taglib";
 Tree_Sitter :: #import "tree-sitter";
-Vst2        :: #import "vst2";
 Vst3        :: #import "vst3";
 Zstd        :: #import "zstd";
 Plugin      :: #import "audio-plugin";
@@ -67,7 +66,6 @@ main :: () {
     ts_parser, ts_error := Tree_Sitter.make_parser(Tree_Sitter.language(.C));
     check(ts_error.kind == .NONE, "tree-sitter: a parser for C");
     Tree_Sitter.close(*ts_parser);
-    check(size_of(Vst2.Vst2_Effect) > 0, "vst2: types");
     // A TUID's first word is stored little-endian on Windows, where it's COM's GUID, and big-endian elsewhere.
     tuid := Vst3.make_tuid(0x01020304, 0, 0, 0);
     check(tuid[0] == (ifx OS == .WINDOWS then 4 else 1), "vst3: make_tuid");

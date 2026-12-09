@@ -22,7 +22,6 @@ first_program :: (lib: string) -> string {
         case "sqlite"; return "hello";
         case "taglib"; return "hello";
         case "tree-sitter"; return "hello";
-        case "vst2"; return "hello";
         case "vst3"; return "hello";
         case "zstd"; return "hello";
         case "dsp"; return "hello";
