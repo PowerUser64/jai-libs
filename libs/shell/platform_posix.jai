@@ -15,7 +15,7 @@ os_stderr :: () -> Fd { return 2; }
 os_pipe :: () -> read_end: Fd, write_end: Fd, error: string {
     fds: [2] s32;
     if c_pipe(*fds) != 0 return INVALID_FD, INVALID_FD, tprint("pipe: %", os_error_text());
-    for fds c_fcntl(it, F_SETFD, FD_CLOEXEC);
+    for fds c_fcntl(it, F_SETFD, cast(s32) FD_CLOEXEC);
     return fds[0], fds[1], "";
 }
 
@@ -48,7 +48,7 @@ os_write_all :: (fd: Fd, data: *u8, count: int) -> bool {
 }
 
 os_open_read :: (path: string) -> Fd, error: string {
-    fd := c_open(temp_c_string(path), O_RDONLY | O_CLOEXEC, 0);
+    fd := c_open(temp_c_string(path), O_RDONLY | O_CLOEXEC);
     if fd < 0 return INVALID_FD, tprint("can't open % for reading: %", path, os_error_text());
     return fd, "";
 }
@@ -56,7 +56,7 @@ os_open_read :: (path: string) -> Fd, error: string {
 os_open_write :: (path: string, append: bool) -> Fd, error: string {
     flags: s32 = O_WRONLY | O_CREAT | O_CLOEXEC;
     if append flags |= O_APPEND; else flags |= O_TRUNC;
-    fd := c_open(temp_c_string(path), flags, 438);
+    fd := c_open(temp_c_string(path), flags, cast(s32) 438);   // 0666, less the umask
     if fd < 0 return INVALID_FD, tprint("can't open % for writing: %", path, os_error_text());
     return fd, "";
 }
@@ -76,7 +76,8 @@ os_block_sigpipe_on_this_thread :: () {
 }
 
 // Starts `program` (a path) with `argv`, the three standard handles and, if `environment` isn't null, that environment.
-os_spawn :: (program: string, argv: [] string, environment: [] string, use_environment: bool, directory: string, stdin: Fd, stdout: Fd, stderr: Fd) -> Os_Process, error: string {
+// `script` means something only on Windows.
+os_spawn :: (program: string, argv: [] string, environment: [] string, use_environment: bool, directory: string, stdin: Fd, stdout: Fd, stderr: Fd, script := false) -> Os_Process, error: string {
     actions: Spawn_File_Actions;
     attributes: Spawn_Attributes;
     c_posix_spawn_file_actions_init(*actions);
@@ -305,11 +306,13 @@ POSIX_SPAWN_SETSIGDEF :: 0x04;
 POSIX_SPAWN_SETSIGMASK :: 0x08;
 
 c_pipe :: (fds: *[2] s32) -> s32 #foreign libc "pipe";
-c_fcntl :: (fd: s32, command: s32, argument: s32) -> s32 #foreign libc "fcntl";
+// open and fcntl are variadic in C. Declared with fixed arguments they'd work on Linux and on macOS x64, but on macOS
+// arm64 a variadic argument goes on the stack, so the callee would read garbage for the file mode and the descriptor flag.
+c_fcntl :: (fd: s32, command: s32, arguments: ..Any) -> s32 #foreign libc "fcntl";
 c_close :: (fd: s32) -> s32 #foreign libc "close";
 c_read :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign libc "read";
 c_write :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign libc "write";
-c_open :: (path: *u8, flags: s32, mode: u32) -> s32 #foreign libc "open";
+c_open :: (path: *u8, flags: s32, arguments: ..Any) -> s32 #foreign libc "open";
 c_waitpid :: (pid: s32, status: *s32, options: s32) -> s32 #foreign libc "waitpid";
 c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc "kill";
 c_setenv :: (name: *u8, value: *u8, overwrite: s32) -> s32 #foreign libc "setenv";
