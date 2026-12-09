@@ -103,6 +103,8 @@ Each of these has a limit you should know about:
 ## Status
 
 <!-- CI-STATUS -->
+**Temporary, while a queue of branches merges:** a push to `trunk` skips macOS everywhere except the `integration` and `consumer` workflows, so a green workflow on trunk may mean Linux and Windows only. Each such run says so in a "macOS deliberately skipped" notice. See [CI notes](docs/MAKING_BINDINGS.md#ci-platforms).
+
 As of 2026-12-06 (trunk at `ca1ffbd`):
 
 **Done and verified on all five platforms** (`linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64`, `windows-x64`) by GitHub CI, last fully green on trunk at `636331c`:
