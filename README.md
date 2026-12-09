@@ -1,0 +1,1 @@
+Anchor for release lv2-1.18.10 of jai-libs. It holds no source: the release's assets are the point.
