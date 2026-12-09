@@ -2,13 +2,14 @@ name: rnnoise
 on:
   push:
     branches: [trunk, "ci/rnnoise"]
-    paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
   workflow_dispatch:
     inputs:
+      platforms: {description: "all, no-macos or linux", default: all}
       macos_oracle_only:
-        description: Run only the oracle on the two Macs, to make a golden file without a whole macOS pass
+        description: Run only the oracle, on whichever Macs `platforms` leaves, to make a golden file without a whole macOS pass
         type: boolean
         default: false
 concurrency:
@@ -25,29 +26,25 @@ jobs:
   # RNNoise's x64 output depends on the CPU's approximate-reciprocal instruction (see tests/oracle.jai). Windows has
   # no upstream build system to run, so its job only runs the comparison with the committed data, which the last step
   # does everywhere with its output showing: a passing build.jai hides which golden file was used, or a skip.
-  # Which platforms, as _binding.yml chooses them: Linux only for a branch push without [all platforms].
+  plan:
+    uses: ./.github/workflows/_platforms.yml
+
+  # What _platforms.yml chose, narrowed to its Macs when asked.
   oracle-plan:
+    needs: plan
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.choose.outputs.matrix }}
     steps:
       - id: choose
         env:
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-          MESSAGE: ${{ github.event.head_commit.message }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
           MACOS_ONLY: ${{ inputs.macos_oracle_only }}
         run: |
-          linux='{"os":"ubuntu-22.04","plat":"linux-x64"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64"}'
-          macs='{"os":"macos-15","plat":"macos-arm64"},{"os":"macos-15-intel","plat":"macos-x64"}'
-          others="$macs"',{"os":"windows-2025","plat":"windows-x64"}'
           if [ "$MACOS_ONLY" = true ]; then
-            echo "matrix=[$macs]" >> "$GITHUB_OUTPUT"
-          elif [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
+            MATRIX="$(printf '%s' "$MATRIX" | jq -c '[.[] | select(.plat | startswith("macos"))]')"
           fi
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
 
   oracle:
     needs: [binding, oracle-plan]

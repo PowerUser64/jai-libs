@@ -5,45 +5,16 @@ name: audio-plugin-denoise
 on:
   push:
     branches: [trunk, "ci/rnnoise"]
-    paths: ["libs/audio-plugin/**", "bindings/rnnoise/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-denoise.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/rnnoise/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-denoise.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/rnnoise/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-denoise.yml", ".github/actions/**"]
-  workflow_dispatch:
-    inputs:
-      only:
-        description: Run on just these platforms, to spend a macOS pass only when it's due
-        type: choice
-        options: [all, windows, macos]
-        default: all
+    paths: ["libs/audio-plugin/**", "bindings/rnnoise/**", "bindings/clap/**", "bindings/vst2/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-denoise.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   plan:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.choose.outputs.matrix }}
-    steps:
-      - id: choose
-        env:
-          REF: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-          ONLY: ${{ inputs.only }}
-        run: |
-          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          macs='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"}'
-          windows='{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
-          others="$macs,$windows"
-          if [ "$ONLY" = windows ]; then
-            echo "matrix=[$windows]" >> "$GITHUB_OUTPUT"
-          elif [ "$ONLY" = macos ]; then
-            echo "matrix=[$macs]" >> "$GITHUB_OUTPUT"
-          elif [ "$REF" = trunk ] || [ "$EVENT" != push ] || printf '%s' "$MESSAGE" | grep -qF '[all platforms]'; then
-            echo "matrix=[$linux,$others]" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix=[$linux]" >> "$GITHUB_OUTPUT"
-          fi
+    uses: ./.github/workflows/_platforms.yml
 
   test:
     needs: plan
