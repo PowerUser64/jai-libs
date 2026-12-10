@@ -1,0 +1,56 @@
+# Temporary: what Windows runners offer for an sshd started by a test. Removed before merging.
+name: git2-ssh-probe
+on:
+  push:
+    branches: ["ci/git2-ssh"]
+    paths: [".github/workflows/git2-ssh-probe.yml"]
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - name: Where things are
+        run: |
+          Get-Command ssh,ssh-keygen,ssh-agent,sshd,git -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }
+          Get-Item "C:\Program Files\Git\usr\bin\sshd.exe","C:\Windows\System32\OpenSSH\sshd.exe" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName + " " + $_.VersionInfo.ProductVersion }
+          Get-Service sshd -ErrorAction SilentlyContinue | Format-List Name,Status,StartType
+          ssh -V; whoami; (Get-Command git-upload-pack -All -ErrorAction SilentlyContinue).Source
+      - name: Try each sshd
+        run: |
+          $d = ($env:RUNNER_TEMP -replace '\\','/') + "/box"; New-Item -ItemType Directory -Force $d | Out-Null
+          ssh-keygen -q -t ed25519 -N '""' -f "$d/host"; ssh-keygen -q -t ed25519 -N '""' -f "$d/user"
+          Copy-Item "$d/user.pub" "$d/authorized_keys"
+          git init -q --bare -b main "$d/server.git"
+          $port = 22222
+          foreach ($exe in "C:/Program Files/Git/usr/bin/sshd.exe","C:/Windows/System32/OpenSSH/sshd.exe") {
+            if (!(Test-Path $exe)) { "absent $exe"; continue }
+            $port++
+            "=== $exe port $port"
+            @"
+          Port $port
+          ListenAddress 127.0.0.1
+          HostKey $d/host
+          AuthorizedKeysFile $d/authorized_keys
+          StrictModes no
+          PidFile none
+          PasswordAuthentication no
+          LogLevel DEBUG1
+          "@ -replace '(?m)^\s+','' | Set-Content -Encoding ascii "$d/sshd_config$port"
+            $log = "$d/sshd$port.log"
+            $p = Start-Process -FilePath $exe -ArgumentList "-D","-f","`"$d/sshd_config$port`"","-E","`"$log`"" -PassThru -RedirectStandardError "$d/err$port.txt" -RedirectStandardOutput "$d/out$port.txt"
+            Start-Sleep 8
+            "exited: " + $p.HasExited + " code " + $p.ExitCode
+            "--- log"; Get-Content $log -ErrorAction SilentlyContinue | Select-Object -First 25
+            "--- stderr"; Get-Content "$d/err$port.txt" -ErrorAction SilentlyContinue | Select-Object -First 15
+            "--- listening"; Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Format-Table -AutoSize
+            "--- client, each ssh"
+            foreach ($client in "C:/Windows/System32/OpenSSH/ssh.exe","C:/Program Files/Git/usr/bin/ssh.exe") {
+              if (!(Test-Path $client)) { "absent $client"; continue }
+              "client $client"
+              & $client -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o BatchMode=yes -o IdentitiesOnly=yes -i "$d/user" -p $port 127.0.0.1 "git-upload-pack '$d/server.git'" 2>&1 | Select-Object -First 5
+              "exit $LASTEXITCODE"
+            }
+            "--- log after"; Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 20
+            if (!$p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
