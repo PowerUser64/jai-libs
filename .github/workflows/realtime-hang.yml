@@ -6,9 +6,9 @@ on:
     branches: ["ci/realtime-hang"]
     paths: [".github/workflows/realtime-hang*", "libs/realtime/**"]
 env:
-  ONLY: linux-arm64
+  ONLY: macos-arm64
   BEFORE: c2fd636
-  SCALE: 4 # divides every budget: 1 for the real count, 4 to try the workflow
+  SCALE: 1 # divides every budget: 1 for the real count, 4 to try the workflow
 jobs:
   plan:
     uses: ./.github/workflows/_platforms.yml
@@ -57,6 +57,14 @@ jobs:
           jaic examples/producer_consumer.jai -import_dir .. -exe "$RUNNER_TEMP/b/after_debug"
           jaic examples/pc_after_first.jai -import_dir .. -exe "$RUNNER_TEMP/b/after_first"
           command rm examples/pc_before.jai examples/pc_before_first.jai examples/pc_after_first.jai
+      - name: Measure what this machine gives threads
+        continue-on-error: true
+        run: |
+          getconf _NPROCESSORS_ONLN
+          [ "$(uname)" != Darwin ] || sysctl hw.ncpu hw.physicalcpu hw.logicalcpu hw.nperflevels hw.perflevel0.logicalcpu hw.perflevel1.logicalcpu machdep.cpu.brand_string kern.hv_vmm_present || true
+          jaic ../../.github/workflows/realtime-hang-stall.jai -exe "$RUNNER_TEMP/b/stall"
+          "$RUNNER_TEMP/b/stall" | tee -a "$GITHUB_STEP_SUMMARY"
+          for i in 1 2 3 4 5 6 7 8; do "$RUNNER_TEMP/b/after_first" | head -1; done
       - name: Run the tests
         run: jacket test
       - name: Get the other libraries, for the whole examples sequence
