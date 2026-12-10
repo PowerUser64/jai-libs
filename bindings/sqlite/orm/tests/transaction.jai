@@ -13,7 +13,8 @@ commits_at_the_end_of_the_body :: (t: *Test) {
     err: Sqlite_Error;
     for transaction(db, *err) {
         expect(in_transaction(db));
-        insert_id(db, Row1.{n = 1});
+        _, e := insert_id(db, Row1.{n = 1});
+        expect_equal(e.kind, Sqlite_Error_Kind.NONE);
     }
     expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect(!in_transaction(db));
@@ -24,7 +25,8 @@ break_rolls_back :: (t: *Test) {
     db := row1_db(); defer close(*db);
     err: Sqlite_Error;
     for tx: transaction(db, *err) {
-        insert_id(db, Row1.{n = 1});
+        _, e := insert_id(db, Row1.{n = 1});
+        expect_equal(e.kind, Sqlite_Error_Kind.NONE);
         break;
     }
     expect_equal(err.kind, Sqlite_Error_Kind.NONE);
@@ -37,10 +39,12 @@ continue_ends_the_body_and_commits :: (t: *Test) {
     err: Sqlite_Error;
     n := 0;
     for transaction(db, *err) {
-        insert_id(db, Row1.{n = 1});
+        _, e := insert_id(db, Row1.{n = 1});
+        expect_equal(e.kind, Sqlite_Error_Kind.NONE);
         n += 1;
         if n == 1 continue;
-        insert_id(db, Row1.{n = 2});    // Never reached, and the body never runs twice.
+        _, never := insert_id(db, Row1.{n = 2});    // Never reached, and the body never runs twice.
+        expect_equal(never.kind, Sqlite_Error_Kind.NONE);
     }
     expect_equal(n, 1);
     expect(!in_transaction(db));
@@ -52,7 +56,8 @@ return_rolls_back :: (t: *Test) {
     leave :: (db: Sqlite_Db) -> int {
         err: Sqlite_Error;
         for transaction(db, *err) {
-            insert_id(db, Row1.{n = 1});
+            _, e := insert_id(db, Row1.{n = 1});
+            expect_equal(e.kind, Sqlite_Error_Kind.NONE);
             return 7;
         }
         return 0;
@@ -67,7 +72,8 @@ a_reason_set_in_the_body_survives :: (t: *Test) {
     exec(db, "create unique index one_n on row1(n)");
     err: Sqlite_Error;
     for transaction(db, *err) {
-        insert_id(db, Row1.{n = 1});
+        _, first := insert_id(db, Row1.{n = 1});
+        expect_equal(first.kind, Sqlite_Error_Kind.NONE);
         _, e := insert_id(db, Row1.{n = 1});
         if e.kind {
             err = e;
@@ -82,9 +88,11 @@ nested_inner_break_keeps_the_outer :: (t: *Test) {
     db := row1_db(); defer close(*db);
     err, inner_err: Sqlite_Error;
     for transaction(db, *err) {
-        insert_id(db, Row1.{n = 1});
+        _, e := insert_id(db, Row1.{n = 1});
+        expect_equal(e.kind, Sqlite_Error_Kind.NONE);
         for transaction(db, *inner_err) {
-            insert_id(db, Row1.{n = 2});
+            _, e := insert_id(db, Row1.{n = 2});
+            expect_equal(e.kind, Sqlite_Error_Kind.NONE);
             expect_equal(raw_int(db, "select count(*) from row1"), 2);
             break;
         }
@@ -92,7 +100,8 @@ nested_inner_break_keeps_the_outer :: (t: *Test) {
         expect(in_transaction(db));
         expect_equal(raw_int(db, "select count(*) from row1"), 1);
         for transaction(db, *inner_err) {
-            insert_id(db, Row1.{n = 3});
+            _, e := insert_id(db, Row1.{n = 3});
+            expect_equal(e.kind, Sqlite_Error_Kind.NONE);
         }
     }
     expect_equal(err.kind, Sqlite_Error_Kind.NONE);
@@ -104,7 +113,10 @@ an_outer_break_undoes_a_committed_inner :: (t: *Test) {
     db := row1_db(); defer close(*db);
     err, inner_err: Sqlite_Error;
     for transaction(db, *err) {
-        for transaction(db, *inner_err) insert_id(db, Row1.{n = 1});
+        for transaction(db, *inner_err) {
+            _, e := insert_id(db, Row1.{n = 1});
+            expect_equal(e.kind, Sqlite_Error_Kind.NONE);
+        }
         break;
     }
     expect_equal(raw_int(db, "select count(*) from row1"), 0);
@@ -140,7 +152,10 @@ busy_at_commit_is_reported_and_rolled_back :: (t: *Test) {
     step(q);
 
     err: Sqlite_Error;
-    for transaction(writer, *err) insert_id(writer, Row1.{n = 2});
+    for transaction(writer, *err) {
+        _, e := insert_id(writer, Row1.{n = 2});
+        expect_equal(e.kind, Sqlite_Error_Kind.NONE);
+    }
     expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
     expect(!in_transaction(writer));
     reset(q);

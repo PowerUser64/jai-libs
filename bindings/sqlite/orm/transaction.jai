@@ -11,6 +11,10 @@
 // transaction that only reads, and so shouldn't hold up writers, say `mode = .DEFERRED`. Under `PRAGMA query_only` you must:
 // the write lock is what it refuses, so the default gives `.READONLY`.
 //
+// A failed statement doesn't end the transaction, so what came before it would still commit. So this refuses to compile a
+// body with an ORM write whose error is dropped, overwritten or never looked at. [unchecked_write] says you mean it. The
+// check reads only the body as written: a procedure called from it can still hide a failure.
+//
 // ```jai
 // #import "Basic";
 // #import "sqlite";
@@ -33,13 +37,15 @@
 //         user, e := insert(db, User.{email = "a@x"});
 //         defer free_row(*user);
 //         if e.kind { err = e; break; }
-//         insert_id(db, User.{email = "b@x", age = user.age + 1});
+//         _, e2 := insert_id(db, User.{email = "b@x", age = user.age + 1});
+//         if e2.kind { err = e2; break; }
 //     }
 //     assert(err.kind == .NONE);
 //     assert(query_value(db, int, "select count(*) from users") == 2);
 //
 //     for transaction(db, *err) {
-//         insert_id(db, User.{email = "c@x"});
+//         _, e := insert_id(db, User.{email = "c@x"});
+//         assert(e.kind == .NONE);
 //         break;
 //     }
 //     assert(query_value(db, int, "select count(*) from users") == 2);
@@ -60,6 +66,7 @@ Transaction_Block :: struct {
 // See [transaction].
 for_expansion :: (block: Transaction_Block, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "sqlite/orm: transaction() is not a loop you can reverse or take by pointer");
+    #run check_transaction_body(body);
     db := block.db;
     block.error.* = .{};
     nested := in_transaction(db);
