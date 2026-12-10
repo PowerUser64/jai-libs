@@ -1,5 +1,7 @@
 # git2 for Jai
 
+> **Don't run working-tree operations on a repository or working tree you don't trust.** libgit2's checkout can follow a symbolic link and write outside the repository, where `git` wouldn't. This affects `checkout_head`, `checkout_tree`, `checkout_branch`, `merge`, `stash_apply` and `stash_pop`, and possibly `clone`'s submodule handling. A guard in this wrapper is in progress. Until it lands, use these only on repositories you trust.
+
 Git as a library, through [libgit2](https://libgit2.org) 1.9.7: create, open and clone repositories, read and write commits, trees, blobs and tags, walk history, manage branches and references, stage files, see their status, diff them, check out, merge, rebase, stash, blame, read and write configuration, and fetch and push over the local file system, `file://` URLs and HTTPS. libgit2 is linked statically, with its own zlib, HTTP parser, regular expressions, diff engine and SHA-1, and with mbedTLS on Linux; there's no shared library to ship and no system Git, OpenSSL or zlib involved.
 
 ## Quick start
