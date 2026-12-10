@@ -59,7 +59,7 @@ Lexing :: #import "Jai_Lexer";
 } else {
     Posix :: #import "POSIX";
     #if OS == .MACOS {
-        libc_for_uuid :: #system_library "c";
+        libc_for_uuid :: #system_library "libc";
         gethostuuid :: (id: *u8, wait: *Posix.timespec) -> s32 #foreign libc_for_uuid;
     }
 }
@@ -199,7 +199,7 @@ else #if OS == .LINUX && CPU == .ARM64 HOST :: "linux-arm64";
 else #if OS == .MACOS && CPU == .ARM64 HOST :: "macos-arm64";
 else #if OS == .MACOS && CPU == .X64   HOST :: "macos-x64";
 else #if OS == .WINDOWS && CPU == .X64 HOST :: "windows-x64";
-else #assert(false, "no prebuilt archives exist for this OS and CPU");
+else #assert false "no prebuilt archives exist for this OS and CPU";
 
 root: string;
 failed: [..] string;

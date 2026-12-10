@@ -32,7 +32,7 @@ Preset_Info :: struct {
 // parameter, the `bypass` parameter, or a field that isn't a parameter (a preset is parameters only; see the README).
 collect_presets :: ($T: Type) -> [] Preset_Info {
     first: type_of(T.PRESETS[0]);
-    #assert(type_of(first.values) == T, "audio-plugin: PRESETS must be a list of Plugin_Preset(T), with T the plugin's own struct");
+    #assert type_of(first.values) == T "audio-plugin: PRESETS must be a list of Plugin_Preset(T), with T the plugin's own struct";
     params := collect_params(T);
     defaults: T;
     result: [..] Preset_Info;

@@ -56,7 +56,7 @@ Sos :: struct {
 
 // Visits the sections in use, in order, with `it` a copy of each and `it_index` its position.
 for_expansion :: (sos: Sos, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "dsp.for_expansion: a Sos goes forward, by value");
+    #assert flags == 0 "dsp.for_expansion: a Sos goes forward, by value";
     for i: 0..sos.count - 1 {
         it := sos.sections[i];
         it_index := i;
@@ -329,7 +329,7 @@ kaiser_order :: (attenuation_db: float64, transition: float64, rate: float64) ->
 // ```
 fir_kaiser :: (taps: int, cutoff: float64, rate: float64, beta: float64, kind := Dsp_Filter_Kind.LOWPASS, upper: float64 = 0.0) -> [] float64, error: string {
     if taps < 1 return .[], "dsp.fir_kaiser: taps must be at least 1";
-    window := NewArray(taps, float64, initialize = false);
+    window := NewArray(taps, float64, false);
     for 0..taps - 1 window[it] = kaiser_value(it, taps, beta);
     h, error := fir_windowed(window, cutoff, rate, kind, upper);
     if error array_free(window);

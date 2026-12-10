@@ -221,13 +221,15 @@ Miniaudio_Native_Format :: struct {
 // assert(devices.count == 1 && devices[0].name == "NULL Playback Device" && devices[0].is_default);
 // ```
 playback_devices :: (audio: *Miniaudio_Context) -> [] Miniaudio_Device_Info, Miniaudio_Error {
-    return list_devices(audio, .PLAYBACK, "miniaudio.playback_devices");
+    result, error := list_devices(audio, .PLAYBACK, "miniaudio.playback_devices");
+    return result, error;
 }
 
 // The devices the backend offers for capture. The list and its names and ids come from `context.allocator`: free
 // them with [free_devices], or use `,, temp`.
 capture_devices :: (audio: *Miniaudio_Context) -> [] Miniaudio_Device_Info, Miniaudio_Error {
-    return list_devices(audio, .CAPTURE, "miniaudio.capture_devices");
+    result, error := list_devices(audio, .CAPTURE, "miniaudio.capture_devices");
+    return result, error;
 }
 
 // Frees what [playback_devices] or [capture_devices] returned, under the allocator that's current, which must be the
@@ -311,7 +313,8 @@ open_device :: (audio: *Miniaudio_Context, config: Miniaudio_Device_Config, user
 }
 {
     if !audio.handle return .{}, not_open("miniaudio.open_device", "Miniaudio_Context");
-    return open_with(audio.handle, config, user, callback);
+    result, error := open_with(audio.handle, config, user, callback);
+    return result, error;
 } @Opens
 
 // Opens a device on a context of its own, on the first backend of miniaudio's order that works: see the other
@@ -533,7 +536,7 @@ list_devices :: (audio: *Miniaudio_Context, kind: Miniaudio_Device_Kind, procedu
     infos: [] C.device_info;
     count: u32;
     while true {
-        infos = NewArray(capacity, C.device_info, initialized = false,, temp);
+        infos = NewArray(capacity, C.device_info, false,, temp);
         code := C.context_devices(audio.handle, cast(s32) kind, infos.data, capacity, *count);
         if code != 0 return .[], from_result(code, procedure);
         if count <= capacity break;
@@ -555,7 +558,7 @@ take_decoded :: (frames: *float, count: u64, channels: u32, rate: u32) -> Decode
     a.frames = cast(int) count;
     a.channels = channels;
     a.sample_rate = rate;
-    a.samples = NewArray(a.frames * a.channels, float, initialized = false);
+    a.samples = NewArray(a.frames * a.channels, float, false);
     if a.samples.count memcpy(a.samples.data, frames, a.samples.count * size_of(float));
     C.free(frames);
     a.allocator = context.allocator;

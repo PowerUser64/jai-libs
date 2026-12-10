@@ -608,7 +608,7 @@ os_end :: () -> s32 #c_call #foreign sqlite3_lib "sqlite3_os_end";
 config :: (unknown0: s32, varargs_0: ..Any) -> s32 #c_call #foreign sqlite3_lib "sqlite3_config";
 db_config :: (unknown0: *sqlite3, op: s32, varargs_0: ..Any) -> s32 #c_call #foreign sqlite3_lib "sqlite3_db_config";
 mem_methods :: struct {
- xMalloc: (unknown0: s32) -> *void #c_call #align 8;
+ xMalloc: (unknown0: s32) -> *void #c_call;
  xFree: (unknown0: *void) -> void #c_call;
  xRealloc: (unknown0: *void, unknown1: s32) -> *void #c_call;
  xSize: (unknown0: *void) -> s32 #c_call;
@@ -894,7 +894,7 @@ mutex_enter :: (unknown0: *mutex) -> void #c_call #foreign sqlite3_lib "sqlite3_
 mutex_try :: (unknown0: *mutex) -> s32 #c_call #foreign sqlite3_lib "sqlite3_mutex_try";
 mutex_leave :: (unknown0: *mutex) -> void #c_call #foreign sqlite3_lib "sqlite3_mutex_leave";
 mutex_methods :: struct {
- xMutexInit: () -> s32 #c_call #align 8;
+ xMutexInit: () -> s32 #c_call;
  xMutexEnd: () -> s32 #c_call;
  xMutexAlloc: (unknown0: s32) -> *mutex #c_call;
  xMutexFree: (unknown0: *mutex) -> void #c_call;
@@ -1059,7 +1059,7 @@ fts5_tokenizer_v2 :: struct {
  xTokenize: (unknown0: *Fts5Tokenizer, pCtx: *void, flags: s32, pText: *u8, nText: s32, pLocale: *u8, nLocale: s32, xToken: (pCtx: *void, tflags: s32, pToken: *u8, nToken: s32, iStart: s32, iEnd: s32) -> s32 #c_call) -> s32 #c_call;
 }
 fts5_tokenizer :: struct {
- xCreate: (unknown0: *void, azArg: **u8, nArg: s32, ppOut: **Fts5Tokenizer) -> s32 #c_call #align 8;
+ xCreate: (unknown0: *void, azArg: **u8, nArg: s32, ppOut: **Fts5Tokenizer) -> s32 #c_call;
  xDelete: (unknown0: *Fts5Tokenizer) -> void #c_call;
  xTokenize: (unknown0: *Fts5Tokenizer, pCtx: *void, flags: s32, pText: *u8, nText: s32, xToken: (pCtx: *void, tflags: s32, pToken: *u8, nToken: s32, iStart: s32, iEnd: s32) -> s32 #c_call) -> s32 #c_call;
 }

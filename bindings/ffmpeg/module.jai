@@ -413,7 +413,8 @@ open_media :: (path: string) -> Media_File, Ffmpeg_Error {
     media.allocator = context.allocator;
     r := C.avformat_open_input(*media.format, temp_c_string(path), null, null);
     if r < 0 return media, to_ffmpeg_error(r, tprint("opening %", path));
-    return finish_open(*media, path);
+    result, error := finish_open(*media, path);
+    return result, error;
 } @Opens
 
 // Reads a file held in memory. `data` must stay valid until [close], which is safe even when this fails.
@@ -439,7 +440,8 @@ open_media_memory :: (data: [] u8) -> Media_File, Ffmpeg_Error {
         close(*media);
         return media, err;
     }
-    return finish_open(*media, "memory");
+    result, error := finish_open(*media, "memory");
+    return result, error;
 } @Opens
 
 // Gives FFmpeg up to `into.count` bytes of input. Returns how many, 0 at the end of the input, or a negative number to
@@ -501,7 +503,8 @@ open_media_stream :: (read: Media_Read_Proc, seek: Media_Seek_Proc = null, user_
         close(*media);
         return media, err;
     }
-    return finish_open(*media, "a stream");
+    result, error := finish_open(*media, "a stream");
+    return result, error;
 } @Opens
 
 // Closes an input, frees what it holds under the allocator it was opened with, and zeroes it. Safe twice, and on a zero
@@ -572,7 +575,7 @@ Media_Packet_Iterator :: struct {
 
 // Runs a `for` loop over [packets].
 for_expansion :: (iterator: Media_Packet_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "ffmpeg.packets: goes forward, by value");
+    #assert flags == 0 "ffmpeg.packets: goes forward, by value";
     iterator.media.last_error = .{};
     it_index := -1;
     while true {
@@ -674,7 +677,7 @@ Media_Frame_Iterator :: struct {
 
 // Runs a `for` loop over [frames].
 for_expansion :: (iterator: Media_Frame_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "ffmpeg.frames: goes forward, by value");
+    #assert flags == 0 "ffmpeg.frames: goes forward, by value";
     iterator.media.last_error = .{};
     it_index := -1;
     while true {
@@ -711,7 +714,7 @@ Media_Decode_Iterator :: struct {
 
 // Runs a `for` loop over [decoded_frames] or [drain_decoder].
 for_expansion :: (iterator: Media_Decode_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "ffmpeg.decoded_frames: goes forward, by value");
+    #assert flags == 0 "ffmpeg.decoded_frames: goes forward, by value";
     it_index := -1;
     has_stream := iterator.stream_index >= 0 && iterator.stream_index < iterator.media.streams.count;
     if !has_stream || has_frames(iterator.media.streams[iterator.stream_index]) {
@@ -852,7 +855,7 @@ Media_Tag_Iterator :: struct {
 
 // Runs a `for` loop over [metadata_tags].
 for_expansion :: (iterator: Media_Tag_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "ffmpeg.metadata_tags: goes forward, by value");
+    #assert flags == 0 "ffmpeg.metadata_tags: goes forward, by value";
     it_index := -1;
     entry: *C.AVDictionaryEntry;
     while true {
@@ -913,7 +916,7 @@ Media_Subtitle_Iterator :: struct {
 
 // Runs a `for` loop over [subtitles].
 for_expansion :: (iterator: Media_Subtitle_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "ffmpeg.subtitles: goes forward, by value");
+    #assert flags == 0 "ffmpeg.subtitles: goes forward, by value";
     media := iterator.media;
     media.last_error = .{};
     it_index := -1;
@@ -1275,13 +1278,15 @@ make_resampler :: (sample_rate: int, channels: int, format: Ffmpeg_Sample_Format
 // resampler adjusts. At the end, call [flush_resampler].
 resample_frame :: (resampler: *Ffmpeg_Resampler, source: Media_Frame) -> Media_Frame, Ffmpeg_Error {
     if !source.raw return .{}, invalid("ffmpeg.resample_frame: this is a zero Media_Frame; to flush, call flush_resampler");
-    return convert_samples(resampler, source.raw);
+    result, error := convert_samples(resampler, source.raw);
+    return result, error;
 }
 
 // What a resampler still holds, after the last frame. The result is as from [resample_frame]. Fails if it never had input.
 flush_resampler :: (resampler: *Ffmpeg_Resampler) -> Media_Frame, Ffmpeg_Error {
     if !resampler.context_ return .{}, invalid("ffmpeg.flush_resampler: this Ffmpeg_Resampler never had input");
-    return convert_samples(resampler, null);
+    result, error := convert_samples(resampler, null);
+    return result, error;
 }
 
 // Frees what a resampler holds, and zeroes it. Safe twice, and on a zero value.
@@ -1336,7 +1341,8 @@ MAX_FILTER_INPUTS :: 8;
 // duration, if it has one.
 make_filter_graph :: (description: string, like: Media_Frame, frame_rate := Ffmpeg_Rational.{}) -> Ffmpeg_Filter_Graph, Ffmpeg_Error {
     single := like;
-    return make_filter_graph_of(description, .{ 1, *single }, frame_rate);
+    result, error := make_filter_graph_of(description, .{ 1, *single }, frame_rate);
+    return result, error;
 } @Opens
 
 // Makes a graph with several inputs, to mix or overlay them. The description names them `[in0]`, `[in1]` and so on, and
@@ -1344,7 +1350,8 @@ make_filter_graph :: (description: string, like: Media_Frame, frame_rate := Ffmp
 // input's frames with `filtered_frames(*graph, frame, input)`. A graph holds its output until it has what it needs from
 // every input, so a loop can go through a [filtered_frames] for each without any output, then get it all from a later one.
 make_filter_graph_inputs :: (description: string, like: [] Media_Frame, frame_rate := Ffmpeg_Rational.{}) -> Ffmpeg_Filter_Graph, Ffmpeg_Error {
-    return make_filter_graph_of(description, like, frame_rate);
+    result, error := make_filter_graph_of(description, like, frame_rate);
+    return result, error;
 } @Opens
 
 // Feeds one frame to one input of the graph. It isn't consumed, and stays the caller's.
@@ -1407,7 +1414,7 @@ Ffmpeg_Filter_Iterator :: struct {
 
 // Runs a `for` loop over [filtered_frames] or [drain_filter].
 for_expansion :: (iterator: Ffmpeg_Filter_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "ffmpeg.filtered_frames: goes forward, by value");
+    #assert flags == 0 "ffmpeg.filtered_frames: goes forward, by value";
     it_index := -1;
     push_error := ifx iterator.at_end then finish_filter_input(iterator.graph) else push_filter_frame(iterator.graph, iterator.frame, iterator.input);
     if push_error.kind iterator.graph.last_error = push_error;

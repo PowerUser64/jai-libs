@@ -108,7 +108,7 @@ random_bytes :: ($T: Type) -> T #modify {
 // `count` random bytes, from `context.allocator`. Refuses to run at compile time.
 random_bytes :: (count: int) -> [] u8 {
     assert(count >= 0, "sodium.random_bytes: negative count %", count);
-    result := NewArray(count, u8, initialized = false);
+    result := NewArray(count, u8, false);
     fill_random(result);
     return result;
 } @UseResult
@@ -269,7 +269,7 @@ encode_hex :: (bytes: $T) -> string #modify {
 decode_hex :: (text: string, ignore := "") -> [] u8, ok: bool {
     if text.count == 0 return .[], true;
     ensure_initialized();
-    result := NewArray(text.count / 2, u8, initialized = false);
+    result := NewArray(text.count / 2, u8, false);
     written: u64;
     end: *u8;
     status := C.sodium_hex2bin(result.data, cast(u64) result.count, text.data, cast(u64) text.count,
@@ -320,7 +320,7 @@ encode_base64 :: (bytes: $T, variant := Sodium_Base64_Variant.ORIGINAL) -> strin
 decode_base64 :: (text: string, variant := Sodium_Base64_Variant.ORIGINAL, ignore := "") -> [] u8, ok: bool {
     if text.count == 0 return .[], true;
     ensure_initialized();
-    result := NewArray(text.count / 4 * 3 + 3, u8, initialized = false);
+    result := NewArray(text.count / 4 * 3 + 3, u8, false);
     written: u64;
     end: *u8;
     status := C.sodium_base642bin(result.data, cast(u64) result.count, text.data, cast(u64) text.count,
@@ -352,7 +352,7 @@ secretbox_encrypt :: (message: $T, nonce: Secretbox_Nonce, key: Secretbox_Key) -
 } {
     m := as_bytes(message);
     ensure_initialized();
-    result := NewArray(m.count + SECRETBOX_MAC_BYTES, u8, initialized = false);
+    result := NewArray(m.count + SECRETBOX_MAC_BYTES, u8, false);
     C.crypto_secretbox_easy(result.data, m.data, cast(u64) m.count, nonce.data, key.data);
     return result;
 } @UseResult
@@ -365,7 +365,7 @@ secretbox_decrypt :: (ciphertext: $T, nonce: Secretbox_Nonce, key: Secretbox_Key
     c := as_bytes(ciphertext);
     if c.count < SECRETBOX_MAC_BYTES return .[], false;
     ensure_initialized();
-    result := NewArray(c.count - SECRETBOX_MAC_BYTES, u8, initialized = false);
+    result := NewArray(c.count - SECRETBOX_MAC_BYTES, u8, false);
     if C.crypto_secretbox_open_easy(result.data, c.data, cast(u64) c.count, nonce.data, key.data) != 0 {
         array_free(result);
         return .[], false;
@@ -418,14 +418,16 @@ xchacha20poly1305_encrypt :: (message: $T, nonce: Xchacha20poly1305_Nonce, key: 
 xchacha20poly1305_decrypt :: (ciphertext: $T, nonce: Xchacha20poly1305_Nonce, key: Aead_Key, additional: $A) -> [] u8, ok: bool #modify {
     return bytes_only("xchacha20poly1305_decrypt", T, A);
 } {
-    return aead_decrypt(C.crypto_aead_xchacha20poly1305_ietf_decrypt, as_bytes(ciphertext), as_bytes(additional), nonce.data, key.data);
+    result, ok := aead_decrypt(C.crypto_aead_xchacha20poly1305_ietf_decrypt, as_bytes(ciphertext), as_bytes(additional), nonce.data, key.data);
+    return result, ok;
 } @UseResult
 
 // Checks and decrypts what [xchacha20poly1305_encrypt] made with no additional data.
 xchacha20poly1305_decrypt :: (ciphertext: $T, nonce: Xchacha20poly1305_Nonce, key: Aead_Key) -> [] u8, ok: bool #modify {
     return bytes_only("xchacha20poly1305_decrypt", T);
 } {
-    return aead_decrypt(C.crypto_aead_xchacha20poly1305_ietf_decrypt, as_bytes(ciphertext), .[], nonce.data, key.data);
+    result, ok := aead_decrypt(C.crypto_aead_xchacha20poly1305_ietf_decrypt, as_bytes(ciphertext), .[], nonce.data, key.data);
+    return result, ok;
 } @UseResult
 
 // Encrypts and authenticates `message` with ChaCha20-Poly1305 as in RFC 8439 (the IETF construction), also
@@ -449,14 +451,16 @@ chacha20poly1305_encrypt :: (message: $T, nonce: Chacha20poly1305_Nonce, key: Ae
 chacha20poly1305_decrypt :: (ciphertext: $T, nonce: Chacha20poly1305_Nonce, key: Aead_Key, additional: $A) -> [] u8, ok: bool #modify {
     return bytes_only("chacha20poly1305_decrypt", T, A);
 } {
-    return aead_decrypt(C.crypto_aead_chacha20poly1305_ietf_decrypt, as_bytes(ciphertext), as_bytes(additional), nonce.data, key.data);
+    result, ok := aead_decrypt(C.crypto_aead_chacha20poly1305_ietf_decrypt, as_bytes(ciphertext), as_bytes(additional), nonce.data, key.data);
+    return result, ok;
 } @UseResult
 
 // Checks and decrypts what [chacha20poly1305_encrypt] made with no additional data.
 chacha20poly1305_decrypt :: (ciphertext: $T, nonce: Chacha20poly1305_Nonce, key: Aead_Key) -> [] u8, ok: bool #modify {
     return bytes_only("chacha20poly1305_decrypt", T);
 } {
-    return aead_decrypt(C.crypto_aead_chacha20poly1305_ietf_decrypt, as_bytes(ciphertext), .[], nonce.data, key.data);
+    result, ok := aead_decrypt(C.crypto_aead_chacha20poly1305_ietf_decrypt, as_bytes(ciphertext), .[], nonce.data, key.data);
+    return result, ok;
 } @UseResult
 
 // ---- Streams: secretstream ---------------------------------------------------------------------------------------
@@ -534,14 +538,16 @@ open_secretstream_decryptor :: (key: Secretstream_Key, header: Secretstream_Head
 encrypt :: (encryptor: *Secretstream_Encryptor, message: $T, tag := Secretstream_Tag.MESSAGE, additional: $A) -> [] u8, ok: bool #modify {
     return bytes_only("encrypt", T, A);
 } {
-    return secretstream_push(encryptor, as_bytes(message), tag, as_bytes(additional));
+    result, ok := secretstream_push(encryptor, as_bytes(message), tag, as_bytes(additional));
+    return result, ok;
 }
 
 // Encrypts the next message of a stream, marked with `tag`, with no additional data.
 encrypt :: (encryptor: *Secretstream_Encryptor, message: $T, tag := Secretstream_Tag.MESSAGE) -> [] u8, ok: bool #modify {
     return bytes_only("encrypt", T);
 } {
-    return secretstream_push(encryptor, as_bytes(message), tag, .[]);
+    result, ok := secretstream_push(encryptor, as_bytes(message), tag, .[]);
+    return result, ok;
 }
 
 // Checks and decrypts the next message of a stream, with the additional data it was encrypted with, and returns it
@@ -550,14 +556,16 @@ encrypt :: (encryptor: *Secretstream_Encryptor, message: $T, tag := Secretstream
 decrypt :: (decryptor: *Secretstream_Decryptor, ciphertext: $T, additional: $A) -> [] u8, Secretstream_Tag, ok: bool #modify {
     return bytes_only("decrypt", T, A);
 } {
-    return secretstream_pull(decryptor, as_bytes(ciphertext), as_bytes(additional));
+    result, tag, ok := secretstream_pull(decryptor, as_bytes(ciphertext), as_bytes(additional));
+    return result, tag, ok;
 }
 
 // Checks and decrypts the next message of a stream that has no additional data.
 decrypt :: (decryptor: *Secretstream_Decryptor, ciphertext: $T) -> [] u8, Secretstream_Tag, ok: bool #modify {
     return bytes_only("decrypt", T);
 } {
-    return secretstream_pull(decryptor, as_bytes(ciphertext), .[]);
+    result, tag, ok := secretstream_pull(decryptor, as_bytes(ciphertext), .[]);
+    return result, tag, ok;
 }
 
 // Changes key at this point of the stream, forgetting the old one, without sending anything. The other side must call
@@ -679,7 +687,7 @@ box_encrypt :: (message: $T, nonce: Box_Nonce, recipient: Box_Public_Key, sender
 } {
     m := as_bytes(message);
     ensure_initialized();
-    result := NewArray(m.count + BOX_MAC_BYTES, u8, initialized = false);
+    result := NewArray(m.count + BOX_MAC_BYTES, u8, false);
     if C.crypto_box_easy(result.data, m.data, cast(u64) m.count, nonce.data, recipient.data, sender.data) != 0 {
         array_free(result);
         return .[], false;
@@ -695,7 +703,7 @@ box_decrypt :: (ciphertext: $T, nonce: Box_Nonce, sender: Box_Public_Key, recipi
     c := as_bytes(ciphertext);
     if c.count < BOX_MAC_BYTES return .[], false;
     ensure_initialized();
-    result := NewArray(c.count - BOX_MAC_BYTES, u8, initialized = false);
+    result := NewArray(c.count - BOX_MAC_BYTES, u8, false);
     if C.crypto_box_open_easy(result.data, c.data, cast(u64) c.count, nonce.data, sender.data, recipient.data) != 0 {
         array_free(result);
         return .[], false;
@@ -719,7 +727,7 @@ sealed_box_encrypt :: (message: $T, recipient: Box_Public_Key) -> [] u8, ok: boo
     refuse_at_compile_time("sealed_box_encrypt");
     m := as_bytes(message);
     ensure_initialized();
-    result := NewArray(m.count + SEALED_BOX_OVERHEAD_BYTES, u8, initialized = false);
+    result := NewArray(m.count + SEALED_BOX_OVERHEAD_BYTES, u8, false);
     if C.crypto_box_seal(result.data, m.data, cast(u64) m.count, recipient.data) != 0 {
         array_free(result);
         return .[], false;
@@ -735,7 +743,7 @@ sealed_box_decrypt :: (ciphertext: $T, recipient: Box_Key_Pair) -> [] u8, ok: bo
     c := as_bytes(ciphertext);
     if c.count < SEALED_BOX_OVERHEAD_BYTES return .[], false;
     ensure_initialized();
-    result := NewArray(c.count - SEALED_BOX_OVERHEAD_BYTES, u8, initialized = false);
+    result := NewArray(c.count - SEALED_BOX_OVERHEAD_BYTES, u8, false);
     if C.crypto_box_seal_open(result.data, c.data, cast(u64) c.count, recipient.public_key.data, recipient.secret_key.data) != 0 {
         array_free(result);
         return .[], false;
@@ -929,7 +937,7 @@ update :: (hasher: *Blake2b_Hasher, data: $T) #modify {
 // default). Leaves the hasher wiped and zero, ready to start again.
 finalize :: (hasher: *Blake2b_Hasher) -> [] u8 {
     if !hasher.started init(hasher);
-    result := NewArray(hasher.length, u8, initialized = false);
+    result := NewArray(hasher.length, u8, false);
     C.crypto_generichash_final(*hasher.state, result.data, cast(u64) result.count);
     C.sodium_memzero(hasher, size_of(Blake2b_Hasher));
     return result;
@@ -975,7 +983,8 @@ Password_Salt :: [16] u8;
 // assert(!verify_password(stored, "Tr0ub4dor&3"));
 // ```
 hash_password :: (password: string, cost := Password_Cost.INTERACTIVE) -> string, ok: bool {
-    return hash_password(password, password_limits(cost));
+    result, ok := hash_password(password, password_limits(cost));
+    return result, ok;
 } @UseResult
 
 // Hashes a password for storage, with custom limits.
@@ -1020,14 +1029,15 @@ password_needs_rehash :: (stored: string, limits: Password_Limits) -> bool {
 // assert(ok && key.count == 32);
 // ```
 derive_key_from_password :: (password: string, salt: Password_Salt, length: int, cost := Password_Cost.INTERACTIVE) -> [] u8, ok: bool {
-    return derive_key_from_password(password, salt, length, password_limits(cost));
+    result, ok := derive_key_from_password(password, salt, length, password_limits(cost));
+    return result, ok;
 } @UseResult
 
 // A key derived from a password with custom limits.
 derive_key_from_password :: (password: string, salt: Password_Salt, length: int, limits: Password_Limits) -> [] u8, ok: bool {
     if !limits_ok(limits) || length < C.crypto_pwhash_argon2id_BYTES_MIN return .[], false;
     ensure_initialized();
-    result := NewArray(length, u8, initialized = false);
+    result := NewArray(length, u8, false);
     if C.crypto_pwhash_argon2id(result.data, cast(u64) length, password.data, cast(u64) password.count, salt.data,
         cast(u64) limits.passes, cast(u64) limits.memory, C.crypto_pwhash_argon2id_ALG_ARGON2ID13) != 0 {
         array_free(result);
@@ -1057,7 +1067,7 @@ derive_subkey :: (key: Kdf_Key, id: u64, context_label: string, length := 32) ->
     ensure_initialized();
     label: [C.crypto_kdf_CONTEXTBYTES] u8;
     memcpy(label.data, context_label.data, label.count);
-    result := NewArray(length, u8, initialized = false);
+    result := NewArray(length, u8, false);
     if C.crypto_kdf_derive_from_key(result.data, cast(u64) length, id, label.data, key.data) != 0 {
         array_free(result);
         return .[], false;
@@ -1123,7 +1133,7 @@ Aead_Decrypt :: #type (m: *u8, mlen_p: *u64, nsec: *u8, c: *u8, clen: u64, ad: *
 
 aead_encrypt :: (f: Aead_Encrypt, m: [] u8, ad: [] u8, nonce: *u8, key: *u8) -> [] u8 {
     ensure_initialized();
-    result := NewArray(m.count + AEAD_TAG_BYTES, u8, initialized = false);
+    result := NewArray(m.count + AEAD_TAG_BYTES, u8, false);
     written: u64;
     f(result.data, *written, m.data, cast(u64) m.count, ad.data, cast(u64) ad.count, null, nonce, key);
     result.count = cast(int) written;
@@ -1133,7 +1143,7 @@ aead_encrypt :: (f: Aead_Encrypt, m: [] u8, ad: [] u8, nonce: *u8, key: *u8) -> 
 aead_decrypt :: (f: Aead_Decrypt, c: [] u8, ad: [] u8, nonce: *u8, key: *u8) -> [] u8, bool {
     if c.count < AEAD_TAG_BYTES return .[], false;
     ensure_initialized();
-    result := NewArray(c.count - AEAD_TAG_BYTES, u8, initialized = false);
+    result := NewArray(c.count - AEAD_TAG_BYTES, u8, false);
     written: u64;
     if f(result.data, *written, null, c.data, cast(u64) c.count, ad.data, cast(u64) ad.count, nonce, key) != 0 {
         array_free(result);
@@ -1145,7 +1155,7 @@ aead_decrypt :: (f: Aead_Decrypt, c: [] u8, ad: [] u8, nonce: *u8, key: *u8) -> 
 
 secretstream_push :: (e: *Secretstream_Encryptor, m: [] u8, tag: Secretstream_Tag, ad: [] u8) -> [] u8, bool {
     if !e.open || e.finished return .[], false;
-    result := NewArray(m.count + SECRETSTREAM_OVERHEAD_BYTES, u8, initialized = false);
+    result := NewArray(m.count + SECRETSTREAM_OVERHEAD_BYTES, u8, false);
     written: u64;
     if C.crypto_secretstream_xchacha20poly1305_push(*e.state, result.data, *written, m.data, cast(u64) m.count, ad.data, cast(u64) ad.count, cast(u8) tag) != 0 {
         array_free(result);
@@ -1158,7 +1168,7 @@ secretstream_push :: (e: *Secretstream_Encryptor, m: [] u8, tag: Secretstream_Ta
 
 secretstream_pull :: (d: *Secretstream_Decryptor, c: [] u8, ad: [] u8) -> [] u8, Secretstream_Tag, bool {
     if !d.open || d.finished || c.count < SECRETSTREAM_OVERHEAD_BYTES return .[], .MESSAGE, false;
-    result := NewArray(c.count - SECRETSTREAM_OVERHEAD_BYTES, u8, initialized = false);
+    result := NewArray(c.count - SECRETSTREAM_OVERHEAD_BYTES, u8, false);
     written: u64;
     tag: u8;
     if C.crypto_secretstream_xchacha20poly1305_pull(*d.state, result.data, *written, *tag, c.data, cast(u64) c.count, ad.data, cast(u64) ad.count) != 0 {

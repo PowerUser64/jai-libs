@@ -373,7 +373,8 @@ any_to_sqlite_value :: (a: Any) -> Sqlite_Value, ok: bool {
             }
         case .ENUM;
             inner.type = (cast(*Type_Info_Enum) t).internal_type;
-            return any_to_sqlite_value(inner);
+            result, ok := any_to_sqlite_value(inner);
+            return result, ok;
         case .BOOL;
             out.type = .INTEGER;
             out.integer = ifx (cast(*bool) p).* then 1 else 0;
@@ -398,14 +399,16 @@ any_to_sqlite_value :: (a: Any) -> Sqlite_Value, ok: bool {
         case .STRUCT;
             if is_poly(t, type_info(Orm_Id(Orm_Nullable(int)))) {
                 inner.type = id_key_type(t);
-                return any_to_sqlite_value(inner);
+                result, ok := any_to_sqlite_value(inner);
+                return result, ok;
             }
             if is_poly(t, type_info(Orm_Nullable(int))) {
                 info := cast(*Type_Info_Struct) t;
                 has_value := (cast(*bool) ((cast(*u8) p) + info.members[1].offset_in_bytes)).*;
                 if !has_value return out, true;
                 inner.type = info.members[0].type;
-                return any_to_sqlite_value(inner);
+                result, ok := any_to_sqlite_value(inner);
+                return result, ok;
             }
             return out, false;
         case;

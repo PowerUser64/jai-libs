@@ -29,13 +29,13 @@ else #if OS == .LINUX && CPU == .ARM64 ggml_lib :: #library,no_dll "../lib/linux
 else #if OS == .MACOS && CPU == .ARM64 ggml_lib :: #library,no_dll "../lib/macos-arm64/libggml";
 else #if OS == .MACOS && CPU == .X64 ggml_lib :: #library,no_dll "../lib/macos-x64/libggml";
 else #if OS == .WINDOWS && CPU == .X64 ggml_lib :: #library,no_dll "../lib/windows-x64/ggml";
-else #assert(false, "ggml: no prebuilt library for this OS and CPU");
+else #assert false "ggml: no prebuilt library for this OS and CPU";
 
 // macOS: the C++ runtime is the system's. Linux needs nothing more: the C++ runtime is inside the archive, and dlopen and
 // threads are in glibc. Windows: advapi32, since the CPU backend reads the processor's name from the registry; the objects
 // name their other system libraries themselves.
 #if OS == .MACOS {
-    cpp_runtime :: #library,system,link_always "c++";
+    cpp_runtime :: #library,system,link_always "libc++";
 }
 #if OS == .WINDOWS {
     ggml_advapi32 :: #system_library,link_always "advapi32";

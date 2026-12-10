@@ -71,13 +71,13 @@ else #if OS == .WINDOWS && CPU == .X64 {
     // 2.0.3 asks for version 28 of the C API, and reaches ONNX Runtime through nothing else. See the README.
     onnxruntime_lib :: #library,no_dll,link_always "../../onnxruntime/lib/windows-x64/onnxruntime";
 }
-else #assert(false, "sherpa-onnx: no prebuilt library for this OS and CPU");
+else #assert false "sherpa-onnx: no prebuilt library for this OS and CPU";
 
 // macOS: the C++ runtime is the system's, and onnxruntime uses Foundation. Linux needs nothing more: the C++ runtime is
 // inside the archive. Windows needs nothing more either: the objects name their system libraries themselves, and
 // ONNX Runtime is linked above.
 #if OS == .MACOS {
-    cpp_runtime :: #library,system,link_always "c++";
+    cpp_runtime :: #library,system,link_always "libc++";
     foundation :: #system_library,link_always "Foundation";
     core_foundation :: #system_library,link_always "CoreFoundation";
 }

@@ -7,12 +7,12 @@ else #if OS == .LINUX && CPU == .ARM64 box2d_lib :: #library,no_dll "../lib/linu
 else #if OS == .MACOS && CPU == .ARM64 box2d_lib :: #library,no_dll "../lib/macos-arm64/libbox2d";
 else #if OS == .MACOS && CPU == .X64 box2d_lib :: #library,no_dll "../lib/macos-x64/libbox2d";
 else #if OS == .WINDOWS && CPU == .X64 box2d_lib :: #library,no_dll "../lib/windows-x64/box2d";
-else #assert(false, "box2d: no prebuilt library for this OS and CPU");
+else #assert false "box2d: no prebuilt library for this OS and CPU";
 
 // What the archive needs from the system. On Linux, libm, and libpthread for the built-in task scheduler (part of libc
 // from glibc 2.34, a separate library before). macOS and Windows supply both from their C runtime.
-#if OS == .LINUX box2d_m :: #system_library,link_always "m";
-#if OS == .LINUX box2d_pthread :: #system_library,link_always "pthread";
+#if OS == .LINUX box2d_m :: #system_library,link_always "libm";
+#if OS == .LINUX box2d_pthread :: #system_library,link_always "libpthread";
 
 // The archive isn't in git: it comes from a release, or with a package. Inside `#run`, OS and CPU are the machine compiling,
 // so a cross-target check, which links nothing, isn't asked for an archive it doesn't need.

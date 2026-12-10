@@ -71,14 +71,15 @@ editor_can_resize :: (class: *Plugin_Class) -> bool #no_context {
 
 // The nearest size to `w` by `h`, in logical pixels, that the editor can have.
 fit_editor_size :: (class: *Plugin_Class, w: int, h: int) -> width: int, height: int {
-    if !editor_can_resize(class) return editor_logical_size(class);
+    if !editor_can_resize(class) { width, height := editor_logical_size(class); return width, height; }
     return clamp(w, class.editor_min_width, class.editor_max_width), clamp(h, class.editor_min_height, class.editor_max_height);
 }
 
 // The size an editor of this instance opens at: the size the host last gave it, or the plugin's own.
 instance_editor_size :: (instance: *Plugin_Instance) -> width: int, height: int {
     if instance.editor_width > 0 return instance.editor_width, instance.editor_height;
-    return editor_logical_size(instance.class);
+    width, height := editor_logical_size(instance.class);
+    return width, height;
 }
 
 // Resizes the editor, as a host asks, to the nearest size it can have, in logical pixels. The canvas and the window

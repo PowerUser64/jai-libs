@@ -172,7 +172,8 @@ measure_loudness :: (samples: [] $T, channels: int, sample_rate: int) -> Loudnes
 #modify {
     return sample_type_modify(T, "measure_loudness");
 } {
-    return measure_any(samples, channels, sample_rate);
+    result, error := measure_any(samples, channels, sample_rate);
+    return result, error;
 } @UseResult
 
 // What [measure_loudness] found. Nothing in it needs freeing.
@@ -318,17 +319,20 @@ relative_threshold :: (m: Loudness_Meter) -> lufs: float64, Loudness_Error {
 
 // The highest absolute sample on `channel` so far, as a fraction of full scale. Needs `.SAMPLE_PEAK`.
 sample_peak :: (m: Loudness_Meter, channel: int) -> float64, Loudness_Error {
-    return peak(m, channel, C.ebur128_sample_peak, .SAMPLE_PEAK, "sample_peak");
+    result, error := peak(m, channel, C.ebur128_sample_peak, .SAMPLE_PEAK, "sample_peak");
+    return result, error;
 } @UseResult
 
 // The highest absolute sample on any channel so far, as a fraction of full scale. Needs `.SAMPLE_PEAK`.
 sample_peak :: (m: Loudness_Meter) -> float64, Loudness_Error {
-    return highest_peak(m, C.ebur128_sample_peak, .SAMPLE_PEAK, "sample_peak");
+    result, error := highest_peak(m, C.ebur128_sample_peak, .SAMPLE_PEAK, "sample_peak");
+    return result, error;
 } @UseResult
 
 // The highest sample on `channel` in the last [add_frames] call only. Needs `.SAMPLE_PEAK`.
 last_sample_peak :: (m: Loudness_Meter, channel: int) -> float64, Loudness_Error {
-    return peak(m, channel, C.ebur128_prev_sample_peak, .SAMPLE_PEAK, "last_sample_peak");
+    result, error := peak(m, channel, C.ebur128_prev_sample_peak, .SAMPLE_PEAK, "last_sample_peak");
+    return result, error;
 } @UseResult
 
 // The highest true peak on `channel` so far, as a fraction of full scale: the peak between samples as well as at them,
@@ -347,18 +351,21 @@ last_sample_peak :: (m: Loudness_Meter, channel: int) -> float64, Loudness_Error
 // assert(abs(peak_to_db(true_peak(meter, 0)) - -6.02) < 0.4); // EBU Tech 3341, case 16
 // ```
 true_peak :: (m: Loudness_Meter, channel: int) -> float64, Loudness_Error {
-    return peak(m, channel, C.ebur128_true_peak, .TRUE_PEAK, "true_peak");
+    result, error := peak(m, channel, C.ebur128_true_peak, .TRUE_PEAK, "true_peak");
+    return result, error;
 } @UseResult
 
 // The highest true peak on any channel so far, as a fraction of full scale. Needs `.TRUE_PEAK`.
 true_peak :: (m: Loudness_Meter) -> float64, Loudness_Error {
-    return highest_peak(m, C.ebur128_true_peak, .TRUE_PEAK, "true_peak");
+    result, error := highest_peak(m, C.ebur128_true_peak, .TRUE_PEAK, "true_peak");
+    return result, error;
 } @UseResult
 
 // The highest true peak on `channel` in the last [add_frames] call only. Needs `.TRUE_PEAK`. The interpolation looks
 // back a few samples, so the start of a call still sees the end of the one before.
 last_true_peak :: (m: Loudness_Meter, channel: int) -> float64, Loudness_Error {
-    return peak(m, channel, C.ebur128_prev_true_peak, .TRUE_PEAK, "last_true_peak");
+    result, error := peak(m, channel, C.ebur128_prev_true_peak, .TRUE_PEAK, "last_true_peak");
+    return result, error;
 } @UseResult
 
 // A peak as a fraction of full scale, in dB: dBFS for a sample peak, dBTP for a true peak. Minus infinity for 0.
@@ -487,7 +494,7 @@ Loudness_Readings :: struct(T: Type) {
 }
 
 for_expansion :: (r: Loudness_Readings, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "ebur128.readings: this goes forward, by value");
+    #assert flags == 0 "ebur128.readings: this goes forward, by value";
     m := r.meter;
     m.error = .{};
     it_index := -1;

@@ -841,7 +841,7 @@ count_allocations :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory
         arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost: s32;
     }
 
-    libc :: #system_library "c";
+    libc :: #system_library "libc";
     mallinfo :: () -> Mallinfo #c_call #foreign libc;
 
     close_frees_what_c_allocated :: (t: *Test) {

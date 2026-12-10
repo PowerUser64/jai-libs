@@ -5627,7 +5627,7 @@ av_get_audio_frame_duration2 :: (par: *AVCodecParameters, frame_bytes: s32) -> s
 // No members can be added to this struct without a major bump, if new elements have been added
 // after this struct in AVFormatContext or AVIOContext.
 AVIOInterruptCB :: struct {
- callback: (unknown0: *void) -> s32 #c_call #align 8;
+ callback: (unknown0: *void) -> s32 #c_call;
  opaque: *void;
 }
 // Directory entry types.

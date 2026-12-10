@@ -38,17 +38,17 @@ else #if OS == .LINUX && CPU == .ARM64 faust_lib :: #library,no_dll "../lib/linu
 else #if OS == .MACOS && CPU == .ARM64 faust_lib :: #library,no_dll "../lib/macos-arm64/libfaust";
 else #if OS == .MACOS && CPU == .X64 faust_lib :: #library,no_dll "../lib/macos-x64/libfaust";
 else #if OS == .WINDOWS && CPU == .X64 faust_lib :: #library,no_dll "../lib/windows-x64/faust";
-else #assert(false, "faust: no prebuilt library for this OS and CPU");
+else #assert false "faust: no prebuilt library for this OS and CPU";
 
 // What LLVM's BUILDINFO.txt lists, plus Faust's own ws2_32 and pthread. No program refers to these by name, hence
 // link_always. The names differ from llvm-faust's so both modules can be imported together.
 #if OS == .LINUX {
     // Part of libc since glibc 2.34; these are for older systems.
-    faust_dl :: #system_library,link_always "dl";
-    faust_pthread :: #system_library,link_always "pthread";
-    faust_rt :: #system_library,link_always "rt";
+    faust_dl :: #system_library,link_always "libdl";
+    faust_pthread :: #system_library,link_always "libpthread";
+    faust_rt :: #system_library,link_always "librt";
 } else #if OS == .MACOS {
-    faust_cxx :: #system_library,link_always "c++";
+    faust_cxx :: #system_library,link_always "libc++";
 } else #if OS == .WINDOWS {
     faust_psapi :: #system_library,link_always "psapi";
     faust_shell32 :: #system_library,link_always "shell32";

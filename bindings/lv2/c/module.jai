@@ -365,7 +365,7 @@ Extension_Data_Feature :: struct {
 //     This is for access to large data that can only possibly work if the UI
 //     and plugin are running in the same process.  For all other things, use
 //     the normal LV2 UI communication system.
- data_access: (uri: *u8) -> *void #c_call #align 8;
+ data_access: (uri: *u8) -> *void #c_call;
 }
 // The best Pulses Per Quarter Note for tempo-based uint32_t timestamps. Equal to 2^12 * 5 * 7 * 9 *
 // 11 * 13 * 17, which is evenly divisible by all integers from 1 through 18 inclusive, and powers
@@ -763,7 +763,7 @@ Options_Interface :: struct {
 //     instance functions may be called concurrently.
 //
 // Returns Bitwise OR of Options_Status values.
- get: (instance: Handle, options: *Options_Option) -> u32 #c_call #align 8;
+ get: (instance: Handle, options: *Options_Option) -> u32 #c_call;
 //     Set the given options.
 //
 //     This function is in the "instantiation" LV2 threading class, so no other
@@ -920,7 +920,7 @@ State_Interface :: struct {
 //     Plugins that dynamically modify state while running, however, must take
 //     care to do so in such a way that a concurrent call to save() will save a
 //     consistent representation of plugin state for a single instant in time.
- save: (instance: Handle, store: State_Store_Function, handle: State_Handle, flags: u32, features: **Feature) -> State_Status #c_call #align 8;
+ save: (instance: Handle, store: State_Store_Function, handle: State_Handle, flags: u32, features: **Feature) -> State_Status #c_call;
 //     Restore plugin state using a host-provided `retrieve` callback.
 //
 // - instance: The instance handle of the plugin.
@@ -1262,7 +1262,7 @@ UI_Idle_Interface :: struct {
 // Returns non-zero if the UI has been closed, in which case the host
 //     should stop calling idle(), and can either completely destroy the UI, or
 //     re-show it and resume calling idle().
- idle: (ui: UI_Handle) -> s32 #c_call #align 8;
+ idle: (ui: UI_Handle) -> s32 #c_call;
 }
 // UI Show Interface (UI__showInterface)
 //
@@ -1284,7 +1284,7 @@ UI_Show_Interface :: struct {
 //     UI__windowTitle.
 //
 // Returns 0 on success, or anything else to stop being called.
- show: (ui: UI_Handle) -> s32 #c_call #align 8;
+ show: (ui: UI_Handle) -> s32 #c_call;
 //     Hide the window for this UI.
 //
 // Returns 0 on success, or anything else to stop being called.
@@ -1385,7 +1385,7 @@ Worker_Interface :: struct {
 // - handle: Must be passed to `respond` if it is called.
 // - size: The size of `data`.
 // - data: Data from run(), or NULL.
- work: (instance: Handle, respond: Worker_Respond_Function, handle: Worker_Respond_Handle, size: u32, data: *void) -> Worker_Status #c_call #align 8;
+ work: (instance: Handle, respond: Worker_Respond_Function, handle: Worker_Respond_Handle, size: u32, data: *void) -> Worker_Status #c_call;
 //     Handle a response from the worker.  This is called by the host in the
 //     run() context when a response from the worker is ready.
 //

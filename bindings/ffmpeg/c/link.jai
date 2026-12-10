@@ -38,14 +38,14 @@ shared_build_loads :: (name: string) -> bool {
 
 else #if OS == .MACOS && CPU == .X64 ffmpeg_lib :: #library,no_dll "../lib/macos-x64/libffmpeg";
 else #if OS == .WINDOWS && CPU == .X64 ffmpeg_lib :: #library,no_dll "../lib/windows-x64/ffmpeg";
-else #assert(false, "ffmpeg: no prebuilt library for this OS and CPU");
+else #assert false "ffmpeg: no prebuilt library for this OS and CPU";
 
 // What the archive needs from the system. Everything else (hardware acceleration, frameworks) is disabled in tools/build_libs.jai.
 #if OS == .LINUX {
     // Part of libc since glibc 2.34; the archive's floor is 2.28.
-    ffmpeg_pthread :: #system_library,link_always "pthread";
+    ffmpeg_pthread :: #system_library,link_always "libpthread";
     // dav1d looks up glibc's __pthread_get_minstack with dlsym. Also part of libc since 2.34.
-    ffmpeg_dl :: #system_library,link_always "dl";
+    ffmpeg_dl :: #system_library,link_always "libdl";
 }
 
 #if OS == .WINDOWS {

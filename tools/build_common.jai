@@ -20,7 +20,7 @@ host_platform :: () -> string {
     else #if OS == .MACOS && CPU == .ARM64 return "macos-arm64";
     else #if OS == .MACOS && CPU == .X64   return "macos-x64";
     else #if OS == .WINDOWS && CPU == .X64 return "windows-x64";
-    else { #assert(false, "unsupported host"); return ""; }
+    else { #assert false "unsupported host"; return ""; }
 }
 
 // True when the script was run with `-- force`.

@@ -513,7 +513,7 @@ git_submodule_recurse_t :: enum u32 {
  GIT_SUBMODULE_RECURSE_ONDEMAND :: ONDEMAND;
 }
 git_writestream :: struct {
- write: (stream: *git_writestream, buffer: *u8, len: u64) -> s32 #c_call #align 8;
+ write: (stream: *git_writestream, buffer: *u8, len: u64) -> s32 #c_call;
  close: (stream: *git_writestream) -> s32 #c_call;
  free: (stream: *git_writestream) -> void #c_call;
 }
@@ -1166,7 +1166,7 @@ git_diff_find_t :: enum u32 {
  GIT_DIFF_FIND_REMOVE_UNMODIFIED :: FIND_REMOVE_UNMODIFIED;
 }
 git_diff_similarity_metric :: struct {
- file_signature: (out: **void, file: *git_diff_file, fullpath: *u8, payload: *void) -> s32 #c_call #align 8;
+ file_signature: (out: **void, file: *git_diff_file, fullpath: *u8, payload: *void) -> s32 #c_call;
  buffer_signature: (out: **void, file: *git_diff_file, buf: *u8, buflen: u64, payload: *void) -> s32 #c_call;
  free_signature: (sig: *void, payload: *void) -> void #c_call;
  similarity: (score: *s32, siga: *void, sigb: *void, payload: *void) -> s32 #c_call;

@@ -57,7 +57,7 @@ module_exit :: () -> bool #c_call {
 // FNV-1a hashes of "vst3-<n>:<id>" for n 0 to 3. Changing either changes the plugin hosts see. `ok` is false when
 // vst3_class_id is set but isn't 32 hex digits.
 vst3_class_id :: (info: Plugin_Info) -> Tuid, ok: bool {
-    if info.vst3_class_id return tuid_from_text(info.vst3_class_id);
+    if info.vst3_class_id { result, ok := tuid_from_text(info.vst3_class_id); return result, ok; }
     words: [4] u32;
     for * words it.* = fnv1a(tprint("vst3-%:%", it_index, info.id));
     return make_tuid(words[0], words[1], words[2], words[3]), true;
@@ -513,7 +513,7 @@ component_methods :: () -> Vst3_Methods(Vst3.IComponentVtbl, Vst3.IComponent) {
         with_main_context(#code {
             if state {
                 push_allocator(plugin_heap());
-                if !p.pending.count p.pending = NewArray(MAX_PENDING, Pending, initialized = false);
+                if !p.pending.count p.pending = NewArray(MAX_PENDING, Pending, false);
                 activate(p.instance, p.sample_rate, p.max_frames);
                 p.latency_told = false;
             } else {

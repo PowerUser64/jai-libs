@@ -15,7 +15,7 @@
 // for 1..100 assert(tick(*a) == tick(*b));
 // ```
 White_Noise :: struct(T: Type = float32) {
-    #assert(T == float32 || T == float64, "dsp.White_Noise: T is float32 or float64");
+    #assert T == float32 || T == float64 "dsp.White_Noise: T is float32 or float64";
     state: u64;
 }
 
@@ -37,7 +37,7 @@ process :: (noise: *White_Noise($T), out: [] T) {
 // Pink noise: power falling by half, -3 dB, with each octave, with an RMS of about 0.2, rarely past ±1. The zero
 // value is seed 0 and works.
 Pink_Noise :: struct(T: Type = float32) {
-    #assert(T == float32 || T == float64, "dsp.Pink_Noise: T is float32 or float64");
+    #assert T == float32 || T == float64 "dsp.Pink_Noise: T is float32 or float64";
     white: White_Noise(float64);
     b: [7] float64;
 }

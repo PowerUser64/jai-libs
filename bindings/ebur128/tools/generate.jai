@@ -37,7 +37,7 @@ main :: () {
     else #if OS == .LINUX archive := "lib/linux-arm64/libebur128";
     else #if CPU == .ARM64 archive := "lib/macos-arm64/libebur128";
     else archive := "lib/macos-x64/libebur128";
-    #if OS == .WINDOWS #assert(false, "generate on a 64-bit Unix host: the unsigned long rewrite below expects u64");
+    #if OS == .WINDOWS #assert false "generate on a 64-bit Unix host: the unsigned long rewrite below expects u64";
     // The name carries a path on purpose: a bare name would also match a system libebur128.
     array_add(*o.libraries, .{ filename = archive, identifier = "ebur128_lib" });
     o.generate_library_declarations = false; // link.jai picks the archive for each platform

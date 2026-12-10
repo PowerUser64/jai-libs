@@ -38,10 +38,10 @@ shared_build_loads :: (name: string) -> bool {
 else #if OS == .MACOS && CPU == .ARM64 ebur128_lib :: #library,no_dll "../lib/macos-arm64/libebur128";
 else #if OS == .MACOS && CPU == .X64   ebur128_lib :: #library,no_dll "../lib/macos-x64/libebur128";
 else #if OS == .WINDOWS && CPU == .X64 ebur128_lib :: #library,no_dll "../lib/windows-x64/ebur128";
-else #assert(false, "ebur128: no prebuilt library for this OS and CPU");
+else #assert false "ebur128: no prebuilt library for this OS and CPU";
 
 // What the archive needs from the system: libm on Linux. macOS and Windows have it in their C runtime.
-#if OS == .LINUX ebur128_m :: #system_library,link_always "m";
+#if OS == .LINUX ebur128_m :: #system_library,link_always "libm";
 
 // The archive isn't in git: it comes from a release, or with a package. Inside `#run`, OS and CPU are the machine compiling,
 // so a cross-target check, which links nothing, isn't asked for an archive it doesn't need.

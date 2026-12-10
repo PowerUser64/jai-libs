@@ -89,7 +89,8 @@ fingerprint :: (samples: [] s16, sample_rate: int, channels: int, algorithm := C
     }
     error = feed(*f, samples);
     if error return .{}, error;
-    return finish(*f);
+    result, the_error := finish(*f);
+    return result, the_error;
 } @UseResult
 
 // One fingerprint in progress, for audio that arrives in pieces: [open_fingerprinter], [start], any number of [feed],

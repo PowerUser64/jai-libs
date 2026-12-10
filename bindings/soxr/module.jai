@@ -250,7 +250,8 @@ Soxr_Resampler :: struct {
 open_resampler :: (input_rate: float64, output_rate: float64, channels := 1, options := Soxr_Options.{}) -> Soxr_Resampler, error: string {
     error := check_rates(input_rate, output_rate, "open_resampler");
     if error return .{}, error;
-    return create(input_rate, output_rate, channels, options, false, "open_resampler");
+    result, the_error := create(input_rate, output_rate, channels, options, false, "open_resampler");
+    return result, the_error;
 } @Opens
 
 // Makes a resampler whose ratio can change while it runs, with [set_io_ratio], for effects such as varispeed,
