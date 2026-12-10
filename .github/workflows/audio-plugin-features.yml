@@ -1,0 +1,110 @@
+# tests/features (libs/audio-plugin): a plugin with a sidechain, MIDI controllers in VST3, parameter groups, readonly
+# parameters, extra state, migration, a reported latency and the transport, through each format's validator. The checks
+# of what it does are in tests/features.jai, which audio-plugin.yml runs with the rest of the framework's tests; these
+# are what only a host's or a validator's own code can say. A push runs Linux only unless its commit message holds
+# [all platforms].
+name: audio-plugin-features
+on:
+  push:
+    branches: [trunk]
+    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/lv2/**", ".github/workflows/audio-plugin-features.yml"]
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    uses: ./.github/workflows/_platforms.yml
+
+  validators:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+        working-directory: libs/audio-plugin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Get the archives audio-plugin imports
+        working-directory: .
+        run: jaic build.jai -interp -- libs audio-plugin
+      - name: Build the plugins
+        run: |
+          jaic tests/features/build.jai -import_dir ..
+          jaic tests/features/resizing/build.jai -import_dir ..
+          jaic tests/features/storm/build.jai -import_dir ..
+      - name: Get clap-validator
+        if: matrix.plat != 'linux-arm64'
+        run: jaic tools/fetch_validator.jai -interp
+      - name: Restore clap-validator built from source
+        if: matrix.plat == 'linux-arm64'
+        id: validator-cache
+        uses: actions/cache@v4
+        with:
+          path: libs/audio-plugin/.build/clap-validator-cargo
+          key: clap-validator-152b9823e992d782c5c1fd33bca0295478b919aa-${{ matrix.os }}
+      - name: Build clap-validator from source
+        if: matrix.plat == 'linux-arm64' && steps.validator-cache.outputs.cache-hit != 'true'
+        run: |
+          command -v cargo || { curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; . "$HOME/.cargo/env"; }
+          cargo install --locked --git https://github.com/free-audio/clap-validator --rev 152b9823e992d782c5c1fd33bca0295478b919aa --root .build/clap-validator-cargo
+      - name: Put clap-validator in place
+        if: matrix.plat == 'linux-arm64'
+        run: |
+          mkdir -p .build/clap-validator
+          cp .build/clap-validator-cargo/bin/clap-validator .build/clap-validator/clap-validator
+      - name: Validate Features.clap with clap-validator
+        run: |
+          ./.build/clap-validator/clap-validator validate tests/features/Features.clap
+          ./.build/clap-validator/clap-validator validate tests/features/resizing/Resizing.clap
+          ./.build/clap-validator/clap-validator validate tests/features/storm/Storm.clap
+      - name: Get pluginval
+        if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
+        run: jaic tools/fetch_pluginval.jai -interp
+      # pluginval on Features.vst3, with 2093 parameters: its one job here is to say they do no harm. Not on macos-x64's
+      # GUI tests or linux-arm64 (no release), as in tools/run_pluginval.jai.
+      - name: Validate Features.vst3 with pluginval, under Xvfb on Linux
+        if: ${{ !cancelled() && matrix.plat != 'linux-arm64' && runner.os == 'Linux' }}
+        run: |
+          xvfb-run -a "$(cat .build/pluginval/path.txt)" --strictness-level 10 --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/Features.vst3"
+          xvfb-run -a "$(cat .build/pluginval/path.txt)" --strictness-level 10 --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/resizing/Resizing.vst3"
+      - name: Validate Features.vst3 with pluginval
+        if: ${{ !cancelled() && matrix.plat != 'linux-arm64' && runner.os != 'Linux' }}
+        shell: bash
+        run: |
+          "$(cat .build/pluginval/path.txt)" --strictness-level 10 ${{ matrix.plat == 'macos-x64' && '--skip-gui-tests' || '' }} --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/Features.vst3"
+          "$(cat .build/pluginval/path.txt)" --strictness-level 10 ${{ matrix.plat == 'macos-x64' && '--skip-gui-tests' || '' }} --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/resizing/Resizing.vst3"
+      - name: Restore Steinberg's validator
+        if: ${{ !cancelled() }}
+        id: vst3-validator-cache
+        uses: actions/cache@v4
+        with:
+          path: libs/audio-plugin/.build/vst3-validator
+          key: vst3-validator-3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96-${{ matrix.os }}
+      - name: Install GTK 3 and gtkmm for vst3sdk's CMake project
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.vst3-validator-cache.outputs.cache-hit != 'true' }}
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libgtkmm-3.0-dev
+      - name: Build Steinberg's validator from vst3sdk
+        if: ${{ !cancelled() && steps.vst3-validator-cache.outputs.cache-hit != 'true' }}
+        run: jaic tools/build_vst3_validator.jai -interp
+      - name: Validate Features.vst3 with Steinberg's validator
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          ./.build/vst3-validator/validator tests/features/Features.vst3 | tee validator.txt
+          grep -q " 0 tests failed" validator.txt
+          ./.build/vst3-validator/validator tests/features/resizing/Resizing.vst3 | tee validator.txt
+          grep -q " 0 tests failed" validator.txt
+      - name: Check Features.lv2 against the LV2 specifications, and run it with lilv
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y lilv-utils lv2-dev sordi
+          mkdir -p "$HOME/.lv2" && cp -R tests/features/Features.lv2 "$HOME/.lv2/"
+          lv2_validate tests/features/Features.lv2/manifest.ttl tests/features/Features.lv2/Features.ttl
+          lv2info urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.features | grep -i sidechain

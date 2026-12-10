@@ -487,7 +487,11 @@ end_vectors :: (conn: Orm_Conn, err: Sqlite_Error) -> Sqlite_Error {
         release_savepoint(conn.db, VECTOR_SAVEPOINT);
         return err;
     }
-    return release_savepoint(conn.db, VECTOR_SAVEPOINT);
+    // Only the outermost release can fail, since it is the COMMIT. That leaves the transaction open, for nothing later to
+    // make permanent, and releasing again after undoing the writes can fail the same way. So it ends here.
+    released := release_savepoint(conn.db, VECTOR_SAVEPOINT);
+    if released.kind && in_transaction(conn.db) exec(conn.db, "ROLLBACK");
+    return released;
 }
 
 // The code assigning a row's key to `rowid`.
@@ -530,7 +534,7 @@ find_vector_member :: (info: *Type_Info_Struct, path: string) -> *Vector_Member 
 }
 
 nearest_models_code :: (T: Type, member: Code, where: Code, call: Code) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     sql, vector, filtered := nearest_sql_parts(*w, T, member, where, call);
     if !sql return "";
     b: String_Builder;
@@ -580,7 +584,7 @@ nearest_sql_parts :: (w: *Filter_Walk, T: Type, member: Code, where: Code, call:
 }
 
 nearest_sql_text :: (T: Type, member: Code, where: Code, call: Code) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     sql := nearest_sql_parts(*w, T, member, where, call);
     return sql;
 }

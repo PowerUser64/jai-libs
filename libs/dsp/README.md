@@ -27,6 +27,11 @@ process(*f, block);                                                   // In plac
 bell := design_rbj(.PEAKING, 2500, 48000, q = 1.4, gain_db = -6);   // One Biquad_Coefficients
 s: Svf;  init(*s, .LOWPASS, 800, 48000, q = 4);  set_cutoff(*s, 1200); // Modulate every sample if you like
 g: Smoother;  init(*g, time_ms = 20, rate = 48000);  set_target(*g, 0.5);  apply(*g, block);
+
+// Automation, once a block, without clicks: the coefficients move in a straight line to the new design. If the design
+// fails, as for a cutoff at or past Nyquist, the filter holds; a Biquad's design_rbj would ramp to passing signal through,
+// so keep its frequency under half the rate.
+process_ramped(*f, input, output, design_butterworth(4, new_cutoff, rate = 48000));
 ```
 
 | What | Procedures and types |
@@ -36,7 +41,8 @@ g: Smoother;  init(*g, time_ms = 20, rate = 48000);  set_target(*g, 0.5);  apply
 | An analog biquad through the bilinear transform, with prewarping | `bilinear_biquad` |
 | FIR by the window method | `fir_kaiser`, `fir_windowed` (any window), `kaiser_order`, `kaiser_beta`, `kaiser_attenuation` |
 | Response | `response_at`, `magnitude_db`, `freqz` (SciPy's grid), `pole_radius` |
-| Streaming | `Biquad` (transposed direct form II), `Sos_Filter` (up to 16 sections, inline), `Svf` (trapezoidal state-variable, every kind, cutoff modulatable per sample), `One_Pole` (trapezoidal lowpass or highpass), `Dc_Blocker` |
+| Streaming | `Biquad` (transposed direct form II), `Sos_Filter` (up to 16 sections, inline), `Svf` (trapezoidal state-variable, every kind; `set_cutoff`, `set_q`, `set_gain_db`, `set_parameters` keep the state, and may be called per sample), `One_Pole` (trapezoidal lowpass or highpass), `Dc_Blocker`, `Fir_Filter` (any taps, from `fir_kaiser`) |
+| Automation | `process_ramped` on `Biquad`, `Sos_Filter` and `Svf`: coefficients move in a straight line to the new ones across a block, landing on the last sample |
 | Smoothing | `Smoother` (`.EXPONENTIAL`, a one-pole with time constant `time_ms`; `.LINEAR`, a ramp of exactly `time_ms`); targets take effect at the next sample |
 | Offline, as SciPy | `lfilter`, `sosfilt`, `filtfilt` (for `b, a` and for a `Sos`) |
 
@@ -51,6 +57,19 @@ g: Smoother;  init(*g, time_ms = 20, rate = 48000);  set_target(*g, 0.5);  apply
 - The `Svf` gives exactly the RBJ response with the same arguments (the tests check impulse responses to 1e-10), and
   stays bounded when its cutoff jumps anywhere between 20 Hz and 20 kHz every sample, where a direct-form biquad
   whose coefficients jump the same way blows up.
+- **Automation.** How often to change a filter, measured: 1 kHz through a peaking filter at Q 2, gain or frequency
+  smoothed over 20 ms, by the peak left above 8 kHz relative to the tone (`tests/automation.jai` checks stepping against the ramp):
+
+  | How | Peak above 8 kHz | Cost |
+  |---|---|---|
+  | `Biquad`, the knob's jump stepped in at once | -25 to -32 dB | one design a block, 110 ns |
+  | `Biquad`, smoothed, `set_coefficients` every 128 samples | -47 to -51 dB | the same |
+  | `Biquad`, smoothed, `process_ramped` every 128 samples | -93 dB | the same, plus 5 additions a sample |
+  | `Svf`, smoothed, `set_cutoff` every 128 samples | -43 dB | one `set_cutoff`, 25 ns |
+  | `Svf`, smoothed, `set_cutoff` every sample | -87 dB | 25 ns a sample |
+
+  So ramp, and give the smoother the block's rate. Also, a `Sos_Filter` stepped far enough gets to infinity where a
+  ramped one doesn't: see the top of `filter.jai`.
 - K-weighting (ITU-R BS.1770) is two `bilinear_biquad`s: see `tests/golden/k_weighting.jai`. It matches BS.1770's
   published 48 kHz coefficients to 1e-13, and libebur128's integrated loudness of a test signal to 3e-10 LU at
   48 and 44.1 kHz (`tools/check_ebur128.jai`, run in CI).
@@ -60,7 +79,8 @@ g: Smoother;  init(*g, time_ms = 20, rate = 48000);  set_target(*g, 0.5);  apply
 - Denormals: filters decaying towards silence produce them, and on x64 they're slow. Flush them to zero around the
   audio callback.
 
-Golden data in `tests/golden/filters.jai` comes from `tools/oracle/filters.py` (SciPy; maintainer-only, needs
+Golden data in `tests/golden/filters.jai` comes from `tools/oracle/filters.py`, and `tools/oracle/oversample.py` prints
+what's in `tests/oversample.jai` and `tests/automation.jai` (SciPy; maintainer-only, needs
 `uv venv` and `uv pip install scipy numpy`). Examples: `examples/eq.jai` (a three-band EQ, measured against its
 design) and `examples/filter_response.jai` (four filter families as a table and a text plot).
 
@@ -98,7 +118,7 @@ float_to_int16_dithered(samples, pcm, *dither);
 | Oscillators | `Poly_Blep_Oscillator(T)`: sine, and saw, square (with pulse width) and triangle band-limited by PolyBLEP / PolyBLAMP. Phase in `float64`, `reset(*osc, phase)`, frequency changes on their sample. |
 | Noise | `White_Noise(T)` (SplitMix64, seedable, the same samples on every platform), `Pink_Noise(T)` (Kellett's filter). |
 | Delay | `Delay_Line(T)`: whole-sample, linear, cubic (3rd-order Lagrange) and first-order allpass reads, any delay per sample. |
-| Dynamics | `Envelope_Follower(T)`: `.PEAK` or `.RMS`, attack and release time constants. |
+| Dynamics | `Envelope_Follower(T)`: `.PEAK` or `.RMS`, attack and release time constants, and for a true RMS with a fast attack `rms_window_ms`. `examples/compressor.jai` builds a compressor on it. |
 | Formats | `interleave`, `deinterleave`; `float_to_int16/24/32`, `int16/24/32_to_float` (scale 2^(bits-1), rounding, clipping, NaN to 0); `pack_int24`/`unpack_int24`; `Tpdf_Dither` and `float_to_int16_dithered`, `float_to_int24_dithered`. |
 | Levels | `db_to_amplitude`, `amplitude_to_db`, for `float32` or `float64`. |
 | Denormals | `float_mode`, `set_float_mode`, `FLUSH_TO_ZERO_FLAGS` (FTZ+DAZ on x64, FZ on arm64), `with_denormals_flushed(#code {...})`. LLVM intrinsics: compiled code only, not `#run` or `-interp`. |
@@ -121,6 +141,11 @@ Measured, in `tests/` (each check has a mutation it catches):
 - Formats: every int16 and every int24 round trip through `float32` unchanged; TPDF dither within one step of plain
   rounding, error mean 0 and variance 1/4 step² at every DC offset tried.
 
+- RMS with `rms_window_ms`: for a sine, once settled, within the ripple the window leaves, whatever the attack and
+  release: RMS sqrt(1 ± a), with a = 1 / sqrt(1 + (4π f w)²) for frequency f and window w in seconds. A sine of peak 0.5,
+  true RMS 0.3536, at 997 Hz with 50 ms reads 0.3536 ± 0.0003; at 100 Hz with 10 ms, 0.340 to 0.367. Without a window,
+  at 5 and 100 ms, 0.47.
+
 Examples: `examples/tone.jai` writes `.build/tone.wav` (16-bit stereo, dithered, read back with the stdlib's
 `Wav_File`); `examples/delay.jai` prints a modulated feedback echo's decay.
 
@@ -139,6 +164,15 @@ fft_forward(*plan, frame, bins);       // 1024 reals -> 513 bins (numpy.fft.rfft
 
 reverb: Partitioned_Convolver(float32); init(*reverb, impulse_response, block_size = 256); defer close(*reverb);
 process(*reverb, input, output);       // any block size; output is the convolution 256 samples late
+                                       // zero_latency = true in init: not late, for 2 more FFTs per call
+
+gate: Stft_Stream(float32); init(*gate, .{ n_fft = 1024, hop = 256 }); defer close(*gate);
+process(*gate, input, output, #code { for *gate.bins if abs(it.*) < 0.01 it.* = .{}; }); // any block size
+
+os: Oversampler(float32); init(*os, factor = 4, max_block = 512); defer close(*os);
+up := upsample(*os, input);            // factor times as many samples
+for *up it.* = shape(it.*);            // a nonlinearity that doesn't alias
+downsample(*os, up, output);           // late by oversampler_latency(os)
 
 features := whisper_log_mel(samples_16k); defer free_frames(*features);   // 80 bands every 10 ms, as Whisper
 ```
@@ -149,21 +183,38 @@ features := whisper_log_mel(samples_16k); defer free_frames(*features);   // 80 
 | FFT | `Fft_Plan(T)` (complex) and `Real_Fft_Plan(T)`, float32 or float64, any size from 1: radix 4, 2, 3, 5 and a general odd radix up to 31 (Stockham, no bit reversal), Bluestein's algorithm beyond; `fft_forward`, `fft_inverse` (in place or not), `Fft_Norm` `.BACKWARD`/`.ORTHO`/`.FORWARD`; one-shot `fft`, `ifft`, `rfft`, `irfft`; `fft_good_size`, `rfft_frequencies` |
 | Windows | `make_window`, `fill_window`: `Dsp_Window` `.RECTANGULAR`, `.HANN`, `.HAMMING`, `.BLACKMAN`, `.BLACKMAN_HARRIS`, `.FLAT_TOP`, `.KAISER` (β), `.TUKEY` (α); periodic or symmetric, as `scipy.signal.get_window` |
 | Hilbert | `analytic_signal` (planned, or one-shot as `scipy.signal.hilbert`), `hilbert_transform`, `hilbert_envelope` |
-| Convolution | `convolve_direct`, `convolve_fft` with `Dsp_Convolve_Mode` `.FULL`/`.SAME`/`.VALID`; `Partitioned_Convolver(T)`: uniformly partitioned overlap-save with a frequency-domain delay line, latency = block size |
+| Convolution | `convolve_direct`, `convolve_fft` with `Dsp_Convolve_Mode` `.FULL`/`.SAME`/`.VALID`; `Partitioned_Convolver(T)`: uniformly partitioned overlap-save with a frequency-domain delay line, latency = block size, or none with `zero_latency = true` |
 | Correlation | `cross_correlate` (`scipy.signal.correlate`), `correlation_lags`, `find_lag` (integer and parabola-refined lag) |
 | Spectral | `stft`, `istft` (librosa's framing, centring, `Dsp_Stft_Padding` `.ZEROS`/`.REFLECT`, window-square normalization), `Stft(T)` for one frame at a time, `spectrogram`, `welch_psd` (`scipy.signal.welch`: detrend, density or spectrum), `check_cola`, `check_nola`; results are `Dsp_Frames(E)`, one row per frame |
+| Streams | `Stft_Stream(T)`: an STFT and overlap-add over blocks of any size, `process(*s, input, output, #code { change s.bins })` or `analyze(*s, input, #code { read s.bins })`, late by `stream_latency`, n_fft - 1. `init` refuses a window and hop that can't give the input back by what its worst sample would amplify noise by (`stream_noise_gain`), for each sample type, unless `analysis_only` |
+| Oversampling | `Oversampler(T)`: 2, 4, 8 or 16 times by linear-phase half-band FIR stages, `upsample`, `downsample`, `oversampler_latency` |
 | Features | `Mel_Filterbank(T)` from `make_mel_filterbank` (Slaney or HTK scale, Slaney or no norm, as `librosa.filters.mel`), `apply_mel_filterbank`, `hz_to_mel`, `mel_to_hz`, `mel_spectrogram`, `power_to_db`, `log_mel`, `mfcc` (orthonormal DCT-II, lifter), `mfcc_from_log_mel`, `whisper_log_mel` |
 
 **Real time.** `make_*` and `init` allocate from `context.allocator`; transforms on a plan, `analytic_signal` on a
-plan, `Partitioned_Convolver`'s `process`, `Stft`'s `transform_frame`/`inverse_frame` and `apply_mel_filterbank`
-allocate nothing and take no locks. A plan or convolver has scratch space, so use one per thread. The one-shot
+plan, `Partitioned_Convolver`'s `process`, `Stft`'s `transform_frame`/`inverse_frame`, `Stft_Stream`, `Oversampler`
+and `apply_mel_filterbank` allocate nothing and take no locks. So do `design_rbj` and the `design_*` IIR procedures,
+which return by value and whose errors are constants, so a filter can be redesigned on the audio thread, even when
+automation takes it past Nyquist. `tests/realtime.jai` runs every one of these paths counting allocator calls and
+temporary storage. A plan or convolver has scratch space, so use one per thread. The one-shot
 procedures (`fft`, `convolve_fft`, `stft`, `welch_psd`, `mfcc`, ...) allocate their results, and say so.
 
 **Compile time.** Plans, windows and mel filterbanks can be made in `#run` and kept as constants
 (`BANK :: #run make_mel_filterbank(float32, 16000, 400, 80);`); the tests do so.
 
-**`Complex` and `Math`.** The stdlib's `Math` exports a `Complex` too (a `Vector2`). In a file that imports `Math`
-before `dsp`, plain `Complex` means Math's: write `Complex32`/`Complex64`, or `dsp.Complex(T)`, or import `dsp` first.
+**`Complex`.** The stdlib's `Math` has no complex type in Jacket 0.45, so `Complex(T)`, `Complex32` and `Complex64` are
+unambiguous whichever of the two you import first; the tests import `Math` first.
+
+**Oversampling, measured.** What's asked for is delivered: each stage's design is measured and
+redone until its stopband meets `attenuation_db`, because Kaiser's formulas alone fall up to 10 dB short on the
+wide transitions of the later stages. `tests/oversample.jai` checks every image of every tone in the passband, from the
+impulse response's spectrum, for factors 2 to 16, passbands 0.5 to 0.95 and 60 to 140 dB in float64, and 60 to 110 dB in
+float32. `init` accepts up to 280 dB in float64 (-281.8 dB by an independent 80-bit evaluation of a 2x stage) and 110 dB in
+float32, returns an error for anything it can't meet, and isn't real-time safe: about 1 ms at the defaults, 160 ms at a
+passband of 0.999. Passband ripple is as small as the images. On the same machine, for
+`Oversampler(float32)` at the default 100 dB and 0.9 of Nyquist, up and down, per input sample: 2x 35 ns and 65 samples late, 4x 53 ns and 71.5 samples, 8x 81 ns and
+74.25 samples, 16x 132 ns and 75.375 samples. tanh driving a 7 kHz tone at 48 kHz has inharmonic
+energy at -23 dB without it and under -80 dB with it at 4x. A stage is SciPy's `upfirdn` of the same half-band filter to
+1e-13.
 
 **Accuracy** (checked by the tests): float64 transforms match an O(n²) DFT to 1e-13 of the peak for every size up to
 128 and NumPy to 1e-12; float32 to 1e-5. Windows match SciPy to 1e-14, STFT/ISTFT librosa to 1e-12 (1e-11 at the edges of an uncentred ISTFT, where the window-square sum is near 1e-4), Welch SciPy to
@@ -184,7 +235,13 @@ transform), against C PFFFT (SSE) and pocketfft (C, float64 only) built with `gc
 
 The transforms are scalar code. Vectorizing them with `Extensions/SIMD` (interleaved complex in `f32x4`/`f64x2`, and
 split real/imaginary loops for LLVM's vectorizer) didn't run faster here, so the library keeps the scalar path. float64
-is 1.0 to 1.4 times pocketfft's time; float32 is 2.7 to 3.6 times PFFFT's, short of the 2x the design aimed for. `tools/bench/` has both benchmarks.
+is 1.0 to 1.4 times pocketfft's time; float32 is 2.7 to 3.6 times PFFFT's. `tools/bench/` has both benchmarks.
+
+That gap hasn't been what limits a real-time job. Measured by an independent check on the same machine, loaded (load
+23) and pinned to one core: a `Partitioned_Convolver` in float32 with a 5-second response in blocks of 64 at 48 kHz takes
+about 12% of the core. Taking each block's minimum over 8 passes, the costliest block is 10.6% of its time, and no outlier
+repeated; single spikes up to 214% were the machine's noise. Bursts come only from calling with less than a partition:
+with a partition of 1024 and calls of 64, one call in 16 costs 10.6%. An `Stft_Stream` of 1024 with a hop of 256 takes 0.2%.
 
 ### Regenerating the golden data
 

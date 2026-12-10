@@ -1,5 +1,7 @@
 # git2 for Jai
 
+> **Don't let an untrusted party change a working tree during these calls, and don't call the raw C API on one.** libgit2's checkout can follow a symbolic link and write outside the repository, where `git` wouldn't. Everything here that writes to the working tree refuses where it would, but it can't close the race with a link appearing during the call: see [Security](#security-symbolic-links-in-the-working-tree).
+
 Git as a library, through [libgit2](https://libgit2.org) 1.9.7: create, open and clone repositories, read and write commits, trees, blobs and tags, walk history, manage branches and references, stage files or single hunks, see their status, diff them line by line, check out, reset, merge, rebase, cherry-pick, revert, stash, blame, describe, read and write configuration, update submodules, and fetch and push over the local file system, `file://` URLs and HTTPS. libgit2 is linked statically, with its own zlib, HTTP parser, regular expressions, diff engine and SHA-1, and with mbedTLS on Linux; there's no shared library to ship and no system Git, OpenSSL or zlib involved.
 
 ## Quick start
@@ -131,7 +133,6 @@ Things worth knowing:
 - **Certificates** are always checked; there's no way here to accept a bad one. A refusal is `.CERTIFICATE`.
 - **Paths** are UTF-8 everywhere, with `/` or, on Windows, `\`. libgit2 converts them to UTF-16 on Windows. Paths inside a repository (`add_path`, `file_status`, tree paths) are relative to its top, with `/`.
 - **Pushing to a repository on this computer** (a path or `file://` URL) writes into it directly. On Windows, close any handle this process has open on that repository first: the push may need to replace a pack file the open handle holds, which Windows refuses, and libgit2 then gives no reason. (Seen in CI on Windows; the cause is inferred from where libgit2 failed.)
-- **Forced checkouts and symbolic links.** libgit2 1.9.7's forced checkout writes through a symbolic link standing where a file or a parent folder belongs, even to a file outside the repository, and returns success. So `reset(.HARD)`, every checkout with `.FORCE`, `stash_save` and a rebase's `abort` remove such links first, as `git` replaces them. Where they can't tell what will be written, a merge, cherry-pick, revert, rebase or submodule update asked to force refuses with `.CONFLICT` if there's a link about; without force, a link in the way is a conflict anyway. On Windows, where libgit2's diff can't see links, the folders are gone through to find them, and `core.symlinks` is off by default, so Git keeps a link as a plain file holding its target's path; there and on a default macOS volume, `core.ignorecase` also makes libgit2 remove what's in the way by itself, though these checks don't count on that. `apply` needs nothing here: it refuses. A forced checkout also refuses, changing nothing, where an untracked file sits in a folder that a file and a folder changing places would destroy or trip over. `git` keeps it in one direction and deletes it in the other.
 - **A program that stays open.** Every `Git_Index` of a repository is one object, and libgit2 doesn't reload it by itself. When something else may run `git` meanwhile, call `read(*index)` before using it: a stale index shows old entries, and makes `start_rebase` refuse with "uncommitted changes exist in index". `status` reloads it on its own.
 - **Binary files in a diff.** A diff doesn't read files, so a delta's `binary` is `.UNKNOWN` until something has (`open_patch`, `patch_text`, `diff_stats`, `find_renames`); `is_binary(patch)` always knows.
 - **Mirrors.** A bare `clone` puts branches under `refs/remotes/origin`, unlike `git clone --bare`. For a mirror, `init_repository` with `bare`, then `anonymous_remote` and `fetch(*remote, .["+refs/*:refs/*"])`.
@@ -139,6 +140,22 @@ Things worth knowing:
 - **Merging and rebasing** leave conflicts in the index (`for c: conflicts(index)`) and the files, with `git`'s markers; a conflict isn't an error. Resolve one by writing the file and `add_path`, then commit (`create_commit` with both parents after a merge, `commit_operation` in a rebase). The conflict style follows the repository's `merge.conflictStyle` unless `conflict_style` says otherwise. Local changes a merge, fast-forward or stash would overwrite make it fail with `.CONFLICT` (a stash applied over staged changes: `.UNCOMMITTED`) and change nothing; a rebase won't start with any local changes (class `.REBASE`).
 - **Stashing only some paths** works as `git stash push -- <paths>` does, with exact paths. libgit2 1.9.7 itself, given paths, still resets every other file to HEAD afterwards, losing its changes; this module tells it to reset nothing and resets the given paths itself. With paths, `include_untracked` and `include_ignored` are refused (`.INVALID`), since libgit2 would stash every new file.
 - **Logging.** libgit2 prints nothing; neither does this module.
+
+### Security: symbolic links in the working tree
+
+libgit2 1.9.7 opens the files it writes by path. A symbolic link at the path, or at a folder above it, is followed wherever it points, outside the repository too, and the call reports success. `git` never does this, and neither should a program using this module, so every procedure here that writes to the working tree first works out the paths it could write, from the target tree, the merged result, the stash or the patch, and looks at each without following it:
+
+- A link at any folder above such a path, or at such a path that isn't tracked (untracked, ignored or excluded), makes the whole call fail with `.CONFLICT`, naming the path and the link, before anything is written. This is stricter than `git`, which replaces some of those: a false refusal costs an error, and a write outside the repository can't be taken back.
+- A link at a tracked path is a conflict without `.FORCE`. With it, `reset(.HARD)` and whole-tree checkouts replace the link, as `git` does; `.UPDATE_ONLY`, a pattern in `paths`, and a merge, cherry-pick, revert, rebase replay, applied stash or submodule update refuse.
+- What can't be checked, such as a name the system won't look up, is refused too.
+- `update_submodule` refuses a folder that is a link, or is below one. What it checks out inside isn't known until it has fetched, so it uses libgit2's checkout notification, which comes before anything is removed or written.
+- `clone` and `init_repository` make their own folder, and aren't covered: they write where they're told.
+
+**What this can't do:**
+
+- **It's a check before the call, not part of it.** Something changing the working tree during the call can still put a link in place after the look and before the write; a test flipping a file to a link in a loop got through repeatedly. Don't run these calls on a working tree an untrusted party can change at the same time. Only a change inside libgit2 could close this.
+- **The raw `C` API has no guard.** Anything reached through `C :: #import "git2/c"`, such as `git_checkout_tree` or `git_reset`, behaves as libgit2 does.
+- **Repository contents aren't otherwise vetted.** Hooks aren't run by libgit2, but a filter, attribute or configuration value is taken as libgit2 takes it.
 
 ### Performance
 
@@ -162,7 +179,8 @@ There are no outside users yet, so these were made outright:
 - `Git_Diff_Delta.is_binary` is now `binary`, a `Git_Binary_State` (`.UNKNOWN`, `.TEXT`, `.BINARY`). The bool said false for binary files until something had read them. `is_binary(patch)` always knows.
 - `create_branch` refuses a name starting "refs/" with `.INVALID`, where it used to make `refs/heads/refs/heads/x`.
 - `reset(.HARD)`, and checkouts with `.FORCE`, fail with `.CONFLICT` where untracked files are in the way of a file and a folder changing places.
-- A merge, cherry-pick, revert, rebase or submodule update with `.FORCE` fails with `.CONFLICT` if there's a symbolic link in the working tree that HEAD doesn't have.
+- Any procedure writing to the working tree fails with `.CONFLICT` where it would go through a symbolic link: see the security section. That includes a link above a tracked path, which `git reset --hard` would replace.
+- `apply`'s `only_hunks` counts hunks through the whole diff, a deleted file's too, and only files with a chosen hunk change.
 
 ### Not included
 
@@ -221,8 +239,8 @@ No test leaves this computer. The tests that compare with the `git` program skip
 - **Walks:** a known merge history with `first_parent_only`, `push_range`, `push_glob` and `hide_glob`, by sets of commit IDs and, with `git`, by `rev-list`'s counts.
 - **Cherry-picking and reverting:** a pick's file, message, state and resulting commit; a conflict's three blobs and markers; a revert's `git`-style message; a merge commit refused without `mainline`, and undone with it. **Describing:** every option against strings worked out from the commit IDs, and `git describe --dirty`.
 - **Remotes and submodules:** `git ls-remote`'s list over a `file://` URL, with and without a repository, including a peeled tag and HEAD's target; fetching by URL; a mirror; a gitlink and `.gitmodules` written by hand, listed, cloned (three objects), opened and seen dirty. A server on 127.0.0.1 answering 401, in the test, for what giving up on a login reports.
-- **Symbolic links:** a link where a file is, where a folder is, and where a commit adds a file, through each forced route, with the files outside checked byte for byte; dry runs, exact paths, patterns and `.UPDATE_ONLY`; stashes and aborted rebases; a merge, cherry-pick, revert, patch and submodule update, forced and not. Files and folders changing places, with and without untracked files.
-- **Choosing hunks:** a deleted file, a two-hunk file, a new file and a binary file, by blob ID and file bytes, in the index and working tree. **Ignore rules:** 35 paths against nested, negated and folder rules, as `git check-ignore` answers. **Bodies:** 12 messages as `git log --format=%b` shows them.
+- **Symbolic links:** every procedure that writes to the working tree against a link above a path, nested, tracked, untracked and excluded, and at a path, tracked, untracked, ignored and dangling, 200 pairs in all, with the files outside checked byte for byte and listed; a submodule's folder, a folder above it, and links inside it; a name that can't be looked up; dry runs, exact paths, patterns and `.UPDATE_ONLY`; `git` and this agreeing on a tracked link becoming a folder and back. A test also reads module.jai and fails if a raw call that writes has no `guard_` call before it in its procedure. Files and folders changing places, with and without untracked files.
+- **Choosing hunks:** a deleted file, a two-hunk file, a new file and a binary file, by blob ID and file bytes, in the index and working tree. **Ignore rules:** 35 paths against nested, negated and folder rules, and 14 more on line order, byte-order marks, classes and `**`, as `git check-ignore` answers; case by `core.ignorecase`; folders on disk; links not followed. **Bodies:** 12 messages as `git log --format=%b` shows them.
 - **Errors and handles:** opening a folder that isn't a repository (`.NOT_FOUND`, class `.REPOSITORY`), every handle type's zero value and second `close`, libgit2's feature flags (HTTPS and threads on, SSH and SHA-256 off).
 
 [examples/clone_https.jai](examples/clone_https.jai) is the HTTPS check, run by this binding's workflow on all five platforms: it clones https://github.com/libgit2/TestGitRepository and checks two commit IDs that `git ls-remote` reports, then checks that https://self-signed.badssl.com and https://expired.badssl.com are refused with `.CERTIFICATE`.

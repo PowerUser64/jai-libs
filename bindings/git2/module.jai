@@ -1642,7 +1642,8 @@ file_status :: (repo: Git_Repository, path: string) -> Git_Status, Git_Error {
 // folder's rules need its trailing "/" here ("build/") if it doesn't exist. A file already tracked can still match: this
 // looks at the rules alone. A bare repository has no rules of this kind.
 //
-// This reads the rules itself: libgit2's `git_ignore_path_is_ignored` lets the parent's rule win over a nested one.
+// This reads the rules itself: libgit2's `git_ignore_path_is_ignored` lets the parent's rule win over a nested one, and
+// it has no way to ask about one level. A link isn't followed: a link to a folder isn't a folder, and rules beyond it aren't read.
 is_ignored :: (repo: Git_Repository, path: string) -> bool, Git_Error {
     if !repo.handle return false, not_open("is_ignored", "Git_Repository");
     if is_bare(repo) return false, .{};

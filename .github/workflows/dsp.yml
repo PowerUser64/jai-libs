@@ -66,6 +66,14 @@ jobs:
           ./examples/analytic_envelope.exe
       - name: Run examples/analytic_envelope in the interpreter
         run: jaic examples/analytic_envelope.jai -import_dir .. -interp
+      - name: Build and run the real-time examples
+        run: |
+          jaic examples/compressor.jai -import_dir .. -o -exe examples/compressor.exe
+          ./examples/compressor.exe
+          jaic examples/oversampled_drive.jai -import_dir .. -o -exe examples/oversampled_drive.exe
+          ./examples/oversampled_drive.exe
+          jaic examples/spectral_gate.jai -import_dir .. -o -exe examples/spectral_gate.exe
+          ./examples/spectral_gate.exe
       - name: Run the tests
         run: jacket test
       # Filters (dsp-filters).

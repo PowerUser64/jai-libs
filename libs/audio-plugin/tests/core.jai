@@ -67,7 +67,9 @@ params_come_from_the_notes :: (t: *Test) {
     expect(voices.id == 77 && voices.kind == .INT && voices.size == 1 && !voices.signed && voices.default_value == 4);
 
     expect_equal(PARAMS[4].flags, Param_Flags.AUTOMATABLE | .STEPPED | .BYPASS);
-    expect_equal(PARAMS[5].flags, Param_Flags.AUTOMATABLE | .READ_ONLY | .HIDDEN);
+    // Not AUTOMATABLE: clap-validator 0.4.1 fails a parameter that's both ("marked as automatable or modulatable. This
+    // is likely a bug."), and the plugin writes it, so there's nothing to automate.
+    expect_equal(PARAMS[5].flags, Param_Flags.READ_ONLY | .HIDDEN);
 } @test
 
 values_are_clamped_rounded_and_printed :: (t: *Test) {
@@ -123,16 +125,16 @@ state_bytes_follow_the_documented_layout :: (t: *Test) {
     bytes: [..] u8;
     defer array_free(bytes);
     encode_state(*class, values, *bytes);
-    // Written out by hand from state.jai's table: the header, then six ids and float64s, little-endian. The ids are
+    // Written out by hand from state.jai's table: the header, then five ids and float64s (the readonly `meter` isn't
+    // saved: a NaN there once made a project's own state unloadable), little-endian. The ids are
     // FNV-1a of the field names and the doubles' bytes are from Python's struct.pack('<Id').
     EXPECTED :: u8.[
-        0x4A, 0x41, 0x50, 0x53,  1, 0, 0, 0,  3, 0, 0, 0,  6, 0, 0, 0,
+        0x4A, 0x41, 0x50, 0x53,  1, 0, 0, 0,  3, 0, 0, 0,  5, 0, 0, 0,
         0x77, 0xE6, 0xAE, 0x1F,  0, 0, 0, 0, 0, 0, 0xE0, 0x3F,     // drive 0.5
         0xED, 0x86, 0xF0, 0xBE,  0, 0, 0, 0, 0, 0, 0xF0, 0xBF,     // fine -1
         0x26, 0xD9, 0xC3, 0x9D,  0, 0, 0, 0, 0, 0, 0x00, 0x40,     // shape 2
         77, 0, 0, 0,             0, 0, 0, 0, 0, 0, 0x30, 0x40,     // voices 16, with its own id
         0xAD, 0x1C, 0xCB, 0x5D,  0, 0, 0, 0, 0, 0, 0, 0,           // bypass 0
-        0xE2, 0x1F, 0x61, 0xC5,  0, 0, 0, 0, 0, 0, 0, 0,           // meter 0
     ];
     expect_equal(bytes.count, EXPECTED.count);
     if bytes.count == EXPECTED.count for EXPECTED if bytes[it_index] != it { expect(false, tprint("byte % is %, want %", it_index, bytes[it_index], it)); break; }

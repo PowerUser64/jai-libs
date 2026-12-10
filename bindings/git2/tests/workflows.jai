@@ -2794,3 +2794,26 @@ default_signature_tells_author_from_committer :: (t: *Test) {
     expect_equal(committer.name, "Environment Committer");
     expect(author.name != committer.name);
 } @test
+
+// A file meeting a folder in a merge: libgit2 writes the file as "<path>~<side>", checking only that nothing it can reach
+// is there, which a dangling link passes.
+a_merge_cant_write_a_side_file_through_a_link :: (t: *Test) {
+    pin_temp_dir(t);
+    repo, path := new_repository(t, "side-file");
+    defer close(*repo);
+    write_file(t, repo, "a.txt", "a\n");
+    base := commit_all(t, repo, "Base\n");
+    make_branch(t, repo, "side", base);
+    switch_to(t, repo, "side");
+    write_file(t, repo, "x/y.txt", "folder\n");
+    side := commit_all(t, repo, "A folder\n");
+    switch_to(t, repo, "main");
+    write_file(t, repo, "x", "a file\n");
+    commit_all(t, repo, "A file\n");
+    outside := tprint("%/side-file-dangling.txt", temp_dir(t));
+    if !make_symlink(outside, tprint("%/x~HEAD", path)) skip(t, no_links(t));
+    error := merge(repo, side);
+    expect_equal(error.code, Git_Error_Code.CONFLICT);
+    expect(contains(error.message, "x~HEAD"), error.message);
+    expect(!file_exists(outside), "written through the dangling link");
+} @test

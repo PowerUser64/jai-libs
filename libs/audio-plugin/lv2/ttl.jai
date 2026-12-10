@@ -65,6 +65,7 @@ lv2_plugin_ttl :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool) 
         if port.kind == {
             case .AUDIO_IN;   append(*b, "        a lv2:InputPort, lv2:AudioPort ;\n");
             case .AUDIO_OUT;  append(*b, "        a lv2:OutputPort, lv2:AudioPort ;\n");
+            case .SIDECHAIN_IN; append(*b, "        a lv2:InputPort, lv2:AudioPort ;\n        lv2:portProperty lv2:isSideChain, lv2:connectionOptional ;\n");
             case .EVENTS_IN;  append(*b, "        a lv2:InputPort, atom:AtomPort ;\n        atom:bufferType atom:Sequence ;\n        atom:supports midi:MidiEvent ;\n        lv2:designation lv2:control ;\n");
             case .EVENTS_OUT; append(*b, "        a lv2:OutputPort, atom:AtomPort ;\n        atom:bufferType atom:Sequence ;\n        atom:supports midi:MidiEvent ;\n");
             case .LATENCY;    append(*b, "        a lv2:OutputPort, lv2:ControlPort ;\n        lv2:designation lv2:latency ;\n        lv2:portProperty lv2:reportsLatency, lv2:integer, pprops:notOnGUI ;\n        lv2:minimum 0 ;\n        lv2:maximum 192000 ;\n        lv2:default 0 ;\n");

@@ -194,14 +194,15 @@ send_lv2_midi :: (p: Lv2_Host_Plugin, bytes: [3] u8, frame := 0, size := 3) {
 
 // One run: `inputs` and `outputs` are the audio channels, in port order, `frames` long (default: the first's count).
 // What the plugin sends comes back in `p.received`. Ports without a buffer are connected to null.
-process :: (p: Lv2_Host_Plugin, inputs: [] [] float, outputs: [] [] float, frames := -1) {
+process :: (p: Lv2_Host_Plugin, inputs: [] [] float, outputs: [] [] float, frames := -1, sidechain: [] [] float = .[]) {
     d := p.library.descriptor;
     n := ifx frames >= 0 then frames else ifx inputs.count then inputs[0].count else outputs[0].count;
-    in_i, out_i := 0;
+    in_i, out_i, side_i := 0;
     for port: p.library.ports {
         if !port.audio continue;
         pointer: *float;
-        if port.input { if in_i < inputs.count pointer = inputs[in_i].data; in_i += 1; }
+        if begins_with(port.symbol, "sidechain_") { if side_i < sidechain.count pointer = sidechain[side_i].data; side_i += 1; }
+        else if port.input { if in_i < inputs.count pointer = inputs[in_i].data; in_i += 1; }
         else { if out_i < outputs.count pointer = outputs[out_i].data; out_i += 1; }
         d.connect_port(p.handle, cast(u32) port.index, pointer);
     }

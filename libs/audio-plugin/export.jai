@@ -27,7 +27,15 @@ Export_Options :: struct {
 // - `process :: (plugin: *T, block: *Process_Block)`, run on the audio thread for each stretch of audio.
 // It may have, also inside it:
 // - `event :: (plugin: *T, event: *Event)`, for notes and MIDI, run on the audio thread at the event's sample; PARAM
-//   events arrive too, after the field has its new value;
+//   events arrive too, after the field has its new value, whether the host, the editor or a loaded state changed it. It
+//   may take a third parameter, `block: *Process_Block`, to [send_event] from the hook;
+// - `setup :: (plugin: *T)`, `teardown :: (plugin: *T)`, on the main thread, when the instance is made and destroyed,
+//   for what lasts across activations, such as a worker thread or a loaded sample. They aren't called `init` and
+//   `deinit` because a procedure in the struct hides the dsp and realtime modules' `init` from the struct's own code;
+// - `save_state :: (plugin: *T, out: *[..] u8)`, `load_state :: (plugin: *T, bytes: [] u8, version: u32) -> error: string`,
+//   on the main thread, for what a state holds besides parameters;
+// - `migrate_state :: (version: u32, saved: *Plugin_Saved_State)`, on the main thread, to bring an older state's parameters up
+//   to date (see state.jai);
 // - `activate :: (plugin: *T, sample_rate: float64, max_frames: int)`, `deactivate :: (plugin: *T)`, on the main
 //   thread, to allocate and free what processing needs;
 // - `reset :: (plugin: *T)`, on the audio thread, to clear voices and delay lines;
@@ -77,6 +85,8 @@ check_info :: (info: Plugin_Info) {
     assert(info.vendor.count > 0, "audio-plugin: Plugin_Info % needs a vendor", info.id);
     assert(info.audio_inputs >= 0 && info.audio_inputs <= MAX_CHANNELS, "audio-plugin: % has % input channels; 0 to % are allowed", info.id, info.audio_inputs, MAX_CHANNELS);
     assert(info.audio_outputs >= 0 && info.audio_outputs <= MAX_CHANNELS, "audio-plugin: % has % output channels; 0 to % are allowed", info.id, info.audio_outputs, MAX_CHANNELS);
+    assert(info.sidechain_inputs >= 0 && info.sidechain_inputs <= MAX_CHANNELS, "audio-plugin: % has % sidechain channels; 0 to % are allowed", info.id, info.sidechain_inputs, MAX_CHANNELS);
+    assert(info.sidechain_inputs == 0 || info.audio_inputs > 0, "audio-plugin: % has a sidechain with no main audio input; formats treat a sidechain as a second input, so give it audio_inputs, or make the key the main input", info.id);
     for info.features assert(it.count > 0 && !contains(it, " "), "audio-plugin: % has feature \"%\"; features are single words such as \"utility\"", info.id, it);
 }
 
@@ -114,7 +124,18 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
     c.create = () -> *void { return new_plugin_struct(T); };
     c.destroy = free_plugin_struct;
     c.process = (user: *void, block: *Process_Block) { T.process(cast(*T) user, block); };
-    #if #exists(T.event) c.handle_event = (user: *void, event: *Event) { T.event(cast(*T) user, event); };
+    #if #exists(T.event) {
+        // `event` may take the block as well, to send events from the hook.
+        #if #run type_info(type_of(T.event)).argument_types.count == 3
+            c.handle_event = (user: *void, event: *Event, block: *Process_Block) { T.event(cast(*T) user, event, block); };
+        else
+            c.handle_event = (user: *void, event: *Event, block: *Process_Block) { T.event(cast(*T) user, event); };
+    }
+    #if #exists(T.setup) c.setup = (user: *void) { T.setup(cast(*T) user); };
+    #if #exists(T.teardown) c.teardown = (user: *void) { T.teardown(cast(*T) user); };
+    #if #exists(T.save_state) c.save_extra = (user: *void, out: *[..] u8) { T.save_state(cast(*T) user, out); };
+    #if #exists(T.load_state) c.load_extra = (user: *void, bytes: [] u8, version: u32) -> error: string { return T.load_state(cast(*T) user, bytes, version); };
+    #if #exists(T.migrate_state) c.migrate = (version: u32, saved: *Plugin_Saved_State) { T.migrate_state(version, saved); };
     #if #exists(T.activate) c.activate = (user: *void, sample_rate: float64, max_frames: int) { T.activate(cast(*T) user, sample_rate, max_frames); };
     #if #exists(T.deactivate) c.deactivate = (user: *void) { T.deactivate(cast(*T) user); };
     #if #exists(T.reset) c.reset = (user: *void) { T.reset(cast(*T) user); };
@@ -124,6 +145,13 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
         c.editor = (user: *void, ui: *void) { T.editor(cast(*T) user, xx ui); };
         c.editor_width = T.EDITOR_SIZE[0];
         c.editor_height = T.EDITOR_SIZE[1];
+        #if #exists(T.EDITOR_LIMITS) {
+            #assert(T.EDITOR_LIMITS[0] <= T.EDITOR_SIZE[0] && T.EDITOR_SIZE[0] <= T.EDITOR_LIMITS[2] && T.EDITOR_LIMITS[1] <= T.EDITOR_SIZE[1] && T.EDITOR_SIZE[1] <= T.EDITOR_LIMITS[3], "audio-plugin.make_plugin_class: EDITOR_LIMITS :: int.[min_width, min_height, max_width, max_height]; must hold EDITOR_SIZE");
+            c.editor_min_width = T.EDITOR_LIMITS[0];
+            c.editor_min_height = T.EDITOR_LIMITS[1];
+            c.editor_max_width = T.EDITOR_LIMITS[2];
+            c.editor_max_height = T.EDITOR_LIMITS[3];
+        }
     }
     return c;
 }
