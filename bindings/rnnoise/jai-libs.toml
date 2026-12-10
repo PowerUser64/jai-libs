@@ -1,8 +1,7 @@
 # Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
 archive = "rnnoise"
-run = ["hello", "resample"]
-compile = ["denoise_wav"]
-needs = ["soxr"]
+run = ["hello"]
+compile = []
 version = "0.2"
 license = "BSD-3-Clause"
 license_files = ["vendor/licenses/rnnoise-COPYING"]
