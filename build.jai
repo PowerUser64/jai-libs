@@ -204,15 +204,20 @@ make_new_directory :: (path: string) -> bool {
     else return Posix.mkdir(temp_c_string(path), 511) == 0;
 }
 
+// How long one example may run: it's killed then, and counts as a failure. The slowest seen in CI took 15.4 s. This only
+// names a hang and frees the runner quickly; a program that needs it has a bug to find.
+EXAMPLE_TIME_LIMIT_MS :: 120_000;
+
 // Runs a command with its output hidden unless it fails, and records the outcome. Paths in `args` are relative to `cwd`.
-step :: (what: string, args: ..string, cwd := "", show_output := false) -> bool {
+step :: (what: string, args: ..string, cwd := "", show_output := false, timeout_ms := -1) -> bool {
     start := seconds_since_init();
-    result, out, err := run_command(..args, working_directory = cwd, capture_and_return_output = true);
-    ok := result.type == .EXITED && result.exit_code == 0;
+    result, out, err, timed_out := run_command(..args, working_directory = cwd, capture_and_return_output = true, timeout_ms = timeout_ms);
+    ok := !timed_out && result.type == .EXITED && result.exit_code == 0;
     print("%  % (%s)\n", ifx ok then "ok  " else "FAIL", what, formatFloat(seconds_since_init() - start, trailing_width = 1));
     if show_output && ok print("%", out);
     if !ok {
-        if result.type == .FAILED_TO_LAUNCH print("could not start %; is it on PATH?\n", args[0]);
+        if timed_out print("% hung or is too slow: killed after % s, the limit for one program\n", what, timeout_ms / 1000);
+        else if result.type == .FAILED_TO_LAUNCH print("could not start %; is it on PATH?\n", args[0]);
         else print("% with code % (%)\n", result.type, result.exit_code, formatInt(cast,no_check(u32) result.exit_code, base = 16));
         print("%\n%\n", out, err);
         array_add(*failed, what);
@@ -369,7 +374,7 @@ run_examples :: (b: Binding) {
     for name: b.run {
         exe := tprint("examples/%.bin", name);
         if step(tprint("% builds %", b.name, name), "jaic", tprint("examples/%.jai", name), "-import_dir", "..", "-exe", exe, cwd = b.folder)
-            step(tprint("% runs %", b.name, name), tprint("%/%/%", root, b.folder, exe), cwd = b.folder);
+            step(tprint("% runs %", b.name, name), tprint("%/%/%", root, b.folder, exe), cwd = b.folder, timeout_ms = EXAMPLE_TIME_LIMIT_MS);
     }
     for name: b.compile
         step(tprint("% builds %", b.name, name), "jaic", tprint("examples/%.jai", name), "-import_dir", "..", "-exe", tprint("examples/%.bin", name), cwd = b.folder);
