@@ -88,9 +88,11 @@ Jacket: 0.45.0 on Linux x64, 2026-12-10, `jaic run_all.jai` (Jacket's binary is 
 on Jacket: 89 PASS, 0 FAIL, 14 INFO, 10 NOLINE; the 10 NOLINE are all claimed-difference "Jacket forms" that Jacket
 itself rejects (see that table).
 
-Official: round 1 (the first 46 probes), official compiler probe report, 2026-12-10, linux-x64, beta 0.3.002: 34 PASS,
-0 FAIL, 8 INFO, 4 NOLINE, driver exit 0. Explanations in parentheses come from the redacted error messages or the
-remote agent's notes, not from a probe's own line. Round-2 probes have an empty Official column.
+Official: round 2 report, 2026-12-10, linux-x64, beta 0.3.002 (the version comes from round 1; round 2 withheld the
+version line). All 113 probes, run unmodified (the report's integrity check lists every file as matching): 75 PASS,
+1 FAIL, 14 INFO, 23 NOLINE, driver exit 0. Quoted text after a result is the compiler's error message (never
+standard-library lines). Round 1 (46 probes, no integrity check) agreed with round 2 on every probe that didn't change;
+`jai_lexer_fields` changed between rounds (round 1: exit 1 with no line; round 2's version names the step).
 
 "Args" are the extra arguments when run alone.
 
@@ -100,15 +102,15 @@ remote agent's notes, not from a probe's own line. Round-2 probes have an empty 
 | --- | --- | --- | --- | --- |
 | `ws_fail_exit` | A metaprogram builds a broken workspace and a good one and handles the failure. Does the whole compile still exit non-zero? **The answer is the compile exit code.** |  | INFO: broken=FAILED good=NONE, **compile exit 1** | INFO: broken=FAILED good=NONE, **compile exit 1**; the probe's own executable was still written and ran |
 | `ctcl_contents` | What `get_build_options().compile_time_command_line` holds: just the words after `-`, or also the file name and `-`? | `- alpha beta` | INFO: count=2 [alpha\|beta] | INFO: count=2 [alpha\|beta] |
-| `system_library_link_always` | `#system_library,link_always "m"` accepted and callable (the repository's spelling, 72 lines)? |  | PASS | didn't compile (exit 1): "m: Dynamic library load failed ... cannot open shared object file" |
+| `system_library_link_always` | `#system_library,link_always "m"` accepted and callable (the repository's spelling, 72 lines)? |  | PASS | didn't compile (exit 1): "m: Dynamic library load failed ... m: cannot open shared object file" |
 | `string_cr` | Is `#string,cr` accepted, and what does it do to line endings? |  | INFO: plain="ab\ncd\n" cr="ab\r\ncd\r\n" | INFO: plain="ab\ncd\n" cr="ab\r\ncd\r\n" |
 | `note_text` | Does a note like `@Param(name=Gain,min=-60,max=24,unit=%)` come back unchanged through `type_info`? |  | PASS | PASS |
 | `env_getenv` | Our own `#foreign` `getenv` at run time, compared with `POSIX.getenv`. |  | PASS | PASS |
 | `env_getenv_run` | The same `#foreign` `getenv` inside `#run`. |  | PASS | PASS |
 | `ct_args_run` | What `get_command_line_arguments()` returns inside `#run` (file names only). | `- alpha beta` | INFO: count=0 [] | INFO: count=0 [] |
-| `ct_limit` | Is compile-time execution limited? A child compiler runs a `#run` loop of up to 2e9 steps that stops itself at 30 s and records progress. |  | INFO: child compile exit 1 after about 19 s; progress 1000000000 (stopped by Jacket's 10^9-step budget) | INFO: child compile exit 0 after about 31 s; progress "250000000 done time 31" (stopped itself at 30 s) |
-| `jai_lexer_fields` | Does `Jai_Lexer` have the names build.jai reads? Prints a FAIL line naming each step before running it (round 2). |  | PASS (round 2 version) | compiled; program exit 1, no line (round 1 version, without step lines) |
-| `curl_module` | Is there a module named `Curl`? (Only imports it.) |  | PASS | didn't compile (exit 1): the module was found, but the C library behind it needs OpenSSL 1.1, missing on that machine (from the report's notes) |
+| `ct_limit` | Is compile-time execution limited? A child compiler runs a `#run` loop of up to 2e9 steps that stops itself at 30 s and records progress. |  | INFO: child compile exit 1 after about 19 s; progress 1000000000 (stopped by Jacket's 10^9-step budget) | INFO: child compile exit 0 after about 31 s; progress "250000000 done time 30" (stopped itself at 30 s) |
+| `jai_lexer_fields` | Does `Jai_Lexer` have the names build.jai reads? Prints a FAIL line naming each step before running it (round 2). |  | PASS | FAIL: stopped during eat_token after the string and the semicolon (program exit 1) |
+| `curl_module` | Is there a module named `Curl`? (Only imports it.) |  | PASS | didn't compile (exit 1): "Dynamic library load failed ... libssl.so.1.1: cannot open shared object file", inside the module |
 | `is_cross_compiling` | Does `IS_CROSS_COMPILING` exist, and its value in a normal build. |  | INFO: false | INFO: false |
 
 ### What the build plan depends on (round 1)
@@ -123,7 +125,7 @@ remote agent's notes, not from a probe's own line. Round-2 probes have an empty 
 | `test_discovery` | Collect `@test` procedures from `Message_Typechecked`, add a `main` with `add_build_string` at `.TYPECHECKED_ALL_WE_CAN`, build and run it. |  | PASS | PASS |
 | `copy_fields` | `copy_commonly_propagated_fields(from, *to)` exists and runs. |  | PASS | PASS |
 | `buildcpp` | `BuildCpp.build_cpp_static_lib` builds a one-function C file at `#run` (needs a C compiler). |  | PASS | PASS |
-| `library_system_link_always` | `#library,system,link_always "m"` callable at run time and from `#run`. |  | PASS | didn't compile (exit 1): "m: Dynamic library load failed ... cannot open shared object file" |
+| `library_system_link_always` | `#library,system,link_always "m"` callable at run time and from `#run`. |  | PASS | didn't compile (exit 1): "m: Dynamic library load failed ... m: cannot open shared object file" |
 | `add_context` | `#add_context` adds a context field. |  | PASS | PASS |
 | `module_parameters` | `#module_parameters` on a module imported by name with arguments. | `-import_dir helpers/modules` | PASS | PASS |
 | `foreign_libc_run` | `#run` calls `strlen` through `#foreign`. |  | PASS | PASS |
@@ -158,39 +160,43 @@ remote agent's notes, not from a probe's own line. Round-2 probes have an empty 
 ### Round 2: Jai_Lexer, one name at a time
 
 Round 1's `jai_lexer_fields` compiled on the official compiler but its program exited 1 without a line. Each of these
-asks about one name, and prints a FAIL line naming its step before the step runs. A compile failure means that name is
-missing or spelled differently.
+asks about one name, and prints a FAIL line naming its step before the step runs. Result: every name exists and gives
+the same answers on both compilers (type value 256 is `.IDENT`: both inputs to `lexer_peek` and `lexer_eat` are
+identifiers). The one difference: on the official compiler `jai_lexer_fields`'s program stops in the step that eats
+the string and the semicolon of `#import "Basic";`; Jacket finishes.
 
-| Probe | Asks | Args | Jacket 0.45.0 | Official |
+| Probe | Asks | Args | Jacket 0.45.0 | Official beta 0.3.002 |
 | --- | --- | --- | --- | --- |
-| `lexer_import` | Does `#import "Jai_Lexer"` work? |  | PASS | |
-| `lexer_type` | Can a program declare a `Lexer`? |  | PASS | |
-| `lexer_set_input` | `set_input_from_string(*lexer, text)`. |  | PASS | |
-| `lexer_peek` | `peek_next_token(*lexer)` returns, with a `.type` (value printed). |  | INFO: returned, type value 256 | |
-| `lexer_eat` | `eat_token(*lexer)` moves to the next token (type values printed). |  | INFO: returned, type values 256 then 256 | |
-| `lexer_token_ident` | An identifier's type is `.IDENT`. |  | PASS | |
-| `lexer_token_string` | A string literal's type is `.STRING`. |  | PASS | |
-| `lexer_token_end` | The end of input is `.END_OF_INPUT`. |  | PASS | |
-| `lexer_token_hash` | A `#` token's type is `cast(Token_Type) #char "#"`, as build.jai assumes. |  | PASS | |
-| `lexer_ident_value` | `token.ident_value.name` holds an identifier's text. |  | PASS | |
-| `lexer_string_value` | `token.string_value` holds a string's text without quotes. |  | PASS | |
-| `lexer_reported_error` | `lexer.reported_error` exists and is false after valid text. |  | PASS | |
+| `lexer_import` | Does `#import "Jai_Lexer"` work? |  | PASS | PASS |
+| `lexer_type` | Can a program declare a `Lexer`? |  | PASS | PASS |
+| `lexer_set_input` | `set_input_from_string(*lexer, text)`. |  | PASS | PASS |
+| `lexer_peek` | `peek_next_token(*lexer)` returns, with a `.type` (value printed). |  | INFO: returned, type value 256 | INFO: returned, type value 256 |
+| `lexer_eat` | `eat_token(*lexer)` moves to the next token (type values printed). |  | INFO: returned, type values 256 then 256 | INFO: returned, type values 256 then 256 |
+| `lexer_token_ident` | An identifier's type is `.IDENT`. |  | PASS | PASS |
+| `lexer_token_string` | A string literal's type is `.STRING`. |  | PASS | PASS |
+| `lexer_token_end` | The end of input is `.END_OF_INPUT`. |  | PASS | PASS |
+| `lexer_token_hash` | A `#` token's type is `cast(Token_Type) #char "#"`, as build.jai assumes. |  | PASS | PASS |
+| `lexer_ident_value` | `token.ident_value.name` holds an identifier's text. |  | PASS | PASS |
+| `lexer_string_value` | `token.string_value` holds a string's text without quotes. |  | PASS | PASS |
+| `lexer_reported_error` | `lexer.reported_error` exists and is false after valid text. |  | PASS | PASS |
 
 ### Round 2: library names and link_always (Linux only)
 
 Round 1's two `link_always` probes, both naming the library `"m"`, failed on the official compiler with
 "m: Dynamic library load failed ... cannot open shared object file". These separate the library's name from the
 directive and its `link_always` flag. Each calls `cos` from libm at run time; other systems print INFO and skip.
+Result: every form works with `"libm"`, with or without `link_always`, at run time and from `#run`; every form with a
+bare `"m"` fails on the official compiler, which loads the library at compile time by that name.
 
-| Probe | Asks | Args | Jacket 0.45.0 | Official |
+| Probe | Asks | Args | Jacket 0.45.0 | Official beta 0.3.002 |
 | --- | --- | --- | --- | --- |
-| `link_lib_system_m` | `#library,system "m"` |  | PASS | |
-| `link_lib_system_libm` | `#library,system "libm"` |  | PASS | |
-| `link_lib_system_always_libm` | `#library,system,link_always "libm"` (raylib-jai's spelling) |  | PASS | |
-| `link_lib_system_always_libm_run` | `#library,system,link_always "libm"`, called at run time and from `#run` |  | PASS | |
-| `link_sys_lib_m` | `#system_library "m"` |  | PASS | |
-| `link_sys_lib_libm` | `#system_library "libm"` |  | PASS | |
-| `link_sys_lib_always_libm` | `#system_library,link_always "libm"` |  | PASS | |
+| `link_lib_system_m` | `#library,system "m"` |  | PASS | didn't compile (exit 1): "m: Dynamic library load failed ... m: cannot open shared object file" |
+| `link_lib_system_libm` | `#library,system "libm"` |  | PASS | PASS |
+| `link_lib_system_always_libm` | `#library,system,link_always "libm"` (raylib-jai's spelling) |  | PASS | PASS |
+| `link_lib_system_always_libm_run` | `#library,system,link_always "libm"`, called at run time and from `#run` |  | PASS | PASS |
+| `link_sys_lib_m` | `#system_library "m"` |  | PASS | didn't compile (exit 1): "m: Dynamic library load failed ... m: cannot open shared object file" |
+| `link_sys_lib_libm` | `#system_library "libm"` |  | PASS | PASS |
+| `link_sys_lib_always_libm` | `#system_library,link_always "libm"` |  | PASS | PASS |
 
 ### Round 2: claimed differences
 
@@ -200,25 +206,37 @@ which are accurate. Each claim has a pair of probes: `_jacket_form` uses the for
 computed, so a PASS also shows the code ran correctly; a compile failure is the answer. On Jacket several "Jacket
 forms" don't compile: on those points the list is wrong about Jacket 0.45.0.
 
-| Item | Claim | Probes | Jacket 0.45.0 | Official |
+Verdicts (Jacket 0.45.0 and official beta 0.3.002):
+
+- **Real differences** (the Jacket form compiles on Jacket only): 1.1 `#assert(expr, "msg")`, 2.1 `return f();`
+  forwarding several values, 4.1 `..Any` on a Jai-bodied `#c_call` (`#foreign` with `..Any` works on both), 5.1 `#align`
+  on a procedure-typed field, 5.2 and 13.2 `#scope_file` inside `#expand` and `for_expansion`, 9.1 `#module_parameters`
+  inside `#if`, 13.3 `NewArray(..., initialized = false)`.
+- **Not differences: both reject** the "Jacket form": 3.1 and 3.2 (`#modify` returning only a string), 4.1 spread into a
+  `#c_call`, 6.1, 6.2, 7.1, 7.2 `*state`, 8.1 constant from a variable, 11.1 `abs` and `exp` without `Math`.
+- **Wrong: both accept:** 1.2 (`#assert` with a message at module level), 11.1 `max` and `clamp` without `Math` (they
+  come with `Basic`). `#elsewhere` data (8.1) works on both.
+- For every pair, the official form works on both.
+
+| Item | Claim | Probes | Jacket 0.45.0 | Official beta 0.3.002 |
 | --- | --- | --- | --- | --- |
-| 1.1 | `#assert(expr, "msg")` works on Jacket; the official compiler wants `#assert expr "msg"`. (Both inside a procedure.) | `diff_assert_parens_jacket_form`<br>`diff_assert_parens_official_form` | PASS: size_of(u32)=4<br>PASS: size_of(u32)=4 | |
-| 1.2 | An `#assert` with a message isn't allowed at module level on the official compiler, only in procedure bodies. | `diff_assert_message_jacket_form`<br>`diff_assert_message_official_form` | PASS: module-level #assert with a message compiled; size_of(u16)=2<br>PASS: #assert with a message in a procedure compiled; size_of(u16)=2 | |
-| 2.1 | `return f();` doesn't forward several return values on the official compiler. | `diff_return_forward_jacket_form`<br>`diff_return_forward_official_form` | PASS: forwarded 7 and "seven"<br>PASS: returned 7 and "seven" | |
-| 3.1 | For one return value, the official `#modify` must return `false, msg` / `true`; Jacket also takes just the message. The `_reject` probes call with a string and report whether our message reaches the compiler output. | `diff_modify_single_jacket_form`<br>`diff_modify_single_official_form`<br>`diff_modify_single_jacket_form_reject`<br>`diff_modify_single_official_form_reject` | didn't compile (exit 1)<br>PASS: twice(21)=42<br>INFO: the string call was rejected (our #modify message in the compiler output: no) (compile exit 1)<br>INFO: the string call was rejected (our #modify message in the compiler output: yes) (compile exit 1) | |
-| 3.2 | For several return values, both compilers take a `#modify` returning just the message. | `diff_modify_multi_jacket_form`<br>`diff_modify_multi_official_form`<br>`diff_modify_multi_jacket_form_reject`<br>`diff_modify_multi_official_form_reject` | didn't compile (exit 1)<br>PASS: twice(21)=42 "ok"<br>INFO: the string call was rejected (our #modify message in the compiler output: no) (compile exit 1)<br>INFO: the string call was rejected (our #modify message in the compiler output: yes) (compile exit 1) | |
-| 4.1 | `#c_call` with `..Any` works on Jacket, not on the official compiler ("cannot spread varargs into a #c_call"). Extra forms: spreading an array into it, and C's `snprintf` through `#foreign` with `..Any`. | `diff_c_call_any_jacket_form`<br>`diff_c_call_any_official_form`<br>`diff_c_call_any_spread_form`<br>`diff_c_call_any_foreign_form` | PASS: called with 3 extra arguments, returned 13<br>PASS: called with 3 extra arguments, returned 13<br>didn't compile (exit 1)<br>PASS: snprintf wrote "7-8" (3 bytes) | |
-| 5.1 | `#align 8` on a procedure-typed struct field works on Jacket only. | `diff_align_proc_field_jacket_form`<br>`diff_align_proc_field_official_form` | PASS: called through the field: 42, field offset 8<br>PASS: called through the field: 42, field offset 8 | |
-| 5.2 | `#scope_file` inside an `#expand` body works on Jacket only. | `diff_scope_file_expand_jacket_form`<br>`diff_scope_file_expand_official_form` | PASS: v=7<br>PASS: v=7 | |
-| 13.2 | `#scope_file` inside a `for_expansion` works on Jacket only. | `diff_scope_file_for_expansion_jacket_form`<br>`diff_scope_file_for_expansion_official_form` | PASS: sum=6<br>PASS: sum=6 | |
-| 6.1 | `name :: { x: int = 5; }` at file scope works on Jacket; the official compiler wants `struct`. | `diff_file_scope_block_jacket_form`<br>`diff_file_scope_block_official_form` | didn't compile (exit 1)<br>PASS: x=5 y=3.5 | |
-| 6.2 | A runtime `if` at file scope works on Jacket only (the official form uses `#if`). | `diff_file_scope_if_jacket_form`<br>`diff_file_scope_if_official_form` | didn't compile (exit 1)<br>PASS: level=2 | |
-| 7.1 | `z: u64 := value;` works on Jacket only; the official compiler wants `z: u64 = value;`. | `diff_typed_colon_equals_jacket_form`<br>`diff_typed_colon_equals_official_form` | didn't compile (exit 1)<br>PASS: z=9 | |
-| 7.2 | `*state` reads through a pointer on Jacket; the official compiler wants `state.*` or `state[0]`. (In Jai `*x` takes an address: this tests the list's example as written.) | `diff_deref_star_jacket_form`<br>`diff_deref_dot_star_official_form`<br>`diff_deref_index_official_form` | didn't compile (exit 1)<br>PASS: old=5 new=8<br>PASS: old=5 new=8 | |
-| 8.1 | Jacket is lenient with constants from non-constant expressions; `#elsewhere` data may fail on the official compiler. | `diff_constant_nonconstant_jacket_form`<br>`diff_constant_nonconstant_official_form`<br>`diff_elsewhere_data` | didn't compile (exit 1)<br>PASS: derived=6<br>PASS: environ has 167 entries | |
-| 9.1 | `#module_parameters` inside `#if` works on Jacket only. (Run alone with `-import_dir helpers/modules`.) | `diff_module_params_if_jacket_form`<br>`diff_module_params_if_official_form` | PASS: PROBE_FLAG=true PROBE_LEVEL=3<br>PASS: PROBE_FLAG=true PROBE_LEVEL=3 | |
-| 11.1 | `abs`, `max`, `clamp`, `exp` are available on Jacket without importing `Math`. | `diff_math_abs_jacket_form`<br>`diff_math_abs_official_form`<br>`diff_math_max_jacket_form`<br>`diff_math_max_official_form`<br>`diff_math_clamp_jacket_form`<br>`diff_math_clamp_official_form`<br>`diff_math_exp_jacket_form`<br>`diff_math_exp_official_form` | didn't compile (exit 1)<br>PASS: abs(-3) = 3<br>PASS: max(2, 5) = 5<br>PASS: max(2, 5) = 5<br>PASS: clamp(7, 0, 5) = 5<br>PASS: clamp(7, 0, 5) = 5<br>didn't compile (exit 1)<br>PASS: exp(0.0) = 1 | |
-| 13.3 | The official compiler may not take `NewArray(count, T, initialized = false)` by name; positional works. | `diff_new_array_jacket_form`<br>`diff_new_array_official_form` | PASS: count=4 last=6<br>PASS: count=4 last=6 | |
+| 1.1 | `#assert(expr, "msg")` works on Jacket; the official compiler wants `#assert expr "msg"`. (Both inside a procedure.) | `diff_assert_parens_jacket_form`<br>`diff_assert_parens_official_form` | PASS: size_of(u32)=4<br>PASS: size_of(u32)=4 | didn't compile (exit 1): "Comma-separated expressions in an impermissible place."<br>PASS: size_of(u32)=4 |
+| 1.2 | An `#assert` with a message isn't allowed at module level on the official compiler, only in procedure bodies. | `diff_assert_message_jacket_form`<br>`diff_assert_message_official_form` | PASS: module-level #assert with a message compiled; size_of(u16)=2<br>PASS: #assert with a message in a procedure compiled; size_of(u16)=2 | PASS: module-level #assert with a message compiled; size_of(u16)=2<br>PASS: #assert with a message in a procedure compiled; size_of(u16)=2 |
+| 2.1 | `return f();` doesn't forward several return values on the official compiler. | `diff_return_forward_jacket_form`<br>`diff_return_forward_official_form` | PASS: forwarded 7 and "seven"<br>PASS: returned 7 and "seven" | didn't compile (exit 1): "Not enough return values: Wanted 2, got 1."<br>PASS: returned 7 and "seven" |
+| 3.1 | For one return value, the official `#modify` must return `false, msg` / `true`; Jacket also takes just the message. The `_reject` probes call with a string and report whether our message reaches the compiler output. | `diff_modify_single_jacket_form`<br>`diff_modify_single_official_form`<br>`diff_modify_single_jacket_form_reject`<br>`diff_modify_single_official_form_reject` | didn't compile (exit 1)<br>PASS: twice(21)=42<br>INFO: the string call was rejected (our #modify message in the compiler output: no) (compile exit 1)<br>INFO: the string call was rejected (our #modify message in the compiler output: yes) (compile exit 1) | didn't compile (exit 1): "Type mismatch. Type wanted: bool; type given: string."<br>PASS: twice(21)=42<br>INFO: the string call was rejected (our #modify message in the compiler output: no) (compile exit 1)<br>INFO: the string call was rejected (our #modify message in the compiler output: yes) (compile exit 1) |
+| 3.2 | For several return values, both compilers take a `#modify` returning just the message. | `diff_modify_multi_jacket_form`<br>`diff_modify_multi_official_form`<br>`diff_modify_multi_jacket_form_reject`<br>`diff_modify_multi_official_form_reject` | didn't compile (exit 1)<br>PASS: twice(21)=42 "ok"<br>INFO: the string call was rejected (our #modify message in the compiler output: no) (compile exit 1)<br>INFO: the string call was rejected (our #modify message in the compiler output: yes) (compile exit 1) | didn't compile (exit 1): "Type mismatch. Type wanted: bool; type given: string."<br>PASS: twice(21)=42 "ok"<br>INFO: the string call was rejected (our #modify message in the compiler output: no) (compile exit 1)<br>INFO: the string call was rejected (our #modify message in the compiler output: yes) (compile exit 1) |
+| 4.1 | `#c_call` with `..Any` works on Jacket, not on the official compiler ("cannot spread varargs into a #c_call"). Extra forms: spreading an array into it, and C's `snprintf` through `#foreign` with `..Any`. | `diff_c_call_any_jacket_form`<br>`diff_c_call_any_official_form`<br>`diff_c_call_any_spread_form`<br>`diff_c_call_any_foreign_form` | PASS: called with 3 extra arguments, returned 13<br>PASS: called with 3 extra arguments, returned 13<br>didn't compile (exit 1)<br>PASS: snprintf wrote "7-8" (3 bytes) | didn't compile (exit 1): "#c_call procedures cannot take varargs unless they are #foreign or #elsewhere (for now)."<br>PASS: called with 3 extra arguments, returned 13<br>didn't compile (exit 1): "#c_call procedures cannot take varargs unless they are #foreign or #elsewhere (for now)."<br>PASS: snprintf wrote "7-8" (3 bytes) |
+| 5.1 | `#align 8` on a procedure-typed struct field works on Jacket only. | `diff_align_proc_field_jacket_form`<br>`diff_align_proc_field_official_form` | PASS: called through the field: 42, field offset 8<br>PASS: called through the field: 42, field offset 8 | didn't compile (exit 1): "Invalid directive in procedure header."<br>PASS: called through the field: 42, field offset 8 |
+| 5.2 | `#scope_file` inside an `#expand` body works on Jacket only. | `diff_scope_file_expand_jacket_form`<br>`diff_scope_file_expand_official_form` | PASS: v=7<br>PASS: v=7 | didn't compile (exit 1): "Attempt to use a scope directive in an inappropriate place. Scope directives can only be used at toplevel."<br>PASS: v=7 |
+| 13.2 | `#scope_file` inside a `for_expansion` works on Jacket only. | `diff_scope_file_for_expansion_jacket_form`<br>`diff_scope_file_for_expansion_official_form` | PASS: sum=6<br>PASS: sum=6 | didn't compile (exit 1): "Attempt to use a scope directive in an inappropriate place. Scope directives can only be used at toplevel."<br>PASS: sum=6 |
+| 6.1 | `name :: { x: int = 5; }` at file scope works on Jacket; the official compiler wants `struct`. | `diff_file_scope_block_jacket_form`<br>`diff_file_scope_block_official_form` | didn't compile (exit 1)<br>PASS: x=5 y=3.5 | didn't compile (exit 1): "'}' expected."<br>PASS: x=5 y=3.5 |
+| 6.2 | A runtime `if` at file scope works on Jacket only (the official form uses `#if`). | `diff_file_scope_if_jacket_form`<br>`diff_file_scope_if_official_form` | didn't compile (exit 1)<br>PASS: level=2 | didn't compile (exit 1): "Attempt to use a non-static 'if' inside a data scope."<br>PASS: level=2 |
+| 7.1 | `z: u64 := value;` works on Jacket only; the official compiler wants `z: u64 = value;`. | `diff_typed_colon_equals_jacket_form`<br>`diff_typed_colon_equals_official_form` | didn't compile (exit 1)<br>PASS: z=9 | didn't compile (exit 1): "Expected an expression after ':'."<br>PASS: z=9 |
+| 7.2 | `*state` reads through a pointer on Jacket; the official compiler wants `state.*` or `state[0]`. (In Jai `*x` takes an address: this tests the list's example as written.) | `diff_deref_star_jacket_form`<br>`diff_deref_dot_star_official_form`<br>`diff_deref_index_official_form` | didn't compile (exit 1)<br>PASS: old=5 new=8<br>PASS: old=5 new=8 | didn't compile (exit 1): "Mismatching levels of indirection. Type wanted: u64; type given: **u64"<br>PASS: old=5 new=8<br>PASS: old=5 new=8 |
+| 8.1 | Jacket is lenient with constants from non-constant expressions; `#elsewhere` data may fail on the official compiler. | `diff_constant_nonconstant_jacket_form`<br>`diff_constant_nonconstant_official_form`<br>`diff_elsewhere_data` | didn't compile (exit 1)<br>PASS: derived=6<br>PASS: environ has 167 entries | didn't compile (exit 1): "Declaration claims to be constant, but uses an expression that is not constant."<br>PASS: derived=6<br>PASS: environ has 187 entries |
+| 9.1 | `#module_parameters` inside `#if` works on Jacket only. (Run alone with `-import_dir helpers/modules`.) | `diff_module_params_if_jacket_form`<br>`diff_module_params_if_official_form` | PASS: PROBE_FLAG=true PROBE_LEVEL=3<br>PASS: PROBE_FLAG=true PROBE_LEVEL=3 | didn't compile (exit 1): "#module_parameters can only be used in the toplevel scope of a module. Currently, this directive cannot be placed inside #if, a macro, or anywhere else weird."<br>PASS: PROBE_FLAG=true PROBE_LEVEL=3 |
+| 11.1 | `abs`, `max`, `clamp`, `exp` are available on Jacket without importing `Math`. | `diff_math_abs_jacket_form`<br>`diff_math_abs_official_form`<br>`diff_math_max_jacket_form`<br>`diff_math_max_official_form`<br>`diff_math_clamp_jacket_form`<br>`diff_math_clamp_official_form`<br>`diff_math_exp_jacket_form`<br>`diff_math_exp_official_form` | didn't compile (exit 1)<br>PASS: abs(-3) = 3<br>PASS: max(2, 5) = 5<br>PASS: max(2, 5) = 5<br>PASS: clamp(7, 0, 5) = 5<br>PASS: clamp(7, 0, 5) = 5<br>didn't compile (exit 1)<br>PASS: exp(0.0) = 1 | didn't compile (exit 1): "Undeclared identifier 'abs'."<br>PASS: abs(-3) = 3<br>PASS: max(2, 5) = 5<br>PASS: max(2, 5) = 5<br>PASS: clamp(7, 0, 5) = 5<br>PASS: clamp(7, 0, 5) = 5<br>didn't compile (exit 1): "Undeclared identifier 'exp'."<br>PASS: exp(0.0) = 1 |
+| 13.3 | The official compiler may not take `NewArray(count, T, initialized = false)` by name; positional works. | `diff_new_array_jacket_form`<br>`diff_new_array_official_form` | PASS: count=4 last=6<br>PASS: count=4 last=6 | didn't compile (exit 1): "Argument name 'initialized' (number 3) is not found in the procedure being called."<br>PASS: count=4 last=6 |
 
 Why Jacket rejects its own "Jacket forms" (from Jacket's error messages):
 

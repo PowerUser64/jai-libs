@@ -162,7 +162,7 @@ So Jacket supports the whole model now; nothing waits on Jacket.
 
 ### What the official compiler showed
 
-From the official compiler probe report, 2026-12-10, linux-x64, beta 0.3.002 (the kit in [tests/official/](../tests/official/README.md); "verified" means the probe ran there
+From the official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002 (the kit in [tests/official/](../tests/official/README.md); "verified" means the probe ran there
 and printed its answer, "inferred" means it comes from an error message or the remote agent's notes):
 
 - **Verified, as Jacket:** `jai x.jai ... - alpha beta` gives `compile_time_command_line == ["alpha", "beta"]`
@@ -176,14 +176,21 @@ and printed its answer, "inferred" means it comes from an error message or the r
 - **Verified: a failed workspace fails the whole compile there too** (`ws_fail_exit`: exit 1, although the metaprogram
   saw the failure and carried on). The official compiler also still wrote the default workspace's executable in that
   failed compile; Jacket didn't. So problem 2 below holds on both compilers.
-- **Verified: no compile-time step limit was hit** in 31 s (250 million loop iterations; `ct_limit`). Jacket stops the
+- **Verified: no compile-time step limit was hit** in 30 s (250 million loop iterations; `ct_limit`). Jacket stops the
   same loop at 10^9 iterations, which it reaches in 19 s, so the official interpreter ran that loop about 6 times slower.
   Heavy work stays in compiled tools.
 - **Inferred: the `Curl` module exists but needs OpenSSL 1.1** at compile time on that machine (`curl_module` failed to
   compile). The plan's system `curl` stands.
-- **Open:** `Jai_Lexer`'s names compile but the probe's program failed at run time (`jai_lexer_fields`), and both
-  `link_always` probes failed on the library name `"m"` (compatibility entries 18 and 27). Round 2 of the kit asks
-  both one piece at a time.
+- **Verified: system libraries need their `lib` prefix there.** `"libm"` works with `#library,system`,
+  `#system_library` and `,link_always`, at run time and from `#run`; a bare `"m"` fails to compile on the official
+  compiler, which loads the library at compile time by that name (compatibility entry 18). The 72 bare-name lines
+  change to `"libm"`, `"libpthread"` and so on.
+- **Verified: `Jai_Lexer` differs** (an `eat_token` call fails on `#import "Basic";`), so build.jai drops it for its own
+  scan of `#import` and `#load` lines (compatibility entry 27).
+- **Checked: a third-party list of differences** (compatibility page, "A list of claimed differences, checked"). The
+  real ones (`#assert(expr, "msg")`, `return f();` forwarding several values, `..Any` on a Jai-bodied `#c_call`, `#align`
+  on procedure-typed fields, `#scope_file` inside macros, `#module_parameters` inside `#if`, `NewArray`'s `initialized`
+  by name) join the CI guard below.
 
 ### Tests without `jacket test`
 
@@ -250,6 +257,7 @@ behind a switch, which makes the tool Jacket-only (question 3).
 | --- | --- |
 | `build.jai` | `#run` metaprogram as above; arguments from `compile_time_command_line`; `build_program` with workspaces replaces lines 586, 601, 717, 721, 728, 732, 905; tests as above replace 704; source builds (232) build and run `build_libs` as a program; drop `Extensions/Environment` (44) for a `#foreign` `getenv`/`GetEnvironmentVariableW`; drop `Jai_Lexer` (45) for a small scan of `#import`/`#load` lines (its run-time behaviour differs on the official compiler, compatibility entry 27); usage text uses `jai build.jai - ...`. |
 | `tools/build_common.jai` | download through `curl`, unpack through `tar`; `is_offline` with the local `getenv`; no `Extensions/*`. |
+| 72 lines in 19 files with bare system-library names (e.g. `bindings/box2d/c/link.jai:14-15`) | `"m"` to `"libm"`, `"pthread"` to `"libpthread"`, and so on (compatibility entry 18). |
 | `tools/fetch.jai` (new) | the one fetch tool. |
 | `bindings/*/tools/fetch.jai` (25) | removed; their `VERSION` repeats the `version` key of `jai-libs.toml` (zstd: both `1.6.0-1`). |
 | `bindings/{llama,whisper,sherpa-onnx,faust}/tools/*.jai` | no calls back into build.jai or `jaic`. |
@@ -270,7 +278,9 @@ behind a switch, which makes the tool Jacket-only (question 3).
 
 No one outside the beta can run the official compiler, so CI can't build with it. A cheap guard instead: a job that
 fails when a tracked `.jai` file outside an allowlist uses an AVOID pattern from the compatibility page
-(`Extensions/`, `-interp`, `"jaic"`, `"jacket"`, `BUILD_OS`, `black_box`, `@Interpolates`, `#system_library,link_always`,
+(`Extensions/`, `-interp`, `"jaic"`, `"jacket"`, `BUILD_OS`, `black_box`, `@Interpolates`, bare system-library names such as
+`#system_library "m"` (compatibility entry 18), `#assert(` with a comma, `#align` after a procedure type, `#scope_file` inside a
+macro, `#module_parameters` inside `#if`, `initialized =` in a `NewArray` call (the claimed-differences section);
 `get_command_line_arguments` inside `#run` code paths can't be grepped and stays a review item). It would be a compiled
 Jai tool or a few `grep` lines in `no-binaries.yml`'s style.
 
@@ -278,7 +288,7 @@ Jai tool or a few `grep` lines in `no-binaries.yml`'s style.
 
 1. **Proving it works on the official compiler.** Not possible from here: the compiler isn't public. Options: rely on
    the evidence and the CI guard; or ask a beta user later (the user's call; nothing here contacts anyone).
-2. **A failed program fails the whole run, on both compilers** (P1; official: `ws_fail_exit`, official compiler probe report, 2026-12-10, linux-x64, beta 0.3.002), so build.jai can't both report "3 of 40 failed" and exit 0
+2. **A failed program fails the whole run, on both compilers** (P1; official: `ws_fail_exit`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002), so build.jai can't both report "3 of 40 failed" and exit 0
    for an expected compile error in-process. Options: accept it (a failed build fails the run anyway); or run
    compile-failure checks through the compiler handed down (`JAI_LIBS_COMPILER`).
 3. **`jacket test`'s extras** (per-test leak checks, snapshots, filters, rebuilding only what changed): rebuilt in
@@ -304,7 +314,7 @@ Jai tool or a few `grep` lines in `no-binaries.yml`'s style.
 ## Questions for the user
 
 1. **In-process workspaces or a child compiler?** Workspaces need no compiler path, but a failed workspace fails the
-   whole compile on both compilers (verified on the official compiler, official compiler probe report, 2026-12-10, linux-x64, beta 0.3.002), so they can't report "3 of 40
+   whole compile on both compilers (verified on the official compiler, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002), so they can't report "3 of 40
    failed" or expect a compile error. A child compiler found with `get_path_of_running_executable()` is what raylib-jai
    does on the official compiler, isolates failures, and is verified on both (the probe driver itself works this way,
    with `<file> -output_path <dir> -exe <name>`). Recommendation (mine, for you to overrule): run each program as a
