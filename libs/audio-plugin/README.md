@@ -152,7 +152,7 @@ It's called only for a state from an earlier `state_version`, before the values 
 
 **Denormals.** Each audio-thread block runs with the CPU flushing denormals to zero (MXCSR FTZ and DAZ on x64, FPCR FZ on arm64, set through LLVM intrinsics in [dsp's float_mode.jai](../dsp/float_mode.jai)), and the host's own mode is put back afterwards.
 
-**Limits now:** one plugin per library; one main audio port in and out and an optional sidechain in, 32-bit floats, up to 32 channels, one channel layout per plugin; no resizable editor, host-side presets, note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see Jacket limits below).
+**Limits now:** one plugin per library; one main audio port in and out and an optional sidechain in, 32-bit floats, up to 32 channels, one channel layout per plugin; host-side presets, note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see Jacket limits below).
 
 **Latency.** A plugin whose output lags its input, such as a lookahead limiter or an FFT effect, says by how much with `latency :: (p: *T, sample_rate: float64) -> int`, in samples. The core asks it once per activation, after the author's `activate`, and reports that value until the next; a host that asks before activating gets the answer at the sample rate it has given. Without the procedure, a plugin reports 0, as before. Each format reports it: CLAP through the `latency` extension (offered only by plugins with the procedure); VST3 through `getLatencySamples`; an Audio Unit as `kAudioUnitProperty_Latency` in seconds, with the property's listeners told when the sample rate changes. 
 
@@ -314,6 +314,10 @@ Every plugin gets an editor, drawn by [audio-plugin/gui](gui/module.jai) in pure
 
 **HiDPI.** The editor draws at a scale, the canvas that many times larger than its logical size. macOS gives the window's backing scale to the view; CLAP's `set_scale` and VST3's `setContentScaleFactor` set it on Linux and Windows. Text is drawn from the font's outlines at the editor's scale (11 pixels per em times the scale), so it is as sharp at 150% or 200% as at 100%.
 
+### Resizing
+
+`EDITOR_LIMITS :: int.[min_width, min_height, max_width, max_height];` in logical pixels, beside `EDITOR_SIZE`, lets a host resize a plugin's own layout. `editor` then draws to `ui.width` by `ui.height`, whatever they are, and the canvas, the window and the next pass follow; the host's drag handle is the only one, as the editor draws none. CLAP: `can_resize`, `get_resize_hints`, `adjust_size` and `set_size`; VST3: `canResize`, `checkSizeConstraint` and `onSize`. Sizes the host gives are in its units (pixels, or points on macOS) and the editor's scale applies as ever. The size lasts until the instance is destroyed, through closing and opening the editor, but isn't in the state, so a saved project reopens at `EDITOR_SIZE`. LV2's `ui:resize` from the host and Audio Units aren't done: they keep `EDITOR_SIZE`. The generic editor has one size. Drawing costs about what the area does: see the scope figure below.
+
 ### Controls of a plugin's own
 
 `editor` draws on the canvas with `fill_rect_l`, `fill_circle`, `draw_line`, `draw_arc` and `fill_rounded_rect`, and reads the pointer from `ui.mouse_x`, `ui.mouse_y`, `ui.pressed`, `ui.released`, `ui.mouse_down`, `ui.double_clicked` and `ui.wheel`, with `mouse_in(ui, x, y, w, h)` to test it. A one-off change is `set_param(ui, "field", value)`, a whole gesture for a button or a preset; a drag calls `ui.host.begin_edit`, `perform_edit` on each move and `end_edit` on release. State that belongs to the editor, such as what's being dragged, can live in the plugin's struct, since only `editor` touches it. For something that moves by itself, read it from a ring buffer and call `request_redraw(ui)` on each pass, which brings the next pass about 30 ms later: a scope of 800 x 400 with 799 anti-aliased line segments took 1.2 ms a frame here, drawing and `XPutImage` together, under Xvfb. Only the left button and the wheel arrive, with no modifier keys; `mouse_in` and the fields are in logical pixels whatever the scale.
@@ -340,7 +344,7 @@ The editor draws at a scale: the canvas is that many times its logical size, and
 
 **Verified where:** the detection tests and goldens run on every platform the workflow runs; on Linux, real X11 windows under Xvfb as listed in the tests above, with the scale each path gave printed in the test output. On Windows and macOS CI runs the same tests with real windows on the runner's display, which is the checks those platforms have in the list above: CLAP set_scale and VST3's setContentScaleFactor on Windows, and on macOS the scale the view draws at against its window's backingScaleFactor. A system scale that changes while the editor is open is checked on Linux only, and there's no real HiDPI screen anywhere.
 
-**Limits:** one size per editor at a given scale (hosts can't resize it); no keyboard input, text entry or tooltips; X11 only on Linux, not Wayland (hosts run plugins under XWayland); a CLAP floating window isn't offered; the scroll wheel on macOS isn't tested, since a test can't make a scroll event with a delta.
+**Limits:** one size per generic editor, at a given scale (see [Resizing](#resizing)); no keyboard input, text entry or tooltips; X11 only on Linux, not Wayland (hosts run plugins under XWayland); a CLAP floating window isn't offered; the scroll wheel on macOS isn't tested, since a test can't make a scroll event with a delta.
 
 ## Examples
 

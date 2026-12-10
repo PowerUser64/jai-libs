@@ -143,6 +143,13 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
         c.editor = (user: *void, ui: *void) { T.editor(cast(*T) user, xx ui); };
         c.editor_width = T.EDITOR_SIZE[0];
         c.editor_height = T.EDITOR_SIZE[1];
+        #if #exists(T.EDITOR_LIMITS) {
+            #assert(T.EDITOR_LIMITS[0] <= T.EDITOR_SIZE[0] && T.EDITOR_SIZE[0] <= T.EDITOR_LIMITS[2] && T.EDITOR_LIMITS[1] <= T.EDITOR_SIZE[1] && T.EDITOR_SIZE[1] <= T.EDITOR_LIMITS[3], "audio-plugin.make_plugin_class: EDITOR_LIMITS :: int.[min_width, min_height, max_width, max_height]; must hold EDITOR_SIZE");
+            c.editor_min_width = T.EDITOR_LIMITS[0];
+            c.editor_min_height = T.EDITOR_LIMITS[1];
+            c.editor_max_width = T.EDITOR_LIMITS[2];
+            c.editor_max_height = T.EDITOR_LIMITS[3];
+        }
     }
     return c;
 }

@@ -41,6 +41,8 @@ WHEEL_STEP :: 0.02;             // of the range, a notch, for continuous paramet
 Ui :: struct {
     canvas: *Canvas;
     scale: float64 = 1;
+    width: int;                 // the editor's size in logical pixels, which a host may change within EDITOR_LIMITS
+    height: int;
     theme: Theme;
     params: [] Param_Info;
     host: Editor_Host;

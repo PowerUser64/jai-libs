@@ -34,8 +34,10 @@ jobs:
       - name: Get the archives audio-plugin imports
         working-directory: .
         run: jaic build.jai -interp -- libs audio-plugin
-      - name: Build the plugin in every format
-        run: jaic tests/features/build.jai -import_dir ..
+      - name: Build the plugins
+        run: |
+          jaic tests/features/build.jai -import_dir ..
+          jaic tests/features/resizing/build.jai -import_dir ..
       - name: Get clap-validator
         if: matrix.plat != 'linux-arm64'
         run: jaic tools/fetch_validator.jai -interp
@@ -57,7 +59,9 @@ jobs:
           mkdir -p .build/clap-validator
           cp .build/clap-validator-cargo/bin/clap-validator .build/clap-validator/clap-validator
       - name: Validate Features.clap with clap-validator
-        run: ./.build/clap-validator/clap-validator validate tests/features/Features.clap
+        run: |
+          ./.build/clap-validator/clap-validator validate tests/features/Features.clap
+          ./.build/clap-validator/clap-validator validate tests/features/resizing/Resizing.clap
       - name: Get pluginval
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
         run: jaic tools/fetch_pluginval.jai -interp
@@ -65,11 +69,15 @@ jobs:
       # GUI tests or linux-arm64 (no release), as in tools/run_pluginval.jai.
       - name: Validate Features.vst3 with pluginval, under Xvfb on Linux
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' && runner.os == 'Linux' }}
-        run: xvfb-run -a "$(cat .build/pluginval/path.txt)" --strictness-level 10 --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/Features.vst3"
+        run: |
+          xvfb-run -a "$(cat .build/pluginval/path.txt)" --strictness-level 10 --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/Features.vst3"
+          xvfb-run -a "$(cat .build/pluginval/path.txt)" --strictness-level 10 --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/resizing/Resizing.vst3"
       - name: Validate Features.vst3 with pluginval
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' && runner.os != 'Linux' }}
+        shell: bash
         run: |
           "$(cat .build/pluginval/path.txt)" --strictness-level 10 ${{ matrix.plat == 'macos-x64' && '--skip-gui-tests' || '' }} --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/Features.vst3"
+          "$(cat .build/pluginval/path.txt)" --strictness-level 10 ${{ matrix.plat == 'macos-x64' && '--skip-gui-tests' || '' }} --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/resizing/Resizing.vst3"
       - name: Restore Steinberg's validator
         if: ${{ !cancelled() }}
         id: vst3-validator-cache
@@ -85,8 +93,11 @@ jobs:
         run: jaic tools/build_vst3_validator.jai -interp
       - name: Validate Features.vst3 with Steinberg's validator
         if: ${{ !cancelled() }}
+        shell: bash
         run: |
           ./.build/vst3-validator/validator tests/features/Features.vst3 | tee validator.txt
+          grep -q " 0 tests failed" validator.txt
+          ./.build/vst3-validator/validator tests/features/resizing/Resizing.vst3 | tee validator.txt
           grep -q " 0 tests failed" validator.txt
       - name: Check Features.lv2 against the LV2 specifications, and run it with lilv
         if: ${{ !cancelled() && runner.os == 'Linux' }}

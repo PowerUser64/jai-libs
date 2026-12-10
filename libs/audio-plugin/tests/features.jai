@@ -439,6 +439,67 @@ the_generic_editor_heads_each_group :: (t: *Test) {
     expect_equal(h, 152);       // what it was before groups
 } @test
 
+// ---- A host resizing an editor, within the limits a layout of its own gives.
+
+Resizing :: struct {
+    INFO :: FC.Plugin_Info.{id = "org.jai-libs.test.resizing", name = "Resizing", vendor = "jai-libs"};
+    gain: float = 1; @Param(min=0,max=2)
+    EDITOR_SIZE :: int.[300, 200];
+    EDITOR_LIMITS :: int.[200, 100, 600, 400];
+    seen_w, seen_h: int;
+    process :: (s: *Resizing, block: *FC.Process_Block) {}
+    editor :: (s: *Resizing, ui: *Ui) {
+        s.seen_w, s.seen_h = ui.width, ui.height;
+        clear(ui.canvas, ui.theme.background);
+        // The rightmost column and the bottom row, so a canvas of the wrong size fails.
+        fill_rect_l(ui, cast(float64) ui.width - 1, 0, 1, cast(float64) ui.height, rgb(255, 0, 0));
+    }
+}
+
+an_editor_takes_the_size_a_host_gives_within_its_limits :: (t: *Test) {
+    class := FC.make_plugin_class(Resizing);
+    instance := FC.create_instance(*class);
+    defer FC.destroy_instance(instance);
+    log: Edit_Log;
+    e := create_editor(instance, edit_log_host(*log), 2);
+    s := cast(*Resizing) instance.user;
+    expect(editor_can_resize(*class));
+    render(e);
+    expect_equal(s.seen_w, 300);
+    expect_equal(e.canvas.width, 600);
+
+    set_editor_size(e, 500, 300);
+    expect(s.seen_w == 500 && s.seen_h == 300, tprint("% %", s.seen_w, s.seen_h));
+    expect(e.canvas.width == 1000 && e.canvas.height == 600);
+    expect(e.canvas.pixels[1000 * 10 + 999] == rgb(255, 0, 0), "drawn to the new right edge");
+    w, h := physical_size(e);
+    expect(w == 1000 && h == 600);
+
+    // Outside the limits: the nearest it can have.
+    set_editor_size(e, 10000, 50);
+    expect(e.width == 600 && e.height == 100, tprint("% %", e.width, e.height));
+
+    // A scale change keeps the size; closing and opening keep it too.
+    set_editor_scale(e, 1);
+    expect(e.width == 600 && e.height == 100 && e.canvas.width == 600);
+    destroy_editor(e);
+    again := create_editor(instance, edit_log_host(*log));
+    defer destroy_editor(again);
+    expect(again.width == 600 && again.height == 100, tprint("% %", again.width, again.height));
+} @test
+
+a_layout_without_limits_keeps_its_size :: (t: *Test) {
+    class := FC.make_plugin_class(Scope);
+    instance := FC.create_instance(*class);
+    defer FC.destroy_instance(instance);
+    log: Edit_Log;
+    e := create_editor(instance, edit_log_host(*log));
+    defer destroy_editor(e);
+    expect(!editor_can_resize(*class));
+    set_editor_size(e, 500, 300);
+    expect(e.width == 100 && e.height == 50);
+} @test
+
 // ---- The same through the formats, on tests/features.
 
 feature_paths :: () -> clap: string, vst3: string, lv2: string {
@@ -465,7 +526,69 @@ features_through_the_formats :: (t: *Test) {
     features_in_clap(clap_path);
     features_in_vst3(vst3_path);
     features_in_lv2(lv2_path);
+    resizing_in_the_formats();
 } @test
+
+resizing_in_the_formats :: () {
+    root := tprint("%..", #filepath);
+    result, out, err := run_command("jaic", "tests/features/resizing/build.jai", "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
+    assert(result.exit_code == 0, "building the resizing plugin failed:\n%\n%", out, err);
+    {
+        library, error := open_clap(tprint("%/tests/features/resizing/Resizing.clap", root));
+        expect(!error, error);
+        defer close(*library);
+        plugin := create_plugin(*library, library.plugins[0].id, 48000, 256);
+        defer close(*plugin);
+        expect_equal(open_editor(plugin), "");
+        defer close_editor(plugin);
+        g := gui_extension(plugin);
+        expect(g.can_resize(plugin.plugin));
+        hints: C.clap_gui_resize_hints;
+        expect(g.get_resize_hints(plugin.plugin, *hints));
+        expect(hints.can_resize_horizontally && hints.can_resize_vertically && !hints.preserve_aspect_ratio);
+        w: u32 = 5000;
+        h: u32 = 150;
+        expect(g.adjust_size(plugin.plugin, *w, *h));
+        expect(w == 600 && h == 150, tprint("adjusted to % %", w, h));
+        expect(g.set_size(plugin.plugin, 400, 250));
+        expect(g.get_size(plugin.plugin, *w, *h));
+        expect(w == 400 && h == 250, tprint("set to % %", w, h));
+        #if OS == .LINUX {
+            ww, wh := x_window_size(plugin.editor.display, plugin.editor.child);
+            expect(ww == 400 && wh == 250, tprint("the window is % %", ww, wh));
+        }
+    }
+    {
+        library, error := open_vst3(tprint("%/tests/features/resizing/Resizing.vst3", root));
+        expect(!error, error);
+        defer close(*library);
+        plugin := create_plugin(*library, library.classes[0].cid, 48000, 256);
+        defer close(*plugin);
+        c := plugin.controller;
+        view := c.lpVtbl.createView(c, "editor".data);
+        expect(view != null);
+        defer view.lpVtbl.release(view);
+        expect_equal(view.lpVtbl.canResize(view), Vst3.kResultTrue);
+        rect := Vst3.ViewRect.{0, 0, 5000, 150};
+        expect_equal(view.lpVtbl.checkSizeConstraint(view, *rect), Vst3.kResultTrue);
+        expect(rect.right == 600 && rect.bottom == 150, tprint("constrained to %", rect));
+        #if OS == .LINUX {
+            window, window_error := open_host_window(300, 200);
+            expect_equal(window_error, "");
+            defer close_host_window(*window);
+            expect_equal(view.lpVtbl.attached(view, cast(*void) window.parent, "X11EmbedWindowID".data), Vst3.kResultOk);
+            defer view.lpVtbl.removed(view);
+            child := find_editor_child(*window);
+            rect = .{0, 0, 450, 320};
+            expect_equal(view.lpVtbl.onSize(view, *rect), Vst3.kResultOk);
+            ww, wh := x_window_size(window.display, child);
+            expect(ww == 450 && wh == 320, tprint("the window is % %", ww, wh));
+            size: Vst3.ViewRect;
+            view.lpVtbl.getSize(view, *size);
+            expect(size.right == 450 && size.bottom == 320, tprint("getSize %", size));
+        }
+    }
+}
 
 features_in_clap :: (path: string) {
     library, error := open_clap(path);

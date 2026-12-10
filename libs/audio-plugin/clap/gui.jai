@@ -70,10 +70,35 @@ gui_extension := C.clap_plugin_gui.{
         }
         return true;
     },
-    can_resize = (plugin: *C.clap_plugin) -> bool #c_call { return false; },
-    get_resize_hints = (plugin: *C.clap_plugin, hints: *C.clap_gui_resize_hints) -> bool #c_call { return false; },
-    adjust_size = (plugin: *C.clap_plugin, width: *u32, height: *u32) -> bool #c_call { return false; },
-    set_size = (plugin: *C.clap_plugin, width: u32, height: u32) -> bool #c_call { return false; },
+    can_resize = (plugin: *C.clap_plugin) -> bool #c_call { return editor_can_resize(class); },
+    get_resize_hints = (plugin: *C.clap_plugin, hints: *C.clap_gui_resize_hints) -> bool #c_call {
+        if !hints || !editor_can_resize(class) return false;
+        hints.can_resize_horizontally = true;
+        hints.can_resize_vertically = true;
+        hints.preserve_aspect_ratio = false;
+        return true;
+    },
+    adjust_size = (plugin: *C.clap_plugin, width: *u32, height: *u32) -> bool #c_call {
+        p := from(plugin);
+        if !p.gui.editor || !width || !height || !editor_can_resize(class) return false;
+        with_main_context(#code {
+            lw, lh := host_to_logical(p.gui.editor, width.*, height.*);
+            fw, fh := fit_editor_size(class, lw, lh);
+            hw, hh := logical_to_host(p.gui.editor, fw, fh);
+            width.* = hw;
+            height.* = hh;
+        });
+        return true;
+    },
+    set_size = (plugin: *C.clap_plugin, width: u32, height: u32) -> bool #c_call {
+        p := from(plugin);
+        if !p.gui.editor || !editor_can_resize(class) return false;
+        with_main_context(#code {
+            w, h := host_to_logical(p.gui.editor, width, height);
+            set_editor_size(p.gui.editor, w, h);
+        });
+        return true;
+    },
     set_parent = gui_set_parent,
     set_transient = (plugin: *C.clap_plugin, window: *C.clap_window) -> bool #c_call { return false; },
     suggest_title = (plugin: *C.clap_plugin, title: *u8) #c_call {},
@@ -90,6 +115,17 @@ gui_extension := C.clap_plugin_gui.{
         return true;
     },
 };
+
+// A size as CLAP's calls give it, pixels or on macOS points, in logical pixels, and back.
+host_to_logical :: (e: *Editor, w: u32, h: u32) -> int, int {
+    #if OS == .MACOS return w, h;
+    return cast(int) floor(w / e.scale + 0.5), cast(int) floor(h / e.scale + 0.5);
+}
+
+logical_to_host :: (e: *Editor, w: int, h: int) -> u32, u32 {
+    #if OS == .MACOS return cast(u32) w, cast(u32) h;
+    return cast(u32) floor(w * e.scale + 0.5), cast(u32) floor(h * e.scale + 0.5);
+}
 
 timer_extension := C.clap_plugin_timer_support.{
     on_timer = (plugin: *C.clap_plugin, id: C.clap_id) #c_call {

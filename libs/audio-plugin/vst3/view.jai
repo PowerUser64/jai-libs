@@ -101,13 +101,20 @@ view_size :: (v: *Vst3_View) -> s32, s32 {
             v.scale_factor = detect_system_scale();
             v.detected = true;
         }
-        w, h := editor_logical_size(class);
+        w, h := instance_editor_size(v.plugin.instance);
         #if OS == .MACOS return cast(s32) w, cast(s32) h;
         return cast(s32) floor(w * v.scale_factor + 0.5), cast(s32) floor(h * v.scale_factor + 0.5);
     }
     #if OS == .MACOS return cast(s32) v.editor.width, cast(s32) v.editor.height;
     w, h := physical_size(v.editor);
     return cast(s32) w, cast(s32) h;
+}
+
+// A size as VST3 gives it, pixels or on macOS points, in logical pixels.
+view_to_logical :: (v: *Vst3_View, w: s32, h: s32) -> int, int {
+    #if OS == .MACOS return w, h;
+    scale := ifx v.editor then v.editor.scale else v.scale_factor;
+    return cast(int) floor(w / scale + 0.5), cast(int) floor(h / scale + 0.5);
 }
 
 view_methods :: () -> Vst3_Methods(Vst3.IPlugViewVtbl, Vst3.IPlugView) {
@@ -159,19 +166,35 @@ view_methods :: () -> Vst3_Methods(Vst3.IPlugViewVtbl, Vst3.IPlugView) {
         });
         return Vst3.kResultOk;
     };
-    // The editor has one size: a host's new one is accepted, and the editor keeps drawing at its own.
-    m.onSize = (this: *Vst3.IPlugView, size: *Vst3.ViewRect) -> Vst3.tresult #c_call { return Vst3.kResultOk; };
+    // With EDITOR_LIMITS the editor takes the host's size; otherwise, it's accepted, and the editor keeps drawing at its own.
+    m.onSize = (this: *Vst3.IPlugView, size: *Vst3.ViewRect) -> Vst3.tresult #c_call {
+        v := owner_of(this, Vst3_View, "view");
+        if !size return Vst3.kInvalidArgument;
+        if v.editor && editor_can_resize(class) with_main_context(#code {
+            w, h := view_to_logical(v, size.right - size.left, size.bottom - size.top);
+            set_editor_size(v.editor, w, h);
+        });
+        return Vst3.kResultOk;
+    };
     m.onFocus = (this: *Vst3.IPlugView, state: u8) -> Vst3.tresult #c_call { return Vst3.kResultOk; };
     m.setFrame = (this: *Vst3.IPlugView, frame: *Vst3.IPlugFrame) -> Vst3.tresult #c_call {
         owner_of(this, Vst3_View, "view").frame = frame;
         return Vst3.kResultOk;
     };
-    m.canResize = (this: *Vst3.IPlugView) -> Vst3.tresult #c_call { return Vst3.kResultFalse; };
+    m.canResize = (this: *Vst3.IPlugView) -> Vst3.tresult #c_call { return ifx editor_can_resize(class) then Vst3.kResultTrue else Vst3.kResultFalse; };
     m.checkSizeConstraint = (this: *Vst3.IPlugView, rect: *Vst3.ViewRect) -> Vst3.tresult #c_call {
         v := owner_of(this, Vst3_View, "view");
         if !rect return Vst3.kInvalidArgument;
         with_main_context(#code {
             w, h := view_size(v);
+            if editor_can_resize(class) {
+                lw, lh := view_to_logical(v, rect.right - rect.left, rect.bottom - rect.top);
+                lw, lh = fit_editor_size(class, lw, lh);
+                scale := ifx v.editor then v.editor.scale else v.scale_factor;
+                #if OS == .MACOS scale = 1;
+                w = cast(s32) floor(lw * scale + 0.5);
+                h = cast(s32) floor(lh * scale + 0.5);
+            }
             rect.right = rect.left + w;
             rect.bottom = rect.top + h;
         });

@@ -27,6 +27,10 @@ Plugin_Class :: struct {
     editor: (user: *void, ui: *void);
     editor_width: int;
     editor_height: int;
+    editor_min_width: int;      // from the author's `EDITOR_LIMITS`: the editor may be resized within these; 0 if it may not
+    editor_min_height: int;
+    editor_max_width: int;
+    editor_max_height: int;
 }
 
 // One parameter's value as both threads see it. Each u64 holds a float64's bits, read and written atomically.
@@ -49,6 +53,8 @@ Plugin_Instance :: struct {
     latency: int;                   // samples, as the plugin reported it at activation
     pending_latency: s64 = -1;      // what report_latency said since, or -1; atomic
     has_read_only: bool;            // some parameter is `readonly`, which the plugin writes and everyone else reads
+    editor_width: int;              // logical pixels, as the host last resized the editor; 0 if it hasn't
+    editor_height: int;
 
     audio_allocations: s64;         // allocations the audio thread made, counted under every policy
     allocator_state: Audio_Allocator_State;

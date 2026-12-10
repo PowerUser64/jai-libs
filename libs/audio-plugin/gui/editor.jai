@@ -61,6 +61,35 @@ generic_group_layout :: (class: *Plugin_Class) -> rows: int, headings: int {
     return rows, headings;
 }
 
+// Whether hosts may resize this plugin's editor: a layout of its own, with EDITOR_LIMITS.
+editor_can_resize :: (class: *Plugin_Class) -> bool #no_context {
+    return class.editor_min_width > 0;
+}
+
+// The nearest size to `w` by `h`, in logical pixels, that the editor can have.
+fit_editor_size :: (class: *Plugin_Class, w: int, h: int) -> width: int, height: int {
+    if !editor_can_resize(class) return editor_logical_size(class);
+    return clamp(w, class.editor_min_width, class.editor_max_width), clamp(h, class.editor_min_height, class.editor_max_height);
+}
+
+// The size an editor of this instance opens at: the size the host last gave it, or the plugin's own.
+instance_editor_size :: (instance: *Plugin_Instance) -> width: int, height: int {
+    if instance.editor_width > 0 return instance.editor_width, instance.editor_height;
+    return editor_logical_size(instance.class);
+}
+
+// Resizes the editor, as a host asks, to the nearest size it can have, in logical pixels. The canvas and the window
+// follow, and the next pass draws at the new size: `ui.width` and `ui.height` say what it is.
+set_editor_size :: (e: *Editor, w: int, h: int) {
+    fw, fh := fit_editor_size(e.class, w, h);
+    if fw == e.width && fh == e.height return;
+    e.width, e.height = fw, fh;
+    e.instance.editor_width, e.instance.editor_height = fw, fh;
+    make_editor_canvas(e);
+    render(e);
+    resize_window(e);
+}
+
 // Draws the generic editor into `ui`'s canvas, handling this pass's input.
 generic_editor :: (ui: *Ui, class: *Plugin_Class) {
     w, h := editor_logical_size(class);
@@ -142,8 +171,14 @@ destroy_editor :: (e: *Editor) {
 // Changes the scale, which resizes the canvas: a host calls this for a HiDPI screen.
 set_editor_scale :: (e: *Editor, scale: float64) {
     e.scale = clamp(scale, 0.5, 4.0);
-    e.width, e.height = editor_logical_size(e.class);
+    if !e.width e.width, e.height = instance_editor_size(e.instance);
+    make_editor_canvas(e);
+}
+
+make_editor_canvas :: (e: *Editor) {
     pw, ph := physical_size(e);
+    e.ui.width = e.width;
+    e.ui.height = e.height;
     push_allocator(plugin_heap());
     free_canvas(*e.canvas);
     e.canvas = make_canvas(pw, ph);

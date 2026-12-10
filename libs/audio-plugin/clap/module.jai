@@ -9,6 +9,7 @@
 // start_processing, stop_processing and reset are on the audio thread, and run in the core's audio context.
 
 #import "Basic";
+#import "Math";
 #import "audio-plugin";
 #import "audio-plugin/gui";
 #import "Atomics";
