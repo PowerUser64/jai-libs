@@ -256,6 +256,88 @@ an_inner_iterator_can_report_to_a_variable_the_outer_block_reads :: (t: *Test) {
     expect_equal(raw_int(db, "select count(*) from tx_rows"), 1);
 } @test
 
+// Names with no declaration in the tree: a `using`'s, a local procedure's parameters, and `it_index`s. None is a database,
+// so none of these calls is an ORM write.
+names_the_tree_leaves_unresolved_are_worked_out :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err: Sqlite_Error;
+    update :: (p: *int, by: int) { p.* += by; }
+    delete :: (index: int, into: *int) { into.* += index; }
+    Holder :: struct { hp: *int; }
+    points, indexes := 0;
+    holders: [2] Holder;
+    for * holders it.hp = *points;
+    items: [3] int;
+    shards: [1] Sqlite_Db;
+    shards[0] = db;
+    for transaction(db, *err) {
+        for holders { using it; update(hp, 1); }
+        // Names a `using` can't list are unknown, so not taken for a database.
+        for * holders { using it; update(hp, 1); }
+        { h := holders[0]; using,only(hp) h; update(hp, 1); }
+        // The innermost iterator is the one meant.
+        for shards for items delete(it, *indexes);
+        for items for shards { for holders { using it; update(hp, 1); } }
+        { h: Holder = holders[0]; using h; update(hp, 10); }
+        heal :: (using h: Holder) { update(hp, 100); }
+        heal(holders[1]);
+        bump :: (p: *int) { update(p, 1000); }
+        bump(*points);
+        delete(it_index, *indexes);
+        for items delete(it_index, *indexes);
+        for value, index: items delete(index, *indexes);
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(points, 1121);
+    expect_equal(indexes, 6);
+} @test
+
+names_from_using_an_enum_are_its_values :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err: Sqlite_Error;
+    Kind :: enum { A; B; }
+    last := Kind.B;
+    delete :: (k: Kind, into: *Kind) { into.* = k; }
+    for transaction(db, *err) {
+        using Kind;
+        delete(A, *last);
+    }
+    expect_equal(last, Kind.A);
+} @test
+
+// A `using` reaches only names after it in its own block, and an inner iterator hides it.
+a_using_counts_only_where_it_reaches :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err: Sqlite_Error;
+    delete :: (index: int, into: *int) { into.* += index; }
+    Box :: struct { it: Sqlite_Db; it_index: Sqlite_Db; }
+    items: [3] int;
+    n := 0;
+    for transaction(db, *err) {
+        { box: Box; using box; }
+        delete(it_index, *n);
+        for items { delete(it, *n); later: Box; using later; }
+        outer: Box;
+        using outer;
+        for items delete(it_index, *n);
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(n, 3);
+} @test
+
+// `unchecked_write` of an `ifx` excuses both arms. (Of two `insert`s it can't compile: `ifx` can't take two results.)
+unchecked_write_of_an_ifx_excuses_both_arms :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    exec(db, "insert into tx_rows(n) values (1), (2)");
+    err: Sqlite_Error;
+    first := true;
+    for transaction(db, *err) {
+        unchecked_write(ifx first then update(db, Tx_Row.{id = 1, n = 10}) else update(db, Tx_Row.{id = 2, n = 20}));
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_int(db, "select sum(n) from tx_rows"), 12);
+} @test
+
 reads_need_no_check :: (t: *Test) {
     db := tx_db(); defer close(*db);
     exec(db, "insert into tx_rows(n) values (1)");
