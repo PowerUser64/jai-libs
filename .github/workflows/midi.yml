@@ -1,6 +1,6 @@
 # libs/midi: pure Jai, so like dsp it tests directly rather than through _binding.yml.
 # A push to ci/midi runs Linux only unless its commit message holds [all platforms], as _binding.yml does.
-# examples/audio_plugin_events.jai imports libs/audio-plugin, so changes to that library's events run this too.
+# examples/audio_plugin_events imports libs/audio-plugin, so changes to that library's events run this too.
 name: midi
 on:
   push:
@@ -39,8 +39,11 @@ jobs:
           ./examples/write_melody.exe
           jaic examples/dump_smf.jai -import_dir .. -o -exe examples/dump_smf.exe
           ./examples/dump_smf.exe .build/melody.mid
-          jaic examples/audio_plugin_events.jai -import_dir .. -o -exe examples/audio_plugin_events.exe
-          ./examples/audio_plugin_events.exe
+      - name: Build and run the example needing audio-plugin
+        working-directory: libs/midi/examples/audio_plugin_events
+        run: |
+          jacket build audio_plugin_events.jai -o -exe .build/audio_plugin_events.exe
+          ./.build/audio_plugin_events.exe
       - name: Run the example in the interpreter
         run: jaic examples/hello.jai -import_dir .. -interp
       - name: Run the tests

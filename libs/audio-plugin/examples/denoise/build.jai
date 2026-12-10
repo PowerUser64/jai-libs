@@ -2,7 +2,7 @@
 // file:
 //   jaic examples/denoise/build.jai -import_dir ..     (from libs/audio-plugin)
 // Needs bindings/rnnoise's archive for this platform, in bindings/rnnoise/lib/ (from the repository's root:
-// jaic build.jai -interp -- libs rnnoise).
+// jaic build.jai -interp -- libs rnnoise, or examples audio-plugin, which reads this folder's jai-libs.toml).
 #import "Basic";
 #import "File_Utilities";
 #import "String";
