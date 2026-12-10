@@ -42,7 +42,7 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Install gdb
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y -qq gdb
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gdb
       - name: Build before and after, as build.jai does and optimized
         run: |
           mkdir -p "$RUNNER_TEMP/b"
