@@ -10,8 +10,10 @@ Clap        :: #import "clap";
 Ebur128     :: #import "ebur128";
 Faust       :: #import "faust";
 Ffmpeg      :: #import "ffmpeg";
+Ggml        :: #import "ggml";
 Git2        :: #import "git2";
 Kb          :: #import "kbtextshape";
+Llama       :: #import "llama";
 Llvm        :: #import "llvm-faust";
 Lv2         :: #import "lv2";
 Miniaudio   :: #import "miniaudio";
@@ -24,6 +26,7 @@ Sqlite      :: #import "sqlite";
 Taglib      :: #import "taglib";
 Tree_Sitter :: #import "tree-sitter";
 Vst3        :: #import "vst3";
+Whisper     :: #import "whisper";
 Zstd        :: #import "zstd";
 Plugin      :: #import "audio-plugin";
 Dsp         :: #import "dsp";
@@ -50,8 +53,10 @@ main :: () {
     check(Ebur128.ebur128_version() == "1.2.6", "ebur128: version");
     check(Faust.faust_version().count > 0, "faust: version");
     check(Ffmpeg.ffmpeg_version().count > 0, "ffmpeg: version");
+    check(Ggml.ggml_version() == "1.0.0", "ggml: version");
     check(Git2.git2_version().count > 0, "git2: version");
     check(Kb.kbtextshape_version() == "2.33", "kbtextshape: version");
+    check(Llama.llama_version() == "1.0.0", "llama: version");
     llvm_major := Llvm.llvm_version();
     check(llvm_major == 23, "llvm-faust: version");
     check(size_of(Lv2.Lv2.Descriptor) > 0, "lv2: types");
@@ -69,6 +74,7 @@ main :: () {
     // A TUID's first word is stored little-endian on Windows, where it's COM's GUID, and big-endian elsewhere.
     tuid := Vst3.make_tuid(0x01020304, 0, 0, 0);
     check(tuid[0] == (ifx OS == .WINDOWS then 4 else 1), "vst3: make_tuid");
+    check(Whisper.whisper_version() == "1.9.6", "whisper: version");
     check(Zstd.zstd_version().count > 0, "zstd: version");
     info: Plugin.Plugin_Info;
     check(info.id.count == 0, "audio-plugin: types");
