@@ -168,8 +168,13 @@ no_other_network_path :: (repo: string, scratch: string) {
     check(!contains(found_in_trial, "innocent"), "the search leaves ordinary git alone", found_in_trial);
 
     found := network_scripts(repo);
-    want := "bindings/kbtextshape/tools/oracle/make_golden.py\nlibs/audio-plugin/tools/build_vst3_validator.jai\ntools/build_common.jai";
+    want := "bindings/kbtextshape/tools/oracle/make_golden.py\nlibs/audio-plugin/tools/build_vst3_validator.jai\nlibs/shell/tests/processes.jai\ntools/build_common.jai";
     check(found == want, "the only scripts that can reach the network are the guarded ones", found);
+    // shell's tests start npm only to ask its version, which needs no network: every line the search finds there is that.
+    shell_lines := run(repo, "git", "grep", "-hIE", NETWORK_WORDS, "--", "libs/shell/tests/processes.jai");
+    shell_ok := shell_lines.ok;
+    for split(trim(shell_lines.output), "\n") if !contains(it, "which(\"npm\")") && !contains(it, "cmd(\"npm\", \"--version\")") shell_ok = false;
+    check(shell_ok, "shell's tests use npm only for its version", shell_lines.output);
     for string.["libs/audio-plugin/tools/build_vst3_validator.jai", "bindings/kbtextshape/tools/oracle/make_golden.py"] {
         text := read_entire_file(tprint("%/%", repo, it));
         check(contains(text, "die_if_offline") || contains(text, "JAI_LIBS_OFFLINE"), tprint("% checks for offline", it));
