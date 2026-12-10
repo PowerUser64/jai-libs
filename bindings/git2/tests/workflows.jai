@@ -3078,13 +3078,49 @@ a_stash_of_a_file_over_a_staged_link_cant_write_through_one :: (t: *Test) {
     _, stash_error := stash_save(c.repo, ADA);
     expect(stash_error.code == .OK, error_text(stash_error));
     replace_with_link(t, c, "a.txt", c.outside_file);
+    // DIAG (temporary, for Windows run): what the stash holds and what's on disk.
+    diag: String_Builder;
+    bad := false;
+    {
+        config := open_config(c.repo);
+        defer close(*config);
+        symlinks, symlinks_error := get_bool(config, "core.symlinks");
+        print_to_builder(*diag, "DIAG core.symlinks=% (%)\n", symlinks, symlinks_error.code);
+        if have_git() {
+            for rev: string.["stash@{0}", "stash@{0}^1", "stash@{0}^2"] {
+                out := run_git(t, c.path, "ls-tree", "-r", rev);
+                print_to_builder(*diag, "DIAG ls-tree %:\n%", rev, out);
+            }
+            out := run_git(t, c.path, "ls-files", "-s");
+            print_to_builder(*diag, "DIAG ls-files -s:\n%", out);
+        }
+    }
     for 0..1 {
         options: Git_Stash_Apply_Options;
         if it == 1 options.checkout.strategy = .FORCE;
-        expect_equal(stash_apply(c.repo, 0, options).code, Git_Error_Code.CONFLICT);
+        e := stash_apply(c.repo, 0, options);
+        print_to_builder(*diag, "DIAG it=% code=% message=%\n", it, e.code, e.message);
+        if e.code != .CONFLICT {
+            bad = true;
+            text, ok := read_entire_file(tprint("%/a.txt", c.path), log_errors = false,, temp);
+            print_to_builder(*diag, "DIAG after: a.txt read=% [%]; outside=[%]; a.txt still a link=%\n", ok, text, read_file(t, c.outside_file), make_symlink_probe(tprint("%/a.txt", c.path)));
+            if have_git() print_to_builder(*diag, "DIAG status:\n%", run_git(t, c.path, "status", "--porcelain"));
+        }
+        expect_equal(e.code, Git_Error_Code.CONFLICT);
         expect_outside_untouched(t, c);
     }
+    if bad expect(false, builder_to_string(*diag,, temp));
 } @test
+
+make_symlink_probe :: (path: string) -> string {
+    #if OS == .WINDOWS {
+        kernel32 :: #system_library "kernel32";
+        GetFileAttributesA :: (name: *u8) -> u32 #foreign kernel32;
+        return tprint("attributes 0x%", formatInt(GetFileAttributesA(temp_c_string(path)), base = 16));
+    } else {
+        return "n/a";
+    }
+}
 
 // Both sides of a rename in a patch.
 patches_are_checked_on_both_sides_of_a_rename :: (t: *Test) {

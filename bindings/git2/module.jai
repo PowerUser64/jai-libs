@@ -4618,8 +4618,9 @@ Link_State :: enum u8 {
     UNKNOWN; // Couldn't tell: treated as a link.
 }
 
-// What's at `path`, without following it. A junction on Windows counts as a link.
-link_state :: (path: string) -> Link_State {
+// What's at `path`, without following it. A junction on Windows counts as a link. With UNKNOWN, `failure` is the
+// system's error number (GetLastError or errno), or -1.
+link_state :: (path: string) -> Link_State, failure: s64 {
     #if OS == .WINDOWS {
         Windows_Api :: #import "Windows";
         // The "\\?\" form has no MAX_PATH limit, so a long path gets an answer instead of an error.
@@ -4634,32 +4635,32 @@ link_state :: (path: string) -> Link_State {
         }
         CP_UTF8 :: 65001;
         wide_count := Windows_Api.MultiByteToWideChar(CP_UTF8, 0, wide_text.data, cast(s32) wide_text.count, null, 0);
-        if wide_count <= 0 return .UNKNOWN;
+        if wide_count <= 0 return .UNKNOWN, -1;
         wide := NewArray(wide_count + 1, u16,, temp);
         Windows_Api.MultiByteToWideChar(CP_UTF8, 0, wide_text.data, cast(s32) wide_text.count, wide.data, wide_count);
         data: Windows_Api.WIN32_FIND_DATAW;
         handle := Windows_Api.FindFirstFileW(wide.data, *data);
         if handle == Windows_Api.INVALID_HANDLE_VALUE {
             failure := Windows_Api.GetLastError();
-            if failure == Windows_Api.ERROR_FILE_NOT_FOUND || failure == Windows_Api.ERROR_PATH_NOT_FOUND || failure == 267 return .ABSENT; // ERROR_DIRECTORY: a file above it.
-            return .UNKNOWN;
+            if failure == Windows_Api.ERROR_FILE_NOT_FOUND || failure == Windows_Api.ERROR_PATH_NOT_FOUND return .ABSENT, 0;
+            return .UNKNOWN, cast(s64) failure;
         }
         Windows_Api.FindClose(handle);
         if data.dwFileAttributes & Windows_Api.FILE_ATTRIBUTE_REPARSE_POINT {
-            if data.dwReserved0 == 0xa000000c || data.dwReserved0 == 0xa0000003 return .LINK;
+            if data.dwReserved0 == 0xa000000c || data.dwReserved0 == 0xa0000003 return .LINK, 0;
         }
-        return .NOT_LINK;
+        return .NOT_LINK, 0;
     } else {
         POSIX :: #import "POSIX";
         libc :: #system_library "libc";
         readlink :: (path: *u8, buffer: *u8, size: u64) -> s64 #foreign libc;
         // No struct to get right per platform, and it says exactly what's wanted.
         byte: u8;
-        if readlink(temp_c_string(path), *byte, 1) >= 0 return .LINK;
+        if readlink(temp_c_string(path), *byte, 1) >= 0 return .LINK, 0;
         failure := cast(s32) POSIX.errno();
-        if failure == 2 || failure == 20 return .ABSENT; // ENOENT, ENOTDIR.
-        if failure == 22 return .NOT_LINK; // EINVAL.
-        return .UNKNOWN;
+        if failure == 2 || failure == 20 return .ABSENT, 0; // ENOENT, ENOTDIR.
+        if failure == 22 return .NOT_LINK, 0; // EINVAL.
+        return .UNKNOWN, failure;
     }
 }
 
@@ -4710,9 +4711,9 @@ refuse_link :: (g: *Write_Guard, path: string, link: string) {
     g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: '%' would be written through the symbolic link '%': nothing was changed", g.what, path, link) };
 }
 
-refuse_unknown :: (g: *Write_Guard, path: string) {
+refuse_unknown :: (g: *Write_Guard, path: string, failure: s64) {
     if g.refusal.code != .OK return;
-    g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: couldn't tell whether '%' is a symbolic link: nothing was changed", g.what, path) };
+    g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: couldn't tell whether '%' is a symbolic link (system error %): nothing was changed", g.what, path, failure) };
 }
 
 // A link is at `path`, where the result has `target_mode`, 0 for something conflicted or unknown. From checkout.c:
@@ -4758,9 +4759,9 @@ scan_tree :: (g: *Write_Guard, tree: *C.git_tree, prefix: string, folders_only :
         path := tprint("%1%2", prefix, to_string(C.git_tree_entry_name(entry)));
         keep_temporary := false;
         defer if !keep_temporary set_temporary_storage_mark(mark);
-        state := link_state(tprint("%1%2", g.top, path));
+        state, failure := link_state(tprint("%1%2", g.top, path));
         if state == .UNKNOWN {
-            refuse_unknown(g, path);
+            refuse_unknown(g, path, failure);
             keep_temporary = true;
             return;
         }
@@ -4774,7 +4775,7 @@ scan_tree :: (g: *Write_Guard, tree: *C.git_tree, prefix: string, folders_only :
             }
             object: *C.git_object;
             if C.git_tree_entry_to_object(*object, g.repo.handle, entry) < 0 {
-                refuse_unknown(g, path);
+                refuse_unknown(g, path, -1);
                 keep_temporary = true;
                 return;
             }
@@ -4799,22 +4800,22 @@ scan_path :: (g: *Write_Guard, path: string, target_mode: u32) {
             if folder[i] != #char "/" continue;
             part := folder;
             part.count = i;
-            state := link_state(tprint("%1%2", g.top, part));
+            state, failure := link_state(tprint("%1%2", g.top, part));
             if state == .LINK {
                 refuse_link(g, path, copy_temporary_string(part));
                 return;
             }
             if state == .UNKNOWN {
-                refuse_unknown(g, path);
+                refuse_unknown(g, path, failure);
                 return;
             }
             if state == .ABSENT break;
         }
         g.last_folder = copy_temporary_string(folder);
     }
-    state := link_state(tprint("%1%2", g.top, path));
+    state, failure := link_state(tprint("%1%2", g.top, path));
     if state == .LINK leaf_is_link(g, path, target_mode);
-    if state == .UNKNOWN refuse_unknown(g, path);
+    if state == .UNKNOWN refuse_unknown(g, path, failure);
 }
 
 // What a merge would put in the working tree. With a conflict where a file meets a folder, libgit2 also writes
