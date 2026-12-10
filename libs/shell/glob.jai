@@ -401,7 +401,8 @@ parse_range :: (inner: string) -> int, int, bool {
 // so relative paths on the command line mean what the user typed. It does nothing in a native build.
 script_start :: () {
     args := get_command_line_arguments();
-    if !args || !ends_with(args[0], ".jai") return;
+    // A native program always has its own name here. The interpreter has the script's, or nothing at all without a `--`.
+    if args && !ends_with(args[0], ".jai") return;
     start := env("JAI_SHELL_START_DIR");
     if !start start = env("PWD");
     if start && is_dir(start) os_chdir(start);

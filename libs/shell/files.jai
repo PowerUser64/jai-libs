@@ -179,11 +179,18 @@ rm :: (path: string, recursive := false, force := false) -> error: string {
     info := file_info(path);
     if !info.exists && !link return ifx force then "" else tprint("rm %: no such file or folder", path);
     if link || !info.is_dir {
+        // Unix asks only that the folder be writable. On Windows a read-only file can't be deleted, so its flag goes first.
+        #if OS == .WINDOWS os_make_deletable(path);
         if file_delete(path) return "";
         #if OS == .WINDOWS { if delete_directory(path) return ""; }  // a link to a folder
         return tprint("rm %: can't remove it", path);
     }
     if !recursive return tprint("rm %: it's a folder (use recursive)", path);
+    #if OS == .WINDOWS {
+        everything := find(path);
+        defer free_lines(*everything);
+        for everything if !is_link(it) os_make_deletable(it);
+    }
     if !delete_directory_tree(path) return tprint("rm -r %: couldn't remove all of it", path);
     return "";
 }

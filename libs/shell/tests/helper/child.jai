@@ -59,6 +59,45 @@ main :: () {
             out(tprint("%\n", shell_cwd()));
         case "sleep";
             sleep_milliseconds(cast(s32) number(rest[0]));
+        case "beat";
+            // Adds a byte to a file every few milliseconds, for `ms`: anyone can see from outside whether it's alive.
+            beat(rest[0], number(rest[1]));
+        case "tree";
+            // A process with a child of its own that holds this one's pipes, as `npm run x`, `make` or `cmd /c` have.
+            c := cmd(args[0], "beat", rest[0], rest[1]);
+            c.stdout = INHERIT;
+            c.stderr = INHERIT;
+            _, error := run(c);
+            if error fail(error);
+        case "tree-with-a-job";
+            // Starts a background job, then waits to be signalled or killed. It's in a group of its own, so it escapes a
+            // kill of this process's group on Unix, holding this one's stderr. Inner job objects die with outer ones.
+            // Whoever started the tests may have left these ignored (`tests &` in a script), which is what stays then.
+            #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
+            program := ifx rest.count > 3 then rest[3] else args[0];
+            c := cmd(program, "beat", rest[0], rest[1]);
+            c.stdin = NULL_DEVICE;
+            c.stdout = INHERIT;
+            c.stderr = INHERIT;
+            #if OS != .WINDOWS { if rest.count > 2 write_file(rest[2], tprint("%", c_getpid())); }
+            job, error := start(c);
+            if error fail(error);
+            sleep_milliseconds(60000);
+        case "timeout-reading-stdin";
+            // A Jai stage reading this program's stdin, which never ends, with a timeout on the pipeline.
+            pass :: (line: string) -> string { return line; }
+            p := to_pipeline(map_lines(pass));
+            p.timeout_ms = number(rest[0]);
+            began := current_time_monotonic();
+            result, error := run(p);
+            out(tprint("% %\n", result.status, ifx to_milliseconds(current_time_monotonic() - began) < 3000 then "in time" else "late"));
+        case "process-group";
+            #if OS != .WINDOWS out(tprint("%\n", c_getpgrp()));
+        case "process-group-and-input";
+            #if OS != .WINDOWS {
+                copy_input(-1);
+                out(tprint("%\n", c_getpgrp()));
+            }
         case "stdin-through-a-filter";
             // A Jai stage first in a pipeline with no stdin set reads this program's own.
             shout :: (line: string) -> string { return to_upper_copy(line,, temp); }
@@ -67,6 +106,14 @@ main :: () {
             out(tprint("%\n", text));
         case;
             fail(tprint("unknown command %", args[1]));
+    }
+}
+
+beat :: (path: string, ms: s32) {
+    began := current_time_monotonic();
+    while to_milliseconds(current_time_monotonic() - began) < ms {
+        append_file(path, ".");
+        sleep_milliseconds(20);
     }
 }
 
@@ -128,6 +175,9 @@ copy_input :: (limit: int) {
     libc :: #system_library "libc";
     c_read :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign libc "read";
     c_write :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign libc "write";
+    c_getpgrp :: () -> s32 #foreign libc "getpgrp";
+    c_getpid :: () -> s32 #foreign libc "getpid";
+    c_signal :: (signal: s32, handler: *void) -> *void #foreign libc "signal";
 
     read_input :: (buffer: *u8, count: int) -> int {
         return c_read(0, buffer, cast(u64) count);

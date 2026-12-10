@@ -50,6 +50,7 @@ Shell_Command :: struct {
     check := true;                     // a failure is an error; false accepts any exit code (still an error if it can't start)
     ok_exit_codes: [] int;             // exit codes that count as success; empty means only 0
     timeout_ms := -1;                  // killed after this long, which is an error; -1 waits for ever
+    foreground: bool;                  // with [start] or `timeout_ms`: stay in this program's process group, see [kill]
     script: bool;                      // from [system_shell]: the last argument is text for cmd.exe (Windows)
 }
 
@@ -267,7 +268,7 @@ Shell_Job :: struct {
 
 // Starts it in the background and returns at once. With `capture_output` its standard output is kept for [wait].
 start :: (p: Shell_Pipeline, capture_output := false) -> Shell_Job, error: string {
-    job, error := launch(p, capture_output);
+    job, error := launch(p, capture_output, background = true);
     if error return .{}, report(error);
     return job, "";
 } @Opens
@@ -277,19 +278,27 @@ start :: (c: Shell_Command, capture_output := false) -> Shell_Job, error: string
 is_running :: (job: *Shell_Job) -> bool {
     s := job.state;
     if !s return false;
-    for *s.processes if !it.finished {
-        w := os_wait(*it.process, 0);
-        if w.done { it.finished = true; it.wait = w; }
-        else return true;
-    }
+    // Not reaped here: on Linux and macOS a process waiting to be reaped keeps its group's number from being reused,
+    // so [kill] can't reach a stranger however long this job is kept.
+    for *s.processes if !it.finished && !os_has_ended(*it.process) return true;
     for s.pumps if !thread_is_done(*it.thread, 0) return true;
     return false;
 }
 
-// Asks every process of the job to stop (SIGTERM; with `force`, SIGKILL; on Windows always terminated).
+// Asks the job to stop: its processes and everything they started, unless that was started in a process group or
+// session of its own (`setsid`, a daemon), or the job's commands are `foreground`.
+// On Linux and macOS that's SIGTERM to the job's process group (with `force`, SIGKILL). On Windows every process of
+// its job object is terminated either way, since Windows has no request to stop.
+//
+// A job from [start], or anything with a `timeout_ms`, runs in a process group of its own so this can reach all of
+// it. Ctrl-C, a hangup or SIGTERM to this program are passed on to those groups, unless the program has its own
+// handler for that signal. A process in such a group that reads the terminal or changes its modes is stopped by the
+// system, so give it another `stdin`, or set `foreground`, which keeps it in this program's group: kill and timeouts
+// then reach only the job's own processes.
 kill :: (job: *Shell_Job, force := false) {
     if !job.state return;
-    for *job.state.processes if !it.finished os_kill(*it.process, force);
+    job.state.killed = true;
+    stop_processes(job.state, force);
 }
 
 // Waits for the job to end and releases it; then reports as [run] does. Safe on a zero or finished job.
@@ -312,17 +321,15 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
         w := os_wait(*it.process, remaining);
         if !w.done {
             timed_out = true;
-            for *other: s.processes if !other.finished os_kill(*other.process, true);
+            stop_processes(s, true);
             w = os_wait(*it.process, -1);
         }
         it.finished = true;
         it.wait = w;
     }
 
-    for s.pumps {
-        thread_is_done(*it.thread, -1);
-        thread_deinit(*it.thread);
-    }
+    timed_out = join_pumps(s, deadline_ms, timed_out);
+    os_group_close(*s.group);
 
     result: Shell_Result;
     stages := NewArray(s.stage_count, Shell_Stage_Result,, temp);
@@ -346,7 +353,7 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
     for s.pumps if it.kind == .FILTER {
         r := *stages[it.stage];
         r.command = it.filter.name;
-        r.status = .EXITED;
+        r.status = ifx timed_out && !s.processes then .TIMED_OUT else .EXITED;   // processes, if any, carry the timeout
         r.exit_code = ifx it.error then 1 else 0;
         if it.error r.error = copy_string(it.error,, temp);
     }
@@ -360,6 +367,16 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
         result.exit_code = ifx last.status == .EXITED then last.exit_code else 0;
         result.signal = last.signal;
     }
+    #if OS == .WINDOWS {
+        // Windows has no SIGPIPE, so a writer whose reader went away picks its own exit code. A Jai stage that stopped
+        // before the end of its input is known to have left, so what comes before it is held to the rule SIGPIPE gives
+        // on Unix. See "Differences between platforms" in the README.
+        reader_left := NewArray(s.stage_count + 1, bool,, temp);
+        for < stage: 0..s.stage_count-1 {
+            for s.pumps if it.kind == .FILTER && it.stage == stage && it.stopped_early reader_left[stage] = true;
+            for s.processes if it.stage == stage && reader_left[stage + 1] && stages[stage].status == .EXITED reader_left[stage] = true;
+        }
+    }
     failures: [..] string;
     failures.allocator = temp;
     for r, i: stages {
@@ -370,6 +387,7 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
         if r.status == .EXITED && (r.exit_code == 0 || (ok_codes && is_ok_code(ok_codes, r.exit_code))) ok = true;
         if r.status == .EXITED && !check && !r.error ok = true;
         if r.status == .SIGNALED && r.signal == SIGPIPE_NUMBER && i < stages.count - 1 ok = true;
+        #if OS == .WINDOWS { if r.status == .EXITED && reader_left[i + 1] ok = true; }
         if r.error && r.status != .NOT_STARTED ok = false;
         if ok continue;
         result.status = r.status;
@@ -427,6 +445,7 @@ command_text :: (c: Shell_Command) -> string {
 
 SIGPIPE_NUMBER :: 13;
 TAIL_BYTES :: 2048;
+KILL_GRACE_MS :: 1000;   // how long pipes may stay open after a kill, held by something that escaped it
 
 Pump_Kind :: enum u8 { FEED; COLLECT; TEE_TAIL; FILTER; }
 
@@ -445,6 +464,8 @@ Pump :: struct {
     tail_total: int;
     error: string;   // from the job's allocator
     allocator: Allocator;
+    stop: bool;           // set by [join_pumps]: give up on the pipes
+    stopped_early: bool;  // a filter that returned before the end of its input
 }
 
 Process_Entry :: struct {
@@ -467,6 +488,45 @@ Job_State :: struct {
     timeout_ms := -1;
     start_time: Apollo_Time;
     allocator: Allocator;
+    group: Os_Group;
+    grouped: bool;
+    killed: bool;
+}
+
+stop_processes :: (s: *Job_State, force: bool) {
+    if s.grouped && os_group_kill(*s.group, force) return;
+    for *s.processes if !it.finished os_kill(*it.process, force);
+}
+
+// Waits for the threads moving data. Their pipes end when every process holding the other end has, which may be never:
+// a descendant that left the job's process group can keep one open. So a timeout also bounds this, and after a kill
+// only KILL_GRACE_MS more is given before the threads stop reading. A filter stuck in the caller's own procedure can't
+// be stopped from here and is waited for. Gives whether the job timed out.
+join_pumps :: (s: *Job_State, deadline_ms: int, already_timed_out: bool) -> bool {
+    timed_out := already_timed_out;
+    began := s.start_time;
+    now :: () -> int #expand { return to_milliseconds(current_time_monotonic() - began); }
+    give_up_at := -1;
+    if timed_out || s.killed give_up_at = now() + KILL_GRACE_MS;
+    for pump: s.pumps {
+        while true {
+            wait_ms := -1;
+            if give_up_at >= 0 wait_ms = max(0, give_up_at - now());
+            else if deadline_ms >= 0 wait_ms = max(0, deadline_ms - now());
+            if thread_is_done(*pump.thread, cast(s32) min(wait_ms, 1_000_000_000)) break;
+            if give_up_at < 0 {
+                timed_out = true;
+                stop_processes(s, true);
+                give_up_at = now() + KILL_GRACE_MS;
+                continue;
+            }
+            for s.pumps it.stop = true;
+            while !thread_is_done(*pump.thread, 20) os_interrupt_io(*pump.thread);
+            break;
+        }
+    }
+    for s.pumps thread_deinit(*it.thread);
+    return timed_out;
 }
 
 is_ok_code :: (c: Shell_Command, code: int) -> bool {
@@ -549,17 +609,17 @@ pump_proc :: (thread: *Thread) -> s64 {
     buffer: [65536] u8;
     if p.kind == {
         case .FEED;
-            os_write_all(p.output, p.text.data, p.text.count);
+            os_write_all_stoppable(p.output, p.text.data, p.text.count, *p.stop);
         case .COLLECT;
             while true {
-                n := os_read(p.input, buffer.data, buffer.count);
+                n := os_read_stoppable(p.input, buffer.data, buffer.count, *p.stop);
                 if n <= 0 break;
                 append(*p.builder, buffer.data, n);
             }
         case .TEE_TAIL;
             stderr := os_stderr();
             while true {
-                n := os_read(p.input, buffer.data, buffer.count);
+                n := os_read_stoppable(p.input, buffer.data, buffer.count, *p.stop);
                 if n <= 0 break;
                 if stderr os_write_all(stderr, buffer.data, n);
                 for 0..n-1 {
@@ -568,10 +628,11 @@ pump_proc :: (thread: *Thread) -> s64 {
                 p.tail_total += n;
             }
         case .FILTER;
-            reader := Shell_Reader.{fd = p.input};
-            writer := Shell_Writer.{fd = p.output};
+            reader := Shell_Reader.{fd = p.input, stop = *p.stop};
+            writer := Shell_Writer.{fd = p.output, stop = *p.stop};
             error := p.filter.proc(*reader, *writer, *p.filter);
             flush(*writer);
+            p.stopped_early = !reader.eof;
             array_free(reader.data);
             array_free(writer.buffer);
             // A filter whose reader went away (`... | head -1`) has done its job.
@@ -625,6 +686,7 @@ open_redirect_in :: (r: Shell_Redirect, s: *Job_State, stage: int, feeders: *[..
             if error return .{}, error;
             feeder := new_pump(s, .FEED, stage);
             os_no_sigpipe(write_end);
+            os_prepare_stoppable_write(write_end);
             feeder.output = write_end;
             feeder.output_owned = true;
             feeder.text = r.value;
@@ -651,7 +713,7 @@ open_redirect_out :: (r: Shell_Redirect, is_stderr: bool) -> End, error: string 
     return .{}, tprint("% can't be used for standard %", r.kind, ifx is_stderr then "error" else "output");
 }
 
-launch :: (p: Shell_Pipeline, capture_stdout: bool) -> Shell_Job, error: string {
+launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shell_Job, error: string {
     if !p.stages return .{}, "an empty pipeline";
     for p.stages if !it.is_filter && !it.command.argv return .{}, "a command with no program";
     for p.stages if it.is_filter && !it.filter.proc return .{}, "a filter with no procedure";
@@ -703,6 +765,14 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool) -> Shell_Job, error: string 
         write_error_line(tprint("+ %", join(..parts, " | ",, temp)));
     }
 
+    // Something that can be killed gets a process group or job object of its own, so that a kill reaches all of it.
+    // Anything else stays in this program's group, where Ctrl-C and the terminal reach it.
+    if background || s.timeout_ms >= 0 {
+        s.grouped = true;
+        for p.stages if !it.is_filter && it.command.foreground s.grouped = false;
+        if s.grouped os_group_create(*s.group);
+    }
+
     next_in := start_in;
     for stage, i: p.stages {
         stage_in := next_in;
@@ -724,7 +794,7 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool) -> Shell_Job, error: string 
             f.input_owned = stage_in.owned;
             f.output = stage_out.fd;
             f.output_owned = stage_out.owned;
-            if stage_out.owned os_no_sigpipe(stage_out.fd);
+            if stage_out.owned { os_no_sigpipe(stage_out.fd); os_prepare_stoppable_write(stage_out.fd); }
             if f.input == INVALID_FD { f.input, _ = os_open_null(false); f.input_owned = true; }
             if f.output == INVALID_FD { f.output, _ = os_open_null(true); f.output_owned = true; }
             continue;
@@ -796,7 +866,7 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool) -> Shell_Job, error: string 
                 if child_out < 0 { child_out, _ = os_open_null(true); }
                 if child_err < 0 { child_err, _ = os_open_null(true); }
             }
-            entry.process, error = os_spawn(program, c.argv, environment, use_environment, c.dir, child_in, child_out, child_err, c.script);
+            entry.process, error = os_spawn(program, c.argv, environment, use_environment, c.dir, child_in, child_out, child_err, c.script, ifx s.grouped then *s.group else null);
             if error error = tprint("can't start %: %", program, error);
         }
         if error {

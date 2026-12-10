@@ -333,6 +333,28 @@ working_directory :: (t: *Test) {
     expect_equal(shell_cwd(), before);
 } @test
 
+scripts_go_back_to_where_they_were_started :: (t: *Test) {
+    // jaic runs a script from the script's folder, whatever the shell's was, and script_start undoes that. The launcher
+    // passes JAI_SHELL_START_DIR. A shell's PWD would do without it, except on Windows, where its shells don't set one.
+    dir := copy_string(temp_dir(t),, temp);
+    want, want_error := realpath(dir);
+    expect_equal(want_error, "");
+    source := tprint("%helper/script.jai", #filepath);
+    for name: string.["JAI_SHELL_START_DIR", "PWD"] for arguments: string.["", "x"] {
+        c := cmd("jaic", source, "-interp");
+        if arguments add_args(*c, "--", arguments);
+        c.dir = dir;
+        set_env(*c, "JAI_SHELL_START_DIR", ifx name == "PWD" then "" else dir);
+        set_env(*c, "PWD", ifx name == "PWD" then dir else "");
+        text, error := output(c);
+        expect_equal(error, "");
+        got, got_error := realpath(text);
+        expect_equal(got_error, "");
+        expect_equal(got, want);
+        free(text);
+    }
+} @test @timeout(120)
+
 finding_programs :: (t: *Test) {
     child := build_child(t);
     dir := shell_dirname(child);
@@ -415,11 +437,20 @@ reader_goes_away :: (t: *Test) {
     #if OS == .WINDOWS expect(contains(error, "(stage 1 of 2) exited with code 7"), error);
     else expect_equal(error, "");
     // The same with a Jai stage as the reader that stops.
+    // A Jai stage that stopped reading is known to have left, so that's a success on Windows too. Through a process in
+    // between as well, which is what its own failed write ended.
     text, error = output(cmd(child, "yes") | head(3));
     expect_equal(text, "y\ny\ny");
     free(text);
-    #if OS == .WINDOWS expect(contains(error, "(stage 1 of 2) exited with code 7"), error);
-    else expect_equal(error, "");
+    expect_equal(error, "");
+    text, error = output(cmd(child, "yes") | cmd(child, "cat") | head(3));
+    expect_equal(text, "y\ny\ny");
+    free(text);
+    expect_equal(error, "");
+    // A failure with the reader still there is a failure: this writer ends before the stage has read to the end.
+    text, error = output(cmd(child, "exit", "5") | head(3));
+    expect(contains(error, "(stage 1 of 2) exited with code 5"), error);
+    free(text);
     // A Jai stage as the writer just stops, on every platform.
     produce :: (input: *Shell_Reader, output: *Shell_Writer, data: *void) -> string {
         while write(output, "z\n") {}
@@ -488,6 +519,21 @@ jobs :: (t: *Test) {
     #if OS == .WINDOWS expect_equal(result.exit_code, 1);
     else expect_equal(result.signal, 9);
 
+    // With no pipes to watch, is_running goes by the process alone, and leaves its exit code for wait to report.
+    quiet := cmd(child, "fail-noisily", "6");
+    quiet.stderr = NULL_DEVICE;
+    job, error = start(quiet);
+    expect_equal(error, "");
+    while is_running(*job) sleep_milliseconds(5);
+    result, wait_error = wait(*job);
+    expect_equal(result.exit_code, 6);
+    still := cmd(child, "sleep", "60000");
+    still.stderr = NULL_DEVICE;
+    job, error = start(still);
+    expect_equal(error, "");
+    expect(is_running(*job));
+    close(*job);
+
     // Captured output comes back through wait, and a job that ended is no longer running.
     job, error = start(cmd(child, "args", "kept"), capture_output = true);
     expect_equal(error, "");
@@ -518,6 +564,197 @@ jobs :: (t: *Test) {
     close(*job);
     expect(!is_running(*job));
 } @test @timeout(60)
+
+// Whether a heartbeat file from the child's `beat` command is growing, and how to wait for one to start.
+wait_for_beat :: (path: string) {
+    began := current_time_monotonic();
+    while file_info(path).size == 0 && to_milliseconds(current_time_monotonic() - began) < 30000 sleep_milliseconds(10);
+    expect(file_info(path).size > 0, tprint("% never started beating", path));
+}
+
+is_beating :: (path: string) -> bool {
+    before := file_info(path).size;
+    sleep_milliseconds(500);
+    return file_info(path).size != before;
+}
+
+kill_reaches_the_whole_tree :: (t: *Test) {
+    child := build_child(t);
+    dir := copy_string(temp_dir(t),, temp);
+    for force: bool.[false, true] {
+        beat := tprint("%/beat%", dir, force);
+        job, error := start(cmd(child, "tree", beat, "30000"));
+        expect_equal(error, "");
+        wait_for_beat(beat);
+        began := current_time_monotonic();
+        kill(*job, force);
+        result, wait_error := wait(*job);
+        // The grandchild held the pipes open, so this took as long as it lived until the kill reached it too.
+        expect(to_milliseconds(current_time_monotonic() - began) < 10000);
+        expect(!is_beating(beat), "the grandchild survived the kill");
+        #if OS == .WINDOWS expect_equal(result.exit_code, 1);
+        else expect_equal(result.signal, ifx force then 9 else 15);
+    }
+    // Closing a job does the same.
+    beat := tprint("%/closed", dir);
+    job, error := start(cmd(child, "tree", beat, "30000"));
+    expect_equal(error, "");
+    wait_for_beat(beat);
+    close(*job);
+    expect(!is_beating(beat), "the grandchild survived close");
+    // Every stage of a pipeline is in it.
+    beat = tprint("%/stage1", dir);
+    other := tprint("%/stage2", dir);
+    job, error = start(cmd(child, "tree", beat, "30000") | cmd(child, "tree", other, "30000"));
+    expect_equal(error, "");
+    wait_for_beat(beat);
+    wait_for_beat(other);
+    kill(*job);
+    wait(*job);
+    expect(!is_beating(beat), "stage 1's grandchild survived");
+    expect(!is_beating(other), "stage 2's grandchild survived");
+} @test @timeout(120)
+
+timeout_reaches_the_whole_tree :: (t: *Test) {
+    child := build_child(t);
+    dir := copy_string(temp_dir(t),, temp);
+    beat := tprint("%/beat", dir);
+    c := cmd(child, "tree", beat, "30000");
+    c.timeout_ms = 1500;
+    began := current_time_monotonic();
+    result, error := run(c);
+    took := to_milliseconds(current_time_monotonic() - began);
+    expect_equal(result.status, Shell_Status.TIMED_OUT);
+    expect(contains(error, "timed out after 1500 ms"), error);
+    expect(took >= 1500 && took < 10000, tprint("took % ms", took));
+    expect(!is_beating(beat), "the grandchild survived the timeout");
+    // Capturing as well: what it wrote before stays, and the pipe doesn't hold it up.
+    beat = tprint("%/captured", dir);
+    c = cmd(child, "tree", beat, "30000");
+    c.timeout_ms = 1500;
+    began = current_time_monotonic();
+    capture_result, capture_error := capture(c);
+    expect_equal(capture_result.status, Shell_Status.TIMED_OUT);
+    free_result(*capture_result);
+    expect(contains(capture_error, "timed out"), capture_error);
+    expect(to_milliseconds(current_time_monotonic() - began) < 10000);
+    expect(!is_beating(beat), "the grandchild survived the timeout");
+} @test @timeout(120)
+
+a_kill_is_not_held_up_by_what_escaped_it :: (t: *Test) {
+    child := build_child(t);
+    beat := tprint("%/beat", copy_string(temp_dir(t),, temp));
+    // The child's own background job is outside this job's process group on Unix, and has this job's stderr.
+    job, error := start(cmd(child, "tree-with-a-job", beat, "6000"));
+    expect_equal(error, "");
+    wait_for_beat(beat);
+    began := current_time_monotonic();
+    kill(*job, force = true);
+    result, wait_error := wait(*job);
+    expect(to_milliseconds(current_time_monotonic() - began) < 4000);
+    #if OS == .WINDOWS expect(!is_beating(beat), "an inner job object dies with the outer one");
+    else expect(is_beating(beat), "a group of its own isn't reached, which is what such a group is for");
+} @test @timeout(60)
+
+a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
+    child := build_child(t);
+    // The first stage keeps the second's stdin open, and the second's own Jai stage reads it with a timeout.
+    began := current_time_monotonic();
+    c := cmd(child, "sleep", "4000");
+    text, error := output(c | cmd(child, "timeout-reading-stdin", "200"));
+    defer free(text);
+    expect_equal(error, "");
+    expect_equal(text, "TIMED_OUT in time");
+} @test @timeout(60)
+
+#if OS != .WINDOWS {
+    c_getpgrp :: () -> s32 #foreign libc "getpgrp";
+    libc :: #system_library "libc";
+
+    groups_are_for_what_can_be_killed :: (t: *Test) {
+        child := build_child(t);
+        mine := tprint("%", c_getpgrp());
+        // A plain run stays in this program's group, where Ctrl-C and the terminal reach it.
+        text, error := output(cmd(child, "process-group"));
+        expect_equal(error, "");
+        expect_equal(text, mine);
+        free(text);
+        // With a timeout, or as a job, it has its own.
+        c := cmd(child, "process-group");
+        c.timeout_ms = 60000;
+        text, error = output(c);
+        expect_equal(error, "");
+        expect(text != "" && text != mine, text);
+        free(text);
+        job: Shell_Job;
+        job, error = start(cmd(child, "process-group"), capture_output = true);
+        result, wait_error := wait(*job);
+        expect_equal(wait_error, "");
+        expect(trim(result.output) != "" && trim(result.output) != mine, result.output);
+        free_result(*result);
+        // All stages share one.
+        p := cmd(child, "process-group") | cmd(child, "process-group-and-input");
+        p.timeout_ms = 60000;
+        text, error = output(p);
+        expect_equal(error, "");
+        both := fields(text);
+        expect_equal(both.count, 2);
+        if both.count == 2 { expect_equal(both[0], both[1]); expect(both[0] != mine, both[0]); }
+        free(text);
+        // foreground keeps it here, for a program that needs the terminal.
+        c = cmd(child, "process-group");
+        c.timeout_ms = 60000;
+        c.foreground = true;
+        text, error = output(c);
+        expect_equal(error, "");
+        expect_equal(text, mine);
+        free(text);
+        job, error = start(c, capture_output = true);
+        result, wait_error = wait(*job);
+        expect_equal(trim(result.output), mine);
+        free_result(*result);
+    } @test @timeout(60)
+
+    signals_to_this_program_reach_its_jobs :: (t: *Test) {
+        child := build_child(t);
+        dir := copy_string(temp_dir(t),, temp);
+        // What a terminal would have sent to the whole group has to get to a group of its own too, or Ctrl-C leaves
+        // background jobs running. The child ends as the signal's default action says, and its job with it.
+        for signal: string.["INT", "TERM", "HUP", "QUIT"] {
+            beat := tprint("%/beat-%", dir, signal);
+            pid_file := tprint("%.pid", beat);
+            c := cmd(child, "tree-with-a-job", beat, "30000", pid_file);
+            job, error := start(c);
+            expect_equal(error, "");
+            wait_for_beat(beat);
+            pid, pid_error := cat(pid_file);
+            expect_equal(pid_error, "");
+            _, kill_error := run(system_shell(tprint("kill -% %", signal, pid)));
+            expect_equal(kill_error, "");
+            result, wait_error := wait(*job);
+            want := int.[2, 15, 1, 3];
+            expect_equal(result.status, Shell_Status.SIGNALED);
+            expect_equal(result.signal, want[it_index]);
+            expect(!is_beating(beat), tprint("SIG% didn't reach the job", signal));
+            free(pid);
+        }
+        // Under the interpreter as well, where the handler runs inside it.
+        source := tprint("%helper/child.jai", #filepath);
+        beat := tprint("%/beat-interp", dir);
+        pid_file := tprint("%.pid", beat);
+        job, error := start(cmd("jaic", source, "-interp", "--", "tree-with-a-job", beat, "30000", pid_file, child));
+        expect_equal(error, "");
+        wait_for_beat(beat);
+        pid, pid_error := cat(pid_file);
+        expect_equal(pid_error, "");
+        _, kill_error := run(system_shell(tprint("kill -INT %", pid)));
+        expect_equal(kill_error, "");
+        result, wait_error := wait(*job);
+        expect_equal(result.signal, 2);
+        expect(!is_beating(beat), "SIGINT didn't reach the job under the interpreter");
+        free(pid);
+    } @test @timeout(120)
+}
 
 pipes_do_not_leak_into_other_children :: (t: *Test) {
     child := build_child(t);
@@ -631,6 +868,57 @@ windows_batch_files :: (t: *Test) {
         expect(contains(error, "batch file"), error);
     }
 } @test @only(.WINDOWS)
+
+#if OS == .WINDOWS {
+    windows_links_and_other_reparse_points :: (t: *Test) {
+        dir := copy_string(temp_dir(t),, temp);
+        target := tprint("%/target", dir);
+        expect_equal(mkdir(target), "");
+        expect_equal(write_file(tprint("%/kept.txt", target), "kept"), "");
+        // A junction needs no privilege. It's a link: rm takes it away and not what it points to.
+        junction := tprint("%/junction", dir);
+        _, error := run(cmd("cmd", "/d", "/c", "mklink", "/J", to_backslashes(junction), to_backslashes(target)));
+        expect_equal(error, "");
+        expect(is_link(junction));
+        expect(file_info(junction).is_link);
+        expect(is_dir(junction));
+        expect_equal(rm(junction), "");
+        expect(!exists(junction));
+        expect(exists(tprint("%/kept.txt", target)));
+        expect(!is_link(target));
+        // Another kind of reparse point, as cloud-storage folders and app aliases are: an ordinary file, not a link.
+        plain := tprint("%/placeholder.txt", dir);
+        expect_equal(write_file(plain, "still a file"), "");
+        if !set_custom_reparse_point(plain) skip(t, "setting a reparse point needs an administrator");
+        expect(!is_link(plain), "a reparse point that isn't a symbolic link or a junction");
+        expect(!file_info(plain).is_link);
+        // A real symbolic link, with the same privilege as above.
+        link := tprint("%/link.txt", dir);
+        expect_equal(ln_s(tprint("%/kept.txt", target), link), "");
+        expect(is_link(link));
+    } @test @only(.WINDOWS)
+
+    kernel32 :: #system_library "kernel32";
+    CreateFileW :: (name: *u16, access: u32, share: u32, security: *void, disposition: u32, flags: u32, template: *void) -> *void #foreign kernel32;
+    DeviceIoControl :: (h: *void, code: u32, input: *void, input_size: u32, output: *void, output_size: u32, returned: *u32, overlapped: *void) -> s32 #foreign kernel32;
+    CloseHandle :: (h: *void) -> s32 #foreign kernel32;
+    MultiByteToWideChar :: (code_page: u32, flags: u32, text: *u8, count: s32, result: *u16, size: s32) -> s32 #foreign kernel32;
+
+    // Tags a file with a reparse point of a kind nothing on the system claims (bit 31 clear means a GUID follows).
+    set_custom_reparse_point :: (path: string) -> bool {
+        name: [1024] u16;
+        n := MultiByteToWideChar(65001, 0, path.data, cast(s32) path.count, name.data, 1023);
+        name[n] = 0;
+        h := CreateFileW(name.data, 0x4000_0000, 7, null, 3, 0x0200_0000 | 0x0020_0000, null);
+        if h == cast(*void) -1 return false;
+        defer CloseHandle(h);
+        buffer: [32] u8;
+        (cast(*u32) buffer.data).* = 0x0000_BEEF;
+        for 8..23 buffer[it] = cast(u8) it;
+        returned: u32;
+        return DeviceIoControl(h, 0x000900A4, buffer.data, 24, null, 0, *returned, null) != 0;
+    }
+}
 
 #if OS == .WINDOWS {
     to_backslashes :: (s: string) -> string { return replace(s, "/", "\\",, temp); }
