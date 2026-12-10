@@ -1,0 +1,7 @@
+# Findings kept for now: path, pattern, trimmed source line, separated by tabs. Each must still be found.
+# libs/shell is paused by the user (2026-12-10): fix these when work on it resumes.
+libs/shell/files.jai	P2	return os_mkdir_for_copy(from, to);
+libs/shell/platform_posix.jai	P2	if for_writing return os_open_write("/dev/null", false);
+libs/shell/platform_posix.jai	P2	return os_open_read("/dev/null");
+libs/shell/platform_windows.jai	P2	if for_writing return os_open_write("NUL", false);
+libs/shell/platform_windows.jai	P2	return os_open_read("NUL");
