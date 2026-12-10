@@ -105,6 +105,168 @@ inverse_frame :: (s: *Stft($T), bins: [] Complex(T), samples: [] T) {
     for i: 0..n - 1 samples[i] *= s.window[i];
 }
 
+// An STFT over a stream, in blocks of any size: it collects samples into frames every `hop`, hands each frame's
+// spectrum to your code as `bins`, and with [process] overlap-adds the results back into a stream, normalized by the
+// window-square sum, so that leaving `bins` alone gives the input back. `n_fft`, `hop`, `window_length`, `window` and
+// `kaiser_beta` of the options apply; `center` and `padding` don't, since a stream has no ends.
+//
+// [init] refuses a window and hop that can't give the input back. What decides it is the smallest S, over the samples of
+// a hop, of the sum of the squares of the windows covering it. Dividing by S brings noise down by sqrt S at best, so
+// rounding, and anything your code does to the bins, reaches the worst sample multiplied by about [stream_noise_gain],
+// 1 / sqrt S. In float32 that may be up to 1000, for a rounding error around 1e-4 of the signal; in float64, up to 1e6,
+// for 2e-10. A periodic Hann window at a hop of n_fft is 0 at its first sample, and can't do it at all. For [analyze] alone,
+// nothing needs to add back up, so `analysis_only` lets any hop up to n_fft through.
+//
+// The output of [process] is the input [stream_latency] samples late: the n_fft - 1 it takes for a sample's last frame
+// to arrive when samples come one at a time, whatever the sizes of the blocks. Make it with [init] and release it with
+// [close]. The transforms allocate nothing and take no locks.
+//
+// ```jai
+// #import "Math";
+// spec: Stft_Stream(float64);
+// init(*spec, .{ n_fft = 64, hop = 16 });
+// defer close(*spec);
+// x: [512] float64;
+// for *x it.* = sin(0.1 * it_index);
+// y: [512] float64;
+// frames := 0;
+// process(*spec, x, y, #code { frames += 1; }); // Change spec.bins here to filter
+// assert(frames == 32);
+// late := stream_latency(spec);
+// assert(late == 63 && abs(y[400] - x[400 - late]) < 1.0e-12);
+// ```
+Stft_Stream :: struct(T: Type = float32) {
+    #assert(T == float32 || T == float64) "dsp.Stft_Stream: T must be float32 or float64";
+    bins: [] Complex(T); // n_fft / 2 + 1: the current frame's spectrum, yours to read and change
+
+    // Private to the module.
+    stft: Stft(T);
+    input: [] T; // n_fft: samples so far, oldest first
+    analysis_only: bool;
+    filled: int;
+    overlap: [] T; // n_fft: output being built, starting at the frame's first sample
+    frame: [] T; // n_fft: the inverse transform
+    scale: [] T; // hop: 1 / the window-square sum at each place in a hop
+    emitted: int; // samples of `overlap` already played, up to hop
+    frame_waiting: bool; // this sample's frame is transformed and its code has run, and it needs inverting
+    allocator: Allocator;
+}
+
+// The largest [stream_noise_gain] that [init] accepts, for each sample type.
+STREAM_NOISE_LIMIT_FLOAT32 :: 1000.0;
+STREAM_NOISE_LIMIT_FLOAT64 :: 1.0e6;
+
+// How much a stream with these options amplifies rounding, and changes to its bins, at its worst sample: 1 / sqrt S, with
+// S the smallest sum of squares of the windows covering any sample. Infinity means some sample isn't covered at all.
+// Allocates and frees a window from `context.allocator`.
+//
+// ```jai
+// #import "Math";
+// assert(stream_noise_gain(.{ n_fft = 64, hop = 64, window = .RECTANGULAR }) == 1);
+// assert(stream_noise_gain(.{ n_fft = 64, hop = 16 }) < 1);
+// assert(stream_noise_gain(.{ n_fft = 64, hop = 64 }) == FLOAT64_INFINITY); // Hann is 0 at its first sample
+// ```
+stream_noise_gain :: (options: Stft_Options) -> float64 {
+    assert(options.n_fft >= 1 && options.hop >= 1 && options.hop <= options.n_fft, "dsp.stream_noise_gain: n_fft is % and hop %; hop must be from 1 to n_fft", options.n_fft, options.hop);
+    window := stft_window(float64, options);
+    defer array_free(window);
+    smallest: float64 = FLOAT64_INFINITY;
+    for phase: 0..options.hop - 1 {
+        sum: float64;
+        i := phase;
+        while i < window.count {
+            sum += window[i] * window[i];
+            i += options.hop;
+        }
+        smallest = min(smallest, sum);
+    }
+    if smallest <= 0 return FLOAT64_INFINITY;
+    return 1 / sqrt(smallest);
+}
+
+// Makes `s` ready for a stream. Allocates about 5 n_fft values and a plan from `context.allocator`; release them with
+// [close]. Calling it again re-initializes it. Stops with an assertion naming them if the window and hop can't give the
+// input back in this sample type, leaving `s` closed, unless `analysis_only`, which is then for [analyze] and not [process].
+init :: (s: *Stft_Stream($T), options: Stft_Options, analysis_only := false) {
+    close(s);
+    if !(options.hop >= 1 && options.hop <= options.n_fft) {
+        assert(false, "dsp.init: an Stft_Stream's hop must be from 1 to n_fft, not % with n_fft %", options.hop, options.n_fft);
+        return;
+    }
+    if !analysis_only {
+        noise := stream_noise_gain(options);
+        limit := ifx T == float32 then STREAM_NOISE_LIMIT_FLOAT32 else STREAM_NOISE_LIMIT_FLOAT64;
+        if !(noise <= limit) {
+            assert(false, "dsp.init: an Stft_Stream(%) with a % window, n_fft % and hop % can't give its input back: its worst sample amplifies noise by %, and the limit is %. Use a smaller hop, or analysis_only = true if it's only for analyze", T, options.window, options.n_fft, options.hop, noise, limit);
+            return;
+        }
+    }
+    s.allocator = context.allocator;
+    s.analysis_only = analysis_only;
+    init(*s.stft, options);
+    n := options.n_fft;
+    hop := options.hop;
+    s.bins = NewArray(n / 2 + 1, Complex(T));
+    s.input = NewArray(n, T);
+    s.overlap = NewArray(n, T);
+    s.frame = NewArray(n, T, false);
+    s.scale = NewArray(hop, T);
+    if !analysis_only {
+        for s.stft.window s.scale[it_index % hop] += it * it;
+        for *s.scale it.* = 1 / it.*;
+    }
+    reset(s);
+}
+
+// Releases an Stft_Stream's memory and zeroes it. Safe on a zero one and twice.
+close :: (s: *Stft_Stream) {
+    if !s.input.data return;
+    push_allocator(s.allocator);
+    close(*s.stft);
+    array_free(s.bins);
+    array_free(s.input);
+    array_free(s.overlap);
+    array_free(s.frame);
+    array_free(s.scale);
+    s.* = .{};
+}
+
+// Clears the stream, as if it had only ever been given silence. Allocates nothing.
+reset :: (s: *Stft_Stream) {
+    for *s.input it.* = 0;
+    for *s.overlap it.* = 0;
+    s.filled = s.stft.options.n_fft - s.stft.options.hop;
+    s.emitted = s.stft.options.hop;
+    s.frame_waiting = false;
+}
+
+// How late [process]'s output is, in samples.
+stream_latency :: (s: Stft_Stream) -> int {
+    return s.stft.options.n_fft - 1;
+} @UseResult
+
+// Runs `input` through the stream into `output`, which must be as long and may be the same slice; `on_frame` runs once
+// per frame with `s.bins` holding its spectrum, ready to change. As in any `#expand`, a `return` inside the code
+// returns from the procedure around it. Allocates nothing.
+process :: (s: *Stft_Stream($T), input: [] T, output: [] T, on_frame: Code) #expand {
+    assert(input.count == output.count, "dsp.process: input has % samples and output %", input.count, output.count);
+    assert(!s.analysis_only, "dsp.process: this Stft_Stream was made with analysis_only, for analyze");
+    __dsp_index := 0;
+    while stream_advance(s, input, output, *__dsp_index) {
+        #insert on_frame;
+        s.frame_waiting = true;
+    }
+}
+
+// Runs `input` through the stream for analysis alone, with no output: `on_frame` runs once per frame with `s.bins`
+// holding its spectrum. Don't mix it with [process] on one stream. Allocates nothing.
+analyze :: (s: *Stft_Stream($T), input: [] T, on_frame: Code) #expand {
+    __dsp_index := 0;
+    while stream_advance(s, input, .[], *__dsp_index) {
+        #insert on_frame;
+    }
+}
+
 // How many frames [stft] makes of `sample_count` samples.
 stft_frame_count :: (sample_count: int, options: Stft_Options) -> int {
     padded := sample_count + ifx options.center then 2 * (options.n_fft / 2) else 0;
@@ -349,6 +511,55 @@ padded_sample :: inline (x: [] $T, i: int, padding: Dsp_Stft_Padding) -> T {
 smallest_normal :: ($T: Type) -> T {
     #if T == float32 return FLOAT32_MIN;
     else return FLOAT64_MIN;
+}
+
+#scope_module
+
+// Takes samples of `input` from `index.*`, writing their output, until a frame is ready, and then returns true with its
+// spectrum in `s.bins`. The caller runs its code and comes back. Returns false when `input` runs out.
+stream_advance :: (s: *Stft_Stream($T), input: [] T, output: [] T, index: *int) -> bool {
+    if s.input.count == 0 {
+        assert(false, "dsp: init the Stft_Stream first");
+        for *output it.* = 0;
+        return false;
+    }
+    n := s.stft.options.n_fft;
+    hop := s.stft.options.hop;
+    i := index.*;
+    while true {
+        if s.frame_waiting {
+            s.frame_waiting = false;
+            inverse_frame(*s.stft, s.bins, s.frame);
+            // The new frame's first sample is the next one to play: last hop's frames move along by a hop.
+            for j: 0..n - hop - 1 s.overlap[j] = s.overlap[j + hop];
+            for j: n - hop..n - 1 s.overlap[j] = 0;
+            for j: 0..n - 1 s.overlap[j] += s.frame[j];
+            s.emitted = 0;
+            if output.count {
+                output[i] = s.overlap[0] * s.scale[0];
+                s.emitted = 1;
+                i += 1;
+            }
+        }
+        if i >= input.count break;
+        s.input[s.filled] = input[i];
+        s.filled += 1;
+        if s.filled == n {
+            transform_frame(*s.stft, s.input, s.bins);
+            for j: 0..n - hop - 1 s.input[j] = s.input[j + hop];
+            s.filled = n - hop;
+            if !output.count i += 1;
+            index.* = i;
+            return true;
+        }
+        if output.count {
+            output[i] = ifx s.emitted < hop then s.overlap[s.emitted] * s.scale[s.emitted] else 0;
+            if s.emitted < hop s.emitted += 1;
+        }
+        i += 1;
+    }
+    index.* = i;
+    return false;
 }
 
 #scope_file
