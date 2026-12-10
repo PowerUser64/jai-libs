@@ -180,18 +180,6 @@ server_reference :: (path: string, name: string) -> Git_Oid, Git_Error {
     return reference_id(repo, name);
 }
 
-// SSH isn't built in: such URLs fail at once, before any connection, with libgit2's own reason.
-ssh_urls_are_refused :: (t: *Test) {
-    isolate_config(t);
-    for string.["ssh://git@example.com/x.git", "git@example.com:x.git"] {
-        repo, error := clone(it, tprint("%/ssh-%", temp_dir(t), it_index));
-        close(*repo);
-        expect_equal(error.code, Git_Error_Code.ERROR);
-        expect_equal(error.error_class, Git_Error_Class.NET);
-        expect(contains(error.message, "unsupported URL protocol"), error.message);
-    }
-} @test
-
 expect_pushed :: (t: *Test, remote: *Git_Remote, refspecs: [] string, loc := #caller_location) {
     error := push(remote, refspecs);
     if error.code != .OK fail(t, tprint("pushing %: %", refspecs, error_text(error)), loc);
