@@ -27,8 +27,8 @@
 // for frame: video_frames(*media) print("% x % at % s\n", frame.width, frame.height, frame_seconds(frame));
 // ```
 //
-// The sections below go from reading to writing: errors, logging, [Media_File] for input, frame access, [Ffmpeg_Scaler]
-// and [Ffmpeg_Resampler], [Ffmpeg_Filter_Graph], and [Media_Writer] for output.
+// The sections below go from reading to writing: errors, logging, [Media_File] for input, [subtitles], frame access,
+// [Ffmpeg_Scaler] and [Ffmpeg_Resampler], [Ffmpeg_Filter_Graph], and [Media_Writer] for output.
 //
 // Memory: FFmpeg allocates its contexts, frames and packets with its own `av_malloc`, not `context.allocator`, and this
 // module's own bookkeeping comes from `context.allocator` as it was at the open, and is freed there by [close].
@@ -78,6 +78,7 @@ Ffmpeg_Error_Kind :: enum u8 {
     INVALID_ARGUMENT;
     OUT_OF_MEMORY;
     OTHER;
+    CANCELLED; // A callback given to [open_media_stream] or [create_media_stream] failed, which is how to stop one.
 }
 
 // A failure. `kind` is what to branch on, `code` is FFmpeg's own negative number (0 on success), and `message` says
@@ -114,6 +115,8 @@ to_ffmpeg_error :: (code: s32, doing := "") -> Ffmpeg_Error {
             kind = .INVALID_ARGUMENT;
         case AVERROR_ENOMEM;
             kind = .OUT_OF_MEMORY;
+        case C.AVERROR_EXIT;
+            kind = .CANCELLED;
         case AVERROR_ENOENT; #through;
         case AVERROR_STREAM_NOT_FOUND; #through;
         case AVERROR_DECODER_NOT_FOUND; #through;
@@ -288,6 +291,21 @@ Media_Kind :: enum s32 {
     ATTACHMENT :: 4;
 }
 
+// How a stream is meant to be used, as the container says: `if stream.disposition & .FORCED`.
+Media_Disposition :: enum_flags u32 {
+    DEFAULT :: 0x1;
+    DUB :: 0x2;
+    ORIGINAL :: 0x4;
+    COMMENT :: 0x8;
+    LYRICS :: 0x10;
+    KARAOKE :: 0x20;
+    FORCED :: 0x40;
+    HEARING_IMPAIRED :: 0x80;
+    VISUAL_IMPAIRED :: 0x100;
+    CLEAN_EFFECTS :: 0x200;
+    ATTACHED_PICTURE :: 0x400; // Cover art: a video stream holding one picture, which isn't part of the program.
+}
+
 // What one stream in an input contains. The fields that don't apply to its kind are zero. Strings are static or borrowed
 // from the [Media_File], and last until it closes.
 Media_Stream_Info :: struct {
@@ -300,11 +318,15 @@ Media_Stream_Info :: struct {
     frame_count: s64; // 0 if unknown; the container's claim, not a count
     bit_rate: s64; // 0 if unknown
     language: string; // from metadata; may be empty
+    title: string; // from metadata, such as "Commentary"; may be empty
+    disposition: Media_Disposition;
 
     width: int;
     height: int;
     pixel_format: Ffmpeg_Pixel_Format;
     frame_rate: Ffmpeg_Rational;
+    sample_aspect_ratio: Ffmpeg_Rational; // width of a pixel over its height; 0/1 if unknown, which means square
+    rotation_degrees: int; // turn the picture this far clockwise to show it: 0, 90, 180 or 270. Decoded frames aren't turned.
 
     sample_rate: int;
     channels: int;
@@ -345,19 +367,37 @@ Media_File :: struct {
     streams: [] Media_Stream_Info;
     container_name: string; // Static.
     duration_seconds: float64; // 0 if unknown
+    start_seconds: float64; // The timestamp the file starts at. 0 for most, and above 1 for most MPEG-TS. See [position_seconds].
     bit_rate: s64; // 0 if unknown
+    chapters: [] Media_Chapter;
     last_error: Ffmpeg_Error;
 
     decoder_threads: int; // for decoders opened after this is set; 0 picks from the CPU count
 
     packet: *C.AVPacket;
     frame: *C.AVFrame;
+    kept_frame: *C.AVFrame;
+    subtitle_text: [..] u8;
     decoders: [] *C.AVCodecContext;
     draining: [] bool;
     read_failed: bool;
     memory: *Memory_Source;
+    stream_source: *Stream_Callbacks;
     custom_io: *C.AVIOContext;
     allocator: Allocator;
+}
+
+// A chapter of an input. `title` is borrowed from the [Media_File], and may be empty.
+Media_Chapter :: struct {
+    start_seconds: float64;
+    end_seconds: float64;
+    title: string;
+}
+
+// One `key = value` of metadata, from [metadata_tags]. Borrowed from what it came from.
+Media_Tag :: struct {
+    key: string;
+    value: string;
 }
 
 // Opens a file. Pair it with [close], which is safe even when this fails. The bookkeeping comes from `context.allocator`,
@@ -402,6 +442,68 @@ open_media_memory :: (data: [] u8) -> Media_File, Ffmpeg_Error {
     return finish_open(*media, "memory");
 } @Opens
 
+// Gives FFmpeg up to `into.count` bytes of input. Returns how many, 0 at the end of the input, or a negative number to
+// stop: whatever FFmpeg was doing ends with `.CANCELLED`, which is how to cancel a read.
+Media_Read_Proc :: #type (user_data: *void, into: [] u8) -> int;
+// Moves to `offset` bytes from `from`, for reading or writing. Returns the new position from the start, or a negative
+// number if it can't.
+Media_Seek_Proc :: #type (user_data: *void, offset: s64, from: Media_Seek_From) -> s64;
+// Takes `data`, FFmpeg's output in order, which is valid during the call. Returns a negative number to fail.
+Media_Write_Proc :: #type (user_data: *void, data: [] u8) -> int;
+
+// Where a [Media_Seek_Proc] counts from.
+Media_Seek_From :: enum s32 {
+    START :: 0;
+    CURRENT :: 1;
+    END :: 2;
+}
+
+// Reads from your own source through callbacks: a socket, a pipe, a decryptor, a growing download. Pair it with [close],
+// which is safe even when this fails. Without `seek`, FFmpeg reads forward only: an MP4 needs its index at the front, and
+// [seek] can only skip ahead. `format_name` names the demuxer ("mpegts") for an input it can't recognize from its first
+// bytes.
+//
+// The callbacks run on the thread calling into this module, under the context this was called with, so they can use it
+// as usual until [close].
+//
+// ```jai
+// Source :: struct { bytes: string; }
+// read_none :: (user_data: *void, into: [] u8) -> int { return 0; } // End of input at once.
+//
+// media, err := open_media_stream(read_none);
+// defer close(*media);
+// assert(err.kind == .INVALID_DATA);
+// ```
+open_media_stream :: (read: Media_Read_Proc, seek: Media_Seek_Proc = null, user_data: *void = null, format_name := "") -> Media_File, Ffmpeg_Error {
+    media: Media_File;
+    media.allocator = context.allocator;
+    if !read return media, invalid("ffmpeg.open_media_stream: `read` is null");
+    input_format: *C.AVInputFormat;
+    if format_name {
+        input_format = C.av_find_input_format(temp_c_string(format_name));
+        if !input_format return media, to_ffmpeg_error(AVERROR_DEMUXER_NOT_FOUND, tprint("opening a stream as %", format_name));
+    }
+    media.stream_source = New(Stream_Callbacks);
+    media.stream_source.* = .{ read = read, seek = seek, user_data = user_data, caller_context = context };
+    buffer := C.av_malloc(STREAM_BUFFER_SIZE);
+    if buffer media.custom_io = C.avio_alloc_context(buffer, STREAM_BUFFER_SIZE, 0, media.stream_source, stream_read, null, ifx seek then stream_seek else null);
+    if buffer && !media.custom_io C.av_free(buffer);
+    media.format = C.avformat_alloc_context();
+    if !media.custom_io || !media.format {
+        close(*media);
+        return media, to_ffmpeg_error(AVERROR_ENOMEM, "opening a stream");
+    }
+    media.format.pb = media.custom_io;
+    // On failure avformat_open_input frees the context and sets the pointer to null. close copes.
+    r := C.avformat_open_input(*media.format, null, input_format, null);
+    if r < 0 {
+        err := to_ffmpeg_error(r, "opening a stream");
+        close(*media);
+        return media, err;
+    }
+    return finish_open(*media, "a stream");
+} @Opens
+
 // Closes an input, frees what it holds under the allocator it was opened with, and zeroes it. Safe twice, and on a zero
 // or failed value.
 close :: (media: *Media_File) {
@@ -411,8 +513,11 @@ close :: (media: *Media_File) {
     array_free(media.decoders);
     array_free(media.draining);
     array_free(media.streams);
+    array_free(media.chapters);
+    array_free(media.subtitle_text);
     C.av_packet_free(*media.packet);
     C.av_frame_free(*media.frame);
+    C.av_frame_free(*media.kept_frame);
     C.avformat_close_input(*media.format);
     if media.custom_io {
         // The buffer may have been replaced since it was allocated, so free what the context has now.
@@ -420,6 +525,7 @@ close :: (media: *Media_File) {
         C.avio_context_free(*media.custom_io);
     }
     if media.memory free(media.memory);
+    if media.stream_source free(media.stream_source);
     media.* = .{};
 }
 
@@ -502,10 +608,15 @@ open_decoder :: (media: *Media_File, stream_index: int) -> *C.AVCodecContext, Ff
 // The next decoded frame of one stream, or a frame with a null `raw` when it has no more or on error (see `last_error`).
 // Packets of other streams are dropped. To decode several streams use [packets] with [decoded_frames]. The frame belongs
 // to `media` and stays valid until the next call. Use [clone_frame] to keep it. Prefer `for video_frames(*media)`.
+// Only video and audio streams have frames, so any other kind gives `.INVALID_ARGUMENT`; see [subtitles] for those.
 next_frame :: (media: *Media_File, stream_index: int) -> Media_Frame {
     decoder, err := open_decoder(media, stream_index);
     if err.kind {
         media.last_error = err;
+        return .{};
+    }
+    if !has_frames(media.streams[stream_index]) {
+        media.last_error = invalid(tprint("ffmpeg.next_frame: stream % is %, which has no frames", stream_index, media.streams[stream_index].kind));
         return .{};
     }
     while true {
@@ -521,7 +632,7 @@ next_frame :: (media: *Media_File, stream_index: int) -> Media_Frame {
                     media.read_failed = true;
                     break;
                 }
-                if packet.stream_index == stream_index break;
+                if packet.stream_index == stream_index && !is_empty_packet(packet) break;
             }
         }
         r := C.avcodec_send_packet(decoder, packet);
@@ -574,7 +685,8 @@ for_expansion :: (iterator: Media_Frame_Iterator, body: Code, flags: For_Flags, 
 // holds with [drain_decoder].
 //
 // This runs once per packet inside a longer loop, so it leaves `last_error` alone: a failure on one packet is still
-// there when the outer loop ends.
+// there when the outer loop ends. A packet of a subtitle or data stream gives no frames, and isn't a failure, so the
+// loop can go over every stream.
 decoded_frames :: (media: *Media_File, packet: Media_Packet) -> Media_Decode_Iterator {
     return .{ media, packet.raw, ifx packet.raw then packet.stream_index else -1 };
 } @UseResult
@@ -595,10 +707,13 @@ Media_Decode_Iterator :: struct {
 for_expansion :: (iterator: Media_Decode_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "ffmpeg.decoded_frames: goes forward, by value");
     it_index := -1;
+    has_stream := iterator.stream_index >= 0 && iterator.stream_index < iterator.media.streams.count;
+    if !has_stream || has_frames(iterator.media.streams[iterator.stream_index]) {
     decoder, open_error := open_decoder(iterator.media, iterator.stream_index);
     if open_error.kind iterator.media.last_error = open_error;
     else {
-        send_result := C.avcodec_send_packet(decoder, iterator.packet);
+        send_result: s32;
+        if !is_empty_packet(iterator.packet) send_result = C.avcodec_send_packet(decoder, iterator.packet);
         if send_result < 0 && send_result != AVERROR_EOF
             iterator.media.last_error = to_ffmpeg_error(send_result, tprint("decoding stream %", iterator.stream_index));
         while true {
@@ -609,14 +724,21 @@ for_expansion :: (iterator: Media_Decode_Iterator, body: Code, flags: For_Flags,
             #insert,scope(body_scope) body;
         }
     }
+    }
 }
 
-// Jumps to the last keyframe at or before `seconds`, and resets all decoders.
+// Jumps to the last keyframe at or before `seconds`, and resets all decoders. `seconds` counts from the start of the file,
+// like `duration_seconds` and [position_seconds], and the next frame usually comes before that time: use [frame_at] for
+// the frame at a time. Some containers, such as MPEG-TS, only find a keyframe near it, and may land after it.
 seek :: (media: *Media_File, seconds: float64) -> Ffmpeg_Error {
     if !media.format return not_open("seek", "Media_File", "open_media");
     target := cast(s64) (seconds * C.AV_TIME_BASE);
     if media.format.start_time != MEDIA_NO_TIMESTAMP target += media.format.start_time;
-    r := C.av_seek_frame(media.format, -1, target, C.AVSEEK_FLAG_BACKWARD);
+    // Going back to the start of a stream format is going back to its first byte. Asked for a time, MPEG-TS lands on a later
+    // keyframe, and can miss seconds.
+    r: s32 = -1;
+    if seconds <= 0 && (media.format.iformat.flags & C.AVFMT_TS_DISCONT) r = C.av_seek_frame(media.format, -1, 0, C.AVSEEK_FLAG_BYTE);
+    if r < 0 r = C.av_seek_frame(media.format, -1, target, C.AVSEEK_FLAG_BACKWARD);
     if r < 0 return to_ffmpeg_error(r, "seeking");
     for media.decoders if it C.avcodec_flush_buffers(it);
     for *media.draining it.* = false;
@@ -624,11 +746,172 @@ seek :: (media: *Media_File, seconds: float64) -> Ffmpeg_Error {
     return .{};
 }
 
+// The frame showing at `seconds` from the start of the file: the first at or after it, as `ffmpeg -ss` gives, or the
+// last frame of the stream if `seconds` is past that, as durations often overstate. The time is that of [seek], and this
+// decodes forward from the keyframe before it, going further back where a container lands late.
+//
+// The frame belongs to `media` and stays valid until the next read. Reading continues from there. Gives a zero frame and
+// an error if the stream has no frames. An attached picture is returned as it is, whatever `seconds` says.
+frame_at :: (media: *Media_File, stream_index: int, seconds: float64) -> Media_Frame, Ffmpeg_Error {
+    _, open_error := open_decoder(media, stream_index);
+    if open_error.kind return .{}, open_error;
+    stream := media.streams[stream_index];
+    if !has_frames(stream) return .{}, invalid(tprint("ffmpeg.frame_at: stream % is %, which has no frames", stream_index, stream.kind));
+    target := max(seconds, 0);
+    if stream.disposition & .ATTACHED_PICTURE target = 0;
+
+    // Timestamps can be off by a rounding error against a time worked out in seconds.
+    TOLERANCE :: 0.000001;
+    margin: float64;
+    while true {
+        seek_to := max(target - margin, 0);
+        seek_error := seek(media, seek_to);
+        if seek_error.kind return .{}, seek_error;
+        media.last_error = .{};
+        C.av_frame_unref(media.kept_frame);
+        at_first_frame := true;
+        landed_late := false;
+        while true {
+            frame := next_frame(media, stream_index);
+            if !frame.raw break;
+            if frame.pts == MEDIA_NO_TIMESTAMP return frame, .{};
+            position := position_seconds(media, frame);
+            if at_first_frame && position > target + TOLERANCE && seek_to > 0 {
+                landed_late = true;
+                break;
+            }
+            at_first_frame = false;
+            if position >= target - TOLERANCE return frame, .{};
+            C.av_frame_unref(media.kept_frame);
+            r := C.av_frame_ref(media.kept_frame, frame.raw);
+            if r < 0 return .{}, to_ffmpeg_error(r, "keeping a frame");
+        }
+        if !landed_late && media.kept_frame.buf[0] return wrap_frame(media.kept_frame), .{};
+        if seek_to <= 0 {
+            if media.last_error.kind return .{}, media.last_error;
+            return .{}, to_ffmpeg_error(AVERROR_EOF, tprint("finding a frame at % s", seconds));
+        }
+        margin = max(1, margin * 2);
+    }
+    return .{}, .{};
+}
+
+// A frame's time from the start of the file, which is what progress and [seek] count in. It's [frame_seconds] less
+// `start_seconds`, which is well above zero in most MPEG-TS.
+position_seconds :: (media: *Media_File, frame: Media_Frame) -> float64 {
+    return frame_seconds(frame) - media.start_seconds;
+} @UseResult
+
 // A value from the file's metadata such as "title", or an empty string. Borrowed, until [close].
 metadata :: (media: *Media_File, key: string) -> string {
     if !media.format return "";
     return dictionary_value(media.format.metadata, key);
 } @UseResult
+
+// A value from a stream's metadata such as "handler_name", or an empty string. Borrowed, until [close].
+metadata :: (stream: Media_Stream_Info, key: string) -> string {
+    if !stream.raw return "";
+    return dictionary_value(stream.raw.metadata, key);
+} @UseResult
+
+// `for tag: metadata_tags(*media) print("% = %\n", tag.key, tag.value);`: all the file's metadata. Keys differ by container,
+// such as "artist" and "ARTIST". Goes forward, by value.
+metadata_tags :: (media: *Media_File) -> Media_Tag_Iterator {
+    return .{ ifx media.format then media.format.metadata else null };
+} @UseResult
+
+// All of a stream's metadata, like the file's above.
+metadata_tags :: (stream: Media_Stream_Info) -> Media_Tag_Iterator {
+    return .{ ifx stream.raw then stream.raw.metadata else null };
+} @UseResult
+
+// What [metadata_tags] gives to `for`.
+Media_Tag_Iterator :: struct {
+    dictionary: *C.AVDictionary;
+}
+
+// Runs a `for` loop over [metadata_tags].
+for_expansion :: (iterator: Media_Tag_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
+    #assert(flags == 0, "ffmpeg.metadata_tags: goes forward, by value");
+    it_index := -1;
+    entry: *C.AVDictionaryEntry;
+    while true {
+        entry = C.av_dict_iterate(iterator.dictionary, entry);
+        if !entry break;
+        it := Media_Tag.{ to_string(entry.key), to_string(entry.value) };
+        it_index += 1;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
+    }
+}
+
+// The name of a stream's channel layout such as "stereo" or "5.1(side)", in temporary storage. Empty for any other kind.
+channel_layout_name :: (stream: Media_Stream_Info) -> string {
+    if !stream.raw || stream.kind != .AUDIO return "";
+    return layout_text(*stream.raw.codecpar.ch_layout);
+} @UseResult
+
+// The name of an audio frame's channel layout, in temporary storage. Empty for a video or zero frame.
+channel_layout_name :: (frame: Media_Frame) -> string {
+    if !frame.raw || frame.sample_format == .NONE return "";
+    return layout_text(*frame.raw.ch_layout);
+} @UseResult
+
+// Whether a packet can start decoding by itself: what cutting and segmenting without re-encoding must start on.
+is_keyframe :: (packet: Media_Packet) -> bool {
+    return packet.raw != null && (packet.flags & C.AV_PKT_FLAG_KEY) != 0;
+} @UseResult
+
+// Whether a decoded frame is a keyframe.
+is_keyframe :: (frame: Media_Frame) -> bool {
+    return frame.raw != null && (frame.flags & C.AV_FRAME_FLAG_KEY) != 0;
+} @UseResult
+
+// ---- Subtitles ------------------------------------------------------------------------------------------------------
+
+// One timed line of text from [subtitles], or for [write_subtitle]. `text` has styling removed and `\n` between lines.
+Media_Subtitle :: struct {
+    start_seconds: float64;
+    end_seconds: float64; // Same as the start if the file doesn't say.
+    text: string;
+}
+
+// `for cue: subtitles(*media, stream_index) {...}`: each cue of a text subtitle stream, such as SubRip, ASS, WebVTT or
+// MP4's mov_text, with its times as in the file. `cue.text` is borrowed, and valid during its iteration. Other streams are
+// dropped. Clears `last_error` when it starts, and goes forward, by value.
+//
+// Bitmap subtitles, such as DVD and Blu-ray ones, have no decoder in this build.
+subtitles :: (media: *Media_File, stream_index: int) -> Media_Subtitle_Iterator {
+    return .{ media, stream_index };
+} @UseResult
+
+// What [subtitles] gives to `for`.
+Media_Subtitle_Iterator :: struct {
+    media: *Media_File;
+    stream_index: int;
+}
+
+// Runs a `for` loop over [subtitles].
+for_expansion :: (iterator: Media_Subtitle_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
+    #assert(flags == 0, "ffmpeg.subtitles: goes forward, by value");
+    media := iterator.media;
+    media.last_error = .{};
+    it_index := -1;
+    decoder, open_error := open_decoder(media, iterator.stream_index);
+    if open_error.kind media.last_error = open_error;
+    else if media.streams[iterator.stream_index].kind != .SUBTITLE {
+        media.last_error = invalid(tprint("ffmpeg.subtitles: stream % is %", iterator.stream_index, media.streams[iterator.stream_index].kind));
+    } else while true {
+        packet := read_packet(media);
+        if !packet.raw break;
+        if packet.stream_index != iterator.stream_index continue;
+        it, has_cue := decode_subtitle_packet(media, decoder, packet);
+        if !has_cue continue;
+        it_index += 1;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
+    }
+}
 
 // A timestamp in seconds. Gives 0 for [MEDIA_NO_TIMESTAMP].
 //
@@ -926,6 +1209,9 @@ Ffmpeg_Resampler :: struct {
     output: *C.AVFrame;
     capacity: s32;
     next_pts: s64;
+    source_format: Ffmpeg_Sample_Format;
+    source_rate: s32;
+    source_layout: C.AVChannelLayout;
 }
 
 // Makes a resampler to this rate, channel count and format. It sets itself up at the first frame, so a bad rate or count
@@ -936,7 +1222,8 @@ make_resampler :: (sample_rate: int, channels: int, format: Ffmpeg_Sample_Format
 
 // Converts one frame. The result belongs to the resampler and stays valid until its next call. It may have
 // `nb_samples == 0`, as resampling buffers input. Its `pts` counts output samples and its `time_base` is 1/sample_rate.
-// Every frame must have the same format as the first. At the end, call [flush_resampler].
+// A frame may differ in rate, channels or format from the one before, as happens inside broadcast recordings, and the
+// resampler adjusts. At the end, call [flush_resampler].
 resample_frame :: (resampler: *Ffmpeg_Resampler, source: Media_Frame) -> Media_Frame, Ffmpeg_Error {
     if !source.raw return .{}, invalid("ffmpeg.resample_frame: this is a zero Media_Frame; to flush, call flush_resampler");
     return convert_samples(resampler, source.raw);
@@ -952,6 +1239,7 @@ flush_resampler :: (resampler: *Ffmpeg_Resampler) -> Media_Frame, Ffmpeg_Error {
 close :: (resampler: *Ffmpeg_Resampler) {
     C.swr_free(*resampler.context_);
     C.av_frame_free(*resampler.output);
+    C.av_channel_layout_uninit(*resampler.source_layout);
     resampler.* = .{};
 }
 
@@ -981,101 +1269,55 @@ close :: (resampler: *Ffmpeg_Resampler) {
 Ffmpeg_Filter_Graph :: struct {
     graph: *C.AVFilterGraph_1;
     source: *C.AVFilterContext;
+    extra_sources: [MAX_FILTER_INPUTS - 1] *C.AVFilterContext;
+    extra_source_count: int;
     sink: *C.AVFilterContext;
     output: *C.AVFrame;
     last_error: Ffmpeg_Error;
 }
 
+// How many inputs a graph can have.
+MAX_FILTER_INPUTS :: 8;
+
 // Makes a graph from a filter description. Pair it with [close], which is safe even when this fails.
 //
 // `like` gives the input's kind and format: video if it has a width, otherwise audio. A frame from a decoder or an
-// allocated one both work. It should have `time_base` set, or the graph uses 1/1000000 for its timestamps.
-make_filter_graph :: (description: string, like: Media_Frame) -> Ffmpeg_Filter_Graph, Ffmpeg_Error {
-    if !like.raw return .{}, invalid("ffmpeg.make_filter_graph: `like` is a zero Media_Frame");
-    g: Ffmpeg_Filter_Graph;
-    g.graph = C.avfilter_graph_alloc();
-    g.output = C.av_frame_alloc();
-    if !g.graph || !g.output {
-        close(*g);
-        return g, to_ffmpeg_error(AVERROR_ENOMEM, "making filter graph");
-    }
-
-    // An unset time base is 0/1 in a frame, and not usable as one.
-    time_base := ifx like.time_base.num then like.time_base else C.AV_TIME_BASE_Q;
-    is_video := like.width > 0;
-    sink_filter := C.avfilter_get_by_name(ifx is_video then "buffersink".data else "abuffersink".data);
-    g.source = C.avfilter_graph_alloc_filter(g.graph, C.avfilter_get_by_name(ifx is_video then "buffer".data else "abuffer".data), "in");
-    if !g.source {
-        close(*g);
-        return g, to_ffmpeg_error(AVERROR_ENOMEM, "making filter graph");
-    }
-
-    // Every property the source knows of, so that real frames don't count as a mid-stream format change.
-    parameters := C.av_buffersrc_parameters_alloc();
-    if !parameters {
-        close(*g);
-        return g, to_ffmpeg_error(AVERROR_ENOMEM, "making filter graph");
-    }
-    defer C.av_free(parameters);
-    parameters.format = like.format;
-    parameters.time_base = time_base;
-    if is_video {
-        parameters.width = like.width;
-        parameters.height = like.height;
-        parameters.sample_aspect_ratio = ifx like.sample_aspect_ratio.den then like.sample_aspect_ratio else Ffmpeg_Rational.{ num = 1, den = 1 };
-        parameters.color_space = like.colorspace;
-        parameters.color_range = like.color_range;
-        parameters.chroma_location = like.chroma_location;
-        parameters.alpha_mode = like.alpha_mode;
-    } else {
-        parameters.sample_rate = like.sample_rate;
-        parameters.ch_layout = like.ch_layout; // set() below copies it
-    }
-    r := C.av_buffersrc_parameters_set(g.source, parameters);
-    if r >= 0 r = C.avfilter_init_str(g.source, null);
-    if r >= 0 r = C.avfilter_graph_create_filter(*g.sink, sink_filter, "out", null, null, g.graph);
-    if r < 0 {
-        err := to_ffmpeg_error(r, "making filter graph");
-        close(*g);
-        return g, err;
-    }
-
-    // The graph's open input joins our source and its open output joins our sink: these are named from our side.
-    outputs := C.avfilter_inout_alloc();
-    inputs := C.avfilter_inout_alloc();
-    defer C.avfilter_inout_free(*outputs);
-    defer C.avfilter_inout_free(*inputs);
-    if outputs && inputs {
-        outputs.name = C.av_strdup("in");
-        outputs.filter_ctx = g.source;
-        inputs.name = C.av_strdup("out");
-        inputs.filter_ctx = g.sink;
-        r = C.avfilter_graph_parse_ptr(g.graph, temp_c_string(description), *inputs, *outputs, null);
-        if r >= 0 r = C.avfilter_graph_config(g.graph, null);
-    } else {
-        r = AVERROR_ENOMEM;
-    }
-    if r < 0 {
-        err := to_ffmpeg_error(r, tprint("filter graph \"%\"", description));
-        close(*g);
-        return g, err;
-    }
-    return g, .{};
+// allocated one both work. It should have `time_base` set, or the graph uses 1/1000000 for its timestamps. `frame_rate`
+// is for filters and expressions that ask for it, such as `setpts=N/FRAME_RATE/TB`. Unset, it comes from the frame's
+// duration, if it has one.
+make_filter_graph :: (description: string, like: Media_Frame, frame_rate := Ffmpeg_Rational.{}) -> Ffmpeg_Filter_Graph, Ffmpeg_Error {
+    single := like;
+    return make_filter_graph_of(description, .{ 1, *single }, frame_rate);
 } @Opens
 
-// Feeds one frame. It isn't consumed, and stays the caller's.
-push_filter_frame :: (graph: *Ffmpeg_Filter_Graph, frame: Media_Frame) -> Ffmpeg_Error {
+// Makes a graph with several inputs, to mix or overlay them. The description names them `[in0]`, `[in1]` and so on, and
+// each element of `like` describes one, as above: `make_filter_graph_inputs("[in0][in1]overlay=8:8", .[video, logo])`. Give each
+// input's frames with `filtered_frames(*graph, frame, input)`. A graph holds its output until it has what it needs from
+// every input, so a loop can go through a [filtered_frames] for each without any output, then get it all from a later one.
+make_filter_graph_inputs :: (description: string, like: [] Media_Frame, frame_rate := Ffmpeg_Rational.{}) -> Ffmpeg_Filter_Graph, Ffmpeg_Error {
+    return make_filter_graph_of(description, like, frame_rate);
+} @Opens
+
+// Feeds one frame to one input of the graph. It isn't consumed, and stays the caller's.
+push_filter_frame :: (graph: *Ffmpeg_Filter_Graph, frame: Media_Frame, input := 0) -> Ffmpeg_Error {
     if !graph.source return not_open("push_filter_frame", "Ffmpeg_Filter_Graph", "make_filter_graph");
     if !frame.raw return invalid("ffmpeg.push_filter_frame: this is a zero Media_Frame; at the end, call finish_filter_input");
-    return to_ffmpeg_error(C.av_buffersrc_add_frame_flags(graph.source, frame.raw, BUFFERSRC_KEEP_REF), "feeding filter graph");
+    source := filter_source(graph, input);
+    if !source return invalid(tprint("ffmpeg.push_filter_frame: this graph has no input %", input));
+    return to_ffmpeg_error(C.av_buffersrc_add_frame_flags(source, frame.raw, BUFFERSRC_KEEP_REF), "feeding filter graph");
 }
 
-// Marks the end of the input, so that [pull_filter_frame] can give what the graph still holds.
-finish_filter_input :: (graph: *Ffmpeg_Filter_Graph) -> Ffmpeg_Error {
+// Marks the end of one input, or with a negative `input` all of them, so that [pull_filter_frame] can give what the graph
+// still holds.
+finish_filter_input :: (graph: *Ffmpeg_Filter_Graph, input := -1) -> Ffmpeg_Error {
     if !graph.source return not_open("finish_filter_input", "Ffmpeg_Filter_Graph", "make_filter_graph");
-    r := C.av_buffersrc_add_frame_flags(graph.source, null, BUFFERSRC_KEEP_REF);
-    if r == AVERROR_EOF return .{}; // It had already ended.
-    return to_ffmpeg_error(r, "ending filter graph input");
+    for index: 0..graph.extra_source_count {
+        if input >= 0 && input != index continue;
+        r := C.av_buffersrc_add_frame_flags(filter_source(graph, index), null, BUFFERSRC_KEEP_REF);
+        if r < 0 && r != AVERROR_EOF return to_ffmpeg_error(r, "ending filter graph input"); // EOF: it had already ended.
+    }
+    if input > graph.extra_source_count return invalid(tprint("ffmpeg.finish_filter_input: this graph has no input %", input));
+    return .{};
 }
 
 // A frame from the graph, or a frame with a null `raw` when it needs more input or has finished. A real failure goes to
@@ -1095,29 +1337,30 @@ pull_filter_frame :: (graph: *Ffmpeg_Filter_Graph) -> Media_Frame {
     return .{};
 }
 
-// `for output: filtered_frames(*graph, input) {...}`: pushes one input frame, then gives what comes out. A failure goes
-// to `last_error`.
-filtered_frames :: (graph: *Ffmpeg_Filter_Graph, input: Media_Frame) -> Ffmpeg_Filter_Iterator {
-    return .{ graph, input, false };
+// `for output: filtered_frames(*graph, frame) {...}`: pushes one frame, to input `input` of a graph with several, then gives
+// what comes out. A failure goes to `last_error`.
+filtered_frames :: (graph: *Ffmpeg_Filter_Graph, frame: Media_Frame, input := 0) -> Ffmpeg_Filter_Iterator {
+    return .{ graph, frame, false, input };
 } @UseResult
 
 // `for output: drain_filter(*graph) {...}`: marks the end of the input, then gives what the graph still holds.
 drain_filter :: (graph: *Ffmpeg_Filter_Graph) -> Ffmpeg_Filter_Iterator {
-    return .{ graph, .{}, true };
+    return .{ graph, .{}, true, -1 };
 } @UseResult
 
 // What [filtered_frames] and [drain_filter] give to `for`.
 Ffmpeg_Filter_Iterator :: struct {
     graph: *Ffmpeg_Filter_Graph;
-    input: Media_Frame;
+    frame: Media_Frame;
     at_end: bool;
+    input: int;
 }
 
 // Runs a `for` loop over [filtered_frames] or [drain_filter].
 for_expansion :: (iterator: Ffmpeg_Filter_Iterator, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert(flags == 0, "ffmpeg.filtered_frames: goes forward, by value");
     it_index := -1;
-    push_error := ifx iterator.at_end then finish_filter_input(iterator.graph) else push_filter_frame(iterator.graph, iterator.input);
+    push_error := ifx iterator.at_end then finish_filter_input(iterator.graph) else push_filter_frame(iterator.graph, iterator.frame, iterator.input);
     if push_error.kind iterator.graph.last_error = push_error;
     while true {
         it := pull_filter_frame(iterator.graph);
@@ -1160,8 +1403,16 @@ close :: (graph: *Ffmpeg_Filter_Graph) {
 Media_Writer :: struct {
     format: *C.AVFormatContext; // For the raw C API.
     path: string;
+    // The source time that becomes zero in the output, to make a clip that starts at its beginning: `media.start_seconds`
+    // plus where it should start. It's taken off the timestamps of what's written, so set it before the first write.
+    // Frames before it are dropped. Packets aren't, as those after a keyframe may need the ones before them.
+    start_seconds: float64;
     streams: [..] *Media_Output_Stream;
     packet: *C.AVPacket;
+    options: string;
+    chapter_count: s32;
+    stream_sink: *Stream_Callbacks;
+    custom_io: *C.AVIOContext;
     header_written: bool;
     trailer_written: bool;
     allocator: Allocator;
@@ -1177,6 +1428,7 @@ Media_Output_Stream :: struct {
     next_pts: s64;
     last_pts: s64 = S64_MIN;
     finished: bool;
+    placed: bool; // whether an audio stream has seen its first timestamp
 
     scaler: Ffmpeg_Scaler;
     resampler: Ffmpeg_Resampler;
@@ -1191,8 +1443,10 @@ Media_Video_Settings :: struct {
     width: int;
     height: int;
     pixel_format := Ffmpeg_Pixel_Format.NONE; // NONE: the encoder's first choice
-    frame_rate: Ffmpeg_Rational = .{ num = 25, den = 1 };
+    frame_rate: Ffmpeg_Rational = .{ num = 25, den = 1 }; // Set this from the source: see [write_frame] for what else happens
+    time_base: Ffmpeg_Rational; // what timestamps count in; unset: 1/frame_rate. A source's, to keep variable frame rate
     bit_rate: s64; // 0: the encoder's default
+    quality: int; // a fixed quantizer, as ffmpeg's -q:v: 1 is best and 31 worst, for JPEG and MPEG-style codecs. 0: use bit_rate
     gop_size := 12; // frames between keyframes
     threads: int; // 0: from the CPU count, where the codec allows that
     options: string; // encoder options, as "key=value:key=value"
@@ -1213,6 +1467,10 @@ Media_Audio_Settings :: struct {
 }
 
 // Starts an output. `path` picks the container by its extension, unless `format_name` names one ("matroska", "mp4").
+// `options` are for the container, as "key=value:key=value", such as "movflags=faststart" for an MP4 that plays while
+// downloading, or "segment_time=6" for the segment muxer. An option the container doesn't know is an error from
+// [begin_writing].
+//
 // Pair it with [close], which is safe even when this fails. The bookkeeping, including what later calls add, comes from
 // `context.allocator` as it is now, and [close] frees it there whatever is current then.
 //
@@ -1221,17 +1479,46 @@ Media_Audio_Settings :: struct {
 // defer close(*writer);
 // assert(err.kind != .NONE);
 // ```
-create_media :: (path: string, format_name := "") -> Media_Writer, Ffmpeg_Error {
+create_media :: (path: string, format_name := "", options := "") -> Media_Writer, Ffmpeg_Error {
     w: Media_Writer;
     w.allocator = context.allocator;
     r := C.avformat_alloc_output_context2(*w.format, null, ifx format_name then temp_c_string(format_name) else null, temp_c_string(path));
     if r < 0 return w, to_ffmpeg_error(r, tprint("creating %", path));
     w.path = copy_string(path);
+    w.options = copy_string(options);
     w.packet = C.av_packet_alloc();
     if !w.packet {
         close(*w);
         return w, to_ffmpeg_error(AVERROR_ENOMEM, "creating output");
     }
+    return w, .{};
+} @Opens
+
+// Starts an output that goes through a callback rather than to a file: a socket, a buffer, an encryptor. `format_name`
+// picks the container, and `options` are as in [create_media]. Pair it with [close], which is safe even when this fails.
+//
+// Without `seek`, a container that goes back to fill in its header can't finish: for MP4 use
+// "movflags=frag_keyframe+empty_moov", which many players stream, or a container made for it such as "mpegts".
+//
+// The callbacks run on the thread calling into this module, under the context this was called with.
+create_media_stream :: (format_name: string, write: Media_Write_Proc, seek: Media_Seek_Proc = null, user_data: *void = null, options := "") -> Media_Writer, Ffmpeg_Error {
+    if !write return .{}, invalid("ffmpeg.create_media_stream: `write` is null");
+    w, err := create_media("", format_name, options);
+    if err.kind return w, err;
+    free(w.path);
+    w.path = copy_string(tprint("a % stream", format_name));
+    push_allocator(w.allocator);
+    w.stream_sink = New(Stream_Callbacks);
+    w.stream_sink.* = .{ write = write, seek = seek, user_data = user_data, caller_context = context };
+    buffer := C.av_malloc(STREAM_BUFFER_SIZE);
+    if buffer w.custom_io = C.avio_alloc_context(buffer, STREAM_BUFFER_SIZE, 1, w.stream_sink, null, stream_write, ifx seek then stream_seek else null);
+    if buffer && !w.custom_io C.av_free(buffer);
+    if !w.custom_io {
+        close(*w);
+        return w, to_ffmpeg_error(AVERROR_ENOMEM, "creating output");
+    }
+    w.format.pb = w.custom_io;
+    w.format.flags |= C.AVFMT_FLAG_CUSTOM_IO;
     return w, .{};
 } @Opens
 
@@ -1243,7 +1530,10 @@ add_video_stream :: (writer: *Media_Writer, settings: Media_Video_Settings) -> *
     if settings.gop_size < 0 || settings.gop_size > S32_MAX || settings.threads < 0 || settings.threads > S32_MAX {
         return null, invalid("ffmpeg.add_video_stream: gop_size and threads must fit in 32 bits and not be negative");
     }
-    id := ifx settings.codec != .NONE then settings.codec else writer.format.oformat.video_codec;
+    if settings.quality < 0 || settings.quality > 255 return null, invalid(tprint("ffmpeg.add_video_stream: bad quality %", settings.quality));
+    id := settings.codec;
+    // By the path as well as the container, as image2 takes every image type and would put JPEG in a .png.
+    if id == .NONE id = C.av_guess_codec(writer.format.oformat, null, temp_c_string(writer.path), null, .VIDEO);
     codec, err := find_encoder(id, settings.encoder_name);
     if err.kind return null, err;
 
@@ -1251,10 +1541,14 @@ add_video_stream :: (writer: *Media_Writer, settings: Media_Video_Settings) -> *
     if !encoder return null, to_ffmpeg_error(AVERROR_ENOMEM, "add_video_stream");
     encoder.width = cast(s32) settings.width;
     encoder.height = cast(s32) settings.height;
-    encoder.time_base = C.av_inv_q(settings.frame_rate);
+    encoder.time_base = ifx settings.time_base.num then settings.time_base else C.av_inv_q(settings.frame_rate);
     encoder.framerate = settings.frame_rate;
     encoder.gop_size = cast(s32) settings.gop_size;
     if settings.bit_rate encoder.bit_rate = settings.bit_rate;
+    if settings.quality {
+        encoder.flags |= C.AV_CODEC_FLAG_QSCALE;
+        encoder.global_quality = cast(s32) (settings.quality * C.FF_QP2LAMBDA);
+    }
     encoder.thread_count = cast(s32) settings.threads;
     encoder.pix_fmt = settings.pixel_format;
     if encoder.pix_fmt == .NONE {
@@ -1312,7 +1606,8 @@ add_audio_stream :: (writer: *Media_Writer, settings: Media_Audio_Settings) -> *
     return stream, .{};
 }
 
-// Adds a stream whose packets pass through [write_packet] unchanged, without re-encoding. The result belongs to the writer.
+// Adds a stream whose packets pass through [write_packet] unchanged, without re-encoding, keeping its language and other
+// metadata and its disposition. The result belongs to the writer.
 add_copy_stream :: (writer: *Media_Writer, source: Media_Stream_Info) -> *Media_Output_Stream, Ffmpeg_Error {
     state_error := check_can_add_stream(writer, "add_copy_stream");
     if state_error.kind return null, state_error;
@@ -1323,6 +1618,15 @@ add_copy_stream :: (writer: *Media_Writer, source: Media_Stream_Info) -> *Media_
     if r < 0 return null, to_ffmpeg_error(r, "add_copy_stream");
     raw.codecpar.codec_tag = 0;
     raw.time_base = source.time_base;
+    raw.avg_frame_rate = source.raw.avg_frame_rate;
+    // The container's, which wins over the codec's when they differ, and the muxer refuses a difference.
+    if source.raw.sample_aspect_ratio.num {
+        raw.sample_aspect_ratio = source.raw.sample_aspect_ratio;
+        raw.codecpar.sample_aspect_ratio = source.raw.sample_aspect_ratio;
+    }
+    raw.disposition = source.raw.disposition;
+    r = C.av_dict_copy(*raw.metadata, source.raw.metadata, 0);
+    if r < 0 return null, to_ffmpeg_error(r, "add_copy_stream");
     push_allocator(writer.allocator);
     stream := New(Media_Output_Stream);
     stream.index = raw.index;
@@ -1330,6 +1634,87 @@ add_copy_stream :: (writer: *Media_Writer, source: Media_Stream_Info) -> *Media_
     stream.source_time_base = source.time_base;
     array_add(*writer.streams, stream);
     return stream, .{};
+}
+
+// Adds a text subtitle stream to fill with [write_subtitle]. The result belongs to the writer. `codec` must suit the
+// container: `.MOV_TEXT` in MP4, `.SUBRIP` or `.ASS` in Matroska, `.SUBRIP` in .srt, `.WEBVTT` in .vtt and WebM.
+add_subtitle_stream :: (writer: *Media_Writer, codec: Ffmpeg_Codec_Id, language := "") -> *Media_Output_Stream, Ffmpeg_Error {
+    state_error := check_can_add_stream(writer, "add_subtitle_stream");
+    if state_error.kind return null, state_error;
+    found, err := find_encoder(codec, "");
+    if err.kind return null, err;
+    encoder := C.avcodec_alloc_context3(found);
+    if !encoder return null, to_ffmpeg_error(AVERROR_ENOMEM, "add_subtitle_stream");
+    encoder.time_base = C.AV_TIME_BASE_Q;
+    // Text encoders read their styles from an ASS header, and need one even if nothing uses it. They free it.
+    encoder.subtitle_header = cast(*u8) C.av_strdup(ASS_HEADER.data);
+    if !encoder.subtitle_header {
+        C.avcodec_free_context(*encoder);
+        return null, to_ffmpeg_error(AVERROR_ENOMEM, "add_subtitle_stream");
+    }
+    encoder.subtitle_header_size = ASS_HEADER.count;
+    stream, stream_error := add_encoded_stream(writer, encoder, found, "");
+    if stream_error.kind return null, stream_error;
+    if language {
+        metadata_error := set_metadata(stream, "language", language);
+        if metadata_error.kind return null, metadata_error;
+    }
+    return stream, .{};
+}
+
+// Writes one cue to a stream from [add_subtitle_stream]. Cues must come in order of start time. The times count like the
+// other streams': `start_seconds` of the writer is taken off, and a cue ending before that is skipped.
+write_subtitle :: (writer: *Media_Writer, stream: *Media_Output_Stream, cue: Media_Subtitle) -> Ffmpeg_Error {
+    state_error := check_can_write(writer, stream, "write_subtitle");
+    if state_error.kind return state_error;
+    if !stream.encoder || stream.encoder.codec_type != .SUBTITLE return invalid("ffmpeg.write_subtitle: this isn't a stream from add_subtitle_stream");
+    start := cue.start_seconds - writer.start_seconds;
+    end := cue.end_seconds - writer.start_seconds;
+    if end < 0 return .{};
+    if start < 0 start = 0;
+    if end < start return invalid("ffmpeg.write_subtitle: the cue ends before it starts");
+    return encode_subtitle(writer, stream, start, end, cue.text);
+}
+
+// Sets a value of the file's metadata such as "title". Before [begin_writing].
+set_metadata :: (writer: *Media_Writer, key: string, value: string) -> Ffmpeg_Error {
+    if !writer.format return not_open("set_metadata", "Media_Writer", "create_media");
+    if writer.header_written return invalid("ffmpeg.set_metadata: call this before begin_writing");
+    return to_ffmpeg_error(C.av_dict_set(*writer.format.metadata, temp_c_string(key), temp_c_string(value), 0), "setting metadata");
+}
+
+// Sets a value of a stream's metadata such as "language" or "title". Before [begin_writing].
+set_metadata :: (stream: *Media_Output_Stream, key: string, value: string) -> Ffmpeg_Error {
+    if !stream || !stream.raw return invalid("ffmpeg.set_metadata: the stream is null");
+    return to_ffmpeg_error(C.av_dict_set(*stream.raw.metadata, temp_c_string(key), temp_c_string(value), 0), "setting metadata");
+}
+
+// Copies the file's metadata and chapters from an input, as remuxing and transcoding usually should. Before
+// [begin_writing], and after setting the writer's `start_seconds`: a chapter wholly before that is left out, and the rest
+// move with it. `ffmpeg` does the same unless told not to.
+copy_metadata :: (writer: *Media_Writer, source: *Media_File) -> Ffmpeg_Error {
+    if !writer.format return not_open("copy_metadata", "Media_Writer", "create_media");
+    if !source.format return not_open("copy_metadata", "Media_File", "open_media");
+    if writer.header_written return invalid("ffmpeg.copy_metadata: call this before begin_writing");
+    r := C.av_dict_copy(*writer.format.metadata, source.format.metadata, 0);
+    if r < 0 return to_ffmpeg_error(r, "copying metadata");
+    for index: 0..cast(int) source.format.nb_chapters - 1 {
+        from := source.format.chapters[index];
+        offset := C.av_rescale_q(seconds_to_timestamp(writer.start_seconds), C.AV_TIME_BASE_Q, from.time_base);
+        if from.end - offset <= 0 continue;
+        chapter := cast(*C.AVChapter) C.av_mallocz(size_of(C.AVChapter));
+        if !chapter return to_ffmpeg_error(AVERROR_ENOMEM, "copying chapters");
+        chapter.* = .{ id = from.id, time_base = from.time_base, start = max(from.start - offset, 0), end = from.end - offset };
+        r = C.av_dict_copy(*chapter.metadata, from.metadata, 0);
+        if r >= 0 r = C.av_dynarray_add_nofree(*writer.format.chapters, *writer.chapter_count, chapter);
+        if r < 0 {
+            C.av_dict_free(*chapter.metadata);
+            C.av_free(chapter);
+            return to_ffmpeg_error(r, "copying chapters");
+        }
+        writer.format.nb_chapters = cast(u32) writer.chapter_count;
+    }
+    return .{};
 }
 
 // Opens the file and writes the header. Add all streams first.
@@ -1340,33 +1725,55 @@ begin_writing :: (writer: *Media_Writer) -> Ffmpeg_Error {
         r := C.avio_open(*writer.format.pb, temp_c_string(writer.path), C.AVIO_FLAG_WRITE);
         if r < 0 return to_ffmpeg_error(r, tprint("opening % for writing", writer.path));
     }
-    r := C.avformat_write_header(writer.format, null);
+    dictionary: *C.AVDictionary;
+    defer C.av_dict_free(*dictionary);
+    r: s32;
+    if writer.options r = C.av_dict_parse_string(*dictionary, temp_c_string(writer.options), "=", ":", 0);
+    if r < 0 return to_ffmpeg_error(r, tprint("reading options of %", writer.path));
+    r = C.avformat_write_header(writer.format, *dictionary);
     if r < 0 return to_ffmpeg_error(r, tprint("writing header of %", writer.path));
     writer.header_written = true;
-    return .{};
+    return refuse_unused_options(dictionary, tprint("writing %", writer.path));
 }
 
 // Encodes one frame, which stays the caller's. A video frame that isn't the stream's size or format is scaled, and an
 // audio frame in another format or rate is resampled. Audio can come in any amount per call.
 //
 // Video timestamps: `pts` with `time_base` set is converted, `pts` without `time_base` is taken as the stream's frame
-// count, and [MEDIA_NO_TIMESTAMP] continues the count by one. Audio timestamps always count samples.
+// count, and [MEDIA_NO_TIMESTAMP] continues the count by one. A frame that lands on the same tick of the stream's
+// `frame_rate` or `time_base` as the one before is dropped, so that faster input keeps its timing rather than running
+// slow. Set `frame_rate` from the source to keep every frame.
+//
+// Audio timestamps: the first frame with `pts` and `time_base`, as decoded ones have, places the stream, so that it stays
+// in step with video after a [seek]. From there it counts samples, and later timestamps aren't looked at.
+//
+// A frame before the writer's `start_seconds` is dropped, and the rest move back by it.
 write_frame :: (writer: *Media_Writer, stream: *Media_Output_Stream, frame: Media_Frame) -> Ffmpeg_Error {
     state_error := check_can_write(writer, stream, "write_frame");
     if state_error.kind return state_error;
     if !stream.encoder return to_ffmpeg_error(AVERROR_EINVAL, "write_frame on a copied stream; use write_packet");
     if !frame.raw return invalid("ffmpeg.write_frame: this is a zero Media_Frame");
-    if stream.encoder.codec_type == .VIDEO return write_video_frame(writer, stream, frame);
+    if stream.encoder.codec_type == .SUBTITLE return invalid("ffmpeg.write_frame: this is a subtitle stream; use write_subtitle");
+    if stream.encoder.codec_type == .VIDEO {
+        if frame.pixel_format == .NONE return invalid("ffmpeg.write_frame: this is a video stream, and that's an audio frame");
+        return write_video_frame(writer, stream, frame);
+    }
+    if frame.sample_format == .NONE return invalid("ffmpeg.write_frame: this is an audio stream, and that's a video frame");
     return write_audio_frame(writer, stream, frame);
 }
 
 // Writes an already encoded packet, such as one from [packets], to a stream from [add_copy_stream]. The packet is left
-// empty; its data is taken.
+// empty; its data is taken. The writer's `start_seconds` is taken off its timestamps.
 write_packet :: (writer: *Media_Writer, stream: *Media_Output_Stream, packet: Media_Packet) -> Ffmpeg_Error {
     state_error := check_can_write(writer, stream, "write_packet");
     if state_error.kind return state_error;
     if stream.encoder return invalid("ffmpeg.write_packet: this stream encodes; use write_frame, or add_copy_stream");
     if !packet.raw return invalid("ffmpeg.write_packet: this is a zero Media_Packet");
+    if writer.start_seconds != 0 {
+        offset := C.av_rescale_q(seconds_to_timestamp(writer.start_seconds), C.AV_TIME_BASE_Q, stream.source_time_base);
+        if packet.raw.pts != MEDIA_NO_TIMESTAMP packet.raw.pts -= offset;
+        if packet.raw.dts != MEDIA_NO_TIMESTAMP packet.raw.dts -= offset;
+    }
     C.av_packet_rescale_ts(packet.raw, stream.source_time_base, stream.raw.time_base);
     packet.raw.stream_index = cast(s32) stream.index;
     packet.raw.pos = -1;
@@ -1379,7 +1786,7 @@ finish_writing :: (writer: *Media_Writer) -> Ffmpeg_Error {
     if writer.trailer_written return .{};
     if !writer.header_written return invalid("ffmpeg.finish_writing: call begin_writing first");
     for stream: writer.streams {
-        if !stream.encoder || stream.finished continue;
+        if !stream.encoder || stream.finished || stream.encoder.codec_type == .SUBTITLE continue;
         stream.finished = true;
         if stream.encoder.codec_type == .AUDIO {
             err := flush_audio(writer, stream);
@@ -1407,11 +1814,19 @@ close :: (writer: *Media_Writer) {
     }
     array_free(writer.streams);
     if writer.format {
-        if writer.format.pb && !(writer.format.oformat.flags & C.AVFMT_NOFILE) C.avio_closep(*writer.format.pb);
+        if writer.custom_io {
+            writer.format.pb = null;
+            C.av_freep(*writer.custom_io.buffer);
+            C.avio_context_free(*writer.custom_io);
+        } else if writer.format.pb && !(writer.format.oformat.flags & C.AVFMT_NOFILE) {
+            C.avio_closep(*writer.format.pb);
+        }
         C.avformat_free_context(writer.format);
     }
     C.av_packet_free(*writer.packet);
+    if writer.stream_sink free(writer.stream_sink);
     free(writer.path);
+    free(writer.options);
     writer.* = .{};
 }
 
@@ -1436,6 +1851,10 @@ AVERROR_OPTION_NOT_FOUND :: C.AVERROR_OPTION_NOT_FOUND;
 AVERROR_BSF_NOT_FOUND :: C.AVERROR_BSF_NOT_FOUND;
 
 BUFFERSRC_KEEP_REF :: 8; // AV_BUFFERSRC_FLAG_KEEP_REF, an enum the generator leaves anonymous
+STREAM_BUFFER_SIZE :: 32768;
+
+// What the text subtitle encoders need to be told about styles, with FFmpeg's usual default.
+ASS_HEADER :: "[Script Info]\nScriptType: v4.00+\nPlayResX: 384\nPlayResY: 288\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,16,&Hffffff,&Hffffff,&H0,&H0,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n\0";
 
 // An error for misusing this module, with a message saying how.
 invalid :: (message: string) -> Ffmpeg_Error {
@@ -1473,7 +1892,8 @@ finish_open :: (media: *Media_File, name: string) -> Media_File, Ffmpeg_Error {
     }
     media.packet = C.av_packet_alloc();
     media.frame = C.av_frame_alloc();
-    if !media.packet || !media.frame {
+    media.kept_frame = C.av_frame_alloc();
+    if !media.packet || !media.frame || !media.kept_frame {
         close(media);
         return media.*, to_ffmpeg_error(AVERROR_ENOMEM, "opening media");
     }
@@ -1484,7 +1904,15 @@ finish_open :: (media: *Media_File, name: string) -> Media_File, Ffmpeg_Error {
     for *media.streams it.* = describe_stream(media.format.streams[it_index]);
     media.container_name = to_string(media.format.iformat.name);
     if media.format.duration != MEDIA_NO_TIMESTAMP media.duration_seconds = (cast(float64) media.format.duration) / C.AV_TIME_BASE;
+    if media.format.start_time != MEDIA_NO_TIMESTAMP media.start_seconds = (cast(float64) media.format.start_time) / C.AV_TIME_BASE;
     media.bit_rate = media.format.bit_rate;
+    media.chapters = NewArray(media.format.nb_chapters, Media_Chapter);
+    for *media.chapters {
+        chapter := media.format.chapters[it_index];
+        it.start_seconds = to_seconds(chapter.start, chapter.time_base);
+        it.end_seconds = to_seconds(chapter.end, chapter.time_base);
+        it.title = dictionary_value(chapter.metadata, "title");
+    }
     return media.*, .{};
 }
 
@@ -1501,6 +1929,8 @@ describe_stream :: (stream: *C.AVStream) -> Media_Stream_Info {
     info.frame_count = stream.nb_frames;
     info.bit_rate = par.bit_rate;
     info.language = dictionary_value(stream.metadata, "language");
+    info.title = dictionary_value(stream.metadata, "title");
+    info.disposition = cast(Media_Disposition) stream.disposition;
     info.pixel_format = .NONE;
     info.sample_format = .NONE;
     if info.kind == .VIDEO {
@@ -1509,12 +1939,122 @@ describe_stream :: (stream: *C.AVStream) -> Media_Stream_Info {
         info.pixel_format = cast(Ffmpeg_Pixel_Format) par.format;
         info.frame_rate = stream.avg_frame_rate;
         if !info.frame_rate.num info.frame_rate = stream.r_frame_rate;
+        info.sample_aspect_ratio = ifx stream.sample_aspect_ratio.num then stream.sample_aspect_ratio else par.sample_aspect_ratio;
+        info.rotation_degrees = display_rotation(par);
     } else if info.kind == .AUDIO {
         info.sample_rate = par.sample_rate;
         info.channels = par.ch_layout.nb_channels;
         info.sample_format = cast(Ffmpeg_Sample_Format) par.format;
     }
     return info;
+}
+
+// How far to turn a stream's picture clockwise to show it, from its display matrix, to the nearest quarter turn. The
+// matrix is a 3x3 of 16.16 values whose top-left 2x2 is a rotation, and FFmpeg's own angle for it runs counterclockwise.
+display_rotation :: (par: *C.AVCodecParameters) -> int {
+    data := C.av_packet_side_data_get(par.coded_side_data, par.nb_coded_side_data, .AV_PKT_DATA_DISPLAYMATRIX);
+    if !data || data.size < 36 return 0;
+    matrix := cast(*s32) data.data;
+    if matrix[0] == 0 && matrix[1] == 0 return 0;
+    counterclockwise := -atan2(cast(float64) matrix[1], cast(float64) matrix[0]) * 180 / PI;
+    quarter_turns := cast(int) floor((-counterclockwise / 90) + 0.5);
+    return (((quarter_turns % 4) + 4) % 4) * 90;
+}
+
+layout_text :: (layout: *C.AVChannelLayout) -> string {
+    text: [128] u8;
+    r := C.av_channel_layout_describe(layout, text.data, text.count);
+    if r <= 0 return "";
+    return copy_temporary_string(to_string(text.data));
+}
+
+// Whether frames can come out of a stream. The decoder calls abort on anything else.
+has_frames :: (stream: Media_Stream_Info) -> bool {
+    return stream.kind == .VIDEO || stream.kind == .AUDIO;
+}
+
+// A packet with nothing in it. Ogg gives one for a repeated Theora frame, and for a decoder it's a mistake if it has a
+// buffer, and the end of the stream if it hasn't.
+is_empty_packet :: (packet: *C.AVPacket) -> bool {
+    return packet && packet.size == 0 && packet.side_data_elems == 0;
+}
+
+seconds_to_timestamp :: (seconds: float64) -> s64 {
+    return cast(s64) floor(seconds * C.AV_TIME_BASE + 0.5);
+}
+
+// Options are removed from the dictionary as they're taken, so what's left wasn't known.
+refuse_unused_options :: (dictionary: *C.AVDictionary, doing: string) -> Ffmpeg_Error {
+    left := C.av_dict_iterate(dictionary, null);
+    if !left return .{};
+    return .{ .NOT_FOUND, AVERROR_OPTION_NOT_FOUND, tprint("%: no option named %", doing, to_string(left.key)) };
+}
+
+// A cue from a packet, or false if it doesn't complete one. A failure goes to `last_error`.
+decode_subtitle_packet :: (media: *Media_File, decoder: *C.AVCodecContext, packet: Media_Packet) -> Media_Subtitle, bool {
+    decoded: C.AVSubtitle;
+    got: s32;
+    r := C.avcodec_decode_subtitle2(decoder, *decoded, *got, packet.raw);
+    if r < 0 {
+        media.last_error = to_ffmpeg_error(r, tprint("decoding stream %", packet.stream_index));
+        return .{}, false;
+    }
+    if !got return .{}, false;
+    defer C.avsubtitle_free(*decoded);
+
+    media.subtitle_text.count = 0;
+    for index: 0..cast(int) decoded.num_rects - 1 {
+        rect := decoded.rects[index];
+        if media.subtitle_text.count array_add(*media.subtitle_text, #char "\n");
+        if rect.text append_plain_text(*media.subtitle_text, to_string(rect.text));
+        else if rect.ass append_plain_text(*media.subtitle_text, ass_event_text(to_string(rect.ass)));
+    }
+    time_base := media.streams[packet.stream_index].time_base;
+    start := ifx decoded.pts != MEDIA_NO_TIMESTAMP then decoded.pts * 1.0 / C.AV_TIME_BASE else to_seconds(packet.pts, time_base);
+    cue: Media_Subtitle;
+    cue.start_seconds = start + decoded.start_display_time / 1000.0;
+    cue.end_seconds = cue.start_seconds;
+    if decoded.end_display_time != U32_MAX cue.end_seconds = start + decoded.end_display_time / 1000.0;
+    else if packet.duration > 0 cue.end_seconds = start + to_seconds(packet.duration, time_base);
+    cue.text = to_string(media.subtitle_text.data, media.subtitle_text.count);
+    return cue, true;
+}
+
+// The Text of an ASS event, "ReadOrder,Layer,Style,Name,MarginL,MarginR,MarginV,Effect,Text", which is what decoders give.
+ass_event_text :: (event: string) -> string {
+    commas := 0;
+    for 0..event.count - 1 {
+        if event[it] != #char "," continue;
+        commas += 1;
+        if commas == 8 return string.{ event.count - it - 1, event.data + it + 1 };
+    }
+    return "";
+}
+
+// ASS text as plain text: `{...}` overrides out, `\N` and `\n` to line breaks, and `\h` to a space.
+append_plain_text :: (out: *[..] u8, text: string) {
+    i := 0;
+    while i < text.count {
+        c := text[i];
+        if c == #char "{" {
+            closing := i + 1;
+            while closing < text.count && text[closing] != #char "}" closing += 1;
+            if closing < text.count {
+                i = closing + 1;
+                continue;
+            }
+        }
+        if c == #char "\\" && i + 1 < text.count {
+            next := text[i + 1];
+            if next == #char "N" || next == #char "n" || next == #char "h" {
+                array_add(out, ifx next == #char "h" then #char " " else #char "\n");
+                i += 2;
+                continue;
+            }
+        }
+        array_add(out, c);
+        i += 1;
+    }
 }
 
 dictionary_value :: (dictionary: *C.AVDictionary, key: string) -> string {
@@ -1582,6 +2122,62 @@ memory_seek :: (opaque: *void, offset: s64, whence: s32) -> s64 #c_call {
     if target < 0 || target > source.data.count return AVERROR_EINVAL;
     source.position = target;
     return target;
+}
+
+// ---- Callback input and output -------------------------------------------------------------------------------------
+
+Stream_Callbacks :: struct {
+    read: Media_Read_Proc;
+    write: Media_Write_Proc;
+    seek: Media_Seek_Proc;
+    user_data: *void;
+    caller_context: #Context;
+}
+
+// A callback's failure, whatever number it gave, as FFmpeg's error for being told to stop.
+stream_read :: (opaque: *void, buffer: *u8, size: s32) -> s32 #c_call {
+    callbacks := cast(*Stream_Callbacks) opaque;
+    result: int;
+    push_context callbacks.caller_context {
+        into: [] u8;
+        into.data = buffer;
+        into.count = size;
+        result = callbacks.read(callbacks.user_data, into);
+    }
+    if result < 0 return C.AVERROR_EXIT;
+    if result == 0 return AVERROR_EOF;
+    return cast(s32) result;
+}
+
+stream_write :: (opaque: *void, buffer: *u8, size: s32) -> s32 #c_call {
+    callbacks := cast(*Stream_Callbacks) opaque;
+    result: int;
+    push_context callbacks.caller_context {
+        data: [] u8;
+        data.data = buffer;
+        data.count = size;
+        result = callbacks.write(callbacks.user_data, data);
+    }
+    if result < 0 return C.AVERROR_EXIT;
+    return size;
+}
+
+stream_seek :: (opaque: *void, offset: s64, whence: s32) -> s64 #c_call {
+    AVSEEK_SIZE :: 0x10000;
+    callbacks := cast(*Stream_Callbacks) opaque;
+    result: s64;
+    push_context callbacks.caller_context {
+        if whence & AVSEEK_SIZE {
+            // FFmpeg asks for the size, which a seek to the end gives. The position goes back as it was.
+            position := callbacks.seek(callbacks.user_data, 0, .CURRENT);
+            result = callbacks.seek(callbacks.user_data, 0, .END);
+            if position >= 0 callbacks.seek(callbacks.user_data, position, .START);
+        } else {
+            result = callbacks.seek(callbacks.user_data, offset, cast(Media_Seek_From) (whence & 3));
+        }
+    }
+    if result < 0 return AVERROR_EINVAL;
+    return result;
 }
 
 // ---- Logging internals ---------------------------------------------------------------------------------------------
@@ -1683,6 +2279,11 @@ add_encoded_stream :: (writer: *Media_Writer, encoder_in: *C.AVCodecContext, cod
         C.avcodec_free_context(*encoder);
         return null, to_ffmpeg_error(r, doing);
     }
+    unused := refuse_unused_options(dictionary, doing);
+    if unused.kind {
+        C.avcodec_free_context(*encoder);
+        return null, unused;
+    }
 
     raw := C.avformat_new_stream(writer.format, null);
     if !raw {
@@ -1725,6 +2326,40 @@ encode_and_write :: (writer: *Media_Writer, stream: *Media_Output_Stream, frame:
     return .{};
 }
 
+encode_subtitle :: (writer: *Media_Writer, stream: *Media_Output_Stream, start: float64, end: float64, text: string) -> Ffmpeg_Error {
+    // Encoders take an ASS event, so the text gets the eight fields before it, and its line breaks spelled as ASS does.
+    event: String_Builder;
+    event.allocator = temp;
+    append(*event, "0,0,Default,,0,0,0,,");
+    for 0..text.count - 1 {
+        if text[it] == #char "\n" append(*event, "\\N");
+        else if text[it] != #char "\r" append(*event, text[it]);
+    }
+    rect: C.AVSubtitleRect;
+    rect.type = .SUBTITLE_ASS;
+    rect.ass = temp_c_string(builder_to_string(*event,, temp));
+    rect_pointer := *rect;
+    subtitle: C.AVSubtitle;
+    subtitle.format = 1; // text
+    subtitle.num_rects = 1;
+    subtitle.rects = *rect_pointer;
+    subtitle.pts = seconds_to_timestamp(start);
+    subtitle.end_display_time = cast(u32) floor((end - start) * 1000 + 0.5);
+
+    buffer: [65536] u8 = ---;
+    size := C.avcodec_encode_subtitle(stream.encoder, buffer.data, buffer.count, *subtitle);
+    if size < 0 return to_ffmpeg_error(size, tprint("encoding stream %", stream.index));
+    packet := writer.packet;
+    r := C.av_new_packet(packet, size);
+    if r < 0 return to_ffmpeg_error(r, tprint("encoding stream %", stream.index));
+    memcpy(packet.data, buffer.data, size);
+    packet.pts = C.av_rescale_q(subtitle.pts, C.AV_TIME_BASE_Q, stream.raw.time_base);
+    packet.dts = packet.pts;
+    packet.duration = C.av_rescale_q(seconds_to_timestamp(end - start), C.AV_TIME_BASE_Q, stream.raw.time_base);
+    packet.stream_index = cast(s32) stream.index;
+    return to_ffmpeg_error(C.av_interleaved_write_frame(writer.format, packet), tprint("writing stream %", stream.index));
+}
+
 write_video_frame :: (writer: *Media_Writer, stream: *Media_Output_Stream, frame_in: Media_Frame) -> Ffmpeg_Error {
     frame := frame_in;
     encoder := stream.encoder;
@@ -1738,25 +2373,44 @@ write_video_frame :: (writer: *Media_Writer, stream: *Media_Output_Stream, frame
     if frame.pts != MEDIA_NO_TIMESTAMP {
         pts = frame.pts;
         if frame.time_base.num pts = C.av_rescale_q(pts, frame.time_base, encoder.time_base);
+        if writer.start_seconds != 0 {
+            pts -= C.av_rescale_q(seconds_to_timestamp(writer.start_seconds), C.AV_TIME_BASE_Q, encoder.time_base);
+            if pts < 0 return .{}; // Before the start of the clip.
+        }
+        // On the same tick as the last: input faster than the stream's rate. A muxer would refuse it, and moving it along
+        // would make everything after it late, so this drops it, as `ffmpeg -r` does.
+        if pts <= stream.last_pts return .{};
     }
-    // Rounding to the encoder's coarser time base can tie, and muxers refuse that.
-    if pts <= stream.last_pts pts = stream.last_pts + 1;
     stream.last_pts = pts;
     stream.next_pts = pts + 1;
 
     // The encoder takes its own reference when sent, so the caller's frame can be put back as it was.
-    saved_pts, saved_type := frame.pts, frame.pict_type;
+    saved_pts, saved_type, saved_quality := frame.pts, frame.pict_type, frame.quality;
     frame.pts = pts;
     frame.pict_type = .AV_PICTURE_TYPE_NONE; // a decoder's frame types would force the encoder's hand
+    // A fixed quantizer is read from each frame, and encoders don't copy it from their own setting.
+    if encoder.flags & C.AV_CODEC_FLAG_QSCALE frame.quality = encoder.global_quality;
     err := encode_and_write(writer, stream, frame.raw);
     frame.pts = saved_pts;
     frame.pict_type = saved_type;
+    frame.quality = saved_quality;
     return err;
 }
 
 write_audio_frame :: (writer: *Media_Writer, stream: *Media_Output_Stream, frame_in: Media_Frame) -> Ffmpeg_Error {
     frame := frame_in;
     encoder := stream.encoder;
+    if !stream.placed {
+        // Where a decoded stream starts, so that it stays in step with video. A negative time is an encoder's priming.
+        if frame.pts != MEDIA_NO_TIMESTAMP && frame.time_base.num {
+            first := C.av_rescale_q(frame.pts, frame.time_base, encoder.time_base);
+            first -= C.av_rescale_q(seconds_to_timestamp(writer.start_seconds), C.AV_TIME_BASE_Q, encoder.time_base);
+            // Wholly before the start of the clip: it can't place anything, and isn't wanted.
+            if first + C.av_rescale_q(frame.nb_samples, .{ 1, frame.sample_rate }, encoder.time_base) <= 0 && writer.start_seconds != 0 return .{};
+            stream.next_pts = max(first, 0);
+        }
+        stream.placed = true;
+    }
     needs_conversion := stream.resampler.context_ != null
         || frame.sample_format != encoder.sample_fmt
         || frame.sample_rate != encoder.sample_rate
@@ -1818,26 +2472,152 @@ flush_audio :: (writer: *Media_Writer, stream: *Media_Output_Stream) -> Ffmpeg_E
     return .{};
 }
 
+// ---- Filter graph internals -----------------------------------------------------------------------------------------
+
+filter_source :: (graph: *Ffmpeg_Filter_Graph, input: int) -> *C.AVFilterContext {
+    if input == 0 return graph.source;
+    if input < 0 || input > graph.extra_source_count return null;
+    return graph.extra_sources[input - 1];
+}
+
+// One source filter, set up like a frame, with every property the source knows of, so that real frames don't count as a
+// mid-stream format change.
+make_filter_source :: (graph: *C.AVFilterGraph_1, like: Media_Frame, name: string, frame_rate: Ffmpeg_Rational) -> *C.AVFilterContext, s32 {
+    is_video := like.width > 0;
+    source := C.avfilter_graph_alloc_filter(graph, C.avfilter_get_by_name(ifx is_video then "buffer".data else "abuffer".data), temp_c_string(name));
+    if !source return null, AVERROR_ENOMEM;
+    parameters := C.av_buffersrc_parameters_alloc();
+    if !parameters return null, AVERROR_ENOMEM;
+    defer C.av_free(parameters);
+    // An unset time base is 0/1 in a frame, and not usable as one.
+    time_base := ifx like.time_base.num then like.time_base else C.AV_TIME_BASE_Q;
+    parameters.format = like.format;
+    parameters.time_base = time_base;
+    if is_video {
+        parameters.width = like.width;
+        parameters.height = like.height;
+        parameters.sample_aspect_ratio = ifx like.sample_aspect_ratio.den then like.sample_aspect_ratio else Ffmpeg_Rational.{ num = 1, den = 1 };
+        parameters.color_space = like.colorspace;
+        parameters.color_range = like.color_range;
+        parameters.chroma_location = like.chroma_location;
+        parameters.alpha_mode = like.alpha_mode;
+        parameters.frame_rate = frame_rate;
+        if !frame_rate.num && like.duration > 0 && like.time_base.num {
+            parameters.frame_rate = C.av_inv_q(.{ num = cast,trunc(s32) (like.duration * like.time_base.num), den = like.time_base.den });
+        }
+    } else {
+        parameters.sample_rate = like.sample_rate;
+        parameters.ch_layout = like.ch_layout; // set() below copies it
+    }
+    r := C.av_buffersrc_parameters_set(source, parameters);
+    if r >= 0 r = C.avfilter_init_str(source, null);
+    return source, r;
+}
+
+make_filter_graph_of :: (description: string, like: [] Media_Frame, frame_rate: Ffmpeg_Rational) -> Ffmpeg_Filter_Graph, Ffmpeg_Error {
+    if like.count < 1 || like.count > MAX_FILTER_INPUTS return .{}, invalid(tprint("ffmpeg.make_filter_graph: % inputs; it takes 1 to %", like.count, MAX_FILTER_INPUTS));
+    for like if !it.raw return .{}, invalid("ffmpeg.make_filter_graph: `like` is a zero Media_Frame");
+    g: Ffmpeg_Filter_Graph;
+    g.graph = C.avfilter_graph_alloc();
+    g.output = C.av_frame_alloc();
+    if !g.graph || !g.output {
+        close(*g);
+        return g, to_ffmpeg_error(AVERROR_ENOMEM, "making filter graph");
+    }
+
+    is_single := like.count == 1;
+    outputs: *C.AVFilterInOut;
+    defer C.avfilter_inout_free(*outputs);
+    r: s32;
+    for < frame, index: like {
+        // Built last to first, as each goes on the front of the list. A single input is `in`, FFmpeg's default for the
+        // graph's open input, so that a description needs no labels.
+        name := ifx is_single then "in" else tprint("in%", index);
+        source: *C.AVFilterContext;
+        source, r = make_filter_source(g.graph, frame, name, frame_rate);
+        if r < 0 break;
+        if index == 0 g.source = source;
+        else g.extra_sources[index - 1] = source;
+        link := C.avfilter_inout_alloc();
+        if !link {
+            r = AVERROR_ENOMEM;
+            break;
+        }
+        link.name = C.av_strdup(temp_c_string(name));
+        link.filter_ctx = source;
+        link.next = outputs;
+        outputs = link;
+    }
+    g.extra_source_count = like.count - 1;
+    if r >= 0 {
+        sink_filter := C.avfilter_get_by_name(ifx like[0].width > 0 then "buffersink".data else "abuffersink".data);
+        r = C.avfilter_graph_create_filter(*g.sink, sink_filter, "out", null, null, g.graph);
+    }
+    if r < 0 {
+        err := to_ffmpeg_error(r, "making filter graph");
+        close(*g);
+        return g, err;
+    }
+
+    // The graph's open inputs join our sources and its open output joins our sink: these are named from our side.
+    inputs := C.avfilter_inout_alloc();
+    defer C.avfilter_inout_free(*inputs);
+    if inputs {
+        inputs.name = C.av_strdup("out");
+        inputs.filter_ctx = g.sink;
+        r = C.avfilter_graph_parse_ptr(g.graph, temp_c_string(description), *inputs, *outputs, null);
+        if r >= 0 r = C.avfilter_graph_config(g.graph, null);
+    } else {
+        r = AVERROR_ENOMEM;
+    }
+    if r < 0 {
+        err := to_ffmpeg_error(r, tprint("filter graph \"%\"", description));
+        close(*g);
+        return g, err;
+    }
+    return g, .{};
+}
+
 // ---- Resampling internals -------------------------------------------------------------------------------------------
 
-// The work of resample_frame and flush_resampler. A null source flushes.
+// The work of resample_frame and flush_resampler. A null source flushes. A source in a new format first flushes what the
+// old one left behind, into the same output.
 convert_samples :: (resampler: *Ffmpeg_Resampler, source: *C.AVFrame) -> Media_Frame, Ffmpeg_Error {
     if !is_size(resampler.sample_rate) || !is_size(resampler.channels) {
         return .{}, invalid(tprint("ffmpeg.resample_frame: this Ffmpeg_Resampler has no usable format (% Hz, % channels); get one from make_resampler", resampler.sample_rate, resampler.channels));
     }
-    if !resampler.context_ {
-        layout: C.AVChannelLayout;
-        C.av_channel_layout_default(*layout, cast(s32) resampler.channels);
-        defer C.av_channel_layout_uninit(*layout);
-        r := C.swr_alloc_set_opts2(*resampler.context_, *layout, resampler.format, cast(s32) resampler.sample_rate,
-            *source.ch_layout, cast(Ffmpeg_Sample_Format) source.format, source.sample_rate, 0, null);
-        if r < 0 return .{}, to_ffmpeg_error(r, "setting up resampler");
-        r = C.swr_init(resampler.context_);
-        if r < 0 return .{}, to_ffmpeg_error(r, "setting up resampler");
+    leaving: *C.SwrContext;
+    defer C.swr_free(*leaving);
+    if source {
+        format := cast(Ffmpeg_Sample_Format) source.format;
+        if !resampler.context_ || format != resampler.source_format || source.sample_rate != resampler.source_rate || C.av_channel_layout_compare(*source.ch_layout, *resampler.source_layout) != 0 {
+            leaving = resampler.context_;
+            resampler.context_ = null;
+            layout: C.AVChannelLayout;
+            C.av_channel_layout_default(*layout, cast(s32) resampler.channels);
+            defer C.av_channel_layout_uninit(*layout);
+            r := C.swr_alloc_set_opts2(*resampler.context_, *layout, resampler.format, cast(s32) resampler.sample_rate,
+                *source.ch_layout, format, source.sample_rate, 0, null);
+            if r >= 0 r = C.swr_init(resampler.context_);
+            if r >= 0 r = C.av_channel_layout_copy(*resampler.source_layout, *source.ch_layout);
+            if r < 0 {
+                C.swr_free(*resampler.context_);
+                resampler.context_ = leaving;
+                leaving = null;
+                return .{}, to_ffmpeg_error(r, "setting up resampler");
+            }
+            resampler.source_format = format;
+            resampler.source_rate = source.sample_rate;
+        }
     }
     input_samples := ifx source then source.nb_samples else 0;
     wanted := C.swr_get_out_samples(resampler.context_, input_samples);
     if wanted < 0 return .{}, to_ffmpeg_error(wanted, "resampling");
+    if leaving {
+        tail := C.swr_get_out_samples(leaving, 0);
+        if tail < 0 return .{}, to_ffmpeg_error(tail, "resampling");
+        wanted += tail;
+    }
     if wanted == 0 wanted = 1;
     if !resampler.output || resampler.capacity < wanted {
         C.av_frame_free(*resampler.output);
@@ -1852,10 +2632,22 @@ convert_samples :: (resampler: *Ffmpeg_Resampler, source: *C.AVFrame) -> Media_F
     output.nb_samples = resampler.capacity;
     r := C.av_frame_make_writable(output);
     if r < 0 return .{}, to_ffmpeg_error(r, "resampling");
+    written: s32;
+    if leaving {
+        written = C.swr_convert(leaving, output.extended_data, resampler.capacity, null, 0);
+        if written < 0 return .{}, to_ffmpeg_error(written, "resampling");
+    }
     input_data: **u8;
     if source input_data = source.extended_data;
-    written := C.swr_convert(resampler.context_, output.extended_data, resampler.capacity, input_data, input_samples);
-    if written < 0 return .{}, to_ffmpeg_error(written, "resampling");
+    planes: [64] *u8;
+    is_planar := C.av_sample_fmt_is_planar(resampler.format) != 0;
+    plane_count := ifx is_planar then resampler.channels else 1;
+    step := cast(int) C.av_get_bytes_per_sample(resampler.format) * written * (ifx is_planar then 1 else resampler.channels);
+    if plane_count > planes.count return .{}, invalid("ffmpeg.resample_frame: too many channels");
+    for 0..plane_count - 1 planes[it] = output.extended_data[it] + step;
+    more := C.swr_convert(resampler.context_, planes.data, resampler.capacity - written, input_data, input_samples);
+    if more < 0 return .{}, to_ffmpeg_error(more, "resampling");
+    written += more;
     output.nb_samples = written;
     output.pts = resampler.next_pts;
     output.time_base = .{ num = 1, den = cast(s32) resampler.sample_rate };
