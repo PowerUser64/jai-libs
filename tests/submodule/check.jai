@@ -13,6 +13,7 @@
 #if OS == .WINDOWS {
     kernel32 :: #system_library "kernel32";
     SetEnvironmentVariableA :: (name: *u8, value: *u8) -> s32 #foreign kernel32;
+    GetCurrentProcessId :: () -> u32 #foreign kernel32;
     set_offline_variable :: (value: string) { SetEnvironmentVariableA("JAI_LIBS_OFFLINE", temp_c_string(value)); }
     unset_offline_variable :: () { SetEnvironmentVariableA("JAI_LIBS_OFFLINE", null); }
     PROGRAM :: "main.exe";
@@ -138,7 +139,7 @@ every_missing_archive_has_a_message :: (project: string) {
 NETWORK_WORDS :: "#import \"Extensions/(Http|Tls|Grpc|Postgres|Web|Service)|#import \"Socket\"|\"git\"[^)]*\"(clone|fetch|pull|push|ls-remote|submodule)\"|(^|[^a-zA-Z_])(curl|wget|aria2c)[^a-zA-Z_/]|\"(gh|ssh|scp|rsync|pip|pip3|uv|uvx|npm|npx|cargo|conan|vcpkg|brew|apt|apt-get|winget|choco)\"|FetchContent|ExternalProject|file\\(DOWNLOAD|urllib|http\\.client|^ *(import|from) +(requests|socket|ftplib|http)([ .]|$)";
 
 network_scripts :: (folder: string) -> string {
-    ran := run(folder, "git", "grep", "--untracked", "-lIE", NETWORK_WORDS, "--", "*.jai", "*.py", "*.sh", "*.cmake", "CMakeLists.txt", ":!.github/*", ":!*/vendor/*", ":!*/c/module.jai", ":!tests/submodule/check.jai");
+    ran := run(folder, "git", "grep", "--untracked", "-lIE", NETWORK_WORDS, "--", "*.jai", "*.py", "*.sh", "*.cmake", "CMakeLists.txt", ":!.github/*", ":!*/vendor/*", ":!*/c/module.jai", ":!tests/submodule/check.jai", ":!tests/example_deps/check.jai");
     return trim(ran.output);
 }
 
@@ -317,21 +318,73 @@ failed_builds_cost_nothing :: (project: string) {
     fetch := passes("the fetch script after that", project, "jaic", "jai-libs/bindings/zstd/tools/fetch.jai", "-interp");
     check(contains(fetch.output, "already installed"), "it finds the archive installed", fetch.output);
 
-    // Killed part way: nothing is guessed at, and a good archive beside what was moved aside isn't replaced.
+    // Killed part way: what it left is never trusted, and what was there before comes back.
     kept := tprint("%.before-build", folder);
     check(copy_directory(folder, kept), "a copy aside");
-    refuses("the run after a killed build", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["didn't finish", ".before-build"]);
-    is_unchanged := read_entire_file(archive, log_errors = false) == good && file_exists(kept);
-    check(is_unchanged, "that changed nothing");
-    delete_directory_tree(kept);
+    write_entire_file(archive, "part");
+    ran_after := passes("the run after a killed build", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    check(contains(ran_after.output, "didn't finish"), "it says so", ran_after.output);
+    check(!file_exists(kept), "it leaves nothing aside");
     is_as_fetched("a good archive", project, build, archive, good, stamp);
 
-    // Two at once: the second says so, and touches nothing.
+    // Killed part way with nothing there before: what it left mustn't pass as built here. This script's build fails, so offline nothing can replace it.
+    backup := tprint("%.backup", folder);
+    check(file_move(folder, backup), "keeping the good archive");
+    make_directory_if_it_does_not_exist(kept);
+    make_directory_if_it_does_not_exist(folder);
+    write_entire_file(archive, "part");
+    write_entire_file(script, tprint("%exit(1); }\n", prelude));
+    never_built := refuses("the run after a first build was killed", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["didn't finish"], .["built here"]);
+    check(!file_exists(archive), "what it left isn't kept", never_built.output);
+    check(delete_directory_tree(folder) && file_move(backup, folder), "putting the good archive back");
+
+    // Two at once: the second says so, and touches nothing. Paths in the message work from anywhere.
     lock := tprint("%.lock", folder);
     make_directory_if_it_does_not_exist(lock);
-    refuses("a run while another holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .[".lock", "another"]);
+    refuses("a run while another holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["my project", "jai-libs/bindings/zstd/lib/", ".lock", "another"]);
     check(read_entire_file(archive, log_errors = false) == good && file_exists(stamp), "that changed nothing");
-    delete_directory(lock);
+
+    // The holder is alive, by its ID: this program.
+    #if OS == .WINDOWS here := GetCurrentProcessId();
+    else here := Posix.getpid();
+    write_entire_file(tprint("%/pid", lock), tprint("%\n", here));
+    refuses("a run while a live process holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["another", tprint("process %", here), "my project", "jai-libs/bindings/zstd/lib/"]);
+    check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
+
+    // The holder is gone: no system uses an ID this high.
+    write_entire_file(tprint("%/pid", lock), "2147483644\n");
+    gone := passes("a run after the holder of the lock has gone", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    check(contains(gone.output, "taking it over"), "it says so", gone.output);
+    check(!file_exists(lock), "it leaves no lock");
+    is_as_fetched("a good archive", project, build, archive, good, stamp);
+
+    // Really killed, part way through a build, as Ctrl-C does: the next run needs nothing done first. The script waits, so it's still building then.
+    write_entire_file(script, tprint("%write_entire_file(OUT, \"part\"); sleep_milliseconds(15000); exit(1); }\n", prelude));
+    process: Process;
+    started := create_process(*process, "jaic", build, "-interp", "--", "libs", "zstd", "force", "offline", working_directory = project, capture_and_return_output = true);
+    check(started, "starting a build to kill");
+    if started {
+        waited := 0;
+        while waited < 60000 && !file_exists(kept) { sleep_milliseconds(100); waited += 100; }
+        check(file_exists(lock) && file_exists(kept), "it's under way, holding the lock");
+        sleep_milliseconds(1000);
+        kill_process(*process);
+        get_process_result(*process);
+        deinit(*process);
+        after := passes("the run after that", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+        check(contains(after.output, "taking it over") && contains(after.output, "didn't finish"), "it needs nothing deleted by hand", after.output);
+        check(!file_exists(lock) && !file_exists(kept), "it leaves no lock, and nothing aside");
+        is_as_fetched("a good archive", project, build, archive, good, stamp);
+    }
+
+    // Nothing here needs writing, so a lib/ that can't be written is no reason to stop, or to blame another `libs`.
+    #if OS != .WINDOWS if Posix.geteuid() != 0 {
+        library_lib := path_strip_filename(folder);
+        passes("making lib/ read-only", project, "chmod", "555", library_lib);
+        read_only := run(project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+        passes("making it writable", project, "chmod", "755", library_lib);
+        check(read_only.ok && !contains(read_only.output, "another"), "a read-only lib/ with its archive here is fine", read_only.output);
+    }
 
     // A real one: the archive it writes counts, unstamped, as built here.
     write_entire_file(script, tprint("%write_entire_file(OUT, \"built here\"); }\n", prelude));

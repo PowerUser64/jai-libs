@@ -86,7 +86,6 @@ def main():
             "license": meta["license"],
             "needs": meta["needs"],
             "windows_needs": meta["windows_needs"],
-            "example_needs": meta.get("example_needs", []),
             "kept_apart": meta["kept_apart"],
             "platforms": platforms,
         }
@@ -105,9 +104,11 @@ def main():
                 print(f"leaving out {tag}: it needs {', '.join(gone)}, no longer here")
                 continue
         if fields.get("version") == version:
-            for key in ("license", "needs", "windows_needs", "example_needs"):
-                if key in fields:
-                    entry[key] = fields[key]
+            # A list it no longer has means none: otherwise what was removed from it stays here.
+            if "license" in fields:
+                entry["license"] = fields["license"]
+            for key in ("needs", "windows_needs"):
+                entry[key] = fields.get(key, [])
         library = libraries.setdefault(name, {"latest": version, "versions": {}})
         library["latest"] = version  # releases are in publishing order
         library["versions"][version] = entry

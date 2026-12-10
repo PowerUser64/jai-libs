@@ -1,0 +1,4 @@
+# Its own project, for `jacket run` here: bindings/rnnoise and bindings/soxr by their paths in this repository.
+[project]
+entry = "resample.jai"
+import-path = ["../../.."]
