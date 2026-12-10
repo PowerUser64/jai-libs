@@ -218,7 +218,7 @@ Quick start first, with a program someone can paste. Then what you need, the API
    shared = []                # optional: platforms whose release also holds a .so for `#run`, such as ["linux-x64"]
    ```
 
-   `needs` means only what the library itself imports: `examples` checks every `#import` in its module's files against it. A single file in `examples/` uses only its library and what that `needs`, and declares nothing; not its `windows_needs`, which `libs` fetches only on Windows. An example that needs anything else is a project of its own, a folder with a `jacket.toml` for its import paths and its own `jai-libs.toml`, and the library's lists don't mention it:
+   `needs` means only what the library itself imports: `examples` checks every `#import` in its module's files against it: every `.jai` file outside folders named `examples`, `tests`, `tools`, `benches`, `vendor` or `lib`, at any depth, and any file those `#load`. A single file in `examples/` uses only its library and what that `needs`, and declares nothing; not its `windows_needs`, which `libs` fetches only on Windows. An example that needs anything else is a project of its own, a folder with a `jacket.toml` for its import paths and its own `jai-libs.toml`, and the library's lists don't mention it:
 
    ```
    bindings/rnnoise/examples/resample/

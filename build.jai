@@ -33,8 +33,8 @@
 //
 // While `libs` works on a library it holds <folder>/lib/<platform>.lock, a folder saying which process on which machine owns it. A second `libs` fails,
 // naming it, while that process is alive, and takes the lock over once it isn't, so Ctrl-C needs no cleaning up: what `libs` starts dies with it. If
-// the ID has since gone to another process, or the owner is on another machine, in another container, or here before a restart, where its ID means
-// nothing now, it fails too, saying what to delete. A lib/ that can't be written can't be locked either: `libs` goes on, and can use what's there.
+// the ID has since gone to another process, or the owner is on another machine or in another container, where its ID means nothing here, it
+// fails too, saying what to delete. A lock from this computer before it restarted is taken over, where it has a machine ID to tell it's the same. A lib/ that can't be written can't be locked either: `libs` goes on, and can use what's there.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -54,6 +54,8 @@ Lexing :: #import "Jai_Lexer";
     CloseHandle :: (handle: *void) -> s32 #foreign kernel32;
     GetLastError :: () -> u32 #foreign kernel32;
     GetComputerNameA :: (name: *u8, size: *u32) -> s32 #foreign kernel32;
+    advapi32 :: #system_library "advapi32";
+    RegGetValueA :: (key: *void, subkey: *u8, value: *u8, flags: u32, type: *u32, data: *void, size: *u32) -> s32 #foreign advapi32;
 } else {
     Posix :: #import "POSIX";
 }
@@ -341,8 +343,9 @@ LOCK_OWNER :: "pid";
 
 // Where a process ID means something: this computer since it last started, and on Linux its PID namespace, as a container has
 // its own. An owner elsewhere looks dead from here. A host name alone isn't enough, as two computers can share one, and so can
-// a Linux PID namespace's number, the same for every computer's first; a boot ID is random each time a computer starts, so it
-// tells those apart, and an ID from before a restart, which may since have gone to another program. Windows has the computer's name only.
+// a Linux PID namespace's number, the same for every computer's first. So it also has the computer's machine ID where one can be
+// read, fixed for its life, and last, after " boot ", an ID made afresh each time it starts (Linux and macOS). A lock that differs
+// from this only in that boot ID was left by this computer before a restart, so nothing it started can still be running.
 this_machine :: () -> string {
     parts: [..] string;
     add :: (parts: *[..] string, part: string) { if trim(part) array_add(parts, copy_string(trim(part))); }
@@ -351,6 +354,12 @@ this_machine :: () -> string {
         size: u32 = name.count;
         if !GetComputerNameA(name.data, *size) size = 0;
         add(*parts, to_string(name.data, size));
+        guid: [128] u8;
+        guid_size: u32 = guid.count;
+        HKEY_LOCAL_MACHINE :: cast(*void) 0x8000_0002;
+        RRF_RT_REG_SZ :: 0x2;
+        if RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid", RRF_RT_REG_SZ, null, guid.data, *guid_size) == 0
+            add(*parts, tprint("machine %", to_string(guid.data)));
     } else {
         if Posix.gethostname(name.data, name.count - 1) != 0 name[0] = 0;
         add(*parts, to_string(name.data));
@@ -358,22 +367,49 @@ this_machine :: () -> string {
             link: [256] u8;
             length := Posix.readlink("/proc/self/ns/pid", link.data, link.count);
             if length > 0 add(*parts, to_string(link.data, length));
-            // A file in /proc says its size is 0, so it's read up to what read() gives.
-            boot: [64] u8;
-            file := Posix.open("/proc/sys/kernel/random/boot_id", Posix.O_RDONLY);
-            if file >= 0 {
-                count := Posix.read(file, boot.data, boot.count);
-                Posix.close(file);
-                if count > 0 add(*parts, tprint("boot %", to_string(boot.data, count)));
-            }
+            id := read_small_file("/etc/machine-id");
+            if !id id = read_small_file("/var/lib/dbus/machine-id");
+            if id add(*parts, tprint("machine %", id));
+            boot := read_small_file("/proc/sys/kernel/random/boot_id");
+            if boot add(*parts, tprint("boot %", boot));
         }
         #if OS == .MACOS {
-            uuid: [64] u8;
-            size: u64 = uuid.count - 1;
-            if Posix.sysctlbyname("kern.bootsessionuuid", uuid.data, *size, null, 0) == 0 && size > 0 add(*parts, tprint("boot %", to_string(uuid.data)));
+            sysctl_text :: (key: *u8) -> string {
+                text: [128] u8;
+                size: u64 = text.count - 1;
+                if Posix.sysctlbyname(key, text.data, *size, null, 0) != 0 || size == 0 return "";
+                return copy_string(trim(to_string(text.data)));
+            }
+            id := sysctl_text("kern.uuid");  // the hardware's platform UUID
+            if id add(*parts, tprint("machine %", id));
+            boot := sysctl_text("kern.bootsessionuuid");
+            if boot add(*parts, tprint("boot %", boot));
         }
     }
     return join(..parts, " ");
+}
+
+#if OS == .LINUX {
+    // Up to 255 bytes of a file, trimmed: a file in /proc says its size is 0, so it's read up to what read() gives.
+    read_small_file :: (path: *u8) -> string {
+        text: [256] u8;
+        file := Posix.open(path, Posix.O_RDONLY);
+        if file < 0 return "";
+        count := Posix.read(file, text.data, text.count - 1);
+        Posix.close(file);
+        if count <= 0 return "";
+        return copy_string(trim(to_string(text.data, count)));
+    }
+}
+
+// True when `machine`, from a lock, is this computer before a restart: the same in all but its boot ID, with a machine ID to
+// say it's the same computer. Without one, a host name and namespace could be another computer's, so that's never assumed.
+restarted_since :: (machine: string) -> bool {
+    here := this_machine();
+    found_there, there_before, there_boot := split_from_left(machine, " boot ");
+    found_here, here_before, here_boot := split_from_left(here, " boot ");
+    if !found_there || !found_here || there_boot == here_boot return false;
+    return there_before == here_before && contains(here_before, " machine ");
 }
 
 // Who a lock says owns it: on one line the process ID, on the next the machine. There's no ID a moment after a lock is made, and a lock that names
@@ -400,8 +436,9 @@ take_lock :: (b: Binding, lock: string) -> go_on: bool, held: bool {
         owner, machine, known := lock_owner(lock);
         if !known return fail_build(b, tprint("another `libs` is working on it, or was stopped just as it started, as its lock names no process. If none is running, delete the folder %", from_anywhere(lock))), false;
         // A lock from before machines were recorded names none.
-        if machine && machine != this_machine() return fail_build(b, tprint("another `libs` (process %, on %) is working on it, or was: on another machine, in another container, or here before a restart. From here, %, there's no telling if that's still running. If it isn't, delete the folder %", owner, machine, this_machine(), from_anywhere(lock))), false;
-        if process_is_alive(owner) return fail_build(b, tprint("another `libs` (process %) is working on it. If none is running, that ID has gone to another program: delete the folder %", owner, from_anywhere(lock))), false;
+        restarted := machine && restarted_since(machine);
+        if machine && machine != this_machine() && !restarted return fail_build(b, tprint("another `libs` (process %, on %) is working on it, or was: on another machine, in another container, or here before a restart. From here, %, there's no telling if that's still running. If it isn't, delete the folder %", owner, machine, this_machine(), from_anywhere(lock))), false;
+        if !restarted && process_is_alive(owner) return fail_build(b, tprint("another `libs` (process %) is working on it. If none is running, that ID has gone to another program: delete the folder %", owner, from_anywhere(lock))), false;
         // Renamed first, as only one can do that, and checked after, in case another took the lock over since it was read.
         stale := tprint("%.stale-%", lock, this_process());
         if !file_move(lock, stale) return fail_build(b, tprint("a `libs` that's gone (process %) left a lock that can't be removed: delete the folder %", owner, from_anywhere(lock))), false;
@@ -411,7 +448,8 @@ take_lock :: (b: Binding, lock: string) -> go_on: bool, held: bool {
             return fail_build(b, tprint("another `libs` is working on it. If none is running, delete the folder %", from_anywhere(lock))), false;
         }
         delete_directory_tree(stale);
-        print("note  % was left locked by a `libs` that's gone (process %), so taking it over\n", b.name, owner);
+        if restarted print("note  % was left locked by a `libs` (process %) on this computer before it restarted, so taking it over\n", b.name, owner);
+        else print("note  % was left locked by a `libs` that's gone (process %), so taking it over\n", b.name, owner);
     }
     return fail_build(b, tprint("another `libs` is working on it. If none is running, delete the folder %", from_anywhere(lock))), false;
 }
@@ -651,7 +689,8 @@ provide_what_example_lists :: (b: Binding, example: Binding, prebuilt_only: bool
 // library, or, for one with nothing to link, it works here and fails for someone copying it out. Files directly in examples/,
 // and folders without a jai-libs.toml, may use the library and what it `needs`, as `libs` fetches that on every platform; not
 // its `windows_needs`, which `libs` fetches only on Windows. An example's own folder, what it lists. And the library's own
-// module, which is every .jai file outside its examples/, tests/, tools/, benches/, vendor/ and lib/, only itself and its `needs`.
+// module, only itself and its `needs`: every .jai file not in a folder named as in NOT_MODULE_FOLDERS, or a dot folder, at
+// any depth, and every file of the library those `#load`, wherever it is.
 check_example_imports :: (b: Binding) {
     Scan :: struct { b: *Binding; own: [..] string; examples: string; }
     scan: Scan;
@@ -675,27 +714,53 @@ check_example_imports :: (b: Binding) {
         }
     });
     // A module is imported by programs elsewhere, so no main program's folder is known: only modules/ beside each file counts.
-    visit_files(b.folder, true, *scan, (info: *File_Visit_Info, scan: *Scan) {
+    // Folders of these names hold what isn't the module, at any depth, as in bindings/sqlite/orm/tests; a file in one that
+    // the module `#load`s is part of it all the same, so those are followed.
+    Module_Scan :: struct { b: *Binding; own: [] string; to_read: [..] string; read: [..] string; }
+    module: Module_Scan;
+    module.b = *b;
+    module.own = scan.own;
+    visit_files(b.folder, true, *module, (info: *File_Visit_Info, module: *Module_Scan) {
         if info.is_directory {
-            // Only the library's own top-level folders are passed over: modules/ deeper in, for one, is part of it.
-            top := path_strip_filename(info.full_name) == tprint("%/", scan.b.folder);
-            if top && (begins_with(info.short_name, ".") || array_find(string.["examples", "tests", "tools", "benches", "vendor", "lib"], info.short_name)) info.descend_into_directory = false;
+            if begins_with(info.short_name, ".") || array_find(NOT_MODULE_FOLDERS, info.short_name) info.descend_into_directory = false;
             return;
         }
-        if !ends_with(info.full_name, ".jai") return;
-        text, ok := read_entire_file(info.full_name, log_errors = false);
-        if !ok return;
-        for imported_libraries(info.full_name, text, "") if !array_find(scan.own, it) {
-            print("FAIL  % imports %, which %/% doesn't list in `needs`. That lists what the library itself imports, so that `libs` fetches it\n", from_anywhere(info.full_name), it, from_anywhere(scan.b.folder), MANIFEST);
-            array_add(*failed, tprint("% imports %", scan.b.name, it));
-        }
+        if ends_with(info.full_name, ".jai") array_add(*module.to_read, copy_string(info.full_name));
     }, visit_directories = true);
+    while module.to_read.count {
+        file := pop(*module.to_read);
+        file = normalized_path(file);
+        if array_find(module.read, file) continue;
+        array_add(*module.read, file);
+        // A `#load` from outside the library is another library's file, which this can't see: see imported_libraries.
+        if !begins_with(file, tprint("%/", b.folder)) continue;
+        text, ok := read_entire_file(file, log_errors = false);
+        if !ok continue;
+        loads: [..] string;
+        for imported_libraries(file, text, "", *loads) if !array_find(module.own, it) {
+            print("FAIL  % imports %, which %/% doesn't list in `needs`. That lists what the library itself imports, so that `libs` fetches it\n", from_anywhere(file), it, from_anywhere(b.folder), MANIFEST);
+            array_add(*failed, tprint("% imports %", b.name, it));
+        }
+        array_add(*module.to_read, ..loads);
+    }
+}
+
+NOT_MODULE_FOLDERS :: string.["examples", "tests", "tools", "benches", "vendor", "lib"];
+
+// `path`, relative to the repository's root, with `.` and `..` worked out, so that one file has one name.
+normalized_path :: (path: string) -> string {
+    parts: [..] string;
+    for split(path, "/") {
+        if it == ".." { if parts.count parts.count -= 1; }
+        else if it && it != "." array_add(*parts, it);
+    }
+    return join(..parts, "/");
 }
 
 // The libraries of this repository that a file's `#import`s name, with this file's own lexer: not in a comment or a string, and however
 // they're spaced. `#import,file` and `,dir` count by where the path leads. A name the compiler finds before it reaches the import paths
 // isn't the library: see found_before_libraries. It can't see a program's other import paths, or a `#load` of a file in another library.
-imported_libraries :: (file: string, text: string, main_dir: string) -> [] string {
+imported_libraries :: (file: string, text: string, main_dir: string, loads: *[..] string = null) -> [] string {
     names: [..] string;
     lexer: Lexing.Lexer;
     Lexing.set_input_from_string(*lexer, text);
@@ -705,7 +770,14 @@ imported_libraries :: (file: string, text: string, main_dir: string) -> [] strin
     while !next_is(*lexer, .END_OF_INPUT) {
         is_hash := next_is(*lexer, HASH);
         Lexing.eat_token(*lexer);
-        if !is_hash || !next_is(*lexer, .IDENT) || Lexing.peek_next_token(*lexer).ident_value.name != "import" continue;
+        if !is_hash || !next_is(*lexer, .IDENT) continue;
+        directive := Lexing.peek_next_token(*lexer).ident_value.name;
+        if directive == "load" && loads {
+            Lexing.eat_token(*lexer);
+            if next_is(*lexer, .STRING) array_add(loads, tprint("%1%2", path_strip_filename(file), Lexing.peek_next_token(*lexer).string_value));
+            continue;
+        }
+        if directive != "import" continue;
         Lexing.eat_token(*lexer);
         by_path := false;
         while next_is(*lexer, COMMA) {

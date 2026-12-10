@@ -501,28 +501,62 @@ failed_builds_cost_nothing :: (project: string) {
         is_as_fetched("going back", project, build, archive, good, stamp);
     }
 
-    // A lock naming this machine and a process that's gone is taken over. The same from another boot isn't: that's another
-    // computer with this one's name, or this one before a restart, when the ID may since have gone to another program.
+    // A lock naming this machine and a process that's gone is taken over. One from this machine before a restart is too, though its
+    // ID means nothing now: the same machine ID, with another boot ID. One with another machine ID isn't, whatever else it shares.
     check(machine != "", "a lock names its machine", machine);
     if machine {
         make_directory_if_it_does_not_exist(lock);
         write_entire_file(tprint("%/pid", lock), tprint("2147483644\n%\n", machine));
         same := passes("a run after a process on this machine left a lock", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
         check(contains(same.output, "taking it over"), "it takes that over", same.output);
+        check(contains(machine, " machine "), "a lock names the machine ID", machine);
         #if OS == .LINUX {
-            // By `cat`: read_entire_file trusts the size, which /proc gives as 0.
-            boot := trim(run(project, "cat", "/proc/sys/kernel/random/boot_id").output);
+            boot := trim(run(project, "cat", "/proc/sys/kernel/random/boot_id").output);  // by `cat`: read_entire_file trusts /proc's size of 0
+            id := trim(run(project, "cat", "/etc/machine-id").output);
             check(boot != "" && contains(machine, tprint("boot %", boot)), "a lock names this boot", machine);
+            check(id != "" && contains(machine, tprint("machine %", id)), "a lock names /etc/machine-id", machine);
+        }
+        found_id, before_id, after_id := split_from_left(machine, " machine ");
+        if found_id {
+            // Another machine ID: the first character changed.
+            other := tprint("% machine %0%", before_id, ifx after_id[0] == #char "0" then "1" else "0", slice(after_id, 1, after_id.count - 1));
+            make_directory_if_it_does_not_exist(lock);
+            write_entire_file(tprint("%/pid", lock), tprint("2147483644\n%\n", other));
+            refuses("a run after a lock from another machine ID", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["delete the folder", "another machine"], .["taking it over"]);
+            check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
+            delete_directory_tree(lock);
         }
         #if OS != .WINDOWS {
-            found, before := split_from_left(machine, "boot ");
+            found, before := split_from_left(machine, " boot ");
             check(found, "a lock names the boot", machine);
             if found {
                 make_directory_if_it_does_not_exist(lock);
-                write_entire_file(tprint("%/pid", lock), tprint("2147483644\n%boot 00000000-0000-0000-0000-000000000000\n", before));
-                refuses("a run after a lock from another boot", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["before a restart", "delete the folder"], .["taking it over"]);
-                check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
-                delete_directory_tree(lock);
+                write_entire_file(tprint("%/pid", lock), tprint("2147483644\n% boot 00000000-0000-0000-0000-000000000000\n", before));
+                restarted := passes("a run after a lock from before a restart", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+                check(contains(restarted.output, "before it restarted, so taking it over"), "it takes that over, saying why", restarted.output);
+                check(!file_exists(lock), "it leaves no lock");
+                is_as_fetched("a good archive", project, build, archive, good, stamp);
+                // A live ID from before a restart is someone else's now: this program's ID, which is alive, makes no difference.
+                #if OS == .WINDOWS here_now := GetCurrentProcessId(); else here_now := Posix.getpid();
+                make_directory_if_it_does_not_exist(lock);
+                write_entire_file(tprint("%/pid", lock), tprint("%\n% boot 00000000-0000-0000-0000-000000000000\n", here_now, before));
+                live := passes("a run after a lock from before a restart naming a live ID", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+                check(contains(live.output, "before it restarted"), "it takes that over too", live.output);
+                // Without a machine ID, the same host and namespace with another boot could be another computer: never taken over.
+                // Linux only: the machine ID files hidden in a mount namespace.
+                #if OS == .LINUX { found_m, before_m := split_from_left(before, " machine "); if found_m {
+                    hidden := #string END
+for f in /etc/machine-id /var/lib/dbus/machine-id; do [ -e "$f" ] && { mount --bind /dev/null "$f" || exit 90; }; done
+echo "id=[$(cat /etc/machine-id)]"
+mkdir -p "$2"
+printf '2147483644\n%s boot 00000000-0000-0000-0000-000000000000\n' "$1" > "$2/pid"
+jaic "$3" -interp -- libs zstd force offline; echo "rc=$?"
+END;
+                    no_id := run(project, "unshare", "-rm", "bash", "-c", hidden, "script", before_m, lock, build);
+                    check(contains(no_id.output, "id=[]") && contains(no_id.output, "rc=1") && contains(no_id.output, "before a restart") && !contains(no_id.output, "taking it over"), "with no machine ID, a lock from another boot isn't taken over", no_id.output);
+                    check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
+                    delete_directory_tree(lock);
+                } }
             }
         }
     }

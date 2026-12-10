@@ -223,6 +223,23 @@ the_import_check_reads_code :: () {
     works(clone, "the import check leaves alone: a module importing from modules/ beside it", .["examples", "rnnoise"]);
     file_delete(module_file);
     delete_directory_tree(tprint("%/bindings/rnnoise/modules", clone));
+    // A file in vendor/ isn't the module by its place, but one the module `#load`s is.
+    vendored := tprint("%/bindings/rnnoise/vendor/v.jai", clone);
+    make_directory_if_it_does_not_exist(path_strip_filename(vendored));
+    write_entire_file(vendored, "#import \"soxr\";\n");
+    works(clone, "the import check leaves alone: a vendored file nothing loads", .["examples", "rnnoise"]);
+    module_path := tprint("%/bindings/rnnoise/module.jai", clone);
+    module_text := read_entire_file(module_path);
+    write_entire_file(module_path, tprint("%\n#load \"vendor/../vendor/v.jai\";\n", module_text));
+    refused(clone, "the import check finds: an import in a file the module loads from vendor/", .["examples", "rnnoise"], .["vendor/v.jai imports soxr", "doesn't list in `needs`"]);
+    write_entire_file(module_path, module_text);
+    file_delete(vendored);
+    // tests/ deeper in, as in bindings/sqlite/orm/tests, isn't the module either.
+    nested_test := tprint("%/bindings/rnnoise/part/tests/t.jai", clone);
+    make_directory_if_it_does_not_exist(path_strip_filename(nested_test), recursive = true);
+    write_entire_file(nested_test, "#import \"soxr\";\n");
+    works(clone, "the import check leaves alone: a test in a folder below the module", .["examples", "rnnoise"]);
+    delete_directory_tree(tprint("%/bindings/rnnoise/part", clone));
 
     // A single file may use what its library needs on every platform, not what it needs only on Windows: `libs` fetches that only there.
     clone = fresh_clone();
