@@ -3101,6 +3101,7 @@ merges_and_stashes_look_at_heads_folders :: (t: *Test) {
 
 // A stash whose index had a link and whose working tree a file: the file's in the stash's own tree alone.
 a_stash_of_a_file_over_a_staged_link_cant_write_through_one :: (t: *Test) {
+    pin_temp_dir(t); // Before the tprint below, which would otherwise overwrite the test's folder name.
     for ignore_case: bool.[false, true] {
         c := link_case(t, tprint("stash-own-tree-%", ignore_case));
         defer close(*c.repo);

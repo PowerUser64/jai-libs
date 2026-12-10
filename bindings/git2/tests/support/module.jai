@@ -128,7 +128,14 @@ isolate_config :: (t: *Test) {
 // A new repository at `<temp>/<name>`, with HEAD on "main".
 new_repository :: (t: *Test, name: string, bare := false) -> Git_Repository, path: string {
     isolate_config(t);
-    path := tprint("%/%", temp_dir(t), name);
+    // Only ever inside the test's own folder, which is absolute: a damaged name mustn't put a repository anywhere else.
+    top := temp_dir(t);
+    absolute := (top.count > 0 && top[0] == #char "/") || (top.count > 2 && top[1] == #char ":" && (top[2] == #char "\\" || top[2] == #char "/"));
+    if !absolute {
+        fail(t, tprint("the test's folder isn't an absolute path: '%'", top));
+        return .{}, "";
+    }
+    path := tprint("%/%", top, name);
     repo, error := init_repository(path, .{ bare = bare, initial_branch = "main" });
     if error.code != .OK fail(t, error_text(error));
     return repo, path;
