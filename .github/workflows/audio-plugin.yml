@@ -76,14 +76,14 @@ jobs:
       - name: Compare the Faust reverb with libfaust's JIT and interpreter
         run: jaic tests/faust_aot_check/run.jai -interp
       # clap-validator at commit 1ca4c22f, built with cargo by tools/fetch_validator.jai (which says why not the 0.4.1
-      # release) and cached per runner under the same key in every workflow. The program still calls itself 0.4.1, so
+      # release) and cached per platform under the same key in every workflow. The program still calls itself 0.4.1, so
       # that step prints the commit, from the cache too.
       - name: Restore clap-validator 1ca4c22f
         id: validator-cache
         uses: actions/cache@v4
         with:
           path: libs/audio-plugin/.build/clap-validator
-          key: clap-validator-1ca4c22f3214089d8c422a8df096d977adfe7ce7-${{ matrix.os }}
+          key: clap-validator/1ca4c22f3214089d8c422a8df096d977adfe7ce7/${{ matrix.plat }}
       - name: Install Rust for clap-validator, if the runner has none
         if: ${{ steps.validator-cache.outputs.cache-hit != 'true' && runner.os != 'Windows' }}
         shell: bash
