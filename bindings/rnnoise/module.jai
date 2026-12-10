@@ -32,7 +32,7 @@ C :: #import,file "c/module.jai";
 // The RNNoise release this wraps. Its model is the one that release ships, model version 0b50c45.
 RNNOISE_VERSION :: "0.2";
 
-// The only sample rate RNNoise works at. Resample other audio first: examples/resample.jai does it with bindings/soxr.
+// The only sample rate RNNoise works at. Resample other audio first: examples/resample does it with bindings/soxr.
 RNNOISE_SAMPLE_RATE :: 48000;
 
 // Samples in one frame: 10 ms at 48 kHz. [denoise_frame] takes exactly this many.

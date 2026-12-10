@@ -10,7 +10,7 @@ Get the archive for your platform into `lib/`. It's published on this repository
 jaic build.jai -interp -- libs rnnoise
 ```
 
-That also fetches bindings/soxr, which two of the examples use (the library itself doesn't), and builds from source if nothing is published for your platform.
+That builds from source if nothing is published for your platform. Two of the examples also use bindings/soxr, which `jaic build.jai -interp -- examples rnnoise` fetches.
 
 ```jai
 #import "Basic";
@@ -41,9 +41,9 @@ Run the examples and tests from here:
 
 ```sh
 jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin
-jaic examples/resample.jai -import_dir .. -exe examples/resample.bin && ./examples/resample.bin
-jaic examples/denoise_wav.jai -import_dir .. -exe examples/denoise_wav.bin && ./examples/denoise_wav.bin in.wav out.wav
 jacket test
+(cd examples/resample && jacket run)
+(cd examples/denoise_wav && jacket run -- in.wav out.wav)
 ```
 
 `hello` denoises a synthetic voice buried in noise at 0 dB SNR (it comes out at about 11.5 dB) and prints when RNNoise heard a voice. `resample` runs a 44.1 kHz stream through [bindings/soxr](../soxr/README.md) to 48 kHz, RNNoise and back, a block at a time. `denoise_wav` denoises a 16-bit WAV file at any rate, each channel on its own. There's also a plugin: [libs/audio-plugin/examples/denoise](../../libs/audio-plugin/examples/denoise/README.md).
@@ -77,7 +77,7 @@ Everything from `#import "rnnoise"`. The doc comments in [module.jai](module.jai
 Things worth knowing:
 
 - **Samples are ordinary floats in [-1, 1].** RNNoise's C API wants floats scaled like 16-bit integers (-32768 to 32767); this module multiplies by 32768 on the way in and divides on the way out, which is exact, so results are bit for bit the C API's. The `[] s16` form of `denoise_frame` converts back as upstream's `rnnoise_demo` does (toward zero), and clamps.
-- **Only 48 kHz.** RNNoise has no other rate. Resample first: `examples/resample.jai` does it with bindings/soxr, which this binding doesn't depend on.
+- **Only 48 kHz.** RNNoise has no other rate. Resample first: `examples/resample` does it with bindings/soxr, which this binding doesn't depend on.
 - **Mono.** Use one denoiser per channel.
 - **The delay.** RNNoise 0.2 looks one frame ahead, so a frame's output is the input of two frames before: 960 samples (20 ms). Upstream's `rnnoise_demo` drops only one frame, a habit from 0.1, so its output files are 10 ms late. The streaming form adds one frame of buffering, for 1440 (30 ms). `rnnoise()` takes the delay out.
 - **It's a speech model.** Steady tones, chirps and music are mostly treated as noise and removed (tones come out 70 to 100 dB down in the tests). Voice comes through.
