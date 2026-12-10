@@ -199,6 +199,46 @@ GIT_PROGRAM :: #ifx OS == .WINDOWS then "git.exe" else "git";
 git_checked := false;
 git_present := false;
 
+// The reason for `skip(t, no_git(t))`, where `git` isn't installed. On CI, which is meant to have it, a comparison that
+// can't run is a failure, not a skip: `CI` is set on every CI service this repository uses.
+no_git :: (t: *Test) -> string {
+    if environment_value("CI") fail(t, "git isn't installed on CI, so this comparison can't run");
+    return "git isn't installed: nothing to compare with";
+}
+
+environment_value :: (name: string) -> string {
+    #if OS == .WINDOWS {
+        kernel32 :: #system_library "kernel32";
+        GetEnvironmentVariableA :: (name: *u8, buffer: *u8, size: u32) -> u32 #foreign kernel32;
+        buffer := NewArray(1024, u8,, temp);
+        count := GetEnvironmentVariableA(temp_c_string(name), buffer.data, 1024);
+        if count == 0 || count >= 1024 return "";
+        result: string;
+        result.data = buffer.data;
+        result.count = count;
+        return result;
+    } else {
+        libc :: #system_library "libc";
+        getenv :: (name: *u8) -> *u8 #foreign libc;
+        return to_string(getenv(temp_c_string(name)));
+    }
+}
+
+// Makes a symbolic link at `path` to `target`. False where this system won't, as a Windows without the privilege.
+make_symlink :: (target: string, path: string, to_folder := false) -> bool {
+    #if OS == .WINDOWS {
+        kernel32 :: #system_library "kernel32";
+        CreateSymbolicLinkA :: (path: *u8, target: *u8, flags: u32) -> u8 #foreign kernel32;
+        flags: u32 = 2; // SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE
+        if to_folder flags |= 1;
+        return CreateSymbolicLinkA(temp_c_string(path), temp_c_string(target), flags) != 0;
+    } else {
+        libc :: #system_library "libc";
+        symlink :: (target: *u8, path: *u8) -> s32 #foreign libc;
+        return symlink(temp_c_string(target), temp_c_string(path)) == 0;
+    }
+}
+
 have_git :: () -> bool {
     if git_checked return git_present;
     git_checked = true;

@@ -101,11 +101,11 @@ Everything from `#import "git2"`. The doc comments in [module.jai](module.jai) h
 | `merge_base(repo, a, b)`, `is_descendant(repo, commit, ancestor)`, `describe(repo, .{strategy, abbrev, dirty_suffix, ...})`, `describe(repo, id)` | History questions. `describe` is `git describe`, for the working tree or a commit |
 | `open_revwalk(repo, .TOPOLOGICAL \| .TIME)`, `push`, `push_head`, `push_glob(*walk, "refs/*")`, `push_range(*walk, "main..topic")`, `hide`, `hide_glob`, `first_parent_only`, `for id: commits(*walk)` | `git log`, `--all`, `--first-parent`. For `git log -- <path>`, see the doc of `commits` |
 | `open_index(repo)`, `add_path`, `add_all`, `add_data`, `remove_path`, `read_tree`, `read(*index)`, `write(*index)`, `write_tree(*index)`, `for e: entries(index)` | The staging area. `read` picks up what another process wrote |
-| `unstage(repo, paths)`, `reset(repo, id, .SOFT)` (`.MIXED`, `.HARD`) | `git reset -- <paths>`, and `git reset <commit>`, which also ends a merge |
+| `unstage(repo, paths)`, `reset(repo, id, .SOFT)` (`.MIXED`, `.HARD`) | `git reset -- <paths>`, and `git reset <commit>`, which records ORIG_HEAD and also ends a merge, though `.HARD` isn't `git merge --abort`: it loses changes to files the merge didn't touch |
 | `status(repo, .{include_untracked, find_renames, paths})`, `free_status(*list)`, `file_status(repo, path)`, `is_ignored(repo, path)` | `git status`, with `Git_Status` flags such as `.WT_MODIFIED` and `.INDEX_NEW`, and `old_path` for a rename. `is_ignored` is `git check-ignore`, for a path that needn't exist |
 | `diff_trees`, `diff_tree_to_workdir`, `diff_index_to_workdir`, `diff_tree_to_index`, `for d: deltas(diff)`, `patch_text(diff)`, `diff_stats(diff)` | `git diff`, file by file or as patch text |
 | `open_patch(diff, i)`, `diff_text(old, new)`, `for h: hunks(patch)`, `for l: lines(patch, h_index)`, `delta(patch)`, `is_binary(patch)`, `line_stats(patch)`, `patch_text(patch)` | One file's changes: hunks (`old_start`, `old_lines`, `new_start`, `new_lines`, `header`) and lines (`origin`, `old_line`, `new_line`, `content`), from a diff, or between two strings |
-| `apply(repo, diff, .INDEX, .{only_hunks})`, `parse_patch(text)` | `git apply`, to `.WORKDIR`, `.INDEX` or `.BOTH`: how to stage or unstage one hunk |
+| `apply(repo, diff, .INDEX, .{only_hunks})`, `parse_patch(text)` | `git apply`, to `.WORKDIR`, `.INDEX` or `.BOTH`: how to stage or unstage one hunk. Hunks count through the whole diff, a deleted file's too; only files with a chosen hunk change |
 | `checkout_head`, `checkout_tree(repo, id, .{strategy = .FORCE})`, `checkout_branch(repo, "topic")` | Update the working tree |
 | `merge_analysis(repo, "topic")`, `fast_forward(repo, id)`, `merge(repo, "topic", .{favor, conflict_style, fail_on_conflict})`, `merge_commits(repo, ours, theirs)`, `write_tree(*index, repo)` | `git merge`: `Git_Merge_Analysis` flags (`.UP_TO_DATE`, `.FASTFORWARD`, `.NORMAL`, `.UNBORN`), a merge into the index and working tree, or one in memory |
 | `for c: conflicts(index)`, `repository_state(repo)`, `merge_message(repo)`, `cleanup_state(repo)` | A merge's conflicts (`path`, and `ancestor`, `ours`, `theirs` index entries), the `.MERGE` state, MERGE_MSG, and ending it |
@@ -131,6 +131,7 @@ Things worth knowing:
 - **Certificates** are always checked; there's no way here to accept a bad one. A refusal is `.CERTIFICATE`.
 - **Paths** are UTF-8 everywhere, with `/` or, on Windows, `\`. libgit2 converts them to UTF-16 on Windows. Paths inside a repository (`add_path`, `file_status`, tree paths) are relative to its top, with `/`.
 - **Pushing to a repository on this computer** (a path or `file://` URL) writes into it directly. On Windows, close any handle this process has open on that repository first: the push may need to replace a pack file the open handle holds, which Windows refuses, and libgit2 then gives no reason. (Seen in CI on Windows; the cause is inferred from where libgit2 failed.)
+- **Forced checkouts and symbolic links.** libgit2 1.9.7's forced checkout writes through a symbolic link standing where a file or a parent folder belongs, even to a file outside the repository, and returns success. So `reset(.HARD)`, every checkout with `.FORCE`, `stash_save` and a rebase's `abort` remove such links first, as `git` replaces them. Where they can't tell what will be written, a merge, cherry-pick, revert, rebase or submodule update asked to force refuses with `.CONFLICT` if there's a link about; without force, a link in the way is a conflict anyway. `apply` needs nothing here: it refuses. A forced checkout also refuses, changing nothing, where an untracked file sits in a folder that a file and a folder changing places would destroy or trip over. `git` keeps it in one direction and deletes it in the other.
 - **A program that stays open.** Every `Git_Index` of a repository is one object, and libgit2 doesn't reload it by itself. When something else may run `git` meanwhile, call `read(*index)` before using it: a stale index shows old entries, and makes `start_rebase` refuse with "uncommitted changes exist in index". `status` reloads it on its own.
 - **Binary files in a diff.** A diff doesn't read files, so a delta's `binary` is `.UNKNOWN` until something has (`open_patch`, `patch_text`, `diff_stats`, `find_renames`); `is_binary(patch)` always knows.
 - **Mirrors.** A bare `clone` puts branches under `refs/remotes/origin`, unlike `git clone --bare`. For a mirror, `init_repository` with `bare`, then `anonymous_remote` and `fetch(*remote, .["+refs/*:refs/*"])`.
@@ -154,13 +155,22 @@ libgit2 is slower than `git` at the things `git` has spent years on. Measured on
 
 `status` on 100,000 files with two changed: 0.15 here, 0.04 for `git`, which uses threads. A blame of a long-lived file is the one to plan for: run it off the interface's thread, and limit it with `oldest_commit` or a line range.
 
+### Breaking changes
+
+There are no outside users yet, so these were made outright:
+
+- `Git_Diff_Delta.is_binary` is now `binary`, a `Git_Binary_State` (`.UNKNOWN`, `.TEXT`, `.BINARY`). The bool said false for binary files until something had read them. `is_binary(patch)` always knows.
+- `create_branch` refuses a name starting "refs/" with `.INVALID`, where it used to make `refs/heads/refs/heads/x`.
+- `reset(.HARD)`, and checkouts with `.FORCE`, fail with `.CONFLICT` where untracked files are in the way of a file and a folder changing places.
+- A merge, cherry-pick, revert, rebase or submodule update with `.FORCE` fails with `.CONFLICT` if there's a symbolic link in the working tree that HEAD doesn't have.
+
 ### Not included
 
 - **SSH** isn't built in, and an `ssh://` or `git@host:path` URL fails with libgit2's "unsupported URL protocol". The credential types already list the SSH kinds, and `Git_Credential_Kind` has room for an SSH key, so it can be added without changing what's here.
 - **The SHA-256 object format.** libgit2 has it only as an experimental build option, which changes its API. This build is SHA-1 only, with collision detection (SHA-1DC), as `git` uses. libgit2's own SHA-256 code is compiled in for hashing, but no repository can use it.
 - **NTLM and Negotiate on Linux and macOS** (libgit2's `ntlmclient` and GSSAPI). WinHTTP does both on Windows.
 - Worktrees (opening a linked one works; listing and making them don't), attributes (`git_attr_get`), reflogs, mailmaps, notes, renaming or deleting remotes, commit signing and merges of single files (`git_merge_file`) have no Jai wrapper. Of ten programs studied, each is used by three or fewer. They're in the raw API below.
-- **History limited to a path** isn't something libgit2 has. The doc of `commits` shows how to do nearly what `git log -- <path>` does; it also keeps commits on side branches that a merge discarded (3,554 commits for `Makefile` in git/git, where `git log` lists 3,301).
+- **History limited to a path** isn't something libgit2 has. The doc of `commits` shows how to do nearly what `git log -- <path>` does; it also keeps commits on side branches that a merge discarded (3,549 commits for `Makefile` in git/git, where `git log` lists 3,301: the 248 more are all on such branches).
 
 ### The raw C API
 
@@ -188,7 +198,7 @@ There's no shared build of the archive, so libgit2 can't be called from `#run`. 
 
 ## How it was checked
 
-No test leaves this computer. The tests that compare with the `git` program skip, saying so, where it isn't installed (and the `git merge-tree` one where it's older than 2.38). Repositories are made in each test's temporary folder, with the user's Git configuration shut out, and every ID is checked against SHA-1 computed in the test itself ([tests/support/module.jai](tests/support/module.jai), checked against FIPS 180-4's vectors), over the object's bytes written out by hand.
+No test leaves this computer. The tests that compare with the `git` program skip, saying so, where it isn't installed (and the `git merge-tree` one where it's older than 2.38); with `CI` set in the environment, a missing `git` fails them instead. Repositories are made in each test's temporary folder, with the user's Git configuration shut out, and every ID is checked against SHA-1 computed in the test itself ([tests/support/module.jai](tests/support/module.jai), checked against FIPS 180-4's vectors), over the object's bytes written out by hand.
 
 - **Objects:** blob IDs against `git hash-object` (`hello\n` is `ce013625...`, the empty tree `4b825dc6...`, the empty blob `e69de29b...`); commits with fixed authors, committers, times and time zones (+0000 and -0500), with and without parents; trees with files, executables and folders in Git's order; annotated and lightweight tags; binary blobs.
 - **History:** merge bases and ancestry in a history with a branch and a merge, and a revision walk's order, reversed and with commits hidden.
@@ -211,6 +221,8 @@ No test leaves this computer. The tests that compare with the `git` program skip
 - **Walks:** a known merge history with `first_parent_only`, `push_range`, `push_glob` and `hide_glob`, by sets of commit IDs and, with `git`, by `rev-list`'s counts.
 - **Cherry-picking and reverting:** a pick's file, message, state and resulting commit; a conflict's three blobs and markers; a revert's `git`-style message; a merge commit refused without `mainline`, and undone with it. **Describing:** every option against strings worked out from the commit IDs, and `git describe --dirty`.
 - **Remotes and submodules:** `git ls-remote`'s list over a `file://` URL, with and without a repository, including a peeled tag and HEAD's target; fetching by URL; a mirror; a gitlink and `.gitmodules` written by hand, listed, cloned (three objects), opened and seen dirty. A server on 127.0.0.1 answering 401, in the test, for what giving up on a login reports.
+- **Symbolic links:** a link where a file is, where a folder is, and where a commit adds a file, through each forced route, with the files outside checked byte for byte; dry runs, exact paths, patterns and `.UPDATE_ONLY`; stashes and aborted rebases; a merge, cherry-pick, revert, patch and submodule update, forced and not. Files and folders changing places, with and without untracked files.
+- **Choosing hunks:** a deleted file, a two-hunk file, a new file and a binary file, by blob ID and file bytes, in the index and working tree. **Ignore rules:** 35 paths against nested, negated and folder rules, as `git check-ignore` answers. **Bodies:** 12 messages as `git log --format=%b` shows them.
 - **Errors and handles:** opening a folder that isn't a repository (`.NOT_FOUND`, class `.REPOSITORY`), every handle type's zero value and second `close`, libgit2's feature flags (HTTPS and threads on, SSH and SHA-256 off).
 
 [examples/clone_https.jai](examples/clone_https.jai) is the HTTPS check, run by this binding's workflow on all five platforms: it clones https://github.com/libgit2/TestGitRepository and checks two commit IDs that `git ls-remote` reports, then checks that https://self-signed.badssl.com and https://expired.badssl.com are refused with `.CERTIFICATE`.
