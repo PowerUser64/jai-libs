@@ -77,7 +77,9 @@ jobs:
       # Not from Homebrew: it no longer builds bottles for Intel macOS, so on newer macos-15-intel images `brew install
       # ccache` builds it and its dependencies, llvm among them, from source, for hours (run 48473526548). This is
       # upstream's universal binary instead. Upstream publishes minisign signatures, not checksums: the hash below is of
-      # the file that verified against its key RWQX7yXbBedVfI4PNx6FLdFXu9GHUFsr28s4BVGxm4BeybtnX3P06saF (ccache.dev).
+      # ccache-4.14.4-darwin.tar.gz from its GitHub release, which verified on 2026-12-10 with
+      # `minisign -P RWQX7yXbBedVfI4PNx6FLdFXu9GHUFsr28s4BVGxm4BeybtnX3P06saF -Vm` (the key on ccache.dev/download.html
+      # and in ccache.dev/minisign.pub). To bump the version, verify the new file the same way and pin its hash.
       - name: Install ccache (macOS)
         if: runner.os == 'macOS'
         env:
@@ -87,10 +89,14 @@ jobs:
           name="ccache-$CCACHE_VERSION-darwin"
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o "$name.tar.gz" "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/$name.tar.gz"
+          # The check must refuse a wrong hash: one with its last digit changed.
+          case "$CCACHE_SHA256" in *0) wrong="${CCACHE_SHA256%?}1" ;; *) wrong="${CCACHE_SHA256%?}0" ;; esac
+          if echo "$wrong  $name.tar.gz" | shasum -a 256 -c -; then echo "::error::shasum accepted a wrong hash"; exit 1; fi
+          echo "shasum refused the wrong hash, as it should"
           echo "$CCACHE_SHA256  $name.tar.gz" | shasum -a 256 -c -
           tar xzf "$name.tar.gz"
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/$name/ccache" --version | head -1
+          "$RUNNER_TEMP/$name/ccache" --version
       - name: Restore the compiler cache
         if: runner.os != 'Windows'
         uses: actions/cache/restore@v4

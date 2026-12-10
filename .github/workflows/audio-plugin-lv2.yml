@@ -61,11 +61,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y lv2-dev liblilv-dev lilv-utils sordi jalv jackd2
+      # Homebrew no longer builds bottles for Intel macOS, so on newer macos-15-intel images `brew install lilv` would build
+      # lilv, Python and more from source, likely past this job's time limit. Until lilv is built another way there, the
+      # lilv steps below don't run on macos-x64; macos-arm64 still runs them.
+      - name: LV2's tools on macos-x64
+        if: ${{ !cancelled() && matrix.plat == 'macos-x64' }}
+        run: |
+          echo "::notice::lilv, lv2ls, lv2info, the C host and lv2apply not run on macos-x64: no Homebrew bottles for Intel; see libs/audio-plugin/README.md, LV2, \"How it was checked\""
       - name: Install LV2's tools (Homebrew)
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        if: ${{ !cancelled() && runner.os == 'macOS' && matrix.plat != 'macos-x64' }}
         run: brew install lilv
       - name: Gather the bundles in one LV2 path
-        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        if: ${{ !cancelled() && runner.os != 'Windows' && matrix.plat != 'macos-x64' }}
         run: |
           mkdir -p .build/lv2_ci
           rm -rf .build/lv2_ci/*
@@ -83,16 +90,16 @@ jobs:
             grep -q "Found 0 errors" validate.txt
           done
       - name: Show what lilv reads (lv2ls, lv2info)
-        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        if: ${{ !cancelled() && runner.os != 'Windows' && matrix.plat != 'macos-x64' }}
         run: |
           lv2ls | grep jai-libs | tee lv2ls.txt
           test "$(wc -l < lv2ls.txt)" -eq 7
           for p in gain probe delay; do lv2info "$URI_PREFIX$p"; done
       - name: Drive the bundles through lilv from a C host
-        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        if: ${{ !cancelled() && runner.os != 'Windows' && matrix.plat != 'macos-x64' }}
         run: jaic tests/lv2_c_host/run.jai -interp
       - name: Render through lv2apply and compare with the CLAP builds
-        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        if: ${{ !cancelled() && runner.os != 'Windows' && matrix.plat != 'macos-x64' }}
         run: |
           if ! command -v lv2apply >/dev/null; then echo "no lv2apply in this lilv package: not run"; exit 0; fi
           jaic tests/lv2apply/compare.jai -import_dir .. -import_dir ../../bindings -exe .build/lv2_compare
