@@ -268,13 +268,18 @@ Not testable by a probe:
 build.jai's import check (each library and example may import only what its `jai-libs.toml` declares) is to become
 part of the metaprogram: it will read the `.IMPORT` and `.FILE` messages of the workspaces it compiles anyway. These ask
 whether the official compiler sends them as Jacket does. They print only our own module and file names (from a fixed
-list), never anything about the standard library. Not yet run on the official compiler.
+list), never anything about the standard library. Official results: round 3 report, 2026-12-10, linux-x64 (beta
+0.3.002 per round 1; 116 probes, integrity check passed, every probe carried over from round 2 gave the same answer).
+The messages arrive, `#if false` imports are left out, and a failing workspace still reports its imports and loads.
+Three differences from Jacket: the official compiler sends no import message for the main program itself; the main
+program's files have an empty `enclosing_import` (Jacket names `main`); and a module found on the import path has
+`module_type` printed as `FILE` (Jacket: `USER`).
 
 | Probe | Asks | Args | Jacket 0.45.0 | Official beta 0.3.002 |
 | --- | --- | --- | --- | --- |
-| `ws_import_messages` | While a metaprogram watches a workspace that imports `Probe_Params` from helpers/modules and `#load`s `loaded.jai`: the `Message_Import` (`module_name`, `module_type`, file name) and `Message_File` (file name, `enclosing_import`) messages it gets, for our own names only, and whether other modules were reported too. |  | INFO: imports [main (MAIN_PROGRAM, import_target.jai); Probe_Params (USER, module.jai)] files [import_target.jai (import main); loaded.jai (import main); module.jai (import Probe_Params)] other modules reported too: yes, complete NONE |  |
-| `ws_import_if_branch` | An `#import` under `#if false` is not reported; one under `#if true` is. |  | PASS |  |
-| `ws_import_failed_compile` | Import and file messages still arrive for a workspace that then fails to type-check (the compile exits 1, as `ws_fail_exit`). |  | PASS (compile exit 1) |  |
+| `ws_import_messages` | While a metaprogram watches a workspace that imports `Probe_Params` from helpers/modules and `#load`s `loaded.jai`: the `Message_Import` (`module_name`, `module_type`, file name) and `Message_File` (file name, `enclosing_import`) messages it gets, for our own names only, and whether other modules were reported too. |  | INFO: imports [main (MAIN_PROGRAM, import_target.jai); Probe_Params (USER, module.jai)] files [import_target.jai (import main); loaded.jai (import main); module.jai (import Probe_Params)] other modules reported too: yes, complete NONE | INFO: imports [Probe_Params (FILE, module.jai)] files [import_target.jai (import ); loaded.jai (import ); module.jai (import Probe_Params)] other modules reported too: yes, complete NONE |
+| `ws_import_if_branch` | An `#import` under `#if false` is not reported; one under `#if true` is. |  | PASS | PASS |
+| `ws_import_failed_compile` | Import and file messages still arrive for a workspace that then fails to type-check (the compile exits 1, as `ws_fail_exit`). |  | PASS (compile exit 1) | PASS (compile exit 1) |
 
 ## Reading the results
 

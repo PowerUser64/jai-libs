@@ -488,7 +488,10 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
   is not known.
 - **So:** AVOID `Jai_Lexer` outside Jacket-only tooling. build.jai, its one user, replaces it with an import check
   that reads the compiler's own `.IMPORT` and `.FILE` messages in the workspaces it builds anyway (BUILD_PLAN.md, "The
-  import check"; asked of the official compiler by round-3 probes `ws_import_*`).
+  import check"). Verified on the official compiler (round-3 probes `ws_import_*`, official compiler probe report round 3, 2026-12-10, linux-x64, beta 0.3.002): the messages arrive
+  with those fields, imports under `#if false` are left out, and a failing workspace still reports them. Differences:
+  no import message for the main program, an empty `enclosing_import` on the main program's files, and `module_type`
+  `FILE` where Jacket says `.USER`; the check doesn't depend on any of them.
 - **Repo use:** build.jai:45 only.
 
 ### 28. `Extensions/*`: AVOID
@@ -610,12 +613,12 @@ Answered by the probe reports (official compiler probe report round 2, 2026-12-1
 (4: only the words after `-`), `#string,cr` (21: CR LF), note text (22: kept), an environment variable through
 `#foreign` (28: works), `get_command_line_arguments()` in `#run` (14: empty), compile-time limits (34: none within
 30 s), the `Curl` module (28: exists, AVOID), library names with `link_always` (18: `"libm"` works, `"m"` fails), and
-`Jai_Lexer` (27: names exist, `eat_token` differs).
+`Jai_Lexer` (27: names exist, `eat_token` differs), and the import and file messages the import check reads (27,
+round 3: sent, with the differences listed there).
 
 | Question | How to settle |
 | --- | --- |
 | Why `Jai_Lexer`'s `eat_token` fails on `#import "Basic";` (27) | Not needed if build.jai drops `Jai_Lexer`. |
-| Does the official compiler send `Message_Import` and `Message_File` with the same fields, leave out imports under `#if false`, and send them for a workspace that fails? (13, the import check) | Round 3 probes `ws_import_messages`, `ws_import_if_branch`, `ws_import_failed_compile`. |
 | Other platforms (Windows, macOS): library names there, everything else | A report from each; both rounds were linux-x64 only. |
 | `#library,no_dll`, `#must`, `using,only`, notes with spaces | Not probed yet. |
 

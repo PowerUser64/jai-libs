@@ -206,9 +206,21 @@ text scan takes its place: the user decided the check is done by the metaprogram
     the module the file belongs to) and `from_a_string`.
 
   These names are from Jacket's `Compiler` module (`stdlib/Compiler/contract-records.jai`), which cites public
-  official-compiler code for them, such as The Way to Jai's `30.5_compiler_intercept.jai`. Round 3 of the probe kit
-  (`ws_import_messages`, `ws_import_if_branch`, `ws_import_failed_compile`) asks whether the official compiler sends them
-  the same way.
+  official-compiler code for them, such as The Way to Jai's `30.5_compiler_intercept.jai`.
+- **Verified on the official compiler (linux-x64; probes `ws_import_messages`, `ws_import_if_branch`,
+  `ws_import_failed_compile`, official compiler probe report round 3, 2026-12-10, linux-x64, beta 0.3.002) and on Jacket:** both send `.IMPORT` and `.FILE` messages with those fields, leave
+  out imports under `#if false`, and send them for a workspace that then fails. Three differences, so the check relies
+  only on what both give:
+  - the official compiler sends **no import message for the main program**; Jacket sends one (`module_type
+    .MAIN_PROGRAM`);
+  - the main program's own files (the file added with `add_build_file` and what it `#load`s) have an **empty
+    `enclosing_import`** there; Jacket points them at its `main` import;
+  - **`module_type` differs**: a module found on the import path reads `FILE` on the official compiler and `.USER` on
+    Jacket.
+
+  So the check uses `module_name` and `fully_pathed_filename` from `.IMPORT` messages, and `enclosing_import` from
+  `.FILE` messages, treating an empty one as the main program (on Jacket, also one whose `module_type` is
+  `.MAIN_PROGRAM`). It never needs the main program's import message or the `module_type` label.
 - **What it compares.** Each import's `fully_pathed_filename` names the library it comes from, by folder (`bindings/<name>/`
   or `libs/<name>/`, today's `library_at`). The compiler has already resolved the import, so the old rules about
   `modules/` folders searched first (`found_before_libraries`) go away. A program may bring in only:
@@ -218,13 +230,14 @@ text scan takes its place: the user decided the check is done by the metaprogram
   A library that imports something undeclared is caught by its own tests and examples, since they may only bring in its
   `needs`. The messages don't say which file imported which module, so a failure names the program and the library it
   pulled in, not the importing line. `Message_File.enclosing_import` places each loaded file in its module, so a
-  library that `#load`s another library's file shows up too.
+  library that `#load`s another library's file shows up too; a file with an empty `enclosing_import` belongs to the
+  main program.
 - **What it costs.** Nothing extra: these are the compiles the build does anyway for tests and examples.
-- **Platforms.** An `#import` inside `#if OS == ...` is compiled, and reported, only on that OS (`ws_import_if_branch`
-  checks that an import under `#if false` isn't reported). Each platform's CI run checks its own branches; together the
+- **Platforms.** An `#import` inside `#if OS == ...` is compiled, and reported, only on that OS (`ws_import_if_branch`,
+  verified on both: an import under `#if false` isn't reported). Each platform's CI run checks its own branches; together the
   five platforms cover them.
 - **Failed compiles.** Imports and loads are reported before type-checking ends, so a program that then fails still
-  shows what it imported (`ws_import_failed_compile`; verified on Jacket, asked of the official compiler in round 3).
+  shows what it imported (`ws_import_failed_compile`, verified on both compilers).
 - **What it can't see.** Files a library has but no program compiles (dead files) aren't checked; today's scan reads
   every `.jai` file in the module. The import check reports them only once something loads them.
 
