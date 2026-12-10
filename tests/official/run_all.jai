@@ -1,0 +1,240 @@
+// Builds and runs every probe in this folder with the compiler that is compiling this file, one compiler process per
+// probe, and prints one line per probe. Everything happens at compile time; no executable is written for this file.
+//
+//     jai run_all.jai                       every probe (official compiler; Jacket: jaic run_all.jai)
+//     jai run_all.jai - verbose             also print the compiler's messages for probes that didn't produce a line
+//                                           or whose compile failed
+//     jai run_all.jai - ws_build note_text  only these probes (verbose can be added too)
+//
+// The report holds only what our own probes print, plus exit codes. See README.md.
+
+#import "Basic";
+#import "Compiler";
+#import "Process";
+#import "System";
+#import "File";
+#import "File_Utilities";
+
+COMPILE_TIMEOUT_MS :: 300_000;  // ct_limit runs for up to 30 s at compile time
+RUN_TIMEOUT_MS     :: 60_000;
+
+Probe :: struct {
+    id: string;
+    extra: [] string;  // flags for the compiler, then "-" and the metaprogram's words
+}
+
+probes: [..] Probe;
+
+add :: (id: string, extra: ..string) {
+    probe: Probe;
+    probe.id = id;
+    probe.extra = array_copy(extra);
+    array_add(*probes, probe);
+}
+
+list_probes :: (here: string) {
+    modules := tprint("%helpers/modules", here);
+    // Questions the compatibility page leaves UNKNOWN.
+    add("ws_fail_exit");
+    add("ctcl_contents", "-", "alpha", "beta");
+    add("system_library_link_always");
+    add("string_cr");
+    add("note_text");
+    add("env_getenv");
+    add("env_getenv_run");
+    add("ct_args_run", "-", "alpha", "beta");
+    add("ct_limit");
+    add("jai_lexer_fields");
+    add("curl_module");
+    add("is_cross_compiling");
+    // What BUILD_PLAN.md depends on.
+    add("dash_args", "-", "alpha", "beta");
+    add("exe_path_run");
+    add("do_output_false");
+    add("ws_build");
+    add("ws_no_output");
+    add("test_discovery");
+    add("copy_fields");
+    add("buildcpp");
+    add("library_system_link_always");
+    add("add_context");
+    add("module_parameters", "-import_dir", modules);
+    add("foreign_libc_run");
+    add("run_command_run");
+    add("write_file_run");
+    add("stdlib_modules");
+    // Patterns the repository uses a lot.
+    add("os_cpu");
+    add("load_relative");
+    add("import_file");
+    add("import_dir");
+    add("insert_code");
+    add("caller_location");
+    add("bake_arguments");
+    add("context_comma_comma");
+    add("type_distinct");
+    add("type_info_members");
+    add("c_call_callback");
+    add("atomics_add_cas");
+    add("atomics_load_store");
+    add("atomics_read_write");
+    add("atomics_exchange");
+    add("file_mkdir_recursive");
+    add("file_read_log_errors");
+    add("file_open_for_writing");
+    add("file_visit_names");
+}
+
+#run run_all();
+
+run_all :: () {
+    set_build_options_dc(.{do_output = false});
+
+    here := #filepath;
+    if here.count && here[here.count-1] != #char "/" && here[here.count-1] != #char "\\" here = tprint("%/", here);
+    list_probes(here);
+
+    // The words after a lone "-" (Jacket passes only those; the official list may start with the file name and "-").
+    all := get_build_options().compile_time_command_line;
+    words := all;
+    for all if it == "-" { words = array_view(all, it_index + 1); break; }
+    verbose := false;
+    wanted: [..] string;
+    for words {
+        if it == "verbose" || it == "-verbose" verbose = true;
+        else array_add(*wanted, it);
+    }
+    for wanted {
+        known := false;
+        for p: probes if p.id == it known = true;
+        if !known print("note: no probe named \"%\"\n", it);
+    }
+
+    compiler := get_path_of_running_executable();
+    out_root := tprint("%.out", here);
+    make_directory_if_it_does_not_exist(out_root);
+
+    selected := 0;
+    for probes if is_wanted(it.id, wanted) selected += 1;
+    print("=== jai-libs official probes: % of % probes, host OS=% CPU=% ===\n", selected, probes.count, OS, CPU);
+
+    pass, fail, info, noline: int;
+    start := seconds_since_init();
+    for probe: probes {
+        if !is_wanted(probe.id, wanted) continue;
+        out_dir := tprint("%/%", out_root, probe.id);
+        make_directory_if_it_does_not_exist(out_dir);
+        exe := tprint("%/%", out_dir, probe.id);
+        exe_windows := tprint("%.exe", exe);
+        progress := tprint("%/progress.txt", out_dir);
+        for string.[exe, exe_windows, progress] if file_exists(it) file_delete(it);
+
+        command: [..] string;
+        array_add(*command, compiler, tprint("%%.jai", here, probe.id), "-output_path", out_dir, "-exe", probe.id);
+        // Compiler flags go before the "-", the metaprogram's words after it.
+        array_add(*command, ..probe.extra);
+
+        compiled, compile_out, compile_err, compile_timed_out := run_command(..command, working_directory = out_dir,
+            capture_and_return_output = true, timeout_ms = COMPILE_TIMEOUT_MS);
+        line := last_probe_line(compile_out, probe.id);
+        err_line := last_probe_line(compile_err, probe.id);
+        if !line.count line = err_line;
+
+        built := "";
+        if file_exists(exe) built = exe;
+        else if file_exists(exe_windows) built = exe_windows;
+
+        run_text := "-";
+        if built.count {
+            ran, run_out, run_err, run_timed_out := run_command(built, working_directory = out_dir,
+                capture_and_return_output = true, timeout_ms = RUN_TIMEOUT_MS);
+            run_line := last_probe_line(run_out, probe.id);
+            if !run_line.count run_line = last_probe_line(run_err, probe.id);
+            if run_line.count line = run_line;  // what the program printed replaces what the compile printed
+            run_text = ifx run_timed_out then "timeout" else tprint("%", ran.exit_code);
+        }
+
+        if !line.count {
+            line = tprint("NOLINE %: no line printed", probe.id);
+            if file_exists(progress) {
+                text := read_entire_file(progress);
+                line = tprint("% (last progress written: %)", line, text);
+            }
+        }
+        if      begins(line, "PASS ") pass += 1;
+        else if begins(line, "FAIL ") fail += 1;
+        else if begins(line, "INFO ") info += 1;
+        else noline += 1;
+
+        compile_text := ifx compile_timed_out then "timeout" else tprint("%", compiled.exit_code);
+        print("% [compile %, exe %, run %]\n", line, compile_text, ifx built.count then "yes" else "no", run_text);
+
+        if verbose && (compile_timed_out || compiled.exit_code != 0 || begins(line, "NOLINE ")) {
+            print("    --- compiler messages for % (copyrighted or private text: redact as you see fit) ---\n", probe.id);
+            print_indented(compile_out);
+            print_indented(compile_err);
+            print("    --- end of compiler messages for % ---\n", probe.id);
+        }
+    }
+    print("=== % PASS, % FAIL, % INFO, % NOLINE in % s ===\n", pass, fail, info, noline,
+          formatFloat(seconds_since_init() - start, trailing_width = 0));
+}
+
+is_wanted :: (id: string, wanted: [] string) -> bool {
+    if wanted.count == 0 return true;
+    for wanted if it == id return true;
+    return false;
+}
+
+// The last line in text that is "PASS <id>", "FAIL <id>: ..." or "INFO <id>: ...". Nothing else is ever printed.
+last_probe_line :: (text: string, id: string) -> string {
+    found := "";
+    rest := text;
+    while rest.count {
+        end := 0;
+        while end < rest.count && rest[end] != #char "\n" end += 1;
+        line: string;
+        line.data = rest.data;
+        line.count = end;
+        while line.count && (line[line.count-1] == #char "\r" || line[line.count-1] == #char " ") line.count -= 1;
+        if is_probe_line(line, id) found = line;
+        if end >= rest.count break;
+        rest.data += end + 1;
+        rest.count -= end + 1;
+    }
+    return found;
+}
+
+is_probe_line :: (line: string, id: string) -> bool {
+    if !(begins(line, "PASS ") || begins(line, "FAIL ") || begins(line, "INFO ")) return false;
+    after: string;
+    after.data = line.data + 5;
+    after.count = line.count - 5;
+    if !begins(after, id) return false;
+    if after.count == id.count return true;
+    next := after[id.count];
+    return next == #char ":";
+}
+
+begins :: (s: string, prefix: string) -> bool {
+    if s.count < prefix.count return false;
+    for i: 0..prefix.count-1 if s[i] != prefix[i] return false;
+    return true;
+}
+
+print_indented :: (text: string) {
+    rest := text;
+    while rest.count {
+        end := 0;
+        while end < rest.count && rest[end] != #char "\n" end += 1;
+        line: string;
+        line.data = rest.data;
+        line.count = end;
+        print("    | %\n", line);
+        if end >= rest.count break;
+        rest.data += end + 1;
+        rest.count -= end + 1;
+    }
+}
+
+main :: () {}
