@@ -58,6 +58,10 @@ Lexing :: #import "Jai_Lexer";
     RegGetValueA :: (key: *void, subkey: *u8, value: *u8, flags: u32, type: *u32, data: *void, size: *u32) -> s32 #foreign advapi32;
 } else {
     Posix :: #import "POSIX";
+    #if OS == .MACOS {
+        libc_for_uuid :: #system_library "c";
+        gethostuuid :: (id: *u8, wait: *Posix.timespec) -> s32 #foreign libc_for_uuid;
+    }
 }
 
 Binding :: struct {
@@ -344,8 +348,9 @@ LOCK_OWNER :: "pid";
 // Where a process ID means something: this computer since it last started, and on Linux its PID namespace, as a container has
 // its own. An owner elsewhere looks dead from here. A host name alone isn't enough, as two computers can share one, and so can
 // a Linux PID namespace's number, the same for every computer's first. So it also has the computer's machine ID where one can be
-// read, fixed for its life, and last, after " boot ", an ID made afresh each time it starts (Linux and macOS). A lock that differs
-// from this only in that boot ID was left by this computer before a restart, so nothing it started can still be running.
+// read, fixed for its life (Linux's /etc/machine-id, the Mac's hardware UUID from gethostuuid, Windows' MachineGuid), and last,
+// after " boot ", an ID made afresh each time it starts (Linux and macOS). A lock that differs from this only in that boot ID was
+// left by this computer before a restart: see restarted_since.
 this_machine :: () -> string {
     parts: [..] string;
     add :: (parts: *[..] string, part: string) { if trim(part) array_add(parts, copy_string(trim(part))); }
@@ -358,7 +363,7 @@ this_machine :: () -> string {
         guid_size: u32 = guid.count;
         HKEY_LOCAL_MACHINE :: cast(*void) 0x8000_0002;
         RRF_RT_REG_SZ :: 0x2;
-        if RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid", RRF_RT_REG_SZ, null, guid.data, *guid_size) == 0
+        if RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid", RRF_RT_REG_SZ, null, guid.data, *guid_size) == 0 && machine_id_usable(to_string(guid.data))
             add(*parts, tprint("machine %", to_string(guid.data)));
     } else {
         if Posix.gethostname(name.data, name.count - 1) != 0 name[0] = 0;
@@ -368,20 +373,24 @@ this_machine :: () -> string {
             length := Posix.readlink("/proc/self/ns/pid", link.data, link.count);
             if length > 0 add(*parts, to_string(link.data, length));
             id := read_small_file("/etc/machine-id");
-            if !id id = read_small_file("/var/lib/dbus/machine-id");
-            if id add(*parts, tprint("machine %", id));
+            if !machine_id_usable(id) id = read_small_file("/var/lib/dbus/machine-id");
+            if machine_id_usable(id) add(*parts, tprint("machine %", id));
             boot := read_small_file("/proc/sys/kernel/random/boot_id");
             if boot add(*parts, tprint("boot %", boot));
         }
         #if OS == .MACOS {
-            sysctl_text :: (key: *u8) -> string {
-                text: [128] u8;
-                size: u64 = text.count - 1;
-                if Posix.sysctlbyname(key, text.data, *size, null, 0) != 0 || size == 0 return "";
-                return copy_string(trim(to_string(text.data)));
+            // Not kern.uuid, which is the kernel build's, the same on every Mac running it.
+            uuid: [16] u8;
+            wait := Posix.timespec.{tv_sec = 1};
+            if gethostuuid(uuid.data, *wait) == 0 {
+                hex: [..] string;
+                for uuid {
+                    array_add(*hex, tprint("%", formatInt(it, base = 16, minimum_digits = 2)));
+                    if it_index == 3 || it_index == 5 || it_index == 7 || it_index == 9 array_add(*hex, "-");
+                }
+                id := join(..hex);
+                if machine_id_usable(id) add(*parts, tprint("machine %", id));
             }
-            id := sysctl_text("kern.uuid");  // the hardware's platform UUID
-            if id add(*parts, tprint("machine %", id));
             boot := sysctl_text("kern.bootsessionuuid");
             if boot add(*parts, tprint("boot %", boot));
         }
@@ -390,6 +399,21 @@ this_machine :: () -> string {
 }
 
 #if OS == .LINUX {
+    // All of a file in /proc, however long, read until read() gives nothing.
+    read_proc_file :: (path: *u8) -> string {
+        builder: String_Builder;
+        chunk: [4096] u8;
+        file := Posix.open(path, Posix.O_RDONLY);
+        if file < 0 return "";
+        while true {
+            count := Posix.read(file, chunk.data, chunk.count);
+            if count <= 0 break;
+            append(*builder, chunk.data, count);
+        }
+        Posix.close(file);
+        return builder_to_string(*builder);
+    }
+
     // Up to 255 bytes of a file, trimmed: a file in /proc says its size is 0, so it's read up to what read() gives.
     read_small_file :: (path: *u8) -> string {
         text: [256] u8;
@@ -399,6 +423,44 @@ this_machine :: () -> string {
         Posix.close(file);
         if count <= 0 return "";
         return copy_string(trim(to_string(text.data, count)));
+    }
+}
+
+// systemd writes "uninitialized" until a first boot finishes, the same on every computer then.
+machine_id_usable :: (id: string) -> bool { return trim(id) != "" && trim(id) != "uninitialized"; }
+
+#if OS == .MACOS {
+    sysctl_text :: (key: *u8) -> string {
+        text: [128] u8;
+        size: u64 = text.count - 1;
+        if Posix.sysctlbyname(key, text.data, *size, null, 0) != 0 || size == 0 return "";
+        return copy_string(trim(to_string(text.data)));
+    }
+}
+
+// Whether the file was last written before this computer started: so a lock naming a live process ID is from before a
+// restart, and that ID is someone else's now. Unknown counts as no.
+written_before_this_boot :: (path: string) -> bool {
+    #if OS == .WINDOWS { return false; }
+    else {
+        boot_unix: s64 = 0;
+        #if OS == .LINUX {
+            for split(read_proc_file("/proc/stat"), "\n") if begins_with(it, "btime ") {
+                value, ok := string_to_int(trim(slice(it, 6, it.count - 6)));
+                if ok boot_unix = value;
+            }
+        } else #if OS == .MACOS {
+            boot: Posix.timeval;
+            size: u64 = size_of(Posix.timeval);
+            if Posix.sysctlbyname("kern.boottime", *boot, *size, null, 0) == 0 boot_unix = boot.tv_sec;
+        }
+        if boot_unix <= 0 return false;
+        uptime := cast(s64) Posix.time(null) - boot_unix;
+        modtime, _, exists := file_modtime_and_size(path);
+        if !exists || uptime < 0 return false;
+        // A few seconds' margin, for the clocks' rounding.
+        started := current_time_consensus() - seconds_to_apollo(uptime + 5);
+        return modtime < started;
     }
 }
 
@@ -438,6 +500,9 @@ take_lock :: (b: Binding, lock: string) -> go_on: bool, held: bool {
         // A lock from before machines were recorded names none.
         restarted := machine && restarted_since(machine);
         if machine && machine != this_machine() && !restarted return fail_build(b, tprint("another `libs` (process %, on %) is working on it, or was: on another machine, in another container, or here before a restart. From here, %, there's no telling if that's still running. If it isn't, delete the folder %", owner, machine, this_machine(), from_anywhere(lock))), false;
+        // From before a restart, a live ID is someone else's now, if the lock really was written before this boot: a boot ID
+        // can be faked, as in a mount namespace, while the owner runs.
+        if restarted && process_is_alive(owner) && !written_before_this_boot(tprint("%/%", lock, LOCK_OWNER)) restarted = false;
         if !restarted && process_is_alive(owner) return fail_build(b, tprint("another `libs` (process %) is working on it. If none is running, that ID has gone to another program: delete the folder %", owner, from_anywhere(lock))), false;
         // Renamed first, as only one can do that, and checked after, in case another took the lock over since it was read.
         stale := tprint("%.stale-%", lock, this_process());

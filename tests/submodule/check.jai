@@ -536,28 +536,73 @@ failed_builds_cost_nothing :: (project: string) {
                 check(contains(restarted.output, "before it restarted, so taking it over"), "it takes that over, saying why", restarted.output);
                 check(!file_exists(lock), "it leaves no lock");
                 is_as_fetched("a good archive", project, build, archive, good, stamp);
-                // A live ID from before a restart is someone else's now: this program's ID, which is alive, makes no difference.
+                // A live ID from before a restart is someone else's now, so it's taken over: but only if the lock was written
+                // before this boot began, as a boot ID can be faked while its owner runs. Written now, it's refused.
                 #if OS == .WINDOWS here_now := GetCurrentProcessId(); else here_now := Posix.getpid();
                 make_directory_if_it_does_not_exist(lock);
                 write_entire_file(tprint("%/pid", lock), tprint("%\n% boot 00000000-0000-0000-0000-000000000000\n", here_now, before));
+                refuses("a run after a lock naming a live ID and another boot, written since this one began", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .[tprint("process %", here_now), "delete the folder"], .["taking it over"]);
+                check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
+                passes("dating the lock to 2000", project, "touch", "-t", "200001010000", tprint("%/pid", lock));
                 live := passes("a run after a lock from before a restart naming a live ID", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
-                check(contains(live.output, "before it restarted"), "it takes that over too", live.output);
-                // Without a machine ID, the same host and namespace with another boot could be another computer: never taken over.
-                // Linux only: the machine ID files hidden in a mount namespace.
+                check(contains(live.output, "before it restarted"), "it takes that over", live.output);
+                check(!file_exists(lock), "it leaves no lock");
+                // No machine ID, or systemd's "uninitialized" before a first boot finishes, the same on every computer then: the
+                // same host and namespace with another boot could be another computer, so never taken over. Linux only: the
+                // machine ID files replaced in a mount namespace.
                 #if OS == .LINUX { found_m, before_m := split_from_left(before, " machine "); if found_m {
                     hidden := #string END
-for f in /etc/machine-id /var/lib/dbus/machine-id; do [ -e "$f" ] && { mount --bind /dev/null "$f" || exit 90; }; done
+printf "$5" > "$4/id"
+for f in /etc/machine-id /var/lib/dbus/machine-id; do [ -e "$f" ] && { mount --bind "$4/id" "$f" || exit 90; }; done
 echo "id=[$(cat /etc/machine-id)]"
 mkdir -p "$2"
-printf '2147483644\n%s boot 00000000-0000-0000-0000-000000000000\n' "$1" > "$2/pid"
+printf '2147483644\n%s%s boot 00000000-0000-0000-0000-000000000000\n' "$1" "$6" > "$2/pid"
 jaic "$3" -interp -- libs zstd force offline; echo "rc=$?"
 END;
-                    no_id := run(project, "unshare", "-rm", "bash", "-c", hidden, "script", before_m, lock, build);
-                    check(contains(no_id.output, "id=[]") && contains(no_id.output, "rc=1") && contains(no_id.output, "before a restart") && !contains(no_id.output, "taking it over"), "with no machine ID, a lock from another boot isn't taken over", no_id.output);
-                    check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
-                    delete_directory_tree(lock);
+                    // Each: what the machine ID files hold, and what the lock says after the host and namespace.
+                    cases := string.["", "", "uninitialized\n", " machine uninitialized"];
+                    for 0..cases.count / 2 - 1 {
+                        content := cases[it * 2];
+                        no_id := run(project, "unshare", "-rm", "bash", "-c", hidden, "script", before_m, lock, build, project, content, cases[it * 2 + 1]);
+                        check(contains(no_id.output, tprint("id=[%]", trim(content))) && contains(no_id.output, "rc=1") && contains(no_id.output, "before a restart") && !contains(no_id.output, "taking it over"), tprint("with a machine ID of \"%\", a lock from another boot isn't taken over", trim(content)), no_id.output);
+                        check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
+                        delete_directory_tree(lock);
+                    }
+                    file_delete(tprint("%/id", project));
                 } }
             }
+        }
+    }
+
+    // A boot ID faked in a mount namespace while a real `libs` holds the lock: the lock was written since this boot began, so
+    // it isn't taken over, and the two never work on one folder. Linux only: `unshare`.
+    #if OS == .LINUX {
+        write_entire_file(script, tprint("%sleep_milliseconds(15000); exit(1); }\n", prelude));
+        holder: Process;
+        holding := create_process(*holder, "jaic", build, "-interp", "--", "libs", "zstd", "force", "offline", working_directory = project, capture_and_return_output = true);
+        check(holding, "starting a build that holds the lock");
+        if holding {
+            waited := 0;
+            while waited < 60000 && !file_exists(kept) { sleep_milliseconds(100); waited += 100; }
+            owner_before := read_entire_file(tprint("%/pid", lock), log_errors = false);
+            check(owner_before != "", "it holds the lock");
+            faked := #string END
+printf '11111111-2222-3333-4444-555555555555\n' > "$3/fake_boot_id"
+mount --bind "$3/fake_boot_id" /proc/sys/kernel/random/boot_id || exit 90
+echo "boot=[$(cat /proc/sys/kernel/random/boot_id)]"
+jaic "$1" -interp -- libs zstd offline; echo "rc=$?"
+END;
+            second := run(project, "unshare", "-rm", "bash", "-c", faked, "script", build, lock, project);
+            check(contains(second.output, "boot=[11111111-2222-3333-4444-555555555555]"), "the namespace has another boot ID", second.output);
+            check(contains(second.output, "rc=1") && contains(second.output, "is working on it") && !contains(second.output, "taking it over"), "a live owner's lock isn't taken over for a faked boot ID", second.output);
+            check(read_entire_file(tprint("%/pid", lock), log_errors = false) == owner_before && file_exists(kept), "the owner still holds it, with its work aside", second.output);
+            file_delete(tprint("%/fake_boot_id", project));
+            kill_process(*holder);
+            get_process_result(*holder);
+            deinit(*holder);
+            after := passes("the run after that owner is killed", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+            check(contains(after.output, "taking it over") && contains(after.output, "didn't finish"), "then it's taken over", after.output);
+            is_as_fetched("a good archive", project, build, archive, good, stamp);
         }
     }
 
