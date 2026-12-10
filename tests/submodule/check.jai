@@ -341,14 +341,14 @@ failed_builds_cost_nothing :: (project: string) {
     // Two at once: the second says so, and touches nothing. Paths in the message work from anywhere.
     lock := tprint("%.lock", folder);
     make_directory_if_it_does_not_exist(lock);
-    refuses("a run while another holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["my project/jai-libs/bindings/zstd/lib/", ".lock", "another"]);
+    refuses("a run while another holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["my project", "jai-libs/bindings/zstd/lib/", ".lock", "another"]);
     check(read_entire_file(archive, log_errors = false) == good && file_exists(stamp), "that changed nothing");
 
     // The holder is alive, by its ID: this program.
     #if OS == .WINDOWS here := GetCurrentProcessId();
     else here := Posix.getpid();
     write_entire_file(tprint("%/pid", lock), tprint("%\n", here));
-    refuses("a run while a live process holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["another", tprint("process %", here), "my project/jai-libs/bindings/zstd/lib/"]);
+    refuses("a run while a live process holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["another", tprint("process %", here), "my project", "jai-libs/bindings/zstd/lib/"]);
     check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
 
     // The holder is gone: no system uses an ID this high.

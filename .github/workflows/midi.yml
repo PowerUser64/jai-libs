@@ -42,8 +42,8 @@ jobs:
       - name: Build and run the example needing audio-plugin
         working-directory: libs/midi/examples/audio_plugin_events
         run: |
-          jacket build audio_plugin_events.jai -o -exe audio_plugin_events.exe
-          ./audio_plugin_events.exe
+          jacket build audio_plugin_events.jai -o -exe .build/audio_plugin_events.exe
+          ./.build/audio_plugin_events.exe
       - name: Run the example in the interpreter
         run: jaic examples/hello.jai -import_dir .. -interp
       - name: Run the tests
