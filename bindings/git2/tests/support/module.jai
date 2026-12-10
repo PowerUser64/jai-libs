@@ -154,7 +154,13 @@ commit_file :: (t: *Test, repo: Git_Repository, name: string, content: string, m
 
 // Writes `content` to `<workdir>/<path>`.
 write_file :: (t: *Test, repo: Git_Repository, path: string, content: string) {
-    full := tprint("%0%", workdir(repo), path);
+    // A repository that failed to open has no working tree: without this, `path` would land in the current folder.
+    top := workdir(repo);
+    if !top {
+        fail(t, tprint("no working tree to write % in", path));
+        return;
+    }
+    full := tprint("%0%", top, path);
     make_directory_if_it_does_not_exist(path_strip_filename(full), recursive = true);
     if !write_entire_file(full, content) fail(t, tprint("couldn't write %", full));
 }
