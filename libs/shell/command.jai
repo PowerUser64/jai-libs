@@ -408,7 +408,8 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
         if r.status == .EXITED && (r.exit_code == 0 || (ok_codes && is_ok_code(ok_codes, r.exit_code))) ok = true;
         if r.status == .EXITED && !check && !r.error ok = true;
         if r.status == .SIGNALED && r.signal == SIGPIPE_NUMBER && i < stages.count - 1 ok = true;
-                if r.error && r.status != .NOT_STARTED ok = false;
+        #if OS == .WINDOWS { if r.status == .EXITED && reader_left[i + 1] ok = true; }
+        if r.error && r.status != .NOT_STARTED ok = false;
         if ok continue;
         result.status = r.status;
         result.exit_code = r.exit_code;
@@ -588,7 +589,7 @@ write_error_line :: (text: string) {
 
 // A Windows exception ending a process leaves its NTSTATUS as the exit code, as 0xC0000005 for an access violation.
 is_windows_crash :: (code: int) -> bool {
-    #if OS == .WINDOWS return false;
+    #if OS == .WINDOWS return code >= 0xC000_0000 && code <= 0xFFFF_FFFF;
     else return false;
 }
 

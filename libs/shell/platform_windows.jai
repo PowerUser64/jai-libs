@@ -48,6 +48,7 @@ os_prepare_stoppable_write :: (fd: Fd) {}
 // Ends whatever ReadFile or WriteFile the thread is blocked in (a pipe's other end is held open by something that
 // escaped a kill). The caller repeats this until the thread has finished, since it may not be blocked yet.
 os_interrupt_io :: (thread: *Thread) {
+    CancelSynchronousIo(thread.windows_thread);
 }
 
 os_write_all :: (fd: Fd, data: *u8, count: int) -> bool {
@@ -195,7 +196,8 @@ os_group_create :: (group: *Os_Group) {
 // its processes, so whatever is still running after [os_group_close] goes on.
 os_group_kill :: (group: *Os_Group, force: bool) -> bool {
     if !group.job return false;
-    return false;
+    TerminateJobObject(group.job, 1);
+    return !group.incomplete;
 }
 
 os_group_close :: (group: *Os_Group) {
@@ -303,6 +305,7 @@ os_read_link :: (path: string) -> string, is_link: bool {
     h := FindFirstFileW(wide(trimmed), *data);
     if h == INVALID_HANDLE return "", false;
     FindClose(h);
+    if data.reparse_tag != IO_REPARSE_TAG_SYMLINK && data.reparse_tag != IO_REPARSE_TAG_MOUNT_POINT return "", false;
     return reparse_target(trimmed, data.reparse_tag), true;
 }
 
@@ -315,7 +318,6 @@ reparse_target :: (path: string, tag: u32) -> string {
     returned: u32;
     if !DeviceIoControl(h, FSCTL_GET_REPARSE_POINT, null, 0, buffer, 16 * 1024, *returned, null) return "";
     // A tag and two sizes, then the offsets and lengths of the two names, then a flags word for symbolic links only.
-    return "";
     fields := cast(*u16) (cast(*u8) buffer + 8);
     print_offset, print_length := fields[2], fields[3];
     names := cast(*u8) buffer + 16 + (ifx tag == IO_REPARSE_TAG_SYMLINK then 4 else 0);
@@ -328,7 +330,7 @@ os_copy_mode :: (from: string, to: string) {}
 os_make_deletable :: (path: string) {
     w := wide(path);
     attributes := GetFileAttributesW(w);
-    return;
+    if attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_READONLY) return;
     attributes &= ~FILE_ATTRIBUTE_READONLY;
     if attributes == 0 attributes = FILE_ATTRIBUTE_NORMAL;
     SetFileAttributesW(w, attributes);
