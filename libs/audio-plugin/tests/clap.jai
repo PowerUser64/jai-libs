@@ -40,6 +40,15 @@ clap_and_au_adapters :: (t: *Test) {
     scale_editor_checks();          // tests/gui_scale.jai
     latency_checks();               // tests/latency.jai
     lv2_checks();                   // tests/lv2.jai
+    // tests/presets.jai: plugins with no presets are as they were, here as this test builds them.
+    no_presets_golden_has_every_plugin();
+    gain_path();
+    a_plugin_with_no_presets_is_as_it_was("examples/gain/Gain");
+    build("examples/synth/build.jai", "examples/synth/Synth.clap");
+    a_plugin_with_no_presets_is_as_it_was("examples/synth/Synth");
+    probe_path();
+    a_plugin_with_no_presets_is_as_it_was("tests/probe/Probe");
+    #if OS == .MACOS au_plugins_with_no_presets_have_no_list();
 } @test
 
 #if OS == .WINDOWS EXE :: ".exe"; else EXE :: "";

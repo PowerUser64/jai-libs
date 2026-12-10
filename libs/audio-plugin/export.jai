@@ -43,7 +43,8 @@ Export_Options :: struct {
 //   at that rate, for hosts to compensate. Hosts may ask before `activate`, so it must depend on the rate and nothing
 //   that changes while active; the core asks once per activation and reports that until the next;
 // - `runtime_params :: () -> [] Param_Info`, parameters known only at run time, after the @Param ones (see
-//   join_runtime_params in params.jai).
+//   join_runtime_params in params.jai);
+// - `PRESETS :: Plugin_Preset(T).[.{"Warm", .{cutoff = 800}}, ...];`, factory presets (see presets.jai).
 // Fields with `@Param` notes are its parameters (see params.jai), saved and loaded as its state (see state.jai).
 export_plugin :: ($T: Type, options: Export_Options = .{}) -> string {
     _ := collect_params(T);   // stops the build here, naming the field, if a @Param note is wrong
@@ -120,6 +121,10 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
         extra: [] Param_Info;
         with_main_context(#code { extra = T.runtime_params(); });
         c.params = join_runtime_params(PARAMS, extra, size_of(T), T.INFO.name);
+    }
+    #if #exists(T.PRESETS) {
+        PRESETS_LIST :: #run collect_presets(T);
+        c.presets = PRESETS_LIST;
     }
     c.create = () -> *void { return new_plugin_struct(T); };
     c.destroy = free_plugin_struct;

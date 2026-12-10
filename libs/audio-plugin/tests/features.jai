@@ -736,6 +736,7 @@ features_through_the_formats :: (t: *Test) {
     features_in_clap(clap_path);
     features_in_vst3(vst3_path);
     features_in_lv2(lv2_path);
+    a_plugin_with_no_presets_is_as_it_was("tests/features/Features");   // tests/presets.jai, here as this test builds it
     resizing_in_the_formats();
     a_preset_of_any_size_reaches_a_clap_host_whole();
     a_parameter_in_the_midi_range_stops_the_factory();
