@@ -200,7 +200,7 @@ jobs:
       - name: Check Presets.lv2 against the LV2 specifications, and read its presets with lilv
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
-          sudo apt-get update && sudo apt-get install -y lilv-utils lv2-dev sordi python3-lilv
+          sudo apt-get update && sudo apt-get install -y lilv-utils lv2-dev sordi
           mkdir -p "$HOME/.lv2" && cp -R tests/features/presets/Presets.lv2 tests/features/presets/names/Names.lv2 "$HOME/.lv2/"
           lv2_validate tests/features/presets/Presets.lv2/manifest.ttl tests/features/presets/Presets.lv2/Presets.ttl
           lv2_validate tests/features/presets/names/Names.lv2/manifest.ttl tests/features/presets/names/Names.lv2/Names.ttl

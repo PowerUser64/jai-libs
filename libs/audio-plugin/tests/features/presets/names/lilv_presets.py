@@ -4,10 +4,8 @@
 #
 #   LV2_PATH=<folder holding Names.lv2> python3 lilv_presets.py
 #
-# Uses the system's lilv Python module (python3-lilv); set LILV_PY to a folder holding another lilv.py to use that.
-import os, struct, sys
-if os.environ.get("LILV_PY"): sys.path.insert(0, os.environ["LILV_PY"])
-import lilv
+# Calls lilv's C library (liblilv-0.so.0, from lilv-utils) through ctypes, as Ubuntu 22.04 has no python3-lilv.
+import ctypes, struct, sys
 
 def f32(x): return struct.unpack("<f", struct.pack("<f", x))[0]
 
@@ -32,30 +30,69 @@ failures = []
 def check(ok, what):
     if not ok: failures.append(what)
 
-world = lilv.World()
-world.load_all()
-pset = lilv.Namespace(world, "http://lv2plug.in/ns/ext/presets#")
-lv2 = lilv.Namespace(world, "http://lv2plug.in/ns/lv2core#")
-rdfs = lilv.Namespace(world, "http://www.w3.org/2000/01/rdf-schema#")
-plugin = world.get_all_plugins().get_by_uri(world.new_uri(URI))
-if plugin is None: sys.exit(f"lilv finds no {URI}: is LV2_PATH right?")
+L = ctypes.CDLL("liblilv-0.so.0")
+P = ctypes.c_void_p
+def fn(name, result, *args):
+    f = getattr(L, name); f.restype = result; f.argtypes = list(args); return f
+world_new = fn("lilv_world_new", P)
+load_all = fn("lilv_world_load_all", None, P)
+all_plugins = fn("lilv_world_get_all_plugins", P, P)
+new_uri = fn("lilv_new_uri", P, P, ctypes.c_char_p)
+plugin_by_uri = fn("lilv_plugins_get_by_uri", P, P, P)
+num_ports = fn("lilv_plugin_get_num_ports", ctypes.c_uint32, P)
+port_by_index = fn("lilv_plugin_get_port_by_index", P, P, ctypes.c_uint32)
+port_symbol = fn("lilv_port_get_symbol", P, P, P)
+port_range = fn("lilv_port_get_range", None, P, P, ctypes.POINTER(P), ctypes.POINTER(P), ctypes.POINTER(P))
+related = fn("lilv_plugin_get_related", P, P, P)
+load_resource = fn("lilv_world_load_resource", ctypes.c_int, P, P)
+find_nodes = fn("lilv_world_find_nodes", P, P, P, P, P)
+world_get = fn("lilv_world_get", P, P, P, P, P)
+nodes_begin = fn("lilv_nodes_begin", P, P)
+nodes_get = fn("lilv_nodes_get", P, P, P)
+nodes_next = fn("lilv_nodes_next", P, P, P)
+nodes_is_end = fn("lilv_nodes_is_end", ctypes.c_bool, P, P)
+as_string = fn("lilv_node_as_string", ctypes.c_char_p, P)
+as_float = fn("lilv_node_as_float", ctypes.c_float, P)
+is_float = fn("lilv_node_is_float", ctypes.c_bool, P)
+is_int = fn("lilv_node_is_int", ctypes.c_bool, P)
 
-for i in range(plugin.get_num_ports()):
-    port = plugin.get_port_by_index(i)
-    symbol = str(port.get_symbol())
+def text(node): return as_string(node).decode("utf-8")
+def number(node):
+    # lilv gives a float, as a host's port value is.
+    check(bool(node) and (is_float(node) or is_int(node)), "a value that isn't a number")
+    return float(as_float(node)) if node else None
+def each(nodes):
+    out = []
+    i = nodes_begin(nodes)
+    while not nodes_is_end(nodes, i):
+        out.append(nodes_get(nodes, i))
+        i = nodes_next(nodes, i)
+    return out
+
+world = world_new()
+load_all(world)
+uri_of = lambda u: new_uri(world, u.encode())
+PSET, LV2, RDFS = "http://lv2plug.in/ns/ext/presets#", "http://lv2plug.in/ns/lv2core#", "http://www.w3.org/2000/01/rdf-schema#"
+plugin = plugin_by_uri(all_plugins(world), uri_of(URI))
+if not plugin: sys.exit(f"lilv finds no {URI}: is LV2_PATH right?")
+
+for i in range(num_ports(plugin)):
+    port = port_by_index(plugin, i)
+    symbol = text(port_symbol(plugin, port))
     if symbol not in RANGES: continue
-    default, minimum, maximum = port.get_range()
-    got = (float(default), float(minimum), float(maximum))
+    default, minimum, maximum = P(), P(), P()
+    port_range(plugin, port, ctypes.byref(default), ctypes.byref(minimum), ctypes.byref(maximum))
+    got = (number(default), number(minimum), number(maximum))
     check(got == RANGES[symbol], f"port {symbol}: default, minimum, maximum {got}, want {RANGES[symbol]}")
 
 seen = {}
-for preset in plugin.get_related(pset.Preset):
-    uri = str(preset)
-    world.load_resource(preset)
-    labels = [str(n) for n in world.find_nodes(preset, rdfs.label, None)]
+for preset in each(related(plugin, uri_of(PSET + "Preset"))):
+    uri = text(preset)
+    load_resource(world, preset)
+    labels = [text(n) for n in each(find_nodes(world, preset, uri_of(RDFS + "label"), None))]
     values = {}
-    for port in world.find_nodes(preset, lv2.port, None):
-        values[str(world.get(port, lv2.symbol, None))] = float(world.get(port, pset.value, None))
+    for port in each(find_nodes(world, preset, uri_of(LV2 + "port"), None)):
+        values[text(world_get(world, port, uri_of(LV2 + "symbol"), None))] = number(world_get(world, port, uri_of(PSET + "value"), None))
     check(len(labels) == 1, f"{uri}: labels {labels}")
     if labels: seen[labels[0]] = (uri, values)
 
