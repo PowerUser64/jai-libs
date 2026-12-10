@@ -354,6 +354,44 @@ if err.kind print("not saved: %\n", err.message);
 
 A statement's failure doesn't end a transaction by itself: check each one and `break`, as above, or what came before it still commits.
 
+So a body that drops the error of an ORM write doesn't compile:
+
+```
+main.jai:12:9: error[metaprogram-report]: `insert_id` in a `for transaction` body: nothing looks at its error. If it fails,
+the rest still commits. Check it: `value, e := insert_id(...); if e.kind { err = e; break; }`. If a failure here really
+doesn't matter, say so: `unchecked_write(insert_id(...))`.
+```
+
+The writes are `insert`, `insert_id`, `upsert`, `insert_many`, `insert_or_ignore`, `update`, `update_where`, `update_all`, `delete`, `delete_by_id`, `delete_where`, `delete_all`, `create_table`, `create_tables`, `migrate` and `apply_plan`, anywhere in the body, including nested blocks, loops and `defer`.
+
+| In a body | |
+|---|---|
+| `insert_id(db, x);` | Refused |
+| `id := insert_id(db, x);`, `insert_id(db, x).value` | Refused: the value is taken and the error dropped |
+| `id, _ := insert_id(db, x);`, `_ = update(db, x);` | Refused |
+| `_, e := insert_id(db, x);` and `e` never mentioned again, or only as `_ = e;` | Refused |
+| `_, e = insert_id(db, x); _, e = insert_id(db, y);` with no look between | Refused |
+| `for rows { _, e = insert_id(db, it); }` with `e` declared outside and no look inside the loop | Refused |
+| `_, e := insert_id(db, x); if e.kind { err = e; break; }`, at any depth | Fine |
+| `e := update(db, x);` and any later mention of `e`, `if update(db, x).kind break;`, `report(update(db, x));`, `return update(db, x);` | Fine |
+| `_, err = insert_id(db, x);`, or into a member or an element | Fine: passed on |
+| Reads: `select`, `find`, `count` and the rest | Fine: a failed read writes nothing |
+| `unchecked_write(insert_id(db, x));` | Fine: you said so |
+
+`unchecked_write` is the one way to say a failure really doesn't matter, and it's easy to search for. `, _` isn't a way to say it, as it's what people type to quiet a compiler. Without `unchecked_write`, the only way to mean it would be an empty `if e.kind {}`, which says it less clearly.
+
+Your own procedures are left alone, even with the same names: `update(*state, dt)` is fine, since the check also looks for a database as the first argument. A procedure of yours named like an ORM write and taking a `Sqlite_Db` first is treated as one.
+
+#### What the check can't see
+
+It reads the body as written. It's a check for a common mistake, and doesn't prove a transaction is right.
+
+- **A procedure called from the body can still hide a failure.** If `add_tag(db, x)` calls `insert_id` and ignores the error, the body compiles, and the rest commits. The same goes for code from `#insert` or a macro, a procedure pointer, and a `#bake_arguments` that fixes the database. If a helper can fail, have it return the error, and check that.
+- **Raw SQL isn't covered.** `exec` and `query_*` belong to `sqlite`, so an unchecked `exec(db, "insert ...")` in a body compiles, and can fail silently.
+- **Any mention of the variable counts as looking.** `if e.kind {}` passes, and so does a look in only one arm of an `if`. It doesn't follow every path.
+- **An error stored outside the body counts as passed on,** in a variable declared outside the block, a member or an element, as what happens after the block can't be seen. Only `break` and `return` stop the commit, so setting `err` without a `break` still commits what the body did.
+- A write followed at once by `break` is refused like any other, although the rollback makes the failure harmless. Check it anyway, or use `unchecked_write`.
+
 `transaction` takes the write lock at the start, waiting up to the busy timeout. Inside another transaction it becomes a savepoint, so an inner `break` undoes only the inner body. A failed commit lands in `err`, and is rolled back.
 
 That's why it isn't SQLite's default. A deferred transaction that reads and then writes can't wait for the lock it needs: SQLite fails it at once with `.BUSY`, whatever the timeout, as its snapshot may be stale. With four threads doing that on one WAL file and a 5-second timeout, about 250 to 350 of 400 transactions failed from one run to the next, and none with the lock taken first. So for a transaction that only reads, and shouldn't hold up writers, say `mode = .DEFERRED`. On a connection under `PRAGMA query_only`, you must: the default gives `.READONLY`, as taking the write lock is what that pragma refuses.
@@ -486,6 +524,7 @@ Compile errors land on your line, except one kind: a mistake **inside** a parame
 
 There are no outside users yet, but code from before these should know:
 
+- **A `for transaction` body with an unchecked ORM write no longer compiles.** See [Transactions](#transactions). That includes `x := insert_id(...)` and `x, _ := insert_id(...)`. Check the error, or wrap the call in `unchecked_write` if a failure really doesn't matter. In this repository it took 15 changed writes in tests and 8 in examples and doc examples, and none of those needed its logic changed.
 - **`transaction(db, *err)` now takes the write lock at the start.** It was `.DEFERRED`. A read-only transaction should say `mode = .DEFERRED`, or it holds up writers, and under `PRAGMA query_only` it fails with `.READONLY`.
 - **`Orm_Id` has a second parameter, `Key`, defaulting to `s64`.** `Orm_Id(T)` means what it did. A procedure of yours taking `Orm_Id($T)` won't match `Orm_Id(T, string)`: write `Orm_Id($T, $K)`.
 - **`id_of` and `insert_id` return `Orm_Id(T, key type)`**, which is the same type as before for an integer key.

@@ -1,0 +1,371 @@
+// The compile-time check of a `for transaction` body. What it refuses is in compile_fail/tx_*; what's here has to compile,
+// and to do what it says when it runs.
+
+Tx_Row :: struct @table(tx_rows) { id: s64; @primary_key n: int; }
+
+tx_db :: () -> Sqlite_Db {
+    db := memory_db();
+    create_table(db, Tx_Row);
+    exec(db, "create unique index tx_one_n on tx_rows(n)");
+    return db;
+}
+
+// Fails on a duplicate `n` and says nothing: what the check can't see.
+tx_hiding_helper :: (db: Sqlite_Db, n: int) {
+    insert_id(db, Tx_Row.{n = n});
+}
+
+checking_each_writer_compiles_and_commits :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err: Sqlite_Error;
+    for transaction(db, *err) {
+        row, e1 := insert(db, Tx_Row.{n = 1});
+        defer free_row(*row);
+        if e1.kind { err = e1; break; }
+        id, e2 := insert_id(db, Tx_Row.{n = 2});
+        if e2.kind { err = e2; break; }
+        up, e3 := upsert(db, Tx_Row.{n = 3}, #code it.n);
+        defer free_row(*up);
+        if e3.kind { err = e3; break; }
+        added, e4 := insert_or_ignore(db, Tx_Row.[.{n = 4}]);
+        if e4.kind { err = e4; break; }
+        e5 := insert_many(db, Tx_Row.[.{n = 5}, .{n = 6}]);
+        if e5.kind { err = e5; break; }
+        e6 := update(db, Tx_Row.{id = id.value, n = 20});
+        if e6.kind { err = e6; break; }
+        changed, e7 := update_where(db, Tx_Row, #code it.n = 21, #code it.n == 20);
+        if e7.kind { err = e7; break; }
+        e8 := delete(db, Tx_Row.{id = id.value});
+        if e8.kind { err = e8; break; }
+        e9 := delete_by_id(db, Tx_Row, row.id);
+        if e9.kind { err = e9; break; }
+        gone, e10 := delete_where(db, Tx_Row, #code it.n == 3);
+        if e10.kind { err = e10; break; }
+        everyone, e11 := update_all(db, Tx_Row, #code it.n = it.n + 10);
+        if e11.kind { err = e11; break; }
+        expect_equal(added, 1);
+        expect_equal(changed, 1);
+        expect_equal(gone, 1);
+        expect_equal(everyone, 3);
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_text(db, "select group_concat(n) from (select n from tx_rows order by n)"), "14,15,16");
+
+    for transaction(db, *err) {
+        emptied, e := delete_all(db, Tx_Row);
+        if e.kind { err = e; break; }
+        expect_equal(emptied, 3);
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_int(db, "select count(*) from tx_rows"), 0);
+} @test
+
+// Compiled for what it proves about the check, never run: these belong outside a transaction.
+schema_writers_compile_when_checked :: (t: *Test) {
+    never := false;
+    if !never return;
+    db: Sqlite_Db;
+    plan: Schema_Plan;
+    err: Sqlite_Error;
+    for transaction(db, *err) {
+        e1 := create_table(db, Tx_Row);
+        if e1.kind break;
+        e2 := create_tables(db, Type.[Tx_Row]);
+        if e2.kind break;
+        applied, e3 := migrate(db, Orm_Migration.[]);
+        if e3.kind break;
+        e4 := apply_plan(db, plan, .ADDITIVE);
+        if e4.kind break;
+    }
+} @test
+
+a_checked_failure_rolls_back_everything :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err: Sqlite_Error;
+    for transaction(db, *err) {
+        _, e := insert_id(db, Tx_Row.{n = 1});
+        if e.kind { err = e; break; }
+        _, e2 := insert_id(db, Tx_Row.{n = 1});
+        if e2.kind { err = e2; break; }
+        expect(false, "a duplicate went in");
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
+    expect_equal(raw_int(db, "select count(*) from tx_rows"), 0);
+} @test
+
+// Every shape here is correct, and refusing any of them is the bug this guards against.
+the_ways_of_looking_at_an_error_all_compile :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err: Sqlite_Error;
+    yes := true;
+    no := false;
+
+    Holder :: struct { error: Sqlite_Error; }
+    holder: Holder;
+    errors: [2] Sqlite_Error;
+    take :: (e: Sqlite_Error) -> Sqlite_Error { return e; }
+
+    for transaction(db, *err) {
+        // In a condition, and passed on as an argument.
+        if update(db, Tx_Row.{id = 99}).kind == .NONE { expect(yes); }
+        expect_equal(take(update(db, Tx_Row.{id = 99})).kind, Sqlite_Error_Kind.NONE);
+
+        // Into a member or an element, which the check takes as passing it on.
+        _, holder.error = insert_id(db, Tx_Row.{n = 1});
+        _, errors[1] = insert_id(db, Tx_Row.{n = 2});
+        errors[0] = update(db, Tx_Row.{id = 99});
+
+        // A name of `:` beside an assignment, as in orm_tracker.
+        n:, err = update_where(db, Tx_Row, #code it.n = 3, #code it.n == 2);
+        if err.kind break;
+        expect_equal(n, 1);
+
+        // Stored, then something else, then checked.
+        _, stored := insert_id(db, Tx_Row.{n = 4});
+        count_now := raw_int(db, "select count(*) from tx_rows");
+        expect_equal(count_now, 3);
+        if stored.kind { err = stored; break; }
+
+        // Copied, and the copy is its business.
+        _, original := insert_id(db, Tx_Row.{n = 5});
+        copy := original;
+        expect_equal(copy.kind, Sqlite_Error_Kind.NONE);
+
+        // Through a pointer taken before the write.
+        through: Sqlite_Error;
+        pointer := *through;
+        _, through = insert_id(db, Tx_Row.{n = 6});
+        expect_equal(pointer.kind, Sqlite_Error_Kind.NONE);
+
+        // Assigned in either arm of an `if`: one doesn't replace the other.
+        either: Sqlite_Error;
+        if yes { _, either = insert_id(db, Tx_Row.{n = 7}); } else { _, either = insert_id(db, Tx_Row.{n = 8}); }
+        if either.kind { err = either; break; }
+
+        // From an `ifx`.
+        chosen := ifx no then update(db, Tx_Row.{id = 99}) else update(db, Tx_Row.{id = 98});
+        if chosen.kind { err = chosen; break; }
+
+        // Reused, with a look each time.
+        again: Sqlite_Error;
+        _, again = insert_id(db, Tx_Row.{n = 9});
+        if again.kind { err = again; break; }
+        _, again = insert_id(db, Tx_Row.{n = 10});
+        if again.kind { err = again; break; }
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(holder.error.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(errors[1].kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_int(db, "select count(*) from tx_rows"), 8);
+} @test
+
+blocks_loops_and_defers_compile_when_checked :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err: Sqlite_Error;
+    yes := true;
+    for transaction(db, *err) {
+        // Nested blocks.
+        if yes {
+            if yes {
+                _, e := insert_id(db, Tx_Row.{n = 1});
+                if e.kind { err = e; break; }
+            }
+        }
+
+        // A loop, with the check inside it, before or after the write.
+        for 2..3 {
+            _, e := insert_id(db, Tx_Row.{n = it});
+            if e.kind { err = e; break; }
+        }
+        if err.kind break;
+        looped: Sqlite_Error;
+        for 4..5 {
+            if looped.kind break;
+            _, looped = insert_id(db, Tx_Row.{n = it});
+        }
+        if looped.kind { err = looped; break; }
+
+        before: Sqlite_Error;
+        for 12..13 {
+            if before.kind { err = before; break; }
+            _, before = insert_id(db, Tx_Row.{n = it});
+        }
+        if err.kind break;
+
+        // A defer of something else, and a defer that does the looking.
+        row, e := insert(db, Tx_Row.{n = 6});
+        defer free_row(*row);
+        if e.kind { err = e; break; }
+        later: Sqlite_Error;
+        defer if later.kind err = later;
+        _, later = insert_id(db, Tx_Row.{n = 7});
+
+        // A defer that clears a variable doesn't replace the error before the look at it: it runs afterwards.
+        _, looked_at := insert_id(db, Tx_Row.{n = 10});
+        defer looked_at = .{};
+        if looked_at.kind { err = looked_at; break; }
+
+        // A write inside a defer, checked there. It commits with the rest: the defer runs as the body ends.
+        defer {
+            _, e := insert_id(db, Tx_Row.{n = 8});
+            if e.kind err = e;
+        }
+
+        // A write after a check of something else.
+        if raw_int(db, "select count(*) from tx_rows") < 7 { err.kind = .ERROR; break; }
+        _, e2 := insert_id(db, Tx_Row.{n = 9});
+        if e2.kind { err = e2; break; }
+
+        // Baking a write makes a procedure, and writes nothing yet.
+        baked :: #bake_arguments insert_id(value = Tx_Row.{n = 11});
+        _, e3 := baked(db);
+        if e3.kind { err = e3; break; }
+
+        // `return` hands its error on, in a procedure of its own.
+        local :: (db: Sqlite_Db) -> Sqlite_Error { return update(db, Tx_Row.{id = 99}); }
+        if local(db).kind break;
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_int(db, "select count(*) from tx_rows"), 13);
+} @test
+
+an_inner_block_can_report_to_a_variable_outside_it :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err, inner_err, seen: Sqlite_Error;
+    for transaction(db, *err) {
+        for transaction(db, *inner_err) {
+            _, seen = insert_id(db, Tx_Row.{n = 1});
+        }
+        if seen.kind || inner_err.kind { err = seen; break; }
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_int(db, "select count(*) from tx_rows"), 1);
+} @test
+
+reads_need_no_check :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    exec(db, "insert into tx_rows(n) values (1)");
+    err: Sqlite_Error;
+    for transaction(db, *err) {
+        n := count(db, Tx_Row);
+        expect_equal(n, 1);
+        count(db, Tx_Row);
+        there := exists(db, Tx_Row, #code it.n == 1);
+        expect(there);
+        row := find(db, Tx_Row, 1);
+        expect_equal(row.n, 1);
+        rows := select(db, Tx_Row);
+        defer free_rows(rows);
+        expect_equal(rows.count, 1);
+        one := find_where(db, Tx_Row, #code it.n == 1);
+        expect_equal(one.n, 1);
+        total := select_value(db, int, Tx_Row, #code it.n);
+        expect_equal(total, 1);
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+} @test
+
+// Names are only the ORM's if the first argument is a database.
+your_own_procedures_with_the_same_names_are_left_alone :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err: Sqlite_Error;
+    total := 0;
+    update :: (sum: *int, by: int) -> int { sum.* += by; return sum.*; }
+    insert :: (sum: *int, by: int) -> int, bool { sum.* += by; return sum.*, true; }
+    delete :: (sum: *int) { sum.* = 0; }
+    for transaction(db, *err) {
+        update(*total, 1);
+        now := update(*total, 1);
+        expect_equal(now, 2);
+        insert(*total, 1);
+        delete(*total);
+        update(by = 5, sum = *total);
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(total, 5);
+} @test
+
+unchecked_write_says_a_failure_is_fine_and_it_commits :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    exec(db, "insert into tx_rows(n) values (1)");
+    err: Sqlite_Error;
+    for transaction(db, *err) {
+        unchecked_write(insert_id(db, Tx_Row.{n = 1}));    // A duplicate: fails, on purpose ignored.
+        kept := unchecked_write(insert_id(db, Tx_Row.{n = 2}));
+        expect(kept.value > 0);
+        unchecked_write(update(db, Tx_Row.{id = kept.value, n = 3}));
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_text(db, "select group_concat(n) from (select n from tx_rows order by n)"), "1,3");
+} @test
+
+// The limit the README states. If this ever stops committing, the README is wrong.
+a_helper_called_from_the_body_can_still_hide_a_failure :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err: Sqlite_Error;
+    for transaction(db, *err) {
+        tx_hiding_helper(db, 1);
+        tx_hiding_helper(db, 1);    // Fails on the unique index, and nobody hears.
+        tx_hiding_helper(db, 2);
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_text(db, "select group_concat(n) from (select n from tx_rows order by n)"), "1,2");
+} @test
+
+tx_hiding_macro :: (db: Sqlite_Db, n: int) #expand {
+    insert_id(db, Tx_Row.{n = n});
+}
+
+// The README says a macro or a procedure pointer hides it too, and so does `#insert`.
+macros_pointers_and_inserts_hide_a_failure_too :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    exec(db, "insert into tx_rows(n) values (1)");
+    err: Sqlite_Error;
+    pointer: (db: Sqlite_Db, n: int) = tx_hiding_helper;
+    for transaction(db, *err) {
+        tx_hiding_macro(db, 1);
+        pointer(db, 1);
+        #insert "insert_id(db, Tx_Row.{n = 1});";
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_int(db, "select count(*) from tx_rows"), 1);
+} @test
+
+// So is the raw `exec` of `sqlite`, which isn't an ORM call.
+raw_exec_is_not_checked_either :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err: Sqlite_Error;
+    for transaction(db, *err) {
+        exec(db, "insert into tx_rows(n) values (1)");
+        exec(db, "insert into tx_rows(n) values (1)");
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_int(db, "select count(*) from tx_rows"), 1);
+} @test
+
+// A variable that lives past the block can be looked at after it, which the check can't see. If nobody does, the failure
+// is lost: this is the same limit, and the body still commits.
+an_error_stored_outside_the_body_is_taken_as_passed_on :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    exec(db, "insert into tx_rows(n) values (1)");
+    err, outside: Sqlite_Error;
+    for transaction(db, *err) {
+        _, outside = insert_id(db, Tx_Row.{n = 1});
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(outside.kind, Sqlite_Error_Kind.CONSTRAINT);
+} @test
+
+// Assigning the block's own error doesn't stop the commit: only `break` or `return` do.
+setting_the_blocks_error_without_break_still_commits :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    exec(db, "insert into tx_rows(n) values (1)");
+    err: Sqlite_Error;
+    for transaction(db, *err) {
+        _, e := insert_id(db, Tx_Row.{n = 2});
+        if e.kind { err = e; break; }
+        _, err = insert_id(db, Tx_Row.{n = 1});
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
+    expect_equal(raw_int(db, "select count(*) from tx_rows"), 2);
+} @test
