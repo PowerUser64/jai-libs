@@ -44,6 +44,8 @@ else #assert(false, "ffmpeg: no prebuilt library for this OS and CPU");
 #if OS == .LINUX {
     // Part of libc since glibc 2.34; the archive's floor is 2.28.
     ffmpeg_pthread :: #system_library,link_always "pthread";
+    // dav1d looks up glibc's __pthread_get_minstack with dlsym. Also part of libc since 2.34.
+    ffmpeg_dl :: #system_library,link_always "dl";
 }
 
 #if OS == .WINDOWS {

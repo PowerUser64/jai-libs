@@ -316,7 +316,8 @@ insert_or_ignore_still_fails_on_other_constraints_and_undoes_itself :: (t: *Test
     // Inside a transaction of yours, it undoes only its own rows.
     outer: Sqlite_Error;
     for transaction(db, *outer) {
-        insert_or_ignore(db, Ignored_Tag.[.{name = "kept"}]);
+        _, kept := insert_or_ignore(db, Ignored_Tag.[.{name = "kept"}]);
+        expect_equal(kept.kind, Sqlite_Error_Kind.NONE);
         _, inner := insert_or_ignore(db, rows);
         expect_equal(inner.kind, Sqlite_Error_Kind.CONSTRAINT);
         expect(in_transaction(db));
@@ -826,7 +827,8 @@ why_read_then_write_needs_the_lock_first :: (t: *Test) {
     err: Sqlite_Error;
     for transaction(a, *err, mode = .DEFERRED) {
         _, reading := query_value(a, int, "select n from lock_rows");
-        insert_id(b, Lock_Row.{n = 2});
+        _, other := insert_id(b, Lock_Row.{n = 2});
+        expect_equal(other.kind, Sqlite_Error_Kind.NONE);
         _, stale := insert_id(a, Lock_Row.{n = 3});
         expect_equal(stale.kind, Sqlite_Error_Kind.BUSY);
     }
@@ -905,7 +907,7 @@ a_transaction_block_undoes_itself_when_its_commit_fails :: (t: *Test) {
     db, path := blocked_writer(t, "block.db"); defer close(*db);
     b := block_commits(path);
     err: Sqlite_Error;
-    for transaction(db, *err) insert_many(db, Busy_Parent.[.{id = 2, name = "lost"}]);
+    for transaction(db, *err) expect_equal(insert_many(db, Busy_Parent.[.{id = 2, name = "lost"}]).kind, Sqlite_Error_Kind.NONE);
     expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
     unblock_commits(*b);
     expect_nothing_left_open(t, db, path);
@@ -980,7 +982,7 @@ a_deferred_foreign_key_fails_at_commit_and_leaves_nothing_open :: (t: *Test) {
     expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
     expect(!in_transaction(db));
 
-    for transaction(db, *err) insert_many(db, Deferred_Child.[.{parent = 99}]);
+    for transaction(db, *err) expect_equal(insert_many(db, Deferred_Child.[.{parent = 99}]).kind, Sqlite_Error_Kind.NONE);
     expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
     expect(!in_transaction(db));
     expect_equal(raw_int(db, "select count(*) from deferred_children"), 0);

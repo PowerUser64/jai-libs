@@ -7,5 +7,6 @@ libs/audio-plugin/tests/golden/*.qoi
 libs/midi/tests/fixtures/*.mid
 libs/testkit/tests/golden/*.f32
 bindings/kbtextshape/tests/fonts/*.ttf
+bindings/ffmpeg/tests/data/*.ivf
 bindings/onnxruntime/tests/data/onnx_node/**/*.onnx
 bindings/onnxruntime/tests/data/onnx_node/**/*.pb
