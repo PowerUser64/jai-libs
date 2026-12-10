@@ -1,7 +1,9 @@
 // The binding's layout and constants against a C compiler's reading of the same header. tests/abi/reference-*.txt
 // are what tests/abi/abi_dump.c printed: reference-unix.txt from gcc on Linux x64 (and the same from clang, and from
-// zig cc for Linux arm64), reference-windows.txt from a Windows build. tools/check_abi.jai checks each against the
-// platform's own C compiler in CI. Regenerate both halves with tools/make_abi_check.jai.
+// zig cc for Linux arm64), reference-windows.txt from a Windows build (since field sizes were added, from zig cc for
+// x86_64-windows-gnu run under Wine). tools/check_abi.jai checks each against the platform's own C compiler in CI.
+// Regenerate both halves with tools/make_abi_check.jai, then each reference with `jaic tools/check_abi.jai -interp --
+// write` on Linux and on Windows.
 #import "Basic";
 #import "String";
 #import "File";
@@ -45,6 +47,14 @@ reference_holds_known_values :: (t: *Test) {
         expect(contains(reference, "\niid IPluginFactory_iid 7a4d811c52114a1faed9d2ee0b43bf9f\n"));
     }
     expect(contains(reference, "\nstruct ProcessData size 80 align 8\n"));
+    // Fields carry their size, and for numbers whether signed, unsigned or floating: the SDK declares numInputs an
+    // int32 and a parameter's default value a double, after a uint32, three String128s of 256 bytes and an int32: at
+    // 4 + 768 + 4 = 776. Steinberg's int8 is a plain char, whose signedness C leaves to the
+    // platform (unsigned on Linux arm64), so its fields say only "char".
+    expect(contains(reference, "\nfield ProcessData.numInputs 12 size 4 signed\n"));
+    expect(contains(reference, "\nfield ProcessData.inputs 24 size 8\n"));
+    expect(contains(reference, "\nfield ParameterInfo.defaultNormalizedValue 776 size 8 float\n"));
+    expect(contains(reference, "\nfield LegacyMIDICCOutEvent.channel 1 size 1 char\n"));
     expect(contains(reference, "\ntypedef String128 size 256\n"));
 } @test
 
