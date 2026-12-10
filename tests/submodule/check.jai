@@ -364,24 +364,68 @@ failed_builds_cost_nothing :: (project: string) {
     fetch := passes("the fetch script after that", project, "jaic", "jai-libs/bindings/zstd/tools/fetch.jai", "-interp");
     check(contains(fetch.output, "already installed"), "it finds the archive installed", fetch.output);
 
-    // Killed part way: what it left is never trusted, and what was there before comes back.
+    // Killed part way, with no archive written: what was there before comes back.
     kept := tprint("%.before-build", folder);
     check(copy_directory(folder, kept), "a copy aside");
-    write_entire_file(archive, "part");
+    file_delete(archive);
     ran_after := passes("the run after a killed build", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
     check(contains(ran_after.output, "didn't finish"), "it says so", ran_after.output);
     check(!file_exists(kept), "it leaves nothing aside");
     is_as_fetched("a good archive", project, build, archive, good, stamp);
 
-    // Killed part way with nothing there before: what it left mustn't pass as built here. This script's build fails, so offline nothing can replace it.
+    // Killed part way, then a good archive comes by a fetch run by hand: it stays, and what's aside goes. A fetch adds files and
+    // removes none, so what the build left beside it goes too, such as a half written shared library a program could load.
     backup := tprint("%.backup", folder);
-    check(file_move(folder, backup), "keeping the good archive");
+    check(copy_directory(folder, backup), "keeping the good archive");
     make_directory_if_it_does_not_exist(kept);
-    make_directory_if_it_does_not_exist(folder);
+    leftovers := string.["junk.so", "include/zstd.h", "include/deeper/x.h"];
+    for leftovers {
+        make_directory_if_it_does_not_exist(path_strip_filename(tprint("%/%", folder, it)), recursive = true);
+        write_entire_file(tprint("%/%", folder, it), "left by the build");
+    }
+    make_directory_if_it_does_not_exist(tprint("%/empty", folder));
+    fetched_after := passes("the run after a fetch following a killed build", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    check(contains(fetched_after.output, "keeping that"), "it keeps the good archive", fetched_after.output);
+    check(!file_exists(kept), "it leaves nothing aside");
+    for leftovers check(!file_exists(tprint("%/%", folder, it)), tprint("it removes %, which the fetch didn't list", it), fetched_after.output);
+    check(!file_exists(tprint("%/include", folder)) && !file_exists(tprint("%/empty", folder)), "and the folders that leaves empty");
+    check(contains(fetched_after.output, "removing") && contains(fetched_after.output, "junk.so"), "saying what it removed", fetched_after.output);
+    is_as_fetched("a good archive", project, build, archive, good, stamp);
+
+    // Killed after a build finished, while deleting what was there before: the next run finishes that, and asks nothing.
+    done := tprint("%.after-build", folder);
+    make_directory_if_it_does_not_exist(done);
+    write_entire_file(tprint("%/old", done), "what was there before");
+    finished := passes("the run after a build killed as it cleaned up", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    check(contains(finished.output, "had finished"), "it says the build had finished", finished.output);
+    check(!file_exists(done), "it removes what was there before");
+    is_as_fetched("a good archive", project, build, archive, good, stamp);
+
+    // The same, but with an archive built here aside: that can't be fetched again, so it's the user's to choose.
+    make_directory_if_it_does_not_exist(kept);
+    write_entire_file(tprint("%/%", kept, ZSTD_ARCHIVE), "built here");
+    refuses("a good archive, with one built here aside", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["what was there before", ".before-build", "Keep it", "go back"]);
+    check(read_entire_file(tprint("%/%", kept, ZSTD_ARCHIVE), log_errors = false) == "built here", "that keeps the one aside");
+    delete_directory_tree(kept);
+
+    // Killed part way with an archive here that can't be checked, half written or made by hand: nothing is deleted, and nothing passes as built here.
+    make_directory_if_it_does_not_exist(kept);
+    check(file_delete(stamp), "no record of a fetch");
     write_entire_file(archive, "part");
-    write_entire_file(script, tprint("%exit(1); }\n", prelude));
-    never_built := refuses("the run after a first build was killed", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["didn't finish"], .["built here"]);
-    check(!file_exists(archive), "what it left isn't kept", never_built.output);
+    never_built := refuses("the run after a build was killed with an archive here", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["can't be checked", ".before-build", "Keep it", "go back"], .["built here"]);
+    check(read_entire_file(archive, log_errors = false) == "part" && file_exists(kept), "that deletes nothing", never_built.output);
+
+    // Choosing to keep it counts, as the user said so.
+    delete_directory_tree(kept);
+    kept_it := passes("the run after choosing to keep it", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    check(contains(kept_it.output, "built here"), "it's then called built here", kept_it.output);
+    check(delete_directory_tree(folder) && file_move(backup, folder), "putting the good archive back");
+
+    // A build that finds what was aside gone says so, rather than that it's still there, and leaves what's here.
+    write_entire_file(script, tprint("%write_entire_file(OUT, \"made by something else\"); delete_directory_tree(tprint(\"lib/%.before-build\")); exit(1); }\n", prelude, HOST));
+    check(copy_directory(folder, backup), "keeping the good archive");
+    aside_gone := refuses("a failed build with nothing aside any more", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["is gone"], .["still in"]);
+    check(read_entire_file(archive, log_errors = false) == "made by something else", "it leaves what's here", aside_gone.output);
     check(delete_directory_tree(folder) && file_move(backup, folder), "putting the good archive back");
 
     // Two at once: the second says so, and touches nothing. Paths in the message work from anywhere.
@@ -404,21 +448,187 @@ failed_builds_cost_nothing :: (project: string) {
     check(!file_exists(lock), "it leaves no lock");
     is_as_fetched("a good archive", project, build, archive, good, stamp);
 
+    // A lock from another machine or container: its ID means nothing here, so it isn't taken over, though no such process exists here.
+    make_directory_if_it_does_not_exist(lock);
+    write_entire_file(tprint("%/pid", lock), "2147483644\nsome other machine\n");
+    refuses("a run while another machine holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["some other machine", "delete the folder", "my project"], .["taking it over"]);
+    check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
+
+    // A process ID no system could have is a bad lock, not a crash.
+    write_entire_file(tprint("%/pid", lock), "99999999999\n");
+    refuses("a lock naming an impossible process", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["names no process", "delete the folder"], .["at build.jai"]);
+    check(delete_directory_tree(lock), "removing that lock");
+
     // Really killed, part way through a build, as Ctrl-C does: the next run needs nothing done first. The script waits, so it's still building then.
-    write_entire_file(script, tprint("%write_entire_file(OUT, \"part\"); sleep_milliseconds(15000); exit(1); }\n", prelude));
+    write_entire_file(script, tprint("%sleep_milliseconds(15000); exit(1); }\n", prelude));
     process: Process;
     started := create_process(*process, "jaic", build, "-interp", "--", "libs", "zstd", "force", "offline", working_directory = project, capture_and_return_output = true);
     check(started, "starting a build to kill");
+    machine := "";
     if started {
         waited := 0;
         while waited < 60000 && !file_exists(kept) { sleep_milliseconds(100); waited += 100; }
         check(file_exists(lock) && file_exists(kept), "it's under way, holding the lock");
         sleep_milliseconds(1000);
+        // Which machine a lock from here names, for the checks after this.
+        owner_text := read_entire_file(tprint("%/pid", lock), log_errors = false);
+        _, _, machine = split_from_left(owner_text, #char "\n");
+        machine = copy_string(trim(machine));
         kill_process(*process);
         get_process_result(*process);
         deinit(*process);
         after := passes("the run after that", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
         check(contains(after.output, "taking it over") && contains(after.output, "didn't finish"), "it needs nothing deleted by hand", after.output);
+        check(!file_exists(lock) && !file_exists(kept), "it leaves no lock, and nothing aside");
+        is_as_fetched("a good archive", project, build, archive, good, stamp);
+    }
+
+    // Killed after writing an archive: nothing says if it's finished, so the next run takes the lock over, deletes nothing, and says what to do.
+    write_entire_file(script, tprint("%write_entire_file(OUT, \"part\"); sleep_milliseconds(15000); exit(1); }\n", prelude));
+    started = create_process(*process, "jaic", build, "-interp", "--", "libs", "zstd", "force", "offline", working_directory = project, capture_and_return_output = true);
+    check(started, "starting a build that writes, to kill");
+    if started {
+        waited := 0;
+        while waited < 60000 && read_entire_file(archive, log_errors = false) != "part" { sleep_milliseconds(100); waited += 100; }
+        check(file_exists(lock) && file_exists(kept) && read_entire_file(archive, log_errors = false) == "part", "it's written part of an archive, holding the lock");
+        kill_process(*process);
+        get_process_result(*process);
+        deinit(*process);
+        after := refuses("the run after a build killed after writing", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["taking it over", "can't be checked", "half written", "Keep it", "go back", ".before-build"], .["built here"]);
+        check(read_entire_file(archive, log_errors = false) == "part" && file_exists(kept), "it deletes nothing", after.output);
+        check(!file_exists(lock), "it leaves no lock");
+        // Going back, as the message says.
+        check(delete_directory_tree(folder) && file_move(kept, folder), "going back to what was there before");
+        is_as_fetched("going back", project, build, archive, good, stamp);
+    }
+
+    // A lock naming this machine and a process that's gone is taken over. One from this machine before a restart is too, though its
+    // ID means nothing now: the same machine ID, with another boot ID. One with another machine ID isn't, whatever else it shares.
+    check(machine != "", "a lock names its machine", machine);
+    if machine {
+        make_directory_if_it_does_not_exist(lock);
+        write_entire_file(tprint("%/pid", lock), tprint("2147483644\n%\n", machine));
+        same := passes("a run after a process on this machine left a lock", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+        check(contains(same.output, "taking it over"), "it takes that over", same.output);
+        check(contains(machine, " machine "), "a lock names the machine ID", machine);
+        #if OS == .LINUX {
+            boot := trim(run(project, "cat", "/proc/sys/kernel/random/boot_id").output);  // by `cat`: read_entire_file trusts /proc's size of 0
+            id := trim(run(project, "cat", "/etc/machine-id").output);
+            check(boot != "" && contains(machine, tprint("boot %", boot)), "a lock names this boot", machine);
+            check(id != "" && contains(machine, tprint("machine %", id)), "a lock names /etc/machine-id", machine);
+        }
+        found_id, before_id, after_id := split_from_left(machine, " machine ");
+        if found_id {
+            // Another machine ID: the first character changed.
+            other := tprint("% machine %0%", before_id, ifx after_id[0] == #char "0" then "1" else "0", slice(after_id, 1, after_id.count - 1));
+            make_directory_if_it_does_not_exist(lock);
+            write_entire_file(tprint("%/pid", lock), tprint("2147483644\n%\n", other));
+            refuses("a run after a lock from another machine ID", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["delete the folder", "another machine"], .["taking it over"]);
+            check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
+            delete_directory_tree(lock);
+        }
+        #if OS != .WINDOWS {
+            found, before := split_from_left(machine, " boot ");
+            check(found, "a lock names the boot", machine);
+            if found {
+                make_directory_if_it_does_not_exist(lock);
+                write_entire_file(tprint("%/pid", lock), tprint("4000000\n% boot 11111111-2222-3333-4444-555555555555\n", before));
+                // Written during this boot, it may be a live owner's on a cloned machine or in a sandbox sharing this one's IDs.
+                refuses("a run after a lock naming another boot, written since this one began", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["process 4000000", "delete the folder"], .["taking it over"]);
+                check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
+                passes("dating the lock to 2000", project, "touch", "-t", "200001010000", tprint("%/pid", lock));
+                restarted := passes("a run after a lock from before a restart", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+                check(contains(restarted.output, "before it restarted, so taking it over"), "it takes that over, saying why", restarted.output);
+                check(!file_exists(lock), "it leaves no lock");
+                is_as_fetched("a good archive", project, build, archive, good, stamp);
+                // A live ID from before a restart is someone else's now, so it's taken over: but only if the lock was written
+                // before this boot began, as a boot ID can be faked while its owner runs. Written now, it's refused.
+                #if OS == .WINDOWS here_now := GetCurrentProcessId(); else here_now := Posix.getpid();
+                make_directory_if_it_does_not_exist(lock);
+                write_entire_file(tprint("%/pid", lock), tprint("%\n% boot 00000000-0000-0000-0000-000000000000\n", here_now, before));
+                refuses("a run after a lock naming a live ID and another boot, written since this one began", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .[tprint("process %", here_now), "delete the folder"], .["taking it over"]);
+                check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
+                passes("dating the lock to 2000", project, "touch", "-t", "200001010000", tprint("%/pid", lock));
+                live := passes("a run after a lock from before a restart naming a live ID", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+                check(contains(live.output, "before it restarted"), "it takes that over", live.output);
+                check(!file_exists(lock), "it leaves no lock");
+                // No machine ID, or systemd's "uninitialized" before a first boot finishes, the same on every computer then: the
+                // same host and namespace with another boot could be another computer, so never taken over. Linux only: the
+                // machine ID files replaced in a mount namespace.
+                #if OS == .LINUX { found_m, before_m := split_from_left(before, " machine "); if found_m {
+                    hidden := #string END
+printf "$5" > "$4/id"
+for f in /etc/machine-id /var/lib/dbus/machine-id; do [ -e "$f" ] && { mount --bind "$4/id" "$f" || exit 90; }; done
+echo "id=[$(cat /etc/machine-id)]"
+mkdir -p "$2"
+printf '2147483644\n%s%s boot 00000000-0000-0000-0000-000000000000\n' "$1" "$6" > "$2/pid"
+jaic "$3" -interp -- libs zstd force offline; echo "rc=$?"
+END;
+                    // Each: what the machine ID files hold, and what the lock says after the host and namespace.
+                    cases := string.["", "", "uninitialized\n", " machine uninitialized"];
+                    for 0..cases.count / 2 - 1 {
+                        content := cases[it * 2];
+                        no_id := run(project, "unshare", "-rm", "bash", "-c", hidden, "script", before_m, lock, build, project, content, cases[it * 2 + 1]);
+                        check(contains(no_id.output, tprint("id=[%]", trim(content))) && contains(no_id.output, "rc=1") && contains(no_id.output, "before a restart") && !contains(no_id.output, "taking it over"), tprint("with a machine ID of \"%\", a lock from another boot isn't taken over", trim(content)), no_id.output);
+                        check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
+                        delete_directory_tree(lock);
+                    }
+                    file_delete(tprint("%/id", project));
+                } }
+            }
+        }
+    }
+
+    // A boot ID faked in a mount namespace while a real `libs` holds the lock: the lock was written since this boot began, so
+    // it isn't taken over, and the two never work on one folder. Linux only: `unshare`.
+    #if OS == .LINUX {
+        write_entire_file(script, tprint("%sleep_milliseconds(15000); exit(1); }\n", prelude));
+        holder: Process;
+        holding := create_process(*holder, "jaic", build, "-interp", "--", "libs", "zstd", "force", "offline", working_directory = project, capture_and_return_output = true);
+        check(holding, "starting a build that holds the lock");
+        if holding {
+            waited := 0;
+            while waited < 60000 && !file_exists(kept) { sleep_milliseconds(100); waited += 100; }
+            owner_before := read_entire_file(tprint("%/pid", lock), log_errors = false);
+            check(owner_before != "", "it holds the lock");
+            faked := #string END
+printf '11111111-2222-3333-4444-555555555555\n' > "$3/fake_boot_id"
+mount --bind "$3/fake_boot_id" /proc/sys/kernel/random/boot_id || exit 90
+echo "boot=[$(cat /proc/sys/kernel/random/boot_id)]"
+jaic "$1" -interp -- libs zstd offline; echo "rc=$?"
+END;
+            second := run(project, "unshare", "-rm", "bash", "-c", faked, "script", build, lock, project);
+            check(contains(second.output, "boot=[11111111-2222-3333-4444-555555555555]"), "the namespace has another boot ID", second.output);
+            check(contains(second.output, "rc=1") && contains(second.output, "is working on it") && !contains(second.output, "taking it over"), "a live owner's lock isn't taken over for a faked boot ID", second.output);
+            check(read_entire_file(tprint("%/pid", lock), log_errors = false) == owner_before && file_exists(kept), "the owner still holds it, with its work aside", second.output);
+            file_delete(tprint("%/fake_boot_id", project));
+            kill_process(*holder);
+            get_process_result(*holder);
+            deinit(*holder);
+            after := passes("the run after that owner is killed", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+            check(contains(after.output, "taking it over") && contains(after.output, "didn't finish"), "then it's taken over", after.output);
+            is_as_fetched("a good archive", project, build, archive, good, stamp);
+        }
+    }
+
+    // With no host name, a lock still names this machine as it's read back, so one left here is taken over. Linux only: `unshare`.
+    #if OS == .LINUX {
+        write_entire_file(script, tprint("%sleep_milliseconds(15000); exit(1); }\n", prelude));
+        nameless := #string END
+python3 -I -c 'import socket; socket.sethostname("")' || exit 90
+python3 -I -c 'import socket, sys; sys.exit(socket.gethostname() != "")' || exit 91
+lock=$1; build=$2
+jaic "$build" -interp -- libs zstd force offline > /dev/null 2>&1 &
+p=$!
+for i in $(seq 600); do [ -s "$lock/pid" ] && [ -e "$lock/../$(basename "$lock" .lock).before-build" ] && break; sleep 0.1; done
+sleep 1
+echo "machine=[$(sed -n 2p "$lock/pid")]"
+kill -9 $p; wait $p
+jaic "$build" -interp -- libs zstd offline; echo "after=$?"
+END;
+        nameless_ran := run(project, "unshare", "-ru", "bash", "-c", nameless, "script", lock, build);
+        check(contains(nameless_ran.output, "machine=[pid:["), "with no host name, a lock names the machine with nothing before it", nameless_ran.output);
+        check(contains(nameless_ran.output, "taking it over") && contains(nameless_ran.output, "after=0"), "and one left by a killed build is taken over", nameless_ran.output);
         check(!file_exists(lock) && !file_exists(kept), "it leaves no lock, and nothing aside");
         is_as_fetched("a good archive", project, build, archive, good, stamp);
     }
@@ -436,7 +646,7 @@ failed_builds_cost_nothing :: (project: string) {
     write_entire_file(script, tprint("%write_entire_file(OUT, \"built here\"); }\n", prelude));
     passes("a build that works", project, ..force);
     check(!file_exists(stamp), "it leaves no record of a fetch");
-    check(!file_exists(tprint("%.before-build", folder)), "it leaves nothing aside");
+    check(!file_exists(tprint("%.before-build", folder)) && !file_exists(tprint("%.after-build", folder)), "it leaves nothing aside");
     check(!file_exists(lock), "it leaves no lock");
     // A shared build from the old code would give `#run` different results from the program.
     for string.["libzstd.so"] check(!file_exists(tprint("%/%", folder, it)), tprint("it keeps no % from before", it));
@@ -489,14 +699,14 @@ cleanup_fails :: (project: string) {
         build := tprint("%/jai-libs/build.jai", project);
         zstd := tprint("%/jai-libs/bindings/zstd", project);
         folder := tprint("%/lib/%", zstd, HOST);
-        kept := tprint("%.before-build", folder);
+        kept := tprint("%.after-build", folder);
         write_entire_file(tprint("%/tools/build_libs.jai", zstd), tprint("#import \"Basic\"; #import \"File\"; #import \"File_Utilities\";\nmain :: () { set_working_directory(tprint(\"%\", #filepath)); write_entire_file(\"lib/%/%\", \"built here\"); }\n", "%..", HOST, ZSTD_ARCHIVE));
         // A read-only folder inside: macOS won't even rename a read-only folder, so that wouldn't get as far as the cleanup.
         stuck := tprint("%/stuck", folder);
         make_directory_if_it_does_not_exist(stuck);
         write_entire_file(tprint("%/file", stuck), "x");
         passes("making a folder in the library's lib read-only", project, "chmod", "555", stuck);
-        refuses("a build whose cleanup fails", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force"], .[".before-build"], .["ALL "]);
+        refuses("a build whose cleanup fails", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force"], .[".after-build", "Delete that"], .["ALL "]);
         passes("making it writable", project, "chmod", "-R", "u+w", kept);
         delete_directory_tree(kept);
         delete_directory_tree(folder);
