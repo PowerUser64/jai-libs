@@ -71,9 +71,26 @@ jobs:
       # A compiler cache per library and platform, kept between publish runs, so rebuilding after a small change
       # recompiles only what changed. Our own compile_c uses it through JAI_LIBS_CCACHE, and CMake-based builds through
       # its launcher variables. Windows' MSVC builds don't use it.
-      - name: Install ccache
-        if: runner.os != 'Windows'
-        run: ${{ runner.os == 'Linux' && 'sudo apt-get install -y ccache' || 'brew install ccache' }}
+      - name: Install ccache (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y ccache
+      # Not from Homebrew: it no longer builds bottles for Intel macOS, so on newer macos-15-intel images `brew install
+      # ccache` builds it and its dependencies, llvm among them, from source, for hours (run 48473526548). This is
+      # upstream's universal binary instead. Upstream publishes minisign signatures, not checksums: the hash below is of
+      # the file that verified against its key RWQX7yXbBedVfI4PNx6FLdFXu9GHUFsr28s4BVGxm4BeybtnX3P06saF (ccache.dev).
+      - name: Install ccache (macOS)
+        if: runner.os == 'macOS'
+        env:
+          CCACHE_VERSION: 4.14.4
+          CCACHE_SHA256: de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72
+        run: |
+          name="ccache-$CCACHE_VERSION-darwin"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$name.tar.gz" "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/$name.tar.gz"
+          echo "$CCACHE_SHA256  $name.tar.gz" | shasum -a 256 -c -
+          tar xzf "$name.tar.gz"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/$name/ccache" --version | head -1
       - name: Restore the compiler cache
         if: runner.os != 'Windows'
         uses: actions/cache/restore@v4
