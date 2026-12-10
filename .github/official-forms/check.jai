@@ -17,7 +17,7 @@
 // Usage, from the repository's root:
 //   jaic .github/official-forms/check.jai -interp -- check [root]       every .jai under root (an absolute path; by default the
 //                                                                         repository holding this file), skipping folders
-//                                                                         whose name starts with "." and the jacket submodule
+//                                                                         whose name starts with ".", "target" folders and the jacket submodule
 //   jaic .github/official-forms/check.jai -interp -- self-test           checks the files in fixtures/ against their "// expect:"
 //                                                                         markers
 //   jaic .github/official-forms/check.jai -interp -- named-args [root]   lists calls with named arguments to procedures this
@@ -765,8 +765,9 @@ collect_files :: (root: string) -> [..] string {
     visit :: (info: *File_Visit_Info, walk: *Walk) {
         name := info.short_name;
         if info.is_directory {
-            // Hidden folders (.git, .github, .build) and the jacket submodule at the root aren't this repository's code.
-            if begins_with(name, ".") || (name == "jacket" && info.full_name == tprint("%/jacket", walk.root)) info.descend_into_directory = false;
+            // Hidden folders (.git, .github, .build), Jacket's build output (target, ignored by git) and the jacket submodule
+            // at the root aren't this repository's code.
+            if begins_with(name, ".") || name == "target" || (name == "jacket" && info.full_name == tprint("%/jacket", walk.root)) info.descend_into_directory = false;
             return;
         }
         if ends_with(name, ".jai") array_add(*walk.files, copy_string(info.full_name));
