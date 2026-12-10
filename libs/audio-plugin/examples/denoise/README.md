@@ -3,7 +3,7 @@
 [denoise.jai](denoise.jai) is a noise suppressor for voice, [RNNoise](../../../../bindings/rnnoise/README.md) 0.2 through `bindings/rnnoise`, built as a CLAP, VST3 and (on macOS) Audio Unit plugin with this library. Each channel of the stereo input gets its own denoiser. One parameter, **Mix** (0 to 100 %, default 100), blends the denoised signal with the input, which is delayed to line up with it.
 
 - **Latency:** 1440 samples (30 ms) at 48 kHz, `RNNOISE_STREAM_LATENCY`, reported through the core's `latency` procedure, so hosts compensate. RNNoise itself accounts for 960 of them (it looks a frame ahead); the rest is one 10 ms frame of buffering, which lets the plugin take blocks of any size.
-- **48 kHz only.** RNNoise has no other rate. At any other rate the plugin passes its input through unchanged and reports no latency. To use it at 44.1 kHz, resample around it, as `bindings/rnnoise/examples/resample.jai` does with bindings/soxr.
+- **48 kHz only.** RNNoise has no other rate. At any other rate the plugin passes its input through unchanged and reports no latency. To use it at 44.1 kHz, resample around it, as `bindings/rnnoise/examples/resample` does with bindings/soxr.
 - **Real time:** nothing is allocated on the audio thread; the denoisers are made in `activate`.
 - It's a speech model: music, tones and other steady sounds are mostly removed as noise.
 
