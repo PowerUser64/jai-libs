@@ -74,6 +74,20 @@ jobs:
           done
           GDK_SCALE=2 xvfb-run -a .build/scale_probe 2
           QT_SCALE_FACTOR=1.25 xvfb-run -a .build/scale_probe 1.25
+      # With no -noreset, Xvfb resets each time its last client leaves and refuses connections meanwhile. A probe that
+      # held no connection of its own lost that race between its CLAP and VST3 checks, and VST3 then said scale 1, as
+      # detection ignored QT_SCALE_FACTOR when it couldn't connect (3% of runs on an idle machine; 88% sharing one CPU
+      # with busy loops, as here). The probe now holds a connection, as a host does, and detection keeps the
+      # environment's scale without one (tests/gui_scale.jai checks that alone); this fails only if both go.
+      - name: The editor comes up at the scale the environment sets, on a busy server that resets
+        if: runner.os == 'Linux'
+        run: |
+          taskset -c 0 sh -c '
+            pids=""
+            for i in 1 2 3 4; do (while :; do :; done) & pids="$pids $!"; done
+            trap "kill $pids" EXIT
+            for i in $(seq 1 20); do QT_SCALE_FACTOR=1.25 xvfb-run -a .build/scale_probe 1.25 || exit 1; done
+          ' | sort | uniq -c
       # clap-validator has release builds for every platform here but linux-arm64, which builds the same commit.
       - name: Get clap-validator
         if: matrix.plat != 'linux-arm64'

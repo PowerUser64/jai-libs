@@ -37,6 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      - name: What a download tries again, and what it doesn't
+        run: |
+          jaic tests/submodule/download.jai -exe .build/download_check
+          ./.build/download_check
       - name: Use this repository as a submodule, and offline
         run: jaic tests/submodule/check.jai -interp -- "${{ runner.temp }}/submodule"
   example-deps:
