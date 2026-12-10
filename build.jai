@@ -25,11 +25,15 @@
 // why. Setting JAI_LIBS_OFFLINE to anything but empty does the same, even 0, which suits a whole CI job; set but empty counts as unset.
 //
 // A build from source, with or without `offline`, moves the library's lib/<platform> aside first, and what was there comes back if it fails or
-// doesn't produce the archive, or, if it's killed, on the next `libs`, so what a killed build left is never taken for an archive. After a rebuild,
-// that folder holds only what the build wrote: a published .so, made from other code, is gone, so `#run` can't use it, and tools/make_shared.jai
-// makes a new one. While `libs` works on a library it holds <folder>/lib/<platform>.lock, a folder holding the owner's process ID. A second `libs`
-// fails, naming it, while that process is alive, and takes the lock over once it isn't, so Ctrl-C needs no cleaning up. If the ID has since gone to
-// another process it fails too, saying what to delete. A lib/ that can't be written can't be locked either: `libs` goes on, and can use what's there.
+// doesn't produce the archive. If it's killed, the next `libs` looks at what's there: with no archive, what was there before comes back; with one
+// that matches its checksums, as after running a fetch by hand, that stays; with any other, nothing says if it's what the build left half written or
+// one made by hand since, so `libs` fails, naming the two choices. After a rebuild, that folder holds only what the build wrote: a published .so,
+// made from other code, is gone, so `#run` can't use it, and tools/make_shared.jai makes a new one.
+//
+// While `libs` works on a library it holds <folder>/lib/<platform>.lock, a folder saying which process on which machine owns it. A second `libs` fails,
+// naming it, while that process is alive, and takes the lock over once it isn't, so Ctrl-C needs no cleaning up: what `libs` starts dies with it. If
+// the ID has since gone to another process, or the owner is on another machine or in another container, where its ID means nothing here, it fails too,
+// saying what to delete. A lib/ that can't be written can't be locked either: `libs` goes on, and can use what's there.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -37,6 +41,7 @@
 #import "String";
 #import "Sort";
 #import "Extensions/Environment";
+Lexing :: #import "Jai_Lexer";
 
 #if OS == .WINDOWS {
     kernel32 :: #system_library "kernel32";
@@ -47,6 +52,7 @@
     GetExitCodeProcess :: (process: *void, code: *u32) -> s32 #foreign kernel32;
     CloseHandle :: (handle: *void) -> s32 #foreign kernel32;
     GetLastError :: () -> u32 #foreign kernel32;
+    GetComputerNameA :: (name: *u8, size: *u32) -> s32 #foreign kernel32;
 } else {
     Posix :: #import "POSIX";
 }
@@ -220,7 +226,10 @@ build_from_source :: (b: Binding, lib_folder: string) -> bool {
     if built && !file_exists(archive_path(b)) built = fail_build(b, tprint("the build reported success, but % isn't there", from_anywhere(archive_path(b))));
     if !built {
         put_back := put_back_from_before_build(lib_folder);
-        if !put_back fail_build(b, tprint("couldn't put back what was there, which is still in %", from_anywhere(kept)));
+        if !put_back {
+            if file_exists(kept) fail_build(b, tprint("couldn't put back what was there, which is still in %", from_anywhere(kept)));
+            else fail_build(b, tprint("% is gone, so something else has dealt with what was there, while this was building. See what's in %, and run `libs` again", from_anywhere(kept), from_anywhere(lib_folder)));
+        }
         if offline fail_offline(b, "it couldn't be built from what's here");
         return false;
     }
@@ -237,8 +246,33 @@ fail_build :: (b: Binding, problem: string) -> bool {
 
 before_build :: (lib_folder: string) -> string { return tprint("%.before-build", lib_folder); }
 
+// Checked first: with nothing aside, deleting what's here would only lose it.
 put_back_from_before_build :: (lib_folder: string) -> bool {
+    if !file_exists(before_build(lib_folder)) return false;
     return (!file_exists(lib_folder) || delete_directory_tree(lib_folder)) && file_move(before_build(lib_folder), lib_folder);
+}
+
+// A build from source was killed, and the caller holds the lock, so it isn't running. Only what's known to be worthless is deleted.
+recover_from_killed_build :: (b: Binding, lib_folder: string) -> bool {
+    kept := before_build(lib_folder);
+    choose :: (b: Binding, lib_folder: string, kept: string, here: string) -> bool {
+        return fail_build(b, tprint("a build from source was stopped, and %1. Keep it: delete the folder %2 . Or go back to what was there before it: delete the folder %3 and rename %2 to that", here, from_anywhere(kept), from_anywhere(lib_folder)));
+    }
+    if !file_exists(archive_path(b)) {
+        if !put_back_from_before_build(lib_folder) return fail_build(b, tprint("a build from source was stopped, and what it left in % couldn't be replaced by what was there before it, which is in %", from_anywhere(lib_folder), from_anywhere(kept)));
+        print("note  a build of % from source didn't finish, so what was there before it is back\n", b.name);
+        return true;
+    }
+    _, fetched := stamp_asset(lib_folder);
+    if !fetched || fetched_is_old(b, lib_folder) || !fetched_files_match(lib_folder)
+        return choose(b, lib_folder, kept, tprint("% can't be checked: it may be what the build left half written, or one made since", from_anywhere(archive_path(b))));
+    // An archive that was fetched can be fetched again. One built here, aside, can't.
+    _, kept_was_fetched := stamp_asset(kept);
+    if !kept_was_fetched && file_exists(tprint("%/%", kept, path_filename(archive_path(b))))
+        return choose(b, lib_folder, kept, tprint("% matches its checksums, but what was there before it may be an archive built here", from_anywhere(archive_path(b))));
+    if !delete_directory_tree(kept) return fail_build(b, tprint("a build from source was stopped, and a good archive has come since, but % can't be removed. Delete it", from_anywhere(kept)));
+    print("note  a build of % from source didn't finish, and a good archive has come since, so keeping that\n", b.name);
+    return true;
 }
 
 // Creates a folder, and fails if it's already there, unlike make_directory_if_it_does_not_exist.
@@ -272,12 +306,34 @@ process_is_alive :: (id: s64) -> bool {
 
 LOCK_OWNER :: "pid";
 
-// The process ID in a lock, and whether there's one: a lock is made a moment before its ID is written.
-lock_owner :: (lock: string) -> s64, bool {
+// Where a process ID means something: this computer, and on Linux its PID namespace, as a container has its own. An owner elsewhere looks dead from here.
+this_machine :: () -> string {
+    name: [256] u8;
+    #if OS == .WINDOWS {
+        size: u32 = name.count;
+        if !GetComputerNameA(name.data, *size) size = 0;
+        return copy_string(to_string(name.data, size));
+    } else {
+        if Posix.gethostname(name.data, name.count - 1) != 0 name[0] = 0;
+        host := copy_string(to_string(name.data));
+        #if OS == .LINUX {
+            link: [256] u8;
+            length := Posix.readlink("/proc/self/ns/pid", link.data, link.count);
+            if length > 0 return tprint("% %", host, to_string(link.data, length));
+        }
+        return host;
+    }
+}
+
+// Who a lock says owns it: on one line the process ID, on the next the machine. There's no ID a moment after a lock is made, and a lock that names
+// an ID no system has is no use either.
+lock_owner :: (lock: string) -> id: s64, machine: string, known: bool {
     text, ok := read_entire_file(tprint("%/%", lock, LOCK_OWNER), log_errors = false);
-    if !ok return 0, false;
-    id, parsed, rest := string_to_int(trim(text));
-    return id, parsed && !rest && id > 0;
+    if !ok return 0, "", false;
+    _, first, machine := split_from_left(text, #char "\n");
+    if !first first = text;
+    id, parsed, rest := string_to_int(trim(first));
+    return id, trim(machine), parsed && !rest && id > 0 && id <= 0x7fff_ffff;
 }
 
 // Whether to go on, and whether it did so holding the lock.
@@ -285,18 +341,20 @@ take_lock :: (b: Binding, lock: string) -> go_on: bool, held: bool {
     make_directory_if_it_does_not_exist(tprint("%/lib", b.folder));
     for attempt: 1..2 {
         if make_new_directory(lock) {
-            write_entire_file(tprint("%/%", lock, LOCK_OWNER), tprint("%\n", this_process()));
+            write_entire_file(tprint("%/%", lock, LOCK_OWNER), tprint("%\n%\n", this_process(), this_machine()));
             return true, true;
         }
         // Nothing there, yet it can't be made: lib/ can't be written. Nor can another `libs`, and what's here may be all that's wanted.
         if !file_exists(lock) return true, false;
-        owner, known := lock_owner(lock);
-        if !known return fail_build(b, tprint("another `libs` is working on it, or was stopped just as it started. If none is running, delete the folder %", from_anywhere(lock))), false;
+        owner, machine, known := lock_owner(lock);
+        if !known return fail_build(b, tprint("another `libs` is working on it, or was stopped just as it started, as its lock names no process. If none is running, delete the folder %", from_anywhere(lock))), false;
+        // A lock from before machines were recorded names none.
+        if machine && machine != this_machine() return fail_build(b, tprint("another `libs` (process %, on %) is working on it, and from here, %, there's no telling if that's still running. If it isn't, delete the folder %", owner, machine, this_machine(), from_anywhere(lock))), false;
         if process_is_alive(owner) return fail_build(b, tprint("another `libs` (process %) is working on it. If none is running, that ID has gone to another program: delete the folder %", owner, from_anywhere(lock))), false;
         // Renamed first, as only one can do that, and checked after, in case another took the lock over since it was read.
         stale := tprint("%.stale-%", lock, this_process());
         if !file_move(lock, stale) return fail_build(b, tprint("a `libs` that's gone (process %) left a lock that can't be removed: delete the folder %", owner, from_anywhere(lock))), false;
-        still, _ := lock_owner(stale);
+        still := lock_owner(stale);
         if still != owner {
             file_move(stale, lock);
             return fail_build(b, tprint("another `libs` is working on it. If none is running, delete the folder %", from_anywhere(lock))), false;
@@ -440,13 +498,9 @@ provide_archive_now :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
         if !provide_archive(it, false, prebuilt_only) return false;
     }
     lib_folder := tprint("%/lib/%", b.folder, HOST);
-    // Holding the lock, so that build isn't running. What it left can't be trusted, and an archive there would pass as built here.
     if file_exists(before_build(lib_folder)) {
-        if holding && put_back_from_before_build(lib_folder) {
-            print("note  a build of % from source didn't finish, so what was there before it is back\n", b.name);
-        } else {
-            return fail_build(b, tprint("a build from source didn't finish, and what it left couldn't be replaced. % holds what the build left, and % what was there before. Keep the second: delete the first, and name what you keep %", from_anywhere(lib_folder), from_anywhere(before_build(lib_folder)), from_anywhere(lib_folder)));
-        }
+        if !holding return fail_build(b, tprint("a build from source didn't finish. % holds what it left, and % what was there before, and this can't write there to sort them out", from_anywhere(lib_folder), from_anywhere(before_build(lib_folder))));
+        if !recover_from_killed_build(b, lib_folder) return false;
     }
     if force return build_from_source(b, lib_folder);
     if file_exists(archive_path(b)) {
@@ -555,7 +609,7 @@ check_example_imports :: (b: Binding) {
         allowed := ifx in_folder then in_folder.needs else cast([] string) scan.own;
         text, ok := read_entire_file(info.full_name, log_errors = false);
         if !ok return;
-        for imported_libraries(text) if !array_find(allowed, it) {
+        for imported_libraries(info.full_name, text) if !array_find(allowed, it) {
             if in_folder print("FAIL  % imports %, which %/% doesn't list in `needs`\n", from_anywhere(info.full_name), it, from_anywhere(in_folder.folder), MANIFEST);
             else print("FAIL  % imports %, which % doesn't need. An example that needs more than its library is a folder with its own %: see the top of build.jai\n", from_anywhere(info.full_name), it, scan.b.name, MANIFEST);
             array_add(*failed, tprint("% example imports %", scan.b.name, it));
@@ -563,24 +617,55 @@ check_example_imports :: (b: Binding) {
     });
 }
 
-// The libraries of this repository that a file's `#import`s name, leaving out any in a comment.
-imported_libraries :: (text: string) -> [] string {
+// The libraries of this repository that a file's `#import`s name, with this file's own lexer: not in a comment or a string, and however
+// they're spaced. `#import,file` and `,dir` count by where the path leads. A name with a `modules` folder beside the file holding it is that,
+// not the library. It can't see a program's other import paths, or a `#load` of a file in another library.
+imported_libraries :: (file: string, text: string) -> [] string {
     names: [..] string;
-    for line_raw: split(text, "\n") {
-        line := line_raw;
-        comment := find_index_from_left(line, "//");
-        if comment >= 0 line = slice(line, 0, comment);
-        at := find_index_from_left(line, "#import \"");
-        if at < 0 continue;
-        rest := slice(line, at + 9, line.count - at - 9);
-        end := find_index_from_left(rest, #char "\"");
-        if end < 0 continue;
-        name := slice(rest, 0, end);
-        slash := find_index_from_left(name, #char "/");
-        if slash >= 0 name = slice(name, 0, slash);
+    lexer: Lexing.Lexer;
+    Lexing.set_input_from_string(*lexer, text);
+    next_is :: (lexer: *Lexing.Lexer, type: Lexing.Token_Type) -> bool { return Lexing.peek_next_token(lexer).type == type; }
+    HASH  :: cast(Lexing.Token_Type) #char "#";
+    COMMA :: cast(Lexing.Token_Type) #char ",";
+    while !next_is(*lexer, .END_OF_INPUT) {
+        is_hash := next_is(*lexer, HASH);
+        Lexing.eat_token(*lexer);
+        if !is_hash || !next_is(*lexer, .IDENT) || Lexing.peek_next_token(*lexer).ident_value.name != "import" continue;
+        Lexing.eat_token(*lexer);
+        by_path := false;
+        while next_is(*lexer, COMMA) {
+            Lexing.eat_token(*lexer);
+            flag := Lexing.peek_next_token(*lexer).ident_value.name;
+            if flag == "file" || flag == "dir" by_path = true;
+            Lexing.eat_token(*lexer);
+        }
+        if !next_is(*lexer, .STRING) continue;
+        name := copy_string(Lexing.peek_next_token(*lexer).string_value);
+        Lexing.eat_token(*lexer);
+        here := path_strip_filename(file);
+        if by_path {
+            name = library_at(tprint("%1%2", here, name));
+        } else {
+            slash := find_index_from_left(name, #char "/");
+            if slash >= 0 name = slice(name, 0, slash);
+            if file_exists(tprint("%modules/%", here, name)) || file_exists(tprint("%modules/%.jai", here, name)) continue;
+        }
         for BINDINGS if it.name == name { array_add_if_unique(*names, name); break; }
     }
     return names;
+}
+
+// The name of the library a path relative to the repository's root is in, or nothing.
+library_at :: (path: string) -> string {
+    parts: [..] string;
+    for split(path, "/") {
+        if it == ".." { if parts.count parts.count -= 1; }
+        else if it && it != "." array_add(*parts, it);
+    }
+    if parts.count < 2 return "";
+    folder := tprint("%/%", parts[0], parts[1]);
+    for BINDINGS if it.folder == folder return it.name;
+    return "";
 }
 
 missing :: (b: Binding) {

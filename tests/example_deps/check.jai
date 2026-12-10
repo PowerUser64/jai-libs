@@ -147,6 +147,57 @@ a_missing_entry_fails :: () {
     refused(clone, "a folder listing a library that doesn't exist", .["examples", "rnnoise"], .["no-such-library", "no library has that name"]);
 }
 
+// What the check of imports must find, and what it must leave alone. A file that isn't in any list, so it's read and not built.
+the_import_check_reads_code :: () {
+    clone := fresh_clone();
+    works(clone, "libs rnnoise", .["libs", "rnnoise"]);
+    file := tprint("%/bindings/rnnoise/examples/uses_soxr.jai", clone);
+    ways := string.[
+        "#import\t\"soxr\";\n",
+        "#import  \"soxr\";\n",
+        "#import \"Basic\"; #import \"soxr\";\n",
+        "S :: #import \"soxr/c\";\n",
+        "S :: #import,file \"../../soxr/module.jai\";\n",
+        "S :: #import,dir \"../../soxr\";\n",
+    ];
+    for ways {
+        write_entire_file(file, it);
+        refused(clone, tprint("the import check finds: %", trim(it)), .["examples", "rnnoise"], .["uses_soxr.jai imports soxr"]);
+    }
+    make_directory_if_it_does_not_exist(tprint("%/bindings/rnnoise/examples/modules/soxr", clone), recursive = true);
+    harmless := string.[
+        "// #import \"soxr\";\n",
+        "/* #import \"soxr\"; */\n",
+        "T :: #string END\n#import \"soxr\";\nEND\n",
+        "T :: \"#import \\\"soxr\\\"\";\n",
+        "S :: #import,file \"modules/soxr/module.jai\";\n",
+        "#import \"soxr\";\n",  // from the modules folder beside it
+    ];
+    for harmless {
+        write_entire_file(file, it);
+        ran := run(clone, "jaic", "build.jai", "-interp", "--", "examples", "rnnoise");
+        check(!contains(ran.output, "uses_soxr.jai imports"), tprint("the import check leaves alone: %", trim(it)), ran.output);
+    }
+}
+
+// PACKAGE.txt says what an example folder needs, and says nothing of one needing only its library.
+package_note_on_example_needs :: () {
+    #if OS != .WINDOWS {
+        clone := fresh_clone();
+        path := tprint("%/bindings/rnnoise/examples/denoise_wav/jai-libs.toml", clone);
+        text := read_entire_file(path);
+        write_entire_file(path, replace(text, ", \"soxr\"", ""));
+        make_directory_if_it_does_not_exist(tprint("%/.build/empty", clone), recursive = true);
+        built := run(clone, "jaic", "tools/package.jai", "-exe", ".build/package");
+        if !built.ok { fail("the package tool doesn't build:\n%", built.output); return; }
+        packed := run(clone, tprint("%/.build/package", clone), ".build/out", "rnnoise", HOST, ".build/empty");
+        if !packed.ok { fail("the package tool failed:\n%", packed.output); return; }
+        unpacked := run(clone, "tar", "xzf", tprint(".build/out/rnnoise-%.tar.gz", HOST), "-O", "rnnoise/PACKAGE.txt");
+        check(contains(unpacked.output, "examples/resample/ also needs, beside this folder: soxr."), "PACKAGE.txt says what an example needs", unpacked.output);
+        check(!contains(unpacked.output, "denoise_wav") && !contains(unpacked.output, ": ."), "and nothing of one that needs only its library", unpacked.output);
+    }
+}
+
 main :: () {
     args := get_command_line_arguments();
     if args.count < 2 { print("give an empty scratch folder\n"); exit(2); }
@@ -159,6 +210,8 @@ main :: () {
     examples_fetch_what_their_folders_list();
     offline_says_what_is_missing();
     a_missing_entry_fails();
+    the_import_check_reads_code();
+    package_note_on_example_needs();
 
     print("\n");
     if failures { print("% FAILED\n", failures); exit(1); }

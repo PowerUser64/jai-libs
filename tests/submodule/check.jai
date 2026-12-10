@@ -318,24 +318,49 @@ failed_builds_cost_nothing :: (project: string) {
     fetch := passes("the fetch script after that", project, "jaic", "jai-libs/bindings/zstd/tools/fetch.jai", "-interp");
     check(contains(fetch.output, "already installed"), "it finds the archive installed", fetch.output);
 
-    // Killed part way: what it left is never trusted, and what was there before comes back.
+    // Killed part way, with no archive written: what was there before comes back.
     kept := tprint("%.before-build", folder);
     check(copy_directory(folder, kept), "a copy aside");
-    write_entire_file(archive, "part");
+    file_delete(archive);
     ran_after := passes("the run after a killed build", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
     check(contains(ran_after.output, "didn't finish"), "it says so", ran_after.output);
     check(!file_exists(kept), "it leaves nothing aside");
     is_as_fetched("a good archive", project, build, archive, good, stamp);
 
-    // Killed part way with nothing there before: what it left mustn't pass as built here. This script's build fails, so offline nothing can replace it.
+    // Killed part way, then a good archive comes by a fetch run by hand: it stays, and what's aside goes.
     backup := tprint("%.backup", folder);
-    check(file_move(folder, backup), "keeping the good archive");
+    check(copy_directory(folder, backup), "keeping the good archive");
     make_directory_if_it_does_not_exist(kept);
-    make_directory_if_it_does_not_exist(folder);
+    fetched_after := passes("the run after a fetch following a killed build", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    check(contains(fetched_after.output, "keeping that"), "it keeps the good archive", fetched_after.output);
+    check(!file_exists(kept), "it leaves nothing aside");
+    is_as_fetched("a good archive", project, build, archive, good, stamp);
+
+    // The same, but with an archive built here aside: that can't be fetched again, so it's the user's to choose.
+    make_directory_if_it_does_not_exist(kept);
+    write_entire_file(tprint("%/%", kept, ZSTD_ARCHIVE), "built here");
+    refuses("a good archive, with one built here aside", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["what was there before", ".before-build", "Keep it", "go back"]);
+    check(read_entire_file(tprint("%/%", kept, ZSTD_ARCHIVE), log_errors = false) == "built here", "that keeps the one aside");
+    delete_directory_tree(kept);
+
+    // Killed part way with an archive here that can't be checked, half written or made by hand: nothing is deleted, and nothing passes as built here.
+    make_directory_if_it_does_not_exist(kept);
+    check(file_delete(stamp), "no record of a fetch");
     write_entire_file(archive, "part");
-    write_entire_file(script, tprint("%exit(1); }\n", prelude));
-    never_built := refuses("the run after a first build was killed", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["didn't finish"], .["built here"]);
-    check(!file_exists(archive), "what it left isn't kept", never_built.output);
+    never_built := refuses("the run after a build was killed with an archive here", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["can't be checked", ".before-build", "Keep it", "go back"], .["built here"]);
+    check(read_entire_file(archive, log_errors = false) == "part" && file_exists(kept), "that deletes nothing", never_built.output);
+
+    // Choosing to keep it counts, as the user said so.
+    delete_directory_tree(kept);
+    kept_it := passes("the run after choosing to keep it", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    check(contains(kept_it.output, "built here"), "it's then called built here", kept_it.output);
+    check(delete_directory_tree(folder) && file_move(backup, folder), "putting the good archive back");
+
+    // A build that finds what was aside gone says so, rather than that it's still there, and leaves what's here.
+    write_entire_file(script, tprint("%write_entire_file(OUT, \"made by something else\"); delete_directory_tree(tprint(\"lib/%.before-build\")); exit(1); }\n", prelude, HOST));
+    check(copy_directory(folder, backup), "keeping the good archive");
+    aside_gone := refuses("a failed build with nothing aside any more", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["is gone"], .["still in"]);
+    check(read_entire_file(archive, log_errors = false) == "made by something else", "it leaves what's here", aside_gone.output);
     check(delete_directory_tree(folder) && file_move(backup, folder), "putting the good archive back");
 
     // Two at once: the second says so, and touches nothing. Paths in the message work from anywhere.
@@ -358,8 +383,19 @@ failed_builds_cost_nothing :: (project: string) {
     check(!file_exists(lock), "it leaves no lock");
     is_as_fetched("a good archive", project, build, archive, good, stamp);
 
+    // A lock from another machine or container: its ID means nothing here, so it isn't taken over, though no such process exists here.
+    make_directory_if_it_does_not_exist(lock);
+    write_entire_file(tprint("%/pid", lock), "2147483644\nsome other machine\n");
+    refuses("a run while another machine holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["some other machine", "delete the folder", "my project"], .["taking it over"]);
+    check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
+
+    // A process ID no system could have is a bad lock, not a crash.
+    write_entire_file(tprint("%/pid", lock), "99999999999\n");
+    refuses("a lock naming an impossible process", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["names no process", "delete the folder"], .["at build.jai"]);
+    check(delete_directory_tree(lock), "removing that lock");
+
     // Really killed, part way through a build, as Ctrl-C does: the next run needs nothing done first. The script waits, so it's still building then.
-    write_entire_file(script, tprint("%write_entire_file(OUT, \"part\"); sleep_milliseconds(15000); exit(1); }\n", prelude));
+    write_entire_file(script, tprint("%sleep_milliseconds(15000); exit(1); }\n", prelude));
     process: Process;
     started := create_process(*process, "jaic", build, "-interp", "--", "libs", "zstd", "force", "offline", working_directory = project, capture_and_return_output = true);
     check(started, "starting a build to kill");
