@@ -7,52 +7,7 @@
 #import "Thread";
 #import "realtime";
 
-Command :: struct {
-    kind: enum u8 {
-        SET_FREQUENCY;
-        STOP;
-    };
-    frequency: float64;
-}
-
-Producer_State :: struct {
-    frames_rendered: s64;
-    frequency: float64;
-}
-
-Shared :: struct {
-    samples: Spsc_Ring(float32);
-    commands: Spsc_Queue;
-    state: Triple_Buffer(Producer_State);
-}
-
-SAMPLE_RATE :: 48000.0;
-
-producer :: (thread: *Thread) -> s64 {
-    shared := cast(*Shared) thread.data;
-    block: [256] float32;
-    phase: float64 = 0;
-    frequency: float64 = 440;
-    rendered: s64;
-    while true {
-        command: Command;
-        while receive(*shared.commands, *command) {
-            if command.kind == .STOP return 0;
-            frequency = command.frequency;
-        }
-        for *block {
-            it.* = cast(float32) sin(phase);
-            phase += TAU64 * frequency / SAMPLE_RATE;
-            if phase > TAU64 phase -= TAU64;
-        }
-        // Wait-free, so a full ring is a write of fewer samples; spin until the rest fits.
-        sent := 0;
-        while sent < block.count sent += write(*shared.samples, array_view(block, sent, block.count - sent));
-        rendered += block.count;
-        write(*shared.state, .{ frames_rendered = rendered, frequency = frequency });
-    }
-    return 0;
-}
+#load "producer_thread.jai";
 
 main :: () {
     shared := New(Shared);
