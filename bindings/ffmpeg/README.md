@@ -1,6 +1,6 @@
 # ffmpeg for Jai
 
-Bindings for [FFmpeg](https://ffmpeg.org) 9.1: open media files, iterate packets and decoded frames with `for`, scale, resample, filter, encode and mux. It's a static, LGPL, native-only build, with no system library dependencies.
+Bindings for [FFmpeg](https://ffmpeg.org) 9.1: open media files, iterate packets and decoded frames with `for`, scale, resample, filter, encode and mux. It's a static LGPL build, with zlib and dav1d inside it and no system library dependencies.
 
 ## Quick start
 
@@ -48,32 +48,35 @@ jacket test
 
 Jacket and a platform linker, the same things a Jai hello world needs: `cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio build tools on Windows. You don't need a C compiler for FFmpeg, nasm, make, or any system FFmpeg package. FFmpeg is linked statically, and the program depends only on the C library (and `bcrypt` and friends on Windows, which are part of the OS).
 
-Targets are `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. Any other target stops with a clear compile error. Tests and examples have run on `linux-x64` and, under qemu, on `linux-arm64`. On macOS and Windows the module and examples compile-check, but they haven't yet been linked or run.
+Targets are `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. Any other target stops with a clear compile error. Tests and examples are linked and run in CI on all five, on native runners.
+
+The archive is about 22 MB on linux-x64, 16 MB on linux-arm64, 20 MB on macos-x64, 16 MB on macos-arm64 and 35 MB on windows-x64; the download is 6.5 to 11.5 MB.
 
 ## What's in the build
 
-Everything is off (`--disable-everything --disable-autodetect --disable-network`), then this is on. `tools/build_libs.jai` holds the exact list, and `ffmpeg_configuration()` reports it at run time.
+Everything is off (`--disable-everything --disable-autodetect --disable-network`), then this is on, with FFmpeg's own code apart from zlib 1.4 and dav1d 1.5.5. `tools/build_libs.jai` holds the exact list, and `ffmpeg_configuration()` reports it at run time.
 
 | Kind | Components |
 |---|---|
-| Video decoders | h264, hevc, vp8, vp9, mpeg1video, mpeg2video, mpeg4, h263, mjpeg, prores, dnxhd, theora, ffv1, ffvhuff, huffyuv, utvideo, rawvideo, qtrle |
+| Video decoders | h264, hevc, vp8, vp9, mpeg1video, mpeg2video, mpeg4, h263, mjpeg, prores, dnxhd, theora, ffv1, ffvhuff, huffyuv, utvideo, rawvideo, qtrle, and AV1 through dav1d, 8, 10 and 12 bits, as the decoder `libdav1d` |
 | Video encoders | mpeg4, mpeg2video, mpeg1video, h263, mjpeg, prores, prores_ks, dnxhd, ffv1, ffvhuff, huffyuv, utvideo, rawvideo |
-| Image codecs | gif, bmp, tiff, qoi, targa, pam, pbm, pgm, pgmyuv, ppm, and a webp decoder |
+| Image codecs | png, gif, bmp, tiff, qoi, targa, pam, pbm, pgm, pgmyuv, ppm, and a webp decoder |
 | Audio decoders | aac, aac_latm, mp1, mp2, mp3, flac, alac, vorbis, opus, ac3, eac3, wavpack, pcm (many), adpcm_ms, adpcm_ima_wav |
 | Audio encoders | aac, mp2, ac3, eac3, flac, alac, opus and vorbis (both need `allow_experimental`), wavpack, pcm (many) |
 | Subtitles | ass, ssa, srt, subrip, webvtt, movtext |
 | Demuxers | mov/mp4, matroska/webm, avi, mpegts, mpegps, ogg, flv, nut, wav, flac, aac, mp3, ac3, eac3, aiff, caf, h264, hevc, mpegvideo, m4v, mjpeg, ivf, yuv4mpegpipe, rawvideo, gif, image2, concat, subtitles, raw pcm |
-| Muxers | mp4, mov, m4v, ipod, matroska, webm, avi, mpegts, ogg, opus, flv, nut, wav, flac, adts, mp2, mp3, ac3, eac3, aiff, caf, raw h264/hevc/m4v/mjpeg, ivf, yuv4mpegpipe, rawvideo, gif, image2, segment, subtitles, raw pcm, null, framecrc, framemd5, md5, crc |
+| Muxers | mp4, mov, m4v, ipod, matroska, webm, avi, mpegts, ogg, opus, flv, nut, wav, flac, adts, mp2, mp3, ac3, eac3, aiff, caf, raw h264/hevc/m4v/mjpeg, ivf, yuv4mpegpipe, rawvideo, gif, image2, segment, subtitles, raw pcm, null, framecrc, framemd5, md5, crc, hls |
 | Filters | scale, format, fps, setpts, trim, crop, pad, hflip, vflip, transpose, rotate, overlay, colorspace, hstack, vstack, negate, lut, gblur, unsharp, bwdif, select, drawbox, tile, thumbnail, color, testsrc, split, aresample, aformat, atrim, asetpts, volume, amix, amerge, pan, channelmap, channelsplit, aecho, loudnorm, dynaudnorm, highpass, lowpass, equalizer, atempo, sine, anoisesrc, showwaves, and a few more |
 | Protocols | file, pipe, data. No network protocols |
 
 What that leaves out, and why:
 
 - **H.264, HEVC, VP8, VP9 and AV1 encoders**: FFmpeg has no native ones for these. x264 and x265 are GPL external libraries. `add_video_stream` with `.H264` fails with a clear error. For an MP4 that plays widely, use MPEG-4 Part 2 (the default here) or copy existing H.264 packets with `add_copy_stream`.
-- **AV1 decoding**: FFmpeg's native AV1 decoder only drives hardware.
-- **PNG, APNG, EXR**: they need zlib. Matroska and MP4 files with zlib-compressed headers won't open either.
+- **APNG, EXR**: not in the list.
 - **Hardware acceleration, capture devices, network**: disabled.
-- **The `hls` and `dash` muxers, the `hls` demuxer, bitmap subtitles (DVD, Blu-ray), `drawtext`, and the `zscale` and `tonemap` filters**: not in the list. HDR video can be decoded, but not tone mapped to ordinary colors.
+- **The `dash` muxer, the `hls` demuxer, bitmap subtitles (DVD, Blu-ray), `drawtext`, and the `zscale` and `tonemap` filters**: not in the list. HDR video can be decoded, but not tone mapped to ordinary colors.
+
+AV1 files open like any other, as FFmpeg picks the decoder by codec. By name, it's `libdav1d`: `ffmpeg_has_decoder("libdav1d")` is true, and `ffmpeg_has_decoder("av1")` is false, because FFmpeg's own `av1` decoder, which needs hardware, isn't built. 12-bit AV1 decodes too, and Matroska files with zlib-compressed headers open, both checked by hand against a separate ffmpeg; the tests here have neither.
 
 ## API
 
@@ -110,7 +113,7 @@ What that leaves out, and why:
 frame, err := frame_at(*media, best_stream(*media, .VIDEO), media.duration_seconds / 10);
 if err.kind { print("%\n", error_text(err)); return; }
 
-// The build has no PNG, which needs zlib: JPEG is the image format here. 2 is high quality, as with ffmpeg -q:v.
+// The path picks the encoder: "thumb.png" is a lossless PNG, with no settings needed. For a JPEG, 2 is high quality, as with ffmpeg -q:v.
 writer, _ := create_media("thumb.jpg");
 defer close(*writer);
 stream, _ := add_video_stream(*writer, .{ codec = .MJPEG, width = 128, height = 72, quality = 2 });
@@ -148,7 +151,7 @@ A video frame whose timestamp isn't after the last one's, in the stream's ticks,
 
 To make a clip, set `start_seconds` the same way, and `seek` a second before the cut rather than to it, as the audio around a keyframe can be stored ahead of it. `write_frame` leaves out what's before the cut, and cuts audio there to the sample.
 
-**HLS** is the `segment` muxer, as the `hls` one isn't built: `create_media("seg%03d.ts", "segment", "segment_time=6:segment_format=mpegts:segment_list=out.m3u8:segment_list_type=hls")`, then copy packets.
+**HLS** to files: `create_media("live.m3u8", "hls", "hls_time=6:hls_list_size=0:hls_playlist_type=vod")`, then encode or copy packets. Segments go beside the playlist, as `live0.ts` and so on, and cut at the first keyframe after each `hls_time`, so set `gop_size` to suit. Add `hls_segment_type=fmp4` for fragmented MP4. Only file paths work: no network protocol is built, so an `http://` output is an error, and nothing here can read a playlist back, as the `hls` demuxer isn't built. The `segment` muxer still works too.
 
 **Your own I/O.** `open_media_stream` and `create_media_stream` take procedures in place of a path, for sockets, pipes and encryption. A negative return stops whatever FFmpeg is doing with `.CANCELLED`. To cancel a plain loop, `break`, then `finish_writing` still leaves a valid file.
 
@@ -159,7 +162,7 @@ This API has no outside users yet, and these changed when it was tried against r
 - `write_frame` used to move a video frame not after the last along by a tick. It's now an error, until `late_frames` says otherwise.
 - `write_frame` used to start audio at zero whatever its timestamps. A decoded frame's now places it.
 - An option an encoder or container doesn't know, in `options`, used to be ignored. It's now an error.
-- With no `codec`, `add_video_stream` looks at the path as well as the container, so `thumb.png` fails, as PNG isn't built, rather than holding a JPEG.
+- With no `codec`, `add_video_stream` looks at the path as well as the container, so `thumb.png` holds a PNG, where it used to hold a JPEG. A path naming an image format that isn't built, such as `.exr`, fails rather than holding a JPEG.
 - A frame in the wrong range for the encoder is now converted: limited to full for JPEG, full to limited for an untagged encoder. It used to be written as it was, and looked wrong.
 - `add_copy_stream` now keeps language, title, disposition and aspect ratio.
 - `frames` on a subtitle or data stream is now `.INVALID_ARGUMENT`, where it aborted the process, and `decoded_frames` gives nothing for one.
@@ -206,13 +209,13 @@ With it in place, `#run ffmpeg_version()` and `#run` scaling work, and the final
 
 ## Maintainers
 
-Only needed when upgrading FFmpeg, or for platforms without an archive. `tools/build_libs.jai` is written in Jai and drives FFmpeg's own `./configure` and `make`, so unlike consumers it needs these:
+Only needed when upgrading FFmpeg, or for platforms without an archive. `tools/build_libs.jai` is written in Jai. It compiles zlib, and drives dav1d's own meson and FFmpeg's own `./configure` and `make`, then merges them into the one archive. Unlike consumers, it needs these:
 
 | Platform | Needs |
 |---|---|
-| Linux | `bash`, `make`, a C compiler, and `nasm` on x64 |
-| macOS | Xcode Command Line Tools, and `nasm` on x64 |
-| Windows | A Visual Studio developer prompt (`cl`, `link`, `lib`) and MSYS2 at `C:/msys64` (or `-- msys2=<dir>`) with `pacman -S make diffutils mingw-w64-x86_64-nasm`. The result is MSVC-linkable, built with `--toolchain=msvc` and `/MD` |
+| Linux | `bash`, `make`, a C compiler, `meson`, `ninja`, `pkg-config`, and `nasm` on x64 |
+| macOS | Xcode Command Line Tools, `meson`, `ninja`, `pkg-config`, and `nasm` on x64 |
+| Windows | A Visual Studio developer prompt (`cl`, `link`, `lib`) and MSYS2 at `C:/msys64` (or `-- msys2=<dir>`) with `pacman -S make diffutils pkgconf mingw-w64-x86_64-nasm`, and `pip install meson ninja`. The result is MSVC-linkable, built with `--toolchain=msvc` and `/MD` |
 
 ```sh
 jaic tools/build_libs.jai -interp              # fetch pinned source, build lib/<host>/, refresh vendor/ on linux-x64
@@ -222,8 +225,24 @@ jaic tools/generate.jai -interp                # regenerate c/module.jai from ve
 
 The published Linux archives are built with `-- zig` and `-- zig-arm64`, which use `zig cc` for a glibc 2.28 floor. That's a convenience only: everything also builds with plain `cc`, which is what the workflow does.
 
-`.github/workflows/ffmpeg.yml` installs those tools and tests on all five platforms. `c/c_extra.jai` holds the few hand-written declarations: the function-like macros, `ptrdiff_t`, and the `va_list` functions that the generator omits. C `long` appears once in the public headers, in `AVIOContext`, and changes its layout on Windows: `generate.jai` patches that and adds checks.
+zlib's names are all `ffmpeg_z_...` in the archive, so it can't clash with the zlib in another library, or be quietly replaced by one. The script edits the unpacked `zconf.h` for that, with zlib's own `Z_PREFIX` as the first step, and fails if the finished archive defines an ordinary zlib name. It also fails if `CONFIG_GPL`, `CONFIG_NONFREE` or `CONFIG_VERSION3` are on, if PNG, HLS or dav1d fell out of the build, or if the archive holds no dav1d assembly. dav1d's assembly is on for all five platforms: NASM on x64, including with MSVC, and the C compiler's assembler on ARM. dav1d's own names aren't prefixed: the archive defines 2,132 global `dav1d_...` names, which would clash with another copy of dav1d linked into the same program. No other library here carries one. The AV1 clips in `tests/data/` were generated, with no third-party content: its README has the commands, and where the expected hashes come from.
+
+`.github/actions/setup/action.yml` installs those tools, and `.github/workflows/ffmpeg.yml` tests on all five platforms. `c/c_extra.jai` holds the few hand-written declarations: the function-like macros, `ptrdiff_t`, and the `va_list` functions that the generator omits. C `long` appears once in the public headers, in `AVIOContext`, and changes its layout on Windows: `generate.jai` patches that and adds checks.
 
 ## License
 
-FFmpeg here is built without `--enable-gpl` and `--enable-nonfree`, so it's under the **LGPL 2.1 or later** (`vendor/COPYING.LGPLv2.1`, `vendor/LICENSE.md`). Because this links FFmpeg statically into your program, distributing that program brings LGPL obligations, including giving recipients a way to relink it against a modified FFmpeg, such as by providing your object files. Some of the codecs included are also subject to patents in some countries. Neither of those is legal advice, so check what applies to you.
+FFmpeg here is built without `--enable-gpl`, `--enable-nonfree` and `--enable-version3`, so the whole is under the **LGPL 2.1 or later**.
+
+### License as built
+
+| Part | Version | License, from its own source | Text |
+|---|---|---|---|
+| FFmpeg | 9.1 | LGPL-2.1-or-later as configured | `vendor/COPYING.LGPLv2.1`, `vendor/LICENSE.md` |
+| zlib | 1.4 | zlib License | `vendor/licenses/zlib-LICENSE` |
+| dav1d | 1.5.5 | BSD-2-Clause | `vendor/licenses/dav1d-COPYING` |
+| dav1d's `x86inc.asm` (x264 project), x64 only | as dav1d | ISC | `vendor/licenses/dav1d-x86inc-ISC.txt` |
+| AV1 patents, for dav1d | | Alliance for Open Media Patent License 1.0 | `vendor/licenses/dav1d-PATENTS` |
+
+Both new libraries' licenses allow use in an LGPL build, and FFmpeg's `configure` doesn't list either as needing GPL, version 3 or nonfree. A program you distribute has to carry those texts: zlib's notice and BSD's and ISC's conditions, and the AOM patent license, which says it must be reproduced in the documentation or legal notices of anything distributing an AV1 implementation. That license ends for anyone who brings a patent suit over an AV1 implementation, with the exceptions it lists, so read it if that could concern you. Each release's source archive holds FFmpeg's, zlib's and dav1d's exact upstream archives, and the script that built them.
+
+Because this links FFmpeg statically into your program, distributing that program brings LGPL obligations, including giving recipients a way to relink it against a modified FFmpeg, such as by providing your object files. Some of the codecs included are also subject to patents in some countries. Neither of those is legal advice, so check what applies to you.
