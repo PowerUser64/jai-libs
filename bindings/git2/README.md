@@ -59,7 +59,7 @@ jacket test
 | [history](examples/history.jai) | Commits through the working tree and index, then shows what `git log`, `git status` and `git diff` would |
 | [sync](examples/sync.jai) | Clones over a `file://` URL, fetches new work, pushes to a bare repository |
 | [workflows](examples/workflows.jai) | Sets `user.name` through the configuration, merges a branch with a conflict and resolves it, stashes and pops an edit, rebases a branch, and blames a file |
-| [clone_https](examples/clone_https.jai) | Needs the network: clones a public repository over HTTPS, checks known commit IDs, and checks that a self-signed and an expired certificate are refused |
+| [clone_https](examples/clone_https.jai) | Needs the network: clones a public repository over HTTPS and checks known commit IDs; given the local servers of `tests/tls/serve.py`, checks that a self-signed and an expired certificate are refused |
 
 ## Getting it into a project
 
@@ -139,6 +139,7 @@ Things worth knowing:
 - **Threads.** A repository and anything from it belong to one thread at a time. Open the repository once per thread to use it from several.
 - **Merging and rebasing** leave conflicts in the index (`for c: conflicts(index)`) and the files, with `git`'s markers; a conflict isn't an error. Resolve one by writing the file and `add_path`, then commit (`create_commit` with both parents after a merge, `commit_operation` in a rebase). The conflict style follows the repository's `merge.conflictStyle` unless `conflict_style` says otherwise. Local changes a merge, fast-forward or stash would overwrite make it fail with `.CONFLICT` (a stash applied over staged changes: `.UNCOMMITTED`) and change nothing; a rebase won't start with any local changes (class `.REBASE`).
 - **Stashing only some paths** works as `git stash push -- <paths>` does, with exact paths. libgit2 1.9.7 itself, given paths, still resets every other file to HEAD afterwards, losing its changes; this module tells it to reset nothing and resets the given paths itself. With paths, `include_untracked` and `include_ignored` are refused (`.INVALID`), since libgit2 would stash every new file.
+- **A file over a staged link is lost by a stash** where `core.ignorecase` is on, as on Windows and macOS by default: libgit2 1.9.7 leaves the file out of the stash and then resets it, so neither the stash nor the working tree keeps its text. Not prevented here yet. Commit or copy such a file first.
 - **Logging.** libgit2 prints nothing; neither does this module.
 
 ### Security: symbolic links in the working tree
@@ -249,7 +250,19 @@ No test leaves this computer. The tests that compare with the `git` program skip
 - **Choosing hunks:** a deleted file, a two-hunk file, a new file and a binary file, by blob ID and file bytes, in the index and working tree. **Ignore rules:** 35 paths against nested, negated and folder rules, and 14 more on line order, byte-order marks, classes and `**`, as `git check-ignore` answers; case by `core.ignorecase`; folders on disk; links not followed. **Bodies:** 12 messages as `git log --format=%b` shows them.
 - **Errors and handles:** opening a folder that isn't a repository (`.NOT_FOUND`, class `.REPOSITORY`), every handle type's zero value and second `close`, libgit2's feature flags (HTTPS and threads on, SSH and SHA-256 off).
 
-[examples/clone_https.jai](examples/clone_https.jai) is the HTTPS check, run by this binding's workflow on all five platforms: it clones https://github.com/libgit2/TestGitRepository and checks two commit IDs that `git ls-remote` reports, then checks that https://self-signed.badssl.com and https://expired.badssl.com are refused with `.CERTIFICATE`.
+[examples/clone_https.jai](examples/clone_https.jai) is the HTTPS check, run by this binding's workflow on all five platforms: it clones https://github.com/libgit2/TestGitRepository and checks two commit IDs that `git ls-remote` reports, then checks that local servers ([tests/tls/serve.py](tests/tls/serve.py), on 127.0.0.1, run by the workflow) with a self-signed and an expired certificate are refused with `.CERTIFICATE`; on Linux, where the test authority can be trusted, the expired one fails only for its dates, and a server with a good certificate from the same authority gets past the check to HTTP's 404, so the refusals are about the certificates. Run alone, without the servers, it says it skipped the refusals.
+
+The certificates in `tests/tls` are for those tests alone, made with OpenSSL 3.4 or later; the authority's key was deleted. To make them again, in that folder:
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -subj "/CN=jai-libs git2 test CA" -days 36500 -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=127.0.0.1"
+printf 'subjectAltName = IP:127.0.0.1, DNS:localhost\nbasicConstraints = critical, CA:FALSE\nkeyUsage = critical, digitalSignature, keyEncipherment\nextendedKeyUsage = serverAuth\n' > san.cnf
+openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -set_serial 2 -days 36500 -extfile san.cnf -out good.pem
+openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -set_serial 3 -not_before 20000101000000Z -not_after 20010101000000Z -extfile san.cnf -out expired.pem
+openssl req -x509 -key server.key -out self-signed.pem -subj "/CN=127.0.0.1" -days 36500 -addext "subjectAltName=IP:127.0.0.1,DNS:localhost"
+rm ca.key server.csr san.cnf
+```
 
 ## Maintainers
 

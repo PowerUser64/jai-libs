@@ -3094,16 +3094,18 @@ merges_and_stashes_look_at_heads_folders :: (t: *Test) {
 
 // A stash whose index had a link and whose working tree a file: the file's in the stash's own tree alone.
 a_stash_of_a_file_over_a_staged_link_cant_write_through_one :: (t: *Test) {
-    for symlinks: bool.[true, false] {
-        c := link_case(t, tprint("stash-own-tree-%", symlinks));
+    for ignore_case: bool.[false, true] {
+        c := link_case(t, tprint("stash-own-tree-%", ignore_case));
         defer close(*c.repo);
         if !c.links_work skip(t, no_links(t));
-        // With core.symlinks off, as on Windows by default, libgit2 stashes this differently: see below. The index's
-        // settings are read when it's opened, so the repository is opened again.
+        // With core.ignorecase on, as on Windows and macOS by default, libgit2 stashes this differently: see below.
+        // core.symlinks is on, where links work, so that it's the only difference. The index reads these when it's
+        // opened, so the repository is opened again.
         {
             config := open_config(c.repo, .LOCAL);
             defer close(*config);
-            expect_equal(set_bool(config, "core.symlinks", symlinks).code, Git_Error_Code.OK);
+            expect_equal(set_bool(config, "core.ignorecase", ignore_case).code, Git_Error_Code.OK);
+            expect_equal(set_bool(config, "core.symlinks", true).code, Git_Error_Code.OK);
         }
         close(*c.repo);
         reopen_error: Git_Error;
@@ -3122,7 +3124,7 @@ a_stash_of_a_file_over_a_staged_link_cant_write_through_one :: (t: *Test) {
         defer close(*own_tree);
         own_entry, own_error := entry_by_path(own_tree, "a.txt");
         replace_with_link(t, c, "a.txt", c.outside_file);
-        if symlinks || own_error.code == .OK {
+        if !ignore_case {
             // The file is in the stash's own tree, to be written where the link is.
             expect(own_error.code == .OK, error_text(own_error));
             expect_equal(own_entry.mode, Git_File_Mode.BLOB);
@@ -3135,8 +3137,9 @@ a_stash_of_a_file_over_a_staged_link_cant_write_through_one :: (t: *Test) {
                 expect_outside_untouched(t, c);
             }
         } else {
-            // On Windows, libgit2 1.9.7 leaves a.txt out of the stash's own tree (run 48490695547), so it removes a.txt
-            // and writes nothing there. Without force, libgit2 itself refuses; with it, the link goes, and only the link.
+            // libgit2 1.9.7 leaves a.txt out of the stash's own tree here, losing the file's text (seen on Windows in run
+            // 48491225134, and on Linux with core.ignorecase on), so applying it removes a.txt and writes nothing there.
+            // Without force, libgit2 itself refuses; with it, the link goes, and only the link.
             expect_equal(own_error.code, Git_Error_Code.NOT_FOUND);
             expect_equal(stash_apply(c.repo, 0).code, Git_Error_Code.CONFLICT);
             expect_outside_untouched(t, c);
