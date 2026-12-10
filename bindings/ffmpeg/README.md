@@ -4,7 +4,7 @@ Bindings for [FFmpeg](https://ffmpeg.org) 9.1: open media files, iterate packets
 
 ## Quick start
 
-No build step: the archives for all five targets are in `lib/`.
+The archive isn't in git. From the root of this repository, `jaic build.jai -interp -- libs ffmpeg` downloads and checks it, into `lib/`. A [package](../../README.md#packages) already has it.
 
 ```jai
 #import "Basic";

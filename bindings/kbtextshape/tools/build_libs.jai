@@ -29,7 +29,7 @@ main :: () {
     if !ok die("cannot read %", header);
     actual := sha256_hex(cast([] u8) bytes);
     if actual != SHA256 {
-        file_delete(header);
+        if !is_offline() file_delete(header);
         die("sha256 mismatch for %: expected %, got %", URL, SHA256, actual);
     }
 

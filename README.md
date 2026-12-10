@@ -95,6 +95,55 @@ Without it, the compiler stops with a message giving that command. `git pull` ca
 
 `jaic build.jai -interp -- <command> [binding...]` runs one part, where the command is `list`, `libs`, `test`, `examples`, `integration` or `demo`.
 
+## Use it as a submodule
+
+To keep jai-libs inside your own project, at a version you choose:
+
+```sh
+git submodule add https://github.com/PowerUser64/jai-libs.git jai-libs
+jaic jai-libs/build.jai -interp -- libs sqlite
+jaic main.jai -import_dir jai-libs/bindings -exe main && ./main
+```
+
+With the program from [Quick start](#quick-start) as `main.jai`, that prints 42. The archives go in folders git ignores, so the submodule stays clean.
+
+Or let Jacket find the modules, with this `jacket.toml` and `jacket run`:
+
+```toml
+[project]
+entry = ["main.jai"]
+import-path = ["jai-libs/bindings", "jai-libs/libs"]
+```
+
+**Name the libraries you want.** Plain `jaic jai-libs/build.jai -interp` runs everything, tests included, and fetches every archive, about 770 MB. You want `libs <names>`.
+
+**A teammate's fresh checkout** needs the submodule and the archives, which aren't in git:
+
+```sh
+git submodule update --init
+jaic jai-libs/build.jai -interp -- libs sqlite
+```
+
+**The submodule's commit is your version.** It fixes each library's version and the checksums its archive must match. To update, pull in it, get the archives again, and commit the new position:
+
+```sh
+git -C jai-libs pull origin trunk
+jaic jai-libs/build.jai -interp -- libs sqlite
+git add jai-libs
+```
+
+**Downloads or building.** `libs` downloads a published archive and checks it. If it can't, it builds from source, which downloads upstream's source (or, for sherpa-onnx and a few others, upstream's own compiled release) and needs a C/C++ compiler and the tools that library's README lists. Add `force` to build from source anyway, or `prebuilt-only` to fail rather than build. A build that fails leaves the archive you had, and one that's killed makes the next `libs` stop and say what to do. A rebuilt library has no `.so` for `#run` until you run its `tools/make_shared.jai`.
+
+**Offline.** Add `offline` to any command and nothing it starts connects to the network:
+
+```sh
+jaic jai-libs/build.jai -interp -- libs sqlite offline
+```
+
+An archive that's here and matches its checksums is used. Without one, it builds from source only if what that needs is already in the library's `.build` folder. Otherwise it fails, naming the library and what to do; a damaged archive is an error and is left where it is. With `prebuilt-only` the archive has to be here. Tests and examples never download: a test whose data isn't here skips and says why. Setting `JAI_LIBS_OFFLINE` to anything but empty, even `0`, does the same as `offline`, for a whole CI job or a fetch script run by hand; set but empty counts as unset.
+
+**Licenses.** Pointing `-import_dir` at all of `bindings/` doesn't change what you link: a program gets only the libraries it imports. Each one you import brings its own license, as listed in [Licenses](#licenses): among others, LGPL for FFmpeg, Faust, Chromaprint and soxr, GPL-2.0 with a linking exception for git2, and GPL or AGPL for some Faust library functions. `ports/` holds staffpad-timestretch, whose GPL covers your whole program, so leave it off your import path unless you mean to use it.
+
 ## Packages
 
 Think of the releases as a package repository. Each library version has its own release, tagged `<library>-<version>`, with one file per platform: `.tar.gz` for `linux-x64`, `linux-arm64`, `macos-arm64` and `macos-x64`, and `.zip` for `windows-x64`. A library with nothing compiled in it has one `<library>-any` file in each format. Each file holds a `<library>/` folder with the module, that platform's archives, the README and licenses, and the examples; the tests and build scripts are only in this repository.
