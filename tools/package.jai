@@ -36,7 +36,6 @@ Library :: struct {
     shared: [..] string;
     source: [..] string;
     license_files: [..] string;
-    example_needs: [..] string;
     gpl: bool;        // ports/: labelled in its file name
 }
 
@@ -67,7 +66,6 @@ read_library :: (name: string) -> Library {
         many(*doc, "shared", *lib.shared);
         many(*doc, "source", *lib.source);
         many(*doc, "license_files", *lib.license_files);
-        many(*doc, "example_needs", *lib.example_needs);
         if !lib.version die("%/jai-libs.toml has no version", folder);
         if !lib.license die("%/jai-libs.toml has no license", folder);
         return lib;
@@ -123,6 +121,23 @@ copy_tree :: (from: string, to: string) {
     });
 }
 
+// An example folder's jai-libs.toml, which travels with it, lists what it needs. This says so where a user will see it first.
+write_example_needs :: (b: *String_Builder, lib: *Library) {
+    if !file_exists(tprint("%/examples", lib.folder)) return;
+    for tracked_files(tprint("%/examples", lib.folder)) {
+        if path_filename(it) != "jai-libs.toml" continue;
+        text, ok := read_entire_file(it);
+        if !ok die("cannot read %", it);
+        doc, error := parse_toml(text);
+        if error.kind != .NONE die("%: %", it, error.message);
+        needs: [..] string;
+        value := toml_get(doc.root, "needs");
+        if value for value.items if it.text != lib.name array_add(*needs, copy_string(it.text));
+        relative := slice(it, lib.folder.count + 1, it.count - lib.folder.count - 1);
+        print_to_builder(b, "The example % also needs, beside this folder: %.\n", path_strip_filename(relative), join(..needs, ", "));
+    }
+}
+
 // A short note beside the library's own README, saying what this file is.
 write_note :: (dest: string, lib: *Library, platform: string) {
     b: String_Builder;
@@ -132,7 +147,7 @@ write_note :: (dest: string, lib: *Library, platform: string) {
     print_to_builder(*b, "Copy this folder into your modules folder and `#import \"%\";`, or use `jaic main.jai -import_dir <the folder holding it>`.\n", lib.name);
     needs := lib.needs;
     if needs.count print_to_builder(*b, "It imports these, which you need beside it: %.\n", join(..needs, ", "));
-    if lib.example_needs.count print_to_builder(*b, "Some of its examples also import: %.\n", join(..lib.example_needs, ", "));
+    write_example_needs(*b, lib);
     if platform == "windows-x64" && lib.windows_needs.count print_to_builder(*b, "On Windows it also needs: %.\n", join(..lib.windows_needs, ", "));
     if lib.gpl print_to_builder(*b, "\nTHIS LIBRARY IS UNDER THE GPL (GPL-2.0-or-later), unlike most of jai-libs. A program using it must be distributed under the GPL's terms. See LICENSE and NOTICE.\n");
     if lib.source.count print_to_builder(*b, "\nThis library is copyleft as built. Linking it statically brings relinking obligations for programs you distribute: see the README's License section. Upstream's source and how this was built are on the same release, as %-%-source.tar.gz.\n", lib.name, lib.version);
@@ -225,8 +240,8 @@ write_meta :: (out: string, lib: *Library) {
         append(*b, "]");
         return builder_to_string(*b);
     }
-    text := tprint("{\n  \"name\": \"%\",\n  \"version\": \"%\",\n  \"license\": \"%\",\n  \"needs\": %,\n  \"windows_needs\": %,\n  \"example_needs\": %,\n  \"compiled\": %,\n  \"kept_apart\": %\n}\n",
-        lib.name, lib.version, lib.license, list(lib.needs), list(lib.windows_needs), list(lib.example_needs), ifx file_exists(tprint("%/tools/fetch.jai", lib.folder)) then "true" else "false", ifx lib.gpl then "true" else "false");
+    text := tprint("{\n  \"name\": \"%\",\n  \"version\": \"%\",\n  \"license\": \"%\",\n  \"needs\": %,\n  \"windows_needs\": %,\n  \"compiled\": %,\n  \"kept_apart\": %\n}\n",
+        lib.name, lib.version, lib.license, list(lib.needs), list(lib.windows_needs), ifx file_exists(tprint("%/tools/fetch.jai", lib.folder)) then "true" else "false", ifx lib.gpl then "true" else "false");
     if !write_entire_file(tprint("%/%-%.json", out, lib.name, lib.version), text) die("cannot write the metadata");
 }
 

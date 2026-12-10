@@ -1,7 +1,6 @@
 // Denoises a WAV file: 16-bit PCM, any number of channels, at any sample rate. Each channel is denoised on its own,
 // and audio not at 48 kHz is resampled there and back with bindings/soxr.
-//   jaic examples/denoise_wav.jai -import_dir .. -exe examples/denoise_wav.bin
-//   ./examples/denoise_wav.bin noisy.wav clean.wav
+//   jacket run -- noisy.wav clean.wav     (from this folder, whose jacket.toml finds the libraries)
 #import "Basic";
 #import "File";
 #import "Wav_File";
