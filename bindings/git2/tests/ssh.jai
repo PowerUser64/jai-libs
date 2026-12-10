@@ -674,6 +674,21 @@ core_ssh_command_is_one_program_with_no_arguments :: (t: *Test) {
     expect(contains(error.message, "`ssh` program"), error.message);
 } @test
 
+// The default: no setting at all, so libgit2 looks for `ssh` on the PATH and runs it directly, ssh.exe on Windows. The other
+// tests name their client. Only where the home folder is a CI runner's: `ssh` with no -F reads ~/.ssh/config.
+the_default_finds_ssh_on_the_path :: (t: *Test) {
+    pin_temp_dir(t);
+    if !Env.has_environment_variable("GITHUB_ACTIONS") skip(t, "only in CI: with no settings, ssh would read the user's ~/.ssh/config");
+    isolate_config(t);
+    clear_ssh_variables();
+    folder := test_folder(t);
+    // Nothing listens on port 1, so it fails there, after running: `.ERROR` would mean it never ran.
+    repo, error := clone("ssh://127.0.0.1:1/y.git", tprint("%/out", folder));
+    close(*repo);
+    expect_equal(error.code, Git_Error_Code.EOF);
+    expect(contains(error.message, "standard error"), error.message);
+} @test
+
 no_ssh_on_the_path_is_a_clear_error :: (t: *Test) {
     isolate_config(t);
     clear_ssh_variables();
