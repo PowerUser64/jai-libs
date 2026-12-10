@@ -1,0 +1,5 @@
+# Written by tools/oracle.jai from upstream's rnnoise_demo 0.2 (built with CFLAGS="-O2 -ffp-contract=off" and --enable-x86-rtcd) on linux-x64.
+# case input_fnv1a64 output_samples output_fnv1a64 output_rms
+speech_5db 0xbf0424348671a3b0 47520 0xe7481adbddf1bb1a 0.049759931
+tones_chirp_10db 0x445bedb48e78e398 23520 0x602f967f24139c4e 0.053805466
+noise 0xb5ed90f2d2f8dbf3 23520 0xbe5e612d071f8b83 0.000715888

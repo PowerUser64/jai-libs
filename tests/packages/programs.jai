@@ -9,13 +9,16 @@ first_program :: (lib: string) -> string {
         case "ebur128"; return "hello";
         case "faust"; return "hello";
         case "ffmpeg"; return "hello";
+        case "ggml"; return "hello";
         case "git2"; return "hello";
         case "kbtextshape"; return "hello";
+        case "llama"; return "hello";
         case "llvm-faust"; return "hello";
         case "lv2"; return "hello";
         case "miniaudio"; return "list_devices";
         case "onnxruntime"; return "hello";
         case "opus"; return "hello";
+        case "rnnoise"; return "hello";
         case "sherpa-onnx"; return "hello";
         case "sodium"; return "hello";
         case "soloud"; return "hello";
@@ -24,6 +27,7 @@ first_program :: (lib: string) -> string {
         case "taglib"; return "hello";
         case "tree-sitter"; return "hello";
         case "vst3"; return "hello";
+        case "whisper"; return "hello";
         case "zstd"; return "hello";
         case "dsp"; return "hello";
         case "font"; return "hello";

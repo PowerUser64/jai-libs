@@ -1,0 +1,9 @@
+# The denoise example is its own test root, since it needs bindings/rnnoise's archive, which the rest of
+# libs/audio-plugin doesn't: run `jacket test` here.
+[project]
+entry = "denoise.jai"
+import-path = ["../../..", "../../../../bindings"]
+
+[test]
+paths = ["."]
+timeout = 600
