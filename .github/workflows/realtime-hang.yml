@@ -4,10 +4,11 @@ name: realtime-hang
 on:
   push:
     branches: ["ci/realtime-hang"]
-    paths: [".github/workflows/realtime-hang.*", "libs/realtime/**"]
+    paths: [".github/workflows/realtime-hang*", "libs/realtime/**"]
 env:
   ONLY: linux-arm64
   BEFORE: c2fd636
+  SCALE: 4 # divides every budget: 1 for the real count, 4 to try the workflow
 jobs:
   plan:
     uses: ./.github/workflows/_platforms.yml
@@ -31,7 +32,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.pick.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    timeout-minutes: 100
     defaults:
       run:
         shell: bash
@@ -46,24 +47,64 @@ jobs:
       - name: Build before and after, as build.jai does and optimized
         run: |
           mkdir -p "$RUNNER_TEMP/b"
-          git show "$BEFORE:libs/realtime/examples/producer_consumer.jai" > examples/pc_before.jai
+          git show "$BEFORE:libs/realtime/examples/producer_consumer.jai" > "$RUNNER_TEMP/pc_before.jai"
+          cp "$RUNNER_TEMP/pc_before.jai" examples/pc_before.jai
+          sed -e '/^    benchmark_ring();$/d' -e '/^    benchmark_queue();$/d' examples/pc_before.jai > examples/pc_before_first.jai
+          sed -e '/^    benchmark_ring();$/d' -e '/^    benchmark_queue();$/d' examples/producer_consumer.jai > examples/pc_after_first.jai
           jaic examples/pc_before.jai -import_dir .. -exe "$RUNNER_TEMP/b/before_debug"
           jaic examples/pc_before.jai -import_dir .. -o -exe "$RUNNER_TEMP/b/before_opt"
+          jaic examples/pc_before_first.jai -import_dir .. -exe "$RUNNER_TEMP/b/before_first"
           jaic examples/producer_consumer.jai -import_dir .. -exe "$RUNNER_TEMP/b/after_debug"
-          jaic examples/producer_consumer.jai -import_dir .. -o -exe "$RUNNER_TEMP/b/after_opt"
-          command rm examples/pc_before.jai
+          jaic examples/pc_after_first.jai -import_dir .. -exe "$RUNNER_TEMP/b/after_first"
+          command rm examples/pc_before.jai examples/pc_before_first.jai examples/pc_after_first.jai
       - name: Run the tests
         run: jacket test
-      - name: Count hangs
+      - name: Get the other libraries, for the whole examples sequence
+        working-directory: .
+        run: jaic build.jai -interp -- libs prebuilt-only
+      - name: The whole examples sequence, as CI ran it when it hung, with the example as it was
+        working-directory: .
+        run: |
+          W=.github/workflows
+          sequence() { # label budget
+            n=0; hung=0; other=0; begun=$SECONDS
+            "$W/realtime-hang-watch.sh" producer_consum 60 &
+            watcher=$!
+            while [ $((SECONDS - begun)) -lt $(($2 / SCALE)) ]; do
+              n=$((n + 1))
+              jaic build.jai -interp -- examples > "$RUNNER_TEMP/seq.txt" 2>&1 || true
+              grep -q 'realtime runs producer_consumer hung' "$RUNNER_TEMP/seq.txt" && hung=$((hung + 1))
+              grep -E '^FAIL' "$RUNNER_TEMP/seq.txt" | grep -v 'realtime runs producer_consumer' && other=$((other + 1))
+            done
+            kill "$watcher" 2>/dev/null
+            line="RESULT $1 mode=sequence runs=$n hung=$hung sequences_with_other_failures=$other seconds=$((SECONDS - begun))"
+            echo "$line"; echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          }
+          cp "$RUNNER_TEMP/pc_before.jai" libs/realtime/examples/producer_consumer.jai
+          sequence before-sequence 720
+          git checkout libs/realtime/examples/producer_consumer.jai
+          sequence after-sequence 300
+      - name: Count hangs, run directly and the way build.jai's step runs a program
         run: |
           L=../../.github/workflows/realtime-hang.sh
+          W=../../.github/workflows
           B="$RUNNER_TEMP/b"
-          # label exe mode load cap budget-seconds limit-seconds
-          "$L" before-debug-idle  "$B/before_debug" first 0 6000 240 30
-          "$L" before-debug-load  "$B/before_debug" first 2 6000 480 30
-          "$L" before-opt-load    "$B/before_opt"   first 2 6000 180 30
-          "$L" before-debug-full  "$B/before_debug" full  0 60   300 180
-          "$L" after-debug-idle   "$B/after_debug"  first 0 6000 180 30
-          "$L" after-debug-load   "$B/after_debug"  first 2 6000 480 30
-          "$L" after-opt-load     "$B/after_opt"    first 2 6000 120 30
-          "$L" after-debug-full   "$B/after_debug"  full  1 15   240 240
+          step() { # label exe budget limit cap
+            "$W/realtime-hang-watch.sh" "$(basename "$2")" 20 &
+            watcher=$!
+            jaic "$W/realtime-hang-step.jai" -interp -- "$1" "$2" $(($3 / SCALE)) "$4" "$5" | tee "$RUNNER_TEMP/step.txt"
+            kill "$watcher" 2>/dev/null
+            grep RESULT "$RUNNER_TEMP/step.txt" >> "$GITHUB_STEP_SUMMARY"
+          }
+          direct() { # label exe mode load cap budget limit
+            "$L" "$1" "$2" "$3" "$4" "$5" $(($6 / SCALE)) "$7"
+          }
+          step   before-first-step    "$B/before_first" 240 30 100000
+          direct before-first-idle    "$B/before_debug" first 0 100000 240 30
+          direct before-first-load    "$B/before_debug" first 2 100000 300 30
+          direct before-opt-load      "$B/before_opt"   first 2 100000 120 30
+          step   before-full-step     "$B/before_debug" 300 60 100000
+          direct before-full-direct   "$B/before_debug" full  0 100000 300 60
+          step   after-first-step     "$B/after_first"  180 30 100000
+          direct after-first-load     "$B/after_debug"  first 2 100000 240 30
+          step   after-full-step      "$B/after_debug"  240 60 100000
