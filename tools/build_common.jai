@@ -52,8 +52,18 @@ run :: (args: ..string, cwd := "", may_fail := false) -> s32 {
 
 // ---- Downloads ---------------------------------------------------------------------------------------------
 
+// JAI_LIBS_OFFLINE, with any value, promises no network: `build.jai ... offline` sets it for what it starts, and it can
+// be set for a whole CI job. This file holds the only HTTP client in the repository. Anything else that reaches the
+// network, such as a `git clone`, calls this first.
+is_offline :: () -> bool { return environment_variable("JAI_LIBS_OFFLINE") != ""; }
+
+die_if_offline :: (what: string, fix: string) {
+    if is_offline() die("offline, so not %1, since JAI_LIBS_OFFLINE is set. %2", what, fix);
+}
+
 // Downloads `url` to `dest`. Follows redirects, has no size limit, streams to disk.
 download :: (url: string, dest: string) {
+    die_if_offline(tprint("downloading %", url), tprint("With a network, run this again without it, or put that file at % yourself, in %.", dest, get_working_directory()));
     print("GET %\n", url);
     client: Client;
     response, failure := send(*client, .{method = .GET, url = url, timeout = 0, max_response_size = 16 << 30});

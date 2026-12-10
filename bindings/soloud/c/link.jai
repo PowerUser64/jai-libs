@@ -82,5 +82,5 @@ else TARGET_ARCHIVE :: "";
     if OS == .WINDOWS && CPU == .X64 host = "windows-x64/soloud.lib";
     if host != TARGET_ARCHIVE return;
     if file_exists(tprint("%../lib/%", #filepath, TARGET_ARCHIVE)) return;
-    compiler_report(tprint("soloud: the archive for this platform isn't here (%../lib/%). In a clone of jai-libs, get it with:\n    jaic build.jai -interp -- libs soloud", #filepath, TARGET_ARCHIVE));
+    compiler_report(tprint("soloud: the archive for this platform isn't here (%../lib/%). In a clone or submodule of jai-libs, get it with:\n    jaic %../../../build.jai -interp -- libs soloud", #filepath, TARGET_ARCHIVE, #filepath));
 }
