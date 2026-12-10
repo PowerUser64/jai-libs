@@ -106,7 +106,7 @@ With `lib/linux-x64/libchromaprint.so` in place, which comes with the published 
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, on both Jacket 0.44.0 and the current checkout |
+| linux-x64 | Ran: all tests and examples, locally on both Jacket 0.44.0 and a source checkout of that time. On Jacket 0.45.0, all tests and examples ran in CI on all five (integration run 48505388574) |
 | linux-arm64 | Ran under qemu with a cross-built archive: all tests and examples, on 0.44.0 |
 | macos-arm64, macos-x64, windows-x64 | Tests and examples run by CI, with archives built by CI |
 
