@@ -67,8 +67,9 @@ sherpa_git_sha1 :: () -> string {
     return to_string(C.GetGitSha1());
 } @UseResult
 
-// The version of onnxruntime in the archive, such as "1.28.2". The text is static.
-onnxruntime_version :: () -> string {
+// The version of onnxruntime that sherpa-onnx runs on, such as "1.28.2". The text is static. Named apart from the onnxruntime
+// binding's `onnxruntime_version`, so the two modules import together.
+sherpa_onnxruntime_version :: () -> string {
     return to_string(C.GetOnnxruntimeVersionStr());
 } @UseResult
 

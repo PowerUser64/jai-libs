@@ -1,0 +1,37 @@
+# tests/names: every library imported plainly into one program, so a name two libraries export (or one shares with the
+# stdlib) stops the build. It needs every archive, as the integration test does, but runs on branches too.
+name: names
+on:
+  push:
+    branches: [trunk, "ci/name-clashes"]
+    paths: ["tests/names/**", "bindings/*/*.jai", "libs/*/*.jai", "*/*/jai-libs.toml", ".github/workflows/names.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["tests/names/**", "bindings/*/*.jai", "libs/*/*.jai", "*/*/jai-libs.toml", ".github/workflows/names.yml", ".github/actions/**"]
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    uses: ./.github/workflows/_platforms.yml
+
+  names:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Get every archive
+        run: jaic build.jai -interp -- libs prebuilt-only
+      - name: Build tests/names
+        run: jaic tests/names/names.jai -import_dir bindings -import_dir libs -exe tests/names/names.exe
+      - name: Run it
+        run: ./tests/names/names.exe

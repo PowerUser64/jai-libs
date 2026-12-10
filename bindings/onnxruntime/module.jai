@@ -109,7 +109,7 @@ set_onnxruntime_log_level :: (level: Ort_Log_Level) -> Ort_Error {
 // Sends ONNX Runtime's log to `context.logger`, from now on and process-wide, instead of to stderr, where it goes by
 // default. Errors arrive as `.ERROR`, warnings as `.WARNING`, information as `.VERBOSE_ONLY` and verbose messages as
 // `.VERY_VERBOSE_ONLY`, each starting "onnxruntime: ". Messages may come from ONNX Runtime's own threads.
-use_context_logger :: () {
+use_onnxruntime_context_logger :: () {
     log_target = context.logger;
     log_target_data = context.logger_data;
     atomic_store(*log_routed, true);

@@ -21,7 +21,7 @@ Tester :: struct {
     // What process saw, for the tests to read.
     calls: [16] struct { offset: int; frames: int; drive: float; };
     call_count: int;
-    events_seen: [16] Event_Kind;
+    events_seen: [16] Plugin_Event_Kind;
     event_count: int;
     allocate: bool;
     float_mode_seen: u64;
@@ -36,7 +36,7 @@ Tester :: struct {
         float_mode_seen = float_mode();
     }
 
-    event :: (using t: *Tester, e: *Event) {
+    event :: (using t: *Tester, e: *Plugin_Event) {
         if event_count < events_seen.count { events_seen[event_count] = e.kind; event_count += 1; }
     }
 }
@@ -183,10 +183,10 @@ events_split_the_block_at_their_samples :: (t: *Test) {
     runner: Block_Runner;
     with_audio_context(instance, #code {
         runner = begin_block(instance, 64, ins, outs);
-        e := Event.{kind = .PARAM, param_index = 0, value = 1.5};
+        e := Plugin_Event.{kind = .PARAM, param_index = 0, value = 1.5};
         advance(*runner, 10);
         deliver(*runner, *e);
-        note := Event.{kind = .NOTE_ON};
+        note := Plugin_Event.{kind = .NOTE_ON};
         advance(*runner, 10);      // a second event at the same sample adds no empty stretch
         deliver(*runner, *note);
         e.value = 0.5;

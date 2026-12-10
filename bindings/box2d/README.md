@@ -92,7 +92,7 @@ Everything from `#import "box2d"`. Vectors are `Vector2` from `Math`, which has 
 | `draw(world, *user, drawer, options)` | Debug drawing: `B2_Debug_Draw(T)` holds a procedure per primitive, given typed geometry (`B2_Circle`, `B2_Capsule`, `B2_Segment`, polygon vertices with their `B2_Transform`, `B2_AABB`, text), each optional. `B2_Draw_Options` picks what's drawn |
 | `snapshot(world)`, `restore(world, image)`, `create_world_from_snapshot(image)` | The world's whole state as bytes from `context.allocator`, to put back or copy. Box2D marks the format experimental |
 | `set_pre_solve(world, *user, callback)`, `set_custom_filter(world, *user, callback)` and their `clear_` | Contact callbacks, with typed user data |
-| `use_context_logger()` | Box2D's warnings to `context.logger` |
+| `use_box2d_context_logger()` | Box2D's warnings to `context.logger` |
 
 Things worth knowing:
 
@@ -105,7 +105,7 @@ Things worth knowing:
 - **Determinism.** Box2D is written to give the same results on every platform. The archive is built as upstream's CMake build is: no fused multiply-add (`-ffp-contract=off`, and MSVC's `/fp:precise`), single precision. `make_rot` and `angle` use Box2D's own cosine, sine and arctangent, which are the same everywhere and within 0.002 of the true ones.
 - **SIMD.** SSE2 on x64 and NEON on arm64, which every CPU of those kinds has. One file, Box2D's eight-wide contact solver, is compiled for AVX2, and Box2D calls it only when `cpuid` says the CPU has AVX2. The two widths give identical results, which a test checks.
 - **Units.** One length unit per meter, and the world defaults assume it. Box2D works best for moving objects from 0.1 to 10 m.
-- **Logging.** Box2D's warnings go to stdout as `Box2D: ...`, or, after `use_context_logger()`, to `context.logger` as `.WARNING`. While a `create_*` call runs, its warning becomes that call's error instead. This module logs nothing itself.
+- **Logging.** Box2D's warnings go to stdout as `Box2D: ...`, or, after `use_box2d_context_logger()`, to `context.logger` as `.WARNING`. While a `create_*` call runs, its warning becomes that call's error instead. This module logs nothing itself.
 - **Casts and the slop.** A shape cast or mover cast ends touching, within Box2D's linear slop of 0.005 m: a proxy with a radius ends that far into the surface, one without stops that far short of it. `solve_planes` likewise leaves the mover 0.005 m into each plane, so that it stays in contact.
 - **Mover planes.** Box2D 3.2.0's `b2World_CollideMover` gives each plane's point in the shape's body frame, though its header says the query's frame; this module converts it to world coordinates.
 - **Snapshots.** Restoring in place keeps every id from that world valid for the objects that existed at the snapshot, nulls their user data, and keeps the world's user data and callbacks. A copy made with `create_world_from_snapshot` has the original's slots, so it steps identically, but no user data or callbacks. An image Box2D rejects leaves the world as it was; one damaged past its header leaves it unusable, to be closed.

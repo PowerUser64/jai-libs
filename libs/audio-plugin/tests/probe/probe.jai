@@ -32,7 +32,7 @@ Probe :: struct {
 
     allocate: bool;         // not a parameter: from the environment, at activation
     key: float;
-    ended: Note;            // a note that ended, to report at the start of the next stretch
+    ended: Plugin_Note;     // a note that ended, to report at the start of the next stretch
     has_ended: bool;
     echo: [3] u8;           // a MIDI control change, to send back at the start of the next stretch
     has_echo: bool;
@@ -62,7 +62,7 @@ Probe :: struct {
         }
     }
 
-    event :: (using probe: *Probe, block_event: *Event) {
+    event :: (using probe: *Probe, block_event: *Plugin_Event) {
         e := block_event;
         if e.kind == {
             case .NOTE_ON;  key = e.note.key / 128.0;

@@ -162,7 +162,7 @@ counting_logger :: (message: string, data: *void, info: Log_Info) {
 routes_the_log_to_the_context_logger :: (t: *Test) {
     context.logger = counting_logger;
     context.logger_data = null;
-    use_context_logger();
+    use_onnxruntime_context_logger();
     require(set_onnxruntime_log_level(.VERBOSE).kind == .NONE);
     defer set_onnxruntime_log_level(.WARNING);
     before := atomic_load(*log_lines);

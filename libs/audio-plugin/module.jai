@@ -159,7 +159,7 @@ beat_at :: (block: *Process_Block, i: int) -> float64 #no_context {
 // Sends an event to the host from `process`, or from an `event` hook that takes the block, at sample `time` of this
 // stretch (in the hook, that's the event's own sample). Returns false if the host can take no more, or takes no events
 // at all.
-send_event :: (block: *Process_Block, event: Event, time := 0) -> bool {
+send_event :: (block: *Process_Block, event: Plugin_Event, time := 0) -> bool {
     if !block.output || !block.output.push return false;
     sent := event;
     sent.time = cast(s32) (block.offset + time);

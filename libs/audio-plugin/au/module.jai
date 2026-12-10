@@ -158,7 +158,7 @@ Au_Plugin :: struct {
     preset_name: C.CFStringRef;
     last_error: s32;
 
-    events: [MAX_EVENTS] Event;      // for the next render, in time order
+    events: [MAX_EVENTS] Plugin_Event; // for the next render, in time order
     event_count: int;
 
     input_storage: [] float;         // in_channels * max_frames, for pulling input
@@ -359,7 +359,7 @@ schedule :: (p: *Au_Plugin, events: *C.AudioUnitParameterEvent, count: u32) -> C
 }
 
 // Adds an event for the next render, keeping time order, and events at one time in the order they came.
-queue :: (p: *Au_Plugin, e: Event) #no_context {
+queue :: (p: *Au_Plugin, e: Plugin_Event) #no_context {
     if p.event_count >= MAX_EVENTS return;
     i := p.event_count;
     while i > 0 && p.events[i - 1].time > e.time { p.events[i] = p.events[i - 1]; i -= 1; }
@@ -378,7 +378,7 @@ au_midi_event :: (self: *void, status: u32, data1: u32, data2: u32, offset: u32)
 midi_event :: (p: *Au_Plugin, status: u32, data1: u32, data2: u32, offset: u32) {
     kind := status & 0xF0;
     channel := cast(s16) (status & 0x0F);
-    e: Event;
+    e: Plugin_Event;
     e.time = cast(s32) offset;
     // Notes become note events, so a plugin can handle notes the same way in every format; the rest stays MIDI.
     if kind == 0x90 && data2 > 0 {

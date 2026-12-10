@@ -248,13 +248,13 @@ sqlite_version_number :: () -> int { return C.libversion_number(); } @UseResult
 // counter :: (message: string, data: *void, info: Log_Info) { (cast(*int) data).* += 1; }
 // context.logger = counter;
 // context.logger_data = *count;
-// assert(use_context_logger().kind == .NONE);
+// assert(use_sqlite_context_logger().kind == .NONE);
 // db := open_sqlite(":memory:");
 // defer close(*db);
 // exec(db, "nonsense");
 // assert(count == 1);
 // ```
-use_context_logger :: () -> Sqlite_Error {
+use_sqlite_context_logger :: () -> Sqlite_Error {
     log_target = context.logger;
     log_target_data = context.logger_data;
     rc := C.config(C.CONFIG_LOG, log_trampoline, cast(*void) null);

@@ -47,7 +47,7 @@ Features :: struct {
     path: [64] u8;
     path_count: int;
 
-    event :: (using f: *Features, e: *Event, block: *Process_Block) {
+    event :: (using f: *Features, e: *Plugin_Event, block: *Process_Block) {
         if e.kind == {
             case .PARAM;
                 cached_gain = gain;

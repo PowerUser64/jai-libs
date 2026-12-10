@@ -35,7 +35,7 @@ Presets :: struct {
     activate :: (using p: *Presets, sample_rate: float64, max_frames: int) {
         amplitude = db_to_amplitude(gain_db);
     }
-    event :: (using p: *Presets, e: *Event) {
+    event :: (using p: *Presets, e: *Plugin_Event) {
         if e.kind != .PARAM return;
         heard += 1;
         amplitude = db_to_amplitude(gain_db);

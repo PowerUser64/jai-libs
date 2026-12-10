@@ -406,7 +406,7 @@ with_callback_context :: (body: Code) #expand {
 
 ### Logging
 
-- If the library can log through a hook, provide `use_context_logger()`. It captures `context.logger` and `context.logger_data` and is opt-in, as the hook is usually process-wide. Map severity to `.ERROR`, `.WARNING`, `.VERBOSE_ONLY` and `.VERY_VERBOSE_ONLY`.
+- If the library can log through a hook, provide `use_<lib>_context_logger()` (`use_sqlite_context_logger()`): called with no arguments, it can't resolve by type, so it carries the library's name ([Names](#names)). It captures `context.logger` and `context.logger_data` and is opt-in, as the hook is usually process-wide. Map severity to `.ERROR`, `.WARNING`, `.VERBOSE_ONLY` and `.VERY_VERBOSE_ONLY`.
 - If the library only writes to stderr, say so in the README.
 - A wrapper logs nothing by itself. It returns errors.
 

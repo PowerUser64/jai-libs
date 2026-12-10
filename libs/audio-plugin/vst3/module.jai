@@ -378,7 +378,7 @@ Vst3_Plugin :: struct {
 }
 
 Pending :: struct {
-    event: Event;
+    event: Plugin_Event;
     order: s32;
 }
 
@@ -749,7 +749,7 @@ plugin_process :: (this: *Vst3.IAudioProcessor, data: *Vst3.ProcessData) -> Vst3
     return Vst3.kResultOk;
 }
 
-add_pending :: (p: *Vst3_Plugin, count: *int, e: Event) {
+add_pending :: (p: *Vst3_Plugin, count: *int, e: Plugin_Event) {
     if count.* >= p.pending.count return;
     p.pending[count.*] = .{e, cast(s32) count.*};
     count.* += 1;
@@ -834,8 +834,8 @@ sort_pending :: (pending: [] Pending) {
 }
 
 // A VST3 event as a core event: note on and off, and poly pressure as a PRESSURE expression. False for the rest.
-from_vst3 :: (e: *Vst3.Event) -> Event, bool {
-    result: Event;
+from_vst3 :: (e: *Vst3.Event) -> Plugin_Event, bool {
+    result: Plugin_Event;
     result.time = e.sampleOffset;
     if e.type == {
         case cast(u16) Vst3.Event_EventTypes.kNoteOnEvent;
@@ -860,7 +860,7 @@ from_vst3 :: (e: *Vst3.Event) -> Event, bool {
 
 // Sends a core event to the host: notes as VST3 note events, MIDI notes likewise, and MIDI controllers, pressure,
 // pitch bend and program changes as VST3's legacy MIDI CC output events. NOTE_END and NOTE_CHOKE have no VST3 form.
-push_event :: (data: *void, event: *Event) -> bool {
+push_event :: (data: *void, event: *Plugin_Event) -> bool {
     list := cast(*Vst3.IEventList) data;
     e: Vst3.Event;
     e.busIndex = 0;

@@ -207,10 +207,10 @@ midi_files_parse_with_their_tempo :: (t: *Test) {
     require(error == "", error);
     require(events.count == 4);
     expect_equal(events[0].frame, 24000);
-    expect_equal(events[0].event.kind, Event_Kind.NOTE_ON);
+    expect_equal(events[0].event.kind, Plugin_Event_Kind.NOTE_ON);
     expect_equal(events[0].event.note.key, 60);
     expect_equal(events[1].frame, 48000);
-    expect_equal(events[1].event.kind, Event_Kind.NOTE_OFF);
+    expect_equal(events[1].event.kind, Plugin_Event_Kind.NOTE_OFF);
     // After the tempo halves: 480 ticks is a second.
     expect_equal(events[2].frame, 96000);
     expect_equal(events[2].event.note.key, 72);
