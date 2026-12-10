@@ -60,11 +60,16 @@ fail_on :: (err: Sqlite_Error, what: string, loc := #caller_location) {
 seed :: (db: Orm_Database) -> Sqlite_Error {
     err: Sqlite_Error;
     for transaction(db, *err) {
-        engine := insert_id(db, Project.{name = "Engine"});
-        docs := insert_id(db, Project.{name = "Docs"});
-        ada := insert_id(db, Person.{name = "Ada"});
-        grace := insert_id(db, Person.{name = "Grace"});
-        linus := insert_id(db, Person.{name = "Linus"});
+        engine:, err = insert_id(db, Project.{name = "Engine"});
+        if err.kind break;
+        docs:, err = insert_id(db, Project.{name = "Docs"});
+        if err.kind break;
+        ada:, err = insert_id(db, Person.{name = "Ada"});
+        if err.kind break;
+        grace:, err = insert_id(db, Person.{name = "Grace"});
+        if err.kind break;
+        linus:, err = insert_id(db, Person.{name = "Linus"});
+        if err.kind break;
 
         issues := Issue.[
             .{project = engine, title = "Valves stick when cold", priority = .URGENT, assignee = some(ada), status = .IN_PROGRESS},
