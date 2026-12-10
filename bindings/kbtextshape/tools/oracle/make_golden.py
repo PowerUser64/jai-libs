@@ -113,6 +113,8 @@ def fetch(cache, path, sha):
     os.makedirs(cache, exist_ok=True)
     local = os.path.join(cache, path.replace("/", "_").replace("%5B", "[").replace("%5D", "]"))
     if not os.path.exists(local):
+        if os.environ.get("JAI_LIBS_OFFLINE"):
+            sys.exit(f"offline, so not downloading {path}, since JAI_LIBS_OFFLINE is set")
         print("GET", GOOGLE_FONTS + path)
         with urllib.request.urlopen(GOOGLE_FONTS + path) as r, open(local + ".part", "wb") as f:
             f.write(r.read())

@@ -25,7 +25,7 @@ else #assert(false, "llvm-faust: no prebuilt library for this OS and CPU");
     else #if OS == .WINDOWS && CPU == .X64 file := "windows-x64/llvm-faust.lib";
     else return;
     if file_exists(tprint("%../lib/%", #filepath, file)) return;
-    compiler_report(tprint("llvm-faust: the archive isn't here (lib/%). It's too big to commit. Get it with:\n    cd %.. && jaic tools/fetch.jai -exe tools/fetch.bin && tools/fetch.bin", file, #filepath));
+    compiler_report(tprint("llvm-faust: the archive isn't here (lib/%). It's too big to commit. Get it with:\n    cd \"%..\" && jaic tools/fetch.jai -exe tools/fetch.bin && tools/fetch.bin", file, #filepath));
 }
 
 // What upstream's BUILDINFO.txt lists as LLVM's system libraries. No program refers to these by name, hence link_always.
