@@ -1,0 +1,1 @@
+Anchor for release whisper-1.9.6 of jai-libs. It holds no source: the release's assets are the point.
