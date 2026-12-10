@@ -497,13 +497,12 @@ take_lock :: (b: Binding, lock: string) -> go_on: bool, held: bool {
         if !file_exists(lock) return true, false;
         owner, machine, known := lock_owner(lock);
         if !known return fail_build(b, tprint("another `libs` is working on it, or was stopped just as it started, as its lock names no process. If none is running, delete the folder %", from_anywhere(lock))), false;
-        // A lock from before machines were recorded names none.
-        restarted := machine && restarted_since(machine);
-        if machine && machine != this_machine() && !restarted return fail_build(b, tprint("another `libs` (process %, on %) is working on it, or was: on another machine, in another container, or here before a restart. From here, %, there's no telling if that's still running. If it isn't, delete the folder %", owner, machine, this_machine(), from_anywhere(lock))), false;
-        // Only if the lock really was written before this boot. A boot ID can be faked, as in a mount namespace, while its owner
+        // A lock from before machines were recorded names none. One from this computer before a restart is taken over, but
+        // only if the lock really was written before this boot. A boot ID can be faked, as in a mount namespace, while its owner
         // runs; and a cloned virtual machine or a sandbox sharing this one's machine ID and host name has its own processes, so
         // an ID dead here may be alive there.
-        if restarted && !written_before_this_boot(tprint("%/%", lock, LOCK_OWNER)) restarted = false;
+        restarted := machine && restarted_since(machine) && written_before_this_boot(tprint("%/%", lock, LOCK_OWNER));
+        if machine && machine != this_machine() && !restarted return fail_build(b, tprint("another `libs` (process %, on %) is working on it, or was: on another machine, in another container, or here before a restart. From here, %, there's no telling if that's still running. If it isn't, delete the folder %", owner, machine, this_machine(), from_anywhere(lock))), false;
         if !restarted && process_is_alive(owner) return fail_build(b, tprint("another `libs` (process %) is working on it. If none is running, that ID has gone to another program: delete the folder %", owner, from_anywhere(lock))), false;
         // Renamed first, as only one can do that, and checked after, in case another took the lock over since it was read.
         stale := tprint("%.stale-%", lock, this_process());
