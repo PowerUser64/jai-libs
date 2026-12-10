@@ -141,6 +141,9 @@ jobs:
         run: |
           nm -u "bindings/${{ inputs.lib }}/lib/${{ matrix.plat }}"/*.a | grep -E '__isoc2|__isoc99|@GLIBC' | sort -u | head -40 || true
           ldd --version | head -1
+      # The libraries it needs, from their own releases. Its own archive is already here, so this leaves it alone.
+      - name: Provide the libraries it needs
+        run: jaic build.jai -interp -- libs ${{ inputs.lib }}
       - name: Run the examples against it
         run: jaic build.jai -interp -- examples ${{ inputs.lib }}
       - name: Run the tests against it

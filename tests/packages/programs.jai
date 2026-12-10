@@ -16,6 +16,7 @@ first_program :: (lib: string) -> string {
         case "miniaudio"; return "list_devices";
         case "onnxruntime"; return "hello";
         case "opus"; return "hello";
+        case "rnnoise"; return "hello";
         case "sherpa-onnx"; return "hello";
         case "sodium"; return "hello";
         case "soloud"; return "hello";

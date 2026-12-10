@@ -1,0 +1,82 @@
+name: rnnoise
+on:
+  push:
+    branches: [trunk, "ci/rnnoise"]
+    paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+  workflow_dispatch:
+    inputs:
+      platforms: {description: "all, no-macos or linux", default: all}
+      macos_oracle_only:
+        description: Run only the oracle, on whichever Macs `platforms` leaves, to make a golden file without a whole macOS pass
+        type: boolean
+        default: false
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    if: ${{ !inputs.macos_oracle_only }}
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: rnnoise}
+
+  # Upstream's own rnnoise_demo, built here with upstream's configure and make (tools/oracle.jai), against this
+  # binding's output on the same machine, bit for bit. The committed golden data covers only the CPUs it was made on:
+  # RNNoise's x64 output depends on the CPU's approximate-reciprocal instruction (see tests/oracle.jai). Windows has
+  # no upstream build system to run, so its job only runs the comparison with the committed data, which the last step
+  # does everywhere with its output showing: a passing build.jai hides which golden file was used, or a skip.
+  plan:
+    uses: ./.github/workflows/_platforms.yml
+
+  # What _platforms.yml chose, narrowed to its Macs when asked.
+  oracle-plan:
+    needs: plan
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+    steps:
+      - id: choose
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          MACOS_ONLY: ${{ inputs.macos_oracle_only }}
+        run: |
+          if [ "$MACOS_ONLY" = true ]; then
+            MATRIX="$(printf '%s' "$MATRIX" | jq -c '[.[] | select(.plat | startswith("macos"))]')"
+          fi
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+
+  oracle:
+    needs: [binding, oracle-plan]
+    # Each platform's comparison stands on its own, so a failure on one platform's binding job doesn't hide the others'.
+    # A failed binding job still fails the workflow.
+    if: ${{ !cancelled() && needs.oracle-plan.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.oracle-plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Provide the archive
+        run: jaic build.jai -interp -- libs rnnoise
+      - name: Build and run upstream's rnnoise_demo and dump_weights_blob
+        if: runner.os != 'Windows'
+        working-directory: bindings/rnnoise
+        run: jaic tools/oracle.jai -interp -- out=.build/ci-golden
+      - name: Show what it wrote
+        if: runner.os != 'Windows'
+        working-directory: bindings/rnnoise
+        run: cat .build/ci-golden/*.txt
+      - name: Compare with this binding
+        if: runner.os != 'Windows'
+        working-directory: bindings/rnnoise
+        env:
+          RNNOISE_GOLDEN_DIR: ${{ github.workspace }}/bindings/rnnoise/.build/ci-golden
+          RNNOISE_REQUIRE_GOLDEN: "1"
+        run: jacket test matches_upstream_rnnoise_demo default_model_blob_matches_dump_weights_blob
+      - name: Compare with the committed golden data, showing which file this CPU chose
+        working-directory: bindings/rnnoise
+        run: jacket test --no-capture matches_upstream_rnnoise_demo

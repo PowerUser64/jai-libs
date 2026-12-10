@@ -1,0 +1,2 @@
+# Written by tools/oracle.jai from upstream's dump_weights_blob 0.2: size fnv1a64 sha256
+1401600 0x42240c2df35c4705 47edcad7baeffb6442d9bfe8ea3b3ae728b50055c3abca1d69b4e31a806da27d
