@@ -136,7 +136,7 @@ root: string;
 failed: [..] string;
 passed := 0;
 
-// How long one example may run: it's killed then, and counts as a failure. The slowest takes about 6 s in CI. This only
+// How long one example may run: it's killed then, and counts as a failure. The slowest seen in CI took 15.4 s. This only
 // names a hang and frees the runner quickly; a program that needs it has a bug to find.
 EXAMPLE_TIME_LIMIT_MS :: 120_000;
 
