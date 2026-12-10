@@ -465,7 +465,8 @@ failed_builds_cost_nothing :: (project: string) {
         same := passes("a run after a process on this machine left a lock", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
         check(contains(same.output, "taking it over"), "it takes that over", same.output);
         #if OS == .LINUX {
-            boot := trim(read_entire_file("/proc/sys/kernel/random/boot_id", log_errors = false));
+            // By `cat`: read_entire_file trusts the size, which /proc gives as 0.
+            boot := trim(run(project, "cat", "/proc/sys/kernel/random/boot_id").output);
             check(boot != "" && contains(machine, tprint("boot %", boot)), "a lock names this boot", machine);
         }
         #if OS != .WINDOWS {
