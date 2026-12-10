@@ -5,6 +5,7 @@
 
 Fd :: *void;
 Os_Process :: struct { handle: *void; }
+Os_Group :: struct { job: *void; incomplete: bool; }    // a job object: what a process starts stays in it
 INVALID_FD :: cast(Fd) null;
 PATH_LIST_SEPARATOR :: #char ";";
 
@@ -31,6 +32,23 @@ os_read :: (fd: Fd, buffer: *u8, count: int) -> int {
         return -1;
     }
     return got;
+}
+
+// As os_read. The stop flag isn't looked at: ReadFile is ended from outside, by os_interrupt_io.
+os_read_stoppable :: (fd: Fd, buffer: *u8, count: int, stop: *bool) -> int {
+    return os_read(fd, buffer, count);
+}
+
+os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> bool {
+    return os_write_all(fd, data, count);
+}
+
+os_prepare_stoppable_write :: (fd: Fd) {}
+
+// Ends whatever ReadFile or WriteFile the thread is blocked in (a pipe's other end is held open by something that
+// escaped a kill). The caller repeats this until the thread has finished, since it may not be blocked yet.
+os_interrupt_io :: (thread: *Thread) {
+    CancelSynchronousIo(thread.windows_thread);
 }
 
 os_write_all :: (fd: Fd, data: *u8, count: int) -> bool {
@@ -68,7 +86,8 @@ os_no_sigpipe :: (fd: Fd) {}
 // again. A .bat or .cmd file runs through cmd.exe, which re-parses the line, so arguments that cmd could read as
 // syntax (`%`, `"`, line breaks) are refused rather than escaped. With `script`, the last argument is text for cmd.exe
 // itself (see [system_shell]): it follows `/c` in one pair of quotes, untouched, since cmd doesn't use the C runtime's rules.
-os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_environment: bool, directory: string, stdin: Fd, stdout: Fd, stderr: Fd, script := false) -> Os_Process, error: string {
+// With a `group`, it runs in that job object from its first instruction: it starts suspended until it's been assigned.
+os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_environment: bool, directory: string, stdin: Fd, stdout: Fd, stderr: Fd, script := false, group: *Os_Group = null) -> Os_Process, error: string {
     program := to_backslashes(program_in);
     builder: String_Builder;
     builder.allocator = temp;
@@ -157,10 +176,58 @@ os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_en
     info: Process_Information;
     wide_directory: *u16;
     if directory wide_directory = wide(to_backslashes(directory));
+    if group && group.job flags |= CREATE_SUSPENDED;
     if !CreateProcessW(wide(program), wide(command_line), null, null, inherit, flags, env_block, wide_directory, *startup, *info)
         return .{}, os_error_text();
+    if group && group.job {
+        // Failing to assign it (an outer job that forbids this) only means a kill reaches this process alone.
+        if !AssignProcessToJobObject(group.job, info.hProcess) group.incomplete = true;
+        ResumeThread(info.hThread);
+    }
     CloseHandle(info.hThread);
     return .{info.hProcess}, "";
+}
+
+os_group_create :: (group: *Os_Group) {
+    group.job = CreateJobObjectW(null, null);
+}
+
+// Whether every process was reached this way, else the caller terminates them one by one. A closed job doesn't end
+// its processes, so whatever is still running after [os_group_close] goes on.
+os_group_kill :: (group: *Os_Group, force: bool) -> bool {
+    if !group.job return false;
+    TerminateJobObject(group.job, 1);
+    return !group.incomplete;
+}
+
+os_group_close :: (group: *Os_Group) {
+    if group.job CloseHandle(group.job);
+    group.job = null;
+}
+
+os_group_is_closed :: (group: *Os_Group) -> bool { return group.job == null; }
+
+// Windows' Extensions/Io has no signals to catch, but a program can still set its flag by hand.
+os_group_interrupt :: (group: *Os_Group) {
+    if group.job TerminateJobObject(group.job, 1);
+}
+
+Os_End :: enum u8 { RUNNING; ENDED; NEEDS_TERMINAL; }
+
+// Waits up to `timeout_ms` (-1: for ever) for the process to end, leaving its handle for os_wait.
+os_wait_end :: (process: *Os_Process, timeout_ms: int, watch_stops: bool) -> Os_End {
+    if !process.handle return .ENDED;
+    wait := ifx timeout_ms < 0 then 0xffff_ffff else cast(u32) min(timeout_ms, 0xffff_fffe);
+    return ifx WaitForSingleObject(process.handle, wait) == 0 then .ENDED else .RUNNING;
+}
+
+os_is_fifo :: (path: string) -> bool { return false; }
+os_chmod_like :: (from: string, to: string) {}
+os_mkfifo_like :: (from: string, to: string) -> error: string { return "named pipes aren't copied on Windows"; }
+
+os_mkdir_for_copy :: (from: string, to: string) -> error: string, restore_mode: u32 {
+    if !CreateDirectoryW(wide(to), null) return tprint("cp %: can't create %: %", from, to, os_error_text()), 0;
+    return "", 0;
 }
 
 Os_Wait :: struct {
@@ -248,10 +315,45 @@ os_symlink :: (target: string, link: string) -> error: string {
     return "";
 }
 
+// A symbolic link or a junction. Other reparse points (cloud-storage placeholders, app execution aliases, dedup and
+// the like) are ordinary files and folders, whose tag is only found through FindFirstFileW.
 os_read_link :: (path: string) -> string, is_link: bool {
-    attributes := GetFileAttributesW(wide(path));
+    trimmed := trim_right(path, "/\\");
+    if !trimmed trimmed = path;
+    attributes := GetFileAttributesW(wide(trimmed));
     if attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_REPARSE_POINT) return "", false;
-    return "", true;
+    data: Find_Data;
+    h := FindFirstFileW(wide(trimmed), *data);
+    if h == INVALID_HANDLE return "", false;
+    FindClose(h);
+    if data.reparse_tag != IO_REPARSE_TAG_SYMLINK && data.reparse_tag != IO_REPARSE_TAG_MOUNT_POINT return "", false;
+    return reparse_target(trimmed, data.reparse_tag), true;
+}
+
+// What a link points to, as it was given (its "print name"), or "" if it can't be read.
+reparse_target :: (path: string, tag: u32) -> string {
+    h := CreateFileW(wide(path), 0, FILE_SHARE_ALL, null, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, null);
+    if h == INVALID_HANDLE return "";
+    defer CloseHandle(h);
+    buffer := talloc(16 * 1024);
+    returned: u32;
+    if !DeviceIoControl(h, FSCTL_GET_REPARSE_POINT, null, 0, buffer, 16 * 1024, *returned, null) return "";
+    // A tag and two sizes, then the offsets and lengths of the two names, then a flags word for symbolic links only.
+    fields := cast(*u16) (cast(*u8) buffer + 8);
+    print_offset, print_length := fields[2], fields[3];
+    names := cast(*u8) buffer + 16 + (ifx tag == IO_REPARSE_TAG_SYMLINK then 4 else 0);
+    return to_forward_slashes(narrow(cast(*u16) (names + print_offset), print_length / 2));
+}
+
+
+// Clears the read-only flag, which keeps a file from being deleted on Windows (git's objects carry it).
+os_make_deletable :: (path: string) {
+    w := wide(path);
+    attributes := GetFileAttributesW(w);
+    if attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_READONLY) return;
+    attributes &= ~FILE_ATTRIBUTE_READONLY;
+    if attributes == 0 attributes = FILE_ATTRIBUTE_NORMAL;
+    SetFileAttributesW(w, attributes);
 }
 
 // Windows has only a read-only flag: a mode without the owner's write bit sets it, any other clears it.
@@ -440,9 +542,23 @@ Process_Information :: struct {
     dwThreadId: u32;
 }
 
+Find_Data :: struct {
+    attributes: u32;
+    times: [6] u32;          // three FILETIMEs, aligned to 4 here
+    size_high, size_low: u32;
+    reparse_tag: u32;
+    reserved: u32;
+    name: [260] u16;
+    short_name: [14] u16;
+}
+#assert size_of(Find_Data) == 592;
+
 System_Time :: struct { year, month, day_of_week, day, hour, minute, second, milliseconds: u16; }
 
 INVALID_HANDLE :: cast(*void) -1;
+CREATE_SUSPENDED :: 0x4;
+IO_REPARSE_TAG_MOUNT_POINT :: 0xA000_0003;
+IO_REPARSE_TAG_SYMLINK :: 0xA000_000C;
 INVALID_FILE_ATTRIBUTES :: 0xffff_ffff;
 STD_INPUT  :: cast,no_check(u32) -10;
 STD_OUTPUT :: cast,no_check(u32) -11;
@@ -461,6 +577,8 @@ FILE_ATTRIBUTE_DIRECTORY :: 0x10;
 FILE_ATTRIBUTE_NORMAL :: 0x80;
 FILE_ATTRIBUTE_REPARSE_POINT :: 0x400;
 FILE_FLAG_BACKUP_SEMANTICS :: 0x0200_0000;
+FILE_FLAG_OPEN_REPARSE_POINT :: 0x0020_0000;
+FSCTL_GET_REPARSE_POINT :: 0x0009_00A8;
 DUPLICATE_SAME_ACCESS :: 0x2;
 STARTF_USESTDHANDLES :: 0x100;
 CREATE_UNICODE_ENVIRONMENT :: 0x400;
@@ -493,6 +611,14 @@ CreateProcessW :: (application: *u16, command_line: *u16, process_security: *voi
 WaitForSingleObject :: (h: *void, milliseconds: u32) -> u32 #foreign kernel32;
 GetExitCodeProcess :: (h: *void, code: *u32) -> s32 #foreign kernel32;
 TerminateProcess :: (h: *void, code: u32) -> s32 #foreign kernel32;
+CreateJobObjectW :: (security: *void, name: *u16) -> *void #foreign kernel32;
+AssignProcessToJobObject :: (job: *void, process: *void) -> s32 #foreign kernel32;
+TerminateJobObject :: (job: *void, code: u32) -> s32 #foreign kernel32;
+ResumeThread :: (thread: *void) -> u32 #foreign kernel32;
+CancelSynchronousIo :: (thread: *void) -> s32 #foreign kernel32;
+FindFirstFileW :: (path: *u16, data: *Find_Data) -> *void #foreign kernel32;
+FindClose :: (h: *void) -> s32 #foreign kernel32;
+DeviceIoControl :: (h: *void, code: u32, input: *void, input_size: u32, output: *void, output_size: u32, returned: *u32, overlapped: *void) -> s32 #foreign kernel32;
 SetEnvironmentVariableW :: (name: *u16, value: *u16) -> s32 #foreign kernel32;
 GetEnvironmentVariableW :: (name: *u16, buffer: *u16, size: u32) -> u32 #foreign kernel32;
 GetEnvironmentStringsW :: () -> *u16 #foreign kernel32;
