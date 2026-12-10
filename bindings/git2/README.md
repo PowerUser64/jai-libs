@@ -143,13 +143,18 @@ Things worth knowing:
 
 ### Security: symbolic links in the working tree
 
-libgit2 1.9.7 opens the files it writes by path. A symbolic link at the path, or at a folder above it, is followed wherever it points, outside the repository too, and the call reports success. `git` never does this, and neither should a program using this module, so every procedure here that writes to the working tree first works out the paths it could write, from the target tree, the merged result, the stash or the patch, and looks at each without following it:
+libgit2 1.9.7 opens the files it writes by path. A symbolic link at the path, or at a folder above it, is followed wherever it points, outside the repository too, and the call reports success. `git` never does this. So these procedures, the ones here that write to an existing working tree, first work out every path they could write, from the target tree, the merged result, the stash or the patch, and HEAD, whatever their options say, and look at each without following it: `reset(.HARD)`, `checkout_head`, `checkout_tree`, `checkout_branch`, `fast_forward`, `merge`, `cherry_pick`, `revert`, `start_rebase`, `next_operation`, a rebase's `abort`, `stash_save`, `stash_apply`, `stash_pop`, `apply` and `update_submodule`.
 
-- A link at any folder above such a path, or at such a path that isn't tracked (untracked, ignored or excluded), makes the whole call fail with `.CONFLICT`, naming the path and the link, before anything is written. This is stricter than `git`, which replaces some of those: a false refusal costs an error, and a write outside the repository can't be taken back.
-- A link at a tracked path is a conflict without `.FORCE`. With it, `reset(.HARD)` and whole-tree checkouts replace the link, as `git` does; `.UPDATE_ONLY`, a pattern in `paths`, and a merge, cherry-pick, revert, rebase replay, applied stash or submodule update refuse.
-- What can't be checked, such as a name the system won't look up, is refused too.
-- `update_submodule` refuses a folder that is a link, or is below one. What it checks out inside isn't known until it has fetched, so it uses libgit2's checkout notification, which comes before anything is removed or written.
-- `clone` and `init_repository` make their own folder, and aren't covered: they write where they're told.
+- **A link at any folder above such a path fails the whole call** with `.CONFLICT`, naming the path and the link, before anything is written, tracked or not.
+- **A link at such a path fails it too,** except where libgit2 is known from its source to unlink rather than write through: where the result has a link there, or for a checkout, where HEAD does.
+- **`.FORCE` on a whole tree** (`reset(.HARD)` too) removes a link standing in for a tracked file and puts the file back, as `git` does. Not with `paths` or `.UPDATE_ONLY`, nor in a merge, cherry-pick, revert or stash.
+- **Options don't narrow any of this.** `paths` and `.DRY_RUN` change what's written, not what's looked at. `reset` takes no checkout options, since libgit2 overrides them.
+- **What can't be checked,** such as a name the system won't look up, is refused too.
+- `update_submodule` refuses a folder that is a link or is below one. What it checks out inside isn't known until it has fetched, so there it uses libgit2's checkout notification, which comes before anything is removed or written.
+
+**The price is false refusals, and they're on purpose.** `git` would go ahead in these cases, and here you get a `.CONFLICT` to deal with by moving the link: a local link standing in for a tracked folder, on any checkout, reset, merge or stash, even one that doesn't touch that folder; a tracked link becoming a folder, or being replaced in a merge, cherry-pick or revert, even a clean one; an untracked link where the target adds a file. A false refusal costs an error, and a write outside the repository can't be taken back.
+
+`clone`, `init_repository` and `write_pack` aren't guarded: they make new files where they're told to, not in an existing working tree.
 
 **What this can't do:**
 
@@ -180,6 +185,7 @@ There are no outside users yet, so these were made outright:
 - `create_branch` refuses a name starting "refs/" with `.INVALID`, where it used to make `refs/heads/refs/heads/x`.
 - `reset(.HARD)`, and checkouts with `.FORCE`, fail with `.CONFLICT` where untracked files are in the way of a file and a folder changing places.
 - Any procedure writing to the working tree fails with `.CONFLICT` where it would go through a symbolic link: see the security section. That includes a link above a tracked path, which `git reset --hard` would replace.
+- `reset` takes no checkout options: libgit2 overrides them, including `.DRY_RUN`.
 - `apply`'s `only_hunks` counts hunks through the whole diff, a deleted file's too, and only files with a chosen hunk change.
 
 ### Not included
@@ -239,7 +245,7 @@ No test leaves this computer. The tests that compare with the `git` program skip
 - **Walks:** a known merge history with `first_parent_only`, `push_range`, `push_glob` and `hide_glob`, by sets of commit IDs and, with `git`, by `rev-list`'s counts.
 - **Cherry-picking and reverting:** a pick's file, message, state and resulting commit; a conflict's three blobs and markers; a revert's `git`-style message; a merge commit refused without `mainline`, and undone with it. **Describing:** every option against strings worked out from the commit IDs, and `git describe --dirty`.
 - **Remotes and submodules:** `git ls-remote`'s list over a `file://` URL, with and without a repository, including a peeled tag and HEAD's target; fetching by URL; a mirror; a gitlink and `.gitmodules` written by hand, listed, cloned (three objects), opened and seen dirty. A server on 127.0.0.1 answering 401, in the test, for what giving up on a login reports.
-- **Symbolic links:** every procedure that writes to the working tree against a link above a path, nested, tracked, untracked and excluded, and at a path, tracked, untracked, ignored and dangling, 200 pairs in all, with the files outside checked byte for byte and listed; a submodule's folder, a folder above it, and links inside it; a name that can't be looked up; dry runs, exact paths, patterns and `.UPDATE_ONLY`; `git` and this agreeing on a tracked link becoming a folder and back. A test also reads module.jai and fails if a raw call that writes has no `guard_` call before it in its procedure. Files and folders changing places, with and without untracked files.
+- **Symbolic links:** every procedure that writes to the working tree against a link above a path, nested, tracked, untracked and excluded, and at a path, tracked, untracked, ignored and dangling, 306 pairs in all, with the files outside checked byte for byte and listed; a submodule's folder, a folder above it, and links inside it; a name that can't be looked up; dry runs, exact paths, patterns and `.UPDATE_ONLY`; `git` and this agreeing on a tracked link becoming a folder and back. The libgit2 calls that write can only be reached through a `raw_` procedure taking a proof that only a guard makes, and a test reads module.jai and fails otherwise. Files and folders changing places, with and without untracked files.
 - **Choosing hunks:** a deleted file, a two-hunk file, a new file and a binary file, by blob ID and file bytes, in the index and working tree. **Ignore rules:** 35 paths against nested, negated and folder rules, and 14 more on line order, byte-order marks, classes and `**`, as `git check-ignore` answers; case by `core.ignorecase`; folders on disk; links not followed. **Bodies:** 12 messages as `git log --format=%b` shows them.
 - **Errors and handles:** opening a folder that isn't a repository (`.NOT_FOUND`, class `.REPOSITORY`), every handle type's zero value and second `close`, libgit2's feature flags (HTTPS and threads on, SSH and SHA-256 off).
 
