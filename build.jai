@@ -23,8 +23,10 @@
 // rebuilds, so it needs that download here. Tests and examples never download, so they don't change: a test whose data isn't here skips and says
 // why. Setting JAI_LIBS_OFFLINE to anything but empty does the same, even 0, which suits a whole CI job; set but empty counts as unset.
 //
-// A build from source, with or without `offline`, moves the library's lib/<platform> aside first. If it fails, doesn't produce the archive or is
-// killed, what was there comes back, on the spot or at the next `libs`.
+// A build from source, with or without `offline`, moves the library's lib/<platform> aside first, and what was there comes back if it fails or
+// doesn't produce the archive. If it's killed, or its cleanup fails, the next `libs` stops and says what to do. After a rebuild, that folder holds
+// only what the build wrote: a published .so, made from other code, is gone, so `#run` can't use it, and tools/make_shared.jai makes a new one.
+// While `libs` works on a library it holds <folder>/lib/<platform>.lock: a second one fails, naming it. One that was killed leaves it to delete by hand.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -36,6 +38,7 @@
 #if OS == .WINDOWS {
     kernel32 :: #system_library "kernel32";
     SetEnvironmentVariableA :: (name: *u8, value: *u8) -> s32 #foreign kernel32;
+    CreateDirectoryA :: (name: *u8, security: *void) -> s32 #foreign kernel32;
 } else {
     Posix :: #import "POSIX";
 }
@@ -167,43 +170,38 @@ fail_offline :: (b: Binding, problem: string) -> bool {
     return false;
 }
 
-// Replaces lib/<platform> from source. It moves aside first, so a failed or killed build can't cost what was here, and so an
-// archive there afterwards can only be the one this built. Its record of a fetch goes only when that worked.
+// Replaces lib/<platform> from source. It moves aside first, so a failed build can't cost what was here, and so an archive
+// there afterwards can only be the one this built. The folder aside also says a build is under way: see provide_archive.
 build_from_source :: (b: Binding, lib_folder: string) -> bool {
     kept := before_build(lib_folder);
     make_directory_if_it_does_not_exist(path_strip_filename(kept), recursive = true);
-    if file_exists(lib_folder) {
-        if !file_move(lib_folder, kept) { print("FAIL  couldn't move % aside\n", lib_folder); array_add(*failed, tprint("% build", b.name)); return false; }
-    } else {
-        make_directory_if_it_does_not_exist(kept);
-    }
-    make_directory_if_it_does_not_exist(lib_folder);
+    moved := ifx file_exists(lib_folder) then file_move(lib_folder, kept) else make_directory_if_it_does_not_exist(kept);
+    if !moved || !make_directory_if_it_does_not_exist(lib_folder) return fail_build(b, tprint("couldn't move % aside", lib_folder));
     built := step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder);
-    if built && !file_exists(archive_path(b)) {
-        print("FAIL  % reported success, but % isn't there\n", b.name, archive_path(b));
-        array_add(*failed, tprint("% archive", b.name));
-        built = false;
-    }
+    if built && !file_exists(archive_path(b)) built = fail_build(b, tprint("the build reported success, but % isn't there", archive_path(b)));
     if !built {
-        restore_before_build(lib_folder);
+        put_back := (!file_exists(lib_folder) || delete_directory_tree(lib_folder)) && file_move(kept, lib_folder);
+        if !put_back fail_build(b, tprint("couldn't put back what was there, which is still in %", kept));
         if offline fail_offline(b, "it couldn't be built from what's here");
         return false;
     }
-    // What the build doesn't make stays, such as a .so from tools/make_shared.jai.
-    for file_list(kept) {
-        name := path_filename(it);
-        if name != ".prebuilt.sha256" && !file_exists(tprint("%/%", lib_folder, name)) copy_file(it, tprint("%/%", lib_folder, name));
-    }
-    delete_directory_tree(kept);
+    if !delete_directory_tree(kept) return fail_build(b, tprint("it built, but couldn't remove %. Delete that before the next `libs`", kept));
+    if file_exists(tprint("%/tools/make_shared.jai", b.folder)) print("% has no shared build now, so `#run` can't call it. tools/make_shared.jai makes one\n", b.name);
     return true;
+}
+
+fail_build :: (b: Binding, problem: string) -> bool {
+    print("FAIL  %: %\n", b.name, problem);
+    array_add(*failed, tprint("% build", b.name));
+    return false;
 }
 
 before_build :: (lib_folder: string) -> string { return tprint("%.before-build", lib_folder); }
 
-// Puts back what build_from_source moved aside, dropping whatever a build left.
-restore_before_build :: (lib_folder: string) {
-    if file_exists(lib_folder) delete_directory_tree(lib_folder);
-    file_move(before_build(lib_folder), lib_folder);
+// Creates a folder, and fails if it's already there, unlike make_directory_if_it_does_not_exist.
+make_new_directory :: (path: string) -> bool {
+    #if OS == .WINDOWS return CreateDirectoryA(temp_c_string(path), null) != 0;
+    else return Posix.mkdir(temp_c_string(path), 511) == 0;
 }
 
 // Runs a command with its output hidden unless it fails, and records the outcome. Paths in `args` are relative to `cwd`.
@@ -286,6 +284,13 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
     for need: b.needs for BINDINGS if it.name == need {
         if !provide_archive(it, false, prebuilt_only) return false;
     }
+    lock := tprint("%/lib/%.lock", b.folder, HOST);
+    locking := has_archive(b) || file_exists(tprint("%/tools/fetch.jai", b.folder));
+    if locking {
+        make_directory_if_it_does_not_exist(tprint("%/lib", b.folder));
+        if !make_new_directory(lock) return fail_build(b, tprint("another `libs` is working on it, or one was killed. If none is running, delete the folder %", lock));
+    }
+    defer if locking delete_directory(lock);
     if !has_archive(b) {
         // A library written in Jai can still have compiled files on a release, such as audio-plugin's examples' DSP.
         if !file_exists(tprint("%/tools/fetch.jai", b.folder)) {
@@ -313,10 +318,8 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
         if !provide_archive(it, false, prebuilt_only) return false;
     }
     lib_folder := tprint("%/lib/%", b.folder, HOST);
-    if file_exists(before_build(lib_folder)) {
-        print("% build from source didn't finish last time, so putting back what was there\n", b.name);
-        restore_before_build(lib_folder);
-    }
+    if file_exists(before_build(lib_folder))
+        return fail_build(b, tprint("a build from source didn't finish, or couldn't clean up. % holds what the build left, and % what was there before. Keep one: delete the other, and name what you keep %", lib_folder, before_build(lib_folder), lib_folder));
     if force return build_from_source(b, lib_folder);
     if file_exists(archive_path(b)) {
         _, fetched := stamp_asset(lib_folder);

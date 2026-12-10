@@ -317,18 +317,30 @@ failed_builds_cost_nothing :: (project: string) {
     fetch := passes("the fetch script after that", project, "jaic", "jai-libs/bindings/zstd/tools/fetch.jai", "-interp");
     check(contains(fetch.output, "already installed"), "it finds the archive installed", fetch.output);
 
-    // Killed part way: the state it leaves, then the next run.
-    file_move(folder, tprint("%.before-build", folder));
-    make_directory_if_it_does_not_exist(folder);
-    write_entire_file(archive, "part");
-    passes("the run after a killed build", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
-    is_as_fetched("a killed build", project, build, archive, good, stamp);
+    // Killed part way: nothing is guessed at, and a good archive beside what was moved aside isn't replaced.
+    kept := tprint("%.before-build", folder);
+    check(copy_directory(folder, kept), "a copy aside");
+    refuses("the run after a killed build", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["didn't finish", ".before-build"]);
+    is_unchanged := read_entire_file(archive, log_errors = false) == good && file_exists(kept);
+    check(is_unchanged, "that changed nothing");
+    delete_directory_tree(kept);
+    is_as_fetched("a good archive", project, build, archive, good, stamp);
+
+    // Two at once: the second says so, and touches nothing.
+    lock := tprint("%.lock", folder);
+    make_directory_if_it_does_not_exist(lock);
+    refuses("a run while another holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .[".lock", "another"]);
+    check(read_entire_file(archive, log_errors = false) == good && file_exists(stamp), "that changed nothing");
+    delete_directory(lock);
 
     // A real one: the archive it writes counts, unstamped, as built here.
     write_entire_file(script, tprint("%write_entire_file(OUT, \"built here\"); }\n", prelude));
     passes("a build that works", project, ..force);
     check(!file_exists(stamp), "it leaves no record of a fetch");
     check(!file_exists(tprint("%.before-build", folder)), "it leaves nothing aside");
+    check(!file_exists(lock), "it leaves no lock");
+    // A shared build from the old code would give `#run` different results from the program.
+    for string.["libzstd.so"] check(!file_exists(tprint("%/%", folder, it)), tprint("it keeps no % from before", it));
     ran := passes("what it built counts offline", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
     check(contains(ran.output, "built here"), "and is called built here", ran.output);
     refuses("but not as prebuilt", project, .["jaic", build, "-interp", "--", "libs", "zstd", "prebuilt-only", "offline"], .["wasn't fetched"]);
@@ -336,6 +348,70 @@ failed_builds_cost_nothing :: (project: string) {
     passes("putting the script back", zstd, "git", "checkout", "--", "tools/build_libs.jai");
     delete_directory_tree(folder);
     passes("getting zstd again", project, "jaic", build, "-interp", "--", "libs", "zstd");
+}
+
+// A full disk: a filesystem too small for the archive, in a mount namespace. Nothing partial is ever accepted, and an
+// older archive already there stays as it was. Linux only: `unshare` again.
+disk_full :: (project: string) {
+    #if OS == .LINUX {
+        build := tprint("%/jai-libs/build.jai", project);
+        lib := tprint("%/jai-libs/bindings/zstd/lib", project);
+        folder := tprint("%/%", lib, HOST);
+        total := 0;
+        for file_list(folder) total += read_entire_file(it).count;
+        size := total * 3 / 4 / 1024;   // More than the compressed download, less than the download and the files together
+        passes("a copy for later", project, "cp", "-r", lib, tprint("%.good", lib));
+
+        script := #string END
+lib=$1; folder=$2; archive=$3; build=$4; empty_kb=$5; older_kb=$6
+mount -t tmpfs -o size=${older_kb}k tmpfs "$lib" || exit 99
+cp -r "$lib.good/." "$lib/" || exit 98
+sed -i '1s/.*/an older release/' "$folder/.prebuilt.sha256" || exit 97
+jaic "$build" -interp -- libs zstd prebuilt-only; echo "older=$?"
+cmp "$archive" "$lib.good/$(basename "$folder")/$(basename "$archive")"; echo "older_same=$?"
+head -1 "$folder/.prebuilt.sha256"
+umount "$lib" || exit 96
+mount -t tmpfs -o size=${empty_kb}k tmpfs "$lib" || exit 95
+jaic "$build" -interp -- libs zstd prebuilt-only; echo "empty=$?"
+jaic "$build" -interp -- libs zstd offline; echo "empty_offline=$?"
+jaic "$build" -interp -- libs zstd; echo "empty_online=$?"
+END;
+        ran := run(project, "unshare", "-rm", "bash", "-c", script, "script", lib, folder, tprint("%/%", folder, ZSTD_ARCHIVE), build, tprint("%", size), tprint("%", size + total / 1024));
+        for string.["older_same=0", "an older release"] check(contains(ran.output, it), tprint("a full disk leaves an older archive: %", it), ran.output);
+        for string.["older=0", "empty=0", "empty_offline=0", "empty_online=0"] check(!contains(ran.output, it), tprint("a full disk is an error, not: %", it), ran.output);
+        for string.["older=", "empty=", "empty_offline=", "empty_online="] check(contains(ran.output, it), tprint("the full disk script got to %", it), ran.output);
+        delete_directory_tree(tprint("%.good", lib));
+    }
+}
+
+// A cleanup that can't finish is an error, not a success that the next run then has to guess about. Not on Windows: chmod.
+cleanup_fails :: (project: string) {
+    #if OS != .WINDOWS {
+        build := tprint("%/jai-libs/build.jai", project);
+        zstd := tprint("%/jai-libs/bindings/zstd", project);
+        folder := tprint("%/lib/%", zstd, HOST);
+        kept := tprint("%.before-build", folder);
+        write_entire_file(tprint("%/tools/build_libs.jai", zstd), tprint("#import \"Basic\"; #import \"File\"; #import \"File_Utilities\";\nmain :: () { set_working_directory(tprint(\"%\", #filepath)); write_entire_file(\"lib/%/%\", \"built here\"); }\n", "%..", HOST, ZSTD_ARCHIVE));
+        passes("making the library's lib read-only", project, "chmod", "555", folder);
+        refuses("a build whose cleanup fails", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force"], .[".before-build"], .["ALL "]);
+        passes("making it writable", project, "chmod", "-R", "u+w", kept);
+        delete_directory_tree(kept);
+        delete_directory_tree(folder);
+        passes("putting the script back", zstd, "git", "checkout", "--", "tools/build_libs.jai");
+        passes("getting zstd again", project, "jaic", build, "-interp", "--", "libs", "zstd");
+    }
+}
+
+// What a killed fetch leaves is never something git sees, here where audio-plugin unpacks among tracked files.
+killed_fetch_stays_ignored :: (project: string) {
+    #if OS != .WINDOWS {
+        plugin := tprint("%/jai-libs/libs/audio-plugin", project);
+        passes("audio-plugin's fetcher builds", plugin, "jaic", "tools/fetch.jai", "-exe", "tools/fetch.bin");
+        limited := run(plugin, "bash", "-c", "ulimit -f 100; exec tools/fetch.bin");
+        check(!limited.ok, "a size limit kills audio-plugin's fetch", limited.output);
+        status := run(tprint("%/jai-libs", project), "git", "status", "--porcelain");
+        check(trim(status.output) == "", "git doesn't see what that left", status.output);
+    }
 }
 
 // Killed while unpacking: a file size limit stops the program in the middle of writing the archive. Windows has no such limit.
@@ -349,6 +425,10 @@ killed_while_unpacking :: (project: string) {
         limit_kb := whole.count * 9 / 10 / 1024;   // More than the compressed download, less than the archive
         delete_directory_tree(folder);
         passes("the fetcher builds", zstd, "jaic", "tools/fetch.jai", "-exe", "tools/fetch.bin");
+        // A write that only comes up short, with room left for the record: only checking the write itself catches it.
+        short := run(zstd, "bash", "-c", tprint("trap '' XFSZ; ulimit -f %; exec tools/fetch.bin", limit_kb));
+        check(!short.ok, "a short write fails the fetch", short.output);
+        check(!file_exists(archive), "and installs nothing");
         limited := run(zstd, "bash", "-c", tprint("ulimit -f %; exec tools/fetch.bin", limit_kb));
         check(!limited.ok, "a size limit kills the fetch while it writes the archive", limited.output);
         check(!file_exists(archive) || read_entire_file(archive) == whole, "no partial archive is in place");
@@ -396,7 +476,12 @@ main :: () {
         offline_route(project);
         failed_builds_cost_nothing(project);
         killed_while_unpacking(project);
+        disk_full(project);
+        cleanup_fails(project);
+        killed_fetch_stays_ignored(project);
         no_network_route(project);
+        end := passes("git status at the end", tprint("%/jai-libs", project), "git", "status", "--porcelain");
+        check(trim(end.output) == "", "the submodule is clean at the end", end.output);
     }
 
     print("\n");

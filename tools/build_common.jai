@@ -88,15 +88,16 @@ download :: (url: string, dest: string) {
 
 // Moves `from` over `to`. On Windows, a move can't replace a file.
 replace_file :: (from: string, to: string) {
-    if file_exists(to) file_delete(to);
+    if file_exists(to) && !file_delete(to) die("cannot replace %", to);
     if !file_move(from, to) die("cannot move % to %", from, to);
 }
 
 // Downloads (unless already cached), verifies SHA-256 and unpacks a .zip or .tar.gz into `dest`. Entries are
 // written by hand because `extract()` is unsupported on Windows in jacket 0.44.0; hence the path checks.
 // With `member`, only entries whose names start with it are written, without that prefix, and with `only_containing`, only
-// those whose names hold that too. Returns the files written, relative to `dest`.
-fetch_and_unpack :: (url: string, sha256: string, cache_file: string, dest: string, member := "", only_containing := "") -> [] string {
+// those whose names hold that too. Returns the files written, relative to `dest`. With `hashes`, adds the SHA-256 of each as
+// the checked archive holds it, whatever reached the disk.
+fetch_and_unpack :: (url: string, sha256: string, cache_file: string, dest: string, member := "", only_containing := "", hashes: *[..] string = null) -> [] string {
     if !file_exists(cache_file) download(url, cache_file);
     bytes, ok := read_entire_file(cache_file);
     if !ok die("cannot read %", cache_file);
@@ -130,7 +131,8 @@ fetch_and_unpack :: (url: string, sha256: string, cache_file: string, dest: stri
         make_directory_if_it_does_not_exist(path_strip_filename(path), recursive = true);
         entry, entry_failure := read_entry(*archive, i);
         if entry_failure.kind != .NONE die("entry %: %", e.name, entry_failure);
-        write_entire_file(path, entry.bytes.data, entry.bytes.count);
+        if !write_entire_file(path, entry.bytes.data, entry.bytes.count) die("cannot write %, is the disk full?", path);
+        if hashes array_add(hashes, sha256_hex(cast([] u8) entry.bytes));
         free_archive(*entry);
         array_add(*written, copy_string(name));
     }
@@ -149,8 +151,9 @@ PREBUILT_BASE :: "https://github.com/PowerUser64/jai-libs/releases/download";
 // A platform without a line has not been published, and the error says what to do.
 // The asset, `<lib>-<platform>.tar.gz` or `.zip` on Windows, is also the package a user downloads: `<lib>/` with the module's
 // source. Only `member` (by default the platform's `<lib>/lib/<platform>/`) is unpacked here, as the rest is in this checkout.
-// It's unpacked to one side and `marker` moves into place last, after the record, so being killed at any point leaves
-// either what was here or no marker. It never leaves a partial `marker` that looks built here.
+// All the writing happens to one side, so a failure there leaves what was here. Then the files move in, `marker` last, after
+// the record: killed during those few moves, the marker is gone, and the next run with a network replaces it all, though
+// offline the older archive is lost by then. On Windows a move can't replace a file, so each is a delete and a move.
 fetch_prebuilt :: (lib: string, version: string, sums_file: string, marker: string, dest: string, member := "", only_containing := "") {
     asset := tprint("%-%.%", lib, host_platform(), ifx OS == .WINDOWS then "zip" else "tar.gz");
     wanted := ifx member then member else tprint("%/lib/%/", lib, host_platform());
@@ -171,34 +174,31 @@ fetch_prebuilt :: (lib: string, version: string, sums_file: string, marker: stri
     base := PREBUILT_BASE;
     for get_command_line_arguments() if begins_with(it, "base=") base = slice(it, 5, it.count - 5);
     url := tprint("%/%-%/%", base, lib, version, asset);
-    make_directory_if_it_does_not_exist(dest, recursive = true);
-    cache := tprint("%/.%", dest, asset);
+    die_if_offline(tprint("downloading %", url), "With a network, run this again without it.");
     unpacked := tprint("%.unpacking", dest);
-    if file_exists(unpacked) delete_directory_tree(unpacked);
-    written := fetch_and_unpack(url, want, cache, unpacked, wanted, only_containing);
-    file_delete(cache);
+    if file_exists(unpacked) && !delete_directory_tree(unpacked) die("cannot clear %", unpacked);
+    make_directory_if_it_does_not_exist(unpacked, recursive = true);
+    hashes: [..] string;
+    written := fetch_and_unpack(url, want, tprint("%/.%", unpacked, asset), unpacked, wanted, only_containing, *hashes);
     if !begins_with(marker, tprint("%/", dest)) die("% isn't in %", marker, dest);
     marker_name := slice(marker, dest.count + 1, marker.count - dest.count - 1);
     if !file_exists(tprint("%/%", unpacked, marker_name)) die("% did not contain %", asset, marker);
     // The asset's checksum, then each file's, which `tools/verify_fetched.jai` checks later on.
     b: String_Builder;
     print_to_builder(*b, "%\n", want);
-    for written {
-        bytes, read_ok := read_entire_file(tprint("%/%", unpacked, it));
-        if !read_ok die("cannot read % after writing it", it);
-        print_to_builder(*b, "%  %\n", sha256_hex(cast([] u8) bytes), it);
-        free(bytes);
-    }
-    // In this order: without the marker, whatever else is here gets replaced by the next run.
-    if file_exists(marker) file_delete(marker);
-    if !write_entire_file(stamp, builder_to_string(*b)) die("cannot write %", stamp);
+    for written print_to_builder(*b, "%  %\n", hashes[it_index], it);
+    stamp_aside := tprint("%/.stamp", unpacked);
+    if !write_entire_file(stamp_aside, builder_to_string(*b)) die("cannot write %, is the disk full?", stamp_aside);
+
+    if !make_directory_if_it_does_not_exist(path_strip_filename(marker), recursive = true) die("cannot make the folder of %", marker);
+    if file_exists(marker) && !file_delete(marker) die("cannot replace %", marker);
+    replace_file(stamp_aside, stamp);
     for written if it != marker_name {
-        make_directory_if_it_does_not_exist(path_strip_filename(tprint("%/%", dest, it)), recursive = true);
+        if !make_directory_if_it_does_not_exist(path_strip_filename(tprint("%/%", dest, it)), recursive = true) die("cannot make the folder of %", it);
         replace_file(tprint("%/%", unpacked, it), tprint("%/%", dest, it));
     }
-    make_directory_if_it_does_not_exist(path_strip_filename(marker), recursive = true);
     replace_file(tprint("%/%", unpacked, marker_name), marker);
-    delete_directory_tree(unpacked);
+    if !delete_directory_tree(unpacked) print("couldn't remove %; the next fetch clears it\n", unpacked);
     print("installed %\n", marker);
 }
 
