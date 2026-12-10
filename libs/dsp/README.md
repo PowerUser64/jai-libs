@@ -186,7 +186,7 @@ features := whisper_log_mel(samples_16k); defer free_frames(*features);   // 80 
 | Convolution | `convolve_direct`, `convolve_fft` with `Dsp_Convolve_Mode` `.FULL`/`.SAME`/`.VALID`; `Partitioned_Convolver(T)`: uniformly partitioned overlap-save with a frequency-domain delay line, latency = block size, or none with `zero_latency = true` |
 | Correlation | `cross_correlate` (`scipy.signal.correlate`), `correlation_lags`, `find_lag` (integer and parabola-refined lag) |
 | Spectral | `stft`, `istft` (librosa's framing, centring, `Dsp_Stft_Padding` `.ZEROS`/`.REFLECT`, window-square normalization), `Stft(T)` for one frame at a time, `spectrogram`, `welch_psd` (`scipy.signal.welch`: detrend, density or spectrum), `check_cola`, `check_nola`; results are `Dsp_Frames(E)`, one row per frame |
-| Streams | `Stft_Stream(T)`: an STFT and overlap-add over blocks of any size, `process(*s, input, output, #code { change s.bins })` or `analyze(*s, input, #code { read s.bins })`, late by `stream_latency`, n_fft - 1. `init` refuses a window and hop that can't give the input back (`stream_reconstruction_gain`, `MAX_STREAM_RECONSTRUCTION_GAIN`), unless `analysis_only` |
+| Streams | `Stft_Stream(T)`: an STFT and overlap-add over blocks of any size, `process(*s, input, output, #code { change s.bins })` or `analyze(*s, input, #code { read s.bins })`, late by `stream_latency`, n_fft - 1. `init` refuses a window and hop that can't give the input back by what its worst sample would amplify noise by (`stream_noise_gain`), for each sample type, unless `analysis_only` |
 | Oversampling | `Oversampler(T)`: 2, 4, 8 or 16 times by linear-phase half-band FIR stages, `upsample`, `downsample`, `oversampler_latency` |
 | Features | `Mel_Filterbank(T)` from `make_mel_filterbank` (Slaney or HTK scale, Slaney or no norm, as `librosa.filters.mel`), `apply_mel_filterbank`, `hz_to_mel`, `mel_to_hz`, `mel_spectrogram`, `power_to_db`, `log_mel`, `mfcc` (orthonormal DCT-II, lifter), `mfcc_from_log_mel`, `whisper_log_mel` |
 
@@ -204,11 +204,13 @@ procedures (`fft`, `convolve_fft`, `stft`, `welch_psd`, `mfcc`, ...) allocate th
 **`Complex`.** The stdlib's `Math` has no complex type in Jacket 0.45, so `Complex(T)`, `Complex32` and `Complex64` are
 unambiguous whichever of the two you import first; the tests import `Math` first.
 
-**Oversampling, measured.** What's asked for is delivered: each stage's design is measured and redone until its
-stopband meets `attenuation_db`, because Kaiser's formulas alone fall up to 10 dB short on the wide transitions of the
-later stages. `tests/oversample.jai` checks every image of every tone in the passband, from the impulse response's
-spectrum, for factors 2 to 16, passbands 0.5 to 0.95 and 60 to 140 dB in float64, and 60 to 100 dB in float32 (where it
-holds to 120 dB, and at 140 dB comes to 138). Passband ripple is as small. On the same machine, for
+**Oversampling, measured.** What's asked for is delivered: each stage's design is measured and
+redone until its stopband meets `attenuation_db`, because Kaiser's formulas alone fall up to 10 dB short on the
+wide transitions of the later stages. `tests/oversample.jai` checks every image of every tone in the passband, from the
+impulse response's spectrum, for factors 2 to 16, passbands 0.5 to 0.95 and 60 to 140 dB in float64, and 60 to 110 dB in
+float32. `init` accepts up to 280 dB in float64 (-281.8 dB by an independent 80-bit evaluation of a 2x stage) and 110 dB in
+float32, returns an error for anything it can't meet, and isn't real-time safe: about 1 ms at the defaults, 160 ms at a
+passband of 0.999. Passband ripple is as small as the images. On the same machine, for
 `Oversampler(float32)` at the default 100 dB and 0.9 of Nyquist, up and down, per input sample: 2x 35 ns and 65 samples late, 4x 53 ns and 71.5 samples, 8x 81 ns and
 74.25 samples, 16x 132 ns and 75.375 samples. tanh driving a 7 kHz tone at 48 kHz has inharmonic
 energy at -23 dB without it and under -80 dB with it at 4x. A stage is SciPy's `upfirdn` of the same half-band filter to
@@ -235,10 +237,11 @@ The transforms are scalar code. Vectorizing them with `Extensions/SIMD` (interle
 split real/imaginary loops for LLVM's vectorizer) didn't run faster here, so the library keeps the scalar path. float64
 is 1.0 to 1.4 times pocketfft's time; float32 is 2.7 to 3.6 times PFFFT's. `tools/bench/` has both benchmarks.
 
-That gap hasn't been what limits a real-time job: on the same machine, a `Partitioned_Convolver` in float32 takes about
-5% of one core for a 5-second response in blocks of 128 at 48 kHz, and about 10% in blocks of 64; the worst single block
-of 64 ranged from 11% to 55% of its time between runs, with other jobs on the machine. An `Stft_Stream` of 1024 with a
-hop of 256 takes 0.2%.
+That gap hasn't been what limits a real-time job. Measured by an independent check on the same machine, loaded (load
+23) and pinned to one core: a `Partitioned_Convolver` in float32 with a 5-second response in blocks of 64 at 48 kHz takes
+about 12% of the core. Taking each block's minimum over 8 passes, the costliest block is 10.6% of its time, and no outlier
+repeated; single spikes up to 214% were the machine's noise. Bursts come only from calling with less than a partition:
+with a partition of 1024 and calls of 64, one call in 16 costs 10.6%. An `Stft_Stream` of 1024 with a hop of 256 takes 0.2%.
 
 ### Regenerating the golden data
 

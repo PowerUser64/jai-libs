@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "String";
 #import "dsp";
 
 // From tools/oracle/oversample.py (SciPy).
@@ -94,6 +95,22 @@ ROUND_2X_60DB :: float64.[
     -0.0079602811562119544,
     0.0089197849136893534,
     -0.0098605485393693879,
+];
+
+// From tools/oracle/oversample.py too: factor, attenuation, passband, latency.
+OVERSAMPLE_LATENCY :: ([4] float64).[
+    .[2, 100, 0.9, 65.0],
+    .[2, 60, 0.9, 37.0],
+    .[2, 120, 0.8, 41.0],
+    .[4, 100, 0.9, 71.5],
+    .[4, 60, 0.9, 41.5],
+    .[4, 120, 0.8, 48.5],
+    .[8, 100, 0.9, 74.25],
+    .[8, 60, 0.9, 42.75],
+    .[8, 120, 0.8, 51.25],
+    .[16, 100, 0.9, 75.375],
+    .[16, 60, 0.9, 43.375],
+    .[16, 120, 0.8, 52.625],
 ];
 
 // The size in dB of frequency `f` (cycles per sample) in `x`, by a Hann-windowed projection.
@@ -230,7 +247,7 @@ oversampler_delivers_its_attenuation :: (t: *Test) {
     }
     for factor: int.[2, 4, 8, 16] for passband: float64.[0.5, 0.8, 0.9, 0.95] {
         for attenuation: float64.[60, 80, 100, 120, 140] check(t, float64, factor, attenuation, passband);
-        for attenuation: float64.[60, 80, 100] check(t, float32, factor, attenuation, passband);
+        for attenuation: float64.[60, 80, 100, 110] check(t, float32, factor, attenuation, passband);
     }
     // A narrower passband costs fewer taps, so it's less late.
     a, b: Oversampler;
@@ -239,6 +256,66 @@ oversampler_delivers_its_attenuation :: (t: *Test) {
     init(*b, 4, 16, passband = 0.95);
     defer close(*b);
     expect(oversampler_latency(a) * 5 < oversampler_latency(b), tprint("% and %", oversampler_latency(a), oversampler_latency(b)));
+} @test
+
+// What can't be met comes back as an error saying so, promptly, whatever the arguments, and leaves it closed.
+oversampler_init_always_ends :: (t: *Test) {
+    zero: float64 = 0;
+    nan := zero / zero;
+    inf := 1 / zero;
+    Bad :: struct { factor: int; block: int; attenuation: float64; passband: float64; says: string; }
+    bad := Bad.[
+        .{ 3, 64, 100, 0.9, "factor" },
+        .{ 2, 0, 100, 0.9, "max_block" },
+        .{ 2, 64, 100, 0, "passband" },
+        .{ 2, 64, 100, 1, "passband" },
+        .{ 2, 64, 100, nan, "passband" },
+        .{ 2, 64, 7.5, 0.9, "attenuate" },
+        .{ 2, 64, -100, 0.9, "attenuate" },
+        .{ 2, 64, 281, 0.9, "attenuate" },
+        .{ 2, 64, 300, 0.9, "attenuate" },
+        .{ 2, 64, 400, 0.9, "attenuate" },
+        .{ 2, 64, nan, 0.9, "attenuate" },
+        .{ 2, 64, inf, 0.9, "attenuate" },
+        .{ 2, 64, 100, 0.9999, "taps" },
+        .{ 2, 64, 280, 0.999, "taps" },
+    ];
+    for bad {
+        os: Oversampler(float64);
+        error := init(*os, it.factor, it.block, it.attenuation, it.passband);
+        expect(contains(error, it.says), tprint("% says '%'", it, error));
+        expect_equal(os.factor, 0);
+        close(*os);
+    }
+    // An old one is gone, too.
+    os: Oversampler(float32);
+    expect_equal(init(*os, 2, 64), "");
+    expect(contains(init(*os, 2, 64, attenuation_db = 111), "110"));
+    expect_equal(os.factor, 0);
+    expect_equal(init(*os, 2, 64, attenuation_db = 110), "");
+    close(*os);
+
+    // The hardest it accepts ends, and delivers: 8 dB, and 280 dB, and a passband next to Nyquist.
+    deep: Oversampler(float64);
+    expect_equal(init(*deep, 16, 64, attenuation_db = 280), "");
+    close(*deep);
+    shallow: Oversampler(float64);
+    expect_equal(init(*shallow, 16, 64, attenuation_db = 8), "");
+    close(*shallow);
+    narrow: Oversampler(float64);
+    expect_equal(init(*narrow, 2, 64, passband = 0.999), "");
+    close(*narrow);
+} @test
+
+// The design takes no more than it needs: these latencies are from SciPy, tools/oracle/oversample.py, stepping the design
+// 1 dB at a time until each stage's stopband is met.
+oversampler_uses_the_shortest_design :: (t: *Test) {
+    for OVERSAMPLE_LATENCY {
+        os: Oversampler(float64);
+        expect_equal(init(*os, cast(int) it[0], 64, attenuation_db = it[1], passband = it[2]), "");
+        expect_equal(oversampler_latency(os), it[3]);
+        close(*os);
+    }
 } @test
 
 // Going down, a tone among the frequencies the filters remove comes out down by what was asked, wherever it lands.

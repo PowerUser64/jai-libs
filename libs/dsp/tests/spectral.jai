@@ -289,18 +289,48 @@ capture_assertion :: (loc: Source_Code_Location, message: string) -> bool {
     return false; // Carry on
 }
 
-// What the window-square sums come to, by hand: Hann's squares add to between 1/2 and 1 at a hop of n/2 and to a constant
-// at n/4; Hamming is 0.08 at its ends, so 1 / 0.08^2 at a hop of n; Hann, Blackman and Tukey are 0 there, in effect.
+// What the window-square sums come to, by hand: Hann's squares add to between 1/2 and 1 at a hop of n/2 and to 3/2 at n/4;
+// Hamming is 0.08 at its ends, at a hop of n; Hann at a hop of n - 1 has sin^2(pi / n) to cover its first sample, so its
+// square root's inverse is 1 / sin^2(pi / n). Hann, Blackman and Tukey are 0 at their ends, in effect.
 stream_refuses_what_cant_reconstruct :: (t: *Test) {
-    expect(abs(stream_reconstruction_gain(.{ n_fft = 1024, hop = 512 }) - 2) < 1.0e-9);
-    expect(abs(stream_reconstruction_gain(.{ n_fft = 1024, hop = 256 }) - 1) < 1.0e-9);
-    expect(abs(stream_reconstruction_gain(.{ n_fft = 1024, hop = 1024, window = .HAMMING }) - 1 / (0.08 * 0.08)) < 1.0e-6);
-    expect_equal(stream_reconstruction_gain(.{ n_fft = 1024, hop = 1024, window = .RECTANGULAR }), 1.0);
-    expect_equal(stream_reconstruction_gain(.{ n_fft = 1024, hop = 1024 }), FLOAT64_INFINITY);
-    expect_equal(stream_reconstruction_gain(.{ n_fft = 1024, hop = 1024, window = .TUKEY }), FLOAT64_INFINITY);
-    expect(stream_reconstruction_gain(.{ n_fft = 1024, hop = 1024, window = .BLACKMAN }) > 1.0e30);
+    expect(abs(stream_noise_gain(.{ n_fft = 1024, hop = 512 }) - sqrt(cast(float64) 2)) < 1.0e-9);
+    expect(abs(stream_noise_gain(.{ n_fft = 1024, hop = 256 }) - sqrt(2.0 / cast(float64) 3)) < 1.0e-9);
+    expect(abs(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .HAMMING }) - 1 / 0.08) < 1.0e-9);
+    expect_equal(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .RECTANGULAR }), 1.0);
+    expect_equal(stream_noise_gain(.{ n_fft = 1024, hop = 1024 }), FLOAT64_INFINITY);
+    expect_equal(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .TUKEY }), FLOAT64_INFINITY);
+    expect(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .BLACKMAN }) > 1.0e15);
+    for n: int.[64, 128, 2048, 4096] {
+        s := sin(PI64 / n);
+        expect(abs(stream_noise_gain(.{ n_fft = n, hop = n - 1 }) * s * s - 1) < 1.0e-6, tprint("n %", n));
+    }
     // A shorter window leaves samples uncovered if the hop is longer than it.
-    expect_equal(stream_reconstruction_gain(.{ n_fft = 1024, window_length = 400, hop = 512 }), FLOAT64_INFINITY);
+    expect_equal(stream_noise_gain(.{ n_fft = 1024, window_length = 400, hop = 512 }), FLOAT64_INFINITY);
+
+    // The limits, from those: Hann at a hop of n - 1 gains 415 at 64 and 1660 at 128, 4.2e5 at 2048 and 1.7e6 at 4096.
+    accepted :: ($T: Type, n: int, previous: type_of(context.assertion_failed)) -> bool {
+        captured_assertion = "";
+        context.assertion_failed = capture_assertion;
+        s: Stft_Stream(T);
+        init(*s, .{ n_fft = n, hop = n - 1 });
+        context.assertion_failed = previous;
+        defer close(*s);
+        return s.input.count == n;
+    }
+    was := context.assertion_failed;
+    expect(accepted(float32, 64, was));
+    expect(!accepted(float32, 128, was));
+    expect(contains(captured_assertion, "float32"), captured_assertion);
+    expect(accepted(float64, 128, was));
+    expect(accepted(float64, 2048, was));
+    expect(!accepted(float64, 4096, was));
+    expect(contains(captured_assertion, "float64"), captured_assertion);
+    // Neither of the old ratio's mistakes: a good window at 75% and a poor one at 90% are judged by what they do.
+    expect(accepted(float32, 64, was));
+    b := Stft_Options.{ n_fft = 1024, hop = 768, window = .BLACKMAN_HARRIS };
+    h := Stft_Options.{ n_fft = 1024, hop = 921, window = .HANN };
+    expect(stream_noise_gain(b) < STREAM_NOISE_LIMIT_FLOAT32);
+    expect(stream_noise_gain(h) < STREAM_NOISE_LIMIT_FLOAT32);
 
     previous := context.assertion_failed;
     defer context.assertion_failed = previous;
@@ -349,47 +379,73 @@ stream_refuses_what_cant_reconstruct :: (t: *Test) {
     expect(contains(captured_assertion, "analysis_only"), captured_assertion);
 } @test
 
-// Everything init accepts gives the input back, in float32 as well, within rounding scaled by its gain. This walks
-// windows, sizes and hops, so nothing is taken on trust.
+// Everything init accepts gives the input back, in each sample type, within rounding scaled by the gain, and what code
+// does to the bins is amplified no more than that says. This walks windows, sizes and hops, so nothing is taken on trust.
 stream_accepts_only_what_reconstructs :: (t: *Test) {
-    noise: White_Noise;
-    init(*noise, seed = 41);
-    x := NewArray(2500, float32);
-    defer array_free(x);
-    y := NewArray(2500, float32);
-    defer array_free(y);
-    process(*noise, x);
-    accepted, refused := 0, 0;
-    largest_gain: float64;
-    its_error: float;
-    for window: Dsp_Window.[.HANN, .HAMMING, .RECTANGULAR, .BLACKMAN, .BLACKMAN_HARRIS, .FLAT_TOP, .KAISER, .TUKEY] for n: int.[1, 2, 3, 16, 17, 64, 255, 256, 1000] {
-        hop := ifx n <= 17 then 1 else n / 8;
-        while hop <= n {
-            options := Stft_Options.{ n_fft = n, hop = hop, window = window };
-            gain := stream_reconstruction_gain(options);
-            if gain <= MAX_STREAM_RECONSTRUCTION_GAIN {
-                accepted += 1;
-                s: Stft_Stream;
-                init(*s, options);
-                process(*s, x, y, #code {});
-                late := stream_latency(s);
-                worst: float;
-                for k: late..x.count - 1 worst = max(worst, abs(y[k] - x[k - late]));
-                close(*s);
-                // Input peak is 1. Rounding is about 1e-7, amplified by at most gain against the loudest window sum, and
-                // it builds up over the frames that overlap.
-                limit := cast(float) (2.0e-6 * (gain + sqrt(cast(float64) n / hop)) + 1.0e-5);
-                if gain > largest_gain {
-                    largest_gain = gain;
-                    its_error = worst;
+    walk :: (t: *Test, $T: Type, limit: float64, epsilon: float64) {
+        noise: White_Noise(T);
+        init(*noise, seed = 41);
+        x := NewArray(2500, T);
+        defer array_free(x);
+        y := NewArray(2500, T);
+        defer array_free(y);
+        process(*noise, x);
+        accepted, refused := 0, 0;
+        largest: float64;
+        its_error: T;
+        for window: Dsp_Window.[.HANN, .HAMMING, .RECTANGULAR, .BLACKMAN, .BLACKMAN_HARRIS, .FLAT_TOP, .KAISER, .TUKEY] for n: int.[1, 2, 3, 16, 17, 64, 255, 256, 1000] {
+            hop := ifx n <= 17 then 1 else n / 8;
+            while hop <= n {
+                options := Stft_Options.{ n_fft = n, hop = hop, window = window };
+                gain := stream_noise_gain(options);
+                if gain <= limit {
+                    accepted += 1;
+                    s: Stft_Stream(T);
+                    init(*s, options);
+                    process(*s, x, y, #code {});
+                    late := stream_latency(s);
+                    worst: T;
+                    for k: late..x.count - 1 worst = max(worst, abs(y[k] - x[k - late]));
+                    close(*s);
+                    // Input peak is 1. Rounding is a few epsilon, times the gain, and it builds up over overlapping frames.
+                    bound := cast(T) (epsilon * (4 * (gain + 1) + 16 * sqrt(cast(float64) n / hop)));
+                    expect(worst <= bound, tprint("% % n_fft % hop %, gain %: off by %, limit %", T, window, n, hop, gain, worst, bound));
+                    if gain > largest {
+                        largest = gain;
+                        its_error = worst;
+                    }
+                } else {
+                    refused += 1;
                 }
-                expect(worst <= limit, tprint("% n_fft % hop %, gain %: off by %, limit %", window, n, hop, gain, worst, limit));
-            } else {
-                refused += 1;
+                hop = ifx n <= 64 then hop + 1 else ifx hop == n then n + 1 else min(hop + n / 8, n);
             }
-            hop = ifx n <= 64 then hop + 1 else ifx hop == n then n + 1 else min(hop + n / 8, n);
         }
+        expect(accepted > 100 && refused > 10, tprint("% accepted, % refused", accepted, refused));
+        log("%: % accepted, % refused; the largest gain accepted, %, was off by %", T, accepted, refused, largest, its_error);
     }
-    expect(accepted > 100 && refused > 10, tprint("% accepted, % refused", accepted, refused));
-    log("% accepted, % refused; the largest gain accepted, %, was off by %", accepted, refused, largest_gain, its_error);
+    walk(t, float32, STREAM_NOISE_LIMIT_FLOAT32, 1.2e-7);
+    walk(t, float64, STREAM_NOISE_LIMIT_FLOAT64, 2.3e-16);
+
+    // Zeroing bins: Hann at 90% of n_fft, and half the bins gone. Its worst sample is midway through the 103 samples the
+    // two windows share, each sin^2(pi 51.5 / 1024) there, so the gain is 1 / (sqrt 2 sin^2(pi 51.5 / 1024)), near 28.5.
+    // What comes out is about the gain times the input, not its square.
+    gain := stream_noise_gain(.{ n_fft = 1024, hop = 921 });
+    edge := sin(PI64 * 51.5 / 1024);
+    expect(abs(gain - 1 / (sqrt(cast(float64) 2) * edge * edge)) < 0.1, tprint("gain %", gain));
+    noise: White_Noise;
+    init(*noise, seed = 43);
+    x: [20000] float;
+    y: [20000] float;
+    process(*noise, x);
+    s: Stft_Stream;
+    init(*s, .{ n_fft = 1024, hop = 921 });
+    defer close(*s);
+    process(*s, x, y, #code {
+        for *s.bins if it_index % 2 it.* = .{};
+    });
+    peak: float;
+    for y peak = max(peak, abs(it));
+    log("gated peak %, gain %", peak, gain);
+    expect(peak < 2 * gain, tprint("gated peak %, gain %", peak, gain));
+    expect(peak > 0.5 * gain, tprint("gated peak %, gain %: the gain isn't saying much", peak, gain));
 } @test

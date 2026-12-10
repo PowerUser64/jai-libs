@@ -104,7 +104,7 @@ bessel_i0 :: (x: float64) -> float64 {
     term: float64 = 1;
     q := x * x / 4;
     k := 1;
-    while true {
+    while k < 2000 { // Far past any finite answer, so that a beta of NaN or infinity still ends
         term *= q / cast(float64) (k * k);
         sum += term;
         if term < sum * 1.0e-17 break;

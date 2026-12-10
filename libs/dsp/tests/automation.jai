@@ -810,6 +810,16 @@ svf_public_fields_then_a_setter :: (t: *Test) {
     init(*want, .PEAKING, 1000, RATE, 2, 12);
     expect_equal(s.m1, want.m1);
     expect_equal(s.k, want.k);
+
+    // A NaN gain gives NaN, as it always did, and the next real one still counts.
+    zero: float64 = 0;
+    s.gain_db = zero / zero;
+    set_cutoff(*s, 1000);
+    expect(s.m1 != s.m1, tprint("m1 % after a NaN gain", s.m1));
+    s.gain_db = 12;
+    set_cutoff(*s, 1000);
+    expect_equal(s.m1, want.m1);
+    expect_equal(s.k, want.k);
 } @test
 
 // Ramping across the whole range every block, on loud noise, stays bounded for each kind.

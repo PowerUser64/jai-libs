@@ -110,11 +110,12 @@ inverse_frame :: (s: *Stft($T), bins: [] Complex(T), samples: [] T) {
 // window-square sum, so that leaving `bins` alone gives the input back. `n_fft`, `hop`, `window_length`, `window` and
 // `kaiser_beta` of the options apply; `center` and `padding` don't, since a stream has no ends.
 //
-// [init] refuses a window and hop that can't give the input back: the squares of the overlapped windows must not vary
-// by more than [MAX_STREAM_RECONSTRUCTION_GAIN], or the places they barely cover get rounding noise and any change to
-// the bins blown up by the rest of that factor. A periodic Hann window at a hop of n_fft is 0 at its first sample, and
-// can't. [stream_reconstruction_gain] says what a choice comes to; for [analyze] alone, nothing needs to add back up, so
-// `analysis_only` lets any hop up to n_fft through.
+// [init] refuses a window and hop that can't give the input back. What decides it is the smallest S, over the samples of
+// a hop, of the sum of the squares of the windows covering it. Dividing by S brings noise down by sqrt S at best, so
+// rounding, and anything your code does to the bins, reaches the worst sample multiplied by about [stream_noise_gain],
+// 1 / sqrt S. In float32 that may be up to 1000, for a rounding error around 1e-4 of the signal; in float64, up to 1e6,
+// for 2e-10. A periodic Hann window at a hop of n_fft is 0 at its first sample, and can't do it at all. For [analyze] alone,
+// nothing needs to add back up, so `analysis_only` lets any hop up to n_fft through.
 //
 // The output of [process] is the input [stream_latency] samples late: the n_fft - 1 it takes for a sample's last frame
 // to arrive when samples come one at a time, whatever the sizes of the blocks. Make it with [init] and release it with
@@ -151,25 +152,25 @@ Stft_Stream :: struct(T: Type = float32) {
     allocator: Allocator;
 }
 
-// The most the squares of a stream's overlapped windows may vary, as a factor, for [init] to accept them. Past it, the
-// quietest samples are made up of almost nothing: at 906, a float32 stream's rounding was measured at 3e-6 of the signal,
-// and anything your code does to the bins is amplified there by that factor.
-MAX_STREAM_RECONSTRUCTION_GAIN :: 1000.0;
+// The largest [stream_noise_gain] that [init] accepts, for each sample type.
+STREAM_NOISE_LIMIT_FLOAT32 :: 1000.0;
+STREAM_NOISE_LIMIT_FLOAT64 :: 1.0e6;
 
-// How much the squares of the overlapped windows vary with these options, as the largest sum over the smallest, which
-// is what a stream's normalization amplifies the quietest places by relative to the loudest. 1 is perfect, and infinity
-// means some samples aren't covered at all. Allocates and frees a window from `context.allocator`.
+// How much a stream with these options amplifies rounding, and changes to its bins, at its worst sample: 1 / sqrt S, with
+// S the smallest sum of squares of the windows covering any sample. Infinity means some sample isn't covered at all.
+// Allocates and frees a window from `context.allocator`.
 //
 // ```jai
-// assert(stream_reconstruction_gain(.{ n_fft = 64, hop = 64, window = .RECTANGULAR }) == 1);
-// assert(stream_reconstruction_gain(.{ n_fft = 64, hop = 16 }) < 1.01);
-// assert(stream_reconstruction_gain(.{ n_fft = 64, hop = 64 }) > MAX_STREAM_RECONSTRUCTION_GAIN);
+// #import "Math";
+// assert(stream_noise_gain(.{ n_fft = 64, hop = 64, window = .RECTANGULAR }) == 1);
+// assert(stream_noise_gain(.{ n_fft = 64, hop = 16 }) < 1);
+// assert(stream_noise_gain(.{ n_fft = 64, hop = 64 }) == FLOAT64_INFINITY); // Hann is 0 at its first sample
 // ```
-stream_reconstruction_gain :: (options: Stft_Options) -> float64 {
-    assert(options.n_fft >= 1 && options.hop >= 1 && options.hop <= options.n_fft, "dsp.stream_reconstruction_gain: n_fft is % and hop %; hop must be from 1 to n_fft", options.n_fft, options.hop);
+stream_noise_gain :: (options: Stft_Options) -> float64 {
+    assert(options.n_fft >= 1 && options.hop >= 1 && options.hop <= options.n_fft, "dsp.stream_noise_gain: n_fft is % and hop %; hop must be from 1 to n_fft", options.n_fft, options.hop);
     window := stft_window(float64, options);
     defer array_free(window);
-    smallest, largest: float64 = FLOAT64_INFINITY, 0;
+    smallest: float64 = FLOAT64_INFINITY;
     for phase: 0..options.hop - 1 {
         sum: float64;
         i := phase;
@@ -178,15 +179,14 @@ stream_reconstruction_gain :: (options: Stft_Options) -> float64 {
             i += options.hop;
         }
         smallest = min(smallest, sum);
-        largest = max(largest, sum);
     }
     if smallest <= 0 return FLOAT64_INFINITY;
-    return largest / smallest;
+    return 1 / sqrt(smallest);
 }
 
 // Makes `s` ready for a stream. Allocates about 5 n_fft values and a plan from `context.allocator`; release them with
 // [close]. Calling it again re-initializes it. Stops with an assertion naming them if the window and hop can't give the
-// input back, leaving `s` closed, unless `analysis_only`, which is then for [analyze] and not [process].
+// input back in this sample type, leaving `s` closed, unless `analysis_only`, which is then for [analyze] and not [process].
 init :: (s: *Stft_Stream($T), options: Stft_Options, analysis_only := false) {
     close(s);
     if !(options.hop >= 1 && options.hop <= options.n_fft) {
@@ -194,9 +194,10 @@ init :: (s: *Stft_Stream($T), options: Stft_Options, analysis_only := false) {
         return;
     }
     if !analysis_only {
-        gain := stream_reconstruction_gain(options);
-        if !(gain <= MAX_STREAM_RECONSTRUCTION_GAIN) {
-            assert(false, "dsp.init: an Stft_Stream with a % window, n_fft % and hop % can't give its input back: the overlapped windows' squares vary by a factor of %, and the limit is %. Use a smaller hop, or analysis_only = true if it's only for analyze", options.window, options.n_fft, options.hop, gain, MAX_STREAM_RECONSTRUCTION_GAIN);
+        noise := stream_noise_gain(options);
+        limit := ifx T == float32 then STREAM_NOISE_LIMIT_FLOAT32 else STREAM_NOISE_LIMIT_FLOAT64;
+        if !(noise <= limit) {
+            assert(false, "dsp.init: an Stft_Stream(%) with a % window, n_fft % and hop % can't give its input back: its worst sample amplifies noise by %, and the limit is %. Use a smaller hop, or analysis_only = true if it's only for analyze", T, options.window, options.n_fft, options.hop, noise, limit);
             return;
         }
     }

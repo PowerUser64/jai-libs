@@ -127,6 +127,10 @@ process_paths_touch_no_memory :: (t: *Test) {
     path("failed Chebyshev I", #code { process_ramped(*sos, x, y, design_chebyshev1(4, 1, PATH_RATE, PATH_RATE)); });
     path("failed Chebyshev II", #code { process_ramped(*sos, x, y, design_chebyshev2(4, 40, PATH_RATE, PATH_RATE)); });
     path("failed Bessel", #code { process_ramped(*sos, x, y, design_bessel(4, PATH_RATE, PATH_RATE)); });
+    path("failed order", #code { process_ramped(*sos, x, y, design_butterworth(0, 100, PATH_RATE)); });
+    path("failed rate", #code { process_ramped(*sos, x, y, design_chebyshev1(4, 1, 100, 0)); });
+    path("failed kind", #code { process_ramped(*sos, x, y, design_chebyshev2(4, 40, 100, PATH_RATE, .PEAKING)); });
+    path("failed upper", #code { process_ramped(*sos, x, y, design_bessel(4, 100, PATH_RATE, .BANDPASS, 50)); });
     path("failed RBJ", #code { process_ramped(*biquad, x, y, design_rbj(.LOWPASS, PATH_RATE, PATH_RATE)); });
     path("Svf", #code { set_cutoff(*svf, 2000); process(*svf, x, y); });
     path("Svf setters", #code { set_q(*svf, 2); set_gain_db(*svf, 4); set_parameters(*svf, 200, 3, 1); process(*svf, x, y); });
@@ -151,6 +155,7 @@ process_paths_touch_no_memory :: (t: *Test) {
     path("Stft_Stream, 1000 and 300", #code { process(*stream_odd, long_x, long_y, #code {}); });
     path("real FFT", #code { fft_forward(*plan, x, bins); fft_inverse(*plan, bins, y); });
     path("complex FFT", #code { fft_forward(*complex_plan, complex_in, complex_out); fft_inverse(*complex_plan, complex_out, complex_in); });
+    path("analytic signal", #code { analytic_signal(*complex_plan, x, complex_out); });
     path("mel", #code { apply_mel_filterbank(*bank, magnitudes, mels); });
     path("Oversampler 1", #code { downsample(*oversamplers[0], upsample(*oversamplers[0], x), y); reset(*oversamplers[0]); });
     path("Oversampler 2", #code { downsample(*oversamplers[1], upsample(*oversamplers[1], x), y); reset(*oversamplers[1]); });
