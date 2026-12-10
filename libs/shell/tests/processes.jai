@@ -614,7 +614,9 @@ kill_reaches_the_whole_tree :: (t: *Test) {
     job, error := start(cmd(child, "tree", beat, "30000"));
     expect_equal(error, "");
     wait_for_beat(beat);
+    began := current_time_monotonic();
     close(*job);
+    expect(to_milliseconds(current_time_monotonic() - began) < 10000, "the grandchild survived close, holding its pipes");
     expect(!is_beating(beat), "the grandchild survived close");
     // Every stage of a pipeline is in it.
     beat = tprint("%/stage1", dir);
@@ -623,8 +625,10 @@ kill_reaches_the_whole_tree :: (t: *Test) {
     expect_equal(error, "");
     wait_for_beat(beat);
     wait_for_beat(other);
+    began = current_time_monotonic();
     kill(*job);
     wait(*job);
+    expect(to_milliseconds(current_time_monotonic() - began) < 10000, "a grandchild survived, holding its pipes");
     expect(!is_beating(beat), "stage 1's grandchild survived");
     expect(!is_beating(other), "stage 2's grandchild survived");
 } @test @timeout(120)
@@ -704,8 +708,10 @@ stderr_captured :: (t: *Test) {
     expect_equal(result.stderr.count, 400000);
     free_result(*result);
     // Each capturing stage in order; the others show theirs as before, and none gets mixed in.
+    // (Its stdout goes elsewhere: the next stage doesn't read, so a write there could kill it by SIGPIPE before it reached its stderr.)
     a := cmd(child, "both");
     a.stderr = CAPTURE;
+    a.stdout = NULL_DEVICE;
     b := cmd(child, "fail-noisily", "0");
     b.stderr = CAPTURE;
     result, error = capture(a | b);
@@ -923,7 +929,9 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
             expect_equal(pid_error, "");
             _, kill_error := run(system_shell(tprint("kill -% %", signal, pid)));
             expect_equal(kill_error, "");
+            began := current_time_monotonic();
             result, wait_error := wait(*job);
+            expect(to_milliseconds(current_time_monotonic() - began) < 10000, tprint("SIG% left the job holding its pipes", signal));
             want := int.[2, 15, 1, 3];
             expect_equal(result.status, Shell_Status.SIGNALED);
             expect_equal(result.signal, want[it_index]);
@@ -941,7 +949,9 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         expect_equal(pid_error, "");
         _, kill_error := run(system_shell(tprint("kill -INT %", pid)));
         expect_equal(kill_error, "");
+        began := current_time_monotonic();
         result, wait_error := wait(*job);
+        expect(to_milliseconds(current_time_monotonic() - began) < 10000, "SIGINT left the job holding its pipes under the interpreter");
         expect_equal(result.signal, 2);
         expect(!is_beating(beat), "SIGINT didn't reach the job under the interpreter");
         free(pid);

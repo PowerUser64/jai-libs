@@ -33,12 +33,16 @@ main :: () {
 ## Status
 
 The examples and tests (native and `-interp`) run in CI on all five platforms, on Jacket 0.45.0 (`.github/workflows/shell.yml`).
-Last checked in [run 48218357136](https://github.com/PowerUser64/jai-libs/actions/runs/48218357136):
+Last checked on all five in [run 48458497927](https://github.com/PowerUser64/jai-libs/actions/runs/48458497927):
 
 | Platform | Tests run (each mode) | Skipped |
 |---|---|---|
-| linux-x64, linux-arm64, macos-arm64, macos-x64 | 62 | 2, Windows-only |
-| windows-x64 | 54 | 10, using Unix tools (`tests/posix.jai`, `against_coreutils`); `tests/processes.jai` covers the same behaviours there |
+| linux-x64, linux-arm64 | 77 | 4: Windows-only, and the case-insensitive `rm` guard |
+| macos-arm64, macos-x64 | 78 | 3, Windows-only |
+| windows-x64 | 70 | 9, using Unix tools (`tests/posix.jai`); `tests/processes.jai` covers the same behaviours there, except that Windows has no signals to die of |
+
+In that run `stderr_captured` failed on macos-arm64 under `-interp` only, from a race in the test, which has been fixed
+since, without another macOS run. Linux and Windows have run the fix.
 
 The process layer runs against a real child process on all of them, including `CreateProcessW`, command-line quoting,
 `.cmd` files and PATHEXT on Windows. See [Differences between platforms](#differences-between-platforms).
