@@ -8,7 +8,8 @@
 //
 // It takes the write lock at the start, waiting up to the busy timeout. A transaction that starts by reading and then
 // writes can't wait for a lock it needs later: SQLite fails it at once with `.BUSY`, whatever the timeout. For a
-// transaction that only reads, and so shouldn't hold up writers, say `mode = .DEFERRED`.
+// transaction that only reads, and so shouldn't hold up writers, say `mode = .DEFERRED`. Under `PRAGMA query_only` you must:
+// the write lock is what it refuses, so the default gives `.READONLY`.
 //
 // ```jai
 // #import "Basic";

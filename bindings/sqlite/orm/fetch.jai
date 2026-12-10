@@ -104,11 +104,7 @@ fetch_value :: (db: $D, $V: Type, sql: string, args: ..Any) -> V, Sqlite_Error
     if !has_row return out, orm_error(.DONE, "the query returned no rows");
     err = read_value(s.stmt, 0, *out, column_name(s.stmt, 0));
     if err.kind return out, err;
-    #if V == string || V == [] u8 {
-        copy_view(*out);
-    } else #if V == Orm_Nullable(string) || V == Orm_Nullable([] u8) {
-        copy_view(*out.value);
-    }
+    own_value(*out);
     return out, .{};
 } @UseResult
 

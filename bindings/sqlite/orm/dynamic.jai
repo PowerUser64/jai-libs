@@ -24,6 +24,7 @@ Orm_Expr :: struct(T: Type) {
     limit := -1;
     offset := 0;
     every: bool;
+    problem: string;    // Why it can't run, such as an argument [sql_condition] couldn't bind. Each query reports it.
 }
 
 // Which way [sorted] goes.
@@ -98,8 +99,9 @@ is_in :: (a: Orm_Col($T, $V), list: [] V) -> Orm_Expr(T) {
 } @UseResult
 
 // A condition in raw SQL, for what columns can't say, such as `EXISTS` on another table or a full-text match. Each `?` is
-// bound to one of `args`, which can be numbers, text, bools, `Orm_Id`, `Orm_Nullable` and distinct types of those. The
-// wrong number of them is an error from `select_dynamic`. The text is yours, so never build it from outside input.
+// bound to one of `args`, which can be numbers, text, blobs, bools, `Orm_Id`, `Orm_Nullable`, `Apollo_Time` and distinct
+// types of those. The wrong number of them, or any other type, is an error from `select_dynamic`. Write `?`, not `?1` or
+// `:name`, which can't survive being joined to other conditions. The text is yours, so never build it from outside input.
 //
 // ```jai
 // #import "Basic";
@@ -125,7 +127,14 @@ sql_condition :: ($T: Type, text: string, args: ..Any) -> Orm_Expr(T) {
     out: Orm_Expr(T);
     out.sql = tprint("(%)", text);
     out.values = NewArray(args.count, Sqlite_Value,, temp);
-    for args out.values[it_index] = any_to_sqlite_value(it);
+    for args {
+        value, ok := any_to_sqlite_value(it);
+        if !ok {
+            out.problem = tprint("sql_condition: argument % is a %, which can't be bound", it_index + 1, type_name_of(it.type));
+            break;
+        }
+        out.values[it_index] = value;
+    }
     return out;
 } @UseResult
 
@@ -182,6 +191,7 @@ limited :: (q: Orm_Expr($T), limit: int, offset := 0) -> Orm_Expr(T) {
 select_dynamic :: (db: $D, $T: Type, q: Orm_Expr(T)) -> [] T, Sqlite_Error
 #modify { return orm_model_modify(T, D); } {
     empty: [] T;
+    if q.problem return empty, orm_error(.MISUSE, q.problem);
     if !q.sql && !q.every {
         return empty, orm_error(.MISUSE, tprint("select_dynamic on % has no condition. Use every_row(%) if you mean all of them", T, T));
     }
@@ -213,6 +223,7 @@ select_dynamic :: (db: $D, $T: Type, q: Orm_Expr(T)) -> [] T, Sqlite_Error
 // How many rows match a condition, ignoring its order and limit: the total for a page of results from [select_dynamic].
 count_dynamic :: (db: $D, $T: Type, q: Orm_Expr(T)) -> int, Sqlite_Error
 #modify { return orm_model_modify(T, D); } {
+    if q.problem return 0, orm_error(.MISUSE, q.problem);
     if !q.sql && !q.every {
         return 0, orm_error(.MISUSE, tprint("count_dynamic on % has no condition. Use every_row(%) if you mean all of them", T, T));
     }
@@ -272,6 +283,7 @@ compare :: (a: Orm_Col($T, $V), op: string, b: V) -> Orm_Expr(T) {
 
 combine :: (a: Orm_Expr($T), op: string, b: Orm_Expr(T)) -> Orm_Expr(T) {
     out := a;
+    if !out.problem out.problem = b.problem;
     if !a.sql || !b.sql {
         // `every_row`, or a zero value, is what a search form starts from. Each adds nothing to a condition, except
         // that anything OR every row is every row.
@@ -295,16 +307,18 @@ combine :: (a: Orm_Expr($T), op: string, b: Orm_Expr(T)) -> Orm_Expr(T) {
     return out;
 }
 
-any_to_sqlite_value :: (a: Any) -> Sqlite_Value {
+any_to_sqlite_value :: (a: Any) -> Sqlite_Value, ok: bool {
     out: Sqlite_Value;
     t := a.type;
     p := a.value_pointer;
     if t == type_info(Apollo_Time) {
         out.type = .INTEGER;
         out.integer = to_milliseconds((cast(*Apollo_Time) p).* - APOLLO_TIME_FOR_JAN_1_1970);
-        return out;
+        return out, true;
     }
     while t.type == .VARIANT t = (cast(*Type_Info_Variant) t).variant_of;
+    inner: Any;
+    inner.value_pointer = p;
     if t.type == {
         case .INTEGER;
             info := cast(*Type_Info_Integer) t;
@@ -316,9 +330,7 @@ any_to_sqlite_value :: (a: Any) -> Sqlite_Value {
                 case;   out.integer = (cast(*s64) p).*;
             }
         case .ENUM;
-            inner: Any;
             inner.type = (cast(*Type_Info_Enum) t).internal_type;
-            inner.value_pointer = p;
             return any_to_sqlite_value(inner);
         case .BOOL;
             out.type = .INTEGER;
@@ -329,27 +341,45 @@ any_to_sqlite_value :: (a: Any) -> Sqlite_Value {
         case .STRING;
             out.type = .TEXT;
             out.text = copy_string((cast(*string) p).*,, temp);
+        case .ARRAY;
+            info := cast(*Type_Info_Array) t;
+            if info.element_type != type_info(u8) return out, false;
+            bytes: [] u8;
+            if info.array_type == .FIXED {
+                bytes.data = cast(*u8) p;
+                bytes.count = info.array_count;
+            } else {
+                bytes = (cast(*[] u8) p).*;
+            }
+            out.type = .BLOB;
+            out.blob = array_copy(bytes,, temp);
         case .STRUCT;
             if is_poly(t, type_info(Orm_Id(Orm_Nullable(int)))) {
-                inner: Any;
                 inner.type = id_key_type(t);
-                inner.value_pointer = p;
                 return any_to_sqlite_value(inner);
             }
             if is_poly(t, type_info(Orm_Nullable(int))) {
                 info := cast(*Type_Info_Struct) t;
                 has_value := (cast(*bool) ((cast(*u8) p) + info.members[1].offset_in_bytes)).*;
-                if !has_value return out;
-                inner: Any;
+                if !has_value return out, true;
                 inner.type = info.members[0].type;
-                inner.value_pointer = p;
                 return any_to_sqlite_value(inner);
             }
-            assert(false, "sql_condition: a % can't be bound", a.type.type);
+            return out, false;
         case;
-            assert(false, "sql_condition: a % can't be bound", a.type.type);
+            return out, false;
     }
-    return out;
+    return out, true;
+}
+
+type_name_of :: (t: *Type_Info) -> string {
+    if t.type == {
+        case .STRUCT; return (cast(*Type_Info_Struct) t).name;
+        case .ARRAY;  return "array of something other than u8";
+        case .POINTER; return "pointer";
+        case .ANY;    return "Any";
+    }
+    return "value of an unsupported type";
 }
 
 to_sqlite_value :: (value: $V) -> Sqlite_Value {

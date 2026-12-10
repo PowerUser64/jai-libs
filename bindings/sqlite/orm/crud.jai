@@ -32,12 +32,17 @@ insert :: (db: $D, value: $T) -> T, Sqlite_Error
     }
 }
 
-// Inserts a row and returns its key, allocating nothing. A text key is the given row's own string, not a copy.
+// Inserts a row and returns its key, allocating nothing. A text key is the given row's own string, not a copy, so a key
+// the database makes for itself with `@db_default` is a compile error here: use [insert], which reads the row back.
 insert_id :: (db: $D, value: $T) -> Orm_Id(T, #run orm_key_type(T)), Sqlite_Error
 #modify {
     ok, message := orm_whole_model_modify(T, D);
     if !ok return false, message;
-    return orm_id_modify(T);
+    ok, message = orm_id_modify(T);
+    if !ok return false, message;
+    key := single_key(cast(*Type_Info_Struct) T);
+    if key.db_default && !key.auto_key return false, tprint("insert_id: %.% is made by the database, so this call has no key to return. Use insert, which reads the stored row back", T, key.member);
+    return true, "";
 } {
     conn := orm_conn(db);
     #if #run has_vectors(T) {
@@ -203,7 +208,11 @@ insert_or_ignore :: (db: $D, values: [] $T) -> inserted: int, Sqlite_Error
     }
     if outer err = release_savepoint(conn.db, "orm_insert_many");
     else     err = exec(conn.db, "COMMIT");
-    if err.kind return 0, err;
+    if err.kind {
+        // A COMMIT that failed leaves the transaction open, and nothing later would ever make it permanent.
+        if !outer && in_transaction(conn.db) exec(conn.db, "ROLLBACK");
+        return 0, err;
+    }
     return inserted, .{};
 }
 
@@ -922,22 +931,27 @@ first_row :: (s: *Orm_Stmt, $T: Type, first_error: Sqlite_Error) -> T, found: bo
 
 // What a value holds that was read in place, and so needs freeing or copying. The rest hold nothing.
 free_view :: (value: $V) {
-    #if V == string || V == [] u8 {
+    SHAPE :: #run shape_of(type_info(V));
+    #if SHAPE == .STRING || SHAPE == .BYTES {
         if value.count free(value.data);
-    } else #if #run is_poly(type_info(V), type_info(Orm_Id(Orm_Nullable(int)))) {
-        #if type_of(value.value) == string free_view(value.value);
-    } else #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
+    } else #if SHAPE == .ID || SHAPE == .NULLABLE {
         free_view(value.value);
+    } else #if SHAPE == .VARIANT {
+        Base :: #run base_type(type_info(V));
+        free_view(cast(Base) value);
     }
 }
 
+// Copies a value read in place, so that it outlives the statement.
 own_value :: (out: *$V) {
-    #if V == string || V == [] u8 {
+    SHAPE :: #run shape_of(type_info(V));
+    #if SHAPE == .STRING || SHAPE == .BYTES {
         copy_view(out);
-    } else #if #run is_poly(type_info(V), type_info(Orm_Id(Orm_Nullable(int)))) {
-        #if type_of(out.value) == string copy_view(*out.value);
-    } else #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
+    } else #if SHAPE == .ID || SHAPE == .NULLABLE {
         own_value(*out.value);
+    } else #if SHAPE == .VARIANT {
+        Base :: #run base_type(type_info(V));
+        own_value(cast(*Base) out);
     }
 }
 
@@ -971,11 +985,7 @@ first_value :: (s: *Orm_Stmt, $V: Type, first_error: Sqlite_Error) -> V, Sqlite_
     err = read_value(s.stmt, 0, *out, "the result");
     if err.kind return out, err;
     // A string read in place wouldn't outlive the statement's release, below.
-    #if V == string || V == [] u8 {
-        copy_view(*out);
-    } else #if V == Orm_Nullable(string) || V == Orm_Nullable([] u8) {
-        copy_view(*out.value);
-    }
+    own_value(*out);
     return out, .{};
 }
 
@@ -1010,6 +1020,21 @@ new_walk :: (T: Type) -> Filter_Walk {
     return w;
 }
 
+// A walk for filters and orders, which may use any column of the table. An Orm_Partial says what to read or write, not
+// what to look at.
+new_table_walk :: (T: Type) -> Filter_Walk {
+    w := new_walk(T);
+    use_whole_table(*w, T);
+    return w;
+}
+
+use_whole_table :: (w: *Filter_Walk, T: Type) {
+    if !is_partial(T) return;
+    parent := partial_parent(T);
+    w.info = cast(*Type_Info_Struct) parent;
+    w.columns = columns_for_checks(w.info);
+}
+
 select_sql_parts :: (w: *Filter_Walk, T: Type, where: Code, order_by: Code, descending: bool, paged: bool) -> string {
     condition := walk_filter(w, where, "", "");
     order := walk_order(w, order_by, descending);
@@ -1022,7 +1047,7 @@ select_sql_parts :: (w: *Filter_Walk, T: Type, where: Code, order_by: Code, desc
 }
 
 select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Code, paged: bool) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     sql := select_sql_parts(*w, T, where, order_by, descending, paged);
     if w.problem {
         report_walk(*w, call);
@@ -1035,21 +1060,21 @@ select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Co
 }
 
 filter_sql_text :: (T: Type, where: Code) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     text := walk_filter(*w, where, "", "");
     if w.problem report_walk(*w, where);
     return text;
 }
 
 select_sql_text :: (T: Type, where: Code, order_by: Code, descending: bool) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     text := select_sql_parts(*w, T, where, order_by, descending, false);
     if w.problem report_walk(*w, where);
     return text;
 }
 
 aggregate_code :: (T: Type, what: string, where: Code, call: Code) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     condition := walk_filter(*w, where, "", "");
     if w.problem {
         report_walk(*w, call);
@@ -1061,7 +1086,7 @@ aggregate_code :: (T: Type, what: string, where: Code, call: Code) -> string {
 }
 
 select_value_code :: (T: Type, expression: Code, where: Code, call: Code) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     what := walk(*w, code_root(expression));
     condition := walk_filter(*w, where, "", "");
     if w.problem {
@@ -1074,7 +1099,7 @@ select_value_code :: (T: Type, expression: Code, where: Code, call: Code) -> str
 }
 
 select_values_code :: (T: Type, expression: Code, where: Code, order_by: Code, descending: bool, call: Code) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     what := walk(*w, code_root(expression));
     condition := walk_filter(*w, where, "", "");
     order := walk_order(*w, order_by, descending);
@@ -1093,7 +1118,7 @@ select_values_code :: (T: Type, expression: Code, where: Code, order_by: Code, d
 }
 
 exists_code :: (T: Type, where: Code, call: Code) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     condition := walk_filter(*w, where, "", "");
     if w.problem {
         report_walk(*w, call);
@@ -1110,6 +1135,7 @@ update_where_code :: (T: Type, set: Code, where: Code, call: Code, required: str
     w.allow_vector_sets = true;
     assignments := walk_assignments(*w, set);
     first_condition := w.parameters.count;
+    use_whole_table(*w, T);
     condition := walk_filter(*w, where, required, tprint("update_all(db, %, ...)", T));
     if w.problem {
         report_walk(*w, call);
@@ -1154,7 +1180,7 @@ update_where_code :: (T: Type, set: Code, where: Code, call: Code, required: str
 }
 
 delete_where_code :: (T: Type, where: Code, call: Code, required: string) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     condition := walk_filter(*w, where, required, tprint("delete_all(db, %)", T));
     if w.problem {
         report_walk(*w, call);

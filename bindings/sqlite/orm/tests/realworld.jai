@@ -840,3 +840,446 @@ why_read_then_write_needs_the_lock_first :: (t: *Test) {
     }
     expect_equal(err.kind, Sqlite_Error_Kind.NONE);
 } @test
+
+// ---- A COMMIT that fails: every call that opens its own transaction has to close it, or later writes are lost in it ----
+
+Busy_Parent :: struct @table(busy_parents) { id: s64; @primary_key name: string; }
+
+// A second connection, partway through a SELECT, holds the shared lock that stops a rollback-journal COMMIT.
+Commit_Blocker :: struct { db: Sqlite_Db; stmt: Sqlite_Stmt; }
+
+block_commits :: (path: string) -> Commit_Blocker {
+    out: Commit_Blocker;
+    out.db = open_sqlite(path);
+    out.stmt = prepare(out.db, "select * from busy_parents");
+    has_row, err := step(out.stmt);
+    assert(has_row && err.kind == .NONE, "the blocker needs a row to stay on");
+    return out;
+}
+
+unblock_commits :: (b: *Commit_Blocker) {
+    close(*b.stmt);
+    close(*b.db);
+}
+
+blocked_writer :: (t: *Test, name: string) -> Orm_Database, string {
+    path := test_file(t, name);
+    db := open_database(path, busy_milliseconds = 0);
+    err := create_table(db, Busy_Parent);
+    assert(err.kind == .NONE, err.message);
+    exec(db, "insert into busy_parents(id, name) values (1, 'there')");
+    return db, path;
+}
+
+// What the failure must not have left behind: an open transaction, in which a later write reports success and is lost.
+expect_nothing_left_open :: (t: *Test, db: Orm_Database, path: string, line := #caller_location) {
+    expect(!in_transaction(db), tprint("line %: the transaction stayed open", line.line_number));
+    _, err := insert_id(db, Busy_Parent.{id = 77, name = "later"});
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    again := open_sqlite(path);
+    defer close(*again);
+    expect_equal(raw_int(again, "select count(*) from busy_parents where id = 77"), 1);
+    expect_equal(raw_int(again, "select count(*) from busy_parents where id <> 77 and id <> 1"), 0);
+}
+
+insert_or_ignore_undoes_itself_when_its_commit_fails :: (t: *Test) {
+    db, path := blocked_writer(t, "ignore.db"); defer close(*db);
+    b := block_commits(path);
+    n, err := insert_or_ignore(db, Busy_Parent.[.{id = 2, name = "lost"}]);
+    expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
+    expect_equal(n, 0);
+    unblock_commits(*b);
+    expect_nothing_left_open(t, db, path);
+} @test
+
+insert_many_undoes_itself_when_its_commit_fails :: (t: *Test) {
+    db, path := blocked_writer(t, "many.db"); defer close(*db);
+    b := block_commits(path);
+    err := insert_many(db, Busy_Parent.[.{id = 2, name = "lost"}]);
+    expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
+    unblock_commits(*b);
+    expect_nothing_left_open(t, db, path);
+} @test
+
+a_transaction_block_undoes_itself_when_its_commit_fails :: (t: *Test) {
+    db, path := blocked_writer(t, "block.db"); defer close(*db);
+    b := block_commits(path);
+    err: Sqlite_Error;
+    for transaction(db, *err) insert_many(db, Busy_Parent.[.{id = 2, name = "lost"}]);
+    expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
+    unblock_commits(*b);
+    expect_nothing_left_open(t, db, path);
+} @test
+
+create_tables_undoes_itself_when_its_commit_fails :: (t: *Test) {
+    db, path := blocked_writer(t, "create.db"); defer close(*db);
+    b := block_commits(path);
+    err := create_tables(db, Type.[Org]);
+    expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
+    unblock_commits(*b);
+    expect_nothing_left_open(t, db, path);
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema where name = 'orgs'"), 0);
+} @test
+
+migrate_undoes_itself_when_its_commit_fails :: (t: *Test) {
+    db, path := blocked_writer(t, "migrate.db"); defer close(*db);
+    list := NewArray(1, Orm_Migration,, temp);
+    list[0] = .{1, "0001.sql", "insert into busy_parents(id, name) values (2, 'lost');"};
+    states := migration_status(db, list,, temp);    // The ledger exists, so only the migration's own COMMIT is at stake.
+    b := block_commits(path);
+    applied, err := migrate(db, list);
+    expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
+    expect_equal(applied, 0);
+    unblock_commits(*b);
+    expect_nothing_left_open(t, db, path);
+    expect_equal(raw_int(db, "select count(*) from orm_migrations"), 0);
+} @test
+
+apply_plan_undoes_itself_when_its_commit_fails :: (t: *Test) {
+    db, path := blocked_writer(t, "plan.db"); defer close(*db);
+    plan, plan_err := plan_schema(db, Type.[Busy_Parent, Org]);
+    defer free_plan(*plan);
+    expect_equal(plan_err.kind, Sqlite_Error_Kind.NONE);
+    b := block_commits(path);
+    err := apply_plan(db, plan, allow = .ADDITIVE);
+    expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
+    unblock_commits(*b);
+    expect_nothing_left_open(t, db, path);
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema where name = 'orgs'"), 0);
+} @test
+
+Busy_Vector :: struct @table(busy_vectors) { id: s64; @primary_key shade: [3] float32; @vector(3,cos) }
+
+a_vector_write_undoes_itself_when_its_commit_fails :: (t: *Test) {
+    assert(enable_sqlite_vectors().kind == .NONE);
+    db, path := blocked_writer(t, "vector.db"); defer close(*db);
+    assert(create_table(db, Busy_Vector).kind == .NONE);
+    b := block_commits(path);
+    row: Busy_Vector;
+    row.shade = .[1, 0, 0];
+    _, err := insert_id(db, row);
+    expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
+    unblock_commits(*b);
+    expect_nothing_left_open(t, db, path);
+    expect_equal(raw_int(db, "select count(*) from busy_vectors"), 0);
+    expect_equal(raw_int(db, "select count(*) from busy_vectors_shade"), 0);
+} @test
+
+a_deferred_foreign_key_fails_at_commit_and_leaves_nothing_open :: (t: *Test) {
+    db := open_database(":memory:"); defer close(*db);
+    exec(db, "create table deferred_children(id integer primary key, parent int not null references orgs(id) deferrable initially deferred) strict; create table orgs(id integer primary key, name text not null unique) strict");
+    Deferred_Child :: struct @table(deferred_children) { id: s64; @primary_key parent: int; }
+
+    n, err := insert_or_ignore(db, Deferred_Child.[.{parent = 99}]);
+    expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
+    expect_equal(n, 0);
+    expect(!in_transaction(db));
+    expect_equal(raw_int(db, "select count(*) from deferred_children"), 0);
+
+    err = insert_many(db, Deferred_Child.[.{parent = 99}]);
+    expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
+    expect(!in_transaction(db));
+
+    for transaction(db, *err) insert_many(db, Deferred_Child.[.{parent = 99}]);
+    expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
+    expect(!in_transaction(db));
+    expect_equal(raw_int(db, "select count(*) from deferred_children"), 0);
+} @test
+
+// ---- Values read one at a time own what they hold ----
+
+// Enough later work on the connection that memory a value still pointed at would have been reused.
+churn :: (db: Sqlite_Db) {
+    for 1..50 {
+        text, _ := query_value(db, string, "select hex(randomblob(40))",, temp);
+    }
+}
+
+Unix_Name :: #type,distinct string;
+
+select_value_owns_text_ids_and_distinct_strings :: (t: *Test) {
+    db := vault_db(); defer close(*db);
+
+    id, e1 := select_value(db, Orm_Id(Vault_User, string), Vault_Folder, #code it.owner, #code it.uuid == "f-1");
+    defer free(id.value.data);
+    maybe, e2 := select_value(db, Orm_Nullable(Orm_Id(Vault_Folder, string)), Vault_Folder, #code it.parent, #code it.uuid == "f-2");
+    defer free(maybe.value.value.data);
+    name, e3 := select_value(db, Unix_Name, Vault_Folder, #code it.name, #code it.uuid == "f-1");
+    defer free((cast(string) name).data);
+    churn(db);
+    expect_equal(e1.kind, Sqlite_Error_Kind.NONE, e1.message);
+    expect_equal(id.value, "u-1");
+    expect_equal(e2.kind, Sqlite_Error_Kind.NONE, e2.message);
+    expect(maybe.has_value);
+    expect_equal(maybe.value.value, "f-1");
+    expect_equal(e3.kind, Sqlite_Error_Kind.NONE, e3.message);
+    expect_equal(cast(string) name, "root");
+} @test
+
+fetch_value_owns_text_ids_and_distinct_strings :: (t: *Test) {
+    db := vault_db(); defer close(*db);
+
+    id, e1 := fetch_value(db, Orm_Id(Vault_User, string), "select owner from vault_folders where uuid = 'f-1'");
+    defer free(id.value.data);
+    maybe, e2 := fetch_value(db, Orm_Nullable(Orm_Id(Vault_Folder, string)), "select parent from vault_folders where uuid = 'f-2'");
+    defer free(maybe.value.value.data);
+    none, e3 := fetch_value(db, Orm_Nullable(Orm_Id(Vault_Folder, string)), "select parent from vault_folders where uuid = 'f-1'");
+    name, e4 := fetch_value(db, Unix_Name, "select name from vault_folders where uuid = 'f-1'");
+    defer free((cast(string) name).data);
+    churn(db);
+    expect_equal(e1.kind, Sqlite_Error_Kind.NONE, e1.message);
+    expect_equal(id.value, "u-1");
+    expect_equal(maybe.value.value, "f-1");
+    expect_equal(e3.kind, Sqlite_Error_Kind.NONE, e3.message);
+    expect(!none.has_value);
+    expect_equal(cast(string) name, "root");
+} @test
+
+select_values_of_text_ids_own_and_free_them :: (t: *Test) {
+    db := vault_db(); defer close(*db);
+
+    ids, e1 := select_values(db, Orm_Id(Vault_User, string), Vault_Folder, #code it.owner, order_by = #code it.uuid);
+    defer free_values(ids);
+    parents, e2 := select_values(db, Orm_Nullable(Orm_Id(Vault_Folder, string)), Vault_Folder, #code it.parent, order_by = #code it.uuid);
+    defer free_values(parents);
+    raw, e3 := fetch_values(db, Orm_Id(Vault_User, string), "select owner from vault_folders where uuid <> 'f-2' order by uuid");
+    defer free_values(raw);
+    names, e4 := select_values(db, Unix_Name, Vault_Folder, #code it.name, order_by = #code it.uuid);
+    defer free_values(names);
+    exec(db, "delete from vault_folders");
+    churn(db);
+
+    expect_equal(e1.kind, Sqlite_Error_Kind.NONE, e1.message);
+    expect_equal(ids.count, 3);
+    expect_equal(ids[0].value, "u-1");
+    expect_equal(ids[1].value, ODD_KEY);
+    expect_equal(e2.kind, Sqlite_Error_Kind.NONE, e2.message);
+    expect(!parents[0].has_value);
+    expect_equal(parents[1].value.value, "f-1");
+    expect_equal(e3.kind, Sqlite_Error_Kind.NONE, e3.message);
+    expect_equal(raw.count, 2);
+    expect_equal(raw[1].value, "u-1");
+    expect_equal(cast(string) names[2], "also");
+    // Back into a filter, as such a list is for.
+    expect_equal(count(db, Vault_User, #code in(it.uuid, ids)), 2);
+} @test
+
+a_text_id_reads_only_text_and_an_integer_id_only_integers :: (t: *Test) {
+    Loose_Text :: struct @table(loose) @not_strict { id: s64; @primary_key link: Orm_Id(Vault_User, string); }
+    Loose_Int  :: struct @table(loose) @not_strict { id: s64; @primary_key link: Orm_Id(Org); }
+    db := memory_db(); defer close(*db);
+    exec(db, "create table loose(id integer primary key, link); insert into loose values (1, 42)");
+
+    text, e1 := select(db, Loose_Text);
+    expect_equal(e1.kind, Sqlite_Error_Kind.MISMATCH);
+    expect(contains(e1.message, "link"), e1.message);
+    expect_equal(text.count, 0);
+
+    exec(db, "update loose set link = 'abc'");
+    number, e2 := select(db, Loose_Int);
+    expect_equal(e2.kind, Sqlite_Error_Kind.MISMATCH);
+    expect_equal(number.count, 0);
+} @test
+
+ids_with_control_characters_survive_the_json_list :: (t: *Test) {
+    db := vault_db(); defer close(*db);
+    odd := "a\nb\tc\x01d";
+    exec(db, "insert into vault_users(uuid, email) values (?, 'odd')", odd);
+    exec(db, "insert into vault_folders(uuid, name, owner) values ('f-c', 'control', ?)", odd);
+    wanted := string.[odd];
+    rows, err := select(db, Vault_User, #code in(it.uuid, wanted));
+    defer free_rows(rows);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(rows.count, 1);
+    expect_equal(rows[0].email, "odd");
+    folders, e2 := load_many(db, rows, Vault_Folder);
+    defer free_loaded(*folders);
+    expect_equal(e2.kind, Sqlite_Error_Kind.NONE, e2.message);
+    expect_equal(folders.groups[0][0].name, "control");
+} @test
+
+id_lists_are_strict_json :: (t: *Test) {
+    // SQLite's json_each is forgiving about a raw control character, so only strict JSON can tell the difference.
+    db := memory_db(); defer close(*db);
+    Columns: Orm_Columns(Vault_User);
+    list := is_in(Columns.uuid, string.["a\nb", "c\x01d", "q\"r\\s"]).values[0].text;
+    expect_equal(query_value(db, int, "select json_valid(?, 1)", list), 1);
+    expect_equal(raw_text(db, "select ? ->> '$[0]'", list), "a\nb");
+    expect_equal(raw_text(db, "select ? ->> '$[1]'", list), "c\x01d");
+    expect_equal(raw_text(db, "select ? ->> '$[2]'", list), "q\"r\\s");
+} @test
+
+// ---- The foreign key check of a migration covers what its code did too ----
+
+leave_an_orphan :: (db: Sqlite_Db) -> Sqlite_Error {
+    return exec(db, "insert into fk_kids(id, parent) values (1, 999)");
+}
+
+a_foreign_keys_off_migration_checks_what_its_code_did :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    list := NewArray(2, Orm_Migration,, temp);
+    list[0] = .{1, "0001.sql", "create table fk_parents(id integer primary key); create table fk_kids(id integer primary key, parent int references fk_parents(id));"};
+    list[1] = .{2, "0002.sql", "-- orm: foreign-keys-off\ncreate table fk_more(id integer primary key);"};
+    applied, err := migrate(db, list, code = Orm_Migration_Code.[.{2, leave_an_orphan}]);
+    expect_equal(applied, 1);
+    expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
+    expect_equal(raw_int(db, "select count(*) from fk_kids"), 0);
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema where name = 'fk_more'"), 0);
+    expect_equal(raw_int(db, "select count(*) from orm_migrations"), 1);
+} @test
+
+// ---- What sql_condition binds ----
+
+// Whether the argument bound to `?` passes `test`: the row comes back only if SQL says so.
+Arg_Row :: struct @table(arg_rows) { id: s64; @primary_key }
+
+condition_holds :: (db: Sqlite_Db, text: string, args: ..Any) -> bool {
+    rows, err := select_dynamic(db, Arg_Row, sql_condition(Arg_Row, text, ..args));
+    defer free_rows(rows);
+    assert(err.kind == .NONE, err.message);
+    return rows.count == 1;
+}
+
+sql_condition_binds_each_type_exactly :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Arg_Row);
+    exec(db, "insert into arg_rows(id) values (1)");
+
+    a: s8 = -1;   expect(condition_holds(db, "? = -1", a));
+    b: s16 = -2;  expect(condition_holds(db, "? = -2", b));
+    c: s32 = -3;  expect(condition_holds(db, "? = -3", c));
+    d: s64 = -4;  expect(condition_holds(db, "? = -4", d));
+    e: u8 = 200;  expect(condition_holds(db, "? = 200", e));
+    f: u16 = 60000; expect(condition_holds(db, "? = 60000", f));
+    g: u32 = 4000000000; expect(condition_holds(db, "? = 4000000000", g));
+    half: float32 = 0.5; expect(condition_holds(db, "? = 0.5", half));
+    third: float64 = 0.1; expect(condition_holds(db, "? = 0.1", third));
+    expect(condition_holds(db, "? = 1", true));
+    expect(condition_holds(db, "? = 0", false));
+    expect(condition_holds(db, "? = 'text'", "text"));
+    expect(condition_holds(db, "typeof(?) = 'text'", "text"));
+
+    empty: Orm_Nullable(int);
+    expect(condition_holds(db, "? IS NULL", empty));
+    full := some(5);
+    expect(condition_holds(db, "? = 5", full));
+
+    when := APOLLO_TIME_FOR_JAN_1_1970 + milliseconds_to_apollo(1234);
+    expect(condition_holds(db, "? = 1234", when));
+
+    level := Form_State.DONE;
+    expect(condition_holds(db, "? = 5", level));
+    distinct: Cipher_Key = "c";
+    expect(condition_holds(db, "? = 'c'", distinct));
+
+    blob: [] u8 = .[0xAB, 0xFF];
+    expect(condition_holds(db, "hex(?) = 'ABFF'", blob));
+    expect(condition_holds(db, "typeof(?) = 'blob'", blob));
+    fixed: [2] u8 = .[0x01, 0x02];
+    expect(condition_holds(db, "hex(?) = '0102'", fixed));
+
+    ids := Orm_Id(Vault_User, string).{"x"};
+    expect(condition_holds(db, "? = 'x'", ids));
+} @test
+
+sql_condition_reports_what_it_cannot_bind :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Arg_Row);
+    exec(db, "insert into arg_rows(id) values (1)");
+    Rows: Orm_Columns(Arg_Row);
+
+    list := int.[1, 2];
+    bad := sql_condition(Arg_Row, "? = 1", list);
+    _, e1 := select_dynamic(db, Arg_Row, bad);
+    expect_equal(e1.kind, Sqlite_Error_Kind.MISUSE);
+    expect(contains(e1.message, "argument 1"), e1.message);
+    // However it's joined to other conditions, on either side, and whatever comes after.
+    _, e2 := select_dynamic(db, Arg_Row, (Rows.id > 0) & bad);
+    expect_equal(e2.kind, Sqlite_Error_Kind.MISUSE);
+    _, e3 := select_dynamic(db, Arg_Row, sorted(not_of(bad) | every_row(Arg_Row), Rows.id));
+    expect_equal(e3.kind, Sqlite_Error_Kind.MISUSE);
+    _, e4 := count_dynamic(db, Arg_Row, bad);
+    expect_equal(e4.kind, Sqlite_Error_Kind.MISUSE);
+} @test
+
+numbered_parameters_in_sql_condition_are_refused_once_joined :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Arg_Row);
+    Rows: Orm_Columns(Arg_Row);
+    _, err := select_dynamic(db, Arg_Row, (Rows.id > 0) & sql_condition(Arg_Row, "id = ?1", 2));
+    expect_equal(err.kind, Sqlite_Error_Kind.RANGE);
+} @test
+
+an_every_row_flag_survives_joining_with_no_condition :: (t: *Test) {
+    db := form_db(); defer close(*db);
+    none: Orm_Expr(Form_Doc);
+    text, err := dynamic_ids(db, every_row(Form_Doc) & none);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(text, "1,2,3,4,");
+    text, err = dynamic_ids(db, none & every_row(Form_Doc));
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(text, "1,2,3,4,");
+} @test
+
+// ---- Read-only connections and a transaction's default ----
+
+the_default_transaction_needs_a_writable_connection :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Arg_Row);
+    exec(db, "PRAGMA query_only = ON");
+    err: Sqlite_Error;
+    ran := false;
+    for transaction(db, *err) ran = true;
+    expect(!ran);
+    expect_equal(err.kind, Sqlite_Error_Kind.READONLY);
+    for transaction(db, *err, mode = .DEFERRED) ran = true;
+    expect(ran);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+} @test
+
+// ---- A partial row: what to read and write, not what to look at. paperless .filter().values_list(), campfire .pluck ----
+
+Mail_Only :: Orm_Partial(Person, "id, email");
+
+a_partial_row_filters_and_orders_on_any_column_of_the_table :: (t: *Test) {
+    db := list_db(); defer close(*db);
+    min := 35;
+    rows, e1 := select(db, Mail_Only, #code it.age > min && it.nick != null, order_by = #code desc(it.age));
+    defer free_rows(rows);
+    expect_equal(e1.kind, Sqlite_Error_Kind.NONE, e1.message);
+    expect_equal(rows.count, 1);
+    expect_equal(rows[0].email, "c@x");
+
+    sorted_rows, e2 := select(db, Mail_Only, order_by = #code desc(it.age), limit = 1);
+    defer free_rows(sorted_rows);
+    expect_equal(sorted_rows[0].id, 3);
+
+    one, found, e3 := find_where(db, Mail_Only, #code it.age == 40);
+    defer free_row(*one);
+    expect(found);
+    expect_equal(one.email, "b@x");
+
+    expect_equal(count(db, Mail_Only, #code it.age > 35), 2);
+    expect(exists(db, Mail_Only, #code it.age == 30));
+    expect_equal(select_value(db, int, Mail_Only, #code max(it.age), #code it.nick != null), 50);
+
+    err: Sqlite_Error;
+    seen := 0;
+    for each(db, Mail_Only, #code it.age > 35, error = *err) seen += 1;
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(seen, 2);
+
+    // Writing stays within its members, and the filter can look further.
+    n, e4 := update_where(db, Mail_Only, #code it.email = "new@x", #code it.age == 30);
+    expect_equal(e4.kind, Sqlite_Error_Kind.NONE, e4.message);
+    expect_equal(n, 1);
+    expect_equal(raw_text(db, "select email_address from people where age = 30"), "new@x");
+
+    gone, e5 := delete_where(db, Mail_Only, #code it.age == 40);
+    expect_equal(gone, 1);
+    expect_equal(raw_int(db, "select count(*) from people"), 2);
+
+    // It reads only what it holds, and the SQL says so.
+    sql := to_sql(Mail_Only, #code it.age > 3);
+    expect(begins_with(sql, "SELECT \"id\", \"email_address\" FROM \"people\" WHERE (\"age\" > 3)"), sql);
+} @test
