@@ -312,38 +312,6 @@ scale_editor_checks :: () {
             expect(size.right - size.left == 150 && size.bottom - size.top == 190, tprint("VST3 size once open: %", size));
             view.lpVtbl.removed(view);
         }
-
-        // VST3 with no X server to answer, as while Xvfb resets after its last client left: the environment's scale
-        // still counts (QT_SCALE_FACTOR 1.25 on 96 DPI), and the answer isn't kept, so once the server answers, its
-        // Xft.dpi 144 counts. unix:2999 is a display with no server: the first expect shows it.
-        {
-            library, error := open_vst3(vst3_path);
-            defer close(*library);
-            expect_equal(error, "");
-            if error || !library.classes.count return;
-            plugin, plugin_error := create_plugin(*library, library.classes[0].cid, 48000, 512);
-            defer close(*plugin);
-            expect_equal(plugin_error, "");
-            if plugin_error return;
-            display := copy_temporary_string(to_string(Posix.getenv("DISPLAY")));
-            set_x_resources("Xft.dpi:\t144\n");
-            Posix.setenv("DISPLAY", "unix:2999", 1);
-            Posix.setenv("QT_SCALE_FACTOR", "1.25", 1);
-            scale, source, read := detect_system_scale();
-            expect(!read && scale == 1.25 && source == .QT_ENV, tprint("with no X server: scale % from %, read %; want 1.25 from QT_ENV, not read", scale, source, read));
-            c := plugin.controller;
-            view := c.lpVtbl.createView(c, "editor".data);
-            expect(view != null);
-            size: Vst3.ViewRect;
-            if view view.lpVtbl.getSize(view, *size);
-            Posix.setenv("DISPLAY", temp_c_string(display), 1);
-            Posix.unsetenv("QT_SCALE_FACTOR");
-            if !view return;
-            defer view.lpVtbl.release(view);
-            expect(size.right - size.left == 150 && size.bottom - size.top == 190, tprint("VST3 with no X server and QT_SCALE_FACTOR 1.25: %, want 150 x 190", size));
-            view.lpVtbl.getSize(view, *size);
-            expect(size.right - size.left == 180 && size.bottom - size.top == 228, tprint("VST3 once the X server answers with Xft.dpi 144: %, want 180 x 228", size));
-        }
     } else {
         // The host's scale (none on macOS, where sizes are points), and the system's printed.
         library: Clap_Library;

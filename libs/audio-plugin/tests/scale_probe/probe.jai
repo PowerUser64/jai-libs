@@ -9,10 +9,6 @@
 #import "vst3";
 
 main :: () {
-    // A host keeps its X connection while a plugin asks for the scale. Without one here, closing the CLAP editor below
-    // leaves the server with no clients: Xvfb without -noreset resets and refuses connections meanwhile, the VST3 view's
-    // detection can't connect, and it reports scale 1 whatever the system says. Seen on CI as 120 x 152.
-    #if OS == .LINUX resources_display();
     args := get_command_line_arguments();
     want: float64 = 1;
     if args.count > 1 want = string_to_float64(args[1]);

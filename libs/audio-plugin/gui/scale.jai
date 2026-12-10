@@ -135,33 +135,23 @@ scale_from_dpi :: (dpi: u32) -> float64 {
 }
 
 // The system's scale for an editor about to open in `parent` (an X11 window id, HWND or NSView), or with no window
-// yet when `parent` is null. With `e`'s own window open, its display connection is used. On X11, when no display can
-// be opened (none, or a server resetting after its last client left, which refuses connections meanwhile), the
-// environment's scale still counts, on 96 DPI, and `system_read` is false: the DPI wasn't read, so ask again later
-// rather than keep the answer.
-detect_system_scale :: (parent: *void = null, e: *Editor = null) -> scale: float64, source: Scale_Source, system_read: bool {
+// yet when `parent` is null. With `e`'s own window open, its display connection is used.
+detect_system_scale :: (parent: *void = null, e: *Editor = null) -> scale: float64, source: Scale_Source {
     #if OS == .LINUX {
-        if e && e.window.display {
-            s, source := detect_x11_scale(x11_scale_inputs(e.window.display));
-            return s, source, true;
-        }
-        d: *void;
-        if load_x11() d = x11.OpenDisplay(null);
-        if !d {
-            s, source := detect_x11_scale(environment_scale_inputs());
-            return s, source, false;
-        }
+        if e && e.window.display return detect_x11_scale(x11_scale_inputs(e.window.display));
+        if !load_x11() return 1, .DEFAULT;
+        d := x11.OpenDisplay(null);
+        if !d return 1, .DEFAULT;
         defer x11.CloseDisplay(d);
-        s, source := detect_x11_scale(x11_scale_inputs(d));
-        return s, source, true;
+        return detect_x11_scale(x11_scale_inputs(d));
     } else #if OS == .WINDOWS {
-        return scale_from_dpi(windows_dpi(parent)), .WINDOWS_DPI, true;
+        return scale_from_dpi(windows_dpi(parent)), .WINDOWS_DPI;
     } else #if OS == .MACOS {
         s := backing_scale_of(parent);
-        if s > 0 return s, .BACKING, true;
-        return 1, .DEFAULT, true;
+        if s > 0 return s, .BACKING;
+        return 1, .DEFAULT;
     } else {
-        return 1, .DEFAULT, true;
+        return 1, .DEFAULT;
     }
 }
 
@@ -265,16 +255,6 @@ parse_whole_scale :: (text: string) -> float64, bool {
             x11.Sync(d, 0);
             x11.SetErrorHandler(old);
         }
-        environment := environment_scale_inputs();
-        in.gdk_scale = environment.gdk_scale;
-        in.gdk_dpi_scale = environment.gdk_dpi_scale;
-        in.qt_scale_factor = environment.qt_scale_factor;
-        return in;
-    }
-
-    // The environment's part of what detect_x11_scale reads, with no X server's.
-    environment_scale_inputs :: () -> X11_Scale_Inputs {
-        in: X11_Scale_Inputs;
         in.gdk_scale = env("GDK_SCALE");
         in.gdk_dpi_scale = env("GDK_DPI_SCALE");
         in.qt_scale_factor = env("QT_SCALE_FACTOR");
