@@ -143,6 +143,51 @@ network_scripts :: (folder: string) -> string {
     return trim(ran.output);
 }
 
+// Lines that match NETWORK_WORDS but can't reach the network, each checked by a reader: the file, the whole line as it
+// stands (trimmed), and why. They aren't in `want` below, which means "reaches the network, so guards offline". A file
+// is let off only if every line of it that matches is one of these and each of these still matches: another match in
+// it, or a change to one of these lines, fails the check, so this can't cover a later real network call.
+NETWORK_EXEMPTIONS :: string.[
+    "libs/shell/tests/processes.jai", "if which(\"npm\") {", "looks npm up on PATH; no network",
+    "libs/shell/tests/processes.jai", "text, text_error := output(cmd(\"npm\", \"--version\"));", "a version query only; no network",
+];
+
+// `found` (network_scripts' list) less the files NETWORK_EXEMPTIONS lets off, failing for any exemption that no longer
+// holds exactly.
+without_exemptions :: (folder: string, found: string) -> string {
+    files: [..] string;
+    for 0..NETWORK_EXEMPTIONS.count / 3 - 1 array_add_if_unique(*files, NETWORK_EXEMPTIONS[it * 3]);
+    let_off: [..] string;
+    for file: files {
+        matched := run(folder, "git", "grep", "--untracked", "-hIE", NETWORK_WORDS, "--", file);
+        lines: [..] string;
+        for split(matched.output, "\n") if trim(it) array_add(*lines, trim(it));
+        all_exempt := lines.count > 0;
+        for line: lines {
+            exempt := false;
+            for 0..NETWORK_EXEMPTIONS.count / 3 - 1 if NETWORK_EXEMPTIONS[it * 3] == file && NETWORK_EXEMPTIONS[it * 3 + 1] == line exempt = true;
+            check(exempt, tprint("% matches a network word only on its exempted lines", file), line);
+            if !exempt all_exempt = false;
+        }
+        for 0..NETWORK_EXEMPTIONS.count / 3 - 1 {
+            if NETWORK_EXEMPTIONS[it * 3] != file continue;
+            text := NETWORK_EXEMPTIONS[it * 3 + 1];
+            still := false;
+            for lines if it == text still = true;
+            check(still, tprint("%'s exempted line is there as it was (%)", file, NETWORK_EXEMPTIONS[it * 3 + 2]), text);
+            if !still all_exempt = false;
+        }
+        if all_exempt array_add(*let_off, file);
+    }
+    kept: [..] string;
+    for line: split(found, "\n") {
+        off := false;
+        for let_off if it == trim(line) off = true;
+        if !off array_add(*kept, line);
+    }
+    return join(..kept, "\n");
+}
+
 // Only tools/build_common.jai may hold an HTTP client, where `offline` refuses it. Anything else that can reach the
 // network has to be named here, with its own guard. Grepping can't prove a guard covers every path: a reader has to.
 no_other_network_path :: (repo: string, scratch: string) {
@@ -167,7 +212,7 @@ no_other_network_path :: (repo: string, scratch: string) {
     for 0..scripts.count / 2 - 1 check(contains(found_in_trial, scripts[it * 2]), tprint("the search finds %", scripts[it * 2 + 1]), found_in_trial);
     check(!contains(found_in_trial, "innocent"), "the search leaves ordinary git alone", found_in_trial);
 
-    found := network_scripts(repo);
+    found := without_exemptions(repo, network_scripts(repo));
     want := "bindings/kbtextshape/tools/oracle/make_golden.py\nlibs/audio-plugin/tools/build_vst3_validator.jai\ntools/build_common.jai";
     check(found == want, "the only scripts that can reach the network are the guarded ones", found);
     for string.["libs/audio-plugin/tools/build_vst3_validator.jai", "bindings/kbtextshape/tools/oracle/make_golden.py"] {
