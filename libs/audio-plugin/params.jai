@@ -273,6 +273,7 @@ join_runtime_params :: (fixed: [] Param_Info, extra: [] Param_Info, struct_size:
         if p.kind == .FLOAT32 p.size = 4;
         if p.kind == .FLOAT64 p.size = 8;
         if p.kind == .BOOL p.size = 1;
+        round_to_the_field(*p);
         error := check_runtime_param(p, struct_size);
         if !error for 0..count - 1 if result[it].id == p.id error = tprint("its id % is taken by \"%\"", p.id, result[it].name);
         if error {
@@ -458,6 +459,7 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
     if param.flags & .READ_ONLY param.flags &= ~.AUTOMATABLE;   // the plugin writes it: there's nothing for a host to automate, and CLAP hosts and clap-validator refuse both flags
     if param.kind == .INT assert(has_min && has_max, "audio-plugin: integer parameter % needs min= and max= in its @Param note", member.name);
     if param.flags & .BYPASS assert(param.kind == .BOOL, "audio-plugin: % is marked bypass, so it must be a bool", member.name);
+    round_to_the_field(*param);
     assert(param.min < param.max, "audio-plugin: % has min % and max %; min must be smaller", member.name, param.min, param.max);
     assert(param.id != 0xFFFF_FFFF, "audio-plugin: % has id 0xFFFFFFFF, which formats reserve to mean none", member.name);
     if has_centre && !has_scale param.scale = .SKEW;
@@ -472,8 +474,18 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
         case .BOOL;    param.default_value = ifx (cast(*bool) default_pointer).* then 1.0 else 0.0;
         case;          param.default_value = cast(float64) read_integer(default_pointer, param.size, param.signed);
     }
-    assert(param.default_value >= param.min && param.default_value <= param.max, "audio-plugin: % starts at %, outside its range % to %", member.name, param.default_value, param.min, param.max);
+    assert(param.default_value >= param.min && param.default_value <= param.max, "audio-plugin: % starts at %, outside its range % to %", member.name, preset_number(param.default_value), preset_number(param.min), preset_number(param.max));
     return param;
+}
+
+// A float parameter's range, as the floats its field can hold: min=0.7 is 0.6999999881. The range every format
+// advertises, the checks of a default or a preset, and normalizing all use these, so a field at either end is in the
+// range, and normalizes to exactly 0 or 1. Its default is the field's own, a float already, except at run time.
+round_to_the_field :: (p: *Param_Info) {
+    if p.kind != .FLOAT32 return;
+    p.min = cast(float32) p.min;
+    p.max = cast(float32) p.max;
+    p.default_value = cast(float32) p.default_value;
 }
 
 check_runtime_param :: (p: Param_Info, struct_size: s64) -> error: string {

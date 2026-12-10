@@ -52,11 +52,9 @@ collect_presets :: ($T: Type) -> [] Preset_Info {
             } else if p.flags & .BYPASS {
                 assert(v == base, "audio-plugin: preset \"%\" sets %, the bypass switch, which stays as the user left it", preset.name, p.field);
             } else {
-                // A float field holds its range's ends rounded to a float, as it does the value: 0.33333334 is
-                // 0.3333333433 in a float, above 0.33333334, and a preset at the end of its range is still in it.
-                low, high := p.min, p.max;
-                if p.kind == .FLOAT32 { low = cast(float32) low; high = cast(float32) high; }
-                assert(v >= low && v <= high, "audio-plugin: preset \"%\" sets % to %, outside its range % to %", preset.name, p.field, preset_number(v), preset_number(p.min), preset_number(p.max));
+                // A float parameter's range is already the floats its field holds (round_to_the_field), so a
+                // preset at either end is in it.
+                assert(v >= p.min && v <= p.max, "audio-plugin: preset \"%\" sets % to %, outside its range % to %", preset.name, p.field, preset_number(v), preset_number(p.min), preset_number(p.max));
             }
         }
         array_add(*result, info);

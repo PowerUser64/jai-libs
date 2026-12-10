@@ -285,8 +285,10 @@ a_bad_preset_stops_the_build :: (t: *Test) {
     says("wrong_type", "loud");
     says("out_of_range", "preset \"Loud\" sets gain_db to 100, outside its range -60 to 24");
     // One float past the end of a range whose end a float can't hold (tests/features/presets/names has a preset at it).
-    says("edge_of_range", "preset \"Over\" sets third to 0.333333373, outside its range 0 to 0.33333334");
-    says("tiny_range", "preset \"Under\" sets small to 1.23456772e-07, outside its range 1.2345678e-07 to 0.5");
+    says("edge_of_range", "preset \"Over\" sets third to 0.333333373, outside its range 0 to 0.333333343");
+    // A default, by the same rule: a float parameter's ends are the floats its field can hold.
+    says("default_outside", "over starts at 1.30000007, outside its range 0.699999988 to 1.29999995");
+    says("tiny_range", "preset \"Under\" sets small to 1.23456772e-07, outside its range 1.23456786e-07 to 0.5");
     says("readonly", "preset \"Meter\" sets meter, which is readonly");
     says("bypass", "preset \"Off\" sets off, the bypass switch");
     says("not_a_param", "preset \"State\" sets sample_length, which isn't a parameter");
@@ -712,6 +714,7 @@ presets_through_the_formats :: (t: *Test) {
     vst3_has_the_editors_selector_and_no_list();
     lv2_lists_presets_in_its_turtle();
     lv2_names_and_values_read_back_as_clap_has_them();
+    float_range_ends_hold_in_every_format();
     #if OS == .MACOS au_checks();
 } @test
 #scope_file
@@ -1216,6 +1219,65 @@ lv2_names_and_values_read_back_as_clap_has_them :: () {
             expect_equal(cast(float32) value, cast(float32) param_value(plugin, p.id), tprint("% in %", p.name, name));
         }
     }
+}
+
+// A float parameter's range is the floats its field can hold: Names' low_end (min=0.7, 0.6999999881 as a float) and
+// third (max=0.33333334, 0.3333333433), with a preset at each end. A host reads each back at exactly the end CLAP
+// advertises, within the range, and VST3 normalizes them to exactly 0 and 1. (LV2's ends, read as floats, are checked
+// against CLAP's in lv2_names_and_values_read_back_as_clap_has_them, and with lilv in CI.)
+float_range_ends_hold_in_every_format :: () {
+    MIN :: cast(float64) cast(float32) 0.7;     // each field starts at its end, too
+    MAX :: cast(float64) cast(float32) 0.33333334;
+    expect(MIN < 0.7 && MAX > 0.33333334, "both ends must be ones a float can't hold");
+
+    clap, error := open_clap(plugin_path("tests/features/presets/names/Names.clap"));
+    expect_equal(error, "");
+    if error return;
+    defer close(*clap);
+    plugin := create_plugin(*clap, clap.plugins[0].id, 48000, 64);
+    defer close(*plugin);
+    low := plugin.params[find_param(plugin, "Low End")];
+    third := plugin.params[find_param(plugin, "Third")];
+    expect_equal(low.min, MIN);
+    expect_equal(low.max, 1.0);
+    expect_equal(third.max, MAX);
+    // Their defaults are at those ends too.
+    expect_equal(low.default_value, low.min);
+    expect_equal(third.default_value, third.max);
+    expect(load_clap_preset(plugin, PRESET_KIND_PLUGIN, null, "Hash#tag"));    // the other ends
+    expect_equal(param_value(plugin, low.id), 1.0);
+    expect_equal(param_value(plugin, third.id), 0.0);
+
+    expect(load_clap_preset(plugin, PRESET_KIND_PLUGIN, null, "a/b"));
+    expect_equal(param_value(plugin, low.id), low.min);
+    at_min := save_state(plugin);
+    expect(load_clap_preset(plugin, PRESET_KIND_PLUGIN, null, "Back\\slash"));
+    expect_equal(param_value(plugin, third.id), third.max);
+    at_max := save_state(plugin);
+
+    library, vst3_error := open_vst3(plugin_path("tests/features/presets/names/Names.vst3"));
+    expect_equal(vst3_error, "");
+    if vst3_error return;
+    defer close(*library);
+    vst3, create_error := create_plugin(*library, library.classes[0].cid, 48000, 64);
+    expect_equal(create_error, "");
+    if create_error return;
+    defer close(*vst3);
+    low_id := vst3.params[find_param(vst3, "Low End")].id;
+    third_id := vst3.params[find_param(vst3, "Third")].id;
+    expect_equal(vst3.params[find_param(vst3, "Low End")].default_normalized, 0.0);
+    expect_equal(vst3.params[find_param(vst3, "Third")].default_normalized, 1.0);
+    expect_equal(param_normalized(vst3, low_id), 0.0);
+    expect_equal(param_normalized(vst3, third_id), 1.0);
+    expect_equal(plain_to_normalized(vst3, low_id, MIN), 0.0);
+    expect_equal(plain_to_normalized(vst3, third_id, MAX), 1.0);
+    expect_equal(normalized_to_plain(vst3, low_id, 0), MIN);
+    expect_equal(normalized_to_plain(vst3, third_id, 1), MAX);
+    // The same states, as every format's are the same bytes: the controller says 0 and 1.
+    expect(load_state(vst3, at_min));
+    expect_equal(param_normalized(vst3, low_id), 0.0);
+    expect(load_state(vst3, at_max));
+    expect_equal(param_normalized(vst3, third_id), 1.0);
 }
 
 count_of :: (text: string, part: string) -> int {

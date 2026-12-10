@@ -10,20 +10,20 @@ import ctypes, struct, sys
 def f32(x): return struct.unpack("<f", struct.pack("<f", x))[0]
 
 URI = "urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.names"
-DEFAULTS = {"tiny": 0.5, "small": 0.00012345678, "cutoff": 1000, "mode": 0, "big": 0, "third": 0, "low_end": 0.8}
+DEFAULTS = {"tiny": 0.5, "small": 0.00012345678, "cutoff": 1000, "mode": 0, "big": 0, "third": 0.33333334, "low_end": 0.7}
 PRESETS = {
     "A B": {"tiny": 0.1},
     "A%20B": {"tiny": 0.2},
     "Café ✓": {"tiny": 0.00012345678, "small": 0.000121967656},
     'Quote "x"': {"tiny": 0.000003141, "small": 0.00000012345678},
     "Back\\slash": {"cutoff": 20, "small": 0.33333334, "third": 0.33333334},
-    "Hash#tag": {"cutoff": 20000, "mode": 2, "tiny": 0.104274996},
+    "Hash#tag": {"cutoff": 20000, "mode": 2, "tiny": 0.104274996, "third": 0, "low_end": 1},
     "Tab\there": {"big": -99999, "tiny": 0.00000098765432, "cutoff": 15903.7705},
     "New\nline": {"mode": 1, "cutoff": 123.456},
     "a/b": {"cutoff": 19999.998, "tiny": 0.99999994, "low_end": 0.7},
 }
 # Each port's default, minimum and maximum, as floats, which is how lilv reads them.
-RANGES = {"tiny": (0.5, 0, 1), "small": (0.00012345678, 0.00000012345678, 0.5), "cutoff": (1000, 20, 20000), "mode": (0, 0, 2), "big": (0, -100000, 100000), "third": (0, 0, 0.33333334), "low_end": (0.8, 0.7, 1)}
+RANGES = {"tiny": (0.5, 0, 1), "small": (0.00012345678, 0.00000012345678, 0.5), "cutoff": (1000, 20, 20000), "mode": (0, 0, 2), "big": (0, -100000, 100000), "third": (0.33333334, 0, 0.33333334), "low_end": (0.7, 0.7, 1)}
 RANGES = {k: tuple(f32(x) for x in v) for k, v in RANGES.items()}
 
 failures = []
