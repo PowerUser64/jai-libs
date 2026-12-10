@@ -163,6 +163,39 @@ rm_guards :: (t: *Test) {
     expect(!exists(tprint("%/work", root)));
 } @test
 
+rm_of_read_only_files :: (t: *Test) {
+    // Being read-only protects a file's contents, not its name: on Unix that's the folder's business, and Windows has
+    // to be told. Git makes its objects read-only, so this is what `rm -r .git` meets.
+    root := copy_string(temp_dir(t),, temp);
+    read_only, ok := parse_mode("444");
+    expect(ok);
+    one := tprint("%/one", root);
+    expect_equal(write_file(one, "x"), "");
+    expect_equal(chmod(one, read_only), "");
+    expect_equal(rm(one), "");
+    expect(!exists(one));
+    tree := tprint("%/.git/objects/ab", root);
+    expect_equal(mkdir(tree, parents = true), "");
+    object := tprint("%/cdef", tree);
+    expect_equal(write_file(object, "blob"), "");
+    expect_equal(chmod(object, read_only), "");
+    expect_equal(rm(tprint("%/.git", root), recursive = true), "");
+    expect(!exists(tprint("%/.git", root)));
+} @test
+
+rm_guard_case_insensitive :: (t: *Test) {
+    // Where a file system ignores case, the current folder spelled in other capitals is still the current folder.
+    root := copy_string(temp_dir(t),, temp);
+    work := tprint("%/Work", root);
+    other := tprint("%/WORK", root);
+    expect_equal(mkdir(work), "");
+    if !exists(other) { skip(t, "this file system tells capitals apart"); return; }
+    push_dir(work);
+    error := rm(other, recursive = true);
+    expect(contains(error, "refusing"), error);
+    expect(is_dir(work));
+} @test @only(.WINDOWS,.MACOS)
+
 rm_guard_home_alias :: (t: *Test) {
     // The home folder named another way is still the home folder.
     home := copy_string(shell_home(),, temp);
@@ -261,7 +294,13 @@ text_stages_match_values :: (t: *Test) {
 
 against_coreutils :: (t: *Test) {
     // Our results against the system's own tools on generated data, in the C locale. Skipped when a tool is missing.
-    for string.["sort", "uniq", "wc", "tr", "cut"] if !which(it) { skip(t, tprint("% isn't installed", it)); }
+    // On Windows those are the ones that come with Git, since the system's own `sort` is a different program.
+    #if OS == .WINDOWS tool :: (name: string) -> string { return tprint("C:/Program Files/Git/usr/bin/%.exe", name); }
+    else tool :: (name: string) -> string { return name; }
+    for string.["sort", "uniq", "wc", "tr", "cut"] {
+        #if OS == .WINDOWS { if !exists(tool(it)) skip(t, "Git's Unix tools aren't installed"); }
+        else { if !which(it) skip(t, tprint("% isn't installed", it)); }
+    }
     builder: String_Builder;
     x: u32 = 12345;
     for 1..3000 {
@@ -280,29 +319,29 @@ against_coreutils :: (t: *Test) {
         expect_equal(error, "", loc = loc);
         expect_equal(ours, theirs, loc = loc);
     }
-    s := sort(l);                                compare(s, cmd("sort"), data); free_lines(*s);
-    s = sort(l, reverse = true);                 compare(s, cmd("sort", "-r"), data); free_lines(*s);
-    s = sort(l, unique = true);                  compare(s, cmd("sort", "-u"), data); free_lines(*s);
+    s := sort(l);                                compare(s, cmd(tool("sort")), data); free_lines(*s);
+    s = sort(l, reverse = true);                 compare(s, cmd(tool("sort"), "-r"), data); free_lines(*s);
+    s = sort(l, unique = true);                  compare(s, cmd(tool("sort"), "-u"), data); free_lines(*s);
     k := cut(l, .[2]);
-    s = sort(k, numeric = true);                 compare(s, cmd("sort", "-n"), join_lines(k,, temp)); free_lines(*s);
-    s = sort(k, numeric = true, unique = true);  compare(s, cmd("sort", "-nu"), join_lines(k,, temp)); free_lines(*s);
+    s = sort(k, numeric = true);                 compare(s, cmd(tool("sort"), "-n"), join_lines(k,, temp)); free_lines(*s);
+    s = sort(k, numeric = true, unique = true);  compare(s, cmd(tool("sort"), "-nu"), join_lines(k,, temp)); free_lines(*s);
     free_lines(*k);
-    k = cut(l, .[1, 3]);                         compare(k, cmd("cut", "-f", "1,3"), data); free_lines(*k);
+    k = cut(l, .[1, 3]);                         compare(k, cmd(tool("cut"), "-f", "1,3"), data); free_lines(*k);
     sorted := sort(l);
-    u := uniq(sorted);                           compare(u, cmd("uniq"), join_lines(sorted,, temp)); free_lines(*u);
+    u := uniq(sorted);                           compare(u, cmd(tool("uniq")), join_lines(sorted,, temp)); free_lines(*u);
     free_lines(*sorted);
     up, _ := tr(data, "a-z", "A-Z");
-    theirs_c := cmd("tr", "a-z", "A-Z");
+    theirs_c := cmd(tool("tr"), "a-z", "A-Z");
     theirs_c.stdin = from_text(data);
     theirs_up, _ := output(theirs_c);
     expect_equal(trim_right(up, "\n"), theirs_up);
     free(up);
     free(theirs_up);
     counts := wc(data);
-    wc_c := cmd("wc");
+    wc_c := cmd(tool("wc"));
     wc_c.stdin = from_text(data);
     wc_text, _ := output(wc_c);
     f := fields(wc_text);
     expect_equal(tprint("% % %", counts.lines, counts.words, counts.bytes), tprint("% % %", f[0], f[1], f[2]));
     free(wc_text);
-} @test @only(.LINUX,.MACOS)
+} @test
