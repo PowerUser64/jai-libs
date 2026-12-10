@@ -2662,10 +2662,17 @@ a_tracked_link_can_change :: (t: *Test) {
     write_file(t, repo, "real/f.txt", "f\n");
     write_file(t, repo, "x.txt", "x\n");
     if !make_symlink("x.txt", tprint("%/l", path)) skip(t, no_links(t));
-    config := open_config(repo, .LOCAL);
-    defer close(*config);
-    symlinks, symlinks_error := get_bool(config, "core.symlinks");
-    if symlinks_error.code == .OK && !symlinks skip(t, "core.symlinks is off here, so a link isn't tracked as one");
+    // Links work here, so core.symlinks goes on where it's off, as on Windows by default, for the link to be tracked as
+    // one. The index reads it when it's opened, so the repository is opened again.
+    {
+        config := open_config(repo, .LOCAL);
+        defer close(*config);
+        expect_equal(set_bool(config, "core.symlinks", true).code, Git_Error_Code.OK);
+    }
+    close(*repo);
+    reopen_error: Git_Error;
+    repo, reopen_error = open_repository(path);
+    expect(reopen_error.code == .OK, error_text(reopen_error));
     with_link := commit_all(t, repo, "With a link\n");
     expect(delete_link(tprint("%/l", path)));
     write_file(t, repo, "l", "now a file\n");
@@ -3186,12 +3193,33 @@ a_trailing_slash_reads_the_folders_own_rules :: (t: *Test) {
         .{ "", "  \n", "foo/", true },
         .{ "", "/\n", "foo/", true },
         .{ "", "*.log\n", "foo/", false },
+        // A lone "/" is an empty pattern for folders, matched against the path from its file's folder, as
+        // `git check-ignore --no-index` answered with these files on disk.
+        .{ "", "/\n", "foo/inner/", true },
+        .{ "", "/\n", "foo/inner", false },
+        .{ "", "/\n", "foo/x", false },
+        .{ "", "/\n", "e/", false },
+        .{ "/\n", "", "e/", true },
+        .{ "/\n", "", "foo/inner/", true },
+        .{ "/\n", "", "top", false },
+        // But only for a folder that's there: a lone spaces line has no such need.
+        .{ "", "/\n", "foo/none/", false },
+        .{ "", "/\n", "foo/x/", false },
+        .{ "", "  \n", "foo/none/", true },
+        .{ "", "  \n", "foo/x/", true },
+        // A line of only "\r" is one too.
+        .{ "", "x\n\r\n", "foo/none/", true },
+        .{ "", "x\n\r\n", "foo/inner", false },
     ];
     for cases {
         repo, path := new_repository(t, tprint("slash-%", it_index));
         defer close(*repo);
         write_file(t, repo, ".gitignore", it.root);
         write_file(t, repo, "foo/.gitignore", it.nested);
+        write_file(t, repo, "foo/x", "x\n");
+        write_file(t, repo, "foo/inner/y", "y\n");
+        write_file(t, repo, "e/z", "z\n");
+        write_file(t, repo, "top", "top\n");
         got := is_ignored(repo, it.path);
         expect(got == it.ignored, tprint("% with % and % should be %", it.path, it.root, it.nested, it.ignored));
         if have_git() {
@@ -3200,4 +3228,79 @@ a_trailing_slash_reads_the_folders_own_rules :: (t: *Test) {
         }
     }
     if !have_git() skip(t, no_git(t));
+} @test
+
+// A link changed on both sides is a conflict whose every stage is a link. It's still refused where a link is on disk:
+// what libgit2 writes for a conflict isn't the link it removes first for a clean one.
+a_conflict_between_links_is_refused_over_a_link :: (t: *Test) {
+    c := link_case(t, "link-conflict");
+    defer close(*c.repo);
+    if !c.links_work skip(t, no_links(t));
+    {
+        config := open_config(c.repo, .LOCAL);
+        defer close(*config);
+        expect_equal(set_bool(config, "core.symlinks", true).code, Git_Error_Code.OK);
+    }
+    close(*c.repo);
+    reopen_error: Git_Error;
+    c.repo, reopen_error = open_repository(c.path);
+    expect(reopen_error.code == .OK, error_text(reopen_error));
+    replace_with_link(t, c, "a.txt", "base-target");
+    base := commit_all(t, c.repo, "Base link\n");
+    make_branch(t, c.repo, "side", base);
+    switch_to(t, c.repo, "side");
+    expect(delete_link(tprint("%/a.txt", c.path)));
+    replace_with_link(t, c, "a.txt", "side-target");
+    side := commit_all(t, c.repo, "Side link\n");
+    switch_to(t, c.repo, "main");
+    expect(delete_link(tprint("%/a.txt", c.path)));
+    replace_with_link(t, c, "a.txt", c.outside_file);
+    ours := commit_all(t, c.repo, "Our link\n");
+    for 0..1 {
+        error: Git_Error;
+        if it == 0 error = merge(c.repo, side);
+        else error = cherry_pick(c.repo, side);
+        expect_equal(error.code, Git_Error_Code.CONFLICT);
+        expect(contains(error.message, "symbolic link 'a.txt'"), error.message);
+        expect_outside_untouched(t, c);
+        expect(is_zero(resolve_revision(c.repo, "MERGE_HEAD")), "a refused merge left MERGE_HEAD");
+    }
+} @test
+
+// A submodule whose folder HEAD tracks as a link, with the gitlink only staged: the link on disk is still refused.
+a_submodule_over_a_tracked_link_is_refused :: (t: *Test) {
+    pin_temp_dir(t);
+    lib, lib_path := new_repository(t, "tracked-link-lib");
+    defer close(*lib);
+    write_file(t, lib, "lib.txt", "library\n");
+    lib_commit := commit_all(t, lib, "Library\n");
+    repo, path := new_repository(t, "tracked-link-sub");
+    defer close(*repo);
+    outside := tprint("%/tracked-link-sub-outside", temp_dir(t));
+    make_directory_if_it_does_not_exist(outside, recursive = true);
+    if !make_symlink(outside, tprint("%/s", path), to_folder = true) skip(t, no_links(t));
+    gitmodules := tprint("[submodule \"s\"]\n\tpath = s\n\turl = %\n", file_url(lib_path));
+    write_file(t, repo, ".gitmodules", gitmodules);
+    with_link := make_tree_builder(repo);
+    defer close(*with_link);
+    expect_equal(insert(*with_link, ".gitmodules", write_blob(repo, gitmodules), .BLOB).code, Git_Error_Code.OK);
+    expect_equal(insert(*with_link, "s", write_blob(repo, replace(outside, "\\", "/",, temp)), .LINK).code, Git_Error_Code.OK);
+    _, commit_error := create_commit(repo, "HEAD", ADA, ADA, "A link\n", write_tree(*with_link));
+    expect_equal(commit_error.code, Git_Error_Code.OK);
+    with_gitlink := make_tree_builder(repo);
+    defer close(*with_gitlink);
+    expect_equal(insert(*with_gitlink, ".gitmodules", write_blob(repo, gitmodules), .BLOB).code, Git_Error_Code.OK);
+    expect_equal(insert(*with_gitlink, "s", lib_commit, .COMMIT).code, Git_Error_Code.OK);
+    staged, tree_error := lookup_tree(repo, write_tree(*with_gitlink));
+    defer close(*staged);
+    expect(tree_error.code == .OK, error_text(tree_error));
+    index := open_index(repo);
+    defer close(*index);
+    expect_equal(read_tree(*index, staged).code, Git_Error_Code.OK);
+    expect_equal(write(*index).code, Git_Error_Code.OK);
+    error := update_submodule(repo, "s");
+    expect_equal(error.code, Git_Error_Code.CONFLICT);
+    expect(contains(error.message, "symbolic link 's'"), error.message);
+    names := file_list(outside, recursive = true, follow_directory_symlinks = false,, temp);
+    expect_equal(names.count, 0);
 } @test

@@ -5138,9 +5138,10 @@ parse_ignore_file :: (base: string, path: string) -> Ignore_File {
         line.count = end;
         text.data += min(end + 1, text.count);
         text.count -= min(end + 1, text.count);
+        // A line of only "\r" still counts as text, as with spaces: `git` drops the "\r" after deciding the line isn't empty.
+        had_text := line.count > 0;
         if line.count && line[line.count - 1] == #char "\r" line.count -= 1;
         // Trailing spaces go unless escaped.
-        had_text := line.count > 0;
         while line.count && line[line.count - 1] == #char " " && !(line.count > 1 && line[line.count - 2] == #char "\\") line.count -= 1;
         if !line.count {
             // Only spaces: to `git`, an empty pattern, which an empty last name matches.
@@ -5157,8 +5158,8 @@ parse_ignore_file :: (base: string, path: string) -> Ignore_File {
         if line.count && line[line.count - 1] == #char "/" {
             rule.folder_only = true;
             line.count -= 1;
-            // Only "/": an empty pattern from this folder, which only the folder itself matches.
-            if !line.count rule.with_path = true;
+            // Only "/": an empty pattern for folders, matched against the last name as a pattern without "/" is. A path
+            // asked about with a trailing "/" has an empty last name, so it matches any folder from this file's down.
         }
         for c: cast([] u8) line if c == #char "/" rule.with_path = true;
         if line.count && line[0] == #char "/" {
@@ -5397,14 +5398,18 @@ rules_ignore :: (repo: Git_Repository, given: string) -> bool, Git_Error {
     }
     if !trailing_slash return false, .{};
     // With the "/": it can match as text, as "foo/**" does, and by its own folder's rules, with an empty last name.
+    // Here a rule for folders alone, such as a lone "/", needs a real folder on disk: `git` looks, as it doesn't for a
+    // named folder above.
     text := tprint("%/", path);
+    folder_on_disk, _ := is_directory(tprint("%1%2", top, path));
+    real_folder := folder_on_disk && link_state(tprint("%1%2", top, path)) == .NOT_LINK;
     verdict := -1;
     for < depth: 0..files.count - 1 {
-        verdict = ignore_file_verdict(files[depth], text, true, fold);
+        verdict = ignore_file_verdict(files[depth], text, real_folder, fold);
         if verdict >= 0 break;
     }
-    if verdict < 0 verdict = ignore_file_verdict(exclude, text, true, fold);
-    if verdict < 0 verdict = ignore_file_verdict(global, text, true, fold);
+    if verdict < 0 verdict = ignore_file_verdict(exclude, text, real_folder, fold);
+    if verdict < 0 verdict = ignore_file_verdict(global, text, real_folder, fold);
     return verdict == 1, .{};
 }
 
