@@ -2206,7 +2206,8 @@ user_pass_credential :: (username: string, password: string) -> Git_Credential {
 
 // Callbacks for fetching, pushing and cloning. Set them with [on_progress] and [on_credentials]; a zero value has
 // none. They run on the calling thread, during the call, in the caller's context. With no credentials callback, a
-// server asking for a login makes the call fail.
+// server asking for a login makes the call fail: with `.AUTH`, or on Windows `.ERROR` and "status code: 401". A callback
+// that gives up always makes it `.AUTH`.
 Git_Remote_Callbacks :: struct {
     progress_proc: *void;
     progress_user: *void;
@@ -4076,8 +4077,9 @@ set_c_callbacks :: (c: *C.git_remote_callbacks, state: *Callback_State) {
 // A failure, or the progress callback's cancellation, as an error.
 callback_error :: (code: s32, state: *Callback_State, what: string) -> Git_Error {
     if state.cancelled return .{ .USER, .CALLBACK, tprint("git2.%: cancelled by the progress callback", what) };
-    if state.gave_up && code == cast(s32) Git_Error_Code.AUTH {
-        error := make_error(code, what); // Consumes libgit2's error, whose "no callback set" isn't what happened here.
+    if state.gave_up {
+        // libgit2 says "no callback set" here, or on Windows, as `.ERROR`, "request failed with status code: 401".
+        error := make_error(code, what);
         attempts := state.attempts;
         reason := ifx attempts > 1 then tprint("the server refused the login, and the credentials callback gave up on request %", attempts)
                                    else "the server asked for a login, and the credentials callback gave none";

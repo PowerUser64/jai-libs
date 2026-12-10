@@ -1126,6 +1126,7 @@ stop_refusing_server :: (server: *Refusing_Server) {
 }
 
 giving_up_on_a_login_says_so :: (t: *Test) {
+    pin_temp_dir(t);
     server: Refusing_Server;
     start_refusing_server(*server);
     defer stop_refusing_server(*server);
@@ -1166,9 +1167,10 @@ giving_up_on_a_login_says_so :: (t: *Test) {
     expect(contains(error.message, "the server asked for a login, and the credentials callback gave none"), error.message);
     free_remote_references(*list);
 
-    // With no callback at all, it's libgit2's own message.
+    // With no callback at all, it's libgit2's own answer, which WinHTTP's transport gives differently.
     second: Git_Repository;
     second, error = clone(url_text, tprint("%/clone-2", temp_dir(t)));
     close(*second);
-    expect_equal(error.code, Git_Error_Code.AUTH);
+    #if OS == .WINDOWS expect_equal(error.code, Git_Error_Code.ERROR);
+    else expect_equal(error.code, Git_Error_Code.AUTH);
 } @test
