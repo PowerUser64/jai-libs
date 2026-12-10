@@ -4561,28 +4561,58 @@ head_tree_or_null :: (repo: Git_Repository) -> *C.git_tree {
 // gone through there instead. (Elsewhere the diff shows links whatever core.symlinks says.)
 LINKS_HIDDEN_FROM_DIFFS :: OS == .WINDOWS;
 
-// Every symbolic link on disk in the working tree, relative to its top, in temporary storage.
+// Every symbolic link or junction on disk in the working tree, relative to its top, in temporary storage. Only used where
+// LINKS_HIDDEN_FROM_DIFFS. It asks about each entry itself: `visit_files` on Windows reads a link's tag whether or not
+// the entry has one, so an entry after a link can look like a link too, and a folder after one isn't gone into.
 links_on_disk :: (repo: Git_Repository) -> [..] string {
-    Walk :: struct {
-        links: [..] string;
-        skip: int;
-    }
-    walk: Walk;
-    walk.links.allocator = temp;
-    top := workdir(repo);
-    walk.skip = top.count;
-    visit_files(top, true, *walk, (info: *File_Visit_Info, walk: *Walk) {
-        if info.is_symlink {
-            path := copy_string(info.full_name,, temp);
-            path.data += walk.skip;
-            path.count -= walk.skip;
-            for c, c_index: cast([] u8) path if c == #char "\\" path.data[c_index] = #char "/";
-            array_add(*walk.links, path);
-        } else if info.is_directory && info.short_name == ".git" {
-            info.descend_into_directory = false;
+    links: [..] string;
+    links.allocator = temp;
+    #if OS == .WINDOWS {
+        Windows_Api :: #import "Windows";
+        Entry_Kind :: enum { OTHER; FOLDER; LINK; }
+        kind_of :: (path: string) -> Entry_Kind {
+            CP_UTF8 :: 65001;
+            wide_count := Windows_Api.MultiByteToWideChar(CP_UTF8, 0, path.data, cast(s32) path.count, null, 0);
+            wide := NewArray(wide_count + 1, u16,, temp);
+            Windows_Api.MultiByteToWideChar(CP_UTF8, 0, path.data, cast(s32) path.count, wide.data, wide_count);
+            data: Windows_Api.WIN32_FIND_DATAW;
+            handle := Windows_Api.FindFirstFileW(wide.data, *data);
+            if handle == Windows_Api.INVALID_HANDLE_VALUE return .OTHER;
+            Windows_Api.FindClose(handle);
+            if data.dwFileAttributes & Windows_Api.FILE_ATTRIBUTE_REPARSE_POINT {
+                if data.dwReserved0 == 0xa000000c || data.dwReserved0 == 0xa0000003 return .LINK;
+            }
+            return ifx data.dwFileAttributes & Windows_Api.FILE_ATTRIBUTE_DIRECTORY then .FOLDER else .OTHER;
         }
-    }, visit_directories = true, follow_directory_symlinks = false);
-    return walk.links;
+        walk :: (folder: string, skip: int, links: *[..] string) {
+            names: [..] string;
+            names.allocator = temp;
+            visit_files(folder, false, *names, (info: *File_Visit_Info, names: *[..] string) {
+                array_add(names, copy_string(info.full_name,, temp));
+            }, visit_directories = true, follow_directory_symlinks = false);
+            for names {
+                path := copy_string(it,, temp);
+                for c, c_index: cast([] u8) path if c == #char "\\" path.data[c_index] = #char "/";
+                kind := kind_of(path);
+                if kind == .LINK {
+                    relative := path;
+                    relative.data += skip;
+                    relative.count -= skip;
+                    array_add(links, relative);
+                } else if kind == .FOLDER {
+                    last := path.count;
+                    while last > 0 && path[last - 1] != #char "/" last -= 1;
+                    name := path;
+                    name.data += last;
+                    name.count -= last;
+                    if name != ".git" walk(path, skip, links);
+                }
+            }
+        }
+        top := workdir(repo);
+        walk(top, top.count, *links);
+    }
+    return links;
 }
 
 // Every symbolic link in the working tree that HEAD doesn't have there, in temporary storage.
