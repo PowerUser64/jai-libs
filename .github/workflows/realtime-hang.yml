@@ -1,0 +1,101 @@
+# Temporary diagnostic for the hang of realtime's producer_consumer on macos-arm64 (run 48432046184). Runs the example
+# as it was (before) and as it is on this branch (after), many times, idle and under load, and counts the hangs.
+name: realtime-hang
+on:
+  push:
+    branches: ["ci/realtime-hang"]
+    paths: [".github/workflows/realtime-hang*", "libs/realtime/**"]
+env:
+  ONLY: macos-arm64
+  BEFORE: c2fd636
+  SCALE: 1 # divides every budget: 1 for the real count, 4 to try the workflow
+jobs:
+  plan:
+    uses: ./.github/workflows/_platforms.yml
+
+  pick:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+        run: echo "matrix=$(printf '%s' "$MATRIX" | jq -c --arg only "$ONLY" '[.[] | select(.plat == $only)]')" >> "$GITHUB_OUTPUT"
+
+  loop:
+    needs: pick
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pick.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: bash
+        working-directory: libs/realtime
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: ./.github/actions/setup
+      - name: Build before and after, as build.jai does
+        run: |
+          mkdir -p "$RUNNER_TEMP/b"
+          git show "$BEFORE:libs/realtime/examples/producer_consumer.jai" > examples/pc_before.jai
+          sed -e '/^    benchmark_ring();$/d' -e '/^    benchmark_queue();$/d' examples/pc_before.jai > examples/pc_before_first.jai
+          sed -e '/^    benchmark_ring();$/d' -e '/^    benchmark_queue();$/d' examples/producer_consumer.jai > examples/pc_after_first.jai
+          jaic examples/pc_before.jai -import_dir .. -exe "$RUNNER_TEMP/b/before_debug"
+          jaic examples/pc_before_first.jai -import_dir .. -exe "$RUNNER_TEMP/b/before_first"
+          jaic examples/producer_consumer.jai -import_dir .. -exe "$RUNNER_TEMP/b/after_debug"
+          jaic examples/pc_after_first.jai -import_dir .. -exe "$RUNNER_TEMP/b/after_first"
+          command rm examples/pc_before.jai examples/pc_before_first.jai examples/pc_after_first.jai
+      - name: Count hangs, the example as it was and as it is, directly and the way build.jai's step runs a program
+        run: |
+          L=../../.github/workflows/realtime-hang.sh
+          W=../../.github/workflows
+          B="$RUNNER_TEMP/b"
+          step() { # label exe budget limit
+            "$W/realtime-hang-watch.sh" "$(basename "$2")" 20 &
+            watcher=$!
+            jaic "$W/realtime-hang-step.jai" -interp -- "$1" "$2" $(($3 / SCALE)) "$4" 100000 | tee "$RUNNER_TEMP/step.txt"
+            kill "$watcher" 2>/dev/null || true # it ends by itself after 3 samples
+            wait "$watcher" 2>/dev/null || true
+            grep RESULT "$RUNNER_TEMP/step.txt" >> "$GITHUB_STEP_SUMMARY" || true
+          }
+          direct() { # label exe mode load budget limit
+            "$L" "$1" "$2" "$3" "$4" 100000 $(($5 / SCALE)) "$6"
+          }
+          # Taken in turns, because the last job's hangs bunched early: the comparison shouldn't depend on the order.
+          for r in 1 2 3; do
+            step   "before-first-step-$r"   "$B/before_first" 120 30
+            direct "before-first-direct-$r" "$B/before_first" first 0 120 30
+            step   "after-first-step-$r"    "$B/after_first"  120 30
+            direct "after-first-direct-$r"  "$B/after_first"  first 0 120 30
+          done
+          step   before-full-step   "$B/before_debug" 150 60
+          direct before-full-direct "$B/before_debug" full 0 150 60
+          step   after-full-step    "$B/after_debug"  240 60
+          direct after-first-load   "$B/after_first"  first 2 240 30
+      - name: Get the other libraries, for the whole examples sequence
+        working-directory: .
+        run: jaic build.jai -interp -- libs prebuilt-only
+      - name: The whole examples sequence, as CI ran it when it hung, with the fixed example
+        working-directory: .
+        run: |
+          W=.github/workflows
+          n=0; hung=0; other=0; begun=$SECONDS
+          "$W/realtime-hang-watch.sh" producer_consum 60 &
+          watcher=$!
+          while [ $((SECONDS - begun)) -lt $((600 / SCALE)) ]; do
+            n=$((n + 1))
+            jaic build.jai -interp -- examples > "$RUNNER_TEMP/seq.txt" 2>&1 || true
+            if grep -q 'realtime runs producer_consumer hung' "$RUNNER_TEMP/seq.txt"; then hung=$((hung + 1)); fi
+            if grep -E '^FAIL' "$RUNNER_TEMP/seq.txt" | grep -v 'realtime runs producer_consumer'; then other=$((other + 1)); fi
+          done
+          kill "$watcher" 2>/dev/null || true
+          wait "$watcher" 2>/dev/null || true
+          line="RESULT after-sequence mode=sequence runs=$n hung=$hung sequences_with_other_failures=$other seconds=$((SECONDS - begun))"
+          echo "$line"; echo "$line" >> "$GITHUB_STEP_SUMMARY"
