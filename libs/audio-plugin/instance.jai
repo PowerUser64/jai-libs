@@ -11,7 +11,12 @@ Plugin_Class :: struct {
     create: () -> *void;                                        // a new struct with its defaults, from the heap
     destroy: (user: *void);
     process: (user: *void, block: *Process_Block);
-    handle_event: (user: *void, event: *Event);                 // null unless the author has an `event` procedure
+    handle_event: (user: *void, event: *Event, block: *Process_Block);    // null unless the author has an `event` procedure
+    setup: (user: *void);                                       // null unless the author has one
+    teardown: (user: *void);                                    // null unless the author has one
+    save_extra: (user: *void, out: *[..] u8);                   // null unless the author has `save_state`
+    load_extra: (user: *void, bytes: [] u8, version: u32) -> error: string;  // null unless the author has `load_state`
+    migrate: (version: u32, saved: *Saved_State);               // null unless the author has `migrate_state`
     activate: (user: *void, sample_rate: float64, max_frames: int);   // null unless the author has one
     deactivate: (user: *void);                                  // null unless the author has one
     reset: (user: *void);                                       // null unless the author has one
@@ -42,6 +47,8 @@ Plugin_Instance :: struct {
     max_frames: int;
     active: bool;                   // between activate and deactivate, written on the main thread
     latency: int;                   // samples, as the plugin reported it at activation
+    pending_latency: s64 = -1;      // what report_latency said since, or -1; atomic
+    has_read_only: bool;            // some parameter is `readonly`, which the plugin writes and everyone else reads
 
     audio_allocations: s64;         // allocations the audio thread made, counted under every policy
     allocator_state: Audio_Allocator_State;
@@ -63,13 +70,16 @@ create_instance :: (class: *Plugin_Class) -> *Plugin_Instance {
         write_param(instance.user, it, it.default_value);
         publish(*instance.values[it_index], read_param(instance.user, it));
     }
+    for class.params if it.flags & .READ_ONLY instance.has_read_only = true;
     instance.allocator_state.instance = instance;
+    if class.setup class.setup(instance.user);
     return instance;
 }
 
 destroy_instance :: (instance: *Plugin_Instance) {
     if !instance return;
     if instance.active deactivate(instance);
+    if instance.class.teardown instance.class.teardown(instance.user);
     instance.class.destroy(instance.user);
     push_allocator(heap());
     array_free(instance.values);
@@ -90,6 +100,7 @@ activate :: (instance: *Plugin_Instance, sample_rate: float64, max_frames: int) 
     if instance.class.activate instance.class.activate(instance.user, sample_rate, max_frames);
     instance.latency = 0;
     instance.latency = plugin_latency(instance, sample_rate);
+    atomic_store(*instance.pending_latency, -1);
     instance.active = true;
 }
 
@@ -97,7 +108,7 @@ activate :: (instance: *Plugin_Instance, sample_rate: float64, max_frames: int) 
 // active, what it reported at activation; otherwise what it would report at `sample_rate`, for hosts that ask before
 // activating. 0 for a plugin with no `latency` procedure. On the main thread.
 plugin_latency :: (instance: *Plugin_Instance, sample_rate: float64) -> int {
-    if instance.active return instance.latency;
+    if instance.active return current_latency(instance);
     if !instance.class.latency || sample_rate <= 0 return 0;
     return max(0, instance.class.latency(instance.user, sample_rate));
 } @UseResult
@@ -129,21 +140,47 @@ request_param :: (instance: *Plugin_Instance, index: int, value: float64) {
 save_state :: (instance: *Plugin_Instance, out: *[..] u8) {
     values := NewArray(instance.class.params.count, float64,, temp);
     for 0..values.count - 1 values[it] = param_value(instance, it);
-    encode_state(instance.class, values, out);
+    extra: [..] u8;
+    extra.allocator = temp;
+    if instance.class.save_extra instance.class.save_extra(instance.user, *extra);
+    encode_state(instance.class, values, out, extra);
 }
 
-// Loads a state that [save_state] made, by this or an earlier version of the plugin. On an error, returned as
-// temporary text, nothing changes.
+// Loads a state that [save_state] made, by this or an earlier version of the plugin. An older state goes through the
+// author's `migrate_state` first; the author's `load_state` then gets its extra bytes, empty if it has none, and may
+// refuse it. On an error, returned as temporary text, the parameters don't change.
 load_state :: (instance: *Plugin_Instance, bytes: [] u8) -> error: string {
-    values := NewArray(instance.class.params.count, float64,, temp);
-    for instance.class.params values[it_index] = it.default_value;
-    error := decode_state(instance.class, bytes, values);
+    class := instance.class;
+    values := NewArray(class.params.count, float64,, temp);
+    for class.params values[it_index] = it.default_value;
+    saved: Saved_State;
+    error := decode_state(class, bytes, values, *saved);
     if error return error;
-    for values request_param(instance, it_index, it);
+    if class.migrate && saved.version < class.info.state_version {
+        class.migrate(saved.version, *saved);
+        for class.params values[it_index] = clamp_param(it, values[it_index]);
+    }
+    if class.load_extra {
+        error = class.load_extra(instance.user, saved.extra, saved.version);
+        if error return error;
+    }
+    for values if !(class.params[it_index].flags & .READ_ONLY) request_param(instance, it_index, it);
     return "";
 }
 
 // --- Any thread
+
+// The latency as it stands: what report_latency last said, else what the plugin reported at activation.
+current_latency :: (instance: *Plugin_Instance) -> int #no_context {
+    pending := atomic_load(*instance.pending_latency);
+    return ifx pending >= 0 then pending else instance.latency;
+} @UseResult
+
+// Whether report_latency changed the latency since activation, which the adapter must tell the host.
+latency_changed :: (instance: *Plugin_Instance) -> bool #no_context {
+    pending := atomic_load(*instance.pending_latency);
+    return pending >= 0 && pending != instance.latency;
+} @UseResult
 
 // The parameter's current value: what the audio thread last applied, or what the main thread last asked for.
 param_value :: (instance: *Plugin_Instance, index: int) -> float64 #no_context {
@@ -163,13 +200,18 @@ Block_Runner :: struct {
     done: int;
     inputs: [] *float;
     outputs: [] *float;
+    sidechain: [] *float;
     input_views: [MAX_CHANNELS] [] float;
     output_views: [MAX_CHANNELS] [] float;
+    sidechain_views: [MAX_CHANNELS] [] float;
+    transport: Transport;       // as it stands at the block's first sample
 }
 
 // Starts a block of `frames` samples. `inputs` and `outputs` hold a pointer per channel, as the host gives them; a
-// null or missing channel reads as silence or writes nowhere. Applies any values the main thread asked for.
-begin_block :: (instance: *Plugin_Instance, frames: int, inputs: [] *float, outputs: [] *float, output: *Event_Output = null, steady_time: s64 = -1) -> Block_Runner {
+// null or missing channel reads as silence or writes nowhere. `sidechain` is the same for the second input, if the host
+// connected one, and `transport` where the host's timeline is, if it said. Applies any values the main thread asked
+// for, telling the author's `event` hook about each, as it's told about the host's.
+begin_block :: (instance: *Plugin_Instance, frames: int, inputs: [] *float, outputs: [] *float, output: *Event_Output = null, steady_time: s64 = -1, sidechain: [] *float = .[], transport: Transport = .{}) -> Block_Runner {
     runner: Block_Runner;
     runner.instance = instance;
     runner.frames = min(frames, instance.max_frames);
@@ -178,7 +220,12 @@ begin_block :: (instance: *Plugin_Instance, frames: int, inputs: [] *float, outp
     runner.block.sample_rate = instance.sample_rate;
     runner.block.output = output;
     runner.block.steady_time = steady_time;
-    if atomic_load(*instance.any_request) apply_requests(instance);
+    runner.block.instance = instance;
+    runner.sidechain = sidechain;
+    runner.transport = transport;
+    runner.block.transport = transport;
+    for sidechain if it runner.block.sidechain_connected = true;
+    if atomic_load(*instance.any_request) apply_requests(instance, *runner.block);
     return runner;
 }
 
@@ -192,22 +239,40 @@ advance :: (runner: *Block_Runner, time: int) {
     b.offset = runner.done;
     b.inputs = view_channels(runner.input_views, info.audio_inputs, runner.inputs, runner.instance.zeros, runner.done, b.frames);
     b.outputs = view_channels(runner.output_views, info.audio_outputs, runner.outputs, runner.instance.scratch, runner.done, b.frames);
+    if info.sidechain_inputs > 0 b.sidechain = view_channels(runner.sidechain_views, info.sidechain_inputs, runner.sidechain, runner.instance.zeros, runner.done, b.frames);
+    b.transport = runner.transport;
+    if b.transport.playing {
+        b.transport.beats += runner.done * b.transport.tempo / (60 * b.sample_rate);
+        b.transport.seconds += runner.done / b.sample_rate;
+    }
     runner.instance.class.process(runner.instance.user, b);
     if runner.block.steady_time >= 0 runner.block.steady_time += b.frames;
     runner.done = end;
 }
 // Applies one event at the point the block has reached: a PARAM to the struct, then the author's event hook.
 deliver :: (runner: *Block_Runner, event: *Event) {
-    deliver_event(runner.instance, event, runner.done);
+    // For the author's hook, a stretch with no samples at this point, so send_event lands here.
+    b := *runner.block;
+    b.frames = 0;
+    b.offset = runner.done;
+    b.inputs = .[];
+    b.outputs = .[];
+    b.sidechain = .[];
+    deliver_event(runner.instance, event, b);
 }
 
-// Processes the rest of the block.
+// Processes the rest of the block, and makes what the plugin wrote to its `readonly` parameters visible.
 finish_block :: (runner: *Block_Runner) {
     advance(runner, runner.frames);
+    instance := runner.instance;
+    if instance.has_read_only {
+        for instance.class.params if it.flags & .READ_ONLY publish(*instance.values[it_index], read_param(instance.user, it));
+    }
 }
 
-// Applies an event outside of a block, as CLAP's flush does when the host isn't processing.
-deliver_event :: (instance: *Plugin_Instance, event: *Event, time := 0) {
+// Applies an event, within a block or, as CLAP's flush does when the host isn't processing, outside of one. `block` is
+// what the author's hook may send events through: with no block, it gets one that takes none.
+deliver_event :: (instance: *Plugin_Instance, event: *Event, block: *Process_Block = null) {
     if event.kind == .PARAM {
         if event.param_index < 0 || event.param_index >= instance.class.params.count return;
         param := instance.class.params[event.param_index];
@@ -218,7 +283,10 @@ deliver_event :: (instance: *Plugin_Instance, event: *Event, time := 0) {
     if instance.class.handle_event {
         e := event.*;
         e.time = 0;
-        instance.class.handle_event(instance.user, *e);
+        none: Process_Block;
+        none.sample_rate = instance.sample_rate;
+        none.instance = instance;
+        instance.class.handle_event(instance.user, *e, ifx block then block else *none);
     }
 }
 
@@ -280,13 +348,21 @@ from_bits :: (b: u64) -> float64 #no_context { x := b; return (cast(*float64) *x
 
 publish :: (slot: *Param_Value, v: float64) { atomic_store(*slot.current, to_bits(v)); }
 
-// Moves the main thread's requests into the struct. On the audio thread, or the main thread while inactive.
-apply_requests :: (instance: *Plugin_Instance) {
+// Moves the main thread's requests into the struct. On the audio thread, or the main thread while inactive. With a
+// `block`, on the audio thread at a block's start, the author's `event` hook hears of each, so what a plugin works out
+// from a parameter follows the editor and a loaded state as it does the host. While inactive, `activate` is still to
+// come, which is where a plugin works things out from scratch.
+apply_requests :: (instance: *Plugin_Instance, block: *Process_Block = null) {
     if !atomic_exchange(*instance.any_request, 0) return;
     for * slot: instance.values {
         if !atomic_exchange(*slot.has_request, 0) continue;
         v := from_bits(atomic_load(*slot.requested));
-        write_param(instance.user, instance.class.params[it_index], v);
+        param := instance.class.params[it_index];
+        write_param(instance.user, param, v);
+        if block && instance.class.handle_event {
+            e := Event.{kind = .PARAM, param_index = cast(s32) it_index, value = v};
+            instance.class.handle_event(instance.user, *e, block);
+        }
     }
 }
 

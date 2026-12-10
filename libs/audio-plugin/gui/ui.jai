@@ -55,6 +55,7 @@ Ui :: struct {
     released: bool;
     double_clicked: bool;
     wheel: float64;
+    redraw_again: bool;         // set by [request_redraw]: draw another pass on the next timer tick
 
     // What's being dragged, across passes.
     active := -1;               // the parameter index, or -1
@@ -72,6 +73,7 @@ begin_pass :: (ui: *Ui, event: *Ui_Event) {
     ui.released = false;
     ui.double_clicked = false;
     ui.wheel = 0;
+    ui.redraw_again = false;
     if !event return;
     ui.mouse_x = event.x;
     ui.mouse_y = event.y;
@@ -102,6 +104,32 @@ end_pass :: (ui: *Ui) {
         ui.host.end_edit(ui.host.data, ui.active);
         ui.active = -1;
     }
+}
+
+// Asks for another pass soon, about 30 times a second, from an `editor` procedure showing something that moves by
+// itself: a scope, a spectrum, a meter fed by a ring buffer. Call it on each pass for as long as it moves. A `readonly`
+// parameter needs none of this: a change to its value already redraws.
+request_redraw :: (ui: *Ui) {
+    ui.redraw_again = true;
+}
+
+// Whether the pointer is in this rectangle, for a control of the plugin's own.
+mouse_in :: (ui: *Ui, x: float64, y: float64, w: float64, h: float64) -> bool {
+    return ui.mouse_x >= x && ui.mouse_x < x + w && ui.mouse_y >= y && ui.mouse_y < y + h;
+}
+
+// Sets a parameter from a control of the plugin's own, as one whole gesture: for a button or a preset. For a drag,
+// call ui.host's begin_edit once, perform_edit on each move, and end_edit on release.
+set_param :: (ui: *Ui, index: int, value: float64) {
+    if index < 0 || index >= ui.params.count return;
+    h := ui.host;
+    h.begin_edit(h.data, index);
+    h.perform_edit(h.data, index, value);
+    h.end_edit(h.data, index);
+}
+
+set_param :: (ui: *Ui, field: string, value: float64) {
+    set_param(ui, param_index(ui, field), value);
 }
 
 // The index of the parameter whose struct field is `field`, or -1.

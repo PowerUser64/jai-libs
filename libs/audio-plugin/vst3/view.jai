@@ -123,6 +123,7 @@ view_methods :: () -> Vst3_Methods(Vst3.IPlugViewVtbl, Vst3.IPlugView) {
         with_main_context(#code {
             if !v.editor {
                 v.editor = create_editor(v.plugin.instance, .{v, editor_begin, editor_perform, editor_end, editor_value}, v.scale_factor);
+                v.editor.rendered = (data: *void) { tell_host_of_latency((cast(*Vst3_View) data).plugin); };
                 v.editor.resized = editor_resized;
                 if v.host_scaled v.editor.scale_source = .HOST;
             }
@@ -201,6 +202,7 @@ timer_methods :: () -> Vst3_Methods(Vst3.Linux_ITimerHandlerVtbl, Vst3.Linux_ITi
     m.onTimer = (this: *Vst3.Linux_ITimerHandler) #c_call {
         v := owner_of(this, Vst3_View, "timer");
         if v.editor with_main_context(#code { poll_window(v.editor); });
+        if v.plugin tell_host_of_latency(v.plugin);
     };
     return m;
 }

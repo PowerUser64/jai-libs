@@ -82,7 +82,9 @@ Plugin_Info :: struct {
     audio_outputs: s32 = 2;     // channels of the main audio output; 0 for none
     note_input := false;        // takes notes and MIDI; always true for an INSTRUMENT or NOTE_EFFECT
     note_output := false;       // sends notes and MIDI
-    state_version: u32 = 1;     // raise when a saved state's meaning changes; older states still load
+    state_version: u32 = 1;     // raise when a saved state's meaning changes; older states still load (see migrate_state in the README)
+    sidechain_inputs: s32 = 0;  // channels of a second, optional audio input: a compressor's key, say; see [Process_Block.sidechain]
+    midi_controllers := false;  // wants MIDI controllers, pitch bend and channel pressure in VST3 too, as hidden parameters mapped to MIDI (see the README's VST3 section)
     vst3_class_id: string;      // VST3's class id, 32 hex digits; default: made from `id` (see audio-plugin/vst3)
     tail_seconds: float64;      // how long the output goes on after the input falls silent, as a reverb's does; -1 for ever
     lv2_uri: string;            // LV2's plugin URI; default: made from `id` (see audio-plugin/lv2)
@@ -112,15 +114,60 @@ Process_Block :: struct {
     steady_time: s64 = -1;      // the host's sample count at the start of this stretch, or -1 if it gives none
 
     output: *Event_Output;      // where [send_event] goes; null if the host takes no events back
+
+    // A second audio input, when Plugin_Info.sidechain_inputs says so: one slice per channel, `frames` long. Silence
+    // while the host connects nothing to it, which `sidechain_connected` tells apart from a silent key.
+    sidechain: [] [] float;
+    sidechain_connected: bool;
+
+    transport: Transport;       // the host's tempo and song position, at this stretch's first sample
+    instance: *Plugin_Instance; // for [report_latency]
 }
 
-// Sends an event to the host from `process`, at sample `time` of this block. Returns false if the host can take no
-// more, or takes no events at all.
+// Where the host's timeline is. A host that says nothing leaves `known` false and everything else zero, as do LV2 and
+// Audio Units, whose adapters don't read it yet. `has_...` says which parts the host gave.
+Transport :: struct {
+    known: bool;                // the host gave a transport at all, for this block
+    playing: bool;
+    recording: bool;
+    looping: bool;
+    has_tempo: bool;
+    has_beats: bool;            // `beats`, `bar_start`, and the loop's, if `looping`
+    has_seconds: bool;
+    has_time_signature: bool;
+    tempo: float64;             // beats per minute
+    beats: float64;             // quarter notes from the song's start, at this stretch's first sample, moving with `process` when playing
+    seconds: float64;           // seconds from the song's start, likewise
+    bar_start: float64;         // the beat the current bar began on, in quarter notes
+    loop_start: float64;        // in quarter notes
+    loop_end: float64;
+    numerator: s32;             // time signature, such as 6 and 8
+    denominator: s32;
+}
+
+// The beat at sample `i` of this stretch, from [Transport.beats] and its tempo: how an arpeggiator or a synced LFO
+// finds a sample's place. Ignores a loop's wrap and tempo changes within the block.
+beat_at :: (block: *Process_Block, i: int) -> float64 #no_context {
+    t := *block.transport;
+    if !t.playing return t.beats;
+    return t.beats + i * t.tempo / (60 * block.sample_rate);
+}
+
+// Sends an event to the host from `process`, or from an `event` hook that takes the block, at sample `time` of this
+// stretch (in the hook, that's the event's own sample). Returns false if the host can take no more, or takes no events
+// at all.
 send_event :: (block: *Process_Block, event: Event, time := 0) -> bool {
     if !block.output || !block.output.push return false;
     sent := event;
     sent.time = cast(s32) (block.offset + time);
     return block.output.push(block.output.data, *sent);
+}
+
+// Tells the host the plugin's latency is now `samples`, from `process` or an `event` hook: after a window size or a
+// lookahead changed, say. `latency` must then give the same number, since it's asked again when the host restarts the
+// plugin to compensate. See the README's Latency section for what each format does.
+report_latency :: (block: *Process_Block, samples: int) {
+    if block.instance atomic_store(*block.instance.pending_latency, cast(s64) samples);
 }
 
 // ln 10. Kept for code that used it; dsp does its own decibel arithmetic.

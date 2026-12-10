@@ -67,7 +67,9 @@ params_come_from_the_notes :: (t: *Test) {
     expect(voices.id == 77 && voices.kind == .INT && voices.size == 1 && !voices.signed && voices.default_value == 4);
 
     expect_equal(PARAMS[4].flags, Param_Flags.AUTOMATABLE | .STEPPED | .BYPASS);
-    expect_equal(PARAMS[5].flags, Param_Flags.AUTOMATABLE | .READ_ONLY | .HIDDEN);
+    // Not AUTOMATABLE: clap-validator 0.4.1 fails a parameter that's both ("marked as automatable or modulatable. This
+    // is likely a bug."), and the plugin writes it, so there's nothing to automate.
+    expect_equal(PARAMS[5].flags, Param_Flags.READ_ONLY | .HIDDEN);
 } @test
 
 values_are_clamped_rounded_and_printed :: (t: *Test) {

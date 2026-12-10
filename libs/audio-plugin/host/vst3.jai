@@ -74,6 +74,9 @@ Vst3_Instance_State :: struct {
     continuous_time: s64;
     active: bool;
     processing: bool;
+    transport: Host_Transport;      // from [set_transport]
+    has_transport: bool;
+    sidechain_channels: s32;        // of the second audio input, 0 if there's none
 
     // Host objects the plugin is given.
     handler: Host_Component_Handler;
@@ -244,6 +247,10 @@ create_plugin :: (library: *Vst3_Library, cid: Tuid, sample_rate: float64 = 4800
         return info.channelCount;
     }
     s.input_channels = bus_channels(c, audio, input);
+    if c.lpVtbl.getBusCount(c, audio, input) > 1 {
+        info: Vst3.BusInfo;
+        if c.lpVtbl.getBusInfo(c, audio, input, 1, *info) == Vst3.kResultOk s.sidechain_channels = info.channelCount;
+    }
     s.output_channels = bus_channels(c, audio, output);
     s.event_inputs = bus_channels(c, event, input);
     s.event_outputs = bus_channels(c, event, output);
@@ -360,10 +367,35 @@ send_note :: (instance: Vst3_Instance, key: int, velocity: float64, time := 0, o
     array_add(*instance.queued_events, e);
 }
 
+// Gives the next process calls this transport, through ProcessContext, with every part marked as valid.
+set_transport :: (instance: Vst3_Instance, t: Host_Transport) {
+    s := instance.state;
+    s.transport = t;
+    s.has_transport = true;
+}
+
+// Turns the second audio input on or off, as a host does when a user routes a sidechain.
+activate_sidechain :: (instance: Vst3_Instance, on := true) -> ok: bool {
+    return instance.component.lpVtbl.activateBus(instance.component, cast(s32) Vst3.MediaTypes.kAudio, cast(s32) Vst3.BusDirections.kInput, 1, xx on) == Vst3.kResultOk;
+}
+
+// The parameter id IMidiMapping gives for `controller` on `channel`, as a host asks before it turns a controller into
+// a parameter change. False if the plugin has no mapping, or none for this.
+midi_assignment :: (instance: Vst3_Instance, channel: int, controller: int) -> id: u32, ok: bool {
+    obj: *void;
+    c := instance.controller;
+    if c.lpVtbl.queryInterface(c, *Vst3.IMidiMapping_iid, *obj) != Vst3.kResultOk || !obj return 0, false;
+    mapping := cast(*Vst3.IMidiMapping) obj;
+    defer mapping.lpVtbl.release(mapping);
+    id: Vst3.ParamID;
+    if mapping.lpVtbl.getMidiControllerAssignment(mapping, 0, cast(s16) channel, cast(s16) controller, *id) != Vst3.kResultTrue return 0, false;
+    return id, true;
+}
+
 // Runs one process call over `frames` samples, with the queued points and events, then clears them. As for CLAP:
 // one slice per channel, at least `frames` long, the same slices for both to process in place; what the plugin
 // sends back is in `instance.received`. False if the plugin returned an error.
-process :: (instance: Vst3_Instance, given_inputs: [] [] float, given_outputs: [] [] float, frames := -1) -> ok: bool {
+process :: (instance: Vst3_Instance, given_inputs: [] [] float, given_outputs: [] [] float, frames := -1, sidechain: [] [] float = .[]) -> ok: bool {
     s := instance.state;
     // A bus only where the plugin has one: the probe, an instrument, has no audio input.
     inputs := ifx s.input_channels then given_inputs else .[];
@@ -375,9 +407,14 @@ process :: (instance: Vst3_Instance, given_inputs: [] [] float, given_outputs: [
     out_pointers := NewArray(outputs.count, *float,, temp);
     for inputs in_pointers[it_index] = it.data;
     for outputs out_pointers[it_index] = it.data;
-    in_bus: Vst3.AudioBusBuffers;
-    in_bus.numChannels = cast(s32) inputs.count;
-    in_bus.channelBuffers32 = in_pointers.data;
+    // Every bus the plugin has, as VST3 says, with what a turned-off one holds left empty.
+    in_buses: [2] Vst3.AudioBusBuffers;
+    in_buses[0].numChannels = cast(s32) inputs.count;
+    in_buses[0].channelBuffers32 = in_pointers.data;
+    side_pointers := NewArray(sidechain.count, *float,, temp);
+    for sidechain side_pointers[it_index] = it.data;
+    in_buses[1].numChannels = cast(s32) sidechain.count;
+    in_buses[1].channelBuffers32 = side_pointers.data;
     out_bus: Vst3.AudioBusBuffers;
     out_bus.numChannels = cast(s32) outputs.count;
     out_bus.channelBuffers32 = out_pointers.data;
@@ -412,14 +449,30 @@ process :: (instance: Vst3_Instance, given_inputs: [] [] float, given_outputs: [
     context_.state = cast(u32) Vst3.ProcessContext_StatesAndFlags.kContTimeValid;
     context_.sampleRate = s.sample_rate;
     context_.continousTimeSamples = s.continuous_time;
+    if s.has_transport {
+        F :: Vst3.ProcessContext_StatesAndFlags;
+        t := s.transport;
+        context_.state |= cast(u32) F.kProjectTimeMusicValid | cast(u32) F.kBarPositionValid | cast(u32) F.kTempoValid | cast(u32) F.kTimeSigValid;
+        if t.playing context_.state |= cast(u32) F.kPlaying;
+        if t.recording context_.state |= cast(u32) F.kRecording;
+        if t.looping context_.state |= cast(u32) F.kCycleActive | cast(u32) F.kCycleValid;
+        context_.tempo = t.tempo;
+        context_.projectTimeMusic = t.beats;
+        context_.projectTimeSamples = cast(s64) (t.seconds * s.sample_rate + 0.5);
+        context_.barPositionMusic = t.bar_start;
+        context_.cycleStartMusic = t.loop_start;
+        context_.cycleEndMusic = t.loop_end;
+        context_.timeSigNumerator = t.numerator;
+        context_.timeSigDenominator = t.denominator;
+    }
 
     data: Vst3.ProcessData;
     data.processMode = cast(s32) Vst3.ProcessModes.kRealtime;
     data.symbolicSampleSize = cast(s32) Vst3.SymbolicSampleSizes.kSample32;
     data.numSamples = cast(s32) n;
-    data.numInputs = ifx inputs.count then cast(s32) 1 else 0;
+    data.numInputs = ifx s.sidechain_channels then cast(s32) 2 else ifx inputs.count then cast(s32) 1 else 0;
     data.numOutputs = ifx outputs.count then cast(s32) 1 else 0;
-    data.inputs = ifx inputs.count then *in_bus else null;
+    data.inputs = ifx data.numInputs then in_buses.data else null;
     data.outputs = ifx outputs.count then *out_bus else null;
     data.inputParameterChanges = cast(*Vst3.IParameterChanges) *changes;
     data.inputEvents = ifx s.event_inputs then cast(*Vst3.IEventList) *in_events else null;

@@ -21,7 +21,44 @@ editor_logical_size :: (class: *Plugin_Class) -> width: int, height: int {
     n := max(visible_params(class), 1);
     columns := min(n, MAX_COLUMNS);
     rows := (n + MAX_COLUMNS - 1) / MAX_COLUMNS;
-    return cast(int) (columns * CELL_W + 2 * PADDING), cast(int) (HEADER_H + rows * CELL_H + PADDING);
+    return cast(int) (columns * CELL_W + 2 * PADDING), cast(int) (HEADER_H + rows * CELL_H + PADDING + generic_group_height(class));
+}
+
+GROUP_H :: 20.0;    // a heading over each run of parameters with one group, when the rows are broken for it
+
+// Whether the generic editor is laid out by group: some parameter has one.
+has_groups :: (class: *Plugin_Class) -> bool {
+    for class.params if it.group return true;
+    return false;
+}
+
+// How much taller the generic editor is for its groups: a heading each, and their rows not sharing with the next's.
+generic_group_height :: (class: *Plugin_Class) -> float64 {
+    if !has_groups(class) return 0;
+    n := max(visible_params(class), 1);
+    plain_rows := (n + MAX_COLUMNS - 1) / MAX_COLUMNS;
+    rows, headings := generic_group_layout(class);
+    return (rows - plain_rows) * CELL_H + headings * GROUP_H;
+}
+
+// The rows and headings the generic editor has when it's laid out by group.
+generic_group_layout :: (class: *Plugin_Class) -> rows: int, headings: int {
+    rows, headings, in_row := 0;
+    group := "";
+    first := true;
+    for class.params {
+        if it.flags & .HIDDEN continue;
+        if first || it.group != group {
+            if in_row { rows += 1; in_row = 0; }
+            if it.group headings += 1;
+            group = it.group;
+            first = false;
+        }
+        in_row += 1;
+        if in_row == MAX_COLUMNS { rows += 1; in_row = 0; }
+    }
+    if in_row rows += 1;
+    return rows, headings;
 }
 
 // Draws the generic editor into `ui`'s canvas, handling this pass's input.
@@ -32,16 +69,32 @@ generic_editor :: (ui: *Ui, class: *Plugin_Class) {
     label(ui, PADDING, (HEADER_H - 8) / 2, class.info.name, ui.theme.text);
     vendor_w := label_width(ui, class.info.vendor);
     label(ui, w - PADDING - vendor_w, (HEADER_H - 8) / 2, class.info.vendor, ui.theme.dim_text);
+    grouped := has_groups(class);
     i := 0;
+    top := HEADER_H + 8;
+    group := "";
+    first := true;
     for p, index: class.params {
         if p.flags & .HIDDEN continue;
+        if grouped && (first || p.group != group) {
+            // A new group starts a row of its own, under its heading.
+            if i % MAX_COLUMNS != 0 top += CELL_H;
+            i = 0;
+            if p.group {
+                label(ui, PADDING, top + 2, p.group, ui.theme.accent);
+                top += GROUP_H;
+            }
+            group = p.group;
+            first = false;
+        }
         col := i % MAX_COLUMNS;
         row := i / MAX_COLUMNS;
         x := PADDING + col * CELL_W;
-        y := HEADER_H + 8 + row * CELL_H;
+        y := top + row * CELL_H;
         if p.kind == .BOOL toggle(ui, index, x + (CELL_W - TOGGLE_W) / 2, y + 16);
         else knob(ui, index, x + (CELL_W - KNOB_SIZE) / 2, y);
         i += 1;
+        if grouped && i == MAX_COLUMNS { top += CELL_H; i = 0; }
     }
 }
 
@@ -54,6 +107,7 @@ Editor :: struct {
     scale: float64 = 1;
     scale_source: Scale_Source;     // who said the scale: see scale.jai
     resized: (data: *void);         // optional: the system's scale changed the size; ask the host (ui.host.data)
+    rendered: (data: *void);        // optional: called after each pass, on the main thread (ui.host.data)
     width: int;             // logical
     height: int;
     shown: [] float64;      // the values last drawn, to tell when the audio thread or host changed one
@@ -109,7 +163,8 @@ render :: (e: *Editor, event: *Ui_Event = null) {
     else generic_editor(*e.ui, e.class);
     end_pass(*e.ui);
     for * e.shown it.* = e.ui.host.value(e.ui.host.data, it_index);
-    e.dirty = false;
+    e.dirty = e.ui.redraw_again;
+    if e.rendered e.rendered(e.ui.host.data);
 }
 
 // Whether a value changed since the last pass, from automation or the host, so the editor should redraw.

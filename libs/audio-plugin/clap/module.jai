@@ -108,6 +108,7 @@ Clap_Plugin :: struct {
     host_params: *C.clap_host_params;
     instance: *Plugin_Instance;
     processing: bool;
+    restart_requested: bool;    // asked the host to restart, for a new latency
     gui: Clap_Gui;
 }
 
@@ -169,6 +170,7 @@ plugin_activate :: (plugin: *C.clap_plugin, sample_rate: float64, min_frames: u3
     p := from(plugin);
     if sample_rate <= 0 || max_frames == 0 return false;
     with_main_context(#code { activate(p.instance, sample_rate, max_frames); });
+    p.restart_requested = false;
     return true;
 }
 
@@ -225,8 +227,10 @@ plugin_process :: (plugin: *C.clap_plugin, process: *C.clap_process) -> C.clap_p
     with_audio_context(instance, #code {
         inputs: [MAX_CHANNELS] *float;
         outputs: [MAX_CHANNELS] *float;
+        sidechain: [MAX_CHANNELS] *float;
         input_count := port_channels(process.audio_inputs, process.audio_inputs_count, *inputs);
         output_count := port_channels(process.audio_outputs, process.audio_outputs_count, *outputs);
+        sidechain_count := port_channels(process.audio_inputs, process.audio_inputs_count, *sidechain, 1);
         for 0..cast(int) process.audio_outputs_count - 1 process.audio_outputs[it].constant_mask = 0;
 
         send_gui_edits(p, process.out_events);   // the editor's, first: they're at time 0
@@ -234,11 +238,22 @@ plugin_process :: (plugin: *C.clap_plugin, process: *C.clap_process) -> C.clap_p
         output.data = process.out_events;
         if process.out_events output.push = push_event;
 
-        runner := begin_block(instance, process.frames_count, array_view(inputs, 0, input_count), array_view(outputs, 0, output_count), *output, process.steady_time);
+        runner := begin_block(instance, process.frames_count, array_view(inputs, 0, input_count), array_view(outputs, 0, output_count), *output, process.steady_time, array_view(sidechain, 0, sidechain_count), transport_from_clap(process.transport));
         if process.in_events {
             count := cast(int) process.in_events.size(process.in_events);
             for 0..count - 1 {
                 header := process.in_events.get(process.in_events, cast(u32) it);
+                if header && header.space_id == C.CLAP_CORE_EVENT_SPACE_ID && header.type == xx C.CLAP_EVENT.TRANSPORT {
+                    // A change within the block: from here on, measured from its own sample.
+                    advance(*runner, header.time);
+                    runner.transport = transport_from_clap(cast(*C.clap_event_transport) header);
+                    done := cast(float64) runner.done;
+                    if runner.transport.playing {
+                        runner.transport.beats -= done * runner.transport.tempo / (60 * runner.block.sample_rate);
+                        runner.transport.seconds -= done / runner.block.sample_rate;
+                    }
+                    continue;
+                }
                 event, ok := from_clap(header);
                 if !ok continue;
                 advance(*runner, header.time);
@@ -247,15 +262,49 @@ plugin_process :: (plugin: *C.clap_plugin, process: *C.clap_process) -> C.clap_p
         }
         finish_block(*runner);
     });
+    // CLAP's latency may change only while activating, so a new one asks for a restart. Callable from any thread.
+    if !p.restart_requested && latency_changed(instance) {
+        p.restart_requested = true;
+        p.host.request_restart(p.host);
+    }
     return xx C.CLAP_PROCESS.CONTINUE;
 }
 
-// The pointers to the first port's channels, as many as there are and fit.
-port_channels :: (buffers: *C.clap_audio_buffer, count: u32, out: *[MAX_CHANNELS] *float) -> int {
-    if !buffers || count == 0 || !buffers[0].data32 return 0;
-    n := min(cast(int) buffers[0].channel_count, MAX_CHANNELS);
-    for 0..n - 1 out.*[it] = buffers[0].data32[it];
+// The pointers to the channels of port `port`, as many as there are and fit.
+port_channels :: (buffers: *C.clap_audio_buffer, count: u32, out: *[MAX_CHANNELS] *float, port := 0) -> int {
+    if !buffers || count <= cast(u32) port || !buffers[port].data32 return 0;
+    n := min(cast(int) buffers[port].channel_count, MAX_CHANNELS);
+    for 0..n - 1 out.*[it] = buffers[port].data32[it];
     return n;
+}
+
+// CLAP's transport as the core's: `known` false for none. Fixed-point times are 1 << 31 to the beat and the second.
+transport_from_clap :: (t: *C.clap_event_transport) -> Transport {
+    result: Transport;
+    if !t return result;
+    has :: (flags: u32, flag: C.clap_transport_flags) -> bool #no_context { return (flags & cast(u32) flag) != 0; }
+    beats :: (fixed: C.clap_beattime) -> float64 #no_context { return cast(float64) fixed / cast(float64) C.CLAP_BEATTIME_FACTOR; }
+    result.known = true;
+    result.playing = has(t.flags, .CLAP_TRANSPORT_IS_PLAYING);
+    result.recording = has(t.flags, .CLAP_TRANSPORT_IS_RECORDING);
+    result.looping = has(t.flags, .CLAP_TRANSPORT_IS_LOOP_ACTIVE);
+    result.has_tempo = has(t.flags, .CLAP_TRANSPORT_HAS_TEMPO);
+    result.has_beats = has(t.flags, .CLAP_TRANSPORT_HAS_BEATS_TIMELINE);
+    result.has_seconds = has(t.flags, .CLAP_TRANSPORT_HAS_SECONDS_TIMELINE);
+    result.has_time_signature = has(t.flags, .CLAP_TRANSPORT_HAS_TIME_SIGNATURE);
+    if result.has_tempo result.tempo = t.tempo;
+    if result.has_beats {
+        result.beats = beats(t.song_pos_beats);
+        result.bar_start = beats(t.bar_start);
+        result.loop_start = beats(t.loop_start_beats);
+        result.loop_end = beats(t.loop_end_beats);
+    }
+    if result.has_seconds result.seconds = cast(float64) t.song_pos_seconds / cast(float64) C.CLAP_SECTIME_FACTOR;
+    if result.has_time_signature {
+        result.numerator = t.tsig_num;
+        result.denominator = t.tsig_denom;
+    }
+    return result;
 }
 
 // A CLAP event as a core event. False for events the core doesn't take: other event spaces, unknown parameters,
@@ -346,11 +395,25 @@ tail_extension := C.clap_plugin_tail.{
 audio_ports_extension := C.clap_plugin_audio_ports.{
     count = (plugin: *C.clap_plugin, is_input: bool) -> u32 #c_call {
         channels := ifx is_input then class.info.audio_inputs else class.info.audio_outputs;
-        return ifx channels > 0 then 1 else 0;
+        n: u32 = ifx channels > 0 then cast(u32) 1 else 0;
+        if is_input && class.info.sidechain_inputs > 0 n += 1;
+        return n;
     },
     get = (plugin: *C.clap_plugin, index: u32, is_input: bool, info: *C.clap_audio_port_info) -> bool #c_call {
         channels := ifx is_input then class.info.audio_inputs else class.info.audio_outputs;
-        if index != 0 || channels <= 0 || !info return false;
+        if !info return false;
+        if index == 1 && is_input && class.info.sidechain_inputs > 0 {
+            // The sidechain: not main, so a host leaves it unconnected until a user routes something to it.
+            info.* = .{};
+            info.id = 1;
+            clap_write_string(info.name, "Sidechain");
+            info.channel_count = cast(u32) class.info.sidechain_inputs;
+            if class.info.sidechain_inputs == 1 info.port_type = C.CLAP_PORT_MONO.data;
+            else if class.info.sidechain_inputs == 2 info.port_type = C.CLAP_PORT_STEREO.data;
+            info.in_place_pair = C.CLAP_INVALID_ID;
+            return true;
+        }
+        if index != 0 || channels <= 0 return false;
         info.* = .{};
         info.id = 0;
         clap_write_string(info.name, ifx is_input then "Input" else "Output");
@@ -392,7 +455,10 @@ params_extension := C.clap_plugin_params.{
     get_value = (plugin: *C.clap_plugin, id: C.clap_id, out: *float64) -> bool #c_call {
         index := find_param(class.params, id);
         if index < 0 || !out return false;
-        out.* = param_value(from(plugin).instance, index);
+        // CLAP hosts learn of a value through events, and don't poll: a `readonly` one stays at its default here, so a
+        // meter's movement doesn't look like a change nobody asked for, which clap-validator's param-set tests fail.
+        // The editor and the other formats see what the plugin wrote.
+        out.* = ifx class.params[index].flags & .READ_ONLY then class.params[index].default_value else param_value(from(plugin).instance, index);
         return true;
     },
     value_to_text = params_value_to_text,
@@ -415,6 +481,7 @@ params_get_info :: (plugin: *C.clap_plugin, index: u32, info: *C.clap_param_info
     info.flags = flags;
     info.cookie = null;
     clap_write_string(info.name, param.name);
+    clap_write_string(info.module, param.group);
     info.min_value = param.min;
     info.max_value = param.max;
     info.default_value = param.default_value;

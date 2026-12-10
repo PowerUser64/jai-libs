@@ -10,13 +10,20 @@
 //                        linear (the default), log (min must be above 0), exp, or skew with centre=
 //     centre=1000        the value at half travel, for a skew curve (also center=; implies scale=skew)
 //     id=7               a fixed id, kept in saved states and host automation (default: a hash of the field's name)
+//     group=Filter       the section it's shown in: CLAP's module path and the generic editor's headings (an underscore is a space)
 //     hidden             not shown to users
-//     readonly           shown but not set by the host: a meter
+//     readonly           shown but not set by the host: a meter, which `process` writes. The editor, VST3's and LV2's
+//                        hosts see what it wrote; it isn't automatable, and loading a state doesn't set it
 //     bypass             the plugin's bypass switch (a bool)
 //     no_automation      the host may not automate it
 //
 // A field's default value is its initializer. Floats (float32 or float64) are continuous; integers, bools and enums
 // are stepped, and an enum's values are shown by name.
+//
+// A field that's a struct with @Param fields of its own, or a fixed array of one, takes `@Param_Group`, or
+// `@Param_Group(name=Band)`, so each element is a group of parameters: an 8-band equalizer is `bands: [8] Band;
+// @Param_Group(name=Band)`. In an array, the parameter `gain` of `bands[2]` has the group "Band 3", the name
+// "Band 3 Gain", and the field name "bands_2_gain", which is what its id hashes and what `knob` takes.
 
 // What a parameter's field holds.
 Param_Kind :: enum u8 {
@@ -54,6 +61,7 @@ Param_Info :: struct {
     enum_names: [] string;  // for ENUM, in order of value from `min`
     scale: Param_Scale;     // how a host's or knob's 0 to 1 maps onto min to max; see [param_from_normalized]
     centre: float64;        // for SKEW: the value at half travel, strictly between min and max
+    group: string;          // the section it's shown in, or empty
 }
 
 // How normalized 0 to 1 (VST3's values, host automation lanes, generic editors, the GUI's knobs and
@@ -71,19 +79,87 @@ Param_Scale :: enum u8 {
 collect_params :: ($T: Type) -> [] Param_Info {
     result: [..] Param_Info;
     defaults: T;
-    info := type_info(T);
+    collect_from(*result, type_info(T), cast(*u8) *defaults, 0, "", "");
+    return result;
+}
+
+// Adds the parameters of the struct `info` at `base` in the defaults to `result`: its @Param fields, and those of any
+// @Param_Group ones. `prefix` goes before a field's name, and `group`, if not empty, is what they're shown under.
+collect_from :: (result: *[..] Param_Info, info: *Type_Info_Struct, defaults: *u8, base: s64, prefix: string, group: string) {
     for member: info.members {
         if member.flags & .CONSTANT continue;
-        note := "";
-        for member.notes if it == "Param" || begins_with(it, "Param(") note = it;
-        if !note continue;
-        param := parse_param(member, note, (cast(*u8) *defaults) + member.offset_in_bytes);
-        for result {
+        note, group_note := "", "";
+        for member.notes {
+            if it == "Param" || begins_with(it, "Param(") note = it;
+            if it == "Param_Group" || begins_with(it, "Param_Group(") group_note = it;
+        }
+        at := base + member.offset_in_bytes;
+        if group_note {
+            collect_group(result, member, group_note, defaults, at, prefix, group);
+            continue;
+        }
+        if !note {
+            // Notes inside a struct field that isn't marked would be left out without a word.
+            assert(!holds_params(member.type), "audio-plugin: field % has @Param fields inside it, which aren't parameters without a note on it; write @Param_Group or @Param_Group(name=Something)", member.name);
+            continue;
+        }
+        param := parse_param(member, note, defaults + at);
+        param.offset = at;
+        if prefix {
+            default_id := fnv1a(member.name);
+            param.field = tprint("%_%", prefix, member.name);
+            if param.id == default_id param.id = fnv1a(param.field);
+            if group param.name = tprint("% %", group, param.name);
+        }
+        if !param.group param.group = group;
+        for result.* {
             assert(it.id != param.id, "audio-plugin: parameters % and % have the same id %; give one an id= in its @Param note", it.field, param.field, param.id);
         }
-        array_add(*result, param);
+        array_add(result, param);
     }
-    return result;
+}
+
+// A @Param_Group field: one struct, or a fixed array of them.
+collect_group :: (result: *[..] Param_Info, member: Type_Info_Struct_Member, note: string, defaults: *u8, at: s64, prefix: string, group: string) {
+    name := title_case(member.name);
+    if note.count > "Param_Group".count {
+        assert(begins_with(note, "Param_Group(") && ends_with(note, ")"), "audio-plugin: % has a malformed note @%; write @Param_Group(name=Band) with no spaces", member.name, note);
+        body := slice(note, 12, note.count - 13);
+        assert(begins_with(body, "name="), "audio-plugin: % has @%; the only item @Param_Group takes is name=", member.name, note);
+        name = replace(slice(body, 5, body.count - 5), "_", " ");
+    }
+    full :: (group: string, name: string) -> string { return ifx group then tprint("% %", group, name) else name; }
+    here := ifx prefix then tprint("%_%", prefix, member.name) else member.name;
+    t := member.type;
+    if t.type == .STRUCT {
+        collect_from(result, cast(*Type_Info_Struct) t, defaults, at, here, full(group, name));
+        return;
+    }
+    if t.type == .ARRAY {
+        a := cast(*Type_Info_Array) t;
+        assert(a.array_type == .FIXED && a.element_type.type == .STRUCT, "audio-plugin: % has @Param_Group, which needs a struct or a fixed array of structs", member.name);
+        for 0..a.array_count - 1 {
+            collect_from(result, cast(*Type_Info_Struct) a.element_type, defaults, at + it * a.element_type.runtime_size, tprint("%_%", here, it), full(group, tprint("% %", name, it + 1)));
+        }
+        return;
+    }
+    assert(false, "audio-plugin: % has @Param_Group, which needs a struct or a fixed array of structs, and it's a %", member.name, t.type);
+}
+
+
+// Whether a value of this type has a @Param or @Param_Group inside it, through structs and fixed arrays.
+holds_params :: (t: *Type_Info) -> bool {
+    if t.type == .ARRAY {
+        a := cast(*Type_Info_Array) t;
+        return a.array_type == .FIXED && holds_params(a.element_type);
+    }
+    if t.type != .STRUCT return false;
+    for member: (cast(*Type_Info_Struct) t).members {
+        if member.flags & .CONSTANT continue;
+        for member.notes if it == "Param" || begins_with(it, "Param(") || it == "Param_Group" || begins_with(it, "Param_Group(") return true;
+        if holds_params(member.type) return true;
+    }
+    return false;
 }
 
 // Reads parameter `param` of the struct at `user`, as CLAP's double.
@@ -134,6 +210,12 @@ param_to_text :: (param: Param_Info, value: float64) -> string {
         // Negative zero would print as "-0.00", which reads back as a different value's text.
         if v == 0 v = 0;
         number = tprint("%", formatFloat(v, trailing_width = param.digits, zero_removal = .NO));
+        // Nor a small negative value that rounds to zero: "-0.00" reads back as a different value's text.
+        if number[0] == #char "-" {
+            nonzero := false;
+            for 1..number.count - 1 if number[it] != #char "0" && number[it] != #char "." nonzero = true;
+            if !nonzero number = slice(number, 1, number.count - 1);
+        }
     }
     if param.unit return tprint("% %", number, param.unit);
     return number;
@@ -187,6 +269,7 @@ join_runtime_params :: (fixed: [] Param_Info, extra: [] Param_Info, struct_size:
         p := it;
         if p.kind == .INT || p.kind == .BOOL || p.kind == .ENUM p.flags |= .STEPPED;
         if p.kind == .ENUM p.flags |= .ENUM;
+        if p.flags & .READ_ONLY p.flags &= ~.AUTOMATABLE;
         if p.kind == .FLOAT32 p.size = 4;
         if p.kind == .FLOAT64 p.size = 8;
         if p.kind == .BOOL p.size = 1;
@@ -334,7 +417,7 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
             param.enum_names = names;
             has_min, has_max = true;
         case;
-            assert(false, "audio-plugin: % is a %, which can't be a parameter; use a float, an integer, a bool or an enum", member.name, t.type);
+            assert(false, "audio-plugin: % is a %, which can't be a parameter; use a float, an integer, a bool or an enum, or @Param_Group for a struct or an array of them", member.name, t.type);
     }
 
     if note.count > "Param".count {
@@ -348,6 +431,7 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
             if key == {
                 case "name";  param.name = replace(value, "_", " ");
                 case "unit";  param.unit = replace(value, "_", " ");
+                case "group"; param.group = replace(value, "_", " ");
                 case "min";   param.min = number(member.name, key, value); has_min = true;
                 case "max";   param.max = number(member.name, key, value); has_max = true;
                 case "digits"; param.digits = cast(s32) number(member.name, key, value);
@@ -367,10 +451,11 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
                     has_scale = true;
                 case "centre"; #through;
                 case "center"; param.centre = number(member.name, key, value); has_centre = true;
-                case; assert(false, "audio-plugin: % has an unknown @Param item \"%\"; known are name, min, max, unit, digits, id, scale, centre, hidden, readonly, bypass and no_automation", member.name, item);
+                case; assert(false, "audio-plugin: % has an unknown @Param item \"%\"; known are name, min, max, unit, digits, id, group, scale, centre, hidden, readonly, bypass and no_automation", member.name, item);
             }
         }
     }
+    if param.flags & .READ_ONLY param.flags &= ~.AUTOMATABLE;   // the plugin writes it: there's nothing for a host to automate, and CLAP hosts and clap-validator refuse both flags
     if param.kind == .INT assert(has_min && has_max, "audio-plugin: integer parameter % needs min= and max= in its @Param note", member.name);
     if param.flags & .BYPASS assert(param.kind == .BOOL, "audio-plugin: % is marked bypass, so it must be a bool", member.name);
     assert(param.min < param.max, "audio-plugin: % has min % and max %; min must be smaller", member.name, param.min, param.max);

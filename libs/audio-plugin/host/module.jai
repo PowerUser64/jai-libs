@@ -15,6 +15,7 @@
 // under the same one. Errors are temporary text, empty on success.
 
 #import "Basic";
+#import "Math";
 #import "String";
 #import "File";
 #import "File_Utilities";
@@ -60,6 +61,21 @@ Host_Param :: struct {
     unit: string;        // an Audio Unit's custom unit name
 }
 
+// Where the timeline is, for [set_transport], in both hosts' terms: quarter notes and seconds from the song's start.
+Host_Transport :: struct {
+    playing: bool;
+    recording: bool;
+    looping: bool;
+    tempo: float64;
+    beats: float64;
+    seconds: float64;
+    bar_start: float64;
+    loop_start: float64;
+    loop_end: float64;
+    numerator: s32;
+    denominator: s32;
+}
+
 // A plugin instance, active and processing. Release it with [close]. Its fields are on the heap, since the plugin
 // keeps a pointer to the host struct inside, so a copy of this is the same instance.
 Clap_Instance :: struct {
@@ -81,6 +97,9 @@ Clap_Instance_State :: struct {
     steady_time: s64;
     active: bool;
     processing: bool;
+    restart_requests: int;              // how often the plugin called host.request_restart
+    transport: C.clap_event_transport;  // given to each process call, from [set_transport]
+    has_transport: bool;
 
     queued: [..] Queued_Event;      // for the next process call, in time order
     received: [..] Received_Event;  // what the plugin sent in the last process call
@@ -195,7 +214,7 @@ create_plugin :: (library: *Clap_Library, id: string, sample_rate: float64 = 480
         url = "".data,
         version = "1.0".data,
         get_extension = host_get_extension,
-        request_restart = (h: *C.clap_host) #c_call {},
+        request_restart = (h: *C.clap_host) #c_call { (cast(*Clap_Instance_State) h.host_data).restart_requests += 1; },
         request_process = (h: *C.clap_host) #c_call {},
         request_callback = (h: *C.clap_host) #c_call {},
     };
@@ -317,7 +336,7 @@ send_midi :: (instance: Clap_Instance, bytes: [3] u8, time := 0) {
 // Runs one process call over `frames` samples, with the queued events, then clears the queue. `inputs` and `outputs`
 // hold one slice per channel, at least `frames` long; give the same slices for both to process in place. What the
 // plugin sends back is in `instance.received` until the next call. False if the plugin reported an error.
-process :: (instance: Clap_Instance, inputs: [] [] float, outputs: [] [] float, frames := -1) -> ok: bool {
+process :: (instance: Clap_Instance, inputs: [] [] float, outputs: [] [] float, frames := -1, sidechain: [] [] float = .[]) -> ok: bool {
     n := frames;
     if n < 0 n = ifx outputs.count then outputs[0].count else ifx inputs.count then inputs[0].count else 0;
     assert(n <= instance.max_frames, "host.process: % frames, but the plugin was activated for at most %", n, instance.max_frames);
@@ -325,7 +344,11 @@ process :: (instance: Clap_Instance, inputs: [] [] float, outputs: [] [] float, 
     out_pointers := NewArray(outputs.count, *float,, temp);
     for inputs in_pointers[it_index] = it.data;
     for outputs out_pointers[it_index] = it.data;
-    in_buffer := C.clap_audio_buffer.{data32 = in_pointers.data, channel_count = cast(u32) inputs.count};
+    side_pointers := NewArray(sidechain.count, *float,, temp);
+    for sidechain side_pointers[it_index] = it.data;
+    in_buffers: [2] C.clap_audio_buffer;
+    in_buffers[0] = .{data32 = in_pointers.data, channel_count = cast(u32) inputs.count};
+    in_buffers[1] = .{data32 = side_pointers.data, channel_count = cast(u32) sidechain.count};
     out_buffer := C.clap_audio_buffer.{data32 = out_pointers.data, channel_count = cast(u32) outputs.count};
 
     in_events := C.clap_input_events.{
@@ -350,8 +373,9 @@ process :: (instance: Clap_Instance, inputs: [] [] float, outputs: [] [] float, 
     p: C.clap_process;
     p.steady_time = instance.steady_time;
     p.frames_count = cast(u32) n;
-    p.audio_inputs = ifx inputs.count then *in_buffer else null;
-    p.audio_inputs_count = ifx inputs.count then 1 else 0;
+    p.audio_inputs = ifx inputs.count then in_buffers.data else null;
+    p.audio_inputs_count = ifx sidechain.count then 2 else ifx inputs.count then 1 else 0;
+    if state.has_transport p.transport = *state.transport;
     p.audio_outputs = ifx outputs.count then *out_buffer else null;
     p.audio_outputs_count = ifx outputs.count then 1 else 0;
     p.in_events = *in_events;
@@ -360,6 +384,37 @@ process :: (instance: Clap_Instance, inputs: [] [] float, outputs: [] [] float, 
     state.queued.count = 0;
     state.steady_time += n;
     return status != xx C.CLAP_PROCESS.ERROR;
+}
+
+// Does what a host does when asked to restart: stops, deactivates, activates and starts again.
+restart :: (instance: Clap_Instance) {
+    p := instance.plugin;
+    p.stop_processing(p);
+    p.deactivate(p);
+    p.activate(p, instance.sample_rate, 1, cast(u32) instance.max_frames);
+    p.start_processing(p);
+}
+
+// Gives the next process calls this transport, in CLAP's fixed-point times, with every part marked as known.
+set_transport :: (instance: Clap_Instance, t: Host_Transport) {
+    s := instance.state;
+    s.has_transport = true;
+    fixed :: (x: float64) -> s64 { return cast(s64) floor(x * C.CLAP_BEATTIME_FACTOR + 0.5); }
+    c: C.clap_event_transport;
+    flags := cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_TEMPO | cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_BEATS_TIMELINE | cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_SECONDS_TIMELINE | cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
+    if t.playing flags |= cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_IS_PLAYING;
+    if t.recording flags |= cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_IS_RECORDING;
+    if t.looping flags |= cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_IS_LOOP_ACTIVE;
+    c.flags = flags;
+    c.tempo = t.tempo;
+    c.song_pos_beats = fixed(t.beats);
+    c.song_pos_seconds = fixed(t.seconds);
+    c.bar_start = fixed(t.bar_start);
+    c.loop_start_beats = fixed(t.loop_start);
+    c.loop_end_beats = fixed(t.loop_end);
+    c.tsig_num = cast(u16) t.numerator;
+    c.tsig_denom = cast(u16) t.denominator;
+    s.transport = c;
 }
 
 // The latency the plugin reports through CLAP's latency extension, in samples. False if it has no such extension.
