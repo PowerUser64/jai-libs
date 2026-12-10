@@ -237,7 +237,8 @@ build_from_source :: (b: Binding, lib_folder: string) -> bool {
     }
     // Renamed first, in one step, so that if this is killed while deleting, the next `libs` knows the build had finished.
     done := after_build(lib_folder);
-    if !file_move(kept, done) || !delete_directory_tree(done) return fail_build(b, tprint("it built, but couldn't remove what was there before, in % or %. Delete that before the next `libs`", from_anywhere(kept), from_anywhere(done)));
+    if !file_move(kept, done) return fail_build(b, tprint("it built, but couldn't remove %. Delete that before the next `libs`", from_anywhere(kept)));
+    if !delete_directory_tree(done) return fail_build(b, tprint("it built, but couldn't remove %. Delete that before the next `libs`", from_anywhere(done)));
     if file_exists(tprint("%/tools/make_shared.jai", b.folder)) print("% has no shared build now, so `#run` can't call it. tools/make_shared.jai makes one\n", b.name);
     return true;
 }
@@ -358,8 +359,14 @@ this_machine :: () -> string {
             link: [256] u8;
             length := Posix.readlink("/proc/self/ns/pid", link.data, link.count);
             if length > 0 add(*parts, to_string(link.data, length));
-            boot, ok := read_entire_file("/proc/sys/kernel/random/boot_id", log_errors = false);
-            if ok && trim(boot) add(*parts, tprint("boot %", trim(boot)));
+            // A file in /proc says its size is 0, so it's read up to what read() gives.
+            boot: [64] u8;
+            file := Posix.open("/proc/sys/kernel/random/boot_id", Posix.O_RDONLY);
+            if file >= 0 {
+                count := Posix.read(file, boot.data, boot.count);
+                Posix.close(file);
+                if count > 0 add(*parts, tprint("boot %", to_string(boot.data, count)));
+            }
         }
         #if OS == .MACOS {
             uuid: [64] u8;
