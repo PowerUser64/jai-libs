@@ -323,9 +323,10 @@ matches_what_the_reference_tools_give_for_the_same_audio :: (t: *Test) {
     defer free_fingerprint(*fp);
     expect_equal(error, "");
 
-    // The bit error rate is printed on every platform, so CI logs show how close each one is. Exact where it has been
-    // run. A different libm could round a table entry differently, so that a rare bit flips, which changes nothing for
-    // matching, so elsewhere it only needs to stay very close until CI has confirmed it.
+    // The bit error rate is printed on every platform, so CI logs show how close each one is (chromaprint.yml's
+    // reference job). Exact where CI has confirmed it: Linux x64 and arm64, and Windows x64 (run 48512450323, rate 0).
+    // A different libm could round a table entry differently, so that a rare bit flips, which changes nothing for
+    // matching, so macOS only needs to stay very close until a run there confirms it.
     golden, _, decode_error := decode_fingerprint(GOLDEN_ENCODED);
     defer array_free(golden);
     expect_equal(decode_error, "");
@@ -333,7 +334,7 @@ matches_what_the_reference_tools_give_for_the_same_audio :: (t: *Test) {
     rate := bit_error_rate(fp.raw, golden);
     print("    against the reference: bit error rate %, encoded %, hash % (reference %)\n", rate,
           ifx fp.encoded == GOLDEN_ENCODED then "identical" else "different", fp.hash, GOLDEN_HASH);
-    #if OS == .LINUX {
+    #if OS == .LINUX || OS == .WINDOWS {
         expect_equal(fp.encoded, GOLDEN_ENCODED);
         expect_equal(fp.hash, GOLDEN_HASH);
         expect_equal(rate, 0.0);
