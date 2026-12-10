@@ -422,10 +422,6 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
             for s.processes if it.stage == stage && reader_left[stage + 1] && stages[stage].status == .EXITED reader_left[stage] = true;
         }
     }
-    // That's why the job ended, so it's what's reported. The system stops the whole group, so which of those stages did it
-    // can't be told, and they're all named.
-    needed_terminal := false;
-    for s.processes if it.needed_terminal needed_terminal = true;
     failures: [..] string;
     failures.allocator = temp;
     for r, i: stages {
@@ -438,7 +434,6 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
         if r.status == .SIGNALED && r.signal == SIGPIPE_NUMBER && i < stages.count - 1 ok = true;
         #if OS == .WINDOWS { if r.status == .EXITED && reader_left[i + 1] ok = true; }
         if r.error && r.status != .NOT_STARTED ok = false;
-        if needed_terminal && r.status != .NEEDS_TERMINAL ok = true;
         if ok continue;
         result.status = r.status;
         result.exit_code = r.exit_code;
