@@ -20,7 +20,7 @@
     else #if OS == .WINDOWS && CPU == .X64 path := "lib/windows-x64/ggml.lib";
     else return;
     if file_exists(tprint("%../%", #filepath, path)) return;
-    compiler_report(tprint("ggml: the archive % isn't here. Get it with:\n    cd %.. && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", path, #filepath));
+    compiler_report(tprint("ggml: the archive % isn't here. In a clone or submodule of jai-libs, get it with:\n    jaic \"%../../../build.jai\" -interp -- libs ggml", path, #filepath));
 }
 #scope_export
 

@@ -4,7 +4,7 @@ Bindings for [libsodium](https://github.com/jedisct1/libsodium) 1.0.22, the mode
 
 ## Quick start
 
-No build step. The archive for your platform is already in `lib/`.
+The archive isn't in git. From the root of this repository, `jaic build.jai -interp -- libs sodium` downloads and checks it, into `lib/`. A [package](../../README.md#packages) already has it.
 
 ```jai
 #import "Basic";

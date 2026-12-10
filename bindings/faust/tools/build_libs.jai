@@ -155,7 +155,7 @@ verify_sha256 :: (path: string, want: string) {
     defer free(bytes);
     have := sha256_hex(cast([] u8) bytes);
     if have != want {
-        file_delete(path);
+        if !is_offline() file_delete(path);
         die("sha256 mismatch for %: expected %, got %", path, want, have);
     }
 }

@@ -16,12 +16,14 @@ main :: () {
 
     source := ".build/vst3sdk";
     if !file_exists(tprint("%/CMakeLists.txt", source)) {
+        die_if_offline("cloning the VST3 SDK", "With a network, run this again without it.");
         run("git", "clone", "--quiet", "--depth", "1", "--branch", TAG, "https://github.com/steinbergmedia/vst3sdk.git", source);
     }
     // The tag must still be the commit it was: a moved tag fails here rather than building something else.
     head := trim(run_output("git", "-C", source, "rev-parse", "HEAD"));
     if head != COMMIT die("build_vst3_validator: % is at %, not %", TAG, head, COMMIT);
     // Only what the validator needs; the superproject's commit pins each submodule's.
+    die_if_offline("getting the VST3 SDK's submodules", "With a network, run this again without it.");
     run("git", "-C", source, "submodule", "--quiet", "update", "--init", "--depth", "1", "base", "cmake", "pluginterfaces", "public.sdk");
 
     build := tprint("%/build", source);

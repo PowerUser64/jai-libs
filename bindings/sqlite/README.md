@@ -6,7 +6,7 @@ Bindings for [SQLite](https://sqlite.org) 3.54.1, in two layers. The **ORM** mak
 
 ## Quick start
 
-No build step. The archive for your platform is already in `lib/`.
+The archive isn't in git. From the root of this repository, `jaic build.jai -interp -- libs sqlite` downloads and checks it, into `lib/`. A [package](../../README.md#packages) already has it.
 
 ```jai
 #import "Basic";

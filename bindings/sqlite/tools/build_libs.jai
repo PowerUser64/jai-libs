@@ -134,7 +134,7 @@ fetch_file :: (url: string, sha256: string, dest: string) {
     if !ok die("cannot read %", dest);
     actual := sha256_hex(cast([] u8) bytes);
     if actual != sha256 {
-        file_delete(dest);
+        if !is_offline() file_delete(dest);
         die("sha256 mismatch for %: expected %, got %", url, sha256, actual);
     }
 }

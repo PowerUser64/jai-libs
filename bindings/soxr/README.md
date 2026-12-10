@@ -4,7 +4,7 @@ Bindings for [libsoxr](https://sourceforge.net/projects/soxr/) 0.1.3, the SoX Re
 
 ## Quick start
 
-No build step. The archive for your platform is in `lib/`.
+The archive isn't in git. From the root of this repository, `jaic build.jai -interp -- libs soxr` downloads and checks it, into `lib/`. A [package](../../README.md#packages) already has it.
 
 ```jai
 #import "Basic";
