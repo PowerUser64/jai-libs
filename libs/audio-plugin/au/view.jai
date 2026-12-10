@@ -173,6 +173,7 @@ factory_view :: (self: *void, _cmd: *void, unit: C.AudioUnit, size: NS_Size) -> 
     view: *void;
     with_main_context(#code {
         e := create_editor(plugin.instance, .{plugin, editor_begin, editor_perform, editor_end, editor_value});
+        e.ui.preset_chosen = editor_preset_chosen;
         view = make_detached_view(e);
         if !view destroy_editor(e);
         else send(view, "autorelease");
@@ -227,4 +228,19 @@ editor_perform :: (data: *void, index: int, value: float64) {
 
 editor_end :: (data: *void, index: int) {
     notify(cast(*Au_Plugin) data, index, C.kAudioUnitEvent_EndParameterChangeGesture);
+}
+
+// The editor applied a factory preset: the host's PresentPreset follows, as its listeners hear.
+editor_preset_chosen :: (data: *void, index: int) {
+    p := cast(*Au_Plugin) data;
+    make_factory_presets();
+    remember_preset(p, cast(s32) index, factory_presets[index].presetName);
+    property_changed(p, C.kAudioUnitProperty_PresentPreset, C.kAudioUnitScope_Global, 0);
+}
+
+#scope_module
+
+// Tells the host's parameter listeners that this parameter has a new value it didn't set.
+notify_value_changed :: (p: *Au_Plugin, index: int) {
+    notify(p, index, C.kAudioUnitEvent_ParameterValueChange);
 }

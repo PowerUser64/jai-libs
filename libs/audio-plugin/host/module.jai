@@ -116,6 +116,13 @@ Clap_Instance_State :: struct {
     resize_width: u32;              // the last size the editor asked for
     resize_height: u32;
     editor: Host_Editor_Window;     // the window the host gives the plugin's editor
+    out_event_limit: int;           // if above 0, the host takes no more than this many events in one call, as a real one may refuse
+    out_events_taken: int;
+    presets_loaded: int;            // how often the plugin called host_preset_load.loaded
+    preset_errors: int;             // and on_error
+    last_preset_kind: u32;
+    last_preset_had_location: bool;
+    last_preset_key: [64] u8;       // the load key it gave, up to its first 63 bytes, null-terminated
     allocator: Allocator;
 }
 
@@ -375,6 +382,7 @@ process :: (instance: Clap_Instance, inputs: [] [] float, outputs: [] [] float, 
     state := instance.state;
     sort_events(state.queued);
     state.received.count = 0;
+    state.out_events_taken = 0;
 
     p: C.clap_process;
     p.steady_time = instance.steady_time;
@@ -459,6 +467,130 @@ text_to_value :: (instance: Clap_Instance, id: u32, text: string) -> float64, ok
     value: float64;
     ok := instance.params_extension.text_to_value(instance.plugin, id, temp_c_string(text), *value);
     return value, ok;
+}
+
+// What a library's preset-discovery factory lists, as a host's indexer sees it: from `context.allocator` until
+// [free_clap_presets]. `error` says what broke CLAP's rules or what the plugin refused, as temporary text.
+Clap_Preset_Listing :: struct {
+    factory_count: int;             // preset providers
+    location_count: int;
+    location_kind: u32;
+    location_flags: u32;
+    location_is_null: bool;
+    location_name: string;
+    filetypes: int;
+    presets: [..] Clap_Listed_Preset;
+}
+
+Clap_Listed_Preset :: struct {
+    name: string;
+    load_key: string;
+    plugin_ids: [..] string;        // "abi:id"
+    creators: [..] string;
+}
+
+// Lists a library's presets as a host's indexer does: the factory, a provider, its init, and its metadata for each
+// location it declared. Empty, with `found` false, if the library has no such factory, which is what a plugin with no
+// presets has.
+list_clap_presets :: (library: *Clap_Library, factory_id := C.CLAP_PRESET_DISCOVERY_FACTORY_ID) -> Clap_Preset_Listing, found: bool, error: string {
+    listing: Clap_Preset_Listing;
+    factory := cast(*C.clap_preset_discovery_factory) library.entry.get_factory(factory_id.data);
+    if !factory return listing, false, "";
+    listing.factory_count = factory.count(factory);
+    if listing.factory_count != 1 return listing, true, tprint("% providers", listing.factory_count);
+    d := factory.get_descriptor(factory, 0);
+    if !d return listing, true, "no descriptor";
+    Indexing :: struct { indexer: C.clap_preset_discovery_indexer; listing: *Clap_Preset_Listing; allocator: Allocator; }
+    indexing: Indexing;
+    indexing.listing = *listing;
+    indexing.allocator = context.allocator;
+    indexing.indexer = .{
+        clap_version = C.CLAP_VERSION,
+        name = "audio-plugin test host".data,
+        indexer_data = *indexing,
+        declare_filetype = (i: *C.clap_preset_discovery_indexer, f: *C.clap_preset_discovery_filetype) -> bool #c_call {
+            (cast(*Indexing) i.indexer_data).listing.filetypes += 1;
+            return true;
+        },
+        declare_location = (i: *C.clap_preset_discovery_indexer, l: *C.clap_preset_discovery_location) -> bool #c_call {
+            x := cast(*Indexing) i.indexer_data;
+            x.listing.location_count += 1;
+            x.listing.location_kind = l.kind;
+            x.listing.location_flags = l.flags;
+            x.listing.location_is_null = l.location == null;
+            new_context: #Context;
+            push_context new_context { push_allocator(x.allocator); x.listing.location_name = clap_string_copy(l.name); }
+            return true;
+        },
+        declare_soundpack = (i: *C.clap_preset_discovery_indexer, s: *C.clap_preset_discovery_soundpack) -> bool #c_call { return true; },
+        get_extension = (i: *C.clap_preset_discovery_indexer, id: *u8) -> *void #c_call { return null; },
+    };
+    provider := factory.create(factory, *indexing.indexer, d.id);
+    if !provider return listing, true, "the factory made no provider";
+    defer provider.destroy(provider);
+    if !provider.init(provider) return listing, true, "the provider's init failed";
+    if listing.location_count != 1 return listing, true, tprint("% locations", listing.location_count);
+
+    receiver := C.clap_preset_discovery_metadata_receiver.{
+        receiver_data = *indexing,
+        on_error = (r: *C.clap_preset_discovery_metadata_receiver, os_error: s32, message: *u8) #c_call {},
+        begin_preset = (r: *C.clap_preset_discovery_metadata_receiver, name: *u8, key: *u8) -> bool #c_call {
+            x := cast(*Indexing) r.receiver_data;
+            new_context: #Context;
+            push_context new_context {
+                push_allocator(x.allocator);
+                array_add(*x.listing.presets, .{name = clap_string_copy(name), load_key = clap_string_copy(key)});
+            }
+            return true;
+        },
+        add_plugin_id = (r: *C.clap_preset_discovery_metadata_receiver, id: *C.clap_universal_plugin_id_t) #c_call {
+            x := cast(*Indexing) r.receiver_data;
+            new_context: #Context;
+            push_context new_context {
+                push_allocator(x.allocator);
+                last := *x.listing.presets[x.listing.presets.count - 1];
+                array_add(*last.plugin_ids, sprint("%:%", to_string(id.abi), to_string(id.id)));
+            }
+        },
+        set_soundpack_id = (r: *C.clap_preset_discovery_metadata_receiver, id: *u8) #c_call {},
+        set_flags = (r: *C.clap_preset_discovery_metadata_receiver, flags: u32) #c_call {},
+        add_creator = (r: *C.clap_preset_discovery_metadata_receiver, creator: *u8) #c_call {
+            x := cast(*Indexing) r.receiver_data;
+            new_context: #Context;
+            push_context new_context {
+                push_allocator(x.allocator);
+                last := *x.listing.presets[x.listing.presets.count - 1];
+                array_add(*last.creators, clap_string_copy(creator));
+            }
+        },
+        set_description = (r: *C.clap_preset_discovery_metadata_receiver, description: *u8) #c_call {},
+        set_timestamps = (r: *C.clap_preset_discovery_metadata_receiver, created: C.clap_timestamp, modified: C.clap_timestamp) #c_call {},
+        add_feature = (r: *C.clap_preset_discovery_metadata_receiver, feature: *u8) #c_call {},
+        add_extra_info = (r: *C.clap_preset_discovery_metadata_receiver, key: *u8, value: *u8) #c_call {},
+    };
+    if !provider.get_metadata(provider, listing.location_kind, null, *receiver) return listing, true, "get_metadata failed";
+    return listing, true, "";
+}
+
+// Whether the provider of `library` refuses to give metadata for a location it didn't declare.
+clap_presets_refuse_location :: (library: *Clap_Library, kind: u32, location: *u8) -> bool {
+    factory := cast(*C.clap_preset_discovery_factory) library.entry.get_factory(C.CLAP_PRESET_DISCOVERY_FACTORY_ID.data);
+    if !factory return false;
+    indexer: C.clap_preset_discovery_indexer;
+    indexer.clap_version = C.CLAP_VERSION;
+    indexer.declare_location = (i: *C.clap_preset_discovery_indexer, l: *C.clap_preset_discovery_location) -> bool #c_call { return true; };
+    provider := factory.create(factory, *indexer, factory.get_descriptor(factory, 0).id);
+    defer provider.destroy(provider);
+    provider.init(provider);
+    receiver: C.clap_preset_discovery_metadata_receiver;     // no callback may be called: a null would crash
+    return !provider.get_metadata(provider, kind, location, *receiver);
+}
+
+// Asks the plugin to load a preset through its preset-load extension. False if it has none, or refuses.
+load_clap_preset :: (instance: Clap_Instance, kind: u32, location: *u8, key: string) -> ok: bool {
+    extension := cast(*C.clap_plugin_preset_load) instance.plugin.get_extension(instance.plugin, C.CLAP_EXT_PRESET_LOAD.data);
+    if !extension return false;
+    return extension.from_location(instance.plugin, kind, location, temp_c_string(key));
 }
 
 // The plugin's saved state, from `context.allocator`. `chunk` limits how much the stream takes per write, to test
@@ -551,17 +683,35 @@ host_latency := C.clap_host_latency.{
     },
 };
 
+host_preset_load := C.clap_host_preset_load.{
+    on_error = (host: *C.clap_host, kind: u32, location: *u8, key: *u8, os_error: s32, message: *u8) #c_call {
+        (cast(*Clap_Instance_State) host.host_data).preset_errors += 1;
+    },
+    loaded = (host: *C.clap_host, kind: u32, location: *u8, key: *u8) #c_call {
+        s := cast(*Clap_Instance_State) host.host_data;
+        s.presets_loaded += 1;
+        s.last_preset_kind = kind;
+        s.last_preset_had_location = location != null;
+        n := 0;
+        if key while n < s.last_preset_key.count - 1 && key[n] { s.last_preset_key[n] = key[n]; n += 1; }
+        s.last_preset_key[n] = 0;
+    },
+};
+
 host_get_extension :: (host: *C.clap_host, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_PARAMS) return *host_params;
     if clap_id_is(id, C.CLAP_EXT_GUI) return *host_gui;
     if clap_id_is(id, C.CLAP_EXT_TIMER_SUPPORT) return *host_timer_support;
     if clap_id_is(id, C.CLAP_EXT_LATENCY) return *host_latency;
+    if clap_id_is(id, C.CLAP_EXT_PRESET_LOAD) return *host_preset_load;
     return null;
 }
 
 // What the plugin sends back, from process or flush, kept in `received`.
 collect_out_event :: (list: *C.clap_output_events, event: *C.clap_event_header) -> bool #c_call {
     s := cast(*Clap_Instance_State) list.ctx;
+    if s.out_event_limit > 0 && s.out_events_taken >= s.out_event_limit return false;
+    s.out_events_taken += 1;
     r: Received_Event;
     r.type = event.type;
     r.time = event.time;

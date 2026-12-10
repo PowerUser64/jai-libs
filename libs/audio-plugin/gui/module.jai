@@ -28,6 +28,7 @@
 #load "font.jai";
 #load "canvas.jai";
 #load "ui.jai";
+#load "presets.jai";
 #load "editor.jai";
 #load "text.jai";
 #load "qoi.jai";

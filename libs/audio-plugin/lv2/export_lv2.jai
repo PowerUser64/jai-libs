@@ -23,7 +23,7 @@ __audio_plugin_lv2ui_descriptor :: (index: u32) -> *void #c_call { return __Audi
         class := __audio_plugin_class_c();
         ok := false;
         __Audio_Plugin.with_main_context(#code {
-            ok = __Audio_Plugin_Lv2.write_lv2_ttl(to_string(folder), class.info, class.params, class.latency != null, to_string(binary), to_string(name));
+            ok = __Audio_Plugin_Lv2.write_lv2_ttl(to_string(folder), class.info, class.params, class.latency != null, to_string(binary), to_string(name), class.presets);
         });
         return ok;
     }
@@ -45,7 +45,9 @@ __audio_plugin_lv2ui_descriptor :: (index: u32) -> *void #c_call { return __Audi
         __File.write_entire_file(__Basic.tprint("%/LV2_RUNTIME.txt", o.output_path), binary);
     } else {
         params := __Audio_Plugin.collect_params(__AUDIO_PLUGIN_TYPE);
-        __Audio_Plugin_Lv2.write_lv2_ttl(o.output_path, __AUDIO_PLUGIN_TYPE.INFO, params, #exists(__AUDIO_PLUGIN_TYPE.latency), binary, name);
+        presets: [] __Audio_Plugin.Preset_Info;
+        #if #exists(__AUDIO_PLUGIN_TYPE.PRESETS) presets = __Audio_Plugin.collect_presets(__AUDIO_PLUGIN_TYPE);
+        __Audio_Plugin_Lv2.write_lv2_ttl(o.output_path, __AUDIO_PLUGIN_TYPE.INFO, params, #exists(__AUDIO_PLUGIN_TYPE.latency), binary, name, presets);
     }
 }
 

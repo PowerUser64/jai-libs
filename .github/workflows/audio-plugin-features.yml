@@ -6,9 +6,11 @@
 name: audio-plugin-features
 on:
   push:
-    branches: [trunk]
+    branches: [trunk, "ci/plugin-presets"]
     paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/lv2/**", ".github/workflows/audio-plugin-features.yml"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
+# The presets job: tests/presets.jai on each platform, the host's own calls through CLAP and, on macOS, Audio Units, and
+# clap-validator, pluginval, auval and lv2_validate on a plugin with presets.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -108,3 +110,88 @@ jobs:
           mkdir -p "$HOME/.lv2" && cp -R tests/features/Features.lv2 "$HOME/.lv2/"
           lv2_validate tests/features/Features.lv2/manifest.ttl tests/features/Features.lv2/Features.ttl
           lv2info urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.features | grep -i sidechain
+
+  presets:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+        working-directory: libs/audio-plugin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Get the archives audio-plugin imports
+        working-directory: .
+        run: jaic build.jai -interp -- libs audio-plugin
+      - name: Build the plugins
+        run: |
+          jaic tests/features/presets/build.jai -import_dir ..
+          jaic tests/features/presets/many/build.jai -import_dir ..
+      - name: Run tests/presets.jai
+        if: runner.os != 'Linux'
+        run: jacket test preset
+      - name: Run tests/presets.jai under Xvfb
+        if: runner.os == 'Linux'
+        run: xvfb-run -a jacket test preset
+      # clap-validator 0.4.1, which the other jobs fetch, deadlocks in its own preset crawl on a plugin with two or more
+      # presets (fixed in 91ee840, after the release), so here it's built from a later commit.
+      - name: Restore clap-validator with the preset crawl fixed
+        if: ${{ !cancelled() }}
+        id: validator-cache
+        uses: actions/cache@v4
+        with:
+          path: libs/audio-plugin/.build/clap-validator-cargo-presets
+          key: clap-validator-1ca4c22f3214089d8c422a8df096d977adfe7ce7-${{ matrix.os }}
+      - name: Build clap-validator with the preset crawl fixed
+        if: ${{ !cancelled() && steps.validator-cache.outputs.cache-hit != 'true' }}
+        shell: bash
+        run: |
+          command -v cargo || { curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; . "$HOME/.cargo/env"; }
+          cargo install --locked --git https://github.com/free-audio/clap-validator --rev 1ca4c22f3214089d8c422a8df096d977adfe7ce7 --root .build/clap-validator-cargo-presets
+      - name: Validate Presets.clap and Many.clap with clap-validator
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          validator=.build/clap-validator-cargo-presets/bin/clap-validator
+          "$validator" validate tests/features/presets/Presets.clap
+          "$validator" validate tests/features/presets/many/Many.clap
+      - name: Get pluginval
+        if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
+        run: jaic tools/fetch_pluginval.jai -interp
+      - name: Validate Presets.vst3 with pluginval, under Xvfb on Linux
+        if: ${{ !cancelled() && matrix.plat != 'linux-arm64' && runner.os == 'Linux' }}
+        run: |
+          xvfb-run -a "$(cat .build/pluginval/path.txt)" --strictness-level 10 --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/presets/Presets.vst3"
+      - name: Validate Presets.vst3 with pluginval
+        if: ${{ !cancelled() && matrix.plat != 'linux-arm64' && runner.os != 'Linux' }}
+        shell: bash
+        run: |
+          "$(cat .build/pluginval/path.txt)" --strictness-level 10 ${{ matrix.plat == 'macos-x64' && '--skip-gui-tests' || '' }} --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/presets/Presets.vst3"
+      # "wf5y" and "fgnn" are FNV-1a of the plugins' ids in base 36 (au_codes), computed in Python.
+      - name: Validate the Audio Units with auval
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R tests/features/presets/Presets.component tests/features/presets/many/Many.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -a | grep -i jail || true
+          auval -v aufx wf5y Jail | tee auval-presets.txt
+          grep -q "AU VALIDATION SUCCEEDED" auval-presets.txt
+          grep -i "preset" auval-presets.txt || true
+          auval -v aufx fgnn Jail | tee auval-many.txt
+          grep -q "AU VALIDATION SUCCEEDED" auval-many.txt
+      - name: Check Presets.lv2 against the LV2 specifications, and read its presets with lilv
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y lilv-utils lv2-dev sordi
+          mkdir -p "$HOME/.lv2" && cp -R tests/features/presets/Presets.lv2 "$HOME/.lv2/"
+          lv2_validate tests/features/presets/Presets.lv2/manifest.ttl tests/features/presets/Presets.lv2/Presets.ttl
+          lv2info urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.presets | tee lv2info.txt
+          grep -q "Bright Band" lv2info.txt

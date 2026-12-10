@@ -6,6 +6,7 @@
 Plugin_Class :: struct {
     info: Plugin_Info;
     params: [] Param_Info;
+    presets: [] Preset_Info;    // from the author's `PRESETS`, if it has any: see presets.jai
 
     // The author's procedures, called through the instance procedures below rather than directly.
     create: () -> *void;                                        // a new struct with its defaults, from the heap
@@ -46,6 +47,8 @@ Plugin_Instance :: struct {
     user: *void;                    // the author's struct; only the audio thread writes it while active
     values: [] Param_Value;
     any_request: u32;               // 1 when some parameter has a request
+    hold_requests: u32;             // 1 while the main thread makes a batch: see [begin_request_batch]
+    preset_loads: int;              // how many presets [load_preset] has loaded; main thread only: tells an editor to end a drag
 
     sample_rate: float64;
     max_frames: int;
@@ -142,6 +145,16 @@ request_param :: (instance: *Plugin_Instance, index: int, value: float64) {
     if !instance.active apply_requests(instance);
 }
 
+// Between these two, requests wait for each other, so the audio thread takes them all at the same block and a plugin
+// never plays one block of half a preset. An adapter's own events aren't held. On the main thread, and not nested.
+begin_request_batch :: (instance: *Plugin_Instance) {
+    atomic_store(*instance.hold_requests, 1);
+}
+
+end_request_batch :: (instance: *Plugin_Instance) {
+    atomic_store(*instance.hold_requests, 0);
+}
+
 // Appends the instance's state to `out`: see state.jai for the layout.
 save_state :: (instance: *Plugin_Instance, out: *[..] u8) {
     values := NewArray(instance.class.params.count, float64,, temp);
@@ -236,7 +249,7 @@ begin_block :: (instance: *Plugin_Instance, frames: int, inputs: [] *float, outp
     runner.transport = transport;
     runner.block.transport = transport;
     for sidechain if it runner.block.sidechain_connected = true;
-    if atomic_load(*instance.any_request) apply_requests(instance, *runner.block);
+    if atomic_load(*instance.any_request) && !atomic_load(*instance.hold_requests) apply_requests(instance, *runner.block);
     return runner;
 }
 

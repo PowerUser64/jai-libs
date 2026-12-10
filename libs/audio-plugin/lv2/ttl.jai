@@ -2,6 +2,14 @@
 // the plugin's ports and features. Written from the Plugin_Info and parameter list that the adapter serves, by the
 // same [lv2_ports] as the adapter's port table, so the two agree. Runs at compile time (export_lv2.jai) and at run time.
 
+// The prefix a plugin with presets adds, leaving the files of one with none as they are.
+TTL_PRESET_PREFIX :: "@prefix pset:   <http://lv2plug.in/ns/ext/presets#> .\n\n";
+
+// A preset's own URI, its name after the plugin's. Temporary.
+lv2_preset_uri :: (info: Plugin_Info, preset: Preset_Info) -> string {
+    return ttl_iri(tprint("%#preset-%", lv2_plugin_uri(info), preset.name));
+}
+
 // The prefixes every file uses.
 TTL_PREFIXES :: #string END
 @prefix atom:   <http://lv2plug.in/ns/ext/atom#> .
@@ -22,23 +30,29 @@ TTL_PREFIXES :: #string END
 END
 
 // manifest.ttl: the plugin, its binary and its data file, and the editor, which is in the same binary.
-lv2_manifest_ttl :: (info: Plugin_Info, binary: string, data_file: string) -> string {
+lv2_manifest_ttl :: (info: Plugin_Info, binary: string, data_file: string, presets: [] Preset_Info = .[]) -> string {
     b: String_Builder;
     b.allocator = temp;
     append(*b, TTL_PREFIXES);
+    if presets append(*b, TTL_PRESET_PREFIX);
     uri := ttl_iri(lv2_plugin_uri(info));
     print_to_builder(*b, "<%>\n    a lv2:Plugin ;\n    lv2:binary <%> ;\n    rdfs:seeAlso <%> .\n", uri, ttl_iri_path(binary), ttl_iri_path(data_file));
     if LV2_UI_CLASS {
         print_to_builder(*b, "\n<%>\n    a ui:% ;\n    lv2:binary <%> ;\n    rdfs:seeAlso <%> .\n", ttl_iri(lv2_ui_uri(info)), LV2_UI_CLASS, ttl_iri_path(binary), ttl_iri_path(data_file));
     }
+    for presets {
+        print_to_builder(*b, "\n<%>\n    a pset:Preset ;\n    lv2:appliesTo <%> ;\n    rdfs:seeAlso <%> .\n", lv2_preset_uri(info, it), uri, ttl_iri_path(data_file));
+    }
     return builder_to_string(*b,, temp);
 }
 
-// <name>.ttl: the plugin's description and ports, and its editor's features.
-lv2_plugin_ttl :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool) -> string {
+// <name>.ttl: the plugin's description and ports, and its editor's features, and any presets: each a pset:Preset, with
+// the value of each control port it sets, for a host to set them, as it does for a preset of its own.
+lv2_plugin_ttl :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool, presets: [] Preset_Info = .[]) -> string {
     b: String_Builder;
     b.allocator = temp;
     append(*b, TTL_PREFIXES);
+    if presets append(*b, TTL_PRESET_PREFIX);
     uri := ttl_iri(lv2_plugin_uri(info));
     print_to_builder(*b, "<%>\n    a %", uri, join(..lv2_classes(info), separator = ", ",, temp));
     print_to_builder(*b, " ;\n    doap:name %", ttl_string(info.name));
@@ -113,6 +127,17 @@ lv2_plugin_ttl :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool) 
         for port: ports {
             if port.kind != .PARAM_IN && port.kind != .PARAM_OUT continue;
             print_to_builder(*b, "%\n        [ ui:plugin <%> ; lv2:symbol \"%\" ; ui:protocol ui:floatProtocol ]", ifx it_index == first_param_port(ports) then "" else " ,", uri, port.symbol);
+        }
+        append(*b, " .\n");
+    }
+    for preset: presets {
+        print_to_builder(*b, "\n<%>\n    a pset:Preset ;\n    lv2:appliesTo <%> ;\n    rdfs:label %", lv2_preset_uri(info, preset), uri, ttl_string(preset.name));
+        first := true;
+        for port: ports {
+            if port.kind != .PARAM_IN || !preset_sets(params[port.param]) continue;
+            append(*b, ifx first then " ;\n    lv2:port " else " ,\n        ");
+            first = false;
+            print_to_builder(*b, "[ lv2:symbol \"%\" ; pset:value % ]", port.symbol, ttl_number(preset_value(preset, params[port.param], port.param)));
         }
         append(*b, " .\n");
     }
@@ -218,11 +243,11 @@ ttl_iri_path :: (name: string) -> string { return ttl_iri(name); }
 #scope_export
 
 // Writes manifest.ttl and `<name>.ttl` into `folder`, for a bundle holding the library `binary`.
-write_lv2_ttl :: (folder: string, info: Plugin_Info, params: [] Param_Info, has_latency: bool, binary: string, name: string) -> bool {
+write_lv2_ttl :: (folder: string, info: Plugin_Info, params: [] Param_Info, has_latency: bool, binary: string, name: string, presets: [] Preset_Info = .[]) -> bool {
     File :: #import "File";
     data_file := tprint("%.ttl", name);
-    if !File.write_entire_file(tprint("%/manifest.ttl", folder), lv2_manifest_ttl(info, binary, data_file)) return false;
-    return File.write_entire_file(tprint("%/%", folder, data_file), lv2_plugin_ttl(info, params, has_latency));
+    if !File.write_entire_file(tprint("%/manifest.ttl", folder), lv2_manifest_ttl(info, binary, data_file, presets)) return false;
+    return File.write_entire_file(tprint("%/%", folder, data_file), lv2_plugin_ttl(info, params, has_latency, presets));
 }
 
 // `s` as the inside of an IRI: what an IRIREF can't hold (controls, space, <>"{}|^`\), percent-encoded. Temporary text.

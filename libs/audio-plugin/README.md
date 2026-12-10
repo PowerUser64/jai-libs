@@ -70,6 +70,7 @@ Inside the struct:
 | `reset :: (p: *T)` | Optional. On the audio thread: clear voices and delay lines |
 | `save_state :: (p: *T, out: *[..] u8)`, `load_state :: (p: *T, bytes: [] u8, version: u32) -> error: string`, `migrate_state :: (version: u32, saved: *Plugin_Saved_State)` | Optional. On the main thread: what a state holds besides parameters, and bringing an older one up to date. See [State](#state-beyond-parameters) |
 | `latency :: (p: *T, sample_rate: float64) -> int` | Optional. On the main thread: how many samples the output lags the input, for hosts to compensate. See [Latency](#latency) |
+| `PRESETS :: Plugin_Preset(T).[.{"Warm", .{cutoff = 800}}, ...]` | Optional. Factory presets, listed for the host and in the generic editor. See [Presets](#presets) |
 | `runtime_params :: () -> [] Param_Info` | Optional. Parameters known only at run time, such as a program's controls loaded from a file, after the `@Param` ones. Called once per loaded library on the main thread, before any instance; each names a place in the struct by `offset`, which the core treats as a field. Bad entries are left out with a message. See `join_runtime_params` in [params.jai](params.jai) and [examples/faust_jit](examples/faust_jit/README.md) |
 
 Fields with a `@Param` note are parameters. A float is continuous; an integer, bool or enum is stepped, and an enum shows its values by name. The field's initializer is the default. The note takes comma-separated items with no spaces: `name=Output_Gain` (an underscore is a space; the default is the field name in title case), `min=`, `max=` (required for integers; 0 and 1 for floats), `unit=dB`, `digits=2`, `id=7`, `group=Filter`, and the words `hidden`, `readonly`, `bypass` and `no_automation`. A bad note stops the build with a message naming the field.
@@ -152,11 +153,62 @@ It's called only for a state from an earlier `state_version`, before the values 
 
 **Denormals.** Each audio-thread block runs with the CPU flushing denormals to zero (MXCSR FTZ and DAZ on x64, FPCR FZ on arm64, set through LLVM intrinsics in [dsp's float_mode.jai](../dsp/float_mode.jai)), and the host's own mode is put back afterwards.
 
-**Limits now:** one plugin per library; one main audio port in and out and an optional sidechain in, 32-bit floats, up to 32 channels, one channel layout per plugin; host-side presets, note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see Jacket limits below).
+**Limits now:** one plugin per library; one main audio port in and out and an optional sidechain in, 32-bit floats, up to 32 channels, one channel layout per plugin; no note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see Jacket limits below).
 
 **Latency.** A plugin whose output lags its input, such as a lookahead limiter or an FFT effect, says by how much with `latency :: (p: *T, sample_rate: float64) -> int`, in samples. The core asks it once per activation, after the author's `activate`, and reports that value until the next; a host that asks before activating gets the answer at the sample rate it has given. Without the procedure, a plugin reports 0, as before. Each format reports it: CLAP through the `latency` extension (offered only by plugins with the procedure); VST3 through `getLatencySamples`; an Audio Unit as `kAudioUnitProperty_Latency` in seconds, with the property's listeners told when the sample rate changes. 
 
 **When it changes while active** (a lookahead, an FFT size, an oversampling factor), call `report_latency(block, samples)` from `process` or the `event` hook, and have `latency` return the same: if they disagree, the host is asked to restart for every report. Without a `latency` procedure, `report_latency` does nothing. CLAP asks the host to restart the plugin (`request_restart`, which is safe from any thread), and when it's activated again calls `host_latency.changed` and reports the new value. VST3 calls `restartComponent(kLatencyChanged)` on the main thread, which it needs, so from the next time the host or the editor calls in there: a pass of the editor, `setParamNormalized`, `setState` or the view's timer; a plugin automated with its editor closed in a host that does none of those waits until then. LV2's `latency` port shows it from the same `run`. An Audio Unit reports the new value at its next `Initialize`; it doesn't tell its listeners yet. [tests/latency](tests/latency/delay.jai) is a delay of floor(rate / 1000) samples that reports it, which [tests/latency.jai](tests/latency.jai) checks in the core and in every format: 48 at 48 kHz and 44 at 44.1 kHz, with an impulse coming out exactly that late; the gain example, with no procedure, still reports 0 and offers no CLAP extension. The pitch shifter in [ports/staffpad-timestretch/examples/plugin](../../ports/staffpad-timestretch/examples/plugin/README.md) uses it.
+
+### Presets
+
+`PRESETS`, inside the struct, lists factory presets, each a name and the struct's own fields as that preset has them:
+
+```jai
+Filter :: struct {
+    INFO :: Plugin_Info.{id = "org.example.filter", name = "Filter", vendor = "Example"};
+
+    cutoff: float = 1000;  @Param(min=20,max=20000,unit=Hz,scale=log)
+    resonance: float = 0;  @Param(min=0,max=1)
+    mode: Mode;            @Param
+    bands: [2] Band;       @Param_Group(name=Band)
+
+    PRESETS :: Plugin_Preset(Filter).[
+        .{"Init", .{}},
+        .{"Warm", .{cutoff = 800, mode = .LOW}},
+        .{"Bright", .{cutoff = 9000, resonance = 0.6, bands = .[.{level = 0.25}, .{level = 1}]}},
+    ];
+    ...
+}
+```
+
+**Checked at compile time.** A misspelled field or a value of the wrong type is the compiler's own error (`type Filter has no member cutof`), with an enum's values by name. The build also stops, naming the preset and the field, for a value outside its parameter's range, an empty or repeated name, or a preset that sets a `readonly` parameter, the `bypass` parameter or a field that isn't a parameter.
+
+**What a preset means.** A parameter it leaves out goes to its default, so a preset sounds the same whichever came before. A `readonly` parameter stays the plugin's to write, the `bypass` switch stays as the user left it, and a parameter known only at run time (`runtime_params`) goes to its default, as a preset can't name it. Only parameters: a preset sets nothing else, so what `save_state` holds, such as a loaded sample or a text note, stays as it was when a preset loads, and a preset can't ask for it to change. A plugin whose sounds need that isn't served by `PRESETS` yet. Trying to set such a field in a preset stops the build. A preset isn't stored in the state: a saved project holds the values, byte for byte the same as those values set by hand.
+
+**A long list.** A literal of a `[150] Band` is long, so `PRESETS` may instead be `#run` of a procedure in the struct, returning `[] Plugin_Preset(T)`, with the same checks: see `tests/features/presets/many`.
+
+**How one is applied.** From the editor, each parameter that changes is one whole gesture to the host, through the same path as `set_param`, so a CLAP host hears begin, value and end for each, however many there are, and however few events it takes a call. When the host asks for a preset, values change through the same atomics as a state load, and the host is told as its format says (below). Either way:
+
+- the audio thread gets them at one block, before its first sample, with no allocation and no lock, and the `event` hook hears of each that changed, so a cached coefficient is right from that sample;
+- a drag going on in the editor ends first, closing its gesture, and the rest of that drag does nothing until the next press;
+- a preset can go on while the plugin is processing, or before it's active.
+
+The audio thread's view of "one block" holds for a preset at a time: two loads in the same few microseconds could split the second across two blocks.
+
+**In the editor.** The generic editor gets a selector under its header: `<` and `>` go round the list, the wheel over the name steps along it, and pressing the name opens a list over the rest of the editor, which the wheel scrolls if it doesn't fit, and which takes the mouse until it closes. It's 26 pixels taller for it, and at least 220 wide. A plugin with its own `editor` adds one with `preset_selector(ui, x, y, w)`, or a control of its own with `apply_preset(ui, index)`, and `current_preset(ui)`. The name shown comes from the values, so it follows automation and a loaded state, and says "Custom" when they match no preset. The mouse is all it takes; there's no text entry. It's the same editor in every format.
+
+**What each format does:**
+
+| | Listed for the host | Loaded by the host | The host told of the editor's choice |
+|---|---|---|---|
+| **CLAP** | The `preset-discovery` factory: one provider, one location of kind `CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN`, whose path the header says must be null, so no files and no file type. The plugin is the container, each preset with a name and a load key, which is its name | `preset-load`'s `from_location`, then `rescan(VALUES)`, which the header says is for exactly this and doesn't record automation, then `host_preset_load.loaded`. An unknown key or another location is `on_error` and false | `loaded`, as well as the gestures |
+| **Audio Units** | `kAudioUnitProperty_FactoryPresets` | `kAudioUnitProperty_PresentPreset` with a number from 0: its listeners, and each parameter's listeners, hear. A number past the end is an error; a negative number is a host's name for a user's preset, as before. The name goes in `ClassInfo` | `PresentPreset`'s listeners |
+| **LV2** | `pset:Preset` in the bundle's Turtle: `manifest.ttl` and `<name>.ttl`, with each port's `pset:value` | By the host, which sets the ports itself | Nothing to tell: it hears the port writes |
+| **VST3** | Nothing yet: it needs a unit and a program list, which come later | | Gestures only |
+
+What a host shows is up to it. CLAP's discovery is for a host's own browser and indexer: a host with none shows nothing but the editor's own selector, and the header leaves it free to cache what it indexed. A plugin with no `PRESETS` has none of this: no factory, no extension, no property, no selector, and the same parameter ids and state bytes as before, which `tests/golden/no_presets.txt` holds from trunk's own builds.
+
+clap-validator 0.4.1, the release the other workflows use, hangs on any plugin with two or more presets in a container: its `begin_preset` takes a lock that its `flush_preset` takes again (`src/plugin/preset_discovery/metadata_receiver.rs`), fixed upstream in 91ee840 ("Fix deadlock in the preset discovery metadata receiver"). `audio-plugin-features.yml` builds a later commit for these plugins, so a plugin of your own with presets needs that too.
 
 ## The adapter interface
 
@@ -242,6 +294,7 @@ Found in Jacket 0.44.0, both the release and the source checkout, with the evide
 
 - `tests/core.jai`, in-process with no adapter: parameters from notes (names, ranges, defaults, kinds, flags, enum names, ids), clamping, rounding and text both ways, reading and writing fields of every kind, state bytes against a layout written out by hand (ids are FNV-1a of the field names and the doubles are `struct.pack('<d')`, both from Python), loading older, partial, truncated, newer and foreign states, a block split at three events with each stretch's offset, length and parameter value checked, main-thread requests reaching the audio thread, the audio allocator counting an allocation and a free, and denormals flushing to zero inside a block (a denormal input times 0.5 comes out 0) but not after it, with the flag bits back as they were.
 - `tests/clap.jai`, through the test host in `host/`, on `Gain.clap` and `tests/probe/Probe.clap`, both built by the test: the descriptor and features, the parameter's id, name, range, default and flags, -6.0206 dB halving a ramp within 1e-6 (10^(-6.0206/20) = 0.49999999501), automation points at samples 100 and 300 landing exactly there, in place, text conversions ("-6.02 dB"), state bytes equal to the documented ones, a round trip through streams that move one or three bytes at a time, bad states refused with nothing changed, the probe's five parameters of every kind, notes, MIDI and a parameter change landing on their samples, a NOTE_END sent back at the note off's sample, a note on of velocity 0 ending a note and a MIDI control change coming back at its own sample, and a separate program that sets the probe's allocation switch, loads it, makes it allocate in `process`, and is stopped with the message on stderr.
+- `tests/presets.jai`: factory presets in the core (values, a hook before the first sample, one block, two threads with 2000 loads and no allocation), in the generic editor with no window (arrows, wheel, list, what it covers, an interrupted drag), and through the test host: CLAP's discovery factory, `from_location`, the selector through the window system, a load during a drag, 450 parameters through a host taking 25 events a call; the same through Audio Units on macOS; and plugins with no presets against `tests/golden/no_presets.txt`, from trunk's builds. `tests/features/presets/bad` holds programs that mustn't compile.
 - `tests/au.jai`, on macOS, run from the same test after the CLAP and VST3 checks, through the test host's AU side ([host/au.jai](host/au.jai)): it loads each `.component`'s library, registers its factory with `AudioComponentRegister` (or, if that fails, uses the copy CI installs), and drives it through Apple's `AudioUnitSetProperty`, `AudioUnitScheduleParameters`, `MusicDeviceMIDIEvent` and `AudioUnitRender`: the Info.plist codes (`aufx`/`zamn`/`Jail` and `aumu`/`qmys`/`Jail`, the subtypes worked out separately in Python), the parameter's name, range, flags and text, -6.0206 dB halving a ramp within 1e-6, scheduled changes at samples 100 and 300 landing there, a ramp from -60 to 0 dB over samples 64 to 192 passing -30 dB (0.0316228) at sample 128 and only rising, ClassInfo holding the documented bytes (the same as CLAP's) and restoring them in another instance, a state with another component's type and a bad one refused with nothing changed, the probe's enum names, custom unit and flags, MIDI notes at 40, 90, 150 and 200 landing there, too many frames refused, an unknown parameter refused, and denormal input coming out as zeros.
 - In `tests/clap.jai` too: a denormal input through the built, optimized `Gain.clap` comes out as zeros, and the host's floating-point mode is unchanged after.
 - `tests/gui.jai`, in-process with no window: the renderer and the generic editor (at 1x, 1.5x and 2x) and a custom layout against golden images, exactly, with TrueType text and, against the images from before it, with the bitmap font; QOI round trips; the deterministic sin, cos and atan2 within 1e-9 and 2e-5 of libm; and the widgets against synthetic input: a 50-pixel drag moving Gain from -6 to 12 dB (0.25 of its 72 dB), with one begin, a perform for each move and one end; a release far away still ending the gesture; a wheel notch (1.44 dB) and a step for a stepped parameter; a double click back to the default, and two clicks 600 ms apart not counting as one; a switch flipping; a read-only parameter not moving; and a value changed elsewhere asking for a redraw.
@@ -305,7 +358,7 @@ On macOS, the `.clap` bundle's executable is a dynamic library, not an `MH_BUNDL
 
 Every plugin gets an editor, drawn by [audio-plugin/gui](gui/module.jai) in pure Jai: a software renderer draws immediate-mode widgets into a pixel buffer, which is copied to a native child window inside the host's. No GPU, and no graphics library: X11 on Linux, an HWND with GDI's `StretchDIBits` on Windows, an NSView with Core Graphics on macOS.
 
-**The generic editor** is made from the @Param list: a header with the plugin's name and vendor, then a knob for each parameter, or a switch for a bool, in rows of up to four, each group starting a row of its own under its name; hidden parameters are left out and read-only ones can't be moved. It doesn't scroll: a plugin with dozens of parameters gets a very tall window, and wants a layout of its own. Knobs drag vertically (200 logical pixels for the whole range), take the wheel (2% of the range a notch, or one step for stepped parameters), and go back to the default on a double click. Each knob shows the parameter's name and its value as text.
+**The generic editor** is made from the @Param list: a header with the plugin's name and vendor, a [preset selector](#presets) if it has any, then a knob for each parameter, or a switch for a bool, in rows of up to four, each group starting a row of its own under its name; hidden parameters are left out and read-only ones can't be moved. It doesn't scroll: a plugin with dozens of parameters gets a very tall window, and wants a layout of its own. Knobs drag vertically (200 logical pixels for the whole range), take the wheel (2% of the range a notch, or one step for stepped parameters), and go back to the default on a double click. Each knob shows the parameter's name and its value as text.
 
 **A layout of its own:** put `EDITOR_SIZE :: int.[width, height];` (logical pixels) and `editor :: (p: *T, ui: *Ui)` in the plugin's struct and `#import "audio-plugin/gui"`; `editor` then draws with the same widgets, `knob(ui, "field", x, y)`, `toggle`, `slider`, `label`, `fill_rect_l`, by field name. The synth does this ([synth.jai](examples/synth/synth.jai)). Read values through the widgets or `ui.host.value`, never the struct's fields, which belong to the audio thread.
 
@@ -448,6 +501,20 @@ Not done by us. Build `tests/features/build.jai` and `tests/features/resizing/bu
 5. **Resizing:** drag `Resizing`'s window edge, from 200 x 100 to 600 x 400: the knob stays centred, and the size lasts through closing and opening the editor.
 
 Report the host, version and platform, and what happened.
+
+### Factory presets in a DAW
+
+The test host and validators prove the calls. Only a host can show what it does with them. Build `tests/features/presets` (`jaic tests/features/presets/build.jai -import_dir ..`), which has four: Init, Half, Bright Band and Quiet; Half is Gain -6.02 dB and Mode Hard.
+
+1. **The selector, anywhere.** Open the plugin's editor. Press `>`: the name goes to Half and the Gain and Mode knobs move; with a tone playing, it's 6 dB quieter at once with no click from a half-applied preset. Move Gain: the name says Custom. Press the name and pick Quiet from the list.
+2. **Undo and automation.** In a host with automation write on, press `>`. It's expected to record each changed parameter as a touch, as a knob's would be. Say if the host's undo list is flooded.
+3. **CLAP, a host with a preset browser (Bitwig Studio's is the one to try first).** The four presets are listed under the plugin as factory content, with no files. Loading one from the browser moves the editor's knobs and name, and the host's own parameter display. Pick one in the editor: does the browser follow?
+4. **CLAP, while dragging.** Hold a knob, and load a preset from the browser with a shortcut or a second pointer if the host can: the knob stops following the mouse, and no gesture stays open.
+5. **Audio Units, Logic Pro and GarageBand.** The presets are under Factory in the header's menu. Pick one: the knobs move, and the name in the menu is right. Save the project with Half loaded, then reopen it: the sound's the same, and the menu's name is Half. Logic's plugin header has its own compare and copy: say if those misbehave.
+6. **LV2, Ardour or Carla.** The four are in the plugin's preset menu, and picking one moves the editor's knobs.
+7. **450 parameters.** `tests/features/presets/many`: pick Ramp and see whether the host stalls. Each is a gesture from the editor.
+
+Nothing here has been tried in a DAW.
 
 ### The lowpass's logarithmic cutoff in a DAW
 
