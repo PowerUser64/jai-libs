@@ -2933,7 +2933,7 @@ Ssh_String :: #import "String";
     Ssh_Files :: #import "File_Utilities";
     ssh_kernel32 :: #system_library "kernel32";
     GetEnvironmentVariableA :: (name: *u8, buffer: *u8, size: u32) -> u32 #foreign ssh_kernel32;
-    ssh_variable_is_set :: (name: string) -> bool { return GetEnvironmentVariableA(temp_c_string(name), null, 0) > 1; }
+    ssh_variable_is_set :: (name: string) -> bool { return GetEnvironmentVariableA(temp_c_string(name), null, 0) > 0; }
 } else {
     Ssh_Env :: #import "Extensions/Environment";
     ssh_variable_is_set :: (name: string) -> bool { return Ssh_Env.has_environment_variable(name); }
