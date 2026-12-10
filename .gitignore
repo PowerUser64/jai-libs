@@ -37,3 +37,5 @@ target/
 
 # testkit golden-check output from a failing test
 *.actual
+# What the Windows linker leaves beside a program, such as tools/fetch.bin
+*.exp
