@@ -70,6 +70,23 @@ penalties_and_min_p_pick_as_upstream :: (t: *Test) {
     expect_picks(got, PENALIZED_PICKS, "penalized");
 } @test
 
+// The chain above has min-p 0.02 after top-k 20 and top-p 0.9, where it removes nothing, so it can't show min-p is there.
+// Here min-p 0.3 is the only filter, and keeps only the logits within ln(1/0.3) = 1.20 of the largest: 10 of the 64.
+min_p_removes_candidates_as_upstream :: (t: *Test) {
+    sampler := make_sampler(.{temperature = 1, top_k = 0, top_p = 1, min_p = 0.3, seed = 99});
+    defer close(*sampler);
+    got := picks(*sampler);
+    expect_picks(got, MIN_P_PICKS, "min-p from options");
+    // Worked out here too: each pick is one of the 10 largest, whose i * 37 + step * 11 is 54 to 63 (mod 64).
+    for got expect((it * 37 + it_index * 11) % CANDIDATES >= CANDIDATES - 10, tprint("step %: min-p 0.3 should have removed %", it_index, it));
+
+    steps := Llama_Sampler_Step.[.{kind = .MIN_P, value = 0.3}, .{kind = .TEMPERATURE, value = 1}, .{kind = .DISTRIBUTION, seed = 99}];
+    by_hand := make_sampler(steps);
+    defer close(*by_hand);
+    again := picks(*by_hand);
+    expect_picks(again, MIN_P_PICKS, "min-p step by step");
+} @test
+
 typical_sampling_picks_as_upstream :: (t: *Test) {
     steps := Llama_Sampler_Step.[.{kind = .TYPICAL, value = 0.9}, .{kind = .TEMPERATURE, value = 1.1}, .{kind = .DISTRIBUTION, seed = 1234567}];
     sampler := make_sampler(steps);
@@ -126,6 +143,13 @@ TYPICAL_PICKS :: Llama_Token.[
     45, 38, 5, 25, 6, 16, 47, 62, 48, 51, 51, 42, 21, 3, 10, 34,
     51, 33, 5, 17, 41, 20, 4, 52, 5, 31, 53, 44, 28, 16, 0, 5,
     60, 13, 49, 57, 0, 29, 20, 6, 23, 28, 45, 17, 34, 63, 42, 33,
+];
+
+MIN_P_PICKS :: Llama_Token.[
+    43, 55, 46, 44, 16, 59, 43, 29, 51, 30, 16, 33, 31, 22, 32, 23,
+    21, 38, 43, 22, 32, 49, 40, 19, 62, 27, 32, 4, 40, 12, 10, 34,
+    6, 54, 21, 12, 3, 1, 44, 28, 14, 12, 60, 20, 42, 16, 57, 62,
+    3, 51, 4, 40, 57, 43, 60, 13, 11, 28, 5, 36, 15, 25, 61, 2,
 ];
 
 GREEDY_PICKS :: Llama_Token.[
