@@ -3,7 +3,7 @@
 // the release is published by hand, as docs/MAKING_BINDINGS.md says. VERSION is audio-plugin's own in jai-libs.toml.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "0.1.0-2";
+VERSION :: "0.1.0-3";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
