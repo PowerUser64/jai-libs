@@ -409,7 +409,7 @@ if title   q = q & matches(Docs.title, tprint("%%%", "%", title, "%"));
 if tag     q = q & sql_condition(Doc, "id IN (SELECT doc FROM doc_tags WHERE tag = ?)", tag);
 ```
 
-`sql_condition` is raw SQL for what columns can't say, such as a condition on another table. Write plain `?`, one for each argument: the wrong number is `.RANGE`, and `?1` or `:name` can't survive being joined to other conditions, which is usually `.RANGE` too. Arguments can be numbers, text, blobs, bools, `Orm_Id`, `Orm_Nullable`, `Apollo_Time` and distinct types of those; anything else is `.MISUSE` when the query runs. Its text is yours, so don't build it from what the user typed; their values go in as arguments.
+`sql_condition` is raw SQL for what columns can't say, such as a condition on another table. Write plain `?`, one for each argument: the wrong number is `.RANGE`, and `?1` or `:name` is `.MISUSE`, as they can't survive being joined to other conditions. Arguments can be numbers, text, blobs, bools, `Orm_Id`, `Orm_Nullable`, `Apollo_Time` and distinct types of those; anything else is `.MISUSE` when the query runs. Its text is yours, so don't build it from what the user typed; their values go in as arguments.
 
 ### Partial rows
 
@@ -419,7 +419,7 @@ rows, err := select(db, Contact, #code it.age > 3);      // Reads only those col
 err = update(db, Contact.{id = 1, email = "new"});       // Writes only those columns.
 ```
 
-An `Orm_Partial` needs the key to `update`, and can't `insert`. A typo in the field list is reported where it's first used. Its members say what's read and written, not what can be looked at: a filter or order can use any column of the table, checked as usual, as in `select(db, Contact, #code it.age > 3)` above. `load_many`'s `where` is the exception, and sees only the child's members.
+An `Orm_Partial` needs the key to `update`, and can't `insert`. A typo in the field list is reported where it's first used. Its members say what's read and written, not what can be looked at: a filter or order can use any column of the table, checked as usual, as in `select(db, Contact, #code it.age > 3)` above, and `Orm_Columns(Contact)` has every column of the table too. `load_many`'s `where` and `order_by` are the exception, and see only the child's members.
 
 ### Migrations
 

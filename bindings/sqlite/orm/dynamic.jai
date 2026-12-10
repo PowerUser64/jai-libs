@@ -100,8 +100,8 @@ is_in :: (a: Orm_Col($T, $V), list: [] V) -> Orm_Expr(T) {
 
 // A condition in raw SQL, for what columns can't say, such as `EXISTS` on another table or a full-text match. Each `?` is
 // bound to one of `args`, which can be numbers, text, blobs, bools, `Orm_Id`, `Orm_Nullable`, `Apollo_Time` and distinct
-// types of those. The wrong number of them, or any other type, is an error from `select_dynamic`. Write `?`, not `?1` or
-// `:name`, which can't survive being joined to other conditions. The text is yours, so never build it from outside input.
+// types of those. The wrong number of them, or any other type, is an error from `select_dynamic`. So is `?1` or `:name`,
+// which can't survive being joined to other conditions. The text is yours, so never build it from outside input.
 //
 // ```jai
 // #import "Basic";
@@ -126,6 +126,11 @@ is_in :: (a: Orm_Col($T, $V), list: [] V) -> Orm_Expr(T) {
 sql_condition :: ($T: Type, text: string, args: ..Any) -> Orm_Expr(T) {
     out: Orm_Expr(T);
     out.sql = tprint("(%)", text);
+    named := named_parameter_in(text);
+    if named {
+        out.problem = tprint("sql_condition: write a plain `?`, not `%`. Numbered or named parameters would bind the wrong values once this is joined to another condition", named);
+        return out;
+    }
     out.values = NewArray(args.count, Sqlite_Value,, temp);
     for args {
         value, ok := any_to_sqlite_value(it);
@@ -251,7 +256,10 @@ expr_sql :: (q: Orm_Expr($T)) -> string { return q.sql; } @UseResult
 
 columns_struct_body :: (T: Type) -> string {
     b: String_Builder;
-    for columns_for_checks(cast(*Type_Info_Struct) T) {
+    // A condition can look at any column of the table, whatever an Orm_Partial reads.
+    table := T;
+    if is_partial(T) table = partial_parent(T);
+    for columns_for_checks(cast(*Type_Info_Struct) table) {
         name := it.short;
         if find_index_from_left(name, #char ".") >= 0 name = replace(name, ".", "_");
         print_to_builder(*b, "%1: Orm_Col(T, %2) = .{%3, %4};\n", name, value_type_name(T, it), quoted(it.name), it.as_text);
@@ -262,8 +270,9 @@ columns_struct_body :: (T: Type) -> string {
 value_type_name :: (T: Type, c: Model_Column) -> string {
     // The struct literal below gives the type without having to spell a user's type here.
     path := c.member;
-    if c.nullable return tprint("type_of(T.%.value)", path);
-    return tprint("type_of(T.%)", path);
+    owner := ifx is_partial(T) then "T.T" else "T";
+    if c.nullable return tprint("type_of(%.%.value)", owner, path);
+    return tprint("type_of(%.%)", owner, path);
 }
 
 compare :: (a: Orm_Col($T, $V), op: string, b: V) -> Orm_Expr(T) {
@@ -307,16 +316,49 @@ combine :: (a: Orm_Expr($T), op: string, b: Orm_Expr(T)) -> Orm_Expr(T) {
     return out;
 }
 
+// The first parameter in SQL that isn't a plain `?`, outside strings and comments, or nothing.
+named_parameter_in :: (sql: string) -> string {
+    is_name :: (c: u8) -> bool {
+        return (c >= #char "0" && c <= #char "9") || (c >= #char "a" && c <= #char "z") || (c >= #char "A" && c <= #char "Z") || c == #char "_";
+    }
+    i := 0;
+    while i < sql.count {
+        c := sql[i];
+        if c == #char "'" || c == #char "\"" || c == #char "`" {
+            i += 1;
+            while i < sql.count && sql[i] != c i += 1;
+            i += 1;
+        } else if c == #char "[" {
+            while i < sql.count && sql[i] != #char "]" i += 1;
+            i += 1;
+        } else if c == #char "-" && i + 1 < sql.count && sql[i + 1] == #char "-" {
+            while i < sql.count && sql[i] != #char "\n" i += 1;
+        } else if c == #char "/" && i + 1 < sql.count && sql[i + 1] == #char "*" {
+            i += 2;
+            while i + 1 < sql.count && !(sql[i] == #char "*" && sql[i + 1] == #char "/") i += 1;
+            i += 2;
+        } else if c == #char "?" || c == #char ":" || c == #char "@" || c == #char "$" {
+            j := i + 1;
+            while j < sql.count && is_name(sql[j]) j += 1;
+            if j > i + 1 return slice(sql, i, j - i);
+            i += 1;
+        } else {
+            i += 1;
+        }
+    }
+    return "";
+}
+
 any_to_sqlite_value :: (a: Any) -> Sqlite_Value, ok: bool {
     out: Sqlite_Value;
     t := a.type;
     p := a.value_pointer;
+    while t != type_info(Apollo_Time) && t.type == .VARIANT t = (cast(*Type_Info_Variant) t).variant_of;
     if t == type_info(Apollo_Time) {
         out.type = .INTEGER;
         out.integer = to_milliseconds((cast(*Apollo_Time) p).* - APOLLO_TIME_FOR_JAN_1_1970);
         return out, true;
     }
-    while t.type == .VARIANT t = (cast(*Type_Info_Variant) t).variant_of;
     inner: Any;
     inner.value_pointer = p;
     if t.type == {

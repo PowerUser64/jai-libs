@@ -1166,6 +1166,9 @@ sql_condition_binds_each_type_exactly :: (t: *Test) {
 
     when := APOLLO_TIME_FOR_JAN_1_1970 + milliseconds_to_apollo(1234);
     expect(condition_holds(db, "? = 1234", when));
+    Distinct_Time :: #type,distinct Apollo_Time;
+    distinct_when := cast(Distinct_Time) when;
+    expect(condition_holds(db, "? = 1234", distinct_when));
 
     level := Form_State.DONE;
     expect(condition_holds(db, "? = 5", level));
@@ -1202,12 +1205,30 @@ sql_condition_reports_what_it_cannot_bind :: (t: *Test) {
     expect_equal(e4.kind, Sqlite_Error_Kind.MISUSE);
 } @test
 
-numbered_parameters_in_sql_condition_are_refused_once_joined :: (t: *Test) {
+numbered_and_named_parameters_in_sql_condition_are_refused :: (t: *Test) {
     db := memory_db(); defer close(*db);
     create_table(db, Arg_Row);
+    exec(db, "insert into arg_rows(id) values (1), (2), (3)");
     Rows: Orm_Columns(Arg_Row);
-    _, err := select_dynamic(db, Arg_Row, (Rows.id > 0) & sql_condition(Arg_Row, "id = ?1", 2));
-    expect_equal(err.kind, Sqlite_Error_Kind.RANGE);
+
+    // With `?` standing for 1 before it, `?1` would be the 0 and `?3` the 3: the wrong rows, with no error.
+    _, e1 := select_dynamic(db, Arg_Row, (Rows.id > 0) & sql_condition(Arg_Row, "id = ?1 OR id = ?3", 2, 3));
+    expect_equal(e1.kind, Sqlite_Error_Kind.MISUSE);
+    expect(contains(e1.message, "?1"), e1.message);
+    _, e2 := select_dynamic(db, Arg_Row, sql_condition(Arg_Row, "id = ?1", 2));
+    expect_equal(e2.kind, Sqlite_Error_Kind.MISUSE);
+    for string.[":id", "@id", "$id"] {
+        _, e := select_dynamic(db, Arg_Row, sql_condition(Arg_Row, tprint("id = %", it), 2));
+        expect_equal(e.kind, Sqlite_Error_Kind.MISUSE);
+    }
+    _, e3 := count_dynamic(db, Arg_Row, sql_condition(Arg_Row, "id = ?2", 2));
+    expect_equal(e3.kind, Sqlite_Error_Kind.MISUSE);
+
+    // These only look like parameters.
+    expect(condition_holds(db, "id = 1 AND '?1 :a' = ?", "?1 :a"));
+    expect(condition_holds(db, "id = 1 /* ?1 */ AND \"id\" = ?", 1));
+    expect(condition_holds(db, "id = 1 -- ?1\n AND ? = 5", 5));
+    expect(condition_holds(db, "id = ? AND [id] = 1", 1));
 } @test
 
 an_every_row_flag_survives_joining_with_no_condition :: (t: *Test) {
@@ -1279,7 +1300,186 @@ a_partial_row_filters_and_orders_on_any_column_of_the_table :: (t: *Test) {
     expect_equal(gone, 1);
     expect_equal(raw_int(db, "select count(*) from people"), 2);
 
+    ages, e6 := select_values(db, int, Mail_Only, #code it.age, #code it.nick != null, order_by = #code it.age);
+    defer free_values(ages);
+    expect_equal(e6.kind, Sqlite_Error_Kind.NONE, e6.message);
+    expect_equal(ages.count, 2);
+    expect_equal(ages[1], 50);
+
     // It reads only what it holds, and the SQL says so.
     sql := to_sql(Mail_Only, #code it.age > 3);
     expect(begins_with(sql, "SELECT \"id\", \"email_address\" FROM \"people\" WHERE (\"age\" > 3)"), sql);
+} @test
+
+dynamic_conditions_on_a_partial_row_see_the_whole_table_too :: (t: *Test) {
+    db := list_db(); defer close(*db);
+    Columns: Orm_Columns(Mail_Only);
+    rows, e1 := select_dynamic(db, Mail_Only, sorted(Columns.age > 35, Columns.age, .DESC));
+    defer free_rows(rows);
+    expect_equal(e1.kind, Sqlite_Error_Kind.NONE, e1.message);
+    expect_equal(rows.count, 2);
+    expect_equal(rows[0].email, "c@x");
+    expect_equal(rows[1].id, 2);
+    total, e2 := count_dynamic(db, Mail_Only, is_null(Columns.nick));
+    expect_equal(total, 1);
+} @test
+
+// ---- Blobs read one at a time, and their lists ----
+
+Blob_Row :: struct @table(blob_rows) { id: s64; @primary_key data: [] u8; maybe: Orm_Nullable([] u8); }
+
+blobs_read_alone_are_owned_and_freed :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Blob_Row);
+    exec(db, "insert into blob_rows(id, data, maybe) values (1, x'0102', x'AA'), (2, x'', null), (3, x'030405', x'')");
+
+    list, e1 := select_values(db, [] u8, Blob_Row, #code it.data, order_by = #code it.id);
+    defer free_values(list);
+    raw, e2 := fetch_values(db, [] u8, "select data from blob_rows order by id");
+    defer free_values(raw);
+    maybe, e3 := select_values(db, Orm_Nullable([] u8), Blob_Row, #code it.maybe, order_by = #code it.id);
+    defer free_values(maybe);
+    one, e4 := select_value(db, [] u8, Blob_Row, #code it.data, #code it.id == 3);
+    defer array_free(one);
+    two, e5 := fetch_value(db, Orm_Nullable([] u8), "select maybe from blob_rows where id = 1");
+    defer array_free(two.value);
+    exec(db, "delete from blob_rows");
+    churn(db);
+
+    expect_equal(e1.kind, Sqlite_Error_Kind.NONE, e1.message);
+    expect_equal(list.count, 3);
+    expect_equal(list[0].count, 2);
+    expect_equal(list[0][1], 2);
+    expect_equal(list[1].count, 0);
+    expect_equal(list[2][2], 5);
+    expect_equal(e2.kind, Sqlite_Error_Kind.NONE, e2.message);
+    expect_equal(raw[2][0], 3);
+    expect_equal(e3.kind, Sqlite_Error_Kind.NONE, e3.message);
+    expect_equal(maybe[0].value[0], 0xAA);
+    expect(!maybe[1].has_value);
+    expect(maybe[2].has_value);
+    expect_equal(maybe[2].value.count, 0);
+    expect_equal(one.count, 3);
+    expect_equal(one[1], 4);
+    expect_equal(two.value[0], 0xAA);
+} @test
+
+Blob_Bytes :: #type,distinct [] u8;
+
+an_empty_value_read_alone_can_be_freed_like_any_other :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Blob_Row);
+    exec(db, "insert into blob_rows(id, data, maybe) values (1, x'', x''), (2, x'0102', null)");
+
+    blob, e1 := select_value(db, [] u8, Blob_Row, #code it.data, #code it.id == 1);
+    expect_equal(e1.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(blob.count, 0);
+    array_free(blob);
+
+    text, e2 := fetch_value(db, string, "select ''");
+    expect_equal(e2.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(text.count, 0);
+    free(text);
+
+    held, e3 := fetch_value(db, Orm_Nullable([] u8), "select maybe from blob_rows where id = 1");
+    expect(held.has_value);
+    array_free(held.value);
+
+    distinct, e4 := select_values(db, Blob_Bytes, Blob_Row, #code it.data, order_by = #code it.id);
+    defer free_values(distinct);
+    exec(db, "delete from blob_rows");
+    churn(db);
+    expect_equal(e4.kind, Sqlite_Error_Kind.NONE, e4.message);
+    expect_equal((cast([] u8) distinct[1])[1], 2);
+} @test
+
+// ---- insert_id and a @db_default key: a rowid is known afterwards, and anything else isn't ----
+
+Rowid_Default :: struct @table(rowid_defaults) { id: s64; @primary_key @db_default(5) name: string; }
+
+insert_id_returns_a_rowid_even_with_a_db_default :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Rowid_Default);
+    exec(db, "insert into rowid_defaults(id, name) values (41, 'first')");
+    id, err := insert_id(db, Rowid_Default.{name = "x"});
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(id.value, 42);
+    expect_equal(raw_text(db, "select name from rowid_defaults where id = 42"), "x");
+} @test
+
+// ---- A delete on a vector model, with its commit blocked ----
+
+a_vector_delete_changes_nothing_when_its_commit_fails :: (t: *Test) {
+    assert(enable_sqlite_vectors().kind == .NONE);
+    db, path := blocked_writer(t, "vector_delete.db"); defer close(*db);
+    assert(create_table(db, Busy_Vector).kind == .NONE);
+    row: Busy_Vector;
+    row.shade = .[1, 0, 0];
+    id, added := insert_id(db, row);
+    expect_equal(added.kind, Sqlite_Error_Kind.NONE, added.message);
+    row.id = id.value;
+
+    b := block_commits(path);
+    err := delete(db, row);
+    expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
+    err2 := delete_by_id(db, Busy_Vector, id.value);
+    expect_equal(err2.kind, Sqlite_Error_Kind.BUSY);
+    unblock_commits(*b);
+    expect_nothing_left_open(t, db, path);
+
+    // Both the row and its vector are as they were, seen from another connection, and the delete can be done again.
+    again := open_sqlite(path);
+    defer close(*again);
+    enable_vectors(again);
+    expect_equal(raw_int(again, "select count(*) from busy_vectors"), 1);
+    expect_equal(raw_int(again, "select count(*) from busy_vectors_shade"), 1);
+    err = delete(db, row);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(raw_int(again, "select count(*) from busy_vectors"), 0);
+    expect_equal(raw_int(again, "select count(*) from busy_vectors_shade"), 0);
+} @test
+
+// ---- A nearest search through a partial row can filter on the rest of the table, with or without @vector_filter ----
+
+Near_Doc :: struct @table(near_docs) {
+    id:    s64;           @primary_key
+    year:  int;
+    shelf: int;           @vector_filter
+    spot:  [3] float32;   @vector(3,l2)
+}
+
+Near_Spot :: Orm_Partial(Near_Doc, "id, spot");
+
+nearest_through_a_partial_row_filters_on_columns_it_does_not_hold :: (t: *Test) {
+    assert(enable_sqlite_vectors().kind == .NONE);
+    db := open_database(":memory:"); defer close(*db);
+    assert(create_table(db, Near_Doc).kind == .NONE);
+    for 1..5 {
+        row: Near_Doc;
+        row.id = it;
+        row.year = 2000 + it;
+        row.shelf = it % 2;
+        row.spot = .[cast(float32) it, 0, 0];
+        _, err := insert_id(db, row);
+        assert(err.kind == .NONE, err.message);
+    }
+    query := float32.[0, 0, 0];   // The nearest are 1, 2, 3 and so on, at squared distances 1, 4, 9.
+
+    since := 2003;
+    late, e1 := nearest_models(db, Near_Spot, .spot, query, k = 2, where = (#code it.year >= since));
+    defer free_rows(late);
+    expect_equal(e1.kind, Sqlite_Error_Kind.NONE, e1.message);
+    expect_equal(late.count, 2);
+    expect_equal(late[0].row.id, 3);
+    expect_equal(late[1].row.id, 4);
+    expect_equal(late[0].distance, 9.0);
+    expect_equal(late[0].row.spot[0], 3.0);
+
+    even, e2 := nearest_models(db, Near_Spot, .spot, query, k = 1, where = (#code it.shelf == 0));
+    defer free_rows(even);
+    expect_equal(e2.kind, Sqlite_Error_Kind.NONE, e2.message);
+    expect_equal(even[0].row.id, 2);
+
+    sql := nearest_models_sql(Near_Spot, .spot, #code it.year > 3);
+    expect(contains(sql, "\"year\" > 3"), sql);
 } @test
