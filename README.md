@@ -145,7 +145,7 @@ As of 2026-12-06 (trunk at `ca1ffbd`):
 - **font, the TrueType text in plugin editors:** all five except one macOS arm64 job.
 - **miniaudio and standalone plugin apps:** Linux and Windows; archives tested on all five.
 - **Display scaling for plugin editors:** follows the host's scale, or else the desktop's (X11 `Xft.dpi`/XSETTINGS and GDK/Qt variables, Windows DPI, macOS backing scale). Verified on Linux only, under Xvfb; Windows and macOS detection is type-checked only.
-- **shell:** Linux only. macOS and Windows are only compile-checked, and its Windows process layer has never run.
+- **shell:** tests and examples pass on all five, native and under `-interp` (run 48452273867), and on Windows that includes real child processes through `CreateProcessW`. Killing a whole process tree: Linux and Windows (run 48456799074); macOS not yet run.
 - **opus:** archives built and tested on all five when published; its RFC 8251 test vectors aren't yet confirmed on macOS.
 - **whisper and llama:** tests with real models pass on all five, against archives built in CI (run 48433634308). The published macOS archives have run only the tests that need no model. On macos-arm64 their threaded tests take far longer than elsewhere, for a reason not yet measured.
 - **RNNoise and its denoise plugin:** all five. On Windows, a CPU with no golden file skips the comparison with RNNoise's exact output and stays green: see [its README](bindings/rnnoise/README.md#tests).
