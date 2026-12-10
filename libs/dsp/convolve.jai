@@ -90,8 +90,10 @@ convolve_fft :: (a: [] $T, b: [] T, mode := Dsp_Convolve_Mode.FULL) -> [] T #mod
 // partition per bin.
 //
 // The output is the convolution delayed by exactly `block_size` samples, its latency, whatever the sizes of the
-// slices given to [process]. Make it with [init] and release it with [close]; the zero value stops [process] with
-// an assertion.
+// slices given to [process]. With `zero_latency`, it's the convolution with no delay at all: each call to [process]
+// then transforms what it has so far, partial block or not, and so costs two more real FFTs of 2 block_size, whatever
+// its size. Use it with a `block_size` near the host's block, not with calls of a few samples. Make a convolver with
+// [init] and release it with [close]; the zero value stops [process] with an assertion.
 //
 // ```jai
 // #import "Math";
@@ -106,7 +108,8 @@ convolve_fft :: (a: [] $T, b: [] T, mode := Dsp_Convolve_Mode.FULL) -> [] T #mod
 Partitioned_Convolver :: struct(T: Type) #modify {
     return T == float32 || T == float64, "dsp.Partitioned_Convolver: T must be float32 or float64";
 } {
-    block_size: int; // also the latency, in samples
+    block_size: int;
+    latency: int; // how late the output is, in samples: block_size, or 0 with zero_latency
     partition_count: int;
 
     // Private to the module.
@@ -119,6 +122,7 @@ Partitioned_Convolver :: struct(T: Type) #modify {
     result: [] T; // 2 block_size: the inverse transform
     pending: [] T; // block_size: output waiting to be played
     position: int; // samples into the current block
+    tail: [] Complex(T); // zero latency only: the current block's sum over every partition but the first
     allocator: Allocator;
 }
 
@@ -126,11 +130,12 @@ Partitioned_Convolver :: struct(T: Type) #modify {
 // work; a power of two or other fast size of at least 16 is best). Copies what it needs of the response, so the
 // caller may free it. Allocates about 4 response lengths plus 10 block sizes of `T` from `context.allocator`; release
 // them with [close]. Calling it again on a convolver re-initializes it.
-init :: (c: *Partitioned_Convolver($T), impulse_response: [] T, block_size: int) {
+init :: (c: *Partitioned_Convolver($T), impulse_response: [] T, block_size: int, zero_latency := false) {
     assert(block_size >= 1, "dsp.init: a Partitioned_Convolver needs a block size of at least 1, not %", block_size);
     close(c);
     c.allocator = context.allocator;
     c.block_size = block_size;
+    c.latency = ifx zero_latency then 0 else block_size;
     b := block_size;
     bins := b + 1;
     p := max(1, (impulse_response.count + b - 1) / b);
@@ -142,6 +147,7 @@ init :: (c: *Partitioned_Convolver($T), impulse_response: [] T, block_size: int)
     c.frame = NewArray(2 * b, T);
     c.result = NewArray(2 * b, T, false);
     c.pending = NewArray(b, T);
+    if zero_latency c.tail = NewArray(bins, Complex(T), false);
 
     // Each partition is b samples of the response followed by b zeros.
     for k: 0..p - 1 {
@@ -160,6 +166,15 @@ process :: (c: *Partitioned_Convolver($T), input: [] T, output: [] T) {
     assert(c.block_size > 0, "dsp.process: the Partitioned_Convolver isn't initialized; use init");
     assert(input.count == output.count, "dsp.process: input has % samples and output %", input.count, output.count);
     b := c.block_size;
+    if c.latency == 0 {
+        done := 0;
+        while done < input.count {
+            count := min(input.count - done, b - c.position);
+            convolve_partial(c, array_view(input, done, count), array_view(output, done, count));
+            done += count;
+        }
+        return;
+    }
     for i: 0..input.count - 1 {
         x := input[i];
         output[i] = c.pending[c.position];
@@ -192,6 +207,7 @@ close :: (c: *Partitioned_Convolver) {
     array_free(c.frame);
     array_free(c.result);
     array_free(c.pending);
+    array_free(c.tail);
     c.* = .{};
 }
 
@@ -223,6 +239,50 @@ convolve_block :: (c: *Partitioned_Convolver($T)) #no_abc {
     memcpy(c.pending.data, c.result.data + b, b * size_of(T));
     // This block becomes the previous one.
     memcpy(c.frame.data, c.frame.data + b, b * size_of(T));
+}
+
+// Zero latency: `input` fits in what's left of the current block. Everything but the first partition meets only whole
+// blocks, so that sum is made once per block; the first partition meets the block so far. What's in the frame after
+// that is the previous block's, but a sample can only reach later ones, so the result is right up to the end of `input`.
+convolve_partial :: (c: *Partitioned_Convolver($T), input: [] T, output: [] T) #no_abc {
+    b := c.block_size;
+    bins := b + 1;
+    p := c.partition_count;
+    if c.position == 0 {
+        c.newest = ifx c.newest == 0 then p - 1 else c.newest - 1;
+        for *c.tail it.* = .{};
+        for k: 1..p - 1 {
+            slot := c.newest + k;
+            if slot >= p slot -= p;
+            x := c.delay_line.data + slot * bins;
+            h := c.partitions.data + k * bins;
+            sum := c.tail.data;
+            for j: 0..bins - 1 {
+                a := x[j];
+                w := h[j];
+                sum[j].re += a.re * w.re - a.im * w.im;
+                sum[j].im += a.re * w.im + a.im * w.re;
+            }
+        }
+    }
+    start := c.position;
+    memcpy(c.frame.data + b + start, input.data, input.count * size_of(T));
+    x := c.delay_line.data + c.newest * bins;
+    fft_forward(*c.plan, c.frame, array_view(c.delay_line, c.newest * bins, bins));
+    h := c.partitions.data;
+    for j: 0..bins - 1 {
+        a := x[j];
+        w := h[j];
+        c.sum[j].re = c.tail[j].re + a.re * w.re - a.im * w.im;
+        c.sum[j].im = c.tail[j].im + a.re * w.im + a.im * w.re;
+    }
+    fft_inverse(*c.plan, c.sum, c.result);
+    memcpy(output.data, c.result.data + b + start, input.count * size_of(T));
+    c.position += input.count;
+    if c.position == b {
+        c.position = 0;
+        memcpy(c.frame.data, c.frame.data + b, b * size_of(T));
+    }
 }
 
 #scope_module

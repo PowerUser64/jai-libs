@@ -21,18 +21,20 @@ or_else :: (n: Orm_Nullable($T), fallback: T) -> T {
     return ifx n.has_value then n.value else fallback;
 } @UseResult
 
-// A typed foreign key: the id of a row of `Target`. It holds a number and nothing else. Reading it never runs SQL.
-// Self and mutual references are fine. Get one from a row with [id_of], or write `.{42}`.
-Orm_Id :: struct(Target: Type) {
-    value: s64;
+// A typed foreign key: the id of a row of `Target`. It holds the key and nothing else. Reading it never runs SQL.
+// Self and mutual references are fine. Get one from a row with [id_of], or write `.{42}`. For a `Target` whose key is
+// text, such as a UUID, write `Orm_Id(Target, string)`: the type can't be worked out from `Target`, since a model may
+// refer to itself.
+Orm_Id :: struct(Target: Type, Key: Type = s64) {
+    value: Key;
 }
 
-operator == :: (a: Orm_Id($T), b: Orm_Id(T)) -> bool { return a.value == b.value; }
+operator == :: (a: Orm_Id($T, $K), b: Orm_Id(T, K)) -> bool { return a.value == b.value; }
 
-// The `Orm_Id` of a stored row.
-id_of :: (row: $T) -> Orm_Id(T) #modify { return orm_id_modify(T); } {
-    out: Orm_Id(T);
-    out.value = #insert #run tprint("row.%;", single_key_member(T));
+// The `Orm_Id` of a stored row. With a text key it shares the row's string.
+id_of :: (row: $T) -> Orm_Id(T, #run orm_key_type(T)) #modify { return orm_id_modify(T); } {
+    out: Orm_Id(T, #run orm_key_type(T));
+    out.value = cast(type_of(out.value)) #insert #run tprint("row.%;", single_key_member(T));
     return out;
 } @UseResult
 
@@ -178,7 +180,14 @@ model_problem :: (T: Type) -> string {
         if it.target {
             key := single_key(it.target);
             if !key.name return tprint("%.%: Orm_Id(%) needs % to have a one-column key", info.name, it.member, it.target.name, it.target.name);
-            if key.class != .INT && key.class != .ID return tprint("%.%: Orm_Id(%) needs an integer key, but %.% is %", info.name, it.member, it.target.name, it.target.name, key.member, key.sql_type);
+            key_is_id := key.class == .INT || key.class == .ID;
+            key_is_text := key.class == .TEXT || (key.class == .ID && key.sql_type == "TEXT");
+            if it.sql_type == "TEXT" {
+                if !key_is_text return tprint("%.%: Orm_Id(%, string) needs a text key, but %.% is %", info.name, it.member, it.target.name, it.target.name, key.member, key.sql_type);
+            } else {
+                if key_is_text return tprint("%.%: Orm_Id(%) needs an integer key, but %.% is %. Write Orm_Id(%, string)", info.name, it.member, it.target.name, it.target.name, key.member, key.sql_type, it.target.name);
+                if !key_is_id return tprint("%.%: Orm_Id(%) needs an integer key, but %.% is %", info.name, it.member, it.target.name, it.target.name, key.member, key.sql_type);
+            }
         }
         mismatch := default_mismatch(info, it);
         if mismatch return mismatch;
@@ -425,8 +434,15 @@ orm_id_modify :: (T: Type) -> bool, string {
     if problem return false, problem;
     key := single_key(cast(*Type_Info_Struct) T);
     if !key.name return false, tprint("id_of: % has a composite key, so a row has no single id", T);
-    if key.class != .INT && key.class != .ID return false, tprint("id_of: %.% is not an integer key", T, key.member);
+    if key.class != .INT && key.class != .ID && key.class != .TEXT return false, tprint("id_of: %.% is not an integer or text key", T, key.member);
     return true, "";
+}
+
+// What an `Orm_Id` of a row of T holds. Anything but a text key is the plain integer form, and #modify rejects the rest.
+orm_key_type :: (T: Type) -> Type {
+    key := single_key(cast(*Type_Info_Struct) T);
+    if key.sql_type == "TEXT" && (key.class == .TEXT || key.class == .ID) return string;
+    return s64;
 }
 
 single_key_member :: (T: Type) -> string {
@@ -529,8 +545,11 @@ classify :: (c: *Model_Column) {
         return;
     }
     if is_poly(t, type_info(Orm_Id(Orm_Nullable(int)))) {
-        c.sql_type = "INTEGER";
+        key := id_key_type(t);
         c.class = .ID;
+        // Anything else isn't a form SQLite's key can take, which leaves it with no SQL form, and that is an error.
+        if key.type == .STRING c.sql_type = "TEXT";
+        else if key == type_info(s64) c.sql_type = "INTEGER";
         return;
     }
     if t == type_info(Apollo_Time) {
@@ -602,6 +621,12 @@ is_poly :: (t: *Type_Info, instance: *Type_Info) -> bool {
     if t.type != .STRUCT return false;
     source := (cast(*Type_Info_Struct) instance).polymorph_source_struct;
     return source && (cast(*Type_Info_Struct) t).polymorph_source_struct == source;
+}
+
+// What an Orm_Id type holds: s64 or string.
+id_key_type :: (t: *Type_Info) -> *Type_Info {
+    for (cast(*Type_Info_Struct) t).members if it.name == "value" return it.type;
+    return null;
 }
 
 id_target :: (t: *Type_Info) -> *Type_Info_Struct {

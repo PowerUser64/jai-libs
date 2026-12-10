@@ -32,12 +32,17 @@ insert :: (db: $D, value: $T) -> T, Sqlite_Error
     }
 }
 
-// Inserts a row and returns its key, allocating nothing.
-insert_id :: (db: $D, value: $T) -> Orm_Id(T), Sqlite_Error
+// Inserts a row and returns its key, allocating nothing. A text key is the given row's own string, not a copy, so a key
+// the database makes for itself with `@db_default` is a compile error here: use [insert], which reads the row back.
+insert_id :: (db: $D, value: $T) -> Orm_Id(T, #run orm_key_type(T)), Sqlite_Error
 #modify {
     ok, message := orm_whole_model_modify(T, D);
     if !ok return false, message;
-    return orm_id_modify(T);
+    ok, message = orm_id_modify(T);
+    if !ok return false, message;
+    key := single_key(cast(*Type_Info_Struct) T);
+    if key.db_default && !key.auto_key return false, tprint("insert_id: %.% is made by the database, so this call has no key to return. Use insert, which reads the stored row back", T, key.member);
+    return true, "";
 } {
     conn := orm_conn(db);
     #if #run has_vectors(T) {
@@ -72,9 +77,9 @@ insert_row :: (conn: Orm_Conn, value: *$T) -> T, Sqlite_Error {
     return out, .{};
 }
 
-insert_id_row :: (conn: Orm_Conn, value: *$T) -> Orm_Id(T), Sqlite_Error {
+insert_id_row :: (conn: Orm_Conn, value: *$T) -> Orm_Id(T, #run orm_key_type(T)), Sqlite_Error {
     SQL :: #run insert_sql(T, returning = false);
-    out: Orm_Id(T);
+    out: Orm_Id(T, #run orm_key_type(T));
     s, err := orm_prepare(conn, SQL);
     if err.kind return out, err;
     defer orm_release(*s);
@@ -82,8 +87,9 @@ insert_id_row :: (conn: Orm_Conn, value: *$T) -> Orm_Id(T), Sqlite_Error {
     if err.kind return out, err;
     err = orm_run(*s);
     if err.kind return out, err;
-    out.value = last_insert_rowid(conn.db);
-    #if #run !single_key(type_info(T)).auto_key {
+    #if #run single_key(type_info(T)).auto_key {
+        out.value = last_insert_rowid(conn.db);
+    } else {
         // The key was given, and a rowid alias is the only key last_insert_rowid speaks for.
         out = id_of(value.*);
     }
@@ -138,6 +144,78 @@ insert_many :: (db: $D, values: [] $T) -> Sqlite_Error
     return err;
 }
 
+// Inserts each row unless one with the same key or unique column is already there, and returns how many went in, in one
+// transaction, or none if something else fails: a NULL in a `NOT NULL` column or a missing foreign key is still an error.
+//
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// Tag :: struct @table(tags) {
+//     id:   s64;    @primary_key
+//     name: string; @unique
+// }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_table(db, Tag);
+//     n, err := insert_or_ignore(db, Tag.[.{name = "a"}, .{name = "b"}]);
+//     assert(err.kind == .NONE && n == 2);
+//     n, err = insert_or_ignore(db, Tag.[.{name = "b"}, .{name = "c"}]);
+//     assert(err.kind == .NONE && n == 1);
+// }
+// ```
+insert_or_ignore :: (db: $D, values: [] $T) -> inserted: int, Sqlite_Error
+#modify {
+    ok, message := orm_whole_model_modify(T, D);
+    if !ok return false, message;
+    if has_vectors(T) return false, tprint("insert_or_ignore: % has a @vector member, and a row that was ignored must keep its own vector. Check first, or use upsert", T);
+    return true, "";
+} {
+    SQL :: #run tprint("% ON CONFLICT DO NOTHING", insert_sql(T, returning = false));
+    conn := orm_conn(db);
+    outer := in_transaction(conn.db);
+    err: Sqlite_Error;
+    if outer err = savepoint(conn.db, "orm_insert_many");
+    else     err = exec(conn.db, "BEGIN IMMEDIATE");
+    if err.kind return 0, err;
+
+    inserted := 0;
+    s:, err = orm_prepare(conn, SQL);
+    defer orm_release(*s);
+    if !err.kind {
+        for * value: values {
+            err = bind_insert(s, value);
+            if err.kind break;
+            err = exec(s.stmt);
+            if err.kind {
+                err = with_sql(err, SQL);
+                break;
+            }
+            inserted += changes(conn.db);
+        }
+    }
+    if err.kind {
+        if outer {
+            rollback_to_savepoint(conn.db, "orm_insert_many");
+            release_savepoint(conn.db, "orm_insert_many");
+        } else if in_transaction(conn.db) {
+            exec(conn.db, "ROLLBACK");
+        }
+        return 0, err;
+    }
+    if outer err = release_savepoint(conn.db, "orm_insert_many");
+    else     err = exec(conn.db, "COMMIT");
+    if err.kind {
+        // A COMMIT that failed leaves the transaction open, and nothing later would ever make it permanent.
+        if !outer && in_transaction(conn.db) exec(conn.db, "ROLLBACK");
+        return 0, err;
+    }
+    return inserted, .{};
+}
+
 // The row with this key. Not found is not an error: `found` is false and the error is OK.
 find :: (db: $D, $T: Type, key: $K) -> T, found: bool, Sqlite_Error
 #modify {
@@ -162,7 +240,7 @@ find :: (db: $D, $T: Type, key: $K) -> T, found: bool, Sqlite_Error
 } @UseResult
 
 // The row an Orm_Id points at: `org, found, err := find(db, user.org);`.
-find :: (db: $D, id: Orm_Id($T)) -> T, found: bool, Sqlite_Error
+find :: (db: $D, id: Orm_Id($T, $K)) -> T, found: bool, Sqlite_Error
 #modify { return orm_model_modify(T, D); } {
     a, b, c := find(db, T, id.value);
     return a, b, c;
@@ -448,6 +526,46 @@ select_value :: (db: $D, $V: Type, $T: Type, $expression: Code, $where: Code = A
     return n, last;
 } @UseResult
 
+// One computed value per row, as an array in `context.allocator`, ready for `in(it.x, list)`. Free it with [free_values].
+//
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// User :: struct @table(users) {
+//     id:    s64;    @primary_key
+//     email: string; @unique
+//     age:   int = 18;
+// }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_table(db, User);
+//     insert_id(db, User.{email = "a@x", age = 40});
+//     insert_id(db, User.{email = "b@x", age = 20});
+//     emails, err := select_values(db, string, User, #code it.email, #code it.age > 30);
+//     defer free_values(emails);
+//     assert(err.kind == .NONE && emails.count == 1 && emails[0] == "a@x");
+// }
+// ```
+select_values :: (db: $D, $V: Type, $T: Type, $expression: Code, $where: Code = ALL_ROWS, $order_by: Code = NO_ORDER, $descending := false, limit := -1, offset := 0, $call := #caller_code) -> [] V, Sqlite_Error
+#modify { return orm_model_modify(T, D); }
+#expand {
+    conn := orm_conn(db);
+    #insert #run select_values_code(T, expression, where, order_by, descending, call);
+    values, last := collect_values(*s, V, err);
+    return values, last;
+} @UseResult
+
+// Frees what [select_values] or [fetch_values] returned, under the allocator it was made with: each string or blob, and
+// the array.
+free_values :: (values: [] $V) {
+    for values free_view(it);
+    array_free(values);
+}
+
 // Changes the rows matching a filter and returns how many. The filter is required: [update_all] says you mean every row.
 //
 // ```jai
@@ -579,14 +697,16 @@ key_type_check :: (T: Type, K: Type) -> bool, string {
     if a == key.value_type return true, "";
     if is_poly(a, type_info(Orm_Id(Orm_Nullable(int)))) {
         target := id_target(a);
-        if key.class == .INT && target == info return true, "";
+        id_is_text := id_key_type(a).type == .STRING;
+        if key.class == .INT && !id_is_text && target == info return true, "";
+        if key.class == .TEXT && id_is_text && target == info return true, "";
         if key.class == .ID && a == key.value_type return true, "";
         return false, tprint("This key is an Orm_Id(%), and % is what was asked for", target.name, T);
     }
-    if key.class == .INT || key.class == .ID {
+    if key.class == .INT || (key.class == .ID && key.sql_type != "TEXT") {
         if a.type == .INTEGER return true, "";
     }
-    if key.class == .TEXT && a.type == .STRING return true, "";
+    if (key.class == .TEXT || (key.class == .ID && key.sql_type == "TEXT")) && a.type == .STRING return true, "";
     if key.class == .BLOB && a.type == .ARRAY return true, "";
     return false, tprint("%.% is %, and this key is a %", T, key.member, type_text(key.value_type), type_text(a));
 }
@@ -756,6 +876,7 @@ owned_paths :: (T: Type) -> [] string {
         t := it.value_type;
         while t.type == .VARIANT t = (cast(*Type_Info_Variant) t).variant_of;
         if t.type == .STRING || t == type_info([] u8) array_add(*out, path);
+        else if it.class == .ID && it.sql_type == "TEXT" array_add(*out, tprint("%.value", path));
     }
     return out;
 }
@@ -808,6 +929,52 @@ first_row :: (s: *Orm_Stmt, $T: Type, first_error: Sqlite_Error) -> T, found: bo
     return out, true, .{};
 }
 
+// What a value holds that was read in place, and so needs freeing or copying. The rest hold nothing.
+free_view :: (value: $V) {
+    SHAPE :: #run shape_of(type_info(V));
+    #if SHAPE == .STRING || SHAPE == .BYTES {
+        if value.count free(value.data);
+    } else #if SHAPE == .ID || SHAPE == .NULLABLE {
+        free_view(value.value);
+    } else #if SHAPE == .VARIANT {
+        Base :: #run base_type(type_info(V));
+        free_view(cast(Base) value);
+    }
+}
+
+// Copies a value read in place, so that it outlives the statement.
+own_value :: (out: *$V) {
+    SHAPE :: #run shape_of(type_info(V));
+    #if SHAPE == .STRING || SHAPE == .BYTES {
+        copy_view(out);
+    } else #if SHAPE == .ID || SHAPE == .NULLABLE {
+        own_value(*out.value);
+    } else #if SHAPE == .VARIANT {
+        Base :: #run base_type(type_info(V));
+        own_value(cast(*Base) out);
+    }
+}
+
+collect_values :: (s: *Orm_Stmt, $V: Type, first_error: Sqlite_Error) -> [] V, Sqlite_Error {
+    defer orm_release(s);
+    out: [..] V;
+    if first_error.kind return out, first_error;
+    while true {
+        has_row, err := step(s.stmt);
+        if !err.kind && !has_row break;
+        item: V;
+        if !err.kind err = read_value(s.stmt, 0, *item, "the result");
+        if err.kind {
+            free_values(cast([] V) out);
+            empty: [] V;
+            return empty, with_sql(err, sql_text(s.stmt));
+        }
+        own_value(*item);
+        array_add(*out, item);
+    }
+    return out, .{};
+}
+
 first_value :: (s: *Orm_Stmt, $V: Type, first_error: Sqlite_Error) -> V, Sqlite_Error {
     defer orm_release(s);
     out: V;
@@ -818,11 +985,7 @@ first_value :: (s: *Orm_Stmt, $V: Type, first_error: Sqlite_Error) -> V, Sqlite_
     err = read_value(s.stmt, 0, *out, "the result");
     if err.kind return out, err;
     // A string read in place wouldn't outlive the statement's release, below.
-    #if V == string || V == [] u8 {
-        copy_view(*out);
-    } else #if V == Orm_Nullable(string) || V == Orm_Nullable([] u8) {
-        copy_view(*out.value);
-    }
+    own_value(*out);
     return out, .{};
 }
 
@@ -857,6 +1020,21 @@ new_walk :: (T: Type) -> Filter_Walk {
     return w;
 }
 
+// A walk for filters and orders, which may use any column of the table. An Orm_Partial says what to read or write, not
+// what to look at.
+new_table_walk :: (T: Type) -> Filter_Walk {
+    w := new_walk(T);
+    use_whole_table(*w, T);
+    return w;
+}
+
+use_whole_table :: (w: *Filter_Walk, T: Type) {
+    if !is_partial(T) return;
+    parent := partial_parent(T);
+    w.info = cast(*Type_Info_Struct) parent;
+    w.columns = columns_for_checks(w.info);
+}
+
 select_sql_parts :: (w: *Filter_Walk, T: Type, where: Code, order_by: Code, descending: bool, paged: bool) -> string {
     condition := walk_filter(w, where, "", "");
     order := walk_order(w, order_by, descending);
@@ -869,7 +1047,7 @@ select_sql_parts :: (w: *Filter_Walk, T: Type, where: Code, order_by: Code, desc
 }
 
 select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Code, paged: bool) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     sql := select_sql_parts(*w, T, where, order_by, descending, paged);
     if w.problem {
         report_walk(*w, call);
@@ -882,21 +1060,21 @@ select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Co
 }
 
 filter_sql_text :: (T: Type, where: Code) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     text := walk_filter(*w, where, "", "");
     if w.problem report_walk(*w, where);
     return text;
 }
 
 select_sql_text :: (T: Type, where: Code, order_by: Code, descending: bool) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     text := select_sql_parts(*w, T, where, order_by, descending, false);
     if w.problem report_walk(*w, where);
     return text;
 }
 
 aggregate_code :: (T: Type, what: string, where: Code, call: Code) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     condition := walk_filter(*w, where, "", "");
     if w.problem {
         report_walk(*w, call);
@@ -908,7 +1086,7 @@ aggregate_code :: (T: Type, what: string, where: Code, call: Code) -> string {
 }
 
 select_value_code :: (T: Type, expression: Code, where: Code, call: Code) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     what := walk(*w, code_root(expression));
     condition := walk_filter(*w, where, "", "");
     if w.problem {
@@ -920,8 +1098,27 @@ select_value_code :: (T: Type, expression: Code, where: Code, call: Code) -> str
     return statement_code(*w, sql);
 }
 
+select_values_code :: (T: Type, expression: Code, where: Code, order_by: Code, descending: bool, call: Code) -> string {
+    w := new_table_walk(T);
+    what := walk(*w, code_root(expression));
+    condition := walk_filter(*w, where, "", "");
+    order := walk_order(*w, order_by, descending);
+    if w.problem {
+        report_walk(*w, call);
+        return "";
+    }
+    sql := tprint("SELECT % FROM %", what.text, sql_name(orm_table_name(T)));
+    if condition sql = tprint("% WHERE %", sql, condition);
+    if order sql = tprint("% ORDER BY %", sql, order);
+    sql = tprint("% LIMIT ? OFFSET ?", sql);
+    b: String_Builder;
+    append(*b, statement_code(*w, sql));
+    print_to_builder(*b, "if !err.kind err = bind(s, %, limit);\nif !err.kind err = bind(s, %, offset);\n", w.parameters.count + 1, w.parameters.count + 2);
+    return builder_to_string(*b);
+}
+
 exists_code :: (T: Type, where: Code, call: Code) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     condition := walk_filter(*w, where, "", "");
     if w.problem {
         report_walk(*w, call);
@@ -938,6 +1135,7 @@ update_where_code :: (T: Type, set: Code, where: Code, call: Code, required: str
     w.allow_vector_sets = true;
     assignments := walk_assignments(*w, set);
     first_condition := w.parameters.count;
+    use_whole_table(*w, T);
     condition := walk_filter(*w, where, required, tprint("update_all(db, %, ...)", T));
     if w.problem {
         report_walk(*w, call);
@@ -982,7 +1180,7 @@ update_where_code :: (T: Type, set: Code, where: Code, call: Code, required: str
 }
 
 delete_where_code :: (T: Type, where: Code, call: Code, required: string) -> string {
-    w := new_walk(T);
+    w := new_table_walk(T);
     condition := walk_filter(*w, where, required, tprint("delete_all(db, %)", T));
     if w.problem {
         report_walk(*w, call);

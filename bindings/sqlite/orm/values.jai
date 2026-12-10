@@ -17,8 +17,13 @@ read_value :: (s: Sqlite_Stmt, index: int, out: *$V, label: string) -> Sqlite_Er
         stored := column_type(s, index);
         if stored == .NULL return null_error(label);
         #if SHAPE == .ID {
-            if stored != .INTEGER return storage_error(label, stored, "an integer");
-            out.value = column(s, index, s64);
+            #if type_of(out.value) == string {
+                if stored != .TEXT return storage_error(label, stored, "text");
+                out.value = column(s, index, string);
+            } else {
+                if stored != .INTEGER return storage_error(label, stored, "an integer");
+                out.value = column(s, index, s64);
+            }
         } else #if SHAPE == .BOOL {
             if stored != .INTEGER return storage_error(label, stored, "an integer");
             out.* = column(s, index, s64) != 0;

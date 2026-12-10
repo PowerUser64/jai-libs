@@ -101,3 +101,31 @@ smoother_fills_and_applies_blocks :: (t: *Test) {
     apply(*b, gain);
     for gain expect_near(it, 2 * ramp[it_index], 1.0e-15);
 } @test
+
+// A plugin sets the target every block with its parameter's value. That mustn't restart the ramp, which would then
+// only ever cover a fraction of what's left, and never arrive. It lands on sample 960 of a 20 ms ramp at 48 kHz.
+smoother_set_to_the_same_target_keeps_its_ramp :: (t: *Test) {
+    s: Smoother;
+    init(*s, time_ms = 20, rate = 48000, mode = .LINEAR);
+    arrived := -1;
+    for n: 0..4799 {
+        if n % 64 == 0 set_target(*s, 1);
+        if tick(*s) == 1 && arrived < 0 arrived = n + 1;
+    }
+    expect_equal(arrived, 960);
+    // The ramp is straight: halfway at 480, as if set once.
+    reset(*s, 0);
+    set_target(*s, 1);
+    value: float;
+    for 1..480 {
+        set_target(*s, 1);
+        value = tick(*s);
+    }
+    expect(abs(value - 0.5) < 1.0e-4, tprint("% at 480 samples", value));
+    // A different target does start a new ramp of the same length, from where it is.
+    set_target(*s, 0);
+    for 1..959 value = tick(*s);
+    expect(value > 0 && is_smoothing(s));
+    expect_equal(tick(*s), cast(float) 0);
+    expect(!is_smoothing(s));
+} @test

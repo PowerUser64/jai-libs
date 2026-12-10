@@ -1,9 +1,9 @@
 // Window tests: scipy.signal.get_window's values, and the properties windows are chosen for.
 
-#import "dsp"; // before Math, whose own `Complex` would otherwise be the one these files see
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "dsp";
 #import,dir "fft_golden";
 
 window_matches_scipy :: (t: *Test) {
@@ -86,4 +86,20 @@ window_works_in_run :: (t: *Test) {
     w := make_window(float32, .BLACKMAN_HARRIS, 8);
     defer array_free(w);
     for w expect(it == WINDOW_AT_COMPILE_TIME[it_index]);
+} @test
+
+// A beta that isn't a number gives back what it is rather than hanging, and one past float64's range for I0 ends too.
+kaiser_ends_whatever_beta_is :: (t: *Test) {
+    zero: float64 = 0;
+    for beta: float64.[zero / zero, 1 / zero, 1.0e6] {
+        w := make_window(float64, .KAISER, 9, beta = beta);
+        array_free(w);
+        h, error := fir_kaiser(9, 100, 1000, beta);
+        array_free(h);
+    }
+    // And a finite one still has its value: I0(90) over I0(0)'s worth, at the window's middle and end.
+    w := make_window(float64, .KAISER, 9, symmetric = true, beta = 90);
+    defer array_free(w);
+    expect_equal(w[4], 1.0);
+    expect(w[0] > 0 && w[0] < 1.0e-30, tprint("end of the window %", w[0]));
 } @test
