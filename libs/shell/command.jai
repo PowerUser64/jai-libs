@@ -9,8 +9,8 @@ Shell_Redirect :: struct {
 }
 
 Shell_Redirect_Kind :: enum u8 {
-    DEFAULT;      // stdin and stdout: this program's own; stderr: this program's, with the last lines kept for error messages
-    INHERIT;      // this program's own handle, passed on untouched (for stderr: no copy is kept, so a child sees the terminal)
+    DEFAULT;      // this program's own handle, passed on untouched
+    INHERIT;      // the same, stated: for stdin it also holds for a job in a process group of its own, see [kill]
     NULL;         // /dev/null or NUL
     READ_FILE;    // < path
     TEXT;         // <<< text
@@ -18,7 +18,7 @@ Shell_Redirect_Kind :: enum u8 {
     APPEND_FILE;  // >> path
     TO_STDOUT;    // 2>&1
     TO_STDERR;    // 1>&2
-    CAPTURE;      // stderr only: kept in `Shell_Result.stderr`, and not shown
+    CAPTURE;      // stderr only: read to its end, kept in `Shell_Result.stderr`, and not shown
 }
 
 NULL_DEVICE :: Shell_Redirect.{kind = .NULL};
@@ -93,6 +93,7 @@ Shell_Status :: enum u8 {
     EXITED;        // `exit_code` holds its code
     SIGNALED;      // killed by `signal` (Linux, macOS)
     TIMED_OUT;     // killed after its `timeout_ms`
+    NEEDS_TERMINAL;   // stopped by the system for using the terminal from a process group of its own, then killed
     NOT_STARTED;   // the program wasn't found or couldn't be started
 }
 
@@ -287,9 +288,8 @@ is_running :: (job: *Shell_Job) -> bool {
     if !s return false;
     // Not reaped here: on Linux and macOS a process waiting to be reaped keeps its group's number from being reused,
     // so [kill] can't reach a stranger however long this job is kept.
-    for *s.processes if !it.finished && !os_has_ended(*it.process) return true;
-    // Not the stderr threads: see [wait] on what can hold those up.
-    for s.pumps if it.kind != .TEE_TAIL && !thread_is_done(*it.thread, 0) return true;
+    for *s.processes if !it.finished && os_wait_end(*it.process, 0, false) != .ENDED return true;
+    for s.pumps if !thread_is_done(*it.thread, 0) return true;
     return false;
 }
 
@@ -298,11 +298,8 @@ is_running :: (job: *Shell_Job) -> bool {
 // On Linux and macOS that's SIGTERM to the job's process group (with `force`, SIGKILL). On Windows every process of
 // its job object is terminated either way, since Windows has no request to stop.
 //
-// A job from [start], or anything with a `timeout_ms`, runs in a process group of its own so this can reach all of
-// it. Ctrl-C, a hangup or SIGTERM to this program are passed on to those groups, unless the program has its own
-// handler for that signal. A process in such a group that reads the terminal or changes its modes is stopped by the
-// system, so give it another `stdin`, or set `foreground`, which keeps it in this program's group: kill and timeouts
-// then reach only the job's own processes.
+// A job from [start], or anything with a `timeout_ms`, runs in a process group of its own so this can reach all of it.
+// "Killing and timeouts" in the README has what follows from that: signals, and the terminal.
 kill :: (job: *Shell_Job, force := false) {
     if !job.state return;
     job.state.killed = true;
@@ -311,10 +308,10 @@ kill :: (job: *Shell_Job, force := false) {
 
 // Waits for the job to end and releases it; then reports as [run] does. Safe on a zero or finished job.
 //
-// That means the end of its processes and of the pipes it reads. A daemon left behind holding a pipe (`sh -c "server &"`)
-// holds up captured output until it ends, as `$(server &)` does in a shell. Its stderr pipe is one nobody asked for, so
-// that's given up after half a second, as a shell with stderr on the terminal wouldn't wait at all. It then gets a
-// write error if it ever writes there.
+// That means the end of its processes and of the pipes it reads. Captured output and `stderr = CAPTURE` are read to
+// their end, so a daemon left behind holding one (`sh -c "server &"`) holds this up until it ends, as `$(server &)` does
+// in a shell and `subprocess.run(capture_output=True)` does in Python. `timeout_ms` is the bound, and otherwise leave
+// the daemon's output uncaptured: handles that aren't captured aren't waited for.
 wait :: (job: *Shell_Job) -> Shell_Result, error: string {
     s := job.state;
     if !s return .{}, "";
@@ -324,25 +321,35 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
     start_time := s.start_time;
     timed_out := false;
 
+    // Every process is left unreaped until the end, so the number naming its group can't be given to another process
+    // while anything here may still signal that group.
     for *s.processes {
         if it.finished continue;
-        remaining := -1;
-        if deadline_ms >= 0 && !timed_out {
-            remaining = max(0, deadline_ms - to_milliseconds(current_time_monotonic() - start_time));
+        while true {
+            // Blocking would do, but for what only a look can see: a timeout, this program's Ctrl-C, a stopped process.
+            ms := -1;
+            if s.grouped || (deadline_ms >= 0 && !timed_out) ms = PROCESS_LOOK_MS;
+            state := os_wait_end(*it.process, ms, s.grouped);
+            if state == .ENDED break;
+            if state == .NEEDS_TERMINAL && !it.needed_terminal {
+                it.needed_terminal = true;
+                stop_processes(s, true);
+                continue;
+            }
+            pass_on_interrupt(s);
+            if deadline_ms >= 0 && !timed_out && to_milliseconds(current_time_monotonic() - start_time) >= deadline_ms {
+                timed_out = true;
+                stop_processes(s, true);
+            }
         }
-        if timed_out remaining = -1;
-        w := os_wait(*it.process, remaining);
-        if !w.done {
-            timed_out = true;
-            stop_processes(s, true);
-            w = os_wait(*it.process, -1);
-        }
-        it.finished = true;
-        it.wait = w;
     }
 
     timed_out = join_pumps(s, deadline_ms, timed_out);
     os_group_close(*s.group);
+    for *s.processes if !it.finished {
+        it.wait = os_wait(*it.process, -1);
+        it.finished = true;
+    }
 
     result: Shell_Result;
     stages := NewArray(s.stage_count, Shell_Stage_Result,, temp);
@@ -352,6 +359,8 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
         if it.start_error {
             r.status = .NOT_STARTED;
             r.error = it.start_error;
+        } else if it.needed_terminal {
+            r.status = .NEEDS_TERMINAL;
         } else if timed_out {
             r.status = .TIMED_OUT;
         } else if it.wait.exited {
@@ -373,7 +382,7 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
     if s.collector result.output = builder_to_string(*s.collector.builder);
     stderr_builder: String_Builder;
     any_stderr := false;
-    for s.processes if it.tail && it.tail.keep_all {
+    for s.processes if it.tail {
         any_stderr = true;
         append(*stderr_builder, builder_to_string(*it.tail.builder,, temp));
     }
@@ -467,7 +476,7 @@ command_text :: (c: Shell_Command) -> string {
 SIGPIPE_NUMBER :: 13;
 TAIL_BYTES :: 2048;
 KILL_GRACE_MS :: 1000;   // how long pipes may stay open after a kill, held by something that escaped it
-STDERR_GRACE_MS :: 500;  // how long a stderr pipe may stay open after every process has ended, held by something left behind
+PROCESS_LOOK_MS :: 10;   // how often [wait] looks when it has more than the end of a process to watch for
 
 Pump_Kind :: enum u8 { FEED; COLLECT; TEE_TAIL; FILTER; }
 
@@ -486,7 +495,6 @@ Pump :: struct {
     tail_total: int;
     error: string;   // from the job's allocator
     allocator: Allocator;
-    keep_all: bool;       // TEE_TAIL with stderr = CAPTURE: goes to `builder`, and isn't shown
     stop: bool;           // set by [join_pumps]: give up on the pipes
     stopped_early: bool;  // a filter that returned before the end of its input
 }
@@ -499,6 +507,7 @@ Process_Entry :: struct {
     ok_codes: [] int;
     start_error: string;   // temporary
     finished: bool;
+    needed_terminal: bool;
     wait: Os_Wait;
     tail: *Pump;
 }
@@ -514,6 +523,16 @@ Job_State :: struct {
     group: Os_Group;
     grouped: bool;
     killed: bool;
+    interrupt_was_set: bool;   // Extensions/Io's flag, as it was when this job started or last passed it on
+}
+
+// With `catch_interrupts` from Extensions/Io, this program's handler takes Ctrl-C instead of passing it on, and it
+// doesn't reach a group of its own from the terminal either. So while waiting, that's seen here, and sent on.
+pass_on_interrupt :: (s: *Job_State) {
+    if !s.grouped return;
+    now_set := Io.interrupted();
+    if now_set && !s.interrupt_was_set os_group_interrupt(*s.group);
+    s.interrupt_was_set = now_set;
 }
 
 stop_processes :: (s: *Job_State, force: bool) {
@@ -531,30 +550,22 @@ join_pumps :: (s: *Job_State, deadline_ms: int, already_timed_out: bool) -> bool
     now :: () -> int #expand { return to_milliseconds(current_time_monotonic() - began); }
     give_up_at := -1;
     if timed_out || s.killed give_up_at = now() + KILL_GRACE_MS;
-    stderr_until := now() + STDERR_GRACE_MS;
     for pump: s.pumps {
         while true {
             wait_ms := -1;
             if give_up_at >= 0 wait_ms = max(0, give_up_at - now());
             else if deadline_ms >= 0 wait_ms = max(0, deadline_ms - now());
-            is_stderr := pump.kind == .TEE_TAIL;
-            if is_stderr {
-                left := max(0, stderr_until - now());
-                wait_ms = ifx wait_ms < 0 then left else min(wait_ms, left);
-            }
+            if s.grouped wait_ms = ifx wait_ms < 0 then PROCESS_LOOK_MS else min(wait_ms, PROCESS_LOOK_MS);
             if thread_is_done(*pump.thread, cast(s32) min(wait_ms, 1_000_000_000)) break;
-            if is_stderr && now() >= stderr_until {
-                pump.stop = true;
-                while !thread_is_done(*pump.thread, 20) os_interrupt_io(*pump.thread);
-                break;
-            }
-            if is_stderr continue;   // the deadline, seen by the next stage's wait
+            pass_on_interrupt(s);
             if give_up_at < 0 {
+                if deadline_ms < 0 || now() < deadline_ms continue;
                 timed_out = true;
                 stop_processes(s, true);
                 give_up_at = now() + KILL_GRACE_MS;
                 continue;
             }
+            if now() < give_up_at continue;
             for s.pumps it.stop = true;
             while !thread_is_done(*pump.thread, 20) os_interrupt_io(*pump.thread);
             break;
@@ -599,6 +610,7 @@ describe_failure :: (r: Shell_Stage_Result, index: int, count: int, timeout_ms: 
     if r.status == {
         case .NOT_STARTED; return tprint("`%`%: %", r.command, where, r.error);
         case .TIMED_OUT; what = tprint("timed out after % ms and was killed", timeout_ms);
+        case .NEEDS_TERMINAL; what = "needs the terminal, which a process group of its own can't use, and was killed: give it another stdin, or set `foreground`";
         case .SIGNALED; what = tprint("was killed by signal %", r.signal);
         case;
             if r.error what = tprint("failed: %", r.error);
@@ -659,12 +671,10 @@ pump_proc :: (thread: *Thread) -> s64 {
                 append(*p.builder, buffer.data, n);
             }
         case .TEE_TAIL;
-            stderr := os_stderr();
             while true {
                 n := os_read_stoppable(p.input, buffer.data, buffer.count, *p.stop);
                 if n <= 0 break;
-                if p.keep_all append(*p.builder, buffer.data, n);
-                else if stderr os_write_all(stderr, buffer.data, n);
+                append(*p.builder, buffer.data, n);
                 for 0..n-1 {
                     p.tail[(p.tail_total + it) % TAIL_BYTES] = buffer[it];
                 }
@@ -778,9 +788,25 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
     first := p.stages[0];
     last := p.stages[n-1];
 
+    // Something that can be killed gets a process group or job object of its own, so that a kill reaches all of it.
+    // Anything else stays in this program's group, where Ctrl-C and the terminal reach it.
+    if background || s.timeout_ms >= 0 {
+        s.grouped = true;
+        for p.stages if !it.is_filter && it.command.foreground s.grouped = false;
+        if s.grouped {
+            os_group_create(*s.group);
+            s.interrupt_was_set = Io.interrupted();
+        }
+    }
+
     // The two ends.
     in_redirect := p.stdin;
     if !first.is_filter && first.command.stdin.kind != .DEFAULT in_redirect = first.command.stdin;
+    // A background group that reads the terminal is stopped by the system, so it gets nothing to read, as a shell gives
+    // `command &` when job control is off.
+    #if OS != .WINDOWS {
+        if s.grouped && !first.is_filter && in_redirect.kind == .DEFAULT && os_is_tty(os_stdin()) in_redirect = NULL_DEVICE;
+    }
     start_in, in_error := open_redirect_in(in_redirect, s, 0, *feeders);
     out_redirect := p.stdout;
     last_owns_stdout := !last.is_filter && last.command.stdout.kind != .DEFAULT;
@@ -811,14 +837,6 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
         parts.allocator = temp;
         for p.stages array_add(*parts, ifx it.is_filter then it.filter.name else command_text(it.command));
         write_error_line(tprint("+ %", join(..parts, " | ",, temp)));
-    }
-
-    // Something that can be killed gets a process group or job object of its own, so that a kill reaches all of it.
-    // Anything else stays in this program's group, where Ctrl-C and the terminal reach it.
-    if background || s.timeout_ms >= 0 {
-        s.grouped = true;
-        for p.stages if !it.is_filter && it.command.foreground s.grouped = false;
-        if s.grouped os_group_create(*s.group);
     }
 
     next_in := start_in;
@@ -870,7 +888,6 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
 
         stage_err: End;
         if c.stderr.kind == {
-            case .DEFAULT; #through;
             case .CAPTURE;
                 read_end, write_end, pipe_error := os_pipe();
                 if pipe_error { stage_err = .{os_stderr(), false}; }
@@ -878,7 +895,6 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
                     tee := new_pump(s, .TEE_TAIL, i);
                     tee.input = read_end;
                     tee.input_owned = true;
-                    tee.keep_all = c.stderr.kind == .CAPTURE;
                     entry.tail = tee;
                     stage_err = .{write_end, true};
                 }
@@ -1045,8 +1061,12 @@ find_program :: (name: string, path_value: string) -> string {
 // from this program's PATH, with this platform's separator, in temporary storage.
 path_with :: (dir: string) -> string {
     value, _ := os_get_env("PATH");
-    #if OS == .WINDOWS return tprint("%;%", replace(dir, "/", "\\",, temp), value);
-    else return tprint("%:%", dir, value);
+    #if OS == .WINDOWS first := replace(dir, "/", "\\",, temp);
+    else first := dir;
+    // An empty entry would mean the current folder.
+    if !value return first;
+    #if OS == .WINDOWS return tprint("%;%", first, value);
+    else return tprint("%:%", first, value);
 }
 
 // The full path of the program a command would run, as `which` prints it, in temporary storage, or "" when there's none.

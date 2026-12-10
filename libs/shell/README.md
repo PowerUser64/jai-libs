@@ -5,8 +5,8 @@ usual commands (`ls`, `cp -r`, `rm -r`, `find`, `grep`, `sort`, `uniq`, `wc`, `c
 It's pure Jai with no C library, MIT licensed, and meant as a safer alternative to bash or fish scripts:
 
 - Arguments are never split, globbed or expanded, so there's nothing to inject into.
-- A failing command is an error value by default (`set -euo pipefail`), and the message names the command, its
-  exit code and the end of its stderr.
+- A failing command is an error value by default (`set -euo pipefail`), and the message names the command and its
+  exit code, with the end of its stderr when you capture that.
 - `rm` refuses `/`, the home folder and the current folder or anything above it, whatever the flags.
 
 ```jai
@@ -24,6 +24,7 @@ main :: () {
     c.dir = "build";
     c.stdout = to_file("build.log");
     c.timeout_ms = 60_000;
+    c.stderr = CAPTURE;
     _, error = run(c);    // "`make -j4` exited with code 2: <its last stderr lines>"
 
     for glob("src/**/*.jai") print("%\n", it);
@@ -108,10 +109,12 @@ path helpers (`realpath`, `which`, `expand_tilde`, `shell_cwd`, `env`) are in te
 `c.stdin = from_file(path) | from_text(text) | NULL_DEVICE`. `c.stdout = to_file(path) | append_to(path) |
 NULL_DEVICE | TO_STDERR`. `c.stderr = to_file(..) | append_to(..) | NULL_DEVICE | TO_STDOUT (2>&1) | INHERIT | CAPTURE`.
 
-By default a child's stderr is copied through to this program's stderr, keeping the last 2 KB for error messages.
-Because the child then writes to a pipe, it can't tell it's on a terminal and may drop its colours. Use
-`c.stderr = INHERIT` to hand it the real handle, or `c.stderr = CAPTURE` for a command you're probing: nothing is shown,
-`result.stderr` has all of it (free with `free_result`), and error messages still carry its end. A `Shell_Pipeline` has its own `stdin`, `stdout` and `timeout_ms`
+A child's stderr is this program's stderr, as in a shell, with nothing in between: colours stay on, and whatever it
+leaves running goes on writing there. Use `c.stderr = CAPTURE` for a command you're probing: nothing is shown,
+`result.stderr` has all of it (free with `free_result`), and error messages carry its end. A capture is read to its end,
+as Python's `capture_output` does: if the command leaves a daemon holding the pipe, `run` waits for the daemon, so set
+`timeout_ms`, which also ends the daemon, or don't capture. The same goes for stdout through `output` and `capture`,
+as with `$(...)`. A `Shell_Pipeline` has its own `stdin`, `stdout` and `timeout_ms`
 for its ends. A command's own redirection wins over the pipe, as in a shell: `a > f | b` gives `b` an empty input.
 `from_text` is written by a thread, so any size works. Use `tee(path)` as a stage.
 
@@ -123,16 +126,28 @@ go on until they ended, so a 300 ms timeout on `sh -c "sleep 6; ..."` took 6 s. 
 a `timeout_ms`, therefore gets its own process group on Linux and macOS (as GNU `timeout` does) and its own job object
 on Windows. A plain `run` has no need and stays in this program's group.
 
-- **Ctrl-C:** the terminal signals only its foreground group, so SIGINT, SIGQUIT, SIGHUP and SIGTERM reaching this
-  program are passed on to those groups and then take their default action, unless this program has set its own handler
-  or ignores them. To clean up on Ctrl-C, call `catch_interrupts` from `Extensions/Io` first: `run` returns with an
-  error like any other, so `defer`s run, and `defer close(*job)` ends any job.
-- **The terminal:** a process outside the foreground group is stopped if it reads the terminal or changes its modes
-  (`sudo`'s password, `less`, an editor). A timeout then kills it. Give it another `stdin`, or set `c.foreground = true`
-  to keep it in this program's group, where a kill or timeout reaches only its own process.
+- **Ctrl-C:** the terminal signals only its foreground group. So the first `start` or `timeout_ms` installs a handler in
+  this program for SIGINT, SIGQUIT, SIGHUP and SIGTERM, for each one still at its default action. It passes the signal on
+  to those groups, then takes the default action. **That's its cost:** a library holds a process-wide signal disposition
+  for the rest of the program, runs in a signal handler (only `kill`, `sigaction` and `raise`), and a handler the program
+  installs later replaces it, without warning, ending the forwarding. It remembers at most 1024 groups at once; jobs
+  beyond that miss a forwarded signal. Handlers already set, and ignored signals, are never written to.
+- **Your own handler:** with `catch_interrupts` from `Extensions/Io`, `wait` and `run` send the job SIGINT when they see
+  the flag rise, and return its error like any other, so `defer`s run. `defer close(*job)` ends jobs you aren't waiting
+  on. A later command isn't stopped by a flag still set from before it started. With any other handler of yours, nothing
+  here knows of the signal: call `kill(*job)` yourself.
+- **The terminal:** a process outside the foreground group is stopped by the system if it reads the terminal or changes
+  its modes. So a job with no `stdin` of its own, when this program's stdin is a terminal, reads nothing, as `command &`
+  does in a shell script. One of this program's own children stopped for using the terminal (`stty`, `sudo`'s password,
+  `less`) is killed, with status `NEEDS_TERMINAL` and an error saying so, rather than waited for. A stopped descendant
+  further down can't be seen from here, and is what `timeout_ms` is for. To give a command the terminal, set
+  `c.foreground = true`, which keeps it in this program's group, where a kill or timeout reaches only its own process.
 - **What escapes:** a descendant in a session or group of its own (`setsid`, a daemon, a `start`ed job of its own) isn't
-  reached on Linux and macOS, and can hold a pipe open: `wait` stops reading a pipe 1 s after a kill or timeout. On
-  Windows nothing escapes, because job objects nest, unless a process was created to break away from its job.
+  reached on Linux and macOS, and can hold a pipe open. So `wait` stops reading a pipe 1 s after a kill or timeout, and
+  what's written after that is lost. On Windows nothing escapes, because job objects nest, unless a process was created
+  to break away from its job.
+- **Not a stranger:** a job's processes aren't collected until the end of `wait`, so the number naming its group can't be
+  reused while a signal might still go to it.
 - A timeout also bounds Jai stages blocked on a pipe or on this program's stdin. A stage busy in its own procedure can't
   be stopped from outside and is waited for.
 
@@ -276,7 +291,7 @@ Each of these has its own assertion per platform in `tests/processes.jai` or `te
 | A crash | status `SIGNALED`, with `signal` set | status `EXITED`, with the exception's code as `exit_code`; the error says "crashed with status 0xc0000005" |
 | Environment names | case-sensitive | case-insensitive: the later `set_env` replaces the earlier one |
 | `system_shell` | `/bin/sh -c` syntax | `cmd.exe` syntax, so scripts usually differ |
-| `cp` | a new file gets the source's permissions, and `cp -r` keeps links | the same, but a link in `cp -r` needs the same privilege as `ln_s` |
+| `cp` | a new file or folder has the source's permissions less the umask from its first moment; `cp -r` keeps links and named pipes | the file's attributes are copied, and a link in `cp -r` needs the same privilege as `ln_s` |
 | Text from `output` | as written | as written, so a program writing `\r\n` has it between lines; `lines` and `read_line` take it off |
 | `.bat`, `.cmd` | not applicable | run through `cmd.exe`, with the refusals above |
 | Program lookup | the execute bit | the extension must be in PATHEXT; it may be left out of the name |
@@ -297,13 +312,24 @@ A relative program path given along with `c.dir` isn't read the same way everywh
   Ctrl-C, see [Killing and timeouts](#killing-and-timeouts).
 - Locale-aware `sort`: only byte order (`LC_ALL=C`). `sort -k`, `sort -t`, `cut -c`, `grep -o`, `grep -A/-B/-C`,
   `sed` beyond `s///`, and `awk` beyond `field(line, n)`.
-- `$(...)` of something that leaves a daemon running waits for the daemon, here as there. A shell's plain `daemon &`
-  doesn't wait, and neither does `run`, once half a second has passed after the program itself ended.
 - `ls -l` style modes and owners: `file_info` has size, time and kind, not permissions. `chmod +x` style strings, and
   `chmod` beyond the read-only bit on Windows.
 - `date -d` parsing. `format_date` covers `%Y %m %d %H %M %S %y %z %s`.
 - `exit_on_error` is process-wide and ends the program. It isn't scoped like `set -e` in a subshell.
 - Startup time: `-interp` compiles the script on every run. Build natively for scripts that run often.
+
+## Breaking changes
+
+No outside users yet, so these were made without a transition. From the first release:
+
+- A child's stderr is this program's, with no pipe in between. An error message no longer has the end of stderr unless
+  `c.stderr = CAPTURE`.
+- `start` and `timeout_ms` put commands in a process group of their own, and take away a terminal as stdin; see
+  [Killing and timeouts](#killing-and-timeouts). `Shell_Status` has `NEEDS_TERMINAL`, and `Shell_Result` has `stderr`.
+- On Windows, a writer before a Jai stage that stopped reading early succeeds whatever its exit code.
+- `cp` gives a new file the source's permissions. `cp -r` gives folders theirs too, keeps links and named pipes, needs
+  the destination's parent to exist, and refuses a copy into itself however deep.
+- `is_link` on Windows is true only for symbolic links and junctions.
 
 ## License
 

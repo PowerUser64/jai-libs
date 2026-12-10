@@ -19,9 +19,10 @@ exit_code_and_error_message :: (t: *Test) {
     expect_equal(result.status, Shell_Status.EXITED);
     expect_equal(result.exit_code, 3);
     expect(contains(error, "exited with code 3"), error);
-    // With stderr left at its default, the error carries its last lines.
-    c.stderr = .{};
+    // With stderr captured, the error carries its last lines.
+    c.stderr = CAPTURE;
     result, error = run(c);
+    free(result.stderr);
     expect(contains(error, "oops-from-stderr"), error);
     expect(contains(error, command_text(c)), error);
 } @test

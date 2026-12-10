@@ -4,6 +4,8 @@
 #import "Basic";
 #import "String";
 #import,dir "../..";
+Io :: #import "Extensions/Io";
+#if OS != .WINDOWS POSIX :: #import "POSIX";
 
 WRITE_FAILED :: 7;
 
@@ -90,7 +92,7 @@ main :: () {
             #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
             program := ifx rest.count > 3 then rest[3] else args[0];
             c := cmd(program, "beat", rest[0], rest[1]);
-            c.stdin = NULL_DEVICE;
+            c.stdin = ifx rest.count > 4 then INHERIT else NULL_DEVICE;
             c.stdout = INHERIT;
             c.stderr = INHERIT;
             #if OS != .WINDOWS { if rest.count > 2 write_file(rest[2], tprint("%", c_getpid())); }
@@ -105,6 +107,126 @@ main :: () {
             c.stderr = INHERIT;
             job, error := start(c);
             if error fail(error);
+        case "leave-behind-holding-stdout";
+            // The same with stdout, which the test captures. The first thing written is this process's number.
+            #if OS != .WINDOWS write_file(rest[2], tprint("%", c_getpid()));
+            c := cmd(args[0], "beat", rest[0], rest[1]);
+            c.stdin = NULL_DEVICE;
+            job, error := start(c);
+            if error fail(error);
+        case "late-stderr";
+            // Writes to stderr some time from now, and only then says it's still alive. A closed stderr would end it first.
+            sleep_milliseconds(number(rest[1]));
+            err("late\n");
+            write_file(rest[0], "alive");
+        case "daemon-writing-to-stderr";
+            // Ends at once, leaving the above behind.
+            c := cmd(args[0], "late-stderr", rest[0], rest[1]);
+            c.stdin = NULL_DEVICE;
+            c.stdout = NULL_DEVICE;
+            job, error := start(c);
+            if error fail(error);
+            err("early\n");
+        case "run-big-stderr";
+            // Stderr from a command run in the plain way: what's written has to get there, however slow the reader.
+            _, error := run(cmd(args[0], "big-stderr", rest[0]));
+            if error fail(error);
+        case "catch-and-wait";
+            // A program with Extensions/Io's handler, whose job is in a group of its own.
+            Io.catch_interrupts();
+            c := cmd(args[0], "sleep", "20000");
+            if rest[0] == "stopped" c = cmd("sh", "-c", "kill -STOP $$");
+            result: Shell_Result;
+            error: string;
+            began := current_time_monotonic();
+            write_string("READY\n");
+            if rest[0] == "timeout" {
+                c.timeout_ms = 60000;
+                result, error = run(c);
+            } else {
+                job, start_error := start(c);
+                if start_error fail(start_error);
+                result, error = wait(*job);
+            }
+            write_string(tprint("% % % %\n", result.status, result.signal, Io.interrupted(), ifx to_milliseconds(current_time_monotonic() - began) < 10000 then "in time" else "late"));
+            // The flag is still set now, and that's no reason to stop what comes next, such as cleaning up.
+            c = cmd(args[0], "sleep", "300");
+            c.timeout_ms = 60000;
+            result, error = run(c);
+            write_string(tprint("afterwards [%]\n", error));
+        case "read-the-terminal";
+            // A job with no stdin of its own, on a terminal.
+            c := cmd("sh", "-c", "read x; echo got=[$x]");
+            if rest[0] == "timeout" c.timeout_ms = 20000;
+            if rest[0] == "foreground" c.foreground = true;
+            write_string("READY\n");
+            job, error := start(c);
+            if error fail(error);
+            result, wait_error := wait(*job);
+            write_string(tprint("% [%]\n", result.status, wait_error));
+        case "change-the-terminal";
+            // A job that changes the terminal's modes is stopped by the system, whatever its stdin.
+            c := cmd("stty", "-echo");
+            c.stdin = INHERIT;
+            write_string("READY\n");
+            job, error := start(c);
+            if error fail(error);
+            result, wait_error := wait(*job);
+            write_string(tprint("% %\n", result.status, contains(wait_error, "set `foreground`")));
+        case "handlers-left-alone";
+            #if OS != .WINDOWS {
+                // A handler with flags that can't be set through signal(), an ignored signal, and one left at its default.
+                ours: POSIX.sigaction_t;
+                ours.sa_sigaction = cast(type_of(ours.sa_sigaction)) noted;
+                ours.sa_flags = cast(s32) POSIX.SA_SIGINFO;
+                POSIX.sigaction(POSIX.SIGINT, *ours, null);
+                ignored: POSIX.sigaction_t;
+                ignored.sa_handler = cast(type_of(ignored.sa_handler)) cast(*void) 1;
+                POSIX.sigaction(POSIX.SIGHUP, *ignored, null);
+                before_int, before_hup: POSIX.sigaction_t;
+                POSIX.sigaction(POSIX.SIGINT, null, *before_int);
+                POSIX.sigaction(POSIX.SIGHUP, null, *before_hup);
+                job, error := start(cmd(args[0], "exit", "0"));
+                if error fail(error);
+                wait(*job);
+                after_int, after_hup, after_term: POSIX.sigaction_t;
+                POSIX.sigaction(POSIX.SIGINT, null, *after_int);
+                POSIX.sigaction(POSIX.SIGHUP, null, *after_hup);
+                POSIX.sigaction(POSIX.SIGTERM, null, *after_term);
+                out(tprint("int % % hup % term %\n",
+                    cast(*void) after_int.sa_sigaction == cast(*void) before_int.sa_sigaction, after_int.sa_flags == before_int.sa_flags,
+                    cast(*void) after_hup.sa_handler == cast(*void) 1,
+                    cast(*void) after_term.sa_handler != null));
+            }
+        case "many-jobs-then-a-tree";
+            // More jobs, one after another, than there are places for groups to be remembered.
+            #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
+            for 1..1100 {
+                job, error := start(cmd(args[0], "exit", "0"));
+                if error fail(error);
+                wait(*job);
+            }
+            write_file(rest[2], tprint("%", c_getpid_any()));
+            c := cmd(args[0], "beat", rest[0], rest[1]);
+            c.stdin = NULL_DEVICE;
+            job, error := start(c);
+            if error fail(error);
+            sleep_milliseconds(60000);
+        case "stop-in-a-job";
+            // Its job stops itself, as something held by a debugger is, and says where it is; this then waits to be signalled.
+            #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
+            write_file(rest[1], tprint("%", c_getpid_any()));
+            c := cmd("sh", "-c", tprint("echo $$ > '%'; kill -STOP $$", rest[0]));
+            c.stdin = NULL_DEVICE;
+            job, error := start(c);
+            if error fail(error);
+            sleep_milliseconds(60000);
+        case "cp-under-umask";
+            #if OS != .WINDOWS {
+                c_umask(cast(u32) string_to_int(rest[0], 8));
+                error := cp(rest[1], rest[2], recursive = true);
+                if error fail(error);
+            }
         case "timeout-reading-stdin";
             // A Jai stage reading this program's stdin, which never ends, with a timeout on the pipeline.
             pass :: (line: string) -> string { return line; }
@@ -137,6 +259,13 @@ beat :: (path: string, ms: s32) {
         append_file(path, ".");
         sleep_milliseconds(20);
     }
+}
+
+#if OS != .WINDOWS {
+    noted :: (signal: s32, info: *POSIX.siginfo_t, context_: *void) #c_call {}
+    c_getpid_any :: () -> s32 { return c_getpid(); }
+} else {
+    c_getpid_any :: () -> s32 { return 0; }
 }
 
 number :: (s: string) -> s32 {
@@ -201,6 +330,7 @@ copy_input :: (limit: int) {
     c_getpgrp :: () -> s32 #foreign libc "getpgrp";
     c_getpid :: () -> s32 #foreign libc "getpid";
     c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc "kill";
+    c_umask :: (mask: u32) -> u32 #foreign libc "umask";
     c_signal :: (signal: s32, handler: *void) -> *void #foreign libc "signal";
 
     read_input :: (buffer: *u8, count: int) -> int {

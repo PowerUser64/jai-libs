@@ -205,8 +205,26 @@ os_group_close :: (group: *Os_Group) {
     group.job = null;
 }
 
-os_has_ended :: (process: *Os_Process) -> bool {
-    return !process.handle || WaitForSingleObject(process.handle, 0) == 0;
+// Windows' Extensions/Io has no signals to catch, but a program can still set its flag by hand.
+os_group_interrupt :: (group: *Os_Group) {
+    if group.job TerminateJobObject(group.job, 1);
+}
+
+Os_End :: enum u8 { RUNNING; ENDED; NEEDS_TERMINAL; }
+
+// Waits up to `timeout_ms` (-1: for ever) for the process to end, leaving its handle for os_wait.
+os_wait_end :: (process: *Os_Process, timeout_ms: int, watch_stops: bool) -> Os_End {
+    if !process.handle return .ENDED;
+    wait := ifx timeout_ms < 0 then 0xffff_ffff else cast(u32) min(timeout_ms, 0xffff_fffe);
+    return ifx WaitForSingleObject(process.handle, wait) == 0 then .ENDED else .RUNNING;
+}
+
+os_is_fifo :: (path: string) -> bool { return false; }
+os_mkfifo_like :: (from: string, to: string) -> error: string { return "named pipes aren't copied on Windows"; }
+
+os_mkdir_for_copy :: (from: string, to: string) -> error: string, restore_mode: u32 {
+    if !CreateDirectoryW(wide(to), null) return tprint("cp %: can't create %: %", from, to, os_error_text()), 0;
+    return "", 0;
 }
 
 Os_Wait :: struct {
@@ -324,7 +342,6 @@ reparse_target :: (path: string, tag: u32) -> string {
     return to_forward_slashes(narrow(cast(*u16) (names + print_offset), print_length / 2));
 }
 
-os_copy_mode :: (from: string, to: string) {}
 
 // Clears the read-only flag, which keeps a file from being deleted on Windows (git's objects carry it).
 os_make_deletable :: (path: string) {

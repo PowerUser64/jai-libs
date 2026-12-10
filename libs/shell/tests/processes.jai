@@ -53,8 +53,12 @@ exit_codes :: (t: *Test) {
     result, error := run(c);
     #if OS == .WINDOWS expect_equal(result.exit_code, 300);
     else expect_equal(result.exit_code, 44);
-    // A failure is an error value that names the command, the code and the end of stderr.
-    _, error = run(cmd(child, "fail-noisily", "9"));
+    // A failure is an error value that names the command and the code, and the end of its stderr if that was captured.
+    noisy := cmd(child, "fail-noisily", "9");
+    noisy.stderr = CAPTURE;
+    noisy_result: Shell_Result;
+    noisy_result, error = run(noisy);
+    free_result(*noisy_result);
     expect(contains(error, "exited with code 9"), error);
     expect(contains(error, "fail-noisily"), error);
     expect(contains(error, "first line | second line"), error);
@@ -662,7 +666,7 @@ timeout_reaches_the_whole_tree :: (t: *Test) {
 what_a_process_leaves_behind_does_not_hold_it_up :: (t: *Test) {
     child := build_child(t);
     dir := copy_string(temp_dir(t),, temp);
-    // A daemon's starter ends at once with the daemon holding its stderr, which is a pipe here and not in a shell.
+    // A daemon's starter ends at once, with the daemon holding this program's real stderr, as in a shell.
     beat := tprint("%/beat", dir);
     began := current_time_monotonic();
     _, error := run(cmd(child, "leave-behind", beat, "5000"));
@@ -681,6 +685,104 @@ what_a_process_leaves_behind_does_not_hold_it_up :: (t: *Test) {
     expect(!is_running(*job), "the job's only process has ended");
     wait(*job);
     expect(to_milliseconds(current_time_monotonic() - began) < 3000);
+    // And it goes on living, writing to stderr long after: nothing here closed that under it.
+    mark := tprint("%/alive", dir);
+    began = current_time_monotonic();
+    _, error = run(cmd(child, "daemon-writing-to-stderr", mark, "1500"));
+    expect_equal(error, "");
+    expect(to_milliseconds(current_time_monotonic() - began) < 1400);
+    expect(!exists(mark));
+    while !exists(mark) && to_milliseconds(current_time_monotonic() - began) < 20000 sleep_milliseconds(20);
+    expect(exists(mark), "writing to stderr ended what was left behind");
+} @test @timeout(60)
+
+captures_are_read_to_their_end :: (t: *Test) {
+    child := build_child(t);
+    dir := copy_string(temp_dir(t),, temp);
+    // What a daemon writes after its starter has ended is part of the capture, however late, as with Python's
+    // capture_output, and that's waited for.
+    mark := tprint("%/alive", dir);
+    c := cmd(child, "daemon-writing-to-stderr", mark, "1500");
+    c.stderr = CAPTURE;
+    began := current_time_monotonic();
+    result, error := run(c);
+    expect_equal(error, "");
+    expect_equal(result.stderr, "early\nlate\n");
+    free_result(*result);
+    expect(to_milliseconds(current_time_monotonic() - began) >= 1400);
+    expect(exists(mark));
+    // A job isn't over before that either.
+    mark = tprint("%/alive2", dir);
+    c = cmd(child, "daemon-writing-to-stderr", mark, "1000");
+    c.stderr = CAPTURE;
+    job: Shell_Job;
+    job, error = start(c);
+    expect_equal(error, "");
+    sleep_milliseconds(300);
+    expect(is_running(*job), "its stderr is still open");
+    result, error = wait(*job);
+    expect_equal(result.stderr, "early\nlate\n");
+    free_result(*result);
+    // A timeout is the way out, even from something in a group of its own, which then goes on by itself.
+    beat := tprint("%/beat", dir);
+    d := cmd(child, "leave-behind-holding-stdout", beat, "5000", tprint("%/pid", dir));
+    d.timeout_ms = 1000;
+    began = current_time_monotonic();
+    captured: Shell_Result;
+    captured, error = capture(d);
+    free_result(*captured);
+    expect(contains(error, "timed out"), error);
+    expect(to_milliseconds(current_time_monotonic() - began) < 4000);
+} @test @timeout(60)
+
+a_timeout_while_draining_kills_what_holds_the_pipe :: (t: *Test) {
+    child := build_child(t);
+    dir := copy_string(temp_dir(t),, temp);
+    // The program itself has ended, something in its group holds what's being captured, and the timeout comes then.
+    beat := tprint("%/beat", dir);
+    #if OS == .WINDOWS {
+        c := cmd("cmd", "/d", "/c", tprint("start /b \"\" \"%\" beat \"%\" 30000", to_backslashes(child), to_backslashes(beat)));
+        c.script = false;
+    } else {
+        c := cmd("sh", "-c", "\"$0\" beat \"$1\" 30000 & exit 0", child, beat);
+    }
+    c.timeout_ms = 1000;
+    result, error := capture(c);
+    free_result(*result);
+    expect(contains(error, "timed out"), error);
+    expect(!is_beating(beat), "it's still running");
+} @test @timeout(60)
+
+what_comes_after_a_kill_is_kept :: (t: *Test) {
+    // A process given a moment to clean up keeps its output: a kill isn't the end of the pipes until the grace is over.
+    #if OS != .WINDOWS {
+        c := cmd("sh", "-c", "(trap 'sleep 0.4; echo goodbye; exit 0' TERM; while :; do sleep 0.05; done) & trap 'exit 0' TERM; echo READY; wait");
+        job, error := start(c, capture_output = true);
+        expect_equal(error, "");
+        sleep_milliseconds(400);
+        kill(*job);
+        result, wait_error := wait(*job);
+        expect_equal(wait_error, "");
+        expect_equal(result.output, "READY\ngoodbye\n");
+        free_result(*result);
+    }
+} @test @only(.LINUX,.MACOS)
+
+big_text_for_a_child_that_never_reads_is_not_a_hang :: (t: *Test) {
+    child := build_child(t);
+    beat := tprint("%/beat", copy_string(temp_dir(t),, temp));
+    // What it leaves behind holds the read end, so the writing thread would block with a pipe that never drains.
+    big := talloc_string(3_000_000);
+    memset(big.data, #char "x", big.count);
+    c := cmd(child, "tree-with-a-job", beat, "6000", "", child, "keep stdin");
+    c.stdin = from_text(big);
+    job, error := start(c);
+    expect_equal(error, "");
+    wait_for_beat(beat);
+    began := current_time_monotonic();
+    kill(*job, force = true);
+    wait(*job);
+    expect(to_milliseconds(current_time_monotonic() - began) < 4000);
 } @test @timeout(60)
 
 stderr_captured :: (t: *Test) {
@@ -767,6 +869,70 @@ extending_path :: (t: *Test) {
         free(text);
     }
     expect_equal(which("child"), "");
+    // With nothing on PATH, the folder alone: an empty entry would mean the current folder.
+    {
+        saved := copy_string(env("PATH"),, temp);
+        set_env("PATH", "");
+        alone := copy_string(path_with(dir),, temp);
+        set_env("PATH", saved);
+        #if OS == .WINDOWS expect_equal(alone, to_backslashes(dir));
+        else expect_equal(alone, dir);
+        #if OS != .WINDOWS {
+            // What sh makes of it, from a folder holding a program of that name.
+            c = cmd("/bin/sh", "-c", "command -v child || echo none");
+            set_env(*c, "PATH", tprint("%-missing", alone));
+            c.dir = dir;
+            text, error = output(c);
+            expect_equal(text, "none");
+            free(text);
+        }
+    }
+} @test
+
+cp_into_itself_and_links :: (t: *Test) {
+    dir := copy_string(temp_dir(t),, temp);
+    push_dir(dir);
+    expect_equal(mkdir("a/b", parents = true), "");
+    expect_equal(write_file("a/f", "x"), "");
+    // However deep, and whether or not the folders on the way exist yet. An endless copy is the failure.
+    for string.["a", "a/b", "a/new", "a/x/y/z", "./a/x", "a/../a/x/y"] {
+        error := cp("a", it, recursive = true);
+        expect(error != "", it);
+    }
+    expect(!exists("a/x"));
+    expect(!exists("a/new"));
+    expect(!exists("a/a"));
+    // A name that only starts the same is another folder.
+    expect_equal(cp("a", "a2", recursive = true), "");
+    expect(is_file("a2/f"));
+    // A destination's parent must exist, as with cp.
+    expect(cp("a", "no/such/place", recursive = true) != "");
+    expect(!exists("no"));
+    expect(cp("a/f", "no/such") != "");
+} @test
+
+links_over_what_is_there :: (t: *Test) {
+    dir := copy_string(temp_dir(t),, temp);
+    push_dir(dir);
+    expect_equal(write_file("target", "keep me"), "");
+    error := ln_s("target", "link");
+    #if OS == .WINDOWS { if contains(error, "needs a privilege") { skip(t, error); return; } }
+    expect_equal(error, "");
+    // A link copied onto what it points to would leave a link to itself and nothing else, so it's refused.
+    expect(cp("link", "target", recursive = true) != "");
+    expect(!is_link("target"));
+    text, read_error := cat("target");
+    expect_equal(read_error, "");
+    expect_equal(text, "keep me");
+    free(text);
+    // A link or another file already there makes way, as with cp -r.
+    expect_equal(write_file("other", "old"), "");
+    expect_equal(ln_s("target", "second"), "");
+    expect_equal(cp("second", "other", recursive = true), "");
+    expect(is_link("other"));
+    expect_equal(ln_s("other-target", "third"), "");
+    expect_equal(cp("second", "third", recursive = true), "");
+    expect(is_file("third"));
 } @test
 
 a_real_git_repository :: (t: *Test) {
@@ -816,13 +982,14 @@ a_real_git_repository :: (t: *Test) {
 a_kill_is_not_held_up_by_what_escaped_it :: (t: *Test) {
     child := build_child(t);
     beat := tprint("%/beat", copy_string(temp_dir(t),, temp));
-    // The child's own background job is outside this job's process group on Unix, and has this job's stderr.
-    job, error := start(cmd(child, "tree-with-a-job", beat, "6000"));
+    // The child's own background job is outside this job's process group on Unix, and has the pipe being captured.
+    job, error := start(cmd(child, "tree-with-a-job", beat, "6000"), capture_output = true);
     expect_equal(error, "");
     wait_for_beat(beat);
     began := current_time_monotonic();
     kill(*job, force = true);
     result, wait_error := wait(*job);
+    free_result(*result);
     expect(to_milliseconds(current_time_monotonic() - began) < 4000);
     #if OS == .WINDOWS expect(!is_beating(beat), "an inner job object dies with the outer one");
     else expect(is_beating(beat), "a group of its own isn't reached, which is what such a group is for");
@@ -842,6 +1009,280 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
 #if OS != .WINDOWS {
     c_getpgrp :: () -> s32 #foreign libc "getpgrp";
     libc :: #system_library "libc";
+    POSIX :: #import "POSIX";
+
+    mode_of :: (path: string) -> u32 {
+        info: POSIX.stat_t;
+        expect(POSIX.lstat(temp_c_string(path), *info) == 0, tprint("no %", path));
+        return cast(u32) info.st_mode & 0xfff;
+    }
+
+    in_terminal :: (t: *Test, typed: string, allowed_seconds: int, program: ..string) -> string {
+        script := tprint("%helper/in_terminal.py", #filepath);
+        c := cmd("python3", script, typed, tprint("%", allowed_seconds));
+        add_args(*c, ..program);
+        text, error := output(c);
+        expect_equal(error, "");
+        result := copy_string(text,, temp);
+        free(text);
+        return result;
+    }
+
+    stderr_is_this_programs_own :: (t: *Test) {
+        child := build_child(t);
+        // Against bash's own: the reader doesn't start for a second, and everything still gets there, with no error.
+        for runner: string.["\"$0\" big-stderr 190000", "\"$0\" run-big-stderr 190000"] {
+            c := cmd("bash", "-c", tprint("% 2>&1 >/dev/null | (sleep 1; wc -c)", runner), child);
+            text, error := output(c);
+            expect_equal(error, "");
+            expect_equal(trim(text), "190000");
+            free(text);
+        }
+        // A program left behind writes to it long after, and lives. The same text in bash leaves the same marks.
+        dir := copy_string(temp_dir(t),, temp);
+        script := tprint("(sleep 0.8; echo late >&2; echo ok >'%/mark') &", dir);
+        _, error := run(cmd("sh", "-c", script));
+        expect_equal(error, "");
+        sleep_milliseconds(1500);
+        expect(exists(tprint("%/mark", dir)), "the daemon died where bash's would not");
+    } @test @timeout(60)
+
+    late_stderr_against_python :: (t: *Test) {
+        if !which("python3") { skip(t, "no python3 here"); return; }
+        script := "(sleep 0.6; echo late >&2) & echo early >&2";
+        // What Python's capture_output finds is the answer.
+        c := cmd("python3", "-c", "import subprocess, sys; sys.stdout.write(subprocess.run(['sh', '-c', sys.argv[1]], capture_output=True, text=True).stderr)", script);
+        want, want_error := output(c);
+        expect_equal(want_error, "");
+        expect_equal(want, "early\nlate");
+        defer free(want);
+        ours := cmd("sh", "-c", script);
+        ours.stderr = CAPTURE;
+        result, error := run(ours);
+        expect_equal(error, "");
+        expect_equal(trim(result.stderr), want);
+        free_result(*result);
+    } @test
+
+    signal_handlers_are_left_alone :: (t: *Test) {
+        child := build_child(t);
+        text, error := output(cmd(child, "handlers-left-alone"));
+        defer free(text);
+        expect_equal(error, "");
+        expect_equal(text, "int true true hup true term true");
+    } @test
+
+    with_a_handler_of_io_ctrl_c_reaches_the_job :: (t: *Test) {
+        child := build_child(t);
+        if !which("python3") { skip(t, "no python3 here"); return; }
+        for mode: string.["timeout", "wait", "stopped"] {
+            // A real terminal, and a real Ctrl-C. A stopped process only acts on it once woken, which this also does.
+            text := in_terminal(t, "\\x03", 15, child, "catch-and-wait", mode);
+            expect(contains(text, "SIGNALED 2 true in time"), text);
+            expect(contains(text, "afterwards []"), text);
+            expect(contains(text, "status: exit 0"), text);
+        }
+    } @test @timeout(60)
+
+    a_job_and_the_terminal :: (t: *Test) {
+        child := build_child(t);
+        if !which("python3") || !which("bash") { skip(t, "no python3 or bash here"); return; }
+        // A shell's answer: with job control off, `command &` reads nothing and doesn't stop.
+        oracle := in_terminal(t, "", 8, "/bin/sh", "-c", "(read x; echo got=[$x]) & wait; echo READY");
+        expect(contains(oracle, "got=[]"), oracle);
+        for mode: string.["job", "timeout"] {
+            text := in_terminal(t, "typed\\n", 8, child, "read-the-terminal", mode);
+            expect(contains(text, "got=[]"), text);
+            expect(contains(text, "status: exit 0"), text);
+        }
+        // Keeping it in this program's group, it has the terminal.
+        text := in_terminal(t, "typed\\n", 8, child, "read-the-terminal", "foreground");
+        expect(contains(text, "got=[typed]"), text);
+        // What changes the terminal gets stopped by the system. That's reported, rather than waited for.
+        text = in_terminal(t, "", 8, child, "change-the-terminal");
+        expect(contains(text, "NEEDS_TERMINAL true"), text);
+        expect(contains(text, "status: exit 0"), text);
+    } @test @timeout(60)
+
+    a_group_number_stays_taken_until_the_end :: (t: *Test) {
+        child := build_child(t);
+        dir := copy_string(temp_dir(t),, temp);
+        // While wait reads a pipe something else holds, the job's first process has ended, and if it had been collected
+        // its number could go to a stranger, whom a kill or Ctrl-C would then hit. So it's still a zombie: `ps` says so.
+        pid_file := tprint("%/pid", dir);
+        beat := tprint("%/beat", dir);
+        job, error := start(cmd(child, "leave-behind-holding-stdout", beat, "2500", pid_file), capture_output = true);
+        expect_equal(error, "");
+        wait_for_beat(beat);
+        watcher := cmd("sh", "-c", "sleep 0.8; ps -o stat= -p \"$(cat \"$0\")\"", pid_file);
+        watch_job: Shell_Job;
+        watch_job, error = start(watcher, capture_output = true);
+        expect_equal(error, "");
+        result, wait_error := wait(*job);
+        expect_equal(wait_error, "");
+        free_result(*result);
+        seen, seen_error := wait(*watch_job);
+        expect_equal(seen_error, "");
+        expect(begins_with(trim(seen.output), "Z"), seen.output);
+        free_result(*seen);
+    } @test @timeout(60)
+
+    a_finished_job_is_forgotten :: (t: *Test) {
+        child := build_child(t);
+        dir := copy_string(temp_dir(t),, temp);
+        // After more finished jobs than there are places to remember groups, a new one still gets its signal.
+        beat := tprint("%/beat", dir);
+        pid_file := tprint("%/pid", dir);
+        job, error := start(cmd(child, "many-jobs-then-a-tree", beat, "30000", pid_file));
+        expect_equal(error, "");
+        wait_for_beat(beat);
+        pid, pid_error := cat(pid_file);
+        expect_equal(pid_error, "");
+        _, kill_error := run(cmd("sh", "-c", tprint("kill -TERM %", pid)));
+        expect_equal(kill_error, "");
+        wait(*job);
+        expect(!is_beating(beat), "a job's group wasn't remembered");
+        free(pid);
+    } @test @timeout(120)
+
+    stopped_processes_are_woken_to_be_killed :: (t: *Test) {
+        child := build_child(t);
+        dir := copy_string(temp_dir(t),, temp);
+        // A stopped process acts on SIGTERM only once it's running again.
+        job, error := start(cmd("sh", "-c", "kill -STOP $$"));
+        expect_equal(error, "");
+        sleep_milliseconds(300);
+        began := current_time_monotonic();
+        kill(*job);
+        result, wait_error := wait_or_kill(*job, 5000);
+        expect(to_milliseconds(current_time_monotonic() - began) < 4500, "SIGTERM didn't wake it");
+        expect_equal(result.signal, 15);
+        // The same when it's this program's signal being passed on.
+        stopped_pid := tprint("%/stopped", dir);
+        pid_file := tprint("%/pid", dir);
+        outer: Shell_Job;
+        outer, error = start(cmd(child, "stop-in-a-job", stopped_pid, pid_file));
+        expect_equal(error, "");
+        began = current_time_monotonic();
+        while !exists(stopped_pid) && to_milliseconds(current_time_monotonic() - began) < 20000 sleep_milliseconds(10);
+        sleep_milliseconds(300);
+        pid, pid_error := cat(pid_file);
+        expect_equal(pid_error, "");
+        inner, inner_error := cat(stopped_pid);
+        expect_equal(inner_error, "");
+        _, kill_error := run(cmd("sh", "-c", tprint("kill -TERM %", pid)));
+        expect_equal(kill_error, "");
+        wait(*outer);
+        // The signal, or the system's own SIGHUP and SIGCONT to a group left stopped with its parent gone. Or it's still
+        // there stopped, in which case this test cleans it up.
+        gone := false;
+        began = current_time_monotonic();
+        while !gone && to_milliseconds(current_time_monotonic() - began) < 3000 {
+            gone = !succeeds(cmd("sh", "-c", tprint("kill -0 % 2>/dev/null", trim(inner))));
+            sleep_milliseconds(50);
+        }
+        run(cmd("sh", "-c", tprint("kill -9 % 2>/dev/null; true", trim(inner))));
+        expect(gone, "a forwarded signal didn't wake it");
+        free(pid);
+        free(inner);
+    } @test @timeout(60)
+
+    // The test's way to not hang when what it's checking breaks.
+    wait_or_kill :: (job: *Shell_Job, ms: int) -> Shell_Result, string {
+        began := current_time_monotonic();
+        while is_running(job) && to_milliseconds(current_time_monotonic() - began) < ms sleep_milliseconds(10);
+        if is_running(job) kill(job, force = true);
+        result, error := wait(job);
+        return result, error;
+    }
+
+    cp_against_gnu :: (t: *Test) {
+        child := build_child(t);
+        dir := copy_string(temp_dir(t),, temp);
+        if !which("cp") { skip(t, "no cp here"); return; }
+        // A tree with a program, a secret, a private folder and a read-only one, under several umasks, each compared
+        // with what the system's cp -r makes of it.
+        source := tprint("%/source", dir);
+        expect_equal(mkdir(tprint("%/private", source), parents = true), "");
+        expect_equal(mkdir(tprint("%/readonly", source)), "");
+        expect_equal(write_file(tprint("%/tool", source), "x"), "");
+        expect_equal(write_file(tprint("%/secret", source), "x"), "");
+        expect_equal(write_file(tprint("%/private/f", source), "x"), "");
+        expect_equal(write_file(tprint("%/readonly/f", source), "x"), "");
+        expect_equal(chmod(tprint("%/tool", source), parse_mode("775")), "");
+        expect_equal(chmod(tprint("%/secret", source), parse_mode("600")), "");
+        expect_equal(chmod(tprint("%/private", source), parse_mode("700")), "");
+        expect_equal(chmod(tprint("%/readonly", source), parse_mode("555")), "");
+        names := string.["", "tool", "secret", "private", "private/f", "readonly", "readonly/f"];
+        for mask: string.["022", "077", "027", "002", "000", "011", "111"] {
+            theirs := tprint("%/theirs-%", dir, mask);
+            ours := tprint("%/ours-%", dir, mask);
+            _, error := run(cmd("sh", "-c", tprint("umask %; cp -r '%' '%'", mask, source, theirs)));
+            expect_equal(error, "");
+            _, error = run(cmd(child, "cp-under-umask", mask, source, ours));
+            expect_equal(error, "");
+            // Parents come first, opened up once looked at, since some of these can't otherwise be looked inside or removed.
+            for names {
+                a, b := tprint("%/%", ours, it), tprint("%/%", theirs, it);
+                expect_equal(mode_of(a), mode_of(b), tprint("[%] under umask %", it, mask));
+                if it == "" || it == "private" || it == "readonly" run(cmd("chmod", "u+rwx", a, b));
+            }
+        }
+    } @test @timeout(120)
+
+    a_secret_is_never_open_while_being_copied :: (t: *Test) {
+        child := build_child(t);
+        dir := copy_string(temp_dir(t),, temp);
+        // Big enough to take a while, with something watching the copy's permissions all the time it exists.
+        source := tprint("%/secret", dir);
+        big := NewArray(64 * 1024 * 1024, u8);
+        defer array_free(big);
+        expect_equal(write_file(source, cast(string) big), "");
+        expect_equal(chmod(source, parse_mode("600")), "");
+        copy := tprint("%/copy", dir);
+        c := cmd(child, "cp-under-umask", "022", source, copy);
+        job, error := start(c);
+        expect_equal(error, "");
+        seen_open := false;
+        while is_running(*job) {
+            info: POSIX.stat_t;
+            if POSIX.stat(temp_c_string(copy), *info) == 0 && (info.st_mode & 0x3f) != 0 seen_open = true;
+        }
+        result, wait_error := wait(*job);
+        expect_equal(wait_error, "");
+        expect_equal(mode_of(copy), cast(u32) 0x180);
+        expect(!seen_open, "the copy could be read by others for a while");
+    } @test @timeout(60)
+
+    mv_across_file_systems :: (t: *Test) {
+        dir := copy_string(temp_dir(t),, temp);
+        // A rename can't do this, so it's the copy that has to keep the permissions and the links.
+        if !is_dir("/dev/shm") { skip(t, "no second file system here"); return; }
+        away, away_error := make_temp_dir_in("/dev/shm");
+        if away_error { skip(t, away_error); return; }
+        defer { rm(away, recursive = true); free(away); }
+        tool := tprint("%/tool", dir);
+        expect_equal(write_file(tool, "x"), "");
+        expect_equal(chmod(tool, parse_mode("750")), "");
+        expect_equal(mv(tool, tprint("%/tool", away)), "");
+        expect(!exists(tool));
+        expect_equal(mode_of(tprint("%/tool", away)), cast(u32) 0x1e8);
+        tree := tprint("%/tree", dir);
+        expect_equal(mkdir(tree), "");
+        expect_equal(write_file(tprint("%/secret", tree), "x"), "");
+        expect_equal(chmod(tprint("%/secret", tree), parse_mode("600")), "");
+        expect_equal(chmod(tree, parse_mode("700")), "");
+        expect_equal(mv(tree, tprint("%/tree", away)), "");
+        expect(!exists(tree));
+        expect_equal(mode_of(tprint("%/tree/secret", away)), cast(u32) 0x180);
+        expect_equal(mode_of(tprint("%/tree", away)), cast(u32) 0x1c0);
+    } @test @only(.LINUX)
+
+    make_temp_dir_in :: (base: string) -> string, string {
+        push_env("TMPDIR", base);
+        path, error := make_temp_dir();
+        return path, error;
+    }
 
     what_cp_keeps :: (t: *Test) {
         dir := copy_string(temp_dir(t),, temp);
@@ -867,7 +1308,13 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         expect_equal(cp("tool", "tree/sub/tool"), "");
         expect_equal(cp("tree", "tree2", recursive = true), "");
         expect(is_executable("tree2/sub/tool"));
-    } @test
+        // A named pipe in a tree is copied as one, and isn't something to wait on. A hang here is the failure.
+        _, error = run(cmd("mkfifo", "tree/pipe"));
+        expect_equal(error, "");
+        expect_equal(cp("tree", "tree3", recursive = true), "");
+        info: POSIX.stat_t;
+        expect(POSIX.lstat("tree3/pipe\0".data, *info) == 0 && (info.st_mode & 0xf000) == 0x1000, "not a named pipe");
+    } @test @timeout(60)
 
     groups_are_for_what_can_be_killed :: (t: *Test) {
         child := build_child(t);
@@ -1054,8 +1501,7 @@ windows_batch_tree_and_real_tools :: (t: *Test) {
     began := current_time_monotonic();
     kill(*job);
     wait(*job);
-    // It holds the pipes, so if it survived, wait lasted as long as it did and it's over by now: the time is what tells.
-    expect(to_milliseconds(current_time_monotonic() - began) < 10000, "what the batch file started survived");
+    expect(to_milliseconds(current_time_monotonic() - began) < 10000, "the kill took too long");
     expect(!is_beating(beat), "what the batch file started survived");
     // Another parser's view of the arguments: Python uses the Microsoft C runtime's own.
     if which("python") {

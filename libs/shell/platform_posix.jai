@@ -198,12 +198,46 @@ os_group_close :: (group: *Os_Group) {
     group.id = 0;
 }
 
-// Whether the process has ended, leaving it to os_wait to collect it.
-os_has_ended :: (process: *Os_Process) -> bool {
-    if process.pid <= 0 return true;
-    info: [128] u8;   // a siginfo_t: its first field is si_signo, left at 0 when nothing has ended yet
-    if c_waitid(P_PID, cast(u32) process.pid, info.data, WEXITED | WNOHANG | WNOWAIT) != 0 return errno() != EINTR;
-    return (cast(*s32) info.data).* != 0;
+// Passes on what this program's own handler caught, as a terminal would have: the signal, and SIGCONT for one stopped.
+os_group_interrupt :: (group: *Os_Group) {
+    if group.id <= 0 return;
+    c_kill(-group.id, SIGINT);
+    c_kill(-group.id, SIGCONT);
+}
+
+Os_End :: enum u8 { RUNNING; ENDED; NEEDS_TERMINAL; }
+
+// Waits up to `timeout_ms` (-1: for ever) for the process to end, leaving it for os_wait to collect, so its number stays
+// taken. With `watch_stops`, a look that finds it stopped for using the terminal says so. Only this program's own
+// children can be seen that way: a descendant that stops is just something that doesn't end. A blocking wait can't
+// see a stop, so that's only for a `timeout_ms` that isn't -1.
+os_wait_end :: (process: *Os_Process, timeout_ms: int, watch_stops: bool) -> Os_End {
+    if process.pid <= 0 return .ENDED;
+    if timeout_ms < 0 {
+        while true {
+            info: [128] u8;
+            if c_waitid(P_PID, cast(u32) process.pid, info.data, WEXITED | WNOWAIT) == 0 return .ENDED;
+            if errno() != EINTR return .ENDED;
+        }
+    }
+    began := current_time_monotonic();
+    nap := 1;
+    options: s32 = WEXITED | WNOHANG | WNOWAIT;
+    if watch_stops options |= WSTOPPED;
+    while true {
+        info: [128] u8;   // a siginfo_t: its first field is si_signo, left at 0 when nothing has happened yet
+        if c_waitid(P_PID, cast(u32) process.pid, info.data, options) != 0 {
+            if errno() != EINTR return .ENDED;
+        } else if (cast(*s32) info.data).* != 0 {
+            if (cast(*s32) (info.data + 8)).* != CLD_STOPPED return .ENDED;
+            stopped_by := (cast(*s32) (info.data + SIGINFO_STATUS_OFFSET)).*;
+            if stopped_by == SIGTTIN || stopped_by == SIGTTOU return .NEEDS_TERMINAL;
+        }
+        if to_milliseconds(current_time_monotonic() - began) >= timeout_ms return .RUNNING;
+        sleep_milliseconds(cast(s32) nap);
+        if nap < 10 nap += 1;
+    }
+    return .RUNNING;
 }
 
 Os_Wait :: struct {
@@ -296,13 +330,59 @@ os_read_link :: (path: string) -> string, is_link: bool {
     return copy_string(string.{n, buffer.data},, temp), true;
 }
 
-// Gives a new copy the source's permissions, less what this process's umask took from the copy when it was created,
-// which is what `cp` does. The copy's read bits stand in for the umask's execute bits.
-os_copy_mode :: (from: string, to: string) {
-    source, copy: POSIX.stat_t;
-    if POSIX.stat(temp_c_string(from), *source) != 0 || POSIX.stat(temp_c_string(to), *copy) != 0 return;
-    allowed := copy.st_mode | ((copy.st_mode & 0x124) >> 2);
-    c_chmod(temp_c_string(to), cast(Mode_T) (source.st_mode & allowed & 0xfff));
+// Copies a file. A new one is created with the source's permissions, for the system to take the umask from, so it's
+// never more open than it ends up, even for a moment. One that was there keeps its own. As `cp`: a file onto itself is
+// refused, and a link at the destination with nothing behind it isn't written through.
+os_copy_file :: (from: string, to: string) -> bool {
+    from_c, to_c := temp_c_string(from), temp_c_string(to);
+    source, there: POSIX.stat_t;
+    if POSIX.stat(from_c, *source) != 0 return false;
+    if (source.st_mode & S_IFMT) == S_IFDIR return false;
+    if POSIX.stat(to_c, *there) == 0 {
+        if source.st_dev == there.st_dev && source.st_ino == there.st_ino return false;
+    } else if POSIX.lstat(to_c, *there) == 0 {
+        return false;
+    }
+    input := c_open(from_c, O_RDONLY | O_CLOEXEC);
+    if input < 0 return false;
+    defer c_close(input);
+    output := c_open(to_c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, cast(s32) (source.st_mode & 0x1ff));
+    if output < 0 return false;
+    defer c_close(output);
+    buffer: [65536] u8;
+    while true {
+        n := os_read(input, buffer.data, buffer.count);
+        if n < 0 return false;
+        if n == 0 return true;
+        if !os_write_all(output, buffer.data, n) return false;
+    }
+    return false;
+}
+
+// A new folder for a copy of `from`, with its permissions and the owner's on top so that it can be filled, less the
+// umask, which the system takes. So what to set afterwards is what that left, without the owner's bits `from` lacks.
+os_mkdir_for_copy :: (from: string, to: string) -> error: string, restore_mode: u32 {
+    source, made: POSIX.stat_t;
+    if POSIX.stat(temp_c_string(from), *source) != 0 return tprint("cp %: %", from, os_error_text()), 0;
+    if c_mkdir(temp_c_string(to), cast(Mode_T) ((source.st_mode | 0x1c0) & 0x1ff)) != 0 return tprint("cp %: can't create %: %", from, to, os_error_text()), 0;
+    if POSIX.stat(temp_c_string(to), *made) != 0 return tprint("cp %: %", to, os_error_text()), 0;
+    final := cast(u32) ((made.st_mode & 0xe00) | (made.st_mode & source.st_mode & 0x1ff));
+    // A umask can take the owner's bits too, and it has to be filled first.
+    if (made.st_mode & 0x1c0) != 0x1c0 c_chmod(temp_c_string(to), cast(Mode_T) ((made.st_mode & 0xfff) | 0x1c0));
+    if final == (cast(u32) made.st_mode & 0xfff) && (made.st_mode & 0x1c0) == 0x1c0 return "", 0;
+    return "", final;
+}
+
+os_is_fifo :: (path: string) -> bool {
+    info: POSIX.stat_t;
+    return POSIX.lstat(temp_c_string(path), *info) == 0 && (info.st_mode & S_IFMT) == S_IFIFO;
+}
+
+os_mkfifo_like :: (from: string, to: string) -> error: string {
+    info: POSIX.stat_t;
+    if POSIX.stat(temp_c_string(from), *info) != 0 return tprint("cp %: %", from, os_error_text());
+    if c_mkfifo(temp_c_string(to), cast(Mode_T) (info.st_mode & 0x1ff)) != 0 return tprint("cp %: can't create %: %", from, to, os_error_text());
+    return "";
 }
 
 os_chmod :: (path: string, mode: u32) -> error: string {
@@ -377,26 +457,32 @@ forget_group :: (id: s32) {
     for *live_groups if it.* == id { it.* = 0; return; }
 }
 
+default_action: POSIX.sigaction_t;   // all zero: SIG_DFL
+
 // Runs in a signal handler: no context, and only calls that are safe there. The signal is delivered again with its
-// default action once this returns, so this program ends just as it would have.
+// default action once this returns, so this program ends just as it would have. A stopped process needs no SIGCONT
+// here: this program ending orphans its group, and the system then sends such a group SIGHUP and SIGCONT.
 forward_signal :: (signal: s32) #c_call {
     i := 0;
     while i < live_groups.count {
         id := live_groups[i];
-        if id > 0 { c_kill(-id, signal); c_kill(-id, SIGCONT); }
+        if id > 0 c_kill(-id, signal);
         i += 1;
     }
-    c_signal(signal, null);
+    POSIX.sigaction(signal, *default_action, null);
     c_raise(signal);
 }
 
-// Only signals still at their default action: a program with its own handler has its own plan, and an ignored signal
-// (nohup) should stay ignored.
+// Only signals still at their default action, and those are the only ones written to: a program with its own handler
+// has its own plan, and an ignored signal (nohup) should stay ignored.
 forward_signals_once :: () {
     if !compare_and_swap(*signals_forwarded, 0, 1) return;
+    action: POSIX.sigaction_t;
+    action.sa_handler = cast(type_of(action.sa_handler)) forward_signal;
     for signal: s32.[SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
-        before := c_signal(signal, forward_signal);
-        if before != null c_signal(signal, before);
+        current: POSIX.sigaction_t;
+        if POSIX.sigaction(signal, null, *current) != 0 continue;
+        if cast(*void) current.sa_handler == null POSIX.sigaction(signal, *action, null);
     }
 }
 
@@ -415,7 +501,11 @@ forward_signals_once :: () {
     EINTR :: 4;
     EAGAIN :: 35;
     SIGCONT :: 19;
+    SIGTTIN :: 21;
+    SIGTTOU :: 22;
     WNOWAIT :: 0x20;
+    WSTOPPED :: 0x8;
+    SIGINFO_STATUS_OFFSET :: 20;
     Nfds :: u32;
     Tm :: struct { sec, min, hour, mday, mon, year, wday, yday, isdst: s32; gmtoff: s64; zone: *u8; }
 } else {
@@ -432,7 +522,11 @@ forward_signals_once :: () {
     EINTR :: 4;
     EAGAIN :: 11;
     SIGCONT :: 18;
+    SIGTTIN :: 21;
+    SIGTTOU :: 22;
     WNOWAIT :: 0x0100_0000;
+    WSTOPPED :: 0x2;
+    SIGINFO_STATUS_OFFSET :: 24;
     Nfds :: u64;
     Tm :: struct { sec, min, hour, mday, mon, year, wday, yday, isdst: s32; gmtoff: s64; zone: *u8; }
 }
@@ -452,6 +546,10 @@ SIGTERM :: 15;
 WNOHANG :: 1;
 WEXITED :: 4;
 P_PID :: 1;
+CLD_STOPPED :: 5;
+S_IFMT :: 0xf000;
+S_IFDIR :: 0x4000;
+S_IFIFO :: 0x1000;
 X_OK :: 1;
 POLLIN :: 0x1;
 POLLOUT :: 0x4;
@@ -473,8 +571,6 @@ c_waitpid :: (pid: s32, status: *s32, options: s32) -> s32 #foreign libc "waitpi
 c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc "kill";
 c_waitid :: (id_type: s32, id: u32, info: *void, options: s32) -> s32 #foreign libc "waitid";
 c_poll :: (items: *Poll_Fd, count: Nfds, timeout_ms: s32) -> s32 #foreign libc "poll";
-Signal_Handler :: #type (signal: s32) #c_call;
-c_signal :: (signal: s32, handler: Signal_Handler) -> Signal_Handler #foreign libc "signal";
 c_raise :: (signal: s32) -> s32 #foreign libc "raise";
 c_setenv :: (name: *u8, value: *u8, overwrite: s32) -> s32 #foreign libc "setenv";
 c_unsetenv :: (name: *u8) -> s32 #foreign libc "unsetenv";
@@ -485,6 +581,8 @@ c_isatty :: (fd: s32) -> s32 #foreign libc "isatty";
 c_symlink :: (target: *u8, link: *u8) -> s32 #foreign libc "symlink";
 c_readlink :: (path: *u8, buffer: *u8, size: u64) -> s64 #foreign libc "readlink";
 c_chmod :: (path: *u8, mode: Mode_T) -> s32 #foreign libc "chmod";
+c_mkdir :: (path: *u8, mode: Mode_T) -> s32 #foreign libc "mkdir";
+c_mkfifo :: (path: *u8, mode: Mode_T) -> s32 #foreign libc "mkfifo";
 c_realpath :: (path: *u8, resolved: *u8) -> *u8 #foreign libc "realpath";
 c_access :: (path: *u8, mode: s32) -> s32 #foreign libc "access";
 c_mkdtemp :: (template: *u8) -> *u8 #foreign libc "mkdtemp";

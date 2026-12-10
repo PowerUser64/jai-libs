@@ -32,3 +32,4 @@ else #load "platform_posix.jai";
 
 #scope_module
 Regex :: #import "Extensions/Regex";
+Io :: #import "Extensions/Io";

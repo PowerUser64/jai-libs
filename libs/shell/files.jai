@@ -134,9 +134,10 @@ parse_mode :: (octal: string) -> u32, ok: bool {
     return value, true;
 }
 
-// `cp`: copies a file, or a folder with `recursive`. Into `dest` when that's a folder, as `cp` does. A new file gets
-// the source's permissions, so a program stays executable. With `recursive`, a link stays a link rather than becoming
-// a copy of what it points to, as `cp -r` does: on Windows that needs the same privilege as [ln_s].
+// `cp`: copies a file, or a folder with `recursive`. Into `dest` when that's a folder, as `cp` does. Something new gets
+// the source's permissions, less the umask, from the moment it exists; a file that was there keeps its own. With
+// `recursive`, a link stays a link rather than becoming a copy of what it points to, as `cp -r` does (on Windows that
+// needs the same privilege as [ln_s]), and a named pipe becomes a new named pipe rather than something to read.
 cp :: (source: string, dest: string, recursive := false) -> error: string {
     info := file_info(source);
     link := recursive && is_link(source);
@@ -320,17 +321,31 @@ is_separator :: (c: u8) -> bool {
     else return c == #char "/";
 }
 
+// Whether `path`, which may not exist yet, is `folder` or would be inside it: the nearest part that does exist decides.
 is_inside :: (path: string, folder: string) -> bool {
-    a, e1 := os_realpath(shell_dirname(path));
     b, e2 := os_realpath(folder);
-    if e1 || e2 return false;
-    a = tprint("%/%", a, shell_basename(path));
-    return a == b || begins_with(a, tprint("%/", trim_right(b, "/")));
+    if e2 return false;
+    b = trim_right(to_slashes(b), "/");
+    rest := "";
+    a := path;
+    while true {
+        real, error := os_realpath(a);
+        if !error {
+            a = tprint("%0%", trim_right(to_slashes(real), "/"), rest);
+            break;
+        }
+        parent := shell_dirname(a);
+        if parent == a return false;
+        rest = tprint("/%0%", shell_basename(a), rest);
+        a = parent;
+    }
+    return same_path(a, b) || (a.count > b.count && a[b.count] == #char "/" && same_path(slice(a, 0, b.count), b));
 }
 
 copy_tree :: (source: string, dest: string) -> error: string {
-    error := mkdir(dest, parents = true);
+    error, restore_mode := make_copy_of_dir(source, dest);
     if error return error;
+    defer if restore_mode os_chmod(dest, restore_mode);
     names, ls_error := ls(source, all = true);
     defer free_lines(*names);
     if ls_error return ls_error;
@@ -343,23 +358,36 @@ copy_tree :: (source: string, dest: string) -> error: string {
         } else if is_dir(from) {
             error = copy_tree(from, to);
             if error return error;
+        } else if os_is_fifo(from) {
+            error = os_mkfifo_like(from, to);
+            if error return error;
         } else if !copy_with_mode(from, to) return tprint("cp % %: copy failed", from, to);
     }
     return "";
 }
 
-// An existing file keeps its permissions, as with `cp`.
+// Makes the folder a copy goes into, able to be filled whatever the source's permissions are. Gives what to set when
+// it's full, or 0 if that's already right: `cp -r` of a read-only folder, or of a private one, ends up with the same.
+make_copy_of_dir :: (from: string, to: string) -> error: string, restore_mode: u32 {
+    if is_dir(to) return "", 0;
+    if exists(to) return tprint("cp %: a file is in the way", to), 0;
+    return os_mkdir_for_copy(from, to);
+}
+
 copy_with_mode :: (from: string, to: string) -> bool {
-    is_new := !exists(to);
-    if !copy_file(from, to) return false;
-    if is_new os_copy_mode(from, to);
-    return true;
+    #if OS == .WINDOWS return copy_file(from, to);
+    else return os_copy_file(from, to);
 }
 
 copy_link :: (from: string, to: string) -> error: string {
     target, link := os_read_link(from);
     if !link || !target return tprint("cp %: can't read the link", from);
-    if is_link(to) && !(file_delete(to) || delete_directory(to)) return tprint("cp % %: can't replace the link", from, to);
+    // A link's own target is the one thing that mustn't make way: that would leave a link to itself and no file.
+    from_real, from_error := os_realpath(from);
+    to_real, to_error := os_realpath(to);
+    if !from_error && !to_error && same_path(from_real, to_real) return tprint("cp % %: they're the same file", from, to);
+    // Whatever other file or link is there makes way, as with `cp -r`. A folder doesn't.
+    if (is_link(to) || is_file(to)) && !(file_delete(to) || delete_directory(to)) return tprint("cp % %: can't replace it", from, to);
     return os_symlink(target, to);
 }
 
