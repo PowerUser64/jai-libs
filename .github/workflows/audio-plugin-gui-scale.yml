@@ -75,8 +75,10 @@ jobs:
           GDK_SCALE=2 xvfb-run -a .build/scale_probe 2
           QT_SCALE_FACTOR=1.25 xvfb-run -a .build/scale_probe 1.25
       # With no -noreset, Xvfb resets each time its last client leaves and refuses connections meanwhile. A probe that
-      # holds no connection of its own loses that race between its CLAP and VST3 checks: VST3 then says scale 1. That was
-      # 3% of runs on an idle machine, so each run here shares one CPU with busy loops, where it was 88%.
+      # held no connection of its own lost that race between its CLAP and VST3 checks, and VST3 then said scale 1, as
+      # detection ignored QT_SCALE_FACTOR when it couldn't connect (3% of runs on an idle machine; 88% sharing one CPU
+      # with busy loops, as here). The probe now holds a connection, as a host does, and detection keeps the
+      # environment's scale without one (tests/gui_scale.jai checks that alone); this fails only if both go.
       - name: The editor comes up at the scale the environment sets, on a busy server that resets
         if: runner.os == 'Linux'
         run: |

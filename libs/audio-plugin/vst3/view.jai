@@ -98,8 +98,10 @@ detach :: (v: *Vst3_View) #c_call {
 view_size :: (v: *Vst3_View) -> s32, s32 {
     if !v.editor {
         if !v.host_scaled && !v.detected {
-            v.scale_factor = detect_system_scale();
-            v.detected = true;
+            // Kept only once the system was asked: with no X server to ask, try again at the next call.
+            s, source, read := detect_system_scale();
+            v.scale_factor = s;
+            v.detected = read;
         }
         w, h := instance_editor_size(v.plugin.instance);
         #if OS == .MACOS return cast(s32) w, cast(s32) h;
