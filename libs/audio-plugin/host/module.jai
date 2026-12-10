@@ -109,6 +109,7 @@ Clap_Instance_State :: struct {
     queued: [..] Queued_Event;      // for the next process call, in time order
     received: [..] Received_Event;  // what the plugin sent in the last process call
     rescans: int;                   // how often the plugin asked the host to rescan parameters
+    rescan_flags: u32;              // every flag those asks gave, together
     flush_requests: int;            // how often it asked for params.flush
     timers: [8] struct { id: u32; period_ms: u32; };
     timer_count: int;
@@ -586,6 +587,55 @@ clap_presets_refuse_location :: (library: *Clap_Library, kind: u32, location: *u
     return !provider.get_metadata(provider, kind, location, *receiver);
 }
 
+// Whether the library's preset-discovery factory makes a provider for the provider id `id`, as it must only for its own.
+clap_preset_provider_made :: (library: *Clap_Library, id: string) -> bool {
+    factory := cast(*C.clap_preset_discovery_factory) library.entry.get_factory(C.CLAP_PRESET_DISCOVERY_FACTORY_ID.data);
+    if !factory return false;
+    indexer: C.clap_preset_discovery_indexer;
+    indexer.clap_version = C.CLAP_VERSION;
+    indexer.declare_location = (i: *C.clap_preset_discovery_indexer, l: *C.clap_preset_discovery_location) -> bool #c_call { return true; };
+    provider := factory.create(factory, *indexer, temp_c_string(id));
+    if !provider return false;
+    provider.destroy(provider);
+    return true;
+}
+
+// What the library's provider does when asked for the metadata of (`kind`, `location`) by a receiver that answers
+// false to begin_preset from preset number `stop_after` on (counting from 1; 0 never does): whether get_metadata
+// returned true, how often it called begin_preset, and how often add_plugin_id and add_creator.
+clap_preset_metadata :: (library: *Clap_Library, kind: u32, location: *u8, stop_after := 0) -> ok: bool, begun: int, plugin_ids: int, creators: int {
+    factory := cast(*C.clap_preset_discovery_factory) library.entry.get_factory(C.CLAP_PRESET_DISCOVERY_FACTORY_ID.data);
+    if !factory return false, 0, 0, 0;
+    indexer: C.clap_preset_discovery_indexer;
+    indexer.clap_version = C.CLAP_VERSION;
+    indexer.declare_location = (i: *C.clap_preset_discovery_indexer, l: *C.clap_preset_discovery_location) -> bool #c_call { return true; };
+    provider := factory.create(factory, *indexer, factory.get_descriptor(factory, 0).id);
+    if !provider return false, 0, 0, 0;
+    defer provider.destroy(provider);
+    if !provider.init(provider) return false, 0, 0, 0;
+    Counts :: struct { begun, plugin_ids, creators, stop_after: int; }
+    counts := Counts.{stop_after = stop_after};
+    receiver := C.clap_preset_discovery_metadata_receiver.{
+        receiver_data = *counts,
+        on_error = (r: *C.clap_preset_discovery_metadata_receiver, os_error: s32, message: *u8) #c_call {},
+        begin_preset = (r: *C.clap_preset_discovery_metadata_receiver, name: *u8, key: *u8) -> bool #c_call {
+            c := cast(*Counts) r.receiver_data;
+            c.begun += 1;
+            return c.stop_after == 0 || c.begun < c.stop_after;
+        },
+        add_plugin_id = (r: *C.clap_preset_discovery_metadata_receiver, id: *C.clap_universal_plugin_id_t) #c_call { (cast(*Counts) r.receiver_data).plugin_ids += 1; },
+        set_soundpack_id = (r: *C.clap_preset_discovery_metadata_receiver, id: *u8) #c_call {},
+        set_flags = (r: *C.clap_preset_discovery_metadata_receiver, flags: u32) #c_call {},
+        add_creator = (r: *C.clap_preset_discovery_metadata_receiver, creator: *u8) #c_call { (cast(*Counts) r.receiver_data).creators += 1; },
+        set_description = (r: *C.clap_preset_discovery_metadata_receiver, description: *u8) #c_call {},
+        set_timestamps = (r: *C.clap_preset_discovery_metadata_receiver, created: C.clap_timestamp, modified: C.clap_timestamp) #c_call {},
+        add_feature = (r: *C.clap_preset_discovery_metadata_receiver, feature: *u8) #c_call {},
+        add_extra_info = (r: *C.clap_preset_discovery_metadata_receiver, key: *u8, value: *u8) #c_call {},
+    };
+    ok := provider.get_metadata(provider, kind, location, *receiver);
+    return ok, counts.begun, counts.plugin_ids, counts.creators;
+}
+
 // Asks the plugin to load a preset through its preset-load extension. False if it has none, or refuses.
 load_clap_preset :: (instance: Clap_Instance, kind: u32, location: *u8, key: string) -> ok: bool {
     extension := cast(*C.clap_plugin_preset_load) instance.plugin.get_extension(instance.plugin, C.CLAP_EXT_PRESET_LOAD.data);
@@ -669,7 +719,9 @@ sort_events :: (events: [] Queued_Event) {
 
 host_params := C.clap_host_params.{
     rescan = (host: *C.clap_host, flags: C.clap_param_rescan_flags) #c_call {
-        (cast(*Clap_Instance_State) host.host_data).rescans += 1;
+        s := cast(*Clap_Instance_State) host.host_data;
+        s.rescans += 1;
+        s.rescan_flags |= cast(u32) flags;
     },
     clear = (host: *C.clap_host, id: C.clap_id, flags: C.clap_param_clear_flags) #c_call {},
     request_flush = (host: *C.clap_host) #c_call { (cast(*Clap_Instance_State) host.host_data).flush_requests += 1; },

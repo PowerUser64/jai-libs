@@ -39,6 +39,7 @@ collect_presets :: ($T: Type) -> [] Preset_Info {
     for preset: T.PRESETS {
         assert(preset.name.count > 0, "audio-plugin: preset % of % has no name", it_index, T);
         for result assert(it.name != preset.name, "audio-plugin: % has two presets named \"%\"", T, preset.name);
+        for result assert(preset_uri_name(it.name) != preset_uri_name(preset.name), "audio-plugin: presets \"%\" and \"%\" of % would have the same LV2 URI", it.name, preset.name, T);
         values := preset.values;
         check_preset_fields(preset.name, type_info(T), cast(*u8) *values, cast(*u8) *defaults, "");
         info := Preset_Info.{name = preset.name, values = NewArray(params.count, float64)};
@@ -68,6 +69,25 @@ preset_sets :: (p: Param_Info) -> bool #no_context {
 // could name, so its default.
 preset_value :: (preset: Preset_Info, p: Param_Info, index: int) -> float64 #no_context {
     return ifx index < preset.values.count then preset.values[index] else p.default_value;
+} @UseResult
+
+// A preset's name as the end of a URI, LV2's: every byte but A-Z, a-z, 0-9 and -._~ percent-encoded, '%' too, so two
+// names never give the same URI ("A B" is "A%20B", and "A%20B" is "A%2520B"). Temporary text.
+preset_uri_name :: (name: string) -> string {
+    HEX :: "0123456789ABCDEF";
+    b: String_Builder;
+    b.allocator = temp;
+    for c: cast([] u8) name {
+        unreserved := (c >= #char "A" && c <= #char "Z") || (c >= #char "a" && c <= #char "z") || (c >= #char "0" && c <= #char "9") || c == #char "-" || c == #char "." || c == #char "_" || c == #char "~";
+        if unreserved {
+            append(*b, c);
+        } else {
+            append(*b, #char "%");
+            append(*b, HEX[c >> 4]);
+            append(*b, HEX[c & 0xF]);
+        }
+    }
+    return builder_to_string(*b,, temp);
 } @UseResult
 
 // The index of the preset named `name` in `presets`, or -1.

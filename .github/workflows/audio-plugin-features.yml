@@ -133,12 +133,17 @@ jobs:
         run: |
           jaic tests/features/presets/build.jai -import_dir ..
           jaic tests/features/presets/many/build.jai -import_dir ..
+          jaic tests/features/presets/names/build.jai -import_dir ..
       - name: Run tests/presets.jai
         if: runner.os != 'Linux'
         run: jacket test preset
       - name: Run tests/presets.jai under Xvfb
         if: runner.os == 'Linux'
         run: xvfb-run -a jacket test preset
+      # Whether AudioComponentRegister worked in the test's process or it fell back to an installed copy.
+      - name: Say how the AU tests found their units
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: cat .build/au-registration.txt
       # clap-validator 0.4.1, which the other jobs fetch, deadlocks in its own preset crawl on a plugin with two or more
       # presets (fixed in 91ee840, after the release), so here it's built from a later commit.
       - name: Restore clap-validator with the preset crawl fixed
@@ -166,6 +171,7 @@ jobs:
           validator=.build/clap-validator-cargo-presets/bin/clap-validator
           "$validator" validate tests/features/presets/Presets.clap
           "$validator" validate tests/features/presets/many/Many.clap
+          "$validator" validate tests/features/presets/names/Names.clap
       - name: Get pluginval
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
         run: jaic tools/fetch_pluginval.jai -interp
@@ -194,8 +200,10 @@ jobs:
       - name: Check Presets.lv2 against the LV2 specifications, and read its presets with lilv
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
-          sudo apt-get update && sudo apt-get install -y lilv-utils lv2-dev sordi
-          mkdir -p "$HOME/.lv2" && cp -R tests/features/presets/Presets.lv2 "$HOME/.lv2/"
+          sudo apt-get update && sudo apt-get install -y lilv-utils lv2-dev sordi python3-lilv
+          mkdir -p "$HOME/.lv2" && cp -R tests/features/presets/Presets.lv2 tests/features/presets/names/Names.lv2 "$HOME/.lv2/"
           lv2_validate tests/features/presets/Presets.lv2/manifest.ttl tests/features/presets/Presets.lv2/Presets.ttl
+          lv2_validate tests/features/presets/names/Names.lv2/manifest.ttl tests/features/presets/names/Names.lv2/Names.ttl
+          LV2_PATH="$HOME/.lv2" /usr/bin/python3 -I tests/features/presets/names/lilv_presets.py
           lv2info urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.presets | tee lv2info.txt
           grep -q "Bright Band" lv2info.txt

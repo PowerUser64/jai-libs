@@ -89,6 +89,11 @@ presets_become_values_in_parameter_order :: (t: *Test) {
     expect_values(class.presets[2].values, .[0, 0, 9, 1, 0.25, 1, 0.125, 0]);
     expect_equal(FC.find_preset(class.presets, "Band"), 2);
     expect_equal(FC.find_preset(class.presets, "band"), -1);
+    // Whole names only.
+    expect_equal(FC.find_preset(class.presets, "Ban"), -1);
+    expect_equal(FC.find_preset(class.presets, "B"), -1);
+    expect_equal(FC.find_preset(class.presets, "Bands"), -1);
+    expect_equal(FC.find_preset(class.presets, ""), -1);
 
     none := FC.make_plugin_class(No_Presets);
     expect_equal(none.presets.count, 0);
@@ -694,6 +699,7 @@ presets_through_the_formats :: (t: *Test) {
     push_allocator(temp);
     build_once("tests/features/presets/build.jai");
     build_once("tests/features/presets/many/build.jai");
+    build_once("tests/features/presets/names/build.jai");
     clap_lists_its_presets_in_the_plugin();
     clap_loads_a_preset_and_tells_the_host();
     clap_refuses_what_it_has_not_got();
@@ -702,6 +708,7 @@ presets_through_the_formats :: (t: *Test) {
     clap_editor_checks();
     vst3_has_the_editors_selector_and_no_list();
     lv2_lists_presets_in_its_turtle();
+    lv2_names_and_values_read_back_as_clap_has_them();
     #if OS == .MACOS au_checks();
 } @test
 #scope_file
@@ -740,6 +747,34 @@ clap_lists_its_presets_in_the_plugin :: () {
     }
     expect(clap_presets_refuse_location(*library, PRESET_KIND_FILE, "/nowhere".data), "a FILE location isn't this plugin's");
     expect(clap_presets_refuse_location(*library, PRESET_KIND_PLUGIN, "/nowhere".data), "a PLUGIN location with a path isn't this plugin's");
+
+    // A FILE location is refused even with no path, and the receiver hears nothing.
+    ok, begun, ids, creators := clap_preset_metadata(*library, PRESET_KIND_FILE, null);
+    expect(!ok, "a FILE location with no path isn't this plugin's either");
+    expect_equal(begun, 0);
+    // Its own: four presets, each with its plugin id and creator. An empty path is taken as the null a host stored.
+    ok, begun, ids, creators = clap_preset_metadata(*library, PRESET_KIND_PLUGIN, null);
+    expect(ok);
+    expect_equal(begun, 4);
+    expect_equal(ids, 4);
+    expect_equal(creators, 4);
+    ok, begun = clap_preset_metadata(*library, PRESET_KIND_PLUGIN, "".data);
+    expect(ok);
+    expect_equal(begun, 4);
+    // A receiver that answers false to the second preset's begin_preset hears no more: nothing about that preset, and
+    // no third.
+    ok, begun, ids, creators = clap_preset_metadata(*library, PRESET_KIND_PLUGIN, null, stop_after = 2);
+    expect(ok, "stopping when the receiver says so isn't an error");
+    expect_equal(begun, 2);
+    expect_equal(ids, 1);
+    expect_equal(creators, 1);
+
+    // The factory makes a provider for its own provider id only.
+    expect(clap_preset_provider_made(*library, "org.jai-libs.audio-plugin.presets.presets"));
+    expect(!clap_preset_provider_made(*library, "org.jai-libs.audio-plugin.presets"), "the plugin's id isn't its provider's");
+    expect(!clap_preset_provider_made(*library, "org.jai-libs.audio-plugin.presets.preset"));
+    expect(!clap_preset_provider_made(*library, "org.jai-libs.audio-plugin.presets.presets2"));
+    expect(!clap_preset_provider_made(*library, "other.vendor.presets"));
 }
 
 clap_loads_a_preset_and_tells_the_host :: () {
@@ -760,6 +795,9 @@ clap_loads_a_preset_and_tells_the_host :: () {
     expect(abs(value - -6.0206) < 1.0e-5, tprint("get_value says %", value));
     expect_equal(param_value(plugin, mode), 1.0);
     expect_equal(plugin.rescans, 1);
+    // VALUES, as only values changed: ALL would have a host rescan the parameters' info too, which CLAP allows only
+    // while the plugin is deactivated.
+    expect_equal(plugin.rescan_flags, cast(u32) C.CLAP_PARAM_RESCAN.VALUES);
     expect_equal(plugin.presets_loaded, 1);
     expect_equal(to_string(plugin.last_preset_key.data), "Half");
     expect_equal(plugin.last_preset_kind, PRESET_KIND_PLUGIN);
@@ -803,7 +841,13 @@ clap_refuses_what_it_has_not_got :: () {
     expect(!load_clap_preset(plugin, PRESET_KIND_PLUGIN, null, "Nothing Like It"));
     expect(!load_clap_preset(plugin, PRESET_KIND_FILE, "/nowhere/Half".data, "Half"));
     expect(!load_clap_preset(plugin, PRESET_KIND_PLUGIN, "/nowhere".data, "Half"));
-    expect_equal(plugin.preset_errors, 3);
+    // A key is a whole name: not the start of one, nor one with more after it.
+    expect(!load_clap_preset(plugin, PRESET_KIND_PLUGIN, null, "Bright"));
+    expect(!load_clap_preset(plugin, PRESET_KIND_PLUGIN, null, "Half "));
+    expect(!load_clap_preset(plugin, PRESET_KIND_PLUGIN, null, ""));
+    // FILE is never this plugin's kind, with or without a path.
+    expect(!load_clap_preset(plugin, PRESET_KIND_FILE, null, "Half"));
+    expect_equal(plugin.preset_errors, 7);
     expect_equal(plugin.presets_loaded, 0);
     expect_equal(plugin.rescans, 0);
     expect_equal(param_value(plugin, gain), 0.0);
@@ -1116,6 +1160,79 @@ lv2_lists_presets_in_its_turtle :: () {
     expect(!contains(data, "\"bypass\" ; pset:value"));
 }
 
+// tests/features/presets/names: each preset its own URI, whatever its name ("A B" and "A%20B" were one), its label as
+// Turtle escapes it, and each value, default and range end reading back as the float CLAP gives (a fixed 9 places after
+// the point turned 0.00012345678 into 0.000123457, another float). The URIs and labels are written out by hand from
+// RFC 3986 and Turtle's string escapes. CI reads the same bundle with lilv (names/lilv_presets.py).
+lv2_names_and_values_read_back_as_clap_has_them :: () {
+    URIS :: string.["A%20B", "A%2520B", "Caf%C3%A9%20%E2%9C%93", "Quote%20%22x%22", "Back%5Cslash", "Hash%23tag", "Tab%09here", "New%0Aline", "a%2Fb"];
+    LABELS :: string.["\"A B\"", "\"A%20B\"", "\"Café ✓\"", "\"Quote \\\"x\\\"\"", "\"Back\\\\slash\"", "\"Hash#tag\"", "\"Tab\\there\"", "\"New\\nline\"", "\"a/b\""];
+    PLUGIN :: "urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.names";
+    manifest := replace(read_entire_file(plugin_path("tests/features/presets/names/Names.lv2/manifest.ttl"),, temp), "\r\n", "\n",, temp);
+    data := replace(read_entire_file(plugin_path("tests/features/presets/names/Names.lv2/Names.ttl"),, temp), "\r\n", "\n",, temp);
+    expect_equal(count_of(manifest, "a pset:Preset"), URIS.count);
+    expect_equal(count_of(data, "a pset:Preset"), URIS.count);
+
+    library, error := open_clap(plugin_path("tests/features/presets/names/Names.clap"));
+    expect_equal(error, "");
+    if error return;
+    defer close(*library);
+    plugin := create_plugin(*library, library.plugins[0].id, 48000, 64);
+    defer close(*plugin);
+    expect_equal(plugin.params.count, 5);
+    listing := list_clap_presets(*library);
+    expect_equal(listing.presets.count, URIS.count);
+    if listing.presets.count != URIS.count || plugin.params.count != 5 return;
+
+    // The ports' defaults and ranges, in the order of CLAP's parameters.
+    rest := data;
+    for plugin.params {
+        default, minimum, maximum: float64;
+        rest, default = number_after(rest, "lv2:default ");
+        rest, minimum = number_after(rest, "lv2:minimum ");
+        rest, maximum = number_after(rest, "lv2:maximum ");
+        expect_equal(cast(float32) default, cast(float32) it.default_value);
+        expect_equal(cast(float32) minimum, cast(float32) it.min);
+        expect_equal(cast(float32) maximum, cast(float32) it.max);
+    }
+
+    for URIS {
+        uri := tprint("<%#preset-%>", PLUGIN, it);
+        expect(contains(manifest, tprint("%\n    a pset:Preset ;", uri)), tprint("manifest.ttl has no %", uri));
+        found := find_index_from_left(data, tprint("%\n    a pset:Preset ;\n    lv2:appliesTo <%> ;\n    rdfs:label % ;", uri, PLUGIN, LABELS[it_index]));
+        // The label, as written, is the name CLAP lists.
+        expect(found >= 0, tprint("Names.ttl has no % labelled %", uri, LABELS[it_index]));
+        if found < 0 continue;
+        name := listing.presets[it_index].name;
+        expect(load_clap_preset(plugin, PRESET_KIND_PLUGIN, null, name), name);
+        block := slice(data, found, data.count - found);
+        block = slice(block, 0, find_index_from_left(block, " .\n") + 1);
+        for p: plugin.params {
+            value: float64;
+            block, value = number_after(block, "pset:value ");
+            expect_equal(cast(float32) value, cast(float32) param_value(plugin, p.id), tprint("% in %", p.name, name));
+        }
+    }
+}
+
+count_of :: (text: string, part: string) -> int {
+    n := 0;
+    at := find_index_from_left(text, part);
+    while at >= 0 { n += 1; at = find_index_from_left(text, part, at + part.count); }
+    return n;
+}
+
+// The number after the next `before` in `text`, and the text after it.
+number_after :: (text: string, before: string) -> string, float64 {
+    at := find_index_from_left(text, before);
+    expect(at >= 0, tprint("no %", before));
+    if at < 0 return "", 0;
+    rest := slice(text, at + before.count, text.count - at - before.count);
+    value, ok, after := string_to_float64(rest);
+    expect(ok, tprint("% isn't followed by a number: %", before, slice(rest, 0, min(rest.count, 20))));
+    return after, value;
+}
+
 // Parameter ids, what's said about them, and state bytes, for plugins with no presets, against what trunk's own builds
 // said before presets came in. tests/golden/no_presets.txt was written by this same description run on trunk (c691d2b),
 // one "# <plugin>" section each. Run from the tests that build these plugins, tests/clap.jai's (Gain, Synth, Probe) and
@@ -1241,6 +1358,18 @@ au_plugins_with_no_presets_have_no_list :: () {
 
 #if OS == .MACOS {
 
+// Whether AudioComponentRegister worked in this process, or the test fell back to a copy installed in
+// ~/Library/Audio/Plug-Ins/Components: printed, and added to .build/au-registration.txt, which CI shows, since a passing
+// test's output isn't.
+say_how_the_unit_was_found :: (unit: Au_Instance, name: string) {
+    line := tprint("%: %\n", name, ifx unit.registered_here then "registered in this process (AudioComponentRegister)" else "AudioComponentRegister failed, so the installed copy was tested");
+    print("%", line);
+    make_directory_if_it_does_not_exist(plugin_path(".build"));
+    path := plugin_path(".build/au-registration.txt");
+    before := read_entire_file(path, log_errors = false,, temp);
+    write_entire_file(path, join(before, line,, temp));
+}
+
 au_checks :: () {
     au_lists_and_loads_presets();
     au_many_parameters_load_whole();
@@ -1251,6 +1380,7 @@ au_lists_and_loads_presets :: () {
     unit, error := open_au(plugin_path("tests/features/presets/Presets.component"), 48000, 64);
     expect_equal(error, "");
     if error return;
+    say_how_the_unit_was_found(unit, "Presets.component");
     defer close(*unit);
     list, status := factory_presets(unit);
     expect_equal(status, 0);
@@ -1298,6 +1428,7 @@ au_many_parameters_load_whole :: () {
     unit, error := open_au(plugin_path("tests/features/presets/many/Many.component"), 48000, 64);
     expect_equal(error, "");
     if error return;
+    say_how_the_unit_was_found(unit, "Many.component");
     defer close(*unit);
     expect_equal(unit.params.count, 450);
     expect_equal(set_present_preset(unit, 2), 0);
@@ -1312,6 +1443,7 @@ au_editor_interrupted_by_a_preset :: () {
     unit, error := open_au(plugin_path("tests/features/presets/Presets.component"), 48000, 64);
     expect_equal(error, "");
     if error return;
+    say_how_the_unit_was_found(unit, "Presets.component");
     defer close(*unit);
     editor, editor_error := open_au_editor(unit);
     defer close(*editor);
