@@ -19,9 +19,10 @@ exit_code_and_error_message :: (t: *Test) {
     expect_equal(result.status, Shell_Status.EXITED);
     expect_equal(result.exit_code, 3);
     expect(contains(error, "exited with code 3"), error);
-    // With stderr left at its default, the error carries its last lines.
-    c.stderr = .{};
+    // With stderr captured, the error carries its last lines.
+    c.stderr = CAPTURE;
     result, error = run(c);
+    free(result.stderr);
     expect(contains(error, "oops-from-stderr"), error);
     expect(contains(error, command_text(c)), error);
 } @test
@@ -46,6 +47,18 @@ missing_program_is_an_error :: (t: *Test) {
     expect(contains(error, "no `jai-shell-surely-no-such-program` on PATH"), error);
     expect(!succeeds(cmd("jai-shell-surely-no-such-program")));
     expect_equal(which("jai-shell-surely-no-such-program"), "");
+    // Two mistakes everyone makes get told what to do.
+    _, error = run(cmd("jai-shell-surely not-a program"));
+    expect(contains(error, "each argument as its own string"), error);
+    #if OS == .WINDOWS _, error = run(cmd("mklink"));   // not `dir`: Git's Unix tools on PATH have one
+    else _, error = run(cmd("export", "X=1"));
+    expect(contains(error, "built into the shell"), error);
+    // A redirect that can't be opened names the command too.
+    c := system_shell("exit 0");
+    c.stdin = from_file("jai-shell-surely-no-such-file");
+    _, error = run(c);
+    expect(contains(error, command_text(c)), error);
+    expect(contains(error, "can't open"), error);
     #if OS == .WINDOWS expect(ends_with(to_lower_copy(which("cmd"),, temp), "cmd.exe"));
     else expect(ends_with(which("sh"), "/sh"));
 } @test

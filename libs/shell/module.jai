@@ -19,6 +19,7 @@
 #import "Thread";
 #import "File";
 #import "File_Utilities";
+#import "System";
 #import "Sort";
 
 #load "command.jai";
@@ -31,3 +32,4 @@ else #load "platform_posix.jai";
 
 #scope_module
 Regex :: #import "Extensions/Regex";
+Io :: #import "Extensions/Io";
