@@ -1,7 +1,7 @@
 // libgit2: Git as a library. Create, open and clone repositories; read and write commits, trees, blobs and tags; walk
 // history; manage references and branches; stage files, see their status and diff them; check out; merge, rebase and
-// stash; blame; read and write configuration; and fetch and push over the local file system, `file://` URLs and HTTPS.
-// SSH isn't built in yet.
+// stash; blame; read and write configuration; and fetch and push over the local file system, `file://` URLs, HTTPS and
+// SSH, which runs the system's `ssh` program.
 //
 // ```jai
 // // Git names every object by a hash of its type, size and content, so these are the same everywhere.
@@ -170,6 +170,12 @@ git2_version :: () -> string {
     major, minor, patch: s32;
     C.git_libgit2_version(*major, *minor, *patch);
     return tprint("%.%.%", major, minor, patch);
+} @UseResult
+
+// What libgit2 uses for SSH in this build: "exec", which runs the system's `ssh` program. Static: don't free it.
+git2_ssh_backend :: () -> string {
+    ensure_initialized();
+    return to_string(C.git_libgit2_feature_backend(.SSH));
 } @UseResult
 
 // What libgit2 uses for HTTPS in this build: "mbedtls" on Linux, "securetransport" on macOS, "winhttp" on Windows.
@@ -1675,7 +1681,7 @@ Git_Credential_Request :: struct {
     attempt: int; // 1 the first time; more when the server refused what was given before.
 }
 
-// What kind of answer a [Git_Credential] is. More kinds, such as SSH keys, may come with SSH support.
+// What kind of answer a [Git_Credential] is. There's none for SSH, whose logins are `ssh`'s own business.
 Git_Credential_Kind :: enum u8 {
     NONE; // Give up: the call fails with `.AUTH` or libgit2's own reason.
     USER_PASS; // A user name and password, or a token as the password (HTTPS).
@@ -1728,7 +1734,7 @@ on_progress :: (callbacks: *Git_Remote_Callbacks, user: *$T, callback: (user: *T
 
 // Calls `callback` with `user` when a server asks for a login; it returns a [Git_Credential], or one of kind `.NONE` to
 // give up. When the server refuses an answer, the callback is asked again with `attempt` one higher, so give up after
-// a try or two. Replaces any earlier one.
+// a try or two. Replaces any earlier one. It's never called for SSH: `ssh` finds its own keys and agent.
 //
 // ```jai,no_run
 // options: Git_Clone_Options;
@@ -1799,7 +1805,8 @@ Git_Fetch_Options :: struct {
 
 // Downloads what the remote has that this repository doesn't, and updates the remote-tracking branches, as
 // `git fetch` does. `refspecs` say what to fetch, such as "+refs/heads/main:refs/remotes/origin/main"; by default, the
-// remote's configured ones.
+// remote's configured ones. Over SSH, a `core.sshCommand` in the repository's own configuration is refused: see the
+// README's "SSH".
 fetch :: (remote: *Git_Remote, refspecs: [] string = .[], options := Git_Fetch_Options.{}) -> Git_Error {
     if !remote.handle return not_open("fetch", "Git_Remote");
     callbacks := options.callbacks;
@@ -1810,8 +1817,11 @@ fetch :: (remote: *Git_Remote, refspecs: [] string = .[], options := Git_Fetch_O
     opts.prune = ifx options.prune then C.git_fetch_prune_t.PRUNE else C.git_fetch_prune_t.NO_PRUNE;
     opts.depth = cast(s32) clamp(options.depth, 0, S32_MAX);
     strings := to_c(refspecs);
+    address := to_string(C.git_remote_url(remote.handle));
+    refused := refuse_repository_ssh_command(remote.handle, address, "fetch");
+    if refused.code != .OK return refused;
     code := C.git_remote_fetch(remote.handle, *strings, *opts, null);
-    if code < 0 return callback_error(code, *state, "fetch");
+    if code < 0 return ssh_error(callback_error(code, *state, "fetch"), address);
     return .{};
 }
 
@@ -1823,7 +1833,8 @@ Git_Push_Options :: struct {
 // Uploads commits and moves the remote's references, as `git push` does. Each of `refspecs` is like
 // "refs/heads/main:refs/heads/main", with a leading "+" to force, or ":refs/heads/topic" to delete. Fails if any is
 // refused: with `.NON_FAST_FORWARD` when libgit2 finds beforehand that it would lose the remote's commits, and with
-// `.ERROR` and the server's reason when the server refuses it.
+// `.ERROR` and the server's reason when the server refuses it. Over SSH, a `core.sshCommand` in the repository's own
+// configuration is refused: see the README's "SSH".
 push :: (remote: *Git_Remote, refspecs: [] string, options := Git_Push_Options.{}) -> Git_Error {
     if !remote.handle return not_open("push", "Git_Remote");
     callbacks := options.callbacks;
@@ -1833,8 +1844,12 @@ push :: (remote: *Git_Remote, refspecs: [] string, options := Git_Push_Options.{
     set_c_callbacks(*opts.callbacks, *state);
     opts.callbacks.push_update_reference = push_update_reference_thunk;
     strings := to_c(refspecs);
+    address := to_string(C.git_remote_pushurl(remote.handle));
+    if !address address = to_string(C.git_remote_url(remote.handle));
+    refused := refuse_repository_ssh_command(remote.handle, address, "push");
+    if refused.code != .OK return refused;
     code := C.git_remote_push(remote.handle, *strings, *opts);
-    if code < 0 return callback_error(code, *state, "push");
+    if code < 0 return ssh_error(callback_error(code, *state, "push"), address);
     if state.rejected {
         return .{ .ERROR, .REFERENCE, tprint("git2.push: the remote refused %: %", state.rejected_ref, state.rejected_reason) };
     }
@@ -1851,8 +1866,9 @@ Git_Clone_Options :: struct {
 }
 
 // Copies the repository at `url` into a new folder `path`, with its branches as remote-tracking branches of "origin",
-// and checks out its default branch, as `git clone` does. `url` is an HTTPS URL, a `file://` URL or a local path.
-// Fails if `path` exists and isn't empty.
+// and checks out its default branch, as `git clone` does. `url` is an HTTPS URL, a `file://` URL, a local path or an SSH
+// address (`ssh://git@host/path` or `git@host:path`), which needs the `ssh` program: see the README's "SSH". Fails if
+// `path` exists and isn't empty.
 //
 // ```jai,no_run
 // repo, error := clone("https://github.com/libgit2/TestGitRepository", "TestGitRepository");
@@ -1872,7 +1888,7 @@ clone :: (url: string, path: string, options := Git_Clone_Options.{}) -> Git_Rep
     opts.checkout_opts.checkout_strategy = ifx options.checkout then cast(u32) C.git_checkout_strategy_t.SAFE else cast(u32) C.git_checkout_strategy_t.NONE;
     repo: Git_Repository;
     code := C.git_clone(*repo.handle, temp_c_string(url), temp_c_string(tidy_path(path)), *opts);
-    if code < 0 return .{}, callback_error(code, *state, "clone");
+    if code < 0 return .{}, ssh_error(callback_error(code, *state, "clone"), url);
     return repo, .{};
 } @Opens
 
@@ -2908,6 +2924,10 @@ ensure_initialized :: () {
     atomic_write(*init_state, 2);
 }
 
+Ssh_Env :: #import "Extensions/Environment";
+Ssh_String :: #import "String";
+#if OS == .WINDOWS Ssh_Files :: #import "File_Utilities";
+
 #if OS == .LINUX {
     Env :: #import "Extensions/Environment";
     Files :: #import "File_Utilities";
@@ -3100,6 +3120,49 @@ set_c_callbacks :: (c: *C.git_remote_callbacks, state: *Callback_State) {
 }
 
 // A failure, or the progress callback's cancellation, as an error.
+// Whether libgit2 would take `url` to its SSH transport, by transport_find_fn's rules in libgit2's transport.c: the
+// prefixes, ignoring case, and then anything else with a colon, except that Windows first takes a folder that exists.
+is_ssh_url :: (url: string) -> bool {
+    for string.["ssh://", "ssh+git://", "git+ssh://"] if Ssh_String.begins_with_nocase(url, it) return true;
+    for string.["http://", "https://", "git://", "file://"] if Ssh_String.begins_with_nocase(url, it) return false;
+    if !Ssh_String.contains(url, ":") return false;
+    #if OS == .WINDOWS {
+        is_folder, exists := Ssh_Files.is_directory(url);
+        if exists && is_folder return false;
+    }
+    return true;
+}
+
+// libgit2 runs what `core.sshCommand` names, and the repository's own files can say that (the README's "SSH" shows how
+// that runs a script of the repository's), so a folder from someone else could run code just by being fetched. libgit2's
+// one other source, the environment, wins over configuration, so with one of those set this is never read.
+refuse_repository_ssh_command :: (remote: *C.git_remote, url: string, what: string) -> Git_Error {
+    if !is_ssh_url(url) return .{};
+    if Ssh_Env.has_environment_variable("GIT_SSH_COMMAND") || Ssh_Env.has_environment_variable("GIT_SSH") return .{};
+    repo := C.git_remote_owner(remote);
+    if !repo return .{};
+    config: *C.git_config;
+    if C.git_repository_config_snapshot(*config, repo) < 0 return .{};
+    defer C.git_config_free(config);
+    entry: *C.git_config_entry;
+    if C.git_config_get_entry(*entry, config, "core.sshCommand") < 0 return .{};
+    defer C.git_config_entry_free(entry);
+    if (entry.level != .LEVEL_LOCAL && entry.level != .LEVEL_WORKTREE) || !entry.value || !entry.value[0] return .{};
+    return .{ .INVALID, .SSH, tprint("git2.%: refusing to run \"%\": the repository's own configuration says core.sshCommand, which would let a repository's files run a program. If you trust it, set GIT_SSH_COMMAND or GIT_SSH in the environment, or core.sshCommand in your global configuration, and remove this one", what, to_string(entry.value)) };
+}
+
+// libgit2's reasons for a failed `ssh` say little: this adds where to look.
+ssh_error :: (error: Git_Error, url: string) -> Git_Error {
+    if error.code == .USER || !is_ssh_url(url) return error;
+    result := error;
+    if error.error_class == .SSH || Ssh_String.contains(error.message, "libgit2 gave no reason") {
+        result.message = tprint("%: SSH remotes need the `ssh` program (OpenSSH) on the PATH, or GIT_SSH_COMMAND or GIT_SSH naming one", error.message);
+    } else if error.code == .EOF {
+        result.message = tprint("%: `ssh` ended before the server answered. Its own reason (an unknown host key, a refused login, no such repository) went to this program's standard error", error.message);
+    }
+    return result;
+}
+
 callback_error :: (code: s32, state: *Callback_State, what: string) -> Git_Error {
     if state.cancelled return .{ .USER, .CALLBACK, tprint("git2.%: cancelled by the progress callback", what) };
     return make_error(code, what);

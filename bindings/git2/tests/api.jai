@@ -17,7 +17,8 @@ library_is_the_pinned_version :: (t: *Test) {
     features := C.git_libgit2_features();
     expect((features & cast(s32) C.git_feature_t.HTTPS) != 0, "built without HTTPS");
     expect((features & cast(s32) C.git_feature_t.THREADS) != 0, "built without threads");
-    expect((features & cast(s32) C.git_feature_t.SSH) == 0, "built with SSH");
+    expect((features & cast(s32) C.git_feature_t.SSH) != 0, "built without SSH");
+    expect_equal(git2_ssh_backend(), "exec");
     expect((features & cast(s32) C.git_feature_t.SHA256) == 0, "built with the SHA-256 object format");
 } @test
 

@@ -1,7 +1,7 @@
 name: git2
 on:
   push:
-    branches: [trunk, "ci/git2", "ci/git2-apis"]
+    branches: [trunk, "ci/git2", "ci/git2-apis", "ci/git2-ssh"]
     paths: ["bindings/git2/**", "tools/**", ".github/workflows/git2.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
     paths: ["bindings/git2/**", "tools/**", ".github/workflows/git2.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
