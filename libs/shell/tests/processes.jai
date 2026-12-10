@@ -1041,8 +1041,11 @@ windows_batch_tree_and_real_tools :: (t: *Test) {
     job, error := start(cmd(wrapper));
     expect_equal(error, "");
     wait_for_beat(beat);
+    began := current_time_monotonic();
     kill(*job);
     wait(*job);
+    // It holds the pipes, so if it survived, wait lasted as long as it did and it's over by now: the time is what tells.
+    expect(to_milliseconds(current_time_monotonic() - began) < 10000, "what the batch file started survived");
     expect(!is_beating(beat), "what the batch file started survived");
     // Another parser's view of the arguments: Python uses the Microsoft C runtime's own.
     if which("python") {
