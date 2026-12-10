@@ -4,12 +4,13 @@ Bindings for [ggml](https://github.com/ggml-org/ggml) 1.0.0, the tensor library 
 
 ## Quick start
 
-The archive is too big to commit (about 18 MB on Linux), so get it once, from this folder:
+The archive isn't in git (about 18 MB on Linux). Download it once, from the repository root; it's checked against `tools/prebuilts.sha256`:
 
 ```sh
-jaic tools/fetch.jai -exe .build/fetch && .build/fetch     # once the archives are published
-jaic tools/build_libs.jai -interp                          # or build it: a C/C++ compiler, about 10 minutes
+jaic build.jai -interp -- libs ggml
 ```
+
+To build it instead, from this folder: `jaic tools/build_libs.jai -interp`, which takes a C/C++ compiler and about 10 minutes.
 
 ```jai
 #import "Basic";
@@ -116,8 +117,8 @@ ggml's backends (Vulkan, Metal, CUDA, ROCm...) register with the same registry t
 
 | Platform | What has run |
 |---|---|
-| linux-x64 | Tests and examples, locally (glibc 2.44, GCC 16), and the combined program with every binding |
-| others | See the CI runs listed in the report for this branch; nothing has run locally |
+| linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64 | Tests and examples, and whisper's and llama's tests with the models, run by CI on Jacket 0.45.0, against archives built there (`ggml` workflow, run 48433634308) |
+| linux-x64 | Also tests and examples locally (glibc 2.44, GCC 16), and the combined program with every binding |
 
 ## Maintainers
 

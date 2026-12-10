@@ -4,13 +4,14 @@ Bindings for [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.9.6: speec
 
 ## Quick start
 
-The archives are too big to commit, so get them once, from this folder (this also gets ggml's), and a model:
+The archives aren't in git. Download them once, from the repository root (this also gets ggml's), then a model, from this folder:
 
 ```sh
-jaic tools/fetch.jai -exe .build/fetch && .build/fetch               # once the archives are published
-jaic tools/build_libs.jai -interp                                    # or build it, with ggml's
+jaic build.jai -interp -- libs whisper                                     # from the repository root
 jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model   # ggml-tiny.en.bin (75 MB) and jfk.wav
 ```
+
+To build the archive instead, from this folder: `jaic tools/build_libs.jai -interp`, which also gets ggml's.
 
 ```jai
 #import "Basic";
@@ -93,8 +94,8 @@ The model tests skip, saying so, without `models/` (or `WHISPER_MODELS`). The re
 
 | Platform | What has run |
 |---|---|
-| linux-x64 | Tests (with the models) and examples, locally; the combined program with every binding |
-| others | See the CI runs listed in the report for this branch; nothing has run locally |
+| linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64 | Tests with the models and examples, run by CI on Jacket 0.45.0, against archives built there (`ggml` workflow, run 48433634308) |
+| linux-x64 | Also tests with the models and examples locally, and the combined program with every binding |
 
 ## Maintainers
 

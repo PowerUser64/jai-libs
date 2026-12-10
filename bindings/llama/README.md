@@ -4,13 +4,14 @@ Bindings for [llama.cpp](https://github.com/ggml-org/llama.cpp) b12359 (its vers
 
 ## Quick start
 
-Get the archives (this also gets ggml's) and a small model, from this folder:
+The archives aren't in git. Download them once, from the repository root (this also gets ggml's), then a small model, from this folder:
 
 ```sh
-jaic tools/fetch.jai -exe .build/fetch && .build/fetch                       # once the archives are published
-jaic tools/build_libs.jai -interp                                            # or build it, with ggml's
+jaic build.jai -interp -- libs llama                                          # from the repository root
 jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model      # stories15M-q4_0.gguf (18 MB), stories260K.gguf
 ```
+
+To build the archive instead, from this folder: `jaic tools/build_libs.jai -interp`, which also gets ggml's.
 
 ```jai
 #import "Basic";
@@ -93,7 +94,7 @@ Jacket and a platform linker, as for [ggml](../ggml/README.md#what-you-need).
 Against upstream, built in a scratch folder from the same release tarball with its bundled ggml (identical to ggml 1.0.0) and `GGML_CPU_ALL_VARIANTS`, with the default 4 threads ([tests/golden.jai](tests/golden.jai); the two oracle programs are in [tools/oracle](tools/oracle)):
 
 - greedy generation: 64 tokens from stories15M and 32 from stories260K, **token for token** what `llama-simple` gives (its source with one line added to print ids), and the same text;
-- sampling on fixed logits, with no model: token for token what upstream's own samplers pick (`tools/oracle/sampler_ids.cpp`), for four chains covering penalties, top-k, top-p, min-p, typical, temperature and a seeded pick. Upstream built with libstdc++ and with libc++ agree, and the Windows archive, built with MSVC's library, passes the same list. What a seed gives on a real model isn't compared with a list, since it depends on the compiler and instruction set in upstream's own builds too (see `tests/sampler.jai`); there, a seed replays, the chain written step by step agrees, and another seed doesn't;
+- sampling on fixed logits, with no model: token for token what upstream's own samplers pick (`tools/oracle/sampler_ids.cpp`), for four chains covering penalties, top-k, top-p, min-p, typical, temperature and a seeded pick. Upstream built with libstdc++ and with libc++ agree, and the Windows archive, built with MSVC's library, and the macOS ones, on Apple's libc++ and libm, pass the same list. What a seed gives on a real model isn't compared with a list, since it depends on the compiler and instruction set in upstream's own builds too (see `tests/sampler.jai`); there, a seed replays, the chain written step by step agrees, and another seed doesn't;
 - the prompt's tokens are what `llama-tokenize` gives; tokenizer round trips of plain and Unicode text;
 - the mean-pooled, normalized embeddings of three sentences within 1e-4 of upstream's (upstream's `llama-embedding` asserts on this model at b12359, so the oracle calls libllama as it would), and of a fourth within 0.005, since it sits on a rounding tie that upstream's own builds land on either side of (see `tests/golden.jai`); like sentences are closer than unlike ones;
 - chat templates: upstream's own cases from `tests/test-chat-template.cpp` (its conversation, chatml and gemma, by Jinja text and by name), and its invalid template;
@@ -105,8 +106,8 @@ Model tests skip, saying so, without `models/` (or `LLAMA_MODELS`). The models a
 
 | Platform | What has run |
 |---|---|
-| linux-x64 | Tests (with the models) and examples, locally; the combined program with every binding |
-| others | See the CI runs listed in the report for this branch; nothing has run locally |
+| linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64 | Tests with the models and examples, run by CI on Jacket 0.45.0, against archives built there (`ggml` workflow, run 48433634308) |
+| linux-x64 | Also tests with the models and examples locally, and the combined program with every binding |
 
 ## Maintainers
 
