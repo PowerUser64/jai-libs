@@ -3,17 +3,42 @@
 # stays, since jaic needs it even for hello world. Runs on current runners: the published archives are built on older
 # ones, and these glibcs are new enough that the setup action leaves Jacket's linux-arm64 release unpatched, as a real
 # user has it.
+#
+# The submodule job uses this repository from someone else's project, and tests `offline`: see tests/submodule/check.jai.
+# It alone follows _platforms.yml, so a branch can prove it without the long job: a branch push runs it on Linux, and
+# `-f platforms=no-macos` or `[all platforms]` on the rest.
 name: consumer
 on:
   push:
-    branches: [trunk]
-    paths: ["bindings/*/tools/prebuilts.sha256", "bindings/*/tools/fetch.jai", "libs/*/tools/prebuilts.sha256", "libs/*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/actions/**"]
+    branches: [trunk, "ci/offline"]
+    paths: ["tests/submodule/**", "bindings/*/tools/prebuilts.sha256", "bindings/*/tools/fetch.jai", "libs/*/tools/prebuilts.sha256", "libs/*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/actions/**"]
   workflow_dispatch:
+    inputs:
+      platforms: {description: "all, no-macos or linux. Anything but all runs only the submodule job", default: all}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  plan:
+    uses: ./.github/workflows/_platforms.yml
+  submodule:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Use this repository as a submodule, and offline
+        run: jaic tests/submodule/check.jai -interp -- "${{ runner.temp }}/submodule"
   consumer:
+    if: (github.event_name == 'push' && github.ref_name == 'trunk') || (github.event_name == 'workflow_dispatch' && inputs.platforms == 'all')
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +80,8 @@ jobs:
           Get-Command link
       - name: Get the archives
         run: jaic build.jai -interp -- libs prebuilt-only
+      - name: Every archive is found offline
+        run: jaic build.jai -interp -- libs prebuilt-only offline
       - name: Build and run the examples
         run: jaic build.jai -interp -- examples
       - name: Run the tests
