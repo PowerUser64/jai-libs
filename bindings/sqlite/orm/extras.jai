@@ -3,7 +3,7 @@
 #scope_export
 
 // A real struct holding some of a model's members, with their notes: select only what you need, and `update` only
-// those columns. Its table is the parent's.
+// those columns. Its table is the parent's, and a filter or order can use any column of it.
 //
 // ```jai
 // #import "Basic";

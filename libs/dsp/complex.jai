@@ -1,8 +1,5 @@
 // Complex numbers, for spectra and for filter design. `Complex(T)` is two `T`s, real part first, so a `[] Complex(T)`
 // has the same layout as NumPy's complex64 and complex128 arrays and C's `float _Complex`.
-//
-// The stdlib's `Math` also exports a `Complex` (a `Vector2`). If a file imports `Math` before `dsp`, plain `Complex`
-// there means Math's: use the aliases [Complex32] and [Complex64], which never clash, or import `dsp` first.
 
 // A complex number with parts of type `T`, which is `float32` or `float64`. Supports `+`, `-`, `*`, `/` with another
 // complex or a real `T` on either side, unary `-` and `==`.

@@ -42,8 +42,10 @@ init :: (s: *Smoother($T), time_ms: float64, rate: float64, mode := Smoother_Mod
     reset(s, cast(T) value);
 }
 
-// Moves the target, from the next [tick]. Doesn't allocate.
+// Moves the target, from the next [tick]. Giving it the target it already has changes nothing, so a plugin can call
+// this every block with its parameter's value, and a `.LINEAR` ramp still lands after its time. Doesn't allocate.
 set_target :: (s: *Smoother($T), target: T) {
+    if target == s.target return;
     s.target = target;
     if s.mode == .LINEAR {
         if s.steps <= 0 || target == s.current {

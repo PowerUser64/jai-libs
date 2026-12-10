@@ -73,31 +73,105 @@ What that leaves out, and why:
 - **AV1 decoding**: FFmpeg's native AV1 decoder only drives hardware.
 - **PNG, APNG, EXR**: they need zlib. Matroska and MP4 files with zlib-compressed headers won't open either.
 - **Hardware acceleration, capture devices, network**: disabled.
+- **The `hls` and `dash` muxers, the `hls` demuxer, bitmap subtitles (DVD, Blu-ray), `drawtext`, and the `zscale` and `tonemap` filters**: not in the list. HDR video can be decoded, but not tone mapped to ordinary colors.
 
 ## API
 
 | Call | Purpose |
 |---|---|
-| `open_media(path)`, `open_media_memory(bytes)`, `close(*m)` | Open an input. `m.streams` has a typed `Media_Stream_Info` per stream |
+| `open_media(path)`, `open_media_memory(bytes)`, `open_media_stream(read, seek, user_data)`, `close(*m)` | Open an input, from a file, bytes or your own callbacks. `m.streams` has a typed `Media_Stream_Info` per stream, with rotation, title and disposition. `m.chapters` and `m.start_seconds` are there too |
 | `for packet: packets(*m)` | Every packet, in file order |
 | `for frame: video_frames(*m)`, `audio_frames(*m)`, `frames(*m, stream)` | Decoded frames of one stream |
 | `for frame: decoded_frames(*m, packet)`, `drain_decoder(*m, stream)` | The frames of one packet, and what's left at the end; for decoding several streams in one pass |
-| `next_frame`, `read_packet`, `open_decoder`, `best_stream`, `seek`, `metadata` | The same without `for`, and the rest of input |
+| `frame_at(*m, stream, seconds)` | The frame showing at a time: seeks to the keyframe and decodes forward |
+| `for cue: subtitles(*m, stream)` | Timed plain text of a text subtitle stream |
+| `next_frame`, `read_packet`, `open_decoder`, `best_stream`, `seek`, `metadata`, `for tag: metadata_tags(*m)` | The same without `for`, and the rest of input |
+| `position_seconds(*m, frame)`, `is_keyframe(frame or packet)`, `channel_layout_name(stream or frame)` | A frame's time from the start of the file, for progress; and some questions about what was read |
 | `video_plane(frame, i)`, `plane_row(plane, y)` | Pixel bytes of a video frame |
 | `audio_samples(frame, s16, channel)` | Samples of an audio frame as `[] T`, checked against its format |
 | `frame.pixel_format`, `frame.sample_format`, `frame_seconds`, `to_seconds`, `to_float64` | Formats, times and fractions |
 | `alloc_video_frame`, `alloc_audio_frame`, `clone_frame`, `make_writable`, `close(*frame)` | Frames of your own |
 | `make_scaler`, `scale_frame`, `close(*s)` | Convert size and pixel format, honoring the source's range and colorspace tags |
 | `make_resampler`, `resample_frame`, `flush_resampler`, `close(*r)` | Convert rate, channels and sample format |
-| `make_filter_graph`, `for out: filtered_frames(*g, frame)`, `drain_filter(*g)`, `close(*g)` | One-in, one-out filters, written like `-vf` and `-af` |
-| `create_media`, `add_video_stream`, `add_audio_stream`, `add_copy_stream` | Start an output |
-| `begin_writing`, `write_frame`, `write_packet`, `finish_writing`, `close(*w)` | Write it. `write_frame` converts frames to fit the stream, and rechunks audio to the encoder's frame size |
+| `make_filter_graph`, `make_filter_graph_inputs`, `for out: filtered_frames(*g, frame, input)`, `drain_filter(*g)`, `close(*g)` | Filters with one output and any of up to 8 inputs, written like `-vf`, `-af` and `-filter_complex` |
+| `create_media(path, format, options)`, `create_media_stream(format, write, seek, user_data, options)` | Start an output, to a file or your own callback. `options` are the container's, such as `"movflags=faststart"` |
+| `add_video_stream`, `add_audio_stream`, `add_copy_stream`, `add_subtitle_stream`, `set_metadata`, `copy_metadata` | Add its streams and metadata |
+| `begin_writing`, `write_frame`, `write_packet`, `write_subtitle`, `finish_writing`, `close(*w)` | Write it. `write_frame` converts frames to fit the stream, and rechunks audio to the encoder's frame size |
 | `set_ffmpeg_log_level`, `set_ffmpeg_log_handler`, `use_ffmpeg_context_logger`, `reset_ffmpeg_log_handler` | Control logging, or receive log lines |
 | `ffmpeg_version`, `ffmpeg_license`, `ffmpeg_configuration`, `ffmpeg_has_decoder`, `ffmpeg_has_encoder`, `ffmpeg_decoder_names`, `ffmpeg_encoder_names`, `ffmpeg_muxer_names`, `ffmpeg_demuxer_names` | What this build is |
 
+## Doing the usual things
+
+**A thumbnail at a time.** `seek` only reaches the keyframe before a time, and in many files that's seconds away, so use `frame_at`. `seconds`, `seek` and `position_seconds` count from the start of the file. `frame_seconds` shows the timestamps as they are, which in most MPEG-TS start above 1.
+
+`frame_at` gives what decoding from the beginning gives, bit for bit, on the video tried: H.264, HEVC, MPEG-1, 2 and 4, VP8, Theora and MJPEG, in MP4, MOV, Matroska, AVI, FLV, Ogg, NUT, IVF, MPEG-TS and MPEG-PS. Audio has the same time, with these limits, checked against linear decoding: AAC and MP3 match; MP2 and AC-3 differ by a rounding step, because those decoders dither as they go, and `ffmpeg -ss` differs the same way; a few Opus frames differ, and Vorbis in its last 0.3 s; PCM in WAV and AIFF has no fixed frames, so a seek starts them elsewhere, with the right samples. Raw H.264 has no timestamps to seek by, and gives an error.
+
+```jai
+frame, err := frame_at(*media, best_stream(*media, .VIDEO), media.duration_seconds / 10);
+if err.kind { print("%\n", error_text(err)); return; }
+
+// The build has no PNG, which needs zlib: JPEG is the image format here. 2 is high quality, as with ffmpeg -q:v.
+writer, _ := create_media("thumb.jpg");
+defer close(*writer);
+stream, _ := add_video_stream(*writer, .{ codec = .MJPEG, width = 128, height = 72, quality = 2 });
+begin_writing(*writer);
+write_frame(*writer, stream, frame);
+finish_writing(*writer);
+```
+
+Frames aren't turned for you. For a phone's video, `rotation_degrees` says how far clockwise to turn them, and a filter does that: `transpose=clock` for 90, `transpose=cclock` for 270, and `hflip,vflip` for 180. `sample_aspect_ratio` says the same for non-square pixels.
+
+**Copying streams**, to change container or to cut without re-encoding:
+
+```jai
+writer, _ := create_media("out.mkv");
+defer close(*writer);
+out: [..] *Media_Output_Stream;
+for media.streams {
+    stream, _ := add_copy_stream(*writer, it); // Keeps its language, title and disposition.
+    array_add(*out, stream);
+}
+writer.start_seconds = media.start_seconds + cut; // Optional: the time that becomes zero.
+copy_metadata(*writer, *media);                   // The file's tags and chapters.
+begin_writing(*writer);
+seek(*media, cut);
+// A packet's stream_index is always within media.streams: a stream that appears later in a broadcast is left out.
+for packet: packets(*media) write_packet(*writer, out[packet.stream_index], packet);
+finish_writing(*writer);
+```
+
+Each container takes only some codecs, and `begin_writing` fails on the rest, with the reason in FFmpeg's log. Text subtitles change form between containers, which `subtitles` and `add_subtitle_stream` can do. An MP4 for the web wants `options = "movflags=faststart"`.
+
+**Transcoding** is the same, with `add_video_stream` and `add_audio_stream`, a `decoded_frames` loop and `drain_decoder` at the end. Set `frame_rate` from the source stream, and for variable frame rate set `time_base` too.
+
+A video frame whose timestamp isn't after the last one's, in the stream's ticks, is an error from `write_frame`: faster input than the stream's rate, the same frame again, or a second file. `late_frames` in the settings chooses otherwise. `.DROP` leaves it out and counts it in `stream.dropped_frames`, as `ffmpeg -r 25` does. `.NEXT_TICK` keeps every frame and lets the time slip, for holding a picture or joining files. A frame with `pts` set to `MEDIA_NO_TIMESTAMP` is always the next.
+
+To make a clip, set `start_seconds` the same way, and `seek` a second before the cut rather than to it, as the audio around a keyframe can be stored ahead of it. `write_frame` leaves out what's before the cut, and cuts audio there to the sample.
+
+**HLS** is the `segment` muxer, as the `hls` one isn't built: `create_media("seg%03d.ts", "segment", "segment_time=6:segment_format=mpegts:segment_list=out.m3u8:segment_list_type=hls")`, then copy packets.
+
+**Your own I/O.** `open_media_stream` and `create_media_stream` take procedures in place of a path, for sockets, pipes and encryption. A negative return stops whatever FFmpeg is doing with `.CANCELLED`. To cancel a plain loop, `break`, then `finish_writing` still leaves a valid file.
+
+## Changes that can break a program
+
+This API has no outside users yet, and these changed when it was tried against real programs' jobs.
+
+- `write_frame` used to move a video frame not after the last along by a tick. It's now an error, until `late_frames` says otherwise.
+- `write_frame` used to start audio at zero whatever its timestamps. A decoded frame's now places it.
+- An option an encoder or container doesn't know, in `options`, used to be ignored. It's now an error.
+- With no `codec`, `add_video_stream` looks at the path as well as the container, so `thumb.png` fails, as PNG isn't built, rather than holding a JPEG.
+- A frame in the wrong range for the encoder is now converted: limited to full for JPEG, full to limited for an untagged encoder. It used to be written as it was, and looked wrong.
+- `add_copy_stream` now keeps language, title, disposition and aspect ratio.
+- `frames` on a subtitle or data stream is now `.INVALID_ARGUMENT`, where it aborted the process, and `decoded_frames` gives nothing for one.
+- `read_packet` and `packets` leave out streams that appear after opening.
+- `Ffmpeg_Error_Kind` gains `.CANCELLED`, and `Ffmpeg_Filter_Iterator`'s `input` frame is now `frame`, with `input` the number of the graph's input.
+- `Ffmpeg_Scaler` honors a source's range for YUV output too, which it only did for RGB.
+
+## Details
+
 **Sizes** are plain `int`: a `w := 640` passes straight to a width. A size that isn't above zero, or doesn't fit FFmpeg's 32 bits, is an error.
 
-**Errors** are `Ffmpeg_Error` values, returned last: `kind` is `.NONE` on success, or `.END_OF_FILE`, `.NOT_FOUND`, `.INVALID_DATA`, `.INVALID_ARGUMENT`, `.OUT_OF_MEMORY` or `.OTHER`. `code` is FFmpeg's own number, and `message` is readable text in temporary storage. `error_text(err)` gives one line. Errors never need freeing. Iterators can't return values, so a failure ends the loop and sets `m.last_error`, which `packets` and `frames` clear when they start. `decoded_frames` and `filtered_frames` run once per input inside a longer loop, so they leave it alone, and a failure stays until you look. A zero, failed or closed value gives `.INVALID_ARGUMENT`, or an empty result where the doc comment says so, and doesn't crash.
+**Errors** are `Ffmpeg_Error` values, returned last: `kind` is `.NONE` on success, or `.END_OF_FILE`, `.NOT_FOUND`, `.INVALID_DATA`, `.INVALID_ARGUMENT`, `.OUT_OF_MEMORY`, `.CANCELLED` or `.OTHER`. `code` is FFmpeg's own number, and `message` is readable text in temporary storage. `error_text(err)` gives one line. Errors never need freeing. Iterators can't return values, so a failure ends the loop and sets `m.last_error`, which `packets` and `frames` clear when they start. `decoded_frames` and `filtered_frames` run once per input inside a longer loop, so they leave it alone, and a failure stays until you look. A zero, failed or closed value gives `.INVALID_ARGUMENT`, or an empty result where the doc comment says so, and doesn't crash.
 
 **Cleanup** is `close(*x)` for everything: it zeroes the value, and it's safe twice and on a zero or failed one, so `defer close(*x);` right after opening always works. Closing a borrowed frame only clears your copy.
 
@@ -111,7 +185,8 @@ What that leaves out, and why:
 | A frame from an iterator, scaler, resampler or filter graph, and a packet from `packets` | Borrowed. Each doc comment says for how long. `clone_frame` keeps one |
 | `error.message`, `error_text` | Temporary |
 | `codec_name`, `container_name`, `pixel_format_name` | Static |
-| `metadata`, `language` | Borrowed from the `Media_File`, until `close` |
+| `metadata`, `language`, `title`, `metadata_tags`, `chapters` | Borrowed from the `Media_File`, until `close` |
+| A cue's `text` from `subtitles` | Borrowed, during its iteration |
 
 **Frames and packets** are `Media_Frame` and `Media_Packet`: small values with `using raw` over FFmpeg's structs, so `frame.width` and `frame.pts` work, and `frame.pixel_format` is `frame.format` with its type. A zero value has a null `raw`, which `next_frame`, `read_packet` and the like give for "no more". Arguments are read-only in Jai, so to set a field on a frame passed in, write `frame.raw.pts = 1;`.
 

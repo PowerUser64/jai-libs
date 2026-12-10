@@ -95,6 +95,8 @@ cosine_sum :: (i: int, m: int, a: [] float64) -> float64 {
     return sum;
 }
 
+#scope_module
+
 // The modified Bessel function of the first kind, order 0, by its power series, which converges for every x and is
 // accurate to rounding for the |x| < 100 Kaiser windows use.
 bessel_i0 :: (x: float64) -> float64 {
@@ -102,7 +104,7 @@ bessel_i0 :: (x: float64) -> float64 {
     term: float64 = 1;
     q := x * x / 4;
     k := 1;
-    while true {
+    while k < 2000 { // Far past any finite answer, so that a beta of NaN or infinity still ends
         term *= q / cast(float64) (k * k);
         sum += term;
         if term < sum * 1.0e-17 break;

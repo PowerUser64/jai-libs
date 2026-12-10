@@ -206,7 +206,7 @@ walk_column :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
             inner := find_column(w, slice(path, 0, path.count - suffix.count));
             if inner && (inner.nullable || inner.class == .ID) {
                 out := column_operand(w, inner, node);
-                if inner.class == .ID out.class = .INT;
+                if inner.class == .ID out.class = ifx inner.sql_type == "TEXT" then Value_Class.TEXT else .INT;
                 return out;
             }
         }
@@ -563,7 +563,7 @@ need_number :: (w: *Filter_Walk, a: *Operand, integers_only: bool, node: *Code_N
         p.expected = ifx integers_only then Value_Class.INT else .FLOAT;
         return true;
     }
-    if a.kind == .VALUE && (a.class == .INT || a.class == .ID || (a.class == .FLOAT && !integers_only)) return true;
+    if a.kind == .VALUE && (a.class == .INT || (a.class == .ID && !is_text_id(a)) || (a.class == .FLOAT && !integers_only)) return true;
     wanted := ifx integers_only then "an integer" else "a number";
     fail(w, node, tprint("`%` is %, and this needs %", display_text(a.node), class_text(a.class), wanted));
     return false;
@@ -606,6 +606,10 @@ unify :: (w: *Filter_Walk, a: *Operand, b: *Operand, node: *Code_Node) -> bool {
     return false;
 }
 
+is_text_id :: (o: *Operand) -> bool {
+    return o.class == .ID && o.column && o.column.sql_type == "TEXT";
+}
+
 comparable :: (a: *Operand, b: *Operand) -> bool {
     if a.class == b.class {
         if a.column && b.column && a.class == .ID return a.column.value_type == b.column.value_type;
@@ -614,8 +618,9 @@ comparable :: (a: *Operand, b: *Operand) -> bool {
     }
     numeric :: (o: *Operand) -> bool { return o.class == .INT || o.class == .FLOAT; }
     if numeric(a) && numeric(b) return true;
-    // A column's Orm_Id against a plain integer literal or expression, and (flags & x) against 0.
-    if (a.class == .ID && b.class == .INT) || (a.class == .INT && b.class == .ID) return true;
+    // A column's Orm_Id against a plain integer or, for a text key, text; and (flags & x) against 0.
+    if a.class == .ID && b.class == (ifx is_text_id(a) then Value_Class.TEXT else .INT) return true;
+    if b.class == .ID && a.class == (ifx is_text_id(b) then Value_Class.TEXT else .INT) return true;
     if (a.class == .FLAGS && b.integer_literal) || (b.class == .FLAGS && a.integer_literal) return true;
     return false;
 }
@@ -921,9 +926,16 @@ edit_distance :: (a: string, b: string) -> int {
 // ---- Parameter checks: these run in the generated code, where the parameter's type is known ------------------------
 
 // One check, called from a `#run` in the generated code.
-check_parameter :: (actual: *Type_Info, T: Type, column_index: int, expected: Value_Class, numeric: bool, nullable_allowed: bool, list: bool, file: string, line: int, character: int, text: string, context_text: string) {
+check_parameter :: (actual: *Type_Info, T: Type, column_member: string, expected: Value_Class, numeric: bool, nullable_allowed: bool, list: bool, file: string, line: int, character: int, text: string, context_text: string) {
     column: *Model_Column;
-    if column_index >= 0 column = *columns_for_checks(cast(*Type_Info_Struct) T)[column_index];
+    if column_member {
+        // By name, since a filter on an Orm_Partial can name a column of the whole table.
+        for * columns_for_checks(cast(*Type_Info_Struct) T) if it.member == column_member column = it;
+        if !column && is_partial(T) {
+            parent := partial_parent(T);
+            for * columns_for_checks(cast(*Type_Info_Struct) parent) if it.member == column_member column = it;
+        }
+    }
     problem := parameter_problem(actual, column, expected, numeric, nullable_allowed, list, text, context_text);
     if problem compiler_report(file, line, character, problem);
 }
@@ -968,7 +980,7 @@ parameter_problem :: (actual: *Type_Info, column: *Model_Column, expected: Value
                 return "";
             }
             if base.type == .INTEGER return "";
-            if is_poly(a, type_info(Orm_Id(Orm_Nullable(int)))) return "";
+            if is_poly(a, type_info(Orm_Id(Orm_Nullable(int)))) && id_key_type(a).type != .STRING return "";
             return mismatch(text, a, described);
         case .FLOAT;
             if base.type == .INTEGER return "";
@@ -982,13 +994,18 @@ parameter_problem :: (actual: *Type_Info, column: *Model_Column, expected: Value
             return mismatch(text, a, described);
         case .TEXT;
             if base.type == .STRING return "";
+            if is_poly(a, type_info(Orm_Id(Orm_Nullable(int)))) && id_key_type(a).type == .STRING return "";
             return mismatch(text, a, described);
         case .BLOB;
             if base.type == .ARRAY && (cast(*Type_Info_Array) base).element_type.type != .STRUCT return "";
             return mismatch(text, a, described);
         case .ID;
-            if base.type == .INTEGER return "";
             if column && a == column.value_type return "";
+            if column && column.sql_type == "TEXT" {
+                if base.type == .STRING return "";
+            } else {
+                if base.type == .INTEGER return "";
+            }
             return mismatch(text, a, described);
         case .ENUM; #through;
         case .FLAGS;
@@ -1229,10 +1246,9 @@ append_parameter :: (b: *String_Builder, p: Filter_Parameter, index: int, w: *Fi
                          quoted(tprint("%.%", w.info.name, p.vector.member)), quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)));
         return;
     }
-    column_index := -1;
-    if p.column column_index = (p.column - w.columns.data);
+    column_member := ifx p.column then p.column.member else "";
     print_to_builder(b, "#run check_parameter(type_info(type_of(P%1)), T, %2, .%3, %4, %5, %6, %7, %8, %9, ",
-                     index, column_index, p.expected, p.numeric, p.nullable_allowed, p.binding == .LIST, quoted(file), location.line_number, location.character_number);
+                     index, quoted(column_member), p.expected, p.numeric, p.nullable_allowed, p.binding == .LIST, quoted(file), location.line_number, location.character_number);
     print_to_builder(b, "%, %);\n", quoted(display_text(p.node)), quoted(p.context_text));
 }
 
@@ -1262,7 +1278,7 @@ append_json_value :: (b: *String_Builder, value: $V) {
     #if SHAPE == .STRING {
         append_json_string(b, value);
     } else #if SHAPE == .ID {
-        print_to_builder(b, "%", value.value);
+        append_json_value(b, value.value);
     } else #if SHAPE == .BOOL {
         append(b, ifx value then "1" else "0");
     } else #if SHAPE == .ENUM || SHAPE == .FLAGS {

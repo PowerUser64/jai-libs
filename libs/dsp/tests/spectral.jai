@@ -1,9 +1,10 @@
 // STFT, ISTFT, spectrogram and Welch tests: librosa and scipy.signal, and reconstruction.
 
-#import "dsp"; // before Math, whose own `Complex` would otherwise be the one these files see
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "String";
+#import "dsp";
 #import,dir "fft_golden";
 
 #scope_file
@@ -149,4 +150,302 @@ welch_of_a_sine_integrates_to_its_power :: (t: *Test) {
     peak := 0;
     for p if it > p[peak] peak = it_index;
     expect(f[peak] == 1000);
+} @test
+
+// With the bins left alone, a stream gives its input back, exactly stream_latency samples late, in blocks of any size,
+// for windows and hops that do and don't overlap-add to a constant.
+stream_identity_is_a_delay :: (t: *Test) {
+    noise: White_Noise(float64);
+    init(*noise, seed = 23);
+    x := NewArray(20000, float64);
+    defer array_free(x);
+    process(*noise, x);
+    Case :: struct { n: int; hop: int; window: Dsp_Window; }
+    for c: Case.[.{1024, 256, .HANN}, .{512, 128, .HAMMING}, .{1000, 300, .BLACKMAN}, .{256, 256, .RECTANGULAR}, .{2048, 512, .BLACKMAN_HARRIS}, .{128, 32, .KAISER}] {
+        for sizes: ([] int).[int.[64], int.[1], int.[37, 2, 500, 1], int.[1024]] {
+            s: Stft_Stream(float64);
+            init(*s, .{ n_fft = c.n, hop = c.hop, window = c.window });
+            defer close(*s);
+            y := NewArray(x.count, float64);
+            defer array_free(y);
+            at := 0;
+            n := 0;
+            while at < x.count {
+                count := min(sizes[n % sizes.count], x.count - at);
+                process(*s, array_view(x, at, count), array_view(y, at, count), #code {});
+                at += count;
+                n += 1;
+            }
+            late := stream_latency(s);
+            expect_equal(late, c.n - 1);
+            for k: 2 * c.n..x.count - 1 expect(abs(y[k] - x[k - late]) < 1.0e-10, tprint("%: sample %: % not %", c, k, y[k], x[k - late]));
+            // Before the first frame, nothing has come out; until the first input sample is due, only rounding.
+            for 0..c.hop - 2 expect_equal(y[it], 0.0);
+            for 0..late - 1 expect(abs(y[it]) < 1.0e-10, tprint("%: sample % should be silent, is %", c, it, y[it]));
+        }
+    }
+} @test
+
+// analyze hands over the same spectra as librosa-framed stft without centring, and in the same order.
+stream_analyze_matches_stft :: (t: *Test) {
+    x: [4096] float32;
+    for *x it.* = cast(float32) (sin(0.17 * it_index) + 0.25 * cos(0.031 * it_index));
+    options := Stft_Options.{ n_fft = 256, hop = 64, center = false };
+    want := stft(x, options);
+    defer free_frames(*want);
+    s: Stft_Stream;
+    init(*s, options);
+    defer close(*s);
+    frame := -1; // The first frame the stream completes starts n_fft - hop samples before the input, so it's extra
+    checked := 0;
+    at := 0;
+    while at < x.count {
+        count := min(100, x.count - at);
+        analyze(*s, array_view(x, at, count), #code {
+            first_sample := (frame + 1) * 64 - (256 - 64);
+            if first_sample >= 0 {
+                row := want[first_sample / 64];
+                for s.bins if abs(row[it_index] - it) > 1.0e-3 expect(false, tprint("frame %, bin %", frame, it_index));
+                checked += 1;
+            }
+            frame += 1;
+        });
+        at += count;
+    }
+    expect_equal(checked, want.count);
+} @test
+
+// What code does to the bins reaches the output: half of each gives half the signal; zeroing above a bin removes a
+// tone above it and keeps one below.
+stream_filters :: (t: *Test) {
+    x: [8192] float32;
+    N :: 1024;
+    for *x it.* = cast(float32) (sin(TAU64 * 40.0 / N * it_index) + sin(TAU64 * 200.0 / N * it_index));
+    y: [8192] float32;
+    s: Stft_Stream;
+    init(*s, .{ n_fft = N, hop = 256 });
+    defer close(*s);
+    process(*s, x, y, #code {
+        for *s.bins if it_index > 100 it.* = .{};
+    });
+    late := stream_latency(s);
+    worst: float32;
+    for 4096..x.count - 1 {
+        want := cast(float32) sin(TAU64 * 40.0 / N * (it - late));
+        worst = max(worst, abs(y[it] - want));
+    }
+    expect(worst < 1.0e-4, tprint("the tone left behind is off by %", worst));
+
+    reset(*s);
+    process(*s, x, y, #code {
+        for *s.bins it.* = it.* * 0.5;
+    });
+    worst = 0;
+    for 4096..x.count - 1 worst = max(worst, abs(y[it] - 0.5 * x[it - late]));
+    expect(worst < 1.0e-4, tprint("half the signal is off by %", worst));
+
+    // No allocation, once made
+    before := stream_allocations;
+    saved := context.allocator;
+    context.allocator = .{ stream_counting_allocator, null };
+    process(*s, x, y, #code { s.bins[1] = .{}; });
+    analyze(*s, x, #code { s.bins[1] = .{}; });
+    context.allocator = saved;
+    expect_equal(stream_allocations, before);
+    close(*s);
+    close(*s);
+} @test
+
+stream_allocations := 0;
+stream_counting_allocator :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+    if mode == .ALLOCATE || mode == .RESIZE stream_allocations += 1;
+    return context.default_allocator.proc(mode, size, old_size, old_memory, data);
+}
+
+// Reset forgets everything: the same input after a reset, from any point, gives the same bits as a new stream.
+stream_reset_forgets :: (t: *Test) {
+    noise: White_Noise;
+    init(*noise, seed = 37);
+    x: [3000] float32;
+    process(*noise, x);
+    fresh: Stft_Stream;
+    init(*fresh, .{ n_fft = 256, hop = 64 });
+    defer close(*fresh);
+    want: [3000] float32;
+    process(*fresh, x, want, #code {});
+    used: Stft_Stream;
+    init(*used, .{ n_fft = 256, hop = 64 });
+    defer close(*used);
+    got: [3000] float32;
+    process(*used, array_view(x, 0, 1111), array_view(got, 0, 1111), #code {}); // Not on a hop
+    reset(*used);
+    process(*used, x, got, #code {});
+    for got expect_equal(it, want[it_index]);
+} @test
+
+captured_assertion: string;
+capture_assertion :: (loc: Source_Code_Location, message: string) -> bool {
+    captured_assertion = tprint("%", message);
+    return false; // Carry on
+}
+
+// What the window-square sums come to, by hand: Hann's squares add to between 1/2 and 1 at a hop of n/2 and to 3/2 at n/4;
+// Hamming is 0.08 at its ends, at a hop of n; Hann at a hop of n - 1 has sin^2(pi / n) to cover its first sample, so its
+// square root's inverse is 1 / sin^2(pi / n). Hann, Blackman and Tukey are 0 at their ends, in effect.
+stream_refuses_what_cant_reconstruct :: (t: *Test) {
+    expect(abs(stream_noise_gain(.{ n_fft = 1024, hop = 512 }) - sqrt(cast(float64) 2)) < 1.0e-9);
+    expect(abs(stream_noise_gain(.{ n_fft = 1024, hop = 256 }) - sqrt(2.0 / cast(float64) 3)) < 1.0e-9);
+    expect(abs(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .HAMMING }) - 1 / 0.08) < 1.0e-9);
+    expect_equal(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .RECTANGULAR }), 1.0);
+    expect_equal(stream_noise_gain(.{ n_fft = 1024, hop = 1024 }), FLOAT64_INFINITY);
+    expect_equal(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .TUKEY }), FLOAT64_INFINITY);
+    expect(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .BLACKMAN }) > 1.0e15);
+    for n: int.[64, 128, 2048, 4096] {
+        s := sin(PI64 / n);
+        expect(abs(stream_noise_gain(.{ n_fft = n, hop = n - 1 }) * s * s - 1) < 1.0e-6, tprint("n %", n));
+    }
+    // A shorter window leaves samples uncovered if the hop is longer than it.
+    expect_equal(stream_noise_gain(.{ n_fft = 1024, window_length = 400, hop = 512 }), FLOAT64_INFINITY);
+
+    // The limits, from those: Hann at a hop of n - 1 gains 415 at 64 and 1660 at 128, 4.2e5 at 2048 and 1.7e6 at 4096.
+    accepted :: ($T: Type, n: int, previous: type_of(context.assertion_failed)) -> bool {
+        captured_assertion = "";
+        context.assertion_failed = capture_assertion;
+        s: Stft_Stream(T);
+        init(*s, .{ n_fft = n, hop = n - 1 });
+        context.assertion_failed = previous;
+        defer close(*s);
+        return s.input.count == n;
+    }
+    was := context.assertion_failed;
+    expect(accepted(float32, 64, was));
+    expect(!accepted(float32, 128, was));
+    expect(contains(captured_assertion, "float32"), captured_assertion);
+    expect(accepted(float64, 128, was));
+    expect(accepted(float64, 2048, was));
+    expect(!accepted(float64, 4096, was));
+    expect(contains(captured_assertion, "float64"), captured_assertion);
+    // Neither of the old ratio's mistakes: a good window at 75% and a poor one at 90% are judged by what they do.
+    expect(accepted(float32, 64, was));
+    b := Stft_Options.{ n_fft = 1024, hop = 768, window = .BLACKMAN_HARRIS };
+    h := Stft_Options.{ n_fft = 1024, hop = 921, window = .HANN };
+    expect(stream_noise_gain(b) < STREAM_NOISE_LIMIT_FLOAT32);
+    expect(stream_noise_gain(h) < STREAM_NOISE_LIMIT_FLOAT32);
+
+    previous := context.assertion_failed;
+    defer context.assertion_failed = previous;
+    x: [4096] float32;
+    for *x it.* = 1;
+    Refused :: struct { window: Dsp_Window; name: string; }
+    for r: Refused.[.{.BLACKMAN, "BLACKMAN"}, .{.HANN, "HANN"}, .{.TUKEY, "TUKEY"}, .{.BLACKMAN_HARRIS, "BLACKMAN_HARRIS"}] {
+        captured_assertion = "";
+        context.assertion_failed = capture_assertion;
+        s: Stft_Stream;
+        init(*s, .{ n_fft = 1024, hop = 1024, window = r.window });
+        context.assertion_failed = previous;
+        expect(contains(captured_assertion, r.name), captured_assertion);
+        expect(contains(captured_assertion, "n_fft 1024"), captured_assertion);
+        expect(contains(captured_assertion, "hop 1024"), captured_assertion);
+        expect_equal(s.input.count, 0);
+
+        // And if assertions carry on, or are compiled out, it's silence, not the 2^31 it used to be.
+        y: [4096] float32;
+        for *y it.* = 1;
+        context.assertion_failed = capture_assertion;
+        process(*s, x, y, #code {});
+        context.assertion_failed = previous;
+        for y expect_equal(it, cast(float32) 0);
+    }
+    captured_assertion = "";
+    context.assertion_failed = capture_assertion;
+    too_far: Stft_Stream;
+    init(*too_far, .{ n_fft = 64, hop = 65 });
+    context.assertion_failed = previous;
+    expect(contains(captured_assertion, "hop"), captured_assertion);
+    expect_equal(too_far.input.count, 0);
+
+    // Analysis needs nothing to add back up.
+    a: Stft_Stream;
+    init(*a, .{ n_fft = 64, hop = 64 }, analysis_only = true);
+    defer close(*a);
+    frames := 0;
+    analyze(*a, x, #code { frames += 1; });
+    expect_equal(frames, 64);
+    captured_assertion = "";
+    context.assertion_failed = capture_assertion;
+    y: [64] float32;
+    process(*a, array_view(x, 0, 64), y, #code {});
+    context.assertion_failed = previous;
+    expect(contains(captured_assertion, "analysis_only"), captured_assertion);
+} @test
+
+// Everything init accepts gives the input back, in each sample type, within rounding scaled by the gain, and what code
+// does to the bins is amplified no more than that says. This walks windows, sizes and hops, so nothing is taken on trust.
+stream_accepts_only_what_reconstructs :: (t: *Test) {
+    walk :: (t: *Test, $T: Type, limit: float64, epsilon: float64) {
+        noise: White_Noise(T);
+        init(*noise, seed = 41);
+        x := NewArray(2500, T);
+        defer array_free(x);
+        y := NewArray(2500, T);
+        defer array_free(y);
+        process(*noise, x);
+        accepted, refused := 0, 0;
+        largest: float64;
+        its_error: T;
+        for window: Dsp_Window.[.HANN, .HAMMING, .RECTANGULAR, .BLACKMAN, .BLACKMAN_HARRIS, .FLAT_TOP, .KAISER, .TUKEY] for n: int.[1, 2, 3, 16, 17, 64, 255, 256, 1000] {
+            hop := ifx n <= 17 then 1 else n / 8;
+            while hop <= n {
+                options := Stft_Options.{ n_fft = n, hop = hop, window = window };
+                gain := stream_noise_gain(options);
+                if gain <= limit {
+                    accepted += 1;
+                    s: Stft_Stream(T);
+                    init(*s, options);
+                    process(*s, x, y, #code {});
+                    late := stream_latency(s);
+                    worst: T;
+                    for k: late..x.count - 1 worst = max(worst, abs(y[k] - x[k - late]));
+                    close(*s);
+                    // Input peak is 1. Rounding is a few epsilon, times the gain, and it builds up over overlapping frames.
+                    bound := cast(T) (epsilon * (4 * (gain + 1) + 16 * sqrt(cast(float64) n / hop)));
+                    expect(worst <= bound, tprint("% % n_fft % hop %, gain %: off by %, limit %", T, window, n, hop, gain, worst, bound));
+                    if gain > largest {
+                        largest = gain;
+                        its_error = worst;
+                    }
+                } else {
+                    refused += 1;
+                }
+                hop = ifx n <= 64 then hop + 1 else ifx hop == n then n + 1 else min(hop + n / 8, n);
+            }
+        }
+        expect(accepted > 100 && refused > 10, tprint("% accepted, % refused", accepted, refused));
+        log("%: % accepted, % refused; the largest gain accepted, %, was off by %", T, accepted, refused, largest, its_error);
+    }
+    walk(t, float32, STREAM_NOISE_LIMIT_FLOAT32, 1.2e-7);
+    walk(t, float64, STREAM_NOISE_LIMIT_FLOAT64, 2.3e-16);
+
+    // Zeroing bins: Hann at 90% of n_fft, and half the bins gone. Its worst sample is midway through the 103 samples the
+    // two windows share, each sin^2(pi 51.5 / 1024) there, so the gain is 1 / (sqrt 2 sin^2(pi 51.5 / 1024)), near 28.5.
+    // What comes out is about the gain times the input, not its square.
+    gain := stream_noise_gain(.{ n_fft = 1024, hop = 921 });
+    edge := sin(PI64 * 51.5 / 1024);
+    expect(abs(gain - 1 / (sqrt(cast(float64) 2) * edge * edge)) < 0.1, tprint("gain %", gain));
+    noise: White_Noise;
+    init(*noise, seed = 43);
+    x: [20000] float;
+    y: [20000] float;
+    process(*noise, x);
+    s: Stft_Stream;
+    init(*s, .{ n_fft = 1024, hop = 921 });
+    defer close(*s);
+    process(*s, x, y, #code {
+        for *s.bins if it_index % 2 it.* = .{};
+    });
+    peak: float;
+    for y peak = max(peak, abs(it));
+    log("gated peak %, gain %", peak, gain);
+    expect(peak < 2 * gain, tprint("gated peak %, gain %", peak, gain));
+    expect(peak > 0.5 * gain, tprint("gated peak %, gain %: the gain isn't saying much", peak, gain));
 } @test

@@ -1,9 +1,9 @@
 // FFT tests: closed forms, an O(n²) float64 DFT, and NumPy's output (tests/golden, from tools/oracle/fft_spectral.py).
 
-#import "dsp"; // before Math, whose own `Complex` would otherwise be the one these files see
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "dsp";
 #import,dir "fft_golden";
 
 #scope_file

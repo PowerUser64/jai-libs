@@ -10,6 +10,12 @@ Orm_Migration :: struct {
     sql: string;
 }
 
+// Code for a migration that SQL can't express, such as filling a column by a rule in your program: see [migrate].
+Orm_Migration_Code :: struct {
+    version: int;                              // The migration it belongs to.
+    run: (db: Sqlite_Db) -> Sqlite_Error;
+}
+
 // Where a migration stands, as told by [migration_status].
 Orm_Migration_Status :: enum u8 {
     PENDING;        // Not run yet.
@@ -78,6 +84,10 @@ load_migrations :: (folder: string, loc := #caller_location) -> [] Orm_Migration
 //
 // Two connections can race: each takes the write lock and looks again, so a migration runs once. Set a busy timeout.
 //
+// `code` gives procedures to run with a migration, after its SQL and before it's recorded, so a failure undoes both and
+// it runs again next time. A numbered file still marks the place: one holding only a comment is fine, and its digest
+// covers only its text, so changing the procedure isn't noticed. [check_migrations] replays the SQL alone.
+//
 // The first line of a file can change how it runs:
 //   - `-- orm: foreign-keys-off`: foreign keys are off around the transaction, and checked before commit. Use it for a
 //     table rebuild: with them on, dropping the old table deletes the child rows.
@@ -106,9 +116,9 @@ load_migrations :: (folder: string, loc := #caller_location) -> [] Orm_Migration
 //     assert(err2.kind == .NONE && states[0].status == .APPLIED);
 // }
 // ```
-migrate :: (db: $D, migrations: [] Orm_Migration, allow_modified := false, allow_out_of_order := false) -> applied: int, Sqlite_Error
+migrate :: (db: $D, migrations: [] Orm_Migration, allow_modified := false, allow_out_of_order := false, code: [] Orm_Migration_Code = .[]) -> applied: int, Sqlite_Error
 #modify { return orm_db_modify(D); } {
-    applied, err := run_migrations(orm_db(db), migrations, allow_modified, allow_out_of_order);
+    applied, err := run_migrations(orm_db(db), migrations, allow_modified, allow_out_of_order, code);
     return applied, err;
 }
 
@@ -208,8 +218,13 @@ migration_states :: (db: Sqlite_Db, migrations: [] Orm_Migration) -> [] Orm_Migr
     return out, .{};
 }
 
-run_migrations :: (db: Sqlite_Db, migrations: [] Orm_Migration, allow_modified: bool, allow_out_of_order: bool) -> int, Sqlite_Error {
+run_migrations :: (db: Sqlite_Db, migrations: [] Orm_Migration, allow_modified: bool, allow_out_of_order: bool, code: [] Orm_Migration_Code) -> int, Sqlite_Error {
     if in_transaction(db) return 0, orm_error(.MISUSE, "migrate: a transaction is open. Migrations open their own");
+    for c: code {
+        known := false;
+        for migrations if it.version == c.version known = true;
+        if !known return 0, orm_error(.MISUSE, tprint("migrate: code is given for migration %, which isn't in the list", c.version));
+    }
 
     states, err := migration_states(db, migrations,, temp);
     if err.kind return 0, err;
@@ -226,7 +241,7 @@ run_migrations :: (db: Sqlite_Db, migrations: [] Orm_Migration, allow_modified: 
 
     applied := 0;
     for m: migrations {
-        ran, failure := run_one_migration(db, m);
+        ran, failure := run_one_migration(db, m, code);
         if failure.kind {
             out := failure;
             out.message = tprint("migration %: %", m.name, failure.message);
@@ -237,12 +252,23 @@ run_migrations :: (db: Sqlite_Db, migrations: [] Orm_Migration, allow_modified: 
     return applied, .{};
 }
 
-run_one_migration :: (db: Sqlite_Db, m: Orm_Migration) -> ran: bool, Sqlite_Error {
+run_migration_code :: (db: Sqlite_Db, m: Orm_Migration, code: [] Orm_Migration_Code) -> Sqlite_Error {
+    for code {
+        if it.version != m.version continue;
+        err := it.run(db);
+        if err.kind return err;
+    }
+    return .{};
+}
+
+run_one_migration :: (db: Sqlite_Db, m: Orm_Migration, code: [] Orm_Migration_Code) -> ran: bool, Sqlite_Error {
     if first_line_says(m.sql, "no-transaction") {
         already, err := query_value(db, int, "SELECT count(*) FROM orm_migrations WHERE version = ?", m.version);
         if err.kind return false, err;
         if already return false, .{};
         err = exec(db, m.sql);
+        if err.kind return false, err;
+        err = run_migration_code(db, m, code);
         if err.kind return false, err;
         return true, record_migration(db, m);
     }
@@ -269,6 +295,8 @@ run_one_migration :: (db: Sqlite_Db, m: Orm_Migration) -> ran: bool, Sqlite_Erro
     if already return false, .{};
 
     err = exec(db, m.sql);
+    if err.kind return false, err;
+    err = run_migration_code(db, m, code);
     if err.kind return false, err;
     if foreign_keys_off {
         err = check_foreign_keys(db);

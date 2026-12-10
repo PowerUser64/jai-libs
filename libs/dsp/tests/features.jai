@@ -1,10 +1,10 @@
 // Mel filterbank, mel spectrogram, log-mel, MFCC and Whisper front-end tests against librosa (and Whisper's
 // algorithm in NumPy).
 
-#import "dsp"; // before Math, whose own `Complex` would otherwise be the one these files see
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "dsp";
 #import,dir "fft_golden";
 
 mel_filterbank_matches_librosa :: (t: *Test) {
