@@ -48,7 +48,9 @@ jacket test
 
 Jacket and a platform linker, the same things a Jai hello world needs: `cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio build tools on Windows. You don't need a C compiler for FFmpeg, nasm, make, or any system FFmpeg package. FFmpeg is linked statically, and the program depends only on the C library (and `bcrypt` and friends on Windows, which are part of the OS).
 
-Targets are `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. Any other target stops with a clear compile error. Tests and examples have run on `linux-x64` and, under qemu, on `linux-arm64`. On macOS and Windows the module and examples compile-check, but they haven't yet been linked or run.
+Targets are `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. Any other target stops with a clear compile error. Tests and examples are linked and run in CI on all five, on native runners.
+
+The archive is about 22 MB on linux-x64, 16 MB on linux-arm64, 20 MB on macos-x64, 16 MB on macos-arm64 and 35 MB on windows-x64; the download is 6.5 to 11.5 MB.
 
 ## What's in the build
 
