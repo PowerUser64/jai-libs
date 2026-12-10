@@ -64,5 +64,5 @@ else TARGET_ARCHIVE :: "";
     if OS == .WINDOWS && CPU == .X64 host = "windows-x64/zstd.lib";
     if host != TARGET_ARCHIVE return;
     if file_exists(tprint("%../lib/%", #filepath, TARGET_ARCHIVE)) return;
-    compiler_report(tprint("zstd: the archive for this platform isn't here (%../lib/%). In a clone or submodule of jai-libs, get it with:\n    jaic %../../../build.jai -interp -- libs zstd", #filepath, TARGET_ARCHIVE, #filepath));
+    compiler_report(tprint("zstd: the archive for this platform isn't here (%../lib/%). In a clone or submodule of jai-libs, get it with:\n    jaic \"%../../../build.jai\" -interp -- libs zstd", #filepath, TARGET_ARCHIVE, #filepath));
 }

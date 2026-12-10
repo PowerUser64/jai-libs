@@ -132,7 +132,7 @@ jaic jai-libs/build.jai -interp -- libs sqlite
 git add jai-libs
 ```
 
-**Downloads or building.** `libs` downloads a published archive and checks it. If it can't, it builds from source, which downloads upstream's source and needs a C/C++ compiler and the tools that library's README lists. Add `force` to build from source anyway, or `prebuilt-only` to fail rather than build.
+**Downloads or building.** `libs` downloads a published archive and checks it. If it can't, it builds from source, which downloads upstream's source (or, for sherpa-onnx and a few others, upstream's own compiled release) and needs a C/C++ compiler and the tools that library's README lists. Add `force` to build from source anyway, or `prebuilt-only` to fail rather than build. A build that fails leaves the archive you had.
 
 **Offline.** Add `offline` to any command and nothing it starts connects to the network:
 
@@ -140,9 +140,9 @@ git add jai-libs
 jaic jai-libs/build.jai -interp -- libs sqlite offline
 ```
 
-An archive that's here and matches its checksums is used. Without one, it builds from source only if the source is already in the library's `.build` folder. Otherwise it fails, naming the library and what to do; a damaged archive is an error and is left where it is. With `prebuilt-only` the archive has to be here. Tests and examples never download: a test whose data isn't here skips and says why. Setting `JAI_LIBS_OFFLINE` to any value does the same as `offline`, for a whole CI job or a fetch script run by hand.
+An archive that's here and matches its checksums is used. Without one, it builds from source only if what that needs is already in the library's `.build` folder. Otherwise it fails, naming the library and what to do; a damaged archive is an error and is left where it is. With `prebuilt-only` the archive has to be here. Tests and examples never download: a test whose data isn't here skips and says why. Setting `JAI_LIBS_OFFLINE` to anything but empty, even `0`, does the same as `offline`, for a whole CI job or a fetch script run by hand; set but empty counts as unset.
 
-**Licenses.** Pointing `-import_dir` at all of `bindings/` doesn't change what you link: a program gets only the libraries it imports. Each one's license still applies, as listed in [Licenses](#licenses). `ports/` holds the GPL one, so leave it off your import path unless you mean to use it.
+**Licenses.** Pointing `-import_dir` at all of `bindings/` doesn't change what you link: a program gets only the libraries it imports. Each one you import brings its own license, as listed in [Licenses](#licenses): among others, LGPL for FFmpeg, Faust, Chromaprint and soxr, GPL-2.0 with a linking exception for git2, and GPL or AGPL for some Faust library functions. `ports/` holds staffpad-timestretch, whose GPL covers your whole program, so leave it off your import path unless you mean to use it.
 
 ## Packages
 

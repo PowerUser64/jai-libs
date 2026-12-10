@@ -13,14 +13,18 @@
 #if OS == .WINDOWS {
     kernel32 :: #system_library "kernel32";
     SetEnvironmentVariableA :: (name: *u8, value: *u8) -> s32 #foreign kernel32;
-    set_offline_variable :: (on: bool) { SetEnvironmentVariableA("JAI_LIBS_OFFLINE", ifx on then "1".data else null); }
+    set_offline_variable :: (value: string) { SetEnvironmentVariableA("JAI_LIBS_OFFLINE", temp_c_string(value)); }
+    unset_offline_variable :: () { SetEnvironmentVariableA("JAI_LIBS_OFFLINE", null); }
     PROGRAM :: "main.exe";
     ARCHIVE :: "sqlite3.lib";
+    ZSTD_ARCHIVE :: "zstd.lib";
 } else {
     Posix :: #import "POSIX";
-    set_offline_variable :: (on: bool) { if on Posix.setenv("JAI_LIBS_OFFLINE", "1", 1); else Posix.unsetenv("JAI_LIBS_OFFLINE"); }
+    set_offline_variable :: (value: string) { Posix.setenv("JAI_LIBS_OFFLINE", temp_c_string(value), 1); }
+    unset_offline_variable :: () { Posix.unsetenv("JAI_LIBS_OFFLINE"); }
     PROGRAM :: "main";
     ARCHIVE :: "libsqlite3.a";
+    ZSTD_ARCHIVE :: "libzstd.a";
 }
 
 #if OS == .LINUX && CPU == .X64        HOST :: "linux-x64";
@@ -91,24 +95,88 @@ prints_42 :: (what: string, cwd: string) {
     check(trim(ran.output) == "42", tprint("% prints 42", what), ran.output);
 }
 
-// The compiler's message for a missing archive holds the command to run, which has to work from where the user is.
+// The compiler's message for a missing archive holds the command to run, which has to work from where the user is, as a
+// shell would read it: this project's path has a space in it.
 command_from_message :: (output: string) -> [] string {
     for line: split(output, "\n") {
         text := trim(line);
-        if begins_with(text, "jaic ") && contains(text, "build.jai -interp -- libs sqlite") return split(text, " ");
+        if !begins_with(text, "jaic ") || !contains(text, "build.jai\" -interp -- libs sqlite") continue;
+        words: [..] string;
+        for piece, index: split(text, "\"") {
+            if index % 2 == 1 array_add(*words, piece);   // inside quotes
+            else for split(piece, " ") if it array_add(*words, it);
+        }
+        return words;
     }
     return .[];
 }
 
-// Only tools/build_common.jai may hold an HTTP client, where `offline` refuses it. Anything else needs its own guard, as
-// tools/build_vst3_validator.jai has for git.
-no_other_network_path :: (repo: string) {
-    ran := run(repo, "git", "grep", "-lE", "Extensions/Http|\"(curl|wget|aria2c)\"|FetchContent|ExternalProject|\"git\", \"clone\"", "--", "*.jai", ":!tests/submodule/check.jai");
-    found := trim(ran.output);
-    want := "libs/audio-plugin/tools/build_vst3_validator.jai\ntools/build_common.jai";
+// Every library with an archive says what to do when it's missing, rather than leaving the linker to say "not found".
+every_missing_archive_has_a_message :: (project: string) {
+    manifests := run(project, "git", "-C", "jai-libs", "ls-files", "bindings/*/jai-libs.toml");
+    source := tprint("%/try_import.jai", project);
+    for manifest: split(manifests.output, "\n") {
+        manifest_path := trim(manifest);
+        if !manifest_path continue;
+        text := read_entire_file(tprint("%/jai-libs/%", project, manifest_path));
+        if !contains(text, "\narchive =") && !begins_with(text, "archive =") continue;
+        name := split(manifest_path, "/")[1];
+        write_entire_file(source, tprint("#import \"%\";\nmain :: () {}\n", name));
+        ran := run(project, "jaic", "try_import.jai", "-import_dir", "jai-libs/bindings", "-exe", "try_import");
+        told := false;
+        for line: split(ran.output, "\n") {
+            words := trim(line);
+            if begins_with(words, "jaic \"") || begins_with(words, "cd \"") told = true;
+        }
+        check(!ran.ok && told && contains(ran.output, "isn't here"), tprint("% says how to get its archive", name), ran.output);
+    }
+    file_delete(source);
+}
+
+// What can reach the network, among this repository's scripts. .github isn't started by build.jai.
+NETWORK_WORDS :: "#import \"Extensions/(Http|Tls|Grpc|Postgres|Web|Service)|#import \"Socket\"|\"git\"[^)]*\"(clone|fetch|pull|push|ls-remote|submodule)\"|\\b(curl|wget|aria2c)\\b[^/]|\"(gh|ssh|scp|rsync|pip|pip3|uv|uvx|npm|npx|cargo|conan|vcpkg|brew|apt|apt-get|winget|choco)\"|FetchContent|ExternalProject|file\\(DOWNLOAD|urllib|http\\.client|^ *(import|from) +(requests|socket|ftplib|http)\\b";
+
+network_scripts :: (folder: string) -> string {
+    ran := run(folder, "git", "grep", "--untracked", "-lIE", NETWORK_WORDS, "--", "*.jai", "*.py", "*.sh", "*.cmake", "CMakeLists.txt", ":!.github/*", ":!*/vendor/*", ":!*/c/module.jai", ":!tests/submodule/check.jai");
+    return trim(ran.output);
+}
+
+// Only tools/build_common.jai may hold an HTTP client, where `offline` refuses it. Anything else that can reach the
+// network has to be named here, with its own guard. Grepping can't prove a guard covers every path: a reader has to.
+no_other_network_path :: (repo: string, scratch: string) {
+    // First, that the search finds each way of doing it.
+    trial := tprint("%/network_trial", scratch);
+    make_directory_if_it_does_not_exist(trial, recursive = true);
+    passes("a trial folder", trial, "git", "init", "-q");
+    scripts := string.[
+        "a.jai", "#import \"Extensions/Http\";",
+        "b.jai", "main :: () { run_command(\"git\", \"fetch\", \"origin\"); }",
+        "c.jai", "main :: () { run_command(\"git\", \"-C\", x, \"submodule\", \"update\"); }",
+        "d.jai", "main :: () { run_command(\"sh\", \"-c\", \"curl -O https://example.com/x\"); }",
+        "e.jai", "#import \"Socket\";",
+        "f.py", "import urllib.request",
+        "g.py", "import socket",
+        "h.sh", "wget https://example.com/x",
+        "i.jai", "main :: () { run_command(\"git\", \"clone\", x); }",
+    ];
+    for 0..scripts.count / 2 - 1 write_entire_file(tprint("%/%", trial, scripts[it * 2]), scripts[it * 2 + 1]);
+    write_entire_file(tprint("%/innocent.jai", trial), "main :: () { run_command(\"git\", \"log\"); print(\"the push of a button\"); }");
+    found_in_trial := network_scripts(trial);
+    for 0..scripts.count / 2 - 1 check(contains(found_in_trial, scripts[it * 2]), tprint("the search finds %", scripts[it * 2 + 1]), found_in_trial);
+    check(!contains(found_in_trial, "innocent"), "the search leaves ordinary git alone", found_in_trial);
+
+    found := network_scripts(repo);
+    want := "bindings/kbtextshape/tools/oracle/make_golden.py\nlibs/audio-plugin/tools/build_vst3_validator.jai\ntools/build_common.jai";
     check(found == want, "the only scripts that can reach the network are the guarded ones", found);
-    guard := run(repo, "git", "grep", "-l", "die_if_offline", "--", "libs/audio-plugin/tools/build_vst3_validator.jai");
-    check(guard.ok, "build_vst3_validator.jai checks for offline");
+    for string.["libs/audio-plugin/tools/build_vst3_validator.jai", "bindings/kbtextshape/tools/oracle/make_golden.py"] {
+        text := read_entire_file(tprint("%/%", repo, it));
+        check(contains(text, "die_if_offline") || contains(text, "JAI_LIBS_OFFLINE"), tprint("% checks for offline", it));
+    }
+    // git2's example talks HTTPS through its library. build.jai may only compile it.
+    git2 := read_entire_file(tprint("%/bindings/git2/jai-libs.toml", repo));
+    run_line := "";
+    for split(git2, "\n") if begins_with(it, "run") run_line = it;
+    check(run_line != "" && !contains(run_line, "clone_https"), "build.jai never runs git2's clone_https", run_line);
 }
 
 submodule_route :: (repo: string, project: string) {
@@ -116,6 +184,7 @@ submodule_route :: (repo: string, project: string) {
     passes("git init", project, "git", "init", "-q");
     passes("git submodule add", project, "git", "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo, "jai-libs");
     write_entire_file(tprint("%/main.jai", project), MAIN_JAI);
+    every_missing_archive_has_a_message(project);
 
     ran := refuses("building with no archive", project, .["jaic", "main.jai", "-import_dir", "jai-libs/bindings", "-exe", "main"], .["sqlite: the archive for this platform isn't here"]);
     command := command_from_message(ran.output);
@@ -185,13 +254,107 @@ offline_route :: (project: string) {
     check(!file_exists(archive), "that downloaded nothing");
 
     // The variable alone does the same, for build.jai and for a script run by hand.
-    set_offline_variable(true);
-    refuses("JAI_LIBS_OFFLINE, with no archive", project, libs(build), .["sqlite", "offline", "With a network, run:"], no_guess);
-    refuses("JAI_LIBS_OFFLINE, on a fetch script run by hand", project, .["jaic", "jai-libs/bindings/sqlite/tools/fetch.jai", "-interp"], .["offline, so not downloading"], no_guess);
-    set_offline_variable(false);
-    check(!file_exists(archive), "those downloaded nothing");
+    // Set and not empty means offline, whatever the value.
+    for string.["1", "0"] {
+        set_offline_variable(it);
+        refuses(tprint("JAI_LIBS_OFFLINE=%, with no archive", it), project, libs(build), .["sqlite", "offline", "With a network, run:"], no_guess);
+        refuses(tprint("JAI_LIBS_OFFLINE=%, on a fetch script run by hand", it), project, .["jaic", "jai-libs/bindings/sqlite/tools/fetch.jai", "-interp"], .["offline, so not downloading"], no_guess);
+        check(!file_exists(archive), "those downloaded nothing");
+    }
+    // Set but empty is the same as unset.
+    set_offline_variable("");
+    passes("JAI_LIBS_OFFLINE empty is online", project, ..libs(build));
+    check(file_exists(archive), "that fetched it");
+    unset_offline_variable();
+    delete_directory_tree(folder);
+
+    // A damaged download can't be got again offline, so it stays.
+    zstd := tprint("%/jai-libs/bindings/zstd", project);
+    make_directory_if_it_does_not_exist(tprint("%/.build", zstd));
+    source_file := tprint("%/.build/zstd-%.tar.gz", zstd, "1.6.0");
+    write_entire_file(source_file, "not much of an archive");
+    refuses("offline, with a damaged download", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["sha256 mismatch"]);
+    check(file_exists(source_file), "that kept the damaged download");
+    file_delete(source_file);
 
     file_move(moved, folder);
+}
+
+// A build from source that fails, or claims to work and doesn't, or is killed, costs nothing. The real build scripts are swapped
+// for ones that behave so; every platform runs this, needing no compiler.
+failed_builds_cost_nothing :: (project: string) {
+    build := tprint("%/jai-libs/build.jai", project);
+    zstd := tprint("%/jai-libs/bindings/zstd", project);
+    script := tprint("%/tools/build_libs.jai", zstd);
+    folder := tprint("%/lib/%", zstd, HOST);
+    archive := tprint("%/%", folder, ZSTD_ARCHIVE);
+    stamp := tprint("%/.prebuilt.sha256", folder);
+    force := string.["jaic", build, "-interp", "--", "libs", "zstd", "force"];
+    is_as_fetched :: (what: string, project: string, build: string, archive: string, good: string, stamp: string) {
+        now := read_entire_file(archive, log_errors = false);
+        check(now == good, tprint("% left the archive as it was", what));
+        check(file_exists(stamp), tprint("% left its record", what));
+        ran := passes(tprint("after that, % is accepted offline", what), project, "jaic", build, "-interp", "--", "libs", "zstd", "prebuilt-only", "offline");
+        check(contains(ran.output, "matches its checksums"), tprint("after that, % still matches", what), ran.output);
+    }
+
+    passes("getting zstd", project, "jaic", build, "-interp", "--", "libs", "zstd");
+    good := read_entire_file(archive);
+    if !good { fail("no zstd archive"); return; }
+
+    prelude := tprint("#import \"Basic\"; #import \"File\"; #import \"File_Utilities\";\nOUT :: \"lib/%/%\";\nmain :: () { set_working_directory(tprint(\"%\", #filepath)); make_directory_if_it_does_not_exist(\"lib/%\", recursive = true);\n", HOST, ZSTD_ARCHIVE, "%..", HOST);
+
+    // Says it worked, and wrote nothing.
+    write_entire_file(script, tprint("%}\n", prelude));
+    refuses("a build that writes no archive", project, force, .["reported success"]);
+    is_as_fetched("a build that writes no archive", project, build, archive, good, stamp);
+
+    // Writes part of the file, then fails.
+    write_entire_file(script, tprint("%write_entire_file(OUT, \"part\"); exit(1); }\n", prelude));
+    refuses("a build that fails after writing", project, force, .["built from source"]);
+    is_as_fetched("a build that fails after writing", project, build, archive, good, stamp);
+    fetch := passes("the fetch script after that", project, "jaic", "jai-libs/bindings/zstd/tools/fetch.jai", "-interp");
+    check(contains(fetch.output, "already installed"), "it finds the archive installed", fetch.output);
+
+    // Killed part way: the state it leaves, then the next run.
+    file_move(folder, tprint("%.before-build", folder));
+    make_directory_if_it_does_not_exist(folder);
+    write_entire_file(archive, "part");
+    passes("the run after a killed build", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    is_as_fetched("a killed build", project, build, archive, good, stamp);
+
+    // A real one: the archive it writes counts, unstamped, as built here.
+    write_entire_file(script, tprint("%write_entire_file(OUT, \"built here\"); }\n", prelude));
+    passes("a build that works", project, ..force);
+    check(!file_exists(stamp), "it leaves no record of a fetch");
+    check(!file_exists(tprint("%.before-build", folder)), "it leaves nothing aside");
+    ran := passes("what it built counts offline", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    check(contains(ran.output, "built here"), "and is called built here", ran.output);
+    refuses("but not as prebuilt", project, .["jaic", build, "-interp", "--", "libs", "zstd", "prebuilt-only", "offline"], .["wasn't fetched"]);
+
+    passes("putting the script back", zstd, "git", "checkout", "--", "tools/build_libs.jai");
+    delete_directory_tree(folder);
+    passes("getting zstd again", project, "jaic", build, "-interp", "--", "libs", "zstd");
+}
+
+// Killed while unpacking: a file size limit stops the program in the middle of writing the archive. Windows has no such limit.
+killed_while_unpacking :: (project: string) {
+    #if OS != .WINDOWS {
+        build := tprint("%/jai-libs/build.jai", project);
+        zstd := tprint("%/jai-libs/bindings/zstd", project);
+        folder := tprint("%/lib/%", zstd, HOST);
+        archive := tprint("%/%", folder, ZSTD_ARCHIVE);
+        whole := read_entire_file(archive);
+        limit_kb := whole.count * 9 / 10 / 1024;   // More than the compressed download, less than the archive
+        delete_directory_tree(folder);
+        passes("the fetcher builds", zstd, "jaic", "tools/fetch.jai", "-exe", "tools/fetch.bin");
+        limited := run(zstd, "bash", "-c", tprint("ulimit -f %; exec tools/fetch.bin", limit_kb));
+        check(!limited.ok, "a size limit kills the fetch while it writes the archive", limited.output);
+        check(!file_exists(archive) || read_entire_file(archive) == whole, "no partial archive is in place");
+        refuses("after that, offline doesn't accept what's here", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["With a network, run:"]);
+        passes("a run with a network repairs it", project, "jaic", build, "-interp", "--", "libs", "zstd");
+        check(read_entire_file(archive) == whole, "with the whole archive");
+    }
 }
 
 // Where no connection is possible: `offline` works, and the same command without it tries to connect.
@@ -200,8 +363,6 @@ no_network_route :: (project: string) {
     probe := run(project, "unshare", "-rn", "true");
     if !probe.ok { fail("unshare -rn isn't allowed here, so nothing was tried with no network:\n%", probe.output); return; }
     build := tprint("%/jai-libs/build.jai", project);
-    passes("getting zstd too, with a network", project, "jaic", build, "-interp", "--", "libs", "zstd");
-
     passes("no network: libs offline", project, "unshare", "-rn", "jaic", build, "-interp", "--", "libs", "sqlite", "zstd", "offline");
     passes("no network: examples offline", project, "unshare", "-rn", "jaic", build, "-interp", "--", "examples", "sqlite", "zstd", "offline");
     passes("no network: test offline", project, "unshare", "-rn", "jaic", build, "-interp", "--", "test", "sqlite", "zstd", "offline");
@@ -222,16 +383,18 @@ main :: () {
     scratch := args[1];
     set_working_directory(tprint("%../..", #filepath));
     repo := copy_string(get_working_directory());
-    project := tprint("%/project", scratch);
+    project := tprint("%/my project", scratch);
     teammate := tprint("%/teammate", scratch);
     make_directory_if_it_does_not_exist(scratch, recursive = true);
-    set_offline_variable(false);
+    unset_offline_variable();
 
-    no_other_network_path(repo);
+    no_other_network_path(repo, scratch);
     submodule_route(repo, project);
     if !failures {
         teammate_route(project, teammate);
         offline_route(project);
+        failed_builds_cost_nothing(project);
+        killed_while_unpacking(project);
         no_network_route(project);
     }
 

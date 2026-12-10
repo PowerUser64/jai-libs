@@ -5,16 +5,17 @@
 # user has it.
 #
 # The submodule job uses this repository from someone else's project, and tests `offline`: see tests/submodule/check.jai.
-# It alone follows _platforms.yml, so a branch can prove it without the long job: a branch push runs it on Linux, and
-# `-f platforms=no-macos` or `[all platforms]` on the rest.
+# It alone follows _platforms.yml, so a branch can prove it without the long job, by dispatching with
+# `-f platforms=no-macos`, or `-f submodule_only=true` for all five.
 name: consumer
 on:
   push:
-    branches: [trunk, "ci/offline"]
-    paths: ["tests/submodule/**", "bindings/*/tools/prebuilts.sha256", "bindings/*/tools/fetch.jai", "libs/*/tools/prebuilts.sha256", "libs/*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/actions/**"]
+    branches: [trunk]
+    paths: ["tests/submodule/**", "bindings/*/tools/build_libs.jai", "libs/*/tools/build_*.jai", "bindings/*/tools/prebuilts.sha256", "bindings/*/tools/fetch.jai", "libs/*/tools/prebuilts.sha256", "libs/*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/actions/**"]
   workflow_dispatch:
     inputs:
       platforms: {description: "all, no-macos or linux. Anything but all runs only the submodule job", default: all}
+      submodule_only: {description: "Skip the long consumer job", type: boolean, default: false}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -38,7 +39,7 @@ jobs:
       - name: Use this repository as a submodule, and offline
         run: jaic tests/submodule/check.jai -interp -- "${{ runner.temp }}/submodule"
   consumer:
-    if: (github.event_name == 'push' && github.ref_name == 'trunk') || (github.event_name == 'workflow_dispatch' && inputs.platforms == 'all')
+    if: (github.event_name == 'push' && github.ref_name == 'trunk') || (github.event_name == 'workflow_dispatch' && inputs.platforms == 'all' && !inputs.submodule_only)
     strategy:
       fail-fast: false
       matrix:

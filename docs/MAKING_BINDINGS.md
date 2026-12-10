@@ -263,7 +263,7 @@ A compile-check proves little about linking or ABI. A platform only counts as wo
     | grep -vxE 'publish-prebuilts.yml|mirror-jacket.yml|packages.yml|platforms-check.yml' \
     | xargs -n1 gh workflow run -R PowerUser64/jai-libs --ref trunk
   ```
-- **Dispatching without Macs:** `gh workflow run mylib.yml --ref ci/me -f platforms=no-macos` (or `linux`). `integration` doesn't take this input. `consumer` does, for its `submodule` job only: anything but `all` also skips its five-platform `consumer` job, and a branch push runs only `submodule`.
+- **Dispatching without Macs:** `gh workflow run mylib.yml --ref ci/me -f platforms=no-macos` (or `linux`). `integration` doesn't take this input. `consumer` does, for its `submodule` job: anything but `all`, or `-f submodule_only=true`, also skips its long five-platform `consumer` job.
 
 A new workflow follows this by default through `_binding.yml`. One with its own matrix uses `plan: {uses: ./.github/workflows/_platforms.yml}` and `include: ${{ fromJSON(needs.plan.outputs.matrix) }}`, and never names a macOS runner: `platforms-check.yml` fails if it does. Declare the input with `workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}`.
 
@@ -492,7 +492,7 @@ Archives are always fetched, so a module checks for its archive at compile time 
     PLATFORM := "linux-x64";   // from your OS and CPU, as in link.jai
     path := tprint("%lib/%/libthing.a", #filepath, PLATFORM);
     if file_exists(path) return;
-    compiler_report(tprint("thing: the archive for % isn't here. In a clone or submodule of jai-libs, get it with:\n    jaic %../../../build.jai -interp -- libs thing", PLATFORM, #filepath));
+    compiler_report(tprint("thing: the archive for % isn't here. In a clone or submodule of jai-libs, get it with:\n    jaic \"%../../build.jai\" -interp -- libs thing", PLATFORM, #filepath));
 }
 ```
 

@@ -52,8 +52,8 @@ run :: (args: ..string, cwd := "", may_fail := false) -> s32 {
 
 // ---- Downloads ---------------------------------------------------------------------------------------------
 
-// JAI_LIBS_OFFLINE, with any value, promises no network: `build.jai ... offline` sets it for what it starts, and it can
-// be set for a whole CI job. This file holds the only HTTP client in the repository. Anything else that reaches the
+// JAI_LIBS_OFFLINE, set and not empty, promises no network, whatever its value, even "0"; set but empty is the same as
+// unset. `build.jai ... offline` sets it for what it starts, and it can be set for a whole CI job. This file holds the only HTTP client in the repository. Anything else that reaches the
 // network, such as a `git clone`, calls this first.
 is_offline :: () -> bool { return environment_variable("JAI_LIBS_OFFLINE") != ""; }
 
@@ -71,16 +71,25 @@ download :: (url: string, dest: string) {
     defer close(*response);
     if response.status != 200 die("GET %: HTTP %", url, response.status);
     make_directory_if_it_does_not_exist(path_strip_filename(dest), recursive = true);
-    file, opened := file_open(dest, for_writing = true);
-    if !opened die("cannot write %", dest);
-    defer file_close(*file);
+    // To one side until it's all here, so that being killed can't leave part of a file under the name that later runs trust.
+    part := tprint("%.part", dest);
+    file, opened := file_open(part, for_writing = true);
+    if !opened die("cannot write %", part);
     buffer: [64 * 1024] u8;
     while true {
         n, read_failure := read_some(*response, buffer);
         if read_failure.kind != .NONE die("reading %: %", url, error_text(read_failure));
         if n == 0 break;
-        if !file_write(*file, buffer.data, n) die("short write to %", dest);
+        if !file_write(*file, buffer.data, n) die("short write to %", part);
     }
+    file_close(*file);
+    replace_file(part, dest);
+}
+
+// Moves `from` over `to`. On Windows, a move can't replace a file.
+replace_file :: (from: string, to: string) {
+    if file_exists(to) file_delete(to);
+    if !file_move(from, to) die("cannot move % to %", from, to);
 }
 
 // Downloads (unless already cached), verifies SHA-256 and unpacks a .zip or .tar.gz into `dest`. Entries are
@@ -93,7 +102,7 @@ fetch_and_unpack :: (url: string, sha256: string, cache_file: string, dest: stri
     if !ok die("cannot read %", cache_file);
     actual := sha256_hex(cast([] u8) bytes);
     if actual != sha256 {
-        file_delete(cache_file);
+        if !is_offline() file_delete(cache_file);   // offline, it couldn't be got again
         die("sha256 mismatch for %: expected %, got %", url, sha256, actual);
     }
     written: [..] string;
@@ -140,6 +149,8 @@ PREBUILT_BASE :: "https://github.com/PowerUser64/jai-libs/releases/download";
 // A platform without a line has not been published, and the error says what to do.
 // The asset, `<lib>-<platform>.tar.gz` or `.zip` on Windows, is also the package a user downloads: `<lib>/` with the module's
 // source. Only `member` (by default the platform's `<lib>/lib/<platform>/`) is unpacked here, as the rest is in this checkout.
+// It's unpacked to one side and `marker` moves into place last, after the record, so being killed at any point leaves
+// either what was here or no marker. It never leaves a partial `marker` that looks built here.
 fetch_prebuilt :: (lib: string, version: string, sums_file: string, marker: string, dest: string, member := "", only_containing := "") {
     asset := tprint("%-%.%", lib, host_platform(), ifx OS == .WINDOWS then "zip" else "tar.gz");
     wanted := ifx member then member else tprint("%/lib/%/", lib, host_platform());
@@ -162,19 +173,32 @@ fetch_prebuilt :: (lib: string, version: string, sums_file: string, marker: stri
     url := tprint("%/%-%/%", base, lib, version, asset);
     make_directory_if_it_does_not_exist(dest, recursive = true);
     cache := tprint("%/.%", dest, asset);
-    written := fetch_and_unpack(url, want, cache, dest, wanted, only_containing);
+    unpacked := tprint("%.unpacking", dest);
+    if file_exists(unpacked) delete_directory_tree(unpacked);
+    written := fetch_and_unpack(url, want, cache, unpacked, wanted, only_containing);
     file_delete(cache);
-    if !file_exists(marker) die("% did not contain %", asset, marker);
+    if !begins_with(marker, tprint("%/", dest)) die("% isn't in %", marker, dest);
+    marker_name := slice(marker, dest.count + 1, marker.count - dest.count - 1);
+    if !file_exists(tprint("%/%", unpacked, marker_name)) die("% did not contain %", asset, marker);
     // The asset's checksum, then each file's, which `tools/verify_fetched.jai` checks later on.
     b: String_Builder;
     print_to_builder(*b, "%\n", want);
     for written {
-        bytes, read_ok := read_entire_file(tprint("%/%", dest, it));
+        bytes, read_ok := read_entire_file(tprint("%/%", unpacked, it));
         if !read_ok die("cannot read % after writing it", it);
         print_to_builder(*b, "%  %\n", sha256_hex(cast([] u8) bytes), it);
         free(bytes);
     }
+    // In this order: without the marker, whatever else is here gets replaced by the next run.
+    if file_exists(marker) file_delete(marker);
     if !write_entire_file(stamp, builder_to_string(*b)) die("cannot write %", stamp);
+    for written if it != marker_name {
+        make_directory_if_it_does_not_exist(path_strip_filename(tprint("%/%", dest, it)), recursive = true);
+        replace_file(tprint("%/%", unpacked, it), tprint("%/%", dest, it));
+    }
+    make_directory_if_it_does_not_exist(path_strip_filename(marker), recursive = true);
+    replace_file(tprint("%/%", unpacked, marker_name), marker);
+    delete_directory_tree(unpacked);
     print("installed %\n", marker);
 }
 

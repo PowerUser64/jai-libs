@@ -18,10 +18,13 @@
 // README lists; everything else needs only Jacket and a linker.
 //
 // With `offline`, nothing this starts connects to the network, on any command. `libs` uses an archive that's here and matches its
-// checksums. Without one it builds from source if the source is already in the library's .build folder, and otherwise fails, saying what to
-// do. It never downloads, and it never deletes an archive it can't replace. With `prebuilt-only` too, it needs the archive here; with `force`,
-// it rebuilds, so it needs the source here, and a failure leaves the old archive in place. Tests and examples never download, so they don't
-// change: a test whose data isn't here skips and says why. Setting JAI_LIBS_OFFLINE to any value does the same, which suits a whole CI job.
+// checksums. Without one it builds from source if what that needs is already in the library's .build folder, and otherwise fails, saying what
+// to do. It never downloads, and it never deletes what it can't replace. With `prebuilt-only` too, it needs the archive here; with `force`, it
+// rebuilds, so it needs that download here. Tests and examples never download, so they don't change: a test whose data isn't here skips and says
+// why. Setting JAI_LIBS_OFFLINE to anything but empty does the same, even 0, which suits a whole CI job; set but empty counts as unset.
+//
+// A build from source, with or without `offline`, moves the library's lib/<platform> aside first. If it fails, doesn't produce the archive or is
+// killed, what was there comes back, on the spot or at the next `libs`.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -159,20 +162,48 @@ go_offline :: () {
 }
 
 fail_offline :: (b: Binding, problem: string) -> bool {
-    print("FAIL  %: %, and offline nothing can be downloaded. With a network, run: jaic %/build.jai -interp -- libs %\n", b.name, problem, root, b.name);
+    print("FAIL  %: %, and offline nothing can be downloaded. With a network, run: jaic \"%/build.jai\" -interp -- libs %\n", b.name, problem, root, b.name);
     array_add(*failed, tprint("% offline", b.name));
     return false;
 }
 
-// Replaces the archive from source. The record of a fetch goes only once that works: a build that fails, as one that needs
-// a download does offline, leaves what was here as it was.
+// Replaces lib/<platform> from source. It moves aside first, so a failed or killed build can't cost what was here, and so an
+// archive there afterwards can only be the one this built. Its record of a fetch goes only when that worked.
 build_from_source :: (b: Binding, lib_folder: string) -> bool {
-    if !step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder) {
+    kept := before_build(lib_folder);
+    make_directory_if_it_does_not_exist(path_strip_filename(kept), recursive = true);
+    if file_exists(lib_folder) {
+        if !file_move(lib_folder, kept) { print("FAIL  couldn't move % aside\n", lib_folder); array_add(*failed, tprint("% build", b.name)); return false; }
+    } else {
+        make_directory_if_it_does_not_exist(kept);
+    }
+    make_directory_if_it_does_not_exist(lib_folder);
+    built := step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder);
+    if built && !file_exists(archive_path(b)) {
+        print("FAIL  % reported success, but % isn't there\n", b.name, archive_path(b));
+        array_add(*failed, tprint("% archive", b.name));
+        built = false;
+    }
+    if !built {
+        restore_before_build(lib_folder);
         if offline fail_offline(b, "it couldn't be built from what's here");
         return false;
     }
-    clear_stamp(lib_folder);
+    // What the build doesn't make stays, such as a .so from tools/make_shared.jai.
+    for file_list(kept) {
+        name := path_filename(it);
+        if name != ".prebuilt.sha256" && !file_exists(tprint("%/%", lib_folder, name)) copy_file(it, tprint("%/%", lib_folder, name));
+    }
+    delete_directory_tree(kept);
     return true;
+}
+
+before_build :: (lib_folder: string) -> string { return tprint("%.before-build", lib_folder); }
+
+// Puts back what build_from_source moved aside, dropping whatever a build left.
+restore_before_build :: (lib_folder: string) {
+    if file_exists(lib_folder) delete_directory_tree(lib_folder);
+    file_move(before_build(lib_folder), lib_folder);
 }
 
 // Runs a command with its output hidden unless it fails, and records the outcome. Paths in `args` are relative to `cwd`.
@@ -282,6 +313,10 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
         if !provide_archive(it, false, prebuilt_only) return false;
     }
     lib_folder := tprint("%/lib/%", b.folder, HOST);
+    if file_exists(before_build(lib_folder)) {
+        print("% build from source didn't finish last time, so putting back what was there\n", b.name);
+        restore_before_build(lib_folder);
+    }
     if force return build_from_source(b, lib_folder);
     if file_exists(archive_path(b)) {
         _, fetched := stamp_asset(lib_folder);
@@ -338,7 +373,7 @@ run_examples :: (b: Binding) {
 }
 
 missing :: (b: Binding) {
-    print("FAIL  % has no archive for %. Run: jaic %/build.jai -interp -- libs %\n", b.name, HOST, root, b.name);
+    print("FAIL  % has no archive for %. Run: jaic \"%/build.jai\" -interp -- libs %\n", b.name, HOST, root, b.name);
     array_add(*failed, tprint("% archive", b.name));
 }
 
