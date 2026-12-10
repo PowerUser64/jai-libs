@@ -51,8 +51,10 @@ missing_tool :: (t: *Test, reason: string, loc := #caller_location) -> bool {
     return false;
 }
 
+GIT_BASH :: "C:/Program Files/Git/bin/bash.exe";
+
 find_sshd :: () -> string {
-    #if OS == .WINDOWS places := string.["C:/Program Files/Git/usr/bin/sshd.exe", "C:/Windows/System32/OpenSSH/sshd.exe"];
+    #if OS == .WINDOWS places := string.["C:/Windows/System32/OpenSSH/sshd.exe"];
     else places := string.["/usr/sbin/sshd", "/usr/bin/sshd", "/usr/local/sbin/sshd", "/opt/homebrew/sbin/sshd"];
     for places if file_exists(it) return it;
     return "";
@@ -87,12 +89,48 @@ Box :: struct {
 }
 
 // Keys, configuration and a running `sshd` under `<temp>/box`. `.reason` says why it couldn't start, if `running` is false.
+// Windows' sshd runs commands with cmd.exe, which can't read the POSIX quoting Git's clients send, so its sessions go
+// through Git for Windows' bash, as a server configured for Git does. It also keeps its log locked while it runs, so
+// logins are noted in a file of their own.
+write_sshd_config :: (t: *Test, box: *Box, home: string) {
+    #if OS == .WINDOWS {
+        write_text(t, tprint("%/sshd_config", box.folder), tprint(#string END
+Port %1
+ListenAddress 127.0.0.1
+HostKey %2/host
+AuthorizedKeysFile %2/authorized_keys
+StrictModes no
+PidFile none
+PasswordAuthentication no
+LogLevel VERBOSE
+ForceCommand "%3" -c "echo login >> '%2/logins.txt'; eval \"$SSH_ORIGINAL_COMMAND\""
+END, box.port, box.folder, GIT_BASH));
+    } else {
+        write_text(t, tprint("%/sshd_config", box.folder), tprint(#string END
+Port %1
+ListenAddress 127.0.0.1
+HostKey %2/host
+AuthorizedKeysFile %2/authorized_keys
+StrictModes no
+PidFile none
+UsePAM no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitUserRC no
+PrintMotd no
+LogLevel VERBOSE
+SetEnv PATH="%3" HOME=%4 GIT_CONFIG_NOSYSTEM=1
+END, box.port, box.folder, Env.environment_variable("PATH"), home));
+    }
+}
+
 start_box :: (t: *Test, box: *Box) -> reason: string {
     isolate_config(t);
     clear_ssh_variables();
     sshd := find_sshd();
     if !sshd return "no sshd on this machine";
     if !have_git() return "no git on this machine";
+    #if OS == .WINDOWS if !file_exists(GIT_BASH) return "no Git for Windows bash on this machine";
     box.folder = tprint("%/box", test_folder(t));
     make_directory_if_it_does_not_exist(box.folder, recursive = true);
     box.log = tprint("%/sshd.log", box.folder);
@@ -113,33 +151,21 @@ start_box :: (t: *Test, box: *Box) -> reason: string {
     start := 20000 + (cast(int) (to_seconds(current_time_monotonic()) * 1000) + cast(int) box.folder.count * 37) % 20000;
     for 0..19 {
         box.port = start + it * 7;
-        write_text(t, tprint("%/sshd_config", box.folder), tprint(#string END
-Port %1
-ListenAddress 127.0.0.1
-HostKey %2/host
-AuthorizedKeysFile %2/authorized_keys
-StrictModes no
-PidFile none
-UsePAM no
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-PermitUserRC no
-PrintMotd no
-LogLevel VERBOSE
-SetEnv PATH="%3" HOME=%4 GIT_CONFIG_NOSYSTEM=1
-END, box.port, box.folder, Env.environment_variable("PATH"), home));
+        write_sshd_config(t, box, home);
         file_delete(box.log);
         if !create_process(*box.sshd, sshd, "-D", "-f", tprint("%/sshd_config", box.folder), "-E", box.log) return "can't start sshd";
         waited := 0;
         while waited < 10000 {
-            if contains(read_text(box.log), "Server listening") {
+            // Asks for the host's key, which is no login.
+            answered, keys := tool("ssh-keyscan", "-T", "2", "-p", tprint("%", box.port), "127.0.0.1");
+            if answered && contains(keys, "ssh-ed25519") {
                 box.running = true;
                 break;
             }
             ok, result := get_process_result(*box.sshd, 0);
             if ok && result.type != .STILL_RUNNING break;
-            sleep_milliseconds(20);
-            waited += 20;
+            sleep_milliseconds(50);
+            waited += 50;
         }
         if box.running break;
         kill_process(*box.sshd);
@@ -195,7 +221,7 @@ END, box.port, replace(identity, "\n", "\n  ",, temp), box.known_hosts));
 use_client :: (t: *Test, box: *Box) {
     #if OS == .WINDOWS {
         shim := tprint("%/ssh-with-config.cmd", box.folder);
-        write_text(t, shim, tprint("@ssh -F \"%\" %%*\r\n", box.client_config));
+        write_text(t, shim, tprint("@ssh -F \"%\" \%*\r\n", box.client_config));
         set_variable("GIT_SSH", shim);
     } else {
         set_variable("GIT_SSH_COMMAND", tprint("ssh -F '%'", box.client_config));
@@ -207,7 +233,7 @@ fake_ssh :: (t: *Test, folder: string) -> program: string, log: string {
     log := tprint("%/arguments.txt", folder);
     #if OS == .WINDOWS {
         program := tprint("%/fake-ssh.cmd", folder);
-        write_text(t, program, tprint("@echo %%* >> \"%\"\r\n@exit /b 7\r\n", log));
+        write_text(t, program, tprint("@echo \%* >> \"%\"\r\n@exit /b 7\r\n", log));
     } else {
         program := tprint("%/fake-ssh", folder);
         write_text(t, program, tprint("#!/bin/sh\nfor a in \"$@\"; do echo \"$a\" >> '%'; done\nexit 7\n", log));
@@ -219,6 +245,7 @@ fake_ssh :: (t: *Test, folder: string) -> program: string, log: string {
 // A bare repository the server offers, with one commit on main.
 Offered :: struct {
     path: string;
+    address: string; // The path as it goes in an address.
     url: string;
     commit: Git_Oid;
 }
@@ -228,12 +255,15 @@ offer_repository :: (t: *Test, box: *Box, name := "server.git") -> Offered {
     defer close(*repo);
     path = replace(path, "\\", "/",, temp);
     commit := commit_file(t, repo, "hello.txt", "over ssh\n", "First\n", update_ref = "HEAD");
-    if !begins_with(path, "/") path = tprint("/%", path);
-    return .{ path, tprint("ssh://127.0.0.1:%1%2", box.port, path), commit };
+    // On Windows, `/d/a/x` in the address: Git for Windows' bash gives git-upload-pack that as `D:/a/x`.
+    address := path;
+    #if OS == .WINDOWS address = tprint("/%1%2", to_lower_copy(slice(path, 0, 1),, temp), slice(path, 2, path.count - 2));
+    return .{ path, address, tprint("ssh://127.0.0.1:%1%2", box.port, address), commit };
 }
 
 server_saw_a_login :: (box: *Box) -> bool {
-    return contains(read_text(box.log), "Accepted publickey");
+    #if OS == .WINDOWS return contains(read_text(tprint("%/logins.txt", box.folder)), "login");
+    else return contains(read_text(box.log), "Accepted publickey");
 }
 
 // The same as git's own view of it, from the program rather than this library.
@@ -300,7 +330,7 @@ an_scp_style_address_and_a_host_from_ssh_s_configuration :: (t: *Test) {
     offered := offer_repository(t, *box);
     write_known_hosts(t, *box, box.host_key_line);
     // `gitbox` exists only in the -F file, which also names the port: only ssh could have made sense of it.
-    repo, error := clone(tprint("gitbox:%", offered.path), tprint("%/clone", box.folder));
+    repo, error := clone(tprint("gitbox:%", offered.address), tprint("%/clone", box.folder));
     defer close(*repo);
     expect(error.code == .OK, error_text(error));
     expect(server_saw_a_login(*box), "the server saw no login");
@@ -334,7 +364,10 @@ the_credentials_callback_is_not_asked :: (t: *Test) {
     expect_equal(error.code, Git_Error_Code.EOF);
     expect(contains(error.message, "standard error"), error.message);
     expect_equal(asked, 0);
-    expect(contains(read_text(box.log), "Failed publickey") || contains(read_text(box.log), "Connection closed by authenticating user"), read_text(box.log));
+    #if OS != .WINDOWS {
+        log := read_text(box.log);
+        expect(contains(log, "Connection closed by authenticating user") || contains(log, "Failed publickey"), log);
+    }
 } @test
 
 host_keys_are_ssh_s_to_check :: (t: *Test) {
@@ -385,7 +418,10 @@ a_key_from_an_agent_works :: (t: *Test) {
 
         // A socket's path has a short limit, which a test's folder can pass.
         socket := tprint("%/a.sock", box.folder);
-        if socket.count > 100 socket = tprint("%/git2-agent-%.sock", Env.environment_variable("TMPDIR"), box.port);
+        if socket.count > 100 {
+            folder := Env.environment_variable("TMPDIR");
+            socket = tprint("%/git2-agent-%.sock", ifx folder then folder else "/tmp", box.port);
+        }
         agent: Process;
         require(create_process(*agent, "ssh-agent", "-D", "-a", socket), "can't start ssh-agent");
         defer {

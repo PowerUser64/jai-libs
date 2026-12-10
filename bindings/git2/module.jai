@@ -2924,9 +2924,17 @@ ensure_initialized :: () {
     atomic_write(*init_state, 2);
 }
 
-Ssh_Env :: #import "Extensions/Environment";
 Ssh_String :: #import "String";
-#if OS == .WINDOWS Ssh_Files :: #import "File_Utilities";
+// Asked the way libgit2 asks: on Windows the C runtime's copy of the environment can differ from the process's.
+#if OS == .WINDOWS {
+    Ssh_Files :: #import "File_Utilities";
+    ssh_kernel32 :: #system_library "kernel32";
+    GetEnvironmentVariableA :: (name: *u8, buffer: *u8, size: u32) -> u32 #foreign ssh_kernel32;
+    ssh_variable_is_set :: (name: string) -> bool { return GetEnvironmentVariableA(temp_c_string(name), null, 0) > 0; }
+} else {
+    Ssh_Env :: #import "Extensions/Environment";
+    ssh_variable_is_set :: (name: string) -> bool { return Ssh_Env.has_environment_variable(name); }
+}
 
 #if OS == .LINUX {
     Env :: #import "Extensions/Environment";
@@ -3138,7 +3146,7 @@ is_ssh_url :: (url: string) -> bool {
 // one other source, the environment, wins over configuration, so with one of those set this is never read.
 refuse_repository_ssh_command :: (remote: *C.git_remote, url: string, what: string) -> Git_Error {
     if !is_ssh_url(url) return .{};
-    if Ssh_Env.has_environment_variable("GIT_SSH_COMMAND") || Ssh_Env.has_environment_variable("GIT_SSH") return .{};
+    if ssh_variable_is_set("GIT_SSH_COMMAND") || ssh_variable_is_set("GIT_SSH") return .{};
     repo := C.git_remote_owner(remote);
     if !repo return .{};
     config: *C.git_config;
@@ -3156,6 +3164,8 @@ ssh_error :: (error: Git_Error, url: string) -> Git_Error {
     if error.code == .USER || !is_ssh_url(url) return error;
     result := error;
     if error.error_class == .SSH || Ssh_String.contains(error.message, "libgit2 gave no reason") {
+        // On Windows, libgit2 records no reason for not finding the program.
+        result.error_class = .SSH;
         result.message = tprint("%: SSH remotes need the `ssh` program (OpenSSH) on the PATH, or GIT_SSH_COMMAND or GIT_SSH naming one", error.message);
     } else if error.code == .EOF {
         result.message = tprint("%: `ssh` ended before the server answered. Its own reason (an unknown host key, a refused login, no such repository) went to this program's standard error", error.message);

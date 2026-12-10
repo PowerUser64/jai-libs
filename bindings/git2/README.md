@@ -2,7 +2,7 @@
 
 > **Don't run working-tree operations on a repository or working tree you don't trust.** libgit2's checkout can follow a symbolic link and write outside the repository, where `git` wouldn't. This affects `checkout_head`, `checkout_tree`, `checkout_branch`, `merge`, `stash_apply` and `stash_pop`, and possibly `clone`'s submodule handling. A guard in this wrapper is in progress. Until it lands, use these only on repositories you trust.
 
-Git as a library, through [libgit2](https://libgit2.org) 1.9.7: create, open and clone repositories, read and write commits, trees, blobs and tags, walk history, manage branches and references, stage files, see their status, diff them, check out, merge, rebase, stash, blame, read and write configuration, and fetch and push over the local file system, `file://` URLs and HTTPS. libgit2 is linked statically, with its own zlib, HTTP parser, regular expressions, diff engine and SHA-1, and with mbedTLS on Linux; there's no shared library to ship and no system Git, OpenSSL or zlib involved.
+Git as a library, through [libgit2](https://libgit2.org) 1.9.7: create, open and clone repositories, read and write commits, trees, blobs and tags, walk history, manage branches and references, stage files, see their status, diff them, check out, merge, rebase, stash, blame, read and write configuration, and fetch and push over the local file system, `file://` URLs, HTTPS and SSH (which runs the system's `ssh`). libgit2 is linked statically, with its own zlib, HTTP parser, regular expressions, diff engine and SHA-1, and with mbedTLS on Linux; there's no shared library to ship and no system Git, OpenSSL or zlib involved.
 
 ## Quick start
 
@@ -77,6 +77,8 @@ Jacket and the platform's linker, which Jacket uses for every program: Xcode Com
 - **macOS:** the Security and CoreFoundation frameworks and libiconv, which are always there. HTTPS goes through SecureTransport, which checks certificates against the system's keychains.
 - **Windows:** WinHTTP, Winsock, secur32, crypt32, rpcrt4, ole32 and advapi32, which are always there. HTTPS goes through WinHTTP, which checks certificates against the Windows certificate store. The archive is built against the `/MD` CRT, like every C runtime Jacket links.
 
+**SSH remotes need OpenSSH's `ssh` program on the PATH, at run time. That is a system dependency, the only one this binding has that a system might not have.** The archive doesn't contain an SSH client: libgit2 runs `ssh`. Everything else works without it. Without it, an SSH address fails with `.ERROR`, class `.SSH`, and "cannot run ssh: No such file or directory: SSH remotes need the `ssh` program (OpenSSH) on the PATH, or GIT_SSH_COMMAND or GIT_SSH naming one". See [SSH](#ssh).
+
 libgit2 reads Git configuration as `git` does (the repository's `.git/config`, `~/.gitconfig`, `~/.config/git/config`, `/etc/gitconfig`) for settings such as `init.defaultBranch` and `core.autocrlf`. `git2_set_config_search_path(level, folder)` moves or empties those.
 
 ## API
@@ -123,7 +125,7 @@ Things worth knowing:
 - **Memory.** libgit2 allocates its handles and objects with `malloc`, and `close` frees them. Text and data from an object (a commit's message, a blob's content, a tree entry's name, a diff's paths, a blame's paths) are borrowed from it until it's closed. `to_hex`, error messages, configuration values, `merge_message` and a few small strings that say so are in temporary storage. What's returned for keeping (`patch_text`, `read_object`, `status`) comes from `context.allocator`, and the caller frees it: `free`, `array_free`, `free_status`.
 - **Iterators** say how long `it` lasts: a tree's entries, a diff's deltas and a blame's hunks as long as the tree, diff or blame, references, branches and configuration entries for one turn of the loop, stashes until the loop ends. A loop that can fail (references, branches, history, conflicts, stashes, configuration entries, a rebase's operations) stops early and leaves the error where it says: `walk.error`, `rebase.error`, or an `error` pointer passed in.
 - **Callbacks** run on the calling thread, during the call, in the caller's context, so `tprint` and `context.allocator` work in them as anywhere. Typed user data: `on_progress(*options.callbacks, *my_state, (state: *My_State, p: Git_Transfer_Progress) -> bool { ... })`.
-- **Credentials.** With no credentials callback, a server asking for a login makes the call fail. The callback is asked again with `attempt` one higher when the server refuses an answer, so give up after a try: return `.{}`. Over HTTPS most hosts take an access token as the password. On Windows, `.DEFAULT` answers with the user's own Windows login, for NTLM and Negotiate.
+- **Credentials** (not for SSH, which has [its own section](#ssh)). With no credentials callback, a server asking for a login makes the call fail. The callback is asked again with `attempt` one higher when the server refuses an answer, so give up after a try: return `.{}`. Over HTTPS most hosts take an access token as the password. On Windows, `.DEFAULT` answers with the user's own Windows login, for NTLM and Negotiate.
 - **Certificates** are always checked; there's no way here to accept a bad one. A refusal is `.CERTIFICATE`.
 - **Paths** are UTF-8 everywhere, with `/` or, on Windows, `\`. libgit2 converts them to UTF-16 on Windows. Paths inside a repository (`add_path`, `file_status`, tree paths) are relative to its top, with `/`.
 - **Pushing to a repository on this computer** (a path or `file://` URL) writes into it directly. On Windows, close any handle this process has open on that repository first: the push may need to replace a pack file the open handle holds, which Windows refuses, and libgit2 then gives no reason. (Seen in CI on Windows; the cause is inferred from where libgit2 failed.)
@@ -132,9 +134,37 @@ Things worth knowing:
 - **Stashing only some paths** works as `git stash push -- <paths>` does, with exact paths. libgit2 1.9.7 itself, given paths, still resets every other file to HEAD afterwards, losing its changes; this module tells it to reset nothing and resets the given paths itself. With paths, `include_untracked` and `include_ignored` are refused (`.INVALID`), since libgit2 would stash every new file.
 - **Logging.** libgit2 prints nothing; neither does this module.
 
+### SSH
+
+`clone`, `fetch` and `push` take `ssh://git@host/path` and `git@host:path` addresses. libgit2's `exec` backend runs the system's `ssh` as `ssh [-p port] [user@]host "git-upload-pack 'path'"` and speaks Git through its pipes, so **`ssh` does all the SSH work, with what it finds in the user's `~/.ssh` and agent**, just as for `git` itself:
+
+- **Logins:** `on_credentials` is never called for SSH (tested), and there's no way to hand a key to this module. `ssh` uses `~/.ssh/config`, its usual key files and `SSH_AUTH_SOCK`'s agent (an agent's key is tested on Linux and macOS).
+- **Host keys:** `ssh` checks them against `known_hosts`, and no callback is called. An unknown host or a changed key makes the call fail (tested). Add a new host beforehand: `ssh-keyscan` and comparing the result, or one `ssh host` by hand.
+- **Prompts:** `ssh` asks on the terminal, not through this program, for a passphrase or an unknown host, and the call waits until someone answers (seen on Linux). With no terminal it fails, or tries an `ssh-askpass` program if there's one. A program that mustn't wait should set `BatchMode yes`, as below.
+- **Errors:** `ssh`'s reason goes straight to this program's standard error, which libgit2 doesn't capture. The `Git_Error` is `.EOF`, class `.NET`, and says to look there, whether the cause was an unknown host, a refused key, a closed port or a missing repository.
+- **A finished `ssh` stays a zombie until the program ends:** libgit2 never waits for it, and nothing here can tell its process ID (tested on Linux and macOS). That's one process-table entry per connection. A long-running program should call `waitpid(-1, ...)` from time to time, if it can't be confused by that with its own children. Windows has no such thing.
+
+Which program runs, the first of these found, as libgit2 reads them:
+
+| Setting | Linux and macOS | Windows |
+|---|---|---|
+| `GIT_SSH_COMMAND` in the environment | Run by `/bin/sh`, so `ssh -i key -o BatchMode=yes` works | One program's name, with no arguments: `ssh -i key` fails |
+| `GIT_SSH` in the environment | One program's name, with no arguments | The same; a `.cmd` file can add arguments |
+| `core.sshCommand` in global configuration | One program's name, with no arguments, unlike `git` | The same |
+| `core.sshCommand` in the repository's own configuration | **Refused by `fetch` and `push`,** below | The same |
+| Otherwise | `ssh` on the PATH | The same |
+
+**Addresses from someone else.** An address reaches `ssh` as an argument, and an argument starting with `-`, such as `-oProxyCommand=...`, would be an option that runs a command. libgit2 refuses a host, user or path starting with `-`, percent-encoded or not, with "is ambiguous with command-line option", before running anything, so this module adds no check. Tests cover nine such addresses in every form, and what `ssh` is then given exactly, including that a path can't escape its quotes on a real server's shell. As with `git`, on OpenSSH older than 9.6 a host with shell characters could still reach a `ProxyCommand` of the user's own that uses `%h`.
+
+**Repositories from someone else.** A `core.sshCommand` in a repository's `.git/config` would be run by libgit2 when anything fetched from it, and that's enough to run code: with `/bin/sh` there and a remote URL of `/path/evil.sh:y`, libgit2 runs `evil.sh`, which a test proves through the raw API. So `fetch` and `push` refuse with `.INVALID`, class `.SSH`, when the repository's own configuration, or a file it includes, sets it for an SSH remote. To use one you trust, set it in the environment or in global configuration. A clone has no such configuration to read, and the raw API `git2/c` has no such guard. `git` itself would run it: this is stricter on purpose.
+
+```sh
+# A program with nobody at the terminal, with its own key and known hosts:
+GIT_SSH_COMMAND='ssh -i /path/to/key -o IdentitiesOnly=yes -o UserKnownHostsFile=/path/to/known_hosts -o BatchMode=yes' ./my_program
+```
+
 ### Not included
 
-- **SSH** isn't built in, and an `ssh://` or `git@host:path` URL fails with libgit2's "unsupported URL protocol". The credential types already list the SSH kinds, and `Git_Credential_Kind` has room for an SSH key, so it can be added without changing what's here.
 - **The SHA-256 object format.** libgit2 has it only as an experimental build option, which changes its API. This build is SHA-1 only, with collision detection (SHA-1DC), as `git` uses. libgit2's own SHA-256 code is compiled in for hashing, but no repository can use it.
 - **NTLM and Negotiate on Linux and macOS** (libgit2's `ntlmclient` and GSSAPI). WinHTTP does both on Windows.
 - Cherry-picking, reverting, submodules, worktrees, notes and patches from a merge of single files (`git_merge_file`) have no Jai wrapper yet. They're in the raw API below.
@@ -178,10 +208,11 @@ No test uses the network. The tests that compare with the `git` program skip, sa
 - **Stashing:** an unstaged edit with CR LF and a zero byte, a staged edit and a new file stashed and restored byte for byte, with the stash commit's tree and parents worked out by hand; git's default message; `reinstate_index`; refusals over staged changes (`.UNCOMMITTED`) and an unstaged edit (`.CONFLICT`) keeping the stash; `paths` leaving other files' changes alone, with and without `keep_index`; pop, drop and missing indexes; an unborn HEAD. With `git` installed, `git stash list`, `git rev-parse stash@{n}` and `git show` agree, and `git stash pop` takes back a stash made here.
 - **Blame:** a file written by two known authors, line by line, with root-commit lines marked as boundary lines as `git` marks them; as of an older commit, a line range, a stopping commit, an uncommitted edit through `blame_text`, and failures. With `git` installed, `git blame --porcelain` names the same commit for every line.
 - **Configuration:** values written to `.git/config` with the bytes checked, read back as strings, numbers (`8k` is 8192), booleans and with case-blind names; one level alone; writing the global level creating its file; several values for one name; removal; stacked files where the higher level wins, each file written alone with its exact bytes checked; failures for missing names, values of the wrong type, names without a section and names with several values. With `git` installed, `git config --file` reads what was written here, and this reads what it wrote, listed entry for entry the same.
+- **SSH:** [tests/ssh.jai](tests/ssh.jai) starts its own `sshd` on 127.0.0.1 with throwaway keys and configuration in the test's folder, and runs `ssh -F` on a file there that names every key and known-hosts file (and no agent, except with one the test starts). It never uses the user's keys: on Linux, `strace` over a clone, fetch and push through it shows no path under any `.ssh` folder touched. It clones `ssh://` and `host:path` addresses, fetches and pushes, with results read by `git` and the server's log showing the login; a refused key, an unknown host and a changed host key; an agent's key; the callback not being asked; no `ssh` on the PATH; addresses that look like options; and a repository's `core.sshCommand`. They skip where there's no `sshd` or `git`, but fail instead under GitHub Actions, so CI can't pass by skipping.
 - **Remotes:** cloning over `file://` and plain paths (bare, one branch), the progress callback's exact object counts, fetching new commits, pruning, pushing (including a refused non-fast-forward push, a forced one and a deletion), and a clone cancelled from its progress callback.
 - **Packs:** a whole history and part of one packed, the pack's header read, then the objects read back by another repository from it.
 - **Damage:** an object file whose content hashes to another ID is refused with `.MISMATCH`, and one that isn't zlib data with libgit2's "failed to inflate".
-- **Errors and handles:** opening a folder that isn't a repository (`.NOT_FOUND`, class `.REPOSITORY`), every handle type's zero value and second `close`, libgit2's feature flags (HTTPS and threads on, SSH and SHA-256 off).
+- **Errors and handles:** opening a folder that isn't a repository (`.NOT_FOUND`, class `.REPOSITORY`), every handle type's zero value and second `close`, libgit2's feature flags (HTTPS, SSH and threads on, SHA-256 off).
 
 [examples/clone_https.jai](examples/clone_https.jai) is the HTTPS check, run by this binding's workflow on all five platforms: it clones https://github.com/libgit2/TestGitRepository and checks two commit IDs that `git ls-remote` reports, then checks that https://self-signed.badssl.com and https://expired.badssl.com are refused with `.CERTIFICATE`.
 
