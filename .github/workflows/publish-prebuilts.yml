@@ -97,13 +97,15 @@ jobs:
           tar xzf "$name.tar.gz"
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/$name/ccache" --version
+      # Keyed by platform name, with "/" around it: lib and platform names hold no "/", so one platform's prefix can't
+      # match another's (with the runner name, macos-15- matched macos-15-intel- and ubuntu-22.04- matched -arm-).
       - name: Restore the compiler cache
         if: runner.os != 'Windows'
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-${{ inputs.lib }}-${{ matrix.os }}-${{ github.run_id }}
-          restore-keys: ccache-${{ inputs.lib }}-${{ matrix.os }}-
+          key: ccache/${{ inputs.lib }}/${{ matrix.plat }}/${{ github.run_id }}
+          restore-keys: ccache/${{ inputs.lib }}/${{ matrix.plat }}/
       # Everything published must be built in this run, so nothing that was already in lib/ can get into a release.
       - name: Start from an empty lib folder
         shell: bash
@@ -133,7 +135,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .ccache
-          key: ccache-${{ inputs.lib }}-${{ matrix.os }}-${{ github.run_id }}
+          key: ccache/${{ inputs.lib }}/${{ matrix.plat }}/${{ github.run_id }}
       # A .so for `#run`, for libraries declaring shared = ["<platform>"] in jai-libs.toml. zig gives it a low glibc floor.
       - name: See whether this platform publishes a shared build
         id: shared
