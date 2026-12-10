@@ -34,7 +34,7 @@ Export_Options :: struct {
 //   `deinit` because a procedure in the struct hides the dsp and realtime modules' `init` from the struct's own code;
 // - `save_state :: (plugin: *T, out: *[..] u8)`, `load_state :: (plugin: *T, bytes: [] u8, version: u32) -> error: string`,
 //   on the main thread, for what a state holds besides parameters;
-// - `migrate_state :: (version: u32, saved: *Saved_State)`, on the main thread, to bring an older state's parameters up
+// - `migrate_state :: (version: u32, saved: *Plugin_Saved_State)`, on the main thread, to bring an older state's parameters up
 //   to date (see state.jai);
 // - `activate :: (plugin: *T, sample_rate: float64, max_frames: int)`, `deactivate :: (plugin: *T)`, on the main
 //   thread, to allocate and free what processing needs;
@@ -85,6 +85,8 @@ check_info :: (info: Plugin_Info) {
     assert(info.vendor.count > 0, "audio-plugin: Plugin_Info % needs a vendor", info.id);
     assert(info.audio_inputs >= 0 && info.audio_inputs <= MAX_CHANNELS, "audio-plugin: % has % input channels; 0 to % are allowed", info.id, info.audio_inputs, MAX_CHANNELS);
     assert(info.audio_outputs >= 0 && info.audio_outputs <= MAX_CHANNELS, "audio-plugin: % has % output channels; 0 to % are allowed", info.id, info.audio_outputs, MAX_CHANNELS);
+    assert(info.sidechain_inputs >= 0 && info.sidechain_inputs <= MAX_CHANNELS, "audio-plugin: % has % sidechain channels; 0 to % are allowed", info.id, info.sidechain_inputs, MAX_CHANNELS);
+    assert(info.sidechain_inputs == 0 || info.audio_inputs > 0, "audio-plugin: % has a sidechain with no main audio input; formats treat a sidechain as a second input, so give it audio_inputs, or make the key the main input", info.id);
     for info.features assert(it.count > 0 && !contains(it, " "), "audio-plugin: % has feature \"%\"; features are single words such as \"utility\"", info.id, it);
 }
 
@@ -133,7 +135,7 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
     #if #exists(T.teardown) c.teardown = (user: *void) { T.teardown(cast(*T) user); };
     #if #exists(T.save_state) c.save_extra = (user: *void, out: *[..] u8) { T.save_state(cast(*T) user, out); };
     #if #exists(T.load_state) c.load_extra = (user: *void, bytes: [] u8, version: u32) -> error: string { return T.load_state(cast(*T) user, bytes, version); };
-    #if #exists(T.migrate_state) c.migrate = (version: u32, saved: *Saved_State) { T.migrate_state(version, saved); };
+    #if #exists(T.migrate_state) c.migrate = (version: u32, saved: *Plugin_Saved_State) { T.migrate_state(version, saved); };
     #if #exists(T.activate) c.activate = (user: *void, sample_rate: float64, max_frames: int) { T.activate(cast(*T) user, sample_rate, max_frames); };
     #if #exists(T.deactivate) c.deactivate = (user: *void) { T.deactivate(cast(*T) user); };
     #if #exists(T.reset) c.reset = (user: *void) { T.reset(cast(*T) user); };

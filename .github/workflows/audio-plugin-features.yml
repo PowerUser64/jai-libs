@@ -38,6 +38,7 @@ jobs:
         run: |
           jaic tests/features/build.jai -import_dir ..
           jaic tests/features/resizing/build.jai -import_dir ..
+          jaic tests/features/storm/build.jai -import_dir ..
       - name: Get clap-validator
         if: matrix.plat != 'linux-arm64'
         run: jaic tools/fetch_validator.jai -interp
@@ -62,6 +63,7 @@ jobs:
         run: |
           ./.build/clap-validator/clap-validator validate tests/features/Features.clap
           ./.build/clap-validator/clap-validator validate tests/features/resizing/Resizing.clap
+          ./.build/clap-validator/clap-validator validate tests/features/storm/Storm.clap
       - name: Get pluginval
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
         run: jaic tools/fetch_pluginval.jai -interp

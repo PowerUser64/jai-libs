@@ -123,7 +123,7 @@ mouse_in :: (ui: *Ui, x: float64, y: float64, w: float64, h: float64) -> bool {
 // Sets a parameter from a control of the plugin's own, as one whole gesture: for a button or a preset. For a drag,
 // call ui.host's begin_edit once, perform_edit on each move, and end_edit on release.
 set_param :: (ui: *Ui, index: int, value: float64) {
-    if index < 0 || index >= ui.params.count return;
+    if index < 0 || index >= ui.params.count || ui.params[index].flags & .READ_ONLY return;
     h := ui.host;
     h.begin_edit(h.data, index);
     h.perform_edit(h.data, index, value);

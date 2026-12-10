@@ -120,19 +120,21 @@ Process_Block :: struct {
     sidechain: [] [] float;
     sidechain_connected: bool;
 
-    transport: Transport;       // the host's tempo and song position, at this stretch's first sample
+    transport: Plugin_Transport;       // the host's tempo and song position, at this stretch's first sample
     instance: *Plugin_Instance; // for [report_latency]
 }
 
 // Where the host's timeline is. A host that says nothing leaves `known` false and everything else zero, as do LV2 and
 // Audio Units, whose adapters don't read it yet. `has_...` says which parts the host gave.
-Transport :: struct {
+Plugin_Transport :: struct {
     known: bool;                // the host gave a transport at all, for this block
     playing: bool;
     recording: bool;
     looping: bool;
     has_tempo: bool;
-    has_beats: bool;            // `beats`, `bar_start`, and the loop's, if `looping`
+    has_beats: bool;            // `beats`
+    has_bar: bool;              // `bar_start`
+    has_loop: bool;             // `loop_start` and `loop_end`
     has_seconds: bool;
     has_time_signature: bool;
     tempo: float64;             // beats per minute
@@ -145,7 +147,7 @@ Transport :: struct {
     denominator: s32;
 }
 
-// The beat at sample `i` of this stretch, from [Transport.beats] and its tempo: how an arpeggiator or a synced LFO
+// The beat at sample `i` of this stretch, from [Plugin_Transport.beats] and its tempo: how an arpeggiator or a synced LFO
 // finds a sample's place. Ignores a loop's wrap and tempo changes within the block.
 beat_at :: (block: *Process_Block, i: int) -> float64 #no_context {
     t := *block.transport;
@@ -165,9 +167,10 @@ send_event :: (block: *Process_Block, event: Event, time := 0) -> bool {
 
 // Tells the host the plugin's latency is now `samples`, from `process` or an `event` hook: after a window size or a
 // lookahead changed, say. `latency` must then give the same number, since it's asked again when the host restarts the
-// plugin to compensate. See the README's Latency section for what each format does.
+// plugin to compensate. Without a `latency` procedure it does nothing: such a plugin has told hosts it has none. See the
+// README's Latency section for what each format does.
 report_latency :: (block: *Process_Block, samples: int) {
-    if block.instance atomic_store(*block.instance.pending_latency, cast(s64) samples);
+    if block.instance && block.instance.class.latency atomic_store(*block.instance.pending_latency, cast(s64) samples);
 }
 
 // ln 10. Kept for code that used it; dsp does its own decibel arithmetic.

@@ -374,6 +374,15 @@ set_transport :: (instance: Vst3_Instance, t: Host_Transport) {
     s.has_transport = true;
 }
 
+// Does what a host does after kLatencyChanged: stops processing, deactivates, activates and starts again.
+restart :: (instance: Vst3_Instance) {
+    s := instance.state;
+    s.processor.lpVtbl.setProcessing(s.processor, 0);
+    s.component.lpVtbl.setActive(s.component, 0);
+    s.component.lpVtbl.setActive(s.component, 1);
+    s.processor.lpVtbl.setProcessing(s.processor, 1);
+}
+
 // Turns the second audio input on or off, as a host does when a user routes a sidechain.
 activate_sidechain :: (instance: Vst3_Instance, on := true) -> ok: bool {
     return instance.component.lpVtbl.activateBus(instance.component, cast(s32) Vst3.MediaTypes.kAudio, cast(s32) Vst3.BusDirections.kInput, 1, xx on) == Vst3.kResultOk;
@@ -452,10 +461,12 @@ process :: (instance: Vst3_Instance, given_inputs: [] [] float, given_outputs: [
     if s.has_transport {
         F :: Vst3.ProcessContext_StatesAndFlags;
         t := s.transport;
-        context_.state |= cast(u32) F.kProjectTimeMusicValid | cast(u32) F.kBarPositionValid | cast(u32) F.kTempoValid | cast(u32) F.kTimeSigValid;
+        context_.state |= cast(u32) F.kProjectTimeMusicValid | cast(u32) F.kTempoValid | cast(u32) F.kTimeSigValid;
+        if !t.no_bar context_.state |= cast(u32) F.kBarPositionValid;
         if t.playing context_.state |= cast(u32) F.kPlaying;
         if t.recording context_.state |= cast(u32) F.kRecording;
-        if t.looping context_.state |= cast(u32) F.kCycleActive | cast(u32) F.kCycleValid;
+        if t.looping context_.state |= cast(u32) F.kCycleActive;
+        if t.looping && !t.no_cycle context_.state |= cast(u32) F.kCycleValid;
         context_.tempo = t.tempo;
         context_.projectTimeMusic = t.beats;
         context_.projectTimeSamples = cast(s64) (t.seconds * s.sample_rate + 0.5);

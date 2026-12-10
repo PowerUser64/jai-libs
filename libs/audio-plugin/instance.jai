@@ -16,7 +16,7 @@ Plugin_Class :: struct {
     teardown: (user: *void);                                    // null unless the author has one
     save_extra: (user: *void, out: *[..] u8);                   // null unless the author has `save_state`
     load_extra: (user: *void, bytes: [] u8, version: u32) -> error: string;  // null unless the author has `load_state`
-    migrate: (version: u32, saved: *Saved_State);               // null unless the author has `migrate_state`
+    migrate: (version: u32, saved: *Plugin_Saved_State);               // null unless the author has `migrate_state`
     activate: (user: *void, sample_rate: float64, max_frames: int);   // null unless the author has one
     deactivate: (user: *void);                                  // null unless the author has one
     reset: (user: *void);                                       // null unless the author has one
@@ -149,7 +149,7 @@ save_state :: (instance: *Plugin_Instance, out: *[..] u8) {
     extra: [..] u8;
     extra.allocator = temp;
     if instance.class.save_extra instance.class.save_extra(instance.user, *extra);
-    encode_state(instance.class, values, out, extra);
+    encode_state(instance.class, values, out, extra, instance.editor_width, instance.editor_height);
 }
 
 // Loads a state that [save_state] made, by this or an earlier version of the plugin. An older state goes through the
@@ -159,7 +159,7 @@ load_state :: (instance: *Plugin_Instance, bytes: [] u8) -> error: string {
     class := instance.class;
     values := NewArray(class.params.count, float64,, temp);
     for class.params values[it_index] = it.default_value;
-    saved: Saved_State;
+    saved: Plugin_Saved_State;
     error := decode_state(class, bytes, values, *saved);
     if error return error;
     if class.migrate && saved.version < class.info.state_version {
@@ -171,6 +171,11 @@ load_state :: (instance: *Plugin_Instance, bytes: [] u8) -> error: string {
         if error return error;
     }
     for values if !(class.params[it_index].flags & .READ_ONLY) request_param(instance, it_index, it);
+    if saved.has_editor_size && class.editor_min_width > 0 {
+        // 0 is a state saved at the plugin's own size. The editor follows at its next pass, if one is open.
+        instance.editor_width = ifx saved.editor_width then clamp(saved.editor_width, class.editor_min_width, class.editor_max_width) else 0;
+        instance.editor_height = ifx saved.editor_width then clamp(saved.editor_height, class.editor_min_height, class.editor_max_height) else 0;
+    }
     return "";
 }
 
@@ -210,14 +215,14 @@ Block_Runner :: struct {
     input_views: [MAX_CHANNELS] [] float;
     output_views: [MAX_CHANNELS] [] float;
     sidechain_views: [MAX_CHANNELS] [] float;
-    transport: Transport;       // as it stands at the block's first sample
+    transport: Plugin_Transport;       // as it stands at the block's first sample
 }
 
 // Starts a block of `frames` samples. `inputs` and `outputs` hold a pointer per channel, as the host gives them; a
 // null or missing channel reads as silence or writes nowhere. `sidechain` is the same for the second input, if the host
 // connected one, and `transport` where the host's timeline is, if it said. Applies any values the main thread asked
 // for, telling the author's `event` hook about each, as it's told about the host's.
-begin_block :: (instance: *Plugin_Instance, frames: int, inputs: [] *float, outputs: [] *float, output: *Event_Output = null, steady_time: s64 = -1, sidechain: [] *float = .[], transport: Transport = .{}) -> Block_Runner {
+begin_block :: (instance: *Plugin_Instance, frames: int, inputs: [] *float, outputs: [] *float, output: *Event_Output = null, steady_time: s64 = -1, sidechain: [] *float = .[], transport: Plugin_Transport = .{}) -> Block_Runner {
     runner: Block_Runner;
     runner.instance = instance;
     runner.frames = min(frames, instance.max_frames);
@@ -246,11 +251,7 @@ advance :: (runner: *Block_Runner, time: int) {
     b.inputs = view_channels(runner.input_views, info.audio_inputs, runner.inputs, runner.instance.zeros, runner.done, b.frames);
     b.outputs = view_channels(runner.output_views, info.audio_outputs, runner.outputs, runner.instance.scratch, runner.done, b.frames);
     if info.sidechain_inputs > 0 b.sidechain = view_channels(runner.sidechain_views, info.sidechain_inputs, runner.sidechain, runner.instance.zeros, runner.done, b.frames);
-    b.transport = runner.transport;
-    if b.transport.playing {
-        b.transport.beats += runner.done * b.transport.tempo / (60 * b.sample_rate);
-        b.transport.seconds += runner.done / b.sample_rate;
-    }
+    b.transport = transport_at_position(runner);
     runner.instance.class.process(runner.instance.user, b);
     if runner.block.steady_time >= 0 runner.block.steady_time += b.frames;
     runner.done = end;
@@ -264,7 +265,18 @@ deliver :: (runner: *Block_Runner, event: *Event) {
     b.inputs = .[];
     b.outputs = .[];
     b.sidechain = .[];
+    b.transport = transport_at_position(runner);
     deliver_event(runner.instance, event, b);
+}
+
+// The transport at the sample the block has reached: `runner.transport` says where it stood at the block's first.
+transport_at_position :: (runner: *Block_Runner) -> Plugin_Transport {
+    t := runner.transport;
+    if t.playing {
+        t.beats += runner.done * t.tempo / (60 * runner.block.sample_rate);
+        t.seconds += runner.done / runner.block.sample_rate;
+    }
+    return t;
 }
 
 // Processes the rest of the block, and makes what the plugin wrote to its `readonly` parameters visible.
@@ -272,7 +284,8 @@ finish_block :: (runner: *Block_Runner) {
     advance(runner, runner.frames);
     instance := runner.instance;
     if instance.has_read_only {
-        for instance.class.params if it.flags & .READ_ONLY publish(*instance.values[it_index], read_param(instance.user, it));
+        // Clamped like any parameter's value, so a meter that went wrong shows its range's end, or its default for a NaN.
+        for instance.class.params if it.flags & .READ_ONLY publish(*instance.values[it_index], clamp_param(it, read_param(instance.user, it)));
     }
 }
 

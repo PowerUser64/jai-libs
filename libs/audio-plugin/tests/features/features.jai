@@ -2,7 +2,7 @@
 // parameters, so each format's adapter can be checked from outside it:
 // - output 0 is the main input times `gain`, worked out only in the `event` hook, so a change that doesn't reach the
 //   hook leaves the old gain;
-// - output 1 is the sidechain input's first channel, or -1 while no sidechain is connected; with `show` on, its first
+// - output 1 is the sidechain input's first channel, or -1 while no sidechain is connected; with `showing` at 1, its first
 //   samples are instead the transport's beats, tempo, numerator, playing, the beat of sample 4800, its bar's start,
 //   and the end of its loop, if it's looping;
 // - `beats`, `tempo`, `numerator` and `playing` are readonly parameters showing the transport at the block's first
@@ -33,7 +33,7 @@ Features :: struct {
     };
 
     gain: float = 1;        @Param(min=0,max=4)
-    show := false;          @Param
+    showing: s32 = 0;       @Param(name=Show,min=0,max=2)
     lookahead: s32 = 16;    @Param(min=0,max=4096,unit=samples)
     fine: float = 0;        @Param(min=-1,max=1,group=Trim,digits=3)
     bands: [2] Band;        @Param_Group(name=Band)
@@ -74,7 +74,9 @@ Features :: struct {
             block.outputs[0][i] = x * cached_gain;
             block.outputs[1][i] = ifx block.sidechain_connected then block.sidechain[0][i] else -1;
         }
-        if show && block.offset == 0 && block.frames >= 7 {
+        // 2: each stretch's samples show its beats.
+        if showing == 2 for i: 0..block.frames - 1 block.outputs[1][i] = cast(float) block.transport.beats;
+        if showing == 1 && block.offset == 0 && block.frames >= 7 {
             block.outputs[1][0] = cast(float) block.transport.beats;
             block.outputs[1][1] = cast(float) block.transport.tempo;
             block.outputs[1][2] = cast(float) block.transport.numerator;
@@ -101,7 +103,7 @@ Features :: struct {
     }
 
     // Version 1 had `drive`, from 0 to 100; this one has `gain`, from 0 to 4.
-    migrate_state :: (version: u32, saved: *Saved_State) {
+    migrate_state :: (version: u32, saved: *Plugin_Saved_State) {
         drive, found := saved_value(saved, "drive");
         if found set_saved_value(saved, "gain", drive / 25);
     }

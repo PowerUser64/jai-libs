@@ -1,8 +1,8 @@
 // CLAP's gui and timer-support extensions: the editor, embedded in the host's window (not floating).
 //
 // Edits from the editor, on the main thread, go to the core at once (request_param) and to the host as
-// PARAM_GESTURE_BEGIN, PARAM_VALUE and PARAM_GESTURE_END events, through a queue that process or params.flush
-// empties; the editor asks for a flush when it adds to it. On Linux the host's timer drives the X11 window.
+// PARAM_GESTURE_BEGIN, PARAM_VALUE and PARAM_GESTURE_END events, through a slot per parameter that process or
+// params.flush empties; the editor asks for a flush when it adds to one. On Linux the host's timer drives the X11 window.
 
 #if OS == .LINUX        GUI_API :: C.CLAP_WINDOW_API_X11;
 else #if OS == .WINDOWS GUI_API :: C.CLAP_WINDOW_API_WIN32;
@@ -11,26 +11,24 @@ else                    GUI_API :: "";
 
 GUI_TIMER_MS :: 30;
 
-Gui_Edit_Kind :: enum u8 { BEGIN; VALUE; END; }
-
-Gui_Edit :: struct {
-    kind: Gui_Edit_Kind;
-    param_id: u32;
-    value: float64;
+// What the editor has to say to the host about one parameter. The main thread writes `open`, `value` and `has_value`;
+// whichever thread runs process or flush reads them, and alone uses `host_open`.
+Gui_Slot :: struct {
+    value: u64;         // the latest edit's value, as a float64's bits
+    has_value: u32;     // 1 while `value` waits for the host
+    open: u32;          // 1 while the editor's gesture is going on
+    host_open: bool;    // the host has heard a begin and no end
 }
 
-GUI_QUEUE :: 256;
-
-// The editor's state on a Clap_Plugin. The queue has one writer, the main thread, and one reader, whichever thread
-// runs process or flush; `head` and `tail` count edits written and read, atomically.
+// The editor's state on a Clap_Plugin. There's one slot for each parameter, so edits can't overflow anything, whatever
+// a preset sets: edits that come faster than the host takes them become the latest value of each, in one gesture.
 Clap_Gui :: struct {
     editor: *Editor;
     host_gui: *C.clap_host_gui;
     host_timer: *C.clap_host_timer_support;
     timer_id: C.clap_id = C.CLAP_INVALID_ID;
-    queue: [GUI_QUEUE] Gui_Edit;
-    head: u64;
-    tail: u64;
+    slots: [] Gui_Slot;     // by the class's parameter index
+    any_edit: u32;          // 1 when some slot has something to send
 }
 
 gui_extension := C.clap_plugin_gui.{
@@ -93,11 +91,16 @@ gui_extension := C.clap_plugin_gui.{
     set_size = (plugin: *C.clap_plugin, width: u32, height: u32) -> bool #c_call {
         p := from(plugin);
         if !p.gui.editor || !editor_can_resize(class) return false;
+        // CLAP's call says whether the plugin could take this size. If not, it stays as it was: hosts ask adjust_size.
+        ok := false;
         with_main_context(#code {
             w, h := host_to_logical(p.gui.editor, width, height);
-            set_editor_size(p.gui.editor, w, h);
+            fw, fh := fit_editor_size(class, w, h);
+            hw, hh := logical_to_host(p.gui.editor, fw, fh);
+            ok = hw == width && hh == height;
+            if ok set_editor_size(p.gui.editor, fw, fh);
         });
-        return true;
+        return ok;
     },
     set_parent = gui_set_parent,
     set_transient = (plugin: *C.clap_plugin, window: *C.clap_window) -> bool #c_call { return false; },
@@ -162,6 +165,8 @@ gui_destroy :: (plugin: *C.clap_plugin) #c_call {
     with_main_context(#code {
         destroy_editor(p.gui.editor);
         p.gui.editor = null;
+        // A gesture can't outlive the editor that made it.
+        for * p.gui.slots if atomic_load(*it.open) { atomic_store(*it.open, 0); mark_edit(p); }
     });
 }
 
@@ -204,52 +209,75 @@ editor_resized :: (data: *void) {
 
 editor_begin :: (data: *void, index: int) {
     p := cast(*Clap_Plugin) data;
-    queue_edit(p, .{.BEGIN, class.params[index].id, 0});
+    atomic_store(*p.gui.slots[index].open, 1);
+    mark_edit(p);
 }
 
 editor_perform :: (data: *void, index: int, value: float64) {
     p := cast(*Clap_Plugin) data;
+    if class.params[index].flags & .READ_ONLY return;
     request_param(p.instance, index, value);
-    queue_edit(p, .{.VALUE, class.params[index].id, param_value(p.instance, index)});
+    slot := *p.gui.slots[index];
+    v := param_value(p.instance, index);
+    atomic_store(*slot.value, (cast(*u64) *v).*);
+    atomic_store(*slot.has_value, 1);
+    mark_edit(p);
 }
 
 editor_end :: (data: *void, index: int) {
     p := cast(*Clap_Plugin) data;
-    queue_edit(p, .{.END, class.params[index].id, 0});
+    atomic_store(*p.gui.slots[index].open, 0);
+    mark_edit(p);
 }
 
-queue_edit :: (p: *Clap_Plugin, edit: Gui_Edit) {
-    g := *p.gui;
-    head := atomic_load(*g.head);
-    if head - atomic_load(*g.tail) >= GUI_QUEUE return;     // full: the host isn't processing or flushing
-    g.queue[head % GUI_QUEUE] = edit;
-    atomic_store(*g.head, head + 1);
+mark_edit :: (p: *Clap_Plugin) {
+    if atomic_exchange(*p.gui.any_edit, 1) return;
     if p.host_params && p.host_params.request_flush p.host_params.request_flush(p.host);
 }
 
-// Sends the queued edits to the host as events at time 0, from process or flush.
+// Sends what the editor did to the host, from process or flush, as events at time 0: for each parameter a begin if the
+// host has no gesture open, the latest value, and an end if the editor's gesture is over. An event the host won't take
+// stays for the next time, so pairs stay paired and the last value still arrives.
 send_gui_edits :: (p: *Clap_Plugin, out: *C.clap_output_events) #no_context {
-    if !out return;
-    g := *p.gui;
-    tail := atomic_load(*g.tail);
-    head := atomic_load(*g.head);
-    while tail < head {
-        edit := g.queue[tail % GUI_QUEUE];
-        if edit.kind == .VALUE {
+    if !out || !p.gui.slots.count || !atomic_exchange(*p.gui.any_edit, 0) return;
+    for * slot, index: p.gui.slots {
+        // `open` first: an end is written after its value, so seeing the end means seeing that value.
+        open := atomic_load(*slot.open) != 0;
+        has := atomic_exchange(*slot.has_value, 0) != 0;
+        if !slot.host_open && (has || open) {
+            if !push_gesture(out, C.CLAP_EVENT.PARAM_GESTURE_BEGIN, class.params[index].id) {
+                if has atomic_store(*slot.has_value, 1);
+                atomic_store(*p.gui.any_edit, 1);
+                return;
+            }
+            slot.host_open = true;
+        }
+        if has {
+            bits := atomic_load(*slot.value);
             e: C.clap_event_param_value;
             e.header = .{size_of(C.clap_event_param_value), 0, C.CLAP_CORE_EVENT_SPACE_ID, xx C.CLAP_EVENT.PARAM_VALUE, 0};
-            e.param_id = edit.param_id;
+            e.param_id = class.params[index].id;
             e.note_id = -1; e.port_index = -1; e.channel = -1; e.key = -1;
-            e.value = edit.value;
-            if !out.try_push(out, *e.header) break;
-        } else {
-            e: C.clap_event_param_gesture;
-            type := ifx edit.kind == .BEGIN then C.CLAP_EVENT.PARAM_GESTURE_BEGIN else C.CLAP_EVENT.PARAM_GESTURE_END;
-            e.header = .{size_of(C.clap_event_param_gesture), 0, C.CLAP_CORE_EVENT_SPACE_ID, xx type, 0};
-            e.param_id = edit.param_id;
-            if !out.try_push(out, *e.header) break;
+            e.value = (cast(*float64) *bits).*;
+            if !out.try_push(out, *e.header) {
+                atomic_store(*slot.has_value, 1);
+                atomic_store(*p.gui.any_edit, 1);
+                return;
+            }
         }
-        tail += 1;
+        if !open && slot.host_open {
+            if !push_gesture(out, C.CLAP_EVENT.PARAM_GESTURE_END, class.params[index].id) {
+                atomic_store(*p.gui.any_edit, 1);
+                return;
+            }
+            slot.host_open = false;
+        }
     }
-    atomic_store(*g.tail, tail);
+}
+
+push_gesture :: (out: *C.clap_output_events, type: C.CLAP_EVENT, id: u32) -> bool #no_context {
+    e: C.clap_event_param_gesture;
+    e.header = .{size_of(C.clap_event_param_gesture), 0, C.CLAP_CORE_EVENT_SPACE_ID, xx type, 0};
+    e.param_id = id;
+    return out.try_push(out, *e.header);
 }

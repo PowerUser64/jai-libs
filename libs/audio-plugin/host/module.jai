@@ -74,6 +74,8 @@ Host_Transport :: struct {
     loop_end: float64;
     numerator: s32;
     denominator: s32;
+    no_bar: bool;           // VST3's context: leave kBarPositionValid off, with bar_start still in its field
+    no_cycle: bool;         // VST3's context: leave kCycleValid off, with the loop still in its fields
 }
 
 // A plugin instance, active and processing. Release it with [close]. Its fields are on the heap, since the plugin
@@ -98,6 +100,9 @@ Clap_Instance_State :: struct {
     active: bool;
     processing: bool;
     restart_requests: int;              // how often the plugin called host.request_restart
+    latency_changes: int;               // how often it called host_latency.changed while activating
+    latency_changes_elsewhere: int;     // and at any other time, which CLAP doesn't allow
+    activating: bool;
     transport: C.clap_event_transport;  // given to each process call, from [set_transport]
     has_transport: bool;
 
@@ -122,6 +127,7 @@ Queued_Event :: struct {
         note: C.clap_event_note;
         param: C.clap_event_param_value;
         midi: C.clap_event_midi;
+        transport: C.clap_event_transport;
     };
 }
 
@@ -391,7 +397,9 @@ restart :: (instance: Clap_Instance) {
     p := instance.plugin;
     p.stop_processing(p);
     p.deactivate(p);
+    instance.state.activating = true;
     p.activate(p, instance.sample_rate, 1, cast(u32) instance.max_frames);
+    instance.state.activating = false;
     p.start_processing(p);
 }
 
@@ -399,6 +407,19 @@ restart :: (instance: Clap_Instance) {
 set_transport :: (instance: Clap_Instance, t: Host_Transport) {
     s := instance.state;
     s.has_transport = true;
+    s.transport = clap_transport(t);
+}
+
+// Queues a change of transport at sample `time` of the next [process] call, as a CLAP_EVENT_TRANSPORT.
+send_transport :: (instance: Clap_Instance, t: Host_Transport, time := 0) {
+    e: Queued_Event;
+    e.transport = clap_transport(t);
+    e.transport.header = .{size_of(C.clap_event_transport), cast(u32) time, C.CLAP_CORE_EVENT_SPACE_ID, xx C.CLAP_EVENT.TRANSPORT, 0};
+    e.time = cast(u32) time;
+    queue(instance, e);
+}
+
+clap_transport :: (t: Host_Transport) -> C.clap_event_transport {
     fixed :: (x: float64) -> s64 { return cast(s64) floor(x * C.CLAP_BEATTIME_FACTOR + 0.5); }
     c: C.clap_event_transport;
     flags := cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_TEMPO | cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_BEATS_TIMELINE | cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_SECONDS_TIMELINE | cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
@@ -414,7 +435,7 @@ set_transport :: (instance: Clap_Instance, t: Host_Transport) {
     c.loop_end_beats = fixed(t.loop_end);
     c.tsig_num = cast(u16) t.numerator;
     c.tsig_denom = cast(u16) t.denominator;
-    s.transport = c;
+    return c;
 }
 
 // The latency the plugin reports through CLAP's latency extension, in samples. False if it has no such extension.
@@ -522,10 +543,19 @@ host_params := C.clap_host_params.{
     request_flush = (host: *C.clap_host) #c_call { (cast(*Clap_Instance_State) host.host_data).flush_requests += 1; },
 };
 
+host_latency := C.clap_host_latency.{
+    changed = (h: *C.clap_host) #c_call {
+        s := cast(*Clap_Instance_State) h.host_data;
+        if s.activating s.latency_changes += 1;
+        else s.latency_changes_elsewhere += 1;
+    },
+};
+
 host_get_extension :: (host: *C.clap_host, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_PARAMS) return *host_params;
     if clap_id_is(id, C.CLAP_EXT_GUI) return *host_gui;
     if clap_id_is(id, C.CLAP_EXT_TIMER_SUPPORT) return *host_timer_support;
+    if clap_id_is(id, C.CLAP_EXT_LATENCY) return *host_latency;
     return null;
 }
 

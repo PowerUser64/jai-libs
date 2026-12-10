@@ -374,7 +374,7 @@ Vst3_Plugin :: struct {
     pending: [] Pending;    // the audio thread's sorting space, from activation
     sidechain_active: bool; // the host turned on the sidechain bus
     latency_told: bool;     // restartComponent(kLatencyChanged) was called since activation
-    midi_values: [MIDI_PARAM_COUNT] float64;    // what each mapped MIDI parameter was last set to, normalized
+    midi_values: [MIDI_PARAM_COUNT] u64;    // what each mapped MIDI parameter was last set to, normalized: a float64's bits, atomic, since both threads set them
 }
 
 Pending :: struct {
@@ -395,7 +395,10 @@ create_plugin :: () -> *Vst3_Plugin {
     p.controller.lpVtbl = *controller_vtable;
     p.requirements.lpVtbl = *requirements_vtable;
     p.midi_mapping.lpVtbl = *midi_mapping_vtable;
-    for * p.midi_values it.* = midi_param_default(MIDI_PARAM_BASE + cast(u32) it_index);
+    for * p.midi_values {
+        v := midi_param_default(MIDI_PARAM_BASE + cast(u32) it_index);
+        it.* = (cast(*u64) *v).*;
+    }
     p.refs = 1;
     p.instance = create_instance(class);
     return p;
@@ -701,7 +704,7 @@ plugin_process :: (this: *Vst3.IAudioProcessor, data: *Vst3.ProcessData) -> Vst3
                         offset: s32;
                         value: float64;
                         if queue.lpVtbl.getPoint(queue, it, *offset, *value) != Vst3.kResultOk continue;
-                        p.midi_values[id - MIDI_PARAM_BASE] = value;
+                        set_midi_value(p, id, value);
                         add_pending(p, *count, .{kind = .MIDI, time = offset, midi = midi_from_param(id, value)});
                     }
                     continue;
@@ -760,8 +763,8 @@ bus_pointers :: (buses: *Vst3.AudioBusBuffers, count: s32, out: *[MAX_CHANNELS] 
 }
 
 // VST3's process context as the core's transport: `known` false if the host gives no context.
-transport_from_vst3 :: (c: *Vst3.ProcessContext) -> Transport {
-    result: Transport;
+transport_from_vst3 :: (c: *Vst3.ProcessContext) -> Plugin_Transport {
+    result: Plugin_Transport;
     if !c return result;
     has :: (state: u32, flag: Vst3.ProcessContext_StatesAndFlags) -> bool #no_context { return (state & cast(u32) flag) != 0; }
     result.known = true;
@@ -773,8 +776,10 @@ transport_from_vst3 :: (c: *Vst3.ProcessContext) -> Transport {
     result.has_time_signature = has(c.state, .kTimeSigValid);
     if result.has_tempo result.tempo = c.tempo;
     if result.has_beats result.beats = c.projectTimeMusic;
-    if has(c.state, .kBarPositionValid) result.bar_start = c.barPositionMusic;
-    if has(c.state, .kCycleValid) {
+    result.has_bar = has(c.state, .kBarPositionValid);
+    if result.has_bar result.bar_start = c.barPositionMusic;
+    result.has_loop = has(c.state, .kCycleValid);
+    if result.has_loop {
         result.loop_start = c.cycleStartMusic;
         result.loop_end = c.cycleEndMusic;
     }
@@ -984,7 +989,10 @@ controller_methods :: () -> Vst3_Methods(Vst3.IEditControllerVtbl, Vst3.IEditCon
     };
     m.getParamNormalized = (this: *Vst3.IEditController, id: Vst3.ParamID) -> float64 #c_call {
         p := owner_of(this, Vst3_Plugin, "controller");
-        if class.info.midi_controllers && is_midi_param(id) return p.midi_values[id - MIDI_PARAM_BASE];
+        if class.info.midi_controllers && is_midi_param(id) {
+            bits := atomic_load(*p.midi_values[id - MIDI_PARAM_BASE]);
+            return (cast(*float64) *bits).*;
+        }
         index := index_of(id);
         if index < 0 return 0;
         return to_normalized(class.params[index], param_value(p.instance, index));
@@ -992,7 +1000,7 @@ controller_methods :: () -> Vst3_Methods(Vst3.IEditControllerVtbl, Vst3.IEditCon
     m.setParamNormalized = (this: *Vst3.IEditController, id: Vst3.ParamID, normalized: float64) -> Vst3.tresult #c_call {
         p := owner_of(this, Vst3_Plugin, "controller");
         if class.info.midi_controllers && is_midi_param(id) {
-            p.midi_values[id - MIDI_PARAM_BASE] = normalized;
+            set_midi_value(p, id, normalized);
             return Vst3.kResultOk;
         }
         index := index_of(id);
@@ -1011,6 +1019,11 @@ controller_methods :: () -> Vst3_Methods(Vst3.IEditControllerVtbl, Vst3.IEditCon
     };
     m.createView = (this: *Vst3.IEditController, name: *u8) -> *Vst3.IPlugView #c_call { return create_view(owner_of(this, Vst3_Plugin, "controller"), name); };
     return m;
+}
+
+set_midi_value :: (p: *Vst3_Plugin, id: u32, value: float64) #no_context {
+    v := value;
+    atomic_store(*p.midi_values[id - MIDI_PARAM_BASE], (cast(*u64) *v).*);
 }
 
 midi_param_default :: (id: u32) -> float64 #no_context {

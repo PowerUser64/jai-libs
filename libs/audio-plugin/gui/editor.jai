@@ -193,6 +193,14 @@ physical_size :: (e: *Editor) -> int, int {
 
 // Runs one pass: input `event` (or none) and a full redraw.
 render :: (e: *Editor, event: *Ui_Event = null) {
+    // A state that loaded may hold another size.
+    w, h := instance_editor_size(e.instance);
+    if w != e.width || h != e.height {
+        e.width, e.height = w, h;
+        make_editor_canvas(e);
+        resize_window(e);
+        if e.resized e.resized(e.ui.host.data);
+    }
     begin_pass(*e.ui, event);
     if e.class.editor e.class.editor(e.instance.user, *e.ui);
     else generic_editor(*e.ui, e.class);
@@ -204,6 +212,8 @@ render :: (e: *Editor, event: *Ui_Event = null) {
 
 // Whether a value changed since the last pass, from automation or the host, so the editor should redraw.
 values_changed :: (e: *Editor) -> bool {
+    w, h := instance_editor_size(e.instance);
+    if w != e.width || h != e.height return true;
     for e.shown if it != e.ui.host.value(e.ui.host.data, it_index) return true;
     return false;
 }

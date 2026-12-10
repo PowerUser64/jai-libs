@@ -170,11 +170,14 @@ view_methods :: () -> Vst3_Methods(Vst3.IPlugViewVtbl, Vst3.IPlugView) {
     m.onSize = (this: *Vst3.IPlugView, size: *Vst3.ViewRect) -> Vst3.tresult #c_call {
         v := owner_of(this, Vst3_View, "view");
         if !size return Vst3.kInvalidArgument;
+        result := Vst3.kResultOk;
         if v.editor && editor_can_resize(class) with_main_context(#code {
             w, h := view_to_logical(v, size.right - size.left, size.bottom - size.top);
             set_editor_size(v.editor, w, h);
+            // It takes the nearest it can have, and says so if that isn't what the host gave.
+            if v.editor.width != w || v.editor.height != h result = Vst3.kResultFalse;
         });
-        return Vst3.kResultOk;
+        return result;
     };
     m.onFocus = (this: *Vst3.IPlugView, state: u8) -> Vst3.tresult #c_call { return Vst3.kResultOk; };
     m.setFrame = (this: *Vst3.IPlugView, frame: *Vst3.IPlugFrame) -> Vst3.tresult #c_call {

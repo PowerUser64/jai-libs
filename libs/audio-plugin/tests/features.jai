@@ -34,25 +34,30 @@ Hooked :: struct {
     heard_count: int;
     setups: int;
     teardowns: *int;
-    transports: [8] FC.Transport;
+    transports: [8] FC.Plugin_Transport;
     calls: int;
     side: float;
     connected: bool;
     note: [32] u8;
     note_count: int;
     loaded_version: u32;
+    hook_beats: [8] float64;
+    hook_count: int;
+    write_peak: float;
+    writes_peak: bool;
 
     setup :: (using h: *Hooked) { setups += 1; }
     teardown :: (using h: *Hooked) { if teardowns teardowns.* += 1; }
-    event :: (using h: *Hooked, e: *FC.Event) {
+    event :: (using h: *Hooked, e: *FC.Event, block: *FC.Process_Block) {
         if e.kind == .PARAM && heard_count < heard.count { heard[heard_count] = gain; heard_count += 1; }
+        if hook_count < hook_beats.count { hook_beats[hook_count] = block.transport.beats; hook_count += 1; }
     }
     process :: (using h: *Hooked, block: *FC.Process_Block) {
         if calls < transports.count transports[calls] = block.transport;
         calls += 1;
         connected = block.sidechain_connected;
         if block.sidechain.count && block.frames side = block.sidechain[0][block.frames - 1];
-        peak = cast(float) calls;
+        peak = ifx writes_peak then write_peak else cast(float) calls;
     }
     save_state :: (using h: *Hooked, out: *[..] u8) { array_add(out, ..array_view(note, 0, note_count)); }
     load_state :: (using h: *Hooked, bytes: [] u8, version: u32) -> error: string {
@@ -62,13 +67,13 @@ Hooked :: struct {
         loaded_version = version;
         return "";
     }
-    migrate_state :: (version: u32, saved: *FC.Saved_State) {
+    migrate_state :: (version: u32, saved: *FC.Plugin_Saved_State) {
         drive, found := FC.saved_value(saved, "drive");
         if found FC.set_saved_value(saved, "gain", drive / 25);
     }
 }
 
-run_block :: (instance: *FC.Plugin_Instance, frames := 16, sidechain: [] *float = .[], transport: FC.Transport = .{}, events: [] FC.Event = .[]) {
+run_block :: (instance: *FC.Plugin_Instance, frames := 16, sidechain: [] *float = .[], transport: FC.Plugin_Transport = .{}, events: [] FC.Event = .[]) {
     input: [64] float;
     output: [64] float;
     runner := FC.begin_block(instance, frames, *float.[input.data], *float.[output.data], null, -1, sidechain, transport);
@@ -154,7 +159,7 @@ extra_bytes_follow_the_values_in_format_2 :: (t: *Test) {
     bytes: [..] u8;
     bytes.allocator = temp;
     FC.save_state(instance, *bytes);
-    n := class.params.count;
+    n := class.params.count - 1;    // the readonly one isn't saved
     expect_equal(bytes.count, 16 + 12 * n + 4 + 3);
     expect(cast(string) array_view(bytes, 0, 4) == "JAPS");
     expect_equal(bytes[4], 2);                               // format 2
@@ -168,9 +173,14 @@ extra_bytes_follow_the_values_in_format_2 :: (t: *Test) {
     o := cast(*Hooked) other.user;
     expect(o.note_count == 3 && cast(string) array_view(o.note, 0, 3) == "abc");
 
-    // Cut short, or saying more than there is: refused, as a format 1 state would be.
+    // Cut short, or saying more than there is: refused, as a format 1 state would be. One byte too many as well.
     expect(FC.load_state(other, array_view(bytes, 0, bytes.count - 1)) != "");
     expect(FC.load_state(other, array_view(bytes, 0, 16 + 12 * n + 2)) != "");
+    longer: [..] u8;
+    longer.allocator = temp;
+    array_add(*longer, ..bytes);
+    array_add(*longer, 0);
+    expect(FC.load_state(other, longer) != "", "a state with a byte left over");
 } @test
 
 a_refused_extra_leaves_the_parameters_alone :: (t: *Test) {
@@ -244,12 +254,78 @@ a_readonly_parameter_isnt_loaded_or_automatable :: (t: *Test) {
     bytes: [..] u8;
     bytes.allocator = temp;
     FC.save_state(instance, *bytes);
-    // Its bytes stay in the state, as the layout says, with the others: 16 + 7 x 12 + 4 bytes.
-    expect_equal(bytes[12], 7);
-    expect_equal(bytes.count, 104);
-    run_block(instance);    // it's now 2, and the state says 1
+    // Not in the state: six of the seven parameters, and no extra bytes, are 16 + 6 x 12 + 4 bytes.
+    expect_equal(bytes[12], 6);
+    expect_equal(bytes.count, 92);
+    run_block(instance);    // it's now 2
     expect_equal(FC.load_state(instance, bytes), "");
     expect(FC.param_value(instance, peak) == 2, "loading a state leaves it where the plugin put it");
+} @test
+
+// A plugin's bad meter, or one bad value in a state, must not cost someone their saved session.
+a_nan_in_a_meter_doesnt_stop_a_state_loading :: (t: *Test) {
+    class := FC.make_plugin_class(Hooked);
+    instance := FC.create_instance(*class);
+    defer FC.destroy_instance(instance);
+    FC.activate(instance, 48000, 64);
+    h := cast(*Hooked) instance.user;
+    peak := -1;
+    for class.params if it.field == "peak" peak = it_index;
+
+    zero: float = 0;
+    h.writes_peak = true;
+    h.write_peak = zero / zero;
+    FC.request_param(instance, 0, 3);
+    run_block(instance);
+    v := FC.param_value(instance, peak);
+    expect(v == 0, tprint("a NaN meter shows %, and its default is 0", v));
+    // Out of its range, it shows the range's end: the max is 4.
+    h.write_peak = 9;
+    run_block(instance);
+    expect(FC.param_value(instance, peak) == 4);
+    h.write_peak = zero / zero;
+    run_block(instance);
+
+    bytes: [..] u8;
+    bytes.allocator = temp;
+    FC.save_state(instance, *bytes);
+    FC.request_param(instance, 0, 1);
+    expect_equal(FC.load_state(instance, bytes), "");
+    expect(FC.param_value(instance, 0) == 3, "the gain came back");
+} @test
+
+one_bad_value_costs_only_itself :: (t: *Test) {
+    class := FC.make_plugin_class(Hooked);
+    instance := FC.create_instance(*class);
+    defer FC.destroy_instance(instance);
+    FC.request_param(instance, 0, 3);
+    FC.request_param(instance, 1, 0.5);
+    FC.request_param(instance, 2, 0.75);
+    good: [..] u8;
+    good.allocator = temp;
+    FC.save_state(instance, *good);
+    // The three values are at 20, 32 and 44: bytes by hand, for a NaN (0x7FF8...) in the gain and +infinity (0x7FF0...)
+    // in `fine`; bands_0_level stays good. A -infinity in the next (0xFFF0...).
+    put_double :: (b: [] u8, at: int, top: u8, next: u8) { for 0..5 b[at + it] = 0; b[at + 6] = next; b[at + 7] = top; }
+    put_double(good, 20, 0x7F, 0xF8);
+    put_double(good, 32, 0x7F, 0xF0);
+    put_double(good, 56, 0xFF, 0xF0);
+    FC.request_param(instance, 2, 0.1);
+    expect_equal(FC.load_state(instance, good), "");
+    expect(FC.param_value(instance, 0) == 1, tprint("gain: its default, 1, and is %", FC.param_value(instance, 0)));
+    expect(FC.param_value(instance, 1) == -1, tprint("fine: its default, -1, and is %", FC.param_value(instance, 1)));
+    expect(FC.param_value(instance, 2) == 0.75, tprint("the good one: 0.75, and is %", FC.param_value(instance, 2)));
+    expect(FC.param_value(instance, 3) == 1, "bands[0].on keeps its default, 1, for a -infinity");
+
+    // A NaN or an infinity from a host's route: a NaN gives the default, and an infinity the range's end.
+    nan := 0.0; nan = nan / nan;
+    inf := 1.0e308; inf *= 10;
+    FC.request_param(instance, 0, nan);
+    expect(FC.param_value(instance, 0) == 1);
+    FC.request_param(instance, 0, inf);
+    expect(FC.param_value(instance, 0) == 4);
+    FC.request_param(instance, 0, -inf);
+    expect(FC.param_value(instance, 0) == 0);
 } @test
 
 a_plugin_with_no_hooks_keeps_format_1 :: (t: *Test) {
@@ -263,7 +339,7 @@ a_plugin_with_no_hooks_keeps_format_1 :: (t: *Test) {
     expect_equal(bytes.count, 16 + 12);
 } @test
 
-// ---- Transport, moving with the stretches the block is split into, and a sidechain.
+// ---- Plugin_Transport, moving with the stretches the block is split into, and a sidechain.
 
 the_transport_moves_with_the_stretches :: (t: *Test) {
     class := FC.make_plugin_class(Hooked);
@@ -272,7 +348,7 @@ the_transport_moves_with_the_stretches :: (t: *Test) {
     FC.activate(instance, 48000, 64);
     h := cast(*Hooked) instance.user;
 
-    transport := FC.Transport.{known = true, playing = true, has_tempo = true, has_beats = true, tempo = 120, beats = 8, seconds = 4};
+    transport := FC.Plugin_Transport.{known = true, playing = true, has_tempo = true, has_beats = true, tempo = 120, beats = 8, seconds = 4};
     event := FC.Event.{kind = .PARAM, param_index = 0, value = 1, time = 16};
     run_block(instance, 64, transport = transport, events = .[event]);
     expect_equal(h.calls, 2);
@@ -280,6 +356,17 @@ the_transport_moves_with_the_stretches :: (t: *Test) {
     expect(abs(h.transports[1].beats - (8 + 1.0 / 1500)) < 1.0e-12, tprint("% at sample 16", h.transports[1].beats));
     expect(abs(h.transports[1].seconds - (4 + 16.0 / 48000)) < 1.0e-12);
     expect(h.transports[1].known && h.transports[1].tempo == 120);
+
+    // The hook is told where the event is, too: a note at 16, then one at 48, 1/500 of a beat in.
+    h.hook_count = 0;
+    h.calls = 0;
+    FC.reset(instance);
+    note16 := FC.Event.{kind = .NOTE_ON, time = 16};
+    note48 := FC.Event.{kind = .NOTE_ON, time = 48};
+    run_block(instance, 64, transport = transport, events = .[note16, note48]);
+    expect_equal(h.hook_count, 2);
+    expect(abs(h.hook_beats[0] - (8 + 1.0 / 1500)) < 1.0e-12, tprint("% at sample 16", h.hook_beats[0]));
+    expect(abs(h.hook_beats[1] - (8 + 1.0 / 500)) < 1.0e-12, tprint("% at sample 48", h.hook_beats[1]));
 
     // Stopped, the position stays where it is.
     h.calls = 0;
@@ -296,6 +383,7 @@ the_transport_moves_with_the_stretches :: (t: *Test) {
     block: FC.Process_Block;
     block.sample_rate = 48000;
     block.transport = transport;
+    expect(FC.beat_at(*block, 24000) == 8, "stopped, every sample is at the same beat");
     block.transport.playing = true;
     expect(abs(FC.beat_at(*block, 24000) - 9) < 1.0e-12);
 } @test
@@ -339,11 +427,68 @@ structs_and_arrays_of_parameters_are_groups :: (t: *Test) {
     expect(h.bands[1].level == 0.5 && !h.bands[1].on);
 } @test
 
-fields_with_notes_inside_need_a_group_note :: (t: *Test) {
+bad_program_says :: (path: string, message: string) {
     root := tprint("%..", #filepath);
-    result, out, err := run_command("jaic", "tests/features/bad_nested/bad.jai", "-import_dir", "..", "-import_dir", "../../bindings", working_directory = root, capture_and_return_output = true,, temp);
-    expect(result.exit_code != 0, "it must not compile");
-    expect(contains(tprint("%1%2", out, err), "field inner has @Param fields inside it"), tprint("the message was:\n%\n%", out, err));
+    result, out, err := run_command("jaic", path, "-import_dir", "..", "-import_dir", "../../bindings", working_directory = root, capture_and_return_output = true,, temp);
+    expect(result.exit_code != 0, tprint("% must not compile", path));
+    expect(contains(tprint("%1%2", out, err), message), tprint("the message was:\n%\n%", out, err));
+}
+
+fields_with_notes_inside_need_a_group_note :: (t: *Test) {
+    bad_program_says("tests/features/bad_nested/bad.jai", "field inner has @Param fields inside it");
+} @test
+
+a_sidechain_needs_a_main_input_and_a_sensible_count :: (t: *Test) {
+    bad_program_says("tests/features/bad_nested/no_main.jai", "has a sidechain with no main audio input");
+    bad_program_says("tests/features/bad_nested/too_many.jai", "has 40 sidechain channels; 0 to 32 are allowed");
+} @test
+
+a_run_time_readonly_parameter_isnt_automatable :: (t: *Test) {
+    extra := FC.Param_Info.[.{id = 5, name = "Meter", kind = .FLOAT32, min = 0, max = 1, offset = 0, flags = .READ_ONLY | .AUTOMATABLE}];
+    fixed: [] FC.Param_Info;
+    joined := FC.join_runtime_params(fixed, extra, 64, "test");
+    expect_equal(joined.count, 1);
+    expect((joined[0].flags & .READ_ONLY) != 0);
+    expect(!(joined[0].flags & .AUTOMATABLE));
+} @test
+
+// A latency proc asked at activation decides, whatever report_latency said before it.
+Moving_Latency :: struct {
+    INFO :: FC.Plugin_Info.{id = "org.jai-libs.test.moving", name = "Moving", vendor = "jai-libs", audio_inputs = 1, audio_outputs = 1};
+    samples: int = 10;
+    latency :: (m: *Moving_Latency, sample_rate: float64) -> int { return m.samples; }
+    process :: (m: *Moving_Latency, block: *FC.Process_Block) { FC.report_latency(block, 100); }
+}
+
+No_Latency :: struct {
+    INFO :: FC.Plugin_Info.{id = "org.jai-libs.test.nolatency", name = "None", vendor = "jai-libs", audio_inputs = 1, audio_outputs = 1};
+    process :: (m: *No_Latency, block: *FC.Process_Block) { FC.report_latency(block, 77); }
+}
+
+activation_asks_the_latency_afresh :: (t: *Test) {
+    class := FC.make_plugin_class(Moving_Latency);
+    instance := FC.create_instance(*class);
+    defer FC.destroy_instance(instance);
+    FC.activate(instance, 48000, 64);
+    expect_equal(FC.plugin_latency(instance, 48000), 10);
+    run_block(instance);
+    expect_equal(FC.plugin_latency(instance, 48000), 100);
+    expect(FC.latency_changed(instance));
+    (cast(*Moving_Latency) instance.user).samples = 50;
+    FC.deactivate(instance);
+    FC.activate(instance, 48000, 64);
+    expect_equal(FC.plugin_latency(instance, 48000), 50);
+    expect(!FC.latency_changed(instance));
+} @test
+
+report_latency_does_nothing_with_no_latency_procedure :: (t: *Test) {
+    class := FC.make_plugin_class(No_Latency);
+    instance := FC.create_instance(*class);
+    defer FC.destroy_instance(instance);
+    FC.activate(instance, 48000, 64);
+    run_block(instance);
+    expect(!FC.latency_changed(instance));
+    expect_equal(FC.plugin_latency(instance, 48000), 0);
 } @test
 
 a_small_negative_value_has_no_minus_sign :: (t: *Test) {
@@ -366,6 +511,7 @@ a_small_negative_value_has_no_minus_sign :: (t: *Test) {
 Scope :: struct {
     INFO :: FC.Plugin_Info.{id = "org.jai-libs.test.scope", name = "Scope", vendor = "jai-libs"};
     gain: float = 1; @Param(min=0,max=2)
+    meter: float = 0; @Param(readonly)
     animating: bool;
     passes: int;
     EDITOR_SIZE :: int.[100, 50];
@@ -375,6 +521,7 @@ Scope :: struct {
         clear(ui.canvas, ui.theme.background);
         if s.animating request_redraw(ui);
         if ui.pressed && mouse_in(ui, 10, 10, 20, 20) set_param(ui, "gain", 2);
+        if ui.pressed && mouse_in(ui, 60, 10, 20, 20) set_param(ui, "meter", 1);
     }
 }
 
@@ -424,6 +571,9 @@ a_control_of_the_plugins_own_sets_a_parameter_as_one_gesture :: (t: *Test) {
     log.begins = 0;
     render(e, *outside);
     expect_equal(log.begins, 0);
+    on_meter := Ui_Event.{kind = .PRESS, x = 65, y = 15, time_ms = 2000};
+    render(e, *on_meter);
+    expect_equal(log.begins, 0);    // nobody edits a readonly parameter
 } @test
 
 the_generic_editor_heads_each_group :: (t: *Test) {
@@ -488,6 +638,63 @@ an_editor_takes_the_size_a_host_gives_within_its_limits :: (t: *Test) {
     expect(again.width == 600 && again.height == 100, tprint("% %", again.width, again.height));
 } @test
 
+the_editors_size_is_in_the_state :: (t: *Test) {
+    class := FC.make_plugin_class(Resizing);
+    instance := FC.create_instance(*class);
+    defer FC.destroy_instance(instance);
+    log: Edit_Log;
+    e := create_editor(instance, edit_log_host(*log));
+    defer destroy_editor(e);
+    set_editor_size(e, 500, 300);
+    bytes: [..] u8;
+    bytes.allocator = temp;
+    FC.save_state(instance, *bytes);
+    // One parameter, no extra bytes, and the size: 16 + 12 + 4 + 8, format 2, 500 and 300 little-endian at 32 and 36.
+    expect_equal(bytes.count, 40);
+    expect_equal(bytes[4], 2);
+    expect(bytes[32] == 0xF4 && bytes[33] == 1 && bytes[36] == 44 && bytes[37] == 1, "500 is 0x1F4, and 300 is 0x12C");
+
+    // Another instance opens at it.
+    other := FC.create_instance(*class);
+    defer FC.destroy_instance(other);
+    expect_equal(FC.load_state(other, bytes), "");
+    opened := create_editor(other, edit_log_host(*log));
+    defer destroy_editor(opened);
+    expect(opened.width == 500 && opened.height == 300, tprint("% %", opened.width, opened.height));
+
+    // An open editor follows, at its next pass, and asks the host.
+    set_editor_size(opened, 400, 200);
+    resized = 0;
+    opened.resized = (d: *void) { resized += 1; };
+    expect_equal(FC.load_state(other, bytes), "");
+    expect(values_changed(opened), "so that a pass comes");
+    render(opened);
+    expect(opened.width == 500 && opened.canvas.width == 500 && resized == 1, tprint("% % %", opened.width, opened.canvas.width, resized));
+
+    // A saved size outside the limits, by hand: the nearest it can have.
+    copy := array_copy(bytes,, temp);
+    copy[32] = 0xFF; copy[33] = 0xFF;
+    expect_equal(FC.load_state(other, copy), "");
+    render(opened);
+    expect_equal(opened.width, 600);
+
+    // Older states: format 2 without the field, and format 1, both load and leave the size alone.
+    older := array_view(bytes, 0, 32);
+    format_1 := array_copy(array_view(bytes, 0, 28),, temp);
+    format_1[4] = 1;
+    set_editor_size(opened, 400, 200);
+    expect_equal(FC.load_state(other, older), "");
+    expect_equal(FC.load_state(other, format_1), "");
+    render(opened);
+    expect(opened.width == 400 && opened.height == 200);
+    // And 0 is the plugin's own size.
+    copy[32] = 0; copy[33] = 0; copy[36] = 0; copy[37] = 0;
+    expect_equal(FC.load_state(other, copy), "");
+    render(opened);
+    expect(opened.width == 300 && opened.height == 200, tprint("% %", opened.width, opened.height));
+} @test
+resized: int;
+
 a_layout_without_limits_keeps_its_size :: (t: *Test) {
     class := FC.make_plugin_class(Scope);
     instance := FC.create_instance(*class);
@@ -527,7 +734,55 @@ features_through_the_formats :: (t: *Test) {
     features_in_vst3(vst3_path);
     features_in_lv2(lv2_path);
     resizing_in_the_formats();
+    a_preset_of_any_size_reaches_a_clap_host_whole();
+    a_parameter_in_the_midi_range_stops_the_factory();
 } @test
+
+// Every edit of a preset over 104 parameters arrives, in pairs. 256 used to be the most, for all gestures at once.
+a_preset_of_any_size_reaches_a_clap_host_whole :: () {
+    root := tprint("%..", #filepath);
+    result, out, err := run_command("jaic", "tests/features/storm/build.jai", "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
+    assert(result.exit_code == 0, "building the storm plugin failed:\n%\n%", out, err);
+    library, error := open_clap(tprint("%/tests/features/storm/Storm.clap", root));
+    expect(!error, error);
+    defer close(*library);
+    plugin := create_plugin(*library, library.plugins[0].id, 48000, 256);
+    defer close(*plugin);
+    expect_equal(plugin.params.count, 104);
+    expect_equal(open_editor(plugin), "");
+    defer close_editor(plugin);
+    #if OS == .LINUX run_timers(plugin, 2);
+
+    input: [64] float;
+    left, right: [64] float;
+    begins, values, ends: [104] int;
+    last: [104] float64;
+    for 1..3 {
+        expect(process(plugin, .[input, input], .[left, right]));
+        for plugin.received {
+            index := -1;
+            for p, i: plugin.params if p.id == it.param_id index = i;
+            if index < 0 continue;
+            if it.type == xx C.CLAP_EVENT.PARAM_GESTURE_BEGIN begins[index] += 1;
+            if it.type == xx C.CLAP_EVENT.PARAM_GESTURE_END ends[index] += 1;
+            if it.type == xx C.CLAP_EVENT.PARAM_VALUE { values[index] += 1; last[index] = it.value; }
+        }
+    }
+    // The plugin's editor sets each parameter to 0.25 four times over: the latest value, in one pair, for each.
+    for 0..103 {
+        expect(begins[it] == 1 && ends[it] == 1 && values[it] == 1, tprint("parameter %: % begins, % values, % ends", it, begins[it], values[it], ends[it]));
+        expect(last[it] == 0.25, tprint("parameter %: %", it, last[it]));
+    }
+}
+
+a_parameter_in_the_midi_range_stops_the_factory :: () {
+    root := tprint("%..", #filepath);
+    result, out, err := run_command("jaic", "tests/features/clash/build.jai", "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
+    assert(result.exit_code == 0, "building the clash plugin failed:\n%\n%", out, err);
+    library, error := open_vst3(tprint("%/tests/features/clash/Clash.vst3", root));
+    defer close(*library);
+    expect(error != "", "a parameter with the id of a mapped controller must not load");
+}
 
 resizing_in_the_formats :: () {
     root := tprint("%..", #filepath);
@@ -553,9 +808,27 @@ resizing_in_the_formats :: () {
         expect(g.set_size(plugin.plugin, 400, 250));
         expect(g.get_size(plugin.plugin, *w, *h));
         expect(w == 400 && h == 250, tprint("set to % %", w, h));
+        // A size it can't have: false, and it stays. What adjust_size gives, it takes.
+        expect(!g.set_size(plugin.plugin, 5000, 5000), "set_size can't take 5000");
+        expect(g.get_size(plugin.plugin, *w, *h));
+        expect(w == 400 && h == 250, tprint("stayed at % %", w, h));
+        w, h = 5000, 5000;
+        expect(g.adjust_size(plugin.plugin, *w, *h));
+        expect(g.set_size(plugin.plugin, w, h));
+        expect(g.set_size(plugin.plugin, 400, 250));
         #if OS == .LINUX {
             ww, wh := x_window_size(plugin.editor.display, plugin.editor.child);
             expect(ww == 400 && wh == 250, tprint("the window is % %", ww, wh));
+        }
+        // At scale 2, sizes are pixels and the limits logical: 600 x 400 is the most, at 1200 x 800. (macOS ignores it.)
+        #if OS != .MACOS {
+            expect(g.set_scale(plugin.plugin, 2));
+            w, h = 5000, 5000;
+            expect(g.adjust_size(plugin.plugin, *w, *h));
+            expect(w == 1200 && h == 800, tprint("adjusted at scale 2 to % %", w, h));
+            expect(g.set_size(plugin.plugin, 800, 500));
+            expect(g.get_size(plugin.plugin, *w, *h));
+            expect(w == 800 && h == 500, tprint("set at scale 2 to % %", w, h));
         }
     }
     {
@@ -572,6 +845,20 @@ resizing_in_the_formats :: () {
         rect := Vst3.ViewRect.{0, 0, 5000, 150};
         expect_equal(view.lpVtbl.checkSizeConstraint(view, *rect), Vst3.kResultTrue);
         expect(rect.right == 600 && rect.bottom == 150, tprint("constrained to %", rect));
+        // At scale 2, in pixels: 500 x 400 is 250 x 200, within the limits, and 5000 stops at 600, which is 1200.
+        #if OS != .MACOS {
+            scale: *Vst3.IPlugViewContentScaleSupport;
+            view.lpVtbl.queryInterface(view, *Vst3.IPlugViewContentScaleSupport_iid, cast(**void) *scale);
+            expect_equal(scale.lpVtbl.setContentScaleFactor(scale, 2), Vst3.kResultOk);
+            rect = .{0, 0, 500, 400};
+            expect_equal(view.lpVtbl.checkSizeConstraint(view, *rect), Vst3.kResultTrue);
+            expect(rect.right == 500 && rect.bottom == 400, tprint("at scale 2 %", rect));
+            rect = .{0, 0, 5000, 400};
+            expect_equal(view.lpVtbl.checkSizeConstraint(view, *rect), Vst3.kResultTrue);
+            expect(rect.right == 1200, tprint("at scale 2 %", rect));
+            scale.lpVtbl.setContentScaleFactor(scale, 1);
+            scale.lpVtbl.release(scale);
+        }
         #if OS == .LINUX {
             window, window_error := open_host_window(300, 200);
             expect_equal(window_error, "");
@@ -583,6 +870,23 @@ resizing_in_the_formats :: () {
             expect_equal(view.lpVtbl.onSize(view, *rect), Vst3.kResultOk);
             ww, wh := x_window_size(window.display, child);
             expect(ww == 450 && wh == 320, tprint("the window is % %", ww, wh));
+            // A size it can't have: the nearest, and it says so.
+            rect = .{0, 0, 5000, 320};
+            expect_equal(view.lpVtbl.onSize(view, *rect), Vst3.kResultFalse);
+            rect = .{0, 0, 450, 320};
+            expect_equal(view.lpVtbl.onSize(view, *rect), Vst3.kResultOk);
+            // At scale 2, the host's onSize is in pixels.
+            scaler: *Vst3.IPlugViewContentScaleSupport;
+            view.lpVtbl.queryInterface(view, *Vst3.IPlugViewContentScaleSupport_iid, cast(**void) *scaler);
+            scaler.lpVtbl.setContentScaleFactor(scaler, 2);
+            rect = .{0, 0, 1000, 640};
+            expect_equal(view.lpVtbl.onSize(view, *rect), Vst3.kResultOk);
+            ww, wh = x_window_size(window.display, child);
+            expect(ww == 1000 && wh == 640, tprint("at scale 2 the window is % %", ww, wh));
+            scaler.lpVtbl.setContentScaleFactor(scaler, 1);
+            scaler.lpVtbl.release(scaler);
+            rect = .{0, 0, 450, 320};
+            view.lpVtbl.onSize(view, *rect);
             size: Vst3.ViewRect;
             view.lpVtbl.getSize(view, *size);
             expect(size.right == 450 && size.bottom == 320, tprint("getSize %", size));
@@ -655,9 +959,28 @@ features_in_clap :: (path: string) {
     set_param(plugin, show_id, 0);
     expect(process(plugin, .[input, input], .[left, right]));
 
-    // A readonly parameter stays at its default for a CLAP host, so a moving meter isn't an unasked-for change.
-    peak_value, peak_ok := param_value(plugin, find_named(plugin.params, "Peak"));
-    expect(peak_ok && peak_value == 0, tprint("peak %", peak_value));
+    // readonly parameters aren't listed for a CLAP host: CLAP's get_value must be the current value, and clap-validator
+    // fails one that moves with nobody asking. Thirteen, less the five readonly ones.
+    expect_equal(plugin.params.count, 8);
+    for plugin.params expect(it.name != "Peak" && (it.flags & cast(u32) C.CLAP_PARAM.IS_READONLY) == 0, it.name);
+    _, peak_ok := param_value(plugin, 0xB71F9B12);     // FNV-1a of "peak", from Python
+    expect(!peak_ok, "get_value refuses an id it doesn't list");
+
+    // A change of transport within a block, from its own sample: with Show at 2, output 1 shows each stretch's beats.
+    set_param(plugin, show_id, 2);
+    plain := Host_Transport.{playing = true, tempo = 120, beats = 0, numerator = 4, denominator = 4};
+    moved := Host_Transport.{playing = true, tempo = 120, beats = 100, numerator = 4, denominator = 4};
+    set_transport(plugin, plain);
+    send_transport(plugin, moved, 30);
+    send_note(plugin, 60, 0.5, time = 45);
+    expect(process(plugin, .[input, input], .[left, right]));
+    expect(right[0] == 0, tprint("before it %", right[0]));
+    expect(right[30] == 100, tprint("at its sample %", right[30]));
+    // 15 samples at 120 bpm and 48 kHz are 15 / 24000 of a beat.
+    expect(abs(right[45] - (100 + 15.0 / 24000)) < 1.0e-4, tprint("15 samples on %", right[45]));
+    set_param(plugin, show_id, 0);
+    set_transport(plugin, feature_transport);
+    expect(process(plugin, .[input, input], .[left, right]));
 
     // A new latency asks for a restart, once; the host restarts, and hears the new one.
     lat, has_lat := latency(plugin);
@@ -672,8 +995,49 @@ features_in_clap :: (path: string) {
     restart(plugin);
     lat, has_lat = latency(plugin);
     expect_equal(lat, 100);
+    expect_equal(plugin.latency_changes, 1);     // told, while activating
+    expect_equal(plugin.latency_changes_elsewhere, 0);
     expect(process(plugin, .[input, input], .[left, right]));
     expect_equal(plugin.restart_requests, 1);
+
+    // A restart with no new latency says nothing; and a second change asks again.
+    restart(plugin);
+    expect_equal(plugin.latency_changes, 1);
+    set_param(plugin, find_named(plugin.params, "Lookahead"), 200);
+    expect(process(plugin, .[input, input], .[left, right]));
+    expect_equal(plugin.restart_requests, 2);
+    restart(plugin);
+    expect_equal(plugin.latency_changes, 2);
+
+    // A drag across several process calls is one gesture, with each value between. The Gain knob's first, at (32, 56).
+    expect_equal(open_editor(plugin), "");
+    drag_events :: (plugin: Clap_Instance, id: u32, begins: *int, values: *int, ends: *int) {
+        for plugin.received if it.param_id == id {
+            if it.type == xx C.CLAP_EVENT.PARAM_GESTURE_BEGIN begins.* += 1;
+            if it.type == xx C.CLAP_EVENT.PARAM_VALUE values.* += 1;
+            if it.type == xx C.CLAP_EVENT.PARAM_GESTURE_END ends.* += 1;
+        }
+    }
+    begins, values, ends := 0;
+    y := 84;
+    send_mouse(plugin, .PRESS, 60, y, 5000);
+    for 1..3 {
+        y -= 5;
+        send_mouse(plugin, .MOVE, 60, y, 5000);
+        #if OS == .LINUX run_timers(plugin, 1);
+        expect(process(plugin, .[input, input], .[left, right]));
+        drag_events(plugin, gain_id, *begins, *values, *ends);
+    }
+    send_mouse(plugin, .RELEASE, 60, y, 5000);
+    #if OS == .LINUX run_timers(plugin, 1);
+    expect(process(plugin, .[input, input], .[left, right]));
+    drag_events(plugin, gain_id, *begins, *values, *ends);
+    expect(begins == 1 && ends == 1 && values == 3, tprint("% begins, % values, % ends", begins, values, ends));
+    close_editor(plugin);
+    set_param(plugin, gain_id, 1);
+    set_param(plugin, find_named(plugin.params, "Lookahead"), 16);
+    expect(process(plugin, .[input, input], .[left, right]));
+    restart(plugin);
 
     // A note answered from the hook, a fifth up, at its own sample; MIDI too.
     send_note(plugin, 60, 0.75, time = 30);
@@ -718,11 +1082,26 @@ features_in_vst3 :: (path: string) {
     expect(plain(plugin, "Playing") == 1);
     expect(abs(plain(plugin, "Peak") - 0.5) < 1.0e-9, "and what the plugin wrote to a readonly parameter shows");
     show := find_named(plugin.params, "Show");
-    set_param(plugin, show, 1);
+    set_param(plugin, show, plain_to_normalized(plugin, show, 1));
     expect(process(plugin, .[input, input], .[left, right]));
     expect(right[0] == 12.5 && right[1] == 90 && right[3] == 1 && right[5] == 12 && right[6] == 16, tprint("% % % % %", right[0], right[1], right[3], right[5], right[6]));
+    // With the bar and the cycle marked as not valid, their fields aren't read, whatever they hold.
+    unmarked := feature_transport;
+    unmarked.no_bar = true;
+    unmarked.no_cycle = true;
+    set_transport(plugin, unmarked);
+    expect(process(plugin, .[input, input], .[left, right]));
+    expect(right[5] == 0 && right[6] == 0, tprint("bar % and loop end %", right[5], right[6]));
+    set_transport(plugin, feature_transport);
     set_param(plugin, show, 0);
     expect(process(plugin, .[input, input], .[left, right]));
+
+    // The aux bus's arrangement: its own channel count, and no other.
+    main_stereo := Vst3.SpeakerArr_kStereo;
+    good_in := Vst3.SpeakerArrangement.[Vst3.SpeakerArr_kStereo, Vst3.SpeakerArr_kMono];
+    bad_in := Vst3.SpeakerArrangement.[Vst3.SpeakerArr_kStereo, Vst3.SpeakerArr_kStereo];
+    expect_equal(plugin.processor.lpVtbl.setBusArrangements(plugin.processor, good_in.data, 2, *main_stereo, 1), Vst3.kResultTrue);
+    expect_equal(plugin.processor.lpVtbl.setBusArrangements(plugin.processor, bad_in.data, 2, *main_stereo, 1), Vst3.kResultFalse);
 
     // Controllers, pressure and pitch bend through IMidiMapping: hidden parameters, 16 channels of 130.
     expect_equal(plugin.params.count, 13 + 2080);
@@ -753,6 +1132,17 @@ features_in_vst3 :: (path: string) {
     c := plugin.received[2];
     expect(c.sampleOffset == 12 && c.midiCCOut.channel == 1 && c.midiCCOut.controlNumber == cast(u8) F.kAfterTouch && c.midiCCOut.value == 127, tprint("%", c.midiCCOut));
     expect(param_normalized(plugin, cc1) == 0.5, "it remembers what it was set to");
+    plugin.controller.lpVtbl.setParamNormalized(plugin.controller, cc1, 0.75);
+    expect(param_normalized(plugin, cc1) == 0.75, "and what the host sets on the controller");
+    // Pitch bend's ends: 1 is 16383, LSB and MSB both 127, and 0 is 0.
+    set_param(plugin, bend, 1, time = 1);
+    set_param(plugin, bend, 0, time = 2);
+    expect(process(plugin, .[input, input], .[left, right]));
+    expect_equal(plugin.received.count, 2);
+    top := plugin.received[0].midiCCOut;
+    bottom := plugin.received[1].midiCCOut;
+    expect(top.value == 127 && top.value2 == 127, tprint("%", top));
+    expect(bottom.value == 0 && bottom.value2 == 0, tprint("%", bottom));
 
     // A new latency: VST3 wants restartComponent on the main thread, which the next call there makes, once.
     expect_equal(latency(plugin), 16);
@@ -768,6 +1158,12 @@ features_in_vst3 :: (path: string) {
     expect(plugin.restarts[restarts_before] & cast(s32) Vst3.RestartFlags.kLatencyChanged != 0);
     plugin.controller.lpVtbl.setParamNormalized(plugin.controller, gain_id, param_normalized(plugin, gain_id));
     expect_equal(plugin.restarts.count, restarts_before + 1);
+    // After the host restarts it, a second change tells again.
+    restart(plugin);
+    set_param(plugin, lookahead, plain_to_normalized(plugin, lookahead, 300));
+    expect(process(plugin, .[input, input], .[left, right]));
+    plugin.controller.lpVtbl.setParamNormalized(plugin.controller, gain_id, param_normalized(plugin, gain_id));
+    expect_equal(plugin.restarts.count, restarts_before + 2);
 
     // The same state bytes hold in VST3, with the migration: a version 1 state with drive 50 gives gain 2.
     v1: [..] u8;
