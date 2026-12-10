@@ -5,8 +5,9 @@ project is built with Jacket, an independent Jai compiler, and can't run the off
 about how the official compiler behaves: whether a feature exists, how arguments arrive, whether a failed build stops
 the whole compile. The questions come from `docs/OFFICIAL_JAI_COMPATIBILITY.md` (its UNKNOWN entries),
 `docs/BUILD_PLAN.md` (what a build without Jacket's `-interp` would rely on), patterns the repository uses a lot, and
-(round 2) a list of claimed differences between the two compilers that another project reported, and (round 3)
-the compiler messages a metaprogram import check would rely on.
+(round 2) a list of claimed differences between the two compilers that another project reported, (round 3)
+the compiler messages a metaprogram import check would rely on, and (round 4) more system-library names and the
+keyword arguments the repository passes to standard-library procedures.
 
 **Everything here is the project's own code.** Nothing in it was copied from the official compiler, its standard
 library or its documentation, and running it never needs you to show any of those.
@@ -40,11 +41,11 @@ then run the executable it writes, if any. A probe prints its line either while 
 ## What the report looks like
 
 ```
-=== jai-libs official probes: 116 of 116 probes, host OS=LINUX CPU=X64 ===
+=== jai-libs official probes: 169 of 169 probes, host OS=LINUX CPU=X64 ===
 INFO ws_fail_exit: metaprogram saw broken=FAILED good=NONE (the answer is the compile exit code) [compile 1, exe no, run -]
 PASS note_text [compile 0, exe yes, run 0]
 ...
-=== 91 PASS, 0 FAIL, 15 INFO, 10 NOLINE in 33 s ===
+=== 135 PASS, 0 FAIL, 19 INFO, 15 NOLINE in 38 s ===
 ```
 
 Each line is the probe's own line, `PASS <id>`, `FAIL <id>: <reason>` or `INFO <id>: <value>`, then the compiler's exit
@@ -85,9 +86,10 @@ Delete `.out/` to clean up.
 
 ## Results
 
-Jacket: 0.45.0 on Linux x64, 2026-12-10, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 3
-(116 probes) on Jacket: 91 PASS, 0 FAIL, 15 INFO, 10 NOLINE; the 10 NOLINE are all claimed-difference "Jacket forms"
-that Jacket itself rejects (see that table).
+Jacket: 0.45.0 on Linux x64, 2026-12-10, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 4
+(169 probes) on Jacket: 135 PASS, 0 FAIL, 19 INFO, 15 NOLINE. Ten NOLINE are claimed-difference "Jacket forms" that
+Jacket itself rejects (see that table); four are `libiconv`, which this machine doesn't have (glibc has iconv in libc);
+one is `kw_copy_string_allocator` (see round 4).
 
 Official: round 2 report, 2026-12-10, linux-x64, beta 0.3.002 (the version comes from round 1; round 2 withheld the
 version line). All 113 probes, run unmodified (the report's integrity check lists every file as matching): 75 PASS,
@@ -280,6 +282,86 @@ program's files have an empty `enclosing_import` (Jacket names `main`); and a mo
 | `ws_import_messages` | While a metaprogram watches a workspace that imports `Probe_Params` from helpers/modules and `#load`s `loaded.jai`: the `Message_Import` (`module_name`, `module_type`, file name) and `Message_File` (file name, `enclosing_import`) messages it gets, for our own names only, and whether other modules were reported too. |  | INFO: imports [main (MAIN_PROGRAM, import_target.jai); Probe_Params (USER, module.jai)] files [import_target.jai (import main); loaded.jai (import main); module.jai (import Probe_Params)] other modules reported too: yes, complete NONE | INFO: imports [Probe_Params (FILE, module.jai)] files [import_target.jai (import ); loaded.jai (import ); module.jai (import Probe_Params)] other modules reported too: yes, complete NONE |
 | `ws_import_if_branch` | An `#import` under `#if false` is not reported; one under `#if true` is. |  | PASS | PASS |
 | `ws_import_failed_compile` | Import and file messages still arrive for a workspace that then fails to type-check (the compile exits 1, as `ws_fail_exit`). |  | PASS (compile exit 1) | PASS (compile exit 1) |
+
+### Round 4: system-library names (Linux; libobjc on macOS)
+
+Round 2 showed `"libm"` works and a bare `"m"` fails on the official compiler, which loads system libraries at compile
+time by the name given. These try more names, each with `#library,system` and `#system_library`, with and without
+`,link_always`, and call one function so the link is proven. On current glibc `libpthread`, `libdl` and `librt` have only
+versioned files (`libpthread.so.0`, `libdl.so.2`, `librt.so.1`): the question is whether the official compiler
+resolves them. On Linux `libc++.so` is often a linker script (`INPUT(libc++.so.1 -lc++abi)`); `__cxa_demangle` is the
+C-callable C++-runtime symbol used. `libiconv` usually doesn't exist on glibc (iconv is in libc), so a compile failure
+there is expected; the message says how it failed. Jacket on this machine: every name but `libiconv` works in all four
+forms; `libiconv` fails at link time ("cannot find -liconv"). Not yet run on the official compiler.
+
+| Probe | Asks | Args | Jacket 0.45.0 | Official beta 0.3.002 |
+| --- | --- | --- | --- | --- |
+| `libname_pthread_library_system` | `#library,system "libpthread"`, calling `pthread_self` |  | PASS: pthread_self returned a nonzero id |  |
+| `libname_pthread_library_system_always` | `#library,system,link_always "libpthread"`, calling `pthread_self` |  | PASS: pthread_self returned a nonzero id |  |
+| `libname_pthread_system_library` | `#system_library "libpthread"`, calling `pthread_self` |  | PASS: pthread_self returned a nonzero id |  |
+| `libname_pthread_system_library_always` | `#system_library,link_always "libpthread"`, calling `pthread_self` |  | PASS: pthread_self returned a nonzero id |  |
+| `libname_dl_library_system` | `#library,system "libdl"`, calling `dlsym(null, "printf")` |  | PASS: dlsym found printf |  |
+| `libname_dl_library_system_always` | `#library,system,link_always "libdl"`, calling `dlsym(null, "printf")` |  | PASS: dlsym found printf |  |
+| `libname_dl_system_library` | `#system_library "libdl"`, calling `dlsym(null, "printf")` |  | PASS: dlsym found printf |  |
+| `libname_dl_system_library_always` | `#system_library,link_always "libdl"`, calling `dlsym(null, "printf")` |  | PASS: dlsym found printf |  |
+| `libname_rt_library_system` | `#library,system "librt"`, calling `clock_gettime(CLOCK_MONOTONIC)` |  | PASS: clock_gettime returned 0 with a nonzero time |  |
+| `libname_rt_library_system_always` | `#library,system,link_always "librt"`, calling `clock_gettime(CLOCK_MONOTONIC)` |  | PASS: clock_gettime returned 0 with a nonzero time |  |
+| `libname_rt_system_library` | `#system_library "librt"`, calling `clock_gettime(CLOCK_MONOTONIC)` |  | PASS: clock_gettime returned 0 with a nonzero time |  |
+| `libname_rt_system_library_always` | `#system_library,link_always "librt"`, calling `clock_gettime(CLOCK_MONOTONIC)` |  | PASS: clock_gettime returned 0 with a nonzero time |  |
+| `libname_cxx_library_system` | `#library,system "libc++"`, calling `__cxa_demangle("_Z3fooi")` |  | PASS: __cxa_demangle gave "foo(int)" |  |
+| `libname_cxx_library_system_always` | `#library,system,link_always "libc++"`, calling `__cxa_demangle("_Z3fooi")` |  | PASS: __cxa_demangle gave "foo(int)" |  |
+| `libname_cxx_system_library` | `#system_library "libc++"`, calling `__cxa_demangle("_Z3fooi")` |  | PASS: __cxa_demangle gave "foo(int)" |  |
+| `libname_cxx_system_library_always` | `#system_library,link_always "libc++"`, calling `__cxa_demangle("_Z3fooi")` |  | PASS: __cxa_demangle gave "foo(int)" |  |
+| `libname_iconv_library_system` | `#library,system "libiconv"`, calling `iconv_open` |  | didn't compile (exit 1) |  |
+| `libname_iconv_library_system_always` | `#library,system,link_always "libiconv"`, calling `iconv_open` |  | didn't compile (exit 1) |  |
+| `libname_iconv_system_library` | `#system_library "libiconv"`, calling `iconv_open` |  | didn't compile (exit 1) |  |
+| `libname_iconv_system_library_always` | `#system_library,link_always "libiconv"`, calling `iconv_open` |  | didn't compile (exit 1) |  |
+| `libname_objc_library_system` | `#library,system "libobjc"`, calling `objc_getClass("NSObject")` |  | INFO: not this platform (macOS only), skipped on LINUX |  |
+| `libname_objc_library_system_always` | `#library,system,link_always "libobjc"`, calling `objc_getClass("NSObject")` |  | INFO: not this platform (macOS only), skipped on LINUX |  |
+| `libname_objc_system_library` | `#system_library "libobjc"`, calling `objc_getClass("NSObject")` |  | INFO: not this platform (macOS only), skipped on LINUX |  |
+| `libname_objc_system_library_always` | `#system_library,link_always "libobjc"`, calling `objc_getClass("NSObject")` |  | INFO: not this platform (macOS only), skipped on LINUX |  |
+
+### Round 4: keyword arguments to standard-library procedures
+
+One probe per (procedure, parameter name) the repository passes by keyword (from a survey of its calls; `expect_*`
+from Jacket's `Extensions/Testing` left out). Each calls the procedure with that keyword on a harmless input (files
+only under `.out/`) and prints PASS with a computed result; a compile failure means the name is wrong there.
+`kw_print_to_standard_error` and `kw_write_string_to_standard_error` print their lines to standard error, which the
+driver reads too. `kw_copy_string_allocator` doesn't compile on Jacket (`copy_string` has no parameter named
+`allocator`): the repository's one such call is the context form `copy_string(x,, allocator = a)`, which
+`context_comma_comma` covers; this probe records what a plain keyword does. Not yet run on the official compiler.
+
+| Probe | Asks | Args | Jacket 0.45.0 | Official beta 0.3.002 |
+| --- | --- | --- | --- | --- |
+| `kw_New_initialized` | `New(..., initialized = ...)`. The repository passes false; this passes true so the result can be checked. |  | PASS: New(Pair, initialized = true) gave 3 and 4 |  |
+| `kw_array_resize_initialize` | `array_resize(..., initialize = ...)`. The repository passes false; this passes true so the result can be checked. |  | PASS: 5 elements, zeroed |  |
+| `kw_assert_loc` | `assert(..., loc = ...)` |  | PASS: assert(..., loc = ...) compiled and passed (line 10) |  |
+| `kw_compiler_report_mode` | `compiler_report(..., mode = ...)`. Uses .WARNING, as the repository does: the compile should go on and the program print PASS. |  | PASS: the #run above reported a warning and the compile went on |  |
+| `kw_copy_string_allocator` | `copy_string(..., allocator = ...)`. A named argument, not the ,, context form (context_comma_comma covers that). |  | didn't compile (exit 1) |  |
+| `kw_create_process_capture_and_return_output` | `create_process(..., capture_and_return_output = ...)`. Also uses read_from_process, get_process_result and deinit. |  | PASS: read "kw-ok" from the child |  |
+| `kw_create_process_working_directory` | `create_process(..., working_directory = ...)`. Also uses get_process_result and deinit. |  | PASS: started and exited 0 |  |
+| `kw_file_list_recursive` | `file_list(..., recursive = ...)` |  | PASS: 2 files |  |
+| `kw_file_open_for_writing` | `file_open(..., for_writing = ...)` |  | PASS: wrote and read back 4 bytes |  |
+| `kw_formatFloat_mode` | `formatFloat(..., mode = ...)`. Uses .SCIENTIFIC, as the repository does. |  | PASS: "1.5e+03" |  |
+| `kw_formatFloat_trailing_width` | `formatFloat(..., trailing_width = ...)` |  | PASS: "3.14" |  |
+| `kw_formatFloat_width` | `formatFloat(..., width = ...)` |  | PASS: "     1.5" is 8 characters |  |
+| `kw_formatFloat_zero_removal` | `formatFloat(..., zero_removal = ...)`. Uses .NO, as the repository does. |  | PASS: "2.500" |  |
+| `kw_formatInt_base` | `formatInt(..., base = ...)` |  | PASS: "ff" |  |
+| `kw_formatInt_minimum_digits` | `formatInt(..., minimum_digits = ...)` |  | PASS: "007" |  |
+| `kw_formatInt_padding` | `formatInt(..., padding = ...)`. Uses #char " ", as the repository does. |  | PASS: "  7" |  |
+| `kw_join_separator` | `join(..., separator = ...)` |  | PASS: "a, b, c" |  |
+| `kw_make_directory_if_it_does_not_exist_recursive` | `make_directory_if_it_does_not_exist(..., recursive = ...)` |  | PASS: made a/b in one call |  |
+| `kw_print_to_standard_error` | `print(..., to_standard_error = ...)`. This program prints its lines to standard error; run_all.jai reads both. |  | PASS: printed to standard error |  |
+| `kw_read_entire_file_log_errors` | `read_entire_file(..., log_errors = ...)` |  | PASS: read 3 bytes; a missing file reported not ok |  |
+| `kw_run_command_capture_and_return_output` | `run_command(..., capture_and_return_output = ...)`. Runs "sh -c 'echo kw-ok'" (Windows: cmd /c). |  | PASS: captured "kw-ok" |  |
+| `kw_run_command_timeout_ms` | `run_command(..., timeout_ms = ...)` |  | PASS: finished within the timeout, captured "kw-ok" |  |
+| `kw_run_command_working_directory` | `run_command(..., working_directory = ...)`. Runs "pwd" (Windows: cmd /c cd) in .out/<id>/; prints no path. |  | PASS: the child ran in .out/kw_run_command_working_directory |  |
+| `kw_thread_init_name` | `thread_init(..., name = ...)`. Also uses thread_start, thread_is_done and thread_deinit. |  | PASS: the named thread ran and set 42 |  |
+| `kw_visit_files_follow_directory_symlinks` | `visit_files(..., follow_directory_symlinks = ...)` |  | PASS: 2 files |  |
+| `kw_visit_files_recursive` | `visit_files(..., recursive = ...)`. Also names user_data and proc, so all of the call is by keyword. |  | PASS: 1 file at the top level only |  |
+| `kw_visit_files_visit_directories` | `visit_files(..., visit_directories = ...)` |  | PASS: 2 files, 1 folders |  |
+| `kw_visit_files_visit_files` | `visit_files(..., visit_files = ...)` |  | PASS: no files, 1 folders |  |
+| `kw_write_string_to_standard_error` | `write_string(..., to_standard_error = ...)`. This program prints its lines to standard error; run_all.jai reads both. |  | PASS: written to standard error |  |
 
 ## Reading the results
 
