@@ -2110,6 +2110,8 @@ apply :: (repo: Git_Repository, diff: Git_Diff, location: Git_Apply_Location, op
     if !repo.handle return not_open("apply", "Git_Repository");
     if !diff.handle return not_open("apply", "Git_Diff");
     if !options.only_hunks.count {
+        guard_error := guard_patch(repo, diff.handle, location);
+        if guard_error.code != .OK return guard_error;
         opts: C.git_apply_options;
         C.git_apply_options_init(*opts, C.GIT_APPLY_OPTIONS_VERSION);
         code := C.git_apply(repo.handle, diff.handle, cast(C.git_apply_location_t) location, *opts);
@@ -2167,6 +2169,8 @@ apply :: (repo: Git_Repository, diff: Git_Diff, location: Git_Apply_Location, op
     code := C.git_diff_from_buffer(*chosen_diff, patch_bytes.data, cast(u64) patch_bytes.count);
     if code < 0 return make_error(code, "apply");
     defer C.git_diff_free(chosen_diff);
+    guard_error := guard_patch(repo, chosen_diff, location);
+    if guard_error.code != .OK return guard_error;
 
     keep_delta :: (delta: *C.git_diff_delta, payload: *void) -> s32 #c_call {
         filter := cast(*Hunk_Filter) payload;
@@ -2211,16 +2215,12 @@ Git_Checkout_Strategy :: enum_flags u32 {
 
 // What a checkout does.
 //
-// With `.FORCE`, as with `git reset --hard`, a symbolic link where a file or folder belongs is removed and replaced,
-// never written through. libgit2 1.9.7 itself would follow it and write to whatever it points at, even outside the
-// repository, so this module removes such links first. It fails with `.CONFLICT`, changing nothing, where it can't be
-// done safely: where a file in HEAD becomes a folder in the target and that folder on disk holds files the target
-// doesn't have, which libgit2 would delete and `git` keeps; the same the other way, a folder becoming a file, where it
-// would fail partway through; with `.UPDATE_ONLY`; and with a pattern in `paths`. Nothing
-// is removed with `.DRY_RUN`. In a merge, cherry-pick, revert, rebase or submodule update, whose result isn't known
-// beforehand, `.FORCE` with a link about fails with `.CONFLICT`. Without `.FORCE`, a link in the way is a conflict. This
-// holds with `core.symlinks` off too, as on Windows by default, where Git keeps a link as a plain file holding its
-// target's path.
+// Nothing here writes through a symbolic link: libgit2 1.9.7 alone would, even outside the repository. A link at a folder
+// above a path about to be written, or at a path that isn't tracked, fails with `.CONFLICT` before anything's written. A
+// link at a tracked path is a conflict without `.FORCE`. With it, as with `git reset --hard`, the link is removed and
+// replaced, except with `.UPDATE_ONLY` or a pattern in `paths`, and in a merge, cherry-pick, revert, rebase's replay,
+// stash or submodule, which refuse. `.FORCE` also refuses where a file and a folder changing places would delete or trip
+// over an untracked file. Nothing's looked at with `.DRY_RUN`. See the README's security note.
 Git_Checkout_Options :: struct {
     strategy: Git_Checkout_Strategy;
     paths: [] string; // Only these paths or patterns; all, if empty.
@@ -2232,7 +2232,7 @@ checkout_head :: (repo: Git_Repository, options := Git_Checkout_Options.{}) -> G
     if !repo.handle return not_open("checkout_head", "Git_Repository");
     head: Git_Oid;
     if C.git_reference_name_to_id(c_oid(*head), repo.handle, "HEAD") == 0 {
-        error := prepare_forced_checkout(repo, head, options, "checkout_head");
+        error := guard_checkout(repo, head, options, "checkout_head");
         if error.code != .OK return error;
     }
     opts := to_c(options);
@@ -2280,7 +2280,7 @@ reset :: (repo: Git_Repository, id: Git_Oid, kind: Git_Reset_Kind, options := Gi
     if kind == .HARD {
         forced := options;
         forced.strategy |= .FORCE;
-        error := prepare_forced_checkout(repo, id, forced, "reset");
+        error := guard_checkout(repo, id, forced, "reset");
         if error.code != .OK return error;
     }
     before: Git_Oid;
@@ -3023,8 +3023,16 @@ cherry_pick :: (repo: Git_Repository, id: Git_Oid, options := Git_Pick_Options.{
     commit, error := lookup_commit(repo, id);
     defer close(*commit);
     if error.code != .OK return error;
-    error = refuse_force_over_links(repo, options.merge.checkout, "cherry_pick");
-    if error.code != .OK return error;
+    merge_options := to_c(options.merge);
+    ours: *C.git_commit;
+    if head_commit_or_null(repo, *ours) {
+        defer C.git_commit_free(ours);
+        result: *C.git_index;
+        code := C.git_cherrypick_commit(*result, repo.handle, commit.handle, ours, cast(u32) options.mainline, *merge_options);
+        if code < 0 return make_error(code, "cherry_pick");
+        error = guard_merge_result(repo, result, options.merge.checkout, "cherry_pick");
+        if error.code != .OK return error;
+    }
     opts: C.git_cherrypick_options;
     C.git_cherrypick_options_init(*opts, C.GIT_CHERRYPICK_OPTIONS_VERSION);
     opts.mainline = cast(u32) options.mainline;
@@ -3042,8 +3050,16 @@ revert :: (repo: Git_Repository, id: Git_Oid, options := Git_Pick_Options.{}) ->
     commit, error := lookup_commit(repo, id);
     defer close(*commit);
     if error.code != .OK return error;
-    error = refuse_force_over_links(repo, options.merge.checkout, "revert");
-    if error.code != .OK return error;
+    merge_options := to_c(options.merge);
+    ours: *C.git_commit;
+    if head_commit_or_null(repo, *ours) {
+        defer C.git_commit_free(ours);
+        result: *C.git_index;
+        code := C.git_revert_commit(*result, repo.handle, commit.handle, ours, cast(u32) options.mainline, *merge_options);
+        if code < 0 return make_error(code, "revert");
+        error = guard_merge_result(repo, result, options.merge.checkout, "revert");
+        if error.code != .OK return error;
+    }
     opts: C.git_revert_options;
     C.git_revert_options_init(*opts, C.GIT_REVERT_OPTIONS_VERSION);
     opts.mainline = cast(u32) options.mainline;
@@ -3223,22 +3239,24 @@ update_submodule :: (repo: Git_Repository, name: string, options := Git_Submodul
     if update_text && update_text != "checkout" {
         return .{ .NOT_SUPPORTED, .SUBMODULE, tprint("git2.update_submodule: '%' is set to update by '%', which libgit2 can't do", name, update_text) };
     }
-    if options.checkout.strategy & .FORCE {
-        inner: *C.git_repository;
-        if C.git_submodule_open(*inner, sm) == 0 {
-            defer C.git_repository_free(inner);
-            link_error := refuse_force_over_links(Git_Repository.{ inner }, options.checkout, "update_submodule");
-            if link_error.code != .OK return link_error;
-        }
-    }
+    folder_error := guard_submodule_folder(repo, to_string(C.git_submodule_path(sm)));
+    if folder_error.code != .OK return folder_error;
     callbacks := options.callbacks;
     state := Callback_State.{ callbacks = *callbacks, caller = *context };
     opts: C.git_submodule_update_options;
     C.git_submodule_update_options_init(*opts, C.GIT_SUBMODULE_UPDATE_OPTIONS_VERSION);
     opts.checkout_opts = to_c(options.checkout);
+    inner_guard: Write_Guard;
+    inner_guard.what = "update_submodule";
+    inner_guard.top = tprint("%1%2/", workdir(repo), to_string(C.git_submodule_path(sm)));
+    inner_guard.caller = *context;
+    opts.checkout_opts.notify_flags = cast(u32) C.git_checkout_notify_t.UPDATED;
+    opts.checkout_opts.notify_cb = submodule_notify;
+    opts.checkout_opts.notify_payload = *inner_guard;
     set_c_callbacks(*opts.fetch_opts.callbacks, *state);
     opts.allow_fetch = xx options.allow_fetch;
     code = C.git_submodule_update(sm, xx options.init, *opts);
+    if inner_guard.refusal.code != .OK return inner_guard.refusal;
     if code < 0 return callback_error(code, *state, "update_submodule");
     return .{};
 }
@@ -3265,7 +3283,7 @@ Git_Rebase :: struct {
     handle: *C.git_rebase;
     error: Git_Error;
     repo: Git_Repository; // Borrowed: for what checks the working tree first.
-    checkout: Git_Checkout_Options;
+    merge: Git_Merge_Options;
 }
 
 // How [start_rebase] goes.
@@ -3282,7 +3300,8 @@ Git_Rebase_Options :: struct {
 // already.
 start_rebase :: (repo: Git_Repository, upstream: Git_Oid, options := Git_Rebase_Options.{}) -> Git_Rebase, Git_Error {
     if !repo.handle return .{}, not_open("start_rebase", "Git_Repository");
-    link_error := refuse_force_over_links(repo, options.merge.checkout, "start_rebase");
+    guard_target := ifx is_zero(options.onto) then upstream else options.onto;
+    link_error := guard_checkout(repo, guard_target, options.merge.checkout, "start_rebase", may_replace = false);
     if link_error.code != .OK return .{}, link_error;
     branch, upstream_commit, onto: *C.git_annotated_commit;
     defer {
@@ -3310,7 +3329,7 @@ start_rebase :: (repo: Git_Repository, upstream: Git_Oid, options := Git_Rebase_
     code = C.git_rebase_init(*rebase.handle, repo.handle, branch, upstream_commit, onto, *opts);
     if code < 0 return .{}, make_error(code, "start_rebase");
     rebase.repo = repo;
-    rebase.checkout.strategy = options.merge.checkout.strategy;
+    rebase.merge = options.merge;
     return rebase, .{};
 } @Opens
 
@@ -3323,7 +3342,7 @@ open_rebase :: (repo: Git_Repository, options := Git_Rebase_Options.{}) -> Git_R
     code := C.git_rebase_open(*rebase.handle, repo.handle, *opts);
     if code < 0 return .{}, make_error(code, "open_rebase");
     rebase.repo = repo;
-    rebase.checkout.strategy = options.merge.checkout.strategy;
+    rebase.merge = options.merge;
     return rebase, .{};
 } @Opens
 
@@ -3380,7 +3399,7 @@ onto_id :: (rebase: Git_Rebase) -> Git_Oid {
 // resolve and stage before [commit_operation].
 next_operation :: (rebase: *Git_Rebase) -> Git_Rebase_Operation, more: bool, Git_Error {
     if !rebase.handle return .{}, false, not_open("next_operation", "Git_Rebase");
-    link_error := refuse_force_over_links(rebase.repo, rebase.checkout, "next_operation");
+    link_error := guard_next_operation(rebase);
     if link_error.code != .OK return .{}, false, link_error;
     op: *C.git_rebase_operation;
     code := C.git_rebase_next(*op, rebase.handle);
@@ -3453,7 +3472,7 @@ finish :: (rebase: *Git_Rebase) -> Git_Error {
 abort :: (rebase: *Git_Rebase) -> Git_Error {
     if !rebase.handle return not_open("abort", "Git_Rebase");
     // git_rebase_abort is a hard reset, by the same route as [reset].
-    error := prepare_forced_checkout(rebase.repo, original_head_id(rebase), .{ strategy = .FORCE }, "abort");
+    error := guard_checkout(rebase.repo, original_head_id(rebase), .{ strategy = .FORCE }, "abort");
     if error.code != .OK return error;
     code := C.git_rebase_abort(rebase.handle);
     if code < 0 return make_error(code, "abort");
@@ -3493,16 +3512,21 @@ stash_save :: (repo: Git_Repository, stasher: Git_Signature, options := Git_Stas
     opts.stasher = sig;
     opts.message = c_string_or_null(options.message);
     opts.paths = to_c(options.paths);
-    // After a stash limited to paths, libgit2 1.9.7 still resets every file to HEAD, losing changes to the others. So
-    // it's told to reset nothing, and those paths alone are reset here, as `git stash push -- <paths>` does. And its reset
-    // writes through a symbolic link standing where a file was, so with one about, the same is done for all paths.
-    links, link_error := links_in_working_tree(repo, "stash_save");
-    if link_error.code != .OK return .{}, link_error;
-    if has_paths || links.count opts.flags |= cast(u32) C.git_stash_flags.KEEP_ALL;
+    // libgit2 1.9.7's own reset after a stash can't be guarded, and, given paths, resets every file to HEAD, losing changes
+    // to the others. So it's told to reset nothing, and the reset is done here, by the guarded route, as
+    // `git stash push -- <paths>` does. The guard looks first, so a refusal comes before there's a stash.
+    guard_target: Git_Oid;
+    guard_id_error: Git_Error;
+    guard_target, guard_id_error = stash_reset_target(repo, options.keep_index);
+    if guard_id_error.code == .OK {
+        link_error := guard_checkout(repo, guard_target, .{ strategy = .FORCE, paths = options.paths }, "stash_save", remove_links = false);
+        if link_error.code != .OK return .{}, link_error;
+    }
+    opts.flags |= cast(u32) C.git_stash_flags.KEEP_ALL;
     id: Git_Oid;
     code := C.git_stash_save_with_opts(c_oid(*id), repo.handle, *opts);
     if code < 0 return .{}, make_error(code, "stash_save");
-    if has_paths || links.count {
+    {
         reset_to: Git_Oid;
         if options.keep_index {
             // The stash's second parent is the index as it was.
@@ -3524,6 +3548,17 @@ stash_save :: (repo: Git_Repository, stasher: Git_Signature, options := Git_Stas
     return id, .{};
 }
 
+// What a stash will leave the files as: HEAD, or with `keep_index` what's staged.
+stash_reset_target :: (repo: Git_Repository, keep_index: bool) -> Git_Oid, Git_Error {
+    if keep_index {
+        index, error := open_index(repo);
+        defer close(*index);
+        if error.code != .OK return .{}, error;
+        return write_tree(*index);
+    }
+    return head_id(repo);
+}
+
 // How [stash_apply] and [stash_pop] restore a stash.
 Git_Stash_Apply_Options :: struct {
     reinstate_index := false; // Restore what was staged as staged, as `git stash apply --index` does; else it's all left unstaged.
@@ -3538,6 +3573,8 @@ Git_Stash_Apply_Options :: struct {
 stash_apply :: (repo: Git_Repository, index := 0, options := Git_Stash_Apply_Options.{}) -> Git_Error {
     if !repo.handle return not_open("stash_apply", "Git_Repository");
     if index < 0 return .{ .NOT_FOUND, .STASH, tprint("git2.stash_apply: no stash at index %", index) };
+    guard_error := guard_stash(repo, index, options, "stash_apply");
+    if guard_error.code != .OK return guard_error;
     opts := to_c(options);
     code := C.git_stash_apply(repo.handle, cast(u64) index, *opts);
     if code < 0 return make_error(code, "stash_apply");
@@ -3549,6 +3586,8 @@ stash_apply :: (repo: Git_Repository, index := 0, options := Git_Stash_Apply_Opt
 stash_pop :: (repo: Git_Repository, index := 0, options := Git_Stash_Apply_Options.{}) -> Git_Error {
     if !repo.handle return not_open("stash_pop", "Git_Repository");
     if index < 0 return .{ .NOT_FOUND, .STASH, tprint("git2.stash_pop: no stash at index %", index) };
+    guard_error := guard_stash(repo, index, options, "stash_pop");
+    if guard_error.code != .OK return guard_error;
     opts := to_c(options);
     code := C.git_stash_pop(repo.handle, cast(u64) index, *opts);
     if code < 0 return make_error(code, "stash_pop");
@@ -4357,12 +4396,24 @@ branch_commit :: (repo: Git_Repository, name: string, what: string) -> Git_Oid, 
 }
 
 merge_annotated :: (repo: Git_Repository, head: *C.git_annotated_commit, options: Git_Merge_Options) -> Git_Error {
-    link_error := refuse_force_over_links(repo, options.checkout, "merge");
-    if link_error.code != .OK return link_error;
     opts := to_c(options);
+    theirs_id := C.git_annotated_commit_id(head);
+    ours: *C.git_commit;
+    theirs: *C.git_commit;
+    code := C.git_commit_lookup(*theirs, repo.handle, theirs_id);
+    if code < 0 return make_error(code, "merge");
+    defer C.git_commit_free(theirs);
+    if head_commit_or_null(repo, *ours) {
+        defer C.git_commit_free(ours);
+        result: *C.git_index;
+        code = C.git_merge_commits(*result, repo.handle, ours, theirs, *opts);
+        if code < 0 return make_error(code, "merge");
+        guard_error := guard_merge_result(repo, result, options.checkout, "merge");
+        if guard_error.code != .OK return guard_error;
+    }
     checkout := to_c_checkout(options);
     heads := head;
-    code := C.git_merge(repo.handle, *heads, 1, *opts, *checkout);
+    code = C.git_merge(repo.handle, *heads, 1, *opts, *checkout);
     if code < 0 return make_error(code, "merge");
     return .{};
 }
@@ -4449,7 +4500,7 @@ checkout_object :: (repo: Git_Repository, id: Git_Oid, options: Git_Checkout_Opt
     code := C.git_object_lookup(*object, repo.handle, c_oid(*id), .ANY);
     if code < 0 return make_error(code, what);
     defer C.git_object_free(object);
-    error := prepare_forced_checkout(repo, id, options, what);
+    error := guard_checkout(repo, id, options, what);
     if error.code != .OK return error;
     opts := to_c(options);
     code = C.git_checkout_tree(repo.handle, object, *opts);
@@ -4533,22 +4584,321 @@ append_patch_for_parsing :: (text: *String_Builder, patch: string, delta: *C.git
     append(text, rest);
 }
 
-// ---- Forced checkouts and symbolic links ---------------------------------------------------------------------------
+// ---- The guard on everything that writes to the working tree --------------------------------------------------------
 
-// libgit2 1.9.7's checkout removes what's in a file's way only on a case-insensitive file system (`should_remove_existing`
-// in checkout.c). Elsewhere, a forced checkout opens the path for writing, which follows a symbolic link, there or at a
-// parent folder, to wherever it points, and reports success. So these look first.
+// libgit2 1.9.7 opens the files it writes by path. A symbolic link at the path, or at a folder above it, is followed to
+// wherever it points, outside the repository too, and the call reports success. libgit2 removes what's in the way only on
+// a case-insensitive file system (`should_remove_existing` in checkout.c). `git` never does this.
+//
+// So every procedure here that writes to the working tree works out first which paths it could write, a superset, and
+// looks at each: a link at any folder above one, or at one that isn't tracked, refuses the whole call before anything is
+// written. tests/workflows.jai checks that each raw call that writes has a `guard_` call before it in its procedure, so a
+// new one can't go without.
+//
+// This can't close the race with something changing the working tree during the call: see the README's security note.
 
-// The working tree against `tree` (null for an empty one), reporting links, new files and ignored ones. Close with
-// git_diff_free. Folders of new or ignored files aren't gone into: nothing a checkout writes is in there.
-diff_for_links :: (repo: Git_Repository, tree: *C.git_tree) -> *C.git_diff, s32 {
-    opts: C.git_diff_options;
-    C.git_diff_options_init(*opts, C.GIT_DIFF_OPTIONS_VERSION);
-    opts.flags = cast(u32) C.git_diff_option_t.INCLUDE_TYPECHANGE | cast(u32) C.git_diff_option_t.INCLUDE_TYPECHANGE_TREES
-        | cast(u32) C.git_diff_option_t.INCLUDE_UNTRACKED | cast(u32) C.git_diff_option_t.INCLUDE_IGNORED;
-    diff: *C.git_diff;
-    code := C.git_diff_tree_to_workdir(*diff, repo.handle, tree, *opts);
-    return diff, code;
+Link_State :: enum u8 {
+    ABSENT;
+    NOT_LINK;
+    LINK;
+    UNKNOWN; // Couldn't tell: treated as a link.
+}
+
+// What's at `path`, without following it. A junction on Windows counts as a link.
+link_state :: (path: string) -> Link_State {
+    #if OS == .WINDOWS {
+        Windows_Api :: #import "Windows";
+        // The "\\?\" form has no MAX_PATH limit, so a long path gets an answer instead of an error.
+        wide_text := copy_string(path,, temp);
+        for c, c_index: cast([] u8) wide_text if c == #char "/" wide_text.data[c_index] = #char "\\";
+        if has_prefix(wide_text, "\\\\") {
+            wide_text.data += 2;
+            wide_text.count -= 2;
+            wide_text = tprint("\\\\?\\UNC\\%", wide_text);
+        } else {
+            wide_text = tprint("\\\\?\\%", wide_text);
+        }
+        CP_UTF8 :: 65001;
+        wide_count := Windows_Api.MultiByteToWideChar(CP_UTF8, 0, wide_text.data, cast(s32) wide_text.count, null, 0);
+        if wide_count <= 0 return .UNKNOWN;
+        wide := NewArray(wide_count + 1, u16,, temp);
+        Windows_Api.MultiByteToWideChar(CP_UTF8, 0, wide_text.data, cast(s32) wide_text.count, wide.data, wide_count);
+        data: Windows_Api.WIN32_FIND_DATAW;
+        handle := Windows_Api.FindFirstFileW(wide.data, *data);
+        if handle == Windows_Api.INVALID_HANDLE_VALUE {
+            failure := Windows_Api.GetLastError();
+            if failure == Windows_Api.ERROR_FILE_NOT_FOUND || failure == Windows_Api.ERROR_PATH_NOT_FOUND return .ABSENT;
+            return .UNKNOWN;
+        }
+        Windows_Api.FindClose(handle);
+        if data.dwFileAttributes & Windows_Api.FILE_ATTRIBUTE_REPARSE_POINT {
+            if data.dwReserved0 == 0xa000000c || data.dwReserved0 == 0xa0000003 return .LINK;
+        }
+        return .NOT_LINK;
+    } else {
+        POSIX :: #import "POSIX";
+        libc :: #system_library "libc";
+        readlink :: (path: *u8, buffer: *u8, size: u64) -> s64 #foreign libc;
+        // No struct to get right per platform, and it says exactly what's wanted.
+        byte: u8;
+        if readlink(temp_c_string(path), *byte, 1) >= 0 return .LINK;
+        failure := cast(s32) POSIX.errno();
+        if failure == 2 || failure == 20 return .ABSENT; // ENOENT, ENOTDIR.
+        if failure == 22 return .NOT_LINK; // EINVAL.
+        return .UNKNOWN;
+    }
+}
+
+Write_Guard :: struct {
+    repo: Git_Repository;
+    what: string;
+    top: string;
+    forced: bool; // A checkout with .FORCE, so libgit2 would write over a modified file.
+    may_replace: bool; // Forced whole-tree checkouts: `git` replaces a link at a tracked path, so remove it first.
+    update_only: bool;
+    only_index_links: bool; // A patch: a link at the path is fine only if the index has a link there.
+    paths: [] string;
+    patterns: bool;
+    head: *C.git_tree;
+    index: *C.git_index;
+    removals: [..] string;
+    last_folder: string;
+    refusal: Git_Error;
+    caller: *#Context;
+}
+
+start_guard :: (repo: Git_Repository, options: Git_Checkout_Options, may_replace: bool, what: string) -> Write_Guard {
+    g: Write_Guard;
+    g.repo = repo;
+    g.what = what;
+    g.top = workdir(repo);
+    g.forced = (options.strategy & .FORCE) != 0;
+    g.update_only = (options.strategy & .UPDATE_ONLY) != 0;
+    g.may_replace = may_replace;
+    g.paths = options.paths;
+    for path: options.paths for c: cast([] u8) path if c == #char "*" || c == #char "?" || c == #char "[" || c == #char "\\" g.patterns = true;
+    g.head = head_tree_or_null(repo);
+    if C.git_repository_index(*g.index, repo.handle) < 0 g.index = null;
+    return g;
+}
+
+// Ends a guard: says if anything was refused, and otherwise removes the links `git` would replace.
+finish_guard :: (g: *Write_Guard, remove_links := true) -> Git_Error {
+    if g.head C.git_tree_free(g.head);
+    if g.index C.git_index_free(g.index);
+    g.head = null;
+    g.index = null;
+    defer {
+        for g.removals free(it);
+        array_free(g.removals);
+    }
+    if g.refusal.code != .OK return g.refusal;
+    if remove_links for g.removals {
+        path := tprint("%1%2", g.top, it);
+        if !file_delete(path) && !delete_directory(path) {
+            return .{ .ERROR, .OS, tprint("git2.%: couldn't remove the symbolic link '%' to replace it", g.what, it) };
+        }
+    }
+    return .{};
+}
+
+refuse_link :: (g: *Write_Guard, path: string, link: string) {
+    if g.refusal.code != .OK return;
+    g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: '%' would be written through the symbolic link '%': nothing was changed", g.what, path, link) };
+}
+
+refuse_unknown :: (g: *Write_Guard, path: string) {
+    if g.refusal.code != .OK return;
+    g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: couldn't tell whether '%' is a symbolic link: nothing was changed", g.what, path) };
+}
+
+is_tracked :: (g: *Write_Guard, path: string, only_links := false) -> bool {
+    c_path := temp_c_string(path);
+    if g.head {
+        entry: *C.git_tree_entry;
+        if C.git_tree_entry_bypath(*entry, g.head, c_path) == 0 {
+            mode := C.git_tree_entry_filemode(entry);
+            C.git_tree_entry_free(entry);
+            if !only_links || cast(u32) mode == cast(u32) Git_File_Mode.LINK return true;
+        }
+    }
+    if g.index {
+        entry := C.git_index_get_bypath(g.index, c_path, 0);
+        if entry && (!only_links || entry.mode == cast(u32) Git_File_Mode.LINK) return true;
+    }
+    return false;
+}
+
+// A link is at `path`, which the operation may write as `target_mode`.
+leaf_is_link :: (g: *Write_Guard, path: string, target_mode: u32) {
+    if g.only_index_links {
+        if !g.index {
+            refuse_link(g, path, path);
+            return;
+        }
+        entry := C.git_index_get_bypath(g.index, temp_c_string(path), 0);
+        if !entry || entry.mode != cast(u32) Git_File_Mode.LINK refuse_link(g, path, path);
+        return;
+    }
+    if !is_tracked(g, path) {
+        // A new or ignored link: `git` would replace it, but it isn't the tracked path being changed. Refused.
+        refuse_link(g, path, path);
+        return;
+    }
+    // libgit2 removes a link before writing a link there, and a link it tracked before writing a folder there. Removing
+    // that one here makes it fail, with "null OID".
+    if target_mode == cast(u32) Git_File_Mode.LINK return;
+    if target_mode == cast(u32) Git_File_Mode.TREE return;
+    // Without force, a link that differs is a conflict, and one that doesn't is removed by the update.
+    if !g.forced return;
+    if !g.may_replace || g.patterns || g.update_only {
+        refuse_link(g, path, path);
+        return;
+    }
+    array_add(*g.removals, copy_string(path));
+}
+
+in_scope :: (g: *Write_Guard, path: string) -> bool {
+    if !g.paths.count || g.patterns return true;
+    below :: (path: string, folder: string) -> bool {
+        return path.count > folder.count && path[folder.count] == #char "/" && has_prefix(path, folder);
+    }
+    for g.paths if it == path || below(it, path) || below(path, it) return true;
+    return false;
+}
+
+// Goes through a tree's paths. With `folders_only`, these are paths that may be removed, not written, so a link at a path
+// itself doesn't matter.
+scan_tree :: (g: *Write_Guard, tree: *C.git_tree, prefix: string, folders_only := false) {
+    count := cast(int) C.git_tree_entrycount(tree);
+    for i: 0..count - 1 {
+        if g.refusal.code != .OK return;
+        mark := get_temporary_storage_mark();
+        entry := C.git_tree_entry_byindex(tree, cast(u64) i);
+        path := tprint("%1%2", prefix, to_string(C.git_tree_entry_name(entry)));
+        keep_temporary := false;
+        defer if !keep_temporary set_temporary_storage_mark(mark);
+        if !in_scope(g, path) continue;
+        state := link_state(tprint("%1%2", g.top, path));
+        if state == .UNKNOWN {
+            refuse_unknown(g, path);
+            keep_temporary = true;
+            return;
+        }
+        mode := cast(u32) C.git_tree_entry_filemode(entry);
+        if C.git_tree_entry_type(entry) == .TREE {
+            if state == .ABSENT continue;
+            if state == .LINK {
+                // A tracked link becoming a folder is the link itself changing. Anything else is a folder above a path.
+                if !folders_only && is_tracked(g, path, only_links = true) leaf_is_link(g, path, mode);
+                else refuse_link(g, tprint("%/...", path), path);
+                keep_temporary = true;
+                continue;
+            }
+            object: *C.git_object;
+            if C.git_tree_entry_to_object(*object, g.repo.handle, entry) < 0 {
+                refuse_unknown(g, path);
+                keep_temporary = true;
+                return;
+            }
+            defer C.git_object_free(object);
+            scan_tree(g, cast(*C.git_tree) object, tprint("%/", path), folders_only);
+            if g.refusal.code != .OK keep_temporary = true;
+        } else if state == .LINK && !folders_only {
+            leaf_is_link(g, path, mode);
+            if g.refusal.code != .OK keep_temporary = true;
+        }
+    }
+}
+
+// The same for one path from a list, such as an index or a patch. Lists are close to sorted, so a folder is rarely asked
+// about twice in a row.
+scan_path :: (g: *Write_Guard, path: string, target_mode: u32) {
+    if g.refusal.code != .OK return;
+    if !in_scope(g, path) return;
+    folder := path;
+    while folder.count && folder[folder.count - 1] != #char "/" folder.count -= 1;
+    if folder != g.last_folder {
+        for i: 0..folder.count - 1 {
+            if folder[i] != #char "/" continue;
+            part := folder;
+            part.count = i;
+            state := link_state(tprint("%1%2", g.top, part));
+            if state == .LINK {
+                refuse_link(g, path, copy_temporary_string(part));
+                return;
+            }
+            if state == .UNKNOWN {
+                refuse_unknown(g, path);
+                return;
+            }
+            if state == .ABSENT break;
+        }
+        g.last_folder = copy_temporary_string(folder);
+    }
+    state := link_state(tprint("%1%2", g.top, path));
+    if state == .LINK leaf_is_link(g, path, target_mode);
+    if state == .UNKNOWN refuse_unknown(g, path);
+}
+
+// What a merge would put in the working tree. With a conflict where a file meets a folder, libgit2 also writes
+// "<path>~<side>", checking only that nothing it can reach is there, which a dangling link passes.
+scan_index :: (g: *Write_Guard, index: *C.git_index) {
+    count := cast(int) C.git_index_entrycount(index);
+    for i: 0..count - 1 {
+        if g.refusal.code != .OK return;
+        entry := C.git_index_get_byindex(index, cast(u64) i);
+        path := to_string(entry.path);
+        scan_path(g, path, entry.mode);
+        if C.git_index_entry_stage(entry) != 0 scan_side_files(g, path);
+    }
+}
+
+scan_side_files :: (g: *Write_Guard, path: string) {
+    Looking :: struct {
+        g: *Write_Guard;
+        prefix: string;
+        path: string;
+    }
+    folder := path;
+    while folder.count && folder[folder.count - 1] != #char "/" folder.count -= 1;
+    name := path;
+    name.data += folder.count;
+    name.count -= folder.count;
+    looking := Looking.{ g, tprint("%~", name), path };
+    visit_files(tprint("%1%2", g.top, folder), false, *looking, (info: *File_Visit_Info, looking: *Looking) {
+        if !has_prefix(info.short_name, looking.prefix) return;
+        if link_state(info.full_name) != .NOT_LINK refuse_link(looking.g, looking.path, copy_temporary_string(info.short_name));
+    }, visit_directories = true, follow_directory_symlinks = false);
+}
+
+// True if HEAD has a commit, which goes in `out`, for the caller to free.
+head_commit_or_null :: (repo: Git_Repository, out: **C.git_commit) -> bool {
+    id: Git_Oid;
+    if C.git_reference_name_to_id(c_oid(*id), repo.handle, "HEAD") < 0 return false;
+    return C.git_commit_lookup(out, repo.handle, c_oid(*id)) == 0;
+}
+
+// The commit a rebase will replay next, worked out on HEAD as libgit2 will do it.
+guard_next_operation :: (rebase: *Git_Rebase) -> Git_Error {
+    count := C.git_rebase_operation_entrycount(rebase.handle);
+    current := C.git_rebase_operation_current(rebase.handle);
+    next := ifx current == 0xffff_ffff_ffff_ffff then cast(u64) 0 else current + 1;
+    if next >= count return .{}; // libgit2 will end it.
+    operation := C.git_rebase_operation_byindex(rebase.handle, next);
+    if !operation return .{};
+    commit: *C.git_commit;
+    code := C.git_commit_lookup(*commit, rebase.repo.handle, *operation.id);
+    if code < 0 return make_error(code, "next_operation");
+    defer C.git_commit_free(commit);
+    ours: *C.git_commit;
+    if !head_commit_or_null(rebase.repo, *ours) return .{};
+    defer C.git_commit_free(ours);
+    merge_options := to_c(rebase.merge);
+    result: *C.git_index;
+    code = C.git_cherrypick_commit(*result, rebase.repo.handle, commit, ours, 0, *merge_options);
+    if code < 0 return make_error(code, "next_operation");
+    return guard_merge_result(rebase.repo, result, rebase.merge.checkout, "next_operation");
 }
 
 head_tree_or_null :: (repo: Git_Repository) -> *C.git_tree {
@@ -4557,111 +4907,10 @@ head_tree_or_null :: (repo: Git_Repository) -> *C.git_tree {
     return cast(*C.git_tree) object;
 }
 
-// On Windows, libgit2's working-tree iterator reports a link as what it points at, so a diff doesn't show it. Folders are
-// gone through there instead. (Elsewhere the diff shows links whatever core.symlinks says.)
-LINKS_HIDDEN_FROM_DIFFS :: OS == .WINDOWS;
-
-// Every symbolic link or junction on disk in the working tree, relative to its top, in temporary storage. Only used where
-// LINKS_HIDDEN_FROM_DIFFS. It asks about each entry itself: `visit_files` on Windows reads a link's tag whether or not
-// the entry has one, so an entry after a link can look like a link too, and a folder after one isn't gone into.
-links_on_disk :: (repo: Git_Repository) -> [..] string {
-    links: [..] string;
-    links.allocator = temp;
-    #if OS == .WINDOWS {
-        Windows_Api :: #import "Windows";
-        Entry_Kind :: enum { OTHER; FOLDER; LINK; }
-        kind_of :: (path: string) -> Entry_Kind {
-            CP_UTF8 :: 65001;
-            wide_count := Windows_Api.MultiByteToWideChar(CP_UTF8, 0, path.data, cast(s32) path.count, null, 0);
-            wide := NewArray(wide_count + 1, u16,, temp);
-            Windows_Api.MultiByteToWideChar(CP_UTF8, 0, path.data, cast(s32) path.count, wide.data, wide_count);
-            data: Windows_Api.WIN32_FIND_DATAW;
-            handle := Windows_Api.FindFirstFileW(wide.data, *data);
-            if handle == Windows_Api.INVALID_HANDLE_VALUE return .OTHER;
-            Windows_Api.FindClose(handle);
-            if data.dwFileAttributes & Windows_Api.FILE_ATTRIBUTE_REPARSE_POINT {
-                if data.dwReserved0 == 0xa000000c || data.dwReserved0 == 0xa0000003 return .LINK;
-            }
-            return ifx data.dwFileAttributes & Windows_Api.FILE_ATTRIBUTE_DIRECTORY then .FOLDER else .OTHER;
-        }
-        walk :: (folder: string, skip: int, links: *[..] string) {
-            names: [..] string;
-            names.allocator = temp;
-            visit_files(folder, false, *names, (info: *File_Visit_Info, names: *[..] string) {
-                array_add(names, copy_string(info.full_name,, temp));
-            }, visit_directories = true, follow_directory_symlinks = false);
-            for names {
-                path := copy_string(it,, temp);
-                for c, c_index: cast([] u8) path if c == #char "\\" path.data[c_index] = #char "/";
-                kind := kind_of(path);
-                if kind == .LINK {
-                    relative := path;
-                    relative.data += skip;
-                    relative.count -= skip;
-                    array_add(links, relative);
-                } else if kind == .FOLDER {
-                    last := path.count;
-                    while last > 0 && path[last - 1] != #char "/" last -= 1;
-                    name := path;
-                    name.data += last;
-                    name.count -= last;
-                    if name != ".git" walk(path, skip, links);
-                }
-            }
-        }
-        top := workdir(repo);
-        walk(top, top.count, *links);
-    }
-    return links;
-}
-
-// Every symbolic link in the working tree that HEAD doesn't have there, in temporary storage.
-links_in_working_tree :: (repo: Git_Repository, what: string) -> [..] string, Git_Error {
-    links: [..] string;
-    links.allocator = temp;
-    if is_bare(repo) return links, .{};
-    if LINKS_HIDDEN_FROM_DIFFS return links_on_disk(repo), .{};
-    tree := head_tree_or_null(repo);
-    defer if tree C.git_tree_free(tree);
-    diff, code := diff_for_links(repo, tree);
-    if code < 0 return links, make_error(code, what);
-    defer C.git_diff_free(diff);
-    for i: 0..cast(int) C.git_diff_num_deltas(diff) - 1 {
-        d := C.git_diff_get_delta(diff, cast(u64) i);
-        if d.new_file.mode == cast(u32) Git_File_Mode.LINK && d.status != .UNMODIFIED {
-            array_add(*links, copy_temporary_string(to_string(d.new_file.path)));
-        }
-    }
-    return links, .{};
-}
-
-// For a merge, cherry-pick, revert, rebase or submodule update asked to force: what they'll write isn't known yet.
-refuse_force_over_links :: (repo: Git_Repository, options: Git_Checkout_Options, what: string) -> Git_Error {
-    if !(options.strategy & .FORCE) || options.strategy & .DRY_RUN return .{};
-    links, error := links_in_working_tree(repo, what);
-    if error.code != .OK return error;
-    if links.count {
-        return .{ .CONFLICT, .CHECKOUT, tprint("git2.%: .FORCE would write through the symbolic link '%': remove it or don't force", what, links[0]) };
-    }
-    return .{};
-}
-
-// Whether a forced checkout of `paths` could write at or below `link`. Sets `unsure` for a pattern.
-paths_reach_link :: (paths: [] string, link: string) -> reach: bool, unsure: bool {
-    if !paths.count return true, false;
-    below :: (path: string, folder: string) -> bool {
-        return path.count > folder.count && path[folder.count] == #char "/" && has_prefix(path, folder);
-    }
-    for paths {
-        if it == link || below(it, link) || below(link, it) return true, false;
-        for c: cast([] u8) it if c == #char "*" || c == #char "?" || c == #char "[" || c == #char "\\" return true, true;
-    }
-    return false, false;
-}
-
-// Makes a forced checkout of `target`, a commit, tag or tree, safe, or says why it can't be. See [Git_Checkout_Options].
-prepare_forced_checkout :: (repo: Git_Repository, target: Git_Oid, options: Git_Checkout_Options, what: string) -> Git_Error {
-    if !(options.strategy & .FORCE) || options.strategy & .DRY_RUN || is_bare(repo) return .{};
+// Before a checkout of `target`, a commit, tag or tree. `may_replace` for a whole-tree checkout where `git` replaces a
+// link at a tracked path; `remove_links` false only looks. See [Git_Checkout_Options].
+guard_checkout :: (repo: Git_Repository, target: Git_Oid, options: Git_Checkout_Options, what: string, may_replace := true, remove_links := true) -> Git_Error {
+    if options.strategy & .DRY_RUN || is_bare(repo) return .{};
     object: *C.git_object;
     if C.git_object_lookup(*object, repo.handle, c_oid(*target), .ANY) < 0 return .{}; // The checkout will say so.
     defer C.git_object_free(object);
@@ -4670,47 +4919,98 @@ prepare_forced_checkout :: (repo: Git_Repository, target: Git_Oid, options: Git_
     defer C.git_object_free(peeled);
     tree := cast(*C.git_tree) peeled;
 
-    diff, code := diff_for_links(repo, tree);
+    g := start_guard(repo, options, may_replace, what);
+    scan_tree(*g, tree, "");
+    if g.head scan_tree(*g, g.head, "", folders_only = true);
+    if g.refusal.code == .OK && options.strategy & .FORCE {
+        keeper, keep_error := file_kept_by_git(repo, tree, options.paths, what);
+        if keep_error.code != .OK g.refusal = keep_error;
+        else if keeper g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: the untracked '%' is in the way of a file becoming a folder or a folder a file: move it first", what, keeper) };
+    }
+    return finish_guard(*g, remove_links);
+}
+
+// Before a merge, cherry-pick or revert, whose result is worked out here the same way, in memory. Links are never
+// replaced for these, and a tracked one with `.FORCE` is refused. Frees `result`.
+guard_merge_result :: (repo: Git_Repository, result: *C.git_index, options: Git_Checkout_Options, what: string) -> Git_Error {
+    defer C.git_index_free(result);
+    if options.strategy & .DRY_RUN return .{};
+    g := start_guard(repo, options, false, what);
+    scan_index(*g, result);
+    if g.head scan_tree(*g, g.head, "", folders_only = true);
+    return finish_guard(*g);
+}
+
+// Before applying a stash: its three commits have all it could write.
+guard_stash :: (repo: Git_Repository, stash_index: int, options: Git_Stash_Apply_Options, what: string) -> Git_Error {
+    if options.checkout.strategy & .DRY_RUN return .{};
+    id: Git_Oid;
+    found := false;
+    for stashes(repo) if it.index == stash_index {
+        id = it.id;
+        found = true;
+    }
+    if !found return .{}; // libgit2 will say so.
+    commit: *C.git_commit;
+    code := C.git_commit_lookup(*commit, repo.handle, c_oid(*id));
     if code < 0 return make_error(code, what);
-    defer C.git_diff_free(diff);
-    candidates: [..] string;
-    candidates.allocator = temp;
-    if LINKS_HIDDEN_FROM_DIFFS {
-        for links_on_disk(repo) {
-            entry: *C.git_tree_entry;
-            if C.git_tree_entry_bypath(*entry, tree, temp_c_string(it)) < 0 continue;
-            C.git_tree_entry_free(entry);
-            array_add(*candidates, it);
-        }
-    } else {
-        for i: 0..cast(int) C.git_diff_num_deltas(diff) - 1 {
-            d := C.git_diff_get_delta(diff, cast(u64) i);
-            if d.status != .TYPECHANGE || d.new_file.mode != cast(u32) Git_File_Mode.LINK continue;
-            array_add(*candidates, copy_temporary_string(to_string(d.new_file.path)));
+    defer C.git_commit_free(commit);
+    g := start_guard(repo, options.checkout, false, what);
+    tree: *C.git_tree;
+    if C.git_commit_tree(*tree, commit) == 0 {
+        scan_tree(*g, tree, "");
+        C.git_tree_free(tree);
+    }
+    for i: 0..cast(int) C.git_commit_parentcount(commit) - 1 {
+        if i == 0 continue; // HEAD as it was then: only what differs matters, and that's in the stash's own tree.
+        parent: *C.git_commit;
+        if C.git_commit_parent(*parent, commit, cast(u32) i) < 0 continue;
+        defer C.git_commit_free(parent);
+        parent_tree: *C.git_tree;
+        if C.git_commit_tree(*parent_tree, parent) == 0 {
+            scan_tree(*g, parent_tree, "");
+            C.git_tree_free(parent_tree);
         }
     }
-    links: [..] string;
-    links.allocator = temp;
-    for link: candidates {
-        reach, unsure := paths_reach_link(options.paths, link);
-        if !reach continue;
-        if unsure return .{ .CONFLICT, .CHECKOUT, tprint("git2.%: the symbolic link '%' may be in the way of a pattern in paths: remove it, or give exact paths", what, link) };
-        if options.strategy & .UPDATE_ONLY return .{ .CONFLICT, .CHECKOUT, tprint("git2.%: .UPDATE_ONLY would write through the symbolic link '%'", what, link) };
-        array_add(*links, link);
-    }
+    if g.head scan_tree(*g, g.head, "", folders_only = true);
+    return finish_guard(*g);
+}
 
-    keeper, keep_error := file_kept_by_git(repo, tree, options.paths, what);
-    if keep_error.code != .OK return keep_error;
-    if keeper return .{ .CONFLICT, .CHECKOUT, tprint("git2.%: the untracked '%' is in the way of a file becoming a folder or a folder a file: move it first", what, keeper) };
-
-    top := workdir(repo);
-    for links {
-        path := tprint("%1%2", top, it);
-        if !file_delete(path) && !delete_directory(path) {
-            return .{ .ERROR, .OS, tprint("git2.%: couldn't remove the symbolic link '%' to replace it", what, it) };
-        }
+// Before applying a patch to the working tree.
+guard_patch :: (repo: Git_Repository, diff: *C.git_diff, location: Git_Apply_Location) -> Git_Error {
+    if location == .INDEX return .{};
+    g := start_guard(repo, .{}, false, "apply");
+    g.only_index_links = true;
+    for i: 0..cast(int) C.git_diff_num_deltas(diff) - 1 {
+        delta := C.git_diff_get_delta(diff, cast(u64) i);
+        if delta.old_file.path scan_path(*g, to_string(delta.old_file.path), 0);
+        if delta.new_file.path scan_path(*g, to_string(delta.new_file.path), 0);
     }
-    return .{};
+    return finish_guard(*g);
+}
+
+// Before updating a submodule: its folder, and every folder above it. What it checks out inside isn't known until it's
+// fetched, so `submodule_notify` looks at those as libgit2 reports them, before it writes any.
+guard_submodule_folder :: (repo: Git_Repository, path: string) -> Git_Error {
+    g := start_guard(repo, .{}, false, "update_submodule");
+    g.only_index_links = true;
+    scan_path(*g, path, 0);
+    if g.refusal.code == .OK && link_state(tprint("%1%2", g.top, path)) == .LINK refuse_link(*g, path, path);
+    // The check above lets a link pass if the index has one; a submodule's folder never should be.
+    return finish_guard(*g);
+}
+
+// libgit2 calls this for each path a checkout will update, before it removes or writes anything, and stops if it's told to.
+submodule_notify :: (why: C.git_checkout_notify_t, path: *u8, baseline: *C.git_diff_file, target: *C.git_diff_file, workdir_file: *C.git_diff_file, payload: *void) -> s32 #c_call {
+    g := cast(*Write_Guard) payload;
+    if why != .UPDATED return 0;
+    stop := false;
+    push_context g.caller.* {
+        was_a_link := baseline && baseline.mode == cast(u32) Git_File_Mode.LINK;
+        scan_path(g, to_string(path), ifx was_a_link then cast(u32) Git_File_Mode.LINK else 0);
+        stop = g.refusal.code != .OK;
+    }
+    return ifx stop then cast(s32) Git_Error_Code.USER else 0;
 }
 
 // A file in the way of a forced checkout, which libgit2 mishandles. Where HEAD has a file and the target a folder, and
@@ -4732,6 +5032,7 @@ file_kept_by_git :: (repo: Git_Repository, target: *C.git_tree, paths: [] string
     // A file in the folder `path` on disk that `tree` doesn't have.
     untracked_below :: (top: string, path: string, tree: *C.git_tree) -> string {
         folder := tprint("%1%2", top, path);
+        if link_state(folder) != .NOT_LINK return "";
         folder_is_there, _ := is_directory(folder);
         if !folder_is_there return "";
         found := file_list(folder, recursive = true, follow_directory_symlinks = false,, temp);
@@ -4786,6 +5087,8 @@ parse_ignore_file :: (base: string, path: string) -> Ignore_File {
     result: Ignore_File;
     result.base = base;
     result.rules.allocator = temp;
+    // `git` doesn't follow a link here either.
+    if link_state(path) != .NOT_LINK return result;
     text, ok := read_entire_file(path, log_errors = false,, temp);
     if !ok return result;
     if has_prefix(text, "\xEF\xBB\xBF") {
@@ -4997,6 +5300,10 @@ rules_ignore :: (repo: Git_Repository, given: string) -> bool, Git_Error {
         if path[i] != #char "/" continue;
         base := path;
         base.count = i + 1;
+        // `git` doesn't read rules beyond a link.
+        folder := base;
+        folder.count = i;
+        if link_state(tprint("%1%2", top, folder)) != .NOT_LINK break;
         array_add(*files, parse_ignore_file(base, tprint("%1%2.gitignore", top, base)));
     }
     config, config_error := open_config(repo);
@@ -5016,8 +5323,9 @@ rules_ignore :: (repo: Git_Repository, given: string) -> bool, Git_Error {
         is_last := i == path.count;
         is_folder := !is_last || trailing_slash;
         if is_last && !is_folder {
+            // A link to a folder isn't a folder to `git`.
             folder_on_disk, _ := is_directory(tprint("%1%2", top, part));
-            is_folder = folder_on_disk;
+            is_folder = folder_on_disk && link_state(tprint("%1%2", top, part)) == .NOT_LINK;
         }
         name_start := i;
         while name_start > 0 && path[name_start - 1] != #char "/" name_start -= 1;

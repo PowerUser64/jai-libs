@@ -1259,42 +1259,10 @@ expect_clean :: (t: *Test, repo: Git_Repository) {
     for list expect(false, tprint("% is % after a forced checkout", it.path, it.status));
 }
 
-// Each way of forcing, over a link where a file is, a link where a folder is, and a link where the target adds a file.
-forced_checkouts_replace_links_and_write_nothing_through_them :: (t: *Test) {
-    Route :: enum { RESET_HARD; CHECKOUT_HEAD; CHECKOUT_TREE; CHECKOUT_BRANCH; FAST_FORWARD; }
-    routes := Route.[.RESET_HARD, .CHECKOUT_HEAD, .CHECKOUT_TREE, .CHECKOUT_BRANCH, .FAST_FORWARD];
-    for route: routes {
-        c := link_case(t, tprint("force-%", route));
-        defer close(*c.repo);
-        if !c.links_work skip(t, "this system won't make symbolic links for this user");
-        replace_with_link(t, c, "a.txt", c.outside_file);
-        replace_with_link(t, c, "d", c.outside_folder, to_folder = true);
-        replace_with_link(t, c, "fresh.txt", c.outside_file);
-        forced := Git_Checkout_Options.{ strategy = .FORCE };
-        error: Git_Error;
-        if route == {
-            case .RESET_HARD; error = reset(c.repo, c.tip, .HARD);
-            case .CHECKOUT_HEAD; error = checkout_head(c.repo, forced);
-            case .CHECKOUT_TREE; error = checkout_tree(c.repo, c.tip, forced);
-            case .CHECKOUT_BRANCH; error = checkout_branch(c.repo, "main", forced);
-            case .FAST_FORWARD;
-                // From the commit before, so the fast-forward has something to do.
-                expect_equal(create_reference(c.repo, "refs/heads/main", c.base, force = true).code, Git_Error_Code.OK);
-                error = fast_forward(c.repo, c.tip, forced);
-        }
-        expect(error.code == .OK, tprint("%: %", route, error_text(error)));
-        expect_outside_untouched(t, c);
-        expect_equal(read_file(t, tprint("%/a.txt", c.path)), "tracked\n");
-        expect_equal(read_file(t, tprint("%/d/f.txt", c.path)), "inner\n");
-        expect_equal(read_file(t, tprint("%/fresh.txt", c.path)), "fresh\n");
-        expect_clean(t, c.repo);
-    }
-} @test
-
 a_link_to_a_folder_where_a_file_belongs_is_replaced :: (t: *Test) {
     c := link_case(t, "link-to-folder");
     defer close(*c.repo);
-    if !c.links_work skip(t, "this system won't make symbolic links for this user");
+    if !c.links_work skip(t, no_links(t));
     replace_with_link(t, c, "a.txt", c.outside_folder, to_folder = true);
     error := reset(c.repo, c.tip, .HARD);
     expect(error.code == .OK, error_text(error));
@@ -1306,7 +1274,7 @@ a_link_to_a_folder_where_a_file_belongs_is_replaced :: (t: *Test) {
 links_are_left_alone_where_the_checkout_doesnt_reach :: (t: *Test) {
     c := link_case(t, "link-paths");
     defer close(*c.repo);
-    if !c.links_work skip(t, "this system won't make symbolic links for this user");
+    if !c.links_work skip(t, no_links(t));
     replace_with_link(t, c, "a.txt", c.outside_file);
     write_file(t, c.repo, "fresh.txt", "edited\n");
 
@@ -1330,21 +1298,21 @@ links_are_left_alone_where_the_checkout_doesnt_reach :: (t: *Test) {
     expect_equal(error.code, Git_Error_Code.CONFLICT);
     expect_outside_untouched(t, c);
 
-    // Its own path, and a parent's: replaced.
+    // Its own path: replaced. A folder above the path: refused, and the error names both.
     error = checkout_head(c.repo, .{ strategy = .FORCE, paths = .["a.txt"] });
     expect(error.code == .OK, error_text(error));
     expect_equal(read_file(t, tprint("%/a.txt", c.path)), "tracked\n");
     replace_with_link(t, c, "d", c.outside_folder, to_folder = true);
     error = checkout_head(c.repo, .{ strategy = .FORCE, paths = .["d/f.txt"] });
-    expect(error.code == .OK, error_text(error));
-    expect_equal(read_file(t, tprint("%/d/f.txt", c.path)), "inner\n");
+    expect_equal(error.code, Git_Error_Code.CONFLICT);
+    expect(contains(error.message, "symbolic link 'd'"), error.message);
     expect_outside_untouched(t, c);
 } @test
 
 stashing_over_a_link_writes_nothing_through_it :: (t: *Test) {
     c := link_case(t, "stash-link");
     defer close(*c.repo);
-    if !c.links_work skip(t, "this system won't make symbolic links for this user");
+    if !c.links_work skip(t, no_links(t));
     replace_with_link(t, c, "a.txt", c.outside_file);
     id, error := stash_save(c.repo, ADA);
     expect(error.code == .OK, error_text(error));
@@ -1381,7 +1349,7 @@ stashing_over_a_link_writes_nothing_through_it :: (t: *Test) {
 aborting_a_rebase_over_a_link_writes_nothing_through_it :: (t: *Test) {
     c := link_case(t, "abort-link");
     defer close(*c.repo);
-    if !c.links_work skip(t, "this system won't make symbolic links for this user");
+    if !c.links_work skip(t, no_links(t));
     make_branch(t, c.repo, "other", c.base);
     switch_to(t, c.repo, "other");
     write_file(t, c.repo, "o.txt", "o\n");
@@ -1402,7 +1370,7 @@ aborting_a_rebase_over_a_link_writes_nothing_through_it :: (t: *Test) {
 merge_family_never_writes_through_a_link :: (t: *Test) {
     c := link_case(t, "merge-family");
     defer close(*c.repo);
-    if !c.links_work skip(t, "this system won't make symbolic links for this user");
+    if !c.links_work skip(t, no_links(t));
     make_branch(t, c.repo, "side", c.base);
     switch_to(t, c.repo, "side");
     write_file(t, c.repo, "a.txt", "side changed\n");
@@ -1436,8 +1404,8 @@ merge_family_never_writes_through_a_link :: (t: *Test) {
     diff, parse_error := parse_patch(text);
     defer close(*diff);
     expect_equal(parse_error.code, Git_Error_Code.OK);
-    expect_equal(apply(c.repo, diff, .WORKDIR).code, Git_Error_Code.APPLY_FAIL);
-    expect_equal(apply(c.repo, diff, .WORKDIR, .{ only_hunks = .[0] }).code, Git_Error_Code.APPLY_FAIL);
+    expect_equal(apply(c.repo, diff, .WORKDIR).code, Git_Error_Code.CONFLICT);
+    expect_equal(apply(c.repo, diff, .WORKDIR, .{ only_hunks = .[0] }).code, Git_Error_Code.CONFLICT);
     added := "diff --git a/n.txt b/n.txt\nnew file mode 100644\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+new\n";
     expect(make_symlink(c.outside_file, tprint("%/n.txt", c.path)));
     new_file, new_error := parse_patch(added);
@@ -1889,7 +1857,7 @@ forced_submodule_update_refuses_over_a_link :: (t: *Test) {
     outside := tprint("%/sub-link-outside.txt", temp_dir(t));
     write_entire_file(outside, OUTSIDE_TEXT);
     expect(file_delete(tprint("%/sub/lib.txt", path)));
-    if !make_symlink(outside, tprint("%/sub/lib.txt", path)) skip(t, "this system won't make symbolic links for this user");
+    if !make_symlink(outside, tprint("%/sub/lib.txt", path)) skip(t, no_links(t));
     error := update_submodule(repo, "sub", .{ checkout = .{ strategy = .FORCE } });
     expect_equal(error.code, Git_Error_Code.CONFLICT);
     expect_equal(read_file(t, outside), OUTSIDE_TEXT);
@@ -2078,7 +2046,7 @@ picks_take_merge_options :: (t: *Test) {
 forced_merges_refuse_for_a_link_above_a_new_file :: (t: *Test) {
     c := link_case(t, "force-parent");
     defer close(*c.repo);
-    if !c.links_work skip(t, "this system won't make symbolic links for this user");
+    if !c.links_work skip(t, no_links(t));
     make_branch(t, c.repo, "side", c.tip);
     switch_to(t, c.repo, "side");
     write_file(t, c.repo, "d/added.txt", "added\n");
@@ -2259,39 +2227,570 @@ submodules_are_listed_sorted :: (t: *Test) {
 forced_checkouts_see_links_with_core_symlinks_off :: (t: *Test) {
     c := link_case(t, "symlinks-off");
     defer close(*c.repo);
-    if !c.links_work skip(t, "this system won't make symbolic links for this user");
+    if !c.links_work skip(t, no_links(t));
     config := open_config(c.repo, .LOCAL);
     defer close(*config);
     expect_equal(set_bool(config, "core.symlinks", false).code, Git_Error_Code.OK);
-    // And a file system taken to be case-sensitive, where libgit2 doesn't remove what's in the way by itself.
     expect_equal(set_bool(config, "core.ignorecase", false).code, Git_Error_Code.OK);
     // libgit2 keeps those settings from when it first read them: a fresh open sees these.
     close(*c.repo);
     open_error: Git_Error;
     c.repo, open_error = open_repository(c.path);
     expect_equal(open_error.code, Git_Error_Code.OK);
-    replace_with_link(t, c, "a.txt", c.outside_file);
     replace_with_link(t, c, "d", c.outside_folder, to_folder = true);
-    replace_with_link(t, c, "fresh.txt", c.outside_file);
-    expect(make_symlink(c.outside_file, tprint("%/unrelated", c.path)));
-
-    // Refusals see them too.
-    expect_equal(checkout_head(c.repo, .{ strategy = .FORCE, paths = .["*.txt"] }).code, Git_Error_Code.CONFLICT);
-    expect_equal(cherry_pick(c.repo, c.base, .{ merge = .{ checkout = .{ strategy = .FORCE } } }).code, Git_Error_Code.CONFLICT);
+    expect_equal(reset(c.repo, c.tip, .HARD).code, Git_Error_Code.CONFLICT);
     expect_outside_untouched(t, c);
-
+    expect(delete_link(tprint("%/d", c.path)));
+    expect_equal(reset(c.repo, c.tip, .HARD).code, Git_Error_Code.OK);
+    replace_with_link(t, c, "a.txt", c.outside_file);
     error := reset(c.repo, c.tip, .HARD);
     expect(error.code == .OK, error_text(error));
-    expect_outside_untouched(t, c);
     expect_equal(read_file(t, tprint("%/a.txt", c.path)), "tracked\n");
-    expect_equal(read_file(t, tprint("%/d/f.txt", c.path)), "inner\n");
-    expect_equal(read_file(t, tprint("%/fresh.txt", c.path)), "fresh\n");
-    // A link the target has nothing at stays.
-    expect_equal(read_file(t, tprint("%/unrelated", c.path)), OUTSIDE_TEXT);
-
-    // Stashing, which goes through libgit2's own reset otherwise.
-    replace_with_link(t, c, "a.txt", c.outside_file);
-    _, stash_error := stash_save(c.repo, ADA);
-    expect(stash_error.code == .OK || stash_error.code == .NOT_FOUND, error_text(stash_error));
     expect_outside_untouched(t, c);
+} @test
+
+delete_link :: (path: string) -> bool {
+    return file_delete(path) || delete_directory(path);
+}
+
+// ---- Every procedure that writes to the working tree, against every shape of link
+
+Shape :: enum {
+    UNTRACKED_PARENT; // n -> outside, and the target adds n/new.txt.
+    EXCLUDED_PARENT; // The same, excluded.
+    NESTED_PARENT; // d/sub -> outside, and the target adds d/sub/deep.txt.
+    TRACKED_PARENT; // d, tracked as a folder, -> outside.
+    UNTRACKED_LEAF; // fresh.txt -> a file outside, and the target adds fresh.txt.
+    IGNORED_LEAF; // The same, ignored.
+    DANGLING_LEAF; // fresh.txt -> a file that isn't there yet, outside.
+    TRACKED_LEAF; // a.txt, tracked as a file, -> a file outside.
+}
+
+Writer :: enum {
+    RESET_HARD; CHECKOUT_TREE_FORCED; CHECKOUT_BRANCH_FORCED; FAST_FORWARD_FORCED;
+    CHECKOUT_HEAD_FORCED; STASH_SAVE; REBASE_ABORT;
+    CHECKOUT_TREE; CHECKOUT_BRANCH; FAST_FORWARD; MERGE; MERGE_FORCED; CHERRY_PICK; CHERRY_PICK_FORCED; REVERT; REVERT_FORCED;
+    REBASE_START; REBASE_START_FORCED; REBASE_NEXT; STASH_APPLY; STASH_APPLY_FORCED; STASH_POP; APPLY_WORKDIR; APPLY_BOTH; APPLY_HUNKS;
+}
+
+// A link is refused unless the writer replaces a tracked link, or writes nothing near this shape: these three only put
+// back what HEAD has, which has no n/new.txt or fresh.txt.
+writer_result :: (writer: Writer, shape: Shape) -> ok: bool, replaced: bool {
+    forced_whole_tree := writer == .RESET_HARD || writer == .CHECKOUT_TREE_FORCED || writer == .CHECKOUT_BRANCH_FORCED || writer == .FAST_FORWARD_FORCED;
+    back_to_head := writer == .CHECKOUT_HEAD_FORCED || writer == .STASH_SAVE || writer == .REBASE_ABORT;
+    if forced_whole_tree return shape == .TRACKED_LEAF, shape == .TRACKED_LEAF;
+    if back_to_head {
+        if shape == .TRACKED_LEAF return true, true;
+        return shape != .TRACKED_PARENT, false;
+    }
+    return false, false;
+}
+
+every_writer_against_every_link_shape :: (t: *Test) {
+    pin_temp_dir(t);
+    number := 0;
+    for shape_value: enum_values_as_s64(Shape) for writer_value: enum_values_as_s64(Writer) {
+        shape := cast(Shape) shape_value;
+        writer := cast(Writer) writer_value;
+        number += 1;
+        name := tprint("w%", number);
+        outside := tprint("%/%-out", temp_dir(t), name);
+        make_directory_if_it_does_not_exist(tprint("%/folder", outside), recursive = true);
+        outside_file := tprint("%/file.txt", outside);
+        write_entire_file(outside_file, OUTSIDE_TEXT);
+        write_entire_file(tprint("%/folder/kept.txt", outside), OUTSIDE_TEXT);
+        if !make_symlink(outside_file, tprint("%/probe", outside)) skip(t, no_links(t));
+
+        repo, path := new_repository(t, name);
+        defer close(*repo);
+        write_file(t, repo, "a.txt", "base\n");
+        write_file(t, repo, "kept.txt", "kept\n");
+        write_file(t, repo, "d/f.txt", "base\n");
+        base := commit_all(t, repo, "Base\n");
+        make_branch(t, repo, "side", base);
+        make_branch(t, repo, "ahead", base);
+
+        // What everything wants to write.
+        switch_to(t, repo, "side");
+        write_tip :: (t: *Test, repo: Git_Repository) {
+            write_file(t, repo, "a.txt", "tip\n");
+            write_file(t, repo, "d/f.txt", "tip\n");
+            write_file(t, repo, "fresh.txt", "tip\n");
+            write_file(t, repo, "n/new.txt", "tip\n");
+            write_file(t, repo, "d/sub/deep.txt", "tip\n");
+        }
+        write_tip(t, repo);
+        tip := commit_all(t, repo, "Tip\n");
+        tip_tree := lookup_tree(repo, resolve_revision(repo, "HEAD^{tree}"));
+        defer close(*tip_tree);
+        base_tree := lookup_tree(repo, resolve_revision(repo, tprint("%^{tree}", to_hex(base))));
+        defer close(*base_tree);
+        diff := diff_trees(repo, base_tree, tip_tree);
+        patch_bytes := patch_text(diff);
+        defer free(patch_bytes);
+        close(*diff);
+        // The same taken away, so a revert of this puts it back.
+        expect_equal(reset(repo, base, .HARD).code, Git_Error_Code.OK);
+        expect_equal(reset(repo, tip, .SOFT).code, Git_Error_Code.OK);
+        {
+            index := open_index(repo);
+            defer close(*index);
+            expect_equal(read(*index).code, Git_Error_Code.OK);
+            expect_equal(read_tree(*index, base_tree).code, Git_Error_Code.OK);
+            expect_equal(write(*index).code, Git_Error_Code.OK);
+            undo_tree := write_tree(*index);
+            undone, undo_error := create_commit(repo, "refs/heads/undo", ADA, ADA, "Undo\n", undo_tree, .[tip]);
+            expect_equal(undo_error.code, Git_Error_Code.OK);
+        }
+        expect_equal(reset(repo, tip, .SOFT).code, Git_Error_Code.OK);
+        expect_equal(reset(repo, tip, .HARD).code, Git_Error_Code.OK);
+        switch_to(t, repo, "main");
+        expect_equal(checkout_head(repo, .{ strategy = .FORCE | .REMOVE_UNTRACKED }).code, Git_Error_Code.OK);
+
+        // Each writer's starting point.
+        rebase: Git_Rebase;
+        defer close(*rebase);
+        if writer == {
+            case .REVERT; #through;
+            case .REVERT_FORCED;
+                switch_to(t, repo, "undo");
+            case .STASH_APPLY; #through;
+            case .STASH_APPLY_FORCED; #through;
+            case .STASH_POP;
+                write_tip(t, repo);
+                _, stash_error := stash_save(repo, ADA, .{ include_untracked = true });
+                expect(stash_error.code == .OK, error_text(stash_error));
+            case .STASH_SAVE;
+                write_file(t, repo, "kept.txt", "dirty\n");
+            case .REBASE_ABORT;
+                make_branch(t, repo, "other", base);
+                switch_to(t, repo, "other");
+                write_file(t, repo, "o.txt", "o\n");
+                other := commit_all(t, repo, "Other\n");
+                switch_to(t, repo, "main");
+                write_file(t, repo, "m.txt", "m\n");
+                commit_all(t, repo, "M\n");
+                start_error: Git_Error;
+                rebase, start_error = start_rebase(repo, other);
+                expect(start_error.code == .OK, error_text(start_error));
+            case .REBASE_NEXT;
+                // Replaying the tip's commit, on a commit beside it.
+                write_file(t, repo, "m.txt", "m\n");
+                mine := commit_all(t, repo, "M\n");
+                switch_to(t, repo, "side");
+                start_error: Git_Error;
+                rebase, start_error = start_rebase(repo, mine);
+                expect(start_error.code == .OK, error_text(start_error));
+        }
+
+        // The link.
+        file_target := tprint("%/file.txt", outside);
+        folder_target := tprint("%/folder", outside);
+        exclude :: (t: *Test, path: string, pattern: string) {
+            write_entire_file(tprint("%/.git/info/exclude", path), tprint("%\n", pattern));
+        }
+        if shape == {
+            case .UNTRACKED_PARENT; expect(make_symlink(folder_target, tprint("%/n", path), to_folder = true));
+            case .EXCLUDED_PARENT;
+                expect(make_symlink(folder_target, tprint("%/n", path), to_folder = true));
+                exclude(t, path, "n");
+            case .NESTED_PARENT; expect(make_symlink(folder_target, tprint("%/d/sub", path), to_folder = true));
+            case .TRACKED_PARENT;
+                expect(delete_directory_tree(tprint("%/d", path)));
+                expect(make_symlink(folder_target, tprint("%/d", path), to_folder = true));
+            case .UNTRACKED_LEAF; expect(make_symlink(file_target, tprint("%/fresh.txt", path)));
+            case .IGNORED_LEAF;
+                expect(make_symlink(file_target, tprint("%/fresh.txt", path)));
+                exclude(t, path, "fresh.txt");
+            case .DANGLING_LEAF; expect(make_symlink(tprint("%/dangling.txt", outside), tprint("%/fresh.txt", path)));
+            case .TRACKED_LEAF;
+                expect(file_delete(tprint("%/a.txt", path)));
+                expect(make_symlink(file_target, tprint("%/a.txt", path)));
+        }
+
+        forced := Git_Checkout_Options.{ strategy = .FORCE };
+        forced_merge := Git_Merge_Options.{ checkout = forced };
+        error: Git_Error;
+        if writer == {
+            case .RESET_HARD; error = reset(repo, tip, .HARD);
+            case .CHECKOUT_TREE_FORCED; error = checkout_tree(repo, tip, forced);
+            case .CHECKOUT_BRANCH_FORCED; error = checkout_branch(repo, "side", forced);
+            case .FAST_FORWARD_FORCED; error = fast_forward(repo, tip, forced);
+            case .CHECKOUT_HEAD_FORCED; error = checkout_head(repo, forced);
+            case .STASH_SAVE; _, error = stash_save(repo, ADA);
+            case .REBASE_ABORT; error = abort(*rebase);
+            case .CHECKOUT_TREE; error = checkout_tree(repo, tip);
+            case .CHECKOUT_BRANCH; error = checkout_branch(repo, "side");
+            case .FAST_FORWARD; error = fast_forward(repo, tip);
+            case .MERGE; error = merge(repo, tip);
+            case .MERGE_FORCED; error = merge(repo, tip, forced_merge);
+            case .CHERRY_PICK; error = cherry_pick(repo, tip);
+            case .CHERRY_PICK_FORCED; error = cherry_pick(repo, tip, .{ merge = forced_merge });
+            case .REVERT; error = revert(repo, head_id(repo));
+            case .REVERT_FORCED; error = revert(repo, head_id(repo), .{ merge = forced_merge });
+            case .REBASE_START;
+                started: Git_Rebase;
+                started, error = start_rebase(repo, tip);
+                close(*started);
+            case .REBASE_START_FORCED;
+                started: Git_Rebase;
+                started, error = start_rebase(repo, tip, .{ merge = forced_merge });
+                close(*started);
+            case .REBASE_NEXT; _, _, error = next_operation(*rebase);
+            case .STASH_APPLY; error = stash_apply(repo);
+            case .STASH_APPLY_FORCED; error = stash_apply(repo, 0, .{ checkout = forced });
+            case .STASH_POP; error = stash_pop(repo);
+            case .APPLY_WORKDIR; #through;
+            case .APPLY_BOTH; #through;
+            case .APPLY_HUNKS;
+                parsed, parse_error := parse_patch(patch_bytes);
+                defer close(*parsed);
+                expect_equal(parse_error.code, Git_Error_Code.OK);
+                if writer == .APPLY_WORKDIR error = apply(repo, parsed, .WORKDIR);
+                if writer == .APPLY_BOTH error = apply(repo, parsed, .BOTH);
+                if writer == .APPLY_HUNKS {
+                    // Every hunk, so every file's in play.
+                    count := 0;
+                    for 0..delta_count(parsed) - 1 {
+                        patch := open_patch(parsed, it);
+                        defer close(*patch);
+                        for hunks(patch) count += 1;
+                    }
+                    all := NewArray(count, int,, temp);
+                    for 0..count - 1 all[it] = it;
+                    error = apply(repo, parsed, .WORKDIR, .{ only_hunks = all });
+                }
+        }
+
+        // Whatever else, nothing moved outside.
+        label := tprint("% over %", writer, shape);
+        expect_equal(read_file(t, outside_file), OUTSIDE_TEXT);
+        expect_equal(read_file(t, tprint("%/folder/kept.txt", outside)), OUTSIDE_TEXT);
+        names := file_list(outside, recursive = true, follow_directory_symlinks = false,, temp);
+        expect(names.count == 3, tprint("%: % files outside, should be 3: %", label, names.count, names));
+
+        want_ok, want_replaced := writer_result(writer, shape);
+        if want_ok {
+            expect(error.code == .OK, tprint("%: %", label, error_text(error)));
+            if want_replaced expect(read_file(t, tprint("%/a.txt", path)) != OUTSIDE_TEXT, tprint("%: a.txt is still the link", label));
+        } else {
+            if shape == .TRACKED_LEAF {
+                // A change to a tracked file, for the operation's own check to refuse: libgit2 sees to this one.
+                expect(error.code != .OK, tprint("%: should be refused", label));
+            } else {
+                expect(error.code == .CONFLICT, tprint("%: should be refused, got %", label, error_text(error)));
+                expect(contains(error.message, "symbolic link"), tprint("%: %", label, error.message));
+            }
+        }
+        reset_temporary_storage();
+        pin_temp_dir(t);
+    }
+} @test
+
+// ---- A submodule's folder, or something inside it, being a link
+
+two_commit_submodule :: (t: *Test, name: string) -> Git_Repository, string, Git_Repository, string {
+    repo, path, lib, first := submodule_with_commit(t, name);
+    return repo, path, lib, tprint("%/%-outside", temp_dir(t), name);
+}
+
+submodule_folder_as_a_link_is_refused :: (t: *Test) {
+    repo, path, lib, outside := two_commit_submodule(t, "sub-is-link");
+    defer close(*repo);
+    defer close(*lib);
+    make_directory_if_it_does_not_exist(outside, recursive = true);
+    write_entire_file(tprint("%/kept.txt", outside), OUTSIDE_TEXT);
+    delete_directory(tprint("%/sub", path));
+    if !make_symlink(outside, tprint("%/sub", path), to_folder = true) skip(t, no_links(t));
+    error := update_submodule(repo, "sub");
+    expect_equal(error.code, Git_Error_Code.CONFLICT);
+    expect(contains(error.message, "symbolic link 'sub'"), error.message);
+    names := file_list(outside, recursive = true, follow_directory_symlinks = false,, temp);
+    expect_equal(names.count, 1);
+} @test
+
+submodule_folder_below_a_link_is_refused :: (t: *Test) {
+    pin_temp_dir(t);
+    lib, lib_path := new_repository(t, "below-link-lib");
+    defer close(*lib);
+    write_file(t, lib, "lib.txt", "library\n");
+    lib_commit := commit_all(t, lib, "Library\n");
+    repo, path := new_repository(t, "below-link");
+    defer close(*repo);
+    gitmodules := tprint("[submodule \"s\"]\n\tpath = vendor/s\n\turl = %\n", file_url(lib_path));
+    write_file(t, repo, ".gitmodules", gitmodules);
+    vendor := make_tree_builder(repo);
+    defer close(*vendor);
+    expect_equal(insert(*vendor, "s", lib_commit, .COMMIT).code, Git_Error_Code.OK);
+    root := make_tree_builder(repo);
+    defer close(*root);
+    expect_equal(insert(*root, ".gitmodules", write_blob(repo, gitmodules), .BLOB).code, Git_Error_Code.OK);
+    expect_equal(insert(*root, "vendor", write_tree(*vendor), .TREE).code, Git_Error_Code.OK);
+    _, commit_error := create_commit(repo, "HEAD", ADA, ADA, "With\n", write_tree(*root));
+    expect_equal(commit_error.code, Git_Error_Code.OK);
+    expect_equal(checkout_head(repo, .{ strategy = .FORCE }).code, Git_Error_Code.OK);
+
+    outside := tprint("%/below-link-outside", temp_dir(t));
+    make_directory_if_it_does_not_exist(tprint("%/s", outside), recursive = true);
+    expect(delete_directory(tprint("%/vendor/s", path)));
+    expect(delete_directory(tprint("%/vendor", path)));
+    if !make_symlink(outside, tprint("%/vendor", path), to_folder = true) skip(t, no_links(t));
+    error := update_submodule(repo, "s");
+    expect_equal(error.code, Git_Error_Code.CONFLICT);
+    names := file_list(outside, recursive = true, follow_directory_symlinks = false,, temp);
+    expect_equal(names.count, 0);
+} @test
+
+// Inside it, what's written isn't known until it's fetched: libgit2's notification before writing catches these.
+inside_a_submodule_links_are_refused_too :: (t: *Test) {
+    pin_temp_dir(t);
+    Inner :: enum { FOLDER; LEAF; FORCED_LEAF; }
+    for shape_value: enum_values_as_s64(Inner) {
+        inner_shape := cast(Inner) shape_value;
+        repo, path, lib, first := submodule_with_commit(t, tprint("sub-inner-%", inner_shape));
+        defer close(*repo);
+        defer close(*lib);
+        expect_equal(update_submodule(repo, "sub").code, Git_Error_Code.OK);
+
+        // The library moves on, and the parent records that, so the update must fetch it and write these.
+        write_file(t, lib, "lib.txt", "second\n");
+        write_file(t, lib, "added.txt", "added\n");
+        write_file(t, lib, "folder/new.txt", "new\n");
+        second := commit_all(t, lib, "Second\n");
+        tree := lookup_tree(repo, resolve_revision(repo, "HEAD^{tree}"));
+        defer close(*tree);
+        builder := make_tree_builder(repo, tree);
+        defer close(*builder);
+        expect_equal(insert(*builder, "sub", second, .COMMIT).code, Git_Error_Code.OK);
+        new_tree := write_tree(*builder);
+        _, commit_error := create_commit(repo, "HEAD", ADA, ADA, "Moves it\n", new_tree, .[head_id(repo)]);
+        expect_equal(commit_error.code, Git_Error_Code.OK);
+        index := open_index(repo);
+        defer close(*index);
+        changed := lookup_tree(repo, new_tree);
+        defer close(*changed);
+        expect_equal(read_tree(*index, changed).code, Git_Error_Code.OK);
+        expect_equal(write(*index).code, Git_Error_Code.OK);
+
+        outside := tprint("%/%-outside", temp_dir(t), inner_shape);
+        make_directory_if_it_does_not_exist(outside, recursive = true);
+        outside_file := tprint("%/file.txt", outside);
+        write_entire_file(outside_file, OUTSIDE_TEXT);
+        options: Git_Submodule_Update_Options;
+        if inner_shape == .FOLDER {
+            if !make_symlink(outside, tprint("%/sub/folder", path), to_folder = true) skip(t, no_links(t));
+        } else {
+            if !make_symlink(outside_file, tprint("%/sub/added.txt", path)) skip(t, no_links(t));
+            if inner_shape == .FORCED_LEAF options.checkout.strategy = .FORCE;
+        }
+        error := update_submodule(repo, "sub", options);
+        expect(error.code == .CONFLICT, tprint("%: %", inner_shape, error_text(error)));
+        expect_equal(read_file(t, outside_file), OUTSIDE_TEXT);
+        names := file_list(outside, recursive = true, follow_directory_symlinks = false,, temp);
+        expect_equal(names.count, 1);
+    }
+} @test
+
+// ---- A patch naming a way out
+
+patches_cant_reach_outside :: (t: *Test) {
+    repo, path := new_repository(t, "patch-escape");
+    defer close(*repo);
+    write_file(t, repo, "a.txt", "a\n");
+    commit_all(t, repo, "Base\n");
+    text := "diff --git a/../escaped.txt b/../escaped.txt\nnew file mode 100644\n--- /dev/null\n+++ b/../escaped.txt\n@@ -0,0 +1 @@\n+out\n";
+    diff, error := parse_patch(text);
+    defer close(*diff);
+    if error.code == .OK {
+        expect(apply(repo, diff, .WORKDIR).code != .OK);
+    }
+    expect(!file_exists(tprint("%/../escaped.txt", path)));
+} @test
+
+// ---- What can't be checked fails closed
+
+a_name_that_cant_be_checked_is_refused :: (t: *Test) {
+    repo, path := new_repository(t, "long-name");
+    defer close(*repo);
+    write_file(t, repo, "a.txt", "a\n");
+    base := commit_all(t, repo, "Base\n");
+    blob := write_blob(repo, "x\n");
+    tree := lookup_tree(repo, resolve_revision(repo, "HEAD^{tree}"));
+    defer close(*tree);
+    builder := make_tree_builder(repo, tree);
+    defer close(*builder);
+    // Longer than any file system's name limit: link_state gets an error, not an answer.
+    long_name := builder_to_string(*make_long_name(),, temp);
+    expect_equal(insert(*builder, long_name, blob, .BLOB).code, Git_Error_Code.OK);
+    with_long := create_commit(repo, "", ADA, ADA, "Long\n", write_tree(*builder), .[base]);
+    error := reset(repo, with_long, .HARD);
+    expect_equal(error.code, Git_Error_Code.CONFLICT);
+    expect(contains(error.message, "couldn't tell"), error.message);
+    expect(head_id(repo) == base);
+} @test
+
+make_long_name :: () -> String_Builder {
+    b: String_Builder;
+    b.allocator = temp;
+    for 1..400 append(*b, "x");
+    return b;
+}
+
+// ---- Tracked links, changing as `git` changes them
+
+a_tracked_link_can_change :: (t: *Test) {
+    pin_temp_dir(t);
+    repo, path := new_repository(t, "tracked-link");
+    defer close(*repo);
+    write_file(t, repo, "real/f.txt", "f\n");
+    write_file(t, repo, "x.txt", "x\n");
+    if !make_symlink("real", tprint("%/l", path), to_folder = true) skip(t, no_links(t));
+    config := open_config(repo, .LOCAL);
+    defer close(*config);
+    symlinks, symlinks_error := get_bool(config, "core.symlinks");
+    if symlinks_error.code == .OK && !symlinks skip(t, "core.symlinks is off here, so a link isn't tracked as one");
+    with_link := commit_all(t, repo, "With a link\n");
+
+    // A link to a folder becoming a real folder, and back, by every checkout: `git` does it, nothing false refuses it.
+    expect(delete_link(tprint("%/l", path)));
+    write_file(t, repo, "l/inside.txt", "inside\n");
+    with_folder := commit_all(t, repo, "Now a folder\n");
+    expect_equal(reset(repo, with_link, .HARD).code, Git_Error_Code.OK);
+    expect_equal(read_file(t, tprint("%/l/f.txt", path)), "f\n");
+    error := checkout_tree(repo, with_folder);
+    expect(error.code == .OK, error_text(error));
+    expect_equal(read_file(t, tprint("%/l/inside.txt", path)), "inside\n");
+    expect(!file_exists(tprint("%/real/inside.txt", path)), "written through the link");
+    expect_equal(reset(repo, with_link, .HARD).code, Git_Error_Code.OK);
+    error = reset(repo, with_folder, .HARD);
+    expect(error.code == .OK, error_text(error));
+    expect_equal(read_file(t, tprint("%/l/inside.txt", path)), "inside\n");
+    expect(!file_exists(tprint("%/real/inside.txt", path)), "written through the link");
+    if !have_git() skip(t, no_git(t));
+    run_git(t, path, "reset", "-q", "--hard", to_hex(with_link));
+    expect_equal(read_file(t, tprint("%/l/f.txt", path)), "f\n");
+    run_git(t, path, "reset", "-q", "--hard", to_hex(with_folder));
+    expect_equal(read_file(t, tprint("%/l/inside.txt", path)), "inside\n");
+} @test
+
+// ---- is_ignored's own reading of the rules, where each could go wrong
+
+ignore_rules_are_read_as_git_reads_them :: (t: *Test) {
+    pin_temp_dir(t);
+    Case :: struct { rules: string; path: string; ignored: bool; }
+    cases := Case.[
+        // The last matching line wins, not the first.
+        .{ "*.x\n!a.x\n", "a.x", false },
+        .{ "!a.x\n*.x\n", "a.x", true },
+        // A byte-order mark on the first line.
+        .{ "\xEF\xBB\xBFfirst\n", "first", true },
+        // CR at line ends; comments; trailing spaces, and an escaped one.
+        .{ "crlf\r\n", "crlf", true },
+        .{ "#not\n", "#not", false },
+        .{ "trail   \n", "trail", true },
+        // Classes.
+        .{ "[a-c].q\n", "b.q", true },
+        .{ "[a-c].q\n", "d.q", false },
+        .{ "[!a].q\n", "a.q", false },
+        .{ "[!a].q\n", "b.q", true },
+        .{ "[[:digit:]].q\n", "7.q", true },
+        .{ "[[:digit:]].q\n", "x.q", false },
+        // A star doesn't cross "/" in a path pattern; ** does.
+        .{ "a/*.q\n", "a/b/c.q", false },
+        .{ "a/**/c.q\n", "a/b/x/c.q", true },
+    ];
+    for cases {
+        repo, path := new_repository(t, tprint("rule-%", it_index));
+        defer close(*repo);
+        write_file(t, repo, ".gitignore", it.rules);
+        got, error := is_ignored(repo, it.path);
+        expect_equal(error.code, Git_Error_Code.OK);
+        expect(got == it.ignored, tprint("% with % should be %", it.path, it.rules, it.ignored));
+        if have_git() {
+            _, ok := run_git(t, path, "check-ignore", "--no-index", "-q", "--", it.path, expect_exit = ifx it.ignored then cast(s32) 0 else 1);
+            expect(ok, tprint("git disagrees about % with %", it.path, it.rules));
+        }
+    }
+    if !have_git() skip(t, no_git(t));
+} @test
+
+ignore_rules_look_at_the_disk_and_the_settings :: (t: *Test) {
+    repo, path := new_repository(t, "ignore-disk");
+    defer close(*repo);
+    write_file(t, repo, ".gitignore", "out/\n*.low\n");
+    // A folder on disk needs no trailing "/" to match; a file of that name doesn't match.
+    write_file(t, repo, "out/x.txt", "x\n");
+    got := is_ignored(repo, "out");
+    expect(got, "a folder on disk should match out/");
+    write_file(t, repo, "sub/out", "a file\n");
+    got = is_ignored(repo, "sub/out");
+    expect(!got, "a file shouldn't match out/");
+    // The repository's own folder.
+    got = is_ignored(repo, ".git");
+    expect(got);
+    got = is_ignored(repo, ".git/config");
+    expect(got);
+    // Case only with core.ignorecase on.
+    config := open_config(repo, .LOCAL);
+    defer close(*config);
+    expect_equal(set_bool(config, "core.ignorecase", false).code, Git_Error_Code.OK);
+    got = is_ignored(repo, "A.LOW");
+    expect(!got, "case should matter");
+    expect_equal(set_bool(config, "core.ignorecase", true).code, Git_Error_Code.OK);
+    got = is_ignored(repo, "A.LOW");
+    expect(got, "case shouldn't matter");
+    expect_equal(set_bool(config, "core.ignorecase", false).code, Git_Error_Code.OK);
+
+    // A link to a folder isn't a folder, and rules beyond a link aren't read.
+    write_file(t, repo, "target/.gitignore", "inside\n");
+    if !make_symlink("target", tprint("%/lnk", path), to_folder = true) skip(t, no_links(t));
+    write_file(t, repo, ".gitignore", "lnk/\n");
+    got = is_ignored(repo, "lnk");
+    expect(!got, "a link to a folder isn't a folder");
+    write_file(t, repo, ".gitignore", "");
+    got = is_ignored(repo, "lnk/inside");
+    expect(!got, "rules beyond a link shouldn't be read");
+} @test
+
+// ---- Each raw call that writes has its guard
+
+every_raw_writer_is_guarded :: (t: *Test) {
+    writers := string.[
+        "C.git_checkout_head(", "C.git_checkout_tree(", "C.git_checkout_index(", "C.git_reset(", "C.git_merge(", "C.git_cherrypick(",
+        "C.git_revert(", "C.git_rebase_init(", "C.git_rebase_next(", "C.git_rebase_abort(", "C.git_stash_apply(", "C.git_stash_pop(",
+        "C.git_stash_save_with_opts(", "C.git_submodule_update(", "C.git_apply(",
+    ];
+    source, ok := read_entire_file(tprint("%../module.jai", #filepath),, temp);
+    expect(ok, "couldn't read module.jai");
+    found := 0;
+    start_of_procedure := 0;
+    lines := split(source, "\n",, temp);
+    for line, line_index: lines {
+        if contains(line, " :: (") && line.count && line[0] != #char " " && line[0] != #char "/" start_of_procedure = line_index;
+        for writer: writers if contains(line, writer) {
+            found += 1;
+            guarded := false;
+            for i: start_of_procedure..line_index if contains(lines[i], "guard_") guarded = true;
+            expect(guarded, tprint("module.jai:%: % has no guard_ call before it in its procedure", line_index + 1, writer));
+        }
+    }
+    expect(found >= 15, tprint("found only % raw writers: has the module changed?", found));
+} @test
+
+// ---- A signature's two sides, from the environment
+
+default_signature_tells_author_from_committer :: (t: *Test) {
+    repo, _ := new_repository(t, "sig-env");
+    defer close(*repo);
+    config := open_config(repo, .LOCAL);
+    defer close(*config);
+    expect_equal(set_string(config, "user.name", "Config").code, Git_Error_Code.OK);
+    expect_equal(set_string(config, "user.email", "config@example.com").code, Git_Error_Code.OK);
+    saved := copy_string(environment_value("GIT_COMMITTER_NAME"),, temp);
+    set_environment_value("GIT_COMMITTER_NAME", "Environment Committer");
+    author, committer, error := default_signature(repo);
+    set_environment_value("GIT_COMMITTER_NAME", saved);
+    expect_equal(error.code, Git_Error_Code.OK);
+    expect_equal(committer.name, "Environment Committer");
+    expect(author.name != committer.name);
 } @test

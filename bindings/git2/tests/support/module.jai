@@ -206,6 +206,28 @@ no_git :: (t: *Test) -> string {
     return "git isn't installed: nothing to compare with";
 }
 
+// Sets or, given "", clears a variable. Tests run one at a time in a process.
+set_environment_value :: (name: string, value: string) {
+    #if OS == .WINDOWS {
+        kernel32 :: #system_library "kernel32";
+        SetEnvironmentVariableA :: (name: *u8, value: *u8) -> s32 #foreign kernel32;
+        SetEnvironmentVariableA(temp_c_string(name), ifx value then temp_c_string(value) else null);
+    } else {
+        libc :: #system_library "libc";
+        setenv :: (name: *u8, value: *u8, overwrite: s32) -> s32 #foreign libc;
+        unsetenv :: (name: *u8) -> s32 #foreign libc;
+        if value setenv(temp_c_string(name), temp_c_string(value), 1);
+        else unsetenv(temp_c_string(name));
+    }
+}
+
+// The reason for `skip(t, no_links(t))`, where this user can't make symbolic links. CI can, so it's a failure there: the
+// tests that need them are the ones saying nothing writes through them.
+no_links :: (t: *Test) -> string {
+    if environment_value("CI") fail(t, "this CI machine won't make symbolic links, so these checks can't run");
+    return "this system won't make symbolic links for this user";
+}
+
 environment_value :: (name: string) -> string {
     #if OS == .WINDOWS {
         kernel32 :: #system_library "kernel32";
