@@ -206,7 +206,7 @@ walk_column :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
             inner := find_column(w, slice(path, 0, path.count - suffix.count));
             if inner && (inner.nullable || inner.class == .ID) {
                 out := column_operand(w, inner, node);
-                if inner.class == .ID out.class = .INT;
+                if inner.class == .ID out.class = ifx inner.sql_type == "TEXT" then Value_Class.TEXT else .INT;
                 return out;
             }
         }
@@ -563,7 +563,7 @@ need_number :: (w: *Filter_Walk, a: *Operand, integers_only: bool, node: *Code_N
         p.expected = ifx integers_only then Value_Class.INT else .FLOAT;
         return true;
     }
-    if a.kind == .VALUE && (a.class == .INT || a.class == .ID || (a.class == .FLOAT && !integers_only)) return true;
+    if a.kind == .VALUE && (a.class == .INT || (a.class == .ID && !is_text_id(a)) || (a.class == .FLOAT && !integers_only)) return true;
     wanted := ifx integers_only then "an integer" else "a number";
     fail(w, node, tprint("`%` is %, and this needs %", display_text(a.node), class_text(a.class), wanted));
     return false;
@@ -606,6 +606,10 @@ unify :: (w: *Filter_Walk, a: *Operand, b: *Operand, node: *Code_Node) -> bool {
     return false;
 }
 
+is_text_id :: (o: *Operand) -> bool {
+    return o.class == .ID && o.column && o.column.sql_type == "TEXT";
+}
+
 comparable :: (a: *Operand, b: *Operand) -> bool {
     if a.class == b.class {
         if a.column && b.column && a.class == .ID return a.column.value_type == b.column.value_type;
@@ -614,8 +618,9 @@ comparable :: (a: *Operand, b: *Operand) -> bool {
     }
     numeric :: (o: *Operand) -> bool { return o.class == .INT || o.class == .FLOAT; }
     if numeric(a) && numeric(b) return true;
-    // A column's Orm_Id against a plain integer literal or expression, and (flags & x) against 0.
-    if (a.class == .ID && b.class == .INT) || (a.class == .INT && b.class == .ID) return true;
+    // A column's Orm_Id against a plain integer or, for a text key, text; and (flags & x) against 0.
+    if a.class == .ID && b.class == (ifx is_text_id(a) then Value_Class.TEXT else .INT) return true;
+    if b.class == .ID && a.class == (ifx is_text_id(b) then Value_Class.TEXT else .INT) return true;
     if (a.class == .FLAGS && b.integer_literal) || (b.class == .FLAGS && a.integer_literal) return true;
     return false;
 }
@@ -987,8 +992,12 @@ parameter_problem :: (actual: *Type_Info, column: *Model_Column, expected: Value
             if base.type == .ARRAY && (cast(*Type_Info_Array) base).element_type.type != .STRUCT return "";
             return mismatch(text, a, described);
         case .ID;
-            if base.type == .INTEGER return "";
             if column && a == column.value_type return "";
+            if column && column.sql_type == "TEXT" {
+                if base.type == .STRING return "";
+            } else {
+                if base.type == .INTEGER return "";
+            }
             return mismatch(text, a, described);
         case .ENUM; #through;
         case .FLAGS;
@@ -1262,7 +1271,7 @@ append_json_value :: (b: *String_Builder, value: $V) {
     #if SHAPE == .STRING {
         append_json_string(b, value);
     } else #if SHAPE == .ID {
-        print_to_builder(b, "%", value.value);
+        append_json_value(b, value.value);
     } else #if SHAPE == .BOOL {
         append(b, ifx value then "1" else "0");
     } else #if SHAPE == .ENUM || SHAPE == .FLAGS {

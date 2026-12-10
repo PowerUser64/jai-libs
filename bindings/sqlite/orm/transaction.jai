@@ -6,6 +6,10 @@
 // and on `return`. `error` is required, and is OK or the failure afterwards. To abandon with a reason, set it and break.
 // Inside another transaction it becomes a savepoint, so an inner `break` undoes only the inner body.
 //
+// It takes the write lock at the start, waiting up to the busy timeout. A transaction that starts by reading and then
+// writes can't wait for a lock it needs later: SQLite fails it at once with `.BUSY`, whatever the timeout. For a
+// transaction that only reads, and so shouldn't hold up writers, say `mode = .DEFERRED`.
+//
 // ```jai
 // #import "Basic";
 // #import "sqlite";
@@ -40,7 +44,7 @@
 //     assert(query_value(db, int, "select count(*) from users") == 2);
 // }
 // ```
-transaction :: (db: $D, error: *Sqlite_Error, mode := Sqlite_Transaction_Mode.DEFERRED) -> Transaction_Block
+transaction :: (db: $D, error: *Sqlite_Error, mode := Sqlite_Transaction_Mode.IMMEDIATE) -> Transaction_Block
 #modify { return orm_db_modify(D); } {
     return .{orm_db(db), error, mode};
 }
