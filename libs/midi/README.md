@@ -60,7 +60,7 @@ name is safe to import plainly beside the stdlib and the other libraries here: t
 | `notes.jai` | [note_name], [parse_note_name], [note_to_frequency]/[frequency_to_note] with any A4, [Velocity_Curve], [velocity_to_gain] |
 
 Examples: `hello.jai`; `dump_smf.jai` (every event of a file in time order, with seconds); `write_melody.jai` (a
-three-track file with a tempo change, read back and timed); `audio_plugin_events.jai` (below).
+three-track file with a tempo change, read back and timed); `audio_plugin_events/` (below).
 
 ### Real-time contract and memory
 
@@ -82,7 +82,7 @@ every meta or SysEx event.
 
 ### With audio-plugin
 
-[examples/audio_plugin_events.jai](examples/audio_plugin_events.jai) shows the mapping both ways, as two procedures a
+[examples/audio_plugin_events](examples/audio_plugin_events/audio_plugin_events.jai) shows the mapping both ways, as two procedures a
 plugin can copy, without changing `libs/audio-plugin`:
 
 | audio-plugin `Event` | midi |

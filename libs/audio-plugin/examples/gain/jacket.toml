@@ -1,0 +1,4 @@
+# Its own project, for `jacket build` here: libs/ and bindings/ by their paths in this repository.
+[project]
+entry = "build.jai"
+import-path = ["../../..", "../../../../bindings"]

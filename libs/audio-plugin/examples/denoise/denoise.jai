@@ -3,7 +3,7 @@
 // delayed to line up with it.
 //
 // RNNoise works only at 48 kHz. At any other sample rate the plugin passes its input through unchanged and reports no
-// latency, rather than resample: bindings/rnnoise/examples/resample.jai shows how to put bindings/soxr around it.
+// latency, rather than resample: bindings/rnnoise/examples/resample shows how to put bindings/soxr around it.
 //
 // Latency: RNNOISE_STREAM_LATENCY, 1440 samples (30 ms) at 48 kHz, reported through the core's `latency` procedure, so
 // a host lines it up. Blocks of any size are fine; nothing is allocated on the audio thread.

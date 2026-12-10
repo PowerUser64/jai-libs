@@ -5,16 +5,17 @@
 # user has it.
 #
 # The submodule job uses this repository from someone else's project, and tests `offline`: see tests/submodule/check.jai.
-# It alone follows _platforms.yml, so a branch can prove it without the long job, by dispatching with
+# The example-deps job builds example folders from clean fetches: see tests/example_deps/check.jai.
+# Those two alone follow _platforms.yml, so a branch can prove them without the long job, by dispatching with
 # `-f platforms=no-macos`, or `-f submodule_only=true` for all five.
 name: consumer
 on:
   push:
     branches: [trunk]
-    paths: ["tests/submodule/**", "bindings/*/tools/build_libs.jai", "libs/*/tools/build_*.jai", "bindings/*/tools/prebuilts.sha256", "bindings/*/tools/fetch.jai", "libs/*/tools/prebuilts.sha256", "libs/*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/actions/**"]
+    paths: ["tests/submodule/**", "tests/example_deps/**", "*/*/examples/*/jai-libs.toml", "bindings/*/tools/build_libs.jai", "libs/*/tools/build_*.jai", "bindings/*/tools/prebuilts.sha256", "bindings/*/tools/fetch.jai", "libs/*/tools/prebuilts.sha256", "libs/*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/actions/**"]
   workflow_dispatch:
     inputs:
-      platforms: {description: "all, no-macos or linux. Anything but all runs only the submodule job", default: all}
+      platforms: {description: "all, no-macos or linux. Anything but all runs only the submodule and example-deps jobs", default: all}
       submodule_only: {description: "Skip the long consumer job", type: boolean, default: false}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -42,6 +43,22 @@ jobs:
           ./.build/download_check
       - name: Use this repository as a submodule, and offline
         run: jaic tests/submodule/check.jai -interp -- "${{ runner.temp }}/submodule"
+  example-deps:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Example folders get their libraries from their own files, from nothing
+        run: jaic tests/example_deps/check.jai -interp -- "${{ runner.temp }}/example-deps"
   consumer:
     if: (github.event_name == 'push' && github.ref_name == 'trunk') || (github.event_name == 'workflow_dispatch' && inputs.platforms == 'all' && !inputs.submodule_only)
     strategy:
