@@ -63,6 +63,7 @@ die_if_offline :: (what: string, fix: string) {
 
 // Downloads `url` to `dest`. Follows redirects, has no size limit, streams to disk.
 download :: (url: string, dest: string) {
+    die_if_offline(tprint("downloading %", url), tprint("With a network, run this again without it, or put that file at % yourself, in %.", dest, get_working_directory()));
     print("GET %\n", url);
     client: Client;
     response, failure := send(*client, .{method = .GET, url = url, timeout = 0, max_response_size = 16 << 30});
