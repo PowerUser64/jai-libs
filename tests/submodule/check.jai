@@ -531,7 +531,11 @@ failed_builds_cost_nothing :: (project: string) {
             check(found, "a lock names the boot", machine);
             if found {
                 make_directory_if_it_does_not_exist(lock);
-                write_entire_file(tprint("%/pid", lock), tprint("2147483644\n% boot 00000000-0000-0000-0000-000000000000\n", before));
+                write_entire_file(tprint("%/pid", lock), tprint("4000000\n% boot 11111111-2222-3333-4444-555555555555\n", before));
+                // Written during this boot, it may be a live owner's on a cloned machine or in a sandbox sharing this one's IDs.
+                refuses("a run after a lock naming another boot, written since this one began", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["process 4000000", "delete the folder"], .["taking it over"]);
+                check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
+                passes("dating the lock to 2000", project, "touch", "-t", "200001010000", tprint("%/pid", lock));
                 restarted := passes("a run after a lock from before a restart", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
                 check(contains(restarted.output, "before it restarted, so taking it over"), "it takes that over, saying why", restarted.output);
                 check(!file_exists(lock), "it leaves no lock");

@@ -500,9 +500,10 @@ take_lock :: (b: Binding, lock: string) -> go_on: bool, held: bool {
         // A lock from before machines were recorded names none.
         restarted := machine && restarted_since(machine);
         if machine && machine != this_machine() && !restarted return fail_build(b, tprint("another `libs` (process %, on %) is working on it, or was: on another machine, in another container, or here before a restart. From here, %, there's no telling if that's still running. If it isn't, delete the folder %", owner, machine, this_machine(), from_anywhere(lock))), false;
-        // From before a restart, a live ID is someone else's now, if the lock really was written before this boot: a boot ID
-        // can be faked, as in a mount namespace, while the owner runs.
-        if restarted && process_is_alive(owner) && !written_before_this_boot(tprint("%/%", lock, LOCK_OWNER)) restarted = false;
+        // Only if the lock really was written before this boot. A boot ID can be faked, as in a mount namespace, while its owner
+        // runs; and a cloned virtual machine or a sandbox sharing this one's machine ID and host name has its own processes, so
+        // an ID dead here may be alive there.
+        if restarted && !written_before_this_boot(tprint("%/%", lock, LOCK_OWNER)) restarted = false;
         if !restarted && process_is_alive(owner) return fail_build(b, tprint("another `libs` (process %) is working on it. If none is running, that ID has gone to another program: delete the folder %", owner, from_anywhere(lock))), false;
         // Renamed first, as only one can do that, and checked after, in case another took the lock over since it was read.
         stale := tprint("%.stale-%", lock, this_process());
