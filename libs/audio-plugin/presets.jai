@@ -52,13 +52,39 @@ collect_presets :: ($T: Type) -> [] Preset_Info {
             } else if p.flags & .BYPASS {
                 assert(v == base, "audio-plugin: preset \"%\" sets %, the bypass switch, which stays as the user left it", preset.name, p.field);
             } else {
-                assert(v >= p.min && v <= p.max, "audio-plugin: preset \"%\" sets % to %, outside its range % to %", preset.name, p.field, v, p.min, p.max);
+                // A float field holds its range's ends rounded to a float, as it does the value: 0.33333334 is
+                // 0.3333333433 in a float, above 0.33333334, and a preset at the end of its range is still in it.
+                low, high := p.min, p.max;
+                if p.kind == .FLOAT32 { low = cast(float32) low; high = cast(float32) high; }
+                assert(v >= low && v <= high, "audio-plugin: preset \"%\" sets % to %, outside its range % to %", preset.name, p.field, preset_number(v), preset_number(p.min), preset_number(p.max));
             }
         }
         array_add(*result, info);
     }
     return result;
 }
+
+// A number for a message, to 9 significant digits, enough to tell two floats apart, with no zeros at the end: 24,
+// -6.0206, 0.333333343, 1.2345678e-07. Temporary text.
+preset_number :: (v: float64) -> string {
+    a := ifx v < 0 then -v else v;
+    if a != 0 && (a < 1.0e-4 || a >= 1.0e15) return trim(tprint("%", formatFloat(v, mode = .SCIENTIFIC, trailing_width = 8)));
+    e := 0;     // the power of ten of the first digit, as in lv2/ttl.jai's ttl_number
+    if a >= 1 {
+        q := 10.0;
+        while a >= q { q *= 10; e += 1; }
+    } else if a > 0 {
+        q := 1.0;
+        while q > a { q /= 10; e -= 1; }
+    }
+    text := trim(tprint("%", formatFloat(v, trailing_width = max(8 - e, 0), zero_removal = .NO)));
+    if contains(text, ".") {
+        while text[text.count - 1] == #char "0" text.count -= 1;
+        if text[text.count - 1] == #char "." text.count -= 1;
+    }
+    if text == "-0" text = "0";
+    return text;
+} @UseResult
 
 // Whether a preset sets this parameter. A meter is the plugin's own to write, and bypass stays as the user left it.
 preset_sets :: (p: Param_Info) -> bool #no_context {

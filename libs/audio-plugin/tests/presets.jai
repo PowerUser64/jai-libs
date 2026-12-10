@@ -284,6 +284,9 @@ a_bad_preset_stops_the_build :: (t: *Test) {
     says("typo", "has no member `gain_dbb`");
     says("wrong_type", "loud");
     says("out_of_range", "preset \"Loud\" sets gain_db to 100, outside its range -60 to 24");
+    // One float past the end of a range whose end a float can't hold (tests/features/presets/names has a preset at it).
+    says("edge_of_range", "preset \"Over\" sets third to 0.333333373, outside its range 0 to 0.33333334");
+    says("tiny_range", "preset \"Under\" sets small to 1.23456772e-07, outside its range 1.2345678e-07 to 0.5");
     says("readonly", "preset \"Meter\" sets meter, which is readonly");
     says("bypass", "preset \"Off\" sets off, the bypass switch");
     says("not_a_param", "preset \"State\" sets sample_length, which isn't a parameter");
@@ -1179,10 +1182,10 @@ lv2_names_and_values_read_back_as_clap_has_them :: () {
     defer close(*library);
     plugin := create_plugin(*library, library.plugins[0].id, 48000, 64);
     defer close(*plugin);
-    expect_equal(plugin.params.count, 5);
+    expect_equal(plugin.params.count, 7);
     listing := list_clap_presets(*library);
     expect_equal(listing.presets.count, URIS.count);
-    if listing.presets.count != URIS.count || plugin.params.count != 5 return;
+    if listing.presets.count != URIS.count || plugin.params.count != 7 return;
 
     // The ports' defaults and ranges, in the order of CLAP's parameters.
     rest := data;
