@@ -2,5 +2,5 @@
 run = []
 compile = []
 needs = ["audio-unit", "clap", "dsp", "font", "lv2", "miniaudio", "vst3"]
-version = "0.1.0-2"
+version = "0.1.0-3"
 license = "MIT"
