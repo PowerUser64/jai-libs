@@ -1354,7 +1354,16 @@ stashing_over_a_link_writes_nothing_through_it :: (t: *Test) {
     expect(!is_zero(id));
     // And the stash has the link: popping it brings it back.
     expect_equal(stash_pop(c.repo).code, Git_Error_Code.OK);
-    expect_equal(read_file(t, tprint("%/a.txt", c.path)), OUTSIDE_TEXT);
+    // With core.symlinks on, read through the link it brought back. Off, as on Windows by default, Git keeps a link as a
+    // plain file holding its target's path, and that's what comes back.
+    config := open_config(c.repo);
+    defer close(*config);
+    symlinks, symlinks_error := get_bool(config, "core.symlinks");
+    if symlinks_error.code == .OK && !symlinks {
+        expect_equal(read_file(t, tprint("%/a.txt", c.path)), c.outside_file);
+    } else {
+        expect_equal(read_file(t, tprint("%/a.txt", c.path)), OUTSIDE_TEXT);
+    }
     expect_outside_untouched(t, c);
 
     // Keeping the index, and with new files, by the same route.
@@ -2243,4 +2252,45 @@ submodules_are_listed_sorted :: (t: *Test) {
     for submodules(repo) array_add(*names, copy_string(it.name,, temp));
     expect_equal(names.count, 3);
     expect_equal(join(..names, ",",, temp), "alpha,mid,zeta");
+} @test
+
+// Settings Windows has by default, and a case-sensitive file system, where libgit2 removes nothing by itself.
+forced_checkouts_see_links_with_core_symlinks_off :: (t: *Test) {
+    c := link_case(t, "symlinks-off");
+    defer close(*c.repo);
+    if !c.links_work skip(t, "this system won't make symbolic links for this user");
+    config := open_config(c.repo, .LOCAL);
+    defer close(*config);
+    expect_equal(set_bool(config, "core.symlinks", false).code, Git_Error_Code.OK);
+    // And a file system taken to be case-sensitive, where libgit2 doesn't remove what's in the way by itself.
+    expect_equal(set_bool(config, "core.ignorecase", false).code, Git_Error_Code.OK);
+    // libgit2 keeps those settings from when it first read them: a fresh open sees these.
+    close(*c.repo);
+    open_error: Git_Error;
+    c.repo, open_error = open_repository(c.path);
+    expect_equal(open_error.code, Git_Error_Code.OK);
+    replace_with_link(t, c, "a.txt", c.outside_file);
+    replace_with_link(t, c, "d", c.outside_folder, to_folder = true);
+    replace_with_link(t, c, "fresh.txt", c.outside_file);
+    expect(make_symlink(c.outside_file, tprint("%/unrelated", c.path)));
+
+    // Refusals see them too.
+    expect_equal(checkout_head(c.repo, .{ strategy = .FORCE, paths = .["*.txt"] }).code, Git_Error_Code.CONFLICT);
+    expect_equal(cherry_pick(c.repo, c.base, .{ merge = .{ checkout = .{ strategy = .FORCE } } }).code, Git_Error_Code.CONFLICT);
+    expect_outside_untouched(t, c);
+
+    error := reset(c.repo, c.tip, .HARD);
+    expect(error.code == .OK, error_text(error));
+    expect_outside_untouched(t, c);
+    expect_equal(read_file(t, tprint("%/a.txt", c.path)), "tracked\n");
+    expect_equal(read_file(t, tprint("%/d/f.txt", c.path)), "inner\n");
+    expect_equal(read_file(t, tprint("%/fresh.txt", c.path)), "fresh\n");
+    // A link the target has nothing at stays.
+    expect_equal(read_file(t, tprint("%/unrelated", c.path)), OUTSIDE_TEXT);
+
+    // Stashing, which goes through libgit2's own reset otherwise.
+    replace_with_link(t, c, "a.txt", c.outside_file);
+    _, stash_error := stash_save(c.repo, ADA);
+    expect(stash_error.code == .OK || stash_error.code == .NOT_FOUND, error_text(stash_error));
+    expect_outside_untouched(t, c);
 } @test

@@ -2218,7 +2218,9 @@ Git_Checkout_Strategy :: enum_flags u32 {
 // doesn't have, which libgit2 would delete and `git` keeps; the same the other way, a folder becoming a file, where it
 // would fail partway through; with `.UPDATE_ONLY`; and with a pattern in `paths`. Nothing
 // is removed with `.DRY_RUN`. In a merge, cherry-pick, revert, rebase or submodule update, whose result isn't known
-// beforehand, `.FORCE` with a link about fails with `.CONFLICT`. Without `.FORCE`, a link in the way is a conflict.
+// beforehand, `.FORCE` with a link about fails with `.CONFLICT`. Without `.FORCE`, a link in the way is a conflict. This
+// holds with `core.symlinks` off too, as on Windows by default, where Git keeps a link as a plain file holding its
+// target's path.
 Git_Checkout_Options :: struct {
     strategy: Git_Checkout_Strategy;
     paths: [] string; // Only these paths or patterns; all, if empty.
@@ -4555,11 +4557,40 @@ head_tree_or_null :: (repo: Git_Repository) -> *C.git_tree {
     return cast(*C.git_tree) object;
 }
 
+// On Windows, libgit2's working-tree iterator reports a link as what it points at, so a diff doesn't show it. Folders are
+// gone through there instead. (Elsewhere the diff shows links whatever core.symlinks says.)
+LINKS_HIDDEN_FROM_DIFFS :: OS == .WINDOWS;
+
+// Every symbolic link on disk in the working tree, relative to its top, in temporary storage.
+links_on_disk :: (repo: Git_Repository) -> [..] string {
+    Walk :: struct {
+        links: [..] string;
+        skip: int;
+    }
+    walk: Walk;
+    walk.links.allocator = temp;
+    top := workdir(repo);
+    walk.skip = top.count;
+    visit_files(top, true, *walk, (info: *File_Visit_Info, walk: *Walk) {
+        if info.is_symlink {
+            path := copy_string(info.full_name,, temp);
+            path.data += walk.skip;
+            path.count -= walk.skip;
+            for c, c_index: cast([] u8) path if c == #char "\\" path.data[c_index] = #char "/";
+            array_add(*walk.links, path);
+        } else if info.is_directory && info.short_name == ".git" {
+            info.descend_into_directory = false;
+        }
+    }, visit_directories = true, follow_directory_symlinks = false);
+    return walk.links;
+}
+
 // Every symbolic link in the working tree that HEAD doesn't have there, in temporary storage.
 links_in_working_tree :: (repo: Git_Repository, what: string) -> [..] string, Git_Error {
     links: [..] string;
     links.allocator = temp;
     if is_bare(repo) return links, .{};
+    if LINKS_HIDDEN_FROM_DIFFS return links_on_disk(repo), .{};
     tree := head_tree_or_null(repo);
     defer if tree C.git_tree_free(tree);
     diff, code := diff_for_links(repo, tree);
@@ -4612,17 +4643,30 @@ prepare_forced_checkout :: (repo: Git_Repository, target: Git_Oid, options: Git_
     diff, code := diff_for_links(repo, tree);
     if code < 0 return make_error(code, what);
     defer C.git_diff_free(diff);
+    candidates: [..] string;
+    candidates.allocator = temp;
+    if LINKS_HIDDEN_FROM_DIFFS {
+        for links_on_disk(repo) {
+            entry: *C.git_tree_entry;
+            if C.git_tree_entry_bypath(*entry, tree, temp_c_string(it)) < 0 continue;
+            C.git_tree_entry_free(entry);
+            array_add(*candidates, it);
+        }
+    } else {
+        for i: 0..cast(int) C.git_diff_num_deltas(diff) - 1 {
+            d := C.git_diff_get_delta(diff, cast(u64) i);
+            if d.status != .TYPECHANGE || d.new_file.mode != cast(u32) Git_File_Mode.LINK continue;
+            array_add(*candidates, copy_temporary_string(to_string(d.new_file.path)));
+        }
+    }
     links: [..] string;
     links.allocator = temp;
-    for i: 0..cast(int) C.git_diff_num_deltas(diff) - 1 {
-        d := C.git_diff_get_delta(diff, cast(u64) i);
-        if d.status != .TYPECHANGE || d.new_file.mode != cast(u32) Git_File_Mode.LINK continue;
-        link := to_string(d.new_file.path);
+    for link: candidates {
         reach, unsure := paths_reach_link(options.paths, link);
         if !reach continue;
         if unsure return .{ .CONFLICT, .CHECKOUT, tprint("git2.%: the symbolic link '%' may be in the way of a pattern in paths: remove it, or give exact paths", what, link) };
         if options.strategy & .UPDATE_ONLY return .{ .CONFLICT, .CHECKOUT, tprint("git2.%: .UPDATE_ONLY would write through the symbolic link '%'", what, link) };
-        array_add(*links, copy_temporary_string(link));
+        array_add(*links, link);
     }
 
     keeper, keep_error := file_kept_by_git(repo, tree, options.paths, what);
