@@ -195,6 +195,8 @@ There's no shared build of the archive, so libgit2 can't be called from `#run`. 
 | macos-arm64, macos-x64 | SecureTransport (system) | Ran: all tests and examples in CI on macOS 15 (arm64 and Intel); HTTPS in CI |
 | windows-x64 | WinHTTP (system) | Ran: all tests and examples in CI on Windows Server 2025; HTTPS in CI |
 
+SSH, in CI against a local `sshd`, run 48472789613 (`publish-prebuilts`) on all five platforms: clone, fetch and push on each. Linux and macOS use `GIT_SSH_COMMAND`, with an agent's key too. Windows uses `ssh.exe` through a `.cmd` named by `GIT_SSH`, and with no settings is only shown to find and run `ssh.exe`.
+
 ## How it was checked
 
 No test uses the network, except SSH tests' `sshd` on 127.0.0.1. The tests that compare with the `git` program skip, saying so, where it isn't installed (and the `git merge-tree` one where it's older than 2.38). Repositories are made in each test's temporary folder, with the user's Git configuration shut out, and every ID is checked against SHA-1 computed in the test itself ([tests/support/module.jai](tests/support/module.jai), checked against FIPS 180-4's vectors), over the object's bytes written out by hand.
