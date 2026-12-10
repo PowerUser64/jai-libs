@@ -33,7 +33,7 @@ main :: () {
     }
 
     ours_version := Ort.onnxruntime_version();
-    their_version := Sherpa.onnxruntime_version();
+    their_version := Sherpa.sherpa_onnxruntime_version();
     print("this binding's ONNX Runtime: %\n", ours_version);
     print("sherpa-onnx's ONNX Runtime:  %\n", their_version);
     // On Linux and macOS sherpa-onnx's ONNX Runtime is its own, private copy, the one it was built with. On Windows its

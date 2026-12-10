@@ -30,7 +30,7 @@ Many :: struct {
     }
 
     sum: float;
-    event :: (using m: *Many, e: *Event) {
+    event :: (using m: *Many, e: *Plugin_Event) {
         if e.kind == .PARAM sum += 1;
     }
     process :: (using m: *Many, block: *Process_Block) {

@@ -40,6 +40,6 @@
     // Runtime, every sherpa-onnx test that runs a model here is running on that binding's copy. (The version text's
     // address can't tell copies apart: linkers merge identical string constants.)
     reports_the_onnxruntime_bindings_version :: (t: *Test) {
-        expect_equal(onnxruntime_version(), Ort.onnxruntime_version());
+        expect_equal(sherpa_onnxruntime_version(), Ort.onnxruntime_version());
     } @test
 }

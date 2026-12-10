@@ -34,13 +34,13 @@ To get it into a project, the simplest way first:
 Run the examples and tests from here:
 
 ```sh
-jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin
+jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin   # add --play to hear it
 jaic examples/render_to_wav.jai -import_dir .. -exe examples/render_to_wav.bin && ./examples/render_to_wav.bin
 jaic examples/play_tone.jai -import_dir .. -exe examples/play_tone.bin && ./examples/play_tone.bin
 jacket test
 ```
 
-None of them needs an audio device. Tests render through the null driver and need no media files.
+None of them needs an audio device. `hello` mixes its sound on the null driver and checks it, and plays it aloud only with `--play`; `play_tone` plays on the device if there is one. Tests render through the null driver and need no media files.
 
 ## What you need
 

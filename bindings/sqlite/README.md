@@ -782,7 +782,7 @@ Procedures that can fail return a `Sqlite_Error` last, with `kind` (`.NONE` is z
 | `last_insert_rowid`, `changes`, `total_changes`, `busy_timeout`, `interrupt`, `in_transaction` | |
 | `backup(source, destination) -> err` | Online copy; saves `:memory:` to a file |
 | `sqlite_version()`, `sqlite_version_number()` | |
-| `use_context_logger() -> err` | Sends SQLite's own log to the current `context.logger`. Opt-in, as it applies to the whole process |
+| `use_sqlite_context_logger() -> err` | Sends SQLite's own log to the current `context.logger`. Opt-in, as it applies to the whole process |
 
 | Statements | |
 |---|---|

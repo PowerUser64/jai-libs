@@ -92,7 +92,7 @@ So on Windows this archive leaves onnxruntime out, and [c/link.jai](c/link.jai) 
 
 - **The onnxruntime binding must sit beside this one**, as it does in this repository (`bindings/onnxruntime`). `tools/fetch.jai`, `tools/build_libs.jai` and `build.jai -- libs sherpa-onnx` get its archive too; a missing one is a compile error saying how to get it.
 - **Which versions work.** sherpa-onnx's own objects need one symbol from onnxruntime, `OrtGetApiBase` (checked against upstream's 2.0.3 objects: it's the only name they refer to that only onnxruntime defines), and through it ask for version 28 of the C API (`GetApi(28)`, read from the compiled `Ort::GetApi`). onnxruntime keeps older C API versions working in newer releases, so any onnxruntime 1.x from 1.28 on serves sherpa-onnx 2.0.3; an older one returns no API, and sherpa-onnx can't start. A newer sherpa-onnx may ask for a newer version, which the onnxruntime binding must then have. The objects must also agree on the `/MD` runtime, as the onnxruntime binding's `/MD` build does, and link with a Visual Studio at least as new as the newest one that built them.
-- `onnxruntime_version()` reports the onnxruntime binding's version, and sherpa-onnx's onnxruntime messages go to whichever logger started onnxruntime first.
+- `sherpa_onnxruntime_version()` reports the onnxruntime binding's version, and sherpa-onnx's onnxruntime messages go to whichever logger started onnxruntime first.
 
 [tests/linking.jai](tests/linking.jai) checks this on Windows: the archive defines no onnxruntime symbol, the onnxruntime binding's defines `OrtGetApiBase`, and both bindings report the same version. Since no other onnxruntime is linked, every test here that runs a model on Windows runs on the onnxruntime binding's.
 
@@ -187,7 +187,7 @@ Piper voices no longer use espeak-ng in this version of sherpa-onnx, so they nee
 | `write_wave(path, samples, rate)`, `write_wave_to_memory(samples, rate)` | 16-bit PCM |
 | `read_wave_channels(path)`, `write_wave_channels(path, channels, rate)` | Several channels |
 | `open_resampler(from, to)`, `resample(r, samples, flush = false)` | Changing the sample rate, with a `Sherpa_Resampler` |
-| `sherpa_version()`, `onnxruntime_version()`, `sherpa_git_sha1()` | |
+| `sherpa_version()`, `sherpa_onnxruntime_version()`, `sherpa_git_sha1()` | |
 
 The raw C API stays out of plain imports. Write `C :: #import "sherpa-onnx/c";` to reach it, with `SherpaOnnx` stripped from its names, for example `C.CreateOfflineRecognizer`. It's the module this one uses, so `x.handle` passes straight to it. Punctuation, audio tagging, diarization, denoising, source separation, language identification, forced alignment and diacritization are reachable that way; `to_c(config)` converts the configs above for it.
 

@@ -9,7 +9,7 @@ Plugin :: #import "audio-plugin";
 // An audio-plugin event as a MIDI 1.0 message, when it has one. NOTE_ON and NOTE_OFF map to Note On and Off with the
 // velocity scaled from 0..1 to 0..127 (a Note On never gets 0, which would mean Note Off); MIDI events are parsed from
 // their three bytes. NOTE_CHOKE, NOTE_END, NOTE_EXPRESSION and PARAM have no MIDI 1.0 form.
-event_to_midi :: (e: Plugin.Event) -> Midi_Message, bool {
+event_to_midi :: (e: Plugin.Plugin_Event) -> Midi_Message, bool {
     if e.kind == {
         case .NOTE_ON;
             velocity := clamp(cast(int) (e.note.velocity * 127.0 + 0.5), 1, 127);
@@ -25,8 +25,8 @@ event_to_midi :: (e: Plugin.Event) -> Midi_Message, bool {
 
 // A MIDI 1.0 message as an audio-plugin event at sample `time`. Note On and Off become note events (a Note On with
 // velocity 0 is a NOTE_OFF); other messages of up to three bytes become MIDI events; SysEx has no event.
-midi_to_event :: (m: Midi_Message, time: s32) -> Plugin.Event, bool {
-    e: Plugin.Event;
+midi_to_event :: (m: Midi_Message, time: s32) -> Plugin.Plugin_Event, bool {
+    e: Plugin.Plugin_Event;
     e.time = time;
     if is_note_on(m) || is_note_off(m) {
         e.kind = ifx is_note_on(m) then .NOTE_ON else .NOTE_OFF;
@@ -42,9 +42,9 @@ midi_to_event :: (m: Midi_Message, time: s32) -> Plugin.Event, bool {
 
 // What an MPE receiver's view of a member channel gives audio-plugin: one note expression per dimension. TUNING is in
 // semitones, as in audio-plugin; PRESSURE and BRIGHTNESS are 0 to 1.
-mpe_to_expressions :: (r: Mpe_Receiver, channel: int, key: int, time: s32) -> [3] Plugin.Event {
+mpe_to_expressions :: (r: Mpe_Receiver, channel: int, key: int, time: s32) -> [3] Plugin.Plugin_Event {
     x := mpe_expression(r, channel);
-    note := Plugin.Note.{ channel = cast(s16) channel, key = cast(s16) key };
+    note := Plugin.Plugin_Note.{ channel = cast(s16) channel, key = cast(s16) key };
     return .[
         .{ kind = .NOTE_EXPRESSION, time = time, note = note, expression = .TUNING, value = x.pitch_bend },
         .{ kind = .NOTE_EXPRESSION, time = time, note = note, expression = .PRESSURE, value = x.pressure },
@@ -54,7 +54,7 @@ mpe_to_expressions :: (r: Mpe_Receiver, channel: int, key: int, time: s32) -> [3
 
 main :: () {
     // Host events to MIDI bytes, as a plugin forwarding to hardware would.
-    host := Plugin.Event.[
+    host := Plugin.Plugin_Event.[
         .{ kind = .NOTE_ON, time = 0, note = .{ channel = 0, key = 60, velocity = 0.8 } },
         .{ kind = .MIDI, time = 16, midi = .[0xB0, 64, 127] },
         .{ kind = .NOTE_OFF, time = 32, note = .{ channel = 0, key = 60, velocity = 0.5 } },

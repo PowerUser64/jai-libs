@@ -19,7 +19,7 @@ Keys :: struct {
         for i: 0..block.frames - 1 block.outputs[0][i] = k.held * k.level;
     }
 
-    event :: (k: *Keys, e: *Event) {
+    event :: (k: *Keys, e: *Plugin_Event) {
         if e.kind == .NOTE_ON  k.held = e.note.key / 127.0;
         if e.kind == .NOTE_OFF k.held = 0;
     }

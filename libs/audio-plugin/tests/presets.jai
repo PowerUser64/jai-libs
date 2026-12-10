@@ -45,7 +45,7 @@ Tester :: struct {
     extra: int = 7;     // not a parameter, so no preset has it, and it stays
     scratch: [8] float = ---;   // nothing a preset's check should trip on
 
-    event :: (using p: *Tester, e: *FC.Event) {
+    event :: (using p: *Tester, e: *FC.Plugin_Event) {
         if e.kind != .PARAM return;
         heard += 1;
         amplitude = FC.db_to_amplitude(gain_db);
@@ -215,7 +215,7 @@ Paired :: struct {
     ];
     torn: s64;
     heard: s64;
-    event :: (using p: *Paired, e: *FC.Event) { if e.kind == .PARAM heard += 1; }
+    event :: (using p: *Paired, e: *FC.Plugin_Event) { if e.kind == .PARAM heard += 1; }
     process :: (using p: *Paired, block: *FC.Process_Block) { if a != b || b != c torn += 1; }
 }
 

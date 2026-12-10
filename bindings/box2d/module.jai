@@ -270,7 +270,7 @@ box2d_has_avx2 :: () -> bool {
 
 // Sends Box2D's warnings to `context.logger` as `.WARNING`, from now on and process-wide, instead of to stdout, where
 // they go by default. Box2D warns, for example, when the raw API gives it a NaN or a negative friction.
-use_context_logger :: () {
+use_box2d_context_logger :: () {
     log_target = context.logger;
     log_target_data = context.logger_data;
     install_log_hook();
@@ -3041,7 +3041,7 @@ with_fresh_context :: (body: Code) #expand {
 }
 
 // Box2D's log goes through here. While a call that makes something runs, its message is kept as that call's error;
-// otherwise it goes to the logger given to use_context_logger, or to stdout as Box2D's own does.
+// otherwise it goes to the logger given to use_box2d_context_logger, or to stdout as Box2D's own does.
 log_hook_installed := false;
 capturing := false;
 captured: [256] u8;

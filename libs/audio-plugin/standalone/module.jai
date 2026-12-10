@@ -509,7 +509,7 @@ read_midi_file :: (path: string, sample_rate: float64) -> [] Timed_Event, error:
 // An event and the frame it happens at, counted from the start.
 Timed_Event :: struct {
     frame: s64;
-    event: Event;
+    event: Plugin_Event;
 }
 
 // The events of a Standard MIDI File's bytes, as [read_midi_file] gives them. Notes on and off become NOTE_ON and

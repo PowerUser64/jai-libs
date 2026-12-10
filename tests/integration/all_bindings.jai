@@ -103,7 +103,7 @@ test_llvm :: () {
 
 // sherpa-onnx's WAV code round-trips a known sine wave. No model is needed.
 test_sherpa :: () {
-    print("      sherpa-onnx % with onnxruntime %\n", Sherpa.sherpa_version(), Sherpa.onnxruntime_version());
+    print("      sherpa-onnx % with onnxruntime %\n", Sherpa.sherpa_version(), Sherpa.sherpa_onnxruntime_version());
     N :: 1600;
     samples: [N] float32;
     for * samples it.* = cast(float32) (0.5 * sin(TAU64 * 440.0 * it_index / 16000.0));

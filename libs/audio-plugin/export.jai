@@ -26,7 +26,7 @@ Export_Options :: struct {
 // - `INFO :: Plugin_Info.{...}`, its descriptor;
 // - `process :: (plugin: *T, block: *Process_Block)`, run on the audio thread for each stretch of audio.
 // It may have, also inside it:
-// - `event :: (plugin: *T, event: *Event)`, for notes and MIDI, run on the audio thread at the event's sample; PARAM
+// - `event :: (plugin: *T, event: *Plugin_Event)`, for notes and MIDI, run on the audio thread at the event's sample; PARAM
 //   events arrive too, after the field has its new value, whether the host, the editor or a loaded state changed it. It
 //   may take a third parameter, `block: *Process_Block`, to [send_event] from the hook;
 // - `setup :: (plugin: *T)`, `teardown :: (plugin: *T)`, on the main thread, when the instance is made and destroyed,
@@ -132,9 +132,9 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
     #if #exists(T.event) {
         // `event` may take the block as well, to send events from the hook.
         #if #run type_info(type_of(T.event)).argument_types.count == 3
-            c.handle_event = (user: *void, event: *Event, block: *Process_Block) { T.event(cast(*T) user, event, block); };
+            c.handle_event = (user: *void, event: *Plugin_Event, block: *Process_Block) { T.event(cast(*T) user, event, block); };
         else
-            c.handle_event = (user: *void, event: *Event, block: *Process_Block) { T.event(cast(*T) user, event); };
+            c.handle_event = (user: *void, event: *Plugin_Event, block: *Process_Block) { T.event(cast(*T) user, event); };
     }
     #if #exists(T.setup) c.setup = (user: *void) { T.setup(cast(*T) user); };
     #if #exists(T.teardown) c.teardown = (user: *void) { T.teardown(cast(*T) user); };
