@@ -1,0 +1,69 @@
+# Temporary diagnostic for the hang of realtime's producer_consumer on macos-arm64 (run 48432046184). Runs the example
+# as it was (before) and as it is on this branch (after), many times, idle and under load, and counts the hangs.
+name: realtime-hang
+on:
+  push:
+    branches: ["ci/realtime-hang"]
+    paths: [".github/workflows/realtime-hang.*", "libs/realtime/**"]
+env:
+  ONLY: linux-arm64
+  BEFORE: c2fd636
+jobs:
+  plan:
+    uses: ./.github/workflows/_platforms.yml
+
+  pick:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+        run: echo "matrix=$(printf '%s' "$MATRIX" | jq -c --arg only "$ONLY" '[.[] | select(.plat == $only)]')" >> "$GITHUB_OUTPUT"
+
+  loop:
+    needs: pick
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pick.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+        working-directory: libs/realtime
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: ./.github/actions/setup
+      - name: Install gdb
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y -qq gdb
+      - name: Build before and after, as build.jai does and optimized
+        run: |
+          mkdir -p "$RUNNER_TEMP/b"
+          git show "$BEFORE:libs/realtime/examples/producer_consumer.jai" > examples/pc_before.jai
+          jaic examples/pc_before.jai -import_dir .. -exe "$RUNNER_TEMP/b/before_debug"
+          jaic examples/pc_before.jai -import_dir .. -o -exe "$RUNNER_TEMP/b/before_opt"
+          jaic examples/producer_consumer.jai -import_dir .. -exe "$RUNNER_TEMP/b/after_debug"
+          jaic examples/producer_consumer.jai -import_dir .. -o -exe "$RUNNER_TEMP/b/after_opt"
+          command rm examples/pc_before.jai
+      - name: Run the tests
+        run: jacket test
+      - name: Count hangs
+        run: |
+          L=../../.github/workflows/realtime-hang.sh
+          B="$RUNNER_TEMP/b"
+          # label exe mode load cap budget-seconds limit-seconds
+          "$L" before-debug-idle  "$B/before_debug" first 0 6000 240 30
+          "$L" before-debug-load  "$B/before_debug" first 2 6000 480 30
+          "$L" before-opt-load    "$B/before_opt"   first 2 6000 180 30
+          "$L" before-debug-full  "$B/before_debug" full  0 60   300 180
+          "$L" after-debug-idle   "$B/after_debug"  first 0 6000 180 30
+          "$L" after-debug-load   "$B/after_debug"  first 2 6000 480 30
+          "$L" after-opt-load     "$B/after_opt"    first 2 6000 120 30
+          "$L" after-debug-full   "$B/after_debug"  full  1 15   240 240
