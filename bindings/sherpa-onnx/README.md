@@ -103,7 +103,7 @@ On Linux, archives built by the workflow on Ubuntu 22.04 are expected to need gl
 | Platform | Status |
 |---|---|
 | linux-x64 | Tests pass, including real inference with every model below, and transcripts identical to upstream's own shared library on the same input |
-| linux-arm64 | Cross-built; recognition and text to speech ran under qemu |
+| linux-arm64 | Tests that need no model and examples run by CI on a native arm64 runner, with archives built by CI; the onnxruntime workflow's `with-sherpa-onnx` job transcribes a clip there (run 48503907000). Earlier, with a cross-built archive, recognition and text to speech ran under qemu |
 | macos-arm64, macos-x64, windows-x64 | Tests that need no model and examples run by CI, with archives built by CI. Inference with a model runs there in the onnxruntime workflow's `with-sherpa-onnx` job, which transcribes a clip |
 
 ## API

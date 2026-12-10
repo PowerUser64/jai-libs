@@ -147,6 +147,10 @@ At this commit, the 3D distance gain is applied twice, so the inverse model at t
 
 Openmpt needs an external library, so it isn't in the archive. SoLoud's own custom sources, colliders and attenuators are C++ classes that the C API can't express. `Ay` has no way to load a song from the C API, so it's raw only, as `C.Ay_create`.
 
+## Platforms
+
+Archives for all five platforms are published in this repository's release `soloud-e82fd32-1`. The tests and examples ran on linux-x64, linux-arm64, macos-arm64, macos-x64 and windows-x64, on Jacket 0.45.0, in integration run 48505388574.
+
 ## Maintainers
 
 Only needed when upgrading SoLoud, or to provide an archive for a platform that doesn't have one.

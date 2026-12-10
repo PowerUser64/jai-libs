@@ -136,7 +136,8 @@ A *writer* has none of that: an OpusHead packet, an OpusTags packet, then audio 
 
 | Platform | Status |
 |---|---|
-| linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64 | Tests and examples run by CI on Jacket 0.45.0, against archives built there. The `opus` workflow also decodes the RFC 8251 test vectors on each |
+| linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64 | Tests and examples run by CI on Jacket 0.45.0, against archives built there |
+| linux-x64, linux-arm64, windows-x64 | The `opus` workflow's `vectors` job also decodes the RFC 8251 test vectors (run 48503907263). It hasn't completed on macOS yet: its only macOS run was cancelled |
 | linux-x64 | Also ran locally on Jacket 0.45.0 with the test vectors, and `#run` from the published `.so` |
 
 The archives are published by the `publish-prebuilts` workflow (mode `release`) to this repository's release `opus-1.6.1`, about 0.6 to 1 MB each.
@@ -156,7 +157,7 @@ What's committed in `tests/`, all with audio generated in the test:
 
 Each of these mutations, tried one at a time on linux-x64, made tests fail: pre-skip one sample too long (1 of 4 Ogg tests), the CRC polynomial changed (6 of 7), `decode_fec` replaced by concealment (the FEC test), `lookahead` reported one sample high (both delay tests), and end trimming left out (3 of 4).
 
-Linked with every other binding in this repository in one program on linux-x64 (`tests/integration/all_bindings.jai` with `opus` imported): no symbol clashes. On Linux and macOS the archive exports only the 155 functions of opus's, opusfile's and the shim's public headers; libopus's internal `celt_*`, `silk_*` and `ec_*` names and libogg are private to it. On Windows, where COFF can't hide them, libogg's names are still renamed at compile time (`opus_private_ogg_*`), but libopus's internal names stay global: a program that links another copy of libopus on Windows would clash. FFmpeg's own Opus decoder uses `ff_` names and doesn't.
+opus isn't in the integration test (`tests/integration/all_bindings.jai`) yet, so CI doesn't link it with every other binding in one program. On Linux and macOS the archive exports only the 155 functions of opus's, opusfile's and the shim's public headers; libopus's internal `celt_*`, `silk_*` and `ec_*` names and libogg are private to it. On Windows, where COFF can't hide them, libogg's names are still renamed at compile time (`opus_private_ogg_*`), but libopus's internal names stay global: a program that links another copy of libopus on Windows would clash. FFmpeg's own Opus decoder uses `ff_` names and doesn't.
 
 ## Maintainers
 

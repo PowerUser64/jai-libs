@@ -97,7 +97,7 @@ whisper.cpp 1.9.6 and llama.cpp b12359 both ship ggml 1.0.0: their `ggml/` folde
 | macOS, Windows | Their `c/link.jai` links this archive too. ld64 and link.exe search every archive on the line, in any order |
 | Linux | GNU ld resolves an archive's references only against what comes after it, and Jacket's archive order isn't one a binding chooses. So each of their archives carries a copy of this archive's one object as a second member. ld pulls a member only to define a symbol that is still undefined, and every copy defines the same symbols, so a program ends up with exactly one ggml, whichever archive supplies it. Their `tests/linking.jai` checks the copy is this archive's object, byte for byte |
 
-Nothing here clashes with the other bindings: `ggml_*` and `gguf_*` are the only global names on Linux and macOS, and on Windows the C++ runtime is the shared `/MD` one. The combined program with every binding in this repository, onnxruntime and sherpa-onnx included, links and runs on linux-x64.
+Nothing here clashes with the other bindings: `ggml_*` and `gguf_*` are the only global names on Linux and macOS, and on Windows the C++ runtime is the shared `/MD` one. ggml isn't in the integration test (`tests/integration/all_bindings.jai`), so CI doesn't link it with every other binding in one program.
 
 If a future whisper.cpp and llama.cpp need different ggml versions, the fallback is a private ggml inside each archive, made exactly as the CPU variants are here: local symbols on Linux and macOS, and on Windows a prefix per copy with `llvm-objcopy`, since COFF can't hide them.
 
@@ -118,7 +118,7 @@ ggml's backends (Vulkan, Metal, CUDA, ROCm...) register with the same registry t
 | Platform | What has run |
 |---|---|
 | linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64 | Tests and examples, and whisper's and llama's tests with the models, run by CI on Jacket 0.45.0, against archives built there (`ggml` workflow, run 48433634308) |
-| linux-x64 | Also tests and examples locally (glibc 2.44, GCC 16), and the combined program with every binding |
+| linux-x64 | Also tests and examples locally (glibc 2.44, GCC 16) |
 
 ## Maintainers
 
