@@ -354,7 +354,7 @@ diffs_give_patch_text :: (t: *Test) {
         expect_equal(it_index, statuses.count - 1);
         if it.new_path == "a.txt" {
             expect(it.status == .MODIFIED && to_hex(it.old_id) == old_a && to_hex(it.new_id) == new_a);
-            expect(it.old_mode == .BLOB && it.new_mode == .BLOB && !it.is_binary);
+            expect(it.old_mode == .BLOB && it.new_mode == .BLOB && it.binary == .UNKNOWN);
         }
         if it.old_path == "gone.txt" expect(it.status == .DELETED && is_zero(it.new_id) && to_hex(it.old_id) == gone);
         if it.new_path == "new.txt" expect(it.status == .ADDED && is_zero(it.old_id));
