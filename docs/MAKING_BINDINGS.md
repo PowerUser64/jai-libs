@@ -542,7 +542,7 @@ Every README shows, in this order:
 A port is a library rewritten in Jai rather than bound, kept in `ports/<name>/`. It's laid out like a binding, minus `c/`, `lib/` and `vendor/`, and it meets the same requirements, Conventions and tests. Port only when the original is small enough to check line by line, and when binding it would be worse: C++ with no C API, say, or a dependency that can't be linked statically.
 
 - **License first.** A port is a derivative work, so it keeps the original's license, whatever this repository's is. Put the full terms in `LICENSE`, the attributions and any notices the original requires in `NOTICE`, and an SPDX line at the top of every source file. State the license in the README and in the table in [README.md](../README.md).
-- **Keep copyleft out of everything else.** A GPL port must never be imported by another library, the integration test or the demo. In `build.jai`, give it an empty archive name; the combined programs only use `bindings/`.
+- **Keep copyleft out of everything else.** A GPL port must never be imported by another library, the integration test or the demo. In `build.jai`, give it an empty archive name; the combined programs only use `bindings/` and `libs/`.
 - **Name it for what it is,** and credit the original's authors in the README, not only in `NOTICE`.
 - **Test against the original.** Build the original as a reference, as `ports/staffpad-timestretch/tools/oracle` does, and commit its outputs as golden data, so the tests run without it.
 - **Workflow:** pure Jai has no archive to provide, so a port's workflow tests directly rather than through `_binding.yml`. See [staffpad-timestretch.yml](../.github/workflows/staffpad-timestretch.yml).

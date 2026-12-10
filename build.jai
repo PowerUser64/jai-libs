@@ -898,12 +898,13 @@ missing :: (b: Binding) {
     array_add(*failed, tprint("% archive", b.name));
 }
 
-// Builds a program that imports every binding, then runs it from the repo root. Ports aren't on its import path.
+// Builds a program that imports every binding and library, then runs it from the repo root. Ports aren't on its import path.
 build_and_run_combined :: (label: string, source: string, exe: string, show_output := false) {
     for BINDINGS if archive_missing(it) { missing(it); return; }
     command: [..] string;
     array_add(*command, "jaic", source);
     array_add(*command, "-import_dir", "bindings");
+    array_add(*command, "-import_dir", "libs");
     array_add(*command, "-exe", exe);
     if step(tprint("% builds", label), ..command) step(tprint("% runs", label), tprint("%/%", root, exe), show_output = show_output);
 }

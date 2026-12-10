@@ -1,24 +1,43 @@
-# Everything in build.jai on every platform: tests, examples, one program using every binding, and the demo.
+# Everything in build.jai on every platform: tests, examples, one program using every binding and library, and the demo.
+# A trunk push runs all five platforms. A dispatch runs all five too, unless its `platforms` input is no-macos or linux,
+# which lets a branch show its Linux and Windows results before its one macOS run.
 name: integration
 on:
   push:
     branches: [trunk]
     paths: ["build.jai", "*/*/jai-libs.toml", "tests/**", "tools/**", ".github/workflows/integration.yml", ".github/actions/**"]
-  workflow_dispatch:
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+    steps:
+      - id: choose
+        env:
+          PLATFORMS: ${{ github.event.inputs.platforms }}
+        run: |
+          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
+          macos='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"}'
+          windows='{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          case "$PLATFORMS" in
+            ""|all) matrix="[$linux,$macos,$windows]" ;;
+            no-macos) matrix="[$linux,$windows]"; echo "Dispatched with platforms=no-macos: macOS doesn't run." >> "$GITHUB_STEP_SUMMARY" ;;
+            linux) matrix="[$linux]"; echo "Dispatched with platforms=linux: Linux only." >> "$GITHUB_STEP_SUMMARY" ;;
+            *) echo "::error::platforms must be all, no-macos or linux, not '$PLATFORMS'"; exit 1 ;;
+          esac
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   all:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-22.04,     plat: linux-x64,   shell: bash}
-          - {os: ubuntu-22.04-arm, plat: linux-arm64, shell: bash}
-          - {os: macos-15,         plat: macos-arm64, shell: bash}
-          - {os: macos-15-intel,   plat: macos-x64,   shell: bash}
-          - {os: windows-2025,     plat: windows-x64, shell: pwsh}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     defaults:
@@ -26,8 +45,36 @@ jobs:
         shell: ${{ matrix.shell }}
     steps:
       - uses: actions/checkout@v4
+      # whisper's and llama's models (about 95 MB), for their checks in the integration test; shared with ggml.yml's cache.
+      - name: Restore the ggml family's models
+        id: models
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bindings/whisper/models
+            bindings/llama/models
+          key: ggml-family-models-${{ hashFiles('bindings/whisper/tools/fetch_model.jai', 'bindings/llama/tools/fetch_model.jai') }}
+          enableCrossOsArchive: true
       - uses: ./.github/actions/setup
         with: {ffmpeg-tools: 'true'}
+      - name: Fetch the models
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          cd bindings/whisper
+          jaic tools/fetch_model.jai -exe .build/fetch_model.exe
+          ./.build/fetch_model.exe
+          cd ../llama
+          jaic tools/fetch_model.jai -exe .build/fetch_model.exe
+          ./.build/fetch_model.exe
+      - name: Save the models
+        if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            bindings/whisper/models
+            bindings/llama/models
+          key: ${{ steps.models.outputs.cache-primary-key }}
+          enableCrossOsArchive: true
       - name: Run everything
         # audio-plugin's editor tests open real windows: on Linux they need a display, so everything runs under Xvfb there.
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic build.jai -interp

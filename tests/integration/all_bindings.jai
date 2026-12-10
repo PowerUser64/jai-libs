@@ -1,12 +1,24 @@
-// Final integration test: every binding in one program, on one link line, working together.
+// Final integration test: every binding and every pure-Jai library in one program, on one link line, working together.
 // A clash between the bindings' symbols or C++ runtimes shows up here as a link failure or a crash.
 //
 // Run with `jaic build.jai -interp -- integration`, or by hand from the repo root:
-//   jaic tests/integration/all_bindings.jai -import_dir bindings -exe tests/integration/all_bindings.bin
+//   jaic tests/integration/all_bindings.jai -import_dir bindings -import_dir libs -exe tests/integration/all_bindings.bin
+// It runs from any folder: the files it writes go beside the program, and it finds the repository from there.
+//
+// whisper and llama run their model checks when their models are present (`tools/fetch_model.jai` in each), in
+// bindings/<name>/models or in WHISPER_MODELS and LLAMA_MODELS, and say they skipped them otherwise.
+//
+// Not here: the format bindings lv2, vst3, clap and audio-unit, which are types for building plugins; audio-plugin's
+// GUI; ports/staffpad-timestretch, which is GPL (see the root README); and libs/shell.
+// TODO: add libs/shell once its work resumes.
 #import "Basic";
 #import "File";
+#import "File_Utilities";
 #import "Math";
 #import "String";
+#import "System";
+#import "Atomics";
+#import "Extensions/Environment";
 Blake3 :: #import "blake3";
 Sqlite :: #import "sqlite";
 Vector :: #import "sqlite/vector";
@@ -25,10 +37,31 @@ TagC   :: #import "taglib/c";
 Git2   :: #import "git2";
 Ort    :: #import "onnxruntime";
 Print  :: #import "chromaprint";
+Audio  :: #import "miniaudio";
+Shape  :: #import "kbtextshape";
+Opus   :: #import "opus";
+Denoise :: #import "rnnoise";
+Ggml   :: #import "ggml";
+GgmlC  :: #import "ggml/c";
+Whisper :: #import "whisper";
+Llama  :: #import "llama";
+// The pure-Jai libraries in libs/.
+Plugin :: #import "audio-plugin";
+Dsp    :: #import "dsp";
+Font   :: #import "font";
+Midi   :: #import "midi";
+Realtime :: #import "realtime";
+Testkit :: #import "testkit";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../../bindings/ffmpeg/examples/sample.jai";
 
 failures := 0;
+skipped := 0;
+
+// The folder holding this program, ending in a slash: tests/integration/ when built by build.jai. Files it writes go
+// here, and the repository is found from here, so the program runs from any working directory.
+HERE: string;
+REPO: string;
 
 check :: (ok: bool, what: string, loc := #caller_location) {
     print("%  %\n", ifx ok then "ok  " else "FAIL", what);
@@ -123,7 +156,7 @@ test_sherpa :: () {
 // FFmpeg encodes a clip and decodes it again. The decoded pixels and file are hashed by BLAKE3 and logged in SQLite.
 test_ffmpeg :: () {
     set_ffmpeg_log_level(.ERROR);
-    path := "tests/integration/.clip.mp4";
+    path := tprint("%.clip.mp4", HERE);
     write_error := write_sample_clip(path);
     check(write_error.code == 0, "ffmpeg: encoded a clip");
     defer file_delete(path);
@@ -176,6 +209,7 @@ test_faust :: () {
     outputs: [1] [] float32;
     outputs[0] = samples;
     Faust.compute(*osc, no_inputs, outputs);
+    faust_tone = array_copy(samples);
     peak: float32;
     crossings := 0;
     for samples {
@@ -185,7 +219,7 @@ test_faust :: () {
     check(peak > 0.99 && peak <= 1.001, "faust: oscillator peak near 1");
     check(abs(crossings - 880) <= 2, tprint("faust: one second at 440 Hz has about 880 zero crossings (%)", crossings));
 
-    path := "tests/integration/.tone.wav";
+    path := tprint("%.tone.wav", HERE);
     check(!Sherpa.write_wave(path, samples, RATE), "sherpa: wrote Faust's output as WAV");
     defer file_delete(path);
     set_ffmpeg_log_level(.ERROR);
@@ -379,7 +413,430 @@ ORT_LINEAR :: u8.[
     0x0a, 0x00, 0x10, 0x11,
 ];
 
+// Faust's one second of a 440 Hz oscillator at 48 kHz, kept from test_faust for the libraries after it.
+faust_tone: [] float32;
+
+skip :: (what: string) {
+    print("skip  %\n", what);
+    skipped += 1;
+}
+
+// A file of the repository, read while compiling, so the program needs no files beside it.
+embed :: (relative: string) -> string {
+    data, ok := read_entire_file(tprint("%1%2", #filepath, relative));
+    assert(ok, "can't read % to embed it", relative);
+    return data;
+}
+
+// miniaudio and realtime: miniaudio's null backend, which keeps a real device's time with no sound card, plays what
+// this thread feeds it through a realtime ring buffer. Every value must reach the audio thread once, in order.
+Playback :: struct {
+    ring: Realtime.Spsc_Ring(float);
+    next: s64;          // the value the audio thread expects next
+    consumed: s64;
+    out_of_order: s64;
+}
+
+play_from_ring :: (p: *Playback, output: [] float, input: [] float, frames: int) {
+    for * output {
+        it.* = 0;
+        value, ok := Realtime.pop(*p.ring);
+        if !ok continue;
+        if value != cast(float) p.next p.out_of_order += 1;
+        p.next += 1;
+        p.consumed += 1;
+    }
+}
+
+test_miniaudio :: () {
+    print("      %\n", Audio.miniaudio_version());
+    audio, error := Audio.open_miniaudio(.NULL);
+    defer Audio.close(*audio);
+    check(error.kind == .NONE, "miniaudio: the null backend opens");
+    p: Playback;
+    check(Realtime.init(*p.ring, 4096), "realtime: a ring of 4096");
+    defer Realtime.close(*p.ring);
+    device, device_error := Audio.open_device(*audio, .{kind = .PLAYBACK, sample_rate = 48000, playback_channels = 1, period_frames = 480, periods = 2}, *p, play_from_ring);
+    defer Audio.close(*device);
+    check(device_error.kind == .NONE && device.backend == .NULL && device.playback_name == "NULL Playback Device" && device.sample_rate == 48000,
+          tprint("miniaudio: a null playback device at 48 kHz (%)", device.playback_name));
+    if device_error.kind != .NONE return;
+
+    written: s64;
+    chunk: [512] float;
+    check(Audio.start(*device).kind == .NONE, "miniaudio: start");
+    start_time := seconds_since_init();
+    while seconds_since_init() - start_time < 0.4 {
+        space := min(Realtime.write_space(*p.ring), chunk.count);
+        for 0..space - 1 chunk[it] = cast(float) (written + it);
+        written += Realtime.write(*p.ring, array_view(chunk, 0, space));
+        sleep_milliseconds(2);
+    }
+    check(Audio.stop(*device).kind == .NONE, "miniaudio: stop");
+    // At 48 kHz, 0.4 s is 19200 frames; well over 0.1 s of them must have been played, however the machine stalls.
+    check(p.consumed >= 4800, tprint("miniaudio: the audio thread played % frames in 0.4 s", p.consumed));
+    check(p.out_of_order == 0 && p.consumed == written - Realtime.read_available(*p.ring),
+          tprint("realtime: every value crossed to miniaudio's thread once, in order (% written, % played, % left)", written, p.consumed, Realtime.read_available(*p.ring)));
+
+    // miniaudio decodes the 16-bit WAV that sherpa-onnx writes: its s16 to float is x / 32768.
+    N :: 1600;
+    tone: [N] float32;
+    for * tone it.* = cast(float32) (0.5 * sin(TAU64 * 440.0 * it_index / 16000.0));
+    wav, wav_error := Sherpa.write_wave_to_memory(tone, 16000,, temp);
+    decoded, decode_error := Audio.decode_audio(wav);
+    defer Audio.free_decoded_audio(*decoded);
+    check(!wav_error && decode_error.kind == .NONE && decoded.frames == N && decoded.channels == 1 && decoded.sample_rate == 16000, "miniaudio: decodes sherpa-onnx's WAV");
+    worst: float64;
+    for decoded.samples worst = max(worst, abs(it - tone[it_index]));
+    check(decoded.samples.count == N && worst < 2.0 / 32768, tprint("miniaudio: within 16-bit rounding of the sine (% LSB)", worst * 32768));
+}
+
+// kbtextshape: what HarfBuzz 15.0.0 gives for the same text and font (bindings/kbtextshape/tests/golden.jai). Then the
+// font library's own shaper and kbtextshape, two independent readers, shape the font library's built-in Noto Sans alike.
+KB_LATIN :: #run embed("../../bindings/kbtextshape/tests/fonts/latin.ttf");
+
+test_kbtextshape :: () {
+    shaper: Shape.Shaper;
+    defer Shape.close(*shaper);
+    _, error := Shape.add_font(*shaper, cast([] u8) KB_LATIN);
+    check(error == "", "kbtextshape: open Noto Sans's Latin subset");
+    {
+        shaped, shape_error := Shape.shape(*shaper, "office");
+        defer Shape.free_shaped_text(*shaped);
+        ids :: u16.[80, 123, 68, 70];       // o, the ffi ligature, c, e
+        clusters :: s32.[0, 1, 4, 5];
+        advances :: s32.[605, 946, 480, 564];
+        same := shape_error == "" && shaped.glyphs.count == ids.count;
+        if same for shaped.glyphs if it.id != ids[it_index] || it.cluster != clusters[it_index] || it.x_advance != advances[it_index] same = false;
+        check(same, "kbtextshape: \"office\" as HarfBuzz shapes it, with the ffi ligature");
+    }
+    {
+        TEXT :: "AVATAR Type WAVE To.";
+        shaped, shape_error := Shape.shape(*shaper, TEXT);
+        defer Shape.free_shaped_text(*shaped);
+        advances :: s32.[599, 560, 569, 486, 639, 622, 260, 536, 510, 615, 564, 260, 890, 599, 600, 556, 260, 486, 605, 268];
+        same := shape_error == "" && shaped.glyphs.count == advances.count;
+        if same for shaped.glyphs if it.x_advance != advances[it_index] same = false;
+        check(same, "kbtextshape: kerning as HarfBuzz gives it");
+    }
+
+    face := Font.font_noto_sans();
+    // fontTools' numbers for the file (libs/font/tests/data/expected.jai).
+    check(face.glyph_count == 531 && face.units_per_em == 1000 && face.cap_height == 714, "font: the built-in Noto Sans has 531 glyphs, 1000 units per em, cap height 714");
+    noto: Shape.Shaper;
+    defer Shape.close(*noto);
+    _, noto_error := Shape.add_font(*noto, cast([] u8) Font.FONT_NOTO_SANS_DATA);
+    TEXT :: "AVATAR Type WAVE To.";
+    theirs, theirs_error := Shape.shape(*noto, TEXT);
+    defer Shape.free_shaped_text(*theirs);
+    ours := Font.shape_simple(*face, TEXT);
+    defer array_free(ours);
+    same := noto_error == "" && theirs_error == "" && ours.count == theirs.glyphs.count && ours.count == TEXT.count;
+    if same for ours if it.glyph != theirs.glyphs[it_index].id || it.x_advance != theirs.glyphs[it_index].x_advance same = false;
+    check(same, "font and kbtextshape: the same glyphs and kerned advances from the built-in font");
+    bitmap, render_error := Font.render_glyph(*face, Font.glyph_index(*face, #char "g"), 24);
+    defer Font.free_bitmap(*bitmap);
+    ink := 0;
+    for bitmap.pixels if it > 128 ink += 1;
+    check(render_error.kind == .NONE && bitmap.width > 5 && bitmap.height > 10 && ink > 10, "font: renders a glyph at 24 px");
+}
+
+// opus: its lookahead, the decoder's measured delay, and an Ogg Opus file of Faust's tone that FFmpeg's independent
+// demuxer and decoder read back to the sample.
+test_opus :: () {
+    print("      %\n", Opus.opus_version());
+    check(begins_with(Opus.opus_version(), "libopus 1.6.1"), "opus: libopus 1.6.1");
+    RATE :: 48000;
+    FRAME :: 960;
+    encoder, error := Opus.open_opus_encoder(RATE, channels = 1, options = .{bitrate = 64000});
+    defer Opus.close(*encoder);
+    decoder, decoder_error := Opus.open_opus_decoder(RATE, channels = 1);
+    defer Opus.close(*decoder);
+    check(!error.kind && !decoder_error.kind, "opus: encoder and decoder");
+    // 2.5 ms of overlap plus 4 ms, at 48 kHz.
+    check(Opus.lookahead(encoder) == 312, "opus: lookahead is 312 samples");
+
+    // Noise below about 3 kHz (a running average of white noise), whose delay correlation finds without ambiguity.
+    COUNT :: RATE / 2;
+    input := NewArray(COUNT, float32,, temp);
+    state: u32 = 12345;
+    sum: float32;
+    history: [12] float32;
+    for * input {
+        state = state * 1664525 + 1013904223;
+        white := (cast(float32) (state >> 8) / (1 << 24)) * 2 - 1;
+        sum += white - history[it_index % 12];
+        history[it_index % 12] = white;
+        it.* = sum / 12 * 0.8;
+    }
+    decoded: [..] float32;
+    decoded.allocator = temp;
+    for frame: 0..COUNT / FRAME - 1 {
+        packet, encode_error := Opus.encode(*encoder, array_view(input, frame * FRAME, FRAME),, temp);
+        out: [FRAME] float32;
+        n := Opus.decode(*decoder, packet, out);
+        if encode_error.kind || n != FRAME { check(false, "opus: encode and decode a frame"); return; }
+        array_add(*decoded, ..out);
+    }
+    delay := Testkit.signal_delay(array_view(input, 4800, 9600), array_view(decoded, 4800, 9600 + 600), 600);
+    check(delay.samples == 312 && delay.correlation > 0.9, tprint("testkit: the decoder lags by the lookahead (% samples, correlation %)", delay.samples, delay.correlation));
+
+    if !faust_tone.count { check(false, "opus: no tone from Faust"); return; }
+    path := tprint("%.tone.opus", HERE);
+    defer file_delete(path);
+    write_error := Opus.write_ogg_opus(path, faust_tone, RATE, 1, .{comments = .["TITLE=Faust"]});
+    check(!write_error.kind, "opus: wrote Faust's tone as Ogg Opus");
+    media, open_error := open_media(path);
+    check(open_error.code == 0 && media.container_name == "ogg" && media.streams.count == 1 && media.streams[0].codec_name == "opus", "ffmpeg: opened it as Ogg Opus");
+    defer close(*media);
+    heard: [..] float32;
+    heard.allocator = temp;
+    for frame: audio_frames(*media) {
+        if frame.sample_format == .FLTP array_add(*heard, ..audio_samples(frame, float32, 0));
+        else if frame.sample_format == .FLT array_add(*heard, ..audio_samples(frame, float32));
+    }
+    // RFC 7845: pre-skip and the last granule position give back exactly the samples written.
+    check(heard.count == RATE, tprint("ffmpeg: decoded % samples, as written %", heard.count, RATE));
+    // Pre-skip took out the encoder's delay exactly. The tone repeats every 109 samples, so look within 40 either way.
+    if heard.count == RATE {
+        lag := Testkit.signal_delay(array_view(faust_tone, 4800, 24000), array_view(heard, 4800, 24000), 40);
+        check(lag.samples == 0 && lag.correlation > 0.99, tprint("testkit: no lag between Faust's tone and FFmpeg's decoding (% samples, correlation %)", lag.samples, lag.correlation));
+    }
+    frequency, amplitude := Testkit.signal_dominant_frequency(heard, RATE);
+    check(abs(frequency - 440) < 0.5 && amplitude > 0.9 && amplitude < 1.1, tprint("testkit: FFmpeg's decoding is 440 Hz at about 1 (% Hz, %)", frequency, amplitude));
+}
+
+// rnnoise: the built-in model is upstream's (size and FNV-1a of dump_weights_blob's output, tests/golden), and it
+// treats Faust's steady tone as noise.
+test_rnnoise :: () {
+    blob := Denoise.rnnoise_default_model_blob();
+    defer array_free(blob);
+    h: u64 = 0xcbf29ce484222325;
+    for blob { h ^= it; h *= 0x100000001b3; }
+    check(blob.count == 1401600 && h == 0x42240c2df35c4705, "rnnoise: the built-in model is upstream's, byte for byte");
+    if !faust_tone.count { check(false, "rnnoise: no tone from Faust"); return; }
+
+    // The tone at 10 dB SNR in uniform noise, as rnnoise's own tests do with steady tones.
+    tone_power: float64;
+    for faust_tone tone_power += it * it;
+    tone_power /= faust_tone.count;
+    level := cast(float32) sqrt(tone_power / 10 * 3);
+    noisy := NewArray(faust_tone.count, float32,, temp);
+    state: u32 = 7;
+    for faust_tone {
+        state = state * 1664525 + 1013904223;
+        noisy[it_index] = it * 0.5 + level * 0.5 * ((cast(float32) (state >> 8) / (1 << 24)) * 2 - 1);
+    }
+    out, error := Denoise.rnnoise(noisy,, temp);
+    check(error == "" && out.count == noisy.count, "rnnoise: denoised");
+    power :: (x: [] float32) -> float64 {
+        sum: float64;
+        for i: x.count / 2..x.count - 1 sum += x[i] * x[i];
+        return sum / (x.count - x.count / 2);
+    }
+    drop := 10 * log(power(noisy) / power(out)) / log(10.0);
+    check(drop >= 25, tprint("rnnoise: a steady tone in noise comes out at least 25 dB down (% dB)", drop));
+}
+
+// ggml: a matrix product worked out by hand, on the CPU backend that whisper and llama share.
+test_ggml :: () {
+    print("      ggml % on the % CPU variant\n", Ggml.ggml_version(), Ggml.ggml_cpu_variant());
+    check(Ggml.ggml_version() == "1.0.0", "ggml: 1.0.0");
+    backend, error := Ggml.open_backend();
+    defer Ggml.close(*backend);
+    check(!error, "ggml: a CPU backend");
+    if error return;
+    // c = a × bᵀ for a = [[1 2 3] [4 5 6]] and b = [[7 8 9] [10 11 12]]: [[50 68] [122 167]], stored as 50, 122, 68, 167.
+    a := float32.[1, 2, 3,   4, 5, 6];
+    b := float32.[7, 8, 9,   10, 11, 12];
+    params := GgmlC.ggml_init_params.{mem_size = 8 * GgmlC.ggml_tensor_overhead() + GgmlC.ggml_graph_overhead(), no_alloc = true};
+    ctx := GgmlC.ggml_init(params);
+    defer GgmlC.ggml_free(ctx);
+    ta := GgmlC.ggml_new_tensor_2d(ctx, .F32, 3, 2);
+    tb := GgmlC.ggml_new_tensor_2d(ctx, .F32, 3, 2);
+    tc := GgmlC.ggml_mul_mat(ctx, ta, tb);
+    graph := GgmlC.ggml_new_graph(ctx);
+    GgmlC.ggml_build_forward_expand(graph, tc);
+    buffer := GgmlC.ggml_backend_alloc_ctx_tensors(ctx, backend.handle);
+    defer GgmlC.ggml_backend_buffer_free(buffer);
+    GgmlC.ggml_backend_tensor_set(ta, a.data, 0, size_of(type_of(a)));
+    GgmlC.ggml_backend_tensor_set(tb, b.data, 0, size_of(type_of(b)));
+    computed := GgmlC.ggml_backend_graph_compute(backend.handle, graph) == .SUCCESS;
+    c: [4] float32;
+    GgmlC.ggml_backend_tensor_get(tc, c.data, 0, size_of(type_of(c)));
+    check(computed && c[0] == 50 && c[1] == 122 && c[2] == 68 && c[3] == 167, tprint("ggml: a × bᵀ = %", c));
+}
+
+// The messages whisper.cpp and llama.cpp log reach ggml's one log hook, set through the ggml binding.
+Log_Count :: struct { whisper: s64; llama: s64; }
+log_count: Log_Count;
+
+count_log :: (message: string, data: *void, info: Log_Info) {
+    if contains(message, "whisper") atomic_add(*log_count.whisper, 1);
+    if contains(message, "llama") atomic_add(*log_count.llama, 1);
+}
+
+model_folder :: (variable: string, name: string) -> string {
+    folder := environment_variable(variable);
+    if !folder folder = tprint("%bindings/%/models", REPO, name);
+    return folder;
+}
+
+// whisper: without a model, its language table; with ggml-tiny.en.bin, JFK's inaugural address read by miniaudio,
+// transcribed as upstream's whisper-cli does (bindings/whisper/tests/golden.jai).
+test_whisper :: () {
+    print("      whisper.cpp %\n", Whisper.whisper_version());
+    check(Whisper.whisper_version() == "1.9.6", "whisper: 1.9.6");
+    de := Whisper.whisper_language_id("de");
+    check(de == 2 && Whisper.whisper_language_name(de) == "german" && Whisper.whisper_language_code(0) == "en", "whisper: its language table (en 0, de 2)");
+
+    folder := model_folder("WHISPER_MODELS", "whisper");
+    model := tprint("%/ggml-tiny.en.bin", folder);
+    wav := tprint("%/jfk.wav", folder);
+    if !file_exists(model) || !file_exists(wav) { skip(tprint("whisper: no model in %", folder)); return; }
+    speech, decode_error := Audio.decode_audio_file(wav, channels = 1, sample_rate = 16000);
+    defer Audio.free_decoded_audio(*speech);
+    check(decode_error.kind == .NONE && speech.frames == 176000, "miniaudio: read jfk.wav, 11 s at 16 kHz");
+
+    log_count = .{};
+    counting := context;
+    counting.logger = count_log;
+    push_context counting { Ggml.use_ggml_context_logger(.INFO); }
+    w, error := Whisper.open_whisper(model);
+    Ggml.set_ggml_log_level(.ERROR);
+    defer Whisper.close(*w);
+    check(error.kind == .NONE, "whisper: open ggml-tiny.en.bin");
+    check(log_count.whisper > 0, tprint("ggml: whisper.cpp's messages reach the ggml binding's logger (%)", log_count.whisper));
+    if error.kind != .NONE return;
+    transcript, transcribe_error := Whisper.transcribe(*w, speech.samples, .{threads = 4});
+    defer Whisper.free_transcript(*transcript);
+    GREEDY :: string.[" And so my fellow Americans ask not what your country can do for you", " ask what you can do for your country."];
+    same := transcribe_error.kind == .NONE && transcript.segments.count == GREEDY.count;
+    if same for transcript.segments if it.text != GREEDY[it_index] same = false;
+    check(same && transcript.segments[0].end_ms == 8000, "whisper: \"ask not what your country can do for you\", as whisper-cli hears it");
+}
+
+// llama: without a model, a chat template; with stories15M-q4_0.gguf, the 64 tokens upstream's llama-simple
+// generates greedily (bindings/llama/tests/golden.jai).
+test_llama :: () {
+    print("      llama.cpp %\n", Llama.llama_version());
+    check(Llama.llama_version() == "1.0.0", "llama: 1.0.0");
+    conversation := Llama.Llama_Chat_Message.[.{"system", "Be brief."}, .{"user", "Hi"}];
+    text, error := Llama.apply_chat_template("chatml", conversation,, temp);
+    check(error.kind == .NONE && text == "<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n", "llama: the ChatML template");
+
+    folder := model_folder("LLAMA_MODELS", "llama");
+    path := tprint("%/stories15M-q4_0.gguf", folder);
+    if !file_exists(path) { skip(tprint("llama: no model in %", folder)); return; }
+    log_count = .{};
+    counting := context;
+    counting.logger = count_log;
+    push_context counting { Ggml.use_ggml_context_logger(.INFO); }
+    model, model_error := Llama.open_llama_model(path);
+    Ggml.set_ggml_log_level(.ERROR);
+    defer Llama.close(*model);
+    check(model_error.kind == .NONE && model.vocabulary_size == 32000, "llama: open stories15M-q4_0.gguf");
+    check(log_count.llama > 0, tprint("ggml: llama.cpp's messages reach the ggml binding's logger (%)", log_count.llama));
+    if model_error.kind != .NONE return;
+    ctx, ctx_error := Llama.open_llama_context(*model, .{context_size = 512});
+    defer Llama.close(*ctx);
+    sampler := Llama.make_sampler(.{temperature = 0});
+    defer Llama.close(*sampler);
+    result, generate_error := Llama.generate(*ctx, *sampler, "Once upon a time, there was a little girl named Lily.", .{max_tokens = 64});
+    defer Llama.free_generation(*result);
+    GREEDY :: " She loved to play outside and explore the world around her. One day, she went on a walk in the forest and saw a big, scary bear. She was scared and didn't know what to do.\nSuddenly, she heard a voice behind her. It was her mom! \"";
+    check(ctx_error.kind == .NONE && generate_error.kind == .NONE && result.prompt_tokens == 15 && result.tokens.count == 64 && result.text == GREEDY,
+          "llama: 64 tokens as llama-simple generates them");
+}
+
+// audio-plugin's core, with no format adapter: a plugin's parameter changes mid-block, at its sample, and its state
+// is the documented bytes.
+Drive_Plugin :: struct {
+    INFO :: Plugin.Plugin_Info.{id = "org.jai-libs.integration.drive", name = "Drive", vendor = "jai-libs", audio_inputs = 1, audio_outputs = 1};
+
+    drive: float = 0.25;    @Param(min=0,max=2)
+
+    process :: (using d: *Drive_Plugin, block: *Plugin.Process_Block) {
+        for i: 0..block.frames - 1  block.outputs[0][i] = block.inputs[0][i] * drive;
+    }
+}
+
+test_audio_plugin :: () {
+    class := Plugin.make_plugin_class(Drive_Plugin);
+    instance := Plugin.create_instance(*class);
+    defer Plugin.destroy_instance(instance);
+    Plugin.activate(instance, 48000, 64);
+    input, output: [64] float;
+    for * input it.* = 1;
+    ins := *float.[input.data];
+    outs := *float.[output.data];
+    Plugin.with_audio_context(instance, #code {
+        runner := Plugin.begin_block(instance, 64, ins, outs);
+        e := Plugin.Event.{kind = .PARAM, param_index = 0, value = 1.5};
+        Plugin.advance(*runner, 16);
+        Plugin.deliver(*runner, *e);
+        Plugin.finish_block(*runner);
+    });
+    check(output[0] == 0.25 && output[15] == 0.25 && output[16] == 1.5 && output[63] == 1.5, "audio-plugin: a parameter changes at its sample");
+    bytes: [..] u8;
+    defer array_free(bytes);
+    Plugin.save_state(instance, *bytes);
+    // "JAPS", format 1, state version 1, one parameter; then its id, FNV-1a of "drive", and 1.5 as a little-endian double.
+    EXPECTED :: u8.[0x4A, 0x41, 0x50, 0x53, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0x77, 0xE6, 0xAE, 0x1F, 0, 0, 0, 0, 0, 0, 0xF8, 0x3F];
+    same := bytes.count == EXPECTED.count;
+    if same for EXPECTED if bytes[it_index] != it same = false;
+    check(same, "audio-plugin: the state is the documented bytes");
+}
+
+// dsp: Faust's 440 Hz oscillator, one second long, is one bin of a real FFT, with half the length as its magnitude.
+test_dsp :: () {
+    print("      dsp %\n", Dsp.dsp_version());
+    check(abs(Dsp.db_to_amplitude(-20.0) - 0.1) < 1.0e-12, "dsp: -20 dB is 0.1");
+    if !faust_tone.count { check(false, "dsp: no tone from Faust"); return; }
+    spectrum := Dsp.rfft(faust_tone);
+    defer array_free(spectrum);
+    peak := 0;
+    for spectrum if Dsp.abs(it) > Dsp.abs(spectrum[peak]) peak = it_index;
+    magnitude := Dsp.abs(spectrum[440]) / (faust_tone.count / 2);
+    check(spectrum.count == 24001 && peak == 440 && abs(magnitude - 1) < 0.01, tprint("dsp: the spectrum peaks at 440 Hz with magnitude 1 (bin %, %)", peak, magnitude));
+    frequency, amplitude := Testkit.signal_dominant_frequency(faust_tone, 48000);
+    check(abs(frequency - 440) < 0.05 && abs(amplitude - 1) < 0.01, tprint("testkit: the same tone measures 440 Hz at 1 (% Hz, %)", frequency, amplitude));
+}
+
+// midi: a Standard MIDI File written and read back, with the header bytes the specification gives, and the tempo map.
+test_midi :: () {
+    check(Midi.note_to_frequency(69) == 440 && Midi.note_to_frequency(81) == 880 && Midi.note_name(61) == "C#4", "midi: A4 is 440 Hz, A5 880, key 61 is C#4");
+    smf := Midi.make_smf(.FORMAT_1, 480);
+    defer Midi.free_smf(*smf);
+    Midi.add(Midi.add_track(*smf), Midi.smf_tempo_event(0, Midi.smf_tempo_from_bpm(120)));
+    notes := Midi.add_track(*smf);
+    KEYS :: int.[69, 72, 76];
+    for KEYS Midi.add_note(notes, it_index * 480, 480, 0, it, 100);
+    bytes, error := Midi.write_smf(smf);
+    defer array_free(bytes);
+    HEADER :: u8.[0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 2, 0x01, 0xE0];  // MThd, length 6, format 1, 2 tracks, 480
+    same := error.kind == .NONE && bytes.count > HEADER.count;
+    if same for HEADER if bytes[it_index] != it same = false;
+    check(same, "midi: the header chunk as the SMF specification lays it out");
+
+    back, read_error := Midi.read_smf(bytes);
+    defer Midi.free_smf(*back);
+    merged := Midi.merge_tracks(back);
+    defer array_free(merged);
+    map := Midi.make_tempo_map(back);
+    defer Midi.free_tempo_map(*map);
+    found: [..] int;
+    found.allocator = temp;
+    for merged if it.kind == .MIDI && Midi.is_note_on(it.message) {
+        if it.tick != found.count * 480 || abs(Midi.ticks_to_seconds(map, cast(float64) it.tick) - found.count * 0.5) > 1.0e-9 break;
+        array_add(*found, it.message.key);
+    }
+    check(read_error.kind == .NONE && found.count == 3 && found[0] == 69 && found[1] == 72 && found[2] == 76, "midi: the notes read back at their ticks, half a second apart at 120 bpm");
+}
+
 main :: () {
+    HERE = copy_string(path_strip_filename(get_path_of_running_executable()));
+    REPO = sprint("%../../", HERE);
     test_blake3();
     test_sqlite();
     test_sqlite_vectors();
@@ -398,6 +855,16 @@ main :: () {
     test_taglib();
     test_git2();
     test_onnxruntime();
-    if failures { print("% FAILED\n", failures); exit(1); }
-    print("all bindings passed in one program\n");
+    test_miniaudio();
+    test_kbtextshape();
+    test_opus();
+    test_rnnoise();
+    test_ggml();
+    test_whisper();
+    test_llama();
+    test_audio_plugin();
+    test_dsp();
+    test_midi();
+    if failures { print("% FAILED, % skipped\n", failures, skipped); exit(1); }
+    print("all bindings and libraries passed in one program (% checks skipped)\n", skipped);
 }
