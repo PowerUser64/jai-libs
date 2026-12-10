@@ -83,7 +83,8 @@ main :: () {
     // All of it, or none of it.
     tx_err: Sqlite_Error;
     for transaction(db, *tx_err) {
-        delete_all(db, Post);
+        _, e := delete_all(db, Post);
+        if e.kind { tx_err = e; break; }
         print("inside: % posts\n", count(db, Post));
         break;    // Rolls back. So does `return`. Reaching the end commits.
     }
