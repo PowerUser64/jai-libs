@@ -2996,6 +2996,7 @@ a_file_where_a_folder_was_is_no_link :: (t: *Test) {
 
 // What can't be looked at, in a merge result, whether it's the path or a folder above it.
 merges_refuse_what_they_cant_check :: (t: *Test) {
+    pin_temp_dir(t);
     long_name := builder_to_string(*make_long_name(),, temp);
     for as_folder: bool.[false, true] {
         repo, path := new_repository(t, tprint("merge-long-%", as_folder));

@@ -4641,7 +4641,7 @@ link_state :: (path: string) -> Link_State {
         handle := Windows_Api.FindFirstFileW(wide.data, *data);
         if handle == Windows_Api.INVALID_HANDLE_VALUE {
             failure := Windows_Api.GetLastError();
-            if failure == Windows_Api.ERROR_FILE_NOT_FOUND || failure == Windows_Api.ERROR_PATH_NOT_FOUND return .ABSENT;
+            if failure == Windows_Api.ERROR_FILE_NOT_FOUND || failure == Windows_Api.ERROR_PATH_NOT_FOUND || failure == 267 return .ABSENT; // ERROR_DIRECTORY: a file above it.
             return .UNKNOWN;
         }
         Windows_Api.FindClose(handle);
