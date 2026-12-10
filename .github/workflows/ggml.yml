@@ -1,0 +1,108 @@
+# ggml and the two bindings on top of it, whisper and llama, which share its archive. One workflow, since whisper's and
+# llama's archives are built against ggml's (on Linux they carry a copy of its object), and their tests link it.
+#
+# A platform whose archives aren't published gets them built here, kept in the cache. The models for the model tests
+# (about 95 MB) are downloaded once and cached too, so the tests compare with upstream on every platform.
+#
+# Windows steps use pwsh: under bash, `link` is Git's /usr/bin/link.exe, which comes before MSVC's on PATH.
+name: ggml
+on:
+  push:
+    branches: [trunk, "ci/ggml"]
+    paths: ["bindings/ggml/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/ggml/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan: {uses: ./.github/workflows/_platforms.yml}
+
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore built archives
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bindings/ggml/lib/${{ matrix.plat }}
+            bindings/whisper/lib/${{ matrix.plat }}
+            bindings/llama/lib/${{ matrix.plat }}
+          key: ggml-family-${{ matrix.os }}-${{ hashFiles('bindings/ggml/tools/**', 'bindings/whisper/tools/**', 'bindings/llama/tools/**', 'bindings/ggml/vendor/**', 'tools/**') }}
+      - name: Restore the models
+        id: models
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            bindings/whisper/models
+            bindings/llama/models
+          key: ggml-family-models-${{ hashFiles('bindings/whisper/tools/fetch_model.jai', 'bindings/llama/tools/fetch_model.jai') }}
+          enableCrossOsArchive: true
+      - uses: ./.github/actions/setup
+      # The Windows build makes each CPU variant's symbols its own with llvm-objcopy, which comes with LLVM.
+      - name: Put LLVM's tools on PATH (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          Add-Content $env:GITHUB_PATH "C:\Program Files\LLVM\bin"
+          & "C:\Program Files\LLVM\bin\llvm-objcopy.exe" --version
+      - name: Provide the archives
+        id: provide
+        run: jaic build.jai -interp -- libs ggml whisper llama
+      - name: Save the built archives
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            bindings/ggml/lib/${{ matrix.plat }}
+            bindings/whisper/lib/${{ matrix.plat }}
+            bindings/llama/lib/${{ matrix.plat }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Fetch the models
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          cd bindings/whisper
+          jaic tools/fetch_model.jai -exe .build/fetch_model.exe
+          ./.build/fetch_model.exe
+          cd ../llama
+          jaic tools/fetch_model.jai -exe .build/fetch_model.exe
+          ./.build/fetch_model.exe
+      - name: Save the models
+        if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            bindings/whisper/models
+            bindings/llama/models
+          key: ${{ steps.models.outputs.cache-primary-key }}
+          enableCrossOsArchive: true
+      - name: Show the archives' sizes
+        if: ${{ !cancelled() && steps.provide.outcome == 'success' }}
+        shell: bash
+        run: ls -l bindings/ggml/lib/${{ matrix.plat }} bindings/whisper/lib/${{ matrix.plat }} bindings/llama/lib/${{ matrix.plat }}
+      - name: Run the examples
+        if: ${{ !cancelled() && steps.provide.outcome == 'success' }}
+        run: jaic build.jai -interp -- examples ggml whisper llama
+      - name: Run the tests
+        if: ${{ !cancelled() && steps.provide.outcome == 'success' }}
+        run: jaic build.jai -interp -- test ggml whisper llama
+      # build.jai shows a test run's output only when it fails; this shows the model tests ran, and weren't skipped.
+      - name: Show the model tests
+        if: ${{ !cancelled() && steps.provide.outcome == 'success' }}
+        run: |
+          cd bindings/whisper
+          jacket test
+          cd ../llama
+          jacket test

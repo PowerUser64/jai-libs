@@ -298,6 +298,7 @@ Each exports every format (CLAP, VST3, LV2, and AU on macOS), builds with `jaic 
 | [faust_reverb](examples/faust_reverb/reverb.jai) | Faust's `re.zita_rev1_stereo` with a dry/wet mix: six controls, stereo, 2 MB of state, a 12 s tail | `aufx u83d Jail` |
 | [synth](examples/synth/synth.jai) | Up to 16 voices of sine or saw, linear attack and release, the oldest voice stolen | `aumu 665f Jail` |
 | [faust_jit](examples/faust_jit/README.md) | A Faust program compiled at run time from `FaustJit.dsp` beside the plugin, its controls as parameters (`runtime_params`). Needs bindings/faust's archive, is about 78 MB, links LGPL libfaust; tested and validated by its own workflow, audio-plugin-faust-jit.yml | `aufx 9z6c Jail` |
+| [denoise](examples/denoise/README.md) | RNNoise noise suppression for voice through bindings/rnnoise, one denoiser per channel, with Mix; reports its 1440-sample latency at 48 kHz and passes audio through at other rates. Needs bindings/rnnoise's archive; tested and validated by its own workflow, audio-plugin-denoise.yml | `aufx vw9c Jail` |
 
 To try one in a DAW, follow [Testing in a DAW](#testing-in-a-daw) with its name in place of Gain: the steps for CLAP, VST3 and AU are the same.
 
