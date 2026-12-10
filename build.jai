@@ -28,14 +28,13 @@
 // doesn't produce the archive. If it's killed, the next `libs` looks at what's there: with no archive, what was there before comes back; with one
 // that matches its checksums, as after running a fetch by hand, that stays, and what else the build left beside it goes; with any other, nothing says
 // if it's what the build left, finished or half written, or one made by hand since, so `libs` fails, naming the two choices and deleting nothing.
-// Killed after it finished, while deleting what was there before, the next `libs` finishes that. After a rebuild, that folder holds only what the build wrote: a published .so,
-// made from other code, is gone, so `#run` can't use it, and tools/make_shared.jai makes a new one.
+// Killed after it finished, while deleting what was there before, the next `libs` finishes that. After a rebuild, that folder holds only what
+// the build wrote: a published .so, made from other code, is gone, so `#run` can't use it, and tools/make_shared.jai makes a new one.
 //
 // While `libs` works on a library it holds <folder>/lib/<platform>.lock, a folder saying which process on which machine owns it. A second `libs` fails,
 // naming it, while that process is alive, and takes the lock over once it isn't, so Ctrl-C needs no cleaning up: what `libs` starts dies with it. If
 // the ID has since gone to another process, or the owner is on another machine, in another container, or here before a restart, where its ID means
-// nothing now, it fails too,
-// saying what to delete. A lib/ that can't be written can't be locked either: `libs` goes on, and can use what's there.
+// nothing now, it fails too, saying what to delete. A lib/ that can't be written can't be locked either: `libs` goes on, and can use what's there.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
