@@ -496,9 +496,9 @@ echo "machine=[$(sed -n 2p "$lock/pid")]"
 kill -9 $p; wait $p
 jaic "$build" -interp -- libs zstd offline; echo "after=$?"
 END;
-        ran := run(project, "unshare", "-ru", "bash", "-c", nameless, "script", lock, build);
-        check(contains(ran.output, "machine=[pid:["), "with no host name, a lock names the machine with nothing before it", ran.output);
-        check(contains(ran.output, "taking it over") && contains(ran.output, "after=0"), "and one left by a killed build is taken over", ran.output);
+        nameless_ran := run(project, "unshare", "-ru", "bash", "-c", nameless, "script", lock, build);
+        check(contains(nameless_ran.output, "machine=[pid:["), "with no host name, a lock names the machine with nothing before it", nameless_ran.output);
+        check(contains(nameless_ran.output, "taking it over") && contains(nameless_ran.output, "after=0"), "and one left by a killed build is taken over", nameless_ran.output);
         check(!file_exists(lock) && !file_exists(kept), "it leaves no lock, and nothing aside");
         is_as_fetched("a good archive", project, build, archive, good, stamp);
     }
