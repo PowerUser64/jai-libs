@@ -3,7 +3,8 @@
 // - output 0 is the main input times `gain`, worked out only in the `event` hook, so a change that doesn't reach the
 //   hook leaves the old gain;
 // - output 1 is the sidechain input's first channel, or -1 while no sidechain is connected; with `show` on, its first
-//   samples are instead the transport's beats, tempo, numerator, playing, and the sample the block ran to;
+//   samples are instead the transport's beats, tempo, numerator, playing, the beat of sample 4800, its bar's start,
+//   and the end of its loop, if it's looping;
 // - `beats`, `tempo`, `numerator` and `playing` are readonly parameters showing the transport at the block's first
 //   sample, and `peak` the highest input of the last stretch;
 // - a note on is answered at once from the hook, a fifth higher, and MIDI comes back unchanged the same way;
@@ -73,12 +74,14 @@ Features :: struct {
             block.outputs[0][i] = x * cached_gain;
             block.outputs[1][i] = ifx block.sidechain_connected then block.sidechain[0][i] else -1;
         }
-        if show && block.offset == 0 && block.frames >= 5 {
+        if show && block.offset == 0 && block.frames >= 7 {
             block.outputs[1][0] = cast(float) block.transport.beats;
             block.outputs[1][1] = cast(float) block.transport.tempo;
             block.outputs[1][2] = cast(float) block.transport.numerator;
             block.outputs[1][3] = ifx block.transport.playing then 1.0 else 0.0;
             block.outputs[1][4] = cast(float) beat_at(block, 4800);
+            block.outputs[1][5] = cast(float) block.transport.bar_start;
+            block.outputs[1][6] = ifx block.transport.looping then cast(float) block.transport.loop_end else 0.0;
         }
         peak = top;
     }

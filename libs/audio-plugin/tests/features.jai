@@ -458,7 +458,7 @@ find_named :: (params: [] $T, name: string) -> u32 {
     return 0;
 }
 
-feature_transport :: Host_Transport.{playing = true, tempo = 90, beats = 12.5, seconds = 8.3333, bar_start = 12, numerator = 6, denominator = 8};
+feature_transport :: Host_Transport.{playing = true, looping = true, tempo = 90, beats = 12.5, seconds = 8.3333, bar_start = 12, loop_start = 8, loop_end = 16, numerator = 6, denominator = 8};
 
 features_through_the_formats :: (t: *Test) {
     clap_path, vst3_path, lv2_path := feature_paths();
@@ -528,6 +528,7 @@ features_in_clap :: (path: string) {
     expect(right[0] == 12.5, tprint("beats %", right[0]));
     expect(right[1] == 90 && right[2] == 6 && right[3] == 1, tprint("% % %", right[1], right[2], right[3]));
     expect(abs(right[4] - 12.65) < 1.0e-5, tprint("beat_at %", right[4]));
+    expect(right[5] == 12 && right[6] == 16, tprint("bar start %, loop end %", right[5], right[6]));
     set_param(plugin, show_id, 0);
     expect(process(plugin, .[input, input], .[left, right]));
 
@@ -593,6 +594,12 @@ features_in_vst3 :: (path: string) {
     expect(abs(plain(plugin, "Numerator") - 6) < 1.0e-9);
     expect(plain(plugin, "Playing") == 1);
     expect(abs(plain(plugin, "Peak") - 0.5) < 1.0e-9, "and what the plugin wrote to a readonly parameter shows");
+    show := find_named(plugin.params, "Show");
+    set_param(plugin, show, 1);
+    expect(process(plugin, .[input, input], .[left, right]));
+    expect(right[0] == 12.5 && right[1] == 90 && right[3] == 1 && right[5] == 12 && right[6] == 16, tprint("% % % % %", right[0], right[1], right[3], right[5], right[6]));
+    set_param(plugin, show, 0);
+    expect(process(plugin, .[input, input], .[left, right]));
 
     // Controllers, pressure and pitch bend through IMidiMapping: hidden parameters, 16 channels of 130.
     expect_equal(plugin.params.count, 13 + 2080);
