@@ -1213,6 +1213,8 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         expect_equal(chmod(tprint("%/secret", source), parse_mode("600")), "");
         expect_equal(chmod(tprint("%/private", source), parse_mode("700")), "");
         expect_equal(chmod(tprint("%/readonly", source), parse_mode("555")), "");
+        // Or nothing can remove this test's folder, or the clone it's in.
+        defer chmod(tprint("%/readonly", source), parse_mode("755"));
         names := string.["", "tool", "secret", "private", "private/f", "readonly", "readonly/f"];
         // Not 111 on macOS: its own cp fails there (run 48466305054), taking the owner's search bit from what it just made.
         #if OS == .MACOS masks := string.["022", "077", "027", "002", "000", "011"];
