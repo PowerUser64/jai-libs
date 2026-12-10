@@ -79,6 +79,7 @@ Run it with `jaic tools/build_libs.jai -interp`, then:
 - **C++ libraries:** Jacket never adds a C++ runtime to the link, and two archives that each embed one can clash. Prefer containing it, as `bindings/sherpa-onnx/tools/build_libs.jai` does: `ld -r` everything into one object with the runtime, then `objcopy --keep-global-symbols` so only the C API stays visible. On macOS, link the system libc++.
 - **Dependencies:** merge them all into the one archive (`ar -M` on Linux, `libtool -static` on macOS, `lib.exe` on Windows).
 - **Rebuild speed:** the `publish-prebuilts` workflow keeps a ccache per library and platform (Linux and macOS). `compile_c` uses it when `JAI_LIBS_CCACHE=1`, and CMake builds through `CMAKE_C_COMPILER_LAUNCHER`/`CMAKE_CXX_COMPILER_LAUNCHER`, so a script driving CMake should pass the environment through. Locally, the same variables work with your own ccache.
+- **Download only through `download` or `fetch_and_unpack`,** in `tools/build_common.jai`, which refuse under `build.jai ... offline`. Anything else that reaches the network, such as a `git clone`, calls `die_if_offline` first, and `tests/submodule/check.jai` lists what may.
 - **Never commit compiled files.** Archives, `.so` files and objects go on a release of this repository, whatever their size, and the `no-binaries` workflow fails if one is added to git. Add `tools/fetch.jai`, which calls `fetch_prebuilt` and checks downloads against `tools/prebuilts.sha256`; copy [blake3's](../bindings/blake3/tools/fetch.jai). `build.jai` runs it when the archive is missing or a newer release is listed.
 - **Licenses:** put every upstream license text the compiled code needs under `vendor/licenses/`, including those of whatever it bundles, and list each in `license_files` in `jai-libs.toml`. Packages hold that folder, and `tools/package.jai` refuses to make one if a listed file is missing, or a library with an archive lists none.
 
@@ -262,7 +263,7 @@ A compile-check proves little about linking or ABI. A platform only counts as wo
     | grep -vxE 'publish-prebuilts.yml|mirror-jacket.yml|packages.yml|platforms-check.yml' \
     | xargs -n1 gh workflow run -R PowerUser64/jai-libs --ref trunk
   ```
-- **Dispatching without Macs:** `gh workflow run mylib.yml --ref ci/me -f platforms=no-macos` (or `linux`). `integration` and `consumer` don't take this input.
+- **Dispatching without Macs:** `gh workflow run mylib.yml --ref ci/me -f platforms=no-macos` (or `linux`). `integration` doesn't take this input. `consumer` does, for its `submodule` job: anything but `all`, or `-f submodule_only=true`, also skips its long five-platform `consumer` job.
 
 A new workflow follows this by default through `_binding.yml`. One with its own matrix uses `plan: {uses: ./.github/workflows/_platforms.yml}` and `include: ${{ fromJSON(needs.plan.outputs.matrix) }}`, and never names a macOS runner: `platforms-check.yml` fails if it does. Declare the input with `workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}`.
 
@@ -491,7 +492,7 @@ Archives are always fetched, so a module checks for its archive at compile time 
     PLATFORM := "linux-x64";   // from your OS and CPU, as in link.jai
     path := tprint("%lib/%/libthing.a", #filepath, PLATFORM);
     if file_exists(path) return;
-    compiler_report(tprint("thing: the archive for % isn't here. In a clone of jai-libs, get it with:\n    jaic build.jai -interp -- libs thing", PLATFORM));
+    compiler_report(tprint("thing: the archive for % isn't here. In a clone or submodule of jai-libs, get it with:\n    jaic \"%../../build.jai\" -interp -- libs thing", PLATFORM, #filepath));
 }
 ```
 

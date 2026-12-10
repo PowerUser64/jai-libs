@@ -113,7 +113,7 @@ verify :: (path: string, sha256: string) {
     actual := sha256_hex(cast([] u8) bytes);
     free(bytes);
     if actual != sha256 {
-        file_delete(path);
+        if !is_offline() file_delete(path);
         die("sha256 mismatch for %: expected %, got %", path, sha256, actual);
     }
 }

@@ -1,7 +1,7 @@
 // The build system for the whole repository. Run it from anywhere:
 //
 //     jaic build.jai -interp                     everything: archives, tests, examples, integration test, demo
-//     jaic build.jai -interp -- <command> [binding...] [force]
+//     jaic build.jai -interp -- <command> [binding...] [force] [prebuilt-only] [offline]
 //
 // Commands:
 //     list         the bindings, and whether this platform's archive is in place
@@ -16,12 +16,32 @@
 // Libraries live in bindings/<name>/, ports/<name>/ and libs/<name>/. Name them to limit `libs`, `test` and `examples`, such as `-- test sqlite faust`. With `force`, `libs` rebuilds
 // from source even when an archive exists. With `prebuilt-only`, `libs` fails rather than building anything. Building from source needs a C/C++ compiler and the tools each binding's
 // README lists; everything else needs only Jacket and a linker.
+//
+// With `offline`, nothing this starts connects to the network, on any command. `libs` uses an archive that's here and matches its
+// checksums. Without one it builds from source if what that needs is already in the library's .build folder, and otherwise fails, saying what
+// to do. It never downloads, and it never deletes what it can't replace. With `prebuilt-only` too, it needs the archive here; with `force`, it
+// rebuilds, so it needs that download here. Tests and examples never download, so they don't change: a test whose data isn't here skips and says
+// why. Setting JAI_LIBS_OFFLINE to anything but empty does the same, even 0, which suits a whole CI job; set but empty counts as unset.
+//
+// A build from source, with or without `offline`, moves the library's lib/<platform> aside first, and what was there comes back if it fails or
+// doesn't produce the archive. If it's killed, or its cleanup fails, the next `libs` stops and says what to do. After a rebuild, that folder holds
+// only what the build wrote: a published .so, made from other code, is gone, so `#run` can't use it, and tools/make_shared.jai makes a new one.
+// While `libs` works on a library it holds <folder>/lib/<platform>.lock: a second one fails, naming it. One that was killed leaves it to delete by hand.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
 #import "Process";
 #import "String";
 #import "Sort";
+#import "Extensions/Environment";
+
+#if OS == .WINDOWS {
+    kernel32 :: #system_library "kernel32";
+    SetEnvironmentVariableA :: (name: *u8, value: *u8) -> s32 #foreign kernel32;
+    CreateDirectoryA :: (name: *u8, security: *void) -> s32 #foreign kernel32;
+} else {
+    Posix :: #import "POSIX";
+}
 
 Binding :: struct {
     name: string;          // the folder's name
@@ -135,6 +155,54 @@ else #assert(false, "no prebuilt archives exist for this OS and CPU");
 root: string;
 failed: [..] string;
 passed := 0;
+offline := false;
+
+// What tools/build_common.jai refuses to download on, so that it holds for every program started from here.
+go_offline :: () {
+    offline = true;
+    #if OS == .WINDOWS SetEnvironmentVariableA("JAI_LIBS_OFFLINE", "1");
+    else Posix.setenv("JAI_LIBS_OFFLINE", "1", 1);
+}
+
+fail_offline :: (b: Binding, problem: string) -> bool {
+    print("FAIL  %: %, and offline nothing can be downloaded. With a network, run: jaic \"%/build.jai\" -interp -- libs %\n", b.name, problem, root, b.name);
+    array_add(*failed, tprint("% offline", b.name));
+    return false;
+}
+
+// Replaces lib/<platform> from source. It moves aside first, so a failed build can't cost what was here, and so an archive
+// there afterwards can only be the one this built. The folder aside also says a build is under way: see provide_archive.
+build_from_source :: (b: Binding, lib_folder: string) -> bool {
+    kept := before_build(lib_folder);
+    make_directory_if_it_does_not_exist(path_strip_filename(kept), recursive = true);
+    moved := ifx file_exists(lib_folder) then file_move(lib_folder, kept) else make_directory_if_it_does_not_exist(kept);
+    if !moved || !make_directory_if_it_does_not_exist(lib_folder) return fail_build(b, tprint("couldn't move % aside", lib_folder));
+    built := step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder);
+    if built && !file_exists(archive_path(b)) built = fail_build(b, tprint("the build reported success, but % isn't there", archive_path(b)));
+    if !built {
+        put_back := (!file_exists(lib_folder) || delete_directory_tree(lib_folder)) && file_move(kept, lib_folder);
+        if !put_back fail_build(b, tprint("couldn't put back what was there, which is still in %", kept));
+        if offline fail_offline(b, "it couldn't be built from what's here");
+        return false;
+    }
+    if !delete_directory_tree(kept) return fail_build(b, tprint("it built, but couldn't remove %. Delete that before the next `libs`", kept));
+    if file_exists(tprint("%/tools/make_shared.jai", b.folder)) print("% has no shared build now, so `#run` can't call it. tools/make_shared.jai makes one\n", b.name);
+    return true;
+}
+
+fail_build :: (b: Binding, problem: string) -> bool {
+    print("FAIL  %: %\n", b.name, problem);
+    array_add(*failed, tprint("% build", b.name));
+    return false;
+}
+
+before_build :: (lib_folder: string) -> string { return tprint("%.before-build", lib_folder); }
+
+// Creates a folder, and fails if it's already there, unlike make_directory_if_it_does_not_exist.
+make_new_directory :: (path: string) -> bool {
+    #if OS == .WINDOWS return CreateDirectoryA(temp_c_string(path), null) != 0;
+    else return Posix.mkdir(temp_c_string(path), 511) == 0;
+}
 
 // Runs a command with its output hidden unless it fails, and records the outcome. Paths in `args` are relative to `cwd`.
 step :: (what: string, args: ..string, cwd := "", show_output := false) -> bool {
@@ -216,6 +284,13 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
     for need: b.needs for BINDINGS if it.name == need {
         if !provide_archive(it, false, prebuilt_only) return false;
     }
+    lock := tprint("%/lib/%.lock", b.folder, HOST);
+    locking := has_archive(b) || file_exists(tprint("%/tools/fetch.jai", b.folder));
+    if locking {
+        make_directory_if_it_does_not_exist(tprint("%/lib", b.folder));
+        if !make_new_directory(lock) return fail_build(b, tprint("another `libs` is working on it, or one was killed. If none is running, delete the folder %", lock));
+    }
+    defer if locking delete_directory(lock);
     if !has_archive(b) {
         // A library written in Jai can still have compiled files on a release, such as audio-plugin's examples' DSP.
         if !file_exists(tprint("%/tools/fetch.jai", b.folder)) {
@@ -235,6 +310,7 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
             passed += 1;
             return true;
         }
+        if offline return fail_offline(b, ifx fetched then "its compiled files are out of date or don't match their checksums" else "its compiled files aren't here");
         if fetched clear_stamp(extras);
         return fetch_published(b);
     }
@@ -242,10 +318,9 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
         if !provide_archive(it, false, prebuilt_only) return false;
     }
     lib_folder := tprint("%/lib/%", b.folder, HOST);
-    if force {
-        clear_stamp(lib_folder);
-        return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder);
-    }
+    if file_exists(before_build(lib_folder))
+        return fail_build(b, tprint("a build from source didn't finish, or couldn't clean up. % holds what the build left, and % what was there before. Keep one: delete the other, and name what you keep %", lib_folder, before_build(lib_folder), lib_folder));
+    if force return build_from_source(b, lib_folder);
     if file_exists(archive_path(b)) {
         _, fetched := stamp_asset(lib_folder);
         if !fetched {
@@ -264,23 +339,24 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
                 passed += 1;
                 return true;
             }
+            if offline return fail_offline(b, tprint("% doesn't match its checksums, so it's been left there", archive_path(b)));
             print("% archive doesn't match its checksums, so fetching it again\n", b.name);
             clear_stamp(lib_folder);
             file_delete(archive_path(b));
         }
     }
-    if has_published_archive(b) {
+    if has_published_archive(b) && !offline {
         if fetch_published(b) return true;
         if !prebuilt_only print("couldn't fetch %, so building it from source instead\n", b.name);
     }
     if prebuilt_only {
+        if offline return fail_offline(b, ifx file_exists(archive_path(b)) then "its archive here is from an older release" else "its archive isn't here");
         print("FAIL  % has no usable published archive for %\n", b.name, HOST);
         array_add(*failed, tprint("% archive", b.name));
         return false;
     }
     // Forced, so that an old archive here is really replaced rather than "built" by being left alone.
-    clear_stamp(lib_folder);
-    return step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder);
+    return build_from_source(b, lib_folder);
 }
 
 run_tests :: (b: Binding) {
@@ -300,7 +376,7 @@ run_examples :: (b: Binding) {
 }
 
 missing :: (b: Binding) {
-    print("FAIL  % has no archive for %. Run: jaic build.jai -interp -- libs %\n", b.name, HOST, b.name);
+    print("FAIL  % has no archive for %. Run: jaic \"%/build.jai\" -interp -- libs %\n", b.name, HOST, root, b.name);
     array_add(*failed, tprint("% archive", b.name));
 }
 
@@ -322,12 +398,14 @@ main :: () {
     command := "all";
     force := false;
     prebuilt_only := false;
+    if environment_variable("JAI_LIBS_OFFLINE") go_offline();
     chosen: [..] Binding;
     args := get_command_line_arguments();
     for arg, index: args {
         if index == 0 continue;
         if arg == "force" { force = true; continue; }
         if arg == "prebuilt-only" { prebuilt_only = true; continue; }
+        if arg == "offline" { go_offline(); continue; }
         found := false;
         for BINDINGS if it.name == arg { array_add(*chosen, it); found = true; }
         if found continue;

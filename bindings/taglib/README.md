@@ -4,7 +4,7 @@ Bindings for [TagLib](https://taglib.org) 2.3.2, the library that reads and writ
 
 ## Quick start
 
-No build step. The archive for your platform is in `lib/`.
+The archive isn't in git. From the root of this repository, `jaic build.jai -interp -- libs taglib` downloads and checks it, into `lib/`. A [package](../../README.md#packages) already has it.
 
 ```jai
 #import "Basic";
