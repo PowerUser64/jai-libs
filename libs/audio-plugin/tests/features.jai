@@ -729,6 +729,9 @@ find_named :: (params: [] $T, name: string) -> u32 {
 feature_transport :: Host_Transport.{playing = true, looping = true, tempo = 90, beats = 12.5, seconds = 8.3333, bar_start = 12, loop_start = 8, loop_end = 16, numerator = 6, denominator = 8};
 
 features_through_the_formats :: (t: *Test) {
+    // Xvfb resets when its last client leaves and refuses connections meanwhile, so an editor closing here could fail the
+    // next one to open (linux-arm64, run 48463360348). One connection kept open stops that, as in tests/gui_clap.jai.
+    #if OS == .LINUX resources_display();
     clap_path, vst3_path, lv2_path := feature_paths();
     features_in_clap(clap_path);
     features_in_vst3(vst3_path);
