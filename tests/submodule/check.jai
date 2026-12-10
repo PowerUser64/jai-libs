@@ -3,6 +3,7 @@
 // Give an absolute path: -interp starts in this file's folder. It needs git, and a network, as it fetches sqlite and zstd.
 // The submodule comes from this checkout's HEAD commit, so commit what you want tested. On Linux it also runs `offline` where
 // no connection is possible, with `unshare`, and shows that the same command without `offline` tries one.
+// It fails on a new script that can reach the network without going through the guard: see no_other_network_path.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
