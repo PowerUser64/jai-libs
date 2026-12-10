@@ -31,6 +31,9 @@ Bindings, in [bindings/](bindings/):
 | [lv2](bindings/lv2/README.md) | LV2 1.18.10 headers | Writing or hosting LV2 plugins: the types and URIs | None: types only | ISC |
 | [kbtextshape](bindings/kbtextshape/README.md) | kb_text_shape 2.33 | Text shaping for every script: ligatures, kerning, Arabic, Indic, bidi runs, emoji | Release | Zlib |
 | [miniaudio](bindings/miniaudio/README.md) | miniaudio 0.11.26 | Live audio in and out: playback, capture and duplex devices with a callback; WAV, FLAC and MP3 decoding | Release | Unlicense or MIT-0 |
+| [ggml](bindings/ggml/README.md) | ggml 1.0.0, CPU, with the best code for each CPU picked at run time | The one tensor library whisper and llama share; building and computing graphs | Release | MIT; libstdc++ and libgcc on Linux under the GCC Runtime Library Exception |
+| [whisper](bindings/whisper/README.md) | whisper.cpp 1.9.6 | Speech to text with Whisper models; needs ggml | Release | MIT; libstdc++ and libgcc on Linux under the GCC Runtime Library Exception |
+| [llama](bindings/llama/README.md) | llama.cpp b12359 | Running LLMs on the CPU: generation, sampling, chat templates, embeddings; needs ggml | Release | MIT; libstdc++ and libgcc on Linux under the GCC Runtime Library Exception |
 | [rnnoise](bindings/rnnoise/README.md) | RNNoise 0.2 | Noise suppression for voice: mono 48 kHz, whole buffers or streams, voice probability | Release | BSD-3-Clause |
 
 Libraries, in [libs/](libs/), written in Jai from the start:
@@ -137,18 +140,15 @@ As of 2026-12-06 (trunk at `ca1ffbd`):
 - **dsp:** filters and synthesis on all five; FFT and spectral on Linux.
 - **midi:** all five.
 - **kbtextshape:** all five.
+- **ggml, whisper and llama:** all five, with the models. On trunk, CI skips macOS for now; run 48433634308 on the branch ran them.
 - **lv2:** the binding on all five, the plugin adapter on Linux.
 - **font, the TrueType text in plugin editors:** all five except one macOS arm64 job.
 - **miniaudio and standalone plugin apps:** Linux and Windows; archives tested on all five.
 - **Display scaling for plugin editors:** follows the host's scale, or else the desktop's (X11 `Xft.dpi`/XSETTINGS and GDK/Qt variables, Windows DPI, macOS backing scale). Verified on Linux only, under Xvfb; Windows and macOS detection is type-checked only.
 - **shell:** Linux only. macOS and Windows are only compile-checked, and its Windows process layer has never run.
 - **opus:** archives built and tested on all five when published; its RFC 8251 test vectors aren't yet confirmed on macOS.
-- **RNNoise and its denoise plugin:** all five on its branch. On Windows, a CPU with no golden file skips the comparison with RNNoise's exact output and stays green: see [its README](bindings/rnnoise/README.md#tests).
-
-**Work in progress, on branches, not merged:**
-
-- **Logarithmic and skewed parameter scales** (`ci/param-scale`).
-- **whisper.cpp and llama.cpp** on a shared ggml (`ci/ggml`): working on linux-x64, but llama gives wrong output on linux-arm64.
+- **whisper and llama:** tests with real models pass on all five, against archives built in CI (run 48433634308). The published macOS archives have run only the tests that need no model. On macos-arm64 their threaded tests take far longer than elsewhere, for a reason not yet measured.
+- **RNNoise and its denoise plugin:** all five. On Windows, a CPU with no golden file skips the comparison with RNNoise's exact output and stays green: see [its README](bindings/rnnoise/README.md#tests).
 
 **Not yet tried in a real DAW, except the Faust reverb:** it loads, opens its editor and sounds right.
 
@@ -196,6 +196,7 @@ What each library is under as built here, and what that asks of a program you di
 | soloud | zlib/libpng; bundled parts Unlicense, MIT-0, public domain or WTFPL | Nothing |
 | kbtextshape | zlib | Nothing |
 | box2d, clap, audio-unit | MIT | Notices |
+| ggml, whisper, llama | MIT; libstdc++ and libgcc on Linux, GPL-3.0 with the GCC Runtime Library Exception | Notices |
 | ebur128 | MIT; `queue.h` BSD-3-Clause; R128Scan notice | Notices |
 | tree-sitter | MIT; ICU's UTF macros under the ICU license | Notices |
 | zstd | BSD-3-Clause chosen, from BSD-3-Clause or GPL-2.0; divsufsort MIT | Notices |

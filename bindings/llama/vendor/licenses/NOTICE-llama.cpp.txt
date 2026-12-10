@@ -1,0 +1,4 @@
+Parts of llama.cpp carry attributions of their own, under the MIT terms in LICENSE-llama.cpp.
+
+src/llama-vocab.cpp, verbatim:
+    // adapted from https://github.com/cmp-nct/ggllm.cpp [MIT License]

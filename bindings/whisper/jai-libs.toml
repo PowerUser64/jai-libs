@@ -1,0 +1,8 @@
+# Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
+archive = "whisper"
+run = ["hello"]
+compile = ["transcribe_file"]
+version = "1.9.6"
+license = "MIT, with ggml (MIT); libstdc++ and libgcc on Linux, GPL-3.0 with the GCC Runtime Library Exception"
+needs = ["ggml"]
+license_files = ["vendor/licenses/LICENSE-whisper.cpp", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/LICENSE-ggml", "vendor/licenses/NOTICE-ggml.txt"]
