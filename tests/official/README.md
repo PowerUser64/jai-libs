@@ -296,6 +296,8 @@ program's files have an empty `enclosing_import` (Jacket names `main`); and a mo
 - `run_all.jai`: the driver.
 - `<id>.jai`: one probe each; the comment at the top says what it asks and why.
 - `helpers/`: files that some probes load, import or build.
+- `meta/`: a prototype of the planned build system (`build_meta.jai`) with its own small fixture, run separately as
+  `jai build_meta.jai - all` from inside `meta/`; `run_all.jai` doesn't run it. See `meta/README.md`.
 - `SHA256SUMS`: the checksum of every other file here, from the committed kit, so a run can check nothing changed
   (`sha256sum -c SHA256SUMS`).
 - `.gitattributes` keeps `.jai` files LF (the `string_cr` probe compares bytes); `.gitignore` ignores `.out/` and
