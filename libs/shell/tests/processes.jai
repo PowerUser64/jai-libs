@@ -1075,10 +1075,12 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
     with_a_handler_of_io_ctrl_c_reaches_the_job :: (t: *Test) {
         child := build_child(t);
         if !which("python3") { skip(t, "no python3 here"); return; }
-        for mode: string.["timeout", "wait", "stopped"] {
+        for mode: string.["timeout", "wait", "stopped", "draining"] {
             // A real terminal, and a real Ctrl-C. A stopped process only acts on it once woken, which this also does.
             text := in_terminal(t, "\\x03", 15, child, "catch-and-wait", mode);
-            expect(contains(text, "SIGNALED 2 true in time"), text);
+            // While reading a pipe, with its program gone, it's what holds the pipe that gets it, and this ends well.
+            if mode == "draining" expect(contains(text, "EXITED 0 true in time"), text);
+            else expect(contains(text, "SIGNALED 2 true in time"), text);
             expect(contains(text, "afterwards []"), text);
             expect(contains(text, "status: exit 0"), text);
         }
@@ -1102,6 +1104,23 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         text = in_terminal(t, "", 8, child, "change-the-terminal");
         expect(contains(text, "NEEDS_TERMINAL true"), text);
         expect(contains(text, "status: exit 0"), text);
+        // The job's status says so, whichever stage it was. The system stops the whole group, so both are named, and the
+        // one that did it can't be picked out.
+        text = in_terminal(t, "", 8, child, "second-stage-needs-terminal");
+        expect(contains(text, "NEEDS_TERMINAL NEEDS_TERMINAL"), text);
+        expect(contains(text, "stty -echo"), text);
+        expect(contains(text, "status: exit 0"), text);
+        // And since it's the whole group, a process further down is seen by its parent stopping too.
+        text = in_terminal(t, "", 10, child, "grandchild-needs-terminal");
+        expect(contains(text, "NEEDS_TERMINAL"), text);
+        expect(contains(text, "status: exit 0"), text);
+        // A SIGTTOU sent by hand, on a terminal, can't be told from the real thing, which the README says.
+        // With no terminal at all it can: there it's a plain stop, which a timeout ends.
+        c := cmd("python3", "-c", "import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])", child, "stopped-by-hand");
+        by_hand, by_hand_error := output(c);
+        expect_equal(by_hand_error, "");
+        expect_equal(by_hand, "TIMED_OUT");
+        free(by_hand);
     } @test @timeout(60)
 
     a_group_number_stays_taken_until_the_end :: (t: *Test) {
@@ -1148,6 +1167,11 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
     stopped_processes_are_woken_to_be_killed :: (t: *Test) {
         child := build_child(t);
         dir := copy_string(temp_dir(t),, temp);
+        // A timeout ends a stopped job as well.
+        stopped := cmd("sh", "-c", "kill -STOP $$");
+        stopped.timeout_ms = 500;
+        ended, ended_error := run(stopped);
+        expect_equal(ended.status, Shell_Status.TIMED_OUT);
         // A stopped process acts on SIGTERM only once it's running again.
         job, error := start(cmd("sh", "-c", "kill -STOP $$"));
         expect_equal(error, "");
@@ -1173,8 +1197,7 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         _, kill_error := run(cmd("sh", "-c", tprint("kill -TERM %", pid)));
         expect_equal(kill_error, "");
         wait(*outer);
-        // The signal, or the system's own SIGHUP and SIGCONT to a group left stopped with its parent gone. Or it's still
-        // there stopped, in which case this test cleans it up.
+        // Or it's still there stopped, in which case this test cleans it up.
         gone := false;
         began = current_time_monotonic();
         while !gone && to_milliseconds(current_time_monotonic() - began) < 3000 {
@@ -1186,6 +1209,36 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         free(pid);
         free(inner);
     } @test @timeout(60)
+
+    a_signal_reaches_a_stopped_job_under_a_subreaper :: (t: *Test) {
+        child := build_child(t);
+        dir := copy_string(temp_dir(t),, temp);
+        if !which("python3") { skip(t, "no python3 here"); return; }
+        // Normally, this program's end orphans the group, and the system then wakes it. A subreaper in the same session
+        // (a service manager, a container's init) means it isn't orphaned, so the signal passed on has to wake it.
+        script := #string PY
+import ctypes, os, signal, subprocess, sys, time
+ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)
+stopped, pid_file, child = sys.argv[1:4]
+p = subprocess.Popen([child, "stopped-job-then-signalled", stopped, pid_file])
+while not (os.path.exists(stopped) and open(stopped).read().strip()): time.sleep(.01)
+inner = int(open(stopped).read())
+time.sleep(.3)
+os.kill(int(open(pid_file).read()), signal.SIGTERM)
+p.wait()
+for _ in range(100):
+    got, status = os.waitpid(inner, os.WNOHANG)
+    if got: break
+    time.sleep(.03)
+print("ended" if got else "still stopped")
+if not got:
+    os.kill(inner, signal.SIGKILL)
+PY
+        text, error := output(cmd("python3", "-c", script, tprint("%/stopped", dir), tprint("%/pid", dir), child));
+        defer free(text);
+        expect_equal(error, "");
+        expect_equal(text, "ended");
+    } @test @only(.LINUX) @timeout(60)
 
     // The test's way to not hang when what it's checking breaks.
     wait_or_kill :: (job: *Shell_Job, ms: int) -> Shell_Result, string {
@@ -1210,12 +1263,15 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         expect_equal(write_file(tprint("%/private/f", source), "x"), "");
         expect_equal(write_file(tprint("%/readonly/f", source), "x"), "");
         expect_equal(chmod(tprint("%/tool", source), parse_mode("775")), "");
+        // Not passed on to a copy, by either. Empty, since a write would clear the bit by itself.
+        expect_equal(write_file(tprint("%/setuid", source), ""), "");
+        expect_equal(chmod(tprint("%/setuid", source), parse_mode("4755")), "");
         expect_equal(chmod(tprint("%/secret", source), parse_mode("600")), "");
         expect_equal(chmod(tprint("%/private", source), parse_mode("700")), "");
         expect_equal(chmod(tprint("%/readonly", source), parse_mode("555")), "");
         // Or nothing can remove this test's folder, or the clone it's in.
         defer chmod(tprint("%/readonly", source), parse_mode("755"));
-        names := string.["", "tool", "secret", "private", "private/f", "readonly", "readonly/f"];
+        names := string.["", "tool", "setuid", "secret", "private", "private/f", "readonly", "readonly/f"];
         // Not 111 on macOS: its own cp fails there (run 48466305054), taking the owner's search bit from what it just made.
         #if OS == .MACOS masks := string.["022", "077", "027", "002", "000", "011"];
         else masks := string.["022", "077", "027", "002", "000", "011", "111"];
@@ -1257,6 +1313,22 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         expect_equal(wait_error, "");
         expect_equal(mode_of(copy), cast(u32) 0x180);
         expect(!seen_open, "the copy could be read by others for a while");
+        // A private folder likewise, while it's being filled.
+        private := tprint("%/private", dir);
+        expect_equal(mkdir(private), "");
+        expect_equal(mv(source, tprint("%/secret", private)), "");
+        expect_equal(chmod(private, parse_mode("700")), "");
+        folder := tprint("%/folder", dir);
+        job, error = start(cmd(child, "cp-under-umask", "022", private, folder));
+        expect_equal(error, "");
+        seen_open = false;
+        while is_running(*job) {
+            info: POSIX.stat_t;
+            if POSIX.stat(temp_c_string(folder), *info) == 0 && (info.st_mode & 0x3f) != 0 seen_open = true;
+        }
+        result, wait_error = wait(*job);
+        expect_equal(wait_error, "");
+        expect(!seen_open, "the folder could be entered by others for a while");
     } @test @timeout(60)
 
     mv_across_file_systems :: (t: *Test) {
@@ -1281,7 +1353,124 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         expect(!exists(tree));
         expect_equal(mode_of(tprint("%/tree/secret", away)), cast(u32) 0x180);
         expect_equal(mode_of(tprint("%/tree", away)), cast(u32) 0x1c0);
-    } @test @only(.LINUX)
+        // The umask has no say in a move, as with the system's mv, which is run alongside. A copy would have 700.
+        second := tprint("%/second", dir);
+        expect_equal(mkdir(second), "");
+        expect_equal(write_file(tprint("%/tool", second), "x"), "");
+        expect_equal(chmod(tprint("%/tool", second), parse_mode("750")), "");
+        expect_equal(chmod(second, parse_mode("750")), "");
+        expect_equal(write_file(tprint("%/theirs", dir), "x"), "");
+        expect_equal(chmod(tprint("%/theirs", dir), parse_mode("750")), "");
+        _, error := run(cmd("sh", "-c", tprint("umask 077; mv '%/theirs' '%/theirs'", dir, away)));
+        expect_equal(error, "");
+        want := mode_of(tprint("%/theirs", away));
+        expect_equal(want, cast(u32) 0x1e8);
+        {
+            saved := c_umask(0x3f);
+            defer c_umask(saved);
+            expect_equal(mv(second, tprint("%/second", away)), "");
+            lone := tprint("%/lone", dir);
+            expect_equal(write_file(lone, "x"), "");
+            expect_equal(chmod(lone, parse_mode("750")), "");
+            expect_equal(mv(lone, tprint("%/lone", away)), "");
+            expect_equal(mode_of(tprint("%/lone", away)), want);
+        }
+        expect_equal(mode_of(tprint("%/second", away)), want);
+        expect_equal(mode_of(tprint("%/second/tool", away)), want);
+        // A link and a named pipe stay what they are.
+        expect_equal(ln_s("nowhere", tprint("%/link", dir)), "");
+        expect_equal(mv(tprint("%/link", dir), tprint("%/link", away)), "");
+        expect(is_link(tprint("%/link", away)));
+        expect(!is_link(tprint("%/link", dir)));
+        _, error = run(cmd("mkfifo", tprint("%/pipe", dir)));
+        expect_equal(error, "");
+        expect_equal(mv(tprint("%/pipe", dir), tprint("%/pipe", away)), "");
+        info: POSIX.stat_t;
+        expect(POSIX.lstat(temp_c_string(tprint("%/pipe", away)), *info) == 0 && (info.st_mode & 0xf000) == 0x1000, "not a named pipe");
+    } @test @only(.LINUX) @timeout(60)
+
+    c_umask :: (mask: u32) -> u32 #foreign libc "umask";
+
+    cp_again_over_what_it_made :: (t: *Test) {
+        dir := copy_string(temp_dir(t),, temp);
+        push_dir(dir);
+        // Everything a tree can hold. The second run is an ordinary thing to do, and must not fail partway.
+        expect_equal(mkdir("src/sub", parents = true), "");
+        expect_equal(write_file("src/f", "x"), "");
+        expect_equal(write_file("target", "x"), "");
+        expect_equal(ln_s(tprint("%/target", dir), "src/abs"), "");
+        expect_equal(ln_s("f", "src/rel"), "");
+        expect_equal(ln_s("sub", "src/to-folder"), "");
+        expect_equal(ln_s("nowhere", "src/dangling"), "");
+        _, error := run(cmd("mkfifo", "src/pipe"));
+        expect_equal(error, "");
+        expect_equal(cp("src", "dst", recursive = true), "");
+        // Into it, and then onto it.
+        expect_equal(cp("src", "dst", recursive = true), "");
+        expect_equal(cp("src", "dst", recursive = true), "");
+        expect(is_link("dst/src/abs"));
+        expect(is_link("dst/src/to-folder"));
+        expect(is_link("dst/abs"));
+        #if OS == .LINUX {
+            // GNU's verdict on the same three.
+            for 1..3 {
+                _, error = run(cmd("cp", "-r", "src", "gnu"));
+                expect_equal(error, "");
+            }
+            expect(is_link("gnu/src/abs"));
+        }
+        // A named pipe by itself, with `recursive`, is a new one rather than something to read. A hang is the failure.
+        expect_equal(cp("src/pipe", "q", recursive = true), "");
+        info: POSIX.stat_t;
+        expect(POSIX.lstat("q\0".data, *info) == 0 && (info.st_mode & 0xf000) == 0x1000, "not a named pipe");
+        expect_equal(cp("src/pipe", "q", recursive = true), "");
+        expect(cp("q", "q", recursive = true) != "");
+        // A link onto itself is refused the same way, and is still there.
+        expect(cp("src/rel", "src/rel", recursive = true) != "");
+        expect(is_link("src/rel"));
+    } @test @timeout(60)
+
+    cp_refuses_what_gnu_refuses :: (t: *Test) {
+        dir := copy_string(temp_dir(t),, temp);
+        push_dir(dir);
+        expect_equal(write_file("a", "keep me"), "");
+        check :: (source: string, dest: string, loc := #caller_location) {
+            expect(cp(source, dest) != "", tprint("cp % %", source, dest), loc = loc);
+            text, error := cat("a");
+            expect_equal(text, "keep me", loc = loc);
+            free(text);
+        }
+        // A file onto itself, by its name, a link, or a hard link, which would empty it. The system's cp refuses too.
+        check("a", "a");
+        expect(!succeeds(system_shell("cp a a 2>/dev/null")));
+        expect_equal(ln_s("a", "l"), "");
+        check("a", "l");
+        expect(!succeeds(system_shell("cp a l 2>/dev/null")));
+        _, error := run(cmd("ln", "a", "h"));
+        expect_equal(error, "");
+        check("a", "h");
+        expect(!succeeds(system_shell("cp a h 2>/dev/null")));
+        // Not through a link with nothing behind it, which would make a file somewhere else.
+        expect_equal(ln_s("nope", "d"), "");
+        expect(cp("a", "d") != "");
+        expect(!exists("nope"));
+        #if OS == .LINUX {
+            expect(!succeeds(system_shell("cp a d 2>/dev/null")));
+            expect(!exists("nope"));
+        }
+        // A folder not through a link to one elsewhere.
+        expect_equal(mkdir("src/d", parents = true), "");
+        expect_equal(write_file("src/d/f", "x"), "");
+        expect_equal(mkdir("elsewhere"), "");
+        expect_equal(mkdir("dst/src", parents = true), "");
+        expect_equal(ln_s("../../elsewhere", "dst/src/d"), "");
+        expect(cp("src", "dst", recursive = true) != "");
+        expect(!exists("elsewhere/f"), "written through the link");
+        #if OS == .LINUX {
+            expect(!succeeds(system_shell("cp -r src dst 2>/dev/null")));
+            expect(!exists("elsewhere/f"));
+        }
+    } @test
 
     make_temp_dir_in :: (base: string) -> string, string {
         push_env("TMPDIR", base);

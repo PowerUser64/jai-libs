@@ -205,6 +205,8 @@ os_group_close :: (group: *Os_Group) {
     group.job = null;
 }
 
+os_group_is_closed :: (group: *Os_Group) -> bool { return group.job == null; }
+
 // Windows' Extensions/Io has no signals to catch, but a program can still set its flag by hand.
 os_group_interrupt :: (group: *Os_Group) {
     if group.job TerminateJobObject(group.job, 1);
@@ -220,6 +222,7 @@ os_wait_end :: (process: *Os_Process, timeout_ms: int, watch_stops: bool) -> Os_
 }
 
 os_is_fifo :: (path: string) -> bool { return false; }
+os_chmod_like :: (from: string, to: string) {}
 os_mkfifo_like :: (from: string, to: string) -> error: string { return "named pipes aren't copied on Windows"; }
 
 os_mkdir_for_copy :: (from: string, to: string) -> error: string, restore_mode: u32 {

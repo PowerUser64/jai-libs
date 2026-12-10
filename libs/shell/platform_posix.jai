@@ -198,6 +198,17 @@ os_group_close :: (group: *Os_Group) {
     group.id = 0;
 }
 
+os_group_is_closed :: (group: *Os_Group) -> bool { return group.id == 0; }
+
+// SIGTTIN and SIGTTOU only come from the system to a process with a terminal, so without one they were sent by hand.
+// With one, nothing tells the two apart.
+os_has_terminal :: () -> bool {
+    fd := c_open("/dev/tty\0".data, O_RDONLY | O_CLOEXEC);
+    if fd < 0 return false;
+    c_close(fd);
+    return true;
+}
+
 // Passes on what this program's own handler caught, as a terminal would have: the signal, and SIGCONT for one stopped.
 os_group_interrupt :: (group: *Os_Group) {
     if group.id <= 0 return;
@@ -231,7 +242,7 @@ os_wait_end :: (process: *Os_Process, timeout_ms: int, watch_stops: bool) -> Os_
         } else if (cast(*s32) info.data).* != 0 {
             if (cast(*s32) (info.data + 8)).* != CLD_STOPPED return .ENDED;
             stopped_by := (cast(*s32) (info.data + SIGINFO_STATUS_OFFSET)).*;
-            if stopped_by == SIGTTIN || stopped_by == SIGTTOU return .NEEDS_TERMINAL;
+            if (stopped_by == SIGTTIN || stopped_by == SIGTTOU) && os_has_terminal() return .NEEDS_TERMINAL;
         }
         if to_milliseconds(current_time_monotonic() - began) >= timeout_ms return .RUNNING;
         sleep_milliseconds(cast(s32) nap);
@@ -373,6 +384,12 @@ os_mkdir_for_copy :: (from: string, to: string) -> error: string, restore_mode: 
     return "", final;
 }
 
+// The source's permissions as they are, for a move: a move keeps them, whatever the umask.
+os_chmod_like :: (from: string, to: string) {
+    info: POSIX.stat_t;
+    if POSIX.lstat(temp_c_string(from), *info) == 0 c_chmod(temp_c_string(to), cast(Mode_T) (info.st_mode & 0xfff));
+}
+
 os_is_fifo :: (path: string) -> bool {
     info: POSIX.stat_t;
     return POSIX.lstat(temp_c_string(path), *info) == 0 && (info.st_mode & S_IFMT) == S_IFIFO;
@@ -460,13 +477,14 @@ forget_group :: (id: s32) {
 default_action: POSIX.sigaction_t;   // all zero: SIG_DFL
 
 // Runs in a signal handler: no context, and only calls that are safe there. The signal is delivered again with its
-// default action once this returns, so this program ends just as it would have. A stopped process needs no SIGCONT
-// here: this program ending orphans its group, and the system then sends such a group SIGHUP and SIGCONT.
+// default action once this returns, so this program ends just as it would have. SIGCONT because a stopped process
+// doesn't act on the signal until it's running. The system would see to that when this program's end orphans its group,
+// but not if a subreaper in the same session takes it over.
 forward_signal :: (signal: s32) #c_call {
     i := 0;
     while i < live_groups.count {
         id := live_groups[i];
-        if id > 0 c_kill(-id, signal);
+        if id > 0 { c_kill(-id, signal); c_kill(-id, SIGCONT); }
         i += 1;
     }
     POSIX.sigaction(signal, *default_action, null);

@@ -129,7 +129,7 @@ on Windows. A plain `run` has no need and stays in this program's group.
 
 - **Ctrl-C:** the terminal signals only its foreground group. So the first `start` or `timeout_ms` installs a handler in
   this program for SIGINT, SIGQUIT, SIGHUP and SIGTERM, for each one still at its default action. It passes the signal on
-  to those groups, then takes the default action. **That's its cost:** a library holds a process-wide signal disposition
+  and SIGCONT, to those groups, then takes the default action. **That's its cost:** a library holds a process-wide signal disposition
   for the rest of the program, runs in a signal handler (only `kill`, `sigaction` and `raise`), and a handler the program
   installs later replaces it, without warning, ending the forwarding. It remembers at most 1024 groups at once; jobs
   beyond that miss a forwarded signal. Handlers already set, and ignored signals, are never written to.
@@ -140,8 +140,10 @@ on Windows. A plain `run` has no need and stays in this program's group.
 - **The terminal:** a process outside the foreground group is stopped by the system if it reads the terminal or changes
   its modes. So a job with no `stdin` of its own, when this program's stdin is a terminal, reads nothing, as `command &`
   does in a shell script. One of this program's own children stopped for using the terminal (`stty`, `sudo`'s password,
-  `less`) is killed, with status `NEEDS_TERMINAL` and an error saying so, rather than waited for. A stopped descendant
-  further down can't be seen from here, and is what `timeout_ms` is for. To give a command the terminal, set
+  `less`) ends the job with status `NEEDS_TERMINAL`, rather than waiting. The system stops the whole group for that, so
+  a process further down is seen too, through its parent, and every stage stopped is named, since which one did it can't
+  be told. A SIGTTIN or SIGTTOU sent by hand looks the same if this program has a terminal; with none, it's a plain
+  stop. Only a descendant in a group of its own can stop unseen. A timeout ends any stopped job. To give a command the terminal, set
   `c.foreground = true`, which keeps it in this program's group, where a kill or timeout reaches only its own process.
 - **What escapes:** a descendant in a session or group of its own (`setsid`, a daemon, a `start`ed job of its own) isn't
   reached on Linux and macOS, and can hold a pipe open. So `wait` stops reading a pipe 1 s after a kill or timeout, and
@@ -329,7 +331,8 @@ No outside users yet, so these were made without a transition. From the first re
   [Killing and timeouts](#killing-and-timeouts). `Shell_Status` has `NEEDS_TERMINAL`, and `Shell_Result` has `stderr`.
 - On Windows, a writer before a Jai stage that stopped reading early succeeds whatever its exit code.
 - `cp` gives a new file the source's permissions. `cp -r` gives folders theirs too, keeps links and named pipes, needs
-  the destination's parent to exist, and refuses a copy into itself however deep.
+  the destination's parent to exist, refuses a copy into itself however deep, and won't write a folder through a link.
+- `mv` across file systems keeps permissions exactly, and keeps links and named pipes.
 - `is_link` on Windows is true only for symbolic links and junctions.
 
 ## License

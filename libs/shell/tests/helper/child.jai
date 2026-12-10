@@ -136,6 +136,7 @@ main :: () {
             Io.catch_interrupts();
             c := cmd(args[0], "sleep", "20000");
             if rest[0] == "stopped" c = cmd("sh", "-c", "kill -STOP $$");
+            if rest[0] == "draining" c = cmd("sh", "-c", "\"$0\" sleep-taking-interrupts 20000 & exit 0", args[0]);
             result: Shell_Result;
             error: string;
             began := current_time_monotonic();
@@ -144,7 +145,7 @@ main :: () {
                 c.timeout_ms = 60000;
                 result, error = run(c);
             } else {
-                job, start_error := start(c);
+                job, start_error := start(c, capture_output = rest[0] == "draining");
                 if start_error fail(start_error);
                 result, error = wait(*job);
             }
@@ -173,6 +174,43 @@ main :: () {
             if error fail(error);
             result, wait_error := wait(*job);
             write_string(tprint("% %\n", result.status, contains(wait_error, "set `foreground`")));
+        case "sleep-taking-interrupts";
+            // A shell starts `command &` with SIGINT ignored, which is exactly what this mustn't be.
+            #if OS != .WINDOWS c_signal(2, null);
+            sleep_milliseconds(number(rest[0]));
+        case "stopped-by-hand";
+            // The signal a terminal would send, sent by hand. With no terminal it's only a stop.
+            c := cmd("sh", "-c", "kill -TTOU $$");
+            c.timeout_ms = 1000;
+            result, error := run(c);
+            out(tprint("%\n", result.status));
+        case "stopped-job-then-signalled";
+            // A job stopped, and this program signalled, with a subreaper taking the job over when this ends.
+            #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
+            write_file(rest[1], tprint("%", c_getpid_any()));
+            c := cmd("sh", "-c", tprint("echo $$ > '%'; kill -STOP $$", rest[0]));
+            c.stdin = NULL_DEVICE;
+            job, error := start(c);
+            if error fail(error);
+            sleep_milliseconds(60000);
+        case "second-stage-needs-terminal";
+            // The first stage just runs. The second is the one the terminal stops.
+            a := cmd("sh", "-c", "sleep 30");
+            b := cmd("stty", "-echo");
+            b.stdin = INHERIT;
+            write_string("READY\n");
+            job, error := start(a | b);
+            if error fail(error);
+            result, wait_error := wait(*job);
+            write_string(tprint("% %\n", result.status, result.stages[1].status));
+            write_string(tprint("[%]\n", wait_error));
+        case "grandchild-needs-terminal";
+            // What's stopped isn't this program's child, which is waiting for it.
+            c := cmd("sh", "-c", "stty -echo </dev/tty; echo finished");
+            c.timeout_ms = 1500;
+            write_string("READY\n");
+            result, error := run(c);
+            write_string(tprint("% [%]\n", result.status, error));
         case "handlers-left-alone";
             #if OS != .WINDOWS {
                 // A handler with flags that can't be set through signal(), an ignored signal, and one left at its default.

@@ -323,29 +323,44 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
 
     // Every process is left unreaped until the end, so the number naming its group can't be given to another process
     // while anything here may still signal that group.
-    for *s.processes {
-        if it.finished continue;
+    if !s.grouped && deadline_ms < 0 {
+        for *s.processes if !it.finished os_wait_end(*it.process, -1, false);
+    } else {
+        // Blocking would do, but for what only a look can see: a timeout, this program's Ctrl-C, a stopped process,
+        // which may be any stage.
+        nap: s32 = 1;
+        needs_killing := false;
         while true {
-            // Blocking would do, but for what only a look can see: a timeout, this program's Ctrl-C, a stopped process.
-            ms := -1;
-            if s.grouped || (deadline_ms >= 0 && !timed_out) ms = PROCESS_LOOK_MS;
-            state := os_wait_end(*it.process, ms, s.grouped);
-            if state == .ENDED break;
-            if state == .NEEDS_TERMINAL && !it.needed_terminal {
-                it.needed_terminal = true;
+            running := false;
+            for *s.processes if !it.finished && !it.ended {
+                state := os_wait_end(*it.process, 0, s.grouped);
+                if state == .ENDED { it.ended = true; continue; }
+                running = true;
+                if state == .NEEDS_TERMINAL && !it.needed_terminal {
+                    it.needed_terminal = true;
+                    needs_killing = true;
+                }
+            }
+            if !running break;
+            // After looking at them all: the system stops a whole group for what one process did to the terminal.
+            if needs_killing {
+                needs_killing = false;
                 stop_processes(s, true);
-                continue;
             }
             pass_on_interrupt(s);
             if deadline_ms >= 0 && !timed_out && to_milliseconds(current_time_monotonic() - start_time) >= deadline_ms {
                 timed_out = true;
                 stop_processes(s, true);
             }
+            sleep_milliseconds(nap);
+            if nap < PROCESS_LOOK_MS nap += 1;
         }
     }
 
     timed_out = join_pumps(s, deadline_ms, timed_out);
     os_group_close(*s.group);
+    // Only now can a number be reused: nothing can signal the group any more, the forwarding handler included.
+    assert(os_group_is_closed(*s.group), "a group has to be forgotten before its processes are collected");
     for *s.processes if !it.finished {
         it.wait = os_wait(*it.process, -1);
         it.finished = true;
@@ -407,6 +422,10 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
             for s.processes if it.stage == stage && reader_left[stage + 1] && stages[stage].status == .EXITED reader_left[stage] = true;
         }
     }
+    // That's why the job ended, so it's what's reported. The system stops the whole group, so which of those stages did it
+    // can't be told, and they're all named.
+    needed_terminal := false;
+    for s.processes if it.needed_terminal needed_terminal = true;
     failures: [..] string;
     failures.allocator = temp;
     for r, i: stages {
@@ -419,6 +438,7 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
         if r.status == .SIGNALED && r.signal == SIGPIPE_NUMBER && i < stages.count - 1 ok = true;
         #if OS == .WINDOWS { if r.status == .EXITED && reader_left[i + 1] ok = true; }
         if r.error && r.status != .NOT_STARTED ok = false;
+        if needed_terminal && r.status != .NEEDS_TERMINAL ok = true;
         if ok continue;
         result.status = r.status;
         result.exit_code = r.exit_code;
@@ -506,7 +526,8 @@ Process_Entry :: struct {
     check: bool;
     ok_codes: [] int;
     start_error: string;   // temporary
-    finished: bool;
+    finished: bool;        // collected, or never started
+    ended: bool;           // seen to have ended, not yet collected
     needed_terminal: bool;
     wait: Os_Wait;
     tail: *Pump;
@@ -610,7 +631,7 @@ describe_failure :: (r: Shell_Stage_Result, index: int, count: int, timeout_ms: 
     if r.status == {
         case .NOT_STARTED; return tprint("`%`%: %", r.command, where, r.error);
         case .TIMED_OUT; what = tprint("timed out after % ms and was killed", timeout_ms);
-        case .NEEDS_TERMINAL; what = "needs the terminal, which a process group of its own can't use, and was killed: give it another stdin, or set `foreground`";
+        case .NEEDS_TERMINAL; what = "was stopped by the system for using the terminal, which a process group of its own can't, and was killed: give it another stdin, or set `foreground`";
         case .SIGNALED; what = tprint("was killed by signal %", r.signal);
         case;
             if r.error what = tprint("failed: %", r.error);
