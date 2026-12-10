@@ -58,3 +58,35 @@ follower_levels_on_a_sine :: (t: *Test) {
     for x if tick(*again, it) != levels[it_index] same = false;
     expect(same);
 } @test
+
+// With a window, RMS reads a sine's RMS whatever the attack and release: peak / sqrt 2. Without, a fast attack and slow
+// release read much more. The mean square itself follows its time constant, exactly.
+follower_rms_window_reads_the_rms :: (t: *Test) {
+    RATE :: 48000.0;
+    windowed: Envelope_Follower(float64);
+    init(*windowed, RATE, attack_ms = 5, release_ms = 100, mode = .RMS, rms_window_ms = 50);
+    plain: Envelope_Follower(float64);
+    init(*plain, RATE, attack_ms = 5, release_ms = 100, mode = .RMS);
+    a, b: float64;
+    for n: 0..95999 {
+        x := 0.5 * sin(TAU64 * 997 * n / RATE);
+        a = tick(*windowed, x);
+        b = tick(*plain, x);
+    }
+    expect(abs(a - 0.5 / sqrt(2.0)) < 0.002, tprint("windowed %", a));
+    expect(b > 0.45 && b < 0.5, tprint("without a window %", b));
+
+    // A step of 1, with instant attack and release: sqrt(1 - exp(-t / window)).
+    step: Envelope_Follower(float64);
+    init(*step, RATE, attack_ms = 0, release_ms = 0, mode = .RMS, rms_window_ms = 10);
+    level: float64;
+    for 1..480 level = tick(*step, 1);
+    expect(abs(level - sqrt(1 - exp(cast(float64) -1))) < 1.0e-12, tprint("after the window %", level));
+    // And attack smooths that level, not its square: a level reset to 1 reads 1 at once on the same signal.
+    reset(*step, 1);
+    expect(abs(tick(*step, 1) - 1) < 1.0e-12);
+    // A PEAK follower ignores rms_window_ms.
+    peak: Envelope_Follower(float64);
+    init(*peak, RATE, 0, 0, rms_window_ms = 10);
+    expect_equal(tick(*peak, -0.25), 0.25);
+} @test

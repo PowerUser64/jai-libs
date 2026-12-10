@@ -1,9 +1,9 @@
 // Cross-correlation tests: scipy.signal.correlate and correlation_lags, and lag finding.
 
-#import "dsp"; // before Math, whose own `Complex` would otherwise be the one these files see
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "dsp";
 #import,dir "fft_golden";
 
 correlate_matches_scipy :: (t: *Test) {

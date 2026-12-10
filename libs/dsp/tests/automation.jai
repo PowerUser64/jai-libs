@@ -1,0 +1,412 @@
+// Changing filters while they run: ramps land on their targets, follow the path they promise, take away the click they
+// exist for, and stay bounded; Svf's Q and gain; Fir_Filter against SciPy.
+#import "Basic";
+#import "Math";
+#import "Extensions/Testing";
+#import "dsp";
+
+// From tools/oracle/oversample.py (SciPy).
+FIR_TAPS :: float64.[
+    0.0015451536643012373,
+    0.0048099742423873947,
+    -0.0066070620616848902,
+    -0.036170832617440148,
+    -0.026512521645953049,
+    0.093642460954026133,
+    0.28144309767805004,
+    0.37569945957262646,
+    0.28144309767805004,
+    0.093642460954026133,
+    -0.026512521645953049,
+    -0.036170832617440148,
+    -0.0066070620616848902,
+    0.0048099742423873947,
+    0.0015451536643012373,
+];
+FIR_INPUT :: float64.[
+    0.25,
+    0.40891923701773386,
+    0.41751719408119892,
+    0.53645696715026703,
+    0.85520586847262148,
+    1.1746624301768693,
+    1.2114057788678276,
+    0.90155283215833959,
+    0.47268992703573698,
+    0.20508209207748995,
+    0.14222643255687992,
+    0.065555833734082608,
+    -0.24104945388473964,
+    -0.72829476830890338,
+    -1.1098140016353835,
+    -1.1531293820407753,
+    -0.91722867010602982,
+    -0.67860534665419581,
+    -0.62743403460237879,
+    -0.66605221870161568,
+    -0.52940570479758509,
+    -0.094608599626733569,
+    0.46044994233218073,
+    0.82495097209769019,
+    0.86839234044026969,
+    0.75927823457982202,
+    0.76168389063541553,
+    0.93373449305465639,
+    1.0586585389901735,
+    0.88424586210588041,
+    0.40879929843599172,
+    -0.099833349039397792,
+    -0.37447972183772804,
+    -0.41482531633840719,
+    -0.46097504244033194,
+    -0.70567843250569762,
+    -1.0619687056208822,
+    -1.2420819489119306,
+    -1.0628527660224341,
+    -0.6446583007247545,
+];
+FIR_OUTPUT :: float64.[
+    0.00038628841607530934,
+    0.0018343366180780664,
+    0.00096025370419411881,
+    -0.0089073075337364489,
+    -0.020275873025278626,
+    -0.00014866174417548986,
+    0.080050955156717049,
+    0.20241216460618203,
+    0.32363480287912788,
+    0.44809786437514881,
+    0.63476383894805199,
+    0.89396567589897769,
+    1.1091532245790463,
+    1.1196847564440189,
+    0.88964228075406715,
+    0.55749333568523307,
+    0.29674745093598676,
+    0.14236654730964618,
+    -0.025392871584578258,
+    -0.32435652653935643,
+    -0.71477026515571263,
+    -1.0171108144785301,
+    -1.0861953652541643,
+    -0.95329356334306548,
+    -0.78241872911107002,
+    -0.68941551727844608,
+    -0.62169625513767535,
+    -0.42948537832558065,
+    -0.049484903460545779,
+    0.40153572469121984,
+    0.72768224896112854,
+    0.84148161520699205,
+    0.83544938102624411,
+    0.86161507494764045,
+    0.95239165352422295,
+    0.97970479469854521,
+    0.79753264710980887,
+    0.41185710500050488,
+    -0.0086244506982059259,
+    -0.29427360292120841,
+];
+
+RATE :: 48000.0;
+BLOCK :: 128;
+
+// The peak above 8 kHz relative to a 1 kHz sine of amplitude 0.5 that has nothing there: a click detector.
+click_db :: (y: [] float32) -> float64 {
+    f: Sos_Filter(float32);
+    init(*f, design_butterworth(8, 8000, RATE, .HIGHPASS));
+    peak: float64;
+    for y {
+        h := tick(*f, it);
+        if it_index > 4800 && abs(h) > peak peak = abs(h);
+    }
+    return 20 * log(peak / 0.5 + 1.0e-12) / log(cast(float64) 10);
+}
+
+make_sine :: () -> [] float32 {
+    x := NewArray(48000, float32);
+    for *x it.* = cast(float32) (0.5 * sin(TAU64 * 1000 * it_index / RATE));
+    return x;
+}
+
+// Peaking gain and frequency jump every 1/8 s through a 20 ms block-rate smoother, as a host's automation does.
+target_gain :: (n: int) -> float64 { return ifx (n / 6000) & 1 then 12.0 else 0.0; }
+target_frequency :: (n: int) -> float64 { return ifx (n / 6000) & 1 then 4000.0 else 1000.0; }
+
+ramps_remove_the_click :: (t: *Test) {
+    x := make_sine();
+    defer array_free(x);
+    y := NewArray(x.count, float32);
+    defer array_free(y);
+
+    expect(click_db(x) < -130, "the sine itself has nothing above 8 kHz");
+
+    biquad_run :: (x: [] float32, y: [] float32, $ramped: bool, gain_mode: bool) {
+        f: Biquad;
+        s: Smoother(float64);
+        init(*s, 20, RATE / BLOCK, value = ifx gain_mode then 0.0 else 1000.0);
+        init(*f, design_rbj(.PEAKING, ifx gain_mode then 1000.0 else 1000.0, RATE, 2, ifx gain_mode then 0.0 else 6.0));
+        i := 0;
+        while i < x.count {
+            set_target(*s, ifx gain_mode then target_gain(i) else target_frequency(i));
+            v := tick(*s);
+            c := ifx gain_mode then design_rbj(.PEAKING, 1000, RATE, 2, v) else design_rbj(.PEAKING, v, RATE, 2, 6);
+            a := array_view(x, i, BLOCK);
+            b := array_view(y, i, BLOCK);
+            #if ramped process_ramped(*f, a, b, c);
+            else {
+                set_coefficients(*f, c);
+                process(*f, a, b);
+            }
+            i += BLOCK;
+        }
+    }
+    biquad_run(x, y, false, true);
+    expect(click_db(y) > -60, tprint("stepped gain: % dB should click", click_db(y)));
+    biquad_run(x, y, true, true);
+    expect(click_db(y) < -85, tprint("ramped gain: % dB", click_db(y)));
+    biquad_run(x, y, false, false);
+    expect(click_db(y) > -60, tprint("stepped frequency: % dB should click", click_db(y)));
+    biquad_run(x, y, true, false);
+    expect(click_db(y) < -85, tprint("ramped frequency: % dB", click_db(y)));
+
+    // The Sos_Filter's ramp, on a peaking section beside a lowpass that doesn't move
+    {
+        f: Sos_Filter;
+        s: Smoother(float64);
+        init(*s, 20, RATE / BLOCK, value = 0);
+        make :: (gain: float64) -> Sos {
+            sos: Sos;
+            add_section(*sos, design_rbj(.PEAKING, 1000, RATE, 2, gain));
+            add_section(*sos, design_rbj(.LOWPASS, 18000, RATE));
+            return sos;
+        }
+        init(*f, make(0));
+        i := 0;
+        while i < x.count {
+            set_target(*s, target_gain(i));
+            process_ramped(*f, array_view(x, i, BLOCK), array_view(y, i, BLOCK), make(tick(*s)));
+            i += BLOCK;
+        }
+        expect(click_db(y) < -85, tprint("ramped cascade: % dB", click_db(y)));
+    }
+
+    // The Svf: the same, by parameter
+    {
+        f: Svf;
+        s: Smoother(float64);
+        init(*s, 20, RATE / BLOCK, value = 1000);
+        init(*f, .PEAKING, 1000, RATE, 2, 6);
+        i := 0;
+        while i < x.count {
+            set_target(*s, target_frequency(i));
+            process_ramped(*f, array_view(x, i, BLOCK), array_view(y, i, BLOCK), tick(*s), 2, 6);
+            i += BLOCK;
+        }
+        expect(click_db(y) < -85, tprint("ramped Svf: % dB", click_db(y)));
+    }
+} @test
+
+// A ramp is the straight line it promises: the same as stepping the coefficients by hand, one sample at a time, and it
+// lands exactly. With the target where it already is, it's plain filtering.
+ramp_follows_a_straight_line :: (t: *Test) {
+    noise: White_Noise(float64);
+    init(*noise, seed = 11);
+    x: [64] float64;
+    process(*noise, x);
+    from := design_rbj(.PEAKING, 500, RATE, 1, -6);
+    to := design_rbj(.LOW_SHELF, 3000, RATE, 0.7, 9);
+
+    f: Biquad(float64);
+    init(*f, from);
+    y: [64] float64;
+    process_ramped(*f, x, y, to);
+    expect(f.b0 == to.b0 && f.b1 == to.b1 && f.b2 == to.b2 && f.a1 == to.a1 && f.a2 == to.a2, "lands on the target");
+
+    by_hand: Biquad(float64);
+    init(*by_hand, from);
+    for v, i: x {
+        k := cast(float64) (i + 1) / x.count;
+        c: Biquad_Coefficients;
+        c.b0 = from.b0 + k * (to.b0 - from.b0);
+        c.b1 = from.b1 + k * (to.b1 - from.b1);
+        c.b2 = from.b2 + k * (to.b2 - from.b2);
+        c.a1 = from.a1 + k * (to.a1 - from.a1);
+        c.a2 = from.a2 + k * (to.a2 - from.a2);
+        set_coefficients(*by_hand, c);
+        expect(abs(tick(*by_hand, v) - y[i]) < 1.0e-12, tprint("sample %", i));
+    }
+
+    same: Biquad(float64);
+    init(*same, from);
+    plain: Biquad(float64);
+    init(*plain, from);
+    a: [64] float64;
+    b: [64] float64;
+    process_ramped(*same, x, a, from);
+    process(*plain, x, b);
+    for a expect_equal(it, b[it_index]);
+
+    // An Sos of a different length takes effect at once, and an empty block still lands.
+    long := design_butterworth(6, 1000, RATE);
+    short := design_butterworth(2, 1000, RATE);
+    c: Sos_Filter(float64);
+    init(*c, short);
+    process_ramped(*c, x, a, long);
+    expect_equal(c.count, 3);
+    d: Sos_Filter(float64);
+    init(*d, short);
+    set_coefficients(*d, long);
+    process(*d, x, b);
+    for a expect_equal(it, b[it_index]);
+    empty: [] float64;
+    init(*same, from);
+    process_ramped(*same, empty, empty, to);
+    expect_equal(same.b0, cast(float64) to.b0);
+
+    // The Svf's ramp is a straight line between the coefficients of the two filters, whatever changes: every sample, by
+    // hand, from what init works out for each end. For each kind, since each mixes its outputs differently.
+    for kind: Dsp_Filter_Kind.[.LOWPASS, .HIGHPASS, .BANDPASS, .BANDSTOP, .ALLPASS, .PEAKING, .LOW_SHELF, .HIGH_SHELF] {
+        start, end: Svf(float64);
+        init(*start, kind, 400, RATE, 0.8, -6);
+        init(*end, kind, 3000, RATE, 3, 9);
+        ramped: Svf(float64);
+        init(*ramped, kind, 400, RATE, 0.8, -6);
+        out: [64] float64;
+        process_ramped(*ramped, x, out, 3000, 3, 9);
+        ic1, ic2: float64;
+        for v, i: x {
+            k := cast(float64) (i + 1) / x.count;
+            a1 := start.a1 + k * (end.a1 - start.a1);
+            a2 := start.a2 + k * (end.a2 - start.a2);
+            a3 := start.a3 + k * (end.a3 - start.a3);
+            m0 := start.m0 + k * (end.m0 - start.m0);
+            m1 := start.m1 + k * (end.m1 - start.m1);
+            m2 := start.m2 + k * (end.m2 - start.m2);
+            v3 := v - ic2;
+            v1 := a1 * ic1 + a2 * v3;
+            v2 := ic2 + a2 * ic1 + a3 * v3;
+            ic1 = 2 * v1 - ic1;
+            ic2 = 2 * v2 - ic2;
+            expect(abs(out[i] - (m0 * v + m1 * v1 + m2 * v2)) < 1.0e-11, tprint("% sample %", kind, i));
+        }
+    }
+
+    // The Svf lands on the same filter as one set directly: same impulse response afterwards.
+    s: Svf(float64);
+    init(*s, .PEAKING, 300, RATE, 0.8, -3);
+    process_ramped(*s, x, y, 2500, 3, 6);
+    reset(*s);
+    direct: Svf(float64);
+    init(*direct, .PEAKING, 2500, RATE, 3, 6);
+    expect_equal(s.cutoff, 2500.0);
+    expect_equal(s.gain_db, 6.0);
+    for 0..200 {
+        impulse: float64 = ifx it == 0 then 1.0 else 0.0;
+        expect(abs(tick(*s, impulse) - tick(*direct, impulse)) < 1.0e-12);
+    }
+} @test
+
+// Ramping across the whole range every block, on loud noise, stays bounded for each kind.
+ramps_stay_bounded :: (t: *Test) {
+    noise: White_Noise;
+    init(*noise, seed = 13);
+    x: [64] float32;
+    y: [64] float32;
+    q := 12.0;
+    b: Biquad;
+    init(*b, design_rbj(.LOWPASS, 20, RATE, q));
+    s: Svf;
+    init(*s, .LOWPASS, 20, RATE, q);
+    c: Sos_Filter;
+    init(*c, design_chebyshev1(4, 1, 20, RATE));
+    stepped: Sos_Filter;
+    init(*stepped, design_chebyshev1(4, 1, 20, RATE));
+    worst_b, worst_s, worst_c, worst_stepped: float;
+    for block: 0..4999 {
+        process(*noise, x);
+        f := ifx block & 1 then 20000.0 else 20.0;
+        process_ramped(*b, x, y, design_rbj(.LOWPASS, f, RATE, q));
+        for y worst_b = max(worst_b, abs(it));
+        process_ramped(*s, x, y, f, q);
+        for y worst_s = max(worst_s, abs(it));
+        process_ramped(*c, x, y, design_chebyshev1(4, 1, f, RATE));
+        for y worst_c = max(worst_c, abs(it));
+        set_coefficients(*stepped, design_chebyshev1(4, 1, f, RATE));
+        process(*stepped, x, y);
+        for y if !(abs(it) < 1000) worst_stepped = 1;
+    }
+    // A Q of 12 can ring to about 12 times the input on noise; 1000 means something has gone wrong.
+    expect(worst_b < 1000, tprint("biquad peak %", worst_b));
+    expect(worst_s < 1000, tprint("svf peak %", worst_s));
+    expect(worst_c < 1000, tprint("cascade peak %", worst_c));
+    expect(worst_stepped == 1, "stepping that cascade the same way should blow up, or this test isn't testing anything");
+} @test
+
+// set_q, set_gain_db and set_parameters give the same filter as init, as the RBJ design with those arguments, and
+// keep the state: with the same value, the output doesn't notice.
+svf_parameters_change_while_running :: (t: *Test) {
+    noise: White_Noise(float64);
+    init(*noise, seed = 17);
+    x: [512] float64;
+    process(*noise, x);
+    for kind: Dsp_Filter_Kind.[.LOWPASS, .HIGHPASS, .BANDPASS, .BANDSTOP, .ALLPASS, .PEAKING, .LOW_SHELF, .HIGH_SHELF] {
+        running: Svf(float64);
+        init(*running, kind, 700, RATE, 1, 4);
+        untouched: Svf(float64);
+        init(*untouched, kind, 700, RATE, 1, 4);
+        for v, i: x {
+            if i == 100 set_q(*running, 1);
+            if i == 150 set_gain_db(*running, 4);
+            if i == 200 set_cutoff(*running, 700);
+            if i == 250 set_parameters(*running, 700, 1, 4);
+            expect_equal(tick(*running, v), tick(*untouched, v));
+        }
+
+        set_q(*running, 2.5);
+        set_gain_db(*running, -7);
+        set_cutoff(*running, 1900);
+        reset(*running);
+        fresh: Biquad(float64);
+        init(*fresh, design_rbj(kind, 1900, RATE, 2.5, -7));
+        for 0..300 {
+            impulse: float64 = ifx it == 0 then 1.0 else 0.0;
+            a, b := tick(*running, impulse), tick(*fresh, impulse);
+            expect(abs(a - b) < 1.0e-10, tprint("% sample %: svf %, rbj %", kind, it, a, b));
+        }
+    }
+} @test
+
+// Fir_Filter is scipy.signal.lfilter of the taps, sample by sample or in any blocks, in place or not, in float32 too.
+fir_filter_matches_scipy :: (t: *Test) {
+    f: Fir_Filter(float64);
+    init(*f, FIR_TAPS);
+    defer close(*f);
+    for FIR_INPUT expect(abs(tick(*f, it) - FIR_OUTPUT[it_index]) < 1.0e-14, tprint("sample %", it_index));
+    reset(*f);
+    y: [FIR_INPUT.count] float64;
+    process(*f, array_view(FIR_INPUT, 0, 7), array_view(y, 0, 7));
+    process(*f, array_view(FIR_INPUT, 7, 33), array_view(y, 7, 33));
+    for y expect(abs(it - FIR_OUTPUT[it_index]) < 1.0e-14);
+    reset(*f);
+    in_place: [FIR_INPUT.count] float64;
+    for FIR_INPUT in_place[it_index] = it;
+    process(*f, in_place);
+    for in_place expect(abs(it - FIR_OUTPUT[it_index]) < 1.0e-14);
+
+    g: Fir_Filter;
+    init(*g, FIR_TAPS);
+    defer close(*g);
+    for FIR_INPUT expect(abs(tick(*g, cast(float32) it) - FIR_OUTPUT[it_index]) < 1.0e-5);
+
+    // Designed here, it's still SciPy's filter, and one tap is a gain.
+    h := fir_kaiser(15, 3000, 16000, 5);
+    defer array_free(h);
+    for h expect(abs(it - FIR_TAPS[it_index]) < 1.0e-14);
+    one: Fir_Filter(float64);
+    init(*one, float64.[2]);
+    defer close(*one);
+    expect_equal(tick(*one, 3), 6.0);
+    close(*one);
+    close(*one);
+} @test

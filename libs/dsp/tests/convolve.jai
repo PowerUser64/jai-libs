@@ -1,9 +1,9 @@
 // Convolution tests: scipy.signal.convolve, and the partitioned convolver against direct convolution.
 
-#import "dsp"; // before Math, whose own `Complex` would otherwise be the one these files see
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "dsp";
 #import,dir "fft_golden";
 
 convolve_matches_scipy :: (t: *Test) {
@@ -104,4 +104,68 @@ partitioned_convolver_zero_value_and_close :: (t: *Test) {
     close(*c);
     close(*c);
     expect(c.block_size == 0);
+} @test
+
+// With zero_latency, the output is the convolution with no delay at all, in blocks of any size, in place or not.
+convolver_zero_latency_is_the_convolution :: (t: *Test) {
+    noise: White_Noise(float64);
+    init(*noise, seed = 21);
+    h := NewArray(1500, float64);
+    defer array_free(h);
+    x := NewArray(4000, float64);
+    defer array_free(x);
+    process(*noise, h);
+    process(*noise, x);
+    want := convolve_direct(x, h);
+    defer array_free(want);
+
+    for block_size: int.[16, 64, 256, 1024, 4096] for sizes: ([] int).[int.[64], int.[1, 7, 200, 3, 64], int.[1024], int.[37]] {
+        c: Partitioned_Convolver(float64);
+        init(*c, h, block_size, zero_latency = true);
+        defer close(*c);
+        expect_equal(c.latency, 0);
+        y := NewArray(x.count, float64);
+        defer array_free(y);
+        at := 0;
+        n := 0;
+        while at < x.count {
+            count := min(sizes[n % sizes.count], x.count - at);
+            process(*c, array_view(x, at, count), array_view(y, at, count));
+            at += count;
+            n += 1;
+        }
+        for y expect(abs(it - want[it_index]) < 1.0e-10, tprint("block size %, sample %: % not %", block_size, it_index, it, want[it_index]));
+    }
+
+    // In place, then reset and again, and float32.
+    c: Partitioned_Convolver(float64);
+    init(*c, h, 128, zero_latency = true);
+    defer close(*c);
+    for 1..2 {
+        y := array_copy(x);
+        defer array_free(y);
+        at := 0;
+        while at < y.count {
+            count := min(128, y.count - at);
+            part := array_view(y, at, count);
+            process(*c, part, part);
+            at += count;
+        }
+        for y expect(abs(it - want[it_index]) < 1.0e-10);
+        reset(*c);
+    }
+    f: Partitioned_Convolver(float32);
+    hf := float32.[0.5, -0.25, 0.125, 1, 0, 0, 0, 0.75, 0.5];
+    init(*f, hf, 4, zero_latency = true);
+    defer close(*f);
+    input := float32.[1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    output: [10] float32;
+    process(*f, input, output);
+    for hf expect(abs(output[it_index] - it) < 1.0e-5, tprint("sample %: %", it_index, output[it_index]));
+
+    // The ordinary kind still says its latency.
+    late: Partitioned_Convolver(float64);
+    init(*late, h, 128);
+    defer close(*late);
+    expect_equal(late.latency, 128);
 } @test

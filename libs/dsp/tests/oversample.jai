@@ -1,0 +1,324 @@
+// Oversampling: SciPy's upfirdn for a stage's output, the half-band's exact property, measured image and alias
+// rejection, the latency it reports, and the job it's for.
+#import "Basic";
+#import "Math";
+#import "Extensions/Testing";
+#import "dsp";
+
+// From tools/oracle/oversample.py (SciPy).
+// 75 taps, beta 5.65326
+UP_2X_60DB :: float64.[
+    0.00035072753856942425,
+    0,
+    -0.00092965005573447765,
+    0,
+    0.0018160816551749288,
+    0,
+    -0.0027926871967455919,
+    0,
+    0.0038490585881811048,
+    0,
+    -0.0052396885067051389,
+    0,
+    0.0071214022302714588,
+    0,
+    -0.0094670679561308386,
+    0,
+    0.012336757479929005,
+    0,
+    -0.015886914534496043,
+    0,
+    0.020311677523460064,
+    0,
+    -0.025913493831057351,
+    0,
+    0.033193504351940316,
+    0,
+    -0.043042050463770638,
+    0,
+    0.057184604276582625,
+    0,
+    -0.079388420794413606,
+    0,
+    0.11951421315401987,
+    0,
+    -0.21323323673408839,
+    0,
+    0.6659433845204803,
+    1,
+    0.41527021150185578,
+    -0.5,
+    -0.61391950331492018,
+    0.25,
+    1.0282593969107254,
+    0.75,
+    -0.29923106746997241,
+    -1,
+    -0.71456798101910046,
+    0.125,
+    0.65195954886536989,
+    0.5,
+    0.022599288102838511,
+    -0.25,
+    -0.17611556964087055,
+    0,
+    0.051155138401470582,
+    0,
+];
+ROUND_2X_60DB :: float64.[
+    6.1504903155483485e-08,
+    -2.9530142420093965e-07,
+    9.0604752393480674e-07,
+    -2.1870722778096363e-06,
+    4.5582018930948861e-06,
+    -8.644384734553224e-06,
+    1.5349273286987321e-05,
+    -2.5925912109699235e-05,
+    4.2089136786798125e-05,
+    -6.6169551525568999e-05,
+    0.0001013154427834748,
+    -0.00015177876714183794,
+    0.00022333684151841911,
+    -0.00032395267697068211,
+    0.00046489579405913941,
+    -0.00066287448050369958,
+    0.00094487796323571569,
+    -0.0013633539648644172,
+    0.0021097079227853162,
+    -0.0028789477994774033,
+    0.0036916148293432978,
+    -0.0043631569787209532,
+    0.0050436439986596268,
+    -0.0059346189043235544,
+    0.0069635515508619976,
+    -0.0079602811562119544,
+    0.0089197849136893534,
+    -0.0098605485393693879,
+];
+
+// The size in dB of frequency `f` (cycles per sample) in `x`, by a Hann-windowed projection.
+tone_db :: (x: [] $T, f: float64) -> float64 {
+    w := make_window(float64, .BLACKMAN_HARRIS, x.count);
+    defer array_free(w);
+    re, im, gain: float64;
+    for x {
+        re += w[it_index] * it * cos(TAU64 * f * it_index);
+        im += w[it_index] * it * sin(TAU64 * f * it_index);
+        gain += w[it_index];
+    }
+    return amplitude_to_db(2 * sqrt(re * re + im * im) / gain);
+}
+
+// The phase in radians of frequency `f` in `x`, relative to a cosine starting at x[0].
+tone_phase :: (x: [] $T, f: float64) -> float64 {
+    w := make_window(float64, .HANN, x.count);
+    defer array_free(w);
+    re, im: float64;
+    for x {
+        re += w[it_index] * it * cos(TAU64 * f * it_index);
+        im -= w[it_index] * it * sin(TAU64 * f * it_index);
+    }
+    return atan2(im, re);
+}
+
+// A stage's output is SciPy's upfirdn of the same half-band filter, and the way back its upfirdn with down = 2.
+oversampler_matches_upfirdn :: (t: *Test) {
+    os: Oversampler(float64);
+    init(*os, factor = 2, max_block = 64, attenuation_db = 60);
+    defer close(*os);
+    x: [UP_2X_60DB.count / 2] float64;
+    for float64.[1.0, -0.5, 0.25, 0.75, -1.0, 0.125, 0.5, -0.25] x[it_index] = it;
+    up := upsample(*os, x);
+    expect_equal(up.count, UP_2X_60DB.count);
+    for UP_2X_60DB expect(abs(up[it_index] - it) < 1.0e-13, tprint("up[%] is %, SciPy says %", it_index, up[it_index], it));
+    y: [UP_2X_60DB.count / 2] float64;
+    downsample(*os, up, y);
+    for ROUND_2X_60DB expect(abs(y[it_index] - it) < 1.0e-13, tprint("down[%] is %, SciPy says %", it_index, y[it_index], it));
+} @test
+
+// A half-band interpolator keeps the input: every second output is an input sample, delayed by a whole number.
+oversampler_keeps_input_samples :: (t: *Test) {
+    os: Oversampler(float64);
+    init(*os, factor = 2, max_block = 256);
+    defer close(*os);
+    noise: White_Noise(float64);
+    init(*noise, seed = 5);
+    x: [256] float64;
+    process(*noise, x);
+    up := upsample(*os, x);
+    // The filter delays by c = 2m + 1 doubled-rate samples, which oversampler_latency reports for a factor of 2, and
+    // its middle tap, 1/2 times the gain of 2, puts each input sample at output 2 (i + m) + 1.
+    m := (cast(int) oversampler_latency(os) - 1) / 2;
+    found := 0;
+    for x {
+        at := 2 * (it_index + m) + 1;
+        if at >= up.count break;
+        expect(up[at] == it, tprint("sample %", it_index));
+        found += 1;
+    }
+    expect(found > 100);
+} @test
+
+// Images of a tone are down by what was asked, flat passband, and a constant goes through unchanged.
+oversampler_rejects_images :: (t: *Test) {
+    for factor: int.[2, 4, 8, 16] {
+        os: Oversampler(float64);
+        init(*os, factor = factor, max_block = 4096, attenuation_db = 100);
+        defer close(*os);
+        x: [4096] float64;
+        F := 0.123;
+        for *x it.* = sin(TAU64 * F * it_index);
+        up := upsample(*os, x);
+        settled := array_view(up, 512 * factor);
+        expect(abs(tone_db(settled, F / factor)) < 0.001, tprint("factor %: tone at % dB", factor, tone_db(settled, F / factor)));
+        for k: 1..factor - 1 {
+            image_a := (k - F) / factor;
+            image_b := (k + F) / factor;
+            if abs(image_a * 2 - 1) > 0 expect(tone_db(settled, image_a) < -99, tprint("factor %: image at % is % dB", factor, image_a, tone_db(settled, image_a)));
+            if image_b < 0.5 expect(tone_db(settled, image_b) < -99, tprint("factor %: image at % is % dB", factor, image_b, tone_db(settled, image_b)));
+        }
+    }
+    // DC, exactly: the taps are normalized, not just nearly so
+    os: Oversampler(float64);
+    init(*os, factor = 4, max_block = 1024);
+    defer close(*os);
+    x: [1024] float64;
+    for *x it.* = 1;
+    up := upsample(*os, x);
+    for 1000..up.count - 1 expect(abs(up[it] - 1) < 1.0e-13);
+    y: [1024] float64;
+    downsample(*os, up, y);
+    expect(abs(y[1000] - 1) < 1.0e-13);
+} @test
+
+// The round trip is flat up to the passband's edge, and late by exactly what oversampler_latency says, fraction and all:
+// checked from the phase of a sine, at two frequencies, against a delay found independently.
+oversampler_latency_is_measured :: (t: *Test) {
+    for factor: int.[1, 2, 4, 8, 16] {
+        os: Oversampler(float64);
+        init(*os, factor = factor, max_block = 8192);
+        defer close(*os);
+        late := oversampler_latency(os);
+        if factor == 1 expect_equal(late, 0.0);
+        for F: float64.[0.03, 0.21, 0.43] {
+            reset(*os);
+            x: [8192] float64;
+            for *x it.* = cos(TAU64 * F * it_index);
+            y: [8192] float64;
+            up := upsample(*os, x);
+            downsample(*os, up, y);
+            settled := array_view(y, 2048, 4096);
+            source := array_view(x, 2048, 4096);
+            gain := tone_db(settled, F);
+            expect(abs(gain) < 0.002, tprint("factor %, % of the rate: % dB", factor, F, gain));
+            delay := -(tone_phase(settled, F) - tone_phase(source, F));
+            // The phase says the delay only modulo a period
+            cycles := delay / TAU64;
+            want := late * F;
+            cycles += floor(want - cycles + 0.5);
+            expect(abs(cycles / F - late) < 1.0e-6, tprint("factor %, % of the rate: late by %, reported %", factor, F, cycles / F, late));
+        }
+    }
+} @test
+
+// Any block sizes give the same stream as one big block, and factor 1 is the identity.
+oversampler_blocks_dont_matter :: (t: *Test) {
+    x: [1000] float32;
+    noise: White_Noise;
+    init(*noise, seed = 9);
+    process(*noise, x);
+    whole: [1000] float32;
+    a: Oversampler;
+    init(*a, 4, 1000);
+    defer close(*a);
+    downsample(*a, upsample(*a, x), whole);
+    b: Oversampler;
+    init(*b, 4, 64);
+    defer close(*b);
+    pieces: [1000] float32;
+    at := 0;
+    sizes := int.[1, 64, 7, 33, 2, 60];
+    n := 0;
+    while at < x.count {
+        count := min(sizes[n % sizes.count], x.count - at);
+        downsample(*b, upsample(*b, array_view(x, at, count)), array_view(pieces, at, count));
+        at += count;
+        n += 1;
+    }
+    for pieces expect_equal(it, whole[it_index]);
+    reset(*a);
+    again: [1000] float32;
+    downsample(*a, upsample(*a, x), again);
+    for again expect_equal(it, whole[it_index]);
+
+    one: Oversampler;
+    init(*one, 1, 1000);
+    defer close(*one);
+    same: [1000] float32;
+    up := upsample(*one, x);
+    expect_equal(up.count, 1000);
+    downsample(*one, up, same);
+    for same expect_equal(it, x[it_index]);
+} @test
+
+// The job: tanh at a high frequency. Alone, its harmonics fold back to inharmonic frequencies; at 4x, they don't.
+oversampler_removes_aliases :: (t: *Test) {
+    RATE :: 48000.0;
+    FREQUENCY :: 7000.0;
+    N :: 32768;
+    run :: (factor: int) -> float64 {
+        os: Oversampler(float64);
+        init(*os, factor, N);
+        defer close(*os);
+        x := NewArray(N, float64);
+        defer array_free(x);
+        y := NewArray(N, float64);
+        defer array_free(y);
+        for *x it.* = 0.9 * sin(TAU64 * FREQUENCY * it_index / RATE);
+        up := upsample(*os, x);
+        for *up {
+            e := exp(3 * it.*);
+            it.* = (e - 1 / e) / (e + 1 / e);
+        }
+        downsample(*os, up, y);
+        M :: 16384;
+        w := make_window(float64, .BLACKMAN_HARRIS, M);
+        defer array_free(w);
+        frame := NewArray(M, float64);
+        defer array_free(frame);
+        for *frame it.* = y[it_index + 4096] * w[it_index];
+        spectrum := rfft(frame);
+        defer array_free(spectrum);
+        harmonic, other: float64;
+        for spectrum {
+            f := it_index * RATE / cast(float64) M;
+            nearest := floor(f / FREQUENCY + 0.5) * FREQUENCY;
+            if abs(f - nearest) < 8 * RATE / M harmonic += abs_squared(it);
+            else other += abs_squared(it);
+        }
+        return 10 * log(other / harmonic) / log(cast(float64) 10);
+    }
+    expect(run(1) > -30, tprint("plain tanh: % dB of aliases", run(1)));
+    expect(run(4) < -80, tprint("4x: % dB of aliases", run(4)));
+} @test
+
+// A wrong block trips an assertion rather than writing past the buffers; nothing allocates in the process path.
+oversampler_does_not_allocate :: (t: *Test) {
+    os: Oversampler;
+    init(*os, 8, 128);
+    defer close(*os);
+    x: [128] float32;
+    y: [128] float32;
+    before := allocations;
+    saved := context.allocator;
+    context.allocator = .{ counting_allocator, null };
+    for 1..4 downsample(*os, upsample(*os, x), y);
+    context.allocator = saved;
+    expect_equal(allocations, before);
+} @test
+
+allocations := 0;
+counting_allocator :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+    if mode == .ALLOCATE || mode == .RESIZE allocations += 1;
+    return context.default_allocator.proc(mode, size, old_size, old_memory, data);
+}

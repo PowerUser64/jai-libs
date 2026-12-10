@@ -1,9 +1,9 @@
 // Window tests: scipy.signal.get_window's values, and the properties windows are chosen for.
 
-#import "dsp"; // before Math, whose own `Complex` would otherwise be the one these files see
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "dsp";
 #import,dir "fft_golden";
 
 window_matches_scipy :: (t: *Test) {

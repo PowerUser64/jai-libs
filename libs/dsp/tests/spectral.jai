@@ -1,9 +1,9 @@
 // STFT, ISTFT, spectrogram and Welch tests: librosa and scipy.signal, and reconstruction.
 
-#import "dsp"; // before Math, whose own `Complex` would otherwise be the one these files see
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "dsp";
 #import,dir "fft_golden";
 
 #scope_file
@@ -150,3 +150,111 @@ welch_of_a_sine_integrates_to_its_power :: (t: *Test) {
     for p if it > p[peak] peak = it_index;
     expect(f[peak] == 1000);
 } @test
+
+// With the bins left alone, a stream gives its input back, exactly stream_latency samples late, in blocks of any size,
+// for windows and hops that do and don't overlap-add to a constant.
+stream_identity_is_a_delay :: (t: *Test) {
+    noise: White_Noise(float64);
+    init(*noise, seed = 23);
+    x := NewArray(20000, float64);
+    defer array_free(x);
+    process(*noise, x);
+    Case :: struct { n: int; hop: int; window: Dsp_Window; }
+    for c: Case.[.{1024, 256, .HANN}, .{512, 128, .HAMMING}, .{1000, 300, .BLACKMAN}, .{256, 256, .RECTANGULAR}, .{2048, 512, .BLACKMAN_HARRIS}, .{128, 32, .KAISER}] {
+        for sizes: ([] int).[int.[64], int.[1], int.[37, 2, 500, 1], int.[1024]] {
+            s: Stft_Stream(float64);
+            init(*s, .{ n_fft = c.n, hop = c.hop, window = c.window });
+            defer close(*s);
+            y := NewArray(x.count, float64);
+            defer array_free(y);
+            at := 0;
+            n := 0;
+            while at < x.count {
+                count := min(sizes[n % sizes.count], x.count - at);
+                process(*s, array_view(x, at, count), array_view(y, at, count), #code {});
+                at += count;
+                n += 1;
+            }
+            late := stream_latency(s);
+            expect_equal(late, c.n - 1);
+            for k: 2 * c.n..x.count - 1 expect(abs(y[k] - x[k - late]) < 1.0e-10, tprint("%: sample %: % not %", c, k, y[k], x[k - late]));
+            for 0..late - 1 - c.n + 1 expect_equal(y[it], 0.0);
+        }
+    }
+} @test
+
+// analyze hands over the same spectra as librosa-framed stft without centring, and in the same order.
+stream_analyze_matches_stft :: (t: *Test) {
+    x: [4096] float32;
+    for *x it.* = cast(float32) (sin(0.17 * it_index) + 0.25 * cos(0.031 * it_index));
+    options := Stft_Options.{ n_fft = 256, hop = 64, center = false };
+    want := stft(x, options);
+    defer free_frames(*want);
+    s: Stft_Stream;
+    init(*s, options);
+    defer close(*s);
+    frame := -1; // The first frame the stream completes starts n_fft - hop samples before the input, so it's extra
+    checked := 0;
+    at := 0;
+    while at < x.count {
+        count := min(100, x.count - at);
+        analyze(*s, array_view(x, at, count), #code {
+            first_sample := (frame + 1) * 64 - (256 - 64);
+            if first_sample >= 0 {
+                row := want[first_sample / 64];
+                for s.bins if abs(row[it_index] - it) > 1.0e-3 expect(false, tprint("frame %, bin %", frame, it_index));
+                checked += 1;
+            }
+            frame += 1;
+        });
+        at += count;
+    }
+    expect_equal(checked, want.count);
+} @test
+
+// What code does to the bins reaches the output: half of each gives half the signal; zeroing above a bin removes a
+// tone above it and keeps one below.
+stream_filters :: (t: *Test) {
+    x: [8192] float32;
+    N :: 1024;
+    for *x it.* = cast(float32) (sin(TAU64 * 40.0 / N * it_index) + sin(TAU64 * 200.0 / N * it_index));
+    y: [8192] float32;
+    s: Stft_Stream;
+    init(*s, .{ n_fft = N, hop = 256 });
+    defer close(*s);
+    process(*s, x, y, #code {
+        for *s.bins if it_index > 100 it.* = .{};
+    });
+    late := stream_latency(s);
+    worst: float32;
+    for 4096..x.count - 1 {
+        want := cast(float32) sin(TAU64 * 40.0 / N * (it - late));
+        worst = max(worst, abs(y[it] - want));
+    }
+    expect(worst < 1.0e-4, tprint("the tone left behind is off by %", worst));
+
+    reset(*s);
+    process(*s, x, y, #code {
+        for *s.bins it.* = it.* * 0.5;
+    });
+    worst = 0;
+    for 4096..x.count - 1 worst = max(worst, abs(y[it] - 0.5 * x[it - late]));
+    expect(worst < 1.0e-4, tprint("half the signal is off by %", worst));
+
+    // No allocation, once made
+    before := stream_allocations;
+    saved := context.allocator;
+    context.allocator = .{ stream_counting_allocator, null };
+    process(*s, x, y, #code { s.bins[1] = .{}; });
+    analyze(*s, x, #code { s.bins[1] = .{}; });
+    context.allocator = saved;
+    expect_equal(stream_allocations, before);
+    close(*s);
+    close(*s);
+} @test
+
+stream_allocations := 0;
+stream_counting_allocator :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+    if mode == .ALLOCATE || mode == .RESIZE stream_allocations += 1;
+    return context.default_allocator.proc(mode, size, old_size, old_memory, data);
+}

@@ -16,6 +16,14 @@
 // Denormals: these filters decay towards zero, and on x64 numbers that small are slow. Flush them to zero around the
 // audio callback, or add a tiny offset.
 //
+// Automation: stepping coefficients once a block makes a click, even with a smoothed knob: 1 kHz through a peaking
+// filter at Q 2, with its gain or frequency smoothed over 20 ms and stepped every 128 samples, leaves about -50 dB
+// above 8 kHz. [process_ramped] moves the coefficients in a straight line across the block instead, and that leaves
+// about -90 dB for one design per block; a block-rate Smoother on the parameter plus a ramp is the usual recipe. A
+// ramp also keeps a cascade from blowing up when it moves far: an order-4 Chebyshev jumping between 20 Hz and 20 kHz
+// every 64 samples peaks near 300 times its input with ramps, and reaches infinity without. An order-8 one still peaks
+// near 10^5, though: for a cutoff that sweeps the whole range, use an [Svf].
+//
 // Offline, [lfilter], [sosfilt] and [filtfilt] filter a whole signal in float64, as SciPy's procedures of the same
 // names, and allocate their result.
 
@@ -82,6 +90,43 @@ process :: (f: *Biquad($T), buffer: [] T) {
     process(f, buffer, buffer);
 }
 
+// Filters `input` into `output` while the coefficients move in a straight line to `target`, reaching it on the last
+// sample, for changing a filter once a block without a click. `input` and `output` must be as long; they may be the
+// same. Doesn't allocate.
+//
+// ```jai
+// f: Biquad(float64);
+// init(*f, design_rbj(.PEAKING, 1000, 48000, q = 2, gain_db = 0));
+// block: [64] float64;
+// process_ramped(*f, block, block, design_rbj(.PEAKING, 1000, 48000, q = 2, gain_db = 6));
+// want := design_rbj(.PEAKING, 1000, 48000, q = 2, gain_db = 6);
+// assert(f.b0 == want.b0 && f.a2 == want.a2);
+// ```
+process_ramped :: (f: *Biquad($T), input: [] T, output: [] T, target: Biquad_Coefficients) {
+    assert(input.count == output.count, "dsp.process_ramped: input and output differ in length");
+    if input.count > 0 {
+        n := cast(T) input.count;
+        db0, db1, db2 := (cast(T) target.b0 - f.b0) / n, (cast(T) target.b1 - f.b1) / n, (cast(T) target.b2 - f.b2) / n;
+        da1, da2 := (cast(T) target.a1 - f.a1) / n, (cast(T) target.a2 - f.a2) / n;
+        b0, b1, b2, a1, a2 := f.b0, f.b1, f.b2, f.a1, f.a2;
+        z1, z2 := f.z1, f.z2;
+        for i: 0..input.count - 1 {
+            b0 += db0;
+            b1 += db1;
+            b2 += db2;
+            a1 += da1;
+            a2 += da2;
+            x := input[i];
+            y := b0 * x + z1;
+            z1 = (b1 * x + z2) - a1 * y;
+            z2 = b2 * x - a2 * y;
+            output[i] = y;
+        }
+        f.z1, f.z2 = z1, z2;
+    }
+    set_coefficients(f, target);
+}
+
 // A cascade of up to [MAX_SOS_SECTIONS] biquads, held inline: it never allocates. The zero value passes signal through.
 Sos_Filter :: struct(T: Type = float32) {
     #assert(T == float32 || T == float64) "dsp.Sos_Filter: T must be float32 or float64";
@@ -138,6 +183,43 @@ process :: (f: *Sos_Filter($T), buffer: [] T) {
     process(f, buffer, buffer);
 }
 
+// Filters `input` into `output` while each section's coefficients move in a straight line to `target`'s, as for a
+// [Biquad]. A section with no partner in the other cascade has nothing to ramp between: a change in the number of
+// sections takes effect at once, as [set_coefficients] does. Doesn't allocate.
+process_ramped :: (f: *Sos_Filter($T), input: [] T, output: [] T, target: Sos) {
+    assert(input.count == output.count, "dsp.process_ramped: input and output differ in length");
+    if target.count != f.count || input.count == 0 {
+        set_coefficients(f, target);
+        process(f, input, output);
+        return;
+    }
+    n := cast(T) input.count;
+    steps: [MAX_SOS_SECTIONS][5] T = ---;
+    for s: 0..f.count - 1 {
+        q := *f.sections[s];
+        c := target.sections[s];
+        steps[s] = T.[(cast(T) c.b0 - q.b0) / n, (cast(T) c.b1 - q.b1) / n, (cast(T) c.b2 - q.b2) / n, (cast(T) c.a1 - q.a1) / n, (cast(T) c.a2 - q.a2) / n];
+    }
+    for x, i: input {
+        y := x;
+        for s: 0..f.count - 1 {
+            q := *f.sections[s];
+            step := *steps[s];
+            q.b0 += step.*[0];
+            q.b1 += step.*[1];
+            q.b2 += step.*[2];
+            q.a1 += step.*[3];
+            q.a2 += step.*[4];
+            out := q.b0 * y + q.z1;
+            q.z1 = (q.b1 * y + q.z2) - q.a1 * out;
+            q.z2 = q.b2 * y - q.a2 * out;
+            y = out;
+        }
+        output[i] = y;
+    }
+    set_coefficients(f, target);
+}
+
 // A state-variable filter, trapezoidal-integrated (Zavalishin's topology-preserving transform, in Simper's form): its
 // cutoff can change every sample without clicks or blowing up. It gives the response of [design_rbj] with the same
 // arguments, for every [Dsp_Filter_Kind]. The zero value passes signal through.
@@ -147,13 +229,16 @@ process :: (f: *Sos_Filter($T), buffer: [] T) {
 // init(*s, .LOWPASS, cutoff = 500, rate = 48000, q = 4);
 // y := tick(*s, 1);
 // set_cutoff(*s, 2000); // Smoothly, mid-stream
+// set_q(*s, 2);         // Likewise; set_gain_db and set_parameters too
 // ```
 Svf :: struct(T: Type = float32) {
     #assert(T == float32 || T == float64) "dsp.Svf: T must be float32 or float64";
     kind: Dsp_Filter_Kind;
     rate: float64;
+    cutoff: float64;
     q: float64 = SQRTH;
     gain_db: float64;
+    amplitude: float64 = 1; // 10^(gain_db / 40), kept so that a change of cutoff needs no pow
     k: T;
     a1: T = 1;
     a2: T;
@@ -170,58 +255,74 @@ init :: (s: *Svf($T), kind: Dsp_Filter_Kind, cutoff: float64, rate: float64, q: 
     s.* = .{};
     s.kind = kind;
     s.rate = rate;
-    s.q = q;
-    s.gain_db = gain_db;
-    set_cutoff(s, cutoff);
+    set_parameters(s, cutoff, q, gain_db);
 }
 
 // Changes the cutoff and keeps the state, so it may be called every sample. The cutoff is clamped to between 0.01 Hz
 // below and just under half the rate. Doesn't allocate.
 set_cutoff :: (s: *Svf($T), cutoff: float64) {
     assert(s.rate > 0, "dsp.set_cutoff: call init on the Svf first");
-    fc := clamp(cutoff, 0.01, 0.4999 * s.rate);
-    g := tan(PI64 * fc / s.rate);
-    k := 1 / s.q;
-    m0, m1, m2: float64;
-    A: float64 = 1.0;
-    if s.kind == .PEAKING || s.kind == .LOW_SHELF || s.kind == .HIGH_SHELF A = pow(cast(float64) 10, s.gain_db / 40);
-    if s.kind == {
-        case .LOWPASS; m2 = 1;
-        case .HIGHPASS;
-            m0 = 1;
-            m1 = -k;
-            m2 = -1;
-        case .BANDPASS; m1 = k;
-        case .BANDSTOP;
-            m0 = 1;
-            m1 = -k;
-        case .ALLPASS;
-            m0 = 1;
-            m1 = -2 * k;
-        case .PEAKING;
-            k = 1 / (s.q * A);
-            m0 = 1;
-            m1 = k * (A * A - 1);
-        case .LOW_SHELF;
-            g /= sqrt(A);
-            m0 = 1;
-            m1 = k * (A - 1);
-            m2 = A * A - 1;
-        case .HIGH_SHELF;
-            g *= sqrt(A);
-            m0 = A * A;
-            m1 = k * (1 - A) * A;
-            m2 = 1 - A * A;
+    s.cutoff = cutoff;
+    store(s, svf_coefficients(T, s));
+}
+
+// Changes the Q and keeps the state. Doesn't allocate.
+set_q :: (s: *Svf($T), q: float64) {
+    assert(s.rate > 0, "dsp.set_q: call init on the Svf first");
+    s.q = q;
+    store(s, svf_coefficients(T, s));
+}
+
+// Changes the gain of a `.PEAKING` filter or a shelf and keeps the state. Doesn't allocate.
+set_gain_db :: (s: *Svf($T), gain_db: float64) {
+    assert(s.rate > 0, "dsp.set_gain_db: call init on the Svf first");
+    set_gain_fields(s, gain_db);
+    store(s, svf_coefficients(T, s));
+}
+
+// Changes the cutoff, Q and gain together and keeps the state. Doesn't allocate.
+set_parameters :: (s: *Svf($T), cutoff: float64, q: float64, gain_db: float64 = 0.0) {
+    assert(s.rate > 0, "dsp.set_parameters: call init on the Svf first");
+    s.cutoff = cutoff;
+    s.q = q;
+    set_gain_fields(s, gain_db);
+    store(s, svf_coefficients(T, s));
+}
+
+// Filters `input` into `output` while the filter moves in a straight line to the new cutoff, Q and gain, reaching them
+// on the last sample, for changing it once a block without a click. `input` and `output` must be as long; they may be
+// the same. Doesn't allocate.
+process_ramped :: (s: *Svf($T), input: [] T, output: [] T, cutoff: float64, q: float64, gain_db: float64 = 0.0) {
+    assert(s.rate > 0, "dsp.process_ramped: call init on the Svf first");
+    assert(input.count == output.count, "dsp.process_ramped: input and output differ in length");
+    s.cutoff = cutoff;
+    s.q = q;
+    set_gain_fields(s, gain_db);
+    target := svf_coefficients(T, s);
+    if input.count > 0 {
+        n := cast(T) input.count;
+        da1, da2, da3 := (target.a1 - s.a1) / n, (target.a2 - s.a2) / n, (target.a3 - s.a3) / n;
+        dm0, dm1, dm2 := (target.m0 - s.m0) / n, (target.m1 - s.m1) / n, (target.m2 - s.m2) / n;
+        a1, a2, a3, m0, m1, m2 := s.a1, s.a2, s.a3, s.m0, s.m1, s.m2;
+        ic1, ic2 := s.ic1eq, s.ic2eq;
+        for i: 0..input.count - 1 {
+            a1 += da1;
+            a2 += da2;
+            a3 += da3;
+            m0 += dm0;
+            m1 += dm1;
+            m2 += dm2;
+            x := input[i];
+            v3 := x - ic2;
+            v1 := a1 * ic1 + a2 * v3;
+            v2 := ic2 + a2 * ic1 + a3 * v3;
+            ic1 = 2 * v1 - ic1;
+            ic2 = 2 * v2 - ic2;
+            output[i] = m0 * x + m1 * v1 + m2 * v2;
+        }
+        s.ic1eq, s.ic2eq = ic1, ic2;
     }
-    a1 := 1 / (1 + g * (g + k));
-    a2 := g * a1;
-    s.k = cast(T) k;
-    s.a1 = cast(T) a1;
-    s.a2 = cast(T) a2;
-    s.a3 = cast(T) (g * a2);
-    s.m0 = cast(T) m0;
-    s.m1 = cast(T) m1;
-    s.m2 = cast(T) m2;
+    store(s, target);
 }
 
 // Clears the state.
@@ -322,6 +423,78 @@ process :: (p: *One_Pole($T), buffer: [] T) {
     process(p, buffer, buffer);
 }
 
+// A streaming FIR filter of any length, for the taps [fir_kaiser] and [fir_windowed] design. It costs one multiply-add
+// per tap per sample, so for hundreds of taps or more a [Partitioned_Convolver] is cheaper. A linear-phase filter of
+// `n` taps delays by (n - 1) / 2 samples. Make it with [init] and release it with [close]; `tick` and `process` never
+// allocate. The zero value stops them with an assertion.
+//
+// ```jai
+// f: Fir_Filter(float64);
+// init(*f, float64.[0.5, 0.25]);
+// defer close(*f);
+// assert(tick(*f, 1) == 0.5 && tick(*f, 0) == 0.25 && tick(*f, 0) == 0);
+// ```
+Fir_Filter :: struct(T: Type = float32) {
+    #assert(T == float32 || T == float64) "dsp.Fir_Filter: T must be float32 or float64";
+    taps: [] T; // Newest sample's tap last
+    history: [] T; // Twice the taps, each sample written twice, so that the newest taps.count are always in a row
+    position: int;
+    allocator: Allocator;
+}
+
+// Sets the taps, copying them, and clears the state. Allocates from `context.allocator`; release it with [close].
+// Calling it again frees the old filter first.
+init :: (f: *Fir_Filter($T), taps: [] float64) {
+    assert(taps.count > 0, "dsp.init: a Fir_Filter needs at least one tap");
+    close(f);
+    f.allocator = context.allocator;
+    f.taps = NewArray(taps.count, T, false);
+    for taps f.taps[taps.count - 1 - it_index] = cast(T) it;
+    f.history = NewArray(2 * taps.count, T);
+} @Opens
+
+// Frees the filter. Safe twice and on a zero value.
+close :: (f: *Fir_Filter) {
+    if f.taps.data {
+        push_allocator(f.allocator);
+        array_free(f.taps);
+        array_free(f.history);
+    }
+    f.* = .{};
+}
+
+// Clears the state, as if the input had been silent forever.
+reset :: (f: *Fir_Filter) {
+    for *f.history it.* = 0;
+    f.position = 0;
+}
+
+// Filters one sample.
+tick :: (f: *Fir_Filter($T), x: T) -> T #no_abc {
+    assert(f.taps.count > 0, "dsp.tick: init the Fir_Filter first");
+    n := f.taps.count;
+    f.history[f.position] = x;
+    f.history[f.position + n] = x;
+    f.position += 1;
+    if f.position == n f.position = 0;
+    window := f.history.data + f.position;
+    taps := f.taps.data;
+    y: T = 0;
+    for i: 0..n - 1 y += taps[i] * window[i];
+    return y;
+}
+
+// Filters `input` into `output`, which must be as long; they may be the same.
+process :: (f: *Fir_Filter($T), input: [] T, output: [] T) {
+    assert(input.count == output.count, "dsp.process: input and output differ in length");
+    for input output[it_index] = tick(f, it);
+}
+
+// Filters `buffer` in place.
+process :: (f: *Fir_Filter($T), buffer: [] T) {
+    process(f, buffer, buffer);
+}
+
 // Removes DC: y[n] = x[n] - x[n-1] + r y[n-1]. The zero value has a cutoff of about 4 Hz at 48 kHz.
 Dc_Blocker :: struct(T: Type = float32) {
     #assert(T == float32 || T == float64) "dsp.Dc_Blocker: T must be float32 or float64";
@@ -380,7 +553,7 @@ Dsp_Padding :: enum u8 {
 // assert(y[0] == 0.5 && y[1] == 1.5 && y[2] == 2.5);
 // ```
 lfilter :: (b: [] float64, a: [] float64, x: [] $T) -> [] T {
-    y := NewArray(x.count, T, initialized = false);
+    y := NewArray(x.count, T, initialize = false);
     n := max(a.count, b.count);
     state := NewArray(max(n - 1, 1), float64);
     defer array_free(state);
@@ -391,7 +564,7 @@ lfilter :: (b: [] float64, a: [] float64, x: [] $T) -> [] T {
 // Filters `x` through a cascade from silence, as SciPy's `sosfilt(sos, x)`. Works in float64. Allocates the result
 // from `context.allocator`.
 sosfilt :: (sos: Sos, x: [] $T) -> [] T {
-    y := NewArray(x.count, T, initialized = false);
+    y := NewArray(x.count, T, initialize = false);
     state: [MAX_SOS_SECTIONS][2] float64;
     run_sosfilt(sos, x, y, *state);
     return y;
@@ -466,6 +639,59 @@ filtfilt :: (sos: Sos, x: [] $T, padding := Dsp_Padding.ODD, pad := -1) -> [] T,
 
 #scope_file
 
+Svf_Coefficients :: struct(T: Type) {
+    k, a1, a2, a3, m0, m1, m2: T;
+}
+
+set_gain_fields :: (s: *Svf, gain_db: float64) {
+    s.gain_db = gain_db;
+    s.amplitude = ifx gain_db == 0 then 1.0 else pow(cast(float64) 10, gain_db / 40);
+}
+
+svf_coefficients :: ($T: Type, s: *Svf(T)) -> Svf_Coefficients(T) {
+    fc := clamp(s.cutoff, 0.01, 0.4999 * s.rate);
+    g := tan(PI64 * fc / s.rate);
+    k := 1 / s.q;
+    m0, m1, m2: float64;
+    A := s.amplitude;
+    if s.kind == {
+        case .LOWPASS; m2 = 1;
+        case .HIGHPASS;
+            m0 = 1;
+            m1 = -k;
+            m2 = -1;
+        case .BANDPASS; m1 = k;
+        case .BANDSTOP;
+            m0 = 1;
+            m1 = -k;
+        case .ALLPASS;
+            m0 = 1;
+            m1 = -2 * k;
+        case .PEAKING;
+            k = 1 / (s.q * A);
+            m0 = 1;
+            m1 = k * (A * A - 1);
+        case .LOW_SHELF;
+            g /= sqrt(A);
+            m0 = 1;
+            m1 = k * (A - 1);
+            m2 = A * A - 1;
+        case .HIGH_SHELF;
+            g *= sqrt(A);
+            m0 = A * A;
+            m1 = k * (1 - A) * A;
+            m2 = 1 - A * A;
+    }
+    a1 := 1 / (1 + g * (g + k));
+    a2 := g * a1;
+    return .{ cast(T) k, cast(T) a1, cast(T) a2, cast(T) (g * a2), cast(T) m0, cast(T) m1, cast(T) m2 };
+}
+
+store :: (s: *Svf($T), c: Svf_Coefficients(T)) {
+    s.k, s.a1, s.a2, s.a3 = c.k, c.a1, c.a2, c.a3;
+    s.m0, s.m1, s.m2 = c.m0, c.m1, c.m2;
+}
+
 // Transposed direct form II over a whole signal, as SciPy's lfilter, with `state` as its zi and zf.
 run_lfilter :: (b: [] float64, a: [] float64, x: [] $T, y: [] $U, state: [] float64) {
     n := max(a.count, b.count);
@@ -526,7 +752,7 @@ lfilter_steady_state :: (b: [] float64, a: [] float64, zi: [] float64) -> bool {
 // x in float64, with `edge` samples added at each end.
 extend :: (x: [] $T, edge: int, padding: Dsp_Padding) -> [] float64 {
     n := x.count;
-    ext := NewArray(n + 2 * edge, float64, initialized = false);
+    ext := NewArray(n + 2 * edge, float64, initialize = false);
     for x ext[edge + it_index] = cast(float64) it;
     first, last := cast(float64) x[0], cast(float64) x[n - 1];
     for i: 1..edge {
@@ -557,7 +783,7 @@ reverse :: (x: [] float64) {
 }
 
 to_result :: ($T: Type, ext: [] float64, edge: int, count: int) -> [] T {
-    y := NewArray(count, T, initialized = false);
+    y := NewArray(count, T, initialize = false);
     for i: 0..count - 1 y[i] = cast(T) ext[edge + i];
     return y;
 }

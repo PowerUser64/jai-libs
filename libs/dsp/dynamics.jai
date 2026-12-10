@@ -11,6 +11,11 @@ Dsp_Follower_Mode :: enum u8 {
 // after the attack time, and a fall to 0 reaches 1/e after the release time (for RMS, these hold for the mean square).
 // Nothing here allocates. The zero value follows instantly, with both times 0.
 //
+// RMS with a fast attack and a slow release reads a sine near its peak, not its RMS, because the mean square climbs on
+// each crest and hardly falls between them: 0.47 for a sine of peak 0.5 at 5 and 100 ms, not 0.354. For a level meter
+// or a compressor's RMS detector, give `rms_window_ms` (10 to 50 ms is usual). The mean square is then averaged
+// symmetrically over that time constant, and attack and release act on its square root.
+//
 // ```jai
 // #import "Math";
 // f: Envelope_Follower;
@@ -24,13 +29,16 @@ Envelope_Follower :: struct(T: Type = float32) {
     mode: Dsp_Follower_Mode;
     attack: T; // the smoother's coefficient while rising, exp(-1 / attack time in samples)
     release: T; // and while falling
-    state: T; // the level, or the mean square for RMS
+    state: T; // the level, or the mean square for RMS without a window
+    window: T; // RMS with a window: the mean square's coefficient, exp(-1 / window in samples); 0 for no window
+    mean_square: T; // RMS with a window: the mean square
 }
 
-// Sets the mode and times, with the level at 0. A time of 0 follows at once.
-init :: (f: *Envelope_Follower, sample_rate: float64, attack_ms: float64, release_ms: float64, mode := Dsp_Follower_Mode.PEAK) {
+// Sets the mode and times, with the level at 0. A time of 0 follows at once. `rms_window_ms` is for `.RMS` only.
+init :: (f: *Envelope_Follower($T), sample_rate: float64, attack_ms: float64, release_ms: float64, mode := Dsp_Follower_Mode.PEAK, rms_window_ms: float64 = 0) {
     f.mode = mode;
     set_times(f, sample_rate, attack_ms, release_ms);
+    f.window = ifx mode == .RMS then cast(T) time_coefficient(rms_window_ms, sample_rate) else 0;
     reset(f);
 }
 
@@ -43,12 +51,21 @@ set_times :: (f: *Envelope_Follower($T), sample_rate: float64, attack_ms: float6
 
 // Sets the level, as a level even for RMS.
 reset :: (f: *Envelope_Follower($T), level: T = 0) {
-    f.state = ifx f.mode == .RMS then level * level else level;
+    windowed := f.window > 0;
+    f.state = ifx f.mode == .RMS && !windowed then level * level else level;
+    f.mean_square = level * level;
 }
 
 // Takes one sample and returns the level after it. Doesn't allocate.
 tick :: (f: *Envelope_Follower($T), x: T) -> T {
     v := ifx f.mode == .RMS then x * x else abs(x);
+    if f.window > 0 {
+        f.mean_square = v + f.window * (f.mean_square - v);
+        v = sqrt(f.mean_square);
+        c := ifx v > f.state then f.attack else f.release;
+        f.state = v + c * (f.state - v);
+        return f.state;
+    }
     c := ifx v > f.state then f.attack else f.release;
     f.state = v + c * (f.state - v);
     if f.mode == .RMS return sqrt(f.state);

@@ -1,9 +1,9 @@
 // Hilbert transform tests: closed forms and scipy.signal.hilbert.
 
-#import "dsp"; // before Math, whose own `Complex` would otherwise be the one these files see
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "dsp";
 #import,dir "fft_golden";
 
 hilbert_of_cos_is_sin :: (t: *Test) {

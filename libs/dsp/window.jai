@@ -95,6 +95,8 @@ cosine_sum :: (i: int, m: int, a: [] float64) -> float64 {
     return sum;
 }
 
+#scope_module
+
 // The modified Bessel function of the first kind, order 0, by its power series, which converges for every x and is
 // accurate to rounding for the |x| < 100 Kaiser windows use.
 bessel_i0 :: (x: float64) -> float64 {

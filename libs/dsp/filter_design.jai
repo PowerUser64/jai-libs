@@ -329,7 +329,7 @@ kaiser_order :: (attenuation_db: float64, transition: float64, rate: float64) ->
 // ```
 fir_kaiser :: (taps: int, cutoff: float64, rate: float64, beta: float64, kind := Dsp_Filter_Kind.LOWPASS, upper: float64 = 0.0) -> [] float64, error: string {
     if taps < 1 return .[], "dsp.fir_kaiser: taps must be at least 1";
-    window := NewArray(taps, float64, initialized = false);
+    window := NewArray(taps, float64, initialize = false);
     for 0..taps - 1 window[it] = kaiser_value(it, taps, beta);
     h, error := fir_windowed(window, cutoff, rate, kind, upper);
     if error array_free(window);
@@ -512,32 +512,14 @@ design_sinc :: (x: float64) -> float64 {
     return sin(y) / y;
 }
 
-// The modified Bessel function of the first kind, order 0, by its power series: converges for every x, and to full
-// precision for the betas a Kaiser window uses.
-design_i0 :: (x: float64) -> float64 {
-    sum: float64 = 1.0;
-    term: float64 = 1.0;
-    q := x * x / 4;
-    k := 1;
-    while k < 500 {
-        term *= q / cast(float64) (k * k);
-        sum += term;
-        if term < sum * 1.0e-17 break;
-        k += 1;
-    }
-    return sum;
-}
-
 kaiser_value :: (n: int, taps: int, beta: float64) -> float64 {
     if taps == 1 return 1;
     r := 2 * cast(float64) n / (taps - 1) - 1;
-    return design_i0(beta * sqrt(max(cast(float64) 0, 1 - r * r))) / design_i0(beta);
+    return bessel_i0(beta * sqrt(max(cast(float64) 0, 1 - r * r))) / bessel_i0(beta);
 }
 
 // Complex arithmetic for design, private until the library's Complex type is used here.
-Zc :: struct {
-    re, im: float64;
-}
+Zc :: Complex64;
 
 add :: (a: Zc, b: Zc) -> Zc {
     return .{ a.re + b.re, a.im + b.im };
