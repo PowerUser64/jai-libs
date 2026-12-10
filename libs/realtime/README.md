@@ -39,6 +39,10 @@ jaic examples/producer_consumer.jai -import_dir .. -o -exe .build/producer_consu
 `producer_consumer` streams a sine wave from a producer thread through a ring, sends commands back through a queue,
 publishes the producer's state through a triple buffer, and prints throughput for the ring and the queue.
 
+A thread retrying on a full ring has to look for its stop signal between tries, as `examples/producer_thread.jai` does.
+A consumer that has finished reads no more, so a retry loop that only looks at the ring never ends.
+`tests/producer_stops_with_full_ring.jai` runs that thread against a full ring.
+
 ## Getting it into a project
 
 1. Copy `libs/realtime/` into `modules/` beside your program. It needs nothing else.
@@ -83,7 +87,7 @@ readers never race with the writer even while they read a value they will throw 
 
 ## Tests
 
-`jacket test` runs 40 tests: single-threaded semantics (full and empty, wraparound at every offset, partial bulk
+`jacket test` runs 41 tests: single-threaded semantics (full and empty, wraparound at every offset, partial bulk
 transfers, rounding, zero values, cache-line separation, allocator modes), multi-threaded stress with real threads,
 doc examples, and mutants:
 

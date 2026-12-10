@@ -47,5 +47,5 @@ else TARGET_DSP :: "";
     if OS == .WINDOWS && CPU == .X64   host = "windows-x64/lowpass_faust.lib";
     if host != TARGET_DSP return;
     if file_exists(tprint("%lib/%", #filepath, TARGET_DSP)) return;
-    compiler_report(tprint("audio-plugin: the compiled DSP for this example isn't here (%lib/%). In a clone of jai-libs, get it with:\n    jaic build.jai -interp -- libs audio-plugin", #filepath, TARGET_DSP));
+    compiler_report(tprint("audio-plugin: the compiled DSP for this example isn't here (%lib/%). In a clone or submodule of jai-libs, get it with:\n    jaic <path to jai-libs>/build.jai -interp -- libs audio-plugin", #filepath, TARGET_DSP));
 }

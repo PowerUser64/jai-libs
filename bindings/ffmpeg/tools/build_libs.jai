@@ -94,7 +94,7 @@ main :: () {
 
     platform := ifx cross_arm then "linux-arm64" else host_platform();
     #if OS == .WINDOWS name := "ffmpeg.lib"; else name := "libffmpeg.a";
-    output := tprint("%/ffmpeg/lib/%/%", root, platform, name);
+    output := tprint("%/lib/%/%", root, platform, name);
     if file_exists(output) && !wants_force() { print("% exists, nothing to do\n", output); return; }
 
     work := ".build";

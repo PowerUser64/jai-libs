@@ -4,7 +4,7 @@ Bindings for [libebur128](https://github.com/jiixyj/libebur128) 1.2.6, which mea
 
 ## Quick start
 
-No build step. The archive for your platform is already in `lib/`.
+The archive isn't in git. From the root of this repository, `jaic build.jai -interp -- libs ebur128` downloads and checks it, into `lib/`. A [package](../../README.md#packages) already has it.
 
 ```jai
 #import "Basic";
