@@ -1110,6 +1110,8 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         expect(contains(text, "NEEDS_TERMINAL NEEDS_TERMINAL"), text);
         expect(contains(text, "stty -echo"), text);
         expect(contains(text, "status: exit 0"), text);
+        text = in_terminal(t, "", 8, child, "one-stage-stopped");
+        expect(contains(text, "NEEDS_TERMINAL NEEDS_TERMINAL"), text);
         // And since it's the whole group, a process further down is seen by its parent stopping too.
         text = in_terminal(t, "", 10, child, "grandchild-needs-terminal");
         expect(contains(text, "NEEDS_TERMINAL"), text);

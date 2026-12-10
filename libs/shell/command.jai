@@ -368,13 +368,17 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
 
     result: Shell_Result;
     stages := NewArray(s.stage_count, Shell_Stage_Result,, temp);
+    // The system stops a whole group for what one process did to the terminal, not all in the same instant, and which one
+    // did it can't be told. So whatever was killed for that is reported as that.
+    needed_terminal := false;
+    for s.processes if it.needed_terminal needed_terminal = true;
     for *s.processes {
         r := *stages[it.stage];
         r.command = it.display;
         if it.start_error {
             r.status = .NOT_STARTED;
             r.error = it.start_error;
-        } else if it.needed_terminal {
+        } else if needed_terminal && !it.wait.exited {
             r.status = .NEEDS_TERMINAL;
         } else if timed_out {
             r.status = .TIMED_OUT;

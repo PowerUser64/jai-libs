@@ -204,6 +204,13 @@ main :: () {
             result, wait_error := wait(*job);
             write_string(tprint("% %\n", result.status, result.stages[1].status));
             write_string(tprint("[%]\n", wait_error));
+        case "one-stage-stopped";
+            // Only the first is stopped, so the second is only killed for it.
+            write_string("READY\n");
+            job, error := start(cmd("sh", "-c", "kill -TTOU $$") | cmd("sh", "-c", "sleep 30"));
+            if error fail(error);
+            result, wait_error := wait(*job);
+            write_string(tprint("% %\n", result.status, result.stages[1].status));
         case "grandchild-needs-terminal";
             // What's stopped isn't this program's child, which is waiting for it.
             c := cmd("sh", "-c", "stty -echo </dev/tty; echo finished");

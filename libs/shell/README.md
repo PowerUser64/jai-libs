@@ -34,17 +34,16 @@ main :: () {
 ## Status
 
 The examples and tests (native and `-interp`) run in CI on all five platforms, on Jacket 0.45.0 (`.github/workflows/shell.yml`).
-Last checked on all five in [run 48466305054](https://github.com/PowerUser64/jai-libs/actions/runs/48466305054):
+Last checked on all five in [run 48472755417](https://github.com/PowerUser64/jai-libs/actions/runs/48472755417):
 
-| Platform | Tests run | Skipped |
+| Platform | Tests run (each mode) | Skipped |
 |---|---|---|
-| linux-x64, linux-arm64 (native and `-interp`) | 94 | 4: Windows-only, and the case-insensitive `rm` guard |
-| macos-arm64, macos-x64 (native only) | 94 | 4: Windows-only, and `mv` across file systems |
-| windows-x64 (native and `-interp`) | 75 | 10, using Unix tools; `tests/processes.jai` covers the same behaviours there, except that Windows has no signals to die of |
+| linux-x64, linux-arm64 | 97 | 4: Windows-only, and the case-insensitive `rm` guard |
+| macos-arm64, macos-x64 | 96 | 5: Windows-only, `mv` across file systems, and the subreaper |
+| windows-x64 | 75 | 10, using Unix tools; `tests/processes.jai` covers the same behaviours there, except that Windows has no signals to die of |
 
-On macOS, `cp_against_gnu` failed there, since macOS's own `cp` fails under umask 111, which stopped the job before its
-`-interp` step. That umask is now left out of the test on macOS, which hasn't run again since, and the latest changes
-haven't run under `-interp` on macOS. They have on Linux and Windows.
+There, on macos-x64 under `-interp` only, `a_job_and_the_terminal` failed: the system doesn't stop a group's processes
+at the same instant, so a status could say `SIGNALED`. That's fixed since. Linux and Windows have run the fix; macOS hasn't.
 
 The process layer runs against a real child process on all of them, including `CreateProcessW`, command-line quoting,
 `.cmd` files and PATHEXT on Windows. See [Differences between platforms](#differences-between-platforms).
