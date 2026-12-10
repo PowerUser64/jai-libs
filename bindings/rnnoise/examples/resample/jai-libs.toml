@@ -1,0 +1,3 @@
+# Read by build.jai: what this example needs, and which of its programs to build. See the top of build.jai.
+needs = ["rnnoise", "soxr"]
+run = ["resample"]

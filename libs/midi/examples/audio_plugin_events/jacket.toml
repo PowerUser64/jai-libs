@@ -1,0 +1,4 @@
+# Its own project, for `jacket run` here: libs/midi and libs/audio-plugin by their paths in this repository.
+[project]
+entry = "audio_plugin_events.jai"
+import-path = ["../../.."]

@@ -3,4 +3,3 @@ run = ["hello", "streaming"]
 compile = ["stretch_wav"]
 version = "0.1.0"
 license = "GPL-2.0-or-later; PFFFT BSD-style"
-example_needs = ["audio-plugin", "vst3"]
