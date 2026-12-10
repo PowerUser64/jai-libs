@@ -196,7 +196,8 @@ os_group_create :: (group: *Os_Group) {
 // its processes, so whatever is still running after [os_group_close] goes on.
 os_group_kill :: (group: *Os_Group, force: bool) -> bool {
     if !group.job return false;
-    return false;
+    TerminateJobObject(group.job, 1);
+    return !group.incomplete;
 }
 
 os_group_close :: (group: *Os_Group) {
