@@ -1,0 +1,1 @@
+Anchor for release git2-1.9.7-2 of jai-libs. It holds no source: the release's assets are the point.
