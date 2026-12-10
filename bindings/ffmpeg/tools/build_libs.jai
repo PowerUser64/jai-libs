@@ -178,7 +178,9 @@ main :: () {
         print_to_builder(*command, "set -e; export PATH=\"/usr/bin:$PATH:/mingw64/bin\"; export PKG_CONFIG_PATH=; export PKG_CONFIG_LIBDIR=\"%\"; bash ../%/configure", pkg_config_dir, source_name);
         for configure print_to_builder(*command, " '%'", it);
         print_to_builder(*command, " && make -j% && make install", jobs);
-        run(tprint("%/usr/bin/bash.exe", msys2), "-c", builder_to_string(*command), cwd = build);
+        // From a file: at about 8500 characters, this came through `bash -c` with an unmatched quote. The cause wasn't found.
+        if !write_entire_file(tprint("%/build.sh", build), builder_to_string(*command)) die("cannot write %/build.sh", build);
+        run(tprint("%/usr/bin/bash.exe", msys2), "build.sh", cwd = build);
     } else {
         args: [..] string;
         array_add(*args, "env", "PKG_CONFIG_PATH=", tprint("PKG_CONFIG_LIBDIR=%", pkg_config_dir), "bash", tprint("../%/configure", source_name));
