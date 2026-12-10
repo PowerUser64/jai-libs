@@ -79,7 +79,11 @@ runs:
     - name: Install FFmpeg's build tools (Linux)
       if: inputs.ffmpeg-tools == 'true' && runner.os == 'Linux'
       shell: bash
-      run: sudo apt-get update && sudo apt-get install -y nasm make
+      run: sudo apt-get update && sudo apt-get install -y nasm make meson ninja-build pkg-config
+    - name: Install FFmpeg's build tools (Mac)
+      if: inputs.ffmpeg-tools == 'true' && runner.os == 'macOS'
+      shell: bash
+      run: brew install meson ninja pkgconf
     - name: Install FFmpeg's build tools (Intel Mac)
       if: inputs.ffmpeg-tools == 'true' && runner.os == 'macOS' && runner.arch == 'X64'
       shell: bash
@@ -87,4 +91,6 @@ runs:
     - name: Install FFmpeg's build tools (Windows)
       if: inputs.ffmpeg-tools == 'true' && runner.os == 'Windows'
       shell: pwsh
-      run: C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils mingw-w64-x86_64-nasm
+      run: |
+        C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils pkgconf mingw-w64-x86_64-nasm
+        python -m pip install meson==1.12.1 ninja==1.13.2

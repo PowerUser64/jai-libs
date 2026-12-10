@@ -2,7 +2,7 @@
 archive = "ffmpeg"
 run = ["hello", "generate"]
 compile = ["decode_raw", "probe", "transcode"]
-version = "9.1-1"
+version = "9.1-2"
 license = "LGPL-2.1-or-later"
-source = ["https://ffmpeg.org/releases/ffmpeg-9.1.tar.gz#a7a5c7219a9232e2017f7584922b50e96c1d6d7b55737184f94e394a229d13c7"]
-license_files = ["vendor/COPYING.LGPLv2.1", "vendor/LICENSE.md"]
+source = ["https://ffmpeg.org/releases/ffmpeg-9.1.tar.gz#a7a5c7219a9232e2017f7584922b50e96c1d6d7b55737184f94e394a229d13c7", "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz#02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584", "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz#ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e"]
+license_files = ["vendor/COPYING.LGPLv2.1", "vendor/LICENSE.md", "vendor/licenses/zlib-LICENSE", "vendor/licenses/dav1d-COPYING", "vendor/licenses/dav1d-PATENTS", "vendor/licenses/dav1d-x86inc-ISC.txt"]

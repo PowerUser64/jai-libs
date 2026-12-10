@@ -12,5 +12,5 @@ main :: () {
     #if OS != .LINUX die("this only makes Linux shared libraries");
     archive := tprint("lib/%/libffmpeg.a", host_platform());
     output := tprint("lib/%/libffmpeg.so", host_platform());
-    make_shared_library(archive, output, "-Wl,-Bsymbolic", "-Wl,-z,notext", "-lm", "-lpthread");
+    make_shared_library(archive, output, "-Wl,-Bsymbolic", "-Wl,-z,notext", "-lm", "-lpthread", "-ldl");
 }

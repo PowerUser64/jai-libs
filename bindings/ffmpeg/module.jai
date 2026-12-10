@@ -42,6 +42,7 @@
 
 #scope_module
 C :: #import,file "c/module.jai";
+Strings :: #import "String";
 #scope_export
 
 // FFmpeg's pixel formats, under its own short names: `.YUV420P`, `.RGB24`, `.NONE`.
@@ -2343,7 +2344,10 @@ find_encoder :: (id: Ffmpeg_Codec_Id, name: string) -> *C.AVCodec, Ffmpeg_Error 
 
 add_encoded_stream :: (writer: *Media_Writer, encoder_in: *C.AVCodecContext, codec: *C.AVCodec, options: string) -> *Media_Output_Stream, Ffmpeg_Error {
     encoder := encoder_in;
-    if writer.format.oformat.flags & C.AVFMT_GLOBALHEADER encoder.flags |= C.AV_CODEC_FLAG_GLOBAL_HEADER;
+    // The hls muxer asks for global headers, for its fragmented MP4 segments. MPEG-TS has nowhere to keep them, and an MPEG-4
+    // encoder asked for them leaves the stream without any, so no segment could be decoded.
+    in_mpegts_segments := to_string(writer.format.oformat.name) == "hls" && !Strings.contains(writer.options, "hls_segment_type=fmp4");
+    if writer.format.oformat.flags & C.AVFMT_GLOBALHEADER && !in_mpegts_segments encoder.flags |= C.AV_CODEC_FLAG_GLOBAL_HEADER;
     dictionary: *C.AVDictionary;
     defer C.av_dict_free(*dictionary);
     r: s32;
