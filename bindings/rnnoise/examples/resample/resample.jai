@@ -1,7 +1,7 @@
 // RNNoise only works at 48 kHz. Audio at any other rate goes through a resampler first and back after: here
 // bindings/soxr, on a stream of 44.1 kHz audio arriving in blocks of 441 frames (10 ms), as an audio callback would get
 // it. Nothing is allocated per block. Needs no arguments and no files.
-//   jaic examples/resample.jai -import_dir .. -exe examples/resample.bin && ./examples/resample.bin
+//   jacket run     (from this folder, whose jacket.toml finds the libraries)
 #import "Basic";
 #import "Math";
 #import "Random";

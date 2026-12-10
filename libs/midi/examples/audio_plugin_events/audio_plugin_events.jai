@@ -1,7 +1,7 @@
 // How libs/audio-plugin's events map to this library's types: an instrument's note and MIDI events as MIDI 1.0
 // messages, and MIDI 1.0 or MPE input as audio-plugin events. Nothing is added to audio-plugin; the adapter is the
 // two procedures below, which a plugin can copy.
-// Build from libs/midi:  jaic examples/audio_plugin_events.jai -import_dir .. -exe .build/audio_plugin_events
+// From this folder, whose jacket.toml finds the libraries:  jacket run
 #import "Basic";
 #import "midi";
 Plugin :: #import "audio-plugin";

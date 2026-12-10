@@ -46,7 +46,7 @@ Libraries, in [libs/](libs/), written in Jai from the start:
 | [dsp](libs/dsp/README.md) | Signal processing: FFT of any size, windows, convolution, STFT and mel/MFCC features, filter design and streaming filters, oscillators, noise, delay lines, sample formats | MIT |
 | [midi](libs/midi/README.md) | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE | MIT |
 | [font](libs/font/README.md) | TrueType fonts in pure Jai: parsing, kerning, an anti-aliased rasterizer and layout; bundles Noto Sans | MIT (Noto Sans: OFL-1.1) |
-| [shell](libs/shell/README.md) | Shell-script-like Jai programs: commands without injection, real pipes, redirection, globbing, built-in file and text commands (Linux verified; macOS and Windows not yet run) | MIT |
+| [shell](libs/shell/README.md) | Shell-script-like Jai programs: commands without injection, real pipes, redirection, globbing, built-in file and text commands; its tests run on all five platforms | MIT |
 
 Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
 
@@ -194,7 +194,7 @@ As of 2026-12-06 (trunk at `ca1ffbd`):
 - **font, the TrueType text in plugin editors:** all five except one macOS arm64 job.
 - **miniaudio and standalone plugin apps:** Linux and Windows; archives tested on all five.
 - **Display scaling for plugin editors:** follows the host's scale, or else the desktop's (X11 `Xft.dpi`/XSETTINGS and GDK/Qt variables, Windows DPI, macOS backing scale). Verified on Linux only, under Xvfb; Windows and macOS detection is type-checked only.
-- **shell:** Linux only. macOS and Windows are only compile-checked, and its Windows process layer has never run.
+- **shell:** tests and examples pass on all five, native and under `-interp` (run 48452273867), and on Windows that includes real child processes through `CreateProcessW`. The process layer's later rework (killing whole process trees, stderr without a pipe) passes the same way (run 48472755417), except one test on macos-x64 under `-interp`, whose fix hasn't run on macOS.
 - **opus:** archives built and tested on all five when published; its RFC 8251 test vectors aren't yet confirmed on macOS.
 - **whisper and llama:** tests with real models pass on all five, against archives built in CI (run 48433634308). The published macOS archives have run only the tests that need no model. On macos-arm64 their threaded tests take far longer than elsewhere, for a reason not yet measured.
 - **RNNoise and its denoise plugin:** all five. On Windows, a CPU with no golden file skips the comparison with RNNoise's exact output and stays green: see [its README](bindings/rnnoise/README.md#tests).

@@ -8,7 +8,8 @@
 //     libs         provide archives: keep what exists, else download a published one, checked against the library's
 //                  tools/prebuilts.sha256, else build from source. Archives are never committed
 //     test         each binding's `jacket test`
-//     examples     build each binding's examples, and run those needing no downloads or input
+//     examples     build each binding's examples, and run those needing no downloads or input. An example folder's own
+//                  jai-libs.toml says what else it needs, which this provides first
 //     integration  tests/integration/all_bindings.jai: every binding in one program, checked
 //     demo         tests/demo/demo.jai: every binding working together on one job
 //     all          all of the above, in order (the default)
@@ -24,9 +25,11 @@
 // why. Setting JAI_LIBS_OFFLINE to anything but empty does the same, even 0, which suits a whole CI job; set but empty counts as unset.
 //
 // A build from source, with or without `offline`, moves the library's lib/<platform> aside first, and what was there comes back if it fails or
-// doesn't produce the archive. If it's killed, or its cleanup fails, the next `libs` stops and says what to do. After a rebuild, that folder holds
-// only what the build wrote: a published .so, made from other code, is gone, so `#run` can't use it, and tools/make_shared.jai makes a new one.
-// While `libs` works on a library it holds <folder>/lib/<platform>.lock: a second one fails, naming it. One that was killed leaves it to delete by hand.
+// doesn't produce the archive, or, if it's killed, on the next `libs`, so what a killed build left is never taken for an archive. After a rebuild,
+// that folder holds only what the build wrote: a published .so, made from other code, is gone, so `#run` can't use it, and tools/make_shared.jai
+// makes a new one. While `libs` works on a library it holds <folder>/lib/<platform>.lock, a folder holding the owner's process ID. A second `libs`
+// fails, naming it, while that process is alive, and takes the lock over once it isn't, so Ctrl-C needs no cleaning up. If the ID has since gone to
+// another process it fails too, saying what to delete. A lib/ that can't be written can't be locked either: `libs` goes on, and can use what's there.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -39,6 +42,11 @@
     kernel32 :: #system_library "kernel32";
     SetEnvironmentVariableA :: (name: *u8, value: *u8) -> s32 #foreign kernel32;
     CreateDirectoryA :: (name: *u8, security: *void) -> s32 #foreign kernel32;
+    GetCurrentProcessId :: () -> u32 #foreign kernel32;
+    OpenProcess :: (access: u32, inherit: s32, id: u32) -> *void #foreign kernel32;
+    GetExitCodeProcess :: (process: *void, code: *u32) -> s32 #foreign kernel32;
+    CloseHandle :: (handle: *void) -> s32 #foreign kernel32;
+    GetLastError :: () -> u32 #foreign kernel32;
 } else {
     Posix :: #import "POSIX";
 }
@@ -52,6 +60,7 @@ Binding :: struct {
     windows_needs: [] string;  // other libraries whose archives this one's programs also link on Windows
     needs: [] string;      // other libraries its module imports, on every platform
     shared: [] string;     // platforms whose published archive also holds a .so, for `#run`. Read by publish-prebuilts.yml
+    example_folders: [..] Binding;  // its examples with a jai-libs.toml of their own. Each has `needs`, `run` and `compile`
 }
 
 // Every library, found by its jai-libs.toml: bindings/, then libs/, then ports/, each in name order. Adding a library
@@ -67,10 +76,19 @@ Binding :: struct {
 //     license = "MIT"                     # for the package index
 //     source = ["<url>#<sha256>"]         # copyleft libraries: upstream's archives, attached to each release
 //     license_files = ["vendor/licenses/x"]  # with an archive: every upstream license text its compiled code needs
-//     example_needs = ["audio-plugin"]    # optional: libraries only its examples import, which its package doesn't need
 //
 // one key per line, each value a quoted string or a list of them, `#` starting a comment. Ports are never on the
 // combined programs' import path: a GPL port must stay out of them.
+//
+// `needs` means only what the library itself imports, so that's all `libs` fetches. An example is a project of its own: one
+// that imports anything else is a folder, <folder>/examples/<name>/, with a jacket.toml for its import paths and a jai-libs.toml
+// in this format:
+//
+//     needs = ["rnnoise", "soxr"]         # every library its files import, its own included. `examples` provides them first
+//     run = ["resample"]                  # programs in this folder to run with no arguments
+//     compile = ["build"]                 # programs in this folder that only compile here
+//
+// and the library's own lists don't mention it. `examples` fails if a program imports a library it hasn't declared.
 BINDINGS: [..] Binding;
 
 MANIFEST :: "jai-libs.toml";
@@ -90,8 +108,27 @@ find_libraries :: () {
             if error { print("%/%: %\n", folder, MANIFEST, error); exit(2); }
             b.name = it;
             b.folder = folder;
+            find_example_folders(*b);
             array_add(*BINDINGS, b);
         }
+    }
+}
+
+find_example_folders :: (b: *Binding) {
+    names: [..] string;
+    visit_files(tprint("%/examples", b.folder), false, *names, (info: *File_Visit_Info, names: *[..] string) {
+        if info.is_directory array_add(names, copy_string(info.short_name));
+    }, visit_files = false, visit_directories = true);
+    quick_sort(names, compare_strings);
+    for names {
+        folder := tprint("%/examples/%", b.folder, it);
+        text, ok := read_entire_file(tprint("%/%", folder, MANIFEST), log_errors = false);
+        if !ok continue;
+        example, error := parse_manifest(text);
+        if error { print("%/%: %\n", folder, MANIFEST, error); exit(2); }
+        example.name = it;
+        example.folder = folder;
+        array_add(*b.example_folders, example);
     }
 }
 
@@ -133,7 +170,6 @@ parse_manifest :: (text: string) -> Binding, error: string {
             case "license";       // the same
             case "source";        // the same
             case "license_files"; // the same: the upstream license texts its package must hold
-            case "example_needs"; // the same: libraries only its examples import
             case; return b, tprint("unknown key %", key);
         }
     }
@@ -164,6 +200,9 @@ go_offline :: () {
     else Posix.setenv("JAI_LIBS_OFFLINE", "1", 1);
 }
 
+// `path` is relative to the repository: as a user can act on it from any folder, such as a project holding this as a submodule.
+from_anywhere :: (path: string) -> string { return tprint("%/%", root, path); }
+
 fail_offline :: (b: Binding, problem: string) -> bool {
     print("FAIL  %: %, and offline nothing can be downloaded. With a network, run: jaic \"%/build.jai\" -interp -- libs %\n", b.name, problem, root, b.name);
     array_add(*failed, tprint("% offline", b.name));
@@ -176,16 +215,16 @@ build_from_source :: (b: Binding, lib_folder: string) -> bool {
     kept := before_build(lib_folder);
     make_directory_if_it_does_not_exist(path_strip_filename(kept), recursive = true);
     moved := ifx file_exists(lib_folder) then file_move(lib_folder, kept) else make_directory_if_it_does_not_exist(kept);
-    if !moved || !make_directory_if_it_does_not_exist(lib_folder) return fail_build(b, tprint("couldn't move % aside", lib_folder));
+    if !moved || !make_directory_if_it_does_not_exist(lib_folder) return fail_build(b, tprint("couldn't move % aside", from_anywhere(lib_folder)));
     built := step(tprint("% built from source", b.name), "jaic", "tools/build_libs.jai", "-interp", "--", "force", cwd = b.folder);
-    if built && !file_exists(archive_path(b)) built = fail_build(b, tprint("the build reported success, but % isn't there", archive_path(b)));
+    if built && !file_exists(archive_path(b)) built = fail_build(b, tprint("the build reported success, but % isn't there", from_anywhere(archive_path(b))));
     if !built {
-        put_back := (!file_exists(lib_folder) || delete_directory_tree(lib_folder)) && file_move(kept, lib_folder);
-        if !put_back fail_build(b, tprint("couldn't put back what was there, which is still in %", kept));
+        put_back := put_back_from_before_build(lib_folder);
+        if !put_back fail_build(b, tprint("couldn't put back what was there, which is still in %", from_anywhere(kept)));
         if offline fail_offline(b, "it couldn't be built from what's here");
         return false;
     }
-    if !delete_directory_tree(kept) return fail_build(b, tprint("it built, but couldn't remove %. Delete that before the next `libs`", kept));
+    if !delete_directory_tree(kept) return fail_build(b, tprint("it built, but couldn't remove %. Delete that before the next `libs`", from_anywhere(kept)));
     if file_exists(tprint("%/tools/make_shared.jai", b.folder)) print("% has no shared build now, so `#run` can't call it. tools/make_shared.jai makes one\n", b.name);
     return true;
 }
@@ -198,11 +237,77 @@ fail_build :: (b: Binding, problem: string) -> bool {
 
 before_build :: (lib_folder: string) -> string { return tprint("%.before-build", lib_folder); }
 
+put_back_from_before_build :: (lib_folder: string) -> bool {
+    return (!file_exists(lib_folder) || delete_directory_tree(lib_folder)) && file_move(before_build(lib_folder), lib_folder);
+}
+
 // Creates a folder, and fails if it's already there, unlike make_directory_if_it_does_not_exist.
 make_new_directory :: (path: string) -> bool {
     #if OS == .WINDOWS return CreateDirectoryA(temp_c_string(path), null) != 0;
     else return Posix.mkdir(temp_c_string(path), 511) == 0;
 }
+
+this_process :: () -> s64 {
+    #if OS == .WINDOWS return GetCurrentProcessId();
+    else return Posix.getpid();
+}
+
+// When it can't tell, it says alive: taking a lock from a running `libs` could damage its work, while the worst of leaving
+// one is a message saying what to delete.
+process_is_alive :: (id: s64) -> bool {
+    #if OS == .WINDOWS {
+        PROCESS_QUERY_LIMITED_INFORMATION :: 0x1000;
+        ERROR_INVALID_PARAMETER :: 87;  // what OpenProcess says of an ID no process has
+        STILL_ACTIVE :: 259;
+        process := OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, cast(u32) id);
+        if !process return GetLastError() != ERROR_INVALID_PARAMETER;
+        defer CloseHandle(process);
+        code: u32;
+        return GetExitCodeProcess(process, *code) == 0 || code == STILL_ACTIVE;
+    } else {
+        if Posix.kill(cast(s32) id, 0) == 0 return true;
+        return Posix.errno() != Posix.ESRCH;
+    }
+}
+
+LOCK_OWNER :: "pid";
+
+// The process ID in a lock, and whether there's one: a lock is made a moment before its ID is written.
+lock_owner :: (lock: string) -> s64, bool {
+    text, ok := read_entire_file(tprint("%/%", lock, LOCK_OWNER), log_errors = false);
+    if !ok return 0, false;
+    id, parsed, rest := string_to_int(trim(text));
+    return id, parsed && !rest && id > 0;
+}
+
+// Whether to go on, and whether it did so holding the lock.
+take_lock :: (b: Binding, lock: string) -> go_on: bool, held: bool {
+    make_directory_if_it_does_not_exist(tprint("%/lib", b.folder));
+    for attempt: 1..2 {
+        if make_new_directory(lock) {
+            write_entire_file(tprint("%/%", lock, LOCK_OWNER), tprint("%\n", this_process()));
+            return true, true;
+        }
+        // Nothing there, yet it can't be made: lib/ can't be written. Nor can another `libs`, and what's here may be all that's wanted.
+        if !file_exists(lock) return true, false;
+        owner, known := lock_owner(lock);
+        if !known return fail_build(b, tprint("another `libs` is working on it, or was stopped just as it started. If none is running, delete the folder %", from_anywhere(lock))), false;
+        if process_is_alive(owner) return fail_build(b, tprint("another `libs` (process %) is working on it. If none is running, that ID has gone to another program: delete the folder %", owner, from_anywhere(lock))), false;
+        // Renamed first, as only one can do that, and checked after, in case another took the lock over since it was read.
+        stale := tprint("%.stale-%", lock, this_process());
+        if !file_move(lock, stale) return fail_build(b, tprint("a `libs` that's gone (process %) left a lock that can't be removed: delete the folder %", owner, from_anywhere(lock))), false;
+        still, _ := lock_owner(stale);
+        if still != owner {
+            file_move(stale, lock);
+            return fail_build(b, tprint("another `libs` is working on it. If none is running, delete the folder %", from_anywhere(lock))), false;
+        }
+        delete_directory_tree(stale);
+        print("note  % was left locked by a `libs` that's gone (process %), so taking it over\n", b.name, owner);
+    }
+    return fail_build(b, tprint("another `libs` is working on it. If none is running, delete the folder %", from_anywhere(lock))), false;
+}
+
+release_lock :: (lock: string) { delete_directory_tree(lock); }
 
 // How long one example may run: it's killed then, and counts as a failure. The slowest seen in CI took 15.4 s. This only
 // names a hang and frees the runner quickly; a program that needs it has a bug to find.
@@ -286,16 +391,28 @@ fetch_published :: (b: Binding) -> bool {
 }
 
 provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
+    // Once a run: several examples can need one library, and a failure has already been reported.
+    if !force for provided if it.name == b.name return it.ok;
+    ok := provide_archive_now(b, force, prebuilt_only);
+    array_add(*provided, .{b.name, ok});
+    return ok;
+}
+
+Provided :: struct { name: string; ok: bool; }
+provided: [..] Provided;
+
+provide_archive_now :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
     for need: b.needs for BINDINGS if it.name == need {
         if !provide_archive(it, false, prebuilt_only) return false;
     }
     lock := tprint("%/lib/%.lock", b.folder, HOST);
-    locking := has_archive(b) || file_exists(tprint("%/tools/fetch.jai", b.folder));
-    if locking {
-        make_directory_if_it_does_not_exist(tprint("%/lib", b.folder));
-        if !make_new_directory(lock) return fail_build(b, tprint("another `libs` is working on it, or one was killed. If none is running, delete the folder %", lock));
+    holding := false;
+    if has_archive(b) || file_exists(tprint("%/tools/fetch.jai", b.folder)) {
+        go_on: bool;
+        go_on, holding = take_lock(b, lock);
+        if !go_on return false;
     }
-    defer if locking delete_directory(lock);
+    defer if holding release_lock(lock);
     if !has_archive(b) {
         // A library written in Jai can still have compiled files on a release, such as audio-plugin's examples' DSP.
         if !file_exists(tprint("%/tools/fetch.jai", b.folder)) {
@@ -323,14 +440,20 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
         if !provide_archive(it, false, prebuilt_only) return false;
     }
     lib_folder := tprint("%/lib/%", b.folder, HOST);
-    if file_exists(before_build(lib_folder))
-        return fail_build(b, tprint("a build from source didn't finish, or couldn't clean up. % holds what the build left, and % what was there before. Keep one: delete the other, and name what you keep %", lib_folder, before_build(lib_folder), lib_folder));
+    // Holding the lock, so that build isn't running. What it left can't be trusted, and an archive there would pass as built here.
+    if file_exists(before_build(lib_folder)) {
+        if holding && put_back_from_before_build(lib_folder) {
+            print("note  a build of % from source didn't finish, so what was there before it is back\n", b.name);
+        } else {
+            return fail_build(b, tprint("a build from source didn't finish, and what it left couldn't be replaced. % holds what the build left, and % what was there before. Keep the second: delete the first, and name what you keep %", from_anywhere(lib_folder), from_anywhere(before_build(lib_folder)), from_anywhere(lib_folder)));
+        }
+    }
     if force return build_from_source(b, lib_folder);
     if file_exists(archive_path(b)) {
         _, fetched := stamp_asset(lib_folder);
         if !fetched {
             if prebuilt_only {
-                print("FAIL  % has an archive here that wasn't fetched, so nothing can check it. Delete % to fetch one\n", b.name, lib_folder);
+                print("FAIL  % has an archive here that wasn't fetched, so nothing can check it. Delete % to fetch one\n", b.name, from_anywhere(lib_folder));
                 array_add(*failed, tprint("% archive", b.name));
                 return false;
             }
@@ -344,7 +467,7 @@ provide_archive :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
                 passed += 1;
                 return true;
             }
-            if offline return fail_offline(b, tprint("% doesn't match its checksums, so it's been left there", archive_path(b)));
+            if offline return fail_offline(b, tprint("% doesn't match its checksums, so it's been left there", from_anywhere(archive_path(b))));
             print("% archive doesn't match its checksums, so fetching it again\n", b.name);
             clear_stamp(lib_folder);
             file_delete(archive_path(b));
@@ -369,15 +492,95 @@ run_tests :: (b: Binding) {
     step(tprint("% tests", b.name), "jacket", "test", cwd = b.folder);
 }
 
-run_examples :: (b: Binding) {
-    if archive_missing(b) { missing(b); return; }
-    for name: b.run {
-        exe := tprint("examples/%.bin", name);
-        if step(tprint("% builds %", b.name, name), "jaic", tprint("examples/%.jai", name), "-import_dir", "..", "-exe", exe, cwd = b.folder)
-            step(tprint("% runs %", b.name, name), tprint("%/%/%", root, b.folder, exe), cwd = b.folder, timeout_ms = EXAMPLE_TIME_LIMIT_MS);
+run_examples :: (b: Binding, prebuilt_only: bool) {
+    check_example_imports(b);
+    // First, so that what a folder lists is here for all of them: it may name the library itself.
+    usable: [..] bool;
+    for b.example_folders array_add(*usable, provide_what_example_lists(b, it, prebuilt_only));
+    if archive_missing(b) {
+        missing(b);
+    } else {
+        for name: b.run {
+            exe := tprint("examples/%.bin", name);
+            if step(tprint("% builds %", b.name, name), "jaic", tprint("examples/%.jai", name), "-import_dir", "..", "-exe", exe, cwd = b.folder)
+                step(tprint("% runs %", b.name, name), tprint("%/%/%", root, b.folder, exe), cwd = b.folder, timeout_ms = EXAMPLE_TIME_LIMIT_MS);
+        }
+        for name: b.compile
+            step(tprint("% builds %", b.name, name), "jaic", tprint("examples/%.jai", name), "-import_dir", "..", "-exe", tprint("examples/%.bin", name), cwd = b.folder);
     }
-    for name: b.compile
-        step(tprint("% builds %", b.name, name), "jaic", tprint("examples/%.jai", name), "-import_dir", "..", "-exe", tprint("examples/%.bin", name), cwd = b.folder);
+    for example, index: b.example_folders {
+        if !usable[index] continue;
+        // jacket, unlike jaic, reads the folder's jacket.toml, so this is what someone running it there gets.
+        for name: example.run {
+            exe := tprint(".build/%.bin", name);
+            if step(tprint("% builds %/%", b.name, example.name, name), "jacket", "build", tprint("%.jai", name), "-exe", exe, cwd = example.folder)
+                step(tprint("% runs %/%", b.name, example.name, name), tprint("%/%/%", root, example.folder, exe), cwd = example.folder, timeout_ms = EXAMPLE_TIME_LIMIT_MS);
+        }
+        for name: example.compile
+            step(tprint("% builds %/%", b.name, example.name, name), "jacket", "build", tprint("%.jai", name), "-exe", tprint(".build/%.bin", name), cwd = example.folder);
+    }
+}
+
+provide_what_example_lists :: (b: Binding, example: Binding, prebuilt_only: bool) -> bool {
+    ok := true;
+    for need: example.needs {
+        found := false;
+        for BINDINGS if it.name == need {
+            found = true;
+            if !provide_archive(it, false, prebuilt_only) ok = false;
+        }
+        if !found {
+            print("FAIL  %/%: it needs %, and no library has that name\n", from_anywhere(example.folder), MANIFEST, need);
+            array_add(*failed, tprint("% %: needs", b.name, example.name));
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+// A program must declare every library it imports: otherwise it builds only because something else happened to fetch that
+// library, or, for one with nothing to link, it works here and fails for someone copying it out. Files directly in examples/,
+// and folders without a jai-libs.toml, may use the library and what its module needs. An example's own folder, what it lists.
+check_example_imports :: (b: Binding) {
+    Scan :: struct { b: *Binding; own: [..] string; }
+    scan: Scan;
+    scan.b = *b;
+    array_add(*scan.own, b.name);
+    array_add(*scan.own, ..b.needs);
+    array_add(*scan.own, ..b.windows_needs);
+    visit_files(tprint("%/examples", b.folder), true, *scan, (info: *File_Visit_Info, scan: *Scan) {
+        if !ends_with(info.full_name, ".jai") return;
+        in_folder: *Binding;
+        for * scan.b.example_folders if begins_with(info.full_name, tprint("%/", it.folder)) in_folder = it;
+        allowed := ifx in_folder then in_folder.needs else cast([] string) scan.own;
+        text, ok := read_entire_file(info.full_name, log_errors = false);
+        if !ok return;
+        for imported_libraries(text) if !array_find(allowed, it) {
+            if in_folder print("FAIL  % imports %, which %/% doesn't list in `needs`\n", from_anywhere(info.full_name), it, from_anywhere(in_folder.folder), MANIFEST);
+            else print("FAIL  % imports %, which % doesn't need. An example that needs more than its library is a folder with its own %: see the top of build.jai\n", from_anywhere(info.full_name), it, scan.b.name, MANIFEST);
+            array_add(*failed, tprint("% example imports %", scan.b.name, it));
+        }
+    });
+}
+
+// The libraries of this repository that a file's `#import`s name, leaving out any in a comment.
+imported_libraries :: (text: string) -> [] string {
+    names: [..] string;
+    for line_raw: split(text, "\n") {
+        line := line_raw;
+        comment := find_index_from_left(line, "//");
+        if comment >= 0 line = slice(line, 0, comment);
+        at := find_index_from_left(line, "#import \"");
+        if at < 0 continue;
+        rest := slice(line, at + 9, line.count - at - 9);
+        end := find_index_from_left(rest, #char "\"");
+        if end < 0 continue;
+        name := slice(rest, 0, end);
+        slash := find_index_from_left(name, #char "/");
+        if slash >= 0 name = slice(name, 0, slash);
+        for BINDINGS if it.name == name { array_add_if_unique(*names, name); break; }
+    }
+    return names;
 }
 
 missing :: (b: Binding) {
@@ -435,7 +638,7 @@ main :: () {
     }
     if wants(command, "examples") {
         print("\n== examples ==\n");
-        for chosen run_examples(it);
+        for chosen run_examples(it, prebuilt_only);
     }
     if wants(command, "integration") {
         print("\n== every binding in one program ==\n");
