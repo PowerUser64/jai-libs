@@ -10,6 +10,7 @@ twice :: (body: Code) #expand {
 }
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     x := 1;
     twice(#code { x += 2; });
     #insert #run tprint("x += %;", 4);

@@ -45,6 +45,19 @@ list_probes :: (here: string) {
     add("ct_args_run", "-", "alpha", "beta");
     add("ct_limit");
     add("jai_lexer_fields");
+    // Round 2: Jai_Lexer one name at a time.
+    add("lexer_import");
+    add("lexer_type");
+    add("lexer_set_input");
+    add("lexer_peek");
+    add("lexer_eat");
+    add("lexer_token_ident");
+    add("lexer_token_string");
+    add("lexer_token_end");
+    add("lexer_token_hash");
+    add("lexer_ident_value");
+    add("lexer_string_value");
+    add("lexer_reported_error");
     add("curl_module");
     add("is_cross_compiling");
     // What BUILD_PLAN.md depends on.
@@ -57,6 +70,14 @@ list_probes :: (here: string) {
     add("copy_fields");
     add("buildcpp");
     add("library_system_link_always");
+    // Round 2: the library's name ("m" or "libm") apart from the directive and link_always (Linux only).
+    add("link_lib_system_m");
+    add("link_lib_system_libm");
+    add("link_lib_system_always_libm");
+    add("link_lib_system_always_libm_run");
+    add("link_sys_lib_m");
+    add("link_sys_lib_libm");
+    add("link_sys_lib_always_libm");
     add("add_context");
     add("module_parameters", "-import_dir", modules);
     add("foreign_libc_run");
@@ -83,6 +104,55 @@ list_probes :: (here: string) {
     add("file_read_log_errors");
     add("file_open_for_writing");
     add("file_visit_names");
+    // Round 2: claimed differences between Jacket and the official compiler (README, "Claimed differences").
+    add("diff_assert_parens_jacket_form");
+    add("diff_assert_parens_official_form");
+    add("diff_assert_message_jacket_form");
+    add("diff_assert_message_official_form");
+    add("diff_return_forward_jacket_form");
+    add("diff_return_forward_official_form");
+    add("diff_modify_single_jacket_form");
+    add("diff_modify_single_official_form");
+    add("diff_modify_single_jacket_form_reject");
+    add("diff_modify_single_official_form_reject");
+    add("diff_modify_multi_jacket_form");
+    add("diff_modify_multi_official_form");
+    add("diff_modify_multi_jacket_form_reject");
+    add("diff_modify_multi_official_form_reject");
+    add("diff_c_call_any_jacket_form");
+    add("diff_c_call_any_official_form");
+    add("diff_c_call_any_foreign_form");
+    add("diff_c_call_any_spread_form");
+    add("diff_align_proc_field_jacket_form");
+    add("diff_align_proc_field_official_form");
+    add("diff_scope_file_expand_jacket_form");
+    add("diff_scope_file_expand_official_form");
+    add("diff_scope_file_for_expansion_jacket_form");
+    add("diff_scope_file_for_expansion_official_form");
+    add("diff_file_scope_block_jacket_form");
+    add("diff_file_scope_block_official_form");
+    add("diff_file_scope_if_jacket_form");
+    add("diff_file_scope_if_official_form");
+    add("diff_typed_colon_equals_jacket_form");
+    add("diff_typed_colon_equals_official_form");
+    add("diff_deref_star_jacket_form");
+    add("diff_deref_dot_star_official_form");
+    add("diff_deref_index_official_form");
+    add("diff_constant_nonconstant_jacket_form");
+    add("diff_constant_nonconstant_official_form");
+    add("diff_elsewhere_data");
+    add("diff_module_params_if_jacket_form", "-import_dir", modules);
+    add("diff_module_params_if_official_form", "-import_dir", modules);
+    add("diff_math_abs_jacket_form");
+    add("diff_math_abs_official_form");
+    add("diff_math_max_jacket_form");
+    add("diff_math_max_official_form");
+    add("diff_math_clamp_jacket_form");
+    add("diff_math_clamp_official_form");
+    add("diff_math_exp_jacket_form");
+    add("diff_math_exp_official_form");
+    add("diff_new_array_jacket_form");
+    add("diff_new_array_official_form");
 }
 
 #run run_all();
@@ -151,7 +221,12 @@ run_all :: () {
             run_line := last_probe_line(run_out, probe.id);
             if !run_line.count run_line = last_probe_line(run_err, probe.id);
             if run_line.count line = run_line;  // what the program printed replaces what the compile printed
-            run_text = ifx run_timed_out then "timeout" else tprint("%", ran.exit_code);
+            if run_timed_out             run_text = "timeout";
+            else if ran.signal != 0      run_text = tprint("signal %", ran.signal);
+            else                         run_text = tprint("%", ran.exit_code);
+            program_failed := run_timed_out || ran.signal != 0 || ran.exit_code != 0;
+            if program_failed && !run_line.count
+                line = tprint("FAIL %: the program ended (%) without printing its line", probe.id, run_text);
         }
 
         if !line.count {
@@ -160,6 +235,13 @@ run_all :: () {
                 text := read_entire_file(progress);
                 line = tprint("% (last progress written: %)", line, text);
             }
+        }
+        // Probes ending in _reject expect a compile error carrying our own message, PROBE_SENTINEL_<id>; the source
+        // spells it in two pieces, so it only appears if the compiler reports the message.
+        if ends(probe.id, "_reject") {
+            sentinel := tprint("PROBE_SENTINEL_%", probe.id);
+            seen := contains(compile_out, sentinel) || contains(compile_err, sentinel);
+            line = tprint("% (our #modify message in the compiler output: %)", line, ifx seen then "yes" else "no");
         }
         if      begins(line, "PASS ") pass += 1;
         else if begins(line, "FAIL ") fail += 1;
@@ -214,6 +296,22 @@ is_probe_line :: (line: string, id: string) -> bool {
     if after.count == id.count return true;
     next := after[id.count];
     return next == #char ":";
+}
+
+ends :: (s: string, suffix: string) -> bool {
+    if s.count < suffix.count return false;
+    for i: 0..suffix.count-1 if s[s.count - suffix.count + i] != suffix[i] return false;
+    return true;
+}
+
+contains :: (haystack: string, needle: string) -> bool {
+    if needle.count > haystack.count return false;
+    for i: 0..haystack.count - needle.count {
+        match := true;
+        for j: 0..needle.count-1 if haystack[i + j] != needle[j] { match = false; break; }
+        if match return true;
+    }
+    return false;
 }
 
 begins :: (s: string, prefix: string) -> bool {

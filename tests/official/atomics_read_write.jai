@@ -5,6 +5,7 @@
 ID :: "atomics_read_write";
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     v: s64 = 0;
     atomic_write(*v, 6);
     x := atomic_read(*v);

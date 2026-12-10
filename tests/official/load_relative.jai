@@ -5,6 +5,7 @@
 ID :: "load_relative";
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     if probe_loaded_value() == 11 print("PASS %\n", ID);
     else print("FAIL %: wrong value\n", ID);
 }

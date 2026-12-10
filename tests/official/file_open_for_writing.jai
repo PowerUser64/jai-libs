@@ -6,6 +6,7 @@
 ID :: "file_open_for_writing";
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     path := tprint("%/opened.txt", scratch_dir());
     file, ok := file_open(path, for_writing = true);
     if !ok { print("FAIL %: file_open failed\n", ID); return; }

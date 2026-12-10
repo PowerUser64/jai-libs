@@ -27,5 +27,6 @@ escaped :: (s: string) -> string {
 }
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     print("INFO %: plain=\"%\" cr=\"%\"\n", ID, escaped(PLAIN), escaped(WITH_CR));
 }

@@ -3,8 +3,9 @@
 This folder is a set of small test programs ("probes") from [jai-libs](https://github.com/PowerUser64/jai-libs). The
 project is built with Jacket, an independent Jai compiler, and can't run the official one. Each probe asks one question
 about how the official compiler behaves: whether a feature exists, how arguments arrive, whether a failed build stops
-the whole compile. The questions come from `docs/OFFICIAL_JAI_COMPATIBILITY.md` (its UNKNOWN entries) and
-`docs/BUILD_PLAN.md` (what a build without Jacket's `-interp` would rely on), plus patterns the repository uses a lot.
+the whole compile. The questions come from `docs/OFFICIAL_JAI_COMPATIBILITY.md` (its UNKNOWN entries),
+`docs/BUILD_PLAN.md` (what a build without Jacket's `-interp` would rely on), patterns the repository uses a lot, and
+(round 2) a list of claimed differences between the two compilers that another project reported.
 
 **Everything here is the project's own code.** Nothing in it was copied from the official compiler, its standard
 library or its documentation, and running it never needs you to show any of those.
@@ -30,6 +31,7 @@ To run one probe by hand instead, from this folder:
 jai <id>.jai                                   # most probes
 jai ctcl_contents.jai - alpha beta             # also dash_args and ct_args_run
 jai module_parameters.jai -import_dir helpers/modules
+                                               # also diff_module_params_if_jacket_form and _official_form
 ```
 
 then run the executable it writes, if any. A probe prints its line either while compiling or when its program runs.
@@ -37,19 +39,29 @@ then run the executable it writes, if any. A probe prints its line either while 
 ## What the report looks like
 
 ```
-=== jai-libs official probes: 46 of 46 probes, host OS=LINUX CPU=X64 ===
+=== jai-libs official probes: 113 of 113 probes, host OS=LINUX CPU=X64 ===
 INFO ws_fail_exit: metaprogram saw broken=FAILED good=NONE (the answer is the compile exit code) [compile 1, exe no, run -]
 PASS note_text [compile 0, exe yes, run 0]
 ...
-=== 38 PASS, 0 FAIL, 8 INFO, 0 NOLINE in 26 s ===
+=== 89 PASS, 0 FAIL, 14 INFO, 10 NOLINE in 33 s ===
 ```
 
 Each line is the probe's own line, `PASS <id>`, `FAIL <id>: <reason>` or `INFO <id>: <value>`, then the compiler's exit
-code, whether an executable was written, and the program's exit code. If the program prints a line, it replaces the one
-printed while compiling. `NOLINE <id>` means the probe printed nothing, usually because it didn't compile: that is an
-answer too (the feature is missing or spelled differently). In normal mode the report contains nothing from the
-compiler's output except the probes' own lines. Probes print no local paths: where a value is a path, only its file name
-is shown.
+code, whether an executable was written, and the program's exit code (or `signal N`, or `timeout`).
+
+- **The last line a probe prints counts.** A program prints a provisional `FAIL <id>: the program stopped before
+  reporting` or `FAIL <id>: stopped during <step>` first, and its real answer after. If it dies on the way, the
+  provisional line is what you see, instead of nothing. If the program prints a line, it replaces one printed while
+  compiling.
+- `FAIL <id>: the program ended (N) without printing its line` comes from the driver, when a program exits non-zero
+  and printed none of its lines.
+- `NOLINE <id>` means the probe printed nothing, usually because it didn't compile: that is an answer too (the feature
+  is missing or spelled differently).
+- Probes ending in `_reject` expect a compile error that carries our own message; the driver adds whether that message
+  (`PROBE_SENTINEL_<id>`, which the source spells in two pieces) appears in the compiler's output.
+
+In normal mode the report contains nothing from the compiler's output except the probes' own lines. Probes print no
+local paths: where a value is a path, only its file name is shown.
 
 ## What to paste back
 
@@ -62,86 +74,182 @@ documentation; the probes are designed so that it's never needed.
 ## Where it writes
 
 Only inside this folder: `.out/<id>/` (executables, workspace outputs, small scratch files) and, when a probe is built
-by hand, the executable beside it. No probe uses the network. `run_command_run` starts `sh -c "echo probe-ok"`
-(`cmd /c echo probe-ok` on Windows); `buildcpp` runs the system C compiler on a one-line C file; `ct_limit` and the
-driver start the running compiler again. Delete `.out/` to clean up.
+by hand, the executable beside it. No probe uses the network. Some start other programs:
 
-## The probes, and what Jacket gives
+- `run_command_run` starts `sh -c "echo probe-ok"` (`cmd /c echo probe-ok` on Windows);
+- `buildcpp` runs the system C compiler on a one-line C file;
+- `ct_limit` and the driver start the running compiler again.
 
-Jacket 0.45.0 on Linux x64, 2026-12-10, `jaic run_all.jai` (Jacket's binary is called `jaic`). The "Official" column
-is for your results.
+Delete `.out/` to clean up.
 
-Exit codes are the compiler's unless noted. "Args" are the extra arguments when run alone.
+## Results
 
-### Questions the compatibility page leaves UNKNOWN
+Jacket: 0.45.0 on Linux x64, 2026-12-10, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 2
+on Jacket: 89 PASS, 0 FAIL, 14 INFO, 10 NOLINE; the 10 NOLINE are all claimed-difference "Jacket forms" that Jacket
+itself rejects (see that table).
 
-| Probe | Asks | Args | Jacket | Official |
+Official: round 1 (the first 46 probes), official compiler probe report, 2026-12-10, linux-x64, beta 0.3.002: 34 PASS,
+0 FAIL, 8 INFO, 4 NOLINE, driver exit 0. Explanations in parentheses come from the redacted error messages or the
+remote agent's notes, not from a probe's own line. Round-2 probes have an empty Official column.
+
+"Args" are the extra arguments when run alone.
+
+### Questions the compatibility page left UNKNOWN (round 1)
+
+| Probe | Asks | Args | Jacket 0.45.0 | Official beta 0.3.002 |
 | --- | --- | --- | --- | --- |
-| `ws_fail_exit` | A metaprogram builds a broken workspace and a good one and handles the failure. Does the whole compile still exit non-zero? **The answer is the compile exit code.** | | `INFO ... broken=FAILED good=NONE`, compile 1 | |
-| `ctcl_contents` | What `get_build_options().compile_time_command_line` holds: just the words after `-`, or also the file name and `-`? | `- alpha beta` | `INFO ctcl_contents: count=2 [alpha\|beta]` | |
-| `system_library_link_always` | Is `#system_library,link_always "m"` accepted and callable (the repository's spelling, 72 lines)? | | PASS | |
-| `string_cr` | Is `#string,cr` accepted, and what does it do to line endings? | | `INFO string_cr: plain="ab\ncd\n" cr="ab\r\ncd\r\n"` | |
-| `note_text` | Does a note like `@Param(name=Gain,min=-60,max=24,unit=%)` come back unchanged through `type_info`? | | PASS | |
-| `env_getenv` | Does our own `#foreign` `getenv` work at run time and agree with `POSIX.getenv`? (Windows: reports only a length.) | | PASS | |
-| `env_getenv_run` | The same `#foreign` `getenv` inside `#run`. | | PASS | |
-| `ct_args_run` | What `get_command_line_arguments()` returns inside `#run` (file names only). | `- alpha beta` | `INFO ct_args_run: count=0 []` | |
-| `ct_limit` | Is compile-time execution limited? Compiles, with a child compiler, a `#run` loop of up to 2e9 steps that stops itself at 30 s and records progress; reports the child's exit and the last progress. | | `INFO ct_limit: child compile exit 1, after about 19 s; progress file: 1000000000` (Jacket's budget is 10^9 steps per `#run`) | |
-| `jai_lexer_fields` | Does `Jai_Lexer` have the names build.jai reads (`Lexer`, `set_input_from_string`, `peek_next_token`, `eat_token`, `.IDENT`/`.STRING`/`.END_OF_INPUT`, `ident_value.name`, `string_value`, `reported_error`)? | | PASS | |
-| `curl_module` | Is there a module named `Curl`? (Only imports it.) | | PASS | |
-| `is_cross_compiling` | Does `IS_CROSS_COMPILING` exist, and its value in a normal build. | | `INFO is_cross_compiling: false` | |
+| `ws_fail_exit` | A metaprogram builds a broken workspace and a good one and handles the failure. Does the whole compile still exit non-zero? **The answer is the compile exit code.** |  | INFO: broken=FAILED good=NONE, **compile exit 1** | INFO: broken=FAILED good=NONE, **compile exit 1**; the probe's own executable was still written and ran |
+| `ctcl_contents` | What `get_build_options().compile_time_command_line` holds: just the words after `-`, or also the file name and `-`? | `- alpha beta` | INFO: count=2 [alpha\|beta] | INFO: count=2 [alpha\|beta] |
+| `system_library_link_always` | `#system_library,link_always "m"` accepted and callable (the repository's spelling, 72 lines)? |  | PASS | didn't compile (exit 1): "m: Dynamic library load failed ... cannot open shared object file" |
+| `string_cr` | Is `#string,cr` accepted, and what does it do to line endings? |  | INFO: plain="ab\ncd\n" cr="ab\r\ncd\r\n" | INFO: plain="ab\ncd\n" cr="ab\r\ncd\r\n" |
+| `note_text` | Does a note like `@Param(name=Gain,min=-60,max=24,unit=%)` come back unchanged through `type_info`? |  | PASS | PASS |
+| `env_getenv` | Our own `#foreign` `getenv` at run time, compared with `POSIX.getenv`. |  | PASS | PASS |
+| `env_getenv_run` | The same `#foreign` `getenv` inside `#run`. |  | PASS | PASS |
+| `ct_args_run` | What `get_command_line_arguments()` returns inside `#run` (file names only). | `- alpha beta` | INFO: count=0 [] | INFO: count=0 [] |
+| `ct_limit` | Is compile-time execution limited? A child compiler runs a `#run` loop of up to 2e9 steps that stops itself at 30 s and records progress. |  | INFO: child compile exit 1 after about 19 s; progress 1000000000 (stopped by Jacket's 10^9-step budget) | INFO: child compile exit 0 after about 31 s; progress "250000000 done time 31" (stopped itself at 30 s) |
+| `jai_lexer_fields` | Does `Jai_Lexer` have the names build.jai reads? Prints a FAIL line naming each step before running it (round 2). |  | PASS (round 2 version) | compiled; program exit 1, no line (round 1 version, without step lines) |
+| `curl_module` | Is there a module named `Curl`? (Only imports it.) |  | PASS | didn't compile (exit 1): the module was found, but the C library behind it needs OpenSSL 1.1, missing on that machine (from the report's notes) |
+| `is_cross_compiling` | Does `IS_CROSS_COMPILING` exist, and its value in a normal build. |  | INFO: false | INFO: false |
 
-### What the build plan depends on
+### What the build plan depends on (round 1)
 
-| Probe | Asks | Args | Jacket | Official |
+| Probe | Asks | Args | Jacket 0.45.0 | Official beta 0.3.002 |
 | --- | --- | --- | --- | --- |
-| `dash_args` | Do the words after a lone `-` reach the metaprogram, read as BUILD_PLAN.md reads them? | `- alpha beta` | PASS | |
-| `exe_path_run` | In `#run`, the file name of `get_path_of_running_executable()` (expected: the compiler). | | `INFO exe_path_run: file name "jaic"` | |
-| `do_output_false` | Does `set_build_options_dc(.{do_output = false})` stop the executable? Expect `PASS` with `exe no`; a written executable prints FAIL. | | PASS, exe no | |
-| `ws_build` | `compiler_create_workspace`, `set_build_options`, `compiler_begin_intercept`, `add_build_file`, a message loop to `Message_Complete.error_code == .NONE`, and the executable in `output_path`. | | PASS | |
-| `ws_no_output` | A workspace with `output_type = .NO_OUTPUT` type-checks. | | PASS | |
-| `test_discovery` | Collect `@test` procedures from `Message_Typechecked.procedure_headers[i].expression.notes`, add a `main` with `add_build_string` at `.TYPECHECKED_ALL_WE_CAN`, build and run it. | | PASS | |
-| `copy_fields` | `copy_commonly_propagated_fields(from, *to)` exists and runs. | | PASS | |
-| `buildcpp` | `BuildCpp.build_cpp_static_lib` builds a one-function C file at `#run` (needs a C compiler; a FAIL that compiled means the module is there but the build failed). | | PASS | |
-| `library_system_link_always` | `#library,system,link_always "m"` callable at run time and from `#run`. | | PASS | |
-| `add_context` | `#add_context` adds a context field. | | PASS | |
-| `module_parameters` | `#module_parameters` with a module imported by name with arguments. | `-import_dir helpers/modules` | PASS | |
-| `foreign_libc_run` | `#run` calls `strlen` through a `#foreign` declaration. | | PASS | |
-| `run_command_run` | `Process.run_command` in `#run` with `working_directory`, `capture_and_return_output`, `timeout_ms`, and its four results. | | PASS | |
-| `write_file_run` | `write_entire_file`, `read_entire_file`, `file_delete` in `#run`. | | PASS | |
-| `stdlib_modules` | Which of 17 standard modules the repository imports are missing (each imported alone in a workspace; lists failures). | | PASS | |
+| `dash_args` | Do the words after a lone `-` reach the metaprogram, read as BUILD_PLAN.md reads them? | `- alpha beta` | PASS | PASS |
+| `exe_path_run` | In `#run`, the file name of `get_path_of_running_executable()`. |  | INFO: file name "jaic" | INFO: file name "jai-linux" |
+| `do_output_false` | Does `set_build_options_dc(.{do_output = false})` stop the executable? Expect PASS with no executable. |  | PASS (no executable) | PASS (no executable) |
+| `ws_build` | Workspace: create, `set_build_options`, intercept, `add_build_file`, message loop to `Message_Complete.error_code == .NONE`, executable in `output_path`. |  | PASS | PASS |
+| `ws_no_output` | A workspace with `output_type = .NO_OUTPUT` type-checks. |  | PASS | PASS |
+| `test_discovery` | Collect `@test` procedures from `Message_Typechecked`, add a `main` with `add_build_string` at `.TYPECHECKED_ALL_WE_CAN`, build and run it. |  | PASS | PASS |
+| `copy_fields` | `copy_commonly_propagated_fields(from, *to)` exists and runs. |  | PASS | PASS |
+| `buildcpp` | `BuildCpp.build_cpp_static_lib` builds a one-function C file at `#run` (needs a C compiler). |  | PASS | PASS |
+| `library_system_link_always` | `#library,system,link_always "m"` callable at run time and from `#run`. |  | PASS | didn't compile (exit 1): "m: Dynamic library load failed ... cannot open shared object file" |
+| `add_context` | `#add_context` adds a context field. |  | PASS | PASS |
+| `module_parameters` | `#module_parameters` on a module imported by name with arguments. | `-import_dir helpers/modules` | PASS | PASS |
+| `foreign_libc_run` | `#run` calls `strlen` through `#foreign`. |  | PASS | PASS |
+| `run_command_run` | `Process.run_command` in `#run` with `working_directory`, `capture_and_return_output`, `timeout_ms`, and its four results. |  | PASS | PASS |
+| `write_file_run` | `write_entire_file`, `read_entire_file`, `file_delete` in `#run`. |  | PASS | PASS |
+| `stdlib_modules` | Which of 17 standard modules the repository imports fail to import (each alone in a workspace)? |  | PASS | PASS |
 
-### Patterns the repository uses a lot
+### Patterns the repository uses a lot (round 1)
 
-| Probe | Asks | Args | Jacket | Official |
+| Probe | Asks | Args | Jacket 0.45.0 | Official beta 0.3.002 |
 | --- | --- | --- | --- | --- |
-| `os_cpu` | `OS`, `CPU`, and which `#if OS == ...` branch is taken. | | `INFO os_cpu: OS=LINUX CPU=X64 branch=linux` | |
-| `load_relative` | `#load` of a path relative to the loading file. | | PASS | |
-| `import_file` | `#import,file` relative to the importing file. | | PASS | |
-| `import_dir` | `#import,dir` relative to the importing file. | | PASS | |
-| `insert_code` | `#insert` of a `Code` argument in a `#expand` macro, `#insert #run tprint(...)`, `#insert #run -> string {...}`. | | PASS | |
-| `caller_location` | `loc := #caller_location` gives the caller's line and file. | | PASS | |
-| `bake_arguments` | `#bake_arguments add(b = 5)`. | | PASS | |
-| `context_comma_comma` | `copy_string(x,, temp)` and `tprint(...,, allocator = temp)`. | | PASS | |
-| `type_distinct` | `#type,distinct` with casts. | | PASS | |
-| `type_info_members` | `type_info(T).members` names, offsets, types. | | PASS | |
-| `c_call_callback` | A `#c_call` procedure passed to C's `qsort`. | | PASS | |
-| `atomics_add_cas` | `Atomics`: `atomic_add`, `compare_and_swap`. | | PASS | |
-| `atomics_load_store` | `Atomics`: `atomic_load`, `atomic_store`. | | PASS | |
-| `atomics_read_write` | `Atomics`: `atomic_read`, `atomic_write`. | | PASS | |
-| `atomics_exchange` | `Atomics`: `atomic_exchange`. | | PASS | |
-| `file_mkdir_recursive` | `make_directory_if_it_does_not_exist(..., recursive = true)`. | | PASS | |
-| `file_read_log_errors` | `read_entire_file(..., log_errors = false)` on a missing file. | | PASS | |
-| `file_open_for_writing` | `file_open(..., for_writing = true)`, `file_write`, `file_close`. | | PASS | |
-| `file_visit_names` | `visit_files(..., visit_directories = true, follow_directory_symlinks = false)`, `File_Visit_Info.short_name`, `.is_directory`. | | PASS | |
+| `os_cpu` | `OS`, `CPU`, and which `#if OS == ...` branch is taken. |  | INFO: OS=LINUX CPU=X64 branch=linux | INFO: OS=LINUX CPU=X64 branch=linux |
+| `load_relative` | `#load` of a path relative to the loading file. |  | PASS | PASS |
+| `import_file` | `#import,file` relative to the importing file. |  | PASS | PASS |
+| `import_dir` | `#import,dir` relative to the importing file. |  | PASS | PASS |
+| `insert_code` | `#insert` of a `Code` argument in a `#expand` macro, `#insert #run tprint(...)`, `#insert #run -> string {...}`. |  | PASS | PASS |
+| `caller_location` | `loc := #caller_location` gives the caller's line and file. |  | PASS | PASS |
+| `bake_arguments` | `#bake_arguments add(b = 5)`. |  | PASS | PASS |
+| `context_comma_comma` | `copy_string(x,, temp)` and `tprint(...,, allocator = temp)`. |  | PASS | PASS |
+| `type_distinct` | `#type,distinct` with casts. |  | PASS | PASS |
+| `type_info_members` | `type_info(T).members` names, offsets, types. |  | PASS | PASS |
+| `c_call_callback` | A `#c_call` procedure passed to C's `qsort`. |  | PASS | PASS |
+| `atomics_add_cas` | `Atomics`: `atomic_add`, `compare_and_swap`. |  | PASS | PASS |
+| `atomics_load_store` | `Atomics`: `atomic_load`, `atomic_store`. |  | PASS | PASS |
+| `atomics_read_write` | `Atomics`: `atomic_read`, `atomic_write`. |  | PASS | PASS |
+| `atomics_exchange` | `Atomics`: `atomic_exchange`. |  | PASS | PASS |
+| `file_mkdir_recursive` | `make_directory_if_it_does_not_exist(..., recursive = true)`. |  | PASS | PASS |
+| `file_read_log_errors` | `read_entire_file(..., log_errors = false)` on a missing file. |  | PASS | PASS |
+| `file_open_for_writing` | `file_open(..., for_writing = true)`, `file_write`, `file_close`. |  | PASS | PASS |
+| `file_visit_names` | `visit_files(..., visit_directories = true, follow_directory_symlinks = false)`, `short_name`, `is_directory`. |  | PASS | PASS |
 
-Jacket's totals: 38 PASS, 0 FAIL, 8 INFO, 0 NOLINE; the driver itself exits 0.
+### Round 2: Jai_Lexer, one name at a time
+
+Round 1's `jai_lexer_fields` compiled on the official compiler but its program exited 1 without a line. Each of these
+asks about one name, and prints a FAIL line naming its step before the step runs. A compile failure means that name is
+missing or spelled differently.
+
+| Probe | Asks | Args | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- | --- |
+| `lexer_import` | Does `#import "Jai_Lexer"` work? |  | PASS | |
+| `lexer_type` | Can a program declare a `Lexer`? |  | PASS | |
+| `lexer_set_input` | `set_input_from_string(*lexer, text)`. |  | PASS | |
+| `lexer_peek` | `peek_next_token(*lexer)` returns, with a `.type` (value printed). |  | INFO: returned, type value 256 | |
+| `lexer_eat` | `eat_token(*lexer)` moves to the next token (type values printed). |  | INFO: returned, type values 256 then 256 | |
+| `lexer_token_ident` | An identifier's type is `.IDENT`. |  | PASS | |
+| `lexer_token_string` | A string literal's type is `.STRING`. |  | PASS | |
+| `lexer_token_end` | The end of input is `.END_OF_INPUT`. |  | PASS | |
+| `lexer_token_hash` | A `#` token's type is `cast(Token_Type) #char "#"`, as build.jai assumes. |  | PASS | |
+| `lexer_ident_value` | `token.ident_value.name` holds an identifier's text. |  | PASS | |
+| `lexer_string_value` | `token.string_value` holds a string's text without quotes. |  | PASS | |
+| `lexer_reported_error` | `lexer.reported_error` exists and is false after valid text. |  | PASS | |
+
+### Round 2: library names and link_always (Linux only)
+
+Round 1's two `link_always` probes, both naming the library `"m"`, failed on the official compiler with
+"m: Dynamic library load failed ... cannot open shared object file". These separate the library's name from the
+directive and its `link_always` flag. Each calls `cos` from libm at run time; other systems print INFO and skip.
+
+| Probe | Asks | Args | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- | --- |
+| `link_lib_system_m` | `#library,system "m"` |  | PASS | |
+| `link_lib_system_libm` | `#library,system "libm"` |  | PASS | |
+| `link_lib_system_always_libm` | `#library,system,link_always "libm"` (raylib-jai's spelling) |  | PASS | |
+| `link_lib_system_always_libm_run` | `#library,system,link_always "libm"`, called at run time and from `#run` |  | PASS | |
+| `link_sys_lib_m` | `#system_library "m"` |  | PASS | |
+| `link_sys_lib_libm` | `#system_library "libm"` |  | PASS | |
+| `link_sys_lib_always_libm` | `#system_library,link_always "libm"` |  | PASS | |
+
+### Round 2: claimed differences
+
+Another project reported these differences between Jacket and the official compiler (beta 0.3.001); we don't know
+which are accurate. Each claim has a pair of probes: `_jacket_form` uses the form the list says Jacket accepts, and
+`_official_form` the form it says the official compiler wants. A probe that compiles prints PASS with a value it
+computed, so a PASS also shows the code ran correctly; a compile failure is the answer. On Jacket several "Jacket
+forms" don't compile: on those points the list is wrong about Jacket 0.45.0.
+
+| Item | Claim | Probes | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- | --- |
+| 1.1 | `#assert(expr, "msg")` works on Jacket; the official compiler wants `#assert expr "msg"`. (Both inside a procedure.) | `diff_assert_parens_jacket_form`<br>`diff_assert_parens_official_form` | PASS: size_of(u32)=4<br>PASS: size_of(u32)=4 | |
+| 1.2 | An `#assert` with a message isn't allowed at module level on the official compiler, only in procedure bodies. | `diff_assert_message_jacket_form`<br>`diff_assert_message_official_form` | PASS: module-level #assert with a message compiled; size_of(u16)=2<br>PASS: #assert with a message in a procedure compiled; size_of(u16)=2 | |
+| 2.1 | `return f();` doesn't forward several return values on the official compiler. | `diff_return_forward_jacket_form`<br>`diff_return_forward_official_form` | PASS: forwarded 7 and "seven"<br>PASS: returned 7 and "seven" | |
+| 3.1 | For one return value, the official `#modify` must return `false, msg` / `true`; Jacket also takes just the message. The `_reject` probes call with a string and report whether our message reaches the compiler output. | `diff_modify_single_jacket_form`<br>`diff_modify_single_official_form`<br>`diff_modify_single_jacket_form_reject`<br>`diff_modify_single_official_form_reject` | didn't compile (exit 1)<br>PASS: twice(21)=42<br>INFO: the string call was rejected (our #modify message in the compiler output: no) (compile exit 1)<br>INFO: the string call was rejected (our #modify message in the compiler output: yes) (compile exit 1) | |
+| 3.2 | For several return values, both compilers take a `#modify` returning just the message. | `diff_modify_multi_jacket_form`<br>`diff_modify_multi_official_form`<br>`diff_modify_multi_jacket_form_reject`<br>`diff_modify_multi_official_form_reject` | didn't compile (exit 1)<br>PASS: twice(21)=42 "ok"<br>INFO: the string call was rejected (our #modify message in the compiler output: no) (compile exit 1)<br>INFO: the string call was rejected (our #modify message in the compiler output: yes) (compile exit 1) | |
+| 4.1 | `#c_call` with `..Any` works on Jacket, not on the official compiler ("cannot spread varargs into a #c_call"). Extra forms: spreading an array into it, and C's `snprintf` through `#foreign` with `..Any`. | `diff_c_call_any_jacket_form`<br>`diff_c_call_any_official_form`<br>`diff_c_call_any_spread_form`<br>`diff_c_call_any_foreign_form` | PASS: called with 3 extra arguments, returned 13<br>PASS: called with 3 extra arguments, returned 13<br>didn't compile (exit 1)<br>PASS: snprintf wrote "7-8" (3 bytes) | |
+| 5.1 | `#align 8` on a procedure-typed struct field works on Jacket only. | `diff_align_proc_field_jacket_form`<br>`diff_align_proc_field_official_form` | PASS: called through the field: 42, field offset 8<br>PASS: called through the field: 42, field offset 8 | |
+| 5.2 | `#scope_file` inside an `#expand` body works on Jacket only. | `diff_scope_file_expand_jacket_form`<br>`diff_scope_file_expand_official_form` | PASS: v=7<br>PASS: v=7 | |
+| 13.2 | `#scope_file` inside a `for_expansion` works on Jacket only. | `diff_scope_file_for_expansion_jacket_form`<br>`diff_scope_file_for_expansion_official_form` | PASS: sum=6<br>PASS: sum=6 | |
+| 6.1 | `name :: { x: int = 5; }` at file scope works on Jacket; the official compiler wants `struct`. | `diff_file_scope_block_jacket_form`<br>`diff_file_scope_block_official_form` | didn't compile (exit 1)<br>PASS: x=5 y=3.5 | |
+| 6.2 | A runtime `if` at file scope works on Jacket only (the official form uses `#if`). | `diff_file_scope_if_jacket_form`<br>`diff_file_scope_if_official_form` | didn't compile (exit 1)<br>PASS: level=2 | |
+| 7.1 | `z: u64 := value;` works on Jacket only; the official compiler wants `z: u64 = value;`. | `diff_typed_colon_equals_jacket_form`<br>`diff_typed_colon_equals_official_form` | didn't compile (exit 1)<br>PASS: z=9 | |
+| 7.2 | `*state` reads through a pointer on Jacket; the official compiler wants `state.*` or `state[0]`. (In Jai `*x` takes an address: this tests the list's example as written.) | `diff_deref_star_jacket_form`<br>`diff_deref_dot_star_official_form`<br>`diff_deref_index_official_form` | didn't compile (exit 1)<br>PASS: old=5 new=8<br>PASS: old=5 new=8 | |
+| 8.1 | Jacket is lenient with constants from non-constant expressions; `#elsewhere` data may fail on the official compiler. | `diff_constant_nonconstant_jacket_form`<br>`diff_constant_nonconstant_official_form`<br>`diff_elsewhere_data` | didn't compile (exit 1)<br>PASS: derived=6<br>PASS: environ has 167 entries | |
+| 9.1 | `#module_parameters` inside `#if` works on Jacket only. (Run alone with `-import_dir helpers/modules`.) | `diff_module_params_if_jacket_form`<br>`diff_module_params_if_official_form` | PASS: PROBE_FLAG=true PROBE_LEVEL=3<br>PASS: PROBE_FLAG=true PROBE_LEVEL=3 | |
+| 11.1 | `abs`, `max`, `clamp`, `exp` are available on Jacket without importing `Math`. | `diff_math_abs_jacket_form`<br>`diff_math_abs_official_form`<br>`diff_math_max_jacket_form`<br>`diff_math_max_official_form`<br>`diff_math_clamp_jacket_form`<br>`diff_math_clamp_official_form`<br>`diff_math_exp_jacket_form`<br>`diff_math_exp_official_form` | didn't compile (exit 1)<br>PASS: abs(-3) = 3<br>PASS: max(2, 5) = 5<br>PASS: max(2, 5) = 5<br>PASS: clamp(7, 0, 5) = 5<br>PASS: clamp(7, 0, 5) = 5<br>didn't compile (exit 1)<br>PASS: exp(0.0) = 1 | |
+| 13.3 | The official compiler may not take `NewArray(count, T, initialized = false)` by name; positional works. | `diff_new_array_jacket_form`<br>`diff_new_array_official_form` | PASS: count=4 last=6<br>PASS: count=4 last=6 | |
+
+Why Jacket rejects its own "Jacket forms" (from Jacket's error messages):
+
+- 3.1, 3.2: a `#modify` that returns only a string: Jacket wants a `bool` there too. Its `_reject` probes are
+  rejected for that reason, so our message doesn't appear; the `_official_form` rejects show it.
+- 4.1 spread: Jacket refuses to spread an array into a C-variadic `#c_call` ("a runtime spread cannot determine a C
+  variadic ABI"). Also seen while writing the probe: inside a Jacket `#c_call` body, `..Any` isn't an array (no `.count`).
+- 6.1: a braced block used as a value must end in an expression.
+- 6.2: a runtime `if` is not allowed at file scope.
+- 7.1: `z: u64 := value` is a parse error.
+- 7.2: `*state` takes the address, so `current: u64 = *state` is a type mismatch (`**u64`), as in any Jai.
+- 8.1: a constant can't be made from a variable.
+- 11.1: `abs` and `exp` need `#import "Math"`; `max` and `clamp` come with `Basic`.
+
+Not testable by a probe:
+
+- **10.1** `Test.parent`: `Test` comes from Jacket's `Extensions/Testing`, which is Jacket-only; the official
+  distribution has no test module to import (entry 9 of the compatibility page).
+- **11.2** extension modules: a claim about modules, not a language form.
+- **12.1** flags: `-interp` is known to be Jacket-only. `-exe` is accepted by both: round 1's driver passed
+  `-exe <id>` to every probe on the official compiler, and they built.
+- **12.2** command names (`jaic`, `jacket test` against `jai`): not a language question.
+- **13.1** `@test`: notes are plain syntax on both; the official compiler has no test runner (compatibility entry 9).
+  Probe `test_discovery` shows our own discovery works on both.
 
 ## Reading the results
 
 - A probe that prints `NOLINE` with a non-zero compile exit didn't compile. With `- verbose`, the message usually says
   which name or directive was not found; a short description in your own words is enough.
-- `ws_fail_exit`, `ct_limit` and `stdlib_modules` build other programs. On Jacket any failed workspace makes the whole
-  compile exit 1, so `stdlib_modules` exits 1 there if a module is missing; read its line, not the exit code.
+- `ws_fail_exit`, `ct_limit`, `stdlib_modules` and the `_reject` probes build other programs. On both compilers any
+  failed workspace makes the whole compile exit 1; read the probe's line, not the exit code.
 - The driver itself uses only `Basic`, `Compiler`, `Process`, `System`, `File` and `File_Utilities`, a `#run`, and the
   flags `-output_path` and `-exe`. If the driver doesn't compile, run the probes by hand as above.
 
@@ -149,7 +257,6 @@ Jacket's totals: 38 PASS, 0 FAIL, 8 INFO, 0 NOLINE; the driver itself exits 0.
 
 - `run_all.jai`: the driver.
 - `<id>.jai`: one probe each; the comment at the top says what it asks and why.
-- `helpers/`: files that some probes load, import or build (`load_relative`, `import_file`, `import_dir`,
-  `module_parameters`, `ws_build`, `test_discovery`).
+- `helpers/`: files that some probes load, import or build.
 - `.gitattributes` keeps `.jai` files LF (the `string_cr` probe compares bytes); `.gitignore` ignores `.out/` and
   executables.

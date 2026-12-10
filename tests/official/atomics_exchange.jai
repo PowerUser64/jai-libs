@@ -5,6 +5,7 @@
 ID :: "atomics_exchange";
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     v: s64 = 1;
     old := atomic_exchange(*v, 9);
     if old == 1 && v == 9 print("PASS %\n", ID);

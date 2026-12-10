@@ -6,6 +6,7 @@ ID :: "type_info_members";
 Pair :: struct { a: s32; b: float64; }
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     info := type_info(Pair);
     ok := info.members.count == 2
        && info.members[0].name == "a" && info.members[0].type == type_info(s32)

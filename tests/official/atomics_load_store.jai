@@ -6,6 +6,7 @@
 ID :: "atomics_load_store";
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     v: s64 = 0;
     atomic_store(*v, 5);
     x := atomic_load(*v);

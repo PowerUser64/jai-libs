@@ -14,6 +14,7 @@ ID :: "env_getenv";
 our_getenv :: (name: *u8) -> *u8 #foreign crt "getenv";
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     ours := our_getenv("PATH".data);
     if !ours { print("FAIL %: getenv(PATH) returned null\n", ID); return; }
     n := to_string(ours).count;

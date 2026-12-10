@@ -20,6 +20,7 @@ compare_s32 :: (a: *void, b: *void) -> s32 #c_call {
 }
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     values: [4] s32 = .[3, 1, 4, 2];
     qsort(values.data, 4, size_of(s32), compare_s32);
     if values[0] == 1 && values[1] == 2 && values[2] == 3 && values[3] == 4 print("PASS %\n", ID);

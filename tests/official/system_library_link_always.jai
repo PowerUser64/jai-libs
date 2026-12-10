@@ -15,6 +15,7 @@ ID :: "system_library_link_always";
 }
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     if call_it() print("PASS %\n", ID);
     else         print("FAIL %: the call returned a wrong value\n", ID);
 }

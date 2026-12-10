@@ -6,6 +6,7 @@ ID :: "caller_location";
 where :: (loc := #caller_location) -> Source_Code_Location { return loc; }
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     a := where();
     b := where();
     name := "caller_location.jai";

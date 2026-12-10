@@ -6,6 +6,7 @@
 ID :: "file_mkdir_recursive";
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     deep := tprint("%/a/b/c", scratch_dir());
     made := make_directory_if_it_does_not_exist(deep, recursive = true);
     if made && file_exists(deep) print("PASS %\n", ID);

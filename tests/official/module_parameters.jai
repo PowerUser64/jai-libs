@@ -6,6 +6,7 @@
 ID :: "module_parameters";
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     flag, level := probe_params();
     if flag && level == 3 print("PASS %\n", ID);
     else print("FAIL %: PROBE_FLAG=% PROBE_LEVEL=%\n", ID, flag, level);

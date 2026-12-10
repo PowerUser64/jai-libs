@@ -9,6 +9,7 @@ ID :: "file_visit_names";
 Counts :: struct { files: int; dirs: int; }
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     dir := scratch_dir();
     make_directory_if_it_does_not_exist(tprint("%/sub", dir));
     write_entire_file(tprint("%/sub/one.txt", dir), "1");

@@ -11,6 +11,7 @@ Knob :: struct {
 EXPECTED :: "Param(name=Gain,min=-60,max=24,unit=%)";
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     info := type_info(Knob);
     seen := "(no note)";
     count := 0;

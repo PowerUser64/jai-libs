@@ -5,6 +5,7 @@
 ID :: "import_file";
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     if probe_file_value() == 22 print("PASS %\n", ID);
     else print("FAIL %: wrong value\n", ID);
 }

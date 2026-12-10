@@ -17,6 +17,7 @@ ID :: "library_system_link_always";
 AT_COMPILE_TIME :: #run call_it();
 
 main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
     at_run_time := call_it();
     if AT_COMPILE_TIME && at_run_time print("PASS %\n", ID);
     else print("FAIL %: compile-time call % , run-time call %\n", ID, AT_COMPILE_TIME, at_run_time);
