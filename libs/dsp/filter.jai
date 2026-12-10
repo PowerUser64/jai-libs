@@ -92,7 +92,8 @@ process :: (f: *Biquad($T), buffer: [] T) {
 
 // Filters `input` into `output` while the coefficients move in a straight line to `target`, reaching it on the last
 // sample, for changing a filter once a block without a click. `input` and `output` must be as long; they may be the
-// same. Doesn't allocate.
+// same. Doesn't allocate. A [design_rbj] that fails, as for a frequency at Nyquist, returns a filter that passes signal
+// through, and this ramps to that, so keep the frequency below half the rate.
 //
 // ```jai
 // f: Biquad(float64);
@@ -185,9 +186,14 @@ process :: (f: *Sos_Filter($T), buffer: [] T) {
 
 // Filters `input` into `output` while each section's coefficients move in a straight line to `target`'s, as for a
 // [Biquad]. A section with no partner in the other cascade has nothing to ramp between: a change in the number of
-// sections takes effect at once, as [set_coefficients] does. Doesn't allocate.
+// sections takes effect at once, as [set_coefficients] does. An empty `target`, which is what a design returns when it
+// fails, as for a cutoff at Nyquist, leaves the filter as it is rather than dropping it. Doesn't allocate.
 process_ramped :: (f: *Sos_Filter($T), input: [] T, output: [] T, target: Sos) {
     assert(input.count == output.count, "dsp.process_ramped: input and output differ in length");
+    if target.count == 0 {
+        process(f, input, output);
+        return;
+    }
     if target.count != f.count || input.count == 0 {
         set_coefficients(f, target);
         process(f, input, output);
@@ -238,7 +244,10 @@ Svf :: struct(T: Type = float32) {
     cutoff: float64;
     q: float64 = SQRTH;
     gain_db: float64;
-    amplitude: float64 = 1; // 10^(gain_db / 40), kept so that a change of cutoff needs no pow
+    // Private to the module: 10^(gain_db / 40), and the gain_db it was worked out from, so that a change of cutoff needs
+    // no pow but gain_db stays what counts.
+    amplitude: float64 = 1;
+    amplitude_gain_db: float64;
     k: T;
     a1: T = 1;
     a2: T;
@@ -276,7 +285,7 @@ set_q :: (s: *Svf($T), q: float64) {
 // Changes the gain of a `.PEAKING` filter or a shelf and keeps the state. Doesn't allocate.
 set_gain_db :: (s: *Svf($T), gain_db: float64) {
     assert(s.rate > 0, "dsp.set_gain_db: call init on the Svf first");
-    set_gain_fields(s, gain_db);
+    s.gain_db = gain_db;
     store(s, svf_coefficients(T, s));
 }
 
@@ -285,7 +294,7 @@ set_parameters :: (s: *Svf($T), cutoff: float64, q: float64, gain_db: float64 = 
     assert(s.rate > 0, "dsp.set_parameters: call init on the Svf first");
     s.cutoff = cutoff;
     s.q = q;
-    set_gain_fields(s, gain_db);
+    s.gain_db = gain_db;
     store(s, svf_coefficients(T, s));
 }
 
@@ -297,7 +306,7 @@ process_ramped :: (s: *Svf($T), input: [] T, output: [] T, cutoff: float64, q: f
     assert(input.count == output.count, "dsp.process_ramped: input and output differ in length");
     s.cutoff = cutoff;
     s.q = q;
-    set_gain_fields(s, gain_db);
+    s.gain_db = gain_db;
     target := svf_coefficients(T, s);
     if input.count > 0 {
         n := cast(T) input.count;
@@ -643,12 +652,11 @@ Svf_Coefficients :: struct(T: Type) {
     k, a1, a2, a3, m0, m1, m2: T;
 }
 
-set_gain_fields :: (s: *Svf, gain_db: float64) {
-    s.gain_db = gain_db;
-    s.amplitude = ifx gain_db == 0 then 1.0 else pow(cast(float64) 10, gain_db / 40);
-}
-
 svf_coefficients :: ($T: Type, s: *Svf(T)) -> Svf_Coefficients(T) {
+    if s.gain_db != s.amplitude_gain_db {
+        s.amplitude = pow(cast(float64) 10, s.gain_db / 40);
+        s.amplitude_gain_db = s.gain_db;
+    }
     fc := clamp(s.cutoff, 0.01, 0.4999 * s.rate);
     g := tan(PI64 * fc / s.rate);
     k := 1 / s.q;

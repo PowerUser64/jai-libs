@@ -307,6 +307,511 @@ ramp_follows_a_straight_line :: (t: *Test) {
     }
 } @test
 
+// The Sos_Filter's ramp too: every section on its straight line, and exactly on the target at the end, where adding up
+// small steps in float32 wouldn't get to by itself.
+sos_ramp_follows_a_straight_line :: (t: *Test) {
+    noise: White_Noise(float64);
+    init(*noise, seed = 29);
+    x: [127] float64;
+    process(*noise, x);
+    from := design_butterworth(4, 500, RATE);
+    to := design_chebyshev1(4, 1, 3000, RATE);
+    f: Sos_Filter(float64);
+    init(*f, from);
+    y: [127] float64;
+    process_ramped(*f, x, y, to);
+    z: [2][2] float64;
+    for v, i: x {
+        k := cast(float64) (i + 1) / x.count;
+        out := v;
+        for s: 0..1 {
+            a, b := from.sections[s], to.sections[s];
+            b0 := a.b0 + k * (b.b0 - a.b0);
+            b1 := a.b1 + k * (b.b1 - a.b1);
+            b2 := a.b2 + k * (b.b2 - a.b2);
+            a1 := a.a1 + k * (b.a1 - a.a1);
+            a2 := a.a2 + k * (b.a2 - a.a2);
+            w := b0 * out + z[s][0];
+            z[s][0] = b1 * out + z[s][1] - a1 * w;
+            z[s][1] = b2 * out - a2 * w;
+            out = w;
+        }
+        expect(abs(out - y[i]) < 1.0e-11, tprint("sample %: % by hand, % ramped", i, out, y[i]));
+    }
+
+    g: Sos_Filter;
+    init(*g, from);
+    single_in: [127] float32;
+    single_out: [127] float32;
+    for x single_in[it_index] = cast(float32) it;
+    process_ramped(*g, single_in, single_out, to);
+    for c, s: to {
+        q := g.sections[s];
+        expect(q.b0 == cast(float32) c.b0 && q.b1 == cast(float32) c.b1 && q.b2 == cast(float32) c.b2 && q.a1 == cast(float32) c.a1 && q.a2 == cast(float32) c.a2, tprint("section % didn't land", s));
+    }
+} @test
+
+// A design that fails returns an empty Sos and an error. A ramp to one, in the form the README shows, leaves the filter
+// running as it was, where it used to drop it to nothing from one sample to the next.
+sos_ramp_to_a_failed_design_holds :: (t: *Test) {
+    noise: White_Noise(float64);
+    init(*noise, seed = 31);
+    x: [256] float64;
+    process(*noise, x);
+    held: Sos_Filter(float64);
+    init(*held, design_butterworth(4, 1000, RATE));
+    plain: Sos_Filter(float64);
+    init(*plain, design_butterworth(4, 1000, RATE));
+    a: [256] float64;
+    b: [256] float64;
+    process_ramped(*held, x, a, design_butterworth(4, RATE / 2, RATE));
+    process(*plain, x, b);
+    expect_equal(held.count, 2);
+    for a expect_equal(it, b[it_index]);
+} @test
+
+// An Svf's ramp leaves it set to what it ramped to: a later setter builds on the new Q and gain.
+svf_ramp_stores_its_parameters :: (t: *Test) {
+    x: [32] float64;
+    y: [32] float64;
+    s: Svf(float64);
+    init(*s, .PEAKING, 300, RATE, 0.8, -3);
+    process_ramped(*s, x, y, 2500, 3, 6);
+    expect_equal(s.cutoff, 2500.0);
+    expect_equal(s.q, 3.0);
+    expect_equal(s.gain_db, 6.0);
+    set_cutoff(*s, 900);
+    want: Svf(float64);
+    init(*want, .PEAKING, 900, RATE, 3, 6);
+    expect(s.k == want.k && s.a1 == want.a1 && s.a2 == want.a2 && s.a3 == want.a3 && s.m0 == want.m0 && s.m1 == want.m1 && s.m2 == want.m2);
+} @test
+
+// Svf's fields are public, so writing one and then calling a setter has to count. These bits came from the code before
+// the setters kept a cached amplitude (tools: compile this same sequence against trunk at d32cbcd); they must stay.
+SVF_FIELD_WRITES_64 :: u64.[
+    0x3fd009b9cf334253,
+    0x3fef59b3a2071bcd,
+    0x3fb070421c3420c6,
+    0x3f713d2e5b6c8415,
+    0x3ff0000000000000,
+    0x3fe7e7bb45c21785,
+    0x0,
+    0x3fe0c47ba155927e,
+    0xbfb58e49bbcb28ea,
+    0x3fe8a389ff3ab1cf,
+    0x3fed21639d1a673c,
+    0x3fba097bfa3b8598,
+    0x3f8745ac1dbb2cf5,
+    0x3ff0000000000000,
+    0xbfdc7f5801ad9d62,
+    0x0,
+    0x3fde8d01645904f9,
+    0xbfc47c8b202b26f4,
+    0x3ff33b5d1308ac0a,
+    0x3feec1bc9c0be313,
+    0x3fa01c26b7d9f378,
+    0x3f50e057ebba8442,
+    0x3ff0000000000000,
+    0x3fdfbc4a0e07d6f5,
+    0x0,
+    0x3fe03fe840b6f443,
+    0xbfbcaa13c0dc5450,
+    0x3ff6db6db6db6db7,
+    0x3fee8a001860c2b5,
+    0x3f9ffdea259b99cc,
+    0x3f50c1c2be4cdb44,
+    0x3ff0000000000000,
+    0x0,
+    0x0,
+    0x3fe0000000000000,
+    0xbfc0000000000000,
+    0x3ff6db6db6db6db7,
+    0x3fef31ef4719ae61,
+    0x3f91ceeea6873ce4,
+    0x3f34551e0240607f,
+    0x3ff699c0f7e86e0e,
+    0xbfd47bb4e54ec934,
+    0xbfda6703dfa1b838,
+    0x3fe605cf404ee501,
+    0xbfc929a2dff45442,
+    0x3fe0000000000000,
+    0x3fef357035c244ce,
+    0x3fa72b83c579404c,
+    0x3f6133ac11f12fdb,
+    0x3ff0000000000000,
+    0x3fdfd9305ab7715c,
+    0x4007d93c1f526ddd,
+    0x3fe075e17bca45d4,
+    0xbfb82606e1522792,
+    0x3fe0000000000000,
+    0x3fed65a4298cd64e,
+    0x3fc04d93b038cb22,
+    0x3f92152c0d8209a2,
+    0x3ff0000000000000,
+    0xbfc6708806707388,
+    0xbfe28176559df958,
+    0x3fdef56cd2522e3f,
+    0xbfc48a1489ddae87,
+    0x3ff6db6db6db6db7,
+    0x3feea83ffef06f2d,
+    0x3f9d757a9482fae9,
+    0x3f4c4eb2ddbb0d9d,
+    0x3ff0000000000000,
+    0x3fd13c077ebcd040,
+    0x3fda6703dfa1b838,
+    0x3fe0213109b747df,
+    0xbfbe2eb4a486bf5c,
+    0x3ff6db6db6db6db7,
+    0x3fee8a001860c2b5,
+    0x3f9ffdea259b99cc,
+    0x3f50c1c2be4cdb44,
+    0x3ff0000000000000,
+    0x0,
+    0x0,
+    0x3fe0000000000000,
+    0xbfc0000000000000,
+    0x3ff6db6db6db6db7,
+    0x3fef31ef4719ae61,
+    0x3f91ceeea6873ce4,
+    0x3f34551e0240607f,
+    0x3ff699c0f7e86e0e,
+    0xbfd47bb4e54ec934,
+    0xbfda6703dfa1b838,
+    0x3fe60c2f9318c968,
+    0xbfc9107b8a1d8603,
+    0x3fe0000000000000,
+    0x3fee55f0458ea70c,
+    0x3fb677ed2824cc65,
+    0x3f80a439fbc30b4f,
+    0x400fd93c1f526ddd,
+    0xbfefc5e01149230c,
+    0xc007d93c1f526ddd,
+    0x3ffef52729f4e5cb,
+    0xbfe39a7aa76bed15,
+    0x3fe0000000000000,
+    0x3fee62c4efadca0a,
+    0x3fb5e2cf07793fd1,
+    0x3f7f870fed50fc32,
+    0x3fdafd1354c40d50,
+    0x3fbd24c94996fe4f,
+    0x3fe28176559df958,
+    0x3fcbe5771069a5bd,
+    0xbfa2c6ff6afeeb14,
+    0x3ff6db6db6db6db7,
+    0x3fee6929e4025d0d,
+    0x3fa15d82286f22e1,
+    0x3f53d4f9e76d62b8,
+    0x3ff699c0f7e86e0e,
+    0xbfd47bb4e54ec934,
+    0xbfda6703dfa1b838,
+    0x3fe66b3f0fc99b16,
+    0xbfc7dcbdae1ce25a,
+    0x3ff6db6db6db6db7,
+    0x3fee8a001860c2b5,
+    0x3f9ffdea259b99cc,
+    0x3f50c1c2be4cdb44,
+    0x3ff0000000000000,
+    0x0,
+    0x0,
+    0x3fe0000000000000,
+    0xbfc0000000000000,
+    0x3ff6db6db6db6db7,
+    0x3fef31ef4719ae61,
+    0x3f91ceeea6873ce4,
+    0x3f34551e0240607f,
+    0x3ff699c0f7e86e0e,
+    0xbfd47bb4e54ec934,
+    0xbfda6703dfa1b838,
+    0x3fe602295b14c728,
+    0xbfc937fa57dfa4a2,
+    0x3fe0000000000000,
+    0x3feedb31f7a37921,
+    0x3fb02decc2c595ee,
+    0x3f70f79e1816bfe9,
+    0x0,
+    0x0,
+    0x3ff0000000000000,
+    0x3f60f79e1816bfe9,
+    0x3f7f230977beb6e1,
+    0x3fe0000000000000,
+    0x3fedf3edd7ddac51,
+    0x3fbac5aab85f2c0b,
+    0x3f87eddf27183b88,
+    0x0,
+    0x0,
+    0x3ff0000000000000,
+    0x3f77eddf27183b88,
+    0x3f95874525aee91d,
+    0x3ff6db6db6db6db7,
+    0x3fee8a001860c2b5,
+    0x3f9ffdea259b99cc,
+    0x3f50c1c2be4cdb44,
+    0x0,
+    0x0,
+    0x3ff0000000000000,
+    0x3f40c1c2be4cdb44,
+    0x3f5ea3117187f368,
+    0x3ff6db6db6db6db7,
+    0x3fee8a001860c2b5,
+    0x3f9ffdea259b99cc,
+    0x3f50c1c2be4cdb44,
+    0x0,
+    0x0,
+    0x3ff0000000000000,
+    0x3f6faced2d1b4990,
+    0x3f7a5d0356f9e824,
+    0x3ff6db6db6db6db7,
+    0x3fef31ef4719ae61,
+    0x3f91ceeea6873ce4,
+    0x3f34551e0240607f,
+    0x3ff699c0f7e86e0e,
+    0xbfd47bb4e54ec934,
+    0xbfda6703dfa1b838,
+    0x3fe6075ee71dfcd8,
+    0xbfc923756a090a28,
+];
+SVF_FIELD_WRITES_32 :: u64.[
+    0x3e804dce,
+    0x3f7acd9d,
+    0x3d838211,
+    0x3b89e973,
+    0x3f800000,
+    0x3f3f3dda,
+    0x0,
+    0x3f0623dd,
+    0xbdac724e,
+    0x3f451c50,
+    0x3f690b1d,
+    0x3dd04be0,
+    0x3c3a2d61,
+    0x3f800000,
+    0xbee3fac0,
+    0x0,
+    0x3ef4680b,
+    0xbe23e459,
+    0x3f99dae9,
+    0x3f760de5,
+    0x3d00e136,
+    0x3a8702bf,
+    0x3f800000,
+    0x3efde250,
+    0x0,
+    0x3f01ff42,
+    0xbde5509e,
+    0x3fb6db6e,
+    0x3f745001,
+    0x3cffef51,
+    0x3a860e16,
+    0x3f800000,
+    0x0,
+    0x0,
+    0x3f000000,
+    0xbe000000,
+    0x3fb6db6e,
+    0x3f798f7a,
+    0x3c8e7775,
+    0x39a2a8f0,
+    0x3fb4ce08,
+    0xbea3dda7,
+    0xbed3381f,
+    0x3f302e7a,
+    0xbe494d17,
+    0x3f000000,
+    0x3f79ab82,
+    0x3d395c1e,
+    0x3b099d61,
+    0x3f800000,
+    0x3efec983,
+    0x403ec9e1,
+    0x3f03af0c,
+    0xbdc13037,
+    0x3f000000,
+    0x3f6b2d21,
+    0x3e026c9e,
+    0x3c90a960,
+    0x3f800000,
+    0xbe338440,
+    0xbf140bb3,
+    0x3ef7ab67,
+    0xbe2450a4,
+    0x3fb6db6e,
+    0x3f754200,
+    0x3cebabd5,
+    0x3a627597,
+    0x3f800000,
+    0x3e89e03c,
+    0x3ed3381f,
+    0x3f010989,
+    0xbdf175a5,
+    0x3fb6db6e,
+    0x3f745001,
+    0x3cffef51,
+    0x3a860e16,
+    0x3f800000,
+    0x0,
+    0x0,
+    0x3f000000,
+    0xbe000000,
+    0x3fb6db6e,
+    0x3f798f7a,
+    0x3c8e7775,
+    0x39a2a8f0,
+    0x3fb4ce08,
+    0xbea3dda7,
+    0xbed3381f,
+    0x3f30617d,
+    0xbe4883dd,
+    0x3f000000,
+    0x3f72af82,
+    0x3db3bf69,
+    0x3c0521d0,
+    0x407ec9e1,
+    0xbf7e2f01,
+    0xc03ec9e1,
+    0x3ff7a93a,
+    0xbf1cd3d5,
+    0x3f000000,
+    0x3f731627,
+    0x3daf1678,
+    0x3bfc387f,
+    0x3ed7e89b,
+    0x3de9264a,
+    0x3f140bb3,
+    0x3e5f2bb9,
+    0xbd1637fc,
+    0x3fb6db6e,
+    0x3f73494f,
+    0x3d0aec11,
+    0x3a9ea7cf,
+    0x3fb4ce08,
+    0xbea3dda7,
+    0xbed3381f,
+    0x3f3359f9,
+    0xbe3ee5ed,
+    0x3fb6db6e,
+    0x3f745001,
+    0x3cffef51,
+    0x3a860e16,
+    0x3f800000,
+    0x0,
+    0x0,
+    0x3f000000,
+    0xbe000000,
+    0x3fb6db6e,
+    0x3f798f7a,
+    0x3c8e7775,
+    0x39a2a8f0,
+    0x3fb4ce08,
+    0xbea3dda7,
+    0xbed3381f,
+    0x3f30114b,
+    0xbe49bfd3,
+    0x3f000000,
+    0x3f76d990,
+    0x3d816f66,
+    0x3b87bcf1,
+    0x0,
+    0x0,
+    0x3f800000,
+    0x3b07bcf1,
+    0x3bf9184c,
+    0x3f000000,
+    0x3f6f9f6f,
+    0x3dd62d56,
+    0x3c3f6ef9,
+    0x0,
+    0x0,
+    0x3f800000,
+    0x3bbf6ef9,
+    0x3cac3a29,
+    0x3fb6db6e,
+    0x3f745001,
+    0x3cffef51,
+    0x3a860e16,
+    0x0,
+    0x0,
+    0x3f800000,
+    0x3a060e16,
+    0x3af5188c,
+    0x3fb6db6e,
+    0x3f745001,
+    0x3cffef51,
+    0x3a860e16,
+    0x0,
+    0x0,
+    0x3f800000,
+    0x3b7d676a,
+    0x3bd2e81b,
+    0x3fb6db6e,
+    0x3f798f7a,
+    0x3c8e7775,
+    0x39a2a8f0,
+    0x3fb4ce08,
+    0xbea3dda7,
+    0xbed3381f,
+    0x3f303af8,
+    0xbe491bac,
+];
+
+svf_bits :: (x: float64) -> u64 { y := x; return << cast(*u64) *y; }
+svf_bits :: (x: float32) -> u64 { y := x; return cast(u64) << cast(*u32) *y; }
+
+svf_field_writes_match :: (t: *Test, $T: Type, golden: [] u64) {
+    at := 0;
+    emit :: (s: *Svf(T)) #expand {
+        in: T = 0.5;
+        y0 := tick(s, in);
+        y1 := tick(s, -0.25 * in);
+        for v: T.[s.k, s.a1, s.a2, s.a3, s.m0, s.m1, s.m2, y0, y1] {
+            expect_equal(svf_bits(v), golden[at]);
+            at += 1;
+        }
+    }
+    for kind: Dsp_Filter_Kind.[.PEAKING, .LOW_SHELF, .HIGH_SHELF, .LOWPASS] {
+        a: Svf(T);
+        init(*a, kind, 1000, 48000, 2, 0);
+        a.gain_db = 12;
+        set_cutoff(*a, 1000);
+        emit(*a);
+        b: Svf(T);
+        b.kind = kind;
+        b.rate = 48000;
+        b.q = 2;
+        b.gain_db = -7.5;
+        set_cutoff(*b, 1700);
+        emit(*b);
+        c: Svf(T);
+        init(*c, kind, 1000, 48000, 2, 3);
+        c.q = 0.7;
+        set_cutoff(*c, 500);
+        emit(*c);
+        c.gain_db = 0;
+        set_cutoff(*c, 500);
+        emit(*c);
+        c.kind = .HIGH_SHELF;
+        c.rate = 96000;
+        c.gain_db = 3;
+        set_cutoff(*c, 500);
+        emit(*c);
+    }
+    expect_equal(at, golden.count);
+}
+
+svf_public_fields_then_a_setter :: (t: *Test) {
+    svf_field_writes_match(t, float64, SVF_FIELD_WRITES_64);
+    svf_field_writes_match(t, float32, SVF_FIELD_WRITES_32);
+    // By the design it should equal, too: the gain written is the gain you get.
+    s: Svf(float64);
+    init(*s, .PEAKING, 1000, RATE, 2, 0);
+    s.gain_db = 12;
+    set_cutoff(*s, 1000);
+    expect(abs(s.m1 - 0.747038) < 1.0e-6, tprint("m1 %", s.m1));
+    want: Svf(float64);
+    init(*want, .PEAKING, 1000, RATE, 2, 12);
+    expect_equal(s.m1, want.m1);
+    expect_equal(s.k, want.k);
+} @test
+
 // Ramping across the whole range every block, on loud noise, stays bounded for each kind.
 ramps_stay_bounded :: (t: *Test) {
     noise: White_Noise;

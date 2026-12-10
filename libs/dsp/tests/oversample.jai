@@ -166,16 +166,18 @@ oversampler_rejects_images :: (t: *Test) {
         init(*os, factor = factor, max_block = 4096, attenuation_db = 100);
         defer close(*os);
         x: [4096] float64;
-        F := 0.123;
-        for *x it.* = sin(TAU64 * F * it_index);
-        up := upsample(*os, x);
-        settled := array_view(up, 512 * factor);
-        expect(abs(tone_db(settled, F / factor)) < 0.001, tprint("factor %: tone at % dB", factor, tone_db(settled, F / factor)));
-        for k: 1..factor - 1 {
-            image_a := (k - F) / factor;
-            image_b := (k + F) / factor;
-            if abs(image_a * 2 - 1) > 0 expect(tone_db(settled, image_a) < -99, tprint("factor %: image at % is % dB", factor, image_a, tone_db(settled, image_a)));
-            if image_b < 0.5 expect(tone_db(settled, image_b) < -99, tprint("factor %: image at % is % dB", factor, image_b, tone_db(settled, image_b)));
+        for F: float64.[0.02, 0.123, 0.2, 0.3124, 0.37, 0.44] {
+            reset(*os);
+            for *x it.* = sin(TAU64 * F * it_index);
+            up := upsample(*os, x);
+            settled := array_view(up, 512 * factor);
+            expect(abs(tone_db(settled, F / factor)) < 0.001, tprint("factor %: tone at % dB", factor, tone_db(settled, F / factor)));
+            for k: 1..factor - 1 {
+                image_a := (k - F) / factor;
+                image_b := (k + F) / factor;
+                expect(tone_db(settled, image_a) < -99, tprint("factor %, tone %: image at % is % dB", factor, F, image_a, tone_db(settled, image_a)));
+                if image_b < 0.5 expect(tone_db(settled, image_b) < -99, tprint("factor %, tone %: image at % is % dB", factor, F, image_b, tone_db(settled, image_b)));
+            }
         }
     }
     // DC, exactly: the taps are normalized, not just nearly so
@@ -189,6 +191,76 @@ oversampler_rejects_images :: (t: *Test) {
     y: [1024] float64;
     downsample(*os, up, y);
     expect(abs(y[1000] - 1) < 1.0e-13);
+} @test
+
+// What's asked for is what's delivered, at every tone in the passband, for every combination: the impulse response's
+// spectrum gives the level of every image of every tone at once, with no window to leak, and the same for the passband's
+// ripple.
+oversampler_delivers_its_attenuation :: (t: *Test) {
+    check :: (t: *Test, $T: Type, factor: int, attenuation_db: float64, passband: float64) {
+        BASE :: 4096;
+        os: Oversampler(T);
+        init(*os, factor, BASE, attenuation_db, passband);
+        defer close(*os);
+        x := NewArray(BASE, T);
+        defer array_free(x);
+        x[0] = 1;
+        up := upsample(*os, x);
+        wide := NewArray(up.count, float64);
+        defer array_free(wide);
+        for up wide[it_index] = cast(float64) it;
+        spectrum := rfft(wide);
+        defer array_free(spectrum);
+        edge := 0.5 * passband;
+        worst_image, worst_ripple: float64;
+        for spectrum {
+            f := it_index / cast(float64) BASE; // In cycles per base-rate sample
+            level := abs(it) / factor;
+            nearest := floor(f + 0.5);
+            if nearest == 0 {
+                if f <= edge worst_ripple = max(worst_ripple, abs(level - 1));
+            } else if abs(f - nearest) <= edge {
+                worst_image = max(worst_image, level);
+            }
+        }
+        limit := pow(cast(float64) 10, -attenuation_db / 20);
+        name := tprint("% factor %, % dB, passband %", T, factor, attenuation_db, passband);
+        expect(worst_image <= limit, tprint("%: images at % dB", name, 20 * log(worst_image) / log(cast(float64) 10)));
+        expect(worst_ripple <= 5 * limit, tprint("%: ripple %, limit %", name, worst_ripple, limit));
+    }
+    for factor: int.[2, 4, 8, 16] for passband: float64.[0.5, 0.8, 0.9, 0.95] {
+        for attenuation: float64.[60, 80, 100, 120, 140] check(t, float64, factor, attenuation, passband);
+        for attenuation: float64.[60, 80, 100] check(t, float32, factor, attenuation, passband);
+    }
+    // A narrower passband costs fewer taps, so it's less late.
+    a, b: Oversampler;
+    init(*a, 4, 16, passband = 0.5);
+    defer close(*a);
+    init(*b, 4, 16, passband = 0.95);
+    defer close(*b);
+    expect(oversampler_latency(a) * 5 < oversampler_latency(b), tprint("% and %", oversampler_latency(a), oversampler_latency(b)));
+} @test
+
+// Going down, a tone among the frequencies the filters remove comes out down by what was asked, wherever it lands.
+oversampler_rejects_aliases :: (t: *Test) {
+    for factor: int.[2, 4, 8, 16] {
+        os: Oversampler(float64);
+        init(*os, factor, 2048);
+        defer close(*os);
+        limit := pow(cast(float64) 10, -100.0 / 20);
+        high := NewArray(2048 * factor, float64);
+        defer array_free(high);
+        y: [2048] float64;
+        for F: float64.[0.56, 0.7, 0.8124, 0.99] for k: 0..factor / 2 - 1 {
+            f := (k + F) / factor; // Cycles per high-rate sample
+            for *high it.* = sin(TAU64 * f * it_index);
+            reset(*os);
+            downsample(*os, high, y);
+            peak: float64;
+            for i: 1024..2047 peak = max(peak, abs(y[i]));
+            expect(peak <= 1.05 * limit, tprint("factor %, % of the high rate: % dB", factor, f, 20 * log(peak) / log(cast(float64) 10)));
+        }
+    }
 } @test
 
 // The round trip is flat up to the passband's edge, and late by exactly what oversampler_latency says, fraction and all:

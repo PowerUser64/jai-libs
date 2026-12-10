@@ -3,7 +3,7 @@
 name: dsp
 on:
   push:
-    branches: [trunk, "ci/dsp-*", "ci/battle-dsp"]
+    branches: [trunk, "ci/dsp-*"]
     paths: ["libs/dsp/**", ".github/workflows/dsp.yml", ".github/actions/**"]
   pull_request:
     paths: ["libs/dsp/**", ".github/workflows/dsp.yml", ".github/actions/**"]

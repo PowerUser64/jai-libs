@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "String";
 #import "dsp";
 #import,dir "fft_golden";
 
@@ -178,7 +179,9 @@ stream_identity_is_a_delay :: (t: *Test) {
             late := stream_latency(s);
             expect_equal(late, c.n - 1);
             for k: 2 * c.n..x.count - 1 expect(abs(y[k] - x[k - late]) < 1.0e-10, tprint("%: sample %: % not %", c, k, y[k], x[k - late]));
-            for 0..late - 1 - c.n + 1 expect_equal(y[it], 0.0);
+            // Before the first frame, nothing has come out; until the first input sample is due, only rounding.
+            for 0..c.hop - 2 expect_equal(y[it], 0.0);
+            for 0..late - 1 expect(abs(y[it]) < 1.0e-10, tprint("%: sample % should be silent, is %", c, it, y[it]));
         }
     }
 } @test
@@ -258,3 +261,135 @@ stream_counting_allocator :: (mode: Allocator_Mode, size: s64, old_size: s64, ol
     if mode == .ALLOCATE || mode == .RESIZE stream_allocations += 1;
     return context.default_allocator.proc(mode, size, old_size, old_memory, data);
 }
+
+// Reset forgets everything: the same input after a reset, from any point, gives the same bits as a new stream.
+stream_reset_forgets :: (t: *Test) {
+    noise: White_Noise;
+    init(*noise, seed = 37);
+    x: [3000] float32;
+    process(*noise, x);
+    fresh: Stft_Stream;
+    init(*fresh, .{ n_fft = 256, hop = 64 });
+    defer close(*fresh);
+    want: [3000] float32;
+    process(*fresh, x, want, #code {});
+    used: Stft_Stream;
+    init(*used, .{ n_fft = 256, hop = 64 });
+    defer close(*used);
+    got: [3000] float32;
+    process(*used, array_view(x, 0, 1111), array_view(got, 0, 1111), #code {}); // Not on a hop
+    reset(*used);
+    process(*used, x, got, #code {});
+    for got expect_equal(it, want[it_index]);
+} @test
+
+captured_assertion: string;
+capture_assertion :: (loc: Source_Code_Location, message: string) -> bool {
+    captured_assertion = tprint("%", message);
+    return false; // Carry on
+}
+
+// What the window-square sums come to, by hand: Hann's squares add to between 1/2 and 1 at a hop of n/2 and to a constant
+// at n/4; Hamming is 0.08 at its ends, so 1 / 0.08^2 at a hop of n; Hann, Blackman and Tukey are 0 there, in effect.
+stream_refuses_what_cant_reconstruct :: (t: *Test) {
+    expect(abs(stream_reconstruction_gain(.{ n_fft = 1024, hop = 512 }) - 2) < 1.0e-9);
+    expect(abs(stream_reconstruction_gain(.{ n_fft = 1024, hop = 256 }) - 1) < 1.0e-9);
+    expect(abs(stream_reconstruction_gain(.{ n_fft = 1024, hop = 1024, window = .HAMMING }) - 1 / (0.08 * 0.08)) < 1.0e-6);
+    expect_equal(stream_reconstruction_gain(.{ n_fft = 1024, hop = 1024, window = .RECTANGULAR }), 1.0);
+    expect_equal(stream_reconstruction_gain(.{ n_fft = 1024, hop = 1024 }), FLOAT64_INFINITY);
+    expect_equal(stream_reconstruction_gain(.{ n_fft = 1024, hop = 1024, window = .TUKEY }), FLOAT64_INFINITY);
+    expect(stream_reconstruction_gain(.{ n_fft = 1024, hop = 1024, window = .BLACKMAN }) > 1.0e30);
+    // A shorter window leaves samples uncovered if the hop is longer than it.
+    expect_equal(stream_reconstruction_gain(.{ n_fft = 1024, window_length = 400, hop = 512 }), FLOAT64_INFINITY);
+
+    previous := context.assertion_failed;
+    defer context.assertion_failed = previous;
+    x: [4096] float32;
+    for *x it.* = 1;
+    Refused :: struct { window: Dsp_Window; name: string; }
+    for r: Refused.[.{.BLACKMAN, "BLACKMAN"}, .{.HANN, "HANN"}, .{.TUKEY, "TUKEY"}, .{.BLACKMAN_HARRIS, "BLACKMAN_HARRIS"}] {
+        captured_assertion = "";
+        context.assertion_failed = capture_assertion;
+        s: Stft_Stream;
+        init(*s, .{ n_fft = 1024, hop = 1024, window = r.window });
+        context.assertion_failed = previous;
+        expect(contains(captured_assertion, r.name), captured_assertion);
+        expect(contains(captured_assertion, "n_fft 1024"), captured_assertion);
+        expect(contains(captured_assertion, "hop 1024"), captured_assertion);
+        expect_equal(s.input.count, 0);
+
+        // And if assertions carry on, or are compiled out, it's silence, not the 2^31 it used to be.
+        y: [4096] float32;
+        for *y it.* = 1;
+        context.assertion_failed = capture_assertion;
+        process(*s, x, y, #code {});
+        context.assertion_failed = previous;
+        for y expect_equal(it, cast(float32) 0);
+    }
+    captured_assertion = "";
+    context.assertion_failed = capture_assertion;
+    too_far: Stft_Stream;
+    init(*too_far, .{ n_fft = 64, hop = 65 });
+    context.assertion_failed = previous;
+    expect(contains(captured_assertion, "hop"), captured_assertion);
+    expect_equal(too_far.input.count, 0);
+
+    // Analysis needs nothing to add back up.
+    a: Stft_Stream;
+    init(*a, .{ n_fft = 64, hop = 64 }, analysis_only = true);
+    defer close(*a);
+    frames := 0;
+    analyze(*a, x, #code { frames += 1; });
+    expect_equal(frames, 64);
+    captured_assertion = "";
+    context.assertion_failed = capture_assertion;
+    y: [64] float32;
+    process(*a, array_view(x, 0, 64), y, #code {});
+    context.assertion_failed = previous;
+    expect(contains(captured_assertion, "analysis_only"), captured_assertion);
+} @test
+
+// Everything init accepts gives the input back, in float32 as well, within rounding scaled by its gain. This walks
+// windows, sizes and hops, so nothing is taken on trust.
+stream_accepts_only_what_reconstructs :: (t: *Test) {
+    noise: White_Noise;
+    init(*noise, seed = 41);
+    x := NewArray(2500, float32);
+    defer array_free(x);
+    y := NewArray(2500, float32);
+    defer array_free(y);
+    process(*noise, x);
+    accepted, refused := 0, 0;
+    largest_gain: float64;
+    its_error: float;
+    for window: Dsp_Window.[.HANN, .HAMMING, .RECTANGULAR, .BLACKMAN, .BLACKMAN_HARRIS, .FLAT_TOP, .KAISER, .TUKEY] for n: int.[1, 2, 3, 16, 17, 64, 255, 256, 1000] {
+        hop := ifx n <= 17 then 1 else n / 8;
+        while hop <= n {
+            options := Stft_Options.{ n_fft = n, hop = hop, window = window };
+            gain := stream_reconstruction_gain(options);
+            if gain <= MAX_STREAM_RECONSTRUCTION_GAIN {
+                accepted += 1;
+                s: Stft_Stream;
+                init(*s, options);
+                process(*s, x, y, #code {});
+                late := stream_latency(s);
+                worst: float;
+                for k: late..x.count - 1 worst = max(worst, abs(y[k] - x[k - late]));
+                close(*s);
+                // Input peak is 1. Rounding is about 1e-7, amplified by at most gain against the loudest window sum, and
+                // it builds up over the frames that overlap.
+                limit := cast(float) (2.0e-6 * (gain + sqrt(cast(float64) n / hop)) + 1.0e-5);
+                if gain > largest_gain {
+                    largest_gain = gain;
+                    its_error = worst;
+                }
+                expect(worst <= limit, tprint("% n_fft % hop %, gain %: off by %, limit %", window, n, hop, gain, worst, limit));
+            } else {
+                refused += 1;
+            }
+            hop = ifx n <= 64 then hop + 1 else ifx hop == n then n + 1 else min(hop + n / 8, n);
+        }
+    }
+    expect(accepted > 100 && refused > 10, tprint("% accepted, % refused", accepted, refused));
+    log("% accepted, % refused; the largest gain accepted, %, was off by %", accepted, refused, largest_gain, its_error);
+} @test

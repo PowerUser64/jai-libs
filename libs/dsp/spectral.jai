@@ -110,6 +110,12 @@ inverse_frame :: (s: *Stft($T), bins: [] Complex(T), samples: [] T) {
 // window-square sum, so that leaving `bins` alone gives the input back. `n_fft`, `hop`, `window_length`, `window` and
 // `kaiser_beta` of the options apply; `center` and `padding` don't, since a stream has no ends.
 //
+// [init] refuses a window and hop that can't give the input back: the squares of the overlapped windows must not vary
+// by more than [MAX_STREAM_RECONSTRUCTION_GAIN], or the places they barely cover get rounding noise and any change to
+// the bins blown up by the rest of that factor. A periodic Hann window at a hop of n_fft is 0 at its first sample, and
+// can't. [stream_reconstruction_gain] says what a choice comes to; for [analyze] alone, nothing needs to add back up, so
+// `analysis_only` lets any hop up to n_fft through.
+//
 // The output of [process] is the input [stream_latency] samples late: the n_fft - 1 it takes for a sample's last frame
 // to arrive when samples come one at a time, whatever the sizes of the blocks. Make it with [init] and release it with
 // [close]. The transforms allocate nothing and take no locks.
@@ -135,6 +141,7 @@ Stft_Stream :: struct(T: Type = float32) {
     // Private to the module.
     stft: Stft(T);
     input: [] T; // n_fft: samples so far, oldest first
+    analysis_only: bool;
     filled: int;
     overlap: [] T; // n_fft: output being built, starting at the frame's first sample
     frame: [] T; // n_fft: the inverse transform
@@ -144,12 +151,57 @@ Stft_Stream :: struct(T: Type = float32) {
     allocator: Allocator;
 }
 
+// The most the squares of a stream's overlapped windows may vary, as a factor, for [init] to accept them. Past it, the
+// quietest samples are made up of almost nothing: at 906, a float32 stream's rounding was measured at 3e-6 of the signal,
+// and anything your code does to the bins is amplified there by that factor.
+MAX_STREAM_RECONSTRUCTION_GAIN :: 1000.0;
+
+// How much the squares of the overlapped windows vary with these options, as the largest sum over the smallest, which
+// is what a stream's normalization amplifies the quietest places by relative to the loudest. 1 is perfect, and infinity
+// means some samples aren't covered at all. Allocates and frees a window from `context.allocator`.
+//
+// ```jai
+// assert(stream_reconstruction_gain(.{ n_fft = 64, hop = 64, window = .RECTANGULAR }) == 1);
+// assert(stream_reconstruction_gain(.{ n_fft = 64, hop = 16 }) < 1.01);
+// assert(stream_reconstruction_gain(.{ n_fft = 64, hop = 64 }) > MAX_STREAM_RECONSTRUCTION_GAIN);
+// ```
+stream_reconstruction_gain :: (options: Stft_Options) -> float64 {
+    assert(options.n_fft >= 1 && options.hop >= 1 && options.hop <= options.n_fft, "dsp.stream_reconstruction_gain: n_fft is % and hop %; hop must be from 1 to n_fft", options.n_fft, options.hop);
+    window := stft_window(float64, options);
+    defer array_free(window);
+    smallest, largest: float64 = FLOAT64_INFINITY, 0;
+    for phase: 0..options.hop - 1 {
+        sum: float64;
+        i := phase;
+        while i < window.count {
+            sum += window[i] * window[i];
+            i += options.hop;
+        }
+        smallest = min(smallest, sum);
+        largest = max(largest, sum);
+    }
+    if smallest <= 0 return FLOAT64_INFINITY;
+    return largest / smallest;
+}
+
 // Makes `s` ready for a stream. Allocates about 5 n_fft values and a plan from `context.allocator`; release them with
-// [close]. Calling it again re-initializes it.
-init :: (s: *Stft_Stream($T), options: Stft_Options) {
-    assert(options.hop <= options.n_fft, "dsp.init: an Stft_Stream's hop (%) can't be more than n_fft (%)", options.hop, options.n_fft);
+// [close]. Calling it again re-initializes it. Stops with an assertion naming them if the window and hop can't give the
+// input back, leaving `s` closed, unless `analysis_only`, which is then for [analyze] and not [process].
+init :: (s: *Stft_Stream($T), options: Stft_Options, analysis_only := false) {
     close(s);
+    if !(options.hop >= 1 && options.hop <= options.n_fft) {
+        assert(false, "dsp.init: an Stft_Stream's hop must be from 1 to n_fft, not % with n_fft %", options.hop, options.n_fft);
+        return;
+    }
+    if !analysis_only {
+        gain := stream_reconstruction_gain(options);
+        if !(gain <= MAX_STREAM_RECONSTRUCTION_GAIN) {
+            assert(false, "dsp.init: an Stft_Stream with a % window, n_fft % and hop % can't give its input back: the overlapped windows' squares vary by a factor of %, and the limit is %. Use a smaller hop, or analysis_only = true if it's only for analyze", options.window, options.n_fft, options.hop, gain, MAX_STREAM_RECONSTRUCTION_GAIN);
+            return;
+        }
+    }
     s.allocator = context.allocator;
+    s.analysis_only = analysis_only;
     init(*s.stft, options);
     n := options.n_fft;
     hop := options.hop;
@@ -158,8 +210,10 @@ init :: (s: *Stft_Stream($T), options: Stft_Options) {
     s.overlap = NewArray(n, T);
     s.frame = NewArray(n, T, false);
     s.scale = NewArray(hop, T);
-    for s.stft.window s.scale[it_index % hop] += it * it;
-    for *s.scale it.* = ifx it.* > smallest_normal(T) then 1 / it.* else 1;
+    if !analysis_only {
+        for s.stft.window s.scale[it_index % hop] += it * it;
+        for *s.scale it.* = 1 / it.*;
+    }
     reset(s);
 }
 
@@ -195,6 +249,7 @@ stream_latency :: (s: Stft_Stream) -> int {
 // returns from the procedure around it. Allocates nothing.
 process :: (s: *Stft_Stream($T), input: [] T, output: [] T, on_frame: Code) #expand {
     assert(input.count == output.count, "dsp.process: input has % samples and output %", input.count, output.count);
+    assert(!s.analysis_only, "dsp.process: this Stft_Stream was made with analysis_only, for analyze");
     __dsp_index := 0;
     while stream_advance(s, input, output, *__dsp_index) {
         #insert on_frame;
@@ -462,7 +517,11 @@ smallest_normal :: ($T: Type) -> T {
 // Takes samples of `input` from `index.*`, writing their output, until a frame is ready, and then returns true with its
 // spectrum in `s.bins`. The caller runs its code and comes back. Returns false when `input` runs out.
 stream_advance :: (s: *Stft_Stream($T), input: [] T, output: [] T, index: *int) -> bool {
-    assert(s.input.count > 0, "dsp: init the Stft_Stream first");
+    if s.input.count == 0 {
+        assert(false, "dsp: init the Stft_Stream first");
+        for *output it.* = 0;
+        return false;
+    }
     n := s.stft.options.n_fft;
     hop := s.stft.options.hop;
     i := index.*;

@@ -32,9 +32,10 @@ Oversampler :: struct(T: Type = float32) {
     allocator: Allocator;
 }
 
-// Makes `os` ready for blocks of up to `max_block` samples. `attenuation_db` is how far images and aliases are pushed
-// down. `passband` is the fraction of Nyquist kept flat; content between it and Nyquist may alias a little or be
-// dulled a little, as is usual in oversamplers. Allocates from `context.allocator`; release it with [close]. Calling
+// Makes `os` ready for blocks of up to `max_block` samples. `attenuation_db` is how far images and aliases of anything
+// in the passband are pushed down, measured on each stage's design, and the passband's ripple is that small too. In
+// float32, that holds up to 120 dB, and rounding starts to show past 130. `passband` is the fraction of Nyquist it applies to; content between
+// it and Nyquist may alias a little or be dulled a little, as is usual in oversamplers. Allocates from `context.allocator`; release it with [close]. Calling
 // it again frees the old one first.
 init :: (os: *Oversampler($T), factor: int, max_block: int, attenuation_db: float64 = 100, passband: float64 = 0.9) {
     assert(factor == 1 || factor == 2 || factor == 4 || factor == 8 || factor == 16, "dsp.init: an Oversampler's factor is 1, 2, 4, 8 or 16, not %", factor);
@@ -149,24 +150,54 @@ Halfband_Stage :: struct(T: Type) {
 }
 
 // A half-band filter between `rate` and 2 `rate`, flat up to `edge`, whose image starts at `rate - edge`.
+//
+// Kaiser's formulas are estimates, and poor ones for the wide transitions of the later stages: taken at their word, an
+// 8x stage came out 10 dB short. So this measures each design's stopband and asks for a little more until it's met.
 make_halfband :: (q: *Halfband_Stage($T), rate: float64, edge: float64, attenuation_db: float64) {
     transition := rate - 2 * edge; // edge up to rate - edge
-    count, beta := kaiser_order(attenuation_db, transition, 2 * rate);
-    m := max(0, (count - 3 + 3) / 4); // Round up to 4m + 3
-    count = 4 * m + 3;
-    h, error := fir_kaiser(count, rate / 2, 2 * rate, beta);
-    assert(!error, error);
+    wanted := pow(cast(float64) 10, -(attenuation_db + 0.01) / 20); // A hair over, since the grid can miss a peak by a little
+    design_db := attenuation_db;
+    half: int;
+    h: [] float64;
+    while true {
+        count, beta := kaiser_order(design_db, transition, 2 * rate);
+        m := max(0, count / 4); // Round up to 4m + 3
+        count = 4 * m + 3;
+        array_free(h);
+        error: string;
+        h, error = fir_kaiser(count, rate / 2, 2 * rate, beta);
+        assert(!error, error);
+        half = 2 * m + 2;
+        // The filter's sum is exactly 1 with the middle tap at 1/2 when the others sum to 1/2, so that a constant goes
+        // through unchanged whatever the rounding in the design.
+        sum: float64;
+        for k: 0..half - 1 sum += h[2 * k];
+        for k: 0..half - 1 h[2 * k] *= 0.5 / sum;
+        if halfband_stopband_peak(h, half, rate, edge) <= wanted break;
+        design_db += 1;
+    }
     defer array_free(h);
-    half := 2 * m + 2;
     q.taps = NewArray(half, T, false);
-    // The filter's sum is exactly 1 with the middle tap at 1/2 when the others sum to 1/2, so that a constant goes
-    // through unchanged whatever the rounding in the design.
-    sum: float64;
-    for k: 0..half - 1 sum += h[2 * k];
-    for k: 0..half - 1 q.taps[k] = cast(T) (h[2 * k] * 0.5 / sum);
+    for k: 0..half - 1 q.taps[k] = cast(T) h[2 * k];
     q.up_history = NewArray(2 * half, T);
     q.down_even = NewArray(2 * half, T);
     q.down_odd = NewArray(half, T);
+}
+
+// The largest response of a half-band filter from `rate - edge` up to `rate`, at 2 `rate`, on a grid of 16 points per
+// tap, which is far finer than its ripples.
+halfband_stopband_peak :: (h: [] float64, half: int, rate: float64, edge: float64) -> float64 {
+    points := 16 * h.count;
+    peak: float64;
+    for p: 0..points {
+        f := rate - edge + edge * p / cast(float64) points;
+        w := PI64 * f / rate; // Radians per sample at 2 rate
+        // Zero phase: the middle tap, and each even tap paired with its mirror.
+        response: float64 = 0.5;
+        for k: 0..half / 2 - 1 response += 2 * h[2 * k] * cos(w * (half - 1 - 2 * k));
+        peak = max(peak, abs(response));
+    }
+    return peak;
 }
 
 // The even taps' sum over the `half` samples in a row at `window`, using the taps' symmetry.

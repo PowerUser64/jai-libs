@@ -28,7 +28,9 @@ bell := design_rbj(.PEAKING, 2500, 48000, q = 1.4, gain_db = -6);   // One Biqua
 s: Svf;  init(*s, .LOWPASS, 800, 48000, q = 4);  set_cutoff(*s, 1200); // Modulate every sample if you like
 g: Smoother;  init(*g, time_ms = 20, rate = 48000);  set_target(*g, 0.5);  apply(*g, block);
 
-// Automation, once a block, without clicks: the coefficients move in a straight line to the new design
+// Automation, once a block, without clicks: the coefficients move in a straight line to the new design. If the design
+// fails, as for a cutoff at or past Nyquist, the filter holds; a Biquad's design_rbj would ramp to passing signal through,
+// so keep its frequency under half the rate.
 process_ramped(*f, input, output, design_butterworth(4, new_cutoff, rate = 48000));
 ```
 
@@ -139,8 +141,10 @@ Measured, in `tests/` (each check has a mutation it catches):
 - Formats: every int16 and every int24 round trip through `float32` unchanged; TPDF dither within one step of plain
   rounding, error mean 0 and variance 1/4 step² at every DC offset tried.
 
-- RMS with `rms_window_ms`: a sine of peak 0.5 reads 0.3536 ± 0.002 whatever the attack and release; without it, at 5
-  and 100 ms, 0.47.
+- RMS with `rms_window_ms`: for a sine, once settled, within the ripple the window leaves, whatever the attack and
+  release: RMS sqrt(1 ± a), with a = 1 / sqrt(1 + (4π f w)²) for frequency f and window w in seconds. A sine of peak 0.5,
+  true RMS 0.3536, at 997 Hz with 50 ms reads 0.3536 ± 0.0003; at 100 Hz with 10 ms, 0.340 to 0.367. Without a window,
+  at 5 and 100 ms, 0.47.
 
 Examples: `examples/tone.jai` writes `.build/tone.wav` (16-bit stereo, dithered, read back with the stdlib's
 `Wav_File`); `examples/delay.jai` prints a modulated feedback echo's decay.
@@ -182,14 +186,16 @@ features := whisper_log_mel(samples_16k); defer free_frames(*features);   // 80 
 | Convolution | `convolve_direct`, `convolve_fft` with `Dsp_Convolve_Mode` `.FULL`/`.SAME`/`.VALID`; `Partitioned_Convolver(T)`: uniformly partitioned overlap-save with a frequency-domain delay line, latency = block size, or none with `zero_latency = true` |
 | Correlation | `cross_correlate` (`scipy.signal.correlate`), `correlation_lags`, `find_lag` (integer and parabola-refined lag) |
 | Spectral | `stft`, `istft` (librosa's framing, centring, `Dsp_Stft_Padding` `.ZEROS`/`.REFLECT`, window-square normalization), `Stft(T)` for one frame at a time, `spectrogram`, `welch_psd` (`scipy.signal.welch`: detrend, density or spectrum), `check_cola`, `check_nola`; results are `Dsp_Frames(E)`, one row per frame |
-| Streams | `Stft_Stream(T)`: an STFT and overlap-add over blocks of any size, `process(*s, input, output, #code { change s.bins })` or `analyze(*s, input, #code { read s.bins })`, late by `stream_latency`, n_fft - 1 |
+| Streams | `Stft_Stream(T)`: an STFT and overlap-add over blocks of any size, `process(*s, input, output, #code { change s.bins })` or `analyze(*s, input, #code { read s.bins })`, late by `stream_latency`, n_fft - 1. `init` refuses a window and hop that can't give the input back (`stream_reconstruction_gain`, `MAX_STREAM_RECONSTRUCTION_GAIN`), unless `analysis_only` |
 | Oversampling | `Oversampler(T)`: 2, 4, 8 or 16 times by linear-phase half-band FIR stages, `upsample`, `downsample`, `oversampler_latency` |
 | Features | `Mel_Filterbank(T)` from `make_mel_filterbank` (Slaney or HTK scale, Slaney or no norm, as `librosa.filters.mel`), `apply_mel_filterbank`, `hz_to_mel`, `mel_to_hz`, `mel_spectrogram`, `power_to_db`, `log_mel`, `mfcc` (orthonormal DCT-II, lifter), `mfcc_from_log_mel`, `whisper_log_mel` |
 
 **Real time.** `make_*` and `init` allocate from `context.allocator`; transforms on a plan, `analytic_signal` on a
 plan, `Partitioned_Convolver`'s `process`, `Stft`'s `transform_frame`/`inverse_frame`, `Stft_Stream`, `Oversampler`
 and `apply_mel_filterbank` allocate nothing and take no locks. So do `design_rbj` and the `design_*` IIR procedures,
-which return by value, so a filter can be redesigned on the audio thread. A plan or convolver has scratch space, so use one per thread. The one-shot
+which return by value and whose errors are constants, so a filter can be redesigned on the audio thread, even when
+automation takes it past Nyquist. `tests/realtime.jai` runs every one of these paths counting allocator calls and
+temporary storage. A plan or convolver has scratch space, so use one per thread. The one-shot
 procedures (`fft`, `convolve_fft`, `stft`, `welch_psd`, `mfcc`, ...) allocate their results, and say so.
 
 **Compile time.** Plans, windows and mel filterbanks can be made in `#run` and kept as constants
@@ -198,10 +204,15 @@ procedures (`fft`, `convolve_fft`, `stft`, `welch_psd`, `mfcc`, ...) allocate th
 **`Complex`.** The stdlib's `Math` has no complex type in Jacket 0.45, so `Complex(T)`, `Complex32` and `Complex64` are
 unambiguous whichever of the two you import first; the tests import `Math` first.
 
-**Oversampling, measured.** On the same machine, for `Oversampler(float32)` at the default 100 dB and 0.9 of Nyquist,
-up and down, per input sample: 2x 46 ns and 65 samples late, 4x 68 ns and 71.5 samples, 8x 101 ns and 73.75 samples,
-16x 136 ns and 74.875 samples. tanh driving a 7 kHz tone at 48 kHz has inharmonic energy at -23 dB without it and under
--80 dB with it at 4x (`tests/oversample.jai`). A stage is SciPy's `upfirdn` of the same half-band filter to 1e-13.
+**Oversampling, measured.** What's asked for is delivered: each stage's design is measured and redone until its
+stopband meets `attenuation_db`, because Kaiser's formulas alone fall up to 10 dB short on the wide transitions of the
+later stages. `tests/oversample.jai` checks every image of every tone in the passband, from the impulse response's
+spectrum, for factors 2 to 16, passbands 0.5 to 0.95 and 60 to 140 dB in float64, and 60 to 100 dB in float32 (where it
+holds to 120 dB, and at 140 dB comes to 138). Passband ripple is as small. On the same machine, for
+`Oversampler(float32)` at the default 100 dB and 0.9 of Nyquist, up and down, per input sample: 2x 35 ns and 65 samples late, 4x 53 ns and 71.5 samples, 8x 81 ns and
+74.25 samples, 16x 132 ns and 75.375 samples. tanh driving a 7 kHz tone at 48 kHz has inharmonic
+energy at -23 dB without it and under -80 dB with it at 4x. A stage is SciPy's `upfirdn` of the same half-band filter to
+1e-13.
 
 **Accuracy** (checked by the tests): float64 transforms match an O(n²) DFT to 1e-13 of the peak for every size up to
 128 and NumPy to 1e-12; float32 to 1e-5. Windows match SciPy to 1e-14, STFT/ISTFT librosa to 1e-12 (1e-11 at the edges of an uncentred ISTFT, where the window-square sum is near 1e-4), Welch SciPy to
@@ -222,11 +233,12 @@ transform), against C PFFFT (SSE) and pocketfft (C, float64 only) built with `gc
 
 The transforms are scalar code. Vectorizing them with `Extensions/SIMD` (interleaved complex in `f32x4`/`f64x2`, and
 split real/imaginary loops for LLVM's vectorizer) didn't run faster here, so the library keeps the scalar path. float64
-is 1.0 to 1.4 times pocketfft's time; float32 is 2.7 to 3.6 times PFFFT's, short of the 2x the design aimed for. `tools/bench/` has both benchmarks.
+is 1.0 to 1.4 times pocketfft's time; float32 is 2.7 to 3.6 times PFFFT's. `tools/bench/` has both benchmarks.
 
-That gap hasn't been what limits a real-time job: on the same machine, a `Partitioned_Convolver` in float32 takes 4.5%
-of one core for a 5-second response in blocks of 128 at 48 kHz (9% in blocks of 64, worst block 11%), and an
-`Stft_Stream` of 1024 with a hop of 256 takes 0.2%.
+That gap hasn't been what limits a real-time job: on the same machine, a `Partitioned_Convolver` in float32 takes about
+5% of one core for a 5-second response in blocks of 128 at 48 kHz, and about 10% in blocks of 64; the worst single block
+of 64 ranged from 11% to 55% of its time between runs, with other jobs on the machine. An `Stft_Stream` of 1024 with a
+hop of 256 takes 0.2%.
 
 ### Regenerating the golden data
 

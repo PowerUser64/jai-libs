@@ -617,14 +617,16 @@ add_pole :: (zpk: *Zpk, p: Zc) {
     zpk.pole_count += 1;
 }
 
-check_iir :: (name: string, order: int, cutoff: float64, rate: float64, kind: Dsp_Filter_Kind, upper: float64) -> string {
-    if order < 1 || order > MAX_IIR_ORDER return tprint("dsp.%: order must be from 1 to %", name, MAX_IIR_ORDER);
-    if !(rate > 0) return tprint("dsp.%: rate must be positive", name);
+// The messages are made at compile time, so that a design can fail on an audio thread without touching temporary
+// storage: automation can reach Nyquist.
+check_iir :: ($name: string, order: int, cutoff: float64, rate: float64, kind: Dsp_Filter_Kind, upper: float64) -> string {
+    if order < 1 || order > MAX_IIR_ORDER return #run sprint("dsp.%: order must be from 1 to %", name, MAX_IIR_ORDER);
+    if !(rate > 0) return #run sprint("dsp.%: rate must be positive", name);
     if kind != .LOWPASS && kind != .HIGHPASS && kind != .BANDPASS && kind != .BANDSTOP
-        return tprint("dsp.%: kind must be LOWPASS, HIGHPASS, BANDPASS or BANDSTOP", name);
-    if !(cutoff > 0 && cutoff < rate / 2) return tprint("dsp.%: cutoff must lie between 0 and rate / 2", name);
+        return #run sprint("dsp.%: kind must be LOWPASS, HIGHPASS, BANDPASS or BANDSTOP", name);
+    if !(cutoff > 0 && cutoff < rate / 2) return #run sprint("dsp.%: cutoff must lie between 0 and rate / 2", name);
     if (kind == .BANDPASS || kind == .BANDSTOP) && !(upper > cutoff && upper < rate / 2)
-        return tprint("dsp.%: upper must lie between cutoff and rate / 2", name);
+        return #run sprint("dsp.%: upper must lie between cutoff and rate / 2", name);
     return "";
 }
 
