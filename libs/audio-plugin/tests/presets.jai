@@ -288,6 +288,12 @@ a_bad_preset_stops_the_build :: (t: *Test) {
     says("edge_of_range", "preset \"Over\" sets third to 0.333333373, outside its range 0 to 0.333333343");
     // A default, by the same rule: a float parameter's ends are the floats its field can hold.
     says("default_outside", "over starts at 1.30000007, outside its range 0.699999988 to 1.29999995");
+    // Ends no float can hold: infinite as floats, which no format can advertise.
+    says("huge_max", "x has max 1e+39, which a float can't hold");
+    says("huge_min", "x has min -1e+39, which a float can't hold");
+    says("infinite_default", "x starts at inf, which isn't a number a parameter can hold");
+    // Range messages give 9 significant digits: min=0.3 is 0.300000012 as a float.
+    says("skew_message", "centre= strictly between min 0.300000012 and max 1, and centre is 0.3");
     says("tiny_range", "preset \"Under\" sets small to 1.23456772e-07, outside its range 1.23456786e-07 to 0.5");
     says("readonly", "preset \"Meter\" sets meter, which is readonly");
     says("bypass", "preset \"Off\" sets off, the bypass switch");

@@ -106,8 +106,10 @@ jobs:
       - name: Check Features.lv2 against the LV2 specifications, and run it with lilv
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
-          sudo apt-get update && sudo apt-get install -y lilv-utils lv2-dev sordi
+          sudo apt-get update && sudo apt-get install -y lilv-utils lv2-dev sordi serdi
           mkdir -p "$HOME/.lv2" && cp -R tests/features/Features.lv2 "$HOME/.lv2/"
+          # lv2_validate says "0 errors" for a file Turtle can't parse, such as one with `lv2:maximum Inf`: serdi can't.
+          for f in tests/features/Features.lv2/*.ttl; do serdi -q -i turtle "$f" > /dev/null || { echo "serdi can't parse $f"; exit 1; }; done
           lv2_validate tests/features/Features.lv2/manifest.ttl tests/features/Features.lv2/Features.ttl
           lv2info urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.features | grep -i sidechain
 
@@ -200,8 +202,9 @@ jobs:
       - name: Check Presets.lv2 against the LV2 specifications, and read its presets with lilv
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
-          sudo apt-get update && sudo apt-get install -y lilv-utils lv2-dev sordi
+          sudo apt-get update && sudo apt-get install -y lilv-utils lv2-dev sordi serdi
           mkdir -p "$HOME/.lv2" && cp -R tests/features/presets/Presets.lv2 tests/features/presets/names/Names.lv2 "$HOME/.lv2/"
+          for f in tests/features/presets/Presets.lv2/*.ttl tests/features/presets/names/Names.lv2/*.ttl; do serdi -q -i turtle "$f" > /dev/null || { echo "serdi can't parse $f"; exit 1; }; done
           lv2_validate tests/features/presets/Presets.lv2/manifest.ttl tests/features/presets/Presets.lv2/Presets.ttl
           lv2_validate tests/features/presets/names/Names.lv2/manifest.ttl tests/features/presets/names/Names.lv2/Names.ttl
           LV2_PATH="$HOME/.lv2" /usr/bin/python3 -I tests/features/presets/names/lilv_presets.py

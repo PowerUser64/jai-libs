@@ -333,8 +333,8 @@ param_scale_error :: (p: Param_Info) -> string {
     if p.scale == .LINEAR return "";
     if p.flags & .STEPPED || p.kind == .INT || p.kind == .BOOL || p.kind == .ENUM
         return tprint("scale=% is for continuous (float) parameters; a stepped one is always linear", to_lower_copy(tprint("%", p.scale)));
-    if p.scale == .LOG && !(p.min > 0) return tprint("scale=log needs min above 0, and min is %", p.min);
-    if p.scale == .SKEW && !(p.centre > p.min && p.centre < p.max) return tprint("scale=skew needs centre= strictly between min % and max %, and centre is %", p.min, p.max, p.centre);
+    if p.scale == .LOG && !(p.min > 0) return tprint("scale=log needs min above 0, and min is %", preset_number(p.min));
+    if p.scale == .SKEW && !(p.centre > p.min && p.centre < p.max) return tprint("scale=skew needs centre= strictly between min % and max %, and centre is %", preset_number(p.min), preset_number(p.max), preset_number(p.centre));
     return "";
 }
 
@@ -459,8 +459,12 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
     if param.flags & .READ_ONLY param.flags &= ~.AUTOMATABLE;   // the plugin writes it: there's nothing for a host to automate, and CLAP hosts and clap-validator refuse both flags
     if param.kind == .INT assert(has_min && has_max, "audio-plugin: integer parameter % needs min= and max= in its @Param note", member.name);
     if param.flags & .BYPASS assert(param.kind == .BOOL, "audio-plugin: % is marked bypass, so it must be a bool", member.name);
+    noted_min, noted_max := param.min, param.max;
     round_to_the_field(*param);
-    assert(param.min < param.max, "audio-plugin: % has min % and max %; min must be smaller", member.name, param.min, param.max);
+    holder := ifx param.kind == .FLOAT32 then "a float" else "a parameter";
+    assert(is_finite(param.min), "audio-plugin: % has min %, which % can't hold", member.name, preset_number(noted_min), holder);
+    assert(is_finite(param.max), "audio-plugin: % has max %, which % can't hold", member.name, preset_number(noted_max), holder);
+    assert(param.min < param.max, "audio-plugin: % has min % and max %; min must be smaller", member.name, preset_number(param.min), preset_number(param.max));
     assert(param.id != 0xFFFF_FFFF, "audio-plugin: % has id 0xFFFFFFFF, which formats reserve to mean none", member.name);
     if has_centre && !has_scale param.scale = .SKEW;
     assert(!has_centre || param.scale == .SKEW, "audio-plugin: % has centre=, which only scale=skew uses", member.name);
@@ -474,6 +478,7 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
         case .BOOL;    param.default_value = ifx (cast(*bool) default_pointer).* then 1.0 else 0.0;
         case;          param.default_value = cast(float64) read_integer(default_pointer, param.size, param.signed);
     }
+    assert(is_finite(param.default_value), "audio-plugin: % starts at %, which isn't a number a parameter can hold", member.name, preset_number(param.default_value));
     assert(param.default_value >= param.min && param.default_value <= param.max, "audio-plugin: % starts at %, outside its range % to %", member.name, preset_number(param.default_value), preset_number(param.min), preset_number(param.max));
     return param;
 }
@@ -495,8 +500,11 @@ check_runtime_param :: (p: Param_Info, struct_size: s64) -> error: string {
         if p.size != 1 && p.size != 2 && p.size != 4 && p.size != 8 return tprint("its size is %; integers are 1, 2, 4 or 8 bytes", p.size);
     }
     if p.offset < 0 || p.offset + p.size > struct_size return tprint("bytes % to % are outside the struct, which is % bytes", p.offset, p.offset + p.size, struct_size);
-    if !(p.min < p.max) return tprint("its range % to % is empty", p.min, p.max);
-    if !(p.default_value >= p.min && p.default_value <= p.max) return tprint("its default % is outside % to %", p.default_value, p.min, p.max);
+    if !is_finite(p.min) || !is_finite(p.max) || !is_finite(p.default_value) {
+        return tprint("its min %, max % or default % isn't a number % can hold", preset_number(p.min), preset_number(p.max), preset_number(p.default_value), ifx p.kind == .FLOAT32 then "a float" else "a parameter");
+    }
+    if !(p.min < p.max) return tprint("its range % to % is empty", preset_number(p.min), preset_number(p.max));
+    if !(p.default_value >= p.min && p.default_value <= p.max) return tprint("its default % is outside % to %", preset_number(p.default_value), preset_number(p.min), preset_number(p.max));
     if p.kind == .BOOL && (p.min != 0 || p.max != 1) return "a bool's range is 0 to 1";
     if p.kind == .ENUM && p.enum_names.count != cast(int) (p.max - p.min) + 1 return tprint("it has % names for % values", p.enum_names.count, cast(int) (p.max - p.min) + 1);
     if p.flags & .BYPASS && p.kind != .BOOL return "only a bool can be the bypass";
