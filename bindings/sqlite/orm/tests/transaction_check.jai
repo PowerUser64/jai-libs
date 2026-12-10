@@ -242,6 +242,20 @@ an_inner_block_can_report_to_a_variable_outside_it :: (t: *Test) {
     expect_equal(raw_int(db, "select count(*) from tx_rows"), 1);
 } @test
 
+// The inner block's check leaves a variable from outside it to the outer one, which has to know `inner` is a database.
+// Its refusing twin is compile_fail/tx_inner_iterator_error_never_read_outside.jai.
+an_inner_iterator_can_report_to_a_variable_the_outer_block_reads :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err, inner_err: Sqlite_Error;
+    for transaction(db, *err) {
+        seen: Sqlite_Error;
+        for inner: transaction(db, *inner_err) { _, seen = insert_id(inner, Tx_Row.{n = 1}); }
+        if seen.kind || inner_err.kind { err = seen; break; }
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_int(db, "select count(*) from tx_rows"), 1);
+} @test
+
 reads_need_no_check :: (t: *Test) {
     db := tx_db(); defer close(*db);
     exec(db, "insert into tx_rows(n) values (1)");
