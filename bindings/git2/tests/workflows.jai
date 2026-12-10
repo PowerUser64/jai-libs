@@ -2477,10 +2477,13 @@ every_writer_against_every_link_shape :: (t: *Test) {
             if shape == .TRACKED_LEAF {
                 // A change to a tracked file, for the operation's own check to refuse: libgit2 sees to this one.
                 expect(error.code != .OK, tprint("%: should be refused", label));
+                // Refused means left alone: the link is still there.
+                expect_equal(read_file(t, tprint("%/a.txt", path)), OUTSIDE_TEXT);
             } else {
                 expect(error.code == .CONFLICT, tprint("%: should be refused, got %", label, error_text(error)));
                 expect(contains(error.message, "symbolic link"), tprint("%: %", label, error.message));
             }
+            if writer == .STASH_SAVE for stashes(repo) expect(false, tprint("%: a refused stash left a stash behind", label));
         }
         reset_temporary_storage();
         pin_temp_dir(t);
@@ -2816,4 +2819,108 @@ a_merge_cant_write_a_side_file_through_a_link :: (t: *Test) {
     expect_equal(error.code, Git_Error_Code.CONFLICT);
     expect(contains(error.message, "x~HEAD"), error.message);
     expect(!file_exists(outside), "written through the dangling link");
+} @test
+
+// HEAD's paths count too: the target removing d/f.txt mustn't reach it through a link at d.
+a_link_above_a_path_being_removed_is_refused :: (t: *Test) {
+    c := link_case(t, "removed-below");
+    defer close(*c.repo);
+    if !c.links_work skip(t, no_links(t));
+    expect(file_delete(tprint("%/d/f.txt", c.path)));
+    expect(delete_directory(tprint("%/d", c.path)));
+    gone := commit_all(t, c.repo, "Without d\n");
+    expect_equal(reset(c.repo, c.tip, .HARD).code, Git_Error_Code.OK);
+    replace_with_link(t, c, "d", c.outside_folder, to_folder = true);
+    error := reset(c.repo, gone, .HARD);
+    expect_equal(error.code, Git_Error_Code.CONFLICT);
+    expect(contains(error.message, "symbolic link 'd'"), error.message);
+    expect_outside_untouched(t, c);
+} @test
+
+// The index isn't the working tree: a link there is no reason to refuse.
+applying_to_the_index_ignores_links_in_the_working_tree :: (t: *Test) {
+    c := link_case(t, "apply-index");
+    defer close(*c.repo);
+    if !c.links_work skip(t, no_links(t));
+    replace_with_link(t, c, "d", c.outside_folder, to_folder = true);
+    text := "diff --git a/d/f.txt b/d/f.txt\n--- a/d/f.txt\n+++ b/d/f.txt\n@@ -1 +1 @@\n-inner\n+changed\n";
+    diff, parse_error := parse_patch(text);
+    defer close(*diff);
+    expect_equal(parse_error.code, Git_Error_Code.OK);
+    error := apply(c.repo, diff, .INDEX);
+    expect(error.code == .OK, error_text(error));
+    id, found := index_blob(c.repo, "d/f.txt");
+    expect(found && id == blob_id("changed\n"));
+    expect_outside_untouched(t, c);
+} @test
+
+// A stash's own tree: a new file staged, so in no other commit of the stash, and not in HEAD.
+applying_a_stash_looks_at_its_staged_new_files :: (t: *Test) {
+    c := link_case(t, "stash-staged");
+    defer close(*c.repo);
+    if !c.links_work skip(t, no_links(t));
+    write_file(t, c.repo, "s/new.txt", "new\n");
+    index := open_index(c.repo);
+    defer close(*index);
+    expect_equal(add_path(*index, "s/new.txt").code, Git_Error_Code.OK);
+    expect_equal(write(*index).code, Git_Error_Code.OK);
+    _, stash_error := stash_save(c.repo, ADA);
+    expect(stash_error.code == .OK, error_text(stash_error));
+    replace_with_link(t, c, "s", c.outside_folder, to_folder = true);
+    error := stash_apply(c.repo);
+    expect_equal(error.code, Git_Error_Code.CONFLICT);
+    expect_outside_untouched(t, c);
+} @test
+
+// A tracked link named as a submodule's folder: tracked or not, a submodule never goes through one.
+a_tracked_link_as_a_submodule_folder_is_refused :: (t: *Test) {
+    pin_temp_dir(t);
+    repo, path := new_repository(t, "sub-tracked-link");
+    defer close(*repo);
+    outside := tprint("%/sub-tracked-link-outside", temp_dir(t));
+    make_directory_if_it_does_not_exist(outside, recursive = true);
+    if !make_symlink(outside, tprint("%/sub", path), to_folder = true) skip(t, no_links(t));
+    write_file(t, repo, ".gitmodules", "[submodule \"sub\"]\n\tpath = sub\n\turl = /nowhere\n");
+    index := open_index(repo);
+    defer close(*index);
+    expect_equal(add_data(*index, "sub", outside, .LINK).code, Git_Error_Code.OK);
+    expect_equal(write(*index).code, Git_Error_Code.OK);
+    error := update_submodule(repo, "sub");
+    expect_equal(error.code, Git_Error_Code.CONFLICT);
+    expect(contains(error.message, "symbolic link 'sub'"), error.message);
+    names := file_list(outside, recursive = true, follow_directory_symlinks = false,, temp);
+    expect_equal(names.count, 0);
+} @test
+
+// A .gitignore that is a link isn't read, as `git` since 2.32 doesn't read one.
+a_gitignore_that_is_a_link_isnt_read :: (t: *Test) {
+    pin_temp_dir(t);
+    repo, path := new_repository(t, "ignore-link-file");
+    defer close(*repo);
+    rules := tprint("%/rules-outside", temp_dir(t));
+    write_entire_file(rules, "*.q\n");
+    if !make_symlink(rules, tprint("%/.gitignore", path)) skip(t, no_links(t));
+    got, error := is_ignored(repo, "a.q");
+    expect_equal(error.code, Git_Error_Code.OK);
+    expect(!got, "a .gitignore that's a link should not be read");
+} @test
+
+// .git/info/exclude beats core.excludesFile, which still counts where nothing else says.
+ignore_files_rank_as_git_ranks_them :: (t: *Test) {
+    pin_temp_dir(t);
+    repo, path := new_repository(t, "ignore-rank");
+    defer close(*repo);
+    global_file := tprint("%/global-ignore", temp_dir(t));
+    write_entire_file(global_file, "both.y\nonly-global.y\n");
+    write_file(t, repo, ".git/info/exclude", "!both.y\n");
+    config := open_config(repo, .LOCAL);
+    defer close(*config);
+    expect_equal(set_string(config, "core.excludesFile", global_file).code, Git_Error_Code.OK);
+    got := is_ignored(repo, "both.y");
+    expect(!got, ".git/info/exclude should beat core.excludesFile");
+    got = is_ignored(repo, "only-global.y");
+    expect(got, "core.excludesFile should count");
+    if !have_git() skip(t, no_git(t));
+    run_git(t, path, "check-ignore", "--no-index", "-q", "--", "both.y", expect_exit = 1);
+    run_git(t, path, "check-ignore", "--no-index", "-q", "--", "only-global.y");
 } @test
