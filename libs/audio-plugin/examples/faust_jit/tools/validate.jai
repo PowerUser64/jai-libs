@@ -1,6 +1,5 @@
 // Runs the validators on the Faust JIT example, as tools/run_pluginval.jai and tools/run_vst3_validator.jai do for
-// the other examples: clap-validator on FaustJit.clap and on the test case whose program doesn't compile (less one
-// test, below); pluginval at
+// the other examples: clap-validator on FaustJit.clap and on the test case whose program doesn't compile; pluginval at
 // strictness 10 with its GUI tests (under xvfb-run on Linux) on the VST3 build, and the Audio Unit on
 // macOS (installed in ~/Library/Audio/Plug-Ins/Components first); and Steinberg's validator on FaustJit.vst3.
 // Build the example and run its tests first (they make .build/cases/), and fetch or build the validators with
@@ -29,10 +28,9 @@ main :: () {
         broken := tprint("%/.build/cases/broken/FaustJit.clap", example);
         if !file_exists(broken) die("validate: % isn't there; run the example's tests first", broken);
         run(cv, "validate", tprint("%/FaustJit.clap", example));
-        // With no parameters, clap-validator 0.4.1's param-conversions divides by zero and stops ("attempt to divide by
-        // zero. This is a bug in the validator": 4000usize.div_ceil(param_info.len()) in tests/plugin_instance/
-        // params.rs; later versions skip the test for a plugin with no parameters). So it's left out for this case.
-        run(cv, "validate", broken, "-x", "param-conversions");
+        // Every test, param-conversions too: with no parameters, the release 0.4.1 divided by zero there, and the commit
+        // tools/fetch_validator.jai builds skips it instead (upstream 1a75a3c and 55b2f13).
+        run(cv, "validate", broken);
     }
     if wanted("pluginval") {
         program, ok := read_entire_file(".build/pluginval/path.txt");
