@@ -89,7 +89,7 @@ main :: () {
             }
         }
         for full {
-            if abs(half[it_index] - it * 0.5) > 1e-6 {
+            if abs(half[it_index] - it * 0.5) > 1.0e-6 {
                 array_add(*failures, tprint("sample % at half volume is %, not % / 2", it_index, half[it_index], it));
                 break;
             }
