@@ -702,7 +702,6 @@ presets_through_the_formats :: (t: *Test) {
     clap_editor_checks();
     vst3_has_the_editors_selector_and_no_list();
     lv2_lists_presets_in_its_turtle();
-    plugins_with_no_presets_are_as_they_were();
     #if OS == .MACOS au_checks();
 } @test
 #scope_file
@@ -1118,46 +1117,75 @@ lv2_lists_presets_in_its_turtle :: () {
 }
 
 // Parameter ids, what's said about them, and state bytes, for plugins with no presets, against what trunk's own builds
-// said before presets came in. tests/golden/no_presets.txt was written by this same procedure run on trunk (c691d2b).
-plugins_with_no_presets_are_as_they_were :: () {
-    build_once("examples/gain/build.jai");
-    build_once("examples/synth/build.jai");
-    build_once("tests/features/build.jai");
-    build_once("tests/probe/build.jai");
-    text := describe_plugins_with_no_presets();
-    path := plugin_path("tests/golden/no_presets.txt");
-    golden, ok := read_entire_file(path, log_errors = false);
-    if replace(golden, "\r\n", "\n") != text {
-        write_entire_file(plugin_path("tests/golden/no_presets.actual.txt"), text);
-        expect(false, tprint("no_presets.txt differs: see no_presets.actual.txt (file read: %)", ok));
+// said before presets came in. tests/golden/no_presets.txt was written by this same description run on trunk (c691d2b),
+// one "# <plugin>" section each. Run from the tests that build these plugins, tests/clap.jai's (Gain, Synth, Probe) and
+// tests/features.jai's (Features), as two builds of one plugin at once clash: run as a test of its own, building them
+// too, the linker once couldn't find Synth's objects (verify_branch, both toolchains).
+#scope_export
+NO_PRESETS_PLUGINS :: string.["examples/gain/Gain", "examples/synth/Synth", "tests/features/Features", "tests/probe/Probe"];
+
+a_plugin_with_no_presets_is_as_it_was :: (relative: string) {
+    text := describe_plugin_with_no_presets(relative);
+    golden := no_presets_golden();
+    if golden_section(golden, relative) != text {
+        actual := tprint("tests/golden/no_presets.%.actual.txt", path_filename(relative));
+        write_entire_file(plugin_path(actual), text);
+        expect(false, tprint("no_presets.txt differs for %: see %", relative, actual));
     }
-    // Nor do their Turtle files say anything of presets.
-    expect(!contains(read_entire_file(plugin_path("examples/gain/Gain.lv2/manifest.ttl"),, temp), "pset"));
-    // They offer nothing about presets.
-    for relative: string.["examples/gain/Gain.clap", "examples/synth/Synth.clap", "tests/features/Features.clap"] {
-        library, error := open_clap(plugin_path(relative));
-        expect_equal(error, "");
-        defer close(*library);
-        _, found := list_clap_presets(*library);
-        expect(!found, tprint("% has a preset-discovery factory", relative));
-        _, found_compat := list_clap_presets(*library, C.CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT);
-        expect(!found_compat);
-        plugin := create_plugin(*library, library.plugins[0].id, 48000, 64);
-        defer close(*plugin);
-        expect(plugin.plugin.get_extension(plugin.plugin, C.CLAP_EXT_PRESET_LOAD.data) == null, tprint("% has preset-load", relative));
-        expect(plugin.plugin.get_extension(plugin.plugin, C.CLAP_EXT_PRESET_LOAD_COMPAT.data) == null);
-        expect(!load_clap_preset(plugin, PRESET_KIND_PLUGIN, null, "Init"));
-    }
+    // Nor does its Turtle say anything of presets.
+    expect(!contains(read_entire_file(plugin_path(tprint("%.lv2/manifest.ttl", relative)),, temp), "pset"), relative);
+    // It offers nothing about presets.
+    library, error := open_clap(plugin_path(tprint("%.clap", relative)));
+    expect_equal(error, "");
+    defer close(*library);
+    _, found := list_clap_presets(*library);
+    expect(!found, tprint("% has a preset-discovery factory", relative));
+    _, found_compat := list_clap_presets(*library, C.CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT);
+    expect(!found_compat);
+    plugin := create_plugin(*library, library.plugins[0].id, 48000, 64);
+    defer close(*plugin);
+    expect(plugin.plugin.get_extension(plugin.plugin, C.CLAP_EXT_PRESET_LOAD.data) == null, tprint("% has preset-load", relative));
+    expect(plugin.plugin.get_extension(plugin.plugin, C.CLAP_EXT_PRESET_LOAD_COMPAT.data) == null);
+    expect(!load_clap_preset(plugin, PRESET_KIND_PLUGIN, null, "Init"));
 }
 
-describe_plugins_with_no_presets :: () -> string {
+// The golden file has a section for each of NO_PRESETS_PLUGINS and nothing else, so none goes unchecked.
+no_presets_golden_has_every_plugin :: () {
+    headers: [..] string;
+    headers.allocator = temp;
+    for split(no_presets_golden(), "\n",, temp) if begins_with(it, "# ") array_add(*headers, slice(it, 2, it.count - 2));
+    expect_equal(headers.count, NO_PRESETS_PLUGINS.count);
+    if headers.count != NO_PRESETS_PLUGINS.count return;
+    for NO_PRESETS_PLUGINS expect_equal(headers[it_index], it);
+}
+#scope_file
+
+no_presets_golden :: () -> string {
+    golden, ok := read_entire_file(plugin_path("tests/golden/no_presets.txt"), log_errors = false,, temp);
+    expect(ok, "can't read tests/golden/no_presets.txt");
+    return replace(golden, "\r\n", "\n",, temp);
+}
+
+// One plugin's section: its "# <relative>" line up to the next line starting "# ", or the end. "" if it has none.
+golden_section :: (golden: string, relative: string) -> string {
+    header := tprint("# %\n", relative);
+    start := ifx begins_with(golden, header) then 0 else find_index_from_left(golden, tprint("\n%", header));
+    if start < 0 return "";
+    if start > 0 start += 1;
+    rest := slice(golden, start + header.count, golden.count - start - header.count);
+    end := find_index_from_left(rest, "\n# ");
+    if end >= 0 rest = slice(rest, 0, end + 1);
+    return tprint("%1%2", header, rest);
+}
+
+describe_plugin_with_no_presets :: (relative: string) -> string {
     b: String_Builder;
     b.allocator = temp;
     hex :: (b: *String_Builder, bytes: [] u8) {
         for bytes print_to_builder(b, "%", formatInt(it, base = 16, minimum_digits = 2));
         append(b, "\n");
     }
-    for relative: string.["examples/gain/Gain", "examples/synth/Synth", "tests/features/Features", "tests/probe/Probe"] {
+    {
         print_to_builder(*b, "# %\n", relative);
         {
             library, error := open_clap(plugin_path(tprint("%.clap", relative)));
@@ -1192,13 +1220,31 @@ describe_plugins_with_no_presets :: () -> string {
     return builder_to_string(*b,, temp);
 }
 
+#scope_export
+#if OS == .MACOS {
+// Run from tests/clap.jai's one test, which builds Gain.
+au_plugins_with_no_presets_have_no_list :: () {
+    unit, error := open_au(plugin_path("examples/gain/Gain.component"), 48000, 64);
+    expect_equal(error, "");
+    if error return;
+    defer close(*unit);
+    list, status := factory_presets(unit);
+    expect_equal(status, -10879);     // kAudioUnitErr_InvalidProperty
+    expect_equal(list.count, 0);
+    // The state's bytes, as ever: tests/au.jai has them written out.
+    number, name := present_preset(unit);
+    expect_equal(number, -1);
+    expect_equal(name, "Untitled");
+}
+}
+#scope_file
+
 #if OS == .MACOS {
 
 au_checks :: () {
     au_lists_and_loads_presets();
     au_many_parameters_load_whole();
     au_editor_interrupted_by_a_preset();
-    au_plugins_with_no_presets_have_no_list();
 }
 
 au_lists_and_loads_presets :: () {
@@ -1289,21 +1335,6 @@ au_editor_interrupted_by_a_preset :: () {
     expect_equal(number, 2);
     expect_equal(name, "Bright Band");
     expect_equal(param_value(unit, unit.params[find_param(unit, "Steps")].id), 9.0);
-}
-
-au_plugins_with_no_presets_have_no_list :: () {
-    build_once("examples/gain/build.jai");
-    unit, error := open_au(plugin_path("examples/gain/Gain.component"), 48000, 64);
-    expect_equal(error, "");
-    if error return;
-    defer close(*unit);
-    list, status := factory_presets(unit);
-    expect_equal(status, -10879);     // kAudioUnitErr_InvalidProperty
-    expect_equal(list.count, 0);
-    // The state's bytes, as ever: tests/au.jai has them written out.
-    number, name := present_preset(unit);
-    expect_equal(number, -1);
-    expect_equal(name, "Untitled");
 }
 
 }
