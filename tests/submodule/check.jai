@@ -392,7 +392,11 @@ cleanup_fails :: (project: string) {
         folder := tprint("%/lib/%", zstd, HOST);
         kept := tprint("%.before-build", folder);
         write_entire_file(tprint("%/tools/build_libs.jai", zstd), tprint("#import \"Basic\"; #import \"File\"; #import \"File_Utilities\";\nmain :: () { set_working_directory(tprint(\"%\", #filepath)); write_entire_file(\"lib/%/%\", \"built here\"); }\n", "%..", HOST, ZSTD_ARCHIVE));
-        passes("making the library's lib read-only", project, "chmod", "555", folder);
+        // A read-only folder inside: macOS won't even rename a read-only folder, so that wouldn't get as far as the cleanup.
+        stuck := tprint("%/stuck", folder);
+        make_directory_if_it_does_not_exist(stuck);
+        write_entire_file(tprint("%/file", stuck), "x");
+        passes("making a folder in the library's lib read-only", project, "chmod", "555", stuck);
         refuses("a build whose cleanup fails", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force"], .[".before-build"], .["ALL "]);
         passes("making it writable", project, "chmod", "-R", "u+w", kept);
         delete_directory_tree(kept);
