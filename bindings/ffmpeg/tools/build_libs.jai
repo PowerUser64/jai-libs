@@ -93,7 +93,8 @@ PROTOCOLS :: string.["file", "pipe", "data"];
 main :: () {
     root := tprint("%..", #filepath);
     set_working_directory(root);
-    root = get_working_directory();
+    // With forward slashes on Windows too: it goes into a pkg-config file and through bash, where backslashes are escapes.
+    root = replace(get_working_directory(), "\\", "/");
 
     use_zig := false;
     cross_arm := false;
@@ -174,7 +175,7 @@ main :: () {
         // Everything runs in one MSYS2 bash: the inherited PATH has MSVC, and /usr/bin has make and friends. The
         // MSYS2 link.exe does not matter here because FFmpeg's compat/windows/mslink picks the one next to cl.
         command: String_Builder;
-        print_to_builder(*command, "set -e; export PATH=\"/usr/bin:$PATH:/mingw64/bin\"; export PKG_CONFIG_PATH=; export PKG_CONFIG_LIBDIR='%'; bash ../%/configure", pkg_config_dir, source_name);
+        print_to_builder(*command, "set -e; export PATH=\"/usr/bin:$PATH:/mingw64/bin\"; export PKG_CONFIG_PATH=; export PKG_CONFIG_LIBDIR=\"%\"; bash ../%/configure", pkg_config_dir, source_name);
         for configure print_to_builder(*command, " '%'", it);
         print_to_builder(*command, " && make -j% && make install", jobs);
         run(tprint("%/usr/bin/bash.exe", msys2), "-c", builder_to_string(*command), cwd = build);
