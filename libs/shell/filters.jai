@@ -8,6 +8,7 @@ Shell_Reader :: struct {
     start: int;
     scanned: int;   // bytes after `start` known to hold no newline
     eof: bool;
+    stop: *bool;    // set when the job gives up on its pipes (a timeout or a kill); reads then end
 }
 
 // The output of a filter stage, buffered. `closed` turns true when the next stage stopped reading (as `head` does);
@@ -16,6 +17,7 @@ Shell_Writer :: struct {
     fd: Fd;
     buffer: [..] u8;
     closed: bool;
+    stop: *bool;
 }
 
 // The next line, without its "\n" (or "\r\n"); `ok` is false at the end of the input. A last line without a newline
@@ -87,7 +89,7 @@ write_line :: (w: *Shell_Writer, text: string) -> bool {
 
 flush :: (w: *Shell_Writer) -> bool {
     if w.closed return false;
-    if w.buffer.count && !os_write_all(w.fd, w.buffer.data, w.buffer.count) w.closed = true;
+    if w.buffer.count && !os_write_all_stoppable(w.fd, w.buffer.data, w.buffer.count, w.stop) w.closed = true;
     w.buffer.count = 0;
     return !w.closed;
 }
@@ -213,7 +215,7 @@ fill :: (r: *Shell_Reader) {
         r.start = 0;
     }
     array_reserve(*r.data, r.data.count + 65536);
-    n := os_read(r.fd, r.data.data + r.data.count, 65536);
+    n := os_read_stoppable(r.fd, r.data.data + r.data.count, 65536, r.stop);
     if n <= 0 { r.eof = true; return; }
     r.data.count += n;
 }
