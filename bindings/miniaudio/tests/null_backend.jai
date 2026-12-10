@@ -47,12 +47,60 @@ run_for :: (device: *Miniaudio_Device, ms: s32) -> Miniaudio_Error {
     return stop(device);
 }
 
+// How the rate is judged. The null device's clock is absolute: it delivers period k once the clock reaches it, and a
+// thread that wakes late delivers everything it owes with no waiting. So a stalled thread (or a runner whose whole VM
+// stalled) only ever makes a call late, which can't make the frames look ahead of the clock; and it catches up, so
+// a right device gets back to the clock soon after any stall, where one at the wrong rate drifts away for good.
+// Comparing the frames with the time at one moment, the last call, can't tell these apart: stop can arrive while the
+// device is still catching up, as in CI run 48467070729 on macos-x64, 12% short after a 1 s sleep that took 1.3 s.
+// So every call is kept, and judged by two things that a stall can't fake:
+// - never ahead of the clock, counted from before start, by more than the tolerance: catches too fast;
+// - in the last quarter of the run, back to the clock at least once, within the tolerance: catches too slow. The run
+//   goes on past 1 s, up to 10 s, until that happens. A device at the wrong rate never does, and only drifts further.
+Rate_Point :: struct {
+    at_s: float64;          // when the call began
+    frames_before: s64;     // what the calls before it delivered
+}
+
+Rate_Trace :: struct {
+    counter: Counter;
+    points: [4096] Rate_Point;
+    count: s64;             // of points; written by the audio thread, read here atomically
+}
+
+trace_float :: (trace: *Rate_Trace, output: [] float, input: [] float, frames: int) {
+    if trace.count < trace.points.count {
+        trace.points[trace.count] = .{seconds_since_init(), trace.counter.frames};
+        atomic_add(*trace.count, 1);
+    }
+    count(*trace.counter, output, input, frames);
+}
+
+// In frames: the furthest ahead of the clock any call was, and the nearest to it that calls in the last quarter of the
+// time up to `now_s` got (below 0 if ahead). The quarter is of the time, not of the calls made: after a stall this can
+// be looked at before the device has made any call, and its calls from before the stall say nothing about now. Ahead
+// counts from `started_s`, before the device started, and behind from the first call, after its clock started, so a
+// late start or a stall makes neither look worse than it is.
+rate_distances :: (points: [] Rate_Point, rate: float64, started_s: float64, now_s: float64) -> ahead: float64, behind: float64 {
+    if !points.count return 0, FLOAT64_MAX;
+    first := points[0].at_s;
+    tail_from := first + 0.75 * (now_s - first);
+    ahead := -FLOAT64_MAX;
+    behind := FLOAT64_MAX;
+    for points {
+        ahead = max(ahead, it.frames_before - rate * (it.at_s - started_s));
+        if it.at_s >= tail_from behind = min(behind, rate * (it.at_s - first) - it.frames_before);
+    }
+    return ahead, behind;
+}
+
 playback_delivers_frames_at_the_rate_asked :: (t: *Test) {
     audio, error := open_miniaudio(.NULL);
     defer close(*audio);
     require(error.kind == .NONE, error_text(error));
-    c: Counter;
-    device, device_error := open_device(*audio, .{kind = .PLAYBACK, sample_rate = 44100, playback_channels = 3, period_frames = 441, periods = 2}, *c, count_float);
+    trace: Rate_Trace;
+    c := *trace.counter;
+    device, device_error := open_device(*audio, .{kind = .PLAYBACK, sample_rate = 44100, playback_channels = 3, period_frames = 441, periods = 2}, *trace, trace_float);
     defer close(*device);
     require(device_error.kind == .NONE, error_text(device_error));
     expect_equal(device.backend, Miniaudio_Backend.NULL);
@@ -65,9 +113,19 @@ playback_delivers_frames_at_the_rate_asked :: (t: *Test) {
     expect_equal(device.playback_name, "NULL Playback Device");
     expect(!is_started(device));
 
+    // The periods it fills ahead and the timer's granularity.
+    TOLERANCE :: 3.0 * 441;
+    started_s := seconds_since_init();
     require(start(*device).kind == .NONE);
     expect(is_started(device));
-    sleep_milliseconds(1000);
+    judged_s: float64;
+    while true {
+        sleep_milliseconds(50);
+        judged_s = seconds_since_init();
+        if judged_s - started_s < 1 continue;
+        _, behind := rate_distances(array_view(trace.points, 0, atomic_read(*trace.count)), 44100, started_s, judged_s);
+        if behind <= TOLERANCE || judged_s - started_s >= 10 break;
+    }
     require(stop(*device).kind == .NONE);
     expect(!is_started(device));
 
@@ -83,14 +141,80 @@ playback_delivers_frames_at_the_rate_asked :: (t: *Test) {
     expect_equal(c.input_samples, 0);
     expect(c.temp_ok);
 
-    // The null device keeps time: between the first call and the last, the frames delivered match the clock, give or
-    // take the periods it fills ahead and one period of the timer's granularity.
-    elapsed := c.last_call_s - c.first_call_s;
+    points := array_view(trace.points, 0, atomic_read(*trace.count));
+    require(points.count > 1, "the device made no calls");
+    expect(points.count < trace.points.count, "more calls than a device at this rate can make in 10 s");
+    elapsed := points[points.count - 1].at_s - points[0].at_s;
     expect(elapsed > 0.8, tprint("the calls spanned only % s of the 1 s", elapsed));
-    delivered_after_first := cast(float64) (frames - 441);
-    expected := elapsed * 44100;
-    log(t, "% frames in % s: % per second", delivered_after_first, elapsed, delivered_after_first / elapsed);
-    expect(abs(delivered_after_first - expected) <= 0.05 * expected + 3 * 441, tprint("% frames over % s, expected about %", delivered_after_first, elapsed, expected));
+    ahead, behind := rate_distances(points, 44100, started_s, judged_s);
+    log(t, "% calls over % s: at most % frames ahead of the clock, and within % of it in the last quarter", points.count, elapsed, ahead, behind);
+    expect(ahead <= TOLERANCE, tprint("% frames ahead of the clock: too fast", ahead));
+    expect(behind <= TOLERANCE, tprint("still % frames behind the clock after % s: too slow", behind, elapsed));
+} @test
+
+// The judgement alone, on runs of known shape, so what it catches doesn't depend on this machine's timing. A run of
+// `seconds` at `speed` times the rate asked for, with the thread stalled from `stall_at` for `stall_for`.
+made_up_run :: (points: *[..] Rate_Point, seconds: float64, speed: float64, stall_at: float64 = -1, stall_for: float64 = 0, stop_in_burst := false) {
+    points.count = 0;
+    RATE :: 44100.0;
+    PERIOD :: 441;
+    k := 0;
+    while true {
+        due := (k * PERIOD) / (RATE * speed);
+        at := due;
+        if stall_at >= 0 && due >= stall_at at = max(due, stall_at + stall_for);
+        if at > seconds break;
+        // A stop arriving in the burst after the stall cuts the run there: the stall's last call is the last.
+        if stop_in_burst && stall_at >= 0 && due >= stall_at && due > stall_at + 0.5 * stall_for break;
+        array_add(points, .{at, k * PERIOD});
+        k += 1;
+    }
+}
+
+rate_judgement_tells_a_stall_from_a_wrong_rate :: (t: *Test) {
+    points: [..] Rate_Point;
+    defer array_free(points);
+    TOLERANCE :: 3.0 * 441;
+
+    made_up_run(*points, 1, 1);
+    ahead, behind := rate_distances(points, 44100, 0, 1);
+    expect(ahead <= TOLERANCE && behind <= TOLERANCE, "a right device, undisturbed");
+
+    // A stall in the middle, then the catching up: the frames are short only for a moment.
+    made_up_run(*points, 1, 1, stall_at = 0.5, stall_for = 0.2);
+    ahead, behind = rate_distances(points, 44100, 0, 1);
+    expect(ahead <= TOLERANCE && behind <= TOLERANCE, "a right device, stalled mid-run");
+
+    // Stopped in the burst after a stall: behind at that moment, so the test goes on rather than judging here.
+    made_up_run(*points, 1.3, 1, stall_at = 0.85, stall_for = 0.45, stop_in_burst = true);
+    _, behind = rate_distances(points, 44100, 0, 1.3);
+    expect(behind > TOLERANCE, "stopped mid-burst, the last quarter never got back to the clock");
+    // Looked at just after a stall, before the device has run at all: its calls from before the stall don't count.
+    made_up_run(*points, 0.85, 1);
+    _, behind = rate_distances(points, 44100, 0, 1.3);
+    expect(behind > TOLERANCE, "no calls since the stall");
+    // The same device run on past the stall gets back to the clock.
+    made_up_run(*points, 2, 1, stall_at = 0.85, stall_for = 0.45);
+    _, behind = rate_distances(points, 44100, 0, 2);
+    expect(behind <= TOLERANCE, "a right device, run past its stall");
+
+    // The wrong rate fails, and neither more time nor a stall rescues it.
+    for speed: float64.[0.5, 0.9, 0.95] for seconds: float64.[1, 2, 10] {
+        made_up_run(*points, seconds, speed);
+        _, behind = rate_distances(points, 44100, 0, seconds);
+        expect(behind > TOLERANCE, tprint("% times the rate over % s", speed, seconds));
+        made_up_run(*points, seconds, speed, stall_at = 0.5 * seconds, stall_for = 0.1);
+        _, behind = rate_distances(points, 44100, 0, seconds);
+        expect(behind > TOLERANCE, tprint("% times the rate over % s, stalled", speed, seconds));
+    }
+    for speed: float64.[1.05, 1.1, 2] for seconds: float64.[1, 2, 10] {
+        made_up_run(*points, seconds, speed);
+        ahead, _ = rate_distances(points, 44100, 0, seconds);
+        expect(ahead > TOLERANCE, tprint("% times the rate over % s", speed, seconds));
+        made_up_run(*points, seconds, speed, stall_at = 0.5 * seconds, stall_for = 0.1);
+        ahead, _ = rate_distances(points, 44100, 0, seconds);
+        expect(ahead > TOLERANCE, tprint("% times the rate over % s, stalled", speed, seconds));
+    }
 } @test
 
 capture_gives_silence_in_periods :: (t: *Test) {
