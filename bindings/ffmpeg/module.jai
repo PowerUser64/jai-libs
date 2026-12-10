@@ -42,7 +42,6 @@
 
 #scope_module
 C :: #import,file "c/module.jai";
-Strings :: #import "String";
 #scope_export
 
 // FFmpeg's pixel formats, under its own short names: `.YUV420P`, `.RGB24`, `.NONE`.
@@ -1610,6 +1609,8 @@ add_video_stream :: (writer: *Media_Writer, settings: Media_Video_Settings) -> *
         encoder.global_quality = cast(s32) (settings.quality * C.FF_QP2LAMBDA);
     }
     encoder.thread_count = cast(s32) settings.threads;
+    // Square pixels, as from most sources. Unset, it would be 0/1, which most encoders take as unknown, but PNG's writes as is.
+    encoder.sample_aspect_ratio = .{ num = 1, den = 1 };
     encoder.pix_fmt = settings.pixel_format;
     if encoder.pix_fmt == .NONE {
         supported: *void;
@@ -2129,6 +2130,25 @@ append_plain_text :: (out: *[..] u8, text: string) {
     }
 }
 
+// Whether an hls writer's segments are fragmented MP4, as the muxer itself reads its options: FFmpeg takes
+// `hls_segment_type=fmp4` or `=1`. The muxer applies the options again when the header is written, to the same value.
+hls_writes_fmp4 :: (writer: *Media_Writer) -> bool {
+    HLS_SEGMENT_TYPE_FMP4 :: 1; // SEGMENT_TYPE_FMP4 in libavformat/hlsenc.c
+    if !writer.format.priv_data return false;
+    if writer.options {
+        dictionary: *C.AVDictionary;
+        defer C.av_dict_free(*dictionary);
+        if C.av_dict_parse_string(*dictionary, temp_c_string(writer.options), "=", ":", 0) >= 0 {
+            entry := C.av_dict_get(dictionary, "hls_segment_type", null, 0);
+            // A value the muxer refuses is left for begin_writing to report.
+            if entry C.av_opt_set(writer.format.priv_data, "hls_segment_type", entry.value, 0);
+        }
+    }
+    value: s64;
+    if C.av_opt_get_int(writer.format.priv_data, "hls_segment_type", 0, *value) < 0 return false;
+    return value == HLS_SEGMENT_TYPE_FMP4;
+}
+
 dictionary_value :: (dictionary: *C.AVDictionary, key: string) -> string {
     entry := C.av_dict_get(dictionary, temp_c_string(key), null, 0);
     if !entry return "";
@@ -2346,7 +2366,7 @@ add_encoded_stream :: (writer: *Media_Writer, encoder_in: *C.AVCodecContext, cod
     encoder := encoder_in;
     // The hls muxer asks for global headers, for its fragmented MP4 segments. MPEG-TS has nowhere to keep them, and an MPEG-4
     // encoder asked for them leaves the stream without any, so no segment could be decoded.
-    in_mpegts_segments := to_string(writer.format.oformat.name) == "hls" && !Strings.contains(writer.options, "hls_segment_type=fmp4");
+    in_mpegts_segments := to_string(writer.format.oformat.name) == "hls" && !hls_writes_fmp4(writer);
     if writer.format.oformat.flags & C.AVFMT_GLOBALHEADER && !in_mpegts_segments encoder.flags |= C.AV_CODEC_FLAG_GLOBAL_HEADER;
     dictionary: *C.AVDictionary;
     defer C.av_dict_free(*dictionary);

@@ -58,7 +58,7 @@ Everything is off (`--disable-everything --disable-autodetect --disable-network`
 
 | Kind | Components |
 |---|---|
-| Video decoders | h264, hevc, vp8, vp9, mpeg1video, mpeg2video, mpeg4, h263, mjpeg, prores, dnxhd, theora, ffv1, ffvhuff, huffyuv, utvideo, rawvideo, qtrle, and AV1 through dav1d, 8 and 10 bits |
+| Video decoders | h264, hevc, vp8, vp9, mpeg1video, mpeg2video, mpeg4, h263, mjpeg, prores, dnxhd, theora, ffv1, ffvhuff, huffyuv, utvideo, rawvideo, qtrle, and AV1 through dav1d, 8, 10 and 12 bits, as the decoder `libdav1d` |
 | Video encoders | mpeg4, mpeg2video, mpeg1video, h263, mjpeg, prores, prores_ks, dnxhd, ffv1, ffvhuff, huffyuv, utvideo, rawvideo |
 | Image codecs | png, gif, bmp, tiff, qoi, targa, pam, pbm, pgm, pgmyuv, ppm, and a webp decoder |
 | Audio decoders | aac, aac_latm, mp1, mp2, mp3, flac, alac, vorbis, opus, ac3, eac3, wavpack, pcm (many), adpcm_ms, adpcm_ima_wav |
@@ -72,9 +72,11 @@ Everything is off (`--disable-everything --disable-autodetect --disable-network`
 What that leaves out, and why:
 
 - **H.264, HEVC, VP8, VP9 and AV1 encoders**: FFmpeg has no native ones for these. x264 and x265 are GPL external libraries. `add_video_stream` with `.H264` fails with a clear error. For an MP4 that plays widely, use MPEG-4 Part 2 (the default here) or copy existing H.264 packets with `add_copy_stream`.
-- **APNG, EXR**: not in the list. zlib is here, so Matroska and MP4 files with zlib-compressed headers should now open, but no test here has one.
+- **APNG, EXR**: not in the list.
 - **Hardware acceleration, capture devices, network**: disabled.
 - **The `dash` muxer, the `hls` demuxer, bitmap subtitles (DVD, Blu-ray), `drawtext`, and the `zscale` and `tonemap` filters**: not in the list. HDR video can be decoded, but not tone mapped to ordinary colors.
+
+AV1 files open like any other, as FFmpeg picks the decoder by codec. By name, it's `libdav1d`: `ffmpeg_has_decoder("libdav1d")` is true, and `ffmpeg_has_decoder("av1")` is false, because FFmpeg's own `av1` decoder, which needs hardware, isn't built. 12-bit AV1 decodes too, and Matroska files with zlib-compressed headers open, both checked by hand against a separate ffmpeg; the tests here have neither.
 
 ## API
 
@@ -223,7 +225,7 @@ jaic tools/generate.jai -interp                # regenerate c/module.jai from ve
 
 The published Linux archives are built with `-- zig` and `-- zig-arm64`, which use `zig cc` for a glibc 2.28 floor. That's a convenience only: everything also builds with plain `cc`, which is what the workflow does.
 
-zlib's names are all `ffmpeg_z_...` in the archive, so it can't clash with the zlib in another library, or be quietly replaced by one. The script edits the unpacked `zconf.h` for that, with zlib's own `Z_PREFIX` as the first step, and fails if the finished archive defines an ordinary zlib name. It also fails if `CONFIG_GPL`, `CONFIG_NONFREE` or `CONFIG_VERSION3` are on, if PNG, HLS or dav1d fell out of the build, or if the archive holds no dav1d assembly. dav1d's assembly is on for all five platforms: NASM on x64, including with MSVC, and the C compiler's assembler on ARM. The AV1 clips in `tests/data/` were generated, with no third-party content: its README has the commands, and where the expected hashes come from.
+zlib's names are all `ffmpeg_z_...` in the archive, so it can't clash with the zlib in another library, or be quietly replaced by one. The script edits the unpacked `zconf.h` for that, with zlib's own `Z_PREFIX` as the first step, and fails if the finished archive defines an ordinary zlib name. It also fails if `CONFIG_GPL`, `CONFIG_NONFREE` or `CONFIG_VERSION3` are on, if PNG, HLS or dav1d fell out of the build, or if the archive holds no dav1d assembly. dav1d's assembly is on for all five platforms: NASM on x64, including with MSVC, and the C compiler's assembler on ARM. dav1d's own names aren't prefixed: the archive defines 2,132 global `dav1d_...` names, which would clash with another copy of dav1d linked into the same program. No other library here carries one. The AV1 clips in `tests/data/` were generated, with no third-party content: its README has the commands, and where the expected hashes come from.
 
 `.github/actions/setup/action.yml` installs those tools, and `.github/workflows/ffmpeg.yml` tests on all five platforms. `c/c_extra.jai` holds the few hand-written declarations: the function-like macros, `ptrdiff_t`, and the `va_list` functions that the generator omits. C `long` appears once in the public headers, in `AVIOContext`, and changes its layout on Windows: `generate.jai` patches that and adds checks.
 

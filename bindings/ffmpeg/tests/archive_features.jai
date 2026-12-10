@@ -23,6 +23,9 @@ the_build_is_lgpl_with_only_what_was_asked_for :: (t: *Test) {
         expect(!has_option(configuration, it), it);
     }
     expect_equal(ffmpeg_license(), "LGPL version 2.1 or later");
+    // AV1 is dav1d's, by name; FFmpeg's own av1 decoder only drives hardware, and isn't built. The README says so.
+    expect(ffmpeg_has_decoder("libdav1d"), "no libdav1d decoder");
+    expect(!ffmpeg_has_decoder("av1"), "an av1 decoder that isn't dav1d");
 } @test
 
 // HLS is file paths only: this list is what stops the muxer reaching anything else.
@@ -67,6 +70,10 @@ Read_Png :: struct {
     color_type: int;
     pixels: [] u8;  // rows with no filter bytes
     compressed: int;
+    has_phys: bool; // pHYs: pixels per unit across and down, and whether the unit is the metre
+    phys_x: int;
+    phys_y: int;
+    phys_unit: int;
 }
 
 paeth :: (a: int, b: int, c: int) -> int {
@@ -98,6 +105,10 @@ read_png_by_hand :: (bytes: string, channels: int) -> Read_Png, bool {
         if kind == "IHDR" {
             png.width, png.height = be32(data), be32(data + 4);
             png.depth, png.color_type = data[8], data[9];
+        } else if kind == "pHYs" {
+            if !expect_equal(size, 9, "pHYs size") return png, false;
+            png.has_phys = true;
+            png.phys_x, png.phys_y, png.phys_unit = be32(data), be32(data + 4), data[8];
         } else if kind == "IDAT" {
             for 0..size - 1 array_add(*idat, data[it]);
         } else if kind == "IEND" {
@@ -178,6 +189,11 @@ png_written_here_holds_the_exact_pixels :: (t: *Test) {
         expect_equal(png.depth, 8);
         expect_equal(png.color_type, case.color_type);
         expect_equal(wrong_png_values(png.pixels.data, PNG_WIDTH * case.channels, case.channels), 0);
+        // Square pixels, as the ffmpeg CLI writes from a square-pixel source: 1:1 with no unit. Left unset, FFmpeg's PNG
+        // encoder writes 0:1, a width of zero, which readers such as PIL take as aspect (0, 1).
+        if expect(png.has_phys, "no pHYs chunk") {
+            expect(png.phys_x == 1 && png.phys_y == 1 && png.phys_unit == 0, tprint("pHYs %:% unit %, expected 1:1 unit 0", png.phys_x, png.phys_y, png.phys_unit));
+        }
         // Really compressed by zlib, not only wrapped: blue and much of the rest repeats.
         expect(png.compressed < png.pixels.count * 3 / 4, tprint("% bytes of IDAT for % of pixels", png.compressed, png.pixels.count));
     }
@@ -525,6 +541,34 @@ hls_can_write_fragmented_mp4_segments :: (t: *Test) {
         expect(file_exists(tprint("%/%", folder, it.name)), it.name);
     }
     check_with_ffprobe(path);
+} @test
+
+// An init segment holds no pictures, so the MPEG-4 headers every segment needs must be in its sample description: the esds
+// box's decoder-specific info, which starts with a visual object sequence (00 00 01 B0) and holds a video object layer
+// (00 00 01 2x). Without them no fragment decodes. FFmpeg takes the segment type by name or by number, and both must do.
+hls_fmp4_init_segment_holds_the_video_headers :: (t: *Test) {
+    for spelling: string.["fmp4", "1"] {
+        folder := hls_folder(tprint("hls_init_%", spelling));
+        defer delete_directory_tree(folder);
+        path := tprint("%/live.m3u8", folder);
+        err := write_hls(path, tprint("hls_time=2:hls_list_size=0:hls_segment_type=%", spelling));
+        require(err.code == 0, error_text(err));
+        playlist, ok := read_playlist(path);
+        require(ok);
+        expect(has_tag(playlist, "#EXT-X-MAP:URI=\"init.mp4\""), tprint("hls_segment_type=%: no init segment named", spelling));
+        init := read_entire_file(tprint("%/init.mp4", folder),, temp);
+        require(init.count > 0, tprint("hls_segment_type=%: no init segment", spelling));
+        esds := find_index_from_left(init, "esds");
+        require(esds >= 0, tprint("hls_segment_type=%: init.mp4 has no esds box", spelling));
+        after := slice(init, esds, init.count - esds);
+        vos := find_index_from_left(after, "\x00\x00\x01\xB0");
+        expect(vos >= 0, tprint("hls_segment_type=%: init.mp4's video stream has no MPEG-4 headers (no visual object sequence after esds)", spelling));
+        vol := -1;
+        for i: 0..after.count - 4 {
+            if after[i] == 0 && after[i + 1] == 0 && after[i + 2] == 1 && (after[i + 3] & 0xF0) == 0x20 { vol = i; break; }
+        }
+        expect(vol >= 0, tprint("hls_segment_type=%: init.mp4's video stream has no video object layer header", spelling));
+    }
 } @test
 
 hls_refuses_to_write_anywhere_but_a_file :: (t: *Test) {
