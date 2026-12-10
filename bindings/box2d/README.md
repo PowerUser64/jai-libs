@@ -131,7 +131,7 @@ The archive is linked `,no_dll`, and no shared build is provided, so `#run` can'
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, on Jacket 0.44.0 and on the current source checkout. Upstream's determinism hash matched |
+| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and on a source checkout of that time. Upstream's determinism hash matched. On Jacket 0.45.0, all tests and examples ran in CI on all five (integration run 48505388574) |
 | linux-arm64 | Ran under qemu with an archive cross-built by Zig: all tests and examples. Upstream's determinism hash matched |
 | macos-arm64, macos-x64, windows-x64 | Archives built, and tests and examples run, by CI |
 

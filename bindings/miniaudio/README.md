@@ -103,7 +103,7 @@ So low-latency capture and duplex, with a callback, statically linked and needin
 
 A mutation, offsetting the output slice the callback gets by one sample, fails 5 of them.
 
-Locally on linux-x64 (both toolchains: the 0.44.0 release and the source checkout), the tests pass, and enumeration on the real system lists ALSA's devices (this machine's PulseAudio server isn't running, so PulseAudio and JACK fail cleanly). Nothing was played out loud. In a copy of tests/integration/all_bindings.jai with miniaudio added, every binding linked and passed in one program, the loopback ramp included.
+Locally on linux-x64 (both toolchains of the time: the 0.44.0 release and a source checkout), the tests passed, and enumeration on the real system lists ALSA's devices (this machine's PulseAudio server isn't running, so PulseAudio and JACK fail cleanly). Nothing was played out loud. In a copy of tests/integration/all_bindings.jai with miniaudio added, every binding linked and passed in one program, the loopback ramp included.
 
 ### What only real hardware can show
 
@@ -114,7 +114,7 @@ CI runners have no sound devices, so CI proves the API, the callback thread and 
 | Platform | Status |
 |---|---|
 | linux-x64 | Tests and examples ran here, and in CI |
-| linux-arm64, macos-arm64, macos-x64, windows-x64 | Archives built, and the examples and tests run against them, by publish-prebuilts run 47656138717 (all five green); then miniaudio.yml on all five, below |
+| linux-arm64, macos-arm64, macos-x64, windows-x64 | Archives built, and the examples and tests run against them, by publish-prebuilts run 47656138717 (all five green); then miniaudio.yml on all five (run 47657596553). On Jacket 0.45.0, the tests and examples ran on all five in integration run 48505388574 |
 
 ## Regenerating
 

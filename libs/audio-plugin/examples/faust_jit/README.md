@@ -123,7 +123,7 @@ CI ([.github/workflows/audio-plugin-faust-jit.yml](../../../../.github/workflows
 
 **In CI run 47649464027, on all five platforms** (linux-x64, linux-arm64, macos-arm64, macos-x64, windows-x64): the example's tests and the framework's (23 passed, 2 skipped) passed; clap-validator failed none of its tests on `FaustJit.clap` (33 passed and 11 skipped; 32 and 12 on Windows, which skips `scan-rtld-now`) or on the broken case; pluginval at strictness 10 with its GUI tests passed the VST3 build everywhere, and the `.component` on both Macs; Steinberg's validator passed 47 of 47 tests on all five; and `auval -v aufx 9z6c Jail` printed AU VALIDATION SUCCEEDED on both Macs. The run before it (47648576748) passed the same on the four others; Windows failed to compile there for a missing declaration, fixed since.
 
-Locally on linux-x64 (Jacket 0.44.0, and the tests also on the source checkout): the tests passed; clap-validator passed `FaustJit.clap` (33 passed, 11 skipped, no warnings) and the broken case (30 passed, 13 skipped); pluginval at strictness 10 with GUI tests passed the VST3 build under Xvfb.
+Locally on linux-x64 (Jacket 0.44.0, and the tests also on a source checkout of that time): the tests passed; clap-validator passed `FaustJit.clap` (33 passed, 11 skipped, no warnings) and the broken case (30 passed, 13 skipped); pluginval at strictness 10 with GUI tests passed the VST3 build under Xvfb.
 
 ## Testing in a DAW
 

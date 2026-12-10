@@ -142,7 +142,7 @@ With `lib/linux-x64/libtree-sitter.so` in place, which comes with the published 
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and the current checkout, and in CI on Ubuntu 22.04 |
+| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and a source checkout of that time, and in CI on Ubuntu 22.04, on Jacket 0.45.0 too (integration run 48505388574) |
 | linux-arm64 | Ran: all tests and examples in CI on Ubuntu 22.04, and locally under qemu, where the compile-time test skips itself, as there's no `.so` for arm64 |
 | macos-arm64, macos-x64, windows-x64 | Ran in CI: all tests and examples, with archives built there. The compile-time test skips itself |
 
@@ -177,7 +177,7 @@ jaic tools/generate.jai -interp                # c/module.jai, from vendor/inclu
 jaic tools/make_shared.jai -interp             # the .so for compile-time use, on Linux, with zig
 ```
 
-The generator keeps upstream's names, adds the bundled grammars' functions and `ts_current_free` (declared through a named type: jacket 0.44.0 silently ignores `#elsewhere` after an inline procedure type), renames a parameter called `string`, and fails if `api.h` ever gains an `extern` global. To update a grammar, change its entry in `GRAMMARS` in `tools/build_libs.jai`, `GRAMMAR_NAMES` in the generator if adding one, `Ts_Grammar` and `language` in `module.jai`, and the corpus case counts in `tests/corpus.jai`.
+The generator keeps upstream's names, adds the bundled grammars' functions and `ts_current_free` (declared through a named type: Jacket 0.44.0 and 0.45.0 silently ignore `#elsewhere` after an inline procedure type), renames a parameter called `string`, and fails if `api.h` ever gains an `extern` global. To update a grammar, change its entry in `GRAMMARS` in `tools/build_libs.jai`, `GRAMMAR_NAMES` in the generator if adding one, `Ts_Grammar` and `language` in `module.jai`, and the corpus case counts in `tests/corpus.jai`.
 
 ## License
 

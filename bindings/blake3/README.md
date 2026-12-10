@@ -91,6 +91,10 @@ END);
 
 Without that file, `#run` gives a clear error, and can't silently load a system `libblake3`, which may be another version. `tools/make_shared.jai` makes it for the host. Only Linux x64 has been run, and only there is the file published. Nothing in this module calls back from C, so the known problem with callbacks into `#run` doesn't arise.
 
+## Platforms
+
+Archives for all five platforms are published in this repository's release `blake3-1.8.9-2`. The tests and the example ran on linux-x64, linux-arm64, macos-arm64, macos-x64 and windows-x64, on Jacket 0.45.0, in integration run 48505388574.
+
 ## Maintainers
 
 Only needed when upgrading BLAKE3. These scripts need a C compiler, and the generator also needs `llvm-nm`.
@@ -101,6 +105,6 @@ jaic tools/generate.jai -interp     # regenerate c/module.jai from the header
 jaic tools/make_shared.jai -interp  # the .so for compile-time use, on Linux
 ```
 
-On Windows, run them from a Visual Studio developer prompt. The `blake3` GitHub workflow builds the archive on all five platforms, and offers them as artifacts, when run by hand with `build_prebuilts` on.
+On Windows, run them from a Visual Studio developer prompt. The `blake3` GitHub workflow builds an archive for any platform that has no published one, before testing. To publish, run the `publish-prebuilts` workflow with `lib=blake3`: it builds the archives on all five platforms and runs the tests and examples against them before anything is released.
 
 BLAKE3 itself is CC0, Apache-2.0 or Apache-2.0 with LLVM exception, at your option.

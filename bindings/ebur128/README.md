@@ -103,7 +103,7 @@ With `lib/linux-x64/libebur128.so` in place, which comes with the published arch
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and the current checkout, and in CI on Ubuntu 22.04 |
+| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and a source checkout of that time, and in CI on Ubuntu 22.04, on Jacket 0.45.0 too (integration run 48505388574) |
 | linux-arm64 | Ran: all tests and examples in CI on Ubuntu 22.04, and locally under qemu, where the compile-time test skips itself, as there's no `.so` for arm64 |
 | macos-arm64, macos-x64, windows-x64 | Ran in CI: all tests and examples, with archives built there. The compile-time test skips itself |
 

@@ -144,8 +144,8 @@ uharfbuzz, and FreeType built from source with `tools/oracle/freetype_render.c`)
 `tools/oracle/make_fonts.py`; each script's header says how to run it. Consumers and CI never need Python or
 FreeType.
 
-Verified: the tests and examples on Linux x64 with Jacket 0.44.0 and with a source checkout; the platforms CI ran
-are listed in the branch's report until this is merged.
+Verified: the tests and examples on Linux x64 with Jacket 0.44.0 and with a source checkout of that time; on Jacket
+0.45.0, the tests and examples ran in CI on all five platforms (integration run 48505388574).
 
 ## Fonts and licenses
 
