@@ -26,13 +26,15 @@
 //
 // A build from source, with or without `offline`, moves the library's lib/<platform> aside first, and what was there comes back if it fails or
 // doesn't produce the archive. If it's killed, the next `libs` looks at what's there: with no archive, what was there before comes back; with one
-// that matches its checksums, as after running a fetch by hand, that stays; with any other, nothing says if it's what the build left half written or
-// one made by hand since, so `libs` fails, naming the two choices. After a rebuild, that folder holds only what the build wrote: a published .so,
+// that matches its checksums, as after running a fetch by hand, that stays, and what else the build left beside it goes; with any other, nothing says
+// if it's what the build left, finished or half written, or one made by hand since, so `libs` fails, naming the two choices and deleting nothing.
+// Killed after it finished, while deleting what was there before, the next `libs` finishes that. After a rebuild, that folder holds only what the build wrote: a published .so,
 // made from other code, is gone, so `#run` can't use it, and tools/make_shared.jai makes a new one.
 //
 // While `libs` works on a library it holds <folder>/lib/<platform>.lock, a folder saying which process on which machine owns it. A second `libs` fails,
 // naming it, while that process is alive, and takes the lock over once it isn't, so Ctrl-C needs no cleaning up: what `libs` starts dies with it. If
-// the ID has since gone to another process, or the owner is on another machine or in another container, where its ID means nothing here, it fails too,
+// the ID has since gone to another process, or the owner is on another machine, in another container, or here before a restart, where its ID means
+// nothing now, it fails too,
 // saying what to delete. A lib/ that can't be written can't be locked either: `libs` goes on, and can use what's there.
 #import "Basic";
 #import "File";
@@ -233,7 +235,9 @@ build_from_source :: (b: Binding, lib_folder: string) -> bool {
         if offline fail_offline(b, "it couldn't be built from what's here");
         return false;
     }
-    if !delete_directory_tree(kept) return fail_build(b, tprint("it built, but couldn't remove %. Delete that before the next `libs`", from_anywhere(kept)));
+    // Renamed first, in one step, so that if this is killed while deleting, the next `libs` knows the build had finished.
+    done := after_build(lib_folder);
+    if !file_move(kept, done) || !delete_directory_tree(done) return fail_build(b, tprint("it built, but couldn't remove what was there before, in % or %. Delete that before the next `libs`", from_anywhere(kept), from_anywhere(done)));
     if file_exists(tprint("%/tools/make_shared.jai", b.folder)) print("% has no shared build now, so `#run` can't call it. tools/make_shared.jai makes one\n", b.name);
     return true;
 }
@@ -245,6 +249,9 @@ fail_build :: (b: Binding, problem: string) -> bool {
 }
 
 before_build :: (lib_folder: string) -> string { return tprint("%.before-build", lib_folder); }
+
+// What was there before a build that has finished, on its way to being deleted.
+after_build :: (lib_folder: string) -> string { return tprint("%.after-build", lib_folder); }
 
 // Checked first: with nothing aside, deleting what's here would only lose it.
 put_back_from_before_build :: (lib_folder: string) -> bool {
@@ -265,14 +272,40 @@ recover_from_killed_build :: (b: Binding, lib_folder: string) -> bool {
     }
     _, fetched := stamp_asset(lib_folder);
     if !fetched || fetched_is_old(b, lib_folder) || !fetched_files_match(lib_folder)
-        return choose(b, lib_folder, kept, tprint("% can't be checked: it may be what the build left half written, or one made since", from_anywhere(archive_path(b))));
+        return choose(b, lib_folder, kept, tprint("% can't be checked: it may be what the build left, finished or half written, or one made since", from_anywhere(archive_path(b))));
     // An archive that was fetched can be fetched again. One built here, aside, can't.
     _, kept_was_fetched := stamp_asset(kept);
     if !kept_was_fetched && file_exists(tprint("%/%", kept, path_filename(archive_path(b))))
         return choose(b, lib_folder, kept, tprint("% matches its checksums, but what was there before it may be an archive built here", from_anywhere(archive_path(b))));
+    // The build began with this folder empty, and a fetch adds files without removing any, so what the fetch didn't list is the build's.
+    if !remove_unlisted(lib_folder) return fail_build(b, tprint("a build from source was stopped, and a good archive has come since, but what the build left beside it in % can't be removed. Delete what %/.prebuilt.sha256 doesn't list", from_anywhere(lib_folder), from_anywhere(lib_folder)));
     if !delete_directory_tree(kept) return fail_build(b, tprint("a build from source was stopped, and a good archive has come since, but % can't be removed. Delete it", from_anywhere(kept)));
     print("note  a build of % from source didn't finish, and a good archive has come since, so keeping that\n", b.name);
     return true;
+}
+
+// Deletes what's in a fetched folder that its stamp doesn't list, saying what, and folders left empty by that.
+remove_unlisted :: (folder: string) -> bool {
+    Walk :: struct { folder: string; listed: [..] string; ok := true; folders: [..] string; }
+    walk: Walk;
+    walk.folder = folder;
+    array_add(*walk.listed, ".prebuilt.sha256");
+    stamp := read_entire_file(tprint("%/.prebuilt.sha256", folder), log_errors = false);
+    for line, number: split(stamp, "\n") {
+        found, _, name := split_from_left(line, "  ");
+        if number && found array_add(*walk.listed, trim(name));
+    }
+    visit_files(folder, true, *walk, (info: *File_Visit_Info, walk: *Walk) {
+        name := slice(info.full_name, walk.folder.count + 1, info.full_name.count - walk.folder.count - 1);
+        // A link is removed, never followed: what it leads to may be anywhere.
+        if info.is_directory && !info.is_symlink { array_add(*walk.folders, copy_string(info.full_name)); return; }
+        if array_find(walk.listed, name) return;
+        print("note  removing %, which the stopped build left\n", from_anywhere(info.full_name));
+        if !file_delete(info.full_name) walk.ok = false;
+    }, visit_directories = true, follow_directory_symlinks = false);
+    // Deepest first, so that a folder emptied by removing its own empty folders goes too.
+    for < walk.folders if !file_list(it, true).count && !delete_directory_tree(it) walk.ok = false;
+    return walk.ok;
 }
 
 // Creates a folder, and fails if it's already there, unlike make_directory_if_it_does_not_exist.
@@ -306,23 +339,35 @@ process_is_alive :: (id: s64) -> bool {
 
 LOCK_OWNER :: "pid";
 
-// Where a process ID means something: this computer, and on Linux its PID namespace, as a container has its own. An owner elsewhere looks dead from here.
+// Where a process ID means something: this computer since it last started, and on Linux its PID namespace, as a container has
+// its own. An owner elsewhere looks dead from here. A host name alone isn't enough, as two computers can share one, and so can
+// a Linux PID namespace's number, the same for every computer's first; a boot ID is random each time a computer starts, so it
+// tells those apart, and an ID from before a restart, which may since have gone to another program. Windows has the computer's name only.
 this_machine :: () -> string {
+    parts: [..] string;
+    add :: (parts: *[..] string, part: string) { if trim(part) array_add(parts, copy_string(trim(part))); }
     name: [256] u8;
     #if OS == .WINDOWS {
         size: u32 = name.count;
         if !GetComputerNameA(name.data, *size) size = 0;
-        return copy_string(to_string(name.data, size));
+        add(*parts, to_string(name.data, size));
     } else {
         if Posix.gethostname(name.data, name.count - 1) != 0 name[0] = 0;
-        host := copy_string(to_string(name.data));
+        add(*parts, to_string(name.data));
         #if OS == .LINUX {
             link: [256] u8;
             length := Posix.readlink("/proc/self/ns/pid", link.data, link.count);
-            if length > 0 return tprint("% %", host, to_string(link.data, length));
+            if length > 0 add(*parts, to_string(link.data, length));
+            boot, ok := read_entire_file("/proc/sys/kernel/random/boot_id", log_errors = false);
+            if ok && trim(boot) add(*parts, tprint("boot %", trim(boot)));
         }
-        return host;
+        #if OS == .MACOS {
+            uuid: [64] u8;
+            size: u64 = uuid.count - 1;
+            if Posix.sysctlbyname("kern.bootsessionuuid", uuid.data, *size, null, 0) == 0 && size > 0 add(*parts, tprint("boot %", to_string(uuid.data)));
+        }
     }
+    return join(..parts, " ");
 }
 
 // Who a lock says owns it: on one line the process ID, on the next the machine. There's no ID a moment after a lock is made, and a lock that names
@@ -349,7 +394,7 @@ take_lock :: (b: Binding, lock: string) -> go_on: bool, held: bool {
         owner, machine, known := lock_owner(lock);
         if !known return fail_build(b, tprint("another `libs` is working on it, or was stopped just as it started, as its lock names no process. If none is running, delete the folder %", from_anywhere(lock))), false;
         // A lock from before machines were recorded names none.
-        if machine && machine != this_machine() return fail_build(b, tprint("another `libs` (process %, on %) is working on it, and from here, %, there's no telling if that's still running. If it isn't, delete the folder %", owner, machine, this_machine(), from_anywhere(lock))), false;
+        if machine && machine != this_machine() return fail_build(b, tprint("another `libs` (process %, on %) is working on it, or was: on another machine, in another container, or here before a restart. From here, %, there's no telling if that's still running. If it isn't, delete the folder %", owner, machine, this_machine(), from_anywhere(lock))), false;
         if process_is_alive(owner) return fail_build(b, tprint("another `libs` (process %) is working on it. If none is running, that ID has gone to another program: delete the folder %", owner, from_anywhere(lock))), false;
         // Renamed first, as only one can do that, and checked after, in case another took the lock over since it was read.
         stale := tprint("%.stale-%", lock, this_process());
@@ -498,6 +543,10 @@ provide_archive_now :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
         if !provide_archive(it, false, prebuilt_only) return false;
     }
     lib_folder := tprint("%/lib/%", b.folder, HOST);
+    if file_exists(after_build(lib_folder)) && !file_exists(before_build(lib_folder)) {
+        if !holding || !delete_directory_tree(after_build(lib_folder)) return fail_build(b, tprint("a build from source finished, but what was there before it, in %, wasn't removed, and can't be now. Delete it", from_anywhere(after_build(lib_folder))));
+        print("note  a build of % from source had finished, so removing what was there before it\n", b.name);
+    }
     if file_exists(before_build(lib_folder)) {
         if !holding return fail_build(b, tprint("a build from source didn't finish. % holds what it left, and % what was there before, and this can't write there to sort them out", from_anywhere(lib_folder), from_anywhere(before_build(lib_folder))));
         if !recover_from_killed_build(b, lib_folder) return false;
@@ -594,33 +643,53 @@ provide_what_example_lists :: (b: Binding, example: Binding, prebuilt_only: bool
 
 // A program must declare every library it imports: otherwise it builds only because something else happened to fetch that
 // library, or, for one with nothing to link, it works here and fails for someone copying it out. Files directly in examples/,
-// and folders without a jai-libs.toml, may use the library and what its module needs. An example's own folder, what it lists.
+// and folders without a jai-libs.toml, may use the library and what it `needs`, as `libs` fetches that on every platform; not
+// its `windows_needs`, which `libs` fetches only on Windows. An example's own folder, what it lists. And the library's own
+// module, which is every .jai file outside its examples/, tests/, tools/, benches/, vendor/ and lib/, only itself and its `needs`.
 check_example_imports :: (b: Binding) {
-    Scan :: struct { b: *Binding; own: [..] string; }
+    Scan :: struct { b: *Binding; own: [..] string; examples: string; }
     scan: Scan;
     scan.b = *b;
+    scan.examples = tprint("%/examples", b.folder);
     array_add(*scan.own, b.name);
     array_add(*scan.own, ..b.needs);
-    array_add(*scan.own, ..b.windows_needs);
-    visit_files(tprint("%/examples", b.folder), true, *scan, (info: *File_Visit_Info, scan: *Scan) {
+    visit_files(scan.examples, true, *scan, (info: *File_Visit_Info, scan: *Scan) {
         if !ends_with(info.full_name, ".jai") return;
         in_folder: *Binding;
         for * scan.b.example_folders if begins_with(info.full_name, tprint("%/", it.folder)) in_folder = it;
         allowed := ifx in_folder then in_folder.needs else cast([] string) scan.own;
+        // The main program's folder, whose modules/ the compiler searches too: the example's folder, or examples/ for a single file and what it loads.
+        main_dir := ifx in_folder then in_folder.folder else scan.examples;
         text, ok := read_entire_file(info.full_name, log_errors = false);
         if !ok return;
-        for imported_libraries(info.full_name, text) if !array_find(allowed, it) {
+        for imported_libraries(info.full_name, text, main_dir) if !array_find(allowed, it) {
             if in_folder print("FAIL  % imports %, which %/% doesn't list in `needs`\n", from_anywhere(info.full_name), it, from_anywhere(in_folder.folder), MANIFEST);
-            else print("FAIL  % imports %, which % doesn't need. An example that needs more than its library is a folder with its own %: see the top of build.jai\n", from_anywhere(info.full_name), it, scan.b.name, MANIFEST);
+            else print("FAIL  % imports %, which % doesn't need on every platform. An example that needs more than its library is a folder with its own %: see the top of build.jai\n", from_anywhere(info.full_name), it, scan.b.name, MANIFEST);
             array_add(*failed, tprint("% example imports %", scan.b.name, it));
         }
     });
+    // A module is imported by programs elsewhere, so no main program's folder is known: only modules/ beside each file counts.
+    visit_files(b.folder, true, *scan, (info: *File_Visit_Info, scan: *Scan) {
+        if info.is_directory {
+            // Only the library's own top-level folders are passed over: modules/ deeper in, for one, is part of it.
+            top := path_strip_filename(info.full_name) == tprint("%/", scan.b.folder);
+            if top && (begins_with(info.short_name, ".") || array_find(string.["examples", "tests", "tools", "benches", "vendor", "lib"], info.short_name)) info.descend_into_directory = false;
+            return;
+        }
+        if !ends_with(info.full_name, ".jai") return;
+        text, ok := read_entire_file(info.full_name, log_errors = false);
+        if !ok return;
+        for imported_libraries(info.full_name, text, "") if !array_find(scan.own, it) {
+            print("FAIL  % imports %, which %/% doesn't list in `needs`. That lists what the library itself imports, so that `libs` fetches it\n", from_anywhere(info.full_name), it, from_anywhere(scan.b.folder), MANIFEST);
+            array_add(*failed, tprint("% imports %", scan.b.name, it));
+        }
+    }, visit_directories = true);
 }
 
 // The libraries of this repository that a file's `#import`s name, with this file's own lexer: not in a comment or a string, and however
-// they're spaced. `#import,file` and `,dir` count by where the path leads. A name with a `modules` folder beside the file holding it is that,
-// not the library. It can't see a program's other import paths, or a `#load` of a file in another library.
-imported_libraries :: (file: string, text: string) -> [] string {
+// they're spaced. `#import,file` and `,dir` count by where the path leads. A name the compiler finds before it reaches the import paths
+// isn't the library: see found_before_libraries. It can't see a program's other import paths, or a `#load` of a file in another library.
+imported_libraries :: (file: string, text: string, main_dir: string) -> [] string {
     names: [..] string;
     lexer: Lexing.Lexer;
     Lexing.set_input_from_string(*lexer, text);
@@ -646,13 +715,26 @@ imported_libraries :: (file: string, text: string) -> [] string {
         if by_path {
             name = library_at(tprint("%1%2", here, name));
         } else {
+            if found_before_libraries(name, here, main_dir) continue;
             slash := find_index_from_left(name, #char "/");
             if slash >= 0 name = slice(name, 0, slash);
-            if file_exists(tprint("%modules/%", here, name)) || file_exists(tprint("%modules/%.jai", here, name)) continue;
         }
         for BINDINGS if it.name == name { array_add_if_unique(*names, name); break; }
     }
+    // Its messages give a line and column only. What it objects to may be fine, as the compiler's own lexer decides.
+    if lexer.reported_error print("note  that's in %, which this reads for its imports with Jai_Lexer. The compiler says if it's really wrong\n", from_anywhere(file));
     return names;
+}
+
+// Whether `#import "<name>"` finds a module before the import paths, where this repository's libraries are: as the compiler searches
+// (docs/compiler/project.md in Jacket's source), <name>.jai or <name>/module.jai in modules/ beside the importing file, and then in
+// modules/ in the main program's folder. A folder there without either file doesn't count: the compiler goes on to the library.
+found_before_libraries :: (name: string, here: string, main_dir: string) -> bool {
+    holds :: (root: string, name: string) -> bool {
+        return file_exists(tprint("%/%.jai", root, name)) || file_exists(tprint("%/%/module.jai", root, name));
+    }
+    if holds(tprint("%modules", here), name) return true;
+    return main_dir && holds(tprint("%/modules", main_dir), name);
 }
 
 // The name of the library a path relative to the repository's root is in, or nothing.

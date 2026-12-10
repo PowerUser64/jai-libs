@@ -132,7 +132,7 @@ jaic jai-libs/build.jai -interp -- libs sqlite
 git add jai-libs
 ```
 
-**Downloads or building.** `libs` downloads a published archive and checks it. If it can't, it builds from source, which downloads upstream's source (or, for sherpa-onnx and a few others, upstream's own compiled release) and needs a C/C++ compiler and the tools that library's README lists. Add `force` to build from source anyway, or `prebuilt-only` to fail rather than build. A build that fails leaves the archive you had, and one that's killed makes the next `libs` stop and say what to do. A rebuilt library has no `.so` for `#run` until you run its `tools/make_shared.jai`.
+**Downloads or building.** `libs` downloads a published archive and checks it. If it can't, it builds from source, which downloads upstream's source (or, for sherpa-onnx and a few others, upstream's own compiled release) and needs a C/C++ compiler and the tools that library's README lists. Add `force` to build from source anyway, or `prebuilt-only` to fail rather than build. A build that fails leaves the archive you had. After one that's killed, the next `libs` puts back what you had if the build wrote no archive, keeps a fetched archive that matches its checksums, and otherwise stops, deleting nothing, and says how to keep what's there or go back. A rebuilt library has no `.so` for `#run` until you run its `tools/make_shared.jai`.
 
 **Offline.** Add `offline` to any command and nothing it starts connects to the network:
 

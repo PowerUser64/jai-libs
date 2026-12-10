@@ -218,7 +218,7 @@ Quick start first, with a program someone can paste. Then what you need, the API
    shared = []                # optional: platforms whose release also holds a .so for `#run`, such as ["linux-x64"]
    ```
 
-   `needs` means only what the library itself imports. A single file in `examples/` uses only its library and declares nothing. An example that needs anything else is a project of its own, a folder with a `jacket.toml` for its import paths and its own `jai-libs.toml`, and the library's lists don't mention it:
+   `needs` means only what the library itself imports: `examples` checks every `#import` in its module's files against it. A single file in `examples/` uses only its library and what that `needs`, and declares nothing; not its `windows_needs`, which `libs` fetches only on Windows. An example that needs anything else is a project of its own, a folder with a `jacket.toml` for its import paths and its own `jai-libs.toml`, and the library's lists don't mention it:
 
    ```
    bindings/rnnoise/examples/resample/
@@ -227,7 +227,7 @@ Quick start first, with a program someone can paste. Then what you need, the API
        jai-libs.toml      # needs = ["rnnoise", "soxr"], run = ["resample"]; or compile = [...] for programs that only compile here
    ```
 
-   `jaic build.jai -interp -- examples <lib>` fetches what those files list before building, while `libs <lib>` fetches only what the library needs, and it fails if an example imports a library it doesn't declare. Examples find libraries by relative paths inside this repository, which is fine: nobody needs to install them.
+   `jaic build.jai -interp -- examples <lib>` fetches what those files list before building, while `libs <lib>` fetches only what the library needs, and it fails if an example imports a library it doesn't declare. A module in a `modules/` folder beside the importing file, or beside the main program, counts as that and not as the library, when it holds `<name>.jai` or `<name>/module.jai`, as the compiler searches. Examples find libraries by relative paths inside this repository, which is fine: nobody needs to install them.
 
 2. Add `.github/workflows/mylib.yml`, modelled on [blake3.yml](../.github/workflows/blake3.yml). Its paths are its own folder, `tools/**` and the shared workflow files, not `build.jai`: the integration workflow runs `build.jai` over every library on all five platforms whenever `build.jai` or any `jai-libs.toml` changes.
 3. Use it in [tests/integration/all_bindings.jai](../tests/integration/all_bindings.jai) and [tests/demo/demo.jai](../tests/demo/demo.jai), which catch symbol clashes.

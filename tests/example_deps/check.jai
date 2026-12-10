@@ -164,7 +164,12 @@ the_import_check_reads_code :: () {
         write_entire_file(file, it);
         refused(clone, tprint("the import check finds: %", trim(it)), .["examples", "rnnoise"], .["uses_soxr.jai imports soxr"]);
     }
-    make_directory_if_it_does_not_exist(tprint("%/bindings/rnnoise/examples/modules/soxr", clone), recursive = true);
+    // A modules/ folder counts only if the compiler would find the module there: an empty one, it passes over for the library.
+    modules := tprint("%/bindings/rnnoise/examples/modules", clone);
+    make_directory_if_it_does_not_exist(tprint("%/soxr", modules), recursive = true);
+    write_entire_file(file, "#import \"soxr\";\n");
+    refused(clone, "the import check finds: an import past an empty modules/soxr", .["examples", "rnnoise"], .["uses_soxr.jai imports soxr"]);
+    write_entire_file(tprint("%/soxr/module.jai", modules), "\n");
     harmless := string.[
         "// #import \"soxr\";\n",
         "/* #import \"soxr\"; */\n",
@@ -178,6 +183,51 @@ the_import_check_reads_code :: () {
         ran := run(clone, "jaic", "build.jai", "-interp", "--", "examples", "rnnoise");
         check(!contains(ran.output, "uses_soxr.jai imports"), tprint("the import check leaves alone: %", trim(it)), ran.output);
     }
+    file_delete(file);
+
+    // A file loaded from a folder below finds the main program's modules/ too, so that's not the library either.
+    nested := tprint("%/bindings/rnnoise/examples/parts/uses_soxr.jai", clone);
+    make_directory_if_it_does_not_exist(path_strip_filename(nested));
+    write_entire_file(nested, "#import \"soxr\";\n");
+    ran := run(clone, "jaic", "build.jai", "-interp", "--", "examples", "rnnoise");
+    check(!contains(ran.output, "uses_soxr.jai imports"), "the import check leaves alone: a file below examples/ using examples/modules", ran.output);
+    // modules/soxr.jai counts as much as modules/soxr/module.jai.
+    delete_directory_tree(tprint("%/soxr", modules));
+    write_entire_file(tprint("%/soxr.jai", modules), "\n");
+    ran = run(clone, "jaic", "build.jai", "-interp", "--", "examples", "rnnoise");
+    check(!contains(ran.output, "uses_soxr.jai imports"), "the import check leaves alone: an import of modules/soxr.jai", ran.output);
+    delete_directory_tree(modules);
+    refused(clone, "the import check finds: a file below examples/ with no modules/ to use", .["examples", "rnnoise"], .["parts/uses_soxr.jai imports soxr"]);
+    delete_directory_tree(path_strip_filename(nested));
+
+    // What the lexer objects to, the compiler may not: either way its message says which file it's in.
+    write_entire_file(file, "#import \"rnnoise\";\nmain :: () { print(\"%\\%\"); }\n");
+    ran = run(clone, "jaic", "build.jai", "-interp", "--", "examples", "rnnoise");
+    check(!contains(ran.output, "unknown string escape") || contains(ran.output, "that's in"), "a message from the lexer names its file", ran.output);
+    check(!contains(ran.output, "unknown string escape") || contains(ran.output, "uses_soxr.jai, which this reads"), "the right file", ran.output);
+    file_delete(file);
+
+    // The library's own module: what it imports is what `needs` lists. Its tools/ aren't the module.
+    module_file := tprint("%/bindings/rnnoise/extra.jai", clone);
+    write_entire_file(module_file, "#import \"soxr\";\n");
+    refused(clone, "the import check finds: the library's module importing a library it doesn't need", .["examples", "rnnoise"], .["extra.jai imports soxr", "doesn't list in `needs`"]);
+    file_delete(module_file);
+    tool := tprint("%/bindings/rnnoise/tools/uses_soxr.jai", clone);
+    write_entire_file(tool, "#import \"soxr\";\n");
+    works(clone, "the import check leaves alone: a tool", .["examples", "rnnoise"]);
+    file_delete(tool);
+    // modules/ beside a module file holds what it imports, as the compiler searches it first.
+    write_entire_file(module_file, "#import \"soxr\";\n");
+    make_directory_if_it_does_not_exist(tprint("%/bindings/rnnoise/modules/soxr", clone), recursive = true);
+    write_entire_file(tprint("%/bindings/rnnoise/modules/soxr/module.jai", clone), "\n");
+    works(clone, "the import check leaves alone: a module importing from modules/ beside it", .["examples", "rnnoise"]);
+    file_delete(module_file);
+    delete_directory_tree(tprint("%/bindings/rnnoise/modules", clone));
+
+    // A single file may use what its library needs on every platform, not what it needs only on Windows: `libs` fetches that only there.
+    clone = fresh_clone();
+    write_entire_file(tprint("%/bindings/sherpa-onnx/examples/uses_onnxruntime.jai", clone), "#import \"sherpa-onnx\";\n#import \"onnxruntime\";\nmain :: () {}\n");
+    refused(clone, "a single file importing a library its library needs only on Windows", .["examples", "sherpa-onnx"], .["uses_onnxruntime.jai imports onnxruntime", "doesn't need on every platform"]);
 }
 
 // PACKAGE.txt says what an example folder needs, and says nothing of one needing only its library.
