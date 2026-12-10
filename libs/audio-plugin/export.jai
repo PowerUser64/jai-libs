@@ -109,8 +109,8 @@ free_plugin_struct :: (user: *void) {
 // The Plugin_Class of `T`, which must have what [export_plugin] asks for. export_plugin uses this; a test can too,
 // to run a plugin in its own program with no format in between.
 make_plugin_class :: ($T: Type) -> Plugin_Class {
-    #assert(#exists(T.INFO), "audio-plugin.make_plugin_class: the plugin needs INFO :: Plugin_Info.{id = ..., name = ..., vendor = ...}; inside its struct");
-    #assert(#exists(T.process), "audio-plugin.make_plugin_class: the plugin needs process :: (plugin: *T, block: *Process_Block) inside its struct");
+    #assert #exists(T.INFO) "audio-plugin.make_plugin_class: the plugin needs INFO :: Plugin_Info.{id = ..., name = ..., vendor = ...}; inside its struct";
+    #assert #exists(T.process) "audio-plugin.make_plugin_class: the plugin needs process :: (plugin: *T, block: *Process_Block) inside its struct";
     PARAMS :: #run collect_params(T);
     #run check_info(T.INFO);
     c: Plugin_Class;
@@ -146,12 +146,12 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
     #if #exists(T.reset) c.reset = (user: *void) { T.reset(cast(*T) user); };
     #if #exists(T.latency) c.latency = (user: *void, sample_rate: float64) -> int { return T.latency(cast(*T) user, sample_rate); };
     #if #exists(T.editor) {
-        #assert(#exists(T.EDITOR_SIZE), "audio-plugin.make_plugin_class: a plugin with an editor procedure needs EDITOR_SIZE :: int.[width, height]; in logical pixels");
+        #assert #exists(T.EDITOR_SIZE) "audio-plugin.make_plugin_class: a plugin with an editor procedure needs EDITOR_SIZE :: int.[width, height]; in logical pixels";
         c.editor = (user: *void, ui: *void) { T.editor(cast(*T) user, xx ui); };
         c.editor_width = T.EDITOR_SIZE[0];
         c.editor_height = T.EDITOR_SIZE[1];
         #if #exists(T.EDITOR_LIMITS) {
-            #assert(T.EDITOR_LIMITS[0] <= T.EDITOR_SIZE[0] && T.EDITOR_SIZE[0] <= T.EDITOR_LIMITS[2] && T.EDITOR_LIMITS[1] <= T.EDITOR_SIZE[1] && T.EDITOR_SIZE[1] <= T.EDITOR_LIMITS[3], "audio-plugin.make_plugin_class: EDITOR_LIMITS :: int.[min_width, min_height, max_width, max_height]; must hold EDITOR_SIZE");
+            #assert T.EDITOR_LIMITS[0] <= T.EDITOR_SIZE[0] && T.EDITOR_SIZE[0] <= T.EDITOR_LIMITS[2] && T.EDITOR_LIMITS[1] <= T.EDITOR_SIZE[1] && T.EDITOR_SIZE[1] <= T.EDITOR_LIMITS[3] "audio-plugin.make_plugin_class: EDITOR_LIMITS :: int.[min_width, min_height, max_width, max_height]; must hold EDITOR_SIZE";
             c.editor_min_width = T.EDITOR_LIMITS[0];
             c.editor_min_height = T.EDITOR_LIMITS[1];
             c.editor_max_width = T.EDITOR_LIMITS[2];

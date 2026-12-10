@@ -17,7 +17,7 @@ else #if OS == .LINUX && CPU == .ARM64 faust_dsp_lib :: #library,no_dll "lib/lin
 else #if OS == .MACOS && CPU == .ARM64 faust_dsp_lib :: #library,no_dll "lib/macos-arm64/liblowpass_faust";
 else #if OS == .MACOS && CPU == .X64   faust_dsp_lib :: #library,no_dll "lib/macos-x64/liblowpass_faust";
 else #if OS == .WINDOWS && CPU == .X64 faust_dsp_lib :: #library,no_dll "lib/windows-x64/lowpass_faust";
-else #assert(false, "faust_lowpass: no compiled DSP for this OS and CPU; run tools/faust_aot.jai");
+else #assert false "faust_lowpass: no compiled DSP for this OS and CPU; run tools/faust_aot.jai";
 
 faust_class_init :: (sample_rate: s32) #foreign faust_dsp_lib "classInitlowpass";
 faust_instance_constants :: (dsp: *void, sample_rate: s32) #foreign faust_dsp_lib "instanceConstantslowpass";

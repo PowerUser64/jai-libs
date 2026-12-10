@@ -198,14 +198,16 @@ Shaper :: struct {
 add_font :: (shaper: *Shaper, data: [] u8, index := 0) -> font_index: int, error: string {
     font, error := open_font(data, index);
     if error return -1, error;
-    return adopt_font(shaper, font);
+    font_index, the_error := adopt_font(shaper, font);
+    return font_index, the_error;
 }
 
 // Reads the file at `path` and adds font `index` in it, as [add_font] does.
 add_font_file :: (shaper: *Shaper, path: string, index := 0) -> font_index: int, error: string {
     font, error := open_font_file(path, index);
     if error return -1, error;
-    return adopt_font(shaper, font);
+    font_index, the_error := adopt_font(shaper, font);
+    return font_index, the_error;
 }
 
 // Sets a variation axis of a variable font in the shaper, such as `"wght"` to 700, for the shaping that follows.

@@ -65,7 +65,7 @@ Transaction_Block :: struct {
 
 // See [transaction].
 for_expansion :: (block: Transaction_Block, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "sqlite/orm: transaction() is not a loop you can reverse or take by pointer");
+    #assert flags == 0 "sqlite/orm: transaction() is not a loop you can reverse or take by pointer";
     #run check_transaction_body(body);
     db := block.db;
     block.error.* = .{};

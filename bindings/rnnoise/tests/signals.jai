@@ -63,7 +63,7 @@ next :: (n: *Noise) -> float64 {
 
 white_noise :: (count: int, seed: u64 = 1) -> [] float64 {
     n := Noise.{ state = 0x9E3779B97F4A7C15 ^ (seed * 0xBF58476D1CE4E5B9) };
-    result := NewArray(count, float64, initialized = false);
+    result := NewArray(count, float64, false);
     for *result it.* = next(*n);
     return result;
 }
@@ -76,7 +76,7 @@ speech_like :: (count: int) -> [] float64 {
     // F1, F2, F3 in Hz for /a/, /i/, /u/, /e/, /o/ (Peterson and Barney's averages for men).
     FORMANTS :: float64.[730, 1090, 2440, 270, 2290, 3010, 300, 870, 2240, 530, 1840, 2480, 570, 840, 2410];
     RADIUS :: float64.[0.9948, 0.9922, 0.9896]; // pole radii: bandwidths of about 40, 60 and 80 Hz at 48 kHz
-    result := NewArray(count, float64, initialized = false);
+    result := NewArray(count, float64, false);
     phase: float64 = 0;
     y1: [3] float64;
     y2: [3] float64;
@@ -113,7 +113,7 @@ speech_like :: (count: int) -> [] float64 {
 
 // Three steady tones, 300, 700 and 1500 Hz, at 0.2, 0.15 and 0.1.
 tones :: (count: int) -> [] float64 {
-    result := NewArray(count, float64, initialized = false);
+    result := NewArray(count, float64, false);
     for *result {
         t := it_index / cast(float64) SR;
         it.* = 0.2 * test_sin(TAU64 * 300 * t) + 0.15 * test_sin(TAU64 * 700 * t) + 0.1 * test_sin(TAU64 * 1500 * t);
@@ -123,7 +123,7 @@ tones :: (count: int) -> [] float64 {
 
 // A linear chirp from 100 Hz to 8 kHz over the whole length, at 0.3.
 chirp :: (count: int) -> [] float64 {
-    result := NewArray(count, float64, initialized = false);
+    result := NewArray(count, float64, false);
     duration := count / cast(float64) SR;
     for *result {
         t := it_index / cast(float64) SR;
@@ -147,7 +147,7 @@ mean_power :: (x: [] $T, from := 0, to := -1) -> float64 {
 add_noise :: (clean: [] float64, snr_db: float64, seed: u64 = 1) -> noisy: [] float64, noise: [] float64 {
     noise := white_noise(clean.count, seed);
     scale := sqrt(mean_power(clean) / mean_power(noise) / power_ratio(snr_db));
-    noisy := NewArray(clean.count, float64, initialized = false);
+    noisy := NewArray(clean.count, float64, false);
     for *noise {
         it.* *= scale;
         noisy[it_index] = clean[it_index] + it.*;
@@ -156,14 +156,14 @@ add_noise :: (clean: [] float64, snr_db: float64, seed: u64 = 1) -> noisy: [] fl
 }
 
 to_float32 :: (x: [] float64) -> [] float32 {
-    result := NewArray(x.count, float32, initialized = false);
+    result := NewArray(x.count, float32, false);
     for x result[it_index] = cast(float32) it;
     return result;
 }
 
 // Rounded to the nearest 16-bit value, and clamped.
 to_s16 :: (x: [] float64) -> [] s16 {
-    result := NewArray(x.count, s16, initialized = false);
+    result := NewArray(x.count, s16, false);
     for x result[it_index] = cast(s16) clamp(floor(it * 32768 + 0.5), -32768.0, 32767.0);
     return result;
 }

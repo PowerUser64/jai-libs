@@ -177,7 +177,7 @@ bytes :: (file: Taglib_File) -> [] u8, Taglib_Error {
     count: s64;
     code := C.taglib_shim_memory_data(file.handle, *data, *count);
     if code return .{}, shim_error("bytes", code);
-    result := NewArray(count, u8, initialized = false);
+    result := NewArray(count, u8, false);
     memcpy(result.data, data, count);
     return result, .{};
 } @UseResult
@@ -298,7 +298,7 @@ Taglib_Properties :: struct {
 // `for map` gives each [Taglib_Property] in turn as `it`, with `it_index`; it lives as long as the map. This needs a
 // plain `#import "taglib"`, or a `using` of it.
 for_expansion :: (map: Taglib_Properties, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "taglib.properties: a property map goes forward, by value");
+    #assert flags == 0 "taglib.properties: a property map goes forward, by value";
     for index: 0..map.entries.count - 1 {
         it := map.entries[index];
         it_index := index;

@@ -35,7 +35,7 @@ Dsp_Waveform :: enum u8 {
 // assert(osc.phase == 0);
 // ```
 Poly_Blep_Oscillator :: struct(T: Type = float32) {
-    #assert(T == float32 || T == float64, "dsp.Poly_Blep_Oscillator: T is float32 or float64");
+    #assert T == float32 || T == float64 "dsp.Poly_Blep_Oscillator: T is float32 or float64";
     waveform: Dsp_Waveform;
     phase: float64; // where the next sample falls in the cycle, from 0 up to 1
     increment: float64; // phase per sample: frequency / sample_rate, from 0 up to 1/2

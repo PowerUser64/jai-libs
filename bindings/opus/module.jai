@@ -319,7 +319,7 @@ decode :: (d: *Opus_Decoder, packet: [] u8) -> [] float32, Opus_Error {
     if !packet.count return .{}, bad_arg("opus.decode: an empty packet; use conceal() to fill in a lost one");
     samples := C.opus_decoder_get_nb_samples(d.handle, packet.data, xx packet.count);
     if samples < 0 return .{}, opus_error(samples, "opus.decode");
-    out := NewArray(samples * d.channels, float32, initialized = false);
+    out := NewArray(samples * d.channels, float32, false);
     n, error := decode(d, packet, out);
     if error.kind { array_free(out); return .{}, error; }
     out.count = n * d.channels;
@@ -447,7 +447,7 @@ merge_packets :: (packets: [] [] u8) -> [] u8, Opus_Error {
         if code != C.OPUS_OK return .{}, opus_error(code, tprint("opus.merge_packets: packet %", it_index));
         total += it.count;
     }
-    buffer := NewArray(total + 3 * C.opus_repacketizer_get_nb_frames(state) + 8, u8, initialized = false);
+    buffer := NewArray(total + 3 * C.opus_repacketizer_get_nb_frames(state) + 8, u8, false);
     n := C.opus_repacketizer_out(state, buffer.data, xx buffer.count);
     if n < 0 { array_free(buffer); return .{}, opus_error(n, "opus.merge_packets"); }
     buffer.count = n;
@@ -464,7 +464,7 @@ split_packet :: (packet: [] u8) -> [] [] u8, Opus_Error {
     frames := C.opus_repacketizer_get_nb_frames(state);
     result := NewArray(frames, [] u8);
     for 0..frames - 1 {
-        buffer := NewArray(packet.count + 3, u8, initialized = false);
+        buffer := NewArray(packet.count + 3, u8, false);
         n := C.opus_repacketizer_out_range(state, xx it, xx (it + 1), buffer.data, xx buffer.count);
         if n < 0 {
             array_free(buffer);
@@ -488,7 +488,7 @@ free_packets :: (packets: [] [] u8) {
 // transports. Fails if `size` is smaller than the packet.
 pad_packet :: (packet: [] u8, size: int) -> [] u8, Opus_Error {
     if size < packet.count return .{}, bad_arg(tprint("opus.pad_packet: % bytes is smaller than the packet's %", size, packet.count));
-    buffer := NewArray(size, u8, initialized = false);
+    buffer := NewArray(size, u8, false);
     memcpy(buffer.data, packet.data, packet.count);
     code := C.opus_packet_pad(buffer.data, xx packet.count, xx size);
     if code != C.OPUS_OK { array_free(buffer); return .{}, opus_error(code, "opus.pad_packet"); }
@@ -585,7 +585,7 @@ encode :: (e: *Opus_Multistream_Encoder, pcm: [] s16, out: [] u8) -> bytes: int,
 // Encodes one frame into a packet from `context.allocator`, which you free. Empty on failure.
 encode :: (e: *Opus_Multistream_Encoder, pcm: [] $T) -> packet: [] u8, Opus_Error
 #modify { return T == float32 || T == s16, "opus.encode: takes [] float32 or [] s16 samples"; } {
-    buffer := NewArray(MAX_PACKET * max(e.streams, 1), u8, initialized = false,, temp);
+    buffer := NewArray(MAX_PACKET * max(e.streams, 1), u8, false,, temp);
     n, error := encode(e, pcm, buffer);
     if error.kind return .{}, error;
     return array_copy(array_view(buffer, 0, n)), .{};
@@ -729,7 +729,7 @@ set :: (x: *$T, request: s32, value: int, procedure: string) -> Opus_Error {
     else #if T == Opus_Decoder             code := C.opus_shim_decoder_set(x.handle, request, xx value);
     else #if T == Opus_Multistream_Encoder code := C.opus_shim_ms_encoder_set(x.handle, request, xx value);
     else #if T == Opus_Multistream_Decoder code := C.opus_shim_ms_decoder_set(x.handle, request, xx value);
-    else #assert(false, "opus.set: unknown handle type");
+    else #assert false "opus.set: unknown handle type";
     if code != C.OPUS_OK {
         error := opus_error(code, tprint("opus.%(%)", procedure, value));
         return error;
@@ -744,7 +744,7 @@ get :: (x: $T, request: s32, procedure: string) -> int {
     else #if T == Opus_Decoder             code := C.opus_shim_decoder_get(x.handle, request, *value);
     else #if T == Opus_Multistream_Encoder code := C.opus_shim_ms_encoder_get(x.handle, request, *value);
     else #if T == Opus_Multistream_Decoder code := C.opus_shim_ms_decoder_get(x.handle, request, *value);
-    else #assert(false, "opus.get: unknown handle type");
+    else #assert false "opus.get: unknown handle type";
     assert(code == C.OPUS_OK, "opus.%: %", procedure, to_string(C.opus_strerror(code)));
     return value;
 }

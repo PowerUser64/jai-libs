@@ -153,13 +153,15 @@ Ogg_Opus_Encoder :: struct {
 // Starts encoding to an Ogg Opus file at `path`. Pair it with [close], which is safe even when this fails. Fails for a
 // sample rate not in OPUS_SAMPLE_RATES, so resample first, or for a bad setting.
 open_ogg_opus_encoder :: (path: string, sample_rate: int, channels: int, options := Ogg_Opus_Options.{}) -> Ogg_Opus_Encoder, Opus_Error {
-    return start_encoder(path, true, sample_rate, channels, options);
+    result, error := start_encoder(path, true, sample_rate, channels, options);
+    return result, error;
 } @Opens
 
 // Starts encoding Ogg Opus into memory: the result is in `e.writer.bytes` once [finish]ed. [close] frees it, so copy it
 // first or set `e.writer.bytes = .{}` to keep it.
 make_ogg_opus_encoder :: (sample_rate: int, channels: int, options := Ogg_Opus_Options.{}) -> Ogg_Opus_Encoder, Opus_Error {
-    return start_encoder("", false, sample_rate, channels, options);
+    result, error := start_encoder("", false, sample_rate, channels, options);
+    return result, error;
 } @Opens
 
 // Adds interleaved samples, any number of them; they're encoded a frame at a time. Floats are nominally -1 to 1.
@@ -378,7 +380,8 @@ read_ogg_opus :: (path: string, stereo := false) -> Opus_Audio, Opus_Error {
     f, error := open_ogg_opus(path, stereo);
     defer close(*f);
     if error.kind return .{}, error;
-    return read_all(*f);
+    result, the_error := read_all(*f);
+    return result, the_error;
 }
 
 // Decodes Ogg Opus data in memory, as [read_ogg_opus] does.
@@ -386,7 +389,8 @@ decode_ogg_opus :: (bytes: [] u8, stereo := false) -> Opus_Audio, Opus_Error {
     f, error := open_ogg_opus_memory(bytes, stereo);
     defer close(*f);
     if error.kind return .{}, error;
-    return read_all(*f);
+    result, the_error := read_all(*f);
+    return result, the_error;
 }
 
 // The Ogg CRC-32 of `data` (RFC 3533: polynomial 0x04C11DB7, not reflected, starting at 0), which every page carries.
@@ -569,7 +573,7 @@ encode_frame :: (e: *Ogg_Opus_Encoder, pcm: [] float32) -> Opus_Error {
     if e.encoder.handle {
         n, error = encode(*e.encoder, pcm, buffer);
     } else {
-        big := NewArray(MAX_PACKET * e.surround.streams, u8, initialized = false,, temp);
+        big := NewArray(MAX_PACKET * e.surround.streams, u8, false,, temp);
         n, error = encode(*e.surround, pcm, big);
         if !error.kind return write_packet(*e.writer, array_view(big, 0, n), e.frame * (48000 / e.sample_rate));
     }
@@ -598,7 +602,7 @@ finish_open :: (handle: *C.OggOpusFile, stereo: bool) -> Ogg_Opus_File {
 read_all :: (f: *Ogg_Opus_File) -> Opus_Audio, Opus_Error {
     samples: [..] float32;
     chunk: [5760 * 2] float32;
-    buffer := NewArray(5760 * f.channels, float32, initialized = false,, temp);
+    buffer := NewArray(5760 * f.channels, float32, false,, temp);
     while true {
         n, error := read(f, buffer);
         if error.kind == .HOLE continue;

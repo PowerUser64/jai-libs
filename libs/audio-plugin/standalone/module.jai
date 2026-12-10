@@ -155,8 +155,9 @@ backend_named :: (name: string) -> Miniaudio_Backend, bool {
 }
 
 open_backend :: (backend: Miniaudio_Backend) -> Miniaudio_Context, Miniaudio_Error {
-    if backend == .NONE return open_miniaudio();
-    return open_miniaudio(backend);
+    if backend == .NONE { result, error := open_miniaudio(); return result, error; }
+    result, error := open_miniaudio(backend);
+    return result, error;
 }
 
 list_devices :: (o: Standalone_Options) -> s32 {
@@ -501,7 +502,8 @@ read_midi_file :: (path: string, sample_rate: float64) -> [] Timed_Event, error:
     bytes, ok := read_entire_file(path);
     if !ok return .[], "can't read it";
     defer free(bytes);
-    return parse_midi(cast([] u8) bytes, sample_rate);
+    result, error := parse_midi(cast([] u8) bytes, sample_rate);
+    return result, error;
 }
 
 #scope_export

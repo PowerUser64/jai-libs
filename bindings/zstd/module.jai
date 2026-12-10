@@ -160,12 +160,14 @@ Zstd_Options :: struct {
 // assert(error.kind == .NONE && packed.count < 40);
 // ```
 compress :: (data: [] u8, level := ZSTD_DEFAULT_LEVEL) -> [] u8, Zstd_Error {
-    return compress(data, Zstd_Options.{ level = level });
+    result, error := compress(data, Zstd_Options.{ level = level });
+    return result, error;
 } @UseResult
 
 // [compress] for text.
 compress :: (text: string, level := ZSTD_DEFAULT_LEVEL) -> [] u8, Zstd_Error {
-    return compress(cast([] u8) text, Zstd_Options.{ level = level });
+    result, error := compress(cast([] u8) text, Zstd_Options.{ level = level });
+    return result, error;
 } @UseResult
 
 // Compresses `data` into one frame with all of [Zstd_Options]. For many calls with the same options, or the same
@@ -174,12 +176,14 @@ compress :: (data: [] u8, options: Zstd_Options) -> [] u8, Zstd_Error {
     c, error := open_compressor(options);
     defer close(*c);
     if error.kind return .[], error;
-    return compress(*c, data);
+    result, the_error := compress(*c, data);
+    return result, the_error;
 } @UseResult
 
 // [compress] for text, with options.
 compress :: (text: string, options: Zstd_Options) -> [] u8, Zstd_Error {
-    return compress(cast([] u8) text, options);
+    result, error := compress(cast([] u8) text, options);
+    return result, error;
 } @UseResult
 
 // Decompresses all of `data`: one frame, or several one after another, skipping skippable frames. The result comes
@@ -204,7 +208,8 @@ decompress :: (data: [] u8, dictionary: [] u8 = .[], max_size := 0) -> [] u8, Zs
     d, error := open_decompressor(dictionary, max_size);
     defer close(*d);
     if error.kind return .[], error;
-    return decompress(*d, data);
+    result, the_error := decompress(*d, data);
+    return result, the_error;
 } @UseResult
 
 // ---- Compressor -------------------------------------------------------------------------------------------------
@@ -290,7 +295,8 @@ compress :: (c: *Zstd_Compressor, data: [] u8) -> [] u8, Zstd_Error {
 
 // [compress] with a compressor, for text.
 compress :: (c: *Zstd_Compressor, text: string) -> [] u8, Zstd_Error {
-    return compress(c, cast([] u8) text);
+    result, error := compress(c, cast([] u8) text);
+    return result, error;
 } @UseResult
 
 // Records the size of the frame about to be streamed, so that its header says so, as a one-shot frame's does. Call it
@@ -502,7 +508,8 @@ train_dictionary :: (samples: [][] u8, max_size := 112640) -> [] u8, Zstd_Error 
 train_dictionary :: (samples: [] string, max_size := 112640) -> [] u8, Zstd_Error {
     views := NewArray(samples.count, [] u8,, temp);
     for samples views[it_index] = cast([] u8) it;
-    return train_dictionary(views, max_size);
+    result, error := train_dictionary(views, max_size);
+    return result, error;
 } @UseResult
 
 // The ID a trained dictionary carries, which frames made with it record. 0 for bytes that aren't a zstd dictionary,

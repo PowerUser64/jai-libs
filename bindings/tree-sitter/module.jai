@@ -182,7 +182,7 @@ language :: ($grammar: Ts_Grammar) -> Ts_Language {
     else #if grammar == .C return .{ C.tree_sitter_c() };
     else #if grammar == .PYTHON return .{ C.tree_sitter_python() };
     else #if grammar == .BASH return .{ C.tree_sitter_bash() };
-    else #assert(false, "tree-sitter.language: no such bundled grammar");
+    else #assert false "tree-sitter.language: no such bundled grammar";
 } @UseResult
 
 // A grammar compiled separately: `pointer` is what its `tree_sitter_<name>()` function returns. Fails with
@@ -343,7 +343,8 @@ parse :: (language: Ts_Language, source: string) -> Ts_Tree, Ts_Error {
     parser, error := make_parser(language);
     defer close(*parser);
     if error.kind return .{}, error;
-    return parse(*parser, source);
+    result, the_error := parse(*parser, source);
+    return result, the_error;
 } @Opens
 
 // ---- Trees ------------------------------------------------------------------------------------------------------
@@ -688,7 +689,7 @@ Ts_Children :: struct {
 }
 
 for_expansion :: (list: Ts_Children, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "tree-sitter.children: this goes forward, by value");
+    #assert flags == 0 "tree-sitter.children: this goes forward, by value";
     it_index := -1;
     it: Ts_Node;
     parent := list.node;
@@ -744,7 +745,7 @@ Ts_Walk_Step :: struct {
 }
 
 for_expansion :: (w: Ts_Walk, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "tree-sitter.walk: this goes forward, by value");
+    #assert flags == 0 "tree-sitter.walk: this goes forward, by value";
     it_index := -1;
     it: Ts_Walk_Step;
     start := w.node;
@@ -998,7 +999,7 @@ Ts_Query_Captures :: struct {
 }
 
 for_expansion :: (run: Ts_Query_Matches, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "tree-sitter.matches: this goes forward, by value");
+    #assert flags == 0 "tree-sitter.matches: this goes forward, by value";
     it_index := -1;
     it: Ts_Match;
     query := run.query;
@@ -1020,7 +1021,7 @@ for_expansion :: (run: Ts_Query_Matches, body: Code, flags: For_Flags, iterators
 }
 
 for_expansion :: (run: Ts_Query_Captures, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "tree-sitter.captures: this goes forward, by value");
+    #assert flags == 0 "tree-sitter.captures: this goes forward, by value";
     it_index := -1;
     it: Ts_Capture;
     query := run.query;

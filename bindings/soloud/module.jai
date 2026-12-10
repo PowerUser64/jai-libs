@@ -401,7 +401,7 @@ render :: (engine: Soloud, seconds: float64) -> [] float32 {
     if !engine_open(engine, "render") return .[];
     if !(seconds > 0) return .[];
     frames := cast(int) (seconds * cast(float64) backend_sample_rate(engine) + 0.5);
-    buffer := NewArray(frames * backend_channels(engine), float32, initialized = false);
+    buffer := NewArray(frames * backend_channels(engine), float32, false);
     mix(engine, buffer);
     return buffer;
 } @UseResult

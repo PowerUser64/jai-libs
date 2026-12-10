@@ -8,13 +8,13 @@ else #if OS == .LINUX && CPU == .ARM64 taglib_lib :: #library,no_dll "../lib/lin
 else #if OS == .MACOS && CPU == .ARM64 taglib_lib :: #library,no_dll "../lib/macos-arm64/libtaglib";
 else #if OS == .MACOS && CPU == .X64   taglib_lib :: #library,no_dll "../lib/macos-x64/libtaglib";
 else #if OS == .WINDOWS && CPU == .X64 taglib_lib :: #library,no_dll "../lib/windows-x64/taglib";
-else #assert(false, "taglib: no prebuilt library for this OS and CPU");
+else #assert false "taglib: no prebuilt library for this OS and CPU";
 
 // What the archive needs from the system. On Linux, libm and pthreads, for the C++ runtime made private inside the
 // archive. On macOS, the system libc++. On Windows, the objects name the /MD CRT and its C++ library themselves.
-#if OS == .LINUX taglib_m       :: #system_library,link_always "m";
-#if OS == .LINUX taglib_pthread :: #system_library,link_always "pthread";
-#if OS == .MACOS taglib_libcpp  :: #system_library,link_always "c++";
+#if OS == .LINUX taglib_m       :: #system_library,link_always "libm";
+#if OS == .LINUX taglib_pthread :: #system_library,link_always "libpthread";
+#if OS == .MACOS taglib_libcpp  :: #system_library,link_always "libc++";
 
 // The archive isn't in git: it comes from a release, or with a package. Inside `#run`, OS and CPU are the machine compiling,
 // so a cross-target check, which links nothing, isn't asked for an archive it doesn't need.

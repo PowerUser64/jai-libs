@@ -106,7 +106,8 @@ Llama_Model :: struct {
 open_llama_model :: (path: string, options := Llama_Model_Options.{}) -> Llama_Model, Llama_Error {
     Nothing :: struct {}
     nothing: Nothing;
-    return open_llama_model(path, options, *nothing);
+    result, error := open_llama_model(path, options, *nothing);
+    return result, error;
 } @Opens
 
 // Loads a GGUF model as above, calling `on_progress(user, fraction)` from 0 to 1 on this thread as it goes; return
@@ -508,7 +509,8 @@ free_generation :: (g: *Llama_Generation) {
 generate :: (ctx: *Llama_Context, sampler: *Llama_Sampler, prompt: string, options := Generate_Options.{}) -> Llama_Generation, Llama_Error {
     Nothing :: struct {}
     nothing: Nothing;
-    return generate(ctx, sampler, prompt, options, *nothing, null);
+    result, error := generate(ctx, sampler, prompt, options, *nothing, null);
+    return result, error;
 }
 
 // Generates as above, calling `on_token(user, piece, token)` on this thread for each new token as it comes, with its

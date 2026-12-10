@@ -120,7 +120,7 @@ close :: (model: *Rnnoise_Model) {
 // starting point for [make_rnnoise_model], or for a file to edit. From `context.allocator`; about 1.4 MB.
 rnnoise_default_model_blob :: () -> [] u8 {
     size := C.rnnoise_jai_default_model(null, 0);
-    blob := NewArray(size, u8, initialized = false);
+    blob := NewArray(size, u8, false);
     written := C.rnnoise_jai_default_model(blob.data, blob.count);
     assert(written == size);
     return blob;
@@ -253,7 +253,7 @@ rnnoise :: (samples: [] float32, model: *Rnnoise_Model = null) -> denoised: [] f
     d, error := open_rnnoise(model);
     defer close(*d);
     if error return .{}, error;
-    result := NewArray(samples.count, float32, initialized = false);
+    result := NewArray(samples.count, float32, false);
     frame: [RNNOISE_FRAME_SIZE] float32 = ---;
     out: [RNNOISE_FRAME_SIZE] float32;
     // Frame k's output is frame k - 2's input, so two more frames than the input holds, then drop the first two.

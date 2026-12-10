@@ -206,7 +206,7 @@ to_utf16 :: (text: string) -> [] u16 {
         units += ifx code >= 0x10000 then 2 else 1;
         i = next;
     }
-    result := NewArray(units, u16, initialized = false);
+    result := NewArray(units, u16, false);
     write_utf16(result, text);
     result.count -= 1;
     return result;

@@ -1,7 +1,7 @@
 // The Objective-C runtime and Core Graphics calls an editor needs on macOS, declared here. Messages go through
 // objc_msgSend cast to each method's C type, as clang does.
 
-objc_lib :: #system_library,link_always,no_dll "objc";   // also for the metadata in module assembly, which names NSObject
+objc_lib :: #system_library,link_always,no_dll "libobjc";   // also for the metadata in module assembly, which names NSObject
 appkit :: #system_library,link_always,no_dll "AppKit";     // for NSView, NSTimer and NSGraphicsContext, reached by name
 core_graphics :: #system_library "CoreGraphics";
 

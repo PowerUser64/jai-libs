@@ -49,10 +49,11 @@ golden_path :: (path: string, loc := #caller_location) -> string {
 // `mode` says. Reports nothing: returns whether it passed and, if not, why, in temporary storage.
 check_golden_bytes :: (path: string, got: [] u8, mode: Testkit_Golden_Mode) -> ok: bool, message: string {
     stored, found := read_entire_file(path, log_errors = false,, temp);
-    if found && bytes_equal(cast([] u8) stored, got) return pass(path);
+    if found && bytes_equal(cast([] u8) stored, got) { ok, message := pass(path); return ok, message; }
 
     why := ifx found then describe_byte_difference(got, cast([] u8) stored) else "";
-    return settle(path, cast(string) got, found, why, mode);
+    ok, message := settle(path, cast(string) got, found, why, mode);
+    return ok, message;
 }
 
 // [check_golden_bytes] for text. Carriage returns and line breaks at the end are ignored on both sides, so a golden
@@ -60,14 +61,15 @@ check_golden_bytes :: (path: string, got: [] u8, mode: Testkit_Golden_Mode) -> o
 check_golden_text :: (path: string, got: string, mode: Testkit_Golden_Mode) -> ok: bool, message: string {
     stored, found := read_entire_file(path, log_errors = false,, temp);
     mine := normalized_text(got);
-    if found && normalized_text(stored) == mine return pass(path);
+    if found && normalized_text(stored) == mine { ok, message := pass(path); return ok, message; }
 
     why := "";
     if found {
         why = tprint("the text differs from line % on", first_different_line(mine, normalized_text(stored)));
     }
 
-    return settle(path, tprint("%\n", mine), found, why, mode);
+    ok, message := settle(path, tprint("%\n", mine), found, why, mode);
+    return ok, message;
 }
 
 // [check_golden_bytes] for floats: the golden holds them as raw little-endian `T`, one after another (what NumPy's
@@ -85,12 +87,13 @@ check_golden_floats :: (path: string, got: [] $T, tolerance: Testkit_Tolerance, 
             want := NewArray(stored.count / size_of(T), T,, temp);
             memcpy(want.data, stored.data, stored.count);
             c := compare_close(got, want, tolerance);
-            if closeness_ok(c) return pass(path);
+            if closeness_ok(c) { ok, message := pass(path); return ok, message; }
             why = describe_closeness(c, tolerance);
         }
     }
 
-    return settle(path, string.{ got.count * size_of(T), cast(*u8) got.data }, found, why, mode);
+    ok, message := settle(path, string.{ got.count * size_of(T), cast(*u8) got.data }, found, why, mode);
+    return ok, message;
 }
 
 // Checks `got` against the golden file at `path`, byte for byte. See the top of this file for what happens when it

@@ -78,7 +78,7 @@ Ump_Words :: struct {
 }
 
 for_expansion :: (w: Ump_Words, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "ump_packets: goes forward, by value");
+    #assert flags == 0 "ump_packets: goes forward, by value";
     it_index := -1;
     it: Ump;
     position := 0;

@@ -7,7 +7,7 @@ else #if OS == .LINUX && CPU == .ARM64 git2_lib :: #library,no_dll "../lib/linux
 else #if OS == .MACOS && CPU == .ARM64 git2_lib :: #library,no_dll "../lib/macos-arm64/libgit2";
 else #if OS == .MACOS && CPU == .X64   git2_lib :: #library,no_dll "../lib/macos-x64/libgit2";
 else #if OS == .WINDOWS && CPU == .X64 git2_lib :: #library,no_dll "../lib/windows-x64/git2";
-else #assert(false, "git2: no prebuilt library for this OS and CPU");
+else #assert false "git2: no prebuilt library for this OS and CPU";
 
 // What the archive needs from the system.
 // Linux: pthreads, which glibc before 2.34 keeps in libpthread. mbedTLS is inside the archive.
@@ -15,11 +15,11 @@ else #assert(false, "git2: no prebuilt library for this OS and CPU");
 // Windows: WinHTTP for HTTP and HTTPS, Winsock, SSPI (secur32) for NTLM and Negotiate, crypt32 for certificates,
 // rpcrt4 and ole32 for GUIDs and COM strings, advapi32 for random numbers. All have DLLs.
 #if OS == .LINUX {
-    git2_pthread :: #system_library,link_always "pthread";
+    git2_pthread :: #system_library,link_always "libpthread";
 } else #if OS == .MACOS {
     git2_security        :: #system_library,link_always "Security";
     git2_core_foundation :: #system_library,link_always "CoreFoundation";
-    git2_iconv           :: #system_library,link_always "iconv";
+    git2_iconv           :: #system_library,link_always "libiconv";
 } else #if OS == .WINDOWS {
     git2_winhttp  :: #system_library,link_always "winhttp";
     git2_ws2_32   :: #system_library,link_always "ws2_32";

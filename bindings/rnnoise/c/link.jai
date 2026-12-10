@@ -7,11 +7,11 @@ else #if OS == .LINUX && CPU == .ARM64 rnnoise_lib :: #library,no_dll "../lib/li
 else #if OS == .MACOS && CPU == .ARM64 rnnoise_lib :: #library,no_dll "../lib/macos-arm64/librnnoise";
 else #if OS == .MACOS && CPU == .X64   rnnoise_lib :: #library,no_dll "../lib/macos-x64/librnnoise";
 else #if OS == .WINDOWS && CPU == .X64 rnnoise_lib :: #library,no_dll "../lib/windows-x64/rnnoise";
-else #assert(false, "rnnoise: no prebuilt library for this OS and CPU");
+else #assert false "rnnoise: no prebuilt library for this OS and CPU";
 
 // What the archive needs from the system: libm on Linux. macOS has it in libSystem, and on Windows the objects name the
 // /MD CRT themselves.
-#if OS == .LINUX rnnoise_m :: #system_library,link_always "m";
+#if OS == .LINUX rnnoise_m :: #system_library,link_always "libm";
 
 // The archive isn't in git: it comes from a release, or with a package. Inside `#run`, OS and CPU are the machine compiling,
 // so a cross-target check, which links nothing, isn't asked for an archive it doesn't need.

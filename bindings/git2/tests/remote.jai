@@ -177,7 +177,8 @@ server_reference :: (path: string, name: string) -> Git_Oid, Git_Error {
     repo, error := open_repository(path);
     defer close(*repo);
     if error.code != .OK return .{}, error;
-    return reference_id(repo, name);
+    result, the_error := reference_id(repo, name);
+    return result, the_error;
 }
 
 expect_pushed :: (t: *Test, remote: *Git_Remote, refspecs: [] string, loc := #caller_location) {

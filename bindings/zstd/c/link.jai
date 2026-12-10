@@ -39,7 +39,7 @@ shared_build_loads :: (name: string) -> bool {
 
 else #if OS == .MACOS && CPU == .X64 zstd_lib :: #library,no_dll "../lib/macos-x64/libzstd";
 else #if OS == .WINDOWS && CPU == .X64 zstd_lib :: #library,no_dll "../lib/windows-x64/zstd";
-else #assert(false, "zstd: no prebuilt library for this OS and CPU");
+else #assert false "zstd: no prebuilt library for this OS and CPU";
 
 // The archive isn't in git: it comes from a release, or with a package. Inside `#run`, OS and CPU are the machine compiling,
 // so a cross-target check, which links nothing, isn't asked for an archive it doesn't need.
