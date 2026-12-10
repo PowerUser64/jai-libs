@@ -146,9 +146,13 @@ start_box :: (t: *Test, box: *Box) -> reason: string {
         if !ok return tprint("ssh-keygen didn't work: %", text);
     }
     box.host_key_line = trim(read_text(tprint("%/host.pub", box.folder)));
+    host_key_body := slice(box.host_key_line, 0, find_index_from_right(box.host_key_line, " "));
     write_text(t, tprint("%/authorized_keys", box.folder), read_text(tprint("%/user.pub", box.folder)));
 
-    start := 20000 + (cast(int) (to_seconds(current_time_monotonic()) * 1000) + cast(int) box.folder.count * 37) % 20000;
+    // The test's folder differs between tests that run at once, and the time between runs.
+    spread := to_milliseconds(current_time_monotonic());
+    for box.folder spread = spread * 31 + it;
+    start := 20000 + (spread & 0xfffffff) % 20000;
     for 0..19 {
         box.port = start + it * 7;
         write_sshd_config(t, box, home);
@@ -156,9 +160,9 @@ start_box :: (t: *Test, box: *Box) -> reason: string {
         if !create_process(*box.sshd, sshd, "-D", "-f", tprint("%/sshd_config", box.folder), "-E", box.log) return "can't start sshd";
         waited := 0;
         while waited < 10000 {
-            // Asks for the host's key, which is no login.
+            // Asks for the host's key, which is no login. It must be this box's: another test's sshd may have the port.
             answered, keys := tool("ssh-keyscan", "-T", "2", "-p", tprint("%", box.port), "127.0.0.1");
-            if answered && contains(keys, "ssh-ed25519") {
+            if answered && contains(keys, host_key_body) {
                 box.running = true;
                 break;
             }
