@@ -296,6 +296,15 @@ os_read_link :: (path: string) -> string, is_link: bool {
     return copy_string(string.{n, buffer.data},, temp), true;
 }
 
+// Gives a new copy the source's permissions, less what this process's umask took from the copy when it was created,
+// which is what `cp` does. The copy's read bits stand in for the umask's execute bits.
+os_copy_mode :: (from: string, to: string) {
+    source, copy: POSIX.stat_t;
+    if POSIX.stat(temp_c_string(from), *source) != 0 || POSIX.stat(temp_c_string(to), *copy) != 0 return;
+    allowed := copy.st_mode | ((copy.st_mode & 0x124) >> 2);
+    c_chmod(temp_c_string(to), cast(Mode_T) (source.st_mode & allowed & 0xfff));
+}
+
 os_chmod :: (path: string, mode: u32) -> error: string {
     if c_chmod(temp_c_string(path), cast(Mode_T) mode) != 0 return tprint("chmod % %: %", formatInt(mode, base = 8), path, os_error_text());
     return "";
@@ -350,6 +359,7 @@ os_error_text :: (code: s32 = -1) -> string {
 #scope_file
 
 #import "Atomics";
+POSIX :: #import "POSIX";
 
 libc :: #system_library "libc";
 

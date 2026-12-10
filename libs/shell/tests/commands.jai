@@ -46,6 +46,18 @@ missing_program_is_an_error :: (t: *Test) {
     expect(contains(error, "no `jai-shell-surely-no-such-program` on PATH"), error);
     expect(!succeeds(cmd("jai-shell-surely-no-such-program")));
     expect_equal(which("jai-shell-surely-no-such-program"), "");
+    // Two mistakes everyone makes get told what to do.
+    _, error = run(cmd("jai-shell-surely not-a program"));
+    expect(contains(error, "each argument as its own string"), error);
+    #if OS == .WINDOWS _, error = run(cmd("dir"));
+    else _, error = run(cmd("export", "X=1"));
+    expect(contains(error, "built into the shell"), error);
+    // A redirect that can't be opened names the command too.
+    c := system_shell("exit 0");
+    c.stdin = from_file("jai-shell-surely-no-such-file");
+    _, error = run(c);
+    expect(contains(error, command_text(c)), error);
+    expect(contains(error, "can't open"), error);
     #if OS == .WINDOWS expect(ends_with(to_lower_copy(which("cmd"),, temp), "cmd.exe"));
     else expect(ends_with(which("sh"), "/sh"));
 } @test

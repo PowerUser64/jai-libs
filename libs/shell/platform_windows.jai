@@ -305,8 +305,26 @@ os_read_link :: (path: string) -> string, is_link: bool {
     h := FindFirstFileW(wide(trimmed), *data);
     if h == INVALID_HANDLE return "", false;
     FindClose(h);
-    return "", data.reparse_tag == IO_REPARSE_TAG_SYMLINK || data.reparse_tag == IO_REPARSE_TAG_MOUNT_POINT;
+    if data.reparse_tag != IO_REPARSE_TAG_SYMLINK && data.reparse_tag != IO_REPARSE_TAG_MOUNT_POINT return "", false;
+    return reparse_target(trimmed, data.reparse_tag), true;
 }
+
+// What a link points to, as it was given (its "print name"), or "" if it can't be read.
+reparse_target :: (path: string, tag: u32) -> string {
+    h := CreateFileW(wide(path), 0, FILE_SHARE_ALL, null, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, null);
+    if h == INVALID_HANDLE return "";
+    defer CloseHandle(h);
+    buffer := talloc(16 * 1024);
+    returned: u32;
+    if !DeviceIoControl(h, FSCTL_GET_REPARSE_POINT, null, 0, buffer, 16 * 1024, *returned, null) return "";
+    // A tag and two sizes, then the offsets and lengths of the two names, then a flags word for symbolic links only.
+    fields := cast(*u16) (cast(*u8) buffer + 8);
+    print_offset, print_length := fields[2], fields[3];
+    names := cast(*u8) buffer + 16 + (ifx tag == IO_REPARSE_TAG_SYMLINK then 4 else 0);
+    return to_forward_slashes(narrow(cast(*u16) (names + print_offset), print_length / 2));
+}
+
+os_copy_mode :: (from: string, to: string) {}
 
 // Clears the read-only flag, which keeps a file from being deleted on Windows (git's objects carry it).
 os_make_deletable :: (path: string) {
@@ -539,6 +557,8 @@ FILE_ATTRIBUTE_DIRECTORY :: 0x10;
 FILE_ATTRIBUTE_NORMAL :: 0x80;
 FILE_ATTRIBUTE_REPARSE_POINT :: 0x400;
 FILE_FLAG_BACKUP_SEMANTICS :: 0x0200_0000;
+FILE_FLAG_OPEN_REPARSE_POINT :: 0x0020_0000;
+FSCTL_GET_REPARSE_POINT :: 0x0009_00A8;
 DUPLICATE_SAME_ACCESS :: 0x2;
 STARTF_USESTDHANDLES :: 0x100;
 CREATE_UNICODE_ENVIRONMENT :: 0x400;
@@ -578,6 +598,7 @@ ResumeThread :: (thread: *void) -> u32 #foreign kernel32;
 CancelSynchronousIo :: (thread: *void) -> s32 #foreign kernel32;
 FindFirstFileW :: (path: *u16, data: *Find_Data) -> *void #foreign kernel32;
 FindClose :: (h: *void) -> s32 #foreign kernel32;
+DeviceIoControl :: (h: *void, code: u32, input: *void, input_size: u32, output: *void, output_size: u32, returned: *u32, overlapped: *void) -> s32 #foreign kernel32;
 SetEnvironmentVariableW :: (name: *u16, value: *u16) -> s32 #foreign kernel32;
 GetEnvironmentVariableW :: (name: *u16, buffer: *u16, size: u32) -> u32 #foreign kernel32;
 GetEnvironmentStringsW :: () -> *u16 #foreign kernel32;

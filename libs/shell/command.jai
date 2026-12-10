@@ -18,12 +18,14 @@ Shell_Redirect_Kind :: enum u8 {
     APPEND_FILE;  // >> path
     TO_STDOUT;    // 2>&1
     TO_STDERR;    // 1>&2
+    CAPTURE;      // stderr only: kept in `Shell_Result.stderr`, and not shown
 }
 
 NULL_DEVICE :: Shell_Redirect.{kind = .NULL};
 TO_STDOUT   :: Shell_Redirect.{kind = .TO_STDOUT};
 TO_STDERR   :: Shell_Redirect.{kind = .TO_STDERR};
 INHERIT     :: Shell_Redirect.{kind = .INHERIT};
+CAPTURE     :: Shell_Redirect.{kind = .CAPTURE};
 
 // `< path`.
 from_file :: (path: string) -> Shell_Redirect { return .{.READ_FILE, path}; }
@@ -94,13 +96,15 @@ Shell_Status :: enum u8 {
     NOT_STARTED;   // the program wasn't found or couldn't be started
 }
 
-// What [run], [capture] and [wait] report. `output` is the captured standard output (from `context.allocator`,
-// free it with [free_result]) when it was captured. `stages` has one entry per stage, in temporary storage.
+// What [run], [capture] and [wait] report. `output` is the captured standard output, and `stderr` what stages with
+// `stderr = CAPTURE` wrote, in stage order (both from `context.allocator`, free them with [free_result]). `stages` has
+// one entry per stage, in temporary storage.
 Shell_Result :: struct {
     status: Shell_Status;
     exit_code: int = -1;
     signal: int;
     output: string;
+    stderr: string;
     stages: [] Shell_Stage_Result;
 }
 
@@ -123,6 +127,7 @@ shell_options: Shell_Options;
 // Releases a [Shell_Result]'s captured output.
 free_result :: (result: *Shell_Result) {
     free(result.output);
+    free(result.stderr);
     result.* = .{};
 }
 
@@ -227,6 +232,7 @@ run :: (c: Shell_Command) -> Shell_Result, error: string { r, e := run(to_pipeli
 // ```
 output :: (p: Shell_Pipeline) -> string, error: string {
     result, error := capture(p);
+    free(result.stderr);
     text := result.output;
     while text && (text[text.count-1] == #char "\n" || text[text.count-1] == #char "\r") text.count -= 1;
     return text, error;
@@ -236,7 +242,7 @@ output :: (c: Shell_Command) -> string, error: string { s, e := output(to_pipeli
 // Runs and returns standard output split into lines, each from `context.allocator`; release them with [free_lines].
 lines :: (p: Shell_Pipeline) -> [..] string, error: string {
     result, error := capture(p);
-    defer free(result.output);
+    defer free_result(*result);
     return split_lines(result.output), error;
 }
 lines :: (c: Shell_Command) -> [..] string, error: string { l, e := lines(to_pipeline(c)); return l, e; }
@@ -257,6 +263,7 @@ succeeds :: (p: Shell_Pipeline) -> bool {
     shell_options.exit_on_error = false;
     defer shell_options.exit_on_error = saved;
     result, error := run(p);
+    free_result(*result);
     return !error;
 }
 succeeds :: (c: Shell_Command) -> bool { c2 := c; c2.check = true; return succeeds(to_pipeline(c2)); }
@@ -281,7 +288,8 @@ is_running :: (job: *Shell_Job) -> bool {
     // Not reaped here: on Linux and macOS a process waiting to be reaped keeps its group's number from being reused,
     // so [kill] can't reach a stranger however long this job is kept.
     for *s.processes if !it.finished && !os_has_ended(*it.process) return true;
-    for s.pumps if !thread_is_done(*it.thread, 0) return true;
+    // Not the stderr threads: see [wait] on what can hold those up.
+    for s.pumps if it.kind != .TEE_TAIL && !thread_is_done(*it.thread, 0) return true;
     return false;
 }
 
@@ -302,6 +310,11 @@ kill :: (job: *Shell_Job, force := false) {
 }
 
 // Waits for the job to end and releases it; then reports as [run] does. Safe on a zero or finished job.
+//
+// That means the end of its processes and of the pipes it reads. A daemon left behind holding a pipe (`sh -c "server &"`)
+// holds up captured output until it ends, as `$(server &)` does in a shell. Its stderr pipe is one nobody asked for, so
+// that's given up after half a second, as a shell with stderr on the terminal wouldn't wait at all. It then gets a
+// write error if it ever writes there.
 wait :: (job: *Shell_Job) -> Shell_Result, error: string {
     s := job.state;
     if !s return .{}, "";
@@ -358,6 +371,14 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
         if it.error r.error = copy_string(it.error,, temp);
     }
     if s.collector result.output = builder_to_string(*s.collector.builder);
+    stderr_builder: String_Builder;
+    any_stderr := false;
+    for s.processes if it.tail && it.tail.keep_all {
+        any_stderr = true;
+        append(*stderr_builder, builder_to_string(*it.tail.builder,, temp));
+    }
+    if any_stderr result.stderr = builder_to_string(*stderr_builder);
+    else free_buffers(*stderr_builder);
 
     // pipefail: the last failing stage decides.
     // With nothing failing, the last stage's own ending (an unchecked exit code, say) is the answer.
@@ -446,6 +467,7 @@ command_text :: (c: Shell_Command) -> string {
 SIGPIPE_NUMBER :: 13;
 TAIL_BYTES :: 2048;
 KILL_GRACE_MS :: 1000;   // how long pipes may stay open after a kill, held by something that escaped it
+STDERR_GRACE_MS :: 500;  // how long a stderr pipe may stay open after every process has ended, held by something left behind
 
 Pump_Kind :: enum u8 { FEED; COLLECT; TEE_TAIL; FILTER; }
 
@@ -464,6 +486,7 @@ Pump :: struct {
     tail_total: int;
     error: string;   // from the job's allocator
     allocator: Allocator;
+    keep_all: bool;       // TEE_TAIL with stderr = CAPTURE: goes to `builder`, and isn't shown
     stop: bool;           // set by [join_pumps]: give up on the pipes
     stopped_early: bool;  // a filter that returned before the end of its input
 }
@@ -508,12 +531,24 @@ join_pumps :: (s: *Job_State, deadline_ms: int, already_timed_out: bool) -> bool
     now :: () -> int #expand { return to_milliseconds(current_time_monotonic() - began); }
     give_up_at := -1;
     if timed_out || s.killed give_up_at = now() + KILL_GRACE_MS;
+    stderr_until := now() + STDERR_GRACE_MS;
     for pump: s.pumps {
         while true {
             wait_ms := -1;
             if give_up_at >= 0 wait_ms = max(0, give_up_at - now());
             else if deadline_ms >= 0 wait_ms = max(0, deadline_ms - now());
+            is_stderr := pump.kind == .TEE_TAIL;
+            if is_stderr {
+                left := max(0, stderr_until - now());
+                wait_ms = ifx wait_ms < 0 then left else min(wait_ms, left);
+            }
             if thread_is_done(*pump.thread, cast(s32) min(wait_ms, 1_000_000_000)) break;
+            if is_stderr && now() >= stderr_until {
+                pump.stop = true;
+                while !thread_is_done(*pump.thread, 20) os_interrupt_io(*pump.thread);
+                break;
+            }
+            if is_stderr continue;   // the deadline, seen by the next stage's wait
             if give_up_at < 0 {
                 timed_out = true;
                 stop_processes(s, true);
@@ -552,6 +587,12 @@ write_error_line :: (text: string) {
     os_write_all(os_stderr(), line.data, line.count);
 }
 
+// A Windows exception ending a process leaves its NTSTATUS as the exit code, as 0xC0000005 for an access violation.
+is_windows_crash :: (code: int) -> bool {
+    #if OS == .WINDOWS return code >= 0xC000_0000 && code <= 0xFFFF_FFFF;
+    else return false;
+}
+
 describe_failure :: (r: Shell_Stage_Result, index: int, count: int, timeout_ms: int) -> string {
     where := ifx count > 1 then tprint(" (stage % of %)", index + 1, count) else "";
     what: string;
@@ -561,6 +602,7 @@ describe_failure :: (r: Shell_Stage_Result, index: int, count: int, timeout_ms: 
         case .SIGNALED; what = tprint("was killed by signal %", r.signal);
         case;
             if r.error what = tprint("failed: %", r.error);
+            else if is_windows_crash(r.exit_code) what = tprint("crashed with status 0x%", formatInt(r.exit_code, base = 16));
             else what = tprint("exited with code %", r.exit_code);
     }
     tail := trim(r.stderr_tail);
@@ -621,7 +663,8 @@ pump_proc :: (thread: *Thread) -> s64 {
             while true {
                 n := os_read_stoppable(p.input, buffer.data, buffer.count, *p.stop);
                 if n <= 0 break;
-                if stderr os_write_all(stderr, buffer.data, n);
+                if p.keep_all append(*p.builder, buffer.data, n);
+                else if stderr os_write_all(stderr, buffer.data, n);
                 for 0..n-1 {
                     p.tail[(p.tail_total + it) % TAIL_BYTES] = buffer[it];
                 }
@@ -756,7 +799,12 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
     } else {
         end_out = .{os_stdout(), false};
     }
-    if in_error { close_end(*end_out); abandon(s); return .{}, in_error; }
+    if in_error {
+        close_end(*end_out);
+        abandon(s);
+        name := ifx first.is_filter then first.filter.name else command_text(first.command);
+        return .{}, tprint("`%`: %", name, in_error);
+    }
 
     if shell_options.trace {
         parts: [..] string;
@@ -822,13 +870,15 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
 
         stage_err: End;
         if c.stderr.kind == {
-            case .DEFAULT;
+            case .DEFAULT; #through;
+            case .CAPTURE;
                 read_end, write_end, pipe_error := os_pipe();
                 if pipe_error { stage_err = .{os_stderr(), false}; }
                 else {
                     tee := new_pump(s, .TEE_TAIL, i);
                     tee.input = read_end;
                     tee.input_owned = true;
+                    tee.keep_all = c.stderr.kind == .CAPTURE;
                     entry.tail = tee;
                     stage_err = .{write_end, true};
                 }
@@ -931,9 +981,16 @@ resolve_program :: (c: Shell_Command) -> string, error: string {
     program := find_program(name, path_value);
     if !program {
         if has_separator(name) return "", tprint("% doesn't exist or isn't executable", name);
+        for shell_builtin_names() if name == it return "", tprint("no `%` on PATH: it's built into the shell, so use a procedure of this library, or system_shell", name);
+        if find_index_from_left(name, #char " ") >= 0 return "", tprint("no `%` on PATH: a command takes each argument as its own string, as in cmd(\"git\", \"status\")", name);
         return "", tprint("no `%` on PATH", name);
     }
     return program, "";
+}
+
+shell_builtin_names :: () -> [] string {
+    #if OS == .WINDOWS return .["assoc", "cd", "cls", "copy", "del", "dir", "echo", "erase", "md", "mkdir", "mklink", "move", "rd", "ren", "rename", "rmdir", "set", "type", "ver", "vol"];
+    else return .["alias", "cd", "eval", "exit", "export", "set", "source", "ulimit", "unset"];
 }
 
 has_separator :: (name: string) -> bool {
@@ -983,6 +1040,14 @@ find_program :: (name: string, path_value: string) -> string {
 }
 
 #scope_export
+
+// PATH with `dir` in front, for `set_env(*c, "PATH", path_with(dir))` or `push_env("PATH", path_with(dir))`. It's built
+// from this program's PATH, with this platform's separator, in temporary storage.
+path_with :: (dir: string) -> string {
+    value, _ := os_get_env("PATH");
+    #if OS == .WINDOWS return tprint("%;%", replace(dir, "/", "\\",, temp), value);
+    else return tprint("%:%", dir, value);
+}
 
 // The full path of the program a command would run, as `which` prints it, in temporary storage, or "" when there's none.
 which :: (name: string) -> string {

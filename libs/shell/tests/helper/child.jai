@@ -59,6 +59,20 @@ main :: () {
             out(tprint("%\n", shell_cwd()));
         case "sleep";
             sleep_milliseconds(cast(s32) number(rest[0]));
+        case "stderr-of-a-child";
+            // What this program's own stderr gets from a command it runs, for a test to look at from outside.
+            c := cmd(args[0], "fail-noisily", "0");
+            if rest[0] == "captured" c.stderr = CAPTURE;
+            result, error := run(c);
+            if error fail(error);
+        case "crash";
+            // What the system does to a process on an access violation, by the shortest way: Jai's checks would catch a null pointer.
+            #if OS == .WINDOWS TerminateProcess(cast(*void) -1, 0xC000_0005);
+            else c_kill(c_getpid(), 11);
+        case "big-stderr";
+            buffer := talloc_string(number(rest[0]));
+            memset(buffer.data, #char "e", buffer.count);
+            err(buffer);
         case "beat";
             // Adds a byte to a file every few milliseconds, for `ms`: anyone can see from outside whether it's alive.
             beat(rest[0], number(rest[1]));
@@ -83,6 +97,14 @@ main :: () {
             job, error := start(c);
             if error fail(error);
             sleep_milliseconds(60000);
+        case "leave-behind";
+            // Starts something that outlives this process, holding its stderr, and ends at once, as a daemon's starter does.
+            c := cmd(args[0], "beat", rest[0], rest[1]);
+            c.stdin = NULL_DEVICE;
+            c.stdout = NULL_DEVICE;
+            c.stderr = INHERIT;
+            job, error := start(c);
+            if error fail(error);
         case "timeout-reading-stdin";
             // A Jai stage reading this program's stdin, which never ends, with a timeout on the pipeline.
             pass :: (line: string) -> string { return line; }
@@ -154,6 +176,7 @@ copy_input :: (limit: int) {
     GetStdHandle :: (which: u32) -> *void #foreign kernel32;
     ReadFile :: (h: *void, buffer: *void, count: u32, got: *u32, overlapped: *void) -> s32 #foreign kernel32;
     WriteFile :: (h: *void, buffer: *void, count: u32, wrote: *u32, overlapped: *void) -> s32 #foreign kernel32;
+    TerminateProcess :: (h: *void, code: u32) -> s32 #foreign kernel32;
 
     read_input :: (buffer: *u8, count: int) -> int {
         got: u32;
@@ -177,6 +200,7 @@ copy_input :: (limit: int) {
     c_write :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign libc "write";
     c_getpgrp :: () -> s32 #foreign libc "getpgrp";
     c_getpid :: () -> s32 #foreign libc "getpid";
+    c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc "kill";
     c_signal :: (signal: s32, handler: *void) -> *void #foreign libc "signal";
 
     read_input :: (buffer: *u8, count: int) -> int {

@@ -23,6 +23,20 @@ build_child :: (t: *Test, name := "child") -> string {
     return exe;
 }
 
+a_crash_is_reported_as_one :: (t: *Test) {
+    child := build_child(t);
+    // A signal where there are signals, and on Windows an exception's status, which isn't an exit code a program chose.
+    c := cmd(child, "crash");
+    c.stderr = CAPTURE;
+    result, error := run(c);
+    free_result(*result);
+    #if OS == .WINDOWS {
+        expect(contains(to_lower_copy(error,, temp), "crashed with status 0xc0000005"), error);
+    } else {
+        expect(contains(error, "killed by signal 11"), error);
+    }
+} @test
+
 exit_codes :: (t: *Test) {
     child := build_child(t);
     for code: int.[0, 1, 3, 42, 255] {
@@ -641,6 +655,158 @@ timeout_reaches_the_whole_tree :: (t: *Test) {
     expect(!is_beating(beat), "the grandchild survived the timeout");
 } @test @timeout(120)
 
+what_a_process_leaves_behind_does_not_hold_it_up :: (t: *Test) {
+    child := build_child(t);
+    dir := copy_string(temp_dir(t),, temp);
+    // A daemon's starter ends at once with the daemon holding its stderr, which is a pipe here and not in a shell.
+    beat := tprint("%/beat", dir);
+    began := current_time_monotonic();
+    _, error := run(cmd(child, "leave-behind", beat, "5000"));
+    expect_equal(error, "");
+    expect(to_milliseconds(current_time_monotonic() - began) < 3000);
+    wait_for_beat(beat);
+    expect(is_beating(beat), "what was left behind should be left alone");
+    // A job is over by the same measure.
+    beat = tprint("%/job", dir);
+    job: Shell_Job;
+    job, error = start(cmd(child, "leave-behind", beat, "5000"));
+    expect_equal(error, "");
+    wait_for_beat(beat);
+    began = current_time_monotonic();
+    while is_running(*job) && to_milliseconds(current_time_monotonic() - began) < 3000 sleep_milliseconds(5);
+    expect(!is_running(*job), "the job's only process has ended");
+    wait(*job);
+    expect(to_milliseconds(current_time_monotonic() - began) < 3000);
+} @test @timeout(60)
+
+stderr_captured :: (t: *Test) {
+    child := build_child(t);
+    // Kept and not shown, for a command being probed: the output, the exit code, the whole of stderr and the error text.
+    c := cmd(child, "both");
+    c.stderr = CAPTURE;
+    result, error := capture(c);
+    expect_equal(error, "");
+    expect_equal(result.output, "to-out\n");
+    expect_equal(result.stderr, "to-err\n");
+    free_result(*result);
+    c = cmd(child, "fail-noisily", "9");
+    c.stderr = CAPTURE;
+    result, error = run(c);
+    expect_equal(result.exit_code, 9);
+    expect_equal(result.stderr, "first line\nsecond line\n");
+    expect(contains(error, "first line | second line"), error);
+    free_result(*result);
+    // Every byte, past what's kept for error messages, and past any pipe buffer.
+    c = cmd(child, "big-stderr", "400000");
+    c.stderr = CAPTURE;
+    result, error = run(c);
+    expect_equal(error, "");
+    expect_equal(result.stderr.count, 400000);
+    free_result(*result);
+    // Each capturing stage in order; the others show theirs as before, and none gets mixed in.
+    a := cmd(child, "both");
+    a.stderr = CAPTURE;
+    b := cmd(child, "fail-noisily", "0");
+    b.stderr = CAPTURE;
+    result, error = capture(a | b);
+    expect_equal(error, "");
+    expect_equal(result.stderr, "to-err\nfirst line\nsecond line\n");
+    free_result(*result);
+    // The convenience forms give the same error text, with nothing leaked or shown.
+    c = cmd(child, "fail-noisily", "3");
+    c.stderr = CAPTURE;
+    text: string;
+    text, error = output(c);
+    expect(contains(error, "second line"), error);
+    free(text);
+    expect(!succeeds(c));
+    // Not shown is the point, and it's only so with CAPTURE: seen from outside, by a program's own parent.
+    for mode: string.["captured", "shown"] {
+        c = cmd(child, "stderr-of-a-child", mode);
+        c.stderr = CAPTURE;
+        result, error = run(c);
+        expect_equal(error, "");
+        expect_equal(result.stderr, ifx mode == "shown" then "first line\nsecond line\n" else "");
+        free_result(*result);
+    }
+    // It's for stderr only.
+    c = cmd(child, "both");
+    c.stdout = CAPTURE;
+    _, error = run(c);
+    expect(contains(error, "can't be used for standard output"), error);
+} @test
+
+extending_path :: (t: *Test) {
+    child := build_child(t);
+    dir := shell_dirname(child);
+    c := cmd("child", "args", "found");
+    set_env(*c, "PATH", path_with(dir));
+    text, error := output(c);
+    expect_equal(error, "");
+    expect_equal(text, "[found]");
+    free(text);
+    // What was on PATH stays on it, and the new folder comes first: a program there hides one of the same name.
+    real_jaic := copy_string(which("jaic"),, temp);
+    #if OS == .WINDOWS decoy := tprint("%/jaic.exe", dir);
+    else decoy := tprint("%/jaic", dir);
+    expect_equal(cp(child, decoy), "");
+    {
+        push_env("PATH", path_with(dir));
+        expect(which("child") != "");
+        expect(which("jaic") != real_jaic && begins_with(which("jaic"), dir), which("jaic"));
+        expect(which(shell_basename(real_jaic)) != "");
+        text, error = output(cmd("child", "args", "scoped"));
+        expect_equal(error, "");
+        expect_equal(text, "[scoped]");
+        free(text);
+    }
+    expect_equal(which("child"), "");
+} @test
+
+a_real_git_repository :: (t: *Test) {
+    // A release script's day, against the real tool, on every platform: a commit message with everything in it, a
+    // tag, and a clean-up of what git itself makes read-only.
+    dir := copy_string(temp_dir(t),, temp);
+    if !which("git") { skip(t, "git isn't installed"); return; }
+    repo := tprint("%/my project é", dir);
+    expect_equal(mkdir(repo), "");
+    git :: (repo: string, args: ..string, loc := #caller_location) -> string {
+        c := cmd("git");
+        add_args(*c, ..args);
+        c.dir = repo;
+        for string.["GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"] set_env(*c, it, "a b@example.com");
+        c.stderr = CAPTURE;
+        text, error := output(c);
+        expect_equal(error, "", loc = loc);
+        defer free(text);
+        return copy_string(text,, temp);
+    }
+    git(repo, "init", "-q");
+    // Longer than a pipe holds, so the writer below meets a reader that's gone.
+    big: String_Builder;
+    for 1..50000 print_to_builder(*big, "line %\n", it);
+    big_text := builder_to_string(*big);
+    defer free(big_text);
+    expect_equal(write_file(tprint("%/big.txt", repo), big_text), "");
+    git(repo, "add", "-A");
+    message := "release: 1.2.3 \"quoted\" & $HOME %PATH% ; * \\";
+    git(repo, "commit", "-q", "-m", message);
+    expect_equal(git(repo, "log", "-1", "--format=%s"), message);
+    git(repo, "tag", "-a", "v1.2.3", "-m", message);
+    expect_equal(git(repo, "tag", "-l", "v*"), "v1.2.3");
+    // A reader that stops early isn't the writer's failure, on any platform.
+    c := cmd("git", "show", "HEAD:big.txt");
+    c.dir = repo;
+    c.stderr = CAPTURE;
+    first, error := output(c | head(1));
+    expect_equal(error, "");
+    expect_equal(first, "line 1");
+    free(first);
+    // The repository's objects are read-only on Windows.
+    expect_equal(rm(tprint("%/.git", repo), recursive = true), "");
+    expect(!exists(tprint("%/.git", repo)));
+} @test @timeout(120)
+
 a_kill_is_not_held_up_by_what_escaped_it :: (t: *Test) {
     child := build_child(t);
     beat := tprint("%/beat", copy_string(temp_dir(t),, temp));
@@ -670,6 +836,32 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
 #if OS != .WINDOWS {
     c_getpgrp :: () -> s32 #foreign libc "getpgrp";
     libc :: #system_library "libc";
+
+    what_cp_keeps :: (t: *Test) {
+        dir := copy_string(temp_dir(t),, temp);
+        push_dir(dir);
+        expect_equal(write_file("tool", "#!/bin/sh\necho it ran\n"), "");
+        expect_equal(chmod("tool", parse_mode("755")), "");
+        // A copied program still runs: the same command, run from the copy.
+        expect_equal(cp("tool", "copy"), "");
+        expect(is_executable("copy"));
+        text, error := output(cmd("./copy"));
+        expect_equal(error, "");
+        expect_equal(text, "it ran");
+        free(text);
+        // Not executable stays not executable, and a file that was there keeps what it has.
+        expect_equal(write_file("data", "x"), "");
+        expect_equal(cp("data", "data2"), "");
+        expect(!is_executable("data2"));
+        expect_equal(write_file("kept", "old"), "");
+        expect_equal(cp("tool", "kept"), "");
+        expect(!is_executable("kept"));
+        // cp -r too, and mv's copy of a tree.
+        expect_equal(mkdir("tree/sub", parents = true), "");
+        expect_equal(cp("tool", "tree/sub/tool"), "");
+        expect_equal(cp("tree", "tree2", recursive = true), "");
+        expect(is_executable("tree2/sub/tool"));
+    } @test
 
     groups_are_for_what_can_be_killed :: (t: *Test) {
         child := build_child(t);
@@ -839,6 +1031,47 @@ windows_programs :: (t: *Test) {
     expect_equal(result.exit_code, 4);
 } @test @only(.WINDOWS)
 
+windows_batch_tree_and_real_tools :: (t: *Test) {
+    child := build_child(t);
+    dir := copy_string(temp_dir(t),, temp);
+    // A `.cmd` wrapper, as npm and most of a Node toolchain are: killing it reaches what it started, not only cmd.exe.
+    beat := tprint("%/beat", dir);
+    wrapper := tprint("%/wrapper.cmd", dir);
+    expect_equal(write_file(wrapper, tprint("@\"%\" beat \"%\" 30000\r\n", to_backslashes(child), to_backslashes(beat))), "");
+    job, error := start(cmd(wrapper));
+    expect_equal(error, "");
+    wait_for_beat(beat);
+    kill(*job);
+    wait(*job);
+    expect(!is_beating(beat), "what the batch file started survived");
+    // Another parser's view of the arguments: Python uses the Microsoft C runtime's own.
+    if which("python") {
+        tricky := string.["a b", "\"", "a\"b", "\\", "a\\", "a b\\", "\\\"", "%PATH%", "é ✓", ""];
+        c := cmd("python", "-c", "import sys; sys.stdout.buffer.write('|'.join(sys.argv[1:]).encode())");
+        add_args(*c, ..tricky);
+        text, text_error := output(c);
+        expect_equal(text_error, "");
+        expect_equal(text, join(..tricky, "|",, temp));
+        free(text);
+    }
+    // A real `.cmd`, found through PATHEXT, with a version number at the end of it.
+    if which("npm") {
+        text, text_error := output(cmd("npm", "--version"));
+        expect_equal(text_error, "");
+        expect(text != "" && text[0] >= #char "0" && text[0] <= #char "9", text);
+        free(text);
+    }
+    // What cmd.exe writes has its line endings, which `output` leaves between lines and `lines` takes off.
+    text, text_error := output(system_shell("echo a&echo b"));
+    expect_equal(text_error, "");
+    expect_equal(text, "a\r\nb");
+    free(text);
+    l, lines_error := lines(system_shell("echo a&echo b"));
+    expect_equal(lines_error, "");
+    expect_equal(l, string.["a", "b"]);
+    free_lines(*l);
+} @test @only(.WINDOWS) @timeout(120)
+
 windows_batch_files :: (t: *Test) {
     dir := copy_string(temp_dir(t),, temp);
     batch := tprint("%/show args.cmd", dir);
@@ -869,6 +1102,41 @@ windows_batch_files :: (t: *Test) {
     }
 } @test @only(.WINDOWS)
 
+copying_links :: (t: *Test) {
+    dir := copy_string(temp_dir(t),, temp);
+    push_dir(dir);
+    expect_equal(mkdir("tree/folder", parents = true), "");
+    expect_equal(write_file("tree/folder/inside", "x"), "");
+    expect_equal(write_file("tree/file", "y"), "");
+    error := ln_s("file", "tree/to-file");
+    #if OS == .WINDOWS { if contains(error, "needs a privilege") { skip(t, error); return; } }
+    expect_equal(error, "");
+    expect_equal(ln_s("folder", "tree/to-folder"), "");
+    expect_equal(ln_s("no-such-target", "tree/dangling"), "");
+    // `cp -r` keeps links as links: a link to a folder, once a failure, and one with nothing at the other end.
+    expect_equal(cp("tree", "copy", recursive = true), "");
+    expect(is_link("copy/to-file"));
+    expect(is_link("copy/to-folder"));
+    expect(is_link("copy/dangling"));
+    expect(!is_link("copy/file"));
+    // They point into the copy, since they were relative.
+    expect_equal(write_file("copy/file", "changed"), "");
+    seen, read_error := cat("copy/to-file");
+    expect_equal(read_error, "");
+    expect_equal(seen, "changed");
+    free(seen);
+    expect(is_file("copy/to-folder/inside"));
+    original, original_error := cat("tree/file");
+    expect_equal(original, "y");
+    free(original);
+    // A link named as the source, with `recursive`, is copied as one. Without, it's read through.
+    expect_equal(cp("tree/to-folder", "named", recursive = true), "");
+    expect(is_link("named"));
+    expect_equal(cp("tree/to-file", "through"), "");
+    expect(!is_link("through"));
+    expect(is_file("through"));
+} @test
+
 #if OS == .WINDOWS {
     windows_links_and_other_reparse_points :: (t: *Test) {
         dir := copy_string(temp_dir(t),, temp);
@@ -882,6 +1150,12 @@ windows_batch_files :: (t: *Test) {
         expect(is_link(junction));
         expect(file_info(junction).is_link);
         expect(is_dir(junction));
+        // A junction is a link in a copy too, and comes back as one.
+        tree := tprint("%/tree", dir);
+        expect_equal(mkdir(tree), "");
+        expect_equal(cp(junction, tprint("%/j", tree), recursive = true), "");
+        expect(is_link(tprint("%/j", tree)));
+        expect(is_file(tprint("%/j/kept.txt", tree)));
         expect_equal(rm(junction), "");
         expect(!exists(junction));
         expect(exists(tprint("%/kept.txt", target)));
@@ -920,6 +1194,4 @@ windows_batch_files :: (t: *Test) {
     }
 }
 
-#if OS == .WINDOWS {
-    to_backslashes :: (s: string) -> string { return replace(s, "/", "\\",, temp); }
-}
+to_backslashes :: (s: string) -> string { return replace(s, "/", "\\",, temp); }

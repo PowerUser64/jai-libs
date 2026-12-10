@@ -79,7 +79,8 @@ Jacket 0.44.0 facts that shape this:
 ## API
 
 Memory: a `Shell_Command` or `Shell_Pipeline` borrows its strings and keeps its lists in temporary storage (build it,
-run it, don't keep it across `reset_temporary_storage`). Captured output, `lines`, `ls`, `glob`, `find` and the text
+run it, don't keep it across `reset_temporary_storage`, and for a `start`ed job with `from_text` or built-in stages,
+not until it has ended). Captured output, `lines`, `ls`, `glob`, `find` and the text
 built-ins return data from `context.allocator` (`free`, `free_lines`, `free_result`, `free_matches`). Error strings and
 path helpers (`realpath`, `which`, `expand_tilde`, `shell_cwd`, `env`) are in temporary storage.
 
@@ -101,11 +102,12 @@ path helpers (`realpath`, `which`, `expand_tilde`, `shell_cwd`, `env`) are in te
 ### Redirection
 
 `c.stdin = from_file(path) | from_text(text) | NULL_DEVICE`. `c.stdout = to_file(path) | append_to(path) |
-NULL_DEVICE | TO_STDERR`. `c.stderr = to_file(..) | append_to(..) | NULL_DEVICE | TO_STDOUT (2>&1) | INHERIT`.
+NULL_DEVICE | TO_STDERR`. `c.stderr = to_file(..) | append_to(..) | NULL_DEVICE | TO_STDOUT (2>&1) | INHERIT | CAPTURE`.
 
 By default a child's stderr is copied through to this program's stderr, keeping the last 2 KB for error messages.
 Because the child then writes to a pipe, it can't tell it's on a terminal and may drop its colours. Use
-`c.stderr = INHERIT` to hand it the real handle. A `Shell_Pipeline` has its own `stdin`, `stdout` and `timeout_ms`
+`c.stderr = INHERIT` to hand it the real handle, or `c.stderr = CAPTURE` for a command you're probing: nothing is shown,
+`result.stderr` has all of it (free with `free_result`), and error messages still carry its end. A `Shell_Pipeline` has its own `stdin`, `stdout` and `timeout_ms`
 for its ends. A command's own redirection wins over the pipe, as in a shell: `a > f | b` gives `b` an empty input.
 `from_text` is written by a thread, so any size works. Use `tee(path)` as a stage.
 
@@ -132,7 +134,8 @@ on Windows. A plain `run` has no need and stays in this program's group.
 
 ### Pipelines and Jai stages
 
-`cmd(..) | cmd(..) | filter_lines(f) | map_lines(g) | cmd(..)`. Every stage starts at once. Processes are joined by OS
+`cmd(..) | cmd(..) | filter_lines(f) | map_lines(g) | cmd(..)`. Every stage starts at once. To watch a command's lines
+as they arrive, end with `each_line`; to watch them and capture them too, `output(c | map_lines(print_and_return_it))`. Processes are joined by OS
 pipes, and each Jai stage runs on its own thread between two pipes. Data streams: 50 MiB through five stages finishes
 in well under a second, in constant memory, except `sort` and `tail`, which must hold their input.
 
@@ -163,8 +166,9 @@ in well under a second, in constant memory, except `sort` and `tail`, which must
   `sort` compares bytes, as `LC_ALL=C sort` does. `-n` reads the leading number, and `-u` keeps the first of equal
   keys. The tests check all of these against coreutils.
 - Directory and environment: `shell_cd`, `shell_cwd`, `push_dir(path)` (scoped, restored when the calling scope ends,
-  even on an early `return`), `env`, `has_env`, `set_env`, `unset_env`, `push_env(name, value)` (scoped) and
-  `shell_env`.
+  even on an early `return`), `env`, `has_env`, `set_env`, `unset_env`, `push_env(name, value)` (scoped), `shell_env` and
+  `path_with(dir)`, which is PATH with `dir` in front and this platform's separator. `push_dir` and `push_env` change
+  the whole program, so set `c.dir` and `set_env(*c, ...)` instead when commands or stages run at the same time.
 - Script helpers: `script_start`, `die(message, code)`, `prompt(question)`, `is_terminal(.STDOUT)`,
   `colored(text, .RED)` (honours `NO_COLOR`, `FORCE_COLOR` and `TERM=dumb`), `sleep(seconds)`,
   `format_date("%Y-%m-%d", unix_seconds)` and `shell_unix_time`. For command-line arguments, use the stdlib's
@@ -265,8 +269,11 @@ Each of these has its own assertion per platform in `tests/processes.jai` or `te
 | A reader stops early (`yes \| head(1)`) | the writer dies of SIGPIPE, which counts as success for a stage before the last | no SIGPIPE: the write fails and the program picks its own exit code. When the reader is a Jai stage that returned before the end of its input, any exit code from what came before counts as success, even a failure of its own that happened to come later. When it's a process (`cmd("head", ...)`), nothing tells a broken pipe from another failure, so it counts as a failure: list the code in `ok_exit_codes`, or use the `head` stage. The output is kept either way |
 | `kill(*job)` | SIGTERM to the group, so a program may clean up (`force`: SIGKILL); status `SIGNALED`, with `signal` set | every process in the job object ends at once, with no chance to clean up: Windows has no request to stop that works without a shared console; status `EXITED`, exit code 1 |
 | Exit codes | low 8 bits | all 32 bits |
+| A crash | status `SIGNALED`, with `signal` set | status `EXITED`, with the exception's code as `exit_code`; the error says "crashed with status 0xc0000005" |
 | Environment names | case-sensitive | case-insensitive: the later `set_env` replaces the earlier one |
 | `system_shell` | `/bin/sh -c` syntax | `cmd.exe` syntax, so scripts usually differ |
+| `cp` | a new file gets the source's permissions, and `cp -r` keeps links | the same, but a link in `cp -r` needs the same privilege as `ln_s` |
+| Text from `output` | as written | as written, so a program writing `\r\n` has it between lines; `lines` and `read_line` take it off |
 | `.bat`, `.cmd` | not applicable | run through `cmd.exe`, with the refusals above |
 | Program lookup | the execute bit | the extension must be in PATHEXT; it may be left out of the name |
 | `chmod` | the mode | only the read-only bit |
@@ -286,6 +293,8 @@ A relative program path given along with `c.dir` isn't read the same way everywh
   Ctrl-C, see [Killing and timeouts](#killing-and-timeouts).
 - Locale-aware `sort`: only byte order (`LC_ALL=C`). `sort -k`, `sort -t`, `cut -c`, `grep -o`, `grep -A/-B/-C`,
   `sed` beyond `s///`, and `awk` beyond `field(line, n)`.
+- `$(...)` of something that leaves a daemon running waits for the daemon, here as there. A shell's plain `daemon &`
+  doesn't wait, and neither does `run`, once half a second has passed after the program itself ended.
 - `ls -l` style modes and owners: `file_info` has size, time and kind, not permissions. `chmod +x` style strings, and
   `chmod` beyond the read-only bit on Windows.
 - `date -d` parsing. `format_date` covers `%Y %m %d %H %M %S %y %z %s`.

@@ -134,18 +134,22 @@ parse_mode :: (octal: string) -> u32, ok: bool {
     return value, true;
 }
 
-// `cp`: copies a file, or a folder with `recursive`. Into `dest` when that's a folder, as `cp` does.
+// `cp`: copies a file, or a folder with `recursive`. Into `dest` when that's a folder, as `cp` does. A new file gets
+// the source's permissions, so a program stays executable. With `recursive`, a link stays a link rather than becoming
+// a copy of what it points to, as `cp -r` does: on Windows that needs the same privilege as [ln_s].
 cp :: (source: string, dest: string, recursive := false) -> error: string {
     info := file_info(source);
-    if !info.exists return tprint("cp %: no such file or folder", source);
+    link := recursive && is_link(source);
+    if !info.exists && !link return tprint("cp %: no such file or folder", source);
     target := dest;
     if is_dir(dest) target = tprint("%/%", trim_right(dest, "/\\"), shell_basename(source));
+    if link return copy_link(source, target);
     if info.is_dir {
         if !recursive return tprint("cp %: it's a folder (use recursive)", source);
         if is_inside(target, source) return tprint("cp %: can't copy a folder into itself", source);
         return copy_tree(source, target);
     }
-    if !copy_file(source, target) return tprint("cp % %: copy failed", source, target);
+    if !copy_with_mode(source, target) return tprint("cp % %: copy failed", source, target);
     return "";
 }
 
@@ -161,7 +165,7 @@ mv :: (source: string, dest: string) -> error: string {
         if !delete_directory_tree(source) return tprint("mv %: copied, but couldn't remove the original", source);
         return "";
     }
-    if !copy_file(source, target) return tprint("mv % %: failed", source, target);
+    if !copy_with_mode(source, target) return tprint("mv % %: failed", source, target);
     if !file_delete(source) return tprint("mv %: copied, but couldn't remove the original", source);
     return "";
 }
@@ -333,12 +337,30 @@ copy_tree :: (source: string, dest: string) -> error: string {
     for names {
         from := tprint("%/%", source, it);
         to := tprint("%/%", dest, it);
-        if is_dir(from) && !is_link(from) {
+        if is_link(from) {
+            error = copy_link(from, to);
+            if error return error;
+        } else if is_dir(from) {
             error = copy_tree(from, to);
             if error return error;
-        } else if !copy_file(from, to) return tprint("cp % %: copy failed", from, to);
+        } else if !copy_with_mode(from, to) return tprint("cp % %: copy failed", from, to);
     }
     return "";
+}
+
+// An existing file keeps its permissions, as with `cp`.
+copy_with_mode :: (from: string, to: string) -> bool {
+    is_new := !exists(to);
+    if !copy_file(from, to) return false;
+    if is_new os_copy_mode(from, to);
+    return true;
+}
+
+copy_link :: (from: string, to: string) -> error: string {
+    target, link := os_read_link(from);
+    if !link || !target return tprint("cp %: can't read the link", from);
+    if is_link(to) && !(file_delete(to) || delete_directory(to)) return tprint("cp % %: can't replace the link", from, to);
+    return os_symlink(target, to);
 }
 
 same_path :: (a: string, b: string) -> bool {
