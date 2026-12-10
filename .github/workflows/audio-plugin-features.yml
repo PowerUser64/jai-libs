@@ -149,11 +149,15 @@ jobs:
           path: libs/audio-plugin/.build/clap-validator-cargo-presets
           key: clap-validator-1ca4c22f3214089d8c422a8df096d977adfe7ce7-${{ matrix.os }}
       - name: Build clap-validator with the preset crawl fixed
-        if: ${{ !cancelled() && steps.validator-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.validator-cache.outputs.cache-hit != 'true' && runner.os != 'Windows' }}
         shell: bash
         run: |
           command -v cargo || { curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; . "$HOME/.cargo/env"; }
           cargo install --locked --git https://github.com/free-audio/clap-validator --rev 1ca4c22f3214089d8c422a8df096d977adfe7ce7 --root .build/clap-validator-cargo-presets
+      # Not in Git's bash, whose own link.exe comes before MSVC's on its PATH.
+      - name: Build clap-validator with the preset crawl fixed, on Windows
+        if: ${{ !cancelled() && steps.validator-cache.outputs.cache-hit != 'true' && runner.os == 'Windows' }}
+        run: cargo install --locked --git https://github.com/free-audio/clap-validator --rev 1ca4c22f3214089d8c422a8df096d977adfe7ce7 --root .build/clap-validator-cargo-presets
       - name: Validate Presets.clap and Many.clap with clap-validator
         if: ${{ !cancelled() }}
         timeout-minutes: 15
