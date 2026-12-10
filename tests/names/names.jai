@@ -13,7 +13,6 @@
 //
 // A new library goes in the import list. ports/staffpad-timestretch is GPL and stays out, as everywhere.
 #import "Basic";
-#import "Input";
 
 #import "audio-unit";
 #import "blake3";
@@ -50,6 +49,10 @@
 #import "realtime";
 #import "shell";
 #import "testkit";
+
+// After the libraries: when two modules export a type of the same name, the first import silently wins, so a library
+// exporting an Event of its own would win here and break the Input check in main.
+#import "Input";
 
 // audio-plugin beside Extensions/Http, which can't share this scope with Input: both export an Event.
 With_Http :: #import,file "with_http.jai";
