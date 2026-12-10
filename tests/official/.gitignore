@@ -8,3 +8,4 @@
 !*.md
 !.gitignore
 !.gitattributes
+!SHA256SUMS

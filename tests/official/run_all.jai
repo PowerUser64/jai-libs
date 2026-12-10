@@ -84,6 +84,10 @@ list_probes :: (here: string) {
     add("run_command_run");
     add("write_file_run");
     add("stdlib_modules");
+    // Round 3: import and file messages, for the import check (BUILD_PLAN.md).
+    add("ws_import_messages");
+    add("ws_import_if_branch");
+    add("ws_import_failed_compile");
     // Patterns the repository uses a lot.
     add("os_cpu");
     add("load_relative");

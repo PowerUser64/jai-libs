@@ -5,7 +5,8 @@ project is built with Jacket, an independent Jai compiler, and can't run the off
 about how the official compiler behaves: whether a feature exists, how arguments arrive, whether a failed build stops
 the whole compile. The questions come from `docs/OFFICIAL_JAI_COMPATIBILITY.md` (its UNKNOWN entries),
 `docs/BUILD_PLAN.md` (what a build without Jacket's `-interp` would rely on), patterns the repository uses a lot, and
-(round 2) a list of claimed differences between the two compilers that another project reported.
+(round 2) a list of claimed differences between the two compilers that another project reported, and (round 3)
+the compiler messages a metaprogram import check would rely on.
 
 **Everything here is the project's own code.** Nothing in it was copied from the official compiler, its standard
 library or its documentation, and running it never needs you to show any of those.
@@ -39,11 +40,11 @@ then run the executable it writes, if any. A probe prints its line either while 
 ## What the report looks like
 
 ```
-=== jai-libs official probes: 113 of 113 probes, host OS=LINUX CPU=X64 ===
+=== jai-libs official probes: 116 of 116 probes, host OS=LINUX CPU=X64 ===
 INFO ws_fail_exit: metaprogram saw broken=FAILED good=NONE (the answer is the compile exit code) [compile 1, exe no, run -]
 PASS note_text [compile 0, exe yes, run 0]
 ...
-=== 89 PASS, 0 FAIL, 14 INFO, 10 NOLINE in 33 s ===
+=== 91 PASS, 0 FAIL, 15 INFO, 10 NOLINE in 33 s ===
 ```
 
 Each line is the probe's own line, `PASS <id>`, `FAIL <id>: <reason>` or `INFO <id>: <value>`, then the compiler's exit
@@ -84,9 +85,9 @@ Delete `.out/` to clean up.
 
 ## Results
 
-Jacket: 0.45.0 on Linux x64, 2026-12-10, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 2
-on Jacket: 89 PASS, 0 FAIL, 14 INFO, 10 NOLINE; the 10 NOLINE are all claimed-difference "Jacket forms" that Jacket
-itself rejects (see that table).
+Jacket: 0.45.0 on Linux x64, 2026-12-10, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 3
+(116 probes) on Jacket: 91 PASS, 0 FAIL, 15 INFO, 10 NOLINE; the 10 NOLINE are all claimed-difference "Jacket forms"
+that Jacket itself rejects (see that table).
 
 Official: round 2 report, 2026-12-10, linux-x64, beta 0.3.002 (the version comes from round 1; round 2 withheld the
 version line). All 113 probes, run unmodified (the report's integrity check lists every file as matching): 75 PASS,
@@ -262,11 +263,25 @@ Not testable by a probe:
 - **13.1** `@test`: notes are plain syntax on both; the official compiler has no test runner (compatibility entry 9).
   Probe `test_discovery` shows our own discovery works on both.
 
+### Round 3: import and file messages
+
+build.jai's import check (each library and example may import only what its `jai-libs.toml` declares) is to become
+part of the metaprogram: it will read the `.IMPORT` and `.FILE` messages of the workspaces it compiles anyway. These ask
+whether the official compiler sends them as Jacket does. They print only our own module and file names (from a fixed
+list), never anything about the standard library. Not yet run on the official compiler.
+
+| Probe | Asks | Args | Jacket 0.45.0 | Official beta 0.3.002 |
+| --- | --- | --- | --- | --- |
+| `ws_import_messages` | While a metaprogram watches a workspace that imports `Probe_Params` from helpers/modules and `#load`s `loaded.jai`: the `Message_Import` (`module_name`, `module_type`, file name) and `Message_File` (file name, `enclosing_import`) messages it gets, for our own names only, and whether other modules were reported too. |  | INFO: imports [main (MAIN_PROGRAM, import_target.jai); Probe_Params (USER, module.jai)] files [import_target.jai (import main); loaded.jai (import main); module.jai (import Probe_Params)] other modules reported too: yes, complete NONE |  |
+| `ws_import_if_branch` | An `#import` under `#if false` is not reported; one under `#if true` is. |  | PASS |  |
+| `ws_import_failed_compile` | Import and file messages still arrive for a workspace that then fails to type-check (the compile exits 1, as `ws_fail_exit`). |  | PASS (compile exit 1) |  |
+
 ## Reading the results
 
 - A probe that prints `NOLINE` with a non-zero compile exit didn't compile. With `- verbose`, the message usually says
   which name or directive was not found; a short description in your own words is enough.
-- `ws_fail_exit`, `ct_limit`, `stdlib_modules` and the `_reject` probes build other programs. On both compilers any
+- `ws_fail_exit`, `ct_limit`, `stdlib_modules`, the `ws_import_*` probes and the `_reject` probes build other
+  programs. On both compilers any
   failed workspace makes the whole compile exit 1; read the probe's line, not the exit code.
 - The driver itself uses only `Basic`, `Compiler`, `Process`, `System`, `File` and `File_Utilities`, a `#run`, and the
   flags `-output_path` and `-exe`. If the driver doesn't compile, run the probes by hand as above.
@@ -276,5 +291,7 @@ Not testable by a probe:
 - `run_all.jai`: the driver.
 - `<id>.jai`: one probe each; the comment at the top says what it asks and why.
 - `helpers/`: files that some probes load, import or build.
+- `SHA256SUMS`: the checksum of every other file here, from the committed kit, so a run can check nothing changed
+  (`sha256sum -c SHA256SUMS`).
 - `.gitattributes` keeps `.jai` files LF (the `string_cr` probe compares bytes); `.gitignore` ignores `.out/` and
   executables.

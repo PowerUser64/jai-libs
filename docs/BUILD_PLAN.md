@@ -146,8 +146,8 @@ Probes run on Jacket 0.45.0 in the sandbox, 2026-12-10:
   a `main` calling them with `add_build_string` at `TYPECHECKED_ALL_WE_CAN`, and ran it; and built a broken file, which
   reported `error_code != .NONE`. With the broken file first, the later workspaces still built. **But jaic exited 1**
   whenever any workspace failed, even though the metaprogram handled it. `exit(3)` inside `#run` made jaic exit 3.
-- **P2 (budget):** build.jai's own scanning (reading every `jai-libs.toml`, lexing every example and module file with
-  `Jai_Lexer`) took 16.5 million interpreter steps, 4 s, in a `#run`: 1.6% of Jacket's default budget of 10^9 steps per run.
+- **P2 (budget):** build.jai's own scanning (reading every `jai-libs.toml`, and lexing every example and module file with
+  `Jai_Lexer`, which the plan replaces) took 16.5 million interpreter steps, 4 s, in a `#run`: 1.6% of Jacket's default budget of 10^9 steps per run.
 - **P3 (names):** in `#run`, `get_path_of_running_executable()` returned jaic's path, and running it with `-version`
   worked. `copy_commonly_propagated_fields`, `BuildCpp.build_cpp_static_lib` and `#library,system,link_always` (called at
   `#run`) all work.
@@ -185,12 +185,48 @@ and printed its answer, "inferred" means it comes from an error message or the r
   `#system_library` and `,link_always`, at run time and from `#run`; a bare `"m"` fails to compile on the official
   compiler, which loads the library at compile time by that name (compatibility entry 18). The 72 bare-name lines
   change to `"libm"`, `"libpthread"` and so on.
-- **Verified: `Jai_Lexer` differs** (an `eat_token` call fails on `#import "Basic";`), so build.jai drops it for its own
-  scan of `#import` and `#load` lines (compatibility entry 27).
+- **Verified: `Jai_Lexer` differs** (an `eat_token` call fails on `#import "Basic";`, compatibility entry 27). build.jai
+  stops using it: the import check becomes part of the metaprogram (next section).
 - **Checked: a third-party list of differences** (compatibility page, "A list of claimed differences, checked"). The
   real ones (`#assert(expr, "msg")`, `return f();` forwarding several values, `..Any` on a Jai-bodied `#c_call`, `#align`
   on procedure-typed fields, `#scope_file` inside macros, `#module_parameters` inside `#if`, `NewArray`'s `initialized`
   by name) join the CI guard below.
+
+### The import check, from the compiler's own messages
+
+Today build.jai checks that each library and example imports only what its `jai-libs.toml` declares by lexing source
+files with `Jai_Lexer` (`check_example_imports` and `imported_libraries`, build.jai:745-873). That is replaced, and no
+text scan takes its place: the user decided the check is done by the metaprogram, from what the compiler reports.
+
+- **What it watches.** Every program build.jai compiles (each test file, example and combined program) is compiled in a
+  workspace with `compiler_begin_intercept` anyway. The message loop also handles two kinds it ignores today:
+  - `.IMPORT`, a `Message_Import` per module imported, with `module_name`, `fully_pathed_filename` (the module's
+    file) and `module_type` (`.USER`, `.MAIN_PROGRAM`, ...);
+  - `.FILE`, a `Message_File` per file read, with `fully_pathed_filename`, `enclosing_import` (the `Message_Import` of
+    the module the file belongs to) and `from_a_string`.
+
+  These names are from Jacket's `Compiler` module (`stdlib/Compiler/contract-records.jai`), which cites public
+  official-compiler code for them, such as The Way to Jai's `30.5_compiler_intercept.jai`. Round 3 of the probe kit
+  (`ws_import_messages`, `ws_import_if_branch`, `ws_import_failed_compile`) asks whether the official compiler sends them
+  the same way.
+- **What it compares.** Each import's `fully_pathed_filename` names the library it comes from, by folder (`bindings/<name>/`
+  or `libs/<name>/`, today's `library_at`). The compiler has already resolved the import, so the old rules about
+  `modules/` folders searched first (`found_before_libraries`) go away. A program may bring in only:
+  - a test or a file directly in `examples/`: its library, what that library `needs`, and the test helpers;
+  - an example folder with its own `jai-libs.toml`: what that file lists.
+
+  A library that imports something undeclared is caught by its own tests and examples, since they may only bring in its
+  `needs`. The messages don't say which file imported which module, so a failure names the program and the library it
+  pulled in, not the importing line. `Message_File.enclosing_import` places each loaded file in its module, so a
+  library that `#load`s another library's file shows up too.
+- **What it costs.** Nothing extra: these are the compiles the build does anyway for tests and examples.
+- **Platforms.** An `#import` inside `#if OS == ...` is compiled, and reported, only on that OS (`ws_import_if_branch`
+  checks that an import under `#if false` isn't reported). Each platform's CI run checks its own branches; together the
+  five platforms cover them.
+- **Failed compiles.** Imports and loads are reported before type-checking ends, so a program that then fails still
+  shows what it imported (`ws_import_failed_compile`; verified on Jacket, asked of the official compiler in round 3).
+- **What it can't see.** Files a library has but no program compiles (dead files) aren't checked; today's scan reads
+  every `.jai` file in the module. The import check reports them only once something loads them.
 
 ### Tests without `jacket test`
 
@@ -255,7 +291,7 @@ behind a switch, which makes the tool Jacket-only (question 3).
 
 | File | Change |
 | --- | --- |
-| `build.jai` | `#run` metaprogram as above; arguments from `compile_time_command_line`; `build_program` with workspaces replaces lines 586, 601, 717, 721, 728, 732, 905; tests as above replace 704; source builds (232) build and run `build_libs` as a program; drop `Extensions/Environment` (44) for a `#foreign` `getenv`/`GetEnvironmentVariableW`; drop `Jai_Lexer` (45) for a small scan of `#import`/`#load` lines (its run-time behaviour differs on the official compiler, compatibility entry 27); usage text uses `jai build.jai - ...`. |
+| `build.jai` | `#run` metaprogram as above; arguments from `compile_time_command_line`; `build_program` with workspaces replaces lines 586, 601, 717, 721, 728, 732, 905; tests as above replace 704; source builds (232) build and run `build_libs` as a program; drop `Extensions/Environment` (44) for a `#foreign` `getenv`/`GetEnvironmentVariableW`; drop `Jai_Lexer` (45) and `check_example_imports`/`imported_libraries` (745-873): the import check moves into the workspace message loop (`.IMPORT` and `.FILE` messages, see "The import check"); usage text uses `jai build.jai - ...`. |
 | `tools/build_common.jai` | download through `curl`, unpack through `tar`; `is_offline` with the local `getenv`; no `Extensions/*`. |
 | 72 lines in 19 files with bare system-library names (e.g. `bindings/box2d/c/link.jai:14-15`) | `"m"` to `"libm"`, `"pthread"` to `"libpthread"`, and so on (compatibility entry 18). |
 | `tools/fetch.jai` (new) | the one fetch tool. |
