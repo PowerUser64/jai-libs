@@ -22,11 +22,11 @@
     else #if OS == .WINDOWS && CPU == .X64 path := "lib/windows-x64/whisper.lib";
     else return;
     if !file_exists(tprint("%../%", #filepath, path)) {
-        compiler_report(tprint("whisper: the archive % isn't here. Get it with:\n    cd %.. && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", path, #filepath));
+        compiler_report(tprint("whisper: the archive % isn't here. In a clone or submodule of jai-libs, get it with:\n    jaic \"%../../../build.jai\" -interp -- libs whisper", path, #filepath));
     }
     #if OS != .LINUX {
         ggml := tprint("%../../ggml/%", #filepath, replace(path, "whisper", "ggml"));
-        if !file_exists(ggml) compiler_report(tprint("whisper: it needs the ggml binding's archive, %, which isn't here. Get it with:\n    cd %../../ggml && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", ggml, #filepath));
+        if !file_exists(ggml) compiler_report(tprint("whisper: it needs the ggml binding's archive, %, which isn't here. In a clone or submodule of jai-libs, get it with:\n    jaic \"%../../../build.jai\" -interp -- libs ggml", ggml, #filepath));
     }
 }
 #scope_export

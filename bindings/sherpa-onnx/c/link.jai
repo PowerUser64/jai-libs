@@ -21,12 +21,12 @@
     else #if OS == .WINDOWS && CPU == .X64 path := "lib/windows-x64/sherpa-onnx.lib";
     else return;
     if !file_exists(tprint("%../%", #filepath, path)) {
-        compiler_report(tprint("sherpa-onnx: the archive % isn't here. Get it with:\n    cd %.. && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", path, #filepath));
+        compiler_report(tprint("sherpa-onnx: the archive % isn't here. Get it with:\n    cd \"%..\" && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", path, #filepath));
     }
     // On Windows, ONNX Runtime comes from the onnxruntime binding beside this one. The fetch above gets it too.
     #if OS == .WINDOWS {
         if !file_exists(tprint("%../%", #filepath, ONNXRUNTIME_ARCHIVE)) {
-            compiler_report(tprint("sherpa-onnx: on Windows it needs the onnxruntime binding's archive, %, which isn't here. Get it with:\n    cd %../../onnxruntime && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", ONNXRUNTIME_ARCHIVE, #filepath));
+            compiler_report(tprint("sherpa-onnx: on Windows it needs the onnxruntime binding's archive, %, which isn't here. Get it with:\n    cd \"%../../onnxruntime\" && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", ONNXRUNTIME_ARCHIVE, #filepath));
         }
     }
 }

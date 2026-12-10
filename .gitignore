@@ -28,6 +28,9 @@ target/
 *.dll
 # Built test programs
 *.bin
+# A download or unpack that was killed
+*.part
+*.unpacking/
 # Written by examples
 *.wav
 *.mp4
@@ -37,3 +40,5 @@ target/
 
 # testkit golden-check output from a failing test
 *.actual
+# What the Windows linker leaves beside a program, such as tools/fetch.bin
+*.exp
