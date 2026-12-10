@@ -73,6 +73,7 @@ else                    LV2_UI_CLASS :: "";
 Lv2_Port_Kind :: enum u8 {
     AUDIO_IN;
     AUDIO_OUT;
+    SIDECHAIN_IN;   // the second audio input, lv2:isSideChain and optional to connect
     EVENTS_IN;      // atom:Sequence of MIDI, in
     EVENTS_OUT;     // and out
     LATENCY;        // a control output, lv2:reportsLatency
@@ -97,6 +98,7 @@ lv2_ports :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool) -> []
     ports: [..] Lv2_Port;
     for 0..info.audio_inputs - 1 array_add(*ports, .{kind = .AUDIO_IN, channel = it, symbol = tprint("in_%", it + 1), name = tprint("In %", it + 1)});
     for 0..info.audio_outputs - 1 array_add(*ports, .{kind = .AUDIO_OUT, channel = it, symbol = tprint("out_%", it + 1), name = tprint("Out %", it + 1)});
+    for 0..info.sidechain_inputs - 1 array_add(*ports, .{kind = .SIDECHAIN_IN, channel = it, symbol = tprint("sidechain_%", it + 1), name = tprint("Sidechain %", it + 1)});
     if takes_notes_info(info) array_add(*ports, .{kind = .EVENTS_IN, symbol = "events_in", name = "Events In"});
     if sends_notes_info(info) array_add(*ports, .{kind = .EVENTS_OUT, symbol = "events_out", name = "Events Out"});
     if has_latency array_add(*ports, .{kind = .LATENCY, symbol = "latency", name = "Latency"});
@@ -292,6 +294,7 @@ run :: (handle: Lv2.Handle, frames: u32) #c_call {
     with_audio_context(instance, #code {
         in_pointers: [MAX_CHANNELS] *float;
         out_pointers: [MAX_CHANNELS] *float;
+        side_pointers: [MAX_CHANNELS] *float;
         p.pending_count = 0;
         p.writer = .{};
         // Control ports that changed since the last run, as parameter events at its first sample.
@@ -333,10 +336,12 @@ run :: (handle: Lv2.Handle, frames: u32) #c_call {
                 if pointer pointer += start;
                 if port.kind == .AUDIO_IN in_pointers[port.channel] = pointer;
                 if port.kind == .AUDIO_OUT out_pointers[port.channel] = pointer;
+                if port.kind == .SIDECHAIN_IN side_pointers[port.channel] = pointer;
             }
             ins: [] *float = .{class.info.audio_inputs, in_pointers.data};
             outs: [] *float = .{class.info.audio_outputs, out_pointers.data};
-            runner := begin_block(instance, n, ins, outs, *output);
+            sides: [] *float = .{class.info.sidechain_inputs, side_pointers.data};
+            runner := begin_block(instance, n, ins, outs, *output, sidechain = sides);
             while next < p.pending_count && (p.pending[next].time < start + n || start + n >= cast(int) frames) {
                 e := *p.pending[next];
                 advance(*runner, e.time - start);
@@ -352,7 +357,7 @@ run :: (handle: Lv2.Handle, frames: u32) #c_call {
             value := cast(*float32) p.connections[index];
             if !value continue;
             if port.kind == .PARAM_OUT value.* = cast(float32) param_value(instance, port.param);
-            if port.kind == .LATENCY value.* = cast(float32) instance.latency;
+            if port.kind == .LATENCY value.* = cast(float32) current_latency(instance);
         }
     });
 }
