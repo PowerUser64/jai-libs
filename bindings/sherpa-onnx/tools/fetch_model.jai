@@ -126,7 +126,7 @@ fetch_file :: (file: Remote, dir: string) {
     make_directory_if_it_does_not_exist(path_strip_filename(path), recursive = true);
     download(file.url, path);
     if !matches(path, file.sha256) {
-        file_delete(path);
+        if !is_offline() file_delete(path);
         die("% does not have the expected SHA-256 (%)", file.url, file.sha256);
     }
 }

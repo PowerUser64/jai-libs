@@ -4,7 +4,7 @@ Bindings for [kb_text_shape](https://github.com/JimmyLefevre/kb) 2.33 by Jimmy L
 
 ## Quick start
 
-No build step. The archive for your platform is in `lib/`.
+The archive isn't in git. From the root of this repository, `jaic build.jai -interp -- libs kbtextshape` downloads and checks it, into `lib/`. A [package](../../README.md#packages) already has it.
 
 ```jai
 #import "Basic";

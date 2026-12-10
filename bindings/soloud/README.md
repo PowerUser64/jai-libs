@@ -4,7 +4,7 @@ Bindings for the [SoLoud](https://github.com/jarikomppa/soloud) audio engine, at
 
 ## Quick start
 
-No build step. The archives for Linux, macOS and Windows are already in `lib/`.
+The archive isn't in git. From the root of this repository, `jaic build.jai -interp -- libs soloud` downloads and checks it, into `lib/`. A [package](../../README.md#packages) already has it.
 
 ```jai
 #import "Basic";

@@ -20,7 +20,7 @@
     else #if OS == .WINDOWS && CPU == .X64 path := "lib/windows-x64/onnxruntime.lib";
     else return;
     if file_exists(tprint("%../%", #filepath, path)) return;
-    compiler_report(tprint("onnxruntime: the archive % isn't here. Get it with:\n    cd %.. && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", path, #filepath));
+    compiler_report(tprint("onnxruntime: the archive % isn't here. Get it with:\n    cd \"%..\" && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", path, #filepath));
 }
 #scope_export
 
