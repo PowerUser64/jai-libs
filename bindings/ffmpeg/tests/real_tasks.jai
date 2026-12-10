@@ -598,14 +598,14 @@ quality_decides_the_size_of_a_jpeg :: (t: *Test) {
     expect_equal(by_options, best);
 } @test
 
-// The image muxer's default is JPEG, which used to go into a file called .png.
+// The image muxer's default is JPEG, which used to go into a file called .png. PNG is built now: see archive_features.jai.
 image_with_no_encoder_says_so :: (t: *Test) {
-    writer, err := create_media(temp_path("thumb.png"));
+    writer, err := create_media(temp_path("thumb.exr"));
     require(err.code == 0, err.message);
     defer close(*writer);
     _, stream_error := add_video_stream(*writer, .{ width = 16, height = 16 });
     expect(stream_error.kind == .NOT_FOUND, error_text(stream_error));
-    expect(contains(stream_error.message, "png"), stream_error.message);
+    expect(contains(stream_error.message, "exr"), stream_error.message);
 } @test
 
 unknown_options_are_errors :: (t: *Test) {

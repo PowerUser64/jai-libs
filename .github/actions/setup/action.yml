@@ -79,12 +79,56 @@ runs:
     - name: Install FFmpeg's build tools (Linux)
       if: inputs.ffmpeg-tools == 'true' && runner.os == 'Linux'
       shell: bash
-      run: sudo apt-get update && sudo apt-get install -y nasm make
+      run: sudo apt-get update && sudo apt-get install -y nasm make meson ninja-build pkg-config
+    # Not from Homebrew, which no longer builds bottles for Intel macOS, so `brew install` there builds from source, for
+    # hours with some dependencies (run 48473526548). meson, ninja and pkg-config are PyPI wheels, pinned to the sha256
+    # values PyPI lists for those files, installed into a venv of their own. pkgconf's `pkg-config` searches no system
+    # folders, which suits tools/build_libs.jai: it gives FFmpeg's configure only PKG_CONFIG_LIBDIR.
+    - name: Install FFmpeg's build tools (Mac)
+      if: inputs.ffmpeg-tools == 'true' && runner.os == 'macOS'
+      shell: bash
+      run: |
+        venv="$RUNNER_TEMP/ffmpeg-tools"
+        python3 -m venv "$venv"
+        cat > "$RUNNER_TEMP/ffmpeg-tools.txt" <<'EOF'
+        meson==1.12.1 --hash=sha256:930bc7542cbd9f57009e182fd014eba48cf1a0180a7b9006d2d32d8f168d8b02
+        ninja==1.13.2 --hash=sha256:fd82e26c0706ad4ab88e5fdd26f3fab0a987a90f810160f6c322e752c6af298b
+        pkgconf==3.0.7.post0 --hash=sha256:3a688f02e12602b4a2be79d9a54ed598d5c44fc2fe042a7501aae53054e4688d --hash=sha256:47cbf6889d84297b9a4e1741ae016daa4e198f3ec8bab7ce74554cc50b77cce4
+        EOF
+        "$venv/bin/python" -m pip install --disable-pip-version-check --no-deps --only-binary :all: --require-hashes -r "$RUNNER_TEMP/ffmpeg-tools.txt"
+        echo "$venv/bin" >> "$GITHUB_PATH"
+        "$venv/bin/meson" --version
+        "$venv/bin/ninja" --version
+        "$venv/bin/pkg-config" --version
+    # NASM publishes no macOS checksums, and its macOS zip has no independent hash to check against, so this builds it
+    # from the source tarball (under a minute, needing only Xcode's tools). The hash is the one Homebrew's nasm formula
+    # pins for the same URL, and the same as that of the file downloaded here on 2026-12-10.
     - name: Install FFmpeg's build tools (Intel Mac)
       if: inputs.ffmpeg-tools == 'true' && runner.os == 'macOS' && runner.arch == 'X64'
       shell: bash
-      run: brew install nasm
+      env:
+        NASM_VERSION: '3.02'
+        NASM_SHA256: 87336eba53b4acfe917424ab5d500d2b0054d9f5148d35c2273ccf2cfb712f0d
+      run: |
+        name="nasm-$NASM_VERSION"
+        cd "$RUNNER_TEMP"
+        curl -fsSL --retry 3 -o "$name.tar.xz" "https://www.nasm.us/pub/nasm/releasebuilds/$NASM_VERSION/$name.tar.xz"
+        # The check must refuse a wrong hash: one with its last digit changed.
+        case "$NASM_SHA256" in *0) wrong="${NASM_SHA256%?}1" ;; *) wrong="${NASM_SHA256%?}0" ;; esac
+        if echo "$wrong  $name.tar.xz" | shasum -a 256 -c -; then echo "::error::shasum accepted a wrong hash"; exit 1; fi
+        echo "shasum refused the wrong hash, as it should"
+        echo "$NASM_SHA256  $name.tar.xz" | shasum -a 256 -c -
+        tar xJf "$name.tar.xz"
+        cd "$name"
+        ./configure --prefix="$RUNNER_TEMP/nasm" > configure.out || { cat configure.out; exit 1; }
+        make -j4 nasm
+        mkdir -p "$RUNNER_TEMP/nasm/bin"
+        cp nasm "$RUNNER_TEMP/nasm/bin/"
+        echo "$RUNNER_TEMP/nasm/bin" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/nasm/bin/nasm" -v
     - name: Install FFmpeg's build tools (Windows)
       if: inputs.ffmpeg-tools == 'true' && runner.os == 'Windows'
       shell: pwsh
-      run: C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils mingw-w64-x86_64-nasm
+      run: |
+        C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils pkgconf mingw-w64-x86_64-nasm
+        python -m pip install meson==1.12.1 ninja==1.13.2

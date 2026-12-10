@@ -60,6 +60,7 @@
 #load "filter.jai";
 #load "crud.jai";
 #load "transaction.jai";
+#load "transaction_check.jai";
 #load "fetch.jai";
 #load "migrate.jai";
 #load "plan.jai";
