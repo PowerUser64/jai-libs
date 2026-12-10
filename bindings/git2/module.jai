@@ -4642,7 +4642,10 @@ link_state :: (path: string) -> Link_State, failure: s64 {
         handle := Windows_Api.FindFirstFileW(wide.data, *data);
         if handle == Windows_Api.INVALID_HANDLE_VALUE {
             failure := Windows_Api.GetLastError();
-            if failure == Windows_Api.ERROR_FILE_NOT_FOUND || failure == Windows_Api.ERROR_PATH_NOT_FOUND return .ABSENT, 0;
+            // ERROR_DIRECTORY (267) is what a file where a folder belongs above `path` gives, as ENOTDIR does below. A
+            // link above it is found first: the guards look at each folder from the top down.
+            ERROR_DIRECTORY :: 267;
+            if failure == Windows_Api.ERROR_FILE_NOT_FOUND || failure == Windows_Api.ERROR_PATH_NOT_FOUND || failure == ERROR_DIRECTORY return .ABSENT, 0;
             return .UNKNOWN, cast(s64) failure;
         }
         Windows_Api.FindClose(handle);

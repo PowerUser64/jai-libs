@@ -2816,6 +2816,24 @@ every_raw_writer_is_guarded :: (t: *Test) {
     }
     expect(found >= 14, tprint("found only % raw writers: has the module changed?", found));
 
+    // The guards: each `guard_` procedure that returns a proof.
+    guards: [..] string;
+    guards.allocator = temp;
+    for line, line_index: lines {
+        if !begins_with(line, "guard_") || !contains(line, " :: (") || !ends_with(line, "-> Guard_Passed {") continue;
+        name := slice(line, 0, find_index_from_left(line, " :: ("));
+        if name == "guard_result" continue;
+        // And it really looks: it starts a guard, or hands over to a guard that does.
+        looks := false;
+        for i: line_index + 1..lines.count - 1 {
+            if begins_with(lines[i], "}") break;
+            if contains(lines[i], "start_guard(") || contains(lines[i], "return guard_merge_result(") looks = true;
+        }
+        expect(looks, tprint("module.jai:%: % doesn't start a guard", line_index + 1, name));
+        if looks array_add(*guards, name);
+    }
+    expect(guards.count >= 6, tprint("found only % guards: has the module changed?", guards.count));
+
     // A proof comes only from a guard, and only `guard_result` makes one.
     makers := 0;
     for line: lines if contains(line, "Guard_Passed.{") || contains(line, "Guard_Passed {") && !contains(line, "::") makers += 1;
@@ -2824,12 +2842,21 @@ every_raw_writer_is_guarded :: (t: *Test) {
     for line, line_index: lines {
         if contains(line, " :: (") && line.count && line[0] != #char " " && line[0] != #char "/" procedure = line_index;
         if !contains(line, "raw_") || !contains(line, "(proof,") continue;
-        // In the procedure calling it, a real guard ran first, and a refusal returned.
+        // In the procedure calling it, a real guard ran first, and a refusal returned. A real guard is one of the
+        // `guard_` procedures declared in module.jai returning a `Guard_Passed`, other than `guard_result`.
         guarded := false;
         for i: procedure..line_index {
-            if contains(lines[i], "= guard_") && !contains(lines[i], "= guard_result") guarded = true;
+            at := find_index_from_left(lines[i], "proof = guard_");
+            if at < 0 at = find_index_from_left(lines[i], "proof := guard_");
+            if at < 0 continue;
+            name := slice(lines[i], find_index_from_left(lines[i], "guard_"), lines[i].count);
+            open := find_index_from_left(name, "(");
+            if open < 0 continue;
+            name.count = open;
+            if !array_find(guards, name) continue;
+            guarded = true;
         }
-        expect(guarded, tprint("module.jai:%: no guard_ call before this raw call in its procedure", line_index + 1));
+        expect(guarded, tprint("module.jai:%: no guard call before this raw call in its procedure", line_index + 1));
     }
 } @test
 
@@ -3067,60 +3094,61 @@ merges_and_stashes_look_at_heads_folders :: (t: *Test) {
 
 // A stash whose index had a link and whose working tree a file: the file's in the stash's own tree alone.
 a_stash_of_a_file_over_a_staged_link_cant_write_through_one :: (t: *Test) {
-    c := link_case(t, "stash-own-tree");
-    defer close(*c.repo);
-    if !c.links_work skip(t, no_links(t));
-    index := open_index(c.repo);
-    defer close(*index);
-    expect_equal(add_data(*index, "a.txt", c.outside_file, .LINK).code, Git_Error_Code.OK);
-    expect_equal(write(*index).code, Git_Error_Code.OK);
-    write_file(t, c.repo, "a.txt", "work in progress\n");
-    _, stash_error := stash_save(c.repo, ADA);
-    expect(stash_error.code == .OK, error_text(stash_error));
-    replace_with_link(t, c, "a.txt", c.outside_file);
-    // DIAG (temporary, for Windows run): what the stash holds and what's on disk.
-    diag: String_Builder;
-    bad := false;
-    {
-        config := open_config(c.repo);
-        defer close(*config);
-        symlinks, symlinks_error := get_bool(config, "core.symlinks");
-        print_to_builder(*diag, "DIAG core.symlinks=% (%)\n", symlinks, symlinks_error.code);
-        if have_git() {
-            for rev: string.["stash@{0}", "stash@{0}^1", "stash@{0}^2"] {
-                out := run_git(t, c.path, "ls-tree", "-r", rev);
-                print_to_builder(*diag, "DIAG ls-tree %:\n%", rev, out);
+    for symlinks: bool.[true, false] {
+        c := link_case(t, tprint("stash-own-tree-%", symlinks));
+        defer close(*c.repo);
+        if !c.links_work skip(t, no_links(t));
+        // With core.symlinks off, as on Windows by default, libgit2 stashes this differently: see below. The index's
+        // settings are read when it's opened, so the repository is opened again.
+        {
+            config := open_config(c.repo, .LOCAL);
+            defer close(*config);
+            expect_equal(set_bool(config, "core.symlinks", symlinks).code, Git_Error_Code.OK);
+        }
+        close(*c.repo);
+        reopen_error: Git_Error;
+        c.repo, reopen_error = open_repository(c.path);
+        expect(reopen_error.code == .OK, error_text(reopen_error));
+        index := open_index(c.repo);
+        defer close(*index);
+        expect_equal(add_data(*index, "a.txt", c.outside_file, .LINK).code, Git_Error_Code.OK);
+        expect_equal(write(*index).code, Git_Error_Code.OK);
+        write_file(t, c.repo, "a.txt", "work in progress\n");
+        stash_id, stash_error := stash_save(c.repo, ADA);
+        expect(stash_error.code == .OK, error_text(stash_error));
+        stash_commit := lookup_commit(c.repo, stash_id);
+        defer close(*stash_commit);
+        own_tree := lookup_tree(c.repo, tree_id(stash_commit));
+        defer close(*own_tree);
+        own_entry, own_error := entry_by_path(own_tree, "a.txt");
+        replace_with_link(t, c, "a.txt", c.outside_file);
+        if symlinks || own_error.code == .OK {
+            // The file is in the stash's own tree, to be written where the link is.
+            expect(own_error.code == .OK, error_text(own_error));
+            expect_equal(own_entry.mode, Git_File_Mode.BLOB);
+            for 0..1 {
+                options: Git_Stash_Apply_Options;
+                if it == 1 options.checkout.strategy = .FORCE;
+                error := stash_apply(c.repo, 0, options);
+                expect_equal(error.code, Git_Error_Code.CONFLICT);
+                expect(contains(error.message, "symbolic link 'a.txt'"), error.message);
+                expect_outside_untouched(t, c);
             }
-            out := run_git(t, c.path, "ls-files", "-s");
-            print_to_builder(*diag, "DIAG ls-files -s:\n%", out);
+        } else {
+            // On Windows, libgit2 1.9.7 leaves a.txt out of the stash's own tree (run 48490695547), so it removes a.txt
+            // and writes nothing there. Without force, libgit2 itself refuses; with it, the link goes, and only the link.
+            expect_equal(own_error.code, Git_Error_Code.NOT_FOUND);
+            expect_equal(stash_apply(c.repo, 0).code, Git_Error_Code.CONFLICT);
+            expect_outside_untouched(t, c);
+            options: Git_Stash_Apply_Options;
+            options.checkout.strategy = .FORCE;
+            error := stash_apply(c.repo, 0, options);
+            expect(error.code == .OK, error_text(error));
+            expect(!file_exists(tprint("%/a.txt", c.path)), "a.txt should be gone");
+            expect_outside_untouched(t, c);
         }
     }
-    for 0..1 {
-        options: Git_Stash_Apply_Options;
-        if it == 1 options.checkout.strategy = .FORCE;
-        e := stash_apply(c.repo, 0, options);
-        print_to_builder(*diag, "DIAG it=% code=% message=%\n", it, e.code, e.message);
-        if e.code != .CONFLICT {
-            bad = true;
-            text, ok := read_entire_file(tprint("%/a.txt", c.path), log_errors = false,, temp);
-            print_to_builder(*diag, "DIAG after: a.txt read=% [%]; outside=[%]; a.txt still a link=%\n", ok, text, read_file(t, c.outside_file), make_symlink_probe(tprint("%/a.txt", c.path)));
-            if have_git() print_to_builder(*diag, "DIAG status:\n%", run_git(t, c.path, "status", "--porcelain"));
-        }
-        expect_equal(e.code, Git_Error_Code.CONFLICT);
-        expect_outside_untouched(t, c);
-    }
-    if bad expect(false, builder_to_string(*diag,, temp));
 } @test
-
-make_symlink_probe :: (path: string) -> string {
-    #if OS == .WINDOWS {
-        kernel32 :: #system_library "kernel32";
-        GetFileAttributesA :: (name: *u8) -> u32 #foreign kernel32;
-        return tprint("attributes 0x%", formatInt(GetFileAttributesA(temp_c_string(path)), base = 16));
-    } else {
-        return "n/a";
-    }
-}
 
 // Both sides of a rename in a patch.
 patches_are_checked_on_both_sides_of_a_rename :: (t: *Test) {
