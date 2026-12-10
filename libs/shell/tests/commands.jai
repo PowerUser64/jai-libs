@@ -49,7 +49,7 @@ missing_program_is_an_error :: (t: *Test) {
     // Two mistakes everyone makes get told what to do.
     _, error = run(cmd("jai-shell-surely not-a program"));
     expect(contains(error, "each argument as its own string"), error);
-    #if OS == .WINDOWS _, error = run(cmd("dir"));
+    #if OS == .WINDOWS _, error = run(cmd("mklink"));   // not `dir`: Git's Unix tools on PATH have one
     else _, error = run(cmd("export", "X=1"));
     expect(contains(error, "built into the shell"), error);
     // A redirect that can't be opened names the command too.

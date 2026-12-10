@@ -753,7 +753,7 @@ extending_path :: (t: *Test) {
     {
         push_env("PATH", path_with(dir));
         expect(which("child") != "");
-        expect(which("jaic") != real_jaic && begins_with(which("jaic"), dir), which("jaic"));
+        expect(which("jaic") != real_jaic && begins_with(to_backslashes(which("jaic")), to_backslashes(dir)), which("jaic"));
         expect(which(shell_basename(real_jaic)) != "");
         text, error = output(cmd("child", "args", "scoped"));
         expect_equal(error, "");
