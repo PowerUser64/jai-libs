@@ -104,6 +104,8 @@ What that leaves out, and why:
 
 **A thumbnail at a time.** `seek` only reaches the keyframe before a time, and in many files that's seconds away, so use `frame_at`. `seconds`, `seek` and `position_seconds` count from the start of the file. `frame_seconds` shows the timestamps as they are, which in most MPEG-TS start above 1.
 
+`frame_at` gives what decoding from the beginning gives, bit for bit, on the video tried: H.264, HEVC, MPEG-1, 2 and 4, VP8, Theora and MJPEG, in MP4, MOV, Matroska, AVI, FLV, Ogg, NUT, IVF, MPEG-TS and MPEG-PS. Audio has the same time, with these limits, checked against linear decoding: AAC and MP3 match; MP2 and AC-3 differ by a rounding step, because those decoders dither as they go, and `ffmpeg -ss` differs the same way; a few Opus frames differ, and Vorbis in its last 0.3 s; PCM in WAV and AIFF has no fixed frames, so a seek starts them elsewhere, with the right samples. Raw H.264 has no timestamps to seek by, and gives an error.
+
 ```jai
 frame, err := frame_at(*media, best_stream(*media, .VIDEO), media.duration_seconds / 10);
 if err.kind { print("%\n", error_text(err)); return; }
@@ -133,17 +135,37 @@ writer.start_seconds = media.start_seconds + cut; // Optional: the time that bec
 copy_metadata(*writer, *media);                   // The file's tags and chapters.
 begin_writing(*writer);
 seek(*media, cut);
+// A packet's stream_index is always within media.streams: a stream that appears later in a broadcast is left out.
 for packet: packets(*media) write_packet(*writer, out[packet.stream_index], packet);
 finish_writing(*writer);
 ```
 
 Each container takes only some codecs, and `begin_writing` fails on the rest, with the reason in FFmpeg's log. Text subtitles change form between containers, which `subtitles` and `add_subtitle_stream` can do. An MP4 for the web wants `options = "movflags=faststart"`.
 
-**Transcoding** is the same, with `add_video_stream` and `add_audio_stream`, a `decoded_frames` loop and `drain_decoder` at the end. Set `frame_rate` from the source stream, or frames beyond the rate you ask for are dropped, and for variable frame rate set `time_base` too. Set `start_seconds` the same way to make a clip.
+**Transcoding** is the same, with `add_video_stream` and `add_audio_stream`, a `decoded_frames` loop and `drain_decoder` at the end. Set `frame_rate` from the source stream, and for variable frame rate set `time_base` too.
+
+A video frame whose timestamp isn't after the last one's, in the stream's ticks, is an error from `write_frame`: faster input than the stream's rate, the same frame again, or a second file. `late_frames` in the settings chooses otherwise. `.DROP` leaves it out and counts it in `stream.dropped_frames`, as `ffmpeg -r 25` does. `.NEXT_TICK` keeps every frame and lets the time slip, for holding a picture or joining files. A frame with `pts` set to `MEDIA_NO_TIMESTAMP` is always the next.
+
+To make a clip, set `start_seconds` the same way, and `seek` a second before the cut rather than to it, as the audio around a keyframe can be stored ahead of it. `write_frame` leaves out what's before the cut, and cuts audio there to the sample.
 
 **HLS** is the `segment` muxer, as the `hls` one isn't built: `create_media("seg%03d.ts", "segment", "segment_time=6:segment_format=mpegts:segment_list=out.m3u8:segment_list_type=hls")`, then copy packets.
 
 **Your own I/O.** `open_media_stream` and `create_media_stream` take procedures in place of a path, for sockets, pipes and encryption. A negative return stops whatever FFmpeg is doing with `.CANCELLED`. To cancel a plain loop, `break`, then `finish_writing` still leaves a valid file.
+
+## Changes that can break a program
+
+This API has no outside users yet, and these changed when it was tried against real programs' jobs.
+
+- `write_frame` used to move a video frame not after the last along by a tick. It's now an error, until `late_frames` says otherwise.
+- `write_frame` used to start audio at zero whatever its timestamps. A decoded frame's now places it.
+- An option an encoder or container doesn't know, in `options`, used to be ignored. It's now an error.
+- With no `codec`, `add_video_stream` looks at the path as well as the container, so `thumb.png` fails, as PNG isn't built, rather than holding a JPEG.
+- A frame in the wrong range for the encoder is now converted: limited to full for JPEG, full to limited for an untagged encoder. It used to be written as it was, and looked wrong.
+- `add_copy_stream` now keeps language, title, disposition and aspect ratio.
+- `frames` on a subtitle or data stream is now `.INVALID_ARGUMENT`, where it aborted the process, and `decoded_frames` gives nothing for one.
+- `read_packet` and `packets` leave out streams that appear after opening.
+- `Ffmpeg_Error_Kind` gains `.CANCELLED`, and `Ffmpeg_Filter_Iterator`'s `input` frame is now `frame`, with `input` the number of the graph's input.
+- `Ffmpeg_Scaler` honors a source's range for YUV output too, which it only did for RGB.
 
 ## Details
 

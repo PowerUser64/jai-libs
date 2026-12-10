@@ -538,17 +538,23 @@ best_stream :: (media: *Media_File, kind: Media_Kind) -> int {
 
 // The next packet of any stream, or a packet with a null `raw` at the end of the file or on error (see `last_error`).
 // The packet belongs to `media` and stays valid until the next read. Prefer `for packets(*media)`.
+//
+// Its `stream_index` is always within `media.streams`. Packets of a stream that appears after the file was opened, as in
+// broadcast MPEG-TS, are left out, as `ffmpeg` does.
 read_packet :: (media: *Media_File) -> Media_Packet {
     if !media.format {
         media.last_error = not_open("read_packet", "Media_File", "open_media");
         return .{};
     }
-    C.av_packet_unref(media.packet);
-    r := C.av_read_frame(media.format, media.packet);
-    if r == AVERROR_EOF return .{};
-    if r < 0 {
-        media.last_error = to_ffmpeg_error(r, "reading packet");
-        return .{};
+    while true {
+        C.av_packet_unref(media.packet);
+        r := C.av_read_frame(media.format, media.packet);
+        if r == AVERROR_EOF return .{};
+        if r < 0 {
+            media.last_error = to_ffmpeg_error(r, "reading packet");
+            return .{};
+        }
+        if media.packet.stream_index < media.streams.count break;
     }
     return .{ media.packet };
 }
@@ -638,7 +644,7 @@ next_frame :: (media: *Media_File, stream_index: int) -> Media_Frame {
         r := C.avcodec_send_packet(decoder, packet);
         if !packet media.draining[stream_index] = true;
         if packet C.av_packet_unref(packet);
-        if r < 0 && r != AVERROR_EOF media.last_error = to_ffmpeg_error(r, tprint("decoding stream %", stream_index));
+        if r < 0 && r != AVERROR_EOF note_decode_error(media, r, stream_index);
     }
     return .{};
 }
@@ -714,8 +720,7 @@ for_expansion :: (iterator: Media_Decode_Iterator, body: Code, flags: For_Flags,
     else {
         send_result: s32;
         if !is_empty_packet(iterator.packet) send_result = C.avcodec_send_packet(decoder, iterator.packet);
-        if send_result < 0 && send_result != AVERROR_EOF
-            iterator.media.last_error = to_ffmpeg_error(send_result, tprint("decoding stream %", iterator.stream_index));
+        if send_result < 0 && send_result != AVERROR_EOF note_decode_error(iterator.media, send_result, iterator.stream_index);
         while true {
             it := receive_decoded(iterator.media, iterator.stream_index, decoder);
             if !it.raw break;
@@ -734,10 +739,12 @@ seek :: (media: *Media_File, seconds: float64) -> Ffmpeg_Error {
     if !media.format return not_open("seek", "Media_File", "open_media");
     target := cast(s64) (seconds * C.AV_TIME_BASE);
     if media.format.start_time != MEDIA_NO_TIMESTAMP target += media.format.start_time;
-    // Going back to the start of a stream format is going back to its first byte. Asked for a time, MPEG-TS lands on a later
-    // keyframe, and can miss seconds.
+    // Well before the start, for the packets some files have ahead of time zero, such as an MP4's audio priming, without
+    // which the first frames decode differently; and as asked for the time itself, MPEG-TS lands on a later keyframe and
+    // misses seconds. Containers that can't do that refuse, and go on to the plain seek.
     r: s32 = -1;
-    if seconds <= 0 && (media.format.iformat.flags & C.AVFMT_TS_DISCONT) r = C.av_seek_frame(media.format, -1, 0, C.AVSEEK_FLAG_BYTE);
+    BEFORE_THE_START :: 10 * C.AV_TIME_BASE;
+    if seconds <= 0 r = C.av_seek_frame(media.format, -1, target - BEFORE_THE_START, C.AVSEEK_FLAG_BACKWARD);
     if r < 0 r = C.av_seek_frame(media.format, -1, target, C.AVSEEK_FLAG_BACKWARD);
     if r < 0 return to_ffmpeg_error(r, "seeking");
     for media.decoders if it C.avcodec_flush_buffers(it);
@@ -747,26 +754,39 @@ seek :: (media: *Media_File, seconds: float64) -> Ffmpeg_Error {
 }
 
 // The frame showing at `seconds` from the start of the file: the first at or after it, as `ffmpeg -ss` gives, or the
-// last frame of the stream if `seconds` is past that, as durations often overstate. The time is that of [seek], and this
-// decodes forward from the keyframe before it, going further back where a container lands late.
+// last frame of the stream if `seconds` is past that, as durations often overstate. The time is that of [seek].
+//
+// The result is meant to be what decoding from the beginning gives. This decodes forward from a keyframe, and goes further
+// back when a container lands on the wrong side of the time or on a frame that isn't a keyframe, as MPEG-TS and MPEG-PS
+// do. Lossy audio starts half a second early, for the decoder to settle, and some decoders still differ slightly: the
+// README lists them.
 //
 // The frame belongs to `media` and stays valid until the next read. Reading continues from there. Gives a zero frame and
-// an error if the stream has no frames. An attached picture is returned as it is, whatever `seconds` says.
+// an error if the stream has no frames, or the input can't seek, as with raw H.264. An attached picture is returned as it
+// is, whatever `seconds` says.
 frame_at :: (media: *Media_File, stream_index: int, seconds: float64) -> Media_Frame, Ffmpeg_Error {
     _, open_error := open_decoder(media, stream_index);
     if open_error.kind return .{}, open_error;
     stream := media.streams[stream_index];
     if !has_frames(stream) return .{}, invalid(tprint("ffmpeg.frame_at: stream % is %, which has no frames", stream_index, stream.kind));
-    target := max(seconds, 0);
-    if stream.disposition & .ATTACHED_PICTURE target = 0;
+    // The comparison is false for not-a-number.
+    if !(seconds < 1.0e15) return .{}, invalid(tprint("ffmpeg.frame_at: % isn't a time", seconds));
+    target := seconds;
+    needs_keyframe := stream.kind == .VIDEO;
 
     // Timestamps can be off by a rounding error against a time worked out in seconds.
     TOLERANCE :: 0.000001;
+    // Lossy audio needs some before it to settle. Stream formats have no index, and seek to a place near the time found by
+    // reading, which can be inside a picture. Half a second early avoids starting on what's wanted.
+    EARLY_START_SECONDS :: 0.5;
     margin: float64;
+    if stream.kind == .AUDIO || (media.format.iformat.flags & C.AVFMT_TS_DISCONT) margin = EARLY_START_SECONDS;
     while true {
-        seek_to := max(target - margin, 0);
+        // Past the end, where it would have nothing to settle on, it's the last frame that's wanted.
+        seek_from := ifx media.duration_seconds > 0 then min(target, media.duration_seconds) else target;
+        seek_to := max(seek_from - margin, 0);
         seek_error := seek(media, seek_to);
-        if seek_error.kind return .{}, seek_error;
+        if seek_error.kind return .{}, .{ seek_error.kind, seek_error.code, tprint("ffmpeg.frame_at: this input can't seek: %", seek_error.message) };
         media.last_error = .{};
         C.av_frame_unref(media.kept_frame);
         at_first_frame := true;
@@ -774,9 +794,9 @@ frame_at :: (media: *Media_File, stream_index: int, seconds: float64) -> Media_F
         while true {
             frame := next_frame(media, stream_index);
             if !frame.raw break;
-            if frame.pts == MEDIA_NO_TIMESTAMP return frame, .{};
             position := position_seconds(media, frame);
-            if at_first_frame && position > target + TOLERANCE && seek_to > 0 {
+            // Landing past the time, or anywhere but on a keyframe, which would decode to garbage from what's missing.
+            if at_first_frame && seek_to > 0 && (position > target + TOLERANCE || (needs_keyframe && !is_keyframe(frame))) {
                 landed_late = true;
                 break;
             }
@@ -1115,7 +1135,13 @@ Ffmpeg_Scaler :: struct {
     format: Ffmpeg_Pixel_Format;
     algorithm: Ffmpeg_Scale_Algorithm;
 
+    target_range: C.AVColorRange; // of the output, where the format doesn't say; unset for the format's usual one
+
     context_: *C.SwsContext;
+    range_context: *C.SwsContext;
+    range_width: s32;
+    range_height: s32;
+    range_format: Ffmpeg_Pixel_Format;
     output: *C.AVFrame;
     configured_for: *C.SwsContext;
     source_range: C.AVColorRange;
@@ -1143,13 +1169,22 @@ scale_frame :: (scaler: *Ffmpeg_Scaler, source: Media_Frame) -> Media_Frame, Ffm
     if scaler.configured_for != scaler.context_ || scaler.source_range != source.color_range || scaler.source_colorspace != source.colorspace {
         inverse_table, table: *s32;
         source_range, destination_range, brightness, contrast, saturation: s32;
-        if C.sws_getColorspaceDetails(scaler.context_, *inverse_table, *source_range, *table, *destination_range, *brightness, *contrast, *saturation) >= 0 {
-            // Without a tag, keep what swscale chose from the format: full range for gray and yuvj420p, say.
-            if source.color_range == .JPEG source_range = 1;
-            else if source.color_range == .MPEG source_range = 0;
-            coefficients := C.sws_getCoefficients(cast(s32) source.colorspace);
-            C.sws_setColorspaceDetails(scaler.context_, coefficients, source_range, table, destination_range, brightness, contrast, saturation);
+        if C.sws_getColorspaceDetails(scaler.context_, *inverse_table, *source_range, *table, *destination_range, *brightness, *contrast, *saturation) < 0 {
+            // It refuses for a YUV destination, with nothing filled in, so here are its usual values. Full range is what
+            // formats such as yuvj420p are.
+            table = C.sws_getCoefficients(SWS_CS_DEFAULT);
+            contrast = 1 << 16;
+            saturation = 1 << 16;
+            source_range = xx is_full_range_format(source.pixel_format);
+            destination_range = xx is_full_range_format(scaler.format);
         }
+        // Without a tag, keep what swscale chose from the format: full range for gray and yuvj420p, say.
+        if source.color_range == .JPEG source_range = 1;
+        else if source.color_range == .MPEG source_range = 0;
+        if scaler.target_range == .JPEG destination_range = 1;
+        else if scaler.target_range == .MPEG destination_range = 0;
+        coefficients := C.sws_getCoefficients(cast(s32) source.colorspace);
+        C.sws_setColorspaceDetails(scaler.context_, coefficients, source_range, table, destination_range, brightness, contrast, saturation);
         scaler.configured_for = scaler.context_;
         scaler.source_range = source.color_range;
         scaler.source_colorspace = source.colorspace;
@@ -1166,13 +1201,27 @@ scale_frame :: (scaler: *Ffmpeg_Scaler, source: Media_Frame) -> Media_Frame, Ffm
     scaler.output.color_range = .UNSPECIFIED;
     scaler.output.colorspace = .AVCOL_SPC_UNSPECIFIED;
     scaler.output.chroma_location = .UNSPECIFIED;
-    C.sws_scale(scaler.context_, source.data.data, source.linesize.data, 0, source.height, scaler.output.data.data, scaler.output.linesize.data);
+    scaling_context := scaler.context_;
+    // Same size and format, and swscale would just copy: its range settings can only be chosen before it's set up for that.
+    source_full := source.color_range == .JPEG || is_full_range_format(source.pixel_format);
+    target_full := scaler.target_range == .JPEG || is_full_range_format(scaler.format);
+    if source.width == scaler.width && source.height == scaler.height && source.pixel_format == scaler.format && source_full != target_full {
+        if !scaler.range_context || scaler.range_width != source.width || scaler.range_height != source.height || scaler.range_format != source.pixel_format {
+            C.sws_freeContext(scaler.range_context);
+            scaler.range_context = make_range_converter(source.width, source.height, source.pixel_format, source_full, target_full, flags);
+            if !scaler.range_context return .{}, to_ffmpeg_error(AVERROR_EINVAL, tprint("converting the range of %", pixel_format_name(source.pixel_format)));
+            scaler.range_width, scaler.range_height, scaler.range_format = source.width, source.height, source.pixel_format;
+        }
+        scaling_context = scaler.range_context;
+    }
+    C.sws_scale(scaling_context, source.data.data, source.linesize.data, 0, source.height, scaler.output.data.data, scaler.output.linesize.data);
     return wrap_frame(scaler.output), .{};
 }
 
 // Frees what a scaler holds, and zeroes it. Safe twice, and on a zero value.
 close :: (scaler: *Ffmpeg_Scaler) {
     C.sws_freeContext(scaler.context_);
+    C.sws_freeContext(scaler.range_context);
     C.av_frame_free(*scaler.output);
     scaler.* = .{};
 }
@@ -1429,11 +1478,21 @@ Media_Output_Stream :: struct {
     last_pts: s64 = S64_MIN;
     finished: bool;
     placed: bool; // whether an audio stream has seen its first timestamp
+    late_frames: Media_Late_Frames;
+    dropped_frames: int; // how many `.DROP` has left out
 
     scaler: Ffmpeg_Scaler;
     resampler: Ffmpeg_Resampler;
     fifo: *C.AVAudioFifo;
     chunk: *C.AVFrame;
+}
+
+// What [write_frame] does with a video frame whose timestamp isn't after the last one written, in the stream's ticks. That
+// happens with input faster than the stream's `frame_rate`, the same frame written again, or two files in a row.
+Media_Late_Frames :: enum u8 {
+    ERROR; // Refuse it with an error, and write nothing. No frame is ever lost without you knowing.
+    DROP; // Leave it out, as `ffmpeg -r` does for a lower frame rate, and count it in the stream's `dropped_frames`.
+    NEXT_TICK; // Write it one tick after the last. No frame is lost, and timing slips: audio may fall out of step.
 }
 
 // What [add_video_stream] makes. Width and height are required.
@@ -1443,10 +1502,11 @@ Media_Video_Settings :: struct {
     width: int;
     height: int;
     pixel_format := Ffmpeg_Pixel_Format.NONE; // NONE: the encoder's first choice
-    frame_rate: Ffmpeg_Rational = .{ num = 25, den = 1 }; // Set this from the source: see [write_frame] for what else happens
+    frame_rate: Ffmpeg_Rational = .{ num = 25, den = 1 }; // Set this from the source: see [write_frame]
     time_base: Ffmpeg_Rational; // what timestamps count in; unset: 1/frame_rate. A source's, to keep variable frame rate
     bit_rate: s64; // 0: the encoder's default
     quality: int; // a fixed quantizer, as ffmpeg's -q:v: 1 is best and 31 worst, for JPEG and MPEG-style codecs. 0: use bit_rate
+    late_frames := Media_Late_Frames.ERROR; // a frame with a timestamp at or before the last one's: see [write_frame]
     gop_size := 12; // frames between keyframes
     threads: int; // 0: from the CPU count, where the codec allows that
     options: string; // encoder options, as "key=value:key=value"
@@ -1518,7 +1578,6 @@ create_media_stream :: (format_name: string, write: Media_Write_Proc, seek: Medi
         return w, to_ffmpeg_error(AVERROR_ENOMEM, "creating output");
     }
     w.format.pb = w.custom_io;
-    w.format.flags |= C.AVFMT_FLAG_CUSTOM_IO;
     return w, .{};
 } @Opens
 
@@ -1560,7 +1619,10 @@ add_video_stream :: (writer: *Media_Writer, settings: Media_Video_Settings) -> *
     // JPEG is full-range by definition.
     if codec.id == .MJPEG encoder.color_range = .JPEG;
     if settings.allow_experimental encoder.strict_std_compliance = C.FF_COMPLIANCE_EXPERIMENTAL;
-    return add_encoded_stream(writer, encoder, codec, settings.options);
+    stream, stream_error := add_encoded_stream(writer, encoder, codec, settings.options);
+    if stream_error.kind return null, stream_error;
+    stream.late_frames = settings.late_frames;
+    return stream, .{};
 }
 
 // Adds an audio stream with its encoder. Add all streams before [begin_writing]. The result belongs to the writer.
@@ -1740,14 +1802,15 @@ begin_writing :: (writer: *Media_Writer) -> Ffmpeg_Error {
 // audio frame in another format or rate is resampled. Audio can come in any amount per call.
 //
 // Video timestamps: `pts` with `time_base` set is converted, `pts` without `time_base` is taken as the stream's frame
-// count, and [MEDIA_NO_TIMESTAMP] continues the count by one. A frame that lands on the same tick of the stream's
-// `frame_rate` or `time_base` as the one before is dropped, so that faster input keeps its timing rather than running
-// slow. Set `frame_rate` from the source to keep every frame.
+// count, and [MEDIA_NO_TIMESTAMP] continues the count by one. A frame not after the last one, in ticks of the stream's
+// `time_base` or `frame_rate`, is an error by default, and the stream's `late_frames` setting says otherwise. For a source
+// that's simply copied, set `frame_rate` from it, and `time_base` too for variable frame rate. To repeat a frame or join
+// files, use `.NEXT_TICK`, or give [MEDIA_NO_TIMESTAMP] on each frame.
 //
 // Audio timestamps: the first frame with `pts` and `time_base`, as decoded ones have, places the stream, so that it stays
 // in step with video after a [seek]. From there it counts samples, and later timestamps aren't looked at.
 //
-// A frame before the writer's `start_seconds` is dropped, and the rest move back by it.
+// A frame before the writer's `start_seconds` is left out, and the rest move back by it. Audio is cut there to the sample.
 write_frame :: (writer: *Media_Writer, stream: *Media_Output_Stream, frame: Media_Frame) -> Ffmpeg_Error {
     state_error := check_can_write(writer, stream, "write_frame");
     if state_error.kind return state_error;
@@ -2015,7 +2078,6 @@ decode_subtitle_packet :: (media: *Media_File, decoder: *C.AVCodecContext, packe
     cue.start_seconds = start + decoded.start_display_time / 1000.0;
     cue.end_seconds = cue.start_seconds;
     if decoded.end_display_time != U32_MAX cue.end_seconds = start + decoded.end_display_time / 1000.0;
-    else if packet.duration > 0 cue.end_seconds = start + to_seconds(packet.duration, time_base);
     cue.text = to_string(media.subtitle_text.data, media.subtitle_text.count);
     return cue, true;
 }
@@ -2031,7 +2093,8 @@ ass_event_text :: (event: string) -> string {
     return "";
 }
 
-// ASS text as plain text: `{...}` overrides out, `\N` and `\n` to line breaks, and `\h` to a space.
+// ASS text as plain text: `{\\...}` overrides out, `\N` and `\n` to line breaks, `\h` to a space, and `\{`, `\}` and `\\` to
+// themselves, which is how a decoder writes those in the source's text.
 append_plain_text :: (out: *[..] u8, text: string) {
     i := 0;
     while i < text.count {
@@ -2039,7 +2102,10 @@ append_plain_text :: (out: *[..] u8, text: string) {
         if c == #char "{" {
             closing := i + 1;
             while closing < text.count && text[closing] != #char "}" closing += 1;
-            if closing < text.count {
+            // Only a block with a tag in it is one, or an empty one, which FFmpeg writes as a separator. `ffmpeg` keeps others.
+            is_override := closing == i + 1;
+            for i + 1..closing - 1 if closing < text.count && text[it] == #char "\\" is_override = true;
+            if closing < text.count && is_override {
                 i = closing + 1;
                 continue;
             }
@@ -2048,6 +2114,11 @@ append_plain_text :: (out: *[..] u8, text: string) {
             next := text[i + 1];
             if next == #char "N" || next == #char "n" || next == #char "h" {
                 array_add(out, ifx next == #char "h" then #char " " else #char "\n");
+                i += 2;
+                continue;
+            }
+            if next == #char "{" || next == #char "}" || next == #char "\\" {
+                array_add(out, next);
                 i += 2;
                 continue;
             }
@@ -2063,6 +2134,11 @@ dictionary_value :: (dictionary: *C.AVDictionary, key: string) -> string {
     return to_string(entry.value);
 }
 
+// Being cancelled stays the reason: what's left in the decoder is cut short by it, and it complains.
+note_decode_error :: (media: *Media_File, code: s32, stream_index: int) {
+    if media.last_error.kind != .CANCELLED media.last_error = to_ffmpeg_error(code, tprint("decoding stream %", stream_index));
+}
+
 // A frame, or `done` when the decoder has finished. Neither means it needs another packet.
 receive_decoded :: (media: *Media_File, stream_index: int, decoder: *C.AVCodecContext) -> frame: Media_Frame, done: bool {
     frame := media.frame;
@@ -2075,7 +2151,7 @@ receive_decoded :: (media: *Media_File, stream_index: int, decoder: *C.AVCodecCo
     }
     if r == AVERROR_EAGAIN return .{}, false;
     if r == AVERROR_EOF return .{}, true;
-    media.last_error = to_ffmpeg_error(r, tprint("decoding stream %", stream_index));
+    note_decode_error(media, r, stream_index);
     return .{}, true;
 }
 
@@ -2176,7 +2252,6 @@ stream_seek :: (opaque: *void, offset: s64, whence: s32) -> s64 #c_call {
             result = callbacks.seek(callbacks.user_data, offset, cast(Media_Seek_From) (whence & 3));
         }
     }
-    if result < 0 return AVERROR_EINVAL;
     return result;
 }
 
@@ -2304,7 +2379,10 @@ add_encoded_stream :: (writer: *Media_Writer, encoder_in: *C.AVCodecContext, cod
     stream.index = raw.index;
     stream.raw = raw;
     stream.encoder = encoder;
-    if encoder.codec_type == .VIDEO stream.scaler = make_scaler(encoder.width, encoder.height, encoder.pix_fmt);
+    if encoder.codec_type == .VIDEO {
+        stream.scaler = make_scaler(encoder.width, encoder.height, encoder.pix_fmt);
+        stream.scaler.target_range = encoder.color_range;
+    }
     array_add(*writer.streams, stream);
     return stream, .{};
 }
@@ -2363,7 +2441,7 @@ encode_subtitle :: (writer: *Media_Writer, stream: *Media_Output_Stream, start: 
 write_video_frame :: (writer: *Media_Writer, stream: *Media_Output_Stream, frame_in: Media_Frame) -> Ffmpeg_Error {
     frame := frame_in;
     encoder := stream.encoder;
-    if frame.width != encoder.width || frame.height != encoder.height || frame.pixel_format != encoder.pix_fmt {
+    if frame.width != encoder.width || frame.height != encoder.height || frame.pixel_format != encoder.pix_fmt || range_differs(frame, encoder) {
         scaled, err := scale_frame(*stream.scaler, frame);
         if err.kind return err;
         frame = scaled;
@@ -2374,12 +2452,26 @@ write_video_frame :: (writer: *Media_Writer, stream: *Media_Output_Stream, frame
         pts = frame.pts;
         if frame.time_base.num pts = C.av_rescale_q(pts, frame.time_base, encoder.time_base);
         if writer.start_seconds != 0 {
+            // In the frame's own time, as the stream's ticks can round a frame before the start to be on it.
+            if frame.time_base.num && frame_seconds(frame) < writer.start_seconds - 0.000001 return .{};
             pts -= C.av_rescale_q(seconds_to_timestamp(writer.start_seconds), C.AV_TIME_BASE_Q, encoder.time_base);
-            if pts < 0 return .{}; // Before the start of the clip.
+            if pts < 0 {
+                if frame.time_base.num pts = 0; // Rounded down past it.
+                else return .{};
+            }
         }
-        // On the same tick as the last: input faster than the stream's rate. A muxer would refuse it, and moving it along
-        // would make everything after it late, so this drops it, as `ffmpeg -r` does.
-        if pts <= stream.last_pts return .{};
+        // A muxer refuses a timestamp that doesn't go forward, so someone has to choose: see Media_Late_Frames.
+        if pts <= stream.last_pts {
+            if #complete stream.late_frames == {
+                case .ERROR;
+                    return invalid(tprint("ffmpeg.write_frame: the frame at % s isn't after the last one on stream %, at tick % of %/%. Set the stream's frame_rate from the source, or late_frames to .DROP or .NEXT_TICK", frame_seconds(frame), stream.index, stream.last_pts, encoder.time_base.num, encoder.time_base.den));
+                case .DROP;
+                    stream.dropped_frames += 1;
+                    return .{};
+                case .NEXT_TICK;
+                    pts = stream.last_pts + 1;
+            }
+        }
     }
     stream.last_pts = pts;
     stream.next_pts = pts + 1;
@@ -2397,16 +2489,38 @@ write_video_frame :: (writer: *Media_Writer, stream: *Media_Output_Stream, frame
     return err;
 }
 
+// The same samples without the first `skip`, as a new reference to them.
+trim_audio_front :: (source: *C.AVFrame, skip: s32) -> *C.AVFrame {
+    trimmed := C.av_frame_clone(source);
+    if !trimmed return null;
+    format := cast(Ffmpeg_Sample_Format) source.format;
+    is_planar := C.av_sample_fmt_is_planar(format) != 0;
+    channels := source.ch_layout.nb_channels;
+    step := cast(int) skip * C.av_get_bytes_per_sample(format) * (ifx is_planar then 1 else channels);
+    for 0..(ifx is_planar then channels else 1) - 1 trimmed.extended_data[it] += step;
+    trimmed.nb_samples -= skip;
+    return trimmed;
+}
+
 write_audio_frame :: (writer: *Media_Writer, stream: *Media_Output_Stream, frame_in: Media_Frame) -> Ffmpeg_Error {
     frame := frame_in;
     encoder := stream.encoder;
+    trimmed: *C.AVFrame;
+    defer C.av_frame_free(*trimmed);
     if !stream.placed {
         // Where a decoded stream starts, so that it stays in step with video. A negative time is an encoder's priming.
         if frame.pts != MEDIA_NO_TIMESTAMP && frame.time_base.num {
             first := C.av_rescale_q(frame.pts, frame.time_base, encoder.time_base);
             first -= C.av_rescale_q(seconds_to_timestamp(writer.start_seconds), C.AV_TIME_BASE_Q, encoder.time_base);
-            // Wholly before the start of the clip: it can't place anything, and isn't wanted.
-            if first + C.av_rescale_q(frame.nb_samples, .{ 1, frame.sample_rate }, encoder.time_base) <= 0 && writer.start_seconds != 0 return .{};
+            if writer.start_seconds != 0 && first < 0 {
+                // Before the start of the clip. Wholly, and it isn't wanted. In part, and it starts the clip without that part.
+                skip := C.av_rescale_q_rnd(-first, encoder.time_base, .{ 1, frame.sample_rate }, .AV_ROUND_NEAR_INF);
+                if skip >= frame.nb_samples return .{};
+                trimmed = trim_audio_front(frame.raw, cast(s32) skip);
+                if !trimmed return to_ffmpeg_error(AVERROR_ENOMEM, "cutting audio");
+                frame = wrap_frame(trimmed);
+                first = 0;
+            }
             stream.next_pts = max(first, 0);
         }
         stream.placed = true;
@@ -2429,6 +2543,44 @@ write_audio_frame :: (writer: *Media_Writer, stream: *Media_Output_Stream, frame
         if err.kind return err;
     }
     return .{};
+}
+
+SWS_CS_DEFAULT :: 5;
+
+make_range_converter :: (width: s32, height: s32, format: Ffmpeg_Pixel_Format, source_full: bool, target_full: bool, flags: s32) -> *C.SwsContext {
+    converter := C.sws_alloc_context();
+    if !converter return null;
+    Setting :: struct { name: *u8; value: s64; }
+    settings := Setting.[
+        .{ "srcw".data, width }, .{ "srch".data, height }, .{ "src_format".data, cast(s64) format },
+        .{ "dstw".data, width }, .{ "dsth".data, height }, .{ "dst_format".data, cast(s64) format },
+        .{ "src_range".data, ifx source_full then 1 else 0 }, .{ "dst_range".data, ifx target_full then 1 else 0 },
+        .{ "sws_flags".data, flags },
+    ];
+    for settings {
+        if C.av_opt_set_int(converter, it.name, it.value, 0) < 0 {
+            C.sws_freeContext(converter);
+            return null;
+        }
+    }
+    if C.sws_init_context(converter, null, null) < 0 {
+        C.sws_freeContext(converter);
+        return null;
+    }
+    return converter;
+}
+
+is_full_range_format :: (format: Ffmpeg_Pixel_Format) -> bool {
+    return format == .YUVJ420P || format == .YUVJ422P || format == .YUVJ444P || format == .YUVJ440P || format == .YUVJ411P || format == .GRAY8;
+}
+
+// Whether a YUV frame's values mean something else in the encoder's range. Untagged YUV is limited range, except formats
+// such as yuvj420p, which say they are full. An untagged encoder writes what players read as limited.
+range_differs :: (frame: Media_Frame, encoder: *C.AVCodecContext) -> bool {
+    description := C.av_pix_fmt_desc_get(frame.pixel_format);
+    if !description || description.flags & C.AV_PIX_FMT_FLAG_RGB || description.nb_components < 3 return false;
+    is_full := frame.color_range == .JPEG || is_full_range_format(frame.pixel_format);
+    return is_full != (encoder.color_range == .JPEG || is_full_range_format(encoder.pix_fmt));
 }
 
 // Encodes `samples` from the FIFO in one frame. The chunk is reset to its full size afterwards.
