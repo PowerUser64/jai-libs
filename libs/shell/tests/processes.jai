@@ -1214,7 +1214,10 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         expect_equal(chmod(tprint("%/private", source), parse_mode("700")), "");
         expect_equal(chmod(tprint("%/readonly", source), parse_mode("555")), "");
         names := string.["", "tool", "secret", "private", "private/f", "readonly", "readonly/f"];
-        for mask: string.["022", "077", "027", "002", "000", "011", "111"] {
+        // Not 111 on macOS: its own cp fails there (run 48466305054), taking the owner's search bit from what it just made.
+        #if OS == .MACOS masks := string.["022", "077", "027", "002", "000", "011"];
+        else masks := string.["022", "077", "027", "002", "000", "011", "111"];
+        for mask: masks {
             theirs := tprint("%/theirs-%", dir, mask);
             ours := tprint("%/ours-%", dir, mask);
             _, error := run(cmd("sh", "-c", tprint("umask %; cp -r '%' '%'", mask, source, theirs)));
