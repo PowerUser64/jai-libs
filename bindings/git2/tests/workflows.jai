@@ -1360,7 +1360,8 @@ stashing_over_a_link_writes_nothing_through_it :: (t: *Test) {
     defer close(*config);
     symlinks, symlinks_error := get_bool(config, "core.symlinks");
     if symlinks_error.code == .OK && !symlinks {
-        expect_equal(read_file(t, tprint("%/a.txt", c.path)), c.outside_file);
+        // libgit2 stores a link's target with "/".
+        expect_equal(read_file(t, tprint("%/a.txt", c.path)), replace(c.outside_file, "\\", "/",, temp));
     } else {
         expect_equal(read_file(t, tprint("%/a.txt", c.path)), OUTSIDE_TEXT);
     }
