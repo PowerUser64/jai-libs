@@ -273,7 +273,18 @@ your_own_procedures_with_the_same_names_are_left_alone :: (t: *Test) {
     update :: (sum: *int, by: int) -> int { sum.* += by; return sum.*; }
     insert :: (sum: *int, by: int) -> int, bool { sum.* += by; return sum.*, true; }
     delete :: (sum: *int) { sum.* = 0; }
+    players: [2] int;
     for transaction(db, *err) {
+        // Variables of the body's own have no type in the tree, and an iterator no declaration.
+        own := 0;
+        update(*own, 1);
+        copy := own;
+        update(*copy, 1);
+        pointer := *own;
+        update(pointer, 1);
+        for * players update(it, 1);
+        for * one: players { insert(one, 1); delete(one); }
+        expect_equal(own, 2);
         update(*total, 1);
         now := update(*total, 1);
         expect_equal(now, 2);
@@ -297,6 +308,17 @@ unchecked_write_says_a_failure_is_fine_and_it_commits :: (t: *Test) {
     }
     expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(raw_text(db, "select group_concat(n) from (select n from tx_rows order by n)"), "1,3");
+} @test
+
+unchecked_write_keeps_a_row_for_you_to_free :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    err: Sqlite_Error;
+    for transaction(db, *err) {
+        kept := unchecked_write(insert(db, Tx_Row.{n = 1}));
+        defer free_row(*kept);
+        expect_equal(kept.n, 1);
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
 } @test
 
 // The limit the README states. If this ever stops committing, the README is wrong.
@@ -326,6 +348,21 @@ macros_pointers_and_inserts_hide_a_failure_too :: (t: *Test) {
         tx_hiding_macro(db, 1);
         pointer(db, 1);
         #insert "insert_id(db, Tx_Row.{n = 1});";
+    }
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_int(db, "select count(*) from tx_rows"), 1);
+} @test
+
+// A database whose type can't be worked out isn't taken for one, as the README says.
+a_database_in_a_member_of_a_local_is_not_recognised :: (t: *Test) {
+    db := tx_db(); defer close(*db);
+    exec(db, "insert into tx_rows(n) values (1)");
+    Holder :: struct { db: Sqlite_Db; }
+    err: Sqlite_Error;
+    for transaction(db, *err) {
+        holder: Holder;
+        holder.db = db;
+        insert_id(holder.db, Tx_Row.{n = 1});
     }
     expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(raw_int(db, "select count(*) from tx_rows"), 1);
@@ -368,4 +405,65 @@ setting_the_blocks_error_without_break_still_commits :: (t: *Test) {
     }
     expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
     expect_equal(raw_int(db, "select count(*) from tx_rows"), 2);
+} @test
+
+// ---- Every public procedure taking a database has to be listed, so a new writer can't be forgotten ----
+
+// Public procedures on a database that don't write through the ORM. A new one goes here if it only reads, or in
+// `WRITE_CALLS` in orm/transaction_check.jai if it writes.
+TX_NOT_WRITES :: string.[
+    "check_schema", "clear_statement_cache", "close", "configure", "count", "count_dynamic", "count_statements",
+    "each", "exists", "fetch", "fetch_checked", "fetch_one", "fetch_value", "fetch_values", "find", "find_where",
+    "load_many", "load_one", "load_through", "migration_status", "nearest_models", "plan_schema", "query",
+    "select", "select_dynamic", "select_value", "select_values", "transaction",
+];
+
+// One line per problem. Reads the module's source while compiling, so it needs nothing at run time.
+tx_unlisted_procedures :: () -> string {
+    Files :: #import "File_Utilities";
+    F :: #import "File";
+    S :: #import "String";
+    folder := tprint("%..", #filepath);
+    public: [..] string;
+    for path: Files.file_list(folder) {
+        if !S.ends_with(path, ".jai") continue;
+        text := F.read_entire_file(path);
+        exported := true;
+        for line: S.split(text, "\n") {
+            if S.begins_with(line, "#scope_") exported = S.begins_with(line, "#scope_export");
+            if !exported continue;
+            found, name, rest := S.split_from_left(line, " :: (");
+            if !found || !name || name[0] == #char " " || name[0] == #char "/" continue;
+            parameter := rest;
+            comma := S.find_index_from_left(rest, #char ",");
+            close_at := S.find_index_from_left(rest, #char ")");
+            end := ifx comma >= 0 && comma < close_at then comma else close_at;
+            if end < 0 continue;
+            parameter.count = end;
+            has_type, _, type := S.split_from_left(parameter, ": ");
+            if !has_type continue;
+            if type == "$D" || type == "Sqlite_Db" || type == "Orm_Database" || type == "*Orm_Database" array_add(*public, copy_string(name));
+        }
+    }
+    listed: [..] string;
+    table := F.read_entire_file(tprint("%../transaction_check.jai", #filepath));
+    remaining := table;
+    while true {
+        found, _, after := S.split_from_left(remaining, ".{\"");
+        if !found break;
+        ok, name, rest := S.split_from_left(after, "\"");
+        array_add(*listed, name);
+        remaining = rest;
+    }
+    problems := "";
+    has :: (names: [] string, name: string) -> bool { for names if it == name return true; return false; }
+    for public if !has(listed, it) && !has(TX_NOT_WRITES, it) problems = tprint("%1%2 takes a database, and is in neither list\n", problems, it);
+    for listed if !has(public, it) problems = tprint("%1%2 is listed as a write, and isn't a public procedure on a database\n", problems, it);
+    for TX_NOT_WRITES if !has(public, it) problems = tprint("%1%2 is listed as not a write, and isn't a public procedure on a database\n", problems, it);
+    return problems;
+}
+
+every_public_procedure_on_a_database_is_listed_as_writing_or_not :: (t: *Test) {
+    PROBLEMS :: #run tx_unlisted_procedures();
+    expect_equal(PROBLEMS, "");
 } @test

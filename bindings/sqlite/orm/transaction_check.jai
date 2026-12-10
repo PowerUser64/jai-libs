@@ -7,6 +7,10 @@
 // check on a `for transaction` body, and is meant to be easy to find. It gives back the call's first result, which is
 // empty if the call failed. Outside a transaction it does nothing.
 //
+// That result is still yours: a row from [insert] or [upsert] must be kept and freed, so `unchecked_write(insert(db, row));`
+// alone doesn't compile. Keep it with `defer free_row(*kept);`, or use [insert_id]. It takes a call with a result, as every
+// ORM write has: on a procedure returning nothing it doesn't compile, and isn't needed.
+//
 // ```jai
 // #import "Basic";
 // #import "sqlite";
@@ -45,6 +49,9 @@ WRITE_CALLS :: Write_Call.[
     .{"create_table", 0}, .{"create_tables", 0}, .{"apply_plan", 0},
 ];
 
+// The body being checked, which working out an argument's type needs. It's one `#run` at a time.
+check_nodes: [] *Code_Node;
+
 // How a write's error is used, where something can be said about it. A call with no entry sits inside an expression.
 Write_Use :: struct {
     call: *Code_Node;
@@ -62,6 +69,7 @@ Assignment :: struct {
 
 check_transaction_body :: (body: Code) {
     _, nodes := compiler_get_nodes(body);
+    check_nodes = nodes;
 
     // The arms of an `ifx` are values, though the tree holds them in blocks.
     value_blocks: [..] *Code_Node;
@@ -83,13 +91,17 @@ check_transaction_body :: (body: Code) {
           case .BLOCK;
             if array_find(value_blocks, it) continue;
             for statement: (cast(*Code_Block) it).statements {
-                if is_write(statement) array_add(*uses, .{call = statement, statement = statement, kind = .DROPPED});
+                refuse_if_it_drops_a_row(statement);
+                for value: values_of(statement) {
+                    if is_write(value) array_add(*uses, .{call = value, statement = statement, kind = .DROPPED});
+                }
             }
 
           case .DECLARATION;
             declaration := cast(*Code_Declaration) it;
             // A compound declaration's own properties have no name, and it is handled below.
             if !declaration.name || !declaration.expression continue;
+            if declaration.name == "_" add_if_variable(*not_reads, declaration.expression);
             names: [1] *Code_Node;
             names[0] = it;
             add_binding(*uses, *assignments, *not_reads, declaration.expression, it, names);
@@ -101,7 +113,7 @@ check_transaction_body :: (body: Code) {
           case .BINARY_OPERATOR;
             assign := cast(*Code_Binary_Operator) it;
             if assign.operator_type != xx #char "=" || !assign.left continue;
-            if is_discard(assign.left) && assign.right.kind == .IDENT array_add(*not_reads, assign.right);
+            if is_discard(assign.left) add_if_variable(*not_reads, assign.right);
             if assign.left.kind == .COMMA_SEPARATED_ARGUMENTS {
                 add_binding(*uses, *assignments, *not_reads, assign.right, it, name_list(cast(*Code_Comma_Separated_Arguments) assign.left));
             } else {
@@ -206,10 +218,58 @@ add_binding :: (uses: *[..] Write_Use, assignments: *[..] Assignment, not_reads:
         variable := variable_of(it);
         if variable array_add(assignments, .{variable, statement, it});
     }
-    write, is_one := write_call(value);
-    if !is_one return;
-    target := ifx write.error_result < names.count then names[write.error_result] else null;
-    array_add(uses, .{call = value, statement = statement, kind = .KEPT, target = target});
+    for one: values_of(value) {
+        // `k := update(db, row).kind` keeps the error too, or part of it. `.value` of a write with a value doesn't.
+        call := member_root(one);
+        write, is_one := write_call(call);
+        if !is_one || (call != one && write.error_result > 0) continue;
+        target := ifx write.error_result < names.count then names[write.error_result] else null;
+        array_add(uses, .{call = call, statement = statement, kind = .KEPT, target = target});
+    }
+}
+
+// What an expression's value can come from: itself, or each arm of an `ifx`.
+values_of :: (node: *Code_Node) -> [] *Code_Node {
+    values: [..] *Code_Node;
+    add_values_of(*values, node);
+    return values;
+}
+
+add_values_of :: (values: *[..] *Code_Node, node: *Code_Node) {
+    if node && node.kind == .IF && (cast(*Code_If) node).if_flags & .IS_IFX {
+        branch := cast(*Code_If) node;
+        for (cast(*Code_Block) branch.then_block).statements add_values_of(values, it);
+        if branch.else_block for (cast(*Code_Block) branch.else_block).statements add_values_of(values, it);
+        return;
+    }
+    if node array_add(values, node);
+}
+
+// What's left of `a.b.c` once the members are gone.
+member_root :: (node: *Code_Node) -> *Code_Node {
+    while node && node.kind == .BINARY_OPERATOR {
+        member := cast(*Code_Binary_Operator) node;
+        if member.operator_type != xx #char "." break;
+        node = member.left;
+    }
+    return node;
+}
+
+// `_ = e;` and `_ = e.kind;` aren't looks at `e`.
+add_if_variable :: (not_reads: *[..] *Code_Node, value: *Code_Node) {
+    root := member_root(value);
+    if root && root.kind == .IDENT array_add(not_reads, root);
+}
+
+refuse_if_it_drops_a_row :: (statement: *Code_Node) {
+    if statement.kind != .PROCEDURE_CALL return;
+    call := cast(*Code_Procedure_Call) statement;
+    if callee_name(call) != "unchecked_write" || call.arguments_unsorted.count != 1 return;
+    inner := call.arguments_unsorted[0].expression;
+    write, is_one := write_call(inner);
+    if is_one && (write.name == "insert" || write.name == "upsert") {
+        compiler_report(tprint("`unchecked_write(%1(...))` drops the row `%1` returns, which is yours to free. Keep it, `kept := unchecked_write(%1(...)); defer free_row(*kept);`, or use `insert_id`, which returns no row.", write.name), make_location(inner));
+    }
 }
 
 name_list :: (list: *Code_Comma_Separated_Arguments) -> [] *Code_Node {
@@ -236,8 +296,9 @@ is_write :: (node: *Code_Node) -> bool {
     return yes;
 }
 
-// Going by the name alone would refuse a program's own `update(*state, dt)`, so the first argument has to be a database
-// too. The name alone has to do if the tree doesn't know that argument's type.
+// Going by the name alone would refuse a program's own `update(*state, dt)`, and the tree's resolved procedure doesn't
+// settle it, being only the first with that name. So the first argument has to be a database. If its type can't be worked
+// out, it isn't taken for a write: refusing code that has nothing to do with this is worse than missing one.
 write_call :: (node: *Code_Node) -> Write_Call, bool {
     if !node || node.kind != .PROCEDURE_CALL return .{}, false;
     call := cast(*Code_Procedure_Call) node;
@@ -251,8 +312,7 @@ write_call :: (node: *Code_Node) -> Write_Call, bool {
             if !argument.name && !database database = argument.expression;
         }
         if !database return .{}, false;
-        if !database.type return it, true;
-        type := database.type;
+        type := type_of_argument(database, 0);
         if type == type_info(Sqlite_Db) || type == type_info(Orm_Database) || type == type_info(*Orm_Database) return it, true;
     }
     return .{}, false;
@@ -264,8 +324,46 @@ callee_name :: (call: *Code_Procedure_Call) -> string {
     if resolved && resolved.kind == .PROCEDURE_HEADER return (cast(*Code_Procedure_Header) resolved).name;
     callee := call.procedure_expression;
     while callee && callee.kind == .BINARY_OPERATOR callee = (cast(*Code_Binary_Operator) callee).right;
-    if callee && callee.kind == .IDENT return (cast(*Code_Ident) callee).name;
+    if callee && callee.kind == .IDENT {
+        ident := cast(*Code_Ident) callee;
+        declared := ident.resolved_declaration;
+        // A local `short :: update;`, which has no resolved procedure.
+        if declared && declared.expression && declared.expression.kind == .IDENT return (cast(*Code_Ident) declared.expression).name;
+        return ident.name;
+    }
     return "";
+}
+
+// The tree holds no type for a variable declared in the body, so this looks where it came from. Null if that doesn't say.
+type_of_argument :: (node: *Code_Node, depth: int) -> *Type_Info {
+    if !node || depth > 8 return null;
+    if node.type return node.type;
+    if node.kind == .UNARY_OPERATOR {
+        unary := cast(*Code_Unary_Operator) node;
+        if unary.operator_type != xx #char "*" return null;
+        inner := type_of_argument(unary.subexpression, depth + 1);
+        if inner == type_info(Orm_Database) return type_info(*Orm_Database);
+        return ifx inner then type_info(void);    // A pointer to something else, which is no database.
+    }
+    if node.kind != .IDENT return null;
+    ident := cast(*Code_Ident) node;
+    declared := ident.resolved_declaration;
+    if declared {
+        if declared.type_inst && declared.type_inst.result return declared.type_inst.result;
+        return type_of_argument(declared.expression, depth + 1);
+    }
+
+    // A name with no declaration is an iterator: a loop's in the body, or else this block's own.
+    for check_nodes {
+        if it.kind != .FOR || !encloses(it, node) continue;
+        loop := cast(*Code_For) it;
+        name := ifx loop.ident_it then loop.ident_it.name else "it";
+        if name != ident.name continue;
+        over := loop.iteration_expression;
+        if over && over.kind == .PROCEDURE_CALL && callee_name(cast(*Code_Procedure_Call) over) == "transaction" return type_info(Sqlite_Db);
+        return type_info(void);    // Going over something else, and a list of databases is too rare to work out.
+    }
+    return type_info(Sqlite_Db);
 }
 
 encloses :: (outer: *Code_Node, inner: *Code_Node) -> bool {
