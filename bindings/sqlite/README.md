@@ -150,7 +150,7 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@index(a,b)` | struct | Composite index |
 | `@default(sql)` | member | A literal default. It must agree with the Jai initializer, or the build stops |
 | `@db_default(expr)` | member | An SQL expression. The database owns this column: `insert` and `update` leave it out, and `insert` reads it back |
-| `@references(table.column)` | member | A foreign key on a plain integer. Prefer `Orm_Id(T)`, which is checked |
+| `@references(table.column)` | member | A foreign key on a plain value. Prefer `Orm_Id(T)`, which is checked |
 | `@on_delete(x)`, `@on_update(x)` | member | `cascade`, `restrict`, `set_null`, `set_default`, `no_action` |
 | `@column(name)` | member | Column name differs from the member's |
 | `@ignore` | member | Not stored |
@@ -176,6 +176,7 @@ Member types:
 | `enum`, `enum_flags` | INTEGER, or TEXT with `@as_text` | A number or name that isn't in a plain enum is an error when read |
 | `Orm_Nullable(T)` | as `T`, nullable | The zero value is NULL. `some(x)`, `.has_value`, `.value`, `or_else(x, fallback)` |
 | `Orm_Id(T)` | INTEGER, a foreign key | `id_of(row)`, or `.{42}`. Self and mutual references are fine |
+| `Orm_Id(T, string)` | TEXT, a foreign key | The same, for a `T` whose key is text, such as a UUID. You say `string` because a model may refer to itself, so the type can't be worked out from `T`. The build stops if it doesn't match the key |
 | `#type,distinct` | as its base | `Unix_Seconds :: #type,distinct s64` works with SQL's date functions |
 | `Apollo_Time` | INTEGER, unix milliseconds | |
 | `[N] float32` with `@vector` | A vec1 table, `<table>_<member>` (`<table>_<member>_<field>` through `@flatten`) | See [Vector members](#vector-members) |
@@ -189,6 +190,7 @@ Anything else, such as pointers, `Any` or `[..] T`, is a compile error naming th
 stored, err := insert(db, User.{email = "ada@x", org = acme});   // The stored row, through RETURNING. Free it.
 id, err2 := insert_id(db, Org.{name = "Acme"});                  // Just the key, allocating nothing.
 err3 := insert_many(db, rows);                                   // One statement, one transaction, all or nothing.
+added, err14 := insert_or_ignore(db, Tag.[.{name = "a"}]);       // Skips rows whose key or unique column is taken. How many went in.
 
 user, found, err4 := find(db, User, 42);                         // By key. Not found: found = false, err OK.
 org, ok, err5 := find(db, user.org);                             // An Orm_Id knows its table.
@@ -202,6 +204,7 @@ rows, err10 := select(db, User, #code it.age > min, order_by = #code it.age, lim
 n, err11 := count(db, User, #code it.state == .ACTIVE);
 any, err12 := exists(db, User, #code it.age > 100);
 total, err13 := select_value(db, Orm_Nullable(int), User, #code sum(it.age));      // A sum over no rows is NULL.
+ids, err15 := select_values(db, s64, User, #code it.id, #code it.age > min);       // One from each row, for in(it.x, ids). free_values(ids).
 
 for u: each(db, User, #code it.age > min, error = *err) print("%\n", u.email); // One at a time. `error` is required.
 
@@ -216,6 +219,10 @@ stored, err = upsert(db, tally, #code it.word, set = #code it.n += 1);
 ```
 
 `update_where` and `delete_where` have no default filter, and refuse `#code true`, so a forgotten filter can't touch every row.
+
+`insert_or_ignore` is `ON CONFLICT DO NOTHING`: a missing foreign key or a failed `CHECK` is still an error, and undoes the call. For a key you generate yourself, `insert_id` returns your own string, not a copy. If the database makes a text key with `@db_default`, `insert_id` has no key to return and won't compile: use `insert`.
+
+`@db_default` columns belong to the database, so `update` never writes them: a `@db_default(unixepoch())` on an `updated_at` would keep its first value. Make it a plain member and set it, or write a trigger in a migration. Nothing here changes a column you didn't ask it to.
 
 ### Filters
 
@@ -259,14 +266,14 @@ Things to know:
 
 | API | Rows | Strings, blobs | Lifetime |
 |---|---|---|---|
-| `select`, `find`, `find_where`, `insert`, `upsert`, `select_value`, `fetch`, `fetch_one`, `fetch_value`, `query`, `select_dynamic`, `load_many`, `load_one`, `migration_status`, `plan_schema`, and the binding's `query_all`, `query_row`, `query_value`, `copy_row` | `context.allocator` | `context.allocator` | Until you free them |
+| `select`, `find`, `find_where`, `insert`, `upsert`, `select_value`, `select_values`, `fetch`, `fetch_one`, `fetch_value`, `fetch_values`, `query`, `select_dynamic`, `load_many`, `load_one`, `load_through`, `migration_status`, `plan_schema`, and the binding's `query_all`, `query_row`, `query_value`, `copy_row` | `context.allocator` | `context.allocator` | Until you free them |
 | `each` | One, on the stack | **Borrowed** from SQLite | Until the next iteration |
 | `read_model`, and the binding's `column`, `row_as` | Yours | **Borrowed** from SQLite | Until the next `step` |
 | `Sqlite_Error.message`, `error_text`, `expanded_sql`, `to_sql`, `filter_sql`, `plan_as_sql` | | Temporary | Until temporary storage resets |
 
 That's one rule across both layers: data you asked for comes from `context.allocator`, text for display is temporary, and what's read in place is borrowed.
 
-Free with `free_rows(rows)` or `free_row(*row)`, which belong to the binding and work on rows from either layer, under the allocator the rows were made with. A string or blob from `query_value` or `select_value` is `free` or `array_free`. `free_row` is safe twice, and on a row that wasn't found. `free_loaded(*loaded)` and `free_plan(*plan)` remember their allocator. Members marked `@ignore` are neither copied nor freed. Or don't free at all:
+Free with `free_rows(rows)` or `free_row(*row)`, which belong to the binding and work on rows from either layer, under the allocator the rows were made with. A string or blob from `query_value`, `select_value` or `fetch_value` is `free` or `array_free`, and so is the text of an `Orm_Id(T, string)` from those, `free(id.value.data)`. A list from `select_values` or `fetch_values` is `free_values`. `free_row` is safe twice, and on a row that wasn't found. `free_loaded(*loaded)` and `free_plan(*plan)` remember their allocator. Members marked `@ignore` are neither copied nor freed. Or don't free at all:
 
 ```jai
 rows, err := select(db, User, (#code it.age > 3),, temp);    // Parentheses, because of the `,,`.
@@ -292,6 +299,7 @@ rows, err := fetch(db, Row, "select u.email as author, count(*) as posts from po
 rows2, err2 := fetch(db, User, "select * from users where age > ?", min);
 row, found, err3 := fetch_one(db, User, "select * from users where id = ?", 7);
 n, err4 := fetch_value(db, int, "select count(*) from users");
+ids, err5 := fetch_values(db, s64, "select id from users where age > ?", min);    // One column, every row. free_values(ids).
 ```
 
 Orm_Columns map by name, once per statement, in any order, following `@column`. A result column with no member, or a member with no result column, is an error, and `allow_extra = true` ignores extra columns. So is the wrong number of arguments, which SQLite would otherwise read as NULL. Arguments can be `Orm_Nullable`, `Orm_Id`, and distinct types.
@@ -337,13 +345,18 @@ for transaction(db, *err) {
     order, e := insert(db, Order.{total = 5});
     if e.kind { err = e; break; }       // `break` rolls back, keeping your reason in `err`.
     defer free_row(*order);
-    insert_id(db, Line.{order = id_of(order)});
+    _, e2 := insert_id(db, Line.{order = id_of(order)});
+    if e2.kind { err = e2; break; }
     if nothing_to_do return;            // `return` rolls back too.
 }                                       // The end commits. `continue` ends the body, so it commits too.
 if err.kind print("not saved: %\n", err.message);
 ```
 
-`transaction(db, *err, mode = .IMMEDIATE)` takes the write lock at once. Inside another transaction it becomes a savepoint, so an inner `break` undoes only the inner body. A failed commit lands in `err`, and is rolled back.
+A statement's failure doesn't end a transaction by itself: check each one and `break`, as above, or what came before it still commits.
+
+`transaction` takes the write lock at the start, waiting up to the busy timeout. Inside another transaction it becomes a savepoint, so an inner `break` undoes only the inner body. A failed commit lands in `err`, and is rolled back.
+
+That's why it isn't SQLite's default. A deferred transaction that reads and then writes can't wait for the lock it needs: SQLite fails it at once with `.BUSY`, whatever the timeout, as its snapshot may be stale. With four threads doing that on one WAL file and a 5-second timeout, about 250 to 350 of 400 transactions failed from one run to the next, and none with the lock taken first. So for a transaction that only reads, and shouldn't hold up writers, say `mode = .DEFERRED`. On a connection under `PRAGMA query_only`, you must: the default gives `.READONLY`, as taking the write lock is what that pragma refuses.
 
 ### Relationships
 
@@ -359,7 +372,19 @@ authors, err3 := load_one(db, all_posts, User);      // of[i] is the parent of a
 defer free_loaded(*authors);
 ```
 
-`groups` lines up with the parents, and a parent with no children has an empty slice. `load_many` also takes `where` and `order_by`, which apply within each parent. A many-to-many is an ordinary join model and two `load_many` calls.
+`groups` lines up with the parents, and a parent with no children has an empty slice. `load_many` also takes `where` and `order_by`, which apply within each parent.
+
+A many-to-many is an ordinary join model, and `load_through` reads across it:
+
+```jai
+Book_Tag :: struct @table(book_tags) @primary_key(book,tag) { book: Orm_Id(Book); tag: Orm_Id(Tag); }
+
+tags, err := load_through(db, books, Book_Tag, Tag);    // Two statements, however many rows.
+defer free_loaded(*tags);
+for b, i: books  for tags.groups[i]  print("% is %\n", b.title, it.name);   // groups[i] holds pointers into tags.rows.
+```
+
+A tag on many books is one row. `order_by` orders the join model, and so each group: a playlist's position, say. If both foreign keys point at one model, name them: `parent_key = #code it.from_song, child_key = #code it.to_song`.
 
 A loop that calls `find` per row is plain to see, and allowed. On SQLite it costs about 3x rather than orders of magnitude, since a query is a function call and not a round trip. `count_statements` shows the difference.
 
@@ -372,20 +397,29 @@ Users: Orm_Columns(User);
 q := Users.age > min;
 if name q = q & (Users.name == name);                    // Parentheses: `&` binds tighter than `==`.
 rows, err := select_dynamic(db, User, sorted(q, Users.age, .DESC));
-// also: any_of(a, b), all_of(a, b), not_of(q), is_null(Users.nick), matches(Users.name, "a%"), limited(q, 10, offset = 20)
+// also: any_of(a, b), all_of(a, b), not_of(q), is_null(Users.nick), matches(Users.name, "a%"), is_in(Users.age, ages), limited(q, 10, offset = 20)
+total, err2 := count_dynamic(db, User, q);               // How many in all, ignoring limited, for a page's total.
 ```
 
-`Users.age > "x"` and a condition on the wrong table don't compile. No condition is `.MISUSE` rather than every row: `every_row(User)` says you mean that.
+`Users.age > "x"` and a condition on the wrong table don't compile. No condition is `.MISUSE` rather than every row: `every_row(User)` says you mean that. A form usually starts there and adds what was filled in:
+
+```jai
+q := every_row(Doc);
+if title   q = q & matches(Docs.title, tprint("%%%", "%", title, "%"));
+if tag     q = q & sql_condition(Doc, "id IN (SELECT doc FROM doc_tags WHERE tag = ?)", tag);
+```
+
+`sql_condition` is raw SQL for what columns can't say, such as a condition on another table. Write plain `?`, one for each argument: the wrong number is `.RANGE`, and `?1` or `:name` is `.MISUSE`, as they can't survive being joined to other conditions. Arguments can be numbers, text, blobs, bools, `Orm_Id`, `Orm_Nullable`, `Apollo_Time` and distinct types of those; anything else is `.MISUSE` when the query runs. Its text is yours, so don't build it from what the user typed; their values go in as arguments.
 
 ### Partial rows
 
 ```jai
 Contact :: Orm_Partial(User, "id, email");
-rows, err := select(db, Contact, #code it.id > 3);       // Reads only those columns.
+rows, err := select(db, Contact, #code it.age > 3);      // Reads only those columns, and can filter on any.
 err = update(db, Contact.{id = 1, email = "new"});       // Writes only those columns.
 ```
 
-An `Orm_Partial` needs the key to `update`, and can't `insert`. A typo in the field list is reported where it's first used.
+An `Orm_Partial` needs the key to `update`, and can't `insert`. A typo in the field list is reported where it's first used. Its members say what's read and written, not what can be looked at: a filter or order can use any column of the table, checked as usual, as in `select(db, Contact, #code it.age > 3)` above, and `Orm_Columns(Contact)` has every column of the table too. `load_many`'s `where` and `order_by` are the exception, and see only the child's members.
 
 ### Migrations
 
@@ -398,9 +432,19 @@ applied, err := migrate(db, MIGRATIONS);                  // Runs what's new, in
 states, err2 := migration_status(db, MIGRATIONS);         // PENDING, APPLIED, MODIFIED, MISSING, OUT_OF_ORDER.
 ```
 
-Each file runs in one `BEGIN IMMEDIATE`, and rolls back whole on failure. They're forward-only, with no down files. A ledger table, `orm_migrations`, records a digest of each, and `migrate` refuses to start if a file changed after it ran (`migration 0002_age.sql was edited after it ran`), if one this program doesn't have has run, or if a new one sorts before one that has. Racing connections each take the lock and look again, so a migration runs once. A bad file name or repeated number is a compile error.
+Each file runs in one `BEGIN IMMEDIATE`, and rolls back whole on failure, along with any code given for it (below). They're forward-only, with no down files. A ledger table, `orm_migrations`, records a digest of each, and `migrate` refuses to start if a file changed after it ran (`migration 0002_age.sql was edited after it ran`), if one this program doesn't have has run, or if a new one sorts before one that has. Racing connections each take the lock and look again, so a migration runs once. A bad file name or repeated number is a compile error.
 
 `-- orm: foreign-keys-off` as a file's first line turns foreign keys off around its transaction, which is what a table rebuild needs, and checks them before committing. `-- orm: no-transaction` runs it outside a transaction, where a failure may leave it half done.
+
+Some changes need your program, such as filling a new column by a rule that isn't SQL. Give the code to `migrate`, and it runs in that migration's transaction, after its SQL:
+
+```jai
+fill_sort_keys :: (db: Sqlite_Db) -> Sqlite_Error { ... }    // Runs SQL through db. Return an error to undo the migration.
+
+applied, err := migrate(db, MIGRATIONS, code = Orm_Migration_Code.[.{3, fill_sort_keys}]);
+```
+
+Migration 3 still needs its numbered file, which marks its place in the order and may be only a comment. The digest covers the file, so changing the procedure later isn't noticed. Keep such a procedure working against the schema as of its migration: it shouldn't use the models, which describe the latest one. `check_migrations` replays the SQL alone.
 
 **The planner writes those files for you.** It compares models with a live database, and changes nothing:
 
@@ -429,12 +473,27 @@ The planner doesn't notice a table removed from your models, leaves alone indexe
 ### Limits
 
 - `Calendar_Time`, and storing dates as text, aren't supported. Use `Apollo_Time`, or a distinct `s64` of unix seconds.
-- A foreign key from an `Orm_Id(T)` needs `T` to have a one-column integer key. Composite foreign keys are raw SQL.
+- A foreign key from an `Orm_Id(T)` needs `T` to have a one-column integer or text key. Composite foreign keys are raw SQL.
+- `@vector` models need an integer key.
 - `@as_text` enums can't be used with `in`.
-- A filter that needs a subquery or a join is raw SQL, through `fetch` or `sql("...")`.
+- A filter that needs a subquery or a join is raw SQL, through `fetch` or `sql("...")`, or `sql_condition` when building one at run time. So is a `GROUP BY`: `fetch` into a struct with a member per result column, and `fetch_checked` checks that while compiling.
+- Full-text search is SQL too: create the FTS5 table and its triggers in a migration, and read through `fetch`, or `sql("%(it.id) in (select rowid from notes_fts where body match %q)")`. Quote a user's words as FTS5 strings, or a word like `AND` is an operator.
 - The `for` iterators `each` and `transaction` need a plain import, or a local `using`. Every other name stays out of your way: types carry the `Orm_` prefix, so a program can declare its own `Id`, `Nullable`, `Database` or `Migration`.
 
 Compile errors land on your line, except one kind: a mistake **inside** a parameter expression that isn't an unknown name, such as `it.id > foo("x")` where `foo` takes an int. That one is reported in `<#insert at .../crud.jai>`, with your expression quoted and `foo`'s declaration as a note.
+
+### Breaking changes
+
+There are no outside users yet, but code from before these should know:
+
+- **`transaction(db, *err)` now takes the write lock at the start.** It was `.DEFERRED`. A read-only transaction should say `mode = .DEFERRED`, or it holds up writers, and under `PRAGMA query_only` it fails with `.READONLY`.
+- **`Orm_Id` has a second parameter, `Key`, defaulting to `s64`.** `Orm_Id(T)` means what it did. A procedure of yours taking `Orm_Id($T)` won't match `Orm_Id(T, string)`: write `Orm_Id($T, $K)`.
+- **`id_of` and `insert_id` return `Orm_Id(T, key type)`**, which is the same type as before for an integer key.
+- **`select_dynamic` refuses the wrong number of parameters,** with `.RANGE`. It's reachable only through `sql_condition` or an `Orm_Expr` built by hand.
+- **`every_row(T) | x` is every row, and `every_row(T) & x` is `x`.** Both used to fail as SQL.
+- **An `Orm_Partial` can filter on columns it doesn't hold.** That used to stop the build. A column the table doesn't have still does.
+- **`insert_id` won't compile for a key the database makes** with `@db_default`, unless it's a rowid. It used to return an empty key.
+- **`Orm_Col` has a new member, `as_text`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
 
 ### What it costs
 

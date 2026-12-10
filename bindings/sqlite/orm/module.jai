@@ -30,10 +30,10 @@
 //
 // Memory, the same rule as `sqlite`: SQLite allocates its own connections and statements with `malloc`, not
 // `context.allocator`. Of what this module hands you:
-//   - Data you asked for ([insert], [find], [select], [select_value], [fetch], [query], the `load_*` procedures,
-//     [nearest_models], [migration_status], [plan_schema], and `sqlite`'s `query_*` and `copy_row`) comes from
-//     `context.allocator`. Free it with `free_row`, `free_rows`, [free_loaded] or [free_plan], or pass `,, temp` or a
-//     pool at the call.
+//   - Data you asked for ([insert], [find], [select], [select_value], [select_values], [fetch], [fetch_values], [query],
+//     the `load_*` procedures, [nearest_models], [migration_status], [plan_schema], and `sqlite`'s `query_*` and
+//     `copy_row`) comes from `context.allocator`. Free it with `free_row`, `free_rows`, [free_values], [free_loaded] or
+//     [free_plan], or pass `,, temp` or a pool at the call.
 //   - Data read in place ([each], [read_model], [read_value]) is borrowed from SQLite until the next iteration.
 //   - Text for display ([to_sql], [filter_sql], [plan_as_sql], the `message` in a `Sqlite_Error`) is in temporary storage.
 //

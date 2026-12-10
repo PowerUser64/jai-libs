@@ -18,6 +18,14 @@ Loaded_One :: struct(T: Type) {
     allocator: Allocator;
 }
 
+// Rows reached through a join model, as from [load_through].
+Loaded_Through :: struct(T: Type) {
+    rows: [] T;          // Each row once, however many parents share it.
+    groups: [] [] *T;    // groups[i] holds the rows for parents[i], in the join model's order. A parent with none has an empty slice.
+    allocator: Allocator;
+    pointers: [] *T;
+}
+
 // Loads the children of each parent. The foreign key is the `Orm_Id(P)` member of `Child`, found by type when there is only
 // one; say which with `#code it.author` when there are more. `where` and `order_by` narrow and order within each
 // parent. Parents that appear twice get the same slice. Free it all with [free_loaded].
@@ -118,6 +126,87 @@ load_one :: (db: $D, children: [] $C, $Parent: Type, $foreign_key: Code = NO_COD
     return loaded, last;
 } @UseResult
 
+// Loads a many-to-many: for each parent, the rows of `Child` that a row of `Link` joins it to. `Link` is an ordinary model
+// with an `Orm_Id` of each, found by type: name them with `#code it.member` when they're ambiguous, as when both point at
+// one model. `order_by` orders the links, and so each parent's rows. It runs two statements, however many rows there
+// are. Free it all with [free_loaded].
+//
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// Book :: struct @table(books) { id: s64; @primary_key title: string; }
+// Tag :: struct @table(tags) { id: s64; @primary_key name: string; }
+// Book_Tag :: struct @table(book_tags) @primary_key(book,tag) { book: Orm_Id(Book); tag: Orm_Id(Tag); }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_tables(db, Type.[Book, Tag, Book_Tag]);
+//     dune := insert_id(db, Book.{title = "Dune"});
+//     old := insert_id(db, Tag.{name = "old"});
+//     insert_many(db, Book_Tag.[.{dune, old}]);
+//
+//     books, err := select(db, Book);
+//     defer free_rows(books);
+//     tags, err2 := load_through(db, books, Book_Tag, Tag);
+//     defer free_loaded(*tags);
+//     assert(err2.kind == .NONE && tags.groups[0][0].name == "old");
+// }
+// ```
+load_through :: (db: $D, parents: [] $P, $Link: Type, $Child: Type, $parent_key: Code = NO_CODE, $child_key: Code = NO_CODE, $order_by: Code = NO_ORDER, $call := #caller_code) -> Loaded_Through(Child), Sqlite_Error
+#modify {
+    ok, message := orm_model_modify(Child, D);
+    if !ok return false, message;
+    ok, message = orm_model_modify(Link);
+    if !ok return false, message;
+    return orm_model_modify(P);
+} {
+    out: Loaded_Through(Child);
+    out.allocator = context.allocator;
+    links, err := load_many(db, parents, Link, foreign_key = parent_key, order_by = order_by, call = call);
+    defer free_loaded(*links);
+    if err.kind return out, err;
+    children:, err = load_one(db, links.rows, Child, foreign_key = child_key, call = call);
+    defer free_loaded(*children);
+    if err.kind return out, err;
+
+    out.groups = NewArray(parents.count, [] *Child);
+    // A parent that appears twice shares its links, so there can be more of these than links.
+    total := 0;
+    for links.groups total += it.count;
+    out.pointers = NewArray(total, *Child);
+    used := 0;
+    for group, i: links.groups {
+        first := used;
+        for * link: group {
+            index := (cast(*u8) link - cast(*u8) links.rows.data) / size_of(Link);
+            parent := children.of[index];
+            if !parent continue;
+            out.pointers[used] = parent;
+            used += 1;
+        }
+        out.groups[i].data = out.pointers.data + first;
+        out.groups[i].count = used - first;
+    }
+    // The rows now belong to the result, and the pointers stay right since the array itself doesn't move.
+    out.rows = children.rows;
+    children.rows = .[];
+    return out, .{};
+} @UseResult
+
+// Frees what [load_through] returned under the allocator it was made with, and zeroes it. Safe twice, and on a zero or
+// failed value.
+free_loaded :: (loaded: *Loaded_Through($T)) {
+    if !loaded.allocator.proc return;
+    push_allocator(loaded.allocator);
+    free_rows(loaded.rows);
+    array_free(loaded.groups);
+    array_free(loaded.pointers);
+    loaded.* = .{};
+}
+
 // Frees what [load_many] returned under the allocator it was made with, and zeroes it. Safe twice, and on a zero or
 // failed value.
 free_loaded :: (loaded: *Loaded_Many($T)) {
@@ -217,7 +306,7 @@ load_many_code :: (P: Type, Child: Type, foreign_key: Code, where: Code, order_b
     key := single_key(cast(*Type_Info_Struct) P);
     column := foreign_key_of(*w, Child, P, foreign_key);
     if !key.name fail(*w, null, tprint("load_many: % has no one-column key", P));
-    if key.class != .INT && key.class != .ID fail(*w, null, tprint("load_many: %.% is not an integer key", P, key.member));
+    if key.class != .INT && key.class != .ID && key.class != .TEXT fail(*w, null, tprint("load_many: %.% is not an integer or text key", P, key.member));
     condition := walk_filter(*w, where, "", "");
     order := walk_order(*w, order_by, false);
     if w.problem {
@@ -263,7 +352,7 @@ bind_parent_ids :: (s: Sqlite_Stmt, parents: [] $P, $key: string) -> Sqlite_Erro
     append(*b, "[");
     for * parents {
         if it_index append(*b, ",");
-        print_to_builder(*b, "%", #insert #run tprint("it.%;", key));
+        append_json_value(*b, #insert #run tprint("it.%;", key));
     }
     append(*b, "]");
     return bind(s, 1, builder_to_string(*b,, temp));
@@ -283,7 +372,7 @@ bind_child_ids :: (s: Sqlite_Stmt, children: [] $C, $member: string, $nullable: 
         }
         if written append(*b, ",");
         written += 1;
-        print_to_builder(*b, "%", id);
+        append_json_value(*b, id);
     }
     append(*b, "]");
     return bind(s, 1, builder_to_string(*b,, temp));
@@ -291,19 +380,31 @@ bind_child_ids :: (s: Sqlite_Stmt, children: [] $C, $member: string, $nullable: 
 
 // A small map from id to a range, sized by what's going in. Keeps the module free of a hash table import, and it is
 // about eleven lines.
-Id_Slot :: struct { used: bool; id: s64; start: s32; count: s32; }
+Id_Slot :: struct(K: Type) { used: bool; id: K; start: s32; count: s32; }
 
-slot_for :: (slots: [] Id_Slot, id: s64) -> *Id_Slot {
-    mixed: u64 = (cast,no_check(u64) id) * 11400714819323198485;
-    i := (cast(int) (mixed >> 32)) & (slots.count - 1);
+slot_hash :: (id: s64) -> u64 {
+    return (cast,no_check(u64) id) * 11400714819323198485;
+}
+
+slot_hash :: (id: string) -> u64 {
+    h: u64 = 14695981039346656037;
+    for i: 0..id.count - 1 {
+        h ^= id[i];
+        h = cast,no_check(u64) (h * 1099511628211);
+    }
+    return h * 11400714819323198485;
+}
+
+slot_for :: (slots: [] Id_Slot($K), id: K) -> *Id_Slot(K) {
+    i := (cast(int) (slot_hash(id) >> 32)) & (slots.count - 1);
     while slots[i].used && slots[i].id != id i = (i + 1) & (slots.count - 1);
     return *slots[i];
 }
 
-new_slots :: (entries: int) -> [] Id_Slot {
+new_slots :: (entries: int, $K: Type) -> [] Id_Slot(K) {
     size := 16;
     while size < entries * 2 size *= 2;
-    return NewArray(size, Id_Slot,, temp);
+    return NewArray(size, Id_Slot(K),, temp);
 }
 
 finish_load_many :: (s: *Orm_Stmt, parents: [] $P, $Child: Type, first_error: Sqlite_Error, $path: string) -> Loaded_Many(Child), Sqlite_Error {
@@ -336,9 +437,10 @@ finish_load_many :: (s: *Orm_Stmt, parents: [] $P, $Child: Type, first_error: Sq
     out.rows = rows;
 
     // Rows are sorted by foreign key, so each parent's children are one run.
-    slots := new_slots(parents.count);
+    Key :: #run orm_key_type(P);
+    slots := new_slots(parents.count, Key);
     for * rows {
-        id: s64 = #insert #run tprint("it.%;", path);
+        id: Key = #insert #run tprint("it.%;", path);
         slot := slot_for(slots, id);
         if !slot.used {
             slot.used = true;
@@ -347,7 +449,7 @@ finish_load_many :: (s: *Orm_Stmt, parents: [] $P, $Child: Type, first_error: Sq
         }
         slot.count += 1;
     }
-    #insert #run tprint("parent_id :: (p: *P) -> s64 { return cast,no_check(s64) p.%; }\n", parent_key_path(P));
+    #insert #run parent_id_code(P, "P");
     for * parents {
         slot := slot_for(slots, parent_id(it));
         if !slot.used continue;
@@ -362,6 +464,11 @@ finish_load_many :: (s: *Orm_Stmt, parents: [] $P, $Child: Type, first_error: Sq
 parent_key_path :: (P: Type) -> string {
     key := single_key(cast(*Type_Info_Struct) P);
     return ifx key.class == .ID then tprint("%.value", key.member) else key.member;
+}
+
+parent_id_code :: (P: Type, name: string) -> string {
+    if orm_key_type(P) == string return tprint("parent_id :: (p: *%1) -> string { return cast(string) p.%2; }\n", name, parent_key_path(P));
+    return tprint("parent_id :: (p: *%1) -> s64 { return cast,no_check(s64) p.%2; }\n", name, parent_key_path(P));
 }
 
 finish_load_one :: (s: *Orm_Stmt, children: [] $C, $Parent: Type, first_error: Sqlite_Error, $path: string) -> Loaded_One(Parent), Sqlite_Error {
@@ -393,8 +500,9 @@ finish_load_one :: (s: *Orm_Stmt, children: [] $C, $Parent: Type, first_error: S
     }
     out.rows = rows;
 
-    #insert #run tprint("parent_id :: (p: *Parent) -> s64 { return cast,no_check(s64) p.%; }\n", parent_key_path(Parent));
-    slots := new_slots(rows.count);
+    #insert #run parent_id_code(Parent, "Parent");
+    Key :: #run orm_key_type(Parent);
+    slots := new_slots(rows.count, Key);
     for * rows {
         slot := slot_for(slots, parent_id(it));
         slot.used = true;
@@ -405,7 +513,7 @@ finish_load_one :: (s: *Orm_Stmt, children: [] $C, $Parent: Type, first_error: S
         #if #run ends_with(path, ".value.value") {
             if !(#insert #run tprint("it.%.has_value;", slice(path, 0, path.count - ".value.value".count))) continue;
         }
-        id: s64 = #insert #run tprint("it.%;", path);
+        id: Key = #insert #run tprint("it.%;", path);
         slot := slot_for(slots, id);
         if slot.used out.of[it_index] = rows.data + slot.start;
     }

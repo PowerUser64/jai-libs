@@ -104,12 +104,41 @@ fetch_value :: (db: $D, $V: Type, sql: string, args: ..Any) -> V, Sqlite_Error
     if !has_row return out, orm_error(.DONE, "the query returned no rows");
     err = read_value(s.stmt, 0, *out, column_name(s.stmt, 0));
     if err.kind return out, err;
-    #if V == string || V == [] u8 {
-        copy_view(*out);
-    } else #if V == Orm_Nullable(string) || V == Orm_Nullable([] u8) {
-        copy_view(*out.value);
-    }
+    own_value(*out);
     return out, .{};
+} @UseResult
+
+// The first column of every row, as an array in `context.allocator`. Free it with [free_values]. A query returning more
+// than one column is an error, since the rest would be thrown away.
+//
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     exec(db, "create table t(n int); insert into t values (1), (2)");
+//     ns, err := fetch_values(db, int, "select n * ? from t order by n", 10);
+//     defer free_values(ns);
+//     assert(err.kind == .NONE && ns[1] == 20);
+// }
+// ```
+fetch_values :: (db: $D, $V: Type, sql: string, args: ..Any) -> [] V, Sqlite_Error
+#modify { return orm_db_modify(D); } {
+    empty: [] V;
+    s, err := orm_prepare(orm_conn(db), sql);
+    if err.kind {
+        orm_release(*s);
+        return empty, err;
+    }
+    if !err.kind err = bind_arguments(s.stmt, args);
+    if !err.kind && column_count(s.stmt) != 1 {
+        err = orm_error(.MISMATCH, tprint("fetch_values reads one column, and this SQL returns % (in: %)", column_count(s.stmt), sql));
+    }
+    values, last := collect_values(*s, V, err);
+    return values, last;
 } @UseResult
 
 #scope_module
@@ -117,7 +146,7 @@ fetch_value :: (db: $D, $V: Type, sql: string, args: ..Any) -> V, Sqlite_Error
 fetch_modify :: (T: Type, D: Type) -> bool, string {
     ok, message := orm_db_modify(D);
     if !ok return false, message;
-    if (cast(*Type_Info) T).type != .STRUCT return false, tprint("% is not a struct. For one value, use fetch_value", T);
+    if (cast(*Type_Info) T).type != .STRUCT return false, tprint("% is not a struct. For one value, use fetch_value, and for one from each row, fetch_values", T);
     for columns_for_checks(cast(*Type_Info_Struct) T) {
         if !it.sql_type return false, tprint("%.%: % has no SQL form. Use a supported type, or add @ignore", T, it.member, type_text(it.type));
     }
@@ -174,7 +203,10 @@ bind_argument :: (s: Sqlite_Stmt, index: int, a: Any) -> Sqlite_Error {
     }
     if t.type == .STRUCT {
         if t == type_info(Apollo_Time) return bind_value(s, index, (cast(*Apollo_Time) p).*);
-        if is_poly(t, type_info(Orm_Id(Orm_Nullable(int)))) return bind(s, index, (cast(*s64) p).*);
+        if is_poly(t, type_info(Orm_Id(Orm_Nullable(int)))) {
+            if id_key_type(t).type == .STRING return bind(s, index, (cast(*string) p).*);
+            return bind(s, index, (cast(*s64) p).*);
+        }
         if is_poly(t, type_info(Orm_Nullable(int))) {
             info := cast(*Type_Info_Struct) t;
             has_value := (cast(*bool) ((cast(*u8) p) + info.members[1].offset_in_bytes)).*;
