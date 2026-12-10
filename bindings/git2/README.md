@@ -142,13 +142,14 @@ Things worth knowing:
 - **Host keys:** `ssh` checks them against `known_hosts`, and no callback is called. An unknown host or a changed key makes the call fail (tested). Add a new host beforehand: `ssh-keyscan` and comparing the result, or one `ssh host` by hand.
 - **Prompts:** `ssh` asks on the terminal, not through this program, for a passphrase or an unknown host, and the call waits until someone answers (seen on Linux). With no terminal it fails, or tries an `ssh-askpass` program if there's one. A program that mustn't wait should set `BatchMode yes`, as below.
 - **Errors:** `ssh`'s reason goes straight to this program's standard error, which libgit2 doesn't capture. The `Git_Error` is `.EOF`, class `.NET`, and says to look there, whether the cause was an unknown host, a refused key, a closed port or a missing repository.
+- **Addresses that differ from `git`:** `ssh://host/~/repo.git` gives the server `/~/repo.git`, a folder named `~` at the root, where `git` gives `~/repo.git`: use the scp form, `host:~/repo.git`, which works (both tested). And a local path with a colon in it, such as `/x/a:b/o.git`, is now an scp-style SSH address, where `git` and git2 1.9.7-1 took it as a folder: write it as `file:///x/a:b/o.git` (tested).
 - **A finished `ssh` stays a zombie until the program ends:** libgit2 never waits for it, and nothing here can tell its process ID (tested on Linux and macOS). That's one process-table entry per connection. A long-running program should call `waitpid(-1, ...)` from time to time, if it can't be confused by that with its own children. Windows has no such thing.
 
 Which program runs, the first of these found, as libgit2 reads them:
 
 | Setting | Linux and macOS | Windows |
 |---|---|---|
-| `GIT_SSH_COMMAND` in the environment | Run by `/bin/sh`, so `ssh -i key -o BatchMode=yes` works | One program's name, with no arguments: `ssh -i key` fails |
+| `GIT_SSH_COMMAND` in the environment | Run by `/bin/sh`, so `ssh -i key -o BatchMode=yes` works. Set but empty, it means plain `ssh` | One program's name, with no arguments: `ssh -i key` fails. Set but empty, it counts as not set, as does an empty `GIT_SSH` |
 | `GIT_SSH` in the environment | One program's name, with no arguments | The same; a `.cmd` file can add arguments |
 | `core.sshCommand` in global configuration | One program's name, with no arguments, unlike `git` | The same |
 | `core.sshCommand` in the repository's own configuration | **Refused by `fetch` and `push`,** below | The same |
@@ -158,7 +159,7 @@ Which program runs, the first of these found, as libgit2 reads them:
 
 **On Windows,** libgit2 runs `ssh.exe` from the PATH with the same arguments, with no shell: the first table row shows what that changes. A `.cmd` file named by `GIT_SSH` can add arguments, but `cmd.exe` then reads the address too, so don't do that with addresses from someone else. A Windows server's default shell is `cmd.exe`, which doesn't understand the quotes around the path, as with `git`: its administrator has to set a shell for Git.
 
-**Repositories from someone else.** A `core.sshCommand` in a repository's `.git/config` would be run by libgit2 when anything fetched from it, and that's enough to run code: with `/bin/sh` there and a remote URL of `/path/evil.sh:y`, libgit2 runs `evil.sh`, which a test proves through the raw API. So `fetch` and `push` refuse with `.INVALID`, class `.SSH`, when the repository's own configuration, or a file it includes, sets it for an SSH remote. To use one you trust, set it in the environment or in global configuration. A clone has no such configuration to read, and the raw API `git2/c` has no such guard. `git` itself would run it: this is stricter on purpose.
+**Repositories from someone else.** A `core.sshCommand` in a repository's `.git/config` would be run by libgit2 when anything fetched from it, and that's enough to run code: with `/bin/sh` there and a remote URL of `/path/evil.sh:y`, libgit2 runs `evil.sh`, which a test proves through the raw API. So `fetch` and `push` refuse with `.INVALID`, class `.SSH`, when the repository's own configuration, a file it includes, or its `config.worktree` (with `extensions.worktreeConfig`) sets it for an SSH remote. For `push` that's the push URL when there is one, and either URL counts as SSH after the repository's `insteadOf` or `pushInsteadOf` rewrites it (all tested). To use one you trust, set it in the environment or in global configuration. A clone has no such configuration to read, and the raw API `git2/c` has no such guard. `git` itself would run it: this is stricter on purpose.
 
 ```sh
 # A program with nobody at the terminal, with its own key and known hosts:
@@ -192,7 +193,7 @@ There's no shared build of the archive, so libgit2 can't be called from `#run`. 
 |---|---|---|
 | linux-x64 | mbedTLS 3.6.8, in the archive | Ran: all tests and examples, locally on Jacket 0.44.0 and on the current checkout, and in CI on Ubuntu 22.04; HTTPS clone and certificate refusals locally and in CI. Linked and run in one program with every other binding in this repository |
 | linux-arm64 | mbedTLS 3.6.8, in the archive | Ran: all tests and examples in CI on Ubuntu 22.04 arm64, and locally under qemu (with the HTTPS example too); HTTPS in CI |
-| macos-arm64, macos-x64 | SecureTransport (system) | Ran: all tests and examples in CI on macOS 15 (arm64 and Intel); HTTPS in CI |
+| macos-arm64, macos-x64 | SecureTransport (system) | Ran: all tests and examples in CI on macOS 15 (arm64 and Intel); HTTPS in CI. The SSH guard's tests added on 2026-12-10 (worktree configuration, push URL, insteadOf, local paths with a colon) haven't run there yet |
 | windows-x64 | WinHTTP (system) | Ran: all tests and examples in CI on Windows Server 2025; HTTPS in CI |
 
 SSH, in CI against a local `sshd`, run 48472789613 (`publish-prebuilts`) on all five platforms: clone, fetch and push on each. Linux and macOS use `GIT_SSH_COMMAND`, with an agent's key too. Windows uses `ssh.exe` through a `.cmd` named by `GIT_SSH`, and with no settings is only shown to find and run `ssh.exe`.

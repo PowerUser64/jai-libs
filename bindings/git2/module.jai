@@ -2925,12 +2925,15 @@ ensure_initialized :: () {
 }
 
 Ssh_String :: #import "String";
-// Asked the way libgit2 asks: on Windows the C runtime's copy of the environment can differ from the process's.
+// Whether libgit2 takes the variable as set, asked the way it asks (git__getenv in its util.c). On Windows the C runtime's
+// copy of the environment can differ from the process's, and an empty value counts as unset there: asked for the size,
+// Windows says 1 for an empty value (its terminating zero), and libgit2 then reads no characters and moves on to
+// core.sshCommand. Elsewhere getenv's empty string counts as set, and libgit2 then runs plain `ssh`.
 #if OS == .WINDOWS {
     Ssh_Files :: #import "File_Utilities";
     ssh_kernel32 :: #system_library "kernel32";
     GetEnvironmentVariableA :: (name: *u8, buffer: *u8, size: u32) -> u32 #foreign ssh_kernel32;
-    ssh_variable_is_set :: (name: string) -> bool { return GetEnvironmentVariableA(temp_c_string(name), null, 0) > 0; }
+    ssh_variable_is_set :: (name: string) -> bool { return GetEnvironmentVariableA(temp_c_string(name), null, 0) > 1; }
 } else {
     Ssh_Env :: #import "Extensions/Environment";
     ssh_variable_is_set :: (name: string) -> bool { return Ssh_Env.has_environment_variable(name); }
@@ -3166,7 +3169,11 @@ ssh_error :: (error: Git_Error, url: string) -> Git_Error {
     if error.error_class == .SSH || Ssh_String.contains(error.message, "libgit2 gave no reason") {
         // On Windows, libgit2 records no reason for not finding the program.
         result.error_class = .SSH;
-        result.message = tprint("%: SSH remotes need the `ssh` program (OpenSSH) on the PATH, or GIT_SSH_COMMAND or GIT_SSH naming one", error.message);
+        if ssh_variable_is_set("GIT_SSH_COMMAND") || ssh_variable_is_set("GIT_SSH") {
+            result.message = tprint("%: couldn't run the `ssh` program that GIT_SSH_COMMAND or GIT_SSH names (GIT_SSH_COMMAND wins). Check that it exists; on Windows it must be one program's name, with no arguments", error.message);
+        } else {
+            result.message = tprint("%: SSH remotes need the `ssh` program (OpenSSH) on the PATH, or GIT_SSH_COMMAND or GIT_SSH naming one. A core.sshCommand must be one program's name, with no arguments", error.message);
+        }
     } else if error.code == .EOF {
         result.message = tprint("%: `ssh` ended before the server answered. Its own reason (an unknown host key, a refused login, no such repository) went to this program's standard error", error.message);
     }

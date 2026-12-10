@@ -501,6 +501,10 @@ what_ssh_is_given :: (t: *Test) {
         .{ "ssh://me@host/y.git", "me@host\ngit-upload-pack '/y.git'\n" },
         .{ "ssh://me@host:2222/y.git", "-p\n2222\nme@host\ngit-upload-pack '/y.git'\n" },
         .{ "me@host:y.git", "me@host\ngit-upload-pack 'y.git'\n" },
+        // Unlike `git`, which gives the server `~/r.git` for both, the ssh:// form keeps the leading slash, so the
+        // server looks for a folder named `~` at the root. The README says to use the scp form for that.
+        .{ "ssh://host/~/r.git", "host\ngit-upload-pack '/~/r.git'\n" },
+        .{ "host:~/r.git", "host\ngit-upload-pack '~/r.git'\n" },
         // Not an option: it starts with a space, so it's a host name, and `ssh` refuses that.
         .{ "ssh://%20-oFoo/y", " -oFoo\ngit-upload-pack '/y'\n" },
         // Inside the quotes the server's shell sees, whatever the path says.
@@ -514,6 +518,26 @@ what_ssh_is_given :: (t: *Test) {
         expect_equal(error.code, Git_Error_Code.EOF);
         expect_equal(read_text(log), it.arguments);
     }
+} @test
+
+// A local path with a colon in it is an scp-style SSH address to libgit2 once SSH is built in, where `git` takes it as a
+// path. A file:// URL still reaches the folder. The README says so.
+a_local_path_with_a_colon_is_taken_as_ssh :: (t: *Test) {
+    isolate_config(t);
+    clear_ssh_variables();
+    folder := test_folder(t);
+    program, log := fake_ssh(t, folder);
+    origin, origin_path := new_repository(t, "a:b/origin", bare = true);
+    close(*origin);
+    set_variable("GIT_SSH", program);
+    repo, error := clone(origin_path, tprint("%/as-path", folder));
+    close(*repo);
+    unset_variable("GIT_SSH");
+    expect_equal(error.code, Git_Error_Code.EOF);
+    expect(file_exists(log), "ssh wasn't run");
+    repo, error = clone(tprint("file://%", origin_path), tprint("%/as-file-url", folder));
+    close(*repo);
+    expect(error.code == .OK, error_text(error));
 } @test
 
 // The server's shell gets the path in quotes, so a path can't run anything there.
@@ -660,6 +684,102 @@ a_repository_s_ssh_command_is_refused_only_when_it_would_be_used :: (t: *Test) {
     expect(file_exists(log), "the global configuration's program didn't run");
 } @test
 
+// The other ways a repository's own files can lead libgit2 to its core.sshCommand: a worktree's configuration file, a
+// push URL that is SSH where the fetch URL isn't, and an address that the repository's `insteadOf` rewrites to SSH.
+a_repository_s_ssh_command_is_refused_however_the_repository_sets_it :: (t: *Test) {
+    isolate_config(t);
+    clear_ssh_variables();
+    folder := test_folder(t);
+    program, log := fake_ssh(t, folder);
+    origin, origin_path := new_repository(t, "origin", bare = true);
+    close(*origin);
+    origin_url := tprint("file://%1%2", ifx begins_with(origin_path, "/") then "" else "/", replace(origin_path, "\\", "/",, temp));
+    {
+        repo, path := new_repository(t, "work");
+        commit_file(t, repo, "f.txt", "x\n", "One\n", update_ref = "refs/heads/main");
+        close(*repo);
+    }
+    path := tprint("%/work", temp_dir(t));
+    config_path := tprint("%/.git/config", path);
+    plain := read_text(config_path);
+    command := tprint("[core]\n\tsshCommand = \"%\"\n", program);
+
+    // Each case's configuration is written before the repository is opened: libgit2 decides which files it reads then.
+    run :: (t: *Test, path: string, remote_name: string, pushing: bool) -> Git_Error {
+        repo, error := open_repository(path);
+        defer close(*repo);
+        if error.code != .OK return error;
+        remote: Git_Remote;
+        remote, error = lookup_remote(repo, remote_name);
+        defer close(*remote);
+        if error.code != .OK return error;
+        if pushing return push(*remote, .["refs/heads/main:refs/heads/main"]);
+        return fetch(*remote);
+    }
+
+    // In .git/config.worktree, which libgit2 reads when extensions.worktreeConfig is on.
+    write_text(t, config_path, tprint("%1[core]\n\trepositoryformatversion = 1\n[extensions]\n\tworktreeConfig = true\n[remote \"by-ssh\"]\n\turl = ssh://host/y\n", plain));
+    write_text(t, tprint("%/.git/config.worktree", path), command);
+    error := run(t, path, "by-ssh", false);
+    expect_equal(error.code, Git_Error_Code.INVALID);
+    expect(contains(error.message, "core.sshCommand"), error.message);
+    error = run(t, path, "by-ssh", true);
+    expect_equal(error.code, Git_Error_Code.INVALID);
+    expect(!file_exists(log), "ran the program in config.worktree");
+    // That libgit2 reads it, at the worktree's level, so the refusal above is about that file.
+    {
+        repo, open_error := open_repository(path);
+        defer close(*repo);
+        require(open_error.code == .OK, error_text(open_error));
+        config: *C.git_config;
+        require(C.git_repository_config_snapshot(*config, repo.handle) == 0);
+        defer C.git_config_free(config);
+        entry: *C.git_config_entry;
+        require(C.git_config_get_entry(*entry, config, "core.sshCommand") == 0);
+        defer C.git_config_entry_free(entry);
+        expect_equal(entry.level, C.git_config_level_t.LEVEL_WORKTREE);
+    }
+    file_delete(tprint("%/.git/config.worktree", path));
+
+    // A fetch URL that's a folder and a push URL that's SSH: fetching is fine, pushing is refused.
+    write_text(t, config_path, tprint("%1%2[remote \"mixed\"]\n\turl = %3\n\tpushurl = ssh://host/y\n", plain, command, origin_url));
+    error = run(t, path, "mixed", false);
+    expect(error.code == .OK, error_text(error));
+    error = run(t, path, "mixed", true);
+    expect_equal(error.code, Git_Error_Code.INVALID);
+    expect(contains(error.message, "core.sshCommand"), error.message);
+    expect(!file_exists(log), "ran the repository's program for the push URL");
+
+    // An https address the repository's own insteadOf and pushInsteadOf turn into SSH ones.
+    write_text(t, config_path, tprint("%1%2[url \"ssh://host/\"]\n\tinsteadOf = https://example.invalid/\n\tpushInsteadOf = https://example.invalid/\n[remote \"rewritten\"]\n\turl = https://example.invalid/y\n", plain, command));
+    error = run(t, path, "rewritten", false);
+    expect_equal(error.code, Git_Error_Code.INVALID);
+    expect(contains(error.message, "core.sshCommand"), error.message);
+    error = run(t, path, "rewritten", true);
+    expect_equal(error.code, Git_Error_Code.INVALID);
+    expect(!file_exists(log), "ran the repository's program for a rewritten address");
+
+    // An empty GIT_SSH_COMMAND: on Windows libgit2 takes it as unset and goes on to core.sshCommand, so it's refused.
+    // Elsewhere it counts as set and libgit2 runs plain `ssh`, never the repository's program: here with no `ssh` to find.
+    write_text(t, config_path, tprint("%1%2[remote \"by-ssh\"]\n\turl = ssh://host/y\n", plain, command));
+    set_variable("GIT_SSH_COMMAND", "");
+    #if OS == .WINDOWS {
+        error = run(t, path, "by-ssh", false);
+        expect_equal(error.code, Git_Error_Code.INVALID);
+        expect(contains(error.message, "core.sshCommand"), error.message);
+    } else {
+        empty := tprint("%/no-programs", folder);
+        make_directory_if_it_does_not_exist(empty);
+        kept := copy_string(Env.environment_variable("PATH"),, temp);
+        set_variable("PATH", empty);
+        error = run(t, path, "by-ssh", false);
+        set_variable("PATH", kept);
+        expect(error.code != .OK, "fetched with no ssh");
+    }
+    unset_variable("GIT_SSH_COMMAND");
+    expect(!file_exists(log), "ran the repository's program with GIT_SSH_COMMAND empty");
+} @test
+
 // Unlike `git`, libgit2 doesn't give core.sshCommand to a shell: all of it must be one program's name.
 core_ssh_command_is_one_program_with_no_arguments :: (t: *Test) {
     isolate_config(t);
@@ -708,6 +828,16 @@ no_ssh_on_the_path_is_a_clear_error :: (t: *Test) {
     expect_equal(other_error.code, Git_Error_Code.ERROR);
     expect(contains(other_error.message, "`ssh` program (OpenSSH) on the PATH"), other_error.message);
     expect(!file_exists(tprint("%/ssh-url/.git", folder)), "left a repository behind");
+
+    // Named by the environment, and missing: the message is about that setting, not the PATH.
+    set_variable("GIT_SSH", tprint("%/no-such-ssh", empty));
+    named, named_error := clone("ssh://host/y", tprint("%/named", folder));
+    close(*named);
+    unset_variable("GIT_SSH");
+    expect_equal(named_error.code, Git_Error_Code.ERROR);
+    expect_equal(named_error.error_class, Git_Error_Class.SSH);
+    expect(contains(named_error.message, "that GIT_SSH_COMMAND or GIT_SSH names"), named_error.message);
+    expect(!contains(named_error.message, "on the PATH"), named_error.message);
 } @test
 
 #if OS == .WINDOWS {
@@ -722,6 +852,6 @@ windows_doesn_t_split_the_ssh_command :: (t: *Test) {
     close(*repo);
     unset_variable("GIT_SSH_COMMAND");
     expect_equal(error.code, Git_Error_Code.ERROR);
-    expect(contains(error.message, "`ssh` program"), error.message);
+    expect(contains(error.message, "`ssh` program that GIT_SSH_COMMAND or GIT_SSH names"), error.message);
 } @test
 }
