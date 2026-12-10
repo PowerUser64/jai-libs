@@ -496,7 +496,7 @@ run_examples :: (b: Binding, prebuilt_only: bool) {
     check_example_imports(b);
     // First, so that what a folder lists is here for all of them: it may name the library itself.
     usable: [..] bool;
-    for b.example_folders array_add(*usable, provide_example_needs(b, it, prebuilt_only));
+    for b.example_folders array_add(*usable, provide_what_example_lists(b, it, prebuilt_only));
     if archive_missing(b) {
         missing(b);
     } else {
@@ -521,7 +521,7 @@ run_examples :: (b: Binding, prebuilt_only: bool) {
     }
 }
 
-provide_example_needs :: (b: Binding, example: Binding, prebuilt_only: bool) -> bool {
+provide_what_example_lists :: (b: Binding, example: Binding, prebuilt_only: bool) -> bool {
     ok := true;
     for need: example.needs {
         found := false;

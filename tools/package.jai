@@ -122,7 +122,7 @@ copy_tree :: (from: string, to: string) {
 }
 
 // An example folder's jai-libs.toml, which travels with it, lists what it needs. This says so where a user will see it first.
-write_example_needs :: (b: *String_Builder, lib: *Library) {
+write_what_examples_need :: (b: *String_Builder, lib: *Library) {
     if !file_exists(tprint("%/examples", lib.folder)) return;
     for tracked_files(tprint("%/examples", lib.folder)) {
         if path_filename(it) != "jai-libs.toml" continue;
@@ -147,7 +147,7 @@ write_note :: (dest: string, lib: *Library, platform: string) {
     print_to_builder(*b, "Copy this folder into your modules folder and `#import \"%\";`, or use `jaic main.jai -import_dir <the folder holding it>`.\n", lib.name);
     needs := lib.needs;
     if needs.count print_to_builder(*b, "It imports these, which you need beside it: %.\n", join(..needs, ", "));
-    write_example_needs(*b, lib);
+    write_what_examples_need(*b, lib);
     if platform == "windows-x64" && lib.windows_needs.count print_to_builder(*b, "On Windows it also needs: %.\n", join(..lib.windows_needs, ", "));
     if lib.gpl print_to_builder(*b, "\nTHIS LIBRARY IS UNDER THE GPL (GPL-2.0-or-later), unlike most of jai-libs. A program using it must be distributed under the GPL's terms. See LICENSE and NOTICE.\n");
     if lib.source.count print_to_builder(*b, "\nThis library is copyleft as built. Linking it statically brings relinking obligations for programs you distribute: see the README's License section. Upstream's source and how this was built are on the same release, as %-%-source.tar.gz.\n", lib.name, lib.version);
