@@ -101,11 +101,15 @@ version line). All 113 probes, run unmodified (the report's integrity check list
 standard-library lines). Round 1 (46 probes, no integrity check) agreed with round 2 on every probe that didn't change;
 `jai_lexer_fields` changed between rounds (round 1: exit 1 with no line; round 2's version names the step).
 
-Latest: round 4b report, 2026-12-10, linux-x64, integrity check passed. Its version line is blank, so it doesn't say
+Round 4b report, 2026-12-10, linux-x64, integrity check passed. Its version line is blank, so it doesn't say
 which beta ran. All 169 probes: 120 PASS, 1 FAIL, 19 INFO, 29 NOLINE, driver exit 0. The 113 probes of round 2 and the
 116 of round 3 gave the same answers again; only `ct_limit`'s timing moved (230 to 250 million loop iterations in 30 to
 31 s). So the tables headed "Official beta 0.3.002" below hold for round 4b too. (Round 4 was the same kit with an older
 prompt; no report came back.)
+
+Latest: round 5 report, 2026-12-11, linux-x64, integrity check passed, version line blank again. All 189 probes: 137 PASS,
+2 FAIL, 20 INFO, 30 NOLINE, driver exit 0. The 169 probes of round 4b gave the same answers, and the build prototype
+matched its expected output again.
 
 "Args" are the extra arguments when run alone.
 
@@ -387,7 +391,7 @@ Result (round 4b, linux-x64): 27 of the 29 work. The two that don't:
 
 ### Round 5: what the build rewrite still relies on
 
-Prepared, not yet run on the official compiler. These ask what round 4b left open: what can replace
+These ask what round 4b left open: what can replace
 `New(T, initialized = false)`, what `exit(N)` in `#run` does, and the build prototype's commands run one at a time. The
 rest are things docs/BUILD_PLAN.md relies on that no probe has asked. A value read from uninitialized memory proves
 nothing, so the `new_*` probes write to it and read that back. The `meta_*` probes run the prototype in a fresh copy of
@@ -396,28 +400,39 @@ The probes that use `sh` print INFO on Windows.
 
 "If not" is what the rewrite would do if the official compiler doesn't pass. On a pass it keeps BUILD_PLAN.md's plan.
 
-| Probe | Asks | If not | Jacket 0.45.0 | Official |
+Result (round 5, linux-x64): 17 pass. The other three:
+
+- `name_delete_directory_tree`: the official compiler doesn't know the name, with `Basic` and `File_Utilities` imported.
+  Whether it has such a procedure under another name or in another module is not known.
+- `run_exit_after_output`: **UNKNOWN**. The child compiler exited 1 and none of its lines arrived. That is what lost output
+  looks like, but also what a child source that doesn't compile looks like: a compile error exits 1 too, and the probe
+  doesn't show the child's messages. Round 6 asks again in a way that tells the two apart. This probe stays as it is, so
+  later rounds can compare.
+- `meta_leftovers` (INFO): the same 6 files as on Jacket, plus the compiler's own files in `.build` folders: 12 in `meta/.out/`
+  and 1 outside it. Jacket leaves none.
+
+| Probe | Asks | If not | Jacket 0.45.0 | Official (round 5) |
 | --- | --- | --- | --- | --- |
-| `new_plain` | `New(T)` alone gives a `T` with its default values. | No known way to write `New` for both: use `NewArray(1, T).data`. | PASS: New(Pair) gave 3 and 4 |  |
-| `new_positional_false` | `New(T, false)`, by position, compiles and the memory is usable. | Use plain `New(T)`, or `new_array_of_one` where skipping the initialization matters. | PASS: compiled, and the memory holds what was written |  |
-| `new_array_of_one` | `NewArray(1, T, false).data` gives usable memory for one `T`. Uses only a form already OK on both. | Use plain `New(T)`. | PASS: compiled, and the memory holds what was written |  |
-| `run_exit_3` | `exit(3)` in `#run`: the exit code a parent process sees. | If it is another non-zero code, the build only promises zero or non-zero. If it is 0, the build must fail some other way (an error through `compiler_report`). | PASS: the child compiler exited 3 |  |
-| `run_exit_after_output` | `exit(1)` in `#run` after running two programs and printing 200 lines: exit code 1, and every line arrives through a pipe. | If lines are lost, the build flushes first or returns normally and reports an error, or writes its results to a file too. | PASS: the child compiler exited 1; 200 of 200 lines arrived, the last one too; 2 of 2 child programs reported |  |
-| `meta_list` | The prototype's `list` alone: 4 `LIB` lines, exit 0. | The command needs fixing before it grows into build.jai (`all` already works there). | PASS: expected lines: 4, nothing else, exit 0 |  |
-| `meta_imports` | `imports` alone: 2 PASS and 2 FAIL lines (the fixture fails on purpose), exit 0. | As above. | PASS: expected lines: 4, nothing else, exit 0 |  |
-| `meta_test` | `test alpha` alone: 3 results, one a deliberate failure, exit 0. | As above. | PASS: expected lines: 3, nothing else, exit 0 |  |
-| `meta_test_broken` | `test delta`, a library that doesn't compile: one FAIL line, exit 0. | A broken library isn't isolated when tested alone. | PASS: expected lines: 1, nothing else, exit 0 |  |
-| `meta_leftovers` | Which files `all` leaves, and where, run in a fresh copy. | Anything outside `meta/.out/` goes in `.gitignore`, or the build sets an output folder for it. | INFO: exit 0; in meta/.out: 6 files [meta/.out/alpha/runner/runner meta/.out/alpha/runner/runner.jai meta/.out/beta/runner/runner meta/.out/beta/runner/runner.jai meta/.out/gamma/runner/runner meta/.out/gamma/runner/runner.jai] and 0 in .build folders; elsewhere: 0 files [] and 0 in .build folders |  |
-| `run_timeout` | `run_command` in `#run` stops a program that runs past `timeout_ms`, and says so. (Round 4 only showed the name is accepted.) | The build runs tests under a small compiled runner that does the timing. | PASS: timeout_reached true, returned before the program would have ended: true, the program went on to finish: false |  |
-| `run_signal` | A program ended by a signal shows it in `Process_Result.signal`. | The build reports a crash as a plain non-zero exit. | PASS: signal 9, exit_code -1 |  |
-| `run_large_output` | 300,000 bytes on each of standard error and standard output are all captured. | Children write to a file, which the build reads. | PASS: 300000 bytes of output and 300000 of error arrived, of 300000 each; exit 0, timed out false |  |
-| `run_setenv` | A variable set in `#run` reaches a program started by `run_command`. | The compiler's path goes to tests as an argument, not in `JAI_LIBS_COMPILER` (BUILD_PLAN.md, question 2). | PASS: the program saw the variable |  |
-| `run_lock_calls` | `mkdir` (failing with `EEXIST`), `getpid` and `kill(pid, 0)` from `POSIX` in `#run`: the calls behind build.jai's lock. | The lock moves into the compiled fetch tool. | PASS: made a folder true, a second mkdir failed with EEXIST true, getpid gave a process true that kill(pid, 0) finds true |  |
-| `run_file_move` | `file_move` renames a folder with a file in it, in `#run`. | Moving folders goes into the compiled fetch tool. | PASS |  |
-| `name_delete_directory_tree` | A call to `delete_directory_tree(path)` compiles. It is never run, so this says nothing about what it does. | The build deletes the files it listed, then the empty folders. | PASS: the call compiles (it was not run) |  |
-| `header_note_args` | The text of a procedure's `@timeout(5)` note in the compiler's messages. | Parse what it gives, or set timeouts in `jai-libs.toml`. | PASS: the notes are [test][timeout(5)] |  |
-| `ws_optimized` | `set_optimization(*options, .OPTIMIZED)` on a workspace builds a program that runs. | Set the `Build_Options` fields one by one. | PASS: built, and it printed 500500 |  |
-| `library_no_dll` | `#library,no_dll` links a static archive beside the source, with no shared one there. Needs a C compiler, as `buildcpp`. | Every binding's link declarations change. raylib-jai uses this form, so a failure would first be checked against the probe. | PASS: the call into the static library gave 42 |  |
+| `new_plain` | `New(T)` alone gives a `T` with its default values. | No known way to write `New` for both: use `NewArray(1, T).data`. | PASS: New(Pair) gave 3 and 4 | PASS: New(Pair) gave 3 and 4 |
+| `new_positional_false` | `New(T, false)`, by position, compiles and the memory is usable. | Use plain `New(T)`, or `new_array_of_one` where skipping the initialization matters. | PASS: compiled, and the memory holds what was written | PASS: compiled, and the memory holds what was written |
+| `new_array_of_one` | `NewArray(1, T, false).data` gives usable memory for one `T`. Uses only a form already OK on both. | Use plain `New(T)`. | PASS: compiled, and the memory holds what was written | PASS: compiled, and the memory holds what was written |
+| `run_exit_3` | `exit(3)` in `#run`: the exit code a parent process sees. | If it is another non-zero code, the build only promises zero or non-zero. If it is 0, the build must fail some other way (an error through `compiler_report`). | PASS: the child compiler exited 3 | PASS: the child compiler exited 3 |
+| `run_exit_after_output` | `exit(1)` in `#run` after running two programs and printing 200 lines: exit code 1, and every line arrives through a pipe. | If lines are lost, the build flushes first or returns normally and reports an error, or writes its results to a file too. | PASS: the child compiler exited 1; 200 of 200 lines arrived, the last one too; 2 of 2 child programs reported | **UNKNOWN** (the probe is ambiguous, see above). FAIL: the child compiler exited 1; 0 of 200 lines arrived, the last one missing; 0 of 2 child programs reported |
+| `meta_list` | The prototype's `list` alone: 4 `LIB` lines, exit 0. | The command needs fixing before it grows into build.jai (`all` already works there). | PASS: expected lines: 4, nothing else, exit 0 | PASS: expected lines: 4, nothing else, exit 0 |
+| `meta_imports` | `imports` alone: 2 PASS and 2 FAIL lines (the fixture fails on purpose), exit 0. | As above. | PASS: expected lines: 4, nothing else, exit 0 | PASS: expected lines: 4, nothing else, exit 0 |
+| `meta_test` | `test alpha` alone: 3 results, one a deliberate failure, exit 0. | As above. | PASS: expected lines: 3, nothing else, exit 0 | PASS: expected lines: 3, nothing else, exit 0 |
+| `meta_test_broken` | `test delta`, a library that doesn't compile: one FAIL line, exit 0. | A broken library isn't isolated when tested alone. | PASS: expected lines: 1, nothing else, exit 0 | PASS: expected lines: 1, nothing else, exit 0 |
+| `meta_leftovers` | Which files `all` leaves, and where, run in a fresh copy. | Anything outside `meta/.out/` goes in `.gitignore`, or the build sets an output folder for it. | INFO: exit 0; in meta/.out: 6 files [meta/.out/alpha/runner/runner meta/.out/alpha/runner/runner.jai meta/.out/beta/runner/runner meta/.out/beta/runner/runner.jai meta/.out/gamma/runner/runner meta/.out/gamma/runner/runner.jai] and 0 in .build folders; elsewhere: 0 files [] and 0 in .build folders | INFO: exit 0; in meta/.out: 6 files [meta/.out/alpha/runner/runner meta/.out/alpha/runner/runner.jai meta/.out/beta/runner/runner meta/.out/beta/runner/runner.jai meta/.out/gamma/runner/runner meta/.out/gamma/runner/runner.jai] and 12 in .build folders; elsewhere: 0 files [] and 1 in .build folders |
+| `run_timeout` | `run_command` in `#run` stops a program that runs past `timeout_ms`, and says so. (Round 4 only showed the name is accepted.) | The build runs tests under a small compiled runner that does the timing. | PASS: timeout_reached true, returned before the program would have ended: true, the program went on to finish: false | PASS: timeout_reached true, returned before the program would have ended: true, the program went on to finish: false |
+| `run_signal` | A program ended by a signal shows it in `Process_Result.signal`. | The build reports a crash as a plain non-zero exit. | PASS: signal 9, exit_code -1 | PASS: signal 9, exit_code -1 |
+| `run_large_output` | 300,000 bytes on each of standard error and standard output are all captured. | Children write to a file, which the build reads. | PASS: 300000 bytes of output and 300000 of error arrived, of 300000 each; exit 0, timed out false | PASS: 300000 bytes of output and 300000 of error arrived, of 300000 each; exit 0, timed out false |
+| `run_setenv` | A variable set in `#run` reaches a program started by `run_command`. | The compiler's path goes to tests as an argument, not in `JAI_LIBS_COMPILER` (BUILD_PLAN.md, question 2). | PASS: the program saw the variable | PASS: the program saw the variable |
+| `run_lock_calls` | `mkdir` (failing with `EEXIST`), `getpid` and `kill(pid, 0)` from `POSIX` in `#run`: the calls behind build.jai's lock. | The lock moves into the compiled fetch tool. | PASS: made a folder true, a second mkdir failed with EEXIST true, getpid gave a process true that kill(pid, 0) finds true | PASS: made a folder true, a second mkdir failed with EEXIST true, getpid gave a process true that kill(pid, 0) finds true |
+| `run_file_move` | `file_move` renames a folder with a file in it, in `#run`. | Moving folders goes into the compiled fetch tool. | PASS | PASS |
+| `name_delete_directory_tree` | A call to `delete_directory_tree(path)` compiles. It is never run, so this says nothing about what it does. | The build deletes the files it listed, then the empty folders. | PASS: the call compiles (it was not run) | didn't compile (exit 1): "Undeclared identifier 'delete_directory_tree'." |
+| `header_note_args` | The text of a procedure's `@timeout(5)` note in the compiler's messages. | Parse what it gives, or set timeouts in `jai-libs.toml`. | PASS: the notes are [test][timeout(5)] | PASS: the notes are [test][timeout(5)] |
+| `ws_optimized` | `set_optimization(*options, .OPTIMIZED)` on a workspace builds a program that runs. | Set the `Build_Options` fields one by one. | PASS: built, and it printed 500500 | PASS: built, and it printed 500500 |
+| `library_no_dll` | `#library,no_dll` links a static archive beside the source, with no shared one there. Needs a C compiler, as `buildcpp`. | Every binding's link declarations change. raylib-jai uses this form, so a failure would first be checked against the probe. | PASS: the call into the static library gave 42 | PASS: the call into the static library gave 42 |
 
 ## Reading the results
 

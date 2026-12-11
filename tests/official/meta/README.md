@@ -46,8 +46,9 @@ report, and the parent's own compile never fails.
 library, and the generated test runners. Nothing else; no network.
 
 **Where it writes:** only `.out/` in this folder: `.out/<library>/worker-imports/` and `worker-tests/` (the children's
-output folders, normally empty), and `.out/<library>/runner/` (the generated `runner.jai` and its executable). Delete
-`.out/` to clean up.
+output folders, normally empty), and `.out/<library>/runner/` (the generated `runner.jai` and its executable). The official
+compiler also makes `.build` folders of its own: inside those, and one outside `.out/` (probe `meta_leftovers`, round 5). Delete
+`.out/` and `.build/` to clean up.
 
 ## The fixture
 
@@ -192,12 +193,16 @@ Verified by the official run of `all` above (each is used on the way to lines th
 - A `.NO_OUTPUT` workspace with an added `main` (each part verified separately).
 - A generated file that `#load`s `../../../fixture/...` and imports a module (`checks`) that the loaded file imports too.
 
-Not verified there yet:
+Verified since (official compiler probe report round 5, 2026-12-11, linux-x64), by probes in `..`:
 
-- `exit(N)` inside `#run` with a non-zero N, for a failing `all` (Jacket: the compiler exits with N). The official run
-  matched, so it never called `exit`.
-- The commands `list`, `imports` and `test <library>` run on their own, and the leftover files asked about below: the
-  report doesn't cover them.
+- `list`, `imports`, `test alpha` and `test delta` run on their own, each with the expected lines and exit 0 (`meta_list`,
+  `meta_imports`, `meta_test`, `meta_test_broken`).
+- `exit(3)` inside `#run` makes the compiler exit 3 (`run_exit_3`).
+- What `all` leaves behind (`meta_leftovers`): the 3 runners and their sources in `.out/`, no executable from delta's failed
+  compiles, and the compiler's `.build` folders.
+
+Not known yet: whether everything printed before `exit(N)` reaches a program reading the compiler's output through a pipe
+(`run_exit_after_output` was ambiguous).
 
 Keyword arguments to standard procedures are used only where the probes verified those names (`run_command`,
 `visit_files`); everything else is positional.
