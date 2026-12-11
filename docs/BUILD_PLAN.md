@@ -184,7 +184,14 @@ and printed its answer, "inferred" means it comes from an error message or the r
 - **Verified: system libraries need their `lib` prefix there.** `"libm"` works with `#library,system`,
   `#system_library` and `,link_always`, at run time and from `#run`; a bare `"m"` fails to compile on the official
   compiler, which loads the library at compile time by that name (compatibility entry 18). The 72 bare-name lines
-  change to `"libm"`, `"libpthread"` and so on.
+  change to `"libm"`, `"libpthread"` and so on. `"libpthread"`, `"libdl"`, `"librt"` and `"libc++"` are verified too
+  (official compiler probe report round 4b, 2026-12-10, linux-x64).
+- **Verified: the keyword arguments the build uses** (`run_command`, `create_process`, `visit_files`, `file_list`,
+  `file_open`, `read_entire_file`, `make_directory_if_it_does_not_exist`; same report, probes `kw_*`). The build can
+  keep passing them by name. The one keyword the repository uses that fails is `New(..., initialized = ...)`
+  (compatibility entry 26), which the build doesn't use.
+- **Not verified there: `exit(N)` with a non-zero N inside `#run`**, which the sketch above uses to report failure
+  (`if failed.count exit(1);`). On Jacket the compiler exits with N (P1).
 - **Verified: `Jai_Lexer` differs** (an `eat_token` call fails on `#import "Basic";`, compatibility entry 27). build.jai
   stops using it: the import check becomes part of the metaprogram (next section).
 - **Checked: a third-party list of differences** (compatibility page, "A list of claimed differences, checked"). The
@@ -329,7 +336,7 @@ No one outside the beta can run the official compiler, so CI can't build with it
 fails when a tracked `.jai` file outside an allowlist uses an AVOID pattern from the compatibility page
 (`Extensions/`, `-interp`, `"jaic"`, `"jacket"`, `BUILD_OS`, `black_box`, `@Interpolates`, bare system-library names such as
 `#system_library "m"` (compatibility entry 18), `#assert(` with a comma, `#align` after a procedure type, `#scope_file` inside a
-macro, `#module_parameters` inside `#if`, `initialized =` in a `NewArray` call (the claimed-differences section);
+macro, `#module_parameters` inside `#if`, `initialized =` in a `NewArray` or `New` call (the claimed-differences section, entry 26);
 `get_command_line_arguments` inside `#run` code paths can't be grepped and stays a review item). It would be a compiled
 Jai tool or a few `grep` lines in `no-binaries.yml`'s style.
 
