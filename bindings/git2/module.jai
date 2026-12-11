@@ -2235,7 +2235,7 @@ Git_Checkout_Strategy :: enum_flags u32 {
 // anything's written, tracked or not. So does a link at a path where the target has a file, unless it can be replaced. That's a
 // tracked link with no changes or, with `.FORCE`, as with `git reset --hard`, any link standing in for what HEAD or the index
 // has, and only for the whole tree: not with `paths`, nor `.UPDATE_ONLY`. `.FORCE` also refuses where a file and a folder
-// changing places would delete or trip over an untracked file. A tree with a name `git` wouldn't check out, such as "..",
+// changing places would delete or trip over an untracked file, and without `.FORCE` so does a folder becoming a file. A tree with a name `git` wouldn't check out, such as "..",
 // ".git" or one with a "/" in it, fails with `.INVALID`, and a locked index with `.LOCKED`, also before anything's written. See the README's security section.
 Git_Checkout_Options :: struct {
     strategy: Git_Checkout_Strategy;
@@ -3342,14 +3342,15 @@ update_submodule :: (repo: Git_Repository, name: string, options := Git_Submodul
             C.git_clone_options_init(*opts, C.GIT_CLONE_OPTIONS_VERSION);
             opts.checkout_opts.checkout_strategy = cast(u32) C.git_checkout_strategy_t.NONE;
             set_c_callbacks(*opts.fetch_opts.callbacks, *state);
-            had_git_file := link_state(git_file) != .ABSENT;
+            // So that what's deleted after a failure is only ever what the clone made.
+            if link_state(git_file) != .ABSENT return .{ .EXISTS, .SUBMODULE, tprint("git2.update_submodule: '%' is in the way", git_file) };
             cloning := Submodule_Clone.{ proof = proof, submodule = sm };
             // libgit2 takes this as the folder it's cloning to, and deletes it if that fails. It's where the repository is made,
             // and `kept_submodule_repository` has seen that there's nothing there.
             code = raw_submodule_clone(*cloning, *inner.handle, url, kept.free, *opts);
             if code < 0 {
                 error := ssh_error(callback_error(code, *state, "update_submodule"), url);
-                if !had_git_file file_delete(git_file); // Made a moment ago, for a repository that's gone.
+                file_delete(git_file); // Made a moment ago, for a repository that's gone.
                 return error;
             }
         }
@@ -5018,7 +5019,7 @@ refuse_new_link :: (g: *Write_Guard, link: string) {
     g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: this would make the symbolic link '%', and something else could then be written through it: nothing was changed", g.what, link) };
 }
 
-// Names that `git` refuses to check out (its verify_path) or calls an error in a tree (`git fsck`), on every system, since
+// Names that `git` refuses to check out (its verify_path) or reports in a tree (`git fsck`), on every system, since
 // what's harmless on one isn't on another:
 //
 // - Nothing at all, "." and "..", and a name with "/" in it, which no folder was looked at for.
@@ -5191,7 +5192,7 @@ can_replace :: (g: *Write_Guard, path: string, mode: u32) -> bool {
     return error.code == .OK && !status_now;
 }
 
-// Goes through a tree's paths. Each tree must be one that `git fsck` accepts: names in order, none twice. libgit2 searches
+// Goes through a tree's paths. Each tree must be one that `git` would write: names in order, none twice. libgit2 searches
 // trees by halves, so an entry out of order can't be found by its name. 2048 folders deep is as far as `git` goes by default.
 MAX_TREE_DEPTH :: 2048;
 scan_tree :: (g: *Write_Guard, tree: *C.git_tree, role: Scan_Role, prefix := "", parent_absent := false, depth := 0) {
@@ -5375,7 +5376,7 @@ refuse_new_links_above :: (g: *Write_Guard) {
     }
 }
 
-// Before two commits are merged, even in memory: libgit2 1.9.7 crashes on some trees that `git fsck` calls broken. `parents` adds
+// Before two commits are merged, even in memory: libgit2 1.9.7 crashes on some trees that `git` wouldn't write. `parents` adds
 // `theirs`'s parents, for a cherry-pick or revert, and otherwise it's what both come from that counts.
 refuse_broken_commits :: (repo: Git_Repository, ours: *C.git_commit, theirs: *C.git_commit, what: string, parents := false) -> Git_Error {
     g := start_guard(repo, what);
@@ -5474,8 +5475,8 @@ guard_checkout :: (repo: Git_Repository, target: Git_Oid, options: Git_Checkout_
     if !(options.strategy & (.DRY_RUN | .DONT_UPDATE_INDEX)) refuse_locked_index(*g);
     scan_tree(*g, tree, .WRITTEN);
     scan_current(*g, .REMOVED);
-    if g.refusal.code == .OK && forced {
-        keeper, keep_error := file_kept_by_git(repo, tree, what);
+    if g.refusal.code == .OK {
+        keeper, keep_error := file_kept_by_git(repo, tree, what, forced);
         if keep_error.code != .OK g.refusal = keep_error;
         else if keeper g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: the untracked '%' is in the way of a file becoming a folder or a folder a file: move it first", what, keeper) };
     }
@@ -5841,11 +5842,12 @@ default_remote_name :: (repo: Git_Repository) -> string {
     return name;
 }
 
-// A file in the way of a forced checkout, which libgit2 mishandles. Where HEAD has a file and the target a folder, and
+// A file in the way of a checkout, which libgit2 mishandles. Where HEAD has a file and the target a folder, and
 // the folder on disk holds something the target doesn't, libgit2 deletes it and `git` keeps it. Where HEAD has a folder
 // and the target a file, and the folder on disk holds something HEAD doesn't, libgit2 fails partway through and `git`
-// deletes it. Refused either way, before anything changes. "" if none. In temporary storage.
-file_kept_by_git :: (repo: Git_Repository, target: *C.git_tree, what: string) -> string, Git_Error {
+// deletes it. Refused either way, before anything changes. Without force, libgit2 sees the first itself, and the second only
+// partway, with other files changed. "" if none. In temporary storage.
+file_kept_by_git :: (repo: Git_Repository, target: *C.git_tree, what: string, forced: bool) -> string, Git_Error {
     head := head_tree_or_null(repo);
     if !head return "", .{};
     defer C.git_tree_free(head);
@@ -5877,6 +5879,7 @@ file_kept_by_git :: (repo: Git_Repository, target: *C.git_tree, what: string) ->
     for i: 0..cast(int) C.git_diff_num_deltas(diff) - 1 {
         d := C.git_diff_get_delta(diff, cast(u64) i);
         if d.status == .DELETED {
+            if !forced continue;
             // A file in HEAD, and perhaps a folder in the target: libgit2 deletes the folder on disk, untracked files too.
             path := to_string(d.old_file.path);
             entry: *C.git_tree_entry;
@@ -5888,7 +5891,15 @@ file_kept_by_git :: (repo: Git_Repository, target: *C.git_tree, what: string) ->
             if kept return kept, .{};
         } else if d.status == .ADDED {
             // A file in the target where HEAD perhaps has a folder: libgit2 leaves untracked files, and then can't write it.
-            kept := untracked_below(top, to_string(d.new_file.path), head);
+            path := to_string(d.new_file.path);
+            if !forced {
+                was: *C.git_tree_entry;
+                if C.git_tree_entry_bypath(*was, head, temp_c_string(path)) < 0 continue;
+                was_folder := C.git_tree_entry_type(was) == .TREE;
+                C.git_tree_entry_free(was);
+                if !was_folder continue;
+            }
+            kept := untracked_below(top, path, head);
             if kept return kept, .{};
         }
     }

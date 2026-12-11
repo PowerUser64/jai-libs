@@ -4186,7 +4186,7 @@ bad_names_are_refused_anywhere_in_a_tree :: (t: *Test) {
     }
 } @test
 
-// What `git fsck` calls an error, and libgit2 reads all the same.
+// What `git` wouldn't write, and libgit2 reads all the same.
 broken_trees_are_refused :: (t: *Test) {
     repo, path := new_repository(t, "broken-trees");
     defer close(*repo);
@@ -4567,4 +4567,177 @@ what_isnt_the_submodules_repository_is_left_alone :: (t: *Test) {
         expect_equal(read_file(t, tprint("%/config", place)), before);
         expect(!file_exists(tprint("%/sub/.git", path)));
     }
+} @test
+
+// A folder becomes a file, and it holds something of the user's. Without force, libgit2 finds out only after changing a.txt.
+a_folder_becoming_a_file_is_refused_before_anything_changes :: (t: *Test) {
+    Way :: enum { CHECKOUT_TREE; CHECKOUT_BRANCH; FAST_FORWARD; START_REBASE; }
+    pin_temp_dir(t);
+    for way_value: enum_values_as_s64(Way) for ignored: bool.[false, true] {
+        way := cast(Way) way_value;
+        repo, path := new_repository(t, tprint("folder-to-file-%-%", way, ignored));
+        defer close(*repo);
+        write_file(t, repo, "a.txt", "one\n");
+        write_file(t, repo, "d/f.txt", "inner\n");
+        one := commit_all(t, repo, "One\n");
+        make_branch(t, repo, "two", one);
+        switch_to(t, repo, "two");
+        expect(delete_directory_tree(tprint("%/d", path)));
+        write_file(t, repo, "a.txt", "two\n");
+        write_file(t, repo, "d", "a file\n");
+        two := commit_all(t, repo, "Two\n");
+        switch_to(t, repo, "main");
+        write_file(t, repo, "d/mine.txt", "mine\n");
+        if ignored exclude_path(path, "mine.txt");
+        attempt :: (repo: Git_Repository, way: Way, two: Git_Oid) -> Git_Error {
+            error: Git_Error;
+            if way == {
+                case .CHECKOUT_TREE; error = checkout_tree(repo, two);
+                case .CHECKOUT_BRANCH; error = checkout_branch(repo, "two");
+                case .FAST_FORWARD; error = fast_forward(repo, two);
+                case .START_REBASE;
+                    rebase: Git_Rebase;
+                    rebase, error = start_rebase(repo, two);
+                    close(*rebase);
+            }
+            return error;
+        }
+        error := attempt(repo, way, two);
+        expect(error.code == .CONFLICT && contains(error.message, "d/mine.txt"), tprint("%: %", way, error_text(error)));
+        expect_equal(read_file(t, tprint("%/a.txt", path)), "one\n");
+        expect_equal(read_file(t, tprint("%/d/f.txt", path)), "inner\n");
+        expect_equal(read_file(t, tprint("%/d/mine.txt", path)), "mine\n");
+        expect(head_id(repo) == one);
+        // With it out of the way, it's an ordinary change.
+        expect(file_delete(tprint("%/d/mine.txt", path)));
+        error = attempt(repo, way, two);
+        expect(error.code == .OK, tprint("%: %", way, error_text(error)));
+        expect_equal(read_file(t, tprint("%/d", path)), "a file\n");
+    }
+} @test
+
+// Names in an index and in a patch. libgit2 won't have ".git" itself in an index, nor, on macOS, what's taken for it there.
+bad_names_in_an_index_or_a_patch_are_refused :: (t: *Test) {
+    repo, path := new_repository(t, "index-names");
+    defer close(*repo);
+    write_file(t, repo, "a.txt", "a\n");
+    base := commit_all(t, repo, "Base\n");
+    index := open_index(repo);
+    defer close(*index);
+    error := add_data(*index, ".g\u200cit/hidden", "x\n");
+    if OS != .MACOS expect(error.code == .OK, error_text(error));
+    if error.code == .OK {
+        expect_equal(write(*index).code, Git_Error_Code.OK);
+        error = checkout_tree(repo, base, .{ strategy = .FORCE });
+        expect(error.code == .INVALID && contains(error.message, "/hidden' can't be checked out"), error_text(error));
+    }
+
+    text := "diff --git a/.git/new b/.git/new\nnew file mode 100644\n--- /dev/null\n+++ b/.git/new\n@@ -0,0 +1 @@\n+x\n";
+    diff, parse_error := parse_patch(text);
+    defer close(*diff);
+    expect(parse_error.code == .OK, error_text(parse_error));
+    error = apply(repo, diff, .WORKDIR);
+    expect(error.code == .INVALID && contains(error.message, "'.git/new' can't be checked out"), error_text(error));
+    expect(!file_exists(tprint("%/.git/new", path)));
+} @test
+
+// Two commits that each merge the same two have both as bases, and libgit2 merges those first, from what they come from.
+a_broken_tree_below_two_merge_bases_is_refused :: (t: *Test) {
+    repo, path := new_repository(t, "criss-cross");
+    defer close(*repo);
+    write_file(t, repo, "a.txt", "a\n");
+    base := commit_all(t, repo, "Base\n");
+    blob := write_blob(repo, "x\n");
+    for broken: bool.[true, false] {
+        root := raw_commit(repo, raw_tree(repo, .[.{ ifx broken then "0" else "100644", "r", blob }]), base);
+        one := raw_commit(repo, raw_tree(repo, .[.{ "100644", "one", blob }]), root);
+        two := raw_commit(repo, raw_tree(repo, .[.{ "100644", "two", blob }]), root);
+        both := raw_tree(repo, .[.{ "100644", "one", blob }, .{ "100644", "two", blob }]);
+        merged: [2] Git_Oid;
+        for 0..1 {
+            first := ifx it == 0 then one else two;
+            second := ifx it == 0 then two else one;
+            text := tprint("tree %\nparent %\nparent %\nauthor A <a@x> 1700000000 +0000\ncommitter A <a@x> 1700000000 +0000\n\nMerge %\n", to_hex(both), to_hex(first), to_hex(second), it);
+            merged[it] = write_object(repo, text, .COMMIT);
+        }
+        index, error := merge_commits(repo, merged[0], merged[1]);
+        close(*index);
+        if broken expect(error.code == .INVALID && contains(error.message, "'r' can't be checked out"), error_text(error));
+        else expect(error.code == .OK, error_text(error));
+    }
+} @test
+
+// A submodule's name comes from .gitmodules. One that some system would take for ".git" isn't used to find its repository.
+a_submodules_bad_name_finds_no_repository :: (t: *Test) {
+    repo, path, lib, first := submodule_with_commit(t, "sub-bad-name");
+    defer close(*repo);
+    defer close(*lib);
+    name := ".g‌it";
+    kept, kept_error := init_repository(tprint("%1/.git/modules/%2", path, name), .{ bare = true });
+    close(*kept);
+    expect(kept_error.code == .OK, error_text(kept_error));
+    write_file(t, repo, ".gitmodules", replace(read_file(t, tprint("%/.gitmodules", path)), "\"sub\"", tprint("\"%\"", name),, temp));
+    error := update_submodule(repo, name);
+    if OS == .MACOS && error.code != .OK {
+        // libgit2 itself won't have the name there.
+        expect(!file_exists(tprint("%/sub/.git", path)));
+        return;
+    }
+    expect(error.code == .OK, error_text(error));
+    expect_equal(read_file(t, tprint("%/sub/lib.txt", path)), "library\n");
+    expect(contains(read_file(t, tprint("%/sub/.git", path)), ".git/modules/sub"), "used the repository by the bad name");
+} @test
+
+// A ".git" that's there already is the user's: one that leads nowhere, an empty file, or a repository with no commits.
+a_failed_submodule_update_keeps_what_was_there :: (t: *Test) {
+    pin_temp_dir(t);
+    for old: string.["gitdir: ../.git/modules/was-here\n", "", "a repository"] {
+        repo, path, lib, first := submodule_with_commit(t, tprint("sub-old-git-%", it_index));
+        defer close(*repo);
+        defer close(*lib);
+        config := open_config(repo, .LOCAL);
+        defer close(*config);
+        expect_equal(set_string(config, "submodule.sub.url", file_url(tprint("%/nowhere", temp_dir(t)))).code, Git_Error_Code.OK);
+        if it_index == 2 {
+            own, own_error := init_repository(tprint("%/sub", path));
+            close(*own);
+            expect(own_error.code == .OK, error_text(own_error));
+            kept := read_file(t, tprint("%/sub/.git/config", path));
+            expect(update_submodule(repo, "sub").code != .OK);
+            expect_equal(read_file(t, tprint("%/sub/.git/config", path)), kept);
+        } else {
+            expect(write_entire_file(tprint("%/sub/.git", path), old));
+            expect(update_submodule(repo, "sub").code != .OK);
+            expect(file_exists(tprint("%/sub/.git", path)), "deleted it");
+            expect_equal(read_file(t, tprint("%/sub/.git", path)), old);
+        }
+        expect(!is_directory(tprint("%/.git/modules/sub", path)), "left a repository");
+    }
+} @test
+
+// With the repository's folder elsewhere, opening that alone gives another working tree, or none.
+a_stash_is_rehearsed_in_the_right_working_tree :: (t: *Test) {
+    repo, path := new_repository(t, "git-dir-elsewhere");
+    write_file(t, repo, "a.txt", "a\n");
+    commit_all(t, repo, "Base\n");
+    write_file(t, repo, "a.txt", "stashed\n");
+    write_file(t, repo, "new.txt", "new\n");
+    _, error := stash_save(repo, ADA, .{ include_untracked = true });
+    expect(error.code == .OK, error_text(error));
+    close(*repo);
+    make_directory_if_it_does_not_exist(tprint("%/holder", temp_dir(t)));
+    expect(file_move(tprint("%/.git", path), tprint("%/holder/.git", temp_dir(t))));
+    expect(write_entire_file(tprint("%/.git", path), "gitdir: ../holder/.git\n"));
+    repo, error = open_repository(path);
+    defer close(*repo);
+    expect(error.code == .OK, error_text(error));
+    expect(contains(workdir(repo), "git-dir-elsewhere"), workdir(repo));
+    write_file(t, repo, "a.txt", "in the way\n");
+    expect_equal(stash_pop(repo).code, Git_Error_Code.CONFLICT);
+    expect(!file_exists(tprint("%/new.txt", path)), "the stash's new file was left behind");
+    write_file(t, repo, "a.txt", "a\n");
+    error = stash_pop(repo);
+    expect(error.code == .OK, error_text(error));
+    expect_equal(read_file(t, tprint("%/a.txt", path)), "stashed\n");
+    expect_equal(read_file(t, tprint("%/new.txt", path)), "new\n");
 } @test

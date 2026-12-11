@@ -188,7 +188,7 @@ The rule goes by names and by what's on disk, not by what libgit2 is expected to
 - **A link the operation would itself make** where something else it writes could then go through it: one with `~` in its path where there can be conflicts, one whose name is also a folder's, or one among a stash's new files whose name something else has.
 - **What can't be checked,** such as a name the system won't look up.
 
-**Trees with names `git` wouldn't check out are refused whole,** with `.INVALID`, class `.TREE`, before anything's written. libgit2 takes most of them, and a tree entry called `l/f` gets past a look at the folder `l`. It applies to every tree, index and patch path the procedures above use, HEAD's included, at any depth, and to the commits `merge_commits` merges. The rules are `git`'s own, from what it refuses to check out and what `git fsck` calls an error:
+**Trees with names `git` wouldn't check out are refused whole,** with `.INVALID`, class `.TREE`, before anything's written. libgit2 takes most of them, and a tree entry called `l/f` gets past a look at the folder `l`. It applies to every tree, index and patch path the procedures above use, HEAD's included, at any depth, and to the commits `merge_commits` merges. The rules are `git`'s own, from what it refuses to check out and what `git fsck` reports, though for names with a `/` and for a disguised `.git` that's mostly a warning there, and here it's always refused:
 
 - A name that's empty, `.`, `..`, or has a `/` in it.
 - `.git` in any case, or what some system takes for it: with the invisible characters macOS ignores, with dots, spaces or `:stream` after it, or Windows' short name `git~1`. Refused on every system, whatever `core.protectHFS` and `core.protectNTFS` say. The same for `.gitmodules`, if it's a link.
@@ -208,6 +208,7 @@ If HEAD is such a commit, `reset(repo, good, .MIXED)` gets away from it, then `.
 - `apply`, to the working tree, of any patch that changes, deletes or replaces a link, or adds something where there is one.
 - `stash_apply` and `stash_pop` while there's a link with `~` in its name, in HEAD, the stash or a folder with tracked files.
 - An untracked link where the target adds a file, even an ignored one.
+- No link at all: an ignored file in a tracked folder that becomes a file, on any checkout. `git` deletes it.
 - With no index file, or `core.symlinks` off, a checkout without `.FORCE` over a tracked link.
 
 Checkouts, merges, picks, rebases and stashes in repositories whose links stay links aren't refused, short of a `~` or two sides changing one link: 964 random cases gave the same files, index and HEAD tree as `git`, or failed or conflicted where it did.
@@ -238,13 +239,23 @@ libgit2 is slower than `git` at the things `git` has spent years on. Measured on
 
 `status` on 100,000 files with two changed: 0.15 here, 0.04 for `git`, which uses threads. A blame of a long-lived file is the one to plan for: run it off the interface's thread, and limit it with `oldest_commit` or a line range.
 
+Looking for links and bad names before writing costs time. On the Linux kernel's tree (97,401 files), in milliseconds, before this guard and with it:
+
+| Task | Before | Now |
+|---|---|---|
+| Checkout | 195 | 390 |
+| `stash_save` | 640 | about 1,100 |
+| `stash_pop` | 410 | about 1,600 |
+| `merge_commits` | 64 | about 115 |
+| `status` | unchanged | |
+
 ### Breaking changes
 
 There are no outside users yet, so these were made outright:
 
 - `Git_Diff_Delta.is_binary` is now `binary`, a `Git_Binary_State` (`.UNKNOWN`, `.TEXT`, `.BINARY`). The bool said false for binary files until something had read them. `is_binary(patch)` always knows.
 - `create_branch` refuses a name starting "refs/" with `.INVALID`, where it used to make `refs/heads/refs/heads/x`.
-- `reset(.HARD)`, and checkouts with `.FORCE`, fail with `.CONFLICT` where untracked files are in the way of a file and a folder changing places.
+- `reset(.HARD)`, and checkouts with `.FORCE`, fail with `.CONFLICT` where untracked files are in the way of a file and a folder changing places. Without `.FORCE`, a folder becoming a file fails before any file changes.
 - Any procedure writing to the working tree fails with `.CONFLICT` where it could go through a symbolic link, and in some cases where it wouldn't: see the security section. That includes a link above a tracked path, which `git reset --hard` would replace.
 - A tree with a name `git` wouldn't check out, or that's broken, fails with `.INVALID`: see the security section.
 - A checkout's `.DRY_RUN` no longer writes the index, and `stash_pop` with it keeps the stash, which it used to drop.
