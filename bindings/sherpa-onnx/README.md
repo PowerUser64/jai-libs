@@ -55,6 +55,45 @@ jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 
 `-import_dir` names the folder that contains the `sherpa-onnx/` module: `bindings/` in a clone of this repo. Without the archive, the compile stops and says how to get it.
 
+## With the official Jai compiler
+
+From an empty folder to a transcribed file, on linux-x64. It needs `curl`, `tar`, `bzip2` and `sha256sum`, and whatever the compiler itself needs to link a program. Nothing here needs Jacket or the rest of this repository.
+
+<!-- official: these blocks are run as they are by .github/official-release/try.sh -->
+
+1. Get the package and check it:
+
+   ```sh
+   curl -fLO https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-2.0.3-6/sherpa-onnx-linux-x64.tar.gz
+   curl -fLO https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-2.0.3-6/SHA256SUMS
+   sha256sum -c --ignore-missing SHA256SUMS
+   mkdir -p modules && tar -xzf sherpa-onnx-linux-x64.tar.gz -C modules
+   ```
+
+2. Get a model (112 MB, English, with clips to try it on) and check it:
+
+   ```sh
+   curl -fLO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-small-en-2023-06-26.tar.bz2
+   echo "c8bff1091c26c49731cddbcd60ef18061142ea11523df1b73bf1b14451b9c15e  sherpa-onnx-zipformer-small-en-2023-06-26.tar.bz2" | sha256sum -c
+   tar -xjf sherpa-onnx-zipformer-small-en-2023-06-26.tar.bz2
+   ```
+
+3. Compile the example and run it:
+
+   ```sh
+   cp modules/sherpa-onnx/examples/transcribe_file.jai main.jai
+   jai main.jai -import_dir modules -exe transcribe
+   ./transcribe sherpa-onnx-zipformer-small-en-2023-06-26 sherpa-onnx-zipformer-small-en-2023-06-26/test_wavs/0.wav
+   ```
+
+   It prints `AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND THERE THE SQUALID QUARTER OF THE BROTHELS`.
+
+<!-- official: end -->
+
+`jai` is whatever your compiler is called. Use 2.0.3-6 or later: earlier packages don't compile or link with it.
+
+**What was tested.** On 2026-12-11, linux-x64, with the official compiler (its report gave no version): this example gave that text, and 50 checks passed, none failed and 10 were skipped for want of a model ([the table](https://github.com/PowerUser64/jai-libs/blob/trunk/docs/OFFICIAL_STATUS.md)). That was with this module and the archive of 2.0.3-5 with one byte changed, not with the package above. These steps themselves have been run with Jacket 0.45.0 in the compiler's place. Nothing has been run with the official compiler on Windows, macOS or ARM64.
+
 ## Getting it into a project
 
 1. Copy this folder, `bindings/sherpa-onnx/`, into `modules/` beside your program, with its archive fetched into `lib/`. It needs nothing else.
