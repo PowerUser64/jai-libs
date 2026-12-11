@@ -7,12 +7,6 @@ libs/shell/platform_windows.jai	P2	if for_writing return os_open_write("NUL", fa
 libs/shell/platform_windows.jai	P2	return os_open_read("NUL");
 libs/shell/module.jai	P10	Regex :: #import "Extensions/Regex";
 libs/shell/module.jai	P10	Io :: #import "Extensions/Io";
-# Compiled only where the compiler has them (`#if #exists(BUILD_OS)`); elsewhere realtime uses plain atomics.
-libs/realtime/atomics.jai	P9	atomic_load_order :: (pointer: *$T, order: s64) -> T #intrinsic;
-libs/realtime/atomics.jai	P9	atomic_store_order :: (pointer: *$T, value: T, order: s64) #intrinsic;
-libs/realtime/atomics.jai	P9	atomic_exchange_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic;
-libs/realtime/atomics.jai	P9	atomic_fetch_add_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic;
-libs/realtime/atomics.jai	P9	atomic_compare_exchange_order :: (pointer: *$T, expected: T, value: T, orders: s64) -> (bool, T) #intrinsic;
 # Going needs a JSON library, a regular expression engine or a test framework of our own.
 bindings/sqlite/orm/extras.jai	P10	Json :: #import "Extensions/Json";
 bindings/sqlite/orm/extras.jai	P10	Json :: #import "Extensions/Json";

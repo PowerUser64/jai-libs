@@ -107,6 +107,8 @@ arrays :: () {
 #if BUILD_OS == .LINUX host_is_linux :: true;   // expect: P9
 host_cpu :: () -> bool { return BUILD_CPU == .X64; }   // expect: P9
 timed :: () { black_box(1); }   // expect: P9
+qualified :: Basic.BUILD_OS;   // expect: P9
+both :: () { #if #exists(BUILD_OS) && BUILD_CPU == .X64 { } }   // expect: P9
 atomic_load_order :: (pointer: *$T, order: s64) -> T #intrinsic;   // expect: P9
 atomic_store_order :: (pointer: *$T, value: T, order: s64) { atomic_store(pointer, value); }
 loads :: (p: *int) -> int { return atomic_load_order(p, 1); }
@@ -119,6 +121,18 @@ member :: (x: Thing) -> int { return x.black_box; } @test
 // --- P10: Jacket's Extensions in a library module
 #import "Extensions/Environment";   // expect: P10
 Regex :: #import "Extensions/Regex";   // expect: P10
+#if #exists(BUILD_OS) && LEVEL > 1 {
+    atomic_exchange_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic;
+    gated :: (sql: string, args: ..Any) { } @Interpolates("sql")
+    Gated_Json :: #import "Extensions/Json";
+    #if OS == .LINUX { Gated_Toml :: #import "Extensions/Toml"; }
+} else {
+    Else_Json :: #import "Extensions/Json";   // expect: P10
+    atomic_exchange_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic;   // expect: P9
+}
+#if !#exists(BUILD_OS) { Not_Json :: #import "Extensions/Json"; }   // expect: P10
+#if #exists(BUILD_OS) || LEVEL > 1 { Or_Json :: #import "Extensions/Json"; }   // expect: P10
+#if true { atomic_fetch_nand_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic; }   // expect: P9
 extensions_text :: "#import \"Extensions/Json\"";
 
 // --- P8: system libraries without the lib prefix
