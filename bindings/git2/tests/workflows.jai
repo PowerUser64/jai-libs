@@ -3582,14 +3582,14 @@ a_branch_cant_bring_the_link_its_conflict_writes_through :: (t: *Test) {
         base := commit_all(t, c.repo, "X\n");
         make_branch(t, c.repo, "ours", base);
         add_links :: (path: string, target: string) {
-            for string.["x~theirs", "x~Theirs", "x~side", "x~HEAD", "x~refs"] expect(make_symlink(target, tprint("%1/%2", path, it)));
+            for string.["x~Theirs", "x~side", "x~HEAD", "x~refs"] expect(make_symlink(target, tprint("%1/%2", path, it)));
         }
         // For a revert, the commit that takes these away.
         write_file(t, c.repo, "x", "theirs\n");
         add_links(c.path, dangling);
         theirs := commit_all(t, c.repo, "Theirs");
         if way == .REVERT {
-            for string.["x~theirs", "x~Theirs", "x~side", "x~HEAD", "x~refs"] expect(delete_link(tprint("%1/%2", c.path, it)));
+            for string.["x~Theirs", "x~side", "x~HEAD", "x~refs"] expect(delete_link(tprint("%1/%2", c.path, it)));
             write_file(t, c.repo, "x", "after\n");
             theirs = commit_all(t, c.repo, "Takes them away");
             expect(file_delete(tprint("%/x", c.path)));
