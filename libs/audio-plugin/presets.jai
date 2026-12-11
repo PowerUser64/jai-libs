@@ -54,7 +54,7 @@ collect_presets :: ($T: Type) -> [] Preset_Info {
             } else {
                 // A float parameter's range is already the floats its field holds (round_to_the_field), so a
                 // preset at either end is in it.
-                assert(v >= p.min && v <= p.max, "audio-plugin: preset \"%\" sets % to %, outside its range % to %", preset.name, p.field, preset_number(v), preset_number(p.min), preset_number(p.max));
+                assert(v == v && v >= p.min && v <= p.max, "audio-plugin: preset \"%\" sets % to %, outside its range % to %", preset.name, p.field, preset_number(v), preset_number(p.min), preset_number(p.max));
             }
         }
         array_add(*result, info);
@@ -66,7 +66,7 @@ collect_presets :: ($T: Type) -> [] Preset_Info {
 // -6.0206, 0.333333343, 1.2345678e-07. Temporary text.
 preset_number :: (v: float64) -> string {
     if !(v == v) return "NaN";
-    if v - v != 0 return ifx v > 0 then "inf" else "-inf";
+    if !(v - v == 0) return ifx v > 0 then "inf" else "-inf";
     a := ifx v < 0 then -v else v;
     if a != 0 && (a < 1.0e-4 || a >= 1.0e15) return trim(tprint("%", formatFloat(v, mode = .SCIENTIFIC, trailing_width = 8)));
     e := 0;     // the power of ten of the first digit, as in lv2/ttl.jai's ttl_number

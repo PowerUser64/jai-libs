@@ -220,8 +220,8 @@ ordered_bits :: (x: float64) -> s64 {
 
 element_close :: (got: $T, want: T, tolerance: Testkit_Tolerance) -> bool {
     if got == want return true; // jailint: allow(float_equality) exactly equal is always close
-    nan_got := !(got == got);      // jailint: allow(float_equality) NaN test
-    nan_want := !(want == want);   // jailint: allow(float_equality) NaN test
+    nan_got := !(got == got);   // jailint: allow(float_equality) NaN test
+    nan_want := !(want == want); // jailint: allow(float_equality) NaN test
     if nan_got || nan_want return tolerance.nans_match && nan_got && nan_want;
 
     // An infinity that isn't equal is no finite distance from anything (and the bound below could overflow to one).

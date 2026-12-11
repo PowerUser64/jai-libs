@@ -141,7 +141,9 @@ case_12_momentary_is_steady :: (t: *Test) {
     expect_near(low, -23, TOLERANCE);
     expect_near(high, -23, TOLERANCE);
     // Short-term needs .SHORT_TERM, so this meter's readings leave it out.
-    for readings(*meter, samples) expect(!(it.short_term == it.short_term), "short_term should be NaN");
+    for readings(*meter, samples) {
+        expect(!(it.short_term == it.short_term), tprint("short_term should be NaN, and is % (bits 0x%)", it.short_term, formatInt((cast(*u64) *it.short_term).*, base = 16)));
+    }
 } @test
 
 // A 0.4 s burst at -23 dBFS: read every 10 ms, the highest momentary loudness is -23 wherever the burst falls.
