@@ -775,6 +775,8 @@ a_repository_s_ssh_command_is_refused_however_the_repository_sets_it :: (t: *Tes
         error = run(t, path, "by-ssh", false);
         set_variable("PATH", kept);
         expect(error.code != .OK, "fetched with no ssh");
+        // Not refused for core.sshCommand: the empty variable counted as set, and libgit2 tried `ssh`.
+        expect(!contains(error.message, "refusing to run"), error.message);
     }
     unset_variable("GIT_SSH_COMMAND");
     expect(!file_exists(log), "ran the repository's program with GIT_SSH_COMMAND empty");

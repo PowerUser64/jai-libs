@@ -96,7 +96,44 @@ arrays :: () {
     d := NewArray(4, int, x == 1);
     e := NewArray(4, int, f(initialized = false));
     s :: "NewArray(4, int, initialized = false)";
+    g := New(Pair, initialized = false);           // expect: P7
+    h := New(Pair);
+    k := New(Pair,, allocator = temp);
+    l := NewArray(4, int, false,, allocator = temp);
+    m := NewArray(1, Pair, false);
 }
+
+// --- P9: names and notes only Jacket has
+#if BUILD_OS == .LINUX host_is_linux :: true;   // expect: P9
+host_cpu :: () -> bool { return BUILD_CPU == .X64; }   // expect: P9
+timed :: () { black_box(1); }   // expect: P9
+qualified :: Basic.BUILD_OS;   // expect: P9
+both :: () { #if #exists(BUILD_OS) && BUILD_CPU == .X64 { } }   // expect: P9
+atomic_load_order :: (pointer: *$T, order: s64) -> T #intrinsic;   // expect: P9
+atomic_store_order :: (pointer: *$T, value: T, order: s64) { atomic_store(pointer, value); }
+loads :: (p: *int) -> int { return atomic_load_order(p, 1); }
+filled :: (sql: string, args: ..Any) { } @Interpolates("sql")   // expect: P9
+SYMBOL :: ".globl x"; @Module_Asm   // expect: P9
+#if #exists(BUILD_OS) has_it :: true;
+names_text :: "BUILD_OS black_box @Interpolates"; // BUILD_OS
+member :: (x: Thing) -> int { return x.black_box; } @test
+
+// --- P10: Jacket's Extensions in a library module
+#import "Extensions/Environment";   // expect: P10
+Regex :: #import "Extensions/Regex";   // expect: P10
+#if #exists(BUILD_OS) && LEVEL > 1 {
+    atomic_exchange_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic;
+    gated :: (sql: string, args: ..Any) { } @Interpolates("sql")
+    Gated_Json :: #import "Extensions/Json";
+    #if OS == .LINUX { Gated_Toml :: #import "Extensions/Toml"; }
+} else {
+    Else_Json :: #import "Extensions/Json";   // expect: P10
+    atomic_exchange_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic;   // expect: P9
+}
+#if !#exists(BUILD_OS) { Not_Json :: #import "Extensions/Json"; }   // expect: P10
+#if #exists(BUILD_OS) || LEVEL > 1 { Or_Json :: #import "Extensions/Json"; }   // expect: P10
+#if true { atomic_fetch_nand_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic; }   // expect: P9
+extensions_text :: "#import \"Extensions/Json\"";
 
 // --- P8: system libraries without the lib prefix
 m_lib :: #system_library "m";                               // expect: P8

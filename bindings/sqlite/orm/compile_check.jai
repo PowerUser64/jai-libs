@@ -79,7 +79,9 @@ check_migrations :: (schema: [] Type, migrations: [] Orm_Migration, loc := #call
 
 #scope_module
 
-#if (BUILD_OS == .LINUX || BUILD_OS == .MACOS) && !IS_CROSS_COMPILING {
+// The library has to be one for the system the compiler runs on. Without cross-compiling, which is refused here, that's
+// the system the program is for, so OS and CPU name it.
+#if (OS == .LINUX || OS == .MACOS) && !IS_CROSS_COMPILING {
     Dl :: #import "POSIX";
     CAN_LOAD_LIBRARY :: true;
 } else {
@@ -131,7 +133,7 @@ skip_note :: (reason: string, loc: Source_Code_Location) {
 
 // "vec1" in the name, so that one built before vec1 joined the archive isn't reused.
 library_file_name :: () -> string {
-    extension := ifx BUILD_OS == .MACOS then "dylib" else "so";
+    extension := ifx OS == .MACOS then "dylib" else "so";
     return tprint("libsqlite3_check_%_vec1.%", C.VERSION, extension);
 }
 
@@ -158,10 +160,10 @@ shared_library :: () -> string {
 }
 
 host_archive :: () -> string {
-    #if BUILD_OS == .LINUX && BUILD_CPU == .X64        return tprint("%../lib/linux-x64/libsqlite3.a", #filepath);
-    else #if BUILD_OS == .LINUX && BUILD_CPU == .ARM64 return tprint("%../lib/linux-arm64/libsqlite3.a", #filepath);
-    else #if BUILD_OS == .MACOS && BUILD_CPU == .ARM64 return tprint("%../lib/macos-arm64/libsqlite3.a", #filepath);
-    else #if BUILD_OS == .MACOS && BUILD_CPU == .X64   return tprint("%../lib/macos-x64/libsqlite3.a", #filepath);
+    #if OS == .LINUX && CPU == .X64        return tprint("%../lib/linux-x64/libsqlite3.a", #filepath);
+    else #if OS == .LINUX && CPU == .ARM64 return tprint("%../lib/linux-arm64/libsqlite3.a", #filepath);
+    else #if OS == .MACOS && CPU == .ARM64 return tprint("%../lib/macos-arm64/libsqlite3.a", #filepath);
+    else #if OS == .MACOS && CPU == .X64   return tprint("%../lib/macos-x64/libsqlite3.a", #filepath);
     else return "";
 }
 
@@ -183,7 +185,7 @@ build_check_library :: (path: string, folder: string) -> bool {
         if !archive || !file_exists(archive) return false;
         make_directory_if_it_does_not_exist(folder);
         temporary := tprint("%.%.tmp", path, cast(int) Dl.getpid());
-        link := ifx BUILD_OS == .MACOS
+        link := ifx OS == .MACOS
             then tprint("cc -dynamiclib -o % -Wl,-force_load,%", shell_quoted(temporary), shell_quoted(archive))
             else tprint("cc -shared -o % -Wl,--whole-archive % -Wl,--no-whole-archive -lm -lpthread", shell_quoted(temporary), shell_quoted(archive));
         command := tprint("% 2>/dev/null && mv % %", link, shell_quoted(temporary), shell_quoted(path));
