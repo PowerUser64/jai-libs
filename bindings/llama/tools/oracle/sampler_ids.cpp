@@ -57,6 +57,14 @@ int main() {
     llama_sampler_chain_add(c, llama_sampler_init_dist(1234567));
     run("TYPICAL", c);
 
+    // min-p alone before the pick, at a level that removes most candidates: of 64 logits an eighth apart, only those
+    // within ln(1/0.3) = 1.20 of the largest stay, 10 of them.
+    llama_sampler * e = chain();
+    llama_sampler_chain_add(e, llama_sampler_init_min_p(0.3f, 1));
+    llama_sampler_chain_add(e, llama_sampler_init_temp(1.0f));
+    llama_sampler_chain_add(e, llama_sampler_init_dist(99));
+    run("MIN_P", e);
+
     llama_sampler * d = chain();
     llama_sampler_chain_add(d, llama_sampler_init_greedy());
     run("GREEDY", d);

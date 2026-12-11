@@ -418,7 +418,7 @@ Midi_Byte_Stream :: struct {
 }
 
 for_expansion :: (s: Midi_Byte_Stream, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "midi_messages: goes forward, by value");
+    #assert flags == 0 "midi_messages: goes forward, by value";
     it: Midi_Message;
     it_index := -1;
     next := 0;

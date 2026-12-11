@@ -1180,920 +1180,920 @@ string FunctionNameType_kPanPosCenterX PanPosCenterX
 string FunctionNameType_kPanPosCenterY PanPosCenterY
 string FunctionNameType_kPanPosCenterZ PanPosCenterZ
 struct ViewRect size 16 align 4
-field ViewRect.left 0
-field ViewRect.top 4
-field ViewRect.right 8
-field ViewRect.bottom 12
+field ViewRect.left 0 size 4 signed
+field ViewRect.top 4 size 4 signed
+field ViewRect.right 8 size 4 signed
+field ViewRect.bottom 12 size 4 signed
 struct NoteExpressionValueDescription size 32 align 8
-field NoteExpressionValueDescription.defaultValue 0
-field NoteExpressionValueDescription.minimum 8
-field NoteExpressionValueDescription.maximum 16
-field NoteExpressionValueDescription.stepCount 24
+field NoteExpressionValueDescription.defaultValue 0 size 8 float
+field NoteExpressionValueDescription.minimum 8 size 8 float
+field NoteExpressionValueDescription.maximum 16 size 8 float
+field NoteExpressionValueDescription.stepCount 24 size 4 signed
 struct NoteExpressionValueEvent size 16 align 8
-field NoteExpressionValueEvent.typeId 0
-field NoteExpressionValueEvent.noteId 4
-field NoteExpressionValueEvent.value 8
+field NoteExpressionValueEvent.typeId 0 size 4 unsigned
+field NoteExpressionValueEvent.noteId 4 size 4 signed
+field NoteExpressionValueEvent.value 8 size 8 float
 struct NoteExpressionIntValueEvent size 16 align 8
-field NoteExpressionIntValueEvent.typeId 0
-field NoteExpressionIntValueEvent.noteId 4
-field NoteExpressionIntValueEvent.value 8
+field NoteExpressionIntValueEvent.typeId 0 size 4 unsigned
+field NoteExpressionIntValueEvent.noteId 4 size 4 signed
+field NoteExpressionIntValueEvent.value 8 size 8 unsigned
 struct NoteExpressionTextEvent size 24 align 8
-field NoteExpressionTextEvent.typeId 0
-field NoteExpressionTextEvent.noteId 4
-field NoteExpressionTextEvent.textLen 8
-field NoteExpressionTextEvent.text 16
+field NoteExpressionTextEvent.typeId 0 size 4 unsigned
+field NoteExpressionTextEvent.noteId 4 size 4 signed
+field NoteExpressionTextEvent.textLen 8 size 4 unsigned
+field NoteExpressionTextEvent.text 16 size 8
 struct NoteExpressionTypeInfo size 816 align 8
-field NoteExpressionTypeInfo.typeId 0
-field NoteExpressionTypeInfo.title 4
-field NoteExpressionTypeInfo.shortTitle 260
-field NoteExpressionTypeInfo.units 516
-field NoteExpressionTypeInfo.unitId 772
-field NoteExpressionTypeInfo.valueDesc 776
-field NoteExpressionTypeInfo.associatedParameterId 808
-field NoteExpressionTypeInfo.flags 812
+field NoteExpressionTypeInfo.typeId 0 size 4 unsigned
+field NoteExpressionTypeInfo.title 4 size 256
+field NoteExpressionTypeInfo.shortTitle 260 size 256
+field NoteExpressionTypeInfo.units 516 size 256
+field NoteExpressionTypeInfo.unitId 772 size 4 signed
+field NoteExpressionTypeInfo.valueDesc 776 size 32
+field NoteExpressionTypeInfo.associatedParameterId 808 size 4 unsigned
+field NoteExpressionTypeInfo.flags 812 size 4 signed
 struct KeyswitchInfo size 536 align 4
-field KeyswitchInfo.typeId 0
-field KeyswitchInfo.title 4
-field KeyswitchInfo.shortTitle 260
-field KeyswitchInfo.keyswitchMin 516
-field KeyswitchInfo.keyswitchMax 520
-field KeyswitchInfo.keyRemapped 524
-field KeyswitchInfo.unitId 528
-field KeyswitchInfo.flags 532
+field KeyswitchInfo.typeId 0 size 4 unsigned
+field KeyswitchInfo.title 4 size 256
+field KeyswitchInfo.shortTitle 260 size 256
+field KeyswitchInfo.keyswitchMin 516 size 4 signed
+field KeyswitchInfo.keyswitchMax 520 size 4 signed
+field KeyswitchInfo.keyRemapped 524 size 4 signed
+field KeyswitchInfo.unitId 528 size 4 signed
+field KeyswitchInfo.flags 532 size 4 signed
 struct PhysicalUIMap size 8 align 4
-field PhysicalUIMap.physicalUITypeID 0
-field PhysicalUIMap.noteExpressionTypeID 4
+field PhysicalUIMap.physicalUITypeID 0 size 4 unsigned
+field PhysicalUIMap.noteExpressionTypeID 4 size 4 unsigned
 struct PhysicalUIMapList size 16 align 8
-field PhysicalUIMapList.count 0
-field PhysicalUIMapList.map 8
+field PhysicalUIMapList.count 0 size 4 unsigned
+field PhysicalUIMapList.map 8 size 8
 struct PFactoryInfo size 452 align 4
-field PFactoryInfo.vendor 0
-field PFactoryInfo.url 64
-field PFactoryInfo.email 320
-field PFactoryInfo.flags 448
+field PFactoryInfo.vendor 0 size 64
+field PFactoryInfo.url 64 size 256
+field PFactoryInfo.email 320 size 128
+field PFactoryInfo.flags 448 size 4 signed
 struct PClassInfo size 116 align 4
-field PClassInfo.cid 0
-field PClassInfo.cardinality 16
-field PClassInfo.category 20
-field PClassInfo.name 52
+field PClassInfo.cid 0 size 16
+field PClassInfo.cardinality 16 size 4 signed
+field PClassInfo.category 20 size 32
+field PClassInfo.name 52 size 64
 struct PClassInfo2 size 440 align 4
-field PClassInfo2.cid 0
-field PClassInfo2.cardinality 16
-field PClassInfo2.category 20
-field PClassInfo2.name 52
-field PClassInfo2.classFlags 116
-field PClassInfo2.subCategories 120
-field PClassInfo2.vendor 248
-field PClassInfo2.version 312
-field PClassInfo2.sdkVersion 376
+field PClassInfo2.cid 0 size 16
+field PClassInfo2.cardinality 16 size 4 signed
+field PClassInfo2.category 20 size 32
+field PClassInfo2.name 52 size 64
+field PClassInfo2.classFlags 116 size 4 unsigned
+field PClassInfo2.subCategories 120 size 128
+field PClassInfo2.vendor 248 size 64
+field PClassInfo2.version 312 size 64
+field PClassInfo2.sdkVersion 376 size 64
 struct PClassInfoW size 696 align 4
-field PClassInfoW.cid 0
-field PClassInfoW.cardinality 16
-field PClassInfoW.category 20
-field PClassInfoW.name 52
-field PClassInfoW.classFlags 180
-field PClassInfoW.subCategories 184
-field PClassInfoW.vendor 312
-field PClassInfoW.version 440
-field PClassInfoW.sdkVersion 568
+field PClassInfoW.cid 0 size 16
+field PClassInfoW.cardinality 16 size 4 signed
+field PClassInfoW.category 20 size 32
+field PClassInfoW.name 52 size 128
+field PClassInfoW.classFlags 180 size 4 unsigned
+field PClassInfoW.subCategories 184 size 128
+field PClassInfoW.vendor 312 size 128
+field PClassInfoW.version 440 size 128
+field PClassInfoW.sdkVersion 568 size 128
 struct BusInfo size 276 align 4
-field BusInfo.mediaType 0
-field BusInfo.direction 4
-field BusInfo.channelCount 8
-field BusInfo.name 12
-field BusInfo.busType 268
-field BusInfo.flags 272
+field BusInfo.mediaType 0 size 4 signed
+field BusInfo.direction 4 size 4 signed
+field BusInfo.channelCount 8 size 4 signed
+field BusInfo.name 12 size 256
+field BusInfo.busType 268 size 4 signed
+field BusInfo.flags 272 size 4 unsigned
 struct RoutingInfo size 12 align 4
-field RoutingInfo.mediaType 0
-field RoutingInfo.busIndex 4
-field RoutingInfo.channel 8
+field RoutingInfo.mediaType 0 size 4 signed
+field RoutingInfo.busIndex 4 size 4 signed
+field RoutingInfo.channel 8 size 4 signed
 struct ParameterInfo size 792 align 8
-field ParameterInfo.id 0
-field ParameterInfo.title 4
-field ParameterInfo.shortTitle 260
-field ParameterInfo.units 516
-field ParameterInfo.stepCount 772
-field ParameterInfo.defaultNormalizedValue 776
-field ParameterInfo.unitId 784
-field ParameterInfo.flags 788
+field ParameterInfo.id 0 size 4 unsigned
+field ParameterInfo.title 4 size 256
+field ParameterInfo.shortTitle 260 size 256
+field ParameterInfo.units 516 size 256
+field ParameterInfo.stepCount 772 size 4 signed
+field ParameterInfo.defaultNormalizedValue 776 size 8 float
+field ParameterInfo.unitId 784 size 4 signed
+field ParameterInfo.flags 788 size 4 signed
 struct FrameRate size 8 align 4
-field FrameRate.framesPerSecond 0
-field FrameRate.flags 4
+field FrameRate.framesPerSecond 0 size 4 unsigned
+field FrameRate.flags 4 size 4 unsigned
 struct Chord size 4 align 2
-field Chord.keyNote 0
-field Chord.rootNote 1
-field Chord.chordMask 2
+field Chord.keyNote 0 size 1 unsigned
+field Chord.rootNote 1 size 1 unsigned
+field Chord.chordMask 2 size 2 signed
 struct ProcessContext size 112 align 8
-field ProcessContext.state 0
-field ProcessContext.sampleRate 8
-field ProcessContext.projectTimeSamples 16
-field ProcessContext.systemTime 24
-field ProcessContext.continousTimeSamples 32
-field ProcessContext.projectTimeMusic 40
-field ProcessContext.barPositionMusic 48
-field ProcessContext.cycleStartMusic 56
-field ProcessContext.cycleEndMusic 64
-field ProcessContext.tempo 72
-field ProcessContext.timeSigNumerator 80
-field ProcessContext.timeSigDenominator 84
-field ProcessContext.chord 88
-field ProcessContext.smpteOffsetSubframes 92
-field ProcessContext.frameRate 96
-field ProcessContext.samplesToNextClock 104
+field ProcessContext.state 0 size 4 unsigned
+field ProcessContext.sampleRate 8 size 8 float
+field ProcessContext.projectTimeSamples 16 size 8 signed
+field ProcessContext.systemTime 24 size 8 signed
+field ProcessContext.continousTimeSamples 32 size 8 signed
+field ProcessContext.projectTimeMusic 40 size 8 float
+field ProcessContext.barPositionMusic 48 size 8 float
+field ProcessContext.cycleStartMusic 56 size 8 float
+field ProcessContext.cycleEndMusic 64 size 8 float
+field ProcessContext.tempo 72 size 8 float
+field ProcessContext.timeSigNumerator 80 size 4 signed
+field ProcessContext.timeSigDenominator 84 size 4 signed
+field ProcessContext.chord 88 size 4
+field ProcessContext.smpteOffsetSubframes 92 size 4 signed
+field ProcessContext.frameRate 96 size 8
+field ProcessContext.samplesToNextClock 104 size 4 signed
 struct NoteOnEvent size 20 align 4
-field NoteOnEvent.channel 0
-field NoteOnEvent.pitch 2
-field NoteOnEvent.tuning 4
-field NoteOnEvent.velocity 8
-field NoteOnEvent.length 12
-field NoteOnEvent.noteId 16
+field NoteOnEvent.channel 0 size 2 signed
+field NoteOnEvent.pitch 2 size 2 signed
+field NoteOnEvent.tuning 4 size 4 float
+field NoteOnEvent.velocity 8 size 4 float
+field NoteOnEvent.length 12 size 4 signed
+field NoteOnEvent.noteId 16 size 4 signed
 struct NoteOffEvent size 16 align 4
-field NoteOffEvent.channel 0
-field NoteOffEvent.pitch 2
-field NoteOffEvent.velocity 4
-field NoteOffEvent.noteId 8
-field NoteOffEvent.tuning 12
+field NoteOffEvent.channel 0 size 2 signed
+field NoteOffEvent.pitch 2 size 2 signed
+field NoteOffEvent.velocity 4 size 4 float
+field NoteOffEvent.noteId 8 size 4 signed
+field NoteOffEvent.tuning 12 size 4 float
 struct DataEvent size 16 align 8
-field DataEvent.size 0
-field DataEvent.type 4
-field DataEvent.bytes 8
+field DataEvent.size 0 size 4 unsigned
+field DataEvent.type 4 size 4 unsigned
+field DataEvent.bytes 8 size 8
 struct PolyPressureEvent size 12 align 4
-field PolyPressureEvent.channel 0
-field PolyPressureEvent.pitch 2
-field PolyPressureEvent.pressure 4
-field PolyPressureEvent.noteId 8
+field PolyPressureEvent.channel 0 size 2 signed
+field PolyPressureEvent.pitch 2 size 2 signed
+field PolyPressureEvent.pressure 4 size 4 float
+field PolyPressureEvent.noteId 8 size 4 signed
 struct ChordEvent size 16 align 8
-field ChordEvent.root 0
-field ChordEvent.bassNote 2
-field ChordEvent.mask 4
-field ChordEvent.textLen 6
-field ChordEvent.text 8
+field ChordEvent.root 0 size 2 signed
+field ChordEvent.bassNote 2 size 2 signed
+field ChordEvent.mask 4 size 2 signed
+field ChordEvent.textLen 6 size 2 unsigned
+field ChordEvent.text 8 size 8
 struct ScaleEvent size 16 align 8
-field ScaleEvent.root 0
-field ScaleEvent.mask 2
-field ScaleEvent.textLen 4
-field ScaleEvent.text 8
+field ScaleEvent.root 0 size 2 signed
+field ScaleEvent.mask 2 size 2 signed
+field ScaleEvent.textLen 4 size 2 unsigned
+field ScaleEvent.text 8 size 8
 struct LegacyMIDICCOutEvent size 4 align 1
-field LegacyMIDICCOutEvent.controlNumber 0
-field LegacyMIDICCOutEvent.channel 1
-field LegacyMIDICCOutEvent.value 2
-field LegacyMIDICCOutEvent.value2 3
+field LegacyMIDICCOutEvent.controlNumber 0 size 1 unsigned
+field LegacyMIDICCOutEvent.channel 1 size 1 char
+field LegacyMIDICCOutEvent.value 2 size 1 char
+field LegacyMIDICCOutEvent.value2 3 size 1 char
 struct Event size 48 align 8
-field Event.busIndex 0
-field Event.sampleOffset 4
-field Event.ppqPosition 8
-field Event.flags 16
-field Event.type 18
-field Event.noteOn 24
-field Event.noteOff 24
-field Event.data 24
-field Event.polyPressure 24
-field Event.noteExpressionValue 24
-field Event.noteExpressionText 24
-field Event.noteExpressionIntValue 24
-field Event.chord 24
-field Event.scale 24
-field Event.midiCCOut 24
+field Event.busIndex 0 size 4 signed
+field Event.sampleOffset 4 size 4 signed
+field Event.ppqPosition 8 size 8 float
+field Event.flags 16 size 2 unsigned
+field Event.type 18 size 2 unsigned
+field Event.noteOn 24 size 20
+field Event.noteOff 24 size 16
+field Event.data 24 size 16
+field Event.polyPressure 24 size 12
+field Event.noteExpressionValue 24 size 16
+field Event.noteExpressionText 24 size 24
+field Event.noteExpressionIntValue 24 size 16
+field Event.chord 24 size 16
+field Event.scale 24 size 16
+field Event.midiCCOut 24 size 4
 struct RepresentationInfo size 256 align 1
-field RepresentationInfo.vendor 0
-field RepresentationInfo.name 64
-field RepresentationInfo.version 128
-field RepresentationInfo.host 192
+field RepresentationInfo.vendor 0 size 64
+field RepresentationInfo.name 64 size 64
+field RepresentationInfo.version 128 size 64
+field RepresentationInfo.host 192 size 64
 struct IContextMenuItem size 264 align 4
-field IContextMenuItem.name 0
-field IContextMenuItem.tag 256
-field IContextMenuItem.flags 260
+field IContextMenuItem.name 0 size 256
+field IContextMenuItem.tag 256 size 4 signed
+field IContextMenuItem.flags 260 size 4 signed
 struct DataExchangeBlock size 16 align 8
-field DataExchangeBlock.data 0
-field DataExchangeBlock.size 8
-field DataExchangeBlock.blockID 12
+field DataExchangeBlock.data 0 size 8
+field DataExchangeBlock.size 8 size 4 unsigned
+field DataExchangeBlock.blockID 12 size 4 unsigned
 struct ProcessSetup size 24 align 8
-field ProcessSetup.processMode 0
-field ProcessSetup.symbolicSampleSize 4
-field ProcessSetup.maxSamplesPerBlock 8
-field ProcessSetup.sampleRate 16
+field ProcessSetup.processMode 0 size 4 signed
+field ProcessSetup.symbolicSampleSize 4 size 4 signed
+field ProcessSetup.maxSamplesPerBlock 8 size 4 signed
+field ProcessSetup.sampleRate 16 size 8 float
 struct AudioBusBuffers size 24 align 8
-field AudioBusBuffers.numChannels 0
-field AudioBusBuffers.silenceFlags 8
-field AudioBusBuffers.channelBuffers32 16
-field AudioBusBuffers.channelBuffers64 16
+field AudioBusBuffers.numChannels 0 size 4 signed
+field AudioBusBuffers.silenceFlags 8 size 8 unsigned
+field AudioBusBuffers.channelBuffers32 16 size 8
+field AudioBusBuffers.channelBuffers64 16 size 8
 struct ProcessData size 80 align 8
-field ProcessData.processMode 0
-field ProcessData.symbolicSampleSize 4
-field ProcessData.numSamples 8
-field ProcessData.numInputs 12
-field ProcessData.numOutputs 16
-field ProcessData.inputs 24
-field ProcessData.outputs 32
-field ProcessData.inputParameterChanges 40
-field ProcessData.outputParameterChanges 48
-field ProcessData.inputEvents 56
-field ProcessData.outputEvents 64
-field ProcessData.processContext 72
+field ProcessData.processMode 0 size 4 signed
+field ProcessData.symbolicSampleSize 4 size 4 signed
+field ProcessData.numSamples 8 size 4 signed
+field ProcessData.numInputs 12 size 4 signed
+field ProcessData.numOutputs 16 size 4 signed
+field ProcessData.inputs 24 size 8
+field ProcessData.outputs 32 size 8
+field ProcessData.inputParameterChanges 40 size 8
+field ProcessData.outputParameterChanges 48 size 8
+field ProcessData.inputEvents 56 size 8
+field ProcessData.outputEvents 64 size 8
+field ProcessData.processContext 72 size 8
 struct Midi2Controller size 2 align 1
-field Midi2Controller.byte1 0
-field Midi2Controller.byte2 1
+field Midi2Controller.byte1 0 size 1 unsigned
+field Midi2Controller.byte2 1 size 1 unsigned
 struct Midi2ControllerParamIDAssignment size 12 align 4
-field Midi2ControllerParamIDAssignment.pId 0
-field Midi2ControllerParamIDAssignment.busIndex 4
-field Midi2ControllerParamIDAssignment.channel 8
-field Midi2ControllerParamIDAssignment.controller 9
+field Midi2ControllerParamIDAssignment.pId 0 size 4 unsigned
+field Midi2ControllerParamIDAssignment.busIndex 4 size 4 signed
+field Midi2ControllerParamIDAssignment.channel 8 size 1 unsigned
+field Midi2ControllerParamIDAssignment.controller 9 size 2
 struct Midi2ControllerParamIDAssignmentList size 16 align 8
-field Midi2ControllerParamIDAssignmentList.count 0
-field Midi2ControllerParamIDAssignmentList.map 8
+field Midi2ControllerParamIDAssignmentList.count 0 size 4 unsigned
+field Midi2ControllerParamIDAssignmentList.map 8 size 8
 struct Midi1ControllerParamIDAssignment size 12 align 4
-field Midi1ControllerParamIDAssignment.pId 0
-field Midi1ControllerParamIDAssignment.busIndex 4
-field Midi1ControllerParamIDAssignment.channel 8
-field Midi1ControllerParamIDAssignment.controller 10
+field Midi1ControllerParamIDAssignment.pId 0 size 4 unsigned
+field Midi1ControllerParamIDAssignment.busIndex 4 size 4 signed
+field Midi1ControllerParamIDAssignment.channel 8 size 1 unsigned
+field Midi1ControllerParamIDAssignment.controller 10 size 2 signed
 struct Midi1ControllerParamIDAssignmentList size 16 align 8
-field Midi1ControllerParamIDAssignmentList.count 0
-field Midi1ControllerParamIDAssignmentList.map 8
+field Midi1ControllerParamIDAssignmentList.count 0 size 4 unsigned
+field Midi1ControllerParamIDAssignmentList.map 8 size 8
 struct NoteOnOrchestralArticulation_Variations size 16 align 1
-field NoteOnOrchestralArticulation_Variations.variation 0
+field NoteOnOrchestralArticulation_Variations.variation 0 size 16
 struct NoteOnOrchestralArticulation_ClassificationVariations size 272 align 1
-field NoteOnOrchestralArticulation_ClassificationVariations.classification 0
+field NoteOnOrchestralArticulation_ClassificationVariations.classification 0 size 272
 struct TransportPosition size 16 align 8
-field TransportPosition.type 0
-field TransportPosition.samples 8
-field TransportPosition.quarterNotes 8
+field TransportPosition.type 0 size 4
+field TransportPosition.samples 8 size 8 signed
+field TransportPosition.quarterNotes 8 size 8 float
 struct UnitInfo size 268 align 4
-field UnitInfo.id 0
-field UnitInfo.parentUnitId 4
-field UnitInfo.name 8
-field UnitInfo.programListId 264
+field UnitInfo.id 0 size 4 signed
+field UnitInfo.parentUnitId 4 size 4 signed
+field UnitInfo.name 8 size 256
+field UnitInfo.programListId 264 size 4 signed
 struct ProgramListInfo size 264 align 4
-field ProgramListInfo.id 0
-field ProgramListInfo.name 4
-field ProgramListInfo.programCount 260
+field ProgramListInfo.id 0 size 4 signed
+field ProgramListInfo.name 4 size 256
+field ProgramListInfo.programCount 260 size 4 signed
 struct FUnknownVtbl size 24 align 8
-field FUnknownVtbl.queryInterface 0
-field FUnknownVtbl.addRef 8
-field FUnknownVtbl.release 16
+field FUnknownVtbl.queryInterface 0 size 8
+field FUnknownVtbl.addRef 8 size 8
+field FUnknownVtbl.release 16 size 8
 struct FUnknown size 8 align 8
-field FUnknown.lpVtbl 0
+field FUnknown.lpVtbl 0 size 8
 iid FUnknown_iid 0000000000000000c000000000000046
 struct IPlugViewContentScaleSupportVtbl size 32 align 8
-field IPlugViewContentScaleSupportVtbl.queryInterface 0
-field IPlugViewContentScaleSupportVtbl.addRef 8
-field IPlugViewContentScaleSupportVtbl.release 16
-field IPlugViewContentScaleSupportVtbl.setContentScaleFactor 24
+field IPlugViewContentScaleSupportVtbl.queryInterface 0 size 8
+field IPlugViewContentScaleSupportVtbl.addRef 8 size 8
+field IPlugViewContentScaleSupportVtbl.release 16 size 8
+field IPlugViewContentScaleSupportVtbl.setContentScaleFactor 24 size 8
 struct IPlugViewContentScaleSupport size 8 align 8
-field IPlugViewContentScaleSupport.lpVtbl 0
+field IPlugViewContentScaleSupport.lpVtbl 0 size 8
 iid IPlugViewContentScaleSupport_iid 65ed96908ac445258aadef7a72ea703f
 struct IPlugViewVtbl size 120 align 8
-field IPlugViewVtbl.queryInterface 0
-field IPlugViewVtbl.addRef 8
-field IPlugViewVtbl.release 16
-field IPlugViewVtbl.isPlatformTypeSupported 24
-field IPlugViewVtbl.attached 32
-field IPlugViewVtbl.removed 40
-field IPlugViewVtbl.onWheel 48
-field IPlugViewVtbl.onKeyDown 56
-field IPlugViewVtbl.onKeyUp 64
-field IPlugViewVtbl.getSize 72
-field IPlugViewVtbl.onSize 80
-field IPlugViewVtbl.onFocus 88
-field IPlugViewVtbl.setFrame 96
-field IPlugViewVtbl.canResize 104
-field IPlugViewVtbl.checkSizeConstraint 112
+field IPlugViewVtbl.queryInterface 0 size 8
+field IPlugViewVtbl.addRef 8 size 8
+field IPlugViewVtbl.release 16 size 8
+field IPlugViewVtbl.isPlatformTypeSupported 24 size 8
+field IPlugViewVtbl.attached 32 size 8
+field IPlugViewVtbl.removed 40 size 8
+field IPlugViewVtbl.onWheel 48 size 8
+field IPlugViewVtbl.onKeyDown 56 size 8
+field IPlugViewVtbl.onKeyUp 64 size 8
+field IPlugViewVtbl.getSize 72 size 8
+field IPlugViewVtbl.onSize 80 size 8
+field IPlugViewVtbl.onFocus 88 size 8
+field IPlugViewVtbl.setFrame 96 size 8
+field IPlugViewVtbl.canResize 104 size 8
+field IPlugViewVtbl.checkSizeConstraint 112 size 8
 struct IPlugView size 8 align 8
-field IPlugView.lpVtbl 0
+field IPlugView.lpVtbl 0 size 8
 iid IPlugView_iid 5bc32507d06049eaa6151b522b755b29
 struct IPlugFrameVtbl size 32 align 8
-field IPlugFrameVtbl.queryInterface 0
-field IPlugFrameVtbl.addRef 8
-field IPlugFrameVtbl.release 16
-field IPlugFrameVtbl.resizeView 24
+field IPlugFrameVtbl.queryInterface 0 size 8
+field IPlugFrameVtbl.addRef 8 size 8
+field IPlugFrameVtbl.release 16 size 8
+field IPlugFrameVtbl.resizeView 24 size 8
 struct IPlugFrame size 8 align 8
-field IPlugFrame.lpVtbl 0
+field IPlugFrame.lpVtbl 0 size 8
 iid IPlugFrame_iid 367faf01afa946938d4da2a0ed0882a3
 struct Linux_IEventHandlerVtbl size 32 align 8
-field Linux_IEventHandlerVtbl.queryInterface 0
-field Linux_IEventHandlerVtbl.addRef 8
-field Linux_IEventHandlerVtbl.release 16
-field Linux_IEventHandlerVtbl.onFDIsSet 24
+field Linux_IEventHandlerVtbl.queryInterface 0 size 8
+field Linux_IEventHandlerVtbl.addRef 8 size 8
+field Linux_IEventHandlerVtbl.release 16 size 8
+field Linux_IEventHandlerVtbl.onFDIsSet 24 size 8
 struct Linux_IEventHandler size 8 align 8
-field Linux_IEventHandler.lpVtbl 0
+field Linux_IEventHandler.lpVtbl 0 size 8
 iid Linux_IEventHandler_iid 561e65c913a0496f813a2c35654d7983
 struct Linux_ITimerHandlerVtbl size 32 align 8
-field Linux_ITimerHandlerVtbl.queryInterface 0
-field Linux_ITimerHandlerVtbl.addRef 8
-field Linux_ITimerHandlerVtbl.release 16
-field Linux_ITimerHandlerVtbl.onTimer 24
+field Linux_ITimerHandlerVtbl.queryInterface 0 size 8
+field Linux_ITimerHandlerVtbl.addRef 8 size 8
+field Linux_ITimerHandlerVtbl.release 16 size 8
+field Linux_ITimerHandlerVtbl.onTimer 24 size 8
 struct Linux_ITimerHandler size 8 align 8
-field Linux_ITimerHandler.lpVtbl 0
+field Linux_ITimerHandler.lpVtbl 0 size 8
 iid Linux_ITimerHandler_iid 10bdd94f41424774821fad8feca72ca9
 struct Linux_IRunLoopVtbl size 56 align 8
-field Linux_IRunLoopVtbl.queryInterface 0
-field Linux_IRunLoopVtbl.addRef 8
-field Linux_IRunLoopVtbl.release 16
-field Linux_IRunLoopVtbl.registerEventHandler 24
-field Linux_IRunLoopVtbl.unregisterEventHandler 32
-field Linux_IRunLoopVtbl.registerTimer 40
-field Linux_IRunLoopVtbl.unregisterTimer 48
+field Linux_IRunLoopVtbl.queryInterface 0 size 8
+field Linux_IRunLoopVtbl.addRef 8 size 8
+field Linux_IRunLoopVtbl.release 16 size 8
+field Linux_IRunLoopVtbl.registerEventHandler 24 size 8
+field Linux_IRunLoopVtbl.unregisterEventHandler 32 size 8
+field Linux_IRunLoopVtbl.registerTimer 40 size 8
+field Linux_IRunLoopVtbl.unregisterTimer 48 size 8
 struct Linux_IRunLoop size 8 align 8
-field Linux_IRunLoop.lpVtbl 0
+field Linux_IRunLoop.lpVtbl 0 size 8
 iid Linux_IRunLoop_iid 18c3536697764f1a9c5b83857a871389
 struct IBStreamVtbl size 56 align 8
-field IBStreamVtbl.queryInterface 0
-field IBStreamVtbl.addRef 8
-field IBStreamVtbl.release 16
-field IBStreamVtbl.read 24
-field IBStreamVtbl.write 32
-field IBStreamVtbl.seek 40
-field IBStreamVtbl.tell 48
+field IBStreamVtbl.queryInterface 0 size 8
+field IBStreamVtbl.addRef 8 size 8
+field IBStreamVtbl.release 16 size 8
+field IBStreamVtbl.read 24 size 8
+field IBStreamVtbl.write 32 size 8
+field IBStreamVtbl.seek 40 size 8
+field IBStreamVtbl.tell 48 size 8
 struct IBStream size 8 align 8
-field IBStream.lpVtbl 0
+field IBStream.lpVtbl 0 size 8
 iid IBStream_iid c3bf6ea2309947529b6bf9901ee33e9b
 struct ISizeableStreamVtbl size 40 align 8
-field ISizeableStreamVtbl.queryInterface 0
-field ISizeableStreamVtbl.addRef 8
-field ISizeableStreamVtbl.release 16
-field ISizeableStreamVtbl.getStreamSize 24
-field ISizeableStreamVtbl.setStreamSize 32
+field ISizeableStreamVtbl.queryInterface 0 size 8
+field ISizeableStreamVtbl.addRef 8 size 8
+field ISizeableStreamVtbl.release 16 size 8
+field ISizeableStreamVtbl.getStreamSize 24 size 8
+field ISizeableStreamVtbl.setStreamSize 32 size 8
 struct ISizeableStream size 8 align 8
-field ISizeableStream.lpVtbl 0
+field ISizeableStream.lpVtbl 0 size 8
 iid ISizeableStream_iid 04f9549ee02f4e6e87e86a8747f4e17f
 struct INoteExpressionControllerVtbl size 56 align 8
-field INoteExpressionControllerVtbl.queryInterface 0
-field INoteExpressionControllerVtbl.addRef 8
-field INoteExpressionControllerVtbl.release 16
-field INoteExpressionControllerVtbl.getNoteExpressionCount 24
-field INoteExpressionControllerVtbl.getNoteExpressionInfo 32
-field INoteExpressionControllerVtbl.getNoteExpressionStringByValue 40
-field INoteExpressionControllerVtbl.getNoteExpressionValueByString 48
+field INoteExpressionControllerVtbl.queryInterface 0 size 8
+field INoteExpressionControllerVtbl.addRef 8 size 8
+field INoteExpressionControllerVtbl.release 16 size 8
+field INoteExpressionControllerVtbl.getNoteExpressionCount 24 size 8
+field INoteExpressionControllerVtbl.getNoteExpressionInfo 32 size 8
+field INoteExpressionControllerVtbl.getNoteExpressionStringByValue 40 size 8
+field INoteExpressionControllerVtbl.getNoteExpressionValueByString 48 size 8
 struct INoteExpressionController size 8 align 8
-field INoteExpressionController.lpVtbl 0
+field INoteExpressionController.lpVtbl 0 size 8
 iid INoteExpressionController_iid b7f8f85941234872911695814f3721a3
 struct IKeyswitchControllerVtbl size 40 align 8
-field IKeyswitchControllerVtbl.queryInterface 0
-field IKeyswitchControllerVtbl.addRef 8
-field IKeyswitchControllerVtbl.release 16
-field IKeyswitchControllerVtbl.getKeyswitchCount 24
-field IKeyswitchControllerVtbl.getKeyswitchInfo 32
+field IKeyswitchControllerVtbl.queryInterface 0 size 8
+field IKeyswitchControllerVtbl.addRef 8 size 8
+field IKeyswitchControllerVtbl.release 16 size 8
+field IKeyswitchControllerVtbl.getKeyswitchCount 24 size 8
+field IKeyswitchControllerVtbl.getKeyswitchInfo 32 size 8
 struct IKeyswitchController size 8 align 8
-field IKeyswitchController.lpVtbl 0
+field IKeyswitchController.lpVtbl 0 size 8
 iid IKeyswitchController_iid 1f2f76d3bffb4b96b99527a55ebccef4
 struct INoteExpressionPhysicalUIMappingVtbl size 32 align 8
-field INoteExpressionPhysicalUIMappingVtbl.queryInterface 0
-field INoteExpressionPhysicalUIMappingVtbl.addRef 8
-field INoteExpressionPhysicalUIMappingVtbl.release 16
-field INoteExpressionPhysicalUIMappingVtbl.getPhysicalUIMapping 24
+field INoteExpressionPhysicalUIMappingVtbl.queryInterface 0 size 8
+field INoteExpressionPhysicalUIMappingVtbl.addRef 8 size 8
+field INoteExpressionPhysicalUIMappingVtbl.release 16 size 8
+field INoteExpressionPhysicalUIMappingVtbl.getPhysicalUIMapping 24 size 8
 struct INoteExpressionPhysicalUIMapping size 8 align 8
-field INoteExpressionPhysicalUIMapping.lpVtbl 0
+field INoteExpressionPhysicalUIMapping.lpVtbl 0 size 8
 iid INoteExpressionPhysicalUIMapping_iid b03078ff94d24ac890ccd303d4133324
 struct IPluginBaseVtbl size 40 align 8
-field IPluginBaseVtbl.queryInterface 0
-field IPluginBaseVtbl.addRef 8
-field IPluginBaseVtbl.release 16
-field IPluginBaseVtbl.initialize 24
-field IPluginBaseVtbl.terminate 32
+field IPluginBaseVtbl.queryInterface 0 size 8
+field IPluginBaseVtbl.addRef 8 size 8
+field IPluginBaseVtbl.release 16 size 8
+field IPluginBaseVtbl.initialize 24 size 8
+field IPluginBaseVtbl.terminate 32 size 8
 struct IPluginBase size 8 align 8
-field IPluginBase.lpVtbl 0
+field IPluginBase.lpVtbl 0 size 8
 iid IPluginBase_iid 22888ddb156e45ae8358b34808190625
 struct IPluginFactoryVtbl size 56 align 8
-field IPluginFactoryVtbl.queryInterface 0
-field IPluginFactoryVtbl.addRef 8
-field IPluginFactoryVtbl.release 16
-field IPluginFactoryVtbl.getFactoryInfo 24
-field IPluginFactoryVtbl.countClasses 32
-field IPluginFactoryVtbl.getClassInfo 40
-field IPluginFactoryVtbl.createInstance 48
+field IPluginFactoryVtbl.queryInterface 0 size 8
+field IPluginFactoryVtbl.addRef 8 size 8
+field IPluginFactoryVtbl.release 16 size 8
+field IPluginFactoryVtbl.getFactoryInfo 24 size 8
+field IPluginFactoryVtbl.countClasses 32 size 8
+field IPluginFactoryVtbl.getClassInfo 40 size 8
+field IPluginFactoryVtbl.createInstance 48 size 8
 struct IPluginFactory size 8 align 8
-field IPluginFactory.lpVtbl 0
+field IPluginFactory.lpVtbl 0 size 8
 iid IPluginFactory_iid 7a4d811c52114a1faed9d2ee0b43bf9f
 struct IPluginFactory2Vtbl size 64 align 8
-field IPluginFactory2Vtbl.queryInterface 0
-field IPluginFactory2Vtbl.addRef 8
-field IPluginFactory2Vtbl.release 16
-field IPluginFactory2Vtbl.getFactoryInfo 24
-field IPluginFactory2Vtbl.countClasses 32
-field IPluginFactory2Vtbl.getClassInfo 40
-field IPluginFactory2Vtbl.createInstance 48
-field IPluginFactory2Vtbl.getClassInfo2 56
+field IPluginFactory2Vtbl.queryInterface 0 size 8
+field IPluginFactory2Vtbl.addRef 8 size 8
+field IPluginFactory2Vtbl.release 16 size 8
+field IPluginFactory2Vtbl.getFactoryInfo 24 size 8
+field IPluginFactory2Vtbl.countClasses 32 size 8
+field IPluginFactory2Vtbl.getClassInfo 40 size 8
+field IPluginFactory2Vtbl.createInstance 48 size 8
+field IPluginFactory2Vtbl.getClassInfo2 56 size 8
 struct IPluginFactory2 size 8 align 8
-field IPluginFactory2.lpVtbl 0
+field IPluginFactory2.lpVtbl 0 size 8
 iid IPluginFactory2_iid 0007b650f24b4c0ba464edb9f00b2abb
 struct IPluginFactory3Vtbl size 80 align 8
-field IPluginFactory3Vtbl.queryInterface 0
-field IPluginFactory3Vtbl.addRef 8
-field IPluginFactory3Vtbl.release 16
-field IPluginFactory3Vtbl.getFactoryInfo 24
-field IPluginFactory3Vtbl.countClasses 32
-field IPluginFactory3Vtbl.getClassInfo 40
-field IPluginFactory3Vtbl.createInstance 48
-field IPluginFactory3Vtbl.getClassInfo2 56
-field IPluginFactory3Vtbl.getClassInfoUnicode 64
-field IPluginFactory3Vtbl.setHostContext 72
+field IPluginFactory3Vtbl.queryInterface 0 size 8
+field IPluginFactory3Vtbl.addRef 8 size 8
+field IPluginFactory3Vtbl.release 16 size 8
+field IPluginFactory3Vtbl.getFactoryInfo 24 size 8
+field IPluginFactory3Vtbl.countClasses 32 size 8
+field IPluginFactory3Vtbl.getClassInfo 40 size 8
+field IPluginFactory3Vtbl.createInstance 48 size 8
+field IPluginFactory3Vtbl.getClassInfo2 56 size 8
+field IPluginFactory3Vtbl.getClassInfoUnicode 64 size 8
+field IPluginFactory3Vtbl.setHostContext 72 size 8
 struct IPluginFactory3 size 8 align 8
-field IPluginFactory3.lpVtbl 0
+field IPluginFactory3.lpVtbl 0 size 8
 iid IPluginFactory3_iid 4555a2abc1234e579b12291036878931
 struct IComponentVtbl size 112 align 8
-field IComponentVtbl.queryInterface 0
-field IComponentVtbl.addRef 8
-field IComponentVtbl.release 16
-field IComponentVtbl.initialize 24
-field IComponentVtbl.terminate 32
-field IComponentVtbl.getControllerClassId 40
-field IComponentVtbl.setIoMode 48
-field IComponentVtbl.getBusCount 56
-field IComponentVtbl.getBusInfo 64
-field IComponentVtbl.getRoutingInfo 72
-field IComponentVtbl.activateBus 80
-field IComponentVtbl.setActive 88
-field IComponentVtbl.setState 96
-field IComponentVtbl.getState 104
+field IComponentVtbl.queryInterface 0 size 8
+field IComponentVtbl.addRef 8 size 8
+field IComponentVtbl.release 16 size 8
+field IComponentVtbl.initialize 24 size 8
+field IComponentVtbl.terminate 32 size 8
+field IComponentVtbl.getControllerClassId 40 size 8
+field IComponentVtbl.setIoMode 48 size 8
+field IComponentVtbl.getBusCount 56 size 8
+field IComponentVtbl.getBusInfo 64 size 8
+field IComponentVtbl.getRoutingInfo 72 size 8
+field IComponentVtbl.activateBus 80 size 8
+field IComponentVtbl.setActive 88 size 8
+field IComponentVtbl.setState 96 size 8
+field IComponentVtbl.getState 104 size 8
 struct IComponent size 8 align 8
-field IComponent.lpVtbl 0
+field IComponent.lpVtbl 0 size 8
 iid IComponent_iid e831ff31f2d54301928ebbee25697802
 struct IAttributeListVtbl size 88 align 8
-field IAttributeListVtbl.queryInterface 0
-field IAttributeListVtbl.addRef 8
-field IAttributeListVtbl.release 16
-field IAttributeListVtbl.setInt 24
-field IAttributeListVtbl.getInt 32
-field IAttributeListVtbl.setFloat 40
-field IAttributeListVtbl.getFloat 48
-field IAttributeListVtbl.setString 56
-field IAttributeListVtbl.getString 64
-field IAttributeListVtbl.setBinary 72
-field IAttributeListVtbl.getBinary 80
+field IAttributeListVtbl.queryInterface 0 size 8
+field IAttributeListVtbl.addRef 8 size 8
+field IAttributeListVtbl.release 16 size 8
+field IAttributeListVtbl.setInt 24 size 8
+field IAttributeListVtbl.getInt 32 size 8
+field IAttributeListVtbl.setFloat 40 size 8
+field IAttributeListVtbl.getFloat 48 size 8
+field IAttributeListVtbl.setString 56 size 8
+field IAttributeListVtbl.getString 64 size 8
+field IAttributeListVtbl.setBinary 72 size 8
+field IAttributeListVtbl.getBinary 80 size 8
 struct IAttributeList size 8 align 8
-field IAttributeList.lpVtbl 0
+field IAttributeList.lpVtbl 0 size 8
 iid IAttributeList_iid 1e5f0aebcc7f4533a254401138ad5ee4
 struct IStreamAttributesVtbl size 40 align 8
-field IStreamAttributesVtbl.queryInterface 0
-field IStreamAttributesVtbl.addRef 8
-field IStreamAttributesVtbl.release 16
-field IStreamAttributesVtbl.getFileName 24
-field IStreamAttributesVtbl.getAttributes 32
+field IStreamAttributesVtbl.queryInterface 0 size 8
+field IStreamAttributesVtbl.addRef 8 size 8
+field IStreamAttributesVtbl.release 16 size 8
+field IStreamAttributesVtbl.getFileName 24 size 8
+field IStreamAttributesVtbl.getAttributes 32 size 8
 struct IStreamAttributes size 8 align 8
-field IStreamAttributes.lpVtbl 0
+field IStreamAttributes.lpVtbl 0 size 8
 iid IStreamAttributes_iid d6ce2ffcefaf4b8c9e74f1bb12da44b4
 struct IRemapParamIDVtbl size 32 align 8
-field IRemapParamIDVtbl.queryInterface 0
-field IRemapParamIDVtbl.addRef 8
-field IRemapParamIDVtbl.release 16
-field IRemapParamIDVtbl.getCompatibleParamID 24
+field IRemapParamIDVtbl.queryInterface 0 size 8
+field IRemapParamIDVtbl.addRef 8 size 8
+field IRemapParamIDVtbl.release 16 size 8
+field IRemapParamIDVtbl.getCompatibleParamID 24 size 8
 struct IRemapParamID size 8 align 8
-field IRemapParamID.lpVtbl 0
+field IRemapParamID.lpVtbl 0 size 8
 iid IRemapParamID_iid 2b88021e6286b646b49df76a5663061c
 struct IComponentHandlerVtbl size 56 align 8
-field IComponentHandlerVtbl.queryInterface 0
-field IComponentHandlerVtbl.addRef 8
-field IComponentHandlerVtbl.release 16
-field IComponentHandlerVtbl.beginEdit 24
-field IComponentHandlerVtbl.performEdit 32
-field IComponentHandlerVtbl.endEdit 40
-field IComponentHandlerVtbl.restartComponent 48
+field IComponentHandlerVtbl.queryInterface 0 size 8
+field IComponentHandlerVtbl.addRef 8 size 8
+field IComponentHandlerVtbl.release 16 size 8
+field IComponentHandlerVtbl.beginEdit 24 size 8
+field IComponentHandlerVtbl.performEdit 32 size 8
+field IComponentHandlerVtbl.endEdit 40 size 8
+field IComponentHandlerVtbl.restartComponent 48 size 8
 struct IComponentHandler size 8 align 8
-field IComponentHandler.lpVtbl 0
+field IComponentHandler.lpVtbl 0 size 8
 iid IComponentHandler_iid 93a0bea30bd045db8e890b0cc1e46ac6
 struct IComponentHandler2Vtbl size 56 align 8
-field IComponentHandler2Vtbl.queryInterface 0
-field IComponentHandler2Vtbl.addRef 8
-field IComponentHandler2Vtbl.release 16
-field IComponentHandler2Vtbl.setDirty 24
-field IComponentHandler2Vtbl.requestOpenEditor 32
-field IComponentHandler2Vtbl.startGroupEdit 40
-field IComponentHandler2Vtbl.finishGroupEdit 48
+field IComponentHandler2Vtbl.queryInterface 0 size 8
+field IComponentHandler2Vtbl.addRef 8 size 8
+field IComponentHandler2Vtbl.release 16 size 8
+field IComponentHandler2Vtbl.setDirty 24 size 8
+field IComponentHandler2Vtbl.requestOpenEditor 32 size 8
+field IComponentHandler2Vtbl.startGroupEdit 40 size 8
+field IComponentHandler2Vtbl.finishGroupEdit 48 size 8
 struct IComponentHandler2 size 8 align 8
-field IComponentHandler2.lpVtbl 0
+field IComponentHandler2.lpVtbl 0 size 8
 iid IComponentHandler2_iid f040b4b3a36045ecabcdc045b4d5a2cc
 struct IComponentHandlerBusActivationVtbl size 32 align 8
-field IComponentHandlerBusActivationVtbl.queryInterface 0
-field IComponentHandlerBusActivationVtbl.addRef 8
-field IComponentHandlerBusActivationVtbl.release 16
-field IComponentHandlerBusActivationVtbl.requestBusActivation 24
+field IComponentHandlerBusActivationVtbl.queryInterface 0 size 8
+field IComponentHandlerBusActivationVtbl.addRef 8 size 8
+field IComponentHandlerBusActivationVtbl.release 16 size 8
+field IComponentHandlerBusActivationVtbl.requestBusActivation 24 size 8
 struct IComponentHandlerBusActivation size 8 align 8
-field IComponentHandlerBusActivation.lpVtbl 0
+field IComponentHandlerBusActivation.lpVtbl 0 size 8
 iid IComponentHandlerBusActivation_iid 067d02c15b4e274da92d90fd6eaf7240
 struct IProgressVtbl size 48 align 8
-field IProgressVtbl.queryInterface 0
-field IProgressVtbl.addRef 8
-field IProgressVtbl.release 16
-field IProgressVtbl.start 24
-field IProgressVtbl.update 32
-field IProgressVtbl.finish 40
+field IProgressVtbl.queryInterface 0 size 8
+field IProgressVtbl.addRef 8 size 8
+field IProgressVtbl.release 16 size 8
+field IProgressVtbl.start 24 size 8
+field IProgressVtbl.update 32 size 8
+field IProgressVtbl.finish 40 size 8
 struct IProgress size 8 align 8
-field IProgress.lpVtbl 0
+field IProgress.lpVtbl 0 size 8
 iid IProgress_iid 00c9dc5b9d90425491a388c8b4e91b69
 struct IEditControllerVtbl size 144 align 8
-field IEditControllerVtbl.queryInterface 0
-field IEditControllerVtbl.addRef 8
-field IEditControllerVtbl.release 16
-field IEditControllerVtbl.initialize 24
-field IEditControllerVtbl.terminate 32
-field IEditControllerVtbl.setComponentState 40
-field IEditControllerVtbl.setState 48
-field IEditControllerVtbl.getState 56
-field IEditControllerVtbl.getParameterCount 64
-field IEditControllerVtbl.getParameterInfo 72
-field IEditControllerVtbl.getParamStringByValue 80
-field IEditControllerVtbl.getParamValueByString 88
-field IEditControllerVtbl.normalizedParamToPlain 96
-field IEditControllerVtbl.plainParamToNormalized 104
-field IEditControllerVtbl.getParamNormalized 112
-field IEditControllerVtbl.setParamNormalized 120
-field IEditControllerVtbl.setComponentHandler 128
-field IEditControllerVtbl.createView 136
+field IEditControllerVtbl.queryInterface 0 size 8
+field IEditControllerVtbl.addRef 8 size 8
+field IEditControllerVtbl.release 16 size 8
+field IEditControllerVtbl.initialize 24 size 8
+field IEditControllerVtbl.terminate 32 size 8
+field IEditControllerVtbl.setComponentState 40 size 8
+field IEditControllerVtbl.setState 48 size 8
+field IEditControllerVtbl.getState 56 size 8
+field IEditControllerVtbl.getParameterCount 64 size 8
+field IEditControllerVtbl.getParameterInfo 72 size 8
+field IEditControllerVtbl.getParamStringByValue 80 size 8
+field IEditControllerVtbl.getParamValueByString 88 size 8
+field IEditControllerVtbl.normalizedParamToPlain 96 size 8
+field IEditControllerVtbl.plainParamToNormalized 104 size 8
+field IEditControllerVtbl.getParamNormalized 112 size 8
+field IEditControllerVtbl.setParamNormalized 120 size 8
+field IEditControllerVtbl.setComponentHandler 128 size 8
+field IEditControllerVtbl.createView 136 size 8
 struct IEditController size 8 align 8
-field IEditController.lpVtbl 0
+field IEditController.lpVtbl 0 size 8
 iid IEditController_iid dcd7bbe37742448da874aacc979c759e
 struct IEditController2Vtbl size 48 align 8
-field IEditController2Vtbl.queryInterface 0
-field IEditController2Vtbl.addRef 8
-field IEditController2Vtbl.release 16
-field IEditController2Vtbl.setKnobMode 24
-field IEditController2Vtbl.openHelp 32
-field IEditController2Vtbl.openAboutBox 40
+field IEditController2Vtbl.queryInterface 0 size 8
+field IEditController2Vtbl.addRef 8 size 8
+field IEditController2Vtbl.release 16 size 8
+field IEditController2Vtbl.setKnobMode 24 size 8
+field IEditController2Vtbl.openHelp 32 size 8
+field IEditController2Vtbl.openAboutBox 40 size 8
 struct IEditController2 size 8 align 8
-field IEditController2.lpVtbl 0
+field IEditController2.lpVtbl 0 size 8
 iid IEditController2_iid 7f4efe59f3204967ac27a3aeafb63038
 struct IMidiMappingVtbl size 32 align 8
-field IMidiMappingVtbl.queryInterface 0
-field IMidiMappingVtbl.addRef 8
-field IMidiMappingVtbl.release 16
-field IMidiMappingVtbl.getMidiControllerAssignment 24
+field IMidiMappingVtbl.queryInterface 0 size 8
+field IMidiMappingVtbl.addRef 8 size 8
+field IMidiMappingVtbl.release 16 size 8
+field IMidiMappingVtbl.getMidiControllerAssignment 24 size 8
 struct IMidiMapping size 8 align 8
-field IMidiMapping.lpVtbl 0
+field IMidiMapping.lpVtbl 0 size 8
 iid IMidiMapping_iid df0ff9f749b74669b63ab7327adbf5e5
 struct IEditControllerHostEditingVtbl size 40 align 8
-field IEditControllerHostEditingVtbl.queryInterface 0
-field IEditControllerHostEditingVtbl.addRef 8
-field IEditControllerHostEditingVtbl.release 16
-field IEditControllerHostEditingVtbl.beginEditFromHost 24
-field IEditControllerHostEditingVtbl.endEditFromHost 32
+field IEditControllerHostEditingVtbl.queryInterface 0 size 8
+field IEditControllerHostEditingVtbl.addRef 8 size 8
+field IEditControllerHostEditingVtbl.release 16 size 8
+field IEditControllerHostEditingVtbl.beginEditFromHost 24 size 8
+field IEditControllerHostEditingVtbl.endEditFromHost 32 size 8
 struct IEditControllerHostEditing size 8 align 8
-field IEditControllerHostEditing.lpVtbl 0
+field IEditControllerHostEditing.lpVtbl 0 size 8
 iid IEditControllerHostEditing_iid c127120870594098b9dd34b36bb0195e
 struct IComponentHandlerSystemTimeVtbl size 32 align 8
-field IComponentHandlerSystemTimeVtbl.queryInterface 0
-field IComponentHandlerSystemTimeVtbl.addRef 8
-field IComponentHandlerSystemTimeVtbl.release 16
-field IComponentHandlerSystemTimeVtbl.getSystemTime 24
+field IComponentHandlerSystemTimeVtbl.queryInterface 0 size 8
+field IComponentHandlerSystemTimeVtbl.addRef 8 size 8
+field IComponentHandlerSystemTimeVtbl.release 16 size 8
+field IComponentHandlerSystemTimeVtbl.getSystemTime 24 size 8
 struct IComponentHandlerSystemTime size 8 align 8
-field IComponentHandlerSystemTime.lpVtbl 0
+field IComponentHandlerSystemTime.lpVtbl 0 size 8
 iid IComponentHandlerSystemTime_iid f9e53056d1554cd5b7695e1b7b0f7745
 struct IEventListVtbl size 48 align 8
-field IEventListVtbl.queryInterface 0
-field IEventListVtbl.addRef 8
-field IEventListVtbl.release 16
-field IEventListVtbl.getEventCount 24
-field IEventListVtbl.getEvent 32
-field IEventListVtbl.addEvent 40
+field IEventListVtbl.queryInterface 0 size 8
+field IEventListVtbl.addRef 8 size 8
+field IEventListVtbl.release 16 size 8
+field IEventListVtbl.getEventCount 24 size 8
+field IEventListVtbl.getEvent 32 size 8
+field IEventListVtbl.addEvent 40 size 8
 struct IEventList size 8 align 8
-field IEventList.lpVtbl 0
+field IEventList.lpVtbl 0 size 8
 iid IEventList_iid 3a2c4214346349feb2c4f397b9695a44
 struct IMessageVtbl size 48 align 8
-field IMessageVtbl.queryInterface 0
-field IMessageVtbl.addRef 8
-field IMessageVtbl.release 16
-field IMessageVtbl.getMessageID 24
-field IMessageVtbl.setMessageID 32
-field IMessageVtbl.getAttributes 40
+field IMessageVtbl.queryInterface 0 size 8
+field IMessageVtbl.addRef 8 size 8
+field IMessageVtbl.release 16 size 8
+field IMessageVtbl.getMessageID 24 size 8
+field IMessageVtbl.setMessageID 32 size 8
+field IMessageVtbl.getAttributes 40 size 8
 struct IMessage size 8 align 8
-field IMessage.lpVtbl 0
+field IMessage.lpVtbl 0 size 8
 iid IMessage_iid 936f033bc6c047dbbb0882f813c1e613
 struct IConnectionPointVtbl size 48 align 8
-field IConnectionPointVtbl.queryInterface 0
-field IConnectionPointVtbl.addRef 8
-field IConnectionPointVtbl.release 16
-field IConnectionPointVtbl.connect 24
-field IConnectionPointVtbl.disconnect 32
-field IConnectionPointVtbl.notify 40
+field IConnectionPointVtbl.queryInterface 0 size 8
+field IConnectionPointVtbl.addRef 8 size 8
+field IConnectionPointVtbl.release 16 size 8
+field IConnectionPointVtbl.connect 24 size 8
+field IConnectionPointVtbl.disconnect 32 size 8
+field IConnectionPointVtbl.notify 40 size 8
 struct IConnectionPoint size 8 align 8
-field IConnectionPoint.lpVtbl 0
+field IConnectionPoint.lpVtbl 0 size 8
 iid IConnectionPoint_iid 70a4156f6e6e4026989148bfaa60d8d1
 struct IXmlRepresentationControllerVtbl size 32 align 8
-field IXmlRepresentationControllerVtbl.queryInterface 0
-field IXmlRepresentationControllerVtbl.addRef 8
-field IXmlRepresentationControllerVtbl.release 16
-field IXmlRepresentationControllerVtbl.getXmlRepresentationStream 24
+field IXmlRepresentationControllerVtbl.queryInterface 0 size 8
+field IXmlRepresentationControllerVtbl.addRef 8 size 8
+field IXmlRepresentationControllerVtbl.release 16 size 8
+field IXmlRepresentationControllerVtbl.getXmlRepresentationStream 24 size 8
 struct IXmlRepresentationController size 8 align 8
-field IXmlRepresentationController.lpVtbl 0
+field IXmlRepresentationController.lpVtbl 0 size 8
 iid IXmlRepresentationController_iid a81a047148c34dc4ac30c9e13c8393d5
 struct IComponentHandler3Vtbl size 32 align 8
-field IComponentHandler3Vtbl.queryInterface 0
-field IComponentHandler3Vtbl.addRef 8
-field IComponentHandler3Vtbl.release 16
-field IComponentHandler3Vtbl.createContextMenu 24
+field IComponentHandler3Vtbl.queryInterface 0 size 8
+field IComponentHandler3Vtbl.addRef 8 size 8
+field IComponentHandler3Vtbl.release 16 size 8
+field IComponentHandler3Vtbl.createContextMenu 24 size 8
 struct IComponentHandler3 size 8 align 8
-field IComponentHandler3.lpVtbl 0
+field IComponentHandler3.lpVtbl 0 size 8
 iid IComponentHandler3_iid 69f11617d26b400da4b6b9647b6ebbab
 struct IContextMenuTargetVtbl size 32 align 8
-field IContextMenuTargetVtbl.queryInterface 0
-field IContextMenuTargetVtbl.addRef 8
-field IContextMenuTargetVtbl.release 16
-field IContextMenuTargetVtbl.executeMenuItem 24
+field IContextMenuTargetVtbl.queryInterface 0 size 8
+field IContextMenuTargetVtbl.addRef 8 size 8
+field IContextMenuTargetVtbl.release 16 size 8
+field IContextMenuTargetVtbl.executeMenuItem 24 size 8
 struct IContextMenuTarget size 8 align 8
-field IContextMenuTarget.lpVtbl 0
+field IContextMenuTarget.lpVtbl 0 size 8
 iid IContextMenuTarget_iid 3cdf2e7585d34144bf86d36bd7c4894d
 struct IContextMenuVtbl size 64 align 8
-field IContextMenuVtbl.queryInterface 0
-field IContextMenuVtbl.addRef 8
-field IContextMenuVtbl.release 16
-field IContextMenuVtbl.getItemCount 24
-field IContextMenuVtbl.getItem 32
-field IContextMenuVtbl.addItem 40
-field IContextMenuVtbl.removeItem 48
-field IContextMenuVtbl.popup 56
+field IContextMenuVtbl.queryInterface 0 size 8
+field IContextMenuVtbl.addRef 8 size 8
+field IContextMenuVtbl.release 16 size 8
+field IContextMenuVtbl.getItemCount 24 size 8
+field IContextMenuVtbl.getItem 32 size 8
+field IContextMenuVtbl.addItem 40 size 8
+field IContextMenuVtbl.removeItem 48 size 8
+field IContextMenuVtbl.popup 56 size 8
 struct IContextMenu size 8 align 8
-field IContextMenu.lpVtbl 0
+field IContextMenu.lpVtbl 0 size 8
 iid IContextMenu_iid 2e93c8630c9c458897dbecf5ad17817d
 struct IMidiLearnVtbl size 32 align 8
-field IMidiLearnVtbl.queryInterface 0
-field IMidiLearnVtbl.addRef 8
-field IMidiLearnVtbl.release 16
-field IMidiLearnVtbl.onLiveMIDIControllerInput 24
+field IMidiLearnVtbl.queryInterface 0 size 8
+field IMidiLearnVtbl.addRef 8 size 8
+field IMidiLearnVtbl.release 16 size 8
+field IMidiLearnVtbl.onLiveMIDIControllerInput 24 size 8
 struct IMidiLearn size 8 align 8
-field IMidiLearn.lpVtbl 0
+field IMidiLearn.lpVtbl 0 size 8
 iid IMidiLearn_iid 6b2449cc419740b5ab3c79dac5fe5c86
 struct ChannelContext_IInfoListenerVtbl size 32 align 8
-field ChannelContext_IInfoListenerVtbl.queryInterface 0
-field ChannelContext_IInfoListenerVtbl.addRef 8
-field ChannelContext_IInfoListenerVtbl.release 16
-field ChannelContext_IInfoListenerVtbl.setChannelContextInfos 24
+field ChannelContext_IInfoListenerVtbl.queryInterface 0 size 8
+field ChannelContext_IInfoListenerVtbl.addRef 8 size 8
+field ChannelContext_IInfoListenerVtbl.release 16 size 8
+field ChannelContext_IInfoListenerVtbl.setChannelContextInfos 24 size 8
 struct ChannelContext_IInfoListener size 8 align 8
-field ChannelContext_IInfoListener.lpVtbl 0
+field ChannelContext_IInfoListener.lpVtbl 0 size 8
 iid ChannelContext_IInfoListener_iid 0f1947818d984adabba0c1efc011d8d0
 struct IPrefetchableSupportVtbl size 32 align 8
-field IPrefetchableSupportVtbl.queryInterface 0
-field IPrefetchableSupportVtbl.addRef 8
-field IPrefetchableSupportVtbl.release 16
-field IPrefetchableSupportVtbl.getPrefetchableSupport 24
+field IPrefetchableSupportVtbl.queryInterface 0 size 8
+field IPrefetchableSupportVtbl.addRef 8 size 8
+field IPrefetchableSupportVtbl.release 16 size 8
+field IPrefetchableSupportVtbl.getPrefetchableSupport 24 size 8
 struct IPrefetchableSupport size 8 align 8
-field IPrefetchableSupport.lpVtbl 0
+field IPrefetchableSupport.lpVtbl 0 size 8
 iid IPrefetchableSupport_iid 8ae54fdae93046b9a28555bcdc98e21e
 struct IDataExchangeHandlerVtbl size 56 align 8
-field IDataExchangeHandlerVtbl.queryInterface 0
-field IDataExchangeHandlerVtbl.addRef 8
-field IDataExchangeHandlerVtbl.release 16
-field IDataExchangeHandlerVtbl.openQueue 24
-field IDataExchangeHandlerVtbl.closeQueue 32
-field IDataExchangeHandlerVtbl.lockBlock 40
-field IDataExchangeHandlerVtbl.freeBlock 48
+field IDataExchangeHandlerVtbl.queryInterface 0 size 8
+field IDataExchangeHandlerVtbl.addRef 8 size 8
+field IDataExchangeHandlerVtbl.release 16 size 8
+field IDataExchangeHandlerVtbl.openQueue 24 size 8
+field IDataExchangeHandlerVtbl.closeQueue 32 size 8
+field IDataExchangeHandlerVtbl.lockBlock 40 size 8
+field IDataExchangeHandlerVtbl.freeBlock 48 size 8
 struct IDataExchangeHandler size 8 align 8
-field IDataExchangeHandler.lpVtbl 0
+field IDataExchangeHandler.lpVtbl 0 size 8
 iid IDataExchangeHandler_iid 36d551bd6ff54f08b48e830d8bd5a03b
 struct IDataExchangeReceiverVtbl size 48 align 8
-field IDataExchangeReceiverVtbl.queryInterface 0
-field IDataExchangeReceiverVtbl.addRef 8
-field IDataExchangeReceiverVtbl.release 16
-field IDataExchangeReceiverVtbl.queueOpened 24
-field IDataExchangeReceiverVtbl.queueClosed 32
-field IDataExchangeReceiverVtbl.onDataExchangeBlocksReceived 40
+field IDataExchangeReceiverVtbl.queryInterface 0 size 8
+field IDataExchangeReceiverVtbl.addRef 8 size 8
+field IDataExchangeReceiverVtbl.release 16 size 8
+field IDataExchangeReceiverVtbl.queueOpened 24 size 8
+field IDataExchangeReceiverVtbl.queueClosed 32 size 8
+field IDataExchangeReceiverVtbl.onDataExchangeBlocksReceived 40 size 8
 struct IDataExchangeReceiver size 8 align 8
-field IDataExchangeReceiver.lpVtbl 0
+field IDataExchangeReceiver.lpVtbl 0 size 8
 iid IDataExchangeReceiver_iid 45a759dc84fa4907abcb61752fc786b6
 struct IAutomationStateVtbl size 32 align 8
-field IAutomationStateVtbl.queryInterface 0
-field IAutomationStateVtbl.addRef 8
-field IAutomationStateVtbl.release 16
-field IAutomationStateVtbl.setAutomationState 24
+field IAutomationStateVtbl.queryInterface 0 size 8
+field IAutomationStateVtbl.addRef 8 size 8
+field IAutomationStateVtbl.release 16 size 8
+field IAutomationStateVtbl.setAutomationState 24 size 8
 struct IAutomationState size 8 align 8
-field IAutomationState.lpVtbl 0
+field IAutomationState.lpVtbl 0 size 8
 iid IAutomationState_iid b4e8287f1bb346aa83a4666768937bab
 struct IInterAppAudioHostVtbl size 88 align 8
-field IInterAppAudioHostVtbl.queryInterface 0
-field IInterAppAudioHostVtbl.addRef 8
-field IInterAppAudioHostVtbl.release 16
-field IInterAppAudioHostVtbl.getScreenSize 24
-field IInterAppAudioHostVtbl.connectedToHost 32
-field IInterAppAudioHostVtbl.switchToHost 40
-field IInterAppAudioHostVtbl.sendRemoteControlEvent 48
-field IInterAppAudioHostVtbl.getHostIcon 56
-field IInterAppAudioHostVtbl.scheduleEventFromUI 64
-field IInterAppAudioHostVtbl.createPresetManager 72
-field IInterAppAudioHostVtbl.showSettingsView 80
+field IInterAppAudioHostVtbl.queryInterface 0 size 8
+field IInterAppAudioHostVtbl.addRef 8 size 8
+field IInterAppAudioHostVtbl.release 16 size 8
+field IInterAppAudioHostVtbl.getScreenSize 24 size 8
+field IInterAppAudioHostVtbl.connectedToHost 32 size 8
+field IInterAppAudioHostVtbl.switchToHost 40 size 8
+field IInterAppAudioHostVtbl.sendRemoteControlEvent 48 size 8
+field IInterAppAudioHostVtbl.getHostIcon 56 size 8
+field IInterAppAudioHostVtbl.scheduleEventFromUI 64 size 8
+field IInterAppAudioHostVtbl.createPresetManager 72 size 8
+field IInterAppAudioHostVtbl.showSettingsView 80 size 8
 struct IInterAppAudioHost size 8 align 8
-field IInterAppAudioHost.lpVtbl 0
+field IInterAppAudioHost.lpVtbl 0 size 8
 iid IInterAppAudioHost_iid 0ce5743d68df415eae285bd4e2cdc8fd
 struct IInterAppAudioConnectionNotificationVtbl size 32 align 8
-field IInterAppAudioConnectionNotificationVtbl.queryInterface 0
-field IInterAppAudioConnectionNotificationVtbl.addRef 8
-field IInterAppAudioConnectionNotificationVtbl.release 16
-field IInterAppAudioConnectionNotificationVtbl.onInterAppAudioConnectionStateChange 24
+field IInterAppAudioConnectionNotificationVtbl.queryInterface 0 size 8
+field IInterAppAudioConnectionNotificationVtbl.addRef 8 size 8
+field IInterAppAudioConnectionNotificationVtbl.release 16 size 8
+field IInterAppAudioConnectionNotificationVtbl.onInterAppAudioConnectionStateChange 24 size 8
 struct IInterAppAudioConnectionNotification size 8 align 8
-field IInterAppAudioConnectionNotification.lpVtbl 0
+field IInterAppAudioConnectionNotification.lpVtbl 0 size 8
 iid IInterAppAudioConnectionNotification_iid 6020c72d5fc24aa1b0950db5d7d6d5cf
 struct IInterAppAudioPresetManagerVtbl size 56 align 8
-field IInterAppAudioPresetManagerVtbl.queryInterface 0
-field IInterAppAudioPresetManagerVtbl.addRef 8
-field IInterAppAudioPresetManagerVtbl.release 16
-field IInterAppAudioPresetManagerVtbl.runLoadPresetBrowser 24
-field IInterAppAudioPresetManagerVtbl.runSavePresetBrowser 32
-field IInterAppAudioPresetManagerVtbl.loadNextPreset 40
-field IInterAppAudioPresetManagerVtbl.loadPreviousPreset 48
+field IInterAppAudioPresetManagerVtbl.queryInterface 0 size 8
+field IInterAppAudioPresetManagerVtbl.addRef 8 size 8
+field IInterAppAudioPresetManagerVtbl.release 16 size 8
+field IInterAppAudioPresetManagerVtbl.runLoadPresetBrowser 24 size 8
+field IInterAppAudioPresetManagerVtbl.runSavePresetBrowser 32 size 8
+field IInterAppAudioPresetManagerVtbl.loadNextPreset 40 size 8
+field IInterAppAudioPresetManagerVtbl.loadPreviousPreset 48 size 8
 struct IInterAppAudioPresetManager size 8 align 8
-field IInterAppAudioPresetManager.lpVtbl 0
+field IInterAppAudioPresetManager.lpVtbl 0 size 8
 iid IInterAppAudioPresetManager_iid ade6fcc446c94e1db3b49a80c93fefdd
 struct IAudioProcessorVtbl size 88 align 8
-field IAudioProcessorVtbl.queryInterface 0
-field IAudioProcessorVtbl.addRef 8
-field IAudioProcessorVtbl.release 16
-field IAudioProcessorVtbl.setBusArrangements 24
-field IAudioProcessorVtbl.getBusArrangement 32
-field IAudioProcessorVtbl.canProcessSampleSize 40
-field IAudioProcessorVtbl.getLatencySamples 48
-field IAudioProcessorVtbl.setupProcessing 56
-field IAudioProcessorVtbl.setProcessing 64
-field IAudioProcessorVtbl.process 72
-field IAudioProcessorVtbl.getTailSamples 80
+field IAudioProcessorVtbl.queryInterface 0 size 8
+field IAudioProcessorVtbl.addRef 8 size 8
+field IAudioProcessorVtbl.release 16 size 8
+field IAudioProcessorVtbl.setBusArrangements 24 size 8
+field IAudioProcessorVtbl.getBusArrangement 32 size 8
+field IAudioProcessorVtbl.canProcessSampleSize 40 size 8
+field IAudioProcessorVtbl.getLatencySamples 48 size 8
+field IAudioProcessorVtbl.setupProcessing 56 size 8
+field IAudioProcessorVtbl.setProcessing 64 size 8
+field IAudioProcessorVtbl.process 72 size 8
+field IAudioProcessorVtbl.getTailSamples 80 size 8
 struct IAudioProcessor size 8 align 8
-field IAudioProcessor.lpVtbl 0
+field IAudioProcessor.lpVtbl 0 size 8
 iid IAudioProcessor_iid 42043f99b7da453ca569e79d9aaec33d
 struct IAudioPresentationLatencyVtbl size 32 align 8
-field IAudioPresentationLatencyVtbl.queryInterface 0
-field IAudioPresentationLatencyVtbl.addRef 8
-field IAudioPresentationLatencyVtbl.release 16
-field IAudioPresentationLatencyVtbl.setAudioPresentationLatencySamples 24
+field IAudioPresentationLatencyVtbl.queryInterface 0 size 8
+field IAudioPresentationLatencyVtbl.addRef 8 size 8
+field IAudioPresentationLatencyVtbl.release 16 size 8
+field IAudioPresentationLatencyVtbl.setAudioPresentationLatencySamples 24 size 8
 struct IAudioPresentationLatency size 8 align 8
-field IAudioPresentationLatency.lpVtbl 0
+field IAudioPresentationLatency.lpVtbl 0 size 8
 iid IAudioPresentationLatency_iid 309ece78eb7d4fae8b2225d909fd08b6
 struct IProcessContextRequirementsVtbl size 32 align 8
-field IProcessContextRequirementsVtbl.queryInterface 0
-field IProcessContextRequirementsVtbl.addRef 8
-field IProcessContextRequirementsVtbl.release 16
-field IProcessContextRequirementsVtbl.getProcessContextRequirements 24
+field IProcessContextRequirementsVtbl.queryInterface 0 size 8
+field IProcessContextRequirementsVtbl.addRef 8 size 8
+field IProcessContextRequirementsVtbl.release 16 size 8
+field IProcessContextRequirementsVtbl.getProcessContextRequirements 24 size 8
 struct IProcessContextRequirements size 8 align 8
-field IProcessContextRequirements.lpVtbl 0
+field IProcessContextRequirements.lpVtbl 0 size 8
 iid IProcessContextRequirements_iid 2a654303ef764e3d95b5fe83730ef6d0
 struct IMidiMapping2Vtbl size 56 align 8
-field IMidiMapping2Vtbl.queryInterface 0
-field IMidiMapping2Vtbl.addRef 8
-field IMidiMapping2Vtbl.release 16
-field IMidiMapping2Vtbl.getNumMidi2ControllerAssignments 24
-field IMidiMapping2Vtbl.getMidi2ControllerAssignments 32
-field IMidiMapping2Vtbl.getNumMidi1ControllerAssignments 40
-field IMidiMapping2Vtbl.getMidi1ControllerAssignments 48
+field IMidiMapping2Vtbl.queryInterface 0 size 8
+field IMidiMapping2Vtbl.addRef 8 size 8
+field IMidiMapping2Vtbl.release 16 size 8
+field IMidiMapping2Vtbl.getNumMidi2ControllerAssignments 24 size 8
+field IMidiMapping2Vtbl.getMidi2ControllerAssignments 32 size 8
+field IMidiMapping2Vtbl.getNumMidi1ControllerAssignments 40 size 8
+field IMidiMapping2Vtbl.getMidi1ControllerAssignments 48 size 8
 struct IMidiMapping2 size 8 align 8
-field IMidiMapping2.lpVtbl 0
+field IMidiMapping2.lpVtbl 0 size 8
 iid IMidiMapping2_iid 6de14b8803f94f09a2552f0f9326593e
 struct IMidiLearn2Vtbl size 40 align 8
-field IMidiLearn2Vtbl.queryInterface 0
-field IMidiLearn2Vtbl.addRef 8
-field IMidiLearn2Vtbl.release 16
-field IMidiLearn2Vtbl.onLiveMidi2ControllerInput 24
-field IMidiLearn2Vtbl.onLiveMidi1ControllerInput 32
+field IMidiLearn2Vtbl.queryInterface 0 size 8
+field IMidiLearn2Vtbl.addRef 8 size 8
+field IMidiLearn2Vtbl.release 16 size 8
+field IMidiLearn2Vtbl.onLiveMidi2ControllerInput 24 size 8
+field IMidiLearn2Vtbl.onLiveMidi1ControllerInput 32 size 8
 struct IMidiLearn2 size 8 align 8
-field IMidiLearn2.lpVtbl 0
+field IMidiLearn2.lpVtbl 0 size 8
 iid IMidiLearn2_iid f07e498a788643278b431ceda3c553fc
 struct IHostApplicationVtbl size 40 align 8
-field IHostApplicationVtbl.queryInterface 0
-field IHostApplicationVtbl.addRef 8
-field IHostApplicationVtbl.release 16
-field IHostApplicationVtbl.getName 24
-field IHostApplicationVtbl.createInstance 32
+field IHostApplicationVtbl.queryInterface 0 size 8
+field IHostApplicationVtbl.addRef 8 size 8
+field IHostApplicationVtbl.release 16 size 8
+field IHostApplicationVtbl.getName 24 size 8
+field IHostApplicationVtbl.createInstance 32 size 8
 struct IHostApplication size 8 align 8
-field IHostApplication.lpVtbl 0
+field IHostApplication.lpVtbl 0 size 8
 iid IHostApplication_iid 58e595ccdb2d49698b6aaf8c36a664e5
 struct IVst3ToVst2WrapperVtbl size 24 align 8
-field IVst3ToVst2WrapperVtbl.queryInterface 0
-field IVst3ToVst2WrapperVtbl.addRef 8
-field IVst3ToVst2WrapperVtbl.release 16
+field IVst3ToVst2WrapperVtbl.queryInterface 0 size 8
+field IVst3ToVst2WrapperVtbl.addRef 8 size 8
+field IVst3ToVst2WrapperVtbl.release 16 size 8
 struct IVst3ToVst2Wrapper size 8 align 8
-field IVst3ToVst2Wrapper.lpVtbl 0
+field IVst3ToVst2Wrapper.lpVtbl 0 size 8
 iid IVst3ToVst2Wrapper_iid 29633aec1d1c47e2bb85b97bd36eac61
 struct IVst3ToAUWrapperVtbl size 24 align 8
-field IVst3ToAUWrapperVtbl.queryInterface 0
-field IVst3ToAUWrapperVtbl.addRef 8
-field IVst3ToAUWrapperVtbl.release 16
+field IVst3ToAUWrapperVtbl.queryInterface 0 size 8
+field IVst3ToAUWrapperVtbl.addRef 8 size 8
+field IVst3ToAUWrapperVtbl.release 16 size 8
 struct IVst3ToAUWrapper size 8 align 8
-field IVst3ToAUWrapper.lpVtbl 0
+field IVst3ToAUWrapper.lpVtbl 0 size 8
 iid IVst3ToAUWrapper_iid a3b8c6c5c0954688b0916f0bb697aa44
 struct IVst3ToAAXWrapperVtbl size 24 align 8
-field IVst3ToAAXWrapperVtbl.queryInterface 0
-field IVst3ToAAXWrapperVtbl.addRef 8
-field IVst3ToAAXWrapperVtbl.release 16
+field IVst3ToAAXWrapperVtbl.queryInterface 0 size 8
+field IVst3ToAAXWrapperVtbl.addRef 8 size 8
+field IVst3ToAAXWrapperVtbl.release 16 size 8
 struct IVst3ToAAXWrapper size 8 align 8
-field IVst3ToAAXWrapper.lpVtbl 0
+field IVst3ToAAXWrapper.lpVtbl 0 size 8
 iid IVst3ToAAXWrapper_iid 6d319dc660c56242b32c951b93bef4c6
 struct IVst3WrapperMPESupportVtbl size 40 align 8
-field IVst3WrapperMPESupportVtbl.queryInterface 0
-field IVst3WrapperMPESupportVtbl.addRef 8
-field IVst3WrapperMPESupportVtbl.release 16
-field IVst3WrapperMPESupportVtbl.enableMPEInputProcessing 24
-field IVst3WrapperMPESupportVtbl.setMPEInputDeviceSettings 32
+field IVst3WrapperMPESupportVtbl.queryInterface 0 size 8
+field IVst3WrapperMPESupportVtbl.addRef 8 size 8
+field IVst3WrapperMPESupportVtbl.release 16 size 8
+field IVst3WrapperMPESupportVtbl.enableMPEInputProcessing 24 size 8
+field IVst3WrapperMPESupportVtbl.setMPEInputDeviceSettings 32 size 8
 struct IVst3WrapperMPESupport size 8 align 8
-field IVst3WrapperMPESupport.lpVtbl 0
+field IVst3WrapperMPESupport.lpVtbl 0 size 8
 iid IVst3WrapperMPESupport_iid 4414906742cf4bf98800b750f7359fe3
 struct IParameterFinderVtbl size 32 align 8
-field IParameterFinderVtbl.queryInterface 0
-field IParameterFinderVtbl.addRef 8
-field IParameterFinderVtbl.release 16
-field IParameterFinderVtbl.findParameter 24
+field IParameterFinderVtbl.queryInterface 0 size 8
+field IParameterFinderVtbl.addRef 8 size 8
+field IParameterFinderVtbl.release 16 size 8
+field IParameterFinderVtbl.findParameter 24 size 8
 struct IParameterFinder size 8 align 8
-field IParameterFinder.lpVtbl 0
+field IParameterFinder.lpVtbl 0 size 8
 iid IParameterFinder_iid 0f618302215d4587a512073c77b9d383
 struct NoteOnOrchestralArticulation_IInfoVtbl size 32 align 8
-field NoteOnOrchestralArticulation_IInfoVtbl.queryInterface 0
-field NoteOnOrchestralArticulation_IInfoVtbl.addRef 8
-field NoteOnOrchestralArticulation_IInfoVtbl.release 16
-field NoteOnOrchestralArticulation_IInfoVtbl.getVariationsInfo 24
+field NoteOnOrchestralArticulation_IInfoVtbl.queryInterface 0 size 8
+field NoteOnOrchestralArticulation_IInfoVtbl.addRef 8 size 8
+field NoteOnOrchestralArticulation_IInfoVtbl.release 16 size 8
+field NoteOnOrchestralArticulation_IInfoVtbl.getVariationsInfo 24 size 8
 struct NoteOnOrchestralArticulation_IInfo size 8 align 8
-field NoteOnOrchestralArticulation_IInfo.lpVtbl 0
+field NoteOnOrchestralArticulation_IInfo.lpVtbl 0 size 8
 iid NoteOnOrchestralArticulation_IInfo_iid 7d34a9b489ca45f49284a9fd4dd9c906
 struct ITransportControlVtbl size 40 align 8
-field ITransportControlVtbl.queryInterface 0
-field ITransportControlVtbl.addRef 8
-field ITransportControlVtbl.release 16
-field ITransportControlVtbl.requestAction 24
-field ITransportControlVtbl.isActionSupported 32
+field ITransportControlVtbl.queryInterface 0 size 8
+field ITransportControlVtbl.addRef 8 size 8
+field ITransportControlVtbl.release 16 size 8
+field ITransportControlVtbl.requestAction 24 size 8
+field ITransportControlVtbl.isActionSupported 32 size 8
 struct ITransportControl size 8 align 8
-field ITransportControl.lpVtbl 0
+field ITransportControl.lpVtbl 0 size 8
 iid ITransportControl_iid d752f52d004348a0b431b045f0dca49c
 struct IUnitHandlerVtbl size 40 align 8
-field IUnitHandlerVtbl.queryInterface 0
-field IUnitHandlerVtbl.addRef 8
-field IUnitHandlerVtbl.release 16
-field IUnitHandlerVtbl.notifyUnitSelection 24
-field IUnitHandlerVtbl.notifyProgramListChange 32
+field IUnitHandlerVtbl.queryInterface 0 size 8
+field IUnitHandlerVtbl.addRef 8 size 8
+field IUnitHandlerVtbl.release 16 size 8
+field IUnitHandlerVtbl.notifyUnitSelection 24 size 8
+field IUnitHandlerVtbl.notifyProgramListChange 32 size 8
 struct IUnitHandler size 8 align 8
-field IUnitHandler.lpVtbl 0
+field IUnitHandler.lpVtbl 0 size 8
 iid IUnitHandler_iid 4b5147f84654486b8dab30ba163a3c56
 struct IUnitHandler2Vtbl size 32 align 8
-field IUnitHandler2Vtbl.queryInterface 0
-field IUnitHandler2Vtbl.addRef 8
-field IUnitHandler2Vtbl.release 16
-field IUnitHandler2Vtbl.notifyUnitByBusChange 24
+field IUnitHandler2Vtbl.queryInterface 0 size 8
+field IUnitHandler2Vtbl.addRef 8 size 8
+field IUnitHandler2Vtbl.release 16 size 8
+field IUnitHandler2Vtbl.notifyUnitByBusChange 24 size 8
 struct IUnitHandler2 size 8 align 8
-field IUnitHandler2.lpVtbl 0
+field IUnitHandler2.lpVtbl 0 size 8
 iid IUnitHandler2_iid f89f8cdf699e4ba596aac9a481452b01
 struct IUnitInfoVtbl size 120 align 8
-field IUnitInfoVtbl.queryInterface 0
-field IUnitInfoVtbl.addRef 8
-field IUnitInfoVtbl.release 16
-field IUnitInfoVtbl.getUnitCount 24
-field IUnitInfoVtbl.getUnitInfo 32
-field IUnitInfoVtbl.getProgramListCount 40
-field IUnitInfoVtbl.getProgramListInfo 48
-field IUnitInfoVtbl.getProgramName 56
-field IUnitInfoVtbl.getProgramInfo 64
-field IUnitInfoVtbl.hasProgramPitchNames 72
-field IUnitInfoVtbl.getProgramPitchName 80
-field IUnitInfoVtbl.getSelectedUnit 88
-field IUnitInfoVtbl.selectUnit 96
-field IUnitInfoVtbl.getUnitByBus 104
-field IUnitInfoVtbl.setUnitProgramData 112
+field IUnitInfoVtbl.queryInterface 0 size 8
+field IUnitInfoVtbl.addRef 8 size 8
+field IUnitInfoVtbl.release 16 size 8
+field IUnitInfoVtbl.getUnitCount 24 size 8
+field IUnitInfoVtbl.getUnitInfo 32 size 8
+field IUnitInfoVtbl.getProgramListCount 40 size 8
+field IUnitInfoVtbl.getProgramListInfo 48 size 8
+field IUnitInfoVtbl.getProgramName 56 size 8
+field IUnitInfoVtbl.getProgramInfo 64 size 8
+field IUnitInfoVtbl.hasProgramPitchNames 72 size 8
+field IUnitInfoVtbl.getProgramPitchName 80 size 8
+field IUnitInfoVtbl.getSelectedUnit 88 size 8
+field IUnitInfoVtbl.selectUnit 96 size 8
+field IUnitInfoVtbl.getUnitByBus 104 size 8
+field IUnitInfoVtbl.setUnitProgramData 112 size 8
 struct IUnitInfo size 8 align 8
-field IUnitInfo.lpVtbl 0
+field IUnitInfo.lpVtbl 0 size 8
 iid IUnitInfo_iid 3d4bd6b5913a4fd2a886e768a5eb92c1
 struct IProgramListDataVtbl size 48 align 8
-field IProgramListDataVtbl.queryInterface 0
-field IProgramListDataVtbl.addRef 8
-field IProgramListDataVtbl.release 16
-field IProgramListDataVtbl.programDataSupported 24
-field IProgramListDataVtbl.getProgramData 32
-field IProgramListDataVtbl.setProgramData 40
+field IProgramListDataVtbl.queryInterface 0 size 8
+field IProgramListDataVtbl.addRef 8 size 8
+field IProgramListDataVtbl.release 16 size 8
+field IProgramListDataVtbl.programDataSupported 24 size 8
+field IProgramListDataVtbl.getProgramData 32 size 8
+field IProgramListDataVtbl.setProgramData 40 size 8
 struct IProgramListData size 8 align 8
-field IProgramListData.lpVtbl 0
+field IProgramListData.lpVtbl 0 size 8
 iid IProgramListData_iid 8683b01f7b354f70a2651dec353af4ff
 struct IUnitDataVtbl size 48 align 8
-field IUnitDataVtbl.queryInterface 0
-field IUnitDataVtbl.addRef 8
-field IUnitDataVtbl.release 16
-field IUnitDataVtbl.unitDataSupported 24
-field IUnitDataVtbl.getUnitData 32
-field IUnitDataVtbl.setUnitData 40
+field IUnitDataVtbl.queryInterface 0 size 8
+field IUnitDataVtbl.addRef 8 size 8
+field IUnitDataVtbl.release 16 size 8
+field IUnitDataVtbl.unitDataSupported 24 size 8
+field IUnitDataVtbl.getUnitData 32 size 8
+field IUnitDataVtbl.setUnitData 40 size 8
 struct IUnitData size 8 align 8
-field IUnitData.lpVtbl 0
+field IUnitData.lpVtbl 0 size 8
 iid IUnitData_iid 6c389611d391455db870b83394a0efdd
 struct IPlugInterfaceSupportVtbl size 32 align 8
-field IPlugInterfaceSupportVtbl.queryInterface 0
-field IPlugInterfaceSupportVtbl.addRef 8
-field IPlugInterfaceSupportVtbl.release 16
-field IPlugInterfaceSupportVtbl.isPlugInterfaceSupported 24
+field IPlugInterfaceSupportVtbl.queryInterface 0 size 8
+field IPlugInterfaceSupportVtbl.addRef 8 size 8
+field IPlugInterfaceSupportVtbl.release 16 size 8
+field IPlugInterfaceSupportVtbl.isPlugInterfaceSupported 24 size 8
 struct IPlugInterfaceSupport size 8 align 8
-field IPlugInterfaceSupport.lpVtbl 0
+field IPlugInterfaceSupport.lpVtbl 0 size 8
 iid IPlugInterfaceSupport_iid 4fb58b9e9eaa4e0fab361c1cccb56fea
 struct IParameterFunctionNameVtbl size 32 align 8
-field IParameterFunctionNameVtbl.queryInterface 0
-field IParameterFunctionNameVtbl.addRef 8
-field IParameterFunctionNameVtbl.release 16
-field IParameterFunctionNameVtbl.getParameterIDFromFunctionName 24
+field IParameterFunctionNameVtbl.queryInterface 0 size 8
+field IParameterFunctionNameVtbl.addRef 8 size 8
+field IParameterFunctionNameVtbl.release 16 size 8
+field IParameterFunctionNameVtbl.getParameterIDFromFunctionName 24 size 8
 struct IParameterFunctionName size 8 align 8
-field IParameterFunctionName.lpVtbl 0
+field IParameterFunctionName.lpVtbl 0 size 8
 iid IParameterFunctionName_iid 6d21e1dc91199d4ba2a02fef6c1ae55c
 struct IParamValueQueueVtbl size 56 align 8
-field IParamValueQueueVtbl.queryInterface 0
-field IParamValueQueueVtbl.addRef 8
-field IParamValueQueueVtbl.release 16
-field IParamValueQueueVtbl.getParameterId 24
-field IParamValueQueueVtbl.getPointCount 32
-field IParamValueQueueVtbl.getPoint 40
-field IParamValueQueueVtbl.addPoint 48
+field IParamValueQueueVtbl.queryInterface 0 size 8
+field IParamValueQueueVtbl.addRef 8 size 8
+field IParamValueQueueVtbl.release 16 size 8
+field IParamValueQueueVtbl.getParameterId 24 size 8
+field IParamValueQueueVtbl.getPointCount 32 size 8
+field IParamValueQueueVtbl.getPoint 40 size 8
+field IParamValueQueueVtbl.addPoint 48 size 8
 struct IParamValueQueue size 8 align 8
-field IParamValueQueue.lpVtbl 0
+field IParamValueQueue.lpVtbl 0 size 8
 iid IParamValueQueue_iid 01263a18ed074f6f98c9d3564686f9ba
 struct IParameterChangesVtbl size 48 align 8
-field IParameterChangesVtbl.queryInterface 0
-field IParameterChangesVtbl.addRef 8
-field IParameterChangesVtbl.release 16
-field IParameterChangesVtbl.getParameterCount 24
-field IParameterChangesVtbl.getParameterData 32
-field IParameterChangesVtbl.addParameterData 40
+field IParameterChangesVtbl.queryInterface 0 size 8
+field IParameterChangesVtbl.addRef 8 size 8
+field IParameterChangesVtbl.release 16 size 8
+field IParameterChangesVtbl.getParameterCount 24 size 8
+field IParameterChangesVtbl.getParameterData 32 size 8
+field IParameterChangesVtbl.addParameterData 40 size 8
 struct IParameterChanges size 8 align 8
-field IParameterChanges.lpVtbl 0
+field IParameterChanges.lpVtbl 0 size 8
 iid IParameterChanges_iid a47796630bb64a56b44384a8466feb9d

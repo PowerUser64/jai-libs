@@ -317,6 +317,54 @@ index_writes_trees :: (t: *Test) {
     expect_equal(entry_count(index), 3);
 } @test
 
+// Unequal counts, so swapped insertions and deletions show: a.txt loses one line and gains four, gone.txt loses two,
+// new.txt gains three. 7 insertions and 3 deletions in 3 files, which `git diff --numstat` must also give, file by file.
+diff_stats_match_git_numstat :: (t: *Test) {
+    isolate_config(t);
+    repo, path := new_repository(t, "diff-stats");
+    defer close(*repo);
+    write_file(t, repo, "a.txt", "1\n2\n3\n4\n5\n6\n");
+    write_file(t, repo, "gone.txt", "bye\nnow\n");
+    first := commit_all(t, repo, "First\n");
+    write_file(t, repo, "a.txt", "1\n2\nx\ny\nz\n4\n5\n6\nw\n");
+    file_delete(tprint("%gone.txt", workdir(repo)));
+    write_file(t, repo, "new.txt", "p\nq\nr\n");
+    second := commit_all(t, repo, "Second\n");
+
+    c1 := lookup_commit(repo, first);
+    defer close(*c1);
+    c2 := lookup_commit(repo, second);
+    defer close(*c2);
+    t1 := lookup_tree(repo, tree_id(c1));
+    defer close(*t1);
+    t2 := lookup_tree(repo, tree_id(c2));
+    defer close(*t2);
+    diff, error := diff_trees(repo, t1, t2);
+    defer close(*diff);
+    expect_equal(error.code, Git_Error_Code.OK);
+    stats, stats_error := diff_stats(diff);
+    expect_equal(stats_error.code, Git_Error_Code.OK);
+    expect_equal(stats.files_changed, 3);
+    expect_equal(stats.insertions, 7);
+    expect_equal(stats.deletions, 3);
+
+    if !have_git() skip(t, "git isn't installed: the known counts held, but there's nothing to compare with");
+    // "<added>\t<deleted>\t<path>" a file.
+    output := run_git(t, path, "diff", "--numstat", to_hex(first), to_hex(second));
+    expect_equal(output, "4\t1\ta.txt\n0\t2\tgone.txt\n3\t0\tnew.txt\n");
+    added, deleted, files := 0, 0, 0;
+    for line: split(trim(output), "\n",, temp) {
+        fields := split(line, "\t",, temp);
+        if fields.count != 3 continue;
+        added += string_to_int(fields[0]);
+        deleted += string_to_int(fields[1]);
+        files += 1;
+    }
+    expect_equal(stats.files_changed, files);
+    expect_equal(stats.insertions, added);
+    expect_equal(stats.deletions, deleted);
+} @test
+
 // A known change, compared with the patch `git diff` prints for it.
 diffs_give_patch_text :: (t: *Test) {
     repo := new_repository(t, "diff");

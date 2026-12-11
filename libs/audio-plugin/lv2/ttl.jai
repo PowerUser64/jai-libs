@@ -2,6 +2,15 @@
 // the plugin's ports and features. Written from the Plugin_Info and parameter list that the adapter serves, by the
 // same [lv2_ports] as the adapter's port table, so the two agree. Runs at compile time (export_lv2.jai) and at run time.
 
+// The prefix a plugin with presets adds, leaving the files of one with none as they are.
+TTL_PRESET_PREFIX :: "@prefix pset:   <http://lv2plug.in/ns/ext/presets#> .\n\n";
+
+// A preset's own URI: the plugin's, then `#preset-` and its name, percent-encoded so that each preset's is its own (see
+// [preset_uri_name]; collect_presets stops a build where two would be the same). Temporary.
+lv2_preset_uri :: (info: Plugin_Info, preset: Preset_Info) -> string {
+    return ttl_iri(tprint("%#preset-%", lv2_plugin_uri(info), preset_uri_name(preset.name)));
+}
+
 // The prefixes every file uses.
 TTL_PREFIXES :: #string END
 @prefix atom:   <http://lv2plug.in/ns/ext/atom#> .
@@ -22,23 +31,29 @@ TTL_PREFIXES :: #string END
 END
 
 // manifest.ttl: the plugin, its binary and its data file, and the editor, which is in the same binary.
-lv2_manifest_ttl :: (info: Plugin_Info, binary: string, data_file: string) -> string {
+lv2_manifest_ttl :: (info: Plugin_Info, binary: string, data_file: string, presets: [] Preset_Info = .[]) -> string {
     b: String_Builder;
     b.allocator = temp;
     append(*b, TTL_PREFIXES);
+    if presets append(*b, TTL_PRESET_PREFIX);
     uri := ttl_iri(lv2_plugin_uri(info));
     print_to_builder(*b, "<%>\n    a lv2:Plugin ;\n    lv2:binary <%> ;\n    rdfs:seeAlso <%> .\n", uri, ttl_iri_path(binary), ttl_iri_path(data_file));
     if LV2_UI_CLASS {
         print_to_builder(*b, "\n<%>\n    a ui:% ;\n    lv2:binary <%> ;\n    rdfs:seeAlso <%> .\n", ttl_iri(lv2_ui_uri(info)), LV2_UI_CLASS, ttl_iri_path(binary), ttl_iri_path(data_file));
     }
+    for presets {
+        print_to_builder(*b, "\n<%>\n    a pset:Preset ;\n    lv2:appliesTo <%> ;\n    rdfs:seeAlso <%> .\n", lv2_preset_uri(info, it), uri, ttl_iri_path(data_file));
+    }
     return builder_to_string(*b,, temp);
 }
 
-// <name>.ttl: the plugin's description and ports, and its editor's features.
-lv2_plugin_ttl :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool) -> string {
+// <name>.ttl: the plugin's description and ports, and its editor's features, and any presets: each a pset:Preset, with
+// the value of each control port it sets, for a host to set them, as it does for a preset of its own.
+lv2_plugin_ttl :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool, presets: [] Preset_Info = .[]) -> string {
     b: String_Builder;
     b.allocator = temp;
     append(*b, TTL_PREFIXES);
+    if presets append(*b, TTL_PRESET_PREFIX);
     uri := ttl_iri(lv2_plugin_uri(info));
     print_to_builder(*b, "<%>\n    a %", uri, join(..lv2_classes(info), separator = ", ",, temp));
     print_to_builder(*b, " ;\n    doap:name %", ttl_string(info.name));
@@ -116,6 +131,17 @@ lv2_plugin_ttl :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool) 
         }
         append(*b, " .\n");
     }
+    for preset: presets {
+        print_to_builder(*b, "\n<%>\n    a pset:Preset ;\n    lv2:appliesTo <%> ;\n    rdfs:label %", lv2_preset_uri(info, preset), uri, ttl_string(preset.name));
+        first := true;
+        for port: ports {
+            if port.kind != .PARAM_IN || !preset_sets(params[port.param]) continue;
+            append(*b, ifx first then " ;\n    lv2:port " else " ,\n        ");
+            first = false;
+            print_to_builder(*b, "[ lv2:symbol \"%\" ; pset:value % ]", port.symbol, ttl_number(preset_value(preset, params[port.param], port.param)));
+        }
+        append(*b, " .\n");
+    }
     return builder_to_string(*b,, temp);
 }
 
@@ -180,12 +206,24 @@ lv2_unit :: (unit: string) -> string {
     return "";
 }
 
-// A number Turtle reads as a decimal: always with a point, never in exponent form unless it's tiny or huge.
+// A number Turtle reads as a decimal, to 9 significant digits, which is what a float needs to read back as the same
+// float (a fixed 9 places after the point lost 0.00012345678): always with a point, never in exponent form unless it's
+// tiny or huge.
 ttl_number :: (v: float64) -> string {
     if v != v return "0.0";
     a := ifx v < 0 then -v else v;
-    if a != 0 && (a < 1.0e-6 || a >= 1.0e15) return tprint("%", formatFloat(v, mode = .SCIENTIFIC, trailing_width = 9));
-    text := trim(tprint("%", formatFloat(v, trailing_width = 9, zero_removal = .NO)));
+    if a != 0 && (a < 1.0e-6 || a >= 1.0e15) return trim(tprint("%", formatFloat(v, mode = .SCIENTIFIC, trailing_width = 8)));
+    // The power of ten of the first digit, so 9 digits in all are written. Next to a power of ten it may come out one
+    // lower, which only writes a tenth digit.
+    e := 0;
+    if a >= 1 {
+        p := 10.0;
+        while a >= p { p *= 10; e += 1; }
+    } else if a > 0 {
+        p := 1.0;
+        while p > a { p /= 10; e -= 1; }
+    }
+    text := trim(tprint("%", formatFloat(v, trailing_width = max(8 - e, 1), zero_removal = .NO)));
     if contains(text, ".") {
         while text.count > 1 && text[text.count - 1] == #char "0" text.count -= 1;
         if text[text.count - 1] == #char "." text = join(text, "0",, temp);
@@ -218,11 +256,11 @@ ttl_iri_path :: (name: string) -> string { return ttl_iri(name); }
 #scope_export
 
 // Writes manifest.ttl and `<name>.ttl` into `folder`, for a bundle holding the library `binary`.
-write_lv2_ttl :: (folder: string, info: Plugin_Info, params: [] Param_Info, has_latency: bool, binary: string, name: string) -> bool {
+write_lv2_ttl :: (folder: string, info: Plugin_Info, params: [] Param_Info, has_latency: bool, binary: string, name: string, presets: [] Preset_Info = .[]) -> bool {
     File :: #import "File";
     data_file := tprint("%.ttl", name);
-    if !File.write_entire_file(tprint("%/manifest.ttl", folder), lv2_manifest_ttl(info, binary, data_file)) return false;
-    return File.write_entire_file(tprint("%/%", folder, data_file), lv2_plugin_ttl(info, params, has_latency));
+    if !File.write_entire_file(tprint("%/manifest.ttl", folder), lv2_manifest_ttl(info, binary, data_file, presets)) return false;
+    return File.write_entire_file(tprint("%/%", folder, data_file), lv2_plugin_ttl(info, params, has_latency, presets));
 }
 
 // `s` as the inside of an IRI: what an IRIREF can't hold (controls, space, <>"{}|^`\), percent-encoded. Temporary text.

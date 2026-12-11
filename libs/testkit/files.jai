@@ -153,7 +153,8 @@ load_npy :: (path: string, $T: Type) -> values: [] T, shape: [] s64, error: stri
     #assert(T == float32 || T == float64) "load_npy reads into float32 or float64";
     data, found := read_entire_file(path, log_errors = false,, temp);
     if !found return .[], .[], tprint("can't read %", path);
-    return parse_npy(cast([] u8) data, T);
+    values, shape, error := parse_npy(cast([] u8) data, T);
+    return values, shape, error;
 }
 
 // [load_npy] on the bytes of a `.npy` file already in memory.

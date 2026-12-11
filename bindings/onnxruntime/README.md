@@ -81,7 +81,7 @@ Everything from `#import "onnxruntime"`. The doc comments in [module.jai](module
 | `tensor_data(tensor, T)`, `tensor_strings(tensor)`, `element_count` | Read a tensor: a typed view in place, or a copy of its strings |
 | `make_io_binding`, `bind_input`, `bind_output`, `run(*binding)`, `bound_outputs` | IO binding: bind once, run many times, optionally into your own output tensor |
 | `available_providers()`, `provider_name(kind)` | What this build can run on |
-| `onnxruntime_version()`, `set_onnxruntime_log_level(level)`, `use_context_logger()` | The library |
+| `onnxruntime_version()`, `set_onnxruntime_log_level(level)`, `use_onnxruntime_context_logger()` | The library |
 | `close(*x)` | For sessions, tensors, output lists and bindings |
 
 Element types: `float16` is Jacket's built-in half type, and `bool` is one byte as in ONNX. Other ONNX types (bfloat16, the 8-, 4- and 2-bit floats and ints, complex) can be inspected but not made or read through `make_tensor` and `tensor_data`; the compiler says so at the call.
@@ -94,7 +94,7 @@ Element types: `float16` is Jacket's built-in half type, and `bool` is one byte 
 
 **Threads.** `run` may be called on one session from several threads at once; the tests do, from two. ONNX Runtime starts once per process, on first use, from any thread.
 
-**Logging.** ONNX Runtime's log goes to stderr, one line per message, at `.WARNING` and above unless you call `set_onnxruntime_log_level`. `use_context_logger()` sends it to `context.logger` instead, process-wide, with levels mapped to `.ERROR`, `.WARNING`, `.VERBOSE_ONLY` and `.VERY_VERBOSE_ONLY`; messages can arrive on ONNX Runtime's own threads. This binding logs nothing itself.
+**Logging.** ONNX Runtime's log goes to stderr, one line per message, at `.WARNING` and above unless you call `set_onnxruntime_log_level`. `use_onnxruntime_context_logger()` sends it to `context.logger` instead, process-wide, with levels mapped to `.ERROR`, `.WARNING`, `.VERBOSE_ONLY` and `.VERY_VERBOSE_ONLY`; messages can arrive on ONNX Runtime's own threads. This binding logs nothing itself.
 
 ### Execution providers
 
@@ -135,7 +135,7 @@ On Windows, then, sherpa-onnx runs on this binding's ONNX Runtime, and the two c
 
 Earlier both Windows archives held the same 887 ONNX Runtime objects, byte for byte, and the linker took each from whichever came first, which tied the two bindings to one build. The other way out, giving sherpa-onnx a private copy by renaming its 236,000 ONNX Runtime symbols in every object (llvm-objcopy's `--redefine-syms` works on COFF), was not taken: the objects' linker directives (`/alternatename`) name symbols too and would need rewriting, it doubles the ONNX Runtime in programs using both, and sherpa-onnx's download would stay at 900 MB.
 
-Sharing also means one ONNX Runtime environment on Windows: whichever binding starts ONNX Runtime first sets its logger, so `use_context_logger()` may not see messages there if sherpa-onnx started first.
+Sharing also means one ONNX Runtime environment on Windows: whichever binding starts ONNX Runtime first sets its logger, so `use_onnxruntime_context_logger()` may not see messages there if sherpa-onnx started first.
 
 ## Where ONNX Runtime comes from
 

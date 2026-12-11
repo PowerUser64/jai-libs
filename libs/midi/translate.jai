@@ -133,7 +133,8 @@ translate :: (t: *Midi1_To_Midi2, m: Midi_Message) -> Midi2_Message, bool {
         case 38;
             if !s.has_data_msb return out, false;
             s.data_pending = true;
-            return flush_data_entry(t, m.channel, m.value);
+            result, the_ok := flush_data_entry(t, m.channel, m.value);
+            return result, the_ok;
         case 98; #through;
         case 99; #through;
         case 100; #through;

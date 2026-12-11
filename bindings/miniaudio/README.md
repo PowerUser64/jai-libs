@@ -94,16 +94,16 @@ So low-latency capture and duplex, with a callback, statically linked and needin
 
 ## How it was checked
 
-`jacket test` (25 tests, no sound card needed) runs:
+`jacket test` (26 tests, no sound card needed) runs:
 
-- [tests/null_backend.jai](tests/null_backend.jai): a playback device at 44100 Hz, 3 channels, periods of 441 frames, 2 periods, reporting exactly that; every call exactly 441 frames; frames delivered between the first and last call within 5% (plus three periods) of 44100 per second of the clock; nothing more after `stop`; the callback's temporary storage working. Capture at 16 kHz in s16: silence, in 160-frame periods. Duplex: input and output in the same calls, with the right sample counts. Restarting. Enumeration by name and opening by id. miniaudio's defaults (48000 Hz, stereo, 480 frames low-latency, 4800 conservative). Zero values, double `close`, bad configs and backends, and `.LOOPBACK` refused by the null backend.
+- [tests/null_backend.jai](tests/null_backend.jai): a playback device at 44100 Hz, 3 channels, periods of 441 frames, 2 periods, reporting exactly that; every call exactly 441 frames; the rate judged on every call: never more than three periods ahead of the clock, and back within three periods of where a right device is (one period ahead of the clock since its first call) in the last quarter of the run, which goes on past 1 s, up to 10 s and half a second more, until it is. So a stalled runner, which only makes calls late, can't fail it, while a clock 3% fast or 4% slow does (measured: 25/25 and 15/15 runs failed, and 5% slow 40/40; 2% fast passes); that judgement is also checked on made-up runs; nothing more after `stop`; the callback's temporary storage working. Capture at 16 kHz in s16: silence, in 160-frame periods. Duplex: input and output in the same calls, with the right sample counts. Restarting. Enumeration by name and opening by id. miniaudio's defaults (48000 Hz, stereo, 480 frames low-latency, 4800 conservative). Zero values, double `close`, bad configs and backends, and `.LOOPBACK` refused by the null backend.
 - [tests/loopback.jai](tests/loopback.jai): through `.NULL_LOOPBACK`, a ramp of exact values (multiples of 1/4096) comes back sample for sample, on every channel, in float stereo, s16 mono and s32 with four channels, after exactly two periods (512, 960 and 256 frames); `clip` clamping 3.0 to 1.0 and not when off; a second device refused as in use.
 - [tests/decode.jai](tests/decode.jai): WAVs written in the test, decoded to x / 32768 exactly; mono to stereo; 8 kHz to 16 kHz; a file; junk, empty and missing files refused.
 - The doc examples in [module.jai](module.jai).
 
 A mutation, offsetting the output slice the callback gets by one sample, fails 5 of them.
 
-Locally on linux-x64 (both toolchains: the 0.44.0 release and the source checkout), the tests pass, and enumeration on the real system lists ALSA's devices (this machine's PulseAudio server isn't running, so PulseAudio and JACK fail cleanly). Nothing was played out loud. In a copy of tests/integration/all_bindings.jai with miniaudio added, every binding linked and passed in one program, the loopback ramp included.
+Locally on linux-x64 (both toolchains of the time: the 0.44.0 release and a source checkout), the tests passed, and enumeration on the real system lists ALSA's devices (this machine's PulseAudio server isn't running, so PulseAudio and JACK fail cleanly). Nothing was played out loud. In a copy of tests/integration/all_bindings.jai with miniaudio added, every binding linked and passed in one program, the loopback ramp included.
 
 ### What only real hardware can show
 
@@ -114,7 +114,7 @@ CI runners have no sound devices, so CI proves the API, the callback thread and 
 | Platform | Status |
 |---|---|
 | linux-x64 | Tests and examples ran here, and in CI |
-| linux-arm64, macos-arm64, macos-x64, windows-x64 | Archives built, and the examples and tests run against them, by publish-prebuilts run 47656138717 (all five green); then miniaudio.yml on all five, below |
+| linux-arm64, macos-arm64, macos-x64, windows-x64 | Archives built, and the examples and tests run against them, by publish-prebuilts run 47656138717 (all five green); then miniaudio.yml on all five (run 47657596553). On Jacket 0.45.0, the tests and examples ran on all five in integration run 48505388574 |
 
 ## Regenerating
 

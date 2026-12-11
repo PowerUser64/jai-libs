@@ -16,8 +16,9 @@
 //   Linux    mbedTLS, built here from its release and bundled. Certificates come from the system's CA bundle at run time.
 //   macOS    SecureTransport, from the system's Security framework.
 //   Windows  WinHTTP, from the system.
-// Not in it: SSH (no libssh2), NTLM and Negotiate on Linux and macOS (no ntlmclient, no GSSAPI), iconv on anything but
-// macOS (where the system's is used, as upstream does, for file names in decomposed Unicode).
+// SSH is libgit2's `exec` backend (USE_SSH=exec in cmake/SelectSSH.cmake), which runs the system's `ssh` program at run
+// time, so nothing is linked for it. Not in it: libssh2, NTLM and Negotiate on Linux and macOS (no ntlmclient, no GSSAPI),
+// iconv on anything but macOS (where the system's is used, as upstream does, for file names in decomposed Unicode).
 //
 // Symbols: on Linux and macOS everything is merged into one relocatable object in which only names starting `git_`,
 // `giterr_` and `git2_jai_` stay global, so the bundled zlib, mbedTLS, PCRE2, llhttp and xdiff can't clash with other
@@ -275,7 +276,9 @@ add_matching :: (list: *[..] string, dir: string, suffix: string) {
 write_features_header :: (upstream: string, gen: string, platform: string) {
     on: [..] string;
     array_add(*on, "GIT_THREADS", "GIT_ARCH_64", "GIT_USE_NSEC", "GIT_REGEX_BUILTIN", "GIT_HTTPS",
-        "GIT_HTTPPARSER_BUILTIN", "GIT_SHA1_COLLISIONDETECT", "GIT_SHA256_BUILTIN", "GIT_COMPRESSION_BUILTIN");
+        "GIT_HTTPPARSER_BUILTIN", "GIT_SHA1_COLLISIONDETECT", "GIT_SHA256_BUILTIN", "GIT_COMPRESSION_BUILTIN",
+        // cmake/SelectSSH.cmake's USE_SSH=exec: libgit2 runs the system's `ssh` program. Nothing is linked for it.
+        "GIT_SSH", "GIT_SSH_EXEC");
     if begins_with(platform, "linux") {
         // getentropy has been in glibc since 2.25; qsort_r since 2.8.
         array_add(*on, "GIT_USE_STAT_MTIM", "GIT_USE_FUTIMENS", "GIT_QSORT_GNU", "GIT_MBEDTLS",

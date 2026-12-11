@@ -38,7 +38,7 @@ shared_build_loads :: (name: string) -> bool {
 else #if OS == .MACOS && CPU == .ARM64 tree_sitter_lib :: #library,no_dll "../lib/macos-arm64/libtree-sitter";
 else #if OS == .MACOS && CPU == .X64   tree_sitter_lib :: #library,no_dll "../lib/macos-x64/libtree-sitter";
 else #if OS == .WINDOWS && CPU == .X64 tree_sitter_lib :: #library,no_dll "../lib/windows-x64/tree-sitter";
-else #assert(false, "tree-sitter: no prebuilt library for this OS and CPU");
+else #assert false "tree-sitter: no prebuilt library for this OS and CPU";
 
 // The archive is C only and needs nothing beyond the C library: no libm, no threads, no C++ runtime.
 

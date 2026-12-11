@@ -473,7 +473,7 @@ Each_Row :: struct(T: Type, where: Code, order_by: Code, descending: bool, call:
 
 // See [each].
 for_expansion :: (e: Each_Row($T, $where, $order_by, $descending, $call), body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "sqlite/orm: each() goes forward, by value");
+    #assert flags == 0 "sqlite/orm: each() goes forward, by value";
     conn := e.conn;
     limit := e.limit;
     offset := e.offset;

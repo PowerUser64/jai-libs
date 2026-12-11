@@ -144,6 +144,7 @@ gui_create :: (plugin: *C.clap_plugin, api: *u8, is_floating: bool) -> bool #c_c
     with_main_context(#code {
         host := Editor_Host.{p, editor_begin, editor_perform, editor_end, editor_value};
         p.gui.editor = create_editor(p.instance, host);
+        p.gui.editor.ui.preset_chosen = editor_preset_chosen;
         p.gui.editor.resized = editor_resized;
         // The system's scale, until the host sets one: many Linux hosts never call set_scale.
         use_system_scale(p.gui.editor);

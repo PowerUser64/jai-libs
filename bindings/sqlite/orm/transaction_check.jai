@@ -438,7 +438,8 @@ name_from_using :: (using_node: *Code_Using, ident: *Code_Ident, depth: int) -> 
     used := type_of_argument(using_node.expression, depth + 1);
     if used && used.type == .POINTER used = (cast(*Type_Info_Pointer) used).pointer_to;
     if !used || used.type != .STRUCT return true, null;
-    return member_of(cast(*Type_Info_Struct) used, ident.name, 0);
+    has, type := member_of(cast(*Type_Info_Struct) used, ident.name, 0);
+    return has, type;
 }
 
 member_of :: (info: *Type_Info_Struct, name: string, depth: int) -> has: bool, type: *Type_Info {

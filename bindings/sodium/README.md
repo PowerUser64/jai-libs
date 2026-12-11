@@ -112,7 +112,7 @@ A build that left out the fast code would pass every correctness test, so `tests
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and the current checkout, and in CI on Ubuntu 22.04. The dispatch test saw AVX2 chosen locally |
+| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and a source checkout of that time, and in CI on Ubuntu 22.04, on Jacket 0.45.0 too (integration run 48505388574). The dispatch test saw AVX2 chosen locally |
 | linux-arm64 | Ran: all tests and examples in CI on Ubuntu 22.04, and locally under qemu, where the dispatch and compile-time tests skip themselves (no x64 ChaCha20 code, no arm64 `.so`) and AES-GCM ran on the ARM Crypto path |
 | macos-arm64, macos-x64, windows-x64 | Ran in CI: all tests and examples, against archives built there. The compile-time test skips itself |
 

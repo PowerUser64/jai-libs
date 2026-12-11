@@ -1,5 +1,5 @@
-// The editor every plugin gets: a header with its name, then a knob for each parameter (a switch for each bool),
-// in rows of up to four. A plugin can draw its own layout instead, with the same widgets: see [Plugin_Class.editor].
+// The editor every plugin gets: a header with its name, a preset selector if it has presets, then a knob for each
+// parameter (a switch for each bool), in rows of up to four. A plugin can draw its own layout instead, with the same widgets: see [Plugin_Class.editor].
 // An Editor is format-neutral: an adapter gives it an Editor_Host for the edits and a parent window to open in.
 
 CELL_W :: 100.0;
@@ -21,7 +21,10 @@ editor_logical_size :: (class: *Plugin_Class) -> width: int, height: int {
     n := max(visible_params(class), 1);
     columns := min(n, MAX_COLUMNS);
     rows := (n + MAX_COLUMNS - 1) / MAX_COLUMNS;
-    return cast(int) (columns * CELL_W + 2 * PADDING), cast(int) (HEADER_H + rows * CELL_H + PADDING + generic_group_height(class));
+    width := cast(int) (columns * CELL_W + 2 * PADDING);
+    height := cast(int) (HEADER_H + rows * CELL_H + PADDING + generic_group_height(class));
+    if class.presets.count return max(width, PRESET_EDITOR_MIN_W), height + cast(int) PRESET_BAR_H;
+    return width, height;
 }
 
 GROUP_H :: 20.0;    // a heading over each run of parameters with one group, when the rows are broken for it
@@ -68,14 +71,15 @@ editor_can_resize :: (class: *Plugin_Class) -> bool #no_context {
 
 // The nearest size to `w` by `h`, in logical pixels, that the editor can have.
 fit_editor_size :: (class: *Plugin_Class, w: int, h: int) -> width: int, height: int {
-    if !editor_can_resize(class) return editor_logical_size(class);
+    if !editor_can_resize(class) { width, height := editor_logical_size(class); return width, height; }
     return clamp(w, class.editor_min_width, class.editor_max_width), clamp(h, class.editor_min_height, class.editor_max_height);
 }
 
 // The size an editor of this instance opens at: the size the host last gave it, or the plugin's own.
 instance_editor_size :: (instance: *Plugin_Instance) -> width: int, height: int {
     if instance.editor_width > 0 return instance.editor_width, instance.editor_height;
-    return editor_logical_size(instance.class);
+    width, height := editor_logical_size(instance.class);
+    return width, height;
 }
 
 // Resizes the editor, as a host asks, to the nearest size it can have, in logical pixels. The canvas and the window
@@ -101,6 +105,10 @@ generic_editor :: (ui: *Ui, class: *Plugin_Class) {
     grouped := has_groups(class);
     i := 0;
     top := HEADER_H + 8;
+    if class.presets.count {
+        preset_selector(ui, PADDING, HEADER_H + 4, w - 2 * PADDING);
+        top += PRESET_BAR_H;
+    }
     group := "";
     first := true;
     for p, index: class.params {
@@ -140,6 +148,7 @@ Editor :: struct {
     width: int;             // logical
     height: int;
     shown: [] float64;      // the values last drawn, to tell when the audio thread or host changed one
+    preset_loads: int;      // the instance's count when last drawn, to tell when a host loaded a preset
     window: Native_Window;
     dirty: bool;
 }
@@ -150,6 +159,9 @@ create_editor :: (instance: *Plugin_Instance, host: Editor_Host, scale: float64 
     e.instance = instance;
     e.class = instance.class;
     e.ui.params = e.class.params;
+    e.ui.presets = e.class.presets;
+    e.ui.instance = instance;
+    e.preset_loads = instance.preset_loads;
     e.ui.host = host;
     e.shown = NewArray(e.class.params.count, float64,, plugin_heap());
     e.ui.glyphs = make_glyph_cache(font_noto_sans());
@@ -201,6 +213,13 @@ render :: (e: *Editor, event: *Ui_Event = null) {
         resize_window(e);
         if e.resized e.resized(e.ui.host.data);
     }
+    // A host loaded a preset: a drag going on must stop, or its next move would overwrite what the host just set.
+    if e.preset_loads != e.instance.preset_loads {
+        e.preset_loads = e.instance.preset_loads;
+        e.ui.chosen_preset = -1;
+        e.ui.preset_list.open = false;
+        end_drag(*e.ui);
+    }
     begin_pass(*e.ui, event);
     if e.class.editor e.class.editor(e.instance.user, *e.ui);
     else generic_editor(*e.ui, e.class);
@@ -214,6 +233,7 @@ render :: (e: *Editor, event: *Ui_Event = null) {
 values_changed :: (e: *Editor) -> bool {
     w, h := instance_editor_size(e.instance);
     if w != e.width || h != e.height return true;
+    if e.preset_loads != e.instance.preset_loads return true;
     for e.shown if it != e.ui.host.value(e.ui.host.data, it_index) return true;
     return false;
 }

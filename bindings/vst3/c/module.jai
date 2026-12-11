@@ -1306,7 +1306,7 @@ kAllProgramInvalid: int32 : cast(int32) (-(1));
 // Source: "pluginterfaces/base/funknown.h", line 374
 FUnknownVtbl :: struct {
 // methods defined in "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 }
@@ -1314,7 +1314,7 @@ FUnknownVtbl :: struct {
 // Source: "pluginterfaces/gui/iplugviewcontentscalesupport.h", line 57
 IPlugViewContentScaleSupportVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_IPlugViewContentScaleSupport":
@@ -1324,7 +1324,7 @@ IPlugViewContentScaleSupportVtbl :: struct {
 // Source: "pluginterfaces/gui/iplugview.h", line 134
 IPlugViewVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_IPlugView":
@@ -1345,7 +1345,7 @@ IPlugViewVtbl :: struct {
 // Source: "pluginterfaces/gui/iplugview.h", line 208
 IPlugFrameVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_IPlugFrame":
@@ -1355,7 +1355,7 @@ IPlugFrameVtbl :: struct {
 // Source: "pluginterfaces/gui/iplugview.h", line 234
 Linux_IEventHandlerVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Linux_IEventHandler":
@@ -1365,7 +1365,7 @@ Linux_IEventHandlerVtbl :: struct {
 // Source: "pluginterfaces/gui/iplugview.h", line 250
 Linux_ITimerHandlerVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Linux_ITimerHandler":
@@ -1375,7 +1375,7 @@ Linux_ITimerHandlerVtbl :: struct {
 // Source: "pluginterfaces/gui/iplugview.h", line 278
 Linux_IRunLoopVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Linux_IRunLoop":
@@ -1388,7 +1388,7 @@ Linux_IRunLoopVtbl :: struct {
 // Source: "pluginterfaces/base/ibstream.h", line 29
 IBStreamVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_IBStream":
@@ -1401,7 +1401,7 @@ IBStreamVtbl :: struct {
 // Source: "pluginterfaces/base/ibstream.h", line 72
 ISizeableStreamVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_ISizeableStream":
@@ -1412,7 +1412,7 @@ ISizeableStreamVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstnoteexpression.h", line 212
 INoteExpressionControllerVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_INoteExpressionController":
@@ -1425,7 +1425,7 @@ INoteExpressionControllerVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstnoteexpression.h", line 294
 IKeyswitchControllerVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IKeyswitchController":
@@ -1436,7 +1436,7 @@ IKeyswitchControllerVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstphysicalui.h", line 148
 INoteExpressionPhysicalUIMappingVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_INoteExpressionPhysicalUIMapping":
@@ -1446,7 +1446,7 @@ INoteExpressionPhysicalUIMappingVtbl :: struct {
 // Source: "pluginterfaces/base/ipluginbase.h", line 36
 IPluginBaseVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_IPluginBase":
@@ -1457,7 +1457,7 @@ IPluginBaseVtbl :: struct {
 // Source: "pluginterfaces/base/ipluginbase.h", line 192
 IPluginFactoryVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_IPluginFactory":
@@ -1470,7 +1470,7 @@ IPluginFactoryVtbl :: struct {
 // Source: "pluginterfaces/base/ipluginbase.h", line 321
 IPluginFactory2Vtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods derived from "Steinberg_IPluginFactory":
@@ -1485,7 +1485,7 @@ IPluginFactory2Vtbl :: struct {
 // Source: "pluginterfaces/base/ipluginbase.h", line 447
 IPluginFactory3Vtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods derived from "Steinberg_IPluginFactory":
@@ -1503,7 +1503,7 @@ IPluginFactory3Vtbl :: struct {
 // Source: "pluginterfaces/vst/ivstcomponent.h", line 158
 IComponentVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods derived from "Steinberg_IPluginBase":
@@ -1524,7 +1524,7 @@ IComponentVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstattributes.h", line 40
 IAttributeListVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IAttributeList":
@@ -1541,7 +1541,7 @@ IAttributeListVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstattributes.h", line 135
 IStreamAttributesVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IStreamAttributes":
@@ -1552,7 +1552,7 @@ IStreamAttributesVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstremapparamid.h", line 46
 IRemapParamIDVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IRemapParamID":
@@ -1562,7 +1562,7 @@ IRemapParamIDVtbl :: struct {
 // Source: "pluginterfaces/vst/ivsteditcontroller.h", line 217
 IComponentHandlerVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IComponentHandler":
@@ -1575,7 +1575,7 @@ IComponentHandlerVtbl :: struct {
 // Source: "pluginterfaces/vst/ivsteditcontroller.h", line 307
 IComponentHandler2Vtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IComponentHandler2":
@@ -1588,7 +1588,7 @@ IComponentHandler2Vtbl :: struct {
 // Source: "pluginterfaces/vst/ivsteditcontroller.h", line 365
 IComponentHandlerBusActivationVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IComponentHandlerBusActivation":
@@ -1598,7 +1598,7 @@ IComponentHandlerBusActivationVtbl :: struct {
 // Source: "pluginterfaces/vst/ivsteditcontroller.h", line 422
 IProgressVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IProgress":
@@ -1610,7 +1610,7 @@ IProgressVtbl :: struct {
 // Source: "pluginterfaces/vst/ivsteditcontroller.h", line 468
 IEditControllerVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods derived from "Steinberg_IPluginBase":
@@ -1635,7 +1635,7 @@ IEditControllerVtbl :: struct {
 // Source: "pluginterfaces/vst/ivsteditcontroller.h", line 575
 IEditController2Vtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IEditController2":
@@ -1647,7 +1647,7 @@ IEditController2Vtbl :: struct {
 // Source: "pluginterfaces/vst/ivsteditcontroller.h", line 659
 IMidiMappingVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IMidiMapping":
@@ -1657,7 +1657,7 @@ IMidiMappingVtbl :: struct {
 // Source: "pluginterfaces/vst/ivsteditcontroller.h", line 708
 IEditControllerHostEditingVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IEditControllerHostEditing":
@@ -1668,7 +1668,7 @@ IEditControllerHostEditingVtbl :: struct {
 // Source: "pluginterfaces/vst/ivsteditcontroller.h", line 735
 IComponentHandlerSystemTimeVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IComponentHandlerSystemTime":
@@ -1678,7 +1678,7 @@ IComponentHandlerSystemTimeVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstevents.h", line 198
 IEventListVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IEventList":
@@ -1690,7 +1690,7 @@ IEventListVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstmessage.h", line 40
 IMessageVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IMessage":
@@ -1702,7 +1702,7 @@ IMessageVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstmessage.h", line 73
 IConnectionPointVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IConnectionPoint":
@@ -1714,7 +1714,7 @@ IConnectionPointVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstrepresentation.h", line 180
 IXmlRepresentationControllerVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IXmlRepresentationController":
@@ -1724,7 +1724,7 @@ IXmlRepresentationControllerVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstcontextmenu.h", line 124
 IComponentHandler3Vtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IComponentHandler3":
@@ -1734,7 +1734,7 @@ IComponentHandler3Vtbl :: struct {
 // Source: "pluginterfaces/vst/ivstcontextmenu.h", line 154
 IContextMenuTargetVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IContextMenuTarget":
@@ -1744,7 +1744,7 @@ IContextMenuTargetVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstcontextmenu.h", line 196
 IContextMenuVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IContextMenu":
@@ -1758,7 +1758,7 @@ IContextMenuVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstmidilearn.h", line 90
 IMidiLearnVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IMidiLearn":
@@ -1768,7 +1768,7 @@ IMidiLearnVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstchannelcontextinfo.h", line 155
 ChannelContext_IInfoListenerVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_ChannelContext_IInfoListener":
@@ -1778,7 +1778,7 @@ ChannelContext_IInfoListenerVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstprefetchablesupport.h", line 78
 IPrefetchableSupportVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IPrefetchableSupport":
@@ -1788,7 +1788,7 @@ IPrefetchableSupportVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstdataexchange.h", line 96
 IDataExchangeHandlerVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IDataExchangeHandler":
@@ -1801,7 +1801,7 @@ IDataExchangeHandlerVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstdataexchange.h", line 171
 IDataExchangeReceiverVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IDataExchangeReceiver":
@@ -1813,7 +1813,7 @@ IDataExchangeReceiverVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstautomationstate.h", line 39
 IAutomationStateVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IAutomationState":
@@ -1823,7 +1823,7 @@ IAutomationStateVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstinterappaudio.h", line 38
 IInterAppAudioHostVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IInterAppAudioHost":
@@ -1840,7 +1840,7 @@ IInterAppAudioHostVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstinterappaudio.h", line 101
 IInterAppAudioConnectionNotificationVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IInterAppAudioConnectionNotification":
@@ -1850,7 +1850,7 @@ IInterAppAudioConnectionNotificationVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstinterappaudio.h", line 122
 IInterAppAudioPresetManagerVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IInterAppAudioPresetManager":
@@ -1863,7 +1863,7 @@ IInterAppAudioPresetManagerVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstaudioprocessor.h", line 269
 IAudioProcessorVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IAudioProcessor":
@@ -1880,7 +1880,7 @@ IAudioProcessorVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstaudioprocessor.h", line 400
 IAudioPresentationLatencyVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IAudioPresentationLatency":
@@ -1890,7 +1890,7 @@ IAudioPresentationLatencyVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstaudioprocessor.h", line 437
 IProcessContextRequirementsVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IProcessContextRequirements":
@@ -1900,7 +1900,7 @@ IProcessContextRequirementsVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstmidimapping2.h", line 128
 IMidiMapping2Vtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IMidiMapping2":
@@ -1913,7 +1913,7 @@ IMidiMapping2Vtbl :: struct {
 // Source: "pluginterfaces/vst/ivstmidimapping2.h", line 188
 IMidiLearn2Vtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IMidiLearn2":
@@ -1924,7 +1924,7 @@ IMidiLearn2Vtbl :: struct {
 // Source: "pluginterfaces/vst/ivsthostapplication.h", line 35
 IHostApplicationVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IHostApplication":
@@ -1935,7 +1935,7 @@ IHostApplicationVtbl :: struct {
 // Source: "pluginterfaces/vst/ivsthostapplication.h", line 76
 IVst3ToVst2WrapperVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 }
@@ -1943,7 +1943,7 @@ IVst3ToVst2WrapperVtbl :: struct {
 // Source: "pluginterfaces/vst/ivsthostapplication.h", line 96
 IVst3ToAUWrapperVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 }
@@ -1951,7 +1951,7 @@ IVst3ToAUWrapperVtbl :: struct {
 // Source: "pluginterfaces/vst/ivsthostapplication.h", line 116
 IVst3ToAAXWrapperVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 }
@@ -1959,7 +1959,7 @@ IVst3ToAAXWrapperVtbl :: struct {
 // Source: "pluginterfaces/vst/ivsthostapplication.h", line 140
 IVst3WrapperMPESupportVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IVst3WrapperMPESupport":
@@ -1970,7 +1970,7 @@ IVst3WrapperMPESupportVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstplugview.h", line 44
 IParameterFinderVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IParameterFinder":
@@ -1980,7 +1980,7 @@ IParameterFinderVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstnoteonorchestralarticulationinfo.h", line 65
 NoteOnOrchestralArticulation_IInfoVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_NoteOnOrchestralArticulation_IInfo":
@@ -1990,7 +1990,7 @@ NoteOnOrchestralArticulation_IInfoVtbl :: struct {
 // Source: "pluginterfaces/vst/ivsttransportcontrol.h", line 100
 ITransportControlVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_ITransportControl":
@@ -2001,7 +2001,7 @@ ITransportControlVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstunits.h", line 80
 IUnitHandlerVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IUnitHandler":
@@ -2012,7 +2012,7 @@ IUnitHandlerVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstunits.h", line 121
 IUnitHandler2Vtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IUnitHandler2":
@@ -2022,7 +2022,7 @@ IUnitHandler2Vtbl :: struct {
 // Source: "pluginterfaces/vst/ivstunits.h", line 151
 IUnitInfoVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IUnitInfo":
@@ -2043,7 +2043,7 @@ IUnitInfoVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstunits.h", line 242
 IProgramListDataVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IProgramListData":
@@ -2055,7 +2055,7 @@ IProgramListDataVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstunits.h", line 279
 IUnitDataVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IUnitData":
@@ -2067,7 +2067,7 @@ IUnitDataVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstpluginterfacesupport.h", line 53
 IPlugInterfaceSupportVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IPlugInterfaceSupport":
@@ -2077,7 +2077,7 @@ IPlugInterfaceSupportVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstparameterfunctionname.h", line 141
 IParameterFunctionNameVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IParameterFunctionName":
@@ -2087,7 +2087,7 @@ IParameterFunctionNameVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstparameterchanges.h", line 84
 IParamValueQueueVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IParamValueQueue":
@@ -2100,7 +2100,7 @@ IParamValueQueueVtbl :: struct {
 // Source: "pluginterfaces/vst/ivstparameterchanges.h", line 121
 IParameterChangesVtbl :: struct {
 // methods derived from "Steinberg_FUnknown":
- queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call #align 8;
+ queryInterface: (thisInterface: *void, iid: *TUID, obj: **void) -> tresult #c_call;
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_Vst_IParameterChanges":

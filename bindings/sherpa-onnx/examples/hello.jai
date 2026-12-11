@@ -5,7 +5,7 @@
 #import "sherpa-onnx";
 
 main :: () {
-    print("sherpa-onnx % on onnxruntime %\n", sherpa_version(), onnxruntime_version());
+    print("sherpa-onnx % on onnxruntime %\n", sherpa_version(), sherpa_onnxruntime_version());
 
     // A second of a 440 Hz tone, there and back through a WAV file.
     rate := 16000;

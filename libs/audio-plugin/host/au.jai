@@ -266,6 +266,53 @@ load_state :: (instance: Au_Instance, bytes: [] u8, type_override := "") -> s32 
     return AU.AudioUnitSetProperty(instance.unit, AU.kAudioUnitProperty_ClassInfo, AU.kAudioUnitScope_Global, 0, *list, size_of(AU.CFPropertyListRef));
 }
 
+// One of the unit's factory presets. The name is temporary.
+Au_Factory_Preset :: struct { number: s32; name: string; }
+
+// kAudioUnitProperty_FactoryPresets, in temporary storage, and the unit's status: an error for a unit with none.
+factory_presets :: (instance: Au_Instance) -> [] Au_Factory_Preset, s32 {
+    array: AU.CFArrayRef;
+    size: u32 = size_of(AU.CFArrayRef);
+    status := AU.AudioUnitGetProperty(instance.unit, AU.kAudioUnitProperty_FactoryPresets, AU.kAudioUnitScope_Global, 0, *array, *size);
+    if status != 0 || !array return .[], status;
+    defer AU.CFRelease(array);
+    result := NewArray(AU.CFArrayGetCount(array), Au_Factory_Preset,, temp);
+    for * result {
+        preset := cast(*AU.AUPreset) AU.CFArrayGetValueAtIndex(array, it_index);
+        it.* = .{preset.presetNumber, copy_string(from_cf_string(preset.presetName),, temp)};
+    }
+    return result, 0;
+}
+
+// kAudioUnitProperty_PresentPreset: its number, and its name in temporary storage.
+present_preset :: (instance: Au_Instance) -> s32, string {
+    preset: AU.AUPreset;
+    size: u32 = size_of(AU.AUPreset);
+    if AU.AudioUnitGetProperty(instance.unit, AU.kAudioUnitProperty_PresentPreset, AU.kAudioUnitScope_Global, 0, *preset, *size) != 0 return -1, "";
+    name := copy_string(from_cf_string(preset.presetName),, temp);
+    AU.CFRelease(preset.presetName);    // the caller's, as Apple's header says
+    return preset.presetNumber, name;
+}
+
+// Sets kAudioUnitProperty_PresentPreset to factory preset `number`, as a host's preset menu does. The unit's status.
+set_present_preset :: (instance: Au_Instance, number: s32) -> s32 {
+    preset := AU.AUPreset.{presetNumber = number};
+    return AU.AudioUnitSetProperty(instance.unit, AU.kAudioUnitProperty_PresentPreset, AU.kAudioUnitScope_Global, 0, *preset, size_of(AU.AUPreset));
+}
+
+// The "name" kept in the unit's ClassInfo, in temporary storage.
+class_info_name :: (instance: Au_Instance) -> string {
+    list: AU.CFPropertyListRef;
+    size: u32 = size_of(AU.CFPropertyListRef);
+    if AU.AudioUnitGetProperty(instance.unit, AU.kAudioUnitProperty_ClassInfo, AU.kAudioUnitScope_Global, 0, *list, *size) != 0 || !list return "";
+    defer AU.CFRelease(list);
+    key := cf_string("name");
+    name := AU.CFDictionaryGetValue(list, key);
+    AU.CFRelease(key);
+    if !name return "";
+    return copy_string(from_cf_string(name),, temp);
+}
+
 // The unit's text for a value of parameter `id`, in temporary storage.
 value_to_text :: (instance: Au_Instance, id: u32, value: float64) -> string, ok: bool {
     v := cast(float32) value;

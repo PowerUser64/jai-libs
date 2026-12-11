@@ -66,7 +66,7 @@ Jacket and a platform linker, the same things a Jai hello world needs: `cc` on L
 
 The programs you build depend at run time only on what the system provides: on Linux, libc, libm and `libgcc_s`, with **glibc 2.32 or newer** because of the embedded libstdc++. macOS adds the system `libc++`, and Windows the Visual C++ runtime DLLs (`/MD`).
 
-Archives are for `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. Any other target stops with a compile error. So far the examples and tests have run on linux-x64 and on linux-arm64 under QEMU; macOS and Windows have only been compile-checked. 
+Archives are for `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. Any other target stops with a compile error. The tests and examples ran on all five, on native runners, on Jacket 0.45.0, in integration run 48505388574. 
 
 **LLVM doesn't run at compile time.** A shared build aborts as it loads (`CommandLine Error: Option 'o' registered more than once!`), so this binding has none and never loads one, even if a `.so` sits beside the archive. Calling it in `#run` stops the build with an error that says so, and the raw `C` API gets the compiler's own error about `,no_dll`. So does `-interp`. Use LLVM from a compiled program.
 

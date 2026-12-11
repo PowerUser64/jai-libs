@@ -67,6 +67,13 @@ Ui :: struct {
     press_can_pair: bool;       // last_press_ms is a press a next one could make a double click with
     last_press_x: float64;
     last_press_y: float64;
+
+    // The factory presets: see presets.jai in this folder.
+    presets: [] Preset_Info;
+    instance: *Plugin_Instance;
+    chosen_preset := -1;        // the preset last applied, which [current_preset] prefers among equal ones
+    preset_chosen: (data: *void, index: int);   // optional: this editor applied this preset, which a format may tell its host (host.data)
+    preset_list: Preset_List;
 }
 
 // Sets up a pass for `event`, or for no input with `event = null`.
@@ -76,6 +83,7 @@ begin_pass :: (ui: *Ui, event: *Ui_Event) {
     ui.double_clicked = false;
     ui.wheel = 0;
     ui.redraw_again = false;
+    ui.preset_list.drawn = false;
     if !event return;
     ui.mouse_x = event.x;
     ui.mouse_y = event.y;
@@ -98,14 +106,20 @@ begin_pass :: (ui: *Ui, event: *Ui_Event) {
         case .WHEEL;
             ui.wheel = event.wheel;
     }
+    withhold_input_for_preset_list(ui);
 }
 
-// Ends a pass: a release outside every widget still ends a drag.
+// Ends a pass: a release outside every widget still ends a drag. An open preset list goes on top of the rest.
 end_pass :: (ui: *Ui) {
-    if ui.released && ui.active >= 0 {
-        ui.host.end_edit(ui.host.data, ui.active);
-        ui.active = -1;
-    }
+    if ui.released end_drag(ui);
+    preset_list_pass(ui);
+}
+
+// Ends the drag going on, if any, as a release would. The widget lets go until the next press.
+end_drag :: (ui: *Ui) {
+    if ui.active < 0 return;
+    ui.host.end_edit(ui.host.data, ui.active);
+    ui.active = -1;
 }
 
 // Asks for another pass soon, about 30 times a second, from an `editor` procedure showing something that moves by

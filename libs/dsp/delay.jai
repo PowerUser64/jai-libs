@@ -21,7 +21,7 @@
 // assert(read_linear(*line, 0.5) == 4.5);
 // ```
 Delay_Line :: struct(T: Type = float32) {
-    #assert(T == float32 || T == float64, "dsp.Delay_Line: T is float32 or float64");
+    #assert T == float32 || T == float64 "dsp.Delay_Line: T is float32 or float64";
     buffer: [] T; // a power of two long, at least max_delay + 3
     mask: int;
     next: int; // where the next sample is written

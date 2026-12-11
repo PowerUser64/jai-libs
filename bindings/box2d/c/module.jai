@@ -2193,7 +2193,7 @@ GetGraphColor :: (index: s32) -> HexColor #c_call #foreign box2d_lib "b2GetGraph
 // ingroup debug
 DebugDraw :: struct {
 // Draw a closed polygon provided in CCW order.
- DrawPolygonFcn: (transform: WorldTransform, vertices: *Vec2, vertexCount: s32, color: HexColor, _context: *void) -> void #c_call #align 8;
+ DrawPolygonFcn: (transform: WorldTransform, vertices: *Vec2, vertexCount: s32, color: HexColor, _context: *void) -> void #c_call;
 // Draw a solid closed polygon provided in CCW order.
  DrawSolidPolygonFcn: (transform: WorldTransform, vertices: *Vec2, vertexCount: s32, radius: float32, color: HexColor, _context: *void) -> void #c_call;
 // Draw a circle.

@@ -347,10 +347,11 @@ sos_iterates_its_sections :: (t: *Test) {
 #scope_file
 
 design_golden :: (c: Golden_Sos_Case) -> Sos, string {
-    if c.family == "butter" return design_butterworth(c.order, c.cutoff, c.rate, c.kind, c.upper);
-    if c.family == "cheby1" return design_chebyshev1(c.order, c.param, c.cutoff, c.rate, c.kind, c.upper);
-    if c.family == "cheby2" return design_chebyshev2(c.order, c.param, c.cutoff, c.rate, c.kind, c.upper);
-    return design_bessel(c.order, c.cutoff, c.rate, c.kind, c.upper, c.norm);
+    if c.family == "butter" { result, message := design_butterworth(c.order, c.cutoff, c.rate, c.kind, c.upper); return result, message; }
+    if c.family == "cheby1" { result, message := design_chebyshev1(c.order, c.param, c.cutoff, c.rate, c.kind, c.upper); return result, message; }
+    if c.family == "cheby2" { result, message := design_chebyshev2(c.order, c.param, c.cutoff, c.rate, c.kind, c.upper); return result, message; }
+    result, message := design_bessel(c.order, c.cutoff, c.rate, c.kind, c.upper, c.norm);
+    return result, message;
 }
 
 wrap_phase :: (x: float64) -> float64 {

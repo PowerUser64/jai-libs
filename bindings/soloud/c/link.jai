@@ -38,14 +38,14 @@ shared_build_loads :: (name: string) -> bool {
 
 else #if OS == .MACOS && CPU == .X64 soloud_lib :: #library,no_dll "../lib/macos-x64/libsoloud";
 else #if OS == .WINDOWS && CPU == .X64 soloud_lib :: #library,no_dll "../lib/windows-x64/soloud";
-else #assert(false, "soloud: no prebuilt library for this OS and CPU");
+else #assert false "soloud: no prebuilt library for this OS and CPU";
 
 // What the archive needs from the system. No audio development package: on Linux, miniaudio dlopens ALSA, PulseAudio or
 // JACK when a real device is asked for, and these names are all parts of the OS on the other two.
 #if OS == .LINUX {
     // Part of libc since glibc 2.34; the archive's floor is 2.28.
-    soloud_pthread :: #system_library,link_always "pthread";
-    soloud_dl :: #system_library,link_always "dl";
+    soloud_pthread :: #system_library,link_always "libpthread";
+    soloud_dl :: #system_library,link_always "libdl";
 }
 
 #if OS == .MACOS {

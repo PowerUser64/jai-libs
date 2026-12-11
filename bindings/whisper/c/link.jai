@@ -45,8 +45,8 @@
     whisper_lib :: #library,no_dll "../lib/windows-x64/whisper";
     ggml_lib :: #library,no_dll,link_always "../../ggml/lib/windows-x64/ggml";
 }
-else #assert(false, "whisper: no prebuilt library for this OS and CPU");
+else #assert false "whisper: no prebuilt library for this OS and CPU";
 
 #if OS == .MACOS {
-    cpp_runtime :: #library,system,link_always "c++";
+    cpp_runtime :: #library,system,link_always "libc++";
 }

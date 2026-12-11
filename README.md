@@ -10,7 +10,7 @@ Bindings, in [bindings/](bindings/):
 |---|---|---|---|---|
 | [blake3](bindings/blake3/README.md) | BLAKE3 1.8.9 | Hashing, MACs, key derivation | Release | CC0-1.0, Apache-2.0 or Apache-2.0 with LLVM exception |
 | [sqlite](bindings/sqlite/README.md) | SQLite 3.54.1 | SQL database, an ORM, full-text search, user functions | Release | Public domain |
-| [ffmpeg](bindings/ffmpeg/README.md) | FFmpeg 9.1 | Decoding, encoding, muxing, scaling, resampling | Release | **LGPL-2.1-or-later** as built |
+| [ffmpeg](bindings/ffmpeg/README.md) | FFmpeg 9.1 | Decoding, encoding, muxing, scaling, resampling | Release | **LGPL-2.1-or-later** as built, holding zlib and BSD-2-Clause dav1d |
 | [sherpa-onnx](bindings/sherpa-onnx/README.md) | sherpa-onnx 2.0.3 | Speech recognition, text to speech, VAD, keyword spotting | Downloaded | Apache-2.0; onnxruntime and many third-party parts, including MPL-2.0 Eigen |
 | [llvm-faust](bindings/llvm-faust/README.md) | LLVM 23.1.3 for libfaust | Building IR, emitting objects, JIT compiling | Downloaded | Apache-2.0 with LLVM exception |
 | [faust](bindings/faust/README.md) | Faust 2.95.5 | Compiling and running Faust audio programs | Downloaded | **LGPL-2.1-or-later** |
@@ -132,7 +132,7 @@ jaic jai-libs/build.jai -interp -- libs sqlite
 git add jai-libs
 ```
 
-**Downloads or building.** `libs` downloads a published archive and checks it. If it can't, it builds from source, which downloads upstream's source (or, for sherpa-onnx and a few others, upstream's own compiled release) and needs a C/C++ compiler and the tools that library's README lists. Add `force` to build from source anyway, or `prebuilt-only` to fail rather than build. A build that fails leaves the archive you had, and one that's killed makes the next `libs` stop and say what to do. A rebuilt library has no `.so` for `#run` until you run its `tools/make_shared.jai`.
+**Downloads or building.** `libs` downloads a published archive and checks it. If it can't, it builds from source, which downloads upstream's source (or, for sherpa-onnx and a few others, upstream's own compiled release) and needs a C/C++ compiler and the tools that library's README lists. Add `force` to build from source anyway, or `prebuilt-only` to fail rather than build. A build that fails leaves the archive you had. After one that's killed, the next `libs` puts back what you had if the build wrote no archive, keeps a fetched archive that matches its checksums, and otherwise stops, deleting nothing, and says how to keep what's there or go back. A rebuilt library has no `.so` for `#run` until you run its `tools/make_shared.jai`.
 
 **Offline.** Add `offline` to any command and nothing it starts connects to the network:
 
@@ -169,7 +169,7 @@ Each of these has a limit you should know about:
 - **A linker is still required.** Jacket doesn't include one, so even a Jai hello world needs `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio build tools on Windows.
 - **Executables still use the platform's standard libraries.** That's libc and libm, plus `libgcc_s` on Linux for the C++ bindings. On Windows, C++ libraries built with `/MD` need `MSVCP140.dll`, from the Visual C++ runtime.
 - **On Windows, build from PowerShell or a developer prompt.** Git Bash's own `/usr/bin/link.exe` shadows MSVC's.
-- **Rebuilding archives is different.** Consumers never do this, but maintainers need a C/C++ compiler, and the ffmpeg, sherpa-onnx, llvm-faust and faust scripts call upstream's own tools from Jai: `configure` and `make`, CMake, `tar`.
+- **Rebuilding archives is different.** Consumers never do this, but maintainers need a C/C++ compiler, and the ffmpeg, sherpa-onnx, llvm-faust and faust scripts call upstream's own tools from Jai: `configure` and `make`, meson, CMake, `tar`.
 
 ## Status
 
@@ -257,7 +257,7 @@ What each library is under as built here, and what that asks of a program you di
 | sherpa-onnx | Apache-2.0; onnxruntime and many third-party parts, including MPL-2.0 Eigen | Notices + source link |
 | onnxruntime | MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 Eigen parts | Notices + source link |
 | taglib | MPL-1.1 chosen, from MPL-1.1 or LGPL-2.1; utfcpp BSL-1.0 | Notices + source link |
-| ffmpeg | LGPL-2.1-or-later | Relink + source |
+| ffmpeg | LGPL-2.1-or-later; zlib under the zlib License; dav1d BSD-2-Clause, with an ISC file and the AOM Patent License 1.0 | Relink + source + notices |
 | chromaprint | LGPL-2.1-or-later as built, for its FFmpeg-derived `resample2`; its own code MIT; KissFFT BSD-3-Clause | Relink + source |
 | soxr | LGPL-2.1-or-later; PFFFT BSD-style; Ooura notice | Relink + source |
 | faust, with libfaust linked in | LGPL-2.1-or-later; LLVM; libstdc++ on Linux; 51 Faust library files under their own terms, some functions GPL or AGPL | Relink + source, and [check the functions](bindings/faust/README.md#license) |

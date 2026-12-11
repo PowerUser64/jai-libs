@@ -158,7 +158,7 @@ Au_Plugin :: struct {
     preset_name: C.CFStringRef;
     last_error: s32;
 
-    events: [MAX_EVENTS] Event;      // for the next render, in time order
+    events: [MAX_EVENTS] Plugin_Event; // for the next render, in time order
     event_count: int;
 
     input_storage: [] float;         // in_channels * max_frames, for pulling input
@@ -359,7 +359,7 @@ schedule :: (p: *Au_Plugin, events: *C.AudioUnitParameterEvent, count: u32) -> C
 }
 
 // Adds an event for the next render, keeping time order, and events at one time in the order they came.
-queue :: (p: *Au_Plugin, e: Event) #no_context {
+queue :: (p: *Au_Plugin, e: Plugin_Event) #no_context {
     if p.event_count >= MAX_EVENTS return;
     i := p.event_count;
     while i > 0 && p.events[i - 1].time > e.time { p.events[i] = p.events[i - 1]; i -= 1; }
@@ -378,7 +378,7 @@ au_midi_event :: (self: *void, status: u32, data1: u32, data2: u32, offset: u32)
 midi_event :: (p: *Au_Plugin, status: u32, data1: u32, data2: u32, offset: u32) {
     kind := status & 0xF0;
     channel := cast(s16) (status & 0x0F);
-    e: Event;
+    e: Plugin_Event;
     e.time = cast(s32) offset;
     // Notes become note events, so a plugin can handle notes the same way in every format; the rest stays MIDI.
     if kind == 0x90 && data2 > 0 {
@@ -540,6 +540,10 @@ property_info :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSc
         case C.kAudioUnitProperty_PresentPreset;
             if scope != G return bad_scope;
             return .{size_of(C.AUPreset), true, 0};
+        case C.kAudioUnitProperty_FactoryPresets;
+            if !class.presets.count return .{status = C.kAudioUnitErr_InvalidProperty};
+            if scope != G return bad_scope;
+            return .{size_of(C.CFArrayRef), false, 0};
         case C.kMusicDeviceProperty_InstrumentCount;
             if scope != G || class.info.kind != .INSTRUMENT return .{status = C.kAudioUnitErr_InvalidProperty};
             return .{size_of(u32), false, 0};
@@ -665,6 +669,8 @@ get_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
                 preset.presetNumber = p.preset_number;
                 if p.preset_name { C.CFRetain(p.preset_name); preset.presetName = p.preset_name; }
                 else preset.presetName = cf_string("Untitled");
+            case C.kAudioUnitProperty_FactoryPresets;
+                (cast(*C.CFArrayRef) data).* = factory_presets_array();
             case C.kMusicDeviceProperty_InstrumentCount;
                 (cast(*u32) data).* = 0;
             case C.kAudioUnitProperty_CocoaUI;
@@ -734,10 +740,9 @@ set_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
                 p.should_allocate = (cast(*u32) data).*;
             case C.kAudioUnitProperty_PresentPreset;
                 preset := cast(*C.AUPreset) data;
-                if p.preset_name C.CFRelease(p.preset_name);
-                p.preset_number = preset.presetNumber;
-                p.preset_name = preset.presetName;
-                if p.preset_name C.CFRetain(p.preset_name);
+                // A factory preset, which this plugin must have; a negative number is the host naming a user's preset.
+                if class.presets.count && preset.presetNumber >= 0 return set_factory_preset(p, preset.presetNumber);
+                remember_preset(p, preset.presetNumber, preset.presetName);
         }
         return C.noErr;
 }
@@ -863,6 +868,44 @@ xml :: (s: string) -> string {
     r := replace(s, "&", "&amp;");
     r = replace(r, "<", "&lt;");
     return replace(r, ">", "&gt;");
+}
+
+// --- factory presets
+
+// The presets as AUPreset structures, with names that last until the library is unloaded, as the array's users don't own them.
+factory_presets: [] C.AUPreset;
+
+make_factory_presets :: () {
+    if factory_presets.count return;
+    push_allocator(plugin_heap());
+    list := NewArray(class.presets.count, C.AUPreset);
+    for class.presets list[it_index] = .{presetNumber = cast(s32) it_index, presetName = cached_cf_string(it.name)};
+    factory_presets = list;
+}
+
+// kAudioUnitProperty_FactoryPresets: a new array of pointers to AUPresets, which the host releases, as Apple's header says.
+factory_presets_array :: () -> C.CFArrayRef {
+    make_factory_presets();
+    pointers := NewArray(factory_presets.count, *void,, temp);
+    for * factory_presets pointers[it_index] = it;
+    return C.CFArrayCreate(null, pointers.data, pointers.count, null);
+}
+
+// kAudioUnitProperty_PresentPreset is now this, kept for a host to ask, with a retain of our own.
+remember_preset :: (p: *Au_Plugin, number: s32, name: C.CFStringRef) {
+    if name C.CFRetain(name);
+    if p.preset_name C.CFRelease(p.preset_name);
+    p.preset_number = number;
+    p.preset_name = name;
+}
+
+// The host set a factory preset: load it, and tell its listeners each parameter's new value.
+set_factory_preset :: (p: *Au_Plugin, number: s32) -> C.OSStatus {
+    if !load_preset(p.instance, number) return C.kAudioUnitErr_InvalidPropertyValue;
+    make_factory_presets();
+    remember_preset(p, number, factory_presets[number].presetName);
+    for class.params if preset_sets(it) notify_value_changed(p, it_index);
+    return C.noErr;
 }
 
 #load "view.jai";

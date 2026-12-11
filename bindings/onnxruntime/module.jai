@@ -109,7 +109,7 @@ set_onnxruntime_log_level :: (level: Ort_Log_Level) -> Ort_Error {
 // Sends ONNX Runtime's log to `context.logger`, from now on and process-wide, instead of to stderr, where it goes by
 // default. Errors arrive as `.ERROR`, warnings as `.WARNING`, information as `.VERBOSE_ONLY` and verbose messages as
 // `.VERY_VERBOSE_ONLY`, each starting "onnxruntime: ". Messages may come from ONNX Runtime's own threads.
-use_context_logger :: () {
+use_onnxruntime_context_logger :: () {
     log_target = context.logger;
     log_target_data = context.logger_data;
     atomic_store(*log_routed, true);
@@ -320,7 +320,8 @@ open_session :: (path: string, options := Ort_Session_Options.{}) -> Ort_Session
         error = check(api.CreateSession(environment, temp_c_string(path), c_options, *handle));
     }
     if error.kind return .{}, error;
-    return finish_session(handle);
+    result, the_error := finish_session(handle);
+    return result, the_error;
 } @Opens
 
 // Loads a model from its bytes, which may be freed once this returns. Fails with `.INVALID_PROTOBUF` if they aren't
@@ -341,7 +342,8 @@ open_session :: (model: [] u8, options := Ort_Session_Options.{}) -> Ort_Session
     handle: *C.OrtSession;
     error = check(api.CreateSessionFromArray(environment, model.data, cast(u64) model.count, c_options, *handle));
     if error.kind return .{}, error;
-    return finish_session(handle);
+    result, the_error := finish_session(handle);
+    return result, the_error;
 } @Opens
 
 // Releases a session and its `inputs` and `outputs`, under the allocator it was opened with, and zeroes it. Safe twice,
@@ -419,7 +421,8 @@ make_tensor :: (data: [] $T, shape: [] int, copy := false) -> Ort_Tensor, Ort_Er
         error = check(api.CreateTensorWithDataAsOrtValue(cpu_memory, data.data, bytes, shape.data, cast(u64) shape.count, cast(C.ONNXTensorElementDataType) type, *value));
         if error.kind return .{}, error;
     }
-    return wrap_tensor(value, type, shape);
+    result, the_error := wrap_tensor(value, type, shape);
+    return result, the_error;
 } @Opens
 
 // Makes a string tensor of `shape` from `data`. ONNX Runtime copies the text, so `data` may go at once. Release it with
@@ -445,7 +448,8 @@ make_tensor :: (data: [] string, shape: [] int) -> Ort_Tensor, Ort_Error {
             return .{}, error;
         }
     }
-    return wrap_tensor(value, .STRING, shape);
+    result, the_error := wrap_tensor(value, .STRING, shape);
+    return result, the_error;
 } @Opens
 
 // Releases a tensor and its `shape`, and zeroes it. Safe twice, and on a zero or failed one. Data from [tensor_data]

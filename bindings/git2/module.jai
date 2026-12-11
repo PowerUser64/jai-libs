@@ -1,7 +1,7 @@
 // libgit2: Git as a library. Create, open and clone repositories; read and write commits, trees, blobs and tags; walk
 // history; manage references and branches; stage files, see their status and diff them; check out; merge, rebase and
-// stash; blame; read and write configuration; and fetch and push over the local file system, `file://` URLs and HTTPS.
-// SSH isn't built in yet.
+// stash; blame; read and write configuration; and fetch and push over the local file system, `file://` URLs, HTTPS and
+// SSH, which runs the system's `ssh` program.
 //
 // ```jai
 // // Git names every object by a hash of its type, size and content, so these are the same everywhere.
@@ -174,6 +174,12 @@ git2_version :: () -> string {
     return tprint("%.%.%", major, minor, patch);
 } @UseResult
 
+// What libgit2 uses for SSH in this build: "exec", which runs the system's `ssh` program. Static: don't free it.
+git2_ssh_backend :: () -> string {
+    ensure_initialized();
+    return to_string(C.git_libgit2_feature_backend(.SSH));
+} @UseResult
+
 // What libgit2 uses for HTTPS in this build: "mbedtls" on Linux, "securetransport" on macOS, "winhttp" on Windows.
 // Static: don't free it.
 git2_https_backend :: () -> string {
@@ -330,7 +336,8 @@ hash_object :: (data: string, type := Git_Object_Type.BLOB) -> Git_Oid, Git_Erro
 }
 
 hash_object :: (data: [] u8, type := Git_Object_Type.BLOB) -> Git_Oid, Git_Error {
-    return hash_object(cast(string) data, type);
+    result, error := hash_object(cast(string) data, type);
+    return result, error;
 }
 
 // ---- Repositories -------------------------------------------------------------------------------------------------
@@ -682,7 +689,7 @@ entries :: (tree: Git_Tree) -> Git_Tree_Entries {
 }
 
 for_expansion :: (list: Git_Tree_Entries, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "git2.entries: this goes forward, by value");
+    #assert flags == 0 "git2.entries: this goes forward, by value";
     it_index := -1;
     it: Git_Tree_Entry;
     count := entry_count(list.tree);
@@ -823,7 +830,7 @@ read_object :: (repo: Git_Repository, id: Git_Oid) -> [] u8, Git_Object_Type, Gi
     if code < 0 return .[], .INVALID, make_error(code, "read_object");
     defer C.git_odb_object_free(object);
     size := cast(int) C.git_odb_object_size(object);
-    data := NewArray(size, u8, initialized = false);
+    data := NewArray(size, u8, false);
     memcpy(data.data, C.git_odb_object_data(object), size);
     return data, cast(Git_Object_Type) C.git_odb_object_type(object), .{};
 }
@@ -841,7 +848,8 @@ write_blob :: (repo: Git_Repository, data: string) -> Git_Oid, Git_Error {
 }
 
 write_blob :: (repo: Git_Repository, data: [] u8) -> Git_Oid, Git_Error {
-    return write_blob(repo, cast(string) data);
+    result, error := write_blob(repo, cast(string) data);
+    return result, error;
 }
 
 // Stores `data` as-is as an object of `type`, with no check that a commit, tree or tag is well formed (libgit2 checks
@@ -1062,7 +1070,7 @@ references :: (repo: Git_Repository, glob := "", error: *Git_Error = null) -> Gi
 }
 
 for_expansion :: (list: Git_References, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "git2.references: this goes forward, by value");
+    #assert flags == 0 "git2.references: this goes forward, by value";
     it_index := -1;
     it: Git_Reference_Info;
     if list.error list.error.* = .{};
@@ -1125,7 +1133,7 @@ branches :: (repo: Git_Repository, type := Git_Branch_Type.LOCAL, error: *Git_Er
 }
 
 for_expansion :: (list: Git_Branches, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "git2.branches: this goes forward, by value");
+    #assert flags == 0 "git2.branches: this goes forward, by value";
     it_index := -1;
     it: Git_Branch_Info;
     if list.error list.error.* = .{};
@@ -1439,7 +1447,7 @@ commits :: (walk: *Git_Revwalk) -> Git_Revwalk_Commits {
 }
 
 for_expansion :: (list: Git_Revwalk_Commits, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "git2.commits: this goes forward, by value");
+    #assert flags == 0 "git2.commits: this goes forward, by value";
     it_index := -1;
     it: Git_Oid;
     walk := list.walk;
@@ -1591,7 +1599,7 @@ entries :: (index: Git_Index) -> Git_Index_Entries {
 }
 
 for_expansion :: (list: Git_Index_Entries, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "git2.entries: this goes forward, by value");
+    #assert flags == 0 "git2.entries: this goes forward, by value";
     it_index := -1;
     it: Git_Index_Entry;
     count := entry_count(list.index);
@@ -1743,7 +1751,8 @@ diff_trees :: (repo: Git_Repository, old: Git_Tree, new: Git_Tree, options := Gi
     opts := to_c(options);
     diff: Git_Diff;
     code := C.git_diff_tree_to_tree(*diff.handle, repo.handle, old.handle, new.handle, *opts);
-    return finish_diff(*diff, code, options, "diff_trees");
+    result, error := finish_diff(*diff, code, options, "diff_trees");
+    return result, error;
 } @Opens
 
 // The differences between a tree, usually HEAD's, and the working tree, counting staged changes, as `git diff HEAD`
@@ -1753,7 +1762,8 @@ diff_tree_to_workdir :: (repo: Git_Repository, old: Git_Tree, options := Git_Dif
     opts := to_c(options);
     diff: Git_Diff;
     code := C.git_diff_tree_to_workdir_with_index(*diff.handle, repo.handle, old.handle, *opts);
-    return finish_diff(*diff, code, options, "diff_tree_to_workdir");
+    result, error := finish_diff(*diff, code, options, "diff_tree_to_workdir");
+    return result, error;
 } @Opens
 
 // What's changed in the working tree and not staged, as `git diff` shows it.
@@ -1762,7 +1772,8 @@ diff_index_to_workdir :: (repo: Git_Repository, options := Git_Diff_Options.{}) 
     opts := to_c(options);
     diff: Git_Diff;
     code := C.git_diff_index_to_workdir(*diff.handle, repo.handle, null, *opts);
-    return finish_diff(*diff, code, options, "diff_index_to_workdir");
+    result, error := finish_diff(*diff, code, options, "diff_index_to_workdir");
+    return result, error;
 } @Opens
 
 // What's staged, against a tree, usually HEAD's, as `git diff --cached` shows it.
@@ -1771,7 +1782,8 @@ diff_tree_to_index :: (repo: Git_Repository, old: Git_Tree, options := Git_Diff_
     opts := to_c(options);
     diff: Git_Diff;
     code := C.git_diff_tree_to_index(*diff.handle, repo.handle, old.handle, null, *opts);
-    return finish_diff(*diff, code, options, "diff_tree_to_index");
+    result, error := finish_diff(*diff, code, options, "diff_tree_to_index");
+    return result, error;
 } @Opens
 
 // Frees the diff and zeroes it. Safe twice, and on a zero or failed value.
@@ -1836,7 +1848,7 @@ deltas :: (diff: Git_Diff) -> Git_Diff_Deltas {
 }
 
 for_expansion :: (list: Git_Diff_Deltas, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "git2.deltas: this goes forward, by value");
+    #assert flags == 0 "git2.deltas: this goes forward, by value";
     it_index := -1;
     it: Git_Diff_Delta;
     count := delta_count(list.diff);
@@ -2355,7 +2367,7 @@ Git_Credential_Request :: struct {
     attempt: int; // 1 the first time; more when the server refused what was given before.
 }
 
-// What kind of answer a [Git_Credential] is. More kinds, such as SSH keys, may come with SSH support.
+// What kind of answer a [Git_Credential] is. There's none for SSH, whose logins are `ssh`'s own business.
 Git_Credential_Kind :: enum u8 {
     NONE; // Give up: the call fails with `.AUTH`.
     USER_PASS; // A user name and password, or a token as the password (HTTPS).
@@ -2409,7 +2421,7 @@ on_progress :: (callbacks: *Git_Remote_Callbacks, user: *$T, callback: (user: *T
 
 // Calls `callback` with `user` when a server asks for a login; it returns a [Git_Credential], or one of kind `.NONE` to
 // give up. When the server refuses an answer, the callback is asked again with `attempt` one higher, so give up after
-// a try or two. Replaces any earlier one.
+// a try or two. Replaces any earlier one. It's never called for SSH: `ssh` finds its own keys and agent.
 //
 // ```jai,no_run
 // options: Git_Clone_Options;
@@ -2586,7 +2598,8 @@ Git_Fetch_Options :: struct {
 
 // Downloads what the remote has that this repository doesn't, and updates the remote-tracking branches, as
 // `git fetch` does. `refspecs` say what to fetch, such as "+refs/heads/main:refs/remotes/origin/main"; by default, the
-// remote's configured ones.
+// remote's configured ones. Over SSH, a `core.sshCommand` in the repository's own configuration is refused: see the
+// README's "SSH".
 fetch :: (remote: *Git_Remote, refspecs: [] string = .[], options := Git_Fetch_Options.{}) -> Git_Error {
     if !remote.handle return not_open("fetch", "Git_Remote");
     callbacks := options.callbacks;
@@ -2597,8 +2610,11 @@ fetch :: (remote: *Git_Remote, refspecs: [] string = .[], options := Git_Fetch_O
     opts.prune = ifx options.prune then C.git_fetch_prune_t.PRUNE else C.git_fetch_prune_t.NO_PRUNE;
     opts.depth = cast(s32) clamp(options.depth, 0, S32_MAX);
     strings := to_c(refspecs);
+    address := to_string(C.git_remote_url(remote.handle));
+    refused := refuse_repository_ssh_command(remote.handle, address, "fetch");
+    if refused.code != .OK return refused;
     code := C.git_remote_fetch(remote.handle, *strings, *opts, null);
-    if code < 0 return callback_error(code, *state, "fetch");
+    if code < 0 return ssh_error(callback_error(code, *state, "fetch"), address);
     return .{};
 }
 
@@ -2610,7 +2626,8 @@ Git_Push_Options :: struct {
 // Uploads commits and moves the remote's references, as `git push` does. Each of `refspecs` is like
 // "refs/heads/main:refs/heads/main", with a leading "+" to force, or ":refs/heads/topic" to delete. Fails if any is
 // refused: with `.NON_FAST_FORWARD` when libgit2 finds beforehand that it would lose the remote's commits, and with
-// `.ERROR` and the server's reason when the server refuses it.
+// `.ERROR` and the server's reason when the server refuses it. Over SSH, a `core.sshCommand` in the repository's own
+// configuration is refused: see the README's "SSH".
 push :: (remote: *Git_Remote, refspecs: [] string, options := Git_Push_Options.{}) -> Git_Error {
     if !remote.handle return not_open("push", "Git_Remote");
     callbacks := options.callbacks;
@@ -2620,8 +2637,12 @@ push :: (remote: *Git_Remote, refspecs: [] string, options := Git_Push_Options.{
     set_c_callbacks(*opts.callbacks, *state);
     opts.callbacks.push_update_reference = push_update_reference_thunk;
     strings := to_c(refspecs);
+    address := to_string(C.git_remote_pushurl(remote.handle));
+    if !address address = to_string(C.git_remote_url(remote.handle));
+    refused := refuse_repository_ssh_command(remote.handle, address, "push");
+    if refused.code != .OK return refused;
     code := C.git_remote_push(remote.handle, *strings, *opts);
-    if code < 0 return callback_error(code, *state, "push");
+    if code < 0 return ssh_error(callback_error(code, *state, "push"), address);
     if state.rejected {
         return .{ .ERROR, .REFERENCE, tprint("git2.push: the remote refused %: %", state.rejected_ref, state.rejected_reason) };
     }
@@ -2638,8 +2659,9 @@ Git_Clone_Options :: struct {
 }
 
 // Copies the repository at `url` into a new folder `path`, with its branches as remote-tracking branches of "origin",
-// and checks out its default branch, as `git clone` does. `url` is an HTTPS URL, a `file://` URL or a local path.
-// Fails if `path` exists and isn't empty.
+// and checks out its default branch, as `git clone` does. `url` is an HTTPS URL, a `file://` URL, a local path or an SSH
+// address (`ssh://git@host/path` or `git@host:path`), which needs the `ssh` program: see the README's "SSH". Fails if
+// `path` exists and isn't empty.
 //
 // ```jai,no_run
 // repo, error := clone("https://github.com/libgit2/TestGitRepository", "TestGitRepository");
@@ -2659,7 +2681,7 @@ clone :: (url: string, path: string, options := Git_Clone_Options.{}) -> Git_Rep
     opts.checkout_opts.checkout_strategy = ifx options.checkout then cast(u32) C.git_checkout_strategy_t.SAFE else cast(u32) C.git_checkout_strategy_t.NONE;
     repo: Git_Repository;
     code := C.git_clone(*repo.handle, temp_c_string(url), temp_c_string(tidy_path(path)), *opts);
-    if code < 0 return .{}, callback_error(code, *state, "clone");
+    if code < 0 return .{}, ssh_error(callback_error(code, *state, "clone"), url);
     return repo, .{};
 } @Opens
 
@@ -2808,7 +2830,8 @@ merge_analysis :: (repo: Git_Repository, their: Git_Oid) -> Git_Merge_Analysis, 
 merge_analysis :: (repo: Git_Repository, name: string) -> Git_Merge_Analysis, Git_Merge_Preference, Git_Error {
     id, error := branch_commit(repo, name, "merge_analysis");
     if error.code != .OK return cast(Git_Merge_Analysis) 0, .NONE, error;
-    return merge_analysis(repo, id);
+    result, preference, the_error := merge_analysis(repo, id);
+    return result, preference, the_error;
 }
 
 // Merges the commit `their` into HEAD, as `git merge --no-commit` does: the merged files go into the index and
@@ -2926,7 +2949,7 @@ conflicts :: (index: Git_Index, error: *Git_Error = null) -> Git_Conflicts {
 }
 
 for_expansion :: (list: Git_Conflicts, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "git2.conflicts: this goes forward, by value");
+    #assert flags == 0 "git2.conflicts: this goes forward, by value";
     it_index := -1;
     it: Git_Conflict;
     if list.error list.error.* = .{};
@@ -3423,7 +3446,7 @@ operations :: (rebase: *Git_Rebase) -> Git_Rebase_Operations {
 }
 
 for_expansion :: (list: Git_Rebase_Operations, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "git2.operations: this goes forward, by value");
+    #assert flags == 0 "git2.operations: this goes forward, by value";
     it_index := -1;
     it: Git_Rebase_Operation;
     rebase := list.rebase;
@@ -3626,7 +3649,7 @@ stashes :: (repo: Git_Repository, error: *Git_Error = null) -> Git_Stashes {
 }
 
 for_expansion :: (list: Git_Stashes, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "git2.stashes: this goes forward, by value");
+    #assert flags == 0 "git2.stashes: this goes forward, by value";
     it_index := -1;
     it: Git_Stash_Entry;
     if list.error list.error.* = .{};
@@ -3740,7 +3763,7 @@ hunks :: (blame: Git_Blame) -> Git_Blame_Hunks {
 }
 
 for_expansion :: (list: Git_Blame_Hunks, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "git2.hunks: this goes forward, by value");
+    #assert flags == 0 "git2.hunks: this goes forward, by value";
     it_index := -1;
     it: Git_Blame_Hunk;
     count := hunk_count(list.blame);
@@ -3790,13 +3813,15 @@ open_config :: (repo: Git_Repository, level: Git_Config_Level) -> Git_Config, Gi
     code := C.git_repository_config(*all, repo.handle);
     if code < 0 return .{}, make_error(code, "open_config");
     defer C.git_config_free(all);
-    return open_level(all, level, "open_config");
+    result, error := open_level(all, level, "open_config");
+    return result, error;
 } @Opens
 
 // Only the level `level` of `config`. Fails with `.NOT_FOUND` when it has no file at that level.
 open_config :: (config: Git_Config, level: Git_Config_Level) -> Git_Config, Git_Error {
     if !config.handle return .{}, not_open("open_config", "Git_Config");
-    return open_level(config.handle, level, "open_config");
+    result, error := open_level(config.handle, level, "open_config");
+    return result, error;
 } @Opens
 
 // The configuration file at `path` on its own, as `git config --file` uses it. A missing file reads as empty and is
@@ -3946,7 +3971,7 @@ entries :: (config: Git_Config, pattern := "", error: *Git_Error = null) -> Git_
 }
 
 for_expansion :: (list: Git_Config_Entries, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
-    #assert(flags == 0, "git2.entries: this goes forward, by value");
+    #assert flags == 0 "git2.entries: this goes forward, by value";
     it_index := -1;
     it: Git_Config_Entry;
     if list.error list.error.* = .{};
@@ -4005,6 +4030,21 @@ ensure_initialized :: () {
     }
     #if OS == .LINUX find_ca_certificates();
     atomic_write(*init_state, 2);
+}
+
+Ssh_String :: #import "String";
+// Whether libgit2 takes the variable as set, asked the way it asks (git__getenv in its util.c). On Windows the C runtime's
+// copy of the environment can differ from the process's, and an empty value counts as unset there: asked for the size,
+// Windows says 1 for an empty value (its terminating zero), and libgit2 then reads no characters and moves on to
+// core.sshCommand. Elsewhere getenv's empty string counts as set, and libgit2 then runs plain `ssh`.
+#if OS == .WINDOWS {
+    Ssh_Files :: #import "File_Utilities";
+    ssh_kernel32 :: #system_library "kernel32";
+    GetEnvironmentVariableA :: (name: *u8, buffer: *u8, size: u32) -> u32 #foreign ssh_kernel32;
+    ssh_variable_is_set :: (name: string) -> bool { return GetEnvironmentVariableA(temp_c_string(name), null, 0) > 1; }
+} else {
+    Ssh_Env :: #import "Extensions/Environment";
+    ssh_variable_is_set :: (name: string) -> bool { return Ssh_Env.has_environment_variable(name); }
 }
 
 #if OS == .LINUX {
@@ -4320,6 +4360,55 @@ set_c_callbacks :: (c: *C.git_remote_callbacks, state: *Callback_State) {
 }
 
 // A failure, or the progress callback's cancellation, as an error.
+// Whether libgit2 would take `url` to its SSH transport, by transport_find_fn's rules in libgit2's transport.c: the
+// prefixes, ignoring case, and then anything else with a colon, except that Windows first takes a folder that exists.
+is_ssh_url :: (url: string) -> bool {
+    for string.["ssh://", "ssh+git://", "git+ssh://"] if Ssh_String.begins_with_nocase(url, it) return true;
+    for string.["http://", "https://", "git://", "file://"] if Ssh_String.begins_with_nocase(url, it) return false;
+    if !Ssh_String.contains(url, ":") return false;
+    #if OS == .WINDOWS {
+        is_folder, exists := Ssh_Files.is_directory(url);
+        if exists && is_folder return false;
+    }
+    return true;
+}
+
+// libgit2 runs what `core.sshCommand` names, and the repository's own files can say that (the README's "SSH" shows how
+// that runs a script of the repository's), so a folder from someone else could run code just by being fetched. libgit2's
+// one other source, the environment, wins over configuration, so with one of those set this is never read.
+refuse_repository_ssh_command :: (remote: *C.git_remote, url: string, what: string) -> Git_Error {
+    if !is_ssh_url(url) return .{};
+    if ssh_variable_is_set("GIT_SSH_COMMAND") || ssh_variable_is_set("GIT_SSH") return .{};
+    repo := C.git_remote_owner(remote);
+    if !repo return .{};
+    config: *C.git_config;
+    if C.git_repository_config_snapshot(*config, repo) < 0 return .{};
+    defer C.git_config_free(config);
+    entry: *C.git_config_entry;
+    if C.git_config_get_entry(*entry, config, "core.sshCommand") < 0 return .{};
+    defer C.git_config_entry_free(entry);
+    if (entry.level != .LEVEL_LOCAL && entry.level != .LEVEL_WORKTREE) || !entry.value || !entry.value[0] return .{};
+    return .{ .INVALID, .SSH, tprint("git2.%: refusing to run \"%\": the repository's own configuration says core.sshCommand, which would let a repository's files run a program. If you trust it, set GIT_SSH_COMMAND or GIT_SSH in the environment, or core.sshCommand in your global configuration, and remove this one", what, to_string(entry.value)) };
+}
+
+// libgit2's reasons for a failed `ssh` say little: this adds where to look.
+ssh_error :: (error: Git_Error, url: string) -> Git_Error {
+    if error.code == .USER || !is_ssh_url(url) return error;
+    result := error;
+    if error.error_class == .SSH || Ssh_String.contains(error.message, "libgit2 gave no reason") {
+        // On Windows, libgit2 records no reason for not finding the program.
+        result.error_class = .SSH;
+        if ssh_variable_is_set("GIT_SSH_COMMAND") || ssh_variable_is_set("GIT_SSH") {
+            result.message = tprint("%: couldn't run the `ssh` program that GIT_SSH_COMMAND or GIT_SSH names (GIT_SSH_COMMAND wins). Check that it exists; on Windows it must be one program's name, with no arguments", error.message);
+        } else {
+            result.message = tprint("%: SSH remotes need the `ssh` program (OpenSSH) on the PATH, or GIT_SSH_COMMAND or GIT_SSH naming one. A core.sshCommand must be one program's name, with no arguments", error.message);
+        }
+    } else if error.code == .EOF {
+        result.message = tprint("%: `ssh` ended before the server answered. Its own reason (an unknown host key, a refused login, no such repository) went to this program's standard error", error.message);
+    }
+    return result;
+}
+
 callback_error :: (code: s32, state: *Callback_State, what: string) -> Git_Error {
     if state.cancelled return .{ .USER, .CALLBACK, tprint("git2.%: cancelled by the progress callback", what) };
     if state.gave_up {

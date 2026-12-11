@@ -1,0 +1,17 @@
+# Code forms that Jacket accepts and the official Jai compiler rejects (probed on it): see .github/official-forms/check.jai.
+name: official-forms
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: The check finds every case in its fixtures, and nothing else there
+        run: jaic .github/official-forms/check.jai -interp -- self-test
+      - name: No such form in the repository
+        run: jaic .github/official-forms/check.jai -interp -- check

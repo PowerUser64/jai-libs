@@ -168,7 +168,8 @@ compile_factory :: (source: string, options: [] string = .[], name := "faust", b
         case .INTERPRETER;
             handle = C.createCInterpreterDSPFactoryFromString(temp_c_string(name), temp_c_string(source), argc, argv, message.data);
     }
-    return factory_or_error(handle, backend, message.data);
+    result, the_error := factory_or_error(handle, backend, message.data);
+    return result, the_error;
 } @Opens
 
 // As [compile_factory], from a .dsp file. The file's folder is searched for what it imports.
@@ -188,7 +189,8 @@ compile_factory_from_file :: (path: string, options: [] string = .[], backend :=
     }
     // Upstream gives no message for a missing file.
     if !handle && !message[0] && !file_exists(path) return .{}, tprint("faust.compile_factory_from_file: no such file: %", path);
-    return factory_or_error(handle, backend, message.data);
+    result, the_error := factory_or_error(handle, backend, message.data);
+    return result, the_error;
 } @Opens
 
 // Releases this reference and zeroes the struct. Instances hold references of their own, so the order of [close] calls
@@ -337,7 +339,8 @@ read_bitcode :: (data: string, backend := Faust_Backend.LLVM, target := "", opt_
         case .LLVM; handle = C.readCDSPFactoryFromBitcode(temp_c_string(data), temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
         case .INTERPRETER; handle = C.readCInterpreterDSPFactoryFromBitcode(temp_c_string(data), message.data);
     }
-    return factory_or_error(handle, backend, message.data);
+    result, error := factory_or_error(handle, backend, message.data);
+    return result, error;
 } @Opens
 
 // Writes bitcode to a file, and says whether that worked. [load_bitcode] wants an interpreter factory's file to end in
@@ -361,7 +364,8 @@ load_bitcode :: (path: string, backend := Faust_Backend.LLVM, target := "", opt_
         case .LLVM; handle = C.readCDSPFactoryFromBitcodeFile(temp_c_string(path), temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
         case .INTERPRETER; handle = C.readCInterpreterDSPFactoryFromBitcodeFile(temp_c_string(path), message.data);
     }
-    return factory_or_error(handle, backend, message.data);
+    result, error := factory_or_error(handle, backend, message.data);
+    return result, error;
 } @Opens
 
 // LLVM IR as text. LLVM only: asserts on an interpreter factory.
@@ -377,7 +381,8 @@ read_ir :: (ir: string, target := "", opt_level := -1) -> Faust_Factory, error: 
     C.faustjai_start();
     message: [ERROR_BUFFER] u8;
     handle := C.readCDSPFactoryFromIR(temp_c_string(ir), temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
-    return factory_or_error(handle, .LLVM, message.data);
+    result, error := factory_or_error(handle, .LLVM, message.data);
+    return result, error;
 } @Opens
 
 // Writes IR to a file, and says whether that worked. LLVM only: asserts on an interpreter factory.
@@ -393,7 +398,8 @@ load_ir :: (path: string, target := "", opt_level := -1) -> Faust_Factory, error
     C.faustjai_start();
     message: [ERROR_BUFFER] u8;
     handle := C.readCDSPFactoryFromIRFile(temp_c_string(path), temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
-    return factory_or_error(handle, .LLVM, message.data);
+    result, error := factory_or_error(handle, .LLVM, message.data);
+    return result, error;
 } @Opens
 
 // Machine code as text (base64) for `target`, "" for this machine. Loads without running LLVM's optimizer. LLVM only:
@@ -410,7 +416,8 @@ read_machine_code :: (data: string, target := "") -> Faust_Factory, error: strin
     C.faustjai_start();
     message: [ERROR_BUFFER] u8;
     handle := C.readCDSPFactoryFromMachine(temp_c_string(data), temp_c_string(jit_target(target)), message.data);
-    return factory_or_error(handle, .LLVM, message.data);
+    result, error := factory_or_error(handle, .LLVM, message.data);
+    return result, error;
 } @Opens
 
 // Writes machine code to a file, and says whether that worked. LLVM only: asserts on an interpreter factory.
@@ -426,7 +433,8 @@ load_machine_code :: (path: string, target := "") -> Faust_Factory, error: strin
     C.faustjai_start();
     message: [ERROR_BUFFER] u8;
     handle := C.readCDSPFactoryFromMachineFile(temp_c_string(path), temp_c_string(jit_target(target)), message.data);
-    return factory_or_error(handle, .LLVM, message.data);
+    result, error := factory_or_error(handle, .LLVM, message.data);
+    return result, error;
 } @Opens
 
 // ---- Instances ------------------------------------------------------------------------------------------------------
@@ -452,7 +460,8 @@ create_dsp :: (factory: Faust_Factory, sample_rate := 48000) -> Faust_Dsp, error
 // sample rate and parameter defaults.
 clone :: (dsp: *Faust_Dsp) -> Faust_Dsp, error: string {
     if !dsp.handle return .{}, "faust.clone: this Faust_Dsp isn't open; get one from compile_dsp";
-    return create_dsp(dsp.factory, dsp.sample_rate);
+    result, error := create_dsp(dsp.factory, dsp.sample_rate);
+    return result, error;
 } @Opens
 
 // Frees the instance and its reference to the factory, under the allocator it was made with, and zeroes the struct. Safe
@@ -814,7 +823,8 @@ compile_factory_from_signals :: (name: string, signals: [] C.Signal, options: []
         case .LLVM; handle = C.createCDSPFactoryFromSignals(temp_c_string(name), list.data, argc, argv, temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
         case .INTERPRETER; handle = C.createCInterpreterDSPFactoryFromSignals(temp_c_string(name), list.data, argc, argv, message.data);
     }
-    return factory_or_error(handle, backend, message.data);
+    result, error := factory_or_error(handle, backend, message.data);
+    return result, error;
 } @Opens
 
 // A factory from a box. Call inside a [faust_lib_context] scope; outside one, this returns an error.
@@ -831,7 +841,8 @@ compile_factory_from_box :: (name: string, box: C.Box, options: [] string = .[],
         case .LLVM; handle = C.createCDSPFactoryFromBoxes(temp_c_string(name), box, argc, argv, temp_c_string(jit_target(target)), message.data, cast(s32) opt_level);
         case .INTERPRETER; handle = C.createCInterpreterDSPFactoryFromBoxes(temp_c_string(name), box, argc, argv, message.data);
     }
-    return factory_or_error(handle, backend, message.data);
+    result, error := factory_or_error(handle, backend, message.data);
+    return result, error;
 } @Opens
 
 // ---- Internals --------------------------------------------------------------------------------------------------------

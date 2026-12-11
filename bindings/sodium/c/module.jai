@@ -998,7 +998,7 @@ crypto_xof_turboshake256_init_with_domain :: (state: *crypto_xof_turboshake256_s
 crypto_xof_turboshake256_update :: (state: *crypto_xof_turboshake256_state, in: *u8, inlen: u64) -> s32 #c_call #foreign sodium_lib;
 crypto_xof_turboshake256_squeeze :: (state: *crypto_xof_turboshake256_state, out: *u8, outlen: u64) -> s32 #c_call #foreign sodium_lib;
 randombytes_implementation :: struct {
- implementation_name: () -> *u8 #c_call #align 8;
+ implementation_name: () -> *u8 #c_call;
  random: () -> u32 #c_call;
  stir: () -> void #c_call;
  uniform: (upper_bound: u32) -> u32 #c_call;

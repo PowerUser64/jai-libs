@@ -1483,7 +1483,7 @@ llama_sampler_data :: struct {
  candidates: *ggml_tensor;
 }
 llama_sampler_i :: struct {
- name: (smpl: *llama_sampler) -> *u8 #c_call #align 8;
+ name: (smpl: *llama_sampler) -> *u8 #c_call;
  accept: (smpl: *llama_sampler, token: llama_token) -> void #c_call;
  apply: (smpl: *llama_sampler, cur_p: *llama_token_data_array) -> void #c_call;
  reset: (smpl: *llama_sampler) -> void #c_call;

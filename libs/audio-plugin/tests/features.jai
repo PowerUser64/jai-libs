@@ -48,7 +48,7 @@ Hooked :: struct {
 
     setup :: (using h: *Hooked) { setups += 1; }
     teardown :: (using h: *Hooked) { if teardowns teardowns.* += 1; }
-    event :: (using h: *Hooked, e: *FC.Event, block: *FC.Process_Block) {
+    event :: (using h: *Hooked, e: *FC.Plugin_Event, block: *FC.Process_Block) {
         if e.kind == .PARAM && heard_count < heard.count { heard[heard_count] = gain; heard_count += 1; }
         if hook_count < hook_beats.count { hook_beats[hook_count] = block.transport.beats; hook_count += 1; }
     }
@@ -73,7 +73,7 @@ Hooked :: struct {
     }
 }
 
-run_block :: (instance: *FC.Plugin_Instance, frames := 16, sidechain: [] *float = .[], transport: FC.Plugin_Transport = .{}, events: [] FC.Event = .[]) {
+run_block :: (instance: *FC.Plugin_Instance, frames := 16, sidechain: [] *float = .[], transport: FC.Plugin_Transport = .{}, events: [] FC.Plugin_Event = .[]) {
     input: [64] float;
     output: [64] float;
     runner := FC.begin_block(instance, frames, *float.[input.data], *float.[output.data], null, -1, sidechain, transport);
@@ -349,7 +349,7 @@ the_transport_moves_with_the_stretches :: (t: *Test) {
     h := cast(*Hooked) instance.user;
 
     transport := FC.Plugin_Transport.{known = true, playing = true, has_tempo = true, has_beats = true, tempo = 120, beats = 8, seconds = 4};
-    event := FC.Event.{kind = .PARAM, param_index = 0, value = 1, time = 16};
+    event := FC.Plugin_Event.{kind = .PARAM, param_index = 0, value = 1, time = 16};
     run_block(instance, 64, transport = transport, events = .[event]);
     expect_equal(h.calls, 2);
     expect(h.transports[0].beats == 8);
@@ -361,8 +361,8 @@ the_transport_moves_with_the_stretches :: (t: *Test) {
     h.hook_count = 0;
     h.calls = 0;
     FC.reset(instance);
-    note16 := FC.Event.{kind = .NOTE_ON, time = 16};
-    note48 := FC.Event.{kind = .NOTE_ON, time = 48};
+    note16 := FC.Plugin_Event.{kind = .NOTE_ON, time = 16};
+    note48 := FC.Plugin_Event.{kind = .NOTE_ON, time = 48};
     run_block(instance, 64, transport = transport, events = .[note16, note48]);
     expect_equal(h.hook_count, 2);
     expect(abs(h.hook_beats[0] - (8 + 1.0 / 1500)) < 1.0e-12, tprint("% at sample 16", h.hook_beats[0]));
@@ -736,6 +736,7 @@ features_through_the_formats :: (t: *Test) {
     features_in_clap(clap_path);
     features_in_vst3(vst3_path);
     features_in_lv2(lv2_path);
+    a_plugin_with_no_presets_is_as_it_was("tests/features/Features");   // tests/presets.jai, here as this test builds it
     resizing_in_the_formats();
     a_preset_of_any_size_reaches_a_clap_host_whole();
     a_parameter_in_the_midi_range_stops_the_factory();

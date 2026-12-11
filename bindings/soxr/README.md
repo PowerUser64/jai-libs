@@ -112,7 +112,7 @@ The FFT is soxr's bundled PFFFT for the SIMD engines and its own Ooura FFT for t
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, on both Jacket 0.44.0 and the current checkout, also with SIMD turned off at run time (`SOXR_USE_SIMD=0`, where only the engine-name test differs, as it should). Also in CI |
+| linux-x64 | Ran: all tests and examples, locally on both Jacket 0.44.0 and a source checkout of that time, also with SIMD turned off at run time (`SOXR_USE_SIMD=0`, where only the engine-name test differs, as it should). Also in CI, on Jacket 0.45.0 too (integration run 48505388574) |
 | linux-arm64 | Ran under qemu, and in CI on an arm64 runner: all tests and examples |
 | macos-arm64, macos-x64, windows-x64 | Ran in CI: all tests and examples, with archives built there |
 

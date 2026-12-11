@@ -1,6 +1,6 @@
-aa49d4340c179edc016e35d891260cc5c3fa70e68df260b6097c00f1e65c931a  audio-plugin-0.1.0-1.json
-c3e078c469e03a38826690d69e04ff12ec3dfdc7d5e2814f299cc9e9dbeeae62  audio-plugin-linux-arm64.tar.gz
-c6a07f58b975b324a3d5476282d5aca1b41897c7fcbc65945ff86c0940a008b4  audio-plugin-linux-x64.tar.gz
-b71a0360ff8597ad532402b951192be819d537cd0e01b23d2558a3ad244d8999  audio-plugin-macos-arm64.tar.gz
-d45dd06d5db5e00b33909455176854c93d2db6597cf4fdb7ad5fb460adffdd2b  audio-plugin-macos-x64.tar.gz
-68ae1491b7867181a76a62772f47f837553367f0f6081bd1db13fe994fd69b9c  audio-plugin-windows-x64.zip
+b0e21679de3d480b5669a0f265971ea141bee08c21fe11cb88f2ffb232913a9c  audio-plugin-0.1.0-3.json
+bad9adb594cedede20eadaad91b116dbfc19367201c1c6a178eed9b3e4223bc3  audio-plugin-linux-arm64.tar.gz
+f13a4b0393f5644edaa7ae84742915893eaae6bd9fe6d280e3928165bf530464  audio-plugin-linux-x64.tar.gz
+bcde33c9dc305783d2de2ead3ffb096f501dc4cfddf8fb27387d95987ae67aa7  audio-plugin-macos-arm64.tar.gz
+0bb58c9e5dd405cdc64c667316553d96c2cedad5da703bff14a843a710f0c422  audio-plugin-macos-x64.tar.gz
+7d91e1c1fae85674ee5643bc8a91f9e001defb2d7948bd74dd5c3a70de8e8da4  audio-plugin-windows-x64.zip

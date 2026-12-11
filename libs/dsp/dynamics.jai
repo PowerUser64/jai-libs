@@ -30,7 +30,7 @@ Dsp_Follower_Mode :: enum u8 {
 // assert(abs(level - (1 - exp(-1.0))) < 1.0e-5);
 // ```
 Envelope_Follower :: struct(T: Type = float32) {
-    #assert(T == float32 || T == float64, "dsp.Envelope_Follower: T is float32 or float64");
+    #assert T == float32 || T == float64 "dsp.Envelope_Follower: T is float32 or float64";
     mode: Dsp_Follower_Mode;
     attack: T; // the smoother's coefficient while rising, exp(-1 / attack time in samples)
     release: T; // and while falling

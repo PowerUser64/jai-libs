@@ -562,7 +562,7 @@ Dsp_Padding :: enum u8 {
 // assert(y[0] == 0.5 && y[1] == 1.5 && y[2] == 2.5);
 // ```
 lfilter :: (b: [] float64, a: [] float64, x: [] $T) -> [] T {
-    y := NewArray(x.count, T, initialize = false);
+    y := NewArray(x.count, T, false);
     n := max(a.count, b.count);
     state := NewArray(max(n - 1, 1), float64);
     defer array_free(state);
@@ -573,7 +573,7 @@ lfilter :: (b: [] float64, a: [] float64, x: [] $T) -> [] T {
 // Filters `x` through a cascade from silence, as SciPy's `sosfilt(sos, x)`. Works in float64. Allocates the result
 // from `context.allocator`.
 sosfilt :: (sos: Sos, x: [] $T) -> [] T {
-    y := NewArray(x.count, T, initialize = false);
+    y := NewArray(x.count, T, false);
     state: [MAX_SOS_SECTIONS][2] float64;
     run_sosfilt(sos, x, y, *state);
     return y;
@@ -760,7 +760,7 @@ lfilter_steady_state :: (b: [] float64, a: [] float64, zi: [] float64) -> bool {
 // x in float64, with `edge` samples added at each end.
 extend :: (x: [] $T, edge: int, padding: Dsp_Padding) -> [] float64 {
     n := x.count;
-    ext := NewArray(n + 2 * edge, float64, initialize = false);
+    ext := NewArray(n + 2 * edge, float64, false);
     for x ext[edge + it_index] = cast(float64) it;
     first, last := cast(float64) x[0], cast(float64) x[n - 1];
     for i: 1..edge {
@@ -791,7 +791,7 @@ reverse :: (x: [] float64) {
 }
 
 to_result :: ($T: Type, ext: [] float64, edge: int, count: int) -> [] T {
-    y := NewArray(count, T, initialize = false);
+    y := NewArray(count, T, false);
     for i: 0..count - 1 y[i] = cast(T) ext[edge + i];
     return y;
 }

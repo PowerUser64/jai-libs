@@ -62,7 +62,7 @@ runtime_params_act_like_fields :: (t: *Test) {
     {
         runner := begin_block(instance, 16, *float.[input.data], *float.[output.data]);
         advance(*runner, 8);
-        e := Event.{kind = .PARAM, param_index = 2, value = 0};     // Switch off at sample 8
+        e := Plugin_Event.{kind = .PARAM, param_index = 2, value = 0};     // Switch off at sample 8
         deliver(*runner, *e);
         finish_block(*runner);
     }
@@ -86,4 +86,35 @@ runtime_params_act_like_fields :: (t: *Test) {
     expect_equal(load_state(other, bytes), "");
     o := cast(*Runtime) other.user;
     expect(o.slots[0] == 3 && !o.switch_slot, tprint("% %", o.slots[0], o.switch_slot));
+} @test
+
+// A float run-time parameter's range and default are the floats its place holds, as a field's are: min=0.7 and
+// max=1.3 are 0.6999999881 and 1.2999999523, and a default of 1.3, which as a double is above that max, is its max.
+a_float_runtime_param_takes_the_floats_its_place_holds :: (t: *Test) {
+    edge := Param_Info.{id = 20, name = "Edge", kind = .FLOAT32, offset = 0, min = 0.7, max = 1.3, default_value = 1.3};
+    joined := join_runtime_params(.[], .[edge], size_of(Runtime), "Runtime");
+    expect_equal(joined.count, 1, "a default at the end of its range is in it");
+    if joined.count != 1 return;
+    expect_equal(joined[0].min, cast(float64) cast(float32) 0.7);
+    expect_equal(joined[0].max, cast(float64) cast(float32) 1.3);
+    expect_equal(joined[0].default_value, joined[0].max);
+    expect(joined[0].min < 0.7 && joined[0].max < 1.3, "neither end is one a float holds");
+} @test
+
+// One whose ends or default no float can hold is left out, at run time, as a note's would stop the build: 1e39 is
+// infinite as a float. The same numbers in a float64's place are kept.
+a_float_runtime_param_beyond_a_float_is_left_out :: (t: *Test) {
+    INF :: 1.0e39;
+    bad := Param_Info.[
+        .{id = 21, name = "Huge Max", kind = .FLOAT32, offset = 0, min = 0, max = INF},
+        .{id = 22, name = "Huge Min", kind = .FLOAT32, offset = 0, min = -INF, max = 1},
+        .{id = 23, name = "Huge Both", kind = .FLOAT32, offset = 0, min = -INF, max = INF},
+    ];
+    for bad {
+        joined := join_runtime_params(.[], .[it], size_of(Runtime), "Runtime");
+        expect_equal(joined.count, 0, it.name);
+    }
+    wide := Param_Info.{id = 24, name = "Wide", kind = .FLOAT64, offset = 0, min = -INF, max = INF};
+    joined := join_runtime_params(.[], .[wide], size_of(Runtime), "Runtime");
+    expect_equal(joined.count, 1, "a float64 holds 1e39");
 } @test

@@ -29,7 +29,7 @@ else #if OS == .LINUX && CPU == .ARM64 onnxruntime_lib :: #library,no_dll "../li
 else #if OS == .MACOS && CPU == .ARM64 onnxruntime_lib :: #library,no_dll "../lib/macos-arm64/libonnxruntime";
 else #if OS == .MACOS && CPU == .X64 onnxruntime_lib :: #library,no_dll "../lib/macos-x64/libonnxruntime";
 else #if OS == .WINDOWS && CPU == .X64 onnxruntime_lib :: #library,no_dll "../lib/windows-x64/onnxruntime";
-else #assert(false, "onnxruntime: no prebuilt library for this OS and CPU");
+else #assert false "onnxruntime: no prebuilt library for this OS and CPU";
 
 // ONNX Runtime's `OrtGetApiBase`, which the archive exports under this name only (see tools/entry.c). Everything else
 // in the C API is reached through the function table it returns.
@@ -38,7 +38,7 @@ OrtJaiGetApiBase :: () -> *OrtApiBase #foreign onnxruntime_lib;
 // macOS: the C++ runtime is the system's, and ONNX Runtime uses Foundation. Linux needs nothing more: the C++ runtime is
 // inside the archive. Windows needs nothing more either: the objects name their system libraries themselves.
 #if OS == .MACOS {
-    cpp_runtime :: #library,system,link_always "c++";
+    cpp_runtime :: #library,system,link_always "libc++";
     foundation :: #system_library,link_always "Foundation";
     core_foundation :: #system_library,link_always "CoreFoundation";
 }

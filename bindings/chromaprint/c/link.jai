@@ -38,12 +38,12 @@ shared_build_loads :: (name: string) -> bool {
 else #if OS == .MACOS && CPU == .ARM64 chromaprint_lib :: #library,no_dll "../lib/macos-arm64/libchromaprint";
 else #if OS == .MACOS && CPU == .X64   chromaprint_lib :: #library,no_dll "../lib/macos-x64/libchromaprint";
 else #if OS == .WINDOWS && CPU == .X64 chromaprint_lib :: #library,no_dll "../lib/windows-x64/chromaprint";
-else #assert(false, "chromaprint: no prebuilt library for this OS and CPU");
+else #assert false "chromaprint: no prebuilt library for this OS and CPU";
 
 // What the archive needs from the system. On Linux, the libm functions; the archive contains its own small C++ runtime,
 // made private to it. macOS has no such step, so it uses its own libc++. On Windows, the objects name the /MD CRT.
-#if OS == .LINUX chromaprint_m     :: #system_library,link_always "m";
-#if OS == .MACOS chromaprint_libcpp :: #system_library,link_always "c++";
+#if OS == .LINUX chromaprint_m     :: #system_library,link_always "libm";
+#if OS == .MACOS chromaprint_libcpp :: #system_library,link_always "libc++";
 
 // The archive isn't in git: it comes from a release, or with a package. Inside `#run`, OS and CPU are the machine compiling,
 // so a cross-target check, which links nothing, isn't asked for an archive it doesn't need.

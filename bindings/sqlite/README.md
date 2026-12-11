@@ -758,7 +758,7 @@ Jacket and a platform linker, the same things a Jai hello world needs: `cc` on L
 | `linux-arm64` | published, cross-built with `zig cc` against glibc 2.28, with vec1 | Tests and examples pass in CI, and under qemu |
 | `macos-arm64`, `macos-x64`, `windows-x64` | published, built by the `publish-prebuilts` workflow, with vec1 | Tests and examples pass in CI |
 
-The ORM's tests run with the binding's, so they pass in CI on all five platforms too. Its compile-time SQL checks load a shared build of SQLite with `dlopen`: the committed `.so` on `linux-x64`, or one they build from the archive with `cc` on Linux and macOS. They're skipped on Windows and in cross builds. They ran on `linux-x64`; whether they ran on CI's Mac runners isn't shown in its log.
+The ORM's tests run with the binding's, so they pass in CI on all five platforms too. Its compile-time SQL checks load a shared build of SQLite with `dlopen`: the published `.so` that comes with the `linux-x64` archive, or one they build from the archive with `cc` on Linux and macOS. They're skipped on Windows and in cross builds. They ran on `linux-x64`; whether they ran on CI's Mac runners isn't shown in its log.
 
 To rebuild the Windows archive yourself, run this once from a Visual Studio developer prompt, with a Jacket release toolchain. It needs the network, `cl` and `lib`:
 
@@ -782,7 +782,7 @@ Procedures that can fail return a `Sqlite_Error` last, with `kind` (`.NONE` is z
 | `last_insert_rowid`, `changes`, `total_changes`, `busy_timeout`, `interrupt`, `in_transaction` | |
 | `backup(source, destination) -> err` | Online copy; saves `:memory:` to a file |
 | `sqlite_version()`, `sqlite_version_number()` | |
-| `use_context_logger() -> err` | Sends SQLite's own log to the current `context.logger`. Opt-in, as it applies to the whole process |
+| `use_sqlite_context_logger() -> err` | Sends SQLite's own log to the current `context.logger`. Opt-in, as it applies to the whole process |
 
 | Statements | |
 |---|---|

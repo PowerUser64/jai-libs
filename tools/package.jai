@@ -133,6 +133,7 @@ write_what_examples_need :: (b: *String_Builder, lib: *Library) {
         needs: [..] string;
         value := toml_get(doc.root, "needs");
         if value for value.items if it.text != lib.name array_add(*needs, copy_string(it.text));
+        if !needs.count continue;
         relative := slice(it, lib.folder.count + 1, it.count - lib.folder.count - 1);
         print_to_builder(b, "The example % also needs, beside this folder: %.\n", path_strip_filename(relative), join(..needs, ", "));
     }

@@ -448,7 +448,7 @@ logger_receives_box2d_warnings :: (t: *Test) {
         if info.common_flags & .WARNING array_add(*g.messages, copy_string(message,, g.allocator));
     };
     context.logger_data = *got;
-    use_context_logger();
+    use_box2d_context_logger();
     context.logger, context.logger_data = old_logger, old_data;
 
     // Box2D's own input checks log, and this one isn't caught by the wrapper: a shape's friction set below zero

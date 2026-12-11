@@ -123,7 +123,7 @@ main :: () {
 }
 ```
 
-Run it with `jaic tools/generate.jai -interp`. Calling it from `#run` fails in 0.44.0. Then read the output, because the generator has known problems:
+Run it with `jaic tools/generate.jai -interp`. Calling it from `#run` failed in 0.44.0; in 0.45.0 a small header generated from `#run` too, but the generators here all run as programs. Then read the output, because the generator has known problems:
 
 | Problem | What to do |
 |---|---|
@@ -193,7 +193,7 @@ opens_and_closes :: (t: *Test) {
 For float comparisons, golden files, oracle data, a test folder, skips and audio measurements, use [libs/testkit](../libs/testkit/README.md) rather than writing them again: add `"../../libs"` to `import-path` in the binding's `jacket.toml`, `libs/testkit/**` to its workflow's paths, and `#import "testkit";` beside `Extensions/Testing`. In particular:
 
 - `expect_all_close(got, want, .{ absolute = 1.0e-6, relative = 1.0e-5 })` reports the worst element and how many are off; `.{ ulps = 4 }` counts in the element type.
-- `dir := test_dir(t);`, first in the test, instead of `temp_dir(t)`, whose name Jacket 0.44.0 lets the first `tprint` overwrite.
+- `dir := test_dir(t);`, first in the test, instead of `temp_dir(t)`, whose name Jacket 0.44.0 and 0.45.0 let the first `tprint` overwrite.
 - `skip_unless_model(t, path, "fetch it with tools/fetch_model.jai")` and `env_or_skip(t, "VARIABLE", what)` skip with the standard message.
 - `expect_golden_floats("golden/x.f32", got, tolerance)`; a maintainer regenerates goldens with `TESTKIT_UPDATE_GOLDEN=1 jacket test`, which is refused in CI.
 
@@ -218,7 +218,7 @@ Quick start first, with a program someone can paste. Then what you need, the API
    shared = []                # optional: platforms whose release also holds a .so for `#run`, such as ["linux-x64"]
    ```
 
-   `needs` means only what the library itself imports. A single file in `examples/` uses only its library and declares nothing. An example that needs anything else is a project of its own, a folder with a `jacket.toml` for its import paths and its own `jai-libs.toml`, and the library's lists don't mention it:
+   `needs` means only what the library itself imports: `examples` checks every `#import` in its module's files against it: every `.jai` file outside folders named `examples`, `tests`, `tools`, `benches`, `vendor` or `lib`, at any depth, and any file those `#load`. A single file in `examples/` uses only its library and what that `needs`, and declares nothing; not its `windows_needs`, which `libs` fetches only on Windows. An example that needs anything else is a project of its own, a folder with a `jacket.toml` for its import paths and its own `jai-libs.toml`, and the library's lists don't mention it:
 
    ```
    bindings/rnnoise/examples/resample/
@@ -227,11 +227,11 @@ Quick start first, with a program someone can paste. Then what you need, the API
        jai-libs.toml      # needs = ["rnnoise", "soxr"], run = ["resample"]; or compile = [...] for programs that only compile here
    ```
 
-   `jaic build.jai -interp -- examples <lib>` fetches what those files list before building, while `libs <lib>` fetches only what the library needs, and it fails if an example imports a library it doesn't declare. Examples find libraries by relative paths inside this repository, which is fine: nobody needs to install them.
+   `jaic build.jai -interp -- examples <lib>` fetches what those files list before building, while `libs <lib>` fetches only what the library needs, and it fails if an example imports a library it doesn't declare. A module in a `modules/` folder beside the importing file, or beside the main program, counts as that and not as the library, when it holds `<name>.jai` or `<name>/module.jai`, as the compiler searches. Examples find libraries by relative paths inside this repository, which is fine: nobody needs to install them.
 
 2. Add `.github/workflows/mylib.yml`, modelled on [blake3.yml](../.github/workflows/blake3.yml). Its paths are its own folder, `tools/**` and the shared workflow files, not `build.jai`: the integration workflow runs `build.jai` over every library on all five platforms whenever `build.jai` or any `jai-libs.toml` changes.
 3. Use it in [tests/integration/all_bindings.jai](../tests/integration/all_bindings.jai) and [tests/demo/demo.jai](../tests/demo/demo.jai), which catch symbol clashes.
-4. Add it to the table in [README.md](../README.md), with its license.
+4. Add it to both tables in [README.md](../README.md): the libraries table, and the licenses table with its license.
 5. Publish: set `version` in `jai-libs.toml` and `VERSION` in `tools/fetch.jai`, push, then `gh workflow run publish-prebuilts.yml -f lib=mylib -f version=<version> --ref <your branch>`. For a library with an archive it builds on all five platforms from an empty `lib/`, and tests what it built. Then it makes the release's files (`mylib-<platform>.tar.gz`, `mylib-windows-x64.zip`, `mylib-<version>.json`, `SHA256SUMS`, and `mylib-<version>-source.tar.gz` when the manifest has `source`), uploads them to a draft `mylib-<version>`, checks the draft and publishes it, commits `tools/prebuilts.sha256`, and updates the package index. A library with nothing compiled gets `mylib-any.tar.gz` and `.zip`. Add `-f test=true` and a version like `1.2.3-test1` for a trial, which is a prerelease, stays out of the index and commits nothing. A version can be published only once, since releases can be immutable, so use `<version>-1` for a rebuild. Also add the library to `tests/packages/all_libraries.jai` and `tests/packages/programs.jai`. A copyleft library lists upstream's archives in `source = ["<url>#<sha256>"]`.
 
    audio-plugin's examples' DSP isn't built by that workflow: `tools/faust_aot.jai` makes it on one machine. To publish it, put the files in a folder as they sit under `examples/` and run `tools/package.jai` once per platform with that folder, then upload the results the same way.
@@ -406,7 +406,7 @@ with_callback_context :: (body: Code) #expand {
 
 ### Logging
 
-- If the library can log through a hook, provide `use_context_logger()`. It captures `context.logger` and `context.logger_data` and is opt-in, as the hook is usually process-wide. Map severity to `.ERROR`, `.WARNING`, `.VERBOSE_ONLY` and `.VERY_VERBOSE_ONLY`.
+- If the library can log through a hook, provide `use_<lib>_context_logger()` (`use_sqlite_context_logger()`): called with no arguments, it can't resolve by type, so it carries the library's name ([Names](#names)). It captures `context.logger` and `context.logger_data` and is opt-in, as the hook is usually process-wide. Map severity to `.ERROR`, `.WARNING`, `.VERBOSE_ONLY` and `.VERY_VERBOSE_ONLY`.
 - If the library only writes to stderr, say so in the README.
 - A wrapper logs nothing by itself. It returns errors.
 
@@ -541,7 +541,7 @@ Every README shows, in this order:
 
 A port is a library rewritten in Jai rather than bound, kept in `ports/<name>/`. It's laid out like a binding, minus `c/`, `lib/` and `vendor/`, and it meets the same requirements, Conventions and tests. Port only when the original is small enough to check line by line, and when binding it would be worse: C++ with no C API, say, or a dependency that can't be linked statically.
 
-- **License first.** A port is a derivative work, so it keeps the original's license, whatever this repository's is. Put the full terms in `LICENSE`, the attributions and any notices the original requires in `NOTICE`, and an SPDX line at the top of every source file. State the license in the README and in the table in [README.md](../README.md).
+- **License first.** A port is a derivative work, so it keeps the original's license, whatever this repository's is. Put the full terms in `LICENSE`, the attributions and any notices the original requires in `NOTICE`, and an SPDX line at the top of every source file. State the license in the README, and add the port to both tables in [README.md](../README.md): the libraries table, and the licenses table with its license.
 - **Keep copyleft out of everything else.** A GPL port must never be imported by another library, the integration test or the demo. In `build.jai`, give it an empty archive name; the combined programs only use `bindings/`.
 - **Name it for what it is,** and credit the original's authors in the README, not only in `NOTICE`.
 - **Test against the original.** Build the original as a reference, as `ports/staffpad-timestretch/tools/oracle` does, and commit its outputs as golden data, so the tests run without it.

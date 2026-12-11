@@ -2,7 +2,8 @@
 // Authors never import this; [export_plugin] does, and exports the three entry procedures and `clap_entry`.
 //
 // Extensions given to hosts: audio-ports, note-ports (when the plugin takes or sends notes), params, state, gui and
-// timer-support for the editor (see gui.jai), and latency (when the plugin has a `latency` procedure).
+// timer-support for the editor (see gui.jai), latency (when the plugin has a `latency` procedure), and with `PRESETS`
+// the preset-discovery factory and preset-load (see presets.jai).
 //
 // Threads, as CLAP says: entry, factory, init, destroy, activate, deactivate, get_extension and the params and state
 // calls are on the main thread, apart from params.flush, which is on the audio thread while processing. process,
@@ -10,6 +11,7 @@
 
 #import "Basic";
 #import "Math";
+#import "String";
 #import "audio-plugin";
 #import "audio-plugin/gui";
 #import "Atomics";
@@ -50,6 +52,7 @@ entry_deinit :: () #c_call {
 entry_get_factory :: (id: *u8) -> *void #c_call {
     if !initialized return null;
     if clap_id_is(id, C.CLAP_PLUGIN_FACTORY_ID) return *factory;
+    if class.presets.count && (clap_id_is(id, C.CLAP_PRESET_DISCOVERY_FACTORY_ID) || clap_id_is(id, C.CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT)) return *preset_discovery_factory;
     return null;
 }
 
@@ -100,6 +103,7 @@ make_descriptor :: () -> bool {
     }
     array_add(*features, null);
     descriptor.features = features.data;
+    make_preset_descriptor();
     // The parameters CLAP's hosts see: all but the `readonly` ones. See params_extension.
     n := 0;
     for class.params if !(it.flags & .READ_ONLY) n += 1;
@@ -118,6 +122,7 @@ Clap_Plugin :: struct {
     processing: bool;
     restart_requested: bool;    // asked the host to restart, for a new latency
     host_latency: *C.clap_host_latency;
+    host_preset_load: *C.clap_host_preset_load;
     told_latency: int = -1;     // what the host last heard, after an activation
     gui: Clap_Gui;
 }
@@ -164,6 +169,10 @@ plugin_init :: (plugin: *C.clap_plugin) -> bool #c_call {
         p.instance = create_instance(class);
         if p.host.get_extension p.host_params = cast(*C.clap_host_params) p.host.get_extension(p.host, C.CLAP_EXT_PARAMS.data);
         if p.host.get_extension p.host_latency = cast(*C.clap_host_latency) p.host.get_extension(p.host, C.CLAP_EXT_LATENCY.data);
+        if class.presets.count && p.host.get_extension {
+            p.host_preset_load = cast(*C.clap_host_preset_load) p.host.get_extension(p.host, C.CLAP_EXT_PRESET_LOAD.data);
+            if !p.host_preset_load p.host_preset_load = cast(*C.clap_host_preset_load) p.host.get_extension(p.host, C.CLAP_EXT_PRESET_LOAD_COMPAT.data);
+        }
         p.gui.slots = NewArray(class.params.count, Gui_Slot,, plugin_heap());
     });
     return true;
@@ -221,6 +230,7 @@ plugin_get_extension :: (plugin: *C.clap_plugin, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_NOTE_PORTS) && (takes_notes() || sends_notes()) return *note_ports_extension;
     if clap_id_is(id, C.CLAP_EXT_LATENCY) && class.latency return *latency_extension;
     if clap_id_is(id, C.CLAP_EXT_TAIL) && class.info.tail_seconds != 0 return *tail_extension;
+    if class.presets.count && (clap_id_is(id, C.CLAP_EXT_PRESET_LOAD) || clap_id_is(id, C.CLAP_EXT_PRESET_LOAD_COMPAT)) return *preset_load_extension;
     return null;
 }
 
@@ -328,8 +338,8 @@ transport_from_clap :: (t: *C.clap_event_transport) -> Plugin_Transport {
 
 // A CLAP event as a core event. False for events the core doesn't take: other event spaces, unknown parameters,
 // MIDI sysex and MIDI 2.
-from_clap :: (header: *C.clap_event_header) -> Event, bool {
-    e: Event;
+from_clap :: (header: *C.clap_event_header) -> Plugin_Event, bool {
+    e: Plugin_Event;
     if !header || header.space_id != C.CLAP_CORE_EVENT_SPACE_ID return e, false;
     e.time = cast(s32) header.time;
     if header.type == {
@@ -369,7 +379,7 @@ from_clap :: (header: *C.clap_event_header) -> Event, bool {
 }
 
 // Sends a core event to the host as a CLAP event.
-push_event :: (data: *void, event: *Event) -> bool {
+push_event :: (data: *void, event: *Plugin_Event) -> bool {
     out := cast(*C.clap_output_events) data;
     if event.kind == {
         case .NOTE_ON; #through;
@@ -603,3 +613,4 @@ state_load :: (plugin: *C.clap_plugin, stream: *C.clap_istream) -> bool #c_call 
 }
 
 #load "gui.jai";
+#load "presets.jai";

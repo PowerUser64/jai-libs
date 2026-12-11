@@ -6,6 +6,7 @@
 // right for every platform.
 #import "Basic";
 #import "String";
+#import "File";
 #import "Bindings_Generator";
 
 visitor :: (decl: *Declaration, parent: *Declaration) -> Declaration_Visit_Result {
@@ -54,4 +55,22 @@ main :: () {
     o.visitor = visitor;
     o.footer = FOOTER;
     if !generate_bindings(o, "c/module.jai") exit(1);
+    {
+        text, ok := read_entire_file("c/module.jai");
+        if !ok exit(1);
+        if !write_entire_file("c/module.jai", drop_align_on_procedure_fields(text)) exit(1);
+    }
+}
+
+// The official Jai compiler rejects `#align` on a procedure-typed field ("Invalid directive in procedure header"), which
+// Bindings_Generator writes on a struct's first member when the C struct has an explicit alignment. A function pointer is
+// 8-byte aligned anyway on every platform this repository targets, so dropping it moves nothing.
+drop_align_on_procedure_fields :: (text: string) -> string {
+    lines := split(text, "\n");
+    for * line: lines {
+        at := find_index_from_left(line.*, " #c_call #align ");
+        if at < 0 || !ends_with(line.*, ";") continue;
+        line.* = tprint("% #c_call;", slice(line.*, 0, at));
+    }
+    return join(..lines, separator = "\n");
 }

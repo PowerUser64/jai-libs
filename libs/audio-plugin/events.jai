@@ -1,7 +1,7 @@
 // Events: notes, MIDI and parameter changes, each at a sample of the block. Modelled on CLAP's events, so the CLAP
 // adapter converts them one for one; other formats give a subset.
 
-Event_Kind :: enum u8 {
+Plugin_Event_Kind :: enum u8 {
     NOTE_ON;
     NOTE_OFF;
     NOTE_CHOKE;         // stop the note at once, with no release
@@ -23,7 +23,7 @@ Note_Expression :: enum s32 {
 }
 
 // Which note an event is about. -1 in a field is a wildcard: every note id, port, channel or key.
-Note :: struct {
+Plugin_Note :: struct {
     note_id: s32 = -1;
     port: s16;
     channel: s16;
@@ -31,11 +31,11 @@ Note :: struct {
     velocity: float64;      // 0 to 1
 }
 
-Event :: struct {
-    kind: Event_Kind;
+Plugin_Event :: struct {
+    kind: Plugin_Event_Kind;
     time: s32;              // the sample of the block it happens at
 
-    note: Note;                 // NOTE_ON, NOTE_OFF, NOTE_CHOKE, NOTE_END, NOTE_EXPRESSION
+    note: Plugin_Note;          // NOTE_ON, NOTE_OFF, NOTE_CHOKE, NOTE_END, NOTE_EXPRESSION
     expression: Note_Expression; // NOTE_EXPRESSION
     value: float64;             // NOTE_EXPRESSION, PARAM: its new value
     param_index: s32 = -1;      // PARAM: which of the plugin's parameters, by index
@@ -46,5 +46,5 @@ Event :: struct {
 // Where events from the plugin go: an adapter fills it. `push` returns false if the host takes no more.
 Event_Output :: struct {
     data: *void;
-    push: (data: *void, event: *Event) -> bool;
+    push: (data: *void, event: *Plugin_Event) -> bool;
 }
