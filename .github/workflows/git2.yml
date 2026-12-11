@@ -16,7 +16,8 @@ jobs:
 
   # The tests can't use the network, so HTTPS is proven here instead: on each platform, examples/clone_https.jai clones
   # a public repository over HTTPS through that platform's TLS (mbedTLS, SecureTransport, WinHTTP), checks known
-  # commit IDs, and checks that servers with a self-signed and an expired certificate are refused. It runs when the
+  # commit IDs, and checks that local servers (tests/tls/serve.py, with test certificates) with a self-signed and an
+  # expired certificate are refused, and on Linux that a trusted one gets past the check. It runs when the
   # binding job runs every platform, by the same rule as _binding.yml's plan job.
   https-plan:
     uses: ./.github/workflows/_platforms.yml
@@ -49,4 +50,4 @@ jobs:
         run: jaic examples/clone_https.jai -import_dir .. -exe examples/clone_https.exe
       - name: Clone over HTTPS and refuse bad certificates
         working-directory: bindings/git2
-        run: ./examples/clone_https.exe
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tests/tls/serve.py ./examples/clone_https.exe
