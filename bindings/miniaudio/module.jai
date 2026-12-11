@@ -547,7 +547,7 @@ list_devices :: (audio: *Miniaudio_Context, kind: Miniaudio_Device_Kind, procedu
         src := *infos[it_index];
         it.name = copy_string(to_string(src.name.data));
         it.is_default = src.is_default != 0;
-        it.id = New(Miniaudio_Device_Id, initialized = false);
+        it.id = New(Miniaudio_Device_Id, false);
         memcpy(it.id, *src.id, size_of(Miniaudio_Device_Id));
     }
     return result, .{};

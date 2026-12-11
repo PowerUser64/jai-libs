@@ -1,0 +1,83 @@
+// before: diff_align_proc_field_jacket_form; after: diff_align_proc_field_official_form
+#import "Basic";
+
+Table :: struct {
+    pad: u8;
+    get: () -> s32 #c_call #align 8;
+    set: (v: s32) #c_call   #align 8 = null;   // a comment
+    none: () #align 8; @a_note
+    ok: () -> s32 #c_call;
+    wide: u64 #align 16;
+    data: [4] u8 #align 4;
+    alias: Callback #align 8;
+}
+Callback :: #type () -> s32 #c_call;
+Holder :: union { call: (x: int) -> int #align 8; value: u64; }
+In_Union :: struct #no_padding {
+    pad: u8;
+    packed: () #c_call #align 8;   // problem: REJECTED PROCEDURE_ALIGN
+    inner: struct { pad: u8; free: () #c_call #align 8; }
+}
+Wide :: struct {
+    far: () #c_call #align 64;     // problem: REJECTED PROCEDURE_ALIGN
+    near: () #c_call #align 4;     // problem: REJECTED PROCEDURE_ALIGN
+    sum: () #c_call #align (4 + 4);  // problem: REJECTED PROCEDURE_ALIGN
+}
+// get: () #align 8;
+TEXT :: "get: () #align 8;";
+
+// The layout is the same before and after.
+#assert offset_of(Table, "get") == 8;
+#assert offset_of(Table, "set") == 16;
+#assert offset_of(Table, "none") == 24;
+#assert offset_of(Table, "ok") == 32;
+#assert size_of(Table) == 80;
+#assert align_of(Table) == 16;
+#assert size_of(Holder) == 8 && align_of(Holder) == 8;
+main :: () { local: () #c_call #align 8; }
+offset_of :: (T: Type, name: string) -> s64 #compile_time {
+    for (cast(*Type_Info_Struct) T).members if it.name == name return it.offset_in_bytes;
+    return -1;
+}
+---- after ----
+// before: diff_align_proc_field_jacket_form; after: diff_align_proc_field_official_form
+#import "Basic";
+
+Table :: struct {
+    pad: u8;
+    get: () -> s32 #c_call;
+    set: (v: s32) #c_call = null;   // a comment
+    none: (); @a_note
+    ok: () -> s32 #c_call;
+    wide: u64 #align 16;
+    data: [4] u8 #align 4;
+    alias: Callback #align 8;
+}
+Callback :: #type () -> s32 #c_call;
+Holder :: union { call: (x: int) -> int; value: u64; }
+In_Union :: struct #no_padding {
+    pad: u8;
+    packed: () #c_call #align 8;   // problem: REJECTED PROCEDURE_ALIGN
+    inner: struct { pad: u8; free: () #c_call; }
+}
+Wide :: struct {
+    far: () #c_call #align 64;     // problem: REJECTED PROCEDURE_ALIGN
+    near: () #c_call #align 4;     // problem: REJECTED PROCEDURE_ALIGN
+    sum: () #c_call #align (4 + 4);  // problem: REJECTED PROCEDURE_ALIGN
+}
+// get: () #align 8;
+TEXT :: "get: () #align 8;";
+
+// The layout is the same before and after.
+#assert offset_of(Table, "get") == 8;
+#assert offset_of(Table, "set") == 16;
+#assert offset_of(Table, "none") == 24;
+#assert offset_of(Table, "ok") == 32;
+#assert size_of(Table) == 80;
+#assert align_of(Table) == 16;
+#assert size_of(Holder) == 8 && align_of(Holder) == 8;
+main :: () { local: () #c_call; }
+offset_of :: (T: Type, name: string) -> s64 #compile_time {
+    for (cast(*Type_Info_Struct) T).members if it.name == name return it.offset_in_bytes;
+    return -1;
+}

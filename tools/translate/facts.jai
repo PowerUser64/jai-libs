@@ -1,0 +1,212 @@
+// What the compiler knows about the code and the text doesn't say. Only a metaprogram can ask: `gather_facts` is for `#run`.
+//
+// What the compiler gives a metaprogram in Jacket 0.45.0, which decides how this is used:
+// - A typechecked message has every declaration, procedure header, procedure body and struct of the files compiled, with the nodes inside.
+//   Each node has its file and its place, from line and column 1, with columns in bytes: exact enough to edit the text at.
+// - Bodies come whether anything calls them or not, and so do those of macros, of procedures inside procedures and structs, and of
+//   polymorphic procedures nobody instantiates. Their calls are resolved as far as they can be.
+// - There's nothing for a branch of #if that isn't taken, or for #assert, #run, #load, #import and library directives outside a procedure.
+// - A call's `resolved_procedure_expression` is the first overload, whichever is called. So how many values a call returns is taken from the type of
+//   what it calls, which is right, and `New` is the standard library's only if the program has no procedure of that name at all.
+// - In the body of a polymorphic procedure or struct itself the types are guesses too, and its instances in one program needn't be all there can be.
+//   What calls return there isn't believed.
+// - A program that fails to compile gives what was checked before the error, if anything.
+// So one workspace is compiled per target, to reach the branches for each system, and the rules fall back on the text elsewhere.
+
+Facts :: struct {
+    files: [..] *File_Facts;
+    asked: int;            // the systems of the targets compiled for
+    own: Table(string, bool);   // the names of the procedures in all these files
+    failed: [..] string;   // "file for target", for each program that didn't compile
+}
+
+// Files compiled together, each as if the first loaded it: one for a program or module, all of a folder's for its tests.
+Program :: struct {
+    files: [..] string;
+    imported: bool;            // compile a module by importing it: one with #module_parameters can't be a program
+    only_for: [..] string;     // if not empty, skip this one when every file here is known from an earlier program: just the systems are wanted
+}
+
+File_Facts :: struct {
+    path: string;
+    systems: int;                   // OS_WINDOWS, OS_LINUX and OS_MACOS, for the targets that loaded it, whether or not they then compiled
+    returns: Table(s64, int);       // by the place of `return`: how many values the single expression returned gives. 0: not said. -1: it differs
+    calls: Table(s64, string);      // by the place a call starts: the name of the procedure, if its first overload is the standard library's, or "" if it's the program's
+}
+
+Target :: struct {
+    os: Operating_System_Tag;
+    cpu: CPU_Tag;
+}
+
+// Compiles each program, or module (its module.jai), for each target, without output, and collects what the rules ask.
+// `import_path` is added to this workspace's own. One that fails to compile is in `facts.failed`, and fails this whole compile at
+// its end, as a failed workspace always does, though whatever this metaprogram does with the facts still happens.
+gather_facts :: (facts: *Facts, programs: [] Program, targets: [] Target, import_path: [] string) {
+    for program: programs {
+        needed := program.only_for.count == 0;
+        for program.only_for { f := find_file(facts, it); if !f || !f.systems needed = true; }
+        if needed for targets gather_from(facts, program, it, import_path);
+    }
+}
+
+// The standard targets: the systems this repository supports, with macOS standing for arm64 too.
+DEFAULT_TARGETS :: Target.[.{.LINUX, .X64}, .{.WINDOWS, .X64}, .{.MACOS, .ARM64}];
+
+// "/a/b/../c/./d.jai" -> "/a/c/d.jai"
+normalized_path :: (path: string) -> string {
+    parts: [..] string;
+    for split(replace(path, "\\", "/",, temp), "/",, temp) {
+        if it == "." continue;
+        if it == ".." && parts.count > 1 { pop(*parts); continue; }
+        array_add(*parts, it);
+    }
+    return join(..parts, "/");
+}
+
+#scope_file
+
+gather_from :: (facts: *Facts, program: Program, target: Target, import_path: [] string) {
+    w := Compiler.compiler_create_workspace("translate");
+    options := Compiler.get_build_options();
+    options.output_type = .NO_OUTPUT;
+    options.text_output_flags = 0;
+    options.os_target = target.os;
+    options.cpu_target = target.cpu;
+    // MODULES_ONLY checks everything in the program's own files and, of the modules it imports, what it uses: a generated c/module.jai
+    // can hold constants that don't compile, as long as nobody uses them. A module that has to be imported needs NONE to be checked at all.
+    options.dead_code_elimination = ifx program.imported then .NONE else .MODULES_ONLY;
+    paths: [..] string;
+    array_add(*paths, ..options.import_path);
+    array_add(*paths, ..import_path);
+    options.import_path = paths;
+    Compiler.set_build_options(options, w);
+
+    Compiler.compiler_begin_intercept(w, .SKIP_DECLARATIONS);
+    system := system_of(target.os);
+    facts.asked |= system;
+    if program.imported Compiler.add_build_string(tprint("Imported :: #import,file \"%\";\nmain :: () { }\n", program.files[0]), w);
+    else for program.files Compiler.add_build_file(it, w);
+    while true {
+        message := Compiler.compiler_wait_for_message();
+        if message.workspace != w continue;
+        if message.kind == .COMPLETE {
+            complete := cast(*Compiler.Message_Complete) message;
+            if complete.error_code != .NONE array_add(*facts.failed, sprint("% for % %", program.files[0], target.os, target.cpu));
+            break;
+        }
+        if message.kind == .FILE {
+            file := cast(*Compiler.Message_File) message;
+            if !file.from_a_string && !is_standard(file.fully_pathed_filename) {
+                f := find_file(facts, file.fully_pathed_filename);
+                if !f f = add_file(facts, file.fully_pathed_filename);
+                f.systems |= system;
+            }
+        }
+        if message.kind == .TYPECHECKED {
+            checked := cast(*Compiler.Message_Typechecked) message;
+            for checked.procedure_headers note_header(facts, it.expression);
+            for checked.procedure_bodies {
+                polymorphic := (it.expression.header.procedure_flags & .POLYMORPHIC) != 0;
+                for node: it.subexpressions note_node(facts, node, polymorphic);
+            }
+            // The bodies in a struct come by themselves, but not as polymorphic when it's the struct that is.
+            for checked.structs if it.expression.arguments_block for node: it.subexpressions note_node(facts, node, true);
+        }
+    }
+    Compiler.compiler_end_intercept(w);
+    Compiler.compiler_destroy_workspace(w);
+}
+
+#scope_module
+
+find_file :: (facts: *Facts, path: string) -> *File_Facts {
+    if !path return null;
+    wanted := normalized_path(path,, temp);
+    for facts.files if it.path == wanted return it;
+    return null;
+}
+
+returned_values :: (f: *File_Facts, token: Token) -> int {
+    column := ifx begins_with(token.text, "`") then token.column + 1 else token.column;
+    found, values := table_find(*f.returns, place(token.line, column));
+    return ifx found && values > 0 then values else 0;
+}
+
+// Whose the procedure called is, as far as the compiler says. PROGRAM doesn't rule out that the standard library has an overload, and that's the one called.
+Whose :: enum u8 { UNKNOWN; STANDARD; PROGRAM; }
+
+called_procedure :: (facts: *Facts, f: *File_Facts, token: Token) -> Whose {
+    found, name := table_find(*f.calls, place(token.line, token.column));
+    if !found return .UNKNOWN;
+    if !name return .PROGRAM;
+    return ifx table_find_pointer(*facts.own, name) then Whose.UNKNOWN else .STANDARD;
+}
+
+#scope_file
+
+Compiler :: #import "Compiler";
+
+system_of :: (os: Operating_System_Tag) -> int {
+    if os == {
+        case .WINDOWS; return OS_WINDOWS;
+        case .LINUX;   return OS_LINUX;
+        case .MACOS;   return OS_MACOS;
+    }
+    return OS_OTHER;
+}
+
+place :: (line: int, column: int) -> s64 { return line << 32 | column; }
+
+add_file :: (facts: *Facts, path: string) -> *File_Facts {
+    f := New(File_Facts);
+    f.path = normalized_path(path);
+    array_add(*facts.files, f);
+    return f;
+}
+
+is_standard :: (path: string) -> bool {
+    return begins_with(normalized_path(path,, temp), normalized_path(Compiler.compiler_get_base_path(),, temp));
+}
+
+note_header :: (facts: *Facts, header: *Compiler.Code_Procedure_Header) {
+    if !header.name || !header.enclosing_load || is_standard(header.enclosing_load.fully_pathed_filename) return;
+    if !table_find_pointer(*facts.own, header.name) table_add(*facts.own, copy_string(header.name), true);
+}
+
+note_node :: (facts: *Facts, node: *Compiler.Code_Node, polymorphic: bool) {
+    if node.kind != .RETURN && node.kind != .PROCEDURE_CALL return;
+    if !node.enclosing_load return;
+    f := find_file(facts, node.enclosing_load.fully_pathed_filename);
+    if !f return;
+    key := place(node.l0, node.c0);
+
+    if node.kind == .RETURN {
+        arguments := (cast(*Compiler.Code_Return) node).arguments_unsorted;
+        if arguments.count != 1 return;
+        values := ifx polymorphic && arguments[0].expression.kind == .PROCEDURE_CALL then -1 else values_of(arguments[0].expression);
+        // A polymorphic procedure is seen once for each instance, and other targets see it again. If they disagree, it isn't settled.
+        found, before := table_find(*f.returns, key);
+        if !found || before == 0 table_set(*f.returns, key, values);
+        else if values && before != values table_set(*f.returns, key, -1);
+        return;
+    }
+
+    call := cast(*Compiler.Code_Procedure_Call) node;
+    called := call.resolved_procedure_expression;
+    if !called || called.kind != .PROCEDURE_HEADER || !called.enclosing_load return;
+    standard := is_standard(called.enclosing_load.fully_pathed_filename);
+    table_set(*f.calls, key, ifx standard then copy_string((cast(*Compiler.Code_Procedure_Header) called).name) else "");
+}
+
+// How many values an expression gives where several are allowed. 0: the compiler doesn't say.
+values_of :: (node: *Compiler.Code_Node) -> int {
+    if !node return 0;
+    if node.kind != .PROCEDURE_CALL {
+        if node.kind == .IF || node.kind == .DIRECTIVE_RUN || node.kind == .DIRECTIVE_INSERT return 0;
+        return 1;
+    }
+    callee := (cast(*Compiler.Code_Procedure_Call) node).procedure_expression;
+    if callee && callee.type && callee.type.type == .PROCEDURE return max((cast(*Type_Info_Procedure) callee.type).return_types.count, 1);
+    return 0;
+}
