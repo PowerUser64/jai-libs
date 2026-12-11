@@ -196,12 +196,23 @@ and printed its answer, "inferred" means it comes from an error message or the r
   expected output (same report). A library that doesn't compile didn't hide the others' results, and the parent's compile
   still exited 0. The official compiler reported one file's tests in a different order than Jacket, so build.jai sorts
   them if their order matters.
-- **Not verified there: `exit(N)` with a non-zero N inside `#run`**, which the sketch above uses to report failure
-  (`if failed.count exit(1);`). On Jacket the compiler exits with N (P1).
-- **Asked next (round 5, not yet run there):** that, and the other things this plan relies on that no probe had asked:
-  timeouts and signals of child programs, large output, environment variables handed down, the lock's `POSIX` calls,
-  `file_move`, `@timeout(n)` notes, `set_optimization`, `#library,no_dll`, and the prototype's commands one at a time.
-  [tests/official/README.md](../tests/official/README.md) ("Round 5") says what this plan would do if one fails.
+- **Verified (official compiler probe report round 5, 2026-12-11, linux-x64):**
+  - `exit(3)` in `#run` makes the compiler exit 3, so `if failed.count exit(1);` above reports failure (`run_exit_3`);
+  - `run_command` in `#run` stops a program at `timeout_ms` and says so, reports the signal that ended one, and captures
+    300,000 bytes on each stream (`run_timeout`, `run_signal`, `run_large_output`);
+  - an environment variable set in `#run` reaches a child program, so `JAI_LIBS_COMPILER` works (`run_setenv`, question 2);
+  - the lock's `mkdir`, `getpid` and `kill(pid, 0)`, and `file_move` on a folder, work in `#run` (`run_lock_calls`,
+    `run_file_move`);
+  - `@timeout(5)` reaches the metaprogram as `timeout(5)` (`header_note_args`), `set_optimization` works on a workspace
+    (`ws_optimized`), and `#library,no_dll` links a static archive (`library_no_dll`);
+  - the prototype's `list`, `imports` and `test` work on their own (`meta_*`).
+- **Verified: `delete_directory_tree` isn't there** (same report, compatibility entry 26). build.jai and
+  `tools/build_common.jai` call it 9 times, so the rewrite needs its own: delete the files, then the empty folders.
+- **Verified: the official compiler leaves `.build` folders,** one of them outside the folders the prototype names
+  (`meta_leftovers`). The repository's `.gitignore` already ignores `.build/`.
+- **UNKNOWN: whether output printed before `exit(N)` can be lost** when a program reads the compiler's output through a
+  pipe, as CI does. `run_exit_after_output` got exit 1 and no lines, which a compile error in its child source would also
+  give. Round 6 asks again.
 - **Verified: `Jai_Lexer` differs** (an `eat_token` call fails on `#import "Basic";`, compatibility entry 27). build.jai
   stops using it: the import check becomes part of the metaprogram (next section).
 - **Checked: a third-party list of differences** (compatibility page, "A list of claimed differences, checked"). The

@@ -6,7 +6,7 @@ it. This page records which patterns we may use, which we must not because the o
 behaves differently, and which are still unknown. The plan for a build system that works on both compilers is in
 [BUILD_PLAN.md](BUILD_PLAN.md).
 
-Status of this page: first draft, 2026-12-10, updated with the official compiler probe reports up to round 4b (see
+Status of this page: first draft, 2026-12-10, updated with the official compiler probe reports up to round 5 (see
 "Official compiler probes" under Sources). Nothing in the repository has been changed to follow it yet.
 
 ## How to read an entry
@@ -75,7 +75,8 @@ remote agent's own notes. One platform only: linux-x64.
 Round 4b (169 probes, the same integrity check, passed) is cited as **official compiler probe report round 4b,
 2026-12-10, linux-x64**. Its version line is blank, so no beta number is given for it. It repeated every probe of rounds
 2 and 3 and no answer changed, so entries that cite those rounds stand. Only its generated sections are used here, not
-the remote agent's notes.
+the remote agent's notes. The same goes for round 5 (189 probes), cited as **official compiler probe report round 5,
+2026-12-11, linux-x64**: no version, no changed answer.
 
 ## Summary
 
@@ -106,7 +107,7 @@ the remote agent's notes.
 | 23 | `@Interpolates` | AVOID | 1 (sqlite/orm) |
 | 24 | `BUILD_OS`, `BUILD_CPU`, `black_box`, `atomic_*_order`, `#jaic_type`, `s128`, `float128`, `<<<=` | AVOID | `BUILD_OS/CPU` 7 lines (sqlite/orm); `black_box` 8 (dsp benches); `atomic_*_order` 2 (realtime) |
 | 25 | `IS_CROSS_COMPILING` | OK (probe) | 1 |
-| 26 | Stdlib: `Basic`, `File`, `File_Utilities`, `Process`, `Thread`, `String`, `Sort`, `Hash_Table`, `Compiler`, `POSIX`, `Math`, `Bindings_Generator`, `BuildCpp`, `System` | OK (probes: modules and the parameter names we use), except `New(..., initialized = ...)`: AVOID | see entry |
+| 26 | Stdlib: `Basic`, `File`, `File_Utilities`, `Process`, `Thread`, `String`, `Sort`, `Hash_Table`, `Compiler`, `POSIX`, `Math`, `Bindings_Generator`, `BuildCpp`, `System` | OK (probes: modules and the parameter names we use), except `New(..., initialized = ...)` and `delete_directory_tree`: AVOID | see entry |
 | 27 | `Jai_Lexer` | AVOID outside Jacket-only tooling: names exist, but `eat_token` behaves differently (probe) | 1 (build.jai) |
 | 28 | `Extensions/*` (Testing, Environment, Http, Archive, Toml, Json, Regex, SIMD, Deflate); official `Curl` | AVOID | 198 lines / 184 files, 5 of them library modules |
 | 29 | `Compiler` API: Jacket-only entries | AVOID | 0 |
@@ -341,7 +342,8 @@ the remote agent's notes.
   path relative to the file. `#c_call` ([SQLite] lib/sqlite3.jai:34).
 - **Official, verified (probes, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** `#system_library "libc"` with `#foreign` calls at run time (`env_getenv`,
   `c_call_callback`, which passes a `#c_call` procedure to `qsort`) and in `#run` (`foreign_libc_run`).
-  `#library,no_dll` was not probed (it needs a static library on disk).
+- **Official, verified (probe `library_no_dll`, official compiler probe report round 5, 2026-12-11, linux-x64):** `#library,no_dll "libprobe_static"`
+  links a static archive beside the source, with no shared library there, and a call into it works.
 - **Repo use:** `#library` 178 lines / 29 files, `#library,no_dll` 148 / 29, `#system_library` 99 / 39, `#foreign`
   7,209 / 59, `#c_call` 9,424 / 100.
 
@@ -421,6 +423,8 @@ Not used and not needed: a static `#if x == { case ... }` switch is `none` in th
 - **Official, verified (probe `note_text`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** the member note `@Param(name=Gain,min=-60,max=24,unit=%)` comes
   back from `type_info` as exactly `Param(name=Gain,min=-60,max=24,unit=%)`. Notes with spaces were not probed; Jacket
   ends a note at the first space (J:docs/extensions/testing.md), so keep note arguments free of spaces (already true).
+- **Official, verified (probe `header_note_args`, official compiler probe report round 5, 2026-12-11, linux-x64):** a procedure's `@test @timeout(5)`
+  reaches a metaprogram as the notes `test` and `timeout(5)`.
 - **Repo use:** `@Param` 216 lines / 50 files, read in `libs/audio-plugin/params.jai:92` and `:159`, `presets.jai:145`.
 
 ### 23. `@Interpolates`: AVOID
@@ -510,11 +514,19 @@ name the repository passes by keyword).** These work on both compilers:
 These don't:
 
 - **`New(T, initialized = ...)`: AVOID.** Jacket accepts it; the official compiler says "Argument name 'initialized'
-  (number 2) is not found in the procedure being called." **What to write instead is UNKNOWN.** No probe and no code in
-  [raylib-jai] shows `New(T, false)`, or even a plain `New(T)`. `NewArray(count, T, false)` works by position on both
-  (13.3 below), which suggests `New(T, false)` does too, but that is a guess. One use at trunk `03db0b1`:
+  (number 2) is not found in the procedure being called." **Instead:** `New(T, false)`, by position, or a
+  plain `New(T)`. Both work on both compilers, and so does `NewArray(1, T, false).data` (verified, probes
+  `new_positional_false`, `new_plain`, `new_array_of_one`, official compiler probe report round 5, 2026-12-11, linux-x64). The probes
+  show that `New(T, false)` compiles and gives usable memory, not that it skips the initialization there. One use at trunk `03db0b1`:
   `bindings/miniaudio/module.jai:550`, which overwrites the whole value on the next line, so it only saves the
   initialization.
+- **`delete_directory_tree(path)`: AVOID.** Jacket has it in `File_Utilities`. The official compiler says "Undeclared
+  identifier 'delete_directory_tree'." with `Basic` and `File_Utilities` imported (verified, probe
+  `name_delete_directory_tree`, official compiler probe report round 5, 2026-12-11, linux-x64). Whether it has one under another name or in
+  another module is UNKNOWN. **Instead:** our own procedure that deletes the files and then the empty folders. `file_delete`
+  works on both; deleting an empty folder hasn't been probed. Uses at trunk `e061a85`, without `libs/shell`: 40 in 9 files.
+  3 are in `libs/audio-plugin/build/module.jai`, which plugin authors import, 9 in `build.jai` and
+  `tools/build_common.jai`, and 28 in tests.
 - **`copy_string(s, allocator = a)`: not a difference.** Both compilers reject it (official: "Too many arguments: Wanted 1,
   got 2."). **Instead:** the context form, `copy_string(s,, temp)`, which works on both (`context_comma_comma`; its
   named form `,, allocator = temp` is verified with `tprint`). The repository has no call of the rejected form;
@@ -665,15 +677,17 @@ Answered by the probe reports (official compiler probe report round 2, 2026-12-1
 30 s), the `Curl` module (28: exists, AVOID), library names with `link_always` (18: `"libm"` works, `"m"` fails), and
 `Jai_Lexer` (27: names exist, `eat_token` differs), and the import and file messages the import check reads (27,
 round 3: sent, with the differences listed there). Round 4b answered more library names (18) and the keyword arguments
-(26).
+(26). Round 5 answered what replaces `New(T, initialized = false)` (26), `#library,no_dll` (17) and `exit(3)` in `#run` (the
+compiler exits 3).
 
 | Question | How to settle |
 | --- | --- |
 | Why `Jai_Lexer`'s `eat_token` fails on `#import "Basic";` (27) | Not needed if build.jai drops `Jai_Lexer`. |
-| What to write instead of `New(T, initialized = false)` on both compilers (26) | Round 5 probes `new_plain`, `new_positional_false`, `new_array_of_one` (not yet run there). |
-| `exit(N)` with a non-zero N inside `#run`: the compiler's exit code (BUILD_PLAN.md) | Round 5 probes `run_exit_3`, `run_exit_after_output` (not yet run there). |
+| Whether what `#run` printed before `exit(N)` all reaches a pipe (BUILD_PLAN.md) | `run_exit_after_output` was ambiguous in round 5. Round 6 probes `exit_*` and `static_if_two_names` (not yet run there). |
+| `#exists` of an unknown name, `#insert,scope(call)` with text, an `#import` in a procedure nobody calls, `#program_export` on a variable | Round 6 probes `exists_builtin`, `insert_scope_call_*`, `import_in_procedure`, `exported_data_symbol` (not yet run there). |
+| Whether `atomic_store` and `atomic_load` are release and acquire | Round 6 probes `atomics_*` can show that they aren't, not that they are. |
+| A way to delete a folder that isn't empty, or an empty one (26) | Not probed beyond the name `delete_directory_tree`, which isn't there. |
 | Other platforms (Windows, macOS): library names there, everything else | A report from each; every round was linux-x64 only. |
-| `#library,no_dll` | Round 5 probe `library_no_dll` (not yet run there). |
 | `#must`, `using,only`, notes with spaces | Not probed yet. |
 
 Only someone in the beta can run the official compiler. Nothing here contacts anyone: a future contributor with beta

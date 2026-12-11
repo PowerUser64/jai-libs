@@ -2,8 +2,8 @@
 // probe, and prints one line per probe. Everything happens at compile time; no executable is written for this file.
 //
 //     jai run_all.jai                       every probe (official compiler; Jacket: jaic run_all.jai)
-//     jai run_all.jai - verbose             also print the compiler's messages for probes that didn't produce a line
-//                                           or whose compile failed
+//     jai run_all.jai - verbose             also print the compiler's messages for probes that didn't produce a line,
+//                                           whose compile failed, or that printed FAIL
 //     jai run_all.jai - ws_build note_text  only these probes (verbose can be added too)
 //
 // The report holds only what our own probes print, plus exit codes. See README.md.
@@ -163,6 +163,18 @@ list_probes :: (here: string) {
     add("header_note_args");
     add("ws_optimized");
     add("library_no_dll");
+    // Round 6: output before exit, asked again, and what library modules rely on.
+    add("exit_print");
+    add("exit_program_print");
+    add("exit_many_lines");
+    add("static_if_two_names");
+    add("exists_builtin");
+    add("atomics_message_passing");
+    add("atomics_store_buffering");
+    add("insert_scope_call_string");
+    add("insert_scope_call_exists");
+    add("import_in_procedure");
+    add("exported_data_symbol");
     // Patterns the repository uses a lot.
     add("os_cpu");
     add("load_relative");
@@ -330,7 +342,8 @@ run_all :: () {
         compile_text := ifx compile_timed_out then "timeout" else tprint("%", compiled.exit_code);
         print("% [compile %, exe %, run %]\n", line, compile_text, ifx built.count then "yes" else "no", run_text);
 
-        if verbose && (compile_timed_out || compiled.exit_code != 0 || begins(line, "NOLINE ")) {
+        // A FAIL from a probe that starts a child compiler may come with the child's messages.
+        if verbose && (compile_timed_out || compiled.exit_code != 0 || begins(line, "NOLINE ") || begins(line, "FAIL ")) {
             print("    --- compiler messages for % (copyrighted or private text: redact as you see fit) ---\n", probe.id);
             print_indented(compile_out);
             print_indented(compile_err);
