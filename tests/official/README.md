@@ -97,6 +97,12 @@ version line). All 113 probes, run unmodified (the report's integrity check list
 standard-library lines). Round 1 (46 probes, no integrity check) agreed with round 2 on every probe that didn't change;
 `jai_lexer_fields` changed between rounds (round 1: exit 1 with no line; round 2's version names the step).
 
+Latest: round 4b report, 2026-12-10, linux-x64, integrity check passed. Its version line is blank, so it doesn't say
+which beta ran. All 169 probes: 120 PASS, 1 FAIL, 19 INFO, 29 NOLINE, driver exit 0. The 113 probes of round 2 and the
+116 of round 3 gave the same answers again; only `ct_limit`'s timing moved (230 to 250 million loop iterations in 30 to
+31 s). So the tables headed "Official beta 0.3.002" below hold for round 4b too. (Round 4 was the same kit with an older
+prompt; no report came back.)
+
 "Args" are the extra arguments when run alone.
 
 ### Questions the compatibility page left UNKNOWN (round 1)
@@ -292,34 +298,39 @@ versioned files (`libpthread.so.0`, `libdl.so.2`, `librt.so.1`): the question is
 resolves them. On Linux `libc++.so` is often a linker script (`INPUT(libc++.so.1 -lc++abi)`); `__cxa_demangle` is the
 C-callable C++-runtime symbol used. `libiconv` usually doesn't exist on glibc (iconv is in libc), so a compile failure
 there is expected; the message says how it failed. Jacket on this machine: every name but `libiconv` works in all four
-forms; `libiconv` fails at link time ("cannot find -liconv"). Not yet run on the official compiler.
+forms; `libiconv` fails at link time ("cannot find -liconv").
 
-| Probe | Asks | Args | Jacket 0.45.0 | Official beta 0.3.002 |
+Result (round 4b, linux-x64): `libpthread`, `libdl`, `librt` and `libc++` work in all four forms. `libiconv` fails in
+all four with "cannot open shared object file". The same four forms work for the other names, so the directive isn't the
+cause; most likely that machine has no `libiconv`, as here (inferred: the report doesn't list its libraries). Nothing in
+the repository needs `libiconv` on Linux: its one use is git2 on macOS. `libobjc` is macOS only, so it was skipped.
+
+| Probe | Asks | Args | Jacket 0.45.0 | Official (round 4b) |
 | --- | --- | --- | --- | --- |
-| `libname_pthread_library_system` | `#library,system "libpthread"`, calling `pthread_self` |  | PASS: pthread_self returned a nonzero id |  |
-| `libname_pthread_library_system_always` | `#library,system,link_always "libpthread"`, calling `pthread_self` |  | PASS: pthread_self returned a nonzero id |  |
-| `libname_pthread_system_library` | `#system_library "libpthread"`, calling `pthread_self` |  | PASS: pthread_self returned a nonzero id |  |
-| `libname_pthread_system_library_always` | `#system_library,link_always "libpthread"`, calling `pthread_self` |  | PASS: pthread_self returned a nonzero id |  |
-| `libname_dl_library_system` | `#library,system "libdl"`, calling `dlsym(null, "printf")` |  | PASS: dlsym found printf |  |
-| `libname_dl_library_system_always` | `#library,system,link_always "libdl"`, calling `dlsym(null, "printf")` |  | PASS: dlsym found printf |  |
-| `libname_dl_system_library` | `#system_library "libdl"`, calling `dlsym(null, "printf")` |  | PASS: dlsym found printf |  |
-| `libname_dl_system_library_always` | `#system_library,link_always "libdl"`, calling `dlsym(null, "printf")` |  | PASS: dlsym found printf |  |
-| `libname_rt_library_system` | `#library,system "librt"`, calling `clock_gettime(CLOCK_MONOTONIC)` |  | PASS: clock_gettime returned 0 with a nonzero time |  |
-| `libname_rt_library_system_always` | `#library,system,link_always "librt"`, calling `clock_gettime(CLOCK_MONOTONIC)` |  | PASS: clock_gettime returned 0 with a nonzero time |  |
-| `libname_rt_system_library` | `#system_library "librt"`, calling `clock_gettime(CLOCK_MONOTONIC)` |  | PASS: clock_gettime returned 0 with a nonzero time |  |
-| `libname_rt_system_library_always` | `#system_library,link_always "librt"`, calling `clock_gettime(CLOCK_MONOTONIC)` |  | PASS: clock_gettime returned 0 with a nonzero time |  |
-| `libname_cxx_library_system` | `#library,system "libc++"`, calling `__cxa_demangle("_Z3fooi")` |  | PASS: __cxa_demangle gave "foo(int)" |  |
-| `libname_cxx_library_system_always` | `#library,system,link_always "libc++"`, calling `__cxa_demangle("_Z3fooi")` |  | PASS: __cxa_demangle gave "foo(int)" |  |
-| `libname_cxx_system_library` | `#system_library "libc++"`, calling `__cxa_demangle("_Z3fooi")` |  | PASS: __cxa_demangle gave "foo(int)" |  |
-| `libname_cxx_system_library_always` | `#system_library,link_always "libc++"`, calling `__cxa_demangle("_Z3fooi")` |  | PASS: __cxa_demangle gave "foo(int)" |  |
-| `libname_iconv_library_system` | `#library,system "libiconv"`, calling `iconv_open` |  | didn't compile (exit 1) |  |
-| `libname_iconv_library_system_always` | `#library,system,link_always "libiconv"`, calling `iconv_open` |  | didn't compile (exit 1) |  |
-| `libname_iconv_system_library` | `#system_library "libiconv"`, calling `iconv_open` |  | didn't compile (exit 1) |  |
-| `libname_iconv_system_library_always` | `#system_library,link_always "libiconv"`, calling `iconv_open` |  | didn't compile (exit 1) |  |
-| `libname_objc_library_system` | `#library,system "libobjc"`, calling `objc_getClass("NSObject")` |  | INFO: not this platform (macOS only), skipped on LINUX |  |
-| `libname_objc_library_system_always` | `#library,system,link_always "libobjc"`, calling `objc_getClass("NSObject")` |  | INFO: not this platform (macOS only), skipped on LINUX |  |
-| `libname_objc_system_library` | `#system_library "libobjc"`, calling `objc_getClass("NSObject")` |  | INFO: not this platform (macOS only), skipped on LINUX |  |
-| `libname_objc_system_library_always` | `#system_library,link_always "libobjc"`, calling `objc_getClass("NSObject")` |  | INFO: not this platform (macOS only), skipped on LINUX |  |
+| `libname_pthread_library_system` | `#library,system "libpthread"`, calling `pthread_self` |  | PASS: pthread_self returned a nonzero id | PASS: pthread_self returned a nonzero id |
+| `libname_pthread_library_system_always` | `#library,system,link_always "libpthread"`, calling `pthread_self` |  | PASS: pthread_self returned a nonzero id | PASS: pthread_self returned a nonzero id |
+| `libname_pthread_system_library` | `#system_library "libpthread"`, calling `pthread_self` |  | PASS: pthread_self returned a nonzero id | PASS: pthread_self returned a nonzero id |
+| `libname_pthread_system_library_always` | `#system_library,link_always "libpthread"`, calling `pthread_self` |  | PASS: pthread_self returned a nonzero id | PASS: pthread_self returned a nonzero id |
+| `libname_dl_library_system` | `#library,system "libdl"`, calling `dlsym(null, "printf")` |  | PASS: dlsym found printf | PASS: dlsym found printf |
+| `libname_dl_library_system_always` | `#library,system,link_always "libdl"`, calling `dlsym(null, "printf")` |  | PASS: dlsym found printf | PASS: dlsym found printf |
+| `libname_dl_system_library` | `#system_library "libdl"`, calling `dlsym(null, "printf")` |  | PASS: dlsym found printf | PASS: dlsym found printf |
+| `libname_dl_system_library_always` | `#system_library,link_always "libdl"`, calling `dlsym(null, "printf")` |  | PASS: dlsym found printf | PASS: dlsym found printf |
+| `libname_rt_library_system` | `#library,system "librt"`, calling `clock_gettime(CLOCK_MONOTONIC)` |  | PASS: clock_gettime returned 0 with a nonzero time | PASS: clock_gettime returned 0 with a nonzero time |
+| `libname_rt_library_system_always` | `#library,system,link_always "librt"`, calling `clock_gettime(CLOCK_MONOTONIC)` |  | PASS: clock_gettime returned 0 with a nonzero time | PASS: clock_gettime returned 0 with a nonzero time |
+| `libname_rt_system_library` | `#system_library "librt"`, calling `clock_gettime(CLOCK_MONOTONIC)` |  | PASS: clock_gettime returned 0 with a nonzero time | PASS: clock_gettime returned 0 with a nonzero time |
+| `libname_rt_system_library_always` | `#system_library,link_always "librt"`, calling `clock_gettime(CLOCK_MONOTONIC)` |  | PASS: clock_gettime returned 0 with a nonzero time | PASS: clock_gettime returned 0 with a nonzero time |
+| `libname_cxx_library_system` | `#library,system "libc++"`, calling `__cxa_demangle("_Z3fooi")` |  | PASS: __cxa_demangle gave "foo(int)" | PASS: __cxa_demangle gave "foo(int)" |
+| `libname_cxx_library_system_always` | `#library,system,link_always "libc++"`, calling `__cxa_demangle("_Z3fooi")` |  | PASS: __cxa_demangle gave "foo(int)" | PASS: __cxa_demangle gave "foo(int)" |
+| `libname_cxx_system_library` | `#system_library "libc++"`, calling `__cxa_demangle("_Z3fooi")` |  | PASS: __cxa_demangle gave "foo(int)" | PASS: __cxa_demangle gave "foo(int)" |
+| `libname_cxx_system_library_always` | `#system_library,link_always "libc++"`, calling `__cxa_demangle("_Z3fooi")` |  | PASS: __cxa_demangle gave "foo(int)" | PASS: __cxa_demangle gave "foo(int)" |
+| `libname_iconv_library_system` | `#library,system "libiconv"`, calling `iconv_open` |  | didn't compile (exit 1) | didn't compile (exit 1): "libiconv: Dynamic library load failed ... libiconv: cannot open shared object file" |
+| `libname_iconv_library_system_always` | `#library,system,link_always "libiconv"`, calling `iconv_open` |  | didn't compile (exit 1) | didn't compile (exit 1): "libiconv: Dynamic library load failed ... libiconv: cannot open shared object file" |
+| `libname_iconv_system_library` | `#system_library "libiconv"`, calling `iconv_open` |  | didn't compile (exit 1) | didn't compile (exit 1): "libiconv: Dynamic library load failed ... libiconv: cannot open shared object file" |
+| `libname_iconv_system_library_always` | `#system_library,link_always "libiconv"`, calling `iconv_open` |  | didn't compile (exit 1) | didn't compile (exit 1): "libiconv: Dynamic library load failed ... libiconv: cannot open shared object file" |
+| `libname_objc_library_system` | `#library,system "libobjc"`, calling `objc_getClass("NSObject")` |  | INFO: not this platform (macOS only), skipped on LINUX | INFO: not this platform (macOS only), skipped on LINUX |
+| `libname_objc_library_system_always` | `#library,system,link_always "libobjc"`, calling `objc_getClass("NSObject")` |  | INFO: not this platform (macOS only), skipped on LINUX | INFO: not this platform (macOS only), skipped on LINUX |
+| `libname_objc_system_library` | `#system_library "libobjc"`, calling `objc_getClass("NSObject")` |  | INFO: not this platform (macOS only), skipped on LINUX | INFO: not this platform (macOS only), skipped on LINUX |
+| `libname_objc_system_library_always` | `#system_library,link_always "libobjc"`, calling `objc_getClass("NSObject")` |  | INFO: not this platform (macOS only), skipped on LINUX | INFO: not this platform (macOS only), skipped on LINUX |
 
 ### Round 4: keyword arguments to standard-library procedures
 
@@ -329,39 +340,46 @@ only under `.out/`) and prints PASS with a computed result; a compile failure me
 `kw_print_to_standard_error` and `kw_write_string_to_standard_error` print their lines to standard error, which the
 driver reads too. `kw_copy_string_allocator` doesn't compile on Jacket (`copy_string` has no parameter named
 `allocator`): the repository's one such call is the context form `copy_string(x,, allocator = a)`, which
-`context_comma_comma` covers; this probe records what a plain keyword does. Not yet run on the official compiler.
+`context_comma_comma` covers; this probe records what a plain keyword does.
 
-| Probe | Asks | Args | Jacket 0.45.0 | Official beta 0.3.002 |
+Result (round 4b, linux-x64): 27 of the 29 work. The two that don't:
+
+- `New(T, initialized = ...)` works on Jacket only: the official `New` has no parameter of that name. No probe has tried
+  another spelling (`New(T, false)`, or a plain `New(T)`), so which one works on both is UNKNOWN.
+- `copy_string(s, allocator = a)` fails on both compilers, so it isn't a difference. `copy_string(s,, temp)` works on
+  both (`context_comma_comma`).
+
+| Probe | Asks | Args | Jacket 0.45.0 | Official (round 4b) |
 | --- | --- | --- | --- | --- |
-| `kw_New_initialized` | `New(..., initialized = ...)`. The repository passes false; this passes true so the result can be checked. |  | PASS: New(Pair, initialized = true) gave 3 and 4 |  |
-| `kw_array_resize_initialize` | `array_resize(..., initialize = ...)`. The repository passes false; this passes true so the result can be checked. |  | PASS: 5 elements, zeroed |  |
-| `kw_assert_loc` | `assert(..., loc = ...)` |  | PASS: assert(..., loc = ...) compiled and passed (line 10) |  |
-| `kw_compiler_report_mode` | `compiler_report(..., mode = ...)`. Uses .WARNING, as the repository does: the compile should go on and the program print PASS. |  | PASS: the #run above reported a warning and the compile went on |  |
-| `kw_copy_string_allocator` | `copy_string(..., allocator = ...)`. A named argument, not the ,, context form (context_comma_comma covers that). |  | didn't compile (exit 1) |  |
-| `kw_create_process_capture_and_return_output` | `create_process(..., capture_and_return_output = ...)`. Also uses read_from_process, get_process_result and deinit. |  | PASS: read "kw-ok" from the child |  |
-| `kw_create_process_working_directory` | `create_process(..., working_directory = ...)`. Also uses get_process_result and deinit. |  | PASS: started and exited 0 |  |
-| `kw_file_list_recursive` | `file_list(..., recursive = ...)` |  | PASS: 2 files |  |
-| `kw_file_open_for_writing` | `file_open(..., for_writing = ...)` |  | PASS: wrote and read back 4 bytes |  |
-| `kw_formatFloat_mode` | `formatFloat(..., mode = ...)`. Uses .SCIENTIFIC, as the repository does. |  | PASS: "1.5e+03" |  |
-| `kw_formatFloat_trailing_width` | `formatFloat(..., trailing_width = ...)` |  | PASS: "3.14" |  |
-| `kw_formatFloat_width` | `formatFloat(..., width = ...)` |  | PASS: "     1.5" is 8 characters |  |
-| `kw_formatFloat_zero_removal` | `formatFloat(..., zero_removal = ...)`. Uses .NO, as the repository does. |  | PASS: "2.500" |  |
-| `kw_formatInt_base` | `formatInt(..., base = ...)` |  | PASS: "ff" |  |
-| `kw_formatInt_minimum_digits` | `formatInt(..., minimum_digits = ...)` |  | PASS: "007" |  |
-| `kw_formatInt_padding` | `formatInt(..., padding = ...)`. Uses #char " ", as the repository does. |  | PASS: "  7" |  |
-| `kw_join_separator` | `join(..., separator = ...)` |  | PASS: "a, b, c" |  |
-| `kw_make_directory_if_it_does_not_exist_recursive` | `make_directory_if_it_does_not_exist(..., recursive = ...)` |  | PASS: made a/b in one call |  |
-| `kw_print_to_standard_error` | `print(..., to_standard_error = ...)`. This program prints its lines to standard error; run_all.jai reads both. |  | PASS: printed to standard error |  |
-| `kw_read_entire_file_log_errors` | `read_entire_file(..., log_errors = ...)` |  | PASS: read 3 bytes; a missing file reported not ok |  |
-| `kw_run_command_capture_and_return_output` | `run_command(..., capture_and_return_output = ...)`. Runs "sh -c 'echo kw-ok'" (Windows: cmd /c). |  | PASS: captured "kw-ok" |  |
-| `kw_run_command_timeout_ms` | `run_command(..., timeout_ms = ...)` |  | PASS: finished within the timeout, captured "kw-ok" |  |
-| `kw_run_command_working_directory` | `run_command(..., working_directory = ...)`. Runs "pwd" (Windows: cmd /c cd) in .out/<id>/; prints no path. |  | PASS: the child ran in .out/kw_run_command_working_directory |  |
-| `kw_thread_init_name` | `thread_init(..., name = ...)`. Also uses thread_start, thread_is_done and thread_deinit. |  | PASS: the named thread ran and set 42 |  |
-| `kw_visit_files_follow_directory_symlinks` | `visit_files(..., follow_directory_symlinks = ...)` |  | PASS: 2 files |  |
-| `kw_visit_files_recursive` | `visit_files(..., recursive = ...)`. Also names user_data and proc, so all of the call is by keyword. |  | PASS: 1 file at the top level only |  |
-| `kw_visit_files_visit_directories` | `visit_files(..., visit_directories = ...)` |  | PASS: 2 files, 1 folders |  |
-| `kw_visit_files_visit_files` | `visit_files(..., visit_files = ...)` |  | PASS: no files, 1 folders |  |
-| `kw_write_string_to_standard_error` | `write_string(..., to_standard_error = ...)`. This program prints its lines to standard error; run_all.jai reads both. |  | PASS: written to standard error |  |
+| `kw_New_initialized` | `New(..., initialized = ...)`. The repository passes false; this passes true so the result can be checked. |  | PASS: New(Pair, initialized = true) gave 3 and 4 | didn't compile (exit 1): "Argument name 'initialized' (number 2) is not found in the procedure being called." |
+| `kw_array_resize_initialize` | `array_resize(..., initialize = ...)`. The repository passes false; this passes true so the result can be checked. |  | PASS: 5 elements, zeroed | PASS: 5 elements, zeroed |
+| `kw_assert_loc` | `assert(..., loc = ...)` |  | PASS: assert(..., loc = ...) compiled and passed (line 10) | PASS: assert(..., loc = ...) compiled and passed (line 10) |
+| `kw_compiler_report_mode` | `compiler_report(..., mode = ...)`. Uses .WARNING, as the repository does: the compile should go on and the program print PASS. |  | PASS: the #run above reported a warning and the compile went on | PASS: the #run above reported a warning and the compile went on |
+| `kw_copy_string_allocator` | `copy_string(..., allocator = ...)`. A named argument, not the ,, context form (context_comma_comma covers that). |  | didn't compile (exit 1) | didn't compile (exit 1): "Too many arguments: Wanted 1, got 2." |
+| `kw_create_process_capture_and_return_output` | `create_process(..., capture_and_return_output = ...)`. Also uses read_from_process, get_process_result and deinit. |  | PASS: read "kw-ok" from the child | PASS: read "kw-ok" from the child |
+| `kw_create_process_working_directory` | `create_process(..., working_directory = ...)`. Also uses get_process_result and deinit. |  | PASS: started and exited 0 | PASS: started and exited 0 |
+| `kw_file_list_recursive` | `file_list(..., recursive = ...)` |  | PASS: 2 files | PASS: 2 files |
+| `kw_file_open_for_writing` | `file_open(..., for_writing = ...)` |  | PASS: wrote and read back 4 bytes | PASS: wrote and read back 4 bytes |
+| `kw_formatFloat_mode` | `formatFloat(..., mode = ...)`. Uses .SCIENTIFIC, as the repository does. |  | PASS: "1.5e+03" | PASS: "1.5e+03" |
+| `kw_formatFloat_trailing_width` | `formatFloat(..., trailing_width = ...)` |  | PASS: "3.14" | PASS: "3.14" |
+| `kw_formatFloat_width` | `formatFloat(..., width = ...)` |  | PASS: "     1.5" is 8 characters | PASS: "     1.5" is 8 characters |
+| `kw_formatFloat_zero_removal` | `formatFloat(..., zero_removal = ...)`. Uses .NO, as the repository does. |  | PASS: "2.500" | PASS: "2.500" |
+| `kw_formatInt_base` | `formatInt(..., base = ...)` |  | PASS: "ff" | PASS: "ff" |
+| `kw_formatInt_minimum_digits` | `formatInt(..., minimum_digits = ...)` |  | PASS: "007" | PASS: "007" |
+| `kw_formatInt_padding` | `formatInt(..., padding = ...)`. Uses #char " ", as the repository does. |  | PASS: "  7" | PASS: "  7" |
+| `kw_join_separator` | `join(..., separator = ...)` |  | PASS: "a, b, c" | PASS: "a, b, c" |
+| `kw_make_directory_if_it_does_not_exist_recursive` | `make_directory_if_it_does_not_exist(..., recursive = ...)` |  | PASS: made a/b in one call | PASS: made a/b in one call |
+| `kw_print_to_standard_error` | `print(..., to_standard_error = ...)`. This program prints its lines to standard error; run_all.jai reads both. |  | PASS: printed to standard error | PASS: printed to standard error |
+| `kw_read_entire_file_log_errors` | `read_entire_file(..., log_errors = ...)` |  | PASS: read 3 bytes; a missing file reported not ok | PASS: read 3 bytes; a missing file reported not ok |
+| `kw_run_command_capture_and_return_output` | `run_command(..., capture_and_return_output = ...)`. Runs "sh -c 'echo kw-ok'" (Windows: cmd /c). |  | PASS: captured "kw-ok" | PASS: captured "kw-ok" |
+| `kw_run_command_timeout_ms` | `run_command(..., timeout_ms = ...)` |  | PASS: finished within the timeout, captured "kw-ok" | PASS: finished within the timeout, captured "kw-ok" |
+| `kw_run_command_working_directory` | `run_command(..., working_directory = ...)`. Runs "pwd" (Windows: cmd /c cd) in .out/<id>/; prints no path. |  | PASS: the child ran in .out/kw_run_command_working_directory | PASS: the child ran in .out/kw_run_command_working_directory |
+| `kw_thread_init_name` | `thread_init(..., name = ...)`. Also uses thread_start, thread_is_done and thread_deinit. |  | PASS: the named thread ran and set 42 | PASS: the named thread ran and set 42 |
+| `kw_visit_files_follow_directory_symlinks` | `visit_files(..., follow_directory_symlinks = ...)` |  | PASS: 2 files | PASS: 2 files |
+| `kw_visit_files_recursive` | `visit_files(..., recursive = ...)`. Also names user_data and proc, so all of the call is by keyword. |  | PASS: 1 file at the top level only | PASS: 1 file at the top level only |
+| `kw_visit_files_visit_directories` | `visit_files(..., visit_directories = ...)` |  | PASS: 2 files, 1 folders | PASS: 2 files, 1 folders |
+| `kw_visit_files_visit_files` | `visit_files(..., visit_files = ...)` |  | PASS: no files, 1 folders | PASS: no files, 1 folders |
+| `kw_write_string_to_standard_error` | `write_string(..., to_standard_error = ...)`. This program prints its lines to standard error; run_all.jai reads both. |  | PASS: written to standard error | PASS: written to standard error |
 
 ## Reading the results
 

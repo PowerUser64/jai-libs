@@ -146,8 +146,33 @@ lines.
 
 ### Official compiler
 
-Not run yet. The run should paste the output of `jai build_meta.jai - all` (and, if anything differs, of the other
-commands) with the exit codes, and the compiler version if the person running it is happy to share it.
+Official compiler probe report round 4b, 2026-12-10, linux-x64, integrity check passed, no version reported. Only `all`
+was run. It matched `fixture/expected.txt`, and the compiler exited 0:
+
+```
+$ jai build_meta.jai - all
+=== build_meta all: 4 libraries, OS=LINUX CPU=X64 ===
+LIB alpha 0.1.0 needs -
+LIB beta 0.2.0 needs alpha
+LIB delta 0.1.0 needs -
+LIB gamma 0.1.0 needs -
+PASS imports alpha
+PASS imports beta
+FAIL imports delta: fixture/delta/examples/broken.jai did not compile
+FAIL imports gamma: imports alpha without declaring it
+PASS test alpha.adds_small_numbers
+PASS test alpha.greets_by_name
+FAIL test alpha.deliberately_wrong_sum: 2 + 2 is 4, expected 5
+PASS test beta.doubles_zero
+PASS test beta.doubles_a_sum
+FAIL test delta: fixture/delta/tests did not compile
+PASS test gamma.triples_seven
+=== all done: 7 PASS, 4 FAIL, 4 LIB lines; matches fixture/expected.txt: yes (0 missing, 0 unexpected); 1684 ms ===
+```
+
+The result lines are the same as Jacket's, but **beta's two tests came in the other order**: the official compiler
+reported `doubles_zero` before `doubles_a_sum`, which is first in the file. The comparison ignores order. A build that
+wants a stable order has to sort the tests itself.
 
 ## What the building blocks rest on
 
@@ -161,16 +186,25 @@ compiler sends no import message for the main program, and `module_type` isn't r
 `run_command` in `#run` with `working_directory`, `capture_and_return_output` and `timeout_ms`; file writes and deletes
 in `#run`; `visit_files` with `visit_directories` and `follow_directory_symlinks`.
 
-Not verified there yet, used here (the official run answers these):
+Verified by the official run of `all` above (each is used on the way to lines that matched):
 
-- `exit(N)` inside `#run`, for the exit code of `all` (Jacket: the compiler exits with N).
-- `visit_files` called inside `#run` (verified only in a compiled program).
+- `visit_files` called inside `#run`.
 - A `.NO_OUTPUT` workspace with an added `main` (each part verified separately).
 - A generated file that `#load`s `../../../fixture/...` and imports a module (`checks`) that the loaded file imports too.
-- Keyword arguments to standard procedures are used only where the probes verified those names (`run_command`,
-  `visit_files`); everything else is positional.
+
+Not verified there yet:
+
+- `exit(N)` inside `#run` with a non-zero N, for a failing `all` (Jacket: the compiler exits with N). The official run
+  matched, so it never called `exit`.
+- The commands `list`, `imports` and `test <library>` run on their own, and the leftover files asked about below: the
+  report doesn't cover them.
+
+Keyword arguments to standard procedures are used only where the probes verified those names (`run_command`,
+`visit_files`); everything else is positional.
 
 ## What to look for in the official output
+
+Written before round 4b's run, which showed every line expected here; kept for later runs.
 
 - **The `FAIL imports gamma` line**: it shows the compiler's import messages reached the check. `PASS imports gamma`
   would mean alpha's import wasn't seen or wasn't mapped to its folder (a different `fully_pathed_filename` spelling).

@@ -6,7 +6,7 @@ it. This page records which patterns we may use, which we must not because the o
 behaves differently, and which are still unknown. The plan for a build system that works on both compilers is in
 [BUILD_PLAN.md](BUILD_PLAN.md).
 
-Status of this page: first draft, 2026-12-10, updated the same day with the first official compiler probe report (see
+Status of this page: first draft, 2026-12-10, updated with the official compiler probe reports up to round 4b (see
 "Official compiler probes" under Sources). Nothing in the repository has been changed to follow it yet.
 
 ## How to read an entry
@@ -72,6 +72,11 @@ probes' own output lines, error messages with official text removed). In the ent
 the probe ran there and printed its answer; **inferred (report)** means it comes from a compiler error message or the
 remote agent's own notes. One platform only: linux-x64.
 
+Round 4b (169 probes, the same integrity check, passed) is cited as **official compiler probe report round 4b,
+2026-12-10, linux-x64**. Its version line is blank, so no beta number is given for it. It repeated every probe of rounds
+2 and 3 and no answer changed, so entries that cite those rounds stand. Only its generated sections are used here, not
+the remote agent's notes.
+
 ## Summary
 
 | # | Pattern | Status | Repo use |
@@ -93,7 +98,7 @@ remote agent's own notes. One platform only: linux-x64.
 | 15 | `#module_parameters`, `#import,dir`, `#import,file`, `#load` | OK (probes) | 2 / 29 / 30 / 423 files |
 | 16 | `#load,file`/`,dir`/`,string` | AVOID | 0 |
 | 17 | `#library`, `#system_library`, `#foreign`, `#library,no_dll` | OK | 178 / 99 / 7,209 / 148 lines |
-| 18 | `#system_library,link_always`, `#library,system,link_always` | OK with `lib`-prefixed names (`"libm"`); AVOID bare names (`"m"`) | 72 lines / 19 files |
+| 18 | `#system_library,link_always`, `#library,system,link_always` | OK with `lib`-prefixed names (probes: `"libm"`, `"libpthread"`, `"libdl"`, `"librt"`, `"libc++"`); AVOID bare names (`"m"`) | 72 lines / 19 files |
 | 19 | Calling a static-only (`no_dll`) library from `#run` | AVOID | blake3's `#if #run shared_build_loads(...)` pattern needs a `.so` |
 | 20 | `#bake_arguments`, `#insert`, `#code`, `#must`, `#add_context`, `#caller_location`, `#char`, `xx`, `ifx`, `using,only`, `#type,distinct`, `,,` context arguments | OK (most by probe) | see entry |
 | 21 | `#string` here-strings, `#string,cr` | OK (probe: `,cr` gives CRLF on both) | 87 / 60; `,cr` 0 |
@@ -101,7 +106,7 @@ remote agent's own notes. One platform only: linux-x64.
 | 23 | `@Interpolates` | AVOID | 1 (sqlite/orm) |
 | 24 | `BUILD_OS`, `BUILD_CPU`, `black_box`, `atomic_*_order`, `#jaic_type`, `s128`, `float128`, `<<<=` | AVOID | `BUILD_OS/CPU` 7 lines (sqlite/orm); `black_box` 8 (dsp benches); `atomic_*_order` 2 (realtime) |
 | 25 | `IS_CROSS_COMPILING` | OK (probe) | 1 |
-| 26 | Stdlib: `Basic`, `File`, `File_Utilities`, `Process`, `Thread`, `String`, `Sort`, `Hash_Table`, `Compiler`, `POSIX`, `Math`, `Bindings_Generator`, `BuildCpp`, `System` | OK (probes: modules and the parameter names we use) | see entry |
+| 26 | Stdlib: `Basic`, `File`, `File_Utilities`, `Process`, `Thread`, `String`, `Sort`, `Hash_Table`, `Compiler`, `POSIX`, `Math`, `Bindings_Generator`, `BuildCpp`, `System` | OK (probes: modules and the parameter names we use), except `New(..., initialized = ...)`: AVOID | see entry |
 | 27 | `Jai_Lexer` | AVOID outside Jacket-only tooling: names exist, but `eat_token` behaves differently (probe) | 1 (build.jai) |
 | 28 | `Extensions/*` (Testing, Environment, Http, Archive, Toml, Json, Regex, SIMD, Deflate); official `Curl` | AVOID | 198 lines / 184 files, 5 of them library modules |
 | 29 | `Compiler` API: Jacket-only entries | AVOID | 0 |
@@ -353,7 +358,18 @@ remote agent's own notes. One platform only: linux-x64.
   directory". So the official compiler loads a system library at compile time by the name given, and `"libm"`
   works (inferred from the message: the loader is given the name as written, and `m` names no file). `link_always` itself
   is fine on both directives. Round 1's remote-agent note that `link_always` is unsupported was wrong.
-- **Jacket, verified (the same probes):** accepts every form, with `"m"` or `"libm"`.
+- **Official, verified (probes `libname_*`, official compiler probe report round 4b, 2026-12-10, linux-x64):** `"libpthread"`, `"libdl"`, `"librt"` and
+  `"libc++"` work in the same four forms, each with a call at run time (`pthread_self`, `dlsym`, `clock_gettime`,
+  `__cxa_demangle`).
+- **`"libiconv"` on Linux: fails there in all four forms** (verified), with "libiconv: Dynamic library load failed. Error
+  code 0, message: libiconv: cannot open shared object file: No such file or directory". The forms themselves work with
+  the other names, so the likely cause is that the machine has no `libiconv` (inferred: glibc has iconv in libc, and
+  Jacket's link fails the same way here). The repository doesn't need it on Linux: its one use is
+  `bindings/git2/c/link.jai`, for macOS only, and ffmpeg is built with `--disable-iconv`. Code that needs iconv on glibc
+  would take it from `"libc"` (not probed).
+- **UNKNOWN: macOS names.** `"libobjc"`, and `"libiconv"` and `"libc++"` there, need a macOS run.
+- **Jacket, verified (the same probes):** accepts every form, with `"m"` or `"libm"`; `"libiconv"` fails at link time on a
+  glibc machine.
 - **Instead:** write system libraries with their `lib` prefix: `"libm"`, `"libpthread"`, `"libdl"`, as raylib-jai does.
   The repository's bare names (`"m"`, `"pthread"`: 72 lines / 19 files, e.g. `bindings/box2d/c/link.jai:14-15`) fail
   on the official compiler and need changing. Either directive may stay; `#library,system,link_always` has the public
@@ -469,6 +485,40 @@ Parameter names that matter:
   `visit_files(..., visit_directories = true, follow_directory_symlinks = false)` with `File_Visit_Info.short_name` and
   `.is_directory` (probes `file_*`); `run_command`'s named parameters and four results (`run_command_run`).
 - `POSIX.getenv` agrees with our own `#foreign` `getenv` (`env_getenv`).
+
+**Keyword arguments, verified by probe (official compiler probe report round 4b, 2026-12-10, linux-x64; probes `kw_*`, one per
+name the repository passes by keyword).** These work on both compilers:
+
+| Procedure | Keywords |
+| --- | --- |
+| `run_command` | `working_directory`, `capture_and_return_output`, `timeout_ms` |
+| `create_process` | `working_directory`, `capture_and_return_output` |
+| `visit_files` | `recursive`, `visit_files`, `visit_directories`, `follow_directory_symlinks` |
+| `file_list` | `recursive` |
+| `file_open` | `for_writing` |
+| `read_entire_file` | `log_errors` |
+| `make_directory_if_it_does_not_exist` | `recursive` |
+| `formatInt` | `base`, `minimum_digits`, `padding` |
+| `formatFloat` | `width`, `trailing_width`, `mode`, `zero_removal` |
+| `print`, `write_string` | `to_standard_error` |
+| `join` | `separator` |
+| `array_resize` | `initialize` |
+| `assert` | `loc` |
+| `compiler_report` | `mode` |
+| `thread_init` | `name` |
+
+These don't:
+
+- **`New(T, initialized = ...)`: AVOID.** Jacket accepts it; the official compiler says "Argument name 'initialized'
+  (number 2) is not found in the procedure being called." **What to write instead is UNKNOWN.** No probe and no code in
+  [raylib-jai] shows `New(T, false)`, or even a plain `New(T)`. `NewArray(count, T, false)` works by position on both
+  (13.3 below), which suggests `New(T, false)` does too, but that is a guess. One use at trunk `03db0b1`:
+  `bindings/miniaudio/module.jai:550`, which overwrites the whole value on the next line, so it only saves the
+  initialization.
+- **`copy_string(s, allocator = a)`: not a difference.** Both compilers reject it (official: "Too many arguments: Wanted 1,
+  got 2."). **Instead:** the context form, `copy_string(s,, temp)`, which works on both (`context_comma_comma`; its
+  named form `,, allocator = temp` is verified with `tprint`). The repository has no call of the rejected form;
+  `bindings/sqlite/tests/callbacks.jai:215` is the context form.
 
 Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `File_Utilities` 120, `Compiler` 46,
 `POSIX` 38, `Process` 31, `Bindings_Generator` 27, `Sort` 14, `Thread` 13, `Atomics` 13, `Windows_Utf8` 9, `Hash_Table` 5.
@@ -614,12 +664,15 @@ Answered by the probe reports (official compiler probe report round 2, 2026-12-1
 `#foreign` (28: works), `get_command_line_arguments()` in `#run` (14: empty), compile-time limits (34: none within
 30 s), the `Curl` module (28: exists, AVOID), library names with `link_always` (18: `"libm"` works, `"m"` fails), and
 `Jai_Lexer` (27: names exist, `eat_token` differs), and the import and file messages the import check reads (27,
-round 3: sent, with the differences listed there).
+round 3: sent, with the differences listed there). Round 4b answered more library names (18) and the keyword arguments
+(26).
 
 | Question | How to settle |
 | --- | --- |
 | Why `Jai_Lexer`'s `eat_token` fails on `#import "Basic";` (27) | Not needed if build.jai drops `Jai_Lexer`. |
-| Other platforms (Windows, macOS): library names there, everything else | A report from each; both rounds were linux-x64 only. |
+| What to write instead of `New(T, initialized = false)` on both compilers (26) | A probe each for `New(T, false)` and `New(T)`. |
+| `exit(N)` with a non-zero N inside `#run`: the compiler's exit code (BUILD_PLAN.md) | A probe that calls `exit(3)` in `#run`. |
+| Other platforms (Windows, macOS): library names there, everything else | A report from each; every round was linux-x64 only. |
 | `#library,no_dll`, `#must`, `using,only`, notes with spaces | Not probed yet. |
 
 Only someone in the beta can run the official compiler. Nothing here contacts anyone: a future contributor with beta
