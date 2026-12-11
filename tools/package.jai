@@ -187,7 +187,11 @@ check_size :: (path: string) {
 }
 
 pack_tar :: (out: string, name: string, staged: string, top: string) {
-    run("tar", "czf", tprint("%/%.tar.gz", out, name), "-C", staged, top);
+    // Owner 0 and no names: without this, each file carries the name of whoever packed it. GNU tar spells this one way and bsdtar,
+    // macOS's and Windows's, another. zip's -X leaves the owner out below.
+    result, version, error := run_command("tar", "--version", capture_and_return_output = true);
+    if contains(version, "GNU tar") run("tar", "--owner=0", "--group=0", "--numeric-owner", "-czf", tprint("%/%.tar.gz", out, name), "-C", staged, top);
+    else run("tar", "--uid", "0", "--gid", "0", "--uname", "", "--gname", "", "-czf", tprint("%/%.tar.gz", out, name), "-C", staged, top);
     check_size(tprint("%/%.tar.gz", out, name));
 }
 
