@@ -42,7 +42,7 @@ then run the executable it writes, if any. A probe prints its line either while 
 ## What the report looks like
 
 ```
-=== jai-libs official probes: 200 of 200 probes, host OS=LINUX CPU=X64 ===
+=== jai-libs official probes: 209 of 209 probes, host OS=LINUX CPU=X64 ===
 INFO ws_fail_exit: metaprogram saw broken=FAILED good=NONE (the answer is the compile exit code) [compile 1, exe no, run -]
 PASS note_text [compile 0, exe yes, run 0]
 ...
@@ -91,10 +91,10 @@ Delete `.out/` to clean up.
 
 ## Results
 
-Jacket: 0.45.0 on Linux x64, 2026-12-11, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 6's
-kit (200 probes) on Jacket: 161 PASS, 1 FAIL, 22 INFO, 16 NOLINE. The FAIL is `exported_data_symbol` (see round 6). Ten NOLINE are claimed-difference "Jacket forms" that
+Jacket: 0.45.0 on Linux x64, 2026-12-11, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 7's
+kit (209 probes) on Jacket: 165 PASS, 1 FAIL, 26 INFO, 17 NOLINE. The FAIL is `exported_data_symbol` (see round 6). Ten NOLINE are claimed-difference "Jacket forms" that
 Jacket itself rejects (see that table); four are `libiconv`, which this machine doesn't have (glibc has iconv in libc);
-one is `kw_copy_string_allocator` (see round 4), and one is `import_in_procedure` (see round 6).
+one is `kw_copy_string_allocator` (see round 4), one is `import_in_procedure` (see round 6), and one is `ws_child_exit` (see round 7).
 
 Official: round 2 report, 2026-12-10, linux-x64, beta 0.3.002 (the version comes from round 1; round 2 withheld the
 version line). All 113 probes, run unmodified (the report's integrity check lists every file as matching): 75 PASS,
@@ -469,6 +469,29 @@ On Jacket, `exported_data_symbol` fails as expected: it accepts `#program_export
 (`libs/audio-plugin/exported_data.jai`). The probe's library is an optimized build because Jacket's unoptimized one doesn't link
 on Linux x64.
 
+### Round 7: what a build that starts no compiler relies on
+
+Prepared, not yet run on the official compiler. The build plan now compiles everything in workspaces of one compiler run
+(`docs/BUILD_PLAN.md`). `helpers/ws_build.jai` builds one program, given as text, in a workspace.
+
+**For `ws_fail_exit_0`, `ws_report_fails` and `ws_child_exit` the answer is the compile exit code** (`compile N` in the driver's line), not only
+the line. A `NOLINE ws_child_exit` with `last progress written: about to build ...` is an answer: the compiler ended inside the
+workspace. `ws_report_fails` and `ws_unused_constant` report an error of our own on purpose, whose text starts with
+`PROBE_SENTINEL_`. A compile that exits 1 is also right for `ws_shared_state` and `ws_unused_constant`, since one of their workspaces
+must fail.
+
+| Probe | Asks | If not | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- | --- |
+| `ws_fail_exit_0` | After a failed workspace, the metaprogram's last act is `exit(0)`: does the compiler exit 0? (Without it: 1, `ws_fail_exit`.) | Checking that a program is rejected stays a command that always fails, whose output a second program reads. | INFO: compile 0 |  |
+| `ws_report_fails` | 200 printed lines, then `compiler_report` with an error as the last act: does the compiler exit non-zero, and does the output arrive? | Results are read only from the file the build writes. | INFO: compile 1, the line arrived |  |
+| `ws_nested` | A `#run` inside a workspace builds a workspace of its own. | build.jai calls audio-plugin's `build_plugin` itself, instead of compiling the plugins' build scripts. | PASS |  |
+| `ws_child_exit` | A `#run` inside a workspace calls `exit(0)`: does the whole compiler end there? | One danger less. The build looks for its last line either way. | NOLINE, compile 0: it ended there |  |
+| `ws_unused_constant` | An unused constant whose `#run` reports an error: does the metaprogram see the failure? | The tests that expect such an error use the constant. | INFO: for the unused constant no, for the used one yes |  |
+| `ws_memory` | Resident memory of one compiler run before and after 1, 10, 20 and 40 small programs. Linux only. | It sets how many programs one run may compile. | INFO: 248, 531, 708, 727, 776 MB |  |
+| `ws_shared_state` | An import path, module parameters and a global changed at compile time don't carry over to the next workspace. Also says whether a changed working folder does. | The build can't compile those programs in one run. | PASS: fresh; the working folder carries over |  |
+| `run_rmdir` | Our own `#foreign` `rmdir` (`_rmdir` on Windows) in `#run` removes an empty folder and refuses one with a file in it. Only in a folder it has just made in `.out/`. | Folders are emptied and left; the lock becomes a file. | PASS |  |
+| `meta_inproc` | `meta/build_inproc.jai - all`, the prototype that starts no compiler, gives the expected lines. | The line says what is missing, and the plan changes there. | PASS: 15 lines, matching; exit 1, as expected |  |
+
 ## Reading the results
 
 - A probe that prints `NOLINE` with a non-zero compile exit didn't compile. With `- verbose`, the message usually says
@@ -484,8 +507,8 @@ on Linux x64.
 - `run_all.jai`: the driver.
 - `<id>.jai`: one probe each; the comment at the top says what it asks and why.
 - `helpers/`: files that some probes load, import or build.
-- `meta/`: a prototype of the planned build system (`build_meta.jai`) with its own small fixture, run separately as
-  `jai build_meta.jai - all` from inside `meta/`; `run_all.jai` doesn't run it. See `meta/README.md`.
+- `meta/`: two prototypes of the planned build system with one small fixture. `build_meta.jai` uses child compilers; run it separately as
+  `jai build_meta.jai - all` from inside `meta/`. `build_inproc.jai` starts none; the probe `meta_inproc` runs it. See `meta/README.md`.
 - `SHA256SUMS`: the checksum of every other file here, from the committed kit, so a run can check nothing changed
   (`sha256sum -c SHA256SUMS`).
 - `.gitattributes` keeps `.jai` files LF (the `string_cr` probe compares bytes); `.gitignore` ignores `.out/` and

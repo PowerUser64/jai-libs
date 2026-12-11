@@ -175,6 +175,16 @@ list_probes :: (here: string) {
     add("insert_scope_call_exists");
     add("import_in_procedure");
     add("exported_data_symbol");
+    // Round 7: what a build that starts no compiler relies on.
+    add("ws_fail_exit_0");
+    add("ws_report_fails");
+    add("ws_nested");
+    add("ws_child_exit");
+    add("ws_unused_constant");
+    add("ws_memory");
+    add("ws_shared_state");
+    add("run_rmdir");
+    add("meta_inproc");
     // Patterns the repository uses a lot.
     add("os_cpu");
     add("load_relative");

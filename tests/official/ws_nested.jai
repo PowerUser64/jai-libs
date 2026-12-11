@@ -1,0 +1,64 @@
+// Question: can a #run inside a workspace create and build a workspace of its own? audio-plugin's plugin build scripts do
+// that, and the in-process build would compile those scripts in workspaces.
+#import "Basic";
+#import "Compiler";
+#import "File";
+#import "File_Utilities";
+#import "Process";
+
+ID :: "ws_nested";
+
+#load "helpers/ws_build.jai";
+
+INNER :: #string END
+#import "Basic";
+#import "Compiler";
+#run,stallable {
+    w := compiler_create_workspace("probe_inner");
+    options := get_build_options(w);
+    options.output_executable_name = "inner";
+    options.output_path = FOLDER;
+    set_build_options(options, w);
+    compiler_begin_intercept(w);
+    add_build_string("#import \"Basic\";\nmain :: () { print(\"inner ran\"); }\n", w);
+    while true {
+        message := compiler_wait_for_message();
+        if message.workspace == w && message.kind == .COMPLETE break;
+    }
+    compiler_end_intercept(w);
+}
+main :: () {}
+END
+
+#run,stallable {
+    dir := scratch_dir();
+    outer := build_text("probe_outer", tprint("FOLDER :: \"%\";\n%", forward_slashes(dir), INNER));
+    exe := tprint("%/inner", dir);
+    if !file_exists(exe) exe = tprint("%/inner.exe", dir);
+    if !file_exists(exe) { print("FAIL %: outer built: %, the inner program wasn't written\n", ID, outer); return; }
+    run, output := run_command(exe, capture_and_return_output = true, timeout_ms = 20_000);
+    if outer && output == "inner ran" print("PASS %\n", ID);
+    else print("FAIL %: outer built: %, the inner program gave exit % and % bytes\n", ID, outer, run.exit_code, output.count);
+}
+
+forward_slashes :: (path: string) -> string {
+    copy := copy_string(path);
+    for * copy if it.* == #char "\\" it.* = #char "/";
+    return copy;
+}
+
+here :: () -> string {
+    dir := #filepath;
+    if dir.count && dir[dir.count-1] != #char "/" && dir[dir.count-1] != #char "\\" return tprint("%/", dir);
+    return dir;
+}
+
+scratch_dir :: () -> string {
+    out := tprint("%.out", here());
+    make_directory_if_it_does_not_exist(out);
+    dir := tprint("%/%", out, ID);
+    make_directory_if_it_does_not_exist(dir);
+    return dir;
+}
+
+main :: () {}

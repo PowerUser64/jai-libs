@@ -1,0 +1,5 @@
+# A fixture library for build_meta.jai: its module doesn't compile (on purpose), to show that one broken library
+# doesn't hide the others' results.
+name = "delta"
+version = "0.1.0"
+needs = []

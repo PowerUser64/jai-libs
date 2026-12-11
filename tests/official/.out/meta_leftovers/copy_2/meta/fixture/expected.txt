@@ -1,0 +1,23 @@
+# What `build_meta.jai - all` must print for this fixture, one line each, in any order. "all" compares its PASS, FAIL
+# and LIB lines with these and exits 0 only when both sets are the same. Lines starting with # are comments.
+
+# list
+LIB alpha 0.1.0 needs -
+LIB beta 0.2.0 needs alpha
+LIB delta 0.1.0 needs -
+LIB gamma 0.1.0 needs -
+
+# imports: gamma imports alpha without declaring it; delta doesn't compile
+PASS imports alpha
+PASS imports beta
+FAIL imports delta: fixture/delta/examples/broken.jai did not compile
+FAIL imports gamma: imports alpha without declaring it
+
+# test: alpha.deliberately_wrong_sum fails on purpose; delta doesn't compile
+PASS test alpha.adds_small_numbers
+PASS test alpha.greets_by_name
+FAIL test alpha.deliberately_wrong_sum: 2 + 2 is 4, expected 5
+PASS test beta.doubles_a_sum
+PASS test beta.doubles_zero
+FAIL test delta: fixture/delta/tests did not compile
+PASS test gamma.triples_seven

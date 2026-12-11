@@ -50,6 +50,29 @@ output folders, normally empty), and `.out/<library>/runner/` (the generated `ru
 compiler also makes `.build` folders of its own: inside those, and one outside `.out/` (probe `meta_leftovers`, round 5). Delete
 `.out/` and `.build/` to clean up.
 
+## The version without child compilers
+
+`build_inproc.jai` has the same commands, fixture and result lines, and **never starts a compiler**. It is what the build plan now
+proposes. Everything is compiled in workspaces of the one compiler run, and the only programs it starts are the test programs it
+built.
+
+```sh
+jai build_inproc.jai - all        # also: list, imports, test <library>
+```
+
+- **The exit code of `all` is 1 even when everything matches,** because `delta` fails to compile on purpose and a failed workspace fails the compile. So the
+  verdict is the summary line ("matches fixture/expected.txt: yes"), which is also the last line of `.out/inproc/results.txt`. On a mismatch
+  it prints `MISSING` and `UNEXPECTED` lines, says `no`, and reports an error of its own; the exit code is 1 again.
+  With a library that compiles, such as `test alpha`, the exit code is 0, even though one of its tests fails on purpose, as in `build_meta.jai`.
+- It never calls `exit`, since output printed before it may be lost (round 6's `exit_*` probes ask). A run fails by `compiler_report`.
+- The compiler's own messages about `delta` appear between our lines. `build_meta.jai` hides them in a child.
+- Tests are found and built in one compile: a support text is added first, and a `main` once everything has type-checked. Tests run in name order.
+- It writes only `.out/inproc/`.
+
+Run on Jacket 0.45.0, Linux x64, 2026-12-11, release toolchain and source build: `all` matched `fixture/expected.txt` on both (7 PASS, 4 FAIL, 4 LIB), in about 1.2 s. A
+trace of every process started (`strace -f -e trace=execve`) shows `jaic` once, the system linker and the 6 test runs; the same trace of `build_meta.jai` shows `jaic` 12
+times. Changing an expected line gave `MISSING`, `UNEXPECTED` and `no`. It has not run on the official compiler.
+
 ## The fixture
 
 | Library | `needs` | What it shows |
