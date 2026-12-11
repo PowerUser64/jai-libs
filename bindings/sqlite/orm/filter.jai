@@ -654,8 +654,9 @@ resolve_enum_literal :: (w: *Filter_Walk, literal: *Operand, other: *Operand) ->
 }
 
 enum_info :: (t: *Type_Info) -> *Type_Info_Enum {
-    while t.type == .VARIANT t = (cast(*Type_Info_Variant) t).variant_of;
-    return cast(*Type_Info_Enum) t;
+    base := t;
+    while base.type == .VARIANT base = (cast(*Type_Info_Variant) base).variant_of;
+    return cast(*Type_Info_Enum) base;
 }
 
 // The name of a call the walker treats as SQL. These names always mean SQL in a filter, even with no column in them.

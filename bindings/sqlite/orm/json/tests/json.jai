@@ -263,7 +263,7 @@ nan_is_null_and_infinity_is_refused :: (t: *Test) {
     nan := zero / zero;
     expect_equal(text_of(Pair.{nan, cast(float32) nan}), "{\"a\":null,\"b\":null}");
     pair := value_of(t, Pair, "{\"a\":null,\"b\":null}");
-    expect(pair.a != pair.a && pair.b != pair.b, "null should be NaN");
+    expect(!(pair.a == pair.a) && !(pair.b == pair.b), "null should be NaN");
     for float64.[1 / zero, -1 / zero] {
         holder := Pair.{b = cast(float32) it};
         _, problem := Ours.json_text(*holder, "it");

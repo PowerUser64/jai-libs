@@ -441,7 +441,7 @@ to_sqlite_value :: (value: $V) -> Sqlite_Value {
         out.real = cast(float64) value;
     } else #if SHAPE == .BOOL {
         out.type = .INTEGER;
-        out.integer = ifx value then 1 else 0;
+        out.integer = ifx value then cast(s64) 1 else 0;
     } else #if SHAPE == .ID {
         return to_sqlite_value(value.value);
     } else #if SHAPE == .INT || SHAPE == .ENUM || SHAPE == .FLAGS {

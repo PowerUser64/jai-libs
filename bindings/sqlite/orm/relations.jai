@@ -67,7 +67,8 @@ load_many :: (db: $D, parents: [] $P, $Child: Type, $foreign_key: Code = NO_CODE
 #modify {
     ok, message := orm_model_modify(Child, D);
     if !ok return false, message;
-    return orm_model_modify(P);
+    ok, message = orm_model_modify(P);
+    return ok, message;
 }
 #expand {
     conn := orm_conn(db);
@@ -117,7 +118,8 @@ load_one :: (db: $D, children: [] $C, $Parent: Type, $foreign_key: Code = NO_COD
 #modify {
     ok, message := orm_model_modify(Parent, D);
     if !ok return false, message;
-    return orm_model_modify(C);
+    ok, message = orm_model_modify(C);
+    return ok, message;
 }
 #expand {
     conn := orm_conn(db);
@@ -161,7 +163,8 @@ load_through :: (db: $D, parents: [] $P, $Link: Type, $Child: Type, $parent_key:
     if !ok return false, message;
     ok, message = orm_model_modify(Link);
     if !ok return false, message;
-    return orm_model_modify(P);
+    ok, message = orm_model_modify(P);
+    return ok, message;
 } {
     out: Loaded_Through(Child);
     out.allocator = context.allocator;

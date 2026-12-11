@@ -441,8 +441,8 @@ bind :: (s: Sqlite_Stmt, index: int, value: Sqlite_Value) -> Sqlite_Error {
         case .FLOAT;   return bind(s, index, value.real);
         case .TEXT;    return bind(s, index, value.text);
         case .BLOB;    return bind(s, index, value.blob);
-        case;          return bind(s, index, SQL_NULL);
     }
+    return bind(s, index, SQL_NULL);
 }
 
 // Binds the other widths of number, enums, distinct types of what `bind` takes, and arrays of float32.

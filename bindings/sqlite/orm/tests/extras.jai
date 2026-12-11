@@ -297,7 +297,7 @@ json_that_has_no_text_stores_nothing :: (t: *Test) {
     expect_equal(err2.kind, Sqlite_Error_Kind.NONE);
     back, found := find(db, Screen, id);
     defer free_row(*back);
-    expect(found && back.layout.zoom != back.layout.zoom, "a NaN should come back as one");
+    expect(found && !(back.layout.zoom == back.layout.zoom), "a NaN should come back as one");
 } @test
 
 json_paths_follow_the_notes :: (t: *Test) {

@@ -221,7 +221,8 @@ find :: (db: $D, $T: Type, key: $K) -> T, found: bool, Sqlite_Error
 #modify {
     ok, message := orm_model_modify(T, D);
     if !ok return false, message;
-    return key_type_check(T, K);
+    ok, message = key_type_check(T, K);
+    return ok, message;
 } {
     SQL :: #run find_sql(T);
     s, err := orm_prepare(orm_conn(db), SQL);
@@ -303,7 +304,8 @@ delete_by_id :: (db: $D, $T: Type, key: $K) -> Sqlite_Error
 #modify {
     ok, message := orm_model_modify(T, D);
     if !ok return false, message;
-    return key_type_check(T, K);
+    ok, message = key_type_check(T, K);
+    return ok, message;
 } {
     SQL :: #run delete_sql(T);
     s, err := orm_prepare(orm_conn(db), SQL);
