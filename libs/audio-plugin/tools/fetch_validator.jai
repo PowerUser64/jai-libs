@@ -68,6 +68,8 @@ main :: () {
     changed := git_output(source, "status", "--porcelain", "--untracked-files=no");
     if changed die("fetch_validator: % has changes to its files:\n%", source, changed);
 
+    // cargo downloads the crates Cargo.lock names, even when the source is here already.
+    die_if_offline("building clap-validator, whose crates cargo downloads", "With a network, run this again without it.");
     print("fetch_validator: building clap-validator at commit % with cargo\n", COMMIT);
     run("cargo", "--version");
     run("cargo", "build", "--release", "--locked", "--bin", "clap-validator", cwd = source);
