@@ -82,8 +82,8 @@ atomic access has a comment with its ordering and the reason; in short (the note
 | Pool give back (CAS) | release (relaxed on failure) | this thread's writes to the block happen before the next owner's |
 
 **The official Jai compiler.** Those intrinsics exist only in Jacket. Elsewhere the library is built over the plain
-`atomic_load`, `atomic_store`, `atomic_exchange`, `atomic_add` and `compare_and_swap`, which the official compiler has
-too. On Jacket they are sequentially consistent, so stronger than anything in the table, and slower: on one x64 machine,
+`atomic_load`, `atomic_store`, `atomic_exchange`, `atomic_add` and `compare_and_swap`, which a small probe found in the
+official compiler on linux-x64. On Jacket they are sequentially consistent, so stronger than anything in the table, and slower: on one x64 machine,
 passing items through the ring one at a time took about four times as long, and in blocks of 256 about a fifth longer.
 `tests/plain_atomics.jai` builds this variant on Jacket and runs the stress checks on it. What ordering the official
 compiler gives these operations isn't known to us, and the library has never run there: if it's weaker than the table

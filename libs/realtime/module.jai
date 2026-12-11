@@ -50,3 +50,8 @@ realtime_version :: () -> string {
 #load "triple_buffer.jai";
 #load "seqlock.jai";
 #load "pool.jai";
+
+// For the programs in tests that build a variant, to check that they got the atomics they are about.
+#if REALTIME_TEST_MUTANT != MUTANT_NONE {
+    REALTIME_TEST_ORDERED_ATOMICS :: ORDERED_ATOMICS;
+}

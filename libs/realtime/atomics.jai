@@ -13,8 +13,8 @@ REALTIME_CACHE_LINE :: 128;
 // consume): RELAXED, ACQUIRE, RELEASE, ACQ_REL, SEQ_CST. A compare-exchange takes `success | failure << 4`, and returns
 // whether it stored `value` and, if it didn't, a value the target held.
 //
-// Jacket has them as intrinsics. The official compiler isn't known to, so there they are the plain atomics both
-// compilers have, which take no order. `order` is the weakest order that is correct at each call, so a stronger one is
+// Jacket has them as intrinsics. The official compiler isn't known to, so there they are the plain atomics, which take no
+// order and which a probe found in it (one thread, 8-byte integers, linux-x64). `order` is the weakest order that is correct at each call, so a stronger one is
 // correct too, and Jacket's plain atomics are SEQ_CST, the strongest. What order the official compiler's have is not
 // documented where we can read it: see "Memory orderings" in the README. BUILD_OS is a name only Jacket declares.
 #if #exists(BUILD_OS) && REALTIME_TEST_MUTANT != VARIANT_PLAIN_ATOMICS {
@@ -23,8 +23,10 @@ REALTIME_CACHE_LINE :: 128;
     atomic_exchange_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic;
     atomic_fetch_add_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic;
     atomic_compare_exchange_order :: (pointer: *$T, expected: T, value: T, orders: s64) -> (bool, T) #intrinsic;
+    ORDERED_ATOMICS :: true;
 } else {
     #import "Atomics";
+    ORDERED_ATOMICS :: false;
     atomic_load_order :: inline (pointer: *$T, order: s64) -> T { return atomic_load(pointer); }
     atomic_store_order :: inline (pointer: *$T, value: T, order: s64) { atomic_store(pointer, value); }
     atomic_exchange_order :: inline (pointer: *$T, value: T, order: s64) -> T { return atomic_exchange(pointer, value); }

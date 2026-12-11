@@ -6,6 +6,8 @@
 #import "realtime"()(REALTIME_TEST_MUTANT = 7);
 #import,dir "shared";
 
+#assert !REALTIME_TEST_ORDERED_ATOMICS "this must build the plain variant";
+
 main :: () {
     failed := false;
     check :: (name: string, result: Stress_Result, caller := #scope_caller) #expand {
