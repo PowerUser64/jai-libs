@@ -82,7 +82,7 @@ cd jai-libs
 jaic build.jai -interp
 ```
 
-This provides every archive, runs each binding's tests and examples, then runs an [integration test](tests/integration/all_bindings.jai) and a [demo](tests/demo/demo.jai) in which all the libraries cooperate. The demo composes a tune with a JIT-compiled envelope and a Faust synthesizer, mixes spoken narration over it, encodes it as a video, fingerprints the file and catalogs the result in a database.
+This provides every archive, runs each binding's tests and examples, then runs an [integration test](tests/integration/all_bindings.jai), which links every binding and every library in `libs/` into one program and checks each against known values, and a [demo](tests/demo/demo.jai) in which most of them cooperate on one job. The demo composes a tune with a JIT-compiled envelope and a Faust synthesizer, mixes spoken narration over it, sets its loudness, puts it in a titled video and an Ogg Opus file, tags, fingerprints and signs both files, and catalogs the result in a database. Each says how many checks passed, and lists what it skipped: the integration test needs [small models](tests/integration/all_bindings.jai) for its sherpa-onnx, whisper and llama inference, which CI fetches and requires, and the demo's spoken sentence needs a voice that CI doesn't fetch, as its license isn't stated. Neither includes `libs/shell` yet, or the GPL port. The plugin-format bindings (clap, vst3, lv2, audio-unit) are types for `libs/audio-plugin`'s adapters, so they appear in neither.
 
 **Compiled archives aren't in git.** After cloning, a binding needs its archive before anything can link against it, and one command downloads and checks it, needing only Jacket:
 
@@ -214,7 +214,7 @@ CI has limits:
 | `bindings/<name>/` | One binding: `module.jai` and `c/` (the module), `lib/` (archives, fetched and not in git), `tests/`, `examples/`, `tools/`, `vendor/` and a README |
 | `libs/<name>/` | A library written in Jai, with no C behind it, laid out like a binding without `c/`, `lib/` and `vendor/` |
 | `ports/<name>/` | One library rewritten in Jai, laid out the same way, with no archive |
-| `tests/` | The integration test and the demo, which use every binding at once |
+| `tests/` | The integration test, with every binding and library in one program, and the demo |
 | `tools/` | Helpers shared by the bindings' maintainer scripts |
 | `docs/` | How to make a binding, the deep reference, and research notes |
 | `build.jai` | Builds and checks everything |

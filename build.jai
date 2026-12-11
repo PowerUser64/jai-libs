@@ -10,7 +10,8 @@
 //     test         each binding's `jacket test`
 //     examples     build each binding's examples, and run those needing no downloads or input. An example folder's own
 //                  jai-libs.toml says what else it needs, which this provides first
-//     integration  tests/integration/all_bindings.jai: every binding in one program, checked
+//     integration  tests/integration/all_bindings.jai: every binding in one program, checked. Its models are optional: it
+//                  says what it skipped without them, or fails with JAI_LIBS_REQUIRE_MODELS set
 //     demo         tests/demo/demo.jai: every binding working together on one job
 //     all          all of the above, in order (the default)
 //
@@ -906,14 +907,18 @@ missing :: (b: Binding) {
     array_add(*failed, tprint("% archive", b.name));
 }
 
-// Builds a program that imports every binding, then runs it from the repo root. Ports aren't on its import path.
-build_and_run_combined :: (label: string, source: string, exe: string, show_output := false) {
+// Both combined programs take seconds, 12 with every model here, so this names a hang rather than waiting for the job's limit.
+COMBINED_TIME_LIMIT_MS :: 300_000;
+
+// Builds a program that imports every binding and library, then runs it from the repo root. Ports aren't on its import path.
+build_and_run_combined :: (label: string, source: string, exe: string) {
     for BINDINGS if archive_missing(it) { missing(it); return; }
     command: [..] string;
     array_add(*command, "jaic", source);
     array_add(*command, "-import_dir", "bindings");
+    array_add(*command, "-import_dir", "libs");
     array_add(*command, "-exe", exe);
-    if step(tprint("% builds", label), ..command) step(tprint("% runs", label), tprint("%/%", root, exe), show_output = show_output);
+    if step(tprint("% builds", label), ..command) step(tprint("% runs", label), tprint("%/%", root, exe), show_output = true, timeout_ms = COMBINED_TIME_LIMIT_MS);
 }
 
 main :: () {
@@ -964,7 +969,7 @@ main :: () {
     }
     if wants(command, "demo") {
         print("\n== demo ==\n");
-        build_and_run_combined("demo", "tests/demo/demo.jai", "tests/demo/demo.bin", show_output = true);
+        build_and_run_combined("demo", "tests/demo/demo.jai", "tests/demo/demo.bin");
     }
 
     print("\n");
