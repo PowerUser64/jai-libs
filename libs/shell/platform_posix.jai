@@ -57,17 +57,25 @@ os_prepare_stoppable_write :: (fd: Fd) {
 }
 
 // As os_write_all, but gives up (false) once `stop` is set. On a descriptor without O_NONBLOCK it's os_write_all.
+//
+// Whether a failed write means a full pipe or a reader that's gone is asked of the pipe, not of errno alone: under
+// `jaic -interp` (0.45.0) with the machine busy, errno can be another call's by the time it's read here (ETIMEDOUT was seen
+// where the write gave EAGAIN), and giving up for that cut the text short with no error. A write that fails with
+// something else right after the descriptor was ready has really failed, as on a full disk.
 os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> bool {
     done := 0;
     item := Poll_Fd.{fd = fd, events = POLLOUT};
+    was_ready := false;
     while done < count {
         n := c_write(fd, data + done, cast(u64) (count - done));
-        if n >= 0 { done += n; continue; }
+        if n >= 0 { done += n; was_ready = false; continue; }
         code := errno();
         if code == EINTR continue;
-        if code != EAGAIN return false;
+        if code != EAGAIN && was_ready return false;
         if stop && stop.* return false;
-        c_poll(*item, 1, POLL_TICK_MS);
+        item.revents = 0;
+        was_ready = c_poll(*item, 1, POLL_TICK_MS) > 0;
+        if was_ready && (item.revents & (POLLERR | POLLHUP | POLLNVAL)) return false;
     }
     return true;
 }
@@ -435,6 +443,9 @@ CLD_STOPPED :: 5;
 X_OK :: 1;
 POLLIN :: 0x1;
 POLLOUT :: 0x4;
+POLLERR :: 0x8;
+POLLHUP :: 0x10;
+POLLNVAL :: 0x20;
 POLL_TICK_MS :: 100;
 Poll_Fd :: struct { fd: s32; events: s16; revents: s16; }
 POSIX_SPAWN_SETPGROUP :: 0x02;
