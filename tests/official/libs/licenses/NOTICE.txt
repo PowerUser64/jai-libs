@@ -13,15 +13,19 @@ libs/blake3/vendor/licenses/.
 sources/ebur128/: libebur128's C code, unchanged: MIT, with queue.h under BSD-3-Clause and parts from R128Scan. Texts in
 libs/ebur128/vendor/licenses/.
 
-models/silero_vad_v5.onnx: Silero VAD v5, MIT (silero-vad-LICENSE), https://github.com/snakers4/silero-vad
+models/silero_vad_v5.onnx: Silero VAD v5, MIT (silero-vad-LICENSE). It is files/silero_vad.onnx at tag v5.0 of
+https://github.com/snakers4/silero-vad, byte for byte; the LICENSE file there at that tag is the MIT license.
 
 models/sherpa-onnx-zipformer-small-en-2023-06-26/ (*.onnx, tokens.txt): Apache-2.0, as its page says:
-https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26. The text is
+https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26 (license: apache-2.0). The text is
 libs/sherpa-onnx/vendor/licenses/sherpa-onnx-LICENSE.
 
 models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/ (only in a kit assembled with --streaming): Apache-2.0, as its page
-says: https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17
+says: https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17 (license: apache-2.0)
 
-models/*/test_wavs/: three recordings and their transcripts from LibriSpeech (Vassil Panayotov, Guoguo Chen, Daniel Povey and
-Sanjeev Khudanpur), CC BY 4.0, https://www.openslr.org/12. The recordings are unchanged but for their format, WAV, and the rate
-of 8k.wav.
+models/*/test_wavs/: three recordings and their transcripts from LibriSpeech, a corpus of read English speech prepared by Vassil
+Panayotov with the assistance of Daniel Povey, from LibriVox audiobooks. CC BY 4.0, as https://www.openslr.org/12 says; the license
+is at https://creativecommons.org/licenses/by/4.0/. They come from the models' pages: 0.wav is recording
+1089-134686-0001, 1.wav is 1221-135766-0001 and 8k.wav is 1221-135766-0002. They have been converted to WAV, and 8k.wav to 8000 Hz.
+
+The licenses of the models, the recordings and Silero VAD were checked at those pages on 2026-12-11.
