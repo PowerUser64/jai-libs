@@ -930,7 +930,7 @@ generate :: (tts: Tts, text: string, options := Tts_Options.{}) -> Sherpa_Audio,
 generate :: (tts: Tts, text: string, user: *$T, on_chunk: (user: *T, chunk: [] float32, progress: float32) -> keep_going : bool, options := Tts_Options.{}) -> Sherpa_Audio, error: string {
     Thunk :: struct {
         user: *T;
-        on_chunk: type_of(on_chunk);
+        call: type_of(on_chunk); // Not `on_chunk`: the official compiler takes the name in type_of for the member itself.
         caller: *#Context;
     }
     thunk := Thunk.{ user, on_chunk, *context };
@@ -941,7 +941,7 @@ generate :: (tts: Tts, text: string, user: *$T, on_chunk: (user: *T, chunk: [] f
             view: [] float32;
             view.data = samples;
             view.count = n;
-            keep_going = t.on_chunk(t.user, view, progress);
+            keep_going = t.call(t.user, view, progress);
         }
         return ifx keep_going then cast(s32) 1 else 0;
     }

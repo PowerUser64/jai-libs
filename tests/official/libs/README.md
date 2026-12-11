@@ -11,7 +11,7 @@ run, and whether each of its tests passes. It needs no network and no Jacket.
 | `ebur128` | A small C binding with enums, macros over `for`, and polymorphic procedures with `#modify` |
 | `blake3` | The smallest C binding |
 
-It ran once on the official compiler, in round 6 (below). What has changed since has run on Jacket only.
+It ran on the official compiler in rounds 6 and 7 (below). What has changed since has run on Jacket only.
 
 ## Put the kit together
 
@@ -26,6 +26,9 @@ The same commit gives the same files. What isn't in the repository is downloaded
 The kit's one compiled file is `archives/sherpa-onnx-linux-x64.tar.gz`, the static archive this project publishes: building
 sherpa-onnx and ONNX Runtime there isn't practical. `ebur128` and `blake3` are built on the spot from upstream's C files with the
 compiler's own `BuildCpp` module, which needs a C compiler. BLAKE3 is built without its SIMD versions.
+
+`assemble.sh` leaves out the questions that have been answered, and clears the executable-stack mark in sherpa-onnx's archive if the published one has
+it: that changes one byte, which it checks, and `archives/FROM.txt` says so. `assemble_probes.sh <commit> <new folder>` puts together the round's probes.
 
 ## Run it
 
@@ -99,6 +102,22 @@ Last, the compiler's own `Bindings_Generator` on two of our headers, sherpa-onnx
 The generated files are in `.out/generated/<library>/`, and are never printed. A line says if one names a folder of the machine.
 
 ## Results
+
+### Official compiler, round 7
+
+2026-12-11, linux-x64, kit 37cc3e2, every file unmodified, no version reported: 157 PASS, 16 FAIL, 1 SKIP. All four raw modules type-check, and
+so does all of sherpa-onnx that isn't polymorphic. blake3 passed everything. What failed:
+
+| What failed | Why | Since then |
+| --- | --- | --- |
+| sherpa-onnx: linking, so every program | lld refuses an archive that asks for an executable stack. 39 of ONNX Runtime's assembly files lack the `.note.GNU-stack` section that says they need none | The mark is cleared: one byte |
+| sherpa-onnx: `example tts`, `tests/models.jai` | A struct inside `generate` had the member `on_chunk: type_of(on_chunk)`, which is the member itself there: "circular dependencies" | The member has another name |
+| midi: `ump.jai` line 103 | `type: u32 = ifx x then 0x2 else 0x1`: an `ifx` of two plain numbers is an `s64` | `cast(u32)` on the first |
+| ebur128: `case_12_momentary_is_steady` | `x != x` was false for what should be NaN. **The cause isn't known** | The test prints the value's bits, and the `nan_*` probes separate the causes |
+
+Round 2's report shows how that compiler links: lld with `crt1.o`, `crti.o`, `crtn.o` and `libc.so`, and without `crtbegin.o`, `crtend.o` or libgcc. The same
+command here gives the same error with the published archive. With the mark cleared, sherpa-onnx's programs link and run: lld itself
+defines `__dso_handle`, and `libc.so` names `libc_nonshared.a`, which has `atexit`.
 
 ### Official compiler, round 6
 

@@ -558,7 +558,7 @@ make_archive :: (l: *Library, root: string) -> bool {
             fail("% archive: unpacking % with tar failed", l.name, l.packed);
             return false;
         }
-        pass("% archive: unpacked the published static archive", l.name);
+        pass("% archive: unpacked the static archive (archives/FROM.txt says which)", l.name);
         return true;
     }
     // Built from source, in a copy, as the compiler may put its objects beside it.

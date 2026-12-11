@@ -11,7 +11,7 @@
 # Downloads are kept in KIT_CACHE (default: ${TMPDIR:-/tmp}/jai-libs-kit-cache), named by checksum.
 #
 # --no-models leaves the models out (30 MB less), so what needs one is skipped. --streaming adds the streaming recognizer (44 MB).
-# Needs git, curl, GNU tar, gzip, unzip, sha256sum, sed and grep.
+# Needs git, curl, GNU tar, gzip, unzip, sha256sum, sed, grep, awk, and binutils' ar and readelf.
 set -euo pipefail
 export LC_ALL=C
 die() { echo "assemble.sh: $*" >&2; exit 1; }
@@ -47,7 +47,11 @@ constant() { show "$1" | sed -n "s/^$2 *:: *\"\\(.*\\)\";.*/\\1/p"; }
 # 1. The kit's own files.
 git -C "$repo" archive "$commit" tests/official/libs | tar -x -C "$work"
 cp -R "$work/tests/official/libs/." "$kit/"
-command rm "$kit/assemble.sh"
+command rm "$kit/assemble.sh" "$kit/assemble_probes.sh"
+# The questions that still have something to say: the kit itself uses both answers. The others were answered in round 7.
+for question in "$kit"/questions/*.jai; do
+    case "$(basename "$question" .jai)" in glibc_version|import_testing) ;; *) command rm "$question" ;; esac
+done
 show LICENSE > "$kit/licenses/jai-libs-LICENSE"
 show NOTICE > "$kit/licenses/jai-libs-NOTICE"
 
@@ -89,9 +93,36 @@ published=$(fetch "https://github.com/PowerUser64/jai-libs/releases/download/she
 # The published file has the packer's user name in its headers, and the whole binding. Only the library goes in, with neutral headers.
 library=sherpa-onnx/lib/linux-x64/libsherpa-onnx.a
 tar -xzf "$published" -C "$work/sherpa" "$library"
+from="from the release file with sha256 $sum"
+
+# Up to 2.0.3-5 the archive's one object says it needs an executable stack, which lld refuses (round 7). Nothing in it does: ONNX Runtime's
+# assembly files lack the note that says so. The note's flags are one number in the object's section table, so clearing it changes one byte.
+clear_stack_mark() { # <archive>: prints the byte's position, counted from 1 as cmp does, or nothing if there was no mark
+    local archive=$1 object="$work/object" name at size table index flags old
+    [ "$(ar t "$archive" | wc -l)" = 1 ] || die "$archive has more than one object"
+    read -r name at <<< "$(ar tO "$archive")"; at=$((at))
+    size=$(ar tv "$archive" | awk '{ print $3 }')
+    tail -c +$((at + 1)) "$archive" | head -c "$size" > "$object"
+    table=$(readelf -hW "$object" | sed -n 's/.*Start of section headers: *\([0-9]*\) .*/\1/p')
+    index=$(readelf -SW "$object" | sed -n 's/^ *\[ *\([0-9]*\)\] \.note\.GNU-stack .*/\1/p')
+    [ -n "$table" ] && [ -n "$index" ] || die "$name has no .note.GNU-stack"
+    flags=$((at + table + index * 64 + 8))   # sh_flags of an Elf64_Shdr; 4 is SHF_EXECINSTR
+    old=$(od -An -tu1 -j "$flags" -N 1 "$archive" | tr -d ' ')
+    [ "$old" != 0 ] || return 0
+    [ "$old" = 4 ] || die "unexpected flags $old on .note.GNU-stack"
+    printf '\0' | dd of="$archive" bs=1 seek="$flags" conv=notrunc status=none
+    echo $((flags + 1))
+}
+cp "$work/sherpa/$library" "$work/as_published.a"
+mark=$(clear_stack_mark "$work/sherpa/$library") || exit 1
+if [ -n "$mark" ]; then
+    differences=$(cmp -l "$work/as_published.a" "$work/sherpa/$library" | awk '{ print $1, $2, $3 }' || true)
+    [ "$differences" = "$mark 4 0" ] || die "more than the executable-stack mark changed: $differences"
+    from="$from, whose copy has sha256 $(sha256sum "$work/as_published.a" | cut -d' ' -f1). One byte differs, byte $mark, 4 there and 0 here: the mark that asks for an executable stack"
+fi
 tar -c --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 --mode=644 -C "$work/sherpa" "$library" |
     gzip -9n > "$kit/archives/sherpa-onnx-linux-x64.tar.gz"
-echo "$(sha256sum "$work/sherpa/$library" | cut -d' ' -f1)  $library, from the release file with sha256 $sum" > "$kit/archives/FROM.txt"
+echo "$(sha256sum "$work/sherpa/$library" | cut -d' ' -f1)  $library, $from" > "$kit/archives/FROM.txt"
 
 # 5. Models, by the URLs and checksums in fetch_model.jai.
 for model in $models; do

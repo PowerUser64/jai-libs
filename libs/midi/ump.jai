@@ -100,7 +100,7 @@ to_ump :: (m: Midi_Message, group := 0) -> Ump, bool {
     u: Ump;
     bytes, count := encode(m);
     if count == 0 return u, false;
-    type: u32 = ifx is_channel_message(m) then 0x2 else 0x1;
+    type := ifx is_channel_message(m) then cast(u32) 0x2 else 0x1;
     word := (type << 28) | ((cast(u32) group & 0xF) << 24) | ((cast(u32) bytes[0]) << 16);
     if count > 1 word |= (cast(u32) bytes[1]) << 8;
     if count > 2 word |= bytes[2];
