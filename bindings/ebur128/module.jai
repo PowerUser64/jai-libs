@@ -170,7 +170,8 @@ close :: (m: *Loudness_Meter) {
 // ```
 measure_loudness :: (samples: [] $T, channels: int, sample_rate: int) -> Loudness_Summary, Loudness_Error
 #modify {
-    return sample_type_modify(T, "measure_loudness");
+    ok, message := sample_type_modify(T, "measure_loudness");
+    return ok, message;
 } {
     result, error := measure_any(samples, channels, sample_rate);
     return result, error;
@@ -198,7 +199,8 @@ Loudness_Summary :: struct {
 // ```
 add_frames :: (m: *Loudness_Meter, samples: [] $T) -> Loudness_Error
 #modify {
-    return sample_type_modify(T, "add_frames");
+    ok, message := sample_type_modify(T, "add_frames");
+    return ok, message;
 } {
     if !m.handle return not_open("add_frames");
     if samples.count % m.channels {
@@ -481,7 +483,8 @@ Loudness_Reading :: struct {
 // ```
 readings :: (m: *Loudness_Meter, samples: [] $T, interval_ms := 100) -> Loudness_Readings(T)
 #modify {
-    return sample_type_modify(T, "readings");
+    ok, message := sample_type_modify(T, "readings");
+    return ok, message;
 } {
     return .{ meter = m, samples = samples, interval_ms = interval_ms };
 }
