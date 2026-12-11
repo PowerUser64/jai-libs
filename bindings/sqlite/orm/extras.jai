@@ -36,6 +36,9 @@ Orm_Partial :: struct(T: Type, fields: string) {
     #insert #run partial_body(T, fields);
 }
 
+// With Jacket. Below is the same for a compiler without `@Interpolates`: see "Holes without @Interpolates" further down.
+#if #exists(BUILD_OS) && !ORM_TEST_OWN_HOLES {
+
 // Raw SQL with its values written where they go, as real code:
 //
 // ```jai
@@ -68,18 +71,33 @@ Orm_Partial :: struct(T: Type, fields: string) {
 // ```
 //
 // A hole is `%name`, with any `.member` and `[index]` after it, or `%(expression)`. Without holes, `%` or `?` takes the next
-// argument after the SQL; holes and such arguments don't mix.
+// argument after the SQL; holes and such arguments don't mix. Holes need the SQL written in the call to `query` itself: with
+// Jacket, they don't work in a constant, or through `#bake_arguments`.
 //
 // Each hole becomes a bound parameter, so a value can't change the SQL. `%%` is a percent sign, so SQL's modulo is
-// written `age %% 2`; inside '...' a `%` is just text. A program can bake a schema to check the SQL while compiling, as
-// with [fetch_checked]: `q :: #bake_arguments query(schema = SCHEMA);`.
+// written `age %% 2`; inside '...' a `%` is just text. Give it `schema = SCHEMA` to check the SQL while compiling, as
+// [fetch_checked] does.
 query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
 #modify { return fetch_modify(T, D); }
 #expand {
     SQL :: #run holes_to_parameters(sql);
     #if schema.count #run check_query(schema, T, SQL, allow_extra, call, count_arguments = false);
+    rows, err := fetch(db, T, SQL, ..args, allow_extra = allow_extra);
+    return rows, err;
+} @Interpolates("sql")
+
+} else {
+
+// [query] with the holes expanded here.
+query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
+#modify { return fetch_modify(T, D); }
+#expand {
+    SQL :: #run own_holes_to_parameters(sql);
+    #if schema.count #run check_query(schema, T, SQL, allow_extra, call, count_arguments = false);
     #insert #run query_code(sql, call); // rows, err := fetch(...), with the holes' values
     return rows, err;
+}
+
 }
 
 #scope_module
@@ -125,6 +143,48 @@ partial_parent :: (T: Type) -> Type, fields: string {
     fields := (cast(*string) *s.constant_storage[second.offset_into_constant_storage]).*;
     return parent, fields;
 }
+
+// `%` to `?`, outside quotes and comments, and `%%` to `%`.
+holes_to_parameters :: (sql: string) -> string {
+    b: String_Builder;
+    i := 0;
+    while i < sql.count {
+        c := sql[i];
+        if c == #char "'" || c == #char "\"" {
+            j := i + 1;
+            while j < sql.count && sql[j] != c j += 1;
+            append(*b, slice(sql, i, j + 1 - i));
+            i = j + 1;
+        } else if c == #char "-" && i + 1 < sql.count && sql[i + 1] == #char "-" {
+            j := i;
+            while j < sql.count && sql[j] != #char "\n" j += 1;
+            append(*b, slice(sql, i, j - i));
+            i = j;
+        } else if c == #char "/" && i + 1 < sql.count && sql[i + 1] == #char "*" {
+            j := i + 2;
+            while j + 1 < sql.count && !(sql[j] == #char "*" && sql[j + 1] == #char "/") j += 1;
+            append(*b, slice(sql, i, j + 2 - i));
+            i = j + 2;
+        } else if c == #char "%" {
+            if i + 1 < sql.count && sql[i + 1] == #char "%" {
+                append(*b, #char "%");
+                i += 2;
+            } else {
+                append(*b, #char "?");
+                i += 1;
+            }
+        } else {
+            append(*b, c);
+            i += 1;
+        }
+    }
+    return builder_to_string(*b);
+}
+
+// ---- Holes without @Interpolates -----------------------------------------------------------------------------------
+
+// Jacket turns the holes into arguments itself, for `@Interpolates`, and its errors point into the SQL. A compiler without
+// that gets the ORM's own expansion, whose errors only name the query's line. BUILD_OS is a name only Jacket declares.
 
 // One `%` of a query: `text` is its expression, or "" for a plain `%`, which takes an argument.
 Query_Hole :: struct {
@@ -234,7 +294,7 @@ after_bracket :: (text: string, i: int) -> int {
 }
 
 // The SQL with each `%` as SQLite's `?`, and `%%` outside quotes and comments as `%`.
-holes_to_parameters :: (sql: string) -> string {
+own_holes_to_parameters :: (sql: string) -> string {
     b: String_Builder;
     holes := query_holes(sql);
     hole := 0;
@@ -265,41 +325,57 @@ query_code :: (sql: string, call: Code) -> string {
 
     root := compiler_get_nodes(call);
     loc := make_location(root);
-    literal: *Code_Node;
-    arguments := 0;
-    if root.kind == .PROCEDURE_CALL for (cast(*Code_Procedure_Call) root).arguments_unsorted {
-        if !it.name || it.name.name == "db" || it.name.name == "T" || it.name.name == "sql" arguments += 1;
-        if it.expression.kind == .LITERAL && (cast(*Code_Literal) it.expression).value_type == .STRING && !literal literal = it.expression;
-    }
-    if named != holes.count || arguments > 3 {
+    if named != holes.count || passes_arguments(root, sql) {
         compiler_report("sqlite/orm.query: holes and arguments after the SQL don't mix: write every value as a hole, or pass them all as arguments", loc);
         return "";
     }
 
+    file := loc.fully_pathed_filename;
+    slash := max(find_index_from_right(file, #char "/"), find_index_from_right(file, #char "\\"));
+    if slash >= 0 file = slice(file, slash + 1, file.count - slash - 1);
+
     b: String_Builder;
     for holes {
-        at := loc;
-        // Exact for a literal on one line with no escapes before the hole.
-        if literal {
-            at = make_location(literal);
-            at.character_number += 1 + it.text_start;
-        }
         if !trim(it.text) {
-            compiler_report("sqlite/orm.query: an empty hole", at);
+            compiler_report("sqlite/orm.query: an empty hole", loc);
             return "";
         }
-        name := it.text;
-        for c: name if !(is_alnum(c) || c == #char "_" || c >= 0x80) { name.count = it_index; break; }
-        if it.text_start == it.start + 1 {
-            print_to_builder(*b, "#if !#insert,scope(call) %1 #run compiler_report(%2, %3, %4, %5);\n", quoted(tprint("#exists(%)", name)),
-                             quoted(at.fully_pathed_filename), at.line_number, at.character_number, quoted(tprint("Unknown name `%` in this query", name)));
-        }
-        print_to_builder(*b, "HOLE_% := (#insert,scope(call) %);\n", it_index, quoted(it.text));
+        // An error in the expression shows this text, so it says where the query is. The last line is for an expression that
+        // ends in a `//` comment. `#line` in a hole is the line in this text, not the query's.
+        text := tprint("/* a hole of the query at %:% */ %\n/**/", file, loc.line_number, it.text);
+        print_to_builder(*b, "HOLE_%1 := (#insert,scope(call) %2);\n", it_index, quoted(text));
+        print_to_builder(*b, "#assert type_of(HOLE_%1) != void %2;\n", it_index, quoted(tprint("the hole `%` in the query at %:% has no value", it.text, file, loc.line_number)));
     }
-    append(*b, "rows, err := fetch(db, T, SQL");
+    // passes_arguments can't see every argument: one after SQL in a constant, where `T` is baked in, only shows here.
+    append(*b, "rows: [] T;\nerr: Sqlite_Error;\n");
+    append(*b, "if args.count err = orm_error(.RANGE, \"holes and arguments after the SQL don't mix\");\n");
+    append(*b, "else rows, err = fetch(db, T, SQL");
     for holes print_to_builder(*b, ", HOLE_%", it_index);
     append(*b, ", allow_extra = allow_extra);");
     return builder_to_string(*b);
+}
+
+// Whether the call passes anything for `args`, as far as its syntax shows. Parameters baked in aren't in the call, so the SQL
+// is found by its text. Where it isn't a literal, only more arguments than `db`, `T` and `sql` can be told from them.
+passes_arguments :: (root: *Code_Node, sql: string) -> bool {
+    if !root || root.kind != .PROCEDURE_CALL return false;
+    unnamed := 0;
+    after_sql := false;
+    for (cast(*Code_Procedure_Call) root).arguments_unsorted {
+        if it.expression.node_flags & .EXPRESSION_IS_SPREAD return true;
+        if it.name {
+            if it.name.name == "args" return true;
+            if it.name.name == "db" || it.name.name == "T" || it.name.name == "sql" unnamed += 1;
+            continue;
+        }
+        if after_sql return true;
+        unnamed += 1;
+        if it.expression.kind == .LITERAL {
+            literal := cast(*Code_Literal) it.expression;
+            if literal.value_type == .STRING && literal.values._string == sql after_sql = true;
+        }
+    }
+    return unnamed > 3;
 }
 
 // ---- @json ---------------------------------------------------------------------------------------------------------

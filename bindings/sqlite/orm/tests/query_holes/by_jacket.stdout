@@ -1,0 +1,23 @@
+name: 7 x
+member and index: 420 x
+using parameter: 34 x
+using local: 4 x
+using enum: 4 x
+using enum, bare: 4 x
+constant parameter: 34 x
+it: 5 x
+it: 6 x
+the caller's names: 12345678 x
+evaluated once: 1223 x
+escaped quote: 32 x
+comments inside: 8 x
+quoted and commented: 7 %n'%n
+quoted name: 8 x
+modulo: 3 x
+arguments: 42 z
+spread arguments: 42 z
+allow_extra: 7 x
+no allow_extra: MISMATCH the result column "c" has no member in Row. Use allow_extra = true to ignore it (in: select ? as a, 'x' as b, 3 as c)
+allow_extra, argument: 5 x
+a value is only a value: 1 '; drop table users; --
+schema: 1 NONE

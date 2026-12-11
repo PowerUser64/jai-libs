@@ -1,4 +1,4 @@
-// test: compile_fail("error[metaprogram-report]: sqlite/orm.query: an empty hole")
+// test: compile_fail("query_empty_hole.jai:5:77: error[inline-hole-empty]")
 #load "../fail_support/models.jai";
 Row :: struct { email: string; }
 main :: () {

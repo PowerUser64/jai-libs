@@ -1,4 +1,4 @@
-// test: compile_fail("query_mixes_holes_and_arguments.jai:5:33: error[metaprogram-report]: sqlite/orm.query: holes and arguments after the SQL don't mix")
+// test: compile_fail("query_mixes_holes_and_arguments.jai:5:48: error[mix-inline-holes]")
 #load "../fail_support/models.jai";
 Row :: struct { email: string; }
 main :: () {

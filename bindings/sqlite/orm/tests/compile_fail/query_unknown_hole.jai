@@ -1,4 +1,4 @@
-// test: compile_fail("query_unknown_hole.jai:5:78: error[metaprogram-report]: Unknown name `nope` in this query")
+// test: compile_fail("query_unknown_hole.jai:5:78: error[unknown-identifier]: unknown identifier `nope")
 #load "../fail_support/models.jai";
 Row :: struct { email: string; }
 main :: () {

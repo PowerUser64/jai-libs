@@ -311,7 +311,7 @@ rows, err := query(db, User, "select * from users where age > %min and name like
 rows, err = query(db, User, "select * from users where age > %(min + 1) and age %% 2 = 0");
 ```
 
-`%%` is a percent sign, so SQL's modulo is `%%` here, and inside `'...'` a `%` is just text. Holes and arguments after the SQL don't mix: use one or the other.
+`%%` is a percent sign, so SQL's modulo is `%%` here, and inside `'...'` a `%` is just text. Holes and arguments after the SQL don't mix. Jacket expands the holes itself (`@Interpolates`), and only in SQL written in the call to `query`, not in a constant or through `#bake_arguments`. Without Jacket, code in this module expands them instead; it's tested on Jacket, and hasn't been run with another compiler.
 
 ### SQL checked while compiling
 
