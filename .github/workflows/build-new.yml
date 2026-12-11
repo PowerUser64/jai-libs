@@ -1,0 +1,40 @@
+# The new build (build_new.jai), while it stands beside build.jai: its own checks, and a few libraries of different kinds on it, with their tests
+# compared with the old build's. Linux and Windows only, as macOS runners are few. The steps use pwsh on Windows, like _binding.yml's: under bash, `link`
+# is Git's and not MSVC's.
+#
+# compare.py looks for the DONE line of each run as well as its exit code: see build_new/results.jai.
+name: build-new
+on:
+  push:
+    branches: [trunk, "ci/build-port"]
+    paths: ["build_new.jai", "build_new/**", "tests/build/**", "tools/sha256.jai", ".github/workflows/build-new.yml"]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, shell: bash, python: python3}
+          - {os: ubuntu-22.04-arm, shell: bash, python: python3}
+          - {os: windows-2025, shell: pwsh, python: python}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Which folders may be deleted, decided on a made-up disk
+        run: jaic tests/build/deletion.jai
+      - name: Deleting, in a new folder of the runner's temporary one
+        run: jaic tests/build/deletion.jai - real "${{ runner.temp }}"
+      - name: Downloads, locks, old builds, and every way a test can end
+        if: ${{ !cancelled() }}
+        run: ${{ matrix.python }} tests/build/check.py "$(${{ matrix.python }} -c "import shutil; print(shutil.which('jaic'))")" "${{ runner.temp }}/check" --net
+      - name: Libraries of different kinds, compared with the old build
+        if: ${{ !cancelled() }}
+        run: ${{ matrix.python }} tests/build/compare.py midi clap ebur128 zstd sherpa-onnx dsp
