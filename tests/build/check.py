@@ -770,8 +770,10 @@ is_null :: () { p: *int; expect_not_null(p); } @test
 requires_a_pointer :: () { p: *int; require_not_null(p); } @test
 another_text :: () { expect_equal("abc", "abd"); } @test
 a_longer_text :: () { expect_equal("abc", "abcd"); } @test
-a_longer_array :: () { expect_equal(int.[1, 2], int.[1, 2, 3]); } @test
-a_shorter_array :: () { expect_equal(int.[1, 2, 3], int.[1, 2]); } @test
+// Parts of one array, so that what comes after the shorter one is the same too.
+THREE :: int.[1, 2, 3];
+a_longer_array :: () { all := THREE; expect_equal(array_view(all, 0, 2), array_view(all, 0, 3)); } @test
+a_shorter_array :: () { all := THREE; expect_equal(array_view(all, 0, 3), array_view(all, 0, 2)); } @test
 another_element :: () { expect_equal(int.[1, 2, 3], int.[1, 5, 3]); } @test
 Pair :: struct { a: int; b: string; }
 another_member :: () { expect_equal(Pair.{1, "x"}, Pair.{1, "y"}); } @test
@@ -788,7 +790,7 @@ leaves_something_running :: (t: *Test) {
     late := tprint("%/../late", temp_dir(t));
     process: Process;
     #if OS == .WINDOWS ok := create_process(*process, "cmd", "/c", "ping -n 4 127.0.0.1 >nul & echo late>late", working_directory = tprint("%/..", temp_dir(t)), capture_and_return_output = true, kill_process_if_parent_exits = false);
-    else               ok := create_process(*process, "sh", "-c", "exec >/dev/null 2>&1; (sleep 3; echo late > late) &", working_directory = tprint("%/..", temp_dir(t)));
+    else               ok := create_process(*process, "sh", "-c", "exec >/dev/null 2>&1; (sleep 3; echo late > late) &", working_directory = tprint("%/..", temp_dir(t)), kill_process_if_parent_exits = false);
     expect(ok);
 } @test
 '''
