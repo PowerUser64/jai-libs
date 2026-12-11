@@ -37,14 +37,17 @@ libraries: [..] Library;
 find_libraries :: (here: string) -> problem: string {
     repository = with_plain_slashes(here);
     while repository.count > 1 && repository[repository.count-1] == #char "/" repository.count -= 1;
+    owned_root = repository;
     for group: LIBRARY_GROUPS for name: folders_in(tprint("%/%", repository, group)) {
         folder := copy_string(tprint("%/%", group, name));
         l, there, problem := read_library(name, folder);
         if problem.count return problem;
         if !there continue;
+        if !is_plain_name(name) return tprint("%: a library's folder is named with letters, digits, - and _", folder);
         for folders_in(tprint("%/%/examples", repository, folder)) {
             example, example_there, example_problem := read_library(it, copy_string(tprint("%/examples/%", folder, it)));
             if example_problem.count return example_problem;
+            if example_there && !is_plain_name(it) return tprint("%: an example's folder is named with letters, digits, - and _", example.folder);
             if example_there array_add(*l.example_folders, example);
         }
         array_add(*libraries, l);
@@ -94,6 +97,15 @@ parse_manifest :: (text: string) -> Library, problem: string {
             if !ok return l, tprint("%: expected a quoted string, got %", key, value);
             array_add(*values, item);
         }
+        // Each becomes part of a path or a URL, so none may be more than it says: `run = ["../../x"]` once led the build to delete a file anywhere.
+        for values {
+            good := true;
+            if key == "run" || key == "compile" good = is_plain_path(it);   // it can be in a folder, such as orm_tracker/main
+            else if key == "needs" || key == "windows_needs" good = is_plain_name(it);
+            else if key == "archive" good = is_plain_name(it);
+            else if key == "version" good = is_plain_path(it) && find_byte(it, #char "/") < 0;
+            if !good return l, tprint("% can't be \"%\"", key, it);
+        }
         if key == "archive" || key == "version" {
             if is_list return l, tprint("% takes one string", key);
             if key == "archive" l.archive = values[0];
@@ -129,9 +141,9 @@ group_and_name :: (library_folder: string) -> group: string, name: string, ok: b
     return cut(library_folder, 0, slash), from(library_folder, slash + 1), true;
 }
 
-// Letters, digits, - and _, so no path can hide in it.
+// Letters, digits, - and _, so no path can hide in it, nor an option of a program.
 is_plain_name :: (name: string) -> bool {
-    if !name.count return false;
+    if !name.count || name[0] == #char "-" return false;
     for i: 0..name.count-1 {
         c := name[i];
         plain := (c >= #char "a" && c <= #char "z") || (c >= #char "A" && c <= #char "Z") || (c >= #char "0" && c <= #char "9") || c == #char "-" || c == #char "_";

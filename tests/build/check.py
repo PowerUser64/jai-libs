@@ -6,10 +6,11 @@
 <compiler> is the path of a Jai compiler. Everything happens in a small repository made in the scratch folder, with this one's build and
 made-up libraries, and needs no network: the made-up releases are files. With --net it also asks GitHub for a release that doesn't exist. A part is one of the names at the end
 of this file, such as `locks`; without any, it does them all.
-Nothing outside the scratch folder is written. On PATH, `jaic` and `jacket` are programs that leave a note, so a build that starts them is found out. On
+JAI_LIBS_OFFLINE is tried too. A server on this machine, on loopback, gives some bad answers.
+Nothing outside the scratch folder is written, and what must survive is a file of its own there. On PATH, `jaic` and `jacket` are programs that leave a note, so a build that starts them is found out. On
 Windows, where a script can't stand in for a program, the folders that hold them aren't on PATH.
 """
-import hashlib, io, os, random, re, shutil, signal, subprocess, sys, tarfile, time, zipfile
+import hashlib, http.server, io, os, random, re, shutil, signal, subprocess, sys, tarfile, threading, time, zipfile
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
@@ -149,7 +150,7 @@ def installed():
     return (lib / ARCHIVE).exists() and (lib / ARCHIVE).read_bytes() == GOOD and (lib / "more/extra.txt").read_bytes() == EXTRA and stamp.exists()
 
 def nothing_left():
-    return sorted(p.name for p in (tiny / "lib").iterdir()) == [HOST]
+    return sorted(p.name for p in (tiny / "lib").iterdir()) == [HOST] and not any(p.name.startswith(("r-", "new-build")) for p in (tiny / ".build").iterdir())
 
 def snapshot(folder):
     return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
@@ -223,7 +224,18 @@ def bad_packages():
     release(USUAL, listed="2" * 64)
     clear()
     refuses("a package with another checksum", libs(), "isn't the package it should be, so nothing was unpacked")
-    check(not (lib / ARCHIVE).exists() and not (tiny / "lib" / f"{HOST}.unpacking").exists(), "that installed and left nothing")
+    check(not (lib / ARCHIVE).exists() and not list((tiny / "lib").glob("*.*")), "that installed and left nothing")
+    # A checksum that's almost right. One digit is as wrong as all of them.
+    release(USUAL)
+    right = hashlib.sha256((releases / "tiny-1.0" / ASSET).read_bytes()).hexdigest()
+    for place in (0, 1, 31, 63):
+        wrong = right[:place] + ("1" if right[place] == "0" else "0") + right[place + 1:]
+        write(tiny / "tools" / "prebuilts.sha256", f"{wrong}  {ASSET}\n")
+        refuses(f"a checksum whose digit {place + 1} alone is wrong", libs(), "isn't the package it should be")
+        check(not (lib / ARCHIVE).exists(), "that installed nothing")
+    write(tiny / "tools" / "prebuilts.sha256", f"{right}  {ASSET}\n")
+    passes("with that digit right", libs(), "fetched")
+    clear()
     cases = [
         ("a path with ..", good + [(INSIDE + "../../../../../outside.txt", b"out")], "unsafe path"),
         ("a path with .. elsewhere in the package", [("../outside.txt", b"out")] + good, "unsafe path"),
@@ -239,6 +251,8 @@ def bad_packages():
             ("a hard link", good + [(INSIDE + "hard.txt", "==", INSIDE + ARCHIVE)], "link"),
             ("a link to a folder, and a file through it", [(INSIDE + "way", "->", str(victim))] + good + [(INSIDE + "way/new.txt", b"out")], "link"),
             ("the folder itself as a link", [(f"tiny/lib/{HOST}", "->", str(victim))] + good, ""),
+            ("a path with a space", good + [(INSIDE + "a b.txt", b"x")], "unsafe path"), ("a path with ./ in it", good + [(INSIDE + "./" + ARCHIVE, b"x")], "unsafe path"),
+            ("a name that begins with -", good + [("-x", b"x")], "unsafe path"), ("one name twice but for its case", good + [(INSIDE + ARCHIVE.upper(), b"another")], "twice"),
             ("one name twice", good + [(INSIDE + ARCHIVE, b"another")], "twice"),
         ]
     for what, entries, says in cases:
@@ -257,21 +271,248 @@ def bad_packages():
     passes("after all that, a good one is fetched", libs(), "fetched")
     check(installed() and nothing_left(), "and nothing is left of the others", list((tiny / "lib").rglob("*")))
 
-def links_in_the_checkout():
-    if WINDOWS: return
-    elsewhere = scratch / "shared"
+marker_folder = scratch / "victim"
+
+def link_to(target, at):
+    at.parent.mkdir(parents=True, exist_ok=True)
+    if WINDOWS: subprocess.run(["cmd", "/c", "mklink", "/J", str(at), str(target)], check=True, stdout=subprocess.DEVNULL)
+    else: at.symlink_to(target)
+
+def remove_link(at):
+    if WINDOWS: at.rmdir()
+    else: at.unlink()
+
+def outside():
+    """Nothing the build reads can send it outside its own places: not a manifest, a link, the environment, or a link that's swapped in while it works."""
+    kept = marker_folder / "kept.txt"
+    def unharmed(what, was): check(snapshot(marker_folder) == was, f"{what}: what's outside is as it was", snapshot(marker_folder))
+    shutil.rmtree(marker_folder, ignore_errors=True)
+    write(kept, "kept")
+    was = snapshot(marker_folder)
+    x = repo / "libs" / "x"
+    def fresh():
+        shutil.rmtree(x, ignore_errors=True)
+        write(x / "jai-libs.toml", 'version = "1"\n'); write(x / "module.jai", "X :: 1;\n")
+        write(x / "tests" / "t.jai", '#import "Extensions/Testing";\na :: () { expect(true); } @test\n')
+
+    for key in ("run", "compile", "needs"):
+        fresh()
+        demo = x / "examples" / "demo"
+        (demo / ".build" / "programs").mkdir(parents=True)
+        for start in (demo, demo / ".build", demo / ".build" / "programs", x, x / ".build" / "r-0123456789abcdef" / "p1"):
+            up = Path(os.path.relpath(kept, start)).as_posix()
+            write(demo / "jai-libs.toml", f'{key} = ["{up}"]\n')
+            refuses(f"an example's {key} = [\"{up}\"]", build("examples", "x"), "can't be")
+        write(demo / "jai-libs.toml", f'{key} = ["{kept.as_posix()}"]\n')
+        refuses(f"an absolute path in {key}", build("examples", "x"), "can't be")
+        write(demo / "jai-libs.toml", "")
+        write(x / "jai-libs.toml", f'version = "1"\n{key} = ["../../../victim/kept.txt"]\n')
+        refuses(f"the library's own {key}", build("examples", "x"), "can't be")
+        unharmed(key, was)
+
+    # Folders of the build's that are links.
+    for where in (".build", ".build/results", "libs/x/.build", "libs/x"):
+        fresh()
+        place = repo / where
+        aside = scratch / "aside"
+        if place.exists(): place.rename(aside)
+        else: place.parent.mkdir(parents=True, exist_ok=True); aside.mkdir()
+        before = snapshot(aside)
+        link_to(aside, place)
+        refuses(f"{where} as a link", build("test", "x"), "is a link")
+        check(snapshot(aside) == before, "what it leads to is as it was", snapshot(aside))
+        remove_link(place)
+        shutil.rmtree(aside)
+    if not WINDOWS:
+        fresh()
+        results = repo / ".build" / "results" / "test-x.txt"
+        results.parent.mkdir(parents=True, exist_ok=True)
+        if results.exists(): results.unlink()
+        results.symlink_to(kept)
+        passes("a results file that's a link is replaced", build("test", "x"))
+        check(not results.is_symlink(), "it's a file now")
+        unharmed("the results file", was)
+
     release(USUAL)
-    for where in ("lib", f"lib/{HOST}"):
+    for where in ("lib", f"lib/{HOST}", f"lib/{HOST}/more", "."):
         clear()
-        shutil.rmtree(elsewhere, ignore_errors=True)
-        folder = elsewhere if where != "lib" else elsewhere / HOST
-        write(folder / ARCHIVE, b"damaged")
-        write(folder / ".prebuilt.sha256", "1" * 64 + "\nx\n")
-        (tiny / where).parent.mkdir(parents=True, exist_ok=True)
-        (tiny / where).symlink_to(elsewhere)
-        was = snapshot(folder)
-        refuses(f"{where} as a link to a shared folder", libs(), "is a link")
-        check(snapshot(folder) == was, "the shared folder's archive is as it was")
+        place = tiny / where
+        aside = scratch / "aside"
+        if where == ".": tiny.rename(aside); place = tiny
+        else: write(aside / "extra.txt", "mine"); write(aside / ARCHIVE, "damaged"); write(aside / ".prebuilt.sha256", "1" * 64 + "\nx\n")
+        before = snapshot(aside)
+        link_to(aside, place)
+        refuses(f"bindings/tiny/{where} as a link, and something to fetch", libs(), "is a link")
+        check(snapshot(aside) == before, "what it leads to is as it was", list(snapshot(aside)))
+        if where not in (".", "lib"): check(not (tiny / "lib" / f"{HOST}.lock").exists() and len(list((tiny / "lib").iterdir())) == 1, "and no lock is left", list((tiny / "lib").iterdir()))
+        remove_link(place)
+        if where == ".": aside.rename(tiny)
+        else: shutil.rmtree(aside)
+    clear()
+    passes("with none of those", libs(), "fetched")
+
+    # The environment.
+    nobody = str(scratch / "nobody")
+    clear()
+    passes("a home folder that isn't there", libs(env={"HOME": nobody, "USERPROFILE": nobody}), "fetched")
+    check(nothing_left(), "leaves no lock either", list((tiny / "lib").iterdir()))
+    for options in (f"--transform=s,^tiny,{marker_folder}/tiny, -P", f"-C {marker_folder}", "--exclude=*extra*"):
+        clear()
+        (marker_folder / "files").mkdir(exist_ok=True)
+        passes(f"TAR_OPTIONS={options}", libs(env={"TAR_OPTIONS": options, "TAR_READER_OPTIONS": "nonsense"}), "fetched")
+        check(installed(), "changes nothing")
+        (marker_folder / "files").rmdir()
+        unharmed("TAR_OPTIONS", was)
+
+    # A link that's swapped in for a folder while a killed run's files are cleared: before the build gets to the folder, and while it's clearing it. What the link leads to has a
+    # file with the name of the last one there, so a call that goes by the path would delete it. The folder that was moved away is the run's own, and may be emptied.
+    if not WINDOWS:
+        fresh()
+        swapped = []
+        for i in range(8):
+            killed = x / ".build" / "r-0123456789abcdef"
+            folder = killed / "t" / "m"
+            inside = i % 2 == 1
+            for k in range(1200): write((folder if inside else killed / "t") / f"a{k:04}", "")
+            write(folder / "kept.txt", "not that one")
+            first = (folder if inside else killed / "t") / "a0000"
+            stop = threading.Event()
+            def swap():
+                while first.exists() and not stop.is_set(): pass
+                try: folder.rename(scratch / f"moved-{i}"); folder.symlink_to(marker_folder); swapped.append(inside)
+                except OSError: pass
+            thread = threading.Thread(target=swap); thread.start()
+            ran = build("test", "x")
+            stop.set(); thread.join()
+            if ran.code != 0 or snapshot(marker_folder) != was: check(False, f"round {i}, swapped {'inside' if inside else 'before'}", ran.out[-1500:] + str(snapshot(marker_folder)))
+            # What couldn't be removed then goes in the next run.
+            build("test", "x")
+            if killed.exists() or killed.is_symlink(): check(False, f"round {i}: the killed run's folder stays", list(killed.rglob("*"))[:5])
+            write(kept, "kept")
+        check(True in swapped and False in swapped, f"links were swapped in before and inside: {swapped}")
+        unharmed("a link swapped in", was)
+    shutil.rmtree(x)
+    clear()
+
+def programs_in_the_way(**scripts):
+    """A PATH whose first folder has these programs."""
+    folder = scratch / "programs in the way"
+    shutil.rmtree(folder, ignore_errors=True)
+    for name, text in scripts.items():
+        write(folder / name, "#!/bin/sh\n" + text)
+        (folder / name).chmod(0o755)
+    return {"PATH": os.pathsep.join([str(folder), environment()["PATH"]])}
+
+def changes_under_way():
+    """Another process changes things while the archive is fetched. Programs in the way of the real ones do it at the worst moment."""
+    if WINDOWS: return   # the system's programs are started by their full paths there
+    release(USUAL)
+    fetcher, unpacker = shutil.which("curl"), shutil.which("tar")
+    def older():
+        clear()
+        write(lib / ARCHIVE, "older"); write(lib / "more/extra.txt", "older extra")
+        write(lib / ".prebuilt.sha256", "1" * 64 + "\n" + hashlib.sha256(b"older").hexdigest() + "  " + ARCHIVE + "\n")
+        return snapshot(lib)
+    def unchanged(what, was): check(snapshot(lib) == was and len(list((tiny / "lib").iterdir())) == 1, f"{what}: the old one is as it was", list((tiny / "lib").rglob("*")))
+
+    other = scratch / "other.tar.gz"
+    other.write_bytes(package([(INSIDE + ARCHIVE, b"NOT THE PUBLISHED ONE"), (INSIDE + "more/extra.txt", b"x")]))
+    was = older()
+    refuses("another package put in place after the checksum", libs(env=programs_in_the_way(tar=f'cp "{other}" package\nexec {unpacker} "$@"\n')), "changed while it was unpacked")
+    unchanged("that", was)
+    was = older()
+    refuses("a file that unpacking adds", libs(env=programs_in_the_way(tar=f'{unpacker} "$@" || exit 1\n[ "$1" = -x ] && echo x > files/{INSIDE}new.txt\nexit 0\n')), "which it didn't list")
+    unchanged("that", was)
+    was = older()
+    refuses("a link that unpacking writes", libs(env=programs_in_the_way(tar=f'{unpacker} "$@" || exit 1\n[ "$1" = -x ] && rm files/{INSIDE}more/extra.txt && ln -s {marker_folder}/kept.txt files/{INSIDE}more/extra.txt\nexit 0\n')), "wrote a link")
+    unchanged("that", was)
+    was = older()
+    refuses("a file that unpacking leaves out", libs(env=programs_in_the_way(tar=f'{unpacker} "$@" || exit 1\n[ "$1" = -x ] && rm files/{INSIDE}more/extra.txt\nexit 0\n')), "didn't write it")
+    unchanged("that", was)
+
+    # The lock goes to another run while this one downloads, as when its compiler was killed and it went on.
+    was = older()
+    lock = tiny / "lib" / f"{HOST}.lock"
+    ran = libs(env=programs_in_the_way(curl=f'{fetcher} "$@" || exit 1\necho 2147483644 > "{lock}/pid"\n'))
+    refuses("a lock that's no longer this run's", ran, "no longer holds tiny's lock")
+    check(snapshot(lib) == was, "that installed nothing")
+
+    # A lock that changes hands between a look at it and taking it over. Both owners are gone, so each look finds it free to take.
+    clear()
+    seen = 0
+    for i in range(30):
+        lock.mkdir(parents=True, exist_ok=True)
+        (lock / "pid").write_text("2147483643\n")
+        stop = threading.Event()
+        def change_hands():
+            n = 0
+            while not stop.is_set():
+                n += 1
+                try:
+                    (scratch / "next pid").write_text(f"{2147483643 + n % 2}\n"); os.replace(scratch / "next pid", lock / "pid")
+                except OSError: pass
+        thread = threading.Thread(target=change_hands); thread.start()
+        ran = libs("offline")
+        stop.set(); thread.join()
+        seen += "another `libs` is working on it. If none is running" in ran.out
+        shutil.rmtree(tiny / "lib", ignore_errors=True)
+        if seen: break
+    check(seen > 0, f"a lock that changed hands isn't taken over (seen after {i + 1} runs)", ran.out)
+
+    # What the downloader is told.
+    told = scratch / "told"
+    clear()
+    ran = build("libs", "tiny", env=programs_in_the_way(curl=f'printf "%s\\n" "$@" > "{told}"\nenv > "{told}.env"\nexit 22\n') | {"CURL_HOME": str(scratch), "https_proxy": "http://127.0.0.1:1", "SOMETHING": "else"})
+    refuses("the usual release host, with a downloader that gives up", ran, "GET https://github.com/PowerUser64/jai-libs/releases/download/tiny-1.0/")
+    words = told.read_text().splitlines()
+    after = {w: words[i + 1] for i, w in enumerate(words[:-1])}
+    check(words[0] == "-q", "the user's own settings are turned off, first of all", words)
+    check(after.get("--proto") == "=https" and after.get("--proto-redir") == "=https" and after.get("--max-redirs") == "10", "only https, also after a redirect, and only so many of those", words)
+    names = {line.partition("=")[0] for line in (scratch / "told.env").read_text().splitlines()}
+    check("https_proxy" in names and not names & {"CURL_HOME", "SOMETHING", "HOME"}, "it gets the proxy, and nothing else of the user's", names)
+
+    # What a server can do.
+    data = (releases / "tiny-1.0" / ASSET).read_bytes()
+    for what, says in (("half of it", "missing"), ("half of it, with the length of that", "isn't the package"), ("a redirect to http", "GET http"), ("redirects without end", "GET http")):
+        asked = []
+        class Answer(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(self):
+                asked.append(self.path)
+                if "redirect" in what and (what.endswith("end") or self.path != "/there"):
+                    self.send_response(302); self.send_header("Location", f"http://127.0.0.1:{server.server_address[1]}/there"); self.end_headers(); return
+                body = data if "redirect" in what else data[:len(data) // 2]
+                self.send_response(200); self.send_header("Content-Length", str(len(data) if what == "half of it" else len(body))); self.end_headers(); self.wfile.write(body)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        was = older()
+        refuses(f"a server that gives {what}", libs(f"base=http://127.0.0.1:{server.server_address[1]}"), says)
+        unchanged("that", was)
+        if "redirect" in what: check("/there" not in asked, "it isn't followed to http", asked)
+        server.shutdown()
+
+    # Installing that can't be finished, and one that was killed in the middle.
+    was = older()
+    (lib / "more/extra.txt").unlink(); write(lib / "more/extra.txt/mine.txt", "mine")
+    was = snapshot(lib)
+    refuses("a folder where a file should go", libs(), "in the way")
+    unchanged("that", was)
+    if os.geteuid() != 0:
+        was = older()
+        (lib / "more").chmod(0o555)
+        try: refuses("a folder that can't be written", libs(), "is there again")
+        finally: (lib / "more").chmod(0o755)
+        unchanged("that", was)
+    was = older()
+    old = tiny / "lib" / f"{HOST}.unpacking-0123456789abcdef" / "old"
+    for name in (ARCHIVE, ".prebuilt.sha256", "more/extra.txt"): (old / name).parent.mkdir(parents=True, exist_ok=True); (lib / name).rename(old / name)
+    write(lib / "more/extra.txt", EXTRA)
+    refuses("offline, after a fetch that was killed as it put files in place", libs("offline"), "so the old ones are back", "from an older release")
+    unchanged("that", was)
+    clear()
+    write(lib / ARCHIVE, "built here"); write(lib / ".prebuilt.sha256", "")
+    passes("an archive with an empty record counts as built here", libs(), "built here")
+    check((lib / ARCHIVE).read_text() == "built here", "and stays")
     clear()
 
 # ---- Locks ----
@@ -388,7 +629,7 @@ def killed_at_any_moment():
     clear()
     two = [subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "libs", "tiny", BASE], env=environment(), cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(2)]
     said = [p.communicate()[0].decode(errors="replace") for p in two]
-    check(any(p.returncode == 0 for p in two) and all(p.returncode == 0 or "another `libs`" in s for p, s in zip(two, said)), "two at once: one does it, and the other does too, or says why not", said)
+    check(any(p.returncode == 0 for p in two) and all(p.returncode == 0 or "is working on it" in s for p, s in zip(two, said)), "two at once: one does it, and the other does too, or says why not", said)
     check(snapshot(lib) == good and nothing_left(), "and it's all in place")
 
 def disk_trouble():
@@ -461,7 +702,10 @@ OUTCOMES = r'''
 #import "Basic";
 #import "File";
 #import "File_Utilities";
+#import "Math";
+#import "Process";
 #import "Extensions/Testing";
+#import "outcomes";   // which has a @test of its own, not one of these
 
 passes :: () { expect_equal(2 + 2, 4); } @test
 takes_a_test :: (t: *Test) { expect(t != null); expect_equal(t.name, "takes_a_test"); } @test
@@ -514,9 +758,42 @@ has_its_own_new_folder :: (t: *Test) {
 } @test
 has_its_own_new_folder_too :: (t: *Test) { expect_equal(file_list(temp_dir(t)).count, 0); } @test
 not_a_test :: () { expect(false); }
+
+hangs_though_it_should_fail :: () { while true sleep_milliseconds(50); } @test @timeout(1) @should_fail
+
+// ---- Each check can fail ----
+far :: () { expect_near(1.0, 1.2, 0.1); } @test
+near_nothing :: () { expect_near(cast(float64) FLOAT32_NAN, 1.0, 1.0); } @test
+near :: () { expect_near(1.0, 1.05, 0.1); } @test
+isnt_null :: () { a: int; expect_null(*a); } @test
+is_null :: () { p: *int; expect_not_null(p); } @test
+requires_a_pointer :: () { p: *int; require_not_null(p); } @test
+another_text :: () { expect_equal("abc", "abd"); } @test
+a_longer_text :: () { expect_equal("abc", "abcd"); } @test
+a_longer_array :: () { expect_equal(int.[1, 2], int.[1, 2, 3]); } @test
+a_shorter_array :: () { expect_equal(int.[1, 2, 3], int.[1, 2]); } @test
+another_element :: () { expect_equal(int.[1, 2, 3], int.[1, 5, 3]); } @test
+Pair :: struct { a: int; b: string; }
+another_member :: () { expect_equal(Pair.{1, "x"}, Pair.{1, "y"}); } @test
+another_sign :: () { x: u64 = 0xffff_ffff_ffff_ffff; expect_equal(x, -1); } @test
+almost_the_same_number :: () { expect_equal(9007199254740993, 9007199254740992.0); } @test
+almost_the_same_number_the_other_way :: () { expect_equal(9007199254740992.0, 9007199254740993); } @test
+a_fraction :: () { expect_equal(1, 1.5); } @test
+the_same :: () {
+    expect_equal(3, 3.0); expect_equal(-3.0, -3); expect_equal(0, -0.0); expect_equal(9007199254740992, 9007199254740992.0);
+    big: u64 = 0x8000_0000_0000_0000; expect_equal(big, 9223372036854775808.0); expect_equal(-9223372036854775808.0, S64_MIN);
+    expect_equal(Pair.{1, "x"}, Pair.{1, "x"}); expect_equal("", ""); p: *int; expect_null(p); expect_not_null(*big); expect_near(1.0, 1.0, 0);
+} @test
+leaves_something_running :: (t: *Test) {
+    late := tprint("%/../late", temp_dir(t));
+    process: Process;
+    #if OS == .WINDOWS ok := create_process(*process, "cmd", "/c", "ping -n 4 127.0.0.1 >nul & echo late>late", working_directory = tprint("%/..", temp_dir(t)), capture_and_return_output = true, kill_process_if_parent_exits = false);
+    else               ok := create_process(*process, "sh", "-c", "exec >/dev/null 2>&1; (sleep 3; echo late > late) &", working_directory = tprint("%/..", temp_dir(t)));
+    expect(ok);
+} @test
 '''
 
-PASSED = "passes takes_a_test is_quick_enough should_and_does should_and_crashes subtests cleans_up_in_order has_its_own_new_folder has_its_own_new_folder_too".split()
+PASSED = "passes takes_a_test is_quick_enough should_and_does should_and_crashes subtests cleans_up_in_order has_its_own_new_folder has_its_own_new_folder_too near the_same leaves_something_running".split()
 SKIPPED = {"skips": "on purpose"}
 LATER = {"waits_for_the_compiler": "@compile_time", "a_subtest_skips": "inside"}
 FAILED = {
@@ -524,7 +801,9 @@ FAILED = {
     "crashes": "ended", "asserts": "ended", "ends_with_0": "without a result", "ends_with_3": "exit code 3 without a result",
     "says_it_passed": "without a result", "hangs": "timed out after 2 s", "should_and_says_another": 'without saying "word"',
     "should_and_does_not": "should fail, and didn't", "has_a_strange_note": "@surely_unknown", "has_a_bad_timeout": "@timeout(soon)",
-    "a_subtest_fails": "inside", "cleanup_runs_after_require": "stops", "a_cleanup_fails": "in the cleanup", "a_cleanup_fails_after_a_skip": "in the cleanup",
+    "a_subtest_fails": "inside", "cleanup_runs_after_require": "stops", "a_cleanup_fails": "in the cleanup", "hangs_though_it_should_fail": "timed out after 1 s", "far": "within 0.1", "near_nothing": "within 1", "isnt_null": "expected null", "is_null": "expected a pointer",
+    "requires_a_pointer": "expected a pointer", "another_text": "got abc, expected abd", "a_longer_text": "expected abcd", "a_longer_array": "got", "a_shorter_array": "got", "another_element": "got",
+    "another_member": "got", "another_sign": "got", "almost_the_same_number": "got", "almost_the_same_number_the_other_way": "got", "a_fraction": "got 1, expected 1.5", "a_cleanup_fails_after_a_skip": "in the cleanup",
 }
 
 def results_of(ran):
@@ -538,12 +817,12 @@ def tests():
     name = "outcomes"
     folder = repo / "libs" / name
     write(folder / "jai-libs.toml", 'version = "1"\n')
-    write(folder / "module.jai", "OUTCOMES :: 1;\n")
+    write(folder / "module.jai", "OUTCOMES :: 1;\nsomeone_elses :: () { p: *int; p.* = 1; } @test\n")
     write(folder / "tests" / "outcomes.jai", OUTCOMES)
     write(folder / "tests" / "with_output.jai", '#import "Basic"; main :: () { print("x"); }\n')
     write(folder / "tests" / "with_output.stdout", "x")
     write(folder / "tests" / "compile_fail" / "bad.jai", "main :: () { nonsense; }\n")
-    write(folder / ".build" / "tests" / "1" / "from_last_time.txt", "x")
+    write(folder / ".build" / "r-0123456789abcdef" / "t" / "1" / "from_last_time.txt", "x")
     ran = build("test", name)
     found = results_of(ran)
     expected = {n: ("PASS", "") for n in PASSED} | {n: ("SKIP", t) for n, t in SKIPPED.items()} | {n: ("LATER", t) for n, t in LATER.items()} | {n: ("FAIL", t) for n, t in FAILED.items()}
@@ -555,15 +834,39 @@ def tests():
     check("THIS MUST NOT BE PRINTED" not in ran.out and "CLEANED UP" in ran.out, "`require` ends a test, after its cleanups")
     listed = ran.out[ran.out.rindex(" failed:\n"):]
     check(all(f".{n}:" in listed for n in FAILED), "every failure is named again at the end", listed)
-    check((folder / ".build" / "tests").exists() and "its files: " in ran.out, "a failure's files are kept, and it says where")
+    runs = list((folder / ".build").glob("r-*"))
+    check(len(runs) == 1 and runs[0].name != "r-0123456789abcdef" and "its files: " in ran.out, "a failure's files are kept, it says where, and an earlier run's are gone", runs)
+    time.sleep(4)
+    check(not list(runs[0].glob("t/late")), "what a test that passed left running is stopped")
 
     write(folder / "tests" / "outcomes.jai", '#import "Extensions/Testing";\npasses :: () { expect(true); } @test\n')
     passes("only passing tests", build("test", name))
-    check(not (folder / ".build" / "tests").exists(), "then no temporary folders stay")
+    check(not list((folder / ".build").iterdir()), "then nothing stays", list((folder / ".build").iterdir()))
     write(folder / "tests" / "outcomes.jai", '#import "Extensions/Testing";\npasses :: () { expect(nonsense); } @test\n')
     ran = build("test", name)
     refuses("tests that don't compile", ran, "they didn't compile")
     check(ran.done and "0 passed, 1 failed" in ran.results, "an old program isn't run in their place", ran.results)
+    for second in ("a :: (t: *Test) { expect(false); } @test", "a :: () { } @test"):
+        for where in ("outcomes.jai", "another.jai"):
+            write(folder / "tests" / "outcomes.jai", '#import "Extensions/Testing";\na :: () { } @test\nb :: () { } @test\n' + (second if where == "outcomes.jai" else "") + "\n")
+            write(folder / "tests" / "another.jai", '#import "Extensions/Testing";\n' + (second if where != "outcomes.jai" else "") + "\n")
+            ran = build("test", name)
+            check(ran.code != 0 and ran.done and ", 1 failed" in ran.results or "didn't compile" in ran.results, f"two tests called a, the second in {where}: {second}", ran.results)
+            check("PASS test outcomes.a" not in ran.results, "neither passes")
+    (folder / "tests" / "another.jai").unlink()
+    write(folder / "tests" / "outcomes.jai", '#import "File";\n#import "Basic";\n#import "Extensions/Testing";\na :: () { file_delete(get_command_line_arguments()[0]); } @test\nb :: () { } @test @should_fail\n')
+    if not WINDOWS: check("FAIL test outcomes.b: its program couldn't be started" in build("test", name).results, "a program that can't be started isn't the failure that @should_fail wants")
+    write(folder / "tests" / "outcomes.jai", '#import "Extensions/Testing";\na :: () { expect(true); } @test\n')
+    both = [subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "test", name], env=environment(), cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(3)]
+    said = [p.communicate()[0].decode(errors="replace") for p in both]
+    check(any(p.returncode == 0 for p in both) and all(p.returncode == 0 or "another run of this build" in t for p, t in zip(both, said)), "several at once: one runs, and the others say why they don't", said)
+    write(folder / "jai-libs.toml", 'version = "1"\narchive = "outcomes"\n')
+    refuses("tests whose archive isn't here", build("test", name), "its archive isn't here")
+    write(folder / "jai-libs.toml", 'version = "1"\n')
+    write(repo / "libs" / "base" / "jai-libs.toml", 'version = "1"\n'); write(repo / "libs" / "base" / "module.jai", "BASE :: 1;\n")
+    write(folder / "tests" / "outcomes.jai", '#import "Extensions/Testing";\n#import "base";\na :: () { expect_equal(BASE, 1); } @test\n')
+    refuses("tests that import what isn't declared", build("test", name), "brings in base, which libs/outcomes/jai-libs.toml doesn't list")
+    shutil.rmtree(repo / "libs" / "base")
     write(folder / "tests" / "outcomes.jai", 'not_a_test :: () {}\n')
     refuses("no tests at all", build("test", name), "no tests were found")
 
@@ -595,6 +898,12 @@ def imports():
     refuses("an example that fails", build("examples", "middle"), "exit code 5")
     write(repo / "libs" / "middle" / "examples" / "hello.jai", 'main :: () { nonsense; }\n')
     for command in ("imports", "examples"): refuses(f"`{command}` of an example that doesn't compile", build(command, "middle"), "FAIL ", "it doesn't compile")
+    limit = repo / "build_new" / "examples.jai"
+    text = limit.read_text()
+    limit.write_text(text.replace("EXAMPLE_TIME_LIMIT_S :: 120;", "EXAMPLE_TIME_LIMIT_S :: 2;"))
+    write(repo / "libs" / "middle" / "examples" / "hello.jai", '#import "Basic";\nmain :: () { sleep_milliseconds(60000); }\n')
+    refuses("an example that hangs", build("examples", "middle"), "killed after 2 s")
+    limit.write_text(text)
     for name in ("base", "middle"): shutil.rmtree(repo / "libs" / name)
 
 def refusals():
@@ -613,7 +922,7 @@ def refusals():
 make_repository()
 make_shims()
 wanted = [a for a in sys.argv[3:] if a != "--net"]
-PARTS = (fetching, bad_packages, links_in_the_checkout, locks, killed_at_any_moment, disk_trouble, old_builds, tests, imports, refusals)
+PARTS = (fetching, bad_packages, outside, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, imports, refusals)
 if set(wanted) - {p.__name__ for p in PARTS}: sys.exit(f"the parts are {[p.__name__ for p in PARTS]}")
 for part in PARTS:
     if wanted and part.__name__ not in wanted: continue

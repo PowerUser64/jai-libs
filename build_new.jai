@@ -32,7 +32,10 @@
 #load "build_new/disk.jai";
 #load "build_new/libraries.jai";
 #load "build_new/packages.jai";
-#load "build_new/deleting.jai";
+#load "build_new/owned.jai";
+#if OS == .WINDOWS #load "build_new/owned_windows.jai";
+else               #load "build_new/owned_posix.jai";
+#load "build_new/install.jai";
 #load "build_new/lock.jai";
 #load "build_new/results.jai";
 #load "build_new/compile.jai";
@@ -89,8 +92,12 @@ build :: () {
     if has(PAUSED, l.folder) { refuse(tprint("% is paused by the user, and this build doesn't touch it", l.name)); return; }
     if has(BUILT_WITH_A_COMPILER, l.folder) && command != "libs" { refuse(tprint("`% %` can't run here yet: its plugins are built by scripts that start the compiler. The old build does it", command, l.name)); return; }
 
+    // Before anything is written. A second run would write the same results.
+    held, lock_problem := take_lock(l, BUILD_LOCKS);
+    if !held { refuse(lock_problem); return; }
     problem = begin_results(command, l.name);
-    if problem.count { refuse(problem); return; }
+    if !problem.count problem = begin_run(l);
+    if problem.count { release_lock(l, BUILD_LOCKS); refuse(problem); return; }
     print("% % on %\n", command, l.name, HOST);
     if command == {
         case "libs";     provide_archive(l, options);
@@ -98,7 +105,10 @@ build :: () {
         case "imports";  check_imports(l);
         case "test";     test_library(l);
     }
-    finish_results(command, l.name);
+    end_run();
+    error := finish_results(command, l.name);
+    release_lock(l, BUILD_LOCKS);
+    if error.count compiler_report(error);
 }
 
 // Says why nothing was done, and makes the compiler exit with an error.

@@ -3,7 +3,8 @@
 //
 //     a test is     a procedure at file level, noted @test after its body, that takes nothing or a *Test (build_new/testing)
 //     it runs in    a process of its own, in the library's folder, with a temporary folder of its own (temp_dir) that's new and empty
-//     @timeout(n)   it's killed after n seconds, and fails; 0 is never. 120 without the note. Programs that it started itself aren't killed
+//     @timeout(n)   it's killed after n seconds, with what it started, and fails; 0 is never. 120 without the note. What it started is stopped when it passes
+//                   too. A process that makes a session of its own gets away
 //     @serial       nothing else runs at the same time: true of every test here, as they run one after another
 //     @slow         it takes long: only a remark here
 //     @native_only  it isn't for an interpreter: only a remark here, where every test is compiled
@@ -24,10 +25,6 @@ STARTS_A_COMPILER :: string.[
 test_library :: (l: Library) {
     what := tprint("tests of %", l.name);
     if archive_missing(l) { fail(what, tprint("its archive isn't here. %", how_to_get_archive(l))); return; }
-    // Last time's temporary folders, so that no test can find another run's files.
-    problem := delete_build_folder(l.folder, .TEST_FILES);
-    if problem.count { fail(what, problem); return; }
-
     folders: [..] string;
     array_add(*folders, l.folder);
     // A module inside a library can have tests of its own, such as bindings/sqlite/orm.
@@ -40,12 +37,6 @@ test_library :: (l: Library) {
     if !found fail(what, "no tests were found");
     not_yet(tprint("examples in the doc comments of %", l.name), "only `jacket test` compiles and runs those", 0);
     not_yet(tprint("leak checks in the tests of %", l.name), "only `jacket test` fails a test that leaks memory or frees it wrongly", 0);
-
-    // A failure's files stay, to be looked at.
-    if !failed {
-        problem = delete_build_folder(l.folder, .TEST_FILES);
-        if problem.count print("note  %. The next run tries again\n", problem);
-    }
 }
 
 // The unit-test files of a folder, and what else is in its tests/ that this can't run.
@@ -112,14 +103,14 @@ test_folder :: (l: Library, folder: string) -> int {
 
     rules := rules_for_library(l, tests = true);
     r := test_program(l, folder, files.unit, rules);
-    r.folder = copy_string(tprint("%/%", from_anywhere(folder), PROGRAMS));
     r.name = "tests";
     program := compile(r);
     imports := undeclared_imports(program, rules);
     if imports.count fail(tprint("imports of the %", what), imports);
-    if !program.ok { fail(what, "they didn't compile: see the compiler's messages above"); return program.tests.count; }
+    for program.same_names fail(tprint("test %.%", prefix, it), "two tests have this name, so neither was run");
+    if !program.ok { fail(what, "they didn't compile: see the compiler's messages above"); return program.tests.count + program.same_names.count; }
     for program.tests run_test(l, folder, tprint("test %.%", prefix, it.name), program.path, it);
-    return program.tests.count;
+    return program.tests.count + program.same_names.count;
 }
 
 run_test :: (l: Library, folder: string, what: string, program: string, t: Found_Test) {
@@ -151,12 +142,17 @@ run_test :: (l: Library, folder: string, what: string, program: string, t: Found
 
     tests_run += 1;
     // A short name: some tests put a socket in it, and a socket's path can be about 100 characters long.
-    files := tprint("%/%", from_anywhere(tprint("%/%", l.folder, place_in_library(.TEST_FILES))), tests_run);
-    if file_exists(files) || !make_folder(files) { fail(what, tprint("can't make its temporary folder %", files)); return; }
+    number := copy_string(tprint("t/%", tests_run));
+    problem := make_folders(this_run, number);
+    if problem.count { fail(what, tprint("can't make its temporary folder: %", problem)); return; }
+    files := path_of(this_run, number);
+    process_file := tprint("%-process", files);
     mark := tprint("%-%", this_process(), tests_run);
-    result, output, error, timed_out := run_command(program, t.name, mark, files,
+    result, output, error, timed_out := run_command(program, t.name, mark, files, process_file,
         working_directory = from_anywhere(folder), capture_and_return_output = true,
         timeout_ms = ifx timeout_s then timeout_s * 1000 else -1);
+    // What it left running goes too, before anything else is compiled, run or deleted: see owned.jai.
+    stop_group(process_file);
     outcome, text := read_outcome(output, mark);
     exited_well := result.type == .EXITED && result.exit_code == 0;
 
@@ -170,7 +166,7 @@ run_test :: (l: Library, folder: string, what: string, program: string, t: Found
     else if !exited_well                     why = tprint("ended with exit code % %", exit_code_text(result.exit_code), ifx outcome.count then "after its result" else "without a result");
     else if !outcome.count                   why = "its program ended early, with exit code 0 and without a result";
 
-    if must_fail && !timed_out && why.count && (outcome == "fail" || !exited_well) {
+    if must_fail && !timed_out && result.type != .FAILED_TO_LAUNCH && why.count && (outcome == "fail" || !exited_well) {
         if !expected_text.count || holds(output, expected_text) || holds(error, expected_text) { pass(what); return; }
         why = tprint("it failed, as it should, but without saying \"%\": %", expected_text, why);
     } else if must_fail && !why.count why = "it should fail, and didn't";
@@ -182,7 +178,8 @@ run_test :: (l: Library, folder: string, what: string, program: string, t: Found
         return;
     }
     whole := tprint("%-output.txt", files);
-    write_entire_file(whole, tprint("%1\n---- standard error ----\n%2", output, error));
+    not_written := write_file(this_run, tprint("%-output.txt", number), tprint("%1\n---- standard error ----\n%2", output, error));
+    if not_written.count print("note  %\n", not_written);
     print("---- what % printed (all of it: %) ----\n", t.name, whole);
     print("%", last_part(output));
     if error.count print("---- standard error ----\n%", last_part(error));

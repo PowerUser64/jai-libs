@@ -15,6 +15,7 @@
 #import "Basic";
 #import "Math";
 #import "File";
+#load "process.jai";
 
 // The running test or subtest.
 Test :: struct {
@@ -144,14 +145,15 @@ run :: (t: *Test, name: string, body: (t: *Test, data: *$T), data: *T) -> bool {
 
 // ---- For the generated main program ----
 
-// Reads the program's arguments: the test's name, a word that marks result lines as ours, and the test's folder. Returns the name.
+// Reads the program's arguments: the test's name, a word that marks result lines as ours, and the test's folder, and a file to say in which process this is. Returns the name.
 testing_begin :: () -> name: string, t: *Test {
     words := get_command_line_arguments();
-    if words.count != 4 { print("usage: <program> <test> <mark> <folder>\n"); exit(2); }
+    if words.count != 5 { print("usage: <program> <test> <mark> <folder> <process file>\n"); exit(2); }
     mark = copy_string(tprint("@@test % ", words[2]));
     top.name = copy_string(words[1]);
     top.temp_dir = copy_string(words[3]);
     current = *top;
+    lead_own_processes(words[4]);
     return top.name, *top;
 }
 
@@ -241,7 +243,9 @@ values_equal :: (a: *void, a_type: *Type_Info, b: *void, b_type: *Type_Info) -> 
     b_info := without_wrapping(b_type);
 
     if is_number(a_info) && is_number(b_info) {
-        if a_info.type == .FLOAT || b_info.type == .FLOAT return read_float(a, a_info) == read_float(b, b_info);
+        if a_info.type == .FLOAT && b_info.type == .FLOAT return read_float(a, a_info) == read_float(b, b_info);
+        if a_info.type == .FLOAT return same_number(b, b_info, read_float(a, a_info));
+        if b_info.type == .FLOAT return same_number(a, a_info, read_float(b, b_info));
         a_bits, a_negative := read_integer(a, cast(*Type_Info_Integer) a_info);
         b_bits, b_negative := read_integer(b, cast(*Type_Info_Integer) b_info);
         return a_bits == b_bits && a_negative == b_negative;
@@ -298,6 +302,19 @@ without_wrapping :: (info: *Type_Info) -> *Type_Info {
 
 is_number :: (info: *Type_Info) -> bool {
     return info.type == .INTEGER || info.type == .FLOAT;
+}
+
+// Whether a whole number and a float are exactly the same. Not by making the first a float: 9007199254740993 would become 9007199254740992.
+same_number :: (p: *void, info: *Type_Info, f: float64) -> bool {
+    bits, negative := read_integer(p, cast(*Type_Info_Integer) info);
+    LIMIT :: 9223372036854775808.0;   // 2 to the power of 63
+    if negative return f >= -LIMIT && f < 0 && cast(s64) f == cast,no_check(s64) bits && cast(float64) (cast(s64) f) == f;
+    if !(f >= 0) || f >= LIMIT * 2 return false;
+    high := f >= LIMIT;
+    rest := ifx high then f - LIMIT else f;
+    whole := cast(s64) rest;
+    if cast(float64) whole != rest return false;
+    return bits == (cast(u64) whole) + (ifx high then cast(u64) 1 << 63 else cast(u64) 0);
 }
 
 read_float :: (p: *void, info: *Type_Info) -> float64 {

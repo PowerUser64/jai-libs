@@ -16,7 +16,8 @@
 // Nothing here calls exit, for that reason. Failing is the last thing a run does, with compiler_report, which keeps what was printed.
 
 results: [..] string;
-results_path: string;
+results_path: string;      // for messages
+results_file: string;      // its name in .build/results
 passed, failed, skipped, later: int;
 later_uncounted: bool;
 started: float64;
@@ -25,22 +26,23 @@ UNFINISHED :: "UNFINISHED: this run hasn't ended yet, or was stopped before it c
 
 begin_results :: (command: string, library: string) -> problem: string {
     started = seconds_since_init();
-    folder := from_anywhere(".build/results");
-    results_path = copy_string(tprint("%/%-%.txt", folder, command, library));
-    if !make_folder(folder) return tprint("can't make the folder %", folder);
+    place := owned("", .RESULTS);
+    problem := make_place(place, new = false);
+    if problem.count return problem;
+    results_file = copy_string(tprint("%-%.txt", command, library));
+    results_path = path_of(place, results_file);
     // An old result must not be there to be taken for this run's.
-    if !keep_results_so_far("") return tprint("can't write %", results_path);
-    return "";
+    return keep_results_so_far("");
 }
 
 // Writes the results there are, and that they aren't all. `doing` is what's being done now, or "".
-keep_results_so_far :: (doing: string) -> bool {
-    if !results_path.count return true;
+keep_results_so_far :: (doing: string) -> problem: string {
+    if !results_file.count return "";
     b: String_Builder;
     for results print_to_builder(*b, "%\n", it);
     if doing.count print_to_builder(*b, "%. It was %\n", UNFINISHED, doing);
     else           print_to_builder(*b, "%\n", UNFINISHED);
-    return write_entire_file(results_path, builder_to_string(*b));
+    return write_file(owned("", .RESULTS), results_file, builder_to_string(*b));
 }
 
 pass  :: (what: string)              { passed += 1;  add_result("PASS %1", what, ""); }
@@ -53,23 +55,24 @@ not_yet :: (what: string, why: string, count := 1) {
     add_result("LATER %1: %2", what, why);
 }
 
-// Prints the summary, replaces the results file, and makes the compiler exit with an error if anything failed.
-finish_results :: (command: string, library: string) {
+// Prints the summary and replaces the results file. Returns why the compiler should exit with an error, for the last thing that the run does, or "".
+finish_results :: (command: string, library: string) -> error: string {
     uncounted := ifx later_uncounted then ", and others that aren't counted" else "";
     done := tprint("DONE % %: % passed, % failed, % skipped, % not possible here yet%", command, library, passed, failed, skipped, later, uncounted);
     b: String_Builder;
     for results print_to_builder(*b, "%\n", it);
     print_to_builder(*b, "%\n", done);
     text := builder_to_string(*b);
-    written := write_entire_file(results_path, text);
+    problem := write_file(owned("", .RESULTS), results_file, text);
     there, read := read_entire_file(results_path);
     if failed {
         print("\n% failed:\n", failed);
         for results if begins(it, "FAIL ") print("  %\n", it);
     }
     print("\n% (% s). Results: %\n", done, formatFloat(seconds_since_init() - started, trailing_width = 1), results_path);
-    if !written || !read || there != text compiler_report(tprint("couldn't write %", results_path));
-    else if failed compiler_report(tprint("% failed. See the lines that start with FAIL", failed));
+    if problem.count || !read || there != text return tprint("couldn't write %", results_path);
+    if failed return tprint("% failed. See the lines that start with FAIL", failed);
+    return "";
 }
 
 #scope_file

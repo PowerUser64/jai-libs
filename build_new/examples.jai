@@ -87,17 +87,22 @@ example_request :: (folder: string, file: string, paths: [] string) -> Compile_R
     return r;
 }
 
+// "orm_tracker/main" is in a folder of its own, and its program isn't.
+as_file_name :: (name: string) -> string {
+    r := copy_string(tprint("example_%", name));
+    for i: 0..r.count-1 if r[i] == #char "/" r[i] = #char "-";
+    return r;
+}
+
 build_example :: (l: Library, name: string, run: bool) {
     r := example_program(l, name);
-    r.folder = copy_string(tprint("%/%", from_anywhere(l.folder), PROGRAMS));
-    r.name = copy_string(tprint("example_%", name));
+    r.name = as_file_name(name);
     build_and_run(tprint("example %/%", l.name, name), r, rules_for_library(l, tests = false), from_anywhere(l.folder), run);
 }
 
 build_example_in_folder :: (example: Library, name: string, run: bool) {
     r := folder_example_program(example, name);
-    r.folder = copy_string(tprint("%/%", from_anywhere(example.folder), PROGRAMS));
-    r.name = name;
+    r.name = as_file_name(name);
     build_and_run(tprint("example %/%", example.folder, name), r, rules_for_example_folder(example), from_anywhere(example.folder), run);
 }
 

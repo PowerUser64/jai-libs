@@ -1,9 +1,10 @@
 // `libs`: provides a library's archive, and those of the libraries it needs. It keeps what's here and good, and otherwise downloads the published
 // one. Building from source isn't here yet, and it says so; until it is, the old build.jai does that.
 //
-// It never deletes what it can't replace:
+// What can't be had again isn't deleted:
 //   - an archive with no stamp was built here. It stays, whatever is published;
-//   - a fetched archive that's damaged, or from an older release, stays until the new one is here, checked and unpacked;
+//   - a fetched archive that's damaged, or from an older release, stays until the new one is here, checked and unpacked. If putting the new one in its place then fails,
+//     the old one goes back (archive_tool.jai). If the build is killed in the middle of that, the next run puts it back;
 //   - offline, nothing that a network would be needed to get back goes.
 //
 // A build from source, which only the old build.jai does, moves lib/<platform> to lib/<platform>.before-build first. If it was killed, the next
@@ -58,10 +59,15 @@ provide_needed :: (l: Library, name: string, options: Provide_Options) -> bool {
 provide_this :: (l: Library, options: Provide_Options) -> good: string, problem: string {
     p, has_package := package_of(l);
     if !has_package return "pure Jai, with nothing to fetch", "";
-    go_on, held, lock_problem := take_lock(l);
-    if !go_on return "", lock_problem;
-    defer if held release_lock(l);
+    // With nothing to lock and no way to make one, lib/ can't be written. Nor can another `libs`, and what's here may be all that's wanted.
+    held, lock_problem, can_not_write := take_lock(l, LIB_LOCKS);
+    if !held && !can_not_write return "", lock_problem;
+    defer if held release_lock(l, LIB_LOCKS);
 
+    if held {
+        problem := tidy_after_fetches(l, p);
+        if problem.count return "", problem;
+    }
     if l.archive.count {
         problem := tidy_after_old_builds(l, held);
         if problem.count return "", problem;
@@ -88,7 +94,7 @@ provide_this :: (l: Library, options: Provide_Options) -> good: string, problem:
     }
     if options.offline return "", tprint("%, and offline nothing can be downloaded. What's here has been left as it was. With a network, %", why, how_to_get_archive(l));
     if !want.count return "", tprint("%, and tools/prebuilts.sha256 has none for %. %", why, HOST, NO_SOURCE_BUILDS);
-    if !held return "", tprint("%, and % can't be written", why, from_anywhere(tprint("%/lib", l.folder)));
+    if !held return "", tprint("%, and % can't be written: %", why, from_anywhere(tprint("%/lib", l.folder)), lock_problem);
     if here print("note  %: %: getting it again\n", l.name, why);
 
     base := "";
@@ -105,51 +111,68 @@ provide_this :: (l: Library, options: Provide_Options) -> good: string, problem:
     return "fetched, and matches its checksums", "";
 }
 
-// ---- What a killed build from source left ----
+// ---- What a killed run left ----
+
+// A fetch that was killed: what it had downloaded goes. If it was killed while it put the new files in place, the old ones that it had moved aside go back first.
+tidy_after_fetches :: (l: Library, p: Package) -> problem: string {
+    for tokens_of(l.folder, .UNPACKING) {
+        unpacking := owned(l.folder, .UNPACKING, it);
+        if kind_of(unpacking, tprint("%/%", OLD_FILES, p.marker)) == .FILE && kind_of(owned(l.folder, p.place), p.marker) == .NOTHING {
+            problem := put_old_files_back(unpacking, owned(l.folder, p.place), p.marker);
+            if problem.count return tprint("a fetch was stopped as it put new files in place, and the old ones, in %, can't be put back: %", path_of(unpacking, OLD_FILES), problem);
+            print("note  a fetch of % was stopped as it put new files in place, so the old ones are back\n", l.name);
+        }
+        problem := clear_place(unpacking);
+        if problem.count print("note  %, which a stopped fetch left\n", problem);
+    }
+    return "";
+}
 
 tidy_after_old_builds :: (l: Library, held: bool) -> problem: string {
-    before := place_of(l, .LIB_BEFORE_BUILD);
-    after  := place_of(l, .LIB_AFTER_BUILD);
-    lib    := place_of(l, .LIB);
-    if file_exists(after) && !file_exists(before) {
-        problem := ifx held then delete_build_folder(l.folder, .LIB_AFTER_BUILD) else "it can't be written here";
-        if problem.count return tprint("a build from source finished, but what was there before it, in %, wasn't removed, and can't be now: %. Delete it", after, problem);
+    lib    := owned(l.folder, .LIB);
+    before := owned(l.folder, .LIB_BEFORE_BUILD);
+    after  := owned(l.folder, .LIB_AFTER_BUILD);
+    lib_path, before_path := path_of(lib), path_of(before);
+    if kind_of(after) != .NOTHING && kind_of(before) == .NOTHING {
+        problem := ifx held then clear_place(after) else "it can't be written here";
+        if problem.count return tprint("a build from source finished, but what was there before it, in %, wasn't removed, and can't be now: %. Delete it", path_of(after), problem);
         print("note  a build of % from source had finished, so removing what was there before it\n", l.name);
     }
-    if !file_exists(before) return "";
-    if !held return tprint("a build from source didn't finish. % holds what it left, and % what was there before, and this can't write there to sort them out", lib, before);
+    if kind_of(before) == .NOTHING return "";
+    if !held return tprint("a build from source didn't finish. % holds what it left, and % what was there before, and this can't write there to sort them out", lib_path, before_path);
 
-    archive := from_anywhere(archive_path(l));
-    if !file_exists(archive) {
-        // Checked first: with nothing to put back, deleting what's here would only lose it.
+    if kind_of(lib) == .LINK return tprint("a build from source didn't finish, and % is a link, so nothing is done there. What was there before is in %", lib_path, before_path);
+    if kind_of(lib, archive_file(l)) == .NOTHING {
+        // Looked at first: with nothing to put back, deleting what's here would only lose it.
         problem := "";
-        if file_exists(lib) || link_at(lib) == .LINK problem = delete_build_folder(l.folder, .LIB);
-        if !problem.count && !file_move(before, lib) problem = "it can't be moved";
-        if problem.count return tprint("a build from source was stopped, and what it left in % couldn't be replaced by what was there before it, which is in %: %", lib, before, problem);
+        if kind_of(before) != .FOLDER problem = "it isn't a folder";
+        if !problem.count problem = clear_place(lib);
+        if !problem.count problem = move_place(before, lib);
+        if problem.count return tprint("a build from source was stopped, and what it left in % couldn't be replaced by what was there before it, which is in %: %", lib_path, before_path, problem);
         print("note  a build of % from source didn't finish, so what was there before it is back\n", l.name);
         return "";
     }
     p := package_of(l);
     want, has_list := published_checksum(l, p);
-    stamp, stamped := stamped_package(lib);
+    stamp, stamped := stamped_package(lib_path);
     good := stamped && (!has_list || stamp == want);
-    if good good = fetched_files_match(l, lib);
-    if !good return two_choices(tprint("% can't be checked: it may be what the build left, finished or half written, or one made since", archive), before, lib);
+    if good good = fetched_files_match(l, lib_path);
+    if !good return two_choices(tprint("% can't be checked: it may be what the build left, finished or half written, or one made since", path_of(lib, archive_file(l))), before_path, lib_path);
     // An archive that was fetched can be fetched again. One built here, aside, can't.
-    _, before_stamped := stamped_package(before);
-    if !before_stamped && file_exists(tprint("%/%", before, archive_file(l)))
-        return two_choices(tprint("% matches its checksums, but what was there before it may be an archive built here", archive), before, lib);
+    _, before_stamped := stamped_package(before_path);
+    if !before_stamped && kind_of(before, archive_file(l)) != .NOTHING
+        return two_choices(tprint("% matches its checksums, but what was there before it may be an archive built here", path_of(lib, archive_file(l))), before_path, lib_path);
     // The build began with this folder empty, and a fetch adds files without removing any, so what the fetch didn't list is the build's.
     listed: [..] string;
     array_add(*listed, STAMP);
-    stamp_lines := stamp_text(lib);
+    stamp_lines := stamp_text(lib_path);
     for lines_of(stamp_lines) {
         _, name, two := checksum_and_name(it);
         if it_index && two array_add(*listed, name);
     }
     problem := delete_unlisted(l.folder, listed);
-    if problem.count return tprint("a build from source was stopped, and a good archive has come since, but what the build left beside it in % can't be removed: %. Delete what % there doesn't list", lib, problem, STAMP);
-    problem = delete_build_folder(l.folder, .LIB_BEFORE_BUILD);
+    if problem.count return tprint("a build from source was stopped, and a good archive has come since, but what the build left beside it in % can't be removed: %. Delete what % there doesn't list", lib_path, problem, STAMP);
+    problem = clear_place(before);
     if problem.count return tprint("a build from source was stopped, and a good archive has come since, but what was there before can't be removed: %. Delete it", problem);
     print("note  a build of % from source didn't finish, and a good archive has come since, so keeping that\n", l.name);
     return "";
@@ -157,10 +180,6 @@ tidy_after_old_builds :: (l: Library, held: bool) -> problem: string {
 
 two_choices :: (here: string, before: string, lib: string) -> string {
     return tprint("a build from source was stopped, and %1. Keep it: delete the folder %2 . Or go back to what was there before it: delete the folder %3 and rename %2 to that", here, before, lib);
-}
-
-place_of :: (l: Library, kind: Folder_Kind) -> string {
-    return copy_string(from_anywhere(tprint("%/%", l.folder, place_in_library(kind))));
 }
 
 // ---- The compiled tool ----
@@ -176,7 +195,6 @@ run_archive_tool :: (l: Library, args: ..string) -> ok: bool, output: string {
         r.label  = "archive tool";
         r.files  = string.[copy_string(from_anywhere("build_new/archive_tool.jai"))];
         r.run_in = copy_string(from_anywhere("build_new"));
-        r.folder = copy_string(tprint("%/%", from_anywhere(l.folder), PROGRAMS));
         r.name   = "archive_tool";
         tool := compile(r);
         if tool.ok tool_path = tool.path;

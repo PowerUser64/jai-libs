@@ -1,8 +1,9 @@
-// Compiling one program, inside the compiler run that is already going: a workspace of its own, and its messages read until it's done. No
-// compiler is ever started.
+// Compiling one program, inside the compiler run that is already going: a workspace of its own, and its messages read until it's done. The build starts no compiler. A
+// library's own compile-time code or tests could: tests.jai lists the tests known to, and tests/build/compare.py finds others.
 
 Found_Test :: struct {
     name: string;
+    place: string;         // its file, line and column
     takes_test: bool;      // whether it has a parameter, the *Test
     notes: [..] string;    // without @test itself
 }
@@ -13,6 +14,7 @@ Program :: struct {
     used: [..] string;         // names of this repository's libraries that it brought in, each once
     loaded: [..] string;       // the same, for those whose file it read with #load rather than #import
     tests: [..] Found_Test;    // the procedures noted @test in the files given, in name order
+    same_names: [..] string;   // names that more than one of those has. They can't be told apart on a command line, so none of them is in `tests`
 }
 
 Compile_Request :: struct {
@@ -22,18 +24,34 @@ Compile_Request :: struct {
                                // compiler takes a module found through two paths for two modules, with types of their own
     last_import_paths: [] string;  // the same, after them
     run_in: string;            // the folder to be in while compiling, where a compiler started on the file would be
-    folder: string;            // where to write the executable, or "" to only type-check
-    name: string;              // the executable's name, without .exe
+    name: string;              // the executable's name, without .exe, or "" to only type-check. Plain
     may_write_nothing: bool;   // it can be a build script, which writes its own files and no executable
     tests: bool;               // find @test procedures, and add a main that runs the one named on the command line
 }
 
-// Where programs go, in the folder of the library or example that they're built for. Each is overwritten by the next of its name.
-PROGRAMS :: ".build/programs";
+// This run's own folder in its library's .build, for its programs and its tests' files. It's made at the start, with a name that can't be guessed, and cleared at the end
+// unless something failed. A run that was killed leaves its own, which the next one clears.
+this_run: Owned;
 
-// Where the compiler keeps what it makes on the way to a program, such as object files: a folder here, inside the program's, with one for each
-// program. It's given and made beforehand, as the official compiler doesn't make the one it would use otherwise, and then can't write to it.
-INTERMEDIATE :: "intermediate";
+begin_run :: (l: Library) -> problem: string {
+    for tokens_of(l.folder, .RUN) {
+        leftover := clear_place(owned(l.folder, .RUN, it));
+        if leftover.count print("note  %, which an earlier run left\n", leftover);
+    }
+    token, ok := new_token();
+    if !ok return "can't make a name that nobody can guess";
+    this_run = owned(l.folder, .RUN, token);
+    problem := make_place(this_run, new = true);
+    return problem;
+}
+
+end_run :: () {
+    if failed { print("\nthis run's programs and its tests' files: %\n", path_of(this_run)); return; }
+    problem := clear_place(this_run);
+    if problem.count print("note  %. The next run tries again\n", problem);
+}
+
+programs_compiled := 0;
 
 compile :: (r: Compile_Request) -> Program {
     program: Program;
@@ -42,22 +60,24 @@ compile :: (r: Compile_Request) -> Program {
     set_working_directory(r.run_in);
     defer set_working_directory(repository);
 
-    intermediate := "";
-    if r.folder.count {
-        intermediate = copy_string(tprint("%/%/%", r.folder, INTERMEDIATE, r.name));
-        if !make_folder(intermediate) { print("can't make the folder %\n", intermediate); return program; }
-        // So that one left from before can't be taken for this one.
-        for string.["", ".exe"] {
-            old := tprint("%1/%2%3", r.folder, r.name, it);
-            if file_exists(old) && !file_delete(old) { print("can't replace %\n", old); return program; }
-        }
+    // A new folder for each program, made just before: the compiler writes into it at a path. Its intermediate files have one too, as the official
+    // compiler doesn't make the one that it would use otherwise, and then can't write to it.
+    folder := "";
+    if r.name.count {
+        if !is_plain_path(r.name) || find_byte(r.name, #char "/") >= 0 { print("\"%\" can't be a program's name\n", r.name); return program; }
+        token, ok := new_token();
+        programs_compiled += 1;
+        name := copy_string(tprint("p%-%", programs_compiled, token));
+        problem := ifx ok then make_folders(this_run, tprint("%/i", name)) else "can't make a name that nobody can guess";
+        if problem.count { print("%\n", problem); return program; }
+        folder = path_of(this_run, name);
     }
     w := compiler_create_workspace(r.label);
     options := get_build_options(w);
-    if r.folder.count {
+    if folder.count {
         options.output_executable_name = r.name;
-        options.output_path = r.folder;
-        options.intermediate_path = intermediate;
+        options.output_path = folder;
+        options.intermediate_path = tprint("%/i", folder);
     } else {
         options.output_type = .NO_OUTPUT;
     }
@@ -88,11 +108,12 @@ compile :: (r: Compile_Request) -> Program {
             add_once(*program.used, owner);
             if is_main_program(file.enclosing_import, r.files) add_once(*program.loaded, owner);
           case .TYPECHECKED;
-            if r.tests collect_tests(*program, cast(*Message_Typechecked) message);
+            if r.tests collect_tests(*program, cast(*Message_Typechecked) message, r.files);
           case .PHASE;
             phase := cast(*Message_Phase) message;
             if r.tests && phase.phase == .TYPECHECKED_ALL_WE_CAN && !main_added {
                 main_added = true;
+                drop_same_names(*program);
                 sort_tests(program.tests);  // the official compiler reports them in another order than Jacket
                 add_build_string(test_main(program.tests), w);
             }
@@ -102,8 +123,8 @@ compile :: (r: Compile_Request) -> Program {
         }
     }
     compiler_end_intercept(w);
-    if r.folder.count && program.ok {
-        program.path = copy_string(tprint("%/%", r.folder, r.name));
+    if folder.count && program.ok {
+        program.path = copy_string(tprint("%/%", folder, r.name));
         if !file_exists(program.path) program.path = copy_string(tprint("%.exe", program.path));
         if !file_exists(program.path) && r.may_write_nothing program.path = "";
         else if !file_exists(program.path) {
@@ -116,21 +137,39 @@ compile :: (r: Compile_Request) -> Program {
 
 #scope_file
 
-collect_tests :: (program: *Program, m: *Message_Typechecked) {
+collect_tests :: (program: *Program, m: *Message_Typechecked, files: [] string) {
     for m.procedure_headers {
         header := it.expression;
         is_test := false;
         for header.notes if it.text == "test" is_test = true;
-        if !is_test continue;
-        known := false;
-        for program.tests if it.name == header.name known = true;
-        if known continue;
+        // Modules have @test procedures of their own: the official compiler's String has one.
+        if !is_test || !is_one_of(get_filename(header), files) continue;
         t: Found_Test;
         t.name = copy_string(header.name);
+        t.place = copy_string(tprint("%:%:%", file_name_of(with_plain_slashes(get_filename(header))), header.l0, header.c0));
         t.takes_test = header.arguments.count > 0;
         for header.notes if it.text != "test" array_add(*t.notes, copy_string(it.text));
+        another := "";
+        told_again := false;
+        for program.tests if it.name == t.name {
+            if it.place == t.place told_again = true;
+            else another = it.place;
+        }
+        if told_again continue;
+        if another.count add_once(*program.same_names, copy_string(tprint("%1 (%2 and %3)", t.name, another, t.place)));
         array_add(*program.tests, t);
     }
+}
+
+// Takes out the tests whose name another has.
+drop_same_names :: (program: *Program) {
+    kept: [..] Found_Test;
+    for t: program.tests {
+        others := 0;
+        for program.tests if it.name == t.name others += 1;
+        if others == 1 array_add(*kept, t);
+    }
+    program.tests = kept;
 }
 
 sort_tests :: (tests: [] Found_Test) {
