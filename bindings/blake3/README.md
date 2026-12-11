@@ -70,14 +70,15 @@ Things worth knowing:
 
 ### The raw C API
 
-It's private to the module, so that plain imports stay clean. To reach it, import it under a name you choose. It's the same module, so `h.state` passes straight to it:
+It's in `Blake3_C`, the one name it adds to a plain import. `h.state` passes straight to it:
 
 ```jai
-C :: #import "blake3/c";
-C.hasher_update(*h.state, data.data, xx data.count);
+Blake3_C.hasher_update(*h.state, data.data, xx data.count);
 ```
 
-The wrappers don't see raw initialization, and start a `Hasher` afresh if only `C.hasher_init(*h.state)` has run on it. So a `Hasher` started with raw calls should stay with raw calls.
+`#import "blake3/c"` also finds these declarations. With Jacket its types are the same ones. With the official compiler they aren't, and `h.state` doesn't pass to them, so use `Blake3_C`.
+
+The wrappers don't see raw initialization, and start a `Hasher` afresh if only `Blake3_C.hasher_init(*h.state)` has run on it. So a `Hasher` started with raw calls should stay with raw calls.
 
 ### Using it at compile time
 

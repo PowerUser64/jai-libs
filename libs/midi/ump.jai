@@ -288,7 +288,7 @@ to_ump :: (m: Midi2_Message) -> Ump {
             w0 |= ((cast(u32) m.key & 0x7F) << 8) | m.controller;
             w1 = m.value;
         case .PER_NOTE_MANAGEMENT;
-            w0 |= ((cast(u32) m.key & 0x7F) << 8) | (ifx m.detach then 2 else 0) | (ifx m.reset then 1 else 0);
+            w0 |= ((cast(u32) m.key & 0x7F) << 8) | (ifx m.detach then cast(u32) 2 else 0) | (ifx m.reset then cast(u32) 1 else 0);
         case .CONTROL_CHANGE;
             w0 |= (cast(u32) m.controller & 0x7F) << 8;
             w1 = m.value;
@@ -299,7 +299,7 @@ to_ump :: (m: Midi2_Message) -> Ump {
             w0 |= ((cast(u32) m.bank & 0x7F) << 8) | (cast(u32) m.index & 0x7F);
             w1 = m.value;
         case .PROGRAM_CHANGE;
-            w0 |= ifx m.bank_valid then 1 else 0;
+            w0 |= ifx m.bank_valid then cast(u32) 1 else 0;
             w1 = ((cast(u32) m.program & 0x7F) << 24);
             if m.bank_valid w1 |= ((cast(u32) m.bank_msb & 0x7F) << 8) | (cast(u32) m.bank_lsb & 0x7F);
         case .CHANNEL_PRESSURE; #through;

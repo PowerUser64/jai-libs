@@ -9,15 +9,14 @@
 // A plain import costs a program none of these names. Declaring them here would prove nothing: the program's own wins.
 #assert !#exists(C) && !#exists(Resampler) && !#exists(Wave) && !#exists(Audio) && !#exists(version);
 
-// The raw API is one import away, and it's the module the wrapper uses: handles pass straight to it.
-Raw :: #import "sherpa-onnx/c";
+// Handles pass straight to the raw API.
 
 raw_api_takes_our_handles :: (t: *Test) {
-    expect_equal(to_string(Raw.GetVersionStr()), sherpa_version());
+    expect_equal(to_string(Sherpa_C.GetVersionStr()), sherpa_version());
     manager, error := open_speaker_manager(4);
     defer close(*manager);
     require(error == "");
-    expect_equal(Raw.SpeakerEmbeddingManagerDim(manager.handle), 4);
+    expect_equal(Sherpa_C.SpeakerEmbeddingManagerDim(manager.handle), 4);
 } @test
 
 // ---- Allocators ----

@@ -47,13 +47,18 @@
 // module checks what it can first, and names the file that's missing. A few configs make sherpa-onnx end the program
 // rather than report a problem; those it knows of are errors here, and the README lists what's left.
 //
-// The raw C API stays out of plain imports. To reach it, write `C :: #import "sherpa-onnx/c";`, which is the module this
-// one uses, so `x.handle` passes straight to it. Punctuation, audio tagging, diarization, denoising, source separation,
-// language identification, forced alignment and diacritization are reachable there.
+// The raw C API is in [Sherpa_C], the only name it adds to a plain import. `x.handle` passes straight to it. Punctuation,
+// audio tagging, diarization, denoising, source separation, language identification, forced alignment and diacritization
+// are reachable there.
 
 #scope_module
 C :: #import,file "c/module.jai";
 #scope_export
+
+// The raw C API. `x.handle` passes straight to it.
+// The same module again, under a name for users. Importing it from outside, by another path, gives other types on the
+// official compiler.
+Sherpa_C :: #import,file "c/module.jai";
 
 #load "config.jai";
 

@@ -73,6 +73,9 @@ else #if OS == .WINDOWS && CPU == .X64 {
 }
 else #assert false "sherpa-onnx: no prebuilt library for this OS and CPU";
 
+// The archive calls the C math library. Jacket links it anyway, and the official compiler may not.
+#if OS == .LINUX sherpa_m :: #system_library,link_always "libm";
+
 // macOS: the C++ runtime is the system's, and onnxruntime uses Foundation. Linux needs nothing more: the C++ runtime is
 // inside the archive. Windows needs nothing more either: the objects name their system libraries themselves, and
 // ONNX Runtime is linked above.
