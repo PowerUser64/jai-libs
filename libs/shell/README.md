@@ -63,31 +63,30 @@ return an error that says so, and everything else works without it (`jacket_only
 
 The `|` operators need a plain `#import "shell"` (or a local `using`).
 
-## Scripts
+## Scripts under `jaic -interp` (Jacket only)
 
-```sh
-./script.jai                       # Linux, macOS: with the first line  #!/usr/bin/env -S jaic -interp
-jaic script.jai -interp -- a b     # any platform, with arguments
-jai-script script.jai a b          # with the launcher below; shebang  #!/usr/bin/env jai-script
+A file can be run as a script, with no build: `jaic script.jai -interp`, or `./script.jai` with the first line
+`#!/usr/bin/env -S jaic -interp` (Linux and macOS; `env -S` is in coreutils 8.30 and later). Everything in `shell` works
+there, pipelines, threads and jobs included. The official compiler has no such mode.
+
+Two things about it need help, and `#import "shell"` doesn't include that help, because it changes this program's working
+folder. It's a module of its own, in [interp/](interp/):
+
+```jai
+#import "shell/interp";      // beside #import "shell"; in a script that finds its copy by path: #import,dir "path/to/shell/interp";
+
+main :: () {
+    script_start();          // first
+}
 ```
 
-Jacket 0.44.0 facts that shape this:
-
-- **Shebangs work, without arguments.** The lexer skips a `#!` first line (`crates/jaic-syntax/src/lexer/scan.rs`), so
-  `#!/usr/bin/env -S jaic -interp` runs a script (`env -S` exists in coreutils 8.30+ and on macOS). But `jaic` takes
-  program arguments only after `--`, and the kernel puts them after the file name, so `./script.jai x` fails with
-  "unexpected argument". The launcher `tools/jai_script.jai` fixes that: build it once
-  (`jaic tools/jai_script.jai -import_dir .. -o -exe ~/.local/bin/jai-script`) and use
-  `#!/usr/bin/env jai-script`. It passes `-import_dir $JAI_LIBS` when that's set.
-- **`jaic` starts in the script's folder** (it changes directory before compiling, `crates/jaic-cli/src/run.rs`). Call
-  `script_start()` first in `main`: under the interpreter it goes back to where the script was started
-  (`JAI_SHELL_START_DIR` from the launcher, else the shell's `PWD`). It does nothing in a native build. It's the one
-  procedure here that changes this program's folder.
-- **Imports:** the examples use `#import,dir ".."`, so they find this library from any folder with no `-import_dir`.
-- **Windows** has no shebangs: run `jaic script.jai -interp -- args`, the launcher, or a native build. A `.cmd` file
-  holding `@jai-script "%~dpn0.jai" %*` next to the script works too.
-- Everything works both natively and under `-interp`, including pipelines, threads and jobs. The test suite runs both
-  ways. Under `-interp`, startup costs about 0.1 to 1 s of compiling.
+- **The folder.** `jaic` changes to the script's folder before running it. `script_start()` goes back to where the script
+  was started, from `JAI_SHELL_START_DIR` (which the launcher sets) or else the shell's `PWD`. It does nothing in a native build.
+  PowerShell and `cmd.exe` set no `PWD`, so on Windows use the launcher.
+- **Arguments.** `jaic` takes a program's arguments only after `--` (`jaic script.jai -interp -- a b`), so `./script.jai a`
+  fails. The launcher fixes that: build it once, with `jaic interp/jai_script.jai -import_dir .. -o -exe ~/.local/bin/jai-script`,
+  and write `#!/usr/bin/env jai-script`, or run `jai-script script.jai a b`. It passes `-import_dir $JAI_LIBS` when that's
+  set. On Windows, a `.cmd` file holding `@jai-script "%~dpn0.jai" %*` next to the script works too.
 
 ## Commands of your own
 
@@ -284,6 +283,7 @@ Each one runs with no arguments and cleans up after itself.
   stdin from text, files and NUL, `>`, `>>`, `2>&1`, `1>&2`, per-command, inherited and cleared environments, the working
   directory, PATH lookup, pipefail, a reader that stops early, timeouts, kills, concurrent jobs, and pipe ends not
   leaking into other children.
+- **Scripts** (`interp/tests/scripts.jai`): `script_start` and the launcher, with real scripts under the interpreter.
 - **Windows only:** `sort`, `findstr` and `cmd` from the system, `.cmd` files (arguments, exit code, PATHEXT lookup, and the
   refusal of `%`, `"` and line breaks).
 - **Linux and macOS only** (`tests/posix.jai`), because they use tools Windows doesn't have: the same behaviours as
@@ -332,7 +332,7 @@ What Jacket's stdlib provides, and why this library starts its own processes:
   `platform_posix.jai` (`posix_spawn` with `addchdir_np`, which needs glibc 2.29+ or macOS 10.15+) and
   `platform_windows.jai` (`CreateProcessW` with `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, so concurrent spawns don't
   inherit each other's pipes).
-- Used as they are: `String`, `Thread`, `Sort`, `File_Utilities` (whether a folder exists), `System`, and where the compiler
+- Used as they are: `String`, `Thread`, `Sort`, `File_Utilities` (whether a folder exists), and where the compiler
   is Jacket `Extensions/Regex` (linear time, no backtracking) for `grep` and `sed`, and the Ctrl-C flag of `Extensions/Io`.
 
 Children start with no blocked signals and SIGPIPE at its default. For this program's own writes to a pipe, a closed
@@ -358,7 +358,6 @@ Each of these has its own assertion per platform in `tests/processes.jai`.
 | Text from `output` | as written | as written, so a program writing `\r\n` has it between lines; `lines` and `read_line` take it off |
 | `.bat`, `.cmd` | not applicable | run through `cmd.exe`, with the refusals above |
 | Program lookup | the execute bit | the extension must be in PATHEXT; it may be left out of the name |
-| A script's start folder under `jaic -interp` | `script_start` uses `PWD`, which shells set | PowerShell and `cmd.exe` set no `PWD`, so `script_start` can only use `JAI_SHELL_START_DIR`: use the launcher, or `jaic` from the script's own folder |
 
 A relative program path given along with `c.dir` isn't read the same way everywhere, so use an absolute path in that case.
 
@@ -380,6 +379,7 @@ No outside users yet, so these were made without a transition. From 0.1.0, the f
 
 - **Everything that reads or changes files, this program's folder or environment, or the clock is gone,** the guarded `rm`
   included. [What to use instead](#what-to-use-instead) has a replacement for each.
+- `script_start` is in `shell/interp`, and the launcher is `interp/jai_script.jai`.
 - `grep` and `sed` with `regex` give an error on a compiler without `Extensions/Regex`.
 - A child's stderr is this program's, with no pipe in between. An error message no longer has the end of stderr unless
   `c.stderr = CAPTURE`.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The Windows side: processes with CreateProcessW, anonymous pipes, redirection, the environment and the working directory.
+// The Windows side: processes with CreateProcessW, anonymous pipes, redirection and the environment.
 // Declared here rather than taken from the stdlib's Windows module, whose types differ between Jacket releases.
 #scope_module
 
@@ -271,11 +271,6 @@ os_env_list :: () -> [..] string {
     return result;
 }
 
-os_chdir :: (path: string) -> error: string {
-    if !SetCurrentDirectoryW(wide(path)) return tprint("cd %: %", path, os_error_text());
-    return "";
-}
-
 os_is_tty :: (fd: Fd) -> bool {
     mode: u32;
     return fd && GetConsoleMode(fd, *mode) != 0;
@@ -442,7 +437,6 @@ CancelSynchronousIo :: (thread: *void) -> s32 #foreign kernel32;
 GetEnvironmentVariableW :: (name: *u16, buffer: *u16, size: u32) -> u32 #foreign kernel32;
 GetEnvironmentStringsW :: () -> *u16 #foreign kernel32;
 FreeEnvironmentStringsW :: (block: *u16) -> s32 #foreign kernel32;
-SetCurrentDirectoryW :: (path: *u16) -> s32 #foreign kernel32;
 GetConsoleMode :: (h: *void, mode: *u32) -> s32 #foreign kernel32;
 GetFileAttributesW :: (path: *u16) -> u32 #foreign kernel32;
 MultiByteToWideChar :: (code_page: u32, flags: u32, text: *u8, count: s32, result: *u16, size: s32) -> s32 #foreign kernel32;

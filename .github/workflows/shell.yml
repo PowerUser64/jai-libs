@@ -37,7 +37,7 @@ jobs:
           ./examples/log_grep.exe &&
           jaic examples/own_commands.jai -import_dir .. -exe examples/own_commands.exe &&
           ./examples/own_commands.exe &&
-          jaic tools/jai_script.jai -import_dir .. -exe examples/jai-script.exe &&
+          jaic interp/jai_script.jai -import_dir .. -exe examples/jai-script.exe &&
           ./examples/jai-script.exe examples/log_grep.jai
       - name: Run the examples in the interpreter
         run: |

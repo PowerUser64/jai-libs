@@ -12,7 +12,6 @@
 #import,dir "..";
 
 main :: () {
-    script_start();
     args := get_command_line_arguments();
     log: Shell_Redirect;
     if args.count > 1 log = from_file(args[1]);

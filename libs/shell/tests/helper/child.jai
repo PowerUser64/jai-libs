@@ -4,6 +4,7 @@
 #import "Basic";
 #import "String";
 #import "File";
+#import "System";
 #load "../../module.jai";   // as part of this program, for what it reads of its environment and for its Io
 #if OS != .WINDOWS POSIX :: #import "POSIX";
 

@@ -351,25 +351,6 @@ working_directory :: (t: *Test) {
     expect(contains(error, "doesn't exist"), error);
 } @test
 
-scripts_go_back_to_where_they_were_started :: (t: *Test) {
-    // jaic runs a script from the script's folder, whatever the shell's was, and script_start undoes that. The launcher
-    // passes JAI_SHELL_START_DIR. A shell's PWD would do without it, except on Windows, where its shells don't set one.
-    dir := scratch(t);
-    write_text(tprint("%/mark", dir), "");
-    source := tprint("%helper/script.jai", #filepath);
-    for name: string.["JAI_SHELL_START_DIR", "PWD"] for arguments: string.["", "x"] {
-        c := cmd("jaic", source, "-interp");
-        if arguments add_args(*c, "--", arguments);
-        c.dir = dir;
-        set_env(*c, "JAI_SHELL_START_DIR", ifx name == "PWD" then "" else dir);
-        set_env(*c, "PWD", ifx name == "PWD" then dir else "");
-        text, error := output(c);
-        expect_equal(error, "");
-        expect(is_marked(text), text);
-        free(text);
-    }
-} @test @timeout(120)
-
 finding_programs :: (t: *Test) {
     child := build_child(t);
     dir := shell_dirname(child);

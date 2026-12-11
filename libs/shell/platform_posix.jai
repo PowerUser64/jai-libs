@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The Linux and macOS side: processes with posix_spawn, pipes, redirection, the environment and the working directory.
+// The Linux and macOS side: processes with posix_spawn, pipes, redirection and the environment.
 // Declared here rather than taken from the stdlib's POSIX module, whose contents differ between Jacket releases.
 #scope_module
 
@@ -311,11 +311,6 @@ os_env_list :: () -> [..] string {
     return result;
 }
 
-os_chdir :: (path: string) -> error: string {
-    if c_chdir(temp_c_string(path)) != 0 return tprint("cd %: %", path, os_error_text());
-    return "";
-}
-
 os_is_tty :: (fd: Fd) -> bool { return c_isatty(fd) == 1; }
 
 os_is_executable :: (path: string) -> bool {
@@ -460,7 +455,6 @@ c_waitid :: (id_type: s32, id: u32, info: *void, options: s32) -> s32 #foreign l
 c_poll :: (items: *Poll_Fd, count: Nfds, timeout_ms: s32) -> s32 #foreign libc "poll";
 c_raise :: (signal: s32) -> s32 #foreign libc "raise";
 c_getenv :: (name: *u8) -> *u8 #foreign libc "getenv";
-c_chdir :: (path: *u8) -> s32 #foreign libc "chdir";
 c_isatty :: (fd: s32) -> s32 #foreign libc "isatty";
 c_access :: (path: *u8, mode: s32) -> s32 #foreign libc "access";
 c_strerror :: (code: s32) -> *u8 #foreign libc "strerror";

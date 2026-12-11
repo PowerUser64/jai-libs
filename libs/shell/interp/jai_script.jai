@@ -2,13 +2,13 @@
 // shebang (`#!/usr/bin/env jai-script`). `jaic -interp` itself only takes program arguments after `--`.
 // Build it once and put it on PATH:
 //
-//     jaic tools/jai_script.jai -import_dir .. -o -exe ~/.local/bin/jai-script
+//     jaic interp/jai_script.jai -import_dir .. -o -exe ~/.local/bin/jai-script
 //
 // It sets JAI_SHELL_START_DIR to the folder it was started in (see `script_start`), adds `-import_dir $JAI_LIBS`
 // when that is set, and exits with the script's status.
 #import "Basic";
 #import "shell";
-Environment :: #import "Extensions/Environment";   // Jacket's alone, as the interpreter this starts is
+#if #exists(BUILD_OS) { Environment :: #import "Extensions/Environment"; }   // Jacket's alone, as the interpreter this starts is
 
 main :: () {
     args := get_command_line_arguments();
