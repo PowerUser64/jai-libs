@@ -3,6 +3,7 @@
 #import "String";
 #import "Extensions/Testing";
 #import "shell";
+#load "helper/scratch.jai";   // for every file here: they make one program
 
 make_tree :: (root: string) {
     mkdir(tprint("%/src/lib/deep", root), parents = true);
@@ -24,8 +25,21 @@ relative :: (paths: [] string, root: string) -> [..] string {
     return result;
 }
 
+the_check_on_paths :: (t: *Test) {
+    // What keeps the tests below in their own folder. It's only asked here; nothing is removed.
+    dir := scratch(t);
+    for string.["", "/", "/x", "x", "..", "C:/", dir, tprint("%/", dir), tprint("%0%", dir, "2/x"), tprint("%/../x", dir), tprint("%/a/../../x", dir),
+                tprint("%/./x", dir), tprint("%/a//b", dir), tprint("%/x/", dir), tprint("%/..\\x", dir), tprint("%/x\0", dir), shell_home(), shell_cwd()]
+        expect(why_not_inside(it) != "", tprint("\"%\" was let through", it));
+    for string.["x", "a/b/c", ".git", "with space é"] expect_equal(why_not_inside(tprint("%/%", dir, it)), "");
+    error := ln_s("..", tprint("%/up", dir));
+    #if OS == .WINDOWS { if contains(error, "needs a privilege") { skip(t, error); return; } }
+    expect_equal(why_not_inside(tprint("%/up", dir)), "");        // the link itself
+    expect(why_not_inside(tprint("%/up/x", dir)) != "");
+} @test
+
 globbing :: (t: *Test) {
-    root := copy_string(temp_dir(t),, temp);
+    root := scratch(t);
     make_tree(root);
     check :: (pattern: string, want: [] string, root: string, loc := #caller_location) {
         got := glob(tprint("%/%", root, pattern));
@@ -48,7 +62,7 @@ globbing :: (t: *Test) {
 } @test
 
 finding :: (t: *Test) {
-    root := copy_string(temp_dir(t),, temp);
+    root := scratch(t);
     make_tree(root);
     found := find(root, .{name = "*.jai", kind = .FILE});
     defer free_lines(*found);
@@ -72,7 +86,7 @@ finding :: (t: *Test) {
 } @test
 
 files_and_folders :: (t: *Test) {
-    root := copy_string(temp_dir(t),, temp);
+    root := scratch(t);
     a := tprint("%/a.txt", root);
     expect_equal(write_file(a, "one\n"), "");
     expect_equal(append_file(a, "two\n"), "");
@@ -86,23 +100,23 @@ files_and_folders :: (t: *Test) {
     expect_equal(mkdir(tprint("%/x/y/z", root), parents = true), "");
     expect(mkdir(tprint("%/x", root)) != "");                   // exists, without -p
     expect_equal(mkdir(tprint("%/x", root), parents = true), "");
-    expect_equal(cp(a, tprint("%/x", root)), "");                // into a folder
+    expect_equal(cp(a, inside(tprint("%/x", root))), "");        // into a folder
     expect(is_file(tprint("%/x/a.txt", root)));
-    expect(cp(tprint("%/x", root), tprint("%/x2", root)) != ""); // a folder needs recursive
-    expect_equal(cp(tprint("%/x", root), tprint("%/x2", root), recursive = true), "");
+    expect(cp(tprint("%/x", root), inside(tprint("%/x2", root))) != ""); // a folder needs recursive
+    expect_equal(cp(tprint("%/x", root), inside(tprint("%/x2", root)), recursive = true), "");
     expect(is_file(tprint("%/x2/a.txt", root)) && is_dir(tprint("%/x2/y/z", root)));
-    expect_equal(mv(tprint("%/x2", root), tprint("%/x3", root)), "");
+    expect_equal(mv(inside(tprint("%/x2", root)), inside(tprint("%/x3", root))), "");
     expect(!exists(tprint("%/x2", root)) && is_dir(tprint("%/x3/y", root)));
     names, ls_error := ls(root);
     defer free_lines(*names);
     expect_equal(names, string.["a.txt", "empty", "x", "x3"]);
 
-    expect(rm(tprint("%/x3", root)) != "");                      // a folder needs recursive
-    expect_equal(rm(tprint("%/x3", root), recursive = true), "");
+    expect(rm(inside(tprint("%/x3", root))) != "");              // a folder needs recursive
+    expect_equal(rm(inside(tprint("%/x3", root)), recursive = true), "");
     expect(!exists(tprint("%/x3", root)));
-    expect(rm(tprint("%/x3", root)) != "");                      // gone
-    expect_equal(rm(tprint("%/x3", root), force = true), "");
-    expect_equal(rm(a), "");
+    expect(rm(inside(tprint("%/x3", root))) != "");              // gone
+    expect_equal(rm(inside(tprint("%/x3", root)), force = true), "");
+    expect_equal(rm(inside(a)), "");
     expect(!exists(a));
 
     expect_equal(shell_basename("/a/b.txt"), "b.txt");
@@ -112,7 +126,7 @@ files_and_folders :: (t: *Test) {
 } @test
 
 links :: (t: *Test) {
-    root := copy_string(temp_dir(t),, temp);
+    root := scratch(t);
     mkdir(tprint("%/target", root));
     write_file(tprint("%/target/f", root), "f");
     error := ln_s("target", tprint("%/link", root));
@@ -122,7 +136,7 @@ links :: (t: *Test) {
     expect(is_link(tprint("%/link", root)));
     expect(is_file(tprint("%/link/f", root)));
     // rm of a link removes the link, never what it points to, even recursively.
-    expect_equal(rm(tprint("%/link", root), recursive = true), "");
+    expect_equal(rm(inside(tprint("%/link", root)), recursive = true), "");
     expect(!is_link(tprint("%/link", root)));
     expect(is_file(tprint("%/target/f", root)));
 } @test
@@ -130,20 +144,20 @@ links :: (t: *Test) {
 rm_of_read_only_files :: (t: *Test) {
     // Being read-only protects a file's contents, not its name: on Unix that's the folder's business, and Windows has
     // to be told. Git makes its objects read-only, so this is what `rm -r .git` meets.
-    root := copy_string(temp_dir(t),, temp);
+    root := scratch(t);
     read_only, ok := parse_mode("444");
     expect(ok);
     one := tprint("%/one", root);
     expect_equal(write_file(one, "x"), "");
-    expect_equal(chmod(one, read_only), "");
-    expect_equal(rm(one), "");
+    expect_equal(chmod(inside(one), read_only), "");
+    expect_equal(rm(inside(one)), "");
     expect(!exists(one));
     tree := tprint("%/.git/objects/ab", root);
     expect_equal(mkdir(tree, parents = true), "");
     object := tprint("%/cdef", tree);
     expect_equal(write_file(object, "blob"), "");
-    expect_equal(chmod(object, read_only), "");
-    expect_equal(rm(tprint("%/.git", root), recursive = true), "");
+    expect_equal(chmod(inside(object), read_only), "");
+    expect_equal(rm(inside(tprint("%/.git", root)), recursive = true), "");
     expect(!exists(tprint("%/.git", root)));
 } @test
 
@@ -204,7 +218,7 @@ text_built_ins :: (t: *Test) {
 } @test
 
 text_stages_match_values :: (t: *Test) {
-    path := copy_string(tprint("%/tee.txt", temp_dir(t)),, temp);
+    path := tprint("%/tee.txt", scratch(t));
     // The same commands as pipeline stages, fed by a Jai stage.
     feed :: (input: *Shell_Reader, output: *Shell_Writer, data: *void) -> string {
         write(output, KNOWN);

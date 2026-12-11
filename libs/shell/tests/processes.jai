@@ -9,7 +9,7 @@
 
 // Builds the child inside this test's temporary folder (a third of a second), and gives its path.
 build_child :: (t: *Test, name := "child") -> string {
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     source := tprint("%helper/child.jai", #filepath);
     #if OS == .WINDOWS exe := tprint("%/%.exe", dir, name);
     else exe := tprint("%/%", dir, name);
@@ -21,16 +21,6 @@ build_child :: (t: *Test, name := "child") -> string {
     _, error := run(c);
     expect_equal(error, "");
     return exe;
-}
-
-// Whether push_dir really got into the test's own folder. A test using relative paths returns if it didn't, or it would
-// work on whatever folder it was started in.
-entered :: (error: string, dir: string, loc := #caller_location) -> bool {
-    here, here_error := realpath(".");
-    there, there_error := realpath(dir);
-    ok := !error && dir != "" && !here_error && !there_error && here == there;
-    expect(ok, tprint("couldn't enter %: %", dir, error), loc = loc);
-    return ok;
 }
 
 a_crash_is_reported_as_one :: (t: *Test) {
@@ -125,7 +115,7 @@ capture_is_exact :: (t: *Test) {
 
 standard_input :: (t: *Test) {
     child := build_child(t);
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     big := talloc_string(3_000_000);
     for 0..big.count-1 big[it] = cast(u8) (#char "a" + it % 26);
     c := cmd(child, "count");
@@ -179,7 +169,7 @@ standard_input :: (t: *Test) {
 
 redirection :: (t: *Test) {
     child := build_child(t);
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     path := tprint("%/out é.txt", dir);
     read :: (path: string, loc := #caller_location) -> string {
         text, ok := read_entire_file(path,, temp);
@@ -257,7 +247,7 @@ redirection :: (t: *Test) {
 
     // A file made by a redirect can be rewritten by this program and removed, so no handle is left open.
     expect_equal(write_file(path, "again"), "");
-    expect_equal(rm(path), "");
+    expect_equal(rm(inside(path)), "");
     expect(!exists(path));
 
     // Failing to open is an error naming the path, not a crash.
@@ -332,7 +322,7 @@ environment :: (t: *Test) {
 
 working_directory :: (t: *Test) {
     child := build_child(t);
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     inner := tprint("%/in ner é", dir);
     expect_equal(mkdir(inner), "");
     c := cmd(child, "cwd");
@@ -364,7 +354,7 @@ working_directory :: (t: *Test) {
 scripts_go_back_to_where_they_were_started :: (t: *Test) {
     // jaic runs a script from the script's folder, whatever the shell's was, and script_start undoes that. The launcher
     // passes JAI_SHELL_START_DIR. A shell's PWD would do without it, except on Windows, where its shells don't set one.
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     want, want_error := realpath(dir);
     expect_equal(want_error, "");
     source := tprint("%helper/script.jai", #filepath);
@@ -608,7 +598,7 @@ is_beating :: (path: string) -> bool {
 
 kill_reaches_the_whole_tree :: (t: *Test) {
     child := build_child(t);
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     for force: bool.[false, true] {
         beat := tprint("%/beat%", dir, force);
         job, error := start(cmd(child, "tree", beat, "30000"));
@@ -649,7 +639,7 @@ kill_reaches_the_whole_tree :: (t: *Test) {
 
 timeout_reaches_the_whole_tree :: (t: *Test) {
     child := build_child(t);
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     beat := tprint("%/beat", dir);
     c := cmd(child, "tree", beat, "30000");
     c.timeout_ms = 1500;
@@ -675,7 +665,7 @@ timeout_reaches_the_whole_tree :: (t: *Test) {
 
 what_a_process_leaves_behind_does_not_hold_it_up :: (t: *Test) {
     child := build_child(t);
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     // A daemon's starter ends at once, with the daemon holding this program's real stderr, as in a shell.
     beat := tprint("%/beat", dir);
     began := current_time_monotonic();
@@ -708,7 +698,7 @@ what_a_process_leaves_behind_does_not_hold_it_up :: (t: *Test) {
 
 captures_are_read_to_their_end :: (t: *Test) {
     child := build_child(t);
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     // What a daemon writes after its starter has ended is part of the capture, however late, as with Python's
     // capture_output, and that's waited for.
     mark := tprint("%/alive", dir);
@@ -747,7 +737,7 @@ captures_are_read_to_their_end :: (t: *Test) {
 
 a_timeout_while_draining_kills_what_holds_the_pipe :: (t: *Test) {
     child := build_child(t);
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     // The program itself has ended, something in its group holds what's being captured, and the timeout comes then.
     beat := tprint("%/beat", dir);
     #if OS == .WINDOWS {
@@ -780,7 +770,7 @@ what_comes_after_a_kill_is_kept :: (t: *Test) {
 
 big_text_for_a_child_that_never_reads_is_not_a_hang :: (t: *Test) {
     child := build_child(t);
-    beat := tprint("%/beat", copy_string(temp_dir(t),, temp));
+    beat := tprint("%/beat", scratch(t));
     // What it leaves behind holds the read end, so the writing thread would block with a pipe that never drains.
     big := talloc_string(3_000_000);
     memset(big.data, #char "x", big.count);
@@ -867,7 +857,7 @@ extending_path :: (t: *Test) {
     real_jaic := copy_string(which("jaic"),, temp);
     #if OS == .WINDOWS decoy := tprint("%/jaic.exe", dir);
     else decoy := tprint("%/jaic", dir);
-    expect_equal(cp(child, decoy), "");
+    expect_equal(cp(child, inside(decoy)), "");
     {
         push_env("PATH", path_with(dir));
         expect(which("child") != "");
@@ -900,9 +890,9 @@ extending_path :: (t: *Test) {
 } @test
 
 cp_into_itself_and_links :: (t: *Test) {
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     push_error := push_dir(dir);
-    if !entered(push_error, dir) return;
+    if !entered(push_error) return;
     expect_equal(mkdir("a/b", parents = true), "");
     expect_equal(write_file("a/f", "x"), "");
     // However deep, and whether or not the folders on the way exist yet. An endless copy is the failure.
@@ -923,9 +913,9 @@ cp_into_itself_and_links :: (t: *Test) {
 } @test
 
 links_over_what_is_there :: (t: *Test) {
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     push_error := push_dir(dir);
-    if !entered(push_error, dir) return;
+    if !entered(push_error) return;
     expect_equal(write_file("target", "keep me"), "");
     error := ln_s("target", "link");
     #if OS == .WINDOWS { if contains(error, "needs a privilege") { skip(t, error); return; } }
@@ -950,7 +940,7 @@ links_over_what_is_there :: (t: *Test) {
 a_real_git_repository :: (t: *Test) {
     // A release script's day, against the real tool, on every platform: a commit message with everything in it, a
     // tag, and a clean-up of what git itself makes read-only.
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     if !which("git") { skip(t, "git isn't installed"); return; }
     repo := tprint("%/my project é", dir);
     expect_equal(mkdir(repo), "");
@@ -987,13 +977,13 @@ a_real_git_repository :: (t: *Test) {
     expect_equal(first, "line 1");
     free(first);
     // The repository's objects are read-only on Windows.
-    expect_equal(rm(tprint("%/.git", repo), recursive = true), "");
+    expect_equal(rm(inside(tprint("%/.git", repo)), recursive = true), "");
     expect(!exists(tprint("%/.git", repo)));
 } @test @timeout(120)
 
 a_kill_is_not_held_up_by_what_escaped_it :: (t: *Test) {
     child := build_child(t);
-    beat := tprint("%/beat", copy_string(temp_dir(t),, temp));
+    beat := tprint("%/beat", scratch(t));
     // The child's own background job is outside this job's process group on Unix, and has the pipe being captured.
     job, error := start(cmd(child, "tree-with-a-job", beat, "6000"), capture_output = true);
     expect_equal(error, "");
@@ -1051,7 +1041,7 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
             free(text);
         }
         // A program left behind writes to it long after, and lives. The same text in bash leaves the same marks.
-        dir := copy_string(temp_dir(t),, temp);
+        dir := scratch(t);
         script := tprint("(sleep 0.8; echo late >&2; echo ok >'%/mark') &", dir);
         _, error := run(cmd("sh", "-c", script));
         expect_equal(error, "");
@@ -1139,7 +1129,7 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
 
     a_group_number_stays_taken_until_the_end :: (t: *Test) {
         child := build_child(t);
-        dir := copy_string(temp_dir(t),, temp);
+        dir := scratch(t);
         // While wait reads a pipe something else holds, the job's first process has ended, and if it had been collected
         // its number could go to a stranger, whom a kill or Ctrl-C would then hit. So it's still a zombie: `ps` says so.
         pid_file := tprint("%/pid", dir);
@@ -1162,7 +1152,7 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
 
     a_finished_job_is_forgotten :: (t: *Test) {
         child := build_child(t);
-        dir := copy_string(temp_dir(t),, temp);
+        dir := scratch(t);
         // After more finished jobs than there are places to remember groups, a new one still gets its signal.
         beat := tprint("%/beat", dir);
         pid_file := tprint("%/pid", dir);
@@ -1180,7 +1170,7 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
 
     stopped_processes_are_woken_to_be_killed :: (t: *Test) {
         child := build_child(t);
-        dir := copy_string(temp_dir(t),, temp);
+        dir := scratch(t);
         // A timeout ends a stopped job as well.
         stopped := cmd("sh", "-c", "kill -STOP $$");
         stopped.timeout_ms = 500;
@@ -1226,7 +1216,7 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
 
     a_signal_reaches_a_stopped_job_under_a_subreaper :: (t: *Test) {
         child := build_child(t);
-        dir := copy_string(temp_dir(t),, temp);
+        dir := scratch(t);
         if !which("python3") { skip(t, "no python3 here"); return; }
         // Normally, this program's end orphans the group, and the system then wakes it. A subreaper in the same session
         // (a service manager, a container's init) means it isn't orphaned, so the signal passed on has to wake it.
@@ -1265,7 +1255,7 @@ PY
 
     cp_against_gnu :: (t: *Test) {
         child := build_child(t);
-        dir := copy_string(temp_dir(t),, temp);
+        dir := scratch(t);
         if !which("cp") { skip(t, "no cp here"); return; }
         // A tree with a program, a secret, a private folder and a read-only one, under several umasks, each compared
         // with what the system's cp -r makes of it.
@@ -1276,15 +1266,15 @@ PY
         expect_equal(write_file(tprint("%/secret", source), "x"), "");
         expect_equal(write_file(tprint("%/private/f", source), "x"), "");
         expect_equal(write_file(tprint("%/readonly/f", source), "x"), "");
-        expect_equal(chmod(tprint("%/tool", source), parse_mode("775")), "");
+        expect_equal(chmod(inside(tprint("%/tool", source)), parse_mode("775")), "");
         // Not passed on to a copy, by either. Empty, since a write would clear the bit by itself.
         expect_equal(write_file(tprint("%/setuid", source), ""), "");
-        expect_equal(chmod(tprint("%/setuid", source), parse_mode("4755")), "");
-        expect_equal(chmod(tprint("%/secret", source), parse_mode("600")), "");
-        expect_equal(chmod(tprint("%/private", source), parse_mode("700")), "");
-        expect_equal(chmod(tprint("%/readonly", source), parse_mode("555")), "");
+        expect_equal(chmod(inside(tprint("%/setuid", source)), parse_mode("4755")), "");
+        expect_equal(chmod(inside(tprint("%/secret", source)), parse_mode("600")), "");
+        expect_equal(chmod(inside(tprint("%/private", source)), parse_mode("700")), "");
+        expect_equal(chmod(inside(tprint("%/readonly", source)), parse_mode("555")), "");
         // Or nothing can remove this test's folder, or the clone it's in.
-        defer chmod(tprint("%/readonly", source), parse_mode("755"));
+        defer chmod(inside(tprint("%/readonly", source)), parse_mode("755"));
         names := string.["", "tool", "setuid", "secret", "private", "private/f", "readonly", "readonly/f"];
         // Not 111 on macOS: its own cp fails there (run 48466305054), taking the owner's search bit from what it just made.
         #if OS == .MACOS masks := string.["022", "077", "027", "002", "000", "011"];
@@ -1292,30 +1282,31 @@ PY
         for mask: masks {
             theirs := tprint("%/theirs-%", dir, mask);
             ours := tprint("%/ours-%", dir, mask);
-            _, error := run(cmd("sh", "-c", tprint("umask %; cp -r '%' '%'", mask, source, theirs)));
+            _, error := run(cmd("sh", "-c", tprint("umask %; cp -r '%' '%'", mask, source, inside(theirs))));
             expect_equal(error, "");
-            _, error = run(cmd(child, "cp-under-umask", mask, source, ours));
+            _, error = run(cmd(child, "cp-under-umask", mask, source, inside(ours)));
             expect_equal(error, "");
             // Parents come first, opened up once looked at, since some of these can't otherwise be looked inside or removed.
             for names {
-                a, b := tprint("%/%", ours, it), tprint("%/%", theirs, it);
+                a, b := ours, theirs;
+                if it a, b = tprint("%/%", ours, it), tprint("%/%", theirs, it);
                 expect_equal(mode_of(a), mode_of(b), tprint("[%] under umask %", it, mask));
-                if it == "" || it == "private" || it == "readonly" run(cmd("chmod", "u+rwx", a, b));
+                if it == "" || it == "private" || it == "readonly" run(cmd("chmod", "u+rwx", inside(a), inside(b)));
             }
         }
     } @test @timeout(120)
 
     a_secret_is_never_open_while_being_copied :: (t: *Test) {
         child := build_child(t);
-        dir := copy_string(temp_dir(t),, temp);
+        dir := scratch(t);
         // Big enough to take a while, with something watching the copy's permissions all the time it exists.
         source := tprint("%/secret", dir);
         big := NewArray(64 * 1024 * 1024, u8);
         defer array_free(big);
         expect_equal(write_file(source, cast(string) big), "");
-        expect_equal(chmod(source, parse_mode("600")), "");
+        expect_equal(chmod(inside(source), parse_mode("600")), "");
         copy := tprint("%/copy", dir);
-        c := cmd(child, "cp-under-umask", "022", source, copy);
+        c := cmd(child, "cp-under-umask", "022", source, inside(copy));
         job, error := start(c);
         expect_equal(error, "");
         seen_open := false;
@@ -1330,10 +1321,10 @@ PY
         // A private folder likewise, while it's being filled.
         private := tprint("%/private", dir);
         expect_equal(mkdir(private), "");
-        expect_equal(mv(source, tprint("%/secret", private)), "");
-        expect_equal(chmod(private, parse_mode("700")), "");
+        expect_equal(mv(inside(source), inside(tprint("%/secret", private))), "");
+        expect_equal(chmod(inside(private), parse_mode("700")), "");
         folder := tprint("%/folder", dir);
-        job, error = start(cmd(child, "cp-under-umask", "022", private, folder));
+        job, error = start(cmd(child, "cp-under-umask", "022", private, inside(folder)));
         expect_equal(error, "");
         seen_open = false;
         while is_running(*job) {
@@ -1346,9 +1337,9 @@ PY
     } @test @timeout(60)
 
     cp_again_over_what_it_made :: (t: *Test) {
-        dir := copy_string(temp_dir(t),, temp);
+        dir := scratch(t);
         push_error := push_dir(dir);
-        if !entered(push_error, dir) return;
+        if !entered(push_error) return;
         // Everything a tree can hold. The second run is an ordinary thing to do, and must not fail partway.
         expect_equal(mkdir("src/sub", parents = true), "");
         expect_equal(write_file("src/f", "x"), "");
@@ -1386,9 +1377,9 @@ PY
     } @test @timeout(60)
 
     cp_refuses_what_gnu_refuses :: (t: *Test) {
-        dir := copy_string(temp_dir(t),, temp);
+        dir := scratch(t);
         push_error := push_dir(dir);
-        if !entered(push_error, dir) return;
+        if !entered(push_error) return;
         expect_equal(write_file("a", "keep me"), "");
         check :: (source: string, dest: string, loc := #caller_location) {
             expect(cp(source, dest) != "", tprint("cp % %", source, dest), loc = loc);
@@ -1429,9 +1420,9 @@ PY
     } @test
 
     what_cp_keeps :: (t: *Test) {
-        dir := copy_string(temp_dir(t),, temp);
+        dir := scratch(t);
         push_error := push_dir(dir);
-        if !entered(push_error, dir) return;
+        if !entered(push_error) return;
         expect_equal(write_file("tool", "#!/bin/sh\necho it ran\n"), "");
         expect_equal(chmod("tool", parse_mode("755")), "");
         // A copied program still runs: the same command, run from the copy.
@@ -1507,7 +1498,7 @@ PY
 
     signals_to_this_program_reach_its_jobs :: (t: *Test) {
         child := build_child(t);
-        dir := copy_string(temp_dir(t),, temp);
+        dir := scratch(t);
         // What a terminal would have sent to the whole group has to get to a group of its own too, or Ctrl-C leaves
         // background jobs running. The child ends as the signal's default action says, and its job with it.
         for signal: string.["INT", "TERM", "HUP", "QUIT"] {
@@ -1635,7 +1626,7 @@ windows_programs :: (t: *Test) {
 
 windows_batch_tree_and_real_tools :: (t: *Test) {
     child := build_child(t);
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     // A `.cmd` wrapper, as npm and most of a Node toolchain are: killing it reaches what it started, not only cmd.exe.
     beat := tprint("%/beat", dir);
     wrapper := tprint("%/wrapper.cmd", dir);
@@ -1677,7 +1668,7 @@ windows_batch_tree_and_real_tools :: (t: *Test) {
 } @test @only(.WINDOWS) @timeout(120)
 
 windows_batch_files :: (t: *Test) {
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     batch := tprint("%/show args.cmd", dir);
     expect_equal(write_file(batch, "@echo off\r\necho %1 %2 %3\r\nexit /b 9\r\n"), "");
     // Run through cmd.exe, spaces and cmd's syntax staying inside the arguments, and the exit code coming back. %1
@@ -1707,9 +1698,9 @@ windows_batch_files :: (t: *Test) {
 } @test @only(.WINDOWS)
 
 copying_links :: (t: *Test) {
-    dir := copy_string(temp_dir(t),, temp);
+    dir := scratch(t);
     push_error := push_dir(dir);
-    if !entered(push_error, dir) return;
+    if !entered(push_error) return;
     expect_equal(mkdir("tree/folder", parents = true), "");
     expect_equal(write_file("tree/folder/inside", "x"), "");
     expect_equal(write_file("tree/file", "y"), "");
@@ -1744,7 +1735,7 @@ copying_links :: (t: *Test) {
 
 #if OS == .WINDOWS {
     windows_links_and_other_reparse_points :: (t: *Test) {
-        dir := copy_string(temp_dir(t),, temp);
+        dir := scratch(t);
         target := tprint("%/target", dir);
         expect_equal(mkdir(target), "");
         expect_equal(write_file(tprint("%/kept.txt", target), "kept"), "");
@@ -1758,10 +1749,10 @@ copying_links :: (t: *Test) {
         // A junction is a link in a copy too, and comes back as one.
         tree := tprint("%/tree", dir);
         expect_equal(mkdir(tree), "");
-        expect_equal(cp(junction, tprint("%/j", tree), recursive = true), "");
+        expect_equal(cp(junction, inside(tprint("%/j", tree)), recursive = true), "");
         expect(is_link(tprint("%/j", tree)));
         expect(is_file(tprint("%/j/kept.txt", tree)));
-        expect_equal(rm(junction), "");
+        expect_equal(rm(inside(junction)), "");
         expect(!exists(junction));
         expect(exists(tprint("%/kept.txt", target)));
         expect(!is_link(target));

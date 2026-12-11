@@ -71,7 +71,7 @@ output_trims_newlines :: (t: *Test) {
 } @test
 
 redirect_to_file_and_append :: (t: *Test) {
-    path := copy_string(tprint("%/out.txt", temp_dir(t)),, temp);
+    path := tprint("%/out.txt", scratch(t));
     c := system_shell("echo first");
     c.stdout = to_file(path);
     _, error := run(c);
@@ -105,7 +105,7 @@ per_command_environment :: (t: *Test) {
 } @test
 
 scoped_env_and_dir_come_back :: (t: *Test) {
-    root := copy_string(temp_dir(t),, temp);
+    root := scratch(t);
     before := copy_string(shell_cwd(),, temp);
     inner :: (root: string) -> error: string {
         push_env("JAI_SHELL_SCOPED", "inside");
