@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Puts together the kit that goes to the machine with the official compiler, from one commit of this repository:
+#
+#   bash tests/official/libs/assemble.sh [--no-models] [--streaming] <commit> <new folder>
+#
+# The folder then needs no network and no Jacket. The same commit and options give the same files, byte for byte (compare
+# SHA256SUMS). What isn't in the repository is downloaded and checked against the checksums the commit pins:
+#   BLAKE3's and libebur128's C sources         bindings/*/tools/build_libs.jai
+#   sherpa-onnx's published static archive      bindings/sherpa-onnx/tools/prebuilts.sha256
+#   the voice and speech models                 bindings/sherpa-onnx/tools/fetch_model.jai
+# Downloads are kept in KIT_CACHE (default: ${TMPDIR:-/tmp}/jai-libs-kit-cache), named by checksum.
+#
+# --no-models leaves the models out (30 MB less), so what needs one is skipped. --streaming adds the streaming recognizer (44 MB).
+# Needs git, curl, tar, unzip, sha256sum, sed and grep.
+set -euo pipefail
+export LC_ALL=C
+die() { echo "assemble.sh: $*" >&2; exit 1; }
+
+models="vad offline"
+while [ $# -gt 0 ]; do case "$1" in
+    --no-models) models=""; shift;;
+    --streaming) models="$models online"; shift;;
+    --*) die "unknown option $1";;
+    *) break;;
+esac; done
+[ $# -eq 2 ] || die "usage: assemble.sh [--no-models] [--streaming] <commit> <new folder>"
+repo=$(cd "$(dirname "$0")/../../.." && pwd)
+commit=$(git -C "$repo" rev-parse --verify "$1^{commit}") || die "no such commit: $1"
+[ ! -e "$2" ] || die "$2 exists already"
+mkdir -p "$2"; kit=$(cd "$2" && pwd)
+cache=${KIT_CACHE:-${TMPDIR:-/tmp}/jai-libs-kit-cache}; mkdir -p "$cache"
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+
+show() { git -C "$repo" show "$commit:$1"; }
+# fetch <url> <sha256>: prints the path of the checked download.
+fetch() {
+    local file="$cache/$2"
+    if ! [ -f "$file" ] || ! echo "$2  $file" | sha256sum -c --status; then
+        curl -fsSL --retry 3 -o "$file.part" "$1" || die "can't download $1"
+        echo "$2  $file.part" | sha256sum -c --status || die "$1 doesn't have the pinned checksum"
+        mv "$file.part" "$file"
+    fi
+    echo "$file"
+}
+constant() { show "$1" | sed -n "s/^$2 *:: *\"\\(.*\\)\";.*/\\1/p"; }
+
+# 1. The kit's own files.
+git -C "$repo" archive "$commit" tests/official/libs | tar -x -C "$work"
+cp -R "$work/tests/official/libs/." "$kit/"
+command rm "$kit/assemble.sh"
+show LICENSE > "$kit/licenses/jai-libs-LICENSE"
+show NOTICE > "$kit/licenses/jai-libs-NOTICE"
+
+# 2. The libraries: modules, examples, tests and licenses, without what only maintainers or Jacket use.
+for lib in bindings/sherpa-onnx libs/midi bindings/ebur128 bindings/blake3; do
+    git -C "$repo" archive "$commit" "$lib" | tar -x -C "$work"
+    name=$(basename "$lib"); from="$work/$lib"
+    mkdir -p "$kit/libs/$name"
+    command rm -rf "$from/tools" "$from/vendor/include" "$from/tests/compile_fail" "$from/examples/audio_plugin_events" \
+        "$from/jacket.toml" "$from/jai-libs.toml" "$from/.gitignore" "$from/README.md"
+    cp -R "$from/." "$kit/libs/$name/"
+done
+
+# The generator stage: our scripts, the headers as committed (their licenses are in libs/*/vendor/licenses), and their versions.
+for lib in sherpa-onnx ebur128; do
+    mkdir -p "$kit/generate/$lib/tools" "$kit/generate/$lib/vendor/include"
+    show "bindings/$lib/tools/generate.jai" > "$kit/generate/$lib/tools/generate.jai"
+    for header in $(git -C "$repo" ls-tree --name-only "$commit" "bindings/$lib/vendor/include/"); do
+        show "$header" > "$kit/generate/$lib/vendor/include/$(basename "$header")"
+        echo "$lib $(constant "bindings/$lib/tools/build_libs.jai" VERSION), $(basename "$header")" >> "$kit/generate/$lib/HEADER_VERSION"
+    done
+done
+
+# 3. C sources, as text.
+mkdir -p "$kit/sources/blake3" "$kit/sources/ebur128" "$work/c"
+zip=$(fetch "$(constant bindings/blake3/tools/build_libs.jai URL)" "$(constant bindings/blake3/tools/build_libs.jai SHA256)")
+unzip -q "$zip" -d "$work/c"
+for f in blake3.c blake3_dispatch.c blake3_portable.c blake3.h blake3_impl.h; do cp "$work"/c/BLAKE3-*/c/$f "$kit/sources/blake3/"; done
+tgz=$(fetch "$(constant bindings/ebur128/tools/build_libs.jai URL)" "$(constant bindings/ebur128/tools/build_libs.jai SHA256)")
+tar -xzf "$tgz" -C "$work/c"
+for f in ebur128.c ebur128.h queue/sys/queue.h; do cp "$work"/c/libebur128-*/ebur128/$f "$kit/sources/ebur128/"; done
+
+# 4. sherpa-onnx's archive, still packed. The one binary that isn't data.
+version=$(constant bindings/sherpa-onnx/tools/fetch.jai VERSION)
+sum=$(show bindings/sherpa-onnx/tools/prebuilts.sha256 | sed -n 's/^\([0-9a-f]*\)  sherpa-onnx-linux-x64.tar.gz$/\1/p')
+mkdir -p "$kit/archives"
+cp "$(fetch "https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-$version/sherpa-onnx-linux-x64.tar.gz" "$sum")" \
+    "$kit/archives/sherpa-onnx-linux-x64.tar.gz"
+
+# 5. Models, by the URLs and checksums in fetch_model.jai.
+for model in $models; do
+    show bindings/sherpa-onnx/tools/fetch_model.jai | sed -n "/^    \\.{ \"$model\",/,/^    \\] },/p" |
+        sed -n 's/^        \.{ "\(.*\)", "\([0-9a-f]\{64\}\)", "\(.*\)" },$/\1 \2 \3/p' > "$work/files"
+    [ -s "$work/files" ] || die "no model named $model in fetch_model.jai"
+    while read -r url sum path; do
+        mkdir -p "$kit/models/$(dirname "$path")"
+        cp "$(fetch "$url" "$sum")" "$kit/models/$path"
+    done < "$work/files"
+done
+
+# 6. Nothing from this machine, no stray build output, and the checksums.
+find "$kit" -type f -exec chmod 644 {} +
+bad=$(grep -rIlE '(^|[^A-Za-z0-9.])/(home|Users|projects)/[A-Za-z]' "$kit" --include='*.jai' --include='*.c' --include='*.h' --include='*.md' --include='*.txt' --exclude-dir=licenses || true)
+[ -z "$bad" ] || die "these files name a folder of somebody's machine: $bad"
+bad=$(find "$kit" -type f \( -name '*.a' -o -name '*.so' -o -name '*.o' -o -name '*.exe' -o -name '*.bin' \))
+[ -z "$bad" ] || die "compiled files in the kit: $bad"
+echo "$commit" > "$kit/COMMIT"
+(cd "$kit" && find . -type f ! -name SHA256SUMS | sort | xargs -d '\n' sha256sum > SHA256SUMS)
+echo "assemble.sh: $kit, from $commit"
+echo "assemble.sh: $(find "$kit" -type f | wc -l) files, $(du -sb --apparent-size "$kit" | cut -f1) bytes"
+echo "assemble.sh: SHA256SUMS has $(sha256sum "$kit/SHA256SUMS" | cut -d' ' -f1)"

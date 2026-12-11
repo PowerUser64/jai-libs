@@ -1,0 +1,27 @@
+What this kit contains, and under which terms
+
+jai-libs itself (run_libs.jai, testing/, questions/, selftest/, csrc/, libs/): MIT, see jai-libs-LICENSE and jai-libs-NOTICE.
+
+archives/sherpa-onnx-linux-x64.tar.gz: jai-libs' published static archive of sherpa-onnx 2.0.3 with ONNX Runtime, from
+https://github.com/PowerUser64/jai-libs/releases (the release named in libs/sherpa-onnx's tools/fetch.jai). sherpa-onnx is
+Apache-2.0, ONNX Runtime MIT, libstdc++ and libgcc GPL-3.0 with the GCC Runtime Library Exception; every part's license is in
+libs/sherpa-onnx/vendor/licenses/.
+
+sources/blake3/: BLAKE3's C code, unchanged: CC0-1.0, Apache-2.0, or Apache-2.0 with the LLVM exception, as you choose. Texts in
+libs/blake3/vendor/licenses/.
+
+sources/ebur128/: libebur128's C code, unchanged: MIT, with queue.h under BSD-3-Clause and parts from R128Scan. Texts in
+libs/ebur128/vendor/licenses/.
+
+models/silero_vad_v5.onnx: Silero VAD v5, MIT (silero-vad-LICENSE), https://github.com/snakers4/silero-vad
+
+models/sherpa-onnx-zipformer-small-en-2023-06-26/ (*.onnx, tokens.txt): Apache-2.0, as its page says:
+https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26. The text is
+libs/sherpa-onnx/vendor/licenses/sherpa-onnx-LICENSE.
+
+models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/ (only in a kit assembled with --streaming): Apache-2.0, as its page
+says: https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17
+
+models/*/test_wavs/: three recordings and their transcripts from LibriSpeech (Vassil Panayotov, Guoguo Chen, Daniel Povey and
+Sanjeev Khudanpur), CC BY 4.0, https://www.openslr.org/12. The recordings are unchanged but for their format, WAV, and the rate
+of 8k.wav.
