@@ -202,6 +202,7 @@ Miniaudio_Device_Info :: struct {
 Miniaudio_Device_Id :: struct {
     bytes: [256] u8;
 }
+#assert align_of(Miniaudio_Device_Id) == 1; // list_devices relies on it
 
 // A format a device takes as it is, without miniaudio converting. Zero in a field means anything.
 Miniaudio_Native_Format :: struct {
@@ -547,7 +548,8 @@ list_devices :: (audio: *Miniaudio_Context, kind: Miniaudio_Device_Kind, procedu
         src := *infos[it_index];
         it.name = copy_string(to_string(src.name.data));
         it.is_default = src.is_default != 0;
-        it.id = New(Miniaudio_Device_Id, false);
+        id := NewArray(1, Miniaudio_Device_Id, false); // not initialized: the next line writes all of it
+        it.id = id.data; // where the allocation starts, since the type's alignment is 1, so free_devices can free it
         memcpy(it.id, *src.id, size_of(Miniaudio_Device_Id));
     }
     return result, .{};

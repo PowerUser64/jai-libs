@@ -24,8 +24,8 @@ svf_float32 :: (b: *Bench) {
     init(*s, .LOWPASS, 1000, 48000, 2);
     buffer := make_block(float32);
     set_items(b, BLOCK);
-    for b process(*s, black_box(buffer));
-    black_box(buffer[0]);
+    for b process(*s, buffer);
+    finished = buffer[0];
 } @bench
 svf_float32_modulated :: (b: *Bench) {
     s: Svf(float32);
@@ -34,11 +34,14 @@ svf_float32_modulated :: (b: *Bench) {
     cutoff := make_block(float32);
     for *cutoff it.* = 200 + 5000 * abs(it.*);
     set_items(b, BLOCK);
-    for b process(*s, black_box(buffer), buffer, cutoff);
-    black_box(buffer[0]);
+    for b process(*s, buffer, buffer, cutoff);
+    finished = buffer[0];
 } @bench
 
 #scope_file
+
+// Each benchmark stores a result here when it's done, so the work it timed can't be left out as unused.
+finished: float64;
 
 make_block :: ($T: Type) -> [] T {
     buffer := NewArray(BLOCK, T);
@@ -51,8 +54,8 @@ run_biquad :: (b: *Bench, $T: Type) {
     init(*f, design_rbj(.LOWPASS, 1000, 48000));
     buffer := make_block(T);
     set_items(b, BLOCK);
-    for b process(*f, black_box(buffer));
-    black_box(buffer[0]);
+    for b process(*f, buffer);
+    finished = buffer[0];
 }
 
 run_sos :: (b: *Bench, $T: Type) {
@@ -60,6 +63,6 @@ run_sos :: (b: *Bench, $T: Type) {
     init(*f, design_butterworth(16, 1000, 48000));
     buffer := make_block(T);
     set_items(b, BLOCK * f.count);
-    for b process(*f, black_box(buffer));
-    black_box(buffer[0]);
+    for b process(*f, buffer);
+    finished = buffer[0];
 }

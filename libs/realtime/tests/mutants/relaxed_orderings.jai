@@ -6,6 +6,8 @@
 #import "realtime"()(REALTIME_TEST_MUTANT = 1);
 #import,dir "../shared";
 
+#assert REALTIME_TEST_ORDERED_ATOMICS "on Jacket the library uses the ordered atomics";
+
 main :: () {
     require_catch := false;
     for get_command_line_arguments() if it == "--require-catch" require_catch = true;

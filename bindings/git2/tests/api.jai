@@ -49,6 +49,31 @@ https_uses_the_platform_s_tls :: (t: *Test) {
     expect_equal(git2_set_timeouts(0, 0).code, Git_Error_Code.OK);
 } @test
 
+// The first use of the library looks for a bundle, so the variable is set before it. Each test has its own process.
+#if OS == .LINUX {
+    Bundle_Files :: #import "File";
+    Bundle_Utilities :: #import "File_Utilities";
+    bundle_libc :: #system_library "libc";
+    bundle_setenv :: (name: *u8, value: *u8, overwrite: s32) -> s32 #foreign bundle_libc "setenv";
+
+    ssl_cert_file_names_the_bundle :: (t: *Test) {
+        SYSTEM :: "/etc/ssl/certs/ca-certificates.crt";
+        if !Bundle_Utilities.file_exists(SYSTEM) skip(t, "no system bundle to copy");
+        pin_temp_dir(t);
+        mine := tprint("%/bundle.pem", temp_dir(t));
+        text, ok := Bundle_Files.read_entire_file(SYSTEM,, temp);
+        require(ok && Bundle_Files.write_entire_file(mine, text));
+        bundle_setenv("SSL_CERT_FILE".data, temp_c_string(mine), 1);
+        expect_equal(git2_certificate_location(), mine);
+    } @test
+
+    ssl_cert_file_that_is_missing_is_passed_over :: (t: *Test) {
+        bundle_setenv("SSL_CERT_FILE".data, "/no/such/bundle.pem".data, 1);
+        location := git2_certificate_location();
+        expect(location != "" && location != "/no/such/bundle.pem", location);
+    } @test
+}
+
 errors_read_as_text :: (t: *Test) {
     expect_equal(error_text(.{}), "no error");
     error := Git_Error.{ .NOT_FOUND, .REPOSITORY, "git2.open_repository: could not find repository" };

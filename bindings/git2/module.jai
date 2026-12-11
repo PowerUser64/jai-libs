@@ -2944,12 +2944,12 @@ Ssh_String :: #import "String";
     GetEnvironmentVariableA :: (name: *u8, buffer: *u8, size: u32) -> u32 #foreign ssh_kernel32;
     ssh_variable_is_set :: (name: string) -> bool { return GetEnvironmentVariableA(temp_c_string(name), null, 0) > 1; }
 } else {
-    Ssh_Env :: #import "Extensions/Environment";
-    ssh_variable_is_set :: (name: string) -> bool { return Ssh_Env.has_environment_variable(name); }
+    git2_libc :: #system_library "libc";
+    git2_getenv :: (name: *u8) -> *u8 #foreign git2_libc "getenv";
+    ssh_variable_is_set :: (name: string) -> bool { return git2_getenv(temp_c_string(name)) != null; }
 }
 
 #if OS == .LINUX {
-    Env :: #import "Extensions/Environment";
     Files :: #import "File_Utilities";
 
     CA_FILES :: string.[
@@ -2960,9 +2960,16 @@ Ssh_String :: #import "String";
         "/etc/ssl/cert.pem",
     ];
 
+    // The variable's value in temporary storage, or "" when it isn't set.
+    environment_value :: (name: string) -> string {
+        value := git2_getenv(temp_c_string(name));
+        if !value return "";
+        return copy_string(to_string(value),, temp);
+    }
+
     // mbedTLS has no idea where the system keeps its certificates, so libgit2 is told, as OpenSSL would be.
     find_ca_certificates :: () {
-        file := Env.environment_variable("SSL_CERT_FILE");
+        file := environment_value("SSL_CERT_FILE");
         if !file || !Files.file_exists(file) {
             file = "";
             for CA_FILES if Files.file_exists(it) {
@@ -2974,7 +2981,7 @@ Ssh_String :: #import "String";
             if C.git2_jai_set_ssl_cert_locations(temp_c_string(file), null) == 0 remember_certificate_location(file, is_folder = false);
             return;
         }
-        folder := Env.environment_variable("SSL_CERT_DIR");
+        folder := environment_value("SSL_CERT_DIR");
         if !folder || !Files.is_directory(folder) folder = "/etc/ssl/certs";
         if Files.is_directory(folder) && C.git2_jai_set_ssl_cert_locations(null, temp_c_string(folder)) == 0 {
             remember_certificate_location(folder, is_folder = true);
