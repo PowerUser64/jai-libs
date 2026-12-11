@@ -11,7 +11,7 @@ run, and whether each of its tests passes. It needs no network and no Jacket.
 | `ebur128` | A small C binding with enums, macros over `for`, and polymorphic procedures with `#modify` |
 | `blake3` | The smallest C binding |
 
-**Nothing here has run on the official compiler yet.** The results below are Jacket's.
+It ran once on the official compiler, in round 6 (below). What has changed since has run on Jacket only.
 
 ## Put the kit together
 
@@ -54,11 +54,15 @@ official compiler. The comment at the top of each says which library needs it.
 put on the import path under that name. Two lines say how it was found:
 
 - `#import "Extensions/Testing"` finds ours: the test files run unchanged.
-- It doesn't: that one line is replaced with `#import "jai_libs_testing"`, in copies. Likewise `#import "library/c"` becomes `#import,dir "../c"` where a
-  module name with a slash isn't found.
+- It doesn't: that one line is replaced with `#import "jai_libs_testing"`, in copies.
+
+Only procedures that the test file itself declares are taken for tests: the official standard library has a procedure noted `@test` too.
 
 The kit then checks itself: 15 tests that end in each way a test can, 13 of them failures, and a file with a type error. If `kit
 check` fails, ignore the results after it.
+
+The official compiler keeps object files in `.build/` beside a program's source, and fails where it can't make that folder. So every program is
+compiled from a place under `.out/` where the kit has made it.
 
 **Each library**, in this order:
 
@@ -67,13 +71,13 @@ check` fails, ignore the results after it.
 | `archive` | The static archive couldn't be unpacked, or BuildCpp couldn't build it. |
 | `module x/c`, `module x` | The raw C API, then the library, doesn't type-check. Nothing is linked. "It can be imported, but not every procedure type-checks" means that programs not using the broken part could still work. |
 | `module x without link.jai's compile-time checks` | (sherpa-onnx) The same with `c/link.jai`, which runs code while compiling, replaced by one `#library` line. If these pass where those above fail, that file is the problem, and the later steps use the replacement. |
-| `example` | It didn't compile, didn't link, or didn't run: the line says which. For linking, it names undefined symbols. |
+| `example` | It didn't compile, didn't link, or didn't run: the line says which. For linking, it names undefined symbols. If an archive doesn't link, `csrc/crt_extras.c` is added to the staged copy, with what a C compiler's own link supplies (`__dso_handle`, `atexit`, `__popcountdi2`), and the later steps use that. |
 | `tests/file.jai` | The file didn't compile. |
 | `tests/file.jai: test` | That test failed: the place and the first failed check, or how its process ended. |
 
 sherpa-onnx's stages are these lines: 1 is `module`; 2 is `example hello`, with `question glibc_version` and `archive`; 3 is `tests/basic.jai` and
-`tests/api.jai`; 4 is `example transcribe_file`, `example vad` and `tests/models.jai`; 5 is the other examples. Its layout checks are the 606 `#assert`s in
-`c/module.jai`, with sizes and offsets from a C compiler: a wrong layout is a `module sherpa-onnx/c` failure, at a line with an `#assert`.
+`tests/api.jai`; 4 is `example transcribe_file`, `example vad` and `tests/models.jai`; 5 is the other examples. Its layout checks are the `check_layout` lines in `c/module.jai`, with sizes, alignments and offsets from a C compiler: a wrong layout is a
+`module sherpa-onnx/c` failure, at `check_layout`.
 
 ## The generator stage
 
@@ -83,25 +87,48 @@ Last, the compiler's own `Bindings_Generator` on two of our headers, sherpa-onnx
    library is told apart from a failure in our code.
 2. `our tools/generate.jai`: the script the project uses, unchanged. Then the same with only the options that passed. Each is tried in `#run`, and
    if that fails, as a compiled program.
-3. Whether what they made type-checks, and whether it agrees with our committed `c/module.jai`: struct sizes, alignments, field
+3. `<library> on the generated module`: the library with that module in place of our committed `c/module.jai`. It type-checks, `hello` runs, and for
+   sherpa-onnx a clip is transcribed. So if our raw module fails, this still shows whether the rest of the library works.
+4. Whether what they made type-checks, and whether it agrees with our committed `c/module.jai`: struct sizes, alignments, field
    offsets and types, enum members, procedure types and constants, read from both with `type_info` by `generator/compare.jai`. Each
    difference is a line. Parameter names, linked C symbols, comments and order can't be compared that way.
 
 The generated files are in `.out/generated/<library>/`, and are never printed. A line says if one names a folder of the machine.
 
-## Results on Jacket
+## Results
 
-Jacket 0.45.0, Linux x64, 2026-12-11, in a sandbox without network. The release and a source build gave the same lines, in about 40 s.
+### Official compiler, round 6
+
+2026-12-11, linux-x64, kit 11f431b, every file unmodified, no version reported: 33 PASS, 57 FAIL. A few causes were behind the failures:
+
+| What failed | Why | Since then |
+| --- | --- | --- |
+| sherpa-onnx, ebur128, blake3: the raw modules, so everything | `align_of` and `offset_of` don't exist there | The checks use `type_info` (`tools/translate`) |
+| `tests/api.jai` in sherpa-onnx and blake3 | The raw module imported from a test, beside the library's own `#import,file "c/module.jai"`, is a second module with types of its own | Each library offers its raw module as `Sherpa_C`, `Ebur128_C` and `Blake3_C` |
+| midi: `ump.jai` line 291 | `u32 \| (ifx x then 2 else 0)`: the `ifx` is an `s64` | `cast(u32)` in it |
+| The kit's own check, and midi's `messages` and `notes` tests | Discovery took a procedure noted `@test` in the standard library for one of the file's | See "kit" above |
+| 13 of 16 questions | No `.build/` folder could be made beside them | See "kit" above |
+| The generator's 4 comparisons | `cast(Type) info` is invalid there, in `generator/compare.jai` | Written differently |
+
+What worked: midi's 3 examples and its 10 tests of `smf.jai`; building both C archives with BuildCpp; unpacking the sherpa-onnx archive; and the
+generator stage except the comparisons. Both `tools/generate.jai` scripts ran unchanged in `#run`, and every option did what it should. The
+modules they made were brought back and compared on Jacket: they agree with our committed ones on every fact, 1267 for sherpa-onnx and 139 for
+ebur128. With them in place of ours, both libraries pass all their tests on Jacket. A script that doesn't set `add_generator_command = false`
+gets the command line, with its folders, at the top of the file.
+
+### Jacket
+
+0.45.0, Linux x64, 2026-12-11, in a sandbox without network, in about 30 s: 210 PASS, 0 FAIL, 11 SKIP.
 
 | | PASS | FAIL | SKIP |
 | --- | --- | --- | --- |
-| questions | 15 | 0 | 0 |
+| questions | 18 | 0 | 0 |
 | kit | 2 | 0 | 0 |
 | sherpa-onnx | 50 | 0 | 10 |
 | midi | 42 | 0 | 0 |
 | ebur128 | 43 | 0 | 1 |
 | blake3 | 30 | 0 | 0 |
-| generator | 20 | 0 | 0 |
+| generator | 25 | 0 | 0 |
 
 Tests run, against `jacket test` for the same library:
 
