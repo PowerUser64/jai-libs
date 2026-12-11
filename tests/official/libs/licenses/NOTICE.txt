@@ -2,7 +2,8 @@ What this kit contains, and under which terms
 
 jai-libs itself (run_libs.jai, testing/, questions/, selftest/, csrc/, libs/): MIT, see jai-libs-LICENSE and jai-libs-NOTICE.
 
-archives/sherpa-onnx-linux-x64.tar.gz: jai-libs' published static archive of sherpa-onnx 2.0.3 with ONNX Runtime, from
+archives/sherpa-onnx-linux-x64.tar.gz: jai-libs' published static library of sherpa-onnx 2.0.3 with ONNX Runtime, unchanged but packed
+on its own (archives/FROM.txt has both checksums), from
 https://github.com/PowerUser64/jai-libs/releases (the release named in libs/sherpa-onnx's tools/fetch.jai). sherpa-onnx is
 Apache-2.0, ONNX Runtime MIT, libstdc++ and libgcc GPL-3.0 with the GCC Runtime Library Exception; every part's license is in
 libs/sherpa-onnx/vendor/licenses/.

@@ -11,7 +11,7 @@
 # Downloads are kept in KIT_CACHE (default: ${TMPDIR:-/tmp}/jai-libs-kit-cache), named by checksum.
 #
 # --no-models leaves the models out (30 MB less), so what needs one is skipped. --streaming adds the streaming recognizer (44 MB).
-# Needs git, curl, tar, unzip, sha256sum, sed and grep.
+# Needs git, curl, GNU tar, gzip, unzip, sha256sum, sed and grep.
 set -euo pipefail
 export LC_ALL=C
 die() { echo "assemble.sh: $*" >&2; exit 1; }
@@ -83,9 +83,14 @@ for f in ebur128.c ebur128.h queue/sys/queue.h; do cp "$work"/c/libebur128-*/ebu
 # 4. sherpa-onnx's archive, still packed. The one binary that isn't data.
 version=$(constant bindings/sherpa-onnx/tools/fetch.jai VERSION)
 sum=$(show bindings/sherpa-onnx/tools/prebuilts.sha256 | sed -n 's/^\([0-9a-f]*\)  sherpa-onnx-linux-x64.tar.gz$/\1/p')
-mkdir -p "$kit/archives"
-cp "$(fetch "https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-$version/sherpa-onnx-linux-x64.tar.gz" "$sum")" \
-    "$kit/archives/sherpa-onnx-linux-x64.tar.gz"
+mkdir -p "$kit/archives" "$work/sherpa"
+published=$(fetch "https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-$version/sherpa-onnx-linux-x64.tar.gz" "$sum")
+# The published file has the packer's user name in its headers, and the whole binding. Only the library goes in, with neutral headers.
+library=sherpa-onnx/lib/linux-x64/libsherpa-onnx.a
+tar -xzf "$published" -C "$work/sherpa" "$library"
+tar -c --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 --mode=644 -C "$work/sherpa" "$library" |
+    gzip -9n > "$kit/archives/sherpa-onnx-linux-x64.tar.gz"
+echo "$(sha256sum "$work/sherpa/$library" | cut -d' ' -f1)  $library, from the release file with sha256 $sum" > "$kit/archives/FROM.txt"
 
 # 5. Models, by the URLs and checksums in fetch_model.jai.
 for model in $models; do
