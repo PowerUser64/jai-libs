@@ -103,8 +103,11 @@ os_open_write :: (path: string, append: bool) -> Fd, error: string {
 }
 
 os_open_null :: (for_writing: bool) -> Fd, error: string {
-    if for_writing return os_open_write("/dev/null", false);
-    return os_open_read("/dev/null");
+    fd: Fd;
+    error: string;
+    if for_writing fd, error = os_open_write("/dev/null", false);
+    else           fd, error = os_open_read("/dev/null");
+    return fd, error;
 }
 
 // Pump threads write into pipes whose reader may have gone. On Linux the SIGPIPE goes to the writing thread, so with it

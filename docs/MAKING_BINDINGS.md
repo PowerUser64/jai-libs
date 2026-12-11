@@ -201,6 +201,18 @@ Add `examples/hello.jai`, which must run with no arguments or downloads, and exa
 
 Fence the examples in doc comments, ending in an `assert`, and `jacket test` runs them as tests.
 
+### Tests that change files
+
+On 2026-12-10 a test called `rm(home, recursive = true, force = true)`, trusting the guard it was testing to refuse. The guard was switched off at the time, and part of a real home folder was deleted. A test must be harmless even when the code it tests is wrong.
+
+- **Never aim a call that deletes, moves, overwrites or changes permissions at a real home, root, system or working folder,** not even to check that it's refused. Test a refusal by calling the code that decides it, with nothing that could carry it out: split the decision from the deletion, or give it a model of a file system in memory.
+- **Never pass a destructive command as text,** such as `"; rm -rf /"` to check quoting. Use `"; echo injected"`.
+- **Work in a new folder the test makes itself,** inside the one `jacket test` gives it. Not `/dev/shm`, not a fixed name in `/tmp`, not the working folder.
+- **Pass every path through a check before the call,** one that ends the program if the path is empty, outside that folder, has `.` or `..` in it, or goes through a link. [libs/shell/tests/helper/scratch.jai](../libs/shell/tests/helper/scratch.jai) does this: `rm(inside(path))`. The check must not use the library under test.
+- **A test with relative paths stops if it didn't get into its own folder.** Check after changing directory, not only the error it returned.
+- **Code that's been broken on purpose, to see a test fail, must have nothing real to delete.** If it decides or carries out a deletion, run it only against a model.
+- Keep tests on a real file system few: what only the system can show, such as permissions, links and read-only files.
+
 ## 7. Write the README
 
 Quick start first, with a program someone can paste. Then what you need, the API, how to regenerate, and the wrapped library's license. Only claim what has been run: list which platforms ran and which were only compile-checked.
