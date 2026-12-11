@@ -36,6 +36,9 @@ Orm_Partial :: struct(T: Type, fields: string) {
     #insert #run partial_body(T, fields);
 }
 
+// With Jacket. Below is the same for a compiler without `@Interpolates`: see "Holes without @Interpolates" further down.
+#if #exists(BUILD_OS) && !ORM_TEST_OWN_HOLES {
+
 // Raw SQL with its values written where they go, as real code:
 //
 // ```jai
@@ -67,9 +70,13 @@ Orm_Partial :: struct(T: Type, fields: string) {
 // }
 // ```
 //
+// A hole is `%name`, with any `.member` and `[index]` after it, or `%(expression)`. Without holes, `%` or `?` takes the next
+// argument after the SQL; holes and such arguments don't mix. Holes need the SQL written in the call to `query` itself: with
+// Jacket, they don't work in a constant, or through `#bake_arguments`.
+//
 // Each hole becomes a bound parameter, so a value can't change the SQL. `%%` is a percent sign, so SQL's modulo is
-// written `age %% 2`; inside '...' a `%` is just text. A program can bake a schema to check the SQL while compiling, as
-// with [fetch_checked]: `q :: #bake_arguments query(schema = SCHEMA);`.
+// written `age %% 2`; inside '...' a `%` is just text. Give it `schema = SCHEMA` to check the SQL while compiling, as
+// [fetch_checked] does.
 query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
 #modify { return fetch_modify(T, D); }
 #expand {
@@ -78,6 +85,20 @@ query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $
     rows, err := fetch(db, T, SQL, ..args, allow_extra = allow_extra);
     return rows, err;
 } @Interpolates("sql")
+
+} else {
+
+// [query] with the holes expanded here.
+query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
+#modify { return fetch_modify(T, D); }
+#expand {
+    SQL :: #run own_holes_to_parameters(sql);
+    #if schema.count #run check_query(schema, T, SQL, allow_extra, call, count_arguments = false);
+    #insert #run query_code(sql, call); // rows, err := fetch(...), with the holes' values
+    return rows, err;
+}
+
+}
 
 #scope_module
 
@@ -158,6 +179,203 @@ holes_to_parameters :: (sql: string) -> string {
         }
     }
     return builder_to_string(*b);
+}
+
+// ---- Holes without @Interpolates -----------------------------------------------------------------------------------
+
+// Jacket turns the holes into arguments itself, for `@Interpolates`, and its errors point into the SQL. A compiler without
+// that gets the ORM's own expansion, whose errors only name the query's line. BUILD_OS is a name only Jacket declares.
+
+// One `%` of a query: `text` is its expression, or "" for a plain `%`, which takes an argument.
+Query_Hole :: struct {
+    start: int;         // in the SQL, of the `%`
+    end: int;
+    text: string;
+    text_start: int;
+    is_hole: bool;
+}
+
+// The `%`s of `sql` outside quotes and comments, and not doubled.
+query_holes :: (sql: string) -> [..] Query_Hole {
+    holes: [..] Query_Hole;
+    i := 0;
+    while i < sql.count {
+        next := after_quote_or_comment(sql, i);
+        if next > i {
+            i = next;
+        } else if sql[i] != #char "%" {
+            i += 1;
+        } else if i + 1 < sql.count && sql[i + 1] == #char "%" {
+            i += 2;
+        } else {
+            hole := query_hole_at(sql, i);
+            array_add(*holes, hole);
+            i = hole.end;
+        }
+    }
+    return holes;
+}
+
+// Where the quoted text or comment starting at `i` ends, or `i` if none starts there.
+after_quote_or_comment :: (sql: string, i: int) -> int {
+    c := sql[i];
+    j := i;
+    if c == #char "'" || c == #char "\"" {
+        j += 1;
+        while j < sql.count && sql[j] != c j += 1;
+        return min(j + 1, sql.count);
+    }
+    if i + 1 >= sql.count return i;
+    if c == #char "-" && sql[i + 1] == #char "-" {
+        while j < sql.count && sql[j] != #char "\n" j += 1;
+        return j;
+    }
+    if c == #char "/" && sql[i + 1] == #char "*" {
+        j += 2;
+        while j + 1 < sql.count && !(sql[j] == #char "*" && sql[j + 1] == #char "/") j += 1;
+        return min(j + 2, sql.count);
+    }
+    return i;
+}
+
+query_hole_at :: (sql: string, start: int) -> Query_Hole {
+    starts_name :: (c: u8) -> bool { return is_alpha(c) || c == #char "_" || c >= 0x80; }
+    continues_name :: (c: u8) -> bool { return is_alnum(c) || c == #char "_" || c >= 0x80; }
+
+    first := start + 1;
+    plain := Query_Hole.{start = start, end = first};
+    if first >= sql.count return plain;
+    if sql[first] == #char "(" {
+        end := after_bracket(sql, first);
+        if end < 0 return plain;
+        return .{start, end, slice(sql, first + 1, end - first - 2), first + 1, true};
+    }
+    if !starts_name(sql[first]) return plain;
+    end := first;
+    while end < sql.count && continues_name(sql[end]) end += 1;
+    while end < sql.count {
+        if sql[end] == #char "." && end + 1 < sql.count && starts_name(sql[end + 1]) {
+            end += 1;
+            while end < sql.count && continues_name(sql[end]) end += 1;
+        } else if sql[end] == #char "[" {
+            close := after_bracket(sql, end);
+            if close < 0 break;
+            end = close;
+        } else break;
+    }
+    return .{start, end, slice(sql, first, end - first), first, true};
+}
+
+// Where the bracket opening at `i` closes, past it, or -1. Brackets inside string literals don't count.
+after_bracket :: (text: string, i: int) -> int {
+    depth := 0;
+    j := i;
+    while j < text.count {
+        c := text[j];
+        if c == {
+            case #char "("; #through;
+            case #char "["; #through;
+            case #char "{"; depth += 1;
+            case #char ")"; #through;
+            case #char "]"; #through;
+            case #char "}";
+                depth -= 1;
+                if depth == 0 return j + 1;
+            case #char "\"";
+                j += 1;
+                while j < text.count && text[j] != #char "\"" {
+                    if text[j] == #char "\\" j += 1;
+                    j += 1;
+                }
+        }
+        j += 1;
+    }
+    return -1;
+}
+
+// The SQL with each `%` as SQLite's `?`, and `%%` outside quotes and comments as `%`.
+own_holes_to_parameters :: (sql: string) -> string {
+    b: String_Builder;
+    holes := query_holes(sql);
+    hole := 0;
+    i := 0;
+    while i < sql.count {
+        next := after_quote_or_comment(sql, i);
+        if next > i {
+            append(*b, slice(sql, i, next - i));
+            i = next;
+        } else if hole < holes.count && holes[hole].start == i {
+            append(*b, "?");
+            i = holes[hole].end;
+            hole += 1;
+        } else {
+            append(*b, sql[i]);
+            i += ifx sql[i] == #char "%" then 2 else 1;
+        }
+    }
+    return builder_to_string(*b);
+}
+
+// The body of [query]: each hole's expression, evaluated once in the caller's scope, becomes an argument of `fetch`.
+query_code :: (sql: string, call: Code) -> string {
+    holes := query_holes(sql);
+    named := 0;
+    for holes if it.is_hole named += 1;
+    if !named return "rows, err := fetch(db, T, SQL, ..args, allow_extra = allow_extra);";
+
+    root := compiler_get_nodes(call);
+    loc := make_location(root);
+    if named != holes.count || passes_arguments(root, sql) {
+        compiler_report("sqlite/orm.query: holes and arguments after the SQL don't mix: write every value as a hole, or pass them all as arguments", loc);
+        return "";
+    }
+
+    file := loc.fully_pathed_filename;
+    slash := max(find_index_from_right(file, #char "/"), find_index_from_right(file, #char "\\"));
+    if slash >= 0 file = slice(file, slash + 1, file.count - slash - 1);
+
+    b: String_Builder;
+    for holes {
+        if !trim(it.text) {
+            compiler_report("sqlite/orm.query: an empty hole", loc);
+            return "";
+        }
+        // An error in the expression shows this text, so it says where the query is. The last line is for an expression that
+        // ends in a `//` comment. `#line` in a hole is the line in this text, not the query's.
+        text := tprint("/* a hole of the query at %:% */ %\n/**/", file, loc.line_number, it.text);
+        print_to_builder(*b, "HOLE_%1 := (#insert,scope(call) %2);\n", it_index, quoted(text));
+        print_to_builder(*b, "#assert type_of(HOLE_%1) != void %2;\n", it_index, quoted(tprint("the hole `%` in the query at %:% has no value", it.text, file, loc.line_number)));
+    }
+    // passes_arguments can't see every argument: one after SQL in a constant, where `T` is baked in, only shows here.
+    append(*b, "rows: [] T;\nerr: Sqlite_Error;\n");
+    append(*b, "if args.count err = orm_error(.RANGE, \"holes and arguments after the SQL don't mix\");\n");
+    append(*b, "else rows, err = fetch(db, T, SQL");
+    for holes print_to_builder(*b, ", HOLE_%", it_index);
+    append(*b, ", allow_extra = allow_extra);");
+    return builder_to_string(*b);
+}
+
+// Whether the call passes anything for `args`, as far as its syntax shows. Parameters baked in aren't in the call, so the SQL
+// is found by its text. Where it isn't a literal, only more arguments than `db`, `T` and `sql` can be told from them.
+passes_arguments :: (root: *Code_Node, sql: string) -> bool {
+    if !root || root.kind != .PROCEDURE_CALL return false;
+    unnamed := 0;
+    after_sql := false;
+    for (cast(*Code_Procedure_Call) root).arguments_unsorted {
+        if it.expression.node_flags & .EXPRESSION_IS_SPREAD return true;
+        if it.name {
+            if it.name.name == "args" return true;
+            if it.name.name == "db" || it.name.name == "T" || it.name.name == "sql" unnamed += 1;
+            continue;
+        }
+        if after_sql return true;
+        unnamed += 1;
+        if it.expression.kind == .LITERAL {
+            literal := cast(*Code_Literal) it.expression;
+            if literal.value_type == .STRING && literal.values._string == sql after_sql = true;
+        }
+    }
+    return unnamed > 3;
 }
 
 // ---- @json ---------------------------------------------------------------------------------------------------------

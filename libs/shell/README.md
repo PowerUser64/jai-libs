@@ -34,7 +34,8 @@ main :: () {
 ## Status
 
 The examples and tests (native and `-interp`) run in CI on all five platforms, on Jacket 0.45.0 (`.github/workflows/shell.yml`).
-Last checked on all five in [run 48472755417](https://github.com/PowerUser64/jai-libs/actions/runs/48472755417):
+Last checked on all five in [run 48472755417](https://github.com/PowerUser64/jai-libs/actions/runs/48472755417), which still had the three `rm`
+guard tests and `mv` across file systems (see [Tests](#tests)):
 
 | Platform | Tests run (each mode) | Skipped |
 |---|---|---|
@@ -224,14 +225,16 @@ Each one runs with no arguments and cleans up after itself.
   with the installed tools on 3000 generated lines, using the ones that come with Git on Windows (skipped when a tool is
   missing).
 - **Everywhere, with no process:** 50 MB through Jai stages, globbing over a generated tree (including a Unicode name with
-  spaces), `find`, `grep -r`, the file built-ins, the text built-ins against known values and as stages, and
-  **the rm guards**, against the home folder (also as `~/.` and `~/../name`), the current folder, its parents through
-  relative paths, `/` and `.`/`..`.
+  spaces), `find`, `grep -r`, the file built-ins, and the text built-ins against known values and as stages.
 - Symbolic links: `rm -r` on a link removes only the link. This is skipped only on Windows, and only when the account lacks
   the privilege to make links.
 
-Destructive tests only touch the test's own temporary folder. Mutations checked to fail the suite: dropping the "above
-the current folder" guard fails `rm_guards`, and a glob that accepts any character fails `globbing`.
+Tests that change files work in a folder each made for itself, and `tests/helper/scratch.jai` ends the test before a
+call on any path outside it. A glob that accepts any character was checked to fail `globbing`.
+
+**Not tested: what `rm` refuses, and `mv` across file systems.** The tests for the guard called `rm -r` on the real home
+folder and on `/`, trusting the guard to refuse, and on 2026-12-10 they deleted part of a home folder while the guard was
+switched off on purpose. They're gone, and nothing has replaced them yet. Don't write such a test against real folders.
 
 ## Design
 

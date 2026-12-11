@@ -75,8 +75,11 @@ os_open_write :: (path: string, append: bool) -> Fd, error: string {
 }
 
 os_open_null :: (for_writing: bool) -> Fd, error: string {
-    if for_writing return os_open_write("NUL", false);
-    return os_open_read("NUL");
+    fd: Fd;
+    error: string;
+    if for_writing fd, error = os_open_write("NUL", false);
+    else           fd, error = os_open_read("NUL");
+    return fd, error;
 }
 
 os_block_sigpipe_on_this_thread :: () {}
