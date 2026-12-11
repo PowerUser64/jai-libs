@@ -1,6 +1,6 @@
-// The CLAP adapter, through the test host, on the gain example and on tests/probe. The plugins are built first, with
-// the jaic on PATH, so what's checked is what the source makes now. It's one test, running the checks below in
-// order, because the plugins are built once and two builds of one plugin at a time would clash.
+// The CLAP adapter, through the test host, on the gain example and on tests/probe, and the tests of those two plugins,
+// which run the other formats' checks on them too. The plugins are built first, with the jaic on PATH, so what's
+// checked is what the source makes now.
 //
 // Values worked out independently: 10^(-6.0206/20) = 0.49999999501 (Python); FNV-1a of "gain_db" = 0x046C1BF5
 // (Python); and the state bytes below, written out by hand from the layout in state.jai.
@@ -16,7 +16,32 @@ GAIN_ID :: "org.jai-libs.audio-plugin.gain";
 PROBE_ID :: "org.jai-libs.audio-plugin.probe";
 GAIN_PARAM :: 0x046C1BF5;     // FNV-1a of "gain_db"
 
-clap_and_au_adapters :: (t: *Test) {
+// The tests that build plugins, one per plugin, so that they run side by side, each with a time limit of its own. Two
+// builds of one plugin at once clash (they write the same files), and jacket runs each test in its own process, so each
+// plugin has one test that builds it: every check that needs the plugin belongs there, and [build] refuses any other.
+Plugin_Owner :: struct { script: string; test: string; }
+PLUGIN_OWNERS :: Plugin_Owner.[
+    .{"examples/gain/build.jai",                "gain_in_every_format"},
+    .{"tests/probe/build.jai",                  "probe_in_every_format"},
+    .{"examples/faust_lowpass/build.jai",       "faust_lowpass_in_every_format"},
+    .{"examples/synth/build.jai",               "synth_in_every_format"},
+    .{"tests/param_scales/build.jai",           "parameter_scales_in_every_format"},
+    .{"examples/faust_reverb/build.jai",        "faust_reverb_in_every_format"},
+    .{"tests/latency/build.jai",                "delay_in_every_format"},
+    .{"tests/lv2_runtime/build.jai",            "lv2_runtime_parameters"},
+    .{"tests/features/build.jai",               "features_through_the_formats"},
+    .{"tests/features/storm/build.jai",         "a_burst_of_any_size_reaches_a_clap_host_whole"},
+    .{"tests/features/clash/build.jai",         "a_parameter_in_the_midi_range_stops_the_factory"},
+    .{"tests/features/resizing/build.jai",      "resizing_in_the_formats"},
+    .{"tests/features/presets/build.jai",       "presets_through_the_formats"},
+    .{"tests/features/presets/many/build.jai",  "presets_through_the_formats"},
+    .{"tests/features/presets/names/build.jai", "presets_through_the_formats"},
+];
+
+// Alone, after the others: [scale_editor_checks] changes the X server's Xft.dpi and XSETTINGS, which the other tests'
+// editors would take their scale from.
+gain_in_every_format :: (t: *Test) {
+    building_test = t.name;
     lists_the_gain_plugin();
     a_missing_plugin_is_an_error();
     gain_parameter_is_described();
@@ -26,44 +51,51 @@ clap_and_au_adapters :: (t: *Test) {
     state_is_the_documented_bytes();
     state_round_trips();
     bad_states_are_refused();
+    denormals_flush_inside_the_plugin_only();
+    vst3_gain_checks();                     // tests/vst3.jai
+    #if OS == .MACOS au_gain_checks();      // tests/au.jai
+    clap_editor_checks();                   // tests/gui_clap.jai
+    format_editor_checks();                 // tests/gui_clap.jai
+    scale_editor_checks();                  // tests/gui_scale.jai
+    gain_reports_no_latency();              // tests/latency.jai
+    lv2_gain_checks();                      // tests/lv2.jai
+    // tests/presets.jai: plugins with no presets are as they were, here and in the probe's and the synth's tests.
+    no_presets_golden_has_every_plugin();
+    a_plugin_with_no_presets_is_as_it_was("examples/gain/Gain");
+    #if OS == .MACOS au_plugins_with_no_presets_have_no_list();
+} @test @serial
+
+probe_in_every_format :: (t: *Test) {
+    building_test = t.name;
     probe_parameters_come_from_notes();
     notes_and_midi_land_on_their_samples();
     a_midi_control_change_comes_back_on_its_sample();
     allocating_on_the_audio_thread_stops_the_plugin();
-    denormals_flush_inside_the_plugin_only();
-    vst3_adapter();   // tests/vst3.jai, here so the plugins are built once
-    #if OS == .MACOS au_checks();   // tests/au.jai
-    examples_checks();              // tests/examples.jai
-    faust_reverb_checks();          // tests/faust_reverb.jai
-    clap_editor_checks();           // tests/gui_clap.jai
-    format_editor_checks();         // tests/gui_clap.jai
-    scale_editor_checks();          // tests/gui_scale.jai
-    latency_checks();               // tests/latency.jai
-    lv2_checks();                   // tests/lv2.jai
-    // tests/presets.jai: plugins with no presets are as they were, here as this test builds them.
-    no_presets_golden_has_every_plugin();
-    gain_path();
-    a_plugin_with_no_presets_is_as_it_was("examples/gain/Gain");
-    build("examples/synth/build.jai", "examples/synth/Synth.clap");
-    a_plugin_with_no_presets_is_as_it_was("examples/synth/Synth");
-    probe_path();
+    vst3_probe_checks();                    // tests/vst3.jai
+    #if OS == .MACOS au_probe_checks();     // tests/au.jai
+    lv2_probe_checks();                     // tests/lv2.jai
     a_plugin_with_no_presets_is_as_it_was("tests/probe/Probe");
-    #if OS == .MACOS au_plugins_with_no_presets_have_no_list();
 } @test
 
 #if OS == .WINDOWS EXE :: ".exe"; else EXE :: "";
 
-// Builds a plugin with its build script, once per test run, and gives the path to the .clap.
-build :: (script: string, clap: string) -> string {
+// Builds a plugin with its build script, once per test, in every format, and gives the path to `plugin`, one of the files
+// it makes. Only the plugin's test in PLUGIN_OWNERS may.
+build :: (script: string, plugin: string) -> string {
+    owner: string;
+    for PLUGIN_OWNERS if it.script == script owner = it.test;
+    assert(owner != "", "% has no test in PLUGIN_OWNERS (tests/clap.jai)", script);
+    assert(owner == building_test, "% is built by the test %, and this is \"%\": two tests building it at once would clash", script, owner, building_test);
     root := tprint("%..", #filepath);
-    path := tprint("%/%", root, clap);
-    for built if it == path return path;
+    path := tprint("%/%", root, plugin);
+    for built if it == script return path;
     result, out, err := run_command("jaic", script, "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
     assert(result.exit_code == 0, "building % failed:\n%\n%", script, out, err);
-    array_add(*built, copy_string(path,, temp),, temp);
+    array_add(*built, copy_string(script,, temp),, temp);
     return path;
 }
 built: [..] string;
+building_test: string;      // the running test's name, which each test that builds sets first
 
 gain_path :: () -> string { return build("examples/gain/build.jai", "examples/gain/Gain.clap"); }
 probe_path :: () -> string { return build("tests/probe/build.jai", "tests/probe/Probe.clap"); }
