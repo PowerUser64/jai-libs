@@ -88,6 +88,39 @@ an_unset_variable_skips_the_rest :: (t: *Test) {
     expect(env_or("PATH", "fallback") != "fallback");
 } @test
 
+#if OS == .WINDOWS {
+    Utf8 :: #import "Windows_Utf8";
+    test_kernel32 :: #system_library "kernel32";
+    SetEnvironmentVariableW :: (name: *u16, value: *u16) -> s32 #foreign test_kernel32;
+    set_variable :: (name: string, value: string) { SetEnvironmentVariableW(Utf8.utf8_to_wide(name,, temp), Utf8.utf8_to_wide(value,, temp)); }
+} else {
+    test_libc :: #system_library "libc";
+    test_setenv :: (name: *u8, value: *u8, overwrite: s32) -> s32 #foreign test_libc "setenv";
+    test_getenv :: (name: *u8) -> *u8 #foreign test_libc "getenv";
+    set_variable :: (name: string, value: string) { test_setenv(temp_c_string(name), temp_c_string(value), 1); }
+}
+
+variables_come_back_whole :: (t: *Test) {
+    NAME :: "TESTKIT_TEST_VARIABLE";
+    set_variable(NAME, "a b=c");
+    expect_equal(env_or(NAME, "fallback"), "a b=c");
+    #if OS != .WINDOWS {
+        // A copy: writing over the environment's own text doesn't change it.
+        first := env_or(NAME, "fallback");
+        test_getenv(temp_c_string(NAME))[0] = #char "Z";
+        expect_equal(env_or(NAME, "fallback"), "Z b=c");
+        expect_equal(first, "a b=c");
+    }
+    set_variable(NAME, "héllo ☃");
+    expect_equal(env_or(NAME, "fallback"), "héllo ☃");
+    long := NewArray(5000, u8,, temp);
+    for * long it.* = #char "x";
+    set_variable(NAME, cast(string) long);
+    expect_equal(env_or(NAME, "fallback"), cast(string) long);
+    set_variable(NAME, "");
+    expect_equal(env_or(NAME, "fallback"), "fallback");
+} @test
+
 raw_floats_round_trip :: (t: *Test) {
     dir := test_dir(t);
     path := tprint("%/nested/values.f32", dir);

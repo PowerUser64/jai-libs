@@ -11,7 +11,7 @@
 //   539C277D6D340312D5D3888748D9004C;
 // - the state bytes, as in tests/clap.jai.
 //
-// Called from tests/clap.jai's one test, after the CLAP checks, so the plugins are built once.
+// Called from tests/clap.jai's tests of the two plugins, after their CLAP checks.
 #import "Basic";
 #import "Math";
 #import "String";
@@ -27,10 +27,10 @@ VST3_PROBE_CID :: "539C277D6D340312D5D3888748D9004C";
 VST3_GAIN_PARAM :: 0x046C1BF5;
 MINUS_6_DB_NORMALIZED :: 0.6426119047619048;
 
-vst3_adapter :: () {
+vst3_gain_checks :: () {
     vst3_bundle_is_laid_out();
     vst3_lists_the_gain_class();
-    vst3_moduleinfo_matches_the_factory();
+    vst3_moduleinfo_matches_the_factory(vst3_gain_path());
     vst3_gain_parameter_is_described();
     vst3_minus_six_db_halves_the_signal();
     vst3_an_automation_point_lands_on_its_sample();
@@ -39,6 +39,10 @@ vst3_adapter :: () {
     vst3_state_is_the_documented_bytes();
     vst3_state_round_trips();
     vst3_bad_states_are_refused();
+}
+
+vst3_probe_checks :: () {
+    vst3_moduleinfo_matches_the_factory(vst3_probe_path());
     vst3_probe_parameters_come_from_notes();
     vst3_notes_land_on_their_samples();
     vst3_allocating_on_the_audio_thread_stops_the_plugin();
@@ -122,23 +126,21 @@ vst3_lists_the_gain_class :: () {
 }
 
 // The same class, as moduleinfo.json describes it for hosts that read it instead of loading the library.
-vst3_moduleinfo_matches_the_factory :: () {
-    for bundle: string.[vst3_gain_path(), vst3_probe_path()] {
-        json, ok := read_entire_file(tprint("%/Contents/Resources/moduleinfo.json", bundle),, temp);
-        expect(ok);
-        library, error := open_vst3(bundle);
-        defer close(*library);
-        expect_equal(error, "");
-        if !library.classes.count continue;
-        c := library.classes[0];
-        expect(contains(json, tprint("\"CID\": \"%\"", tuid_to_text(c.cid))), tprint("% has no CID % in\n%", bundle, tuid_to_text(c.cid), json));
-        expect(contains(json, tprint("\"Name\": \"%\"", c.name)));
-        expect(contains(json, "\"Category\": \"Audio Module Class\""));
-        expect(contains(json, tprint("\"Vendor\": \"%\"", c.vendor)));
-        expect(contains(json, tprint("\"SDKVersion\": \"%\"", c.sdk_version)));
-        expected := tprint("\"Sub Categories\": [\"%\"]", join(..split(c.subcategories, "|",, temp), "\", \"",, temp));
-        expect(contains(json, expected), tprint("% hasn't % in\n%", bundle, expected, json));
-    }
+vst3_moduleinfo_matches_the_factory :: (bundle: string) {
+    json, ok := read_entire_file(tprint("%/Contents/Resources/moduleinfo.json", bundle),, temp);
+    expect(ok);
+    library, error := open_vst3(bundle);
+    defer close(*library);
+    expect_equal(error, "");
+    if !library.classes.count return;
+    c := library.classes[0];
+    expect(contains(json, tprint("\"CID\": \"%\"", tuid_to_text(c.cid))), tprint("% has no CID % in\n%", bundle, tuid_to_text(c.cid), json));
+    expect(contains(json, tprint("\"Name\": \"%\"", c.name)));
+    expect(contains(json, "\"Category\": \"Audio Module Class\""));
+    expect(contains(json, tprint("\"Vendor\": \"%\"", c.vendor)));
+    expect(contains(json, tprint("\"SDKVersion\": \"%\"", c.sdk_version)));
+    expected := tprint("\"Sub Categories\": [\"%\"]", join(..split(c.subcategories, "|",, temp), "\", \"",, temp));
+    expect(contains(json, expected), tprint("% hasn't % in\n%", bundle, expected, json));
 }
 
 vst3_gain_parameter_is_described :: () {

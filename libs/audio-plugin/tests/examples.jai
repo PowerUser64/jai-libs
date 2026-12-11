@@ -1,6 +1,6 @@
 // The example plugins, examples/faust_lowpass and examples/synth, through the test host: fully as CLAP, and as VST3
-// and (on macOS) AU for the values that show the same DSP is behind every format. Run from tests/clap.jai's one test,
-// after its own checks, so that no two builds of a plugin run at once.
+// and (on macOS) AU for the values that show the same DSP is behind every format. One test per plugin (see
+// PLUGIN_OWNERS in tests/clap.jai).
 //
 // Independent values, worked out in Python:
 // - the lowpass is the bilinear transform of 1/(1 + s/wc) prewarped at wc (Faust's fi.lowpass(1, fc): tf1s in
@@ -8,18 +8,30 @@
 //   100 Hz, 0.70710678 (-3.0103 dB) at 1000 Hz, 0.23760624 at 4000 Hz, 0.06540313 at 12000 Hz;
 // - equal temperament with A4 = 440 Hz: key 60 is 261.6256 Hz, 64 is 329.6276 Hz, 67 is 391.9954 Hz, 81 is 880 Hz.
 
-examples_checks :: () {
+faust_lowpass_in_every_format :: (t: *Test) {
+    building_test = t.name;
     lowpass_follows_the_analytic_response();
     lowpass_cutoff_moves_with_its_parameter();
+    lowpass_in_other_formats();
+    lowpass_cutoff_is_logarithmic_in_every_format();
+    example_editor_has_its_size(lowpass_path(), "org.jai-libs.audio-plugin.faust-lowpass", 120, 152);
+} @test
+
+synth_in_every_format :: (t: *Test) {
+    building_test = t.name;
     synth_plays_in_tune();
     synth_notes_start_and_stop_on_their_samples();
     synth_release_lasts_its_time();
     synth_steals_the_oldest_voice();
-    examples_in_other_formats();
-    lowpass_cutoff_is_logarithmic_in_every_format();
+    synth_in_other_formats();
+    example_editor_has_its_size(synth_path(), "org.jai-libs.audio-plugin.synth", 410, 150);
+    a_plugin_with_no_presets_is_as_it_was("examples/synth/Synth");      // tests/presets.jai
+} @test
+
+parameter_scales_in_every_format :: (t: *Test) {
+    building_test = t.name;
     every_scale_in_every_format();
-    example_editors_have_their_sizes();
-}
+} @test
 
 #scope_file
 
@@ -268,9 +280,8 @@ synth_steals_the_oldest_voice :: () {
 
 // The same DSP through the other formats' hosts, at their defaults: the lowpass -3.01 dB at its cutoff, the synth's
 // A4 at 440 Hz (after its 5 ms attack).
-examples_in_other_formats :: () {
+lowpass_in_other_formats :: () {
     lowpass_path();
-    synth_path();
     root := tprint("%../examples", #filepath);
 
     {
@@ -294,6 +305,30 @@ examples_in_other_formats :: () {
             }
         }
     }
+    #if OS == .MACOS {
+        {
+            unit, error := open_au(tprint("%/faust_lowpass/Lowpass.component", root), SR, BLOCK);
+            defer close(*unit);
+            expect_equal(error, "");
+            if !error {
+                input := sine(48000, 1000);
+                out := NewArray(48000, float,, temp);
+                r := NewArray(BLOCK, float,, temp);
+                for at: 0..48000 / BLOCK - 1 {
+                    in := array_view(input, at * BLOCK, BLOCK);
+                    expect_equal(process(unit, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]), 0);
+                }
+                got := amplitude_at(array_view(out, 24000, 24000 - 384), 1000);
+                expect(abs(got - 0.7071067811865475) < 2.0e-4, tprint("AU: at the cutoff the gain is %", got));
+            }
+        }
+    }
+}
+
+synth_in_other_formats :: () {
+    synth_path();
+    root := tprint("%../examples", #filepath);
+
     {
         library, error := open_vst3(tprint("%/synth/Synth.vst3", root));
         defer close(*library);
@@ -314,22 +349,6 @@ examples_in_other_formats :: () {
     }
     #if OS == .MACOS {
         {
-            unit, error := open_au(tprint("%/faust_lowpass/Lowpass.component", root), SR, BLOCK);
-            defer close(*unit);
-            expect_equal(error, "");
-            if !error {
-                input := sine(48000, 1000);
-                out := NewArray(48000, float,, temp);
-                r := NewArray(BLOCK, float,, temp);
-                for at: 0..48000 / BLOCK - 1 {
-                    in := array_view(input, at * BLOCK, BLOCK);
-                    expect_equal(process(unit, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]), 0);
-                }
-                got := amplitude_at(array_view(out, 24000, 24000 - 384), 1000);
-                expect(abs(got - 0.7071067811865475) < 2.0e-4, tprint("AU: at the cutoff the gain is %", got));
-            }
-        }
-        {
             unit, error := open_au(tprint("%/synth/Synth.component", root), SR, BLOCK);
             defer close(*unit);
             expect_equal(error, "");
@@ -346,26 +365,22 @@ examples_in_other_formats :: () {
 }
 
 // Each example's editor through CLAP's gui extension, without a window: the generic one for one knob, the synth's own.
-example_editors_have_their_sizes :: () {
-    check :: (path: string, id: string, w: u32, h: u32) {
-        library, error := open_clap(path);
-        defer close(*library);
-        plugin, plugin_error := create_plugin(*library, id, SR, BLOCK);
-        defer close(*plugin);
-        expect_equal(plugin_error, "");
-        if plugin_error return;
-        g := gui_extension(plugin);
-        expect(g != null, tprint("% has no gui extension", id));
-        if !g return;
-        #if OS == .LINUX api := "x11"; else #if OS == .WINDOWS api := "win32"; else api := "cocoa";
-        expect(g.create(plugin.plugin, api.data, false));
-        gw, gh: u32;
-        expect(g.get_size(plugin.plugin, *gw, *gh));
-        expect(gw == w && gh == h, tprint("% has a % x % editor, want % x %", id, gw, gh, w, h));
-        g.destroy(plugin.plugin);
-    }
-    check(lowpass_path(), "org.jai-libs.audio-plugin.faust-lowpass", 120, 152);
-    check(synth_path(), "org.jai-libs.audio-plugin.synth", 410, 150);
+example_editor_has_its_size :: (path: string, id: string, w: u32, h: u32) {
+    library, error := open_clap(path);
+    defer close(*library);
+    plugin, plugin_error := create_plugin(*library, id, SR, BLOCK);
+    defer close(*plugin);
+    expect_equal(plugin_error, "");
+    if plugin_error return;
+    g := gui_extension(plugin);
+    expect(g != null, tprint("% has no gui extension", id));
+    if !g return;
+    #if OS == .LINUX api := "x11"; else #if OS == .WINDOWS api := "win32"; else api := "cocoa";
+    expect(g.create(plugin.plugin, api.data, false));
+    gw, gh: u32;
+    expect(g.get_size(plugin.plugin, *gw, *gh));
+    expect(gw == w && gh == h, tprint("% has a % x % editor, want % x %", id, gw, gh, w, h));
+    g.destroy(plugin.plugin);
 }
 
 // The lowpass's cutoff is scale=log (20 to 20000 Hz): a VST3 host's normalized 0.5 is the geometric mean,

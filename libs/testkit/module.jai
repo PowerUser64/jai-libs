@@ -29,7 +29,6 @@
 #import "File";
 #import "File_Utilities";
 #import "String";
-#import "Extensions/Environment";
 #import "Extensions/Testing";
 
 TESTKIT_VERSION :: "0.1.0";
@@ -37,6 +36,7 @@ TESTKIT_VERSION :: "0.1.0";
 // This library's version, as text. Static.
 testkit_version :: () -> string { return TESTKIT_VERSION; } @UseResult
 
+#load "environment.jai";
 #load "approx.jai";
 #load "golden.jai";
 #load "files.jai";

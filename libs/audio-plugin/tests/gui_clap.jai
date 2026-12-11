@@ -1,6 +1,6 @@
 // The editor through CLAP, in a real window: the test host makes a window, the plugin's editor opens in it, and
 // synthetic mouse events go through the window system to the editor: X11 on Linux, where it needs an X server (CI
-// runs the tests under xvfb-run), Win32 on Windows, AppKit on macOS. Run from tests/clap.jai's one test.
+// runs the tests under xvfb-run), Win32 on Windows, AppKit on macOS. Run from the gain's test, in tests/clap.jai.
 
 // VST3 says what an editor is and how big, the same as CLAP. pluginval opens it, with its GUI tests on.
 format_editor_checks :: () {

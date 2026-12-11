@@ -1,6 +1,6 @@
 // The editor's scale (gui/scale.jai): detection from made-up X11 resources, XSETTINGS bytes, environment values and
 // Windows DPIs, so it runs anywhere with no HiDPI screen; the host's scale winning; the custom editor's golden images
-// at 1.25x, 1.5x and 2x; and, from tests/clap.jai's one test, [scale_editor_checks] through real windows.
+// at 1.25x, 1.5x and 2x; and, from the gain's test in tests/clap.jai, [scale_editor_checks] through real windows.
 //
 // Expected values are worked out by hand: a scale is the DPI over 96 (144 / 96 = 1.5, 120 / 96 = 1.25), times
 // GDK_SCALE and GDK_DPI_SCALE, or QT_SCALE_FACTOR; a size is round(logical * scale): Gain's 120 x 152 is 180 x 228

@@ -52,6 +52,8 @@
 #module_parameters(
     BUILD_CHECK_LIBRARY := true,   // Whether `fetch_checked` and friends may build their compile-time SQLite with `cc`.
     CHECK_LIBRARY := ""            // A SQLite shared library to use for them instead. It is never linked into your program.
+)(
+    ORM_TEST_OWN_HOLES := false    // For this module's tests: expand `query`'s holes as without Jacket. Leave it off.
 );
 
 #load "model.jai";

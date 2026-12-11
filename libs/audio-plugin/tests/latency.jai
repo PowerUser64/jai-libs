@@ -3,7 +3,7 @@
 // 44 at 44.1 kHz (44.1 rounded down), and in each format an impulse must come out exactly that many samples late.
 // The gain example has no `latency` procedure, so it must still report none.
 //
-// The format checks run from tests/clap.jai's one test, so that no plugin is built twice at once.
+// The gain's part runs from its own test, in tests/clap.jai.
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
@@ -49,10 +49,19 @@ the_core_reports_latency_from_the_plugin :: (t: *Test) {
     expect_equal(Latency_Core.plugin_latency(other, 48000), 0);
 } @test
 
-latency_checks :: () {
+delay_in_every_format :: (t: *Test) {
+    building_test = t.name;
     clap_reports_latency();
     vst3_reports_latency();
     #if OS == .MACOS au_reports_latency();
+    lv2_delay_reports_latency();    // tests/lv2.jai
+} @test
+
+// A plugin with no latency procedure, in each format; LV2's is in tests/lv2.jai.
+gain_reports_no_latency :: () {
+    clap_gain_has_no_latency();
+    vst3_gain_has_no_latency();
+    #if OS == .MACOS au_gain_has_no_latency();
 }
 
 delay_clap_path :: () -> string { return build("tests/latency/build.jai", "tests/latency/Delay.clap"); }
@@ -97,8 +106,10 @@ clap_reports_latency :: () {
         expect_equal(impulse_lands_at(output[0]), IMPULSE_AT + expected);
         expect_equal(impulse_lands_at(output[1]), IMPULSE_AT + expected);
     }
+}
 
-    // A plugin with no latency procedure offers no extension.
+// A plugin with no latency procedure offers no extension.
+clap_gain_has_no_latency :: () {
     gain: Clap_Library;
     plugin := open_gain(*gain);
     defer { close(*plugin); close(*gain); }
@@ -124,7 +135,9 @@ vst3_reports_latency :: () {
         expect_equal(impulse_lands_at(output[0]), IMPULSE_AT + expected);
         expect_equal(impulse_lands_at(output[1]), IMPULSE_AT + expected);
     }
+}
 
+vst3_gain_has_no_latency :: () {
     gain: Vst3_Library;
     plugin := vst3_open_gain(*gain);
     defer { close(*plugin); close(*gain); }
@@ -133,7 +146,7 @@ vst3_reports_latency :: () {
 
 #if OS == .MACOS {
 au_reports_latency :: () {
-    path := au_build("tests/latency/build.jai", "tests/latency/Delay.component");
+    path := au_beside(delay_clap_path());
     for rate: float64.[48000, 44100] {
         unit, error := open_au(path, rate, 256);
         defer close(*unit);
@@ -150,7 +163,9 @@ au_reports_latency :: () {
         expect_equal(impulse_lands_at(output[0]), IMPULSE_AT + expected);
         expect_equal(impulse_lands_at(output[1]), IMPULSE_AT + expected);
     }
+}
 
+au_gain_has_no_latency :: () {
     gain := au_open_gain();
     defer close(*gain);
     seconds, status := latency(gain);

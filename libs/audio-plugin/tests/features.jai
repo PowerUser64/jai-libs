@@ -711,8 +711,7 @@ a_layout_without_limits_keeps_its_size :: (t: *Test) {
 
 feature_paths :: () -> clap: string, vst3: string, lv2: string {
     root := tprint("%..", #filepath);
-    result, out, err := run_command("jaic", "tests/features/build.jai", "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
-    assert(result.exit_code == 0, "building the features plugin failed:\n%\n%", out, err);
+    build("tests/features/build.jai", "tests/features/Features.clap");
     base := tprint("%/tests/features/Features", root);
     return tprint("%.clap", base), tprint("%.vst3", base), tprint("%.lv2", base);
 }
@@ -729,24 +728,36 @@ find_named :: (params: [] $T, name: string) -> u32 {
 feature_transport :: Host_Transport.{playing = true, looping = true, tempo = 90, beats = 12.5, seconds = 8.3333, bar_start = 12, loop_start = 8, loop_end = 16, numerator = 6, denominator = 8};
 
 features_through_the_formats :: (t: *Test) {
-    // Xvfb resets when its last client leaves and refuses connections meanwhile, so an editor closing here could fail the
-    // next one to open (linux-arm64, run 48463360348). One connection kept open stops that, as in tests/gui_clap.jai.
-    #if OS == .LINUX resources_display();
+    building_test = t.name;
+    keep_an_x_connection();
     clap_path, vst3_path, lv2_path := feature_paths();
     features_in_clap(clap_path);
     features_in_vst3(vst3_path);
     features_in_lv2(lv2_path);
     a_plugin_with_no_presets_is_as_it_was("tests/features/Features");   // tests/presets.jai, here as this test builds it
-    resizing_in_the_formats();
-    a_preset_of_any_size_reaches_a_clap_host_whole();
-    a_parameter_in_the_midi_range_stops_the_factory();
 } @test
 
+// Xvfb resets when its last client leaves and refuses connections meanwhile, so an editor closing could fail the next
+// one to open (linux-arm64, run 48463360348). One connection kept open for the whole test stops that, as in
+// tests/gui_clap.jai. The server may be resetting now, after another test's last client, so this waits up to 2 seconds
+// for it; with none by then, the test goes on and opening an editor fails.
+keep_an_x_connection :: () {
+    #if OS == .LINUX {
+        Posix :: #import "POSIX";
+        if !Posix.getenv("DISPLAY") return;
+        for 1..100 {
+            if resources_display() return;
+            sleep_milliseconds(20);
+        }
+    }
+}
+
 // Every edit of a preset over 104 parameters arrives, in pairs. 256 used to be the most, for all gestures at once.
-a_preset_of_any_size_reaches_a_clap_host_whole :: () {
+a_burst_of_any_size_reaches_a_clap_host_whole :: (t: *Test) {
+    building_test = t.name;
+    keep_an_x_connection();
     root := tprint("%..", #filepath);
-    result, out, err := run_command("jaic", "tests/features/storm/build.jai", "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
-    assert(result.exit_code == 0, "building the storm plugin failed:\n%\n%", out, err);
+    build("tests/features/storm/build.jai", "tests/features/storm/Storm.clap");
     library, error := open_clap(tprint("%/tests/features/storm/Storm.clap", root));
     expect(!error, error);
     defer close(*library);
@@ -777,21 +788,22 @@ a_preset_of_any_size_reaches_a_clap_host_whole :: () {
         expect(begins[it] == 1 && ends[it] == 1 && values[it] == 1, tprint("parameter %: % begins, % values, % ends", it, begins[it], values[it], ends[it]));
         expect(last[it] == 0.25, tprint("parameter %: %", it, last[it]));
     }
-}
+} @test
 
-a_parameter_in_the_midi_range_stops_the_factory :: () {
+a_parameter_in_the_midi_range_stops_the_factory :: (t: *Test) {
+    building_test = t.name;
     root := tprint("%..", #filepath);
-    result, out, err := run_command("jaic", "tests/features/clash/build.jai", "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
-    assert(result.exit_code == 0, "building the clash plugin failed:\n%\n%", out, err);
+    build("tests/features/clash/build.jai", "tests/features/clash/Clash.vst3");
     library, error := open_vst3(tprint("%/tests/features/clash/Clash.vst3", root));
     defer close(*library);
     expect(error != "", "a parameter with the id of a mapped controller must not load");
-}
+} @test
 
-resizing_in_the_formats :: () {
+resizing_in_the_formats :: (t: *Test) {
+    building_test = t.name;
+    keep_an_x_connection();
     root := tprint("%..", #filepath);
-    result, out, err := run_command("jaic", "tests/features/resizing/build.jai", "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
-    assert(result.exit_code == 0, "building the resizing plugin failed:\n%\n%", out, err);
+    build("tests/features/resizing/build.jai", "tests/features/resizing/Resizing.clap");
     {
         library, error := open_clap(tprint("%/tests/features/resizing/Resizing.clap", root));
         expect(!error, error);
@@ -896,7 +908,7 @@ resizing_in_the_formats :: () {
             expect(size.right == 450 && size.bottom == 320, tprint("getSize %", size));
         }
     }
-}
+} @test
 
 features_in_clap :: (path: string) {
     library, error := open_clap(path);

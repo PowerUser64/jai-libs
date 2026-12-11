@@ -82,6 +82,10 @@ queue_stress :: (total: s64, capacity: int) -> Stress_Result {
     queue: Spsc_Queue;
     assert(init(*queue, message_size = 16, capacity = capacity));
     defer close(*queue);
+    // With the orderings relaxed on purpose (mutants/relaxed_orderings.jai), a message can show before its length does. The
+    // first time round the queue that length is whatever the allocator left, and copying that many bytes can crash. No
+    // message has 0 bytes, so a 0 is counted as a violation below instead.
+    memset(queue.lengths, 0, queue.capacity * size_of(u32));
 
     shared := Queue_Job.{ queue = *queue, total = total };
     producer: Thread;
