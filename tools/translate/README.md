@@ -134,7 +134,7 @@ Each rule's comment in `rules.jai` has the evidence for its difference. Also sho
 
 - **NaN, in compiled code** (round 8, probes `nan_*`, for float32 and float64). With `x` a NaN, `x != x` is false as a value, though `if x != x` is taken. `x == x` is false both ways, so
   `!(x == x)` is right on both compilers. `x < x`, `x <= x`, `x > x` and `x >= x` are true as values; nothing is known to replace those. In `#run` all of them are right (probes `nan_compared_in_run_*`).
-  A rule is planned: `x != x` becomes `!(x == x)` where `x` has no side effects. The orderings are to be left alone.
+  The rule `NAN_COMPARISON` writes `!(x == x)` for `x != x`. The orderings are left alone, and so is `x != y` where only one of them is a NaN, which no probe has asked about.
 - `#insert,scope(call) "name"` as an expression, without a semicolon in the text: "Semicolon expected after expression" (round 6). With one, `"name;"`, it works (round 7, probes `insert_scope_call_semicolon` and
   `insert_scope_exists_semicolon`). The ORM builds such code in strings.
 - A module reached by name and by `#import,file` is two modules, with two sets of types (round 6, question same_module_twice).

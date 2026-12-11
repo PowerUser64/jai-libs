@@ -68,6 +68,14 @@ Rule :: enum u8 {
     // is a polymorphic body, where the type differs. Where a float or a distinct type is wanted, it's reported: no probe has tried one.
     IFX_LITERALS;
 
+    // `x != x`, the test for NaN -> `!(x == x)`. Round 8, probes nan_from_bits_float64 and the other nan_* ones that compare at run time: with a NaN, `x != x` is false as a
+    // value ("x!=x false, if x!=x true, x==x false, !(x==x) true"). Both compilers agree on the result, which is the same as `x != x` for everything but a NaN.
+    // It's done where it stands as a condition of its own too: that's right there, but what `x != x || y` does wasn't asked.
+    // Only a whole operand against an equal one, of names, members, indexes, numbers, casts and arithmetic. With a call in it, which may do something each time, it's reported.
+    // `<`, `<=`, `>` and `>=` with a NaN are wrong there as values too, and nothing is known to write instead.
+    // By tokens: without the types, an integer may be compared with itself, and that is false in both forms.
+    NAN_COMPARISON;
+
     // `cast(Type) info` from a `*Type_Info`: reported. Round 6, generator/compare.jai:137: "Invalid cast." "Source type is *Type_Info." What works on both is
     // `(cast(*Type) *info).*`, where `info` is a variable (round 7, probe type_from_type_info). It needs something with an address, and whether a parameter has one
     // there isn't known, so a person writes it. By the compiler, which knows what is cast: from a Type it's fine.
@@ -284,6 +292,7 @@ apply_rules :: (t: *Translator) {
                     starts = true;
                 case "(";
                     if may_be_parameters(s, i) read_procedure(t, i);
+                case "!="; rule_nan(t, i);
                 case "<<<="; #through;
                 case ">>>=";
                     problem(t, .PROBABLY_MISSING, .JACKET_ONLY, i, tprint("the operator % is Jacket's (entry 24)", token.text));
@@ -946,6 +955,108 @@ is_cast :: (s: *Syntax, i: int) -> bool {
         j -= 2;
     }
     return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// NAN_COMPARISON
+
+rule_nan :: (t: *Translator, at: int) {
+    s := t.syntax;
+    from, left_calls  := operand_start(s, at);
+    to,   right_calls := operand_end(s, at);
+    if from == at || to == at + 1 || at - from != to - at - 1 return;
+    for 0..at-from-1 {
+        a, b := *s.tokens[from + it], *s.tokens[at + 1 + it];
+        if a.kind != b.kind || a.text != b.text return;
+    }
+    // A pointer or a literal isn't a NaN.
+    if is(s, from, "*") || at - from == 1 && kind_of(s, from) != .WORD return;
+    if left_calls || right_calls {
+        problem(t, .REJECTED, .NAN_COMPARISON, at, "x != x is false for a NaN as a value on the official compiler: put the value in a variable, and write !(x == x)");
+        return;
+    }
+    edit(t, .NAN_COMPARISON, s.tokens[from].start, s.tokens[from].start, "!(");
+    edit(t, .NAN_COMPARISON, s.tokens[at].start, s.tokens[at].end, "==");
+    edit(t, .NAN_COMPARISON, s.tokens[to - 1].end, s.tokens[to - 1].end, ")");
+    changed(t, .NAN_COMPARISON, at, "x != x -> !(x == x)");
+}
+
+// What binds tighter than a comparison on both compilers. Bit operators aren't here: a float has none.
+is_arithmetic :: (s: *Syntax, i: int) -> bool { return is(s, i, "+") || is(s, i, "-") || is(s, i, "*") || is(s, i, "/"); }
+
+is_keyword :: (s: *Syntax, i: int) -> bool {
+    for string.["if", "ifx", "then", "else", "while", "for", "return", "case", "defer", "xx", "inline", "no_inline", "using", "struct", "union", "enum", "push_context"] if is(s, i, it) return true;
+    return false;
+}
+
+// The first token of the operand that ends before the operator at `at`, and whether there's a call in it.
+operand_start :: (s: *Syntax, at: int) -> start: int, calls: bool {
+    calls := false;
+    i := at;
+    while i > 0 {
+        p := i - 1;
+        if closes_here(s, p) {
+            open := s.match[p];
+            if is(s, open, ".{") || is(s, open, ".[") || is(s, open, "{") break;
+            if has_call(s, open, p) calls = true;
+            i = open;
+            // `cast(T) x` and `f(x)`: the word before it belongs to it.
+            if is(s, open, "(") && is_cast(s, open) { while !is(s, i, "cast") i -= 1; }
+            continue;
+        }
+        kind := kind_of(s, p);
+        if kind == .WORD || kind == .NUMBER {
+            if is_keyword(s, p) break;
+            // Two operands in a row: `for x y != y`.
+            if i < at && (kind_of(s, i) == .WORD && !is(s, i, "cast") || kind_of(s, i) == .NUMBER) break;
+        } else if !(is(s, p, ".") || is(s, p, ".*") || is_arithmetic(s, p)) break;
+        i = p;
+    }
+    return i, calls;
+}
+
+// Just after the last token of the operand that starts after the operator at `at`.
+operand_end :: (s: *Syntax, at: int) -> end: int, calls: bool {
+    calls := false;
+    complete := false;   // could the operand end here?
+    i := at + 1;
+    while i < s.tokens.count {
+        if opens_here(s, i) {
+            if is(s, i, ".{") || is(s, i, ".[") || is(s, i, "{") break;
+            if complete && is(s, i, "(") && !(kind_of(s, i - 1) == .WORD || is(s, i - 1, ")") || is(s, i - 1, "]")) break;
+            if has_call(s, i, s.match[i]) calls = true;
+            was_cast := is(s, i, "(") && is_cast(s, i);
+            i = s.match[i] + 1;
+            complete = !was_cast;
+            continue;
+        }
+        kind := kind_of(s, i);
+        if kind == .WORD || kind == .NUMBER {
+            if is_keyword(s, i) || complete && !is(s, i - 1, ".") break;   // what follows the condition of an `if` without braces
+            complete = !is(s, i, "cast");
+        } else if is(s, i, ".*") {
+        } else if is(s, i, ".") || is_arithmetic(s, i) complete = false;
+        else if is(s, i, ",") && is(s, i - 1, "cast") || (is(s, i, ",") && is_cast_flag(s, i)) { i += 2; continue; }   // cast,trunc(T)
+        else break;
+        i += 1;
+    }
+    return i, calls;
+}
+
+is_cast_flag :: (s: *Syntax, comma: int) -> bool {
+    i := comma;
+    while is(s, i, ",") i -= 2;
+    return is(s, i + 1, "cast") && i + 1 != comma;
+}
+
+// Is the bracket at `open` a call's, or is there one inside?
+has_call :: (s: *Syntax, open: int, close: int) -> bool {
+    for i: open..close-1 {
+        if !is(s, i, "(") || is_cast(s, i) continue;
+        if kind_of(s, i - 1) == .WORD && !is_keyword(s, i - 1) return true;
+        if is(s, i - 1, ")") && !is_cast(s, s.match[i - 1]) || is(s, i - 1, "]") return true;
+    }
+    return false;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
