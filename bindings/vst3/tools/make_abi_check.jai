@@ -2,7 +2,7 @@
 //   jaic tools/make_abi_check.jai -interp
 //
 // tests/abi/abi_dump.c    a C program that prints, from the header, every struct's size, alignment and field
-//                         offsets, every typedef's size, the bytes of every numeric constant, enum value and IID,
+//                         offsets and sizes (and, for numbers, whether signed, unsigned or floating), every typedef's size, the bytes of every numeric constant, enum value and IID,
 //                         and every string constant
 // tests/abi/dump.jai      the same table, printed from this binding's c/module.jai
 //
@@ -12,6 +12,7 @@
 #import "Basic";
 #import "String";
 #import "File";
+#import "Hash_Table";
 
 HEADER :: "vendor/include/vst3_c_api.h";
 
@@ -35,6 +36,32 @@ Entry :: struct {
 Field :: struct {
     c_name: string;
     jai_name: string;
+    c_type: string; // as declared, without `const`; "" for a function pointer
+    is_array: bool;
+}
+
+// What a field's line says besides its offset and size: for a number, its kind (signed, unsigned or float); for a
+// plain `char`, only "char", since C leaves its signedness to the platform (unsigned on Linux arm64, signed elsewhere).
+Field_Kind :: enum { OTHER; NUMBER; CHAR; }
+
+// What the header's scalar typedefs end in.
+NUMBER_BASES :: string.["int8_t", "uint8_t", "int16_t", "uint16_t", "int32_t", "uint32_t", "int64_t", "uint64_t",
+    "unsigned char", "int", "unsigned", "float", "double"];
+
+typedefs: Table(string, string); // name -> what it names, for `typedef <type> <name>;` with no pointer or array
+
+field_kind :: (f: Field) -> Field_Kind {
+    if f.is_array || !f.c_type return .OTHER;
+    t := f.c_type;
+    if contains(t, "*") || begins_with(t, "struct ") || begins_with(t, "union ") return .OTHER;
+    for 1..10 {
+        found, next := table_find(*typedefs, t);
+        if !found break;
+        t = next;
+    }
+    if t == "char" return .CHAR;
+    for NUMBER_BASES if t == it return .NUMBER;
+    return .OTHER;
 }
 
 main :: () {
@@ -65,6 +92,8 @@ main :: () {
                 i += 1;
                 if !ends_with(f, ";") || f == "};" || begins_with(f, "/*") continue;
                 name: string;
+                c_type: string;
+                is_array := false;
                 marker := "(SMTG_STDMETHODCALLTYPE* ";
                 at := find_index_from_left(f, marker);
                 if at >= 0 {
@@ -73,13 +102,16 @@ main :: () {
                 } else {
                     f.count -= 1;
                     bracket := find_index_from_left(f, "[");
-                    if bracket >= 0 f.count = bracket;
-                    name = slice(f, find_index_from_right(f, " ") + 1, f.count);
+                    if bracket >= 0 { f.count = bracket; is_array = true; }
+                    space := find_index_from_right(f, " ");
+                    name = slice(f, space + 1, f.count);
+                    c_type = trim(slice(f, 0, space));
+                    if begins_with(c_type, "const ") c_type = trim(slice(c_type, 6, c_type.count - 6));
                 }
                 jai := strip_name(name);
                 prefix := tprint("%_", e.jai_name);
                 if begins_with(jai, prefix) && name != jai jai = slice(jai, prefix.count, jai.count); // union members
-                array_add(*e.fields, .{ name, jai });
+                array_add(*e.fields, .{ name, jai, c_type, is_array });
             }
             array_add(*entries, e);
         } else if line == "typedef enum" && next == "{" {
@@ -107,6 +139,7 @@ main :: () {
             bracket := find_index_from_left(t, "[");
             if bracket >= 0 t.count = bracket;
             name := slice(t, find_index_from_right(t, " ") + 1, t.count);
+            if bracket < 0 && !contains(t, "*") table_set(*typedefs, name, trim(slice(t, 8, find_index_from_right(t, " ") - 8)));
             if begins_with(name, "Steinberg_") array_add(*entries, .{ kind = .TYPEDEF, c_name = name, jai_name = strip_name(name) });
         } else if begins_with(line, "static const ") {
             eq := find_index_from_left(line, " = ");
@@ -140,7 +173,15 @@ main :: () {
         if e.kind == {
             case .STRUCT;
                 print_to_builder(*c, "    printf(\"struct %1 size @u align @u\\n\", (unsigned) sizeof(struct %2), (unsigned) ALIGNOF(struct %2));\n", e.jai_name, e.c_name);
-                for f: e.fields print_to_builder(*c, "    printf(\"field %1.%2 @u\\n\", (unsigned) offsetof(struct %3, %4));\n", e.jai_name, f.jai_name, e.c_name, f.c_name);
+                for f: e.fields {
+                    print_to_builder(*c, "    printf(\"field %1.%2 @u size @u", e.jai_name, f.jai_name);
+                    kind := field_kind(f);
+                    if kind == .NUMBER append(*c, " @s");
+                    if kind == .CHAR append(*c, " char");
+                    print_to_builder(*c, "\\n\", (unsigned) offsetof(struct %1, %2), (unsigned) sizeof(((struct %1*) 0)->%2)", e.c_name, f.c_name);
+                    if kind == .NUMBER print_to_builder(*c, ", ((%1) 1 / 2 != 0) ? \"float\" : ((%1) -1 < (%1) 0) ? \"signed\" : \"unsigned\"", f.c_type);
+                    append(*c, ");\n");
+                }
             case .TYPEDEF;
                 print_to_builder(*c, "    printf(\"typedef %1 size @u\\n\", (unsigned) sizeof(%2));\n", e.jai_name, e.c_name);
             case .CONSTANT;
@@ -157,9 +198,16 @@ main :: () {
 
     j: String_Builder;
     append(*j, JAI_PRELUDE);
+    // Which fields get a kind after their size, as abi_dump.c decides from the header's types; the kind itself comes
+    // from this binding's types.
+    for kind: Field_Kind.[.NUMBER, .CHAR] {
+        print_to_builder(*j, "    %_FIELDS :: string.[\n", ifx kind == .NUMBER then "NUMBER" else "CHAR");
+        for e: entries if e.kind == .STRUCT for f: e.fields if field_kind(f) == kind print_to_builder(*j, "        \"%.%\",\n", e.jai_name, f.jai_name);
+        append(*j, "    ];\n");
+    }
     for e: entries {
         if e.kind == {
-            case .STRUCT; print_to_builder(*j, "    dump_struct(*b, C.%);\n", e.jai_name);
+            case .STRUCT; print_to_builder(*j, "    dump_struct(*b, C.%, NUMBER_FIELDS, CHAR_FIELDS);\n", e.jai_name);
             case .TYPEDEF; print_to_builder(*j, "    print_to_builder(*b, \"typedef % size @\\n\", size_of(C.%));\n", e.jai_name, e.jai_name);
             case .CONSTANT; print_to_builder(*j, "    { v := C.%1; dump_bytes(*b, \"const %1\", *v, size_of(type_of(v))); }\n", e.jai_name);
             case .ENUM_VALUE; print_to_builder(*j, "    { v := C.%1; dump_bytes(*b, \"enum %1\", *v, size_of(type_of(v))); }\n", e.jai_name);
@@ -208,23 +256,36 @@ JAI_PRELUDE :: #string END
 C :: #import "vst3/c";
 
 #scope_file
-dump_struct :: (b: *String_Builder, $T: Type) {
+dump_struct :: (b: *String_Builder, $T: Type, number_fields: [] string, char_fields: [] string) {
     print_to_builder(b, "struct % size % align %\n", name_of(T), size_of(T), align_of(T));
-    dump_fields(b, name_of(T), type_info(T), 0);
+    dump_fields(b, name_of(T), type_info(T), 0, number_fields, char_fields);
 }
 
 name_of :: ($T: Type) -> string { return (cast(*Type_Info_Struct) type_info(T)).name; }
 
-dump_fields :: (b: *String_Builder, struct_name: string, info: *Type_Info_Struct, base: s64) {
+dump_fields :: (b: *String_Builder, struct_name: string, info: *Type_Info_Struct, base: s64, NUMBER_FIELDS: [] string, CHAR_FIELDS: [] string) {
     for m: info.members {
         if m.flags & .CONSTANT continue;
         // An anonymous union is `using anonymous_N: union {...}` here, and its members are the struct's in C.
         if begins_with(m.name, "anonymous_") && m.type.type == .STRUCT {
-            dump_fields(b, struct_name, cast(*Type_Info_Struct) m.type, base + m.offset_in_bytes);
+            dump_fields(b, struct_name, cast(*Type_Info_Struct) m.type, base + m.offset_in_bytes, NUMBER_FIELDS, CHAR_FIELDS);
             continue;
         }
-        print_to_builder(b, "field %.% %\n", struct_name, m.name, base + m.offset_in_bytes);
+        print_to_builder(b, "field %.% % size %", struct_name, m.name, base + m.offset_in_bytes, m.type.runtime_size);
+        full := tprint("%.%", struct_name, m.name);
+        if array_find(CHAR_FIELDS, full) append(b, " char");
+        else if array_find(NUMBER_FIELDS, full) print_to_builder(b, " %", number_kind(m.type));
+        append(b, "\n");
     }
+}
+
+// What abi_dump.c prints for a number: "float", "signed" or "unsigned".
+number_kind :: (info: *Type_Info) -> string {
+    if info.type == .FLOAT return "float";
+    if info.type == .BOOL return "unsigned";
+    if info.type == .ENUM info = (cast(*Type_Info_Enum) info).internal_type;
+    if info.type == .INTEGER return ifx (cast(*Type_Info_Integer) info).signed then "signed" else "unsigned";
+    return tprint("not a number (%)", info.type);
 }
 
 dump_bytes :: (b: *String_Builder, label: string, p: *void, n: s64) {

@@ -16,6 +16,17 @@ min_center_max_upscaling_matches_the_spec :: (t: *Test) {
     for SEVEN_TO_16 expect_equal(midi_scale_up(it.from, 7, 16), it.to, tprint("7 to 16: %", it.from));
     for SEVEN_TO_32 expect_equal(midi_scale_up(it.from, 7, 32), it.to, tprint("7 to 32: %", it.from));
     for SIXTEEN_TO_32 expect_equal(midi_scale_up(it.from, 16, 32), it.to, tprint("16 to 32: %", it.from));
+    // Either side of the centre, where the rule switches from shifting to bit repetition (M2-115-U 3.3): just below,
+    // the value shifted; just above, the value's bits and then its low bits (all but the top one) repeated to fill
+    // the width, cut off at the end. For 65 to 32 bits: 1000001 000001 000001 000001 000001 0, 0x82082082. The table
+    // rows above (70 and 96, say) follow from the same description.
+    CENTRE :: struct { value: u32; from: int; to: int; want: u32; }
+    for CENTRE.[
+        .{ 63, 7, 16, 0x7E00 }, .{ 65, 7, 16, 0x8208 },
+        .{ 63, 7, 32, 0x7E00_0000 }, .{ 65, 7, 32, 0x8208_2082 },
+        .{ 8191, 14, 32, 0x7FFC_0000 }, .{ 8193, 14, 32, 0x8004_0020 },
+        .{ 32767, 16, 32, 0x7FFF_0000 }, .{ 32769, 16, 32, 0x8001_0002 },
+    ] expect_equal(midi_scale_up(it.value, it.from, it.to), it.want, tprint("% bits to %: %", it.from, it.to, it.value));
     // 1 bit: on is all ones (M2-115-U 3.3).
     expect_equal(midi_scale_up(1, 1, 16), 0xFFFF);
     expect_equal(midi_scale_up(0, 1, 16), 0);

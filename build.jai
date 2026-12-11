@@ -526,12 +526,20 @@ release_lock :: (lock: string) { delete_directory_tree(lock); }
 EXAMPLE_TIME_LIMIT_MS :: 120_000;
 
 // Runs a command with its output hidden unless it fails, and records the outcome. Paths in `args` are relative to `cwd`.
-step :: (what: string, args: ..string, cwd := "", show_output := false, timeout_ms := -1) -> bool {
+// With `show_summary`, a passing run also prints the line of its output with "Summary [" in it, as `jacket test`
+// prints with its counts of tests run and skipped, so that skips show in CI logs.
+step :: (what: string, args: ..string, cwd := "", show_output := false, timeout_ms := -1, show_summary := false) -> bool {
     start := seconds_since_init();
     result, out, err, timed_out := run_command(..args, working_directory = cwd, capture_and_return_output = true, timeout_ms = timeout_ms);
     ok := !timed_out && result.type == .EXITED && result.exit_code == 0;
     print("%  % (%s)\n", ifx ok then "ok  " else "FAIL", what, formatFloat(seconds_since_init() - start, trailing_width = 1));
     if show_output && ok print("%", out);
+    if show_summary && ok {
+        summary := "";
+        for text: string.[out, err] for line: split(text, "\n",, temp) if contains(line, "Summary [") summary = trim(line);
+        if summary print("      %\n", summary);
+        else print("      (no Summary line in the output)\n");
+    }
     if !ok {
         if timed_out print("% hung or is too slow: killed after % s, the limit for one program\n", what, timeout_ms / 1000);
         else if result.type == .FAILED_TO_LAUNCH print("could not start %; is it on PATH?\n", args[0]);
@@ -701,7 +709,7 @@ provide_archive_now :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
 
 run_tests :: (b: Binding) {
     if archive_missing(b) { missing(b); return; }
-    step(tprint("% tests", b.name), "jacket", "test", cwd = b.folder);
+    step(tprint("% tests", b.name), "jacket", "test", cwd = b.folder, show_summary = true);
 }
 
 run_examples :: (b: Binding, prebuilt_only: bool) {
