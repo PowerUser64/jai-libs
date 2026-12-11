@@ -65,7 +65,7 @@ collect_presets :: ($T: Type) -> [] Preset_Info {
 // A number for a message, to 9 significant digits, enough to tell two floats apart, with no zeros at the end: 24,
 // -6.0206, 0.333333343, 1.2345678e-07. Temporary text.
 preset_number :: (v: float64) -> string {
-    if v != v return "NaN";
+    if !(v == v) return "NaN";
     if v - v != 0 return ifx v > 0 then "inf" else "-inf";
     a := ifx v < 0 then -v else v;
     if a != 0 && (a < 1.0e-4 || a >= 1.0e15) return trim(tprint("%", formatFloat(v, mode = .SCIENTIFIC, trailing_width = 8)));
