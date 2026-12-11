@@ -4515,7 +4515,14 @@ a_submodule_comes_back_after_deinit :: (t: *Test) {
         }
         // With the library gone, only the repository that was kept can do it.
         expect(file_move(tprint("%", slice(workdir(lib), 0, workdir(lib).count - 1)), tprint("%/lib-away-%", temp_dir(t), renamed)));
+        // A checkout that fails leaves the folder as it was, so the next one puts every file back.
+        lock := tprint("%1/.git/modules/%2/index.lock", path, kept);
+        expect(write_entire_file(lock, ""));
         error := update_submodule(repo, kept);
+        expect_equal(error.code, Git_Error_Code.LOCKED);
+        expect(!file_exists(tprint("%/sub/.git", path)), "still connected");
+        expect(file_delete(lock));
+        error = update_submodule(repo, kept);
         expect(error.code == .OK, error_text(error));
         expect_equal(read_file(t, tprint("%/sub/lib.txt", path)), "library\n");
         if kept == "by-name" expect(!is_directory(tprint("%/.git/modules/sub", path)), "cloned again");
