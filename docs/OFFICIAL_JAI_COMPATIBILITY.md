@@ -683,7 +683,9 @@ compiler exits 3).
 | Question | How to settle |
 | --- | --- |
 | Why `Jai_Lexer`'s `eat_token` fails on `#import "Basic";` (27) | Not needed if build.jai drops `Jai_Lexer`. |
-| Whether what `#run` printed before `exit(N)` all reaches a pipe (BUILD_PLAN.md) | `run_exit_after_output` was ambiguous in round 5. Round 6 asks again. |
+| Whether what `#run` printed before `exit(N)` all reaches a pipe (BUILD_PLAN.md) | `run_exit_after_output` was ambiguous in round 5. Round 6 probes `exit_*` and `static_if_two_names` (not yet run there). |
+| `#exists` of an unknown name, `#insert,scope(call)` with text, an `#import` in a procedure nobody calls, `#program_export` on a variable | Round 6 probes `exists_builtin`, `insert_scope_call_*`, `import_in_procedure`, `exported_data_symbol` (not yet run there). |
+| Whether `atomic_store` and `atomic_load` are release and acquire | Round 6 probes `atomics_*` can show that they aren't, not that they are. |
 | A way to delete a folder that isn't empty, or an empty one (26) | Not probed beyond the name `delete_directory_tree`, which isn't there. |
 | Other platforms (Windows, macOS): library names there, everything else | A report from each; every round was linux-x64 only. |
 | `#must`, `using,only`, notes with spaces | Not probed yet. |

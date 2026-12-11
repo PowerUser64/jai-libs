@@ -7,8 +7,8 @@ the whole compile. The questions come from `docs/OFFICIAL_JAI_COMPATIBILITY.md` 
 `docs/BUILD_PLAN.md` (what a build without Jacket's `-interp` would rely on), patterns the repository uses a lot, and
 (round 2) a list of claimed differences between the two compilers that another project reported, (round 3)
 the compiler messages a metaprogram import check would rely on, and (round 4) more system-library names and the
-keyword arguments the repository passes to standard-library procedures, and (round 5) what the build rewrite still relies
-on.
+keyword arguments the repository passes to standard-library procedures, (round 5) what the build rewrite still relies
+on, and (round 6) output before `exit` and what some library modules rely on.
 
 **Everything here is the project's own code.** Nothing in it was copied from the official compiler, its standard
 library or its documentation, and running it never needs you to show any of those.
@@ -19,7 +19,7 @@ From inside this folder:
 
 ```sh
 jai run_all.jai                # every probe (use the path of your compiler binary if it isn't "jai")
-jai run_all.jai - verbose      # the same, plus the compiler's messages for probes that failed to compile
+jai run_all.jai - verbose      # the same, plus the compiler's messages for probes that failed
 jai run_all.jai - note_text    # only the probes named (several names, and "verbose", can be combined)
 ```
 
@@ -42,11 +42,11 @@ then run the executable it writes, if any. A probe prints its line either while 
 ## What the report looks like
 
 ```
-=== jai-libs official probes: 189 of 189 probes, host OS=LINUX CPU=X64 ===
+=== jai-libs official probes: 200 of 200 probes, host OS=LINUX CPU=X64 ===
 INFO ws_fail_exit: metaprogram saw broken=FAILED good=NONE (the answer is the compile exit code) [compile 1, exe no, run -]
 PASS note_text [compile 0, exe yes, run 0]
 ...
-=== 154 PASS, 0 FAIL, 20 INFO, 15 NOLINE in 52 s ===
+=== 161 PASS, 1 FAIL, 22 INFO, 16 NOLINE in 57 s ===
 ```
 
 Each line is the probe's own line, `PASS <id>`, `FAIL <id>: <reason>` or `INFO <id>: <value>`, then the compiler's exit
@@ -81,19 +81,20 @@ by hand, the executable beside it. No probe uses the network. Some start other p
 
 - `run_command_run` starts `sh -c "echo probe-ok"` (`cmd /c echo probe-ok` on Windows);
 - `buildcpp` runs the system C compiler on a one-line C file;
-- `ct_limit`, `run_exit_3`, `run_exit_after_output`, `library_no_dll`, the `meta_*` probes and the driver start the running
+- `ct_limit`, `run_exit_3`, `run_exit_after_output`, `exit_*`, `library_no_dll`, the `meta_*` probes and the driver start the running
   compiler again; `library_no_dll` also runs the system C compiler, and the `meta_*` probes the prototype's test programs;
-- `run_timeout`, `run_signal`, `run_large_output`, `run_setenv` and `run_exit_after_output` start `sh` with a short command
+- `run_timeout`, `run_signal`, `run_large_output`, `run_setenv`, `run_exit_after_output`, `exit_program_print` and
+  `static_if_two_names` start `sh` with a short command
   (`sleep`, `awk`, `echo`; `run_signal`'s shell ends itself with signal 9).
 
 Delete `.out/` to clean up.
 
 ## Results
 
-Jacket: 0.45.0 on Linux x64, 2026-12-11, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 5's
-kit (189 probes) on Jacket: 154 PASS, 0 FAIL, 20 INFO, 15 NOLINE. Ten NOLINE are claimed-difference "Jacket forms" that
+Jacket: 0.45.0 on Linux x64, 2026-12-11, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 6's
+kit (200 probes) on Jacket: 161 PASS, 1 FAIL, 22 INFO, 16 NOLINE. The FAIL is `exported_data_symbol` (see round 6). Ten NOLINE are claimed-difference "Jacket forms" that
 Jacket itself rejects (see that table); four are `libiconv`, which this machine doesn't have (glibc has iconv in libc);
-one is `kw_copy_string_allocator` (see round 4).
+one is `kw_copy_string_allocator` (see round 4), and one is `import_in_procedure` (see round 6).
 
 Official: round 2 report, 2026-12-10, linux-x64, beta 0.3.002 (the version comes from round 1; round 2 withheld the
 version line). All 113 probes, run unmodified (the report's integrity check lists every file as matching): 75 PASS,
@@ -433,6 +434,40 @@ Result (round 5, linux-x64): 17 pass. The other three:
 | `header_note_args` | The text of a procedure's `@timeout(5)` note in the compiler's messages. | Parse what it gives, or set timeouts in `jai-libs.toml`. | PASS: the notes are [test][timeout(5)] | PASS: the notes are [test][timeout(5)] |
 | `ws_optimized` | `set_optimization(*options, .OPTIMIZED)` on a workspace builds a program that runs. | Set the `Build_Options` fields one by one. | PASS: built, and it printed 500500 | PASS: built, and it printed 500500 |
 | `library_no_dll` | `#library,no_dll` links a static archive beside the source, with no shared one there. Needs a C compiler, as `buildcpp`. | Every binding's link declarations change. raylib-jai uses this form, so a failure would first be checked against the probe. | PASS: the call into the static library gave 42 | PASS: the call into the static library gave 42 |
+
+### Round 6: output before exit, and what library modules rely on
+
+Prepared, not yet run on the official compiler.
+
+**The `exit_*` probes** ask again what `run_exit_after_output` couldn't answer in round 5. Each compiles a child whose `#run`
+leaves a marker file when it starts and another when it reaches its end, then calls `exit(7)`, a code no compile error
+gives (`helpers/exit_child.jai`). The line says whether the child started, whether it reached its end, its exit code and how
+many lines arrived. `NO ANSWER` in a line means the question wasn't reached, for example because the child's source didn't
+compile. In verbose mode the driver then shows the child's messages.
+
+**The `atomics_*` probes can only prove that an ordering is missing, never that it is there.** An x64 processor keeps most loads and
+stores in order by itself, so a clean run on linux-x64 says nothing about arm64, and little about x64. Every wait in them has a
+time limit (20 s for the whole test), so they can't hang. `NO ANSWER` means the time ran out.
+
+"If not" is what the project would do if the official compiler doesn't pass.
+
+| Probe | Asks | If not | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- | --- |
+| `exit_print` | `#run` prints one line, then calls `exit(7)`: does the line arrive through a pipe? | The build writes its results to a file too, or ends with a reported error instead of `exit`. | PASS: the child's #run started and reached its end; exit 7 (7 wanted); 1 of 1 lines arrived (1 on standard output, 0 on standard error) |  |
+| `exit_program_print` | The same after running another program. | As above, if only this one fails: the build does its printing before it starts programs, or flushes. | PASS: the child's #run started and reached its end; exit 7 (7 wanted); 1 of 1 lines arrived (1 on standard output, 0 on standard error) |  |
+| `exit_many_lines` | The same with 5000 lines, about 90 KB, more than a pipe holds. | As above. | PASS: the child's #run started and reached its end; exit 7 (7 wanted); 5000 of 5000 lines arrived (5000 on standard output, 0 on standard error) |  |
+| `static_if_two_names` | `#if OS == .WINDOWS a, b := f(); else a, b := f();` on one line each, without braces, in a loop. The child source of `run_exit_after_output` has this. | Use braces. It would also explain round 5's answer. | PASS: compiled, and both names hold their values |  |
+| `exists_builtin` | `#if #exists(NAME)` at file scope is false, not an error, for a name nothing declares. Also says whether `BUILD_OS` exists. | Library code can't pick Jacket-only names by `#exists`. | PASS: false for a name nobody declares; BUILD_OS exists: true |  |
+| `atomics_message_passing` | A thread that sees a flag set with `atomic_store` also sees the data written before it. **No stale value doesn't prove the ordering.** | `libs/realtime` needs explicit orderings there. | INFO: no stale value in 300000 rounds (this doesn't prove the ordering) |  |
+| `atomics_store_buffering` | Two threads each store their own variable, then load the other's: do both ever read 0? **Never both 0 doesn't prove sequential consistency.** | Information only: `libs/realtime` doesn't rely on it. | INFO: both never read 0 in 300000 rounds (this doesn't prove sequential consistency) |  |
+| `insert_scope_call_string` | A macro with `$call := #caller_code` reads its caller's variable through `#insert,scope(call) "name"`. | The ORM's filters and query holes need another form. | PASS: the macro read the caller's variable |  |
+| `insert_scope_call_exists` | `#if #insert,scope(call) "#exists(name)"` in a macro is true for a name the caller has and false for one it hasn't. | The ORM leaves out its own message for a misspelled name. | PASS: true for a name the caller has, false for one it hasn't |  |
+| `import_in_procedure` | An `#import` of a module that doesn't exist, in a polymorphic procedure nobody calls, is left alone. | As on Jacket: every program that imports the ORM needs the modules it imports inside procedures. | didn't compile (exit 1): "module `Surely_No_Such_Module_1234` not found" |  |
+| `exported_data_symbol` | A shared library exports a variable with `#program_export`, found with `dlsym`. The library's exported procedure is looked up first, to show that looking up works. | Plugins keep needing another way to export `clap_entry`. | FAIL: the exported procedure is found (it returned 1234), the exported variable isn't |  |
+
+On Jacket, `exported_data_symbol` fails as expected: it accepts `#program_export` on a variable and ignores it
+(`libs/audio-plugin/exported_data.jai`). The probe's library is an optimized build because Jacket's unoptimized one doesn't link
+on Linux x64.
 
 ## Reading the results
 
