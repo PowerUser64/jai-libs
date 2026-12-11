@@ -13,10 +13,10 @@
 // its kin: owned_posix.jai), so it acts in that folder wherever that is now, and a link is removed or replaced itself. On Windows there's no such call that's documented for
 // this, so each folder on the way is held open so that nobody can rename or delete it, until the work in it is done (owned_windows.jai).
 //
-// What's left is what programs write for the build at a path: the compiler, curl, tar, and the tests. They get a folder that was made just before, with a name that can't be
+// What's left is what programs write for the build at a path: the compiler, the programs that download and unpack, and the tests. They get a folder that was made just before, with a name that can't be
 // guessed. But a process that can already change this repository could look for it, and swap it for a link before the program opens its files. Processes that a test
 // leaves running are the ones to expect, so they're ended after each test, before anything is compiled or deleted. One that makes a session of its own gets
-// away, and so does what an example leaves running. If one of those won that race, the compiler, curl or tar would write where its link leads, over a file with the same name there.
+// away, and so does what an example leaves running. If one of those won that race, the compiler, or one of those programs, would write where its link leads, over a file with the same name there.
 
 Place :: enum {
     LIB;                // lib/<platform>: what's published, or was built here

@@ -39,7 +39,7 @@ expect :: (condition: bool, message := "", loc := #caller_location) -> bool {
     return condition;
 }
 
-// Checks that two values are equal: numbers by value whatever their types, strings by bytes, arrays and structs by what's in
+// Checks that two values are equal: whole numbers by value whatever their types, floats by value, but never one with the other, strings by bytes, arrays and structs by what's in
 // them, pointers by address. Returns whether they are.
 expect_equal :: (got: $T, want: $U, message := "", loc := #caller_location) -> bool {
     g := got;
@@ -244,8 +244,8 @@ values_equal :: (a: *void, a_type: *Type_Info, b: *void, b_type: *Type_Info) -> 
 
     if is_number(a_info) && is_number(b_info) {
         if a_info.type == .FLOAT && b_info.type == .FLOAT return read_float(a, a_info) == read_float(b, b_info);
-        if a_info.type == .FLOAT return same_number(b, b_info, read_float(a, a_info));
-        if b_info.type == .FLOAT return same_number(a, a_info, read_float(b, b_info));
+        // As Jacket's module has it. Made floats, 9007199254740993 and 9007199254740992.0 would be equal.
+        if a_info.type == .FLOAT || b_info.type == .FLOAT return false;
         a_bits, a_negative := read_integer(a, cast(*Type_Info_Integer) a_info);
         b_bits, b_negative := read_integer(b, cast(*Type_Info_Integer) b_info);
         return a_bits == b_bits && a_negative == b_negative;
@@ -302,19 +302,6 @@ without_wrapping :: (info: *Type_Info) -> *Type_Info {
 
 is_number :: (info: *Type_Info) -> bool {
     return info.type == .INTEGER || info.type == .FLOAT;
-}
-
-// Whether a whole number and a float are exactly the same. Not by making the first a float: 9007199254740993 would become 9007199254740992.
-same_number :: (p: *void, info: *Type_Info, f: float64) -> bool {
-    bits, negative := read_integer(p, cast(*Type_Info_Integer) info);
-    LIMIT :: 9223372036854775808.0;   // 2 to the power of 63
-    if negative return f >= -LIMIT && f < 0 && cast(s64) f == cast,no_check(s64) bits && cast(float64) (cast(s64) f) == f;
-    if !(f >= 0) || f >= LIMIT * 2 return false;
-    high := f >= LIMIT;
-    rest := ifx high then f - LIMIT else f;
-    whole := cast(s64) rest;
-    if cast(float64) whole != rest return false;
-    return bits == (cast(u64) whole) + (ifx high then cast(u64) 1 << 63 else cast(u64) 0);
 }
 
 read_float :: (p: *void, info: *Type_Info) -> float64 {

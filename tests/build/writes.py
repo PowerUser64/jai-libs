@@ -4,7 +4,7 @@
 
 It reads the build's source, without comments and text. Outside owned.jai and its two files of primitives, every procedure that's called must be the build's own or be on the list
 here of what only reads, every C procedure that's declared must be on another, and only some files may start programs. So a standard procedure that isn't listed is found too, whatever it does.
-First it tries itself on bad code. It can't see what a program does that the build starts: those are the compiler's own output, curl, tar, tests and examples.
+First it tries itself on bad code. It can't see what a program does that the build starts: those are the compiler's own output, downloading, unpacking, tests and examples.
 """
 import re, sys
 from pathlib import Path
