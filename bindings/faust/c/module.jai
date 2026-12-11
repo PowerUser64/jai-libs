@@ -496,40 +496,36 @@ faustjai_interpreter_sha_key :: (factory: *void) -> *u8 #c_call #foreign faust_l
 faustjai_interpreter_name :: (factory: *void) -> *u8 #c_call #foreign faust_lib;
 
 #scope_file
-#assert(size_of(UIGlue) == 112);
-#assert(align_of(UIGlue) == 8);
-#assert(offset_of(UIGlue, "uiInterface") == 0);
-#assert(offset_of(UIGlue, "openTabBox") == 8);
-#assert(offset_of(UIGlue, "openHorizontalBox") == 16);
-#assert(offset_of(UIGlue, "openVerticalBox") == 24);
-#assert(offset_of(UIGlue, "closeBox") == 32);
-#assert(offset_of(UIGlue, "addButton") == 40);
-#assert(offset_of(UIGlue, "addCheckButton") == 48);
-#assert(offset_of(UIGlue, "addVerticalSlider") == 56);
-#assert(offset_of(UIGlue, "addHorizontalSlider") == 64);
-#assert(offset_of(UIGlue, "addNumEntry") == 72);
-#assert(offset_of(UIGlue, "addHorizontalBargraph") == 80);
-#assert(offset_of(UIGlue, "addVerticalBargraph") == 88);
-#assert(offset_of(UIGlue, "addSoundfile") == 96);
-#assert(offset_of(UIGlue, "declare") == 104);
-#assert(size_of(MetaGlue) == 16);
-#assert(align_of(MetaGlue) == 8);
-#assert(offset_of(MetaGlue, "metaInterface") == 0);
-#assert(offset_of(MetaGlue, "declare") == 8);
-#assert(size_of(MemoryManagerGlue) == 24);
-#assert(align_of(MemoryManagerGlue) == 8);
-#assert(offset_of(MemoryManagerGlue, "managerInterface") == 0);
-#assert(offset_of(MemoryManagerGlue, "allocate") == 8);
-#assert(offset_of(MemoryManagerGlue, "destroy") == 16);
-#assert(size_of(CTree) == 0);
-#assert(align_of(CTree) == 1);
-#assert(size_of(llvm_dsp_factory) == 0);
-#assert(align_of(llvm_dsp_factory) == 1);
-#assert(size_of(llvm_dsp) == 0);
-#assert(align_of(llvm_dsp) == 1);
-#assert(size_of(interpreter_dsp_factory) == 0);
-#assert(align_of(interpreter_dsp_factory) == 1);
-#assert(size_of(interpreter_dsp) == 0);
-#assert(align_of(interpreter_dsp) == 1);
+#run check_layout(type_info(Layout_Of(UIGlue)), 112, 8, string.["uiInterface", "openTabBox", "openHorizontalBox", "openVerticalBox", "closeBox", "addButton", "addCheckButton", "addVerticalSlider", "addHorizontalSlider", "addNumEntry", "addHorizontalBargraph", "addVerticalBargraph", "addSoundfile", "declare"], int.[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104]);
+#run check_layout(type_info(Layout_Of(MetaGlue)), 16, 8, string.["metaInterface", "declare"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(MemoryManagerGlue)), 24, 8, string.["managerInterface", "allocate", "destroy"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(CTree)), 0, 1, string.[], int.[]);
+#run check_layout(type_info(Layout_Of(llvm_dsp_factory)), 0, 1, string.[], int.[]);
+#run check_layout(type_info(Layout_Of(llvm_dsp)), 0, 1, string.[], int.[]);
+#run check_layout(type_info(Layout_Of(interpreter_dsp_factory)), 0, 1, string.[], int.[]);
+#run check_layout(type_info(Layout_Of(interpreter_dsp)), 0, 1, string.[], int.[]);
 #scope_file
 #load "link.jai";
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";

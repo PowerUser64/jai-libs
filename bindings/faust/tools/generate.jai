@@ -7,6 +7,7 @@
 #import "File";
 #import "String";
 #import "Bindings_Generator";
+Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
@@ -26,5 +27,5 @@ main :: () {
     if !ok exit(1);
     // A C declaration `f()` says nothing about its parameters and arrives as variadic; upstream means `f(void)`.
     text := replace(builder_to_string(*builder), "(varargs_0: ..Any)", "()");
-    if !write_entire_file("c/module.jai", text) exit(1);
+    if !write_entire_file("c/module.jai", Translate.translate_generated(text, "c/module.jai")) exit(1);
 }

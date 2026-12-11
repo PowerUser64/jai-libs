@@ -9,41 +9,17 @@
 // A plain import costs a program none of these names. Declaring them here would prove nothing: the program's own wins.
 #assert !#exists(C) && !#exists(Resampler) && !#exists(Wave) && !#exists(Audio) && !#exists(version);
 
-// The raw API is one import away, and it's the module the wrapper uses: handles pass straight to it.
-Raw :: #import "sherpa-onnx/c";
+// Handles pass straight to the raw API.
 
 raw_api_takes_our_handles :: (t: *Test) {
-    expect_equal(to_string(Raw.GetVersionStr()), sherpa_version());
+    expect_equal(to_string(Sherpa_C.GetVersionStr()), sherpa_version());
     manager, error := open_speaker_manager(4);
     defer close(*manager);
     require(error == "");
-    expect_equal(Raw.SpeakerEmbeddingManagerDim(manager.handle), 4);
+    expect_equal(Sherpa_C.SpeakerEmbeddingManagerDim(manager.handle), 4);
 } @test
 
 // ---- Allocators ----
-
-Counts :: struct {
-    allocs: int;
-    frees: int;
-    live: int;
-}
-
-counting :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
-    c := cast(*Counts) data;
-    if mode == .ALLOCATE {
-        c.allocs += 1;
-        c.live += 1;
-    } else if mode == .FREE && old_memory {
-        c.frees += 1;
-        c.live -= 1;
-    } else if mode == .RESIZE {
-        if !old_memory {
-            c.allocs += 1;
-            c.live += 1;
-        }
-    }
-    return context.default_allocator.proc(mode, size, old_size, old_memory, context.default_allocator.data);
-}
 
 stereo_file :: (t: *Test) -> string {
     path := tprint("%/stereo.wav", temp_dir(t));
@@ -183,8 +159,8 @@ everything_closes_when_zero_and_twice :: (t: *Test) {
 // These used to crash (Tts, the manager, the extractor), hang (Vad) or give an empty answer as if all was well.
 zero_values_are_errors :: (t: *Test) {
     samples := float32.[0, 0.5];
-    isnt_open :: (error: string, caller := #scope_caller) #expand {
-        caller.expect(contains(error, "isn't open"), error);
+    isnt_open :: (error: string, loc := #caller_location) {
+        expect(contains(error, "isn't open"), error, loc = loc);
     }
 
     _, e1 := transcribe(Offline_Recognizer.{}, samples, 16000);
@@ -259,24 +235,24 @@ zero_values_assert_where_there_is_no_error_to_return :: (t: *Test) {
         q: Sherpa_Resampler;
 
         expected := 0;
-        check :: (result: $T, wanted: T, caller := #scope_caller) #expand {
-            caller.expected += 1;
-            expect_equal(result, wanted);
-            expect_equal(assertions_seen, caller.expected);
+        check :: (result: $T, wanted: T, expected: *int, loc := #caller_location) {
+            expected.* += 1;
+            expect_equal(result, wanted, loc = loc);
+            expect_equal(assertions_seen, expected.*, loc = loc);
         }
-        check(is_ready(r, s), false);
-        check(is_endpoint(r, s), false);
-        check(is_ready(k, s), false);
-        check(is_speech(v), false);
-        check(sample_rate(tts), 0);
-        check(num_speakers(tts), 0);
-        check(dimension(x), 0);
-        check(remove_speaker(m, "a"), false);
-        check(has_speaker(m, "a"), false);
-        check(num_speakers(m), 0);
-        check(all_speakers(m).count, 0);
+        check(is_ready(r, s), false, *expected);
+        check(is_endpoint(r, s), false, *expected);
+        check(is_ready(k, s), false, *expected);
+        check(is_speech(v), false, *expected);
+        check(sample_rate(tts), 0, *expected);
+        check(num_speakers(tts), 0, *expected);
+        check(dimension(x), 0, *expected);
+        check(remove_speaker(m, "a"), false, *expected);
+        check(has_speaker(m, "a"), false, *expected);
+        check(num_speakers(m), 0, *expected);
+        check(all_speakers(m).count, 0, *expected);
         _, found := next_segment(v);
-        check(found, false);
+        check(found, false, *expected);
 
         reset(r, s);
         reset(k, s);

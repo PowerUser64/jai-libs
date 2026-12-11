@@ -6,6 +6,7 @@
 #import "String";
 #import "File";
 #import "Bindings_Generator";
+Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 // llvm-config.h describes the host it was configured on, so its macros must not reach a file shared by all platforms.
 // The version macros are the same everywhere and stay.
@@ -34,4 +35,5 @@ main :: () {
     o.try_to_preserve_comments = false;
     o.visitor = omit_host_constants;
     if !generate_bindings(o, "c/module.jai") exit(1);
+    Translate.translate_generated_file("c/module.jai");
 }

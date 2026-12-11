@@ -1,18 +1,17 @@
 // The wrapper's own promises: errors, the zero value, cleanup, sample formats, channel roles, settings and iteration.
 #import "String";
-C :: #import "ebur128/c";
 
 version_matches_the_header :: (t: *Test) {
     expect_equal(ebur128_version(), "1.2.6");
-    expect_equal(ebur128_version(), tprint("%.%.%", C.EBUR128_VERSION_MAJOR, C.EBUR128_VERSION_MINOR, C.EBUR128_VERSION_PATCH));
+    expect_equal(ebur128_version(), tprint("%.%.%", Ebur128_C.EBUR128_VERSION_MAJOR, Ebur128_C.EBUR128_VERSION_MINOR, Ebur128_C.EBUR128_VERSION_PATCH));
 } @test
 
 enums_match_the_header :: (t: *Test) {
-    expect_equal(cast(s32) Loudness_Channel.LEFT_SURROUND, cast(s32) C.channel.LEFT_SURROUND);
-    expect_equal(cast(s32) Loudness_Channel.DUAL_MONO, cast(s32) C.channel.DUAL_MONO);
-    expect_equal(cast(s32) Loudness_Channel.BM045, cast(s32) C.channel.Bm045);
-    expect_equal(cast(s32) Loudness_Channel.UP110, cast(s32) C.channel.Up110);
-    expect_equal(cast(u32) Loudness_Mode.HISTOGRAM, cast(u32) C.mode.HISTOGRAM);
+    expect_equal(cast(s32) Loudness_Channel.LEFT_SURROUND, cast(s32) Ebur128_C.channel.LEFT_SURROUND);
+    expect_equal(cast(s32) Loudness_Channel.DUAL_MONO, cast(s32) Ebur128_C.channel.DUAL_MONO);
+    expect_equal(cast(s32) Loudness_Channel.BM045, cast(s32) Ebur128_C.channel.Bm045);
+    expect_equal(cast(s32) Loudness_Channel.UP110, cast(s32) Ebur128_C.channel.Up110);
+    expect_equal(cast(u32) Loudness_Mode.HISTOGRAM, cast(u32) Ebur128_C.mode.HISTOGRAM);
 } @test
 
 raw_api_takes_the_wrappers_handle :: (t: *Test) {
@@ -20,7 +19,7 @@ raw_api_takes_the_wrappers_handle :: (t: *Test) {
     defer close(*meter);
     expect_equal(meter.handle.channels, 3);
     expect_equal(meter.handle.samplerate, 44100);
-    expect_equal(meter.handle.mode, cast(s32) C.mode.I);
+    expect_equal(meter.handle.mode, cast(s32) Ebur128_C.mode.I);
 } @test
 
 bad_formats_are_refused :: (t: *Test) {

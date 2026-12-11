@@ -1,0 +1,21 @@
+// Claimed difference 3.2 (from a list of Jacket/official differences another project reported; we don't know if
+// it's accurate). Claim: for a procedure with several return values, both compilers take a #modify that returns just the message.
+// This is the form the list says Jacket accepts. A compile failure is itself the answer.
+#import "Basic";
+
+ID :: "diff_modify_multi_jacket_form";
+
+twice :: (x: $T) -> T, string
+#modify {
+    if T != int && T != float return tprint("%1%2: only int or float", "PROBE_SENT", "INEL_diff_modify_multi_jacket_form");
+}
+{
+    return x + x, "ok";
+}
+
+main :: () {
+    print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);
+    v, s := twice(21);
+    if v == 42 && s == "ok" print("PASS %: twice(21)=% \"%\"\n", ID, v, s);
+    else print("FAIL %: twice(21)=% \"%\"\n", ID, v, s);
+}

@@ -815,7 +815,7 @@ svf_public_fields_then_a_setter :: (t: *Test) {
     zero: float64 = 0;
     s.gain_db = zero / zero;
     set_cutoff(*s, 1000);
-    expect(s.m1 != s.m1, tprint("m1 % after a NaN gain", s.m1));
+    expect(!(s.m1 == s.m1), tprint("m1 % after a NaN gain", s.m1));
     s.gain_db = 12;
     set_cutoff(*s, 1000);
     expect_equal(s.m1, want.m1);

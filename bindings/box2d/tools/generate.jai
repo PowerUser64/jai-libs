@@ -11,6 +11,7 @@
 #import "String";
 #import "File";
 #import "Bindings_Generator";
+Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as `#align` on a procedure-typed field
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
@@ -54,7 +55,7 @@ main :: () {
     // An extern global loses #elsewhere and would silently read 0.
     fix_extern(*text, "lengthUnitsPerMeter: float32;", "lengthUnitsPerMeter: float32 #elsewhere box2d_lib \"b2_lengthUnitsPerMeter\";");
     text = tprint("#import \"Math\";\n\n%", text);
-    text = drop_align_on_procedure_fields(text);
+    text = Translate.translate_generated(text, "c/module.jai");
     write_entire_file("c/module.jai", text);
 }
 
@@ -64,17 +65,4 @@ fix_extern :: (text: *string, from: string, to: string) {
         exit(1);
     }
     text.* = replace(text.*, from, to);
-}
-
-// The official Jai compiler rejects `#align` on a procedure-typed field ("Invalid directive in procedure header"), which
-// Bindings_Generator writes on a struct's first member when the C struct has an explicit alignment. A function pointer is
-// 8-byte aligned anyway on every platform this repository targets, so dropping it moves nothing.
-drop_align_on_procedure_fields :: (text: string) -> string {
-    lines := split(text, "\n");
-    for * line: lines {
-        at := find_index_from_left(line.*, " #c_call #align ");
-        if at < 0 || !ends_with(line.*, ";") continue;
-        line.* = tprint("% #c_call;", slice(line.*, 0, at));
-    }
-    return join(..lines, separator = "\n");
 }
