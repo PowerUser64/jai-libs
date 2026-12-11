@@ -348,6 +348,10 @@ device_lists_are_freed_as_they_were_allocated :: (t: *Test) {
     }
     expect_equal(ids, 1);
     expect_equal(log.count, 3); // the list, the name and the id
+    // miniaudio's id for its null device is all zeros, which must have been copied over what the allocator left there.
+    nonzero := 0;
+    for devices[0].id.bytes if it != 0 nonzero += 1;
+    expect_equal(nonzero, 0);
     free_devices(devices,, recorder);
     expect_equal(log.freed, 3);
     expect_equal(log.unknown_frees, 0);
@@ -371,6 +375,7 @@ record_allocation :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory
         else { log.unknown_frees += 1; return null; }
     }
     result := log.inner.proc(mode, size, old_size, old_memory, log.inner.data);
+    if mode == .ALLOCATE && result memset(result, 0xAA, size);
     if mode == .ALLOCATE && log.count < log.blocks.count {
         log.blocks[log.count] = result;
         log.sizes[log.count] = size;

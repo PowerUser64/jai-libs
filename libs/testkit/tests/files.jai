@@ -96,6 +96,7 @@ an_unset_variable_skips_the_rest :: (t: *Test) {
 } else {
     test_libc :: #system_library "libc";
     test_setenv :: (name: *u8, value: *u8, overwrite: s32) -> s32 #foreign test_libc "setenv";
+    test_getenv :: (name: *u8) -> *u8 #foreign test_libc "getenv";
     set_variable :: (name: string, value: string) { test_setenv(temp_c_string(name), temp_c_string(value), 1); }
 }
 
@@ -103,10 +104,15 @@ variables_come_back_whole :: (t: *Test) {
     NAME :: "TESTKIT_TEST_VARIABLE";
     set_variable(NAME, "a b=c");
     expect_equal(env_or(NAME, "fallback"), "a b=c");
-    first := env_or(NAME, "fallback");
+    #if OS != .WINDOWS {
+        // A copy: writing over the environment's own text doesn't change it.
+        first := env_or(NAME, "fallback");
+        test_getenv(temp_c_string(NAME))[0] = #char "Z";
+        expect_equal(env_or(NAME, "fallback"), "Z b=c");
+        expect_equal(first, "a b=c");
+    }
     set_variable(NAME, "héllo ☃");
     expect_equal(env_or(NAME, "fallback"), "héllo ☃");
-    expect_equal(first, "a b=c"); // a copy: changing the variable doesn't change it
     long := NewArray(5000, u8,, temp);
     for * long it.* = #char "x";
     set_variable(NAME, cast(string) long);
