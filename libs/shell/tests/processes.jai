@@ -414,6 +414,30 @@ finding_programs :: (t: *Test) {
     expect(contains(error, "doesn't exist"), error);
 } @test
 
+a_program_by_its_path_needs_no_extension :: (t: *Test) {
+    child := build_child(t);
+    dir := scratch(t);
+    for string.["child.bin", "no extension", "v1.2"] {
+        copy := inside(tprint("%/%", dir, it));
+        expect(copy_program(child, copy));
+        text, error := output(cmd(copy, "args", "a b", "\"x\""));
+        expect_equal(error, "");
+        expect_equal(text, "[a b]\n[\"x\"]");
+        free(text);
+    }
+    // A file that isn't a program is an error at once, not a window or a wait.
+    notes := tprint("%/notes.txt", dir);
+    write_text(notes, "just text\n");
+    c := cmd(notes);
+    c.timeout_ms = 20_000;
+    result, error := run(c);
+    expect_equal(result.status, Shell_Status.NOT_STARTED);
+    #if OS == .WINDOWS expect(contains(error, "not a valid Windows program"), error);
+    else expect(contains(error, "isn't executable"), error);
+    _, error = run(cmd(dir));
+    expect(error != "", "a folder was run");
+} @test @timeout(60)
+
 pipefail :: (t: *Test) {
     child := build_child(t);
     // Every stage's status counts, and the last failing one gives the code.
@@ -1380,9 +1404,14 @@ windows_batch_files :: (t: *Test) {
     free(text);
     // What cmd.exe would read as syntax is refused, and never reaches the batch file.
     for string.["100%", "%PATH%", "say \"hi\"", "two\nlines"] {
-        result, error = run(cmd(batch, it));
+        // Windows opens the second and third names as the same file.
+        for name: string.[batch, tprint("%.", batch), tprint("% ", batch)] {
+            result, error = run(cmd(name, it));
+            expect_equal(result.status, Shell_Status.NOT_STARTED);
+            expect(contains(error, "batch file"), error);
+        }
+        result, error = run(cmd(tprint("%::$DATA", batch), it));
         expect_equal(result.status, Shell_Status.NOT_STARTED);
-        expect(contains(error, "batch file"), error);
     }
 } @test @only(.WINDOWS)
 

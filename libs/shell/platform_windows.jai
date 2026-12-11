@@ -91,7 +91,8 @@ os_no_sigpipe :: (fd: Fd) {}
 // itself (see [system_shell]): it follows `/c` in one pair of quotes, untouched, since cmd doesn't use the C runtime's rules.
 // With a `group`, it runs in that job object from its first instruction: it starts suspended until it's been assigned.
 os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_environment: bool, directory: string, stdin: Fd, stdout: Fd, stderr: Fd, script := false, group: *Os_Group = null) -> Os_Process, error: string {
-    program := to_backslashes(program_in);
+    // Windows drops dots and spaces at the end, so "x.cmd." is the batch file x.cmd and has to be seen as one here.
+    program := trim_right(to_backslashes(program_in), ". ");
     builder: String_Builder;
     builder.allocator = temp;
     lower := to_lower_copy(program,, temp);
@@ -274,6 +275,13 @@ os_env_list :: () -> [..] string {
 os_is_tty :: (fd: Fd) -> bool {
     mode: u32;
     return fd && GetConsoleMode(fd, *mode) != 0;
+}
+
+// Not a folder, nor a stream within a file ("x.cmd::$DATA"), whose name would hide what the file is.
+os_is_plain_file :: (path: string) -> bool {
+    if contains(shell_basename(path), ":") return false;
+    attributes := GetFileAttributesW(wide(path));
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 
 os_is_executable :: (path: string) -> bool {

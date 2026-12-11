@@ -1046,6 +1046,8 @@ find_program :: (name: string, path_value: string) -> string {
                 candidate := tprint("%0%", name, it);
                 if os_is_executable(candidate) return candidate;
             }
+            // Any other file named by its path: whether it's a program is for the system to say, not its extension.
+            if os_is_plain_file(name) return name;
         }
         return "";
     }

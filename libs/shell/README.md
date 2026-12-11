@@ -149,7 +149,7 @@ Versions before 0.2.0 had procedures for these. In the second column, `cmd` mean
 | `rm` | `file_delete`, and `delete_directory` for an empty folder (File) | `cmd("rm", "-r", path)` behind a check of yours: the guarded `rm` is gone |
 | `ln_s`, `chmod` | | `cmd("ln", "-s", ...)`, `cmd("chmod", "755", path)`; Windows: `system_shell("mklink ...")`, `cmd("attrib", ...)` |
 | `file_info`, `exists`, `is_file`, `is_dir` | `file_exists`, `is_directory`, `file_modtime_and_size` (File_Utilities) | |
-| `is_link`, `is_executable` | `which(path)` isn't empty for a program | `succeeds(cmd("test", "-L", path))` |
+| `is_link`, `is_executable` | `which(path)` isn't empty for a program (on Windows, for any file given by its path) | `succeeds(cmd("test", "-L", path))` |
 | `realpath` | `get_absolute_path` (File) | `output(cmd("realpath", path))` |
 | `shell_home`, `expand_tilde` | `get_home_directory` (System) | |
 | `make_temp_dir` | | `output(cmd("mktemp", "-d"))` |
@@ -358,7 +358,7 @@ Each of these has its own assertion per platform in `tests/processes.jai`.
 | `system_shell` | `/bin/sh -c` syntax | `cmd.exe` syntax, so scripts usually differ |
 | Text from `output` | as written | as written, so a program writing `\r\n` has it between lines; `lines` and `read_line` take it off |
 | `.bat`, `.cmd` | not applicable | run through `cmd.exe`, with the refusals above |
-| Program lookup | the execute bit | the extension must be in PATHEXT; it may be left out of the name |
+| Program lookup | the execute bit | on PATH, the extension must be in PATHEXT, and may be left out of the name. A path to an existing file is run whatever its extension, and the system says if it isn't a program |
 
 A relative program path given along with `c.dir` isn't read the same way everywhere, so use an absolute path in that case.
 
