@@ -104,9 +104,9 @@ kill_a_job :: (t: *Test) {
 } @test @only(.LINUX,.MACOS)
 
 arguments_are_never_split :: (t: *Test) {
-    text, error := output(cmd("printf", "[%s]", "a b", "$HOME", "*", "; rm -rf /", ""));
+    text, error := output(cmd("printf", "[%s]", "a b", "$HOME", "*", "; echo injected", ""));
     defer free(text);
-    expect_equal(text, "[a b][$HOME][*][; rm -rf /][]");
+    expect_equal(text, "[a b][$HOME][*][; echo injected][]");
 } @test @only(.LINUX,.MACOS)
 
 dir_and_clear_env :: (t: *Test) {

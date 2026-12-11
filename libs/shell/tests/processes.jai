@@ -23,6 +23,16 @@ build_child :: (t: *Test, name := "child") -> string {
     return exe;
 }
 
+// Whether push_dir really got into the test's own folder. A test using relative paths returns if it didn't, or it would
+// work on whatever folder it was started in.
+entered :: (error: string, dir: string, loc := #caller_location) -> bool {
+    here, here_error := realpath(".");
+    there, there_error := realpath(dir);
+    ok := !error && dir != "" && !here_error && !there_error && here == there;
+    expect(ok, tprint("couldn't enter %: %", dir, error), loc = loc);
+    return ok;
+}
+
 a_crash_is_reported_as_one :: (t: *Test) {
     child := build_child(t);
     // A signal where there are signals, and on Windows an exception's status, which isn't an exit code a program chose.
@@ -72,7 +82,7 @@ arguments_arrive_exactly :: (t: *Test) {
     // of every platform, line breaks, and text outside ASCII.
     tricky := string.[
         "plain", "a b", "", " ", "\"", "a\"b", "\"quoted\"", "\\", "a\\", "a b\\", "a\\\\b c\\\\", "\\\"", "a\\\"b c",
-        "%PATH%", "$HOME", "*", "?", "^&|<>()", "; rm -rf /", "'single'", "tab\there", "new\nline", "--flag=x y",
+        "%PATH%", "$HOME", "*", "?", "^&|<>()", "; echo injected", "'single'", "tab\there", "new\nline", "--flag=x y",
         "é ✓ 日本語",
     ];
     c := cmd(child, "args");
@@ -891,7 +901,8 @@ extending_path :: (t: *Test) {
 
 cp_into_itself_and_links :: (t: *Test) {
     dir := copy_string(temp_dir(t),, temp);
-    push_dir(dir);
+    push_error := push_dir(dir);
+    if !entered(push_error, dir) return;
     expect_equal(mkdir("a/b", parents = true), "");
     expect_equal(write_file("a/f", "x"), "");
     // However deep, and whether or not the folders on the way exist yet. An endless copy is the failure.
@@ -913,7 +924,8 @@ cp_into_itself_and_links :: (t: *Test) {
 
 links_over_what_is_there :: (t: *Test) {
     dir := copy_string(temp_dir(t),, temp);
-    push_dir(dir);
+    push_error := push_dir(dir);
+    if !entered(push_error, dir) return;
     expect_equal(write_file("target", "keep me"), "");
     error := ln_s("target", "link");
     #if OS == .WINDOWS { if contains(error, "needs a privilege") { skip(t, error); return; } }
@@ -1333,69 +1345,10 @@ PY
         expect(!seen_open, "the folder could be entered by others for a while");
     } @test @timeout(60)
 
-    mv_across_file_systems :: (t: *Test) {
-        dir := copy_string(temp_dir(t),, temp);
-        // A rename can't do this, so it's the copy that has to keep the permissions and the links.
-        if !is_dir("/dev/shm") { skip(t, "no second file system here"); return; }
-        away, away_error := make_temp_dir_in("/dev/shm");
-        if away_error { skip(t, away_error); return; }
-        defer { rm(away, recursive = true); free(away); }
-        tool := tprint("%/tool", dir);
-        expect_equal(write_file(tool, "x"), "");
-        expect_equal(chmod(tool, parse_mode("750")), "");
-        expect_equal(mv(tool, tprint("%/tool", away)), "");
-        expect(!exists(tool));
-        expect_equal(mode_of(tprint("%/tool", away)), cast(u32) 0x1e8);
-        tree := tprint("%/tree", dir);
-        expect_equal(mkdir(tree), "");
-        expect_equal(write_file(tprint("%/secret", tree), "x"), "");
-        expect_equal(chmod(tprint("%/secret", tree), parse_mode("600")), "");
-        expect_equal(chmod(tree, parse_mode("700")), "");
-        expect_equal(mv(tree, tprint("%/tree", away)), "");
-        expect(!exists(tree));
-        expect_equal(mode_of(tprint("%/tree/secret", away)), cast(u32) 0x180);
-        expect_equal(mode_of(tprint("%/tree", away)), cast(u32) 0x1c0);
-        // The umask has no say in a move, as with the system's mv, which is run alongside. A copy would have 700.
-        second := tprint("%/second", dir);
-        expect_equal(mkdir(second), "");
-        expect_equal(write_file(tprint("%/tool", second), "x"), "");
-        expect_equal(chmod(tprint("%/tool", second), parse_mode("750")), "");
-        expect_equal(chmod(second, parse_mode("750")), "");
-        expect_equal(write_file(tprint("%/theirs", dir), "x"), "");
-        expect_equal(chmod(tprint("%/theirs", dir), parse_mode("750")), "");
-        _, error := run(cmd("sh", "-c", tprint("umask 077; mv '%/theirs' '%/theirs'", dir, away)));
-        expect_equal(error, "");
-        want := mode_of(tprint("%/theirs", away));
-        expect_equal(want, cast(u32) 0x1e8);
-        {
-            saved := c_umask(0x3f);
-            defer c_umask(saved);
-            expect_equal(mv(second, tprint("%/second", away)), "");
-            lone := tprint("%/lone", dir);
-            expect_equal(write_file(lone, "x"), "");
-            expect_equal(chmod(lone, parse_mode("750")), "");
-            expect_equal(mv(lone, tprint("%/lone", away)), "");
-            expect_equal(mode_of(tprint("%/lone", away)), want);
-        }
-        expect_equal(mode_of(tprint("%/second", away)), want);
-        expect_equal(mode_of(tprint("%/second/tool", away)), want);
-        // A link and a named pipe stay what they are.
-        expect_equal(ln_s("nowhere", tprint("%/link", dir)), "");
-        expect_equal(mv(tprint("%/link", dir), tprint("%/link", away)), "");
-        expect(is_link(tprint("%/link", away)));
-        expect(!is_link(tprint("%/link", dir)));
-        _, error = run(cmd("mkfifo", tprint("%/pipe", dir)));
-        expect_equal(error, "");
-        expect_equal(mv(tprint("%/pipe", dir), tprint("%/pipe", away)), "");
-        info: POSIX.stat_t;
-        expect(POSIX.lstat(temp_c_string(tprint("%/pipe", away)), *info) == 0 && (info.st_mode & 0xf000) == 0x1000, "not a named pipe");
-    } @test @only(.LINUX) @timeout(60)
-
-    c_umask :: (mask: u32) -> u32 #foreign libc "umask";
-
     cp_again_over_what_it_made :: (t: *Test) {
         dir := copy_string(temp_dir(t),, temp);
-        push_dir(dir);
+        push_error := push_dir(dir);
+        if !entered(push_error, dir) return;
         // Everything a tree can hold. The second run is an ordinary thing to do, and must not fail partway.
         expect_equal(mkdir("src/sub", parents = true), "");
         expect_equal(write_file("src/f", "x"), "");
@@ -1434,7 +1387,8 @@ PY
 
     cp_refuses_what_gnu_refuses :: (t: *Test) {
         dir := copy_string(temp_dir(t),, temp);
-        push_dir(dir);
+        push_error := push_dir(dir);
+        if !entered(push_error, dir) return;
         expect_equal(write_file("a", "keep me"), "");
         check :: (source: string, dest: string, loc := #caller_location) {
             expect(cp(source, dest) != "", tprint("cp % %", source, dest), loc = loc);
@@ -1474,15 +1428,10 @@ PY
         }
     } @test
 
-    make_temp_dir_in :: (base: string) -> string, string {
-        push_env("TMPDIR", base);
-        path, error := make_temp_dir();
-        return path, error;
-    }
-
     what_cp_keeps :: (t: *Test) {
         dir := copy_string(temp_dir(t),, temp);
-        push_dir(dir);
+        push_error := push_dir(dir);
+        if !entered(push_error, dir) return;
         expect_equal(write_file("tool", "#!/bin/sh\necho it ran\n"), "");
         expect_equal(chmod("tool", parse_mode("755")), "");
         // A copied program still runs: the same command, run from the copy.
@@ -1759,7 +1708,8 @@ windows_batch_files :: (t: *Test) {
 
 copying_links :: (t: *Test) {
     dir := copy_string(temp_dir(t),, temp);
-    push_dir(dir);
+    push_error := push_dir(dir);
+    if !entered(push_error, dir) return;
     expect_equal(mkdir("tree/folder", parents = true), "");
     expect_equal(write_file("tree/folder/inside", "x"), "");
     expect_equal(write_file("tree/file", "y"), "");

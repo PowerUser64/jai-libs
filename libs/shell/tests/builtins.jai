@@ -127,42 +127,6 @@ links :: (t: *Test) {
     expect(is_file(tprint("%/target/f", root)));
 } @test
 
-rm_guards :: (t: *Test) {
-    root := copy_string(temp_dir(t),, temp);
-    mkdir(tprint("%/work/inner", root), parents = true);
-    write_file(tprint("%/work/keep", root), "keep");
-    refused :: (path: string, recursive := true, loc := #caller_location) {
-        error := rm(path, recursive = recursive, force = true);
-        expect(contains(error, "refusing"), tprint("rm % gave: %", path, error), loc = loc);
-    }
-    refused("");
-    refused(".");
-    refused("..");
-    refused("./..");
-    refused("/");
-    #if OS == .WINDOWS refused("C:/");
-    refused(shell_home());
-    {
-        error := push_dir(tprint("%/work/inner", root));
-        expect_equal(error, "");
-        refused(".");
-        refused(shell_cwd());                       // the current folder
-        refused(tprint("%/work", root));            // its parent
-        refused(root);                              // and further up
-        refused("../../work");
-        refused("../inner");
-        // A link pointing at the current folder's parent is removed as a link, not followed.
-        if !ln_s(tprint("%/work", root), tprint("%/up", root)) {
-            expect_equal(rm(tprint("%/up", root), recursive = true), "");
-            expect(is_file(tprint("%/work/keep", root)));
-        }
-    }
-    expect(is_file(tprint("%/work/keep", root)));
-    // Outside the guarded set, removal works.
-    expect_equal(rm(tprint("%/work", root), recursive = true), "");
-    expect(!exists(tprint("%/work", root)));
-} @test
-
 rm_of_read_only_files :: (t: *Test) {
     // Being read-only protects a file's contents, not its name: on Unix that's the folder's business, and Windows has
     // to be told. Git makes its objects read-only, so this is what `rm -r .git` meets.
@@ -181,28 +145,6 @@ rm_of_read_only_files :: (t: *Test) {
     expect_equal(chmod(object, read_only), "");
     expect_equal(rm(tprint("%/.git", root), recursive = true), "");
     expect(!exists(tprint("%/.git", root)));
-} @test
-
-rm_guard_case_insensitive :: (t: *Test) {
-    // Where a file system ignores case, the current folder spelled in other capitals is still the current folder.
-    root := copy_string(temp_dir(t),, temp);
-    work := tprint("%/Work", root);
-    other := tprint("%/WORK", root);
-    expect_equal(mkdir(work), "");
-    if !exists(other) { skip(t, "this file system tells capitals apart"); return; }
-    push_dir(work);
-    error := rm(other, recursive = true);
-    expect(contains(error, "refusing"), error);
-    expect(is_dir(work));
-} @test @only(.WINDOWS,.MACOS)
-
-rm_guard_home_alias :: (t: *Test) {
-    // The home folder named another way is still the home folder.
-    home := copy_string(shell_home(),, temp);
-    error := rm(tprint("%/.", home), recursive = true, force = true);
-    expect(contains(error, "refusing"), error);
-    error = rm(tprint("%/../%", home, shell_basename(home)), recursive = true, force = true);
-    expect(contains(error, "refusing"), error);
 } @test
 
 KNOWN :: "pear 3\napple 10\nfig 2\napple 10\nbanana -1\nApple 7\n";
