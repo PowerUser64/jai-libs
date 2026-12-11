@@ -684,6 +684,119 @@ a_repository_s_ssh_command_is_refused_only_when_it_would_be_used :: (t: *Test) {
     expect(file_exists(log), "the global configuration's program didn't run");
 } @test
 
+// Listing a remote's references connects to it, as a fetch does.
+listing_references_refuses_a_repository_s_ssh_command :: (t: *Test) {
+    isolate_config(t);
+    clear_ssh_variables();
+    folder := test_folder(t);
+    program, log := fake_ssh(t, folder);
+    repo, path := new_repository(t, "work");
+    defer close(*repo);
+    remote, error := create_remote(repo, "by-ssh", "ssh://host/y");
+    close(*remote);
+    config_path := tprint("%/.git/config", path);
+    plain := read_text(config_path);
+    write_text(t, config_path, tprint("%1[core]\n\tsshCommand = \"%2\"\n", plain, program));
+    remote, error = lookup_remote(repo, "by-ssh");
+    defer close(*remote);
+    require(error.code == .OK, error_text(error));
+    list:, error = remote_references(*remote);
+    free_remote_references(*list);
+    expect_equal(error.code, Git_Error_Code.INVALID);
+    expect_equal(error.error_class, Git_Error_Class.SSH);
+    expect(contains(error.message, "git2.remote_references: refusing to run"), error.message);
+    expect(!file_exists(log), "ran the repository's program");
+    // The caller's own choice runs, and its failure says where to look.
+    set_variable("GIT_SSH", program);
+    defer unset_variable("GIT_SSH");
+    list, error = remote_references(*remote);
+    free_remote_references(*list);
+    expect_equal(error.code, Git_Error_Code.EOF);
+    expect(contains(error.message, "standard error"), error.message);
+    expect(file_exists(log), "the environment's program didn't run");
+} @test
+
+// A submodule's fetch reads the submodule's own configuration, in the parent's .git/modules, and nothing of the parent's. Its
+// clone has only just been made, and has none to read.
+updating_a_submodule_refuses_its_own_ssh_command :: (t: *Test) {
+    isolate_config(t);
+    clear_ssh_variables();
+    folder := test_folder(t);
+    program, log := fake_ssh(t, folder);
+    lib, lib_path := new_repository(t, "lib");
+    defer close(*lib);
+    write_file(t, lib, "lib.txt", "library\n");
+    first := commit_all(t, lib, "Library\n");
+    repo, path := new_repository(t, "parent");
+    defer close(*repo);
+    write_file(t, repo, ".gitmodules", tprint("[submodule \"sub\"]\n\tpath = sub\n\turl = %\n", file_url(lib_path)));
+    make_directory_if_it_does_not_exist(tprint("%/sub", path));
+    record :: (t: *Test, repo: Git_Repository, id: Git_Oid) {
+        builder := make_tree_builder(repo);
+        defer close(*builder);
+        expect_equal(insert(*builder, "sub", id, .COMMIT).code, Git_Error_Code.OK);
+        tree := lookup_tree(repo, write_tree(*builder));
+        defer close(*tree);
+        index := open_index(repo);
+        defer close(*index);
+        expect_equal(read_tree(*index, tree).code, Git_Error_Code.OK);
+        expect_equal(write(*index).code, Git_Error_Code.OK);
+    }
+    record(t, repo, first);
+    error := update_submodule(repo, "sub");
+    require(error.code == .OK, error_text(error));
+
+    // It needs a commit it hasn't got, from an SSH address, with the command in the submodule's own configuration.
+    missing := parse_oid("0123456789012345678901234567890123456789");
+    record(t, repo, missing);
+    inner_config := tprint("%/.git/modules/sub/config", path);
+    by_ssh := replace(read_text(inner_config), file_url(lib_path), "ssh://host/y",, temp);
+    require(contains(by_ssh, "ssh://host/y"), by_ssh);
+    write_text(t, inner_config, tprint("%1[core]\n\tsshCommand = \"%2\"\n", by_ssh, program));
+    error = update_submodule(repo, "sub");
+    expect_equal(error.code, Git_Error_Code.INVALID);
+    expect_equal(error.error_class, Git_Error_Class.SSH);
+    expect(contains(error.message, "git2.update_submodule: refusing to run"), error.message);
+    expect(!file_exists(log), "ran the submodule's program");
+
+    // In the parent's configuration, neither the fetch nor a first clone reads it. With no `ssh` on the PATH, nothing runs.
+    write_text(t, inner_config, by_ssh);
+    parent_config := tprint("%/.git/config", path);
+    write_text(t, parent_config, tprint("%1[core]\n\tsshCommand = \"%2\"\n[submodule \"new\"]\n\turl = ssh://host/y\n", read_text(parent_config), program));
+    empty := tprint("%/no-programs", folder);
+    make_directory_if_it_does_not_exist(empty);
+    kept := copy_string(Env.environment_variable("PATH"),, temp);
+    set_variable("PATH", empty);
+    error = update_submodule(repo, "sub");
+    set_variable("PATH", kept);
+    expect(contains(error.message, "`ssh` program (OpenSSH) on the PATH"), error.message);
+    expect(!file_exists(log), "the fetch ran the parent's program");
+
+    write_file(t, repo, ".gitmodules", "[submodule \"new\"]\n\tpath = new\n\turl = ssh://host/y\n");
+    make_directory_if_it_does_not_exist(tprint("%/new", path));
+    builder := make_tree_builder(repo);
+    defer close(*builder);
+    expect_equal(insert(*builder, "new", first, .COMMIT).code, Git_Error_Code.OK);
+    tree := lookup_tree(repo, write_tree(*builder));
+    defer close(*tree);
+    index := open_index(repo);
+    defer close(*index);
+    expect_equal(read_tree(*index, tree).code, Git_Error_Code.OK);
+    expect_equal(write(*index).code, Git_Error_Code.OK);
+    set_variable("PATH", empty);
+    error = update_submodule(repo, "new");
+    set_variable("PATH", kept);
+    expect(contains(error.message, "`ssh` program (OpenSSH) on the PATH"), error.message);
+    expect(!file_exists(log), "the clone ran the parent's program");
+
+    // The user's own choice does run.
+    set_variable("GIT_SSH", program);
+    defer unset_variable("GIT_SSH");
+    error = update_submodule(repo, "new");
+    expect_equal(error.code, Git_Error_Code.EOF);
+    expect(file_exists(log), "the environment's program didn't run");
+} @test
+
 // The other ways a repository's own files can lead libgit2 to its core.sshCommand: a worktree's configuration file, a
 // push URL that is SSH where the fetch URL isn't, and an address that the repository's `insteadOf` rewrites to SSH.
 a_repository_s_ssh_command_is_refused_however_the_repository_sets_it :: (t: *Test) {
