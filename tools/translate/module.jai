@@ -142,6 +142,13 @@ translate_generated :: (text: string, path: string) -> string {
     return t.text;
 }
 
+// The same for a generator that has just written the file.
+translate_generated_file :: (path: string) {
+    text, ok := read_entire_file(path);
+    if !ok exit(1);
+    if !write_entire_file(path, translate_generated(text, path)) exit(1);
+}
+
 // Empty if the translation has nothing the official compiler rejects or may reject.
 what_is_left :: (t: Translation, path: string) -> string {
     if !t.ok return tprint("%: can't be read as Jai: %\n", path, t.error);

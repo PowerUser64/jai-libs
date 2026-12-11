@@ -50,6 +50,14 @@ Rule :: enum u8 {
     // systems load the file at all.
     LIBRARY_NAME;
 
+    // The generated layout checks, `#assert(offset_of(T, "a") == 8);` with `size_of` and `align_of` -> one line a struct, `#run check_layout(...)`, and a
+    // helper at the end of the file. Round 6, question layout_directives: "Undeclared identifier 'offset_of'.", and the same for `align_of`.
+    // The helper asks `type_info` for `members`, `offset_in_bytes` and `runtime_size`, and checks with `assert` in `#run`, as the checks do that
+    // the official compiler's own Bindings_Generator writes (round 6, generated/ebur128 and generated/sherpa-onnx). There's no alignment in
+    // `type_info`, so it's read off where the struct starts after a single byte. Any other use of the two is reported.
+    // By tokens: the checks stand outside procedures, where the compiler shows nothing, and the form is always the same.
+    LAYOUT_CHECK;
+
     // Modules, names, notes and operators that only Jacket has: reported. Entries 16, 20, 23, 24, 26, 27, 28 and 29.
     JACKET_ONLY;
 
@@ -66,6 +74,8 @@ LIBRARY_NAMES :: string.["m", "pthread", "dl", "rt", "c", "c++"];
 // Names only Jacket has, with what there is instead. Declared in the same file, a name is the program's own.
 Missing_Name :: struct { name: string; instead: string; probed: bool; }
 MISSING_NAMES :: Missing_Name.[
+    .{"offset_of", "round 6, question layout_directives: type_info(T).members has each member's offset_in_bytes", true},
+    .{"align_of", "round 6, question layout_directives: T's offset after a u8 in a struct is its alignment", true},
     .{"delete_directory_tree", "entry 26, probe name_delete_directory_tree: delete the files, then the empty folders", true},
     .{"BUILD_OS", "entry 24: OS is the host's inside #run", false},
     .{"BUILD_CPU", "entry 24: CPU is the host's inside #run", false},
@@ -113,6 +123,10 @@ Translator :: struct {
     stack: [..] Frame;
     procedures: [] *Procedure;   // by the index of the `{` of the body
     braces: [] Brace;            // what each `{` opens, where that was found out before reaching it
+    skip_to: int;                // the layout checks before this token have been dealt with
+    needs_layout_helper: bool;
+    layout_check, layout_of: string;   // the helper's names
+    scope: string;               // the last scope directive outside procedures. "" for none
     guarded := -1;               // the first token of the last statement under an #if without braces
 }
 
@@ -159,6 +173,7 @@ apply_rules :: (t: *Translator) {
 
     i := 0;
     while i < s.tokens.count {
+        if i < t.skip_to { i = t.skip_to; continue; }   // it ends after a `;`, so a statement starts there, as it did here
         token := *s.tokens[i];
         started := starts;
         starts = false;
@@ -177,6 +192,8 @@ apply_rules :: (t: *Translator) {
         }
 
         if started && !is(s, i, "else") && chain_depth == depth chain_depth = -1;
+
+        if started && (is(s, i, "#assert") || is(s, i, "#if")) && rule_layout(t, i) { starts = true; continue; }
 
         // #if, and `else` after one.
         continues := started && is(s, i, "else") && chain_depth == depth;
@@ -278,6 +295,7 @@ apply_rules :: (t: *Translator) {
         }
         i += 1;
     }
+    if t.needs_layout_helper add_layout_helper(t);
 }
 
 end_statement_if :: (frame: *Frame) { frame.in_statement_if = false; }
@@ -340,6 +358,185 @@ rule_assert :: (t: *Translator, at: int) {
     edit(t, .ASSERT_MESSAGE, s.tokens[close].start, s.tokens[close].end, "");
     changed(t, .ASSERT_MESSAGE, at, "#assert(condition, \"message\") -> #assert condition \"message\"");
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// LAYOUT_CHECK
+
+Layout_Assert :: struct {
+    kind: enum u8 { SIZE; ALIGNMENT; OFFSET; };
+    condition: string;   // of an #if without braces before it, as written. "" for none
+    type: string;        // as written
+    member: string;      // with its quotes
+    number: string;
+    first, last: int;    // tokens. `last` is the `;`
+}
+
+// `#assert(size_of(T) == 8);`, with or without the parentheses, and perhaps `#if CONDITION` before it. Nothing more: with a message, say, it isn't one.
+read_layout_assert :: (s: *Syntax, at: int) -> Layout_Assert, ok: bool {
+    a: Layout_Assert;
+    a.first = at;
+    i := at;
+    if is(s, i, "#if") {
+        body := condition_end(s, i + 1);
+        if !is(s, body, "#assert") return a, false;
+        a.condition = text_of(s, i + 1, body);
+        i = body;
+    }
+    if !is(s, i, "#assert") return a, false;
+    i += 1;
+    outer := -1;
+    if is(s, i, "(") { outer = s.match[i]; i += 1; }
+    if      is(s, i, "size_of")   a.kind = .SIZE;
+    else if is(s, i, "align_of")  a.kind = .ALIGNMENT;
+    else if is(s, i, "offset_of") a.kind = .OFFSET;
+    else return a, false;
+    if !is(s, i + 1, "(") return a, false;
+    close := s.match[i + 1];
+    comma := find_outside_brackets(s, i + 2, close, ",");
+    a.type = text_of(s, i + 2, comma);
+    if a.kind == .OFFSET {
+        if comma + 2 != close || kind_of(s, comma + 1) != .STRING || s.tokens[comma + 1].text[0] != #char "\"" return a, false;
+        a.member = s.tokens[comma + 1].text;
+    } else if comma != close return a, false;
+    if !a.type || !is(s, close + 1, "==") || kind_of(s, close + 2) != .NUMBER return a, false;
+    a.number = s.tokens[close + 2].text;
+    a.last = close + 3;
+    if outer >= 0 { if a.last != outer return a, false; a.last += 1; }
+    return a, is(s, a.last, ";");
+}
+
+text_of :: (s: *Syntax, from: int, to: int) -> string {
+    if to <= from return "";
+    return slice(s.text, s.tokens[from].start, s.tokens[to - 1].end - s.tokens[from].start);
+}
+
+// If a layout check stands at `at`: translates it and all that follow it directly, and says true.
+rule_layout :: (t: *Translator, at: int) -> bool {
+    s := t.syntax;
+    checks: [..] Layout_Assert;
+    checks.allocator = temp;
+    i := at;
+    only_sizes := true;
+    while i < s.tokens.count {
+        a, ok := read_layout_assert(s, i);
+        if !ok break;
+        // Only blanks between them: a comment there would be lost.
+        if checks && !is_blank(slice(s.text, s.tokens[i - 1].end, s.tokens[i].start - s.tokens[i - 1].end)) break;
+        if contains(text_of(s, a.first, a.last + 1), "//") || contains(text_of(s, a.first, a.last + 1), "/*") break;
+        if a.kind != .SIZE only_sizes = false;
+        array_add(*checks, a);
+        i = a.last + 1;
+    }
+    if only_sizes return false;   // `size_of` is fine on both
+    // A statement under an #if without braces, or before an `else`, is one statement, and would become several.
+    if t.stack[t.stack.count - 1].in_statement_if || is(s, i, "else") return false;
+
+    if !t.needs_layout_helper {
+        t.needs_layout_helper = true;
+        t.layout_check, t.layout_of = layout_names(s);
+    }
+    newline := ifx uses_crlf(s.text, s.tokens[at].start) then "\r\n" else "\n";
+    indent := line_indent(s.text, s.tokens[at].start);
+    b: String_Builder;
+    structs := 0;
+    from := 0;
+    while from < checks.count {
+        first := checks[from];
+        size, alignment := "-1";
+        names, offsets: String_Builder;
+        members := 0;
+        to := from;
+        while to < checks.count {
+            c := checks[to];
+            if c.type != first.type || c.condition != first.condition break;
+            if c.kind == .SIZE      { if size != "-1" break; size = c.number; }
+            if c.kind == .ALIGNMENT { if alignment != "-1" break; alignment = c.number; }
+            if c.kind == .OFFSET {
+                separator := ifx members then ", " else "";
+                print_to_builder(*names, "%1%2", separator, c.member);
+                print_to_builder(*offsets, "%1%2", separator, c.number);
+                members += 1;
+            }
+            to += 1;
+        }
+        if from print_to_builder(*b, "%1%2", newline, indent);
+        if alignment == "-1" && !members append(*b, text_of(s, first.first, first.last + 1));
+        else {
+            if first.condition print_to_builder(*b, "#if % { ", first.condition);
+            print_to_builder(*b, "#run %(type_info(%(%)), %, %, string.[%], int.[%]);", t.layout_check, t.layout_of, first.type, size, alignment,
+                builder_to_string(*names), builder_to_string(*offsets));
+            if first.condition append(*b, " }");
+            structs += 1;
+        }
+        from = to;
+    }
+    edit(t, .LAYOUT_CHECK, s.tokens[at].start, s.tokens[i - 1].end, builder_to_string(*b));
+    for 1..structs changed(t, .LAYOUT_CHECK, at, "offset_of and align_of in a struct's layout checks -> one check that asks type_info");
+    t.skip_to = i;
+    return true;
+}
+
+is_blank :: (text: string) -> bool {
+    for text if it > 32 return false;
+    return true;
+}
+
+// The names of the helper, which are in file scope but mustn't be ones the file has already. If it has this very helper, it's used again.
+layout_names :: (s: *Syntax) -> check: string, of: string {
+    check, of := "check_layout", "Layout_Of";
+    attempt := 1;
+    while true {
+        if contains(s.text, tprint(LAYOUT_MARK, check)) return check, of;
+        used := false;
+        for s.tokens if it.kind == .WORD && (it.text == check || it.text == of) { used = true; break; }
+        if !used return check, of;
+        attempt += 1;
+        check, of = sprint("check_layout_%", attempt), sprint("Layout_Of_%", attempt);
+    }
+    return check, of;
+}
+
+add_layout_helper :: (t: *Translator) {
+    s := t.syntax;
+    if contains(s.text, tprint(LAYOUT_MARK, t.layout_check)) return;
+    b: String_Builder;
+    if s.text && s.text[s.text.count - 1] != #char "\n" append(*b, "\n");
+    if t.scope != "#scope_file" append(*b, "#scope_file\n");
+    append(*b, "\n");
+    append(*b, replace(replace(LAYOUT_HELPER, "check_layout", t.layout_check), "Layout_Of", t.layout_of));
+    text := builder_to_string(*b);
+    if contains(s.text, "\r\n") text = replace(text, "\n", "\r\n");
+    edit(t, .LAYOUT_CHECK, s.text.count, s.text.count, text);
+}
+
+LAYOUT_MARK :: "% :: (after_a_byte: *Type_Info_Struct";
+
+#scope_export
+LAYOUT_HELPER :: #string END
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";
+END
+#scope_module
 
 // ---------------------------------------------------------------------------------------------------------------------
 // RETURN_FORWARD
@@ -667,6 +864,7 @@ mark_struct :: (t: *Translator, at: int) {
 rule_scope :: (t: *Translator, at: int) {
     s := t.syntax;
     in_procedure := nearest_procedure(t).kind == .PROCEDURE;
+    if !in_procedure && t.stack.count == 1 t.scope = s.tokens[at].text;
     if !in_procedure return;
     if !t.stack[t.stack.count - 1].in_macro {
         // The official compiler's message says "only at toplevel", but only macros were probed.

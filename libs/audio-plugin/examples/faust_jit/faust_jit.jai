@@ -198,7 +198,7 @@ load_program :: () -> [] Param_Info {
         p.field = copy_string(item.path);
         p.unit = copy_string(meta_value(item.metadata, "unit"));
         p.kind = .FLOAT32;
-        p.offset = offset_of(FaustJit, "values") + params.count * size_of(float32);
+        p.offset = start_of(type_info(FaustJit), "values") + params.count * size_of(float32);
         p.flags = .AUTOMATABLE;
         p.id = param_id(item.path);
         id_text := meta_value(item.metadata, "id");
@@ -315,3 +315,10 @@ find_dsp_file :: () -> string {
 #run assert(MAX_CONTROLS * size_of(float32) <= size_of(type_of(FaustJit.values)));
 
 #insert #run export_plugin(FaustJit, .{formats = .[.CLAP, .VST3, .AU]});
+
+// Where a struct's member starts. The official compiler has no offset_of.
+start_of :: (info: *Type_Info_Struct, field: string) -> int {
+    for info.members if it.name == field return it.offset_in_bytes;
+    assert(false, "% has no member %", info.name, field);
+    return 0;
+}
