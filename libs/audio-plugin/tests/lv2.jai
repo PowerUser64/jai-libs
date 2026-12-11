@@ -1,5 +1,5 @@
 // The LV2 adapter, through the test host's LV2 side (host/lv2.jai), on the LV2 builds of the gain example, the probe
-// and the delay, built by tests/clap.jai's `build` (run from there, so each plugin is built once). On every platform,
+// and the delay, run from those plugins' tests in tests/clap.jai and tests/latency.jai. On every platform,
 // Windows included, where no lilv host runs in CI; tests/lv2_c_host checks the same bundles through lilv.
 //
 // Values worked out independently: 10^(-6.0206/20) = 0.49999999501 and FNV-1a("gain_db") = 0x046C1BF5 (Python); the
@@ -14,18 +14,27 @@
 #import "audio-plugin/host";
 #import "lv2";
 
-lv2_checks :: () {
+lv2_gain_checks :: () {
     lv2_bundle_has_the_files();
-    lv2_ports_come_from_the_params();
+    lv2_gain_ports_come_from_the_params();
     lv2_gain_halves_and_splits_long_runs();
     lv2_control_changes_apply_from_the_next_run();
     lv2_state_is_the_core_bytes();
-    lv2_works_without_features();
-    lv2_probe_notes_land_on_their_frames();
-    lv2_delay_reports_latency();
-    lv2_runtime_params_are_ports();
+    lv2_gain_works_without_features();
+    lv2_gain_has_no_latency_port();
     lv2_editor_writes_the_port();
 }
+
+lv2_probe_checks :: () {
+    lv2_probe_ports_come_from_the_params();
+    lv2_probe_needs_the_urid_map();
+    lv2_probe_notes_land_on_their_frames();
+}
+
+lv2_runtime_parameters :: (t: *Test) {
+    building_test = t.name;
+    lv2_runtime_params_are_ports();
+} @test
 
 #scope_file
 
@@ -63,7 +72,7 @@ lv2_bundle_has_the_files :: () {
     expect(library.descriptor.extension_data(Lv2.WORKER__interface.data) == null);
 }
 
-lv2_ports_come_from_the_params :: () {
+lv2_gain_ports_come_from_the_params :: () {
     library := open_lv2_or_fail(gain_lv2());
     defer close(*library);
     expect_equal(library.ports.count, 5);
@@ -80,7 +89,9 @@ lv2_ports_come_from_the_params :: () {
     expect(contains(g.properties, "lv2:name \"Gain\""));
     expect(contains(library.ttl, "lv2:optionalFeature urid:map"), "an effect with no MIDI shouldn't need urid:map");
     expect(!contains(library.ttl, "lv2:requiredFeature urid:map"));
+}
 
+lv2_probe_ports_come_from_the_params :: () {
     probe := open_lv2_or_fail(probe_lv2());
     defer close(*probe);
     expect_equal(probe.ports.count, 9);   // 2 audio outs, MIDI in and out, 5 parameters
@@ -179,7 +190,7 @@ lv2_state_is_the_core_bytes :: () {
     expect(abs(out[63] - input[63] * pow(10.0, 6.0 / 20)) < 1.0e-5, "a refused state changed the value");
 }
 
-lv2_works_without_features :: () {
+lv2_gain_works_without_features :: () {
     // As lv2apply runs a plugin: no urid:map, no options. Audio works; the state says it can't.
     library := open_lv2_or_fail(gain_lv2());
     defer close(*library);
@@ -194,8 +205,10 @@ lv2_works_without_features :: () {
     expect(abs(out[4999] - input[4999] * 0.49999999501) < 1.0e-6);
     _, _, _, status := save_lv2_state(plugin);
     expect_equal(status, Lv2.State_Status.ERR_NO_FEATURE);
+}
 
-    // The probe takes MIDI, which needs the map: it refuses to start without one.
+// The probe takes MIDI, which needs the map: it refuses to start without one.
+lv2_probe_needs_the_urid_map :: () {
     probe := open_lv2_or_fail(probe_lv2());
     defer close(*probe);
     _, probe_error := create_lv2_plugin(*probe, with_map = false);
@@ -230,6 +243,7 @@ lv2_probe_notes_land_on_their_frames :: () {
     expect_equal(plugin.received.count, 0);
 }
 
+#scope_export
 lv2_delay_reports_latency :: () {
     library := open_lv2_or_fail(delay_lv2());
     defer close(*library);
@@ -249,7 +263,12 @@ lv2_delay_reports_latency :: () {
         for out if it == 1 peak = it_index;
         expect_equal(peak, 10 + want);
     }
-    // The gain has no latency procedure, and so no port.
+}
+
+#scope_file
+
+// The gain has no latency procedure, and so no port.
+lv2_gain_has_no_latency_port :: () {
     gain := open_lv2_or_fail(gain_lv2());
     defer close(*gain);
     expect(find_port(*gain, "latency") == null);

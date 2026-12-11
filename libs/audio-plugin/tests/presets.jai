@@ -690,27 +690,20 @@ no_presets_no_selector :: (t: *Test) {
 
 // ---- Through the formats' own calls
 
-build_once :: (script: string) {
-    for built if it == script return;
-    root := tprint("%..", #filepath);
-    result, out, err := run_command("jaic", script, "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
-    assert(result.exit_code == 0, "building % failed:\n%\n%", script, out, err);
-    array_add(*built, copy_string(script));
-}
-built: [..] string;
-
 plugin_path :: (relative: string) -> string { return tprint("%../%", #filepath, relative); }
 
 PRESET_KIND_FILE: u32 : xx C.clap_preset_discovery_location_kind.FILE;
 PRESET_KIND_PLUGIN: u32 : xx C.clap_preset_discovery_location_kind.PLUGIN;
 
-// One test, as in tests/clap.jai, as the plugins are built once.
 #scope_export
+// Alone (@serial): with three plugins to build, it takes the longest, and longer still beside other builds.
 presets_through_the_formats :: (t: *Test) {
     push_allocator(temp);
-    build_once("tests/features/presets/build.jai");
-    build_once("tests/features/presets/many/build.jai");
-    build_once("tests/features/presets/names/build.jai");
+    building_test = t.name;
+    keep_an_x_connection();     // tests/features.jai
+    build("tests/features/presets/build.jai", "tests/features/presets/Presets.clap");
+    build("tests/features/presets/many/build.jai", "tests/features/presets/many/Many.clap");
+    build("tests/features/presets/names/build.jai", "tests/features/presets/names/Names.clap");
     clap_lists_its_presets_in_the_plugin();
     clap_loads_a_preset_and_tells_the_host();
     clap_refuses_what_it_has_not_got();
@@ -722,7 +715,7 @@ presets_through_the_formats :: (t: *Test) {
     lv2_names_and_values_read_back_as_clap_has_them();
     float_range_ends_hold_in_every_format();
     #if OS == .MACOS au_checks();
-} @test
+} @test @serial
 #scope_file
 
 ones :: (n: int) -> [] float {
@@ -1306,9 +1299,9 @@ number_after :: (text: string, before: string) -> string, float64 {
 
 // Parameter ids, what's said about them, and state bytes, for plugins with no presets, against what trunk's own builds
 // said before presets came in. tests/golden/no_presets.txt was written by this same description run on trunk (c691d2b),
-// one "# <plugin>" section each. Run from the tests that build these plugins, tests/clap.jai's (Gain, Synth, Probe) and
-// tests/features.jai's (Features), as two builds of one plugin at once clash: run as a test of its own, building them
-// too, the linker once couldn't find Synth's objects (verify_branch, both toolchains).
+// one "# <plugin>" section each. Run from the tests that build these plugins (PLUGIN_OWNERS in tests/clap.jai), as two
+// builds of one plugin at once clash: run as a test of its own, building them too, the linker once couldn't find
+// Synth's objects (verify_branch, both toolchains).
 #scope_export
 NO_PRESETS_PLUGINS :: string.["examples/gain/Gain", "examples/synth/Synth", "tests/features/Features", "tests/probe/Probe"];
 
@@ -1410,7 +1403,7 @@ describe_plugin_with_no_presets :: (relative: string) -> string {
 
 #scope_export
 #if OS == .MACOS {
-// Run from tests/clap.jai's one test, which builds Gain.
+// Run from the gain's test, in tests/clap.jai.
 au_plugins_with_no_presets_have_no_list :: () {
     unit, error := open_au(plugin_path("examples/gain/Gain.component"), 48000, 64);
     expect_equal(error, "");

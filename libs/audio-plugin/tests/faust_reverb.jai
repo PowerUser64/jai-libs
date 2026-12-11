@@ -1,5 +1,5 @@
 // The Faust reverb, examples/faust_reverb, through the test host: fully as CLAP, and as VST3 and (on macOS) AU
-// for what shows the same DSP is behind every format. Run from tests/clap.jai's one test, after the other examples.
+// for what shows the same DSP is behind every format.
 //
 // What's known independently of Faust's code, from zita-rev1's design as reverbs.lib documents it and plain algebra:
 // - the eight loops of the feedback delay network are tdelay(i) = floor(0.5 + SR t_i) samples for the eight loop
@@ -20,7 +20,8 @@
 // 1.41), its energy integrated backwards from the end (Schroeder), and a line fitted to the dB curve from -5 to -35 dB;
 // T60 is -60 dB over its slope.
 
-faust_reverb_checks :: () {
+faust_reverb_in_every_format :: (t: *Test) {
+    building_test = t.name;
     reverb_parameters_are_described();
     reverb_is_dry_at_mix_0();
     reverb_has_no_dry_signal_at_mix_100();
@@ -32,7 +33,7 @@ faust_reverb_checks :: () {
     reverb_tail_ends_clean();
     reverb_reports_its_tail();
     reverb_in_other_formats();
-}
+} @test
 
 #scope_file
 

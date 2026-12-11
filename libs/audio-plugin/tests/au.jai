@@ -1,6 +1,5 @@
-// The Audio Unit adapter, through the test host's AU side, on macOS only: the gain example and tests/probe, au_built
-// here, registered in this process and driven through Apple's AudioUnit calls. One test, as in tests/clap.jai, since
-// the plugins are au_built once.
+// The Audio Unit adapter, through the test host's AU side, on macOS only: the gain example and tests/probe,
+// registered in this process and driven through Apple's AudioUnit calls.
 //
 // Independent values: the subtypes "zamn" and "qmys" are FNV-1a of the plugins' ids in base 36, computed in Python;
 // "Jail" is the vendor rule applied by hand to "jai-libs"; 10^(-6.0206/20) = 0.49999999501.
@@ -13,37 +12,31 @@
 
 #if OS == .MACOS {
 
-// Run by tests/clap.jai's test after its CLAP checks, so the two never build a plugin at the same time.
-au_checks :: () {
-    au_components_are_described_in_info_plist();
+// Run by tests/clap.jai's tests of the two plugins, after their CLAP and VST3 checks.
+au_gain_checks :: () {
+    au_gain_is_described_in_info_plist();
     au_gain_parameter_is_described();
     au_minus_six_db_halves_the_signal();
     au_an_automation_point_lands_on_its_sample();
     au_a_ramp_moves_between_its_ends();
     au_state_round_trips_through_class_info();
     au_foreign_and_bad_states_are_refused();
-    au_probe_parameters_and_midi();
     au_properties_refuse_what_they_should();
     au_denormals_flush_and_presets_keep_their_name();
     au_editor_opens_and_drags();
 }
 
-au_GAIN_PARAM :: 0x046C1BF5;     // FNV-1a of "gain_db"
-
-au_built: [..] string;
-
-au_build :: (script: string, component: string) -> string {
-    root := tprint("%..", #filepath);
-    path := tprint("%/%", root, component);
-    for au_built if it == path return path;
-    result, out, err := run_command("jaic", script, "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
-    assert(result.exit_code == 0, "building % failed:\n%\n%", script, out, err);
-    array_add(*au_built, copy_string(path,, temp),, temp);
-    return path;
+au_probe_checks :: () {
+    au_probe_is_described_in_info_plist();
+    au_probe_parameters_and_midi();
 }
 
-au_gain_path :: () -> string { return au_build("examples/gain/build.jai", "examples/gain/Gain.component"); }
-au_probe_path :: () -> string { return au_build("tests/probe/build.jai", "tests/probe/Probe.component"); }
+au_GAIN_PARAM :: 0x046C1BF5;     // FNV-1a of "gain_db"
+
+// The bundles beside the .clap files tests/clap.jai builds: one build makes every format.
+au_gain_path :: () -> string { return au_beside(gain_path()); }
+au_probe_path :: () -> string { return au_beside(probe_path()); }
+au_beside :: (clap: string) -> string { return tprint("%.component", slice(clap, 0, clap.count - 5)); }
 
 au_open_gain :: (max_frames := 512) -> Au_Instance {
     unit, error := open_au(au_gain_path(), 48000, max_frames);
@@ -57,7 +50,7 @@ au_ramp :: (frames: int, scale: float = 1) -> [] float {
     return r;
 }
 
-au_components_are_described_in_info_plist :: () {
+au_gain_is_described_in_info_plist :: () {
     c, error := read_au_component(au_gain_path());
     expect_equal(error, "");
     expect_equal(c.type, "aufx");
@@ -66,6 +59,9 @@ au_components_are_described_in_info_plist :: () {
     expect_equal(c.name, "jai-libs: Jai Gain");
     expect_equal(c.version, 0x10000);          // 1.0.0
     expect_equal(c.factory, "AudioPluginAUFactory");
+}
+
+au_probe_is_described_in_info_plist :: () {
     p, error2 := read_au_component(au_probe_path());
     expect_equal(error2, "");
     expect(p.type == "aumu" && p.subtype == "qmys" && p.manufacturer == "Jail" && p.version == 0x100, tprint("%", p));
