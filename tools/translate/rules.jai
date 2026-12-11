@@ -775,6 +775,7 @@ rule_ifx :: (t: *Translator, at: int) {
     from, to := at, arms.end;
     while is(s, from - 1, "(") && s.match[from - 1] == to && !is_call_bracket(s, from - 1) { from -= 1; to += 1; }
     if is(s, from - 1, ")") && is_cast(s, s.match[from - 1]) return;       // `cast(u32) ifx ...` has its type
+    if is(s, from - 1, "xx") return;                                       // so does this, from its place
     if (is(s, from - 1, ":=") || is(s, from - 1, "::")) && is(s, to, ";") return;   // an s64 on both
     if is(s, from - 1, "<<") || is(s, from - 1, ">>") || is(s, from - 1, "<<=") || is(s, from - 1, ">>=") return;   // how far: any integer does
 

@@ -8,6 +8,9 @@
 
 every_file_of_the_repository_comes_out_unchanged :: (t: *Test) {
     root := tprint("%../../..", #filepath);
+    kept, kept_error := read_kept(,, temp);
+    require(!kept_error, kept_error);
+    was_as_kept := NewArray(kept.count, bool,, temp);
     files := 0;
     for folder: string.["bindings", "libs", "ports", "tests", "tools", "build.jai"] {
         paths := string.[tprint("%/%", root, folder)];
@@ -20,11 +23,17 @@ every_file_of_the_repository_comes_out_unchanged :: (t: *Test) {
             result := Translate.translate_text(text,, allocator = temp);
             expect(result.ok, tprint("%: %", path, result.error));
             files += 1;
+            within := replace(slice(path, root.count + 1, path.count - root.count - 1), "\\", "/",, temp);
+            for kept if it.path == within was_as_kept[it_index] = is_as_kept(result, it.rules);
             if !result.edits { expect(result.text.data == text.data && result.text.count == text.count, path); continue; }
-            // Only libs/shell, which is paused, has something left to translate.
-            expect(contains(replace(path, "\\", "/"), "/libs/shell/"), tprint("%: something to translate: %", path, result.changes[0].message));
+            // Only what kept.txt names may have something left to translate, and just that.
+            allowed := false;
+            for kept if it.path == within allowed = true;
+            expect(allowed, tprint("%: something to translate: %", path, result.changes[0].message));
         }
     }
+    // A line of kept.txt that nothing needs is a mistake, except where the probes aren't in the repository at all.
+    if is_directory(tprint("%/tests/official", root)) for kept expect(was_as_kept[it_index], tprint("kept.txt: % isn't there, or doesn't hold %", it.path, it.rules));
     expect(files > 900, tprint("only % files", files));
 } @test
 

@@ -77,8 +77,13 @@ run_command_line :: (arguments: [] string) -> s32 {
 
     if output && !copy_folder(named[0], output) return 3;
 
+    kept, kept_error := read_kept();
+    if kept_error { print("translate: %\n", kept_error); return 3; }
+
     report: Report;
     report.text_only = text_only;
+    report.only_shown = !write && !output;
+    wrongly_kept := 0;
     changed_files := 0;
     by_rule: [#run enum_highest_value(Translate.Rule) + 1] int;
     by_kind: [#run enum_highest_value(Translate.Problem_Kind) + 1] int;
@@ -86,6 +91,13 @@ run_command_line :: (arguments: [] string) -> s32 {
         text := texts[it_index];
         t := Translate.translate_text(text, path, .{facts = *facts});
         if !t.ok { print("%: not read as Jai: %\n", path, t.error); unreadable += 1; }
+        for kept if it.path == path_in_repository(path) {
+            if !is_as_kept(t, it.rules) { print("%: not what kept.txt says, %\n", path, it.rules); wrongly_kept += 1; }
+            // Even then it isn't translated: somebody meant it to stay.
+            t.edits.count = 0;
+            t.changes.count = 0;
+            t.text = text;
+        }
         note_file(*report, path, text, t);
         for t.changes by_rule[it.rule] += 1;
         for t.problems by_kind[it.kind] += 1;
@@ -112,7 +124,7 @@ run_command_line :: (arguments: [] string) -> s32 {
     for facts.failed { print("translate: didn't compile, so less is known about it: %\n", it); array_add(*report.failed, it); }
     if report_path && !write_entire_file(report_path, report_text(*report)) { print("%: can't be written\n", report_path); unreadable += 1; }
     if unreadable return 3;
-    return ifx total || (changed_files && !write && !output) then cast(s32) 1 else 0;
+    return ifx total || wrongly_kept || (changed_files && !write && !output) then cast(s32) 1 else 0;
 }
 
 // The lines each group of edits touches, before and after.
@@ -161,6 +173,61 @@ line_end :: (text: string, at: int) -> int {
     if i > 0 && text[i - 1] == #char "\n" return i;
     while i < text.count && text[i] != #char "\n" i += 1;
     return min(i + 1, text.count);
+}
+
+// kept.txt: files to leave as they are, with the rules that would change them.
+Kept :: struct { path: string; rules: string; }
+
+KEPT_FOLDER :: "tests/official/";   // the only one whose files may be kept
+
+read_kept :: () -> [] Kept, error: string {
+    text, ok := read_entire_file(tprint("%kept.txt", #filepath), log_errors = false);
+    if !ok return .[], "kept.txt can't be read";
+    kept, error := read_kept_text(text);
+    return kept, error;
+}
+
+read_kept_text :: (text: string) -> [] Kept, error: string {
+    kept: [..] Kept;
+    for split(text, "\n") {
+        line := trim_right(it, "\r");
+        if !line || begins_with(line, "#") continue;
+        found, path, rules := split_from_left(line, "\t");
+        if !found || !rules return kept, tprint("kept.txt:%: no path, tab and rules", it_index + 1);
+        if !begins_with(path, KEPT_FOLDER) || contains(path, "..") return kept, tprint("kept.txt:%: % isn't in %", it_index + 1, path, KEPT_FOLDER);
+        array_add(*kept, .{path, rules});
+    }
+    return kept, "";
+}
+
+// Does the translation hold what its line in kept.txt says? Every rule that edits it is named there, and every rule named has something to say: an edit, or a
+// problem where the compiler wasn't asked.
+is_as_kept :: (t: Translate.Translation, rules: string) -> bool {
+    named := split(rules, ",",, temp);
+    for t.changes {
+        found := false;
+        for name: named if name == tprint("%", it.rule) found = true;
+        if !found return false;
+    }
+    for name: named {
+        found := false;
+        for t.changes  if name == tprint("%", it.rule) found = true;
+        for t.problems if name == tprint("%", it.rule) found = true;
+        if !found return false;
+    }
+    return true;
+}
+
+// The path from the root of the repository that holds the file, or "" if none does.
+path_in_repository :: (path: string) -> string {
+    folder := path;
+    while true {
+        slash := find_index_from_right(folder, #char "/");
+        if slash <= 0 return "";
+        folder = slice(path, 0, slash);
+        if is_repository(folder) return slice(path, slash + 1, path.count - slash - 1);
+    }
+    return "";
 }
 
 // Is the path this file's business? The same folders as .github/official-forms/check.jai.

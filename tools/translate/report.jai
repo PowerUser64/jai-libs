@@ -3,11 +3,13 @@
 //     asked   <who>                               `compiler`, or `nobody` with -text_only
 //     left_out <what>                             what wasn't looked at, a line each. Read these before trusting a `nothing_found`
 //     library <name> <own> <with_uses>
-//         own: what was found in the code that users import. `known_not_to_work`, `unknown` or `nothing_found`; with -text_only, `nothing_found_in_text`.
+//         own: what was found in the code that users import. `known_not_to_work`, `unknown`, `not_translated_yet` or `nothing_found`; with -text_only,
+//         `nothing_found_in_text`. `not_translated_yet` only comes without -write and -output: there are `pending` lines, and nothing worse.
 //         with_uses: the same, counting the libraries of this repository it imports there too.
 //     uses    <name> <other library>              one that the code users import imports
 //     left    <name> <where> <certainty> <rule> <path>:<line> <message>
 //         where: `module` for the code that users import, or `tests`, `tools` or `examples`. certainty: `known` or `unknown`.
+//     pending <name> <where> <rule> <path>:<line> <message>       what would be translated. Only without -write and -output
 //     failed  <program>                           wasn't compiled, or didn't compile, so the compiler said less about it
 //
 // `nothing_found` means no rule found a reason why a library wouldn't work. A rule exists only for a difference somebody has seen, so it doesn't mean the library
@@ -18,6 +20,7 @@ Report :: struct {
     libraries: [..] *Library;
     failed: [..] string;
     text_only: bool;
+    only_shown: bool;   // the edits weren't written anywhere
 }
 
 // What no rule looks at, on any run.
@@ -26,11 +29,11 @@ NEVER_LOOKED_AT :: string.[
     "code in strings, which some tools and macros write",
 ];
 
-// What the rules that need types do without the compiler. Each still reports the places it can't decide, as unknown.
+// What the rules that need types do without the compiler. Each still reports the places it can't decide, as unknown, except where it says otherwise.
 NOT_DECIDED_BY_TEXT :: string.[
     "RETURN_FORWARD: a return from a procedure with defaults for its results",
     "NEW_INITIALIZED: whose New or NewArray is called",
-    "IFX_LITERALS: the type of an ifx between integer literals",
+    "IFX_LITERALS: the type of an ifx between integer constants, and which names in lower case are constants (those aren't reported at all)",
     "TYPE_CAST: what is cast to Type",
     "FORMAT_ARGUMENTS: whose tprint or print is called",
     "LIBRARY_NAME: which systems load a file",
@@ -41,6 +44,7 @@ Library :: struct {
     name: string;
     uses: [..] string;
     left: [..] Left;
+    pending: [..] Left;   // edits that weren't written. `known` means nothing here
 }
 
 Left :: struct {
@@ -68,6 +72,7 @@ note_file :: (report: *Report, path: string, text: string, t: Translate.Translat
     }
     if !t.ok array_add(*library.left, .{copy_string(place), false, .JACKET_ONLY, copy_string(rest), "not read as Jai"});
     for t.problems array_add(*library.left, .{copy_string(place), Translate.is_known(it.kind), it.rule, sprint("%:%", rest, it.line), it.message});
+    if report.only_shown for t.changes array_add(*library.pending, .{copy_string(place), true, it.rule, sprint("%:%", rest, it.line), it.message});
     if place == "module" for Translate.imported_modules(text) {
         found, first := split_from_left(it, "/");
         module := ifx found then first else it;
@@ -77,24 +82,30 @@ note_file :: (report: *Report, path: string, text: string, t: Translate.Translat
 
 // `.../bindings/zstd/tests/api.jai` is `tests/api.jai` in zstd. `-` is for what isn't in a library.
 library_of :: (path: string) -> name: string, rest: string {
-    parts := split(path, "/",, temp);
-    for < i: 0..parts.count-3 {
-        if parts[i] != "bindings" && parts[i] != "libs" && parts[i] != "ports" continue;
-        return copy_string(parts[i + 1]), join(..array_view(parts, i + 2), "/");
+    within := path_in_repository(path);
+    if within {
+        parts := split(within, "/",, temp);
+        if parts.count < 3 || !is_library_folder(parts[0]) return "-", copy_string(within);
+        return copy_string(parts[1]), join(..array_view(parts, 2), "/");
     }
-    root := repository_root();
-    return "-", ifx begins_with(path, root) then slice(path, root.count + 1, path.count - root.count - 1) else path;
+    // A library by itself, outside any repository.
+    parts := split(path, "/",, temp);
+    for < i: 0..parts.count-3 if is_library_folder(parts[i]) return copy_string(parts[i + 1]), join(..array_view(parts, i + 2), "/");
+    return "-", copy_string(path);
 }
+
+is_library_folder :: (name: string) -> bool { return name == "bindings" || name == "libs" || name == "ports"; }
 
 find_library :: (report: *Report, name: string) -> *Library {
     for report.libraries if it.name == name return it;
     return null;
 }
 
-Verdict :: enum u8 { nothing_found; unknown; known_not_to_work; }
+Verdict :: enum u8 { nothing_found; not_translated_yet; unknown; known_not_to_work; }
 
 own_verdict :: (library: *Library) -> Verdict {
     verdict := Verdict.nothing_found;
+    for library.pending if it.place == "module" verdict = .not_translated_yet;
     for library.left if it.place == "module" verdict = max(verdict, ifx it.known then Verdict.known_not_to_work else .unknown);
     return verdict;
 }
@@ -135,6 +146,7 @@ report_text :: (report: *Report) -> string {
     for library: report.libraries for library.left {
         print_to_builder(*b, "left\t%\t%\t%\t%\t%\t%\n", library.name, it.place, ifx it.known then "known" else "unknown", it.rule, it.at, it.message);
     }
+    for library: report.libraries for library.pending print_to_builder(*b, "pending\t%\t%\t%\t%\t%\n", library.name, it.place, it.rule, it.at, it.message);
     for report.failed print_to_builder(*b, "failed\t%\n", it);
     return builder_to_string(*b);
 }

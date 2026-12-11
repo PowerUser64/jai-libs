@@ -24,6 +24,8 @@ Result :: struct {
     for_windows, for_macos: string;
     two_modules: string;
     asked_report, build_report: string;
+    kept_first: string;
+    kept_code, kept_changed_code: s32;
     too_many: s32;
 }
 
@@ -39,6 +41,8 @@ MODULE_AFTER :: #string END
 END
 
 OWN :: "delete_directory_tree :: (x: int) -> bool { return true; }\nmain :: () { delete_directory_tree(1); }\n";
+
+KEPT_PROBE :: "#system_library \"m\";\nmain :: () { }\n";
 
 TWO_MODULES :: "#import \"Basic\";\n#import,file \"own_new.jai\";\nmain :: () { x: int = New(int, initialized = 3); }\n";
 
@@ -57,7 +61,7 @@ write_changes_only_what_is_named :: (t: *Test) {
 
 output_is_a_whole_copy :: (t: *Test) {
     expect_equal(RESULT.copied, 1, "something is left in it");
-    expect_equal(RESULT.copy_listing, ".github/form.jai LICENSE libs/Five/module.jai libs/Four/module.jai libs/One/data.bin libs/One/module.jai libs/One/tests/test.jai libs/Other/module.jai libs/Three/module.jai official_compatibility.txt");
+    expect_equal(RESULT.copy_listing, ".github/form.jai LICENSE bindings/README.md build.jai libs/Five/module.jai libs/Four/module.jai libs/One/data.bin libs/One/module.jai libs/One/tests/test.jai libs/Other/module.jai libs/Three/module.jai official_compatibility.txt tests/official/libs/questions/probe.jai");
     expect_equal(RESULT.copied_module, MODULE_AFTER);
     expect_equal(RESULT.copied_hidden, MODULE, "what isn't this command's business is copied as it is");
     expect_equal(RESULT.source_after_copy, MODULE);
@@ -98,7 +102,32 @@ a_replacement_takes_the_place_of_the_standard_procedure_only :: (t: *Test) {
 the_report_with_the_compiler_asked :: (t: *Test) {
     expect(contains(RESULT.asked_report, "asked\tcompiler\n") && !contains(RESULT.asked_report, "left_out\tIFX_LITERALS: "), RESULT.asked_report);
     expect(contains(RESULT.asked_report, "library\tFour\tnothing_found\tnothing_found\n"), RESULT.asked_report);
-    expect(contains(RESULT.asked_report, "library\tFive\tnothing_found\tnothing_found\n"), RESULT.asked_report);
+    // It has an edit that wasn't written.
+    expect(contains(RESULT.asked_report, "library\tFive\tnot_translated_yet\tnot_translated_yet\n"), RESULT.asked_report);
+    expect(contains(RESULT.asked_report, "pending\tFive\tmodule\tIFX_LITERALS\tmodule.jai:1\t"), RESULT.asked_report);
+} @test
+
+// `libs` deeper in a repository isn't the folder of its libraries.
+a_folder_named_libs_elsewhere_is_no_library :: (t: *Test) {
+    expect(!contains(RESULT.report, "library\tquestions"), RESULT.report);
+    expect(!contains(RESULT.report, "pending\t"), "a copy has its edits");
+} @test
+
+// A probe that holds a rejected form on purpose stays as it is, as long as its line says what it holds.
+kept_files_are_kept :: (t: *Test) {
+    expect_equal(RESULT.kept_first, KEPT_PROBE);
+    expect_equal(RESULT.kept_code, 0);
+    expect_equal(RESULT.kept_changed_code, 1, "a kept file that doesn't hold what its line says");
+} @test
+
+only_probes_may_be_kept :: (t: *Test) {
+    push_allocator(temp);
+    kept, error := read_kept();
+    expect(!error && kept.count > 5, error);
+    for string.["libs/x/module.jai\tNAN_COMPARISON", "tests/official/../../libs/x.jai\tNAN_COMPARISON", "tests/official/x.jai", "tests/officially/x.jai\tNAN_COMPARISON"] {
+        _, refused := read_kept_text(it);
+        expect(refused.count > 0, it);
+    }
 } @test
 
 // Compiling a build program would run it, and end this one when it calls `exit`.
@@ -157,6 +186,9 @@ run_commands :: () -> Result {
         return ifx ok then text else "(not there)";
     }
     put(tprint("%/LICENSE", root), "ours\n");
+    put(tprint("%/build.jai", root), "main :: () { }\n");       // these two make it a repository
+    put(tprint("%/bindings/README.md", root), "none\n");
+    put(tprint("%/tests/official/libs/questions/probe.jai", root), "x :: 1;\n");
     make_executable(tprint("%/LICENSE", root));
     put(tprint("%/.github/form.jai", root), MODULE);
     put(tprint("%/.build/junk.jai", root), MODULE);
@@ -205,6 +237,14 @@ run_commands :: () -> Result {
 
     run_command_line(.["-quiet", "-no_problems", "-host_only", "-report", tprint("%/asked.txt", base), tprint("%/libs/Four", root), tprint("%/libs/Five", root)]);
     r.asked_report = get(tprint("%/asked.txt", base));
+
+    // In the place of a file that kept.txt has.
+    probe := tprint("%/tests/official/link_sys_lib_m.jai", root);
+    put(probe, KEPT_PROBE);
+    r.kept_code = run_command_line(.["-quiet", "-text_only", "-write", probe]);
+    r.kept_first = get(probe);
+    put(probe, "main :: () { }\n");
+    r.kept_changed_code = run_command_line(.["-quiet", "-text_only", "-write", probe]);
 
     put(tprint("%/build/build.jai", base), "#import \"Basic\";\nf :: (w: u32, c: bool) -> u32 { return w | (ifx c then 2 else 0); }\n#run,stallable { exit(0); }\nmain :: () { }\n");
     run_command_line(.["-quiet", "-no_problems", "-report", tprint("%/build.txt", base), tprint("%/build", base)]);

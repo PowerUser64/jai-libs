@@ -57,6 +57,10 @@ main :: () {
     w = w + cast(u32) (ifx c then 2 else 0);
     w = cast(u32) ifx c then 2 else 0;
     w = cast,trunc(u32) (ifx c then 2 else 0);
+    w = cast(u32) ((ifx c then 2 else 0));
+    w = ifx c then 2 else cast(u32) 0;
+    w = xx (ifx c then 2 else 0);
+    w = xx ifx c then 2 else 0;
     two_of(1, cast(u8) (ifx c then #char "a" else #char "b"));
     w = ifx c then cast(u32) 2 else 0;
     w = w << (ifx c then 2 else 0);
@@ -147,6 +151,10 @@ main :: () {
     w = w + cast(u32) (ifx c then 2 else 0);
     w = cast(u32) ifx c then 2 else 0;
     w = cast,trunc(u32) (ifx c then 2 else 0);
+    w = cast(u32) ((ifx c then 2 else 0));
+    w = ifx c then 2 else cast(u32) 0;
+    w = xx (ifx c then 2 else 0);
+    w = xx ifx c then 2 else 0;
     two_of(1, cast(u8) (ifx c then #char "a" else #char "b"));
     w = ifx c then cast(u32) 2 else 0;
     w = w << (ifx c then 2 else 0);
