@@ -1,6 +1,6 @@
 What this kit contains, and under which terms
 
-jai-libs itself (run_libs.jai, testing/, questions/, selftest/, csrc/, libs/): MIT, see jai-libs-LICENSE and jai-libs-NOTICE.
+jai-libs itself (run_libs.jai, testing/, questions/, steps/, selftest/, csrc/, libs/): MIT, see jai-libs-LICENSE and jai-libs-NOTICE.
 
 archives/sherpa-onnx-linux-x64.tar.gz: jai-libs' published static library of sherpa-onnx 2.0.3 with ONNX Runtime, packed on
 its own. If the published one asks for an executable stack, that mark is cleared, which changes one byte and no code (archives/FROM.txt
@@ -14,6 +14,8 @@ libs/blake3/vendor/licenses/.
 
 sources/ebur128/: libebur128's C code, unchanged: MIT, with queue.h under BSD-3-Clause and parts from R128Scan. Texts in
 libs/ebur128/vendor/licenses/.
+
+sources/sqlite/: SQLite's amalgamation, unchanged: public domain. libs/sqlite/vendor/licenses/ has its statement.
 
 models/silero_vad_v5.onnx: Silero VAD v5, MIT (silero-vad-LICENSE). It is files/silero_vad.onnx at tag v5.0 of
 https://github.com/snakers4/silero-vad, byte for byte; the LICENSE file there at that tag is the MIT license.

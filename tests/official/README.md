@@ -561,6 +561,37 @@ Prepared, not yet run on the official compiler. Round 8 tried `!=` as an `if` co
 | `nan_condition_ifx_while` | is an ordered comparison with a NaN false as the condition of ifx and of while? | PASS |  |
 | `nan_condition_not` | is `if !(x > 0)` taken for a NaN? This is how the libraries refuse one in a setting. | PASS |  |
 
+### Round 9: what sqlite and its ORM rely on
+
+Prepared, not yet run on the official compiler. No round has tried `compiler_get_nodes`, which the ORM's filters and its check of `for transaction` are built on.
+`nodes_members` says which members and names are missing, all at once. The others then show whether the trees are what the ORM takes them for.
+
+| Probe | Asks | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- |
+| `import_dir_in_module` | may a module found by name import a folder inside itself with `#import,dir`, and do that folder's names stay out of the program that imports the first? | PASS |  |
+| `note_on_struct_options` | does a struct's own note keep its options, and do a few notes after one member stay apart? | PASS |  |
+| `note_quoted_text` | may a note hold a quoted text with spaces and commas in it, and does type_info give it back unchanged, quotes and all? | PASS |  |
+| `constant_array_indexed` | can a constant array of u64 with values above 2^63, and a constant string, be indexed by a variable at run time? | PASS |  |
+| `inserted_hex_escape` | does a string literal in inserted code read \x22 and \xe9 as one byte each? | PASS |  |
+| `initializer_in_run` | does Type_Info_Struct.initializer work in #run, on memory from an array, so that a member's default can be looked at? | PASS |  |
+| `u64_arithmetic` | do u64 subtraction, addition and multiplication wrap, is >> on u64 unsigned, and may an int give the number of bits? | PASS |  |
+| `type_info_union` | does Type_Info_Struct say that a type is a union, as textual_flags & .UNION? | PASS |  |
+| `type_info_enum_internal` | does Type_Info_Enum have `internal_type` with `signed`, and `names` and `values` in the same order? | PASS |  |
+| `poly_kind_from_run` | can a polymorphic procedure choose its body by a constant enum that `#run` worked out from type info, and use a type that `#run` took out of type info? | PASS |  |
+| `poly_local_struct` | can a polymorphic procedure declare a struct of its own that holds a T, and see a *T as a pointer to it? | PASS |  |
+| `poly_recursive_insert` | can a polymorphic procedure whose body comes from `#insert #run` call itself for a struct that holds an array of itself? | PASS |  |
+| `vector3_members` | how many members does type_info show for Math's Vector3, and do any share memory? | INFO: 6 members, 3 of them over others |  |
+| `nodes_members` | do the compiler's syntax nodes have the members, kinds and operators that the ORM's filters (`#code it.age > 3`) and its check of `for transaction` read? | PASS |  |
+| `nodes_filter` | what tree does `#code it.age > least && it.name == "x"` give compiler_get_nodes? | PASS |  |
+| `nodes_text` | does Program_Print.print_expression write an expression back as code that can be inserted? | PASS: [((twice((p.x) + 1) * list[1]) - (p.y))] |  |
+| `nodes_caller` | does #caller_code of a macro give a procedure call with its arguments, as the ORM's `query` reads it? | PASS |  |
+| `nodes_body` | in a for_expansion, does `#run f(body)` see the loop's statements through compiler_get_nodes' second result, with names resolved to their declarations and types? | INFO: some nodes: 1 call, 2 uses of a local with a declaration, 0 with a type |  |
+| `code_default_constant` | may a constant hold a #code, be the default of a `$where: Code` parameter, and be told from a filter that was passed? | PASS |  |
+| `code_struct_parameter` | may a struct have `where: Code` as a parameter, so that a for_expansion over it can work with it while compiling? | PASS |  |
+| `report_at_place` | do the ways the ORM reports a mistake in a filter type-check: at a node's place, and at a file, line and character? | PASS |  |
+| `constant_procedure_minus_one` | may a constant be the address -1 cast to a procedure type, as SQLite's SQLITE_TRANSIENT is? | PASS |  |
+| `temporary_storage_of_its_own` | can a #c_call procedure give a fresh context temporary storage on the stack, as sqlite's does for SQL functions called with no Jai around? | PASS |  |
+
 ## Reading the results
 
 - A probe that prints `NOLINE` with a non-zero compile exit didn't compile. With `- verbose`, the message usually says

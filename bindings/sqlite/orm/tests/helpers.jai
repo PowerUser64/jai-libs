@@ -7,6 +7,9 @@
 C :: Sqlite_C;
 #import "sqlite/orm";
 
+Unix_Seconds :: #type,distinct s64;
+Email :: #type,distinct string;
+
 Status :: enum u8 { ACTIVE; BANNED = 5; }
 Perm :: enum_flags u8 { READ; WRITE; ADMIN; }
 Color :: enum s32 { RED = 1; GREEN = 2; }

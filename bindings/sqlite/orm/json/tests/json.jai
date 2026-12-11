@@ -329,6 +329,16 @@ enums_go_by_name_and_flags_by_number :: (t: *Test) {
     expect_equal(problem_of(Mode, "-1"), "it: -1 doesn't fit in a Mode (at byte 0)");
 } @test
 
+bools_are_words :: (t: *Test) {
+    expect_equal(text_of(bool.[true, false]), "[true,false]");
+    both := value_of(t, [2] bool, " [ true , false ] ");
+    expect(both[0] && !both[1], "true and false");
+    other := value_of(t, [2] bool, "[false,true]");
+    expect(!other[0] && other[1], "false and true");
+    for string.["1", "\"true\"", "null"] expect(begins_with(problem_of(bool, it), "it: expected true or false, not "), it);
+    expect_equal(problem_of(bool, "tru"), "it: expected `true` (at byte 0)");
+} @test
+
 // ---- Strings -------------------------------------------------------------------------------------------------------
 
 strings_are_escaped_where_json_needs_it :: (t: *Test) {
