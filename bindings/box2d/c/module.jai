@@ -401,7 +401,7 @@ SegmentDistanceResult :: struct {
 }
 // Compute the distance between two line segments, clamping at the end points if needed.
 ComputeSegmentDistance :: (p1: Vec2, q1: Vec2, p2: Vec2, q2: Vec2) -> SegmentDistanceResult #c_call #foreign box2d_lib "b2ComputeSegmentDistance";
-emptySimplexCache: SimplexCache : .{0};
+emptySimplexCache: SimplexCache : .{};
 // Input for b2ComputeShapeDistance
 DistanceInput :: struct {
 // The proxy for shape A
@@ -815,12 +815,12 @@ ContactId :: struct {
  generation: u32;
 }
 // Use these to make your identifiers null. You may also use zero initialization to get null.
-nullWorldId: WorldId : .{0};
-nullBodyId: BodyId : .{0};
-nullShapeId: ShapeId : .{0};
-nullChainId: ChainId : .{0};
-nullJointId: JointId : .{0};
-nullContactId: ContactId : .{0};
+nullWorldId: WorldId : .{};
+nullBodyId: BodyId : .{};
+nullShapeId: ShapeId : .{};
+nullChainId: ChainId : .{};
+nullJointId: JointId : .{};
+nullContactId: ContactId : .{};
 // Task interface This is the prototype for a Box2D task. Your task system is expected to run this
 // callback on a worker thread, exactly once per enqueue, passing back the same taskContext pointer
 // supplied to b2EnqueueTaskCallbackFcn.
