@@ -98,6 +98,33 @@ quantified_predicates :: (t: *Test) {
     expect_equal(functions(*any_match, root), "f h");
 } @test
 
+// Regular expressions are libs/uniform's, whose own tests are there. These are what a query depends on.
+regular_expressions :: (t: *Test) {
+    tree := parse(language(.PYTHON), "MAX_1 = été = Été = x٣ = aB = ''\n");
+    defer close(*tree);
+    root := root_node(*tree);
+    count :: (root: Ts_Node, predicate: string) -> int {
+        return count_captures(language(.PYTHON), root, tprint("((identifier) @i (%))", predicate));
+    }
+    expect_equal(count(root, "#match? @i \"\""), 5); // matches anything
+    expect_equal(count(root, "#match? @i \"^[A-Z][A-Z\\\\d_]*$\""), 1); // MAX_1
+    expect_equal(count(root, "#not-match? @i \"^[A-Z][A-Z\\\\d_]*$\""), 4);
+    expect_equal(count(root, "#match? @i \"^(?:max_1|ab)$\""), 0);
+    expect_equal(count(root, "#match? @i \"^(?i)(?:max_1|ab)$\""), 2);
+    expect_equal(count(root, "#match? @i \"^\\\\w+$\""), 2); // \w and \d are ASCII: MAX_1 and aB
+    expect_equal(count(root, "#match? @i \"^[\\\\pL_]+$\""), 3); // été, Été, aB
+    expect_equal(count(root, "#match? @i \"^\\\\p{Lu}\""), 2); // MAX_1, Été
+    expect_equal(count(root, "#match? @i \"\\\\p{Nd}$\""), 2); // MAX_1, x٣
+
+    // A bad one and one too large say so, with the place.
+    _, error := compile_query(language(.JSON), "((number) @n (#match? @n \"a(?=b)\"))");
+    expect_equal(error.kind, Ts_Error_Kind.QUERY_PREDICATE);
+    expect(contains(error.message, "#match? has a bad regular expression \"a(?=b)\": not supported: (?= (at 1 in it)"), error.message);
+    _, error = compile_query(language(.JSON), "((number) @n (#not-match? @n \"(?:\\\\pL{999}){1}\"))");
+    expect_equal(error.kind, Ts_Error_Kind.QUERY_PREDICATE);
+    expect(contains(error.message, "the pattern is too large"), error.message);
+} @test
+
 query_errors :: (t: *Test) {
     Case :: struct {
         source: string;

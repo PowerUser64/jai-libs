@@ -1,0 +1,41 @@
+# libs/uniform: pure Jai, so like dsp it tests directly rather than through _binding.yml. bindings/tree-sitter uses it, and tree-sitter.yml
+# runs for changes here too.
+# A push to ci/uniform runs Linux only unless its commit message holds [all platforms], as _binding.yml does.
+name: uniform
+on:
+  push:
+    branches: [trunk, "ci/uniform"]
+    paths: ["libs/uniform/**", ".github/workflows/uniform.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["libs/uniform/**", ".github/workflows/uniform.yml", ".github/actions/**"]
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    uses: ./.github/workflows/_platforms.yml
+
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+        working-directory: libs/uniform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Build and run the example
+        run: |
+          jaic examples/hello.jai -import_dir .. -o -exe examples/hello.exe
+          ./examples/hello.exe
+      - name: Run the example in the interpreter
+        run: jaic examples/hello.jai -import_dir .. -interp
+      - name: Run the tests
+        run: jacket test

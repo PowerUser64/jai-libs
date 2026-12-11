@@ -46,6 +46,7 @@ Libraries, in [libs/](libs/), written in Jai from the start:
 | [dsp](libs/dsp/README.md) | Signal processing: FFT of any size, windows, convolution, STFT and mel/MFCC features, filter design and streaming filters, oscillators, noise, delay lines, sample formats | MIT |
 | [midi](libs/midi/README.md) | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE | MIT |
 | [font](libs/font/README.md) | TrueType fonts in pure Jai: parsing, kerning, an anti-aliased rasterizer and layout; bundles Noto Sans | MIT (Noto Sans: OFL-1.1) |
+| [uniform](libs/uniform/README.md) | Regular expressions in linear time, safe with patterns from others: search, groups, replace. From rluba/uniform, a port of RE2, with fixes | MIT, with BSD-3-Clause parts (RE2) |
 | [shell](libs/shell/README.md) | Shell-script-like Jai programs: commands without injection, real pipes, redirection, globbing, built-in file and text commands; its tests run on all five platforms | MIT |
 
 Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
@@ -262,7 +263,7 @@ What each library is under as built here, and what that asks of a program you di
 | soxr | LGPL-2.1-or-later; PFFFT BSD-style; Ooura notice | Relink + source |
 | faust, with libfaust linked in | LGPL-2.1-or-later; LLVM; libstdc++ on Linux; 51 Faust library files under their own terms, some functions GPL or AGPL | Relink + source, and [check the functions](bindings/faust/README.md#license) |
 | Faust code compiled ahead of time, no libfaust | The terms of the Faust functions it uses: exception, STK-4.3 or MIT, or for some GPL or AGPL | Depends: [check the functions](bindings/faust/README.md#license) |
-| libs/ | MIT; libs/font's Noto Sans OFL-1.1 | Notices |
+| libs/ | MIT; libs/font's Noto Sans OFL-1.1; libs/uniform also BSD-3-Clause (RE2), and tree-sitter uses it | Notices |
 | staffpad-timestretch | GPL-2.0-or-later; PFFFT BSD-style | Whole program GPL |
 
 CI gets Jacket 0.45.0 from an [unmodified mirror](https://github.com/PowerUser64/jai-libs/releases/tag/jacket-0.45.0-1) in this repository, so an upstream release disappearing can't stop it; install Jacket yourself [from upstream](https://github.com/matteopolak/jacket). Jacket's compiler and tools are AGPL-3.0-or-later, with a runtime library exception for programs compiled with it; its standard library is also available under MIT or Apache-2.0; this repository stays MIT. The `jacket/` submodule pins the matching source for reference: nothing builds it, and clones don't need it.

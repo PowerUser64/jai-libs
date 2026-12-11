@@ -1184,11 +1184,6 @@ add_folded_range :: (cc: *CharClass, lo: Rune, hi: Rune, depth: int) {
 				case OddEven;
 					if lo1%2 == 0	 lo1 -= 1;
 					if hi1%2 == 1	 hi1 += 1;
-				case EvenOddSkip; #through;	// jai-libs: were added to the runes like a distance. RE2 has this bug too
-				case OddEvenSkip;
-					for r: lo1..hi1	add_folded_range(cc, apply_fold(f, r), apply_fold(f, r), depth + 1);
-					lo = f.hi + 1;
-					continue;
 			}
 			add_folded_range(cc, lo1, hi1, depth + 1);
 
@@ -1306,7 +1301,7 @@ push_repeat_op :: (using ps: *ParseState, op: RegexpOp, s: string, nongreedy: bo
 
 	re := new_regexp(*ps.pool, op, fl);
 	re.down = stacktop.down;
-	re.subs = NewArray(1, *Regexp_Node, initialize = false);
+	re.subs = NewArray(1, *Regexp_Node, false);
 	re.subs[0] = finish_regexp(stacktop);
 	re.simple = compute_simple(re);
 	stacktop = re;
@@ -1470,7 +1465,7 @@ do_right_paren :: (using ps: *ParseState) -> bool {
 	if re.cap > 0 {
 		re.op = .Capture;
 		// re.cap is already set
-		re.subs = NewArray(1, *Regexp_Node, initialize = false);
+		re.subs = NewArray(1, *Regexp_Node, false);
 		re.subs[0] = finish_regexp(r1);
 		re.simple = compute_simple(re);
 	} else {
@@ -2256,18 +2251,10 @@ parse_escape :: (s: *string, rune_max: s32) -> r: Rune, status: Status, success:
 		case #char "0";
 			// consume up to three octal digits; already have one.
 			code := c - #char "0";
-			if !s.count		return 0, bad_escape(begin, s), false;
-			c = (s.*)[0];
-			if #char "0" <= c && c <= #char "7" {
-				code = code * 8 + c - #char "0";
+			for 1..2 {	// jai-libs: \0 at the end was refused, and \01 there read past it
+				if !s.count || (s.*)[0] < #char "0" || (s.*)[0] > #char "7"	break;
+				code = code * 8 + (s.*)[0] - #char "0";
 				advance(s); // digit
-				if s.count {	// jai-libs: was the pointer, so \01 at the end read past it
-					c = (s.*)[0];
-					if #char "0" <= c && c <= #char "7" {
-						code = code * 8 + c - #char "0";
-						advance(s); // digit
-					}
-				}
 			}
 			if code > rune_max		return 0, bad_escape(begin, s), false;
 

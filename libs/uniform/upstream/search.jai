@@ -54,7 +54,7 @@ rune_size :: (text: string, pos: int) -> int {
 	rest := text;
 	rest.data += pos;
 	rest.count -= pos;
-	_, size := rune_from_string(rest);
+	rune, size := rune_from_string(rest);
 	return max(size, 1);
 }
 

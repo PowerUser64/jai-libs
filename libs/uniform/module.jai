@@ -36,9 +36,9 @@ uniform_version :: () -> string {
 // What [compile_regex] can change. The first four can also be set in a pattern: `(?i)`, `(?m)`, `(?s)`, `(?U)`.
 Uniform_Options :: struct {
     case_insensitive: bool; // Letters match in either case, by Unicode's simple case folding.
-    multi_line: bool;       // `^` and `$` also match at line breaks, not only at the start and end of the text.
-    dot_all: bool;          // `.` also matches a line break.
-    swap_greed: bool;       // `x*` takes as little as it can, and `x*?` as much.
+    multi_line: bool; // `^` and `$` also match at line breaks, not only at the start and end of the text.
+    dot_all: bool; // `.` also matches a line break.
+    swap_greed: bool; // `x*` takes as little as it can, and `x*?` as much.
 
     // How many instructions the pattern may compile to, at most 100,000. A search looks at up to this many for each byte of text, so lower it to
     // bound the time that a pattern from someone else can take. A letter takes one, `\pL` several hundred, and `x{100}` a hundred
@@ -49,14 +49,14 @@ Uniform_Options :: struct {
 // What's wrong with a pattern, for callers who branch on it.
 Uniform_Error_Kind :: enum u8 {
     NONE;
-    SYNTAX;    // Not a regular expression, or one that uses what this library doesn't have.
+    SYNTAX; // Not a regular expression, or one that uses what this library doesn't have.
     TOO_LARGE; // Over 256 KiB, over `max_instructions`, or with too many groups or characters in its classes to hold in memory.
 }
 
 // Why [compile_regex] failed.
 Uniform_Error :: struct {
     kind: Uniform_Error_Kind;
-    position: int;   // Where in the pattern, in bytes.
+    position: int; // Where in the pattern, in bytes.
     message: string; // In temporary storage.
 }
 
@@ -68,15 +68,15 @@ error_text :: (error: Uniform_Error) -> string {
 
 // A compiled pattern, from [compile_regex]. Searching doesn't change it, so threads can share one. Until it's compiled it matches nothing.
 Uniform_Regex :: struct {
-    group_count: int;     // Groups in parentheses, not counting group 0, the whole match.
-    names: [] string;     // Each group's name, or "", by its number: `names[0]` is "".
+    group_count: int; // Groups in parentheses, not counting group 0, the whole match.
+    names: [] string; // Each group's name, or "", by its number: `names[0]` is "".
     compiled: Engine.Regexp;
     allocator: Allocator; // Where `names` came from.
 }
 
 // One match, or one group's part of it.
 Uniform_Match :: struct {
-    start := -1;  // In bytes from the start of the text, or -1 for a group that took no part in the match.
+    start := -1; // In bytes from the start of the text, or -1 for a group that took no part in the match.
     end := -1;
     text: string; // Borrowed from the searched text.
 }
@@ -91,9 +91,9 @@ Uniform_Match :: struct {
 compile_regex :: (pattern: string, options := Uniform_Options.{}) -> Uniform_Regex, Uniform_Error {
     flags := Engine.ParseFlags.LikePerl;
     if options.case_insensitive flags |= .FoldCase;
-    if options.multi_line       flags &= ~.OneLine;
-    if options.dot_all          flags |= .DotNL;
-    if options.swap_greed       flags |= .NonGreedy;
+    if options.multi_line flags &= ~ .OneLine;
+    if options.dot_all flags |= .DotNL;
+    if options.swap_greed flags |= .NonGreedy;
 
     re: Uniform_Regex;
     compiled, ok, status := Engine.compile(pattern, flags, options.max_instructions);
@@ -117,17 +117,17 @@ close :: (re: *Uniform_Regex) {
 // Whether the pattern matches anywhere in `text`. The fastest question to ask.
 //
 // ```jai
-// re, _ := compile_regex("^ERROR", .{case_insensitive = true});
+// re, _ := compile_regex("^ERROR", .{ case_insensitive = true });
 // defer close(*re);
 // assert(matches(*re, "error: no such file") && !matches(*re, "no error"));
 // ```
 matches :: (re: *Uniform_Regex, text: string) -> bool {
-    return re.compiled.prog && Engine.search(*re.compiled, text, 0, false, .[]);
+    return re.compiled.prog != null && Engine.search(*re.compiled, text, 0, false, .[]);
 } @UseResult
 
 // Whether the pattern matches the whole of `text`.
 matches_whole :: (re: *Uniform_Regex, text: string) -> bool {
-    return re.compiled.prog && Engine.search(*re.compiled, text, 0, true, .[]);
+    return re.compiled.prog != null && Engine.search(*re.compiled, text, 0, true, .[]);
 } @UseResult
 
 // The first match at or after `start`, in bytes. What's before `start` still counts for `^` and `\b`.
@@ -172,7 +172,7 @@ group_index :: (re: *Uniform_Regex, name: string) -> int {
 // assert(total == 3);
 // ```
 find_all :: (re: *Uniform_Regex, text: string) -> Uniform_Matches {
-    return .{re, text};
+    return .{ re, text };
 }
 
 // What [find_all] returns. Use it with `for`.
@@ -274,7 +274,7 @@ fill_groups :: (re: *Uniform_Regex, text: string, start: int, groups: [] Uniform
     positions := NewArray(groups.count * 2, int, false);
     defer array_free(positions);
     if !Engine.search(*re.compiled, text, start, false, positions) return false;
-    for * groups it.* = make_match(text, positions[it_index * 2], positions[it_index * 2 + 1]);
+    for *groups it.* = make_match(text, positions[it_index * 2], positions[it_index * 2 + 1]);
     return true;
 }
 
@@ -383,21 +383,21 @@ make_error :: (pattern: string, status: Engine.Status) -> Uniform_Error {
 
     if #complete status.code == {
         case .Success; #through;
-        case .InternalError;     error.message = "internal error";
-        case .BadEscape;         error.message = tprint("unknown escape %", where);
-        case .BadCharClass;      error.message = tprint("bad character class %", where);
-        case .BadCharRange;      error.message = tprint("bad range or unknown name of a class: %", where);
-        case .MissingBracket;    error.message = "missing closing ]";
-        case .MissingParen;      error.message = "missing closing )";
-        case .UnexpectedParen;   error.message = "unexpected )";
+        case .InternalError; error.message = "internal error";
+        case .BadEscape; error.message = tprint("unknown escape %", where);
+        case .BadCharClass; error.message = tprint("bad character class %", where);
+        case .BadCharRange; error.message = tprint("bad range or unknown name of a class: %", where);
+        case .MissingBracket; error.message = "missing closing ]";
+        case .MissingParen; error.message = "missing closing )";
+        case .UnexpectedParen; error.message = "unexpected )";
         case .TrailingBackslash; error.message = "a backslash at the end";
-        case .RepeatArgument;    error.message = tprint("nothing to repeat before %", where);
-        case .RepeatSize;        error.message = tprint("bad count, or more than 1000 repetitions: %", where);
-        case .RepeatOp;          error.message = tprint("one repetition after another: %", where);
-        case .BadPerlOp;         error.message = tprint("not supported: %", where);
-        case .BadUTF8;           error.message = "not UTF-8";
-        case .BadNamedCapture;   error.message = tprint("bad name of a group: %", where);
-        case .TooLarge;          error.message = "the pattern is too large";
+        case .RepeatArgument; error.message = tprint("nothing to repeat before %", where);
+        case .RepeatSize; error.message = tprint("bad count, or more than 1000 repetitions: %", where);
+        case .RepeatOp; error.message = tprint("one repetition after another: %", where);
+        case .BadPerlOp; error.message = tprint("not supported: %", where);
+        case .BadUTF8; error.message = "not UTF-8";
+        case .BadNamedCapture; error.message = tprint("bad name of a group: %", where);
+        case .TooLarge; error.message = "the pattern is too large";
     }
     return error;
 }
