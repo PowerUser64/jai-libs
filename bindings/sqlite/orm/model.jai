@@ -145,6 +145,8 @@ model_problem :: (T: Type) -> string {
         if !it.sql_type {
             return tprint("%.%: % has no SQL form. Use a supported type, or add @ignore, or @json", info.name, it.member, type_text(it.type));
         }
+        bad_json := json_column_problem(info, it);
+        if bad_json return bad_json;
         for other: columns {
             if it_index < 0 break;
             if *other != *it && other.name == it.name {
@@ -809,6 +811,13 @@ default_mismatch :: (info: *Type_Info_Struct, c: Model_Column) -> string {
             if quoted != c.default_sql return tprint("%.%: initializer is \"%\" but @default says %", info.name, c.member, value, c.default_sql);
     }
     return "";
+}
+
+// Why a @json member can't be stored, or "".
+json_column_problem :: (info: *Type_Info_Struct, c: Model_Column) -> string {
+    if !c.as_json return "";
+    if note_value(c.notes, "json") return tprint("%.%: @json takes no options on a column. They go on the members of what it stores", info.name, c.member);
+    return Json.json_problem(c.value_type, tprint("%.%", info.name, c.member));
 }
 
 type_text :: (t: *Type_Info) -> string {

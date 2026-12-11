@@ -149,6 +149,8 @@ fetch_modify :: (T: Type, D: Type) -> bool, string {
     if (cast(*Type_Info) T).type != .STRUCT return false, tprint("% is not a struct. For one value, use fetch_value, and for one from each row, fetch_values", T);
     for columns_for_checks(cast(*Type_Info_Struct) T) {
         if !it.sql_type return false, tprint("%.%: % has no SQL form. Use a supported type, or add @ignore", T, it.member, type_text(it.type));
+        bad_json := json_column_problem(cast(*Type_Info_Struct) T, it);
+        if bad_json return false, bad_json;
     }
     return true, "";
 }

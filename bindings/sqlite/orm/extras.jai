@@ -381,10 +381,8 @@ passes_arguments :: (root: *Code_Node, sql: string) -> bool {
 // ---- @json ---------------------------------------------------------------------------------------------------------
 
 // A @json member decodes into temporary storage, as the nearest thing to borrowing, so an `each` loop leaves no garbage.
-// `copy_members` then gives it a deep copy in the caller's allocator, which `free_row` frees. These import the JSON module only when a model
-// uses @json, since it costs compile time.
+// `copy_members` then gives it a deep copy in the caller's allocator, which `free_row` frees. The JSON itself is in `json/`.
 read_json :: (s: Sqlite_Stmt, index: int, out: *$V, label: string) -> Sqlite_Error {
-    Json :: #import "Extensions/Json";
     #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
         if column_type(s, index) == .NULL {
             out.has_value = false;
@@ -396,33 +394,36 @@ read_json :: (s: Sqlite_Stmt, index: int, out: *$V, label: string) -> Sqlite_Err
         stored := column_type(s, index);
         if stored == .NULL return null_error(label);
         if stored != .TEXT return storage_error(label, stored, "JSON text");
-        text := column(s, index, string);
-        value, error := Json.from_json(V, text,, temp);
-        if error.kind != .NONE {
-            return orm_error(.MISMATCH, tprint("%: the JSON could not be read as a %: %", label, V, error.message));
-        }
+        value: V;
+        problem := Json.json_read(column(s, index, string), *value, column_of_label(label));
+        if problem return orm_error(.MISMATCH, tprint("%: the JSON could not be read as a %: %", label, V, problem));
         out.* = value;
         return .{};
     }
 }
 
-bind_json :: (s: Sqlite_Stmt, index: int, value: $V) -> Sqlite_Error {
-    Json :: #import "Extensions/Json";
+bind_json :: (s: Sqlite_Stmt, index: int, value: $V, label: string) -> Sqlite_Error {
     #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
         if !value.has_value return bind(s, index, SQL_NULL);
-        return bind_json(s, index, value.value);
+        return bind_json(s, index, value.value, label);
     } else {
-        return bind(s, index, Json.to_json(value,, temp));
+        copy := value;
+        text, problem := Json.json_text(*copy, column_of_label(label));
+        if problem return orm_error(.MISMATCH, tprint("%: the % can't be stored as JSON: %", label, V, problem));
+        return bind(s, index, text);
     }
 }
 
+// The column in a label such as "profiles.prefs".
+column_of_label :: (label: string) -> string {
+    dot := find_index_from_left(label, #char ".");
+    return slice(label, dot + 1, label.count - dot - 1);
+}
+
+// Copies what a @json member holds, its defaults too: they are literals, and `free_row` frees everything it finds. So the copy
+// is the binding's own, which goes the same way through a type as `free_row` does.
 copy_json_member :: (member: *$V) {
-    Json :: #import "Extensions/Json";
-    #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
-        if member.has_value copy_json_member(*member.value);
-    } else {
-        text := Json.to_json(member.*,, temp);
-        value, _ := Json.from_json(V, text);
-        member.* = value;
-    }
+    Holder :: struct { value: V; }
+    holder := cast(*Holder) member;
+    holder.* = copy_row(holder.*);
 }

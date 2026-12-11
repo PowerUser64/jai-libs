@@ -811,11 +811,12 @@ read_model_code :: (T: Type) -> string {
 }
 
 // The bind for one column, in the insert and update statements.
-append_column_bind :: (b: *String_Builder, c: Model_Column, position: int, auto_key: bool) {
+append_column_bind :: (b: *String_Builder, T: Type, c: Model_Column, position: int, auto_key: bool) {
     binder := "bind_value";
     if c.as_text binder = "bind_enum_text";
-    if c.as_json binder = "bind_json";
-    if auto_key {
+    if c.as_json {
+        print_to_builder(b, "err = bind_json(s, %, value.%, %); if err.kind return err;\n", position, c.member, quoted(label_of(T, c)));
+    } else if auto_key {
         print_to_builder(b, "if value.% == 0 err = bind(s, %, SQL_NULL); else err = bind_value(s, %, value.%);\nif err.kind return err;\n", c.member, position, position, c.member);
     } else {
         print_to_builder(b, "err = %(s, %, value.%); if err.kind return err;\n", binder, position, c.member);
@@ -829,7 +830,7 @@ bind_insert :: (s: Sqlite_Stmt, value: *$T) -> Sqlite_Error {
         position := 1;
         for columns_for_checks(cast(*Type_Info_Struct) T) {
             if !is_written(it) continue;
-            append_column_bind(*b, it, position, it.auto_key);
+            append_column_bind(*b, T, it, position, it.auto_key);
             position += 1;
         }
         return builder_to_string(*b);
@@ -846,7 +847,7 @@ bind_update :: (s: Sqlite_Stmt, value: *$T) -> Sqlite_Error {
         position := 1;
         for columns_for_checks(info) {
             if !is_written(it) || is_key_column(keys, it) continue;
-            append_column_bind(*b, it, position, false);
+            append_column_bind(*b, T, it, position, false);
             position += 1;
         }
         print_to_builder(*b, "return bind_key(s, value, %);\n", position);

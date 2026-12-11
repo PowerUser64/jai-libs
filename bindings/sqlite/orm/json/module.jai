@@ -1,0 +1,64 @@
+// JSON text for the ORM's `@json` members, and nothing else: values of plain types to text and back, following the notes in
+// the stored struct. Only `sqlite/orm` uses it. A program should go through a `@json` member.
+//
+// Written from scratch for this repository, so that the ORM needs no module that only one compiler has. It writes the same
+// text as Jacket's `Extensions/Json`, which the ORM used before, and reads everything that writes, because databases from
+// then must still open. That was worked out from that module's documentation and from what it does when run, and none of
+// its code is here. `tests/compare.jai` runs the two side by side. The names of the options come from
+// Rust's serde, as they do there.
+//
+// Where the two differ, beyond the options and types this doesn't have (`json_problem` refuses those while compiling):
+//   - Infinity can't be written. There it becomes `null`, which could never be read back.
+//   - `null` reads as NaN where a float belongs, since that is what a NaN is written as.
+//   - A number reads as an enum, since that is what a value without a name is written as.
+//   - A member left out by `skip_serializing_if` reads as empty or zero, with or without `default`.
+//   - A `#type,distinct` or `#type,isa` is stored as its base. That didn't compile there.
+//   - Values nested deeper than JSON_MAX_DEPTH can't be written, as they couldn't be read.
+//
+// The files: `notes.jai` reads types and notes while compiling, `write.jai` and `read.jai` are the two directions,
+// `floats.jai` turns floats to and from decimal, and `powers.jai` is its table.
+
+// How deep arrays and objects may nest.
+JSON_MAX_DEPTH :: 256;
+
+// `value` as JSON, in temporary storage. `problem` is why it can't be, if it can't, and names the place. `name` starts
+// that place's path.
+json_text :: (value: *$T, name := "") -> text: string, problem: string {
+    w: Json_Writer;
+    write_value(*w, value, false);
+    text: string;
+    text.data = w.data;
+    text.count = w.count;
+    if w.problem {
+        place := describe_place(text, w.problem_at, name);
+        empty: string;
+        return empty, tprint("%: %", place, w.problem);
+    }
+    return text, "";
+}
+
+// Reads `text` into `out`, which must hold its type's defaults. Returns why it can't be read, or "": what is wrong, the path
+// to it, starting with `name`, and the byte it starts at. Strings and arrays are in temporary storage. After a failure, `out`
+// holds a part of the value.
+json_read :: (text: string, out: *$T, name := "") -> problem: string {
+    r: Json_Reader;
+    start_reading(*r, text);
+    if read_value(*r, out, false) {
+        skip_space(*r);
+        if r.at == r.end return "";
+        fail(*r, r.at, tprint("expected nothing more, not %", describe_byte(*r)));
+    }
+    return tprint("%: % (at byte %)", describe_place(text, r.problem_at, name), r.problem, r.problem_at);
+}
+
+#load "notes.jai";
+#load "write.jai";
+#load "read.jai";
+#load "floats.jai";
+#load "powers.jai";
+
+#scope_module
+
+#import "Basic";
+#import "String";
+#import "Compiler";

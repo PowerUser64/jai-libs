@@ -191,8 +191,121 @@ invalid_json_is_an_error_value :: (t: *Test) {
     row, found, err := find(db, Profile, 1);
     expect(!found);
     expect_equal(err.kind, Sqlite_Error_Kind.MISMATCH);
-    expect(contains(err.message, "profiles.prefs: the JSON could not be read as a Prefs"), err.message);
+    expect_equal(err.message, "profiles.prefs: the JSON could not be read as a Prefs: prefs: expected an object, not `n` (at byte 0)");
+    exec(db, "update profiles set prefs = '{\"theme\":\"dark\",\"font_size\":\"12\",\"tags\":[]}'");
+    _, _, err = find(db, Profile, 1);
+    expect_equal(err.message, "profiles.prefs: the JSON could not be read as a Prefs: prefs.font_size: expected an integer, not a string (at byte 28)");
 } @test
+
+Side :: enum u8 { LEFT; RIGHT; }
+Corner :: struct { x: int; y: int; }
+Layout :: struct @json(rename_all=camelCase) {
+    tool_bar: Side;
+    side_bar: Side; @json(as_number)
+    corner: Corner;  @json(flatten)
+    font: string = "Mono"; @json(default)
+    last_used: string = "never"; @json(skip)
+    tags: [..] string; @json(skip_serializing_if=empty)
+    zoom: float64 = 1;
+    marks: enum_flags u8 { NEW; OLD; }
+}
+Screen :: struct @table(screens) {
+    id: s64; @primary_key
+    layout: Layout; @json
+    spare: Orm_Nullable(Layout); @json
+    sizes: [] int; @json
+}
+
+// The text is what Jacket's module wrote, when the ORM used that.
+json_from_before_still_reads :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Screen);
+    OLD :: #string END
+{"toolBar":"RIGHT","sideBar":1,"x":3,"y":-4,"font":"é\u0001\"","tags":["a"],"zoom":1e-7,"marks":2}
+END;
+    old := trim(OLD);
+    expect_equal(exec(db, "insert into screens(id, layout, sizes) values (1, ?, '[1,2]')", old).kind, Sqlite_Error_Kind.NONE);
+    screen, found, err := find(db, Screen, 1);
+    defer free_row(*screen);
+    expect(found, err.message);
+    expect_equal(screen.layout.tool_bar, Side.RIGHT);
+    expect_equal(screen.layout.side_bar, Side.RIGHT);
+    expect_equal(screen.layout.corner.y, -4);
+    expect_equal(screen.layout.font, "é\x01\"");
+    expect_equal(screen.layout.last_used, "never");
+    expect_equal(screen.layout.tags.count, 1);
+    expect(screen.layout.zoom == 1.0e-7);
+    expect_equal(screen.sizes[1], 2);
+    // And it goes out as the same text.
+    expect_equal(update(db, screen).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_text(db, "select layout from screens"), old);
+    expect_equal(raw_int(db, "select json_valid(layout, 1) from screens"), 1);
+} @test
+
+// What a row holds is all freed by free_row, so a default in it, which is a literal, has to be a copy.
+json_defaults_belong_to_the_row :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Screen);
+    exec(db, "insert into screens(id, layout, sizes) values (1, '{\"toolBar\":\"LEFT\",\"sideBar\":0,\"x\":0,\"y\":0,\"zoom\":1,\"marks\":0}', '[]')");
+    screen, found, err := find(db, Screen, 1);
+    expect(found, err.message);
+    expect_equal(screen.layout.font, "Mono");
+    expect(!screen.spare.has_value);
+    array_add(*screen.layout.tags, copy_string("grown"));    // In the row's own allocator.
+    copy := copy_row(screen);
+    free_row(*screen);
+    expect_equal(copy.layout.last_used, "never");
+    expect_equal(copy.layout.tags[0], "grown");
+    free_row(*copy);
+    free_row(*copy);
+
+    rows, err2 := select(db, Screen);
+    expect_equal(err2.kind, Sqlite_Error_Kind.NONE);
+    free_rows(rows);
+    stored, err3 := insert(db, Screen.{spare = some(Layout.{})});
+    expect_equal(err3.kind, Sqlite_Error_Kind.NONE, err3.message);
+    expect_equal(stored.spare.value.font, "Mono");
+    free_row(*stored);
+} @test
+
+json_that_has_no_text_stores_nothing :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Screen);
+    zero := 0.0;
+    screens: [3] Screen;
+    screens[2].layout.zoom = 1 / zero;
+    err := insert_many(db, screens);
+    expect_equal(err.kind, Sqlite_Error_Kind.MISMATCH);
+    expect_equal(err.message, "screens.layout: the Layout can't be stored as JSON: layout.zoom: infinity has no form in JSON");
+    expect_equal(raw_int(db, "select count(*) from screens"), 0);
+    screens[2].layout.zoom = zero / zero;
+    id, err2 := insert_id(db, screens[2]);
+    expect_equal(err2.kind, Sqlite_Error_Kind.NONE);
+    back, found := find(db, Screen, id);
+    defer free_row(*back);
+    expect(found && back.layout.zoom != back.layout.zoom, "a NaN should come back as one");
+} @test
+
+json_paths_follow_the_notes :: (t: *Test) {
+    expect_equal(filter_sql(Screen, #code it.layout.corner.x > 1), "((\"layout\" ->> '$.x') > 1)");
+    expect_equal(filter_sql(Screen, #code it.layout.tool_bar == .RIGHT), "((\"layout\" ->> '$.toolBar') = 'RIGHT')");
+    expect_equal(filter_sql(Screen, #code it.layout.side_bar == .RIGHT), "((\"layout\" ->> '$.sideBar') = 1)");
+    db := memory_db(); defer close(*db);
+    create_table(db, Screen);
+    insert_many(db, Screen.[.{layout = .{tool_bar = .RIGHT}}, .{layout = .{side_bar = .RIGHT, corner = .{5, 6}, marks = .OLD}}]);
+    wanted := Side.RIGHT;
+    n, err := count(db, Screen, #code it.layout.tool_bar == wanted);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(n, 1);
+    n, err = count(db, Screen, #code it.layout.side_bar == wanted && it.layout.corner.y == 6 && it.layout.marks & .OLD != 0);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(n, 1);
+} @test
+
+// The JSON procedures stay the ORM's own.
+#assert !#exists(json_text) "json_text is visible to whoever imports sqlite/orm";
+#assert !#exists(json_read) "json_read is visible to whoever imports sqlite/orm";
+#assert !#exists(json_problem) "json_problem is visible to whoever imports sqlite/orm";
 
 Money :: struct {
     cents: s64;

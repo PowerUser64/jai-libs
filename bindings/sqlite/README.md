@@ -157,7 +157,7 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@flatten` | struct member | Its members become `member_field` columns. `using` flattens without the prefix |
 | `@as_text` | enum member | Store the name rather than the number. Renaming a value is then a data migration |
 | `@as_blob` | `[N] int or float` member | A little-endian blob with a length check |
-| `@json` | member | JSON text with a `json_valid` check. Filters can reach inside it |
+| `@json` | member | JSON text with a `json_valid` check. Filters can reach inside it. See [JSON columns](#json-columns) |
 | `@u64_bits` | `u64` member | Accept storing the bit pattern. Without it, a `u64` is a compile error, since SQL would see 2^64-1 as -1 |
 | `@renamed_from(old)` | member | Tells the planner this is a rename. Renames are never guessed |
 | `@vector(N,cos)`, `@vector(N,l2)` | `[N] float32` member | Stored in a vec1 table of its own and searchable with `nearest_models`: see [Vector members](#vector-members). Add `,none` for an index of `none`. Works inside `using` and `@flatten` structs |
@@ -183,6 +183,49 @@ Member types:
 | A struct with `SQL_TYPE`, `sql_encode` and `sql_decode` | as it says | Your own codec. Anything it allocates is yours to free |
 
 Anything else, such as pointers, `Any` or `[..] T`, is a compile error naming the member, unless it has `@json` or `@ignore`.
+
+### JSON columns
+
+A `@json` member is stored as JSON text in one column, with an `@json(...)` note of its own on any member inside it:
+
+```jai
+Mode  :: enum u8 { LIGHT; DARK; }
+Prefs :: struct @json(rename_all=camelCase) {
+    font_size: int = 12;                // "fontSize"
+    mode: Mode;                         // "DARK"
+    theme: string = "plain"; @json(default,alias=skin)
+    tags: [] string;         @json(skip_serializing_if=empty)
+    cache: string;           @json(skip)
+}
+
+Profile :: struct @table(profiles) {
+    id:     s64;                 @primary_key
+    prefs:  Prefs;               @json
+    backup: Orm_Nullable(Prefs); @json
+    sizes:  [] int;              @json
+}
+```
+
+It stores structs, with everything in them, fixed arrays, `[] T`, `[..] T`, strings, integers, `float32`, `float64`, `bool`, enums by name, `enum_flags` by number, and a `#type,distinct` as its base. A `using` member is an object under its own name, and an `Orm_Nullable` inside the JSON is an object with `value` and `has_value`. Pointers, procedures, `Any`, `Type`, unions, hash tables, 128-bit integers and `Apollo_Time` stop the build, with the member's name.
+
+| Note | On | Meaning |
+|---|---|---|
+| `@json(rename=x)` | member | Its key. Quote a name with a comma or a space: `rename="a, b"` |
+| `@json(alias=x)` | member | One more key to read it from. Repeatable |
+| `@json(default)` | member, struct | May be missing, and then keeps its initializer. Without it, a missing key is an error, so give it to a member you add to a struct that's already stored |
+| `@json(skip)`, `skip_serializing`, `skip_deserializing` | member | Left out both ways, when writing, or when reading |
+| `@json(skip_serializing_if=empty)`, `=zero` | member | Left out when it's an empty string or array, or a zero, and reads back as that. A filter sees NULL |
+| `@json(as_number)` | enum member, or array of them | Stored as the number |
+| `@json(flatten)` | struct member | Its members go into the object around it |
+| `@json(rename_all=rule)` | struct | `camelCase`, `snake_case`, `kebab-case`, `PascalCase`, `SCREAMING_SNAKE_CASE`, `SCREAMING-KEBAB-CASE`, `lowercase` or `UPPERCASE` |
+| `@json(deny_unknown_fields)` | struct | An unknown key is an error. Otherwise it's passed over |
+| `@json(transparent)` | struct with one member | Stored as that member, without an object |
+
+Options combine with commas. Any other, or one in the wrong place, stops the build. `@json` on the column itself takes none.
+
+- **What can't be read is an error** that names the place: `profiles.prefs: the JSON could not be read as a Prefs: prefs.fontSize: expected an integer, not a string (at byte 12)`. Reading is strict: no comments, trailing commas, repeated keys or bad UTF-8, and at most 256 levels.
+- **Every float comes back to the bit.** NaN is stored as `null`, and `null` reads as NaN where a float belongs. JSON has no infinity, so storing one is an error.
+- **Bytes in a string that aren't UTF-8** are stored as U+FFFD, since JSON can't hold them. Use a `[] u8` column for those.
 
 ### Reading and writing
 
@@ -241,7 +284,7 @@ stored, err = upsert(db, tally, #code it.word, set = #code it.n += 1);
 | `it.org == user.org`, `it.org == 7` | An `Orm_Id` compares with the same `Orm_Id`, or an integer |
 | `it.created`, `it.stamps.created` | A member through `using` |
 | `it.home.city` | `"home_city"`, through `@flatten` |
-| `it.prefs.font_size > 10` | `("prefs" ->> '$.font_size' > 10)`, through `@json` |
+| `it.prefs.font_size > 10` | `("prefs" ->> '$.font_size' > 10)`, through `@json`, by the key its notes give it. An enum in there compares by name |
 | `like(a, b)`, `glob(a, b)` | `LIKE`, `GLOB` |
 | `in(it.age, ages)`, `not_in(...)` | One bound JSON array, so any length works, and an empty one is false |
 | `between(x, a, b)` | `BETWEEN` |
@@ -535,6 +578,14 @@ There are no outside users yet, but code from before these should know:
 - **`every_row(T) | x` is every row, and `every_row(T) & x` is `x`.** Both used to fail as SQL.
 - **An `Orm_Partial` can filter on columns it doesn't hold.** That used to stop the build. A column the table doesn't have still does.
 - **`insert_id` won't compile for a key the database makes** with `@db_default`, unless it's a rowid. It used to return an empty key.
+- **`@json` uses the ORM's own JSON code,** not Jacket's `Extensions/Json`. What that stored still reads, and new text is the same. These no longer compile inside a `@json` member:
+  - `Json_Value`. For JSON of any shape, keep a `string` column and use SQLite's JSON functions on it.
+  - `Table(string, T)`. Use an array of structs with a key and a value.
+  - `@json(with=...)`, which is how `Time` and `Uuid` values went in as text. Store a `string`, or the struct itself.
+  - Pointers, `Variant`, `Json_Maybe`, `skip_serializing_if=null`, and `tag`, `content`, `untagged` and `tags`.
+  - Options that did nothing: any on the column itself, `as_number` on what isn't an enum, `default=5`, and `@ignore`, which didn't keep a member out of the JSON. Write `@json(skip)`.
+  - `skip_serializing_if` on a member whose initializer isn't empty or zero.
+- **Storing infinity through `@json` is an error.** It used to store `null`, and then the row couldn't be read.
 - **`Orm_Col` has a new member, `as_text`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
 
 ### What it costs
@@ -552,7 +603,7 @@ Measured on Linux x64 with release v0.44.0, best of 3, 8 members per model and 7
 | Raw SQL, 200 models | 0.21 s | 5.48 MB |
 | ORM, 200 models | 2.78 s | 9.83 MB |
 
-A program using `@json` also compiles `Extensions/Json`, which only happens if a model has that note. Running, with 500,000 rows of 8 columns and an optimized build (`-o`): `each` takes 143 ms against `row_as` at 158 ms, with its checks. In an unoptimized build it's 340 ms against 649 ms. `insert_many` was within 2% of hand-written binds when optimized, and 31% slower unoptimized. 200,000 lookups took 43 ms through the cache and 330 ms without.
+The JSON code is part of the ORM, and only compiles for the types a model marks `@json`. With 50 such models, a debug build takes 0.3 s and the program is 5.3 MB. Running, with 500,000 rows of 8 columns and an optimized build (`-o`): `each` takes 143 ms against `row_as` at 158 ms, with its checks. In an unoptimized build it's 340 ms against 649 ms. `insert_many` was within 2% of hand-written binds when optimized, and 31% slower unoptimized. 200,000 lookups took 43 ms through the cache and 330 ms without.
 
 ### Vector members
 

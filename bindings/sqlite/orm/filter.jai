@@ -247,24 +247,23 @@ column_text :: (w: *Filter_Walk, column: *Model_Column) -> string {
     return tprint("%1%2", w.table_prefix, sql_name(column.name));
 }
 
-// it.prefs.font_size on a @json member. The type of the path comes from the member's struct.
+// it.prefs.font_size on a @json member. The type of the path comes from the member's struct, and its keys from the notes there.
 json_path_operand :: (w: *Filter_Walk, column: *Model_Column, path: string, node: *Code_Node) -> Operand {
-    t := column.value_type;
-    for part: split(path, ".") {
-        if t.type != .STRUCT return fail(w, node, tprint("`%` is not a struct, so it has no field `%`", type_text(t), part));
-        member: *Type_Info_Struct_Member;
-        for * (cast(*Type_Info_Struct) t).members if it.name == part member = it;
-        if !member return fail(w, node, tprint("% has no field `%`", type_text(t), part));
-        t = member.type;
-    }
+    sql_path, found, as_number, problem := Json.json_sql_path(column.value_type, path);
+    if problem return fail(w, node, problem);
+    probe := New(Model_Column);
+    probe.member = tprint("%.%", column.member, path);
+    probe.type = found;
+    probe.value_type = found;
+    classify(probe);
+    if probe.class == .NONE return fail(w, node, tprint("`%` is a %, which a filter cannot compare", path, type_text(found)));
     out: Operand;
     out.kind = .VALUE;
-    probe: Model_Column;
-    probe.value_type = t;
-    classify(*probe);
-    if probe.class == .NONE return fail(w, node, tprint("`%` is a %, which a filter cannot compare", path, type_text(t)));
     out.class = probe.class;
-    out.text = tprint("(% ->> '$.%')", column_text(w, column), path);
+    // An enum's values depend on its type, and it's stored by name unless a note says otherwise.
+    probe.as_text = probe.class == .ENUM && !as_number;
+    if probe.class == .ENUM || probe.class == .FLAGS out.column = probe;
+    out.text = tprint("(% ->> '%')", column_text(w, column), sql_path);
     out.node = node;
     return out;
 }
