@@ -1,6 +1,3 @@
-# What run_all.jai and the probes write: executables, workspace outputs, scratch files.
-.out/
-.build/
 # Executables a compiler writes beside a probe built by hand (no extension on Linux and macOS).
 *
 !*/
@@ -9,3 +6,7 @@
 !.gitignore
 !.gitattributes
 !SHA256SUMS
+# What run_all.jai and the probes write: executables, workspace outputs, scratch files. Last, because `!*/` above would bring
+# the folders back.
+.out/
+.build/

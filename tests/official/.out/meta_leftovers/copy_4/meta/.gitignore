@@ -1,5 +1,0 @@
-# What build_meta.jai writes: worker outputs, generated runners and their executables.
-.out/
-# The kit's .gitignore keeps only .jai and .md files; this folder also has these.
-!*.toml
-!expected.txt

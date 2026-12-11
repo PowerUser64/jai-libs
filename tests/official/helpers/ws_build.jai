@@ -1,4 +1,4 @@
-// Shared by the round 7 ws_* probes: builds one program, given as text, in a workspace of its own. The loading probe imports
+// Shared by round 6's ws_* probes: builds one program, given as text, in a workspace of its own. The loading probe imports
 // Basic and Compiler.
 
 // With an empty folder nothing is written. Otherwise the executable is <folder>/<name>.

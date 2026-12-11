@@ -1,5 +1,5 @@
 // Question: how much memory does one compiler run keep for each program it has built in a workspace? Jacket frees almost
-// nothing (README, round 7), which decides how many programs one build run may compile. Linux only: it reads /proc.
+// nothing (README, round 6), which decides how many programs one build run may compile. Linux only: it reads /proc.
 // Builds 40 small programs; prints this compiler's resident memory before, and after 1, 10, 20 and 40.
 #import "Basic";
 #import "Compiler";

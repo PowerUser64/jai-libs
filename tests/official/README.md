@@ -8,7 +8,7 @@ the whole compile. The questions come from `docs/OFFICIAL_JAI_COMPATIBILITY.md` 
 (round 2) a list of claimed differences between the two compilers that another project reported, (round 3)
 the compiler messages a metaprogram import check would rely on, and (round 4) more system-library names and the
 keyword arguments the repository passes to standard-library procedures, (round 5) what the build rewrite still relies
-on, and (round 6) output before `exit` and what some library modules rely on.
+on, and (round 6) output before `exit`, what some library modules rely on, and what a build that starts no compiler relies on.
 
 **Everything here is the project's own code.** Nothing in it was copied from the official compiler, its standard
 library or its documentation, and running it never needs you to show any of those.
@@ -91,10 +91,10 @@ Delete `.out/` to clean up.
 
 ## Results
 
-Jacket: 0.45.0 on Linux x64, 2026-12-11, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 7's
+Jacket: 0.45.0 on Linux x64, 2026-12-11, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 6's
 kit (209 probes) on Jacket: 165 PASS, 1 FAIL, 26 INFO, 17 NOLINE. The FAIL is `exported_data_symbol` (see round 6). Ten NOLINE are claimed-difference "Jacket forms" that
 Jacket itself rejects (see that table); four are `libiconv`, which this machine doesn't have (glibc has iconv in libc);
-one is `kw_copy_string_allocator` (see round 4), one is `import_in_procedure` (see round 6), and one is `ws_child_exit` (see round 7).
+one is `kw_copy_string_allocator` (see round 4), one is `import_in_procedure` (see round 6), and one is `ws_child_exit` (see round 6).
 
 Official: round 2 report, 2026-12-10, linux-x64, beta 0.3.002 (the version comes from round 1; round 2 withheld the
 version line). All 113 probes, run unmodified (the report's integrity check lists every file as matching): 75 PASS,
@@ -469,7 +469,7 @@ On Jacket, `exported_data_symbol` fails as expected: it accepts `#program_export
 (`libs/audio-plugin/exported_data.jai`). The probe's library is an optimized build because Jacket's unoptimized one doesn't link
 on Linux x64.
 
-### Round 7: what a build that starts no compiler relies on
+### Round 6, second part: what a build that starts no compiler relies on
 
 Prepared, not yet run on the official compiler. The build plan now compiles everything in workspaces of one compiler run
 (`docs/BUILD_PLAN.md`). `helpers/ws_build.jai` builds one program, given as text, in a workspace.

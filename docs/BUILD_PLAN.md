@@ -542,7 +542,7 @@ refuses `-interp`, `"jaic"`, `"jacket"`, `get_path_of_running_executable` and `E
 
 ## Order of work
 
-1. This page, the prototype and the probes (done, on `ci/build-inproc`). The round 7 probes go to the official compiler.
+1. This page, the prototype and the probes (done, on `ci/build-inproc`). The round 6 probes go to the official compiler.
 2. Library modules users import: remove `Extensions/*` and Jacket-only names (git2, tree-sitter, sqlite/orm, realtime,
    dsp benches). Independent of the build, and the most valuable for consumers.
 3. **The build's core:** `list`, `libs` with the one fetch tool, `examples`, the import check, results and the `DONE` line, deleting. Beside the old build.jai on a branch, both run in CI until they agree.

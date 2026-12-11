@@ -1,4 +1,0 @@
-# A fixture library for build_meta.jai: needs alpha, and declares it.
-name = "beta"
-version = "0.2.0"
-needs = ["alpha"]
