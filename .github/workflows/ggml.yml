@@ -70,15 +70,14 @@ jobs:
             bindings/whisper/lib/${{ matrix.plat }}
             bindings/llama/lib/${{ matrix.plat }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
-      - name: Fetch the models
-        if: steps.models.outputs.cache-hit != 'true'
-        run: |
-          cd bindings/whisper
-          jaic tools/fetch_model.jai -exe .build/fetch_model.exe
-          ./.build/fetch_model.exe
-          cd ../llama
-          jaic tools/fetch_model.jai -exe .build/fetch_model.exe
-          ./.build/fetch_model.exe
+      # On a cache hit too: these check each file's SHA-256, and fetch again only what's missing or damaged. One program per
+      # step, joined by &&, since pwsh reports only a step's last exit code, and a failed fetch must not reach the save below.
+      - name: Fetch or check whisper's model
+        working-directory: bindings/whisper
+        run: jaic tools/fetch_model.jai -exe .build/fetch_model.exe && ./.build/fetch_model.exe
+      - name: Fetch or check llama's models
+        working-directory: bindings/llama
+        run: jaic tools/fetch_model.jai -exe .build/fetch_model.exe && ./.build/fetch_model.exe
       - name: Save the models
         if: steps.models.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
