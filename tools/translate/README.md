@@ -87,14 +87,15 @@ The `ifx` rule (`IFX_LITERALS`) as the example. `return ifx yes then 2 else 0;` 
 
 1. **Evidence.** Find the probe or library run that shows the official compiler's answer, and one that shows the replacement works on both. Use only the generated
    sections of a report, never its notes. No evidence, no edit: such a form is reported as `UNPROBED`, or left alone. Here: "Number signedness mismatch. Type wanted: u8; type
-   given: s64." (round 7, question ifx_literals), and `cast(s32) ifx ...` in sherpa-onnx's `config.jai`, which type-checks there.
+   given: s64." (round 7, question ifx_literals), and `(ifx m.detach then cast(u32) 2 else 0)` in midi's `ump.jai`, which passes there (round 8).
 2. **Name it** in the enum `Rule`, with a comment: before, after, evidence, and whether it uses tokens or the compiler, and why.
-3. **Tokens or facts?** Use tokens if the text alone settles it. Here it doesn't: the same `ifx` in a place that wants an `s64` is fine. So `facts.jai` notes the type of each
-   `ifx` (`note_node`, table `ifxes`), and `ifx_type` reads it.
+3. **Tokens or facts?** Use tokens if the text alone settles it. Here it doesn't: the same `ifx` in a place that wants an `s64` is fine. And whether `lower` in `ifx c then lower else 0`
+   is a constant is for the compiler to say. So `facts.jai` notes the type of each `ifx` between constants (`note_node`, table `ifxes`), and `ifx_type` reads it.
 4. **The undecided case.** Without facts for a place, report `UNDECIDED`. That also makes `wanted_facts` ask for the program to be compiled. A rule that stays silent without
-   facts makes `nothing_found` untrue.
-5. **The edit.** Change as little as possible: insert `cast(u8) (` and `)`, so comments in between survive. Edits may nest but not overlap. Think of what stands around it: here, an
-   `ifx` that has a cast already, one inside another, and the right side of a shift.
+   facts makes `nothing_found` untrue. If the text gives no reason to report a place, but the compiler might, set `asks_compiler` instead: then the program is compiled and nothing is said. That has a price in memory
+   and time, so only where something could come of it.
+5. **The edit.** Change as little as possible: insert `cast(u8) ` before the value, so comments around it survive. Edits may nest but not overlap. Think of what stands around it: here, an
+   `ifx` that has a cast already, one inside another, the right side of a shift, and `1 << 9`, which needs parentheses for its cast.
 6. **Call it** from `apply_rules`, in the `case` for its token.
 7. **Fixtures.** Add `fixtures/<name>.txt`: the text before, a line `---- after ----`, the text after. Mark what is reported with `// problem: <kind> <rule>` on its line. Put in what must stay
    untouched, with the same form in a string and a comment. Add an `#assert #run check()` that gives the same answer before and after. Then add the name to `FIXTURES` in `translation.jai`. Each fixture
