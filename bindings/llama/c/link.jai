@@ -47,6 +47,9 @@
 }
 else #assert false "llama: no prebuilt library for this OS and CPU";
 
+// The archive calls the C math library. Jacket links it anyway, and the official compiler links only what is named.
+#if OS == .LINUX llama_m :: #system_library,link_always "libm";
+
 #if OS == .MACOS {
     cpp_runtime :: #library,system,link_always "libc++";
 }
