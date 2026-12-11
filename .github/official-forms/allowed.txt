@@ -12,3 +12,18 @@ libs/testkit/module.jai	P10	#import "Extensions/Testing";
 libs/audio-plugin/au/export_au.jai	P9	__AUDIO_PLUGIN_AU_VIEW_FACTORY :: #run __Audio_Plugin_AU.view_factory_asm(__AUDIO_PLUGIN_TYPE.INFO, "jai_au_view_factory_version", "jai_au_view_factory_view"); @Module_Asm
 libs/audio-plugin/clap/export_clap.jai	P9	__AUDIO_PLUGIN_CLAP_ENTRY :: #run __Audio_Plugin_Clap.clap_entry_asm("audio_plugin_clap_init", "audio_plugin_clap_deinit", "audio_plugin_clap_get_factory"); @Module_Asm
 libs/audio-plugin/tests/shared_library/library.jai	P9	]); @Module_Asm
+# Probes that ask the official compiler about the form itself, so they have to hold it.
+tests/official/diff_align_proc_field_jacket_form.jai	P4	get: () -> s32 #c_call #align 8;
+tests/official/diff_assert_parens_jacket_form.jai	P1	#assert(size_of(u32) == 4, "PROBE_SENTINEL_diff_assert_parens_jacket_form");
+tests/official/diff_c_call_any_jacket_form.jai	P3	count_args :: (first: s32, args: ..Any) -> s32 #c_call {
+tests/official/diff_c_call_any_spread_form.jai	P3	count_args :: (first: s32, args: ..Any) -> s32 #c_call {
+tests/official/diff_new_array_jacket_form.jai	P7	a := NewArray(4, int, initialized = false);
+tests/official/diff_return_forward_jacket_form.jai	P2	forward :: () -> int, string { return pair(); }
+tests/official/diff_scope_file_expand_jacket_form.jai	P5	#scope_file
+tests/official/diff_scope_file_for_expansion_jacket_form.jai	P5	#scope_file
+tests/official/helpers/modules/Probe_Params_If/module.jai	P6	#module_parameters(PROBE_FLAG := false, PROBE_LEVEL := 1);
+tests/official/kw_New_initialized.jai	P7	p := New(Pair, initialized = true);
+tests/official/library_system_link_always.jai	P8	probe_lib :: #library,system,link_always "m";
+tests/official/link_lib_system_m.jai	P8	probe_lib :: #library,system "m";
+tests/official/link_sys_lib_m.jai	P8	probe_lib :: #system_library "m";
+tests/official/system_library_link_always.jai	P8	probe_lib :: #system_library,link_always "m";

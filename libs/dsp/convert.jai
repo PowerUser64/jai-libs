@@ -161,7 +161,7 @@ float_to_int24_dithered :: (source: [] $T, destination: [] s32, dither: *Tpdf_Di
 // x times scale, plus `offset` steps, rounded to the nearest integer and clipped; NaN gives 0.
 quantize :: inline (x: $T, scale: float64, low: s64, high: s64, offset: float64 = 0) -> s64 {
     v := cast(float64) x * scale + offset;
-    if v != v return 0;
+    if !(v == v) return 0;
     if v <= cast(float64) low return low;
     if v >= cast(float64) high return high;
     return cast(s64) floor(v + 0.5);

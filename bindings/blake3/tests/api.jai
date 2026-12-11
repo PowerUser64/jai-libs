@@ -2,20 +2,18 @@
 #import "Basic";
 #import "Extensions/Testing";
 #import "blake3";
-// Private to the module, so a plain import leaves this name free: compile_fail/plain_import_has_no_c.jai.
-C :: #import "blake3/c";
 
 // A plain import costs a program none of these names. Declaring them here would prove nothing: the program's own wins.
 #assert !#exists(version) && !#exists(Digest) && !#exists(Key) && !#exists(KEY_LEN) && !#exists(OUT_LEN);
 
 reports_version :: (t: *Test) {
     expect_equal(blake3_version(), "1.8.9");
-    expect_equal(blake3_version(), C.VERSION_STRING);
+    expect_equal(blake3_version(), Blake3_C.VERSION_STRING);
 } @test
 
 sizes_match_the_header :: (t: *Test) {
-    expect_equal(BLAKE3_KEY_LEN, C.KEY_LEN);
-    expect_equal(BLAKE3_OUT_LEN, C.OUT_LEN);
+    expect_equal(BLAKE3_KEY_LEN, Blake3_C.KEY_LEN);
+    expect_equal(BLAKE3_OUT_LEN, Blake3_C.OUT_LEN);
     expect_equal(size_of(Blake3_Digest), 32);
     expect_equal(size_of(Blake3_Key), 32);
 } @test
@@ -23,14 +21,14 @@ sizes_match_the_header :: (t: *Test) {
 raw_api_takes_the_wrappers_state :: (t: *Test) {
     h: Hasher;
     update(*h, "hello");
-    C.hasher_update(*h.state, "!".data, 1);
+    Blake3_C.hasher_update(*h.state, "!".data, 1);
     expect(equal(finalize(*h), hash("hello!")));
 
     raw: Hasher;
-    C.hasher_init(*raw.state);
-    C.hasher_update(*raw.state, "hello".data, 5);
+    Blake3_C.hasher_init(*raw.state);
+    Blake3_C.hasher_update(*raw.state, "hello".data, 5);
     out: Blake3_Digest;
-    C.hasher_finalize(*raw.state, out.data, BLAKE3_OUT_LEN);
+    Blake3_C.hasher_finalize(*raw.state, out.data, BLAKE3_OUT_LEN);
     expect(equal(out, hash("hello")));
 } @test
 

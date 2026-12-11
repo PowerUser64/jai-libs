@@ -5,9 +5,9 @@
 // Expected transcripts: test_wavs/trans.txt, which ships with the models, for the offline model. For the streaming model,
 // the output of upstream's own release binary (bin/sherpa-onnx) on this clip, including its one wrong word at the end.
 #import "Basic";
+#import "Math";
 #import "String";
 #import "File_Utilities";
-#import "Extensions/Environment";
 #import "Extensions/Testing";
 #import "sherpa-onnx";
 
@@ -22,11 +22,41 @@ TRANSCRIPT_0 :: "AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND 
 STREAMING_0 :: "AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND THERE THE SQUALID QUARTER OF THE BROFFELS";
 
 model_path :: (name: string) -> string {
-    root := environment_variable("SHERPA_ONNX_MODELS");
+    root := models_variable();
     if !root root = tprint("%../models", #filepath);
     return tprint("%/%", root, name);
 }
 
+// The folder with the recordings: the streaming model's, or the offline model's, which has the same files.
+clips_path :: () -> string {
+    clips := model_path(ONLINE_DIR);
+    if !file_exists(clips) clips = model_path(OFFLINE_DIR);
+    return clips;
+}
+
+// The value of SHERPA_ONNX_MODELS, or "" if it isn't set. In temporary storage on Windows.
+#if OS == .WINDOWS {
+    Windows_Utf8 :: #import "Windows_Utf8";
+    kernel32 :: #system_library "kernel32";
+    GetEnvironmentVariableW :: (name: *u16, buffer: *u16, size: u32) -> u32 #foreign kernel32;
+
+    models_variable :: () -> string {
+        buffer: [4096] u16;
+        name := Windows_Utf8.utf8_to_wide("SHERPA_ONNX_MODELS",, temp);
+        count := GetEnvironmentVariableW(name, buffer.data, buffer.count);
+        if count == 0 || count >= buffer.count return "";
+        value := Windows_Utf8.wide_to_utf8(buffer.data, cast(s32) count,, temp);
+        return value;
+    }
+} else {
+    Posix :: #import "POSIX";
+
+    models_variable :: () -> string {
+        value := Posix.getenv("SHERPA_ONNX_MODELS");
+        if !value return "";
+        return to_string(value);
+    }
+}
 
 offline_transcribes_exactly :: (t: *Test) {
     folder := model_path(OFFLINE_DIR);
@@ -129,7 +159,7 @@ streaming_matches_upstream_and_calls_back :: (t: *Test) {
 voice_activity_finds_the_speech :: (t: *Test) {
     model := model_path(VAD_FILE);
     if !file_exists(model) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", model));
-    clips := model_path(ONLINE_DIR);
+    clips := clips_path();
     if !file_exists(clips) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", clips));
     speech := read_wave(tprint("%/test_wavs/0.wav", clips));
     defer close(*speech);
@@ -163,7 +193,7 @@ voice_activity_finds_the_speech :: (t: *Test) {
 keywords_are_spotted_in_the_right_clips :: (t: *Test) {
     folder := model_path(KWS_DIR);
     if !file_exists(folder) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", folder));
-    clips := model_path(ONLINE_DIR);
+    clips := clips_path();
     if !file_exists(clips) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", clips));
     config, config_error := keyword_config_from_folder(folder);
     require(config_error == "");
@@ -201,7 +231,7 @@ keywords_are_spotted_in_the_right_clips :: (t: *Test) {
 speakers_are_told_apart :: (t: *Test) {
     model := model_path(SPEAKER);
     if !file_exists(model) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", model));
-    clips := model_path(ONLINE_DIR);
+    clips := clips_path();
     if !file_exists(clips) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", clips));
     extractor, error := open_speaker_embedding_extractor(.{ model = model, num_threads = 2 });
     defer close(*extractor);
@@ -402,11 +432,15 @@ recognizer_configs_are_checked_first :: (t: *Test) {
     c, bad_rule := open_recognizer(config);
     defer close(*c);
     expect(contains(bad_rule, "rule_fsts") && contains(bad_rule, "/no/such/rule.fst"), bad_rule);
+} @test
 
-    online := online_config_from_folder(model_path(ONLINE_DIR));
+online_recognizer_configs_are_checked_first :: (t: *Test) {
+    folder := model_path(ONLINE_DIR);
+    if !file_exists(folder) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", folder));
+    online := online_config_from_folder(folder);
     online.decoding_method = "nope";
-    d, online_bad_method := open_recognizer(online);
-    defer close(*d);
+    recognizer, online_bad_method := open_recognizer(online);
+    defer close(*recognizer);
     expect(contains(online_bad_method, "decoding_method"), online_bad_method);
 } @test
 
@@ -471,7 +505,7 @@ results_free_under_any_allocator :: (t: *Test) {
 segments_free_under_any_allocator :: (t: *Test) {
     model := model_path(VAD_FILE);
     if !file_exists(model) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", model));
-    clips := model_path(ONLINE_DIR);
+    clips := clips_path();
     if !file_exists(clips) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", clips));
     speech := read_wave(tprint("%/test_wavs/0.wav", clips));
     defer close(*speech);
@@ -504,7 +538,7 @@ segments_free_under_any_allocator :: (t: *Test) {
 keyword_results_free_under_any_allocator :: (t: *Test) {
     folder := model_path(KWS_DIR);
     if !file_exists(folder) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", folder));
-    clips := model_path(ONLINE_DIR);
+    clips := clips_path();
     if !file_exists(clips) skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", clips));
     config := keyword_config_from_folder(folder);
     config.keywords_buf = "▁ L IGHT ▁UP @LIGHT_UP\n";
