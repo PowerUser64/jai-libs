@@ -20,7 +20,7 @@ bash tests/official/libs/assemble.sh <commit> <new folder>     # about 48 MB: 15
 ```
 
 The same commit gives the same files. What isn't in the repository is downloaded and checked against checksums the commit pins.
-`--no-models` leaves out the models (18 MB in all then), and `--streaming` adds the streaming recognizer (44 MB more, which lets 3 more tests run).
+`--no-models` leaves out the models (17 MB in all then), and `--streaming` adds the streaming recognizer (44 MB more, which lets 4 more tests run).
 `licenses/NOTICE.txt` says where each part comes from and under which terms.
 
 The kit's one compiled file is `archives/sherpa-onnx-linux-x64.tar.gz`, the static archive this project publishes: building
