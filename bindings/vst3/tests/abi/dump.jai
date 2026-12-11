@@ -6,23 +6,36 @@
 C :: #import "vst3/c";
 
 #scope_file
-dump_struct :: (b: *String_Builder, $T: Type) {
+dump_struct :: (b: *String_Builder, $T: Type, number_fields: [] string, char_fields: [] string) {
     print_to_builder(b, "struct % size % align %\n", name_of(T), size_of(T), align_of(T));
-    dump_fields(b, name_of(T), type_info(T), 0);
+    dump_fields(b, name_of(T), type_info(T), 0, number_fields, char_fields);
 }
 
 name_of :: ($T: Type) -> string { return (cast(*Type_Info_Struct) type_info(T)).name; }
 
-dump_fields :: (b: *String_Builder, struct_name: string, info: *Type_Info_Struct, base: s64) {
+dump_fields :: (b: *String_Builder, struct_name: string, info: *Type_Info_Struct, base: s64, NUMBER_FIELDS: [] string, CHAR_FIELDS: [] string) {
     for m: info.members {
         if m.flags & .CONSTANT continue;
         // An anonymous union is `using anonymous_N: union {...}` here, and its members are the struct's in C.
         if begins_with(m.name, "anonymous_") && m.type.type == .STRUCT {
-            dump_fields(b, struct_name, cast(*Type_Info_Struct) m.type, base + m.offset_in_bytes);
+            dump_fields(b, struct_name, cast(*Type_Info_Struct) m.type, base + m.offset_in_bytes, NUMBER_FIELDS, CHAR_FIELDS);
             continue;
         }
-        print_to_builder(b, "field %.% %\n", struct_name, m.name, base + m.offset_in_bytes);
+        print_to_builder(b, "field %.% % size %", struct_name, m.name, base + m.offset_in_bytes, m.type.runtime_size);
+        full := tprint("%.%", struct_name, m.name);
+        if array_find(CHAR_FIELDS, full) append(b, " char");
+        else if array_find(NUMBER_FIELDS, full) print_to_builder(b, " %", number_kind(m.type));
+        append(b, "\n");
     }
+}
+
+// What abi_dump.c prints for a number: "float", "signed" or "unsigned".
+number_kind :: (info: *Type_Info) -> string {
+    if info.type == .FLOAT return "float";
+    if info.type == .BOOL return "unsigned";
+    if info.type == .ENUM info = (cast(*Type_Info_Enum) info).internal_type;
+    if info.type == .INTEGER return ifx (cast(*Type_Info_Integer) info).signed then "signed" else "unsigned";
+    return tprint("not a number (%)", info.type);
 }
 
 dump_bytes :: (b: *String_Builder, label: string, p: *void, n: s64) {
@@ -60,6 +73,144 @@ check_methods :: (out: *[..] string, $V: Type) {
 // This binding's view of the header, one line per fact, in abi_dump.c's format.
 abi_dump :: () -> string {
     b: String_Builder;
+    NUMBER_FIELDS :: string.[
+        "ViewRect.left",
+        "ViewRect.top",
+        "ViewRect.right",
+        "ViewRect.bottom",
+        "NoteExpressionValueDescription.defaultValue",
+        "NoteExpressionValueDescription.minimum",
+        "NoteExpressionValueDescription.maximum",
+        "NoteExpressionValueDescription.stepCount",
+        "NoteExpressionValueEvent.typeId",
+        "NoteExpressionValueEvent.noteId",
+        "NoteExpressionValueEvent.value",
+        "NoteExpressionIntValueEvent.typeId",
+        "NoteExpressionIntValueEvent.noteId",
+        "NoteExpressionIntValueEvent.value",
+        "NoteExpressionTextEvent.typeId",
+        "NoteExpressionTextEvent.noteId",
+        "NoteExpressionTextEvent.textLen",
+        "NoteExpressionTypeInfo.typeId",
+        "NoteExpressionTypeInfo.unitId",
+        "NoteExpressionTypeInfo.associatedParameterId",
+        "NoteExpressionTypeInfo.flags",
+        "KeyswitchInfo.typeId",
+        "KeyswitchInfo.keyswitchMin",
+        "KeyswitchInfo.keyswitchMax",
+        "KeyswitchInfo.keyRemapped",
+        "KeyswitchInfo.unitId",
+        "KeyswitchInfo.flags",
+        "PhysicalUIMap.physicalUITypeID",
+        "PhysicalUIMap.noteExpressionTypeID",
+        "PhysicalUIMapList.count",
+        "PFactoryInfo.flags",
+        "PClassInfo.cardinality",
+        "PClassInfo2.cardinality",
+        "PClassInfo2.classFlags",
+        "PClassInfoW.cardinality",
+        "PClassInfoW.classFlags",
+        "BusInfo.mediaType",
+        "BusInfo.direction",
+        "BusInfo.channelCount",
+        "BusInfo.busType",
+        "BusInfo.flags",
+        "RoutingInfo.mediaType",
+        "RoutingInfo.busIndex",
+        "RoutingInfo.channel",
+        "ParameterInfo.id",
+        "ParameterInfo.stepCount",
+        "ParameterInfo.defaultNormalizedValue",
+        "ParameterInfo.unitId",
+        "ParameterInfo.flags",
+        "FrameRate.framesPerSecond",
+        "FrameRate.flags",
+        "Chord.keyNote",
+        "Chord.rootNote",
+        "Chord.chordMask",
+        "ProcessContext.state",
+        "ProcessContext.sampleRate",
+        "ProcessContext.projectTimeSamples",
+        "ProcessContext.systemTime",
+        "ProcessContext.continousTimeSamples",
+        "ProcessContext.projectTimeMusic",
+        "ProcessContext.barPositionMusic",
+        "ProcessContext.cycleStartMusic",
+        "ProcessContext.cycleEndMusic",
+        "ProcessContext.tempo",
+        "ProcessContext.timeSigNumerator",
+        "ProcessContext.timeSigDenominator",
+        "ProcessContext.smpteOffsetSubframes",
+        "ProcessContext.samplesToNextClock",
+        "NoteOnEvent.channel",
+        "NoteOnEvent.pitch",
+        "NoteOnEvent.tuning",
+        "NoteOnEvent.velocity",
+        "NoteOnEvent.length",
+        "NoteOnEvent.noteId",
+        "NoteOffEvent.channel",
+        "NoteOffEvent.pitch",
+        "NoteOffEvent.velocity",
+        "NoteOffEvent.noteId",
+        "NoteOffEvent.tuning",
+        "DataEvent.size",
+        "DataEvent.type",
+        "PolyPressureEvent.channel",
+        "PolyPressureEvent.pitch",
+        "PolyPressureEvent.pressure",
+        "PolyPressureEvent.noteId",
+        "ChordEvent.root",
+        "ChordEvent.bassNote",
+        "ChordEvent.mask",
+        "ChordEvent.textLen",
+        "ScaleEvent.root",
+        "ScaleEvent.mask",
+        "ScaleEvent.textLen",
+        "LegacyMIDICCOutEvent.controlNumber",
+        "Event.busIndex",
+        "Event.sampleOffset",
+        "Event.ppqPosition",
+        "Event.flags",
+        "Event.type",
+        "IContextMenuItem.tag",
+        "IContextMenuItem.flags",
+        "DataExchangeBlock.size",
+        "DataExchangeBlock.blockID",
+        "ProcessSetup.processMode",
+        "ProcessSetup.symbolicSampleSize",
+        "ProcessSetup.maxSamplesPerBlock",
+        "ProcessSetup.sampleRate",
+        "AudioBusBuffers.numChannels",
+        "AudioBusBuffers.silenceFlags",
+        "ProcessData.processMode",
+        "ProcessData.symbolicSampleSize",
+        "ProcessData.numSamples",
+        "ProcessData.numInputs",
+        "ProcessData.numOutputs",
+        "Midi2Controller.byte1",
+        "Midi2Controller.byte2",
+        "Midi2ControllerParamIDAssignment.pId",
+        "Midi2ControllerParamIDAssignment.busIndex",
+        "Midi2ControllerParamIDAssignment.channel",
+        "Midi2ControllerParamIDAssignmentList.count",
+        "Midi1ControllerParamIDAssignment.pId",
+        "Midi1ControllerParamIDAssignment.busIndex",
+        "Midi1ControllerParamIDAssignment.channel",
+        "Midi1ControllerParamIDAssignment.controller",
+        "Midi1ControllerParamIDAssignmentList.count",
+        "TransportPosition.samples",
+        "TransportPosition.quarterNotes",
+        "UnitInfo.id",
+        "UnitInfo.parentUnitId",
+        "UnitInfo.programListId",
+        "ProgramListInfo.id",
+        "ProgramListInfo.programCount",
+    ];
+    CHAR_FIELDS :: string.[
+        "LegacyMIDICCOutEvent.channel",
+        "LegacyMIDICCOutEvent.value",
+        "LegacyMIDICCOutEvent.value2",
+    ];
     print_to_builder(*b, "typedef int8 size %\n", size_of(C.int8));
     print_to_builder(*b, "typedef uint8 size %\n", size_of(C.uint8));
     print_to_builder(*b, "typedef uchar size %\n", size_of(C.uchar));
@@ -1241,249 +1392,249 @@ abi_dump :: () -> string {
     print_to_builder(*b, "string FunctionNameType_kPanPosCenterX %\n", C.FunctionNameType_kPanPosCenterX);
     print_to_builder(*b, "string FunctionNameType_kPanPosCenterY %\n", C.FunctionNameType_kPanPosCenterY);
     print_to_builder(*b, "string FunctionNameType_kPanPosCenterZ %\n", C.FunctionNameType_kPanPosCenterZ);
-    dump_struct(*b, C.ViewRect);
-    dump_struct(*b, C.NoteExpressionValueDescription);
-    dump_struct(*b, C.NoteExpressionValueEvent);
-    dump_struct(*b, C.NoteExpressionIntValueEvent);
-    dump_struct(*b, C.NoteExpressionTextEvent);
-    dump_struct(*b, C.NoteExpressionTypeInfo);
-    dump_struct(*b, C.KeyswitchInfo);
-    dump_struct(*b, C.PhysicalUIMap);
-    dump_struct(*b, C.PhysicalUIMapList);
-    dump_struct(*b, C.PFactoryInfo);
-    dump_struct(*b, C.PClassInfo);
-    dump_struct(*b, C.PClassInfo2);
-    dump_struct(*b, C.PClassInfoW);
-    dump_struct(*b, C.BusInfo);
-    dump_struct(*b, C.RoutingInfo);
-    dump_struct(*b, C.ParameterInfo);
-    dump_struct(*b, C.FrameRate);
-    dump_struct(*b, C.Chord);
-    dump_struct(*b, C.ProcessContext);
-    dump_struct(*b, C.NoteOnEvent);
-    dump_struct(*b, C.NoteOffEvent);
-    dump_struct(*b, C.DataEvent);
-    dump_struct(*b, C.PolyPressureEvent);
-    dump_struct(*b, C.ChordEvent);
-    dump_struct(*b, C.ScaleEvent);
-    dump_struct(*b, C.LegacyMIDICCOutEvent);
-    dump_struct(*b, C.Event);
-    dump_struct(*b, C.RepresentationInfo);
-    dump_struct(*b, C.IContextMenuItem);
-    dump_struct(*b, C.DataExchangeBlock);
-    dump_struct(*b, C.ProcessSetup);
-    dump_struct(*b, C.AudioBusBuffers);
-    dump_struct(*b, C.ProcessData);
-    dump_struct(*b, C.Midi2Controller);
-    dump_struct(*b, C.Midi2ControllerParamIDAssignment);
-    dump_struct(*b, C.Midi2ControllerParamIDAssignmentList);
-    dump_struct(*b, C.Midi1ControllerParamIDAssignment);
-    dump_struct(*b, C.Midi1ControllerParamIDAssignmentList);
-    dump_struct(*b, C.NoteOnOrchestralArticulation_Variations);
-    dump_struct(*b, C.NoteOnOrchestralArticulation_ClassificationVariations);
-    dump_struct(*b, C.TransportPosition);
-    dump_struct(*b, C.UnitInfo);
-    dump_struct(*b, C.ProgramListInfo);
-    dump_struct(*b, C.FUnknownVtbl);
-    dump_struct(*b, C.FUnknown);
+    dump_struct(*b, C.ViewRect, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.NoteExpressionValueDescription, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.NoteExpressionValueEvent, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.NoteExpressionIntValueEvent, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.NoteExpressionTextEvent, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.NoteExpressionTypeInfo, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.KeyswitchInfo, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.PhysicalUIMap, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.PhysicalUIMapList, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.PFactoryInfo, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.PClassInfo, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.PClassInfo2, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.PClassInfoW, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.BusInfo, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.RoutingInfo, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.ParameterInfo, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.FrameRate, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.Chord, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.ProcessContext, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.NoteOnEvent, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.NoteOffEvent, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.DataEvent, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.PolyPressureEvent, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.ChordEvent, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.ScaleEvent, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.LegacyMIDICCOutEvent, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.Event, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.RepresentationInfo, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IContextMenuItem, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.DataExchangeBlock, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.ProcessSetup, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.AudioBusBuffers, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.ProcessData, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.Midi2Controller, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.Midi2ControllerParamIDAssignment, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.Midi2ControllerParamIDAssignmentList, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.Midi1ControllerParamIDAssignment, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.Midi1ControllerParamIDAssignmentList, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.NoteOnOrchestralArticulation_Variations, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.NoteOnOrchestralArticulation_ClassificationVariations, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.TransportPosition, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.UnitInfo, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.ProgramListInfo, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.FUnknownVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.FUnknown, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.FUnknown_iid; dump_bytes(*b, "iid FUnknown_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IPlugViewContentScaleSupportVtbl);
-    dump_struct(*b, C.IPlugViewContentScaleSupport);
+    dump_struct(*b, C.IPlugViewContentScaleSupportVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IPlugViewContentScaleSupport, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IPlugViewContentScaleSupport_iid; dump_bytes(*b, "iid IPlugViewContentScaleSupport_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IPlugViewVtbl);
-    dump_struct(*b, C.IPlugView);
+    dump_struct(*b, C.IPlugViewVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IPlugView, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IPlugView_iid; dump_bytes(*b, "iid IPlugView_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IPlugFrameVtbl);
-    dump_struct(*b, C.IPlugFrame);
+    dump_struct(*b, C.IPlugFrameVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IPlugFrame, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IPlugFrame_iid; dump_bytes(*b, "iid IPlugFrame_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.Linux_IEventHandlerVtbl);
-    dump_struct(*b, C.Linux_IEventHandler);
+    dump_struct(*b, C.Linux_IEventHandlerVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.Linux_IEventHandler, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.Linux_IEventHandler_iid; dump_bytes(*b, "iid Linux_IEventHandler_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.Linux_ITimerHandlerVtbl);
-    dump_struct(*b, C.Linux_ITimerHandler);
+    dump_struct(*b, C.Linux_ITimerHandlerVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.Linux_ITimerHandler, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.Linux_ITimerHandler_iid; dump_bytes(*b, "iid Linux_ITimerHandler_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.Linux_IRunLoopVtbl);
-    dump_struct(*b, C.Linux_IRunLoop);
+    dump_struct(*b, C.Linux_IRunLoopVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.Linux_IRunLoop, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.Linux_IRunLoop_iid; dump_bytes(*b, "iid Linux_IRunLoop_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IBStreamVtbl);
-    dump_struct(*b, C.IBStream);
+    dump_struct(*b, C.IBStreamVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IBStream, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IBStream_iid; dump_bytes(*b, "iid IBStream_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.ISizeableStreamVtbl);
-    dump_struct(*b, C.ISizeableStream);
+    dump_struct(*b, C.ISizeableStreamVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.ISizeableStream, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.ISizeableStream_iid; dump_bytes(*b, "iid ISizeableStream_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.INoteExpressionControllerVtbl);
-    dump_struct(*b, C.INoteExpressionController);
+    dump_struct(*b, C.INoteExpressionControllerVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.INoteExpressionController, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.INoteExpressionController_iid; dump_bytes(*b, "iid INoteExpressionController_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IKeyswitchControllerVtbl);
-    dump_struct(*b, C.IKeyswitchController);
+    dump_struct(*b, C.IKeyswitchControllerVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IKeyswitchController, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IKeyswitchController_iid; dump_bytes(*b, "iid IKeyswitchController_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.INoteExpressionPhysicalUIMappingVtbl);
-    dump_struct(*b, C.INoteExpressionPhysicalUIMapping);
+    dump_struct(*b, C.INoteExpressionPhysicalUIMappingVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.INoteExpressionPhysicalUIMapping, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.INoteExpressionPhysicalUIMapping_iid; dump_bytes(*b, "iid INoteExpressionPhysicalUIMapping_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IPluginBaseVtbl);
-    dump_struct(*b, C.IPluginBase);
+    dump_struct(*b, C.IPluginBaseVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IPluginBase, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IPluginBase_iid; dump_bytes(*b, "iid IPluginBase_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IPluginFactoryVtbl);
-    dump_struct(*b, C.IPluginFactory);
+    dump_struct(*b, C.IPluginFactoryVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IPluginFactory, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IPluginFactory_iid; dump_bytes(*b, "iid IPluginFactory_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IPluginFactory2Vtbl);
-    dump_struct(*b, C.IPluginFactory2);
+    dump_struct(*b, C.IPluginFactory2Vtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IPluginFactory2, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IPluginFactory2_iid; dump_bytes(*b, "iid IPluginFactory2_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IPluginFactory3Vtbl);
-    dump_struct(*b, C.IPluginFactory3);
+    dump_struct(*b, C.IPluginFactory3Vtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IPluginFactory3, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IPluginFactory3_iid; dump_bytes(*b, "iid IPluginFactory3_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IComponentVtbl);
-    dump_struct(*b, C.IComponent);
+    dump_struct(*b, C.IComponentVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IComponent, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IComponent_iid; dump_bytes(*b, "iid IComponent_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IAttributeListVtbl);
-    dump_struct(*b, C.IAttributeList);
+    dump_struct(*b, C.IAttributeListVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IAttributeList, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IAttributeList_iid; dump_bytes(*b, "iid IAttributeList_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IStreamAttributesVtbl);
-    dump_struct(*b, C.IStreamAttributes);
+    dump_struct(*b, C.IStreamAttributesVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IStreamAttributes, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IStreamAttributes_iid; dump_bytes(*b, "iid IStreamAttributes_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IRemapParamIDVtbl);
-    dump_struct(*b, C.IRemapParamID);
+    dump_struct(*b, C.IRemapParamIDVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IRemapParamID, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IRemapParamID_iid; dump_bytes(*b, "iid IRemapParamID_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IComponentHandlerVtbl);
-    dump_struct(*b, C.IComponentHandler);
+    dump_struct(*b, C.IComponentHandlerVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IComponentHandler, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IComponentHandler_iid; dump_bytes(*b, "iid IComponentHandler_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IComponentHandler2Vtbl);
-    dump_struct(*b, C.IComponentHandler2);
+    dump_struct(*b, C.IComponentHandler2Vtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IComponentHandler2, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IComponentHandler2_iid; dump_bytes(*b, "iid IComponentHandler2_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IComponentHandlerBusActivationVtbl);
-    dump_struct(*b, C.IComponentHandlerBusActivation);
+    dump_struct(*b, C.IComponentHandlerBusActivationVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IComponentHandlerBusActivation, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IComponentHandlerBusActivation_iid; dump_bytes(*b, "iid IComponentHandlerBusActivation_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IProgressVtbl);
-    dump_struct(*b, C.IProgress);
+    dump_struct(*b, C.IProgressVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IProgress, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IProgress_iid; dump_bytes(*b, "iid IProgress_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IEditControllerVtbl);
-    dump_struct(*b, C.IEditController);
+    dump_struct(*b, C.IEditControllerVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IEditController, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IEditController_iid; dump_bytes(*b, "iid IEditController_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IEditController2Vtbl);
-    dump_struct(*b, C.IEditController2);
+    dump_struct(*b, C.IEditController2Vtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IEditController2, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IEditController2_iid; dump_bytes(*b, "iid IEditController2_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IMidiMappingVtbl);
-    dump_struct(*b, C.IMidiMapping);
+    dump_struct(*b, C.IMidiMappingVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IMidiMapping, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IMidiMapping_iid; dump_bytes(*b, "iid IMidiMapping_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IEditControllerHostEditingVtbl);
-    dump_struct(*b, C.IEditControllerHostEditing);
+    dump_struct(*b, C.IEditControllerHostEditingVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IEditControllerHostEditing, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IEditControllerHostEditing_iid; dump_bytes(*b, "iid IEditControllerHostEditing_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IComponentHandlerSystemTimeVtbl);
-    dump_struct(*b, C.IComponentHandlerSystemTime);
+    dump_struct(*b, C.IComponentHandlerSystemTimeVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IComponentHandlerSystemTime, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IComponentHandlerSystemTime_iid; dump_bytes(*b, "iid IComponentHandlerSystemTime_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IEventListVtbl);
-    dump_struct(*b, C.IEventList);
+    dump_struct(*b, C.IEventListVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IEventList, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IEventList_iid; dump_bytes(*b, "iid IEventList_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IMessageVtbl);
-    dump_struct(*b, C.IMessage);
+    dump_struct(*b, C.IMessageVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IMessage, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IMessage_iid; dump_bytes(*b, "iid IMessage_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IConnectionPointVtbl);
-    dump_struct(*b, C.IConnectionPoint);
+    dump_struct(*b, C.IConnectionPointVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IConnectionPoint, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IConnectionPoint_iid; dump_bytes(*b, "iid IConnectionPoint_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IXmlRepresentationControllerVtbl);
-    dump_struct(*b, C.IXmlRepresentationController);
+    dump_struct(*b, C.IXmlRepresentationControllerVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IXmlRepresentationController, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IXmlRepresentationController_iid; dump_bytes(*b, "iid IXmlRepresentationController_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IComponentHandler3Vtbl);
-    dump_struct(*b, C.IComponentHandler3);
+    dump_struct(*b, C.IComponentHandler3Vtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IComponentHandler3, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IComponentHandler3_iid; dump_bytes(*b, "iid IComponentHandler3_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IContextMenuTargetVtbl);
-    dump_struct(*b, C.IContextMenuTarget);
+    dump_struct(*b, C.IContextMenuTargetVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IContextMenuTarget, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IContextMenuTarget_iid; dump_bytes(*b, "iid IContextMenuTarget_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IContextMenuVtbl);
-    dump_struct(*b, C.IContextMenu);
+    dump_struct(*b, C.IContextMenuVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IContextMenu, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IContextMenu_iid; dump_bytes(*b, "iid IContextMenu_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IMidiLearnVtbl);
-    dump_struct(*b, C.IMidiLearn);
+    dump_struct(*b, C.IMidiLearnVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IMidiLearn, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IMidiLearn_iid; dump_bytes(*b, "iid IMidiLearn_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.ChannelContext_IInfoListenerVtbl);
-    dump_struct(*b, C.ChannelContext_IInfoListener);
+    dump_struct(*b, C.ChannelContext_IInfoListenerVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.ChannelContext_IInfoListener, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.ChannelContext_IInfoListener_iid; dump_bytes(*b, "iid ChannelContext_IInfoListener_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IPrefetchableSupportVtbl);
-    dump_struct(*b, C.IPrefetchableSupport);
+    dump_struct(*b, C.IPrefetchableSupportVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IPrefetchableSupport, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IPrefetchableSupport_iid; dump_bytes(*b, "iid IPrefetchableSupport_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IDataExchangeHandlerVtbl);
-    dump_struct(*b, C.IDataExchangeHandler);
+    dump_struct(*b, C.IDataExchangeHandlerVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IDataExchangeHandler, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IDataExchangeHandler_iid; dump_bytes(*b, "iid IDataExchangeHandler_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IDataExchangeReceiverVtbl);
-    dump_struct(*b, C.IDataExchangeReceiver);
+    dump_struct(*b, C.IDataExchangeReceiverVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IDataExchangeReceiver, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IDataExchangeReceiver_iid; dump_bytes(*b, "iid IDataExchangeReceiver_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IAutomationStateVtbl);
-    dump_struct(*b, C.IAutomationState);
+    dump_struct(*b, C.IAutomationStateVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IAutomationState, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IAutomationState_iid; dump_bytes(*b, "iid IAutomationState_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IInterAppAudioHostVtbl);
-    dump_struct(*b, C.IInterAppAudioHost);
+    dump_struct(*b, C.IInterAppAudioHostVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IInterAppAudioHost, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IInterAppAudioHost_iid; dump_bytes(*b, "iid IInterAppAudioHost_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IInterAppAudioConnectionNotificationVtbl);
-    dump_struct(*b, C.IInterAppAudioConnectionNotification);
+    dump_struct(*b, C.IInterAppAudioConnectionNotificationVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IInterAppAudioConnectionNotification, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IInterAppAudioConnectionNotification_iid; dump_bytes(*b, "iid IInterAppAudioConnectionNotification_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IInterAppAudioPresetManagerVtbl);
-    dump_struct(*b, C.IInterAppAudioPresetManager);
+    dump_struct(*b, C.IInterAppAudioPresetManagerVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IInterAppAudioPresetManager, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IInterAppAudioPresetManager_iid; dump_bytes(*b, "iid IInterAppAudioPresetManager_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IAudioProcessorVtbl);
-    dump_struct(*b, C.IAudioProcessor);
+    dump_struct(*b, C.IAudioProcessorVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IAudioProcessor, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IAudioProcessor_iid; dump_bytes(*b, "iid IAudioProcessor_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IAudioPresentationLatencyVtbl);
-    dump_struct(*b, C.IAudioPresentationLatency);
+    dump_struct(*b, C.IAudioPresentationLatencyVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IAudioPresentationLatency, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IAudioPresentationLatency_iid; dump_bytes(*b, "iid IAudioPresentationLatency_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IProcessContextRequirementsVtbl);
-    dump_struct(*b, C.IProcessContextRequirements);
+    dump_struct(*b, C.IProcessContextRequirementsVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IProcessContextRequirements, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IProcessContextRequirements_iid; dump_bytes(*b, "iid IProcessContextRequirements_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IMidiMapping2Vtbl);
-    dump_struct(*b, C.IMidiMapping2);
+    dump_struct(*b, C.IMidiMapping2Vtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IMidiMapping2, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IMidiMapping2_iid; dump_bytes(*b, "iid IMidiMapping2_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IMidiLearn2Vtbl);
-    dump_struct(*b, C.IMidiLearn2);
+    dump_struct(*b, C.IMidiLearn2Vtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IMidiLearn2, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IMidiLearn2_iid; dump_bytes(*b, "iid IMidiLearn2_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IHostApplicationVtbl);
-    dump_struct(*b, C.IHostApplication);
+    dump_struct(*b, C.IHostApplicationVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IHostApplication, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IHostApplication_iid; dump_bytes(*b, "iid IHostApplication_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IVst3ToVst2WrapperVtbl);
-    dump_struct(*b, C.IVst3ToVst2Wrapper);
+    dump_struct(*b, C.IVst3ToVst2WrapperVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IVst3ToVst2Wrapper, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IVst3ToVst2Wrapper_iid; dump_bytes(*b, "iid IVst3ToVst2Wrapper_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IVst3ToAUWrapperVtbl);
-    dump_struct(*b, C.IVst3ToAUWrapper);
+    dump_struct(*b, C.IVst3ToAUWrapperVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IVst3ToAUWrapper, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IVst3ToAUWrapper_iid; dump_bytes(*b, "iid IVst3ToAUWrapper_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IVst3ToAAXWrapperVtbl);
-    dump_struct(*b, C.IVst3ToAAXWrapper);
+    dump_struct(*b, C.IVst3ToAAXWrapperVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IVst3ToAAXWrapper, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IVst3ToAAXWrapper_iid; dump_bytes(*b, "iid IVst3ToAAXWrapper_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IVst3WrapperMPESupportVtbl);
-    dump_struct(*b, C.IVst3WrapperMPESupport);
+    dump_struct(*b, C.IVst3WrapperMPESupportVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IVst3WrapperMPESupport, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IVst3WrapperMPESupport_iid; dump_bytes(*b, "iid IVst3WrapperMPESupport_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IParameterFinderVtbl);
-    dump_struct(*b, C.IParameterFinder);
+    dump_struct(*b, C.IParameterFinderVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IParameterFinder, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IParameterFinder_iid; dump_bytes(*b, "iid IParameterFinder_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.NoteOnOrchestralArticulation_IInfoVtbl);
-    dump_struct(*b, C.NoteOnOrchestralArticulation_IInfo);
+    dump_struct(*b, C.NoteOnOrchestralArticulation_IInfoVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.NoteOnOrchestralArticulation_IInfo, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.NoteOnOrchestralArticulation_IInfo_iid; dump_bytes(*b, "iid NoteOnOrchestralArticulation_IInfo_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.ITransportControlVtbl);
-    dump_struct(*b, C.ITransportControl);
+    dump_struct(*b, C.ITransportControlVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.ITransportControl, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.ITransportControl_iid; dump_bytes(*b, "iid ITransportControl_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IUnitHandlerVtbl);
-    dump_struct(*b, C.IUnitHandler);
+    dump_struct(*b, C.IUnitHandlerVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IUnitHandler, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IUnitHandler_iid; dump_bytes(*b, "iid IUnitHandler_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IUnitHandler2Vtbl);
-    dump_struct(*b, C.IUnitHandler2);
+    dump_struct(*b, C.IUnitHandler2Vtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IUnitHandler2, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IUnitHandler2_iid; dump_bytes(*b, "iid IUnitHandler2_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IUnitInfoVtbl);
-    dump_struct(*b, C.IUnitInfo);
+    dump_struct(*b, C.IUnitInfoVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IUnitInfo, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IUnitInfo_iid; dump_bytes(*b, "iid IUnitInfo_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IProgramListDataVtbl);
-    dump_struct(*b, C.IProgramListData);
+    dump_struct(*b, C.IProgramListDataVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IProgramListData, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IProgramListData_iid; dump_bytes(*b, "iid IProgramListData_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IUnitDataVtbl);
-    dump_struct(*b, C.IUnitData);
+    dump_struct(*b, C.IUnitDataVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IUnitData, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IUnitData_iid; dump_bytes(*b, "iid IUnitData_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IPlugInterfaceSupportVtbl);
-    dump_struct(*b, C.IPlugInterfaceSupport);
+    dump_struct(*b, C.IPlugInterfaceSupportVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IPlugInterfaceSupport, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IPlugInterfaceSupport_iid; dump_bytes(*b, "iid IPlugInterfaceSupport_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IParameterFunctionNameVtbl);
-    dump_struct(*b, C.IParameterFunctionName);
+    dump_struct(*b, C.IParameterFunctionNameVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IParameterFunctionName, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IParameterFunctionName_iid; dump_bytes(*b, "iid IParameterFunctionName_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IParamValueQueueVtbl);
-    dump_struct(*b, C.IParamValueQueue);
+    dump_struct(*b, C.IParamValueQueueVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IParamValueQueue, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IParamValueQueue_iid; dump_bytes(*b, "iid IParamValueQueue_iid", *v, size_of(type_of(v))); }
-    dump_struct(*b, C.IParameterChangesVtbl);
-    dump_struct(*b, C.IParameterChanges);
+    dump_struct(*b, C.IParameterChangesVtbl, NUMBER_FIELDS, CHAR_FIELDS);
+    dump_struct(*b, C.IParameterChanges, NUMBER_FIELDS, CHAR_FIELDS);
     { v := C.IParameterChanges_iid; dump_bytes(*b, "iid IParameterChanges_iid", *v, size_of(type_of(v))); }
     return builder_to_string(*b);
 }

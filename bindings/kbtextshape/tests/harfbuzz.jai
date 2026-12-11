@@ -146,3 +146,33 @@ known_differences_name_real_cases :: (t: *Test) {
         expect(found, tprint("KNOWN_DIFFERENCES names %, which isn't a golden case", k.name));
     }
 } @test
+
+// How wide each text is, against HarfBuzz's own total: the sum of x_advance over hb_shape's glyph positions for the golden
+// case's exact text (and features), shaped whole in its one font with the segment properties HarfBuzz guesses
+// (uharfbuzz 0.57.0, HarfBuzz 15.0.0, tests/fonts). Several have marks with x offsets, which aren't part of the width.
+total_advance_matches_harfbuzz :: (t: *Test) {
+    Width :: struct { name: string; harfbuzz: int; }
+    WIDTHS :: Width.[
+        .{ "latin_kerning", 10484 }, .{ "latin_kerning_off", 10874 }, .{ "latin_ligatures", 8998 }, .{ "latin_marks", 3901 },
+        .{ "arabic_marks", 6236 }, .{ "hebrew_points", 4328 }, .{ "devanagari_reorder", 3176 }, .{ "thai_marks", 4738 },
+    ];
+    for w: WIDTHS {
+        found := false;
+        for c: GOLDEN_CASES {
+            if c.name != w.name continue;
+            found = true;
+            shaper: Shaper;
+            defer close(*shaper);
+            expect_equal(c.fonts.count, 1);
+            _, error := add_font_file(*shaper, tprint("%1%2.ttf", FONT_DIR, c.fonts[0]));
+            if !expect(!error, error) break;
+            features := NewArray(c.features.count, Feature,, temp);
+            for c.features features[it_index] = .{ tag = it.tag, value = it.value, start = it.start, end = it.end };
+            shaped, shape_error := shape(*shaper, c.text, .{ features = features });
+            defer free_shaped_text(*shaped);
+            if !expect(!shape_error, shape_error) break;
+            expect_equal(total_advance(shaped.glyphs), w.harfbuzz, w.name);
+        }
+        expect(found, tprint("no golden case %", w.name));
+    }
+} @test
