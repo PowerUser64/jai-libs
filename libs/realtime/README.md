@@ -65,7 +65,7 @@ A consumer that has finished reads no more, so a retry loop that only looks at t
 The stdlib's `Atomics` module and the built-in `atomic_load`/`atomic_store`/`atomic_exchange`/`compare_and_swap` are
 sequentially consistent only. This library uses the compiler's ordered intrinsics (`atomic_load_order` and friends,
 declared privately in `atomics.jai`), which LLVM lowers to `ldar`/`stlr` on arm64 and to plain moves on x64. Every
-atomic access has a comment with its ordering and the reason; in short:
+atomic access has a comment with its ordering and the reason; in short (the note on the official compiler is below):
 
 | Operation | Ordering | Why |
 |---|---|---|
@@ -81,13 +81,21 @@ atomic access has a comment with its ordering and the reason; in short:
 | Pool take (load head, CAS) | acquire, acquire | the block and its free-list link, written by whoever freed it, are visible |
 | Pool give back (CAS) | release (relaxed on failure) | this thread's writes to the block happen before the next owner's |
 
+**The official Jai compiler.** Those intrinsics exist only in Jacket. Elsewhere the library is built over the plain
+`atomic_load`, `atomic_store`, `atomic_exchange`, `atomic_add` and `compare_and_swap`, which the official compiler has
+too. On Jacket they are sequentially consistent, so stronger than anything in the table, and slower: on one x64 machine,
+passing items through the ring one at a time took about four times as long, and in blocks of 256 about a fifth longer.
+`tests/plain_atomics.jai` builds this variant on Jacket and runs the stress checks on it. What ordering the official
+compiler gives these operations isn't known to us, and the library has never run there: if it's weaker than the table
+asks for, the library is wrong there.
+
 The pool's free list carries a 32-bit change count beside the head index, so a compare-and-swap can't succeed on a
 list that changed and changed back (ABA). The seqlock stores its value as 8-byte words, each accessed atomically, so
 readers never race with the writer even while they read a value they will throw away.
 
 ## Tests
 
-`jacket test` runs 41 tests: single-threaded semantics (full and empty, wraparound at every offset, partial bulk
+`jacket test` runs 42 tests: single-threaded semantics (full and empty, wraparound at every offset, partial bulk
 transfers, rounding, zero values, cache-line separation, allocator modes), multi-threaded stress with real threads,
 doc examples, and mutants:
 
