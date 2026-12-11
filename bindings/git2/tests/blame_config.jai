@@ -138,7 +138,7 @@ blame_gives_each_line_its_commit :: (t: *Test) {
 // `git blame --porcelain` names, for each line, the commit; the two must agree line by line.
 blame_matches_git :: (t: *Test) {
     isolate_config(t);
-    if !have_git() skip(t, "git isn't installed: nothing to compare with");
+    if !have_git() skip(t, no_git(t));
     repo, path, first, second := two_authors(t, "blame-git");
     defer close(*repo);
     write_file(t, repo, "f.txt", "zero\none\nTWO\nthree\nfour\nfive\n");
@@ -347,7 +347,7 @@ config_levels_stack :: (t: *Test) {
 // `git config --file` reads what was written here, and this reads what it wrote.
 config_files_match_git :: (t: *Test) {
     isolate_config(t);
-    if !have_git() skip(t, "git isn't installed: nothing to compare with");
+    if !have_git() skip(t, no_git(t));
     folder := temp_dir(t);
     path := tprint("%/plain.cfg", folder);
 
