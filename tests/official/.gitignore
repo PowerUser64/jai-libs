@@ -6,6 +6,8 @@
 !.gitignore
 !.gitattributes
 !SHA256SUMS
+!ROUND.txt
+!assemble_round.sh
 # What run_all.jai and the probes write: executables, workspace outputs, scratch files. Last, because `!*/` above would bring
 # the folders back.
 .out/

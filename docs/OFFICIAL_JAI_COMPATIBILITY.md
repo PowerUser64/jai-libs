@@ -78,6 +78,11 @@ Round 4b (169 probes, the same integrity check, passed) is cited as **official c
 the remote agent's notes. The same goes for round 5 (189 probes), cited as **official compiler probe report round 5,
 2026-12-11, linux-x64**: no version, no changed answer.
 
+Round 6 had two parts, both with the integrity check passed and no version. The probes (209) are cited as **official compiler probe report round 6, 2026-12-11, linux-x64**; no answer from round 5
+changed. The library trial, four real libraries run by the kit in `tests/official/libs/` on branch `ci/official-libs`, is cited as **official compiler library trial report, round 6, 2026-12-11, linux-x64**.
+**inferred (type-checked)** means that a program got as far as writing object files there, so the compiler had accepted its
+source, but it was never run.
+
 ## Summary
 
 | # | Pattern | Status | Repo use |
@@ -116,6 +121,20 @@ the remote agent's notes. The same goes for round 5 (189 probes), cited as **off
 | 32 | `#!` shebang line | OK | 0 |
 | 33 | Working directory at compile time | OK if set explicitly | build.jai sets it |
 | 34 | Compile-time step budget | Jacket-only limit; none hit on the official compiler in 31 s | — |
+| 35 | `align_of`, `offset_of` | AVOID (trial: don't exist) | layout checks: being replaced on `ci/translator` |
+| 36 | One module imported in two ways (`#import,file "c/module.jai"` and `#import "library/c"`) | AVOID passing values between them (trial: two modules, with different types) | every binding's raw API |
+| 37 | `#import "folder/module"`, a name with a slash | UNKNOWN, probably OK (inferred: type-checked) | raw APIs, `Extensions/Testing` |
+| 38 | `ifx` of plain numbers where an unsigned type is wanted | AVOID inside an operator (trial) | midi (fixed on `ci/official-libs`) |
+| 39 | `cast(Type) info` from a `*Type_Info` | AVOID (trial: "Invalid cast.") | not counted |
+| 40 | `%%` for a percent sign in a format string | AVOID (probe) | not counted |
+| 41 | `#exists(NAME)` of an unknown name | OK (probe: false) | see entry |
+| 42 | `#program_export` on a variable; on a struct of C procedures | OK (probe); UNKNOWN | `libs/audio-plugin/exported_data.jai` |
+| 43 | `#insert,scope(call) "name"` with no semicolon in the text | AVOID (probe) | sqlite/orm `filter.jai` |
+| 44 | Plain `atomic_store` and `atomic_load` as sequentially consistent | AVOID (probe: they aren't) | `libs/realtime` doesn't rely on it |
+| 45 | Output printed in `#run` before `exit(N)` | AVOID relying on it (probe: lost) | the build never calls `exit` |
+| 46 | Object files' folder, `.build/` | Make it first (probe, trial) | nested workspaces, read-only sources |
+| 47 | Taking every procedure noted `@test` for a test of ours | AVOID (trial) | test discovery |
+| 48 | Backticks in macros (`` `return ``) | AVOID: deprecated (trial: the compiler's own warning); `return,invoker` is its replacement | none on trunk |
 
 ## The command line
 
@@ -634,6 +653,102 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
   unpacking). build.jai's own scanning (16.5 million Jacket steps) should still be seconds there, inferred from the
   rate above.
 
+### 35. `align_of` and `offset_of`: AVOID
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** "Undeclared identifier 'align_of'." and "Undeclared identifier 'offset_of'." They were the only
+  errors in the raw modules of sherpa-onnx, ebur128 and blake3.
+- **Instead:** `type_info`: a member's `offset_in_bytes`, and for an alignment, the offset of a member that follows a single byte. `tools/translate` (branch
+  `ci/translator`) writes the bindings' layout checks that way. Reading `type_info(T).members` in `#run` is what the official generator's own checks do, and
+  those compile there (same report). The helper's other parts are questions of round 7.
+
+### 36. The same module imported in two ways: AVOID passing values between them
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** a library with `C :: #import,file "c/module.jai"` and a program with `Raw :: #import "trial_lib/c"`, both the
+  same file, have different types: "Type mismatch. Type wanted: *Handle (...c/module.jai:1); type given: *Handle (...c/module.jai:1)." (question
+  `same_module_twice`.) `#import,dir "../c"` from a test gave the same error in sherpa-onnx and blake3.
+- **Jacket:** one module, and `docs/MAKING_BINDINGS.md` tells users to rely on that.
+- **Instead:** the library offers its raw module itself, under a prefixed name: `Sherpa_C :: #import,file "c/module.jai";` in the file that has `C`
+  (sherpa-onnx, ebur128 and blake3 on `ci/official-libs`). UNKNOWN whether these are one module there, whether `Lv2 :: C;` does, and whether both sides
+  importing by name does: questions `raw_module_*` of round 7.
+
+### 37. Module names with a slash: UNKNOWN, probably OK
+
+- **Official, inferred (type-checked; official compiler library trial report, round 6, 2026-12-11, linux-x64):** the programs with `#import "Trial_Outer/Inner"` and `#import "Extensions/Testing"`, both on the import path, had no
+  error but "Unable to open output file" for their object files. In `same_module_twice` the import `"trial_lib/c"` was found, since the error
+  names a type from it. The kit's lines saying that such imports don't work were wrong: it took the missing folder for a missing module.
+- **To settle:** questions `import_slash` and `import_testing` of round 7, which run.
+
+### 38. `ifx` of plain numbers inside an operator: AVOID where the other side is unsigned
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** `w0 |= (u32 expression) | (ifx yes then 2 else 0)`: "Number signedness mismatch. Type wanted: u32; type given: s64."
+- **Jacket:** gives the `ifx` the other side's type.
+- **Instead:** `ifx yes then cast(u32) 2 else 0`. `x: u32 = ifx yes then 2 else 1;` elsewhere in the same module gave no error.
+
+### 39. `cast(Type) info`, from a `*Type_Info`: AVOID
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** "Invalid cast." The other way, `cast(*Type_Info) T`, gave no error in the same file.
+- **Instead:** UNKNOWN. Round 7's probe `type_from_type_info` tries `(cast(*Type) *info).*`. Where only the name is wanted, read it from the `Type_Info_*`.
+
+### 40. `%%` in format strings: AVOID
+
+- **Official, verified (a fault of probe `ws_memory`, official compiler probe report round 6, 2026-12-11, linux-x64):** each `%` takes an argument: "The format string requires 3 arguments, but 1 argument is given."
+- **Instead:** pass the sign as an argument (`tprint("100% of it", "%")`). Round 7's probe `print_percent` asks about `\%`.
+
+### 41. `#exists` of an unknown name: OK
+
+- **Official, verified (probe `exists_builtin`, official compiler probe report round 6, 2026-12-11, linux-x64):** `#if #exists(NAME)` at file scope is false for a name nothing declares, and
+  `BUILD_OS` doesn't exist there. So library code can choose between a Jacket-only name and another.
+- **Related, verified (probes `static_if_two_names`, `import_in_procedure`, same report):** `#if` with `a, b := f();` on one line works, and an `#import` of a
+  missing module in a polymorphic procedure nobody calls is left alone. Jacket rejects the latter.
+
+### 42. Exporting data with `#program_export`: OK for a plain variable
+
+- **Official, verified (probe `exported_data_symbol`, official compiler probe report round 6, 2026-12-11, linux-x64):** a shared library's `#program_export` variable is found with `dlsym` and holds its value.
+- **Jacket:** accepts the directive on a variable and ignores it; `libs/audio-plugin/exported_data.jai` uses module assembly instead.
+- **UNKNOWN:** a struct that holds `#c_call` procedures, which is what CLAP's `clap_entry` is. Round 7's probes `exported_struct_*`.
+
+### 43. `#insert,scope(call)` of text with no semicolon: AVOID
+
+- **Official, verified (probes `insert_scope_call_string` and `insert_scope_call_exists`, official compiler probe report round 6, 2026-12-11, linux-x64):** `(#insert,scope(call) "least")` and `#if #insert,scope(call) "#exists(least)"`
+  give "Semicolon expected after expression."
+- **Instead:** UNKNOWN. Round 7 tries a semicolon in the text, with and without parentheses, a whole statement, and the scope of `#scope_caller`.
+- **Repo use:** `bindings/sqlite/orm/filter.jai`, the ORM's filters.
+
+### 44. Plain atomics aren't sequentially consistent: AVOID relying on it
+
+- **Official, verified (probe `atomics_store_buffering`, official compiler probe report round 6, 2026-12-11, linux-x64):** two threads that each `atomic_store` their own variable and then `atomic_load` the other's both read 0 in some
+  rounds. On Jacket that wasn't seen.
+- **Not shown:** whether they are release and acquire. `atomics_message_passing` saw no stale value in 300,000 rounds, on x64, which proves nothing.
+
+### 45. `exit` in `#run` loses output: AVOID relying on it
+
+- **Official, verified (probes `exit_*`, official compiler probe report round 6, 2026-12-11, linux-x64):** the exit code arrives (7), but of one printed line none does, and of 5000 lines 4840. The end is
+  lost. Jacket loses none. So round 5's `run_exit_after_output` was this too, or partly.
+- **Instead:** write results to a file, and end with a reported error: 200 lines printed before `compiler_report` all arrived, and the compiler exited 1 (`ws_report_fails`).
+- **Also verified (same report):** `exit(0)` as the last act makes the compiler exit 0 after a failed workspace, but the line printed before it was lost (`ws_fail_exit_0`). `exit(0)` in a `#run`
+  inside a workspace ends the whole compiler with exit code 0 (`ws_child_exit`). Both as on Jacket but for the lost line.
+
+### 46. `.build/`, the object files' folder: make it first
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64 and probe `ws_nested`, official compiler probe report round 6, 2026-12-11, linux-x64):** object files go to `.build/` beside the program's source, or for text a metaprogram added, beside the file that added
+  it. Where that folder isn't there and can't be made, the compile fails after type checking: "Unable to open output file ... for LLVM code generation". For a workspace inside a
+  workspace it is `.build/.build/`, which isn't made even where it could be.
+- **Instead:** make the folder first, and keep sources where it can be made. UNKNOWN whether `Build_Options.intermediate_path` moves it (audit: 70 corpus files use the
+  name): round 7's probe `ws_intermediate_path`.
+
+### 47. Finding tests by the note alone: AVOID
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** a module of the standard library has a procedure noted `@test`. Where a test file imports that module, discovery by note takes it
+  for one of the file's tests; where it isn't in scope, the generated `main` doesn't compile.
+- **Instead:** keep only procedures of the file being tested. The trial's kit compares names with the file's text. Round 7's probes `header_file_by_load` and `header_file_by_location` ask for
+  the file of a procedure header.
+
+### 48. Backticks in macros: AVOID, deprecated
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** the compiler warns: "Backticked return is deprecated and will be removed soon. Please use return,invoker instead. For details, see the CHANGELOG for beta 0.3.001."
+- **Official, inferred (type-checked; same report):** `return,invoker`, the five-parameter `for_expansion` with `#scope_bind` and `#insert,scope(body_scope)`, `#scope_caller`,
+  and a local macro that uses its procedure's variables had no error. Round 7 runs them.
+
 ## A list of claimed differences, checked
 
 The user brought a list of differences between Jacket and the official compiler (beta 0.3.001) that another project
@@ -678,15 +793,18 @@ Answered by the probe reports (official compiler probe report round 2, 2026-12-1
 `Jai_Lexer` (27: names exist, `eat_token` differs), and the import and file messages the import check reads (27,
 round 3: sent, with the differences listed there). Round 4b answered more library names (18) and the keyword arguments
 (26). Round 5 answered what replaces `New(T, initialized = false)` (26), `#library,no_dll` (17) and `exit(3)` in `#run` (the
-compiler exits 3).
+compiler exits 3). Round 6 answered output before `exit` (45: lost), `#exists` of an unknown name (41), an `#import` in a procedure nobody calls (41), a plain exported
+variable (42), an empty folder's deletion (our own `#foreign` `rmdir` works in `#run`, probe `run_rmdir`), and that a build in one compiler process works (BUILD_PLAN.md).
 
 | Question | How to settle |
 | --- | --- |
 | Why `Jai_Lexer`'s `eat_token` fails on `#import "Basic";` (27) | Not needed if build.jai drops `Jai_Lexer`. |
-| Whether what `#run` printed before `exit(N)` all reaches a pipe (BUILD_PLAN.md) | `run_exit_after_output` was ambiguous in round 5. Round 6 probes `exit_*` and `static_if_two_names` (not yet run there). |
-| `#exists` of an unknown name, `#insert,scope(call)` with text, an `#import` in a procedure nobody calls, `#program_export` on a variable | Round 6 probes `exists_builtin`, `insert_scope_call_*`, `import_in_procedure`, `exported_data_symbol` (not yet run there). |
+| `#insert,scope(call)` with text (43) | Round 7 probes `insert_scope_call_*` and `insert_scope_exists_*` (not yet run there). |
+| `#program_export` on a struct that holds C procedures (42) | Round 7 probes `exported_struct_*` (not yet run there). |
+| Which raw-module forms are one module (36), and slash names (37) | Round 7 questions `raw_module_*`, `import_slash`, `import_testing` (not yet run there). |
+| Moving the object files' folder (46); a `Type` from a `*Type_Info` (39); `\%` (40); the file of a procedure header (47) | Round 7 probes `ws_intermediate_path`, `type_from_type_info`, `print_percent`, `header_file_by_*` (not yet run there). |
 | Whether `atomic_store` and `atomic_load` are release and acquire | Round 6 probes `atomics_*` can show that they aren't, not that they are. |
-| A way to delete a folder that isn't empty, or an empty one (26) | Not probed beyond the name `delete_directory_tree`, which isn't there. |
+| A way to delete a folder that isn't empty (26) | Only the name `delete_directory_tree` was probed, which isn't there. An empty one: our own `rmdir`. |
 | Other platforms (Windows, macOS): library names there, everything else | A report from each; every round was linux-x64 only. |
 | `#must`, `using,only`, notes with spaces | Not probed yet. |
 

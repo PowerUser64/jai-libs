@@ -15,7 +15,8 @@ it started shows `jaic` once, against 12 times for the older version. 78 real pr
 behave as they do from a compiler each. Three things are worse, and one is a
 real limit: Jacket keeps memory for every program it has compiled, so a run that compiles everything, or the ORM's 235 expected compile
 errors, outgrows GitHub's machines. [What is worse](#what-is-worse-than-a-compiler-per-program) has the numbers.
-Nothing of the in-process version has run on the official compiler yet.
+**It works on the official compiler too:** in round 6 the in-process prototype printed the expected 15 result lines there and exited 1 as expected (probe `meta_inproc`, official compiler probe report round 6, 2026-12-11, linux-x64). That is
+the prototype on its small fixture. No real library has been built that way there.
 
 An earlier version of this page recommended a child compiler per program. That is withdrawn.
 
@@ -104,10 +105,11 @@ miniature: its `compile_program` is the procedure to grow into build.jai.
 
 - The metaprogram sees each failure and goes on, so it can say "3 of 40 failed", with names. The compiler then exits 1.
 - **The build never calls `exit`.** It prints everything, writes the same result lines and a last `DONE` line to `.build/results.txt`, and
-  if something failed at run time, its last act is `compiler_report` with an error. Whether the official compiler keeps output printed before `exit(N)`
-  is unknown; a reported error doesn't cut a process off. On Jacket all output arrives and the compiler exits 1; `ws_report_fails` asks the same of the official compiler.
+  if something failed at run time, its last act is `compiler_report` with an error. The official compiler
+  loses output printed before `exit(N)` (verified, probes `exit_*`, round 6: of one line none arrives, of 5000 lines 4840). A reported error doesn't cut a process off: on both compilers all 200 lines
+  printed before it arrive and the compiler exits 1 (verified, `ws_report_fails`, round 6).
 - **CI must check for the `DONE` line as well as the exit code.** If a `#run` in any program being compiled calls `exit(0)`, the whole build ends there with exit
-  code 0 (measured on Jacket; probe `ws_child_exit`). build.jai removes `results.txt` first, so an early end leaves no `DONE`.
+  code 0 (on both compilers; probe `ws_child_exit`, round 6). build.jai removes `results.txt` first, so an early end leaves no `DONE`.
 
 ### Expected compile errors
 
@@ -116,12 +118,12 @@ A run in which a program was rightly rejected exits 1, because some workspace fa
 | Option | For | Against |
 | --- | --- | --- |
 | **A `rejections` command** that always fails, and a small program that reads its output | Works with what is verified on both compilers. Its output names each file and shows the compiler's own messages | Two steps in CI |
-| `exit(0)` as the metaprogram's last act | One step. **On Jacket it makes the compiler exit 0 after a failed workspace** | Unknown on the official compiler (probe `ws_fail_exit_0`), where output before `exit` may also be lost |
+| `exit(0)` as the metaprogram's last act | One step. **On both compilers it makes the compiler exit 0 after a failed workspace** (verified, `ws_fail_exit_0`, round 6) | On the official compiler the output printed before it is lost, so the results must come from a file |
 | Write the checks as ordinary procedures that return the message, and test those | No failed compile at all; the quickest tests | Doesn't test that the check is wired in. The ORM reports from inside its walk over `#code`, so it needs rewriting |
 | `#exists`, or `#modify` that picks another overload | None needed for "this name isn't there" (4 of the tests) | Can't see which message was given |
 
 **Recommendation:** the `rejections` command for what must be a compile error, and move checks into ordinary procedures where the code already separates
-checking from reporting (audio-plugin's `collect_params` and presets are the best candidates). If `ws_fail_exit_0` answers 0 and output survives, drop the second step.
+checking from reporting (audio-plugin's `collect_params` and presets are the best candidates). `ws_fail_exit_0` answered 0, but output doesn't survive `exit` on the official compiler, so the second step stays.
 
 How `rejections` proves the *reason*: the metaprogram only learns that a workspace failed. The compiler has a message kind `ERROR`, but Jacket's module gives no struct
 with its text. So the expected text stays in each file's first line, as now, and a program that build.jai compiled reads the log:
@@ -134,7 +136,7 @@ jaic build.jai - rejections sqlite > rejections.log 2>&1 || true
 Checked on a real log: all 201 of the first 203 files that were rejected had printed their message (3 needed their `\"` unescaped first). **The other two compiled, though they must not** (`migration_bad_name`,
 `migration_repeated_number`). That is a fault in Jacket, not in the design: an error reported by the `#run` of an *unused* constant is lost in an intercepted workspace,
 with no message and exit code 0. The same file compiled as a main program, or in a workspace nobody intercepts, fails as it should (probe
-`ws_unused_constant`). Until it's fixed, those tests must use the constant. A library error of that kind in an ordinary test or example would also be missed.
+`ws_unused_constant`; on the official compiler the metaprogram does see that failure, round 6). Until it's fixed, those tests must use the constant. A library error of that kind in an ordinary test or example would also be missed.
 
 The expected text must be our own message and not the compiler's wording or column, or it can't match on both compilers.
 
@@ -285,7 +287,7 @@ and printed its answer, "inferred" means it comes from an error message or the r
   (compatibility entry 26), which the build doesn't use.
 - **Verified: the prototype works there.** [tests/official/meta/](../tests/official/meta/README.md) is this plan's core
   on a made-up fixture: list the libraries, check imports from the compiler's messages, find tests by note, build and run
-  them. That version, `build_meta.jai`, runs each compile in a child compiler; `build_inproc.jai`, without one, hasn't been run there. Its `all` printed the same result lines on both compilers and matched its
+  them. That version, `build_meta.jai`, runs each compile in a child compiler; `build_inproc.jai`, without one, matched its expected lines there too (round 6). Its `all` printed the same result lines on both compilers and matched its
   expected output (same report). A library that doesn't compile didn't hide the others' results, and the parent's compile
   still exited 0. The official compiler reported one file's tests in a different order than Jacket, so build.jai sorts
   them if their order matters.
@@ -303,9 +305,15 @@ and printed its answer, "inferred" means it comes from an error message or the r
   `tools/build_common.jai` call it 9 times, so the rewrite needs its own: see "Deleting".
 - **Verified: the official compiler leaves `.build` folders,** one of them outside the folders the prototype names
   (`meta_leftovers`). The repository's `.gitignore` already ignores `.build/`.
-- **UNKNOWN: whether output printed before `exit(N)` can be lost** when a program reads the compiler's output through a
-  pipe, as CI does. `run_exit_after_output` got exit 1 and no lines, which a compile error in its child source would also
-  give. Round 6 asks again.
+- **Verified (official compiler probe report round 6, 2026-12-11, linux-x64):**
+  - the build that starts no compiler works (`meta_inproc`), and what it printed arrived through a pipe;
+  - output printed before `exit(N)` is lost (`exit_*`): see "Reporting results";
+  - module parameters and compile-time globals start fresh in each workspace, an import path doesn't carry over, and a changed working folder does (`ws_shared_state`),
+    as on Jacket. So the build sets the working folder before each program;
+  - our own `#foreign` `rmdir` removes an empty folder and refuses a full one (`run_rmdir`).
+- **Verified: a workspace inside a workspace needs its folders made** (`ws_nested`, same report). The inner one's object files go to `.build/.build/`, which the official compiler doesn't
+  make, and the compile fails. The build makes the folders before it compiles anything. Round 7 asks whether that is enough, and whether `intermediate_path` can be set instead.
+- **Verified: the note `@test` alone isn't enough to find tests** (compatibility entry 47): the official standard library has a procedure with it. See "Tests without `jacket test`".
 - **Verified: `Jai_Lexer` differs** (an `eat_token` call fails on `#import "Basic";`, compatibility entry 27). build.jai
   stops using it: the import check becomes part of the metaprogram (next section).
 - **Checked: a third-party list of differences** (compatibility page, "A list of claimed differences, checked"). The
@@ -372,7 +380,7 @@ Keep the `@test` notes; drop the runner and `Extensions/Testing`:
    `expect_equal`'s messages need the most work (strings, arrays, structs); `type_info` covers that in both compilers.
    Then replace `#import "Extensions/Testing"` with `#import "testkit"` in 163 files: mechanical.
 2. **Discovery in build.jai.** Every `tests/*.jai` of a library that has no `main` goes into one workspace, as `jacket test` does. Files with no `@test` are included: others use their names.
-   The message loop collects the `@test` procedures and adds the `main`. They are sorted, since the official compiler reports them in another order.
+   The message loop collects the `@test` procedures **of those files only** (compatibility entry 47) and adds the `main`. They are sorted, since the official compiler reports them in another order.
 3. **One process per test**, as `jacket test` does: build.jai runs `<test program> --run <name>` for each test with a
    timeout (default 120 s; `@timeout(n)` read from the notes) and its own temporary folder, so a crash or `exit` ends one test only. Output is shown
    for failures.
@@ -484,8 +492,17 @@ committed file):
 
 The differing ones need reading, not only compiling: typed and untyped constants swap in zstd, sodium and git2, which changes inferred types, and box2d's committed callbacks are typed as pointers to procedures.
 
-**Not known until the round 6 trial** (`ci/official-libs`; nothing here guesses): whether the official module takes the same option names, keeps our `visitor`, reads symbols from the archive in the same way, can run inside `#run`,
-needs its own libclang, and how its names and types differ. It decides how much of `generate.jai` both can share, not which text is the reference.
+**What the round 6 trial showed** (official compiler library trial report, round 6, 2026-12-11, linux-x64; `ci/official-libs`), for sherpa-onnx and ebur128:
+
+- The official module loads and runs inside `#run`, with no library of ours to install. Both `tools/generate.jai` scripts, as they were before `tools/translate`, ran unchanged.
+- `libraries` with `identifier`, `generate_library_declarations`, `include_paths`, `strip_prefixes`, `try_to_preserve_comments`, `extra_clang_arguments`, `footer` and `add_generator_command` are accepted, and the files
+  show their effect. It reads symbols from a static archive.
+- **The facts agree.** Its modules, compared on Jacket with the committed ones through `type_info`, have the same 1267 facts for sherpa-onnx and 139 for ebur128: sizes, offsets, types, enum members, procedure types. Each library passes all its
+  tests on Jacket with the official module in place of the committed one.
+- **The text differs:** blank lines and aligned names, no `#c_call` beside `#foreign`, layout checks as a loop over `type_info(T).members` in one `#run`. So text can't be compared between the generators.
+- It writes the command line, with the machine's folders, at the top of the file. **The scripts need `add_generator_command = false`,** which works on both.
+- **In `#run`, Jacket's generator fails for ebur128** when it logs something from a C callback, and works as a compiled program. The official one works in `#run`.
+- Not tried: `visitor`, and the scripts of the other bindings.
 
 ### Deleting
 
@@ -530,19 +547,19 @@ refuses `-interp`, `"jaic"`, `"jacket"`, `get_path_of_running_executable` and `E
 
 ## What can't be done compatibly, and the options
 
-1. **Proving it works on the official compiler.** Not from here: the compiler isn't public. The prototype is a probe (`meta_inproc`) for a later round.
-2. **Exiting 0 after an expected compile error,** unless `exit(0)` works there as on Jacket. See "Expected compile errors". *Reporting* "3 of 40 failed" works on both.
+1. **Proving it works on the official compiler.** Not from here: the compiler isn't public. The prototype passed as a probe (`meta_inproc`, round 6); the real build needs a round of its own.
+2. **Exiting 0 after an expected compile error,** without losing the output: `exit(0)` works there too, but the lines printed before it are lost. See "Expected compile errors". *Reporting* "3 of 40 failed" works on both.
 3. **`jacket test`'s extras** (per-test leak checks, snapshots, filters, rebuilding only what changed): rebuilt in
    testkit and build.jai only as needed; incremental test builds are lost.
 4. **Unpacking** without Jacket's Extensions needs `tar` on the machine (all CI runners and current desktop OSes have it).
 5. **Jacket's command-line conveniences**: `-o` and `-os`/`-target` cross-compile checks (docs/MAKING_BINDINGS.md:254-256)
    have no shared spelling. Optimization moves into the metaprogram; cross-compile checks stay documented as Jacket-only,
    or move to `Build_Options` fields whose official names are UNKNOWN.
-6. **Memory on the official compiler** is unknown (probe `ws_memory`). If it keeps as much as Jacket, the same rule holds: one library per run.
+6. **Memory on the official compiler** is unknown (probe `ws_memory`, asked again in round 7). If it keeps as much as Jacket, the same rule holds: one library per run.
 
 ## Order of work
 
-1. This page, the prototype and the probes (done, on `ci/build-inproc`). The round 6 probes go to the official compiler.
+1. This page, the prototype and the probes (done, on `ci/build-inproc`). Round 6 ran them on the official compiler, and round 7 asks what it left open.
 2. Library modules users import: remove `Extensions/*` and Jacket-only names (git2, tree-sitter, sqlite/orm, realtime,
    dsp benches). Independent of the build, and the most valuable for consumers.
 3. **The build's core:** `list`, `libs` with the one fetch tool, `examples`, the import check, results and the `DONE` line, deleting. Beside the old build.jai on a branch, both run in CI until they agree.

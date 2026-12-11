@@ -1,5 +1,6 @@
 // Question: how much memory does one compiler run keep for each program it has built in a workspace? Jacket frees almost
 // nothing (README, round 6), which decides how many programs one build run may compile. Linux only: it reads /proc.
+// (In round 6 this had `%%` in a tprint, which the official compiler doesn't take for a percent sign.)
 // Builds 40 small programs; prints this compiler's resident memory before, and after 1, 10, 20 and 40.
 #import "Basic";
 #import "Compiler";
@@ -18,7 +19,7 @@ ID :: "ws_memory";
         at: [4] int;
         n := 0;
         for 1..40 {
-            source := tprint("#import \"Basic\";\n#import \"Math\";\nNUMBER :: %;\nmain :: () { for 1..NUMBER print(\"%%\", it); }\n", it);
+            source := tprint("#import \"Basic\";\n#import \"Math\";\nNUMBER :: %;\nmain :: () { for 1..NUMBER print(\"%\", it); }\n", it, "%");
             if !build_text("small", source, dir) { print("FAIL %: program % didn't build\n", ID, it); return; }
             if it == 1 || it == 10 || it == 20 || it == 40 { at[n] = memory_mb(); n += 1; }
         }

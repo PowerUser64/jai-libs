@@ -1,5 +1,8 @@
 // Question: can a #run inside a workspace create and build a workspace of its own? audio-plugin's plugin build scripts do
 // that, and the in-process build would compile those scripts in workspaces.
+// Asked again in round 7: in round 6 it failed on the official compiler only because the folder for object files wasn't there. That
+// folder is .build/ beside the workspace's source, and for text added by a program in it, .build/ inside that. Here the outer program is
+// a file in .out/ws_nested/, and both folders are made first.
 #import "Basic";
 #import "Compiler";
 #import "File";
@@ -8,9 +11,7 @@
 
 ID :: "ws_nested";
 
-#load "helpers/ws_build.jai";
-
-INNER :: #string END
+OUTER :: #string END
 #import "Basic";
 #import "Compiler";
 #run,stallable {
@@ -32,7 +33,24 @@ END
 
 #run,stallable {
     dir := scratch_dir();
-    outer := build_text("probe_outer", tprint("FOLDER :: \"%\";\n%", forward_slashes(dir), INNER));
+    make_directory_if_it_does_not_exist(tprint("%/.build", dir));
+    make_directory_if_it_does_not_exist(tprint("%/.build/.build", dir));
+    source := tprint("%/outer.jai", dir);
+    write_entire_file(source, tprint("FOLDER :: \"%\";\n%", forward_slashes(dir), OUTER));
+    w := compiler_create_workspace("probe_outer");
+    options := get_build_options(w);
+    options.output_type = .NO_OUTPUT;
+    set_build_options(options, w);
+    compiler_begin_intercept(w);
+    add_build_file(source, w);
+    outer := false;
+    while true {
+        message := compiler_wait_for_message();
+        if message.workspace != w || message.kind != .COMPLETE continue;
+        outer = (cast(*Message_Complete) message).error_code == .NONE;
+        break;
+    }
+    compiler_end_intercept(w);
     exe := tprint("%/inner", dir);
     if !file_exists(exe) exe = tprint("%/inner.exe", dir);
     if !file_exists(exe) { print("FAIL %: outer built: %, the inner program wasn't written\n", ID, outer); return; }

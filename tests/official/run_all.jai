@@ -185,6 +185,24 @@ list_probes :: (here: string) {
     add("ws_shared_state");
     add("run_rmdir");
     add("meta_inproc");
+    // Round 7: what round 6 left open.
+    add("ws_intermediate_path");
+    add("insert_scope_call_semicolon");
+    add("insert_scope_call_semicolon_parens");
+    add("insert_scope_call_parens_inside");
+    add("insert_scope_call_statement");
+    add("insert_scope_call_direct");
+    add("insert_scope_call_scope_caller");
+    add("insert_scope_exists_semicolon");
+    add("insert_scope_exists_constant");
+    add("insert_scope_exists_whole_if");
+    add("exported_struct_variable");
+    add("exported_struct_constant");
+    add("exported_struct_filled_at_start");
+    add("header_file_by_load");
+    add("header_file_by_location");
+    add("type_from_type_info");
+    add("print_percent");
     // Patterns the repository uses a lot.
     add("os_cpu");
     add("load_relative");

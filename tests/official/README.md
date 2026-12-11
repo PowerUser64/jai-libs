@@ -8,7 +8,7 @@ the whole compile. The questions come from `docs/OFFICIAL_JAI_COMPATIBILITY.md` 
 (round 2) a list of claimed differences between the two compilers that another project reported, (round 3)
 the compiler messages a metaprogram import check would rely on, and (round 4) more system-library names and the
 keyword arguments the repository passes to standard-library procedures, (round 5) what the build rewrite still relies
-on, and (round 6) output before `exit`, what some library modules rely on, and what a build that starts no compiler relies on.
+on, and (round 6) output before `exit`, what some library modules rely on, what a build that starts no compiler relies on, and (round 7) what round 6 left open.
 
 **Everything here is the project's own code.** Nothing in it was copied from the official compiler, its standard
 library or its documentation, and running it never needs you to show any of those.
@@ -92,7 +92,7 @@ Delete `.out/` to clean up.
 ## Results
 
 Jacket: 0.45.0 on Linux x64, 2026-12-11, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 6's
-kit (209 probes) on Jacket: 165 PASS, 1 FAIL, 26 INFO, 17 NOLINE. The FAIL is `exported_data_symbol` (see round 6). Ten NOLINE are claimed-difference "Jacket forms" that
+kit (209 probes) on Jacket: 165 PASS, 1 FAIL, 26 INFO, 17 NOLINE. Round 7 adds 17, changes `ws_nested` and `ws_memory`, and sends only those 19: see its table. The FAIL is `exported_data_symbol` (see round 6). Ten NOLINE are claimed-difference "Jacket forms" that
 Jacket itself rejects (see that table); four are `libiconv`, which this machine doesn't have (glibc has iconv in libc);
 one is `kw_copy_string_allocator` (see round 4), one is `import_in_procedure` (see round 6), and one is `ws_child_exit` (see round 6).
 
@@ -108,9 +108,12 @@ which beta ran. All 169 probes: 120 PASS, 1 FAIL, 19 INFO, 29 NOLINE, driver exi
 31 s). So the tables headed "Official beta 0.3.002" below hold for round 4b too. (Round 4 was the same kit with an older
 prompt; no report came back.)
 
-Latest: round 5 report, 2026-12-11, linux-x64, integrity check passed, version line blank again. All 189 probes: 137 PASS,
+Round 5 report, 2026-12-11, linux-x64, integrity check passed, version line blank again. All 189 probes: 137 PASS,
 2 FAIL, 20 INFO, 30 NOLINE, driver exit 0. The 169 probes of round 4b gave the same answers, and the build prototype
 matched its expected output again.
+
+Round 6 report, 2026-12-11, linux-x64, integrity check passed, version line blank again. All 209 probes: 144 PASS, 6 FAIL, 24 INFO,
+35 NOLINE, driver exit 0. No answer of round 5's 189 probes changed, and the build prototype matched again.
 
 "Args" are the extra arguments when run alone.
 
@@ -437,7 +440,7 @@ Result (round 5, linux-x64): 17 pass. The other three:
 
 ### Round 6: output before exit, and what library modules rely on
 
-Prepared, not yet run on the official compiler.
+Official results: round 6 report, 2026-12-11, linux-x64.
 
 **The `exit_*` probes** ask again what `run_exit_after_output` couldn't answer in round 5. Each compiles a child whose `#run`
 leaves a marker file when it starts and another when it reaches its end, then calls `exit(7)`, a code no compile error
@@ -453,17 +456,17 @@ time limit (20 s for the whole test), so they can't hang. `NO ANSWER` means the 
 
 | Probe | Asks | If not | Jacket 0.45.0 | Official |
 | --- | --- | --- | --- | --- |
-| `exit_print` | `#run` prints one line, then calls `exit(7)`: does the line arrive through a pipe? | The build writes its results to a file too, or ends with a reported error instead of `exit`. | PASS: the child's #run started and reached its end; exit 7 (7 wanted); 1 of 1 lines arrived (1 on standard output, 0 on standard error) |  |
-| `exit_program_print` | The same after running another program. | As above, if only this one fails: the build does its printing before it starts programs, or flushes. | PASS: the child's #run started and reached its end; exit 7 (7 wanted); 1 of 1 lines arrived (1 on standard output, 0 on standard error) |  |
-| `exit_many_lines` | The same with 5000 lines, about 90 KB, more than a pipe holds. | As above. | PASS: the child's #run started and reached its end; exit 7 (7 wanted); 5000 of 5000 lines arrived (5000 on standard output, 0 on standard error) |  |
-| `static_if_two_names` | `#if OS == .WINDOWS a, b := f(); else a, b := f();` on one line each, without braces, in a loop. The child source of `run_exit_after_output` has this. | Use braces. It would also explain round 5's answer. | PASS: compiled, and both names hold their values |  |
-| `exists_builtin` | `#if #exists(NAME)` at file scope is false, not an error, for a name nothing declares. Also says whether `BUILD_OS` exists. | Library code can't pick Jacket-only names by `#exists`. | PASS: false for a name nobody declares; BUILD_OS exists: true |  |
-| `atomics_message_passing` | A thread that sees a flag set with `atomic_store` also sees the data written before it. **No stale value doesn't prove the ordering.** | `libs/realtime` needs explicit orderings there. | INFO: no stale value in 300000 rounds (this doesn't prove the ordering) |  |
-| `atomics_store_buffering` | Two threads each store their own variable, then load the other's: do both ever read 0? **Never both 0 doesn't prove sequential consistency.** | Information only: `libs/realtime` doesn't rely on it. | INFO: both never read 0 in 300000 rounds (this doesn't prove sequential consistency) |  |
-| `insert_scope_call_string` | A macro with `$call := #caller_code` reads its caller's variable through `#insert,scope(call) "name"`. | The ORM's filters and query holes need another form. | PASS: the macro read the caller's variable |  |
-| `insert_scope_call_exists` | `#if #insert,scope(call) "#exists(name)"` in a macro is true for a name the caller has and false for one it hasn't. | The ORM leaves out its own message for a misspelled name. | PASS: true for a name the caller has, false for one it hasn't |  |
-| `import_in_procedure` | An `#import` of a module that doesn't exist, in a polymorphic procedure nobody calls, is left alone. | As on Jacket: every program that imports the ORM needs the modules it imports inside procedures. | didn't compile (exit 1): "module `Surely_No_Such_Module_1234` not found" |  |
-| `exported_data_symbol` | A shared library exports a variable with `#program_export`, found with `dlsym`. The library's exported procedure is looked up first, to show that looking up works. | Plugins keep needing another way to export `clap_entry`. | FAIL: the exported procedure is found (it returned 1234), the exported variable isn't |  |
+| `exit_print` | `#run` prints one line, then calls `exit(7)`: does the line arrive through a pipe? | The build writes its results to a file too, or ends with a reported error instead of `exit`. | PASS: the child's #run started and reached its end; exit 7 (7 wanted); 1 of 1 lines arrived (1 on standard output, 0 on standard error) | FAIL: the child's #run started and reached its end; exit 7 (7 wanted); 0 of 1 lines arrived (0 on standard output, 0 on standard error) |
+| `exit_program_print` | The same after running another program. | As above, if only this one fails: the build does its printing before it starts programs, or flushes. | PASS: the child's #run started and reached its end; exit 7 (7 wanted); 1 of 1 lines arrived (1 on standard output, 0 on standard error) | FAIL: the child's #run started and reached its end; exit 7 (7 wanted); 0 of 1 lines arrived (0 on standard output, 0 on standard error) |
+| `exit_many_lines` | The same with 5000 lines, about 90 KB, more than a pipe holds. | As above. | PASS: the child's #run started and reached its end; exit 7 (7 wanted); 5000 of 5000 lines arrived (5000 on standard output, 0 on standard error) | FAIL: the child's #run started and reached its end; exit 7 (7 wanted); 4840 of 5000 lines arrived (4840 on standard output, 0 on standard error) |
+| `static_if_two_names` | `#if OS == .WINDOWS a, b := f(); else a, b := f();` on one line each, without braces, in a loop. The child source of `run_exit_after_output` has this. | Use braces. It would also explain round 5's answer. | PASS: compiled, and both names hold their values | PASS: compiled, and both names hold their values |
+| `exists_builtin` | `#if #exists(NAME)` at file scope is false, not an error, for a name nothing declares. Also says whether `BUILD_OS` exists. | Library code can't pick Jacket-only names by `#exists`. | PASS: false for a name nobody declares; BUILD_OS exists: true | PASS: false for a name nobody declares; BUILD_OS exists: false |
+| `atomics_message_passing` | A thread that sees a flag set with `atomic_store` also sees the data written before it. **No stale value doesn't prove the ordering.** | `libs/realtime` needs explicit orderings there. | INFO: no stale value in 300000 rounds (this doesn't prove the ordering) | INFO: no stale value in 300000 rounds (this doesn't prove the ordering) |
+| `atomics_store_buffering` | Two threads each store their own variable, then load the other's: do both ever read 0? **Never both 0 doesn't prove sequential consistency.** | Information only: `libs/realtime` doesn't rely on it. | INFO: both never read 0 in 300000 rounds (this doesn't prove sequential consistency) | INFO: both read 0 in some rounds: not sequentially consistent |
+| `insert_scope_call_string` | A macro with `$call := #caller_code` reads its caller's variable through `#insert,scope(call) "name"`. | The ORM's filters and query holes need another form. | PASS: the macro read the caller's variable | didn't compile (exit 1): "Semicolon expected after expression.", at the inserted name |
+| `insert_scope_call_exists` | `#if #insert,scope(call) "#exists(name)"` in a macro is true for a name the caller has and false for one it hasn't. | The ORM leaves out its own message for a misspelled name. | PASS: true for a name the caller has, false for one it hasn't | didn't compile (exit 1): "Semicolon expected after expression.", after `#exists(least)` |
+| `import_in_procedure` | An `#import` of a module that doesn't exist, in a polymorphic procedure nobody calls, is left alone. | As on Jacket: every program that imports the ORM needs the modules it imports inside procedures. | didn't compile (exit 1): "module `Surely_No_Such_Module_1234` not found" | PASS: the import in a procedure nobody calls was left alone |
+| `exported_data_symbol` | A shared library exports a variable with `#program_export`, found with `dlsym`. The library's exported procedure is looked up first, to show that looking up works. | Plugins keep needing another way to export `clap_entry`. | FAIL: the exported procedure is found (it returned 1234), the exported variable isn't | PASS: the exported variable is found and holds 1234 |
 
 On Jacket, `exported_data_symbol` fails as expected: it accepts `#program_export` on a variable and ignores it
 (`libs/audio-plugin/exported_data.jai`). The probe's library is an optimized build because Jacket's unoptimized one doesn't link
@@ -471,7 +474,7 @@ on Linux x64.
 
 ### Round 6, second part: what a build that starts no compiler relies on
 
-Prepared, not yet run on the official compiler. The build plan now compiles everything in workspaces of one compiler run
+Official results: round 6 report, 2026-12-11, linux-x64. The build plan now compiles everything in workspaces of one compiler run
 (`docs/BUILD_PLAN.md`). `helpers/ws_build.jai` builds one program, given as text, in a workspace.
 
 **For `ws_fail_exit_0`, `ws_report_fails` and `ws_child_exit` the answer is the compile exit code** (`compile N` in the driver's line), not only
@@ -482,15 +485,41 @@ must fail.
 
 | Probe | Asks | If not | Jacket 0.45.0 | Official |
 | --- | --- | --- | --- | --- |
-| `ws_fail_exit_0` | After a failed workspace, the metaprogram's last act is `exit(0)`: does the compiler exit 0? (Without it: 1, `ws_fail_exit`.) | Checking that a program is rejected stays a command that always fails, whose output a second program reads. | INFO: compile 0 |  |
-| `ws_report_fails` | 200 printed lines, then `compiler_report` with an error as the last act: does the compiler exit non-zero, and does the output arrive? | Results are read only from the file the build writes. | INFO: compile 1, the line arrived |  |
-| `ws_nested` | A `#run` inside a workspace builds a workspace of its own. | build.jai calls audio-plugin's `build_plugin` itself, instead of compiling the plugins' build scripts. | PASS |  |
-| `ws_child_exit` | A `#run` inside a workspace calls `exit(0)`: does the whole compiler end there? | One danger less. The build looks for its last line either way. | NOLINE, compile 0: it ended there |  |
-| `ws_unused_constant` | An unused constant whose `#run` reports an error: does the metaprogram see the failure? | The tests that expect such an error use the constant. | INFO: for the unused constant no, for the used one yes |  |
-| `ws_memory` | Resident memory of one compiler run before and after 1, 10, 20 and 40 small programs. Linux only. | It sets how many programs one run may compile. | INFO: 248, 531, 708, 727, 776 MB |  |
-| `ws_shared_state` | An import path, module parameters and a global changed at compile time don't carry over to the next workspace. Also says whether a changed working folder does. | The build can't compile those programs in one run. | PASS: fresh; the working folder carries over |  |
-| `run_rmdir` | Our own `#foreign` `rmdir` (`_rmdir` on Windows) in `#run` removes an empty folder and refuses one with a file in it. Only in a folder it has just made in `.out/`. | Folders are emptied and left; the lock becomes a file. | PASS |  |
-| `meta_inproc` | `meta/build_inproc.jai - all`, the prototype that starts no compiler, gives the expected lines. | The line says what is missing, and the plan changes there. | PASS: 15 lines, matching; exit 1, as expected |  |
+| `ws_fail_exit_0` | After a failed workspace, the metaprogram's last act is `exit(0)`: does the compiler exit 0? (Without it: 1, `ws_fail_exit`.) | Checking that a program is rejected stays a command that always fails, whose output a second program reads. | INFO: compile 0 | NOLINE, **compile exit 0**; its line was lost |
+| `ws_report_fails` | 200 printed lines, then `compiler_report` with an error as the last act: does the compiler exit non-zero, and does the output arrive? | Results are read only from the file the build writes. | INFO: compile 1, the line arrived | INFO: printed before compiler_report (expected: compile 1), **compile exit 1** |
+| `ws_nested` | A `#run` inside a workspace builds a workspace of its own. | build.jai calls audio-plugin's `build_plugin` itself, instead of compiling the plugins' build scripts. | PASS | FAIL, a fault of the probe: the inner workspace's object files go to `helpers/.build/.build/`, which didn't exist. Asked again in round 7 |
+| `ws_child_exit` | A `#run` inside a workspace calls `exit(0)`: does the whole compiler end there? | One danger less. The build looks for its last line either way. | NOLINE, compile 0: it ended there | NOLINE, compile 0: it ended there, as on Jacket |
+| `ws_unused_constant` | An unused constant whose `#run` reports an error: does the metaprogram see the failure? | The tests that expect such an error use the constant. | INFO: for the unused constant no, for the used one yes | INFO: the metaprogram saw a failure: for the unused constant true, for the used one true, **compile exit 1** |
+| `ws_memory` | Resident memory of one compiler run before and after 1, 10, 20 and 40 small programs. Linux only. | It sets how many programs one run may compile. | INFO: 248, 531, 708, 727, 776 MB | didn't compile (exit 1), a fault of the probe: `%%` in a format string asks for two arguments there. Asked again in round 7 |
+| `ws_shared_state` | An import path, module parameters and a global changed at compile time don't carry over to the next workspace. Also says whether a changed working folder does. | The build can't compile those programs in one run. | PASS: fresh; the working folder carries over | PASS: parameters and compile-time globals start fresh: true; an import path carries over: false; a changed working folder carries over: true, **compile exit 1** |
+| `run_rmdir` | Our own `#foreign` `rmdir` (`_rmdir` on Windows) in `#run` removes an empty folder and refuses one with a file in it. Only in a folder it has just made in `.out/`. | Folders are emptied and left; the lock becomes a file. | PASS | PASS: with a file in it: refused true, file kept true; empty: removed true |
+| `meta_inproc` | `meta/build_inproc.jai - all`, the prototype that starts no compiler, gives the expected lines. | The line says what is missing, and the plan changes there. | PASS: 15 lines, matching; exit 1, as expected | PASS: 15 result lines, matching: true; the summary line also arrived through the pipe: true; exit 1 (1 expected) |
+
+### Round 7: what round 6 left open
+
+Prepared, not yet run on the official compiler. `ROUND.txt` names the probes this round sends: the new ones, and the two that failed in round 6 for a fault of their own.
+
+| Probe | Asks | If not | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- | --- |
+| `ws_nested` | A workspace inside a workspace, with its object folders made first. | build.jai calls `build_plugin` itself. | PASS |  |
+| `ws_memory` | Resident memory of one compiler run before and after 1, 10, 20 and 40 small programs. | It sets how many programs one run may compile. | INFO: 250, 537, 727, 764, 810 MB |  |
+| `ws_intermediate_path` | `options.intermediate_path` names the object files' folder for a workspace. | The folders are made beside the sources. | PASS: built; 0 files left in the folder |  |
+| `insert_scope_call_semicolon` | `HOLE := #insert,scope(call) "least;";` | The next form. | PASS |  |
+| `insert_scope_call_semicolon_parens` | `HOLE := (#insert,scope(call) "least;");` | The next form. | PASS |  |
+| `insert_scope_call_parens_inside` | `HOLE := #insert,scope(call) "(least)";` | The next form. | PASS |  |
+| `insert_scope_call_statement` | A whole statement, which hands its value on through a variable of the program. | The next form. | PASS |  |
+| `insert_scope_call_direct` | `value := #insert,scope(call) #run tprint("%;", text);` in the macro itself. | The next form. | PASS |  |
+| `insert_scope_call_scope_caller` | The same with a `caller := #scope_caller` parameter's scope. | The ORM's filters take their values as arguments. | PASS |  |
+| `insert_scope_exists_semicolon` | `#if #insert,scope(call) "#exists(name);"` tells whether the caller has a name. | The next form. | PASS |  |
+| `insert_scope_exists_constant` | `FOUND :: #insert,scope(call) "#exists(name);";` | The next form. | PASS |  |
+| `insert_scope_exists_whole_if` | The whole `#if #exists(name)` inserted in the caller's scope, inside a `#run`. | The ORM leaves out its message for a misspelled name. | PASS |  |
+| `exported_struct_variable` | `#program_export` on a variable that is a struct of a version and `#c_call` procedures, with an initial value. | The next form. | FAIL: not found (Jacket ignores it on data) |  |
+| `exported_struct_constant` | The same on a constant. | The next form. | FAIL: not found |  |
+| `exported_struct_filled_at_start` | The same on a variable that an exported procedure fills in. | CLAP plugins need a small C file there. | FAIL: not found |  |
+| `header_file_by_load` | `header.enclosing_load.fully_pathed_filename` is a procedure's file. | The next form. | PASS |  |
+| `header_file_by_location` | `header.location.enclosing_load.fully_pathed_filename` is. | Test discovery compares names with the file's text. | PASS |  |
+| `type_from_type_info` | `(cast(*Type) *info).*` is the `Type` of a `*Type_Info`. | Names are read from the `Type_Info_*`. | PASS |  |
+| `print_percent` | `\%` in a format string is a percent sign. | The sign is passed as an argument. | PASS |  |
 
 ## Reading the results
 
@@ -509,6 +538,7 @@ must fail.
 - `helpers/`: files that some probes load, import or build.
 - `meta/`: two prototypes of the planned build system with one small fixture. `build_meta.jai` uses child compilers; run it separately as
   `jai build_meta.jai - all` from inside `meta/`. `build_inproc.jai` starts none; the probe `meta_inproc` runs it. See `meta/README.md`.
+- `ROUND.txt`: the probes of the current round, when it doesn't send all of them. The drivers take such names as words: `jai run_all.jai - ws_nested ws_memory`.
 - `SHA256SUMS`: the checksum of every other file here, from the committed kit, so a run can check nothing changed
   (`sha256sum -c SHA256SUMS`).
 - `.gitattributes` keeps `.jai` files LF (the `string_cr` probe compares bytes); `.gitignore` ignores `.out/` and
