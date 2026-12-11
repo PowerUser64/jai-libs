@@ -128,7 +128,14 @@ isolate_config :: (t: *Test) {
 // A new repository at `<temp>/<name>`, with HEAD on "main".
 new_repository :: (t: *Test, name: string, bare := false) -> Git_Repository, path: string {
     isolate_config(t);
-    path := tprint("%/%", temp_dir(t), name);
+    // Only ever inside the test's own folder, which is absolute: a damaged name mustn't put a repository anywhere else.
+    top := temp_dir(t);
+    absolute := (top.count > 0 && top[0] == #char "/") || (top.count > 2 && top[1] == #char ":" && (top[2] == #char "\\" || top[2] == #char "/"));
+    if !absolute {
+        fail(t, tprint("the test's folder isn't an absolute path: '%'", top));
+        return .{}, "";
+    }
+    path := tprint("%/%", top, name);
     repo, error := init_repository(path, .{ bare = bare, initial_branch = "main" });
     if error.code != .OK fail(t, error_text(error));
     return repo, path;
@@ -154,7 +161,13 @@ commit_file :: (t: *Test, repo: Git_Repository, name: string, content: string, m
 
 // Writes `content` to `<workdir>/<path>`.
 write_file :: (t: *Test, repo: Git_Repository, path: string, content: string) {
-    full := tprint("%0%", workdir(repo), path);
+    // A repository that failed to open has no working tree: without this, `path` would land in the current folder.
+    top := workdir(repo);
+    if !top {
+        fail(t, tprint("no working tree to write % in", path));
+        return;
+    }
+    full := tprint("%0%", top, path);
     make_directory_if_it_does_not_exist(path_strip_filename(full), recursive = true);
     if !write_entire_file(full, content) fail(t, tprint("couldn't write %", full));
 }
@@ -198,6 +211,68 @@ read_file :: (t: *Test, path: string) -> string {
 GIT_PROGRAM :: #ifx OS == .WINDOWS then "git.exe" else "git";
 git_checked := false;
 git_present := false;
+
+// The reason for `skip(t, no_git(t))`, where `git` isn't installed. On CI, which is meant to have it, a comparison that
+// can't run is a failure, not a skip: `CI` is set on every CI service this repository uses.
+no_git :: (t: *Test) -> string {
+    if environment_value("CI") fail(t, "git isn't installed on CI, so this comparison can't run");
+    return "git isn't installed: nothing to compare with";
+}
+
+// Sets or, given "", clears a variable. Tests run one at a time in a process.
+set_environment_value :: (name: string, value: string) {
+    #if OS == .WINDOWS {
+        kernel32 :: #system_library "kernel32";
+        SetEnvironmentVariableA :: (name: *u8, value: *u8) -> s32 #foreign kernel32;
+        SetEnvironmentVariableA(temp_c_string(name), ifx value then temp_c_string(value) else null);
+    } else {
+        libc :: #system_library "libc";
+        setenv :: (name: *u8, value: *u8, overwrite: s32) -> s32 #foreign libc;
+        unsetenv :: (name: *u8) -> s32 #foreign libc;
+        if value setenv(temp_c_string(name), temp_c_string(value), 1);
+        else unsetenv(temp_c_string(name));
+    }
+}
+
+// The reason for `skip(t, no_links(t))`, where this user can't make symbolic links. CI can, so it's a failure there: the
+// tests that need them are the ones saying nothing writes through them.
+no_links :: (t: *Test) -> string {
+    if environment_value("CI") fail(t, "this CI machine won't make symbolic links, so these checks can't run");
+    return "this system won't make symbolic links for this user";
+}
+
+environment_value :: (name: string) -> string {
+    #if OS == .WINDOWS {
+        kernel32 :: #system_library "kernel32";
+        GetEnvironmentVariableA :: (name: *u8, buffer: *u8, size: u32) -> u32 #foreign kernel32;
+        buffer := NewArray(1024, u8,, temp);
+        count := GetEnvironmentVariableA(temp_c_string(name), buffer.data, 1024);
+        if count == 0 || count >= 1024 return "";
+        result: string;
+        result.data = buffer.data;
+        result.count = count;
+        return result;
+    } else {
+        libc :: #system_library "libc";
+        getenv :: (name: *u8) -> *u8 #foreign libc;
+        return to_string(getenv(temp_c_string(name)));
+    }
+}
+
+// Makes a symbolic link at `path` to `target`. False where this system won't, as a Windows without the privilege.
+make_symlink :: (target: string, path: string, to_folder := false) -> bool {
+    #if OS == .WINDOWS {
+        kernel32 :: #system_library "kernel32";
+        CreateSymbolicLinkA :: (path: *u8, target: *u8, flags: u32) -> u8 #foreign kernel32;
+        flags: u32 = 2; // SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE
+        if to_folder flags |= 1;
+        return CreateSymbolicLinkA(temp_c_string(path), temp_c_string(target), flags) != 0;
+    } else {
+        libc :: #system_library "libc";
+        symlink :: (target: *u8, path: *u8) -> s32 #foreign libc;
+        return symlink(temp_c_string(target), temp_c_string(path)) == 0;
+    }
+}
 
 have_git :: () -> bool {
     if git_checked return git_present;
