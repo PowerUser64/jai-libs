@@ -49,7 +49,7 @@ Where the answers come from:
 | tree-sitter | Known not to work | Nothing has run there | the module "Extensions/Regex" is Jacket's<br>handles don't pass to `#import "tree-sitter/c"` | ci/uniform<br>the decision in [RAW_MODULES.md](RAW_MODULES.md) |
 | vst3 | Nothing found | Nothing has run there | — | a round that tries it |
 | whisper | Nothing found | Nothing has run there | handles don't pass to `#import "whisper/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
-| zstd | Unknown | Nothing has run there | an `ifx` between whole numbers, whose type may be another there<br>the raw module names S32_MAX and doesn't import Math, so it doesn't compile when every declaration is looked at<br>handles don't pass to `#import "zstd/c"` | a round that type-checks zstd/c<br>nobody yet: one import<br>the decision in [RAW_MODULES.md](RAW_MODULES.md) |
+| zstd | Unknown | Nothing has run there | an `ifx` between whole numbers, whose type may be another there<br>handles don't pass to `#import "zstd/c"` | a round that type-checks zstd/c<br>the decision in [RAW_MODULES.md](RAW_MODULES.md) |
 | audio-plugin | Known not to work | Nothing has run there | the note @Module_Asm means something to Jacket's compiler only (2 places)<br>delete_directory_tree is Jacket's (3 places) | nobody yet: an exported variable works there, a constant doesn't (round 7, probes exported_struct_*), so `clap_entry` could be one for that compiler<br>nobody yet |
 | dsp | Nothing found | Nothing has run there | — | a round that tries it |
 | font | Nothing found | Nothing has run there | — | a round that tries it |

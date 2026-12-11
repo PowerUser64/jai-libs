@@ -5,7 +5,6 @@
 # who <library> <text in the translator's message> <who or what removes it>
 #     For a problem that tools/translate reports. One that has no line here is shown as "nobody yet". The check fails for a line that matches nothing.
 fact	sqlite	known	orm/filter.jai	P%1 := (#insert,scope(call) %2);	ORM only: code it builds as text has `#insert,scope(call) "name"` with no semicolon in the text, which is an error there (round 6). With one it works (round 7)	nobody yet: three lines, orm/extras.jai and orm/filter.jai
-fact	zstd	unknown	c/module.jai	ZSTD_SRCSIZEHINT_MAX :: S32_MAX;	the raw module names S32_MAX and doesn't import Math, so it doesn't compile when every declaration is looked at	nobody yet: one import
 fact	ebur128	unknown	tests/ebu_3341.jai	!(it.short_term == it.short_term)	one test failed in round 8, because a NaN there isn't unequal to itself. The test is written differently now, and hasn't run there since	the next round
 who	sqlite	Extensions/Json	ci/orm-json
 who	sqlite	ifx between	a look at the place: by reading, orm/dynamic.jai wants an s64 there, so it's harmless
