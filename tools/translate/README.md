@@ -1,0 +1,141 @@
+# translate
+
+Turns Jai that Jacket accepts into Jai that the official compiler accepts too, by editing the source text in place. Comments and layout stay. Every result still
+compiles on Jacket, so there is one source for both compilers.
+
+It runs on Jacket only. Nobody here can run the official compiler. What it accepts is known from reports: small programs ("probes", and from round 6 whole
+libraries) that a beta user's agent runs there. "Round 7, question ifx_literals" in a comment means such a program and its result.
+
+```sh
+jaic tools/translate/translate.jai - bindings/zstd             # show what would change and what can't be
+jaic tools/translate/translate.jai - -write bindings/zstd      # write it
+jaic tools/translate/translate.jai - -output ../out .          # a whole translated copy, with a report per library
+cd tools/translate && jacket test                              # its tests
+```
+
+`translate.jai` lists the options and exit codes. `report.jai` describes the report's lines.
+
+In a program:
+
+```jai
+Translate :: #import,dir "../../../tools/translate";
+t := Translate.translate_text(text, "c/module.jai");         // t.text, t.changes, t.problems
+Translate.translate_generated_file("c/module.jai");          // for a generator: exits with 1 if anything is left
+```
+
+## Compiling a file runs its `#run`
+
+To ask the compiler, the command compiles your programs and modules without output. That runs their compile-time code, with whatever that does. Running it over
+`libs/audio-plugin` left a `moduleinfo.json` in `tools/translate`, because a plugin's `#run` writes one in the working folder. So without `-write` the command itself
+writes nothing, but code it compiles may. Use `-text_only` for code you don't trust, and look at `git status` afterwards.
+
+Programs that build other programs (`#run,stallable`, or `compile_time_command_line`) aren't compiled, since they would do their work, or call `exit` and end the
+translator. They're listed as `failed` in the report.
+
+## How it works
+
+1. **Files** (`command.jai`): the `.jai` files of the folders named, without links, folders starting with `.`, `target`, and the `jacket` submodule.
+2. **Programs** (`programs_of`): what to compile. First each file is translated from its text alone (`wanted_facts`). Only if the compiler could change the answer is a
+   program that contains the file compiled. A file that others `#load` goes with them, all test files of a `tests/` folder are one program, as `jacket test` has it,
+   and a module with `#module_parameters` is compiled by importing it.
+3. **Facts** (`facts.jai`): each program is compiled as a workspace for Linux x64, Windows x64 and macOS arm64. The typechecked messages are walked, and what the
+   rules need is stored in tables by file and place.
+4. **Tokens** (`syntax.jai`): the text as tokens with byte ranges, and the matching bracket of each bracket.
+5. **Rules** (`rules.jai`): one walk over the tokens, keeping a stack of what each `{` opened (procedure, struct, `#if`, literal, `#code`) and which systems the code
+   can be compiled for. At each token the rules for it run. They add edits (byte ranges and new text), changes (for people) and problems.
+6. **Edits** (`module.jai`, `apply_edits`): sorted, checked not to overlap, and applied. With none, the original memory comes back.
+
+| File | Holds |
+| --- | --- |
+| `module.jai` | the API, `Problem_Kind`, applying edits |
+| `syntax.jai` | the tokens, and small questions about a text (what it loads and imports) |
+| `rules.jai` | every rule, with its evidence in a comment on the enum `Rule` |
+| `facts.jai` | asking the compiler |
+| `command.jai`, `report.jai`, `translate.jai` | the command, its report, and the program that starts it |
+| `tests/` | `translation.jai` runs the files in `fixtures/`; `identity.jai` and `lexing.jai` run over the repository; `command.jai` runs the command; `compile_fail/` checks the layout helper |
+
+### Matching facts to text
+
+A fact's key is the line and column where the node starts. Columns are **bytes, from 1**, in the compiler's nodes and in `Token`, so they're equal, also after `é`.
+The node starts at:
+
+- a `return`: the word itself. With a backtick, the compiler's place is the `r`, one byte after the token's.
+- a call: the whole expression, so `B` in `B.New(...)`. `expression_start` walks back to it.
+- an `ifx`: the word, not the parenthesis around it. A cast: the word `cast`.
+
+### What the compiler tells, and what it doesn't (Jacket 0.45.0)
+
+Exact enough to edit by: bodies of procedures that nothing calls, of macros, of procedures inside procedures and structs, the branches of `#if` that are compiled, and the
+types in a concrete body.
+
+| Missing or wrong | What we do |
+| --- | --- |
+| Nothing for a `#if` branch that isn't taken | compile for three systems; elsewhere use the text if it settles the question, else report `UNDECIDED` |
+| Nothing for `#assert`, `#run`, `#load`, `#import`, `#library` outside a procedure | those rules use tokens |
+| `#assert(a, "b")` and `#assert a "b"` give the same node | tokens |
+| A call's `resolved_procedure_expression` is the **first overload**, whichever is called, in concrete code too | how many values a call returns comes from `procedure_expression.type`, which is right. Whose `New` is called is believed only if the program has no procedure of that name |
+| `B.New(...)` through a named import has no resolved procedure | `whose_procedure` looks for the file's only `B :: #import "Basic";` |
+| A polymorphic procedure's own body has no types, or guesses; its instances are right, but they're only the ones this program makes | everything from a polymorphic body or struct is marked unknown, and stays so |
+| Code in strings (`#insert` of text, templates, `add_build_string`) | not looked at. `left_out` in the report says so |
+| A module imported by another is checked only where it's used | each file is compiled as part of a program of its own |
+| A program that fails to compile gives what was checked before the error, perhaps nothing | listed as `failed`; the rules fall back on the text |
+| A failed workspace makes the whole compile exit with 1, and can't be reset | accepted: the command finishes its work first |
+
+## Adding a rule
+
+The `ifx` rule (`IFX_LITERALS`) as the example. `return ifx yes then 2 else 0;` in a procedure that returns `u8` compiles on Jacket and not on the official compiler.
+
+1. **Evidence.** Find the probe or library run that shows the official compiler's answer, and one that shows the replacement works on both. Use only the generated
+   sections of a report, never its notes. No evidence, no edit: such a form is reported as `UNPROBED`, or left alone. Here: "Number signedness mismatch. Type wanted: u8; type
+   given: s64." (round 7, question ifx_literals), and `cast(s32) ifx ...` in sherpa-onnx's `config.jai`, which type-checks there.
+2. **Name it** in the enum `Rule`, with a comment: before, after, evidence, and whether it uses tokens or the compiler, and why.
+3. **Tokens or facts?** Use tokens if the text alone settles it. Here it doesn't: the same `ifx` in a place that wants an `s64` is fine. So `facts.jai` notes the type of each
+   `ifx` (`note_node`, table `ifxes`), and `ifx_type` reads it.
+4. **The undecided case.** Without facts for a place, report `UNDECIDED`. That also makes `wanted_facts` ask for the program to be compiled. A rule that stays silent without
+   facts makes `nothing_found` untrue.
+5. **The edit.** Change as little as possible: insert `cast(u8) (` and `)`, so comments in between survive. Edits may nest but not overlap. Think of what stands around it: here, an
+   `ifx` that has a cast already, one inside another, and the right side of a shift.
+6. **Call it** from `apply_rules`, in the `case` for its token.
+7. **Fixtures.** Add `fixtures/<name>.txt`: the text before, a line `---- after ----`, the text after. Mark what is reported with `// problem: <kind> <rule>` on its line. Put in what must stay
+   untouched, with the same form in a string and a comment. Add an `#assert #run check()` that gives the same answer before and after. Then add the name to `FIXTURES` in `translation.jai`. Each fixture
+   is compiled for three systems before and after, translated twice, and tried with CRLF. Names with `_by_text` aren't compiled.
+8. **Mutations.** Break the rule in each way that matters (off, each condition gone, the fact ignored) and see a test fail. First check that the tests pass without a mutation where you run them.
+9. **Run it over the repository** and read every change. The test in `identity.jai` then keeps the repository free of what the text alone can translate.
+10. If tokens settle it, add it to `.github/official-forms/check.jai` too. That is a separate reader on purpose: the two check each other.
+
+## Approaches that were dropped
+
+- **Printing the program from the compiler's nodes** loses comments and layout.
+- **`Jai_Lexer` from Jacket's library** for the tokens: in 0.45.0 it takes `\e` and `\%` in strings for errors and prints them, ends a note such as `@default('a b')` at the space, and has no names
+  with letters outside ASCII. `lexing.jai` still compares the two on files it can read. That found a mistake in how exponents were read.
+- **Compiling everything with `dead_code_elimination = .NONE`** checks whole imported modules, and generated ones hold constants that don't compile when someone looks (`S32_MAX` without `Math`).
+- **Compiling every file**: most files need no facts. Asking only where it matters took a run over the repository from many minutes to about one.
+- **Setting a failed workspace back to OK**: refused by the compiler.
+- **Long `switch` blocks for layout checks**, as the official generator writes: one line a struct and one helper check the same.
+
+## Memory and time
+
+A workspace takes 100 to 300 MB, which isn't given back before the process ends, and each program is compiled three times. One process over the whole repository before its first
+conversion took 31 GB. So the command refuses more than 40 programs without `-large`.
+
+| Run | Memory | Time |
+| --- | --- | --- |
+| one library | 0.3 to 2.7 GB | 0.2 to 10 s |
+| every library, one process each, one after another | 2.7 GB at most | about a minute |
+| `-text_only` over the repository | 0.3 GB | 8 to 25 s |
+| the tests | 6.5 GB | 35 s |
+
+Name a library or two at a time. The report's `with_uses` needs the libraries that a library imports in the same run, and says `unknown` without them.
+
+## What the official compiler does differently
+
+Each rule's comment in `rules.jai` has the evidence for its difference. Also shown, with no rule here:
+
+- `#insert,scope(call) "name"` as an expression, without a semicolon in the text: "Semicolon expected after expression" (round 6). The ORM builds such code in strings.
+- A module reached by name and by `#import,file` is two modules, with two sets of types (round 6, question same_module_twice).
+- What `#run` prints before `exit` can be lost (round 6, probes `exit_*`).
+
+Passed there, so they need no rule (round 7): slash imports such as `#import "library/c"`, `\%` in a format string, `(cast(*Type) *info).*`, and `#import "Extensions/Testing"` when a module of ours
+has that name.
+
+`nothing_found` in a report means that no rule found a reason why a library wouldn't work. Only a run on the official compiler shows that it does.

@@ -32,6 +32,8 @@ File_Facts :: struct {
     systems: int;                   // OS_WINDOWS, OS_LINUX and OS_MACOS, for the targets that loaded it, whether or not they then compiled
     returns: Table(s64, int);       // by the place of `return`: how many values the single expression returned gives. 0: not said. -1: it differs
     calls: Table(s64, string);      // by the place a call starts: the name of the procedure, if its first overload is the standard library's, or "" if it's the program's
+    ifxes: Table(s64, string);      // by the place of `ifx`: the number type Jacket gives it. "differs" in a polymorphic body, "other" for what isn't a number
+    type_casts: Table(s64, bool);   // by the place of a cast to Type: whether it's from a pointer
 }
 
 Target :: struct {
@@ -71,6 +73,7 @@ gather_from :: (facts: *Facts, program: Program, target: Target, import_path: []
     options := Compiler.get_build_options();
     options.output_type = .NO_OUTPUT;
     options.text_output_flags = 0;
+    options.compile_time_command_line = .[];   // these words are for this metaprogram, not for one it compiles
     options.os_target = target.os;
     options.cpu_target = target.cpu;
     // MODULES_ONLY checks everything in the program's own files and, of the modules it imports, what it uses: a generated c/module.jai
@@ -143,6 +146,16 @@ called_procedure :: (facts: *Facts, f: *File_Facts, token: Token) -> Whose {
     return ifx table_find_pointer(*facts.own, name) then Whose.UNKNOWN else .STANDARD;
 }
 
+ifx_type :: (f: *File_Facts, token: Token) -> string {
+    found, type := table_find(*f.ifxes, place(token.line, token.column));
+    return ifx found then type else "";
+}
+
+cast_to_type :: (f: *File_Facts, token: Token) -> known: bool, from_pointer: bool {
+    found, from_pointer := table_find(*f.type_casts, place(token.line, token.column));
+    return found, from_pointer;
+}
+
 #scope_file
 
 Compiler :: #import "Compiler";
@@ -175,7 +188,7 @@ note_header :: (facts: *Facts, header: *Compiler.Code_Procedure_Header) {
 }
 
 note_node :: (facts: *Facts, node: *Compiler.Code_Node, polymorphic: bool) {
-    if node.kind != .RETURN && node.kind != .PROCEDURE_CALL return;
+    if node.kind != .RETURN && node.kind != .PROCEDURE_CALL && node.kind != .IF && node.kind != .CAST return;
     if !node.enclosing_load return;
     f := find_file(facts, node.enclosing_load.fully_pathed_filename);
     if !f return;
@@ -189,6 +202,23 @@ note_node :: (facts: *Facts, node: *Compiler.Code_Node, polymorphic: bool) {
         found, before := table_find(*f.returns, key);
         if !found || before == 0 table_set(*f.returns, key, values);
         else if values && before != values table_set(*f.returns, key, -1);
+        return;
+    }
+
+    if node.kind == .IF {
+        if !((cast(*Compiler.Code_If) node).if_flags & .IS_IFX) return;
+        type := ifx polymorphic then "differs" else number_type(node.type);
+        found, before := table_find(*f.ifxes, key);
+        if found && before != type type = "differs";
+        table_set(*f.ifxes, key, type);
+        return;
+    }
+
+    if node.kind == .CAST {
+        source := (cast(*Compiler.Code_Cast) node).expression.type;
+        if !node.type || node.type.type != .TYPE || !source return;
+        found, before := table_find(*f.type_casts, key);
+        table_set(*f.type_casts, key, source.type == .POINTER || (found && before));
         return;
     }
 
@@ -209,4 +239,19 @@ values_of :: (node: *Compiler.Code_Node) -> int {
     callee := (cast(*Compiler.Code_Procedure_Call) node).procedure_expression;
     if callee && callee.type && callee.type.type == .PROCEDURE return max((cast(*Type_Info_Procedure) callee.type).return_types.count, 1);
     return 0;
+}
+
+number_type :: (info: *Type_Info) -> string {
+    if !info return "other";
+    if info.type == .INTEGER {
+        signed := (cast(*Type_Info_Integer) info).signed;
+        if info.runtime_size == {
+            case 1; return ifx signed then "s8"  else "u8";
+            case 2; return ifx signed then "s16" else "u16";
+            case 4; return ifx signed then "s32" else "u32";
+            case 8; return ifx signed then "s64" else "u64";
+        }
+    }
+    if info.type == .FLOAT return ifx info.runtime_size == 4 then "float32" else "float64";
+    return "other";
 }

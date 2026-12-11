@@ -43,6 +43,11 @@ other :: "text"; @Module_Asmodeus @Param(name=a b,min=1)
 escapes :: "\e[0m \% \\"; // "
 CHAR :: #char "\"";
 TEXT :: "delete_directory_tree";   // delete_directory_tree BUILD_OS
+#if #exists(BUILD_OS) { ok_json :: #import "Extensions/Json"; y: s128; } else { z: s128; }   // problem: PROBABLY_MISSING JACKET_ONLY
+#if #exists(BUILD_OS) && LEVEL > 1 { ok_note :: "text"; @Module_Asm
+}
+#if #exists(BUILD_OS) || LEVEL > 1 { v: s128; }    // problem: PROBABLY_MISSING JACKET_ONLY
+#if !#exists(BUILD_OS) { w: s128; }                // problem: PROBABLY_MISSING JACKET_ONLY
 ---- after ----
 #!/usr/bin/env jaic
 // What is only reported. Not compiled.
@@ -89,3 +94,8 @@ other :: "text"; @Module_Asmodeus @Param(name=a b,min=1)
 escapes :: "\e[0m \% \\"; // "
 CHAR :: #char "\"";
 TEXT :: "delete_directory_tree";   // delete_directory_tree BUILD_OS
+#if #exists(BUILD_OS) { ok_json :: #import "Extensions/Json"; y: s128; } else { z: s128; }   // problem: PROBABLY_MISSING JACKET_ONLY
+#if #exists(BUILD_OS) && LEVEL > 1 { ok_note :: "text"; @Module_Asm
+}
+#if #exists(BUILD_OS) || LEVEL > 1 { v: s128; }    // problem: PROBABLY_MISSING JACKET_ONLY
+#if !#exists(BUILD_OS) { w: s128; }                // problem: PROBABLY_MISSING JACKET_ONLY

@@ -716,7 +716,7 @@ verify_release :: (file: string, public_key: Sodium.Ed25519_Public_Key) -> diges
     if !Sodium.verify(signature, digest, public_key) return "";
     // The signature must be for this fingerprint and no other.
     changed := copy_string(digest,, temp);
-    changed[0] = ifx changed[0] == #char "0" then #char "1" else #char "0";
+    changed[0] = cast(u8) (ifx changed[0] == #char "0" then #char "1" else #char "0");
     check(!Sodium.verify(signature, changed, public_key), "the signature verifies a different fingerprint");
     return digest;
 }

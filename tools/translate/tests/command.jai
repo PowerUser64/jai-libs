@@ -23,6 +23,7 @@ Result :: struct {
     not_replaced_problems: int;
     for_windows, for_macos: string;
     two_modules: string;
+    asked_report, build_report: string;
     too_many: s32;
 }
 
@@ -56,7 +57,7 @@ write_changes_only_what_is_named :: (t: *Test) {
 
 output_is_a_whole_copy :: (t: *Test) {
     expect_equal(RESULT.copied, 1, "something is left in it");
-    expect_equal(RESULT.copy_listing, ".github/form.jai LICENSE libs/One/data.bin libs/One/module.jai libs/One/tests/test.jai libs/Other/module.jai libs/Three/module.jai official_compatibility.txt");
+    expect_equal(RESULT.copy_listing, ".github/form.jai LICENSE libs/Five/module.jai libs/Four/module.jai libs/One/data.bin libs/One/module.jai libs/One/tests/test.jai libs/Other/module.jai libs/Three/module.jai official_compatibility.txt");
     expect_equal(RESULT.copied_module, MODULE_AFTER);
     expect_equal(RESULT.copied_hidden, MODULE, "what isn't this command's business is copied as it is");
     expect_equal(RESULT.source_after_copy, MODULE);
@@ -73,7 +74,12 @@ output_refuses_to_mix_with_what_is_there :: (t: *Test) {
 // One imports Other, which is fine by itself and imports Three, which uses something missing. One's own tests do too.
 the_report_tells_libraries_apart :: (t: *Test) {
     for string.[
-        "library\tOne\tnothing_found\tknown_not_to_work\n",
+        "asked\tnobody\n",
+        "left_out\tIFX_LITERALS: ",
+        "library\tFour\tnothing_found_in_text\tnothing_found_in_text\n",
+        "library\tFive\tunknown\tunknown\n",
+        "left\tFive\tmodule\tunknown\tIFX_LITERALS\tmodule.jai:1\t",
+        "library\tOne\tnothing_found_in_text\tknown_not_to_work\n",
         "library\tOther\tunknown\tknown_not_to_work\n",
         "library\tThree\tknown_not_to_work\tknown_not_to_work\n",
         "left\tOne\ttests\tknown\tJACKET_ONLY\ttests/test.jai:1\t",
@@ -86,6 +92,18 @@ a_replacement_takes_the_place_of_the_standard_procedure_only :: (t: *Test) {
     expect_equal(RESULT.replaced, "#import \"File_Utilities\";\nOurs :: struct { delete_tree :: (path: string) -> bool { return true; } }\nmain :: () { Ours.delete_tree(\"x\"); }\n");
     expect_equal(RESULT.not_replaced, OWN);
     expect_equal(RESULT.not_replaced_problems, 1, "it can't be told, and it says so");
+} @test
+
+// The same ifx with the compiler asked is settled, and the report doesn't hedge.
+the_report_with_the_compiler_asked :: (t: *Test) {
+    expect(contains(RESULT.asked_report, "asked\tcompiler\n") && !contains(RESULT.asked_report, "left_out\tIFX_LITERALS: "), RESULT.asked_report);
+    expect(contains(RESULT.asked_report, "library\tFour\tnothing_found\tnothing_found\n"), RESULT.asked_report);
+    expect(contains(RESULT.asked_report, "library\tFive\tnothing_found\tnothing_found\n"), RESULT.asked_report);
+} @test
+
+// Compiling a build program would run it, and end this one when it calls `exit`.
+a_build_program_is_not_run :: (t: *Test) {
+    expect(contains(RESULT.build_report, "failed\t") && contains(RESULT.build_report, "it builds other programs in #run"), RESULT.build_report);
 } @test
 
 // A library name is judged by the systems that load its file, which only the compile shows here.
@@ -148,6 +166,8 @@ run_commands :: () -> Result {
     put(tprint("%/libs/One/tests/test.jai", root), "#import \"Extensions/Testing\";\n");
     put(tprint("%/libs/Other/module.jai", root), "#import \"Three\";\nx: s128;\n");
     put(tprint("%/libs/Three/module.jai", root), "#import \"Extensions/Json\";\n");
+    put(tprint("%/libs/Four/module.jai", root), "x :: 1;\n");
+    put(tprint("%/libs/Five/module.jai", root), "f :: (w: u32, c: bool) -> u32 { return w | (ifx c then 2 else 0); }\n");
     one := tprint("%/libs/One/module.jai", root);
 
     r.report_only = run_command_line(.["-quiet", "-no_problems", "-text_only", root]);
@@ -182,6 +202,13 @@ run_commands :: () -> Result {
     assert(run_command_line(.["-quiet", "-write", tprint("%/systems", base)]) == 0);
     r.for_windows = get(tprint("%/systems/windows.jai", base));
     r.for_macos = get(tprint("%/systems/macos.jai", base));
+
+    run_command_line(.["-quiet", "-no_problems", "-host_only", "-report", tprint("%/asked.txt", base), tprint("%/libs/Four", root), tprint("%/libs/Five", root)]);
+    r.asked_report = get(tprint("%/asked.txt", base));
+
+    put(tprint("%/build/build.jai", base), "#import \"Basic\";\nf :: (w: u32, c: bool) -> u32 { return w | (ifx c then 2 else 0); }\n#run,stallable { exit(0); }\nmain :: () { }\n");
+    run_command_line(.["-quiet", "-no_problems", "-report", tprint("%/build.txt", base), tprint("%/build", base)]);
+    r.build_report = get(tprint("%/build.txt", base));
 
     put(tprint("%/two/main.jai", base), TWO_MODULES);
     put(tprint("%/two/own_new.jai", base), "New :: ($T: Type, spare := \"\", initialized: int) -> int { return initialized; }\n");

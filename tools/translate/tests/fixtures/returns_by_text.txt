@@ -39,7 +39,7 @@ with_procedure :: () -> (int) -> int, bool { result, ok := f(); return result, o
 
 // A default allows either one value or several.
 defaults :: () -> a: int, b := 1 { return f(); }   // problem: UNDECIDED RETURN_FORWARD
-from_caller :: () #expand { `return f(); }         // problem: UNDECIDED RETURN_FORWARD
+from_caller :: () #expand { return,invoker f(); }         // problem: UNDECIDED RETURN_FORWARD
 
 // Not a plain call, so what it gives isn't clear enough to copy.
 choice :: () -> int, int { return ifx x then f() else g(); }   // problem: REJECTED RETURN_FORWARD

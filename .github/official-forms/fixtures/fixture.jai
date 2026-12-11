@@ -5,11 +5,11 @@
 // --- P1: #assert with parentheses and a message
 #assert(size_of(u32) == 4, "u32 is four bytes");   // expect: P1
 #assert (size_of(u16) == 2, "u16");                // expect: P1
-#assert(offset_of(Foo, "x") == 0, "x first");     // expect: P1
+#assert(offset_of(Foo, "x") == 0, "x first");     // expect: P1 P11
 #assert size_of(u32) == 4 "accepted form";
 #assert(size_of(u32) == 4);
-#assert(offset_of(Foo, "x") == 0);
-#assert offset_of(Foo, "x") == 0;
+#assert(offset_of(Foo, "x") == 0);                // expect: P11
+#assert offset_of(Foo, "x") == 0;                 // expect: P11
 // #assert(false, "in a comment");
 /* #assert(false, "in a block comment /* nested */ still a comment"); */
 text :: "#assert(false, \"in a string\")";
@@ -39,7 +39,7 @@ with_must :: (x: int) -> int, bool #must {
     return twice(x);   // expect: P2
 }
 expand_two :: () -> int, int #expand {
-    `return 1, 2;
+    `return 1, 2;   // expect: P12
 }
 proc_field_args :: (cb: (x: int) -> int, user: *void) -> int { return cb(1); }
 // return pair(); in a comment
@@ -182,6 +182,30 @@ libs_in_proc :: () {
     } else {
         libc :: #system_library "c";   // expect: P8
     }
+}
+
+// --- P11: offset_of and align_of
+aligned :: () -> int { return align_of(Table) + x.align_of(1); }   // expect: P11
+offset_text :: "offset_of(T, \"a\")";   // offset_of(T, "a")
+
+// --- P12: a backticked return
+newer :: () #expand { return,invoker 1; `name := 2; }
+older :: () #expand { if x `return; }   // expect: P12
+
+// --- P13: format strings
+formats :: () {
+    a := tprint("100%");            // expect: P13
+    print("100%%\n");               // expect: P13
+    print_to_builder(*b, "% %", 1); // expect: P13
+    c := tprint("%3", 1, f(2, 3));  // expect: P13
+    d := tprint("% \%", 1);
+    e := tprint("%%", 1, 2);
+    f := tprint("%", "%%",, temp);
+    g := tprint("% %", ..arguments);
+    h := tprint("%2 %", 1, 2, 3);
+    i := tprint(format, 1);
+    print("%\n", 1, to_standard_error = true);
+    print("plain\n");
 }
 
 // A scope directive has no `;`, and a note doesn't start a statement: the #if after each still counts.

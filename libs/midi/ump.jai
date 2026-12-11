@@ -100,7 +100,7 @@ to_ump :: (m: Midi_Message, group := 0) -> Ump, bool {
     u: Ump;
     bytes, count := encode(m);
     if count == 0 return u, false;
-    type: u32 = ifx is_channel_message(m) then 0x2 else 0x1;
+    type: u32 = cast(u32) (ifx is_channel_message(m) then 0x2 else 0x1);
     word := (type << 28) | ((cast(u32) group & 0xF) << 24) | ((cast(u32) bytes[0]) << 16);
     if count > 1 word |= (cast(u32) bytes[1]) << 8;
     if count > 2 word |= bytes[2];
@@ -288,7 +288,7 @@ to_ump :: (m: Midi2_Message) -> Ump {
             w0 |= ((cast(u32) m.key & 0x7F) << 8) | m.controller;
             w1 = m.value;
         case .PER_NOTE_MANAGEMENT;
-            w0 |= ((cast(u32) m.key & 0x7F) << 8) | (ifx m.detach then 2 else 0) | (ifx m.reset then 1 else 0);
+            w0 |= ((cast(u32) m.key & 0x7F) << 8) | cast(u32) (ifx m.detach then 2 else 0) | cast(u32) (ifx m.reset then 1 else 0);
         case .CONTROL_CHANGE;
             w0 |= (cast(u32) m.controller & 0x7F) << 8;
             w1 = m.value;
@@ -299,7 +299,7 @@ to_ump :: (m: Midi2_Message) -> Ump {
             w0 |= ((cast(u32) m.bank & 0x7F) << 8) | (cast(u32) m.index & 0x7F);
             w1 = m.value;
         case .PROGRAM_CHANGE;
-            w0 |= ifx m.bank_valid then 1 else 0;
+            w0 |= cast(u32) (ifx m.bank_valid then 1 else 0);
             w1 = ((cast(u32) m.program & 0x7F) << 24);
             if m.bank_valid w1 |= ((cast(u32) m.bank_msb & 0x7F) << 8) | (cast(u32) m.bank_lsb & 0x7F);
         case .CHANNEL_PRESSURE; #through;
