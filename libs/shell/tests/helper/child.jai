@@ -3,8 +3,8 @@
 // pipe is seen at the very write that hits it. The first argument says what to do.
 #import "Basic";
 #import "String";
-#import,dir "../..";
-Io :: #import "Extensions/Io";
+#import "File";
+#load "../../module.jai";   // as part of this program, for what it reads of its environment and for its Io
 #if OS != .WINDOWS POSIX :: #import "POSIX";
 
 WRITE_FAILED :: 7;
@@ -54,11 +54,16 @@ main :: () {
             }
             out(tprint("% %\n", bytes, newlines));
         case "env";
-            for rest out(tprint("%=%\n", it, ifx has_env(it) then env(it) else "<unset>"));
+            for rest {
+                value, found := os_get_env(it);
+                out(tprint("%=%\n", it, ifx found then value else "<unset>"));
+            }
         case "env-all";
-            for shell_env() out(tprint("%\n", it));
+            for os_env_list() out(tprint("%\n", it));
         case "cwd";
-            out(tprint("%\n", shell_cwd()));
+            out(tprint("%\n", get_working_directory()));
+        case "program";
+            out(tprint("%\n", get_path_of_running_executable()));
         case "sleep";
             sleep_milliseconds(cast(s32) number(rest[0]));
         case "stderr-of-a-child";
@@ -95,7 +100,7 @@ main :: () {
             c.stdin = ifx rest.count > 4 then INHERIT else NULL_DEVICE;
             c.stdout = INHERIT;
             c.stderr = INHERIT;
-            #if OS != .WINDOWS { if rest.count > 2 write_file(rest[2], tprint("%", c_getpid())); }
+            #if OS != .WINDOWS { if rest.count > 2 write_entire_file(rest[2], tprint("%", c_getpid())); }
             job, error := start(c);
             if error fail(error);
             sleep_milliseconds(60000);
@@ -109,7 +114,7 @@ main :: () {
             if error fail(error);
         case "leave-behind-holding-stdout";
             // The same with stdout, which the test captures. The first thing written is this process's number.
-            #if OS != .WINDOWS write_file(rest[2], tprint("%", c_getpid()));
+            #if OS != .WINDOWS write_entire_file(rest[2], tprint("%", c_getpid()));
             c := cmd(args[0], "beat", rest[0], rest[1]);
             c.stdin = NULL_DEVICE;
             job, error := start(c);
@@ -118,7 +123,7 @@ main :: () {
             // Writes to stderr some time from now, and only then says it's still alive. A closed stderr would end it first.
             sleep_milliseconds(number(rest[1]));
             err("late\n");
-            write_file(rest[0], "alive");
+            write_entire_file(rest[0], "alive");
         case "daemon-writing-to-stderr";
             // Ends at once, leaving the above behind.
             c := cmd(args[0], "late-stderr", rest[0], rest[1]);
@@ -187,7 +192,7 @@ main :: () {
         case "stopped-job-then-signalled";
             // A job stopped, and this program signalled, with a subreaper taking the job over when this ends.
             #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
-            write_file(rest[1], tprint("%", c_getpid_any()));
+            write_entire_file(rest[1], tprint("%", c_getpid_any()));
             c := cmd("sh", "-c", tprint("echo $$ > '%'; kill -STOP $$", rest[0]));
             c.stdin = NULL_DEVICE;
             job, error := start(c);
@@ -251,7 +256,7 @@ main :: () {
                 if error fail(error);
                 wait(*job);
             }
-            write_file(rest[2], tprint("%", c_getpid_any()));
+            write_entire_file(rest[2], tprint("%", c_getpid_any()));
             c := cmd(args[0], "beat", rest[0], rest[1]);
             c.stdin = NULL_DEVICE;
             job, error := start(c);
@@ -260,18 +265,12 @@ main :: () {
         case "stop-in-a-job";
             // Its job stops itself, as something held by a debugger is, and says where it is; this then waits to be signalled.
             #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
-            write_file(rest[1], tprint("%", c_getpid_any()));
+            write_entire_file(rest[1], tprint("%", c_getpid_any()));
             c := cmd("sh", "-c", tprint("echo $$ > '%'; kill -STOP $$", rest[0]));
             c.stdin = NULL_DEVICE;
             job, error := start(c);
             if error fail(error);
             sleep_milliseconds(60000);
-        case "cp-under-umask";
-            #if OS != .WINDOWS {
-                c_umask(cast(u32) string_to_int(rest[0], 8));
-                error := cp(rest[1], rest[2], recursive = true);
-                if error fail(error);
-            }
         case "timeout-reading-stdin";
             // A Jai stage reading this program's stdin, which never ends, with a timeout on the pipeline.
             pass :: (line: string) -> string { return line; }
@@ -300,8 +299,10 @@ main :: () {
 
 beat :: (path: string, ms: s32) {
     began := current_time_monotonic();
+    file, error := os_open_write(path, true);
+    if error fail(error);
     while to_milliseconds(current_time_monotonic() - began) < ms {
-        append_file(path, ".");
+        os_write_all(file, ".".data, 1);
         sleep_milliseconds(20);
     }
 }
@@ -375,7 +376,6 @@ copy_input :: (limit: int) {
     c_getpgrp :: () -> s32 #foreign libc "getpgrp";
     c_getpid :: () -> s32 #foreign libc "getpid";
     c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc "kill";
-    c_umask :: (mask: u32) -> u32 #foreign libc "umask";
     c_signal :: (signal: s32, handler: *void) -> *void #foreign libc "signal";
 
     read_input :: (buffer: *u8, count: int) -> int {

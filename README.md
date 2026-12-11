@@ -46,7 +46,7 @@ Libraries, in [libs/](libs/), written in Jai from the start:
 | [dsp](libs/dsp/README.md) | Signal processing: FFT of any size, windows, convolution, STFT and mel/MFCC features, filter design and streaming filters, oscillators, noise, delay lines, sample formats | MIT |
 | [midi](libs/midi/README.md) | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE | MIT |
 | [font](libs/font/README.md) | TrueType fonts in pure Jai: parsing, kerning, an anti-aliased rasterizer and layout; bundles Noto Sans | MIT (Noto Sans: OFL-1.1) |
-| [shell](libs/shell/README.md) | Shell-script-like Jai programs: commands without injection, real pipes, redirection, globbing, built-in file and text commands; its tests run on all five platforms | MIT |
+| [shell](libs/shell/README.md) | Run programs from Jai: commands without injection, real pipes, redirection, timeouts and jobs, with grep, sed, sort and other text commands as Jai stages | MIT |
 
 Ports, in [ports/](ports/), rewritten in pure Jai rather than bound:
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The Linux and macOS side: processes with posix_spawn, pipes, files, the environment and the working directory.
+// The Linux and macOS side: processes with posix_spawn, pipes, redirection, the environment and the working directory.
 // Declared here rather than taken from the stdlib's POSIX module, whose contents differ between Jacket releases.
 #scope_module
 
@@ -293,14 +293,6 @@ os_kill :: (process: *Os_Process, force: bool) {
     if process.pid > 0 c_kill(process.pid, cast(s32) ifx force then SIGKILL else SIGTERM);
 }
 
-os_set_env :: (name: string, value: string) -> bool {
-    return c_setenv(temp_c_string(name), temp_c_string(value), 1) == 0;
-}
-
-os_unset_env :: (name: string) -> bool {
-    return c_unsetenv(temp_c_string(name)) == 0;
-}
-
 os_get_env :: (name: string) -> string, found: bool {
     value := c_getenv(temp_c_string(name));
     if !value return "", false;
@@ -319,12 +311,6 @@ os_env_list :: () -> [..] string {
     return result;
 }
 
-os_cwd :: () -> string {
-    buffer: [4096] u8;
-    if !c_getcwd(buffer.data, buffer.count) return "";
-    return copy_string(to_string(buffer.data),, temp);
-}
-
 os_chdir :: (path: string) -> error: string {
     if c_chdir(temp_c_string(path)) != 0 return tprint("cd %: %", path, os_error_text());
     return "";
@@ -332,124 +318,11 @@ os_chdir :: (path: string) -> error: string {
 
 os_is_tty :: (fd: Fd) -> bool { return c_isatty(fd) == 1; }
 
-os_symlink :: (target: string, link: string) -> error: string {
-    if c_symlink(temp_c_string(target), temp_c_string(link)) != 0 return tprint("ln -s % %: %", target, link, os_error_text());
-    return "";
-}
-
-os_read_link :: (path: string) -> string, is_link: bool {
-    buffer: [4096] u8;
-    n := c_readlink(temp_c_string(path), buffer.data, buffer.count);
-    if n < 0 return "", false;
-    return copy_string(string.{n, buffer.data},, temp), true;
-}
-
-// Copies a file. A new one is created with the source's permissions, for the system to take the umask from, so it's
-// never more open than it ends up, even for a moment. One that was there keeps its own. As `cp`: a file onto itself is
-// refused, and a link at the destination with nothing behind it isn't written through.
-os_copy_file :: (from: string, to: string) -> bool {
-    from_c, to_c := temp_c_string(from), temp_c_string(to);
-    source, there: POSIX.stat_t;
-    if POSIX.stat(from_c, *source) != 0 return false;
-    if (source.st_mode & S_IFMT) == S_IFDIR return false;
-    if POSIX.stat(to_c, *there) == 0 {
-        if source.st_dev == there.st_dev && source.st_ino == there.st_ino return false;
-    } else if POSIX.lstat(to_c, *there) == 0 {
-        return false;
-    }
-    input := c_open(from_c, O_RDONLY | O_CLOEXEC);
-    if input < 0 return false;
-    defer c_close(input);
-    output := c_open(to_c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, cast(s32) (source.st_mode & 0x1ff));
-    if output < 0 return false;
-    defer c_close(output);
-    buffer: [65536] u8;
-    while true {
-        n := os_read(input, buffer.data, buffer.count);
-        if n < 0 return false;
-        if n == 0 return true;
-        if !os_write_all(output, buffer.data, n) return false;
-    }
-    return false;
-}
-
-// A new folder for a copy of `from`, with its permissions and the owner's on top so that it can be filled, less the
-// umask, which the system takes. So what to set afterwards is what that left, without the owner's bits `from` lacks.
-os_mkdir_for_copy :: (from: string, to: string) -> error: string, restore_mode: u32 {
-    source, made: POSIX.stat_t;
-    if POSIX.stat(temp_c_string(from), *source) != 0 return tprint("cp %: %", from, os_error_text()), 0;
-    if c_mkdir(temp_c_string(to), cast(Mode_T) ((source.st_mode | 0x1c0) & 0x1ff)) != 0 return tprint("cp %: can't create %: %", from, to, os_error_text()), 0;
-    if POSIX.stat(temp_c_string(to), *made) != 0 return tprint("cp %: %", to, os_error_text()), 0;
-    final := cast(u32) ((made.st_mode & 0xe00) | (made.st_mode & source.st_mode & 0x1ff));
-    // A umask can take the owner's bits too, and it has to be filled first.
-    if (made.st_mode & 0x1c0) != 0x1c0 c_chmod(temp_c_string(to), cast(Mode_T) ((made.st_mode & 0xfff) | 0x1c0));
-    if final == (cast(u32) made.st_mode & 0xfff) && (made.st_mode & 0x1c0) == 0x1c0 return "", 0;
-    return "", final;
-}
-
-// The source's permissions as they are, for a move: a move keeps them, whatever the umask.
-os_chmod_like :: (from: string, to: string) {
-    info: POSIX.stat_t;
-    if POSIX.lstat(temp_c_string(from), *info) == 0 c_chmod(temp_c_string(to), cast(Mode_T) (info.st_mode & 0xfff));
-}
-
-os_is_fifo :: (path: string) -> bool {
-    info: POSIX.stat_t;
-    return POSIX.lstat(temp_c_string(path), *info) == 0 && (info.st_mode & S_IFMT) == S_IFIFO;
-}
-
-os_mkfifo_like :: (from: string, to: string) -> error: string {
-    info: POSIX.stat_t;
-    if POSIX.stat(temp_c_string(from), *info) != 0 return tprint("cp %: %", from, os_error_text());
-    if c_mkfifo(temp_c_string(to), cast(Mode_T) (info.st_mode & 0x1ff)) != 0 return tprint("cp %: can't create %: %", from, to, os_error_text());
-    return "";
-}
-
-os_chmod :: (path: string, mode: u32) -> error: string {
-    if c_chmod(temp_c_string(path), cast(Mode_T) mode) != 0 return tprint("chmod % %: %", formatInt(mode, base = 8), path, os_error_text());
-    return "";
-}
-
-os_realpath :: (path: string) -> string, error: string {
-    buffer: [4096] u8;
-    if !c_realpath(temp_c_string(path), buffer.data) return "", tprint("realpath %: %", path, os_error_text());
-    return copy_string(to_string(buffer.data),, temp), "";
-}
-
 os_is_executable :: (path: string) -> bool {
     return c_access(temp_c_string(path), X_OK) == 0;
 }
 
 os_executable_suffixes :: () -> [] string { return .[""]; }
-
-os_temp_base :: () -> string {
-    value, found := os_get_env("TMPDIR");
-    if found && value return value;
-    return "/tmp";
-}
-
-os_make_temp_dir :: (prefix: string) -> string, error: string {
-    template := tprint("%/%XXXXXX\0", trim_right(os_temp_base(), "/"), prefix);
-    if !c_mkdtemp(template.data) return "", tprint("mkdtemp: %", os_error_text());
-    return to_string(template.data), "";
-}
-
-os_home :: () -> string {
-    value, found := os_get_env("HOME");
-    return value;
-}
-
-os_set_modification_time_to_now :: (path: string) -> bool {
-    return c_utimes(temp_c_string(path), null) == 0;
-}
-
-// Local time: year, month (1-12), day, hour, minute, second, weekday (0 = Sunday), offset from UTC in seconds.
-os_local_time :: (unix_seconds: s64) -> [8] int {
-    t := unix_seconds;
-    tm: Tm;
-    c_localtime_r(*t, *tm);
-    return .[tm.year + 1900, tm.mon + 1, tm.mday, tm.hour, tm.min, tm.sec, tm.wday, tm.gmtoff];
-}
 
 os_error_text :: (code: s32 = -1) -> string {
     if code < 0 code = errno();
@@ -513,7 +386,6 @@ forward_signals_once :: () {
     os_environ :: () -> **u8 { return c_ns_get_environ().*; }
     c_ns_get_environ :: () -> ***u8 #foreign libc "_NSGetEnviron";
     Sigset :: u32;
-    Mode_T :: u16;
     Spawn_File_Actions :: *void;
     Spawn_Attributes :: *void;
     SIG_BLOCK :: 1;
@@ -528,14 +400,12 @@ forward_signals_once :: () {
     WSTOPPED :: 0x8;
     SIGINFO_STATUS_OFFSET :: 20;
     Nfds :: u32;
-    Tm :: struct { sec, min, hour, mday, mon, year, wday, yday, isdst: s32; gmtoff: s64; zone: *u8; }
 } else {
     errno :: () -> s32 { return c_errno_location().*; }
     c_errno_location :: () -> *s32 #foreign libc "__errno_location";
     os_environ :: () -> **u8 { return environ; }
     environ: **u8 #elsewhere libc;
     Sigset :: struct { bits: [16] u64; }
-    Mode_T :: u32;
     Spawn_File_Actions :: struct { opaque: [10] u64; }    // 80 bytes in glibc
     Spawn_Attributes :: struct { opaque: [42] u64; }      // 336 bytes in glibc
     SIG_BLOCK :: 0;
@@ -549,7 +419,6 @@ forward_signals_once :: () {
     WSTOPPED :: 0x2;
     SIGINFO_STATUS_OFFSET :: 24;
     Nfds :: u64;
-    Tm :: struct { sec, min, hour, mday, mon, year, wday, yday, isdst: s32; gmtoff: s64; zone: *u8; }
 }
 
 O_RDONLY :: 0;
@@ -568,9 +437,6 @@ WNOHANG :: 1;
 WEXITED :: 4;
 P_PID :: 1;
 CLD_STOPPED :: 5;
-S_IFMT :: 0xf000;
-S_IFDIR :: 0x4000;
-S_IFIFO :: 0x1000;
 X_OK :: 1;
 POLLIN :: 0x1;
 POLLOUT :: 0x4;
@@ -593,22 +459,10 @@ c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc "kill";
 c_waitid :: (id_type: s32, id: u32, info: *void, options: s32) -> s32 #foreign libc "waitid";
 c_poll :: (items: *Poll_Fd, count: Nfds, timeout_ms: s32) -> s32 #foreign libc "poll";
 c_raise :: (signal: s32) -> s32 #foreign libc "raise";
-c_setenv :: (name: *u8, value: *u8, overwrite: s32) -> s32 #foreign libc "setenv";
-c_unsetenv :: (name: *u8) -> s32 #foreign libc "unsetenv";
 c_getenv :: (name: *u8) -> *u8 #foreign libc "getenv";
-c_getcwd :: (buffer: *u8, size: u64) -> *u8 #foreign libc "getcwd";
 c_chdir :: (path: *u8) -> s32 #foreign libc "chdir";
 c_isatty :: (fd: s32) -> s32 #foreign libc "isatty";
-c_symlink :: (target: *u8, link: *u8) -> s32 #foreign libc "symlink";
-c_readlink :: (path: *u8, buffer: *u8, size: u64) -> s64 #foreign libc "readlink";
-c_chmod :: (path: *u8, mode: Mode_T) -> s32 #foreign libc "chmod";
-c_mkdir :: (path: *u8, mode: Mode_T) -> s32 #foreign libc "mkdir";
-c_mkfifo :: (path: *u8, mode: Mode_T) -> s32 #foreign libc "mkfifo";
-c_realpath :: (path: *u8, resolved: *u8) -> *u8 #foreign libc "realpath";
 c_access :: (path: *u8, mode: s32) -> s32 #foreign libc "access";
-c_mkdtemp :: (template: *u8) -> *u8 #foreign libc "mkdtemp";
-c_utimes :: (path: *u8, times: *void) -> s32 #foreign libc "utimes";
-c_localtime_r :: (t: *s64, result: *Tm) -> *Tm #foreign libc "localtime_r";
 c_strerror :: (code: s32) -> *u8 #foreign libc "strerror";
 c_sigemptyset :: (set: *Sigset) -> s32 #foreign libc "sigemptyset";
 c_sigaddset :: (set: *Sigset, signal: s32) -> s32 #foreign libc "sigaddset";

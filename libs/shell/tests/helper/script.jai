@@ -4,5 +4,5 @@
 
 main :: () {
     script_start();
-    write_string(tprint("%\n", shell_cwd()));
+    write_string(tprint("%\n", get_working_directory()));
 }

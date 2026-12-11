@@ -63,7 +63,7 @@ Shell_Env_Change :: struct {
 }
 
 // A procedure run on its own thread as one stage of a pipeline, reading the previous stage's output and writing
-// the next one's input. Line helpers such as [filter_lines] and the text built-ins ([grep], [head], ...) make these.
+// the next one's input. Line helpers such as [filter_lines] and the text commands ([grep], [head], ...) make these.
 Shell_Filter :: struct {
     proc: (input: *Shell_Reader, output: *Shell_Writer, filter: *Shell_Filter) -> error: string;
     name: string;      // shown in error messages
@@ -550,7 +550,7 @@ Job_State :: struct {
 // doesn't reach a group of its own from the terminal either. So while waiting, that's seen here, and sent on.
 pass_on_interrupt :: (s: *Job_State) {
     if !s.grouped return;
-    now_set := Io.interrupted();
+    now_set := program_was_interrupted();
     if now_set && !s.interrupt_was_set os_group_interrupt(*s.group);
     s.interrupt_was_set = now_set;
 }
@@ -815,7 +815,7 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
         for p.stages if !it.is_filter && it.command.foreground s.grouped = false;
         if s.grouped {
             os_group_create(*s.group);
-            s.interrupt_was_set = Io.interrupted();
+            s.interrupt_was_set = program_was_interrupted();
         }
     }
 
@@ -1076,18 +1076,6 @@ find_program :: (name: string, path_value: string) -> string {
 }
 
 #scope_export
-
-// PATH with `dir` in front, for `set_env(*c, "PATH", path_with(dir))` or `push_env("PATH", path_with(dir))`. It's built
-// from this program's PATH, with this platform's separator, in temporary storage.
-path_with :: (dir: string) -> string {
-    value, _ := os_get_env("PATH");
-    #if OS == .WINDOWS first := replace(dir, "/", "\\",, temp);
-    else first := dir;
-    // An empty entry would mean the current folder.
-    if !value return first;
-    #if OS == .WINDOWS return tprint("%;%", first, value);
-    else return tprint("%:%", first, value);
-}
 
 // The full path of the program a command would run, as `which` prints it, in temporary storage, or "" when there's none.
 which :: (name: string) -> string {

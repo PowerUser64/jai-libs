@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Text built-ins on values: lines in, lines out. Each returns a new array whose strings are new copies, all from
+// Text commands on values: lines in, lines out. Each returns a new array whose strings are new copies, all from
 // `context.allocator`; release it with [free_lines]. The same commands work as pipeline stages (filters.jai).
 
 // Splits text into lines, without their "\n" or "\r\n". A final newline doesn't make an empty last line.
@@ -388,34 +388,27 @@ apply_tr :: (table: *Tr_Table, text: string) -> string {
 
 Sed_Editor :: struct {
     params: Sed_Params;
-    re: Regex.Regex;
+    re: Line_Regex;
 }
 
 make_sed :: (params: Sed_Params) -> Sed_Editor, error: string {
     e: Sed_Editor;
     e.params = params;
     if params.regex {
-        ok: bool;
-        error: Regex.Error;
-        e.re, ok, error = Regex.compile(params.pattern);
-        if !ok return e, tprint("bad regular expression %", params.pattern);
+        error: string;
+        e.re, error = compile_regex(params.pattern);
+        if error return e, error;
     } else if !params.pattern return e, "sed: empty pattern";
     return e, "";
 }
 
 free_sed :: (e: *Sed_Editor) {
-    if e.params.regex Regex.free_regex(*e.re);
+    if e.params.regex free_line_regex(*e.re);
 }
 
 // In temporary storage.
 apply_sed :: (e: *Sed_Editor, line: string) -> string {
-    if e.params.regex {
-        // Not `,, temp`: the regex keeps a search cache allocated during the call, and frees it with the regex.
-        replaced := ifx e.params.all then Regex.replace_all(*e.re, line, e.params.replacement) else Regex.replace(*e.re, line, e.params.replacement);
-        result := copy_string(replaced,, temp);
-        free(replaced);
-        return result;
-    }
+    if e.params.regex return regex_replace(*e.re, line, e.params.replacement, e.params.all);
     if e.params.all return replace(line, e.params.pattern, e.params.replacement,, temp);
     at := find_index_from_left(line, e.params.pattern);
     if at < 0 return line;

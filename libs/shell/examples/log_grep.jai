@@ -1,5 +1,5 @@
 #!/usr/bin/env -S jaic -interp
-// log_grep: the five most frequent error codes in a log, as a pipeline. With no argument it makes a sample log.
+// log_grep: the five most frequent error codes in a log, as a pipeline. With no argument it uses a sample log.
 //
 // The bash it replaces:
 //     grep -E 'ERROR [A-Z]+[0-9]+' app.log | awk '{print $4}' | sort | uniq -c | sort -rn | head -5
@@ -14,35 +14,31 @@
 main :: () {
     script_start();
     args := get_command_line_arguments();
-    log_path: string;
-    sample_dir: string;
-    defer if sample_dir rm(sample_dir, recursive = true);
-    if args.count > 1 log_path = args[1];
+    log: Shell_Redirect;
+    if args.count > 1 log = from_file(args[1]);
     else {
-        dir, error := make_temp_dir("log-grep-");
-        if error die(error);
-        sample_dir = dir;
-        log_path = tprint("%/app.log", dir);
         builder: String_Builder;
         codes := string.["E17", "E42", "E42", "E7", "E42", "E99", "E17", "E3", "E42", "E17", "E7"];
         for i: 0..19999 {
             if i % 3 == 0 print_to_builder(*builder, "2026-12-06 10:%:% ERROR % disk trouble\n", (i / 60) % 60, i % 60, codes[i % codes.count]);
             else print_to_builder(*builder, "2026-12-06 10:%:% INFO request %\n", (i / 60) % 60, i % 60, i);
         }
-        write_file(log_path, builder_to_string(*builder));
+        log = from_text(builder_to_string(*builder));
     }
     pick_code :: (line: string) -> string { return field(line, 4); }
+    is_error :: (line: string) -> bool { return field(line, 3) == "ERROR"; }
 
-    p := grep("ERROR [A-Z]+[0-9]+", regex = true) | map_lines(pick_code) | sort() | uniq(count = true) | sort(numeric = true, reverse = true) | head(5);
-    p.stdin = from_file(log_path);
+    p := filter_lines(is_error) | map_lines(pick_code) | sort() | uniq(count = true) | sort(numeric = true, reverse = true) | head(5);
+    p.stdin = log;
     top, error := output(p);
     if error die(error);
     print("%\n", top);
 
     #if OS != .WINDOWS {
         if which("grep") && which("awk") {
-            c := cmd("grep", "-E", "ERROR [A-Z]+[0-9]+", log_path);
-            theirs, error2 := output(c | cmd("awk", "{print $4}") | cmd("sort") | cmd("uniq", "-c") | cmd("sort", "-rn") | cmd("head", "-5"));
+            theirs_p := cmd("grep", "-E", "ERROR [A-Z]+[0-9]+") | cmd("awk", "{print $4}") | cmd("sort") | cmd("uniq", "-c") | cmd("sort", "-rn") | cmd("head", "-5");
+            theirs_p.stdin = log;
+            theirs, error2 := output(theirs_p);
             if error2 die(error2);
             // uniq -c pads its counts; compare the fields.
             same := true;

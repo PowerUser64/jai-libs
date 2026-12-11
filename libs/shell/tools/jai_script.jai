@@ -8,6 +8,7 @@
 // when that is set, and exits with the script's status.
 #import "Basic";
 #import "shell";
+Environment :: #import "Extensions/Environment";   // Jacket's alone, as the interpreter this starts is
 
 main :: () {
     args := get_command_line_arguments();
@@ -15,11 +16,11 @@ main :: () {
         die("usage: jai-script file.jai [arguments...]", 2);
     }
     c := cmd("jaic", args[1], "-interp");
-    libs := env("JAI_LIBS");
+    libs := Environment.environment_variable("JAI_LIBS");
     if libs add_args(*c, "-import_dir", libs);
     add_args(*c, "--");
     for 2..args.count-1 add_args(*c, args[it]);
-    set_env(*c, "JAI_SHELL_START_DIR", shell_cwd());
+    set_env(*c, "JAI_SHELL_START_DIR", get_working_directory());
     c.stderr = INHERIT;
     c.check = false;
     result, error := run(c);

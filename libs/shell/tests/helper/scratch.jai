@@ -2,7 +2,7 @@
 // the path back if it's in there and otherwise ends the test program, before the call it's an argument of can happen:
 //
 //     dir := scratch(t);
-//     rm(inside(tprint("%/x", dir)), recursive = true);
+//     file_delete(inside(tprint("%/x", dir)));
 //
 // None of it uses the library under test, which may be what's broken. See docs/MAKING_BINDINGS.md, "Tests that change files".
 #import "File";
@@ -22,18 +22,8 @@ scratch :: (t: *Test) -> string {
     _, there := is_directory(root);
     if there || file_exists(root) stop("the test's folder exists already", root);
     if !make_directory_if_it_does_not_exist(root) stop("can't make the test's folder", root);
-    // Beside the folder, so that a listing of it is empty. `entered` looks for it.
-    if !write_entire_file(tprint("%/../%", root, MARKER), "") stop("can't write beside the test's folder", root);
     scratch_test = t;
     return root;
-}
-
-// Whether the working folder is this test's own, after `error := push_dir(dir);`. A test that uses relative paths returns
-// if it isn't, or it would work on whatever folder it was started in.
-entered :: (error: string, loc := #caller_location) -> bool {
-    ok := !error && scratch_count > 0 && file_exists(tprint("../%", MARKER)) && file_exists(tprint("%/../%", scratch_root(), MARKER));
-    expect(ok, tprint("couldn't enter the test's folder: %", error), loc = loc);
-    return ok;
 }
 
 // `path`, if it's an entry somewhere in the test's folder, reached through no link.
@@ -59,9 +49,54 @@ why_not_inside :: (path: string) -> string {
     return "";
 }
 
+// ---- What the tests need of files and of this program's environment. Writing is always through `inside`. ----
+
+write_text :: (path: string, text: string, loc := #caller_location) {
+    expect(write_entire_file(inside(path), text), tprint("can't write %", path), loc = loc);
+}
+
+// In temporary storage.
+read_text :: (path: string, loc := #caller_location) -> string {
+    text, ok := read_entire_file(path, log_errors = false);
+    expect(ok, tprint("can't read %", path), loc = loc);
+    defer free(text);
+    return copy_string(text,, temp);
+}
+
+make_folder :: (path: string, loc := #caller_location) {
+    expect(make_directory_if_it_does_not_exist(inside(path), recursive = true), tprint("can't make %", path), loc = loc);
+}
+
+// 0 when there's no such file.
+size_of_file :: (path: string) -> int {
+    _, size, found := file_modtime_and_size(path);
+    return ifx found then size else 0;
+}
+
+// A process number a child wrote, to signal. 0, 1 and negative ones would reach whole groups or everything.
+read_pid :: (path: string) -> string {
+    text := trim(read_text(path));
+    n, ok, rest := string_to_int(text);
+    if !ok || rest || n <= 1 stop(tprint("\"%\" isn't the number of a process to signal", text), path);
+    return text;
+}
+
+variable :: (name: string) -> string { return Environment.environment_variable(name); }
+#if OS == .WINDOWS {
+    set_variable :: (name: string, value: string) { SetEnvironmentVariableA(temp_c_string(name), temp_c_string(value)); }
+    unset_variable :: (name: string) { SetEnvironmentVariableA(temp_c_string(name), null); }
+    copy_program :: (from: string, to: string) -> bool { return copy_file(from, to); }
+} else {
+    set_variable :: (name: string, value: string) { setenv(temp_c_string(name), temp_c_string(value), 1); }
+    unset_variable :: (name: string) { unsetenv(temp_c_string(name)); }
+    // With its execute bit, which copy_file doesn't promise.
+    copy_program :: (from: string, to: string) -> bool { return copy_file(from, to) && POSIX.chmod(temp_c_string(to), 0x1ed) == 0; }
+}
+
 #scope_file
 
-MARKER :: "jai-shell-test-folder";
+Environment :: #import "Extensions/Environment";
+
 scratch_buffer: [2048] u8;
 scratch_count: int;
 scratch_test: *Test;
@@ -75,6 +110,7 @@ stop :: (why: string, path: string) {
 
 #if OS == .WINDOWS {
     kernel32 :: #system_library "kernel32";
+    SetEnvironmentVariableA :: (name: *u8, value: *u8) -> s32 #foreign kernel32;
     GetFileAttributesA :: (path: *u8) -> u32 #foreign kernel32;
     is_a_link :: (path: string) -> bool {
         attributes := GetFileAttributesA(temp_c_string(path));
@@ -82,6 +118,9 @@ stop :: (why: string, path: string) {
     }
 } else {
     POSIX :: #import "POSIX";
+    libc :: #system_library "libc";
+    setenv :: (name: *u8, value: *u8, overwrite: s32) -> s32 #foreign libc;
+    unsetenv :: (name: *u8) -> s32 #foreign libc;
     is_a_link :: (path: string) -> bool {
         info: POSIX.stat_t;
         return POSIX.lstat(temp_c_string(path), *info) == 0 && (info.st_mode & 0xf000) == 0xa000;
