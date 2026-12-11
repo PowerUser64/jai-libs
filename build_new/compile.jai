@@ -18,7 +18,8 @@ Program :: struct {
 Compile_Request :: struct {
     label: string;             // names the workspace
     files: [] string;          // absolute paths of the program's own files
-    import_paths: [] string;   // absolute, in order, before the compiler's own
+    import_paths: [] string;   // absolute, in order, before the compiler's own. Always spelled from `repository`, and each folder once: the official
+                               // compiler takes a module found through two paths for two modules, with types of their own
     last_import_paths: [] string;  // the same, after them
     run_in: string;            // the folder to be in while compiling, where a compiler started on the file would be
     folder: string;            // where to write the executable, or "" to only type-check
@@ -30,14 +31,21 @@ Compile_Request :: struct {
 // Where programs go, in the folder of the library or example that they're built for. Each is overwritten by the next of its name.
 PROGRAMS :: ".build/programs";
 
+// Where the compiler keeps what it makes on the way to a program, such as object files: a folder here, inside the program's, with one for each
+// program. It's given and made beforehand, as the official compiler doesn't make the one it would use otherwise, and then can't write to it.
+INTERMEDIATE :: "intermediate";
+
 compile :: (r: Compile_Request) -> Program {
     program: Program;
+    keep_results_so_far(tprint("compiling %", r.label));
     // The working folder belongs to the whole run, so one program's compile-time code could have left it anywhere.
     set_working_directory(r.run_in);
     defer set_working_directory(repository);
 
+    intermediate := "";
     if r.folder.count {
-        if !make_folder(r.folder) { print("can't make the folder %\n", r.folder); return program; }
+        intermediate = copy_string(tprint("%/%/%", r.folder, INTERMEDIATE, r.name));
+        if !make_folder(intermediate) { print("can't make the folder %\n", intermediate); return program; }
         // So that one left from before can't be taken for this one.
         for string.["", ".exe"] {
             old := tprint("%1/%2%3", r.folder, r.name, it);
@@ -49,6 +57,7 @@ compile :: (r: Compile_Request) -> Program {
     if r.folder.count {
         options.output_executable_name = r.name;
         options.output_path = r.folder;
+        options.intermediate_path = intermediate;
     } else {
         options.output_type = .NO_OUTPUT;
     }

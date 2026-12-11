@@ -3,7 +3,7 @@
 //
 //     a test is     a procedure at file level, noted @test after its body, that takes nothing or a *Test (build_new/testing)
 //     it runs in    a process of its own, in the library's folder, with a temporary folder of its own (temp_dir) that's new and empty
-//     @timeout(n)   it's killed after n seconds, and fails; 0 is never. 120 without the note
+//     @timeout(n)   it's killed after n seconds, and fails; 0 is never. 120 without the note. Programs that it started itself aren't killed
 //     @serial       nothing else runs at the same time: true of every test here, as they run one after another
 //     @slow         it takes long: only a remark here
 //     @native_only  it isn't for an interpreter: only a remark here, where every test is compiled

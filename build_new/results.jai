@@ -7,10 +7,13 @@
 //     DONE <command> <library>: <counts>
 //
 // The compiler exits with an error when anything failed. But its exit code can't be trusted to say that everything was done: if compile-time
-// code in a library calls exit(0), the compiler itself ends there, with exit code 0. So the file starts as one line, UNFINISHED, and
-// is only replaced at the very end. A caller that must be sure, such as CI, checks that the file's last line starts with DONE.
+// code in a library calls exit(0), both compilers end there, with exit code 0. So until the very end the file's last line starts with UNFINISHED. A
+// caller that must be sure, such as CI, checks that it starts with DONE.
 //
-// Nothing here calls exit. Failing is the last thing a run does, with compiler_report.
+// The official compiler also loses what was printed and is still in a buffer when compile-time code calls exit. So the file is written again at each
+// result and before each compile: it then says what came before, and what was being compiled.
+//
+// Nothing here calls exit, for that reason. Failing is the last thing a run does, with compiler_report, which keeps what was printed.
 
 results: [..] string;
 results_path: string;
@@ -18,7 +21,7 @@ passed, failed, skipped, later: int;
 later_uncounted: bool;
 started: float64;
 
-UNFINISHED :: "UNFINISHED: this run hasn't ended yet, or was stopped before it could say how it went\n";
+UNFINISHED :: "UNFINISHED: this run hasn't ended yet, or was stopped before it could say how it went";
 
 begin_results :: (command: string, library: string) -> problem: string {
     started = seconds_since_init();
@@ -26,8 +29,18 @@ begin_results :: (command: string, library: string) -> problem: string {
     results_path = copy_string(tprint("%/%-%.txt", folder, command, library));
     if !make_folder(folder) return tprint("can't make the folder %", folder);
     // An old result must not be there to be taken for this run's.
-    if !write_entire_file(results_path, UNFINISHED) return tprint("can't write %", results_path);
+    if !keep_results_so_far("") return tprint("can't write %", results_path);
     return "";
+}
+
+// Writes the results there are, and that they aren't all. `doing` is what's being done now, or "".
+keep_results_so_far :: (doing: string) -> bool {
+    if !results_path.count return true;
+    b: String_Builder;
+    for results print_to_builder(*b, "%\n", it);
+    if doing.count print_to_builder(*b, "%. It was %\n", UNFINISHED, doing);
+    else           print_to_builder(*b, "%\n", UNFINISHED);
+    return write_entire_file(results_path, builder_to_string(*b));
 }
 
 pass  :: (what: string)              { passed += 1;  add_result("PASS %1", what, ""); }
@@ -65,4 +78,5 @@ add_result :: (format: string, what: string, why: string) {
     line := copy_string(one_line(ifx why.count then tprint(format, what, why) else tprint(format, what)));
     array_add(*results, line);
     print("%\n", line);
+    keep_results_so_far("");
 }

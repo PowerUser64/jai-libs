@@ -390,7 +390,7 @@ real_deletion :: (temporary: string) {
         as_windows :: (path: string) -> string { r := copy_string(path); for i: 0..r.count-1 if r[i] == #char "/" r[i] = #char "\\"; return r; }
         junction :: (target: string, at: string) {
             result, out, err := run_command("cmd", "/c", "mklink", "/J", as_windows(at), as_windows(target), capture_and_return_output = true);
-            check(result.exit_code == 0 && link_at(at) == .LINK, "making the junction %: %%", at, out, err);
+            check(result.exit_code == 0 && link_at(at) == .LINK, "making the junction %1: %2%3", at, out, err);
         }
         junction(outside, tprint("%/way_out", unpacking));
         run_command("cmd", "/c", "attrib", "+R", as_windows(tprint("%/top.txt", unpacking)));

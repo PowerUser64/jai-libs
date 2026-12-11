@@ -1,7 +1,8 @@
 // The import check: a program may only bring in libraries that are declared for it, or it works here and fails for someone who copies it out, as
 // `libs` fetches only what's declared. The compiler says what each program imported and loaded, so there's no reading of source text.
 //
-//     a test, or a file directly in examples/    its library, what that needs, what those need, and so on; tests may use testkit too
+//     a test, or a file directly in examples/    its library, what that needs, what those need, and so on. Tests may use testkit too, and on
+//                                                Windows what's listed in `windows_needs`. Examples may not, as they must work on every platform
 //     an example folder with its own jai-libs.toml    what that file lists, and what those need
 //
 // What this can't see, and the old check could: which file did the importing, so a library that imports what only its `needs`' own `needs`
@@ -25,6 +26,7 @@ rules_for_library :: (l: Library, tests: bool) -> Import_Rules {
     array_add(*names, l.name);
     if tests {
         array_add(*names, ..TEST_HELPERS);
+        #if OS == .WINDOWS array_add(*names, ..l.windows_needs);
         i := 0;
         while i + 1 < TESTS_ALSO_USE.count {
             if TESTS_ALSO_USE[i] == l.name array_add(*names, TESTS_ALSO_USE[i+1]);

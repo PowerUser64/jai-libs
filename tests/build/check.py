@@ -572,7 +572,7 @@ def tests():
     passes("a good run first, for its results file", build("test", name))
     write(folder / "tests" / "outcomes.jai", '#import "Basic"; #import "Extensions/Testing";\n#run exit(0);\npasses :: () { expect(true); } @test\n')
     ran = build("test", name)
-    check(not ran.done and ran.results.startswith("UNFINISHED") and "DONE" not in ran.out, f"compile-time code that calls exit(0): the compiler exits {ran.code}, and nothing says DONE", ran.out + ran.results)
+    check(not ran.done and ran.results.splitlines()[-1].startswith("UNFINISHED") and "compiling tests of libs/outcomes" in ran.results and "DONE" not in ran.results + ran.out, f"compile-time code that calls exit(0): the compiler exits {ran.code}, and nothing says DONE", ran.out + ran.results)
     shutil.rmtree(folder)
 
 def imports():
