@@ -83,6 +83,13 @@ changed. The library trial, four real libraries run by the kit in `tests/officia
 **inferred (type-checked)** means that a program got as far as writing object files there, so the compiler had accepted its
 source, but it was never run.
 
+The library trial ran again in rounds 7 and 8, cited the same way, with the integrity check passed and no version. Round 8's probes (11, all about NaN) are cited as **official compiler probe report round 8, 2026-12-11, linux-x64**.
+
+### What works there
+
+**Verified (official compiler library trial report, round 8, 2026-12-11, linux-x64):** sherpa-onnx, midi, ebur128 and blake3, with the examples and tests that the trial's kit runs, and the bindings generator on the headers of
+sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole claim: one platform, linux-x64, and four libraries. See [tests/official/libs/](../tests/official/libs/README.md).
+
 ## Summary
 
 | # | Pattern | Status | Repo use |
@@ -124,7 +131,7 @@ source, but it was never run.
 | 35 | `align_of`, `offset_of` | AVOID (trial: don't exist) | layout checks: being replaced on `ci/translator` |
 | 36 | One module imported in two ways (`#import,file "c/module.jai"` and `#import "library/c"`) | AVOID passing values between them (trial: two modules, with different types) | every binding's raw API |
 | 37 | `#import "folder/module"`, a name with a slash | UNKNOWN, probably OK (inferred: type-checked) | raw APIs, `Extensions/Testing` |
-| 38 | `ifx` of plain numbers where an unsigned type is wanted | AVOID inside an operator (trial) | midi (fixed on `ci/official-libs`) |
+| 38 | `ifx` of plain numbers where an unsigned type is wanted | AVOID (trial) | midi (fixed on `ci/official-libs`) |
 | 39 | `cast(Type) info` from a `*Type_Info` | AVOID (trial: "Invalid cast.") | not counted |
 | 40 | `%%` for a percent sign in a format string | AVOID (probe) | not counted |
 | 41 | `#exists(NAME)` of an unknown name | OK (probe: false) | see entry |
@@ -135,6 +142,9 @@ source, but it was never run.
 | 46 | Object files' folder, `.build/` | Make it first (probe, trial) | nested workspaces, read-only sources |
 | 47 | Taking every procedure noted `@test` for a test of ours | AVOID (trial) | test discovery |
 | 48 | Backticks in macros (`` `return ``) | AVOID: deprecated (trial: the compiler's own warning); `return,invoker` is its replacement | none on trunk |
+| 49 | Comparisons with a NaN, as values | AVOID `x != x` and relying on `<`, `<=`, `>`, `>=` being false (probe); `!(x == x)` is OK | changed on `ci/sherpa-official` |
+| 50 | A struct member `name: type_of(name)`, for an argument `name` | AVOID (trial: "circular dependencies") | sherpa-onnx, whisper, llama: changed on `ci/sherpa-official` |
+| 51 | Linking a static archive | OK (trial), if it doesn't ask for an executable stack | sherpa-onnx's linux-x64 archive up to 2.0.3-5 did |
 
 ## The command line
 
@@ -678,11 +688,12 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
   names a type from it. The kit's lines saying that such imports don't work were wrong: it took the missing folder for a missing module.
 - **To settle:** questions `import_slash` and `import_testing` of round 7, which run.
 
-### 38. `ifx` of plain numbers inside an operator: AVOID where the other side is unsigned
+### 38. `ifx` of plain numbers: AVOID where an unsigned type is wanted
 
 - **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** `w0 |= (u32 expression) | (ifx yes then 2 else 0)`: "Number signedness mismatch. Type wanted: u32; type given: s64."
 - **Jacket:** gives the `ifx` the other side's type.
-- **Instead:** `ifx yes then cast(u32) 2 else 0`. `x: u32 = ifx yes then 2 else 1;` elsewhere in the same module gave no error.
+- **Instead:** `ifx yes then cast(u32) 2 else 0`.
+- **Official, verified (official compiler library trial report, round 7, 2026-12-11, linux-x64):** `type: u32 = ifx yes then 0x2 else 0x1;` gives the same error, and so does `return ifx yes then 2 else 0;` from a procedure that returns `u8`. (Round 6 named no such line, as the compiler stopped at its first error.) With the `cast`, midi passes all its tests (round 8).
 
 ### 39. `cast(Type) info`, from a `*Type_Info`: AVOID
 
@@ -748,6 +759,30 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
 - **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** the compiler warns: "Backticked return is deprecated and will be removed soon. Please use return,invoker instead. For details, see the CHANGELOG for beta 0.3.001."
 - **Official, inferred (type-checked; same report):** `return,invoker`, the five-parameter `for_expansion` with `#scope_bind` and `#insert,scope(body_scope)`, `#scope_caller`,
   and a local macro that uses its procedure's variables had no error. Round 7 runs them.
+
+### 49. Comparisons with a NaN: AVOID `x != x`, and ordered comparisons, as values
+
+- **Official, verified (official compiler probe report round 8, 2026-12-11, linux-x64; probes `nan_*`):** in compiled code, for `float32` and `float64`, with a NaN made from its bits, by 0/0 or as a constant:
+  - `a := x != x` is **false**. `if x != x` is taken.
+  - `a := x == x` is false, and `a := !(x == x)` true, as they should be.
+  - `a := x < x` is **true**, and so are `<=`, `>` and `>=`.
+  - In `#run` all of them are right.
+- **Jacket:** right everywhere.
+- **Instead:** test for a NaN with `!(x == x)`. To refuse one in a range check that is a value (returned, assigned, or an argument, as in `assert(x > 0)`), say `x == x && x > 0`.
+- **UNKNOWN:** the ordered comparisons as conditions of `if`, `while` and `ifx`, under `!`, and as sides of `&&` and `||`. Many checks rely on `if !(x > 0)` refusing a NaN. Round 9's probes `nan_condition_*` ask.
+
+### 50. A struct member with the name of the argument in its type: AVOID
+
+- **Official, verified (official compiler library trial report, round 7, 2026-12-11, linux-x64):** in a procedure with an argument `on_chunk`, a local struct with the member `on_chunk: type_of(on_chunk)`: "The program contains circular dependencies." The name is the member's own.
+- **Official, verified (official compiler library trial report, round 8, 2026-12-11, linux-x64):** with the member called `call`, it compiles and links.
+- **Jacket:** takes the argument.
+
+### 51. Linking static archives: OK, if none asks for an executable stack
+
+- **Official, verified (official compiler probe report round 2, 2026-12-10, linux-x64):** it links with lld, giving it `crt1.o`, `crti.o`, `crtn.o` and `libc.so`, and not `crtbegin.o`, `crtend.o` or libgcc.
+- **Official, verified (official compiler library trial report, round 7, 2026-12-11, linux-x64):** "requires an executable stack, but -z execstack is not specified", for an archive whose object has an executable `.note.GNU-stack`.
+- **Official, verified (official compiler library trial report, round 8, 2026-12-11, linux-x64):** with that mark cleared, sherpa-onnx links and runs, with the C++ runtime and ONNX Runtime inside its archive.
+- **Instead:** pass `-z noexecstack` to `ld -r`, after checking that no input needs an executable stack. `.github/exec-stack/check.py` fails for an archive that asks for one.
 
 ## A list of claimed differences, checked
 

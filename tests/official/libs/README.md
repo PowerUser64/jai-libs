@@ -11,7 +11,7 @@ run, and whether each of its tests passes. It needs no network and no Jacket.
 | `ebur128` | A small C binding with enums, macros over `for`, and polymorphic procedures with `#modify` |
 | `blake3` | The smallest C binding |
 
-It ran on the official compiler in rounds 6 and 7 (below). What has changed since has run on Jacket only.
+It ran on the official compiler in rounds 6, 7 and 8 (below). What has changed since has run on Jacket only.
 
 ## Put the kit together
 
@@ -28,7 +28,7 @@ sherpa-onnx and ONNX Runtime there isn't practical. `ebur128` and `blake3` are b
 compiler's own `BuildCpp` module, which needs a C compiler. BLAKE3 is built without its SIMD versions.
 
 `assemble.sh` leaves out the questions that have been answered, and clears the executable-stack mark in sherpa-onnx's archive if the published one has
-it: that changes one byte, which it checks, and `archives/FROM.txt` says so. `assemble_probes.sh <commit> <new folder>` puts together the round's probes.
+it: that changes one byte, which it checks, and `archives/FROM.txt` says so. The probes that go with it come from `../assemble_round.sh`.
 
 ## Run it
 
@@ -102,6 +102,29 @@ Last, the compiler's own `Bindings_Generator` on two of our headers, sherpa-onnx
 The generated files are in `.out/generated/<library>/`, and are never printed. A line says if one names a folder of the machine.
 
 ## Results
+
+### Official compiler, round 8
+
+2026-12-11, linux-x64, kit 5e15280, every file unmodified, no version reported: 192 PASS, 1 FAIL, 11 SKIP, in 37 s.
+
+| | PASS | FAIL | SKIP |
+| --- | --- | --- | --- |
+| questions and kit | 3 | 0 | 0 |
+| sherpa-onnx | 50 | 0 | 10 |
+| midi | 42 | 0 | 0 |
+| ebur128 | 42 | 1 | 1 |
+| blake3 | 30 | 0 | 0 |
+| generator | 25 | 0 | 0 |
+
+**sherpa-onnx works there:** it transcribes a recording exactly, finds the speech in one, and passes the tests that need no model or only those two. The 10 skips
+need models the kit doesn't have: streaming recognition, keywords, speaker identification and text to speech compile and link there, and haven't
+run. The archive was the published one with its executable-stack mark cleared.
+
+The failure is ebur128's `case_12_momentary_is_steady`. The value was NaN, as it should be (its bits were printed), and `x != x`, passed to a procedure, was false. The test
+now says `!(x == x)`, which the probes found right there. That has run on Jacket only.
+
+**What this covers:** linux-x64, these four libraries, and this kit's examples and tests. It says nothing about other platforms, the other libraries, or what
+only Jacket's runner does, such as examples in doc comments and leak checks.
 
 ### Official compiler, round 7
 

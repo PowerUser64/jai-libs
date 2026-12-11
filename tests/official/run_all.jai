@@ -203,6 +203,23 @@ list_probes :: (here: string) {
     add("header_file_by_location");
     add("type_from_type_info");
     add("print_percent");
+    // Round 8: is NaN unequal to itself?
+    add("nan_by_ifx");
+    add("nan_compared_in_run_float32");
+    add("nan_compared_in_run_float64");
+    add("nan_constant_float32");
+    add("nan_constant_float64");
+    add("nan_constant_from_bits_float32");
+    add("nan_constant_from_bits_float64");
+    add("nan_from_bits_float32");
+    add("nan_from_bits_float64");
+    add("nan_from_division_float32");
+    add("nan_from_division_float64");
+    // Round 9: comparisons with a NaN as conditions.
+    add("nan_condition_and_or");
+    add("nan_condition_if");
+    add("nan_condition_ifx_while");
+    add("nan_condition_not");
     // Patterns the repository uses a lot.
     add("os_cpu");
     add("load_relative");

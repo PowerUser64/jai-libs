@@ -8,7 +8,7 @@ the whole compile. The questions come from `docs/OFFICIAL_JAI_COMPATIBILITY.md` 
 (round 2) a list of claimed differences between the two compilers that another project reported, (round 3)
 the compiler messages a metaprogram import check would rely on, and (round 4) more system-library names and the
 keyword arguments the repository passes to standard-library procedures, (round 5) what the build rewrite still relies
-on, and (round 6) output before `exit`, what some library modules rely on, what a build that starts no compiler relies on, and (round 7) what round 6 left open.
+on, and (round 6) output before `exit`, what some library modules rely on, what a build that starts no compiler relies on, (round 7) what round 6 left open, and (rounds 8 and 9) comparisons with a NaN.
 
 **Everything here is the project's own code.** Nothing in it was copied from the official compiler, its standard
 library or its documentation, and running it never needs you to show any of those.
@@ -520,6 +520,46 @@ Prepared, not yet run on the official compiler. `ROUND.txt` names the probes thi
 | `header_file_by_location` | `header.location.enclosing_load.fully_pathed_filename` is. | Test discovery compares names with the file's text. | PASS |  |
 | `type_from_type_info` | `(cast(*Type) *info).*` is the `Type` of a `*Type_Info`. | Names are read from the `Type_Info_*`. | PASS |  |
 | `print_percent` | `\%` in a format string is a percent sign. | The sign is passed as an argument. | PASS |  |
+
+### Round 8: NaN
+
+ebur128's one failure in round 7 was a test that `x != x` for a NaN. Eleven probes asked where that goes wrong, each with a NaN made in another way and
+compared with itself in eight ways. **Run on the official compiler, 2026-12-11, linux-x64** (files from `ci/sherpa-official` 5e15280, unmodified, no version
+reported). The nine that failed all gave the same answers, whatever the NaN was made from:
+
+| In compiled code | As it should be | Official |
+| --- | --- | --- |
+| `a := x != x` | true | **false** |
+| `if x != x` | true | true |
+| `a := x == x`, `a := !(x == x)` | false, true | false, true |
+| `a := x < x`, and `<=`, `>`, `>=` | false | **true** |
+
+In `#run` every one was right, and the NaN's bits were right everywhere. So `!(x == x)` is how to test for a NaN.
+
+| Probe | Asks | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- |
+| `nan_by_ifx` | does a NaN constant reach a struct's member through `ifx error.kind then NAN else value`, as ebur128 writes it? | PASS | FAIL |
+| `nan_compared_in_run_float32` | does a float32 NaN compare unequal to itself in #run? The answer is worked out while compiling. | PASS | PASS |
+| `nan_compared_in_run_float64` | does a float64 NaN compare unequal to itself in #run? The answer is worked out while compiling. | PASS | PASS |
+| `nan_constant_float32` | is a float32 constant that #run made as 0/0 still NaN in the program? This is how ebur128 makes its FLOAT64_NAN. | PASS | FAIL |
+| `nan_constant_float64` | is a float64 constant that #run made as 0/0 still NaN in the program? This is how ebur128 makes its FLOAT64_NAN. | PASS | FAIL |
+| `nan_constant_from_bits_float32` | is a float32 constant that #run made from NaN's bits still NaN in the program? | PASS | FAIL |
+| `nan_constant_from_bits_float64` | is a float64 constant that #run made from NaN's bits still NaN in the program? | PASS | FAIL |
+| `nan_from_bits_float32` | does a float32 NaN made from its bits at run time compare unequal to itself? No arithmetic and no constant is involved, so only the comparison is asked. | PASS | FAIL |
+| `nan_from_bits_float64` | does a float64 NaN made from its bits at run time compare unequal to itself? No arithmetic and no constant is involved, so only the comparison is asked. | PASS | FAIL |
+| `nan_from_division_float32` | is 0/0 at run time a float32 NaN, and does it compare unequal to itself? | PASS | FAIL |
+| `nan_from_division_float64` | is 0/0 at run time a float64 NaN, and does it compare unequal to itself? | PASS | FAIL |
+
+### Round 9: comparisons with a NaN as conditions
+
+Prepared, not yet run on the official compiler. Round 8 tried `!=` as an `if` condition, and the ordered comparisons only as values.
+
+| Probe | Asks | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- |
+| `nan_condition_and_or` | are ordered comparisons with a NaN false on each side of && and || in an `if`? | PASS |  |
+| `nan_condition_if` | is an ordered comparison with a NaN false as an `if` condition? (As a value, round 8 found it true.) | PASS |  |
+| `nan_condition_ifx_while` | is an ordered comparison with a NaN false as the condition of ifx and of while? | PASS |  |
+| `nan_condition_not` | is `if !(x > 0)` taken for a NaN? This is how the libraries refuse one in a setting. | PASS |  |
 
 ## Reading the results
 

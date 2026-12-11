@@ -492,6 +492,9 @@ committed file):
 
 The differing ones need reading, not only compiling: typed and untyped constants swap in zstd, sodium and git2, which changes inferred types, and box2d's committed callbacks are typed as pointers to procedures.
 
+**Round 8 finished that trial** (official compiler library trial report, round 8, 2026-12-11, linux-x64): all 25 generator steps passed. Both `tools/generate.jai` scripts ran unchanged there, what they made agrees with the committed modules on every fact the kit compares, and
+sherpa-onnx with the generated module transcribed a clip.
+
 **What the round 6 trial showed** (official compiler library trial report, round 6, 2026-12-11, linux-x64; `ci/official-libs`), for sherpa-onnx and ebur128:
 
 - The official module loads and runs inside `#run`, with no library of ours to install. Both `tools/generate.jai` scripts, as they were before `tools/translate`, ran unchanged.

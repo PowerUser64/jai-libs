@@ -47,7 +47,7 @@ constant() { show "$1" | sed -n "s/^$2 *:: *\"\\(.*\\)\";.*/\\1/p"; }
 # 1. The kit's own files.
 git -C "$repo" archive "$commit" tests/official/libs | tar -x -C "$work"
 cp -R "$work/tests/official/libs/." "$kit/"
-command rm "$kit/assemble.sh" "$kit/assemble_probes.sh"
+command rm "$kit/assemble.sh"
 # The questions that still have something to say: the kit itself uses both answers. The others were answered in round 7.
 for question in "$kit"/questions/*.jai; do
     case "$(basename "$question" .jai)" in glibc_version|import_testing) ;; *) command rm "$question" ;; esac
