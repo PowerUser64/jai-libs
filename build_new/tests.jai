@@ -1,18 +1,19 @@
 // `test`: all of a library's tests/*.jai go into one program, as with `jacket test`, and the compiler says which procedures are noted @test. Then
 // the program runs once for each test, so a crash, an exit or a hang ends that one only.
 //
-//     a test is     a procedure at file level, noted @test after its body, that takes nothing or a *Test (build_new/testing)
+//     a test is     a procedure at file level, noted @test after its body, that takes nothing or a *Test (testing/jai_libs_testing)
 //     it runs in    a process of its own, in the library's folder, with a temporary folder of its own (temp_dir) that's new and empty
-//     @timeout(n)   it's killed after n seconds, and fails; 0 is never. 120 without the note. Programs that it started itself aren't killed
+//     @timeout(n)   it's killed after n seconds, with whatever it started, and fails; 0 is never. 120 without the note
 //     @serial       nothing else runs at the same time: true of every test here, as they run one after another
 //     @slow         it takes long: only a remark here
 //     @native_only  it isn't for an interpreter: only a remark here, where every test is compiled
 //     @should_fail("text")   it must fail, with that text in what it prints. Without text, any failure will do
+//     @compile_time the compiler runs it, while it compiles the tests, and the program reports what it said
 //
-// Any other note is a failure, so that nothing is ignored by mistake. What the old build's `jacket test` runs and this doesn't is listed as
-// LATER, with a count where files can be counted.
-
-DEFAULT_TIMEOUT_S :: 120;
+// Any other note is a failure, so that nothing is ignored by mistake. A test that leaks memory fails too.
+//
+// A program with an expected output is a test as well: a file in tests/, or in a folder below it, with a .stdout, .stderr or .exit beside it. It's built by
+// itself and run, and what it printed is compared. Those that must not compile are for `rejections`. What only the old build's `jacket test` does is listed as LATER.
 
 // Tests that start a compiler themselves, so they can't run in a build that mustn't: library, test, why.
 STARTS_A_COMPILER :: string.[
@@ -28,18 +29,10 @@ test_library :: (l: Library) {
     problem := delete_build_folder(l.folder, .TEST_FILES);
     if problem.count { fail(what, problem); return; }
 
-    folders: [..] string;
-    array_add(*folders, l.folder);
-    // A module inside a library can have tests of its own, such as bindings/sqlite/orm.
-    for folders_in(from_anywhere(l.folder)) {
-        inside := tprint("%/%", l.folder, it);
-        if file_exists(from_anywhere(tprint("%/module.jai", inside))) && file_exists(from_anywhere(tprint("%/tests", inside))) array_add(*folders, copy_string(inside));
-    }
     found := 0;
-    for folders found += test_folder(l, it);
+    for folders_with_tests(l) found += test_folder(l, it);
     if !found fail(what, "no tests were found");
     not_yet(tprint("examples in the doc comments of %", l.name), "only `jacket test` compiles and runs those", 0);
-    not_yet(tprint("leak checks in the tests of %", l.name), "only `jacket test` fails a test that leaks memory or frees it wrongly", 0);
 
     // A failure's files stay, to be looked at.
     if !failed {
@@ -48,22 +41,15 @@ test_library :: (l: Library) {
     }
 }
 
-// The unit-test files of a folder, and what else is in its tests/ that this can't run.
-Test_Files :: struct {
-    unit: [..] string;       // absolute paths
-    with_output: int;        // programs whose output is compared with a file beside them
-    must_not_compile: int;
-}
-
-test_files_in :: (folder: string) -> Test_Files {
-    files: Test_Files;
-    tests := from_anywhere(tprint("%/tests", folder));
-    for files_in(tests, ".jai") {
-        if has_expected_output(tests, it) files.with_output += 1;
-        else array_add(*files.unit, copy_string(tprint("%/%", tests, it)));
+// The library's folder, and those of modules inside it that have tests of their own, such as bindings/sqlite/orm.
+folders_with_tests :: (l: Library) -> [..] string {
+    folders: [..] string;
+    array_add(*folders, l.folder);
+    for folders_in(from_anywhere(l.folder)) {
+        inside := tprint("%/%", l.folder, it);
+        if file_exists(from_anywhere(tprint("%/module.jai", inside))) && file_exists(from_anywhere(tprint("%/tests", inside))) array_add(*folders, copy_string(inside));
     }
-    count_others(*files, tests);
-    return files;
+    return folders;
 }
 
 // What to compile the tests in `folder` with. `l` is the library that it's in or is.
@@ -82,44 +68,80 @@ test_program :: (l: Library, folder: string, files: [] string, rules: Import_Rul
 
 // Added to a test program before anything is type-checked, so that the main added later imports nothing.
 TEST_SUPPORT :: #string END
-Jai_Libs_Testing :: #import "Extensions/Testing";
+Jai_Libs_Testing :: #import "jai_libs_testing";
 END
 
 test_main :: (tests: [] Found_Test) -> string {
     b: String_Builder;
-    append(*b, "main :: () {\n    name, t := Jai_Libs_Testing.testing_begin();\n");
+    for tests if has(it.notes, "compile_time")
+        print_to_builder(*b, "Jai_Libs_Told_%1 :: #run Jai_Libs_Testing.testing_at_compile_time(\"%2\", %3);\n", it_index, it.name, call_of(it));
+    append(*b, "main :: () {\n    name := Jai_Libs_Testing.testing_begin();\n");
     for tests {
-        append(*b, ifx it_index then "    else if " else "    if ");
-        print_to_builder(*b, "name == \"%1\" %1(%2);\n", it.name, ifx it.takes_test then "t" else "");
+        if has(it.notes, "compile_time") print_to_builder(*b, "    if name == \"%1\" Jai_Libs_Testing.testing_replay(Jai_Libs_Told_%2);\n", it.name, it_index);
+        else                             print_to_builder(*b, "    if name == \"%1\" Jai_Libs_Testing.testing_run(%2);\n", it.name, call_of(it));
     }
-    if tests.count append(*b, "    else Jai_Libs_Testing.testing_no_such_test(name);\n");
-    append(*b, "    Jai_Libs_Testing.testing_finish();\n}\n");
+    append(*b, "    Jai_Libs_Testing.testing_no_such_test(name);\n}\n");
     return builder_to_string(*b);
+}
+
+tests_run := 0;
+
+// The next test's own folder, new and empty. A short name: some tests put a socket in it, and a socket's path can be about 100 characters long.
+next_folder :: (l: Library) -> string, ok: bool {
+    tests_run += 1;
+    folder := copy_string(tprint("%/%", from_anywhere(tprint("%/%", l.folder, place_in_library(.TEST_FILES))), tests_run));
+    return folder, !file_exists(folder) && make_folder(folder);
+}
+
+show_output :: (name: string, files: string, output: string, error: string) {
+    whole := tprint("%-output.txt", files);
+    write_entire_file(whole, tprint("%1\n---- standard error ----\n%2", output, error));
+    print("---- what % printed (all of it: %) ----\n", name, whole);
+    print("%", last_part(output));
+    if error.count print("---- standard error ----\n%", last_part(error));
+    print("---- its files: % ----\n", files);
+}
+
+// Enough of a long output to see how it ended.
+last_part :: (text: string) -> string {
+    LIMIT :: 20_000;
+    shown := ifx text.count > LIMIT then from(text, text.count - LIMIT) else text;
+    line_end := ifx shown.count && !ends(shown, "\n") then "\n" else "";
+    if text.count > LIMIT return tprint("(%1 bytes before this)\n%2%3", text.count - LIMIT, shown, line_end);
+    return tprint("%1%2", shown, line_end);
 }
 
 #scope_file
 
-tests_run := 0;
+call_of :: (t: Found_Test) -> string {
+    return tprint("(t: *Jai_Libs_Testing.Test) { %1(%2); }", t.name, ifx t.takes_test then "t" else "");
+}
 
 // Returns how many tests it found.
 test_folder :: (l: Library, folder: string) -> int {
     what := tprint("tests of %", folder);
     prefix := ifx folder == l.folder then l.name else tprint("%/%", l.name, file_name_of(folder));
     files := test_files_in(folder);
-    if files.with_output      not_yet(tprint("% programs in %/tests that have an expected output", files.with_output, folder), "only `jacket test` runs those", files.with_output);
-    if files.must_not_compile not_yet(tprint("% programs in %/tests that must not compile", files.must_not_compile, folder), "only `jacket test` tries those", files.must_not_compile);
-    if !files.unit.count return 0;
-
+    others := files.must_not_compile.count + files.must_warn.count;
+    if others print("note  % programs in %/tests are for `rejections`\n", others, folder);
     rules := rules_for_library(l, tests = true);
-    r := test_program(l, folder, files.unit, rules);
-    r.folder = copy_string(tprint("%/%", from_anywhere(folder), PROGRAMS));
-    r.name = "tests";
-    program := compile(r);
-    imports := undeclared_imports(program, rules);
-    if imports.count fail(tprint("imports of the %", what), imports);
-    if !program.ok { fail(what, "they didn't compile: see the compiler's messages above"); return program.tests.count; }
-    for program.tests run_test(l, folder, tprint("test %.%", prefix, it.name), program.path, it);
-    return program.tests.count;
+    found := 0;
+    if files.unit.count {
+        r := test_program(l, folder, files.unit, rules);
+        r.folder = copy_string(tprint("%/%", from_anywhere(folder), PROGRAMS));
+        r.name = "tests";
+        program := compile(r);
+        imports := undeclared_imports(program, rules);
+        if imports.count fail(tprint("imports of the %", what), imports);
+        if !program.ok fail(what, "they didn't compile: see the compiler's messages above");
+        else for program.tests run_test(l, folder, tprint("test %.%", prefix, it.name), program.path, it);
+        found += program.tests.count;
+    }
+    for files.with_output {
+        found += 1;
+        run_program_with_output(l, folder, it, rules);
+    }
+    return found;
 }
 
 run_test :: (l: Library, folder: string, what: string, program: string, t: Found_Test) {
@@ -127,8 +149,7 @@ run_test :: (l: Library, folder: string, what: string, program: string, t: Found
     must_fail := false;
     expected_text := "";
     for t.notes {
-        if it == "slow" || it == "serial" || it == "native_only" continue;
-        if it == "compile_time" { not_yet(what, "it's a @compile_time test, which runs inside the compiler", 1); return; }
+        if it == "slow" || it == "serial" || it == "native_only" || it == "compile_time" continue;
         if it == "should_fail" { must_fail = true; continue; }
         if begins(it, "should_fail(") && ends(it, ")") {
             must_fail = true;
@@ -149,14 +170,14 @@ run_test :: (l: Library, folder: string, what: string, program: string, t: Found
         i += 3;
     }
 
-    tests_run += 1;
-    // A short name: some tests put a socket in it, and a socket's path can be about 100 characters long.
-    files := tprint("%/%", from_anywhere(tprint("%/%", l.folder, place_in_library(.TEST_FILES))), tests_run);
-    if file_exists(files) || !make_folder(files) { fail(what, tprint("can't make its temporary folder %", files)); return; }
+    files, made := next_folder(l);
+    if !made { fail(what, tprint("can't make its temporary folder %", files)); return; }
     mark := tprint("%-%", this_process(), tests_run);
-    result, output, error, timed_out := run_command(program, t.name, mark, files,
+    process_file := tprint("%-process", files);
+    result, output, error, timed_out := run_command(program, t.name, mark, files, repository, process_file,
         working_directory = from_anywhere(folder), capture_and_return_output = true,
         timeout_ms = ifx timeout_s then timeout_s * 1000 else -1);
+    if timed_out stop_group(process_file);
     outcome, text := read_outcome(output, mark);
     exited_well := result.type == .EXITED && result.exit_code == 0;
 
@@ -176,17 +197,11 @@ run_test :: (l: Library, folder: string, what: string, program: string, t: Found
     } else if must_fail && !why.count why = "it should fail, and didn't";
 
     if !why.count {
-        if outcome == "skip"       skip(what, text);
-        else if outcome == "can't" not_yet(what, tprint("it % This build's test module can't end a subtest alone", text), 1);
-        else                       pass(what);
+        if outcome == "skip" skip(what, text);
+        else                 pass(what);
         return;
     }
-    whole := tprint("%-output.txt", files);
-    write_entire_file(whole, tprint("%1\n---- standard error ----\n%2", output, error));
-    print("---- what % printed (all of it: %) ----\n", t.name, whole);
-    print("%", last_part(output));
-    if error.count print("---- standard error ----\n%", last_part(error));
-    print("---- its files: % ----\n", files);
+    show_output(t.name, files, output, error);
     fail(what, why);
 }
 
@@ -196,7 +211,7 @@ exit_code_text :: (code: s32) -> string {
     return tprint("0x%", formatInt(cast,no_check(u32) code, base = 16));
 }
 
-// The last result line with this run's mark: "pass", "skip", "fail" or "can't", and what comes after it.
+// The last result line with this run's mark: "pass", "skip" or "fail", and what comes after it.
 read_outcome :: (output: string, mark: string) -> outcome: string, text: string {
     start := tprint("@@test % ", mark);
     found := "";
@@ -215,36 +230,4 @@ read_outcome :: (output: string, mark: string) -> outcome: string, text: string 
         }
     }
     return outcome, text;
-}
-
-// Enough of a long output to see how it ended.
-last_part :: (text: string) -> string {
-    LIMIT :: 20_000;
-    shown := ifx text.count > LIMIT then from(text, text.count - LIMIT) else text;
-    line_end := ifx shown.count && !ends(shown, "\n") then "\n" else "";
-    if text.count > LIMIT return tprint("(%1 bytes before this)\n%2%3", text.count - LIMIT, shown, line_end);
-    return tprint("%1%2", shown, line_end);
-}
-
-has_expected_output :: (folder: string, file: string) -> bool {
-    base := cut(file, 0, file.count - 4);
-    for string.["stdout", "stderr", "exit"] if file_exists(tprint("%/%.%", folder, base, it)) return true;
-    return false;
-}
-
-// In the folders below tests/, whatever has neither sign is a helper that tests load.
-count_others :: (files: *Test_Files, folder: string) {
-    for folders_in(folder) {
-        inside := copy_string(tprint("%/%", folder, it));
-        for name: files_in(inside, ".jai") {
-            must_not_compile := it == "compile_fail";
-            if !must_not_compile {
-                text, ok := read_entire_file(tprint("%/%", inside, name));
-                must_not_compile = ok && begins(text, "// test: compile_fail");
-            }
-            if must_not_compile files.must_not_compile += 1;
-            else if has_expected_output(inside, name) files.with_output += 1;
-        }
-        count_others(files, inside);
-    }
 }

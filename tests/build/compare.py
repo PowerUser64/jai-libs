@@ -3,8 +3,9 @@
     python3 -I tests/build/compare.py <library>...
 
 For each library: `libs` (which downloads), `imports`, `examples` and `test`, each in a run of its own that must exit with 0 and end its results file with a DONE line.
-Then `jacket test`, as the old build runs it. Every @test procedure must be in both, with the same result, but for those the new
-build says it can't run yet (LATER). It needs Jacket on PATH. The new build is given a PATH where `jaic` and `jacket` are programs that leave a note, or on Windows one without the folders that hold them.
+`rejections` follows for a library with programs that must not compile, in parts, each part's reasons checked by check_rejections.
+Then `jacket test`, as the old build runs it. Every @test procedure and every such program must be in both, with the same result, but for those the new
+build says it can't run yet (LATER). Only examples in doc comments aren't compared. It needs Jacket on PATH. The new build is given a PATH where `jaic` and `jacket` are programs that leave a note, or on Windows one without the folders that hold them.
 """
 import json, os, re, shutil, subprocess, sys, tempfile, time
 from collections import Counter
@@ -43,6 +44,41 @@ def key(library, name):
     root, _, rest = name.rpartition("::")
     return ("" if root in ("", library) else root, rest)
 
+def programs_that_must_not_compile(folder):
+    """How many `rejections` has to try."""
+    count = 0
+    for path in folder.rglob("*.jai"):
+        if "tests" not in path.relative_to(folder).parts or ".build" in path.parts: continue
+        first = path.read_text(errors="replace").split("\n", 1)[0]
+        if first.startswith("// test:") and ("compile_fail(" in first or "warns(" in first): count += 1
+    return count
+
+def rejections(library, folder):
+    count = programs_that_must_not_compile(folder)
+    verdicts = {}
+    parts = -(-count // 27)
+    for part in range(1, parts + 1):
+        words = [f"{part}/{parts}"] if parts > 1 else []
+        name = f"rejections-{library}" + (f"-{part}-of-{parts}" if parts > 1 else "")
+        p = subprocess.run([compiler, str(REPO / "build_new.jai"), "-", "rejections", library, *words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        log = shims / f"{name}.log"
+        log.write_bytes(p.stdout)
+        reader = folder / ".build" / "programs" / ("check_rejections.exe" if os.name == "nt" else "check_rejections")
+        read = subprocess.run([str(reader), str(log), str(REPO / ".build" / "results" / f"{name}.txt")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT) if reader.exists() else None
+        out = read.stdout.decode(errors="replace") if read else p.stdout.decode(errors="replace")
+        ok = read is not None and read.returncode == 0
+        print(f"{'ok  ' if ok else 'FAIL'}  rejections {library} {' '.join(words)}: {out.splitlines()[-1] if out else ''}", flush=True)
+        if not ok: wrong.append(name); print(out[-5000:], flush=True)
+        for line in out.splitlines() + (REPO / ".build" / "results" / f"{name}.txt").read_text().splitlines():
+            m = re.match(r"(PASS|FAIL|SKIP) (\S+)\.jai(:|$)", line)
+            if m: verdicts[program_key(library, folder, m[2])] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[m[1]]
+    return verdicts
+
+def program_key(library, folder, path):
+    """bindings/sqlite/orm/tests/a/b is orm's a/b."""
+    root, _, rest = path.removeprefix(str(folder.relative_to(REPO).as_posix())).partition("/tests/")
+    return root.strip("/"), rest
+
 def compare(library):
     for command in ("libs", "imports", "examples"): new_build(command, library)
     lines, new_took = new_build("test", library)
@@ -51,6 +87,10 @@ def compare(library):
         m = re.match(r"(PASS|FAIL|SKIP|LATER) test ([\w/-]+)\.(\w+)", line)
         if m: new[m[2].partition("/")[2], m[3]] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped", "LATER": "later"}[m[1]]
     folder = next(REPO / group / library for group in ("bindings", "libs", "ports") if (REPO / group / library).is_dir())
+    for line in lines:
+        m = re.match(r"(PASS|FAIL|SKIP) program (\S+)\.jai(:|$)", line)
+        if m: new[program_key(library, folder, m[2])] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[m[1]]
+    new.update(rejections(library, folder))
     start = time.time()
     p = subprocess.run([jacket, "test", "--format", "json"], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     old_took = time.time() - start
@@ -60,12 +100,12 @@ def compare(library):
         e = json.loads(line)
         if e.get("type") != "test" or e["event"] in ("started", "slow"): continue
         kinds[e["kind"]] += 1
-        if e["kind"] == "test": old[key(library, e["name"])] = e["event"]
+        if e["kind"] in ("test", "golden", "compile_fail"): old[key(library, e["name"])] = e["event"]
     differ = {k: (old.get(k), new.get(k)) for k in old.keys() | new.keys() if old.get(k) != new.get(k) and new.get(k) != "later"}
     later = sorted(k[1] for k, v in new.items() if v == "later")
     same = sum(1 for k in old if old[k] == new.get(k))
     ok = old and not differ
-    print(f"{'ok  ' if ok else 'FAIL'}  {library}: {same} of {len(old)} tests the same; only the old build ran {dict((k, n) for k, n in kinds.items() if k != 'test')}; not here yet {later}; old {old_took:.1f} s, new {new_took:.1f} s", flush=True)
+    print(f"{'ok  ' if ok else 'FAIL'}  {library}: {same} of {len(old)} tests the same; only the old build ran {kinds['doc']} doc examples; not here yet {later}; old {old_took:.1f} s, new {new_took:.1f} s", flush=True)
     if not ok:
         wrong.append(f"{library} compared")
         print(f"old, new: {differ}\n{p.stderr.decode(errors='replace')[-3000:]}", flush=True)

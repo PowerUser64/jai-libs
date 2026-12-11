@@ -88,7 +88,7 @@ compile :: (r: Compile_Request) -> Program {
             add_once(*program.used, owner);
             if is_main_program(file.enclosing_import, r.files) add_once(*program.loaded, owner);
           case .TYPECHECKED;
-            if r.tests collect_tests(*program, cast(*Message_Typechecked) message);
+            if r.tests collect_tests(*program, cast(*Message_Typechecked) message, r.files);
           case .PHASE;
             phase := cast(*Message_Phase) message;
             if r.tests && phase.phase == .TYPECHECKED_ALL_WE_CAN && !main_added {
@@ -116,12 +116,13 @@ compile :: (r: Compile_Request) -> Program {
 
 #scope_file
 
-collect_tests :: (program: *Program, m: *Message_Typechecked) {
+collect_tests :: (program: *Program, m: *Message_Typechecked, files: [] string) {
     for m.procedure_headers {
         header := it.expression;
         is_test := false;
         for header.notes if it.text == "test" is_test = true;
-        if !is_test continue;
+        // Modules have @test procedures of their own: the official compiler's String has one, and a build once ran it as ours.
+        if !is_test || !is_one_of(get_filename(header), files) continue;
         known := false;
         for program.tests if it.name == header.name known = true;
         if known continue;

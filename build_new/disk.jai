@@ -142,6 +142,27 @@ this_process :: () -> int {
     else               return Posix.getpid();
 }
 
+// Ends every process in the group that a test made for itself and what it started. `process_file` is what the test wrote: see
+// testing/jai_libs_testing/process.jai. Nothing to do on Windows, where they go with the test.
+stop_group :: (process_file: string) {
+    #if OS != .WINDOWS {
+        if !file_exists(process_file) return;
+        text, ok := read_entire_file(process_file);
+        group := ifx ok then group_to_stop(text, this_process()) else 0;
+        if group {
+            KILL :: 9;
+            Posix.kill(cast(s32) -group, KILL);
+        }
+    }
+}
+
+// The group named in a test's file, or 0 for anything that it can't be. A signal to group 0 or 1 would reach this build, or every process there is.
+group_to_stop :: (text: string, this: int) -> int {
+    id := whole_number(trimmed(text));
+    if id <= 1 || id > 0x7fff_ffff || id == this return 0;
+    return id;
+}
+
 // "" when it isn't set, or is set to nothing.
 environment :: (name: string) -> string {
     #if OS == .WINDOWS {
