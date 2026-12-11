@@ -111,7 +111,6 @@ here: string;      // this file's folder, ending in "/"
 out: string;       // here + ".out"
 stage: string;     // out + "/stage": the import path, where each library's folder is copied
 compiler: string;
-slash_imports := false;   // `#import "a/b"` finds b in a on the import path
 testing_found := false;   // `#import "Extensions/Testing"` finds ours
 keep_programs := false;
 message_files := 0;
@@ -148,6 +147,8 @@ run_libs :: () {
     start := seconds_since_init();
     make_folder(out);
     make_folder(tprint("%/messages", out));
+    make_folder(tprint("%/questions", out));
+    make_folder(tprint("%.build", here));  // for this file's own children
     if file_exists(stage) {
         print("STOPPED: .out/stage is here from an earlier run. Delete .out/ and run again.\n");
         exit(1);
@@ -200,7 +201,7 @@ info :: (format: string, args: ..Any) { report("INFO", format, ..args); }
 // One line, without this machine's folders in it, and not too long.
 report :: (kind: string, format: string, args: ..Any) {
     text := without(tprint(format, ..args), here);
-    if text.count > 400 text.count = 400;
+    if text.count > 700 text.count = 700;
     print("% %\n", kind, text);
 }
 
@@ -214,8 +215,11 @@ Compile :: struct {
 }
 
 // Runs the compiler with these arguments in .out/work/<label>, and expects an executable named `exe` there unless it's "".
+// The first argument is the source file. The compiler keeps its object files in .build/ beside it, and the official one doesn't make
+// that folder where it can't, so it's made here for every file under .out/.
 compile :: (label: string, exe: string, arguments: ..string) -> Compile {
     result: Compile;
+    if begins(arguments[0], out) make_folder(tprint("%.build", folder_of(arguments[0])));
     dir := work_folder(label);
     command: [..] string;
     array_add(*command, compiler);
@@ -259,7 +263,7 @@ explain :: (text: string) -> string {
     }
     if symbols.count {
         b: String_Builder;
-        for symbols if it_index < 6 print_to_builder(*b, " %", it);
+        for symbols if it_index < 20 print_to_builder(*b, " %", it);
         return tprint("linking failed: % undefined symbols, first:%", symbols.count, builder_to_string(*b));
     }
     for string.["cannot find -l", "unable to find library", "cannot find /", "cannot open "] {
@@ -350,7 +354,11 @@ ask_questions :: () {
     for files_in(folder, ".jai") {
         id := cut(it, 0, it.count - 4);
         label := tprint("question %", id);
-        built := compile(label, "question", tprint("%/%", folder, it), "-import_dir", tprint("%/modules", folder),
+        // In a folder of its own that can be written to: the official compiler puts .build/ beside a program's source.
+        own := tprint("%/questions/%", out, id);
+        make_folder(own);
+        copy_file_to(tprint("%/%", folder, it), tprint("%/%", own, it));
+        built := compile(label, "question", tprint("%/%", own, it), "-import_dir", tprint("%/modules", folder),
             "-import_dir", stage, "-output_path", work_folder(label), "-exe", "question");
         if !built.ok { fail("question %: %", id, built.reason); continue; }
         ran := run_program(label, built.program);
@@ -362,7 +370,6 @@ ask_questions :: () {
         if begins(line, "PASS ")      pass("question %", rest);
         else if begins(line, "FAIL ") fail("question %", rest);
         else                          info("question %", rest);
-        if id == "import_slash"   && begins(line, "PASS ") slash_imports = true;
         if id == "import_testing" && begins(line, "PASS ") testing_found = true;
     }
 }
@@ -379,8 +386,6 @@ stage_testing :: () {
 say_how_imports_are_found :: () {
     if testing_found info("test module: `#import \"Extensions/Testing\"` finds ours, so the test files run unchanged");
     else             info("test module: `#import \"Extensions/Testing\"` doesn't find ours; that line alone is replaced in copies of the test files");
-    if slash_imports info("raw modules: `#import \"library/c\"` works, and is used as written");
-    else             info("raw modules: `#import \"library/c\"` doesn't work; in copies of the test files it becomes `#import,dir \"../c\"`");
 }
 
 check_the_kit :: () {
@@ -436,10 +441,19 @@ try_library :: (l: *Library) {
     if l.raw && l.name == "sherpa-onnx" check_with_simple_link_file(l, root);
 
     // Examples: the first, with no model, shows whether the library links and runs at all.
+    extras_tried := false;
     for l.examples {
         label := tprint("% example %", l.name, it.name);
         built := compile(label, "example", tprint("%/examples/%.jai", root, it.name), "-import_dir", stage,
             "-output_path", work_folder(label), "-exe", "example");
+        if !built.ok && l.archive.count && !extras_tried && contains(built.reason, "linking failed") {
+            fail("%: %", label, built.reason);
+            extras_tried = true;
+            if !try_with_extras(l, root) continue;
+            label = tprint("%, with csrc/crt_extras.c", label);
+            built = compile(label, "example", tprint("%/examples/%.jai", root, it.name), "-import_dir", stage,
+                "-output_path", work_folder(label), "-exe", "example");
+        }
         if !built.ok { fail("%: %", label, built.reason); continue; }
         defer discard_program(built.program);
         if it.compile_only { pass("%: compiles and links; not run, as it needs a model the kit doesn't have", label); continue; }
@@ -551,7 +565,7 @@ library_constant :: (root: string) -> string {
 
 simple_link_text :: (l: *Library, root: string, archive: string) -> string {
     text := tprint(SIMPLE_LINK_FILE, library_constant(root), archive);
-    if l.name == "ebur128" text = tprint("%ebur128_m :: #system_library,link_always \"libm\";\n", text);
+    if l.name != "blake3" text = tprint("%library_m :: #system_library,link_always \"libm\";\n", text);
     return text;
 }
 
@@ -583,6 +597,39 @@ try_simple_link_file :: (l: *Library, root: string) {
         write_entire_file(path, original);
         info("%: the raw module fails without c/link.jai's checks too, so that file isn't the cause, or not the only one", l.name);
     }
+}
+
+// The library doesn't link. A C or C++ archive may need a few symbols that a C compiler's own link adds. Add an object of our own that
+// defines them to the staged archive, where the linker looks whatever the order it was given, and go on, so that the later steps still
+// say something. The object comes from a small archive, as that's what BuildCpp makes; `ar` moves it over.
+try_with_extras :: (l: *Library, root: string) -> bool {
+    make_folder(tprint("%/csrc", out));
+    folder := tprint("%/csrc/crt_extras_%", out, flat(l.name));
+    make_folder(folder);
+    source := tprint("%/crt_extras.c", folder);
+    copy_file_to(tprint("%csrc/crt_extras.c", here), source);
+    label := tprint("% crt_extras", l.name);
+    built := compile(label, "", tprint("%build_c.jai", here), "-output_path", work_folder(label), "-exe", "worker", "-", tprint("%/libcrt_extras", folder), source);
+    moved := false;
+    if built.ok {
+        objects := tprint("%/objects", folder);
+        make_folder(objects);
+        extracted, o1, e1, t1 := run_command("ar", "x", tprint("%/libcrt_extras.a", folder), working_directory = objects,
+            capture_and_return_output = true, timeout_ms = RUN_TIMEOUT_MS);
+        command: [..] string;
+        array_add(*command, "ar", "r", tprint("%/%.a", root, l.archive));
+        for files_in(objects, "") {  // under a name of its own: `ar` replaces a member of the same name
+            copy_file_to(tprint("%/%", objects, it), tprint("%/crt_extras_%", objects, it));
+            array_add(*command, tprint("crt_extras_%", it));
+        }
+        if command.count > 3 && extracted.exit_code == 0 {
+            added, o2, e2, t2 := run_command(..command, working_directory = objects, capture_and_return_output = true, timeout_ms = RUN_TIMEOUT_MS);
+            moved = added.exit_code == 0;
+        }
+    }
+    if moved info("%: csrc/crt_extras.c is now in the staged archive, and the steps below use it", l.name);
+    else     info("%: csrc/crt_extras.c couldn't be built or added to the archive", l.name);
+    return moved;
 }
 
 // ---- Tests ----
@@ -672,7 +719,7 @@ worker_tests :: (source: string, dir: string, shared: string) {
     compiler_begin_intercept(w);
     add_build_file(source, w);
     if shared != "none" add_build_file(shared, w);
-    print("%tests %\n", WORKER, wait_for_result(w, true));
+    print("%tests %\n", WORKER, wait_for_result(w, names_declared_in(source)));
     compiler_end_intercept(w);
 }
 
@@ -683,8 +730,23 @@ set_import_path :: (options: *Build_Options, first: string) {
     options.import_path = paths;
 }
 
-// With `tests`, prints each @test procedure's name, and adds a main that calls them once everything else has been checked.
-wait_for_result :: (w: Workspace, tests := false) -> string {
+// The names a file declares: lines that start with a name and `::`, after any spaces. With one name more, so there's never none.
+names_declared_in :: (path: string) -> [] string {
+    names: [..] string;
+    array_add(*names, "");
+    for line: lines_of(read_entire_file(path)) {
+        start := 0;
+        while start < line.count && line[start] == #char " " start += 1;  // inside an #if
+        n := start;
+        while n < line.count && is_name_byte(line[n]) n += 1;
+        if n > start && begins(cut(line, n, line.count - n), " ::") array_add(*names, cut(line, start, n - start));
+    }
+    return names;
+}
+
+// With `declared`, the names to take tests from, prints each @test procedure's name among them, and adds a main that calls them once everything else has been checked.
+wait_for_result :: (w: Workspace, declared: [] string = .[]) -> string {
+    tests := declared.count > 0;
     Found :: struct { name: string; takes_test: bool; }
     found: [..] Found;
     added := false;
@@ -699,7 +761,8 @@ wait_for_result :: (w: Workspace, tests := false) -> string {
                 header := it.expression;
                 is_test := false;
                 for note: header.notes if note.text == "test" is_test = true;
-                if !is_test continue;
+                // Other modules have procedures noted @test too, the official compiler's own among them.
+                if !is_test || !has(declared, header.name) continue;
                 known := false;
                 for f: found if f.name == header.name known = true;
                 if known continue;
@@ -742,26 +805,25 @@ testing_module_renamed :: () -> bool { return file_exists(tprint("%/testing_rena
 // ---- Copies ----
 
 // Copies a library's folder to .out/stage/<name>. Files are copied as they are, except that the test files' imports are
-// changed if this compiler can't find a module with a slash in its name.
+// changed if this compiler doesn't find our test module under the name they use.
 make_stage :: (name: string, source: string) {
     root := tprint("%/%", stage, name);
     copy_folder(source, root);
-    if testing_found && slash_imports return;
-    if !testing_found write_entire_file(tprint("%/testing_renamed.txt", out), "The test files' copies import jai_libs_testing.\n");
-    rename_imports(root, name);
+    if testing_found return;
+    write_entire_file(tprint("%/testing_renamed.txt", out), "The test files' copies import jai_libs_testing.\n");
+    rename_imports(root);
 }
 
-rename_imports :: (folder: string, library: string) {
+rename_imports :: (folder: string) {
     for files_in(folder, ".jai") {
         path := tprint("%/%", folder, it);
         text, ok := read_entire_file(path);
         if !ok continue;
         changed := text;
-        if !testing_found changed = with_replaced(changed, "#import \"Extensions/Testing\"", "#import \"jai_libs_testing\"");
-        if !slash_imports changed = with_replaced(changed, tprint("#import \"%/c\"", library), "#import,dir \"../c\"");
+        changed = with_replaced(changed, "#import \"Extensions/Testing\"", "#import \"jai_libs_testing\"");
         if changed != text write_entire_file(path, changed);
     }
-    for folders_in(folder) if it != "models" && it != "lib" && it != "c" rename_imports(tprint("%/%", folder, it), library);
+    for folders_in(folder) if it != "models" && it != "lib" && it != "c" rename_imports(tprint("%/%", folder, it));
 }
 
 copy_folder :: (from: string, to: string) {
@@ -819,6 +881,13 @@ folders_in :: (path: string) -> [] string {
 }
 
 // ---- Strings ----
+
+// Up to and with the last slash.
+folder_of :: (path: string) -> string {
+    n := path.count;
+    while n > 0 && path[n-1] != #char "/" && path[n-1] != #char "\\" n -= 1;
+    return cut(path, 0, n);
+}
 
 cut :: (s: string, start: int, count: int) -> string {
     r: string;

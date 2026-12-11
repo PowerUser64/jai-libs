@@ -9,7 +9,7 @@ compare_types :: (name: string, $a: Type, $b: Type) {
     if a_info.type == .STRUCT && b_info.type == .STRUCT {
         structs += 1;
         compare_numbers(tprint("% size", name), size_of(a), size_of(b));
-        compare_numbers(tprint("% alignment", name), align_of(a), align_of(b));
+        compare_numbers(tprint("% alignment", name), alignment_of(a), alignment_of(b));
         compare_fields(name, cast(*Type_Info_Struct) a_info, cast(*Type_Info_Struct) b_info);
     } else if a_info.type == .ENUM && b_info.type == .ENUM {
         enums += 1;
@@ -44,6 +44,13 @@ compare_done :: () {
 is_procedure :: (T: Type) -> bool { return (cast(*Type_Info) T).type == .PROCEDURE; }
 
 #scope_file
+
+// How far one byte pushes a T along. The official compiler has no align_of.
+Pushed :: struct(T: Type) { byte: u8; value: T; }
+alignment_of :: ($T: Type) -> int {
+    for type_info(Pushed(T)).members if it.name == "value" return it.offset_in_bytes;
+    return -1;
+}
 
 facts, differences, structs, fields, enums, members, procedures, constants, other_types: int;
 
@@ -134,5 +141,5 @@ describe :: (info: *Type_Info) -> string {
             if procedure.procedure_flags & .IS_C_CALL append(*b, " #c_call");
             return builder_to_string(*b);
     }
-    return tprint("%", cast(Type) info);
+    return tprint("a type of kind %", info.type);  // the official compiler has no cast from a *Type_Info to a Type
 }

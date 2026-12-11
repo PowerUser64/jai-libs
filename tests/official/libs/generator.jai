@@ -61,6 +61,9 @@ try_the_generator :: (wanted: [] string) {
         else     fail("generator option %: %", it.name, problem);
     }
 
+    // Our scripts write `#import,dir "../../../tools/translate"`, which from .out/generated_work/<library>/tools is this.
+    make_folder(tprint("%/tools", out));
+    copy_folder(tprint("%generate/translate", here), tprint("%/tools/translate", out));
     for GENERATED_LIBRARIES {
         if wanted.count && !has(wanted, it) continue;
         if !file_exists(tprint("%generate/%", here, it)) { fail("generator %: its header isn't in the kit", it); continue; }
@@ -223,10 +226,45 @@ END);
     else          fail("generator %: a program with only the options that work here (%): %", name, used, problem);
     if by_options keep_generated(name, "by_working_options", second);
 
-    // 3. Does it compile, and does it agree with ours?
+    // 3. The library on top of what our script made, or else what the working options made, in place of our committed c/module.jai.
+    if !by_script && by_options copy_file_to(second, script);
+    if by_script || by_options use_generated(name, root, ifx by_script then "our script's" else "the working options'");
+
+    // 4. Does it compile, and does it agree with ours?
     if by_script  check_generated(name, "by our script", root, script);
     if by_options check_generated(name, "by working options", root, second);
     file_delete(tprint("%/%", root, archive));  // sherpa-onnx's is 77 MB
+}
+
+// `root` has the script's c/module.jai, c/link.jai and the archive. With the library's own files beside them it's the library, under
+// its name, on the import path generated_work/.
+use_generated :: (name: string, root: string, whose: string) {
+    committed := tprint("%libs/%", here, name);
+    for files_in(committed, ".jai") copy_file_to(tprint("%/%", committed, it), tprint("%/%", root, it));
+    copy_folder(tprint("%/examples", committed), tprint("%/examples", root));
+    work := tprint("%/generated_work", out);
+    label := tprint("% on the generated module", name);
+    whole := compile_module(label, name, tprint("%/module.jai", root), work, "all");
+    if whole.ok pass("% (%): every procedure type-checks", label, whose);
+    else        fail("% (%): %", label, whose, whole.reason);
+    names := string.["hello", "transcribe_file"];
+    for names {
+        if it_index == 1 && name != "sherpa-onnx" break;
+        example := tprint("%, example %", label, it);
+        built := compile(example, "example", tprint("%/examples/%.jai", root, it), "-import_dir", work, "-output_path", work_folder(example), "-exe", "example");
+        if !built.ok { fail("%: %", example, built.reason); continue; }
+        ran: Run;
+        if it_index == 0 ran = run_program(example, built.program);
+        else {
+            model := tprint("%/%/%", stage, name, OFFLINE_MODEL);
+            if !file_exists(model) { discard_program(built.program); skipped_step("%: compiles and links; its model isn't in the kit", example); continue; }
+            ran = run_program(example, built.program, model, tprint("%/%/%", stage, name, CLIP));
+            if ran.ok && !contains(ran.output, CLIP_TEXT) { ran.ok = false; ran.ended = "it ran, but without the clip's text"; }
+        }
+        discard_program(built.program);
+        if ran.ok pass("%: ran%", example, ifx it_index == 1 then ", and heard the clip's text" else "");
+        else { save_messages(tprint("% run", example), ran.output); fail("%: built, but running it failed (%)", example, ran.ended); }
+    }
 }
 
 // The options in a script, as its own text names them.

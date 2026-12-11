@@ -71,6 +71,11 @@ for lib in sherpa-onnx ebur128; do
     done
 done
 
+# The scripts import tools/translate, by its place in the repository. generator.jai puts it there.
+git -C "$repo" archive "$commit" tools/translate | tar -x -C "$work"
+command rm -rf "$work/tools/translate/tests"
+cp -R "$work/tools/translate" "$kit/generate/translate"
+
 # 3. C sources, as text.
 mkdir -p "$kit/sources/blake3" "$kit/sources/ebur128" "$work/c"
 zip=$(fetch "$(constant bindings/blake3/tools/build_libs.jai URL)" "$(constant bindings/blake3/tools/build_libs.jai SHA256)")

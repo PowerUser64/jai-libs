@@ -2,6 +2,7 @@
 // here isn't reported as a failure, no PASS elsewhere in the report means anything.
 #import "Basic";
 #import "Extensions/Testing";
+#import,dir "../elsewhere";
 
 Pair :: struct { a: s32; b: string; }
 Color :: enum u8 { RED; GREEN; }
@@ -17,6 +18,7 @@ right_expectations :: (t: *Test) {
     expect_equal(Pair.{1, "x"}, Pair.{1, "x"});
     expect_near(1.0, 1.05, 0.1);
     require(true);
+    expect_equal(elsewhere_value(), 2);
 } @test
 
 wrong_number :: (t: *Test)    { expect_equal(2 + 2, 5); } @test
