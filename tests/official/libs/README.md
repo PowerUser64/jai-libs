@@ -23,7 +23,7 @@ The same commit gives the same files. What isn't in the repository is downloaded
 `--no-models` leaves out the models (17 MB in all then), and `--streaming` adds the streaming recognizer (44 MB more, which lets 4 more tests run).
 `licenses/NOTICE.txt` says where each part comes from and under which terms.
 
-The kit's one compiled file is `archives/sherpa-onnx-linux-x64.tar.gz`, the static archive this project publishes: building
+The kit's one compiled file is `archives/sherpa-onnx-linux-x64.tar.gz`, the static archive this project publishes, with at most one byte changed (below): building
 sherpa-onnx and ONNX Runtime there isn't practical. `ebur128` and `blake3` are built on the spot from upstream's C files with the
 compiler's own `BuildCpp` module, which needs a C compiler. BLAKE3 is built without its SIMD versions.
 
@@ -142,11 +142,12 @@ fail in that kit: a second attempt with an empty program counted. The files brou
 
 ### Jacket
 
-0.45.0, Linux x64, 2026-12-11, in a sandbox without network, in about 30 s: 216 PASS, 0 FAIL, 11 SKIP, 0 UNASKED.
+0.45.0, Linux x64, 2026-12-11, in a sandbox without network, in about 30 s: 193 PASS, 0 FAIL, 11 SKIP, 0 UNASKED. (It was 216 with the questions
+that `assemble.sh` now leaves out.)
 
 | | PASS | FAIL | SKIP |
 | --- | --- | --- | --- |
-| questions | 24 | 0 | 0 |
+| questions | 1 | 0 | 0 |
 | kit | 2 | 0 | 0 |
 | sherpa-onnx | 50 | 0 | 10 |
 | midi | 42 | 0 | 0 |
