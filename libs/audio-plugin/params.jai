@@ -188,7 +188,7 @@ write_param :: (user: *void, param: Param_Info, value: float64) {
 // `value` within the parameter's range, and rounded to a whole number if it's stepped. NaN gives the default.
 clamp_param :: (param: Param_Info, value: float64) -> float64 {
     v := value;
-    if v != v return param.default_value;
+    if !(v == v) return param.default_value;
     if v < param.min v = param.min;
     if v > param.max v = param.max;
     if param.flags & .STEPPED v = floor(v + 0.5);
@@ -293,7 +293,7 @@ join_runtime_params :: (fixed: [] Param_Info, extra: [] Param_Info, struct_size:
 param_to_normalized :: (p: Param_Info, plain: float64) -> float64 #no_context {
     if !(p.max > p.min) return 0;
     v := plain;
-    if v != v || v <= p.min return 0;
+    if !(v == v) || v <= p.min return 0;
     if v >= p.max return 1;
     n: float64;
     if p.flags & .STEPPED n = (v - p.min) / (p.max - p.min);
@@ -311,7 +311,7 @@ param_to_normalized :: (p: Param_Info, plain: float64) -> float64 #no_context {
 // steps, value min + k for n in [k / (s+1), (k+1) / (s+1)). No context: safe on the audio thread.
 param_from_normalized :: (p: Param_Info, normalized: float64) -> float64 #no_context {
     n := normalized;
-    if n != n || n <= 0 return p.min;
+    if !(n == n) || n <= 0 return p.min;
     if n >= 1 return p.max;
     if p.flags & .STEPPED {
         steps := p.max - p.min;

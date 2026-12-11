@@ -37,7 +37,7 @@ measure_frequency :: (samples: [] float32, rate := 44100) -> float64 {
 }
 
 finite :: (samples: [] float32) -> bool {
-    for samples if it != it || it > 1.0e6 || it < -1.0e6 return false;
+    for samples if !(it == it) || it > 1.0e6 || it < -1.0e6 return false;
     return true;
 }
 
