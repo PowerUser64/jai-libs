@@ -4106,8 +4106,10 @@ an_entry_with_a_slash_cant_reach_through_a_link :: (t: *Test) {
     copy, error := clone(file_url(c.path), copy_path);
     defer close(*copy);
     expect(error.code == .OK, error_text(error));
+    // Where core.symlinks is off, as on Windows by default, the clone has a file there. This puts the link it stands for.
     turn_symlinks_on(*copy, copy_path);
-    expect_equal(checkout_head(copy, .{ strategy = .FORCE }).code, Git_Error_Code.OK);
+    expect(delete_link(tprint("%/l", copy_path)));
+    expect(make_symlink(c.outside_folder, tprint("%/l", copy_path), to_folder = true));
     expect_equal(read_file(t, tprint("%/l/f.txt", copy_path)), OUTSIDE_TEXT); // Through the link.
 
     for string.["second", "third"] {
