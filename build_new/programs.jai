@@ -35,7 +35,6 @@ program_request :: (l: Library, folder: string, file: string, rules: Import_Rule
     r.label = in_repository(file);
     r.run_in = copy_string(folder_of(file));
     r.tests = false;
-    r.folder = copy_string(tprint("%/%", from_anywhere(folder), PROGRAMS));
     r.name = copy_string(tprint("program_%", without_jai(file_name_of(file))));
     return r;
 }
@@ -44,8 +43,8 @@ compare_output :: (l: Library, folder: string, what: string, file: string, progr
     imports := undeclared_imports(program, rules);
     if imports.count fail(tprint("imports of %", what), imports);
     if !program.ok { fail(what, "it doesn't compile: see the compiler's messages above"); return; }
-    files, made := next_folder(l);
-    if !made { fail(what, tprint("can't make a folder for what it prints: %", files)); return; }
+    number, files, problem := next_folder();
+    if problem.count { fail(what, tprint("can't make a folder for what it prints: %", problem)); return; }
     result, output, error, timed_out := run_command(program.path, working_directory = from_anywhere(folder), capture_and_return_output = true,
         timeout_ms = ifx h.timeout_s then h.timeout_s * 1000 else -1);
     expected := without_jai(file);
@@ -63,7 +62,7 @@ compare_output :: (l: Library, folder: string, what: string, file: string, progr
     if !why.count why = difference(expected, "stdout", output);
     if !why.count why = difference(expected, "stderr", error);
     if !why.count { pass(what); return; }
-    show_output(file_name_of(file), files, output, error);
+    show_output(file_name_of(file), number, files, output, error);
     fail(what, why);
 }
 

@@ -33,7 +33,10 @@
 #load "build_new/disk.jai";
 #load "build_new/libraries.jai";
 #load "build_new/packages.jai";
-#load "build_new/deleting.jai";
+#load "build_new/owned.jai";
+#if OS == .WINDOWS #load "build_new/owned_windows.jai";
+else               #load "build_new/owned_posix.jai";
+#load "build_new/install.jai";
 #load "build_new/lock.jai";
 #load "build_new/results.jai";
 #load "build_new/compile.jai";
@@ -100,8 +103,12 @@ build :: () {
     if has(BUILT_WITH_A_COMPILER, l.folder) && command != "libs" { refuse(tprint("`% %` can't run here yet: its plugins are built by scripts that start the compiler. The old build does it", command, l.name)); return; }
 
     results_name := ifx parts then tprint("%-%-of-%", l.name, part, parts) else l.name;
+    // Before anything is written. A second run would write the same results.
+    held, lock_problem := take_lock(l, BUILD_LOCKS);
+    if !held { refuse(lock_problem); return; }
     problem = begin_results(command, results_name);
-    if problem.count { refuse(problem); return; }
+    if !problem.count problem = begin_run(l);
+    if problem.count { release_lock(l, BUILD_LOCKS); refuse(problem); return; }
     print("% % on %\n", command, l.name, HOST);
     if command == {
         case "libs";     provide_archive(l, options);
@@ -110,7 +117,10 @@ build :: () {
         case "test";     test_library(l);
         case "rejections"; try_rejections(l, part, parts);
     }
-    finish_results(command, results_name);
+    end_run(keep = command == "rejections");   // check_rejections is in it
+    error := finish_results(command, results_name);
+    release_lock(l, BUILD_LOCKS);
+    if error.count compiler_report(error);
 }
 
 // Says why nothing was done, and makes the compiler exit with an error.

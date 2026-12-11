@@ -3,7 +3,8 @@
 //
 //     a test is     a procedure at file level, noted @test after its body, that takes nothing or a *Test (testing/jai_libs_testing)
 //     it runs in    a process of its own, in the library's folder, with a temporary folder of its own (temp_dir) that's new and empty
-//     @timeout(n)   it's killed after n seconds, with whatever it started, and fails; 0 is never. 120 without the note
+//     @timeout(n)   it's killed after n seconds, with what it started, and fails; 0 is never. 120 without the note. What it started is stopped when it passes
+//                   too. A process that makes a session of its own gets away
 //     @serial       nothing else runs at the same time: true of every test here, as they run one after another
 //     @slow         it takes long: only a remark here
 //     @native_only  it isn't for an interpreter: only a remark here, where every test is compiled
@@ -25,20 +26,10 @@ STARTS_A_COMPILER :: string.[
 test_library :: (l: Library) {
     what := tprint("tests of %", l.name);
     if archive_missing(l) { fail(what, tprint("its archive isn't here. %", how_to_get_archive(l))); return; }
-    // Last time's temporary folders, so that no test can find another run's files.
-    problem := delete_build_folder(l.folder, .TEST_FILES);
-    if problem.count { fail(what, problem); return; }
-
     found := 0;
     for folders_with_tests(l) found += test_folder(l, it);
     if !found fail(what, "no tests were found");
     not_yet(tprint("examples in the doc comments of %", l.name), "only `jacket test` compiles and runs those", 0);
-
-    // A failure's files stay, to be looked at.
-    if !failed {
-        problem = delete_build_folder(l.folder, .TEST_FILES);
-        if problem.count print("note  %. The next run tries again\n", problem);
-    }
 }
 
 // The library's folder, and those of modules inside it that have tests of their own, such as bindings/sqlite/orm.
@@ -86,17 +77,18 @@ test_main :: (tests: [] Found_Test) -> string {
 
 tests_run := 0;
 
-// The next test's own folder, new and empty. A short name: some tests put a socket in it, and a socket's path can be about 100 characters long.
-next_folder :: (l: Library) -> string, ok: bool {
+// The next test's own folder in this run's, new and empty. A short name: some tests put a socket in it, and a socket's path can be about 100 characters long.
+next_folder :: () -> number: string, path: string, problem: string {
     tests_run += 1;
-    folder := copy_string(tprint("%/%", from_anywhere(tprint("%/%", l.folder, place_in_library(.TEST_FILES))), tests_run));
-    return folder, !file_exists(folder) && make_folder(folder);
+    number := copy_string(tprint("t/%", tests_run));
+    problem := make_folders(this_run, number);
+    return number, path_of(this_run, number), problem;
 }
 
-show_output :: (name: string, files: string, output: string, error: string) {
-    whole := tprint("%-output.txt", files);
-    write_entire_file(whole, tprint("%1\n---- standard error ----\n%2", output, error));
-    print("---- what % printed (all of it: %) ----\n", name, whole);
+show_output :: (name: string, number: string, files: string, output: string, error: string) {
+    not_written := write_file(this_run, tprint("%-output.txt", number), tprint("%1\n---- standard error ----\n%2", output, error));
+    if not_written.count print("note  %\n", not_written);
+    print("---- what % printed (all of it: %-output.txt) ----\n", name, files);
     print("%", last_part(output));
     if error.count print("---- standard error ----\n%", last_part(error));
     print("---- its files: % ----\n", files);
@@ -128,14 +120,14 @@ test_folder :: (l: Library, folder: string) -> int {
     found := 0;
     if files.unit.count {
         r := test_program(l, folder, files.unit, rules);
-        r.folder = copy_string(tprint("%/%", from_anywhere(folder), PROGRAMS));
         r.name = "tests";
         program := compile(r);
         imports := undeclared_imports(program, rules);
         if imports.count fail(tprint("imports of the %", what), imports);
+        for program.same_names fail(tprint("test %.%", prefix, it), "two tests have this name, so neither was run");
         if !program.ok fail(what, "they didn't compile: see the compiler's messages above");
         else for program.tests run_test(l, folder, tprint("test %.%", prefix, it.name), program.path, it);
-        found += program.tests.count;
+        found += program.tests.count + program.same_names.count;
     }
     for files.with_output {
         found += 1;
@@ -170,14 +162,15 @@ run_test :: (l: Library, folder: string, what: string, program: string, t: Found
         i += 3;
     }
 
-    files, made := next_folder(l);
-    if !made { fail(what, tprint("can't make its temporary folder %", files)); return; }
-    mark := tprint("%-%", this_process(), tests_run);
+    number, files, problem := next_folder();
+    if problem.count { fail(what, tprint("can't make its temporary folder: %", problem)); return; }
     process_file := tprint("%-process", files);
+    mark := tprint("%-%", this_process(), tests_run);
     result, output, error, timed_out := run_command(program, t.name, mark, files, repository, process_file,
         working_directory = from_anywhere(folder), capture_and_return_output = true,
         timeout_ms = ifx timeout_s then timeout_s * 1000 else -1);
-    if timed_out stop_group(process_file);
+    // What it left running goes too, before anything else is compiled, run or deleted: see owned.jai.
+    stop_group(process_file);
     outcome, text := read_outcome(output, mark);
     exited_well := result.type == .EXITED && result.exit_code == 0;
 
@@ -191,7 +184,7 @@ run_test :: (l: Library, folder: string, what: string, program: string, t: Found
     else if !exited_well                     why = tprint("ended with exit code % %", exit_code_text(result.exit_code), ifx outcome.count then "after its result" else "without a result");
     else if !outcome.count                   why = "its program ended early, with exit code 0 and without a result";
 
-    if must_fail && !timed_out && why.count && (outcome == "fail" || !exited_well) {
+    if must_fail && !timed_out && result.type != .FAILED_TO_LAUNCH && why.count && (outcome == "fail" || !exited_well) {
         if !expected_text.count || holds(output, expected_text) || holds(error, expected_text) { pass(what); return; }
         why = tprint("it failed, as it should, but without saying \"%\": %", expected_text, why);
     } else if must_fail && !why.count why = "it should fail, and didn't";
@@ -201,7 +194,7 @@ run_test :: (l: Library, folder: string, what: string, program: string, t: Found
         else                 pass(what);
         return;
     }
-    show_output(t.name, files, output, error);
+    show_output(t.name, number, files, output, error);
     fail(what, why);
 }
 

@@ -1,56 +1,70 @@
-// One `libs` at a time works on a library's archive. The lock is the folder <library>/lib/<platform>.lock, whose file `pid` says which
-// process on which machine holds it. It's the same lock as the old build.jai's, so the two keep out of each other's way too.
+// Locks. Each is a folder whose file `pid` says which process on which machine holds it. There are two kinds, both in the library:
 //
-// A second `libs` fails, naming the first, while that process is alive, and takes the lock over once it isn't, so Ctrl-C needs no
-// cleaning up. It also fails, saying what to delete, when the process ID has since gone to another program, or is from another
-// machine or container, where it means nothing here. A lock from this computer before it restarted is taken over, where the computer has a
-// machine ID to show that it's the same one.
+//     lib/<platform>.lock        held while `libs` works on its archive, or looks at it for another library or example that needs it. It's the old build.jai's lock
+//                                too, so the two builds keep out of each other's way
+//     .build/new-build.lock      held for a whole run of this build on the library, whatever the command. So two runs never share a folder for their programs, or
+//                                write the same results
+//
+// A second run fails, naming the first, while that process is alive, and takes the lock over once it isn't, so Ctrl-C needs no cleaning up. It also fails, saying
+// what to delete, when the process ID has since gone to another program, or is from another machine or container, where it means nothing here. A lock from this
+// computer before it restarted is taken over, where the computer has a machine ID to show that it's the same one.
 
 LOCK_OWNER :: "pid";
 
-// How a compiled tool knows that it works for whoever holds the lock: see archive_tool.jai.
-lock_text :: () -> string { return tprint("%\n%\n", this_process(), this_machine()); }
+Lock_Kind :: struct { lock: Place; stale: Place; what: string; }
+LIB_LOCKS   :: Lock_Kind.{.LIB_LOCK, .LIB_STALE_LOCK, "`libs`"};
+BUILD_LOCKS :: Lock_Kind.{.BUILD_LOCK, .BUILD_STALE_LOCK, "run of this build"};
 
-// Whether to go on, whether it did so holding the lock, and if not, why.
-take_lock :: (l: Library) -> go_on: bool, held: bool, problem: string {
-    lock := from_anywhere(tprint("%/%", l.folder, place_in_library(.LOCK)));
-    make_folder(from_anywhere(tprint("%/lib", l.folder)));
+// Whether the lock is held now, and if not, why. `can_not_write` is true when there's no lock, yet this process can't make one: then it can't
+// change anything there either, and can still use what's there.
+take_lock :: (l: Library, kind: Lock_Kind) -> held: bool, problem: string, can_not_write: bool {
+    lock := owned(l.folder, kind.lock);
     for attempt: 1..2 {
-        if make_new_folder(lock) {
-            // Without the file it still keeps others out, but they can't tell when its owner is gone.
-            if !write_entire_file(tprint("%/%", lock, LOCK_OWNER), lock_text()) print("note  couldn't write who holds %\n", lock);
-            return true, true, "";
+        made_problem, taken := make_place(lock, new = true);
+        if !made_problem.count {
+            written := write_file(lock, LOCK_OWNER, tprint("%\n%\n", this_process(), this_machine()));
+            if !written.count return true, "", false;
+            // A lock that names nobody would stop everyone until it's deleted by hand.
+            clear_place(lock);
+            return false, written, true;
         }
-        // Nothing there, yet it can't be made: lib/ can't be written. Nor can another `libs`, and what's here may be all that's wanted.
-        if !file_exists(lock) return true, false, "";
-        owner, machine, known := lock_owner(lock);
-        if !known return false, false, tprint("another `libs` is working on it, or was stopped just as it started, as its lock names no process. If none is running, delete the folder %", lock);
+        // It can be a link, or be in a folder that is one. Then it isn't a lock, and nothing was made.
+        if !taken return false, made_problem, kind_of(lock) == .NOTHING;
+        path := path_of(lock);
+        if kind_of(lock) != .FOLDER return false, tprint("% isn't a lock of this build's, so it stays. Delete it", path), false;
+        owner, machine, known := lock_owner(path);
+        if !known return false, tprint("another % is working on it, or was stopped just as it started, as its lock names no process. If none is running, delete the folder %", kind.what, path), false;
         // One from this computer before a restart is taken over, but only if it really was written before this boot. A boot ID can be
         // faked, as in a mount namespace, while its owner runs; and a cloned virtual machine or a sandbox sharing this one's machine
         // ID and host name has its own processes, so an ID dead here may be alive there.
         here := this_machine();
-        restarted := machine.count > 0 && restarted_since(machine, here) && written_before_this_boot(tprint("%/%", lock, LOCK_OWNER));
-        if machine.count && machine != here && !restarted return false, false, tprint("another `libs` (process %, on %) is working on it, or was: on another machine, in another container, or here before a restart. From here, %, there's no telling if that's still running. If it isn't, delete the folder %", owner, machine, here, lock);
-        if !restarted && process_is_alive(owner) return false, false, tprint("another `libs` (process %) is working on it. If none is running, that ID has gone to another program: delete the folder %", owner, lock);
-        // Renamed first, as only one can do that, and checked after, in case another took the lock over since it was read.
-        stale := from_anywhere(tprint("%/%", l.folder, place_in_library(.STALE_LOCK, this_process())));
-        if !file_move(lock, stale) return false, false, tprint("a `libs` that's gone (process %) left a lock that can't be removed: delete the folder %", owner, lock);
-        still, still_machine := lock_owner(stale);
-        if still != owner || still_machine != machine {
-            file_move(stale, lock);
-            return false, false, tprint("another `libs` is working on it. If none is running, delete the folder %", lock);
+        restarted := machine.count > 0 && restarted_since(machine, here) && written_before_this_boot(tprint("%/%", path, LOCK_OWNER));
+        if machine.count && machine != here && !restarted return false, tprint("another % (process %, on %) is working on it, or was: on another machine, in another container, or here before a restart. From here, %, there's no telling if that's still running. If it isn't, delete the folder %", kind.what, owner, machine, here, path), false;
+        if !restarted && process_is_alive(owner) return false, tprint("another % (process %) is working on it. If none is running, that ID has gone to another program: delete the folder %", kind.what, owner, path), false;
+        // Renamed first, as only one can do that, and looked at after: another run may have taken the lock over since it was read, and then it goes back. Should a
+        // third run make a lock in that moment, it can't go back, and two would be at work. So the tool that installs an archive looks for its own lock again first.
+        stale := owned(l.folder, kind.stale, copy_string(tprint("%", this_process())));
+        moved := move_place(lock, stale);
+        if moved.count return false, tprint("a % that's gone (process %) left a lock that can't be removed: %", kind.what, owner, moved), false;
+        still, still_machine := lock_owner(path_of(stale));
+        if !same_owner(owner, machine, still, still_machine) {
+            move_place(stale, lock);
+            return false, tprint("another % is working on it. If none is running, delete the folder %", kind.what, path), false;
         }
-        leftover := delete_build_folder(l.folder, .STALE_LOCK, this_process());
+        leftover := clear_place(stale);
         if leftover.count print("note  %\n", leftover);
-        if restarted print("note  % was left locked by a `libs` (process %) on this computer before it restarted, so taking it over\n", l.name, owner);
-        else         print("note  % was left locked by a `libs` that's gone (process %), so taking it over\n", l.name, owner);
+        if restarted print("note  % was left locked by a % (process %) on this computer before it restarted, so taking it over\n", l.name, kind.what, owner);
+        else         print("note  % was left locked by a % that's gone (process %), so taking it over\n", l.name, kind.what, owner);
     }
-    return false, false, tprint("another `libs` is working on it. If none is running, delete the folder %", lock);
+    return false, tprint("another % is working on it. If none is running, delete the folder %", kind.what, path_of(lock)), false;
 }
 
-release_lock :: (l: Library) {
-    problem := delete_build_folder(l.folder, .LOCK);
-    if problem.count print("note  %. The next `libs` takes it over\n", problem);
+// Whether the lock that was moved aside is the one that was looked at.
+same_owner :: (id: int, machine: string, still: int, still_machine: string) -> bool { return id == still && machine == still_machine; }
+
+release_lock :: (l: Library, kind: Lock_Kind) {
+    problem := clear_place(owned(l.folder, kind.lock));
+    if problem.count print("note  %. The next run takes it over\n", problem);
 }
 
 // Who a lock says owns it: on one line the process ID, on the next the machine. There's no ID a moment after a lock is made, and

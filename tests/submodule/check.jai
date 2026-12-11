@@ -214,10 +214,10 @@ no_other_network_path :: (repo: string, scratch: string) {
     check(!contains(found_in_trial, "innocent"), "the search leaves ordinary git alone", found_in_trial);
 
     found := without_exemptions(repo, network_scripts(repo));
-    want := "bindings/kbtextshape/tools/oracle/make_golden.py\nbuild_new/archive_tool.jai\nlibs/audio-plugin/tools/build_vst3_validator.jai\nlibs/audio-plugin/tools/fetch_validator.jai\ntests/submodule/download.jai\ntools/build_common.jai";
+    want := "bindings/kbtextshape/tools/oracle/make_golden.py\nbuild_new/archive_tool.jai\nlibs/audio-plugin/tools/build_vst3_validator.jai\nlibs/audio-plugin/tools/fetch_validator.jai\ntests/build/check.py\ntests/submodule/download.jai\ntools/build_common.jai";
     check(found == want, "the only scripts that can reach the network are the guarded ones", found);
     // download.jai is here for its server, on loopback, which it needs to count what tools/build_common.jai connects to.
-    for string.["build_new/archive_tool.jai", "libs/audio-plugin/tools/build_vst3_validator.jai", "libs/audio-plugin/tools/fetch_validator.jai", "bindings/kbtextshape/tools/oracle/make_golden.py", "tests/submodule/download.jai"] {
+    for string.["build_new/archive_tool.jai", "tests/build/check.py", "libs/audio-plugin/tools/build_vst3_validator.jai", "libs/audio-plugin/tools/fetch_validator.jai", "bindings/kbtextshape/tools/oracle/make_golden.py", "tests/submodule/download.jai"] {
         text := read_entire_file(tprint("%/%", repo, it));
         check(contains(text, "die_if_offline") || contains(text, "JAI_LIBS_OFFLINE"), tprint("% checks for offline", it));
     }

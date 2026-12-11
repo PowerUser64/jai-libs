@@ -28,10 +28,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
-      - name: Which folders may be deleted, decided on a made-up disk
-        run: jaic tests/build/deletion.jai
-      - name: Deleting, in a new folder of the runner's temporary one
-        run: jaic tests/build/deletion.jai - real "${{ runner.temp }}"
+      - name: Only owned.jai changes the disk
+        run: ${{ matrix.python }} -I tests/build/writes.py
+      - name: What may be asked of it, deciding only
+        run: jaic tests/build/owned.jai
+      - name: Writing, moving and deleting, in a new folder of the runner's temporary one
+        run: jaic tests/build/owned.jai - real "${{ runner.temp }}"
       - name: Downloads, locks, old builds, and every way a test can end
         if: ${{ !cancelled() }}
         run: ${{ matrix.python }} tests/build/check.py "$(${{ matrix.python }} -c "import shutil; print(shutil.which('jaic'))")" "${{ runner.temp }}/check" --net

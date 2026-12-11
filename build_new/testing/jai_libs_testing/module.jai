@@ -42,7 +42,7 @@ expect :: (condition: bool, message := "", loc := #caller_location) -> bool {
     return condition;
 }
 
-// Checks that two values are equal: numbers by value whatever their types, strings by bytes, arrays and structs by what's in
+// Checks that two values are equal: whole numbers by value whatever their types, floats by value, but never one with the other, strings by bytes, arrays and structs by what's in
 // them, pointers by address. Returns whether they are.
 expect_equal :: (got: $T, want: $U, message := "", loc := #caller_location) -> bool {
     g := got;
@@ -302,7 +302,9 @@ values_equal :: (a: *void, a_type: *Type_Info, b: *void, b_type: *Type_Info) -> 
     b_info := without_wrapping(b_type);
 
     if is_number(a_info) && is_number(b_info) {
-        if a_info.type == .FLOAT || b_info.type == .FLOAT return read_float(a, a_info) == read_float(b, b_info);
+        if a_info.type == .FLOAT && b_info.type == .FLOAT return read_float(a, a_info) == read_float(b, b_info);
+        // As Jacket's module has it. Made floats, 9007199254740993 and 9007199254740992.0 would be equal.
+        if a_info.type == .FLOAT || b_info.type == .FLOAT return false;
         a_bits, a_negative := read_integer(a, cast(*Type_Info_Integer) a_info);
         b_bits, b_negative := read_integer(b, cast(*Type_Info_Integer) b_info);
         return a_bits == b_bits && a_negative == b_negative;

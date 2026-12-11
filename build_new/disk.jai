@@ -10,7 +10,6 @@ Entry :: struct { name: string; is_folder: bool; }  // a link to a folder may be
     kernel32_for_disk :: #system_library "kernel32";
     GetFileAttributesW        :: (path: *u16) -> u32 #foreign kernel32_for_disk;
     GetLastError              :: () -> u32 #foreign kernel32_for_disk;
-    CreateDirectoryW          :: (path: *u16, security: *void) -> s32 #foreign kernel32_for_disk;
     CreateFileW               :: (path: *u16, access: u32, share: u32, security: *void, how: u32, flags: u32, template: *void) -> *void #foreign kernel32_for_disk;
     GetFinalPathNameByHandleW :: (file: *void, path: *u16, size: u32, flags: u32) -> u32 #foreign kernel32_for_disk;
     CloseHandle               :: (handle: *void) -> s32 #foreign kernel32_for_disk;
@@ -124,26 +123,29 @@ folders_in :: (folder: string) -> [..] string {
     return names;
 }
 
-// Makes a folder, and fails if it's already there: what a lock needs.
-make_new_folder :: (path: string) -> bool {
-    #if OS == .WINDOWS {
-        w := wide(path);
-        return w != null && CreateDirectoryW(w, null) != 0;
-    } else {
-        return Posix.mkdir(temp_c_string(path), 511) == 0;  // 0o777, less the umask
-    }
-}
-
-// Makes a folder and those above it. True when it's there afterwards.
-make_folder :: (path: string) -> bool { return make_directory_if_it_does_not_exist(path, recursive = true); }
-
 this_process :: () -> int {
     #if OS == .WINDOWS return GetCurrentProcessId();
     else               return Posix.getpid();
 }
 
-// Ends every process in the group that a test made for itself and what it started. `process_file` is what the test wrote: see
-// testing/jai_libs_testing/process.jai. Nothing to do on Windows, where they go with the test.
+// "" when it isn't set, or is set to nothing.
+environment :: (name: string) -> string {
+    #if OS == .WINDOWS {
+        space: [4096] u16;
+        length := GetEnvironmentVariableW(wide(name), space.data, space.count);
+        if length == 0 return "";
+        if length >= space.count return "(a value too long to read)";
+        text, ok := Wide_Text.wide_to_utf8(space.data);
+        return ifx ok then copy_string(text) else "(a value that can't be read)";
+    } else {
+        value := c_getenv(temp_c_string(name));
+        if !value return "";
+        return copy_string(to_string(value));
+    }
+}
+
+// Ends every process in the group that a test made for itself and what it started. `process_file` is what the test wrote: see testing/.../process.jai. Nothing to do on
+// Windows, where they go with the test. It's called as soon as the test has ended, so that its number can hardly have gone to another group.
 stop_group :: (process_file: string) {
     #if OS != .WINDOWS {
         if !file_exists(process_file) return;
@@ -161,22 +163,6 @@ group_to_stop :: (text: string, this: int) -> int {
     id := whole_number(trimmed(text));
     if id <= 1 || id > 0x7fff_ffff || id == this return 0;
     return id;
-}
-
-// "" when it isn't set, or is set to nothing.
-environment :: (name: string) -> string {
-    #if OS == .WINDOWS {
-        space: [4096] u16;
-        length := GetEnvironmentVariableW(wide(name), space.data, space.count);
-        if length == 0 return "";
-        if length >= space.count return "(a value too long to read)";
-        text, ok := Wide_Text.wide_to_utf8(space.data);
-        return ifx ok then copy_string(text) else "(a value that can't be read)";
-    } else {
-        value := c_getenv(temp_c_string(name));
-        if !value return "";
-        return copy_string(to_string(value));
-    }
 }
 
 // For this process and what it starts.

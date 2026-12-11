@@ -63,7 +63,8 @@ def rejections(library, folder):
         p = subprocess.run([compiler, str(REPO / "build_new.jai"), "-", "rejections", library, *words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log = shims / f"{name}.log"
         log.write_bytes(p.stdout)
-        reader = folder / ".build" / "programs" / ("check_rejections.exe" if os.name == "nt" else "check_rejections")
+        named = re.search(rb"(?m)^CHECK WITH (.*) <that file> ", p.stdout)
+        reader = Path(named[1].decode()) if named else Path("not named")
         read = subprocess.run([str(reader), str(log), str(REPO / ".build" / "results" / f"{name}.txt")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT) if reader.exists() else None
         out = read.stdout.decode(errors="replace") if read else p.stdout.decode(errors="replace")
         ok = read is not None and read.returncode == 0
