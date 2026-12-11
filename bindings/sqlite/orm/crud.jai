@@ -9,7 +9,7 @@
 // integer key of 0 means "assign one". The returned strings and blobs are in `context.allocator`, so free it with
 // `free_row`, or call [insert_id] if all you want is the key.
 insert :: (db: $D, value: $T) -> T, Sqlite_Error
-#modify { return orm_whole_model_modify(T, D); } {
+#modify { ok, message := orm_whole_model_modify(T, D); return ok, message; } {
     conn := orm_conn(db);
     #if #run has_vectors(T) {
         err := begin_vectors(conn);
@@ -101,7 +101,7 @@ insert_id_row :: (conn: Orm_Conn, value: *$T) -> Orm_Id(T, #run orm_key_type(T))
 // Inserts many rows in one transaction with one prepared statement, or none if any fails. Inside a transaction of
 // yours it joins it, and rolls back only its own rows.
 insert_many :: (db: $D, values: [] $T) -> Sqlite_Error
-#modify { return orm_model_modify(T, D); } {
+#modify { ok, message := orm_model_modify(T, D); return ok, message; } {
     SQL :: #run insert_sql(T, returning = false);
     conn := orm_conn(db);
     outer := in_transaction(conn.db);
@@ -241,7 +241,7 @@ find :: (db: $D, $T: Type, key: $K) -> T, found: bool, Sqlite_Error
 
 // The row an Orm_Id points at: `org, found, err := find(db, user.org);`.
 find :: (db: $D, id: Orm_Id($T, $K)) -> T, found: bool, Sqlite_Error
-#modify { return orm_model_modify(T, D); } {
+#modify { ok, message := orm_model_modify(T, D); return ok, message; } {
     a, b, c := find(db, T, id.value);
     return a, b, c;
 } @UseResult
@@ -288,7 +288,7 @@ update_row :: (conn: Orm_Conn, value: *$T) -> Sqlite_Error {
 
 // Deletes a row, found by key. No such row is not an error: `changes(db)` is 0.
 delete :: (db: $D, value: $T) -> Sqlite_Error
-#modify { return orm_keyed_modify(T, D); } {
+#modify { ok, message := orm_keyed_modify(T, D); return ok, message; } {
     SQL :: #run delete_sql(T);
     s, err := orm_prepare(orm_conn(db), SQL);
     if err.kind return err;
@@ -349,7 +349,7 @@ delete_by_id :: (db: $D, $T: Type, key: $K) -> Sqlite_Error
 // A model's `@vector` members are written in the same transaction: replaced by default, and with your own `set`, kept
 // as they were on a row that was already there.
 upsert :: (db: $D, value: $T, $conflict: Code, $set: Code = NO_CODE, $call := #caller_code) -> T, Sqlite_Error
-#modify { return orm_model_modify(T, D); }
+#modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
     #if #run has_vectors(T) {
@@ -406,7 +406,7 @@ upsert :: (db: $D, value: $T, $conflict: Code, $set: Code = NO_CODE, $call := #c
 // }
 // ```
 select :: (db: $D, $T: Type, $where: Code = ALL_ROWS, $order_by: Code = NO_ORDER, $descending := false, limit := -1, offset := 0, $call := #caller_code) -> [] T, Sqlite_Error
-#modify { return orm_model_modify(T, D); }
+#modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
     #insert #run select_code(T, where, order_by, descending, call, true);
@@ -416,7 +416,7 @@ select :: (db: $D, $T: Type, $where: Code = ALL_ROWS, $order_by: Code = NO_ORDER
 
 // The first row matching a filter. Not found is not an error, as with [find].
 find_where :: (db: $D, $T: Type, $where: Code, $order_by: Code = NO_ORDER, $descending := false, offset := 0, $call := #caller_code) -> T, found: bool, Sqlite_Error
-#modify { return orm_model_modify(T, D); }
+#modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
     limit := 1;
@@ -454,7 +454,7 @@ find_where :: (db: $D, $T: Type, $where: Code, $order_by: Code = NO_ORDER, $desc
 // }
 // ```
 each :: (db: $D, $T: Type, $where: Code = ALL_ROWS, error: *Sqlite_Error, $order_by: Code = NO_ORDER, $descending := false, limit := -1, offset := 0, $call := #caller_code) -> Each_Row(T, where, order_by, descending, call)
-#modify { return orm_model_modify(T, D); } {
+#modify { ok, message := orm_model_modify(T, D); return ok, message; } {
     out: Each_Row(T, where, order_by, descending, call);
     out.conn = orm_conn(db);
     out.error = error;
@@ -497,7 +497,7 @@ for_expansion :: (e: Each_Row($T, $where, $order_by, $descending, $call), body: 
 
 // How many rows match.
 count :: (db: $D, $T: Type, $where: Code = ALL_ROWS, $call := #caller_code) -> int, Sqlite_Error
-#modify { return orm_model_modify(T, D); }
+#modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
     #insert #run aggregate_code(T, "count(*)", where, call);
@@ -507,7 +507,7 @@ count :: (db: $D, $T: Type, $where: Code = ALL_ROWS, $call := #caller_code) -> i
 
 // Whether any row matches. It stops at the first.
 exists :: (db: $D, $T: Type, $where: Code = ALL_ROWS, $call := #caller_code) -> bool, Sqlite_Error
-#modify { return orm_model_modify(T, D); }
+#modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
     #insert #run exists_code(T, where, call);
@@ -518,7 +518,7 @@ exists :: (db: $D, $T: Type, $where: Code = ALL_ROWS, $call := #caller_code) -> 
 // One computed value over the rows: `total, err := select_value(db, Orm_Nullable(int), Order, #code sum(it.cents), #code it.paid);`
 // An aggregate over no rows is NULL, so ask for an Orm_Nullable unless it's count.
 select_value :: (db: $D, $V: Type, $T: Type, $expression: Code, $where: Code = ALL_ROWS, $call := #caller_code) -> V, Sqlite_Error
-#modify { return orm_model_modify(T, D); }
+#modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
     #insert #run select_value_code(T, expression, where, call);
@@ -551,7 +551,7 @@ select_value :: (db: $D, $V: Type, $T: Type, $expression: Code, $where: Code = A
 // }
 // ```
 select_values :: (db: $D, $V: Type, $T: Type, $expression: Code, $where: Code = ALL_ROWS, $order_by: Code = NO_ORDER, $descending := false, limit := -1, offset := 0, $call := #caller_code) -> [] V, Sqlite_Error
-#modify { return orm_model_modify(T, D); }
+#modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
     #insert #run select_values_code(T, expression, where, order_by, descending, call);
@@ -597,7 +597,7 @@ free_values :: (values: [] $V) {
 // A `@vector` member can be set too, to a `[N] float32` (or a slice of N) from your code: `#code it.embedding = v`. Each
 // matching row gets that vector, in the same transaction as the other columns.
 update_where :: (db: $D, $T: Type, $set: Code, $where: Code, $call := #caller_code) -> int, Sqlite_Error
-#modify { return orm_model_modify(T, D); }
+#modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
     #insert #run update_where_code(T, set, where, call, "update_where");
@@ -606,7 +606,7 @@ update_where :: (db: $D, $T: Type, $set: Code, $where: Code, $call := #caller_co
 
 // Changes every row and returns how many. See [update_where] for some of them.
 update_all :: (db: $D, $T: Type, $set: Code, $call := #caller_code) -> int, Sqlite_Error
-#modify { return orm_model_modify(T, D); }
+#modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
     #insert #run update_where_code(T, set, ALL_ROWS, call, "");
@@ -615,7 +615,7 @@ update_all :: (db: $D, $T: Type, $set: Code, $call := #caller_code) -> int, Sqli
 
 // Deletes the rows matching a filter and returns how many. The filter is required: [delete_all] says you mean every row.
 delete_where :: (db: $D, $T: Type, $where: Code, $call := #caller_code) -> int, Sqlite_Error
-#modify { return orm_model_modify(T, D); }
+#modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
     #insert #run delete_where_code(T, where, call, "delete_where");
@@ -625,7 +625,7 @@ delete_where :: (db: $D, $T: Type, $where: Code, $call := #caller_code) -> int, 
 
 // Deletes every row and returns how many. See [delete_where] for some of them.
 delete_all :: (db: $D, $T: Type, $call := #caller_code) -> int, Sqlite_Error
-#modify { return orm_model_modify(T, D); }
+#modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
     #insert #run delete_where_code(T, ALL_ROWS, call, "");

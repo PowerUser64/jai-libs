@@ -150,7 +150,7 @@ shape_of :: (t: *Type_Info) -> Value_Shape {
 
 base_type :: (t: *Type_Info) -> Type {
     variant := cast(*Type_Info_Variant) t;
-    return << cast(*Type) *variant.variant_of;
+    return type_of_info(variant.variant_of);
 }
 
 enum_has_value :: (t: *Type_Info, raw: s64) -> bool {

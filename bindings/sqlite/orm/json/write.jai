@@ -160,7 +160,7 @@ is_zero :: (value: *$T) -> bool {
 
 variant_base :: (t: *Type_Info) -> Type {
     variant := cast(*Type_Info_Variant) t;
-    return (cast(*Type) *variant.variant_of).*;
+    return type_of_info(variant.variant_of);
 }
 
 open_written :: (w: *Json_Writer) -> bool {

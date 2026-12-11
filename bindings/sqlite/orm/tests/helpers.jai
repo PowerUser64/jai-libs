@@ -4,7 +4,7 @@
 #import "String";
 #import "Extensions/Testing";
 #import "sqlite";
-C :: #import "sqlite/c";
+C :: Sqlite_C;
 #import "sqlite/orm";
 
 Status :: enum u8 { ACTIVE; BANNED = 5; }

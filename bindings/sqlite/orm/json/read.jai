@@ -144,7 +144,7 @@ read_items :: (r: *Json_Reader, $T: Type, $as_number: bool) -> items: *T, count:
 
 item_type :: (t: *Type_Info) -> Type {
     array := cast(*Type_Info_Array) t;
-    return (cast(*Type) *array.element_type).*;
+    return type_of_info(array.element_type);
 }
 
 // The body of `read_value` for a struct.

@@ -1235,11 +1235,12 @@ append_parameter :: (b: *String_Builder, p: Filter_Parameter, index: int, w: *Fi
     location := make_location(p.node);
     file := location.fully_pathed_filename;
     for p.names {
-        print_to_builder(b, "#if !#insert,scope(call) %1 #run compiler_report(%2, %3, %4, %5);\n",
-                         quoted(tprint("#exists(%)", it)), quoted(file), location.line_number, location.character_number,
+        print_to_builder(b, "#if #insert,scope(call) %1 {} else { #run compiler_report(%2, %3, %4, %5); }\n",
+                         quoted(tprint("#exists(%);", it)), quoted(file), location.line_number, location.character_number,
                          quoted(tprint("Unknown name `%` in this filter", it)));
     }
-    print_to_builder(b, "P%1 := (#insert,scope(call) %2);\n", index, quoted(p.text));
+    // Text given to #insert ends in a semicolon for the official compiler, also where it's an expression.
+    print_to_builder(b, "P%1 := (#insert,scope(call) %2);\n", index, quoted(tprint("%;", p.text)));
     if p.binding == .VECTOR {
         print_to_builder(b, "#run check_vector_parameter(type_info(type_of(P%1)), %2, %3, %4, %5, %6, %7);\n", index, p.vector.dimensions,
                          quoted(tprint("%.%", w.info.name, p.vector.member)), quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)));

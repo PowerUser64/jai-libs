@@ -3,7 +3,7 @@
 #import "String";
 #import "Extensions/Testing";
 #import "sqlite";
-C :: #import "sqlite/c";
+C :: Sqlite_C;
 
 memory_db :: () -> Sqlite_Db {
     db, err := open_sqlite(":memory:");

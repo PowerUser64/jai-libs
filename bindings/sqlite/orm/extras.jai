@@ -78,7 +78,7 @@ Orm_Partial :: struct(T: Type, fields: string) {
 // written `age %% 2`; inside '...' a `%` is just text. Give it `schema = SCHEMA` to check the SQL while compiling, as
 // [fetch_checked] does.
 query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
-#modify { return fetch_modify(T, D); }
+#modify { ok, message := fetch_modify(T, D); return ok, message; }
 #expand {
     SQL :: #run holes_to_parameters(sql);
     #if schema.count #run check_query(schema, T, SQL, allow_extra, call, count_arguments = false);
@@ -90,7 +90,7 @@ query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $
 
 // [query] with the holes expanded here.
 query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
-#modify { return fetch_modify(T, D); }
+#modify { ok, message := fetch_modify(T, D); return ok, message; }
 #expand {
     SQL :: #run own_holes_to_parameters(sql);
     #if schema.count #run check_query(schema, T, SQL, allow_extra, call, count_arguments = false);
@@ -340,9 +340,10 @@ query_code :: (sql: string, call: Code) -> string {
             compiler_report("sqlite/orm.query: an empty hole", loc);
             return "";
         }
-        // An error in the expression shows this text, so it says where the query is. The last line is for an expression that
-        // ends in a `//` comment. `#line` in a hole is the line in this text, not the query's.
-        text := tprint("/* a hole of the query at %:% */ %\n/**/", file, loc.line_number, it.text);
+        // An error in the expression shows this text, so it says where the query is. It ends in a semicolon for the official
+        // compiler, on a line of its own for an expression that ends in a `//` comment. `#line` in a hole is the line in this
+        // text, not the query's.
+        text := tprint("/* a hole of the query at %:% */ %\n;", file, loc.line_number, it.text);
         print_to_builder(*b, "HOLE_%1 := (#insert,scope(call) %2);\n", it_index, quoted(text));
         print_to_builder(*b, "#assert type_of(HOLE_%1) != void %2;\n", it_index, quoted(tprint("the hole `%` in the query at %:% has no value", it.text, file, loc.line_number)));
     }

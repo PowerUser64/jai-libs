@@ -28,12 +28,16 @@
 //   - Text for display ([error_text], `error.message`, [expanded_sql]) is in temporary storage.
 //   - Names that never change ([sqlite_version]) are static.
 //
-// The raw C API stays out of plain imports. To reach it, write `C :: #import "sqlite/c";`, which is the module this one
-// uses, without SQLite's prefix: `C.libversion()`, `C.db_status(db.handle, ...)`.
+// The raw C API is in [Sqlite_C], without SQLite's prefix: `Sqlite_C.libversion()`, `Sqlite_C.db_status(db.handle, ...)`.
 
 #scope_module
 C :: #import,file "c/module.jai";
 #scope_export
+
+// The raw C API. The handles of this module pass straight to it.
+// It's the module used here, imported again under a name for users. Importing it from outside, by another path, gives other
+// types on the official compiler.
+Sqlite_C :: #import,file "c/module.jai";
 
 // ---- Errors -------------------------------------------------------------------------------------------------------
 
@@ -135,7 +139,7 @@ failed_constraint :: (error: Sqlite_Error) -> Sqlite_Constraint {
 //
 // With SQLite's default serialized mode, one connection may be used from several threads.
 Sqlite_Db :: struct {
-    handle: *C.sqlite3;    // Passes straight to the raw API: `C :: #import "sqlite/c";`.
+    handle: *C.sqlite3;    // Passes straight to the raw API, [Sqlite_C].
 }
 
 // How [open_sqlite] opens a file.
@@ -266,7 +270,7 @@ use_sqlite_context_logger :: () -> Sqlite_Error {
 // A compiled statement. Get one from [prepare] and release it with [close]. A zero or closed value isn't open: calls that
 // can fail report `.MISUSE`, and the rest read as empty, with 0, false, NULL or "".
 Sqlite_Stmt :: struct {
-    handle: *C.stmt;        // Passes straight to the raw API: `C :: #import "sqlite/c";`.
+    handle: *C.stmt;        // Passes straight to the raw API, [Sqlite_C].
     error: Sqlite_Error;    // Set when a `for row: rows(*stmt)` loop ends because of a failure. Check it after the loop.
 }
 
@@ -458,14 +462,14 @@ bind :: (s: Sqlite_Stmt, index: int, value: Sqlite_Value) -> Sqlite_Error {
 // assert(query_value(db, int, "select length(?)", v) == 12);
 // ```
 bind :: (s: Sqlite_Stmt, index: int, value: $T) -> Sqlite_Error
-#modify { return bind_modify(T); } {
+#modify { ok, message := bind_modify(T); return ok, message; } {
     v := value;
     return bind_any(s, index, v);
 }
 
 // Binds to a named parameter, spelled as in the SQL: `bind(stmt, ":name", "Ada")`.
 bind :: (s: Sqlite_Stmt, name: string, value: $T) -> Sqlite_Error
-#modify { return bind_modify(T); } {
+#modify { ok, message := bind_modify(T); return ok, message; } {
     if !s.handle return closed_error();
     index := parameter_index(s, name);
     if index == 0 return simple_error(.RANGE, tprint("no parameter named %", name));
@@ -541,7 +545,7 @@ bind_all :: (s: Sqlite_Stmt, args: ..Any) -> Sqlite_Error {
 // assert(query_value(db, int, "select age from people where name = 'Ada'") == 36);
 // ```
 bind_struct :: (s: Sqlite_Stmt, value: $T) -> Sqlite_Error
-#modify { return struct_modify(T, "bind_struct"); } {
+#modify { ok, message := struct_modify(T, "bind_struct"); return ok, message; } {
     if !s.handle return closed_error();
     v := value;
     info := type_info(T);
@@ -669,7 +673,7 @@ is_null :: (s: Sqlite_Stmt, index: int) -> bool {
 //
 // A string or [] u8 is borrowed from SQLite, valid until the next step, reset or close. `copy_string` to keep it.
 column :: (s: Sqlite_Stmt, index: int, $T: Type) -> T
-#modify { return column_modify(T, "column"); } {
+#modify { ok, message := column_modify(T, "column"); return ok, message; } {
     i := cast(s32) index;
     #if T == string {
         p := C.column_text(s.handle, i);
@@ -700,7 +704,7 @@ column :: (s: Sqlite_Stmt, index: int, $T: Type) -> T
 
 // Reads a column by name. A column that is not there reads as 0, false or empty. Strings and blobs are borrowed likewise.
 column :: (s: Sqlite_Stmt, name: string, $T: Type) -> T
-#modify { return column_modify(T, "column"); } {
+#modify { ok, message := column_modify(T, "column"); return ok, message; } {
     index := column_index(s, name);
     if index < 0 { none: T; return none; }
     return column(s, index, T);
@@ -708,7 +712,7 @@ column :: (s: Sqlite_Stmt, name: string, $T: Type) -> T
 
 // Reads a column, giving `fallback` if it is NULL: `column_or(row, 1, -1)`. Strings and blobs are borrowed likewise.
 column_or :: (s: Sqlite_Stmt, index: int, fallback: $T) -> T
-#modify { return column_modify(T, "column_or"); } {
+#modify { ok, message := column_modify(T, "column_or"); return ok, message; } {
     if is_null(s, index) return fallback;
     return column(s, index, T);
 } @UseResult
@@ -754,7 +758,7 @@ column_vector :: (s: Sqlite_Stmt, index: int, out: [] float32) -> Sqlite_Error {
 // }
 // ```
 row_as :: (s: Sqlite_Stmt, $T: Type) -> T, Sqlite_Error
-#modify { return struct_modify(T, "row_as"); } {
+#modify { ok, message := struct_modify(T, "row_as"); return ok, message; } {
     out: T;
     err := read_row(s, type_info(T), *out);
     return out, err;
@@ -780,7 +784,7 @@ row_as :: (s: Sqlite_Stmt, $T: Type) -> T, Sqlite_Error
 // assert(query_value(db, string, "select 'for now'",, temp) == "for now");
 // ```
 query_value :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> T, Sqlite_Error
-#modify { return column_modify(T, "query_value"); } {
+#modify { ok, message := column_modify(T, "query_value"); return ok, message; } {
     none: T;
     s, err := prepare_one(db, sql);
     if err.kind return none, err;
@@ -809,7 +813,7 @@ query_value :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> T, Sqlite_
 // assert(err.kind == .NONE && p.name == "Ada" && p.age == 36);
 // ```
 query_row :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> T, Sqlite_Error
-#modify { return struct_modify(T, "query_row"); } {
+#modify { ok, message := struct_modify(T, "query_row"); return ok, message; } {
     s, err := prepare_one(db, sql);
     if err.kind return zeroed(T), err;
     defer close(*s);
@@ -842,7 +846,7 @@ query_row :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> T, Sqlite_Er
 // for query_all(db, Person, "select name, age from people",, temp) assert(it.age > 30);
 // ```
 query_all :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> [] T, Sqlite_Error
-#modify { return struct_modify(T, "query_all"); } {
+#modify { ok, message := struct_modify(T, "query_all"); return ok, message; } {
     out: [..] T;
     s, err := prepare_one(db, sql);
     if err.kind return out, err;
@@ -881,7 +885,7 @@ query_all :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> [] T, Sqlite
 // assert(kept.name == "Ada");
 // ```
 copy_row :: (row: $T) -> T
-#modify { return struct_modify(T, "copy_row"); } {
+#modify { ok, message := struct_modify(T, "copy_row"); return ok, message; } {
     out := row;
     own(type_info(T), *out);
     return out;
@@ -891,13 +895,13 @@ copy_row :: (row: $T) -> T
 // call does nothing. It frees every string and array below it, apart from members marked `@ignore`, so it isn't for a
 // struct holding anything else. Call it under the allocator the row was made with.
 free_row :: (row: *$T)
-#modify { return struct_modify(T, "free_row"); } {
+#modify { ok, message := struct_modify(T, "free_row"); return ok, message; } {
     free_owned(type_info(T), row);
 }
 
 // Frees rows from [query_all] or a `sqlite/orm` call, and the array. Call it under the allocator they were made with.
 free_rows :: (rows: [] $T)
-#modify { return struct_modify(T, "free_rows"); } {
+#modify { ok, message := struct_modify(T, "free_rows"); return ok, message; } {
     for * rows free_row(it);
     array_free(rows);
 }
@@ -983,7 +987,7 @@ rollback_to_savepoint :: (db: Sqlite_Db, name: string) -> Sqlite_Error {
 
 // Details of the current call, for a function that asks for them with a first parameter of `*Sqlite_Function_Call`.
 Sqlite_Function_Call :: struct {
-    ctx: *C._context;    // For the raw API's `result_*` calls: `C :: #import "sqlite/c";`.
+    ctx: *C._context;    // For the raw API's `result_*` calls, in [Sqlite_C].
     user_data: *void;    // As given to [create_function].
     failed: bool;
 }
@@ -1022,7 +1026,7 @@ set_error :: (call: *Sqlite_Function_Call, message: string) {
 // assert(query_value(db, string, "select shout('hi')",, temp) == "hi!");
 // ```
 create_function :: (db: Sqlite_Db, name: string, f: $F, deterministic := false, user_data: *void = null) -> Sqlite_Error
-#modify { return function_modify(F); } {
+#modify { ok, message := function_modify(F); return ok, message; } {
     Bound :: struct {
         f: F;
         user_data: *void;
@@ -1085,7 +1089,7 @@ Sqlite_Collation_Compare :: #type (a: string, b: string) -> int;
 // and release it with [close]. Writing cannot change its size: make the space first with [bind_zeroblob] or `zeroblob(n)`
 // in SQL.
 Sqlite_Blob :: struct {
-    handle: *C.blob;    // Passes straight to the raw API: `C :: #import "sqlite/c";`.
+    handle: *C.blob;    // Passes straight to the raw API, [Sqlite_C].
     db: Sqlite_Db;
 }
 
