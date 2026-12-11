@@ -9,7 +9,7 @@
 #import "File_Utilities";
 #import "Extensions/Testing";
 
-FIXTURES :: string.["assert", "returns", "returns_by_text", "align", "scopes", "new", "new_of_its_own", "libraries", "layout", "problems_by_text"];
+FIXTURES :: string.["assert", "returns", "returns_by_text", "align", "scopes", "new", "new_of_its_own", "libraries", "layout", "layout_names", "layout_again", "problems_by_text"];
 
 // Empty: as it should be.
 OUTCOMES :: #run,stallable run_fixtures();
