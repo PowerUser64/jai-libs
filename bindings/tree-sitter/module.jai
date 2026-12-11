@@ -27,8 +27,12 @@
 #import "String";
 
 #scope_module
+#import "File_Utilities";
 C :: #import,file "c/module.jai";
-Regex :: #import "Extensions/Regex";
+// libs/uniform of this repository. In a clone, a program needs only bindings/ on its import path, so it's found from here. In a
+// package or a copy, it's beside this folder or elsewhere on the import path.
+#if #run file_exists(tprint("%../../libs/uniform/module.jai", #filepath)) Uniform :: #import,dir "../../libs/uniform";
+else                                                                      Uniform :: #import "uniform";
 Atomics :: #import "Atomics";
 
 trees_parsed: u64; // For Ts_Tree.serial
@@ -859,8 +863,8 @@ current_depth :: (cursor: Ts_Tree_Cursor) -> int {
 //
 // These predicates are evaluated, filtering matches as tree-sitter's own tools do: `#eq?`, `#not-eq?`, `#any-eq?`,
 // `#any-not-eq?`, comparing a capture's text with a string or another capture; `#match?`, `#not-match?`,
-// `#any-match?`, `#any-not-match?`, with a regular expression in the syntax of `Extensions/Regex` (Rust's, which the
-// tree-sitter CLI uses too); and `#any-of?`, `#not-any-of?`. Directives ending in `!`, such as `#set!`, are accepted
+// `#any-match?`, `#any-not-match?`, with a regular expression in RE2's syntax, searched for anywhere in the text (see
+// "Regular expressions" in README.md, and libs/uniform); and `#any-of?`, `#not-any-of?`. Directives ending in `!`, such as `#set!`, are accepted
 // and change nothing. Any other predicate, `#is?` and `#is-not?` among them, makes [compile_query] fail with
 // `.QUERY_PREDICATE` rather than be silently ignored.
 Ts_Query :: struct {
@@ -917,7 +921,7 @@ close :: (query: *Ts_Query) {
         push_allocator(query.allocator);
         for pattern: query.predicates {
             for *pattern {
-                if it.has_regex Regex.free_regex(*it.regex);
+                Uniform.close(*it.regex); // does nothing for the other kinds
                 array_free(it.values);
             }
             array_free(pattern);
@@ -1061,8 +1065,7 @@ Query_Predicate :: struct {
     other_capture := -1; // For #eq? against another capture
     literal: string; // For #eq? against a string, and the pattern of #match?
     values: [] string; // For #any-of?
-    regex: Regex.Regex;
-    has_regex: bool;
+    regex: Uniform.Uniform_Regex; // For #match?
 }
 
 not_open :: (procedure: string, what: string) -> Ts_Error {
@@ -1185,13 +1188,12 @@ read_predicates :: (q: *Ts_Query, source: string) -> Ts_Error {
                     }
                     p.capture = args[0].value_id;
                     p.literal = string_value(q, args[1].value_id);
-                    regex, ok, regex_error := Regex.compile(p.literal);
-                    if !ok {
+                    regex, regex_error := Uniform.compile_regex(p.literal);
+                    if regex_error.kind != .NONE {
                         q.predicates[pattern] = list;
-                        return predicate_error(source, name, tprint("has a bad regular expression \"%\": %", p.literal, regex_error.message));
+                        return predicate_error(source, name, tprint("has a bad regular expression \"%\": % (at % in it)", p.literal, regex_error.message, regex_error.position));
                     }
                     p.regex = regex;
-                    p.has_regex = true;
                 case "any-of?";
                     p.kind = .ANY_OF;
                     if args.count < 1 || args[0].type != .TSQueryPredicateStepTypeCapture {
@@ -1279,7 +1281,7 @@ predicates_hold :: (q: *Ts_Query, m: C.TSQueryMatch, tree: *Ts_Tree) -> bool {
                         ok = node_text == p.literal;
                     }
                 case .MATCH;
-                    ok = Regex.is_match(*p.regex, node_text);
+                    ok = Uniform.matches(*p.regex, node_text);
                 case .ANY_OF;
                     ok = array_find(p.values, node_text);
             }

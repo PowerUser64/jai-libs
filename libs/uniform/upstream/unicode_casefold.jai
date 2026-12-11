@@ -34,7 +34,8 @@ lookup_casefold :: (folds: [] CaseFold, r: Rune) -> *CaseFold {
 	// where it would have been.  Unless f points at
 	// the end of the array, it points at the next entry
 	// after r.
-	if f.count	 return *f[0];
+	// jai-libs: tested f.count, which is always 0 here, so (?i)[@-A] didn't match "a"
+	if f.data < folds.data + folds.count	 return f.data;
 
 	// No entry contains r; no entry contains runes > r.
 	return null;

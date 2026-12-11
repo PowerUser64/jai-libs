@@ -11,8 +11,7 @@ Walk_State :: struct (T: Type) {
 walk_state :: (re: *Regexp_Node, parent_arg: $T) -> Walk_State(T) {
 	s: Walk_State(T);
 	s.re = re;
-	s.parent_arg = parent_arg;
-    s.child_args.allocator = temp;
+	s.parent_arg = parent_arg;	// jai-libs: child_args and the stack were in temporary storage. The caller pushes the pool
 	return s;
 }
 
@@ -78,7 +77,6 @@ walk :: (ctx: C, re: *Regexp_Node, initial_value: T, w: Walk($C, $T)) -> T, stop
 	assert(re != null, "Missing regexp");
 
 	stack: [..] Walk_State(T);
-	stack.allocator = temp;
 	array_add(*stack, walk_state(re, initial_value));
 	stopped_early := false;
 

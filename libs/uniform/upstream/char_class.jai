@@ -10,6 +10,7 @@ CharClass :: struct {
 	// TODO: Clean up the builders properly!!
 	ranges: [..] RuneRange;
 	folds_ascii: bool;
+	work: int;	// jai-libs: calls of add_range not yet counted, see MAX_CLASS_WORK
 }
 
 uninit :: (using cc: *CharClass) {
@@ -62,6 +63,7 @@ make_range :: (lo: Rune, hi: Rune) -> RuneRange {
 
 add_range :: (using ccb: *CharClass, lo: Rune, hi: Rune) -> bool {
 	if hi < lo	 return false;
+	work += 1;	// jai-libs
 
 	if lo <= #char "z" && hi >= #char "A" {
 		// Overlaps some alpha, maybe not all.
@@ -133,6 +135,7 @@ add_range :: (using ccb: *CharClass, lo: Rune, hi: Rune) -> bool {
 }
 
 add_char_class :: (using ccb: *CharClass, other: CharClass) {
+	work += other.work;	// jai-libs
 	for other.ranges {
 		add_range(ccb, it.lo, it.hi);
 	}

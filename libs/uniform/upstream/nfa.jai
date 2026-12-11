@@ -4,17 +4,37 @@
 match_nfa :: (prog: *Prog, text: string, ctx: string, ctx_offset: int, anchor_in: Prog.Anchor, kind: Prog.MatchKind, num_matches: int) -> bool, matches: [] string {
 	assert(num_matches > 0, "We need to capture at least the full match");
 
-	nfa: Nfa;
-	// We don’t want the matches in the pool, but everything else
-	matches: [] string;
+	// jai-libs: the search is in search_nfa now, which needs no array of strings
+	positions := NewArray(2 * num_matches, int, false);
+	defer array_free(positions);
+	if !search_nfa(prog, text, ctx, ctx_offset, anchor_in, kind, positions)	return false, .[];
 
-	pool: Pool;
-	defer release(*pool);
-	set_allocators(*pool);
-	#if REGEXP_DEBUG	pool.overwrite_memory = true;
+	matches := NewArray(num_matches, string);
+	for * matches {
+		start := positions[2 * it_index];
+		if start < 0	continue;	// a group that took no part: null data
+		it.data = text.data + start;
+		it.count = positions[2 * it_index + 1] - start;
+	}
+	return true, matches;
+}
+
+// jai-libs: was the body of match_nfa. Fills positions with the start and end of the match and of each group, as offsets into text,
+// or -1, -1 for a group that took no part (they were 0, 0). With no positions it only says whether there's a match, and stops
+// at the first sign of one.
+search_nfa :: (prog: *Prog, text: string, ctx: string, ctx_offset: int, anchor_in: Prog.Anchor, kind: Prog.MatchKind, positions: [] int) -> bool {
+	nfa: Nfa;
+
+	// jai-libs: was a Pool, which took and gave back 64 KB for every search
+	buffer: [8192] u8 = ---;
+	scratch: Scratch;
+	scratch.buffer = buffer;
+	defer release(*scratch.pool);
+	set_allocators(*scratch.pool);
+	#if REGEXP_DEBUG	scratch.pool.overwrite_memory = true;
 
 	{
-		push_allocator(pool_allocator_proc, *pool);
+		push_allocator(scratch_allocator_proc, *scratch);
 		nfa.prog = prog;
 
 		init(*nfa.q0, prog.inst.count);
@@ -30,9 +50,9 @@ match_nfa :: (prog: *Prog, text: string, ctx: string, ctx_offset: int, anchor_in
 			anchor = .ANCHORED;
 		}
 
-		if nfa.start == 0	return false, matches;
-		if prog.anchor_start && ctx.count != text.count		return false, matches;
-		if prog.anchor_end && ctx.count != ctx_offset + text.count	return false, matches;
+		if nfa.start == 0	return false;
+		if prog.anchor_start && ctx_offset != 0		return false;
+		if prog.anchor_end && ctx.count != ctx_offset + text.count	return false;
 
 		anchored := (anchor == .ANCHORED) || prog.anchor_start;
 		nfa.longest = (kind != .kFirstMatch);
@@ -42,21 +62,26 @@ match_nfa :: (prog: *Prog, text: string, ctx: string, ctx_offset: int, anchor_in
 			nfa.endmatch = true;
 		}
 
-		nfa.ncaptures = 2 * num_matches;
+		nfa.any_match_will_do = positions.count == 0 && kind != .kFullMatch;
+		nfa.ncaptures = max(positions.count, 2);
 		nfa.match = NewArray(nfa.ncaptures, int, false);
-		memset(nfa.match.data, 0, nfa.match.count * size_of(type_of(nfa.match[0])));
+		memset(nfa.match.data, 0xFF, nfa.match.count * size_of(type_of(nfa.match[0])));	// -1 everywhere
 
 		runq := *nfa.q0;
 		nextq := *nfa.q1;
 
 		// Loop over the text, stepping the machine.
-		for pos: 0..text.count+1 {
+		// jai-libs: a while loop, since prefix_accel moves pos, which a for loop doesn't promise to allow
+		pos := -1;
+		while true {
+			pos += 1;
 			c := ifx pos < text.count then cast(int) text[pos] else -1;
 
 			// This is a no-op the first time around the loop because runq is empty.
 			id := step(*nfa, runq, nextq, c, text, ctx, ctx_offset, pos);
 			assert(runq.count == 0);
 			nextq, runq = runq, nextq;
+			if nfa.matched && nfa.any_match_will_do		return true;
 
 			if id != 0 {
 				// We're done: full match ahead.
@@ -121,21 +146,38 @@ match_nfa :: (prog: *Prog, text: string, ctx: string, ctx_offset: int, anchor_in
 		}
 	}
 
-	if nfa.matched {
-		matches = NewArray(num_matches, string, false);
-		for i: 0..num_matches - 1 {
-			matches[i] = slice(text, nfa.match[2 * i], nfa.match[2 * i + 1] - nfa.match[2 * i]);
-		}
-
-		if kind == .kFullMatch && matches[0].count != text.count {
-			return false, matches;
-		}
-	}
-
-	return nfa.matched, matches;
+	if !nfa.matched		return false;
+	if kind == .kFullMatch && nfa.match[1] != text.count	return false;
+	for * positions		it.* = nfa.match[it_index];
+	return true;
 }
 
 #scope_file
+
+// jai-libs: memory for one search. A small program needs none from the caller's allocator.
+Scratch :: struct {
+	used: int;
+	pool: Pool;	// for what doesn't fit in buffer
+	buffer: [] u8;
+}
+
+scratch_allocator_proc :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+	scratch := cast(*Scratch) data;
+	if mode == .ALLOCATE || mode == .RESIZE {
+		start := (scratch.used + 15) & ~15;
+		result: *void;
+		if start + size <= scratch.buffer.count {
+			result = scratch.buffer.data + start;
+			scratch.used = start + size;
+		} else {
+			result = get(*scratch.pool, size);
+		}
+		if mode == .RESIZE && old_memory	memcpy(result, old_memory, min(old_size, size));
+		return result;
+	}
+	if mode == .FREE	return null;
+	return pool_allocator_proc(mode, size, old_size, old_memory, *scratch.pool);
+}
 
 Nfa :: struct {
 	prog: *Prog;
@@ -150,6 +192,7 @@ Nfa :: struct {
 	free_list: *Thread;
 	match: [] int;  // best match so far
 	matched: bool;         // any match so far?
+	any_match_will_do: bool;	// jai-libs
 }
 
 Thread :: struct {
@@ -315,12 +358,11 @@ add_to_queue :: (using nfa: *Nfa, q: *Thread_Queue, id0: int, c: int, ctx: strin
 	//   one entry per Nop.
 	// This reflects the maximum number of stack pushes that each can
 	// perform. (Each instruction can be processed at most once.)
-	stack_size := stack.allocated;
 	stack.count = 0;
 	array_add(*stack, make_state(id0, null));
 	t0 := t0_in;
 	while stack.count > 0 {
-		assert(stack.count < stack_size);
+		// jai-libs: asserted that the stack wasn't full, which it may be: ^ on "x" crashed
 		a := pop(*stack);
 
 		if (a.t != null) {

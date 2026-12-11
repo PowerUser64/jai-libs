@@ -29,6 +29,7 @@ rune_from_string :: (str: string) -> Rune, len: int {
 	 * one character sequence
 	 *	00000-0007F => T1
 	 */
+	if !str.count	return Runeerror, 0;	// jai-libs: read past the end
 	c: s32 = str[0];
 	if c < Tx {
 		return c, 1;

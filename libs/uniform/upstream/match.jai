@@ -35,7 +35,8 @@ match :: (text: string, re: Regexp, re_anchor_in: Anchor = .UNANCHORED) -> match
 			if memcmp(re.prefix.data, subtext.data, re.prefix.count) != 0		return false, .[];
 		}
 
-		subtext = slice(subtext, re.prefix.count, subtext.count - re.prefix.count);
+		subtext.data += re.prefix.count;	// jai-libs: slice gives no position for an empty rest
+		subtext.count -= re.prefix.count;
 
 		// If there is a required prefix, the anchor must be at least Anchor_Start.
 		if re_anchor != .ANCHOR_BOTH {
@@ -68,12 +69,8 @@ match :: (text: string, re: Regexp, re_anchor_in: Anchor = .UNANCHORED) -> match
 
 	if re.prefix.count && matched {
 		// Prepend prefix to full match
-		if submatches[0].count {
-			submatches[0].data -= re.prefix.count;
-			submatches[0].count += re.prefix.count;
-		} else {
-			submatches[0] = slice(text, 0, re.prefix.count);
-		}
+		submatches[0].data -= re.prefix.count;
+		submatches[0].count += re.prefix.count;
 	}
 
 	return matched, submatches;

@@ -757,7 +757,7 @@ mark_successors :: (using prog: *Prog, reachable: *Sparse_Set, stk: *[..] int) -
 		preds: * [..] int;
 		if !contains(predmap.*, id) {
 			add_unchecked(predmap, id, preds_list.count);
-			array_reserve(preds_list, preds_list.count + 1);
+			if preds_list.count == preds_list.allocated	array_reserve(preds_list, max(8, 2 * preds_list.count));	// jai-libs: was count + 1
 			memset(preds_list.data + preds_list.count, 0, size_of(type_of(preds_list[0])));
 			preds_list.count += 1;
 			preds = *(preds_list.*)[preds_list.count - 1];

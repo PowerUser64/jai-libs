@@ -5,6 +5,7 @@ Anchor :: enum {
 }
 
 // See comile.jai and match.jai for details
+// jai-libs: github.com/rluba/uniform at 9059cd1, with the changes listed in ../README.md, each marked "jai-libs" where it is
 
 #scope_module
 
@@ -24,3 +25,4 @@ REGEXP_DEBUG :: false;
 #load "unicode_casefold.jai";
 #load "unicode_group.jai";
 #load "walk.jai";
+#load "search.jai";	// jai-libs: what ../module.jai needs

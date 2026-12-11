@@ -255,7 +255,7 @@ do_coalesce :: (pool: *Regexp_Pool, r1ptr: **Regexp_Node, r2ptr: **Regexp_Node) 
 			r := r1.subs[0].rune;
 			// Determine how much of the literal string is removed.
 			// We know that we have at least one rune. :)
-			n: s16 = 1;
+			n: s32 = 1;	// jai-libs: was s16
 			while (n < r2.runes.count && r2.runes[n] == r) {
 				n += 1;
 			}
@@ -388,13 +388,36 @@ concat2 :: (pool: *Regexp_Pool, re1: *Regexp_Node, re2: *Regexp_Node, parse_flag
 	return re;
 }
 
+// Returns true if re is an empty-width op.
+is_empty_op :: (re: *Regexp_Node) -> bool {
+	return re.op == .BeginLine || re.op == .EndLine || re.op == .WordBoundary || re.op == .NoWordBoundary || re.op == .BeginText || re.op == .EndText;
+}
+
 // Simplifies the expression re{min,max} in terms of *, +, and ?.
 // Returns a new regexp.  Does not edit re.  Does not consume reference to re.
 // Caller must Decref return value when done with it.
 // The result will *not* necessarily have the right capturing parens
 // if you call ToString() and re-parse it: (x){2} becomes (x)(x),
 // but in the Regexp_Node* representation, both (x) are marked as $1.
-simplify_repeat :: (pool: *Regexp_Pool, re: *Regexp_Node, min: int, max: int, f: ParseFlags) -> *Regexp_Node {
+simplify_repeat :: (pool: *Regexp_Pool, re: *Regexp_Node, min_in: int, max_in: int, f: ParseFlags) -> *Regexp_Node {
+	// jai-libs: from a later RE2.
+	// For an empty-width op OR a concatenation or alternation of empty-width
+	// ops, cap the repetition count at 1.
+	min := min_in;
+	max := max_in;
+	only_empty := is_empty_op(re);
+	if re.op == .Concat || re.op == .Alternate {
+		only_empty = true;
+		for re.subs	if !is_empty_op(it)	only_empty = false;
+	}
+	if only_empty {
+		if min > 1	min = 1;
+		if max > 1	max = 1;
+	}
+
+	pool.copies += ifx max > min then max else min;
+	if pool.copies > MAX_COPIES		return new_regexp(pool, .NoMatch, f);	// compile sees that it's over, and fails
+
 	// x{n,} means at least n matches of x.
 	if (max == -1) {
 		// Special case: x{0,} is x*
