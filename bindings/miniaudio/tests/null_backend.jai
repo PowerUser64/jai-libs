@@ -330,6 +330,55 @@ devices_and_formats :: (t: *Test) {
     expect_equal(device.playback_name, "NULL Playback Device");
 } @test
 
+// Each id is one allocation of its own size from the caller's allocator, and free_devices gives every block back by the
+// pointer the allocator handed out.
+device_lists_are_freed_as_they_were_allocated :: (t: *Test) {
+    audio, error := open_miniaudio(.NULL);
+    defer close(*audio);
+    require(error.kind == .NONE);
+    log: Allocation_Log;
+    log.inner = context.allocator;
+    recorder := Allocator.{record_allocation, *log};
+    devices, e := playback_devices(*audio,, recorder);
+    require(e.kind == .NONE && devices.count == 1);
+    ids := 0;
+    for 0..log.count - 1 if log.blocks[it] == devices[0].id {
+        ids += 1;
+        expect_equal(log.sizes[it], size_of(Miniaudio_Device_Id));
+    }
+    expect_equal(ids, 1);
+    expect_equal(log.count, 3); // the list, the name and the id
+    free_devices(devices,, recorder);
+    expect_equal(log.freed, 3);
+    expect_equal(log.unknown_frees, 0);
+} @test
+
+Allocation_Log :: struct {
+    inner: Allocator;
+    blocks: [16] *void;
+    sizes: [16] s64;
+    count: int;
+    freed: int;
+    unknown_frees: int;
+}
+
+record_allocation :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+    log := cast(*Allocation_Log) data;
+    if mode == .FREE && old_memory {
+        known := false;
+        for 0..log.count - 1 if log.blocks[it] == old_memory known = true;
+        if known log.freed += 1;
+        else { log.unknown_frees += 1; return null; }
+    }
+    result := log.inner.proc(mode, size, old_size, old_memory, log.inner.data);
+    if mode == .ALLOCATE && log.count < log.blocks.count {
+        log.blocks[log.count] = result;
+        log.sizes[log.count] = size;
+        log.count += 1;
+    }
+    return result;
+}
+
 defaults_fill_in :: (t: *Test) {
     audio, error := open_miniaudio(.NULL);
     defer close(*audio);
