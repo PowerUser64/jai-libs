@@ -9,7 +9,7 @@
 #import "File_Utilities";
 #import "Extensions/Testing";
 
-FIXTURES :: string.["assert", "returns", "returns_by_text", "align", "scopes", "new", "new_of_its_own", "libraries", "layout", "layout_names", "layout_again", "problems_by_text"];
+FIXTURES :: string.["assert", "returns", "returns_by_text", "align", "scopes", "new", "new_of_its_own", "libraries", "ifx", "invoker", "formats", "circular", "nan", "layout", "layout_names", "layout_again", "problems_by_text"];
 
 // Empty: as it should be.
 OUTCOMES :: #run,stallable run_fixtures();
@@ -31,13 +31,15 @@ run_fixtures :: () -> [FIXTURES.count * 5] string {
         assert(found, "% has no result", name);
         outcome := array_view(outcomes, n * 5, 5);
 
-        // The same with the line ends of Windows.
+        // Compiling is most of what this costs, in time and memory (each workspace keeps its memory until the end), so nothing is compiled twice.
+        facts: Translate.Facts;
+        options: Translate.Options;
+        path := tprint("%/%_before.jai", folder, name);
+        if !contains(name, "_by_text") options.facts = ask(*facts, path, before);
+
+        // The same with the line ends of Windows, which move nothing to another line or column, so the facts are the same.
         variants := string.[before, replace(before, "\n", "\r\n")];
         for variant, v: variants {
-            facts: Translate.Facts;
-            options: Translate.Options;
-            path := tprint("%/%_%.jai", folder, name, v);
-            if !contains(name, "_by_text") options.facts = ask(*facts, path, variant);
             result := Translate.translate_text(variant, path, options);
             wanted := ifx v then replace(after, "\n", "\r\n") else after;
             if !result.ok outcome[v] = sprint("%: %", name, result.error);

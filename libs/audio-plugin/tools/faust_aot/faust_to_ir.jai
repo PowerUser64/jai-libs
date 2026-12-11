@@ -72,7 +72,7 @@ else #if OS == .LINUX && CPU == .ARM64 faust_dsp_lib :: #library,no_dll "lib/lin
 else #if OS == .MACOS && CPU == .ARM64 faust_dsp_lib :: #library,no_dll "lib/macos-arm64/lib%1_faust";
 else #if OS == .MACOS && CPU == .X64   faust_dsp_lib :: #library,no_dll "lib/macos-x64/lib%1_faust";
 else #if OS == .WINDOWS && CPU == .X64 faust_dsp_lib :: #library,no_dll "lib/windows-x64/%1_faust";
-else #assert(false, "%2: no compiled DSP for this OS and CPU; run tools/faust_aot.jai");
+else #assert false "%2: no compiled DSP for this OS and CPU; run tools/faust_aot.jai";
 
 faust_class_init :: (sample_rate: s32) #foreign faust_dsp_lib "classInit%1";
 faust_instance_constants :: (dsp: *void, sample_rate: s32) #foreign faust_dsp_lib "instanceConstants%1";
@@ -101,10 +101,10 @@ else TARGET_DSP :: "";
     if OS == .MACOS && CPU == .X64     host = "macos-x64/lib%1_faust.a";
     if OS == .WINDOWS && CPU == .X64   host = "windows-x64/%1_faust.lib";
     if host != TARGET_DSP return;
-    if file_exists(tprint("%%lib/%%", #filepath, TARGET_DSP)) return;
-    compiler_report(tprint("audio-plugin: the compiled DSP for this example isn't here (%%lib/%%). In a clone or submodule of jai-libs, get it with:\n    jaic <path to jai-libs>/build.jai -interp -- libs audio-plugin", #filepath, TARGET_DSP));
+    if file_exists(tprint("%3lib/%3", #filepath, TARGET_DSP)) return;
+    compiler_report(tprint("audio-plugin: the compiled DSP for this example isn't here (%3lib/%3). In a clone or submodule of jai-libs, get it with:\n    jaic <path to jai-libs>/build.jai -interp -- libs audio-plugin", #filepath, TARGET_DSP));
 }
-JAI, name, example);
+JAI, name, example, "%");   // %3: a percent sign for the format strings in it
     make_directory_if_it_does_not_exist("faust");
     write_entire_file("faust/dsp.jai", builder_to_string(*b));
     write_entire_file(tprint("faust/%.ll", name), ir);

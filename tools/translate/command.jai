@@ -62,11 +62,12 @@ run_command_line :: (arguments: [] string) -> s32 {
     }
 
     facts: Translate.Facts;
+    not_compiled: [..] string;   // programs that the compiler could have said more about
     if !text_only {
         root := repository_root();
         targets: [] Translate.Target = Translate.DEFAULT_TARGETS;
         if host_only targets = Translate.Target.[.{OS, CPU}];
-        programs := programs_of(files, texts);
+        programs := programs_of(files, texts, *not_compiled);
         if programs.count > MOST_PROGRAMS && !large {
             print("translate: the compiler would have to compile % programs for % systems, at up to 0.3 GB of memory each. Name fewer folders at a time, or add -large\n", programs.count, targets.count);
             return 2;
@@ -77,6 +78,7 @@ run_command_line :: (arguments: [] string) -> s32 {
     if output && !copy_folder(named[0], output) return 3;
 
     report: Report;
+    report.text_only = text_only;
     changed_files := 0;
     by_rule: [#run enum_highest_value(Translate.Rule) + 1] int;
     by_kind: [#run enum_highest_value(Translate.Problem_Kind) + 1] int;
@@ -105,6 +107,8 @@ run_command_line :: (arguments: [] string) -> s32 {
     total = 0;
     for count, kind: by_kind if count { print(" % %", count, cast(Translate.Problem_Kind) kind); total += count; }
     print("%\n", ifx total then "" else " nothing found");
+    if text_only print("translate: with -text_only, what needs types wasn't decided. Its report has the list\n");
+    for not_compiled array_add(*facts.failed, tprint("% (it builds other programs in #run, so it wasn't compiled)", it));
     for facts.failed { print("translate: didn't compile, so less is known about it: %\n", it); array_add(*report.failed, it); }
     if report_path && !write_entire_file(report_path, report_text(*report)) { print("%: can't be written\n", report_path); unreadable += 1; }
     if unreadable return 3;
@@ -225,7 +229,7 @@ absolute :: (path: string) -> string {
 
 // What to compile, so that every file where it could matter is in some program. A file that others load goes with them. The test
 // files of a `tests` folder are one program, as `jacket test` builds them. What tests that something doesn't compile is left alone.
-programs_of :: (files: [] string, texts: [] string) -> [] Translate.Program {
+programs_of :: (files: [] string, texts: [] string, not_compiled: *[..] string) -> [] Translate.Program {
     loads := NewArray(files.count, [..] int);   // by index in `files`
     is_loaded := NewArray(files.count, bool);
     for path, i: files for Translate.loaded_files(texts[i]) {
@@ -243,6 +247,9 @@ programs_of :: (files: [] string, texts: [] string) -> [] Translate.Program {
         return most;
     }
 
+    metaprogram := NewArray(files.count, bool);
+    for texts metaprogram[it_index] = Translate.is_metaprogram(it);
+
     programs, for_systems: [..] Translate.Program;
     test_folders: [..] string;
     test_programs: [..] Translate.Program;   // by index in `test_folders`
@@ -251,6 +258,10 @@ programs_of :: (files: [] string, texts: [] string) -> [] Translate.Program {
         if is_loaded[i] || contains(texts[i], "// test: compile_fail") continue;
         seen := NewArray(files.count, bool,, temp);
         most := reach(i, loads, wanted, seen);
+        // Compiling a program runs its #run. One that builds others there would do it, or call `exit` and end this one.
+        runs := metaprogram[i];
+        for loads[i] if metaprogram[it] runs = true;
+        if runs { if most == .CODE array_add(not_compiled, path); continue; }
         folder := path_strip_filename(path);
         if ends_with(folder, "/tests/") && !has_main(texts[i]) {
             k := -1;

@@ -1,0 +1,179 @@
+// before: question ifx_literals of round 7, libs/midi/ump.jai:103 and :291; after: `then cast(u32) 2 else 0`, as midi has it in round 8
+#import "Basic";
+NUMBER :: 5;
+lower :: 5;
+TYPED: u8 : 6;
+CASTED :: cast(u8) 7;
+Names :: struct { X :: 4; OWN_TYPE: u8 : 4; value: u8; }
+Letters :: enum u8 { A; B; }
+Id :: #type,distinct u32;
+Pair :: struct { small: u8; number := 1; }
+pick :: (yes: bool) -> u8 { return ifx yes then 2 else 0; }
+two :: (yes: bool) -> u16, int { return ifx yes then 2 else 0, ifx yes then 3 else 1; }
+main :: () {
+    c := true;
+    w: u32 = 1;
+    b: u8 = 3;
+    u: u64 = 3;
+    i: s64 = 4;
+    f: float32 = 2;
+    id: Id;
+    inner :: 9;
+    w |= ((cast(u32) b & 0x7F) << 8) | (ifx c then 2 else 0) | (ifx c then 1 else 0);   // a comment
+    b = (ifx c then 0x10 else 0) | b;
+    u = u + ((ifx c then 1 else 2)) * 2;
+    w = w + ifx c then 1 else ifx b == 2 then 3 else 4;
+    w = ifx c then ifx b == 2 then 3 else 4 else 1;
+    w = ((ifx c then #char "a" else #char "b") << 2) + w;
+    w |= ifx c then 2 else 0;
+    if u == (ifx c then 2 else 0) exit(1);
+    d: u32 = ifx c /* why */ then /* because */ 0x2 else 0x1;
+    take(ifx c then 2 else 0, ifx c then 2 else 0);
+    p := Pair.{ small = ifx c then 2 else 0, number = ifx c then 2 else 0 };
+    a := u8.[ifx c then 2 else 0, 1];
+    b = ifx c then 1;
+
+    // Constants that aren't plain numbers.
+    w = w - (ifx c then NUMBER else 0);
+    b = ifx c then 1 << 3 else 0;
+    b = ifx c then Names.X else 0;
+    b = ifx c then lower else 0;
+    b = ifx c then (2) else 0;
+    b = ifx c then 0 else (2);
+    b = ifx c then size_of(u32) else 0;
+    b = ifx c then inner else NUMBER * 2;
+    b = ifx c then 1 else inner;
+
+    f = f * (ifx c then 2 else 1);            // problem: UNPROBED IFX_LITERALS
+    g: float = ifx c then 2 else 1;           // problem: UNPROBED IFX_LITERALS
+    id = ifx c then 1 else 2;                 // problem: UNPROBED IFX_LITERALS
+    generic(w, c);
+
+    // Nothing to do:
+    h := ifx c then 2 else 0;
+    i = i + (ifx c then 2 else 1);
+    i = ifx c then 2 else 1;
+    w = w + (ifx c then w else 0);
+    w = w + cast(u32) (ifx c then 2 else 0);
+    w = cast(u32) ifx c then 2 else 0;
+    w = cast,trunc(u32) (ifx c then 2 else 0);
+    two_of(1, cast(u8) (ifx c then #char "a" else #char "b"));
+    w = ifx c then cast(u32) 2 else 0;
+    w = w << (ifx c then 2 else 0);
+    b = a[ifx c then 1 else 0];
+    b = ifx c then TYPED else 0;
+    b = ifx c then CASTED else 0;
+    b = ifx c then Names.OWN_TYPE else 0;
+    b = ifx c then p.small else 0;
+    b = ifx c then b else lower;
+    l: Letters = ifx c then .A else .B;
+    f = f * (ifx c then 2.0 else 1.0);
+    text := "w | (ifx c then 2 else 0)";   // w | (ifx c then 2 else 0)
+}
+take :: (x: u32, y: int) { }
+two_of :: (x: int, y: u8) { }
+CHOSEN :: ifx size_of(int) == 8 then NUMBER else 30;
+own_type :: (x: $T, c: bool) -> u8 { return ifx c then Names.OWN_TYPE else 0; }   // nothing to do
+generic :: (x: $T, c: bool) -> T { return x | (ifx c then 2 else 0); }   // problem: UNDECIDED IFX_LITERALS
+never_called :: (x: $T, c: bool) -> T { return x | (ifx c then 2 else 0); }   // problem: UNDECIDED IFX_LITERALS
+#if OS == .WINDOWS { on_windows :: (c: bool) -> u8 { return ifx c then lower else 0; } }
+check :: () -> bool {
+    c := false;
+    w: u32 = 1;
+    w = (w << 4) | (ifx c then 2 else 8) | (ifx !c then 4 else 0);
+    x, y := two(true);
+    big: u16 = ifx !c then 1 << 9 else 0;
+    nested: u8 = ifx c then 1 else ifx !c then lower else 3;
+    return w == 0x1C && pick(true) == 2 && pick(false) == 0 && x == 2 && y == 3 && big == 512 && nested == 5;
+}
+#assert #run check();
+---- after ----
+// before: question ifx_literals of round 7, libs/midi/ump.jai:103 and :291; after: `then cast(u32) 2 else 0`, as midi has it in round 8
+#import "Basic";
+NUMBER :: 5;
+lower :: 5;
+TYPED: u8 : 6;
+CASTED :: cast(u8) 7;
+Names :: struct { X :: 4; OWN_TYPE: u8 : 4; value: u8; }
+Letters :: enum u8 { A; B; }
+Id :: #type,distinct u32;
+Pair :: struct { small: u8; number := 1; }
+pick :: (yes: bool) -> u8 { return ifx yes then cast(u8) 2 else 0; }
+two :: (yes: bool) -> u16, int { return ifx yes then cast(u16) 2 else 0, ifx yes then 3 else 1; }
+main :: () {
+    c := true;
+    w: u32 = 1;
+    b: u8 = 3;
+    u: u64 = 3;
+    i: s64 = 4;
+    f: float32 = 2;
+    id: Id;
+    inner :: 9;
+    w |= ((cast(u32) b & 0x7F) << 8) | (ifx c then cast(u32) 2 else 0) | (ifx c then cast(u32) 1 else 0);   // a comment
+    b = (ifx c then cast(u8) 0x10 else 0) | b;
+    u = u + ((ifx c then cast(u64) 1 else 2)) * 2;
+    w = w + ifx c then cast(u32) 1 else ifx b == 2 then cast(u32) 3 else 4;
+    w = ifx c then ifx b == 2 then cast(u32) 3 else 4 else 1;
+    w = ((ifx c then cast(u32) #char "a" else #char "b") << 2) + w;
+    w |= ifx c then cast(u32) 2 else 0;
+    if u == (ifx c then cast(u64) 2 else 0) exit(1);
+    d: u32 = ifx c /* why */ then /* because */ cast(u32) 0x2 else 0x1;
+    take(ifx c then cast(u32) 2 else 0, ifx c then 2 else 0);
+    p := Pair.{ small = ifx c then cast(u8) 2 else 0, number = ifx c then 2 else 0 };
+    a := u8.[ifx c then cast(u8) 2 else 0, 1];
+    b = ifx c then cast(u8) 1;
+
+    // Constants that aren't plain numbers.
+    w = w - (ifx c then cast(u32) NUMBER else 0);
+    b = ifx c then cast(u8) (1 << 3) else 0;
+    b = ifx c then cast(u8) Names.X else 0;
+    b = ifx c then cast(u8) lower else 0;
+    b = ifx c then cast(u8) (2) else 0;
+    b = ifx c then cast(u8) 0 else cast(u8) (2);
+    b = ifx c then cast(u8) (size_of(u32)) else 0;
+    b = ifx c then cast(u8) inner else cast(u8) (NUMBER * 2);
+    b = ifx c then cast(u8) 1 else cast(u8) inner;
+
+    f = f * (ifx c then 2 else 1);            // problem: UNPROBED IFX_LITERALS
+    g: float = ifx c then 2 else 1;           // problem: UNPROBED IFX_LITERALS
+    id = ifx c then 1 else 2;                 // problem: UNPROBED IFX_LITERALS
+    generic(w, c);
+
+    // Nothing to do:
+    h := ifx c then 2 else 0;
+    i = i + (ifx c then 2 else 1);
+    i = ifx c then 2 else 1;
+    w = w + (ifx c then w else 0);
+    w = w + cast(u32) (ifx c then 2 else 0);
+    w = cast(u32) ifx c then 2 else 0;
+    w = cast,trunc(u32) (ifx c then 2 else 0);
+    two_of(1, cast(u8) (ifx c then #char "a" else #char "b"));
+    w = ifx c then cast(u32) 2 else 0;
+    w = w << (ifx c then 2 else 0);
+    b = a[ifx c then 1 else 0];
+    b = ifx c then TYPED else 0;
+    b = ifx c then CASTED else 0;
+    b = ifx c then Names.OWN_TYPE else 0;
+    b = ifx c then p.small else 0;
+    b = ifx c then b else lower;
+    l: Letters = ifx c then .A else .B;
+    f = f * (ifx c then 2.0 else 1.0);
+    text := "w | (ifx c then 2 else 0)";   // w | (ifx c then 2 else 0)
+}
+take :: (x: u32, y: int) { }
+two_of :: (x: int, y: u8) { }
+CHOSEN :: ifx size_of(int) == 8 then NUMBER else 30;
+own_type :: (x: $T, c: bool) -> u8 { return ifx c then Names.OWN_TYPE else 0; }   // nothing to do
+generic :: (x: $T, c: bool) -> T { return x | (ifx c then 2 else 0); }   // problem: UNDECIDED IFX_LITERALS
+never_called :: (x: $T, c: bool) -> T { return x | (ifx c then 2 else 0); }   // problem: UNDECIDED IFX_LITERALS
+#if OS == .WINDOWS { on_windows :: (c: bool) -> u8 { return ifx c then cast(u8) lower else 0; } }
+check :: () -> bool {
+    c := false;
+    w: u32 = 1;
+    w = (w << 4) | (ifx c then cast(u32) 2 else 8) | (ifx !c then cast(u32) 4 else 0);
+    x, y := two(true);
+    big: u16 = ifx !c then cast(u16) (1 << 9) else 0;
+    nested: u8 = ifx c then cast(u8) 1 else ifx !c then cast(u8) lower else 3;
+    return w == 0x1C && pick(true) == 2 && pick(false) == 0 && x == 2 && y == 3 && big == 512 && nested == 5;
+}
+#assert #run check();

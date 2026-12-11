@@ -396,6 +396,10 @@ print_type :: (b: *String_Builder, t: *Type_Info) {
             print_type(b, a.element_type);
         case .STRUCT; print_to_builder(b, "C.%", (cast(*Type_Info_Struct) t).name);
         case .ENUM; print_to_builder(b, "C.%", (cast(*Type_Info_Enum) t).name);
-        case; print_to_builder(b, "%", cast(Type) t);
+        // By hand: the official compiler has no cast from a Type_Info to its Type.
+        case .INTEGER; print_to_builder(b, "%1%2", ifx (cast(*Type_Info_Integer) t).signed then "s" else "u", t.runtime_size * 8);
+        case .FLOAT; print_to_builder(b, "float%", t.runtime_size * 8);
+        case .BOOL; append(b, "bool");
+        case; assert(false, "vst3: a method's signature has a type this can't write: %", t.type);
     }
 }
