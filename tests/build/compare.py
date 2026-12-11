@@ -4,7 +4,7 @@
 
 For each library: `libs` (which downloads), `imports`, `examples` and `test`, each in a run of its own that must exit with 0 and end its results file with a DONE line.
 Then `jacket test`, as the old build runs it. Every @test procedure must be in both, with the same result, but for those the new
-build says it can't run yet (LATER). It needs Jacket on PATH. The new build is given a PATH where `jaic` and `jacket` are programs that leave a note.
+build says it can't run yet (LATER). It needs Jacket on PATH. The new build is given a PATH where `jaic` and `jacket` are programs that leave a note, or on Windows one without the folders that hold them.
 """
 import json, os, re, shutil, subprocess, sys, tempfile, time
 from collections import Counter
@@ -14,17 +14,18 @@ REPO = Path(__file__).resolve().parent.parent.parent
 compiler, jacket = shutil.which("jaic"), shutil.which("jacket")
 if not compiler or not jacket: sys.exit("jaic and jacket must be on PATH")
 wrong = []
+sys.stdout.reconfigure(errors="replace")
 
 shims = Path(tempfile.mkdtemp())
 started = shims / "started"
 for name in ("jaic", "jacket"):
-    if os.name == "nt": (shims / f"{name}.bat").write_text(f'@echo {name}>>"{started}"\n@exit /b 99\n')
-    else:
+    if os.name != "nt":
         (shims / name).write_text(f'#!/bin/sh\necho {name} >> "{started}"\nexit 99\n')
         (shims / name).chmod(0o755)
 
 def new_build(command, library):
-    env = dict(os.environ, PATH=str(shims) + os.pathsep + os.environ["PATH"])
+    folders = [f for f in os.environ["PATH"].split(os.pathsep) if not (os.name == "nt" and any((Path(f) / f"{n}.exe").exists() for n in ("jaic", "jacket")))]
+    env = dict(os.environ, PATH=os.pathsep.join([str(shims), *folders]))
     results = REPO / ".build" / "results" / f"{command}-{library}.txt"
     start = time.time()
     p = subprocess.run([compiler, str(REPO / "build_new.jai"), "-", command, library], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

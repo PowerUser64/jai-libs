@@ -95,7 +95,10 @@ provide_this :: (l: Library, options: Provide_Options) -> good: string, problem:
     if options.base.count base = tprint("base=%", options.base);
     process := tprint("%", this_process());
     ok, output := run_archive_tool(l, "fetch", l.name, process, base);
-    if !ok return "", tprint("%. %", one_line(output), NO_SOURCE_BUILDS);
+    if !ok {
+        print("%", output);
+        return "", tprint("%. %", last_line(output), NO_SOURCE_BUILDS);
+    }
     // Looked at again as the next run will, rather than taken on trust.
     matches, details := fetched_files_match(l, folder);
     if !matches || !file_exists(marker) return "", tprint("it was fetched, but then: %", one_line(details));

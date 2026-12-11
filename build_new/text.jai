@@ -142,6 +142,13 @@ folder_of :: (path: string) -> string {
 
 file_name_of :: (path: string) -> string { return from(path, find_last_byte(path, #char "/") + 1); }
 
+// The last line with something on it: what a program that gave up said about it.
+last_line :: (text: string) -> string {
+    found := "";
+    for lines_of(text) if trimmed(it).count found = trimmed(it);
+    return found;
+}
+
 // One line, for a result: line ends become spaces.
 one_line :: (text: string) -> string {
     r := copy_string(trimmed(text));

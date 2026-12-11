@@ -45,7 +45,7 @@ place_in_library :: (kind: Folder_Kind, number := 0) -> string {
 Disk :: struct {
     data: *void;
     link:      (path: string, data: *void) -> Link_Answer;
-    resolve:   (path: string, data: *void) -> path: string, ok: bool;
+    resolve:   (path: string, data: *void) -> real_path: string, ok: bool;
     is_file:   (path: string, data: *void) -> bool;
     entries:   (folder: string, data: *void) -> [] Entry;
     never: [] string;   // folders that must survive: home and the working folder
@@ -171,16 +171,12 @@ plan_deletion :: (root: string, library_folder: string, kind: Folder_Kind, numbe
         folder := plan.folders[i];
         for disk.entries(folder, disk.data) {
             if !it.name.count || it.name == "." || it.name == ".." || find_byte(it.name, #char "/") >= 0 || (OS == .WINDOWS && find_byte(it.name, #char "\\") >= 0) {
-                plan.refusal = tprint("% lists something called \"%\"", folder, it.name);
-                return plan;
+                return refused_plan(tprint("% lists something called \"%\"", folder, it.name));
             }
             path := copy_string(tprint("%/%", folder, it.name));
             answer := disk.link(path, disk.data);
             if answer == .NOTHING_THERE continue;  // gone since it was listed
-            if answer == .UNKNOWN {
-                plan.refusal = tprint("there's no telling whether % is a link", path);
-                return plan;
-            }
+            if answer == .UNKNOWN return refused_plan(tprint("there's no telling whether % is a link", path));
             if answer == .NOT_A_LINK && it.is_folder array_add(*plan.folders, path);
             else                                     array_add(*plan.files, path);
         }
@@ -189,10 +185,17 @@ plan_deletion :: (root: string, library_folder: string, kind: Folder_Kind, numbe
     return plan;
 }
 
+// With nothing in it, so that ignoring the refusal would delete nothing.
+refused_plan :: (why: string) -> Deletion {
+    plan: Deletion;
+    plan.refusal = why;
+    return plan;
+}
+
 the_real_disk :: () -> Disk {
     disk: Disk;
     disk.link    = (path: string, data: *void) -> Link_Answer { return link_at(path); };
-    disk.resolve = (path: string, data: *void) -> path: string, ok: bool { result, ok := resolved_path(path); return result, ok; };
+    disk.resolve = (path: string, data: *void) -> real_path: string, ok: bool { result, ok := resolved_path(path); return result, ok; };
     disk.is_file = (path: string, data: *void) -> bool { return file_exists(path); };
     disk.entries = (folder: string, data: *void) -> [] Entry { return entries_in(folder); };
     never: [..] string;

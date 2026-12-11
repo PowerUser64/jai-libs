@@ -27,6 +27,9 @@ else #assert false "no published archives exist for this OS and CPU";
 // the user has paused it since they deleted real ones.
 PAUSED :: string.["libs/shell"];
 
+// Keys that only publishing reads.
+PUBLISHING_KEYS :: string.["shared", "license", "source", "license_files"];
+
 repository: string;        // the absolute path of this repository, with forward slashes and none at the end
 libraries: [..] Library;
 
@@ -91,22 +94,16 @@ parse_manifest :: (text: string) -> Library, problem: string {
             if !ok return l, tprint("%: expected a quoted string, got %", key, value);
             array_add(*values, item);
         }
-        if key == {
-            case "archive"; #through;
-            case "version";
-                if is_list return l, tprint("% takes one string", key);
-                if key == "archive" l.archive = values[0];
-                else                l.version = values[0];
-            case "run";           l.run = values;
-            case "compile";       l.compile = values;
-            case "needs";         l.needs = values;
-            case "windows_needs"; l.windows_needs = values;
-            case "shared"; #through;         // these are for publishing
-            case "license"; #through;
-            case "source"; #through;
-            case "license_files"; continue;
-            case; return l, tprint("unknown key %", key);
+        if key == "archive" || key == "version" {
+            if is_list return l, tprint("% takes one string", key);
+            if key == "archive" l.archive = values[0];
+            else                l.version = values[0];
         }
+        else if key == "run"           l.run = values;
+        else if key == "compile"       l.compile = values;
+        else if key == "needs"         l.needs = values;
+        else if key == "windows_needs" l.windows_needs = values;
+        else if !has(PUBLISHING_KEYS, key) return l, tprint("unknown key %", key);
     }
     return l, "";
 }

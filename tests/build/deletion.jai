@@ -78,7 +78,7 @@ disk_of :: (m: *Model, never: [] string) -> Disk {
         if n.kind == .UNTOLD return .UNKNOWN;
         return .NOT_A_LINK;
     };
-    d.resolve = (path: string, data: *void) -> path: string, ok: bool {
+    d.resolve = (path: string, data: *void) -> real_path: string, ok: bool {
         m := cast(*Model) data;
         p, ok := model_resolve(m, path);
         if ok && m.resolve_elsewhere.count && ends(path, "unpacking") return m.resolve_elsewhere, true;
@@ -139,7 +139,7 @@ decide :: (m: *Model, library := "bindings/a", kind := Folder_Kind.UNPACKING, nu
 
 refused :: (what: string, plan: Deletion, says: string) {
     check(plan.refusal.count > 0, "%: should be refused", what);
-    check(!plan.files.count || plan.refusal.count > 0, "%: files to delete", what);
+    check(!plan.files.count && !plan.folders.count, "%: a refusal comes with nothing to delete", what);
     check(holds(plan.refusal, says), "%: should say \"%\", says \"%\"", what, says, plan.refusal);
 }
 
@@ -306,7 +306,9 @@ refusal_only :: (m: *Model, library: string, kind := Folder_Kind.UNPACKING, numb
 
 // ---- Really deleting, in a folder of this test's own ----
 
-#if OS != .WINDOWS {
+#if OS == .WINDOWS {
+    #import "Process";
+} else {
     libc_for_links :: #system_library "libc";
     c_symlink :: (target: *u8, link: *u8) -> s32 #foreign libc_for_links "symlink";
 }
@@ -378,17 +380,20 @@ real_deletion :: (temporary: string) {
         link(outside, unpacking);
         problem = delete_build_folder_under(root, "bindings/a", .UNPACKING);
         check(holds(problem, "is a link"), "a link in its place is refused: %", problem);
+        link(outside, tprint("%-aside", lib));
+        check(file_move(lib, tprint("%-was", lib)) && file_move(tprint("%-aside", lib), lib), "a link in the place of lib/<platform>");
+        problem = delete_unlisted_under(root, "bindings/a", string.["one"]);
+        check(holds(problem, "is a link"), "it's refused for what isn't listed too: %", problem);
         check(link_at(unpacking) == .LINK && read_entire_file(tprint("%/kept.txt", outside)) == "kept", "and everything is as it was");
     } else {
         // A junction needs no rights, unlike a link. This one leads to this test's own folder.
-        Process :: #import "Process";
         as_windows :: (path: string) -> string { r := copy_string(path); for i: 0..r.count-1 if r[i] == #char "/" r[i] = #char "\\"; return r; }
         junction :: (target: string, at: string) {
-            result, out, err := Process.run_command("cmd", "/c", "mklink", "/J", as_windows(at), as_windows(target), capture_and_return_output = true);
+            result, out, err := run_command("cmd", "/c", "mklink", "/J", as_windows(at), as_windows(target), capture_and_return_output = true);
             check(result.exit_code == 0 && link_at(at) == .LINK, "making the junction %: %%", at, out, err);
         }
         junction(outside, tprint("%/way_out", unpacking));
-        Process.run_command("cmd", "/c", "attrib", "+R", as_windows(tprint("%/top.txt", unpacking)));
+        run_command("cmd", "/c", "attrib", "+R", as_windows(tprint("%/top.txt", unpacking)));
         problem = delete_build_folder_under(root, "bindings/a", .UNPACKING);
         check(problem == "" && !file_exists(unpacking), "with a junction and a read-only file inside, it's deleted: %", problem);
         check(read_entire_file(tprint("%/kept.txt", outside)) == "kept", "what the junction led to stays");

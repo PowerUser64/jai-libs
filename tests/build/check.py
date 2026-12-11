@@ -1,16 +1,19 @@
 """Checks build_new.jai as someone runs it: what `libs` does with damaged, dangerous and interrupted downloads, locks and old builds, what
 `test` says of every way a test can end, and that a run which ends early can't look finished.
 
-    python3 -I tests/build/check.py <compiler> <empty scratch folder> [--net]
+    python3 -I tests/build/check.py <compiler> <empty scratch folder> [--net] [<part>...]
 
 <compiler> is the path of a Jai compiler. Everything happens in a small repository made in the scratch folder, with this one's build and
-made-up libraries, and needs no network: the made-up releases are files. With --net it also asks GitHub for a release that doesn't exist.
-Nothing outside the scratch folder is written. On PATH, `jaic` and `jacket` are programs that leave a note, so a build that starts them is found out.
+made-up libraries, and needs no network: the made-up releases are files. With --net it also asks GitHub for a release that doesn't exist. A part is one of the names at the end
+of this file, such as `locks`; without any, it does them all.
+Nothing outside the scratch folder is written. On PATH, `jaic` and `jacket` are programs that leave a note, so a build that starts them is found out. On
+Windows, where a script can't stand in for a program, the folders that hold them aren't on PATH.
 """
 import hashlib, io, os, random, re, shutil, signal, subprocess, sys, tarfile, time, zipfile
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
+sys.stdout.reconfigure(errors="replace")
 compiler, scratch = sys.argv[1], Path(sys.argv[2]).resolve()
 NET = "--net" in sys.argv[3:]
 HERE = Path(__file__).resolve().parent.parent.parent
@@ -61,17 +64,16 @@ started = scratch / "a-compiler-was-started"
 def make_shims():
     shims.mkdir()
     for name in ("jaic", "jacket", "jai", "jai-linux"):
-        if WINDOWS:
-            (shims / f"{name}.bat").write_text(f'@echo {name}>>"{started}"\n@exit /b 99\n')
-        else:
-            p = shims / name
-            p.write_text(f'#!/bin/sh\necho {name} >> "{started}"\nexit 99\n')
-            p.chmod(0o755)
+        if WINDOWS: continue
+        p = shims / name
+        p.write_text(f'#!/bin/sh\necho {name} >> "{started}"\nexit 99\n')
+        p.chmod(0o755)
 
 def environment(**more):
     env = dict(os.environ)
     env.pop("JAI_LIBS_OFFLINE", None)
-    env["PATH"] = str(shims) + os.pathsep + env["PATH"]
+    folders = [f for f in env["PATH"].split(os.pathsep) if not (WINDOWS and any((Path(f) / f"{n}.exe").exists() for n in ("jaic", "jacket")))]
+    env["PATH"] = os.pathsep.join([str(shims), *folders])
     env.update({k: v for k, v in more.items() if v is not None})
     return env
 
@@ -226,7 +228,6 @@ def bad_packages():
         ("a path with ..", good + [(INSIDE + "../../../../../outside.txt", b"out")], "unsafe path"),
         ("a path with .. elsewhere in the package", [("../outside.txt", b"out")] + good, "unsafe path"),
         ("an absolute path", good + [(outside.as_posix(), b"out")], "unsafe path"),
-        ("a path with a backslash", good + [(INSIDE + "a\\b.txt", b"out")], "unsafe path" if not WINDOWS else ""),
         ("no archive in it", [(INSIDE + "other.txt", b"x")], f"holds no {ARCHIVE}"),
         ("a record of its own", good + [(INSIDE + ".prebuilt.sha256", b"x")], "holds a .prebuilt.sha256"),
         ("a link", good + [(INSIDE + "link.txt", "->", str(victim / "kept.txt"))], "link"),
@@ -234,6 +235,7 @@ def bad_packages():
     ]
     if not WINDOWS:
         cases += [
+            ("a path with a backslash", good + [(INSIDE + "a\\b.txt", b"out")], "unsafe path"),   # Windows' tar lists it as a slash
             ("a hard link", good + [(INSIDE + "hard.txt", "==", INSIDE + ARCHIVE)], "link"),
             ("a link to a folder, and a file through it", [(INSIDE + "way", "->", str(victim))] + good + [(INSIDE + "way/new.txt", b"out")], "link"),
             ("the folder itself as a link", [(f"tiny/lib/{HOST}", "->", str(victim))] + good, ""),
@@ -366,11 +368,12 @@ def killed_at_any_moment():
     good = snapshot(lib)
     chance = random.Random(7)
     ended = {"whole": 0, "older": 0, "none": 0}
-    for i in range(25):
+    for i in range(40):
         clear()
-        write(lib / ARCHIVE, b"older")
-        older = "1" * 64 + "\n" + hashlib.sha256(b"older").hexdigest() + "  " + ARCHIVE + "\n"
-        write(lib / ".prebuilt.sha256", older)
+        # From nothing every other time: an archive left with no record would pass as one that was built here.
+        if i % 2:
+            write(lib / ARCHIVE, b"older")
+            write(lib / ".prebuilt.sha256", "1" * 64 + "\n" + hashlib.sha256(b"older").hexdigest() + "  " + ARCHIVE + "\n")
         p = subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "libs", "tiny", BASE], env=environment(), cwd=scratch, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **own_group())
         time.sleep(chance.uniform(0.3, 1.05) * usual)
         kill(p)
@@ -381,7 +384,7 @@ def killed_at_any_moment():
         if not (ran.code == 0 and ran.done and snapshot(lib) == good and nothing_left()):
             check(False, f"the run after a kill ({i})", ran.out + str(list((tiny / "lib").rglob("*"))))
             return
-    check(True, f"killed 25 times, it left the old archive, the new one or none, and the next run put it right: {ended}")
+    check(True, f"killed 40 times, it left the old archive, the new one or none, and the next run put it right: {ended}")
     clear()
     two = [subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "libs", "tiny", BASE], env=environment(), cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(2)]
     said = [p.communicate()[0].decode(errors="replace") for p in two]
@@ -590,6 +593,8 @@ def imports():
     refuses("an example that loads another library's file", build("imports", "middle"), "loads a file of base")
     write(repo / "libs" / "middle" / "examples" / "hello.jai", '#import "Basic";\nmain :: () { exit(5); }\n')
     refuses("an example that fails", build("examples", "middle"), "exit code 5")
+    write(repo / "libs" / "middle" / "examples" / "hello.jai", 'main :: () { nonsense; }\n')
+    for command in ("imports", "examples"): refuses(f"`{command}` of an example that doesn't compile", build(command, "middle"), "FAIL ", "it doesn't compile")
     for name in ("base", "middle"): shutil.rmtree(repo / "libs" / name)
 
 def refusals():
@@ -607,7 +612,11 @@ def refusals():
 
 make_repository()
 make_shims()
-for part in (fetching, bad_packages, links_in_the_checkout, locks, killed_at_any_moment, disk_trouble, old_builds, tests, imports, refusals):
+wanted = [a for a in sys.argv[3:] if a != "--net"]
+PARTS = (fetching, bad_packages, links_in_the_checkout, locks, killed_at_any_moment, disk_trouble, old_builds, tests, imports, refusals)
+if set(wanted) - {p.__name__ for p in PARTS}: sys.exit(f"the parts are {[p.__name__ for p in PARTS]}")
+for part in PARTS:
+    if wanted and part.__name__ not in wanted: continue
     print(f"---- {part.__name__}", flush=True)
     part()
 check(not started.exists(), "no compiler was started by name", started.read_text() if started.exists() else "")

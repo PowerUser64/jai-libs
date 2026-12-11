@@ -102,7 +102,9 @@ build_example_in_folder :: (example: Library, name: string, run: bool) {
 }
 
 build_and_run :: (what: string, r: Compile_Request, rules: Import_Rules, run_in: string, run: bool) {
-    program := compile(r);
+    request := r;
+    request.may_write_nothing = !run;
+    program := compile(request);
     problem := undeclared_imports(program, rules);
     if problem.count fail(tprint("imports of %", what), problem);
     if !program.ok { fail(what, "it doesn't compile: see the compiler's messages above"); return; }

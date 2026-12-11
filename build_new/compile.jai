@@ -23,6 +23,7 @@ Compile_Request :: struct {
     run_in: string;            // the folder to be in while compiling, where a compiler started on the file would be
     folder: string;            // where to write the executable, or "" to only type-check
     name: string;              // the executable's name, without .exe
+    may_write_nothing: bool;   // it can be a build script, which writes its own files and no executable
     tests: bool;               // find @test procedures, and add a main that runs the one named on the command line
 }
 
@@ -95,7 +96,8 @@ compile :: (r: Compile_Request) -> Program {
     if r.folder.count && program.ok {
         program.path = copy_string(tprint("%/%", r.folder, r.name));
         if !file_exists(program.path) program.path = copy_string(tprint("%.exe", program.path));
-        if !file_exists(program.path) {
+        if !file_exists(program.path) && r.may_write_nothing program.path = "";
+        else if !file_exists(program.path) {
             print("the compiler reported no error for %, but wrote no program\n", r.label);
             program.ok = false;
         }

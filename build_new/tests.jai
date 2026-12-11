@@ -16,7 +16,9 @@ DEFAULT_TIMEOUT_S :: 120;
 
 // Tests that start a compiler themselves, so they can't run in a build that mustn't: library, test, why.
 STARTS_A_COMPILER :: string.[
-    "faust", "compile_time_use_says_why_it_cannot_work", "it starts the compiler, to see programs rejected",
+    "faust", "compile_time_use_says_why_it_cannot_work",    "it starts the compiler, to see programs rejected",
+    "faust", "plain_imports_leave_the_generic_names_alone", "it starts the compiler, to see programs accepted",
+    "faust", "a_missing_archive_says_what_to_run",          "it starts the compiler, to see a program rejected",
 ];
 
 test_library :: (l: Library) {
