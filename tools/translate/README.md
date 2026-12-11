@@ -131,9 +131,15 @@ Name a library or two at a time. The report's `with_uses` needs the libraries th
 
 Each rule's comment in `rules.jai` has the evidence for its difference. Also shown, with no rule here:
 
-- `#insert,scope(call) "name"` as an expression, without a semicolon in the text: "Semicolon expected after expression" (round 6). The ORM builds such code in strings.
+- **NaN, in compiled code** (round 8, probes `nan_*`, for float32 and float64). With `x` a NaN, `x != x` is false as a value, though `if x != x` is taken. `x == x` is false both ways, so
+  `!(x == x)` is right on both compilers. `x < x`, `x <= x`, `x > x` and `x >= x` are true as values; nothing is known to replace those. In `#run` all of them are right (probes `nan_compared_in_run_*`).
+  A rule is planned: `x != x` becomes `!(x == x)` where `x` has no side effects. The orderings are to be left alone.
+- `#insert,scope(call) "name"` as an expression, without a semicolon in the text: "Semicolon expected after expression" (round 6). With one, `"name;"`, it works (round 7, probes `insert_scope_call_semicolon` and
+  `insert_scope_exists_semicolon`). The ORM builds such code in strings.
 - A module reached by name and by `#import,file` is two modules, with two sets of types (round 6, question same_module_twice).
 - What `#run` prints before `exit` can be lost (round 6, probes `exit_*`).
+
+Whole libraries that pass there (round 8): sherpa-onnx, midi and blake3, in what the round's kit has. ebur128 fails one test, of NaN, for the reason above.
 
 Passed there, so they need no rule (round 7): slash imports such as `#import "library/c"`, `\%` in a format string, `(cast(*Type) *info).*`, and `#import "Extensions/Testing"` when a module of ours
 has that name.
