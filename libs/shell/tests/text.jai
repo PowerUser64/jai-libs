@@ -152,6 +152,28 @@ against_coreutils :: (t: *Test) {
     free(wc_text);
 } @test
 
+details_of_stages_and_sorting :: (t: *Test) {
+    // Windows line endings, also on a last line with no "\n", and an empty line.
+    seen :: (line: string) -> string { return tprint("[%]", line); }
+    p := to_pipeline(map_lines(seen));
+    p.stdin = from_text("a\r\n\r\nb\nc\r");
+    text, error := output(p);
+    expect_equal(error, "");
+    expect_equal(text, "[a]\n[]\n[b]\n[c]");
+    free(text);
+    p = to_pipeline(grep("a", line_numbers = true));
+    p.stdin = from_text("a\nb\nca\n");
+    text, error = output(p);
+    expect_equal(error, "");
+    expect_equal(text, "1:a\n3:ca");
+    free(text);
+    // Equal numbers go by bytes, as `LC_ALL=C sort -n` has it.
+    s := sort(string.["2", "1.0", "1", "01"], numeric = true);
+    expect_equal(s, string.["01", "1", "1.0", "2"]);
+    free_lines(*s);
+    expect_equal(command_text(cmd("a b", "it's", "", "$x")), "'a b' 'it'\\''s' '' '$x'");
+} @test
+
 patterns_and_paths :: (t: *Test) {
     Case :: struct { pattern, name: string; want: bool; }
     for Case.[.{"*.jai", "main.jai", true}, .{"*.jai", ".hidden.jai", false}, .{".*.jai", ".hidden.jai", true}, .{"c?.jai", "c1.jai", true},

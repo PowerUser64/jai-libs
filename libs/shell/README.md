@@ -36,7 +36,8 @@ main :: () {
 
 ## Status
 
-The examples and tests run in CI natively and under `-interp`, on Jacket 0.45.0 (`.github/workflows/shell.yml`). See @@STATUS@@
+The examples and tests run in CI natively and under `-interp`, on Jacket 0.45.0 (`.github/workflows/shell.yml`).
+Version 0.2.0 hasn't run in CI yet; 0.1.0's process layer, which is the same code, passed on all five platforms.
 
 The process layer runs against a real child process on every platform, including `CreateProcessW`, command-line quoting,
 `.cmd` files and PATHEXT on Windows. See [Differences between platforms](#differences-between-platforms).
