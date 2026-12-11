@@ -1,0 +1,5 @@
+# A fixture library for build_meta.jai: imports alpha but deliberately leaves it out of needs, so the import check
+# must report it.
+name = "gamma"
+version = "0.1.0"
+needs = []

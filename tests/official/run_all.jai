@@ -1,0 +1,458 @@
+// Builds and runs every probe in this folder with the compiler that is compiling this file, one compiler process per
+// probe, and prints one line per probe. Everything happens at compile time; no executable is written for this file.
+//
+//     jai run_all.jai                       every probe (official compiler; Jacket: jaic run_all.jai)
+//     jai run_all.jai - verbose             also print the compiler's messages for probes that didn't produce a line,
+//                                           whose compile failed, or that printed FAIL
+//     jai run_all.jai - ws_build note_text  only these probes (verbose can be added too)
+//
+// The report holds only what our own probes print, plus exit codes. See README.md.
+
+#import "Basic";
+#import "Compiler";
+#import "Process";
+#import "System";
+#import "File";
+#import "File_Utilities";
+
+COMPILE_TIMEOUT_MS :: 300_000;  // ct_limit runs for up to 30 s at compile time
+RUN_TIMEOUT_MS     :: 60_000;
+
+Probe :: struct {
+    id: string;
+    extra: [] string;  // flags for the compiler, then "-" and the metaprogram's words
+}
+
+probes: [..] Probe;
+
+add :: (id: string, extra: ..string) {
+    probe: Probe;
+    probe.id = id;
+    probe.extra = array_copy(extra);
+    array_add(*probes, probe);
+}
+
+list_probes :: (here: string) {
+    modules := tprint("%helpers/modules", here);
+    // Questions the compatibility page leaves UNKNOWN.
+    add("ws_fail_exit");
+    add("ctcl_contents", "-", "alpha", "beta");
+    add("system_library_link_always");
+    add("string_cr");
+    add("note_text");
+    add("env_getenv");
+    add("env_getenv_run");
+    add("ct_args_run", "-", "alpha", "beta");
+    add("ct_limit");
+    add("jai_lexer_fields");
+    // Round 2: Jai_Lexer one name at a time.
+    add("lexer_import");
+    add("lexer_type");
+    add("lexer_set_input");
+    add("lexer_peek");
+    add("lexer_eat");
+    add("lexer_token_ident");
+    add("lexer_token_string");
+    add("lexer_token_end");
+    add("lexer_token_hash");
+    add("lexer_ident_value");
+    add("lexer_string_value");
+    add("lexer_reported_error");
+    add("curl_module");
+    add("is_cross_compiling");
+    // What BUILD_PLAN.md depends on.
+    add("dash_args", "-", "alpha", "beta");
+    add("exe_path_run");
+    add("do_output_false");
+    add("ws_build");
+    add("ws_no_output");
+    add("test_discovery");
+    add("copy_fields");
+    add("buildcpp");
+    add("library_system_link_always");
+    // Round 2: the library's name ("m" or "libm") apart from the directive and link_always (Linux only).
+    add("link_lib_system_m");
+    add("link_lib_system_libm");
+    add("link_lib_system_always_libm");
+    add("link_lib_system_always_libm_run");
+    add("link_sys_lib_m");
+    add("link_sys_lib_libm");
+    add("link_sys_lib_always_libm");
+    add("add_context");
+    add("module_parameters", "-import_dir", modules);
+    add("foreign_libc_run");
+    add("run_command_run");
+    add("write_file_run");
+    add("stdlib_modules");
+    // Round 3: import and file messages, for the import check (BUILD_PLAN.md).
+    add("ws_import_messages");
+    add("ws_import_if_branch");
+    add("ws_import_failed_compile");
+    // Round 4: library names (Linux; libobjc on macOS) and keyword arguments to standard-library procedures.
+    add("libname_pthread_library_system");
+    add("libname_pthread_library_system_always");
+    add("libname_pthread_system_library");
+    add("libname_pthread_system_library_always");
+    add("libname_dl_library_system");
+    add("libname_dl_library_system_always");
+    add("libname_dl_system_library");
+    add("libname_dl_system_library_always");
+    add("libname_rt_library_system");
+    add("libname_rt_library_system_always");
+    add("libname_rt_system_library");
+    add("libname_rt_system_library_always");
+    add("libname_cxx_library_system");
+    add("libname_cxx_library_system_always");
+    add("libname_cxx_system_library");
+    add("libname_cxx_system_library_always");
+    add("libname_iconv_library_system");
+    add("libname_iconv_library_system_always");
+    add("libname_iconv_system_library");
+    add("libname_iconv_system_library_always");
+    add("libname_objc_library_system");
+    add("libname_objc_library_system_always");
+    add("libname_objc_system_library");
+    add("libname_objc_system_library_always");
+    add("kw_make_directory_if_it_does_not_exist_recursive");
+    add("kw_formatFloat_trailing_width");
+    add("kw_formatFloat_mode");
+    add("kw_formatFloat_zero_removal");
+    add("kw_formatFloat_width");
+    add("kw_run_command_capture_and_return_output");
+    add("kw_run_command_working_directory");
+    add("kw_run_command_timeout_ms");
+    add("kw_formatInt_minimum_digits");
+    add("kw_formatInt_base");
+    add("kw_formatInt_padding");
+    add("kw_read_entire_file_log_errors");
+    add("kw_assert_loc");
+    add("kw_print_to_standard_error");
+    add("kw_write_string_to_standard_error");
+    add("kw_visit_files_visit_directories");
+    add("kw_visit_files_follow_directory_symlinks");
+    add("kw_visit_files_recursive");
+    add("kw_visit_files_visit_files");
+    add("kw_compiler_report_mode");
+    add("kw_file_open_for_writing");
+    add("kw_array_resize_initialize");
+    add("kw_create_process_working_directory");
+    add("kw_create_process_capture_and_return_output");
+    add("kw_file_list_recursive");
+    add("kw_join_separator");
+    add("kw_New_initialized");
+    add("kw_copy_string_allocator");
+    add("kw_thread_init_name");
+    // Round 5: New, exit codes, the build prototype's commands one at a time, and what the build rewrite still relies on.
+    add("new_plain");
+    add("new_positional_false");
+    add("new_array_of_one");
+    add("run_exit_3");
+    add("run_exit_after_output");
+    add("meta_list");
+    add("meta_imports");
+    add("meta_test");
+    add("meta_test_broken");
+    add("meta_leftovers");
+    add("run_timeout");
+    add("run_signal");
+    add("run_large_output");
+    add("run_setenv");
+    add("run_lock_calls");
+    add("run_file_move");
+    add("name_delete_directory_tree");
+    add("header_note_args");
+    add("ws_optimized");
+    add("library_no_dll");
+    // Round 6: output before exit, asked again, and what library modules rely on.
+    add("exit_print");
+    add("exit_program_print");
+    add("exit_many_lines");
+    add("static_if_two_names");
+    add("exists_builtin");
+    add("atomics_message_passing");
+    add("atomics_store_buffering");
+    add("insert_scope_call_string");
+    add("insert_scope_call_exists");
+    add("import_in_procedure");
+    add("exported_data_symbol");
+    // Round 6 too: what a build that starts no compiler relies on.
+    add("ws_fail_exit_0");
+    add("ws_report_fails");
+    add("ws_nested");
+    add("ws_child_exit");
+    add("ws_unused_constant");
+    add("ws_memory");
+    add("ws_shared_state");
+    add("run_rmdir");
+    add("meta_inproc");
+    // Round 7: what round 6 left open.
+    add("ws_intermediate_path");
+    add("insert_scope_call_semicolon");
+    add("insert_scope_call_semicolon_parens");
+    add("insert_scope_call_parens_inside");
+    add("insert_scope_call_statement");
+    add("insert_scope_call_direct");
+    add("insert_scope_call_scope_caller");
+    add("insert_scope_exists_semicolon");
+    add("insert_scope_exists_constant");
+    add("insert_scope_exists_whole_if");
+    add("exported_struct_variable");
+    add("exported_struct_constant");
+    add("exported_struct_filled_at_start");
+    add("header_file_by_load");
+    add("header_file_by_location");
+    add("type_from_type_info");
+    add("print_percent");
+    // Patterns the repository uses a lot.
+    add("os_cpu");
+    add("load_relative");
+    add("import_file");
+    add("import_dir");
+    add("insert_code");
+    add("caller_location");
+    add("bake_arguments");
+    add("context_comma_comma");
+    add("type_distinct");
+    add("type_info_members");
+    add("c_call_callback");
+    add("atomics_add_cas");
+    add("atomics_load_store");
+    add("atomics_read_write");
+    add("atomics_exchange");
+    add("file_mkdir_recursive");
+    add("file_read_log_errors");
+    add("file_open_for_writing");
+    add("file_visit_names");
+    // Round 2: claimed differences between Jacket and the official compiler (README, "Claimed differences").
+    add("diff_assert_parens_jacket_form");
+    add("diff_assert_parens_official_form");
+    add("diff_assert_message_jacket_form");
+    add("diff_assert_message_official_form");
+    add("diff_return_forward_jacket_form");
+    add("diff_return_forward_official_form");
+    add("diff_modify_single_jacket_form");
+    add("diff_modify_single_official_form");
+    add("diff_modify_single_jacket_form_reject");
+    add("diff_modify_single_official_form_reject");
+    add("diff_modify_multi_jacket_form");
+    add("diff_modify_multi_official_form");
+    add("diff_modify_multi_jacket_form_reject");
+    add("diff_modify_multi_official_form_reject");
+    add("diff_c_call_any_jacket_form");
+    add("diff_c_call_any_official_form");
+    add("diff_c_call_any_foreign_form");
+    add("diff_c_call_any_spread_form");
+    add("diff_align_proc_field_jacket_form");
+    add("diff_align_proc_field_official_form");
+    add("diff_scope_file_expand_jacket_form");
+    add("diff_scope_file_expand_official_form");
+    add("diff_scope_file_for_expansion_jacket_form");
+    add("diff_scope_file_for_expansion_official_form");
+    add("diff_file_scope_block_jacket_form");
+    add("diff_file_scope_block_official_form");
+    add("diff_file_scope_if_jacket_form");
+    add("diff_file_scope_if_official_form");
+    add("diff_typed_colon_equals_jacket_form");
+    add("diff_typed_colon_equals_official_form");
+    add("diff_deref_star_jacket_form");
+    add("diff_deref_dot_star_official_form");
+    add("diff_deref_index_official_form");
+    add("diff_constant_nonconstant_jacket_form");
+    add("diff_constant_nonconstant_official_form");
+    add("diff_elsewhere_data");
+    add("diff_module_params_if_jacket_form", "-import_dir", modules);
+    add("diff_module_params_if_official_form", "-import_dir", modules);
+    add("diff_math_abs_jacket_form");
+    add("diff_math_abs_official_form");
+    add("diff_math_max_jacket_form");
+    add("diff_math_max_official_form");
+    add("diff_math_clamp_jacket_form");
+    add("diff_math_clamp_official_form");
+    add("diff_math_exp_jacket_form");
+    add("diff_math_exp_official_form");
+    add("diff_new_array_jacket_form");
+    add("diff_new_array_official_form");
+}
+
+#run run_all();
+
+run_all :: () {
+    set_build_options_dc(.{do_output = false});
+
+    here := #filepath;
+    if here.count && here[here.count-1] != #char "/" && here[here.count-1] != #char "\\" here = tprint("%/", here);
+    list_probes(here);
+
+    // The words after a lone "-" (Jacket passes only those; the official list may start with the file name and "-").
+    all := get_build_options().compile_time_command_line;
+    words := all;
+    for all if it == "-" { words = array_view(all, it_index + 1); break; }
+    verbose := false;
+    wanted: [..] string;
+    for words {
+        if it == "verbose" || it == "-verbose" verbose = true;
+        else array_add(*wanted, it);
+    }
+    for wanted {
+        known := false;
+        for p: probes if p.id == it known = true;
+        if !known print("note: no probe named \"%\"\n", it);
+    }
+
+    compiler := get_path_of_running_executable();
+    out_root := tprint("%.out", here);
+    make_directory_if_it_does_not_exist(out_root);
+
+    selected := 0;
+    for probes if is_wanted(it.id, wanted) selected += 1;
+    print("=== jai-libs official probes: % of % probes, host OS=% CPU=% ===\n", selected, probes.count, OS, CPU);
+
+    pass, fail, info, noline: int;
+    start := seconds_since_init();
+    for probe: probes {
+        if !is_wanted(probe.id, wanted) continue;
+        out_dir := tprint("%/%", out_root, probe.id);
+        make_directory_if_it_does_not_exist(out_dir);
+        exe := tprint("%/%", out_dir, probe.id);
+        exe_windows := tprint("%.exe", exe);
+        progress := tprint("%/progress.txt", out_dir);
+        for string.[exe, exe_windows, progress] if file_exists(it) file_delete(it);
+
+        command: [..] string;
+        array_add(*command, compiler, tprint("%%.jai", here, probe.id), "-output_path", out_dir, "-exe", probe.id);
+        // Compiler flags go before the "-", the metaprogram's words after it.
+        array_add(*command, ..probe.extra);
+
+        compiled, compile_out, compile_err, compile_timed_out := run_command(..command, working_directory = out_dir,
+            capture_and_return_output = true, timeout_ms = COMPILE_TIMEOUT_MS);
+        line := last_probe_line(compile_out, probe.id);
+        err_line := last_probe_line(compile_err, probe.id);
+        if !line.count line = err_line;
+
+        built := "";
+        if file_exists(exe) built = exe;
+        else if file_exists(exe_windows) built = exe_windows;
+
+        run_text := "-";
+        if built.count {
+            ran, run_out, run_err, run_timed_out := run_command(built, working_directory = out_dir,
+                capture_and_return_output = true, timeout_ms = RUN_TIMEOUT_MS);
+            run_line := last_probe_line(run_out, probe.id);
+            if !run_line.count run_line = last_probe_line(run_err, probe.id);
+            if run_line.count line = run_line;  // what the program printed replaces what the compile printed
+            if run_timed_out             run_text = "timeout";
+            else if ran.signal != 0      run_text = tprint("signal %", ran.signal);
+            else                         run_text = tprint("%", ran.exit_code);
+            program_failed := run_timed_out || ran.signal != 0 || ran.exit_code != 0;
+            if program_failed && !run_line.count
+                line = tprint("FAIL %: the program ended (%) without printing its line", probe.id, run_text);
+        }
+
+        if !line.count {
+            line = tprint("NOLINE %: no line printed", probe.id);
+            if file_exists(progress) {
+                text := read_entire_file(progress);
+                line = tprint("% (last progress written: %)", line, text);
+            }
+        }
+        // Probes ending in _reject expect a compile error carrying our own message, PROBE_SENTINEL_<id>; the source
+        // spells it in two pieces, so it only appears if the compiler reports the message.
+        if ends(probe.id, "_reject") {
+            sentinel := tprint("PROBE_SENTINEL_%", probe.id);
+            seen := contains(compile_out, sentinel) || contains(compile_err, sentinel);
+            line = tprint("% (our #modify message in the compiler output: %)", line, ifx seen then "yes" else "no");
+        }
+        if      begins(line, "PASS ") pass += 1;
+        else if begins(line, "FAIL ") fail += 1;
+        else if begins(line, "INFO ") info += 1;
+        else noline += 1;
+
+        compile_text := ifx compile_timed_out then "timeout" else tprint("%", compiled.exit_code);
+        print("% [compile %, exe %, run %]\n", line, compile_text, ifx built.count then "yes" else "no", run_text);
+
+        // A FAIL from a probe that starts a child compiler may come with the child's messages.
+        if verbose && (compile_timed_out || compiled.exit_code != 0 || begins(line, "NOLINE ") || begins(line, "FAIL ")) {
+            print("    --- compiler messages for % (copyrighted or private text: redact as you see fit) ---\n", probe.id);
+            print_indented(compile_out);
+            print_indented(compile_err);
+            print("    --- end of compiler messages for % ---\n", probe.id);
+        }
+    }
+    print("=== % PASS, % FAIL, % INFO, % NOLINE in % s ===\n", pass, fail, info, noline,
+          formatFloat(seconds_since_init() - start, trailing_width = 0));
+}
+
+is_wanted :: (id: string, wanted: [] string) -> bool {
+    if wanted.count == 0 return true;
+    for wanted if it == id return true;
+    return false;
+}
+
+// The last line in text that is "PASS <id>", "FAIL <id>: ..." or "INFO <id>: ...". Nothing else is ever printed.
+last_probe_line :: (text: string, id: string) -> string {
+    found := "";
+    rest := text;
+    while rest.count {
+        end := 0;
+        while end < rest.count && rest[end] != #char "\n" end += 1;
+        line: string;
+        line.data = rest.data;
+        line.count = end;
+        while line.count && (line[line.count-1] == #char "\r" || line[line.count-1] == #char " ") line.count -= 1;
+        if is_probe_line(line, id) found = line;
+        if end >= rest.count break;
+        rest.data += end + 1;
+        rest.count -= end + 1;
+    }
+    return found;
+}
+
+is_probe_line :: (line: string, id: string) -> bool {
+    if !(begins(line, "PASS ") || begins(line, "FAIL ") || begins(line, "INFO ")) return false;
+    after: string;
+    after.data = line.data + 5;
+    after.count = line.count - 5;
+    if !begins(after, id) return false;
+    if after.count == id.count return true;
+    next := after[id.count];
+    return next == #char ":";
+}
+
+ends :: (s: string, suffix: string) -> bool {
+    if s.count < suffix.count return false;
+    for i: 0..suffix.count-1 if s[s.count - suffix.count + i] != suffix[i] return false;
+    return true;
+}
+
+contains :: (haystack: string, needle: string) -> bool {
+    if needle.count > haystack.count return false;
+    for i: 0..haystack.count - needle.count {
+        match := true;
+        for j: 0..needle.count-1 if haystack[i + j] != needle[j] { match = false; break; }
+        if match return true;
+    }
+    return false;
+}
+
+begins :: (s: string, prefix: string) -> bool {
+    if s.count < prefix.count return false;
+    for i: 0..prefix.count-1 if s[i] != prefix[i] return false;
+    return true;
+}
+
+print_indented :: (text: string) {
+    rest := text;
+    while rest.count {
+        end := 0;
+        while end < rest.count && rest[end] != #char "\n" end += 1;
+        line: string;
+        line.data = rest.data;
+        line.count = end;
+        print("    | %\n", line);
+        if end >= rest.count break;
+        rest.data += end + 1;
+        rest.count -= end + 1;
+    }
+}
+
+main :: () {}

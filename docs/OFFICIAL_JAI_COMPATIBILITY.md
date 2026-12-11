@@ -1,0 +1,813 @@
+# Compatibility with the official Jai compiler
+
+This repository is built and tested with [Jacket](https://github.com/matteopolak/jacket) 0.45.0, an independent
+implementation of Jai. The official compiler, by Jonathan Blow's company Thekla, is in closed beta, and we can't run
+it. This page records which patterns we may use, which we must not because the official compiler lacks them or
+behaves differently, and which are still unknown. The plan for a build system that works on both compilers is in
+[BUILD_PLAN.md](BUILD_PLAN.md).
+
+Status of this page: first draft, 2026-12-10, updated with the official compiler probe reports up to round 5 (see
+"Official compiler probes" under Sources). Nothing in the repository has been changed to follow it yet.
+
+## How to read an entry
+
+- **OK**: exists in both compilers, with evidence for the official one.
+- **AVOID**: Jacket-only, or the official compiler behaves differently. Each AVOID entry says what to use instead.
+- **UNKNOWN**: no public evidence either way. Each one says how it could be settled.
+
+Each claim about the official compiler is marked **verified** (seen in a primary source or in the code of a project
+that builds with the official compiler) or **inferred** (reasoned from such sources, not seen directly).
+
+"Repo use" counts come from `grep` over the tracked `.jai` files at trunk `66837d8`, leaving out `libs/shell`
+(paused): 1,009 files. Counts are lines / files.
+
+## Sources
+
+Jacket (pinned source, commit [`c2da850`](https://github.com/matteopolak/jacket/tree/c2da850608b910feeb6b6e96f6a048a2835ded4a),
+the `jacket/` submodule; links below are to that commit, written `J:` + path):
+
+- **J:README.md:20**: "Jacket is unofficial ... built solely from public Jai code and public videos and talks ... it will
+  almost certainly differ from Jai in small and large ways."
+- **J:docs/extensions/README.md:3**: "`stdlib/Extensions/` holds the modules that only Jacket has."
+- **J:docs/tools/cli.md**: jaic's command line. Line 20: `-check` and `-interp`; lines 48-49: a lone `-` starts the
+  metaprogram's arguments, `--` the program's, and `--` is an error without `-interp`.
+- **J:docs/compiler/audit/surface.tsv** ([README](https://github.com/matteopolak/jacket/blob/c2da850608b910feeb6b6e96f6a048a2835ded4a/docs/compiler/audit/README.md)):
+  every language item jaic implements, with the number of files in Jacket's corpus of public Jai repositories that use
+  it. The corpus leaves out repositories with a `jacket.toml` and those of people who filed issues on Jacket, so a
+  corpus hit is public code written for the official compiler. `none` means no public source was found: the
+  audit README says such an item "is documented as jaic's own design". Cited below as **audit row N**.
+- **J:docs/sources/citations/*.jsonl**: for each standard-library declaration, the public repositories, streams and
+  posts that use or show it. Used here to check that a declaration exists in the official modules.
+- **J:docs/compiler/compile-time-limits.md** and **J:crates/jaic-cli-args/src/tuning.rs:45**: the `#run` step budget.
+- **J:docs/extensions/testing.md:111**: how `jacket test` finds tests.
+
+Official compiler (public material only):
+
+- **[Way]** *The Way to Jai*, Ivo Balbaert, [github.com/Ivo-Balbaert/The_Way_to_Jai](https://github.com/Ivo-Balbaert/The_Way_to_Jai/tree/7cb2ea307ddb8594c84770c328462090093c5d43)
+  (commit `7cb2ea3`, 2026-12-04), a book written against the beta. Its sections can predate the newest beta.
+  Chapters cited by file: `book/02B_Compiler_command_line_options.md` ([Way 02B]), `book/30A_Integrated_build_system.md`,
+  `book/30B_Manipulating_the_build_process.md`, `book/26A_Metaprogramming.md`, `book/32A_Working_with_processes.md`,
+  `book/37A_Testing.md`, `book/08A_Modules_-_Structuring_the_code_of_a_project.md`, `book/03A_Compiling_and_running_your_first_program.md`.
+- **[Wiki]** [Jai Community wiki](https://github.com/Jai-Community/Jai-Community-Library/wiki), commit `7b0c486`.
+- **[raylib-jai]** [ahmedqarmout2/raylib-jai](https://github.com/ahmedqarmout2/raylib-jai/tree/6dc884af32e40b3f2c32c47c4b3f082a484a2bb8),
+  MIT, README.md:5 "Tested with Jai version: beta 0.3.001", on Windows, Linux and macOS. The most recent project seen.
+- **[SQLite]** [rezich/SQLite](https://github.com/rezich/SQLite/tree/28311b802c20d6e811bfb4d50af6898010f2704b), last
+  real commit "updated for compiler beta 0.1.091" (2024-09-23). It has no license, so it is cited by file and line and
+  never copied. Evidence for "existed in beta 0.1.091", not for the current beta.
+- **[Focus]** [focus-editor/focus `first.jai`](https://github.com/focus-editor/focus/blob/bfa9e4aa83f074304fddcda7847174597d9b03f1/first.jai),
+  a well-known editor built with the official compiler.
+- **[jai-format]** [orangelightning219/jai-format `tests/tests.jai`](https://github.com/orangelightning219/jai-format/blob/fd54bd115351fe6895613910915ccfae36fed8d4/tests/tests.jai),
+  a test runner written as a metaprogram.
+- **[jai-outliner]** [DaseinPhaos/jai-outliner `main.jai`](https://github.com/DaseinPhaos/jai-outliner/blob/37c38f5916d9997a71113bcc45c0cc38e5612857/main.jai).
+
+Probes: small programs run on Jacket 0.45.0 inside the sandbox on 2026-12-10 (P1 to P5, described where used and in
+[BUILD_PLAN.md](BUILD_PLAN.md#what-jacket-supports-today)).
+
+Official compiler probes: the kit in [tests/official/](../tests/official/README.md) (113 probes in round 2, each our own
+code asking one question), run by a beta user's agent on the official compiler. Cited as **official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002**
+(probe `<id>`). Round 2 checked every probe file against the checksums sent and found them unmodified; round 1
+(46 probes, same compiler, no integrity check) agreed with it on every probe that hadn't changed, so round 2 is cited.
+Round 2's report withholds the version line; the version comes from round 1. The user keeps the report; only behaviour from it is used here (whether a probe compiled, exit codes, the
+probes' own output lines, error messages with official text removed). In the entries below, **verified (probe)** means
+the probe ran there and printed its answer; **inferred (report)** means it comes from a compiler error message or the
+remote agent's own notes. One platform only: linux-x64.
+
+Round 4b (169 probes, the same integrity check, passed) is cited as **official compiler probe report round 4b,
+2026-12-10, linux-x64**. Its version line is blank, so no beta number is given for it. It repeated every probe of rounds
+2 and 3 and no answer changed, so entries that cite those rounds stand. Only its generated sections are used here, not
+the remote agent's notes. The same goes for round 5 (189 probes), cited as **official compiler probe report round 5,
+2026-12-11, linux-x64**: no version, no changed answer.
+
+Round 6 had two parts, both with the integrity check passed and no version. The probes (209) are cited as **official compiler probe report round 6, 2026-12-11, linux-x64**; no answer from round 5
+changed. The library trial, four real libraries run by the kit in `tests/official/libs/` on branch `ci/official-libs`, is cited as **official compiler library trial report, round 6, 2026-12-11, linux-x64**.
+**inferred (type-checked)** means that a program got as far as writing object files there, so the compiler had accepted its
+source, but it was never run.
+
+## Summary
+
+| # | Pattern | Status | Repo use |
+| --- | --- | --- | --- |
+| 1 | `jaic file.jai -interp` (run `main` in the interpreter) | AVOID | 102 code lines in `.jai`, 129 lines in 31 workflows, 174 lines in 39 `.md` |
+| 2 | Build scripts starting `jaic`/`jacket` as a subprocess | AVOID (as written) | 99 lines in 24 `.jai` files |
+| 3 | Program arguments after `--` | AVOID | every `-interp -- ...` command |
+| 4 | Metaprogram arguments after a lone `-`, read from `compile_time_command_line` | OK (probe: same as Jacket) | 0 |
+| 5 | The compiler is called `jaic` | AVOID (name) | 1,006 lines in 338 files |
+| 6 | `-import_dir`, `-exe`, `-output_path`, `-quiet` | OK | most commands |
+| 7 | `-o`, `-check`, `-os`, `-cpu`, `-target` flags | AVOID | `-o` 34 lines, `-check` 5 |
+| 8 | `-release`, `-x64`, `-llvm`, `-no_cwd` flags | AVOID (official-only: Jacket rejects them) | 0 |
+| 9 | `jacket test`, `@test` with `Extensions/Testing` | AVOID | `@test` 1,689 / 199; `Extensions/Testing` 163 files |
+| 10 | `libs/testkit` | AVOID until ported (imports `Extensions/Testing` and `Extensions/Environment`) | 14 files |
+| 11 | `jacket.toml`, `jacket dep`, `jacket build`/`run` | AVOID | 46 `jacket.toml`; `jacket dep` in every library README |
+| 12 | `#run` and compile-time execution | OK (probes); no step limit seen on the official compiler | 607 / 225 |
+| 13 | Metaprogram with workspaces and a message loop (`Compiler` module) | OK (probes); a failed workspace fails the whole compile on both | 2 files (audio-plugin's build module) |
+| 14 | `get_command_line_arguments()` inside `#run` | AVOID (probe: empty on both) | 83 / 80 (all in programs run with `-interp`) |
+| 15 | `#module_parameters`, `#import,dir`, `#import,file`, `#load` | OK (probes) | 2 / 29 / 30 / 423 files |
+| 16 | `#load,file`/`,dir`/`,string` | AVOID | 0 |
+| 17 | `#library`, `#system_library`, `#foreign`, `#library,no_dll` | OK | 178 / 99 / 7,209 / 148 lines |
+| 18 | `#system_library,link_always`, `#library,system,link_always` | OK with `lib`-prefixed names (probes: `"libm"`, `"libpthread"`, `"libdl"`, `"librt"`, `"libc++"`); AVOID bare names (`"m"`) | 72 lines / 19 files |
+| 19 | Calling a static-only (`no_dll`) library from `#run` | AVOID | blake3's `#if #run shared_build_loads(...)` pattern needs a `.so` |
+| 20 | `#bake_arguments`, `#insert`, `#code`, `#must`, `#add_context`, `#caller_location`, `#char`, `xx`, `ifx`, `using,only`, `#type,distinct`, `,,` context arguments | OK (most by probe) | see entry |
+| 21 | `#string` here-strings, `#string,cr` | OK (probe: `,cr` gives CRLF on both) | 87 / 60; `,cr` 0 |
+| 22 | Notes such as `@Param(min=0,max=100)` read through `type_info` | OK (probe: `=`, `,`, `%` kept) | 216 / 50 |
+| 23 | `@Interpolates` | AVOID | 1 (sqlite/orm) |
+| 24 | `BUILD_OS`, `BUILD_CPU`, `black_box`, `atomic_*_order`, `#jaic_type`, `s128`, `float128`, `<<<=` | AVOID | `BUILD_OS/CPU` 7 lines (sqlite/orm); `black_box` 8 (dsp benches); `atomic_*_order` 2 (realtime) |
+| 25 | `IS_CROSS_COMPILING` | OK (probe) | 1 |
+| 26 | Stdlib: `Basic`, `File`, `File_Utilities`, `Process`, `Thread`, `String`, `Sort`, `Hash_Table`, `Compiler`, `POSIX`, `Math`, `Bindings_Generator`, `BuildCpp`, `System` | OK (probes: modules and the parameter names we use), except `New(..., initialized = ...)` and `delete_directory_tree`: AVOID | see entry |
+| 27 | `Jai_Lexer` | AVOID outside Jacket-only tooling: names exist, but `eat_token` behaves differently (probe) | 1 (build.jai) |
+| 28 | `Extensions/*` (Testing, Environment, Http, Archive, Toml, Json, Regex, SIMD, Deflate); official `Curl` | AVOID | 198 lines / 184 files, 5 of them library modules |
+| 29 | `Compiler` API: Jacket-only entries | AVOID | 0 |
+| 30 | `Code_Node` APIs (`compiler_get_nodes`, `Code_Procedure_Call`) | OK (names), details inferred | 74 / 5 (sqlite/orm) |
+| 31 | `type_info` and `Type_Info_*` | OK | 133 / 22 |
+| 32 | `#!` shebang line | OK | 0 |
+| 33 | Working directory at compile time | OK if set explicitly | build.jai sets it |
+| 34 | Compile-time step budget | Jacket-only limit; none hit on the official compiler in 31 s | — |
+| 35 | `align_of`, `offset_of` | AVOID (trial: don't exist) | layout checks: being replaced on `ci/translator` |
+| 36 | One module imported in two ways (`#import,file "c/module.jai"` and `#import "library/c"`) | AVOID passing values between them (trial: two modules, with different types) | every binding's raw API |
+| 37 | `#import "folder/module"`, a name with a slash | UNKNOWN, probably OK (inferred: type-checked) | raw APIs, `Extensions/Testing` |
+| 38 | `ifx` of plain numbers where an unsigned type is wanted | AVOID inside an operator (trial) | midi (fixed on `ci/official-libs`) |
+| 39 | `cast(Type) info` from a `*Type_Info` | AVOID (trial: "Invalid cast.") | not counted |
+| 40 | `%%` for a percent sign in a format string | AVOID (probe) | not counted |
+| 41 | `#exists(NAME)` of an unknown name | OK (probe: false) | see entry |
+| 42 | `#program_export` on a variable; on a struct of C procedures | OK (probe); UNKNOWN | `libs/audio-plugin/exported_data.jai` |
+| 43 | `#insert,scope(call) "name"` with no semicolon in the text | AVOID (probe) | sqlite/orm `filter.jai` |
+| 44 | Plain `atomic_store` and `atomic_load` as sequentially consistent | AVOID (probe: they aren't) | `libs/realtime` doesn't rely on it |
+| 45 | Output printed in `#run` before `exit(N)` | AVOID relying on it (probe: lost) | the build never calls `exit` |
+| 46 | Object files' folder, `.build/` | Make it first (probe, trial) | nested workspaces, read-only sources |
+| 47 | Taking every procedure noted `@test` for a test of ours | AVOID (trial) | test discovery |
+| 48 | Backticks in macros (`` `return ``) | AVOID: deprecated (trial: the compiler's own warning); `return,invoker` is its replacement | none on trunk |
+
+## The command line
+
+### 1. `jaic file.jai -interp`: AVOID
+
+- **Jacket:** `-interp` runs `main` in jaic's interpreter and writes no executable (J:docs/tools/cli.md:8-9, J:docs/features.md:8).
+  `-- a b` passes arguments to it.
+- **Official, verified:** the complete option list in [Way 02B] (it says "Here are the possible options") has no
+  interpreter mode. Programs run at compile time only through `#run` ([Way] 26A:168, "The code pieces that should run
+  at compile-time are first converted to byte-code, which is then run in an interpreter"). The official way to "run a
+  file as a script" is `#run main();` in the file ([Way] 03A:212, together with the `#!` line). No project in the
+  sources passes anything like `-interp`.
+- **Instead:** a program that is a script calls itself at compile time and asks for no executable:
+  ```jai
+  #run { set_build_options_dc(.{do_output = false}); main(); }
+  ```
+  Arguments come from `get_build_options().compile_time_command_line` (entry 4), not `get_command_line_arguments()`
+  (entry 14). Long computations should not run this way (entry 34): compile them as a tool and run the tool.
+  Probe P4 confirmed Jacket runs such a file with `jaic script.jai - libs zstd` and writes no executable.
+- **Repo use:** build.jai's own usage (`jaic build.jai -interp -- <command>`), every `tools/*.jai` script
+  (117 tool files have a `main`: 27 `generate.jai`, 25 `fetch.jai`, 24 `build_libs.jai`, 12 `make_shared.jai`, ...),
+  102 non-comment lines in 152 `.jai` files that mention it, 129 lines in 31 workflows (for example
+  `jaic tools/fetch_pluginval.jai -interp` in audio-plugin-*.yml, `jaic tools/build_libs.jai -interp -- force`),
+  the README (10 lines) and docs/JAI_BINDINGS_GUIDE.md (24), MAKING_BINDINGS.md (10).
+
+### 2. Build scripts that start `jaic` or `jacket` as a subprocess: AVOID as written
+
+- **Jacket:** works; jaic is on `PATH`.
+- **Official, verified:** the compiler's binary is not called `jaic` ([Way] 03A: the Linux binary ships as `jai-linux`,
+  renamed `jai` by the reader; [Wiki] Getting-Started: `jai hello_world.jai`). Running the compiler again as a child is
+  done, but by finding the running compiler's own path: [raylib-jai] `src/example_compiler.jai:319-321` calls
+  `System.get_path_of_running_executable()` from its metaprogram and passes that to `Process.run_command` with the
+  example file and `-import_dir`. The same file, lines 339-384, keeps a commented-out in-process version with
+  `compiler_create_workspace`, `copy_commonly_propagated_fields`, `set_build_options`, `compiler_begin_intercept`,
+  `add_build_file`, `compiler_wait_for_message` and `Message_Complete.error_code`.
+- **Jacket supports both forms (probes P1, P3):** in `#run`, `get_path_of_running_executable()` returns jaic's path,
+  and running it with `-version` works; workspaces build and run programs in-process.
+- **Official, verified (probes `exe_path_run`, `run_command_run`, and the driver itself):** inside `#run`,
+  `get_path_of_running_executable()` gives a file named `jai-linux` (on linux-x64), and `run_command` works with
+  `working_directory`, `capture_and_return_output` and `timeout_ms`. The probe driver compiled every probe by running
+  that path again with `<file> -output_path <dir> -exe <name>` (official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002).
+- **Instead:** build in-process with workspaces (entry 13), or, where isolation is needed, run
+  `get_path_of_running_executable()` with only the flags both compilers share (entry 6). Since a failed workspace
+  fails the whole compile on both compilers (entry 13), isolation is needed wherever a failure is expected or should
+  only be reported. Never hard-code `jaic` or
+  `jacket`. See [BUILD_PLAN.md](BUILD_PLAN.md).
+- **Repo use:** 99 code lines in 24 files. build.jai: 9 (lines 232, 586, 601, 704, 717, 721, 728, 732, 905).
+  tests/submodule/check.jai: 52; tests/example_deps/check.jai: 7; tests/packages/check.jai: 2.
+  libs/audio-plugin: 22 lines in 13 files, for example `tests/features.jai:432` and `build/module.jai:285` (the plugin
+  build metaprogram compiles a helper with `jaic`). Library build scripts: `bindings/faust/tools/build_libs.jai:83`,
+  `bindings/llama/tools/build_libs.jai:43`, `bindings/whisper/tools/build_libs.jai:41`,
+  `bindings/sherpa-onnx/tools/build_libs.jai:124` and `tools/fetch.jai:23` (these call `jaic build.jai -interp`).
+  `bindings/faust/tests/faust_tests.jai:1271` runs `jaic ... -check`.
+
+### 3. Program arguments after `--`: AVOID
+
+- **Jacket:** `--` starts the program's arguments and is an error without `-interp` (J:docs/tools/cli.md:49).
+- **Official, verified:** `--` hands options to the compiler front end itself, such as `-- import_dir <dir>` and
+  `-- meta <metaprogram>` ([Way 02B]:16 and 86, and the "`jai -- help`" list of developer options there). So
+  `jai build.jai -- libs` would hand `libs` to the compiler.
+- **Instead:** a lone `-` (entry 4).
+- **Repo use:** every `-interp -- ...` command above; build.jai's header (lines 3-4) and README lines 90-140.
+
+### 4. Arguments after a lone `-`, read from `compile_time_command_line`: OK
+
+- **Official, verified:** "Every argument after `-` is ignored by the compiler itself, and is passed to the user-level
+  meta-program" ([Way 02B]:19). [raylib-jai] README.md:79 `jai generate.jai - --compile_all_examples`, and
+  `generate.jai:92` reads `Compiler.get_build_options().compile_time_command_line`. [Focus] first.jai:26 the same.
+  Audit row 493 (`Build_Options.compile_time_command_line`): 254 corpus files.
+- **Jacket, verified by probe P1:** `jaic build.jai - test zstd` gives `compile_time_command_line == ["test", "zstd"]`
+  (J:docs/tools/cli.md:48, J:docs/book/build-programs.md:9).
+- **Official, verified (probes `ctcl_contents`, `dash_args`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** `jai ctcl_contents.jai ... - alpha beta` gives
+  `compile_time_command_line` of exactly `[alpha, beta]`, the same as Jacket. [Way] 30B:328 shows the official list as
+  `["30.14_build_inlining.jai", "-", "main8"]`, with the file name and the `-`; that page must be from an older beta.
+  Parsing defensively (take what follows a lone `-` if there is one, else the whole list) costs nothing and stays.
+- **Repo use:** 0.
+
+### 5. The compiler's name: AVOID `jaic` in anything meant for both
+
+- See entry 2. Commands in docs can name both (`jai build.jai - ...`, or `jaic` with Jacket). Code finds the compiler
+  with `get_path_of_running_executable()` when it must.
+- **Repo use:** 1,006 lines in 338 tracked files mention `jaic`.
+
+### 6. Flags both share: `-import_dir`, `-exe`, `-output_path`, `-quiet`: OK
+
+- **Official, verified:** [Way 02B] lists `-import_dir arg` (repeatable), `-exe name` ("Set output_executable_name on the
+  target workspace"), `-output_path`, `-quiet`, `-no_check`, `-very_debug`, `-add`, `-run`, `-plug`; [Wiki]
+  Getting-Started.md:57-59 shows `-import_dir`; [raylib-jai] example_compiler.jai:321 passes `-import_dir`.
+- **Jacket, verified by probe P5:** accepts all of these. (`-exe` in Jacket may hold a folder, `-exe build/app`; the
+  official `-exe` sets only the name: keep folders in `-output_path`.)
+- **Repo use:** `-import_dir` and `-exe` in most commands.
+
+### 7. `-o`, `-check`, `-os`, `-cpu`: AVOID
+
+- **Official, verified (absence):** not in [Way 02B]'s list. Optimization is `-release` there, or `set_optimization`
+  in a metaprogram ([Way] 30A section 30.4.1).
+- **Instead:** set optimization in the build metaprogram: `set_optimization(*options, .OPTIMIZED)` exists in both
+  (Jacket citations for `Compiler.set_optimization`: corruptmemory/jai-wayland first.jai:257; audio-plugin's build
+  module already uses it). For a type check only, build with `output_type = .NO_OUTPUT` (verified on the official compiler by probe
+  `ws_no_output`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002).
+- **Repo use:** `-o` 34 lines (mostly workflow example builds such as `jaic examples/eq.jai -import_dir .. -o -exe ...`);
+  `-check` in `bindings/faust/tests/faust_tests.jai:1271` and in docs/MAKING_BINDINGS.md:254-256 and docs/JAI_BINDINGS_GUIDE.md:920 (cross-compile checks with `-os`/`-target`).
+
+### 8. `-release`, `-x64`, `-llvm`, `-no_cwd`, `-release_debug`: AVOID (official-only)
+
+- **Official, verified:** in [Way 02B].
+- **Jacket, verified by probe P5:** each is "unknown option" (exit 2).
+- **Instead:** settings go in the metaprogram, where both agree.
+
+## Tests and the project tool
+
+### 9. `jacket test` and `@test` with `Extensions/Testing`: AVOID
+
+- **Jacket:** `jacket test` builds each test file with the plugin `+Extensions/Testing/Discovery`, which collects
+  procedures noted `@test` and adds an entry point `__jacket_test_main` (J:docs/extensions/testing.md:111); the module is
+  an Extension, so Jacket-only (J:docs/extensions/README.md:3).
+- **Official, verified:** no test framework in the standard library: "Unfortunately until now, this didn't make its
+  way into a Test module in the standard library" ([Way] 37A:4). The pattern in use is a metaprogram that collects
+  procedures by note after type checking and adds code that calls them: [Way] 37A section 37.2; [jai-format]
+  tests/tests.jai creates a workspace (line 6), intercepts it (51), reads `Message_Typechecked` (73-74) and procedure
+  notes (168-170), and at `.TYPECHECKED_ALL_WE_CAN` (87-88) adds the test calls with `add_build_string` (156).
+- **Notes themselves are OK:** a note such as `@test` is plain syntax (audit row 314, entry 22). Only the runner and the
+  `Extensions/Testing` API are Jacket's.
+- **Instead:** our own discovery in the build metaprogram plus a small repository-owned checks module (BUILD_PLAN.md,
+  "Tests without jacket test"). Probe P1 built a file of `@test` procedures with no `main` this way and ran it.
+- **Repo use:** `@test` 1,689 lines / 199 files; `#import "Extensions/Testing"` 163 files. The API used is small:
+  `expect` 4,453 lines, `expect_equal` 6,167, `expect_near` 339, `require` 718, `require_*` 82, `skip` 74,
+  `temp_dir` 71, `fail(t` 59, `log(t,` 24, `run(t,` 20, `cleanup` 9, `expect_null` 20; notes `@timeout` 8,
+  `@bench` 7, `@should_fail` 1, `@compile_time` 1. No `@cases`, `@property`, `@only` or snapshots. One golden-output
+  test: `libs/realtime/tests/producer_stops_with_full_ring.jai` with its `.stdout`.
+
+### 10. `libs/testkit`: AVOID until ported
+
+- It is pure Jai but imports `Extensions/Testing` and `Extensions/Environment` (`libs/testkit/module.jai:32-33`).
+- **Instead:** keep its API, rebase it on the repository's own checks module (entry 9) and a local environment
+  helper (entry 28).
+- **Repo use:** 23 lines / 14 files.
+
+### 11. `jacket.toml`, `jacket dep`, `jacket build`, `jacket run`: AVOID
+
+- **Jacket:** project and dependency tool (J:docs/tools/dependencies.md:3, J:docs/tools/jacket.md).
+- **Official, verified:** the compiler is the whole build system: "In Jai, all you would ever need to compile your
+  code is the Jai language and compiler itself" ([Way] 30A intro); no project file appears in any official-compiler
+  source above. Jacket's own build-system page, built from public talks, says the same
+  (J:docs/language/build-system.md, "No separate build tool is needed").
+- **Instead:** import paths set by the build metaprogram (`Build_Options.import_path`, [Way] 30A section 30.4.3C) or
+  `-import_dir`. Jacket instructions can stay in READMEs as an extra, beside a plain `jai`/`jaic` command.
+- **Repo use:** 46 `jacket.toml` files (each sets `import-path = [".."]` and `[test] paths`), `jacket dep add` in every
+  library README, `jacket build` in build.jai:728 and 732, `jacket run` in tests/submodule/check.jai:253.
+
+## Compile-time execution and the metaprogram
+
+### 12. `#run`: OK, with limits
+
+- **Official, verified:** `#run` is central (audit row 140: 2,075 corpus files; [Way] 26A). It can call C through
+  dynamic libraries: "It also loads dll's dynamically" ([Way] 26A:168). It can start processes: [Focus] first.jai:4-5
+  runs `git rev-parse` in a `#run` constant; [Way] 30B section 30.7 runs the built program with `run_command`.
+- **Official, verified (probes, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** `#run` calling a `#foreign` C function (`foreign_libc_run`, `strlen`),
+  `#run` running a process with `run_command` (`run_command_run`), `#run` writing, reading and deleting a file
+  (`write_file_run`), and our own `#foreign` `getenv` in `#run` (`env_getenv_run`) all worked.
+- **Limits:** entry 19 (static libraries) and entry 34 (step budget).
+- **Repo use:** 607 lines / 225 files.
+
+### 13. A metaprogram with workspaces and a message loop: OK
+
+- **Official, verified:** `compiler_create_workspace`, `get_build_options`, `set_build_options`, `set_build_options_dc`,
+  `add_build_file`, `add_build_string`, `compiler_begin_intercept`, `compiler_wait_for_message`,
+  `compiler_end_intercept` (audit rows 409-438: 216 to 531 corpus files each; [Way] 30A and 30B; [Focus] first.jai:18
+  `#run,stallable build()`, :33 `set_build_options_dc(.{do_output=false})`, :78 workspace, :101 intercept, :105
+  `add_build_file`). `Message_Complete.error_code == .NONE` ([raylib-jai] example_compiler.jai:369, beta 0.3.001; [Way]
+  compares with `0`, older). [SQLite] src/Meta.jai shows a library hooking into the user's message loop: a
+  `prebuild_step` taking a `Workspace` (lines 1-9, reading `get_build_options(w).output_path`) and a `build_step` taking
+  a `*Message` that handles `.TYPECHECKED` (`Message_Typechecked.structs`, lines 11-15) and, at `.PHASE` with
+  `.TYPECHECKED_ALL_WE_CAN`, adds generated code with `add_build_string` (lines 85-102) (beta 0.1.091).
+- **Jacket, verified by probe P1:** all of the above, including several workspaces one after another, a failed one not
+  stopping the next, `Message_Typechecked.procedure_headers[i].expression.notes` and `add_build_string` at
+  `TYPECHECKED_ALL_WE_CAN`.
+- **Official, verified (probes, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** `ws_build` (create a workspace, `set_build_options`, intercept,
+  `add_build_file`, wait for `Message_Complete` with `error_code == .NONE`, executable in `output_path`), `ws_no_output`,
+  `copy_fields` (`copy_commonly_propagated_fields`), `do_output_false` (`set_build_options_dc(.{do_output = false})`
+  wrote no executable), and `test_discovery` (collect `@test` procedures from `Message_Typechecked.procedure_headers[i].expression.notes`,
+  add a `main` with `add_build_string` at `.TYPECHECKED_ALL_WE_CAN`, build and run it) all passed. `#run,stallable` was
+  used by each.
+- **A failed workspace fails the whole compile on both compilers.** Jacket (probe P1, and `ws_fail_exit`) and the
+  official compiler (`ws_fail_exit`, verified) both exit 1 when one workspace fails, even though the metaprogram saw
+  `error_code != .NONE` and carried on. So in-process workspaces can't isolate an expected failure or report "3 of 40
+  failed" with exit 0 on either compiler. Where that matters, run the compiler again as a child (entry 2), as
+  [raylib-jai] does.
+- **Difference found (verified, `ws_fail_exit`):** in that failed compile the official compiler still wrote the
+  probe's own executable (the default workspace), and it ran; Jacket wrote none.
+- **Repo use:** `libs/audio-plugin/build/module.jai:46-90` already builds plugins this way.
+
+### 14. `get_command_line_arguments()` inside `#run`: AVOID
+
+- **Jacket, verified by probe P4:** returns `[]` inside `#run`.
+- **Official, verified (probe `ct_args_run`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** also returns an empty list inside `#run`, even with
+  `- alpha beta` on the command line. It is no use at compile time on either compiler.
+- **Instead:** `compile_time_command_line` (entry 4). Programs that are compiled and then run keep using
+  `get_command_line_arguments()`, which is fine.
+- **Repo use:** 83 lines / 80 files, nearly all in `tools/*.jai` run with `-interp`.
+
+## Modules, loading and linking
+
+### 15. `#module_parameters`, `#import,dir`, `#import,file`, `#load`: OK
+
+- **Official, verified:** audit rows 123 (165 corpus files), 163 (99), 162 (284), 120 (1,038); [Way] 08A:153-165
+  (`#import,file`, `#import,dir`, `#import,string`); [SQLite] module.jai:1-8 declares `#module_parameters` and loads
+  files under `#if` on them (lines 12-18).
+- **Official, verified (probes `module_parameters`, `import_dir`, `import_file`, `load_relative`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** a module
+  imported by name with parameter values; `#import,dir` and `#import,file` relative to the importing file; `#load` of a
+  path relative to the loading file.
+- **Repo use:** `#module_parameters` 2 files (e.g. `bindings/sqlite/orm/module.jai:52`), `#import,dir` 29, `#import,file`
+  30, `#load` 520 lines / 423 files.
+
+### 16. `#load,file`, `#load,dir`, `#load,string`: AVOID
+
+- **Evidence:** audit row 165 is `none`.
+- **Repo use:** 0. Keep it that way.
+
+### 17. `#library`, `#system_library`, `#foreign`, `#library,no_dll`: OK
+
+- **Official, verified:** audit rows 118, 154, 108, 173 (345, 194, 732, 108 corpus files). [raylib-jai]
+  raylib/module.jai:7-8 `#library,no_dll "lib/raylib/windows/raylib"`; [SQLite] lib/sqlite3.jai:1220 `#library` with a
+  path relative to the file. `#c_call` ([SQLite] lib/sqlite3.jai:34).
+- **Official, verified (probes, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** `#system_library "libc"` with `#foreign` calls at run time (`env_getenv`,
+  `c_call_callback`, which passes a `#c_call` procedure to `qsort`) and in `#run` (`foreign_libc_run`).
+- **Official, verified (probe `library_no_dll`, official compiler probe report round 5, 2026-12-11, linux-x64):** `#library,no_dll "libprobe_static"`
+  links a static archive beside the source, with no shared library there, and a call into it works.
+- **Repo use:** `#library` 178 lines / 29 files, `#library,no_dll` 148 / 29, `#system_library` 99 / 39, `#foreign`
+  7,209 / 59, `#c_call` 9,424 / 100.
+
+### 18. `link_always` and library names: OK with `"libm"`, AVOID bare names like `"m"`
+
+- **Official, public sources:** [raylib-jai] raylib/module.jai:2-5 and 12-13 write `#library,system,link_always`, with
+  `"libm"` and `"X11"` on Linux (line 12: `libm :: #library,system,link_always "libm";`), on beta 0.3.001. Audit row 172
+  (`#library,link_always`): 15 corpus files.
+- **Official, verified (probes `link_*`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** every form works with `"libm"`, calling `cos` at run time:
+  `#library,system "libm"`, `#library,system,link_always "libm"` (also called from `#run`), `#system_library "libm"`
+  and `#system_library,link_always "libm"`. Every form with a bare `"m"` fails to compile, with or without
+  `link_always` (`link_lib_system_m`, `link_sys_lib_m`, `library_system_link_always`, `system_library_link_always`), with
+  the message "m: Dynamic library load failed. Error code 0, message: m: cannot open shared object file: No such file or
+  directory". So the official compiler loads a system library at compile time by the name given, and `"libm"`
+  works (inferred from the message: the loader is given the name as written, and `m` names no file). `link_always` itself
+  is fine on both directives. Round 1's remote-agent note that `link_always` is unsupported was wrong.
+- **Official, verified (probes `libname_*`, official compiler probe report round 4b, 2026-12-10, linux-x64):** `"libpthread"`, `"libdl"`, `"librt"` and
+  `"libc++"` work in the same four forms, each with a call at run time (`pthread_self`, `dlsym`, `clock_gettime`,
+  `__cxa_demangle`).
+- **`"libiconv"` on Linux: fails there in all four forms** (verified), with "libiconv: Dynamic library load failed. Error
+  code 0, message: libiconv: cannot open shared object file: No such file or directory". The forms themselves work with
+  the other names, so the likely cause is that the machine has no `libiconv` (inferred: glibc has iconv in libc, and
+  Jacket's link fails the same way here). The repository doesn't need it on Linux: its one use is
+  `bindings/git2/c/link.jai`, for macOS only, and ffmpeg is built with `--disable-iconv`. Code that needs iconv on glibc
+  would take it from `"libc"` (not probed).
+- **UNKNOWN: macOS names.** `"libobjc"`, and `"libiconv"` and `"libc++"` there, need a macOS run.
+- **Jacket, verified (the same probes):** accepts every form, with `"m"` or `"libm"`; `"libiconv"` fails at link time on a
+  glibc machine.
+- **Instead:** write system libraries with their `lib` prefix: `"libm"`, `"libpthread"`, `"libdl"`, as raylib-jai does.
+  The repository's bare names (`"m"`, `"pthread"`: 72 lines / 19 files, e.g. `bindings/box2d/c/link.jai:14-15`) fail
+  on the official compiler and need changing. Either directive may stay; `#library,system,link_always` has the public
+  precedent.
+
+### 19. Calling a static-only library from `#run`: AVOID
+
+- **Official, verified:** compile-time calls load dynamic libraries ([Way] 26A:168); "Invoking a library routine during
+  compilation requires dynamic and static builds of that library" (J:docs/language/linking.md:19, citing a public
+  stream). Jacket is the same: the repository already publishes a `.so` for `#run` (build.jai:75).
+- **Repo use:** 41 `#if #run` lines, e.g. `bindings/blake3/c/link.jai:32` choosing a `.so` when one loads. That probe
+  uses `dlopen` through POSIX at compile time, which is inferred to work on the official compiler.
+
+## Directives and syntax
+
+### 20. Directives in common use: OK
+
+All of these have public corpus use (audit row: corpus files): `#bake_arguments` (83: 113), `#insert` (115: 900), `#code`
+(90: 133), `#must` (124: 48), `#add_context` (78: 142), `#caller_location` (88: 297), `#char` (89: 1,888), `xx` (25:
+2,493), `ifx` (3: 2,090), `using,only` (185: 108), `#type,distinct` (168: 94), `f(x,, allocator = a)` (284: 415),
+`#if OS == ...` (111: 1,813), `#run,stallable` (167: 157). `#bake_arguments` also appears in Jacket's mirror of the
+official `BuildCpp` module.
+
+Repo use: `#bake_arguments` 17 / 17, `#insert` 126 / 55, `#code` 756 / 109, `#must` 0, `#add_context` 3 / 3
+(`bindings/faust/module.jai:847`), `#caller_location` 76 / 45, `#char` 372 / 105, `xx` 555 / 45, `ifx` 938 / 291,
+`using,only` 2 / 2, `#type,distinct` 8 / 3, `#if OS` 900 / 212.
+
+**Official, verified by probe (official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** `#bake_arguments` with a named argument (`bake_arguments`), `#insert` of a
+`Code` argument in a `#expand` macro, `#insert #run tprint(...)` and `#insert #run -> string {...}` (`insert_code`),
+`#add_context` (`add_context`), `loc := #caller_location` (`caller_location`), `copy_string(x,, temp)` and
+`,, allocator = temp` (`context_comma_comma`), `#type,distinct` (`type_distinct`), `#if OS == ...` (`os_cpu`), and
+`#run,stallable` (the workspace probes). `#must` and `using,only` were not probed.
+
+Not used and not needed: a static `#if x == { case ... }` switch is `none` in the audit (row 268): avoid it.
+
+### 21. `#string` here-strings and `#string,cr`: OK
+
+- **Official, verified:** audit row 152 (529 corpus files); a tag after a comma, `#string,<language>`, row 310 (51 corpus
+  files, e.g. [Focus] first.jai:107). `,cr` specifically: no public source found. Jacket supports it
+  (J:crates/jaic-syntax/src/lexer/here.rs:1).
+- **Official, verified (probe `string_cr`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** `#string,cr` is accepted and turns each line end into CR LF:
+  plain `"ab\ncd\n"`, with `,cr` `"ab\r\ncd\r\n"`. Identical on Jacket.
+- **Repo use:** `#string` 87 / 60; `#string,cr` 0.
+
+### 22. Notes such as `@Param(...)`: OK
+
+- **Official, verified:** notes with arguments `@name(args)` (audit row 314, 93 corpus files); notes reach the
+  metaprogram ([Way] 30B section 30.13) and `type_info` ([Way] 15A:415-425, `type_info(Person).notes` and member notes).
+- **Official, verified (probe `note_text`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** the member note `@Param(name=Gain,min=-60,max=24,unit=%)` comes
+  back from `type_info` as exactly `Param(name=Gain,min=-60,max=24,unit=%)`. Notes with spaces were not probed; Jacket
+  ends a note at the first space (J:docs/extensions/testing.md), so keep note arguments free of spaces (already true).
+- **Official, verified (probe `header_note_args`, official compiler probe report round 5, 2026-12-11, linux-x64):** a procedure's `@test @timeout(5)`
+  reaches a metaprogram as the notes `test` and `timeout(5)`.
+- **Repo use:** `@Param` 216 lines / 50 files, read in `libs/audio-plugin/params.jai:92` and `:159`, `presets.jai:145`.
+
+### 23. `@Interpolates`: AVOID
+
+- **Evidence:** audit row 194 `none` ("string interpolation holes"), a note the Jacket compiler reads.
+- **Repo use:** `bindings/sqlite/orm/extras.jai:80`.
+- **Instead:** a procedure that takes the format and arguments explicitly.
+
+### 24. Jacket-only names: AVOID
+
+- **Evidence:** audit `none` rows: `BUILD_OS` (68), `BUILD_CPU` (69), `black_box` (408), `atomic_load_order` and the
+  other `atomic_*_order` intrinsics (399-407), `s128` (54), `float128` (47), `long_double`, `<<<=` (197), `>>>=`,
+  `LANGUAGE_VERSION_MAJOR` (76), `@Section`, `@Cold`, `@Interrupt`; `#jaic_type` is Jacket's own spelling
+  (J:docs/features.md, "exists only as `#jaic_type long_double`").
+- **Repo use:** `BUILD_OS`/`BUILD_CPU` 7 lines in `bindings/sqlite/orm/compile_check.jai` (82, 134, 161-164, 186);
+  `black_box` 8 lines in `libs/dsp/benches/filters.jai`; `atomic_load_order`/`atomic_store_order` declared with
+  `#intrinsic` in `libs/realtime/atomics.jai:16-17`.
+- **Instead:** `OS`/`CPU` (in a metaprogram these are the host the metaprogram runs on, which is the same thing
+  unless cross-compiling); the `Atomics` module (citations: 27 public code uses); for benchmarks, store results in a
+  global.
+
+### 25. `IS_CROSS_COMPILING`: OK
+
+- **Official, verified (probe `is_cross_compiling`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** exists, `false` in a normal build.
+- Audit row 71: 2 corpus files (`bricebrosig/jaiguitar modules/GetRect/module.jai:837`). Repo use: 1
+  (`bindings/sqlite/orm/compile_check.jai:82`).
+
+## The standard library
+
+### 26. Modules this repository uses: names OK, some signatures inferred
+
+The module names below appear in public official-compiler code or on Jonathan Blow's streams (Jacket's citation
+manifests: code / stream-screen counts): `Basic` (523 / 278), `String` (165 / 78), `File` (59 / 136), `File_Utilities`
+(50 / 46), `Process` (45 / 18), `Thread` (76 / 23), `Sort` (9 / 6), `Hash_Table` (56 / 37), `Compiler` (295 / 69), `Math`
+(376 / 45), `Bindings_Generator` (82 / 17), `Atomics` (27 / 11), `Random` (25 / 4), `System` (23 / 7), `Socket` (59 / 0),
+`Pool` (19 / 4), `Flat_Pool` (18 / 2), `Machine_X64` (25 / 6), `Windows_Utf8` (9 / 1), `Wav_File` (12 / 0), `Base64` (11 / 0),
+`Program_Print` (5 / 15), `POSIX` (4 / 0). `BuildCpp.build_cpp_static_lib` ([raylib-jai] src/lib_builder.jai:92) and
+`System.get_path_of_running_executable` ([raylib-jai] example_compiler.jai:319) are verified in beta 0.3.001.
+
+Every declaration that build.jai and the 108 `tools/*.jai` scripts use (listed with `jaic -check -emit_references`, 223
+in all) has a public citation, except named parameters, which the manifests don't list, and the `Extensions/` ones.
+Parameter names that matter:
+
+- `run_command(..args, working_directory, capture_and_return_output, print_captured_output, timeout_ms, arg_quoting)`
+  returning `(Process_Result, output, error, timeout_reached)`: **verified** ([Way] 32A:10-13).
+- `create_process`: **verified** ([Way] 32A section 32.2).
+- `visit_files(..., visit_directories, follow_directory_symlinks)`, `read_entire_file(..., log_errors)`,
+  `file_open(..., for_writing)`, `make_directory_if_it_does_not_exist(..., recursive)`: names **inferred** from Jacket's
+  mirror; not seen in an official source.
+- `Message_Complete.error_code` is an enum with `.NONE` in beta 0.3.001 (entry 13), and in beta 0.3.002 (probes).
+
+**Official, verified by probe (official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):**
+
+- `stdlib_modules`: each of `Basic`, `String`, `File`, `File_Utilities`, `Process`, `Thread`, `Sort`, `Hash_Table`,
+  `Compiler`, `Math`, `System`, `Atomics`, `Random`, `Bindings_Generator`, `BuildCpp`, `Jai_Lexer` and `POSIX` imports
+  on its own and builds.
+- `buildcpp`: `build_cpp_static_lib` built a one-function C file into an archive at `#run`.
+- `Atomics`: `atomic_add`, `compare_and_swap`, `atomic_load`, `atomic_store`, `atomic_read`, `atomic_write` and
+  `atomic_exchange` (probes `atomics_*`).
+- Parameter names that were inferred above: `make_directory_if_it_does_not_exist(..., recursive = true)`,
+  `read_entire_file(..., log_errors = false)`, `file_open(..., for_writing = true)` with `file_write`/`file_close`,
+  `visit_files(..., visit_directories = true, follow_directory_symlinks = false)` with `File_Visit_Info.short_name` and
+  `.is_directory` (probes `file_*`); `run_command`'s named parameters and four results (`run_command_run`).
+- `POSIX.getenv` agrees with our own `#foreign` `getenv` (`env_getenv`).
+
+**Keyword arguments, verified by probe (official compiler probe report round 4b, 2026-12-10, linux-x64; probes `kw_*`, one per
+name the repository passes by keyword).** These work on both compilers:
+
+| Procedure | Keywords |
+| --- | --- |
+| `run_command` | `working_directory`, `capture_and_return_output`, `timeout_ms` |
+| `create_process` | `working_directory`, `capture_and_return_output` |
+| `visit_files` | `recursive`, `visit_files`, `visit_directories`, `follow_directory_symlinks` |
+| `file_list` | `recursive` |
+| `file_open` | `for_writing` |
+| `read_entire_file` | `log_errors` |
+| `make_directory_if_it_does_not_exist` | `recursive` |
+| `formatInt` | `base`, `minimum_digits`, `padding` |
+| `formatFloat` | `width`, `trailing_width`, `mode`, `zero_removal` |
+| `print`, `write_string` | `to_standard_error` |
+| `join` | `separator` |
+| `array_resize` | `initialize` |
+| `assert` | `loc` |
+| `compiler_report` | `mode` |
+| `thread_init` | `name` |
+
+These don't:
+
+- **`New(T, initialized = ...)`: AVOID.** Jacket accepts it; the official compiler says "Argument name 'initialized'
+  (number 2) is not found in the procedure being called." **Instead:** `New(T, false)`, by position, or a
+  plain `New(T)`. Both work on both compilers, and so does `NewArray(1, T, false).data` (verified, probes
+  `new_positional_false`, `new_plain`, `new_array_of_one`, official compiler probe report round 5, 2026-12-11, linux-x64). The probes
+  show that `New(T, false)` compiles and gives usable memory, not that it skips the initialization there. One use at trunk `03db0b1`:
+  `bindings/miniaudio/module.jai:550`, which overwrites the whole value on the next line, so it only saves the
+  initialization.
+- **`delete_directory_tree(path)`: AVOID.** Jacket has it in `File_Utilities`. The official compiler says "Undeclared
+  identifier 'delete_directory_tree'." with `Basic` and `File_Utilities` imported (verified, probe
+  `name_delete_directory_tree`, official compiler probe report round 5, 2026-12-11, linux-x64). Whether it has one under another name or in
+  another module is UNKNOWN. **Instead:** our own procedure that deletes the files and then the empty folders. `file_delete`
+  works on both; deleting an empty folder hasn't been probed. Uses at trunk `e061a85`, without `libs/shell`: 40 in 9 files.
+  3 are in `libs/audio-plugin/build/module.jai`, which plugin authors import, 9 in `build.jai` and
+  `tools/build_common.jai`, and 28 in tests.
+- **`copy_string(s, allocator = a)`: not a difference.** Both compilers reject it (official: "Too many arguments: Wanted 1,
+  got 2."). **Instead:** the context form, `copy_string(s,, temp)`, which works on both (`context_comma_comma`; its
+  named form `,, allocator = temp` is verified with `tprint`). The repository has no call of the rejected form;
+  `bindings/sqlite/tests/callbacks.jai:215` is the context form.
+
+Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `File_Utilities` 120, `Compiler` 46,
+`POSIX` 38, `Process` 31, `Bindings_Generator` 27, `Sort` 14, `Thread` 13, `Atomics` 13, `Windows_Utf8` 9, `Hash_Table` 5.
+
+### 27. `Jai_Lexer`: AVOID outside Jacket-only tooling
+
+- **Official, verified:** [jai-outliner] main.jai:4 `#import "Jai_Lexer";` with no vendored copy; Jacket's citations name
+  `Lexer`, `Token`, `Token_Type`, `peek_next_token`, `eat_token`, `set_input_from_string` from public code, and others from
+  streams.
+- **Official, verified (probes `lexer_*` and `jai_lexer_fields`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** every name build.jai uses exists and
+  compiles: `Lexer`, `set_input_from_string`, `peek_next_token`, `eat_token`, `.IDENT`, `.STRING`, `.END_OF_INPUT`, a
+  `#` token typed `cast(Token_Type) #char "#"`, `ident_value.name`, `string_value` and `reported_error`. One name per
+  probe, each gives the same answer as on Jacket (`lexer_peek` and `lexer_eat` report type value 256 on both; their
+  inputs are identifiers, and `lexer_token_ident` shows that is `.IDENT`). The difference: `jai_lexer_fields`, which
+  lexes `#import "Basic";` token by token, stops with "stopped during eat_token after the string and the semicolon"
+  (program exit 1) on the official compiler and passes on Jacket. Which of those two `eat_token` calls fails, and why,
+  is not known.
+- **So:** AVOID `Jai_Lexer` outside Jacket-only tooling. build.jai, its one user, replaces it with an import check
+  that reads the compiler's own `.IMPORT` and `.FILE` messages in the workspaces it builds anyway (BUILD_PLAN.md, "The
+  import check"). Verified on the official compiler (round-3 probes `ws_import_*`, official compiler probe report round 3, 2026-12-10, linux-x64, beta 0.3.002): the messages arrive
+  with those fields, imports under `#if false` are left out, and a failing workspace still reports them. Differences:
+  no import message for the main program, an empty `enclosing_import` on the main program's files, and `module_type`
+  `FILE` where Jacket says `.USER`; the check doesn't depend on any of them.
+- **Repo use:** build.jai:45 only.
+
+### 28. `Extensions/*`: AVOID
+
+- **Evidence:** "`stdlib/Extensions/` holds the modules that only Jacket has" (J:docs/extensions/README.md:3). No
+  `Extensions.` declaration has a public citation.
+- **Repo use:** 198 lines / 184 files. By module: `Testing` 163, `Environment` 26, `Json` 3, `Toml` 1, `SIMD` 1,
+  `Regex` 1, `Http` 1, `Deflate` 1, `Archive` 1. **Five are library modules that users import**, so they break
+  consumers on the official compiler today:
+  - `bindings/git2/module.jai:2938, 2943` (`Environment`);
+  - `bindings/tree-sitter/module.jai:31` (`Regex`);
+  - `bindings/sqlite/orm/extras.jai:169, 192, 202` (`Json`) and `bindings/sqlite/orm/filter.jai`;
+  - `libs/testkit/module.jai:32-33` (`Environment`, `Testing`).
+  The rest are tests and tools: `tools/build_common.jai` (`Http`, `Archive`, `Environment`), `tools/package.jai`
+  (`Toml`), build.jai:44 (`Environment`), `bindings/ffmpeg/tests/archive_features.jai` (`Deflate`),
+  `bindings/sqlite/vector/tests/dispatch.jai` (`SIMD`).
+- **Instead:**
+  - Environment variables: declare `getenv` (libc) and `GetEnvironmentVariableW` (kernel32) with `#foreign` in a small
+    repository file. Verified on the official compiler at run time and in `#run` (probes `env_getenv`,
+    `env_getenv_run`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002; Linux only). No official environment-variable procedure in `Basic` was looked for.
+  - HTTP and archives: run the system's `curl` and `tar` (both ship with Windows 10 and later, macOS and Linux runners)
+    from a compiled tool, and check SHA-256 with our own `tools/sha256.jai`, which needs only `Basic`. The official
+    distribution has a module named `Curl` (inferred, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002: probe `curl_module` failed to compile, and the
+    error and the agent's note say the module was found but loading the C library behind it failed, because that
+    machine lacks OpenSSL 1.1). It ties a compile to particular system libraries, so AVOID it; system `curl` stands.
+  - TOML for `jai-libs.toml`: build.jai already parses its own subset (lines 148-190); `tools/package.jai` should share
+    that parser.
+  - Regex, Json, SIMD, Deflate: write the small part needed, or move that feature behind a module parameter that is
+    off by default.
+
+### 29. Jacket-only `Compiler` API: AVOID
+
+- **Evidence:** audit `none` rows 417-428 and nearby: `add_build_string_scoped_by_code`,
+  `add_build_string_scoped_by_message`, `compiler_set_memory_breakpoint`, `get_runtime_info`, `developer_debug`,
+  `jaic_build_settings`, `jaic_build_settings_applied`, `__jaic_syntax_*`; build options `append_executable_filename_extension`,
+  `disable_redzone`, `llvm_options.target_system_cpu`; and `Extensions/Build_Profile`.
+- **Repo use:** 0.
+
+### 30. `Code_Node` APIs: names OK, details inferred
+
+- **Official, verified:** `compiler_get_nodes` (audit row 429, 131 corpus files), `Code_Procedure_Header.notes` ([jai-format]
+  tests.jai:168-170), `Message_Typechecked` ([SQLite] Meta.jai:14-15).
+- **Inferred:** individual member names such as `Code_Literal` value fields.
+- **Repo use:** 74 lines / 5 files, all in `bindings/sqlite/orm/` (e.g. `compile_check.jai:340-357`).
+
+### 31. `type_info` and `Type_Info_*`: OK
+
+- **Official, verified:** audit row 35 (399 corpus files); [Way] 15A:415-425, 26A section 26.1.
+- **Repo use:** 133 lines / 22 files.
+
+### 32. The `#!` line: OK
+
+- **Official, verified:** [Way] 03A:212 `#! /path/to/jai/bin/jai` on Linux, with `#run main()`.
+- **Jacket, verified:** the lexer skips a leading `#!` (J:crates/jaic-syntax/src/lexer/scan.rs:262), and probe P5 built a
+  file starting `#!/usr/bin/env jaic`.
+- **Repo use:** 0. (A `#!` line names one compiler binary, so it can't serve both.)
+
+### 33. Working directory at compile time: OK if set explicitly
+
+- **Official, verified:** the default metaprogram changes the working directory at start-up, and `-no_cwd` turns that
+  off ([Way 02B]:91, "the policy around working directories is new and is still being worked out"). [raylib-jai]
+  generate.jai:74 calls `set_working_directory(#filepath)` itself.
+- **Jacket, verified by probe P1:** started from `/tmp`, the metaprogram's working directory was the build file's folder.
+- **Instead:** always `set_working_directory(#filepath)` first, as build.jai:912 does, and build paths from `#filepath`.
+
+### 34. Compile-time step budget: Jacket-only limit
+
+- **Jacket:** each top-level compile-time run may take 1,000,000,000 interpreter steps by default, then fails
+  (J:crates/jaic-cli-args/src/tuning.rs:45, J:docs/compiler/compile-time-limits.md); `-run_budget 0` lifts it, but that
+  flag is Jacket's. `-interp` programs are not bounded.
+- **Measured:** reading every manifest and lexing every example and module file, as build.jai does, takes 16.5 million
+  steps (about 4 s) in a `#run`: 1.6% of the budget.
+- **Official, verified (probe `ct_limit`, official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002):** a child compile running a counting loop in `#run` stopped itself
+  after 30 s at 250,000,000 iterations and exited 0: no limit was hit in that time. Jacket stops the same loop at
+  about 10^9 iterations (19 s). So the official interpreter ran this loop about 6 times slower than Jacket's, and a
+  limit beyond 31 s is not ruled out.
+- **So:** heavy work belongs in compiled tools on both (as build.jai:581 and 599 already say for hashing and
+  unpacking). build.jai's own scanning (16.5 million Jacket steps) should still be seconds there, inferred from the
+  rate above.
+
+### 35. `align_of` and `offset_of`: AVOID
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** "Undeclared identifier 'align_of'." and "Undeclared identifier 'offset_of'." They were the only
+  errors in the raw modules of sherpa-onnx, ebur128 and blake3.
+- **Instead:** `type_info`: a member's `offset_in_bytes`, and for an alignment, the offset of a member that follows a single byte. `tools/translate` (branch
+  `ci/translator`) writes the bindings' layout checks that way. Reading `type_info(T).members` in `#run` is what the official generator's own checks do, and
+  those compile there (same report). The helper's other parts are questions of round 7.
+
+### 36. The same module imported in two ways: AVOID passing values between them
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** a library with `C :: #import,file "c/module.jai"` and a program with `Raw :: #import "trial_lib/c"`, both the
+  same file, have different types: "Type mismatch. Type wanted: *Handle (...c/module.jai:1); type given: *Handle (...c/module.jai:1)." (question
+  `same_module_twice`.) `#import,dir "../c"` from a test gave the same error in sherpa-onnx and blake3.
+- **Jacket:** one module, and `docs/MAKING_BINDINGS.md` tells users to rely on that.
+- **Instead:** the library offers its raw module itself, under a prefixed name: `Sherpa_C :: #import,file "c/module.jai";` in the file that has `C`
+  (sherpa-onnx, ebur128 and blake3 on `ci/official-libs`). UNKNOWN whether these are one module there, whether `Lv2 :: C;` does, and whether both sides
+  importing by name does: questions `raw_module_*` of round 7.
+
+### 37. Module names with a slash: UNKNOWN, probably OK
+
+- **Official, inferred (type-checked; official compiler library trial report, round 6, 2026-12-11, linux-x64):** the programs with `#import "Trial_Outer/Inner"` and `#import "Extensions/Testing"`, both on the import path, had no
+  error but "Unable to open output file" for their object files. In `same_module_twice` the import `"trial_lib/c"` was found, since the error
+  names a type from it. The kit's lines saying that such imports don't work were wrong: it took the missing folder for a missing module.
+- **To settle:** questions `import_slash` and `import_testing` of round 7, which run.
+
+### 38. `ifx` of plain numbers inside an operator: AVOID where the other side is unsigned
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** `w0 |= (u32 expression) | (ifx yes then 2 else 0)`: "Number signedness mismatch. Type wanted: u32; type given: s64."
+- **Jacket:** gives the `ifx` the other side's type.
+- **Instead:** `ifx yes then cast(u32) 2 else 0`. `x: u32 = ifx yes then 2 else 1;` elsewhere in the same module gave no error.
+
+### 39. `cast(Type) info`, from a `*Type_Info`: AVOID
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** "Invalid cast." The other way, `cast(*Type_Info) T`, gave no error in the same file.
+- **Instead:** UNKNOWN. Round 7's probe `type_from_type_info` tries `(cast(*Type) *info).*`. Where only the name is wanted, read it from the `Type_Info_*`.
+
+### 40. `%%` in format strings: AVOID
+
+- **Official, verified (a fault of probe `ws_memory`, official compiler probe report round 6, 2026-12-11, linux-x64):** each `%` takes an argument: "The format string requires 3 arguments, but 1 argument is given."
+- **Instead:** pass the sign as an argument (`tprint("100% of it", "%")`). Round 7's probe `print_percent` asks about `\%`.
+
+### 41. `#exists` of an unknown name: OK
+
+- **Official, verified (probe `exists_builtin`, official compiler probe report round 6, 2026-12-11, linux-x64):** `#if #exists(NAME)` at file scope is false for a name nothing declares, and
+  `BUILD_OS` doesn't exist there. So library code can choose between a Jacket-only name and another.
+- **Related, verified (probes `static_if_two_names`, `import_in_procedure`, same report):** `#if` with `a, b := f();` on one line works, and an `#import` of a
+  missing module in a polymorphic procedure nobody calls is left alone. Jacket rejects the latter.
+
+### 42. Exporting data with `#program_export`: OK for a plain variable
+
+- **Official, verified (probe `exported_data_symbol`, official compiler probe report round 6, 2026-12-11, linux-x64):** a shared library's `#program_export` variable is found with `dlsym` and holds its value.
+- **Jacket:** accepts the directive on a variable and ignores it; `libs/audio-plugin/exported_data.jai` uses module assembly instead.
+- **UNKNOWN:** a struct that holds `#c_call` procedures, which is what CLAP's `clap_entry` is. Round 7's probes `exported_struct_*`.
+
+### 43. `#insert,scope(call)` of text with no semicolon: AVOID
+
+- **Official, verified (probes `insert_scope_call_string` and `insert_scope_call_exists`, official compiler probe report round 6, 2026-12-11, linux-x64):** `(#insert,scope(call) "least")` and `#if #insert,scope(call) "#exists(least)"`
+  give "Semicolon expected after expression."
+- **Instead:** UNKNOWN. Round 7 tries a semicolon in the text, with and without parentheses, a whole statement, and the scope of `#scope_caller`.
+- **Repo use:** `bindings/sqlite/orm/filter.jai`, the ORM's filters.
+
+### 44. Plain atomics aren't sequentially consistent: AVOID relying on it
+
+- **Official, verified (probe `atomics_store_buffering`, official compiler probe report round 6, 2026-12-11, linux-x64):** two threads that each `atomic_store` their own variable and then `atomic_load` the other's both read 0 in some
+  rounds. On Jacket that wasn't seen.
+- **Not shown:** whether they are release and acquire. `atomics_message_passing` saw no stale value in 300,000 rounds, on x64, which proves nothing.
+
+### 45. `exit` in `#run` loses output: AVOID relying on it
+
+- **Official, verified (probes `exit_*`, official compiler probe report round 6, 2026-12-11, linux-x64):** the exit code arrives (7), but of one printed line none does, and of 5000 lines 4840. The end is
+  lost. Jacket loses none. So round 5's `run_exit_after_output` was this too, or partly.
+- **Instead:** write results to a file, and end with a reported error: 200 lines printed before `compiler_report` all arrived, and the compiler exited 1 (`ws_report_fails`).
+- **Also verified (same report):** `exit(0)` as the last act makes the compiler exit 0 after a failed workspace, but the line printed before it was lost (`ws_fail_exit_0`). `exit(0)` in a `#run`
+  inside a workspace ends the whole compiler with exit code 0 (`ws_child_exit`). Both as on Jacket but for the lost line.
+
+### 46. `.build/`, the object files' folder: make it first
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64 and probe `ws_nested`, official compiler probe report round 6, 2026-12-11, linux-x64):** object files go to `.build/` beside the program's source, or for text a metaprogram added, beside the file that added
+  it. Where that folder isn't there and can't be made, the compile fails after type checking: "Unable to open output file ... for LLVM code generation". For a workspace inside a
+  workspace it is `.build/.build/`, which isn't made even where it could be.
+- **Instead:** make the folder first, and keep sources where it can be made. UNKNOWN whether `Build_Options.intermediate_path` moves it (audit: 70 corpus files use the
+  name): round 7's probe `ws_intermediate_path`.
+
+### 47. Finding tests by the note alone: AVOID
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** a module of the standard library has a procedure noted `@test`. Where a test file imports that module, discovery by note takes it
+  for one of the file's tests; where it isn't in scope, the generated `main` doesn't compile.
+- **Instead:** keep only procedures of the file being tested. The trial's kit compares names with the file's text. Round 7's probes `header_file_by_load` and `header_file_by_location` ask for
+  the file of a procedure header.
+
+### 48. Backticks in macros: AVOID, deprecated
+
+- **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64):** the compiler warns: "Backticked return is deprecated and will be removed soon. Please use return,invoker instead. For details, see the CHANGELOG for beta 0.3.001."
+- **Official, inferred (type-checked; same report):** `return,invoker`, the five-parameter `for_expansion` with `#scope_bind` and `#insert,scope(body_scope)`, `#scope_caller`,
+  and a local macro that uses its procedure's variables had no error. Round 7 runs them.
+
+## A list of claimed differences, checked
+
+The user brought a list of differences between Jacket and the official compiler (beta 0.3.001) that another project
+reported while porting. Each testable item has a pair of probes in tests/official (`diff_*`): the form the list says
+Jacket accepts, and the form it says the official compiler wants. Results from Jacket 0.45.0 (sandbox) and the
+official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002. Error text in quotes is the official compiler's message about our probe's code.
+
+| Item | Claim | Jacket | Official | Verdict |
+| --- | --- | --- | --- | --- |
+| 1.1 | `#assert(expr, "msg")` Jacket only; official `#assert expr "msg"` | both forms | only `#assert expr "msg"`: "Comma-separated expressions in an impermissible place." | **Real difference** |
+| 1.2 | `#assert` with a message not allowed at module level on the official compiler | accepts | accepts (module level and in a procedure) | **Claim wrong** |
+| 2.1 | `return f();` doesn't forward several values on the official compiler | forwards | "Not enough return values: Wanted 2, got 1." | **Real difference** |
+| 3.1 | one return value: official `#modify` must return `false, msg` / `true`; Jacket also takes just the message | rejects just a message (wants `bool`) | rejects it: "Type mismatch. Type wanted: bool; type given: string." | **Not a difference** (both reject); `false, msg` / `true` works on both, and both report our message when it rejects a call |
+| 3.2 | several return values: both take just the message | rejects | rejects (same message) | **Claim wrong**: neither takes it |
+| 4.1 | `..Any` on a `#c_call` procedure Jacket only | accepts a Jai-bodied one; rejects spreading an array into it | rejects both: "#c_call procedures cannot take varargs unless they are #foreign or #elsewhere (for now)." | **Real difference** for a Jai-bodied `#c_call`; `#foreign` with `..Any` (C's `snprintf`) works on both |
+| 5.1 | `#align` on a procedure-typed struct field Jacket only | accepts | "Invalid directive in procedure header." | **Real difference** |
+| 5.2, 13.2 | `#scope_file` inside `#expand` / `for_expansion` Jacket only | accepts | "Attempt to use a scope directive in an inappropriate place. Scope directives can only be used at toplevel." | **Real difference** |
+| 6.1 | `name :: { x: int = 5; }` at file scope Jacket only | rejects | rejects: "'}' expected." | **Not a difference** |
+| 6.2 | runtime `if` at file scope Jacket only | rejects | "Attempt to use a non-static 'if' inside a data scope." | **Not a difference** |
+| 7.1 | `z: u64 := value` Jacket only | rejects (parse error) | "Expected an expression after ':'." | **Not a difference** |
+| 7.2 | `*state` reads through a pointer on Jacket | rejects: `*state` is an address, as in any Jai | "Mismatching levels of indirection. Type wanted: u64; type given: **u64" | **Not a difference**; `state.*` and `state[0]` work on both |
+| 8.1 | constants from non-constant expressions more lenient on Jacket; `#elsewhere` data may fail | rejects; `#elsewhere` works | "Declaration claims to be constant, but uses an expression that is not constant."; `#elsewhere` works | **Not a difference** |
+| 9.1 | `#module_parameters` inside `#if` Jacket only | accepts | "#module_parameters can only be used in the toplevel scope of a module. Currently, this directive cannot be placed inside #if, a macro, or anywhere else weird." | **Real difference** |
+| 11.1 | `abs`, `max`, `clamp`, `exp` available without `Math` on Jacket | `abs`, `exp` need `Math`; `max`, `clamp` don't | the same: "Undeclared identifier 'abs'." / "'exp'." | **Not a difference**: `max` and `clamp` come with `Basic` on both, `abs` and `exp` need `Math` on both |
+| 13.3 | `NewArray(count, T, initialized = false)` Jacket only; positional works | accepts | "Argument name 'initialized' (number 3) is not found in the procedure being called." | **Real difference**; positional works on both |
+
+Not testable by a probe: 10.1 (`Test.parent`: `Test` is from Jacket's `Extensions/Testing`, entry 9), 11.2 (extension
+modules), 12.1 (`-interp` is Jacket-only, entry 1; `-exe` works on both, the probe driver passes it to every probe),
+12.2 (command names, entries 5 and 9), 13.1 (`@test`, entry 9).
+
+What this means for the repository: avoid the Jacket forms of the real differences in code meant for both compilers
+(`#assert(expr, "msg")`, `return f();` forwarding several values, `..Any` on a Jai-bodied `#c_call`, `#align` on
+procedure-typed fields, `#scope_file` inside macros, `#module_parameters` inside `#if`, `NewArray`'s `initialized` by
+name). A grep for them belongs in the CI guard (BUILD_PLAN.md).
+
+## What remains UNKNOWN, and how to settle it
+
+Answered by the probe reports (official compiler probe report round 2, 2026-12-10, linux-x64, beta 0.3.002): the failed-workspace exit (13: exits 1, as Jacket), `compile_time_command_line`
+(4: only the words after `-`), `#string,cr` (21: CR LF), note text (22: kept), an environment variable through
+`#foreign` (28: works), `get_command_line_arguments()` in `#run` (14: empty), compile-time limits (34: none within
+30 s), the `Curl` module (28: exists, AVOID), library names with `link_always` (18: `"libm"` works, `"m"` fails), and
+`Jai_Lexer` (27: names exist, `eat_token` differs), and the import and file messages the import check reads (27,
+round 3: sent, with the differences listed there). Round 4b answered more library names (18) and the keyword arguments
+(26). Round 5 answered what replaces `New(T, initialized = false)` (26), `#library,no_dll` (17) and `exit(3)` in `#run` (the
+compiler exits 3). Round 6 answered output before `exit` (45: lost), `#exists` of an unknown name (41), an `#import` in a procedure nobody calls (41), a plain exported
+variable (42), an empty folder's deletion (our own `#foreign` `rmdir` works in `#run`, probe `run_rmdir`), and that a build in one compiler process works (BUILD_PLAN.md).
+
+| Question | How to settle |
+| --- | --- |
+| Why `Jai_Lexer`'s `eat_token` fails on `#import "Basic";` (27) | Not needed if build.jai drops `Jai_Lexer`. |
+| `#insert,scope(call)` with text (43) | Round 7 probes `insert_scope_call_*` and `insert_scope_exists_*` (not yet run there). |
+| `#program_export` on a struct that holds C procedures (42) | Round 7 probes `exported_struct_*` (not yet run there). |
+| Which raw-module forms are one module (36), and slash names (37) | Round 7 questions `raw_module_*`, `import_slash`, `import_testing` (not yet run there). |
+| Moving the object files' folder (46); a `Type` from a `*Type_Info` (39); `\%` (40); the file of a procedure header (47) | Round 7 probes `ws_intermediate_path`, `type_from_type_info`, `print_percent`, `header_file_by_*` (not yet run there). |
+| Whether `atomic_store` and `atomic_load` are release and acquire | Round 6 probes `atomics_*` can show that they aren't, not that they are. |
+| A way to delete a folder that isn't empty (26) | Only the name `delete_directory_tree` was probed, which isn't there. An empty one: our own `rmdir`. |
+| Other platforms (Windows, macOS): library names there, everything else | A report from each; every round was linux-x64 only. |
+| `#must`, `using,only`, notes with spaces | Not probed yet. |
+
+Only someone in the beta can run the official compiler. Nothing here contacts anyone: a future contributor with beta
+access could run the build and report back. Until then, CI can only check that we don't use what this page marks
+AVOID (see BUILD_PLAN.md, "A compatibility check in CI").
