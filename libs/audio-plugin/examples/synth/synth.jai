@@ -33,7 +33,7 @@ Synth :: struct {
     voice: [MAX_VOICES] Voice;
     sample_rate: float64 = 48000;
     started: s64;             // counts note ons, to find the oldest voice
-    ended: [MAX_VOICES * 2] Note;   // voices that ended in an event, reported at the start of the next stretch
+    ended: [MAX_VOICES * 2] Plugin_Note;    // voices that ended in an event, reported at the start of the next stretch
     ended_count: int;
 
     // A layout of its own, rather than the generic editor: a title and the five controls in a row. Values are read
@@ -61,7 +61,7 @@ Synth :: struct {
         ended_count = 0;
     }
 
-    event :: (using s: *Synth, e: *Event) {
+    event :: (using s: *Synth, e: *Plugin_Event) {
         if e.kind == {
             case .NOTE_ON;  note_on(s, e.note);
             case .NOTE_OFF; note_off(s, e.note);
@@ -69,7 +69,7 @@ Synth :: struct {
                 for * voice if it.active && matches(it, e.note) end_voice(s, it);
             case .MIDI;
                 status := e.midi[0] & 0xF0;
-                n := Note.{-1, 0, cast(s16) (e.midi[0] & 0x0F), cast(s16) e.midi[1], e.midi[2] / 127.0};
+                n := Plugin_Note.{-1, 0, cast(s16) (e.midi[0] & 0x0F), cast(s16) e.midi[1], e.midi[2] / 127.0};
                 if status == 0x90 && e.midi[2] > 0 note_on(s, n);
                 else if status == 0x80 || status == 0x90 note_off(s, n);
         }
@@ -109,7 +109,7 @@ Synth :: struct {
 Voice :: struct {
     active: bool;
     releasing: bool;
-    note: Note;
+    note: Plugin_Note;
     osc: Poly_Blep_Oscillator(float64);
     level: float64;          // the envelope, 0 to 1
     release_step: float64;
@@ -123,7 +123,7 @@ key_frequency :: (key: int) -> float64 {
     return 440.0 * pow(2.0, (key - 69) / 12.0);
 }
 
-note_on :: (using s: *Synth, n: Note) {
+note_on :: (using s: *Synth, n: Plugin_Note) {
     limit := clamp(cast(int) voices, 1, MAX_VOICES);
     free_voice: *Voice;
     oldest: *Voice;
@@ -144,7 +144,7 @@ note_on :: (using s: *Synth, n: Note) {
     if attack_ms <= 0 v.level = 1;
 }
 
-note_off :: (using s: *Synth, n: Note) {
+note_off :: (using s: *Synth, n: Plugin_Note) {
     for * voice {
         if !it.active || it.releasing || !matches(it, n) continue;
         if release_ms <= 0 { end_voice(s, it); continue; }
@@ -153,7 +153,7 @@ note_off :: (using s: *Synth, n: Note) {
     }
 }
 
-matches :: (v: *Voice, n: Note) -> bool {
+matches :: (v: *Voice, n: Plugin_Note) -> bool {
     if n.note_id >= 0 && v.note.note_id >= 0 return n.note_id == v.note.note_id;
     return (n.key < 0 || n.key == v.note.key) && (n.channel < 0 || n.channel == v.note.channel);
 }

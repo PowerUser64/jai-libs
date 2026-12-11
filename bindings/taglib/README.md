@@ -119,7 +119,7 @@ There's no shared build of the archive, so TagLib can't be called from `#run`. `
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and on the current checkout, and in CI on Ubuntu 22.04. Linked and run in one program with every other binding in this repository, where faust's C++ exceptions and this archive's both work |
+| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and on a source checkout of that time, and in CI on Ubuntu 22.04, on Jacket 0.45.0 too (integration run 48505388574). Linked and run in one program with every other binding in this repository, where faust's C++ exceptions and this archive's both work |
 | linux-arm64 | Ran: all tests and examples in CI on Ubuntu 22.04 arm64, and locally under qemu, with the published archive and with one cross-built by Zig against libc++ |
 | macos-arm64, macos-x64 | Ran: all tests and examples in CI, on macOS 15 |
 | windows-x64 | Ran in CI, on Windows Server 2025: all tests and examples, including the non-ASCII path and the read-only file. The unreadable-file test skips itself, as Windows has no portable way to take away read permission |

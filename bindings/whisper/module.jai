@@ -218,7 +218,8 @@ free_transcript :: (transcript: *Transcript) {
 transcribe :: (whisper: *Whisper, samples: [] float32, options := Transcribe_Options.{}) -> Transcript, Whisper_Error {
     Nothing :: struct {}
     nothing: Nothing;
-    return transcribe(whisper, samples, options, *nothing);
+    result, error := transcribe(whisper, samples, options, *nothing);
+    return result, error;
 }
 
 // Transcribes `samples` as above, calling back as it goes. All three are optional:

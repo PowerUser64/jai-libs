@@ -774,7 +774,7 @@ CLAP_PLUGIN_FACTORY_ID :: "clap.plugin-factory";
 // the factory's content.
 clap_plugin_factory :: struct {
 // Get the number of plugins available. [thread-safe]
- get_plugin_count: (factory: *clap_plugin_factory) -> u32 #c_call #align 8;
+ get_plugin_count: (factory: *clap_plugin_factory) -> u32 #c_call;
 // Retrieves a plugin descriptor by its index. The descriptor is owned by the plugin and is valid
 // until the call to clap_plugin_entry->deinit() Returns null in case of error. [thread-safe]
  get_plugin_descriptor: (factory: *clap_plugin_factory, index: u32) -> *clap_plugin_descriptor_t #c_call;
@@ -984,7 +984,7 @@ clap_preset_discovery_indexer_t :: clap_preset_discovery_indexer;
 // the factory's content.
 clap_preset_discovery_factory :: struct {
 // Get the number of preset providers available. [thread-safe]
- count: (factory: *clap_preset_discovery_factory) -> u32 #c_call #align 8;
+ count: (factory: *clap_preset_discovery_factory) -> u32 #c_call;
 // Retrieves a preset provider descriptor by its index. Returns null in case of error. The
 // descriptor must not be freed. [thread-safe]
  get_descriptor: (factory: *clap_preset_discovery_factory, index: u32) -> *clap_preset_discovery_provider_descriptor_t #c_call;
@@ -1030,7 +1030,7 @@ clap_ambisonic_config :: struct {
 clap_ambisonic_config_t :: clap_ambisonic_config;
 clap_plugin_ambisonic :: struct {
 // Returns true if the given configuration is supported. [main-thread]
- is_config_supported: (plugin: *clap_plugin_t, config: *clap_ambisonic_config_t) -> bool #c_call #align 8;
+ is_config_supported: (plugin: *clap_plugin_t, config: *clap_ambisonic_config_t) -> bool #c_call;
 // Returns true on success [main-thread]
  get_config: (plugin: *clap_plugin_t, is_input: bool, port_index: u32, config: *clap_ambisonic_config_t) -> bool #c_call;
 }
@@ -1038,7 +1038,7 @@ clap_plugin_ambisonic_t :: clap_plugin_ambisonic;
 clap_host_ambisonic :: struct {
 // Informs the host that the info has changed. The info can only change when the plugin is
 // de-activated. [main-thread]
- changed: (host: *clap_host_t) -> void #c_call #align 8;
+ changed: (host: *clap_host_t) -> void #c_call;
 }
 clap_host_ambisonic_t :: clap_host_ambisonic;
 // page Audio Ports Activation
@@ -1067,7 +1067,7 @@ CLAP_EXT_AUDIO_PORTS_ACTIVATION :: "clap.audio-ports-activation/2";
 CLAP_EXT_AUDIO_PORTS_ACTIVATION_COMPAT :: "clap.audio-ports-activation/draft-2";
 clap_plugin_audio_ports_activation :: struct {
 // Returns true if the plugin supports activation/deactivation while processing. [main-thread]
- can_activate_while_processing: (plugin: *clap_plugin_t) -> bool #c_call #align 8;
+ can_activate_while_processing: (plugin: *clap_plugin_t) -> bool #c_call;
 // Activate the given port.
 //
 // It is only possible to activate and de-activate on the audio-thread if
@@ -1130,7 +1130,7 @@ clap_audio_port_info_t :: clap_audio_port_info;
 // The audio ports scan has to be done while the plugin is deactivated.
 clap_plugin_audio_ports :: struct {
 // Number of ports, for either input or output [main-thread]
- count: (plugin: *clap_plugin_t, is_input: bool) -> u32 #c_call #align 8;
+ count: (plugin: *clap_plugin_t, is_input: bool) -> u32 #c_call;
 // Get info about an audio port. Returns true on success and stores the result into info.
 // [main-thread]
  get: (plugin: *clap_plugin_t, index: u32, is_input: bool, info: *clap_audio_port_info_t) -> bool #c_call;
@@ -1154,7 +1154,7 @@ CLAP_AUDIO_PORTS_RESCAN :: enum u32 {
 clap_host_audio_ports :: struct {
 // Checks if the host allows a plugin to change a given aspect of the audio ports definition.
 // [main-thread]
- is_rescan_flag_supported: (host: *clap_host_t, flag: u32) -> bool #c_call #align 8;
+ is_rescan_flag_supported: (host: *clap_host_t, flag: u32) -> bool #c_call;
 // Rescan the full list of audio ports according to the flags. It is illegal to ask the host to
 // rescan with a flag that is not supported. Certain flags require the plugin to be de-activated.
 // [main-thread]
@@ -1205,7 +1205,7 @@ clap_audio_ports_config_t :: clap_audio_ports_config;
 // The audio ports config scan has to be done while the plugin is deactivated.
 clap_plugin_audio_ports_config :: struct {
 // Gets the number of available configurations [main-thread]
- count: (plugin: *clap_plugin_t) -> u32 #c_call #align 8;
+ count: (plugin: *clap_plugin_t) -> u32 #c_call;
 // Gets information about a configuration Returns true on success and stores the result into
 // config. [main-thread]
  get: (plugin: *clap_plugin_t, index: u32, config: *clap_audio_ports_config_t) -> bool #c_call;
@@ -1221,7 +1221,7 @@ clap_plugin_audio_ports_config_info :: struct {
 // isn't part of the config list.
 //
 // [main-thread]
- current_config: (plugin: *clap_plugin_t) -> clap_id #c_call #align 8;
+ current_config: (plugin: *clap_plugin_t) -> clap_id #c_call;
 // Get info about an audio port, for a given config_id. This is analogous to
 // clap_plugin_audio_ports.get(). Returns true on success and stores the result into info.
 // [main-thread]
@@ -1231,7 +1231,7 @@ clap_plugin_audio_ports_config_info :: struct {
 clap_plugin_audio_ports_config_info_t :: clap_plugin_audio_ports_config_info;
 clap_host_audio_ports_config :: struct {
 // Rescan the full list of configs. [main-thread]
- rescan: (host: *clap_host_t) -> void #c_call #align 8;
+ rescan: (host: *clap_host_t) -> void #c_call;
 }
 clap_host_audio_ports_config_t :: clap_host_audio_ports_config;
 // This extension lets the host configure the plugin's input and output audio ports. This is a
@@ -1258,7 +1258,7 @@ clap_audio_port_configuration_request_t :: clap_audio_port_configuration_request
 clap_plugin_configurable_audio_ports :: struct {
 // Returns true if the given configurations can be applied using apply_configuration().
 // [main-thread & !active]
- can_apply_configuration: (plugin: *clap_plugin_t, requests: *clap_audio_port_configuration_request, request_count: u32) -> bool #c_call #align 8;
+ can_apply_configuration: (plugin: *clap_plugin_t, requests: *clap_audio_port_configuration_request, request_count: u32) -> bool #c_call;
 // Submit a bunch of configuration requests which will atomically be applied together, or discarded
 // together.
 //
@@ -1350,7 +1350,7 @@ clap_context_menu_builder_t :: clap_context_menu_builder;
 clap_plugin_context_menu :: struct {
 // Insert plugin's menu items into the menu builder. If target is null, assume global context.
 // Returns true on success. [main-thread]
- populate: (plugin: *clap_plugin_t, target: *clap_context_menu_target_t, builder: *clap_context_menu_builder_t) -> bool #c_call #align 8;
+ populate: (plugin: *clap_plugin_t, target: *clap_context_menu_target_t, builder: *clap_context_menu_builder_t) -> bool #c_call;
 // Performs the given action, which was previously provided to the host via populate(). If target
 // is null, assume global context. Returns true on success. [main-thread]
  perform: (plugin: *clap_plugin_t, target: *clap_context_menu_target_t, action_id: clap_id) -> bool #c_call;
@@ -1359,7 +1359,7 @@ clap_plugin_context_menu_t :: clap_plugin_context_menu;
 clap_host_context_menu :: struct {
 // Insert host's menu items into the menu builder. If target is null, assume global context.
 // Returns true on success. [main-thread]
- populate: (host: *clap_host_t, target: *clap_context_menu_target_t, builder: *clap_context_menu_builder_t) -> bool #c_call #align 8;
+ populate: (host: *clap_host_t, target: *clap_context_menu_target_t, builder: *clap_context_menu_builder_t) -> bool #c_call;
 // Performs the given action, which was previously provided to the plugin via populate(). If target
 // is null, assume global context. Returns true on success. [main-thread]
  perform: (host: *clap_host_t, target: *clap_context_menu_target_t, action_id: clap_id) -> bool #c_call;
@@ -1381,7 +1381,7 @@ clap_host_event_registry :: struct {
 //
 // Return false and sets *space_id to UINT16_MAX if the space name is unknown to the host.
 // [main-thread]
- query: (host: *clap_host_t, space_name: *u8, space_id: *u16) -> bool #c_call #align 8;
+ query: (host: *clap_host_t, space_name: *u8, space_id: *u16) -> bool #c_call;
 }
 clap_host_event_registry_t :: clap_host_event_registry;
 // page GUI
@@ -1461,7 +1461,7 @@ clap_gui_resize_hints_t :: clap_gui_resize_hints;
 clap_plugin_gui :: struct {
 // Returns true if the requested gui api is supported, either in floating (plugin-created) or
 // non-floating (embedded) mode. [main-thread]
- is_api_supported: (plugin: *clap_plugin_t, api: *u8, is_floating: bool) -> bool #c_call #align 8;
+ is_api_supported: (plugin: *clap_plugin_t, api: *u8, is_floating: bool) -> bool #c_call;
 // Returns true if the plugin has a preferred api. The host has no obligation to honor the plugin
 // preference, this is just a hint. The const char **api variable should be explicitly assigned as
 // a pointer to one of the CLAP_WINDOW_API_ constants defined above, not strcopied. [main-thread]
@@ -1538,7 +1538,7 @@ clap_plugin_gui :: struct {
 clap_plugin_gui_t :: clap_plugin_gui;
 clap_host_gui :: struct {
 // The host should call get_resize_hints() again. [thread-safe & !floating]
- resize_hints_changed: (host: *clap_host_t) -> void #c_call #align 8;
+ resize_hints_changed: (host: *clap_host_t) -> void #c_call;
 // Request the host to resize the client area to width, height. Return true if the new size is
 // accepted, false otherwise. The host doesn't have to call set_size().
 //
@@ -1560,14 +1560,14 @@ clap_host_gui_t :: clap_host_gui;
 CLAP_EXT_LATENCY :: "clap.latency";
 clap_plugin_latency :: struct {
 // Returns the plugin latency in samples. [main-thread & (being-activated | active)]
- get: (plugin: *clap_plugin_t) -> u32 #c_call #align 8;
+ get: (plugin: *clap_plugin_t) -> u32 #c_call;
 }
 clap_plugin_latency_t :: clap_plugin_latency;
 clap_host_latency :: struct {
 // Tell the host that the latency changed. The latency is only allowed to change during
 // plugin->activate. If the plugin is activated, call host->request_restart() [main-thread &
 // being-activated]
- changed: (host: *clap_host_t) -> void #c_call #align 8;
+ changed: (host: *clap_host_t) -> void #c_call;
 }
 clap_host_latency_t :: clap_host_latency;
 CLAP_EXT_LOG :: "clap.log";
@@ -1590,7 +1590,7 @@ CLAP_LOG :: enum u32 {
 clap_log_severity :: s32;
 clap_host_log :: struct {
 // Log a message through the host. [thread-safe]
- log: (host: *clap_host_t, severity: clap_log_severity, msg: *u8) -> void #c_call #align 8;
+ log: (host: *clap_host_t, severity: clap_log_severity, msg: *u8) -> void #c_call;
 }
 clap_host_log_t :: clap_host_log;
 CLAP_EXT_NOTE_NAME :: "clap.note-name";
@@ -1603,14 +1603,14 @@ clap_note_name :: struct {
 clap_note_name_t :: clap_note_name;
 clap_plugin_note_name :: struct {
 // Return the number of note names [main-thread]
- count: (plugin: *clap_plugin_t) -> u32 #c_call #align 8;
+ count: (plugin: *clap_plugin_t) -> u32 #c_call;
 // Returns true on success and stores the result into note_name [main-thread]
  get: (plugin: *clap_plugin_t, index: u32, note_name: *clap_note_name_t) -> bool #c_call;
 }
 clap_plugin_note_name_t :: clap_plugin_note_name;
 clap_host_note_name :: struct {
 // Informs the host that the note names have changed. [main-thread]
- changed: (host: *clap_host_t) -> void #c_call #align 8;
+ changed: (host: *clap_host_t) -> void #c_call;
 }
 clap_host_note_name_t :: clap_host_note_name;
 // page Note Ports
@@ -1640,7 +1640,7 @@ clap_note_port_info_t :: clap_note_port_info;
 // The note ports scan has to be done while the plugin is deactivated.
 clap_plugin_note_ports :: struct {
 // Number of ports, for either input or output. [main-thread]
- count: (plugin: *clap_plugin_t, is_input: bool) -> u32 #c_call #align 8;
+ count: (plugin: *clap_plugin_t, is_input: bool) -> u32 #c_call;
 // Get info about a note port. Returns true on success and stores the result into info.
 // [main-thread]
  get: (plugin: *clap_plugin_t, index: u32, is_input: bool, info: *clap_note_port_info_t) -> bool #c_call;
@@ -1655,7 +1655,7 @@ CLAP_NOTE_PORTS_RESCAN :: enum u32 {
 }
 clap_host_note_ports :: struct {
 // Query which dialects the host supports [main-thread]
- supported_dialects: (host: *clap_host_t) -> u32 #c_call #align 8;
+ supported_dialects: (host: *clap_host_t) -> u32 #c_call;
 // Rescan the full list of note ports according to the flags. [main-thread]
  rescan: (host: *clap_host_t, flags: u32) -> void #c_call;
 }
@@ -1856,7 +1856,7 @@ clap_param_info :: struct {
 clap_param_info_t :: clap_param_info;
 clap_plugin_params :: struct {
 // Returns the number of parameters. [main-thread]
- count: (plugin: *clap_plugin_t) -> u32 #c_call #align 8;
+ count: (plugin: *clap_plugin_t) -> u32 #c_call;
 // Copies the parameter's info to param_info. Returns true on success. [main-thread]
  get_info: (plugin: *clap_plugin_t, param_index: u32, param_info: *clap_param_info_t) -> bool #c_call;
 // Writes the parameter's current value to out_value. Returns true on success. [main-thread]
@@ -1902,7 +1902,7 @@ CLAP_PARAM_CLEAR :: enum u32 {
 clap_param_clear_flags :: u32;
 clap_host_params :: struct {
 // Rescan the full list of parameters according to the flags. [main-thread]
- rescan: (host: *clap_host_t, flags: clap_param_rescan_flags) -> void #c_call #align 8;
+ rescan: (host: *clap_host_t, flags: clap_param_rescan_flags) -> void #c_call;
 // Clears references to a parameter. [main-thread]
  clear: (host: *clap_host_t, param_id: clap_id, flags: clap_param_clear_flags) -> void #c_call;
 // Request a parameter flush.
@@ -1960,7 +1960,7 @@ clap_plugin_param_indication :: struct {
 //
 // Parameter indications should not be saved in the plugin context, and are off by default.
 // [main-thread]
- set_mapping: (plugin: *clap_plugin_t, param_id: clap_id, has_mapping: bool, color: *clap_color_t, label: *u8, description: *u8) -> void #c_call #align 8;
+ set_mapping: (plugin: *clap_plugin_t, param_id: clap_id, has_mapping: bool, color: *clap_color_t, label: *u8, description: *u8) -> void #c_call;
 // Sets or clears an automation indication.
 //
 // automation_state: current automation state for the given parameter color: if set, the color to
@@ -1989,12 +1989,12 @@ clap_plugin_posix_fd_support :: struct {
 // done writing.
 //
 // [main-thread]
- on_fd: (plugin: *clap_plugin_t, fd: s32, flags: clap_posix_fd_flags_t) -> void #c_call #align 8;
+ on_fd: (plugin: *clap_plugin_t, fd: s32, flags: clap_posix_fd_flags_t) -> void #c_call;
 }
 clap_plugin_posix_fd_support_t :: clap_plugin_posix_fd_support;
 clap_host_posix_fd_support :: struct {
 // Returns true on success. [main-thread]
- register_fd: (host: *clap_host_t, fd: s32, flags: clap_posix_fd_flags_t) -> bool #c_call #align 8;
+ register_fd: (host: *clap_host_t, fd: s32, flags: clap_posix_fd_flags_t) -> bool #c_call;
 // Returns true on success. [main-thread]
  modify_fd: (host: *clap_host_t, fd: s32, flags: clap_posix_fd_flags_t) -> bool #c_call;
 // Returns true on success. [main-thread]
@@ -2008,7 +2008,7 @@ clap_plugin_preset_load :: struct {
 // Loads a preset in the plugin native preset file format from a location. The preset discovery
 // provider defines the location and load_key to be passed to this function. Returns true on
 // success. [main-thread]
- from_location: (plugin: *clap_plugin_t, location_kind: u32, location: *u8, load_key: *u8) -> bool #c_call #align 8;
+ from_location: (plugin: *clap_plugin_t, location_kind: u32, location: *u8, load_key: *u8) -> bool #c_call;
 }
 clap_plugin_preset_load_t :: clap_plugin_preset_load;
 clap_host_preset_load :: struct {
@@ -2016,7 +2016,7 @@ clap_host_preset_load :: struct {
 // if applicable. If not applicable set it to a non-error value, eg: 0 on unix and Windows.
 //
 // [main-thread]
- on_error: (host: *clap_host_t, location_kind: u32, location: *u8, load_key: *u8, os_error: s32, msg: *u8) -> void #c_call #align 8;
+ on_error: (host: *clap_host_t, location_kind: u32, location: *u8, load_key: *u8, os_error: s32, msg: *u8) -> void #c_call;
 // Informs the host that the following preset has been loaded. This contributes to keep in sync the
 // host preset browser and plugin preset browser. If the preset was loaded from a container file,
 // then the load_key must be set, otherwise it must be null.
@@ -2058,14 +2058,14 @@ clap_remote_controls_page :: struct {
 clap_remote_controls_page_t :: clap_remote_controls_page;
 clap_plugin_remote_controls :: struct {
 // Returns the number of pages. [main-thread]
- count: (plugin: *clap_plugin_t) -> u32 #c_call #align 8;
+ count: (plugin: *clap_plugin_t) -> u32 #c_call;
 // Get a page by index. Returns true on success and stores the result into page. [main-thread]
  get: (plugin: *clap_plugin_t, page_index: u32, page: *clap_remote_controls_page_t) -> bool #c_call;
 }
 clap_plugin_remote_controls_t :: clap_plugin_remote_controls;
 clap_host_remote_controls :: struct {
 // Informs the host that the remote controls have changed. [main-thread]
- changed: (host: *clap_host_t) -> void #c_call #align 8;
+ changed: (host: *clap_host_t) -> void #c_call;
 // Suggest a page to the host because it corresponds to what the user is currently editing in the
 // plugin's GUI. [main-thread]
  suggest_page: (host: *clap_host_t, page_id: clap_id) -> void #c_call;
@@ -2085,7 +2085,7 @@ clap_plugin_render_mode :: s32;
 clap_plugin_render :: struct {
 // Returns true if the plugin has a hard requirement to process in real-time. This is especially
 // useful for plugin acting as a proxy to an hardware device. [main-thread]
- has_hard_realtime_requirement: (plugin: *clap_plugin_t) -> bool #c_call #align 8;
+ has_hard_realtime_requirement: (plugin: *clap_plugin_t) -> bool #c_call;
 // Returns true if the rendering mode could be applied. [main-thread]
  set: (plugin: *clap_plugin_t, mode: clap_plugin_render_mode) -> bool #c_call;
 }
@@ -2120,7 +2120,7 @@ clap_plugin_state_context :: struct {
 //
 // Note that the result may be loaded by both clap_plugin_state.load() and
 // clap_plugin_state_context.load(). [main-thread]
- save: (plugin: *clap_plugin_t, stream: *clap_ostream_t, context_type: u32) -> bool #c_call #align 8;
+ save: (plugin: *clap_plugin_t, stream: *clap_ostream_t, context_type: u32) -> bool #c_call;
 // Loads the plugin state from stream, according to context_type. Returns true if the state was
 // correctly restored.
 //
@@ -2143,7 +2143,7 @@ clap_plugin_state_context_t :: clap_plugin_state_context;
 CLAP_EXT_STATE :: "clap.state";
 clap_plugin_state :: struct {
 // Saves the plugin state into stream. Returns true if the state was correctly saved. [main-thread]
- save: (plugin: *clap_plugin_t, stream: *clap_ostream_t) -> bool #c_call #align 8;
+ save: (plugin: *clap_plugin_t, stream: *clap_ostream_t) -> bool #c_call;
 // Loads the plugin state from stream. Returns true if the state was correctly restored.
 // [main-thread]
  load: (plugin: *clap_plugin_t, stream: *clap_istream_t) -> bool #c_call;
@@ -2152,7 +2152,7 @@ clap_plugin_state_t :: clap_plugin_state;
 clap_host_state :: struct {
 // Tell the host that the plugin state has changed and should be saved again. If a parameter value
 // changes, then it is implicit that the state is dirty. [main-thread]
- mark_dirty: (host: *clap_host_t) -> void #c_call #align 8;
+ mark_dirty: (host: *clap_host_t) -> void #c_call;
 }
 clap_host_state_t :: clap_host_state;
 // This extension can be used to specify the channel mapping used by the plugin.
@@ -2218,7 +2218,7 @@ CLAP_SURROUND :: enum u32 {
 clap_plugin_surround :: struct {
 // Checks if a given channel mask is supported. The channel mask is a bitmask, for example: (1 <<
 // CLAP_SURROUND_FL) | (1 << CLAP_SURROUND_FR) | ... [main-thread]
- is_channel_mask_supported: (plugin: *clap_plugin_t, channel_mask: u64) -> bool #c_call #align 8;
+ is_channel_mask_supported: (plugin: *clap_plugin_t, channel_mask: u64) -> bool #c_call;
 // Stores the surround identifier of each channel into the channel_map array. Returns the number of
 // elements stored in channel_map. channel_map_capacity must be greater or equal to the channel
 // count of the given port. [main-thread]
@@ -2228,19 +2228,19 @@ clap_plugin_surround_t :: clap_plugin_surround;
 clap_host_surround :: struct {
 // Informs the host that the channel map has changed. The channel map can only change when the
 // plugin is de-activated. [main-thread]
- changed: (host: *clap_host_t) -> void #c_call #align 8;
+ changed: (host: *clap_host_t) -> void #c_call;
 }
 clap_host_surround_t :: clap_host_surround;
 CLAP_EXT_TAIL :: "clap.tail";
 clap_plugin_tail :: struct {
 // Returns tail length in samples. Any value greater or equal to INT32_MAX implies infinite tail.
 // [main-thread,audio-thread]
- get: (plugin: *clap_plugin_t) -> u32 #c_call #align 8;
+ get: (plugin: *clap_plugin_t) -> u32 #c_call;
 }
 clap_plugin_tail_t :: clap_plugin_tail;
 clap_host_tail :: struct {
 // Tell the host that the tail has changed. [audio-thread]
- changed: (host: *clap_host_t) -> void #c_call #align 8;
+ changed: (host: *clap_host_t) -> void #c_call;
 }
 clap_host_tail_t :: clap_host_tail;
 CLAP_EXT_THREAD_CHECK :: "clap.thread-check";
@@ -2248,7 +2248,7 @@ CLAP_EXT_THREAD_CHECK :: "clap.thread-check";
 // correct threads. It is highly recommended that hosts implement this extension.
 clap_host_thread_check :: struct {
 // Returns true if "this" thread is the main thread. [thread-safe]
- is_main_thread: (host: *clap_host_t) -> bool #c_call #align 8;
+ is_main_thread: (host: *clap_host_t) -> bool #c_call;
 // Returns true if "this" thread is one of the audio threads. [thread-safe]
  is_audio_thread: (host: *clap_host_t) -> bool #c_call;
 }
@@ -2293,7 +2293,7 @@ clap_host_thread_check_t :: clap_host_thread_check;
 CLAP_EXT_THREAD_POOL :: "clap.thread-pool";
 clap_plugin_thread_pool :: struct {
 // Called by the thread pool
- exec: (plugin: *clap_plugin_t, task_index: u32) -> void #c_call #align 8;
+ exec: (plugin: *clap_plugin_t, task_index: u32) -> void #c_call;
 }
 clap_plugin_thread_pool_t :: clap_plugin_thread_pool;
 clap_host_thread_pool :: struct {
@@ -2302,19 +2302,19 @@ clap_host_thread_pool :: struct {
 // realtime processing within the process call. Returns true if the host did execute all the tasks,
 // false if it rejected the request. The host should check that the plugin is within the process
 // call, and if not, reject the exec request. [audio-thread]
- request_exec: (host: *clap_host_t, num_tasks: u32) -> bool #c_call #align 8;
+ request_exec: (host: *clap_host_t, num_tasks: u32) -> bool #c_call;
 }
 clap_host_thread_pool_t :: clap_host_thread_pool;
 CLAP_EXT_TIMER_SUPPORT :: "clap.timer-support";
 clap_plugin_timer_support :: struct {
 // [main-thread]
- on_timer: (plugin: *clap_plugin_t, timer_id: clap_id) -> void #c_call #align 8;
+ on_timer: (plugin: *clap_plugin_t, timer_id: clap_id) -> void #c_call;
 }
 clap_plugin_timer_support_t :: clap_plugin_timer_support;
 clap_host_timer_support :: struct {
 // Registers a periodic timer. The host may adjust the period if it is under a certain threshold.
 // 30 Hz should be allowed. Returns true on success. [main-thread]
- register_timer: (host: *clap_host_t, period_ms: u32, timer_id: *clap_id) -> bool #c_call #align 8;
+ register_timer: (host: *clap_host_t, period_ms: u32, timer_id: *clap_id) -> bool #c_call;
 // Returns true on success. [main-thread]
  unregister_timer: (host: *clap_host_t, timer_id: clap_id) -> bool #c_call;
 }
@@ -2353,13 +2353,13 @@ clap_track_info :: struct {
 clap_track_info_t :: clap_track_info;
 clap_plugin_track_info :: struct {
 // Called when the info changes. [main-thread]
- changed: (plugin: *clap_plugin_t) -> void #c_call #align 8;
+ changed: (plugin: *clap_plugin_t) -> void #c_call;
 }
 clap_plugin_track_info_t :: clap_plugin_track_info;
 clap_host_track_info :: struct {
 // Get info about the track the plugin belongs to. Returns true on success and stores the result
 // into info. [main-thread]
- get: (host: *clap_host_t, info: *clap_track_info_t) -> bool #c_call #align 8;
+ get: (host: *clap_host_t, info: *clap_track_info_t) -> bool #c_call;
 }
 clap_host_track_info_t :: clap_host_track_info;
 // This extension indicates the number of voices the synthesizer has. It is useful for the host when
@@ -2389,12 +2389,12 @@ clap_voice_info :: struct {
 clap_voice_info_t :: clap_voice_info;
 clap_plugin_voice_info :: struct {
 // gets the voice info, returns true on success [main-thread & active]
- get: (plugin: *clap_plugin_t, info: *clap_voice_info_t) -> bool #c_call #align 8;
+ get: (plugin: *clap_plugin_t, info: *clap_voice_info_t) -> bool #c_call;
 }
 clap_plugin_voice_info_t :: clap_plugin_voice_info;
 clap_host_voice_info :: struct {
 // informs the host that the voice info has changed [main-thread]
- changed: (host: *clap_host_t) -> void #c_call #align 8;
+ changed: (host: *clap_host_t) -> void #c_call;
 }
 clap_host_voice_info_t :: clap_host_voice_info;
 // Use it to retrieve const clap_plugin_invalidation_factory_t* from clap_plugin_entry.get_factory()
@@ -2414,7 +2414,7 @@ clap_plugin_invalidation_source_t :: clap_plugin_invalidation_source;
 // a way to the host to monitor additional files.
 clap_plugin_invalidation_factory :: struct {
 // Get the number of invalidation source.
- count: (factory: *clap_plugin_invalidation_factory) -> u32 #c_call #align 8;
+ count: (factory: *clap_plugin_invalidation_factory) -> u32 #c_call;
 // Get the invalidation source by its index. [thread-safe]
  get: (factory: *clap_plugin_invalidation_factory, index: u32) -> *clap_plugin_invalidation_source_t #c_call;
 // In case the host detected a invalidation event, it can call refresh() to let the plugin_entry
@@ -2473,7 +2473,7 @@ CLAP_PLUGIN_STATE_CONVERTER_FACTORY_ID :: "clap.plugin-state-converter-factory/1
 // List all the plugin state converters available in the current DSO.
 clap_plugin_state_converter_factory :: struct {
 // Get the number of converters. [thread-safe]
- count: (factory: *clap_plugin_state_converter_factory) -> u32 #c_call #align 8;
+ count: (factory: *clap_plugin_state_converter_factory) -> u32 #c_call;
 // Retrieves a plugin state converter descriptor by its index. Returns null in case of error. The
 // descriptor must not be freed. [thread-safe]
  get_descriptor: (factory: *clap_plugin_state_converter_factory, index: u32) -> *clap_plugin_state_converter_descriptor_t #c_call;
@@ -2504,7 +2504,7 @@ clap_plugin_background_activation :: struct {
 // clap_host_background_progress for progress feedback and cancelation.
 //
 // [background-thread]
- activate_from_background_thread: (plugin: *clap_plugin_t, sample_rate: float64, min_frames_count: u32, max_frames_count: u32) -> bool #c_call #align 8;
+ activate_from_background_thread: (plugin: *clap_plugin_t, sample_rate: float64, min_frames_count: u32, max_frames_count: u32) -> bool #c_call;
 // Same as clap_plugin.deactivate() but it is called from a background thread. See
 // clap_host_background_progress for progress feedback and cancelation.
 //
@@ -2531,7 +2531,7 @@ clap_plugin_background_activation_t :: clap_plugin_background_activation;
 CLAP_EXT_BACKGROUND_PROGRESS :: "clap.background-progress/1";
 clap_host_background_progress :: struct {
 // Returns true if the host wants to cancel this task. [background-thread]
- is_canceled: (host: *clap_host_t) -> bool #c_call #align 8;
+ is_canceled: (host: *clap_host_t) -> bool #c_call;
 // Reports progress to the host. The progress value is from 0 to 1. 0 at the begining and 1 at the
 // end.
 //
@@ -2549,7 +2549,7 @@ CLAP_EXT_BACKGROUND_STATE_CONTEXT :: "clap.background-state-context/1";
 clap_plugin_background_state_context :: struct {
 // Same as clap_plugin_state_context.save() but it is called from a background thread. See
 // clap_host_background_progress for progress feedback and cancelation. [background-thread]
- save_from_background_thread: (plugin: *clap_plugin_t, stream: *clap_ostream_t, context_type: u32) -> bool #c_call #align 8;
+ save_from_background_thread: (plugin: *clap_plugin_t, stream: *clap_ostream_t, context_type: u32) -> bool #c_call;
 // Same as clap_plugin_state_context.load() but it is called from a background thread. See
 // clap_host_background_progress for progress feedback and cancelation. [background-thread]
  load_from_background_thread: (plugin: *clap_plugin_t, stream: *clap_istream_t, context_type: u32) -> bool #c_call;
@@ -3572,7 +3572,7 @@ clap_embedded_hardware_render_result :: enum u32 {
 // -- The host side --
 clap_host_embedded_hardware :: struct {
 // The devices shown to the plugin now. [main-thread]
- count_devices: (host: *clap_host_t) -> u32 #c_call #align 8;
+ count_devices: (host: *clap_host_t) -> u32 #c_call;
 // [main-thread]
  get_device: (host: *clap_host_t, index: u32, info: *clap_embedded_hardware_device_info_t) -> bool #c_call;
 // The panels of one device attached now. [main-thread]
@@ -3645,7 +3645,7 @@ clap_plugin_embedded_hardware :: struct {
 // has returned, once the plugin has asked the event registry for the space (typically in init(),
 // which is why the host waits for it to return), for every input and every event type its kind
 // sends (see each kind), and again after hardware_changed and routing_changed. [main-thread]
- input_routing: (plugin: *clap_plugin_t, element_id: clap_id, event_type: u16) -> u32 #c_call #align 8;
+ input_routing: (plugin: *clap_plugin_t, element_id: clap_id, event_type: u16) -> u32 #c_call;
 // Which threads the plugin sends one event type of one output element from, as
 // clap_embedded_hardware_routing flags; 0 leaves the output to the host. See -- Output --. Asked
 // when input_routing is, for every output and every event type it takes (LED, LED_RING, LED_STRIP:
@@ -3694,7 +3694,7 @@ clap_plugin_extensible_audio_ports :: struct {
 // port_type: see clap_audio_port_info.port_type for interpretation. port_details: see
 // clap_audio_port_configuration_request.port_details for interpretation. Returns true on success.
 // [main-thread & !active]
- add_port: (plugin: *clap_plugin_t, is_input: bool, channel_count: u32, port_type: *u8, port_details: *void) -> bool #c_call #align 8;
+ add_port: (plugin: *clap_plugin_t, is_input: bool, channel_count: u32, port_type: *u8, port_details: *void) -> bool #c_call;
 // Asks the plugin to remove a port. Returns true on success. [main-thread & !active]
  remove_port: (plugin: *clap_plugin_t, is_input: bool, index: u32) -> bool #c_call;
 }
@@ -3714,7 +3714,7 @@ clap_plugin_flush_events :: struct {
 // process(), while this information would be lost within flush().
 //
 // [active ? audio-thread : main-thread]
- flush: (plugin: *clap_plugin_t, in: *clap_input_events_t, out: *clap_output_events_t) -> void #c_call #align 8;
+ flush: (plugin: *clap_plugin_t, in: *clap_input_events_t, out: *clap_output_events_t) -> void #c_call;
 }
 clap_plugin_flush_events_t :: clap_plugin_flush_events;
 clap_host_flush_events :: struct {
@@ -3728,7 +3728,7 @@ clap_host_flush_events :: struct {
 // plugin would already be within process() or flush().
 //
 // [thread-safe,!audio-thread]
- request_flush: (host: *clap_host_t) -> void #c_call #align 8;
+ request_flush: (host: *clap_host_t) -> void #c_call;
 }
 clap_host_flush_events_t :: clap_host_flush_events;
 // This extension lets the plugin report the current gain adjustment (typically, gain reduction) to
@@ -3746,7 +3746,7 @@ clap_plugin_gain_adjustment_metering :: struct {
 // gain or other adjustment. A single value is returned for all audio channels.
 //
 // [audio-thread]
- get: (plugin: *clap_plugin_t) -> float64 #c_call #align 8;
+ get: (plugin: *clap_plugin_t) -> float64 #c_call;
 }
 clap_plugin_gain_adjustment_metering_t :: clap_plugin_gain_adjustment_metering;
 // This extension allows a host to render a small curve provided by the plugin. A useful application
@@ -3792,7 +3792,7 @@ clap_mini_curve_display_curve_data_t :: clap_mini_curve_display_curve_data;
 clap_plugin_mini_curve_display :: struct {
 // Returns the number of curves the plugin wants to paint. Be aware that the space to display those
 // curves will be small, and too much data will make the output hard to read.
- get_curve_count: (plugin: *clap_plugin_t) -> u32 #c_call #align 8;
+ get_curve_count: (plugin: *clap_plugin_t) -> u32 #c_call;
 // Renders the curve into each the curves buffer.
 //
 // curves is an array, and each entries (up to curves_size) contains pre-allocated values buffer
@@ -3825,7 +3825,7 @@ clap_mini_curve_display_change_flags :: enum u32 {
 clap_host_mini_curve_display :: struct {
 // Fills in the given clap_mini_display_curve_hints_t structure and returns true if successful. If
 // not, return false. [main-thread]
- get_hints: (host: *clap_host_t, kind: u32, hints: *clap_mini_curve_display_curve_hints_t) -> bool #c_call #align 8;
+ get_hints: (host: *clap_host_t, kind: u32, hints: *clap_mini_curve_display_curve_hints_t) -> bool #c_call;
 // Mark the curve as being static or dynamic. The curve is initially considered as static, though
 // the plugin should explicitely initialize this state.
 //
@@ -3848,7 +3848,7 @@ clap_plugin_octave_number :: struct {
 // note 60. For instance, calling this with '3' would indicate to the plugin that the consistent
 // name for note 60 is "C3", for 72 is "C4" etc... if using CDEFGAB note names across a 12 note
 // display. [main-thread]
- set_note60_octave: (plugin: *clap_plugin_t, octave_number: s8) -> void #c_call #align 8;
+ set_note60_octave: (plugin: *clap_plugin_t, octave_number: s8) -> void #c_call;
 }
 clap_plugin_octave_number_t :: clap_plugin_octave_number;
 CLAP_EXT_PARAMS_ORIGIN :: "clap.params-origin/1";
@@ -3879,7 +3879,7 @@ clap_plugin_params_origin :: struct {
 // out_value constraints:
 // - has to be in the range from param_info.min_value to param_info.max_value
 // - has to be an integer value if CLAP_PARAM_IS_STEPPED flag is set [main-thread]
- get: (plugin: *clap_plugin_t, param_id: clap_id, out_value: *float64) -> bool #c_call #align 8;
+ get: (plugin: *clap_plugin_t, param_id: clap_id, out_value: *float64) -> bool #c_call;
 }
 // This extension provides an optional value per parameter that lets the host draw a visual
 // indication for the parameter's origin.
@@ -3914,7 +3914,7 @@ clap_host_params_origin :: struct {
 // (LP/BP/HP) has changed.
 //
 // [main-thread]
- changed: (host: *clap_host_t) -> void #c_call #align 8;
+ changed: (host: *clap_host_t) -> void #c_call;
 }
 clap_host_params_origin_t :: clap_host_params_origin;
 // This extension lets a plugin report to the host the parameter's clap_id of its last hovered UI
@@ -3930,7 +3930,7 @@ clap_host_param_hovered :: struct {
 // hovered.
 //
 // [main-thread]
- update: (host: *clap_host_t, hovered_param_id: clap_id) -> void #c_call #align 8;
+ update: (host: *clap_host_t, hovered_param_id: clap_id) -> void #c_call;
 }
 clap_host_param_hovered_t :: clap_host_param_hovered;
 // This extension allows a host to tell the plugin more about its position within a project or
@@ -3993,7 +3993,7 @@ clap_plugin_project_location :: struct {
 // something like: PROJECT > TRACK_GROUP+ > TRACK > (DEVICE > NESTED_DEVICE_CHAIN)* > DEVICE
 //
 // [main-thread]
- set: (plugin: *clap_plugin_t, path: *clap_project_location_element_t, num_elements: u32) -> void #c_call #align 8;
+ set: (plugin: *clap_plugin_t, path: *clap_project_location_element_t, num_elements: u32) -> void #c_call;
 }
 clap_plugin_project_location_t :: clap_plugin_project_location;
 CLAP_EXT_RESOURCE_DIRECTORY :: "clap.resource-directory/1";
@@ -4032,7 +4032,7 @@ clap_plugin_resource_directory :: struct {
 // Sets the directory in which the plugin can save its resources. The directory remains valid until
 // it is overridden or the plugin is destroyed. If path is null or blank, it clears the directory
 // location. path must be absolute. [main-thread]
- set_directory: (plugin: *clap_plugin_t, path: *u8, is_shared: bool) -> void #c_call #align 8;
+ set_directory: (plugin: *clap_plugin_t, path: *u8, is_shared: bool) -> void #c_call;
 // Asks the plugin to put its resources into the resource directory. It is not necessary to collect
 // files which belongs to the plugin's factory content unless the param all is true. [main-thread]
  collect: (plugin: *clap_plugin_t, all: bool) -> void #c_call;
@@ -4080,7 +4080,7 @@ clap_plugin_resource_directory_t :: clap_plugin_resource_directory;
 clap_host_resource_directory :: struct {
 // Request the host to setup a resource directory with the specified sharing. Returns true if the
 // host will perform the request. [main-thread]
- request_directory: (host: *clap_host_t, is_shared: bool) -> bool #c_call #align 8;
+ request_directory: (host: *clap_host_t, is_shared: bool) -> bool #c_call;
 // Tell the host that the resource directory of the specified sharing is no longer required. If
 // is_shared = false, then the host may delete the directory content. [main-thread]
  release_directory: (host: *clap_host_t, is_shared: bool) -> void #c_call;
@@ -4118,7 +4118,7 @@ clap_host_scratch_memory :: struct {
 // Returns true on success.
 //
 // [main-thread & being-activated]
- reserve: (host: *clap_host_t, scratch_size_bytes: u32, max_concurrency_hint: u32) -> bool #c_call #align 8;
+ reserve: (host: *clap_host_t, scratch_size_bytes: u32, max_concurrency_hint: u32) -> bool #c_call;
 // Returns a pointer to the "thread-local" scratch memory.
 //
 // If the scratch memory wasn't successfully reserved, returns NULL.
@@ -4151,7 +4151,7 @@ clap_host_scratch_memory_t :: clap_host_scratch_memory;
 CLAP_EXT_TRANSPORT_CONTROL :: "clap.transport-control/2";
 clap_host_transport_control :: struct {
 // Jumps back to the start point and starts the transport [main-thread]
- request_start: (host: *clap_host_t) -> void #c_call #align 8;
+ request_start: (host: *clap_host_t) -> void #c_call;
 // Stops the transport, and jumps to the start point [main-thread]
  request_stop: (host: *clap_host_t) -> void #c_call;
 // If not playing, starts the transport from its current position [main-thread]
@@ -4238,7 +4238,7 @@ clap_trigger_info :: struct {
 clap_trigger_info_t :: clap_trigger_info;
 clap_plugin_triggers :: struct {
 // Returns the number of triggers. [main-thread]
- count: (plugin: *clap_plugin_t) -> u32 #c_call #align 8;
+ count: (plugin: *clap_plugin_t) -> u32 #c_call;
 // Copies the trigger's info to trigger_info and returns true on success. [main-thread]
  get_info: (plugin: *clap_plugin_t, index: u32, trigger_info: *clap_trigger_info_t) -> bool #c_call;
 }
@@ -4259,7 +4259,7 @@ CLAP_TRIGGER_CLEAR :: enum u32 {
 clap_trigger_clear_flags :: u32;
 clap_host_triggers :: struct {
 // Rescan the full list of triggers according to the flags. [main-thread]
- rescan: (host: *clap_host_t, flags: clap_trigger_rescan_flags) -> void #c_call #align 8;
+ rescan: (host: *clap_host_t, flags: clap_trigger_rescan_flags) -> void #c_call;
 // Clears references to a trigger. [main-thread]
  clear: (host: *clap_host_t, trigger_id: clap_id, flags: clap_trigger_clear_flags) -> void #c_call;
 }
@@ -4286,7 +4286,7 @@ clap_tuning_info :: struct {
 clap_tuning_info_t :: clap_tuning_info;
 clap_plugin_tuning :: struct {
 // Called when a tuning is added or removed from the pool. [main-thread]
- changed: (plugin: *clap_plugin_t) -> void #c_call #align 8;
+ changed: (plugin: *clap_plugin_t) -> void #c_call;
 }
 clap_plugin_tuning_t :: clap_plugin_tuning;
 // This extension provides a dynamic tuning table to the plugin.
@@ -4302,7 +4302,7 @@ clap_host_tuning :: struct {
 // should_play(...) should be checked before calling this function.
 //
 // [audio-thread & in-process]
- get_relative: (host: *clap_host_t, tuning_id: clap_id, channel: s32, key: s32, sample_offset: u32) -> float64 #c_call #align 8;
+ get_relative: (host: *clap_host_t, tuning_id: clap_id, channel: s32, key: s32, sample_offset: u32) -> float64 #c_call;
 // Returns true if the note should be played. [audio-thread & in-process]
  should_play: (host: *clap_host_t, tuning_id: clap_id, channel: s32, key: s32) -> bool #c_call;
 // Returns the number of tunings in the pool. [main-thread]
@@ -4401,7 +4401,7 @@ clap_undo_delta_properties_t :: clap_undo_delta_properties;
 // making a state snapshot.
 clap_plugin_undo_delta :: struct {
 // Asks the plugin the delta properties. [main-thread]
- get_delta_properties: (plugin: *clap_plugin_t, properties: *clap_undo_delta_properties_t) -> void #c_call #align 8;
+ get_delta_properties: (plugin: *clap_plugin_t, properties: *clap_undo_delta_properties_t) -> void #c_call;
 // Asks the plugin if it can apply a delta using the given format version. Returns true if it is
 // possible. [main-thread]
  can_use_delta_format_version: (plugin: *clap_plugin_t, format_version: clap_id) -> bool #c_call;
@@ -4422,7 +4422,7 @@ clap_plugin_undo_delta_t :: clap_plugin_undo_delta;
 clap_plugin_undo_context :: struct {
 // Indicate if it is currently possible to perform an undo or redo operation. [main-thread &
 // plugin-subscribed-to-undo-context]
- set_can_undo: (plugin: *clap_plugin_t, can_undo: bool) -> void #c_call #align 8;
+ set_can_undo: (plugin: *clap_plugin_t, can_undo: bool) -> void #c_call;
  set_can_redo: (plugin: *clap_plugin_t, can_redo: bool) -> void #c_call;
 // Sets the name of the next undo or redo step. name: null terminated string. [main-thread &
 // plugin-subscribed-to-undo-context]
@@ -4436,7 +4436,7 @@ clap_plugin_undo_context_t :: clap_plugin_undo_context;
 clap_host_undo :: struct {
 // Begins a long running change. The plugin must not call this twice: there must be either a call
 // to cancel_change() or change_made() before calling begin_change() again. [main-thread]
- begin_change: (host: *clap_host_t) -> void #c_call #align 8;
+ begin_change: (host: *clap_host_t) -> void #c_call;
 // Cancels a long running change. cancel_change() must not be called without a preceding
 // begin_change(). [main-thread]
  cancel_change: (host: *clap_host_t) -> void #c_call;
@@ -4529,7 +4529,7 @@ clap_plugin_webview :: struct {
 // capacity is 0, `uri` may be a null pointer. In this case, the length of the URI is returned
 // without writing to `uri`, allowing the host to preallocate a buffer for a subsequent call.
 // [main-thread]
- get_uri: (plugin: *clap_plugin_t, uri: *u8, uri_capacity: u32) -> s32 #c_call #align 8;
+ get_uri: (plugin: *clap_plugin_t, uri: *u8, uri_capacity: u32) -> s32 #c_call;
 // Provides the media type and data for resources, starting with the URI from get_uri(). The path
 // must be absolute (starting with `/`) with any host-defined path prefix removed. Writes
 // null-terminated media type (MIME type) to the `mime` output buffer if the capacity is large
@@ -4556,7 +4556,7 @@ clap_plugin_webview_t :: clap_plugin_webview;
 clap_host_webview :: struct {
 // Sends a single message to the webview. Returns true on success. It must fail (false) if the
 // webview is not open. [main-thread]
- send: (host: *clap_host_t, buffer: *void, size: u32) -> bool #c_call #align 8;
+ send: (host: *clap_host_t, buffer: *void, size: u32) -> bool #c_call;
 }
 clap_host_webview_t :: clap_host_webview;
 

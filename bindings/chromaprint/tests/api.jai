@@ -349,7 +349,7 @@ temporary_storage_works :: (t: *Test) {
         arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost: s32;
     }
     mallinfo :: () -> Mallinfo #c_call #foreign libc;
-    libc :: #system_library "c";
+    libc :: #system_library "libc";
 
     c_memory_doesnt_leak :: (t: *Test) {
         song := make_song(16, 5);

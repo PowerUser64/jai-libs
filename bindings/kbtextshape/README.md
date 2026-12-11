@@ -123,7 +123,7 @@ None of these are listed in upstream's documented limitations.
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and the current checkout, and in CI |
+| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and a source checkout of that time, and in CI, on Jacket 0.45.0 too (integration run 48505388574) |
 | linux-arm64, macos-arm64, macos-x64, windows-x64 | Ran in CI: all tests and examples, against the published archives, which CI built (publish-prebuilts run 47655126377) |
 
 The archives are 560 KB to 800 KB each. The Linux ones were built on Ubuntu 22.04 and need nothing newer than its glibc.

@@ -64,7 +64,7 @@ Jacket and a platform linker, the same things a Jai hello world needs: `cc` on L
 
 The programs you build depend at run time only on what the system provides: on Linux, libc, libm and `libgcc_s`. **glibc 2.32 is the floor**, set by the embedded libstdc++; an archive built on ubuntu-22.04 uses that system's headers, so expect it to need up to glibc 2.35. macOS adds the system `libc++` and needs macOS 12, and Windows the Visual C++ runtime DLLs (`/MD`).
 
-Archives are for `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`; any other target stops with a compile error. So far the examples and tests have run on linux-x64 and on linux-arm64 under QEMU, with the archive built by the `gcc11=` path below; macOS and Windows have only been compile-checked, and their archives have never been built.
+Archives are for `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`; any other target stops with a compile error. The archives are built on each platform by the `publish-prebuilts` workflow, and the tests and examples run in CI on all five, on native runners (`faust` workflow, run 48230972815; and integration run 48505388574, on Jacket 0.45.0).
 
 ### Not at compile time
 

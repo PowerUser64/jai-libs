@@ -34,13 +34,13 @@ To get it into a project, the simplest way first:
 Run the examples and tests from here:
 
 ```sh
-jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin
+jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin   # add --play to hear it
 jaic examples/render_to_wav.jai -import_dir .. -exe examples/render_to_wav.bin && ./examples/render_to_wav.bin
 jaic examples/play_tone.jai -import_dir .. -exe examples/play_tone.bin && ./examples/play_tone.bin
 jacket test
 ```
 
-None of them needs an audio device. Tests render through the null driver and need no media files.
+None of them needs an audio device. `hello` mixes its sound on the null driver and checks it, and plays it aloud only with `--play`; `play_tone` plays on the device if there is one. Tests render through the null driver and need no media files.
 
 ## What you need
 
@@ -146,6 +146,10 @@ At this commit, the 3D distance gain is applied twice, so the inverse model at t
 ### What's left out
 
 Openmpt needs an external library, so it isn't in the archive. SoLoud's own custom sources, colliders and attenuators are C++ classes that the C API can't express. `Ay` has no way to load a song from the C API, so it's raw only, as `C.Ay_create`.
+
+## Platforms
+
+Archives for all five platforms are published in this repository's release `soloud-e82fd32-1`. The tests and examples ran on linux-x64, linux-arm64, macos-arm64, macos-x64 and windows-x64, on Jacket 0.45.0, in integration run 48505388574.
 
 ## Maintainers
 

@@ -70,6 +70,7 @@ END;
     text = expect_replace(text, "#assert(offset_of(AVIOContext,", "#if OS != .WINDOWS #assert(offset_of(AVIOContext,");
     // A header's comment names a section of an ASS file in brackets, which `jacket doc` would read as a doc link.
     text = expect_replace(text, "plus the [Events] line and", "plus the `[Events]` line and");
+    text = drop_align_on_procedure_fields(text);
     if !write_entire_file("c/module.jai", text) {
         print("cannot write c/module.jai\n");
         exit(1);
@@ -86,4 +87,17 @@ expect_replace :: (text: string, old: string, new: string) -> string {
 
 visit :: (decl: *Declaration, parent: *Declaration) -> Declaration_Visit_Result {
     return .RECURSE;
+}
+
+// The official Jai compiler rejects `#align` on a procedure-typed field ("Invalid directive in procedure header"), which
+// Bindings_Generator writes on a struct's first member when the C struct has an explicit alignment. A function pointer is
+// 8-byte aligned anyway on every platform this repository targets, so dropping it moves nothing.
+drop_align_on_procedure_fields :: (text: string) -> string {
+    lines := split(text, "\n");
+    for * line: lines {
+        at := find_index_from_left(line.*, " #c_call #align ");
+        if at < 0 || !ends_with(line.*, ";") continue;
+        line.* = tprint("% #c_call;", slice(line.*, 0, at));
+    }
+    return join(..lines, separator = "\n");
 }

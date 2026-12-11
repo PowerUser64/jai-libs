@@ -95,3 +95,42 @@ noise_pink_falls_3_db_an_octave :: (t: *Test) {
     print("    pink RMS %, peak %\n", rms, peak);
     expect(rms > 0.1 && rms < 0.3 && peak < 1.5, tprint("pink RMS %, peak %", rms, peak));
 } @test
+
+// Kellett's filter is linear, so pink noise is its white noise convolved with the filter's impulse response, which his
+// refined coefficients (music-dsp list, 1999) give in closed form: each first-order section b = p * b + g * w adds
+// g * p^k at lag k, the direct path adds 0.5362 at lag 0, and b6, a one-sample delay, adds 0.115926 at lag 1; then the
+// gain of 0.11 this library applies. Checked here sample by sample against the same seed's white noise, from the
+// response alone rather than the recursion.
+noise_pink_is_kelletts_impulse_response :: (t: *Test) {
+    POLES :: float64.[0.99886, 0.99332, 0.96900, 0.86650, 0.55000, -0.7616];
+    GAINS :: float64.[0.0555179, 0.0750759, 0.1538520, 0.3104856, 0.5329522, -0.0168980];
+    GAIN :: 0.11;
+    N :: 400;
+    h: [N] float64;
+    for k: 0..N - 1 {
+        for p: POLES h[k] += GAINS[it_index] * pow(p, cast(float64) k);
+        if k == 0 h[k] += 0.5362;
+        if k == 1 h[k] += 0.115926;
+        h[k] *= GAIN;
+    }
+    // A known value: the response at lag 0 is the sum of all the direct gains, 1.6471856, times 0.11.
+    expect_near(h[0], 0.181190416, 1.0e-12);
+
+    for seed: u64.[0, 99] {
+        white_noise: White_Noise(float64);
+        init(*white_noise, seed);
+        white: [N] float64;
+        process(*white_noise, white);
+        pink_noise: Pink_Noise(float64);
+        init(*pink_noise, seed);
+        pink: [N] float64;
+        process(*pink_noise, pink);
+        worst: float64;
+        for n: 0..N - 1 {
+            want: float64;
+            for k: 0..n want += h[k] * white[n - k];
+            worst = max(worst, abs(pink[n] - want));
+        }
+        expect(worst < 1.0e-12, tprint("seed %: pink differs from the response by up to %", seed, worst));
+    }
+} @test

@@ -191,7 +191,7 @@ There's no shared build of the archive, so libgit2 can't be called from `#run`. 
 
 | Platform | TLS | Status |
 |---|---|---|
-| linux-x64 | mbedTLS 3.6.8, in the archive | Ran: all tests and examples, locally on Jacket 0.44.0 and on the current checkout, and in CI on Ubuntu 22.04; HTTPS clone and certificate refusals locally and in CI. Linked and run in one program with every other binding in this repository |
+| linux-x64 | mbedTLS 3.6.8, in the archive | Ran: all tests and examples, locally on Jacket 0.44.0 and on a source checkout of that time, and in CI on Ubuntu 22.04, on Jacket 0.45.0 too (integration run 48505388574); HTTPS clone and certificate refusals locally and in CI. Linked and run in one program with every other binding in this repository |
 | linux-arm64 | mbedTLS 3.6.8, in the archive | Ran: all tests and examples in CI on Ubuntu 22.04 arm64, and locally under qemu (with the HTTPS example too); HTTPS in CI |
 | macos-arm64, macos-x64 | SecureTransport (system) | Ran: all tests and examples in CI on macOS 15 (arm64 and Intel); HTTPS in CI. The SSH guard's tests added on 2026-12-10 (worktree configuration, push URL, insteadOf, local paths with a colon) haven't run there yet |
 | windows-x64 | WinHTTP (system) | Ran: all tests and examples in CI on Windows Server 2025; HTTPS in CI |

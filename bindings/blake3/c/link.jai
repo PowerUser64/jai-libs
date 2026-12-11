@@ -38,7 +38,7 @@ shared_build_loads :: (name: string) -> bool {
 else #if OS == .MACOS && CPU == .ARM64 blake3_lib :: #library,no_dll "../lib/macos-arm64/libblake3";
 else #if OS == .MACOS && CPU == .X64   blake3_lib :: #library,no_dll "../lib/macos-x64/libblake3";
 else #if OS == .WINDOWS && CPU == .X64 blake3_lib :: #library,no_dll "../lib/windows-x64/blake3";
-else #assert(false, "blake3: no prebuilt library for this OS and CPU");
+else #assert false "blake3: no prebuilt library for this OS and CPU";
 
 // The archive isn't in git: it comes from a release, or with a package. Inside `#run`, OS and CPU are the machine compiling,
 // so a cross-target check, which links nothing, isn't asked for an archive it doesn't need.

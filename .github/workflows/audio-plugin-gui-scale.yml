@@ -88,27 +88,22 @@ jobs:
             trap "kill $pids" EXIT
             for i in $(seq 1 20); do QT_SCALE_FACTOR=1.25 xvfb-run -a .build/scale_probe 1.25 || exit 1; done
           ' | sort | uniq -c
-      # clap-validator has release builds for every platform here but linux-arm64, which builds the same commit.
-      - name: Get clap-validator
-        if: matrix.plat != 'linux-arm64'
-        run: jaic tools/fetch_validator.jai -interp
-      - name: Restore clap-validator built from source
-        if: matrix.plat == 'linux-arm64'
+      # clap-validator at commit 1ca4c22f, built with cargo by tools/fetch_validator.jai (which says why not the 0.4.1
+      # release) and cached per platform under the same key in every workflow. The program still calls itself 0.4.1, so
+      # that step prints the commit, from the cache too.
+      - name: Restore clap-validator 1ca4c22f
         id: validator-cache
         uses: actions/cache@v4
         with:
-          path: libs/audio-plugin/.build/clap-validator-cargo
-          key: clap-validator-152b9823e992d782c5c1fd33bca0295478b919aa-${{ matrix.os }}
-      - name: Build clap-validator from source
-        if: matrix.plat == 'linux-arm64' && steps.validator-cache.outputs.cache-hit != 'true'
-        run: |
-          command -v cargo || { curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; . "$HOME/.cargo/env"; }
-          cargo install --locked --git https://github.com/free-audio/clap-validator --rev 152b9823e992d782c5c1fd33bca0295478b919aa --root .build/clap-validator-cargo
-      - name: Put clap-validator in place
-        if: matrix.plat == 'linux-arm64'
-        run: |
-          mkdir -p .build/clap-validator
-          cp .build/clap-validator-cargo/bin/clap-validator .build/clap-validator/clap-validator
+          path: libs/audio-plugin/.build/clap-validator
+          key: clap-validator/1ca4c22f3214089d8c422a8df096d977adfe7ce7/${{ matrix.plat }}
+      - name: Install Rust for clap-validator, if the runner has none
+        if: ${{ steps.validator-cache.outputs.cache-hit != 'true' && runner.os != 'Windows' }}
+        shell: bash
+        run: command -v cargo || { curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; }
+      # In the matrix's shell, which is PowerShell on Windows: Git's bash has its own link.exe before MSVC's on its PATH.
+      - name: Get clap-validator 1ca4c22f
+        run: jaic tools/fetch_validator.jai -interp
       - name: Validate Gain.clap with clap-validator
         run: |
           ./.build/clap-validator/clap-validator --version

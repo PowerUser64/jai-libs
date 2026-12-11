@@ -185,7 +185,7 @@ factory_view :: (self: *void, _cmd: *void, unit: C.AudioUnit, size: NS_Size) -> 
 
 Dl_Info :: struct { dli_fname: *u8; dli_fbase: *void; dli_sname: *u8; dli_saddr: *void; }
 dladdr :: (address: *void, info: *Dl_Info) -> s32 #foreign libc;
-libc :: #system_library "c";
+libc :: #system_library "libc";
 
 // The .component bundle this library was loaded from: three levels above its executable, Contents/MacOS/<name>.
 bundle_path :: () -> string {

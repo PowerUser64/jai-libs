@@ -419,7 +419,7 @@ OrtOpenVINOProviderOptions :: struct {
  enable_dynamic_shapes: u8;
 }
 OrtApi :: struct {
- CreateStatus: (code: OrtErrorCode, msg: *u8) -> *OrtStatus #c_call #align 8;
+ CreateStatus: (code: OrtErrorCode, msg: *u8) -> *OrtStatus #c_call;
  GetErrorCode: (status: *OrtStatus) -> OrtErrorCode #c_call;
  GetErrorMessage: (status: *OrtStatus) -> *u8 #c_call;
  CreateEnv: (log_severity_level: OrtLoggingLevel, logid: *u8, out: **OrtEnv) -> OrtStatusPtr #c_call;
@@ -846,7 +846,7 @@ OrtApi :: struct {
 }
 OrtTrainingApi :: struct {} // Native incomplete type; pointers only.
 OrtModelEditorApi :: struct {
- CreateTensorTypeInfo: (tensor_info: *OrtTensorTypeAndShapeInfo, _type_info: **OrtTypeInfo) -> OrtStatusPtr #c_call #align 8;
+ CreateTensorTypeInfo: (tensor_info: *OrtTensorTypeAndShapeInfo, _type_info: **OrtTypeInfo) -> OrtStatusPtr #c_call;
  CreateSparseTensorTypeInfo: (tensor_info: *OrtTensorTypeAndShapeInfo, _type_info: **OrtTypeInfo) -> OrtStatusPtr #c_call;
  CreateMapTypeInfo: (map_key_type: ONNXTensorElementDataType, map_value_type: *OrtTypeInfo, _type_info: **OrtTypeInfo) -> OrtStatusPtr #c_call;
  CreateSequenceTypeInfo: (sequence_type: *OrtTypeInfo, _type_info: **OrtTypeInfo) -> OrtStatusPtr #c_call;
@@ -868,7 +868,7 @@ OrtModelEditorApi :: struct {
  FinalizeModelEditorSession: (session: *OrtSession, options: *OrtSessionOptions, prepacked_weights_container: *OrtPrepackedWeightsContainer) -> OrtStatusPtr #c_call;
 }
 OrtCompileApi :: struct {
- ReleaseModelCompilationOptions: (input: *OrtModelCompilationOptions) -> void #c_call #align 8;
+ ReleaseModelCompilationOptions: (input: *OrtModelCompilationOptions) -> void #c_call;
  CreateModelCompilationOptionsFromSessionOptions: (env: *OrtEnv, session_options: *OrtSessionOptions, out: **OrtModelCompilationOptions) -> OrtStatusPtr #c_call;
  ModelCompilationOptions_SetInputModelPath: (model_compile_options: *OrtModelCompilationOptions, input_model_path: *u8) -> OrtStatusPtr #c_call;
  ModelCompilationOptions_SetInputModelFromBuffer: (model_compile_options: *OrtModelCompilationOptions, input_model_data: *void, input_model_data_size: u64) -> OrtStatusPtr #c_call;
@@ -885,7 +885,7 @@ OrtCompileApi :: struct {
  ModelCompilationOptions_SetInputModel: (model_compile_options: *OrtModelCompilationOptions, model: *OrtModel) -> OrtStatusPtr #c_call;
 }
 OrtInteropApi :: struct {
- CreateExternalResourceImporterForDevice: (ep_device: *OrtEpDevice, out_importer: **OrtExternalResourceImporter) -> OrtStatusPtr #c_call #align 8;
+ CreateExternalResourceImporterForDevice: (ep_device: *OrtEpDevice, out_importer: **OrtExternalResourceImporter) -> OrtStatusPtr #c_call;
  ReleaseExternalResourceImporter: (input: *OrtExternalResourceImporter) -> void #c_call;
  CanImportMemory: (importer: *OrtExternalResourceImporter, handle_type: OrtExternalMemoryHandleType, out_supported: *bool) -> OrtStatusPtr #c_call;
  ImportMemory: (importer: *OrtExternalResourceImporter, desc: *OrtExternalMemoryDescriptor, out_handle: **OrtExternalMemoryHandle) -> OrtStatusPtr #c_call;
@@ -900,7 +900,7 @@ OrtInteropApi :: struct {
  DeinitGraphicsInteropForEpDevice: (ep_device: *OrtEpDevice) -> OrtStatusPtr #c_call;
 }
 OrtEpApi :: struct {
- CreateEpDevice: (ep_factory: *OrtEpFactory, hardware_device: *OrtHardwareDevice, ep_metadata: *OrtKeyValuePairs, ep_options: *OrtKeyValuePairs, ep_device: **OrtEpDevice) -> OrtStatusPtr #c_call #align 8;
+ CreateEpDevice: (ep_factory: *OrtEpFactory, hardware_device: *OrtHardwareDevice, ep_metadata: *OrtKeyValuePairs, ep_options: *OrtKeyValuePairs, ep_device: **OrtEpDevice) -> OrtStatusPtr #c_call;
  ReleaseEpDevice: (input: *OrtEpDevice) -> void #c_call;
  EpGraphSupportInfo_AddNodesToFuse: (graph_support_info: *OrtEpGraphSupportInfo, nodes: **OrtNode, num_nodes: u64, node_fusion_options: *OrtNodeFusionOptions) -> OrtStatusPtr #c_call;
  EpGraphSupportInfo_AddSingleNode: (graph_support_info: *OrtEpGraphSupportInfo, node: *OrtNode) -> OrtStatusPtr #c_call;
@@ -975,7 +975,7 @@ OrtEpApi :: struct {
  ProfilingEventsContainer_AddEvents: (events_container: *OrtProfilingEventsContainer, events: **OrtProfilingEvent, num_events: u64) -> OrtStatusPtr #c_call;
 }
 OrtApiBase :: struct {
- GetApi: (version: u32) -> *OrtApi #c_call #align 8;
+ GetApi: (version: u32) -> *OrtApi #c_call;
  GetVersionString: () -> *u8 #c_call;
 }
 OrtThreadWorkerFn :: #type (ort_worker_fn_param: *void) -> void #c_call;

@@ -42,7 +42,7 @@ without reporting, for tests of your own.
 NumPy `.npy` files (versions 1 to 3, little-endian `<f4` or `<f8`, C order), converted to the type asked for. So a
 maintainer-only Python script can `numpy.save` its results and the tests read them with no Python.
 
-**Test folders** (`files.jai`). Jacket 0.44.0 makes the name `temp_dir(t)` returns in temporary storage and then
+**Test folders** (`files.jai`). Jacket 0.44.0 and 0.45.0 make the name `temp_dir(t)` returns in temporary storage and then
 resets it before the test runs, so the name is overwritten by the test's first `tprint`. `test_dir(t)` copies the name
 out once, and later calls (and `temp_dir(t)` itself) return the copy; `test_path(t, name)` joins a name to it. Call
 either first in the test; if something already overwrote the name, the test fails and says so, rather than writing

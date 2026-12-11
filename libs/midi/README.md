@@ -118,10 +118,11 @@ On translation) each made tests fail.
 
 ## Platforms
 
-Run under `jacket test` and the examples on linux-x64, with both the 0.44.0 release and the source toolchain. The
-workflow `.github/workflows/midi.yml` runs the examples and tests on linux-x64 and linux-arm64 for each push to its
-branch, and on macOS (arm64 and x64) and Windows x64 too on trunk and for `[all platforms]` commits; see the README at
-the repository root for which runs have passed.
+Run under `jacket test` and the examples on linux-x64, with both the 0.44.0 release and a source toolchain of that
+time. On Jacket 0.45.0, the tests and examples ran in CI on all five platforms (integration run 48505388574). The
+workflow `.github/workflows/midi.yml` runs the examples and tests on the platforms `_platforms.yml` chooses: Linux for
+a push to its branch, Linux and Windows for a push to trunk (macOS is skipped there for now), and all five for
+`[all platforms]` commits.
 
 ## Specifications read
 

@@ -175,7 +175,7 @@ Lv2_Plugin :: struct {
     atom_int: u32;
     state_key: u32;
 
-    pending: [MAX_EVENTS] Event;    // this run's events, in time order
+    pending: [MAX_EVENTS] Plugin_Event; // this run's events, in time order
     pending_count: int;
     writer: Lv2_Sequence_Writer;    // the MIDI output, while running
     chunk_start: int;               // where the stretch being processed starts in the host's run
@@ -370,7 +370,7 @@ receive_midi :: (p: *Lv2_Plugin, sequence: *Lv2.Atom_Sequence, frames: u32) {
         if p.pending_count >= MAX_EVENTS break;
         bytes: [3] u8;
         memcpy(bytes.data, atom_body(*event.body), event.body.size);
-        e: Event;
+        e: Plugin_Event;
         time := event.time.frames;
         e.time = cast(s32) ifx time < 0 then 0 else ifx time >= frames then frames - 1 else time;
         status := bytes[0] & 0xF0;
@@ -400,7 +400,7 @@ receive_midi :: (p: *Lv2_Plugin, sequence: *Lv2.Atom_Sequence, frames: u32) {
 }
 
 // A core event from the plugin, as MIDI in the output sequence. NOTE_END and NOTE_CHOKE have no MIDI form.
-push_event :: (data: *void, event: *Event) -> bool {
+push_event :: (data: *void, event: *Plugin_Event) -> bool {
     p := cast(*Lv2_Plugin) data;
     channel := cast(u8) (event.note.channel & 0x0F);
     key := cast(u8) (event.note.key & 0x7F);

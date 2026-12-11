@@ -95,6 +95,20 @@ midi_types_are_the_status :: (t: *Test) {
     expect_equal(midi_message_type(0xF8), Lv2.Midi_Message_Type.CLOCK);
     expect_equal(midi_message_type(0x40), Lv2.Midi_Message_Type.INVALID);
     expect_equal(midi_message_type(0xF5), Lv2.Midi_Message_Type.INVALID);
+    // Every system status, from upstream's lv2/midi/midi.h: lv2_midi_is_system_message rejects 0xF4, 0xF5, 0xF7 (End
+    // of Exclusive, which isn't a message of its own), 0xF9 and 0xFD, and lv2_midi_message_type gives the rest as the
+    // byte, as MIDI 1.0 names them.
+    SYSTEM :: struct { status: u8; type: Lv2.Midi_Message_Type; }
+    for SYSTEM.[
+        .{ 0xF0, .SYSTEM_EXCLUSIVE }, .{ 0xF1, .MTC_QUARTER }, .{ 0xF2, .SONG_POS }, .{ 0xF3, .SONG_SELECT },
+        .{ 0xF4, .INVALID }, .{ 0xF5, .INVALID }, .{ 0xF6, .TUNE_REQUEST }, .{ 0xF7, .INVALID },
+        .{ 0xF8, .CLOCK }, .{ 0xF9, .INVALID }, .{ 0xFA, .START }, .{ 0xFB, .CONTINUE },
+        .{ 0xFC, .STOP }, .{ 0xFD, .INVALID }, .{ 0xFE, .ACTIVE_SENSE }, .{ 0xFF, .RESET },
+    ] expect_equal(midi_message_type(it.status), it.type, tprint("status 0x%", formatInt(it.status, base = 16)));
+    // The edges of the channel messages: the last data byte, the first and last voice statuses.
+    expect_equal(midi_message_type(0x7F), Lv2.Midi_Message_Type.INVALID);
+    expect_equal(midi_message_type(0x8F), Lv2.Midi_Message_Type.NOTE_OFF);
+    expect_equal(midi_message_type(0xEF), Lv2.Midi_Message_Type.BENDER);
     expect_equal(atom_pad_size(0), 0);
     expect_equal(atom_pad_size(3), 8);
     expect_equal(atom_pad_size(8), 8);

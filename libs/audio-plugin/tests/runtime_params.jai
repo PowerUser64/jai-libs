@@ -62,7 +62,7 @@ runtime_params_act_like_fields :: (t: *Test) {
     {
         runner := begin_block(instance, 16, *float.[input.data], *float.[output.data]);
         advance(*runner, 8);
-        e := Event.{kind = .PARAM, param_index = 2, value = 0};     // Switch off at sample 8
+        e := Plugin_Event.{kind = .PARAM, param_index = 2, value = 0};     // Switch off at sample 8
         deliver(*runner, *e);
         finish_block(*runner);
     }

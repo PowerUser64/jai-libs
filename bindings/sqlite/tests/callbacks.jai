@@ -222,7 +222,7 @@ sqlite_logs_reach_the_captured_logger :: (t: *Test) {
     default_allocator_for_log = context.allocator;
     context.logger = log_listener;
     context.logger_data = *heard;
-    expect_equal(use_context_logger().kind, Sqlite_Error_Kind.NONE);
+    expect_equal(use_sqlite_context_logger().kind, Sqlite_Error_Kind.NONE);
     db := memory_db(); defer close(*db);
     exec(db, "nonsense");
     expect_equal(heard.count, 1);
@@ -231,13 +231,13 @@ sqlite_logs_reach_the_captured_logger :: (t: *Test) {
     free(heard.last);
 } @test
 
-use_context_logger_works_with_connections_open :: (t: *Test) {
+use_sqlite_context_logger_works_with_connections_open :: (t: *Test) {
     db := memory_db(); defer close(*db);
     heard: Log_Heard;
     default_allocator_for_log = context.allocator;
     context.logger = log_listener;
     context.logger_data = *heard;
-    expect_equal(use_context_logger().kind, Sqlite_Error_Kind.NONE);
+    expect_equal(use_sqlite_context_logger().kind, Sqlite_Error_Kind.NONE);
     exec(db, "nonsense");
     expect_equal(heard.count, 1);
     free(heard.last);

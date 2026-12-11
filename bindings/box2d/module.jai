@@ -270,7 +270,7 @@ box2d_has_avx2 :: () -> bool {
 
 // Sends Box2D's warnings to `context.logger` as `.WARNING`, from now on and process-wide, instead of to stdout, where
 // they go by default. Box2D warns, for example, when the raw API gives it a NaN or a negative friction.
-use_context_logger :: () {
+use_box2d_context_logger :: () {
     log_target = context.logger;
     log_target_data = context.logger_data;
     install_log_hook();
@@ -874,25 +874,29 @@ B2_Shape_Def :: struct {
 // Attaches a circle to the body. Fails for a closed body or world, during a step, or for values Box2D rejects, such as
 // a negative radius or density.
 create_shape :: (body: B2_Body, circle: B2_Circle, def := B2_Shape_Def.{}) -> B2_Shape, error: string {
-    return make_shape(body, def, "create_shape", #code C.CreateCircleShape(to_c(body), cast(*C.ShapeDef) *def, cast(*C.Circle) *circle));
+    result, error := make_shape(body, def, "create_shape", #code C.CreateCircleShape(to_c(body), cast(*C.ShapeDef) *def, cast(*C.Circle) *circle));
+    return result, error;
 }
 
 // Attaches a capsule to the body. Its two centers must be further apart than 0.005, or it fails: use a circle.
 create_shape :: (body: B2_Body, capsule: B2_Capsule, def := B2_Shape_Def.{}) -> B2_Shape, error: string {
     if distance(capsule.center1, capsule.center2) <= LINEAR_SLOP return .{}, "box2d.create_shape: the capsule's centers are too close; use a circle";
-    return make_shape(body, def, "create_shape", #code C.CreateCapsuleShape(to_c(body), cast(*C.ShapeDef) *def, cast(*C.Capsule) *capsule));
+    result, error := make_shape(body, def, "create_shape", #code C.CreateCapsuleShape(to_c(body), cast(*C.ShapeDef) *def, cast(*C.Capsule) *capsule));
+    return result, error;
 }
 
 // Attaches a segment to the body.
 create_shape :: (body: B2_Body, segment: B2_Segment, def := B2_Shape_Def.{}) -> B2_Shape, error: string {
     if distance(segment.point1, segment.point2) <= LINEAR_SLOP return .{}, "box2d.create_shape: the segment is too short";
-    return make_shape(body, def, "create_shape", #code C.CreateSegmentShape(to_c(body), cast(*C.ShapeDef) *def, cast(*C.Segment) *segment));
+    result, error := make_shape(body, def, "create_shape", #code C.CreateSegmentShape(to_c(body), cast(*C.ShapeDef) *def, cast(*C.Segment) *segment));
+    return result, error;
 }
 
 // Attaches a polygon to the body. Make it with [make_box] or [make_polygon].
 create_shape :: (body: B2_Body, polygon: B2_Polygon, def := B2_Shape_Def.{}) -> B2_Shape, error: string {
     if polygon.count < 3 || polygon.count > 8 return .{}, tprint("box2d.create_shape: the polygon has % vertices; make it with make_box or make_polygon", polygon.count);
-    return make_shape(body, def, "create_shape", #code C.CreatePolygonShape(to_c(body), cast(*C.ShapeDef) *def, cast(*C.Polygon) *polygon));
+    result, error := make_shape(body, def, "create_shape", #code C.CreatePolygonShape(to_c(body), cast(*C.ShapeDef) *def, cast(*C.Polygon) *polygon));
+    return result, error;
 }
 
 // Removes the shape from its body and zeroes the id, by default recomputing the body's mass. Safe twice, and on a zero
@@ -3041,7 +3045,7 @@ with_fresh_context :: (body: Code) #expand {
 }
 
 // Box2D's log goes through here. While a call that makes something runs, its message is kept as that call's error;
-// otherwise it goes to the logger given to use_context_logger, or to stdout as Box2D's own does.
+// otherwise it goes to the logger given to use_box2d_context_logger, or to stdout as Box2D's own does.
 log_hook_installed := false;
 capturing := false;
 captured: [256] u8;

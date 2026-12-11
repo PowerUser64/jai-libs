@@ -136,7 +136,7 @@ test_llvm :: () {
 
 // sherpa-onnx's WAV code round-trips a known sine wave. No model is needed.
 test_sherpa :: () {
-    print("      sherpa-onnx % with onnxruntime %\n", Sherpa.sherpa_version(), Sherpa.onnxruntime_version());
+    print("      sherpa-onnx % with onnxruntime %\n", Sherpa.sherpa_version(), Sherpa.sherpa_onnxruntime_version());
     N :: 1600;
     samples: [N] float32;
     for * samples it.* = cast(float32) (0.5 * sin(TAU64 * 440.0 * it_index / 16000.0));
@@ -772,7 +772,7 @@ test_audio_plugin :: () {
     outs := *float.[output.data];
     Plugin.with_audio_context(instance, #code {
         runner := Plugin.begin_block(instance, 64, ins, outs);
-        e := Plugin.Event.{kind = .PARAM, param_index = 0, value = 1.5};
+        e := Plugin.Plugin_Event.{kind = .PARAM, param_index = 0, value = 1.5};
         Plugin.advance(*runner, 16);
         Plugin.deliver(*runner, *e);
         Plugin.finish_block(*runner);

@@ -13,7 +13,7 @@ else #if OS == .LINUX && CPU == .ARM64 llvm_faust_lib :: #library,no_dll "../lib
 else #if OS == .MACOS && CPU == .ARM64 llvm_faust_lib :: #library,no_dll "../lib/macos-arm64/libllvm-faust";
 else #if OS == .MACOS && CPU == .X64 llvm_faust_lib :: #library,no_dll "../lib/macos-x64/libllvm-faust";
 else #if OS == .WINDOWS && CPU == .X64 llvm_faust_lib :: #library,no_dll "../lib/windows-x64/llvm-faust";
-else #assert(false, "llvm-faust: no prebuilt library for this OS and CPU");
+else #assert false "llvm-faust: no prebuilt library for this OS and CPU";
 
 // The archive is too big to commit, so say how to get it. `OS` and `CPU` here are the machine compiling, so this looks
 // for the host's archive even under a cross `-check`.
@@ -31,11 +31,11 @@ else #assert(false, "llvm-faust: no prebuilt library for this OS and CPU");
 // What upstream's BUILDINFO.txt lists as LLVM's system libraries. No program refers to these by name, hence link_always.
 #if OS == .LINUX {
     // Part of libc since glibc 2.34; these are for older systems.
-    llvm_faust_dl :: #system_library,link_always "dl";
-    llvm_faust_pthread :: #system_library,link_always "pthread";
-    llvm_faust_rt :: #system_library,link_always "rt";
+    llvm_faust_dl :: #system_library,link_always "libdl";
+    llvm_faust_pthread :: #system_library,link_always "libpthread";
+    llvm_faust_rt :: #system_library,link_always "librt";
 } else #if OS == .MACOS {
-    llvm_faust_cxx :: #system_library,link_always "c++";
+    llvm_faust_cxx :: #system_library,link_always "libc++";
 } else #if OS == .WINDOWS {
     llvm_faust_psapi :: #system_library,link_always "psapi";
     llvm_faust_shell32 :: #system_library,link_always "shell32";

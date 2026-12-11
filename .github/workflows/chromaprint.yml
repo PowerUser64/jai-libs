@@ -13,3 +13,27 @@ jobs:
   binding:
     uses: ./.github/workflows/_binding.yml
     with: {lib: chromaprint}
+
+  # How close each platform's fingerprint is to the reference: the test prints its bit error rate, but `jacket test`
+  # shows a passing test's output only with --no-capture.
+  plan:
+    uses: ./.github/workflows/_platforms.yml
+  reference:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Provide the archive
+        run: jaic build.jai -interp -- libs chromaprint
+      - name: Print the bit error rate against the reference
+        working-directory: bindings/chromaprint
+        run: jacket test --no-capture --exact matches_what_the_reference_tools_give_for_the_same_audio

@@ -334,7 +334,8 @@ append_int64 :: (t: *Proto_Tensor, v: s64) {
 read_tensor_file :: (path: string) -> Proto_Tensor, ok: bool {
     bytes, ok := read_entire_file(path,, temp);
     if !ok return .{}, false;
-    return read_tensor_proto(cast([] u8) bytes);
+    result, the_ok := read_tensor_proto(cast([] u8) bytes);
+    return result, the_ok;
 }
 
 // A view of the raw bytes as `T`.

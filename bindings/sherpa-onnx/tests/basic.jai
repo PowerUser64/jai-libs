@@ -10,13 +10,13 @@ reports_the_pinned_versions :: (t: *Test) {
     expect_equal(sherpa_version(), "2.0.3");
     #if OS == .WINDOWS {
         // The onnxruntime binding's ONNX Runtime (see tests/linking.jai), which may be any 1.x from 1.28 on.
-        version := onnxruntime_version();
+        version := sherpa_onnxruntime_version();
         parts := split(version, ".",, temp);
         require(parts.count == 3, tprint("ONNX Runtime version \"%\"", version));
         minor, ok := string_to_int(parts[1]);
         expect(parts[0] == "1" && ok && minor >= 28, tprint("ONNX Runtime % is older than the 1.28 sherpa-onnx 2.0.3 needs", version));
     } else {
-        expect_equal(onnxruntime_version(), "1.28.2");
+        expect_equal(sherpa_onnxruntime_version(), "1.28.2");
     }
     expect(sherpa_git_sha1().count > 0);
 } @test

@@ -338,8 +338,8 @@ transport_from_clap :: (t: *C.clap_event_transport) -> Plugin_Transport {
 
 // A CLAP event as a core event. False for events the core doesn't take: other event spaces, unknown parameters,
 // MIDI sysex and MIDI 2.
-from_clap :: (header: *C.clap_event_header) -> Event, bool {
-    e: Event;
+from_clap :: (header: *C.clap_event_header) -> Plugin_Event, bool {
+    e: Plugin_Event;
     if !header || header.space_id != C.CLAP_CORE_EVENT_SPACE_ID return e, false;
     e.time = cast(s32) header.time;
     if header.type == {
@@ -379,7 +379,7 @@ from_clap :: (header: *C.clap_event_header) -> Event, bool {
 }
 
 // Sends a core event to the host as a CLAP event.
-push_event :: (data: *void, event: *Event) -> bool {
+push_event :: (data: *void, event: *Plugin_Event) -> bool {
     out := cast(*C.clap_output_events) data;
     if event.kind == {
         case .NOTE_ON; #through;

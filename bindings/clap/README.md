@@ -72,7 +72,7 @@ The generated module also carries the generator's own `#assert`s on every struct
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Ran here: tests and example, on Jacket 0.44.0 and the source checkout. And in CI |
+| linux-x64 | Ran here: tests and example, on Jacket 0.44.0 and a source checkout of that time. And in CI, where on Jacket 0.45.0 they ran on all five (integration run 48505388574) |
 | linux-arm64, macos-arm64, macos-x64, windows-x64 | Ran in CI (`clap` workflow, run 47630525887): all 8 tests and the example |
 
 ## Maintainers

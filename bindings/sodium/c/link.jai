@@ -39,11 +39,11 @@ shared_build_loads :: (name: string) -> bool {
 else #if OS == .MACOS && CPU == .ARM64 sodium_lib :: #library,no_dll "../lib/macos-arm64/libsodium";
 else #if OS == .MACOS && CPU == .X64   sodium_lib :: #library,no_dll "../lib/macos-x64/libsodium";
 else #if OS == .WINDOWS && CPU == .X64 sodium_lib :: #library,no_dll "../lib/windows-x64/sodium";
-else #assert(false, "sodium: no prebuilt library for this OS and CPU");
+else #assert false "sodium: no prebuilt library for this OS and CPU";
 
 // What the archive needs from the system. Linux: pthread mutexes, which glibc before 2.34 keeps in libpthread.
 // Windows: RtlGenRandom (SystemFunction036) from advapi32, for random bytes. macOS has everything in libSystem.
-#if OS == .LINUX   sodium_pthread  :: #system_library,link_always "pthread";
+#if OS == .LINUX   sodium_pthread  :: #system_library,link_always "libpthread";
 #if OS == .WINDOWS sodium_advapi32 :: #system_library,link_always "advapi32";
 
 // The archive isn't in git: it comes from a release, or with a package. Inside `#run`, OS and CPU are the machine compiling,
