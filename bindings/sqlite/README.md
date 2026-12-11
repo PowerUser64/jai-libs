@@ -224,7 +224,7 @@ It stores structs, with everything in them, fixed arrays, `[] T`, `[..] T`, stri
 Options combine with commas. Any other, or one in the wrong place, stops the build. `@json` on the column itself takes none.
 
 - **What can't be read is an error** that names the place: `profiles.prefs: the JSON could not be read as a Prefs: prefs.fontSize: expected an integer, not a string (at byte 12)`. Reading is strict: no comments, trailing commas, repeated keys or bad UTF-8, and at most 256 levels.
-- **Every float comes back to the bit.** NaN is stored as `null`, and `null` reads as NaN where a float belongs. JSON has no infinity, so storing one is an error.
+- **Every finite float comes back to the bit,** except that `skip_serializing_if=zero` leaves out -0 too, which reads back as 0. NaN is stored as `null`, and `null` reads as NaN where a float belongs. JSON has no infinity, so storing one is an error.
 - **Bytes in a string that aren't UTF-8** are stored as U+FFFD, since JSON can't hold them. Use a `[] u8` column for those.
 
 ### Reading and writing

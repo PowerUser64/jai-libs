@@ -139,7 +139,8 @@ work_out_members :: (out: *Json_Members) {
     if options.transparent {
         count := 0;
         for out.info.members if !(it.flags & .CONSTANT) count += 1;
-        if count != 1 || out.members.count != 1 || !out.members[0].reads || !out.members[0].writes {
+        flattened := out.members.count && find_index_from_left(out.members[0].path, #char ".") >= 0;
+        if count != 1 || out.members.count != 1 || flattened || !out.members[0].reads || !out.members[0].writes {
             out.problem = tprint("%: @json(transparent) needs a struct with exactly one member, stored both ways", struct_name(out.info));
             return;
         }

@@ -185,11 +185,29 @@ floats_are_read_to_the_nearest :: (t: *Test) {
         double: float64;
         expect(contains(Ours.json_read(it, *double), "doesn't fit in a"), it);
     }
-    for string.["0e999999999999999999999999", "1e-999999999999999999999999", "0.0e5", "-0e5"] {
+    for string.["0e999999999999999999999999", "1e-999999999999999999999999", "0.0e5", "-0e5", "1e-340", "99e-342", "1e-324"] {
         double: float64 = 5;
         expect_equal(Ours.json_read(it, *double), "");
         expect_equal(double, 0.0);
     }
+    // Halfway to the next float after the smallest normal one goes down to even, but not with a 1 anywhere behind it.
+    ties := 0;
+    for FLOAT_CASES {
+        e := find_index_from_left(it.text, #char "e");
+        if e < 700 || !begins_with(it.text, "22250738585072016") || find_index_from_left(it.text, #char ".") >= 0 continue;
+        expect_equal(it.double, cast(u64) 0x0010_0000_0000_0000);
+        ties += 1;
+        for zeros: int.[0, 10, 40, 100, 5000] {
+            b: String_Builder;
+            b.allocator = temp;
+            print_to_builder(*b, "%.", slice(it.text, 0, e));
+            for 1..zeros append(*b, "0");
+            print_to_builder(*b, "1%", slice(it.text, e, it.text.count - e));
+            value := value_of(t, float64, builder_to_string(*b,, temp));
+            expect_equal((cast(*u64) *value).*, cast(u64) 0x0010_0000_0000_0001);
+        }
+    }
+    expect_equal(ties, 1);
     // Digits enough to outweigh an exponent.
     b: String_Builder;
     b.allocator = temp;
@@ -337,6 +355,26 @@ strings_are_escaped_where_json_needs_it :: (t: *Test) {
         if c < 0x20 expect(contains(problem_of(string, tprint("\"ab%\"", one)), "has to be escaped (at byte 3)"), tprint("control character %", c));
     }
     expect_equal(text_of("é €/😀\x7f"), "\"é €/😀\x7f\"");
+} @test
+
+// Escapes make text up to six times as long. What is allocated next must start after it.
+text_stays_within_its_memory :: (t: *Test) {
+    for c: u8.[1, #char "\"", 0xff, #char "a"] for count: 0..600 {
+        mark := get_temporary_storage_mark();
+        defer set_temporary_storage_mark(mark);
+        long := talloc_string(count);
+        for 0..count - 1 long[it] = c;
+        // On its own, since more text after it would make room, too late.
+        text, problem := Ours.json_text(*long);
+        after := cast(*u8) talloc(1);
+        expect(!problem, problem);
+        each := ifx c == 1 then 6 else ifx c == #char "\"" then 2 else ifx c == 0xff then 3 else 1;
+        expect_equal(text.count, each * count + 2);
+        if after >= text.data && text.data + text.count > after fail(t, tprint("% times 0x%: the text goes % bytes too far", count, formatInt(c, base = 16), text.data + text.count - after));
+        back: string;
+        expect_equal(Ours.json_read(text, *back), "");
+        if c != 0xff expect(back == long, "read back as something else");
+    }
 } @test
 
 // UTF-8 worked out another way: what each sequence of up to four bytes should be comes from writing every character there is.
@@ -497,6 +535,12 @@ nesting_has_a_limit :: (t: *Test) {
     text, problem = Ours.json_text(*deep[1]);
     expect(contains(problem, "nested deeper than 256 levels, so it couldn't be read back"), problem);
     expect_equal(text, "");
+    // Many side by side aren't deep.
+    wide: [1000] Node;
+    text, problem = Ours.json_text(*wide);
+    expect_equal(problem, "");
+    expect_equal(problem_of([1000] Node, text), "");
+    expect_equal(problem_of(Empty, tprint("{\"a\":%}", text)), "");
     // A value that holds itself, twice over, ends too.
     loop: [2] Node;
     loop[0].kids = loop;
@@ -556,6 +600,10 @@ notes_are_followed :: (t: *Test) {
     expect_equal(a.in, 9);
     expect_equal(problem_of(Noted, "{\"nr\":8,\"id\":1}"), "it: \"id\" is there twice (at byte 8)");
     expect_equal(problem_of(Noted, "{\"size\":8}"), "it: \"id\" is missing (at byte 9)");
+    minus_zero: float64 = 0;
+    minus_zero = -minus_zero;
+    expect_equal(text_of(minus_zero), "-0.0");
+    expect_equal(text_of(Noted.{zoom = minus_zero}), text_of(Noted.{}));    // It equals zero, so it's left out, as it always was.
     // What was left out for being empty is empty again, whatever was there.
     b := Noted.{tags = string.["old"], zoom = 9};
     expect_equal(Ours.json_read("{\"id\":1}", *b), "");
@@ -585,6 +633,21 @@ flatten_transparent_and_the_rest :: (t: *Test) {
     expect_equal(tolerant.a, 5);
     expect_equal(tolerant.b, "b");
     expect_equal(tolerant.size.height, 4);
+    // Items have their defaults too, whatever was in that memory.
+    dirty := talloc(4096);
+    memset(dirty, 0xaa, 4096);
+    reset_temporary_storage();
+    several := value_of(t, [..] Tolerant, "[{\"HEIGHT\":4},{\"a\":6},{}]");
+    expect_equal(several.count, 3);
+    for several {
+        expect_equal(it.a, ifx it_index == 1 then 6 else 5);
+        expect_equal(it.b, "b");
+        expect_equal(it.size.width, 0);
+    }
+    // The array grows in temporary storage, where it is.
+    expect(several.allocator.proc == temp.proc, "the array belongs to another allocator");
+    array_add(*several, .{a = 9});
+    expect_equal(several[3].a, 9);
     Seconds :: #type,distinct s64;
     Times :: struct { at: Seconds; all: [] Seconds; }
     times := Times.{xx 5, .[xx 6]};
@@ -693,6 +756,7 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
             .{"@json(rename=b) { a: int; }", "S: the option `rename` of @json isn't supported. %STRUCT"},
             .{"@json(camelCase) { a: int; }", "S: the option `camelCase` of @json isn't supported. %STRUCT"},
             .{"@json(rename_all=Camel) { a: int; }", "S: @json(rename_all=Camel): the rules are camelCase, snake_case, kebab-case, PascalCase, SCREAMING_SNAKE_CASE, SCREAMING-KEBAB-CASE, lowercase, UPPERCASE"},
+            .{"@json(transparent) { a: struct { b: int; }; @json(flatten)\n }", "S: @json(transparent) needs a struct with exactly one member, stored both ways"},
             .{"@json(default=1) { a: int; }", "S: @json(default) takes no value"},
         ];
         b: String_Builder;
@@ -783,6 +847,8 @@ damaged_text_is_never_trouble :: (t: *Test) {
         expect_equal(Ours.json_read(written, *again, "it"), "");
         // These are written and never read, or the other way round.
         again.noted.in = out.noted.in;
+        // Left out as a zero, -0 comes back as 0.
+        if out.noted.zoom == 0 out.noted.zoom = 0;
         expect(same(type_info(Everything), *out, *again), text);
     }
     log(t, tprint("% read, % refused", good, bad));

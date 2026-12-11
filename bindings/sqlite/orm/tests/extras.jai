@@ -197,6 +197,20 @@ invalid_json_is_an_error_value :: (t: *Test) {
     expect_equal(err.message, "profiles.prefs: the JSON could not be read as a Prefs: prefs.font_size: expected an integer, not a string (at byte 28)");
 } @test
 
+json_is_read_from_text_only :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    Row :: struct { sizes: [] int; @json }
+    rows, err := fetch(db, Row, "select '[1,2]' as sizes");
+    defer free_rows(rows);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(rows[0].sizes[1], 2);
+    for string.["x'5b315d'", "5", "null"] {
+        _, bad := fetch(db, Row, tprint("select % as sizes", it));
+        expect_equal(bad.kind, Sqlite_Error_Kind.MISMATCH, it);
+        expect(begins_with(bad.message, "Row.sizes: the value is "), bad.message);
+    }
+} @test
+
 Side :: enum u8 { LEFT; RIGHT; }
 Corner :: struct { x: int; y: int; }
 Layout :: struct @json(rename_all=camelCase) {
