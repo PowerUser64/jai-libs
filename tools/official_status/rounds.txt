@@ -1,0 +1,10 @@
+# What the official compiler ran, from the generated sections of its reports. Fields are separated by tabs. Read by status.jai.
+#
+# round <library> <number> <date> <platform> <kit's commit> <pass> <fail> <skip> <digest> <archive>
+#     digest: of the code users import, at the kit's commit: `jaic tools/official_status/status.jai - -digest <the library's folder at that commit>`.
+#     When the code is another now, the table says so.
+# No report of a whole library gave the compiler's version.
+round	sherpa-onnx	8	2026-12-11	linux-x64	5e15280	50	0	10	97e2e4e5b043b8ea	the published one, with one byte changed
+round	midi	8	2026-12-11	linux-x64	5e15280	42	0	0	da40d95d2164b0b9	none
+round	ebur128	8	2026-12-11	linux-x64	5e15280	42	1	1	78c495a2bb2ee76f	built there from C source, not the published one
+round	blake3	8	2026-12-11	linux-x64	5e15280	30	0	0	8a2c9caa3ce94835	built there from C source without SIMD, not the published one

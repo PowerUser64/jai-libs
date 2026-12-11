@@ -43,7 +43,7 @@ Users keep what they write today, on both compilers:
 C :: #import "zstd/c";
 ```
 
-`Vst3 :: C;` and `Lv2 :: C;` stay. `Sherpa_C`, `Ebur128_C` and `Blake3_C`, which exist only on `ci/sherpa-official`, would go before that branch is merged, so that there's one way.
+`Vst3 :: C;` and `Lv2 :: C;` stay. `Sherpa_C`, `Ebur128_C` and `Blake3_C`, which no release and no commit on trunk has, would go before `ci/sherpa-official` is merged, so that there's one way.
 
 ### What breaks, and for whom
 
