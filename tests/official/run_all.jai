@@ -142,6 +142,27 @@ list_probes :: (here: string) {
     add("kw_New_initialized");
     add("kw_copy_string_allocator");
     add("kw_thread_init_name");
+    // Round 5: New, exit codes, the build prototype's commands one at a time, and what the build rewrite still relies on.
+    add("new_plain");
+    add("new_positional_false");
+    add("new_array_of_one");
+    add("run_exit_3");
+    add("run_exit_after_output");
+    add("meta_list");
+    add("meta_imports");
+    add("meta_test");
+    add("meta_test_broken");
+    add("meta_leftovers");
+    add("run_timeout");
+    add("run_signal");
+    add("run_large_output");
+    add("run_setenv");
+    add("run_lock_calls");
+    add("run_file_move");
+    add("name_delete_directory_tree");
+    add("header_note_args");
+    add("ws_optimized");
+    add("library_no_dll");
     // Patterns the repository uses a lot.
     add("os_cpu");
     add("load_relative");

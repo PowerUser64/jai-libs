@@ -7,7 +7,8 @@ the whole compile. The questions come from `docs/OFFICIAL_JAI_COMPATIBILITY.md` 
 `docs/BUILD_PLAN.md` (what a build without Jacket's `-interp` would rely on), patterns the repository uses a lot, and
 (round 2) a list of claimed differences between the two compilers that another project reported, (round 3)
 the compiler messages a metaprogram import check would rely on, and (round 4) more system-library names and the
-keyword arguments the repository passes to standard-library procedures.
+keyword arguments the repository passes to standard-library procedures, and (round 5) what the build rewrite still relies
+on.
 
 **Everything here is the project's own code.** Nothing in it was copied from the official compiler, its standard
 library or its documentation, and running it never needs you to show any of those.
@@ -41,11 +42,11 @@ then run the executable it writes, if any. A probe prints its line either while 
 ## What the report looks like
 
 ```
-=== jai-libs official probes: 169 of 169 probes, host OS=LINUX CPU=X64 ===
+=== jai-libs official probes: 189 of 189 probes, host OS=LINUX CPU=X64 ===
 INFO ws_fail_exit: metaprogram saw broken=FAILED good=NONE (the answer is the compile exit code) [compile 1, exe no, run -]
 PASS note_text [compile 0, exe yes, run 0]
 ...
-=== 135 PASS, 0 FAIL, 19 INFO, 15 NOLINE in 38 s ===
+=== 154 PASS, 0 FAIL, 20 INFO, 15 NOLINE in 52 s ===
 ```
 
 Each line is the probe's own line, `PASS <id>`, `FAIL <id>: <reason>` or `INFO <id>: <value>`, then the compiler's exit
@@ -80,14 +81,17 @@ by hand, the executable beside it. No probe uses the network. Some start other p
 
 - `run_command_run` starts `sh -c "echo probe-ok"` (`cmd /c echo probe-ok` on Windows);
 - `buildcpp` runs the system C compiler on a one-line C file;
-- `ct_limit` and the driver start the running compiler again.
+- `ct_limit`, `run_exit_3`, `run_exit_after_output`, `library_no_dll`, the `meta_*` probes and the driver start the running
+  compiler again; `library_no_dll` also runs the system C compiler, and the `meta_*` probes the prototype's test programs;
+- `run_timeout`, `run_signal`, `run_large_output`, `run_setenv` and `run_exit_after_output` start `sh` with a short command
+  (`sleep`, `awk`, `echo`; `run_signal`'s shell ends itself with signal 9).
 
 Delete `.out/` to clean up.
 
 ## Results
 
-Jacket: 0.45.0 on Linux x64, 2026-12-10, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 4
-(169 probes) on Jacket: 135 PASS, 0 FAIL, 19 INFO, 15 NOLINE. Ten NOLINE are claimed-difference "Jacket forms" that
+Jacket: 0.45.0 on Linux x64, 2026-12-11, `jaic run_all.jai` (Jacket's binary is called `jaic`), in a sandbox. Round 5's
+kit (189 probes) on Jacket: 154 PASS, 0 FAIL, 20 INFO, 15 NOLINE. Ten NOLINE are claimed-difference "Jacket forms" that
 Jacket itself rejects (see that table); four are `libiconv`, which this machine doesn't have (glibc has iconv in libc);
 one is `kw_copy_string_allocator` (see round 4).
 
@@ -380,6 +384,40 @@ Result (round 4b, linux-x64): 27 of the 29 work. The two that don't:
 | `kw_visit_files_visit_directories` | `visit_files(..., visit_directories = ...)` |  | PASS: 2 files, 1 folders | PASS: 2 files, 1 folders |
 | `kw_visit_files_visit_files` | `visit_files(..., visit_files = ...)` |  | PASS: no files, 1 folders | PASS: no files, 1 folders |
 | `kw_write_string_to_standard_error` | `write_string(..., to_standard_error = ...)`. This program prints its lines to standard error; run_all.jai reads both. |  | PASS: written to standard error | PASS: written to standard error |
+
+### Round 5: what the build rewrite still relies on
+
+Prepared, not yet run on the official compiler. These ask what round 4b left open: what can replace
+`New(T, initialized = false)`, what `exit(N)` in `#run` does, and the build prototype's commands run one at a time. The
+rest are things docs/BUILD_PLAN.md relies on that no probe has asked. A value read from uninitialized memory proves
+nothing, so the `new_*` probes write to it and read that back. The `meta_*` probes run the prototype in a fresh copy of
+`meta/` under `.out/<id>/copy_<n>/` (`helpers/meta_copy.jai`), so nothing is written in `meta/` and nothing is deleted.
+The probes that use `sh` print INFO on Windows.
+
+"If not" is what the rewrite would do if the official compiler doesn't pass. On a pass it keeps BUILD_PLAN.md's plan.
+
+| Probe | Asks | If not | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- | --- |
+| `new_plain` | `New(T)` alone gives a `T` with its default values. | No known way to write `New` for both: use `NewArray(1, T).data`. | PASS: New(Pair) gave 3 and 4 |  |
+| `new_positional_false` | `New(T, false)`, by position, compiles and the memory is usable. | Use plain `New(T)`, or `new_array_of_one` where skipping the initialization matters. | PASS: compiled, and the memory holds what was written |  |
+| `new_array_of_one` | `NewArray(1, T, false).data` gives usable memory for one `T`. Uses only a form already OK on both. | Use plain `New(T)`. | PASS: compiled, and the memory holds what was written |  |
+| `run_exit_3` | `exit(3)` in `#run`: the exit code a parent process sees. | If it is another non-zero code, the build only promises zero or non-zero. If it is 0, the build must fail some other way (an error through `compiler_report`). | PASS: the child compiler exited 3 |  |
+| `run_exit_after_output` | `exit(1)` in `#run` after running two programs and printing 200 lines: exit code 1, and every line arrives through a pipe. | If lines are lost, the build flushes first or returns normally and reports an error, or writes its results to a file too. | PASS: the child compiler exited 1; 200 of 200 lines arrived, the last one too; 2 of 2 child programs reported |  |
+| `meta_list` | The prototype's `list` alone: 4 `LIB` lines, exit 0. | The command needs fixing before it grows into build.jai (`all` already works there). | PASS: expected lines: 4, nothing else, exit 0 |  |
+| `meta_imports` | `imports` alone: 2 PASS and 2 FAIL lines (the fixture fails on purpose), exit 0. | As above. | PASS: expected lines: 4, nothing else, exit 0 |  |
+| `meta_test` | `test alpha` alone: 3 results, one a deliberate failure, exit 0. | As above. | PASS: expected lines: 3, nothing else, exit 0 |  |
+| `meta_test_broken` | `test delta`, a library that doesn't compile: one FAIL line, exit 0. | A broken library isn't isolated when tested alone. | PASS: expected lines: 1, nothing else, exit 0 |  |
+| `meta_leftovers` | Which files `all` leaves, and where, run in a fresh copy. | Anything outside `meta/.out/` goes in `.gitignore`, or the build sets an output folder for it. | INFO: exit 0; in meta/.out: 6 files [meta/.out/alpha/runner/runner meta/.out/alpha/runner/runner.jai meta/.out/beta/runner/runner meta/.out/beta/runner/runner.jai meta/.out/gamma/runner/runner meta/.out/gamma/runner/runner.jai] and 0 in .build folders; elsewhere: 0 files [] and 0 in .build folders |  |
+| `run_timeout` | `run_command` in `#run` stops a program that runs past `timeout_ms`, and says so. (Round 4 only showed the name is accepted.) | The build runs tests under a small compiled runner that does the timing. | PASS: timeout_reached true, returned before the program would have ended: true, the program went on to finish: false |  |
+| `run_signal` | A program ended by a signal shows it in `Process_Result.signal`. | The build reports a crash as a plain non-zero exit. | PASS: signal 9, exit_code -1 |  |
+| `run_large_output` | 300,000 bytes on each of standard error and standard output are all captured. | Children write to a file, which the build reads. | PASS: 300000 bytes of output and 300000 of error arrived, of 300000 each; exit 0, timed out false |  |
+| `run_setenv` | A variable set in `#run` reaches a program started by `run_command`. | The compiler's path goes to tests as an argument, not in `JAI_LIBS_COMPILER` (BUILD_PLAN.md, question 2). | PASS: the program saw the variable |  |
+| `run_lock_calls` | `mkdir` (failing with `EEXIST`), `getpid` and `kill(pid, 0)` from `POSIX` in `#run`: the calls behind build.jai's lock. | The lock moves into the compiled fetch tool. | PASS: made a folder true, a second mkdir failed with EEXIST true, getpid gave a process true that kill(pid, 0) finds true |  |
+| `run_file_move` | `file_move` renames a folder with a file in it, in `#run`. | Moving folders goes into the compiled fetch tool. | PASS |  |
+| `name_delete_directory_tree` | A call to `delete_directory_tree(path)` compiles. It is never run, so this says nothing about what it does. | The build deletes the files it listed, then the empty folders. | PASS: the call compiles (it was not run) |  |
+| `header_note_args` | The text of a procedure's `@timeout(5)` note in the compiler's messages. | Parse what it gives, or set timeouts in `jai-libs.toml`. | PASS: the notes are [test][timeout(5)] |  |
+| `ws_optimized` | `set_optimization(*options, .OPTIMIZED)` on a workspace builds a program that runs. | Set the `Build_Options` fields one by one. | PASS: built, and it printed 500500 |  |
+| `library_no_dll` | `#library,no_dll` links a static archive beside the source, with no shared one there. Needs a C compiler, as `buildcpp`. | Every binding's link declarations change. raylib-jai uses this form, so a failure would first be checked against the probe. | PASS: the call into the static library gave 42 |  |
 
 ## Reading the results
 

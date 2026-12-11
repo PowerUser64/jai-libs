@@ -198,6 +198,10 @@ and printed its answer, "inferred" means it comes from an error message or the r
   them if their order matters.
 - **Not verified there: `exit(N)` with a non-zero N inside `#run`**, which the sketch above uses to report failure
   (`if failed.count exit(1);`). On Jacket the compiler exits with N (P1).
+- **Asked next (round 5, not yet run there):** that, and the other things this plan relies on that no probe had asked:
+  timeouts and signals of child programs, large output, environment variables handed down, the lock's `POSIX` calls,
+  `file_move`, `@timeout(n)` notes, `set_optimization`, `#library,no_dll`, and the prototype's commands one at a time.
+  [tests/official/README.md](../tests/official/README.md) ("Round 5") says what this plan would do if one fails.
 - **Verified: `Jai_Lexer` differs** (an `eat_token` call fails on `#import "Basic";`, compatibility entry 27). build.jai
   stops using it: the import check becomes part of the metaprogram (next section).
 - **Checked: a third-party list of differences** (compatibility page, "A list of claimed differences, checked"). The

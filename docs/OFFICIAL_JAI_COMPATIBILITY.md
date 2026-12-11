@@ -670,10 +670,11 @@ round 3: sent, with the differences listed there). Round 4b answered more librar
 | Question | How to settle |
 | --- | --- |
 | Why `Jai_Lexer`'s `eat_token` fails on `#import "Basic";` (27) | Not needed if build.jai drops `Jai_Lexer`. |
-| What to write instead of `New(T, initialized = false)` on both compilers (26) | A probe each for `New(T, false)` and `New(T)`. |
-| `exit(N)` with a non-zero N inside `#run`: the compiler's exit code (BUILD_PLAN.md) | A probe that calls `exit(3)` in `#run`. |
+| What to write instead of `New(T, initialized = false)` on both compilers (26) | Round 5 probes `new_plain`, `new_positional_false`, `new_array_of_one` (not yet run there). |
+| `exit(N)` with a non-zero N inside `#run`: the compiler's exit code (BUILD_PLAN.md) | Round 5 probes `run_exit_3`, `run_exit_after_output` (not yet run there). |
 | Other platforms (Windows, macOS): library names there, everything else | A report from each; every round was linux-x64 only. |
-| `#library,no_dll`, `#must`, `using,only`, notes with spaces | Not probed yet. |
+| `#library,no_dll` | Round 5 probe `library_no_dll` (not yet run there). |
+| `#must`, `using,only`, notes with spaces | Not probed yet. |
 
 Only someone in the beta can run the official compiler. Nothing here contacts anyone: a future contributor with beta
 access could run the build and report back. Until then, CI can only check that we don't use what this page marks
