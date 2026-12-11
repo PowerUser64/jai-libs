@@ -391,7 +391,8 @@ make_copy_of_dir :: (from: string, to: string) -> error: string, restore_mode: u
     if is_link(to) return tprint("cp % %: a link is in the way of a folder", from, to), 0;
     if is_dir(to) return "", 0;
     if exists(to) return tprint("cp %: a file is in the way", to), 0;
-    return os_mkdir_for_copy(from, to);
+    error, restore_mode := os_mkdir_for_copy(from, to);
+    return error, restore_mode;
 }
 
 copy_with_mode :: (from: string, to: string) -> bool {

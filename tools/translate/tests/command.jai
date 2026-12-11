@@ -1,0 +1,207 @@
+// The command: what it writes and what it leaves alone, the whole copy of a folder, and the report. And replacements, which the command
+// has none of yet.
+//
+// The command is for #run, so it runs there, on a small repository made under .build. Each test looks at what came of it.
+#load "../command.jai";
+#import "Extensions/Testing";
+
+Result :: struct {
+    report_only, wrote, wrote_again, copied, copied_again, copied_inside, bad_option, no_such: s32;   // exit codes
+    unchanged_by_report: bool;
+    after_write: string;
+    outside_after_write: string;
+    second_write_changed: bool;
+    copy_listing: string;
+    copied_module: string;
+    copied_hidden: string;
+    script_runs: bool;
+    script_mode: u32;   // of a copied script. 0 on Windows
+    source_after_copy: string;
+    report: string;
+    replaced: string;
+    not_replaced: string;
+    not_replaced_problems: int;
+    for_windows, for_macos: string;
+    two_modules: string;
+    too_many: s32;
+}
+
+RESULT :: #run,stallable run_commands();
+
+MODULE :: #string END
+#import "Other";
+#assert(true, "a message");
+END
+MODULE_AFTER :: #string END
+#import "Other";
+#assert true "a message";
+END
+
+OWN :: "delete_directory_tree :: (x: int) -> bool { return true; }\nmain :: () { delete_directory_tree(1); }\n";
+
+TWO_MODULES :: "#import \"Basic\";\n#import,file \"own_new.jai\";\nmain :: () { x: int = New(int, initialized = 3); }\n";
+
+reporting_changes_nothing :: (t: *Test) {
+    expect_equal(RESULT.report_only, 1);
+    expect(RESULT.unchanged_by_report);
+} @test
+
+write_changes_only_what_is_named :: (t: *Test) {
+    expect_equal(RESULT.wrote, 0);
+    expect_equal(RESULT.after_write, MODULE_AFTER);
+    expect_equal(RESULT.outside_after_write, MODULE, "a library that wasn't named");
+    expect_equal(RESULT.wrote_again, 0);
+    expect(!RESULT.second_write_changed);
+} @test
+
+output_is_a_whole_copy :: (t: *Test) {
+    expect_equal(RESULT.copied, 1, "something is left in it");
+    expect_equal(RESULT.copy_listing, ".github/form.jai LICENSE libs/One/data.bin libs/One/module.jai libs/One/tests/test.jai libs/Other/module.jai libs/Three/module.jai official_compatibility.txt");
+    expect_equal(RESULT.copied_module, MODULE_AFTER);
+    expect_equal(RESULT.copied_hidden, MODULE, "what isn't this command's business is copied as it is");
+    expect_equal(RESULT.source_after_copy, MODULE);
+    expect(RESULT.script_runs, "a file that can be run stays one");
+} @test
+
+output_refuses_to_mix_with_what_is_there :: (t: *Test) {
+    expect_equal(RESULT.copied_again, 2);
+    expect_equal(RESULT.copied_inside, 2);
+    expect_equal(RESULT.bad_option, 2);
+    expect_equal(RESULT.no_such, 2);
+} @test
+
+// One imports Other, which is fine by itself and imports Three, which uses something missing. One's own tests do too.
+the_report_tells_libraries_apart :: (t: *Test) {
+    for string.[
+        "library\tOne\tnothing_found\tknown_not_to_work\n",
+        "library\tOther\tunknown\tknown_not_to_work\n",
+        "library\tThree\tknown_not_to_work\tknown_not_to_work\n",
+        "left\tOne\ttests\tknown\tJACKET_ONLY\ttests/test.jai:1\t",
+        "left\tOther\tmodule\tunknown\tJACKET_ONLY\tmodule.jai:2\t",
+        "left\tThree\tmodule\tknown\tJACKET_ONLY\tmodule.jai:1\t",
+    ] expect(contains(RESULT.report, it), tprint("no \"%\" in:\n%", it, RESULT.report));
+} @test
+
+a_replacement_takes_the_place_of_the_standard_procedure_only :: (t: *Test) {
+    expect_equal(RESULT.replaced, "#import \"File_Utilities\";\nOurs :: struct { delete_tree :: (path: string) -> bool { return true; } }\nmain :: () { Ours.delete_tree(\"x\"); }\n");
+    expect_equal(RESULT.not_replaced, OWN);
+    expect_equal(RESULT.not_replaced_problems, 1, "it can't be told, and it says so");
+} @test
+
+// A library name is judged by the systems that load its file, which only the compile shows here.
+the_systems_that_load_a_file_count :: (t: *Test) {
+    expect_equal(RESULT.for_windows, "w :: #system_library \"m\";\n");
+    expect_equal(RESULT.for_macos, "k :: #system_library \"AppKit\";\nm :: #system_library \"libm\";\n");
+} @test
+
+// Two modules have a New, and the compiler names the standard library's for a call that goes to the other.
+two_modules_with_a_procedure_of_one_name :: (t: *Test) {
+    expect_equal(RESULT.two_modules, TWO_MODULES);
+} @test
+
+a_big_job_is_refused_until_asked_for :: (t: *Test) {
+    expect_equal(RESULT.too_many, 2);
+} @test
+
+a_generator_hears_what_is_left :: (t: *Test) {
+    push_allocator(temp);
+    fine := Translate.translate_text("S :: struct { f: () #c_call #align 8; }\n");
+    expect_equal(fine.text, "S :: struct { f: () #c_call; }\n");
+    expect_equal(Translate.what_is_left(fine, "x.jai"), "");
+    expect(contains(Translate.what_is_left(Translate.translate_text("\nf: () #c_call #align 16;"), "x.jai"), "x.jai:2: "));
+    expect(contains(Translate.what_is_left(Translate.translate_text("("), "x.jai"), "can't be read"));
+} @test
+
+#scope_file
+
+#if OS == .WINDOWS {
+    make_executable :: (path: string) { }
+    is_executable :: (path: string) -> bool { return ends_with(path, "LICENSE"); }
+} else {
+    make_executable :: (path: string) { assert(Posix.chmod(temp_c_string(path), 0x1ED) == 0); }   // rwxr-xr-x
+    is_executable :: (path: string) -> bool {
+        info: Posix.stat_t;
+        return Posix.stat(temp_c_string(path), *info) == 0 && (info.st_mode & 0x49) != 0;
+    }
+}
+
+run_commands :: () -> Result {
+    r: Result;
+    base := tprint("%../.build/command", #filepath);
+    if is_directory(base) assert(delete_directory_tree(base), "can't clear %", base);
+    root := tprint("%/source", base);
+    put :: (path: string, text: string) {
+        make_directory_if_it_does_not_exist(path_strip_filename(path), recursive = true);
+        assert(write_entire_file(path, text), "can't write %", path);
+    }
+    get :: (path: string) -> string {
+        text, ok := read_entire_file(path, log_errors = false);
+        return ifx ok then text else "(not there)";
+    }
+    put(tprint("%/LICENSE", root), "ours\n");
+    make_executable(tprint("%/LICENSE", root));
+    put(tprint("%/.github/form.jai", root), MODULE);
+    put(tprint("%/.build/junk.jai", root), MODULE);
+    put(tprint("%/target/junk.txt", root), "junk");
+    put(tprint("%/libs/One/module.jai", root), MODULE);
+    put(tprint("%/libs/One/data.bin", root), "\x00\xff\r\n");
+    put(tprint("%/libs/One/tests/test.jai", root), "#import \"Extensions/Testing\";\n");
+    put(tprint("%/libs/Other/module.jai", root), "#import \"Three\";\nx: s128;\n");
+    put(tprint("%/libs/Three/module.jai", root), "#import \"Extensions/Json\";\n");
+    one := tprint("%/libs/One/module.jai", root);
+
+    r.report_only = run_command_line(.["-quiet", "-no_problems", "-text_only", root]);
+    r.unchanged_by_report = get(one) == MODULE;
+
+    copy := tprint("%/copy", base);
+    r.copied = run_command_line(.["-quiet", "-no_problems", "-text_only", "-output", copy, root]);
+    listing: [..] string;
+    for file_list(copy, recursive = true) array_add(*listing, slice(it, copy.count + 1, it.count - copy.count - 1));
+    quick_sort(listing, compare_strings);
+    r.copy_listing = replace(join(..listing, " "), "\\", "/");
+    r.script_runs = is_executable(tprint("%/LICENSE", copy)) && !is_executable(tprint("%/libs/One/data.bin", copy));
+    r.copied_module = get(tprint("%/libs/One/module.jai", copy));
+    r.copied_hidden = get(tprint("%/.github/form.jai", copy));
+    r.source_after_copy = get(one);
+    r.report = get(tprint("%/official_compatibility.txt", copy));
+    r.copied_again = run_command_line(.["-text_only", "-output", copy, root]);
+    r.copied_inside = run_command_line(.["-text_only", "-output", tprint("%/inside", root), root]);
+    r.bad_option = run_command_line(.["-wrong", root]);
+    r.no_such = run_command_line(.["-text_only", tprint("%/nowhere", root)]);
+
+    put(tprint("%/libs/Other/module.jai", root), MODULE);
+    r.wrote = run_command_line(.["-quiet", "-text_only", "-write", one]);
+    r.after_write = get(one);
+    r.outside_after_write = get(tprint("%/libs/Other/module.jai", root));
+    r.wrote_again = run_command_line(.["-quiet", "-text_only", "-write", one]);
+    r.second_write_changed = get(one) != r.after_write;
+
+    put(tprint("%/systems/main.jai", base), "#if OS == .WINDOWS #load \"windows.jai\";\n#if OS == .MACOS { #load \"macos.jai\"; }\nmain :: () { }\n");
+    put(tprint("%/systems/windows.jai", base), "w :: #system_library \"m\";\n");
+    put(tprint("%/systems/macos.jai", base), "k :: #system_library \"AppKit\";\nm :: #system_library \"m\";\n");
+    assert(run_command_line(.["-quiet", "-write", tprint("%/systems", base)]) == 0);
+    r.for_windows = get(tprint("%/systems/windows.jai", base));
+    r.for_macos = get(tprint("%/systems/macos.jai", base));
+
+    put(tprint("%/two/main.jai", base), TWO_MODULES);
+    put(tprint("%/two/own_new.jai", base), "New :: ($T: Type, spare := \"\", initialized: int) -> int { return initialized; }\n");
+    run_command_line(.["-quiet", "-no_problems", "-write", tprint("%/two", base)]);
+    r.two_modules = get(tprint("%/two/main.jai", base));
+
+    for 0..MOST_PROGRAMS put(tprint("%/many/p%.jai", base, it), "f :: () -> int, int { return f(); }\nmain :: () { }\n");
+    r.too_many = run_command_line(.["-quiet", tprint("%/many", base)]);
+
+    replace_in :: (path: string, text: string) -> Translate.Translation {
+        assert(write_entire_file(path, text));
+        facts: Translate.Facts;
+        program: Translate.Program;
+        array_add(*program.files, path);
+        Translate.gather_facts(*facts, .[program], .[.{OS, CPU}], .[]);
+        return Translate.translate_text(text, path, .{facts = *facts, replacements = .[.{"delete_directory_tree", "Ours.delete_tree"}]});
+    }
+    r.replaced = replace_in(tprint("%/replace.jai", base), "#import \"File_Utilities\";\nOurs :: struct { delete_tree :: (path: string) -> bool { return true; } }\nmain :: () { delete_directory_tree(\"x\"); }\n").text;
+    own := replace_in(tprint("%/own.jai", base), OWN);
+    r.not_replaced = own.text;
+    r.not_replaced_problems = own.problems.count;
+    return r;
+}

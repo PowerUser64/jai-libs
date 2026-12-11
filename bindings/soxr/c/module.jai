@@ -136,32 +136,35 @@ soxr_set_error :: (unknown0: soxr_t, unknown1: soxr_error_t) -> soxr_error_t #c_
 soxr_set_num_channels :: (unknown0: soxr_t, unknown1: u32) -> soxr_error_t #c_call #foreign soxr_lib;
 
 #scope_file
-#assert(size_of(soxr_io_spec) == 32);
-#assert(align_of(soxr_io_spec) == 8);
-#assert(offset_of(soxr_io_spec, "itype") == 0);
-#assert(offset_of(soxr_io_spec, "otype") == 4);
-#assert(offset_of(soxr_io_spec, "scale") == 8);
-#assert(offset_of(soxr_io_spec, "e") == 16);
-#assert(offset_of(soxr_io_spec, "flags") == 24);
-#assert(size_of(soxr_quality_spec) == 48);
-#assert(align_of(soxr_quality_spec) == 8);
-#assert(offset_of(soxr_quality_spec, "precision") == 0);
-#assert(offset_of(soxr_quality_spec, "phase_response") == 8);
-#assert(offset_of(soxr_quality_spec, "passband_end") == 16);
-#assert(offset_of(soxr_quality_spec, "stopband_begin") == 24);
-#assert(offset_of(soxr_quality_spec, "e") == 32);
-#assert(offset_of(soxr_quality_spec, "flags") == 40);
-#assert(size_of(soxr_runtime_spec) == 32);
-#assert(align_of(soxr_runtime_spec) == 8);
-#assert(offset_of(soxr_runtime_spec, "log2_min_dft_size") == 0);
-#assert(offset_of(soxr_runtime_spec, "log2_large_dft_size") == 4);
-#assert(offset_of(soxr_runtime_spec, "coef_size_kbytes") == 8);
-#assert(offset_of(soxr_runtime_spec, "num_threads") == 12);
-#assert(offset_of(soxr_runtime_spec, "e") == 16);
-#assert(offset_of(soxr_runtime_spec, "flags") == 24);
+#run check_layout(type_info(Layout_Of(soxr_io_spec)), 32, 8, string.["itype", "otype", "scale", "e", "flags"], int.[0, 4, 8, 16, 24]);
+#run check_layout(type_info(Layout_Of(soxr_quality_spec)), 48, 8, string.["precision", "phase_response", "passband_end", "stopband_begin", "e", "flags"], int.[0, 8, 16, 24, 32, 40]);
+#run check_layout(type_info(Layout_Of(soxr_runtime_spec)), 32, 8, string.["log2_min_dft_size", "log2_large_dft_size", "coef_size_kbytes", "num_threads", "e", "flags"], int.[0, 4, 8, 12, 16, 24]);
 #scope_export
 // C's `unsigned long`: 32 bits on Windows, 64 elsewhere.
 #if OS == .WINDOWS C_Ulong :: u32; else C_Ulong :: u64;
 
 #scope_file
 #load "link.jai";
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";

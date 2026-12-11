@@ -1,5 +1,6 @@
 // Fails on code forms that Jacket accepts but the official Jai compiler rejects, so main keeps to forms both accept.
-// Each form was probed on the official compiler (tests/official/diff_*.jai on ci/jai-compat; report of 2026-12-10):
+// P1 to P8 were probed on the official compiler (tests/official/ on ci/jai-compat; reports of 2026-12-10). P9 and P10 were not:
+// they are what Jacket's own documents say is Jacket's alone (docs/OFFICIAL_JAI_COMPATIBILITY.md there, entries 23, 24 and 28).
 //
 //   P1  #assert(expr, "message")            write  #assert expr "message";
 //   P2  return f(...) forwarding several return values from a procedure that returns several: destructure, then return them
@@ -7,10 +8,16 @@
 //   P4  #align on a procedure-typed field or variable ("Invalid directive in procedure header")
 //   P5  #scope_file, #scope_module or #scope_export inside an #expand body (for_expansion included)
 //   P6  #module_parameters inside #if (or any block): put it at the module's top level
-//   P7  NewArray with a named argument: use positional arguments
+//   P7  NewArray or New with a named argument: NewArray takes positional arguments. For New(T, initialized = false), write
+//       NewArray(1, T, false)
 //   P8  #system_library or #library,system naming a library without its "lib" prefix ("m" for libm) where the branch can
 //       run on Linux or macOS. Windows-only branches keep their names ("kernel32"); a macOS-only branch may name a
 //       framework (a capitalized name such as "CoreFoundation"). Systems this repository doesn't target don't count.
+//   P9  a name only Jacket has (BUILD_OS, BUILD_CPU, black_box), its ordered atomics declared with #intrinsic, or a note only
+//       Jacket's compiler acts on (@Interpolates, @Module_Asm). A file's own declaration of such a name is its own
+//   P10 #import "Extensions/..." in a library module. Tests, tools, examples, benches and build.jai are left out for now
+//       The ordered atomics, the notes and P10 are fine inside `#if #exists(BUILD_OS) { ... }`, which only Jacket compiles; more
+//       conditions may follow with &&, and its else isn't covered.
 //
 // It reads Jai source as tokens, so comments, strings and here-strings never match.
 //
@@ -226,9 +233,62 @@ PATTERN_NAMES :: string.[
     "#align on a procedure type: remove it (pad explicitly if the offset would change)",
     "scope directive inside an #expand body or for_expansion",
     "#module_parameters inside #if or a block: put it at the module's top level",
-    "NewArray with a named argument: use positional arguments",
+    "NewArray or New with a named argument: use NewArray with positional arguments",
     "system library named without its \"lib\" prefix where the branch can run on Linux or macOS",
+    "a name or note only Jacket has",
+    "a library module imports one of Jacket's Extensions",
 ];
+
+PATTERN_COUNT :: 10;
+
+JACKET_NAMES :: string.["BUILD_OS", "BUILD_CPU", "black_box"];
+JACKET_NOTES :: string.["Interpolates", "Module_Asm"];
+
+// Whether an #if condition can hold only with Jacket: #exists(BUILD_OS), alone or with more conditions joined by &&.
+is_jacket_gate :: (cond: [] Token) -> bool {
+    depth := 0;
+    found := false;
+    for k, n: cond {
+        if k.kind == .PUNCT && depth == 0 && k.text == "||" return false;
+        if k.kind == .PUNCT && (k.text == "(" || k.text == "[") depth += 1;
+        else if k.kind == .PUNCT && (k.text == ")" || k.text == "]") depth -= 1;
+        if depth != 0 || k.text != "#exists" || n + 3 >= cond.count continue;
+        starts := n == 0 || cond[n-1].text == "&&";
+        ends := n + 4 == cond.count || cond[n+4].text == "&&";
+        if starts && ends && cond[n+1].text == "(" && cond[n+2].text == "BUILD_OS" && cond[n+3].text == ")" found = true;
+    }
+    return found;
+}
+
+// Whether the file declares `name` itself: a constant, variable, member, parameter or enum value.
+declares :: (t: [] Token, name: string) -> bool {
+    for k, n: t {
+        if k.kind != .IDENT || k.text != name || n + 1 >= t.count continue;
+        next := t[n+1].text;
+        if next == "::" || next == ":" || next == ":=" return true;
+        if next == ";" && n > 0 && (t[n-1].text == "{" || t[n-1].text == ";") return true;
+    }
+    return false;
+}
+
+// Whether `name` is what this file calls a module it imports.
+is_module_name :: (t: [] Token, name: string) -> bool {
+    if name == "Basic" return true;
+    for k, n: t if k.kind == .IDENT && k.text == name && n + 2 < t.count && t[n+1].text == "::" && t[n+2].text == "#import" return true;
+    return false;
+}
+
+is_one_of :: (name: string, list: [] string) -> bool {
+    for list if it == name return true;
+    return false;
+}
+
+// Whether programs that use a library compile this file, as far as its path says.
+is_library_code :: (path: string) -> bool {
+    if path == "build.jai" return false;
+    for split(path, "/") if is_one_of(it, .["tests", "tools", "examples", "benches"]) return false;
+    return true;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Which operating systems a piece of code can be compiled for, as a bit set.
@@ -323,6 +383,7 @@ Frame :: struct {
     nret: int;              // PROC: how many values it returns
     ret_defaults: bool;     // PROC: some return values have defaults
     expand: bool;           // inside an #expand body
+    jacket: bool;           // inside `#if #exists(BUILD_OS) {`
     os: int;                // systems this code can be compiled for
     if_surely: int;         // IF: systems for which some #if of the chain so far is surely true
     stmt_if_os: int;        // a brace-less #if statement at this level: its systems, while it lasts (0: none)
@@ -354,10 +415,23 @@ scan :: (path: string, tokens: [] Token, findings: *[..] Finding, file_os := OS_
     }
 
     t := tokens;
+    // Every token, since the scan below passes over #if conditions. `#exists(NAME)` is how code asks whether it has the name.
+    for k, n: t {
+        if k.kind != .IDENT || !is_one_of(k.text, JACKET_NAMES) continue;
+        // `Basic.BUILD_OS` is the compiler's; `box.black_box` is a member, and `.BUILD_OS` an enum value.
+        if n > 0 && t[n-1].text == "." {
+            if n < 2 || t[n-2].kind != .IDENT || !is_module_name(t, t[n-2].text) continue;
+        } else if declares(t, k.text) continue;
+        if n > 1 && t[n-1].text == "(" && t[n-2].text == "#exists" continue;
+        add(k.line, 9, tprint("%: a name only Jacket has", k.text));
+    }
+
     marks := NewArray(t.count, Brace_Mark);
     headers := NewArray(t.count, Header);
     if_os := NewArray(t.count, int);       // for an IF brace: its systems
     if_surely := NewArray(t.count, int);   // for an IF brace: the chain's surely-true systems including it
+    if_jacket := NewArray(t.count, bool);  // for an IF brace: only Jacket compiles it
+    defer array_free(if_jacket);
     defer { array_free(marks); array_free(headers); array_free(if_os); array_free(if_surely); }
 
     stack: [..] Frame;
@@ -396,6 +470,7 @@ scan :: (path: string, tokens: [] Token, findings: *[..] Finding, file_os := OS_
 
         // A note (`@test`) after a declaration doesn't start a statement.
         if tok.kind == .PUNCT && tok.text == "@" && i + 1 < t.count && t[i+1].kind == .IDENT {
+            if is_one_of(t[i+1].text, JACKET_NOTES) && !stack[stack.count - 1].jacket add(tok.line, 9, tprint("@%: a note only Jacket acts on", t[i+1].text));
             stmt_start = starts;
             i += 2;
             continue;
@@ -430,6 +505,7 @@ scan :: (path: string, tokens: [] Token, findings: *[..] Finding, file_os := OS_
                 marks[body] = .IF;
                 if_os[body] = os;
                 if_surely[body] = chain_surely;
+                if has_cond if_jacket[body] = is_jacket_gate(array_view(t, j + 1, body - j - 1));
                 i = body;
                 continue;   // the brace itself is handled below
             }
@@ -446,7 +522,7 @@ scan :: (path: string, tokens: [] Token, findings: *[..] Finding, file_os := OS_
         if tok.kind == .PUNCT {
             if tok.text == "{" {
                 parent_frame := stack[stack.count - 1];
-                frame := Frame.{kind = .BLOCK, os = current_os(), expand = parent_frame.expand};
+                frame := Frame.{kind = .BLOCK, os = current_os(), expand = parent_frame.expand, jacket = parent_frame.jacket || if_jacket[i]};
                 if marks[i] == .PROC {
                     h := headers[i];
                     frame.kind = .PROC;
@@ -504,6 +580,8 @@ scan :: (path: string, tokens: [] Token, findings: *[..] Finding, file_os := OS_
                 continue;
             } else if tok.text == "#load" && i + 1 < t.count && t[i+1].kind == .STRING {
                 if loads array_add(loads, .{t[i+1].text, current_os()});
+            } else if tok.text == "#import" && i + 1 < t.count && t[i+1].kind == .STRING {
+                if begins_with(t[i+1].text, "Extensions/") && is_library_code(path) && !stack[stack.count - 1].jacket add(tok.line, 10, tprint("a library module imports \"%\", which only Jacket has", t[i+1].text));
             } else if tok.text == "#module_parameters" {
                 if stack.count > 1 || stmt_if_depth >= 0 || !starts add(tok.line, 6);
             } else if tok.text == "#system_library" || tok.text == "#library" {
@@ -540,9 +618,14 @@ scan :: (path: string, tokens: [] Token, findings: *[..] Finding, file_os := OS_
                         else add(tok.line, 2);
                     }
                 }
-            } else if tok.text == "NewArray" && i + 1 < t.count && t[i+1].text == "(" {
+            } else if (tok.text == "NewArray" || tok.text == "New") && i + 1 < t.count && t[i+1].text == "(" {
                 close := match_close(t, i + 1);
+                // `New(T,, allocator = a)` sets the context, not an argument.
+                for i+2..close-1 if t[it].text == "," && t[it].kind == .PUNCT && t[it+1].text == "," && t[it+1].kind == .PUNCT { close = it; break; }
                 if has_named_argument(t, i + 1, close) add(tok.line, 7);
+            } else if begins_with(tok.text, "atomic_") && ends_with(tok.text, "_order") && !stack[stack.count - 1].jacket && i + 1 < t.count && t[i+1].text == "::" {
+                end := statement_end(t, i + 1);
+                for i+2..end-1 if t[it].kind == .DIRECTIVE && t[it].text == "#intrinsic" { add(tok.line, 9, tprint("%: an intrinsic only Jacket has", tok.text)); break; }
             }
         }
         i += 1;
@@ -899,7 +982,7 @@ read_allowed :: () -> [..] Allowed, ok: bool {
         if l.count == 0 || begins_with(l, "#") continue;
         fields := split(l, "\t");
         if fields.count != 3 || !begins_with(fields[1], "P") {
-            print("%:%: expected three fields separated by tabs: path, pattern (P1-P8), source line\n", file, n + 1);
+            print("%:%: expected three fields separated by tabs: path, pattern (P1-P10), source line\n", file, n + 1);
             good = false;
             continue;
         }
@@ -969,11 +1052,13 @@ run_self_test :: () -> int {
             if at < 0 continue;
             rest := slice(line, at + 10, line.count - at - 10);
             for word: split(trim(rest), " ") {
-                if word.count != 2 || word[0] != #char "P" || word[1] < #char "1" || word[1] > #char "8" {
-                    print("%:%: bad expectation \"%\" (P1 to P8)\n", display, n + 1, word);
+                number, number_ok := 0, false;
+                if word.count > 1 && word[0] == #char "P" number, number_ok = string_to_int(slice(word, 1, word.count - 1));
+                if !number_ok || number < 1 || number > PATTERN_COUNT {
+                    print("%:%: bad expectation \"%\" (P1 to P%)\n", display, n + 1, word, PATTERN_COUNT);
                     return 1;
                 }
-                array_add(*expected, .{display, n + 1, word[1] - #char "0", false});
+                array_add(*expected, .{display, n + 1, number, false});
             }
         }
     }
@@ -989,11 +1074,11 @@ run_self_test :: () -> int {
     }
     for e: expected if !e.found { print("missed: %:%: P%\n", e.file, e.line, e.pattern); failures += 1; }
 
-    per: [9] int;
+    per: [PATTERN_COUNT + 1] int;
     for expected per[it.pattern] += 1;
-    print("self-test: % files, % expected findings (P1 % P2 % P3 % P4 % P5 % P6 % P7 % P8 %), % findings, % failures\n",
-        files.count, expected.count, per[1], per[2], per[3], per[4], per[5], per[6], per[7], per[8], findings.count, failures);
-    for p: 1..8 if per[p] == 0 { print("self-test: the fixtures have no case of P%\n", p); failures += 1; }
+    print("self-test: % files, % expected findings (P1 % P2 % P3 % P4 % P5 % P6 % P7 % P8 % P9 % P10 %), % findings, % failures\n",
+        files.count, expected.count, per[1], per[2], per[3], per[4], per[5], per[6], per[7], per[8], per[9], per[10], findings.count, failures);
+    for p: 1..PATTERN_COUNT if per[p] == 0 { print("self-test: the fixtures have no case of P%\n", p); failures += 1; }
     if failures > 0 { print("self-test: FAILED\n"); return 1; }
     print("self-test: OK\n");
     return 0;

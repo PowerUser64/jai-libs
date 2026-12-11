@@ -1,7 +1,14 @@
 # Findings kept for now: path, pattern, trimmed source line, separated by tabs. Each must still be found.
-# libs/shell is paused by the user (2026-12-10): fix these when work on it resumes.
-libs/shell/files.jai	P2	return os_mkdir_for_copy(from, to);
-libs/shell/platform_posix.jai	P2	if for_writing return os_open_write("/dev/null", false);
-libs/shell/platform_posix.jai	P2	return os_open_read("/dev/null");
-libs/shell/platform_windows.jai	P2	if for_writing return os_open_write("NUL", false);
-libs/shell/platform_windows.jai	P2	return os_open_read("NUL");
+# libs/shell: kept by the lead's decision (2026-12-11).
+libs/shell/module.jai	P10	Regex :: #import "Extensions/Regex";
+libs/shell/module.jai	P10	Io :: #import "Extensions/Io";
+# Going needs a JSON library, a regular expression engine or a test framework of our own.
+bindings/sqlite/orm/extras.jai	P10	Json :: #import "Extensions/Json";
+bindings/sqlite/orm/extras.jai	P10	Json :: #import "Extensions/Json";
+bindings/sqlite/orm/extras.jai	P10	Json :: #import "Extensions/Json";
+bindings/tree-sitter/module.jai	P10	Regex :: #import "Extensions/Regex";
+libs/testkit/module.jai	P10	#import "Extensions/Testing";
+# Exports a data symbol. Whether the official compiler has another way to is not known.
+libs/audio-plugin/au/export_au.jai	P9	__AUDIO_PLUGIN_AU_VIEW_FACTORY :: #run __Audio_Plugin_AU.view_factory_asm(__AUDIO_PLUGIN_TYPE.INFO, "jai_au_view_factory_version", "jai_au_view_factory_view"); @Module_Asm
+libs/audio-plugin/clap/export_clap.jai	P9	__AUDIO_PLUGIN_CLAP_ENTRY :: #run __Audio_Plugin_Clap.clap_entry_asm("audio_plugin_clap_init", "audio_plugin_clap_deinit", "audio_plugin_clap_get_factory"); @Module_Asm
+libs/audio-plugin/tests/shared_library/library.jai	P9	]); @Module_Asm

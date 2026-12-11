@@ -421,6 +421,11 @@ free_decoded_audio :: (audio: *Decoded_Audio) {
 
 #scope_file
 
+// list_devices relies on this alignment being 1: then, and only then, nothing is added around an ID that comes after a byte.
+// (The official compiler has no align_of.)
+Device_Id_After_A_Byte :: struct { byte: u8; id: Miniaudio_Device_Id; }
+#assert size_of(Device_Id_After_A_Byte) == size_of(Miniaudio_Device_Id) + 1;
+
 // What the C side's callback gets: everything needed to call the Jai procedure, in memory that doesn't move.
 Callback_Box :: struct {
     user: *void;
@@ -547,7 +552,8 @@ list_devices :: (audio: *Miniaudio_Context, kind: Miniaudio_Device_Kind, procedu
         src := *infos[it_index];
         it.name = copy_string(to_string(src.name.data));
         it.is_default = src.is_default != 0;
-        it.id = New(Miniaudio_Device_Id, initialized = false);
+        id := NewArray(1, Miniaudio_Device_Id, false); // not initialized: the next line writes all of it
+        it.id = id.data; // where the allocation starts, since the type's alignment is 1, so free_devices can free it
         memcpy(it.id, *src.id, size_of(Miniaudio_Device_Id));
     }
     return result, .{};

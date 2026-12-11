@@ -201,6 +201,18 @@ Add `examples/hello.jai`, which must run with no arguments or downloads, and exa
 
 Fence the examples in doc comments, ending in an `assert`, and `jacket test` runs them as tests.
 
+### Tests that change files
+
+On 2026-12-10 a test called `rm(home, recursive = true, force = true)`, trusting the guard it was testing to refuse. The guard was switched off at the time, and part of a real home folder was deleted. A test must be harmless even when the code it tests is wrong.
+
+- **Never aim a call that deletes, moves, overwrites or changes permissions at a real home, root, system or working folder,** not even to check that it's refused. Test a refusal by calling the code that decides it, with nothing that could carry it out: split the decision from the deletion, or give it a model of a file system in memory.
+- **Never pass a destructive command as text,** such as `"; rm -rf /"` to check quoting. Use `"; echo injected"`.
+- **Work in a new folder the test makes itself,** inside the one `jacket test` gives it. Not `/dev/shm`, not a fixed name in `/tmp`, not the working folder.
+- **Pass every path through a check before the call,** one that ends the program if the path is empty, outside that folder, has `.` or `..` in it, or goes through a link. [libs/shell/tests/helper/scratch.jai](../libs/shell/tests/helper/scratch.jai) does this: `rm(inside(path))`. The check must not use the library under test.
+- **A test with relative paths stops if it didn't get into its own folder.** Check after changing directory, not only the error it returned.
+- **Code that's been broken on purpose, to see a test fail, must have nothing real to delete.** If it decides or carries out a deletion, run it only against a model.
+- Keep tests on a real file system few: what only the system can show, such as permissions, links and read-only files.
+
 ## 7. Write the README
 
 Quick start first, with a program someone can paste. Then what you need, the API, how to regenerate, and the wrapped library's license. Only claim what has been run: list which platforms ran and which were only compile-checked.
@@ -230,7 +242,7 @@ Quick start first, with a program someone can paste. Then what you need, the API
    `jaic build.jai -interp -- examples <lib>` fetches what those files list before building, while `libs <lib>` fetches only what the library needs, and it fails if an example imports a library it doesn't declare. A module in a `modules/` folder beside the importing file, or beside the main program, counts as that and not as the library, when it holds `<name>.jai` or `<name>/module.jai`, as the compiler searches. Examples find libraries by relative paths inside this repository, which is fine: nobody needs to install them.
 
 2. Add `.github/workflows/mylib.yml`, modelled on [blake3.yml](../.github/workflows/blake3.yml). Its paths are its own folder, `tools/**` and the shared workflow files, not `build.jai`: the integration workflow runs `build.jai` over every library on all five platforms whenever `build.jai` or any `jai-libs.toml` changes.
-3. Use it in [tests/integration/all_bindings.jai](../tests/integration/all_bindings.jai) and [tests/demo/demo.jai](../tests/demo/demo.jai), which catch symbol clashes.
+3. Use it in [tests/integration/all_bindings.jai](../tests/integration/all_bindings.jai) and [tests/demo/demo.jai](../tests/demo/demo.jai), which catch symbol clashes. In the integration test, write `test_mylib`, whose checks' messages begin with `mylib: `, and call it from `main` with `run("mylib", test_mylib)`. It fails if a library with an archive, or one in `libs/`, has no such test.
 4. Add it to both tables in [README.md](../README.md): the libraries table, and the licenses table with its license.
 5. Publish: set `version` in `jai-libs.toml` and `VERSION` in `tools/fetch.jai`, push, then `gh workflow run publish-prebuilts.yml -f lib=mylib -f version=<version> --ref <your branch>`. For a library with an archive it builds on all five platforms from an empty `lib/`, and tests what it built. Then it makes the release's files (`mylib-<platform>.tar.gz`, `mylib-windows-x64.zip`, `mylib-<version>.json`, `SHA256SUMS`, and `mylib-<version>-source.tar.gz` when the manifest has `source`), uploads them to a draft `mylib-<version>`, checks the draft and publishes it, commits `tools/prebuilts.sha256`, and updates the package index. A library with nothing compiled gets `mylib-any.tar.gz` and `.zip`. Add `-f test=true` and a version like `1.2.3-test1` for a trial, which is a prerelease, stays out of the index and commits nothing. A version can be published only once, since releases can be immutable, so use `<version>-1` for a rebuild. Also add the library to `tests/packages/all_libraries.jai` and `tests/packages/programs.jai`. A copyleft library lists upstream's archives in `source = ["<url>#<sha256>"]`.
 
@@ -273,7 +285,7 @@ A compile-check proves little about linking or ABI. A platform only counts as wo
     | grep -vxE 'publish-prebuilts.yml|mirror-jacket.yml|packages.yml|platforms-check.yml' \
     | xargs -n1 gh workflow run -R PowerUser64/jai-libs --ref trunk
   ```
-- **Dispatching without Macs:** `gh workflow run mylib.yml --ref ci/me -f platforms=no-macos` (or `linux`). `integration` doesn't take this input. `consumer` does, for its `submodule` job: anything but `all`, or `-f submodule_only=true`, also skips its long five-platform `consumer` job.
+- **Dispatching without Macs:** `gh workflow run mylib.yml --ref ci/me -f platforms=no-macos` (or `linux`). `integration` takes this input too, and so does `consumer`, for its `submodule` job: anything but `all`, or `-f submodule_only=true`, also skips its long five-platform `consumer` job.
 
 A new workflow follows this by default through `_binding.yml`. One with its own matrix uses `plan: {uses: ./.github/workflows/_platforms.yml}` and `include: ${{ fromJSON(needs.plan.outputs.matrix) }}`, and never names a macOS runner: `platforms-check.yml` fails if it does. Declare the input with `workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}`.
 
@@ -542,7 +554,7 @@ Every README shows, in this order:
 A port is a library rewritten in Jai rather than bound, kept in `ports/<name>/`. It's laid out like a binding, minus `c/`, `lib/` and `vendor/`, and it meets the same requirements, Conventions and tests. Port only when the original is small enough to check line by line, and when binding it would be worse: C++ with no C API, say, or a dependency that can't be linked statically.
 
 - **License first.** A port is a derivative work, so it keeps the original's license, whatever this repository's is. Put the full terms in `LICENSE`, the attributions and any notices the original requires in `NOTICE`, and an SPDX line at the top of every source file. State the license in the README, and add the port to both tables in [README.md](../README.md): the libraries table, and the licenses table with its license.
-- **Keep copyleft out of everything else.** A GPL port must never be imported by another library, the integration test or the demo. In `build.jai`, give it an empty archive name; the combined programs only use `bindings/`.
+- **Keep copyleft out of everything else.** A GPL port must never be imported by another library, the integration test or the demo. In `build.jai`, give it an empty archive name; the combined programs only use `bindings/` and `libs/`.
 - **Name it for what it is,** and credit the original's authors in the README, not only in `NOTICE`.
 - **Test against the original.** Build the original as a reference, as `ports/staffpad-timestretch/tools/oracle` does, and commit its outputs as golden data, so the tests run without it.
 - **Workflow:** pure Jai has no archive to provide, so a port's workflow tests directly rather than through `_binding.yml`. See [staffpad-timestretch.yml](../.github/workflows/staffpad-timestretch.yml).

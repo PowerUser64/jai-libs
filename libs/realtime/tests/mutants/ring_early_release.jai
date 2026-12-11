@@ -5,6 +5,8 @@
 #import "realtime"()(REALTIME_TEST_MUTANT = 2);
 #import,dir "../shared";
 
+#assert REALTIME_TEST_ORDERED_ATOMICS "on Jacket the library uses the ordered atomics";
+
 main :: () {
     for attempt: 1..20 {
         result := ring_stress(1_000_000, capacity = 16, max_chunk = 8);

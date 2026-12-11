@@ -49,7 +49,7 @@ pipefail_and_sigpipe :: (t: *Test) {
 } @test @only(.LINUX,.MACOS)
 
 stdin_from_text_and_file :: (t: *Test) {
-    path := copy_string(tprint("%/in.txt", temp_dir(t)),, temp);
+    path := tprint("%/in.txt", scratch(t));
     big := talloc_string(3_000_000);
     for 0..big.count-1 big[it] = cast(u8) (#char "a" + it % 26);
     c := cmd("wc", "-c");
@@ -104,13 +104,13 @@ kill_a_job :: (t: *Test) {
 } @test @only(.LINUX,.MACOS)
 
 arguments_are_never_split :: (t: *Test) {
-    text, error := output(cmd("printf", "[%s]", "a b", "$HOME", "*", "; rm -rf /", ""));
+    text, error := output(cmd("printf", "[%s]", "a b", "$HOME", "*", "; echo injected", ""));
     defer free(text);
-    expect_equal(text, "[a b][$HOME][*][; rm -rf /][]");
+    expect_equal(text, "[a b][$HOME][*][; echo injected][]");
 } @test @only(.LINUX,.MACOS)
 
 dir_and_clear_env :: (t: *Test) {
-    root := copy_string(temp_dir(t),, temp);
+    root := scratch(t);
     c := cmd("pwd");
     c.dir = root;
     text, error := output(c);

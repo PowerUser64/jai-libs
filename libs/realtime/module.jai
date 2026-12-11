@@ -22,7 +22,8 @@
 //
 // Memory orderings are written out per operation, with the reason, beside each atomic access. They use the compiler's
 // ordered atomic intrinsics (`atomic_load_order` and friends, declared in atomics.jai), because the stdlib's Atomics
-// module offers only sequentially consistent operations; where those are what's needed they are used as they are.
+// module offers only sequentially consistent operations. A compiler without those intrinsics gets the stdlib's: see
+// "Memory orderings" in the README.
 
 // test: skip_on(.WASM, reason = "needs threads")
 
@@ -49,3 +50,8 @@ realtime_version :: () -> string {
 #load "triple_buffer.jai";
 #load "seqlock.jai";
 #load "pool.jai";
+
+// For the programs in tests that build a variant, to check that they got the atomics they are about.
+#if REALTIME_TEST_MUTANT != MUTANT_NONE {
+    REALTIME_TEST_ORDERED_ATOMICS :: ORDERED_ATOMICS;
+}

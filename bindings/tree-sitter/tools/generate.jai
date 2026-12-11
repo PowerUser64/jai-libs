@@ -6,6 +6,7 @@
 // grammars' `tree_sitter_<name>` functions are declared too: api.h doesn't name them.
 #import "Basic";
 #import "Bindings_Generator";
+Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 #import "String";
 #import "File";
 
@@ -65,4 +66,5 @@ main :: () {
         print("error: c/module.jai has a top-level global, which the generator can't link: %\n", line);
         exit(1);
     }
+    Translate.translate_generated_file("c/module.jai");
 }

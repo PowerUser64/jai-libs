@@ -9,15 +9,34 @@ REALTIME_CACHE_LINE :: 128;
 
 #scope_module
 
-// The compiler's ordered atomic intrinsics. The last argument is a compile-time memory order, with the values of
-// C11's memory_order (minus consume): RELAXED, ACQUIRE, RELEASE, ACQ_REL, SEQ_CST. A compare-exchange takes
-// `success | failure << 4`. The stdlib's `atomic_load`, `atomic_store`, `atomic_exchange` and `compare_and_swap`
-// are the same operations fixed at SEQ_CST.
-atomic_load_order :: (pointer: *$T, order: s64) -> T #intrinsic;
-atomic_store_order :: (pointer: *$T, value: T, order: s64) #intrinsic;
-atomic_exchange_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic;
-atomic_fetch_add_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic;
-atomic_compare_exchange_order :: (pointer: *$T, expected: T, value: T, orders: s64) -> (bool, T) #intrinsic;
+// Atomics with a memory order. The last argument is a compile-time order, with the values of C11's memory_order (minus
+// consume): RELAXED, ACQUIRE, RELEASE, ACQ_REL, SEQ_CST. A compare-exchange takes `success | failure << 4`, and returns
+// whether it stored `value` and, if it didn't, a value the target held.
+//
+// Jacket has them as intrinsics. The official compiler isn't known to, so there they are the plain atomics, which take no
+// order and which a probe found in it (one thread, 8-byte integers, linux-x64). `order` is the weakest order that is correct at each call, so a stronger one is
+// correct too, and Jacket's plain atomics are SEQ_CST, the strongest. What order the official compiler's have is not
+// documented where we can read it: see "Memory orderings" in the README. BUILD_OS is a name only Jacket declares.
+#if #exists(BUILD_OS) && REALTIME_TEST_MUTANT != VARIANT_PLAIN_ATOMICS {
+    atomic_load_order :: (pointer: *$T, order: s64) -> T #intrinsic;
+    atomic_store_order :: (pointer: *$T, value: T, order: s64) #intrinsic;
+    atomic_exchange_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic;
+    atomic_fetch_add_order :: (pointer: *$T, value: T, order: s64) -> T #intrinsic;
+    atomic_compare_exchange_order :: (pointer: *$T, expected: T, value: T, orders: s64) -> (bool, T) #intrinsic;
+    ORDERED_ATOMICS :: true;
+} else {
+    #import "Atomics";
+    ORDERED_ATOMICS :: false;
+    atomic_load_order :: inline (pointer: *$T, order: s64) -> T { return atomic_load(pointer); }
+    atomic_store_order :: inline (pointer: *$T, value: T, order: s64) { atomic_store(pointer, value); }
+    atomic_exchange_order :: inline (pointer: *$T, value: T, order: s64) -> T { return atomic_exchange(pointer, value); }
+    atomic_fetch_add_order :: inline (pointer: *$T, value: T, order: s64) -> T { return atomic_add(pointer, value); }
+    atomic_compare_exchange_order :: inline (pointer: *$T, expected: T, value: T, orders: s64) -> (bool, T) {
+        stored := compare_and_swap(pointer, expected, value);
+        if stored return true, expected;
+        return false, atomic_load(pointer);
+    }
+}
 
 // The deliberately broken variants the tests build (REALTIME_TEST_MUTANT in module.jai):
 MUTANT_NONE :: 0;
@@ -27,6 +46,8 @@ MUTANT_TRIPLE_NO_SWAP :: 3; // the triple buffer's writer keeps writing the slot
 MUTANT_SEQLOCK_NO_RECHECK :: 4; // a seqlock read doesn't check the sequence again after copying
 MUTANT_POOL_FALLBACK :: 5; // an empty pool falls back to the allocator init used
 MUTANT_POOL_NO_TAG :: 6; // the pool's free list has no ABA tag
+// Not broken: on Jacket, use the plain atomics the official compiler gets, so the tests cover them.
+VARIANT_PLAIN_ATOMICS :: 7;
 
 RELAXED :: 0;
 SEQ_CST :: 4;

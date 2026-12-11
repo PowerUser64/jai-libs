@@ -8,6 +8,7 @@
 #import "File";
 #import "String";
 #import "Bindings_Generator";
+Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 OUTPUT :: "c/module.jai";
 
@@ -61,7 +62,7 @@ main :: () {
         print("error: expected % unsigned longs in %, found %; check the header for new ones\n", EXPECTED_REPLACEMENTS, OUTPUT, replaced);
         exit(1);
     }
-    if !write_entire_file(OUTPUT, text) {
+    if !write_entire_file(OUTPUT, Translate.translate_generated(text, OUTPUT)) {
         print("error: cannot write %\n", OUTPUT);
         exit(1);
     }
