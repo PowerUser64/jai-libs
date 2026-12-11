@@ -5,8 +5,12 @@
 //   jaic tests/integration/all_bindings.jai -import_dir bindings -import_dir libs -exe tests/integration/all_bindings.bin
 // It runs from any folder: the files it writes go beside the program, and it finds the repository from there.
 //
-// whisper and llama run their model checks when their models are present (`tools/fetch_model.jai` in each), in
-// bindings/<name>/models or in WHISPER_MODELS and LLAMA_MODELS, and say they skipped them otherwise.
+// sherpa-onnx, whisper and llama run their model checks when their models are present (`tools/fetch_model.jai` in each,
+// `vad` for sherpa-onnx), in bindings/<name>/models or in SHERPA_ONNX_MODELS, WHISPER_MODELS and LLAMA_MODELS. Otherwise
+// they're skipped, and the last lines say so. With JAI_LIBS_REQUIRE_MODELS set, as in CI, a missing model is a failure.
+//
+// Each test is named for the libraries it checks, and the last one compares those names with the repository's folders,
+// so a library that isn't in this program, or whose test isn't called, fails it.
 //
 // Not here: the format bindings lv2, vst3, clap and audio-unit, which are types for building plugins; audio-plugin's
 // GUI; ports/staffpad-timestretch, which is GPL (see the root README); and libs/shell.
@@ -54,18 +58,45 @@ Realtime :: #import "realtime";
 Testkit :: #import "testkit";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../../bindings/ffmpeg/examples/sample.jai";
+#load "../loudness_match.jai";
 
+checks := 0;
 failures := 0;
-skipped := 0;
+skips: [..] string;
+messages: [..] string;  // what the running test has checked or skipped
+covered: [..] string;   // the libraries tested so far, by folder name
 
 // The folder holding this program, ending in a slash: tests/integration/ when built by build.jai. Files it writes go
 // here, and the repository is found from here, so the program runs from any working directory.
 HERE: string;
 REPO: string;
 
-check :: (ok: bool, what: string, loc := #caller_location) {
+check :: (ok: bool, what: string) {
     print("%  %\n", ifx ok then "ok  " else "FAIL", what);
+    checks += 1;
     if !ok failures += 1;
+    array_add(*messages, copy_string(what));
+}
+
+// A check that needs a model that isn't here.
+skip :: (what: string) {
+    if environment_variable("JAI_LIBS_REQUIRE_MODELS") { check(false, tprint("%, and JAI_LIBS_REQUIRE_MODELS is set", what)); return; }
+    print("skip  %\n", what);
+    array_add(*skips, copy_string(what));
+    array_add(*messages, copy_string(what));
+}
+
+// Runs a test of `libraries`, folder names with spaces between, or names like sqlite/vector for part of one. It must
+// check each: at least one message begins with the name and a colon.
+run :: (libraries: string, test: ()) {
+    messages.count = 0;
+    test();
+    for library: split(libraries, " ") {
+        tested := false;
+        for messages if begins_with(it, tprint("%:", library)) tested = true;
+        if tested array_add(*covered, copy_string(library));
+        else check(false, tprint("%: its test checks nothing", library));
+    }
 }
 
 // BLAKE3 against the official vector for empty input.
@@ -115,7 +146,7 @@ Add :: #type (a: s32, b: s32) -> s32 #c_call;
 
 test_llvm :: () {
     jit, jit_error := Llvm.llvm_jit_create();
-    check(!jit_error, "llvm: create JIT");
+    check(!jit_error, "llvm-faust: create JIT");
     defer Llvm.close(*jit);
     ctx := jit.llvm_context;
     m := Llvm.module_create(ctx, "integration");
@@ -126,12 +157,12 @@ test_llvm :: () {
     add := Llvm.add_function(m, "add", Llvm.function_type(i32, .[i32, i32]));
     Llvm.position_at_end(b, Llvm.append_block(ctx, add, "entry"));
     Llvm.build_ret(b, Llvm.build_add(b, Llvm.function_param(add, 0), Llvm.function_param(add, 1), "sum"));
-    check(!Llvm.verify_module(m), "llvm: module verifies");
+    check(!Llvm.verify_module(m), "llvm-faust: module verifies");
     add_error := Llvm.jit_add_module(*jit, *m);
-    check(!add_error, "llvm: JIT accepts module");
+    check(!add_error, "llvm-faust: JIT accepts module");
     fn, lookup_error := Llvm.jit_lookup(*jit, "add", Add);
-    check(!lookup_error, "llvm: lookup");
-    check(fn(40, 2) == 42, "llvm: JIT-compiled add(40, 2) == 42");
+    check(!lookup_error, "llvm-faust: lookup");
+    check(fn(40, 2) == 42, "llvm-faust: JIT-compiled add(40, 2) == 42");
 }
 
 // sherpa-onnx's WAV code round-trips a known sine wave. No model is needed.
@@ -142,18 +173,74 @@ test_sherpa :: () {
     for * samples it.* = cast(float32) (0.5 * sin(TAU64 * 440.0 * it_index / 16000.0));
     view: [] float32 = samples;
     encoded, encode_error := Sherpa.write_wave_to_memory(view, 16000,, temp);
-    check(!encode_error, "sherpa: wave encoded");
-    check(encoded.count > N, "sherpa: wave has data");
+    check(!encode_error, "sherpa-onnx: wave encoded");
+    check(encoded.count > N, "sherpa-onnx: wave has data");
     wave, error := Sherpa.read_wave_from_memory(encoded);
-    check(!error, "sherpa: wave decoded");
+    check(!error, "sherpa-onnx: wave decoded");
     defer Sherpa.close(*wave);
-    check(wave.samples.count == N && wave.sample_rate == 16000, "sherpa: wave shape");
+    check(wave.samples.count == N && wave.sample_rate == 16000, "sherpa-onnx: wave shape");
     largest: float32;
     for wave.samples largest = max(largest, abs(it - samples[it_index]));
-    check(largest < 0.001, "sherpa: samples within 16-bit rounding");
+    check(largest < 0.001, "sherpa-onnx: samples within 16-bit rounding");
 }
 
-// FFmpeg encodes a clip and decodes it again. The decoded pixels and file are hashed by BLAKE3 and logged in SQLite.
+// sherpa-onnx's neural networks run in this process beside onnxruntime's, ggml's and everyone's C++ runtimes: Silero's
+// voice detector finds the speech in JFK's inaugural address. EXPECTED is what upstream's own build gives with the same
+// settings (the sherpa-onnx 2.0.3 wheel from PyPI), in samples at 16 kHz: "And so my fellow Americans", "what your country
+// can do for you", "ask what you can do for your country". The detector stays open while the other libraries run, and
+// must hear the same at the end.
+vad: Sherpa.Vad;
+address: Sherpa.Sherpa_Wave;
+
+hears_the_address :: (detector: Sherpa.Vad) -> bool, heard: string {
+    EXPECTED :: int.[4576, 31968,  85984, 36576,  130528, 45472];   // start, length
+    segments, error := Sherpa.find_speech(detector, address.samples);
+    defer Sherpa.free_segments(*segments);
+    same := error == "" && segments.count * 2 == EXPECTED.count;
+    heard: String_Builder;
+    for segments {
+        if same && (it.start != EXPECTED[it_index * 2] || it.samples.count != EXPECTED[it_index * 2 + 1]) same = false;
+        // Each segment holds the recording's own samples.
+        if same && (address.samples[it.start + 1000] != it.samples[1000] || it.samples[1000] == 0) same = false;
+        print_to_builder(*heard, "% + %, ", it.start, it.samples.count);
+    }
+    return same, tprint("%1%2", builder_to_string(*heard,, temp), error);
+}
+
+test_sherpa_vad :: () {
+    model := tprint("%/silero_vad_v5.onnx", model_folder("SHERPA_ONNX_MODELS", "sherpa-onnx"));
+    wav := tprint("%/jfk.wav", model_folder("WHISPER_MODELS", "whisper"));
+    if !file_exists(model) { skip(tprint("sherpa-onnx/vad: no %", model)); return; }
+    if !file_exists(wav) { skip(tprint("sherpa-onnx/vad: no %", wav)); return; }
+    wave_error, error: string;
+    address, wave_error = Sherpa.read_wave(wav);
+    check(wave_error == "" && address.samples.count == 176000 && address.sample_rate == 16000, "sherpa-onnx/vad: read jfk.wav, 11 s at 16 kHz");
+    vad, error = Sherpa.open_vad(Sherpa.vad_config_from_file(model));
+    check(error == "", tprint("sherpa-onnx/vad: open silero_vad_v5.onnx %", error));
+    if wave_error || error return;
+    same, heard := hears_the_address(vad);
+    check(same, tprint("sherpa-onnx/vad: speech where upstream's build finds it (%)", heard));
+    quiet := NewArray(3 * 16000, float32,, temp);
+    silence, silence_error := Sherpa.find_speech(vad, quiet);
+    check(silence_error == "" && silence.count == 0, "sherpa-onnx/vad: no speech in silence");
+}
+
+// After every other library has run: the detector opened before them, and one opened now.
+test_sherpa_vad_again :: () {
+    defer Sherpa.close(*address);
+    defer Sherpa.close(*vad);
+    if !vad.handle { skip("sherpa-onnx/vad-last: no detector from the first test"); return; }
+    same, heard := hears_the_address(vad);
+    check(same, tprint("sherpa-onnx/vad-last: the same speech after every other library has run (%)", heard));
+    fresh, error := Sherpa.open_vad(Sherpa.vad_config_from_file(tprint("%/silero_vad_v5.onnx", model_folder("SHERPA_ONNX_MODELS", "sherpa-onnx"))));
+    defer Sherpa.close(*fresh);
+    if error { check(false, error); return; }
+    same, heard = hears_the_address(fresh);
+    check(same, tprint("sherpa-onnx/vad-last: and from a detector opened now (%)", heard));
+}
+
+// FFmpeg encodes a clip and decodes it again. Each decoded picture must be the one drawn, whose luma the BT.601 formula
+// gives, and BLAKE3's digest of them all goes into SQLite.
 test_ffmpeg :: () {
     set_ffmpeg_log_level(.ERROR);
     path := tprint("%.clip.mp4", HERE);
@@ -163,28 +250,49 @@ test_ffmpeg :: () {
     media, open_error := open_media(path);
     check(open_error.code == 0, "ffmpeg: reopened the clip");
     defer close(*media);
+    WIDTH :: 320;
+    HEIGHT :: 240;
     count := 0;
+    worst_row: float64;
+    luma: [..] u8;
+    defer array_free(luma);
     h: Blake3.Hasher;
     Blake3.init(*h);
     for frame: video_frames(*media) {
-        plane := plane_row(video_plane(frame, 0), 0);
-        Blake3.update(*h, plane);
+        if frame.width != WIDTH || frame.height != HEIGHT || frame.pixel_format != .YUV420P break;
+        for y: 0..HEIGHT - 1 {
+            off: float64;
+            row := array_view(plane_row(video_plane(frame, 0), y), 0, WIDTH);
+            Blake3.update(*h, row);
+            array_add(*luma, ..row);
+            for x: 0..WIDTH - 1 {
+                // What write_sample_clip draws.
+                red   := (x + count * 4) & 255;
+                green := (y + count * 2) & 255;
+                blue  := (x + y) & 255;
+                off += abs(row[x] - (16 + (65.481 * red + 128.553 * green + 24.966 * blue) / 255));
+            }
+            worst_row = max(worst_row, off / WIDTH);
+        }
         count += 1;
     }
     check(count == 50, tprint("ffmpeg: decoded % video frames, expected 2 s at 25 fps", count));
+    check(count && worst_row < 5, tprint("ffmpeg: every row of every decoded picture is the one drawn (the worst is off by % of 219 levels on average)", worst_row));
 
     db := Sqlite.open_sqlite(":memory:");
     defer Sqlite.close(*db);
     Sqlite.exec(db, "create table clips(frames int, digest text)");
     Sqlite.exec(db, "insert into clips values (?, ?)", count, Blake3.to_hex(Blake3.finalize(*h)));
-    q := Sqlite.prepare(db, "select frames, length(digest) from clips");
+    q := Sqlite.prepare(db, "select frames, digest from clips");
     defer Sqlite.close(*q);
     has_row := Sqlite.step(q);
-    check(has_row && Sqlite.column(q, 0, int) == count && Sqlite.column(q, 1, int) == 64, "ffmpeg: results stored in sqlite");
+    check(has_row && Sqlite.column(q, 0, int) == 50 && luma.count == 50 * WIDTH * HEIGHT && Sqlite.column(q, 1, string) == Blake3.to_hex(Blake3.hash(luma)),
+          "ffmpeg: sqlite holds the digest of every decoded row");
 }
 
 // Faust compiles DSP through its own LLVM, with its embedded standard library, in the same process as the JIT above.
-// Its output then travels: Faust -> sherpa-onnx writes a WAV -> FFmpeg decodes it -> BLAKE3 hashes the samples.
+// Its output then travels: Faust -> sherpa-onnx writes a WAV -> FFmpeg decodes it -> BLAKE3 hashes the samples, which must
+// be the digest of a sine worked out here.
 test_faust :: () {
     print("      libfaust %\n", Faust.faust_version());
     gain, gain_error := Faust.compile_dsp("process = _ * 0.5;");
@@ -220,22 +328,35 @@ test_faust :: () {
     check(abs(crossings - 880) <= 2, tprint("faust: one second at 440 Hz has about 880 zero crossings (%)", crossings));
 
     path := tprint("%.tone.wav", HERE);
-    check(!Sherpa.write_wave(path, samples, RATE), "sherpa: wrote Faust's output as WAV");
+    check(!Sherpa.write_wave(path, samples, RATE), "sherpa-onnx: wrote Faust's output as WAV");
     defer file_delete(path);
     set_ffmpeg_log_level(.ERROR);
     media, open_error := open_media(path);
     check(open_error.code == 0, "ffmpeg: opened that WAV");
     defer close(*media);
-    decoded := 0;
-    for frame: audio_frames(*media) decoded += frame.nb_samples;
-    check(decoded == RATE, tprint("ffmpeg: decoded % samples, expected %", decoded, RATE));
-    sample_bytes: [] u8;
-    sample_bytes.data = cast(*u8) samples.data;
-    sample_bytes.count = samples.count * size_of(float32);
-    print("      tone digest %\n", Blake3.to_hex(Blake3.hash(sample_bytes)));
+    decoded: [..] s16;
+    defer array_free(decoded);
+    for frame: audio_frames(*media) if frame.sample_format == .S16 array_add(*decoded, ..audio_samples(frame, s16));
+    check(decoded.count == RATE, tprint("ffmpeg: decoded % 16-bit samples, expected %", decoded.count, RATE));
+    sine_error: float64;
+    for samples sine_error = max(sine_error, abs(it - sin(TAU64 * 440 * it_index / RATE)));
+    check(sine_error < 0.001, tprint("faust: every sample is the sine's (within %)", sine_error));
+    // sherpa-onnx writes 16 bits as x * 32767, truncated.
+    written := NewArray(RATE, s16,, temp);
+    for samples written[it_index] = cast(s16) (clamp(it, -1, 1) * 32767);
+    digest := Blake3.to_hex(Blake3.hash(bytes_of(decoded)));
+    check(digest == Blake3.to_hex(Blake3.hash(bytes_of(written))), tprint("faust: FFmpeg decodes exactly the samples that sherpa-onnx wrote (digest %)", digest));
 }
 
-// SoLoud renders with no audio device, and its speech synthesizer must make sound.
+bytes_of :: (samples: [] s16) -> [] u8 {
+    bytes: [] u8;
+    bytes.data = cast(*u8) samples.data;
+    bytes.count = samples.count * size_of(s16);
+    return bytes;
+}
+
+// SoLoud renders with no audio device, and its speech must be these words at this speed. The length (21230 samples at
+// 11025 Hz) and how loud each eighth of it is come from upstream's synthesizer, tts.cpp and klatt.cpp, run by itself.
 test_soloud :: () {
     engine: Soloud.Soloud;
     init_error := Soloud.init(*engine, .NULL_DRIVER, sample_rate = 48000, channels = 1);
@@ -248,9 +369,12 @@ test_soloud :: () {
     Soloud.play(engine, speech);
     spoken := Soloud.render_until_finished(engine, max_seconds = 10);
     defer array_free(spoken);
-    peak: float32;
-    for spoken peak = max(peak, abs(it));
-    check(spoken.count > 4800 && peak > 0.01, tprint("soloud: rendered % samples of speech, peak %", spoken.count, peak));
+    SECONDS :: 21230.0 / 11025;
+    EIGHTHS :: float64.[0.1238, 0.0734, 0.1701, 0.1052, 0.0077, 0.1575, 0.1410, 0.1721];
+    // render_until_finished stops at the end of a block, so it can be up to one early or late.
+    check(abs(spoken.count - SECONDS * 48000) <= 2048, tprint("soloud: % s of speech, as upstream's synthesizer makes", spoken.count / 48000.0));
+    match := loudness_match(spoken, cast(int) (SECONDS * 48000), EIGHTHS);
+    check(match > 0.995, tprint("soloud: each eighth of it as loud as upstream's (cosine %)", match));
 }
 
 // Chromaprint matches a recording to a quieter copy of itself, and tells it apart from a different tone.
@@ -416,11 +540,6 @@ ORT_LINEAR :: u8.[
 // Faust's one second of a 440 Hz oscillator at 48 kHz, kept from test_faust for the libraries after it.
 faust_tone: [] float32;
 
-skip :: (what: string) {
-    print("skip  %\n", what);
-    skipped += 1;
-}
-
 // A file of the repository, read while compiling, so the program needs no files beside it.
 embed :: (relative: string) -> string {
     data, ok := read_entire_file(tprint("%1%2", #filepath, relative));
@@ -533,7 +652,7 @@ test_kbtextshape :: () {
     defer array_free(ours);
     same := noto_error == "" && theirs_error == "" && ours.count == theirs.glyphs.count && ours.count == TEXT.count;
     if same for ours if it.glyph != theirs.glyphs[it_index].id || it.x_advance != theirs.glyphs[it_index].x_advance same = false;
-    check(same, "font and kbtextshape: the same glyphs and kerned advances from the built-in font");
+    check(same, "font: the same glyphs and kerned advances from the built-in font as kbtextshape gives");
     bitmap, render_error := Font.render_glyph(*face, Font.glyph_index(*face, #char "g"), 24);
     defer Font.free_bitmap(*bitmap);
     ink := 0;
@@ -834,37 +953,66 @@ test_midi :: () {
     check(read_error.kind == .NONE && found.count == 3 && found[0] == 69 && found[1] == 72 && found[2] == 76, "midi: the notes read back at their ticks, half a second apart at 120 bpm");
 }
 
+// Every library with an archive, and every one in libs/, is tested above. The rest of bindings/ is types only.
+NOT_HERE :: string.["libs/shell"];
+PARTS :: string.["sqlite/vector", "sherpa-onnx/vad", "sherpa-onnx/vad-last"];
+
+test_every_library :: () {
+    found := 0;
+    for kind: string.["bindings", "libs"] {
+        names: [..] string;
+        visit_files(tprint("%1%2", REPO, kind), false, *names, (info: *File_Visit_Info, names: *[..] string) {
+            if info.is_directory array_add(names, copy_string(info.short_name));
+        }, visit_files = false, visit_directories = true);
+        for name: names {
+            manifest, ok := read_entire_file(tprint("%1%2/%3/jai-libs.toml", REPO, kind, name), log_errors = false);
+            if !ok || array_find(NOT_HERE, tprint("%/%", kind, name)) continue;
+            has_archive := false;
+            for split(manifest, "\n") if begins_with(it, "archive") has_archive = true;
+            if kind == "bindings" && !has_archive continue;
+            found += 1;
+            if !array_find(covered, name) check(false, tprint("%/% isn't tested in this program: add it, with a run() in main", kind, name));
+        }
+    }
+    for PARTS if !array_find(covered, it) check(false, tprint("% isn't tested: its run() is missing from main", it));
+    check(found > 0, tprint("every library in bindings/ with an archive, and in libs/ but shell, is in this program (%)", found));
+}
+
 main :: () {
     HERE = copy_string(path_strip_filename(get_path_of_running_executable()));
     REPO = sprint("%../../", HERE);
-    test_blake3();
-    test_sqlite();
-    test_sqlite_vectors();
-    test_llvm();
-    test_sherpa();
-    test_ffmpeg();
-    test_faust();
-    test_soloud();
-    test_chromaprint();
-    test_soxr();
-    test_ebur128();
-    test_zstd();
-    test_box2d();
-    test_tree_sitter();
-    test_sodium();
-    test_taglib();
-    test_git2();
-    test_onnxruntime();
-    test_miniaudio();
-    test_kbtextshape();
-    test_opus();
-    test_rnnoise();
-    test_ggml();
-    test_whisper();
-    test_llama();
-    test_audio_plugin();
-    test_dsp();
-    test_midi();
-    if failures { print("% FAILED, % skipped\n", failures, skipped); exit(1); }
-    print("all bindings and libraries passed in one program (% checks skipped)\n", skipped);
+    run("blake3", test_blake3);
+    run("sqlite", test_sqlite);
+    run("sqlite/vector", test_sqlite_vectors);
+    run("llvm-faust", test_llvm);
+    run("sherpa-onnx", test_sherpa);
+    run("sherpa-onnx/vad", test_sherpa_vad);
+    run("ffmpeg", test_ffmpeg);
+    run("faust", test_faust);
+    run("soloud", test_soloud);
+    run("chromaprint", test_chromaprint);
+    run("soxr", test_soxr);
+    run("ebur128", test_ebur128);
+    run("zstd", test_zstd);
+    run("box2d", test_box2d);
+    run("tree-sitter", test_tree_sitter);
+    run("sodium", test_sodium);
+    run("taglib", test_taglib);
+    run("git2", test_git2);
+    run("onnxruntime", test_onnxruntime);
+    run("miniaudio realtime", test_miniaudio);
+    run("kbtextshape font", test_kbtextshape);
+    run("opus testkit", test_opus);
+    run("rnnoise", test_rnnoise);
+    run("ggml", test_ggml);
+    run("whisper", test_whisper);
+    run("llama", test_llama);
+    run("audio-plugin", test_audio_plugin);
+    run("dsp", test_dsp);
+    run("midi", test_midi);
+    run("sherpa-onnx/vad-last", test_sherpa_vad_again);
+    test_every_library();
+    for skips print("skipped: %\n", it);
+    if failures { print("integration test: % of % checks FAILED, % skipped\n", failures, checks, skips.count); exit(1); }
+    print("integration test: % checks passed, % skipped\n", checks, skips.count);
 }
