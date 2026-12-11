@@ -311,7 +311,7 @@ rows, err := query(db, User, "select * from users where age > %min and name like
 rows, err = query(db, User, "select * from users where age > %(min + 1) and age %% 2 = 0");
 ```
 
-`%%` is a percent sign, so SQL's modulo is `%%` here, and inside `'...'` a `%` is just text. This uses Jacket's `@Interpolates`, so it won't work with another Jai compiler.
+`%%` is a percent sign, so SQL's modulo is `%%` here, and inside `'...'` a `%` is just text. Holes and arguments after the SQL don't mix: use one or the other.
 
 ### SQL checked while compiling
 

@@ -248,6 +248,58 @@ percent_in_quotes_stays_and_doubled_is_modulo :: (t: *Test) {
     expect_equal(b[0].id, 2);
 } @test
 
+Hole_Row :: struct { a: s64; b: string; }
+
+holes_calls: int;
+next_hole :: (text: string) -> int { holes_calls += 1; return holes_calls * 10 + text.count; }
+
+holes_are_the_caller_s_code :: (t: *Test) {
+    connection := memory_db(); defer close(*connection);
+    // Names that query's own body uses mean the caller's here.
+    db, sql, args, rows, err, HOLE_0, HOLE_1 := 1, 2, 3, 4, 5, 6, 7;
+    got, e := query(connection, Hole_Row, "select %db * 1000000 + %sql * 100000 + %args * 10000 + %rows * 1000 + %err * 100 + %HOLE_1 * 10 + %HOLE_0 as a, 'x' as b");
+    defer free_rows(got);
+    expect_equal(e.kind, Sqlite_Error_Kind.NONE);
+    require(got.count == 1);
+    expect_equal(got[0].a, 1234576);
+
+    // Once each, left to right, with brackets and a quoted bracket inside.
+    holes_calls = 0;
+    once, e2 := query(connection, Hole_Row, "select %(next_hole(\")]\")) * 100 + %(next_hole(\"abc\")) as a, 'x' as b"); defer free_rows(once);
+    expect_equal(e2.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(holes_calls, 2);
+    require(once.count == 1);
+    expect_equal(once[0].a, 12 * 100 + 23);
+
+    for int.[5, 6] {
+        each_one := query(connection, Hole_Row, "select %it as a, 'x' as b"); defer free_rows(each_one);
+        require(each_one.count == 1);
+        expect_equal(each_one[0].a, it);
+    }
+} @test
+
+percents_that_are_not_holes :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    n := 7;
+    // In quotes, names in double quotes and comments, %n is text.
+    a, e := query(db, Hole_Row, "select %n as a, '%n''%n' as b /* %n */ -- %n\n"); defer free_rows(a);
+    expect_equal(e.kind, Sqlite_Error_Kind.NONE);
+    require(a.count == 1);
+    expect_equal(a[0].a, 7);
+    expect_equal(a[0].b, "%n'%n");
+    // With no holes, % and ? take the arguments in order.
+    b, e2 := query(db, Hole_Row, "select % * 10 + ? as a, % as b", 4, 2, "z"); defer free_rows(b);
+    expect_equal(e2.kind, Sqlite_Error_Kind.NONE);
+    require(b.count == 1);
+    expect_equal(b[0].a, 42);
+    expect_equal(b[0].b, "z");
+    values := Any.[4, 2, "z"];
+    c, e3 := query(db, Hole_Row, "select % * 10 + ? as a, % as b", ..values); defer free_rows(c);
+    expect_equal(e3.kind, Sqlite_Error_Kind.NONE);
+    require(c.count == 1);
+    expect_equal(c[0].a, 42);
+} @test
+
 interpolated_values_cannot_inject :: (t: *Test) {
     db := users_db(); defer close(*db);
     evil := "'; drop table plain_users; --";
