@@ -43,8 +43,9 @@ The examples and tests run in CI natively and under `-interp`, on Jacket 0.45.0 
 | linux-x64, linux-arm64 | 80 | 3, Windows-only |
 | windows-x64 | 61 | 11, using Unix tools; `tests/processes.jai` covers most of the same behaviours there |
 
-That's [run 48892419172](https://github.com/PowerUser64/jai-libs/actions/runs/48892419172). **macOS hasn't run version 0.2.0**, only
-compile checks. Before it, the process layer passed there
+That's [run 48892419172](https://github.com/PowerUser64/jai-libs/actions/runs/48892419172). It was before
+`script_start` and the launcher moved to `shell/interp`, whose tests have run only on linux-x64. **macOS hasn't run version 0.2.0**,
+only compile checks. Before it, the process layer passed there
 ([run 48472755417](https://github.com/PowerUser64/jai-libs/actions/runs/48472755417)), except that `a_job_and_the_terminal` failed
 on macos-x64 under `-interp`; the fix for that hasn't run on macOS either.
 
