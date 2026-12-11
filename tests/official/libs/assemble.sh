@@ -61,20 +61,16 @@ for lib in bindings/sherpa-onnx libs/midi bindings/ebur128 bindings/blake3; do
     cp -R "$from/." "$kit/libs/$name/"
 done
 
-# The generator stage: our scripts, the headers as committed (their licenses are in libs/*/vendor/licenses), and their versions.
+# The generator stage: our scripts as they were before they called tools/translate, which needs Jacket's compiler API; the headers as committed (their licenses are in libs/*/vendor/licenses), and their versions.
+scripts_commit=af17ec19ffbd35192517a7a023940252fbd6c733
 for lib in sherpa-onnx ebur128; do
     mkdir -p "$kit/generate/$lib/tools" "$kit/generate/$lib/vendor/include"
-    show "bindings/$lib/tools/generate.jai" > "$kit/generate/$lib/tools/generate.jai"
+    git -C "$repo" show "$scripts_commit:bindings/$lib/tools/generate.jai" > "$kit/generate/$lib/tools/generate.jai"
     for header in $(git -C "$repo" ls-tree --name-only "$commit" "bindings/$lib/vendor/include/"); do
         show "$header" > "$kit/generate/$lib/vendor/include/$(basename "$header")"
         echo "$lib $(constant "bindings/$lib/tools/build_libs.jai" VERSION), $(basename "$header")" >> "$kit/generate/$lib/HEADER_VERSION"
     done
 done
-
-# The scripts import tools/translate, by its place in the repository. generator.jai puts it there.
-git -C "$repo" archive "$commit" tools/translate | tar -x -C "$work"
-command rm -rf "$work/tools/translate/tests"
-cp -R "$work/tools/translate" "$kit/generate/translate"
 
 # 3. C sources, as text.
 mkdir -p "$kit/sources/blake3" "$kit/sources/ebur128" "$work/c"

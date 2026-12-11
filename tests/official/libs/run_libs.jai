@@ -111,12 +111,12 @@ here: string;      // this file's folder, ending in "/"
 out: string;       // here + ".out"
 stage: string;     // out + "/stage": the import path, where each library's folder is copied
 compiler: string;
-testing_found := false;   // `#import "Extensions/Testing"` finds ours
+testing_missing := false; // the compiler said that `#import "Extensions/Testing"` finds nothing, or found another module than ours
 keep_programs := false;
 message_files := 0;
 
-passed, failed, skipped: int;
-Tally :: struct { name: string; passed: int; failed: int; skipped: int; }
+passed, failed, skipped, unasked: int;
+Tally :: struct { name: string; passed: int; failed: int; skipped: int; unasked: int; }
 tallies: [..] Tally;
 
 #run,stallable run_libs();
@@ -178,8 +178,8 @@ run_libs :: () {
     }
 
     print("=== summary ===\n");
-    for tallies print("SUMMARY %: % PASS, % FAIL, % SKIP\n", it.name, it.passed, it.failed, it.skipped);
-    print("=== % PASS, % FAIL, % SKIP in % s ===\n", passed, failed, skipped, cast(int) (seconds_since_init() - start));
+    for tallies print("SUMMARY %: % PASS, % FAIL, % SKIP, % UNASKED\n", it.name, it.passed, it.failed, it.skipped, it.unasked);
+    print("=== % PASS, % FAIL, % SKIP, % UNASKED in % s ===\n", passed, failed, skipped, unasked, cast(int) (seconds_since_init() - start));
 }
 
 // ---- Reporting ----
@@ -196,6 +196,8 @@ tally :: () -> *Tally { return *tallies[tallies.count-1]; }
 pass :: (format: string, args: ..Any) { report("PASS", format, ..args); passed += 1;  tally().passed += 1; }
 fail :: (format: string, args: ..Any) { report("FAIL", format, ..args); failed += 1;  tally().failed += 1; }
 skipped_step :: (format: string, args: ..Any) { report("SKIP", format, ..args); skipped += 1; tally().skipped += 1; }
+// Something else went wrong first, so this says nothing about what was asked.
+not_asked :: (format: string, args: ..Any) { report("UNASKED", format, ..args); unasked += 1; tally().unasked += 1; }
 info :: (format: string, args: ..Any) { report("INFO", format, ..args); }
 
 // One line, without this machine's folders in it, and not too long.
@@ -212,6 +214,7 @@ Compile :: struct {
     reason: string;   // why not, in our own words
     output: string;
     program: string;  // the executable, if one was asked for and written
+    about_source: bool;  // it failed, and the compiler named an error in a file of ours, or a module it can't find
 }
 
 // Runs the compiler with these arguments in .out/work/<label>, and expects an executable named `exe` there unless it's "".
@@ -239,6 +242,7 @@ compile :: (label: string, exe: string, arguments: ..string) -> Compile {
     if timed_out             ended = "the compiler timed out";
     else if process.signal   ended = tprint("the compiler ended by signal %", process.signal);
     result.reason = tprint("% (%)", explain(result.output), ended);
+    result.about_source = first_place(result.output).count > 0 || missing_module(result.output).count > 0;
     save_messages(label, result.output);
     return result;
 }
@@ -252,15 +256,7 @@ save_messages :: (label: string, text: string) {
 // What kind of failure the messages show. Only names of C symbols and places in our own files are taken from them.
 explain :: (text: string) -> string {
     if contains(text, "isn't here") && contains(text, "archive") return "the library's own check says its archive isn't in place";
-    symbols: [..] string;
-    for line: lines_of(text) {
-        for mark: string.["undefined reference to ", "undefined symbol: "] {
-            at := find(line, mark);
-            if at < 0 continue;
-            name := c_name(cut(line, at + mark.count, line.count - at - mark.count));
-            if name.count && !has(symbols, name) array_add(*symbols, name);
-        }
-    }
+    symbols := undefined_symbols(text);
     if symbols.count {
         b: String_Builder;
         for symbols if it_index < 20 print_to_builder(*b, " %", it);
@@ -276,18 +272,58 @@ explain :: (text: string) -> string {
         end := find(place, ": ");
         if end > 0 return tprint("the C compiler reported an error, first at %", cut(place, 0, end));
     }
+    // The raw modules' own layout checks, in their own words: "X.y is at byte 8, and at 4 in C".
+    for line: lines_of(text) {
+        if !ends(line, " in C") continue;
+        for mark: string.["ssertion failed: ", "ssertion failed "] {
+            at := find(line, mark);
+            if at >= 0 return tprint("a layout check failed: %", cut(line, at + mark.count, line.count - at - mark.count));
+        }
+    }
+    module := missing_module(text);
+    if module.count return tprint("no module \"%\" is found", module);
     place := first_place(text);
     if place.count return tprint("didn't compile, first at %", place);
+    if contains(text, "Unable to open output file") return "the compiler couldn't write its object files";
     for string.["elocation", "inker", "ld:"] if contains(text, it) return "linking failed, for another reason";
     return "didn't compile, at no place in our own files";
 }
 
-// The first "<our file>:<line>" in the messages. Compilers name files by full or relative paths, so this looks for the folder
+undefined_symbols :: (text: string) -> [..] string {
+    symbols: [..] string;
+    for line: lines_of(text) {
+        for mark: string.["undefined reference to ", "undefined symbol: "] {
+            at := find(line, mark);
+            if at < 0 continue;
+            name := c_name(cut(line, at + mark.count, line.count - at - mark.count));
+            if name.count && !has(symbols, name) array_add(*symbols, name);
+        }
+    }
+    return symbols;
+}
+
+// The module in a message that says it can't be found, or "". The message has to name it: an import is blamed for nothing else.
+missing_module :: (text: string) -> string {
+    for line: lines_of(text) {
+        // The official compiler: Unable to find a module called 'X' in ... Jacket: module `X` not found
+        mark := "nable to find a module called '";
+        at := find(line, mark);
+        if at < 0 && contains(line, "` not found") { mark = "module `"; at = find(line, mark); }
+        if at < 0 continue;
+        name := cut(line, at + mark.count, line.count - at - mark.count);
+        n := 0;
+        while n < name.count && name[n] != #char "'" && name[n] != #char "`" n += 1;
+        return cut(name, 0, n);
+    }
+    return "";
+}
+
+// The first "<our file>:<line>" of an error in the messages. A warning's place doesn't count. Compilers name files by full or relative paths, so this looks for the folder
 // names of the kit, and takes nothing that isn't in it.
 first_place :: (text: string) -> string {
     for line: lines_of(text) {
         colon := find(line, ".jai:");
-        if colon < 0 continue;
+        if colon < 0 || !contains(line, "rror") continue;  // "Error:" or "error["
         end := colon + 5;
         while end < line.count && line[end] >= #char "0" && line[end] <= #char "9" end += 1;
         if end == colon + 5 continue;
@@ -358,9 +394,27 @@ ask_questions :: () {
         own := tprint("%/questions/%", out, id);
         make_folder(own);
         copy_file_to(tprint("%/%", folder, it), tprint("%/%", own, it));
+        if begins(id, "layout_helper") write_entire_file(tprint("%/raw_module_helper.jai", own), layout_helper());
         built := compile(label, "question", tprint("%/%", own, it), "-import_dir", tprint("%/modules", folder),
             "-import_dir", stage, "-output_path", work_folder(label), "-exe", "question");
-        if !built.ok { fail("question %: %", id, built.reason); continue; }
+        if id == "import_testing" && !built.ok {
+            // Only these two say anything about the import.
+            if missing_module(built.output) == "Extensions/Testing" || (built.about_source && contains(built.output, "JAI_LIBS_TESTING")) testing_missing = true;
+        }
+        if ends(id, "_reject") {
+            // It must not compile, for the reason that's ours.
+            if built.ok                                                  fail("question %: it compiled, and mustn't", id);
+            else if contains(built.output, "is at byte 8, and at 4 in C") pass("question %: rejected, with the check's own message", id);
+            else if built.about_source                                   fail("question %: it didn't compile, but not for what it's meant to show: %", id, built.reason);
+            else                                                         not_asked("question %: %", id, built.reason);
+            discard_program(built.program);
+            continue;
+        }
+        if !built.ok {
+            if built.about_source fail("question %: %", id, built.reason);
+            else                  not_asked("question %: %", id, built.reason);
+            continue;
+        }
         ran := run_program(label, built.program);
         discard_program(built.program);
         line := "";
@@ -370,7 +424,6 @@ ask_questions :: () {
         if begins(line, "PASS ")      pass("question %", rest);
         else if begins(line, "FAIL ") fail("question %", rest);
         else                          info("question %", rest);
-        if id == "import_testing" && begins(line, "PASS ") testing_found = true;
     }
 }
 
@@ -384,8 +437,8 @@ stage_testing :: () {
 }
 
 say_how_imports_are_found :: () {
-    if testing_found info("test module: `#import \"Extensions/Testing\"` finds ours, so the test files run unchanged");
-    else             info("test module: `#import \"Extensions/Testing\"` doesn't find ours; that line alone is replaced in copies of the test files");
+    if testing_missing info("test module: the compiler says `#import \"Extensions/Testing\"` doesn't find ours; that line alone is replaced in copies of the test files");
+    else               info("test module: the test files run unchanged, with `#import \"Extensions/Testing\"` for ours");
 }
 
 check_the_kit :: () {
@@ -436,7 +489,7 @@ try_library :: (l: *Library) {
     }
 
     // Type checking alone: nothing is linked.
-    if l.raw && !check_module(l, tprint("%/c", l.name), tprint("%/c/module.jai", root)) && l.archive.count && has_archive try_simple_link_file(l, root);
+    if l.raw && !check_module(l, tprint("%/c", l.name), tprint("%/c/module.jai", root)) && l.archive.count && has_archive find_what_works(l, root);
     check_module(l, l.name, tprint("%/module.jai", root));
     if l.raw && l.name == "sherpa-onnx" check_with_simple_link_file(l, root);
 
@@ -446,7 +499,7 @@ try_library :: (l: *Library) {
         label := tprint("% example %", l.name, it.name);
         built := compile(label, "example", tprint("%/examples/%.jai", root, it.name), "-import_dir", stage,
             "-output_path", work_folder(label), "-exe", "example");
-        if !built.ok && l.archive.count && !extras_tried && contains(built.reason, "linking failed") {
+        if !built.ok && l.archive.count && !extras_tried && needs_extras(built.output) {
             fail("%: %", label, built.reason);
             extras_tried = true;
             if !try_with_extras(l, root) continue;
@@ -586,20 +639,58 @@ check_with_simple_link_file :: (l: *Library, root: string) {
     else        fail("module % without link.jai's compile-time checks: %", l.name, whole.reason);
 }
 
-// The raw module can't be imported. If link.jai is why, go on without its checks, so that the later steps still say something.
-try_simple_link_file :: (l: *Library, root: string) {
-    path := tprint("%/c/link.jai", root);
-    original := read_entire_file(path);
-    write_entire_file(path, simple_link_text(l, root, tprint("../%", l.archive)));
-    again := compile_module(tprint("%/c module, simple link.jai in place", l.name), l.name, tprint("%/c/module.jai", root), stage, "reached");
-    if again.ok info("%: c/link.jai is what fails. The steps below use a copy without its compile-time checks", l.name);
-    else {
-        write_entire_file(path, original);
-        info("%: the raw module fails without c/link.jai's checks too, so that file isn't the cause, or not the only one", l.name);
+// The raw module can't be imported. Try copies of it without what may be the cause: the layout checks at its end, and c/link.jai's
+// compile-time checks. The first that compiles is used from here on, so that the later steps still say something.
+find_what_works :: (l: *Library, root: string) {
+    module_path := tprint("%/c/module.jai", root);
+    link_path := tprint("%/c/link.jai", root);
+    module := read_entire_file(module_path);
+    link := read_entire_file(link_path);
+    simple := simple_link_text(l, root, tprint("../%", l.archive));
+    unchecked := without_layout_checks(module);
+    for 0..2 {
+        what := "its layout checks";
+        if it == 1 what = "c/link.jai's compile-time checks";
+        if it == 2 what = "its layout checks and c/link.jai's compile-time checks";
+        write_entire_file(module_path, ifx it == 1 then module else unchecked);
+        write_entire_file(link_path, ifx it == 0 then link else simple);
+        again := compile_module(tprint("%/c module, without %", l.name, what), l.name, module_path, stage, "reached");
+        if again.ok { info("%/c: it can be imported without %. The steps below use a copy without them", l.name, what); return; }
     }
+    write_entire_file(module_path, module);
+    write_entire_file(link_path, link);
+    info("%/c: it can't be imported without its layout checks and c/link.jai's compile-time checks either, so the cause is elsewhere", l.name);
 }
 
-// The library doesn't link. A C or C++ archive may need a few symbols that a C compiler's own link adds. Add an object of our own that
+// A raw module ends with its layout checks' helper. The checks themselves are lines that call it.
+LAYOUT_HELPER_START :: "// Checks a struct's layout as this file compiles";
+
+without_layout_checks :: (text: string) -> string {
+    kept := text;
+    at := find(text, LAYOUT_HELPER_START);
+    if at >= 0 kept = cut(text, 0, at);
+    b: String_Builder;
+    for lines_of(kept) if !begins(it, "#run check_layout(") print_to_builder(*b, "%\n", it);
+    return builder_to_string(*b);
+}
+
+// The helper as the raw modules have it, for the questions about it.
+layout_helper :: () -> string {
+    text := read_entire_file(tprint("%libs/blake3/c/module.jai", here));
+    at := find(text, LAYOUT_HELPER_START);
+    if at < 0 return "";
+    return cut(text, at, text.count - at);
+}
+
+// What csrc/crt_extras.c defines.
+EXTRA_SYMBOLS :: string.["__dso_handle", "atexit", "__popcountdi2"];
+
+needs_extras :: (text: string) -> bool {
+    for symbol: undefined_symbols(text) if has(EXTRA_SYMBOLS, symbol) return true;
+    return false;
+}
+
+// The library doesn't link, for want of one of those. A C or C++ archive may need a few symbols that a C compiler's own link adds. Add an object of our own that
 // defines them to the staged archive, where the linker looks whatever the order it was given, and go on, so that the later steps still
 // say something. The object comes from a small archive, as that's what BuildCpp makes; `ar` moves it over.
 try_with_extras :: (l: *Library, root: string) -> bool {
@@ -809,7 +900,7 @@ testing_module_renamed :: () -> bool { return file_exists(tprint("%/testing_rena
 make_stage :: (name: string, source: string) {
     root := tprint("%/%", stage, name);
     copy_folder(source, root);
-    if testing_found return;
+    if !testing_missing return;
     write_entire_file(tprint("%/testing_renamed.txt", out), "The test files' copies import jai_libs_testing.\n");
     rename_imports(root);
 }

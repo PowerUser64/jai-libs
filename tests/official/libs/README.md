@@ -43,7 +43,8 @@ compiler and whatever tools those use.
 
 ## What each line means
 
-`PASS`, `FAIL` and `SKIP` are results, `INFO` is a fact. The lines hold only this project's own text: names and places in its own
+`PASS`, `FAIL` and `SKIP` are results, `INFO` is a fact. `UNASKED` means that something else went wrong first, such as a folder the compiler
+couldn't write to, so the question has no answer: it's a `FAIL` only if the compiler named an error in the question's own source, or a module it can't find. The lines hold only this project's own text: names and places in its own
 files, names of C symbols, exit codes, and what its tests say. The compiler's messages go to `.out/messages/`, one file per
 failure, and may quote the official library: redact them before showing them to anyone who may not see it.
 
@@ -54,7 +55,8 @@ official compiler. The comment at the top of each says which library needs it.
 put on the import path under that name. Two lines say how it was found:
 
 - `#import "Extensions/Testing"` finds ours: the test files run unchanged.
-- It doesn't: that one line is replaced with `#import "jai_libs_testing"`, in copies.
+- The compiler names that import as the one it can't find, or finds another module there: that one line is replaced with `#import "jai_libs_testing"`, in copies.
+  Any other failure of the question leaves the test files as they are.
 
 Only procedures that the test file itself declares are taken for tests: the official standard library has a procedure noted `@test` too.
 
@@ -70,7 +72,8 @@ compiled from a place under `.out/` where the kit has made it.
 | --- | --- |
 | `archive` | The static archive couldn't be unpacked, or BuildCpp couldn't build it. |
 | `module x/c`, `module x` | The raw C API, then the library, doesn't type-check. Nothing is linked. "It can be imported, but not every procedure type-checks" means that programs not using the broken part could still work. |
-| `module x without link.jai's compile-time checks` | (sherpa-onnx) The same with `c/link.jai`, which runs code while compiling, replaced by one `#library` line. If these pass where those above fail, that file is the problem, and the later steps use the replacement. |
+| `module x without link.jai's compile-time checks` | (sherpa-onnx) The same with `c/link.jai`, which runs code while compiling, replaced by one `#library` line. |
+| `x/c: it can be imported without ...` | After a raw module failed: the first copy that compiles, without its layout checks, without `c/link.jai`'s compile-time checks, or without both. The later steps use that copy. |
 | `example` | It didn't compile, didn't link, or didn't run: the line says which. For linking, it names undefined symbols. If an archive doesn't link, `csrc/crt_extras.c` is added to the staged copy, with what a C compiler's own link supplies (`__dso_handle`, `atexit`, `__popcountdi2`), and the later steps use that. |
 | `tests/file.jai` | The file didn't compile. |
 | `tests/file.jai: test` | That test failed: the place and the first failed check, or how its process ended. |
@@ -104,25 +107,27 @@ The generated files are in `.out/generated/<library>/`, and are never printed. A
 | What failed | Why | Since then |
 | --- | --- | --- |
 | sherpa-onnx, ebur128, blake3: the raw modules, so everything | `align_of` and `offset_of` don't exist there | The checks use `type_info` (`tools/translate`) |
-| `tests/api.jai` in sherpa-onnx and blake3 | The raw module imported from a test, beside the library's own `#import,file "c/module.jai"`, is a second module with types of its own | Each library offers its raw module as `Sherpa_C`, `Ebur128_C` and `Blake3_C` |
+| `tests/api.jai` in sherpa-onnx and blake3 | The raw module imported from a test, beside the library's own `#import,file "c/module.jai"`, is a second module with types of its own. The tests' copies wrote `#import,dir "../c"`, and the question `same_module_twice`, with `#import "trial_lib/c"`, gave the same error | Each library offers its raw module as `Sherpa_C`, `Ebur128_C` and `Blake3_C` |
 | midi: `ump.jai` line 291 | `u32 \| (ifx x then 2 else 0)`: the `ifx` is an `s64` | `cast(u32)` in it |
 | The kit's own check, and midi's `messages` and `notes` tests | Discovery took a procedure noted `@test` in the standard library for one of the file's | See "kit" above |
-| 13 of 16 questions | No `.build/` folder could be made beside them | See "kit" above |
+| 13 of 16 questions | No `.build/` folder could be made beside them. **They have no answer yet** | See "kit" above |
+| "`#import "Extensions/Testing"` doesn't find ours" and "`#import "library/c"` doesn't work" | **Both lines were wrong.** Those questions failed for the missing folder, after their imports had been type-checked. The kit then changed imports in copies of the tests for nothing | A fallback is chosen only for an error that names the import |
 | The generator's 4 comparisons | `cast(Type) info` is invalid there, in `generator/compare.jai` | Written differently |
 
 What worked: midi's 3 examples and its 10 tests of `smf.jai`; building both C archives with BuildCpp; unpacking the sherpa-onnx archive; and the
-generator stage except the comparisons. Both `tools/generate.jai` scripts ran unchanged in `#run`, and every option did what it should. The
+generator stage except the comparisons. Both `tools/generate.jai` scripts ran unchanged in `#run`, and the files they made show the effect of every option they set. The
 modules they made were brought back and compared on Jacket: they agree with our committed ones on every fact, 1267 for sherpa-onnx and 139 for
 ebur128. With them in place of ours, both libraries pass all their tests on Jacket. A script that doesn't set `add_generator_command = false`
-gets the command line, with its folders, at the top of the file.
+gets the command line, with its folders, at the top of the file. (The lines `PASS generator option` for options that only leave something out could not
+fail in that kit: a second attempt with an empty program counted. The files brought back are the evidence.)
 
 ### Jacket
 
-0.45.0, Linux x64, 2026-12-11, in a sandbox without network, in about 30 s: 210 PASS, 0 FAIL, 11 SKIP.
+0.45.0, Linux x64, 2026-12-11, in a sandbox without network, in about 30 s: 216 PASS, 0 FAIL, 11 SKIP, 0 UNASKED.
 
 | | PASS | FAIL | SKIP |
 | --- | --- | --- | --- |
-| questions | 18 | 0 | 0 |
+| questions | 24 | 0 | 0 |
 | kit | 2 | 0 | 0 |
 | sherpa-onnx | 50 | 0 | 10 |
 | midi | 42 | 0 | 0 |

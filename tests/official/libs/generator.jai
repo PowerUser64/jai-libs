@@ -10,7 +10,7 @@ Option :: struct {
     line: string;      // how our scripts set it, with the small test header's names
     present: string;   // text that must be in what's generated with it
     absent: string;    // and text that must not
-    works: bool;
+    rejected: bool;    // asked, and the answer was no
 }
 
 options_to_try: [..] Option;
@@ -46,24 +46,22 @@ try_the_generator :: (wanted: [] string) {
 
     // With nothing but the header. If this fails, the generator itself doesn't work here, and the rest says why no better.
     basic, reason := try_options(folder, "basic", .[], "trial_point ::", "");
-    if basic pass("generator: generate_bindings with source_files and include_paths alone, on a small header");
+    if basic pass("generator: generate_bindings with source_files and include_paths alone, on a small header, %", reason);
     else     fail("generator: generate_bindings with source_files and include_paths alone: %", reason);
 
     for * options_to_try {
         if it.name == "libraries" && !has_library { skipped_step("generator option %: needs the test archive", it.name); continue; }
         lines: [..] string;
         // With the library known, procedures are in the output, so that the other options have them to act on.
-        if it.name != "libraries" && has_library && options_to_try[0].works array_add(*lines, options_to_try[0].line);
+        if it.name != "libraries" && has_library && !options_to_try[0].rejected array_add(*lines, options_to_try[0].line);
         array_add(*lines, it.line);
-        works, problem := try_options(folder, it.name, lines, it.present, it.absent);
-        it.works = works;
-        if works pass("generator option %", it.name);
-        else     fail("generator option %: %", it.name, problem);
+        works, problem, asked := try_options(folder, it.name, lines, it.present, it.absent);
+        // If not even the plain program works, or the failure isn't about our source or the output, nothing was learned about the option.
+        if works pass("generator option %, %", it.name, problem);
+        else if basic && asked { fail("generator option %: %", it.name, problem); it.rejected = true; }
+        else not_asked("generator option %: %", it.name, problem);
     }
 
-    // Our scripts write `#import,dir "../../../tools/translate"`, which from .out/generated_work/<library>/tools is this.
-    make_folder(tprint("%/tools", out));
-    copy_folder(tprint("%generate/translate", here), tprint("%/tools/translate", out));
     for GENERATED_LIBRARIES {
         if wanted.count && !has(wanted, it) continue;
         if !file_exists(tprint("%generate/%", here, it)) { fail("generator %: its header isn't in the kit", it); continue; }
@@ -103,13 +101,14 @@ AS_A_PROGRAM :: #string END
 main :: () { generate(); }
 END
 
-// Runs a generator both ways until one works. Returns how it ran, or why neither did.
-run_generator :: (label: string, at_compile_time: string, as_a_program: string, produces: string) -> how: string, problem: string {
+// Runs a generator both ways until one works. Our scripts don't print a line when they succeed, so `says_so` is false for them. Returns how it ran, or why neither did.
+run_generator :: (label: string, at_compile_time: string, as_a_program: string, produces: string, says_so := true) -> how: string, problem: string, about_source: bool {
     if file_exists(produces) file_delete(produces);
     built := compile(label, "", at_compile_time, "-output_path", work_folder(label), "-exe", "worker");
     first := generator_problem(built);
     if !first.count && !file_exists(produces) first = "it ended without an error, but wrote no file";
-    if !first.count return "at compile time, in #run", "";
+    if !first.count return "at compile time, in #run", "", false;
+    about_source := built.about_source || contains(built.output, "@@lib generator false");
 
     second_label := tprint("% as a program", label);
     built = compile(second_label, "generator", as_a_program, "-output_path", work_folder(second_label), "-exe", "generator");
@@ -121,29 +120,31 @@ run_generator :: (label: string, at_compile_time: string, as_a_program: string, 
         built.output = ran.output;
         built.ok = ran.ok;
         built.reason = ran.ended;
-        second = generator_problem(built, file_exists(produces));
+        second = generator_problem(built, !says_so && file_exists(produces));
         if !second.count && !file_exists(produces) second = "it ended without an error, but wrote no file";
         if second.count save_messages(second_label, ran.output);
     }
-    if !second.count return tprint("as a compiled program (in #run: %)", first), "";
-    return "", tprint("in #run: %; as a compiled program: %", first, second);
+    if !second.count return tprint("as a compiled program (in #run: %)", first), "", false;
+    return "", tprint("in #run: %; as a compiled program: %", first, second), about_source;
 }
 
-try_options :: (folder: string, name: string, lines: [] string, present: string, absent: string) -> bool, string {
+try_options :: (folder: string, name: string, lines: [] string, present: string, absent: string) -> works: bool, problem: string, asked: bool {
     b: String_Builder;
     append(*b, "    array_add(*o.source_files, \"trial.h\");\n    array_add(*o.include_paths, \"include\");\n");
     for lines print_to_builder(*b, "    %\n", with_replaced(it, "LIBRARY", "libtrial"));
     result := tprint("%_out.jai", name);
-    how, reason := run_generator(tprint("generator option %", name), write_program(folder, tprint("%_run", name), builder_to_string(*b), result, true),
-        write_program(folder, tprint("%_program", name), builder_to_string(*b), result, false), tprint("%/%", folder, result));
-    if reason.count return false, reason;
+    body := builder_to_string(*b);  // once: it empties the builder
+    how, reason, about_source := run_generator(tprint("generator option %", name), write_program(folder, tprint("%_run", name), body, result, true),
+        write_program(folder, tprint("%_program", name), body, result, false), tprint("%/%", folder, result));
+    if reason.count return false, reason, about_source;
     text := read_entire_file(tprint("%/%", folder, result));
-    if present.count && !contains(text, present) { return false, tprint("accepted, but the output lacks \"%\"", trimmed_line(present)); }
+    if !contains(text, "point :: struct") return false, "accepted, but the output lacks the header's struct", true;
+    if present.count && !contains(text, present) return false, tprint("accepted, but the output lacks \"%\"", trimmed_line(present)), true;
     unwanted := ifx absent == "HERE" then here else absent;
     if unwanted.count && contains(text, unwanted) {
-        return false, ifx absent == "HERE" then "accepted, but the output still names this machine's folders" else tprint("accepted, but the output has \"%\"", trimmed_line(absent));
+        return false, ifx absent == "HERE" then "accepted, but the output still names this machine's folders" else tprint("accepted, but the output has \"%\"", trimmed_line(absent)), true;
     }
-    return true, "";
+    return true, how, true;
 }
 
 write_program :: (folder: string, name: string, body: string, result: string, at_compile_time: bool) -> string {
@@ -207,7 +208,7 @@ Trial_Compiler :: #import "Compiler";
 }
 END);
     script := tprint("%/c/module.jai", root);
-    how, problem := run_generator(tprint("generator % script", name), tprint("%/run_script.jai", root), tprint("%/tools/generate.jai", root), script);
+    how, problem := run_generator(tprint("generator % script", name), tprint("%/run_script.jai", root), tprint("%/tools/generate.jai", root), script, says_so = false);
     by_script := !problem.count;
     if by_script pass("generator %: our tools/generate.jai ran unchanged, %, with %", name, how, options_in_script(root));
     else         fail("generator %: our tools/generate.jai: %", name, problem);
@@ -291,7 +292,7 @@ joined :: (names: [] string) -> string {
 }
 
 option_works :: (name: string) -> bool {
-    for options_to_try if it.name == name return it.works;
+    for options_to_try if it.name == name return !it.rejected;
     return false;
 }
 
