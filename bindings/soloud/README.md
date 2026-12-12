@@ -5,7 +5,7 @@ Jai bindings for [SoLoud](https://github.com/jarikomppa/soloud), an audio engine
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
 | **License** | zlib, with bundled parts under others that ask for nothing more: [details](#license) |
-| **At run time** | On Linux the C library, glibc 2.33 or newer, on Windows the Visual C++ runtime, and the system's audio libraries, if there are any: [details](#what-it-needs-on-each-platform) |
+| **At run time** | On Linux the C library, on Windows the Visual C++ runtime, and the system's audio libraries, if there are any: [details](#what-it-needs-on-each-platform) |
 | **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
