@@ -76,6 +76,7 @@ Value_Class :: enum u8 { NONE; BOOL; INT; FLOAT; TEXT; BLOB; ENUM; FLAGS; ID; SP
 model_columns :: (T: Type) -> [] Model_Column {
     out: [..] Model_Column;
     add_columns(*out, cast(*Type_Info_Struct) T, "", "", 0, false);
+    take_defaults_from_initializers(cast(*Type_Info_Struct) T, out);
     return out;
 } @UseResult
 
@@ -468,6 +469,7 @@ single_key_member :: (T: Type) -> string {
 columns_for_checks :: (info: *Type_Info_Struct) -> [] Model_Column {
     if #compile_time {
         for compile_time_columns if it.info == info return it.columns;
+        push_allocator(context.default_allocator);    // Kept for the whole compile, so not in what the caller may release, such as `temp`.
         out: [..] Model_Column;
         add_columns(*out, info, "", "", 0, false);
         take_defaults_from_initializers(info, out);
@@ -802,11 +804,11 @@ take_defaults_from_initializers :: (info: *Type_Info_Struct, columns: [] Model_C
             initial = NewArray(info.runtime_size, u8).data;    // No initializer at all means a zeroed struct.
             if info.initializer info.initializer(initial);
         }
-        // Kept for the whole compile, and what is in temporary storage isn't.
-        sql, problem := initializer_sql(it, initial + it.offset);
+        sql, problem := initializer_sql(it, initial + it.offset);    // In temporary storage.
         it.default_sql     = copy_string(sql);
         it.default_problem = copy_string(problem);
     }
+    if initial free(initial);
 }
 
 initializer_sql :: (c: *Model_Column, member: *u8) -> sql: string, problem: string {

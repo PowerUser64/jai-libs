@@ -31,6 +31,7 @@ Operand :: struct {
     bits: bool;                // An integer that stands for its bits, such as `it.n & mask`, so that 2^64-1 and -1 are the same.
     unsigned_bits: bool;       // Such an integer that comes from a u64 column, so one below zero in SQLite is 2^63 or more.
     never_negative: bool;      // An integer that is never below zero, such as `it.n & 7`, so as a number and as bits it's the same.
+    was_unsigned: bool;        // It comes from a u64 column by a mask, so what `~`, `<<` or `|` makes of it are a u64's bits again.
     any_json: string;          // It comes from an Orm_Json, so whatever its class says, it may be anything. Its JSON, where `text` is its value.
     derived: bool;             // Not `column` itself but made from it, as in `coalesce(it.state, x)`: an enum stored in the same way.
     json: *Model_Column;       // For a value inside a @json column: what it is.
@@ -90,6 +91,7 @@ Filter_Walk :: struct {
     problem: string;
     problem_node: *Code_Node;
     allow_excluded: bool;
+    assigning: bool;           // In what an update stores.
     table_prefix: string;      // Put before each column, as `"docs".`.
     vector_alias: string;      // Put before a @vector_filter column instead, to read the vector table's copy: `v.`.
     allow_vector_sets: bool;   // Whether an assignment may set a @vector member, as update_where's may.
@@ -697,10 +699,14 @@ walk_arithmetic :: (w: *Filter_Walk, b: *Code_Binary_Operator, integers_only: bo
     out.json = ifx left.json then left.json else right.json;    // A sum of such a value is as hard to compare.
     out.bits = by_bits || b.operator_type == .SHIFT_LEFT || holds_bits(*left) || holds_bits(*right);
     out.unsigned_bits = left.unsigned_bits || right.unsigned_bits;
-    if b.operator_type == #char "&" && (is_never_negative(*left) || is_never_negative(*right)) {    // The top bit is gone, so it's a number like any other.
+    out.was_unsigned = out.unsigned_bits || left.was_unsigned || (right.was_unsigned && b.operator_type != .SHIFT_LEFT && b.operator_type != .SHIFT_RIGHT);
+    one, other := is_never_negative(*left), is_never_negative(*right);
+    if (b.operator_type == #char "&" && (one || other)) || (b.operator_type == #char "|" && one && other) {    // Without the top bit it's a number like any other.
         out.never_negative = true;
         out.bits = false;
         out.unsigned_bits = false;
+    } else if by_bits || b.operator_type == .SHIFT_LEFT {
+        out.unsigned_bits = out.was_unsigned;
     }
     out.text = tprint("(% % %)", left.text, operator_text(b.operator_type), right.text);
     out.node = b;
@@ -724,6 +730,7 @@ walk_unary :: (w: *Filter_Walk, u: *Code_Unary_Operator) -> Operand {
             out.column = null;
             out.is_number = false;
             out.never_negative = false;
+            if u.operator_type == #char "~" && out.was_unsigned out.unsigned_bits = true;
             out.derived = true;
             out.text = tprint("(% %)", ifx u.operator_type == #char "-" then "-" else "~", inner.text);
             out.node = u;
@@ -746,7 +753,10 @@ need_condition :: (w: *Filter_Walk, a: *Operand, word: string) -> bool {
 
 need_number :: (w: *Filter_Walk, a: *Operand, integers_only: bool, node: *Code_Node) -> bool {
     if !as_scalar(w, a) return false;
-    if a.kind == .ANY return true;
+    if a.kind == .ANY {
+        need_number_in_json(w, a);
+        return true;
+    }
     if a.kind == .PARAMETER {
         p := *w.parameters[a.parameter];
         p.numeric = true;
@@ -760,10 +770,20 @@ need_number :: (w: *Filter_Walk, a: *Operand, integers_only: bool, node: *Code_N
     return false;
 }
 
+// SQLite counts with a text as 0, or as the number it starts with. What would be stored then is an error, if it comes from an Orm_Json.
+need_number_in_json :: (w: *Filter_Walk, a: *Operand) {
+    if !w.assigning || !a.any_json return;
+    a.text = error_where(a.text, "typeof(orm_x) NOT IN ('integer', 'real', 'null')", display_text(a.node), "is no number to count with");
+    a.derived = true;
+}
+
 // For sum, avg and abs, which take anything that is stored as a number. Of text, SQLite would make a 0.
 need_stored_number :: (w: *Filter_Walk, a: *Operand, node: *Code_Node, name: string) -> bool {
     if !as_scalar(w, a) return false;
-    if a.kind == .ANY return true;
+    if a.kind == .ANY {
+        need_number_in_json(w, a);
+        return true;
+    }
     if counts_wrongly(a) {
         fail(w, node, counting_problem(a));
         return false;
@@ -1258,6 +1278,7 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
                 if one.kind == .PARAMETER && !out.bits w.parameters[one.parameter].use = .COUNTED;    // It may be what is stored.
             }
             out.never_negative = is_never_negative(*left) && is_never_negative(*right);
+            out.was_unsigned = left.was_unsigned || right.was_unsigned;
             if !out.any_json out.any_json = ifx left.any_json then left.any_json else right.any_json;
             out.text = tprint("coalesce(%, %)", left.text, right.text);
             out.node = call;
@@ -1487,6 +1508,7 @@ types_in_filters: [..] *Type_Info;
 type_number :: (type: *Type_Info) -> int {
     if !type return -1;
     for types_in_filters if it == type return it_index;
+    push_allocator(context.default_allocator);    // Kept: see columns_for_checks.
     array_add(*types_in_filters, type);
     return types_in_filters.count - 1;
 }
@@ -1824,7 +1846,10 @@ walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
             fail(w, statement, unsigned_bits_problem(*target, "what this gives would be wrong"));
             return "";
         }
+        w.assigning = true;
         value := walk(w, assign.right);
+        if compound && value.kind == .ANY need_number_in_json(w, *value);
+        w.assigning = false;
         if w.problem return "";
         if value.kind == .NULL {
             if !target.column.nullable {
@@ -1855,7 +1880,7 @@ walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
         text := value.text;
         if compound text = tprint("(% % %)", target.text, compound, value.text);
         if target.single == .EXACT && (compound || (value.kind == .VALUE && value.single != .EXACT && !value.is_number)) text = rounded_to_single(text);
-        if value.any_json && !compound {
+        if !compound && (value.any_json || (value.json && target.class == .ENUM)) {    // The ORM itself stores an enum without a name in JSON as its number.
             text = checked_any_json(w, *target, text, statement);
             if w.problem return "";
         } else if needs_a_look(*target, *value, compound.count > 0) text = checked_for_member(text, target.column, tprint("%.%", table_name(type_of_info(w.info)), target.column.name));
@@ -2086,7 +2111,9 @@ append_bind :: (b: *String_Builder, w: *Filter_Walk, p: Filter_Parameter, index:
                 return;
             }
             if p.use == .BITS || (p.expected != .INT && p.expected != .FLOAT && p.expected != .ID) {
-                print_to_builder(b, "if !err.kind err = bind_value(s, %1, P%2);\n", position, index);
+                compared := p.use != .ASSIGNED && (p.json_type || p.expected != .NONE);    // The rest is in raw SQL, which is the writer's own.
+                if compared print_to_builder(b, "if !err.kind err = bind_compared(s, %1, P%2, %3);\n", position, index, quoted(display_text(p.node)));
+                else        print_to_builder(b, "if !err.kind err = bind_value(s, %1, P%2);\n", position, index);
                 return;
             }
             low: s64 = S64_MIN;
@@ -2117,7 +2144,7 @@ bind_for_bits :: (s: Sqlite_Stmt, index: int, value: $V, $must_fit: bool, $const
             return bind(s, index, -0.5);
         }
     }
-    return bind_value(s, index, value);
+    return bind_compared(s, index, value, label);
 }
 
 is_below_zero :: (value: $V) -> bool {
@@ -2169,6 +2196,11 @@ is_not_a_number :: (value: $V) -> bool {
 
 nan_error :: (label: string) -> Sqlite_Error {
     return orm_error(.MISMATCH, tprint("`%` is NaN, which SQLite has no number for, so nothing can be compared or worked out with it", label));
+}
+
+bind_compared :: (s: Sqlite_Stmt, index: int, value: $V, label: string) -> Sqlite_Error {
+    if is_not_a_number(value) return nan_error(label);
+    return bind_value(s, index, value);
 }
 
 // An enum that is stored in JSON as its number. One of 2^63 or more has a name if [has_top_bit] saw it, and is refused while compiling.

@@ -159,7 +159,7 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@as_text` | enum member | Store the name rather than the number. Renaming a value is then a data migration |
 | `@as_blob` | `[N] int or float` member | A little-endian blob with a length check |
 | `@json` | member | JSON text with a `json_valid` check. Filters can reach inside it. See [JSON columns](#json-columns) |
-| `@u64_bits` | `u64` member | Store the bit pattern: SQLite has 2^64-1 as -1. Such a column works with `==`, `!=`, `in`, `&`, `\|` and `~`. Its order, and counting with it, would be wrong from 2^63 on, so that stops the build. What is left under a mask that can't have the top bit is a number like any other: `(it.n & 7) > 1`. `it.n += 1` in an update works, but not from below 2^63 to it or past it, or back, which is an error. To order by it: `order_by = #code .[sql("%(it.n) < 0"), sql("%(it.n)")]`. Without the note, a `u64` is a compile error |
+| `@u64_bits` | `u64` member | Store the bit pattern: SQLite has 2^64-1 as -1. Such a column works with `==`, `!=`, `in`, `&`, `\|` and `~`. Its order, and counting with it, would be wrong from 2^63 on, so that stops the build. What is left under a mask that can't have the top bit is a number like any other: `(it.n & 7) > 1`. The mask has to be written as a number, or be a small unsigned member: of a constant with a name, or a variable, the filter doesn't know the value. `it.n += 1` in an update works, but not from below 2^63 to it or past it, or back, which is an error. To order by it: `order_by = #code .[sql("%(it.n) < 0"), sql("%(it.n)")]`. Without the note, a `u64` is a compile error |
 | `@renamed_from(old)` | member | Tells the planner this is a rename. Renames are never guessed |
 | `@vector(N,cos)`, `@vector(N,l2)` | `[N] float32` member | Stored in a vec1 table of its own and searchable with `nearest_models`: see [Vector members](#vector-members). Add `,none` for an index of `none`. Works inside `using` and `@flatten` structs |
 | `@vector_filter` | member of a model with `@vector` | A copy of the column in each vector table, so that `nearest_models` filters on it during the search: see [Filters during the search](#filters-during-the-search) |
@@ -253,7 +253,7 @@ Options combine with commas. An option that isn't in the table, or that is for a
 
 ### JSON of any shape
 
-An `Orm_Json` holds whatever JSON is there, as a `@json` column or anywhere inside one. Its zero value is `null`. In an update, what it holds can be given to a column, as in `it.small = it.data.n`: a value that the member can't hold is an error, and for a blob or a codec the build stops. `it.data = it.data.part` stores that part.
+An `Orm_Json` holds whatever JSON is there, as a `@json` column or anywhere inside one. Its zero value is `null`. In an update, what it holds can be given to a column, as in `it.small = it.data.n`: a value that the member can't hold is an error, and for a blob or a codec the build stops. `it.data = it.data.part` stores that part. To count with a text, as in `it.n = it.data.n + 1` where it holds "a", is an error in an update. In a filter SQLite takes it for 0, or for the number it starts with, so look at what is there first: `sql("json_type(%(it.data), '$.n') = 'integer'")`.
 
 ```jai
 Event :: struct @table(events) {
@@ -662,7 +662,7 @@ Compile errors land on your line, except one kind: a mistake **inside** a parame
 
 ### Breaking changes
 
-**Changed after 3.54.1-1:** everything below. Some of it makes a build stop, some changes what a program finds or stores, and some says how to find rows that were stored or deleted wrongly. [One name of the binding](#the-bindings-api) has changed too.
+**Changed after 3.54.1-1:** everything below. And two models could be mixed up while compiling, if SQL of one was asked for in `#run` with `,, temp`, as in `schema_sql(SCHEMA,, temp)`: a table then had another's columns. Some of it makes a build stop, some changes what a program finds or stores, and some says how to find rows that were stored or deleted wrongly. [One name of the binding](#the-bindings-api) has changed too.
 
 - **A `for transaction` body with an unchecked ORM write no longer compiles.** See [Transactions](#transactions). That includes `x := insert_id(...)` and `x, _ := insert_id(...)`. Check the error, or wrap the call in `unchecked_write` if a failure really doesn't matter. In this repository it took 15 changed writes in tests and 8 in examples and doc examples, and none of those needed its logic changed.
 - **`transaction(db, *err)` now takes the write lock at the start.** It was `.DEFERRED`. A read-only transaction should say `mode = .DEFERRED`, or it holds up writers, and under `PRAGMA query_only` it fails with `.READONLY`.

@@ -258,13 +258,14 @@ c_string_to_text :: (p: *u8) -> string {
 // The DDL of a schema in a connection of its own. "" and no problem means a new one; a broken schema is a problem.
 schema_connection :: (ddl: string) -> db: *void, problem: string {
     for compile_time_connections if it.ddl == ddl return it.db, it.problem;
+    push_allocator(context.default_allocator);    // Kept: see columns_for_checks.
     sqlite := *compile_time_sqlite;
     entry: Compile_Time_Connection;
     entry.ddl = copy_string(ddl);
     name := ":memory:";
     sqlite.open_(temp_c_string(name), *entry.db);
     if sqlite.exec_(entry.db, temp_c_string(ddl), null, null, null) != 0 {
-        entry.problem = sprint("the schema's own DDL fails: %", c_string_to_text(sqlite.errmsg_(entry.db)));    // Kept, as the connection is.
+        entry.problem = sprint("the schema's own DDL fails: %", c_string_to_text(sqlite.errmsg_(entry.db)));
     }
     array_add(*compile_time_connections, entry);
     return entry.db, entry.problem;

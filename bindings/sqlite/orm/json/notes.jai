@@ -166,10 +166,11 @@ checked_members :: (info: *Type_Info_Struct) -> Json_Members {
 // Memoized, since the check and both directions ask.
 stored_members :: (info: *Type_Info_Struct) -> Json_Members {
     for stored_members_known if it.info == info return it;
+    push_allocator(context.default_allocator);    // Kept for the whole compile, so not in what the caller may release, such as `temp`.
     out: Json_Members;
     out.info = info;
     work_out_members(*out);
-    out.problem = copy_string(out.problem);    // Kept for the whole compile, and what is in temporary storage isn't.
+    out.problem = copy_string(out.problem);       // It was in temporary storage.
     array_add(*stored_members_known, out);
     return out;
 }

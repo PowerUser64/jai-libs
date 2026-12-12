@@ -85,6 +85,22 @@ doc :: (f: *Floats, title: string, year: int) -> Vec_Doc {
     return d;
 }
 
+Kept_Vector :: struct @table(kept_vectors) { id: s64; @primary_key meta: struct { shade: [3] float32; @vector(3,cos)
+}; @flatten }
+KEPT_VECTOR_SQL :: #run -> string {
+    mark := get_temporary_storage_mark();
+    schema_sql(Type.[Kept_Vector],, temp);
+    set_temporary_storage_mark(mark);
+    for 1..500 tprint("%", "################################################################");
+    return schema_sql(Type.[Kept_Vector]);
+};
+
+what_is_kept_of_vectors_outlives_the_callers_allocator :: (t: *Test) {
+    expect(contains(KEPT_VECTOR_SQL, "\"kept_vectors_meta_shade\""), KEPT_VECTOR_SQL);
+    expect(!contains(KEPT_VECTOR_SQL, "##"), KEPT_VECTOR_SQL);
+    expect_equal(KEPT_VECTOR_SQL, schema_sql(Type.[Kept_Vector],, temp));
+} @test
+
 vector_tables_are_made_with_their_triggers :: (t: *Test) {
     db := vec_db();
     defer close(*db);
