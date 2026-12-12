@@ -1,10 +1,10 @@
 name: tree-sitter
 on:
   push:
-    branches: [trunk, "ci/tree-sitter"]
-    paths: ["bindings/tree-sitter/**", "tools/**", ".github/workflows/tree-sitter.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    branches: [trunk, "ci/tree-sitter", "ci/uniform"]
+    paths: ["bindings/tree-sitter/**", "libs/uniform/**", "tools/**", ".github/workflows/tree-sitter.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/tree-sitter/**", "tools/**", ".github/workflows/tree-sitter.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/tree-sitter/**", "libs/uniform/**", "tools/**", ".github/workflows/tree-sitter.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

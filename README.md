@@ -70,6 +70,7 @@ Libraries written in Jai, in [libs/](libs/):
 | [realtime](libs/realtime/) | 🟢 | Lock-free building blocks for audio threads |
 | [shell](libs/shell/) | 🔴 | Shell-script-like programs: commands, pipes, redirection and globbing |
 | [testkit](libs/testkit/) | 🟡 | Shared test helpers |
+| [uniform](libs/uniform/) | 🟡 | Regular expressions in linear time, from rluba/uniform, a port of RE2. Not yet run on macOS |
 
 Ports to Jai, in [ports/](ports/):
 
@@ -107,12 +108,13 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | soxr | **LGPL-2.1-or-later**; PFFFT BSD-style; Ooura notice | yes |
 | sqlite | Public domain | |
 | taglib | MPL-1.1, chosen from MPL-1.1 or LGPL-2.1; utfcpp BSL-1.0 | yes |
-| tree-sitter | MIT; ICU's UTF macros under the ICU license | |
+| tree-sitter | MIT; ICU's UTF macros under the ICU license; uniform and its parts as below | |
 | vst3 | BSD-3-Clause; no right to the VST name or logo | |
 | whisper | MIT, with ggml (MIT); libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | zstd | BSD-3-Clause, chosen from BSD-3-Clause or GPL-2.0; divsufsort MIT | |
 | audio-plugin, dsp, midi, realtime, shell, testkit | MIT | |
 | font | MIT; Noto Sans OFL-1.1 | |
+| uniform | MIT; parts translated from RE2 BSD-3-Clause; Lucent notice; Unicode License for its tables | |
 | staffpad-timestretch | **GPL-2.0-or-later**, for the whole program that uses it; PFFFT BSD-style. No other library imports it | |
 
 ## Usage

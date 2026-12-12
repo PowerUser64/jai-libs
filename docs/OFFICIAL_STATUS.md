@@ -20,7 +20,7 @@ Where the answers come from:
 | Works | 1 | The official compiler type-checked all of it, and ran its tests and examples without a failure. Tests that were skipped are counted on its line |
 | Worked with other code | 10 | The same, but with code that isn't quite what's here. Its line says what differs |
 | Works in part | 8 | Some of it ran there, and something is missing or failed, or its main use was never tried. Its line says what |
-| Nothing found | 4 | No rule found a reason why it wouldn't work. **Nobody has tried it there** |
+| Nothing found | 5 | No rule found a reason why it wouldn't work. **Nobody has tried it there** |
 | Unknown | 1 | Something in it may not work there, and nothing has shown either way |
 | Doesn't work | 12 | It can't be imported there, or most of it doesn't compile. For a library that nobody has tried, something in it is known not to compile |
 
@@ -52,7 +52,7 @@ Where the answers come from:
 | soxr | Works in part | Round 9, linux-x64. Tests: 31 passed, 1 failed, 0 skipped. `hello` and `realtime` ran. Archive: the published one. **The code has changed since** | — | — |
 | sqlite | Doesn't work | Nothing has run there | ORM only: an `ifx` between whole numbers, whose type may be another there<br>ORM only: the module "Extensions/Json" is Jacket's (3 places)<br>ORM only: code it builds as text has `#insert,scope(call) "name"` with no semicolon in the text, which is an error there (round 6). With one it works (round 7) | a look at the place: by reading, orm/dynamic.jai wants an s64 there, so it's harmless<br>ci/orm-json<br>ci/orm-official |
 | taglib | Worked with other code | Round 9, linux-x64. Tests: 26 passed, 0 failed, 0 skipped. `hello` ran, and `show_tags` was only linked. Archive: the published one. **The code has changed since** | — | — |
-| tree-sitter | Works in part | Round 9, linux-x64. Tests: 17 passed, 0 failed, 1 skipped. `incremental` ran. `hello`, `queries` and `tests/queries.jai` didn't compile. Skipped: parsing at compile time, which needs a shared library. Archive: the published one. **The code has changed since** | the module "Extensions/Regex" is Jacket's<br>queries: `Regex.is_match` is given a pointer, where that compiler's Regex module wants the value | ci/uniform<br>ci/uniform |
+| tree-sitter | Works in part | Round 9, linux-x64. Tests: 17 passed, 0 failed, 1 skipped. `incremental` ran. `hello`, `queries` and `tests/queries.jai` didn't compile. Skipped: parsing at compile time, which needs a shared library. Archive: the published one. **The code has changed since** | — | — |
 | vst3 | Works in part | Round 9, linux-x64. Tests: 12 passed, 0 failed, 0 skipped. `hello` ran. `tests/ids.jai` didn't compile. Archive: none. **The code has changed since** | — | — |
 | whisper | Worked with other code | Round 9, linux-x64. Tests: 16 passed, 0 failed, 0 skipped. `hello` and `transcribe_file` ran, and the clip's text was right. Archive: the published one. **The code has changed since** | — | — |
 | zstd | Doesn't work | Round 9, linux-x64. Tests: 0 passed, 0 failed, 0 skipped. The raw module can't be imported. Archive: the published one. **The code has changed since** | the name that stopped it in round 9 is another now, and nobody has seen what comes after it | the next round |
@@ -63,4 +63,5 @@ Where the answers come from:
 | realtime | Doesn't work | Round 9, linux-x64. Tests: 0 passed, 0 failed, 0 skipped. The library can't be imported. Archive: none. **The code has changed since** | `Allocator`, `Allocator_Mode` and `Type` weren't found there, we think because of an `#import` inside an `#if`. It has moved, and that hasn't run there | the next round |
 | shell | Doesn't work | Nothing has run there | delete_directory_tree is Jacket's (2 places)<br>the module "Extensions/Regex" is Jacket's<br>the module "Extensions/Io" is Jacket's<br>an `ifx` between whole numbers where another type is wanted (2 places) | ci/shell-cmd<br>ci/uniform<br>ci/shell-cmd<br>`tools/translate -write` |
 | testkit | Doesn't work | Nothing has run there | the module "Extensions/Testing" is Jacket's | ci/build-port-2 |
+| uniform | Nothing found | Nothing has run there | — | a round that tries it |
 | staffpad-timestretch | Doesn't work | Round 9, linux-x64. Tests: 0 passed, 0 failed, 0 skipped. No example or test file compiled. Archive: none. **The code has changed since** | — | — |
