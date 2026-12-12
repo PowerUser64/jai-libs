@@ -19,6 +19,8 @@
 // could put a link in its place first, and they would write where that leads, over a file with the same name. The build looks afterwards, and says so if it finds one. Processes that a test leaves running
 // are the ones to expect, so they're ended after each test. One that makes a session of its own gets away, and so does what an example leaves running.
 
+#load "generated_files.jai";
+
 Place :: enum {
     LIB;                // lib/<platform>: what's published, or was built here
     LIB_BEFORE_BUILD;   // lib/<platform>.before-build: the old build's
@@ -29,6 +31,7 @@ Place :: enum {
     EXAMPLE_FILES;      // examples: audio-plugin's compiled Faust programs, in folders called faust/lib. The rest there is in git
     RUN;                // .build/r-<token>: the programs of one run, and its tests' files. In the library, or in the repository when that can't be written
     RESULTS;            // .build/results, in the repository itself
+    GENERATED;          // the library itself, for the files that its tools/generate.jai writes and nothing else: see is_generated
 }
 
 Owned :: struct {
@@ -58,6 +61,7 @@ place_path :: (o: Owned) -> string {
         case .EXAMPLE_FILES;    return "examples";
         case .RUN;              return tprint(".build/r-%", o.token);
         case .RESULTS;          return ".build/results";
+        case .GENERATED;        return ".";
     }
     return "";
 }
@@ -74,11 +78,12 @@ request_problem :: (o: Owned, doing: Doing, name: string) -> string {
     }
     if doing == .CLEAR {
         if name.count return "only a whole place is cleared";
-        if o.place == .RESULTS || o.place == .EXAMPLE_FILES return tprint("% isn't the build's to clear", where);
+        if o.place == .RESULTS || o.place == .EXAMPLE_FILES || o.place == .GENERATED return tprint("% isn't the build's to clear", where);
         return "";
     }
     if !name.count return "";
     if !is_plain_path(name) return tprint("\"%\" isn't a plain name", name);
+    if o.place == .GENERATED && !may_be_generated(name) return tprint("% isn't a file that a generator writes", name);
     if o.place == .EXAMPLE_FILES && name != STAMP && !holds(tprint("/%", name), tprint("/faust/lib/%", HOST)) return tprint("examples/% isn't the build's", name);
     return "";
 }
@@ -182,23 +187,71 @@ make_folders :: (o: Owned, name: string) -> problem: string {
 
 // Writes a whole file: to a new one beside it, which then takes its place. So nobody sees half of it, and a link that's there is replaced, and not written through.
 write_file :: (o: Owned, name: string, text: string) -> problem: string {
-    way, problem := open_inside_place(o, folder_of(name), make = false, whole_name = name);
+    if o.place == .GENERATED return BY_REPLACING;
+    problem := write_file_at(o, name, text);
+    return problem;
+}
+
+BY_REPLACING :: "a library's generated files are only replaced: see replace_generated";
+
+// Copies a file from anywhere into this run's folder, with the folders that it's in there. Nothing may have that name yet.
+copy_into_run :: (run: Owned, name: string, source: string) -> problem: string {
+    if run.place != .RUN return "files are only copied into a run's folder";
+    way, problem := open_inside_place(run, folder_of(name), make = true, whole_name = name);
     defer close_way(*way);
     if problem.count return problem;
-    new_name, written := write_new_in(top(*way), text);
-    if !written {
-        if new_name.count remove_file_in(top(*way), new_name);
-        return tprint("can't write %, is the disk full?", path_of(o, name));
+    new_name, copied := copy_new_in(top(*way), source);
+    if copied && rename_in(top(*way), new_name, top(*way), file_name_of(name), replace = false) return "";
+    if new_name.count remove_file_in(top(*way), new_name);
+    return tprint("can't copy % to %, is the disk full?", source, path_of(run, name));
+}
+
+// A new file in this run's folder that has no name any more, open for writing and reading: it's gone when it's closed. For what a program prints that others, such as tests, mustn't be able to change. They
+// find every file that has a path.
+#if OS != .WINDOWS {
+file_without_name :: (run: Owned) -> descriptor: s32, problem: string {
+    if run.place != .RUN return -1, "files without a name are only made in a run's folder";
+    way, problem := open_inside_place(run, "", make = false);
+    defer close_way(*way);
+    if problem.count return -1, problem;
+    file := new_without_name_in(top(*way));
+    return file, ifx file < 0 then tprint("can't make a file in %", path_of(run)) else "";
+}
+}
+
+// Makes a link in this run's folder, to a file that a program is to find under another name. Windows needs a permission for links, and none of them.
+#if OS != .WINDOWS {
+link_into_run :: (run: Owned, name: string, target: string) -> problem: string {
+    if run.place != .RUN return "links are only made in a run's folder";
+    way, problem := open_inside_place(run, folder_of(name), make = true, whole_name = name);
+    defer close_way(*way);
+    if problem.count return problem;
+    if link_in(top(*way), file_name_of(name), target) return "";
+    return tprint("can't make the link %", path_of(run, name));
+}
+}
+
+// Replaces a file that a library's generator writes. It must be there already, and be a generated one: a generator can't make a file that was written by hand its own.
+// Only the raw module may be missing, as it is in a new binding.
+replace_generated :: (library: string, name: string, text: string) -> problem: string {
+    o := owned(library, .GENERATED);
+    problem := request_problem(o, .WRITE, name);
+    if problem.count return problem;
+    path := tprint("%/%/%", owned_root, library, name);
+    if !file_exists(tprint("%/%/tools/generate.jai", owned_root, library)) return tprint("% has no generator, so % was written by hand", library, path);
+    if kind_of(o, name) != .NOTHING || name != RAW_MODULE {
+        if kind_of(o, name) != .FILE return tprint("% isn't there, or isn't a file", path);
+        old, ok := read_entire_file(path);
+        if !ok return tprint("can't read %", path);
+        if !is_generated(name, old) return tprint("% doesn't say that it's generated, so it may have been written by hand", path);
     }
-    if !rename_in(top(*way), new_name, top(*way), file_name_of(name), replace = true) {
-        remove_file_in(top(*way), new_name);
-        return tprint("can't replace %", path_of(o, name));
-    }
-    return "";
+    problem = write_file_at(o, name, text);
+    return problem;
 }
 
 // Moves a file, or a folder, from one place to another. What's there already stays, and is a problem, unless it's a file to be replaced.
 move_file :: (from_place: Owned, from_name: string, to_place: Owned, to_name: string, replace := false) -> problem: string {
+    if from_place.place == .GENERATED || to_place.place == .GENERATED return BY_REPLACING;
     a, a_problem := open_inside_place(from_place, folder_of(from_name), make = false, whole_name = from_name);
     defer close_way(*a);
     if a_problem.count return a_problem;
@@ -334,6 +387,22 @@ Way :: struct { folders: [..] Open_Folder; nothing_there: bool; }
 owned_root: string;
 
 #scope_file
+
+write_file_at :: (o: Owned, name: string, text: string) -> problem: string {
+    way, problem := open_inside_place(o, folder_of(name), make = false, whole_name = name);
+    defer close_way(*way);
+    if problem.count return problem;
+    new_name, written := write_new_in(top(*way), text);
+    if !written {
+        if new_name.count remove_file_in(top(*way), new_name);
+        return tprint("can't write %, is the disk full?", path_of(o, name));
+    }
+    if !rename_in(top(*way), new_name, top(*way), file_name_of(name), replace = true) {
+        remove_file_in(top(*way), new_name);
+        return tprint("can't replace %", path_of(o, name));
+    }
+    return "";
+}
 
 top :: (way: *Way) -> *Open_Folder { return *way.folders[way.folders.count-1]; }
 

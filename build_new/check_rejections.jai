@@ -89,8 +89,94 @@ check_reason :: (repository: string, name: string, parts: [] Part) -> problem: s
     }
     if !found       return "it isn't in the output";
     if !found.ended return "its part of the output doesn't end: the rest was lost";
-    if !holds(found.text, want) return tprint("the compiler should say \"%1\", and said:\n%2", want, found.text);
-    return "";
+    kind := ifx h.must_not_compile then "rror" else "arning";
+    // The text can be a whole line of the compiler's, as in `bad.jai:4:6: error[mismatch]: ...`. Then the error has to be at that place too. Or it begins with the code, as in `error[mismatch]: ...`, and the
+    // place doesn't matter.
+    wanted, _, has_place := message_of(want, kind);
+    if !has_place wanted, _, has_place = message_of(tprint("%:", want), kind);   // up to the code, with no message
+    for messages_in(found.text, kind) {
+        if !has_place && holds(it.text, want) return "";
+        if has_place && (!wanted.place.count || is_at(it.place, wanted.place)) && it.what == wanted.what && holds(it.text, wanted.text) return "";
+    }
+    return tprint("the compiler should say \"%1\", and said:\n%2", want, found.text);
+}
+
+Message :: struct {
+    place: string;   // "tests/bad.jai:3:10". "" for an error that has none
+    what: string;    // "error[unknown-identifier]"
+    text: string;
+}
+
+// `place` can have folders in front.
+is_at :: (place: string, wanted: string) -> bool { return place == wanted || ends(place, tprint("/%", wanted)); }
+
+// What the compiler says in each of its errors, or of its warnings, with the notes that belong to it: for a call that no overload takes, they say why. Nothing else that's in the output counts: not where the
+// error is, the source line that's shown, a hint, or what compile-time code printed. But for an error in text that was inserted, the line that's shown isn't in any file, and is the library's to choose. `kind` is "rror" or "arning", as they're written in two ways:
+//
+//     Jacket      tests/bad.jai:3:10: error[unknown-identifier]: unknown identifier `x`
+//     official    /home/me/tests/bad.jai:3,10: Error: Undeclared identifier 'x'.
+//
+// A message can go on for more lines. Both compilers show the source with blanks in front, so the first line with one ends it, as do an empty line, the next message, and Jacket's hints.
+messages_in :: (text: string, kind: string) -> [..] Message {
+    found: [..] Message;
+    inside := false;     // in a message's own lines
+    belongs := false;    // after one that's wanted, up to the next that isn't a note
+    for lines_of(text) {
+        message, is_wanted, is_message := message_of(it, kind);
+        if belongs && is_message && (message.what == "note" || message.what == "Info") {
+            last := *found[found.count-1];
+            last.text = copy_string(tprint("%\n%", last.text, message.text));
+            inside = true;
+            continue;
+        }
+        goes_on := inside && !is_message && it.count && !is_blank(it[0]) && !begins(it, "note:") && !begins(it, "help:");
+        if goes_on { last := *found[found.count-1]; last.text = copy_string(tprint("%\n%", last.text, it)); continue; }
+        if belongs && !is_message && it.count && is_blank(it[0]) && begins(found[found.count-1].place, INSERTED) {
+            last := *found[found.count-1];
+            last.text = copy_string(tprint("%\n%", last.text, it));
+        }
+        inside = is_wanted;
+        if is_message belongs = is_wanted;
+        if inside array_add(*found, message);
+    }
+    return found;
+}
+
+INSERTED :: "<#insert at ";   // how Jacket's place begins for an error in inserted text
+
+// `is_message` for the first line of any error, warning or note that has a place, and of an error without one.
+message_of :: (line: string, kind: string) -> message: Message, is_wanted: bool, is_message: bool {
+    m: Message;
+    for word: string.["error", "Error", "warning", "Warning", "note", "Info"] {
+        at := 0;
+        if !begins(line, word) {
+            at = find(line, tprint(": %", word));
+            if at < 0 || !ends_with_a_place(cut(line, 0, at)) continue;
+            at += 2;
+        } else if word == "note" continue;
+        rest := from(line, at + word.count);
+        if begins(rest, "[") {
+            close := find_byte(rest, #char "]");
+            if close < 0 continue;
+            rest = from(rest, close + 1);
+        }
+        if !begins(rest, ":") continue;
+        if at m.place = cut(line, 0, at - 2);
+        m.what = cut(line, at, line.count - at - rest.count);
+        m.text = trimmed(from(rest, 1));
+        return m, ends(word, kind), true;
+    }
+    return m, false, false;
+}
+
+// "a.jai:3:10" and "a.jai:3,10", as a file's name can hold anything else.
+ends_with_a_place :: (s: string) -> bool {
+    digits :: (s: string) -> int { i := s.count; while i > 0 && s[i-1] >= #char "0" && s[i-1] <= #char "9" i -= 1; return i; }
+    column := digits(s);
+    if column == s.count || !column || (s[column-1] != #char ":" && s[column-1] != #char ",") return false;
+    rest := cut(s, 0, column - 1);
+    line := digits(rest);
+    return line < rest.count && line > 1 && rest[line-1] == #char ":";
 }
 
 // The compiler may color what it says.

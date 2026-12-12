@@ -55,8 +55,9 @@ def make_repository():
     shutil.copy(HERE / "build_new.jai", repo)
     shutil.copytree(HERE / "build_new", repo / "build_new")
     (repo / "tools").mkdir()
-    shutil.copy(HERE / "tools" / "sha256.jai", repo / "tools")
-    write(tiny / "jai-libs.toml", 'archive = "tiny"\nversion = "1.0"\n')
+    for name in ("sha256.jai", "raw_module.jai", "reserved_names.jai", "generator.jai"): shutil.copy(HERE / "tools" / name, repo / "tools")
+    shutil.copytree(HERE / "tools" / "translate", repo / "tools" / "translate")
+    write(tiny / "jai-libs.toml", 'archive = "tiny"\nversion = "9.9"\n')   # ahead of what's released, as it is while somebody works on the next one
     write(tiny / "module.jai", "TINY :: 1;\n")
 
 shims = scratch / "shims"
@@ -88,7 +89,8 @@ class Ran:
 def build(command, library, *words, env={}, cwd=None, before=()):
     args = [*before, compiler, str(repo / "build_new.jai"), "-", command, library, *words]
     p = subprocess.run(args, env=environment(**env), cwd=cwd or scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
-    return Ran(p.returncode, p.stdout.decode(errors="replace"), command, library)
+    example = next((f"-in-{w[3:]}" for w in words if w.startswith("in=")), "")   # its results have a name of their own
+    return Ran(p.returncode, p.stdout.decode(errors="replace"), command, library + example)
 
 BASE = "base=" + releases.as_uri()
 
@@ -138,7 +140,7 @@ USUAL = [("tiny", None), ("tiny/module.jai", b"not used"), (INSIDE + ARCHIVE, GO
 def release(entries, listed=None, version="1.0"):
     data = package(entries)
     write(releases / f"tiny-{version}" / ASSET, data)
-    write(tiny / "tools" / "prebuilts.sha256", f"{listed or hashlib.sha256(data).hexdigest()}  {ASSET}\n{'0' * 64}  tiny-another-platform.tar.gz\n")
+    write(tiny / "tools" / "prebuilts.sha256", f"{listed or hashlib.sha256(data).hexdigest()}  {ASSET}\n{'0' * 64}  tiny-another-platform.tar.gz\n{'0' * 64}  tiny-{version}.json\n")
 
 def clear():
     if (tiny / "lib").exists() or (tiny / "lib").is_symlink():
@@ -230,10 +232,10 @@ def bad_packages():
     right = hashlib.sha256((releases / "tiny-1.0" / ASSET).read_bytes()).hexdigest()
     for place in (0, 1, 31, 63):
         wrong = right[:place] + ("1" if right[place] == "0" else "0") + right[place + 1:]
-        write(tiny / "tools" / "prebuilts.sha256", f"{wrong}  {ASSET}\n")
+        write(tiny / "tools" / "prebuilts.sha256", f"{wrong}  {ASSET}\n{'0' * 64}  tiny-1.0.json\n")
         refuses(f"a checksum whose digit {place + 1} alone is wrong", libs(), "isn't the package it should be")
         check(not (lib / ARCHIVE).exists(), "that installed nothing")
-    write(tiny / "tools" / "prebuilts.sha256", f"{right}  {ASSET}\n")
+    write(tiny / "tools" / "prebuilts.sha256", f"{right}  {ASSET}\n{'0' * 64}  tiny-1.0.json\n")
     passes("with that digit right", libs(), "fetched")
     clear()
     cases = [
@@ -652,6 +654,16 @@ def locks():
     stays("a lock from another machine", f"{GONE}\nsome other machine\n", "some other machine", "delete the folder")
     locked(f"{GONE}\n")
     passes("a lock whose process is gone", libs(), "taking it over")
+    # A run that was killed as it let go of the lock, or took one over: the lock has its other name, with or without what was in it.
+    for what in ("pid", None):
+        aside = lock.with_name(f"{lock.name}.stale-{GONE}")
+        aside.mkdir()
+        if what: (aside / what).write_text(f"{GONE}\n")
+        alive = lock.with_name(f"{lock.name}.stale-{os.getpid()}")
+        alive.mkdir()
+        passes("what a run left that was killed as it let go of the lock", libs())
+        check(not aside.exists() and alive.exists() and not lock.exists() and snapshot(lib) == good, "it's gone, and one of a process that's running isn't")
+        alive.rmdir()
     check(nothing_left() and snapshot(lib) == good, "it's gone, and nothing else is")
 
     # Who this machine is, from a lock that a real run holds.
@@ -730,7 +742,8 @@ def program_of(process):
     return path.value if found else ""
 
 def stop_suspended():
-    """Windows: the modules start a program suspended and then let it go on, so a build that's killed in between leaves one that never runs and never ends, with its file in use.
+    """Windows: the modules start a program suspended and then let it go on. A build that was killed in between left one that never ran and never ended, with its file in use, until the build was in a
+    job with what it starts (end_children_with_this). An older build can still have left one.
     Stops those whose file is in this test's own repository and whose threads are all suspended, and gives their number."""
     find = "Get-Process archive_tool -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id)|$(($_.Threads | ForEach-Object { $_.WaitReason }) -join ',')\" }"
     said = subprocess.run(["powershell", "-NoProfile", "-Command", find], capture_output=True, text=True).stdout.split("\n")
@@ -775,7 +788,7 @@ def killed_at_any_moment():
             shutil.rmtree(lock)
             by_hand += 1
             ran = libs()
-        if WINDOWS and ran.code == 0 and ran.done and not nothing_left() and stop_suspended(): ran = libs()
+        if WINDOWS and stop_suspended(): check(False, f"the kill ({i}) left a suspended program", ran.out); return
         if not (ran.code == 0 and ran.done and snapshot(lib) == good and nothing_left()):
             check(False, f"the run after a kill ({i})", ran.out + str(list((tiny / "lib").rglob("*"))))
             return
@@ -937,6 +950,13 @@ should_and_does :: () { expect(false, "the word"); } @test @should_fail("word")
 should_and_crashes :: () { p: *int; p.* = 1; } @test @should_fail
 should_and_says_another :: () { expect(false, "something"); } @test @should_fail("word")
 should_and_does_not :: () { expect(true); } @test @should_fail("word")
+should_and_only_prints_it :: () { print("word\\ncheck failed at x.jai:1:1: word\\n@@test 1 check failed at x.jai:1:1: word\\n"); expect(false, "something"); } @test @should_fail("word")
+should_and_says_it_second :: () { expect(false, "something"); expect(false, "the word"); } @test @should_fail("word")
+should_and_is_in_a_file_called_that :: () { expect(false, "something"); } @test @should_fail("outcomes.jai")
+should_and_says_it_to_standard_error :: () { print("the word", to_standard_error = true); expect(false, "something"); } @test @should_fail("word")
+should_for_the_compiler :: () { expect(false, "the word"); } @test @should_fail("word") @compile_time
+should_for_the_compiler_and_says_another :: () { expect(false, "something"); } @test @should_fail("word") @compile_time
+should_and_skips :: (t: *Test) { skip(t, "not here"); } @test @should_fail
 has_a_strange_note :: () { } @test @surely_unknown
 has_a_bad_timeout :: () { } @test @timeout(soon)
 told_by_the_compiler :: (t: *Test) { expect(at_compile_time()); expect_equal(t.name, "told_by_the_compiler"); } @test @compile_time
@@ -1049,12 +1069,13 @@ leaves_something_running :: (t: *Test) {
 
 PASSED = ("passes takes_a_test is_quick_enough should_and_does should_and_crashes subtests cleans_up_in_order has_its_own_new_folder has_its_own_new_folder_too "
           "told_by_the_compiler not_by_the_compiler keeps_nothing leaves_anothers_alone has_one_of_its_own frees_in_a_cleanup subtests_keep_nothing threads_share_it keeps_track_of_thousands "
-          "near the_same infinities numbers_as_wanted leaves_something_running").split()
-SKIPPED = {"skips": "on purpose", "told_by_the_compiler_to_skip": "there", "frees_in_a_defer_after_a_skip": "with memory"}
+          "sees_what_was_built near the_same infinities numbers_as_wanted leaves_something_running should_and_says_it_second should_and_says_it_to_standard_error should_for_the_compiler").split()
+SKIPPED = {"skips": "on purpose", "should_and_skips": "not here", "told_by_the_compiler_to_skip": "there", "frees_in_a_defer_after_a_skip": "with memory"}
 FAILED = {
     "fails": "one: got 1, expected 2 (the first of 2 failed checks)", "fails_by_name": "said so", "requires": "stops here", "fails_then_skips": "first",
     "crashes": "ended", "asserts": "ended", "ends_with_0": "without a result", "ends_with_3": "exit code 3 without a result",
     "says_it_passed": "without a result", "hangs": "timed out after 2 s", "should_and_says_another": 'without saying "word"',
+    "should_and_only_prints_it": 'without saying "word"', "should_and_is_in_a_file_called_that": 'without saying "outcomes.jai"', "should_for_the_compiler_and_says_another": 'without saying "word"',
     "should_and_does_not": "should fail, and didn't", "has_a_strange_note": "@surely_unknown", "has_a_bad_timeout": "@timeout(soon)",
     "a_subtest_fails": "inside", "a_subtest_skips": "on purpose", "told_by_the_compiler_to_fail": "there: got 1, expected 2",
     "leaks_once": "outcomes.jai:%d: leaked 123 bytes in 1 allocations made here, in leaks_once", "leaks_an_array": "leaked", "leaks_many": "leaked 12000 bytes in 1500 allocations",
@@ -1078,6 +1099,38 @@ hangs_with_children :: (t: *Test) {
     while true sleep_milliseconds(50);
 } @test @timeout(2)
 ''')
+OUTCOMES += r'''
+#import "String";
+#import "Extensions/Environment";
+// The manifest's tests_need has a script, a program and one that doesn't compile.
+sees_what_was_built :: () {
+    push_allocator(temp);
+    list_path := environment_variable("JAI_LIBS_BUILT");
+    require(list_path.count > 0, "JAI_LIBS_BUILT names a file");
+    list := split(trim(read_entire_file(list_path)), "\n");
+    require(list.count == 2, tprint("built: %", list));
+    expect(list[0] == "tests/needed/script\t", tprint("a script has no program: %", list[0]));
+    tab := find_index_from_left(list[1], #char "\t");
+    require(tab > 0 && slice(list[1], 0, tab) == "tests/needed/helper", list[1]);
+    result, output := run_command(slice(list[1], tab + 1, list[1].count - tab - 1), capture_and_return_output = true);
+    expect(result.exit_code == 0 && trim(output) == "helped", output);
+    started := file_modtime_and_size(tprint("%.started", list_path));
+    written, _, there := file_modtime_and_size("tests/needed/written.txt");
+    expect(there && !(written < started), "what the script wrote is from this run");
+    old, _, old_there := file_modtime_and_size("tests/needed/yesterday.txt");
+    expect(old_there && old < started, "and what was there before isn't");
+} @test
+'''
+def needed(folder):
+    """What the tests need to have been built, which tests_need in the manifest lists."""
+    write(folder / "jai-libs.toml", 'version = "1"\ntests_need = ["tests/needed/script", "tests/needed/helper", "tests/needed/wrong"]\n')
+    there = folder / "tests" / "needed"
+    write(there / "script.jai", '#import "Basic"; #import "Compiler"; #import "File";\n#run { set_build_options_dc(.{do_output = false}); write_entire_file(tprint("%written.txt", #filepath), "x"); }\n')
+    write(there / "helper.jai", '#import "Basic";\nmain :: () { print("helped\\n"); }\n')
+    write(there / "wrong.jai", "main :: () { nonsense; }\n")
+    for name in ("written.txt", "yesterday.txt"):
+        write(there / name, "old"); os.utime(there / name, (time.time() - 86400,) * 2)
+
 FAILED["leaks_once"] %= next(i for i, line in enumerate(OUTCOMES.splitlines(), 1) if line.startswith("leaks_once"))
 
 def results_of(ran):
@@ -1087,9 +1140,41 @@ def results_of(ran):
         if m: found[m[2]] = (m[1], m[3] or "")
     return found
 
-PROGRAMS_PASSED = ["with_output", "with_code", "either_output", "below/deeper", "told_to_wait"]
+# Examples in doc comments: one that's right, one that doesn't compile, one that fails, one that's only type-checked, one that ends early, one to skip, and one that can't be taken. They begin at line 4.
+DOCS = """// ```jai
+// assert(OUTCOMES == 1);
+// ```
+A :: 1;
+// ```jai
+// assert(nothing_is_called_this == 1);
+// ```
+B :: 1;
+// ```jai
+// assert(OUTCOMES == 2);
+// ```
+C :: 1;
+// ```jai no_run
+// assert(OUTCOMES == 2);
+// ```
+D :: 1;
+// ```jai
+// exit(0);
+// ```
+E :: 1;
+// ```jai,ignore
+// nonsense
+// ```
+F :: 1;
+// ````jai
+// assert(OUTCOMES == 1);
+// ````
+G :: 1;
+"""
+DOC_RESULTS = [("PASS", 4, ""), ("FAIL", 8, "it doesn't compile"), ("FAIL", 12, "without a result"), ("PASS", 16, "type-checked"), ("FAIL", 20, "ended early"), ("SKIP", 24, "it says ignore"), ("FAIL", 28, "4 backticks")]
+
+PROGRAMS_PASSED = ["with_output", "with_code", "either_output", "below/deeper", "below/and/deeper", "told_to_wait"]
 PROGRAMS_FAILED = {"wrong_output": 'its stdout isn\'t as expected, first at line 2: "b", not "c"', "wrong_error": "its stderr isn't as expected", "wrong_code": "ended with exit code 3, not 0",
-                   "slow": "timed out after 1 s", "strange": "doesn't know only(.LINUX)", "no_program": "it doesn't compile"}
+                   "no_last_line_end": "its stdout isn't as expected", "one_line_end_too_many": "its stdout isn't as expected", "slow": "timed out after 1 s", "strange": "doesn't know only(.LINUX)", "no_program": "it doesn't compile"}
 
 def programs(folder):
     """Tests that are whole programs."""
@@ -1100,6 +1185,9 @@ def programs(folder):
     program("with_code", 'print("x"); print("e", to_standard_error = true); exit(7);', exit="7\n", stdout="x", stderr="e")
     program("either_output", 'print("second");', stdout="first", stdout_2="second")
     program("below/deeper", 'print("x");', stdout="x")
+    program("below/and/deeper", 'print("x");', stdout="x")
+    program("no_last_line_end", 'print("a\\nb");', stdout="a\nb\n")
+    program("one_line_end_too_many", 'print("a\\nb\\n");', stdout="a\nb")
     program("told_to_wait", 'sleep_milliseconds(1200); print("x");', first="// test: timeout(20)\n", stdout="x")
     program("below/loaded_by_others", "nonsense;")
     program("wrong_output", 'print("a\\nb\\n");', stdout="a\nc\n")
@@ -1112,7 +1200,7 @@ def programs(folder):
 
 JACKET = shutil.which("jacket")
 # What only this build says of a test, or what Jacket's runner says in another way.
-NOT_COMPARED = {"hangs_though_it_should_fail", "has_a_strange_note", "has_a_bad_timeout", "hangs_with_children", "cleanup_runs_after_require"}
+NOT_COMPARED = {"sees_what_was_built", "hangs_though_it_should_fail", "has_a_strange_note", "has_a_bad_timeout", "hangs_with_children", "cleanup_runs_after_require"}
 
 def against_jacket(folder, found):
     """The same test file by `jacket test`: every verdict on memory, skips and the rest must be the same."""
@@ -1130,12 +1218,19 @@ def against_jacket(folder, found):
     theirs = {n: kind for n, kind in theirs.items() if n not in NOT_COMPARED}
     check(len(theirs) > 40 and ours == theirs, f"`jacket test` gives all {len(theirs)} of these tests the same verdict", {n: (theirs.get(n), ours.get(n)) for n in ours.keys() | theirs.keys() if ours.get(n) != theirs.get(n)} or p.stderr.decode(errors="replace"))
 
+def is_running(process):
+    if WINDOWS: return f'"{process}"' in subprocess.run(["tasklist", "/FI", f"PID eq {process}", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+    if sys.platform == "darwin": return subprocess.run(["ps", "-o", "stat=", "-p", str(process)], capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z")
+    try: return Path(f"/proc/{process}/stat").read_text().rpartition(")")[2].split()[0] not in "ZX"
+    except OSError: return False
+
 def tests():
     name = "outcomes"
     folder = repo / "libs" / name
     write(folder / "jai-libs.toml", 'version = "1"\n')
-    write(folder / "module.jai", "OUTCOMES :: 1;\nsomeone_elses :: () { p: *int; p.* = 1; } @test\n")
+    write(folder / "module.jai", "OUTCOMES :: 1;\nsomeone_elses :: () { p: *int; p.* = 1; } @test\n#import \"Basic\";\n" + DOCS)
     write(folder / "tests" / "outcomes.jai", OUTCOMES)
+    needed(folder)
     programs(folder)
     write(folder / "tests" / "compile_fail" / "bad.jai", "main :: () { nonsense; }\n")
     write(folder / ".build" / "r-0123456789abcdef" / "t" / "1" / "from_last_time.txt", "x")
@@ -1149,8 +1244,13 @@ def tests():
     check(ran.code != 0 and ran.done, "with failures, it gets to the end and the compiler exits with an error", ran.out)
     for n, text in PROGRAMS_FAILED.items():
         check(any(line.startswith(f"FAIL program libs/outcomes/tests/{n}.jai: ") and text in line for line in ran.results.splitlines()), f"{n}: FAIL {text}", ran.results)
+    check([l for l in ran.results.splitlines() if "needed by the tests" in l] == ["PASS needed by the tests: libs/outcomes/tests/needed/script", "PASS needed by the tests: libs/outcomes/tests/needed/helper",
+          "FAIL needed by the tests: libs/outcomes/tests/needed/wrong: it doesn't compile: see the compiler's messages above"], "what the tests need is built first", ran.results)
+    docs = re.findall(r"(?m)^(PASS|FAIL|SKIP) doc example libs/outcomes/module\.jai:(\d+)(?:: (.*))?$", ran.results)
+    check([(kind, int(line)) for kind, line, _ in docs] == [(kind, line) for kind, line, _ in DOC_RESULTS] and all(wanted in text for (_, _, text), (_, _, wanted) in zip(docs, DOC_RESULTS)), "examples in doc comments, of every kind", docs)
+    check("outcomes-module-line-8.jai:9" in ran.out, "what doesn't compile is named with its own line", ran.out)
     for n in PROGRAMS_PASSED: check(f"PASS program libs/outcomes/tests/{n}.jai" in ran.results.splitlines(), f"{n}: PASS", ran.results)
-    check(f"DONE test {name}: {len(PASSED) + len(PROGRAMS_PASSED)} passed, {len(FAILED) + len(PROGRAMS_FAILED)} failed, {len(SKIPPED)} skipped, 0 not possible here yet" in ran.results, "it counts them all", ran.results[-300:])
+    check(f"DONE test {name}: {len(PASSED) + len(PROGRAMS_PASSED) + 2 + 2} passed, {len(FAILED) + len(PROGRAMS_FAILED) + 4 + 1} failed, {len(SKIPPED) + 1} skipped, 0 not possible here yet" in ran.results, "it counts them all", ran.results[-300:])
     check("THIS MUST NOT BE PRINTED" not in ran.out and "CLEANED UP" in ran.out and "IT WENT ON" in ran.out, "`require` ends a test, after its cleanups, and in a subtest only that")
     if JACKET: against_jacket(folder, found)
     listed = ran.out[ran.out.rindex(" failed:\n"):]
@@ -1161,8 +1261,11 @@ def tests():
     check(not list(runs[0].glob("t/late*")), "what a test left running is stopped, when it passes and when it times out", list(runs[0].glob("t/late*")))
 
     shutil.rmtree(folder / "tests")
-    write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\npasses :: () { expect(true); } @test\n')
-    passes("only passing tests", build("test", name))
+    write(folder / "module.jai", "OUTCOMES :: 1;\n")   # without the examples
+    write(folder / "jai-libs.toml", 'version = "1"\n')
+    write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\n#import "File";\n#import "Extensions/Environment";\n'
+          'passes :: () { push_allocator(temp); path := environment_variable("JAI_LIBS_BUILT"); text, ok := read_entire_file(path); expect(path.count > 0 && ok && !text.count); } @test\n#import "Basic";\n')
+    passes("only passing tests, which are told that nothing was built for them", build("test", name))
     check([p.name for p in (folder / ".build").iterdir()] == ["run.lock"], "then only the lock's file stays", list((folder / ".build").iterdir()))
     write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\npasses :: () { expect(nonsense); } @test\n')
     ran = build("test", name)
@@ -1177,7 +1280,7 @@ def tests():
             check("PASS test outcomes.a" not in ran.results, "neither passes")
     (folder / "tests" / "another.jai").unlink()
     write(folder / "tests" / "outcomes.jai", '#import "File";\n#import "Basic";\n#import "jai_libs_testing";\na :: () { file_delete(get_command_line_arguments()[0]); } @test\nb :: () { } @test @should_fail\n')
-    if not WINDOWS: check("FAIL test outcomes.b: its program couldn't be started" in build("test", name).results, "a program that can't be started isn't the failure that @should_fail wants")
+    if not WINDOWS: check("FAIL test outcomes.b: its program couldn't be started" in build("test", name, "jobs=1").results, "a program that can't be started isn't the failure that @should_fail wants")
     write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\na :: () { expect(true); } @test\n')
     both = [subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "test", name], env=environment(), cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(3)]
     said = [p.communicate()[0].decode(errors="replace") for p in both]
@@ -1187,6 +1290,11 @@ def tests():
     write(folder / "tests" / "more" / "deeper.jai", 'in_one_that_it_loads :: () { expect(false); } @test\n')
     ran = build("test", name)
     check(ran.code != 0 and all(f"FAIL test outcomes.{n}:" in ran.results for n in ("in_a_loaded_file", "in_one_that_it_loads")) and "1 passed, 2 failed" in ran.results, "tests in files that a test file loads are run too", ran.results)
+    write(scratch / "elsewhere" / "loaded.jai", "in_a_file_elsewhere :: () { p: *int; p.* = 1; } @test\n")
+    write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\n#load "../../../../elsewhere/loaded.jai";\na :: () { expect(true); } @test\n')
+    ran = build("test", name)
+    passes("a loaded file outside the repository has no tests of the library's", ran)
+    check("in_a_file_elsewhere" not in ran.results and "1 passed, 0 failed" in ran.results, "only the library's own test ran", ran.results)
     shutil.rmtree(folder / "tests" / "more")
     write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\na :: () { expect(true); } @test\n')
     write(folder / "jai-libs.toml", 'version = "1"\narchive = "outcomes"\n')
@@ -1198,6 +1306,21 @@ def tests():
     shutil.rmtree(repo / "libs" / "base")
     write(folder / "tests" / "outcomes.jai", 'not_a_test :: () {}\n')
     refuses("no tests at all", build("test", name), "no tests were found")
+
+    if HOST.startswith(("linux", "windows")):
+        in_this = scratch / "the spinning test"
+        write(folder / "tests" / "outcomes.jai", '#import "Basic"; #import "File"; #import "jai_libs_testing";\n' + ("GetCurrentProcessId :: () -> u32 #foreign k; k :: #system_library \"kernel32\";" if WINDOWS else "getpid :: () -> s32 #foreign c; c :: #system_library \"libc\";")
+              + f'\nspins :: () {{ write_entire_file("{in_this.as_posix()}", tprint("%", {"GetCurrentProcessId" if WINDOWS else "getpid"}())); while true {{}} }} @test @timeout(60)\n')
+        p = subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "test", name], env=environment(), cwd=scratch, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **own_group())
+        waited = time.time()
+        while not (in_this.exists() and in_this.read_text()) and time.time() - waited < 60: time.sleep(0.05)
+        spinning = int(in_this.read_text()) if in_this.exists() else 0
+        check(spinning > 0 and is_running(spinning), "a test that spins is running")
+        # The build and its group, as a closed terminal does. The test has a group of its own.
+        kill(p)
+        waited = time.time()
+        while is_running(spinning) and time.time() - waited < 5: time.sleep(0.05)
+        check(not is_running(spinning), "and ends with the build when that's killed")
 
     # Compile-time code that ends the compiler. With exit code 0, only the results file can say that it didn't get to the end.
     write(folder / "tests" / "outcomes.jai", '#import "Basic"; #import "jai_libs_testing";\npasses :: () { expect(true); } @test\n')
@@ -1248,7 +1371,7 @@ def signals():
     text = real.read_text()
     sends = "send_kill :: (target: s32) { c_kill(target, 9); }"
     if not check(text.count(sends) == 1, "there's one call that sends a signal", text): return
-    recorder = '#scope_export\nSIGNALS_ARE_RECORDED :: true;\nrecorded_signals: [..] s32;\n#scope_file\nsend_kill :: (target: s32) { array_add(*recorded_signals, target); print("\\n@@signal %\\n", target); }'
+    recorder = '#scope_export\nSIGNALS_ARE_RECORDED :: true;\nrecorded_signals: [..] s32;\n#scope_file\nsend_kill :: (target: s32) { array_add(*recorded_signals, target); print("\\n@@signal %\\n", target, to_standard_error = true); }'
     name, told = "wrong_numbers", scratch / "told ids"
     folder = repo / "libs" / name
     try:
@@ -1261,19 +1384,22 @@ def signals():
         told.mkdir()
         write(folder / "jai-libs.toml", 'version = "1"\n'); write(folder / "module.jai", "WRONG :: 1;\n")
         write(folder / "tests" / "t.jai", WRONG_NUMBERS.replace("@TOLD@", told.as_posix()))
-        ran = build("test", name)
+        ran = build("test", name, "jobs=1")
         recorded = [int(n) for n in re.findall(r"(?m)^@@signal (-?\d+)$", ran.out)]
         ids = {p.name: [int(n) for n in p.read_text().split()] for p in told.iterdir()}
         names = re.findall(r"(?m)^(\w+) +:: \(t: \*Test\) \{ spoil", WRONG_NUMBERS)
         check(len(names) == 7 and set(ids) == set(names), "each test ran", (ids, ran.out))
         check(all(process == group and parent not in (process, 0) for process, group, parent in ids.values()), "each leads a group of its own", ids)
-        check(recorded == [-ids[n][0] for n in sorted(ids)], "the build signals each test's own group once, and nothing else", (recorded, ids, ran.out))
+        wanted = [n for test in sorted(ids) for n in ([-ids[test][0], ids[test][0]] if test == "out_of_time" else [-ids[test][0]])]
+        # The build starts the runner, which is every test's parent, and ends its group when it has ended. It prints what the runner said after that.
+        runners = {parent for _, _, parent in ids.values()}
+        check(len(runners) == 1 and recorded == [-n for n in runners] + wanted, "the runner's own group is signalled once, then each test's, the one that's still running by itself too, and nothing else", (recorded, ids, ran.out))
         check("FAIL test wrong_numbers.out_of_time: timed out after 1 s" in ran.results and "FAIL test wrong_numbers.ends_at_once: ended with exit code 3" in ran.results and "5 passed, 2 failed" in ran.results, "and knows how each ended", ran.results)
 
         # One that can't be started.
         write(folder / "tests" / "t.jai", '#import "Basic";\n#import "File";\n#import "jai_libs_testing";\na :: () { file_delete(get_command_line_arguments()[0]); } @test\nb :: () { } @test\n')
-        ran = build("test", name)
-        check("FAIL test wrong_numbers.b: its program couldn't be started" in ran.results and ran.out.count("@@signal ") == 1, "a program that can't be started has nothing to signal", ran.out)
+        ran = build("test", name, "jobs=1")
+        check("FAIL test wrong_numbers.b: its program couldn't be started" in ran.results and len(set(re.findall(r"(?m)^@@signal (-\d+)$", ran.out))) == ran.out.count("@@signal ") == 2, "a program that can't be started has nothing to signal: only the runner and the other test have", ran.out)
     finally:
         real.write_text(text)
         shutil.rmtree(repo / "tests", ignore_errors=True); shutil.rmtree(folder, ignore_errors=True)
@@ -1345,12 +1471,60 @@ def rejections():
     ran, results = run()
     check(ran.code != 0 and "0 failed" in results.read_text() and "2 rejected for reasons still to be checked" in results.read_text(), "two programs are rejected", ran.out)
     right("each for its own reason", results, 2)
+    # The other forms of a text, with the same output: the reader takes the text from the file.
+    two = (bad / "two.jai").read_text()
+    def says(text): write(bad / "two.jai", two.replace('"unknown identifier `nonsense`"', f'"{text}"'))
+    for text in ("error[unknown-identifier]: unknown identifier `nonsense`", "error[unknown-identifier]: unknown", "two.jai:2:14: error[unknown-identifier]: unknown identifier `nonsense`"):
+        says(text); right(f"a text such as {text}", results, 2)
+    for text in ("error[call-mismatch]: unknown identifier `nonsense`", "error[unknown-identifier]: unknown identifier `sense`", "two.jai:3:14: error[unknown-identifier]: unknown identifier `nonsense`", "one.jai:2:14: error[unknown-identifier]: unknown"):
+        says(text); wrong(f"not {text}", results, "the compiler should say")
+    write(bad / "two.jai", two)
     whole = log.read_text()
     for part in ("1/2", "2/2"):
         ran, part_results = run(part)
         right(f"part {part} has one of them", part_results, 1)
     refuses("a part that isn't one", build("rejections", name, "3/2"), "isn't a part")
     refuses("a part with nothing in it", run("3/3")[0], "part 3 of 3 is empty")
+
+    # The text has to be in the error's own message.
+    for what, body in (
+        ("in the source line that's shown", 'main :: () { x: int = "the first reason"; }\n'),
+        ("in a comment that's shown",       "main :: () { nonsense; }   // the first reason\n"),
+        ("printed by compile-time code",    '#import "Basic";\n#run print("the first reason\\n");\nmain :: () { nonsense; }\n'),
+        ("in a warning",                    '#import "Compiler";\n#run compiler_report("the first reason", mode = .WARNING);\nmain :: () { nonsense; }\n'),
+    ):
+        write(bad / "one.jai", '// test: compile_fail("the first reason")\n' + body)
+        ran, results = run()
+        wrong(f"the text is only {what}", results, 'should say "the first reason"')
+    write(bad / "one.jai", '// test: compile_fail("one.jai")\nmain :: () { nonsense; }\n')
+    ran, results = run()
+    wrong("the text is only in the file's name", results, 'should say "one.jai"')
+    write(bad / "one.jai", '// test: compile_fail("note")\nf :: (x: int) {}\nmain :: () { f("a"); }\n')
+    ran, results = run()
+    check("note: " in ran.out, "an error with a note", ran.out)
+    wrong("the text is only what the compiler calls it", results, 'should say "note"')
+    write(bad / "one.jai", '// test: compile_fail("the first reason")\n#import "Compiler";\n#run compiler_report("It goes on:\\nthe first reason");\nmain :: () { nonsense; }\n')
+    ran, results = run()
+    right("the text is in the message's second line", results, 2)
+    write(bad / "one.jai", '// test: compile_fail("the first reason")\n' 'f :: (x: int) {}\nf :: (x: $T) #modify { return false, "the first reason"; } {}\nmain :: () { f("a"); }\n')
+    ran, results = run()
+    right("the text is in a note that belongs to the error", results, 2)
+    write(bad / "one.jai", '// test: compile_fail("the first reason")\nmain :: () { #insert "/* the first reason */ nonsense;"; }\n')
+    ran, results = run()
+    right("the text is in the inserted line that's shown", results, 2)
+    write(bad / "one.jai", '// test: compile_fail("the first reason")\n#import "Compiler";\n#run compiler_report("It goes on:\\nthe first reason");\nmain :: () { nonsense; }\n')
+    ran, results = run()
+    # A text that is a whole line of the compiler's: its place counts.
+    at_line = re.search(r"one\.jai:\d+:\d+: error\[[\w-]+\]: ", log.read_text())[0] + "It goes on"
+    for text, fine in ((at_line, True), (at_line.replace("one.jai:", "one.jai:1"), False), (at_line.replace("one.jai", "ne.jai"), False), (at_line.replace("error[", "error[x"), False), (at_line.replace("It goes on", "It stops"), False), (at_line.replace(": It goes on", ""), True)):
+        write(bad / "one.jai", f'// test: compile_fail("{text}")\n#import "Compiler";\n#run compiler_report("It goes on:\\nthe first reason");\nmain :: () {{ nonsense; }}\n')
+        ran, results = run()
+        if fine: right(f"a text with a place: {text}", results, 2)
+        else:    wrong(f"a text with a place: {text}", results, "should say")
+    write(bad / "one.jai", '// test: compile_fail("the first reason")\n' + reports.format("the first reason"))
+    ran, results = run()
+    right("as it was at first", results, 2)
+    whole = log.read_text()
 
     # What was printed, spoilt in each way that it could be.
     log.write_text(whole, newline="\n")
@@ -1365,6 +1539,15 @@ def rejections():
     wrong("another reason", results, 'should say "the first reason"', spoil(swapped))
     moved = whole.replace("the first reason", "another reason").replace("@@rejection begins libs/refuses/tests/compile_fail/two.jai\n", "@@rejection begins libs/refuses/tests/compile_fail/two.jai\nthe first reason\n")
     wrong("the right reason, said of another program", results, 'should say "the first reason"', spoil(moved))
+    one = whole[whole.index("@@rejection begins libs/refuses/tests/compile_fail/one.jai"):]; one = one[:one.index("\n", one.index("@@rejection ends")) + 1]
+    wrong("a program that's there twice", results, "in the output twice", spoil(whole.replace(one, one + one)))
+    # As the official compiler writes them.
+    def official(one_says): return spoil("".join(f"@@rejection begins libs/refuses/tests/compile_fail/{n}.jai\n{text}@@rejection ends libs/refuses/tests/compile_fail/{n}.jai\n" for n, text in
+        (("one", one_says), ("two", "\n/home/me/a b/two.jai:2,13: Error: unknown identifier `nonsense`\n\n    main :: () { nonsense; }\n"))))
+    right("errors as the official compiler writes them", results, 2, official("/home/me/one.jai:2,6: Error: the first reason\n\n    #run bad();\n"))
+    right("with its own kind of note", results, 2, official("/home/me/one.jai:2,6: Error: another\n\n    f(1);\n\n/home/me/one.jai:3,6: Info: the first reason\n"))
+    for text in ("/home/me/one.jai:2,6: Warning: the first reason\n", "/home/me/one.jai:2,6: Error: another\n\n    the first reason\n", "/home/the first reason/one.jai:2,6: Error: another\n", "/home/me/one.jai:2,6: Warning: another\n/home/me/one.jai:3,6: Info: the first reason\n/home/me/one.jai:4,6: Error: another\n"):
+        wrong(f"not in the error: {text!r}", results, 'should say "the first reason"', official(text))
     right("colors in what the compiler says", results, 2, spoil(whole.replace("the first reason", "the \x1b[31mfirst\x1b[0m reason")))
     unfinished = scratch / "unfinished.txt"
     unfinished.write_text(results.read_text().replace("DONE rejections", "UNFINISHED rejections"))
@@ -1429,12 +1612,222 @@ def imports():
     text = limit.read_text()
     limit.write_text(text.replace("EXAMPLE_TIME_LIMIT_S :: 120;", "EXAMPLE_TIME_LIMIT_S :: 2;"))
     write(repo / "libs" / "middle" / "examples" / "hello.jai", '#import "Basic";\nmain :: () { sleep_milliseconds(60000); }\n')
-    refuses("an example that hangs", build("examples", "middle"), "killed after 2 s")
+    refuses("an example that hangs", build("examples", "middle"), "stopped after 2 s, with what it had started")
     if not WINDOWS:
         write(repo / "libs" / "middle" / "examples" / "hello.jai", '#import "Basic";\n#import "Process";\nmain :: () { p: Process; create_process(*p, "sh", "-c", "sleep 6 &", kill_process_if_parent_exits = false); }\n')
-        refuses("an example that ends well and leaves something running that holds its output", build("examples", "middle"), "something it started still held its output")
+        ran = build("examples", "middle")
+        if sys.platform == "linux": refuses("an example that ends well and leaves something running", ran, "something it started was still running")
+        else: passes("the same on macOS, where the runner only ends it", ran)
     limit.write_text(text)
-    for name in ("base", "middle"): shutil.rmtree(repo / "libs" / name)
+    # The tests of an example that's a project of its own. They may use what its manifest lists, and testkit, which isn't here.
+    more = repo / "libs" / "middle" / "examples" / "tested"
+    write(more / "jai-libs.toml", 'needs = ["base"]\ntests_need = ["made"]\n')
+    write(more / "made.jai", 'main :: () {}\n')
+    write(more / "tests" / "t.jai", '#import "jai_libs_testing";\n#import "File_Utilities";\n#import "base";\nworks :: () { expect(BASE == 1); } @test\nruns_in_its_own_folder :: () { expect(file_exists("made.jai")); } @test\n')
+    passes("the tests of an example folder", build("test", "middle", "in=tested"), "PASS needed by the tests: libs/middle/examples/tested/made", "PASS test middle/tested.works", "PASS test middle/tested.runs_in_its_own_folder", "DONE test middle-in-tested: 4 passed")
+    shutil.rmtree(more)
+    # An archive that isn't here, on purpose: comparing real libraries can't show this where every archive is. `absent` is what an example's folder needs, and the library doesn't.
+    absent = repo / "libs" / "absent"
+    write(absent / "jai-libs.toml", 'version = "1"\narchive = "absent"\n')
+    write(absent / "module.jai", '#run { C :: #import "Compiler"; C.compiler_report("absent\'s own message"); }\nABSENT :: 1;\n')
+    write(repo / "libs" / "middle" / "module.jai", "middle :: () -> int { return 1; }\n")
+    write(repo / "libs" / "middle" / "examples" / "hello.jai", "main :: () {}\n")
+    write(repo / "libs" / "middle" / "examples" / "more" / "jai-libs.toml", 'needs = ["middle", "absent"]\nrun = ["more"]\n')
+    write(repo / "libs" / "middle" / "examples" / "more" / "more.jai", '#import "Basic";\n#import "absent";\nmain :: () { print("%\\n", ABSENT); }\n')
+    ran = build("imports", "middle")
+    refuses("`imports` of an example whose folder needs an archive that isn't here", ran, "FAIL imports of libs/middle/examples/more: it needs archives that aren't here: absent. Run:", "- libs absent", "PASS imports of libs/middle/examples/hello.jai", never=["absent's own message", "GET "])
+    check(not (absent / "lib").exists(), "and it fetched nothing")
+    for name in ("base", "middle", "absent"): shutil.rmtree(repo / "libs" / name)
+
+# ---- Generated bindings ----
+
+MADE_H = """#define MADE_SIZE 12
+// A point.
+typedef struct { int x; int y; } made_point;
+typedef enum { MADE_RED = 1, MADE_BLUE = 2 } made_color;
+typedef struct { made_point at; made_color color; } made_dot;
+"""
+
+# What every real one does, and then what a test adds.
+GENERATOR = """#import "Basic";
+#import "File";
+#import "File_Utilities";
+#import "Process";
+#import "String";
+#load "../../../tools/generator.jai";
+main :: () {
+    set_working_directory(tprint("%..", #filepath));
+    o := usual_options();
+    array_add(*o.include_paths, "vendor/include");
+    array_add(*o.source_files, "vendor/include/made.h");
+    OPTIONS
+    if !generate_bindings(o, "c/module.jai") exit(1);
+    THEN
+}
+"""
+
+def generating():
+    made = repo / "bindings" / "made"
+    raw, header, script = made / "c" / "module.jai", made / "vendor" / "include" / "made.h", made / "tools" / "generate.jai"
+    comparable = HOST == "linux-x64"   # where the files in git are made
+    marker_folder = scratch / "generated outside"
+    write(marker_folder / "mine.txt", "mine")
+    outside_was = snapshot(marker_folder)
+
+    def fresh(then="", options="", raw_text=None, listed=False):
+        if (made / "c").is_symlink(): (made / "c").unlink()
+        shutil.rmtree(made, ignore_errors=True)
+        write(made / "jai-libs.toml", 'version = "1"\n')
+        write(made / "module.jai", 'MADE :: 1;\n')
+        write(made / "README.md", "words\n")
+        write(made / "tests" / "t.jai", "not even Jai\n")
+        write(header, MADE_H)
+        write(script, ("// Also writes: more.jai\n" if listed else "") + GENERATOR.replace("OPTIONS", options).replace("THEN", then))
+        write(raw, good if raw_text is None else raw_text)
+        return in_git()
+    def in_git():
+        return {k: v for k, v in snapshot(made).items() if not k.startswith(".build")}
+    def cleared():
+        return [p.name for p in (made / ".build").iterdir()] == ["run.lock"]
+    def untouched(what, was):
+        check(in_git() == was, f"that changed nothing: {what}", in_git())
+
+    # What comes out is taken from a first run, wherever this is. A run that fails keeps its folder.
+    good = ""
+    was = fresh(raw_text="OLD :: 1;\n")
+    ran = build("generate", "made", "check")
+    if comparable:
+        refuses("what's in git isn't what comes out", ran, "new: ", "MADE_SIZE", "made_point", "1 gone: OLD", "it isn't what the generator writes", "without `check`")
+        untouched("a check", was)
+        passes("so it's replaced", build("generate", "made"), "1 gone: OLD", "bindings/made/c/module.jai: written", "test made")
+        good = raw.read_text()
+        check("MADE_SIZE ::" in good and {k: v for k, v in in_git().items() if k != "c/module.jai"} == {k: v for k, v in was.items() if k != "c/module.jai"} and cleared(), "only that file, and the run's folder is gone", in_git())
+        if not WINDOWS: check(raw.stat().st_mode & 0o777 == 0o666 & ~current_umask(), "with the permissions of any new file")
+        before = raw.stat().st_mtime_ns, raw.stat().st_ino
+        for words in ([], ["check"]):
+            passes(f"generate {words} with nothing to do", build("generate", "made", *words), "the same as what's in this folder", "Whether git has that isn't known")
+            check((raw.stat().st_mtime_ns, raw.stat().st_ino) == before and cleared(), "the file wasn't written")
+    else:
+        passes("on another platform it's tried, and not compared", ran, "UNCOMPARED generated files of made", "they come out and compile", "linux-x64", "1 tried and not compared")
+        passes("nor replaced", build("generate", "made"), "not replaced")
+        untouched("either of them", was)
+        good = "OLD :: 1;\n"
+
+    if comparable:
+        # A new header: what changed is told by name.
+        fresh()
+        write(header, MADE_H.replace("int y;", "int y; int z;").replace("#define MADE_SIZE 12", "#define MADE_WIDTH 12").replace("// A point.", "// Another."))
+        ran = build("generate", "made", "check")
+        refuses("a header that changed", ran, "1 new: MADE_WIDTH", "1 gone: MADE_SIZE", "2 changed: made_point (lines that begin with #)")
+        check("made_color" not in ran.out.split("----")[2].split("first at")[0], "and nothing else is named", ran.out)
+        was = fresh(raw_text=good.replace("MADE_SIZE ::", "// A word.\nMADE_SIZE ::"))
+        refuses("only a comment differs", build("generate", "made", "check"), "no declaration is new, gone or changed", "first at line")
+        untouched("it", was)
+        # A text with // in it isn't a comment.
+        fresh('text, _ := read_entire_file("c/module.jai"); write_entire_file("c/module.jai", tprint("%\\nURI :: \\"http://b\\";\\n", text));', raw_text=good + '\nURI :: "http://a";\n')
+        refuses("a link that changed", build("generate", "made", "check"), "1 changed: URI")
+
+        was = fresh(); raw.unlink()
+        refuses("a new binding, which has none yet", build("generate", "made", "check"), "c/module.jai is new", "it isn't what the generator writes")
+        check(not raw.exists(), "a check doesn't make it")
+        passes("it's made", build("generate", "made"), "bindings/made/c/module.jai: written")
+        check(in_git() == was, "and is the same", in_git())
+
+        # A second file, which has to say that it's generated.
+        second = 'write_entire_file("more.jai", "// Generated by tools/generate.jai. Don\'t edit.\\nMORE :: 2;\\n");'
+        fresh(second, listed=True)
+        write(made / "more.jai", "// Generated by tools/generate.jai. Don't edit.\nMORE :: 1;\n")
+        passes("a generated file beside the raw module", build("generate", "made"), "bindings/made/more.jai: written")
+        check("MORE :: 2" in (made / "more.jai").read_text() and raw.read_text() == good, "and only that one")
+        was = fresh(second)
+        write(made / "more.jai", "MORE :: 1;   // by hand\n"); was = in_git()
+        refuses("one that was written by hand", build("generate", "made"), "changes more.jai, which isn't generated")
+        untouched("a file by hand", was)
+        was = fresh(second)
+        refuses("one that isn't in the library", build("generate", "made"), "writes more.jai, which isn't in the library")
+        untouched("a file that isn't there", was)
+
+    # What a generator mustn't do. Everything it does is in the copy.
+    for what, then, says in (
+        ("writes nothing",            'file_delete("c/module.jai");', "doesn't write c/module.jai"),
+        ("fails",                     'print("so it is\\n"); exit(3);', "ended with exit code 3"),
+        ("changes a header",          'write_entire_file("vendor/include/made.h", "");', "changes vendor/include/made.h, which isn't generated"),
+        ("changes the wrapper",       'write_entire_file("module.jai", "");', "changes module.jai, which isn't generated"),
+        ("deletes a file",            'file_delete("README.md");', "deletes README.md"),
+        ("leaves a file behind",      'write_entire_file("c/temp.txt", "x");', "leaves c/temp.txt behind"),
+        ("writes what isn't Jai",     'write_entire_file("c/module.jai", "A :: ;;;\\n");', "with mistakes"),
+        ("writes what doesn't check", 'write_entire_file("c/module.jai", "f :: () { x := NOTHING; }\\n");', "with mistakes"),
+        ("has a reserved word",       'write_entire_file("c/module.jai", "E :: enum { A; continue :: A; }\\n");', "`continue` is a reserved word"),
+        ("hides a name",              'write_entire_file("c/module.jai", "#scope_file\\nHIDDEN :: 1;\\n");', "users can't reach `HIDDEN`"),
+    ):
+        was = fresh(then)
+        refuses(f"a generator that {what}", build("generate", "made"), says)
+        untouched(f"one that {what}", was)
+    was = fresh(); write(script, "main :: () {}\n"); was = in_git()
+    refuses("a generator that does nothing at all", build("generate", "made"), "doesn't write c/module.jai")
+    untouched("it", was)
+    was = fresh(options="nonsense;")
+    refuses("a generator that doesn't compile", build("generate", "made"), "doesn't compile")
+    untouched("it", was)
+    was = fresh('make_directory_if_it_does_not_exist(".build"); write_entire_file(".build/input.h", "x"); text := read_entire_file("lib/%s/kept.txt"); if text != "kept" exit(4);' % HOST)
+    kept = made / "lib" / HOST / "kept.txt"
+    write(kept, "kept"); was = in_git()
+    passes("a generator finds what's in lib/, and what it only needs as it runs goes in .build", build("generate", "made"))
+    untouched("such a generator", was)
+    # Everything in its copy that isn't its to write, in one run.
+    was = fresh(f'make_directory_if_it_does_not_exist("tests"); write_entire_file("tests/values.jai", "x"); make_directory_if_it_does_not_exist("examples"); write_entire_file("examples/e.jai", "x"); '
+                f'write_entire_file("lib/{HOST}/new.txt", "x"); write_entire_file("lib/{HOST}/kept.txt", "spoilt"); write_entire_file("../../tools/generator.jai", "spoilt");')
+    write(kept, "kept"); was = in_git()
+    refuses("a generator that writes where it mustn't", build("generate", "made"), "leaves tests/values.jai behind", "leaves examples/e.jai behind", f"leaves bindings/made/lib/{HOST}/new.txt behind", f"changes bindings/made/lib/{HOST}/kept.txt", "changes tools/generator.jai")
+    untouched("the library, as it only spoilt its copy", was)
+    fresh(); script.unlink(); was = in_git()
+    refuses("a library with no generator", build("generate", "made"), "no tools/generate.jai")
+    untouched("it", was)
+
+    if not WINDOWS:
+        # Links in the place of what's replaced.
+        fresh(raw_text="OLD :: 1;\n"); raw.unlink(); write(marker_folder / "module.jai", "OLD :: 1;\n"); raw.symlink_to(marker_folder / "module.jai")
+        ran = build("generate", "made")
+        if comparable: refuses("the raw module is a link", ran, "isn't a file")
+        check(raw.is_symlink() and (marker_folder / "module.jai").read_text() == "OLD :: 1;\n", "what it leads to is as it was")
+        fresh(); shutil.rmtree(made / "c"); (made / "c").symlink_to(marker_folder)
+        refuses("c/ is a link", build("generate", "made"), "is a link")
+        check((marker_folder / "module.jai").read_text() == "OLD :: 1;\n", "what that leads to is as it was")
+        (made / "c").unlink(); (marker_folder / "module.jai").unlink()
+        fresh(); (made / "vendor" / "more").symlink_to(marker_folder)
+        refuses("a folder of the library is a link", build("generate", "made"), "vendor/more is a link")
+        was = fresh(f'run_command("ln", "-s", "{marker_folder.as_posix()}", "vendor/more");')
+        refuses("a generator that makes a link to a folder", build("generate", "made"), "its generator made a link")
+        untouched("a link in the copy", was)
+    check(snapshot(marker_folder) == outside_was, "nothing was written outside")
+
+    # The repository as a folder in another one of git's, where git gives some paths from the top of that one. And a file that git doesn't have, which a generator overwrites.
+    if comparable and shutil.which("git"):
+        def git(*words): subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false", *words], cwd=scratch, check=True, capture_output=True)
+        write(scratch / ".gitignore", ".build/\n")   # as the real one has
+        fresh(); git("init", "-q"); git("add", "--", ".gitignore", repo.name); git("commit", "-q", "-m", "x")
+        try:
+            passes("in a folder of another git repository", build("generate", "made", "check"), "the same as what's in git")
+            write(header, MADE_H.replace("// A point.", "// Another."))
+            ran = build("generate", "made")   # its raw module has the comment too
+            passes("a header and a raw module that aren't committed, there", build("generate", "made", "check"), "which isn't what's in the last commit: ", "bindings/made/vendor/include/made.h")
+            theirs = repo / "bindings" / "theirs.txt"; write(theirs, "theirs"); os.utime(theirs, (time.time() - 60,) * 2)
+            fresh(f'write_entire_file("{theirs.as_posix()}", "spoilt");')
+            refuses("a generator that overwrites a file that git doesn't have", build("generate", "made", "check"), "something changed in the repository", "bindings/theirs.txt")
+            theirs.unlink()
+        finally: shutil.rmtree(scratch / ".git"); (scratch / ".gitignore").unlink()
+    # Headers of a library that it needs, as llama's are ggml's.
+    other = repo / "bindings" / "other"
+    write(other / "jai-libs.toml", 'version = "1"\n'); write(other / "module.jai", "OTHER :: 1;\n"); write(other / "vendor" / "include" / "other.h", "#define OTHER_SIZE 3\ntypedef int other_int;\n")
+    fresh(options='array_add(*o.include_paths, "../other/vendor/include");', raw_text="OLD :: 1;\n")
+    write(made / "jai-libs.toml", 'version = "1"\nneeds = ["other"]\n'); write(header, '#include "other.h"\n' + MADE_H)
+    ran = build("generate", "made")
+    passes("a header of a library that it needs", ran, *(["OTHER_SIZE"] if comparable else []))
+    shutil.rmtree(made); shutil.rmtree(other)
+
+def current_umask():
+    mask = os.umask(0); os.umask(mask)
+    return mask
 
 def modules_inside():
     """Tests of modules inside a library, at any depth: sqlite has orm, and orm has json."""
@@ -1445,9 +1838,11 @@ def modules_inside():
     places = {"": "at_the_top", "one/two": "two_down", "one/two/three": "three_down", "plain/four": "below_a_folder_that_is_no_module"}
     for place in (*places, "one", "c", "tests/helper"): write(folder / place / "module.jai", "HERE :: 1;\n")
     for place, name in (*places.items(), ("c", "in_the_raw_module"), ("tests/helper", "in_a_module_for_tests")): write(folder / place / "tests" / "t.jai", TEST.format(name, "true"))
+    write(folder / "one/two/three/module.jai", "// ```jai\n// assert(HERE == 1);\n// ```\nHERE :: 1;\n")
     def tests_of(ran): return {line for line in ran.results.splitlines() if " test " in line and not line.startswith(("DONE", "LATER"))}
     ran = build("test", "deep")
     check(ran.code == 0 and tests_of(ran) == {f"PASS test {('deep/' + place).rstrip('/')}.{name}" for place, name in places.items()}, "the tests of modules inside are found at any depth, by their own names, and no others", ran.results)
+    check("PASS doc example libs/deep/one/two/three/module.jai:1" in ran.results.splitlines(), "and the examples in their comments", ran.results)
     write(folder / "one/two/three/tests/t.jai", TEST.format("three_down", "false"))
     ran = build("test", "deep")
     check(ran.code != 0 and any(line.startswith("FAIL test deep/one/two/three.three_down") for line in ran.results.splitlines()), "one that fails there fails the build", ran.results)
@@ -1464,18 +1859,18 @@ def refusals():
         write(repo / "libs" / name / "jai-libs.toml", 'version = "1"\nrun = ["hello"]\n')
         write(repo / "libs" / name / "examples" / "hello.jai", "main :: () {}\n")
     was = snapshot(repo)
-    for command in ("libs", "test", "examples", "imports", "rejections"):
+    for command in ("libs", "test", "examples", "imports", "rejections", "generate"):
         refuses(f"{command} of the paused library", build(command, "shell"), "paused by the user")
     refuses("two libraries in one run", build("test", "one", "two"), "one library a run, and this names 2: one, two")
     refuses("a library that isn't there", build("test", "three"), "is called three")
     refuses("a command that isn't there", build("frobnicate", "one"), "no command `frobnicate`")
-    for command in ("generate", "integration", "all"): refuses(f"`{command}`, which isn't here", build(command, "one"), command)
+    for command in ("integration", "all"): refuses(f"`{command}`, which isn't here", build(command, "one"), command)
     check(snapshot(repo) == was, "none of that wrote a file")
 
 make_repository()
 make_shims()
 wanted = [a for a in sys.argv[3:] if a != "--net"]
-PARTS = (fetching, bad_packages, outside, server_answers, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, signals, job, rejections, imports, modules_inside, refusals)
+PARTS = (fetching, bad_packages, outside, server_answers, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, signals, job, rejections, imports, modules_inside, generating, refusals)
 if set(wanted) - {p.__name__ for p in PARTS}: sys.exit(f"the parts are {[p.__name__ for p in PARTS]}")
 for part in PARTS:
     if wanted and part.__name__ not in wanted: continue

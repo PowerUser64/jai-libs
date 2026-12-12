@@ -10,6 +10,7 @@ Library :: struct {
     compile: [] string;         // examples that only compile here
     needs: [] string;           // other libraries that its module imports
     windows_needs: [] string;   // other libraries whose archives its programs link on Windows too
+    tests_need: [] string;      // programs and build scripts in its folder, without .jai, that are built before its tests run: see built_first.jai
     example_folders: [..] Library;  // examples that are projects of their own, with a jai-libs.toml
 }
 
@@ -100,7 +101,7 @@ parse_manifest :: (text: string) -> Library, problem: string {
         // Each becomes part of a path or a URL, so none may be more than it says: `run = ["../../x"]` once led the build to delete a file anywhere.
         for values {
             good := true;
-            if key == "run" || key == "compile" good = is_plain_path(it);   // it can be in a folder, such as orm_tracker/main
+            if key == "run" || key == "compile" || key == "tests_need" good = is_plain_path(it);   // it can be in a folder, such as orm_tracker/main
             else if key == "needs" || key == "windows_needs" good = is_plain_name(it);
             else if key == "archive" good = is_plain_name(it);
             else if key == "version" good = is_plain_path(it) && find_byte(it, #char "/") < 0;
@@ -115,6 +116,7 @@ parse_manifest :: (text: string) -> Library, problem: string {
         else if key == "compile"       l.compile = values;
         else if key == "needs"         l.needs = values;
         else if key == "windows_needs" l.windows_needs = values;
+        else if key == "tests_need"    l.tests_need = values;
         else if !has(PUBLISHING_KEYS, key) return l, tprint("unknown key %", key);
     }
     return l, "";
@@ -192,6 +194,25 @@ archive_path :: (l: Library) -> string { return tprint("%/%", lib_folder(l), arc
 
 archive_missing :: (l: Library) -> bool { return l.archive.count > 0 && !file_exists(from_anywhere(archive_path(l))); }
 
+// Whose archives c/link.jai looks for: the library's own, and those of what it needs. On Windows that can be more.
+linked_with :: (l: Library, on_windows: bool) -> [..] string {
+    names: [..] string;
+    array_add(*names, l.name);
+    if on_windows array_add(*names, ..l.windows_needs);
+    return with_needs(names);
+}
+
+// Those of the named libraries whose archive isn't here.
+without_archive :: (names: [] string) -> [..] string {
+    missing: [..] string;
+    for names { l := find_library(it); if l && archive_missing(l) array_add(*missing, it); }
+    return missing;
+}
+
+needs_archives :: (names: [] string) -> string {
+    return tprint("it needs archives that aren't here: %. Run: <your Jai compiler> \"%/build_new.jai\" - libs %", joined(names, ", "), repository, joined(names, " "));
+}
+
 // The named libraries, what they need, what those need, and so on.
 with_needs :: (names: [] string) -> [..] string {
     all: [..] string;
@@ -203,4 +224,46 @@ with_needs :: (names: [] string) -> [..] string {
         i += 1;
     }
     return all;
+}
+
+// The example folder of a library that `in=<name>` asks for. Only those with a jai-libs.toml of their own are one.
+example_folder_called :: (l: Library, name: string) -> *Library, problem: string {
+    names: [..] string;
+    for * l.example_folders {
+        if it.name == name return it, "";
+        array_add(*names, it.name);
+    }
+    if !names.count return null, tprint("% has no example folders of their own, so `in=%` can't be one", l.name, name);
+    return null, tprint("% has no example folder called %. It has %", l.name, name, joined(names, ", "));
+}
+
+// For somebody who said nothing after a lone "-". That's also what it looks like from here when the command is from before this build, as the instructions in packages that are out have it:
+// what follows `-interp --` goes to the program, and not to what runs as it's compiled.
+nothing_asked :: (here: string) -> string {
+    return tprint("nothing was asked for. Did your instructions say `jaic build.jai -interp -- libs <library>`? It's started without -interp now, and with one dash:\n    jaic \"%/build_new.jai\" - libs <library>", here);
+}
+
+// Libraries whose own code starts a compiler, so this can't build them yet.
+BUILT_WITH_A_COMPILER :: string.["libs/audio-plugin"];
+
+// The libraries that a command is for, when these were named, or why it's refused. `libs` takes any number, and none means all that aren't paused. Everything else takes one.
+which_libraries :: (command: string, names: [] string) -> these: [..] Library, refusal: string {
+    these: [..] Library;
+    if command == "libs" && !names.count {
+        for libraries if !has(PAUSED, it.folder) array_add(*these, it);
+        return these, ifx these.count then "" else "there are no libraries here";
+    }
+    if command == "integration" || command == "demo" return these, ifx names.count then tprint("`%` uses every library, so it takes no name", command) else "";
+    if !names.count return these, tprint("`%` needs the name of a library", command);
+    if names.count > 1 && command != "libs"
+        return these, tprint("one library a run, and this names %: %. Run it once for each: the compiler keeps the memory of every program until it ends", names.count, joined(names, ", "));
+    for names {
+        l := find_library(it);
+        if !l return these, tprint("no library is called %", it);
+        if has(PAUSED, l.folder) return these, tprint("% is paused by the user, and this build doesn't touch it", l.name);
+        if has(BUILT_WITH_A_COMPILER, l.folder) && command != "libs"
+            return these, tprint("`% %` can't run here yet: its plugins are built by scripts that start the compiler. The old build does it", command, l.name);
+        array_add(*these, l);
+    }
+    return these, "";
 }

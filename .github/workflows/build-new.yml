@@ -1,25 +1,38 @@
 # The new build (build_new.jai), while it stands beside build.jai: its own checks, and a few libraries of different kinds on it, with their tests
-# compared with the old build's. Linux and Windows only, as macOS runners are few. The steps use pwsh on Windows, like _binding.yml's: under bash, `link`
+# compared with the old build's. On Linux and Windows, and on macOS only when a commit's message asks for it: tests/build/platforms.py. The steps use pwsh on Windows, like _binding.yml's: under bash, `link`
 # is Git's and not MSVC's.
 #
 # compare.py looks for the DONE line of each run as well as its exit code: see build_new/results.jai.
 name: build-new
 on:
   push:
-    branches: [trunk, "ci/build-port", "ci/build-port-2", "ci/build-port-signals", "ci/fetch-retry", "ci/nan-tests", "ci/build-nested-tests"]
-    paths: ["build_new.jai", "build_new/**", "tests/build/**", "tools/sha256.jai", ".github/workflows/build-new.yml"]
+    branches: [trunk, "ci/build-port", "ci/build-port-2", "ci/build-port-signals", "ci/build-port-3", "ci/build-switch", "ci/fetch-retry", "ci/nan-tests", "ci/build-nested-tests"]
+    paths: ["build_new.jai", "build_new/**", "tests/build/**", "tools/sha256.jai", "tools/raw_module.jai", "tools/reserved_names.jai", "tools/generator.jai", ".github/workflows/build-new.yml"]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      machines: ${{ steps.choose.outputs.machines }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -I tests/build/platforms.py try
+      - id: choose
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: echo "machines=$(python3 tests/build/platforms.py)" | tee -a "$GITHUB_OUTPUT"
+
   test:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-22.04, shell: bash, python: python3}
-          - {os: ubuntu-22.04-arm, shell: bash, python: python3}
-          - {os: windows-2025, shell: pwsh, python: python}
+        include: ${{ fromJSON(needs.plan.outputs.machines) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -28,19 +41,58 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      # Each step goes on after another has failed: one run should show all that's wrong on a machine.
+      - name: The systems' constants, against this machine's headers
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: python3 -I tests/build/constants.py "${{ runner.temp }}/constants"
       - name: Only owned.jai changes the disk
+        if: ${{ !cancelled() }}
         run: ${{ matrix.python }} -I tests/build/writes.py
       - name: What may be asked of it, deciding only
+        if: ${{ !cancelled() }}
         run: jaic tests/build/owned.jai
       - name: Writing, moving and deleting, in a new folder of the runner's temporary one
+        if: ${{ !cancelled() }}
         run: jaic tests/build/owned.jai - real "${{ runner.temp }}"
       - name: What may be signalled, deciding only
+        if: ${{ !cancelled() }}
         run: jaic tests/build/signals.jai
-      - name: Reading the first line of a test that's a program
+      - name: What's read and decided about tests
+        if: ${{ !cancelled() }}
         run: jaic tests/build/pieces.jai
+      - name: Which tests run at the same time, as a program with threads
+        if: ${{ !cancelled() }}
+        run: jaic tests/build/threads.jai -exe tests/build/threads.exe
+      - if: ${{ !cancelled() }}
+        run: ./tests/build/threads.exe
+      - name: A test runner that's cut off, or whose parent ends
+        if: ${{ !cancelled() }}
+        run: jaic tests/build/runner.jai -exe tests/build/runner.exe
+      - if: ${{ !cancelled() }}
+        run: ./tests/build/runner.exe "${{ runner.temp }}/runner"
+      - name: llvm-nm on PATH, which the generators need
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: command -v llvm-nm || sudo ln -s "$(ls /usr/bin/llvm-nm-* /usr/lib/llvm-*/bin/llvm-nm 2>/dev/null | sort -V | tail -1)" /usr/local/bin/llvm-nm
+      - name: The same on macOS, from Xcode
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: command -v llvm-nm || { sudo mkdir -p /usr/local/bin && sudo ln -s "$(xcrun -f llvm-nm)" /usr/local/bin/llvm-nm; }
       - name: Downloads, locks, old builds, and every way a test can end
         if: ${{ !cancelled() }}
         run: ${{ matrix.python }} tests/build/check.py "$(${{ matrix.python }} -c "import shutil; print(shutil.which('jaic'))")" "${{ runner.temp }}/check" --net
+      - name: Several libraries in one run of libs
+        if: ${{ !cancelled() }}
+        run: jaic build_new.jai - libs blake3 midi zstd prebuilt-only
+      - name: Every archive, for the programs that use all libraries
+        if: ${{ !cancelled() }}
+        id: archives
+        run: jaic build_new.jai - libs prebuilt-only
+      # Without models, so what needs them is skipped. integration.yml has them.
+      - name: Every library in one program
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: jaic build_new.jai - integration
+      - name: The demo
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: jaic build_new.jai - demo
       - name: Libraries of different kinds, compared with the old build
         if: ${{ !cancelled() }}
-        run: ${{ matrix.python }} tests/build/compare.py midi clap ebur128 zstd sherpa-onnx dsp blake3 taglib testkit realtime sqlite
+        run: ${{ matrix.python }} tests/build/compare.py midi rnnoise clap ebur128 zstd sherpa-onnx dsp blake3 taglib testkit realtime sqlite

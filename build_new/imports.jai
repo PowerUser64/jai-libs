@@ -38,9 +38,12 @@ rules_for_library :: (l: Library, tests: bool) -> Import_Rules {
     return r;
 }
 
-rules_for_example_folder :: (example: Library) -> Import_Rules {
+rules_for_example_folder :: (example: Library, tests := false) -> Import_Rules {
     r: Import_Rules;
-    r.allowed = with_needs(example.needs);
+    names: [..] string;
+    array_add(*names, ..example.needs);
+    if tests for TEST_HELPERS add_once(*names, it);
+    r.allowed = with_needs(names);
     r.declared_in = tprint("%/%", example.folder, MANIFEST);
     return r;
 }

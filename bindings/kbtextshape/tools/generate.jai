@@ -2,10 +2,11 @@
 //   jaic tools/generate.jai -interp
 // Needs a C compiler and llvm-nm on PATH, and a built lib/<host>/ (see tools/build_libs.jai), which also puts the pinned
 // header in vendor/include/.
+// Also writes: enums.jai
 #import "Basic";
 #import "File";
 #import "String";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 #load "../../../tools/reserved_names.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
@@ -17,7 +18,7 @@ visitor :: (decl: *Declaration, parent: *Declaration) -> Declaration_Visit_Resul
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    o: Generate_Bindings_Options;
+    o := usual_options();
     #if OS == .WINDOWS archive := "lib/windows-x64/kbtextshape";
     else #if OS == .LINUX && CPU == .X64 archive := "lib/linux-x64/libkbtextshape";
     else #if OS == .LINUX archive := "lib/linux-arm64/libkbtextshape";
@@ -25,7 +26,6 @@ main :: () {
     else archive := "lib/macos-x64/libkbtextshape";
     // The name carries a path on purpose: a bare name would also match a system library of the same name.
     array_add(*o.libraries, .{ filename = archive, identifier = "kbtextshape_lib" });
-    o.generate_library_declarations = false; // link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/kb_text_shape.h");
     array_add(*o.strip_prefixes, "kbts_");

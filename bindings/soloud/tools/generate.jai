@@ -6,7 +6,7 @@
 #import "Basic";
 #import "File";
 #import "String";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 
 // What tools/soloud_shim.cpp adds to the C API.
 SHIM :: #string END
@@ -23,7 +23,7 @@ END
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    o: Generate_Bindings_Options;
+    o := usual_options();
     #if OS == .WINDOWS archive := "lib/windows-x64/soloud";
     else #if OS == .LINUX && CPU == .X64 archive := "lib/linux-x64/libsoloud";
     else #if OS == .LINUX archive := "lib/linux-arm64/libsoloud";
@@ -31,7 +31,6 @@ main :: () {
     else archive := "lib/macos-x64/libsoloud";
     // The name carries a path on purpose: a bare name would also match a system libsoloud.
     array_add(*o.libraries, .{filename = archive, identifier = "soloud_lib"});
-    o.generate_library_declarations = false;     // link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/soloud_c.h");
     o.footer = tprint("#scope_export\n%#scope_file\n#load \"link.jai\";\n", SHIM);

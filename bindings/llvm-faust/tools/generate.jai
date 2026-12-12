@@ -5,7 +5,7 @@
 #import "Basic";
 #import "String";
 #import "File";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 // llvm-config.h describes the host it was configured on, so its macros must not reach a file shared by all platforms.
@@ -17,14 +17,13 @@ omit_host_constants :: (decl: *Declaration, parent: *Declaration) -> Declaration
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    o: Generate_Bindings_Options;
+    o := usual_options();
     #if OS == .WINDOWS archive := "lib/windows-x64/llvm-faust";
     else #if OS == .LINUX && CPU == .X64 archive := "lib/linux-x64/libllvm-faust";
     else #if OS == .LINUX archive := "lib/linux-arm64/libllvm-faust";
     else #if CPU == .ARM64 archive := "lib/macos-arm64/libllvm-faust";
     else archive := "lib/macos-x64/libllvm-faust";
     array_add(*o.libraries, .{ filename = archive, identifier = "llvm_faust_lib" });
-    o.generate_library_declarations = false; // c/link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     for string.["Analysis", "BitReader", "BitWriter", "Comdat", "Core", "DebugInfo", "Disassembler", "Error", "ErrorHandling",
                 "ExecutionEngine", "IRReader", "LLJIT", "LLJITUtils", "Linker", "Object", "Orc", "OrcEE", "Support",

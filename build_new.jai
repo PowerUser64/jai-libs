@@ -5,15 +5,24 @@
 //     jaic build_new.jai - <command> [library] [word...]     with Jacket
 //
 //     list                 every library: its version, whether this platform's archive is here, and what it needs
-//     libs <library>       provide its archive, and those of the libraries it needs: keep what's here and good, else download the published one
+//     libs [library...]    provide the archive of each, or of every library: its own, and those of the libraries it needs: keep what's here and good, else download the published one
 //                          and check it. Words: `offline`, `prebuilt-only` (fail on an archive that wasn't fetched), `base=<url>` (download from there)
 //     examples <library>   build its examples, and run those that need no arguments. Words: as for libs, for what an example folder needs
 //     imports <library>    check that its examples and tests import only what's declared, compiling them and writing nothing
-//     test <library>       find its @test procedures and the programs with an expected output, and run each in a process of its own
+//     test <library> [jobs=<n>] [only=<part of a name>[,<another>...]] [show] [optimized]
+//                          find its @test procedures and the programs with an expected output, and run each in a process of its own. The procedures run several at once, `n` or
+//                          as many as there are processors. Examples in doc comments are tests too. With `only`, those whose name or file holds one of the texts, and each text has to
+//                          find something. `show` prints what passing ones printed as well, and `optimized` compiles them with optimization
+//     test <library> in=<example>
+//                          the same for the tests of an example that's a project of its own, examples/<example> with a jai-libs.toml. Words: those of `test`, and as for libs, for what it needs
 //     rejections <library> [<part>/<parts>]
 //                          try its programs that must not compile. A second step says if they were rejected for the right reason: rejections.jai
+//     generate <library> [check]
+//                          run its tools/generate.jai, and replace its raw module if that isn't what comes out, saying what changed. `check` replaces nothing, and fails instead. Words: as for libs
+//     integration          a program that uses every library of bindings/ and libs/ together, and checks each. What it does with models is at its top: tests/integration/all_bindings.jai
+//     demo                 many of them working on one job: tests/demo/demo.jai
 //
-// One library a run. A compiler gives back none of the memory that a program took to compile until it ends, so a run with many of them
+// One library a run, but for `libs`, which compiles next to nothing. A compiler gives back none of the memory that a program took to compile until it ends, so a run with many of them
 // can outgrow the machine.
 //
 // Everything is compiled in this compiler run, each program in a workspace of its own (build_new/compile.jai). What it starts is only what it
@@ -22,7 +31,7 @@
 // How it went is in .build/results/<command>-<library>.txt too, whose last line starts with DONE if the run got to its end. Check for that as well
 // as the exit code: build_new/results.jai says why.
 //
-// Not here yet, and said plainly when asked for: building archives from source, generating bindings, examples in doc comments, tests that start a compiler (all of libs/audio-plugin's), and the combined programs.
+// Not here yet, and said plainly when asked for: building archives from source, and tests that start a compiler (all of libs/audio-plugin's).
 // libs/shell is paused by the user, and refused.
 #import "Basic";
 #import "Compiler";
@@ -44,18 +53,25 @@ else               #load "build_new/owned_posix.jai";
 #load "build_new/imports.jai";
 #load "build_new/archives.jai";
 #load "build_new/examples.jai";
-#load "build_new/test_process.jai";
+#load "build_new/test_notes.jai";
+#load "build_new/test_jobs.jai";
+#load "build_new/test_verdict.jai";
+#load "build_new/start.jai";
 #load "build_new/tests.jai";
+#load "build_new/built_first.jai";
 #load "build_new/program_header.jai";
 #load "build_new/programs.jai";
+#load "build_new/doc_examples.jai";
+#load "build_new/doc_tests.jai";
+#load "build_new/combined.jai";
 #load "build_new/rejections.jai";
+#load "build_new/generator.jai";
+#load "build_new/git_state.jai";
+#load "build_new/generate.jai";
 
 #run,stallable build();
 
-COMMANDS :: string.["list", "libs", "examples", "imports", "test", "rejections"];
-
-// Libraries whose own code starts a compiler, so this can't build them yet.
-BUILT_WITH_A_COMPILER :: string.["libs/audio-plugin"];
+COMMANDS :: string.["list", "libs", "examples", "imports", "test", "rejections", "generate", "integration", "demo"];
 
 build :: () {
     set_build_options_dc(.{do_output = false});
@@ -66,21 +82,35 @@ build :: () {
     // What follows a lone "-". Both compilers give only those words; this drops up to a "-" in case one ever gives more.
     words := get_build_options().compile_time_command_line;
     for words if it == "-" { words = array_view(words, it_index + 1); break; }
-    if !words.count { refuse("nothing was asked for"); return; }
+    if !words.count { refuse(nothing_asked(repository)); return; }
     command := words[0];
     if command == "all" { refuse("this build does one library a run, so it has no `all`"); return; }
-    if command == "generate" || command == "integration" || command == "demo" { refuse(tprint("`%` isn't in this build yet", command)); return; }
     if !has(COMMANDS, command) { refuse(tprint("there's no command `%`", command)); return; }
 
     options: Provide_Options;
     options.offline = environment("JAI_LIBS_OFFLINE").count > 0;
     chosen: [..] string;
     part, parts: int;
+    only_check := false;
+    in_example := "";
     for words {
         if it_index == 0 continue;
         if it == "offline"            options.offline = true;
         else if it == "prebuilt-only" options.prebuilt_only = true;
+        else if it == "check" && command == "generate" only_check = true;
         else if begins(it, "base=")   options.base = from(it, 5);
+        else if begins(it, "jobs=") && command == "test" {
+            tests_at_once = whole_number(from(it, 5));
+            if tests_at_once < 1 { refuse(tprint("`%` isn't a number of tests to run at once, such as jobs=4", it)); return; }
+        }
+        else if begins(it, "in=") && command == "test"     in_example = from(it, 3);
+        else if it == "optimized" && command == "test" optimized_tests = true;
+        else if it == "show" && command == "test"      show_passed = true;
+        else if begins(it, "only=") && command == "test" {
+            texts := parts_of(from(it, 5), #char ",");
+            for texts add_once(*chosen_tests, it);     // a second `only=` adds to the first
+            if !texts.count { refuse("`only=` needs a part of a test's name, such as only=round_trip"); return; }
+        }
         else if it == "force"         { refuse("`force` builds from source, which isn't in this build yet. The old one does it: build.jai, at its top"); return; }
         else if find_library(it)      add_once(*chosen, it);
         else if command == "rejections" && find_byte(it, #char "/") >= 0 {
@@ -98,26 +128,36 @@ build :: () {
         list_libraries();
         return;
     }
-    if !chosen.count { refuse(tprint("`%` needs the name of a library", command)); return; }
-    if chosen.count > 1 { refuse(tprint("one library a run, and this names %: %. Run it once for each: the compiler keeps the memory of every program until it ends", chosen.count, joined(chosen, ", "))); return; }
-    l := find_library(chosen[0]);
-    if has(PAUSED, l.folder) { refuse(tprint("% is paused by the user, and this build doesn't touch it", l.name)); return; }
-    if has(BUILT_WITH_A_COMPILER, l.folder) && command != "libs" { refuse(tprint("`% %` can't run here yet: its plugins are built by scripts that start the compiler. The old build does it", command, l.name)); return; }
+    these, refusal := which_libraries(command, chosen);
+    if refusal.count { refuse(refusal); return; }
+    l: Library;
+    if these.count l = these[0];
 
-    results_name := ifx parts then tprint("%-%-of-%", l.name, part, parts) else l.name;
+    example: *Library;
+    if in_example.count {
+        example, refusal = example_folder_called(l, in_example);
+        if refusal.count { refuse(refusal); return; }
+    }
+
+    results_name := ifx example then tprint("%-in-%", l.name, example.name) else ifx these.count != 1 then (ifx chosen.count then "several" else "all") else ifx parts then tprint("%-%-of-%", l.name, part, parts) else l.name;
+    end_children_with_this();
     // First the lock, as a second run would write the same results.
-    problem = begin_run(l);
+    // With several libraries, or for a program that uses them all, the repository's own .build is the one that's locked.
+    problem = begin_run(ifx these.count != 1 then Library.{} else l);
     if !problem.count problem = begin_results(command, results_name);
     if problem.count { refuse(problem); return; }
-    print("% % on %\n", command, l.name, HOST);
+    print("% % on %\n", command, ifx these.count > 1 then tprint("% libraries", these.count) else ifx these.count then l.name else "every library", HOST);
     if command == {
-        case "libs";     provide_archive(l, options);
+        case "libs";     for these provide_archive(it, options);
         case "examples"; build_examples(l, options);
         case "imports";  check_imports(l);
-        case "test";     test_library(l);
+        case "test";     if example test_example_folder(l, example.*, options); else test_library(l);
         case "rejections"; try_rejections(l, part, parts);
+        case "integration"; #through;
+        case "demo";     build_combined(command);
+        case "generate"; generate_library(*l, options, only_check);
     }
-    end_run(keep = command == "rejections");   // check_rejections is in it
+    end_run(keep = command == "rejections" || command == "demo");   // check_rejections is in it, or what the demo made
     error := finish_results(command, results_name);
     unlock(run_lock);
     if error.count compiler_report(error);
@@ -126,7 +166,7 @@ build :: () {
 // Says why nothing was done, and makes the compiler exit with an error.
 refuse :: (why: string) {
     print("build_new.jai: %\n\nusage: <your Jai compiler> build_new.jai - <command> [library] [word...]\n", why);
-    print("  list | libs <library> | examples <library> | imports <library> | test <library> | rejections <library> [<part>/<parts>]\n");
+    print("  list | libs [library...] | examples <library> | imports <library> | test <library> [jobs=<n>] [only=<text>,...] [in=<example>] [show] [optimized] | rejections <library> [<part>/<parts>] | generate <library> [check] | integration | demo\n");
     print("  words: offline, prebuilt-only, base=<url>. The top of build_new.jai explains them\n");
     compiler_report(why);
 }

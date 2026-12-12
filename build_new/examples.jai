@@ -36,8 +36,13 @@ build_examples :: (l: Library, options: Provide_Options) {
 check_imports :: (l: Library) {
     if archive_missing(l) print("note  % has no archive here, so what its modules say about that may fail the check\n", l.name);
     for string_list: ([] string).[l.run, l.compile] for string_list check_one(tprint("imports of %/examples/%.jai", l.folder, it), example_program(l, it), rules_for_library(l, tests = false));
-    for example: l.example_folders for string_list: ([] string).[example.run, example.compile] for string_list
-        check_one(tprint("imports of %/%.jai", example.folder, it), folder_example_program(example, it), rules_for_example_folder(example));
+    for example: l.example_folders {
+        // This writes nothing, so it doesn't fetch them, as `examples` does. Without them an example doesn't compile, whatever it imports.
+        missing := without_archive(with_needs(example.needs));
+        if missing.count { fail(tprint("imports of %", example.folder), needs_archives(missing)); continue; }
+        for string_list: ([] string).[example.run, example.compile] for string_list
+            check_one(tprint("imports of %/%.jai", example.folder, it), folder_example_program(example, it), rules_for_example_folder(example));
+    }
 
     for folder: module_folders(l) {
         files := test_files_in(folder);
@@ -85,11 +90,7 @@ example_request :: (folder: string, file: string, paths: [] string) -> Compile_R
 }
 
 // "orm_tracker/main" is in a folder of its own, and its program isn't.
-as_file_name :: (name: string) -> string {
-    r := copy_string(tprint("example_%", name));
-    for i: 0..r.count-1 if r[i] == #char "/" r[i] = #char "-";
-    return r;
-}
+as_file_name :: (name: string) -> string { return with_dashes(tprint("example_%", name)); }
 
 build_example :: (l: Library, name: string, run: bool) {
     r := example_program(l, name);
@@ -111,12 +112,13 @@ build_and_run :: (what: string, r: Compile_Request, rules: Import_Rules, run_in:
     if problem.count fail(tprint("imports of %", what), problem);
     if !program.ok { fail(what, "it doesn't compile: see the compiler's messages above"); return; }
     if !run { pass(tprint("%: builds", what)); return; }
-    result, output, error, timed_out := run_command(program.path, working_directory = run_in, capture_and_return_output = true, timeout_ms = EXAMPLE_TIME_LIMIT_S * 1000);
-    if !timed_out && result.type == .EXITED && result.exit_code == 0 { pass(tprint("%: builds and runs", what)); return; }
-    print("---- what it printed ----\n%\n---- standard error ----\n%\n", output, error);
-    if timed_out && result.type == .EXITED && result.exit_code == 0 fail(what, tprint("it ended, but something it started still held its output after % s", EXAMPLE_TIME_LIMIT_S));
-    else if timed_out                        fail(what, tprint("it hung or is too slow: killed after % s", EXAMPLE_TIME_LIMIT_S));
-    else if result.type == .FAILED_TO_LAUNCH fail(what, "it was built, and couldn't be started");
-    else if result.type != .EXITED           fail(what, tprint("it was ended by signal %", result.signal));
-    else                                     fail(what, tprint("it ended with exit code %", result.exit_code));
+    keep_results_so_far(tprint("running %", what));
+    examples_run += 1;
+    ended, unknown := run_by_itself(tprint("example-%", examples_run), run_in, EXAMPLE_TIME_LIMIT_S, program.path, may_leave_nothing = true);
+    why := ifx unknown.count then unknown_end(unknown) else how_it_failed(ended, EXAMPLE_TIME_LIMIT_S);
+    if !why.count { pass(tprint("%: builds and runs", what)); return; }
+    print("---- what it printed ----\n%\n---- standard error ----\n%\n", ended.output, ended.error);
+    fail(what, why);
 }
+
+examples_run := 0;

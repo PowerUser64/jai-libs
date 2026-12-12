@@ -64,6 +64,7 @@ Testkit :: #import "testkit";
 #import "ffmpeg"; // imported plainly: `for frame: audio_frames(*media)` needs it
 #load "../loudness_match.jai";
 #load "../number_checks.jai";
+#load "../repository.jai";
 
 RATE :: 48000;
 FPS  :: 25;
@@ -72,7 +73,7 @@ HEIGHT :: 180;
 TITLE  :: "A Tune, Made in Jai";   // it has kerned pairs, so the two shapers below must agree on kerning
 LOUDNESS_TARGET :: -18.0;   // LUFS
 
-// The folder holding this program, ending in a slash, and the repository two folders up, as build.jai places it.
+// The folder holding this program, ending in a slash, and the repository, which is somewhere above it.
 HERE: string;
 REPO: string;
 OUT_DIR: string;
@@ -740,7 +741,7 @@ pack_catalog :: (path: string) {
 
 main :: () {
     HERE = copy_string(path_strip_filename(get_path_of_running_executable()));
-    REPO = sprint("%../../", HERE);
+    REPO = repository_above(HERE);
     OUT_DIR = sprint("%out", HERE);
     make_directory_if_it_does_not_exist(OUT_DIR, recursive = true);
     set_ffmpeg_log_level(.ERROR);

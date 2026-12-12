@@ -51,6 +51,13 @@ find_last_byte :: (s: string, c: u8) -> int {
 
 holds :: (s: string, part: string) -> bool { return find(s, part) >= 0; }
 
+// A new string, with a dash for each slash: a name for a file of one folder.
+with_dashes :: (path: string) -> string {
+    r := copy_string(path);
+    for i: 0..r.count-1 if r[i] == #char "/" r[i] = #char "-";
+    return r;
+}
+
 // The lines of a text, without their line ends.
 lines_of :: (text: string) -> [..] string {
     return parts_of(text, #char "\n", drop_carriage_returns = true);
