@@ -23,8 +23,8 @@
 //   P13 tprint, print, sprint, log or print_to_builder with a literal format string that has more % than there are arguments. `%%` is two
 //       of them, not a percent sign (round 6, probe ws_memory: an error for tprint; Jacket only warns)
 //   P14 enum_flags without a type, and an enum without one in a folder `c`, where the raw modules are. It compiles on both, with
-//       other sizes: Jacket 0.45.0 gives enum_flags 4 bytes and an enum 8. That enum_flags has 8 on the official compiler is inferred, from
-//       the memory uniform's programs took there (round 12). A struct shared with C would have other offsets, with no message.
+//       other sizes: without a type, enum_flags has 4 bytes on Jacket 0.45.0 and 8 on the official compiler, and an enum has 8 on both
+//       (round 13, probe enum_sizes). A struct shared with C would have other offsets, with no message.
 //
 // Two more differences need types, so only tools/translate finds them: `x | (ifx c then 2 else 0)` beside anything but an s64, and a cast to Type
 // from a *Type_Info.
