@@ -42,7 +42,7 @@ fastest_of_each :: (fs: [3] Chacha20_Stream, buffers: [3] [] u8, rounds := 15) -
         for f, index: fs {
             start := seconds_since_init();
             f(buffers[index].data, cast(u64) buffers[index].count, nonce.data, key.data);
-            best[index] = min(best[index], seconds_since_init() - start);
+            best[index] = min(best[index], seconds_since_init() - start); // no NaN: the clock
         }
     }
     return best;
@@ -76,8 +76,8 @@ dispatch_uses_the_cpus_simd :: (t: *Test) {
         // The chosen one runs at the SIMD code's speed, well clear of the portable code's. On this machine's AVX2
         // the portable code takes several times as long; 1.5 leaves room for a noisy shared runner.
         log("ChaCha20 over 8 MiB: dispatched %ms, % %ms, portable %ms", t_dispatched * 1000, name, t_simd * 1000, t_portable * 1000);
-        expect(t_portable > 1.5 * t_dispatched, tprint("dispatched ChaCha20 (%s) isn't clearly faster than the portable code (%s): the % path wasn't chosen", t_dispatched, t_portable, name));
-        expect(t_dispatched < 1.3 * t_simd, tprint("dispatched ChaCha20 (%s) is slower than the % code (%s)", t_dispatched, name, t_simd));
+        if !assert_that(t_portable, greater_than(1.5 * t_dispatched)) print("dispatched ChaCha20 (%s) isn't clearly faster than the portable code (%s): the % path wasn't chosen\n", t_dispatched, t_portable, name);
+        if !assert_that(t_dispatched, less_than(1.3 * t_simd)) print("dispatched ChaCha20 (%s) is slower than the % code (%s)\n", t_dispatched, name, t_simd);
     }
 } @test
 

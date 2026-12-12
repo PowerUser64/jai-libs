@@ -3,6 +3,7 @@
 // of exact values (multiples of 1/4096, which every format here holds exactly) must come back sample for sample.
 #import "Basic";
 #import "Extensions/Testing";
+#import "testkit";
 #import "miniaudio";
 
 FRAMES_KEPT :: 16384;
@@ -92,7 +93,7 @@ clipping_applies_to_float_output :: (t: *Test) {
     Loud :: struct { heard_max: float; heard: int; }
     loud :: (l: *Loud, output: [] float, input: [] float, frames: int) {
         for * output it.* = 3;
-        for input { l.heard_max = max(l.heard_max, it); }
+        for input { l.heard_max = max_or_nan(l.heard_max, it); }
         l.heard += frames;
     }
     for clip: bool.[true, false] {

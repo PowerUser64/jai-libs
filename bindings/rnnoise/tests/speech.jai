@@ -37,7 +37,7 @@ real_speech :: (t: *Test) {
     }
     fraction := voiced / cast(float64) frames;
     log("%: % of % frames have voice probability over 0.5", path, voiced, frames);
-    expect(fraction >= 0.5, tprint("only % of the frames of speech look like a voice", fraction));
+    if !assert_that(fraction, at_least(0.5)) print("only % of the frames of speech look like a voice\n", fraction);
 
     noisy := add_noise(clean, 5, 8,, temp);
     denoised := rnnoise(to_float32(noisy,, temp),, temp);
@@ -52,7 +52,7 @@ real_speech :: (t: *Test) {
     }
     gain := 10 * log(before / after) / log(10.0);
     log("speech at 5 dB SNR: % dB better, % dB out", gain, 10 * log(signal / after) / log(10.0));
-    expect(gain >= 5, tprint("speech at 5 dB SNR came out only % dB better", gain));
+    if !assert_that(gain, at_least(5)) print("speech at 5 dB SNR came out only % dB better\n", gain);
 } @test
 
 #scope_file

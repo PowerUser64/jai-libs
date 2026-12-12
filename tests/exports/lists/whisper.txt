@@ -1,0 +1,24 @@
+== whisper
+Transcribe_Options
+Transcript
+Whisper
+Whisper_Error
+Whisper_Error_Kind
+Whisper_Model_Options
+Whisper_Segment
+Whisper_Strategy
+Whisper_Token
+close
+end_of_text_token
+error_text
+first_timestamp_token
+free_transcript
+open_whisper
+token_text
+tokenize
+transcribe
+whisper_language_code
+whisper_language_count
+whisper_language_id
+whisper_language_name
+whisper_version

@@ -284,7 +284,7 @@ last_peaks_cover_one_call :: (t: *Test) {
     add_frames(*meter, loud);
     add_frames(*meter, quiet);
     // The true peak's interpolation looks back a few samples, into the loud part.
-    expect(last_true_peak(meter, 0) > 0.3);
+    assert_that(last_true_peak(meter, 0), greater_than(0.3));
     add_frames(*meter, quiet);
     expect_near(peak_to_db(sample_peak(meter, 1)), -6, 0.01);
     expect_near(peak_to_db(last_sample_peak(meter, 1)), -20, 0.01);

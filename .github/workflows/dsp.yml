@@ -4,9 +4,9 @@ name: dsp
 on:
   push:
     branches: [trunk, "ci/dsp-*"]
-    paths: ["libs/dsp/**", ".github/workflows/dsp.yml", ".github/actions/**"]
+    paths: ["libs/dsp/**", "libs/testkit/**", ".github/workflows/dsp.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/dsp/**", ".github/workflows/dsp.yml", ".github/actions/**"]
+    paths: ["libs/dsp/**", "libs/testkit/**", ".github/workflows/dsp.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

@@ -128,14 +128,17 @@ So on Windows this archive leaves onnxruntime out, and [c/link.jai](c/link.jai) 
 
 [tests/linking.jai](tests/linking.jai) checks this on Windows: the archive defines no onnxruntime symbol, the onnxruntime binding's defines `OrtGetApiBase`, and both bindings report the same version. Since no other onnxruntime is linked, every test here that runs a model on Windows runs on the onnxruntime binding's.
 
-On Linux, archives built by the workflow on Ubuntu 22.04 are expected to need glibc 2.34 or newer; none has been built there yet. The archives built here have run on glibc 2.36 and 2.44.
+On Linux, the workflow builds the archives on Ubuntu 22.04, so they're expected to need glibc 2.34 or newer. They have run on glibc 2.35 and 2.44.
 
 ### What has been run
+
+The tests that need speech models don't run in this binding's CI. Streaming, text to speech and keyword spotting have been tried only on Linux.
 
 | Platform | Status |
 |---|---|
 | linux-x64 | Tests pass, including real inference with every model below, and transcripts identical to upstream's own shared library on the same input |
 | linux-arm64 | Tests that need no model and examples run by CI on a native arm64 runner, with archives built by CI; the onnxruntime workflow's `with-sherpa-onnx` job transcribes a clip there (run 48503907000). Earlier, with a cross-built archive, recognition and text to speech ran under qemu |
+| linux-x64, the official Jai compiler | On 2026-12-11, with the trial kit in [tests/official/libs/](../../tests/official/libs/README.md): an exact transcription, voice detection, and the tests that need no model or only those two models passed. Streaming, keywords, speaker identification and text to speech compile and link there, and haven't run. It needs an archive that doesn't ask for an executable stack: releases up to 2.0.3-5 do, on linux-x64 |
 | macos-arm64, macos-x64, windows-x64 | Tests that need no model and examples run by CI, with archives built by CI. Inference with a model runs there in the onnxruntime workflow's `with-sherpa-onnx` job, which transcribes a clip |
 
 ## API
@@ -261,13 +264,13 @@ Nothing is compiled from upstream source: k2-fsa publishes static builds, with s
 
 | Platform | Tools | What happens |
 |---|---|---|
-| Linux | `tar`, `bzip2`, `cc`, `ld`, `objcopy`, `ar`, `g++` (for finding `libstdc++.a`) | `ld -r` joins what the C API reaches with `libstdc++.a`, `libgcc_eh.a` and `libgcc.a` into one object, then every symbol except the C API is made local. Pass `force` to rebuild, and see the top of the script for cross-building |
+| Linux | `tar`, `bzip2`, `cc`, `ld`, `objcopy`, `ar`, `g++` (for finding `libstdc++.a`) | `ld -r` joins what the C API reaches with `libstdc++.a`, `libgcc_eh.a` and `libgcc.a` into one object, then every symbol except the C API is made local. `-z noexecstack` keeps ONNX Runtime's assembly files, which don't say whether they need an executable stack, from making the object ask for one. Pass `force` to rebuild, and see the top of the script for cross-building |
 | macOS | `tar`, `libtool` | Upstream's archives merged with `libtool -static` |
 | Windows | `tar`, `lib.exe`, from a Visual Studio developer prompt | Upstream's `/MD` archives, all but `onnxruntime.lib`, merged with `lib.exe`; the result is checked to define no onnxruntime symbol, and then the onnxruntime binding's archive is provided |
 
 Upstream built its Linux objects on glibc 2.17, and `tools/compat_glibc.c` supplies `__xstat` and friends, which newer glibc no longer lets you link.
 
-To publish, run the `publish-prebuilts` workflow with `lib: sherpa-onnx`, `version: 2.0.3-2` and `mode: release` (`-2` is this repository's second packaging of 2.0.3, the one leaving onnxruntime out on Windows; `tools/fetch.jai`'s `VERSION` names it). That fills in `tools/prebuilts.sha256`, which `tools/fetch.jai` checks against.
+To publish, run the `publish-prebuilts` workflow with `lib: sherpa-onnx`, the version in `jai-libs.toml` and `tools/fetch.jai`, and `mode: release` (the `-N` after sherpa-onnx's own version counts this repository's packagings of it). `mode: build` builds, tests and packs the same way and publishes nothing. That fills in `tools/prebuilts.sha256`, which `tools/fetch.jai` checks against.
 
 ## License
 

@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "String";
 #import "dsp";
 
@@ -135,7 +136,7 @@ tone_phase :: (x: [] $T, f: float64) -> float64 {
         re += w[it_index] * it * cos(TAU64 * f * it_index);
         im -= w[it_index] * it * sin(TAU64 * f * it_index);
     }
-    return atan2(im, re);
+    return phase(Complex64.{ re, im }); // Not Math's atan2: see atan2.jai
 }
 
 // A stage's output is SciPy's upfirdn of the same half-band filter, and the way back its upfirdn with down = 2.
@@ -147,10 +148,10 @@ oversampler_matches_upfirdn :: (t: *Test) {
     for float64.[1.0, -0.5, 0.25, 0.75, -1.0, 0.125, 0.5, -0.25] x[it_index] = it;
     up := upsample(*os, x);
     expect_equal(up.count, UP_2X_60DB.count);
-    for UP_2X_60DB expect(abs(up[it_index] - it) < 1.0e-13, tprint("up[%] is %, SciPy says %", it_index, up[it_index], it));
+    for UP_2X_60DB { if !assert_that(abs(up[it_index] - it), less_than(1.0e-13)) print("up[%] is %, SciPy says %\n", it_index, up[it_index], it); }
     y: [UP_2X_60DB.count / 2] float64;
     downsample(*os, up, y);
-    for ROUND_2X_60DB expect(abs(y[it_index] - it) < 1.0e-13, tprint("down[%] is %, SciPy says %", it_index, y[it_index], it));
+    for ROUND_2X_60DB { if !assert_that(abs(y[it_index] - it), less_than(1.0e-13)) print("down[%] is %, SciPy says %\n", it_index, y[it_index], it); }
 } @test
 
 // A half-band interpolator keeps the input: every second output is an input sample, delayed by a whole number.
@@ -188,12 +189,12 @@ oversampler_rejects_images :: (t: *Test) {
             for *x it.* = sin(TAU64 * F * it_index);
             up := upsample(*os, x);
             settled := array_view(up, 512 * factor);
-            expect(abs(tone_db(settled, F / factor)) < 0.001, tprint("factor %: tone at % dB", factor, tone_db(settled, F / factor)));
+            if !assert_that(abs(tone_db(settled, F / factor)), less_than(0.001)) print("factor %: tone at % dB\n", factor, tone_db(settled, F / factor));
             for k: 1..factor - 1 {
                 image_a := (k - F) / factor;
                 image_b := (k + F) / factor;
-                expect(tone_db(settled, image_a) < -99, tprint("factor %, tone %: image at % is % dB", factor, F, image_a, tone_db(settled, image_a)));
-                if image_b < 0.5 expect(tone_db(settled, image_b) < -99, tprint("factor %, tone %: image at % is % dB", factor, F, image_b, tone_db(settled, image_b)));
+                if !assert_that(tone_db(settled, image_a), less_than(-99)) print("factor %, tone %: image at % is % dB\n", factor, F, image_a, tone_db(settled, image_a));
+                if image_b < 0.5 { if !assert_that(tone_db(settled, image_b), less_than(-99)) print("factor %, tone %: image at % is % dB\n", factor, F, image_b, tone_db(settled, image_b)); }
             }
         }
     }
@@ -204,10 +205,10 @@ oversampler_rejects_images :: (t: *Test) {
     x: [1024] float64;
     for *x it.* = 1;
     up := upsample(*os, x);
-    for 1000..up.count - 1 expect(abs(up[it] - 1) < 1.0e-13);
+    for 1000..up.count - 1 assert_that(abs(up[it] - 1), less_than(1.0e-13));
     y: [1024] float64;
     downsample(*os, up, y);
-    expect(abs(y[1000] - 1) < 1.0e-13);
+    assert_that(abs(y[1000] - 1), less_than(1.0e-13));
 } @test
 
 // What's asked for is what's delivered, at every tone in the passband, for every combination: the impulse response's
@@ -234,16 +235,16 @@ oversampler_delivers_its_attenuation :: (t: *Test) {
             f := it_index / cast(float64) BASE; // In cycles per base-rate sample
             level := abs(it) / factor;
             nearest := floor(f + 0.5);
-            if nearest == 0 {
-                if f <= edge worst_ripple = max(worst_ripple, abs(level - 1));
+            if nearest == 0 { // no NaN: made of a count
+                if f <= edge worst_ripple = max_or_nan(worst_ripple, abs(level - 1));
             } else if abs(f - nearest) <= edge {
-                worst_image = max(worst_image, level);
+                worst_image = max_or_nan(worst_image, level);
             }
         }
         limit := pow(cast(float64) 10, -attenuation_db / 20);
         name := tprint("% factor %, % dB, passband %", T, factor, attenuation_db, passband);
-        expect(worst_image <= limit, tprint("%: images at % dB", name, 20 * log(worst_image) / log(cast(float64) 10)));
-        expect(worst_ripple <= 5 * limit, tprint("%: ripple %, limit %", name, worst_ripple, limit));
+        if !assert_that(worst_image, at_most(limit)) print("%: images at % dB\n", name, 20 * log(worst_image) / log(cast(float64) 10));
+        if !assert_that(worst_ripple, at_most(5 * limit)) print("%: ripple %, limit %\n", name, worst_ripple, limit);
     }
     for factor: int.[2, 4, 8, 16] for passband: float64.[0.5, 0.8, 0.9, 0.95] {
         for attenuation: float64.[60, 80, 100, 120, 140] check(t, float64, factor, attenuation, passband);
@@ -255,7 +256,7 @@ oversampler_delivers_its_attenuation :: (t: *Test) {
     defer close(*a);
     init(*b, 4, 16, passband = 0.95);
     defer close(*b);
-    expect(oversampler_latency(a) * 5 < oversampler_latency(b), tprint("% and %", oversampler_latency(a), oversampler_latency(b)));
+    if !assert_that(oversampler_latency(a) * 5, less_than(oversampler_latency(b))) print("% and %\n", oversampler_latency(a), oversampler_latency(b));
 } @test
 
 // What can't be met comes back as an error saying so, promptly, whatever the arguments, and leaves it closed.
@@ -334,8 +335,8 @@ oversampler_rejects_aliases :: (t: *Test) {
             reset(*os);
             downsample(*os, high, y);
             peak: float64;
-            for i: 1024..2047 peak = max(peak, abs(y[i]));
-            expect(peak <= 1.05 * limit, tprint("factor %, % of the high rate: % dB", factor, f, 20 * log(peak) / log(cast(float64) 10)));
+            for i: 1024..2047 peak = max_or_nan(peak, abs(y[i]));
+            if !assert_that(peak, at_most(1.05 * limit)) print("factor %, % of the high rate: % dB\n", factor, f, 20 * log(peak) / log(cast(float64) 10));
         }
     }
 } @test
@@ -359,13 +360,13 @@ oversampler_latency_is_measured :: (t: *Test) {
             settled := array_view(y, 2048, 4096);
             source := array_view(x, 2048, 4096);
             gain := tone_db(settled, F);
-            expect(abs(gain) < 0.002, tprint("factor %, % of the rate: % dB", factor, F, gain));
+            if !assert_that(abs(gain), less_than(0.002)) print("factor %, % of the rate: % dB\n", factor, F, gain);
             delay := -(tone_phase(settled, F) - tone_phase(source, F));
             // The phase says the delay only modulo a period
             cycles := delay / TAU64;
             want := late * F;
             cycles += floor(want - cycles + 0.5);
-            expect(abs(cycles / F - late) < 1.0e-6, tprint("factor %, % of the rate: late by %, reported %", factor, F, cycles / F, late));
+            if !assert_that(abs(cycles / F - late), less_than(1.0e-6)) print("factor %, % of the rate: late by %, reported %\n", factor, F, cycles / F, late);
         }
     }
 } @test
@@ -447,8 +448,8 @@ oversampler_removes_aliases :: (t: *Test) {
         }
         return 10 * log(other / harmonic) / log(cast(float64) 10);
     }
-    expect(run(1) > -30, tprint("plain tanh: % dB of aliases", run(1)));
-    expect(run(4) < -80, tprint("4x: % dB of aliases", run(4)));
+    if !assert_that(run(1), greater_than(-30)) print("plain tanh: % dB of aliases\n", run(1));
+    if !assert_that(run(4), less_than(-80)) print("4x: % dB of aliases\n", run(4));
 } @test
 
 // A wrong block trips an assertion rather than writing past the buffers; nothing allocates in the process path.

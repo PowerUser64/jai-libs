@@ -2,14 +2,6 @@
 // passing test also proves that the free calls release everything.
 #import "Flat_Pool";
 
-Counting :: struct { allocations: int; inner: Allocator; }
-
-counting_proc :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
-    state := cast(*Counting) data;
-    if mode == .ALLOCATE || mode == .RESIZE state.allocations += 1;
-    return state.inner.proc(mode, size, old_size, old_memory, state.inner.data);
-}
-
 Owned_Person :: struct { name: string; photo: [] u8; age: int; extra: Sqlite_Value; }
 
 owned_people_db :: () -> Sqlite_Db {

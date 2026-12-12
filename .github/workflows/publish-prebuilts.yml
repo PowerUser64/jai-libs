@@ -1,11 +1,11 @@
 # Run by hand. Publishes one library as release <lib>-<version>: one file per platform, .tar.gz or .zip on Windows, each both
 # what people download and what build.jai fetches, holding the module and its compiled files. A library with nothing compiled
-# gets one <lib>-any of each format. Copyleft libraries also get upstream's source. Then it commits the checksums and updates
-# the package index. For a library with an archive, it builds on every platform and runs the tests and examples against that
-# first, and nothing is published unless every platform passes. Compiled files never go in git.
+# gets one <lib>-any of each format. Copyleft libraries also get upstream's source. Then it commits the checksums and starts a
+# trial of the package index. The index is published when the release's branch is merged to trunk: see index.yml. For a library with an archive, it builds on every platform and runs the tests and examples against
+# that first, and nothing is published unless every platform passes and the package fits the published ones that it needs or that need it. Compiled
+# files never go in git.
 #
-# Treat a published release as final: people and the index have its checksums. GitHub doesn't enforce that here, as the
-# repository's immutable releases setting is off (2026-12-11), but this workflow works with it on as well. So the release is a
+# A published release is final: people and the index have its checksums, and the repository's immutable releases setting is on (since 2026-12-11). So the release is a
 # draft until its assets are in place and checked, this refuses a version that exists, and a rebuild gets a new one such as
 # 1.2.3-1. Its tag points at a new commit with no parents and no source, so that it pins no history, and nothing depends on any
 # commit's hash.
@@ -38,6 +38,10 @@ on:
         description: "Take the archives from this published version instead of building them, such as 1.2.3-1. Empty builds them"
         type: string
         default: ""
+      unfit:
+        description: "Published packages that this one breaks, and that are published again next, such as tree-sitter. Exactly these must not fit: see docs/MAKING_BINDINGS.md"
+        type: string
+        default: ""
       test:
         description: "With mode=release, a trial: marks the release a prerelease and commits nothing. Name the version so it's clearly one, such as 1.2.3-test1"
         type: boolean
@@ -63,6 +67,8 @@ jobs:
           PLATFORMS: ${{ inputs.platforms }}
           VERSION: ${{ inputs.version }}
           REUSE: ${{ inputs.reuse }}
+          UNFIT: ${{ inputs.unfit }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # Every other job needs this one, so nothing else sees an input that isn't a plain name. bash's ^ and $ are the ends of the whole text, where
           # grep's are those of each line, so a line break doesn't get through.
@@ -70,6 +76,13 @@ jobs:
           [[ "$LIB" =~ $plain ]] || { echo "::error::lib isn't a library's name."; exit 1; }
           [[ "$VERSION" =~ $plain ]] || { echo "::error::version may have only letters, digits, dots, dashes and underscores."; exit 1; }
           [[ -z "$REUSE" || "$REUSE" =~ $plain ]] || { echo "::error::reuse may have only letters, digits, dots, dashes and underscores."; exit 1; }
+          [[ -z "$UNFIT" || "$UNFIT" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(,[A-Za-z0-9][A-Za-z0-9._-]*)*$ ]] || { echo "::error::unfit must be names of libraries, with commas between."; exit 1; }
+          [[ ",$UNFIT," != *",$LIB,"* ]] || { echo "::error::unfit can't name $LIB itself: what's published must fit what it needs."; exit 1; }
+          # Before anything is built. The publish job looks again, and sees drafts too, which this token can't.
+          if [ "$MODE" = release ] && gh release view "$LIB-$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::$LIB-$VERSION is published already, and a published version can't change or be used again: raise the version first."
+            exit 1
+          fi
           linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
           macos='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"}'
           windows='{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
@@ -241,6 +254,15 @@ jobs:
         run: jaic build.jai -interp -- examples ${{ inputs.lib }}
       - name: Run the tests against it
         run: jaic build.jai -interp -- test ${{ inputs.lib }}
+      # git2's tests make no TLS connection, and on Linux the archive has its own TLS. This talks to servers on 127.0.0.1 only, with a trusted,
+      # a self-signed and an expired certificate.
+      - name: Check HTTPS and certificates against it (git2)
+        if: inputs.lib == 'git2' && runner.os == 'Linux'
+        timeout-minutes: 5
+        working-directory: bindings/git2
+        run: |
+          jaic examples/clone_https.jai -import_dir .. -exe examples/clone_https.exe
+          python3 tests/tls/serve.py ./examples/clone_https.exe local
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.lib }}-${{ matrix.plat }}
@@ -285,12 +307,73 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-  publish:
+  # In both modes: the new package with the published ones that it needs, and those that need it, type-checked for all five targets. The tests above use this
+  # repository's version of what it needs, which can have what the published one hasn't. One that needs nothing and that nothing needs is done at once.
+  # `published` says what that was, so that the publish job can tell whether it's still so.
+  fit:
     needs: [plan, build]
-    if: ${{ inputs.mode == 'release' && !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      published: ${{ steps.fit.outputs.published }}
+    env:
+      LIB: ${{ inputs.lib }}
+      HAS_ARCHIVE: ${{ needs.plan.outputs.has_archive }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.has_archive == 'true'
+        with: {name: "${{ inputs.lib }}-linux-x64", path: built}
+      - name: What's published now
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/index/make_index.py "$GITHUB_REPOSITORY" "$RUNNER_TEMP/index.json" as-published
+      - name: Pack it
+        run: |
+          mkdir -p .build
+          jaic tools/package.jai -exe .build/package
+          if [ "$HAS_ARCHIVE" = true ]; then .build/package "$RUNNER_TEMP/new" "$LIB" linux-x64 built; else .build/package "$RUNNER_TEMP/new" "$LIB" any; fi
+          .build/package "$RUNNER_TEMP/new" "$LIB" meta
+      # The build job ran the examples and tests of a library with an archive. Nothing else runs one with nothing compiled: a small program must build and run against the
+      # package with nothing else here. Not if it needs others: check.jai does those, in the index.
+      - name: A library with nothing compiled works from its package
+        if: needs.plan.outputs.has_archive == 'false'
+        shell: bash
+        run: |
+          manifest=$(ls bindings/"$LIB"/jai-libs.toml libs/"$LIB"/jai-libs.toml ports/"$LIB"/jai-libs.toml 2>/dev/null | head -1) || true
+          if [ -n "$(sed -n 's/^needs *= *\[\(.*\)\]/\1/p' "$manifest")" ]; then echo "It needs other libraries: not run here"; exit 0; fi
+          mkdir -p "$RUNNER_TEMP/alone" "$RUNNER_TEMP/run"
+          tar xzf "$RUNNER_TEMP"/new/*-any.tar.gz -C "$RUNNER_TEMP/alone"
+          example=$(sed -n "s/.*case \"$LIB\"; return \"\(.*\)\";/\1/p" tests/packages/programs.jai)
+          if [ -f "tests/packages/$LIB.jai" ]; then program="$GITHUB_WORKSPACE/tests/packages/$LIB.jai"; else program="$RUNNER_TEMP/alone/$LIB/examples/$example.jai"; fi
+          [ -f "$program" ] || { echo "::error::No program for $LIB: add it to tests/packages/programs.jai."; exit 1; }
+          cd "$RUNNER_TEMP/alone/$LIB"
+          jaic "$program" -import_dir "$RUNNER_TEMP/alone" -exe "$RUNNER_TEMP/run/check"
+          "$RUNNER_TEMP/run/check"
+      - name: The package fits what's published
+        id: fit
+        env:
+          UNFIT: ${{ inputs.unfit }}
+        run: |
+          python3 -I .github/index/fetch_platform.py "$RUNNER_TEMP/index.json" linux-x64 "$RUNNER_TEMP/related" related "$RUNNER_TEMP/new"
+          .github/index/packages_fit.sh "$RUNNER_TEMP/related" "$RUNNER_TEMP/fit" $UNFIT
+          cat "$RUNNER_TEMP/related/published.txt"
+          echo "published=$(sha256sum < "$RUNNER_TEMP/related/published.txt" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [plan, build, fit]
+    if: ${{ inputs.mode == 'release' && !cancelled() && needs.plan.result == 'success' && needs.fit.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     permissions:
       contents: write
       actions: write  # to start the consumer check once archives are out
+    # One release at a time, in all runs, so that each sees what the one before it published. The others wait their turn.
+    concurrency:
+      group: publish-a-release
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
@@ -298,6 +381,7 @@ jobs:
       VERSION: ${{ inputs.version }}
       TEST: ${{ inputs.test }}
       HAS_ARCHIVE: ${{ needs.plan.outputs.has_archive }}
+      FIT_WITH: ${{ needs.fit.outputs.published }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -318,7 +402,7 @@ jobs:
             if [ "$draft" = true ]; then
               echo "::error::There's a draft of $tag, from a run that failed. Nobody has its files: delete it (gh release delete $tag) and run this again."
             else
-              echo "::error::$tag is published already. A published version doesn't change: use a new one, such as $VERSION-1. If the run that published it failed afterwards, commit its SHA256SUMS as $folder/tools/prebuilts.sha256 and start consumer.yml and index.yml, as the end of this step does."
+              echo "::error::$tag is published already. A published version doesn't change: use a new one, such as $VERSION-1. If the run that published it failed afterwards, nothing has to be published again: commit the release's SHA256SUMS as $folder/tools/prebuilts.sha256, and start consumer.yml if it has an archive. The index follows when that commit is on trunk."
             fi
             exit 1
           fi
@@ -347,18 +431,21 @@ jobs:
             [ ! -f "assets/$LIB-$manifest_version-source.tar.gz" ] || [ "$manifest_version" = "$VERSION" ] || mv "assets/$LIB-$manifest_version-source.tar.gz" "assets/$LIB-$VERSION-source.tar.gz"
           fi
           ls -l assets
-          # Nothing else tests a library with nothing compiled at publishing: both formats, in empty folders, must hold the same
-          # files, and a small program must build and run against them with nothing else here.
-          if [ "$HAS_ARCHIVE" = false ] && [ -z "$(sed -n 's/^needs *= *\[\(.*\)\]/\1/p' "$folder/jai-libs.toml")" ]; then
+          # The fit job can have been a while ago: in a run that waited, or in one of which only this job is run again.
+          python3 -I .github/index/make_index.py "$GITHUB_REPOSITORY" "$RUNNER_TEMP/index.json" as-published
+          python3 -I .github/index/fetch_platform.py "$RUNNER_TEMP/index.json" linux-x64 "$RUNNER_TEMP/related" related assets names-only
+          if [ -z "$FIT_WITH" ] || [ "$(sha256sum < "$RUNNER_TEMP/related/published.txt" | cut -d' ' -f1)" != "$FIT_WITH" ]; then
+            echo "::error::Another package that this one needs, or that needs it, was published since this one was checked against them. Run the fit job again: this one follows it."
+            cat "$RUNNER_TEMP/related/published.txt"
+            exit 1
+          fi
+          # The same package ran in the fit job, whose token can't write. Here only that both formats hold the same files.
+          if [ "$HAS_ARCHIVE" = false ]; then
             stem=$(cd assets && ls *-any.tar.gz | sed 's/\.tar\.gz$//')
-            mkdir -p "$RUNNER_TEMP/from_tar" "$RUNNER_TEMP/from_zip" "$RUNNER_TEMP/run"
+            mkdir -p "$RUNNER_TEMP/from_tar" "$RUNNER_TEMP/from_zip"
             tar xzf "assets/$stem.tar.gz" -C "$RUNNER_TEMP/from_tar"
             unzip -q "assets/$stem.zip" -d "$RUNNER_TEMP/from_zip"
             diff -r "$RUNNER_TEMP/from_tar" "$RUNNER_TEMP/from_zip"
-            example=$(sed -n "s/.*case \"$LIB\"; return \"\(.*\)\";/\1/p" tests/packages/programs.jai)
-            if [ -f "tests/packages/$LIB.jai" ]; then program="$GITHUB_WORKSPACE/tests/packages/$LIB.jai"; else program="$RUNNER_TEMP/from_tar/$LIB/examples/$example.jai"; fi
-            [ -f "$program" ] || { echo "::error::No program for $LIB: add it to tests/packages/programs.jai."; exit 1; }
-            (cd "$RUNNER_TEMP/from_tar/$LIB" && jaic "$program" -import_dir "$RUNNER_TEMP/from_tar" -exe "$RUNNER_TEMP/run/check" && "$RUNNER_TEMP/run/check")
             rm -rf "$RUNNER_TEMP/from_tar" "$RUNNER_TEMP/from_zip"
           fi
           (cd assets && sha256sum * > "$GITHUB_WORKSPACE/SHA256SUMS")
@@ -394,4 +481,12 @@ jobs:
             [ "$attempt" != 3 ] || exit 1
             sleep 15
           done
-          # On this branch a release starts neither consumer.yml nor index.yml.
+          # Pushes made with this workflow's token start nothing by themselves.
+          # From a branch this only tries the index: the merge to trunk publishes it. On trunk the push above is this workflow's own, so it starts nothing, and this has to.
+          if [ "${{ github.ref }}" = refs/heads/trunk ]; then
+            gh workflow run index.yml --ref trunk -f check=automatic -f publish=true
+          else
+            gh workflow run index.yml --ref "${{ github.ref_name }}" -f check=none -f publish=false
+          fi
+          # After the index, so that a failure to start this leaves that started.
+          if [ "$HAS_ARCHIVE" = true ]; then gh workflow run consumer.yml --ref "${{ github.ref_name }}"; fi

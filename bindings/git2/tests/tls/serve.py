@@ -1,5 +1,6 @@
 # Runs examples/clone_https with three local HTTPS servers, for CI, in place of public test sites:
 #   python serve.py <program> [arguments...]
+# With the argument `local`, the example talks to these servers only.
 # The servers listen on 127.0.0.1, each with a certificate from this folder: self-signed.pem (signed by itself),
 # expired.pem (signed by ca.pem, valid only in 2000) and good.pem (signed by ca.pem, valid until 2126). All three use
 # server.key. These are test certificates and a test key, for 127.0.0.1 only: never use them for anything else.
