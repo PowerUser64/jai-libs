@@ -1,6 +1,7 @@
 # Writes index.json: every published library version in this repository's releases, with each platform's URL, SHA-256 and size,
 # and its license and what it needs. A release counts if it's published, not a prerelease, and holds <lib>-<version>.json and
-# SHA256SUMS, which older releases don't: those are left out. Usage: make_index.py <owner/repo> <output file>
+# SHA256SUMS, which older releases don't: those are left out. Usage: make_index.py <owner/repo> <output file> [as-published]
+# It fails if a version that a manifest names isn't published. Not with `as-published`, which is for looking at what's out before publishing more: never publish that index.
 import json, os, re, subprocess, sys, urllib.request
 
 PLATFORMS = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "windows-x64"]
@@ -47,6 +48,9 @@ def fetch(url):
 
 def main():
     repo, output = sys.argv[1:3]
+    as_published = sys.argv[3:] == ["as-published"]
+    if sys.argv[3:] and not as_published:
+        sys.exit("usage: make_index.py <owner/repo> <output file> [as-published]")
     pages = subprocess.run(["gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"], check=True, capture_output=True).stdout
     releases = [r for page in json.loads(pages) for r in page]
     manifests = read_manifests()
@@ -121,7 +125,9 @@ def main():
             missing.append(f"{name}: its jai-libs.toml has no version")
         elif fields["version"] not in libraries.get(name, {}).get("versions", {}):
             missing.append(f"{name}: version {fields['version']} isn't published")
-    if missing:
+    if missing and as_published:
+        print("Not published yet:\n  " + "\n  ".join(missing))
+    elif missing:
         sys.exit("Libraries missing from the index. Publish them, or add them to .github/index/excluded.txt:\n  " + "\n  ".join(missing))
     with open(output, "w") as f:
         json.dump({"schema": 1, "repository": repo, "libraries": libraries}, f, indent=1, sort_keys=True)

@@ -1,0 +1,80 @@
+# Tries the check that published packages fit together (.github/index/packages_fit.sh), on packages known not to: audio-plugin 0.1.0-3 with audio-unit 0.1.0, which lacks a
+# constant that it uses on macOS. The check itself runs in publish-prebuilts and index. Nothing here can write, and it's Linux only.
+name: packages-fit
+on:
+  push:
+    branches: [trunk, "ci/packages-fit"]
+    paths: [".github/index/**", "tests/packages/fit.jai", "tools/package.jai", ".github/workflows/packages-fit.yml", ".github/actions/**"]
+  pull_request:
+    paths: [".github/index/**", "tests/packages/fit.jai", "tools/package.jai", ".github/workflows/packages-fit.yml", ".github/actions/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash   # with pipefail, which a step has only when it names bash
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: ./.github/actions/setup
+      # These versions stay as they are, so what's published later changes nothing here.
+      - name: An index of packages that are known not to fit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I .github/index/make_index.py "$GITHUB_REPOSITORY" all.json as-published
+          jq '{"audio-plugin": "0.1.0-3", "audio-unit": "0.1.0", clap: "1.2.11", dsp: "0.2.0", font: "0.1.0", lv2: "1.18.10", miniaudio: "0.11.26-1", vst3: "3.8.1"} as $pins
+              | .libraries |= (with_entries(select($pins[.key])) | with_entries(.value.latest = $pins[.key]))' all.json > pinned.json
+          jq -r '.libraries | to_entries[] | "\(.key) \(.value.latest)"' pinned.json
+          mkdir -p .build
+          jaic tools/package.jai -exe .build/package
+      - name: It finds that they don't, on macOS and nowhere else
+        run: |
+          python3 -I .github/index/fetch_platform.py pinned.json linux-x64 known_bad related
+          .github/index/packages_fit.sh known_bad work_bad audio-plugin:macos-arm64,audio-plugin:macos-x64 | tee log
+          grep -q "kAudioUnitParameterFlag_DisplayLogarithmic" log
+          if .github/index/packages_fit.sh known_bad work_bad_again > log2; then echo "::error::It passed packages that don't fit"; exit 1; fi
+          tail -1 log2 | sed 's/::error:://'
+      - name: With this repository's audio-unit in its place, they fit
+        run: |
+          .build/package new_audio_unit audio-unit any
+          .build/package new_audio_unit audio-unit meta
+          python3 -I .github/index/fetch_platform.py pinned.json linux-x64 repaired related new_audio_unit
+          .github/index/packages_fit.sh repaired work_repaired
+      - name: A package that needs nothing and that nothing needs is done at once
+        run: |
+          .build/package new_midi midi any
+          .build/package new_midi midi meta
+          python3 -I .github/index/fetch_platform.py pinned.json linux-x64 alone related new_midi
+          [ ! -s alone/libraries.txt ]
+          .github/index/packages_fit.sh alone work_alone
+      # A compiler that's killed, one that ends early without an error, one that fails after saying that it fits, and one that says it of another package.
+      - name: No result is a failure, also where a failure is expected
+        run: |
+          python3 -I .github/index/fetch_platform.py pinned.json linux-x64 small related new_audio_unit
+          grep '^clap ' small/libraries.txt > one && mv one small/libraries.txt
+          mkdir stub
+          try() {   # <name> <what the compiler does>
+            printf '#!/bin/bash\n%s\n' "$2" > stub/jaic
+            chmod +x stub/jaic
+            for expected in "" clap:linux-x64,clap:linux-arm64,clap:macos-arm64,clap:macos-x64,clap:windows-x64; do
+              if PATH="$PWD/stub:$PATH" .github/index/packages_fit.sh small "work_$1_${#expected}" $expected > log; then cat log; echo "::error::It passed: $1"; exit 1; fi
+              grep -q "No result, so nothing is known about: clap:linux-x64 clap:linux-arm64 clap:macos-arm64 clap:macos-x64 clap:windows-x64" log || { cat log; echo "::error::$1: failed for another reason"; exit 1; }
+            done
+            echo "ok  $1"
+          }
+          try killed 'kill -9 $$'
+          try silent 'exit 0'
+          try failed_afterwards 'echo "RESULT fits $4 $5 2 programs"; exit 1'
+          try another_package 'echo "RESULT fits other $5 2 programs"'
+          try nothing_checked 'echo "RESULT fits $4 $5 0 programs"'
+          # And one that does all that's wanted passes, so the stubs are what failed above.
+          printf '#!/bin/bash\necho "RESULT fits $4 $5 2 programs"\n' > stub/jaic
+          PATH="$PWD/stub:$PATH" .github/index/packages_fit.sh small work_good

@@ -1,11 +1,11 @@
 # Run by hand. Publishes one library as release <lib>-<version>: one file per platform, .tar.gz or .zip on Windows, each both
 # what people download and what build.jai fetches, holding the module and its compiled files. A library with nothing compiled
-# gets one <lib>-any of each format. Copyleft libraries also get upstream's source. Then it commits the checksums and updates
-# the package index. For a library with an archive, it builds on every platform and runs the tests and examples against that
-# first, and nothing is published unless every platform passes. Compiled files never go in git.
+# gets one <lib>-any of each format. Copyleft libraries also get upstream's source. Then it commits the checksums and starts a
+# trial of the package index, which publishes none. For a library with an archive, it builds on every platform and runs the tests and examples against
+# that first, and nothing is published unless every platform passes and the package fits the published ones that it needs or that need it. Compiled
+# files never go in git.
 #
-# Treat a published release as final: people and the index have its checksums. GitHub doesn't enforce that here, as the
-# repository's immutable releases setting is off (2026-12-11), but this workflow works with it on as well. So the release is a
+# A published release is final: people and the index have its checksums, and the repository's immutable releases setting is on (since 2026-12-11). So the release is a
 # draft until its assets are in place and checked, this refuses a version that exists, and a rebuild gets a new one such as
 # 1.2.3-1. Its tag points at a new commit with no parents and no source, so that it pins no history, and nothing depends on any
 # commit's hash.
@@ -285,9 +285,40 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-  publish:
+  # In both modes: the new package with the published ones that it needs, and those that need it, type-checked for all five targets. The tests above use this
+  # repository's version of what it needs, which can have what the published one hasn't. One that needs nothing and that nothing needs is done at once.
+  fit:
     needs: [plan, build]
-    if: ${{ inputs.mode == 'release' && !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LIB: ${{ inputs.lib }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.has_archive == 'true'
+        with: {name: "${{ inputs.lib }}-linux-x64", path: built}
+      - name: What's published now
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/index/make_index.py "$GITHUB_REPOSITORY" "$RUNNER_TEMP/index.json" as-published
+      - name: The package fits what's published
+        env:
+          HAS_ARCHIVE: ${{ needs.plan.outputs.has_archive }}
+        run: |
+          mkdir -p .build
+          jaic tools/package.jai -exe .build/package
+          if [ "$HAS_ARCHIVE" = true ]; then .build/package "$RUNNER_TEMP/new" "$LIB" linux-x64 built; else .build/package "$RUNNER_TEMP/new" "$LIB" any; fi
+          .build/package "$RUNNER_TEMP/new" "$LIB" meta
+          python3 -I .github/index/fetch_platform.py "$RUNNER_TEMP/index.json" linux-x64 "$RUNNER_TEMP/related" related "$RUNNER_TEMP/new"
+          .github/index/packages_fit.sh "$RUNNER_TEMP/related" "$RUNNER_TEMP/fit"
+
+  publish:
+    needs: [plan, build, fit]
+    if: ${{ inputs.mode == 'release' && !cancelled() && needs.plan.result == 'success' && needs.fit.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     permissions:
       contents: write
       actions: write  # to start the consumer check once archives are out
@@ -396,4 +427,5 @@ jobs:
           done
           # Pushes made with this workflow's token start nothing by themselves.
           if [ "$HAS_ARCHIVE" = true ]; then gh workflow run consumer.yml --ref "${{ github.ref_name }}"; fi
-          gh workflow run index.yml --ref "${{ github.ref_name }}" -f check=none -f publish="${{ github.ref_name == 'trunk' }}"
+          # This only tries the index. Publishing it takes the package check on all platforms, so a person starts that: see docs/MAKING_BINDINGS.md.
+          gh workflow run index.yml --ref "${{ github.ref_name }}" -f check=none -f publish=false
