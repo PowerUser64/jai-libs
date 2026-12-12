@@ -1,0 +1,23 @@
+# The script that raises a library's version, tried on a copy of every library: see .github/release/raise_version.sh. It publishes nothing. It reads and writes text, so Linux is enough.
+name: release-tools
+on:
+  push:
+    branches: [trunk, "ci/**"]
+    paths: [".github/release/**", "*/*/jai-libs.toml", "*/*/tools/fetch.jai", "*/*/tools/build_libs.jai", "*/*/README.md", "*/*/module.jai", "tools/official_status/facts.txt", ".github/workflows/release-tools.yml", ".github/workflows/publish-prebuilts.yml"]
+  pull_request:
+    paths: [".github/release/**", "*/*/jai-libs.toml", "*/*/tools/fetch.jai", "*/*/tools/build_libs.jai", "*/*/README.md", "*/*/module.jai", "tools/official_status/facts.txt", ".github/workflows/release-tools.yml", ".github/workflows/publish-prebuilts.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  raise:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Raise every library's version, in a copy
+        run: |
+          python3 -I .github/release/test_raise_version.py "$RUNNER_TEMP/raised"
+      - name: Run the whole script, with a repository on this machine in GitHub's place
+        run: python3 -I .github/release/test_raise_version_sh.py

@@ -330,7 +330,7 @@ times_count_from_the_start_of_the_file :: (t: *Test) {
 // ---- Timing when writing ------------------------------------------------------------------------------------------------
 
 frame_rate_of :: (frame: Media_Frame) -> float64 {
-    return ifx frame.sample_format != .NONE then cast(float64) frame.sample_rate / frame.nb_samples else 25;
+    return ifx frame.sample_format != .NONE then cast(float64) frame.sample_rate / frame.nb_samples else 25.0;
 }
 
 first_times :: (path: string) -> video: float64, audio: float64 {
@@ -1047,16 +1047,16 @@ overlay_takes_two_video_inputs :: (t: *Test) {
     defer close(*graph);
 
     count := 0;
-    check :: (output: Media_Frame) #expand {
+    check :: (output: Media_Frame, count: *int) {
         plane := video_plane(output, 0);
         expect_equal(plane.height, 32);
         expect_equal(plane_row(plane, 4)[4], 50);
         expect_equal(plane_row(plane, 20)[20], 200);
-        `count += 1;
+        count.* += 1;
     }
-    for output: filtered_frames(*graph, background, 0) check(output);
-    for output: filtered_frames(*graph, logo, 1) check(output);
-    for output: drain_filter(*graph) check(output);
+    for output: filtered_frames(*graph, background, 0) check(output, *count);
+    for output: filtered_frames(*graph, logo, 1) check(output, *count);
+    for output: drain_filter(*graph) check(output, *count);
     expect_equal(count, 1);
     expect(graph.last_error.kind == .NONE, error_text(graph.last_error));
 
@@ -1097,21 +1097,19 @@ amix_adds_two_audio_inputs :: (t: *Test) {
 
 signature_of :: (frame: Media_Frame) -> u64 {
     hash: u64 = 14695981039346656037;
-    add :: (bytes: [] u8) #expand {
-        for bytes {
-            `hash = (`hash ^ it) * 1099511628211;
-        }
+    add :: (hash: *u64, bytes: [] u8) {
+        for bytes hash.* = (hash.* ^ it) * 1099511628211;
     }
     if frame.pixel_format != .NONE {
         for index: 0..3 {
             plane := video_plane(frame, index);
             if !plane.data continue;
-            for y: 0..plane.height - 1 add(plane_row(plane, y));
+            for y: 0..plane.height - 1 add(*hash, plane_row(plane, y));
         }
     } else {
         for channel: 0..frame.ch_layout.nb_channels - 1 {
             values := audio_samples(frame, float32, channel);
-            add(.{ values.count * 4, cast(*u8) values.data });
+            add(*hash, .{ values.count * 4, cast(*u8) values.data });
         }
     }
     return hash;

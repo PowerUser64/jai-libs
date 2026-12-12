@@ -16,7 +16,7 @@ REALTIME_CACHE_LINE :: 128;
 // Jacket has them as intrinsics. The official compiler isn't known to, so there they are the plain atomics, which take no
 // order and which a probe found in it (one thread, 8-byte integers, linux-x64). `order` is the weakest order that is correct at each call, so a stronger one is
 // correct too, and Jacket's plain atomics are SEQ_CST, the strongest. What order the official compiler's have is not
-// documented where we can read it: see "Memory orderings" in the README. BUILD_OS is a name only Jacket declares.
+// documented where we can read it: see MEMORY_ORDERINGS.md. BUILD_OS is a name only Jacket declares.
 //
 // Atomics is imported here and not inside the #if, where only the second half needs it: an import there that adds names to this scope could add BUILD_OS, so the
 // official compiler can't settle the #exists. That's how we read its errors from round 9 ("blocked by an inserter that could not complete").

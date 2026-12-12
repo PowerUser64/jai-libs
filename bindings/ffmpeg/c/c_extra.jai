@@ -107,7 +107,7 @@ av_cmp_q :: (a: AVRational, b: AVRational) -> s32 {
 // The text for an error code, in temporary storage.
 av_err2str :: (code: s32) -> string {
     buffer := cast(*u8) talloc(AV_ERROR_MAX_STRING_SIZE);
-    av_strerror(code, buffer, AV_ERROR_MAX_STRING_SIZE);
+    av_strerror(code, buffer, cast(u64) AV_ERROR_MAX_STRING_SIZE);
     return to_string(buffer);
 }
 

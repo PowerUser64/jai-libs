@@ -346,7 +346,8 @@ stop :: (device: *Miniaudio_Device) -> Miniaudio_Error {
     return .{};
 }
 
-// Whether the device is running. False after the backend stops it by itself, as when a device is unplugged.
+// Whether the device is running. False after the backend stops it by itself, as when a device is unplugged. PulseAudio's doesn't notice:
+// with a device you chose, the callback is no longer called after that, and this stays true. (It moves a default device to another.)
 is_started :: (device: Miniaudio_Device) -> bool {
     if !device.handle return false;
     return C.device_state(device.handle) == 2;
@@ -355,6 +356,9 @@ is_started :: (device: Miniaudio_Device) -> bool {
 // Stops and closes the device, then its own context if it has one, and zeroes it. Safe twice, and on a zero value.
 close :: (device: *Miniaudio_Device) {
     if !device.handle { device.* = .{}; return; }
+    // miniaudio 0.11.26 closes a running device without waking its thread, and waits for that thread. On PulseAudio the thread sleeps
+    // until the server has something for it, which is never if the device was unplugged. Stopping wakes it.
+    if device.backend == .PULSEAUDIO && is_started(device.*) C.device_stop(device.handle);
     C.device_close(device.handle);
     close(*device.own_context);
     push_allocator(device.allocator);

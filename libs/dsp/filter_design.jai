@@ -181,7 +181,7 @@ rbj_q_from_slope :: (slope: float64, gain_db: float64) -> float64 {
     A := pow_f64(10, gain_db / 40);
     under_root := (A + 1 / A) * (1 / slope - 1) + 2;
     if under_root <= 0 return FLOAT64_NAN; // the official compiler's sqrt gives 0 for a negative number, and so an infinite Q
-    return 1 / sqrt(under_root);
+    return 1 / exact_sqrt(under_root);
 } @UseResult
 
 // Maps an analog biquad H(s) = (b[0] s^2 + b[1] s + b[2]) / (a[0] s^2 + a[1] s + a[2]), with s in rad/s, to a digital
@@ -591,6 +591,19 @@ csqrt :: (z: Zc) -> Zc {
     im := t;
     if z.im < 0 || (z.im == 0 && signbit(z.im)) im = -t;
     return .{ abs(z.im) / (2 * t), im };
+}
+
+// The nearest float64 to the square root. Math's is that on Jacket, and works wherever Jacket runs code: compiled, in `#run` and with -interp. On the official
+// compiler Math's misses it by one unit for some numbers (2 and 0.5 among them, round 11), so this takes the processor's, but not in `#run`, where nobody has tried it.
+// So use it only for a result that needn't be the same in `#run` and at run time.
+exact_sqrt :: (x: float64) -> float64 {
+    #if #exists(BUILD_OS) {
+        return sqrt(x);
+    } else {
+        root :: (x: float64) -> float64 #intrinsic "llvm.sqrt.f64";
+        if #compile_time return sqrt(x);
+        return root(x);
+    }
 }
 
 // By the bits, through a pointer: on the official compiler `cast,force(u64) x` converts the value.
