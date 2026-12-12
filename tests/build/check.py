@@ -640,6 +640,20 @@ def kill(p):
         except ProcessLookupError: pass
     p.wait()
 
+def stop_suspended():
+    """Windows: the modules start a program suspended and then let it go on, so a build that's killed in between leaves one that never runs and never ends, with its file in use.
+    Stops those whose file is in this test's own repository and whose threads are all suspended, and gives their number."""
+    find = "Get-Process archive_tool -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id)|$(($_.Threads | ForEach-Object { $_.WaitReason }) -join ',')|$($_.Path)\" }"
+    said = subprocess.run(["powershell", "-NoProfile", "-Command", find], capture_output=True, text=True).stdout.split("\n")
+    stopped = 0
+    for line in filter(None, map(str.strip, said)):
+        process, reasons, path = line.split("|", 2)
+        print("a program is left:", line)
+        if not Path(path).is_relative_to(repo) or not reasons or set(reasons.split(",")) != {"Suspended"}: continue
+        subprocess.run(["taskkill", "/F", "/PID", process], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stopped += 1
+    return stopped
+
 def killed_at_any_moment():
     release(USUAL)
     clear()
@@ -662,10 +676,23 @@ def killed_at_any_moment():
         if there not in (None, b"older", GOOD): check(False, "killed, it left an archive that's neither the old one nor the new", there[:100])
         ended["none" if there is None else "older" if there == b"older" else "whole"] += 1
         ran = libs()
+        if WINDOWS and ran.code == 0 and ran.done and not nothing_left() and stop_suspended(): ran = libs()
         if not (ran.code == 0 and ran.done and snapshot(lib) == good and nothing_left()):
             check(False, f"the run after a kill ({i})", ran.out + str(list((tiny / "lib").rglob("*"))))
             return
     check(True, f"killed 40 times, it left the old archive, the new one or none, and the next run put it right: {ended}")
+    if WINDOWS:
+        left = tiny / ".build" / "r-0123456789abcdef" / "p1-0123456789abcdef" / "archive_tool.exe"
+        left.parent.mkdir(parents=True)
+        shutil.copyfile(Path(os.environ["SystemRoot"]) / "System32" / "where.exe", left)
+        SUSPENDED = 4
+        p = subprocess.Popen([str(left)], creationflags=SUSPENDED, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        passes("a program that a killed run left suspended", libs(), "can't delete", "which an earlier run left")
+        check(snapshot(lib) == good and left.exists(), "the archive is right all the same")
+        check(stop_suspended() == 1, "it was suspended")
+        p.wait()
+        passes("once that's stopped", libs())
+        check(snapshot(lib) == good and nothing_left(), "nothing is left")
     clear()
     two = [subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "libs", "tiny", BASE], env=environment(), cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(2)]
     said = [p.communicate()[0].decode(errors="replace") for p in two]
