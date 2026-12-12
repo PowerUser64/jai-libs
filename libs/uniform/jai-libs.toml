@@ -1,6 +1,6 @@
 # Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
 run = ["hello"]
 compile = []
-version = "0.1.0"
+version = "0.1.0-1"
 license = "MIT; parts from RE2, BSD-3-Clause; UTF-8 code by Lucent; Unicode data, Unicode-3.0"
 license_files = ["licenses/uniform-LICENSE", "licenses/RE2-LICENSE", "licenses/Lucent-NOTICE", "licenses/Unicode-LICENSE.txt"]
