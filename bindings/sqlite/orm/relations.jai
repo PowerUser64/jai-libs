@@ -356,7 +356,7 @@ bind_parent_ids :: (s: Sqlite_Stmt, parents: [] $P, $key: string) -> Sqlite_Erro
     for * parents {
         if it_index append(*b, ",");
         id := #insert #run tprint("it.%;", key);
-        append_json_value(*b, id);
+        append_json_value(*b, id, by_bits = true);
     }
     append(*b, "]");
     return bind(s, 1, builder_to_string(*b,, temp));
@@ -436,7 +436,7 @@ finish_load_many :: (s: *Orm_Stmt, parents: [] $P, $Child: Type, first_error: Sq
             free_loaded(*out);
             return out, err;
         }
-        copy_members(*item);
+        copy_members(s.stmt, *item);
         array_add(*rows, item);
     }
     out.rows = rows;
@@ -500,7 +500,7 @@ finish_load_one :: (s: *Orm_Stmt, children: [] $C, $Parent: Type, first_error: S
             free_loaded(*out);
             return out, err;
         }
-        copy_members(*item);
+        copy_members(s.stmt, *item);
         array_add(*rows, item);
     }
     out.rows = rows;

@@ -4,9 +4,9 @@ name: raw-modules
 on:
   push:
     branches: [trunk, "ci/official-round9"]
-    paths: ["tests/raw_modules/**", "bindings/*/raw.jai", "bindings/*/module.jai", "tools/package.jai", ".github/workflows/raw-modules.yml", ".github/actions/**"]
+    paths: ["tests/raw_modules/**", "bindings/*/raw.jai", "bindings/*/module.jai", "tools/package.jai", ".github/workflows/raw-modules.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["tests/raw_modules/**", "bindings/*/raw.jai", "bindings/*/module.jai", "tools/package.jai", ".github/workflows/raw-modules.yml", ".github/actions/**"]
+    paths: ["tests/raw_modules/**", "bindings/*/raw.jai", "bindings/*/module.jai", "tools/package.jai", ".github/workflows/raw-modules.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

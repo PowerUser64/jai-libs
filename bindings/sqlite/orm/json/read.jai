@@ -140,7 +140,7 @@ read_items :: (r: *Json_Reader, $T: Type, $enums: Json_Enums) -> items: *T, coun
             items = grown;
         }
         item: T;
-        items[count] = item;
+        (items + count).* = item;
         if !read_value(r, items + count, enums) return items, count, allocated, false;
         count += 1;
     }

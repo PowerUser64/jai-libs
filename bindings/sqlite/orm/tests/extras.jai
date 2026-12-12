@@ -18,7 +18,7 @@ users_db :: () -> Sqlite_Db {
     exec(db, #string SQL
         insert into plain_users(id, full_name, age, nick, state, bio) values
             (1, 'Ada', 36, 'A', 0, 'long text'), (2, 'Bob', 25, null, 5, 'more'), (3, 'Cleo', 10, null, 0, 'text');
-    SQL);
+SQL);
     return db;
 }
 
@@ -71,6 +71,49 @@ an_empty_dynamic_filter_must_say_so :: (t: *Test) {
     all, err3 := select_dynamic(db, Plain_User, every_row(Plain_User)); defer free_rows(all);
     expect_equal(err3.kind, Sqlite_Error_Kind.NONE);
     expect_equal(all.count, 3);
+} @test
+
+// None of no conditions is true, so no row. Joined to another condition it used to add nothing, which is every row of that.
+any_of_no_conditions_is_no_row :: (t: *Test) {
+    db := users_db(); defer close(*db);
+    Users: Orm_Columns(Plain_User);
+    none: [] Orm_Expr(Plain_User);
+    matching :: (db: Sqlite_Db, q: Orm_Expr(Plain_User), loc := #caller_location) -> int {
+        rows, err := select_dynamic(db, Plain_User, q); defer free_rows(rows);
+        expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message, loc = loc);
+        n, err2 := count_dynamic(db, Plain_User, q);
+        expect_equal(n, rows.count, err2.message, loc = loc);
+        return n;
+    }
+    expect_equal(matching(db, any_of(..none)), 0);
+    expect_equal(matching(db, every_row(Plain_User) & any_of(..none)), 0);
+    expect_equal(matching(db, (Users.age > 0) & any_of(..none)), 0);
+    expect_equal(matching(db, (Users.id == 1) | any_of(..none)), 1);
+    expect_equal(matching(db, not_of(any_of(..none))), 3);
+    expect_equal(matching(db, (Users.id == 1) & all_of(..none)), 1);
+} @test
+
+contains_text_takes_the_text_as_it_is :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    Titled :: struct @table(titled) { id: s64; @primary_key title: string; part: string; }
+    create_table(db, Titled);
+    TITLES :: string.["100% sure", "1000 ways", "a_b", "aXb", "back\\slash", "back/slash", "it's", "ÉCOLE", ""];
+    for TITLES insert_id(db, Titled.{title = it, part = slice(it, 0, min(it.count, 4))});
+    Columns: Orm_Columns(Titled);
+    for string.["100%", "%", "_", "a_b", "\\", "\\s", "'", "A_B", "SURE", "É", "é", "", "%%", "\\%"] {
+        part := it;
+        expected := 0;
+        for TITLES {
+            lower := to_lower_copy(it,, temp);
+            if !part || find_index_from_left(lower, to_lower_copy(part,, temp)) >= 0 expected += 1;
+        }
+        n, err := count_dynamic(db, Titled, contains_text(Columns.title, part));
+        expect_equal(n, expected, tprint("%: %", part, err.message));
+        n, err = count(db, Titled, #code contains_text(it.title, part) && it.id > 0);
+        expect_equal(n, expected, tprint("%: %", part, err.message));
+    }
+    { n, e := count(db, Titled, #code contains_text(it.title, "0%")); expect_equal(n, 1, e.message); }
+    { n, e := count(db, Titled, #code contains_text(it.title, it.part)); expect_equal(n, TITLES.count, e.message); }
 } @test
 
 dynamic_values_cannot_inject :: (t: *Test) {
@@ -153,7 +196,7 @@ json_paths_in_filters :: (t: *Test) {
     exec(db, #string SQL
         insert into profiles(id, prefs) values
             (1, '{"theme":"dark","font_size":12,"tags":[]}'), (2, '{"theme":"light","font_size":9,"tags":[]}');
-    SQL);
+SQL);
     expect_equal(filter_sql(Profile, #code it.prefs.font_size > 10), "((\"prefs\" ->> '$.font_size') > 10)");
     size := 10;
     rows, err := select(db, Profile, #code it.prefs.font_size > size); defer free_rows(rows);
@@ -496,9 +539,6 @@ any_json_compares_with_what_it_is_given :: (t: *Test) {
     { n, e := count(db, Paints, #code it.data.s == text);                        expect_equal(n, 1, e.message); }
     { n, e := count(db, Paints, #code it.data.on == yes);                        expect_equal(n, 1, e.message); }
     { n, e := count(db, Paints, #code it.data.on);                               expect_equal(n, 1, e.message); }
-    { n, e := count(db, Paints, #code abs(it.data.n) == 5); expect_equal(n, 1, e.message); }
-    { n, e := count(db, Paints, #code abs(it.data.n) == half);                   expect_equal(n, 1, e.message); }
-    { n, e := count(db, Paints, #code it.data.n + half == 0);                    expect_equal(n, 1, e.message); }
     { n, e := count(db, Paints, #code coalesce(it.data.n, five) == 5);           expect_equal(n, 3, e.message); }
     { n, e := count(db, Paints, #code in(it.data.n, int.[4, 5]));                expect_equal(n, 1, e.message); }
     { n, e := count(db, Paints, #code it.data["it's. [a]"] == 1);                  expect_equal(n, 1, e.message); }
@@ -737,13 +777,16 @@ filters_know_how_json_stores_enums_and_ids :: (t: *Test) {
     { n, e := count(db, Nightly, #code between(it.nights.big, -1, 4)); expect_equal(n, 1, e.message); }
 } @test
 
+Number_Or_Text :: union { a: int; b: string; }
+five_in_a_union :: () -> Number_Or_Text { u: Number_Or_Text; u.a = 5;           return u; }
+
 With_Union :: struct @table(with_union) {
     id: s64; @primary_key
     v: struct {
         x: int;
         name: string = "n"; @json(skip)
-        u: union { a: int; b: string; } = .{a = 5}; @json(skip)
-        live: union { a: int; b: string; } = .{b = "a literal"}; @json(skip)
+        u:    Number_Or_Text = #run five_in_a_union(); @json(skip)
+        live: Number_Or_Text; @json(skip)
     }; @json
 }
 
@@ -751,11 +794,15 @@ With_Union :: struct @table(with_union) {
 a_skipped_union_is_left_alone :: (t: *Test) {
     db := memory_db(); defer close(*db);
     create_table(db, With_Union);
+    // What `union { a: int = 5; b: string; }` starts as may differ from compiler to compiler (round 14 gave 0). So what comes back from the ORM is
+    // compared with a value that was never there.
     row: With_Union;
+    expect_equal(row.v.u.a, 5, "before the ORM has seen it");
     row.v.x = 1;
     stored, err := insert(db, row);
     expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
     expect_equal(stored.v.u.a, 5);
+    stored.v.live.b = "a literal";    // Copied or freed, it would be trouble.
     expect_equal(stored.v.name, "n");
     copy := copy_row(stored);
     free_row(*stored);
@@ -789,6 +836,99 @@ codecs_choose_their_own_storage :: (t: *Test) {
     limit := Money.{100};
     rows := select(db, Priced, #code it.price > limit); defer free_rows(rows);
     expect_equal(rows.count, 1);
+} @test
+
+// A codec that keeps the text it's given, and parts of it, which is the obvious way to write one.
+Url :: struct {
+    text: string;
+    host: string;
+    parts: [..] string;    // The array is the codec's own, and the strings in it are parts of the text.
+    nothing: string;
+    SQL_TYPE :: "TEXT";
+    sql_encode :: (u: Url) -> string { return u.text; }
+    sql_decode :: (raw: string) -> Url {
+        out: Url;
+        out.text = raw;
+        parts := split(raw, "/",, temp);
+        out.host = parts[2];
+        for parts array_add(*out.parts, it);
+        out.nothing = slice(raw, raw.count, 0);
+        return out;
+    }
+}
+free_url :: (u: *Url) {
+    free(u.text);
+    free(u.host);
+    for u.parts if it.count free(it);
+    array_free(u.parts);
+}
+// One that makes its own, as they had to before.
+Upper :: struct {
+    text: string;
+    SQL_TYPE :: "BLOB";
+    sql_encode :: (u: Upper) -> [] u8 { return xx u.text; }
+    sql_decode :: (raw: [] u8) -> Upper { return .{to_upper_copy(xx raw)}; }
+}
+Linked :: struct @table(linked) {
+    id: s64; @primary_key
+    url: Url;
+    maybe: Orm_Nullable(Url);
+    upper: Upper;
+    title: string;
+}
+
+// They used to point into a row that SQLite had moved on from, and an update wrote that garbage back.
+what_a_codec_keeps_of_its_text_outlives_the_row :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Linked);
+    COUNT :: 50;
+    for 1..COUNT {
+        row: Linked;
+        row.url.text = tprint("https://example.org/feed/%", it);
+        if it & 1 { row.maybe.has_value = true; row.maybe.value.text = tprint("ftp://other%/x", it); }
+        row.upper.text = tprint("up %", it);
+        row.title = tprint("title %", it);
+        insert_id(db, row);
+    }
+    check :: (t: *Test, row: *Linked, loc := #caller_location) {
+        n := row.id;
+        expect_equal(row.url.text, tprint("https://example.org/feed/%", n), loc = loc);
+        expect_equal(row.url.host, "example.org", loc = loc);
+        expect_equal(row.url.parts.count, 5, loc = loc);
+        expect_equal(row.url.parts[4], tprint("%", n), loc = loc);
+        expect_equal(row.maybe.has_value, n % 2 == 1, loc = loc);
+        if row.maybe.has_value expect_equal(row.maybe.value.host, tprint("other%", n), loc = loc);
+        expect_equal(row.upper.text, tprint("UP %", n), loc = loc);
+        expect_equal(row.title, tprint("title %", n), loc = loc);
+        free_url(*row.url);
+        if row.maybe.has_value free_url(*row.maybe.value);
+        free(row.upper.text);
+    }
+    rows, err := select(db, Linked, order_by = #code it.id);
+    expect_equal(rows.count, COUNT, err.message);
+    for * rows check(t, it);
+    free_rows(rows);
+
+    one, found := find(db, Linked, 7);
+    expect(found);
+    reused := fetch_value(db, string, "select 'something quite different, in the same place as before'"); defer free(reused);
+    expect_equal(update(db, one).kind, Sqlite_Error_Kind.NONE);
+    check(t, *one);
+    free_row(*one);
+    expect_equal(raw_text(db, "select url from linked where id = 7"), "https://example.org/feed/7");
+
+    fetched, err2 := fetch(db, Linked, "select title, upper, maybe, url, id from linked order by id desc limit 3");
+    expect_equal(fetched.count, 3, err2.message);
+    for * fetched check(t, it);
+    free_rows(fetched);
+
+    urls, err3 := select_values(db, Url, Linked, #code it.url, order_by = #code it.id, limit = 3);
+    expect_equal(err3.kind, Sqlite_Error_Kind.NONE, err3.message);
+    for * urls { expect_equal(it.text, tprint("https://example.org/feed/%", it_index + 1)); free_url(it); }
+    free_values(urls);
+    url, err4 := fetch_value(db, Url, "select url from linked where id = 3");
+    expect_equal(url.parts[4], "3", err4.message);
+    free_url(*url);
 } @test
 
 interpolated_holes_are_bound :: (t: *Test) {

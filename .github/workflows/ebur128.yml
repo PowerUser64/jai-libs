@@ -2,9 +2,9 @@ name: ebur128
 on:
   push:
     branches: [trunk, "ci/libebur128"]
-    paths: ["bindings/ebur128/**", "libs/testkit/**", "tools/**", ".github/workflows/ebur128.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/ebur128/**", "libs/testkit/**", "tools/**", ".github/workflows/ebur128.yml", ".github/workflows/_binding.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
   pull_request:
-    paths: ["bindings/ebur128/**", "libs/testkit/**", "tools/**", ".github/workflows/ebur128.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/ebur128/**", "libs/testkit/**", "tools/**", ".github/workflows/ebur128.yml", ".github/workflows/_binding.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

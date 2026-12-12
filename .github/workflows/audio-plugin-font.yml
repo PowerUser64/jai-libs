@@ -6,9 +6,9 @@ name: audio-plugin-font
 on:
   push:
     branches: [trunk, "ci/font"]
-    paths: ["libs/font/**", "libs/audio-plugin/**", ".github/workflows/audio-plugin-font.yml", ".github/actions/**"]
+    paths: ["libs/font/**", "libs/audio-plugin/**", ".github/workflows/audio-plugin-font.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["libs/font/**", "libs/audio-plugin/**", ".github/workflows/audio-plugin-font.yml", ".github/actions/**"]
+    paths: ["libs/font/**", "libs/audio-plugin/**", ".github/workflows/audio-plugin-font.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

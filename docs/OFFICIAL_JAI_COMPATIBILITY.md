@@ -6,7 +6,7 @@ it. This page records which patterns we may use, which we must not because the o
 behaves differently, and which are still unknown. The plan for a build system that works on both compilers is in
 [BUILD_PLAN.md](BUILD_PLAN.md).
 
-Status of this page: first draft, 2026-12-10, updated with the official compiler's reports up to round 14 (see
+Status of this page: first draft, 2026-12-10, updated with the official compiler's reports up to round 16 (see
 "Official compiler probes" under Sources). Much of the repository has been changed to follow it.
 
 ## How to read an entry
@@ -99,6 +99,13 @@ Round 12 had both parts, with the integrity check passed and no version: 11 libr
 Round 13 had both parts, with the integrity check passed and no version: 22 libraries and the one that will replace shell, cited as **official compiler library trial report, round 13, 2026-12-12, linux-x64**, and 45 probe files, cited as **official compiler probe report round 13, 2026-12-12, linux-x64**. Its check of itself passed. **Inferred (round 13)** means the same.
 
 Round 14 was small, with the integrity check passed and no version: blake3, box2d, audio-plugin, sqlite's ORM and the new shell, cited as **official compiler library trial report, round 14, 2026-12-12, linux-x64**, and one probe, cited as **official compiler probe report round 14, 2026-12-12, linux-x64**. Its check of itself passed.
+
+Round 15 was small too, with the integrity check passed and no version: llvm-faust, faust, dsp, git2 and sqlite's ORM, cited as **official compiler library trial report, round 15, 2026-12-12, linux-x64**, and one probe, which passed, cited as **official compiler probe report round 15, 2026-12-12, linux-x64**. Its check of itself passed.
+Three small programs of the trial's own failed: in each, one `#run` fills a global array and another, which gives a constant, reads it and finds it empty. **Inferred (round 15):** nothing makes the second wait for the first, and that compiler took them in another order than that of the text. Don't rely on the order of two `#run`s: let one need the other's result.
+That `context.default_allocator` can be taken in `#run`, with `push_allocator`, by setting `context.allocator`, and with `,,`, is verified there (all of them compile and run).
+
+Round 16 had sqlite's ORM and the new shell, and the same probe, which passed. The integrity check passed, and there's no version. It's cited as **official compiler library trial report, round 16, 2026-12-12, linux-x64**. Its check of itself passed.
+In rounds 15 and 16, one test file of the ORM, `tests/agree.jai`, was refused with "Undeclared identifier 'n'", in text that a macro inserts with `#insert,scope(call)`. `n` is a variable of the caller's. **Inferred (round 16):** the call is `count_dynamic(db, Plain, sql_condition(Plain, "n = ? or n = ?", n, 5))`, a macro call as an argument of a polymorphic procedure's call. As an argument of a procedure that isn't polymorphic, and on a line of its own, `sql_condition` with variables works there. What exactly is refused isn't shown.
 
 ### What works there
 

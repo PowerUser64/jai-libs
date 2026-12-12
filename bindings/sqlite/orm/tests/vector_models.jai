@@ -1,6 +1,6 @@
 // @vector members inside `using` and @flatten structs, update_where setting a vector, Orm_Partial with one, and
 // @vector_filter columns. What's stored is read back with raw SQL; nearest neighbours are compared with a brute-force
-// search in float64 here. Uses the helpers in vectors.jai.
+// search in float64 here. Uses vector_helpers.jai.
 
 Vec_Stamp :: struct {
     year:  int;            @vector_filter
@@ -359,7 +359,7 @@ expect_copies_in_step :: (db: Sqlite_Db, what: string, loc := #caller_location) 
         where v.rowid is null or v.category is not i.category or v.lang is not i.lang or v.price is not i.price
            or v.rating is not i.rating or v.kind is not i.kind
            or typeof(v.category) <> typeof(i.category) or typeof(v.price) <> typeof(i.price) or typeof(v.lang) <> typeof(i.lang)
-    SQL);
+SQL);
     expect_equal(stale, 0, tprint("%: rows whose copies differ", what), loc = loc);
 }
 
@@ -440,6 +440,12 @@ nearest_models_with_vector_filters_matches_brute_force :: (t: *Test) {
         lang := "de";
         hits, err = nearest_models(db, Vec_Item, .embedding, query, k = 5, where = (#code it.price < limit && it.lang == lang),, temp);
         check(hits, err, items, query, (it: Vec_Item) -> bool { return it.price < 10 && it.lang == "de"; }, tprint("price and lang, query %", q), 5);
+        big: u64 = 0xffff_ffff_ffff_ffff;
+        _, big_error := nearest_models(db, Vec_Item, .embedding, query, k = 5, where = (#code it.category < big),, temp);
+        expect_equal(big_error.kind, Sqlite_Error_Kind.MISMATCH);
+        big = 2;
+        hits, err = nearest_models(db, Vec_Item, .embedding, query, k = 5, where = (#code it.category < big),, temp);
+        check(hits, err, items, query, (it: Vec_Item) -> bool { return it.category < 2; }, tprint("a small u64, query %", q), 5);
         list := int.[1, 5];
         hits, err = nearest_models(db, Vec_Item, .embedding, query, k = 8, where = (#code in(it.category, list) && it.rating == null),, temp);
         check(hits, err, items, query, (it: Vec_Item) -> bool { return (it.category == 1 || it.category == 5) && !it.rating.has_value; }, tprint("in and null, query %", q), 8);
@@ -546,7 +552,7 @@ the_planner_blocks_a_change_of_vector_filters :: (t: *Test) {
         DROP TRIGGER vec_items_embedding_key;
         DROP TABLE vec_items_embedding;
         ALTER TABLE vec_items_embedding_new RENAME TO vec_items_embedding;
-    SQL
+SQL
     recipe_err := exec(db, recipe);
     expect_equal(recipe_err.kind, Sqlite_Error_Kind.NONE, error_text(recipe_err));
     expect_equal(create_table(db, Vec_Item).kind, Sqlite_Error_Kind.NONE);    // Makes the new trigger.
