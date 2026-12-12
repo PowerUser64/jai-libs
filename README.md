@@ -39,7 +39,7 @@ Bindings, in [bindings/](bindings/):
 
 | Library | Status | Official compiler | What it is |
 |---|:---:|:---:|---|
-| [audio-unit](bindings/audio-unit/) | 🟡 | ❔ | Apple's Audio Unit v2 C API, the parts plugins need (macOS) |
+| [audio-unit](bindings/audio-unit/) | 🟢 | ❔ | Apple's Audio Unit v2 C API, the parts plugins need (macOS) |
 | [blake3](bindings/blake3/) | 🟢 | ⚠️ | BLAKE3 hashing, MACs and key derivation |
 | [box2d](bindings/box2d/) | 🟢 | ⚠️ | Box2D 2D rigid-body physics |
 | [chromaprint](bindings/chromaprint/) | 🟢 | ❌ | Chromaprint audio fingerprinting |
@@ -89,8 +89,7 @@ Ports to Jai, in [ports/](ports/):
 
 ### Why some are 🟡 or 🔴
 
-- **audio-plugin:** its plugins pass the formats' validators, but nobody has confirmed yet that they work in a real DAW. Audio Units lack transport, sidechain and resizing.
-- **audio-unit:** it has only what plugins need, and not all of it has been checked against Apple's SDK.
+- **audio-plugin:** its plugins pass the formats' validators, but nobody has confirmed yet that they work in a real DAW.
 - **git2:** an edit that keeps a file's size and is made within the same few milliseconds as a checkout can be lost by a stash, or go unseen after a merge, a cherry-pick or an apply. A stash can also lose a file's text in a rare case where `core.ignorecase` is on. A fix for the first is being finished.
 - **kbtextshape:** some punctuation in mixed-direction text and some joined emoji come out wrong, as they do upstream.
 - **miniaudio:** its tests use a null device, so playing and recording on real hardware is untested.
