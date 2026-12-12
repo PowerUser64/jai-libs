@@ -112,16 +112,16 @@ jit_target :: (target: string) -> string {
 
 #if CPU == .X64 {
     this_machines_features :: () -> Faust_X86_Features {
-        info := X64.get_cpu_info();
+        // LLVM says whether the OS saves the AVX and AVX-512 state: it has read XCR0, and leaves "+avx" and "+avx512f" out
+        // without it. XGETBV in an #asm block compiles on the official compiler and gives 0 there.
+        text := C.LLVMGetHostCPUFeatures();
+        defer C.LLVMDisposeMessage(text);
         xcr0: u64;
-        // XGETBV is an illegal instruction without OSXSAVE.
-        if X64.check_feature(info.feature_leaves, .OSXSAVE) {
-            high, low, index: u32;
-            // The official compiler wants the registers named: XGETBV reads ECX and writes EDX and EAX.
-            #asm XSAVE { high === d; low === a; index === c; xgetbv high, low, index; }
-            xcr0 = ((cast(u64) high) << 32) | low;
+        for split(to_string(text), ",",, temp) {
+            if it == "+avx" xcr0 |= 0x6;
+            if it == "+avx512f" xcr0 |= 0xE0;
         }
-        return faust_x86_features(info.feature_leaves, xcr0);
+        return faust_x86_features(X64.get_cpu_info().feature_leaves, xcr0);
     }
 }
 
