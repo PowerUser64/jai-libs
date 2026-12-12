@@ -163,7 +163,7 @@ module_folders :: (l: Library) -> [..] string {
 // What one of those is called by in results: sqlite, sqlite/orm or sqlite/orm/json.
 name_of_module :: (l: Library, folder: string) -> string {
     if folder == l.folder return l.name;
-    return sprint("%/%", l.name, from(folder, l.folder.count + 1));
+    return copy_string(tprint("%/%", l.name, from(folder, l.folder.count + 1)));
 }
 
 NOT_FOR_MODULES :: string.["c", "lib", "vendor", "tests", "examples", "tools", "benches", "target"];
@@ -172,7 +172,7 @@ add_modules_inside :: (folders: *[..] string, folder: string) {
     for name: folders_in(from_anywhere(folder)) {
         if name[0] == #char "." continue;
         for NOT_FOR_MODULES if it == name continue name;
-        inside := sprint("%/%", folder, name);
+        inside := copy_string(tprint("%/%", folder, name));
         if file_exists(from_anywhere(tprint("%/module.jai", inside))) array_add(folders, inside);
         add_modules_inside(folders, inside);
     }
