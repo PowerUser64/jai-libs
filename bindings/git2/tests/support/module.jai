@@ -208,7 +208,7 @@ read_file :: (t: *Test, path: string) -> string {
 }
 
 // The `git` program, for tests that compare with it. They skip, saying so, when it isn't on the PATH.
-GIT_PROGRAM :: #ifx OS == .WINDOWS then "git.exe" else "git";
+#if OS == .WINDOWS { GIT_PROGRAM :: "git.exe"; } else { GIT_PROGRAM :: "git"; }
 git_checked := false;
 git_present := false;
 
