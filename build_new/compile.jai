@@ -115,7 +115,9 @@ compile :: (r: Compile_Request) -> Program {
         if !message || message.workspace != w continue;
         if message.kind == {
           case .IMPORT;
-            owner := library_of_path((cast(*Message_Import) message).fully_pathed_filename);
+            // On Jacket the main program is an import too, named as its file. An example is in its library's folder, but that doesn't make it use the library.
+            path := (cast(*Message_Import) message).fully_pathed_filename;
+            owner := ifx is_one_of(path, r.files) then "" else library_of_path(path);
             if owner.count add_once(*program.used, owner);
           case .FILE;
             file := cast(*Message_File) message;

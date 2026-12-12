@@ -12,7 +12,7 @@
 BUILT_VARIABLE :: "JAI_LIBS_BUILT";
 
 // One that can't be built is a failure by itself, and isn't in the list, so the tests that need it fail too.
-build_what_tests_need :: (l: Library) {
+build_what_tests_need :: (l: Library, rules: Import_Rules) {
     set_environment(BUILT_VARIABLE, "");
     if !l.tests_need.count return;
     LIST :: "built";
@@ -22,7 +22,6 @@ build_what_tests_need :: (l: Library) {
         what := tprint("needed by the tests: %/%", l.folder, it);
         file := copy_string(from_anywhere(tprint("%/%.jai", l.folder, it)));
         if !file_exists(file) { fail(what, tprint("% lists it in tests_need, and there's no such file", MANIFEST)); continue; }
-        rules := rules_for_library(l, tests = true);
         files: [..] string;
         array_add(*files, file);
         r := test_program(l, l.folder, files, rules);

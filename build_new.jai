@@ -13,6 +13,8 @@
 //                          find its @test procedures and the programs with an expected output, and run each in a process of its own. The procedures run several at once, `n` or
 //                          as many as there are processors. Examples in doc comments are tests too. With `only`, those whose name or file holds one of the texts, and each text has to
 //                          find something. `show` prints what passing ones printed as well, and `optimized` compiles them with optimization
+//     test <library> in=<example>
+//                          the same for the tests of an example that's a project of its own, examples/<example> with a jai-libs.toml. Words: those of `test`, and as for libs, for what it needs
 //     rejections <library> [<part>/<parts>]
 //                          try its programs that must not compile. A second step says if they were rejected for the right reason: rejections.jai
 //     generate <library> [check]
@@ -89,6 +91,7 @@ build :: () {
     chosen: [..] string;
     part, parts: int;
     only_check := false;
+    in_example := "";
     for words {
         if it_index == 0 continue;
         if it == "offline"            options.offline = true;
@@ -99,6 +102,7 @@ build :: () {
             tests_at_once = whole_number(from(it, 5));
             if tests_at_once < 1 { refuse(tprint("`%` isn't a number of tests to run at once, such as jobs=4", it)); return; }
         }
+        else if begins(it, "in=") && command == "test"     in_example = from(it, 3);
         else if it == "optimized" && command == "test" optimized_tests = true;
         else if it == "show" && command == "test"      show_passed = true;
         else if begins(it, "only=") && command == "test" {
@@ -127,7 +131,13 @@ build :: () {
     l: Library;
     if these.count l = these[0];
 
-    results_name := ifx these.count != 1 then (ifx chosen.count then "several" else "all") else ifx parts then tprint("%-%-of-%", l.name, part, parts) else l.name;
+    example: *Library;
+    if in_example.count {
+        example, refusal = example_folder_called(l, in_example);
+        if refusal.count { refuse(refusal); return; }
+    }
+
+    results_name := ifx example then tprint("%-in-%", l.name, example.name) else ifx these.count != 1 then (ifx chosen.count then "several" else "all") else ifx parts then tprint("%-%-of-%", l.name, part, parts) else l.name;
     end_children_with_this();
     // First the lock, as a second run would write the same results.
     // With several libraries, or for a program that uses them all, the repository's own .build is the one that's locked.
@@ -139,7 +149,7 @@ build :: () {
         case "libs";     for these provide_archive(it, options);
         case "examples"; build_examples(l, options);
         case "imports";  check_imports(l);
-        case "test";     test_library(l);
+        case "test";     if example test_example_folder(l, example.*, options); else test_library(l);
         case "rejections"; try_rejections(l, part, parts);
         case "integration"; #through;
         case "demo";     build_combined(command);
@@ -154,7 +164,7 @@ build :: () {
 // Says why nothing was done, and makes the compiler exit with an error.
 refuse :: (why: string) {
     print("build_new.jai: %\n\nusage: <your Jai compiler> build_new.jai - <command> [library] [word...]\n", why);
-    print("  list | libs [library...] | examples <library> | imports <library> | test <library> [jobs=<n>] [only=<text>,...] [show] [optimized] | rejections <library> [<part>/<parts>] | generate <library> [check] | integration | demo\n");
+    print("  list | libs [library...] | examples <library> | imports <library> | test <library> [jobs=<n>] [only=<text>,...] [in=<example>] [show] [optimized] | rejections <library> [<part>/<parts>] | generate <library> [check] | integration | demo\n");
     print("  words: offline, prebuilt-only, base=<url>. The top of build_new.jai explains them\n");
     compiler_report(why);
 }

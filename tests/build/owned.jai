@@ -30,6 +30,7 @@ else               #load "../../build_new/owned_posix.jai";
     which_ones();
     releases();
     needed_archives();
+    example_folders();
     messages();
     words := get_build_options().compile_time_command_line;
     if words.count == 2 && words[0] == "real" really(words[1]);
@@ -242,6 +243,18 @@ manifests :: () {
     check(joined(linked_with(l, true), " ") == "a-b only-there llvm-faust", "what's linked on Windows: %", joined(linked_with(l, true), " "));
     check(joined(linked_with(l, false), " ") == "a-b llvm-faust", "and elsewhere: %", joined(linked_with(l, false), " "));
     for string.["needs = [\"a/b\"]", "archive = \"a/b\"", "version = \"1/2\"", "run = \"a", "run = [\"a\"", "frob = \"a\""] { l, problem = parse_manifest(it); check(problem.count > 0, "%", it); }
+}
+
+example_folders :: () {
+    l, plain: Library;
+    l.name = "a";
+    plain.name = "b";
+    for string.["one", "two"] { e: Library; e.name = it; e.folder = tprint("libs/a/examples/%", it); array_add(*l.example_folders, e); }
+    found, problem := example_folder_called(l, "two");
+    check(found && found.folder == "libs/a/examples/two" && !problem.count, "an example folder by its name: %", problem);
+    for string.["three", "", "examples/two", "../two"] { found, problem = example_folder_called(l, it); check(!found && holds(problem, "It has one, two"), "\"%\" isn't one: %", it, problem); }
+    found, problem = example_folder_called(plain, "one");
+    check(!found && holds(problem, "no example folders"), "a library without any: %", problem);
 }
 
 needed_archives :: () {

@@ -24,11 +24,32 @@
 test_library :: (l: Library) {
     what := tprint("tests of %", l.name);
     if archive_missing(l) { fail(what, tprint("its archive isn't here. %", how_to_get_archive(l))); return; }
-    build_what_tests_need(l);
+    rules := rules_for_library(l, tests = true);
+    build_what_tests_need(l, rules);
     found := 0;
-    for folders_with_tests(l) found += test_folder(l, it);
+    for folders_with_tests(l) found += test_folder(l, it, ifx it == l.folder then l.name else tprint("%/%", l.name, file_name_of(it)), rules);
     if !found fail(what, "no tests were found");
     test_doc_examples(l);
+    all_chosen_were_found();
+}
+
+// The tests of an example that's a project of its own, examples/<name> with a jai-libs.toml and a tests/ folder. They may use what that file lists, and the test helpers.
+test_example_folder :: (l: Library, example: Library, options: Provide_Options) {
+    what := tprint("tests of %", example.folder);
+    ready := true;
+    for example.needs {
+        needed := find_library(it);
+        if !needed { fail(tprint("%/%", example.folder, MANIFEST), tprint("it needs %, and no library has that name", it)); ready = false; }
+        else if !provide_archive(needed, options) ready = false;
+    }
+    if !ready { fail(what, "what they need isn't here"); return; }
+    rules := rules_for_example_folder(example, tests = true);
+    build_what_tests_need(example, rules);
+    if !test_folder(example, example.folder, tprint("%/%", l.name, example.name), rules) fail(what, "no tests were found");
+    all_chosen_were_found();
+}
+
+all_chosen_were_found :: () {
     for texts_without_a_test(chosen_tests, tests_there) fail(tprint("tests chosen by \"%\"", it), "no test has that in its name");
 }
 
@@ -115,13 +136,11 @@ call_of :: (t: Found_Test) -> string {
 }
 
 // Returns how many tests it found.
-test_folder :: (l: Library, folder: string) -> int {
+test_folder :: (l: Library, folder: string, prefix: string, rules: Import_Rules) -> int {
     what := tprint("tests of %", folder);
-    prefix := ifx folder == l.folder then l.name else tprint("%/%", l.name, file_name_of(folder));
     files := test_files_in(folder);
     others := files.must_not_compile.count + files.must_warn.count;
     if others print("note  % programs in %/tests are for `rejections`\n", others, folder);
-    rules := rules_for_library(l, tests = true);
     found := 0;
     if files.unit.count {
         r := test_program(l, folder, files.unit, rules);

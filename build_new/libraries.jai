@@ -200,6 +200,17 @@ with_needs :: (names: [] string) -> [..] string {
     return all;
 }
 
+// The example folder of a library that `in=<name>` asks for. Only those with a jai-libs.toml of their own are one.
+example_folder_called :: (l: Library, name: string) -> *Library, problem: string {
+    names: [..] string;
+    for * l.example_folders {
+        if it.name == name return it, "";
+        array_add(*names, it.name);
+    }
+    if !names.count return null, tprint("% has no example folders of their own, so `in=%` can't be one", l.name, name);
+    return null, tprint("% has no example folder called %. It has %", l.name, name, joined(names, ", "));
+}
+
 // For somebody who said nothing after a lone "-". That's also what it looks like from here when the command is from before this build, as the instructions in packages that are out have it:
 // what follows `-interp --` goes to the program, and not to what runs as it's compiled.
 nothing_asked :: (here: string) -> string {

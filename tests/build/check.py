@@ -89,7 +89,8 @@ class Ran:
 def build(command, library, *words, env={}, cwd=None, before=()):
     args = [*before, compiler, str(repo / "build_new.jai"), "-", command, library, *words]
     p = subprocess.run(args, env=environment(**env), cwd=cwd or scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
-    return Ran(p.returncode, p.stdout.decode(errors="replace"), command, library)
+    example = next((f"-in-{w[3:]}" for w in words if w.startswith("in=")), "")   # its results have a name of their own
+    return Ran(p.returncode, p.stdout.decode(errors="replace"), command, library + example)
 
 BASE = "base=" + releases.as_uri()
 
@@ -1575,6 +1576,13 @@ def imports():
         if sys.platform == "linux": refuses("an example that ends well and leaves something running", ran, "something it started was still running")
         else: passes("the same on macOS, where the runner only ends it", ran)
     limit.write_text(text)
+    # The tests of an example that's a project of its own. They may use what its manifest lists, and testkit, which isn't here.
+    more = repo / "libs" / "middle" / "examples" / "tested"
+    write(more / "jai-libs.toml", 'needs = ["base"]\ntests_need = ["made"]\n')
+    write(more / "made.jai", 'main :: () {}\n')
+    write(more / "tests" / "t.jai", '#import "jai_libs_testing";\n#import "File_Utilities";\n#import "base";\nworks :: () { expect(BASE == 1); } @test\nruns_in_its_own_folder :: () { expect(file_exists("made.jai")); } @test\n')
+    passes("the tests of an example folder", build("test", "middle", "in=tested"), "PASS needed by the tests: libs/middle/examples/tested/made", "PASS test middle/tested.works", "PASS test middle/tested.runs_in_its_own_folder", "DONE test middle-in-tested: 4 passed")
+    shutil.rmtree(more)
     # An archive that isn't here, on purpose: comparing real libraries can't show this where every archive is. `absent` is what an example's folder needs, and the library doesn't.
     absent = repo / "libs" / "absent"
     write(absent / "jai-libs.toml", 'version = "1"\narchive = "absent"\n')
