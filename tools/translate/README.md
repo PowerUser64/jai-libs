@@ -36,6 +36,12 @@ if !generate_bindings(o, raw) exit(1);
 Translate.write_generated_from("c/module.jai", raw);         // or write_generated("c/module.jai", text)
 ```
 
+## What differs only for some values
+
+Some forms compile on both, and give another result for a NaN, an infinity or a few numbers: `if a == b`, `less := a < b`, Math's `pow` of float64s. There are hundreds, and most never see such a value. So they're
+of a kind of their own, `SOME_VALUES`: the command says how many there are, `-some_values` prints them, and the report has them as `values` lines. They change neither the exit code nor what the report says
+of a library. Read them for code that checks its input for NaN, or compares with numbers worked out elsewhere.
+
 ## Compiling a file runs its `#run`
 
 To ask the compiler, the command compiles your programs and modules without output. That runs their compile-time code, with whatever that does. Running it over
@@ -65,7 +71,9 @@ translator. They're listed as `failed` in the report.
 | --- | --- |
 | `module.jai` | the API, `Problem_Kind`, applying edits |
 | `syntax.jai` | the tokens, and small questions about a text (what it loads and imports) |
-| `rules.jai` | every rule, with its evidence in a comment on the enum `Rule` |
+| `rules.jai` | the walk and most rules. The comment on each member of the enum `Rule` has its evidence, also for the rules in the next two files |
+| `forms.jai` | the rules of rounds 10 and 11 that the text settles |
+| `values.jai` | the rules of rounds 10 and 11 about the types and values of numbers: what is noted as a program is compiled, and what the rule says |
 | `facts.jai` | asking the compiler |
 | `command.jai`, `report.jai`, `translate.jai` | the command, its report, and the program that starts it |
 | `tests/` | `translation.jai` runs the files in `fixtures/`; `identity.jai` and `lexing.jai` run over the repository; `command.jai` runs the command; `compile_fail/` checks the layout helper |
@@ -122,12 +130,14 @@ The `ifx` rule (`IFX_LITERALS`) as the example. `return ifx yes then 2 else 0;` 
 5. **The edit.** Change as little as possible: insert `cast(u8) ` before the value, so comments around it survive. Edits may nest but not overlap. Think of what stands around it: here, an
    `ifx` that has a cast already, one inside another, the right side of a shift, and `1 << 9`, which needs parentheses for its cast.
 6. **Call it** from `apply_rules`, in the `case` for its token.
-7. **Fixtures.** Add `fixtures/<name>.txt`: the text before, a line `---- after ----`, the text after. Mark what is reported with `// problem: <kind> <rule>` on its line. Put in what must stay
+7. **The counter-check.** Run the rule over code that has compiled and passed there. What it says about that code is wrong. It took the first form of INTEGER_CONSTANT and of EXPANSION_BY_VALUE away: blake3, clap,
+   lv2, font and opus give a constant without a type for other integers in dozens of places, and ebur128 has a `for_expansion` by value, and all of them pass.
+8. **Fixtures.** Add `fixtures/<name>.txt`: the text before, a line `---- after ----`, the text after. Mark what is reported with `// problem: <kind> <rule>` on its line. Put in what must stay
    untouched, with the same form in a string and a comment. Add an `#assert #run check()` that gives the same answer before and after. Then add the name to `FIXTURES` in `translation.jai`. Each fixture
    is compiled for three systems before and after, translated twice, and tried with CRLF. Names with `_by_text` aren't compiled.
-8. **Mutations.** Break the rule in each way that matters (off, each condition gone, the fact ignored) and see a test fail. First check that the tests pass without a mutation where you run them.
-9. **Run it over the repository** and read every change. The test in `identity.jai` then keeps the repository free of what the text alone can translate.
-10. If tokens settle it, add it to `.github/official-forms/check.jai` too. That is a separate reader on purpose: the two check each other.
+9. **Mutations.** Break the rule in each way that matters (off, each condition gone, the fact ignored) and see a test fail. First check that the tests pass without a mutation where you run them.
+10. **Run it over the repository** and read every change. The test in `identity.jai` then keeps the repository free of what the text alone can translate.
+11. If tokens settle it, add it to `.github/official-forms/check.jai` too. That is a separate reader on purpose: the two check each other.
 
 ## Approaches that were dropped
 
@@ -152,7 +162,7 @@ listed as `failed`, and count as not known. **On macOS and Windows there's no su
 | `-text_only` over the repository | 0.3 GB | 8 to 25 s |
 | the tests | 8 GB | 30 s |
 
-Nearly all code is compiled now, since only the types show where an integer is given for a float, and a file can hold floats without naming them. Name a library or two at a time, and of sqlite one folder. audio-plugin has more than 40 programs: name its folders one by one, or only what users import (3.7 GB), as `tools/official_status` does. The report's `with_uses` needs the libraries that a library imports in the same run, and says `unknown` without them.
+All code but modules of declarations is compiled now, since only the types show how numbers meet. Name a library or two at a time, and of sqlite one folder. audio-plugin has more than 40 programs: name its folders one by one, or only what users import (3.7 GB), as `tools/official_status` does. The report's `with_uses` needs the libraries that a library imports in the same run, and says `unknown` without them.
 
 ## What the official compiler does differently
 
@@ -162,14 +172,15 @@ Each rule's comment in `rules.jai` has the evidence for its difference. Also sho
 
   | | |
   | --- | --- |
+  | `x == y` alone as a condition (round 11) | true: `if x == y` is taken |
+  | `x != y` as a value (round 11) | false |
   | `x != x` | false as a value, though `if x != x` is taken |
   | `x == x` | false however it's used, so `!(x == x)` is right |
   | `x > 0` and the other ordered ones, alone as the condition of `if`, `while` or `ifx` | right |
   | the same as a value, beside `&&` or `\|\|`, or after `!` | comes out true: `if x > 0 && yes` is taken, `if !(x > 0)` isn't |
 
-  In `#run` all of them are right. The rule `NAN_COMPARISON` writes `!(x == x)` for `x != x`, also beside `&&` and after `!`, where the compiler says that `x` is a float. Elsewhere, as in a polymorphic procedure, it's reported. **Ordered comparisons are neither changed nor reported.** Most never see a NaN, and a report of every
-  `x > 0 && y` would hide the rest. Each report says so in a `left_out` line. A check that refuses a NaN, as `if !(ratio > 0) return error;`, has to be found and written differently by hand: soxr's fails there for that reason. So is
-  `x != y` left alone where only one of them is a NaN, which no probe has asked about.
+  In `#run` all of them are right. The rule `NAN_COMPARISON` writes `!(x == x)` for `x != x`, also beside `&&` and after `!`, where the compiler says that `x` is a float. Elsewhere, as in a polymorphic procedure, it's reported. The others aren't changed, and are `SOME_VALUES`: most never see a NaN. A check that refuses
+  one, as `if !(ratio > 0) return error;`, has to be found among them and written differently by hand: soxr's fails there for that reason. `x == x && x > 0` is right, so what stands after such a guard isn't listed.
 - `#insert,scope(call) "name"` as an expression, without a semicolon in the text: "Semicolon expected after expression" (round 6). With one, `"name;"`, it works (round 7, probes `insert_scope_call_semicolon` and
   `insert_scope_exists_semicolon`). The ORM builds such code in strings.
 - A module reached by name and by `#import,file` is two modules, with two sets of types (round 6, question same_module_twice).
@@ -189,7 +200,9 @@ In a report, `not_translated_yet` is a library whose only findings are edits tha
 
 These are wrong there, and no rule finds them. Each `left_out` line of a report names one.
 
-- Ordered comparisons with a NaN (above).
+- An integer that isn't a constant and a number in one `ifx`, as `ifx a < b then a else size` with an s64 and an s32. Nobody has seen what it does there.
+- `%`, `*` and `/` after a cast, if that compiler takes them into it, which nothing suggests. Jacket doesn't.
+- Text: where `formatFloat` rounds a number exactly between two (round 11, audio-plugin).
 - A name that one of our modules shares with a standard one there, other than `Complex` (round 9, dsp beside Math). We can't see which names that compiler's modules have.
 - Linking: an archive that needs something from the C compiler's runtime library, as `__popcountdi2` in blake3 and box2d (round 9).
 - An `ifx` between two C procedures, which stops that compiler with an internal error (round 9, sodium).

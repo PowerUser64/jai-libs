@@ -1330,8 +1330,12 @@ operand_end :: (s: *Syntax, at: int) -> end: int, calls: bool {
 
 is_cast_flag :: (s: *Syntax, comma: int) -> bool {
     i := comma;
-    while is(s, i, ",") i -= 2;
-    return is(s, i + 1, "cast") && i + 1 != comma;
+    while is(s, i, ",") {
+        if is(s, i - 1, "cast") return true;
+        if kind_of(s, i - 1) != .WORD return false;
+        i -= 2;   // a flag before this one
+    }
+    return false;
 }
 
 // Is the bracket at `open` a call's, or is there one inside?

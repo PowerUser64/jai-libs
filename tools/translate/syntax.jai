@@ -229,7 +229,7 @@ find_outside_brackets :: (s: *Syntax, from: int, to: int, stops: ..string) -> in
     while i < to {
         t := *s.tokens[i];
         if t.kind == .PUNCTUATION || t.kind == .DIRECTIVE {
-            for stops if it == t.text return i;
+            for stops if it == t.text && !(it == "," && is_cast_flag(s, i)) return i;   // not the one in `cast,no_check(T) x`
             if closes(t.text) return i;
             if opens(t.text) { i = s.match[i] + 1; continue; }
         }

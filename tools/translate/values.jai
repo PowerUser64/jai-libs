@@ -108,8 +108,8 @@ note_values :: (facts: *Facts, node: *Compiler.Code_Node, system: int) {
             if sign == "." {
                 if number_type(node.type) == "float64" note_float32(v, key, node);
                 type := binary.left.type;
-                if type && type.type == .POINTER type = (cast(*Type_Info_Pointer) type).pointer_to;
-                if type && type.type == .STRUCT && binary.right.kind == .IDENT && (cast(*Compiler.Code_Ident) binary.right).name == "initialized" && (cast(*Type_Info_Struct) type).name == "String_Builder"
+                if type && look(type).type == .POINTER type = (cast(*Type_Info_Pointer) look(type)).pointer_to;
+                if type && look(type).type == .STRUCT && binary.right.kind == .IDENT && (cast(*Compiler.Code_Ident) binary.right).name == "initialized" && (cast(*Type_Info_Struct) look(type)).name == "String_Builder"
                     note(v, *v.missing_members, key, "initialized");
                 return;
             }
@@ -155,7 +155,7 @@ note_values :: (facts: *Facts, node: *Compiler.Code_Node, system: int) {
             if !called || called.kind != .PROCEDURE_HEADER || !called.enclosing_load || !is_standard(called.enclosing_load.fully_pathed_filename) return;
             name := (cast(*Compiler.Code_Procedure_Header) called).name;
             if name == "sqrt" && is_float(node.type) || number_type(node.type) == "float64" && (name == "pow" || name == "atan2" || name == "exp") {
-                note(v, *v.math, key, ifx name == "sqrt" && node.type.runtime_size == 4 then "sqrt32" else copy_string(name));
+                note(v, *v.math, key, ifx name == "sqrt" && look(node.type).runtime_size == 4 then "sqrt32" else copy_string(name));
             }
 
         case .RETURN; for (cast(*Compiler.Code_Return) node).arguments_unsorted note_integer(f, it.expression, .RESULT, system);
@@ -178,6 +178,17 @@ note_values :: (facts: *Facts, node: *Compiler.Code_Node, system: int) {
             literal := cast(*Compiler.Code_Literal) node;
             if literal.value_type == .STRUCT && literal.struct_literal_info for literal.struct_literal_info.arguments note_integer(f, it, .MEMBER, system);
             if literal.value_type == .ARRAY && literal.array_literal_info for literal.array_literal_info.array_members note_integer(f, it, .MEMBER, system);
+    }
+}
+
+// Of a procedure's header only the default values. The name of a local struct in the type of a parameter, `heal :: (h: Holder)`, can have a `type` in Jacket 0.45.0 that can't be read, and reading it ends the
+// run (sqlite/orm/tests/transaction_check.jai:282).
+note_default_values :: (facts: *Facts, header: *Compiler.Code_Procedure_Header, nodes: [] *Compiler.Code_Node, system: int) {
+    for argument: header.arguments {
+        note_values(facts, argument, system);
+        if !argument.expression continue;
+        from, to := place(argument.expression.l0, argument.expression.c0), place(argument.expression.l1, argument.expression.c1);
+        for nodes if place(it.l0, it.c0) >= from && place(it.l0, it.c0) <= to note_values(facts, it, system);
     }
 }
 
@@ -264,11 +275,11 @@ is_rounded_constant :: (declaration: *Compiler.Code_Declaration) -> bool {
 }
 
 bits_of :: (type: *Type_Info) -> int, signed: bool, is_enum: bool {
-    if !type return 0, false, false;
-    if type.type == .INTEGER return type.runtime_size * 8, (cast(*Type_Info_Integer) type).signed, false;
-    if type.type == .ENUM {
-        internal := (cast(*Type_Info_Enum) type).internal_type;
-        return type.runtime_size * 8, internal && internal.signed, true;
+    if !look(type) return 0, false, false;
+    if look(type).type == .INTEGER return look(type).runtime_size * 8, (cast(*Type_Info_Integer) look(type)).signed, false;
+    if look(type).type == .ENUM {
+        internal := (cast(*Type_Info_Enum) look(type)).internal_type;
+        return look(type).runtime_size * 8, internal && internal.signed, true;
     }
     return 0, false, false;
 }
@@ -370,7 +381,7 @@ is_s64_by_itself :: (node: *Compiler.Code_Node, named: *bool) -> bool {
                 // `count` of a string that is a constant, or of an array of a fixed size.
                 if binary.right && binary.right.kind == .IDENT && (cast(*Compiler.Code_Ident) binary.right).name == "count" && binary.left && binary.left.type {
                     type := binary.left.type;
-                    if type.type == .STRING || type.type == .ARRAY { named.* = true; return true; }
+                    if look(type).type == .STRING || look(type).type == .ARRAY { named.* = true; return true; }
                 }
                 if !is_constant_integer(node) return false;
                 named.* = true;

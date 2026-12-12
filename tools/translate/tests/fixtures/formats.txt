@@ -3,6 +3,7 @@
 B :: #import "Basic";
 from_either :: (x: $T) -> Type { return cast(Type) x; }   // problem: REJECTED TYPE_CAST
 from_pointer_last :: (x: $T) -> Type { return cast(Type) x; }   // problem: REJECTED TYPE_CAST
+flagged :: (n: u64) -> string { return tprint("%", cast,no_check(s64) n); }
 main :: () {
     a := tprint("100%");                          // problem: REJECTED FORMAT_ARGUMENTS
     b := B.tprint("% of %", 1);                   // problem: REJECTED FORMAT_ARGUMENTS
@@ -44,6 +45,7 @@ END, 1, 2);
 B :: #import "Basic";
 from_either :: (x: $T) -> Type { return cast(Type) x; }   // problem: REJECTED TYPE_CAST
 from_pointer_last :: (x: $T) -> Type { return cast(Type) x; }   // problem: REJECTED TYPE_CAST
+flagged :: (n: u64) -> string { return tprint("%", cast,no_check(s64) n); }
 main :: () {
     a := tprint("100%");                          // problem: REJECTED FORMAT_ARGUMENTS
     b := B.tprint("% of %", 1);                   // problem: REJECTED FORMAT_ARGUMENTS

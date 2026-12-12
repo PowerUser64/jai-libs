@@ -158,6 +158,7 @@ normalized_path :: (path: string) -> string {
 // Says whether it compiled.
 gather_from :: (facts: *Facts, program: Program, target: Target, import_path: [] string, loaded: *[..] *File_Facts) -> bool {
     w := Compiler.compiler_create_workspace("translate");
+    #if OS != .WINDOWS table_reset(*copied_types);
     options := Compiler.get_build_options();
     options.output_type = .NO_OUTPUT;
     options.output_path = PROGRAMS_FOLDER;
@@ -208,8 +209,9 @@ gather_from :: (facts: *Facts, program: Program, target: Target, import_path: []
             }
             for checked.procedure_headers {
                 note_header(facts, it.expression);
-                for node: it.expression.arguments { note_numbers(facts, node, system); note_values(facts, node, system); }   // default values
-                for node: it.subexpressions { note_numbers(facts, node, system); note_values(facts, node, system); }
+                for node: it.expression.arguments note_numbers(facts, node, system);   // default values
+                for node: it.subexpressions note_numbers(facts, node, system);
+                note_default_values(facts, it.expression, it.subexpressions, system);
             }
             for checked.structs for node: it.subexpressions if node.kind == .DECLARATION note_constant(facts, cast(*Compiler.Code_Declaration) node);
             for checked.procedure_bodies {
@@ -354,15 +356,15 @@ note_constant :: (facts: *Facts, declaration: *Compiler.Code_Declaration) {
     if declaration.expression && declaration.expression.kind == .CAST && declaration.enclosing_load {
         f := file_of(facts, declaration);
         under := type;
-        while under && under.type == .VARIANT under = (cast(*Type_Info_Variant) under).variant_of;
+        while under && look(under).type == .VARIANT under = (cast(*Type_Info_Variant) look(under)).variant_of;
         pointed := Pointed.OTHER;
         if !under pointed = .UNKNOWN;
-        else if under.type == .PROCEDURE pointed = .PROCEDURE;
-        else if under.type == .POINTER pointed = .POINTER;
+        else if look(under).type == .PROCEDURE pointed = .PROCEDURE;
+        else if look(under).type == .POINTER pointed = .POINTER;
         if f table_set(*f.constant_pointers, place(declaration.l0, declaration.c0), pointed);
     }
     if (is_integer_type(type) || !type && is_constant_integer(declaration.expression)) && !table_find_pointer(*facts.integers, declaration.name) table_add(*facts.integers, copy_string(declaration.name), true);
-    if !type || type.type != .INTEGER return;
+    if !type || look(type).type != .INTEGER return;
     is_s64 := number_type(type) == "s64";
     found, before := table_find(*facts.constants, declaration.name);
     if found && (before || !is_s64) return;
@@ -417,7 +419,7 @@ note_node :: (facts: *Facts, node: *Compiler.Code_Node, polymorphic: bool) {
         type := ifx is_float(binary.left.type) then Compared.FLOAT else .NO_FLOAT;
         // A distinct float may have operators of its own, and compares as a float without them.
         under := binary.left.type;
-        while under && under.type == .VARIANT under = (cast(*Type_Info_Variant) under).variant_of;
+        while under && look(under).type == .VARIANT under = (cast(*Type_Info_Variant) look(under)).variant_of;
         if type == .NO_FLOAT && is_float(under) type = .UNKNOWN;
         found, before := table_find(*f.compared, key);
         table_set(*f.compared, key, ifx found && before != type then Compared.UNKNOWN else type);
@@ -452,7 +454,7 @@ note_node :: (facts: *Facts, node: *Compiler.Code_Node, polymorphic: bool) {
 
     if node.kind == .CAST {
         source := (cast(*Compiler.Code_Cast) node).expression.type;
-        if !node.type || node.type.type != .TYPE || !source return;
+        if !node.type || look(node.type).type != .TYPE || !source return;
         found, before := table_find(*f.type_casts, key);
         table_set(*f.type_casts, key, source.type == .POINTER || (found && before));
         return;
@@ -475,7 +477,7 @@ values_of :: (node: *Compiler.Code_Node) -> int {
         return 1;
     }
     callee := (cast(*Compiler.Code_Procedure_Call) node).procedure_expression;
-    if callee && callee.type && callee.type.type == .PROCEDURE return max((cast(*Type_Info_Procedure) callee.type).return_types.count, 1);
+    if callee && callee.type && look(callee.type).type == .PROCEDURE return max((cast(*Type_Info_Procedure) look(callee.type)).return_types.count, 1);
     return 0;
 }
 
@@ -499,7 +501,7 @@ is_constant_integer :: (node: *Compiler.Code_Node) -> bool {
             return is_constant_integer((cast(*Compiler.Code_Unary_Operator) node).subexpression);
         case .BINARY_OPERATOR;
             binary := cast(*Compiler.Code_Binary_Operator) node;
-            if cast(s32) binary.operator_type == #char "." return is_namespace(binary.left) && (!node.type || node.type.type == .INTEGER || node.type.type == .FLOAT);
+            if cast(s32) binary.operator_type == #char "." return is_namespace(binary.left) && (!node.type || look(node.type).type == .INTEGER || look(node.type).type == .FLOAT);
             for string.["+", "-", "*", "/", "%", "|", "&", "^"] if cast(s32) binary.operator_type == it[0] return is_constant_integer(binary.left) && is_constant_integer(binary.right);
             if binary.operator_type == .SHIFT_LEFT || binary.operator_type == .SHIFT_RIGHT return is_constant_integer(binary.left) && is_constant_integer(binary.right);
             return false;
@@ -533,26 +535,52 @@ is_namespace :: (node: *Compiler.Code_Node) -> bool {
     return declaration && (declaration.flags & .IS_CONSTANT) != 0;
 }
 
+// A copy of the type, for reading. Jacket 0.45.0 sometimes hands out one in memory that isn't there any more, as that of a local struct's name in sqlite/orm/tests/transaction_check.jai:282, and reading it
+// ends the run. So the bytes go through a pipe: writing what isn't there only fails, and the copy is then `void`, about which no rule says anything. On Windows it's the type itself.
+look :: (info: *Type_Info) -> *Type_Info {
+    if !info return null;
+    #if OS == .WINDOWS return info;
+    else {
+        key := cast,force(s64) info;
+        found, copy := table_find(*copied_types, key);
+        if found return copy;
+        if !types_pipe[1] && Posix.pipe(*types_pipe) != 0 return info;
+        copy = cast(*Type_Info) alloc(LARGEST_TYPE);
+        memset(copy, 0, LARGEST_TYPE);
+        count := Posix.write(types_pipe[1], info, xx LARGEST_TYPE);
+        if count <= 0 || Posix.read(types_pipe[0], cast(*u8) copy, xx count) != count copy.type = .VOID;
+        table_set(*copied_types, key, copy);
+        return copy;
+    }
+}
+
+LARGEST_TYPE :: #run max(max(max(size_of(Type_Info_Struct), size_of(Type_Info_Procedure)), max(size_of(Type_Info_Enum), size_of(Type_Info_Array))), size_of(Type_Info_Variant));
+
+#if OS != .WINDOWS {
+    copied_types: Table(s64, *Type_Info);   // of the program that is being compiled
+    types_pipe: [2] s32;
+}
+
 number_type :: (info: *Type_Info) -> string {
-    if !info return "other";
-    if info.type == .INTEGER {
-        signed := (cast(*Type_Info_Integer) info).signed;
-        if info.runtime_size == {
+    if !look(info) return "other";
+    if look(info).type == .INTEGER {
+        signed := (cast(*Type_Info_Integer) look(info)).signed;
+        if look(info).runtime_size == {
             case 1; return ifx signed then "s8"  else "u8";
             case 2; return ifx signed then "s16" else "u16";
             case 4; return ifx signed then "s32" else "u32";
             case 8; return ifx signed then "s64" else "u64";
         }
     }
-    if info.type == .VARIANT return "distinct";
-    if info.type == .FLOAT return ifx info.runtime_size == 4 then "float32" else "float64";
+    if look(info).type == .VARIANT return "distinct";
+    if look(info).type == .FLOAT return ifx look(info).runtime_size == 4 then "float32" else "float64";
     return "other";
 }
 
 // ---- Integers that become floats ----
 
-is_float :: (info: *Type_Info) -> bool { return info && info.type == .FLOAT; }
-is_integer_type :: (info: *Type_Info) -> bool { return info && info.type == .INTEGER; }
+is_float :: (info: *Type_Info) -> bool { return look(info) && look(info).type == .FLOAT; }
+is_integer_type :: (info: *Type_Info) -> bool { return look(info) && look(info).type == .INTEGER; }
 
 // What an expression is by itself, by the official compiler's rules. `node.type` is what Jacket made of it, for the place it's in.
 Nature :: enum u8 {
@@ -602,7 +630,7 @@ note_numbers :: (facts: *Facts, node: *Compiler.Code_Node, system: int) {
             if literal.value_type == .STRUCT && literal.struct_literal_info {
                 // `name = value` comes as its own node, and is seen by itself.
                 for literal.struct_literal_info.arguments note_wanted(facts, it, system);
-                if !literal.struct_literal_info.arguments.count && literal.type && literal.type.type == .ARRAY && (cast(*Type_Info_Array) literal.type).array_type != .VIEW {
+                if !literal.struct_literal_info.arguments.count && literal.type && look(literal.type).type == .ARRAY && (cast(*Type_Info_Array) look(literal.type)).array_type != .VIEW {
                     f := file_of(facts, node);
                     if f table_set(*f.array_literals, place(node.l0, node.c0), true);
                 }
@@ -617,7 +645,7 @@ note_wanted :: (facts: *Facts, node: *Compiler.Code_Node, system: int, compared 
     if !node || !is_float(node.type) || !node.enclosing_load return;
     if !compared note_long_numbers(facts, node);
     // An s64 does become a float64: soxr/examples/hello.jai:18 passes there with one as an argument (round 9). But in a comparison, Jacket's float64 may be a float32 there.
-    if !compared && node.type.runtime_size == 8 return;
+    if !compared && look(node.type).runtime_size == 8 return;
     parts: [..] Integer_Part;
     parts.allocator = temp;
     if nature_of(node, *parts) != .INTEGER return;
@@ -645,9 +673,9 @@ note_default :: (facts: *Facts, node: *Compiler.Code_Node, wanted: *Type_Info, s
         literal := cast(*Compiler.Code_Literal) node;
         if literal.value_type == .STRUCT && literal.struct_literal_info && !literal.type {
             arguments := literal.struct_literal_info.arguments;
-            if wanted.type == .ARRAY && !arguments.count && (cast(*Type_Info_Array) wanted).array_type != .VIEW table_set(*f.array_literals, key, true);
-            if wanted.type != .STRUCT return;
-            info := cast(*Type_Info_Struct) wanted;
+            if look(wanted).type == .ARRAY && !arguments.count && (cast(*Type_Info_Array) look(wanted)).array_type != .VIEW table_set(*f.array_literals, key, true);
+            if look(wanted).type != .STRUCT return;
+            info := cast(*Type_Info_Struct) look(wanted);
             for arguments {
                 if it.kind == .BINARY_OPERATOR && cast(s32) (cast(*Compiler.Code_Binary_Operator) it).operator_type == #char "=" {
                     named := cast(*Compiler.Code_Binary_Operator) it;
@@ -655,8 +683,8 @@ note_default :: (facts: *Facts, node: *Compiler.Code_Node, wanted: *Type_Info, s
                 } else if it_index < info.members.count note_default(facts, it, info.members[it_index].type, system);
             }
         }
-        if literal.value_type == .ARRAY && literal.array_literal_info && wanted.type == .ARRAY {
-            for literal.array_literal_info.array_members note_default(facts, it, (cast(*Type_Info_Array) wanted).element_type, system);
+        if literal.value_type == .ARRAY && literal.array_literal_info && look(wanted).type == .ARRAY {
+            for literal.array_literal_info.array_members note_default(facts, it, (cast(*Type_Info_Array) look(wanted)).element_type, system);
         }
         return;
     }
@@ -708,8 +736,8 @@ nature_of :: (node: *Compiler.Code_Node, parts: *[..] Integer_Part) -> Nature {
             callee := (cast(*Compiler.Code_Procedure_Call) node).procedure_expression;
             if !callee return .OTHER;
             if callee.kind == .IDENT && (cast(*Compiler.Code_Ident) callee).name == "size_of" return integer(.SIMPLE);
-            if !callee.type || callee.type.type != .PROCEDURE return .OTHER;
-            returns := (cast(*Type_Info_Procedure) callee.type).return_types;
+            if !callee.type || look(callee.type).type != .PROCEDURE return .OTHER;
+            returns := (cast(*Type_Info_Procedure) look(callee.type)).return_types;
             if returns.count && is_integer_type(returns[0]) return integer(.SIMPLE);
             return .FLOAT;
         case .CAST;
@@ -724,7 +752,7 @@ nature_of :: (node: *Compiler.Code_Node, parts: *[..] Integer_Part) -> Nature {
             inner := (cast(*Compiler.Code_Unary_Operator) node).subexpression;
             if !inner return .OTHER;
             if is_integer_type(inner.type) return integer(.SIMPLE);
-            if inner.type && inner.type.type == .POINTER return ifx is_integer_type((cast(*Type_Info_Pointer) inner.type).pointer_to) then integer(.SIMPLE) else .FLOAT;
+            if inner.type && look(inner.type).type == .POINTER return ifx is_integer_type((cast(*Type_Info_Pointer) look(inner.type)).pointer_to) then integer(.SIMPLE) else .FLOAT;
             return nature_of(inner, parts);
         case .IF;
             branch := cast(*Compiler.Code_If) node;
@@ -738,10 +766,10 @@ nature_of :: (node: *Compiler.Code_Node, parts: *[..] Integer_Part) -> Nature {
             if sign == "." {
                 name := ifx binary.right.kind == .IDENT then (cast(*Compiler.Code_Ident) binary.right).name else "";
                 type := binary.left.type;
-                if type && type.type == .POINTER type = (cast(*Type_Info_Pointer) type).pointer_to;
-                if type && (type.type == .ARRAY || type.type == .STRING) return integer(.SIMPLE);   // `count`
-                if type && type.type == .STRUCT && !is_namespace(binary.left) {
-                    member := member_type(cast(*Type_Info_Struct) type, name);
+                if type && look(type).type == .POINTER type = (cast(*Type_Info_Pointer) look(type)).pointer_to;
+                if type && (look(type).type == .ARRAY || look(type).type == .STRING) return integer(.SIMPLE);   // `count`
+                if type && look(type).type == .STRUCT && !is_namespace(binary.left) {
+                    member := member_type(cast(*Type_Info_Struct) look(type), name);
                     if is_integer_type(member) return integer(.SIMPLE);
                     return ifx is_float(member) then Nature.FLOAT else .OTHER;
                 }
@@ -750,9 +778,9 @@ nature_of :: (node: *Compiler.Code_Node, parts: *[..] Integer_Part) -> Nature {
             }
             if sign == "[]" {
                 type := binary.left.type;
-                if type && type.type == .ARRAY return ifx is_integer_type((cast(*Type_Info_Array) type).element_type) then integer(.SIMPLE) else .FLOAT;
-                if type && type.type == .POINTER return ifx is_integer_type((cast(*Type_Info_Pointer) type).pointer_to) then integer(.SIMPLE) else .FLOAT;
-                return ifx type && type.type == .STRING then integer(.SIMPLE) else .OTHER;
+                if type && look(type).type == .ARRAY return ifx is_integer_type((cast(*Type_Info_Array) look(type)).element_type) then integer(.SIMPLE) else .FLOAT;
+                if type && look(type).type == .POINTER return ifx is_integer_type((cast(*Type_Info_Pointer) look(type)).pointer_to) then integer(.SIMPLE) else .FLOAT;
+                return ifx type && look(type).type == .STRING then integer(.SIMPLE) else .OTHER;
             }
             if is_integer_type(binary.left.type) && is_integer_type(binary.right.type) return integer(.COMPOUND);
             left, right := nature_of(binary.left, parts), nature_of(binary.right, parts);
@@ -804,8 +832,8 @@ names_in :: (body: *Compiler.Code_Procedure_Body, nodes: [] *Compiler.Code_Node)
             type = it.type;
             if it.type_inst && it.type_inst.result type = it.type_inst.result;
         }
-        if type && type.type == .POINTER type = (cast(*Type_Info_Pointer) type).pointer_to;
-        if type && type.type == .STRUCT array_add(*names.used, cast(*Type_Info_Struct) type);
+        if type && look(type).type == .POINTER type = (cast(*Type_Info_Pointer) look(type)).pointer_to;
+        if type && look(type).type == .STRUCT array_add(*names.used, cast(*Type_Info_Struct) look(type));
     }
     for nodes {
         if it.kind == .FOR array_add(*names.loops, cast(*Compiler.Code_For) it);
@@ -833,9 +861,9 @@ type_without_declaration :: (node: *Compiler.Code_Ident) -> *Type_Info {
         type := innermost.iteration_expression.type;
         index := node.name == index_name(innermost);
         if innermost.iteration_expression_right return ifx index then null else type;
-        if !type || type.type != .ARRAY return null;
+        if !type || look(type).type != .ARRAY return null;
         if index return type_info(s64);
-        return ifx innermost.for_flags & .POINTER then null else (cast(*Type_Info_Array) type).element_type;
+        return ifx innermost.for_flags & .POINTER then null else (cast(*Type_Info_Array) look(type)).element_type;
     }
     found: *Type_Info;
     for undeclared.used {
@@ -852,9 +880,9 @@ member_type :: (info: *Type_Info_Struct, name: string) -> *Type_Info {
     for info.members if it.name == name return it.type;
     for info.members if it.flags & .USING {
         type := it.type;
-        if type && type.type == .POINTER type = (cast(*Type_Info_Pointer) type).pointer_to;
-        if !type || type.type != .STRUCT continue;
-        found := member_type(cast(*Type_Info_Struct) type, name);
+        if type && look(type).type == .POINTER type = (cast(*Type_Info_Pointer) look(type)).pointer_to;
+        if !type || look(type).type != .STRUCT continue;
+        found := member_type(cast(*Type_Info_Struct) look(type), name);
         if found return found;
     }
     return null;
