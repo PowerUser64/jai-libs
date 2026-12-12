@@ -239,3 +239,38 @@ an_added_file_can_be_undone_with_a_reversed_diff :: (t: *Test) {
         }
     }
 } @test
+
+// Another handle, as another process would, has written the index since this one read it.
+a_deletion_is_compared_when_another_process_wrote_the_index :: (t: *Test) {
+    pin_temp_dir(t);
+    for fits: bool.[true, false] for location: Git_Apply_Location.[.WORKDIR, .BOTH] for by_hunk: bool.[false, true] {
+        repo, path := deletion_case(t, tprint("stale-%-%-%", fits, location, by_hunk), ifx fits then "one\n" else "two\n");
+        defer close(*repo);
+        held := open_index(repo);
+        defer close(*held);
+        expect_equal(entry_count(held), 3);
+        {
+            other := open_repository(path);
+            defer close(*other);
+            write_file(t, other, "theirs.txt", "theirs\n");
+            index := open_index(other);
+            defer close(*index);
+            expect_equal(add_path(*index, "theirs.txt").code, Git_Error_Code.OK);
+            expect_equal(write(*index).code, Git_Error_Code.OK);
+        }
+        before := everything(repo, path);
+        diff := parse_patch(join(G_CHANGED, F_DELETED,, temp));
+        defer close(*diff);
+        options: Git_Apply_Options;
+        if by_hunk options.only_hunks = .[0, 1];
+        error := apply(repo, diff, location, options);
+        expect(error.code == (ifx fits then Git_Error_Code.OK else .APPLY_FAIL), tprint("fits %, %: %", fits, location, error_text(error)));
+        if fits {
+            expect(!file_exists(tprint("%/f.txt", path)));
+            expect_equal(read_file(t, tprint("%/g.txt", path)), "G\n");
+        } else {
+            expect(contains(error.message, "f.txt"), error.message);
+            expect(everything(repo, path) == before, "something changed");
+        }
+    }
+} @test
