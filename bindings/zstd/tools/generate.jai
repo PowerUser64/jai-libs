@@ -40,8 +40,15 @@ fix_ternaries :: (path: string) {
         exit(1);
     }
     FROM :: "ZSTD_HASHLOG_MAX :: (ZSTD_WINDOWLOG_MAX < 30) ? ZSTD_WINDOWLOG_MAX : 30;";
-    TO :: "ZSTD_HASHLOG_MAX :: ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30;";
+    FROM_045 :: "ZSTD_HASHLOG_MAX :: ifx (ZSTD_WINDOWLOG_MAX < 30) then ZSTD_WINDOWLOG_MAX else 30;";   // 0.45.0's generator writes the ifx itself
+    // An int in C. Without a cast, two whole numbers in an ifx have another type on the official compiler.
+    TO :: "ZSTD_HASHLOG_MAX :: cast(s32) (ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30);";
+    if !contains(text, FROM) && !contains(text, FROM_045) {
+        print("expected ZSTD_HASHLOG_MAX with a choice between two numbers\n");
+        exit(1);
+    }
     text = replace(text, FROM, TO);
+    text = replace(text, FROM_045, TO);
     for line: split(text, "\n") {
         code := line;
         comment := find_index_from_left(code, "//");
