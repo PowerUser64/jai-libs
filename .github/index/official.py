@@ -5,6 +5,8 @@
 # The last such round counts. `works` becomes
 #   - `partly`, if facts.txt knows something that stands in the way of this version;
 #   - `unknown`, if it's from before round 11, whose checks could pass on a NaN, or if the newest version of a library that it needs doesn't work too.
+# `works` means what it does in rounds.txt: what was tried had no failure, and some tests can have been skipped. `unknown` means that no result counts for exactly this version, and not
+# that nobody has tried it.
 # A version without a round can still have `problems`: what facts.txt knows of it. Rounds run on linux-x64 only, so nothing is said about other platforms.
 # Usage: official.py <index.json, which it changes> <code.json from verify_index.py>
 #        official.py -digest <a library's folder>     # prints the digest. CI compares it with status.jai's, for every library

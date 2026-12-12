@@ -51,8 +51,11 @@ def texts(platform, latest, versions, files, apart):
         if f"{{{key}}}" not in readme:
             sys.exit(f"README_all.md has no {{{key}}}")
         readme = readme.replace(f"{{{key}}}", value)
-    table = "# Versions\n\n\"Official compiler\" is for Linux x64, and for exactly this version: its code and its compiled files. \"Unknown\" means that nobody has tried exactly these. "
-    table += "Newer results are in [OFFICIAL_STATUS.md](https://github.com/PowerUser64/jai-libs/blob/trunk/docs/OFFICIAL_STATUS.md), which is about the newest code.\n\n"
+    table = "# Versions\n\n\"Official compiler\" is for Linux x64, and for exactly this version: its code and its compiled files.\n\n"
+    table += "- **works:** what was tried of its tests and examples had no failure. Some can have been skipped, and what needs a device or a large model may not have run.\n"
+    table += "- **works in part:** some of it ran, and something is missing, failed or was never tried.\n- **doesn't work:** it can't be imported, or most of it doesn't compile.\n"
+    table += "- **unknown:** there's no result that counts for exactly this version. An older result, or one of the library with other code, doesn't count, and neither does one if a library that it needs isn't known to work.\n\n"
+    table += "What ran for each library, and newer results, are in [OFFICIAL_STATUS.md](https://github.com/PowerUser64/jai-libs/blob/trunk/docs/OFFICIAL_STATUS.md), which is about the newest code.\n\n"
     table += "| Library | Version | Official compiler | Package | SHA-256 of the package |\n|---|---|---|---|---|\n"
     licenses = "# Licenses\n\nWhat each library states, and the texts in this folder. Its README has the details.\n\n| Library | License | Texts | Source, in the same release as this download |\n|---|---|---|---|\n"
     for name, entry in sorted(latest.items()):

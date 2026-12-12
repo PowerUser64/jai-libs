@@ -5,8 +5,8 @@
 # So every other release must be published with --latest=false.
 #
 # The same release has every library in one download, jai-libs-<platform>.tar.gz or .zip, made from the published packages and never built (make_all.py), and the source archives of
-# those that have one. index.json says for each version whether it's known to work with the official compiler, from tools/official_status (official.py), and so do the packages' release
-# notes (notes.py). A new result there is a change too: a push to trunk that brings one starts this.
+# those that have one. index.json says for each version whether it's known to work with the official compiler, from tools/official_status (official.py).
+# A new result there is a change too: a push to trunk that brings one starts this.
 #
 # A push to trunk that brings a release (its checksums, or a manifest) makes the index, checks it and publishes it, so nobody has to remember that. It's published only if
 #   - everything that the manifests name is released. If not, the index waits, with a warning: the push that brings that release starts this again. That isn't a failure, as it's
@@ -239,9 +239,3 @@ jobs:
         run: |
           for folder in all/archives/all-*; do mv "$folder" "all/${folder#all/archives/all-}"; done
           python3 -I .github/index/publish.py "$GITHUB_REPOSITORY" draft/index.json all
-      # After the index is out. If this fails, the index is still right, and the next one does it.
-      - name: Each package's release says whether it works with the official compiler
-        if: steps.still.outputs.go == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -I .github/index/notes.py "$GITHUB_REPOSITORY" draft/index.json

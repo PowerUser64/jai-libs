@@ -1,10 +1,10 @@
-# Tries make_all.py, publish.py and notes.py with made-up packages and a pretend `gh`, whose releases are files in a temporary folder. No network: python3 -I .github/index/publish_test.py
+# Tries make_all.py and publish.py with made-up packages and a pretend `gh`, whose releases are files in a temporary folder. No network: python3 -I .github/index/publish_test.py
 import hashlib, io, json, os, subprocess, sys, tarfile, tempfile, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLATFORMS = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "windows-x64"]
 
-# Releases are in state.json: {id: {tag_name, draft, body, latest, assets}}. FAIL names the call that fails: create, upload, download, publish, delete, notes. `damage` changes a file on its way up.
+# Releases are in state.json: {id: {tag_name, draft, body, latest, assets}}. FAIL names the call that fails: create, upload, download, publish, delete. `damage` changes a file on its way up.
 GH = r'''#!/usr/bin/env python3
 import json, os, re, shutil, sys
 root, fail, args = os.environ["GH_ROOT"], os.environ.get("FAIL", "").split(","), sys.argv[1:]
@@ -66,11 +66,9 @@ elif path.endswith("/releases") and "draft=true" in args:
     save()
     print(new["id"])
 elif "releases?per_page" in path:
-    print(json.dumps([list(state.values())]) if "--slurp" in args else "\n".join(r["tag_name"] for r in state.values()))
+    print("\n".join(r["tag_name"] for r in state.values()))
 elif path.endswith("/releases/latest"):
-    print(latest()["tag_name"] if "--jq" in args else json.dumps(latest()))
-elif number and method == "GET":
-    print(json.dumps(state[number[1]]))
+    print(latest()["tag_name"])
 elif number and method == "DELETE":
     stop("delete")
     if not state[number[1]]["draft"]:
@@ -79,12 +77,8 @@ elif number and method == "DELETE":
     save()
 elif number and method == "PATCH":
     release, new = state[number[1]], fields()
-    if "body" in new:
-        stop("notes")
-        release["body"] = new["body"]
-    else:
-        stop("publish")
-        release["draft"] = new["draft"]
+    stop("publish")
+    release["draft"] = new["draft"]
     if new.get("make_latest", True):   # as GitHub has it: true if it isn't given
         set_latest(release)
     save()
@@ -287,33 +281,6 @@ with tempfile.TemporaryDirectory() as root:
     os.rename(f"{root}/stable.json", f"{root}/other.json")
     code, said = publish(root, stable=f"file://{root}/other.json")
     check("the stable URL serves another: it's published, and that's a failure", code != 0 and "Only the address is late" in said and any(r["tag_name"] == "index-11" and not r["draft"] for r in state_of(root).values()), said)
-
-# The notes.
-with tempfile.TemporaryDirectory() as root:
-    libraries = packages(root)
-    before = github(root)
-    notes = lambda *more, fail="": run(root, "notes.py", "owner/repo", f"{root}/index.json", *more, fail=fail)
-    code, said = notes("show")
-    check("show changes nothing", code == 0 and "4 releases' notes would change" in said and state_of(root) == before, said)
-    code, said = notes()
-    after = {r["tag_name"]: r for r in state_of(root).values()}
-    check("each release gets its line", code == 0 and all(after[tag]["body"].count("**Official compiler:** ") == 1 for tag in ("zstd-1", "soxr-2-1", "midi-3", "gpl-4")) and "4 releases' notes changed" in said, said)
-    check("the index stays the latest, and its notes as they are", after["index-10"]["latest"] and after["index-10"]["body"] == "old")
-    check("what was written by hand stays", after["soxr-2-1"]["body"].startswith("**Please update.**\n\nBy hand.\n\n**Official compiler:** unknown."), after["soxr-2-1"]["body"])
-    check("a version that works says so", "this version works on Linux x64" in after["zstd-1"]["body"] and "(round 13)" in after["zstd-1"]["body"])
-    code, said = notes()
-    check("the second time there's nothing to change", code == 0 and "0 releases' notes changed" in said, said)
-    libraries["soxr"]["versions"]["2-1"]["official"] = {"standing": "partly", "platform": "linux-x64", "round": 19, "problems": ["no linking"]}
-    with open(f"{root}/index.json", "w") as f:
-        json.dump({"libraries": libraries}, f)
-    code, said = notes()
-    body = next(r for r in state_of(root).values() if r["tag_name"] == "soxr-2-1")["body"]
-    check("a later round changes the line, and only it", code == 0 and "1 releases' notes changed" in said and body.startswith("**Please update.**\n\nBy hand.\n\n**Official compiler:** this version works in part on Linux x64 (round 19). Known problems: no linking.") and body.count("**Official compiler:** ") == 1, body)
-    libraries["soxr"]["versions"]["2-1"]["official"] = {"standing": "unknown"}
-    with open(f"{root}/index.json", "w") as f:
-        json.dump({"libraries": libraries}, f)
-    code, said = notes(fail="notes")
-    check("a failure is a failure", code != 0, said)
 
 print(f"{count} cases, {wrong} wrong")
 sys.exit(wrong > 0)
