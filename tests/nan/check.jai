@@ -210,6 +210,9 @@ in_library: [..] string;        // places of != in the library's own code
 
 modules, examples: [..] string;     // files of the libraries asked for
 
+// They don't compile for another system, and nothing imports them there.
+FOR_MACOS :: string.["libs/audio-plugin/au/module.jai"];
+
 add_files_of :: (folder: string) {
     modules_of(folder, *modules);
     for file_list(tprint("%/examples", folder)) if ends_with(it, ".jai") && has_main(read_entire_file(it)) array_add(*examples, copy_string(it));
@@ -225,7 +228,7 @@ modules_of :: (folder: string, modules: *[..] string) {
 look_at_library_code :: () -> bool {
     for system: Operating_System_Tag.[.LINUX, .WINDOWS, .MACOS] {
         b: String_Builder;
-        for modules print_to_builder(*b, "Module_% :: #import,file \"%\";\n", it_index, it);
+        for modules if system == .MACOS || !array_find(FOR_MACOS, below_root(it)) print_to_builder(*b, "Module_% :: #import,file \"%\";\n", it_index, it);
         if system == OS for examples print_to_builder(*b, "Example_% :: #import,file \"%\";\n", it_index, it);
         append(*b, "main :: () {}\n");
         w := compiler_create_workspace("nan library");

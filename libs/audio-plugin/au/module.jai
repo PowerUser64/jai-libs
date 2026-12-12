@@ -718,7 +718,7 @@ set_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
             case C.kAudioUnitProperty_SampleRate;
                 rate := (cast(*float64) data).*;
                 if !is_sample_rate(rate) return C.kAudioUnitErr_InvalidPropertyValue;
-                if p.initialized && rate != p.sample_rate return C.kAudioUnitErr_Initialized;
+                if p.initialized && rate != p.sample_rate return C.kAudioUnitErr_Initialized; // no NaN: is_sample_rate refuses it
                 p.sample_rate = rate;
             case C.kAudioUnitProperty_StreamFormat;
                 f := cast(*C.AudioStreamBasicDescription) data;
@@ -727,7 +727,7 @@ set_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
                 if f.mFormatID != C.kAudioFormatLinearPCM || (f.mFormatFlags & wanted) != wanted || f.mBitsPerChannel != 32 || f.mChannelsPerFrame != channels || !is_sample_rate(f.mSampleRate) {
                     return C.kAudioUnitErr_FormatNotSupported;
                 }
-                if p.initialized && f.mSampleRate != p.sample_rate return C.kAudioUnitErr_Initialized;
+                if p.initialized && f.mSampleRate != p.sample_rate return C.kAudioUnitErr_Initialized; // no NaN: is_sample_rate refuses it
                 p.sample_rate = f.mSampleRate;
             case C.kAudioUnitProperty_MaximumFramesPerSlice;
                 frames := (cast(*u32) data).*;

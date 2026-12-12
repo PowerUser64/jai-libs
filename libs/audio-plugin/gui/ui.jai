@@ -296,7 +296,7 @@ interact :: (ui: *Ui, index: int, inside: bool, vertical: bool, length: float64 
         }
         return false;
     }
-    if ui.wheel != 0 && inside && ui.active < 0 {
+    if ui.wheel != 0 && inside && ui.active < 0 { // no NaN: the mouse's, from the system
         current := h.value(h.data, index);
         v: float64;
         if p.flags & .STEPPED v = clamp_param(p, current + (ifx ui.wheel > 0 then 1.0 else -1.0));

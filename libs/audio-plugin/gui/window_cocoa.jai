@@ -213,7 +213,7 @@ mouse :: (self: *void, event: *void, kind: Ui_Event_Kind) #c_call {
             precise := send_s8(event, "hasPreciseScrollingDeltas") != 0;
             ev.wheel = ifx precise then dy / 10 else dy;
         }
-        if kind != .WHEEL || ev.wheel != 0 {
+        if kind != .WHEEL || ev.wheel != 0 { // no NaN: the mouse's, from the system
             render(e, *ev);
             send_bool(self, "setNeedsDisplay:", true);
         }

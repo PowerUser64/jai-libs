@@ -540,7 +540,7 @@ check_runtime_param :: (p: Param_Info, struct_size: s64) -> error: string {
     }
     if p.min >= p.max return tprint("its range % to % is empty", preset_number(p.min), preset_number(p.max));
     if p.default_value < p.min || p.default_value > p.max return tprint("its default % is outside % to %", preset_number(p.default_value), preset_number(p.min), preset_number(p.max));
-    if p.kind == .BOOL && (p.min != 0 || p.max != 1) return "a bool's range is 0 to 1";
+    if p.kind == .BOOL && (p.min != 0 || p.max != 1) return "a bool's range is 0 to 1"; // no NaN: looked for above
     if p.kind == .ENUM && p.enum_names.count != cast(int) (p.max - p.min) + 1 return tprint("it has % names for % values", p.enum_names.count, cast(int) (p.max - p.min) + 1);
     if p.flags & .BYPASS && p.kind != .BOOL return "only a bool can be the bypass";
     return param_scale_error(p);

@@ -75,7 +75,7 @@ preset_selector :: (ui: *Ui, x: float64, y: float64, w: float64) -> changed: boo
             ui.preset_list.first = -1;
             ui.preset_list.mouse_x, ui.preset_list.mouse_y = -1, -1;
         }
-    } else if in_name && ui.wheel != 0 {
+    } else if in_name && ui.wheel != 0 { // no NaN: the mouse's, from the system
         step := ifx ui.wheel > 0 then -1 else 1;
         if current < 0 chosen = ifx step > 0 then 0 else count - 1;
         else if current + step >= 0 && current + step < count chosen = current + step;

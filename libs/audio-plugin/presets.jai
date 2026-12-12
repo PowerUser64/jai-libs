@@ -68,7 +68,7 @@ preset_number :: (v: float64) -> string {
     if !(v == v) return "NaN";
     if !is_number(v) return ifx v > 0 then "inf" else "-inf";
     a := ifx v < 0 then -v else v;
-    if a != 0 && (a < 1.0e-4 || a >= 1.0e15) return trim(tprint("%", formatFloat(v, mode = .SCIENTIFIC, trailing_width = 8)));
+    if a != 0 && (a < 1.0e-4 || a >= 1.0e15) return trim(tprint("%", formatFloat(v, mode = .SCIENTIFIC, trailing_width = 8))); // no NaN: looked for above
     e := 0;     // the power of ten of the first digit, as in lv2/ttl.jai's ttl_number
     if a >= 1 {
         q := 10.0;

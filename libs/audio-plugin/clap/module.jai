@@ -229,7 +229,7 @@ plugin_get_extension :: (plugin: *C.clap_plugin, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_TIMER_SUPPORT) return *timer_extension;
     if clap_id_is(id, C.CLAP_EXT_NOTE_PORTS) && (takes_notes() || sends_notes()) return *note_ports_extension;
     if clap_id_is(id, C.CLAP_EXT_LATENCY) && class.latency return *latency_extension;
-    if clap_id_is(id, C.CLAP_EXT_TAIL) && class.info.tail_seconds != 0 return *tail_extension;
+    if clap_id_is(id, C.CLAP_EXT_TAIL) && class.info.tail_seconds != 0 return *tail_extension; // no NaN: the plugin's author writes it
     if class.presets.count && (clap_id_is(id, C.CLAP_EXT_PRESET_LOAD) || clap_id_is(id, C.CLAP_EXT_PRESET_LOAD_COMPAT)) return *preset_load_extension;
     return null;
 }

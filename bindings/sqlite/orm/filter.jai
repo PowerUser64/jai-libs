@@ -872,7 +872,7 @@ make_single :: (w: *Filter_Walk, literal: *Operand, single: Single) -> bool {
     in_json := Json.float32_in_json(value);
     exact := cast(float64) value;
     is_one := literal.number == exact && (!literal.integer_literal || (literal.number < 9007199254740992.0 && literal.number > -9007199254740992.0));
-    if !is_one && (literal.integer_literal || literal.number != in_json) {
+    if !is_one && (literal.integer_literal || !(literal.number == in_json)) {
         if single == .EXACT return true;
         fail(w, literal.node, tprint("`%` isn't a float32, so it can't be compared with one inside JSON. The nearest is %", display_text(literal.node), value));
         return false;
