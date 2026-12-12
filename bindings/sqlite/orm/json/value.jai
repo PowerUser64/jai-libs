@@ -63,7 +63,8 @@ constants_check_code :: (call: Code, procedure: string, from: int) -> string {
         text: String_Builder;
         Print.print_expression(*text, it.expression);
         code := constant_check_code(type_info(s64), call, procedure, "", it_index);
-        if code print_to_builder(*b, "#if type_of(#insert,scope(call) %) == s64 { % }\n", quoted_jai(tprint("%;", builder_to_string(*text))), code);
+        // A constant's type is asked by a name of its own, as in filter.jai.
+        if code print_to_builder(*b, "#if is_constant(#insert,scope(call) %1) { GIVEN_CONSTANT_%2 :: (#insert,scope(call) %1);\n#if type_of(GIVEN_CONSTANT_%2) == s64 { %3 } }\n", quoted_jai(tprint("%;", builder_to_string(*text))), it_index, code);
     }
     return builder_to_string(*b);
 }
