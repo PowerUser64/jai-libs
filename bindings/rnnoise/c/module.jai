@@ -54,6 +54,7 @@ rnnoise_jai_rcp_signature :: () -> u32 #c_call #foreign rnnoise_lib;
 rnnoise_jai_default_model :: (out: *u8, capacity: s64) -> s64 #c_call #foreign rnnoise_lib;
 
 #scope_file
+#scope_export
 // C's FILE, from <stdio.h>: pointers only.
 FILE :: struct {}
 

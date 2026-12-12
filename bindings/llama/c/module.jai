@@ -1594,6 +1594,7 @@ llama_jai_decode :: (ctx: *llama_context, tokens: *llama_token, n_tokens: s32, p
 ggml_backend_buffer :: struct {} // Native incomplete type; pointers only.
 
 #scope_file
+#scope_export
 // C's stdio FILE, which the generator leaves out; pointers only.
 FILE :: struct {}
 #scope_file

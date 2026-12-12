@@ -1435,6 +1435,7 @@ ggml_jai_cpu_variant_prefer :: (i: s32) -> s32 #c_call #foreign ggml_lib;
 ggml_backend_buffer :: struct {} // Native incomplete type; pointers only.
 
 #scope_file
+#scope_export
 // C's stdio FILE, which the generator leaves out; pointers only.
 FILE :: struct {}
 #scope_file
