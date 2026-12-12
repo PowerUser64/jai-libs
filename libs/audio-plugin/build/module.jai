@@ -28,7 +28,7 @@
 #import "Process";
 
 #load "bundle.jai";     // putting files into a bundle
-#load "symbols.jai";    // whether a host could load what was built
+#load "symbols.jai";    // whether what was built has all that it calls
 
 Plugin_Build :: struct {
     source: string;                     // the file that calls export_plugin, relative to the build script
@@ -38,6 +38,7 @@ Plugin_Build :: struct {
     version := "1.0.0";                 // macOS CFBundleVersion
     optimized := true;                  // an optimized build; false for one easier to debug
     import_dirs: [] string;             // more folders to import modules from, relative to the build script
+    check_symbols := true;              // on Linux, refuse a plugin that calls what none of its libraries has: see symbols.jai
     link_args: [] string;               // more linker arguments, as -link_arg takes them ("--gc-sections" is translated for each linker)
 }
 
@@ -104,7 +105,7 @@ build :: (b: Plugin_Build, here: string) -> problem: string {
     library := tprint("%/%", intermediate, binary_file);
     if !compile(w, join_path(here, b.source)) return tprint("% didn't compile", b.source);
     if !file_exists(library) return tprint("the compiler said it built %, but it isn't there", library);
-    #if OS == .LINUX {
+    #if OS == .LINUX if b.check_symbols {
         problem = missing_symbols_problem(library);
         if problem return problem;
     }

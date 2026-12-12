@@ -9,6 +9,7 @@
 #import "Thread";
 #import "Extensions/Testing";
 #import "audio-plugin/host";
+#load "../build/symbols.jai";
 
 // A plugin that gives `level` for every sample, and a build script for it. Returns the output folder, with the script beside it.
 write_plugin :: (root: string, name: string, level := "0.5") -> string {
@@ -56,22 +57,63 @@ bytes_of :: (path: string) -> string {
     return bytes;
 }
 
-// On Linux a linker doesn't mind a procedure that no library has, and a host then can't load the plugin. The build says so, and writes nothing.
-#if OS == .LINUX a_plugin_that_no_host_could_load_fails_its_build :: (t: *Test) {
-    root := scratch(t);
-    out := write_plugin(root, "Mine", level = "nowhere(0.5)");
-    source := inside(tprint("%/a/b/c/mine.jai", root));
-    whole := read_entire_file(source,, temp);
-    write_entire_file(source, tprint("%\nnowhere_lib :: #system_library \"libc\";\nnowhere :: (x: float) -> float #foreign nowhere_lib \"jai_libs_no_such_procedure\";\n", whole));
-    code, said := run_build(root);
-    expect(code != 0, said);
-    expect(contains(said, "Mine.so calls jai_libs_no_such_procedure, and none of the libraries that it's linked with has it"), said);
-    for binaries(out, "Mine") expect(!file_exists(it), tprint("% was written", it));
-    // One that's in a library which the plugin names.
-    write_entire_file(source, tprint("%\nnowhere_lib :: #system_library \"libm\";\nnowhere :: (x: float) -> float #foreign nowhere_lib \"tanf\";\n", whole));
-    code, said = run_build(root);
-    expect_equal(code, 0, said);
-} @test
+// On Linux a linker doesn't mind a procedure that no library has, and a host then can't load the plugin, or crashes. The build says so, and
+// writes nothing.
+#if OS == .LINUX {
+    Posix :: #import "POSIX";
+
+    a_plugin_that_calls_what_nobody_has_fails_its_build :: (t: *Test) {
+        Posix.unsetenv("LD_LIBRARY_PATH");
+        root := scratch(t);
+        out := write_plugin(root, "Mine", level = "nowhere(0.5)");
+        source := inside(tprint("%/a/b/c/mine.jai", root));
+        script := inside(tprint("%/a/b/c/build.jai", root));
+        whole := read_entire_file(source,, temp);
+        write_entire_file(source, tprint("%\nnowhere_lib :: #system_library \"libc\";\nnowhere :: (x: float) -> float #foreign nowhere_lib \"jai_libs_no_such_procedure\";\n", whole));
+        code, said := run_build(root);
+        expect(code != 0, said);
+        expect(contains(said, "Mine.so calls jai_libs_no_such_procedure, and none of the libraries that it's linked with has it"), said);
+        for binaries(out, "Mine") expect(!file_exists(it), tprint("% was written", it));
+        // Nothing is said where it's meant, and where the loader may look elsewhere.
+        for string.["check_symbols = false", "link_args = .[\"-Wl,-rpath,/nowhere\"]", "link_args = .[\"-Wl,--disable-new-dtags,-rpath,/nowhere\"]"] {
+            write_entire_file(script, tprint("#import \"audio-plugin/build\";\n#run build_plugin(.{source = \"mine.jai\", name = \"Mine\", output_dir = \"out\", %});\n", it));
+            code, said = run_build(root);
+            expect(code == 0, tprint("with %: %", it, said));
+        }
+        // One that's in a library which the plugin names.
+        write_plugin(root, "Mine", level = "nowhere(0.5)");
+        write_entire_file(source, tprint("%\nnowhere_lib :: #system_library \"libm\";\nnowhere :: (x: float) -> float #foreign nowhere_lib \"tanf\";\n", whole));
+        code, said = run_build(root);
+        expect_equal(code, 0, said);
+    } @test
+
+    // The system's libm under the C library's name stands for an old or a new library beside the right one.
+    what_any_library_of_a_name_has_counts :: (t: *Test) {
+        Posix.unsetenv("LD_LIBRARY_PATH");
+        dir := copy_string(temp_dir(t),, temp);
+        find :: (name: string) -> string { for SYSTEM_FOLDERS if file_exists(tprint("%/%", it, name)) return tprint("%/%", it, name); return ""; }
+        loader_name := ifx CPU == .ARM64 then "ld-linux-aarch64.so.1" else "ld-linux-x86-64.so.2";
+        libm, libc, loader := find("libm.so.6"), find("libc.so.6"), find(loader_name);
+        if !libm || !libc || !loader { skip(t, "no C library in the usual folders"); return; }
+        write_entire_file(tprint("%/libc.so.6", dir), read_entire_file(libm,, temp));
+        write_entire_file(tprint("%/%", dir, loader_name), read_entire_file(loader,, temp));       // which both name
+        expect(missing_symbols(libm).count == 0, tprint("libm.so.6 lacks %", missing_symbols(libm)));
+        expect(missing_symbols(libm, .[dir], cache = "").count > 0, "the wrong library alone has everything");
+        Posix.setenv("LD_LIBRARY_PATH", "/nowhere", 1);
+        expect(missing_symbols(libm, .[dir], cache = "").count == 0, "it says something while LD_LIBRARY_PATH is set");
+        Posix.unsetenv("LD_LIBRARY_PATH");
+        both: [..] string;
+        both.allocator = temp;
+        array_add(*both, dir);
+        array_add(*both, ..SYSTEM_FOLDERS);
+        expect(missing_symbols(libm, both, cache = "").count == 0, tprint("with the wrong one first it lacks %", missing_symbols(libm, both, cache = "")));
+        // The right one is known to ldconfig's cache only, between others.
+        cache := write_cache(dir, tprint("ld.so-1.7.0\0\x01junk\0libc.so.6\0/nowhere/libc.so.6\0%\0/nowhere/xlibc.so.6\0", libc));
+        expect(missing_symbols(libm, .[dir], cache).count == 0, tprint("from the cache it lacks %", missing_symbols(libm, .[dir], cache)));
+    } @test
+
+    write_cache :: (dir: string, text: string) -> string { path := tprint("%/cache", dir); write_entire_file(path, text); return path; }
+}
 
 a_name_with_a_dot_is_kept_whole :: (t: *Test) {
     root := scratch(t);
