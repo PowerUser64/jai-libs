@@ -42,6 +42,8 @@ else #assert false "ffmpeg: no prebuilt library for this OS and CPU";
 
 // What the archive needs from the system. Everything else (hardware acceleration, frameworks) is disabled in tools/build_libs.jai.
 #if OS == .LINUX {
+    // Jacket links libm by itself. The official compiler links only what's named.
+    ffmpeg_m :: #system_library,link_always "libm";
     // Part of libc since glibc 2.34; the archive's floor is 2.28.
     ffmpeg_pthread :: #system_library,link_always "libpthread";
     // dav1d looks up glibc's __pthread_get_minstack with dlsym. Also part of libc since 2.34.

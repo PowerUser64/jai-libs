@@ -6,7 +6,7 @@
 // every case, so any difference here is a real change.
 //
 // The RMS is from the unmodified C++. The largest difference measured is 0.143%, in the formant path, with the others
-// under 0.00004%. These come from the C library's rounding: see "Agreement with Audacity" in README.md.
+// under 0.00004%. These come from the C library's rounding: see AGREEMENT.md.
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
@@ -26,7 +26,7 @@ matches_the_reference_for_every_case :: (t: *Test) {
         expect_equal(hash_samples(output), golden.hash, name);
         actual := rms(output);
         limit := golden.stock_rms * RMS_TOLERANCE + 1.0e-12;
-        expect(abs(actual - golden.stock_rms) <= limit, tprint("% RMS %, reference %", name, actual, golden.stock_rms));
+        if !assert_that(abs(actual - golden.stock_rms), at_most(limit)) print("% RMS %, reference %\n", name, actual, golden.stock_rms);
     }
 } @test
 

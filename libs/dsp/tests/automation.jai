@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 
 // From tools/oracle/oversample.py (SciPy).
@@ -118,7 +119,7 @@ click_db :: (y: [] float32) -> float64 {
     peak: float64;
     for y {
         h := tick(*f, it);
-        if it_index > 4800 && abs(h) > peak peak = abs(h);
+        if it_index > 4800 peak = max_or_nan(peak, cast(float64) abs(h));
     }
     return 20 * log(peak / 0.5 + 1.0e-12) / log(cast(float64) 10);
 }
@@ -139,7 +140,7 @@ ramps_remove_the_click :: (t: *Test) {
     y := NewArray(x.count, float32);
     defer array_free(y);
 
-    expect(click_db(x) < -130, "the sine itself has nothing above 8 kHz");
+    if !assert_that(click_db(x), less_than(-130)) print("the sine itself has nothing above 8 kHz\n");
 
     biquad_run :: (x: [] float32, y: [] float32, $ramped: bool, gain_mode: bool) {
         f: Biquad;
@@ -162,13 +163,13 @@ ramps_remove_the_click :: (t: *Test) {
         }
     }
     biquad_run(x, y, false, true);
-    expect(click_db(y) > -60, tprint("stepped gain: % dB should click", click_db(y)));
+    if !assert_that(click_db(y), greater_than(-60)) print("stepped gain: % dB should click\n", click_db(y));
     biquad_run(x, y, true, true);
-    expect(click_db(y) < -85, tprint("ramped gain: % dB", click_db(y)));
+    if !assert_that(click_db(y), less_than(-85)) print("ramped gain: % dB\n", click_db(y));
     biquad_run(x, y, false, false);
-    expect(click_db(y) > -60, tprint("stepped frequency: % dB should click", click_db(y)));
+    if !assert_that(click_db(y), greater_than(-60)) print("stepped frequency: % dB should click\n", click_db(y));
     biquad_run(x, y, true, false);
-    expect(click_db(y) < -85, tprint("ramped frequency: % dB", click_db(y)));
+    if !assert_that(click_db(y), less_than(-85)) print("ramped frequency: % dB\n", click_db(y));
 
     // The Sos_Filter's ramp, on a peaking section beside a lowpass that doesn't move
     {
@@ -188,7 +189,7 @@ ramps_remove_the_click :: (t: *Test) {
             process_ramped(*f, array_view(x, i, BLOCK), array_view(y, i, BLOCK), make(tick(*s)));
             i += BLOCK;
         }
-        expect(click_db(y) < -85, tprint("ramped cascade: % dB", click_db(y)));
+        if !assert_that(click_db(y), less_than(-85)) print("ramped cascade: % dB\n", click_db(y));
     }
 
     // The Svf: the same, by parameter
@@ -203,7 +204,7 @@ ramps_remove_the_click :: (t: *Test) {
             process_ramped(*f, array_view(x, i, BLOCK), array_view(y, i, BLOCK), tick(*s), 2, 6);
             i += BLOCK;
         }
-        expect(click_db(y) < -85, tprint("ramped Svf: % dB", click_db(y)));
+        if !assert_that(click_db(y), less_than(-85)) print("ramped Svf: % dB\n", click_db(y));
     }
 } @test
 
@@ -234,7 +235,7 @@ ramp_follows_a_straight_line :: (t: *Test) {
         c.a1 = from.a1 + k * (to.a1 - from.a1);
         c.a2 = from.a2 + k * (to.a2 - from.a2);
         set_coefficients(*by_hand, c);
-        expect(abs(tick(*by_hand, v) - y[i]) < 1.0e-12, tprint("sample %", i));
+        if !assert_that(abs(tick(*by_hand, v) - y[i]), less_than(1.0e-12)) print("sample %\n", i);
     }
 
     same: Biquad(float64);
@@ -288,7 +289,7 @@ ramp_follows_a_straight_line :: (t: *Test) {
             v2 := ic2 + a2 * ic1 + a3 * v3;
             ic1 = 2 * v1 - ic1;
             ic2 = 2 * v2 - ic2;
-            expect(abs(out[i] - (m0 * v + m1 * v1 + m2 * v2)) < 1.0e-11, tprint("% sample %", kind, i));
+            if !assert_that(abs(out[i] - (m0 * v + m1 * v1 + m2 * v2)), less_than(1.0e-11)) print("% sample %\n", kind, i);
         }
     }
 
@@ -303,7 +304,7 @@ ramp_follows_a_straight_line :: (t: *Test) {
     expect_equal(s.gain_db, 6.0);
     for 0..200 {
         impulse: float64 = ifx it == 0 then 1.0 else 0.0;
-        expect(abs(tick(*s, impulse) - tick(*direct, impulse)) < 1.0e-12);
+        assert_that(abs(tick(*s, impulse) - tick(*direct, impulse)), less_than(1.0e-12));
     }
 } @test
 
@@ -336,7 +337,7 @@ sos_ramp_follows_a_straight_line :: (t: *Test) {
             z[s][1] = b2 * out - a2 * w;
             out = w;
         }
-        expect(abs(out - y[i]) < 1.0e-11, tprint("sample %: % by hand, % ramped", i, out, y[i]));
+        if !assert_that(abs(out - y[i]), less_than(1.0e-11)) print("sample %: % by hand, % ramped\n", i, out, y[i]);
     }
 
     g: Sos_Filter;
@@ -386,384 +387,35 @@ svf_ramp_stores_its_parameters :: (t: *Test) {
     expect(s.k == want.k && s.a1 == want.a1 && s.a2 == want.a2 && s.a3 == want.a3 && s.m0 == want.m0 && s.m1 == want.m1 && s.m2 == want.m2);
 } @test
 
-// Svf's fields are public, so writing one and then calling a setter has to count. These bits came from the code before
-// the setters kept a cached amplitude (tools: compile this same sequence against trunk at d32cbcd); they must stay.
-SVF_FIELD_WRITES_64 :: u64.[
-    0x3fd009b9cf334253,
-    0x3fef59b3a2071bcd,
-    0x3fb070421c3420c6,
-    0x3f713d2e5b6c8415,
-    0x3ff0000000000000,
-    0x3fe7e7bb45c21785,
-    0x0,
-    0x3fe0c47ba155927e,
-    0xbfb58e49bbcb28ea,
-    0x3fe8a389ff3ab1cf,
-    0x3fed21639d1a673c,
-    0x3fba097bfa3b8598,
-    0x3f8745ac1dbb2cf5,
-    0x3ff0000000000000,
-    0xbfdc7f5801ad9d62,
-    0x0,
-    0x3fde8d01645904f9,
-    0xbfc47c8b202b26f4,
-    0x3ff33b5d1308ac0a,
-    0x3feec1bc9c0be313,
-    0x3fa01c26b7d9f378,
-    0x3f50e057ebba8442,
-    0x3ff0000000000000,
-    0x3fdfbc4a0e07d6f5,
-    0x0,
-    0x3fe03fe840b6f443,
-    0xbfbcaa13c0dc5450,
-    0x3ff6db6db6db6db7,
-    0x3fee8a001860c2b5,
-    0x3f9ffdea259b99cc,
-    0x3f50c1c2be4cdb44,
-    0x3ff0000000000000,
-    0x0,
-    0x0,
-    0x3fe0000000000000,
-    0xbfc0000000000000,
-    0x3ff6db6db6db6db7,
-    0x3fef31ef4719ae61,
-    0x3f91ceeea6873ce4,
-    0x3f34551e0240607f,
-    0x3ff699c0f7e86e0e,
-    0xbfd47bb4e54ec934,
-    0xbfda6703dfa1b838,
-    0x3fe605cf404ee501,
-    0xbfc929a2dff45442,
-    0x3fe0000000000000,
-    0x3fef357035c244ce,
-    0x3fa72b83c579404c,
-    0x3f6133ac11f12fdb,
-    0x3ff0000000000000,
-    0x3fdfd9305ab7715c,
-    0x4007d93c1f526ddd,
-    0x3fe075e17bca45d4,
-    0xbfb82606e1522792,
-    0x3fe0000000000000,
-    0x3fed65a4298cd64e,
-    0x3fc04d93b038cb22,
-    0x3f92152c0d8209a2,
-    0x3ff0000000000000,
-    0xbfc6708806707388,
-    0xbfe28176559df958,
-    0x3fdef56cd2522e3f,
-    0xbfc48a1489ddae87,
-    0x3ff6db6db6db6db7,
-    0x3feea83ffef06f2d,
-    0x3f9d757a9482fae9,
-    0x3f4c4eb2ddbb0d9d,
-    0x3ff0000000000000,
-    0x3fd13c077ebcd040,
-    0x3fda6703dfa1b838,
-    0x3fe0213109b747df,
-    0xbfbe2eb4a486bf5c,
-    0x3ff6db6db6db6db7,
-    0x3fee8a001860c2b5,
-    0x3f9ffdea259b99cc,
-    0x3f50c1c2be4cdb44,
-    0x3ff0000000000000,
-    0x0,
-    0x0,
-    0x3fe0000000000000,
-    0xbfc0000000000000,
-    0x3ff6db6db6db6db7,
-    0x3fef31ef4719ae61,
-    0x3f91ceeea6873ce4,
-    0x3f34551e0240607f,
-    0x3ff699c0f7e86e0e,
-    0xbfd47bb4e54ec934,
-    0xbfda6703dfa1b838,
-    0x3fe60c2f9318c968,
-    0xbfc9107b8a1d8603,
-    0x3fe0000000000000,
-    0x3fee55f0458ea70c,
-    0x3fb677ed2824cc65,
-    0x3f80a439fbc30b4f,
-    0x400fd93c1f526ddd,
-    0xbfefc5e01149230c,
-    0xc007d93c1f526ddd,
-    0x3ffef52729f4e5cb,
-    0xbfe39a7aa76bed15,
-    0x3fe0000000000000,
-    0x3fee62c4efadca0a,
-    0x3fb5e2cf07793fd1,
-    0x3f7f870fed50fc32,
-    0x3fdafd1354c40d50,
-    0x3fbd24c94996fe4f,
-    0x3fe28176559df958,
-    0x3fcbe5771069a5bd,
-    0xbfa2c6ff6afeeb14,
-    0x3ff6db6db6db6db7,
-    0x3fee6929e4025d0d,
-    0x3fa15d82286f22e1,
-    0x3f53d4f9e76d62b8,
-    0x3ff699c0f7e86e0e,
-    0xbfd47bb4e54ec934,
-    0xbfda6703dfa1b838,
-    0x3fe66b3f0fc99b16,
-    0xbfc7dcbdae1ce25a,
-    0x3ff6db6db6db6db7,
-    0x3fee8a001860c2b5,
-    0x3f9ffdea259b99cc,
-    0x3f50c1c2be4cdb44,
-    0x3ff0000000000000,
-    0x0,
-    0x0,
-    0x3fe0000000000000,
-    0xbfc0000000000000,
-    0x3ff6db6db6db6db7,
-    0x3fef31ef4719ae61,
-    0x3f91ceeea6873ce4,
-    0x3f34551e0240607f,
-    0x3ff699c0f7e86e0e,
-    0xbfd47bb4e54ec934,
-    0xbfda6703dfa1b838,
-    0x3fe602295b14c728,
-    0xbfc937fa57dfa4a2,
-    0x3fe0000000000000,
-    0x3feedb31f7a37921,
-    0x3fb02decc2c595ee,
-    0x3f70f79e1816bfe9,
-    0x0,
-    0x0,
-    0x3ff0000000000000,
-    0x3f60f79e1816bfe9,
-    0x3f7f230977beb6e1,
-    0x3fe0000000000000,
-    0x3fedf3edd7ddac51,
-    0x3fbac5aab85f2c0b,
-    0x3f87eddf27183b88,
-    0x0,
-    0x0,
-    0x3ff0000000000000,
-    0x3f77eddf27183b88,
-    0x3f95874525aee91d,
-    0x3ff6db6db6db6db7,
-    0x3fee8a001860c2b5,
-    0x3f9ffdea259b99cc,
-    0x3f50c1c2be4cdb44,
-    0x0,
-    0x0,
-    0x3ff0000000000000,
-    0x3f40c1c2be4cdb44,
-    0x3f5ea3117187f368,
-    0x3ff6db6db6db6db7,
-    0x3fee8a001860c2b5,
-    0x3f9ffdea259b99cc,
-    0x3f50c1c2be4cdb44,
-    0x0,
-    0x0,
-    0x3ff0000000000000,
-    0x3f6faced2d1b4990,
-    0x3f7a5d0356f9e824,
-    0x3ff6db6db6db6db7,
-    0x3fef31ef4719ae61,
-    0x3f91ceeea6873ce4,
-    0x3f34551e0240607f,
-    0x3ff699c0f7e86e0e,
-    0xbfd47bb4e54ec934,
-    0xbfda6703dfa1b838,
-    0x3fe6075ee71dfcd8,
-    0xbfc923756a090a28,
-];
-SVF_FIELD_WRITES_32 :: u64.[
-    0x3e804dce,
-    0x3f7acd9d,
-    0x3d838211,
-    0x3b89e973,
-    0x3f800000,
-    0x3f3f3dda,
-    0x0,
-    0x3f0623dd,
-    0xbdac724e,
-    0x3f451c50,
-    0x3f690b1d,
-    0x3dd04be0,
-    0x3c3a2d61,
-    0x3f800000,
-    0xbee3fac0,
-    0x0,
-    0x3ef4680b,
-    0xbe23e459,
-    0x3f99dae9,
-    0x3f760de5,
-    0x3d00e136,
-    0x3a8702bf,
-    0x3f800000,
-    0x3efde250,
-    0x0,
-    0x3f01ff42,
-    0xbde5509e,
-    0x3fb6db6e,
-    0x3f745001,
-    0x3cffef51,
-    0x3a860e16,
-    0x3f800000,
-    0x0,
-    0x0,
-    0x3f000000,
-    0xbe000000,
-    0x3fb6db6e,
-    0x3f798f7a,
-    0x3c8e7775,
-    0x39a2a8f0,
-    0x3fb4ce08,
-    0xbea3dda7,
-    0xbed3381f,
-    0x3f302e7a,
-    0xbe494d17,
-    0x3f000000,
-    0x3f79ab82,
-    0x3d395c1e,
-    0x3b099d61,
-    0x3f800000,
-    0x3efec983,
-    0x403ec9e1,
-    0x3f03af0c,
-    0xbdc13037,
-    0x3f000000,
-    0x3f6b2d21,
-    0x3e026c9e,
-    0x3c90a960,
-    0x3f800000,
-    0xbe338440,
-    0xbf140bb3,
-    0x3ef7ab67,
-    0xbe2450a4,
-    0x3fb6db6e,
-    0x3f754200,
-    0x3cebabd5,
-    0x3a627597,
-    0x3f800000,
-    0x3e89e03c,
-    0x3ed3381f,
-    0x3f010989,
-    0xbdf175a5,
-    0x3fb6db6e,
-    0x3f745001,
-    0x3cffef51,
-    0x3a860e16,
-    0x3f800000,
-    0x0,
-    0x0,
-    0x3f000000,
-    0xbe000000,
-    0x3fb6db6e,
-    0x3f798f7a,
-    0x3c8e7775,
-    0x39a2a8f0,
-    0x3fb4ce08,
-    0xbea3dda7,
-    0xbed3381f,
-    0x3f30617d,
-    0xbe4883dd,
-    0x3f000000,
-    0x3f72af82,
-    0x3db3bf69,
-    0x3c0521d0,
-    0x407ec9e1,
-    0xbf7e2f01,
-    0xc03ec9e1,
-    0x3ff7a93a,
-    0xbf1cd3d5,
-    0x3f000000,
-    0x3f731627,
-    0x3daf1678,
-    0x3bfc387f,
-    0x3ed7e89b,
-    0x3de9264a,
-    0x3f140bb3,
-    0x3e5f2bb9,
-    0xbd1637fc,
-    0x3fb6db6e,
-    0x3f73494f,
-    0x3d0aec11,
-    0x3a9ea7cf,
-    0x3fb4ce08,
-    0xbea3dda7,
-    0xbed3381f,
-    0x3f3359f9,
-    0xbe3ee5ed,
-    0x3fb6db6e,
-    0x3f745001,
-    0x3cffef51,
-    0x3a860e16,
-    0x3f800000,
-    0x0,
-    0x0,
-    0x3f000000,
-    0xbe000000,
-    0x3fb6db6e,
-    0x3f798f7a,
-    0x3c8e7775,
-    0x39a2a8f0,
-    0x3fb4ce08,
-    0xbea3dda7,
-    0xbed3381f,
-    0x3f30114b,
-    0xbe49bfd3,
-    0x3f000000,
-    0x3f76d990,
-    0x3d816f66,
-    0x3b87bcf1,
-    0x0,
-    0x0,
-    0x3f800000,
-    0x3b07bcf1,
-    0x3bf9184c,
-    0x3f000000,
-    0x3f6f9f6f,
-    0x3dd62d56,
-    0x3c3f6ef9,
-    0x0,
-    0x0,
-    0x3f800000,
-    0x3bbf6ef9,
-    0x3cac3a29,
-    0x3fb6db6e,
-    0x3f745001,
-    0x3cffef51,
-    0x3a860e16,
-    0x0,
-    0x0,
-    0x3f800000,
-    0x3a060e16,
-    0x3af5188c,
-    0x3fb6db6e,
-    0x3f745001,
-    0x3cffef51,
-    0x3a860e16,
-    0x0,
-    0x0,
-    0x3f800000,
-    0x3b7d676a,
-    0x3bd2e81b,
-    0x3fb6db6e,
-    0x3f798f7a,
-    0x3c8e7775,
-    0x39a2a8f0,
-    0x3fb4ce08,
-    0xbea3dda7,
-    0xbed3381f,
-    0x3f303af8,
-    0xbe491bac,
-];
+#load "golden/svf.jai";
 
+// Svf's fields are public, so writing one and then calling a setter has to count. The bits are from tools/oracle/pow.py,
+// which works them out from the formulas with the power and the tangent right to the last bit. Math's tangent may be a
+// unit or two in the last place off, differently for each compiler, so there's a set of bits for each such tangent.
 svf_bits :: (x: float64) -> u64 { y := x; return << cast(*u64) *y; }
 svf_bits :: (x: float32) -> u64 { y := x; return cast(u64) << cast(*u32) *y; }
 
-svf_field_writes_match :: (t: *Test, $T: Type, golden: [] u64) {
+// How far Math's tangent is from the exact one for a pair of SVF_TANGENTS, in units in the last place.
+svf_tangent_off :: (pair: int) -> int {
+    frequencies := float64.[1000, 1700, 500, 500];
+    rates := float64.[48000, 48000, 48000, 96000];
+    return cast(s64) svf_bits(tan(PI64 * frequencies[pair] / rates[pair])) - cast(s64) SVF_TANGENTS[pair];
+}
+
+// `golden` has `sets` sets of 180 bits, the middle one for exact tangents.
+svf_field_writes_match :: (t: *Test, $T: Type, golden: [] u64, sets: int) {
+    SET :: 180;
+    if !expect_equal(golden.count, sets * SET) return;
     at := 0;
-    emit :: (s: *Svf(T)) #expand {
+    emit :: (s: *Svf(T), pair: int) #expand {
+        set := sets / 2;
+        if sets > 1 set += svf_tangent_off(pair);
+        if !expect(set >= 0 && set < sets, tprint("tangent % is % units in the last place off", pair, svf_tangent_off(pair))) return;
         in: T = 0.5;
         y0 := tick(s, in);
         y1 := tick(s, -0.25 * in);
         for v: T.[s.k, s.a1, s.a2, s.a3, s.m0, s.m1, s.m2, y0, y1] {
-            expect_equal(svf_bits(v), golden[at]);
+            expect_equal(svf_bits(v), golden[set * SET + at]);
             at += 1;
         }
     }
@@ -772,40 +424,40 @@ svf_field_writes_match :: (t: *Test, $T: Type, golden: [] u64) {
         init(*a, kind, 1000, 48000, 2, 0);
         a.gain_db = 12;
         set_cutoff(*a, 1000);
-        emit(*a);
+        emit(*a, 0);
         b: Svf(T);
         b.kind = kind;
         b.rate = 48000;
         b.q = 2;
         b.gain_db = -7.5;
         set_cutoff(*b, 1700);
-        emit(*b);
+        emit(*b, 1);
         c: Svf(T);
         init(*c, kind, 1000, 48000, 2, 3);
         c.q = 0.7;
         set_cutoff(*c, 500);
-        emit(*c);
+        emit(*c, 2);
         c.gain_db = 0;
         set_cutoff(*c, 500);
-        emit(*c);
+        emit(*c, 2);
         c.kind = .HIGH_SHELF;
         c.rate = 96000;
         c.gain_db = 3;
         set_cutoff(*c, 500);
-        emit(*c);
+        emit(*c, 3);
     }
-    expect_equal(at, golden.count);
+    expect_equal(at, SET);
 }
 
 svf_public_fields_then_a_setter :: (t: *Test) {
-    svf_field_writes_match(t, float64, SVF_FIELD_WRITES_64);
-    svf_field_writes_match(t, float32, SVF_FIELD_WRITES_32);
+    svf_field_writes_match(t, float64, SVF_FIELD_WRITES_64, 5);
+    svf_field_writes_match(t, float32, SVF_FIELD_WRITES_32, 1);
     // By the design it should equal, too: the gain written is the gain you get.
     s: Svf(float64);
     init(*s, .PEAKING, 1000, RATE, 2, 0);
     s.gain_db = 12;
     set_cutoff(*s, 1000);
-    expect(abs(s.m1 - 0.747038) < 1.0e-6, tprint("m1 %", s.m1));
+    if !assert_that(abs(s.m1 - 0.747038), less_than(1.0e-6)) print("m1 %\n", s.m1);
     want: Svf(float64);
     init(*want, .PEAKING, 1000, RATE, 2, 12);
     expect_equal(s.m1, want.m1);
@@ -842,19 +494,19 @@ ramps_stay_bounded :: (t: *Test) {
         process(*noise, x);
         f := ifx block & 1 then 20000.0 else 20.0;
         process_ramped(*b, x, y, design_rbj(.LOWPASS, f, RATE, q));
-        for y worst_b = max(worst_b, abs(it));
+        for y worst_b = max_or_nan(worst_b, abs(it));
         process_ramped(*s, x, y, f, q);
-        for y worst_s = max(worst_s, abs(it));
+        for y worst_s = max_or_nan(worst_s, abs(it));
         process_ramped(*c, x, y, design_chebyshev1(4, 1, f, RATE));
-        for y worst_c = max(worst_c, abs(it));
+        for y worst_c = max_or_nan(worst_c, abs(it));
         set_coefficients(*stepped, design_chebyshev1(4, 1, f, RATE));
         process(*stepped, x, y);
-        for y if !(abs(it) < 1000) worst_stepped = 1;
+        for y if !(it == it && abs(it) < 1000) worst_stepped = 1;
     }
     // A Q of 12 can ring to about 12 times the input on noise; 1000 means something has gone wrong.
-    expect(worst_b < 1000, tprint("biquad peak %", worst_b));
-    expect(worst_s < 1000, tprint("svf peak %", worst_s));
-    expect(worst_c < 1000, tprint("cascade peak %", worst_c));
+    if !assert_that(worst_b, less_than(1000)) print("biquad peak %\n", worst_b);
+    if !assert_that(worst_s, less_than(1000)) print("svf peak %\n", worst_s);
+    if !assert_that(worst_c, less_than(1000)) print("cascade peak %\n", worst_c);
     expect(worst_stepped == 1, "stepping that cascade the same way should blow up, or this test isn't testing anything");
 } @test
 
@@ -887,7 +539,7 @@ svf_parameters_change_while_running :: (t: *Test) {
         for 0..300 {
             impulse: float64 = ifx it == 0 then 1.0 else 0.0;
             a, b := tick(*running, impulse), tick(*fresh, impulse);
-            expect(abs(a - b) < 1.0e-10, tprint("% sample %: svf %, rbj %", kind, it, a, b));
+            if !assert_that(abs(a - b), less_than(1.0e-10)) print("% sample %: svf %, rbj %\n", kind, it, a, b);
         }
     }
 } @test
@@ -897,27 +549,27 @@ fir_filter_matches_scipy :: (t: *Test) {
     f: Fir_Filter(float64);
     init(*f, FIR_TAPS);
     defer close(*f);
-    for FIR_INPUT expect(abs(tick(*f, it) - FIR_OUTPUT[it_index]) < 1.0e-14, tprint("sample %", it_index));
+    for FIR_INPUT { if !assert_that(abs(tick(*f, it) - FIR_OUTPUT[it_index]), less_than(1.0e-14)) print("sample %\n", it_index); }
     reset(*f);
     y: [FIR_INPUT.count] float64;
     process(*f, array_view(FIR_INPUT, 0, 7), array_view(y, 0, 7));
     process(*f, array_view(FIR_INPUT, 7, 33), array_view(y, 7, 33));
-    for y expect(abs(it - FIR_OUTPUT[it_index]) < 1.0e-14);
+    for y assert_that(abs(it - FIR_OUTPUT[it_index]), less_than(1.0e-14));
     reset(*f);
     in_place: [FIR_INPUT.count] float64;
     for FIR_INPUT in_place[it_index] = it;
     process(*f, in_place);
-    for in_place expect(abs(it - FIR_OUTPUT[it_index]) < 1.0e-14);
+    for in_place assert_that(abs(it - FIR_OUTPUT[it_index]), less_than(1.0e-14));
 
     g: Fir_Filter;
     init(*g, FIR_TAPS);
     defer close(*g);
-    for FIR_INPUT expect(abs(tick(*g, cast(float32) it) - FIR_OUTPUT[it_index]) < 1.0e-5);
+    for FIR_INPUT assert_that(abs(tick(*g, cast(float32) it) - FIR_OUTPUT[it_index]), less_than(1.0e-5));
 
     // Designed here, it's still SciPy's filter, and one tap is a gain.
     h := fir_kaiser(15, 3000, 16000, 5);
     defer array_free(h);
-    for h expect(abs(it - FIR_TAPS[it_index]) < 1.0e-14);
+    for h assert_that(abs(it - FIR_TAPS[it_index]), less_than(1.0e-14));
     one: Fir_Filter(float64);
     init(*one, float64.[2]);
     defer close(*one);

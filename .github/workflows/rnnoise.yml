@@ -2,9 +2,9 @@ name: rnnoise
 on:
   push:
     branches: [trunk, "ci/rnnoise"]
-    paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+    paths: ["bindings/rnnoise/**", "libs/testkit/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+    paths: ["bindings/rnnoise/**", "libs/testkit/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
   workflow_dispatch:
     inputs:
       platforms: {description: "all, no-macos or linux", default: all}
@@ -65,7 +65,7 @@ jobs:
       - name: Build and run upstream's rnnoise_demo and dump_weights_blob
         if: runner.os != 'Windows'
         working-directory: bindings/rnnoise
-        run: jaic tools/oracle.jai -interp -- out=.build/ci-golden
+        run: jaic tools/oracle.jai -exe .build/oracle.exe && ./.build/oracle.exe out=.build/ci-golden
       - name: Show what it wrote
         if: runner.os != 'Windows'
         working-directory: bindings/rnnoise
@@ -76,7 +76,10 @@ jobs:
         env:
           RNNOISE_GOLDEN_DIR: ${{ github.workspace }}/bindings/rnnoise/.build/ci-golden
           RNNOISE_REQUIRE_GOLDEN: "1"
-        run: jacket test matches_upstream_rnnoise_demo default_model_blob_matches_dump_weights_blob
+        # A command for each: with both names in one, jacket is content if it finds either.
+        run: |
+          jacket test --exact matches_upstream_rnnoise_demo
+          jacket test --exact default_model_blob_matches_dump_weights_blob
       - name: Compare with the committed golden data, showing which file this CPU chose
         working-directory: bindings/rnnoise
-        run: jacket test --no-capture matches_upstream_rnnoise_demo
+        run: jacket test --no-capture --exact matches_upstream_rnnoise_demo

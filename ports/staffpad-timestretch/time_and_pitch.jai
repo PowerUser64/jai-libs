@@ -182,7 +182,6 @@ init :: (t: *Time_And_Pitch, fft_size := 4096, channels := 1, max_block_size := 
     PI_F :: cast(float32) 3.14159265358979323846;
     for *t.random_phases it.* = uniform_float(*t.random, -PI_F, PI_F);
 
-    TWO_PI_ROUNDED_TO_F32 :: cast(float64) (cast(float32) 6.28318530717958647692);
     t.expected_phase_change = TWO_PI_ROUNDED_TO_F32 / cast(float64) fft_size;
 
     // For perfect integer-factor overlaps the first sample needs to be 0 and the last non-zero.
@@ -479,6 +478,10 @@ f32_div :: (a: float32, b: float32) -> float32 {
 ONE_OVER_TWO_PI: float32 : 0.15915494;
 TWO_PI: float32 : 6.2831855;
 
+// 2 pi as a float32, which upstream uses as a double in places. Written out: on the official compiler a float32 constant converted to float64
+// seems to keep its literal's own value (round 10: read that way, Jacket gives that compiler's hashes).
+TWO_PI_ROUNDED_TO_F32: float64 : 6.283185482025146484375;
+
 // Wraps a phase into -pi..pi.
 unwrap_phase :: inline (arg: float32) -> float32 #no_context {
     return arg - round_to_even(arg * ONE_OVER_TWO_PI) * TWO_PI;
@@ -487,7 +490,7 @@ unwrap_phase :: inline (arg: float32) -> float32 #no_context {
 // Upstream unwraps four values at a time with its float32 SIMD rint. For what's left over, which is only the Nyquist bin
 // here, overload resolution finds C's rint(double) instead, so that one bin is computed in float64.
 unwrap_phase_tail :: inline (arg: float32) -> float32 #no_context {
-    return cast(float32) ((cast(float64) arg) - round_to_even_f64(cast(float64) (arg * ONE_OVER_TWO_PI)) * (cast(float64) TWO_PI));
+    return cast(float32) ((cast(float64) arg) - round_to_even_f64(cast(float64) (arg * ONE_OVER_TWO_PI)) * TWO_PI_ROUNDED_TO_F32);
 }
 
 // Rotates an even-sized array by half its size, to align the FFT's phase at the center.
@@ -752,7 +755,7 @@ process_hop :: (t: *Time_And_Pitch, hop_a: int, hop_s: int) {
         for ch: 0..channels - 1 multiply_by(t.timeseries[ch], t.sq_window);
     }
 
-    EIGHT_THIRDS_F32 :: cast(float64) (cast(float32) (8.0 / 3.0));
+    EIGHT_THIRDS_F32: float64 : 2.6666667461395263671875; // 8/3 as a float32: see TWO_PI_ROUNDED_TO_F32
     gain := cast(float32) (t.time_stretch * (EIGHT_THIRDS_F32 / t.overlap_a)); // overlap-add normalization
     for ch: 0..channels - 1 write_add_with_gain(*t.out_ring[ch], t.out_write_offset, t.timeseries[ch].data, t.fft_size, gain);
     write_add_with_gain(*t.normalization, t.out_write_offset, t.sq_window.data, t.fft_size, gain);

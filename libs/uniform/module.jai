@@ -1,5 +1,5 @@
 // uniform: regular expressions in pure Jai, in time linear in the text. The engine is rluba's uniform, a partial port of RE2
-// to Jai, kept in upstream/ with the changes README.md lists. This file is what programs use.
+// to Jai, kept in upstream/ with the changes MAINTAINING.md lists. This file is what programs use.
 //
 // ```jai
 // date, error := compile_regex("(?P<year>\\d{4})-(\\d\\d)-(\\d\\d)");
