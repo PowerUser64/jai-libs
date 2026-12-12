@@ -31,7 +31,7 @@ Scaled :: struct {
 SCALED :: #run collect_params(Scaled);
 
 close_to :: (got: float64, want: float64, relative: float64 = 1.0e-14) -> bool {
-    return abs(got - want) <= relative * max(abs(want), 1.0e-300);
+    return got == got && abs(got - want) <= relative * max(abs(want), 1.0e-300);
 }
 
 notes_set_the_scale :: (t: *Test) {
@@ -59,6 +59,7 @@ log_half_way_is_the_geometric_mean :: (t: *Test) {
     expect_equal(param_from_normalized(p, -1), 20.0);
     expect_equal(param_from_normalized(p, 2), 20000.0);
     expect_equal(param_from_normalized(p, FLOAT64_NAN), 20.0);
+    expect_equal(param_to_normalized(p, FLOAT64_NAN), 0.0);
 } @test
 
 skew_hits_its_centre :: (t: *Test) {
@@ -139,6 +140,10 @@ runtime_params_keep_their_scale :: (t: *Test) {
         .{id = 3, name = "Count", kind = .INT, size = 4, offset = 16, min = 1, max = 8, default_value = 1, scale = .LOG},
         .{id = 4, name = "Skewed", kind = .FLOAT64, offset = 24, min = 0, max = 1, scale = .SKEW, centre = 0.25},
         .{id = 5, name = "Off centre", kind = .FLOAT64, offset = 32, min = 0, max = 1, scale = .SKEW, centre = 2},
+        .{id = 6, name = "NaN centre", kind = .FLOAT64, offset = 40, min = 0, max = 1, scale = .SKEW, centre = FLOAT64_NAN},
+        .{id = 7, name = "NaN min", kind = .FLOAT64, offset = 48, min = FLOAT64_NAN, max = 1, scale = .LOG},
+        .{id = 8, name = "NaN max", kind = .FLOAT64, offset = 48, min = 0, max = FLOAT64_NAN},
+        .{id = 9, name = "NaN default", kind = .FLOAT64, offset = 48, min = 0, max = 1, default_value = FLOAT64_NAN},
     ];
     joined := join_runtime_params(.[], extra, 64, "test");
     // It lives as long as the library, as for a plugin class; heap() is the module's own allocator.
