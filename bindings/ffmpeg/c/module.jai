@@ -10,20 +10,18 @@
 // {
 FF_LAMBDA_SHIFT :: 7;
 FF_LAMBDA_SCALE :: 1<<FF_LAMBDA_SHIFT;
-FF_QP2LAMBDA :: 118;
+FF_QP2LAMBDA :: 118; // factor to convert from H.263 QP to lambda
 FF_LAMBDA_MAX :: 256*128-1;
-FF_QUALITY_SCALE :: FF_LAMBDA_SCALE;
-// Undefined timestamp value
-//
-// Usually reported by demuxer that work on containers that do not provide either pts or dts.
-AV_NOPTS_VALUE :: cast(s64) (-9223372036854775808);
+FF_QUALITY_SCALE :: FF_LAMBDA_SCALE; // FIXME maybe remove
 // Internal time base represented as integer
+// Undefined timestamp value.
+AV_NOPTS_VALUE :: cast(s64) (-9223372036854775808);
 AV_TIME_BASE :: 1000000;
 AV_HAVE_BIGENDIAN :: 0x0;
 AV_HAVE_FAST_UNALIGNED :: 1;
-AVERROR_EXPERIMENTAL :: -0x2bb2afa8;
-AVERROR_INPUT_CHANGED :: -0x636e6701;
-AVERROR_OUTPUT_CHANGED :: -0x636e6702;
+AVERROR_EXPERIMENTAL :: -0x2bb2afa8; // Requested feature is flagged experimental. Set strict_std_compliance if you really want to use it.
+AVERROR_INPUT_CHANGED :: -0x636e6701; // Input changed between calls. Reconfiguration is required. (can be OR-ed with AVERROR_OUTPUT_CHANGED)
+AVERROR_OUTPUT_CHANGED :: -0x636e6702; // Output changed between calls. Reconfiguration is required. (can be OR-ed with AVERROR_INPUT_CHANGED)
 AV_ERROR_MAX_STRING_SIZE :: 64;
 // defgroup lavu_ver Version and Build diagnostics
 //
@@ -34,7 +32,7 @@ AV_ERROR_MAX_STRING_SIZE :: 64;
 LIBAVUTIL_VERSION_MAJOR :: 61;
 LIBAVUTIL_VERSION_MINOR :: 19;
 LIBAVUTIL_VERSION_MICRO :: 100;
-LIBAVUTIL_BUILD :: cast(s32) (4002660);
+LIBAVUTIL_BUILD :: 4002660;
 // defgroup lavu_depr_guards Deprecation Guards FF_API_* defines may be placed below to indicate
 // public API that will be dropped at a future version bump. The defines themselves are not part of
 // the public API and may change, break or disappear at any time.
@@ -49,21 +47,21 @@ FF_API_DOVI_L11_INVALID_PROPS :: LIBAVUTIL_VERSION_MAJOR < 62;
 FF_API_ASSERT_FPU :: LIBAVUTIL_VERSION_MAJOR < 62;
 FF_API_VULKAN_SYNC_QUEUES :: LIBAVUTIL_VERSION_MAJOR < 62;
 FF_API_CHANNEL_LAYOUT_BACK :: LIBAVUTIL_VERSION_MAJOR < 62;
-M_Ef :: cast(float32) 2.7182818284590452354;
-M_LN2f :: cast(float32) 0.69314718055994530942;
-M_LN10f :: cast(float32) 2.30258509299404568402;
-M_LOG2_10 :: 3.32192809488736234787;
-M_LOG2_10f :: cast(float32) 3.32192809488736234787;
-M_PHI :: 1.61803398874989484820;
-M_PHIf :: cast(float32) 1.61803398874989484820;
-M_PIf :: cast(float32) 3.14159265358979323846;
-M_PI_2f :: cast(float32) 1.57079632679489661923;
-M_PI_4f :: cast(float32) 0.78539816339744830962;
-M_1_PIf :: cast(float32) 0.31830988618379067154;
-M_2_PIf :: cast(float32) 0.63661977236758134308;
-M_2_SQRTPIf :: cast(float32) 1.12837916709551257390;
-M_SQRT1_2f :: cast(float32) 0.70710678118654752440;
-M_SQRT2f :: cast(float32) 1.41421356237309504880;
+M_Ef :: cast(float32) 2.7182818284590452354; // e
+M_LN2f :: cast(float32) 0.69314718055994530942; // log_e 2
+M_LN10f :: cast(float32) 2.30258509299404568402; // log_e 10
+M_LOG2_10 :: 3.32192809488736234787; // log_2 10
+M_LOG2_10f :: cast(float32) 3.32192809488736234787; // log_2 10
+M_PHI :: 1.61803398874989484820; // phi / golden ratio
+M_PHIf :: cast(float32) 1.61803398874989484820; // phi / golden ratio
+M_PIf :: cast(float32) 3.14159265358979323846; // pi
+M_PI_2f :: cast(float32) 1.57079632679489661923; // pi/2
+M_PI_4f :: cast(float32) 0.78539816339744830962; // pi/4
+M_1_PIf :: cast(float32) 0.31830988618379067154; // 1/pi
+M_2_PIf :: cast(float32) 0.63661977236758134308; // 2/pi
+M_2_SQRTPIf :: cast(float32) 1.12837916709551257390; // 2/sqrt(pi)
+M_SQRT1_2f :: cast(float32) 0.70710678118654752440; // 1/sqrt(2)
+M_SQRT2f :: cast(float32) 1.41421356237309504880; // sqrt(2)
 // Print no output.
 AV_LOG_QUIET :: -8;
 // Something went really wrong and we will crash now.
@@ -207,9 +205,9 @@ AV_CHANNEL_LAYOUT_RETYPE_FLAG_LOSSLESS :: 1 << 0x0;
 // The specified retype target order is ignored and the simplest possible (canonical) order is used
 // for which the input layout can be losslessy represented.
 AV_CHANNEL_LAYOUT_RETYPE_FLAG_CANONICAL :: 1 << 1;
-AV_CODEC_ID_IFF_BYTERUN1 :: cast(s32) (136);
-AV_CODEC_ID_H265 :: cast(s32) (172);
-AV_CODEC_ID_H266 :: cast(s32) (195);
+AV_CODEC_ID_IFF_BYTERUN1 :: 136;
+AV_CODEC_ID_H265 :: 172;
+AV_CODEC_ID_H266 :: 195;
 // ingroup lavc_decoding Required number of additionally allocated bytes at the end of the input
 // bitstream for decoding. This is mainly needed because some optimized bitstream readers read 32 or
 // 64 bit at once and could read over the end.<br> Note: If the first 23 bits of the additional
@@ -219,18 +217,18 @@ AV_INPUT_BUFFER_PADDING_SIZE :: 64;
 // on the format) and print an error message on mismatch. If AV_EF_EXPLODE is also set, a
 // mismatching checksum will result in the decoder/demuxer returning an error.
 AV_EF_CRCCHECK :: 1<<0x0;
-AV_EF_BITSTREAM :: 1<<1;
-AV_EF_BUFFER :: 1<<2;
-AV_EF_EXPLODE :: 1<<3;
-AV_EF_IGNORE_ERR :: 1<<15;
-AV_EF_CAREFUL :: 1<<16;
-AV_EF_COMPLIANT :: 1<<17;
-AV_EF_AGGRESSIVE :: 1<<18;
-FF_COMPLIANCE_VERY_STRICT :: 2;
-FF_COMPLIANCE_STRICT :: 1;
+AV_EF_BITSTREAM :: 1<<1; // detect bitstream specification deviations
+AV_EF_BUFFER :: 1<<2; // detect improper bitstream length
+AV_EF_EXPLODE :: 1<<3; // abort decoding on minor error detection
+AV_EF_IGNORE_ERR :: 1<<15; // ignore errors and continue
+AV_EF_CAREFUL :: 1<<16; // consider things that violate the spec, are fast to calculate and have not been seen in the wild as errors
+AV_EF_COMPLIANT :: 1<<17; // consider all spec non compliances as errors
+AV_EF_AGGRESSIVE :: 1<<18; // consider things that a sane encoder/muxer should not do as an error
+FF_COMPLIANCE_VERY_STRICT :: 2; // Strictly conform to an older more strict version of the spec or reference software.
+FF_COMPLIANCE_STRICT :: 1; // Strictly conform to all the things in the spec no matter what consequences.
 FF_COMPLIANCE_NORMAL :: 0x0;
-FF_COMPLIANCE_UNOFFICIAL :: -1;
-FF_COMPLIANCE_EXPERIMENTAL :: -2;
+FF_COMPLIANCE_UNOFFICIAL :: -1; // Allow unofficial extensions
+FF_COMPLIANCE_EXPERIMENTAL :: -2; // Allow nonstandardized experimental things.
 AV_PROFILE_UNKNOWN :: -99;
 AV_PROFILE_RESERVED :: -100;
 AV_PROFILE_AAC_MAIN :: 0x0;
@@ -244,10 +242,10 @@ AV_PROFILE_AAC_ELD :: 38;
 AV_PROFILE_AAC_USAC :: 41;
 AV_PROFILE_MPEG2_AAC_LOW :: 128;
 AV_PROFILE_MPEG2_AAC_HE :: 131;
-AV_PROFILE_ASTC_LDR_SRGB :: 1;
-AV_PROFILE_ASTC_LDR :: 2;
-AV_PROFILE_ASTC_HDR_RGB_LDR_A :: 3;
-AV_PROFILE_ASTC_HDR :: 4;
+AV_PROFILE_ASTC_LDR_SRGB :: 1; // sRGB LDR.
+AV_PROFILE_ASTC_LDR :: 2; // Linear LDR.
+AV_PROFILE_ASTC_HDR_RGB_LDR_A :: 3; // HDR RGB with LDR alpha.
+AV_PROFILE_ASTC_HDR :: 4; // HDR RGB and alpha.
 // Linear interpretation of a stream, without restricting its block endpoint encodings to an LDR or
 // HDR profile. This is stream metadata and does not select an encoding profile.
 AV_PROFILE_ASTC_LINEAR_ANY :: 5;
@@ -277,8 +275,8 @@ AV_PROFILE_MPEG2_SS :: 2;
 AV_PROFILE_MPEG2_SNR_SCALABLE :: 3;
 AV_PROFILE_MPEG2_MAIN :: 4;
 AV_PROFILE_MPEG2_SIMPLE :: 5;
-AV_PROFILE_H264_CONSTRAINED :: 1<<9;
-AV_PROFILE_H264_INTRA :: 1<<11;
+AV_PROFILE_H264_CONSTRAINED :: 1<<9; // 8+1; constraint_set1_flag
+AV_PROFILE_H264_INTRA :: 1<<11; // 8+3; constraint_set3_flag
 AV_PROFILE_H264_BASELINE :: 66;
 AV_PROFILE_H264_CONSTRAINED_BASELINE :: 66|AV_PROFILE_H264_CONSTRAINED;
 AV_PROFILE_H264_MAIN :: 77;
@@ -364,7 +362,7 @@ AV_PROFILE_APV_400_10 :: 99;
 AV_LEVEL_UNKNOWN :: -99;
 // Always treat the buffer as read-only, even when it has only one reference.
 AV_BUFFER_FLAG_READONLY :: 1 << 0x0;
-AV_DICT_MATCH_CASE :: 1;
+AV_DICT_MATCH_CASE :: 1; // < Only get an entry with exact-case key match. Only relevant in av_dict_get().
 // < Return first entry in a dictionary whose first part corresponds to the search key,
 //                                         ignoring the suffix of the found key string. Only relevant in av_dict_get().
 AV_DICT_IGNORE_SUFFIX :: 2;
@@ -374,12 +372,12 @@ AV_DICT_DONT_STRDUP_KEY :: 4;
 // < Take ownership of a value that's been
 //                                         allocated with av_malloc() or another memory allocation function.
 AV_DICT_DONT_STRDUP_VAL :: 8;
-AV_DICT_DONT_OVERWRITE :: 16;
+AV_DICT_DONT_OVERWRITE :: 16; // < Don't overwrite existing entries.
 // < If the entry already exists, append to it. Note that no
 //                                         delimiter is added, the strings are simply concatenated.
 AV_DICT_APPEND :: 32;
-AV_DICT_MULTIKEY :: 64;
-AV_DICT_DEDUP :: 128;
+AV_DICT_MULTIKEY :: 64; // < Allow to store several equal keys in the dictionary
+AV_DICT_DEDUP :: 128; // < If inserting a value that already exists for a key, do nothing. Only relevant with AV_DICT_MULTIKEY.
 // file
 //
 // ingroup libavc Libavcodec version macros.
@@ -395,8 +393,8 @@ FF_API_INIT_PACKET :: LIBAVCODEC_VERSION_MAJOR < 64;
 FF_API_INTRA_DC_PRECISION :: LIBAVCODEC_VERSION_MAJOR < 64;
 FF_API_MJPEG_EXTERN_HUFF :: LIBAVCODEC_VERSION_MAJOR < 64;
 FF_API_DSD_PCM :: LIBAVCODEC_VERSION_MAJOR < 64;
-AV_PKT_FLAG_KEY :: 0x0001;
-AV_PKT_FLAG_CORRUPT :: 0x0002;
+AV_PKT_FLAG_KEY :: 0x0001; // The packet contains a keyframe
+AV_PKT_FLAG_CORRUPT :: 0x0002; // The packet content is corrupted
 // Flag is used to discard packets which are required to maintain valid decoder state but are not
 // required for output and should be dropped after decoding.
 AV_PKT_FLAG_DISCARD :: 0x0004;
@@ -436,9 +434,9 @@ AVSEEK_SIZE :: 0x10000;
 // (like reopening and linear reading) or other normally unreasonable means that can be extremely
 // slow. This is the default and therefore ignored by the seek code since 2010.
 AVSEEK_FORCE :: 0x20000;
-AVIO_FLAG_READ :: 1;
-AVIO_FLAG_WRITE :: 2;
-AVIO_FLAG_READ_WRITE :: AVIO_FLAG_READ|AVIO_FLAG_WRITE;
+AVIO_FLAG_READ :: 1; // < read-only
+AVIO_FLAG_WRITE :: 2; // < write-only
+AVIO_FLAG_READ_WRITE :: AVIO_FLAG_READ|AVIO_FLAG_WRITE; // < read-write pseudo flag
 // Use non-blocking mode. If this flag is set, operations on the context will return AVERROR(EAGAIN)
 // if they can not be performed immediately. If this flag is not set, operations on the context will
 // never return AVERROR(EAGAIN). Note that this flag does not affect the opening/connecting of the
@@ -451,7 +449,7 @@ AVIO_FLAG_NONBLOCK :: 8;
 AVIO_FLAG_DIRECT :: 0x8000;
 LIBAVFORMAT_VERSION_MINOR :: 16;
 LIBAVFORMAT_VERSION_MICRO :: 100;
-LIBAVFORMAT_BUILD :: cast(s32) (4132964);
+LIBAVFORMAT_BUILD :: 4132964;
 AV_NUM_DATA_POINTERS :: 8;
 // The frame data may be corrupted, e.g. due to decoding errors.
 AV_FRAME_FLAG_CORRUPT :: 1 << 0x0;
@@ -551,28 +549,28 @@ AV_CODEC_CAP_ENCODER_FLUSH :: 1 << 21;
 AV_CODEC_CAP_ENCODER_RECON_FRAME :: 1 << 22;
 AVPROBE_SCORE_RETRY :: AVPROBE_SCORE_MAX/4;
 AVPROBE_SCORE_STREAM_RETRY :: AVPROBE_SCORE_MAX/4-1;
-AVPROBE_SCORE_EXTENSION :: 50;
-AVPROBE_SCORE_MIME_BONUS :: 30;
-AVPROBE_SCORE_MAX :: 100;
-AVPROBE_PADDING_SIZE :: 32;
+AVPROBE_SCORE_EXTENSION :: 50; // score for file extension
+AVPROBE_SCORE_MIME_BONUS :: 30; // score added for matching mime type
+AVPROBE_SCORE_MAX :: 100; // maximum score
+AVPROBE_PADDING_SIZE :: 32; // extra allocated bytes at the end of the probe buffer
 // Demuxer will use avio_open, no opened file should be provided by the caller.
 AVFMT_NOFILE :: 0x0001;
-AVFMT_NEEDNUMBER :: 0x0002;
+AVFMT_NEEDNUMBER :: 0x0002; // < Needs '%d' in filename.
 // The muxer/demuxer is experimental and should be used with caution.
 //
 // It will not be selected automatically, and must be specified explicitly.
 AVFMT_EXPERIMENTAL :: 0x0004;
-AVFMT_SHOW_IDS :: 0x0008;
-AVFMT_GLOBALHEADER :: 0x0040;
-AVFMT_NOTIMESTAMPS :: 0x0080;
-AVFMT_GENERIC_INDEX :: 0x0100;
-AVFMT_TS_DISCONT :: 0x0200;
-AVFMT_VARIABLE_FPS :: 0x0400;
-AVFMT_NODIMENSIONS :: 0x0800;
-AVFMT_NOSTREAMS :: 0x1000;
-AVFMT_NOBINSEARCH :: 0x2000;
-AVFMT_NOGENSEARCH :: 0x4000;
-AVFMT_NO_BYTE_SEEK :: 0x8000;
+AVFMT_SHOW_IDS :: 0x0008; // < Show format stream IDs numbers.
+AVFMT_GLOBALHEADER :: 0x0040; // < Format wants global header.
+AVFMT_NOTIMESTAMPS :: 0x0080; // < Format does not need / have any timestamps.
+AVFMT_GENERIC_INDEX :: 0x0100; // < Use generic index building code.
+AVFMT_TS_DISCONT :: 0x0200; // < Format allows timestamp discontinuities. Note, muxers always require valid (monotone) timestamps
+AVFMT_VARIABLE_FPS :: 0x0400; // < Format allows variable fps.
+AVFMT_NODIMENSIONS :: 0x0800; // < Format does not need width/height
+AVFMT_NOSTREAMS :: 0x1000; // < Format does not require any streams
+AVFMT_NOBINSEARCH :: 0x2000; // < Format does not allow to fall back on binary search via read_timestamp
+AVFMT_NOGENSEARCH :: 0x4000; // < Format does not allow to fall back on generic search
+AVFMT_NO_BYTE_SEEK :: 0x8000; // < Format does not allow seeking by bytes
 // < Format does not require strictly
 //                                        increasing timestamps, but they must
 //                                        still be monotonic
@@ -585,8 +583,8 @@ AVFMT_TS_NONSTRICT :: 0x20000;
 //                                        The user or muxer can override this through
 //                                        AVFormatContext.avoid_negative_ts
 AVFMT_TS_NEGATIVE :: 0x40000;
-AVFMT_FIXED_FRAMESIZE :: 0x80000;
-AVFMT_SEEK_TO_PTS :: 0x4000000;
+AVFMT_FIXED_FRAMESIZE :: 0x80000; // < Format wants @ref AVCodecParameters.frame_size "fixed size audio frames."
+AVFMT_SEEK_TO_PTS :: 0x4000000; // < Seeking is based on PTS
 AVINDEX_KEYFRAME :: 0x0001;
 AVINDEX_DISCARD_FRAME :: 0x0002;
 // The stream should be chosen by default among other streams of the same type, unless the user has
@@ -646,9 +644,9 @@ AV_DISPOSITION_STILL_IMAGE :: 1 << 20;
 // The video stream contains multiple layers, e.g. stereoscopic views (cf. H.264 Annex G/H, or HEVC
 // Annex F).
 AV_DISPOSITION_MULTILAYER :: 1 << 21;
-AV_PTS_WRAP_IGNORE :: 0x0;
-AV_PTS_WRAP_ADD_OFFSET :: 1;
-AV_PTS_WRAP_SUB_OFFSET :: -1;
+AV_PTS_WRAP_IGNORE :: 0x0; // ignore the wrap
+AV_PTS_WRAP_ADD_OFFSET :: 1; // add the format specific offset on wrap detection
+AV_PTS_WRAP_SUB_OFFSET :: -1; // subtract the format specific offset on wrap detection
 // - demuxing: the demuxer read new metadata from the file and updated
 //     AVStream.metadata accordingly
 // - muxing: the user updated AVStream.metadata and wishes the muxer to write
@@ -668,24 +666,24 @@ AVFMTCTX_NOHEADER :: 0x0001;
 //                                         network protocols (e.g. HLS), this can
 //                                         change dynamically at runtime.
 AVFMTCTX_UNSEEKABLE :: 0x0002;
-AVFMT_FLAG_GENPTS :: 0x0001;
-AVFMT_FLAG_IGNIDX :: 0x0002;
-AVFMT_FLAG_NONBLOCK :: 0x0004;
-AVFMT_FLAG_IGNDTS :: 0x0008;
-AVFMT_FLAG_NOFILLIN :: 0x0010;
-AVFMT_FLAG_NOPARSE :: 0x0020;
-AVFMT_FLAG_NOBUFFER :: 0x0040;
-AVFMT_FLAG_CUSTOM_IO :: 0x0080;
-AVFMT_FLAG_DISCARD_CORRUPT :: 0x0100;
-AVFMT_FLAG_FLUSH_PACKETS :: 0x0200;
+AVFMT_FLAG_GENPTS :: 0x0001; // Generate missing pts even if it requires parsing future frames.
+AVFMT_FLAG_IGNIDX :: 0x0002; // Ignore index.
+AVFMT_FLAG_NONBLOCK :: 0x0004; // Do not block when reading packets from input.
+AVFMT_FLAG_IGNDTS :: 0x0008; // Ignore DTS on frames that contain both DTS & PTS
+AVFMT_FLAG_NOFILLIN :: 0x0010; // Do not infer any values from other values, just return what is stored in the container
+AVFMT_FLAG_NOPARSE :: 0x0020; // Do not use AVParsers, you also must set AVFMT_FLAG_NOFILLIN as the filling code works on frames and no parsing -> no frames. Also seeking to frames can not work if parsing to find frame boundaries has been disabled
+AVFMT_FLAG_NOBUFFER :: 0x0040; // Do not buffer frames when possible
+AVFMT_FLAG_CUSTOM_IO :: 0x0080; // The caller has supplied a custom AVIOContext, don't avio_close() it.
+AVFMT_FLAG_DISCARD_CORRUPT :: 0x0100; // Discard frames marked corrupted
+AVFMT_FLAG_FLUSH_PACKETS :: 0x0200; // Flush the AVIOContext every packet.
 // When muxing, try to avoid writing any random/volatile data to the output. This includes any
 // random IDs, real-time timestamps/dates, muxer version, etc.
 //
 // This flag is mainly intended for testing.
 AVFMT_FLAG_BITEXACT :: 0x0400;
-AVFMT_FLAG_SORT_DTS :: 0x10000;
-AVFMT_FLAG_FAST_SEEK :: 0x80000;
-AVFMT_FLAG_AUTO_BSF :: 0x200000;
+AVFMT_FLAG_SORT_DTS :: 0x10000; // try to interleave outputted packets by dts (using this flag can slow demuxing down)
+AVFMT_FLAG_FAST_SEEK :: 0x80000; // Enable fast, but inaccurate seeks for some formats
+AVFMT_FLAG_AUTO_BSF :: 0x200000; // Add bitstream filters as requested by the muxer
 // Also export ID3v2 COMM frames with a non-empty descriptor under the descriptor as metadata key,
 // next to the "comment-<descriptor>-<lang>" key.
 //
@@ -702,24 +700,24 @@ FF_FDEBUG_TS :: AV_FDEBUG_TS;
 // - muxing: the user updated AVFormatContext.metadata and wishes the muxer to write it into the
 //   file
 AVFMT_EVENT_FLAG_METADATA_UPDATED :: 0x0001;
-AVFMT_AVOID_NEG_TS_AUTO :: -1;
-AVFMT_AVOID_NEG_TS_DISABLED :: 0x0;
-AVFMT_AVOID_NEG_TS_MAKE_NON_NEGATIVE :: 1;
-AVFMT_AVOID_NEG_TS_MAKE_ZERO :: 2;
-AVFMT_PROGCOPY_MATCH_BY_ID :: 1 << 0x0;
-AVFMT_PROGCOPY_MATCH_BY_INDEX :: 1 << 1;
-AVFMT_PROGCOPY_OVERWRITE :: 1 << 8;
-AVSEEK_FLAG_BACKWARD :: 1;
-AVSEEK_FLAG_BYTE :: 2;
-AVSEEK_FLAG_ANY :: 4;
-AVSEEK_FLAG_FRAME :: 8;
-AVSTREAM_INIT_IN_WRITE_HEADER :: 0x0;
-AVSTREAM_INIT_IN_INIT_OUTPUT :: 1;
-AV_FRAME_FILENAME_FLAGS_MULTIPLE :: 1;
-AV_FRAME_FILENAME_FLAGS_IGNORE_TRUNCATION :: 2;
+AVFMT_AVOID_NEG_TS_AUTO :: -1; // Enabled when required by target format
+AVFMT_AVOID_NEG_TS_DISABLED :: 0x0; // Do not shift timestamps even when they are negative.
+AVFMT_AVOID_NEG_TS_MAKE_NON_NEGATIVE :: 1; // Shift timestamps so they are non negative
+AVFMT_AVOID_NEG_TS_MAKE_ZERO :: 2; // Shift timestamps so that they start at 0
+AVFMT_PROGCOPY_MATCH_BY_ID :: 1 << 0x0; // match streams using stream id
+AVFMT_PROGCOPY_MATCH_BY_INDEX :: 1 << 1; // match streams using stream index
+AVFMT_PROGCOPY_OVERWRITE :: 1 << 8; // overwrite pre-existing program having same ID
+AVSEEK_FLAG_BACKWARD :: 1; // seek backward
+AVSEEK_FLAG_BYTE :: 2; // seeking based on position in bytes
+AVSEEK_FLAG_ANY :: 4; // seek to any frame, even non-keyframes
+AVSEEK_FLAG_FRAME :: 8; // seeking based on frame number
+AVSTREAM_INIT_IN_WRITE_HEADER :: 0x0; // stream parameters initialized in avformat_write_header
+AVSTREAM_INIT_IN_INIT_OUTPUT :: 1; // stream parameters initialized in avformat_init_output
+AV_FRAME_FILENAME_FLAGS_MULTIPLE :: 1; // Allow multiple %d
+AV_FRAME_FILENAME_FLAGS_IGNORE_TRUNCATION :: 2; // Ignore truncated output instead of returning an error
 LIBAVCODEC_VERSION_MINOR :: 24;
 LIBAVCODEC_VERSION_MICRO :: 100;
-LIBAVCODEC_BUILD :: cast(s32) (4135012);
+LIBAVCODEC_BUILD :: 4135012;
 // Codec uses only intra compression. Video and audio codecs only.
 AV_CODEC_PROP_INTRA_ONLY :: 1 << 0x0;
 // Codec supports lossy compression. Audio and video codecs only.
@@ -823,7 +821,7 @@ AV_CODEC_FLAG_BITEXACT :: 1 << 23;
 AV_CODEC_FLAG_AC_PRED :: 1 << 24;
 // interlaced motion estimation
 AV_CODEC_FLAG_INTERLACED_ME :: 1 << 29;
-AV_CODEC_FLAG_CLOSED_GOP :: 1 << 31;
+AV_CODEC_FLAG_CLOSED_GOP :: cast(u32) (0x80000000);
 // Allow non spec compliant speedup tricks.
 AV_CODEC_FLAG2_FAST :: 1 << 0x0;
 // Skip bitstream encoding.
@@ -846,7 +844,7 @@ AV_CODEC_FLAG2_SKIP_MANUAL :: 1 << 29;
 AV_CODEC_FLAG2_RO_FLUSH_NOOP :: 1 << 30;
 // Generate/parse ICC profiles on encode/decode, as appropriate for the type of file. No effect on
 // codecs which cannot contain embedded ICC profiles, or when compiled without support for lcms2.
-AV_CODEC_FLAG2_ICC_PROFILES :: 1 << 31;
+AV_CODEC_FLAG2_ICC_PROFILES :: cast(u32) (0x80000000);
 // Exported side data. These flags can be passed in AVCodecContext.export_side_data before
 // initialization.
 //
@@ -869,9 +867,9 @@ AV_GET_ENCODE_BUFFER_FLAG_REF :: 1 << 0x0;
 // this may deliver frames earlier than the advertised `AVCodecContext.delay`. No effect when frame
 // threading is disabled, or on encoding.
 AV_CODEC_RECEIVE_FRAME_FLAG_SYNCHRONOUS :: 1 << 0x0;
-SLICE_FLAG_CODED_ORDER :: 0x0001;
-SLICE_FLAG_ALLOW_FIELD :: 0x0002;
-SLICE_FLAG_ALLOW_PLANE :: 0x0004;
+SLICE_FLAG_CODED_ORDER :: 0x0001; // draw_horiz_band() is called in coded order instead of display
+SLICE_FLAG_ALLOW_FIELD :: 0x0002; // allow draw_horiz_band() with field slices (MPEG-2 field pics)
+SLICE_FLAG_ALLOW_PLANE :: 0x0004; // allow draw_horiz_band() with 1 component at a time (SVQ1)
 FF_CMP_SAD :: 0x0;
 FF_CMP_SSE :: 1;
 FF_CMP_SATD :: 2;
@@ -889,11 +887,11 @@ FF_CMP_DCTMAX :: 13;
 FF_CMP_DCT264 :: 14;
 FF_CMP_MEDIAN_SAD :: 15;
 FF_CMP_CHROMA :: 256;
-FF_MB_DECISION_SIMPLE :: 0x0;
-FF_MB_DECISION_BITS :: 1;
-FF_MB_DECISION_RD :: 2;
+FF_MB_DECISION_SIMPLE :: 0x0; // uses mb_cmp
+FF_MB_DECISION_BITS :: 1; // chooses the one which needs the fewest bits
+FF_MB_DECISION_RD :: 2; // rate distortion
 FF_COMPRESSION_DEFAULT :: -1;
-FF_BUG_AUTODETECT :: 1;
+FF_BUG_AUTODETECT :: 1; // autodetection
 FF_BUG_XVID_ILACE :: 4;
 FF_BUG_UMP4 :: 8;
 FF_BUG_NO_PADDING :: 16;
@@ -905,10 +903,10 @@ FF_BUG_DIRECT_BLOCKSIZE :: 512;
 FF_BUG_EDGE :: 1024;
 FF_BUG_HPEL_CHROMA :: 2048;
 FF_BUG_DC_CLIP :: 4096;
-FF_BUG_MS :: 8192;
+FF_BUG_MS :: 8192; // Work around various bugs in Microsoft's broken decoders.
 FF_BUG_TRUNCATED :: 16384;
 FF_BUG_IEDGE :: 32768;
-FF_BUG_H264_DP_NNZ :: 65536;
+FF_BUG_H264_DP_NNZ :: 65536; // H.264: JM's nC derivation for partitioned slices.
 FF_EC_GUESS_MVS :: 1;
 FF_EC_DEBLOCK :: 2;
 FF_EC_FAVOR_INTER :: 256;
@@ -949,12 +947,12 @@ FF_IDCT_SIMPLEARMV6 :: 17;
 FF_IDCT_FAAN :: 20;
 FF_IDCT_SIMPLENEON :: 22;
 FF_IDCT_SIMPLEAUTO :: 128;
-FF_THREAD_FRAME :: 1;
-FF_THREAD_SLICE :: 2;
-FF_SUB_CHARENC_MODE_DO_NOTHING :: -1;
-FF_SUB_CHARENC_MODE_AUTOMATIC :: 0x0;
-FF_SUB_CHARENC_MODE_PRE_DECODER :: 1;
-FF_SUB_CHARENC_MODE_IGNORE :: 2;
+FF_THREAD_FRAME :: 1; // Decode more than one frame at once
+FF_THREAD_SLICE :: 2; // Decode more than one part of a single frame at once
+FF_SUB_CHARENC_MODE_DO_NOTHING :: -1; // do nothing (demuxer outputs a stream supposed to be already in UTF-8, or the codec is bitmap for instance)
+FF_SUB_CHARENC_MODE_AUTOMATIC :: 0x0; // libavcodec will select the mode itself
+FF_SUB_CHARENC_MODE_PRE_DECODER :: 1; // the AVPacket data needs to be recoded to UTF-8 before being fed to the decoder, requires iconv
+FF_SUB_CHARENC_MODE_IGNORE :: 2; // neither convert the subtitles, nor check them for valid UTF-8
 // HWAccel is experimental and is thus avoided in favor of non experimental codecs
 AV_HWACCEL_CODEC_CAP_EXPERIMENTAL :: 0x0200;
 // Hardware acceleration should be used for decoding even if the codec level used is unknown or
@@ -1016,7 +1014,7 @@ AV_BSF_FLAG_METADATA_ONLY :: 1 << 2;
 LIBAVFILTER_VERSION_MAJOR :: 12;
 LIBAVFILTER_VERSION_MINOR :: 8;
 LIBAVFILTER_VERSION_MICRO :: 100;
-LIBAVFILTER_BUILD :: cast(s32) (788580);
+LIBAVFILTER_BUILD :: 788580;
 // The number of the filter inputs is not determined just by AVFilter.inputs. The filter might add
 // additional inputs during initialization depending on the options supplied to it.
 AVFILTER_FLAG_DYNAMIC_INPUTS :: 1 << 0x0;
@@ -1056,8 +1054,8 @@ AVFILTER_FLAG_SUPPORT_TIMELINE_INTERNAL :: 1 << 17;
 AVFILTER_FLAG_SUPPORT_TIMELINE :: AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC | AVFILTER_FLAG_SUPPORT_TIMELINE_INTERNAL;
 // Process multiple parts of the frame concurrently.
 AVFILTER_THREAD_SLICE :: 1 << 0x0;
-AVFILTER_CMD_FLAG_ONE :: 1;
-AVFILTER_CMD_FLAG_FAST :: 2;
+AVFILTER_CMD_FLAG_ONE :: 1; // Stop once a filter understood the command (for target=all for example), fast filters are favored automatically
+AVFILTER_CMD_FLAG_FAST :: 2; // Only execute command when its fast (like a video out that supports contrast adjustment in hw)
 // Tell av_buffersink_get_buffer_ref() to read video/samples buffer reference, but not remove it
 // from the buffer. This is useful if you need only to read a video/samples buffer, without to fetch
 // it.
@@ -1070,7 +1068,7 @@ AV_BUFFERSINK_FLAG_NO_REQUEST :: 2;
 LIBSWSCALE_VERSION_MAJOR :: 10;
 LIBSWSCALE_VERSION_MINOR :: 5;
 LIBSWSCALE_VERSION_MICRO :: 100;
-LIBSWSCALE_BUILD :: cast(s32) (656740);
+LIBSWSCALE_BUILD :: 656740;
 // Extra parameters for fine-tuning certain scalers.
 SWS_NUM_SCALER_PARAMS :: 2;
 // Filter kernel cut-off value. Values below this (absolute) magnitude are cut off from the main
@@ -1093,8 +1091,8 @@ SWS_CS_BT2020 :: 9;
 LIBSWRESAMPLE_VERSION_MAJOR :: 7;
 LIBSWRESAMPLE_VERSION_MINOR :: 6;
 LIBSWRESAMPLE_VERSION_MICRO :: 100;
-LIBSWRESAMPLE_BUILD :: cast(s32) (460388);
-SWR_FLAG_RESAMPLE :: 1;
+LIBSWRESAMPLE_BUILD :: 460388;
+SWR_FLAG_RESAMPLE :: 1; // Force resampling even if equal sample rate
 // Pixel format is big-endian.
 AV_PIX_FMT_FLAG_BE :: 1 << 0x0;
 // Pixel format has a palette in data[1], values are indexes in this palette.
@@ -1121,14 +1119,14 @@ AV_PIX_FMT_FLAG_BAYER :: 1 << 8;
 AV_PIX_FMT_FLAG_FLOAT :: 1 << 9;
 // The pixel format contains XYZ-like data (as opposed to YUV/RGB/grayscale).
 AV_PIX_FMT_FLAG_XYZ :: 1 << 10;
-FF_LOSS_RESOLUTION :: 0x0001;
-FF_LOSS_DEPTH :: 0x0002;
-FF_LOSS_COLORSPACE :: 0x0004;
-FF_LOSS_ALPHA :: 0x0008;
-FF_LOSS_COLORQUANT :: 0x0010;
-FF_LOSS_CHROMA :: 0x0020;
-FF_LOSS_EXCESS_RESOLUTION :: 0x0040;
-FF_LOSS_EXCESS_DEPTH :: 0x0080;
+FF_LOSS_RESOLUTION :: 0x0001; // < loss due to resolution change
+FF_LOSS_DEPTH :: 0x0002; // < loss due to color depth change
+FF_LOSS_COLORSPACE :: 0x0004; // < loss due to color space conversion
+FF_LOSS_ALPHA :: 0x0008; // < loss of alpha bits
+FF_LOSS_COLORQUANT :: 0x0010; // < loss due to color quantization
+FF_LOSS_CHROMA :: 0x0020; // < loss of chroma (e.g. RGB to gray conversion)
+FF_LOSS_EXCESS_RESOLUTION :: 0x0040; // < loss due to unneeded extra resolution
+FF_LOSS_EXCESS_DEPTH :: 0x0080; // < loss due to unneeded extra color depth
 // A generic parameter which can be set by the user for muxing or encoding.
 AV_OPT_FLAG_ENCODING_PARAM :: 1 << 0x0;
 // A generic parameter which can be set by the user for demuxing or decoding.
@@ -1169,11 +1167,11 @@ AV_OPT_ARRAY_REPLACE :: 1 << 3;
 //
 // See also: AVOptionRanges for details.
 AV_OPT_MULTI_COMPONENT_RANGE :: 1 << 12;
-AV_OPT_SERIALIZE_SKIP_DEFAULTS :: 0x00000001;
+AV_OPT_SERIALIZE_SKIP_DEFAULTS :: 0x00000001; // Serialize options that are not set to default values only.
 // Match only options with the exact @ref AVOption.flags flags in @ref opt_flags, for exclusion or
 // inclusion in serialization.
 AV_OPT_SERIALIZE_OPT_FLAGS_EXACT :: 0x00000002;
-AV_OPT_SERIALIZE_SEARCH_CHILDREN :: 0x00000004;
+AV_OPT_SERIALIZE_SEARCH_CHILDREN :: 0x00000004; // Serialize options in possible children of the given object.
 // Serialize options with @ref AVOption.flags flags not in @ref opt_flags.
 AV_OPT_SERIALIZE_OPT_FLAGS_EXCLUDE :: 0x00000008;
 // Return the LIBAVUTIL_VERSION_INT constant.
@@ -1709,6 +1707,21 @@ AVRounding :: enum u32 {
  AV_ROUND_UP :: UP;
  NEAR_INF :: cast(u32) (5); // Round to nearest and halfway cases away from zero.
  AV_ROUND_NEAR_INF :: NEAR_INF;
+// Flag telling rescaling functions to pass `INT64_MIN`/`MAX` through unchanged, avoiding special
+// cases for #AV_NOPTS_VALUE.
+//
+// Unlike other values of the enumeration AVRounding, this value is a bitmask that must be used in
+// conjunction with another value of the enumeration through a bitwise OR, in order to set behavior
+// for normal cases.
+//
+// code{.c} av_rescale_rnd(3, 1, 2, AV_ROUND_UP | AV_ROUND_PASS_MINMAX); // Rescaling 3: //
+// Calculating 3 * 1 / 2 // 3 / 2 is rounded up to 2 // => 2
+//
+// av_rescale_rnd(AV_NOPTS_VALUE, 1, 2, AV_ROUND_UP | AV_ROUND_PASS_MINMAX); // Rescaling
+// AV_NOPTS_VALUE: // AV_NOPTS_VALUE == INT64_MIN // AV_NOPTS_VALUE is passed through // =>
+// AV_NOPTS_VALUE
+//
+// endcode
  PASS_MINMAX :: cast(u32) (8192);
  AV_ROUND_PASS_MINMAX :: PASS_MINMAX;
 }
@@ -1859,6 +1872,9 @@ AVClassCategory :: enum u32 {
  AV_CLASS_CATEGORY_NB :: NB;
 }
 AVClassStateFlags :: enum u32 {
+// Object initialization has finished and it is now in the 'runtime' stage. This affects e.g. what
+// options can be set on the object (only AV_OPT_FLAG_RUNTIME_PARAM options can be set on
+// initialized objects).
  AV_CLASS_STATE_INITIALIZED :: cast(u32) (1);
 }
 // List of AVOptionRange structs.
@@ -1903,38 +1919,6 @@ AVClass :: struct {
 // A pointer to a function which returns the name of a context instance ctx associated with the
 // class.
  item_name: (ctx: *void) -> *u8 #c_call;
-// AVOption
- AVOption :: struct {
-  name: *u8 #align 8;
-// short English help text
-//
-// todo What about other languages?
-  help: *u8;
-// Native access only.
-//
-// The offset relative to the context structure where the option value is stored. It should be 0
-// for named constants.
-  offset: s32;
-  type: AVOptionType;
-  default_val: union {
-   i64: s64 #align 8;
-   dbl: float64;
-   str: *u8;
-// TODO those are unused now
-   q: AVRational;
-// Used for AV_OPT_TYPE_FLAG_ARRAY options. May be NULL.
-//
-// Foreign access to some members allowed, as noted in AVOptionArrayDef documentation.
-   arr: *AVOptionArrayDef;
-  };
-  min: float64; // minimum valid value for the option
-  max: float64; // maximum valid value for the option
-// A combination of AV_OPT_FLAG_*.
-  flags: s32;
-// The logical unit to which the option belongs. Non-constant options and corresponding named
-// constants share the same unit. May be NULL.
-  unit: *u8;
- }
 // An array of options for the structure or NULL. When non-NULL, the array must be terminated by an
 // option with a NULL name.
 //
@@ -2091,11 +2075,11 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_YUV410P :: YUV410P;
  YUV411P :: cast(s32) (7); // planar YUV 4:1:1, 12bpp, (1 Cr & Cb sample per 4x1 Y samples)
  AV_PIX_FMT_YUV411P :: YUV411P;
- GRAY8 :: cast(s32) (8); //        Y        ,  8bpp
+ GRAY8 :: cast(s32) (8); // Y , 8bpp
  AV_PIX_FMT_GRAY8 :: GRAY8;
- MONOWHITE :: cast(s32) (9); //        Y        ,  1bpp, 0 is white, 1 is black, in each byte pixels are ordered from the msb to the lsb
+ MONOWHITE :: cast(s32) (9); // Y , 1bpp, 0 is white, 1 is black, in each byte pixels are ordered from the msb to the lsb
  AV_PIX_FMT_MONOWHITE :: MONOWHITE;
- MONOBLACK :: cast(s32) (10); //        Y        ,  1bpp, 0 is black, 1 is white, in each byte pixels are ordered from the msb to the lsb
+ MONOBLACK :: cast(s32) (10); // Y , 1bpp, 0 is black, 1 is white, in each byte pixels are ordered from the msb to the lsb
  AV_PIX_FMT_MONOBLACK :: MONOBLACK;
  PAL8 :: cast(s32) (11); // 8 bits with AV_PIX_FMT_RGB32 palette
  AV_PIX_FMT_PAL8 :: PAL8;
@@ -2125,6 +2109,7 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_NV12 :: NV12;
  NV21 :: cast(s32) (24); // as above, but U and V bytes are swapped
  AV_PIX_FMT_NV21 :: NV21;
+
  ARGB :: cast(s32) (25); // packed ARGB 8:8:8:8, 32bpp, ARGBARGB...
  AV_PIX_FMT_ARGB :: ARGB;
  RGBA :: cast(s32) (26); // packed RGBA 8:8:8:8, 32bpp, RGBARGBA...
@@ -2133,9 +2118,10 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_ABGR :: ABGR;
  BGRA :: cast(s32) (28); // packed BGRA 8:8:8:8, 32bpp, BGRABGRA...
  AV_PIX_FMT_BGRA :: BGRA;
- GRAY16BE :: cast(s32) (29); //        Y        , 16bpp, big-endian
+
+ GRAY16BE :: cast(s32) (29); // Y , 16bpp, big-endian
  AV_PIX_FMT_GRAY16BE :: GRAY16BE;
- GRAY16LE :: cast(s32) (30); //        Y        , 16bpp, little-endian
+ GRAY16LE :: cast(s32) (30); // Y , 16bpp, little-endian
  AV_PIX_FMT_GRAY16LE :: GRAY16LE;
  YUV440P :: cast(s32) (31); // planar YUV 4:4:0 (1 Cr & Cb sample per 1x2 Y samples)
  AV_PIX_FMT_YUV440P :: YUV440P;
@@ -2147,6 +2133,7 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_RGB48BE :: RGB48BE;
  RGB48LE :: cast(s32) (35); // packed RGB 16:16:16, 48bpp, 16R, 16G, 16B, the 2-byte value for each R/G/B component is stored as little-endian
  AV_PIX_FMT_RGB48LE :: RGB48LE;
+
  RGB565BE :: cast(s32) (36); // packed RGB 5:6:5, 16bpp, (msb) 5R 6G 5B(lsb), big-endian
  AV_PIX_FMT_RGB565BE :: RGB565BE;
  RGB565LE :: cast(s32) (37); // packed RGB 5:6:5, 16bpp, (msb) 5R 6G 5B(lsb), little-endian
@@ -2155,6 +2142,7 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_RGB555BE :: RGB555BE;
  RGB555LE :: cast(s32) (39); // packed RGB 5:5:5, 16bpp, (msb)1X 5R 5G 5B(lsb), little-endian, X=unused/undefined
  AV_PIX_FMT_RGB555LE :: RGB555LE;
+
  BGR565BE :: cast(s32) (40); // packed BGR 5:6:5, 16bpp, (msb) 5B 6G 5R(lsb), big-endian
  AV_PIX_FMT_BGR565BE :: BGR565BE;
  BGR565LE :: cast(s32) (41); // packed BGR 5:6:5, 16bpp, (msb) 5B 6G 5R(lsb), little-endian
@@ -2163,8 +2151,11 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_BGR555BE :: BGR555BE;
  BGR555LE :: cast(s32) (43); // packed BGR 5:5:5, 16bpp, (msb)1X 5B 5G 5R(lsb), little-endian, X=unused/undefined
  AV_PIX_FMT_BGR555LE :: BGR555LE;
+
+// Hardware acceleration through VA-API, data[3] contains a VASurfaceID.
  VAAPI :: cast(s32) (44);
  AV_PIX_FMT_VAAPI :: VAAPI;
+
  YUV420P16LE :: cast(s32) (45); // planar YUV 4:2:0, 24bpp, (1 Cr & Cb sample per 2x2 Y samples), little-endian
  AV_PIX_FMT_YUV420P16LE :: YUV420P16LE;
  YUV420P16BE :: cast(s32) (46); // planar YUV 4:2:0, 24bpp, (1 Cr & Cb sample per 2x2 Y samples), big-endian
@@ -2179,6 +2170,7 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_YUV444P16BE :: YUV444P16BE;
  DXVA2_VLD :: cast(s32) (51); // HW decoding through DXVA2, Picture.data[3] contains a LPDIRECT3DSURFACE9 pointer
  AV_PIX_FMT_DXVA2_VLD :: DXVA2_VLD;
+
  RGB444LE :: cast(s32) (52); // packed RGB 4:4:4, 16bpp, (msb)4X 4R 4G 4B(lsb), little-endian, X=unused/undefined
  AV_PIX_FMT_RGB444LE :: RGB444LE;
  RGB444BE :: cast(s32) (53); // packed RGB 4:4:4, 16bpp, (msb)4X 4R 4G 4B(lsb), big-endian, X=unused/undefined
@@ -2189,14 +2181,17 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_BGR444BE :: BGR444BE;
  YA8 :: cast(s32) (56); // 8 bits gray, 8 bits alpha
  AV_PIX_FMT_YA8 :: YA8;
+
  Y400A :: cast(s32) (56); // alias for AV_PIX_FMT_YA8
  AV_PIX_FMT_Y400A :: Y400A;
  GRAY8A :: cast(s32) (56); // alias for AV_PIX_FMT_YA8
  AV_PIX_FMT_GRAY8A :: GRAY8A;
+
  BGR48BE :: cast(s32) (57); // packed RGB 16:16:16, 48bpp, 16B, 16G, 16R, the 2-byte value for each R/G/B component is stored as big-endian
  AV_PIX_FMT_BGR48BE :: BGR48BE;
  BGR48LE :: cast(s32) (58); // packed RGB 16:16:16, 48bpp, 16B, 16G, 16R, the 2-byte value for each R/G/B component is stored as little-endian
  AV_PIX_FMT_BGR48LE :: BGR48LE;
+
  YUV420P9BE :: cast(s32) (59); // planar YUV 4:2:0, 13.5bpp, (1 Cr & Cb sample per 2x2 Y samples), big-endian
  AV_PIX_FMT_YUV420P9BE :: YUV420P9BE;
  YUV420P9LE :: cast(s32) (60); // planar YUV 4:2:0, 13.5bpp, (1 Cr & Cb sample per 2x2 Y samples), little-endian
@@ -2277,8 +2272,10 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_YUVA444P16BE :: YUVA444P16BE;
  YUVA444P16LE :: cast(s32) (97); // planar YUV 4:4:4 64bpp, (1 Cr & Cb sample per 1x1 Y & A samples, little-endian)
  AV_PIX_FMT_YUVA444P16LE :: YUVA444P16LE;
+
  VDPAU :: cast(s32) (98); // HW acceleration through VDPAU, Picture.data[3] contains a VdpVideoSurface
  AV_PIX_FMT_VDPAU :: VDPAU;
+
  XYZ12LE :: cast(s32) (99); // packed XYZ 4:4:4, 36 bpp, (msb) 12X, 12Y, 12Z (lsb), the 2-byte value for each X/Y/Z is stored as little-endian, the 4 lower bits are set to 0
  AV_PIX_FMT_XYZ12LE :: XYZ12LE;
  XYZ12BE :: cast(s32) (100); // packed XYZ 4:4:4, 36 bpp, (msb) 12X, 12Y, 12Z (lsb), the 2-byte value for each X/Y/Z is stored as big-endian, the 4 lower bits are set to 0
@@ -2289,6 +2286,7 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_NV20LE :: NV20LE;
  NV20BE :: cast(s32) (103); // interleaved chroma YUV 4:2:2, 20bpp, (1 Cr & Cb sample per 2x1 Y samples), big-endian
  AV_PIX_FMT_NV20BE :: NV20BE;
+
  RGBA64BE :: cast(s32) (104); // packed RGBA 16:16:16:16, 64bpp, 16R, 16G, 16B, 16A, the 2-byte value for each R/G/B/A component is stored as big-endian
  AV_PIX_FMT_RGBA64BE :: RGBA64BE;
  RGBA64LE :: cast(s32) (105); // packed RGBA 16:16:16:16, 64bpp, 16R, 16G, 16B, 16A, the 2-byte value for each R/G/B/A component is stored as little-endian
@@ -2297,26 +2295,56 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_BGRA64BE :: BGRA64BE;
  BGRA64LE :: cast(s32) (107); // packed RGBA 16:16:16:16, 64bpp, 16B, 16G, 16R, 16A, the 2-byte value for each R/G/B/A component is stored as little-endian
  AV_PIX_FMT_BGRA64LE :: BGRA64LE;
+
  YVYU422 :: cast(s32) (108); // packed YUV 4:2:2, 16bpp, Y0 Cr Y1 Cb
  AV_PIX_FMT_YVYU422 :: YVYU422;
+
  YA16BE :: cast(s32) (109); // 16 bits gray, 16 bits alpha (big-endian)
  AV_PIX_FMT_YA16BE :: YA16BE;
  YA16LE :: cast(s32) (110); // 16 bits gray, 16 bits alpha (little-endian)
  AV_PIX_FMT_YA16LE :: YA16LE;
+
  GBRAP :: cast(s32) (111); // planar GBRA 4:4:4:4 32bpp
  AV_PIX_FMT_GBRAP :: GBRAP;
  GBRAP16BE :: cast(s32) (112); // planar GBRA 4:4:4:4 64bpp, big-endian
  AV_PIX_FMT_GBRAP16BE :: GBRAP16BE;
  GBRAP16LE :: cast(s32) (113); // planar GBRA 4:4:4:4 64bpp, little-endian
  AV_PIX_FMT_GBRAP16LE :: GBRAP16LE;
+// HW acceleration through QSV, data[3] contains a pointer to the mfxFrameSurface1 structure.
+//
+// Before FFmpeg 5.0: mfxFrameSurface1.Data.MemId contains a pointer when importing the following
+// frames as QSV frames:
+//
+// VAAPI: mfxFrameSurface1.Data.MemId contains a pointer to VASurfaceID
+//
+// DXVA2: mfxFrameSurface1.Data.MemId contains a pointer to IDirect3DSurface9
+//
+// FFmpeg 5.0 and above: mfxFrameSurface1.Data.MemId contains a pointer to the mfxHDLPair structure
+// when importing the following frames as QSV frames:
+//
+// VAAPI: mfxHDLPair.first contains a VASurfaceID pointer. mfxHDLPair.second is always
+// MFX_INFINITE.
+//
+// DXVA2: mfxHDLPair.first contains IDirect3DSurface9 pointer. mfxHDLPair.second is always
+// MFX_INFINITE.
+//
+// D3D11: mfxHDLPair.first contains a ID3D11Texture2D pointer. mfxHDLPair.second contains the
+// texture array index of the frame if the ID3D11Texture2D is an array texture, or always
+// MFX_INFINITE if it is a normal texture.
  QSV :: cast(s32) (114);
  AV_PIX_FMT_QSV :: QSV;
+// HW acceleration though MMAL, data[3] contains a pointer to the MMAL_BUFFER_HEADER_T structure.
  MMAL :: cast(s32) (115);
  AV_PIX_FMT_MMAL :: MMAL;
+
  D3D11VA_VLD :: cast(s32) (116); // HW decoding through Direct3D11 via old API, Picture.data[3] contains a ID3D11VideoDecoderOutputView pointer
  AV_PIX_FMT_D3D11VA_VLD :: D3D11VA_VLD;
+
+// HW acceleration through CUDA. data[i] contain CUdeviceptr pointers exactly as for system memory
+// frames.
  CUDA :: cast(s32) (117);
  AV_PIX_FMT_CUDA :: CUDA;
+
  _0RGB :: cast(s32) (118); // packed RGB 8:8:8, 32bpp, XRGBXRGB... X=unused/undefined
  AV_PIX_FMT_0RGB :: _0RGB;
  RGB0 :: cast(s32) (119); // packed RGB 8:8:8, 32bpp, RGBXRGBX... X=unused/undefined
@@ -2325,6 +2353,7 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_0BGR :: _0BGR;
  BGR0 :: cast(s32) (121); // packed BGR 8:8:8, 32bpp, BGRXBGRX... X=unused/undefined
  AV_PIX_FMT_BGR0 :: BGR0;
+
  YUV420P12BE :: cast(s32) (122); // planar YUV 4:2:0,18bpp, (1 Cr & Cb sample per 2x2 Y samples), big-endian
  AV_PIX_FMT_YUV420P12BE :: YUV420P12BE;
  YUV420P12LE :: cast(s32) (123); // planar YUV 4:2:0,18bpp, (1 Cr & Cb sample per 2x2 Y samples), little-endian
@@ -2359,6 +2388,7 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_GBRP14LE :: GBRP14LE;
  YUVJ411P :: cast(s32) (138); // planar YUV 4:1:1, 12bpp, (1 Cr & Cb sample per 4x1 Y samples) full scale (JPEG), deprecated in favor of AV_PIX_FMT_YUV411P and setting color_range
  AV_PIX_FMT_YUVJ411P :: YUVJ411P;
+
  BAYER_BGGR8 :: cast(s32) (139); // bayer, BGBG..(odd line), GRGR..(even line), 8-bit samples
  AV_PIX_FMT_BAYER_BGGR8 :: BAYER_BGGR8;
  BAYER_RGGB8 :: cast(s32) (140); // bayer, RGRG..(odd line), GBGB..(even line), 8-bit samples
@@ -2383,6 +2413,7 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_BAYER_GRBG16LE :: BAYER_GRBG16LE;
  BAYER_GRBG16BE :: cast(s32) (150); // bayer, GRGR..(odd line), BGBG..(even line), 16-bit samples, big-endian
  AV_PIX_FMT_BAYER_GRBG16BE :: BAYER_GRBG16BE;
+
  YUV440P10LE :: cast(s32) (151); // planar YUV 4:4:0,20bpp, (1 Cr & Cb sample per 1x2 Y samples), little-endian
  AV_PIX_FMT_YUV440P10LE :: YUV440P10LE;
  YUV440P10BE :: cast(s32) (152); // planar YUV 4:4:0,20bpp, (1 Cr & Cb sample per 1x2 Y samples), big-endian
@@ -2395,40 +2426,58 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_AYUV64LE :: AYUV64LE;
  AYUV64BE :: cast(s32) (156); // packed AYUV 4:4:4,64bpp (1 Cr & Cb sample per 1x1 Y & A samples), big-endian
  AV_PIX_FMT_AYUV64BE :: AYUV64BE;
+
  VIDEOTOOLBOX :: cast(s32) (157); // hardware decoding through Videotoolbox
  AV_PIX_FMT_VIDEOTOOLBOX :: VIDEOTOOLBOX;
+
  P010LE :: cast(s32) (158); // like NV12, with 10bpp per component, data in the high bits, zeros in the low bits, little-endian
  AV_PIX_FMT_P010LE :: P010LE;
  P010BE :: cast(s32) (159); // like NV12, with 10bpp per component, data in the high bits, zeros in the low bits, big-endian
  AV_PIX_FMT_P010BE :: P010BE;
+
  GBRAP12BE :: cast(s32) (160); // planar GBR 4:4:4:4 48bpp, big-endian
  AV_PIX_FMT_GBRAP12BE :: GBRAP12BE;
  GBRAP12LE :: cast(s32) (161); // planar GBR 4:4:4:4 48bpp, little-endian
  AV_PIX_FMT_GBRAP12LE :: GBRAP12LE;
+
  GBRAP10BE :: cast(s32) (162); // planar GBR 4:4:4:4 40bpp, big-endian
  AV_PIX_FMT_GBRAP10BE :: GBRAP10BE;
  GBRAP10LE :: cast(s32) (163); // planar GBR 4:4:4:4 40bpp, little-endian
  AV_PIX_FMT_GBRAP10LE :: GBRAP10LE;
+
  MEDIACODEC :: cast(s32) (164); // hardware decoding through MediaCodec
  AV_PIX_FMT_MEDIACODEC :: MEDIACODEC;
- GRAY12BE :: cast(s32) (165); //        Y        , 12bpp, big-endian
+
+ GRAY12BE :: cast(s32) (165); // Y , 12bpp, big-endian
  AV_PIX_FMT_GRAY12BE :: GRAY12BE;
- GRAY12LE :: cast(s32) (166); //        Y        , 12bpp, little-endian
+ GRAY12LE :: cast(s32) (166); // Y , 12bpp, little-endian
  AV_PIX_FMT_GRAY12LE :: GRAY12LE;
- GRAY10BE :: cast(s32) (167); //        Y        , 10bpp, big-endian
+ GRAY10BE :: cast(s32) (167); // Y , 10bpp, big-endian
  AV_PIX_FMT_GRAY10BE :: GRAY10BE;
- GRAY10LE :: cast(s32) (168); //        Y        , 10bpp, little-endian
+ GRAY10LE :: cast(s32) (168); // Y , 10bpp, little-endian
  AV_PIX_FMT_GRAY10LE :: GRAY10LE;
+
  P016LE :: cast(s32) (169); // like NV12, with 16bpp per component, little-endian
  AV_PIX_FMT_P016LE :: P016LE;
  P016BE :: cast(s32) (170); // like NV12, with 16bpp per component, big-endian
  AV_PIX_FMT_P016BE :: P016BE;
+
+// Hardware surfaces for Direct3D11.
+//
+// This is preferred over the legacy AV_PIX_FMT_D3D11VA_VLD. The new D3D11 hwaccel API and
+// filtering support AV_PIX_FMT_D3D11 only.
+//
+// data[0] contains a ID3D11Texture2D pointer, and data[1] contains the texture array index of the
+// frame as intptr_t if the ID3D11Texture2D is an array texture (or always 0 if it's a normal
+// texture).
  D3D11 :: cast(s32) (171);
  AV_PIX_FMT_D3D11 :: D3D11;
- GRAY9BE :: cast(s32) (172); //        Y        , 9bpp, big-endian
+
+ GRAY9BE :: cast(s32) (172); // Y , 9bpp, big-endian
  AV_PIX_FMT_GRAY9BE :: GRAY9BE;
- GRAY9LE :: cast(s32) (173); //        Y        , 9bpp, little-endian
+ GRAY9LE :: cast(s32) (173); // Y , 9bpp, little-endian
  AV_PIX_FMT_GRAY9LE :: GRAY9LE;
+
  GBRPF32BE :: cast(s32) (174); // IEEE-754 single precision planar GBR 4:4:4, 96bpp, big-endian
  AV_PIX_FMT_GBRPF32BE :: GBRPF32BE;
  GBRPF32LE :: cast(s32) (175); // IEEE-754 single precision planar GBR 4:4:4, 96bpp, little-endian
@@ -2437,18 +2486,29 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_GBRAPF32BE :: GBRAPF32BE;
  GBRAPF32LE :: cast(s32) (177); // IEEE-754 single precision planar GBRA 4:4:4:4, 128bpp, little-endian
  AV_PIX_FMT_GBRAPF32LE :: GBRAPF32LE;
+
+// DRM-managed buffers exposed through PRIME buffer sharing.
+//
+// data[0] points to an AVDRMFrameDescriptor.
  DRM_PRIME :: cast(s32) (178);
  AV_PIX_FMT_DRM_PRIME :: DRM_PRIME;
+// Hardware surfaces for OpenCL.
+//
+// data[i] contain 2D image objects (typed in C as cl_mem, used in OpenCL as image2d_t) for each
+// plane of the surface.
  OPENCL :: cast(s32) (179);
  AV_PIX_FMT_OPENCL :: OPENCL;
- GRAY14BE :: cast(s32) (180); //        Y        , 14bpp, big-endian
+
+ GRAY14BE :: cast(s32) (180); // Y , 14bpp, big-endian
  AV_PIX_FMT_GRAY14BE :: GRAY14BE;
- GRAY14LE :: cast(s32) (181); //        Y        , 14bpp, little-endian
+ GRAY14LE :: cast(s32) (181); // Y , 14bpp, little-endian
  AV_PIX_FMT_GRAY14LE :: GRAY14LE;
+
  GRAYF32BE :: cast(s32) (182); // IEEE-754 single precision Y, 32bpp, big-endian
  AV_PIX_FMT_GRAYF32BE :: GRAYF32BE;
  GRAYF32LE :: cast(s32) (183); // IEEE-754 single precision Y, 32bpp, little-endian
  AV_PIX_FMT_GRAYF32LE :: GRAYF32LE;
+
  YUVA422P12BE :: cast(s32) (184); // planar YUV 4:2:2,24bpp, (1 Cr & Cb sample per 2x1 Y samples), 12b alpha, big-endian
  AV_PIX_FMT_YUVA422P12BE :: YUVA422P12BE;
  YUVA422P12LE :: cast(s32) (185); // planar YUV 4:2:2,24bpp, (1 Cr & Cb sample per 2x1 Y samples), 12b alpha, little-endian
@@ -2457,16 +2517,23 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_YUVA444P12BE :: YUVA444P12BE;
  YUVA444P12LE :: cast(s32) (187); // planar YUV 4:4:4,36bpp, (1 Cr & Cb sample per 1x1 Y samples), 12b alpha, little-endian
  AV_PIX_FMT_YUVA444P12LE :: YUVA444P12LE;
+
  NV24 :: cast(s32) (188); // planar YUV 4:4:4, 24bpp, 1 plane for Y and 1 plane for the UV components, which are interleaved (first byte U and the following byte V)
  AV_PIX_FMT_NV24 :: NV24;
  NV42 :: cast(s32) (189); // as above, but U and V bytes are swapped
  AV_PIX_FMT_NV42 :: NV42;
+
+// Vulkan hardware images.
+//
+// data[0] points to an AVVkFrame
  VULKAN :: cast(s32) (190);
  AV_PIX_FMT_VULKAN :: VULKAN;
+
  Y210BE :: cast(s32) (191); // packed YUV 4:2:2 like YUYV422, 20bpp, data in the high bits, big-endian
  AV_PIX_FMT_Y210BE :: Y210BE;
  Y210LE :: cast(s32) (192); // packed YUV 4:2:2 like YUYV422, 20bpp, data in the high bits, little-endian
  AV_PIX_FMT_Y210LE :: Y210LE;
+
  X2RGB10LE :: cast(s32) (193); // packed RGB 10:10:10, 30bpp, (msb)2X 10R 10G 10B(lsb), little-endian, X=unused/undefined
  AV_PIX_FMT_X2RGB10LE :: X2RGB10LE;
  X2RGB10BE :: cast(s32) (194); // packed RGB 10:10:10, 30bpp, (msb)2X 10R 10G 10B(lsb), big-endian, X=unused/undefined
@@ -2475,98 +2542,128 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_X2BGR10LE :: X2BGR10LE;
  X2BGR10BE :: cast(s32) (196); // packed BGR 10:10:10, 30bpp, (msb)2X 10B 10G 10R(lsb), big-endian, X=unused/undefined
  AV_PIX_FMT_X2BGR10BE :: X2BGR10BE;
+
  P210BE :: cast(s32) (197); // interleaved chroma YUV 4:2:2, 20bpp, data in the high bits, big-endian
  AV_PIX_FMT_P210BE :: P210BE;
  P210LE :: cast(s32) (198); // interleaved chroma YUV 4:2:2, 20bpp, data in the high bits, little-endian
  AV_PIX_FMT_P210LE :: P210LE;
+
  P410BE :: cast(s32) (199); // interleaved chroma YUV 4:4:4, 30bpp, data in the high bits, big-endian
  AV_PIX_FMT_P410BE :: P410BE;
  P410LE :: cast(s32) (200); // interleaved chroma YUV 4:4:4, 30bpp, data in the high bits, little-endian
  AV_PIX_FMT_P410LE :: P410LE;
+
  P216BE :: cast(s32) (201); // interleaved chroma YUV 4:2:2, 32bpp, big-endian
  AV_PIX_FMT_P216BE :: P216BE;
  P216LE :: cast(s32) (202); // interleaved chroma YUV 4:2:2, 32bpp, little-endian
  AV_PIX_FMT_P216LE :: P216LE;
+
  P416BE :: cast(s32) (203); // interleaved chroma YUV 4:4:4, 48bpp, big-endian
  AV_PIX_FMT_P416BE :: P416BE;
  P416LE :: cast(s32) (204); // interleaved chroma YUV 4:4:4, 48bpp, little-endian
  AV_PIX_FMT_P416LE :: P416LE;
+
  VUYA :: cast(s32) (205); // packed VUYA 4:4:4:4, 32bpp (1 Cr & Cb sample per 1x1 Y & A samples), VUYAVUYA...
  AV_PIX_FMT_VUYA :: VUYA;
+
  RGBAF16BE :: cast(s32) (206); // IEEE-754 half precision packed RGBA 16:16:16:16, 64bpp, RGBARGBA..., big-endian
  AV_PIX_FMT_RGBAF16BE :: RGBAF16BE;
  RGBAF16LE :: cast(s32) (207); // IEEE-754 half precision packed RGBA 16:16:16:16, 64bpp, RGBARGBA..., little-endian
  AV_PIX_FMT_RGBAF16LE :: RGBAF16LE;
+
  VUYX :: cast(s32) (208); // packed VUYX 4:4:4:4, 32bpp, Variant of VUYA where alpha channel is left undefined
  AV_PIX_FMT_VUYX :: VUYX;
+
  P012LE :: cast(s32) (209); // like NV12, with 12bpp per component, data in the high bits, zeros in the low bits, little-endian
  AV_PIX_FMT_P012LE :: P012LE;
  P012BE :: cast(s32) (210); // like NV12, with 12bpp per component, data in the high bits, zeros in the low bits, big-endian
  AV_PIX_FMT_P012BE :: P012BE;
+
  Y212BE :: cast(s32) (211); // packed YUV 4:2:2 like YUYV422, 24bpp, data in the high bits, zeros in the low bits, big-endian
  AV_PIX_FMT_Y212BE :: Y212BE;
  Y212LE :: cast(s32) (212); // packed YUV 4:2:2 like YUYV422, 24bpp, data in the high bits, zeros in the low bits, little-endian
  AV_PIX_FMT_Y212LE :: Y212LE;
+
  XV30BE :: cast(s32) (213); // packed XVYU 4:4:4, 32bpp, (msb)2X 10V 10Y 10U(lsb), big-endian, variant of Y410 where alpha channel is left undefined
  AV_PIX_FMT_XV30BE :: XV30BE;
  XV30LE :: cast(s32) (214); // packed XVYU 4:4:4, 32bpp, (msb)2X 10V 10Y 10U(lsb), little-endian, variant of Y410 where alpha channel is left undefined
  AV_PIX_FMT_XV30LE :: XV30LE;
+
  XV36BE :: cast(s32) (215); // packed XVYU 4:4:4, 48bpp, data in the high bits, zeros in the low bits, big-endian, variant of Y412 where alpha channel is left undefined
  AV_PIX_FMT_XV36BE :: XV36BE;
  XV36LE :: cast(s32) (216); // packed XVYU 4:4:4, 48bpp, data in the high bits, zeros in the low bits, little-endian, variant of Y412 where alpha channel is left undefined
  AV_PIX_FMT_XV36LE :: XV36LE;
+
  RGBF32BE :: cast(s32) (217); // IEEE-754 single precision packed RGB 32:32:32, 96bpp, RGBRGB..., big-endian
  AV_PIX_FMT_RGBF32BE :: RGBF32BE;
  RGBF32LE :: cast(s32) (218); // IEEE-754 single precision packed RGB 32:32:32, 96bpp, RGBRGB..., little-endian
  AV_PIX_FMT_RGBF32LE :: RGBF32LE;
+
  RGBAF32BE :: cast(s32) (219); // IEEE-754 single precision packed RGBA 32:32:32:32, 128bpp, RGBARGBA..., big-endian
  AV_PIX_FMT_RGBAF32BE :: RGBAF32BE;
  RGBAF32LE :: cast(s32) (220); // IEEE-754 single precision packed RGBA 32:32:32:32, 128bpp, RGBARGBA..., little-endian
  AV_PIX_FMT_RGBAF32LE :: RGBAF32LE;
+
  P212BE :: cast(s32) (221); // interleaved chroma YUV 4:2:2, 24bpp, data in the high bits, big-endian
  AV_PIX_FMT_P212BE :: P212BE;
  P212LE :: cast(s32) (222); // interleaved chroma YUV 4:2:2, 24bpp, data in the high bits, little-endian
  AV_PIX_FMT_P212LE :: P212LE;
+
  P412BE :: cast(s32) (223); // interleaved chroma YUV 4:4:4, 36bpp, data in the high bits, big-endian
  AV_PIX_FMT_P412BE :: P412BE;
  P412LE :: cast(s32) (224); // interleaved chroma YUV 4:4:4, 36bpp, data in the high bits, little-endian
  AV_PIX_FMT_P412LE :: P412LE;
+
  GBRAP14BE :: cast(s32) (225); // planar GBR 4:4:4:4 56bpp, big-endian
  AV_PIX_FMT_GBRAP14BE :: GBRAP14BE;
  GBRAP14LE :: cast(s32) (226); // planar GBR 4:4:4:4 56bpp, little-endian
  AV_PIX_FMT_GBRAP14LE :: GBRAP14LE;
+
+// Hardware surfaces for Direct3D 12.
+//
+// data[0] points to an AVD3D12VAFrame
  D3D12 :: cast(s32) (227);
  AV_PIX_FMT_D3D12 :: D3D12;
+
  AYUV :: cast(s32) (228); // packed AYUV 4:4:4:4, 32bpp (1 Cr & Cb sample per 1x1 Y & A samples), AYUVAYUV...
  AV_PIX_FMT_AYUV :: AYUV;
+
  UYVA :: cast(s32) (229); // packed UYVA 4:4:4:4, 32bpp (1 Cr & Cb sample per 1x1 Y & A samples), UYVAUYVA...
  AV_PIX_FMT_UYVA :: UYVA;
+
  VYU444 :: cast(s32) (230); // packed VYU 4:4:4, 24bpp (1 Cr & Cb sample per 1x1 Y), VYUVYU...
  AV_PIX_FMT_VYU444 :: VYU444;
+
  V30XBE :: cast(s32) (231); // packed VYUX 4:4:4 like XV30, 32bpp, (msb)10V 10Y 10U 2X(lsb), big-endian
  AV_PIX_FMT_V30XBE :: V30XBE;
  V30XLE :: cast(s32) (232); // packed VYUX 4:4:4 like XV30, 32bpp, (msb)10V 10Y 10U 2X(lsb), little-endian
  AV_PIX_FMT_V30XLE :: V30XLE;
+
  RGBF16BE :: cast(s32) (233); // IEEE-754 half precision packed RGB 16:16:16, 48bpp, RGBRGB..., big-endian
  AV_PIX_FMT_RGBF16BE :: RGBF16BE;
  RGBF16LE :: cast(s32) (234); // IEEE-754 half precision packed RGB 16:16:16, 48bpp, RGBRGB..., little-endian
  AV_PIX_FMT_RGBF16LE :: RGBF16LE;
+
  RGBA128BE :: cast(s32) (235); // packed RGBA 32:32:32:32, 128bpp, RGBARGBA..., big-endian
  AV_PIX_FMT_RGBA128BE :: RGBA128BE;
  RGBA128LE :: cast(s32) (236); // packed RGBA 32:32:32:32, 128bpp, RGBARGBA..., little-endian
  AV_PIX_FMT_RGBA128LE :: RGBA128LE;
+
  RGB96BE :: cast(s32) (237); // packed RGBA 32:32:32, 96bpp, RGBRGB..., big-endian
  AV_PIX_FMT_RGB96BE :: RGB96BE;
  RGB96LE :: cast(s32) (238); // packed RGBA 32:32:32, 96bpp, RGBRGB..., little-endian
  AV_PIX_FMT_RGB96LE :: RGB96LE;
+
  Y216BE :: cast(s32) (239); // packed YUV 4:2:2 like YUYV422, 32bpp, big-endian
  AV_PIX_FMT_Y216BE :: Y216BE;
  Y216LE :: cast(s32) (240); // packed YUV 4:2:2 like YUYV422, 32bpp, little-endian
  AV_PIX_FMT_Y216LE :: Y216LE;
+
  XV48BE :: cast(s32) (241); // packed XVYU 4:4:4, 64bpp, big-endian, variant of Y416 where alpha channel is left undefined
  AV_PIX_FMT_XV48BE :: XV48BE;
  XV48LE :: cast(s32) (242); // packed XVYU 4:4:4, 64bpp, little-endian, variant of Y416 where alpha channel is left undefined
  AV_PIX_FMT_XV48LE :: XV48LE;
+
  GBRPF16BE :: cast(s32) (243); // IEEE-754 half precision planer GBR 4:4:4, 48bpp, big-endian
  AV_PIX_FMT_GBRPF16BE :: GBRPF16BE;
  GBRPF16LE :: cast(s32) (244); // IEEE-754 half precision planer GBR 4:4:4, 48bpp, little-endian
@@ -2575,28 +2672,36 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_GBRAPF16BE :: GBRAPF16BE;
  GBRAPF16LE :: cast(s32) (246); // IEEE-754 half precision planar GBRA 4:4:4:4, 64bpp, little-endian
  AV_PIX_FMT_GBRAPF16LE :: GBRAPF16LE;
+
  GRAYF16BE :: cast(s32) (247); // IEEE-754 half precision Y, 16bpp, big-endian
  AV_PIX_FMT_GRAYF16BE :: GRAYF16BE;
  GRAYF16LE :: cast(s32) (248); // IEEE-754 half precision Y, 16bpp, little-endian
  AV_PIX_FMT_GRAYF16LE :: GRAYF16LE;
+
+// HW acceleration through AMF. data[0] contain AMFSurface pointer
  AMF_SURFACE :: cast(s32) (249);
  AV_PIX_FMT_AMF_SURFACE :: AMF_SURFACE;
- GRAY32BE :: cast(s32) (250); //         Y        , 32bpp, big-endian
+
+ GRAY32BE :: cast(s32) (250); // Y , 32bpp, big-endian
  AV_PIX_FMT_GRAY32BE :: GRAY32BE;
- GRAY32LE :: cast(s32) (251); //         Y        , 32bpp, little-endian
+ GRAY32LE :: cast(s32) (251); // Y , 32bpp, little-endian
  AV_PIX_FMT_GRAY32LE :: GRAY32LE;
+
  YAF32BE :: cast(s32) (252); // IEEE-754 single precision packed YA, 32 bits gray, 32 bits alpha, 64bpp, big-endian
  AV_PIX_FMT_YAF32BE :: YAF32BE;
  YAF32LE :: cast(s32) (253); // IEEE-754 single precision packed YA, 32 bits gray, 32 bits alpha, 64bpp, little-endian
  AV_PIX_FMT_YAF32LE :: YAF32LE;
+
  YAF16BE :: cast(s32) (254); // IEEE-754 half precision packed YA, 16 bits gray, 16 bits alpha, 32bpp, big-endian
  AV_PIX_FMT_YAF16BE :: YAF16BE;
  YAF16LE :: cast(s32) (255); // IEEE-754 half precision packed YA, 16 bits gray, 16 bits alpha, 32bpp, little-endian
  AV_PIX_FMT_YAF16LE :: YAF16LE;
+
  GBRAP32BE :: cast(s32) (256); // planar GBRA 4:4:4:4 128bpp, big-endian
  AV_PIX_FMT_GBRAP32BE :: GBRAP32BE;
  GBRAP32LE :: cast(s32) (257); // planar GBRA 4:4:4:4 128bpp, little-endian
  AV_PIX_FMT_GBRAP32LE :: GBRAP32LE;
+
  YUV444P10MSBBE :: cast(s32) (258); // planar YUV 4:4:4, 30bpp, (1 Cr & Cb sample per 1x1 Y samples), lowest bits zero, big-endian
  AV_PIX_FMT_YUV444P10MSBBE :: YUV444P10MSBBE;
  YUV444P10MSBLE :: cast(s32) (259); // planar YUV 4:4:4, 30bpp, (1 Cr & Cb sample per 1x1 Y samples), lowest bits zero, little-endian
@@ -2613,14 +2718,20 @@ AVPixelFormat :: enum s32 {
  AV_PIX_FMT_GBRP12MSBBE :: GBRP12MSBBE;
  GBRP12MSBLE :: cast(s32) (265); // planar GBR 4:4:4 36bpp, lowest bits zero, little-endian
  AV_PIX_FMT_GBRP12MSBLE :: GBRP12MSBLE;
+
  OHCODEC :: cast(s32) (266);
  AV_PIX_FMT_OHCODEC :: OHCODEC;
+
+// CUDA block-linear (opaque). data[0] is a CUarray in block-linear layout, e.g. from NVDEC opaque
+// decode. Use for zero-copy to NVENC (CUDA array input).
  CUARRAY :: cast(s32) (267);
  AV_PIX_FMT_CUARRAY :: CUARRAY;
+
  XYZP12LE :: cast(s32) (268); // planar XYZ 4:4:4, 36 bpp, (msb) 12X, 12Y, 12Z (lsb), the 2-byte value for each X/Y/Z is stored as little-endian, the 4 lower bits are set to 0
  AV_PIX_FMT_XYZP12LE :: XYZP12LE;
  XYZP12BE :: cast(s32) (269); // planar XYZ 4:4:4, 36 bpp, (msb) 12X, 12Y, 12Z (lsb), the 2-byte value for each X/Y/Z is stored as big-endian, the 4 lower bits are set to 0
  AV_PIX_FMT_XYZP12BE :: XYZP12BE;
+
  NB :: cast(s32) (270); // number of pixel formats, DO NOT USE THIS if you want to link with shared libav* because the number of formats might differ between versions
  AV_PIX_FMT_NB :: NB;
 }
@@ -2637,6 +2748,7 @@ AVColorPrimaries :: enum u32 {
  AVCOL_PRI_RESERVED :: RESERVED;
  BT470M :: cast(u32) (4); // also FCC Title 47 Code of Federal Regulations 73.682 (a)(20)
  AVCOL_PRI_BT470M :: BT470M;
+
  BT470BG :: cast(u32) (5); // also ITU-R BT601-6 625 / ITU-R BT1358 625 / ITU-R BT1700 625 PAL & SECAM
  AVCOL_PRI_BT470BG :: BT470BG;
  SMPTE170M :: cast(u32) (6); // also ITU-R BT601-6 525 / ITU-R BT1358 525 / ITU-R BT1700 NTSC
@@ -2661,6 +2773,8 @@ AVColorPrimaries :: enum u32 {
  AVCOL_PRI_JEDEC_P22 :: JEDEC_P22;
  NB :: cast(u32) (23); // Not part of ABI
  AVCOL_PRI_NB :: NB;
+
+// The following entries are not part of H.273, but custom extensions
  EXT_BASE :: cast(u32) (256);
  AVCOL_PRI_EXT_BASE :: EXT_BASE;
  V_GAMUT :: cast(u32) (256);
@@ -2715,6 +2829,8 @@ AVColorTransferCharacteristic :: enum u32 {
  AVCOL_TRC_ARIB_STD_B67 :: ARIB_STD_B67;
  NB :: cast(u32) (19); // Not part of ABI
  AVCOL_TRC_NB :: NB;
+
+// The following entries are not part of H.273, but custom extensions
  EXT_BASE :: cast(u32) (256);
  AVCOL_TRC_EXT_BASE :: EXT_BASE;
  V_LOG :: cast(u32) (256);
@@ -2784,8 +2900,44 @@ AVColorSpace :: enum u32 {
 AVColorRange :: enum u32 {
  UNSPECIFIED :: cast(u32) (0);
  AVCOL_RANGE_UNSPECIFIED :: UNSPECIFIED;
+
+// Narrow or limited range content.
+//
+// - For luma planes:
+//
+// ```
+//       (219 * E + 16) * 2^(n-8)
+// ```
+//
+// F.ex. the range of 16-235 for 8 bits
+//
+// - For chroma planes:
+//
+// ```
+//       (224 * E + 128) * 2^(n-8)
+// ```
+//
+// F.ex. the range of 16-240 for 8 bits
  MPEG :: cast(u32) (1);
  AVCOL_RANGE_MPEG :: MPEG;
+
+// Full range content.
+//
+// - For RGB and luma planes:
+//
+// ```
+//       (2^n - 1) * E
+// ```
+//
+// F.ex. the range of 0-255 for 8 bits
+//
+// - For chroma planes:
+//
+// ```
+//       (2^n - 1) * E + 2^(n - 1)
+// ```
+//
+// F.ex. the range of 1-255 for 8 bits
  JPEG :: cast(u32) (2);
  AVCOL_RANGE_JPEG :: JPEG;
  NB :: cast(u32) (3); // Not part of ABI
@@ -2797,9 +2949,11 @@ AVColorRange :: enum u32 {
 // shows only luma, the right shows the location of the chroma sample, the 2 could be imagined to
 // overlay each other but are drawn separately due to limitations of ASCII
 //
+// ```
 //                1st 2nd       1st 2nd horizontal luma sample positions
 //                 v   v         v   v
 //                 ______        ______
+// ```
 // 1st luma line > |X X ... |3 4 X ... X are luma samples,
 //                |             |1 2           1-6 are possible chroma positions
 // 2nd luma line > |X X ... |5 6 X ... 0 is undefined/unknown position
@@ -2849,6 +3003,7 @@ av_fourcc_make_string :: (buf: *u8, fourcc: u32) -> *u8 #c_call #foreign ffmpeg_
 //
 // {
 AVChannel :: enum s32 {
+// Invalid channel index
  NONE :: cast(s32) (-1);
  AV_CHAN_NONE :: NONE;
  FRONT_LEFT :: cast(s32) (0);
@@ -2887,8 +3042,10 @@ AVChannel :: enum s32 {
  AV_CHAN_TOP_BACK_CENTER :: TOP_BACK_CENTER;
  TOP_BACK_RIGHT :: cast(s32) (17);
  AV_CHAN_TOP_BACK_RIGHT :: TOP_BACK_RIGHT;
+// Stereo downmix.
  STEREO_LEFT :: cast(s32) (29);
  AV_CHAN_STEREO_LEFT :: STEREO_LEFT;
+// See above.
  STEREO_RIGHT :: cast(s32) (30);
  AV_CHAN_STEREO_RIGHT :: STEREO_RIGHT;
  WIDE_LEFT :: cast(s32) (31);
@@ -2919,24 +3076,68 @@ AVChannel :: enum s32 {
  AV_CHAN_TOP_SURROUND_LEFT :: TOP_SURROUND_LEFT;
  TOP_SURROUND_RIGHT :: cast(s32) (44); // -110 degrees, Rvs, TpRS
  AV_CHAN_TOP_SURROUND_RIGHT :: TOP_SURROUND_RIGHT;
+
  BINAURAL_LEFT :: cast(s32) (61);
  AV_CHAN_BINAURAL_LEFT :: BINAURAL_LEFT;
  BINAURAL_RIGHT :: cast(s32) (62);
  AV_CHAN_BINAURAL_RIGHT :: BINAURAL_RIGHT;
+
+// Channel is empty can be safely skipped.
  UNUSED :: cast(s32) (512);
  AV_CHAN_UNUSED :: UNUSED;
+
+// Channel contains data, but its position is unknown.
  UNKNOWN :: cast(s32) (768);
  AV_CHAN_UNKNOWN :: UNKNOWN;
+
+// Range of channels between AV_CHAN_AMBISONIC_BASE and AV_CHAN_AMBISONIC_END represent Ambisonic
+// components using the ACN system.
+//
+// Given a channel id `<i>` between AV_CHAN_AMBISONIC_BASE and AV_CHAN_AMBISONIC_END (inclusive),
+// the ACN index of the channel `<n>` is `<n> = <i> - AV_CHAN_AMBISONIC_BASE`.
+//
+// **Note** these values are only used for AV_CHANNEL_ORDER_CUSTOM channel orderings, the
+// AV_CHANNEL_ORDER_AMBISONIC ordering orders the channels implicitly by their position in the
+// stream.
  AMBISONIC_BASE :: cast(s32) (1024);
  AV_CHAN_AMBISONIC_BASE :: AMBISONIC_BASE;
+// leave space for 1024 ids, which correspond to maximum order-32 harmonics, which should be enough
+// for the foreseeable use cases
  AMBISONIC_END :: cast(s32) (2047);
  AV_CHAN_AMBISONIC_END :: AMBISONIC_END;
 }
 AVChannelOrder :: enum u32 {
+// Only the channel count is specified, without any further information about the channel order.
  AV_CHANNEL_ORDER_UNSPEC :: cast(u32) (0);
+// The native channel order, i.e. the channels are in the same order in which they are defined in
+// the AVChannel enum. This supports up to 63 different channels.
  AV_CHANNEL_ORDER_NATIVE :: cast(u32) (1);
+// The channel order does not correspond to any other predefined order and is stored as an explicit
+// map. For example, this could be used to support layouts with 64 or more channels, or with
+// empty/skipped (AV_CHAN_UNUSED) channels at arbitrary positions.
  AV_CHANNEL_ORDER_CUSTOM :: cast(u32) (2);
+// The audio is represented as the decomposition of the sound field into spherical harmonics. Each
+// channel corresponds to a single expansion component. Channels are ordered according to ACN
+// (Ambisonic Channel Number).
+//
+// The channel with the index n in the stream contains the spherical harmonic of degree l and order
+// m given by
+//
+// code{.unparsed} l = floor(sqrt(n)), m = n - l * (l + 1).
+//
+// endcode
+//
+// Conversely given a spherical harmonic of degree l and order m, the corresponding channel index n
+// is given by
+//
+// code{.unparsed} n = l * (l + 1) + m.
+//
+// endcode
+//
+// Normalization is assumed to be SN3D (Schmidt Semi-Normalization) as defined in AmbiX format $
+// 2.1.
  AV_CHANNEL_ORDER_AMBISONIC :: cast(u32) (3);
+// Number of channel orders, not part of ABI/API
  FF_CHANNEL_ORDER_NB :: cast(u32) (4);
 }
 // }
@@ -3287,6 +3488,7 @@ AVSampleFormat :: enum s32 {
  AV_SAMPLE_FMT_FLT :: FLT;
  DBL :: cast(s32) (4); // double
  AV_SAMPLE_FMT_DBL :: DBL;
+
  U8P :: cast(s32) (5); // unsigned 8 bits, planar
  AV_SAMPLE_FMT_U8P :: U8P;
  S16P :: cast(s32) (6); // signed 16 bits, planar
@@ -3301,8 +3503,13 @@ AVSampleFormat :: enum s32 {
  AV_SAMPLE_FMT_S64 :: S64;
  S64P :: cast(s32) (11); // signed 64 bits, planar
  AV_SAMPLE_FMT_S64P :: S64P;
+
+// DSD (Direct Stream Digital) bitstream, interleaved. Each byte carries 8 consecutive one-bit
+// samples, most significant bit first. One sample in the API sense is one such byte, so the sample
+// rate is 1/8th of the DSD bit rate.
  DSD :: cast(s32) (12);
  AV_SAMPLE_FMT_DSD :: DSD;
+
  NB :: cast(s32) (13); // Number of sample formats. DO NOT USE if linking dynamically
  AV_SAMPLE_FMT_NB :: NB;
 }
@@ -3445,6 +3652,8 @@ av_samples_set_silence :: (audio_data: **u8, offset: s32, nb_samples: s32, nb_ch
 AVCodecID :: enum u32 {
  NONE :: cast(u32) (0);
  AV_CODEC_ID_NONE :: NONE;
+
+// video codecs
  MPEG1VIDEO :: cast(u32) (1);
  AV_CODEC_ID_MPEG1VIDEO :: MPEG1VIDEO;
  MPEG2VIDEO :: cast(u32) (2); // preferred ID for MPEG-1/2 video decoding
@@ -3997,6 +4206,7 @@ AVCodecID :: enum u32 {
  AV_CODEC_ID_RW2 :: RW2;
  IMM6 :: cast(u32) (276);
  AV_CODEC_ID_IMM6 :: IMM6;
+
  FIRST_AUDIO :: cast(u32) (65536); // A dummy id pointing at the start of audio codecs
  AV_CODEC_ID_FIRST_AUDIO :: FIRST_AUDIO;
  PCM_S16LE :: cast(u32) (65536);
@@ -4075,6 +4285,8 @@ AVCodecID :: enum u32 {
  AV_CODEC_ID_PCM_SGA :: PCM_SGA;
  PCM_DVDA :: cast(u32) (65573);
  AV_CODEC_ID_PCM_DVDA :: PCM_DVDA;
+
+// various ADPCM codecs
  ADPCM_IMA_QT :: cast(u32) (69632);
  AV_CODEC_ID_ADPCM_IMA_QT :: ADPCM_IMA_QT;
  ADPCM_IMA_WAV :: cast(u32) (69633);
@@ -4203,14 +4415,20 @@ AVCodecID :: enum u32 {
  AV_CODEC_ID_ADPCM_RHETOREX :: ADPCM_RHETOREX;
  ADPCM_IMA_CITRIX :: cast(u32) (69695);
  AV_CODEC_ID_ADPCM_IMA_CITRIX :: ADPCM_IMA_CITRIX;
+
+// AMR
  AMR_NB :: cast(u32) (73728);
  AV_CODEC_ID_AMR_NB :: AMR_NB;
  AMR_WB :: cast(u32) (73729);
  AV_CODEC_ID_AMR_WB :: AMR_WB;
+
+// RealAudio codecs
  RA_144 :: cast(u32) (77824);
  AV_CODEC_ID_RA_144 :: RA_144;
  RA_288 :: cast(u32) (77825);
  AV_CODEC_ID_RA_288 :: RA_288;
+
+// various DPCM codecs
  ROQ_DPCM :: cast(u32) (81920);
  AV_CODEC_ID_ROQ_DPCM :: ROQ_DPCM;
  INTERPLAY_DPCM :: cast(u32) (81921);
@@ -4229,6 +4447,8 @@ AVCodecID :: enum u32 {
  AV_CODEC_ID_WADY_DPCM :: WADY_DPCM;
  CBD2_DPCM :: cast(u32) (81928);
  AV_CODEC_ID_CBD2_DPCM :: CBD2_DPCM;
+
+// audio codecs
  MP2 :: cast(u32) (86016);
  AV_CODEC_ID_MP2 :: MP2;
  MP3 :: cast(u32) (86017); // preferred ID for decoding MPEG audio layer 1, 2 or 3
@@ -4449,6 +4669,7 @@ AVCodecID :: enum u32 {
  AV_CODEC_ID_AHX :: AHX;
  APPLE_APAC :: cast(u32) (86125);
  AV_CODEC_ID_APPLE_APAC :: APPLE_APAC;
+
  FIRST_SUBTITLE :: cast(u32) (94208); // A dummy ID pointing at the start of subtitle codecs.
  AV_CODEC_ID_FIRST_SUBTITLE :: FIRST_SUBTITLE;
  DVD_SUBTITLE :: cast(u32) (94208);
@@ -4505,10 +4726,12 @@ AVCodecID :: enum u32 {
  AV_CODEC_ID_ARIB_CAPTION :: ARIB_CAPTION;
  IVTV_VBI :: cast(u32) (94234);
  AV_CODEC_ID_IVTV_VBI :: IVTV_VBI;
+
  FIRST_UNKNOWN :: cast(u32) (98304); // A dummy ID pointing at the start of various fake codecs.
  AV_CODEC_ID_FIRST_UNKNOWN :: FIRST_UNKNOWN;
  TTF :: cast(u32) (98304);
  AV_CODEC_ID_TTF :: TTF;
+
  SCTE_35 :: cast(u32) (98305); // Contain timestamp estimated through PCR of program stream.
  AV_CODEC_ID_SCTE_35 :: SCTE_35;
  EPG :: cast(u32) (98306);
@@ -4537,18 +4760,26 @@ AVCodecID :: enum u32 {
  AV_CODEC_ID_SMPTE_436M_ANC :: SMPTE_436M_ANC;
  ITUT_T35 :: cast(u32) (98318);
  AV_CODEC_ID_ITUT_T35 :: ITUT_T35;
+
  PROBE :: cast(u32) (102400); // codec_id is not known (like AV_CODEC_ID_NONE) but lavf should attempt to identify it
  AV_CODEC_ID_PROBE :: PROBE;
+
+// < _FAKE_ codec to indicate a raw MPEG-2 TS stream (only used by libavformat)
  MPEG2TS :: cast(u32) (131072);
  AV_CODEC_ID_MPEG2TS :: MPEG2TS;
+// < _FAKE_ codec to indicate a MPEG-4 Systems stream (only used by libavformat)
  MPEG4SYSTEMS :: cast(u32) (131073);
  AV_CODEC_ID_MPEG4SYSTEMS :: MPEG4SYSTEMS;
  FFMETADATA :: cast(u32) (135168); // Dummy codec for streams containing only metadata information.
  AV_CODEC_ID_FFMETADATA :: FFMETADATA;
  WRAPPED_AVFRAME :: cast(u32) (135169); // Passthrough codec, AVFrames wrapped in AVPacket
  AV_CODEC_ID_WRAPPED_AVFRAME :: WRAPPED_AVFRAME;
+// Dummy null video codec, useful mainly for development and debugging. Null encoder/decoder
+// discard all input and never return any output.
  VNULL :: cast(u32) (135170);
  AV_CODEC_ID_VNULL :: VNULL;
+// Dummy null audio codec, useful mainly for development and debugging. Null encoder/decoder
+// discard all input and never return any output.
  ANULL :: cast(u32) (135171);
  AV_CODEC_ID_ANULL :: ANULL;
 }
@@ -4974,94 +5205,301 @@ av_dict_get_string :: (m: *AVDictionary, buffer: **u8, key_val_sep: u8, pairs_se
 //
 // {
 AVPacketSideDataType :: enum u32 {
+// An AV_PKT_DATA_PALETTE side data packet contains exactly AVPALETTE_SIZE bytes worth of palette.
+// This side data signals that a new palette is present.
  PALETTE :: cast(u32) (0);
  AV_PKT_DATA_PALETTE :: PALETTE;
+
+// The AV_PKT_DATA_NEW_EXTRADATA is used to notify the codec or the format that the extradata
+// buffer was changed and the receiving side should act upon it appropriately. The new extradata is
+// embedded in the side data buffer and should be immediately used for processing the current frame
+// or packet.
  NEW_EXTRADATA :: cast(u32) (1);
  AV_PKT_DATA_NEW_EXTRADATA :: NEW_EXTRADATA;
+
+// An AV_PKT_DATA_PARAM_CHANGE side data packet is laid out as follows:
+//
+// ```c
+// u32le param_flags
+// if (param_flags & AV_SIDE_DATA_PARAM_CHANGE_SAMPLE_RATE)
+//     s32le sample_rate
+// if (param_flags & AV_SIDE_DATA_PARAM_CHANGE_DIMENSIONS)
+//     s32le width
+//     s32le height
+// ```
  PARAM_CHANGE :: cast(u32) (2);
  AV_PKT_DATA_PARAM_CHANGE :: PARAM_CHANGE;
+
+// An AV_PKT_DATA_H263_MB_INFO side data packet contains a number of structures with info about
+// macroblocks relevant to splitting the packet into smaller packets on macroblock edges (e.g. as
+// for RFC 2190). That is, it does not necessarily contain info about all macroblocks, as long as
+// the distance between macroblocks in the info is smaller than the target payload size. Each MB
+// info structure is 12 bytes, and is laid out as follows:
+//
+// ```c
+// u32le bit offset from the start of the packet
+// u8    current quantizer at the start of the macroblock
+// u8    GOB number
+// u16le macroblock address within the GOB
+// u8    horizontal MV predictor
+// u8    vertical MV predictor
+// u8    horizontal MV predictor for block number 3
+// u8    vertical MV predictor for block number 3
+// ```
  H263_MB_INFO :: cast(u32) (3);
  AV_PKT_DATA_H263_MB_INFO :: H263_MB_INFO;
+
+// This side data should be associated with an audio stream and contains ReplayGain information in
+// form of the AVReplayGain struct.
  REPLAYGAIN :: cast(u32) (4);
  AV_PKT_DATA_REPLAYGAIN :: REPLAYGAIN;
+
+// This side data contains a 3x3 transformation matrix describing an affine transformation that
+// needs to be applied to the decoded video frames for correct presentation.
+//
+// See libavutil/display.h for a detailed description of the data.
  DISPLAYMATRIX :: cast(u32) (5);
  AV_PKT_DATA_DISPLAYMATRIX :: DISPLAYMATRIX;
+
+// This side data should be associated with a video stream and contains Stereoscopic 3D information
+// in form of the AVStereo3D struct.
  STEREO3D :: cast(u32) (6);
  AV_PKT_DATA_STEREO3D :: STEREO3D;
+
+// This side data should be associated with an audio stream and corresponds to enum
+// AVAudioServiceType.
  AUDIO_SERVICE_TYPE :: cast(u32) (7);
  AV_PKT_DATA_AUDIO_SERVICE_TYPE :: AUDIO_SERVICE_TYPE;
+
+// This side data contains quality related information from the encoder.
+//
+// ```c
+// u32le quality factor of the compressed frame. Allowed range is between 1 (good) and FF_LAMBDA_MAX (bad).
+// u8    picture type
+// u8    error count
+// u16   reserved
+// u64le[error count] sum of squared differences between encoder in and output
+// ```
  QUALITY_STATS :: cast(u32) (8);
  AV_PKT_DATA_QUALITY_STATS :: QUALITY_STATS;
+
+// This side data contains an integer value representing the stream index of a "fallback" track. A
+// fallback track indicates an alternate track to use when the current track can not be decoded for
+// some reason. e.g. no decoder available for codec.
  FALLBACK_TRACK :: cast(u32) (9);
  AV_PKT_DATA_FALLBACK_TRACK :: FALLBACK_TRACK;
+
+// This side data corresponds to the AVCPBProperties struct.
  CPB_PROPERTIES :: cast(u32) (10);
  AV_PKT_DATA_CPB_PROPERTIES :: CPB_PROPERTIES;
+
+// Recommends skipping the specified number of samples
+//
+// ```c
+// u32le number of samples to skip from start of this packet
+// u32le number of samples to skip from end of this packet
+// u8    reason for start skip
+// u8    reason for end   skip (0=padding silence, 1=convergence)
+// ```
  SKIP_SAMPLES :: cast(u32) (11);
  AV_PKT_DATA_SKIP_SAMPLES :: SKIP_SAMPLES;
+
+// An AV_PKT_DATA_JP_DUALMONO side data packet indicates that the packet may contain "dual mono"
+// audio specific to Japanese DTV and if it is true, recommends only the selected channel to be
+// used.
+//
+// ```c
+// u8    selected channels (0=main/left, 1=sub/right, 2=both)
+// ```
  JP_DUALMONO :: cast(u32) (12);
  AV_PKT_DATA_JP_DUALMONO :: JP_DUALMONO;
+
+// A list of zero terminated key/value strings. There is no end marker for the list, so it is
+// required to rely on the side data size to stop.
  STRINGS_METADATA :: cast(u32) (13);
  AV_PKT_DATA_STRINGS_METADATA :: STRINGS_METADATA;
+
+// Subtitle event position
+//
+// ```c
+// u32le x1
+// u32le y1
+// u32le x2
+// u32le y2
+// ```
  SUBTITLE_POSITION :: cast(u32) (14);
  AV_PKT_DATA_SUBTITLE_POSITION :: SUBTITLE_POSITION;
+
+// Data found in BlockAdditional element of matroska container. There is no end marker for the
+// data, so it is required to rely on the side data size to recognize the end. 8 byte id (as found
+// in BlockAddId) followed by data.
  MATROSKA_BLOCKADDITIONAL :: cast(u32) (15);
  AV_PKT_DATA_MATROSKA_BLOCKADDITIONAL :: MATROSKA_BLOCKADDITIONAL;
+
+// The optional first identifier line of a WebVTT cue.
  WEBVTT_IDENTIFIER :: cast(u32) (16);
  AV_PKT_DATA_WEBVTT_IDENTIFIER :: WEBVTT_IDENTIFIER;
+
+// The optional settings (rendering instructions) that immediately follow the timestamp specifier
+// of a WebVTT cue.
  WEBVTT_SETTINGS :: cast(u32) (17);
  AV_PKT_DATA_WEBVTT_SETTINGS :: WEBVTT_SETTINGS;
+
+// A list of zero terminated key/value strings. There is no end marker for the list, so it is
+// required to rely on the side data size to stop. This side data includes updated metadata which
+// appeared in the stream.
  METADATA_UPDATE :: cast(u32) (18);
  AV_PKT_DATA_METADATA_UPDATE :: METADATA_UPDATE;
+
+// MPEGTS stream ID as uint8_t, this is required to pass the stream ID information from the demuxer
+// to the corresponding muxer.
  MPEGTS_STREAM_ID :: cast(u32) (19);
  AV_PKT_DATA_MPEGTS_STREAM_ID :: MPEGTS_STREAM_ID;
+
+// Mastering display metadata (based on SMPTE-2086:2014). This metadata should be associated with a
+// video stream and contains data in the form of the AVMasteringDisplayMetadata struct.
  MASTERING_DISPLAY_METADATA :: cast(u32) (20);
  AV_PKT_DATA_MASTERING_DISPLAY_METADATA :: MASTERING_DISPLAY_METADATA;
+
+// This side data should be associated with a video stream and corresponds to the
+// AVSphericalMapping structure.
  SPHERICAL :: cast(u32) (21);
  AV_PKT_DATA_SPHERICAL :: SPHERICAL;
+
+// Content light level (based on CTA-861.3). This metadata should be associated with a video stream
+// and contains data in the form of the AVContentLightMetadata struct.
  CONTENT_LIGHT_LEVEL :: cast(u32) (22);
  AV_PKT_DATA_CONTENT_LIGHT_LEVEL :: CONTENT_LIGHT_LEVEL;
+
+// ATSC A53 Part 4 Closed Captions. This metadata should be associated with a video stream. A53 CC
+// bitstream is stored as uint8_t in AVPacketSideData.data. The number of bytes of CC data is
+// AVPacketSideData.size.
  A53_CC :: cast(u32) (23);
  AV_PKT_DATA_A53_CC :: A53_CC;
+
+// This side data is encryption initialization data. The format is not part of ABI, use
+// av_encryption_init_info_* methods to access.
  ENCRYPTION_INIT_INFO :: cast(u32) (24);
  AV_PKT_DATA_ENCRYPTION_INIT_INFO :: ENCRYPTION_INIT_INFO;
+
+// This side data contains encryption info for how to decrypt the packet. The format is not part of
+// ABI, use av_encryption_info_* methods to access.
  ENCRYPTION_INFO :: cast(u32) (25);
  AV_PKT_DATA_ENCRYPTION_INFO :: ENCRYPTION_INFO;
+
+// Active Format Description data consisting of a single byte as specified in ETSI TS 101 154 using
+// AVActiveFormatDescription enum.
  AFD :: cast(u32) (26);
  AV_PKT_DATA_AFD :: AFD;
+
+// Producer Reference Time data corresponding to the AVProducerReferenceTime struct, usually
+// exported by some encoders (on demand through the prft flag set in the AVCodecContext
+// export_side_data field).
  PRFT :: cast(u32) (27);
  AV_PKT_DATA_PRFT :: PRFT;
+
+// ICC profile data consisting of an opaque octet buffer following the format described by ISO
+// 15076-1.
  ICC_PROFILE :: cast(u32) (28);
  AV_PKT_DATA_ICC_PROFILE :: ICC_PROFILE;
+
+// DOVI configuration ref: dolby-vision-bitstreams-within-the-iso-base-media-file-format-v2.1.2,
+// section 2.2 dolby-vision-bitstreams-in-mpeg-2-transport-stream-multiplex-v1.2, section 3.3 Tags
+// are stored in struct AVDOVIDecoderConfigurationRecord.
  DOVI_CONF :: cast(u32) (29);
  AV_PKT_DATA_DOVI_CONF :: DOVI_CONF;
+
+// Timecode which conforms to SMPTE ST 12-1:2014. The data is an array of 4 uint32_t where the
+// first uint32_t describes how many (1-3) of the other timecodes are used. The timecode format is
+// described in the documentation of av_timecode_get_smpte_from_framenum() function in
+// libavutil/timecode.h.
  S12M_TIMECODE :: cast(u32) (30);
  AV_PKT_DATA_S12M_TIMECODE :: S12M_TIMECODE;
+
+// HDR10+ dynamic metadata associated with a video frame. The metadata is in the form of the
+// AVDynamicHDRPlus struct and contains information for color volume transform - application 4 of
+// SMPTE 2094-40:2016 standard.
  DYNAMIC_HDR10_PLUS :: cast(u32) (31);
  AV_PKT_DATA_DYNAMIC_HDR10_PLUS :: DYNAMIC_HDR10_PLUS;
+
+// IAMF Mix Gain Parameter Data associated with the audio frame. This metadata is in the form of
+// the AVIAMFParamDefinition struct and contains information defined in sections 3.6.1 and 3.8.1 of
+// the Immersive Audio Model and Formats standard.
  IAMF_MIX_GAIN_PARAM :: cast(u32) (32);
  AV_PKT_DATA_IAMF_MIX_GAIN_PARAM :: IAMF_MIX_GAIN_PARAM;
+
+// IAMF Demixing Info Parameter Data associated with the audio frame. This metadata is in the form
+// of the AVIAMFParamDefinition struct and contains information defined in sections 3.6.1 and 3.8.2
+// of the Immersive Audio Model and Formats standard.
  IAMF_DEMIXING_INFO_PARAM :: cast(u32) (33);
  AV_PKT_DATA_IAMF_DEMIXING_INFO_PARAM :: IAMF_DEMIXING_INFO_PARAM;
+
+// IAMF Recon Gain Info Parameter Data associated with the audio frame. This metadata is in the
+// form of the AVIAMFParamDefinition struct and contains information defined in sections 3.6.1 and
+// 3.8.3 of the Immersive Audio Model and Formats standard.
  IAMF_RECON_GAIN_INFO_PARAM :: cast(u32) (34);
  AV_PKT_DATA_IAMF_RECON_GAIN_INFO_PARAM :: IAMF_RECON_GAIN_INFO_PARAM;
+
+// Ambient viewing environment metadata, as defined by H.274. This metadata should be associated
+// with a video stream and contains data in the form of the AVAmbientViewingEnvironment struct.
  AMBIENT_VIEWING_ENVIRONMENT :: cast(u32) (35);
  AV_PKT_DATA_AMBIENT_VIEWING_ENVIRONMENT :: AMBIENT_VIEWING_ENVIRONMENT;
+
+// The number of pixels to discard from the top/bottom/left/right border of the decoded frame to
+// obtain the sub-rectangle intended for presentation.
+//
+// ```c
+// u32le crop_top
+// u32le crop_bottom
+// u32le crop_left
+// u32le crop_right
+// ```
  FRAME_CROPPING :: cast(u32) (36);
  AV_PKT_DATA_FRAME_CROPPING :: FRAME_CROPPING;
+
+// Raw LCEVC payload data, as a uint8_t array, with NAL emulation bytes intact.
  LCEVC :: cast(u32) (37);
  AV_PKT_DATA_LCEVC :: LCEVC;
+
+// This side data contains information about the reference display width(s) and reference viewing
+// distance(s) as well as information about the corresponding reference stereo pair(s), i.e., the
+// pair(s) of views to be displayed for the viewer's left and right eyes on the reference display
+// at the reference viewing distance. The payload is the AV3DReferenceDisplaysInfo struct defined
+// in libavutil/tdrdi.h.
  _3D_REFERENCE_DISPLAYS :: cast(u32) (38);
  AV_PKT_DATA_3D_REFERENCE_DISPLAYS :: _3D_REFERENCE_DISPLAYS;
+
+// Contains the last received RTCP SR (Sender Report) information in the form of the
+// AVRTCPSenderReport struct.
  RTCP_SR :: cast(u32) (39);
  AV_PKT_DATA_RTCP_SR :: RTCP_SR;
+
+// Extensible image file format metadata. The payload is a buffer containing EXIF metadata,
+// starting with either 49 49 2a 00, or 4d 4d 00 2a.
  EXIF :: cast(u32) (40);
  AV_PKT_DATA_EXIF :: EXIF;
+
+// HDR dynamic metadata associated with a video frame. The payload is an AVDynamicHDRSmpte2094App5
+// type and contains information for color volume transform as specified in the SMPTE 2094-50
+// standard.
  DYNAMIC_HDR_SMPTE_2094_APP5 :: cast(u32) (41);
  AV_PKT_DATA_DYNAMIC_HDR_SMPTE_2094_APP5 :: DYNAMIC_HDR_SMPTE_2094_APP5;
+
+// Dolby Vision enhancement-layer HEVC decoder configuration. Parsed from the @c hvcE box in
+// ISOM-based containers or the corresponding BlockAdditionMapping in Matroska. The data is a raw
+// HEVCDecoderConfigurationRecord as defined in ISO 14496-15.
  HEVC_CONF :: cast(u32) (42);
  AV_PKT_DATA_HEVC_CONF :: HEVC_CONF;
+
+// Parameters describing how to combine this gain map with its base image to form an alternate
+// rendition. The payload is the AVGainMapParams struct defined in libavutil/gain_map.h.
  GAIN_MAP_PARAMS :: cast(u32) (43);
  AV_PKT_DATA_GAIN_MAP_PARAMS :: GAIN_MAP_PARAMS;
+
+// The number of side data types. This is not part of the public API/ABI in the sense that it may
+// change when new side data types are added. This must stay the last enum value. If its value
+// becomes huge, some code using it needs to be updated as it assumes it to be smaller than other
+// limits.
  NB :: cast(u32) (44);
  AV_PKT_DATA_NB :: NB;
 }
@@ -5682,16 +6120,28 @@ AVIODirEntry :: struct {
 AVIODirContext :: struct {} // Native incomplete type; pointers only.
 // Different data types that can be returned via the AVIO write_data_type callback.
 AVIODataMarkerType :: enum u32 {
+// Header data; this needs to be present for the stream to be decodeable.
  HEADER :: cast(u32) (0);
  AVIO_DATA_MARKER_HEADER :: HEADER;
+// A point in the output bytestream where a decoder can start decoding (i.e. a keyframe). A
+// demuxer/decoder given the data flagged with AVIO_DATA_MARKER_HEADER, followed by any
+// AVIO_DATA_MARKER_SYNC_POINT, should give decodeable results.
  SYNC_POINT :: cast(u32) (1);
  AVIO_DATA_MARKER_SYNC_POINT :: SYNC_POINT;
+// A point in the output bytestream where a demuxer can start parsing (for non self synchronizing
+// bytestream formats). That is, any non-keyframe packet start point.
  BOUNDARY_POINT :: cast(u32) (2);
  AVIO_DATA_MARKER_BOUNDARY_POINT :: BOUNDARY_POINT;
+// This is any, unlabelled data. It can either be a muxer not marking any positions at all, it can
+// be an actual boundary/sync point that the muxer chooses not to mark, or a later part of a
+// packet/fragment that is cut into multiple write callbacks due to limited IO buffer size.
  UNKNOWN :: cast(u32) (3);
  AVIO_DATA_MARKER_UNKNOWN :: UNKNOWN;
+// Trailer data, which doesn't contain actual content, but only for finalizing the output file.
  TRAILER :: cast(u32) (4);
  AVIO_DATA_MARKER_TRAILER :: TRAILER;
+// A point in the output bytestream where the underlying AVIOContext might flush the buffer
+// depending on latency or buffering requirements. Typically means the end of a packet.
  FLUSH_POINT :: cast(u32) (5);
  AVIO_DATA_MARKER_FLUSH_POINT :: FLUSH_POINT;
 }
@@ -6110,82 +6560,207 @@ avio_handshake :: (c: *AVIOContext) -> s32 #c_call #foreign ffmpeg_lib;
 //
 // { AVFrame is an abstraction for reference-counted raw multimedia data.
 AVFrameSideDataType :: enum u32 {
+// The data is the AVPanScan struct defined in libavcodec.
  PANSCAN :: cast(u32) (0);
  AV_FRAME_DATA_PANSCAN :: PANSCAN;
+// ATSC A53 Part 4 Closed Captions. A53 CC bitstream is stored as uint8_t in AVFrameSideData.data.
+// The number of bytes of CC data is AVFrameSideData.size.
  A53_CC :: cast(u32) (1);
  AV_FRAME_DATA_A53_CC :: A53_CC;
+// Stereoscopic 3d metadata. The data is the AVStereo3D struct defined in libavutil/stereo3d.h.
  STEREO3D :: cast(u32) (2);
  AV_FRAME_DATA_STEREO3D :: STEREO3D;
+// The data is the AVMatrixEncoding enum defined in libavutil/channel_layout.h.
  MATRIXENCODING :: cast(u32) (3);
  AV_FRAME_DATA_MATRIXENCODING :: MATRIXENCODING;
+// Metadata relevant to a downmix procedure. The data is the AVDownmixInfo struct defined in
+// libavutil/downmix_info.h.
  DOWNMIX_INFO :: cast(u32) (4);
  AV_FRAME_DATA_DOWNMIX_INFO :: DOWNMIX_INFO;
+// ReplayGain information in the form of the AVReplayGain struct.
  REPLAYGAIN :: cast(u32) (5);
  AV_FRAME_DATA_REPLAYGAIN :: REPLAYGAIN;
+// This side data contains a 3x3 transformation matrix describing an affine transformation that
+// needs to be applied to the frame for correct presentation.
+//
+// See libavutil/display.h for a detailed description of the data.
  DISPLAYMATRIX :: cast(u32) (6);
  AV_FRAME_DATA_DISPLAYMATRIX :: DISPLAYMATRIX;
+// Active Format Description data consisting of a single byte as specified in ETSI TS 101 154 using
+// AVActiveFormatDescription enum.
  AFD :: cast(u32) (7);
  AV_FRAME_DATA_AFD :: AFD;
+// Motion vectors exported by some codecs (on demand through the export_mvs flag set in the
+// libavcodec AVCodecContext flags2 option). The data is the AVMotionVector struct defined in
+// libavutil/motion_vector.h.
  MOTION_VECTORS :: cast(u32) (8);
  AV_FRAME_DATA_MOTION_VECTORS :: MOTION_VECTORS;
+// Recommends skipping the specified number of samples. This is exported only if the "skip_manual"
+// AVOption is set in libavcodec. This has the same format as AV_PKT_DATA_SKIP_SAMPLES.
+//
+// ```c
+// u32le number of samples to skip from start of this packet
+// u32le number of samples to skip from end of this packet
+// u8    reason for start skip
+// u8    reason for end   skip (0=padding silence, 1=convergence)
+// ```
  SKIP_SAMPLES :: cast(u32) (9);
  AV_FRAME_DATA_SKIP_SAMPLES :: SKIP_SAMPLES;
+// This side data must be associated with an audio frame and corresponds to enum AVAudioServiceType
+// defined in avcodec.h.
  AUDIO_SERVICE_TYPE :: cast(u32) (10);
  AV_FRAME_DATA_AUDIO_SERVICE_TYPE :: AUDIO_SERVICE_TYPE;
+// Mastering display metadata associated with a video frame. The payload is an
+// AVMasteringDisplayMetadata type and contains information about the mastering display color
+// volume.
  MASTERING_DISPLAY_METADATA :: cast(u32) (11);
  AV_FRAME_DATA_MASTERING_DISPLAY_METADATA :: MASTERING_DISPLAY_METADATA;
+// The GOP timecode in 25 bit timecode format. Data format is 64-bit integer. This is set on the
+// first frame of a GOP that has a temporal reference of 0.
  GOP_TIMECODE :: cast(u32) (12);
  AV_FRAME_DATA_GOP_TIMECODE :: GOP_TIMECODE;
+
+// The data represents the AVSphericalMapping structure defined in libavutil/spherical.h.
  SPHERICAL :: cast(u32) (13);
  AV_FRAME_DATA_SPHERICAL :: SPHERICAL;
+
+// Content light level (based on CTA-861.3). This payload contains data in the form of the
+// AVContentLightMetadata struct.
  CONTENT_LIGHT_LEVEL :: cast(u32) (14);
  AV_FRAME_DATA_CONTENT_LIGHT_LEVEL :: CONTENT_LIGHT_LEVEL;
+
+// The data contains an ICC profile as an opaque octet buffer following the format described by ISO
+// 15076-1 with an optional name defined in the metadata key entry "name".
  ICC_PROFILE :: cast(u32) (15);
  AV_FRAME_DATA_ICC_PROFILE :: ICC_PROFILE;
+
+// Timecode which conforms to SMPTE ST 12-1. The data is an array of 4 uint32_t where the first
+// uint32_t describes how many (1-3) of the other timecodes are used. The timecode format is
+// described in the documentation of av_timecode_get_smpte_from_framenum() function in
+// libavutil/timecode.h.
  S12M_TIMECODE :: cast(u32) (16);
  AV_FRAME_DATA_S12M_TIMECODE :: S12M_TIMECODE;
+
+// HDR dynamic metadata associated with a video frame. The payload is an AVDynamicHDRPlus type and
+// contains information for color volume transform - application 4 of SMPTE 2094-40:2016 standard.
  DYNAMIC_HDR_PLUS :: cast(u32) (17);
  AV_FRAME_DATA_DYNAMIC_HDR_PLUS :: DYNAMIC_HDR_PLUS;
+
+// Regions Of Interest, the data is an array of AVRegionOfInterest type, the number of array
+// element is implied by AVFrameSideData.size / AVRegionOfInterest.self_size.
  REGIONS_OF_INTEREST :: cast(u32) (18);
  AV_FRAME_DATA_REGIONS_OF_INTEREST :: REGIONS_OF_INTEREST;
+
+// Encoding parameters for a video frame, as described by AVVideoEncParams.
  VIDEO_ENC_PARAMS :: cast(u32) (19);
  AV_FRAME_DATA_VIDEO_ENC_PARAMS :: VIDEO_ENC_PARAMS;
+
+// User data unregistered metadata associated with a video frame. This is the H.26[45] UDU SEI
+// message, and shouldn't be used for any other purpose The data is stored as uint8_t in
+// AVFrameSideData.data which is 16 bytes of uuid_iso_iec_11578 followed by AVFrameSideData.size -
+// 16 bytes of user_data_payload_byte.
  SEI_UNREGISTERED :: cast(u32) (20);
  AV_FRAME_DATA_SEI_UNREGISTERED :: SEI_UNREGISTERED;
+
+// Film grain parameters for a frame, described by AVFilmGrainParams. Must be present for every
+// frame which should have film grain applied.
+//
+// May be present multiple times, for example when there are multiple alternative parameter sets
+// for different video signal characteristics. The user should select the most appropriate set for
+// the application.
  FILM_GRAIN_PARAMS :: cast(u32) (21);
  AV_FRAME_DATA_FILM_GRAIN_PARAMS :: FILM_GRAIN_PARAMS;
+
+// Bounding boxes for object detection and classification, as described by AVDetectionBBoxHeader.
  DETECTION_BBOXES :: cast(u32) (22);
  AV_FRAME_DATA_DETECTION_BBOXES :: DETECTION_BBOXES;
+
+// Dolby Vision RPU raw data, suitable for passing to x265 or other libraries. Array of uint8_t,
+// with NAL emulation bytes intact.
  DOVI_RPU_BUFFER :: cast(u32) (23);
  AV_FRAME_DATA_DOVI_RPU_BUFFER :: DOVI_RPU_BUFFER;
+
+// Parsed Dolby Vision metadata, suitable for passing to a software implementation. The payload is
+// the AVDOVIMetadata struct defined in libavutil/dovi_meta.h.
  DOVI_METADATA :: cast(u32) (24);
  AV_FRAME_DATA_DOVI_METADATA :: DOVI_METADATA;
+
+// HDR Vivid dynamic metadata associated with a video frame. The payload is an AVDynamicHDRVivid
+// type and contains information for color volume transform - CUVA 005.1-2021.
  DYNAMIC_HDR_VIVID :: cast(u32) (25);
  AV_FRAME_DATA_DYNAMIC_HDR_VIVID :: DYNAMIC_HDR_VIVID;
+
+// Ambient viewing environment metadata, as defined by H.274.
  AMBIENT_VIEWING_ENVIRONMENT :: cast(u32) (26);
  AV_FRAME_DATA_AMBIENT_VIEWING_ENVIRONMENT :: AMBIENT_VIEWING_ENVIRONMENT;
+
+// Provide encoder-specific hinting information about changed/unchanged portions of a frame. It can
+// be used to pass information about which macroblocks can be skipped because they didn't change
+// from the corresponding ones in the previous frame. This could be useful for applications which
+// know this information in advance to speed up encoding.
  VIDEO_HINT :: cast(u32) (27);
  AV_FRAME_DATA_VIDEO_HINT :: VIDEO_HINT;
+
+// Raw LCEVC payload data, as a uint8_t array, with NAL emulation bytes intact.
  LCEVC :: cast(u32) (28);
  AV_FRAME_DATA_LCEVC :: LCEVC;
+
+// This side data must be associated with a video frame. The presence of this side data indicates
+// that the video stream is composed of multiple views (e.g. stereoscopic 3D content, cf. H.264
+// Annex H or H.265 Annex G). The data is an int storing the view ID.
  VIEW_ID :: cast(u32) (29);
  AV_FRAME_DATA_VIEW_ID :: VIEW_ID;
+
+// This side data contains information about the reference display width(s) and reference viewing
+// distance(s) as well as information about the corresponding reference stereo pair(s), i.e., the
+// pair(s) of views to be displayed for the viewer's left and right eyes on the reference display
+// at the reference viewing distance. The payload is the AV3DReferenceDisplaysInfo struct defined
+// in libavutil/tdrdi.h.
  _3D_REFERENCE_DISPLAYS :: cast(u32) (30);
  AV_FRAME_DATA_3D_REFERENCE_DISPLAYS :: _3D_REFERENCE_DISPLAYS;
+
+// Exchangeable image file format metadata. The payload is a buffer containing EXIF metadata,
+// starting with either 49 49 2a 00, or 4d 4d 00 2a. These four bytes signify the endianness, and
+// occur as the first part of the TIFF header.
  EXIF :: cast(u32) (31);
  AV_FRAME_DATA_EXIF :: EXIF;
+
+// HDR dynamic metadata associated with a video frame. The payload is an AVDynamicHDRSmpte2094App5
+// type and contains information for color volume transform as specified in the SMPTE 2094-50
+// standard.
  DYNAMIC_HDR_SMPTE_2094_APP5 :: cast(u32) (32);
  AV_FRAME_DATA_DYNAMIC_HDR_SMPTE_2094_APP5 :: DYNAMIC_HDR_SMPTE_2094_APP5;
+
+// IAMF Mix Gain Parameter Data associated with the audio frame. This metadata is in the form of
+// the AVIAMFParamDefinition struct and contains information defined in sections 3.6.1 and 3.8.1 of
+// the Immersive Audio Model and Formats standard.
  IAMF_MIX_GAIN_PARAM :: cast(u32) (33);
  AV_FRAME_DATA_IAMF_MIX_GAIN_PARAM :: IAMF_MIX_GAIN_PARAM;
+
+// IAMF Demixing Info Parameter Data associated with the audio frame. This metadata is in the form
+// of the AVIAMFParamDefinition struct and contains information defined in sections 3.6.1 and 3.8.2
+// of the Immersive Audio Model and Formats standard.
  IAMF_DEMIXING_INFO_PARAM :: cast(u32) (34);
  AV_FRAME_DATA_IAMF_DEMIXING_INFO_PARAM :: IAMF_DEMIXING_INFO_PARAM;
+
+// IAMF Recon Gain Info Parameter Data associated with the audio frame. This metadata is in the
+// form of the AVIAMFParamDefinition struct and contains information defined in sections 3.6.1 and
+// 3.8.3 of the Immersive Audio Model and Formats standard.
  IAMF_RECON_GAIN_INFO_PARAM :: cast(u32) (35);
  AV_FRAME_DATA_IAMF_RECON_GAIN_INFO_PARAM :: IAMF_RECON_GAIN_INFO_PARAM;
+
+// Color information from a RAW camera codecs, needed to correctly process the video data. The
+// payload is an AVRawColorParams struct defined in libavutil/raw_color_params.h.
  RAW_COLOR_PARAMS :: cast(u32) (36);
  AV_FRAME_DATA_RAW_COLOR_PARAMS :: RAW_COLOR_PARAMS;
+
+// Metadata relevant to a downmix procedure in the form of a remixig matrix. The data is the
+// AVDownmixMatrix struct defined in libavutil/downmix_info.h.
  DOWNMIX_MATRIX :: cast(u32) (37);
  AV_FRAME_DATA_DOWNMIX_MATRIX :: DOWNMIX_MATRIX;
+
+// Parameters describing how to combine this gain map with its base image to form an alternate
+// rendition. The payload is the AVGainMapParams struct defined in libavutil/gain_map.h.
  GAIN_MAP_PARAMS :: cast(u32) (38);
  AV_FRAME_DATA_GAIN_MAP_PARAMS :: GAIN_MAP_PARAMS;
 }
@@ -6206,14 +6781,29 @@ AVActiveFormatDescription :: enum u32 {
  AV_AFD_SP_4_3 :: SP_4_3;
 }
 AVSideDataProps :: enum u32 {
+// The side data type can be used in stream-global structures. Side data types without this
+// property are only meaningful on per-frame basis.
  GLOBAL :: cast(u32) (1);
  AV_SIDE_DATA_PROP_GLOBAL :: GLOBAL;
+
+// Multiple instances of this side data type can be meaningfully present in a single side data
+// array.
  MULTI :: cast(u32) (2);
  AV_SIDE_DATA_PROP_MULTI :: MULTI;
+
+// Side data depends on the video dimensions. Side data with this property loses its meaning when
+// rescaling or cropping the image, unless either recomputed or adjusted to the new resolution.
  SIZE_DEPENDENT :: cast(u32) (4);
  AV_SIDE_DATA_PROP_SIZE_DEPENDENT :: SIZE_DEPENDENT;
+
+// Side data depends on the video color space. Side data with this property loses its meaning when
+// changing the video color encoding, e.g. by adapting to a different set of primaries or transfer
+// characteristics.
  COLOR_DEPENDENT :: cast(u32) (8);
  AV_SIDE_DATA_PROP_COLOR_DEPENDENT :: COLOR_DEPENDENT;
+
+// Side data depends on the channel layout. Side data with this property loses its meaning when
+// downmixing or upmixing, unless either recomputed or adjusted to the new layout.
  CHANNEL_DEPENDENT :: cast(u32) (16);
  AV_SIDE_DATA_PROP_CHANNEL_DEPENDENT :: CHANNEL_DEPENDENT;
 }
@@ -6632,6 +7222,11 @@ av_frame_get_side_data :: (frame: *AVFrame, type: AVFrameSideDataType) -> *AVFra
 av_frame_remove_side_data :: (frame: *AVFrame, type: AVFrameSideDataType) -> void #c_call #foreign ffmpeg_lib;
 // Flags for frame cropping.
 anon_enum :: enum u32 {
+// Apply the maximum possible cropping, even if it requires setting the AVFrame.data[] entries to
+// unaligned pointers. Passing unaligned data to FFmpeg API is generally not allowed, and causes
+// undefined behavior (such as crashes). You can pass unaligned data only to FFmpeg APIs that are
+// explicitly documented to accept it. Use this flag only if you absolutely know what you are
+// doing.
  AV_FRAME_CROP_UNALIGNED :: cast(u32) (1);
 }
 // Crop the given video AVFrame according to its crop_left/crop_top/crop_right/ crop_bottom fields.
@@ -6774,6 +7369,7 @@ AVHWDeviceType :: enum u32 {
  AV_HWDEVICE_TYPE_D3D12VA :: D3D12VA;
  AMF :: cast(u32) (13);
  AV_HWDEVICE_TYPE_AMF :: AMF;
+// OpenHarmony Codec device
  OHCODEC :: cast(u32) (14);
  AV_HWDEVICE_TYPE_OHCODEC :: OHCODEC;
 }
@@ -7057,8 +7653,11 @@ av_hwframe_get_transfer_buffer :: (hwframe_ctx: *AVBufferRef, frame: *AVFrame) -
 // Returns 0 on success, a negative AVERROR error code on failure.
 av_hwframe_transfer_data :: (dst: *AVFrame, src: *AVFrame, flags: s32) -> s32 #c_call #foreign ffmpeg_lib;
 AVHWFrameTransferDirection :: enum u32 {
+// Transfer the data from the queried hw frame.
  FROM :: cast(u32) (0);
  AV_HWFRAME_TRANSFER_DIRECTION_FROM :: FROM;
+
+// Transfer the data to the queried hw frame.
  TO :: cast(u32) (1);
  AV_HWFRAME_TRANSFER_DIRECTION_TO :: TO;
 }
@@ -7120,12 +7719,18 @@ av_hwdevice_get_hwframe_constraints :: (ref: *AVBufferRef, hwconfig: *void) -> *
 av_hwframe_constraints_free :: (constraints: **AVHWFramesConstraints) -> void #c_call #foreign ffmpeg_lib;
 // Flags to apply to frame mappings.
 AV_HWFRAME_MAP :: enum u32 {
+// The mapping must be readable.
  READ :: cast(u32) (1);
  AV_HWFRAME_MAP_READ :: READ;
+// The mapping must be writeable.
  WRITE :: cast(u32) (2);
  AV_HWFRAME_MAP_WRITE :: WRITE;
+// The mapped frame will be overwritten completely in subsequent operations, so the current frame
+// data need not be loaded. Any values which are not overwritten are unspecified.
  OVERWRITE :: cast(u32) (4);
  AV_HWFRAME_MAP_OVERWRITE :: OVERWRITE;
+// The mapping must be direct. That is, there must not be any copying in the map or unmap steps.
+// Note that performance of direct mappings may be much lower than normal memory.
  DIRECT :: cast(u32) (8);
  AV_HWFRAME_MAP_DIRECT :: DIRECT;
 }
@@ -7257,12 +7862,33 @@ av_codec_is_decoder :: (codec: *AVCodec) -> s32 #c_call #foreign ffmpeg_lib;
 // Returns A name for the profile if found, NULL otherwise.
 av_get_profile_name :: (codec: *AVCodec, profile: s32) -> *u8 #c_call #foreign ffmpeg_lib;
 AV_CODEC_HW_CONFIG_METHOD :: enum u32 {
+// The codec supports this format via the hw_device_ctx interface.
+//
+// When selecting this format, AVCodecContext.hw_device_ctx should have been set to a device of the
+// specified type before calling avcodec_open2().
  HW_DEVICE_CTX :: cast(u32) (1);
  AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX :: HW_DEVICE_CTX;
+// The codec supports this format via the hw_frames_ctx interface.
+//
+// When selecting this format for a decoder, AVCodecContext.hw_frames_ctx should be set to a
+// suitable frames context inside the get_format() callback. The frames context must have been
+// created on a device of the specified type.
+//
+// When selecting this format for an encoder, AVCodecContext.hw_frames_ctx should be set to the
+// context which will be used for the input frames before calling avcodec_open2().
  HW_FRAMES_CTX :: cast(u32) (2);
  AV_CODEC_HW_CONFIG_METHOD_HW_FRAMES_CTX :: HW_FRAMES_CTX;
+// The codec supports this format by some internal method.
+//
+// This format can be selected without any additional configuration - no device or frames context
+// is required.
  INTERNAL :: cast(u32) (4);
  AV_CODEC_HW_CONFIG_METHOD_INTERNAL :: INTERNAL;
+// The codec supports this format by some ad-hoc method.
+//
+// Additional settings and/or function calls are required. See the codec-specific documentation for
+// details. (Methods requiring this sort of configuration are deprecated and others should be used
+// in preference.)
  AD_HOC :: cast(u32) (8);
  AV_CODEC_HW_CONFIG_METHOD_AD_HOC :: AD_HOC;
 }
@@ -7737,6 +8363,9 @@ AVStreamParseType :: enum u32 {
  AVSTREAM_PARSE_TIMESTAMPS :: TIMESTAMPS;
  FULL_ONCE :: cast(u32) (4); // < full parsing and repack of the first frame only, only implemented for H.264 currently
  AVSTREAM_PARSE_FULL_ONCE :: FULL_ONCE;
+// < full parsing and repack with timestamp and position generation by parser for raw
+//                                    this assumes that each packet in the file contains no demuxer level headers and
+//                                    just codec level data, otherwise position generation would fail
  FULL_RAW :: cast(u32) (5);
  AVSTREAM_PARSE_FULL_RAW :: FULL_RAW;
 }
@@ -8042,84 +8671,6 @@ AVStreamGroupEntry :: struct {
  type: AVStreamGroupEntryType #align 8;
  using anonymous_0: union {
   stream: *AVStream #align 8;
-  AVStreamGroup :: struct {
-// A class for @ref avoptions. Set by avformat_stream_group_create().
-   av_class: *AVClass #align 8;
-   priv_data: *void;
-// Group index in AVFormatContext.
-   index: u32;
-// Group type-specific group ID.
-//
-// decoding: set by libavformat encoding: may set by the user
-   id: s64;
-// Group type
-//
-// decoding: set by libavformat on group creation encoding: set by avformat_stream_group_create()
-   type: AVStreamGroupParamsType;
-   params: union {
-    iamf_audio_element: *AVIAMFAudioElement #align 8;
-    iamf_mix_presentation: *AVIAMFMixPresentation;
-    tile_grid: *AVStreamGroupTileGrid;
-    layered_video: *AVStreamGroupLayeredVideo;
-// deprecated, use layered_video.
-    lcevc: *AVStreamGroupLayeredVideo;
-    tref: *AVStreamGroupTREF;
-   };
-// Metadata that applies to the whole group.
-//
-// - demuxing: set by libavformat on group creation
-// - muxing: may be set by the caller before avformat_write_header()
-//
-// Freed by libavformat in avformat_free_context().
-   metadata: *AVDictionary;
-// Number of elements in AVStreamGroup.streams.
-//
-// Set by avformat_stream_group_add_stream(), must not be modified by any other code.
-//
-// **Deprecated** Use AVStreamGroup.nb_entries.
-   nb_streams: u32;
-// A list of streams in the group. New entries are created with
-// avformat_stream_group_add_stream().
-//
-// - demuxing: entries are created by libavformat on group creation.
-//             If AVFMTCTX_NOHEADER is set in ctx_flags, then new entries may also
-//             appear in av_read_frame().
-// - muxing: entries are created by the user before avformat_write_header().
-//
-// Freed by libavformat in avformat_free_context().
-//
-// **Deprecated** Use AVStreamGroup.entries.
-   streams: **AVStream;
-// Stream group disposition - a combination of AV_DISPOSITION_* flags. This field currently
-// applies to all defined AVStreamGroupParamsType.
-//
-// - demuxing: set by libavformat when creating the group or in
-//             avformat_find_stream_info().
-// - muxing: may be set by the caller before avformat_write_header().
-   disposition: s32;
-// Number of elements in AVStreamGroup.entries.
-//
-// Set by avformat_stream_group_add_stream() or avformat_stream_group_add_stream_group(), must
-// not be modified by any other code.
-   nb_entries: u32;
-// A list of streams or child groups in the group. New entries are created with or
-// avformat_stream_group_add_stream() or avformat_stream_group_add_stream_group().
-//
-// - demuxing: entries are created by libavformat on group creation.
-//             If AVFMTCTX_NOHEADER is set in ctx_flags, then new entries may also
-//             appear in av_read_frame().
-// - muxing: entries are created by the user before avformat_write_header().
-//
-// Freed by libavformat in avformat_free_context().
-   entries: **AVStreamGroupEntry;
-// Additional data associated with the group.
-//
-// Should be allocated with av_packet_side_data_new() or av_packet_side_data_add(), and will be
-// freed by avformat_free_context().
-   coded_side_data: *AVPacketSideData;
-// Amount of entries in @ref coded_side_data.
-   nb_coded_side_data: s32;
-  }
   stream_group: *AVStreamGroup;
  };
 }
@@ -8200,12 +8751,8 @@ AVStreamGroup :: struct {
 // Amount of entries in @ref coded_side_data.
  nb_coded_side_data: s32;
 }
-AVStreamGroup_1 :: AVStreamGroupEntry.AVStreamGroup;
 AVCodecParserContext :: struct {
  priv_data: *void #align 8;
- AVCodecParser :: struct {
-  codec_ids: [7] AVCodecID #align 4; // several codec IDs are permitted
- }
  parser: *AVCodecParser;
  frame_offset: s64; // offset of the current frame
 // current offset
@@ -8416,7 +8963,7 @@ avformat_stream_group_name :: (type: AVStreamGroupParamsType) -> *u8 #c_call #fo
 // See also: avformat_new_stream.
 //
 // See also: avformat_stream_group_add_stream, avformat_stream_group_add_stream_group.
-avformat_stream_group_create :: (s: *AVFormatContext, type: AVStreamGroupParamsType, options: **AVDictionary) -> *AVStreamGroup_1 #c_call #foreign ffmpeg_lib;
+avformat_stream_group_create :: (s: *AVFormatContext, type: AVStreamGroupParamsType, options: **AVDictionary) -> *AVStreamGroup #c_call #foreign ffmpeg_lib;
 // Add a new stream to a media file.
 //
 // When demuxing, it is called by the demuxer in read_header(). If the flag AVFMTCTX_NOHEADER is set
@@ -8453,7 +9000,7 @@ avformat_new_stream :: (s: *AVFormatContext, c: *AVCodec) -> *AVStream #c_call #
 // retval "another negative error code" legitimate errors
 //
 // See also: avformat_new_stream, avformat_stream_group_create.
-avformat_stream_group_add_stream :: (stg: *AVStreamGroup_1, st: *AVStream) -> s32 #c_call #foreign ffmpeg_lib;
+avformat_stream_group_add_stream :: (stg: *AVStreamGroup, st: *AVStream) -> s32 #c_call #foreign ffmpeg_lib;
 // Add an already allocated stream group to another stream group.
 //
 // When demuxing, it may be called by the demuxer in read_header(). If the flag AVFMTCTX_NOHEADER is
@@ -8475,7 +9022,7 @@ avformat_stream_group_add_stream :: (stg: *AVStreamGroup_1, st: *AVStream) -> s3
 // retval "another negative error code" legitimate errors
 //
 // See also: avformat_stream_group_create.
-avformat_stream_group_add_stream_group :: (stg: *AVStreamGroup_1, group: *AVStreamGroup_1) -> s32 #c_call #foreign ffmpeg_lib;
+avformat_stream_group_add_stream_group :: (stg: *AVStreamGroup, group: *AVStreamGroup) -> s32 #c_call #foreign ffmpeg_lib;
 av_new_program :: (s: *AVFormatContext, id: s32) -> *AVProgram #c_call #foreign ffmpeg_lib;
 // Copy an AVProgram from one AVFormatContext to another.
 //
@@ -8735,6 +9282,13 @@ av_read_pause :: (s: *AVFormatContext) -> s32 #c_call #foreign ffmpeg_lib;
 //
 // The following commands can be sent to a demuxer using ::avformat_send_command.
 AVFormatCommandID :: enum u32 {
+// Send a RTSP `SET_PARAMETER` request to the server
+//
+// Sends an SET_PARAMETER RTSP command to the server, with a data payload of type
+// ::AVRTSPCommandRequest, ownership of it and its data remains with the caller.
+//
+// A reply retrieved is of type ::AVRTSPResponse and it and its contents must be freed by the
+// caller.
  AVFORMAT_COMMAND_RTSP_SET_PARAMETER :: cast(u32) (0);
 }
 AVRTSPCommandRequest :: struct {
@@ -9300,7 +9854,6 @@ AVCodecContext :: struct {
 // - decoding: Set by user, will be converted to uppercase by libavcodec during init.
  codec_tag: u32;
  priv_data: *void;
- AVCodecInternal :: struct {} // Native incomplete type; pointers only.
 // Private context used for internal data.
 //
 // Unlike priv_data, this is not codec-specific. It is used in general libavcodec functions.
@@ -9889,31 +10442,6 @@ AVCodecContext :: struct {
 // - encoding: Set by user.
 // - decoding: Set by user.
  err_recognition: s32;
-// defgroup lavc_hwaccel AVHWAccel
-//
-// **Note** Nothing in this structure should be accessed by the user. At some
-//        point in future it will not be externally visible at all.
-//
-// {
- AVHWAccel :: struct {
-// Name of the hardware accelerated codec. The name is globally unique among encoders and among
-// decoders (but an encoder and a decoder can share the same name).
-  name: *u8 #align 8;
-// Type of codec implemented by the hardware accelerator.
-//
-// See AVMEDIA_TYPE_xxx
-  type: AVMediaType;
-// Codec implemented by the hardware accelerator.
-//
-// See AV_CODEC_ID_xxx
-  id: AVCodecID;
-// Supported pixel format.
-//
-// Only hardware accelerated formats are supported here.
-  pix_fmt: AVPixelFormat;
-// Hardware accelerated codec capabilities. see AV_HWACCEL_CODEC_CAP_*
-  capabilities: s32;
- }
 // Hardware accelerator in use
 // - encoding: unused.
 // - decoding: Set by libavcodec
@@ -9945,9 +10473,11 @@ AVCodecContext :: struct {
 //             callback. The previous reference (if any) will always be
 //             unreffed by libavcodec before the get_format() call.
 //
+// ```
 //             If the default get_buffer2() is used with a hwaccel pixel
 //             format, then this AVHWFramesContext will be used for
 //             allocating the frame buffers.
+// ```
 //
 // - encoding: For hardware encoders configured to use a hwaccel pixel
 //             format, this field should be set by the caller to a reference
@@ -9955,7 +10485,9 @@ AVCodecContext :: struct {
 //             AVHWFramesContext.format must be equal to
 //             AVCodecContext.pix_fmt.
 //
+// ```
 //             This field should be set before avcodec_open2() is called.
+// ```
  hw_frames_ctx: *AVBufferRef;
 // A reference to the AVHWDeviceContext describing the device which will be used by a hardware
 // encoder/decoder. The reference is set by the caller and afterwards owned (and freed) by
@@ -10278,21 +10810,21 @@ AVHWAccel :: struct {
 // Hardware accelerated codec capabilities. see AV_HWACCEL_CODEC_CAP_*
  capabilities: s32;
 }
-// defgroup lavc_hwaccel AVHWAccel
-//
-// **Note** Nothing in this structure should be accessed by the user. At some
-//        point in future it will not be externally visible at all.
-//
-// {
-AVHWAccel_1 :: AVCodecContext.AVHWAccel;
 // }
 AVSubtitleType :: enum u32 {
  NONE :: cast(u32) (0);
  SUBTITLE_NONE :: NONE;
+
  BITMAP :: cast(u32) (1); // A bitmap, pict will be set
  SUBTITLE_BITMAP :: BITMAP;
+
+// Plain text, the text field must be set by the decoder and is authoritative. ass and pict fields
+// may contain approximations.
  TEXT :: cast(u32) (2);
  SUBTITLE_TEXT :: TEXT;
+
+// Formatted text, the ass field must be set by the decoder and is authoritative. pict and text
+// fields may contain approximations.
  ASS :: cast(u32) (3);
  SUBTITLE_ASS :: ASS;
 }
@@ -10593,6 +11125,7 @@ avcodec_receive_frame :: (avctx: *AVCodecContext, frame: *AVFrame) -> s32 #c_cal
 //                  packets are ignored, and sending frames will return
 //                  AVERROR_EOF.
 //
+// ```
 //                  For audio:
 //                  If AV_CODEC_CAP_VARIABLE_FRAME_SIZE is set, then each frame
 //                  can have any number of samples.
@@ -10600,6 +11133,7 @@ avcodec_receive_frame :: (avctx: *AVCodecContext, frame: *AVFrame) -> s32 #c_cal
 //                  requested, then frame->nb_samples must be equal to
 //                  avctx->frame_size for all frames except the last.
 //                  The final frame may be smaller than avctx->frame_size.
+// ```
 //
 // retval 0 success
 //
@@ -10778,7 +11312,6 @@ AVPictureStructure :: enum u32 {
 AVCodecParser :: struct {
  codec_ids: [7] AVCodecID #align 4; // several codec IDs are permitted
 }
-AVCodecParser_1 :: AVCodecParserContext.AVCodecParser;
 // Iterate over all registered codec parsers.
 //
 // - opaque: a pointer where libavcodec will store the iteration state. Must
@@ -10786,7 +11319,7 @@ AVCodecParser_1 :: AVCodecParserContext.AVCodecParser;
 //
 // Returns the next registered codec parser or NULL when the iteration is
 //         finished
-av_parser_iterate :: (opaque: **void) -> *AVCodecParser_1 #c_call #foreign ffmpeg_lib;
+av_parser_iterate :: (opaque: **void) -> *AVCodecParser #c_call #foreign ffmpeg_lib;
 av_parser_init :: (codec_id: AVCodecID) -> *AVCodecParserContext #c_call #foreign ffmpeg_lib;
 // Parse a packet.
 //
@@ -10913,18 +11446,6 @@ avcodec_is_open :: (s: *AVCodecContext) -> s32 #c_call #foreign ffmpeg_lib;
 AVBSFContext :: struct {
 // A class for logging and AVOptions
  av_class: *AVClass #align 8;
- AVBitStreamFilter :: struct {
-  name: *u8 #align 8;
-// A list of codec ids supported by the filter, terminated by AV_CODEC_ID_NONE. May be NULL, in
-// that case the bitstream filter works with any codec id.
-  codec_ids: *AVCodecID;
-// A class for the private data, used to declare bitstream filter private AVOptions. This field is
-// NULL for bitstream filters that do not declare any options.
-//
-// If this field is non-NULL, the first member of the filter private data must be a pointer to
-// AVClass, which will be set by libavcodec generic code to this class.
-  priv_class: *AVClass;
- }
 // The bitstream filter this context is an instance of.
  filter: *AVBitStreamFilter;
 // Opaque filter-specific private data. If filter->priv_class is non-NULL, this is an
@@ -10954,10 +11475,9 @@ AVBitStreamFilter :: struct {
 // AVClass, which will be set by libavcodec generic code to this class.
  priv_class: *AVClass;
 }
-AVBitStreamFilter_1 :: AVBSFContext.AVBitStreamFilter;
 // Returns a bitstream filter with the specified name or NULL if no such
 //         bitstream filter exists.
-av_bsf_get_by_name :: (name: *u8) -> *AVBitStreamFilter_1 #c_call #foreign ffmpeg_lib;
+av_bsf_get_by_name :: (name: *u8) -> *AVBitStreamFilter #c_call #foreign ffmpeg_lib;
 // Iterate over all registered bitstream filters.
 //
 // - opaque: a pointer where libavcodec will store the iteration state. Must
@@ -10965,7 +11485,7 @@ av_bsf_get_by_name :: (name: *u8) -> *AVBitStreamFilter_1 #c_call #foreign ffmpe
 //
 // Returns the next registered bitstream filter or NULL when the iteration is
 //         finished
-av_bsf_iterate :: (opaque: **void) -> *AVBitStreamFilter_1 #c_call #foreign ffmpeg_lib;
+av_bsf_iterate :: (opaque: **void) -> *AVBitStreamFilter #c_call #foreign ffmpeg_lib;
 // Allocate a context for a given bitstream filter. The caller must fill in the context parameters
 // as described in the documentation and then call av_bsf_init() before sending any data to the
 // filter.
@@ -10976,7 +11496,7 @@ av_bsf_iterate :: (opaque: **void) -> *AVBitStreamFilter_1 #c_call #foreign ffmp
 //                 filtering is done.
 //
 // Returns 0 on success, a negative AVERROR code on failure
-av_bsf_alloc :: (filter: *AVBitStreamFilter_1, ctx: **AVBSFContext) -> s32 #c_call #foreign ffmpeg_lib;
+av_bsf_alloc :: (filter: *AVBitStreamFilter, ctx: **AVBSFContext) -> s32 #c_call #foreign ffmpeg_lib;
 // Prepare the filter for use, after all the parameters and options have been set.
 //
 // - ctx: a AVBSFContext previously allocated with av_bsf_alloc()
@@ -11099,7 +11619,7 @@ AVBitStreamFilterContext :: struct {
 // A class for logging and AVOptions
  av_class: *AVClass #align 8;
 // The bitstream filter this context is an instance of.
- filter: *AVBSFContext.AVBitStreamFilter;
+ filter: *AVBitStreamFilter;
 // name of this filter instance
  name: *u8;
  input_pads: *AVBitStreamFilterPad; // array of input pads
@@ -11111,15 +11631,6 @@ AVBitStreamFilterContext :: struct {
 // Opaque filter-specific private data. If filter->priv_class is non-NULL, this is an
 // AVOptions-enabled struct.
  priv_data: *void;
- AVBitStreamFilterGraph :: struct {
-  av_class: *AVClass #align 8;
-  filters: **AVBitStreamFilterContext;
-  nb_filters: u32;
-// Sets the maximum number of buffered packets in the filtergraph combined.
-//
-// Zero means no limit. This field must be set before calling av_bsf_graph_config().
-  max_buffered_packets: u32;
- }
 // filtergraph this filter belongs to
  graph: *AVBitStreamFilterGraph;
 }
@@ -11186,11 +11697,10 @@ AVBitStreamFilterGraph :: struct {
 // Zero means no limit. This field must be set before calling av_bsf_graph_config().
  max_buffered_packets: u32;
 }
-AVBitStreamFilterGraph_1 :: AVBitStreamFilterContext.AVBitStreamFilterGraph;
 // Allocate a filter graph.
 //
 // Returns the allocated filter graph on success or NULL.
-av_bsf_graph_alloc :: () -> *AVBitStreamFilterGraph_1 #c_call #foreign ffmpeg_lib;
+av_bsf_graph_alloc :: () -> *AVBitStreamFilterGraph #c_call #foreign ffmpeg_lib;
 // Create a new filter instance in a filter graph.
 //
 // - filt_ctx: A pointer into which the pointer to the newly-allocated context
@@ -11209,7 +11719,7 @@ av_bsf_graph_alloc :: () -> *AVBitStreamFilterGraph_1 #c_call #foreign ffmpeg_li
 // **Note** On failure and if filt_ctx is not NULL, *filt_ctx will be set to NULL.
 //
 // Returns a negative AVERROR error code in case of failure, a non negative value otherwise
-av_bsf_graph_alloc_filter :: (filt_ctx: **AVBitStreamFilterContext, filter: *AVBitStreamFilter_1, name: *u8, graph: *AVBitStreamFilterGraph_1) -> s32 #c_call #foreign ffmpeg_lib;
+av_bsf_graph_alloc_filter :: (filt_ctx: **AVBitStreamFilterContext, filter: *AVBitStreamFilter, name: *u8, graph: *AVBitStreamFilterGraph) -> s32 #c_call #foreign ffmpeg_lib;
 // A convenience wrapper that allocates and initializes a filter in a single step. The filter
 // instance is created from the filter filt and inited with the parameter args.
 //
@@ -11230,28 +11740,28 @@ av_bsf_graph_alloc_filter :: (filt_ctx: **AVBitStreamFilterContext, filter: *AVB
 //          do that, call ::av_bsf_graph_alloc_filter(), followed by setting
 //          the options, followed by ::av_bsf_init_dict() instead of this
 //          function.
-av_bsf_graph_create_filter :: (filt_ctx: **AVBitStreamFilterContext, filt: *AVBitStreamFilter_1, name: *u8, options: **AVDictionary, graph_ctx: *AVBitStreamFilterGraph_1) -> s32 #c_call #foreign ffmpeg_lib;
+av_bsf_graph_create_filter :: (filt_ctx: **AVBitStreamFilterContext, filt: *AVBitStreamFilter, name: *u8, options: **AVDictionary, graph_ctx: *AVBitStreamFilterGraph) -> s32 #c_call #foreign ffmpeg_lib;
 // Get a filter instance identified by instance name from graph.
 //
 // - graph: filter graph to search through.
 // - name: filter instance name (should be unique in the graph).
 //
 // Returns the pointer to the found filter instance or NULL if it cannot be found.
-av_bsf_graph_get_filter :: (graph: *AVBitStreamFilterGraph_1, name: *u8) -> *AVBitStreamFilterContext #c_call #foreign ffmpeg_lib;
+av_bsf_graph_get_filter :: (graph: *AVBitStreamFilterGraph, name: *u8) -> *AVBitStreamFilterContext #c_call #foreign ffmpeg_lib;
 // Check validity and configure all the links and formats in the graph.
 //
 // - graphctx: the filter graph
 // - log_ctx: context used for logging
 //
 // Returns >= 0 in case of success, a negative AVERROR code otherwise
-av_bsf_graph_config :: (graphctx: *AVBitStreamFilterGraph_1, log_ctx: *void) -> s32 #c_call #foreign ffmpeg_lib;
+av_bsf_graph_config :: (graphctx: *AVBitStreamFilterGraph, log_ctx: *void) -> s32 #c_call #foreign ffmpeg_lib;
 // Get the index of the source filter in the filtergraph that reported needing input more urgently.
 //
 // Returns the index value of a source filter in the filtergraph, or AVERROR(EOF)
 //         if no source is accepting more packets.
-av_bsf_graph_source_needs_input :: (graph: *AVBitStreamFilterGraph_1) -> s32 #c_call #foreign ffmpeg_lib;
+av_bsf_graph_source_needs_input :: (graph: *AVBitStreamFilterGraph) -> s32 #c_call #foreign ffmpeg_lib;
 // Free a graph, destroy its links, and set *graph to NULL. If *graph is NULL, do nothing.
-av_bsf_graph_free :: (graph: **AVBitStreamFilterGraph_1) -> void #c_call #foreign ffmpeg_lib;
+av_bsf_graph_free :: (graph: **AVBitStreamFilterGraph) -> void #c_call #foreign ffmpeg_lib;
 // defgroup lavc_bsfgraph_source Packet source API
 //
 // The source filter is there to connect filter graphs to applications They have a single output,
@@ -11259,8 +11769,11 @@ av_bsf_graph_free :: (graph: **AVBitStreamFilterGraph_1) -> void #c_call #foreig
 //
 // {
 AV_BSF_SOURCE_FLAG :: enum u32 {
+// Immediately push the packet to the output.
  PUSH :: cast(u32) (1);
  AV_BSF_SOURCE_FLAG_PUSH :: PUSH;
+
+// Keep a reference to the packet.
  KEEP_REF :: cast(u32) (2);
  AV_BSF_SOURCE_FLAG_KEEP_REF :: KEEP_REF;
 }
@@ -11306,8 +11819,15 @@ av_bsf_source_close :: (ctx: *AVBitStreamFilterContext, pts: s64, flags: u32) ->
 // The sink filter is there to connect filter graphs to applications They have a single input,
 // connected to the graph, and no output. Packets must be extracted using av_bsf_sink_get_packet().
 AV_BSF_SINK_FLAG :: enum u32 {
+// Tell av_buffersink_get_buffer_ref() to read video/samples buffer reference, but not remove it
+// from the buffer. This is useful if you need only to read a video/samples buffer, without to
+// fetch it.
  PEEK :: cast(u32) (1);
  AV_BSF_SINK_FLAG_PEEK :: PEEK;
+
+// Tell av_bsf_sink_get_packet() not to request a packet from its input. If a packet is already
+// buffered, it is read (and removed from the buffer), but if no packet is present, return
+// AVERROR(EAGAIN).
  NO_REQUEST :: cast(u32) (2);
  AV_BSF_SINK_FLAG_NO_REQUEST :: NO_REQUEST;
 }
@@ -11462,43 +11982,6 @@ AVFilterContext :: struct {
  outputs: **AVFilterLink; // array of pointers to output links
  nb_outputs: u32; // number of output pads
  priv: *void; // private data for use by the filter
- AVFilterGraph :: struct {
-  av_class: *AVClass #align 8;
-  filters: **AVFilterContext;
-  nb_filters: u32;
-  scale_sws_opts: *u8; // sws options to use for the auto-inserted scale filters
-// Type of multithreading allowed for filters in this graph. A combination of AVFILTER_THREAD_*
-// flags.
-//
-// May be set by the caller at any point, the setting will apply to all filters initialized after
-// that. The default is allowing everything.
-//
-// When a filter in this graph is initialized, this field is combined using bit AND with
-// AVFilterContext.thread_type to get the final mask used for determining allowed threading types.
-// I.e. a threading type needs to be set in both to be allowed.
-  thread_type: s32;
-// Maximum number of threads used by filters in this graph. May be set by the caller before adding
-// any filters to the filtergraph. Zero (the default) means that the number of threads is
-// determined automatically.
-  nb_threads: s32;
-// Opaque user data. May be set by the caller to an arbitrary value, e.g. to be used from
-// callbacks like @ref AVFilterGraph.execute. Libavfilter will not touch this field in any way.
-  opaque: *void;
-// This callback may be set by the caller immediately after allocating the graph and before adding
-// any filters to it, to provide a custom multithreading implementation.
-//
-// If set, filters with slice threading capability will call this callback to execute multiple
-// jobs in parallel.
-//
-// If this field is left unset, libavfilter will use its internal implementation, which may or may
-// not be multithreaded depending on the platform and build options.
-  execute: avfilter_execute_func;
-  aresample_swr_opts: *u8; // swr options to use for the auto-inserted aresample filters, Access ONLY through AVOptions
-// Sets the maximum number of buffered frames in the filtergraph combined.
-//
-// Zero means no limit. This field must be set before calling avfilter_graph_config().
-  max_buffered_frames: u32;
- }
  graph: *AVFilterGraph; // filtergraph this filter belongs to
 // Type of multithreading being allowed/used. A combination of AVFILTER_THREAD_* flags.
 //
@@ -11672,11 +12155,10 @@ AVFilterGraph :: struct {
 // Zero means no limit. This field must be set before calling avfilter_graph_config().
  max_buffered_frames: u32;
 }
-AVFilterGraph_1 :: AVFilterContext.AVFilterGraph;
 // Allocate a filter graph.
 //
 // Returns the allocated filter graph on success or NULL.
-avfilter_graph_alloc :: () -> *AVFilterGraph_1 #c_call #foreign ffmpeg_lib;
+avfilter_graph_alloc :: () -> *AVFilterGraph #c_call #foreign ffmpeg_lib;
 // Create a new filter instance in a filter graph.
 //
 // - graph: graph in which the new filter will be used
@@ -11689,14 +12171,14 @@ avfilter_graph_alloc :: () -> *AVFilterGraph_1 #c_call #foreign ffmpeg_lib;
 // Returns the context of the newly created filter instance (note that it is
 //         also retrievable directly through AVFilterGraph.filters or with
 //         avfilter_graph_get_filter()) on success or NULL on failure.
-avfilter_graph_alloc_filter :: (graph: *AVFilterGraph_1, filter: *AVFilter, name: *u8) -> *AVFilterContext #c_call #foreign ffmpeg_lib;
+avfilter_graph_alloc_filter :: (graph: *AVFilterGraph, filter: *AVFilter, name: *u8) -> *AVFilterContext #c_call #foreign ffmpeg_lib;
 // Get a filter instance identified by instance name from graph.
 //
 // - graph: filter graph to search through.
 // - name: filter instance name (should be unique in the graph).
 //
 // Returns the pointer to the found filter instance or NULL if it cannot be found.
-avfilter_graph_get_filter :: (graph: *AVFilterGraph_1, name: *u8) -> *AVFilterContext #c_call #foreign ffmpeg_lib;
+avfilter_graph_get_filter :: (graph: *AVFilterGraph, name: *u8) -> *AVFilterContext #c_call #foreign ffmpeg_lib;
 // A convenience wrapper that allocates and initializes a filter in a single step. The filter
 // instance is created from the filter filt and inited with the parameter args. opaque is currently
 // ignored.
@@ -11714,14 +12196,14 @@ avfilter_graph_get_filter :: (graph: *AVFilterGraph_1, name: *u8) -> *AVFilterCo
 //          do that, call ::avfilter_graph_alloc_filter(), followed by setting
 //          the options, followed by ::avfilter_init_dict() instead of this
 //          function.
-avfilter_graph_create_filter :: (filt_ctx: **AVFilterContext, filt: *AVFilter, name: *u8, args: *u8, opaque: *void, graph_ctx: *AVFilterGraph_1) -> s32 #c_call #foreign ffmpeg_lib;
+avfilter_graph_create_filter :: (filt_ctx: **AVFilterContext, filt: *AVFilter, name: *u8, args: *u8, opaque: *void, graph_ctx: *AVFilterGraph) -> s32 #c_call #foreign ffmpeg_lib;
 // Enable or disable automatic format conversion inside the graph.
 //
 // Note that format conversion can still happen inside explicitly inserted scale and aresample
 // filters.
 //
 // - flags: any of the AVFILTER_AUTO_CONVERT_* constants
-avfilter_graph_set_auto_convert :: (graph: *AVFilterGraph_1, flags: u32) -> void #c_call #foreign ffmpeg_lib;
+avfilter_graph_set_auto_convert :: (graph: *AVFilterGraph, flags: u32) -> void #c_call #foreign ffmpeg_lib;
 AVFILTER_AUTO_CONVERT :: enum s32 {
  ALL :: cast(s32) (0); // < all automatic conversions enabled
  AVFILTER_AUTO_CONVERT_ALL :: ALL;
@@ -11734,9 +12216,9 @@ AVFILTER_AUTO_CONVERT :: enum s32 {
 // - log_ctx: context used for logging
 //
 // Returns >= 0 in case of success, a negative AVERROR code otherwise
-avfilter_graph_config :: (graphctx: *AVFilterGraph_1, log_ctx: *void) -> s32 #c_call #foreign ffmpeg_lib;
+avfilter_graph_config :: (graphctx: *AVFilterGraph, log_ctx: *void) -> s32 #c_call #foreign ffmpeg_lib;
 // Free a graph, destroy its links, and set *graph to NULL. If *graph is NULL, do nothing.
-avfilter_graph_free :: (graph: **AVFilterGraph_1) -> void #c_call #foreign ffmpeg_lib;
+avfilter_graph_free :: (graph: **AVFilterGraph) -> void #c_call #foreign ffmpeg_lib;
 // A linked-list of the inputs/outputs of the filter chain.
 //
 // This is mainly useful for avfilter_graph_parse() / avfilter_graph_parse2(), where it is used to
@@ -11775,7 +12257,7 @@ avfilter_inout_free :: (inout: **AVFilterInOut) -> void #c_call #foreign ffmpeg_
 // - outputs: linked list to the outputs of the graph
 //
 // Returns zero on success, a negative AVERROR code on error
-avfilter_graph_parse :: (graph: *AVFilterGraph_1, filters: *u8, inputs: *AVFilterInOut, outputs: *AVFilterInOut, log_ctx: *void) -> s32 #c_call #foreign ffmpeg_lib;
+avfilter_graph_parse :: (graph: *AVFilterGraph, filters: *u8, inputs: *AVFilterInOut, outputs: *AVFilterInOut, log_ctx: *void) -> s32 #c_call #foreign ffmpeg_lib;
 // Add a graph described by a string to a graph.
 //
 // In the graph filters description, if the input label of the first filter is not specified, "in"
@@ -11792,7 +12274,7 @@ avfilter_graph_parse :: (graph: *AVFilterGraph_1, filters: *u8, inputs: *AVFilte
 //                after the parsing, should be freed with avfilter_inout_free().
 //
 // Returns non negative on success, a negative AVERROR code on error
-avfilter_graph_parse_ptr :: (graph: *AVFilterGraph_1, filters: *u8, inputs: **AVFilterInOut, outputs: **AVFilterInOut, log_ctx: *void) -> s32 #c_call #foreign ffmpeg_lib;
+avfilter_graph_parse_ptr :: (graph: *AVFilterGraph, filters: *u8, inputs: **AVFilterInOut, outputs: **AVFilterInOut, log_ctx: *void) -> s32 #c_call #foreign ffmpeg_lib;
 // Add a graph described by a string to a graph.
 //
 // - graph: the filter graph where to link the parsed graph context
@@ -11813,7 +12295,7 @@ avfilter_graph_parse_ptr :: (graph: *AVFilterGraph_1, filters: *u8, inputs: **AV
 // **Note** This function makes no reference whatsoever to already existing parts of the graph and
 // the inputs parameter will on return contain inputs of the newly parsed part of the graph.
 // Analogously the outputs parameter will contain outputs of the newly created filters.
-avfilter_graph_parse2 :: (graph: *AVFilterGraph_1, filters: *u8, inputs: **AVFilterInOut, outputs: **AVFilterInOut) -> s32 #c_call #foreign ffmpeg_lib;
+avfilter_graph_parse2 :: (graph: *AVFilterGraph, filters: *u8, inputs: **AVFilterInOut, outputs: **AVFilterInOut) -> s32 #c_call #foreign ffmpeg_lib;
 // Parameters of a filter's input or output pad.
 //
 // Created as a child of AVFilterParams by avfilter_graph_segment_parse(). Freed in
@@ -11887,7 +12369,7 @@ AVFilterChain :: struct {
 // Created by avfilter_graph_segment_parse(). Must be freed with avfilter_graph_segment_free().
 AVFilterGraphSegment :: struct {
 // The filtergraph this segment is associated with. Set by avfilter_graph_segment_parse().
- graph: *AVFilterGraph_1 #align 8;
+ graph: *AVFilterGraph #align 8;
 // A list of filter chain contained in this segment. Set in avfilter_graph_segment_parse().
  chains: **AVFilterChain;
  nb_chains: u64;
@@ -11920,7 +12402,7 @@ AVFilterGraphSegment :: struct {
 // retval "non-negative number" success
 //
 // retval "negative error code" failure
-avfilter_graph_segment_parse :: (graph: *AVFilterGraph_1, graph_str: *u8, flags: s32, seg: **AVFilterGraphSegment) -> s32 #c_call #foreign ffmpeg_lib;
+avfilter_graph_segment_parse :: (graph: *AVFilterGraph, graph_str: *u8, flags: s32, seg: **AVFilterGraphSegment) -> s32 #c_call #foreign ffmpeg_lib;
 // Create filters specified in a graph segment.
 //
 // Walk through the creation-pending AVFilterParams in the segment and create new filter instances
@@ -12066,7 +12548,7 @@ avfilter_graph_segment_free :: (seg: **AVFilterGraphSegment) -> void #c_call #fo
 //
 // Returns >=0 on success otherwise an error code.
 //              AVERROR(ENOSYS) on unsupported commands
-avfilter_graph_send_command :: (graph: *AVFilterGraph_1, target: *u8, cmd: *u8, arg: *u8, res: *u8, res_len: s32, flags: s32) -> s32 #c_call #foreign ffmpeg_lib;
+avfilter_graph_send_command :: (graph: *AVFilterGraph, target: *u8, cmd: *u8, arg: *u8, res: *u8, res_len: s32, flags: s32) -> s32 #c_call #foreign ffmpeg_lib;
 // Queue a command for one or more filter instances.
 //
 // - graph: the filter graph
@@ -12081,7 +12563,7 @@ avfilter_graph_send_command :: (graph: *AVFilterGraph_1, target: *u8, cmd: *u8, 
 //
 // **Note** As this executes commands after this function returns, no return code
 //       from the filter is provided, also AVFILTER_CMD_FLAG_ONE is not supported.
-avfilter_graph_queue_command :: (graph: *AVFilterGraph_1, target: *u8, cmd: *u8, arg: *u8, flags: s32, ts: float64) -> s32 #c_call #foreign ffmpeg_lib;
+avfilter_graph_queue_command :: (graph: *AVFilterGraph, target: *u8, cmd: *u8, arg: *u8, flags: s32, ts: float64) -> s32 #c_call #foreign ffmpeg_lib;
 // Dump a graph into a human-readable string representation.
 //
 // - graph: the graph to dump
@@ -12089,7 +12571,7 @@ avfilter_graph_queue_command :: (graph: *AVFilterGraph_1, target: *u8, cmd: *u8,
 //
 // Returns a string, or NULL in case of memory allocation failure;
 //          the string must be freed using av_free
-avfilter_graph_dump :: (graph: *AVFilterGraph_1, options: *u8) -> *u8 #c_call #foreign ffmpeg_lib;
+avfilter_graph_dump :: (graph: *AVFilterGraph, options: *u8) -> *u8 #c_call #foreign ffmpeg_lib;
 // Request a frame on the oldest sink link.
 //
 // If the request returns AVERROR_EOF, try the next.
@@ -12104,7 +12586,7 @@ avfilter_graph_dump :: (graph: *AVFilterGraph_1, options: *u8) -> *u8 #c_call #f
 //
 // Returns the return value of ff_request_frame(),
 //          or AVERROR_EOF if all links returned AVERROR_EOF
-avfilter_graph_request_oldest :: (graph: *AVFilterGraph_1) -> s32 #c_call #foreign ffmpeg_lib;
+avfilter_graph_request_oldest :: (graph: *AVFilterGraph) -> s32 #c_call #foreign ffmpeg_lib;
 // Get a frame with filtered data from sink and put it in frame.
 //
 // - ctx: pointer to a buffersink or abuffersink filter context.
@@ -12175,10 +12657,16 @@ av_buffersink_get_samples :: (ctx: *AVFilterContext, frame: *AVFrame, nb_samples
 //
 // {
 AV_BUFFERSRC_FLAG :: enum u32 {
+// Do not check for format changes.
  NO_CHECK_FORMAT :: cast(u32) (1);
  AV_BUFFERSRC_FLAG_NO_CHECK_FORMAT :: NO_CHECK_FORMAT;
+
+// Immediately push the frame to the output.
  PUSH :: cast(u32) (4);
  AV_BUFFERSRC_FLAG_PUSH :: PUSH;
+
+// Keep a reference to the frame. If the frame if reference-counted, create a new reference;
+// otherwise copy the frame data.
  KEEP_REF :: cast(u32) (8);
  AV_BUFFERSRC_FLAG_KEEP_REF :: KEEP_REF;
 }
@@ -12363,6 +12851,7 @@ SwsBackend :: enum u32 {
  SWS_BACKEND_LEGACY :: LEGACY;
  STABLE :: cast(u32) (1);
  SWS_BACKEND_STABLE :: STABLE;
+
  C :: cast(u32) (2); // Template-based C reference implementation
  SWS_BACKEND_C :: C;
  MEMCPY :: cast(u32) (4); // Fast path using libc memcpy() / memset()
@@ -12375,30 +12864,64 @@ SwsBackend :: enum u32 {
  SWS_BACKEND_SPIRV :: SPIRV;
  UNSTABLE :: cast(u32) (62);
  SWS_BACKEND_UNSTABLE :: UNSTABLE;
+
  ALL :: cast(u32) (63);
  SWS_BACKEND_ALL :: ALL;
  MAX_ENUM :: cast(u32) (2147483647); // force size to 32 bits, not a valid backend
  SWS_BACKEND_MAX_ENUM :: MAX_ENUM;
 }
 SwsFlags :: enum u32 {
+// Return an error on underspecified conversions. Without this flag, unspecified fields are
+// defaulted to sensible values.
  STRICT :: cast(u32) (2048);
  SWS_STRICT :: STRICT;
+
+// Emit verbose log of scaling parameters.
  PRINT_INFO :: cast(u32) (4096);
  SWS_PRINT_INFO :: PRINT_INFO;
+
+// Perform full chroma upsampling when upscaling to RGB.
+//
+// For example, when converting 50x50 yuv420p to 100x100 rgba, setting this flag will scale the
+// chroma plane from 25x25 to 100x100 (4:4:4), and then convert the 100x100 yuv444p image to rgba
+// in the final output step.
+//
+// Without this flag, the chroma plane is instead scaled to 50x100 (4:2:2), with a single chroma
+// sample being reused for both of the horizontally adjacent RGBA output pixels.
  FULL_CHR_H_INT :: cast(u32) (8192);
  SWS_FULL_CHR_H_INT :: FULL_CHR_H_INT;
+
+// Perform full chroma interpolation when downscaling RGB sources.
+//
+// For example, when converting a 100x100 rgba source to 50x50 yuv444p, setting this flag will
+// generate a 100x100 (4:4:4) chroma plane, which is then downscaled to the required 50x50.
+//
+// Without this flag, the chroma plane is instead generated at 50x100 (dropping every other pixel),
+// before then being downscaled to the required 50x50 resolution.
  FULL_CHR_H_INP :: cast(u32) (16384);
  SWS_FULL_CHR_H_INP :: FULL_CHR_H_INP;
+
+// Force bit-exact output. This will prevent the use of platform-specific optimizations that may
+// lead to slight difference in rounding, in favor of always maintaining exact bit output
+// compatibility with the reference C code.
+//
+// Note: It is recommended to set both of these flags simultaneously.
  ACCURATE_RND :: cast(u32) (262144);
  SWS_ACCURATE_RND :: ACCURATE_RND;
  BITEXACT :: cast(u32) (524288);
  SWS_BITEXACT :: BITEXACT;
+
+// Allow/prefer using experimental new code paths. This may be faster, slower, or produce different
+// output, with semantics subject to change at any point in time. For testing and debugging
+// purposes only.
  UNSTABLE :: cast(u32) (1048576);
  SWS_UNSTABLE :: UNSTABLE;
+
  DIRECT_BGR :: cast(u32) (32768); // This flag has no effect
  SWS_DIRECT_BGR :: DIRECT_BGR;
  ERROR_DIFFUSION :: cast(u32) (8388608); // Set `SwsContext.dither` instead
  SWS_ERROR_DIFFUSION :: ERROR_DIFFUSION;
+
  FAST_BILINEAR :: cast(u32) (1); // fast bilinear filtering
  SWS_FAST_BILINEAR :: FAST_BILINEAR;
  BILINEAR :: cast(u32) (2); // bilinear filtering
@@ -12668,6 +13191,7 @@ sws_scale :: (c: *SwsContext, srcSlice: **u8, srcStride: *s32, srcSliceY: s32, s
 // - c: The scaling context
 // - dst: The destination frame.
 //
+// ```
 //            The data buffers may either be already allocated by the caller or
 //            left clear, in which case they will be allocated by the scaler.
 //            The latter may have performance advantages - e.g. in certain cases
@@ -12676,6 +13200,7 @@ sws_scale :: (c: *SwsContext, srcSlice: **u8, srcStride: *s32, srcSliceY: s32, s
 //
 //            Output data will be written into this frame in successful
 //            sws_receive_slice() calls.
+// ```
 //
 // - src: The source frame. The data buffers must be allocated, but the
 //            frame data does not have to be ready at this point. Data
@@ -12791,6 +13316,7 @@ SwrDitherType :: enum u32 {
  SWR_DITHER_TRIANGULAR :: TRIANGULAR;
  TRIANGULAR_HIGHPASS :: cast(u32) (3);
  SWR_DITHER_TRIANGULAR_HIGHPASS :: TRIANGULAR_HIGHPASS;
+
  NS :: cast(u32) (64); // not part of API/ABI
  SWR_DITHER_NS :: NS;
  NS_LIPSHITZ :: cast(u32) (65);
@@ -13666,46 +14192,76 @@ av_image_fill_color :: (dst_data: **u8, dst_linesize: *ptrdiff_t, pix_fmt: AVPix
 //   av_opt_get_*() and av_opt_set_*() functions can be called, or what format will
 //   av_opt_get()/av_opt_set() expect/produce.
 AVOptionType :: enum u32 {
+// Underlying C type is unsigned int.
  FLAGS :: cast(u32) (1);
  AV_OPT_TYPE_FLAGS :: FLAGS;
+// Underlying C type is int.
  INT :: cast(u32) (2);
  AV_OPT_TYPE_INT :: INT;
+// Underlying C type is int64_t.
  INT64 :: cast(u32) (3);
  AV_OPT_TYPE_INT64 :: INT64;
+// Underlying C type is double.
  DOUBLE :: cast(u32) (4);
  AV_OPT_TYPE_DOUBLE :: DOUBLE;
+// Underlying C type is float.
  FLOAT :: cast(u32) (5);
  AV_OPT_TYPE_FLOAT :: FLOAT;
+// Underlying C type is a uint8_t* that is either NULL or points to a C string allocated with the
+// av_malloc() family of functions.
  STRING :: cast(u32) (6);
  AV_OPT_TYPE_STRING :: STRING;
+// Underlying C type is AVRational.
  RATIONAL :: cast(u32) (7);
  AV_OPT_TYPE_RATIONAL :: RATIONAL;
+// Underlying C type is a uint8_t* that is either NULL or points to an array allocated with the
+// av_malloc() family of functions. The pointer is immediately followed by an int containing the
+// array length in bytes.
  BINARY :: cast(u32) (8);
  AV_OPT_TYPE_BINARY :: BINARY;
+// Underlying C type is AVDictionary*.
  DICT :: cast(u32) (9);
  AV_OPT_TYPE_DICT :: DICT;
+// Underlying C type is uint64_t.
  UINT64 :: cast(u32) (10);
  AV_OPT_TYPE_UINT64 :: UINT64;
+// Special option type for declaring named constants. Does not correspond to an actual field in the
+// object, offset must be 0.
  CONST :: cast(u32) (11);
  AV_OPT_TYPE_CONST :: CONST;
+// Underlying C type is two consecutive integers.
  IMAGE_SIZE :: cast(u32) (12);
  AV_OPT_TYPE_IMAGE_SIZE :: IMAGE_SIZE;
+// Underlying C type is enum AVPixelFormat.
  PIXEL_FMT :: cast(u32) (13);
  AV_OPT_TYPE_PIXEL_FMT :: PIXEL_FMT;
+// Underlying C type is enum AVSampleFormat.
  SAMPLE_FMT :: cast(u32) (14);
  AV_OPT_TYPE_SAMPLE_FMT :: SAMPLE_FMT;
+// Underlying C type is AVRational.
  VIDEO_RATE :: cast(u32) (15);
  AV_OPT_TYPE_VIDEO_RATE :: VIDEO_RATE;
+// Underlying C type is int64_t.
  DURATION :: cast(u32) (16);
  AV_OPT_TYPE_DURATION :: DURATION;
+// Underlying C type is uint8_t[4].
  COLOR :: cast(u32) (17);
  AV_OPT_TYPE_COLOR :: COLOR;
+// Underlying C type is int.
  BOOL :: cast(u32) (18);
  AV_OPT_TYPE_BOOL :: BOOL;
+// Underlying C type is AVChannelLayout.
  CHLAYOUT :: cast(u32) (19);
  AV_OPT_TYPE_CHLAYOUT :: CHLAYOUT;
+// Underlying C type is unsigned int.
  UINT :: cast(u32) (20);
  AV_OPT_TYPE_UINT :: UINT;
+
+// May be combined with another regular option type to declare an array option.
+//
+// For array options, @ref AVOption.offset should refer to a pointer corresponding to the option
+// type. The pointer should be immediately followed by an unsigned int that will store the number
+// of elements in the array.
  FLAG_ARRAY :: cast(u32) (65536);
  AV_OPT_TYPE_FLAG_ARRAY :: FLAG_ARRAY;
 }
@@ -13761,8 +14317,6 @@ AVOption :: struct {
 // constants share the same unit. May be NULL.
  unit: *u8;
 }
-// AVOption
-AVOption_1 :: AVClass.AVOption;
 // A single allowed range of values, or a single allowed value.
 AVOptionRange :: struct {
  str: *u8 #align 8;
@@ -13803,7 +14357,7 @@ av_opt_free :: (obj: *void) -> void #c_call #foreign ffmpeg_lib;
 //             or NULL
 //
 // Returns next AVOption or NULL
-av_opt_next :: (obj: *void, prev: *AVOption_1) -> *AVOption_1 #c_call #foreign ffmpeg_lib;
+av_opt_next :: (obj: *void, prev: *AVOption) -> *AVOption #c_call #foreign ffmpeg_lib;
 // Iterate over AVOptions-enabled children of obj.
 //
 // - prev: result of a previous call to this function or NULL
@@ -13836,7 +14390,7 @@ av_opt_child_class_iterate :: (parent: *AVClass, iter: **void) -> *AVClass #c_ca
 // **Note** Options found with AV_OPT_SEARCH_CHILDREN flag may not be settable directly with
 // av_opt_set(). Use special calls which take an options AVDictionary (e.g. avformat_open_input())
 // to set options found with this flag.
-av_opt_find :: (obj: *void, name: *u8, unit: *u8, opt_flags: s32, search_flags: s32) -> *AVOption_1 #c_call #foreign ffmpeg_lib;
+av_opt_find :: (obj: *void, name: *u8, unit: *u8, opt_flags: s32, search_flags: s32) -> *AVOption #c_call #foreign ffmpeg_lib;
 // Look for an option in an object. Consider only options which have all the specified flags set.
 //
 // - obj: A pointer to a struct whose first element is a
@@ -13856,7 +14410,7 @@ av_opt_find :: (obj: *void, name: *u8, unit: *u8, opt_flags: s32, search_flags: 
 //
 // Returns A pointer to the option found, or NULL if no option
 //         was found.
-av_opt_find2 :: (obj: *void, name: *u8, unit: *u8, opt_flags: s32, search_flags: s32, target_obj: **void) -> *AVOption_1 #c_call #foreign ffmpeg_lib;
+av_opt_find2 :: (obj: *void, name: *u8, unit: *u8, opt_flags: s32, search_flags: s32, target_obj: **void) -> *AVOption #c_call #foreign ffmpeg_lib;
 // Show the obj options.
 //
 // - req_flags: requested flags for the options to show. Show only the options for which it is
@@ -13886,6 +14440,7 @@ av_opt_show2 :: (obj: *void, av_log_obj: *void, req_flags: s32, rej_flags: s32) 
 //          AVERROR(EINVAL) if no key is present
 av_opt_get_key_value :: (ropts: **u8, key_val_sep: *u8, pairs_sep: *u8, flags: u32, rkey: **u8, rval: **u8) -> s32 #c_call #foreign ffmpeg_lib;
 anon_enum_1 :: enum u32 {
+// Accept to parse a value without a key; the key will then be returned as NULL.
  AV_OPT_FLAG_IMPLICIT_KEY :: cast(u32) (1);
 }
 // Parse the key/value pairs list in opts. For each key/value pair found, stores the value in the
@@ -14025,6 +14580,7 @@ av_opt_set_dict_val :: (obj: *void, name: *u8, val: *AVDictionary, search_flags:
 // - val_type: Option type corresponding to the type of val, ignored when val is
 //                 NULL.
 //
+// ```
 //                 The effect of this function will will be as if av_opt_setX()
 //                 was called for each element, where X is specified by type.
 //                 E.g. AV_OPT_TYPE_STRING corresponds to av_opt_set().
@@ -14035,9 +14591,11 @@ av_opt_set_dict_val :: (obj: *void, name: *u8, val: *AVDictionary, search_flags:
 //                 av_opt_set*() function. E.g. any option type can be set from
 //                 a string, numeric types can be set from int64, double, or
 //                 rational, etc.
+// ```
 //
 // - val: Array with nb_elems elements or NULL.
 //
+// ```
 //            When NULL, nb_elems array elements starting at start_elem are
 //            removed from the array. Any array elements remaining at the end
 //            are shifted by nb_elems towards the first element in order to keep
@@ -14056,6 +14614,7 @@ av_opt_set_dict_val :: (obj: *void, name: *u8, val: *AVDictionary, search_flags:
 //            of val replace existing array elements from start_elem to
 //            start_elem+nb_elems (if present). New array size is
 //            max(start_elem + nb_elems, old array size).
+// ```
 av_opt_set_array :: (obj: *void, name: *u8, search_flags: s32, start_elem: u32, nb_elems: u32, val_type: AVOptionType, val: *void) -> s32 #c_call #foreign ffmpeg_lib;
 // defgroup opt_get_funcs Option getting functions
 //
@@ -14100,6 +14659,7 @@ av_opt_get_array_size :: (obj: *void, name: *u8, search_flags: s32, out_val: *u3
 //
 // - out_type: Option type corresponding to the desired output.
 //
+// ```
 //                 The array elements produced by this function will
 //                 will be as if av_opt_getX() was called for each element,
 //                 where X is specified by out_type. E.g. AV_OPT_TYPE_STRING
@@ -14111,14 +14671,17 @@ av_opt_get_array_size :: (obj: *void, name: *u8, search_flags: s32, out_val: *u3
 //                 av_opt_get*() function. E.g. any option type can be retrieved
 //                 as a string, numeric types can be retrieved as int64, double,
 //                 or rational, etc.
+// ```
 //
 // - out_val: Array with nb_elems members into which the output will be
 //                 written. The array type must match the underlying C type as
 //                 documented for out_type, and be zeroed on entry to this
 //                 function.
 //
+// ```
 //                 For dynamically allocated types (strings, binary, dicts,
 //                 etc.), the result is owned and freed by the caller.
+// ```
 av_opt_get_array :: (obj: *void, name: *u8, search_flags: s32, start_elem: u32, nb_elems: u32, out_type: AVOptionType, out_val: *void) -> s32 #c_call #foreign ffmpeg_lib;
 // defgroup opt_eval_funcs Evaluating option strings
 //
@@ -14132,13 +14695,13 @@ av_opt_get_array :: (obj: *void, name: *u8, search_flags: s32, start_elem: u32, 
 // - *_out: value of the string will be written here.
 //
 // Returns 0 on success, a negative number on failure.
-av_opt_eval_flags :: (obj: *void, o: *AVOption_1, val: *u8, flags_out: *s32) -> s32 #c_call #foreign ffmpeg_lib;
-av_opt_eval_int :: (obj: *void, o: *AVOption_1, val: *u8, int_out: *s32) -> s32 #c_call #foreign ffmpeg_lib;
-av_opt_eval_uint :: (obj: *void, o: *AVOption_1, val: *u8, uint_out: *u32) -> s32 #c_call #foreign ffmpeg_lib;
-av_opt_eval_int64 :: (obj: *void, o: *AVOption_1, val: *u8, int64_out: *s64) -> s32 #c_call #foreign ffmpeg_lib;
-av_opt_eval_float :: (obj: *void, o: *AVOption_1, val: *u8, float_out: *float32) -> s32 #c_call #foreign ffmpeg_lib;
-av_opt_eval_double :: (obj: *void, o: *AVOption_1, val: *u8, double_out: *float64) -> s32 #c_call #foreign ffmpeg_lib;
-av_opt_eval_q :: (obj: *void, o: *AVOption_1, val: *u8, q_out: *AVRational) -> s32 #c_call #foreign ffmpeg_lib;
+av_opt_eval_flags :: (obj: *void, o: *AVOption, val: *u8, flags_out: *s32) -> s32 #c_call #foreign ffmpeg_lib;
+av_opt_eval_int :: (obj: *void, o: *AVOption, val: *u8, int_out: *s32) -> s32 #c_call #foreign ffmpeg_lib;
+av_opt_eval_uint :: (obj: *void, o: *AVOption, val: *u8, uint_out: *u32) -> s32 #c_call #foreign ffmpeg_lib;
+av_opt_eval_int64 :: (obj: *void, o: *AVOption, val: *u8, int64_out: *s64) -> s32 #c_call #foreign ffmpeg_lib;
+av_opt_eval_float :: (obj: *void, o: *AVOption, val: *u8, float_out: *float32) -> s32 #c_call #foreign ffmpeg_lib;
+av_opt_eval_double :: (obj: *void, o: *AVOption, val: *u8, double_out: *float64) -> s32 #c_call #foreign ffmpeg_lib;
+av_opt_eval_q :: (obj: *void, o: *AVOption, val: *u8, q_out: *AVRational) -> s32 #c_call #foreign ffmpeg_lib;
 // Check if given option is set to its default value.
 //
 // Options o must belong to the obj. This function must not be called to check child's options
@@ -14152,7 +14715,7 @@ av_opt_eval_q :: (obj: *void, o: *AVOption_1, val: *u8, q_out: *AVRational) -> s
 // Returns >0 when option is set to its default,
 //              0 when option is not set its default,
 //             <0 on error
-av_opt_is_set_to_default :: (obj: *void, o: *AVOption_1) -> s32 #c_call #foreign ffmpeg_lib;
+av_opt_is_set_to_default :: (obj: *void, o: *AVOption) -> s32 #c_call #foreign ffmpeg_lib;
 // Check if given option is set to its default value.
 //
 // - obj: AVClass object to check option on
@@ -14217,6 +14780,7 @@ av_opt_query_ranges :: (unknown0: **AVOptionRanges, obj: *void, key: *u8, flags:
 //
 // Returns number of components returned on success, a negative error code otherwise
 av_opt_query_ranges_default :: (unknown0: **AVOptionRanges, obj: *void, key: *u8, flags: s32) -> s32 #c_call #foreign ffmpeg_lib;
+AVCodecInternal :: struct {} // Native incomplete type; pointers only.
 
 #scope_file
 #run check_layout(type_info(Layout_Of(AVRational)), 8, 4, string.["num", "den"], int.[0, 4]);
@@ -14224,7 +14788,6 @@ av_opt_query_ranges_default :: (unknown0: **AVOptionRanges, obj: *void, key: *u8
 #run check_layout(type_info(Layout_Of(av_intfloat64)), 8, 8, string.["i", "f"], int.[0, 0]);
 #run check_layout(type_info(Layout_Of(AVOptionRanges)), 16, 8, string.["range", "nb_ranges", "nb_components"], int.[0, 8, 12]);
 #run check_layout(type_info(Layout_Of(AVClass)), 80, 8, string.["class_name", "item_name", "option", "version", "log_level_offset_offset", "parent_log_context_offset", "category", "get_category", "query_ranges", "child_next", "child_class_iterate", "state_flags_offset"], int.[0, 8, 16, 24, 28, 32, 36, 40, 48, 56, 64, 72]);
-#run check_layout(type_info(Layout_Of(AVClass.AVOption)), 64, 8, string.["name", "help", "offset", "type", "default_val", "min", "max", "flags", "unit"], int.[0, 8, 16, 20, 24, 32, 40, 48, 56]);
 #run check_layout(type_info(Layout_Of(AVChannelCustom)), 32, 8, string.["id", "name", "opaque"], int.[0, 4, 24]);
 #run check_layout(type_info(Layout_Of(AVChannelLayout)), 24, 8, string.["order", "nb_channels", "u", "opaque"], int.[0, 4, 8, 16]);
 #run check_layout(type_info(Layout_Of(AVPanScan)), 24, 4, string.["id", "width", "height", "position"], int.[0, 4, 8, 12]);
@@ -14261,9 +14824,8 @@ av_opt_query_ranges_default :: (unknown0: **AVOptionRanges, obj: *void, key: *u8
 #run check_layout(type_info(Layout_Of(AVStreamGroupLayeredVideo)), 24, 8, string.["av_class", "width", "height"], int.[0, 12, 16]);
 #run check_layout(type_info(Layout_Of(AVStreamGroupTREF)), 16, 8, string.["av_class", "metadata_index"], int.[0, 8]);
 #run check_layout(type_info(Layout_Of(AVStreamGroupEntry)), 16, 8, string.["type"], int.[0]);
-#run check_layout(type_info(Layout_Of(AVStreamGroupEntry.AVStreamGroup)), 104, 8, string.["av_class", "priv_data", "index", "id", "type", "params", "metadata", "nb_streams", "streams", "disposition", "nb_entries", "entries", "coded_side_data", "nb_coded_side_data"], int.[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 76, 80, 88, 96]);
+#run check_layout(type_info(Layout_Of(AVStreamGroup)), 104, 8, string.["av_class", "priv_data", "index", "id", "type", "params", "metadata", "nb_streams", "streams", "disposition", "nb_entries", "entries", "coded_side_data", "nb_coded_side_data"], int.[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 76, 80, 88, 96]);
 #run check_layout(type_info(Layout_Of(AVCodecParserContext)), 336, 8, string.["priv_data", "parser", "frame_offset", "cur_offset", "next_frame_offset", "pict_type", "repeat_pict", "pts", "dts", "last_pts", "last_dts", "fetch_timestamp", "cur_frame_start_index", "cur_frame_offset", "cur_frame_pts", "cur_frame_dts", "flags", "offset", "cur_frame_end", "key_frame", "dts_sync_point", "dts_ref_dts_delta", "pts_dts_delta", "cur_frame_pos", "pos", "last_pos", "duration", "field_order", "picture_structure", "output_picture_number", "width", "height", "coded_width", "coded_height", "format"], int.[0, 8, 16, 24, 32, 40, 44, 48, 56, 64, 72, 80, 84, 88, 120, 152, 184, 192, 200, 232, 236, 240, 244, 248, 280, 288, 296, 300, 304, 308, 312, 316, 320, 324, 328]);
-#run check_layout(type_info(Layout_Of(AVCodecParserContext.AVCodecParser)), 28, 4, string.["codec_ids"], int.[0]);
 #run check_layout(type_info(Layout_Of(AVProgram)), 88, 8, string.["id", "flags", "discard", "stream_index", "nb_stream_indexes", "metadata", "program_num", "pmt_pid", "pcr_pid", "pmt_version", "start_time", "end_time", "pts_wrap_reference", "pts_wrap_behavior"], int.[0, 4, 8, 16, 24, 32, 40, 44, 48, 52, 56, 64, 72, 80]);
 #run check_layout(type_info(Layout_Of(AVChapter)), 40, 8, string.["id", "time_base", "start", "end", "metadata"], int.[0, 8, 16, 24, 32]);
 #run check_layout(type_info(Layout_Of(AVRTSPCommandRequest)), 24, 8, string.["headers", "body_len", "body"], int.[0, 8, 16]);
@@ -14271,18 +14833,19 @@ av_opt_query_ranges_default :: (unknown0: **AVOptionRanges, obj: *void, key: *u8
 #run check_layout(type_info(Layout_Of(AVCodecDescriptor)), 48, 8, string.["id", "type", "name", "long_name", "props", "mime_types", "profiles"], int.[0, 4, 8, 16, 24, 32, 40]);
 #run check_layout(type_info(Layout_Of(RcOverride)), 16, 4, string.["start_frame", "end_frame", "qscale", "quality_factor"], int.[0, 4, 8, 12]);
 #run check_layout(type_info(Layout_Of(AVCodecContext)), 872, 8, string.["av_class", "log_level_offset", "codec_type", "codec", "codec_id", "codec_tag", "priv_data", "internal", "opaque", "bit_rate", "flags", "flags2", "extradata", "extradata_size", "time_base", "pkt_timebase", "framerate", "delay", "width", "height", "coded_width", "coded_height", "sample_aspect_ratio", "pix_fmt", "sw_pix_fmt", "color_primaries", "color_trc", "colorspace", "color_range", "chroma_sample_location", "field_order", "refs", "has_b_frames", "slice_flags", "draw_horiz_band", "get_format", "max_b_frames", "b_quant_factor", "b_quant_offset", "i_quant_factor", "i_quant_offset", "lumi_masking", "temporal_cplx_masking", "spatial_cplx_masking", "p_masking", "dark_masking", "nsse_weight", "me_cmp", "me_sub_cmp", "mb_cmp", "ildct_cmp", "dia_size", "last_predictor_count", "me_pre_cmp", "pre_dia_size", "me_subpel_quality", "me_range", "mb_decision", "intra_matrix", "inter_matrix", "chroma_intra_matrix", "intra_dc_precision", "mb_lmin", "mb_lmax", "bidir_refine", "keyint_min", "gop_size", "mv0_threshold", "slices", "sample_rate", "sample_fmt", "ch_layout", "frame_size", "block_align", "cutoff", "audio_service_type", "request_sample_fmt", "initial_padding", "trailing_padding", "seek_preroll", "get_buffer2", "bit_rate_tolerance", "global_quality", "compression_level", "qcompress", "qblur", "qmin", "qmax", "max_qdiff", "rc_buffer_size", "rc_override_count", "rc_override", "rc_max_rate", "rc_min_rate", "rc_max_available_vbv_use", "rc_min_vbv_overflow_use", "rc_initial_buffer_occupancy", "trellis", "stats_out", "stats_in", "workaround_bugs", "strict_std_compliance", "error_concealment", "debug", "err_recognition", "hwaccel", "hwaccel_context", "hw_frames_ctx", "hw_device_ctx", "hwaccel_flags", "extra_hw_frames", "error", "dct_algo", "idct_algo", "bits_per_coded_sample", "bits_per_raw_sample", "thread_count", "thread_type", "active_thread_type", "execute", "execute2", "profile", "level", "skip_loop_filter", "skip_idct", "skip_frame", "skip_alpha", "skip_top", "skip_bottom", "lowres", "codec_descriptor", "sub_charenc", "sub_charenc_mode", "subtitle_header_size", "subtitle_header", "dump_separator", "codec_whitelist", "coded_side_data", "nb_coded_side_data", "export_side_data", "max_pixels", "apply_cropping", "discard_damaged_percentage", "max_samples", "get_encode_buffer", "frame_num", "side_data_prefer_packet", "nb_side_data_prefer_packet", "decoded_side_data", "nb_decoded_side_data", "alpha_mode", "skip_pred"], int.[0, 8, 12, 16, 24, 28, 32, 40, 48, 56, 64, 68, 72, 80, 84, 92, 100, 108, 112, 116, 120, 124, 128, 136, 140, 144, 148, 152, 156, 160, 164, 168, 172, 176, 184, 192, 200, 204, 208, 212, 216, 220, 224, 228, 232, 236, 240, 244, 248, 252, 256, 260, 264, 268, 272, 276, 280, 284, 288, 296, 304, 312, 316, 320, 324, 328, 332, 336, 340, 344, 348, 352, 376, 380, 384, 388, 392, 396, 400, 404, 408, 416, 420, 424, 428, 432, 436, 440, 444, 448, 452, 456, 464, 472, 480, 484, 488, 492, 496, 504, 512, 516, 520, 524, 528, 536, 544, 552, 560, 568, 572, 576, 640, 644, 648, 652, 656, 660, 664, 672, 680, 688, 692, 696, 700, 704, 708, 712, 716, 720, 728, 736, 744, 748, 752, 760, 768, 776, 784, 788, 792, 800, 804, 808, 816, 824, 832, 840, 848, 856, 860, 864]);
-#run check_layout(type_info(Layout_Of(AVCodecContext.AVHWAccel)), 24, 8, string.["name", "type", "id", "pix_fmt", "capabilities"], int.[0, 8, 12, 16, 20]);
+#run check_layout(type_info(Layout_Of(AVHWAccel)), 24, 8, string.["name", "type", "id", "pix_fmt", "capabilities"], int.[0, 8, 12, 16, 20]);
 #run check_layout(type_info(Layout_Of(AVSubtitleRect)), 96, 8, string.["x", "y", "w", "h", "nb_colors", "data", "linesize", "flags", "type", "text", "ass"], int.[0, 4, 8, 12, 16, 24, 56, 72, 76, 80, 88]);
 #run check_layout(type_info(Layout_Of(AVSubtitle)), 32, 8, string.["format", "start_display_time", "end_display_time", "num_rects", "rects", "pts"], int.[0, 4, 8, 12, 16, 24]);
+#run check_layout(type_info(Layout_Of(AVCodecParser)), 28, 4, string.["codec_ids"], int.[0]);
 #run check_layout(type_info(Layout_Of(AVBSFContext)), 56, 8, string.["av_class", "filter", "priv_data", "par_in", "par_out", "time_base_in", "time_base_out"], int.[0, 8, 16, 24, 32, 40, 48]);
-#run check_layout(type_info(Layout_Of(AVBSFContext.AVBitStreamFilter)), 24, 8, string.["name", "codec_ids", "priv_class"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(AVBitStreamFilter)), 24, 8, string.["name", "codec_ids", "priv_class"], int.[0, 8, 16]);
 #run check_layout(type_info(Layout_Of(AVBitStreamFilterContext)), 88, 8, string.["av_class", "filter", "name", "input_pads", "inputs", "nb_inputs", "output_pads", "outputs", "nb_outputs", "priv_data", "graph"], int.[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80]);
-#run check_layout(type_info(Layout_Of(AVBitStreamFilterContext.AVBitStreamFilterGraph)), 24, 8, string.["av_class", "filters", "nb_filters", "max_buffered_packets"], int.[0, 8, 16, 20]);
+#run check_layout(type_info(Layout_Of(AVBitStreamFilterGraph)), 24, 8, string.["av_class", "filters", "nb_filters", "max_buffered_packets"], int.[0, 8, 16, 20]);
 #run check_layout(type_info(Layout_Of(AVFilterLink)), 240, 8, string.["src", "srcpad", "dst", "dstpad", "type", "format", "w", "h", "sample_aspect_ratio", "colorspace", "color_range", "sample_rate", "ch_layout", "time_base", "side_data", "nb_side_data", "alpha_mode", "chroma_location", "incfg", "outcfg"], int.[0, 8, 16, 24, 32, 36, 40, 44, 48, 56, 60, 64, 72, 96, 104, 112, 116, 120, 128, 184]);
 #run check_layout(type_info(Layout_Of(AVFilterFormatsConfig)), 56, 8, string.["formats", "samplerates", "channel_layouts", "color_spaces", "color_ranges", "alpha_modes", "chroma_locations"], int.[0, 8, 16, 24, 32, 40, 48]);
 #run check_layout(type_info(Layout_Of(AVFilter)), 48, 8, string.["name", "description", "inputs", "outputs", "priv_class", "flags"], int.[0, 8, 16, 24, 32, 40]);
 #run check_layout(type_info(Layout_Of(AVFilterContext)), 128, 8, string.["av_class", "filter", "name", "input_pads", "inputs", "nb_inputs", "output_pads", "outputs", "nb_outputs", "priv", "graph", "thread_type", "nb_threads", "enable_str", "is_disabled", "hw_device_ctx", "extra_hw_frames"], int.[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 92, 96, 104, 112, 120]);
-#run check_layout(type_info(Layout_Of(AVFilterContext.AVFilterGraph)), 72, 8, string.["av_class", "filters", "nb_filters", "scale_sws_opts", "thread_type", "nb_threads", "opaque", "execute", "aresample_swr_opts", "max_buffered_frames"], int.[0, 8, 16, 24, 32, 36, 40, 48, 56, 64]);
+#run check_layout(type_info(Layout_Of(AVFilterGraph)), 72, 8, string.["av_class", "filters", "nb_filters", "scale_sws_opts", "thread_type", "nb_threads", "opaque", "execute", "aresample_swr_opts", "max_buffered_frames"], int.[0, 8, 16, 24, 32, 36, 40, 48, 56, 64]);
 #run check_layout(type_info(Layout_Of(AVFilterInOut)), 32, 8, string.["name", "filter_ctx", "pad_idx", "next"], int.[0, 8, 16, 24]);
 #run check_layout(type_info(Layout_Of(AVFilterPadParams)), 8, 8, string.["label"], int.[0]);
 #run check_layout(type_info(Layout_Of(AVFilterParams)), 64, 8, string.["filter", "filter_name", "instance_name", "opts", "inputs", "nb_inputs", "outputs", "nb_outputs"], int.[0, 8, 16, 24, 32, 40, 48, 56]);
@@ -14295,7 +14858,9 @@ av_opt_query_ranges_default :: (unknown0: **AVOptionRanges, obj: *void, key: *u8
 #run check_layout(type_info(Layout_Of(AVComponentDescriptor)), 20, 4, string.["plane", "step", "offset", "shift", "depth"], int.[0, 4, 8, 12, 16]);
 #run check_layout(type_info(Layout_Of(AVPixFmtDescriptor)), 112, 8, string.["name", "nb_components", "log2_chroma_w", "log2_chroma_h", "flags", "comp", "alias"], int.[0, 8, 9, 10, 16, 24, 104]);
 #run check_layout(type_info(Layout_Of(AVOptionArrayDef)), 24, 8, string.["def", "size_min", "size_max", "sep"], int.[0, 8, 12, 16]);
+#run check_layout(type_info(Layout_Of(AVOption)), 64, 8, string.["name", "help", "offset", "type", "default_val", "min", "max", "flags", "unit"], int.[0, 8, 16, 20, 24, 32, 40, 48, 56]);
 #run check_layout(type_info(Layout_Of(AVOptionRange)), 48, 8, string.["str", "value_min", "value_max", "component_min", "component_max", "is_range"], int.[0, 8, 16, 24, 32, 40]);
+#scope_export
 // `unsigned long` is 32 bits on Windows, which moves AVIOContext's later fields. See tools/generate.jai.
 #if OS == .WINDOWS C_ulong :: u32; else C_ulong :: u64;
 #if OS == .WINDOWS {
