@@ -65,6 +65,6 @@ main :: () {
     set_param(*dsp, "oscillator/gain", 0.25);
     run_and_report(*dsp, block);
 
-    print("a value above the range is clamped; freq is now %:\n", ifx set_param(*dsp, "freq", 99999) then get_param(*dsp, "freq") else -1);
+    print("a value above the range is clamped; freq is now %:\n", ifx set_param(*dsp, "freq", 99999) then get_param(*dsp, "freq") else -1.0);
     if !set_param(*dsp, "no such control", 1) print("an unknown name returns false\n");
 }

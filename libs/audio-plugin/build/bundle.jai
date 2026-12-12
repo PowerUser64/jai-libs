@@ -251,9 +251,14 @@ takes_programs :: (inside: string) -> bool {
 #if OS == .MACOS {
     // Whether a file or a bundle has a signature. It needn't hold: codesign only notes it when it signs the bundle around it.
     codesign_finds_signature :: (path: string) -> bool {
-        result := run_command("codesign", "--display", path, capture_and_return_output = true);
-        return result.type == .EXITED && result.exit_code == 0;
+        return succeeds("codesign", "--display", path);
     }
+}
+
+// Runs a program, whatever it prints, and says whether it ended with 0. Nothing is left allocated.
+succeeds :: (arguments: ..string) -> bool {
+    result := run_command(..arguments, capture_and_return_output = true,, temp);
+    return result.type == .EXITED && result.exit_code == 0;
 }
 
 // Replaces the one NUL-terminated `from` in `bytes` with `to`, of the same length. What's before it may be anything: the linker puts

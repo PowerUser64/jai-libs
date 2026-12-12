@@ -28,7 +28,7 @@ oscillator_frequency_by_zero_crossings :: (t: *Test) {
             previous = x;
         }
         measured := (count - 1) * RATE / (last - first);
-        expect(abs(measured - F) < 0.01, tprint("% measured % Hz", waveform, measured));
+        if !assert_that(abs(measured - F), less_than(0.01)) print("% measured % Hz\n", waveform, measured);
         expect_equal(count, 2469, tprint("% crossings", waveform)); // 2 s of 1234.5 Hz
     }
 } @test
@@ -81,7 +81,7 @@ oscillator_frequency_changes_on_its_sample :: (t: *Test) {
     expect(exact, "the change didn't land on sample 100");
     // Above Nyquist is clamped to just under it.
     set_frequency(*osc, 30000);
-    expect(osc.increment < 0.5 && osc.increment > 0.499);
+    assert_that(osc.increment, less_than(0.5)); assert_that(osc.increment, greater_than(0.499));
     set_frequency(*osc, -5);
     expect_equal(osc.increment, 0.0);
 } @test
@@ -102,7 +102,7 @@ oscillator_waveform_values :: (t: *Test) {
     expect_equal(value_at(.TRIANGLE, 0.625), -0.5);
     expect_equal(value_at(.TRIANGLE, 0.875), -0.5);
     // At the jump the saw is halfway, as a band-limited step is.
-    expect(abs(value_at(.SAW, 0)) < 1.0e-12);
+    assert_that(abs(value_at(.SAW, 0)), less_than(1.0e-12));
     osc: Poly_Blep_Oscillator(float64);
     init(*osc, 48000, 100, .SQUARE);
     set_pulse_width(*osc, 0.25);
@@ -112,7 +112,7 @@ oscillator_waveform_values :: (t: *Test) {
     expect_equal(tick(*osc), 1.0);
 } @test
 
-// The measurement the README quotes. A 5 kHz wave at 48 kHz repeats every 48 samples, so a 960-point DFT puts every
+// The measurement that ACCURACY.md quotes. A 5 kHz wave at 48 kHz repeats every 48 samples, so a 960-point DFT puts every
 // line, harmonic or alias, on a bin of 50 Hz. The true harmonics are 5, 10, 15 and 20 kHz; everything else is
 // aliasing. PolyBLEP's saw has 12.7 dB less alias power than the naive saw above Nyquist/2 (12 kHz), where the aliases
 // of harmonics just past Nyquist land and two-sample PolyBLEP helps least, and 34.5 dB less below it; the square
@@ -154,15 +154,15 @@ oscillator_poly_blep_reduces_aliasing :: (t: *Test) {
         print("    % at 5 kHz/48 kHz: alias power % dB below naive above 12 kHz, % dB below it\n", waveform, formatFloat(above, trailing_width = 1), formatFloat(below, trailing_width = 1));
         if waveform == {
             case .SAW;
-                expect(above > 12 && below > 33, tprint("the saw's aliasing went down by % dB above 12 kHz and % below", above, below));
+                if !assert_that(above, greater_than(12)) || !assert_that(below, greater_than(33)) print("the saw's aliasing went down by % dB above 12 kHz and % below\n", above, below);
                 // The fundamental's amplitude against a band-limited saw's, 2/π.
                 amplitude := 2 * sqrt(p_blep[100]) / N;
                 loss := decibels(4 / (PI64 * PI64)) - decibels(amplitude * amplitude);
-                expect(loss > 0.2 && loss < 0.4, tprint("the fundamental is % dB under 2/π", loss));
+                if !assert_that(loss, greater_than(0.2)) || !assert_that(loss, less_than(0.4)) print("the fundamental is % dB under 2/π\n", loss);
             case .SQUARE;
-                expect(above > 11 && below > 40, tprint("the square's aliasing went down by % dB above 12 kHz and % below", above, below));
+                if !assert_that(above, greater_than(11)) || !assert_that(below, greater_than(40)) print("the square's aliasing went down by % dB above 12 kHz and % below\n", above, below);
             case;
-                expect(above > 9.5 && below > 40, tprint("the triangle's aliasing went down by % dB above 12 kHz and % below", above, below));
+                if !assert_that(above, greater_than(9.5)) || !assert_that(below, greater_than(40)) print("the triangle's aliasing went down by % dB above 12 kHz and % below\n", above, below);
         }
     }
 } @test

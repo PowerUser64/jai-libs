@@ -292,7 +292,7 @@ Found in Jacket 0.44.0, both the release and the source checkout, with the evide
 
 ## The official Jai compiler
 
-**Nothing of this library has run there yet.** It's written for both compilers, and `tests/official/libs/` holds a trial that builds the gain example as CLAP, VST3 and LV2 on linux-x64 and loads each. On Jacket that trial passes, linked with lld as that compiler links programs. Where the compilers need different code, `#if #exists(BUILD_OS)` chooses, since only Jacket has that name:
+**A part of this library has run there, on linux-x64:** the gain example, built as CLAP, VST3 and LV2 with `build_plugin` and loaded by the test host, and the tests of the core and of the editors without a window. [docs/OFFICIAL_STATUS.md](../../docs/OFFICIAL_STATUS.md) has the latest results. Other plugins, editors in a window, and Windows and macOS haven't been tried there. The trial is in `tests/official/libs/`. Where the compilers need different code, `#if #exists(BUILD_OS)` chooses, since only Jacket has that name:
 
 | What | Jacket | The official compiler |
 |---|---|---|

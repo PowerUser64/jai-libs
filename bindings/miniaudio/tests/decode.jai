@@ -60,7 +60,7 @@ converts_the_rate :: (t: *Test) {
     require(error.kind == .NONE, error_text(error));
     expect_equal(audio.sample_rate, 16000);
     expect(abs(audio.frames - 16000) <= 2, tprint("% frames", audio.frames));
-    for 100..audio.frames - 100 if abs(audio.samples[it] - 0.25) > 1.0e-6 { expect(false, tprint("sample % is %", it, audio.samples[it])); break; }
+    for 100..audio.frames - 100 if !assert_that(abs(audio.samples[it] - 0.25), at_most(1.0e-6)) { print("sample % is %\n", it, audio.samples[it]); break; }
 } @test
 
 decodes_a_file :: (t: *Test) {

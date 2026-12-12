@@ -2,6 +2,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "onnxruntime";
 
 adds_two_tensors :: (t: *Test) {
@@ -90,7 +91,7 @@ computes_softmax :: (t: *Test) {
     require_equal(y.count, 8);
     for row: 0..1 {
         biggest := x[row * 4];
-        for i: 1..3 biggest = max(biggest, x[row * 4 + i]);
+        for i: 1..3 biggest = max_or_nan(biggest, x[row * 4 + i]);
         sum: float64;
         for i: 0..3 sum += exp(cast(float64) (x[row * 4 + i] - biggest));
         total: float64;
