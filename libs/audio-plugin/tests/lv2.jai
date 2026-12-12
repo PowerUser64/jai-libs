@@ -367,6 +367,10 @@ lv2_editor_writes_the_port :: () {
     // The host tells the UI of a new value; a drag then starts from there: up 50 pixels from -60 is -39 dB.
     v: float32 = -60;
     u.port_event(ui, 4, 4, 0, *v);
+    // A NaN after it is no change. Taken for the default, 0 dB, the drag would end at 21.
+    zero: float32 = 0;
+    nan := zero / zero;
+    u.port_event(ui, 4, 4, 0, *nan);
     poll();
     host.writes.count = 0;
     // Windows' editor tells a double click (back to the default) by GetMessageTime, not the times given here: the time
