@@ -24,11 +24,11 @@ The Status column says whether to use a library yet:
 - 🟡 **Use with care:** it works, but its tests are thin for what it does, important parts are missing, it has a known problem you may meet, or a coming change will break programs that use it.
 - 🔴 **Don't use it yet:** it can lose data, give wrong results or fail in ordinary use, or it's about to be replaced.
 
-The Official compiler column says how a library did when it was last tried on the official Jai compiler, which has been on Linux x64 only:
+The Official compiler column says how a library did when it was last tried on the official Jai compiler, which has been on Linux x64 only. It's about the code in this repository. Published packages can be older:
 
-- ✅ **Works:** its tests and examples ran without a failure, though some tests were skipped, and some number checks couldn't have noticed a NaN there. Most of these libraries have changed a little since.
-- ⚠️ **Partly:** some of it ran, and something failed, didn't compile or wasn't tried.
-- ❌ **Not yet:** it, or most of it, didn't compile. What stopped it has been changed since, and that hasn't been tried there yet.
+- ✅ **Works:** its tests and examples ran without a failure, and its main job was checked there against known results. Some tests were skipped, and some number checks couldn't have noticed a NaN. Two of these libraries, sherpa-onnx and vst3, have changed a little since.
+- ⚠️ **Partly:** some of it ran, and something failed, didn't compile, wasn't tried or wasn't checked well enough.
+- ❌ **Not yet:** it, or most of it, didn't compile.
 - ❔ **Not tried:** nothing of it has run there.
 
 [docs/OFFICIAL_STATUS.md](docs/OFFICIAL_STATUS.md) has the details for each library.
@@ -42,29 +42,29 @@ Bindings, in [bindings/](bindings/):
 | [audio-unit](bindings/audio-unit/) | 🟡 | ❔ | Apple's Audio Unit v2 C API, the parts plugins need (macOS) |
 | [blake3](bindings/blake3/) | 🟢 | ⚠️ | BLAKE3 hashing, MACs and key derivation |
 | [box2d](bindings/box2d/) | 🟢 | ⚠️ | Box2D 2D rigid-body physics |
-| [chromaprint](bindings/chromaprint/) | 🟢 | ❌ | Chromaprint audio fingerprinting |
+| [chromaprint](bindings/chromaprint/) | 🟢 | ✅ | Chromaprint audio fingerprinting |
 | [clap](bindings/clap/) | 🟢 | ✅ | CLAP plugin API, as Jai types |
-| [ebur128](bindings/ebur128/) | 🟢 | ✅ | libebur128 loudness, loudness range and true peak (EBU R 128) |
+| [ebur128](bindings/ebur128/) | 🟢 | ⚠️ | libebur128 loudness, loudness range and true peak (EBU R 128) |
 | [faust](bindings/faust/) | 🟢 | ❔ | Faust: compiling and running Faust audio programs |
 | [ffmpeg](bindings/ffmpeg/) | ⭐ | ❔ | FFmpeg decoding, encoding, muxing, scaling and resampling |
 | [ggml](bindings/ggml/) | 🟢 | ✅ | ggml tensor library, shared by whisper and llama |
 | [git2](bindings/git2/) | 🟡 | ❔ | libgit2: Git repositories, history, diffs, clone, fetch and push |
-| [kbtextshape](bindings/kbtextshape/) | 🟡 | ❌ | kb_text_shape text shaping for every script |
+| [kbtextshape](bindings/kbtextshape/) | 🟡 | ⚠️ | kb_text_shape text shaping for every script |
 | [llama](bindings/llama/) | 🟢 | ⚠️ | llama.cpp: running LLMs on the CPU |
 | [llvm-faust](bindings/llvm-faust/) | 🟢 | ❔ | LLVM, as used by libfaust: IR, object files and JIT |
 | [lv2](bindings/lv2/) | 🟢 | ✅ | LV2 plugin API, as Jai types |
-| [miniaudio](bindings/miniaudio/) | 🟡 | ❌ | miniaudio audio devices: playback, capture and decoding |
-| [onnxruntime](bindings/onnxruntime/) | 🟢 | ❌ | ONNX Runtime (CPU): running ONNX models |
+| [miniaudio](bindings/miniaudio/) | 🟡 | ✅ | miniaudio audio devices: playback, capture and decoding |
+| [onnxruntime](bindings/onnxruntime/) | 🟢 | ✅ | ONNX Runtime (CPU): running ONNX models |
 | [opus](bindings/opus/) | 🟢 | ✅ | Opus codec, with opusfile and libogg for `.opus` files |
 | [rnnoise](bindings/rnnoise/) | 🟢 | ✅ | RNNoise noise suppression for voice |
 | [sherpa-onnx](bindings/sherpa-onnx/) | 🟡 | ✅ | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
-| [sodium](bindings/sodium/) | 🟢 | ⚠️ | libsodium encryption, signatures, key exchange and password hashing |
+| [sodium](bindings/sodium/) | 🟢 | ✅ | libsodium encryption, signatures, key exchange and password hashing |
 | [soloud](bindings/soloud/) | 🟡 | ⚠️ | SoLoud sound playback, mixing and synthesis |
-| [soxr](bindings/soxr/) | 🟢 | ⚠️ | libsoxr sample-rate conversion |
+| [soxr](bindings/soxr/) | 🟢 | ✅ | libsoxr sample-rate conversion |
 | [sqlite](bindings/sqlite/) | 🟡 | ❔ | SQLite, with an ORM, full-text search and user functions |
 | [taglib](bindings/taglib/) | 🟡 | ✅ | TagLib audio metadata reading and writing |
 | [tree-sitter](bindings/tree-sitter/) | 🟢 | ⚠️ | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars |
-| [vst3](bindings/vst3/) | 🟢 | ⚠️ | VST3 C API, as Jai types |
+| [vst3](bindings/vst3/) | 🟢 | ✅ | VST3 C API, as Jai types |
 | [whisper](bindings/whisper/) | 🟢 | ✅ | whisper.cpp speech to text |
 | [zstd](bindings/zstd/) | 🟢 | ❌ | Zstandard compression |
 
@@ -72,11 +72,11 @@ Libraries written in Jai, in [libs/](libs/):
 
 | Library | Status | Official compiler | What it is |
 |---|:---:|:---:|---|
-| [audio-plugin](libs/audio-plugin/) | 🟡 | ❔ | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
-| [dsp](libs/dsp/) | 🟢 | ❌ | Signal processing: FFT, filters, convolution, STFT and mel features, oscillators, delay lines |
+| [audio-plugin](libs/audio-plugin/) | 🟡 | ⚠️ | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
+| [dsp](libs/dsp/) | 🟢 | ⚠️ | Signal processing: FFT, filters, convolution, STFT and mel features, oscillators, delay lines |
 | [font](libs/font/) | 🟢 | ✅ | TrueType parsing, rasterizing and layout; bundles Noto Sans |
 | [midi](libs/midi/) | 🟢 | ✅ | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |
-| [realtime](libs/realtime/) | 🟢 | ❌ | Lock-free building blocks for audio threads |
+| [realtime](libs/realtime/) | 🟢 | ✅ | Lock-free building blocks for audio threads |
 | [shell](libs/shell/) | 🔴 | ❔ | Shell-script-like programs: commands, pipes, redirection and globbing |
 | [testkit](libs/testkit/) | 🟡 | ❔ | Shared test helpers |
 | [uniform](libs/uniform/) | 🟢 | ❔ | Regular expressions in linear time, from rluba/uniform, a port of RE2 |
@@ -85,7 +85,7 @@ Ports to Jai, in [ports/](ports/):
 
 | Library | Status | Official compiler | What it is |
 |---|:---:|:---:|---|
-| [staffpad-timestretch](ports/staffpad-timestretch/) | 🟢 | ❌ | StaffPad's time stretching and pitch shifting, from Audacity |
+| [staffpad-timestretch](ports/staffpad-timestretch/) | 🟢 | ⚠️ | StaffPad's time stretching and pitch shifting, from Audacity |
 
 ### Why some are 🟡 or 🔴
 
@@ -100,6 +100,21 @@ Ports to Jai, in [ports/](ports/):
 - **sqlite:** SQLite itself is solid. The ORM has known bugs, such as dropping `AUTOINCREMENT` when it rebuilds a table, and `u64` values of 2^63 or more that match the wrong rows. Fixes are being written, along with JSON code of its own.
 - **taglib:** only MP3, WAV and FLAC files are tested, and it writes to your files.
 - **testkit:** it will change when the new build system takes over the tests.
+
+### Why some are ⚠️ or ❌
+
+On the official compiler, in the last round each was in:
+
+- **audio-plugin:** what ran has changes that aren't merged yet. With them the gain example works as an LV2 plugin. As CLAP it was built, and then most tests ended without a result. The VST3 part doesn't compile.
+- **blake3** and **box2d:** everything passed, with archives that aren't published yet. The published ones don't link there. That's the only reason.
+- **dsp:** most of it works. `istft` doesn't compile, and some numbers are less exact there than they should be.
+- **ebur128:** nothing failed, but the checks of its loudness readings couldn't have noticed a NaN there, so they don't show that the readings are right.
+- **kbtextshape:** it needs an archive that isn't published yet, and most of its tests didn't compile, because of one line that is refused there.
+- **llama:** no model was loaded.
+- **soloud:** the tests of its sound didn't compile, because of one line that is refused there.
+- **staffpad-timestretch:** it runs, but its output isn't bit for bit what Audacity's is, and one example doesn't compile.
+- **tree-sitter:** its queries didn't compile in round 9. They've been changed since, and weren't tried in round 10.
+- **zstd:** one line of its raw C module doesn't compile there, and everything needs that module.
 
 Published packages can be older than this table. Those of box2d, kbtextshape and ffmpeg still have wrong callback types in their raw C modules, and uniform has no package yet.
 

@@ -6,8 +6,8 @@ it. This page records which patterns we may use, which we must not because the o
 behaves differently, and which are still unknown. The plan for a build system that works on both compilers is in
 [BUILD_PLAN.md](BUILD_PLAN.md).
 
-Status of this page: first draft, 2026-12-10, updated with the official compiler probe reports up to round 5 (see
-"Official compiler probes" under Sources). Nothing in the repository has been changed to follow it yet.
+Status of this page: first draft, 2026-12-10, updated with the official compiler's reports up to round 10 (see
+"Official compiler probes" under Sources). Much of the repository has been changed to follow it.
 
 ## How to read an entry
 
@@ -87,6 +87,10 @@ The library trial ran again in rounds 7 and 8, cited the same way, with the inte
 
 Round 9 had both parts again, with the integrity check passed and no version: 25 libraries, cited as **official compiler library trial report, round 9, 2026-12-12, linux-x64**, and four probes, cited as **official compiler probe report round 9, 2026-12-12, linux-x64**.
 
+Round 10 had both parts, with the integrity check passed and no version: 25 libraries, cited as **official compiler library trial report, round 10, 2026-12-12, linux-x64**, and ten probes, cited as **official compiler probe report round 10, 2026-12-12, linux-x64**.
+**The trial's check of itself failed:** three of its own tests had the wrong outcome, because its `expect_near` takes a NaN there (entry 49). So 86 of its 627 passed tests say only that they ran. Nothing below rests on them.
+Where an entry says **inferred (round 10)**, the report shows a number or a place, and the cause comes from our code and from runs on Jacket.
+
 ### What works there
 
 **Verified (official compiler library trial report, round 8, 2026-12-11, linux-x64):** sherpa-onnx, midi, ebur128 and blake3, with the examples and tests that the trial's kit runs, and the bindings generator on the headers of
@@ -144,7 +148,7 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 46 | Object files' folder, `.build/` | Make it first (probe, trial) | nested workspaces, read-only sources |
 | 47 | Taking every procedure noted `@test` for a test of ours | AVOID (trial) | test discovery |
 | 48 | Backticks in macros (`` `return ``) | AVOID: deprecated (trial: the compiler's own warning); `return,invoker` is its replacement | none on trunk |
-| 49 | Comparisons with a NaN, as values | AVOID `x != x` and relying on `<`, `<=`, `>`, `>=` being false (probe); `!(x == x)` is OK | changed on `ci/sherpa-official` |
+| 49 | Comparisons with a NaN | AVOID `x != x` as a value, and relying on `<`, `<=`, `>`, `>=` being false (probe). `!(x == x)` as a value and `if !(x == x && x > 0)` are OK. AVOID `if a == b` alone: probably taken (inferred) | changed, and the trial's own `expect_near` isn't yet |
 | 50 | A struct member `name: type_of(name)`, for an argument `name` | AVOID (trial: "circular dependencies") | sherpa-onnx, whisper, llama: changed on `ci/sherpa-official` |
 | 51 | Linking a static archive | OK (trial), if it doesn't ask for an executable stack | sherpa-onnx's linux-x64 archive up to 2.0.3-5 did |
 | 52 | Enum members written with `=` | AVOID (trial): `NAME :: 1;` | chromaprint, llvm-faust: changed |
@@ -156,6 +160,18 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 58 | An `#import` without a name inside `#if #exists(NAME)` | AVOID (trial, inferred) | realtime: changed |
 | 59 | `#elsewhere` data from a library under another name | AVOID (trial: internal compiler error) | sodium's tests: changed |
 | 60 | C archives that need libgcc | AVOID (trial: undefined `__popcountdi2`) | blake3, box2d, kbtextshape: new archives needed; git2, ffmpeg, faust, llvm-faust: not done |
+| 64 | A constant made with `ifx` | AVOID (trial: "not constant") | zstd |
+| 65 | An integer constant as an argument that isn't an `s64` | AVOID (trial) | soloud's tests |
+| 66 | `String_Builder.initialized` | AVOID (trial: no such member) | kbtextshape's tests |
+| 67 | A `float32` constant cast to `float64` | AVOID relying on its being rounded (inferred) | staffpad-timestretch |
+| 68 | `pow` and `atan2` of `float64`, to their last digits | AVOID relying on it (inferred) | dsp |
+| 69 | `Outer(Inner(T))` as a parameter's type, with `T` given later in the list | AVOID (trial) | dsp |
+| 70 | `cast(u32) E.A \| cast(u32) E.B` | UNKNOWN: two such lines don't compile (trial: only the places) | audio-plugin |
+| 71 | A member with the name of its own type, `CodeModel: CodeModel;` | AVOID (trial: "circular dependencies"); through a second name OK (trial) | llvm-faust has the second name |
+| 72 | Parameters of `#foreign` procedures called `Type` or `it` | OK (trial) | llvm-faust, git2 |
+| 73 | The import path in `#run` | OK (trial): `-import_dir` folders are in `Build_Options.import_path` | the bindings' `raw.jai` |
+| 74 | Forms that audio-plugin depends on | OK (trial) | `libs/audio-plugin`, `bindings/vst3` |
+| 75 | What a build in `#run` can do | mostly OK (probes); starting several programs and looking at each in turn doesn't work as tried | `build_new.jai` |
 
 ## The command line
 
@@ -689,7 +705,7 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
   `same_module_twice`.) `#import,dir "../c"` from a test gave the same error in sherpa-onnx and blake3.
 - **Jacket:** one module, and `docs/MAKING_BINDINGS.md` tells users to rely on that.
 - **Instead:** import the raw module by name if the import path leads to the same folder, and by file otherwise. **Verified (official compiler library trial report, round 9, 2026-12-12, linux-x64; questions `raw_find_*`, and blake3's and ggml's tests).** Every binding's
-  `raw.jai` does that, on the official compiler only: Jacket goes by file. The comparison of folders hasn't run there. Of the other forms, by name alone stops a program that imports the binding by its folder, and `#import,dir "c"` is another module than the one by name. See [RAW_MODULES.md](RAW_MODULES.md).
+  `raw.jai` does that, on the official compiler only: Jacket goes by file. The comparison of folders, and `raw.jai` as a whole, work there. **Verified (official compiler library trial report, round 10, 2026-12-12, linux-x64; questions `raw_*`):** a handle passes when the import path is relative, when a folder `modules` beside the program has the library, and through a link. Importing by folder works alone, and beside a copy, another version or a file `c.jai` on the import path. The one arrangement given up fails as expected: both by folder, with that folder on the import path (`raw_by_folder_and_on_the_path`). Of the other forms, by name alone stops a program that imports the binding by its folder, and `#import,dir "c"` is another module than the one by name. See [RAW_MODULES.md](RAW_MODULES.md).
 - **Verified (round 7, question `raw_module_alias`):** another name for the same constant, `Sherpa_C :: C;`, is the same module.
 
 ### 37. Module names with a slash: UNKNOWN, probably OK
@@ -705,6 +721,7 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
 - **Jacket:** gives the `ifx` the other side's type.
 - **Instead:** `ifx yes then cast(u32) 2 else 0`.
 - **Official, verified (official compiler library trial report, round 7, 2026-12-11, linux-x64):** `type: u32 = ifx yes then 0x2 else 0x1;` gives the same error, and so does `return ifx yes then 2 else 0;` from a procedure that returns `u8`. (Round 6 named no such line, as the compiler stopped at its first error.) With the `cast`, midi passes all its tests (round 8).
+- **Official, verified (official compiler library trial report, round 10, 2026-12-12, linux-x64):** the same with a float: `sign: float64 = ifx inverse then 1 else -1;` gives "Number mismatch. Type wanted: float64; type given: s64." Write `1.0` and `-1.0` (that has run on Jacket only).
 
 ### 39. `cast(Type) info`, from a `*Type_Info`: AVOID
 
@@ -755,8 +772,8 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
 - **Official, verified (official compiler library trial report, round 6, 2026-12-11, linux-x64 and probe `ws_nested`, official compiler probe report round 6, 2026-12-11, linux-x64):** object files go to `.build/` beside the program's source, or for text a metaprogram added, beside the file that added
   it. Where that folder isn't there and can't be made, the compile fails after type checking: "Unable to open output file ... for LLVM code generation". For a workspace inside a
   workspace it is `.build/.build/`, which isn't made even where it could be.
-- **Instead:** make the folder first, and keep sources where it can be made. UNKNOWN whether `Build_Options.intermediate_path` moves it (audit: 70 corpus files use the
-  name): round 7's probe `ws_intermediate_path`.
+- **Instead:** make the folder first, and keep sources where it can be made. Or set `Build_Options.intermediate_path` to a folder that's there. **Verified (official compiler probe report round 10, 2026-12-12, linux-x64; probe `ws_intermediate_path`):** the program is built and runs,
+  and there's no `.build` beside the source.
 
 ### 47. Finding tests by the note alone: AVOID
 
@@ -764,6 +781,7 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
   for one of the file's tests; where it isn't in scope, the generated `main` doesn't compile.
 - **Instead:** keep only procedures of the file being tested. The trial's kit compares names with the file's text. Round 7's probes `header_file_by_load` and `header_file_by_location` ask for
   the file of a procedure header.
+- **Official, verified (official compiler probe report round 10, 2026-12-12, linux-x64; probe `header_filename`):** `get_filename` of a procedure header in `Message_Typechecked` tells the procedures of our file from those of other modules.
 
 ### 48. Backticks in macros: AVOID, deprecated
 
@@ -771,18 +789,25 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
 - **Official, inferred (type-checked; same report):** `return,invoker`, the five-parameter `for_expansion` with `#scope_bind` and `#insert,scope(body_scope)`, `#scope_caller`,
   and a local macro that uses its procedure's variables had no error. Round 7 runs them.
 
-### 49. Comparisons with a NaN: AVOID `x != x`, and ordered comparisons, as values
+### 49. Comparisons with a NaN: AVOID `x != x` and ordered comparisons as values, and `==` as a whole condition
 
 - **Official, verified (official compiler probe report round 8, 2026-12-11, linux-x64; probes `nan_*`):** in compiled code, for `float32` and `float64`, with a NaN made from its bits, by 0/0 or as a constant:
   - `a := x != x` is **false**. `if x != x` is taken.
   - `a := x == x` is false, and `a := !(x == x)` true, as they should be.
   - `a := x < x` is **true**, and so are `<=`, `>` and `>=`.
   - In `#run` all of them are right.
-- **Jacket:** right everywhere.
-- **Instead:** test for a NaN with `!(x == x)`. To refuse one in a range check that is a value (returned, assigned, or an argument, as in `assert(x > 0)`), say `x == x && x > 0`.
 - **Official, verified (official compiler probe report round 9, 2026-12-12, linux-x64; probes `nan_condition_*`):** as the whole condition of `if`, `while` or `ifx`, `x > 1` and the others are false with a NaN, as they should be. On either side of `&&` and `||`, and under `!`, they're **true**:
   `if !(x > 0)` isn't taken for a NaN.
-- **Instead, to refuse a NaN:** `if !(x == x && x > 0)`. A test that says `expect(a < b)` hands over a value, so a NaN passes it too.
+- **Official, verified (official compiler library trial report, round 10, 2026-12-12, linux-x64):** `if !(x == x && x > 0 && x <= limit) return error;` refuses a NaN. That's soxr's `set_io_ratio`, whose test compares the error's text. Without `x == x` the same test failed in round 9.
+- **Official, inferred (round 10): `if a == b`, with nothing else in the condition, is taken if one of them is a NaN.** The trial's `expect_near` has `if got == want near = true;`, and lets a NaN through there. The report says that three of the trial's tests of itself
+  were wrong, the first `nan_near`. On Jacket, with that line made true for a NaN, the trial reports exactly that. With `if difference <= tolerance` made true instead, it's four. No probe has asked yet.
+- **Jacket:** right everywhere.
+- **Instead:**
+  - To test for a NaN as a value, `!(x == x)`.
+  - To refuse one in a condition, `if !(x == x && x > 0)`.
+  - In a value (returned, assigned, or an argument, as in `assert(x > 0)`), `x == x && x > 0`. UNKNOWN in that form: round 8 has shown `x == x` as a value, and round 10 the same words under `!` in an `if`.
+  - UNKNOWN: `if x == x`, and `if x == x && x > 0` without the `!`.
+  - A test that says `expect(a < b)` hands over a value, so a NaN passes it.
 
 ### 50. A struct member with the name of the argument in its type: AVOID
 
@@ -799,19 +824,55 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
 
 ### 52 to 60. What round 9's libraries showed
 
-All **verified (official compiler library trial report, round 9, 2026-12-12, linux-x64)** by the compiler's message, unless it says otherwise. The forms to use instead come from code that has compiled there, except where marked. None of the changes has run there yet.
+All **verified (official compiler library trial report, round 9, 2026-12-12, linux-x64)** by the compiler's message, unless it says otherwise. The forms to use instead come from code that has compiled there, except where marked. **The changed libraries ran there in round 10 (official compiler library trial report, round 10, 2026-12-12, linux-x64):** chromaprint (52), onnxruntime (53), vst3 (54), box2d (55), realtime (58) and sodium (59) type-check
+and pass their tests. dsp (55 to 57) compiles but for what's in 69 and one line of its tests. soloud's `tests/render.jai` still doesn't compile (65). With `__popcountdi2` in their own archives, blake3, box2d and kbtextshape link (60).
 
 - **52. Enum members with `=`.** `TEST1 = 0;` in an enum: "Loose data assignments are not currently supported at global scope." Write `TEST1 :: 0;`.
 - **53. `float16`:** "Undeclared identifier 'float16'."
 - **54. `.{}` for a fixed array:** "Unary struct literals only cast to array views (ie. "[]"), not fixed-size or dynamic arrays." Declare a variable and return that.
 - **55. Integers where a float is wanted.** `n > RATE / 2` with an `s64` and a `float32`, an integer constant as a `float32` argument, and `.{ xx it * 3, 0 }` for a Vector2: "Number mismatch." In `+ - * /` with a float,
   on either side, an integer is fine: opus, rnnoise and ebur128 do it and pass.
-- **56. `#modify` and overloads.** `operator - :: (a: $T, b: Complex(T))` tried with two complex numbers makes `Complex(Complex(float64))`, whose `#modify` returns false: an error, not a rejected overload. With `(a: T, b: Complex($T))` that type is never made (Jacket only so far).
+- **56. `#modify` and overloads.** `operator - :: (a: $T, b: Complex(T))` tried with two complex numbers makes `Complex(Complex(float64))`, whose `#modify` returns false: an error, not a rejected overload. With `(a: T, b: Complex($T))` that type is never made (it compiles there in round 10).
 - **57. `Complex`:** "Redeclaration of 'Complex'", for a program that imports Math and dsp.
 - **58. `#if #exists(BUILD_OS) { ... } else { #import "Atomics"; ... }`** in a module: "blocked by an inserter that could not complete", and then `Type` and `Allocator` are undeclared. **Inferred:** an import that adds names could add the
   one that `#exists` asks about. An import under a name, in the same place, is fine (question `raw_compiler_passes_type`).
 - **59.** With `sodium_lib :: C.sodium_lib;`, data declared `#elsewhere sodium_lib "symbol"`: "Internal compiler error: library_ident on this procedure did not resolve to a library!" **Inferred:** it's the second name. With a library declared in the same file it works (round 2, `diff_elsewhere_data`).
 - **60. libgcc isn't linked.** GCC calls `__popcountdi2` for `__builtin_popcountll`, so programs with blake3 or box2d don't link. With our own definition added to the archive they do. `libm` isn't linked either, unless it's named.
+
+### 64 to 75. What round 10 showed
+
+(61 to 63 are on `ci/plugin-official`.) All **verified (official compiler library trial report, round 10, 2026-12-12, linux-x64)** by the compiler's message or a passed question, unless it says otherwise. What to write instead hasn't run there, unless it says so.
+
+- **64. A constant made with `ifx`.** `ZSTD_HASHLOG_MAX :: cast(s32) (ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30);` gives "Declaration claims to be constant, but uses an expression that is not constant." The report doesn't show whether it's the `ifx` or the cast
+  around it. Everything else in zstd waits for this line.
+- **65. Integer constants as arguments.** With `RATE :: 44100;`, `wav_bytes(pcm, 1, RATE)`, whose third parameter is a `u32`, gives "Number signedness mismatch. Type wanted: u32; type given: s64." The report names one of four such calls. Entry 55 has the same with a `float32`.
+  A cast at the call, or a constant with a type, would do.
+- **66. `String_Builder`:** "'initialized' is not a member of String_Builder." Keep a `bool` of one's own.
+- **67. A `float32` constant cast to `float64` keeps its literal's digits. Inferred (round 10).** `cast(float64) (cast(float32) 6.28318530717958647692)`, and `cast(float64) TWO_PI` with `TWO_PI: float32 : 6.2831855;`. Jacket, and C++, round to `float32` first.
+  - **Evidence:** 56 of staffpad-timestretch's 60 outputs differ from Audacity's there, and the report shows 19 of their 64-bit hashes. Jacket gives all 19 when those two constants keep their digits. With only the first it gives 7, and with only the second none. Unchanged it gives Audacity's. No probe has asked yet.
+  - **Instead:** write the rounded number, `: float64 : 6.283185482025146484375`. On Jacket that leaves the 19 hashes as Audacity's.
+  - **tools/translate** has no rule for it, and could: it's a cast to `float64` of a constant whose type is `float32`, which the compiler's tree shows.
+- **68. `pow` and `atan2` are less exact there than on Jacket. Inferred (round 10).**
+  - `pow(10, 0.3)`, of `float64`: the report shows `1 / (2 * pow(10, 0.3))` with bits that differ, by 6e-13 of its value. Four more of dsp's tests with tight tolerances fail in a way that fits.
+  - `atan2` of `float64`, with a negative second number: off by more than 1e-9 and less than 5e-7. Of 31 phases in one test, 9 are such, and 9 checks fail. In another, all 16. A pi rounded to `float32` would explain the size.
+  - No probe has asked yet. `log(0)` isn't 0 there: dsp's check that 0 is below -1e30 dB passes.
+- **69. A type inside a type, with its parameter given later.** `inverse_of_frames :: (frames: Dsp_Frames(Dsp_Complex(T)), options: Stft_Options, length: int, $T: Type)`, called with a `Dsp_Frames(Complex64)` and `float64`: "Type mismatch. Type wanted: Dsp_Frames; type given: Dsp_Complex(T=float64)".
+  In round 9 a call of `frames: Dsp_Frames(Dsp_Complex($T))` didn't compile either.
+- **70. Flags cast one by one.** `cast(u32) F.a | cast(u32) F.b | ...` is at both places where audio-plugin doesn't compile by itself. The report has no message for them.
+- **71. A member with its type's name.** `CodeModel: CodeModel;` gives "The program contains circular dependencies", for the declaration of `CodeModel` (question `member_named_as_its_type`). With `CodeModel_Type :: CodeModel;` and `CodeModel: CodeModel_Type;` it works (question `member_of_an_alias`, which ran).
+- **72. `Type` and `it`** as names of parameters of `#foreign` procedures are fine (question `foreign_parameter_names`, which ran).
+- **73. The import path in `#run`.** `get_build_options().import_path` holds both folders given with `-import_dir`, as absolute paths (question `import_path_in_run`). Jacket 0.45.0 shows neither.
+- **74. audio-plugin's forms.** These ran and passed: atomics in a `#c_call` procedure without a context, a macro that pushes a context and inserts the caller's code in it, a `#load` in inserted text, members made from text in a polymorphic struct, `stmxcsr` and `ldmxcsr` in
+  inline assembly and as intrinsics, `#exists` of a struct's own names, and arrays and strings inside structs that `#run` returns (questions `atomics_without_context`, `code_in_pushed_context`, `insert_load`, `methods_from_text`, `mxcsr_asm`, `mxcsr_intrinsic`,
+  `plugin_struct_members`, `run_returns_nested`).
+- **75. For a build in `#run`. Verified (official compiler probe report round 10, 2026-12-12, linux-x64):**
+  - These work, declared with `#foreign`: `openat` and the other calls that name something in an open folder, and `flock` (`run_openat`); `readlink`, `realpath`, `symlink` and `unlink` (`run_links`).
+  - A workspace can write to an open folder named as `/proc/<pid>/fd/<n>` (`ws_output_to_open_folder`).
+  - A program can lead a process group, and be ended with what it started (`process_group`).
+  - A compiled program can call `run_command` from four threads at once (`thread_run_command`: 4 of 4 right in about a second).
+  - An allocator of our own sees a test's allocations, and `context.stack_trace` names the line (`tracking_allocator`). `return,invoker` through two macros ends the right procedure (`return_invoker_nested`).
+  - **Starting four programs with `create_process` in `#run`, and looking at each in turn, didn't work as tried** (`run_parallel`). For at least one, all 100,000 bytes of each stream arrived, and its end was never seen. Inferred from the probe's code: it prints such a line only for a
+    program that didn't end as it should, so its verdict was FAIL. The driver keeps only a probe's last line, and that was this one. Whether `kill_process` works there isn't known. Parallel tests should go through a compiled runner, as in `thread_run_command`.
 
 ## A list of claimed differences, checked
 
@@ -865,8 +926,9 @@ variable (42), an empty folder's deletion (our own `#foreign` `rmdir` works in `
 | Why `Jai_Lexer`'s `eat_token` fails on `#import "Basic";` (27) | Not needed if build.jai drops `Jai_Lexer`. |
 | `#insert,scope(call)` with text (43) | Round 7 probes `insert_scope_call_*` and `insert_scope_exists_*` (not yet run there). |
 | `#program_export` on a struct that holds C procedures (42) | Round 7 probes `exported_struct_*` (not yet run there). |
-| Which raw-module forms are one module (36), and slash names (37) | Round 7 questions `raw_module_*`, `import_slash`, `import_testing` (not yet run there). |
-| Moving the object files' folder (46); a `Type` from a `*Type_Info` (39); `\%` (40); the file of a procedure header (47) | Round 7 probes `ws_intermediate_path`, `type_from_type_info`, `print_percent`, `header_file_by_*` (not yet run there). |
+| A `Type` from a `*Type_Info` (39); `\%` (40) | Round 7 probes `type_from_type_info`, `print_percent`. |
+| `if a == b` with a NaN, and `x == x` in other conditions (49); a `float32` constant cast to `float64` (67); `pow` and `atan2` (68) | Probes for round 11. |
+| Why `cast(u32) E.A \| cast(u32) E.B` doesn't compile (70) | Round 11, with the compiler's message. |
 | Whether `atomic_store` and `atomic_load` are release and acquire | Round 6 probes `atomics_*` can show that they aren't, not that they are. |
 | A way to delete a folder that isn't empty (26) | Only the name `delete_directory_tree` was probed, which isn't there. An empty one: our own `rmdir`. |
 | Other platforms (Windows, macOS): library names there, everything else | A report from each; every round was linux-x64 only. |

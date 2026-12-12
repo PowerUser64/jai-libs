@@ -299,7 +299,7 @@ STANDINGS :: string.["Works", "Worked with other code", "Works in part", "Nothin
 MEANINGS :: string.[
     "The official compiler type-checked all of it, and ran its tests and examples without a failure. Tests that were skipped are counted on its line",
     "The same, but with code that isn't quite what's here. Its line says what differs",
-    "Some of it ran there, and something is missing or failed, or its main use was never tried. Its line says what",
+    "Some of it ran there, and something is missing or failed, or its main use was never tried, or not checked in a way that can be relied on. Its line says what",
     "No rule found a reason why it wouldn't work. **Nobody has tried it there**",
     "Something in it may not work there, and nothing has shown either way",
     "It can't be imported there, or most of it doesn't compile. For a library that nobody has tried, something in it is known not to compile",
@@ -317,10 +317,10 @@ Where the answers come from:
 - **What stands in the way** is what those reports show, what `tools/translate` finds in the code that users import, and what people have found besides.
 - It's about the code in this repository, not about released packages, which can be older. The exception is sherpa-onnx's package from 2.0.3-6 on.
 - **A NaN isn't always refused there.** `if x > 0` is right, but `if !(x > 0)` isn't taken for a NaN, and comparisons beside `&&` and `||` are true for one (round 9, probes
-  `nan_condition_*`). Many procedures here refuse a NaN with `if !(x > 0)`, so on that compiler they take it. Only soxr's line shows it, because only its tests ask.
-- **Those tests couldn't rule out a NaN** where they compare numbers within a tolerance, for the same reason: such a check in the test kit, or one like `expect(a < b)`, is true for a NaN
-  there. That's 29 of ebur128's passed tests, 20 of box2d's, 8 of midi's, 6 of opus's, and 1 each of soxr's and rnnoise's, and a few that compare by themselves in most
-  others. Nothing suggests that any value was one. Round 10 repeats them with a check that can tell.
+  `nan_condition_*`). `if !(x == x && x > 0)` does refuse one: soxr has it, and its test passes in round 10.
+- **Some passed tests couldn't have seen a NaN.** The trial's own `expect_near` is true for one there, which the trial found out in round 10, by testing itself. In rounds 8 and 9 comparisons like `expect(a < b)` were too.
+  In round 10 that's 86 of 627 passed tests. They ran, and nothing suggests that any value was a NaN, but they aren't counted as evidence that their numbers were right.
+  So a library is only said to work if its main job is checked in a way that a NaN can't pass. Its line says how.
 - Not looked at: code that a library builds as text, unless a line says so.
 
 | Standing | Libraries | Means |
