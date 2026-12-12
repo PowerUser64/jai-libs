@@ -79,6 +79,11 @@ required_stops_the_test :: (t: *Test) {
     (cast(*int) null).* = 1;
 } @test
 
+required_pointer_stops_the_test :: (t: *Test) {
+    require_not_null(cast(*int) null);
+    (cast(*int) null).* = 1;
+} @test
+
 skips :: (t: *Test) { skip(t, "on purpose"); expect(false); } @test
 crashes :: (t: *Test) { p: *int; p.* = 1; } @test
 asserts :: (t: *Test) { assert(false, "on purpose"); } @test

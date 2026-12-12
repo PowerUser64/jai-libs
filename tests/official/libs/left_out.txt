@@ -14,7 +14,7 @@ git2 tests/tls/ certificates and a server program in Python, for tests that aren
 blake3 tests/compile_fail/ each program must not compile, with a message in Jacket's words
 ffmpeg tests/compile_fail/ each program must not compile, with a message in Jacket's words
 ffmpeg tests/archive_features.jai it compares with Extensions/Deflate and deletes folders with delete_directory_tree, which are Jacket's, and starts ffprobe if there is one
-ffmpeg examples/sample.jai loaded by the other examples
++ ffmpeg examples/sample.jai loaded by the other examples
 + lv2 tests/abi/ what the tests expect
 + vst3 tests/abi/ what the tests expect
 + midi tests/fixtures/ what the tests expect
@@ -24,12 +24,7 @@ staffpad-timestretch examples/plugin/ it builds a plugin: the stage audio-plugin
 realtime tests/mutants/ each is the library broken on purpose, to show that its test notices: a check of the tests, for Jacket
 realtime examples/producer_thread.jai loaded by the example producer_consumer
 rnnoise examples/denoise_wav/ it needs a recording that isn't in the kit
-shell examples/log_grep.jai it runs programs other than sh
-shell examples/own_commands.jai it runs programs other than sh
-shell tests/processes.jai its helper program is built with Jacket's compiler, and it starts programs other than sh and signals them
-shell tests/failures.jai its helper program is built with Jacket's compiler, and it starts programs other than sh and signals them
-shell tests/helper/child.jai the helper program of those tests
-shell tests/helper/in_terminal.py used by those tests
++ shell tests/helper/ what tests share
 shell interp/ scripts run by Jacket's `jaic -interp`
 sqlite tests/compile_fail/ each program must not compile, with a message in Jacket's words
 sqlite tests/raw_module_by_path.jai it imports the raw module in a second way, which makes a second module on the official compiler

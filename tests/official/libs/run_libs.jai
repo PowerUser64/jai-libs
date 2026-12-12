@@ -140,16 +140,16 @@ list_libraries :: () {
     // that a failure in one hides nothing before it.
     l = add("sqlite", "c", "hello notes vectors", "basics errors conventions files ownership functions callbacks vectors compile_time");
     l.archive = "lib/linux-x64/libsqlite3";
-    l = add("sqlite/vector", "jai", "", "");
+    l = add("sqlite/vector", "jai", "", "errors exact approximate mutations", "helpers");
     l = add("sqlite/orm/json", "jai", "", "json", "random");
-    l = add("sqlite/orm", "jai", "", "model values fetch crud cache migrate plan filter relations extras transaction transaction_check ownership compile_check realworld", "helpers");
+    l = add("sqlite/orm", "jai", "", "model values fetch crud cache migrate plan filter relations extras transaction transaction_check ownership compile_check realworld vectors vector_models vector_realworld", "helpers");
     l.steps = true;
     add_program(l, "sqlite/orm/tests/query_holes/by_jacket", golden = true);
     add_program(l, "sqlite/orm/tests/query_holes/by_the_orm", golden = true);
     add_program(l, "sqlite/orm/tests/query_holes/baked_constant", golden = true);
     add_program(l, "sqlite/examples/orm");
 
-    l = add("shell", "jai", "-log_grep -own_commands", "commands posix text sh_only", "", "uniform");
+    l = add("shell", "jai", "-log_grep -own_commands", "commands posix text processes failures sh_only", "", "uniform");
 }
 
 add_program :: (l: *Library, path: string, golden := false) { array_add(*l.programs, .{path, golden}); }
@@ -309,9 +309,16 @@ compile :: (label: string, exe: string, arguments: ..string) -> Compile {
     else if process.signal   ended = tprint("the compiler ended by signal %", process.signal);
     result.reason = tprint("% (%)", explain(result.output), ended);
     result.about_source = first_place(result.output).count > 0 || missing_module(result.output).count > 0;
-    save_messages(label, result.output);
+    // The report shows the first message of each separate failure: one for each reason, which has the first place in our files. Names of symbols that are missing are one reason.
+    reason := explain(result.output);
+    if begins(reason, "linking failed: ") && contains(reason, "undefined symbols") reason = "undefined symbols";
+    new := !has(reasons_seen, reason);
+    if new array_add(*reasons_seen, reason);
+    save_messages(ifx new then tprint("NEW-%", label) else label, result.output);
     return result;
 }
+
+reasons_seen: [..] string;
 
 save_messages :: (label: string, text: string) {
     message_files += 1;
@@ -691,7 +698,7 @@ check_the_kit :: () {
     ];
     fail_names: [..] string;
     for groups array_add(*fail_names, ..it.names);
-    array_add(*fail_names, "required_stops_the_test", "crashes", "asserts");
+    array_add(*fail_names, "required_stops_the_test", "required_pointer_stops_the_test", "crashes", "asserts");
     everything := false;  // a wrong outcome that's no single check's
     for results {
         if it.name == "nan_in_a_condition" {

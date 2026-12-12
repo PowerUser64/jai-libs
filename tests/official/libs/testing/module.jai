@@ -116,6 +116,13 @@ expect_null :: (pointer: *$T, loc := #caller_location) -> bool {
     return pointer == null;
 }
 
+// As `expect(pointer != null)`, but a failure ends the test.
+require_not_null :: (pointer: *$T, loc := #caller_location) {
+    if pointer return;
+    record_failure("expected a pointer, got null", loc);
+    testing_finish();
+}
+
 // Runs `body` as part of this test. Jacket's counts it as a test of its own; here it's only more checks.
 run :: (t: *Test, name: string, body: (t: *Test)) -> bool {
     before := failures;
