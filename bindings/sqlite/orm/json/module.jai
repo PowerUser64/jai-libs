@@ -1,5 +1,8 @@
+// Internal to `sqlite/orm`: don't import it. Its names may change or go at any time. What a program needs, `Orm_Json`, `make_json` and the
+// other procedures for it, is in `sqlite/orm`.
+//
 // JSON text for the ORM's `@json` members, and nothing else: values of plain types to text and back, following the notes in
-// the stored struct. Only `sqlite/orm` uses it. A program should go through a `@json` member.
+// the stored struct.
 //
 // Written for this repository, so that the ORM needs no module that only one compiler has. It writes the same text as
 // Jacket's `Extensions/Json`, which the ORM used before, and reads everything that writes, because databases from then must
