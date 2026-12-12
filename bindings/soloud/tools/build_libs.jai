@@ -13,15 +13,21 @@
 // bundled dr_wav, stb_vorbis and miniaudio, and the small C++ runtime in tools/soloud_shim.cpp, are then invisible to
 // the rest of the program. COFF has no such step, so on Windows the archive is plain objects over the /MD CRT.
 //
-// Two changes to upstream's 3D audio, in a copy of src/core/soloud_core_3d.cpp that is compiled instead (`fix_3d_audio`).
-// Upstream's documentation says what it should do: docsrc/concepts3d.mmd gives OpenAL's formulas for both.
+// Changes to upstream: `fixed_core_3d` and `fixed_core` write changed copies of two of its files, which are compiled instead.
+// Upstream's documentation says what its 3D audio should do: docsrc/concepts3d.mmd gives OpenAL's formulas.
 //   Distance gain. `update3dVoices_internal` put it into each channel's volume and into the voice's, and the mixer multiplies
 //     the two, so a source at a tenth of the volume played at a hundredth. The channels now hold only the panning.
+//   Distance gain of 0 / 0. With LINEAR and equal limits, or a minimum of 0 and the source at the listener's own place, the
+//     gain was NaN, and the clipper makes full level of that. It's 1 now: there's no distance to fade over.
 //   Doppler. `doppler` is given the vector from the listener to the source, but its formula is for the one from the source to
-//     the listener, so a source that came nearer sounded lower. Both speeds are negated. What it did at the
-//     speed of sound and above is written anew too: with the source and the listener both that fast, in the same direction,
-//     it gave 0 / 0, and the mixer crashed. Negating alone would only have moved that to the opposite direction. Such a
-//     voice is now silent, as it was before with only one of them that fast.
+//     the listener, so a source that came nearer sounded lower. Both speeds are negated. What it did at the speed of sound
+//     and above is written anew too: with the source and the listener both that fast, in the same direction, it gave 0 / 0,
+//     and the mixer crashed. Negating alone would only have moved that to the opposite direction. Such a voice is now silent,
+//     as it was before with only one of them that fast.
+//   Distance delay. `play3dClocked` measured it from the origin. It's from the listener now, as in `play3d`.
+//   NaN and infinity. Whatever they come from, they played at full level. In `panAndExpand`, a voice whose volume is one is
+//     silent, and the others go on. In `mix_internal`, just before the clipper, a sample that is one becomes 0, which covers
+//     sources and filters, and so do the global volume and the post-clip scaler.
 //
 // To cross-build for Linux, put a `cc` and `ar` for the target first on PATH, name the target and its other tools:
 //   jaic tools/build_libs.jai -interp -- force target=linux-arm64 ld=ld.lld objcopy=llvm-objcopy nm=llvm-nm
@@ -32,7 +38,8 @@ URL    :: "https://github.com/jarikomppa/soloud/archive/e82fd32c1f62183922f08c14
 SHA256 :: "863c5a2501ac935fb88bb357b1375e50d75876dd1f37806f4045143f46dbf3f1";
 
 CPP_SOURCES :: string.[
-    "core/soloud.cpp", "core/soloud_audiosource.cpp", "core/soloud_bus.cpp", // and soloud_core_3d.cpp, from fix_3d_audio
+    // And core/soloud.cpp and core/soloud_core_3d.cpp, changed: see fixed_core and fixed_core_3d.
+    "core/soloud_audiosource.cpp", "core/soloud_bus.cpp",
     "core/soloud_core_basicops.cpp", "core/soloud_core_faderops.cpp", "core/soloud_core_filterops.cpp",
     "core/soloud_core_getters.cpp", "core/soloud_core_setters.cpp", "core/soloud_core_voicegroup.cpp",
     "core/soloud_core_voiceops.cpp", "core/soloud_fader.cpp", "core/soloud_fft.cpp", "core/soloud_fft_lut.cpp",
@@ -87,7 +94,8 @@ main :: () {
 
     cpp: [..] string;
     for CPP_SOURCES array_add(*cpp, tprint("%/src/%", source, it));
-    array_add(*cpp, fix_3d_audio(source));
+    array_add(*cpp, fixed_core(source));
+    array_add(*cpp, fixed_core_3d(source));
     array_add(*cpp, c_api_without_openmpt(source));
     array_add(*cpp, "tools/soloud_shim.cpp");
 
@@ -187,11 +195,10 @@ c_api_without_openmpt :: (source: string) -> string {
     return path;
 }
 
-// Writes src/core/soloud_core_3d.cpp with the changes described at the top of this file to a copy next to it.
-fix_3d_audio :: (source: string) -> string {
-    text, ok := read_entire_file(tprint("%/src/core/soloud_core_3d.cpp", source));
-    if !ok die("cannot read soloud_core_3d.cpp");
+Change :: struct { before, after: string; }
 
+// src/core/soloud_core_3d.cpp with the changes to 3D audio that are described at the top of this file.
+fixed_core_3d :: (source: string) -> string {
     DOPPLER :: #string END
 		float vls = aDeltaPos.dot(aDstVel) / deltamag;
 		float vss = aDeltaPos.dot(aSrcVel) / deltamag;
@@ -207,22 +214,110 @@ END;
 		if (!(aFactor * vls < aSoundSpeed) || !(aFactor * vss < aSoundSpeed))
 			return 0.0f;
 END;
+
     GAIN :: "				v->mChannelVolume[j] = vol * speakervol;\n";
     GAIN_FIXED :: "				v->mChannelVolume[j] = speakervol; // jai-libs: not times vol, which is in m3dVolume, and the mixer multiplies both\n";
 
-    text = replace_once(text, DOPPLER, DOPPLER_FIXED);
-    text = replace_once(text, GAIN, GAIN_FIXED);
-    path := tprint("%/src/core/soloud_core_3d_fixed.cpp", source);
-    MARK :: "// Changed by jai-libs: see fix_3d_audio in its bindings/soloud/tools/build_libs.jai. This isn't the original file.\n";
-    if !write_entire_file(path, join(MARK, text)) die("cannot write %", path);
-    return path;
+    INVERSE :: "		return aMinDistance / (aMinDistance + aRolloffFactor * (distance - aMinDistance));\n";
+    INVERSE_FIXED :: #string END
+		float denominator = aMinDistance + aRolloffFactor * (distance - aMinDistance);
+		if (denominator == 0) // jai-libs: 0 / 0 with a minimum of 0, at the listener's place
+			return 1;
+		return aMinDistance / denominator;
+END;
+    LINEAR :: "		return 1 - aRolloffFactor * (distance - aMinDistance) / (aMaxDistance - aMinDistance);\n";
+    LINEAR_FIXED :: #string END
+		if (aMaxDistance == aMinDistance) // jai-libs: 0 / 0
+			return 1;
+		return 1 - aRolloffFactor * (distance - aMinDistance) / (aMaxDistance - aMinDistance);
+END;
+    EXPONENTIAL :: "		return (float)pow(distance / aMinDistance, -aRolloffFactor);\n";
+    EXPONENTIAL_FIXED :: #string END
+		if (distance == aMinDistance) // jai-libs: 0 / 0 with a minimum of 0, at the listener's place
+			return 1;
+		return (float)pow(distance / aMinDistance, -aRolloffFactor);
+END;
+
+    // Only play3dClocked has this without taking the listener's place away first.
+    DELAY :: #string END
+		if (aSound.mFlags & AudioSource::DISTANCE_DELAY)
+		{
+			float dist = pos.mag();
+END;
+    DELAY_FIXED :: #string END
+		if (aSound.mFlags & AudioSource::DISTANCE_DELAY)
+		{
+			if (!(aSound.mFlags & AudioSource::LISTENER_RELATIVE)) // jai-libs: from the listener, as in play3d
+			{
+				pos.mX -= m3dPosition[0];
+				pos.mY -= m3dPosition[1];
+				pos.mZ -= m3dPosition[2];
+			}
+			float dist = pos.mag();
+END;
+    changes := Change.[
+        .{ DOPPLER, DOPPLER_FIXED },
+        .{ GAIN, GAIN_FIXED },
+        .{ INVERSE, INVERSE_FIXED },
+        .{ LINEAR, LINEAR_FIXED },
+        .{ EXPONENTIAL, EXPONENTIAL_FIXED },
+        .{ DELAY, DELAY_FIXED },
+    ];
+    return changed_copy(source, "soloud_core_3d", changes);
 }
 
-// Stops the build if `before` isn't there exactly once, so that an upgrade can't silently leave a change out.
-replace_once :: (text: string, before: string, after: string) -> string {
-    found, left, right := split_from_left(text, before);
-    if !found || contains(right, before) die("soloud_core_3d.cpp changed upstream: expected this once:\n%", before);
-    return join(left, after, right);
+// src/core/soloud.cpp, which holds the mixer, with NaN and infinity kept out of the output.
+fixed_core :: (source: string) -> string {
+    FINITE :: "	void panAndExpand(AudioSourceInstance *aVoice,";
+    FINITE_FIXED :: #string END
+	// jai-libs: 0 in place of NaN and infinity.
+	static float finite_or_zero(float aValue)
+	{
+		return (aValue >= -FLT_MAX && aValue <= FLT_MAX) ? aValue : 0.0f;
+	}
+
+	void panAndExpand(AudioSourceInstance *aVoice,
+END;
+    VOICE :: #string END
+			pan[k] = aVoice->mCurrentChannelVolume[k];
+			pand[k] = aVoice->mChannelVolume[k] * aVoice->mOverallVolume;
+END;
+    VOICE_FIXED :: #string END
+			// jai-libs: finite_or_zero. The volume is written back, as mono output reads it again.
+			aVoice->mCurrentChannelVolume[k] = finite_or_zero(aVoice->mCurrentChannelVolume[k]);
+			pan[k] = aVoice->mCurrentChannelVolume[k];
+			pand[k] = finite_or_zero(aVoice->mChannelVolume[k] * aVoice->mOverallVolume);
+END;
+    OUTPUT :: "		clip_internal(mOutputScratch, mScratch, aStride, globalVolume[0], globalVolume[1]);\n";
+    OUTPUT_FIXED :: #string END
+		// jai-libs: the clipper makes full level of NaN and infinity, so none may get there.
+		for (i = 0; i < (signed)(mChannels * aStride); i++)
+			mOutputScratch.mData[i] = finite_or_zero(mOutputScratch.mData[i]);
+		mPostClipScaler = finite_or_zero(mPostClipScaler);
+		clip_internal(mOutputScratch, mScratch, aStride, finite_or_zero(globalVolume[0]), finite_or_zero(globalVolume[1]));
+END;
+    changes := Change.[
+        .{ FINITE, trim_right(FINITE_FIXED, "\n") },
+        .{ VOICE, VOICE_FIXED },
+        .{ OUTPUT, OUTPUT_FIXED },
+    ];
+    return changed_copy(source, "soloud", changes);
+}
+
+// Writes src/core/<name>.cpp with the changes to a copy next to it. Stops the build if what a change replaces isn't there
+// exactly once, so that an upgrade can't silently leave one out.
+changed_copy :: (source: string, name: string, changes: [] Change) -> string {
+    text, ok := read_entire_file(tprint("%/src/core/%.cpp", source, name));
+    if !ok die("cannot read %.cpp", name);
+    for changes {
+        found, left, right := split_from_left(text, it.before);
+        if !found || contains(right, it.before) die("%.cpp changed upstream: expected this once:\n%", name, it.before);
+        text = join(left, it.after, right);
+    }
+    path := tprint("%/src/core/%_fixed.cpp", source, name);
+    MARK :: "// Changed by jai-libs: see its bindings/soloud/tools/build_libs.jai. This isn't the original file.\n";
+    if !write_entire_file(path, join(MARK, text)) die("cannot write %", path);
+    return path;
 }
 
 // Every function soloud_c.h declares, except Openmpt's, plus the shim's.

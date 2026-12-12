@@ -1104,6 +1104,12 @@ each_distance_model_has_the_gain_of_its_formula :: (t: *Test) {
         .{ .EXPONENTIAL, 4,   1, 100, 1,   0.25 },
         .{ .EXPONENTIAL, 8,   2, 100, 1.5, 0.125 },    // 4 ^ -1.5
         .{ .EXPONENTIAL, 500, 1, 20,  1,   0.05 },
+        // Where the formula is 0 / 0, there's no distance to fade over.
+        .{ .LINEAR,      2,   2, 2,   1,   1 },
+        .{ .LINEAR,      5,   2, 2,   1,   1 },
+        .{ .INVERSE,     0,   0, 10,  1,   1 },
+        .{ .EXPONENTIAL, 0,   0, 10,  1,   1 },
+        .{ .INVERSE,     5,   0, 10,  1,   0 },        // 0 / 5
     ];
     for cases {
         full := level_at(.NONE, it.distance, 1, 100, 1);
@@ -1236,7 +1242,7 @@ doppler_is_silent_at_the_speed_of_sound_and_above :: (t: *Test) {
     hertz, speed := doppler_of(400, 400);
     expect(near(hertz, 1000, 5));
     expect(near(speed, 1, 0.0001));
-} @test
+} @test @timeout(20) // a mistake here can leave the mixer in an endless loop
 
 // What the README says to do for the direction before it was fixed.
 a_doppler_factor_of_minus_one_turns_it_around :: (t: *Test) {
@@ -1250,6 +1256,109 @@ a_doppler_factor_of_minus_one_turns_it_around :: (t: *Test) {
     hertz, speed = doppler_of(0, 34.3, -1);
     expect(near(hertz, 900, 5));
     expect(near(speed, 0.9, 0.0001));
+} @test @timeout(20) // a mistake here can leave the mixer in an endless loop
+
+distance_delay_is_the_way_from_the_listener :: (t: *Test) {
+    // 34.3 away at 343 a second is 0.1 s: 4410 frames.
+    for clocked: bool.[false, true] for relative: bool.[false, true] {
+        engine := exact_engine();
+        defer close(*engine);
+        samples := sine(1000, 0.5, 0.3);
+        defer array_free(samples);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        set_3d_distance_delay(wav);
+        set_3d_listener_relative(wav, relative);
+        expect(set_3d_sound_speed(engine, 343).kind == .NONE);
+        set_3d_listener(engine, .{ 1000, 0, 0 }, .{ 0, 0, -1 }, .{ 0, 1, 0 });
+        place := Vector3.{ ifx relative then 34.3 else 1034.3, 0, 0 };
+        if clocked play_3d_clocked(engine, 1, wav, place);
+        else play_3d(engine, wav, place);
+        out := render(engine, 0.3);
+        defer array_free(out);
+        first := 0;
+        while first < out.count / 2 && out[first * 2 + 1] == 0 first += 1;
+        expect(near(cast(float64) first, 4410, 3));  // the tone starts at 0, and the resampler is a frame late
+    }
+} @test
+
+// ---- NaN and infinity -----------------------------------------------------------------------------------------------------
+
+not_a_number :: () -> float32 { zero: float32; return zero / zero; }
+infinity :: () -> float32 { zero: float32; return 1 / zero; }
+
+all_finite_and_at_most :: (samples: [] float32, limit: float32) -> bool {
+    for samples if it != it || abs(it) > limit return false;
+    return true;
+}
+
+a_voice_with_no_finite_volume_is_silent_and_the_others_go_on :: (t: *Test) {
+    samples := sine(1000, 0.5, 0.5);
+    defer array_free(samples);
+    for channels: int.[1, 2] for bad: float32.[not_a_number(), infinity(), -infinity()] for what: 0..3 {
+        engine := exact_engine(channels);
+        defer close(*engine);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        play(engine, wav);
+        if what == {
+            case 0; play(engine, wav, volume = bad);
+            case 1; set_volume(play(engine, wav), bad);
+            case 2; play_3d(engine, wav, .{ bad, 0, 0 });
+            case 3; set_pan_absolute(play(engine, wav), bad, bad);
+        }
+        out := render(engine, 0.2);
+        defer array_free(out);
+        // A voice that was already playing fades to nothing over the first block, so until then there can be two.
+        expect(all_finite_and_at_most(out, 2 * 0.5 * 0.7072));
+        if what == 0 && bad < 0 continue;  // a volume below zero means the source's own, so both play
+        expected := 0.5 / sqrt(2.0) * CENTER;
+        fades := what == 1 || what == 3;
+        expect(near(rms(out, channels, 0, ifx fades then BLOCK else 0), expected, 0.002));
+    }
+} @test @timeout(20) // a position that isn't finite can do the same, through Doppler
+
+no_sample_that_is_not_finite_reaches_the_output :: (t: *Test) {
+    for flags: Soloud_Flags.[cast(Soloud_Flags) 0, .CLIP_ROUNDOFF] for bad: float32.[not_a_number(), infinity(), -infinity()] {
+        engine: Soloud;
+        err := init(*engine, .NULL_DRIVER, flags, RATE, BLOCK, 2);
+        expect(err.kind == .NONE);
+        defer close(*engine);
+        set_post_clip_scaler(engine, 1);
+        samples := sine(1000, 0.5, 0.5);
+        defer array_free(samples);
+        for 3000..3099 samples[it] = bad;
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        play(engine, wav);
+        out := render(engine, 0.2);
+        defer array_free(out);
+        expect(all_finite_and_at_most(out, 0.5));
+        for 3002..3099 expect(out[it * 2] == 0 && out[it * 2 + 1] == 0);
+        expect(rms(out, 2, 0, 0, 2900) > 0.2 && rms(out, 2, 0, 3200, 8000) > 0.2);  // before and after it, the tone plays
+    }
+} @test
+
+a_global_volume_or_scaler_that_is_not_finite_is_silence :: (t: *Test) {
+    samples := sine(1000, 0.5, 0.5);
+    defer array_free(samples);
+    for scaler: bool.[false, true] for bad: float32.[not_a_number(), infinity(), -infinity()] {
+        engine := exact_engine();
+        defer close(*engine);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        play(engine, wav);
+        if scaler set_post_clip_scaler(engine, bad);
+        else      set_global_volume(engine, bad);
+        out := render(engine, 0.1);
+        defer array_free(out);
+        expect(all_finite_and_at_most(out, 0));
+        if scaler set_post_clip_scaler(engine, 1);
+        else      set_global_volume(engine, 1);
+        after := render(engine, 0.1);
+        defer array_free(after);
+        expect(near(rms(after, 2, 0), 0.5 / sqrt(2.0) * CENTER, 0.002));
+    }
 } @test
 
 // ---- Lifetimes --------------------------------------------------------------------------------------------------------

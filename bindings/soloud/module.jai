@@ -498,8 +498,7 @@ Soloud_Queue :: struct {
 //     LINEAR       1 - rolloff (d - min) / (max - min)
 //     EXPONENTIAL  (d / min) ^ -rolloff
 //
-// The minimum must be above zero, and for LINEAR the maximum must be above the minimum. Otherwise the gain can be 0 / 0,
-// and what comes out is as loud as it can be.
+// The minimum should be above zero, and the maximum not below it. Where a formula gives 0 / 0, the gain is 1.
 Attenuation_Model :: enum u32 {
     NONE :: 0;
     INVERSE :: 1;
@@ -1404,8 +1403,8 @@ is_empty :: (group: Voice_Group) -> bool {
 
 // ---- 3D -----------------------------------------------------------------------------------------------------------
 
-// The archive fixes two mistakes of SoLoud's here: the distance gain was applied twice, and Doppler was the wrong way
-// around. The README says how, and how to get the old sound.
+// The archive fixes mistakes of SoLoud's here: the distance gain was applied twice, and Doppler was the wrong way around,
+// among others. The README says what changed, and how to get the old sound.
 
 // Applies everything set by the procedures below. Call it once per update, not after each.
 update_3d_audio :: (engine: Soloud) {
