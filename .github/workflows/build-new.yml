@@ -53,7 +53,17 @@ jobs:
       - name: Several libraries in one run of libs
         if: ${{ !cancelled() }}
         run: jaic build_new.jai - libs blake3 midi zstd prebuilt-only
-      # Not midi, whose example folder builds with audio-plugin, and no `integration`, which tests it: audio-plugin's CI is on hold. rnnoise has example folders too.
+      - name: Every archive, for the programs that use all libraries
+        if: ${{ !cancelled() }}
+        id: archives
+        run: jaic build_new.jai - libs prebuilt-only
+      # Without models, so what needs them is skipped. integration.yml has them.
+      - name: Every library in one program
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: jaic build_new.jai - integration
+      - name: The demo
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: jaic build_new.jai - demo
       - name: Libraries of different kinds, compared with the old build
         if: ${{ !cancelled() }}
-        run: ${{ matrix.python }} tests/build/compare.py rnnoise clap ebur128 zstd sherpa-onnx dsp blake3 taglib testkit realtime sqlite
+        run: ${{ matrix.python }} tests/build/compare.py midi rnnoise clap ebur128 zstd sherpa-onnx dsp blake3 taglib testkit realtime sqlite
