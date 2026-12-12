@@ -23,6 +23,8 @@ main :: () {
     theirs, theirs_problem := files_after_generator(copy);
     if ours_problem.count   print("PROBLEM %\n", ours_problem);
     if theirs_problem.count print("PROBLEM its generator made a link: %\n", theirs_problem);
+    // A link to the library's own file would be the same as it without having been generated.
+    for theirs if link_at(tprint("%/%", copy, it)) != .NOT_A_LINK print("PROBLEM its generator made a link: %\n", it);
     script := read_entire_file(tprint("%/tools/generate.jai", library));
     listed := files_it_writes(script);
     for listed if !has(ours, it) && !has(theirs, it) print("PROBLEM tools/generate.jai says that it writes %, and doesn't\n", it);
