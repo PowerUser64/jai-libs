@@ -6,7 +6,7 @@
 name: build-new
 on:
   push:
-    branches: [trunk, "ci/build-port", "ci/build-port-2", "ci/build-port-signals"]
+    branches: [trunk, "ci/build-port", "ci/build-port-2", "ci/build-port-signals", "ci/nan-tests"]
     paths: ["build_new.jai", "build_new/**", "tests/build/**", "tools/sha256.jai", ".github/workflows/build-new.yml"]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
