@@ -1,7 +1,8 @@
 # translate
 
-Turns Jai that Jacket accepts into Jai that the official compiler accepts too, by editing the source text in place. Comments and layout stay. Every result still
-compiles on Jacket, so there is one source for both compilers.
+Turns Jai that Jacket accepts into Jai that the official compiler accepts too, by editing the source text in place. Comments and layout stay. The result is meant to
+compile on Jacket too and do the same there, so that there's one source for both compilers. The fixtures are compiled before and after to check that, and so was what has been
+translated in this repository. The command doesn't compile its results: run the tests of what you translate.
 
 It runs on Jacket only. Nobody here can run the official compiler. What it accepts is known from reports: small programs ("probes", and from round 6 whole
 libraries) that a beta user's agent runs there. "Round 7, question ifx_literals" in a comment means such a program and its result.
@@ -13,6 +14,14 @@ jaic tools/translate/translate.jai - -output ../out .          # a whole transla
 cd tools/translate && jacket test                              # its tests
 ```
 
+A relative path is taken from where you start the command. The compiler runs the program in `tools/translate`, so only the variable `PWD` says where that was. Shells other than
+`cmd` and PowerShell set it. Where it's missing or can't be right, a relative path is refused: give the whole one.
+
+Files are written whole or not at all. With `-output`, the copy is made as `<folder>.translate-part` and gets its name when it's complete. If a run fails, delete that folder yourself.
+
+The probes in `tests/official/` hold rejected forms on purpose. `kept.txt` lists them, with the rules that would change each, and they're left as they are. One that no longer holds
+what its line says makes the exit code 1.
+
 `translate.jai` lists the options and exit codes. `report.jai` describes the report's lines.
 
 In a program:
@@ -20,7 +29,11 @@ In a program:
 ```jai
 Translate :: #import,dir "../../../tools/translate";
 t := Translate.translate_text(text, "c/module.jai");         // t.text, t.changes, t.problems
-Translate.translate_generated_file("c/module.jai");          // for a generator: exits with 1 if anything is left
+
+// For a generator. The committed file is only written when all of it could be translated; otherwise this exits with 1.
+raw := Translate.raw_output();                               // .build/generated.jai
+if !generate_bindings(o, raw) exit(1);
+Translate.write_generated_from("c/module.jai", raw);         // or write_generated("c/module.jai", text)
 ```
 
 ## Compiling a file runs its `#run`
@@ -71,15 +84,23 @@ types in a concrete body.
 | Missing or wrong | What we do |
 | --- | --- |
 | Nothing for a `#if` branch that isn't taken | compile for three systems; elsewhere use the text if it settles the question, else report `UNDECIDED` |
-| Nothing for `#assert`, `#run`, `#load`, `#import`, `#library` outside a procedure | those rules use tokens |
+| Nothing for `#assert`, `#run`, `#load`, `#import` outside a procedure | those rules use tokens |
 | `#assert(a, "b")` and `#assert a "b"` give the same node | tokens |
 | A call's `resolved_procedure_expression` is the **first overload**, whichever is called, in concrete code too | how many values a call returns comes from `procedure_expression.type`, which is right. Whose `New` is called is believed only if the program has no procedure of that name |
 | `B.New(...)` through a named import has no resolved procedure | `whose_procedure` looks for the file's only `B :: #import "Basic";` |
 | A polymorphic procedure's own body has no types, or guesses; its instances are right, but they're only the ones this program makes | everything from a polymorphic body or struct is marked unknown, and stays so |
 | Code in strings (`#insert` of text, templates, `add_build_string`) | not looked at. `left_out` in the report says so |
 | A module imported by another is checked only where it's used | each file is compiled as part of a program of its own |
+| A library (`m :: #system_library "m";`) is a declaration of a PLACEHOLDER | enough to say for which systems it was compiled, under a condition such as `#if WIN` |
 | A program that fails to compile gives what was checked before the error, perhaps nothing | listed as `failed`; the rules fall back on the text |
+| What holds for one system may not for another: `Word` can be a `u32` on one of them | facts count only where a program with the file compiled for every system that the code is for (`facts_are_complete`). Otherwise, and with `-host_only`, it's `UNDECIDED` |
 | A failed workspace makes the whole compile exit with 1, and can't be reset | accepted: the command finishes its work first |
+
+### The names of new variables
+
+`return f();` becomes `count, ok := f(); return count, ok;`, with the names of the results. But a `defer`, a macro, inserted text or the body of a loop may read a variable of such a name
+afterwards, and would then get the new one. Where the procedure has any of those, or the compiler couldn't say, the variables are called `forwarded_count` and so on. If the file has such a name
+already, the place is reported and stays.
 
 ## Adding a rule
 
@@ -124,7 +145,7 @@ conversion took 31 GB. So the command refuses more than 40 programs without `-la
 | one library | 0.3 to 2.7 GB | 0.2 to 10 s |
 | every library, one process each, one after another | 2.7 GB at most | about a minute |
 | `-text_only` over the repository | 0.3 GB | 8 to 25 s |
-| the tests | 6.5 GB | 35 s |
+| the tests | 6 GB | 25 s |
 
 Name a library or two at a time. The report's `with_uses` needs the libraries that a library imports in the same run, and says `unknown` without them.
 
@@ -140,9 +161,11 @@ Each rule's comment in `rules.jai` has the evidence for its difference. Also sho
 - A module reached by name and by `#import,file` is two modules, with two sets of types (round 6, question same_module_twice).
 - What `#run` prints before `exit` can be lost (round 6, probes `exit_*`).
 
-Whole libraries that pass there (round 8): sherpa-onnx, midi and blake3, in what the round's kit has. ebur128 fails one test, of NaN, for the reason above.
+Whole libraries that passed there in round 8: sherpa-onnx, midi and blake3. ebur128 failed one test, of NaN, for the reason above. That was the code in the round's kit, which isn't the same as
+on this branch: none of these libraries has been run there as it is here.
 
 Passed there, so they need no rule (round 7): slash imports such as `#import "library/c"`, `\%` in a format string, `(cast(*Type) *info).*`, and `#import "Extensions/Testing"` when a module of ours
 has that name.
 
-`nothing_found` in a report means that no rule found a reason why a library wouldn't work. Only a run on the official compiler shows that it does.
+In a report, `not_translated_yet` is a library whose only findings are edits that weren't written, because the command only showed them. A file that can't be read, or isn't read as Jai, makes its library
+`unknown`. `nothing_found` means that no rule found a reason why a library wouldn't work. Only a run on the official compiler shows that it does.
