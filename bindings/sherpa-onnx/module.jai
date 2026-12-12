@@ -288,6 +288,8 @@ decode :: (recognizer: Offline_Recognizer, stream: Offline_Stream) -> error: str
 // Decodes several streams at once, in the recognizer's threads. An empty list does nothing.
 //
 // All the streams must have their audio, or none is decoded and the error says which didn't.
+//
+// With an int8 model, clips decoded together can come out a little different from what each gives alone.
 decode :: (recognizer: Offline_Recognizer, streams: [] Offline_Stream) -> error: string {
     if !recognizer.handle return not_open("decode", "Offline_Recognizer");
     if !streams.count return "";
@@ -469,6 +471,8 @@ decode :: (recognizer: Online_Recognizer, stream: Online_Stream) -> error: strin
 }
 
 // Decodes one step of several streams at once, skipping any that aren't ready. An empty list does nothing.
+//
+// With an int8 model, streams decoded together can come out different from what each gives alone, and even lose words.
 decode :: (recognizer: Online_Recognizer, streams: [] Online_Stream) -> error: string {
     if !recognizer.handle return not_open("decode", "Online_Recognizer");
     if streams.count > S32_MAX return tprint("sherpa-onnx.decode: % streams is too many", streams.count);
@@ -601,6 +605,9 @@ Keyword_Spotter :: struct {
 }
 
 // A detected keyword. Release it with [free_result]. `keyword` is empty when none has been detected.
+//
+// `timestamps` are not times in your audio. They count from the last [reset], or the stream's start, and any silence you
+// added counts. sherpa-onnx also resets by itself after 1.5 seconds of silence, and doesn't say so.
 Keyword_Result :: struct {
     keyword: string;
     tokens: [] string;

@@ -294,10 +294,10 @@ set_file_time :: (t: *Test, path: string, time: Apollo_Time, of_link := false) {
         libc :: #system_library "libc";
         Time :: struct { seconds: s64; nanoseconds: s64; }
         utimensat :: (folder: s32, path: *u8, times: *Time, flags: s32) -> s32 #foreign libc;
-        HERE :: #ifx OS == .MACOS then cast(s32) -2 else cast(s32) -100; // AT_FDCWD
+        // AT_FDCWD and AT_SYMLINK_NOFOLLOW.
+        #if OS == .MACOS { HERE :: cast(s32) -2; NOT_FOLLOWED :: cast(s32) 0x20; } else { HERE :: cast(s32) -100; NOT_FOLLOWED :: cast(s32) 0x100; }
         time_value := Time.{ since_1970 / 1_000_000_000, since_1970 % 1_000_000_000 };
         times := Time.[time_value, time_value];
-        NOT_FOLLOWED :: #ifx OS == .MACOS then cast(s32) 0x20 else cast(s32) 0x100; // AT_SYMLINK_NOFOLLOW
         ok = utimensat(HERE, temp_c_string(path), times.data, ifx of_link then NOT_FOLLOWED else cast(s32) 0) == 0;
     }
     if !ok fail(t, tprint("couldn't set the time of %", path));
