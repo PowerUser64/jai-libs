@@ -376,6 +376,15 @@ list_probes :: (here: string) {
     add("joined_flags_three_added");
     add("joined_flags_one_at_a_time");
     add("joined_flags_in_parentheses");
+    add("cast_reach");
+    add("xgetbv_pinned_xsave");
+    add("xgetbv_pinned");
+    add("xgetbv_declared");
+    add("lowest_s64_subtracted");
+    add("lowest_s64_from_bits");
+    add("cast_force_float");
+    add("defer_scope_caller");
+    add("defer_backtick");
     // Round 11 too: the new build's test runner, as it is.
     add("test_runner_process");
 }

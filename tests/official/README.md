@@ -607,6 +607,15 @@ Prepared, not yet run on the official compiler. One file for each form, as a ref
 | `joined_flags_three_added` | does `if x flags \|= cast(u32) E.A \| cast(u32) E.B \| cast(u32) E.C;` compile? git2's module.jai has that (4460). | PASS |  |
 | `joined_flags_one_at_a_time` | does `flags := cast(u32) E.A; flags \|= cast(u32) E.B;` compile? audio-plugin has it now in place of the joined form: a control. | PASS |  |
 | `joined_flags_in_parentheses` | does `(cast(u32) E.A) \| (cast(u32) E.B)` compile? It would be the smaller change, if the joined form is refused because the cast takes in what follows. | PASS |  |
+| `cast_reach` | what does a cast take in of what follows it: `cast(u8) a & b`, `^`, `>>`, `%`, and `+`, `-`, `*`, `/`? `\|` and `<<` are taken in (rounds 10 and 11), and are here as controls. | INFO |  |
+| `xgetbv_pinned_xsave` | does `#asm XSAVE { high === d; low === a; index === c; xgetbv high, low, index; }` work, with variables of the procedure? faust/target.jai has it. | PASS |  |
+| `xgetbv_pinned` | the same as `xgetbv_pinned_xsave`, with no feature named after `#asm`. | PASS |  |
+| `xgetbv_declared` | the same with registers declared in the block, `hi: gpr === d;`, and copied with `mov`. | PASS |  |
+| `lowest_s64_subtracted` | is `cast(s64) (-9223372036854775807 - 1)` the lowest s64, as a constant? `cast(s64) (-9223372036854775808)` is refused (round 11, ffmpeg). ffmpeg has this now. | PASS |  |
+| `lowest_s64_from_bits` | is `cast,no_check(s64) 0x8000_0000_0000_0000` the lowest s64, as a constant? `cast(s64) (-9223372036854775808)` is refused (round 11, ffmpeg). | PASS |  |
+| `cast_force_float` | does `cast,force(u32)` of a float32 give its bits, or its value? Round 11: 0 for 0.1, in llvm-faust's tests. | INFO |  |
+| `defer_scope_caller` | does a macro's `defer,scope(caller)` run its statement at the end of the caller's block? faust's `faust_lib_context` has it. | PASS |  |
+| `defer_backtick` | does a macro's `` `defer `` run its statement at the end of the caller's block? The older form of `defer_scope_caller`. | PASS |  |
 
 ### Round 11: uniform, and the new build's test runner
 
