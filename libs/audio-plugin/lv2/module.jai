@@ -229,6 +229,10 @@ instantiate :: (d: *Lv2.Descriptor, sample_rate: float64, bundle_path: *u8, feat
         with_main_context(#code { print("audio-plugin: % needs the host's urid:map, which it didn't give\n", class.info.name, to_standard_error = true); });
         return null;
     }
+    if !is_sample_rate(sample_rate) {
+        with_main_context(#code { print("audio-plugin: % can't run at a sample rate of %\n", class.info.name, sample_rate, to_standard_error = true); });
+        return null;
+    }
     result: *Lv2_Plugin;
     with_main_context(#code {
         map := cast(*Lv2.URID_Map) map_data;

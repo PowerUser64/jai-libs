@@ -47,7 +47,7 @@ gui_extension := C.clap_plugin_gui.{
         // macOS gives the backing scale to the view itself, and CLAP says to ignore this there.
         #if OS == .MACOS return false;
         p := from(plugin);
-        if !p.gui.editor || scale <= 0 return false;
+        if !p.gui.editor || !is_number(scale) || scale <= 0 return false;
         // The host's scale wins over the system's (gui/scale.jai); the host asks for the size after this.
         with_main_context(#code { set_host_scale(p.gui.editor, scale); });
         return true;

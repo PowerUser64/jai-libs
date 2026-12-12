@@ -15,6 +15,7 @@
 #import "String";
 #import "Math";
 #import "audio-plugin/host";
+#load "../helper/near.jai";
 
 FRAMES :: 48000;
 RATE :: 48000;
@@ -71,16 +72,17 @@ main :: () {
     rms_in, rms_out: float64 = 0;
     for c: 0..1 for i: 0..input[0].count - 1 {
         e := abs(cast(float64) lv2[c][i] - clap[c][i]);
-        if e > worst { worst = e; worst_at = i; }
+        if e > worst worst_at = i;
+        worst = worse(worst, e);
         rms_in += input[c][i] * cast(float64) input[c][i];
         rms_out += lv2[c][i] * cast(float64) lv2[c][i];
     }
     ratio := sqrt(rms_out / rms_in);
     print("%: % frames, LV2 (lv2apply) against CLAP: largest difference % at frame %; output/input RMS %\n", args[1], input[0].count, worst, worst_at, ratio);
-    if worst > 1.0e-6 { print("FAIL: the LV2 and CLAP renders differ\n"); exit(1); }
+    if !below(worst, 1.0e-6) { print("FAIL: the LV2 and CLAP renders differ\n"); exit(1); }
     // And the effect happened: half the level for the gain; for the lowpass, less than the input, since the noise is white.
-    if args[1] == "gain" && abs(ratio - 0.5) > 1.0e-4 { print("FAIL: the gain's RMS ratio isn't 0.5\n"); exit(1); }
-    if args[1] == "lowpass" && !(ratio < 0.5) { print("FAIL: the lowpass passed too much\n"); exit(1); }
+    if args[1] == "gain" && !below(abs(ratio - 0.5), 1.0e-4) { print("FAIL: the gain's RMS ratio isn't 0.5\n"); exit(1); }
+    if args[1] == "lowpass" && !below(ratio, 0.5) { print("FAIL: the lowpass passed too much\n"); exit(1); }
     print("OK\n");
 }
 
