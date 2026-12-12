@@ -671,13 +671,18 @@ only_write_writes_the_index_file :: (t: *Test) {
             cleanup_state(c.repo);
         }
 
+        // malloc's number also counts blocks that were freed and that it keeps for the next call, some KB of them, differing by
+        // machine. Those stop growing. A leak grows in every group of rounds, so the group that grew least tells them apart:
+        // one path kept in each round would be more than 2 KB.
         for after: After.[.MERGE, .CHERRY_PICK, .REVERT] {
-            for 1..5 round(t, c, head, after);
-            before := mallinfo().uordblks;
-            for 1..40 round(t, c, head, after);
-            growth := mallinfo().uordblks - before;
-            expect(growth < 4096, tprint("%: % bytes leaked in 40 rounds", after, growth));
-            print("%: malloc grew by % bytes over 40 rounds\n", after, growth);
+            least := 0x7fff_ffff;
+            for 1..4 {
+                before := mallinfo().uordblks;
+                for 1..25 round(t, c, head, after);
+                least = min(least, cast(int) (mallinfo().uordblks - before));
+            }
+            print("%: malloc grew by at least % bytes in 25 rounds\n", after, least);
+            expect(least < 2048, tprint("%: % bytes leaked in 25 rounds", after, least));
         }
     } @test
 }
