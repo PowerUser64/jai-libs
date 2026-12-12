@@ -156,7 +156,7 @@ Bindings, in [bindings/](bindings/):
 | [ffmpeg](bindings/ffmpeg/) | 🟢 | ⚠️ | Doesn't encode H.264, HEVC, VP8, VP9 or AV1. The package has wrong callback types in its raw C API. | FFmpeg decoding, encoding, muxing, scaling and resampling |
 | [ggml](bindings/ggml/) | 🟢 | ✅ | - | ggml tensor library, shared by whisper and llama |
 | [git2](bindings/git2/) | 🟡 | ⚠️ | **The package can lose files,** and the code in this repository in fewer cases: [details](bindings/git2/README.md#what-can-lose-files). | libgit2: Git repositories, history, diffs, clone, fetch and push |
-| [kbtextshape](bindings/kbtextshape/) | 🟡 | ⚠️ | **Don't use packages before 2.33-2:** they can write outside their memory with some texts. Some breaks between characters and lines are wrong, mostly in Myanmar, Balinese and Khmer: [details](bindings/kbtextshape/README.md#unicodes-own-tests). Only use fonts that you trust. | kb_text_shape text shaping for every script |
+| [kbtextshape](bindings/kbtextshape/) | 🟡 | ⚠️ | **Don't use packages before 2.33-2:** they can write outside their memory with some texts. **Khmer text can crash it** with ordinary fonts: a fix is being made. Some breaks between characters and lines are wrong, mostly in Myanmar, Balinese and Khmer: [details](bindings/kbtextshape/README.md#unicodes-own-tests). Only use fonts that you trust. | kb_text_shape text shaping for every script |
 | [llama](bindings/llama/) | 🟢 | ✅ | - | llama.cpp: running LLMs on the CPU |
 | [llvm-faust](bindings/llvm-faust/) | 🟢 | ✅ | - | LLVM, as used by libfaust: IR, object files and JIT |
 | [lv2](bindings/lv2/) | 🟢 | ✅ | The types of procedures' parameters are checked only by reading. | LV2 plugin API, as Jai types |
