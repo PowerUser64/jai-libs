@@ -30,8 +30,8 @@ Orm_Id :: struct(Target: Type, Key: Type = s64) {
 operator == :: (a: Orm_Id($T, $K), b: Orm_Id(T, K)) -> bool { return a.value == b.value; }
 
 // The `Orm_Id` of a stored row. With a text key it shares the row's string.
-id_of :: (row: $T) -> Orm_Id(T, #run orm_key_type(T)) #modify { ok, message := orm_id_modify(T); return ok, message; } {
-    out: Orm_Id(T, #run orm_key_type(T));
+id_of :: (row: $T) -> Orm_Id(T, Orm_Key_Of(T).Key) #modify { ok, message := orm_id_modify(T); return ok, message; } {
+    out: Orm_Id(T, Orm_Key_Of(T).Key);
     key := #insert #run tprint("row.%;", single_key_member(T));
     #if type_of(out.value) == s64 out.value = cast,no_check(s64) key;    // Of a u64, its bits, as they're stored.
     else                          out.value = cast(string) key;
@@ -456,6 +456,11 @@ orm_key_type :: (T: Type) -> Type {
     key := single_key(cast(*Type_Info_Struct) T);
     if key.sql_type == "TEXT" && (key.class == .TEXT || key.class == .ID) return string;
     return s64;
+}
+
+// The same for a return list, where the official compiler takes no #run.
+Orm_Key_Of :: struct(T: Type) {
+    Key :: #run orm_key_type(T);
 }
 
 single_key_member :: (T: Type) -> string {
@@ -912,7 +917,11 @@ default_mismatch :: (info: *Type_Info_Struct, c: Model_Column) -> string {
         case .FLOAT;
             expected := ifx t.runtime_size == 4 then cast(float64) (cast(*float32) a.value_pointer).* else (cast(*float64) a.value_pointer).*;
             parsed, ok := string_to_float64(c.default_sql);
-            if !ok || parsed != expected return tprint("%.%: initializer is % but @default says %", info.name, c.member, expected, c.default_sql);
+            // Two conditions, as either may be a NaN: on the official compiler `a != b` beside `||` is false with one (official compiler probe report, round 12,
+            // 2026-12-12, linux-x64), and `!(a == b)` as the whole condition is right (round 11).
+            DIFFERS :: "%.%: initializer is % but @default says %";
+            if !ok                   return tprint(DIFFERS, info.name, c.member, expected, c.default_sql);
+            if !(parsed == expected) return tprint(DIFFERS, info.name, c.member, expected, c.default_sql);
         case .STRING;
             value := (cast(*string) a.value_pointer).*;
             quoted := tprint("'%'", replace(value, "'", "''",, temp));

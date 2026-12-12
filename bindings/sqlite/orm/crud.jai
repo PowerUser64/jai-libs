@@ -34,7 +34,7 @@ insert :: (db: $D, value: $T) -> T, Sqlite_Error
 
 // Inserts a row and returns its key, allocating nothing. A text key is the given row's own string, not a copy, so a key
 // the database makes for itself with `@db_default` is a compile error here: use [insert], which reads the row back.
-insert_id :: (db: $D, value: $T) -> Orm_Id(T, #run orm_key_type(T)), Sqlite_Error
+insert_id :: (db: $D, value: $T) -> Orm_Id(T, Orm_Key_Of(T).Key), Sqlite_Error
 #modify {
     ok, message := orm_whole_model_modify(T, D);
     if !ok return false, message;
@@ -77,9 +77,9 @@ insert_row :: (conn: Orm_Conn, value: *$T) -> T, Sqlite_Error {
     return out, .{};
 }
 
-insert_id_row :: (conn: Orm_Conn, value: *$T) -> Orm_Id(T, #run orm_key_type(T)), Sqlite_Error {
+insert_id_row :: (conn: Orm_Conn, value: *$T) -> Orm_Id(T, Orm_Key_Of(T).Key), Sqlite_Error {
     SQL :: #run insert_sql(T, returning = false);
-    out: Orm_Id(T, #run orm_key_type(T));
+    out: Orm_Id(T, Orm_Key_Of(T).Key);
     s, err := orm_prepare(conn, SQL);
     if err.kind return out, err;
     defer orm_release(*s);
@@ -87,7 +87,8 @@ insert_id_row :: (conn: Orm_Conn, value: *$T) -> Orm_Id(T, #run orm_key_type(T))
     if err.kind return out, err;
     err = orm_run(*s);
     if err.kind return out, err;
-    #if #run single_key(type_info(T)).auto_key {
+    AUTO_KEY :: #run has_auto_key(T);
+    #if AUTO_KEY {
         out.value = last_insert_rowid(conn.db);
     } else {
         // The key was given, and a rowid alias is the only key last_insert_rowid speaks for.
@@ -398,12 +399,13 @@ upsert :: (db: $D, value: $T, $conflict: Code, $set: Code = NO_CODE, $call := #c
         vector_err := begin_vectors(conn);
         if vector_err.kind return no_row(T), vector_err;
     }
+    VECTOR_WRITE :: #run vector_write_of(set);
     #insert #run upsert_code(T, conflict, set, call);
     result, last := finish_upsert(*s, *value, err);
     #if #run has_vectors(T) {
         if !last.kind {
             #insert #run rowid_code(T, "result");
-            last = write_vectors(conn, *value, rowid, #run ifx is_no_order(code_root(set)) then Vector_Write.REPLACE else .KEEP);
+            last = write_vectors(conn, *value, rowid, VECTOR_WRITE);
             if !last.kind last = read_vectors_back(conn, *result, rowid);
         }
         last = end_vectors(conn, last);
@@ -514,7 +516,13 @@ Each_Row :: struct(T: Type, where: Code, order_by: Code, descending: bool, call:
 }
 
 // See [each].
-for_expansion :: (e: Each_Row($T, $where, $order_by, $descending, $call), body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
+for_expansion :: (e: *$E/Each_Row, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
+    // Under the names that the inserted code uses.
+    T          :: E.T;
+    where      :: E.where;
+    order_by   :: E.order_by;
+    descending :: E.descending;
+    call       :: E.call;
     #assert flags == 0 "sqlite/orm: each() goes forward, by value";
     conn := e.conn;
     limit := e.limit;
@@ -854,6 +862,16 @@ read_model_code :: (T: Type) -> string {
     }
     append(*b, read_vectors_code(T, columns.count));
     return builder_to_string(*b);
+}
+
+has_auto_key :: (T: Type) -> bool {
+    return single_key(cast(*Type_Info_Struct) T).auto_key;
+}
+
+// What an upsert does with the row's vectors: without a `set`, they're replaced too.
+vector_write_of :: (set: Code) -> Vector_Write {
+    if is_no_order(code_root(set)) return .REPLACE;
+    return .KEEP;
 }
 
 // The bind for one column, in the insert and update statements.

@@ -328,7 +328,8 @@ value_type_name :: (T: Type, c: Model_Column) -> string {
 check_dynamic_constant :: ($value: $V, operator_name: string) {
     #if V == s64 {
         bits := cast,no_check(s64) value;
-        #if value < 0 return;
+        // On the official compiler 2^63 is below zero here: see check_constant in filter.jai. There a negative constant has to come in a variable.
+        #if #exists(BUILD_OS) { #if value < 0 return; }
         as_written := cast,no_check(u64) bits;
         if bits < 0 compiler_report(tprint("sqlite/orm: a column % a constant of 2^63 or more, %. No s64 is that large, and here it would be %. The comparison is in the program's code that this was made for", operator_name, as_written, bits));
     }

@@ -228,7 +228,7 @@ It stores structs, with everything in them, fixed arrays, `[] T`, `[..] T`, stri
 
 | Note | On | Meaning |
 |---|---|---|
-| `@json(rename=x)` | member | Its key. Quote a name with a comma or a space: `rename="a, b"` |
+| `@json(rename=x)` | member | Its key. Quote a name with a comma or a space, as a JSON string: `rename="a, b"`. For the official compiler, write each space as `\u0020`: a note ends at a space there |
 | `@json(alias=x)` | member | One more key to read it from. Repeatable |
 | `@json(default)` | member, struct | May be missing, and then keeps its initializer. Without it, a missing key is an error, so give it to a member you add to a struct that's already stored |
 | `@json(skip)`, `skip_serializing`, `skip_deserializing` | member | Left out both ways, when writing, or when reading |
@@ -520,6 +520,8 @@ Your own procedures are left alone, even with the same names: `update(*state, dt
 
 #### What the check can't see
 
+**With the official compiler, nothing is checked:** its syntax tree doesn't say what a name in the body was declared as. A warning says so when you build. Look at the error of every write yourself.
+
 It reads the body as written. It's a check for a common mistake, and doesn't prove a transaction is right.
 
 - **A procedure called from the body can still hide a failure.** If `add_tag(db, x)` calls `insert_id` and ignores the error, the body compiles, and the rest commits. The same goes for code from `#insert` or a macro, a procedure pointer, and a `#bake_arguments` that fixes the database. If a helper can fail, have it return the error, and check that.
@@ -657,12 +659,13 @@ The planner doesn't notice a table removed from your models, leaves alone indexe
 - A filter that needs a subquery or a join is raw SQL, through `fetch` or `sql("...")`, or `sql_condition` when building one at run time. So is a `GROUP BY`: `fetch` into a struct with a member per result column, and `fetch_checked` checks that while compiling.
 - Full-text search is SQL too: create the FTS5 table and its triggers in a migration, and read through `fetch`, or `sql("%(it.id) in (select rowid from notes_fts where body match %q)")`. Quote a user's words as FTS5 strings, or a word like `AND` is an operator.
 - The `for` iterators `each` and `transaction` need a plain import, or a local `using`. Every other name stays out of your way: types carry the `Orm_` prefix, so a program can declare its own `Id`, `Nullable`, `Database` or `Migration`.
+- **With the official compiler, a named constant below zero stops the build** in a filter, `find`, `delete_by_id` or `sql_condition`, as `LAST :: -1` can't be told from a constant of 2^63 or more there. Write the number itself, or use a variable. In a dynamic filter, use a variable.
 
 Compile errors land on your line, except one kind: a mistake **inside** a parameter expression that isn't an unknown name, such as `it.id > foo("x")` where `foo` takes an int. That one is reported in `<#insert at .../crud.jai>`, with your expression quoted and `foo`'s declaration as a note.
 
 ### Breaking changes
 
-**Changed after 3.54.1-1:** everything below. Some of it makes a build stop, some changes what a program finds or stores, and some says how to find rows that were stored or deleted wrongly. [One name of the binding](#the-bindings-api) has changed too.
+**Changed after 3.54.1-1:** everything below. Some of it makes a build stop, some changes what a program finds or stores, and some says how to find rows that were stored or deleted wrongly. [Some names of the binding](#the-bindings-api) have changed too.
 
 - **A `for transaction` body with an unchecked ORM write no longer compiles.** See [Transactions](#transactions). That includes `x := insert_id(...)` and `x, _ := insert_id(...)`. Check the error, or wrap the call in `unchecked_write` if a failure really doesn't matter. In this repository it took 15 changed writes in tests and 8 in examples and doc examples, and none of those needed its logic changed.
 - **`transaction(db, *err)` now takes the write lock at the start.** It was `.DEFERRED`. A read-only transaction should say `mode = .DEFERRED`, or it holds up writers, and under `PRAGMA query_only` it fails with `.READONLY`.
@@ -937,6 +940,8 @@ vec1's x64 code is built twice, once with AVX2 and FMA, and the entry point chec
 
 Jacket and a platform linker, the same things a Jai hello world needs: `cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio build tools on Windows. You don't need a C compiler for SQLite, CMake, or a system SQLite package. The result links SQLite statically, so `ldd` shows only libc and libm.
 
+With the official compiler, names in code are ASCII, so a struct can't have a member for a column such as `名前`. Name the column in the SQL, `select 名前 as name`, and use that member. Data and SQL text can hold anything.
+
 ## Platforms
 
 | Platform | Archive | Status |
@@ -1023,11 +1028,11 @@ sum := query_value(db, int, "select add_up(2, 3)");
 | `blob_open(db, table, column, rowid, writable = false) -> Sqlite_Blob, err` | `close(*stream)`, safe twice |
 | `blob_size`, `blob_read(stream, out, offset)`, `blob_write(stream, data, offset)` | Size is fixed; make room with `bind_zeroblob` |
 
-The raw C API is in `Sqlite_C`, without SQLite's prefix: `Sqlite_C.db_status(db.handle, ...)`, `Sqlite_C.CONSTRAINT_UNIQUE`. `db.handle`, `stmt.handle` and `blob.handle` pass straight to it.
+The raw C API is in `Sqlite_C`, without SQLite's prefix: `Sqlite_C.db_status(db.handle, ...)`, `Sqlite_C.CONSTRAINT_UNIQUE`. `db.handle`, `stmt.handle` and `blob.handle` pass straight to it. `SQLITE_STATIC` and `SQLITE_TRANSIENT` are procedures there, `Sqlite_C.TRANSIENT()`.
 
 `#import "sqlite/c"` is the same module, if the import path has this binding. If you import the binding by its folder, use `Sqlite_C`, or `#import,dir "<folder>/c"`.
 
-**Changed after 3.54.1-1:** `use_context_logger` is `use_sqlite_context_logger`. In the raw module, `C.io_methods_1` and `C.file.io_methods` are `C.io_methods`, as in C. For the ORM, see [Breaking changes](#breaking-changes).
+**Changed after 3.54.1-1:** `use_context_logger` is `use_sqlite_context_logger`. In the raw module, `STATIC` and `TRANSIENT` are procedures, so `C.TRANSIENT` is `C.TRANSIENT()`: they were constants, which the official compiler doesn't take. `C.io_methods_1` and `C.file.io_methods` are `C.io_methods`, as in C. For the ORM, see [Breaking changes](#breaking-changes).
 
 `for` over `rows` (and the ORM's `each` and `transaction`) needs a plain `#import`, or a local `using`, as a named import doesn't reach the iterator.
 
