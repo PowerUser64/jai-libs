@@ -197,6 +197,52 @@ for_the_shell :: (argument: string) -> string {
     return builder_to_string(*b,, temp);
 }
 
+// Why codesign wouldn't sign the macOS bundle `bundle` once it's built, or "" if nothing is known against it. Right in Contents, and in
+// Contents/MacOS, codesign takes every file for a program, and refuses the whole bundle if one of them has no signature of its own.
+// `binary` is the bundle's own program, which gets its signature with the bundle. `is_signed` says whether a file has one.
+signing_problem :: (bundle: string, binary: string, is_signed: (path: string) -> bool) -> problem: string {
+    // What codesign's own rules leave out, or take as a plain file, right in Contents.
+    PLAIN :: string.["Info.plist", "PkgInfo", "version.plist", "embedded.provisionprofile", "CodeResources"];
+    if path_kind(bundle) != .FOLDER return "";
+    for folder: string.["Contents", "Contents/MacOS"] {
+        path := tprint("%1/%2", bundle, folder);
+        if path_kind(path) != .FOLDER continue;
+        names: [..] string;
+        names.allocator = temp;
+        visit_files(path, false, *names, (info: *File_Visit_Info, names: *[..] string) {
+            array_add(names, copy_string(info.short_name,, temp));
+        }, visit_files = true, visit_directories = false, follow_directory_symlinks = false);
+        for name: names {
+            if name == ".DS_Store" continue;
+            if folder == "Contents" { for PLAIN if it == name continue name; }
+            else if name == binary continue;
+            file := tprint("%1/%2", path, name);
+            if path_kind(file) != .FILE || is_signed(file) continue;
+            return tprint("% would keep codesign from signing the bundle: it takes every file there for a program, and this one isn't signed. Move it to Contents/Resources, or out of the bundle", file);
+        }
+    }
+    return "";
+}
+
+// Replaces the one NUL-terminated `from` in `bytes` with `to`, of the same length. What's before it may be anything: the linker puts
+// the sections of a library right after each other, so the byte before a section's first string is the end of something else.
+rename_string :: (bytes: string, from: string, to: string) -> problem: string {
+    assert(from.count > 0 && from.count == to.count);
+    found := -1;
+    for i: 0..bytes.count - from.count - 1 {
+        if bytes[i] != from[0] || bytes[i + from.count] != 0 continue;
+        part := bytes;
+        part.data += i;
+        part.count = from.count;
+        if part != from continue;
+        if found >= 0 return tprint("% is there twice", from);
+        found = i;
+    }
+    if found < 0 return tprint("there's no %", from);
+    memcpy(bytes.data + found, to.data, to.count);
+    return "";
+}
+
 #scope_file
 
 first_bytes :: (text: string, count: int) -> string {

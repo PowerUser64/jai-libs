@@ -238,6 +238,60 @@ all_or_none_of_the_files_are_written :: (t: *Test) {
     } @test
 }
 
+// On a Mac, codesign says which files are signed. Here the test does: those whose text is "signed".
+what_keeps_a_bundle_from_being_signed :: (t: *Test) {
+    dir := scratch(t);
+    bundle := tprint("%/Gain.clap", dir);
+    is_signed :: (path: string) -> bool { return text_of(path) == "signed"; }
+    expect_equal(signing_problem(bundle, "Gain", is_signed), "");       // not built yet
+    write :: (bundle: string, path: string, text := "plain") {
+        file := tprint("%/%", bundle, path);
+        folder := path_strip_filename(file);
+        folder.count -= 1;      // its `/`
+        make_directory_if_it_does_not_exist(inside(folder), recursive = true);
+        write_entire_file(inside(file), text);
+    }
+    // What a build leaves, what codesign passes over or seals as it is, and a program that somebody signed.
+    for string.["Contents/MacOS/Gain", "Contents/Info.plist", "Contents/PkgInfo", "Contents/.DS_Store", "Contents/_CodeSignature/CodeResources",
+        "Contents/Resources/moduleinfo.json", "Contents/Resources/notes.txt", "Contents/x86_64-linux/Gain.so"] write(bundle, it);
+    write(bundle, "Contents/MacOS/helper", "signed");
+    write(bundle, "Contents/libextra.dylib", "signed");
+    expect_equal(signing_problem(bundle, "Gain", is_signed), "");
+
+    // The program's name means nothing outside Contents/MacOS, nor Info.plist's in it.
+    for string.["Contents/notes.txt", "Contents/Gain", "Contents/MacOS/notes.txt", "Contents/MacOS/Info.plist"] {
+        write(bundle, it);
+        problem := signing_problem(bundle, "Gain", is_signed);
+        expect(contains(problem, tprint("Gain.clap/% would keep codesign", it)), tprint("%: \"%\"", it, problem));
+        expect_equal(text_of(tprint("%/%", bundle, it)), "plain");
+        file_delete(inside(tprint("%/%", bundle, it)));
+    }
+    expect_equal(signing_problem(bundle, "Gain", is_signed), "");
+} @test
+
+a_string_in_a_library_is_renamed_once :: (t: *Test) {
+    renamed :: (text: string) -> string, problem: string {
+        bytes := copy_string(text,, temp);
+        problem := rename_string(bytes, "Class_1", "ClassC1");
+        return bytes, problem;
+    }
+    // After a NUL, right after another section's bytes, which end in anything, and at both ends of the file.
+    for string.["ab\0Class_1\0cd", "ab\x0bClass_1\0cd", "Class_1\0cd", "abClass_1\0"] {
+        bytes, problem := renamed(it);
+        expect_equal(problem, "");
+        expect_equal(bytes, replace(it, "Class_1", "ClassC1",, temp));
+    }
+    // Only a whole string's end counts, and which of two is meant isn't known.
+    for string.["", "Class_1", "ab\0Class_12\0", "ab\0Class_2\0", "ab\0Class_1"] {
+        bytes, problem := renamed(it);
+        expect(contains(problem, "there's no Class_1"), problem);
+        expect_equal(bytes, it);
+    }
+    bytes, problem := renamed("\0Class_1\0Class_1\0");
+    expect(contains(problem, "twice"), problem);
+    expect_equal(bytes, "\0Class_1\0Class_1\0");
+} @test
+
 text_of :: (path: string) -> string {
     text := read_entire_file(path, log_errors = false,, temp);
     return text;
