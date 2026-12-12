@@ -123,7 +123,7 @@ fetch :: (name: string, holder: int, base_given: string) {
     PACKED :: "package";
     base := ifx base_given.count then base_given else PREBUILT_BASE;
     give_up_on = unpacking;
-    download(tprint("%/%-%/%", base, l.name, l.version, p.asset), unpacking, aside, PACKED, only_https = !base_given.count);
+    download(tprint("%/%-%/%", base, l.name, version_of_release(l), p.asset), unpacking, aside, PACKED, only_https = !base_given.count);
     got := checksum_of(path_of(unpacking, PACKED));
     if got != want die("% isn't the package it should be, so nothing was unpacked: its SHA-256 is %, and %/tools/prebuilts.sha256 says %", p.asset, got, l.folder, want);
 

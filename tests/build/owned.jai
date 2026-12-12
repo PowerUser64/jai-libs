@@ -28,6 +28,7 @@ else               #load "../../build_new/owned_posix.jai";
     generated_names();
     manifests();
     which_ones();
+    releases();
     words := get_build_options().compile_time_command_line;
     if words.count == 2 && words[0] == "real" really(words[1]);
     else if words.count check(false, "the words are: real <folder>");
@@ -148,6 +149,18 @@ manifests :: () {
     check(joined(linked_with(l, true), " ") == "a-b only-there llvm-faust", "what's linked on Windows: %", joined(linked_with(l, true), " "));
     check(joined(linked_with(l, false), " ") == "a-b llvm-faust", "and elsewhere: %", joined(linked_with(l, false), " "));
     for string.["needs = [\"a/b\"]", "archive = \"a/b\"", "version = \"1/2\"", "run = \"a", "run = [\"a\"", "frob = \"a\""] { l, problem = parse_manifest(it); check(problem.count > 0, "%", it); }
+}
+
+releases :: () {
+    SUM :: "5a600f4b2889ed02b3031adf01d220c585e67ad358687a7df6eb13b02434c28f";
+    l: Library;
+    l.name = "tree-sitter";
+    l.version = "0.27.2-2";
+    check(version_of_release(l, tprint("%1  tree-sitter-0.27.2-1.json\n%1  tree-sitter-linux-x64.tar.gz\n", SUM)) == "0.27.2-1", "a manifest that's ahead of its checksums: they say which release it is");
+    check(version_of_release(l, tprint("%1  tree-sitter-linux-x64.tar.gz\r\n%1  tree-sitter-0.27.2-2.json\r\n", SUM)) == "0.27.2-2", "the same version in both, in any order");
+    check(version_of_release(l, tprint("%1  tree-sitter-linux-x64.tar.gz\n", SUM)) == "0.27.2-2" && version_of_release(l, "") == "0.27.2-2", "without such a line it's the manifest's");
+    for string.["other-1.0.json", "tree-sitter-.json", "tree-sitter-../../x.json", "tree-sitter-a/b.json"] check(version_of_release(l, tprint("%  %\n", SUM, it)) == "0.27.2-2", "% isn't one", it);
+    check(version_of_release(l, "tree-sitter-0.1.json\n") == "0.27.2-2", "nor is a line without a checksum");
 }
 
 which_ones :: () {

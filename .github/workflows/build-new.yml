@@ -47,6 +47,9 @@ jobs:
       - name: Downloads, locks, old builds, and every way a test can end
         if: ${{ !cancelled() }}
         run: ${{ matrix.python }} tests/build/check.py "$(${{ matrix.python }} -c "import shutil; print(shutil.which('jaic'))")" "${{ runner.temp }}/check" --net
+      - name: Several libraries in one run of libs
+        if: ${{ !cancelled() }}
+        run: jaic build_new.jai - libs blake3 midi zstd prebuilt-only
       - name: Libraries of different kinds, compared with the old build
         if: ${{ !cancelled() }}
         run: ${{ matrix.python }} tests/build/compare.py midi clap ebur128 zstd sherpa-onnx dsp blake3 taglib testkit realtime sqlite
