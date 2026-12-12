@@ -96,7 +96,13 @@ Things worth knowing:
 
 `C :: #import "kbtextshape/c";` has all of kb_text_shape.h, without the `kbts_` prefix. `shaper.handle` and `*font.raw` pass straight to it.
 
-**Changed after 2.33-1: allocators.** The raw module declared every `Allocator` parameter and field as `*C.allocator_function`, a pointer to a procedure variable, where C has a function pointer. They're now `C.allocator_function`. If you pass an allocator to `C`, pass the procedure itself: drop the `xx`, or the `*` before a variable. Code that passes `null`, or uses only this module's own procedures, doesn't change.
+**Changed after 2.33-1: allocators.** The raw module declared every `Allocator` parameter and field as `*C.allocator_function`, a pointer to a procedure variable, where C has a function pointer. They're now `C.allocator_function`. If you pass an allocator to `C`:
+
+- Variables, fields and parameters of yours declared as `*C.allocator_function` become `C.allocator_function`, or they no longer compile.
+- Code that passed `*my_allocator_variable` has to pass `my_allocator_variable`.
+- Code that passed `xx my_allocator` still compiles. Drop the `xx`, so that the compiler checks the procedure's type.
+
+The allocator procedure itself doesn't change: none of its parameters is a callback. Nor does code that passes `null`, or uses only this module's own procedures.
 
 ### Upstream's limits
 

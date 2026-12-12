@@ -55,3 +55,7 @@ a_filter_runs_its_jobs_through_execute :: (t: *Test) {
     for y: 0..HEIGHT - 1 for x: 0..WIDTH - 1 if output.data[0][y * output.linesize[0] + x] != WIDTH - 1 - x + y wrong += 1;
     expect_equal(wrong, 0);
 } @test
+
+// The raw module has AVFilterGraph twice, once inside AVFilterContext, which is what FFmpeg's calls are declared with. The test above uses that one.
+#assert type_of(Raw.AVFilterGraph.execute) == Raw.avfilter_execute_func;
+#assert type_of(Raw.AVFilterContext.AVFilterGraph.execute) == Raw.avfilter_execute_func;

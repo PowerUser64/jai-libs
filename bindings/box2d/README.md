@@ -125,9 +125,10 @@ Names drop the `b2` prefix: `b2Body_GetPosition` is `C.Body_GetPosition`, and `b
 
 **Changed after 3.2.0-1: callbacks.** The raw module declared every callback parameter, and the four callback fields of `WorldDef`, as a pointer to a procedure variable (`*C.OverlapResultCallbackFcn`), where C has a function pointer. Passing a pointer to a variable, as that asked for, crashed. They're now `C.OverlapResultCallbackFcn` and so on, and the task given to `enqueueTask` is a `C.TaskCallbackFcn` to call as it is. If you use `C`:
 
-- Code that passed `xx my_callback` still works. Drop the `xx`, so that the compiler checks the procedure's type.
+- **A procedure for `enqueueTask` has to change its own parameter**, or it no longer compiles: `task: *C.TaskCallbackFcn` becomes `task: C.TaskCallbackFcn`, and a cast of `task` before calling it goes: `task(task_context);`.
+- Variables, fields and parameters of yours declared as `*C.SomeCallbackFcn` become `C.SomeCallbackFcn`.
 - Code that passed `*my_callback_variable` has to pass `my_callback_variable`.
-- Code that cast `task` before calling it can drop the cast.
+- Code that passed `xx my_callback` still compiles. Drop the `xx`, so that the compiler checks the procedure's type: with it, an `enqueueTask` procedure of the old type isn't noticed.
 
 Code that uses only this module's own procedures doesn't change.
 
