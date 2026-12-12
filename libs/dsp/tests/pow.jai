@@ -77,8 +77,14 @@ random_powers :: (state: *u64, i: int) -> x: u64, y: u64 {
 Result :: struct {
     chosen: Worst; // The furthest from GOLDEN_POW_CHOSEN
     random: [4] Worst; // and from GOLDEN_POW_RANDOM, for each kind of argument
-    others: [16] int; // Which of the random powers aren't the float64 nearest to the exact one, up to 16
-    other_count: int;
+    chosen_others: Others;
+    random_others: Others;
+}
+
+// Which powers aren't the float64 nearest to the exact one, up to 32 of them.
+Others :: struct {
+    at: [32] int;
+    count: int;
 }
 
 Worst :: struct {
@@ -86,22 +92,24 @@ Worst :: struct {
     x, y, got: u64;
 }
 
-note :: (worst: *Worst, x: u64, y: u64, wanted: u64) -> same: bool {
+note :: (worst: *Worst, others: *Others, i: int, x: u64, y: u64, wanted: u64) {
     got := power_bits(x, y);
     d := apart(got, wanted);
     if d > worst.distance worst.* = .{ d, x, y, got };
-    return d == 0;
+    if d == 0 return;
+    if others.count < others.at.count others.at[others.count] = i;
+    others.count += 1;
 }
 
 compare :: () -> Result {
     result: Result;
-    for i: 0..GOLDEN_POW_CHOSEN.count / 3 - 1 note(*result.chosen, GOLDEN_POW_CHOSEN[3 * i], GOLDEN_POW_CHOSEN[3 * i + 1], GOLDEN_POW_CHOSEN[3 * i + 2]);
+    for i: 0..GOLDEN_POW_CHOSEN.count / 3 - 1 {
+        note(*result.chosen, *result.chosen_others, i, GOLDEN_POW_CHOSEN[3 * i], GOLDEN_POW_CHOSEN[3 * i + 1], GOLDEN_POW_CHOSEN[3 * i + 2]);
+    }
     state: u64 = 54321;
     for wanted, i: GOLDEN_POW_RANDOM {
         x, y := random_powers(*state, i);
-        if note(*result.random[i % 4], x, y, wanted) continue;
-        if result.other_count < result.others.count result.others[result.other_count] = i;
-        result.other_count += 1;
+        note(*result.random[i % 4], *result.random_others, i, x, y, wanted);
     }
     return result;
 }
@@ -193,16 +201,25 @@ pow_gives_a_nan_where_it_should :: (t: *Test) {
     expect_equal(WRONG_NANS_WHILE_COMPILING, 0);
 } @test
 
-// About one power in 500 lies so close to the middle between two float64s that pow gives the further one. With the test
-// above, which ones these are says what every bit is. The list is from the same arithmetic done in Python.
+// About one power in 500 lies so close to the middle between two float64s that pow gives the further one, and an exact tie
+// may go to the odd one. With the tests above, which ones these are says what every bit is. The lists are from the same
+// arithmetic done in Python.
+//
+// This is also the test of the compiler. pow needs products and sums to be rounded one by one. If this fails, and "a base
+// near 1" in the tests above is hundreds of units off, the compiler has most likely fused some into multiply-adds: a C port
+// built that way gets 647 of the 4000 random powers differently, and is up to 293 units off.
 pow_has_the_same_bits_everywhere :: (t: *Test) {
-    OTHERS :: int.[19, 698, 772, 875, 1680, 3085, 3319, 3441, 3510, 3591, 3919];
-    check :: (name: string, r: Result) {
-        if !expect_equal(r.other_count, OTHERS.count, name) return;
-        for OTHERS expect_equal(r.others[it_index], it, name);
+    CHOSEN_OTHERS :: int.[23, 239, 269, 270, 271];
+    RANDOM_OTHERS :: int.[19, 698, 772, 875, 1680, 3085, 3319, 3441, 3510, 3591, 3919];
+    check :: (name: string, got: Others, wanted: [] int) {
+        if !expect_equal(got.count, wanted.count, name) return;
+        for wanted expect_equal(got.at[it_index], it, name);
     }
-    check("at run time", compare());
-    check("while compiling", WHILE_COMPILING);
+    r := compare();
+    check("chosen", r.chosen_others, CHOSEN_OTHERS);
+    check("random", r.random_others, RANDOM_OTHERS);
+    check("chosen, while compiling", WHILE_COMPILING.chosen_others, CHOSEN_OTHERS);
+    check("random, while compiling", WHILE_COMPILING.random_others, RANDOM_OTHERS);
 } @test
 
 // The public procedures that a power goes through with only + - * / and sqrt around it, exactly.

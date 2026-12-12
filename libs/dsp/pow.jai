@@ -10,12 +10,16 @@
 //
 // |r| is at most about 1/181 and |f| at most 1/128, where short series are enough. The logarithm is kept as two
 // float64s, since y can multiply its error by 1000. Only + - * / on float64 and operations on integers are used, so the
-// bits are the same on every platform and in `#run`. Nothing here needs a fused multiply-add.
+// bits are the same on every platform and in `#run`, **as long as the compiler makes no fused multiply-adds** out of the
+// products and sums. If it did, two_product would no longer be exact, and the error and the bits would change: a C port
+// with GCC's -mfma -ffp-contract=fast was up to 168,317 units in the last place off, for bases near 1 with exponents
+// around 1e5, though at most 0.525 for 10^y with decibels. tests/pow.jai fails then.
 #scope_module
 
-// x^y, within 0.52 units in the last place of the exact power, so exact powers come out exactly. Zeros, infinities and
-// NaN are as C99's pow has them: anything to the power of 0 is 1, and so is 1 to any power, NaN included; a negative x
-// with a y that isn't whole gives a NaN.
+// x^y. Its error was measured to be under 0.53 units in the last place, over millions of arguments. That isn't proved.
+// Powers that are float64s come out exactly, and an exact tie between two float64s may go to the odd one. Zeros,
+// infinities and NaN are as C99's pow has them: anything to the power of 0 is 1, and so is 1 to any power, NaN included; a
+// negative x with a y that isn't whole gives a NaN.
 pow_f64 :: (x: float64, y: float64) -> float64 {
     x_bits := pow_bits(x);
     y_bits := pow_bits(y);

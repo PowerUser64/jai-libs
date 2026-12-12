@@ -117,6 +117,14 @@ def chosen():
     yield from [(up, huge), (down, huge), (up, -huge), (down, -huge), (huge, tiny), (tiny, tiny), (-up, 2.0**53 + 2), (-down, 2.0**52 + 1), (-1.0, huge), (-1.0, 2.0**52 + 1), (-1.0, 3.0)]
     yield from [(tiny, 1.0), (tiny, -1.0), (tiny, 0.5), (3 * tiny, 1 / 3), (small / 3, 1.0), (small / 3, 0.9), (small / 3, -0.9), (small, 1.0), (small, 1.02), (huge, 1.0), (huge, 0.5), (huge, -1.0), (huge, -1.04), (huge, 1.0000001), (-huge, 3.0), (-tiny, 3.0)]
     yield from [(2.0, -1022.5), (2.0, -1022.0000001), (2.0, -1060.3), (2.0, -1074.4), (2.0, -1074.9999), (2.0, -1075.0001), (2.0, 1023.9999999), (10.0, 308.25471555991674), (10.0, 308.2547155599168), (10.0, -323.6)]
+    # Answers just under 2^-1022, the smallest normal number.
+    yield from [(2.0, -1022 - 2.0**-42), (2.0, -1022 - 2.0**-30), (0.5, 1022.000001), (4.0, -511.00000001), (small, 1 + 2.0**-50), (10.0, -307.65265556858879)]
+    # Found by searching: where the last term of the logarithm decides, where rounding a subnormal answer twice gives
+    # another, exact ties that go to the odd neighbour, and the largest error found (0.5232).
+    h = float.fromhex
+    yield from [(h("0x1.00d1b5c6de2bp+0"), h("-0x1.003e650f4e03ap+0")), (h("0x1.011edd9dd1696p+0"), h("-0x1.bb226339d068dp+4")), (h("0x1.0120fc1140d83p+0"), h("-0x1.71ba3aa010abp+3")), (h("0x1.00ea45cfc50afp+0"), h("0x1.0e468350827b2p+4"))]
+    yield from [(h("0x1.09bc37159bd28p+3"), h("-0x1.4eba1e76b6abep+8")), (h("0x1.c7246934c2195p+1"), h("-0x1.18450eee627c3p+9")), (h("0x1.d5bcd9699f4a8p+1"), h("-0x1.1140d14ef14dfp+9")), (h("0x1.e5f0c7aa8e6f6p+1"), h("-0x1.0996f48fca5e7p+9"))]
+    yield from [(h("0x1.6a0a0acp+26"), 2.0), (h("0x1.6a0a114p+26"), 2.0), (h("0x1.0105824ec3b55p+0"), h("-0x1.3a25c3514df45p+17"))]
 
 
 RANDOM = 4000

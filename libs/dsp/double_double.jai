@@ -1,4 +1,6 @@
 // The exact sums and products that filter_design.jai, atan2.jai and pow.jai work with. Private to the module.
+// They're exact only if the compiler rounds each product and sum by itself and makes no fused multiply-adds out of them.
+// The accuracy and the bits of atan2.jai and pow.jai need that. tests/pow.jai fails on a compiler that fuses.
 #scope_module
 
 // Double-double numbers (Dekker, Knuth): an unevaluated sum hi + lo, good to about 32 digits.

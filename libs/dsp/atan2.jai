@@ -9,11 +9,14 @@
 //
 // The second angle is at most about 1/32, where a short series is enough. Sums and quotients keep what they round off,
 // so the last addition is the only rounding that matters. Only + - * / on float64 and operations on integers are used,
-// so the bits are the same on every platform and in `#run`. Nothing here needs a fused multiply-add.
+// so the bits are the same on every platform and in `#run`, **as long as the compiler makes no fused multiply-adds** out
+// of the products and sums. If it did, the error and the bits would change, for few arguments: a C port was up to 1.93 units
+// in the last place off with GCC's -mfma -ffp-contract=fast. The cases in tests/atan2.jai don't show it.
 #scope_module
 
 // The angle from the positive x axis to the point (x, y), in radians from -pi to pi. Within 0.51 units in the last place
-// of the exact angle. Zeros and infinities with their signs are as C99's atan2 has them, and a NaN gives a NaN.
+// of the exact angle: that's measured, over millions of arguments, and not proved. Zeros and infinities with their signs
+// are as C99's atan2 has them, and a NaN gives a NaN.
 atan2_f64 :: (y: float64, x: float64) -> float64 {
     y_bits := atan2_bits(y);
     x_bits := atan2_bits(x);
@@ -96,8 +99,9 @@ ATAN2_11TH : float64 : 0.090909090909090909;
 atan2_bits  :: inline (x: float64) -> u64 { y := x; return (cast(*u64) *y).*; }
 atan2_float :: inline (x: u64) -> float64 { y := x; return (cast(*float64) *y).*; }
 
-// A finite size that isn't zero, as 2^(exponent - 1023) times 1.fraction. Subnormal numbers go through an integer, so
-// this is also right where the processor is set to take them for zero.
+// A finite size that isn't zero, as 2^(exponent - 1023) times 1.fraction. Subnormal numbers go through an integer, so this
+// step is also right where the processor is set to take them for zero (with_denormals_flushed). atan2_f64 as a whole isn't:
+// for a point next to the positive x axis it divides y by x, which gives 0 there if y or the answer is subnormal.
 atan2_split :: inline (size: u64) -> exponent: s64, fraction: u64 {
     if size > ATAN2_FRACTION return cast(s64) (size >> 52), size & ATAN2_FRACTION;
     whole := atan2_bits(cast(float64) cast(s64) size); // Exact, and 2^1074 times the number
