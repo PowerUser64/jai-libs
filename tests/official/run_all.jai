@@ -220,7 +220,7 @@ list_probes :: (here: string) {
     add("nan_condition_if");
     add("nan_condition_ifx_while");
     add("nan_condition_not");
-    // Round 9: what sqlite, its ORM and the ORM's JSON code rely on. The nodes_* and code_* ones are about filters, `#code it.age > 3`.
+    // For the next round: what sqlite, its ORM and the ORM's JSON code rely on. The nodes_* and code_* ones are about filters, `#code it.age > 3`.
     add("import_dir_in_module", "-import_dir", modules);
     add("note_on_struct_options");
     add("note_quoted_text");
@@ -244,6 +244,10 @@ list_probes :: (here: string) {
     add("report_at_place");
     add("constant_procedure_minus_one");
     add("temporary_storage_of_its_own");
+    add("nodes_subscript");
+    add("table_api");
+    add("table_type_info");
+    add("polymorph_alias");
     // Patterns the repository uses a lot.
     add("os_cpu");
     add("load_relative");

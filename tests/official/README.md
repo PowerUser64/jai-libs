@@ -561,9 +561,9 @@ Prepared, not yet run on the official compiler. Round 8 tried `!=` as an `if` co
 | `nan_condition_ifx_while` | is an ordered comparison with a NaN false as the condition of ifx and of while? | PASS |  |
 | `nan_condition_not` | is `if !(x > 0)` taken for a NaN? This is how the libraries refuse one in a setting. | PASS |  |
 
-### Round 9: what sqlite and its ORM rely on
+### For the next round: what sqlite and its ORM rely on
 
-Prepared, not yet run on the official compiler. No round has tried `compiler_get_nodes`, which the ORM's filters and its check of `for transaction` are built on.
+Prepared, not yet run on the official compiler: round 9 went without them. No round has tried `compiler_get_nodes`, which the ORM's filters and its check of `for transaction` are built on.
 `nodes_members` says which members and names are missing, all at once. The others then show whether the trees are what the ORM takes them for.
 
 | Probe | Asks | Jacket 0.45.0 | Official |
@@ -591,6 +591,10 @@ Prepared, not yet run on the official compiler. No round has tried `compiler_get
 | `report_at_place` | do the ways the ORM reports a mistake in a filter type-check: at a node's place, and at a file, line and character? | PASS |  |
 | `constant_procedure_minus_one` | may a constant be the address -1 cast to a procedure type, as SQLite's SQLITE_TRANSIENT is? | PASS |  |
 | `temporary_storage_of_its_own` | can a #c_call procedure give a fresh context temporary storage on the stack, as sqlite's does for SQL functions called with no Jai around? | PASS |  |
+| `nodes_subscript` | what does compiler_get_nodes give for `it.limits["cpu"]`, `it.sizes[2]` and `-3`? | PASS |  |
+| `table_api` | does Hash_Table have what the ORM uses for a `Table(string, T)` in JSON, also through a pointer to a table? | PASS |  |
+| `table_type_info` | can a program tell from type info that a type is a `Table(string, T)`, and what T is? | PASS |  |
+| `polymorph_alias` | can a polymorphic procedure of a named import be given a name of one's own, and be called by it? | PASS |  |
 
 ## Reading the results
 
