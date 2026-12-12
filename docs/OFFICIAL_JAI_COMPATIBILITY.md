@@ -830,8 +830,8 @@ answers. With numbers alone every answer was right.
   - To refuse one: `if !(x == x && x > 0) return error;`.
   - For `if a == b`, where one could be a NaN: `same := a == b;` and then `if same`. Both halves are shown: `a == b` is right as a value, and the probes read their values with `if value`.
   - For `differs := a != b`: `differs := !(a == b)`.
-  - In a test, `expect(a < b)` hands over a value, so a NaN passes it. Write `assert_that(a, less_than(b))`, or `at_most`, `greater_than`, `at_least`. `tests/nan` finds tests that don't, in CI.
-- **In a test, whatever the compiler:** `if error > limit expect(false);` isn't taken for a NaN. And `worst = max(worst, error)`, or `min`, can lose one: Jacket's does, and nobody has asked the official compiler's. testkit has `max_or_nan`. `tests/nan` finds both.
+  - In a test, `expect(a < b)` hands over a value, so a NaN passes it. Write `assert_that(a, less_than(b))`, or `at_most`, `greater_than`, `at_least`.
+- **In a test, whatever the compiler:** `if error > limit expect(false);` isn't taken for a NaN. And `worst = max(worst, error)`, or `min`, can lose one: Jacket's does, and nobody has asked the official compiler's. `ci/nan-tests`, which isn't merged yet, has a check that finds both and the ones above, and `max_or_nan` in testkit.
 - **What this explains:** round 10's trial let a NaN through in `expect_near`, with `if got == want near = true;`. Round 11's looks at the bits, and its check of itself passes.
 
 ### 50. A struct member with the name of the argument in its type: AVOID
