@@ -96,7 +96,7 @@ any of these, the error is `TOO_LARGE`:
 | Groups times instructions | 4 million | |
 
 - **What's kept** is the program, 8 bytes for an instruction, and the names of the groups: a few hundred bytes for an ordinary pattern, and under 1 MB for the largest.
-- **In the tests** the worst patterns we and an independent check found stay under 100 MB while they compile and search, and take under 0.1 s to compile, optimized.
+- **In the tests** the worst patterns we and an independent check found stay under 100 MB while they compile and search, and take at most 0.15 s to compile, optimized.
   Of 940 more shapes, generated, nested and repeated up to 100 KB, the worst took 68 MB, and 94 ms.
 - **A search** takes at most the number of instructions times the length of the text. That's linear in the text, but the largest patterns are slow:
   with nearly 100,000 instructions all in use, about 2 ms per byte, and up to 10 ms when groups are asked for. That's half an hour or more for a megabyte. If others choose the pattern and the text is long,
