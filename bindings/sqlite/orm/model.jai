@@ -60,6 +60,8 @@ Model_Column :: struct {
     on_update: string;
     as_text: bool;
     as_json: bool;
+    inside_json: bool;       // Not a column, but a place in one with @json, as a filter sees it.
+    json_enums: Json.Json_Enums;    // For that: how an enum there is stored.
     as_blob: bool;
     renamed_from: string;
     notes: [] string;
@@ -709,7 +711,7 @@ append_column_sql :: (b: *String_Builder, c: Model_Column, info: *Type_Info_Stru
         if c.on_update print_to_builder(b, " ON UPDATE %", c.on_update);
     }
     if c.as_json print_to_builder(b, " CHECK (json_valid(%))", sql_name(c.name));
-    fixed := fixed_blob_size(c.value_type);
+    fixed := ifx c.as_json then 0 else fixed_blob_size(c.value_type);
     if fixed > 0 {
         column := sql_name(c.name);
         if c.nullable print_to_builder(b, " CHECK (% IS NULL OR length(%) = %)", column, column, fixed);

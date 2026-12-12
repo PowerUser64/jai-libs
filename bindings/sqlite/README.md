@@ -216,15 +216,20 @@ It stores structs, with everything in them, fixed arrays, `[] T`, `[..] T`, stri
 | `@json(skip)`, `skip_serializing`, `skip_deserializing` | member | Left out both ways, when writing, or when reading |
 | `@json(skip_serializing_if=empty)`, `=zero` | member | Left out when it's an empty string or array, or a zero, and reads back as that. A filter sees NULL |
 | `@json(as_number)` | enum member, or array of them | Stored as the number |
+| `@json(rename_all=rule)` | enum member, or array of them | The case of the enum's names: `DARK_MODE` as `dark-mode` with `kebab-case`. The rules are those below |
 | `@json(flatten)` | struct member | Its members go into the object around it |
 | `@json(rename_all=rule)` | struct | `camelCase`, `snake_case`, `kebab-case`, `PascalCase`, `SCREAMING_SNAKE_CASE`, `SCREAMING-KEBAB-CASE`, `lowercase` or `UPPERCASE` |
 | `@json(deny_unknown_fields)` | struct | An unknown key is an error. Otherwise it's passed over |
-| `@json(transparent)` | struct with one member | Stored as that member, without an object |
+| `@json(transparent)` | struct with one member | Stored as that member, without an object. So it has no other option, and its member none about a key |
 
-Options combine with commas. Any other, or one in the wrong place, stops the build. `@json` on the column itself takes none.
+Options combine with commas. An option that isn't in the table, or that is for another kind of member, stops the build. `@json` on the column itself takes none.
 
-- **What can't be read is an error** that names the place: `profiles.prefs: the JSON could not be read as a Prefs: prefs.fontSize: expected an integer, not a string (at byte 12)`. Reading is strict: no comments, trailing commas, repeated keys or bad UTF-8, and at most 256 levels.
+- **What can't be read is an error** that names the place: `profiles.prefs: the JSON could not be read as a Prefs: prefs.fontSize: expected an integer, not a string (at byte 12)`. Reading is strict: no comments, trailing commas or bad UTF-8, no key of the struct twice, and at most 256 levels. Keys the struct doesn't have are passed over, repeated or not, unless it's `deny_unknown_fields`.
 - **Every finite float comes back to the bit,** except that `skip_serializing_if=zero` leaves out -0 too, which reads back as 0. NaN is stored as `null`, and `null` reads as NaN where a float belongs. JSON has no infinity, so storing one is an error.
+- **In a filter, a value inside the JSON is compared as it's stored there:** an enum by the name its note gives it, and an `Orm_Id` by its key. A column that is one number, text, bool or enum, such as `count: u8; @json`, is compared by that value. A larger one can't be compared whole.
+- **A `u64` inside JSON keeps all its values, but SQLite has no integers of 2^63 or more,** so a filter that could find the wrong rows doesn't compile: a `u64` parameter or list, such a literal, two `u64` with each other, and `enum_flags` with a value of 2^63. Compare with an `s64`, as in `it.prefs.size > cast(s64) size`, which is right whatever is stored.
+- **`update_where` and the `set` of an `upsert` store a whole `@json` column as JSON,** from a value in your code or another `@json` column of the same type. To change a part of it in place, use `sql("json_set(...)")`.
+- **What's in a union,** which only a `skip` member can be, is neither copied with the row nor freed.
 - **Bytes in a string that aren't UTF-8** are stored as U+FFFD, since JSON can't hold them. Use a `[] u8` column for those.
 
 ### Reading and writing
@@ -578,15 +583,22 @@ There are no outside users yet, but code from before these should know:
 - **`every_row(T) | x` is every row, and `every_row(T) & x` is `x`.** Both used to fail as SQL.
 - **An `Orm_Partial` can filter on columns it doesn't hold.** That used to stop the build. A column the table doesn't have still does.
 - **`insert_id` won't compile for a key the database makes** with `@db_default`, unless it's a rowid. It used to return an empty key.
-- **`@json` uses the ORM's own JSON code,** not Jacket's `Extensions/Json`. What that stored still reads, and new text is the same. These no longer compile inside a `@json` member:
+- **`@json` uses the ORM's own JSON code,** not Jacket's `Extensions/Json`. For the types and options above, what that stored still reads, and new text is the same. These no longer compile inside a `@json` member, and rows that hold them have to be rewritten by a program that still can read them:
   - `Json_Value`. For JSON of any shape, keep a `string` column and use SQLite's JSON functions on it.
   - `Table(string, T)`. Use an array of structs with a key and a value.
   - `@json(with=...)`, which is how `Time` and `Uuid` values went in as text. Store a `string`, or the struct itself.
   - Pointers, `Variant`, `Json_Maybe`, `skip_serializing_if=null`, and `tag`, `content`, `untagged` and `tags`.
-  - Options that did nothing: any on the column itself, `as_number` on what isn't an enum, `default=5`, and `@ignore`, which didn't keep a member out of the JSON. Write `@json(skip)`.
+  - Options that did nothing: any on the column itself, `as_number` and `rename_all` on a member that isn't an enum, `default=5`, any other option beside `transparent` or about the key of its member, and `@ignore`, which didn't keep a member out of the JSON. Write `@json(skip)`.
   - `skip_serializing_if` on a member whose initializer isn't empty or zero.
+- **`update_where` and the `set` of an `upsert` used to store the plain value in a `@json` column.** A text such as `5`, `true` or `null` went in without its quotes, a `bool` as 0 or 1, and an enum as its number. Other text failed the column's check. A row like that can't be read, but for the enum's. To put them right, with the column's name for `c`:
+  - text: `update t set c = json_quote(c) where json_type(c) <> 'text'`. Only a text that was itself a JSON string, quotes and all, can't be told from a good one.
+  - bool: `update t set c = iif(c ->> '$', 'true', 'false') where json_type(c) = 'integer'`.
+  - enum: the number reads, but filters look for the name. Read those rows and `update` them.
+- **Filters on values inside JSON that could find the wrong rows no longer compile,** such as one with a `u64` parameter. A `delete_where` like that may have deleted too much: a `u64` of 2^63 or more was bound as a negative number. What was deleted can't be told from what is left.
+- **A comparison of a whole `@json` column used to compare its text,** so `==` with a text or an enum never matched, and `!=` always did, in a `delete_where` too. It compares the value now, and one with a struct or an array doesn't compile. In a dynamic filter it's an error, for which there is `sql_condition`.
+- **A `[N] T` column with `@json` had a check for the size of a blob,** so that inserts failed unless the text happened to be as long. A table made then still has it: make a new one with `create_table_sql(T, name = "new")`, copy the rows over, drop the old one and rename.
 - **Storing infinity through `@json` is an error.** It used to store `null`, and then the row couldn't be read.
-- **`Orm_Col` has a new member, `as_text`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
+- **`Orm_Col` has new members, `as_text` and `as_json`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
 
 ### What it costs
 
@@ -969,4 +981,4 @@ To upgrade, change `VERSION`, `URL`, `SHA256` and `FOLDER` in `tools/build_libs.
 
 `tools/vec1/` holds three small wrappers that include `vec1.c`: they give the x64 objects different names, and `vec1_scalar.c` replaces vec1's use of `__builtin_cpu_supports`, which needs `__cpu_model` from libgcc or compiler-rt at link time, with a direct `cpuid` check.
 
-SQLite itself is [in the public domain](https://sqlite.org/copyright.html), and so is vec1 (its file header says so, in SQLite's usual blessing).
+SQLite itself is [in the public domain](https://sqlite.org/copyright.html), and so is vec1 (its file header says so, in SQLite's usual blessing). Two procedures that turn floats to and from text in the ORM's JSON code are ported from [Drachennest](https://github.com/abolz/Drachennest) and [fast_float](https://github.com/fastfloat/fast_float), both under the Boost Software License 1.0. `orm/json/floats.jai` says which, and the license texts are in `vendor/licenses/`. That license asks nothing of a compiled program.

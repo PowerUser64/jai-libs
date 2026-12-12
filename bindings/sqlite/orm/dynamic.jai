@@ -13,6 +13,7 @@ Orm_Columns :: struct(T: Type) {
 Orm_Col :: struct(T: Type, V: Type) {
     name: string;
     as_text: bool;     // An enum stored by its name.
+    as_json: bool;     // Stored as JSON, so only [is_null] can ask about it.
 }
 
 // A condition on rows of `T`. The zero value is no condition, which `select_dynamic` refuses unless you asked for it
@@ -83,6 +84,7 @@ is_null :: (a: Orm_Col($T, $V)) -> Orm_Expr(T) {
 // list is.
 is_in :: (a: Orm_Col($T, $V), list: [] V) -> Orm_Expr(T) {
     out: Orm_Expr(T);
+    if a.as_json out.problem = json_column_compared(a.name);
     out.sql = tprint("(% IN (SELECT value FROM json_each(?)))", sql_name(a.name));
     b: String_Builder;
     b.allocator = temp;
@@ -262,7 +264,7 @@ columns_struct_body :: (T: Type) -> string {
     for columns_for_checks(cast(*Type_Info_Struct) table) {
         name := it.short;
         if find_index_from_left(name, #char ".") >= 0 name = replace(name, ".", "_");
-        print_to_builder(*b, "%1: Orm_Col(T, %2) = .{%3, %4};\n", name, value_type_name(T, it), quoted(it.name), it.as_text);
+        print_to_builder(*b, "%1: Orm_Col(T, %2) = .{%3, %4, %5};\n", name, value_type_name(T, it), quoted(it.name), it.as_text, it.as_json);
     }
     return builder_to_string(*b);
 }
@@ -275,8 +277,13 @@ value_type_name :: (T: Type, c: Model_Column) -> string {
     return tprint("type_of(%.%)", owner, path);
 }
 
+json_column_compared :: (name: string) -> string {
+    return tprint("\"%\" is a @json column, and its text isn't its value. Use sql_condition with ->>, as in sql_condition(T, \"% ->> '$' = ?\", value)", name, name);
+}
+
 compare :: (a: Orm_Col($T, $V), op: string, b: V) -> Orm_Expr(T) {
     out: Orm_Expr(T);
+    if a.as_json out.problem = json_column_compared(a.name);
     out.sql = tprint("(% % ?)", sql_name(a.name), op);
     out.values = NewArray(1, Sqlite_Value,, temp);
     out.values[0] = to_sqlite_value(b);

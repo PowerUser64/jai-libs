@@ -208,12 +208,17 @@ floats_are_read_to_the_nearest :: (t: *Test) {
         }
     }
     expect_equal(ties, 1);
+    // Ties with a power of ten that isn't a whole number's, and for float32 the largest that can tie.
+    { value := value_of(t, float64, "5629499534213120625e-4"); expect_equal((cast(*u64) *value).*, cast(u64) 0x4300000000000000); }
+    { value := value_of(t, float64, "5629499534213121875e-4"); expect_equal((cast(*u64) *value).*, cast(u64) 0x4300000000000002); }
+    { value := value_of(t, float64, "7716049313271604375e-4"); expect_equal((cast(*u64) *value).*, cast(u64) 0x4305ee2a2eb5a5c4); }
+    { value := value_of(t, float32, "3e10"); expect_equal((cast(*u32) *value).*, cast(u32) 0x50df8476); }
     // Digits enough to outweigh an exponent.
     b: String_Builder;
     b.allocator = temp;
     append(*b, "0.");
-    for 1..100_000 append(*b, "0");
-    append(*b, "15e100001");
+    for 1..12_000_000 append(*b, "0");
+    append(*b, "15e12000001");
     expect_equal(value_of(t, float64, builder_to_string(*b,, temp)), 1.5);
 } @test
 
@@ -303,6 +308,33 @@ integers_keep_every_bit_and_know_their_range :: (t: *Test) {
 Mode :: enum u8 { LIGHT; DARK :: 5; DIM :: 5; }
 Perm :: enum_flags u8 { READ; WRITE; }
 Wide :: enum u64 { ONE :: 1; }
+Cased :: struct {
+    plain: Night;
+    kebab: Night;      @json(rename_all=kebab-case)
+    camel: [] Night;   @json(rename_all=camelCase,skip_serializing_if=empty)
+    upper: [2] Night;  @json(rename_all=UPPERCASE,default)
+    both: Night;       @json(rename_all=snake_case,as_number)
+    flags: Perm;       @json(rename_all=lowercase)
+    deep: Deep_Night;
+}
+Night :: enum u8 { LIGHT_MODE; DARK_MODE; Http2X; }
+Deep_Night :: struct @json(transparent) { night: Night; @json(rename_all=kebab-case)
+}
+
+// On a member, rename_all is about the names of the enum in it. Rows from before have them.
+enum_names_follow_the_members_rename_all :: (t: *Test) {
+    TEXT :: "{\"plain\":\"DARK_MODE\",\"kebab\":\"dark-mode\",\"camel\":[\"http2X\",\"lightMode\"],\"upper\":[\"DARK_MODE\",\"HTTP2X\"],\"both\":1,\"flags\":3,\"deep\":\"http2-x\"}";
+    value := value_of(t, Cased, TEXT);
+    expect_equal(value.kebab, Night.DARK_MODE);
+    expect_equal(value.camel[0], Night.Http2X);
+    expect_equal(value.deep.night, Night.Http2X);
+    expect_equal(text_of(value), TEXT);
+    expect_equal(problem_of(Cased, "{\"kebab\":\"DARK_MODE\"}"), "it.kebab: Night has no value named \"DARK_MODE\" (at byte 9)");
+    expect_equal(problem_of(Cased, "{\"plain\":\"dark-mode\"}"), "it.plain: Night has no value named \"dark-mode\" (at byte 9)");
+    value.kebab = cast,no_check(Night) 77;    // Without a name, so its number.
+    expect(contains(text_of(value), "\"kebab\":77,"));
+} @test
+
 Enums :: struct { mode: Mode; perm: Perm; wide: Wide; number: Mode; @json(as_number)
                   modes: [] Mode; @json(as_number)
 }
@@ -377,6 +409,47 @@ text_stays_within_its_memory :: (t: *Test) {
     }
 } @test
 
+// The fast loop writes eight bytes at a time, and numbers are put together in place. Nothing may be written past what was allocated: the memory
+// after it keeps what it had.
+nothing_is_written_past_the_texts_memory :: (t: *Test) {
+    check :: (t: *Test, value: *$T, what: int) {
+        mark := get_temporary_storage_mark();
+        defer set_temporary_storage_mark(mark);
+        block := talloc(16384);
+        memset(block, 0xcc, 16384);
+        set_temporary_storage_mark(mark);
+        text, problem := Ours.json_text(value);
+        after := cast(*u8) talloc(64);
+        if after < text.data || after > text.data + 8192 return;    // On another page.
+        for 0..63 if after[it] != 0xcc {
+            fail(t, tprint("%: byte % after the memory of % bytes of % was written", what, it, text.count, T));
+            return;
+        }
+    }
+    long := copy_string("x");
+    free(long);
+    for count: 230..560 {
+        text := NewArray(count, u8);
+        defer array_free(text);
+        for * text it.* = #char "x";
+        as_string := cast(string) text;
+        check(t, *as_string, count);
+        text[0] = 1;
+        check(t, *as_string, count);
+        text[0] = #char "x";
+        text[count / 2] = 1;
+        check(t, *as_string, count);
+    }
+    for count: 1..200 {
+        numbers := NewArray(count, s64);
+        defer array_free(numbers);
+        for * numbers it.* = -0x7fff_ffff_ffff_ffff;
+        check(t, *numbers, count);
+        for * numbers it.* = it_index * 7;
+        check(t, *numbers, count);
+    }
+} @test
+
 // UTF-8 worked out another way: what each sequence of up to four bytes should be comes from writing every character there is.
 utf8_is_checked_both_ways :: (t: *Test) {
     for code: 0x80..0x10ffff {
@@ -422,7 +495,7 @@ utf8_is_checked_both_ways :: (t: *Test) {
 surrogates_come_in_pairs :: (t: *Test) {
     expect_equal(value_of(t, string, "\"\\ud83d\\uDE00\\u0000\\/\""), "😀\0/");
     expect_equal(value_of(t, string, "\"\\udbff\\udfff\\ud800\\udc00\""), "\U0010ffff\U00010000");
-    for string.["\\ud83d", "\\ude00", "\\ud83dx", "\\ud83d\\n", "\\ud83d\\u0041", "\\ud83d\\ud83d", "\\ude00\\ud83d", "\\ude00\\ude00", "\\udfff", "\\ud800\\udbff", "\\ud83d\\u12"] {
+    for string.["\\ud83d", "\\ude00", "\\ud83dx", "\\ud83d\\n", "\\ud83d\\u0041", "\\ud83d\\ud83d", "\\ude00\\ud83d", "\\ude00\\ude00", "\\udfff", "\\ud800\\udbff", "\\ud83d\\u12", "\\ud83d\\ue000", "\\ud83d\\uffff"] {
         expect_equal(problem_of(string, tprint("\"%\"", it)), "it: half of a surrogate pair on its own (at byte 1)");
     }
     for string.["\\u12", "\\u", "\\u00g0", "\\u 123", "\\u+123"] {
@@ -535,6 +608,11 @@ nesting_has_a_limit :: (t: *Test) {
     text, problem = Ours.json_text(*deep[1]);
     expect(contains(problem, "nested deeper than 256 levels, so it couldn't be read back"), problem);
     expect_equal(text, "");
+    // One more array around 256 levels is one too many.
+    one_more: [1] Node;
+    one_more[0] = deep[2];
+    text, problem = Ours.json_text(*one_more);
+    expect(contains(problem, "nested deeper than 256 levels, so it couldn't be read back"), problem);
     // Many side by side aren't deep.
     wide: [1000] Node;
     text, problem = Ours.json_text(*wide);
@@ -697,6 +775,9 @@ Overlaid :: struct { text: string; #overlay (text) bytes: [] u8; }
 Codec :: struct { text: string; sql_encode :: (c: Codec) -> string { return c.text; } }
 Looks_Like_A_Maybe :: struct(T: Type) { state: int; value: T; }
 One_Of_Two :: struct @json(transparent) { a: int; b: int; }
+Never_Empty :: struct { pair: [2] int; @json(skip_serializing_if=empty)
+                        text: string = ""; @json(skip_serializing_if=empty)
+}
 Full_Of_Itself :: struct { a: int; again: [] Full_Of_Itself; me: *Full_Of_Itself; }
 Nameless :: struct { a: int; union { b: int; c: float; } }
 
@@ -708,6 +789,10 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
     check(t, Prefs, "");
     check(t, Node, "");
     check(t, Box, "");
+    check(t, Cased, "");
+    check(t, Never_Empty, "");
+    expect_equal(text_of(Never_Empty.{}), "{\"pair\":[0,0]}");
+    expect_equal(problem_of(Never_Empty, "{}"), "it: \"pair\" is missing (at byte 1)");
     check(t, Quaternion, "");
     check(t, *int, "User.prefs: @json can't store a pointer (*s64)");
     check(t, [] *int, "User.prefs[]: @json can't store a pointer (*s64)");
@@ -723,7 +808,7 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
     check(t, One_Of_Two, "User.prefs: One_Of_Two: @json(transparent) needs a struct with exactly one member, stored both ways");
     check(t, Nameless, "User.prefs: Nameless.(a member without a name): @json stores members by name. Give it one");
 
-    MEMBER :: "On a member, the options are rename=, alias=, default, skip, skip_serializing, skip_deserializing, skip_serializing_if=empty, skip_serializing_if=zero, flatten and as_number";
+    MEMBER :: "On a member, the options are rename=, alias=, default, skip, skip_serializing, skip_deserializing, skip_serializing_if=empty, skip_serializing_if=zero, flatten, as_number, and rename_all= for the names of an enum";
     STRUCT :: "On a struct, the options are rename_all=, default, deny_unknown_fields and transparent";
     #insert -> string {
         Case :: struct { body: string; problem: string; }
@@ -733,7 +818,10 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
             .{"{ a: int; @json(content=c)\n }", "S.a: the option `content` of @json isn't supported. %MEMBER"},
             .{"{ a: int; @json(untagged)\n }", "S.a: the option `untagged` of @json isn't supported. %MEMBER"},
             .{"{ a: int; @json(tags=a)\n }", "S.a: the option `tags` of @json isn't supported. %MEMBER"},
-            .{"{ a: int; @json(rename_all=camelCase)\n }", "S.a: the option `rename_all` of @json isn't supported. %MEMBER"},
+            .{"{ a: int; @json(rename_all=camelCase)\n }", "S.a: @json(rename_all) on a member is for an enum, and this is a s64"},
+            .{"{ a: Size; @json(rename_all=camelCase)\n }", "S.a: @json(rename_all) on a member is for an enum, and this is a struct (Size)"},
+            .{"{ a: Mode; @json(rename_all=Camel)\n }", "S.a: @json(rename_all=Camel): the rules are camelCase, snake_case, kebab-case, PascalCase, SCREAMING_SNAKE_CASE, SCREAMING-KEBAB-CASE, lowercase, UPPERCASE"},
+            .{"{ a: Mode; @json(rename_all=camelCase,rename_all=camelCase)\n }", "S.a: @json(rename_all=) twice"},
             .{"{ a: int; @json(default,renam=b)\n }", "S.a: the option `renam` of @json isn't supported. %MEMBER"},
             .{"{ a: int; @json(skip_serializing_if=null)\n }", "S.a: @json(skip_serializing_if=null) isn't supported. The choices are empty and zero"},
             .{"{ a: int; @json(skip_serializing_if)\n }", "S.a: @json(skip_serializing_if=) isn't supported. The choices are empty and zero"},
@@ -741,7 +829,7 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
             .{"{ a: string; @json(skip_serializing_if=zero)\n }", "S.a: @json(skip_serializing_if=zero) is for a number, a bool or an enum, and this is a string"},
             .{"{ a: string = \"x\"; @json(skip_serializing_if=empty)\n }", "S.a: @json(skip_serializing_if=empty) needs an initializer that is empty too, or a value left out would read as something else"},
             .{"{ a: int = 256; @json(skip_serializing_if=zero)\n }", "S.a: @json(skip_serializing_if=zero) needs an initializer that is zero too, or a value left out would read as something else"},
-            .{"{ a: int; @json(as_number)\n }", "S.a: @json(as_number) is for an enum, and this is a s64"},
+            .{"{ a: int; @json(as_number)\n }", "S.a: @json(as_number) on a member is for an enum, and this is a s64"},
             .{"{ a: int; @json(flatten)\n }", "S.a: @json(flatten) is for a struct, and this is a s64"},
             .{"{ a: Size; @json(flatten,rename=b)\n }", "S.a: with @json(flatten) there is no value of its own, so only default goes with it"},
             .{"{ a: User_Id; @json(flatten)\n }", "S.a: User_Id is @json(transparent), so it has no members to flatten"},
@@ -757,6 +845,13 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
             .{"@json(camelCase) { a: int; }", "S: the option `camelCase` of @json isn't supported. %STRUCT"},
             .{"@json(rename_all=Camel) { a: int; }", "S: @json(rename_all=Camel): the rules are camelCase, snake_case, kebab-case, PascalCase, SCREAMING_SNAKE_CASE, SCREAMING-KEBAB-CASE, lowercase, UPPERCASE"},
             .{"@json(transparent) { a: struct { b: int; }; @json(flatten)\n }", "S: @json(transparent) needs a struct with exactly one member, stored both ways"},
+            .{"@json(transparent) { a: int; @json(rename=x)\n }", "S.a: S is @json(transparent), so this has no key and is never left out. Only as_number and rename_all= do something here"},
+            .{"@json(transparent) { a: int; @json(alias=x)\n }", "S.a: S is @json(transparent), so this has no key and is never left out. Only as_number and rename_all= do something here"},
+            .{"@json(transparent) { a: int; @json(default)\n }", "S.a: S is @json(transparent), so this has no key and is never left out. Only as_number and rename_all= do something here"},
+            .{"@json(transparent) { a: int; @json(skip_serializing_if=zero)\n }", "S.a: S is @json(transparent), so this has no key and is never left out. Only as_number and rename_all= do something here"},
+            .{"@json(transparent,deny_unknown_fields) { a: int; }", "S: with @json(transparent) there is no object, so no other option goes with it"},
+            .{"@json(transparent,default) { a: int; }", "S: with @json(transparent) there is no object, so no other option goes with it"},
+            .{"@json(rename_all=camelCase) @json(transparent) { a: int; }", "S: with @json(transparent) there is no object, so no other option goes with it"},
             .{"@json(default=1) { a: int; }", "S: @json(default) takes no value"},
         ];
         b: String_Builder;
@@ -779,14 +874,18 @@ Stored :: struct {
     inner: Size;
     owner: User_Id;
     secret: int;        @json(skip)
+    in: int;            @json(skip_serializing)
+    out: int;           @json(skip_deserializing)
+    ninth: int;         @json(rename=9th)
+    night: Night;       @json(rename_all=kebab-case)
     hard: int;          @json(rename="a\\b")
 }
 
 paths_into_stored_json :: (t: *Test) {
     check :: (t: *Test, $path: string, wanted: string, number := false, loc := #caller_location) {
         ANSWER :: #run -> string {
-            sql, found, as_number, problem := Ours.json_sql_path(type_info(Stored), path);
-            return ifx problem then problem else tprint("%1%2", sql, ifx as_number then " by number" else "");
+            sql, found, enums, problem := Ours.json_sql_path(type_info(Stored), path);
+            return ifx problem then problem else tprint("%1%2", sql, ifx enums == .NUMBERS then " by number" else "");
         };
         expect_equal(ANSWER, tprint("%1%2", wanted, ifx number then " by number" else ""), loc = loc);
     }
@@ -800,6 +899,10 @@ paths_into_stored_json :: (t: *Test) {
     check(t, "size", "Stored.size is `flatten`, so it isn't a value of its own. Name one of its members");
     check(t, "secret", "Stored.secret is left out by its @json note, so it isn't stored");
     check(t, "hard", "Stored.hard has a key that SQLite's paths can't name");
+    check(t, "in", "Stored.in is left out by its @json note, so it isn't stored");
+    check(t, "out", "$.out");
+    check(t, "ninth", "$.\"9th\"");
+    check(t, "night", "$.night");
     check(t, "nope", "Stored has no field `nope`");
     check(t, "font.x", "`s64` is not a struct, so it has no field `x`");
 } @test

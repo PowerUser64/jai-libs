@@ -9,15 +9,15 @@ json_problem :: (type: *Type_Info, name: string) -> string {
 }
 
 // The path SQLite's `->>` takes to a member of a stored value, such as `$.font_size` for "font_size", and the member's type.
-// `as_number` says whether an enum there is stored as its number. Otherwise `problem` says why there is no such place.
-json_sql_path :: (type: *Type_Info, path: string) -> sql: string, found: *Type_Info, as_number: bool, problem: string {
+// `enums` says how an enum there is stored. Otherwise `problem` says why there is no such place.
+json_sql_path :: (type: *Type_Info, path: string) -> sql: string, found: *Type_Info, enums: Json_Enums, problem: string {
     b: String_Builder;
     append(*b, "$");
     t := type;
-    as_number := false;
+    enums := Json_Enums.NAMES;
     rest := path;
     while rest {
-        if t.type != .STRUCT return "", null, false, tprint("`%` is not a struct, so it has no field `%`", type_name(t), first_part(rest));
+        if t.type != .STRUCT return "", null, .NAMES, tprint("`%` is not a struct, so it has no field `%`", type_name(t), first_part(rest));
         info := cast(*Type_Info_Struct) t;
         stored := stored_members(info);
         // A flattened member's path has more than one part.
@@ -29,26 +29,40 @@ json_sql_path :: (type: *Type_Info, path: string) -> sql: string, found: *Type_I
             part := first_part(rest);
             for info.members {
                 if it.name != part || (it.flags & .CONSTANT) continue;
-                if flattens(it) return "", null, false, tprint("%.% is `flatten`, so it isn't a value of its own. Name one of its members", type_name(t), part);
-                return "", null, false, tprint("%.% is left out by its @json note, so it isn't stored", type_name(t), part);
+                if flattens(it) return "", null, .NAMES, tprint("%.% is `flatten`, so it isn't a value of its own. Name one of its members", type_name(t), part);
+                return "", null, .NAMES, tprint("%.% is left out by its @json note, so it isn't stored", type_name(t), part);
             }
-            return "", null, false, tprint("% has no field `%`", type_name(t), part);
+            return "", null, .NAMES, tprint("% has no field `%`", type_name(t), part);
         }
-        if !member.writes return "", null, false, tprint("%.% is left out by its @json note, so it isn't stored", type_name(t), member.path);
+        if !member.writes return "", null, .NAMES, tprint("%.% is left out by its @json note, so it isn't stored", type_name(t), member.path);
         key := member.keys[0];
         for key if it == #char "\"" || it == #char "\\" || it < 0x20 {
-            return "", null, false, tprint("%.% has a key that SQLite's paths can't name", type_name(t), member.path);
+            return "", null, .NAMES, tprint("%.% has a key that SQLite's paths can't name", type_name(t), member.path);
         }
         if !stored.transparent append_sql_key(*b, key);
         t = member.type;
-        as_number = member.as_number;
+        enums = member.enums;
         rest = slice(rest, member.path.count, rest.count - member.path.count);
         if rest rest = slice(rest, 1, rest.count - 1);
     }
-    return builder_to_string(*b), t, as_number, "";
+    return builder_to_string(*b), t, enums, "";
 }
 
+// What an enum's value is called in JSON, with the member's style.
+json_enum_name :: (name: string, enums: Json_Enums) -> string {
+    return renamed_by_rule(name, RULE_OF_STYLE[cast(int) enums]);
+}
+
+// How an enum is stored: by name, as its number, or by name with the case that `@json(rename_all=...)` on the member gives it. The
+// rules are in the order of RENAME_RULES.
+Json_Enums :: enum u8 { NAMES; NUMBERS; CAMEL; SNAKE; KEBAB; PASCAL; SCREAMING_SNAKE; SCREAMING_KEBAB; LOWER; UPPER; }
+
 #scope_module
+
+// The rename_all rule of each Json_Enums.
+RULE_OF_STYLE :: string.["", "", "camelCase", "snake_case", "kebab-case", "PascalCase", "SCREAMING_SNAKE_CASE", "SCREAMING-KEBAB-CASE", "lowercase", "UPPERCASE"];
+
+enums_word :: (enums: Json_Enums) -> string { return tprint(".%", enums); }
 
 Json_Kind :: enum u8 { NONE; BOOL; INT; FLOAT; STRING; ENUM; FIXED; VIEW; RESIZABLE; STRUCT; VARIANT; }
 
@@ -82,7 +96,8 @@ Json_Member :: struct {
     reads := true;
     skip_if: Json_Skip;
     has_default: bool;     // May be missing, and then keeps its initializer.
-    as_number: bool;
+    does_more: bool;       // Has a note about its key, or about leaving it out.
+    enums: Json_Enums;     // How the enums in it are stored, if it's one, or an array of them.
 }
 
 Json_Members :: struct {
@@ -120,7 +135,7 @@ Json_Struct_Options :: struct {
     transparent: bool;
 }
 
-MEMBER_OPTIONS :: "rename=, alias=, default, skip, skip_serializing, skip_deserializing, skip_serializing_if=empty, skip_serializing_if=zero, flatten and as_number";
+MEMBER_OPTIONS :: "rename=, alias=, default, skip, skip_serializing, skip_deserializing, skip_serializing_if=empty, skip_serializing_if=zero, flatten, as_number, and rename_all= for the names of an enum";
 STRUCT_OPTIONS :: "rename_all=, default, deny_unknown_fields and transparent";
 RENAME_RULES   :: string.["camelCase", "snake_case", "kebab-case", "PascalCase", "SCREAMING_SNAKE_CASE", "SCREAMING-KEBAB-CASE", "lowercase", "UPPERCASE"];
 
@@ -140,8 +155,16 @@ work_out_members :: (out: *Json_Members) {
         count := 0;
         for out.info.members if !(it.flags & .CONSTANT) count += 1;
         flattened := out.members.count && find_index_from_left(out.members[0].path, #char ".") >= 0;
+        if options.rename_all || options.has_default || options.deny_unknown {
+            out.problem = tprint("%: with @json(transparent) there is no object, so no other option goes with it", struct_name(out.info));
+            return;
+        }
         if count != 1 || out.members.count != 1 || flattened || !out.members[0].reads || !out.members[0].writes {
             out.problem = tprint("%: @json(transparent) needs a struct with exactly one member, stored both ways", struct_name(out.info));
+            return;
+        }
+        if out.members[0].does_more {
+            out.problem = tprint("%.%: % is @json(transparent), so this has no key and is never left out. Only as_number and rename_all= do something here", struct_name(out.info), out.members[0].path, struct_name(out.info));
             return;
         }
     }
@@ -178,6 +201,8 @@ add_members :: (out: *Json_Members, info: *Type_Info_Struct, prefix: string, off
         skip := false;
         renamed := "";
         has_rename := false;
+        as_number := false;
+        enum_rule := "";
         aliases: [..] string;
 
         for note: m.notes {
@@ -198,7 +223,7 @@ add_members :: (out: *Json_Members, info: *Type_Info_Struct, prefix: string, off
                     out.problem = tprint("%: @json(%=) needs a name, as in @json(%=fontSize)", place, it.name, it.name);
                     return;
                 }
-                takes_value := needs_text || it.name == "skip_serializing_if";
+                takes_value := needs_text || it.name == "skip_serializing_if" || it.name == "rename_all";
                 if it.has_value && !takes_value && is_member_option(it.name) {
                     out.problem = tprint("%: @json(%) takes no value", place, it.name);
                     return;
@@ -217,7 +242,17 @@ add_members :: (out: *Json_Members, info: *Type_Info_Struct, prefix: string, off
                     case "skip_serializing";   member.writes = false;
                     case "skip_deserializing"; member.reads = false;
                     case "flatten";            flatten = true;
-                    case "as_number";          member.as_number = true;
+                    case "as_number";          as_number = true;
+                    case "rename_all";
+                        if !array_find(RENAME_RULES, it.value) {
+                            out.problem = tprint("%: @json(rename_all=%): the rules are %", place, it.value, join(..RENAME_RULES, ", "));
+                            return;
+                        }
+                        if enum_rule {
+                            out.problem = tprint("%: @json(rename_all=) twice", place);
+                            return;
+                        }
+                        enum_rule = it.value;
                     case "skip_serializing_if";
                         if      it.value == "empty" member.skip_if = .EMPTY;
                         else if it.value == "zero"  member.skip_if = .ZERO;
@@ -242,7 +277,7 @@ add_members :: (out: *Json_Members, info: *Type_Info_Struct, prefix: string, off
                 out.problem = tprint("%: @json(flatten) is for a struct, and this is %", place, describe_type(m.type));
                 return;
             }
-            if has_rename || aliases.count || member.skip_if != .NEVER || member.as_number || !member.writes || !member.reads {
+            if has_rename || aliases.count || member.skip_if != .NEVER || as_number || enum_rule || !member.writes || !member.reads {
                 out.problem = tprint("%: with @json(flatten) there is no value of its own, so only default goes with it", place);
                 return;
             }
@@ -262,10 +297,14 @@ add_members :: (out: *Json_Members, info: *Type_Info_Struct, prefix: string, off
             if out.problem return;
             continue;
         }
-        if member.as_number && !holds_enum(m.type) {
-            out.problem = tprint("%: @json(as_number) is for an enum, and this is %", place, describe_type(m.type));
+        if (as_number || enum_rule) && !holds_enum(m.type) {
+            out.problem = tprint("%: @json(%) on a member is for an enum, and this is %", place, ifx as_number then "as_number" else "rename_all", describe_type(m.type));
             return;
         }
+        member.does_more = has_rename || aliases.count > 0 || member.has_default || member.skip_if != .NEVER;
+        // With both, the number is what is stored.
+        if as_number member.enums = .NUMBERS;
+        else for RULE_OF_STYLE if enum_rule && it == enum_rule member.enums = cast(Json_Enums) it_index;
         base := without_variants(m.type);
         if member.skip_if == .EMPTY && base.type != .STRING && base.type != .ARRAY {
             out.problem = tprint("%: @json(skip_serializing_if=empty) is for a string or an array, and this is %", place, describe_type(m.type));

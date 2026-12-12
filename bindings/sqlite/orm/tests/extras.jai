@@ -316,6 +316,176 @@ json_paths_follow_the_notes :: (t: *Test) {
     expect_equal(n, 1);
 } @test
 
+// ---- Whole @json columns, and what SQLite can't compare ----
+
+Little :: struct { n: int; }
+Wholes :: struct @table(wholes) {
+    id: s64; @primary_key
+    text: string; @json
+    flag: bool; @json
+    side: Side; @json
+    small: Little; @json
+    list: [] int; @json
+    fixed: [3] int; @json
+    count: u8; @json
+    maybe: Orm_Nullable(Little); @json
+    other: Little; @json
+    ratio: float64; @json
+}
+
+wholes_db :: () -> Sqlite_Db {
+    db := memory_db();
+    err := create_table(db, Wholes);
+    assert(err.kind == .NONE, "%", err.message);
+    for string.["abc", "def", "5"] {
+        _, e := insert_id(db, Wholes.{text = it, flag = it_index == 1, side = ifx it_index then Side.RIGHT else .LEFT, small = .{it_index}, fixed = .[1, 2, it_index], count = xx (it_index + 9)});
+        assert(e.kind == .NONE, "%", e.message);
+    }
+    return db;
+}
+
+// They used to be bound as they were, so that "5" was stored as the number 5, and the row couldn't be read again.
+update_where_stores_json_in_a_json_column :: (t: *Test) {
+    db := wholes_db(); defer close(*db);
+    expect_stored :: (t: *Test, db: Sqlite_Db, n: int, err: Sqlite_Error, column: string, wanted: string, loc := #caller_location) {
+        expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message, loc = loc);
+        expect_equal(n, 1, loc = loc);
+        expect_equal(raw_text(db, tprint("select ifnull(%, 'NULL') from wholes where id = 1", column)), wanted, loc = loc);
+        row, found, read := find(db, Wholes, 1); defer free_row(*row);
+        expect(found, read.message, loc = loc);
+    }
+    five := "5";
+    yes := true;
+    right := Side.RIGHT;
+    small := Little.{7};
+    numbers := int.[4, 5];
+    fixed: [3] int = .[7, 8, 9];
+    byte: u8 = 200;
+    none: Orm_Nullable(Little);
+    { n, e := update_where(db, Wholes, #code it.text = five, #code it.id == 1);       expect_stored(t, db, n, e, "text", "\"5\""); }
+    { n, e := update_where(db, Wholes, #code it.text = "it's", #code it.id == 1);     expect_stored(t, db, n, e, "text", "\"it's\""); }
+    { n, e := update_where(db, Wholes, #code it.flag = yes, #code it.id == 1);        expect_stored(t, db, n, e, "flag", "true"); }
+    { n, e := update_where(db, Wholes, #code it.flag = false, #code it.id == 1);      expect_stored(t, db, n, e, "flag", "false"); }
+    { n, e := update_where(db, Wholes, #code it.side = right, #code it.id == 1);      expect_stored(t, db, n, e, "side", "\"RIGHT\""); }
+    { n, e := update_where(db, Wholes, #code it.side = .LEFT, #code it.id == 1);      expect_stored(t, db, n, e, "side", "\"LEFT\""); }
+    { n, e := update_where(db, Wholes, #code it.small = small, #code it.id == 1);     expect_stored(t, db, n, e, "small", "{\"n\":7}"); }
+    { n, e := update_where(db, Wholes, #code it.list = numbers, #code it.id == 1);    expect_stored(t, db, n, e, "list", "[4,5]"); }
+    { n, e := update_where(db, Wholes, #code it.fixed = fixed, #code it.id == 1);     expect_stored(t, db, n, e, "fixed", "[7,8,9]"); }
+    { n, e := update_where(db, Wholes, #code it.count = byte, #code it.id == 1);      expect_stored(t, db, n, e, "count", "200"); }
+    { n, e := update_where(db, Wholes, #code it.count = 5, #code it.id == 1);         expect_stored(t, db, n, e, "count", "5"); }
+    { n, e := update_where(db, Wholes, #code it.ratio = -2, #code it.id == 1);        expect_stored(t, db, n, e, "ratio", "-2.0"); }
+    { n, e := update_where(db, Wholes, #code it.maybe = small, #code it.id == 1);     expect_stored(t, db, n, e, "maybe", "{\"n\":7}"); }
+    { n, e := update_where(db, Wholes, #code it.maybe = null, #code it.id == 1);      expect_stored(t, db, n, e, "maybe", "NULL"); }
+    { n, e := update_where(db, Wholes, #code it.maybe = it.small, #code it.id == 1);  expect_stored(t, db, n, e, "maybe", "{\"n\":7}"); }
+    { n, e := update_where(db, Wholes, #code it.maybe = none, #code it.id == 1);      expect_stored(t, db, n, e, "maybe", "NULL"); }
+    { n, e := update_where(db, Wholes, #code { it.other = it.small; it.text = five; }, #code it.id == 1); expect_stored(t, db, n, e, "other", "{\"n\":7}"); }
+    zero: float64 = 0;
+    infinite := 1 / zero;
+    n, e := update_where(db, Wholes, #code it.ratio = infinite, #code it.id == 1);
+    expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH);
+    expect_equal(raw_text(db, "select ratio from wholes where id = 1"), "-2.0");
+
+    stored, e2 := upsert(db, Wholes.{id = 1, text = "new", small = .{1}}, #code it.id, set = #code { it.text = five; it.small = excluded(it.small); it.side = right; });
+    defer free_row(*stored);
+    expect_equal(e2.kind, Sqlite_Error_Kind.NONE, e2.message);
+    expect_equal(stored.text, "5");
+    expect_equal(stored.small.n, 1);
+    expect_equal(stored.side, Side.RIGHT);
+} @test
+
+// The text of the JSON isn't the value, so a comparison has to take it out.
+a_whole_json_column_is_compared_by_its_value :: (t: *Test) {
+    db := wholes_db(); defer close(*db);
+    expect_equal(filter_sql(Wholes, #code it.text == "abc"), "((\"text\" ->> '$') = 'abc')");
+    five := "5";
+    yes := true;
+    right := Side.RIGHT;
+    numbers := u8.[9, 11];
+    { n, e := count(db, Wholes, #code it.text == "abc");                  expect_equal(n, 1, e.message); }
+    { n, e := count(db, Wholes, #code it.text == five);                   expect_equal(n, 1, e.message); }
+    { n, e := count(db, Wholes, #code like(it.text, "%b%"));              expect_equal(n, 1, e.message); }
+    { n, e := count(db, Wholes, #code it.flag == yes);                    expect_equal(n, 1, e.message); }
+    { n, e := count(db, Wholes, #code it.flag && it.count > 5);           expect_equal(n, 1, e.message); }
+    { n, e := count(db, Wholes, #code it.side == .RIGHT);                 expect_equal(n, 2, e.message); }
+    { n, e := count(db, Wholes, #code it.side == right);                  expect_equal(n, 2, e.message); }
+    { n, e := count(db, Wholes, #code it.count + 1 > 10);                 expect_equal(n, 2, e.message); }
+    { n, e := count(db, Wholes, #code in(it.count, numbers));             expect_equal(n, 2, e.message); }
+    { n, e := count(db, Wholes, #code it.maybe == null);                  expect_equal(n, 3, e.message); }
+    n, e := delete_where(db, Wholes, #code it.text != five);
+    expect_equal(n, 2, e.message);
+} @test
+
+dynamic_filters_refuse_a_json_column :: (t: *Test) {
+    db := wholes_db(); defer close(*db);
+    Columns: Orm_Columns(Wholes);
+    rows, err := select_dynamic(db, Wholes, Columns.text == "abc"); defer free_rows(rows);
+    expect_equal(err.kind, Sqlite_Error_Kind.MISUSE);
+    expect(contains(err.message, "\"text\" is a @json column"), err.message);
+    n, err2 := count_dynamic(db, Wholes, is_in(Columns.count, u8.[9]));
+    expect_equal(err2.kind, Sqlite_Error_Kind.MISUSE);
+    n, err2 = count_dynamic(db, Wholes, is_null(Columns.maybe));
+    expect_equal(n, 3, err2.message);
+    n, err2 = count_dynamic(db, Wholes, sql_condition(Wholes, "text ->> '$' = ?", "abc"));
+    expect_equal(n, 1, err2.message);
+} @test
+
+Night_Mode :: enum u8 { LIGHT_MODE; DARK_MODE; }
+Nights :: struct { mode: Night_Mode; @json(rename_all=kebab-case)
+                   owner: Orm_Id(Org);
+                   big: u64;
+}
+Nightly :: struct @table(nightly) {
+    id: s64; @primary_key
+    nights: Nights; @json
+    named: Night_Mode; @as_text
+}
+
+filters_know_how_json_stores_enums_and_ids :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Nightly);
+    insert_many(db, Nightly.[.{nights = .{.DARK_MODE, .{7}, 5}}, .{nights = .{.LIGHT_MODE, .{8}, 0xffff_ffff_ffff_ffff}}, .{nights = .{xx 9, .{9}, 1}}]);
+    expect_equal(raw_text(db, "select nights from nightly where id = 1"), "{\"mode\":\"dark-mode\",\"owner\":{\"value\":7},\"big\":5}");
+    expect_equal(filter_sql(Nightly, #code it.nights.mode == .DARK_MODE), "((\"nights\" ->> '$.mode') = 'dark-mode')");
+    dark := Night_Mode.DARK_MODE;
+    nameless := cast,no_check(Night_Mode) 9;
+    owner := Orm_Id(Org).{8};
+    five := 5;
+    { n, e := count(db, Nightly, #code it.nights.mode == dark);       expect_equal(n, 1, e.message); }
+    { n, e := count(db, Nightly, #code it.nights.mode == nameless);   expect_equal(n, 1, e.message); }
+    { n, e := count(db, Nightly, #code it.nights.owner == owner);     expect_equal(n, 1, e.message); }
+    { n, e := count(db, Nightly, #code it.nights.owner == 7);         expect_equal(n, 1, e.message); }
+    // A u64 is fine with what SQLite has integers for, whatever is stored.
+    { n, e := count(db, Nightly, #code it.nights.big > five);         expect_equal(n, 1, e.message); }
+    { n, e := count(db, Nightly, #code it.nights.big <= 5);           expect_equal(n, 2, e.message); }
+} @test
+
+With_Union :: struct @table(with_union) {
+    id: s64; @primary_key
+    v: struct {
+        x: int;
+        name: string = "n"; @json(skip)
+        u: union { a: int; b: string; } = .{a = 5}; @json(skip)
+        live: union { a: int; b: string; } = .{b = "a literal"}; @json(skip)
+    }; @json
+}
+
+// Nothing says which member of a union is live, so what is in one is left alone. It used to be copied as if each were.
+a_skipped_union_is_left_alone :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, With_Union);
+    row: With_Union;
+    row.v.x = 1;
+    stored, err := insert(db, row);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(stored.v.u.a, 5);
+    expect_equal(stored.v.name, "n");
+    copy := copy_row(stored);
+    free_row(*stored);
+    expect_equal(copy.v.live.b, "a literal");
+    expect_equal(copy.v.u.a, 5);
+    free_row(*copy);
+} @test
+
 // The JSON procedures stay the ORM's own.
 #assert !#exists(json_text) "json_text is visible to whoever imports sqlite/orm";
 #assert !#exists(json_read) "json_read is visible to whoever imports sqlite/orm";

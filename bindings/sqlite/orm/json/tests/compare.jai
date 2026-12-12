@@ -70,6 +70,9 @@ random_types :: () -> string {
             else if type == "int" initializer = tprint(" = %", below(*r, 100));
             else if type == "string" && one_in(*r, 2) initializer = " = \"a default\"";
             if contains(type, "Shade") && !contains(type, "Maybe") && one_in(*r, 3) array_add(*options, "as_number");
+            else if contains(type, "Shade") && !contains(type, "Maybe") && one_in(*r, 2) {
+                array_add(*options, tprint("rename_all=%", string.["camelCase", "snake_case", "kebab-case", "PascalCase", "SCREAMING_SNAKE_CASE", "SCREAMING-KEBAB-CASE", "lowercase", "UPPERCASE"][below(*r, 8)]));
+            }
             if begins_with(type, "FLAT") {
                 array_reset(*options);
                 if !flat.count type = "int";

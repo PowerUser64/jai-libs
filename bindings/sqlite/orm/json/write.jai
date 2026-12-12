@@ -12,7 +12,7 @@ Json_Writer :: struct {
     problem_at: int;
 }
 
-write_value :: (w: *Json_Writer, value: *$T, $as_number: bool) {
+write_value :: (w: *Json_Writer, value: *$T, $enums: Json_Enums) {
     KIND :: #run json_kind(type_info(T));
     #if KIND == .BOOL {
         if value.* append_text(w, "true"); else append_text(w, "false");
@@ -23,15 +23,16 @@ write_value :: (w: *Json_Writer, value: *$T, $as_number: bool) {
     } else #if KIND == .STRING {
         write_string(w, value.*);
     } else #if KIND == .ENUM {
-        // The names are the members' own, so they need no escapes. Flags are always a number.
+        // The names are the enum's own, so they need no escapes. Flags are always a number.
         info := type_info(T);
-        #if !as_number {
+        #if enums != .NUMBERS {
             if !(info.enum_type_flags & .FLAGS) {
                 raw := cast,no_check(s64) value.*;
+                #insert #run enum_names_code(type_info(T), enums);
                 for info.values {
                     if it != raw continue;
                     append_text(w, "\"");
-                    append_text(w, info.names[it_index]);
+                    append_text(w, NAMES[it_index]);
                     append_text(w, "\"");
                     return;
                 }
@@ -45,12 +46,12 @@ write_value :: (w: *Json_Writer, value: *$T, $as_number: bool) {
             write_integer(w, cast,no_check(s64) value.*);
         }
     } else #if KIND == .FIXED {
-        write_items(w, cast(*type_of(value.*[0])) value, value.count, as_number);
+        write_items(w, cast(*type_of(value.*[0])) value, value.count, enums);
     } else #if KIND == .VIEW || KIND == .RESIZABLE {
-        write_items(w, value.data, value.count, as_number);
+        write_items(w, value.data, value.count, enums);
     } else #if KIND == .VARIANT {
         Base :: #run variant_base(type_info(T));
-        write_value(w, cast(*Base) value, as_number);
+        write_value(w, cast(*Base) value, enums);
     } else #if KIND == .STRUCT {
         #insert #run struct_writer_code(type_info(T));
     } else {
@@ -58,12 +59,12 @@ write_value :: (w: *Json_Writer, value: *$T, $as_number: bool) {
     }
 }
 
-write_items :: (w: *Json_Writer, items: *$T, count: int, $as_number: bool) {
+write_items :: (w: *Json_Writer, items: *$T, count: int, $enums: Json_Enums) {
     if !open_written(w) return;
     append_text(w, "[");
     for i: 0..count - 1 {
         if i append_text(w, ",");
-        write_value(w, items + i, as_number);
+        write_value(w, items + i, enums);
         if w.problem return;
     }
     append_text(w, "]");
@@ -77,7 +78,7 @@ struct_writer_code :: (info: *Type_Info_Struct) -> string {
     b: String_Builder;
     if stored.transparent {
         m := *stored.members[0];
-        print_to_builder(*b, "write_value(w, *value.%, %);\n", m.path, m.as_number);
+        print_to_builder(*b, "write_value(w, *value.%, %);\n", m.path, enums_word(m.enums));
         return builder_to_string(*b);
     }
 
@@ -95,11 +96,21 @@ struct_writer_code :: (info: *Type_Info_Struct) -> string {
         before := ifx some then "," else ifx brace_with_key then "{" else "";
         if !before append(*b, "separate(w);\n");
         append_text_code(*b, tprint("%1%2:", before, quoted_json(m.keys[0])));
-        print_to_builder(*b, "write_value(w, *value.%, %);\nif w.problem return;\n}\n", m.path, m.as_number);
+        print_to_builder(*b, "write_value(w, *value.%, %);\nif w.problem return;\n}\n", m.path, enums_word(m.enums));
         if m.skip_if == .NEVER some = true;
     }
     append_text_code(*b, "}");
     append(*b, "w.depth -= 1;\n");
+    return builder_to_string(*b);
+}
+
+// `NAMES`, what an enum's values are called in JSON, in the order of its type info.
+enum_names_code :: (info: *Type_Info_Enum, enums: Json_Enums) -> string {
+    if !info.names.count return "NAMES: [0] string;";
+    b: String_Builder;
+    append(*b, "NAMES :: string.[");
+    for info.names print_to_builder(*b, "%1%2", ifx it_index then ", " else "", quoted_jai(renamed_by_rule(it, RULE_OF_STYLE[cast(int) enums])));
+    append(*b, "];\n");
     return builder_to_string(*b);
 }
 
@@ -203,7 +214,7 @@ grow_text :: (w: *Json_Writer, count: int) {
 }
 
 write_integer :: (w: *Json_Writer, value: $I) {
-    digits: [20] u8 = ---;
+    digits: [20] u8 = ---;    // With a sign: the longest number without one has 20, and the longest with one 19.
     i := 20;
     left: u64 = cast,no_check(u64) value;
     if value < 0 left = 0 - left;
@@ -213,14 +224,14 @@ write_integer :: (w: *Json_Writer, value: $I) {
         left /= 10;
         if !left break;
     }
-    make_room(w, 21);
-    out := w.data + w.count;
     if value < 0 {
-        out.* = #char "-";
-        out += 1;
+        i -= 1;
+        digits[i] = #char "-";
     }
-    memcpy(out, *digits[i], 20 - i);
-    w.count = (out - w.data) + 20 - i;
+    text: string;
+    text.data = *digits[i];
+    text.count = 20 - i;
+    append_text(w, text);
 }
 
 // Control characters are escaped, with the short forms where JSON has them. Everything else goes as it is, apart from bytes
