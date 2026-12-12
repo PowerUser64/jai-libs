@@ -1,7 +1,7 @@
 // SSH, through libgit2's `exec` backend, which runs the system's `ssh`. Everything here runs on this machine: an `sshd`
 // started by the test on 127.0.0.1, with throwaway keys and configuration in the test's folder. No key, agent, known
 // host or setting of the user's is touched: the client gets its whole configuration from `-F`, and neither program reads
-// `~/.ssh` for it (see the README's "How it was checked").
+// `~/.ssh` for it (see "How it was checked" in MAINTAINING.md).
 //
 // Where `sshd` or `git` can't be found these skip, saying so; under GitHub Actions they fail instead, so CI can't pass by
 // skipping.
