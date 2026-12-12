@@ -32,6 +32,7 @@ Plugin_Class :: struct {
     editor_min_height: int;
     editor_max_width: int;
     editor_max_height: int;
+    no_scale_menu: bool;        // from the author's `EDITOR_SCALE_MENU :: false;`: see gui/user_scale.jai
 }
 
 // One parameter's value as both threads see it. Each u64 holds a float64's bits, read and written atomically.

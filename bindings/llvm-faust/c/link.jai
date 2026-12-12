@@ -34,6 +34,8 @@ else #assert false "llvm-faust: no prebuilt library for this OS and CPU";
     llvm_faust_dl :: #system_library,link_always "libdl";
     llvm_faust_pthread :: #system_library,link_always "libpthread";
     llvm_faust_rt :: #system_library,link_always "librt";
+    // The archive calls the C math library. Jacket links it anyway, and the official compiler links only what is named.
+    llvm_faust_m :: #system_library,link_always "libm";
 } else #if OS == .MACOS {
     llvm_faust_cxx :: #system_library,link_always "libc++";
 } else #if OS == .WINDOWS {
@@ -45,3 +47,5 @@ else #assert false "llvm-faust: no prebuilt library for this OS and CPU";
     llvm_faust_ws2_32 :: #system_library,link_always "ws2_32";
     llvm_faust_ntdll :: #system_library,link_always "ntdll";
 }
+
+#load "runtime_helpers.jai";
