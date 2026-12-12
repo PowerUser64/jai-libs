@@ -17,6 +17,8 @@
 #import "Process";
 #import "System";
 
+#load "plugin.jai";
+
 COMPILE_TIMEOUT_MS :: 90_000;
 RUN_TIMEOUT_MS     :: 60_000;
 WORKER :: "@@lib ";  // lines a child prints for us start with this
@@ -139,18 +141,21 @@ run_libs :: () {
     for words if it == "-" { words = array_view(words, it_index + 1); break; }
     if words.count == 4 && words[0] == "worker-module" { worker_module(words[1], words[2], words[3]); return; }
     if words.count == 4 && words[0] == "worker-tests"  { worker_tests(words[1], words[2], words[3]); return; }
+    if plugin_worker(words) return;
 
     list_libraries();
     wanted: *Library;
     base := false;
+    plugin := false;
     for words {
         if it == "keep"   { keep_programs = true; continue; }
         if it == "public" { raw_form = .PUBLIC_NAME; continue; }
         if it == "base"   { base = true; continue; }
         if it == "files"  { file_by_file = true; continue; }
+        if it == PLUGIN   { plugin = true; continue; }
         for * l: libraries if l.name == it wanted = l;
     }
-    if !wanted && !base { print("STOPPED: name one library of this kit, or base.\n"); exit(1); }
+    if !wanted && !base && !plugin { print("STOPPED: name one library of this kit, or base.\n"); exit(1); }
 
     start := seconds_since_init();
     make_folder(out);
@@ -171,6 +176,9 @@ run_libs :: () {
         begin("kit");
         say_how_imports_are_found();
         check_the_kit();
+    } else if plugin {
+        begin(PLUGIN);
+        try_the_plugin();
     } else {
         begin(wanted.name);
         try_library(wanted);

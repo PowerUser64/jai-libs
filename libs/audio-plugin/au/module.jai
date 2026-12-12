@@ -73,12 +73,20 @@ au_codes :: (info: Plugin_Info) -> Au_Codes {
     return c;
 }
 
+// Where a plugin's own compile leaves files for build_plugin and the linker, or "" when it makes no library, as a type check does, or
+// was given no folder. Runs at compile time.
+compile_folder :: () -> string {
+    o := get_build_options();
+    if o.output_type != .DYNAMIC_LIBRARY return "";
+    return ifx o.intermediate_path then o.intermediate_path else o.output_path;
+}
+
 // Writes the plugin's entry for Info.plist's AudioComponents array to the build's intermediate folder, where
 // build_plugin finds it. Runs at compile time, from export_au.jai.
 write_component_entry :: (info: Plugin_Info) {
     c := au_codes(info);
-    o := get_build_options();
-    dir := ifx o.intermediate_path then o.intermediate_path else o.output_path;
+    dir := compile_folder();
+    if !dir return;
     text := tprint(#string XML
 		<dict>
 			<key>type</key>

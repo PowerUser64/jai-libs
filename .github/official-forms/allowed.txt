@@ -9,9 +9,6 @@ bindings/sqlite/orm/extras.jai	P10	Json :: #import "Extensions/Json";
 bindings/tree-sitter/module.jai	P10	Regex :: #import "Extensions/Regex";
 libs/testkit/module.jai	P10	#import "Extensions/Testing";
 # Exports a data symbol. Whether the official compiler has another way to is not known.
-libs/audio-plugin/au/export_au.jai	P9	__AUDIO_PLUGIN_AU_VIEW_FACTORY :: #run __Audio_Plugin_AU.view_factory_asm(__AUDIO_PLUGIN_TYPE.INFO, "jai_au_view_factory_version", "jai_au_view_factory_view"); @Module_Asm
-libs/audio-plugin/clap/export_clap.jai	P9	__AUDIO_PLUGIN_CLAP_ENTRY :: #run __Audio_Plugin_Clap.clap_entry_asm("audio_plugin_clap_init", "audio_plugin_clap_deinit", "audio_plugin_clap_get_factory"); @Module_Asm
-libs/audio-plugin/tests/shared_library/library.jai	P9	]); @Module_Asm
 # Probes that ask the official compiler about the form itself, so they have to hold it.
 tests/official/diff_align_proc_field_jacket_form.jai	P4	get: () -> s32 #c_call #align 8;
 tests/official/diff_assert_parens_jacket_form.jai	P1	#assert(size_of(u32) == 4, "PROBE_SENTINEL_diff_assert_parens_jacket_form");
