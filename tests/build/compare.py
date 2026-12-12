@@ -31,15 +31,37 @@ def new_build(command, library, *words):
     env = dict(os.environ, PATH=os.pathsep.join([str(shims), *folders]))
     results = REPO / ".build" / "results" / f"{command}-{library}.txt"
     start = time.time()
-    p = subprocess.run([compiler, str(REPO / "build_new.jai"), "-", command, library, *words], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    code, printed, peak = run_measured([compiler, str(REPO / "build_new.jai"), "-", command, library, *words], env)
     took = time.time() - start
     lines = results.read_text().splitlines() if results.exists() else [""]
-    ok = p.returncode == 0 and lines[-1].startswith("DONE ")
-    print(f"{'ok  ' if ok else 'FAIL'}  {command} {library}: {lines[-1]} ({took:.1f} s)", flush=True)
+    ok = code == 0 and lines[-1].startswith("DONE ")
+    print(f"{'ok  ' if ok else 'FAIL'}  {command} {library}: {lines[-1]} ({took:.1f} s; {ended_so(code, peak)})", flush=True)
     if not ok:
         wrong.append(f"{command} {library}")
-        print(p.stdout.decode(errors="replace"), flush=True)
-    return lines, took, p.stdout.decode(errors="replace")
+        print(printed.decode(errors="replace"), flush=True)
+    return lines, took, printed.decode(errors="replace")
+
+def run_measured(args, env=None):
+    """Runs the compiler. What it printed, its exit code, and the most memory that it had: one that runs out of it can end without a word. On Windows that's what it had asked for, which is what can be refused there."""
+    p = subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out = p.stdout.read()
+    p.stdout.close()
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        p.wait()
+        class Memory(ctypes.Structure): _fields_ = [("size", wintypes.DWORD), ("faults", wintypes.DWORD)] + [(n, ctypes.c_size_t) for n in "peak_working working peak_paged paged peak_nonpaged nonpaged pagefile peak_pagefile".split()]
+        memory = Memory(); memory.size = ctypes.sizeof(memory)
+        ask = ctypes.WinDLL("kernel32").K32GetProcessMemoryInfo
+        ask.argtypes, ask.restype = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD], wintypes.BOOL
+        peak = memory.peak_pagefile if ask(int(p._handle), ctypes.byref(memory), memory.size) else 0
+    else:
+        _, status, used = os.wait4(p.pid, 0)
+        p.returncode = os.waitstatus_to_exitcode(status)
+        peak = used.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+    return p.returncode, out, peak
+
+def ended_so(code, peak): return f"exit code {code}{f' ({code & 0xffffffff:#x})' if code < 0 or code > 255 else ''}, at most {peak / 2**30:.1f} GB"
 
 def key(library, name):
     """The old runner says orm::name and json::name, and the new one sqlite/orm.name and sqlite/orm/json.name."""
@@ -62,15 +84,15 @@ def rejections(library, folder):
     for part in range(1, parts + 1):
         words = [f"{part}/{parts}"] if parts > 1 else []
         name = f"rejections-{library}" + (f"-{part}-of-{parts}" if parts > 1 else "")
-        p = subprocess.run([compiler, str(REPO / "build_new.jai"), "-", "rejections", library, *words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        code, printed, peak = run_measured([compiler, str(REPO / "build_new.jai"), "-", "rejections", library, *words])
         log = shims / f"{name}.log"
-        log.write_bytes(p.stdout)
-        named = re.search(rb"(?m)^CHECK WITH (.*) <that file> ", p.stdout)
+        log.write_bytes(printed)
+        named = re.search(rb"(?m)^CHECK WITH (.*) <that file> ", printed)
         reader = Path(named[1].decode()) if named else Path("not named")
         read = subprocess.run([str(reader), str(log), str(REPO / ".build" / "results" / f"{name}.txt")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT) if reader.exists() else None
-        out = read.stdout.decode(errors="replace") if read else p.stdout.decode(errors="replace")
+        out = read.stdout.decode(errors="replace") if read else printed.decode(errors="replace")
         ok = read is not None and read.returncode == 0
-        print(f"{'ok  ' if ok else 'FAIL'}  rejections {library} {' '.join(words)}: {out.splitlines()[-1] if out else ''}", flush=True)
+        print(f"{'ok  ' if ok else 'FAIL'}  rejections {library} {' '.join(words)}: {out.splitlines()[-1] if out else ''} ({ended_so(code, peak)})", flush=True)
         if not ok: wrong.append(name); print(out[-5000:], flush=True)
         for line in out.splitlines() + (REPO / ".build" / "results" / f"{name}.txt").read_text().splitlines():
             m = re.match(r"(PASS|FAIL|SKIP) (\S+)\.jai(:|$)", line)
