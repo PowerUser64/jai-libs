@@ -108,6 +108,10 @@ ended_texts :: () {
         results, told = .{}, .{};
         check(!read_ended(it, results, told), "this isn't a result: \"%\"", it);
     }
+    for string.["", "ok  a\n", "integration test: \n", "integration test: 5 of 9 checks FAILED, 0 skipped\n", "x integration test: 5 checks passed\n", "demo: 5 checks passed\n", "integration test: many checks passed\n",
+                "integration test: 5 checks passed\nintegration test: 1 of 5 checks FAILED, 0 skipped\n"]
+        check(checks_passed(it, "integration test") == -1, "\"%\" doesn't say that it got to its end", it);
+    check(checks_passed("ok  a\nintegration test: 114 checks passed, 4 skipped\r\nmore\n", "integration test") == 114 && checks_passed("demo: 0 checks passed, 1 skipped", "demo") == 0, "what they say at the end");
     good: Ended;
     good.how = .EXITED;
     nothing: Ended;

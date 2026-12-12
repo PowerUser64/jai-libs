@@ -2,11 +2,11 @@
 //
 // Both write beside themselves, in this run's folder, and find the repository above that. The folder is kept after `demo`, whose files are its result, until the next run.
 
-Combined :: struct { command, source: string; }
+Combined :: struct { command, source, label: string; }   // `label` is how the program calls itself in its last line
 
 COMBINED :: Combined.[
-    .{"integration", "tests/integration/all_bindings.jai"},
-    .{"demo",        "tests/demo/demo.jai"},
+    .{"integration", "tests/integration/all_bindings.jai", "integration test"},
+    .{"demo",        "tests/demo/demo.jai",                "demo"},
 ];
 
 // Both take seconds, so this names a hang rather than waiting for a CI job's limit.
@@ -18,8 +18,8 @@ is_combined :: (command: string) -> bool {
 }
 
 build_combined :: (command: string) {
-    source := "";
-    for COMBINED if it.command == command source = it.source;
+    source, label := "";
+    for COMBINED if it.command == command { source = it.source; label = it.label; }
     missing := 0;
     for libraries if !begins(it.folder, "ports/") && !has(PAUSED, it.folder) && archive_missing(it) {
         fail(tprint("archive of %", it.name), tprint("it isn't here. %", how_to_get_archive(it)));
@@ -46,5 +46,11 @@ build_combined :: (command: string) {
     else if result.type == .FAILED_TO_LAUNCH       fail(command, "it was built, and couldn't be started");
     else if result.type != .EXITED                 fail(command, tprint("it was ended by signal %", result.signal));
     else if result.exit_code != 0                  fail(command, tprint("it ended with exit code %", exit_code_text(result.exit_code)));
-    else                                           pass(command);
+    else {
+        // One of the libraries could end the program with 0.
+        count := checks_passed(output, label);
+        if count > 0       pass(tprint("%: % checks", command, count));
+        else if count == 0 fail(command, "it ended with exit code 0, and had checked nothing");
+        else               fail(command, tprint("it ended early: exit code 0, and no line says \"%: <number> checks passed\"", label));
+    }
 }

@@ -99,6 +99,20 @@ read_ended :: (text: string, results: [] Ended, told: [] bool) -> ok: bool {
     return true;
 }
 
+// How many checks a combined program says it passed, in its own last words: "<label>: 114 checks passed, 4 skipped" at the start of a line. -1 if it doesn't say, as when it ended early, whatever its exit code.
+checks_passed :: (output: string, label: string) -> int {
+    count := -1;
+    start := tprint("%: ", label);
+    for lines_of(output) {
+        if !begins(it, start) continue;
+        rest := from(it, start.count);
+        space := find_byte(rest, #char " ");
+        if space < 0 || !begins(from(rest, space), " checks passed") count = -1;
+        else count = whole_number(cut(rest, 0, space));
+    }
+    return count;
+}
+
 // Why a job has no result, going by how the runner itself ended. `understood` is what read_ended said of all that it printed.
 why_untold :: (runner: Ended, understood: bool) -> string {
     if runner.how == .NOT_STARTED return "the test runner couldn't be started";
