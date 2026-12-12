@@ -1169,11 +1169,21 @@ check_parameter :: (actual: *Type_Info, T: Type, column_member: string, expected
     if problem compiler_report(file, line, character, problem);
 }
 
-check_constant :: (value: s64, below_zero: bool, file: string, line: int, character: int, text: string, context_text: string) {
-    if value >= 0 || below_zero return;
+// `-5`, or a cast: what says itself that it's a negative number.
+says_its_sign :: (node: *Code_Node) -> bool {
+    if node.kind == .CAST return true;
+    if node.kind == .UNARY_OPERATOR return (cast(*Code_Unary_Operator) node).operator_type == #char "-";
+    return node.kind == .LITERAL && begins_with(expression_text(node), "-");
+}
+
+check_constant :: (value: s64, below_zero: bool, says_its_sign: bool, file: string, line: int, character: int, text: string, context_text: string) {
+    if value >= 0 return;
+    // On the official compiler, 2^63 is below zero here (probe constant_too_large, official compiler probe report, round 11, 2026-12-12, linux-x64).
+    // So there, a constant that doesn't say that it's negative is taken for one that's too large.
+    #if #exists(BUILD_OS) { if below_zero return; } else { if says_its_sign return; }
     place := ifx context_text then tprint("In `%`, ", context_text) else "";
     number := cast,no_check(u64) value;
-    compiler_report(file, line, character, tprint("%1`%2` is %3, and SQLite has no integers of 2^63 or more, so a value inside JSON can't be compared with one: what it found would be wrong", place, text, number));
+    compiler_report(file, line, character, tprint("%1`%2` is %3, and SQLite has no integers of 2^63 or more, so a value inside JSON can't be compared with one: what it found would be wrong. If % is what is meant, write cast(s64)", place, text, number, value));
 }
 
 parameter_problem :: (actual: *Type_Info, column: *Model_Column, expected: Value_Class, numeric: bool, nullable_allowed: bool, list: bool, text: string, context_text: string, json: *Type_Info) -> string {
@@ -1568,7 +1578,7 @@ append_parameter :: (b: *String_Builder, p: Filter_Parameter, index: int, w: *Fi
     // A constant of 2^63 or more, such as `1 << 63`, turns into a negative s64 as soon as it has a type. Before that it isn't below zero.
     if p.json_type {
         print_to_builder(b, "#if type_of(P%1) == s64 { #if is_constant(#insert,scope(call) %2) { #run check_constant(cast,no_check(s64) (#insert,scope(call) %2), (#insert,scope(call) %2) < 0, ", index, value);
-        print_to_builder(b, "%, %, %, %, %); } }\n", quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)), quoted(p.context_text));
+        print_to_builder(b, "%, %, %, %, %, %); } }\n", says_its_sign(p.node), quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)), quoted(p.context_text));
     }
     column_member := ifx p.column then p.column.member else "";
     if p.column && p.column.inside_json column_member = "";    // Not a column of its own.
