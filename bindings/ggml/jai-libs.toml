@@ -4,4 +4,4 @@ run = ["hello"]
 compile = []
 version = "1.0.0"
 license = "MIT; libstdc++ and libgcc on Linux, GPL-3.0 with the GCC Runtime Library Exception"
-license_files = ["vendor/licenses/LICENSE-ggml", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/NOTICE-ggml.txt"]
+license_files = ["vendor/licenses/LICENSE-ggml", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/NOTICE-ggml.txt", "vendor/licenses/libstdc++-more-notices.txt"]

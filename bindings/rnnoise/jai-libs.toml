@@ -4,4 +4,4 @@ run = ["hello"]
 compile = []
 version = "0.2-1"
 license = "BSD-3-Clause"
-license_files = ["vendor/licenses/rnnoise-COPYING"]
+license_files = ["vendor/licenses/rnnoise-COPYING", "vendor/licenses/rnnoise-more-copyrights.txt"]

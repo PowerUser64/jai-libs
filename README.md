@@ -105,7 +105,7 @@ Published packages can be older than this table. Those of box2d, kbtextshape and
 
 ## Licenses
 
-What you ship when you use each library, from its `jai-libs.toml` and the license files in its folder (mostly `vendor/`). **LGPL** marks the libraries whose terms require relinking and source when you distribute a program; the releases with a `-source.tar.gz` hold upstream's exact source. Each library's README has the detail.
+What you ship when you use each library, from its `jai-libs.toml` and the license files in its folder (mostly `vendor/`). **LGPL** marks the libraries under that license, whose section 6 is about programs that contain them; the releases with a `-source.tar.gz` hold upstream's exact source. Each library's README has the detail.
 
 | Library | License of what you ship | Source in release |
 |---|---|---|
@@ -115,24 +115,24 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | chromaprint | **LGPL-2.1-or-later** as built, for its FFmpeg-derived resampler; its own code MIT; KissFFT BSD-3-Clause | yes |
 | clap | MIT | |
 | ebur128 | MIT; `queue.h` BSD-3-Clause; R128Scan notice | |
-| faust | **LGPL-2.1-or-later**; LLVM Apache-2.0 with LLVM exception; libstdc++ on Linux (GCC Runtime Library Exception); Faust library files under their own terms, some functions GPL or AGPL ([details](bindings/faust/README.md#license)) | yes |
+| faust | **LGPL-2.1-or-later**; LLVM Apache-2.0 with LLVM exception, with BSD, ISC, Unicode and MIT parts; compiler parts Apache-2.0 and MIT; libstdc++ on Linux (GCC Runtime Library Exception); Faust library files under their own terms, some functions GPL or AGPL ([details](bindings/faust/README.md#license)) | yes |
 | ffmpeg | **LGPL-2.1-or-later**; zlib under the zlib License; dav1d BSD-2-Clause, its x86inc.asm ISC; AV1 patents under the AOM Patent License 1.0 | yes |
 | ggml | MIT; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | git2 | GPL-2.0 with a linking exception; parts under LGPL, BSD, zlib and MIT; mbedTLS on Linux Apache-2.0 | yes |
 | kbtextshape | zlib | |
-| llama | MIT, with ggml (MIT); libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
-| llvm-faust | Apache-2.0 with LLVM exception | |
+| llama | MIT, with ggml (MIT); Unicode License v3 for its character tables; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
+| llvm-faust | Apache-2.0 with LLVM exception, with BSD, ISC, Unicode and MIT parts; libstdc++ on Linux (GCC Runtime Library Exception) | |
 | lv2 | ISC | |
 | miniaudio | Unlicense or MIT-0 | |
-| onnxruntime | MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 (Eigen) parts | |
+| onnxruntime | MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 (Eigen) parts, and Lucent's notice; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | opus | BSD-3-Clause (opus, opusfile and libogg) | |
 | rnnoise | BSD-3-Clause | |
-| sherpa-onnx | Apache-2.0; ONNX Runtime and its parts as above; Kaldi and OpenFst parts Apache-2.0; KissFFT BSD-3-Clause; utf8proc MIT; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
-| sodium | ISC | |
+| sherpa-onnx | Apache-2.0; ONNX Runtime and its parts as above; Kaldi and OpenFst parts Apache-2.0; KissFFT BSD-3-Clause; Darts-clone and fastcluster BSD-2-Clause; utf8proc, Supertonic and whisper.cpp parts MIT; a libc++ part on macOS MIT or NCSA; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
+| sodium | ISC; SHA-2 and scrypt parts BSD-2-Clause | |
 | soloud | zlib/libpng; bundled parts Unlicense, MIT-0, public domain or WTFPL | |
 | soxr | **LGPL-2.1-or-later**; PFFFT BSD-style; Ooura notice | yes |
 | sqlite | Public domain | |
-| taglib | MPL-1.1, chosen from MPL-1.1 or LGPL-2.1; utfcpp BSL-1.0 | yes |
+| taglib | MPL-1.1, chosen from MPL-1.1 or LGPL-2.1; utfcpp BSL-1.0; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | yes |
 | tree-sitter | MIT; ICU's UTF macros under the ICU license; uniform and its parts as below | |
 | vst3 | BSD-3-Clause; no right to the VST name or logo | |
 | whisper | MIT, with ggml (MIT); libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
@@ -140,7 +140,7 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | audio-plugin, dsp, midi, realtime, shell, testkit | MIT | |
 | font | MIT; Noto Sans OFL-1.1 | |
 | uniform | MIT; parts translated from RE2 BSD-3-Clause; Lucent notice; Unicode License for its tables | |
-| staffpad-timestretch | **GPL-2.0-or-later**, for the whole program that uses it; PFFFT BSD-style. No other library imports it | |
+| staffpad-timestretch | **GPL-2.0-or-later. This one is different: [read what it asks of a program that uses it](ports/staffpad-timestretch/README.md#license) before you import it**; PFFFT BSD-style. No other library imports it | |
 
 ## Usage
 
