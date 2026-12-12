@@ -46,6 +46,21 @@ def key(library, name):
     root, _, rest = name.rpartition("::")
     return ("" if root in ("", library) else root, rest)
 
+def read_old(project, library, module, old, kinds, told):
+    """`jacket test` in a folder. `module` is "" for the library's own, and otherwise the name of a module that's a project of its own."""
+    p = subprocess.run([jacket, "test", "--format", "json"], cwd=project, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    for line in p.stdout.decode(errors="replace").splitlines():
+        if not line.startswith("{"): continue
+        e = json.loads(line)
+        if e.get("type") != "test" or e["event"] in ("started", "slow"): continue
+        kinds[e["kind"]] += 1
+        if e["event"] not in ("passed", "skipped", "ignored"): told[e["name"]] = f"{e.get('failures')}\n---- standard output ----\n{e.get('stdout')}\n---- standard error ----\n{e.get('stderr')}"
+        if e["kind"] in ("test", "golden", "compile_fail"):
+            root, name = key(library, e["name"])
+            old[root or module, name] = e["event"]
+        if e["kind"] == "doc": old["doc", f"{Path(e['file']).resolve().relative_to(REPO).as_posix()}:{e['line']}"] = "skipped" if e["event"] == "ignored" else e["event"]
+    return p.stderr.decode(errors="replace")
+
 def programs_that_must_not_compile(folder):
     """How many `rejections` has to try."""
     count = 0
@@ -89,28 +104,24 @@ def compare(library):
     for line in lines:
         m = re.match(r"(PASS|FAIL|SKIP|LATER) test ([\w/-]+)\.(\w+)", line)
         if m: new[m[2].partition("/")[2].rpartition("/")[2], m[3]] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped", "LATER": "later"}[m[1]]
+    says_ignore = set()
     folder = next(REPO / group / library for group in ("bindings", "libs", "ports") if (REPO / group / library).is_dir())
     for line in lines:
         m = re.match(r"(PASS|FAIL|SKIP) program (\S+)\.jai(:|$)", line)
         if m: new[program_key(library, folder, m[2])] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[m[1]]
-        m = re.match(r"(PASS|FAIL|SKIP) doc example (\S+:\d+)(:|$)", line)
+        m = re.match(r"(PASS|FAIL|SKIP) doc example (\S+:\d+)(:|$)(.*)", line)
         if m: new["doc", m[2]] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[m[1]]
+        if m and m[1] == "SKIP" and m[4] == " it says ignore": says_ignore.add(("doc", m[2]))
     new.update(rejections(library, folder))
     # On linux-x64 what comes out has to be what's in git. Elsewhere, it has to compile.
     if (folder / "tools" / "generate.jai").exists(): new_build("generate", library, "check")
     start = time.time()
-    p = subprocess.run([jacket, "test", "--format", "json"], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    old_took = time.time() - start
+    # A module that's a project of its own, such as audio-plugin's standalone, isn't in its library's `jacket test`. The new build runs it with its library.
+    modules = [m.parent for m in sorted(folder.glob("**/jacket.toml")) if m.parent != folder and (m.parent / "tests").is_dir() and not {"examples", "tests", ".build"} & set(m.parent.relative_to(folder).parts)]
     old, kinds, told = {}, Counter(), {}
-    for line in p.stdout.decode(errors="replace").splitlines():
-        if not line.startswith("{"): continue
-        e = json.loads(line)
-        if e.get("type") != "test" or e["event"] in ("started", "slow"): continue
-        kinds[e["kind"]] += 1
-        if e["event"] not in ("passed", "skipped", "ignored"): told[e["name"]] = f"{e.get('failures')}\n---- standard output ----\n{e.get('stdout')}\n---- standard error ----\n{e.get('stderr')}"
-        if e["kind"] in ("test", "golden", "compile_fail"): old[key(library, e["name"])] = e["event"]
-        if e["kind"] == "doc": old["doc", f"{Path(e['file']).resolve().relative_to(REPO).as_posix()}:{e['line']}"] = "skipped" if e["event"] == "ignored" else e["event"]
-    more = [k for k, v in new.items() if k[0] == "doc" and k not in old and v == "passed"]
+    said = "".join(read_old(project, library, "" if project == folder else project.name, old, kinds, told) for project in [folder, *modules])
+    old_took = time.time() - start
+    more = [k for k, v in new.items() if k[0] == "doc" and k not in old and (v == "passed" or k in says_ignore)]   # one that says ignore is never run, by neither
     for k in more: del new[k]
     differ = {k: (old.get(k), new.get(k)) for k in old.keys() | new.keys() if old.get(k) != new.get(k) and new.get(k) != "later"}
     later = sorted(k[1] for k, v in new.items() if v == "later")
@@ -119,7 +130,7 @@ def compare(library):
     print(f"{'ok  ' if ok else 'FAIL'}  {library}: {same} of {len(old)} tests the same, {kinds['doc']} of them doc examples; {len(more)} more doc examples that only the new build runs; not here yet {later}; old {old_took:.1f} s, new {new_took:.1f} s", flush=True)
     if not ok:
         wrong.append(f"{library} compared")
-        print(f"old, new: {differ}\n{p.stderr.decode(errors='replace')[-3000:]}", flush=True)
+        print(f"old, new: {differ}\n{said[-3000:]}", flush=True)
         # What each failed test printed, so that one that fails once in a while can be understood afterwards. A run of the new build that failed has been printed already.
         for name, text in told.items(): print(f"======== the old build's {name}\n{text[-8000:]}", flush=True)
         if any(v == "failed" for v in new.values()) and f"test {library}" not in wrong: print(f"======== the new build\n{printed[-20000:]}", flush=True)
