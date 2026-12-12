@@ -1,7 +1,8 @@
 // Every binding imports its raw module so that a program's own `#import "library/c"` gives the same types, on both compilers: see "The raw
 // module" in docs/MAKING_BINDINGS.md. From the repository's root, with blake3's and zstd's archives there (`jaic build.jai -interp -- libs blake3 zstd`):
-//   jaic tests/raw_modules/check.jai -
-// Every program is compiled in a workspace of that one compiler run, and then started.
+//   jaic tests/raw_modules/check.jai - && grep '^OK' .build/raw_modules/DONE
+// Every program is compiled in a workspace of that one compiler run, and then started. So a library's `#run exit(0)` would end all of it, with exit code 0. The file DONE is
+// written last, and only if nothing failed. It's deleted at the start, with the folder.
 //
 // On Jacket raw.jai always imports by file. The libraries as they are get a few checks here. The rest is about the other branch, for the official compiler, with copies of
 // the libraries in which raw.jai takes that branch, and writes down while compiling which way it went. On Jacket a module is the same by name and by file if it's the same
@@ -350,5 +351,6 @@ check_files :: () {
     try_two();
     #if OS != .WINDOWS try_package();
     print("%, % checks, % failures\n", ifx failures then "FAILED" else "OK", checks, failures);
+    if !failures write(tprint("%/DONE", work), tprint("OK, % checks\n", checks));
     if failures compiler_report(tprint("raw modules: % failures", failures));
 }
