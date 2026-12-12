@@ -26,7 +26,7 @@ matches_the_reference_for_every_case :: (t: *Test) {
         expect_equal(hash_samples(output), golden.hash, name);
         actual := rms(output);
         limit := golden.stock_rms * RMS_TOLERANCE + 1.0e-12;
-        expect(abs(actual - golden.stock_rms) <= limit, tprint("% RMS %, reference %", name, actual, golden.stock_rms));
+        if !assert_that(abs(actual - golden.stock_rms), at_most(limit)) print("% RMS %, reference %\n", name, actual, golden.stock_rms);
     }
 } @test
 

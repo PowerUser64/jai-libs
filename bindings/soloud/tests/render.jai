@@ -6,6 +6,7 @@
 #import "File";
 #import "String";
 #import "Extensions/Testing";
+#import "testkit";
 #import "soloud";
 
 RATE :: 44100;
@@ -41,7 +42,7 @@ rms :: (samples: [] float32, channels: int, channel: int, first := 0, last := -1
 
 peak :: (samples: [] float32) -> float64 {
     p: float64;
-    for samples p = max(p, abs(cast(float64) it));
+    for samples p = max_or_nan(p, abs(cast(float64) it));
     return p;
 }
 
@@ -67,12 +68,13 @@ frequency_of :: (samples: [] float32, channels: int, channel: int, rate: int = R
 worst_difference :: (out: [] float32, input: [] float32, gain: float64) -> float64 {
     worst: float64;
     frames := min(out.count / 2 - 1, input.count);
-    for i: 0..frames - 1 worst = max(worst, abs(cast(float64) out[(i + 1) * 2] - gain * cast(float64) input[i]));
+    for i: 0..frames - 1 worst = max_or_nan(worst, abs(cast(float64) out[(i + 1) * 2] - gain * cast(float64) input[i]));
     return worst;
 }
 
 near :: (actual: float64, expected: float64, tolerance: float64) -> bool {
-    ok := abs(actual - expected) <= tolerance;
+    ok := false;
+    if abs(actual - expected) <= tolerance ok = true;  // not `ok := ...`, which a NaN passes on the official compiler
     if !ok print("  expected % +- %, got %\n", expected, tolerance, actual);
     return ok;
 }
@@ -271,7 +273,7 @@ mono_engine_and_multichannel_output :: (t: *Test) {
     out := render(mono, 0.25);
     defer array_free(out);
     expect(out.count == RATE / 4);
-    expect(rms(out, 1, 0, BLOCK) > 0.1);
+    assert_that(rms(out, 1, 0, BLOCK), greater_than(0.1));
 
     quad := exact_engine(channels = 4);
     defer close(*quad);
@@ -279,7 +281,7 @@ mono_engine_and_multichannel_output :: (t: *Test) {
     out4 := render(quad, 0.25);
     defer array_free(out4);
     expect(out4.count == RATE);
-    for 0..3 expect(rms(out4, 4, it, BLOCK) > 0.05);
+    for 0..3 assert_that(rms(out4, 4, it, BLOCK), greater_than(0.05));
 } @test
 
 mix_handles_any_length_and_16_bit :: (t: *Test) {
@@ -327,7 +329,7 @@ offline_mixing_leaves_denormals_alone :: (t: *Test) {
     // SoLoud sets flush-to-zero in the mixing thread unless told not to. Here that thread is the caller's.
     tiny: float32 = 1.0e-30;
     tiny *= 1.0e-10;
-    expect(tiny != 0);
+    assert_that(abs(tiny), greater_than(0));
 } @test
 
 // ---- Voices -----------------------------------------------------------------------------------------------------------
@@ -347,7 +349,7 @@ stopping_a_voice_silences_it :: (t: *Test) {
     expect(voice_count(engine) == 1);
     before := render(engine, 0.3); // past the sound's end, to show the loop
     defer array_free(before);
-    expect(rms(before, 2, 0, cast(int) (0.2 * RATE)) > 0.1);
+    assert_that(rms(before, 2, 0, cast(int) (0.2 * RATE)), greater_than(0.1));
     expect(loop_count(voice) == 1);
 
     stop(voice);
@@ -414,7 +416,7 @@ pause_holds_the_position :: (t: *Test) {
     set_pause(voice, false);
     loud := render(engine, 0.1);
     defer array_free(loud);
-    expect(rms(loud, 2, 0, BLOCK) > 0.2);
+    assert_that(rms(loud, 2, 0, BLOCK), greater_than(0.2));
     expect(near(stream_position(voice), 0.1, 0.002));
 
     expect(seek(voice, 0.5).kind == .NONE);
@@ -438,9 +440,9 @@ faders_reach_their_targets :: (t: *Test) {
     quarter := RATE / 4;
     early := rms(out, 2, 0, 0, quarter);
     late := rms(out, 2, 0, quarter);
-    expect(early > 0.6 * full);
-    expect(late < 0.5 * full);
-    expect(get_volume(voice) < 0.1);
+    assert_that(early, greater_than(0.6 * full));
+    assert_that(late, less_than(0.5 * full));
+    assert_that(get_volume(voice), less_than(0.1));
     tail := render(engine, 0.1);
     defer array_free(tail);
     expect(near(rms(tail, 2, 0, BLOCK), 0, 0.002));
@@ -524,7 +526,7 @@ lowpass_attenuates_highs_and_passes_lows :: (t: *Test) {
     defer close(*filter);
     unfiltered := 0.5 / sqrt(2.0);
     // Two poles: about -12 dB per octave, so far above a -60 dB drop is expected for 500 Hz to 16 kHz (5 octaves).
-    expect(filtered_level(filter, 16000) < 0.002 * unfiltered);
+    assert_that(filtered_level(filter, 16000), less_than(0.002 * unfiltered));
     expect(near(filtered_level(filter, 50), unfiltered, 0.05 * unfiltered));
 } @test
 
@@ -532,7 +534,7 @@ highpass_is_the_opposite :: (t: *Test) {
     filter := make_biquad_filter(.HIGHPASS, 5000, 1);
     defer close(*filter);
     unfiltered := 0.5 / sqrt(2.0);
-    expect(filtered_level(filter, 100) < 0.01 * unfiltered);
+    assert_that(filtered_level(filter, 100), less_than(0.01 * unfiltered));
     expect(near(filtered_level(filter, 15000), unfiltered, 0.1 * unfiltered));
 } @test
 
@@ -550,7 +552,7 @@ live_filter_parameters_apply :: (t: *Test) {
     voice := play(engine, wav, volume = 1, pan = -1);
     low := render(engine, 0.3);
     defer array_free(low);
-    expect(rms(low, 2, 0, BLOCK) < 0.01);
+    assert_that(rms(low, 2, 0, BLOCK), less_than(0.01));
 
     // Wet 0 is dry signal, whatever the filter is set to. Each change takes one block to arrive.
     set_filter_parameter(voice, 0, Biquad_Param.WET, 0);
@@ -573,7 +575,7 @@ global_filter_covers_the_whole_mix :: (t: *Test) {
     play(engine, wav, volume = 1);
     out := render(engine, 0.5);
     defer array_free(out);
-    expect(rms(out, 2, 0, RATE / 8) < 0.002);
+    assert_that(rms(out, 2, 0, RATE / 8), less_than(0.002));
     clear_global_filter(engine, 0);
 } @test
 
@@ -598,7 +600,7 @@ echo_repeats_an_impulse :: (t: *Test) {
     window_peak :: (out: [] float32, seconds: float64) -> float64 {
         center := cast(int) (seconds * RATE) + 100;
         p: float64;
-        for i: max(center - 90, 0)..center + 90 p = max(p, abs(cast(float64) out[i * 2]));
+        for i: max(center - 90, 0)..center + 90 p = max_or_nan(p, abs(cast(float64) out[i * 2]));
         return p;
     }
     expect(near(window_peak(out, 0), 1, 0.01));
@@ -606,7 +608,7 @@ echo_repeats_an_impulse :: (t: *Test) {
     expect(near(window_peak(out, 0.2), 0.25, 0.01));
     expect(near(window_peak(out, 0.3), 0.125, 0.01));
     // Between repeats, silence.
-    expect(window_peak(out, 0.05) < 0.001);
+    assert_that(window_peak(out, 0.05), less_than(0.001));
 } @test
 
 lofi_quantizes :: (t: *Test) {
@@ -633,7 +635,7 @@ equalizer_cuts_a_band :: (t: *Test) {
     defer close(*eq);
     for 1..8 expect(set_band(eq, it, 0).kind == .NONE);
     unfiltered := 0.5 / sqrt(2.0);
-    expect(filtered_level(eq, 1000) < 0.05 * unfiltered);
+    assert_that(filtered_level(eq, 1000), less_than(0.05 * unfiltered));
     expect(set_band(eq, 0, 1).kind == .INVALID_PARAMETER);
     expect(set_band(eq, 9, 1).kind == .INVALID_PARAMETER);
     expect(set_band(eq, 1, 5).kind == .INVALID_PARAMETER);
@@ -653,7 +655,7 @@ dc_removal_removes_dc :: (t: *Test) {
     play(engine, wav, volume = 1, pan = -1);
     out := render(engine, 0.8);
     defer array_free(out);
-    expect(rms(out, 2, 0, RATE / 2) < 0.01);
+    assert_that(rms(out, 2, 0, RATE / 2), less_than(0.01));
 } @test
 
 every_filter_runs_and_reports_its_params :: (t: *Test) {
@@ -682,7 +684,7 @@ every_filter_runs_and_reports_its_params :: (t: *Test) {
     filters := Soloud_Filter.[robot, flanger, freeverb, bass, shaper, fft, duck];
     for filter: filters {
         level := filtered_level(filter, 1000);
-        expect(level > 0.001 && level == level); // not silent, not NaN
+        assert_that(level, greater_than(0.001)); expect(level == level); // not silent, not NaN
         expect(filter_param_count(filter) >= 1);
         expect(filter_param_name(filter, 0) == "Wet");
         expect(filter_param_max(filter, 0) == 1);
@@ -708,11 +710,11 @@ speech_sounds_like_a_voice_for_the_right_length :: (t: *Test) {
 
     expect(!is_valid(voice));
     seconds := cast(float64) (out.count / 2) / 44100;
-    expect(seconds > 1 && seconds < 8); // nine words at a robot's pace
-    expect(peak(out) > 0.05);
-    expect(peak(out) <= 1);
+    assert_that(seconds, greater_than(1)); assert_that(seconds, less_than(8)); // nine words at a robot's pace
+    assert_that(peak(out), greater_than(0.05));
+    assert_that(peak(out), at_most(1));
     // Speech is voiced: its energy is mostly below the sample rate's upper half, and it isn't DC.
-    expect(frequency_of(out, 2, 0) > 50);
+    assert_that(frequency_of(out, 2, 0), greater_than(50));
 
     // More text takes longer.
     short := make_soloud_speech("Hi.");
@@ -721,7 +723,7 @@ speech_sounds_like_a_voice_for_the_right_length :: (t: *Test) {
     brief := render_until_finished(engine, 30);
     defer array_free(brief);
     expect(brief.count < out.count / 3);
-    expect(peak(brief) > 0.02);
+    assert_that(peak(brief), greater_than(0.02));
 
     // New text and a lower base pitch give a different result.
     expect(set_text(short, "Hi.").kind == .NONE);
@@ -729,7 +731,7 @@ speech_sounds_like_a_voice_for_the_right_length :: (t: *Test) {
     play(engine, short);
     low := render_until_finished(engine, 30);
     defer array_free(low);
-    expect(peak(low) > 0.02);
+    assert_that(peak(low), greater_than(0.02));
     same := low.count == brief.count;
     if same {
         same = memcmp(low.data, brief.data, low.count * size_of(float32)) == 0;
@@ -754,9 +756,9 @@ sfxr_presets_make_short_sounds_and_seeds_repeat :: (t: *Test) {
         out := render_preset(engine, preset, 7);
         defer array_free(out);
         seconds := cast(float64) (out.count / 2) / 44100;
-        expect(seconds > 0.01 && seconds < 15);
-        expect(peak(out) > 0.01);
-        expect(peak(out) <= 1);
+        assert_that(seconds, greater_than(0.01)); assert_that(seconds, less_than(15));
+        assert_that(peak(out), greater_than(0.01));
+        assert_that(peak(out), at_most(1));
     }
 
     a := render_preset(engine, .LASER, 5);
@@ -782,8 +784,8 @@ noise_is_random_with_no_dc_and_the_right_level :: (t: *Test) {
     mean: float64;
     for i: 0..out.count / 2 - 1 mean += out[i * 2];
     mean /= cast(float64) (out.count / 2);
-    expect(abs(mean) < 0.01);
-    expect(rms(out, 2, 0) > 0.01);
+    assert_that(abs(mean), less_than(0.01));
+    assert_that(rms(out, 2, 0), greater_than(0.01));
     set_type(noise, .PINK);
 } @test
 
@@ -800,15 +802,15 @@ vic_makes_a_tone_at_its_register_frequency :: (t: *Test) {
     play(engine, vic, volume = 1);
     out := render(engine, 0.25);
     defer array_free(out);
-    expect(peak(out) > 0.01);
+    assert_that(peak(out), greater_than(0.01));
     // NTSC clock 1022727 Hz. Alto divider: clock / 8 / (128 - (value & 127)) / 16... = (127 - 72) -> about 145 Hz; a
     // range keeps this about the register doing something, since the formula is upstream's approximation.
     frequency := frequency_of(out, 2, 0);
-    expect(frequency > 50 && frequency < 2000);
+    assert_that(frequency, greater_than(50)); assert_that(frequency, less_than(2000));
     set_register(vic, .ALTO, 0);
     silent := render(engine, 0.25);
     defer array_free(silent);
-    expect(rms(silent, 2, 0, RATE / 8) < 0.001);
+    assert_that(rms(silent, 2, 0, RATE / 8), less_than(0.001));
 } @test
 
 vizsn_speaks :: (t: *Test) {
@@ -820,7 +822,7 @@ vizsn_speaks :: (t: *Test) {
     play(engine, vizsn);
     out := render_until_finished(engine, 30);
     defer array_free(out);
-    expect(peak(out) > 0.01);
+    assert_that(peak(out), greater_than(0.01));
     expect(out.count > 44100 / 10);
 } @test
 
@@ -965,7 +967,7 @@ raw_two_channel_samples_are_not_interleaved :: (t: *Test) {
     out := render(engine, 0.25);
     defer array_free(out);
     expect(near(frequency_of(out, 2, 0), 400, 1));
-    expect(peak(out) > 0.2);
+    assert_that(peak(out), greater_than(0.2));
     expect(near(rms(out, 2, 1), 0, 0.0001));
 } @test
 
@@ -1023,7 +1025,7 @@ annexed_voice_moves_to_the_bus :: (t: *Test) {
     set_volume(bus_voice, 0);
     quiet := render(engine, 0.2);
     defer array_free(quiet);
-    expect(rms(quiet, 2, 0, BLOCK * 2) < 0.001);
+    assert_that(rms(quiet, 2, 0, BLOCK * 2), less_than(0.001));
 } @test
 
 queue_plays_in_order_without_a_gap :: (t: *Test) {
@@ -1087,7 +1089,7 @@ distance_follows_upstreams_inverse_model :: (t: *Test) {
     near_out := render(engine, 0.2);
     defer array_free(near_out);
     close_level := rms(near_out, 2, 0, BLOCK);
-    expect(close_level > 0.05);
+    assert_that(close_level, greater_than(0.05));
 
     set_3d_source_position(voice, .{ 0, 0, -10 });
     update_3d_audio(engine);
@@ -1112,14 +1114,14 @@ a_source_to_the_left_is_louder_on_the_left :: (t: *Test) {
     out := render(engine, 0.2);
     defer array_free(out);
     left, right := rms(out, 2, 0, BLOCK), rms(out, 2, 1, BLOCK);
-    expect(left > 0.05);
-    expect(left > right * 3);
+    assert_that(left, greater_than(0.05));
+    assert_that(left, greater_than(right * 3));
 
     set_3d_source_position(voice, .{ 5, 0, 0 });
     update_3d_audio(engine);
     out2 := render(engine, 0.2);
     defer array_free(out2);
-    expect(rms(out2, 2, 1, BLOCK) > rms(out2, 2, 0, BLOCK) * 3);
+    assert_that(rms(out2, 2, 1, BLOCK), greater_than(rms(out2, 2, 0, BLOCK) * 3));
 } @test
 
 doppler_follows_upstreams_formula :: (t: *Test) {
