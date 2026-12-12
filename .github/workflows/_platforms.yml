@@ -60,8 +60,8 @@ jobs:
               say "Running Linux only: a branch push. Put [all platforms] in the commit message for all five."
             elif [ "$FULL" != true ]; then
               matrix="[$linux,$windows]"
-              echo "::notice title=macOS deliberately skipped::This trunk push did not test macOS (temporary, see README, Status). Green here means Linux and Windows only."
-              echo "**macOS deliberately skipped:** this trunk push did not test macOS (temporary, see README, Status). Green here means Linux and Windows only." >> "$GITHUB_STEP_SUMMARY"
+              echo "::notice title=macOS deliberately skipped::This trunk push did not test macOS (temporary, see docs/MAKING_BINDINGS.md, CI platforms). Green here means Linux and Windows only."
+              echo "**macOS deliberately skipped:** this trunk push did not test macOS (temporary, see docs/MAKING_BINDINGS.md, CI platforms). Green here means Linux and Windows only." >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
