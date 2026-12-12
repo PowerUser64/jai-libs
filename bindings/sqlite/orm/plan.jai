@@ -17,7 +17,7 @@ Plan_Step_Kind :: enum u8 {
     CHANGE_INDEX;      // An index of the same name now has other columns.
 
     // What you have to write. `note` says why.
-    REBUILD;           // The table has to be made again and its rows copied: see Migrations in the README.
+    REBUILD;           // The table has to be made again and its rows copied: see "Making a table again" in MIGRATIONS.md.
     BLOCKED;           // The model has to say more.
 }
 
@@ -111,7 +111,7 @@ plan_as_sql :: (plan: Schema_Plan) -> string {
     for plan.steps {
         if it.note print_to_builder(*b, "-- %: %\n", it.kind, replace(it.note, "\n", "\n-- ",, temp));
         if it.sql print_to_builder(*b, "%;\n", it.sql);
-        else      append(*b, "SELECT this_part_is_yours_to_write;    -- Fails until your own statements are here. See Migrations in the README.\n");
+        else      append(*b, "SELECT this_part_is_yours_to_write;    -- Fails until your own statements are here. See \"Making a table again\" in sqlite's MIGRATIONS.md.\n");
     }
     return builder_to_string(*b,, temp);
 } @UseResult

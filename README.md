@@ -15,7 +15,7 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 | Games and fonts | [box2d](bindings/box2d/), [kbtextshape](bindings/kbtextshape/), [font](libs/font/) |
 | Scripts and tests | [shell](libs/shell/), [testkit](libs/testkit/) |
 
-**Look at a library's [status](#libraries) first:** git2's package can lose files, and the ORM in sqlite's package can lose data.
+**Look at a library's [status](#libraries) first:** git2's package can lose files.
 
 - **You need** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler), which needs [other steps](#with-only-the-official-compiler).
 - **For Jai:** strings, slices, `defer` and readable errors. The raw C API is there too.
@@ -72,7 +72,7 @@ The results are for the code in this repository, whose newest changes can be unt
 | [sodium](bindings/sodium/) | 🟢 | - | ✅ | Matches published test vectors. | libsodium encryption, signatures, key exchange and password hashing |
 | [soloud](bindings/soloud/) | 🟡 | 3D distance gain is applied twice, and the [Doppler effect is reversed](bindings/soloud/README.md). Both are SoLoud's own bugs. | ✅ | Mixes to memory and files. Real audio devices are untested. The package is too old. | SoLoud sound playback, mixing and synthesis |
 | [soxr](bindings/soxr/) | 🟢 | - | ✅ | Resamples correctly between five pairs of rates. The package is too old. | libsoxr sample-rate conversion |
-| [sqlite](bindings/sqlite/) | 🟡 | SQLite itself is solid. **Don't use the published ORM (3.54.1-1) for data you can't lose.** [Its bugs](bindings/sqlite/README.md#breaking-changes) are fixed here, for the next release. | ⚠️ | SQLite, vector search and nearly all of the ORM work. One of the ORM's test files didn't compile and has been rewritten. That and the latest changes are untested. Constants below zero need a variable in some filters. | SQLite, with an ORM, full-text search and user functions |
+| [sqlite](bindings/sqlite/) | 🟢 | **Coming from 3.54.1-1, [read what changed](bindings/sqlite/README.md#breaking-changes):** its ORM could lose data. The ORM is new, so back up before you change a schema. When you ask it to, it adds tables, columns and indexes. Any other change to a table is a migration that you write, and the README has the steps. | ⚠️ | SQLite, vector search and nearly all of the ORM work. One of the ORM's test files didn't compile and has been rewritten. That and the latest changes are untested. Constants below zero need a variable in some filters. | SQLite, with an ORM, full-text search and user functions |
 | [taglib](bindings/taglib/) | 🟢 | A crash or a power cut in the middle of a save can still break the file. | ✅ | Reads and writes tags in MP3, WAV and FLAC files. The new package, 2.3.2-3, saves in another way and is untested, and so are the other formats. | TagLib audio metadata reading and writing |
 | [tree-sitter](bindings/tree-sitter/) | 🟢 | - | ✅ | Parses as the grammars' own test files say. | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars |
 | [vst3](bindings/vst3/) | 🟢 | The types of procedures' parameters are checked only by reading. | ✅ | Sizes, offsets and IDs are C's. The package is too old. | VST3 C API, as Jai types |
@@ -88,7 +88,7 @@ The results are for the code in this repository, whose newest changes can be unt
 | [font](libs/font/) | 🟢 | - | ✅ | Draws nearly the same pixels as FreeType, and exactly those of the stored images. | TrueType parsing, rasterizing and layout; bundles Noto Sans |
 | [midi](libs/midi/) | 🟢 | - | ✅ | Messages and files are right byte for byte. The package is too old. | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |
 | [realtime](libs/realtime/) | 🟢 | - | ✅ | Ten million numbers pass between threads in order. The package is too old. | Lock-free building blocks for audio threads |
-| [shell](libs/shell/) | 🟢 | The package, 0.1.0, is an older and larger library with another API. | ✅ | Commands, pipes, redirection, timeouts and the text commands work. Ending whole process trees, named pipes, `fork`, an ignored SIGCHLD, and several threads with one job are untested. | Running programs: commands, pipes, redirection, timeouts and jobs, and text commands such as grep and sort |
+| [shell](libs/shell/) | 🟢 | - | ✅ | Commands, pipes, redirection, timeouts and the text commands work. Ending whole process trees, named pipes, `fork`, an ignored SIGCHLD, and several threads with one job are untested. | Running programs: commands, pipes, redirection, timeouts and jobs, and text commands such as grep and sort |
 | [testkit](libs/testkit/) | 🟡 | Made for this repository's own tests, so its API can change with them. | ⚠️ | Works with a stand-in for Jacket's test module, which it needs. | Shared test helpers |
 | [uniform](libs/uniform/) | 🟢 | - | ✅ | Its answers are RE2's. | Regular expressions in linear time, from rluba/uniform, a port of RE2 |
 
