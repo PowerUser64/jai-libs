@@ -36,7 +36,7 @@ This is what we found by searching the 50 files for license and copyright lines.
 
 ## Files that are left out
 
-After 2.95.5-4, this package doesn't have `dx7presets/dx7_brass.syx.lib`. It was made from `dx7presets/brass.syx`, a preset file for Yamaha's DX7, as that folder's README says, and neither states a license or copyright. Both are also missing from the source archive beside the packages. No other library file imports them, and building doesn't need them. A program that imports the library needs it from elsewhere, such as [Faust's own source](https://github.com/grame-cncm/faust/releases/tag/2.95.5).
+After 2.95.5-4, this package doesn't have `dx7presets/dx7_brass.syx.lib`. It was made from `dx7presets/brass.syx`, a preset file for Yamaha's DX7, as that folder's README says, and neither states a license or copyright. Both are also missing from the source archive beside the packages. No other library file imports them, and building doesn't need them. None of the library's 32 instruments compiled with Faust 2.95.5 anyway: they call `dx.dx7_algo`, which its dx7.lib no longer offers. A program that only imports the file has to drop that line.
 
 ## What the GPL and AGPL ask, in their own words
 

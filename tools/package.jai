@@ -280,10 +280,10 @@ make_source :: (out: string, lib: *Library, work: string) {
             changed := take_out_of_source(path, lib.source_without);
             print_to_builder(*b, "    %, made from % (sha256 %)\n\nThese files of upstream's are missing from it, and everything else is as upstream has it:\n", path_filename(changed), url, sha);
             for lib.source_without print_to_builder(*b, "    %\n", it);
-            append(*b, "We don't pass them on: the library's pages say why. Building doesn't need them: the build script downloads upstream's archive, and deletes them before it builds.\n");
+            print_to_builder(*b, "We don't pass them on: https://github.com/PowerUser64/jai-libs/blob/trunk/%/README.md says why. Building doesn't need them: the build script downloads upstream's archive, and deletes them before it builds.\n", lib.folder);
         } else print_to_builder(*b, "    %  from %, sha256 %\n", file, url, sha);
     }
-    append(*b, "\nbuild/ holds this repository's build script, with any patches and shims, for that version. To rebuild, run it from a clone of jai-libs at this release:\n    jaic tools/build_libs.jai -interp -- force\n\nlicenses/ holds the license texts.\n");
+    print_to_builder(*b, "\nbuild/ holds this repository's build script, with any patches and shims, for that version. To rebuild, run it from % in a clone of jai-libs at this release:\n    jaic tools/build_libs.jai -interp -- force\n\nlicenses/ holds the license texts.\n", lib.folder);
     for tracked_files(tprint("%/tools", lib.folder)) {
         relative := slice(it, lib.folder.count + 7, it.count - lib.folder.count - 7);
         if relative == "prebuilts.sha256" || relative == "fetch.jai" continue;

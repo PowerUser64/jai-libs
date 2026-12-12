@@ -27,6 +27,7 @@ To publish, run the `publish-prebuilts` workflow with `lib=faust`, the version a
 
 - **The compiler has to use libstdc++ 11's headers.** Those of GCC 13 and later need `std::ios_base_library_init`, which the embedded library doesn't have. The build stops with a clear error then. Elsewhere, unpack `libstdc++-11-dev` from Ubuntu 22.04, and give `-- gcc11=<dir>`: that compiles with `zig c++` for glibc 2.32. With it, `-- platform=linux-arm64` builds for that. Other options are `work=`, `jobs=` and `libstdcxx=`: see the script's top.
 - **glibc:** the embedded libstdc++ needs at least 2.32. The archive is built on Ubuntu 22.04, with its headers, so expect it to need up to 2.35.
+- **Two files of upstream's are deleted before building:** `LEFT_OUT_FILES` in `tools/build_libs.jai` lists them, and `source_without` in `jai-libs.toml` does it for the source archive. Both lists have to agree.
 - **One file of upstream's is changed:** `compiler/parser/sourcereader.cpp` falls back to the embedded libraries when a file isn't found. The script stops if upstream moves that code. `tools/shim/faust_jai.cpp` is compiled in.
 - **Names:** see [README.md](README.md#c-runtime-and-other-libraries). `LLVM*` and `llvm::` stay global. llvm-faust's objects are identical, so whichever archive comes first provides them.
 
