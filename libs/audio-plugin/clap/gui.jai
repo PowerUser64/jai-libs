@@ -48,7 +48,7 @@ gui_extension := C.clap_plugin_gui.{
         #if OS == .MACOS return false;
         p := from(plugin);
         if !p.gui.editor || !is_number(scale) || scale <= 0 return false;
-        // The host's scale wins over the system's (gui/scale.jai); the host asks for the size after this.
+        // It wins over the system's, and not over the user's own choice (gui/scale.jai). The host asks for the size after this.
         with_main_context(#code { set_host_scale(p.gui.editor, scale); });
         return true;
     },
@@ -68,17 +68,31 @@ gui_extension := C.clap_plugin_gui.{
         }
         return true;
     },
-    can_resize = (plugin: *C.clap_plugin) -> bool #c_call { return editor_can_resize(class); },
+    can_resize = (plugin: *C.clap_plugin) -> bool #c_call { return editor_can_resize(class) || editor_scales_with_window(class); },
     get_resize_hints = (plugin: *C.clap_plugin, hints: *C.clap_gui_resize_hints) -> bool #c_call {
-        if !hints || !editor_can_resize(class) return false;
+        if !hints || !(editor_can_resize(class) || editor_scales_with_window(class)) return false;
         hints.can_resize_horizontally = true;
         hints.can_resize_vertically = true;
-        hints.preserve_aspect_ratio = false;
+        hints.preserve_aspect_ratio = editor_scales_with_window(class);
+        if hints.preserve_aspect_ratio with_main_context(#code {
+            w, h := editor_logical_size(class);
+            hints.aspect_ratio_width = cast(u32) w;
+            hints.aspect_ratio_height = cast(u32) h;
+        });
         return true;
     },
     adjust_size = (plugin: *C.clap_plugin, width: *u32, height: *u32) -> bool #c_call {
         p := from(plugin);
-        if !p.gui.editor || !width || !height || !editor_can_resize(class) return false;
+        if !p.gui.editor || !width || !height return false;
+        if editor_scales_with_window(class) {
+            with_main_context(#code {
+                w, h := fit_window_size(p.gui.editor, width.*, height.*);
+                width.* = cast(u32) w;
+                height.* = cast(u32) h;
+            });
+            return true;
+        }
+        if !editor_can_resize(class) return false;
         with_main_context(#code {
             lw, lh := host_to_logical(p.gui.editor, width.*, height.*);
             fw, fh := fit_editor_size(class, lw, lh);
@@ -90,9 +104,18 @@ gui_extension := C.clap_plugin_gui.{
     },
     set_size = (plugin: *C.clap_plugin, width: u32, height: u32) -> bool #c_call {
         p := from(plugin);
-        if !p.gui.editor || !editor_can_resize(class) return false;
+        if !p.gui.editor return false;
         // CLAP's call says whether the plugin could take this size. If not, it stays as it was: hosts ask adjust_size.
         ok := false;
+        if editor_scales_with_window(class) {
+            with_main_context(#code {
+                w, h := fit_window_size(p.gui.editor, width, height);
+                ok = w == width && h == height;
+                if ok take_window_size(p.gui.editor, w, h);
+            });
+            return ok;
+        }
+        if !editor_can_resize(class) return false;
         with_main_context(#code {
             w, h := host_to_logical(p.gui.editor, width, height);
             fw, fh := fit_editor_size(class, w, h);

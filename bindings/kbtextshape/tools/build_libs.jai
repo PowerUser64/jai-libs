@@ -4,7 +4,10 @@
 // Needs a C compiler on PATH (cc, or cl + lib from a Visual Studio prompt on Windows).
 //
 // kb_text_shape is one header. The archive is that header compiled once with KB_TEXT_SHAPE_IMPLEMENTATION defined.
+//
+// It's a changed copy of the header that is compiled: header_changes.jai has the changes and why. vendor/include keeps upstream's own.
 #load "../../../tools/build_common.jai";
+#load "header_changes.jai";
 
 VERSION :: "2.33";
 COMMIT :: "0432c21056f56b14100ef9dfea96e4c66ed17085"; // "kb_text_shape 2.33" in github.com/JimmyLefevre/kb
@@ -37,8 +40,10 @@ main :: () {
     make_directory_if_it_does_not_exist("vendor/include", recursive = true);
     write_entire_file("vendor/include/kb_text_shape.h", bytes);
 
+    changed := tprint("%/kb_text_shape_changed.h", work);
+    if !write_entire_file(changed, change_header(bytes)) die("cannot write %", changed);
     source := tprint("%/kbtextshape.c", work);
-    write_entire_file(source, "#define KB_TEXT_SHAPE_IMPLEMENTATION\n#include \"../vendor/include/kb_text_shape.h\"\n");
+    if !write_entire_file(source, "#define KB_TEXT_SHAPE_IMPLEMENTATION\n#include \"kb_text_shape_changed.h\"\n") die("cannot write %", source);
 
     flags: [..] string;
     #if OS == .WINDOWS array_add(*flags, "/DNDEBUG");

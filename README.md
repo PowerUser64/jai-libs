@@ -15,11 +15,11 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 | Games and fonts | [box2d](bindings/box2d/), [kbtextshape](bindings/kbtextshape/), [font](libs/font/) |
 | Scripts and tests | [shell](libs/shell/), [testkit](libs/testkit/) |
 
-**Look at a library's [status](#libraries) first:** taglib and kbtextshape aren't ready for use, and git2's package can lose files.
+**Look at a library's [status](#libraries) first:** git2's package can lose files, and the ORM in sqlite's package can lose data.
 
 - **You need** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler), which needs [other steps](#with-only-the-official-compiler).
 - **For Jai:** strings, slices, `defer` and readable errors. The raw C API is there too.
-- **All in one program:** the libraries link statically, and all of them together.
+- **All in one program:** the libraries link statically, and nearly all of them are tested together in one.
 - **Five platforms:** Linux x64 and ARM64, macOS ARM64 and x64, Windows x64.
 - **MIT for this repository's own code.** The wrapped libraries keep their own licenses, most of them permissive. FFmpeg, Faust, Chromaprint and soxr are LGPL, and `staffpad-timestretch` is GPL. See [Licenses](#licenses).
 
@@ -80,9 +80,55 @@ Save the same `main.jai` beside `jai-libs/`, and compile it with `jai`:
 jai main.jai -import_dir jai-libs/bindings -exe main && ./main
 ```
 
-- **These steps are tested with Jacket in the official compiler's place,** and not with that compiler itself. What works there [differs by library](#official-compiler).
+- **What has run:** the program above compiled and ran with the official compiler on Linux x64, with the compiled part in its place. What works there [differs by library](#official-compiler).
 - **Libraries written in Jai alone** need only the repository: everything in `libs/` but audio-plugin, which needs miniaudio, and staffpad-timestretch, clap, lv2, vst3 and audio-unit.
 - **If a library needs others,** `needs` in its `jai-libs.toml` names them. Do the same for each that has a compiled part.
+
+**If your source file isn't beside `jai-libs/`,** two things are different from Jacket:
+
+- **A relative `-import_dir` goes by the source file's folder,** and not by the one where you are. Give an absolute path.
+- **The program is written beside the source file.**
+
+```sh
+jai src/main.jai -import_dir "$PWD/jai-libs/bindings" -exe main && ./src/main
+```
+
+The commands on the libraries' pages are for Jacket. With the official compiler, run an example from its library's folder like this: `jai examples/hello.jai -import_dir "$PWD/.." -exe hello && ./examples/hello`.
+
+**With a build file,** put the folders of `jai-libs` before the ones that are there already. Behind them, another module of the same name can be taken, as happened with `blake3`. The message is then `Undeclared identifier`, and not that a module is missing. This `build.jai`, beside `jai-libs/`, builds `src/main.jai` into `out/`:
+
+```jai
+#import "Basic";
+#import "Compiler";
+#import "File";
+
+build :: () {
+    set_build_options_dc(.{do_output = false});     // No program from this file itself.
+    make_directory_if_it_does_not_exist(tprint("%out", #filepath));
+
+    w := compiler_create_workspace("main");
+    options := get_build_options(w);
+    options.output_executable_name = "main";
+    options.output_path = tprint("%out", #filepath);
+
+    import_path: [..] string;
+    array_add(*import_path, tprint("%jai-libs/bindings", #filepath));
+    array_add(*import_path, tprint("%jai-libs/libs", #filepath));
+    for options.import_path array_add(*import_path, it);
+    options.import_path = import_path;
+
+    set_build_options(options, w);
+    add_build_file(tprint("%src/main.jai", #filepath), w);
+}
+
+#run build();
+```
+
+```sh
+jai build.jai && ./out/main
+```
+
+Jacket takes the same file, with `jaic`. **With the official compiler, the commands and the file of this part, from "If your source file isn't beside" on, haven't run as they stand here.** They follow from what it did with others.
 
 ## Libraries
 
@@ -90,7 +136,7 @@ The libraries are new and have no users outside this project that we know of. Th
 
 | Status | Meaning |
 |:---:|---|
-| 🟢 | **Ready to use:** what it offers is tested against independently known results on all five platforms, and no known problem is serious |
+| 🟢 | **Ready to use:** what it offers is tested against independently known results, on all five platforms unless the note says otherwise, and no known problem is serious |
 | 🟡 | **Use with care:** it works, but is thinly tested for what it does, lacks important parts, has a known problem that you may meet, or will change in a way that breaks programs |
 | 🔴 | **Don't use it yet:** it can lose data, give wrong results or fail in ordinary use, or it's about to be replaced |
 
@@ -104,28 +150,28 @@ Bindings, in [bindings/](bindings/):
 | [blake3](bindings/blake3/) | 🟢 | ✅ | - | BLAKE3 hashing, MACs and key derivation |
 | [box2d](bindings/box2d/) | 🟢 | ✅ | - | Box2D 2D rigid-body physics |
 | [chromaprint](bindings/chromaprint/) | 🟢 | ✅ | - | Chromaprint audio fingerprinting |
-| [clap](bindings/clap/) | 🟢 | ✅ | - | CLAP plugin API, as Jai types |
+| [clap](bindings/clap/) | 🟢 | ✅ | The types of procedures' parameters are checked only by reading. | CLAP plugin API, as Jai types |
 | [ebur128](bindings/ebur128/) | 🟢 | ✅ | - | libebur128 loudness, loudness range and true peak (EBU R 128) |
 | [faust](bindings/faust/) | 🟢 | ⚠️ | - | Faust: compiling and running Faust audio programs |
 | [ffmpeg](bindings/ffmpeg/) | 🟢 | ⚠️ | Doesn't encode H.264, HEVC, VP8, VP9 or AV1. The package has wrong callback types in its raw C API. | FFmpeg decoding, encoding, muxing, scaling and resampling |
 | [ggml](bindings/ggml/) | 🟢 | ✅ | - | ggml tensor library, shared by whisper and llama |
 | [git2](bindings/git2/) | 🟡 | ⚠️ | **The package can lose files,** and the code in this repository in fewer cases: [details](bindings/git2/README.md#what-can-lose-files). | libgit2: Git repositories, history, diffs, clone, fetch and push |
-| [kbtextshape](bindings/kbtextshape/) | 🔴 | ⚠️ | **Don't use packages before 2.33-2:** they can write outside their memory with some texts, seen on Windows. Some punctuation and joined emoji come out wrong, [as upstream](bindings/kbtextshape/README.md#upstreams-limits). The package has wrong callback types in its raw C API. | kb_text_shape text shaping for every script |
+| [kbtextshape](bindings/kbtextshape/) | 🟡 | ⚠️ | **Don't use packages before 2.33-2:** they can write outside their memory with some texts. **Khmer text can crash it** with ordinary fonts: a fix is being made. Some breaks between characters and lines are wrong, mostly in Myanmar, Balinese and Khmer: [details](bindings/kbtextshape/README.md#unicodes-own-tests). Only use fonts that you trust. | kb_text_shape text shaping for every script |
 | [llama](bindings/llama/) | 🟢 | ✅ | - | llama.cpp: running LLMs on the CPU |
-| [llvm-faust](bindings/llvm-faust/) | 🟢 | ⚠️ | - | LLVM, as used by libfaust: IR, object files and JIT |
-| [lv2](bindings/lv2/) | 🟢 | ✅ | - | LV2 plugin API, as Jai types |
+| [llvm-faust](bindings/llvm-faust/) | 🟢 | ✅ | - | LLVM, as used by libfaust: IR, object files and JIT |
+| [lv2](bindings/lv2/) | 🟢 | ✅ | The types of procedures' parameters are checked only by reading. | LV2 plugin API, as Jai types |
 | [miniaudio](bindings/miniaudio/) | 🟢 | ✅ | Plays and records through each system's own audio, into virtual devices. Real hardware was tried only on Linux. One device for both at once is tested only on simulated devices, and JACK not at all. | miniaudio audio devices: playback, capture and decoding |
 | [onnxruntime](bindings/onnxruntime/) | 🟢 | ✅ | - | ONNX Runtime (CPU): running ONNX models |
-| [opus](bindings/opus/) | 🟢 | ✅ | - | Opus codec, with opusfile and libogg for `.opus` files |
-| [rnnoise](bindings/rnnoise/) | 🟢 | ✅ | - | RNNoise noise suppression for voice |
-| [sherpa-onnx](bindings/sherpa-onnx/) | 🟢 | ✅ | Int8 models [can lose words on some computers](bindings/sherpa-onnx/README.md#int8-models). Packages up to 2.0.3-8 prefer them, and the code here doesn't. Only [some kinds of model](bindings/sherpa-onnx/README.md#configs) are tested. | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
+| [opus](bindings/opus/) | 🟢 | ✅ | The RFC's test vectors haven't run on macOS. | Opus codec, with opusfile and libogg for `.opus` files |
+| [rnnoise](bindings/rnnoise/) | 🟢 | ✅ | On Windows, the sound is compared only with stored results, and with none on some newer processors. | RNNoise noise suppression for voice |
+| [sherpa-onnx](bindings/sherpa-onnx/) | 🟢 | ✅ | Int8 models [can lose words on some computers](bindings/sherpa-onnx/README.md#int8-models). Packages up to 2.0.3-8 prefer them, and the code here doesn't. Only [some kinds of model](bindings/sherpa-onnx/README.md#configs) are tested. On macOS, the 32-bit models for whole recordings are untested. | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
 | [sodium](bindings/sodium/) | 🟢 | ✅ | - | libsodium encryption, signatures, key exchange and password hashing |
 | [soloud](bindings/soloud/) | 🟡 | ✅ | 3D distance gain is applied twice, and the [Doppler effect is reversed](bindings/soloud/README.md). Both are SoLoud's own bugs. | SoLoud sound playback, mixing and synthesis |
 | [soxr](bindings/soxr/) | 🟢 | ✅ | - | libsoxr sample-rate conversion |
 | [sqlite](bindings/sqlite/) | 🟡 | ⚠️ | SQLite itself is solid. **Don't use the published ORM (3.54.1-1) for data you can't lose.** [Its bugs](bindings/sqlite/README.md#breaking-changes) are fixed here, for the next release. | SQLite, with an ORM, full-text search and user functions |
-| [taglib](bindings/taglib/) | 🔴 | ✅ | **Saving can destroy a file's audio**, so [work on copies](bindings/taglib/README.md#quick-start). Only MP3, WAV and FLAC are tested. | TagLib audio metadata reading and writing |
+| [taglib](bindings/taglib/) | 🟢 | ✅ | A crash or a power cut in the middle of a save can still break the file. | TagLib audio metadata reading and writing |
 | [tree-sitter](bindings/tree-sitter/) | 🟢 | ✅ | - | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars |
-| [vst3](bindings/vst3/) | 🟢 | ✅ | - | VST3 C API, as Jai types |
+| [vst3](bindings/vst3/) | 🟢 | ✅ | The types of procedures' parameters are checked only by reading. | VST3 C API, as Jai types |
 | [whisper](bindings/whisper/) | 🟢 | ✅ | - | whisper.cpp speech to text |
 | [zstd](bindings/zstd/) | 🟢 | ✅ | - | Zstandard compression |
 
@@ -133,7 +179,7 @@ Libraries written in Jai, in [libs/](libs/):
 
 | Library | Status | Official | Notes | What it is |
 |---|:---:|:---:|---|---|
-| [audio-plugin](libs/audio-plugin/) | 🟡 | ⚠️ | Plugins pass the formats' validators and load in one real DAW (Bitwig on Linux). Other DAWs are untested. Editors don't follow the screen's scale everywhere yet. Audio Units lack transport, sidechain and resizing. | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
+| [audio-plugin](libs/audio-plugin/) | 🟡 | ⚠️ | Plugins pass the formats' validators and load in one real DAW (Bitwig on Linux). Other DAWs are untested. On some Linux desktops editors come up small, and their menu has a choice of size, which is untested in DAWs. Audio Units lack transport, sidechain and resizing. | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
 | [dsp](libs/dsp/) | 🟢 | ✅ | - | Signal processing: FFT, filters, convolution, STFT and mel features, oscillators, delay lines |
 | [font](libs/font/) | 🟢 | ✅ | - | TrueType parsing, rasterizing and layout; bundles Noto Sans |
 | [midi](libs/midi/) | 🟢 | ✅ | - | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |
@@ -169,31 +215,31 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [box2d](bindings/box2d/) | ✅ | Positions and speeds are those that the laws of motion give. Packages up to 3.2.0-1 don't link. |
 | [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. The package is too old. |
 | [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. The package is too old. |
-| [dsp](libs/dsp/) | ✅ | All examples and tests give the right results. |
-| [ebur128](bindings/ebur128/) | ✅ | The EBU's test cases pass. The package is too old. |
+| [dsp](libs/dsp/) | ✅ | All examples and tests give the right results. The package is too old. |
+| [ebur128](bindings/ebur128/) | ✅ | 19 of the EBU's test cases pass. The others need the EBU's files or a meter's display. The package is too old. |
 | [faust](bindings/faust/) | ⚠️ | Works with an unpublished package and one unmerged line of code. |
 | [ffmpeg](bindings/ffmpeg/) | ⚠️ | Works with an unpublished package. |
-| [font](libs/font/) | ✅ | Draws the same pixels as FreeType and the stored images. |
+| [font](libs/font/) | ✅ | Draws nearly the same pixels as FreeType, and exactly those of the stored images. |
 | [ggml](bindings/ggml/) | ✅ | Matrix products are exactly right. |
 | [git2](bindings/git2/) | ⚠️ | What's tested works, with an unpublished package. SSH, HTTPS, symbolic links and much of applying patches are untested. |
-| [kbtextshape](bindings/kbtextshape/) | ⚠️ | Works with an unpublished package. The published one probably doesn't link. |
+| [kbtextshape](bindings/kbtextshape/) | ⚠️ | An older version worked, with an archive built for that trial. 2.33-2 and its new code for mixed directions are untested. |
 | [llama](bindings/llama/) | ✅ | Text, tokens and embeddings are upstream's, with small models. Chat runs. |
-| [llvm-faust](bindings/llvm-faust/) | ⚠️ | Works with unmerged code and the package that belongs to it. |
+| [llvm-faust](bindings/llvm-faust/) | ✅ | Code that it compiles gives exactly the right results, also from several threads. Packages up to 23.1.3-4 probably don't link. |
 | [lv2](bindings/lv2/) | ✅ | Sizes, offsets and bytes are C's. The package is too old. |
 | [midi](libs/midi/) | ✅ | Messages and files are right byte for byte. The package is too old. |
 | [miniaudio](bindings/miniaudio/) | ✅ | Plays and records on null devices. Real audio devices are untested, and so are the newest changes, to closing a PulseAudio device and to errors. The package is too old. |
-| [onnxruntime](bindings/onnxruntime/) | ✅ | Runs ONNX's own operator tests, but for one that needs `float16`. |
+| [onnxruntime](bindings/onnxruntime/) | ✅ | Passes 7 of ONNX's operator tests. The eighth that's in this repository needs `float16`. |
 | [opus](bindings/opus/) | ✅ | Encodes and decodes. Together with ffmpeg, it works with an unpublished ffmpeg package. |
 | [realtime](libs/realtime/) | ✅ | Ten million numbers pass between threads in order. The package is too old. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech is untested. |
 | [shell](libs/shell/) | ✅ | Commands, pipes, redirection, timeouts and the text commands work. Ending whole process trees, named pipes, `fork`, an ignored SIGCHLD, and several threads with one job are untested. |
 | [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it, with int8 models. **The 32-bit models, which are the default here, are untested,** and so are text to speech, keywords and speaker identification, which compile. |
 | [sodium](bindings/sodium/) | ✅ | Matches published test vectors. |
-| [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. Real audio devices are untested. |
+| [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. Real audio devices are untested. The package is too old. |
 | [soxr](bindings/soxr/) | ✅ | Resamples correctly between five pairs of rates. The package is too old. |
 | [sqlite](bindings/sqlite/) | ⚠️ | SQLite, vector search and nearly all of the ORM work. One of the ORM's test files didn't compile and has been rewritten. That and the latest changes are untested. Constants below zero need a variable in some filters. |
-| [staffpad-timestretch](ports/staffpad-timestretch/) | ✅ | Its output is Audacity's, bit for bit. The package is too old. |
-| [taglib](bindings/taglib/) | ✅ | Reads and writes tags in MP3, WAV and FLAC files. |
+| [staffpad-timestretch](ports/staffpad-timestretch/) | ✅ | Its output is Audacity's, bit for bit, if Audacity's code uses the same math functions. The package is too old. |
+| [taglib](bindings/taglib/) | ✅ | Reads and writes tags in MP3, WAV and FLAC files. The new package, 2.3.2-3, saves in another way and is untested, and so are the other formats. |
 | [testkit](libs/testkit/) | ⚠️ | Works with a stand-in for Jacket's test module, which it needs. |
 | [tree-sitter](bindings/tree-sitter/) | ✅ | Parses as the grammars' own test files say. |
 | [uniform](libs/uniform/) | ✅ | Its answers are RE2's. |
@@ -217,9 +263,9 @@ What your program contains when you use a library. **LGPL** marks those that ask
 | ffmpeg | **LGPL-2.1-or-later**; zlib under the zlib License; dav1d BSD-2-Clause, its x86inc.asm ISC; AV1 patents under the AOM Patent License 1.0 | yes |
 | ggml | MIT; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | git2 | GPL-2.0 with a linking exception; parts under LGPL, BSD, zlib and MIT; mbedTLS on Linux Apache-2.0 | yes |
-| kbtextshape | zlib | |
+| kbtextshape | zlib; Unicode License for its Unicode data | |
 | llama | MIT, with ggml (MIT); Unicode License v3 for its character tables; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
-| llvm-faust | Apache-2.0 with LLVM exception, with BSD, ISC, Unicode and MIT parts; libstdc++ on Linux (GCC Runtime Library Exception) | |
+| llvm-faust | Apache-2.0 with LLVM exception, with BSD, ISC, Unicode and MIT parts; libstdc++ and libgcc on Linux (GCC Runtime Library Exception), with parts under GPL-2.0-or-later and LGPL-2.1-or-later ([details](bindings/llvm-faust/README.md#license)) | |
 | lv2 | ISC | |
 | miniaudio | Unlicense or MIT-0 | |
 | onnxruntime | MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 (Eigen) parts, and Lucent's notice; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
@@ -269,7 +315,7 @@ The submodule's commit fixes each library's version. `git submodule add` takes t
 | Update to the newest | `git submodule update --remote jai-libs` |
 | Keep what you chose | `git add jai-libs`, and commit |
 
-If the compiler doesn't find a module such as `blake3`, the folder `jai-libs/` may be empty: run `git submodule update --init`.
+If the compiler doesn't find a module such as `zstd`, the folder `jai-libs/` may be empty: run `git submodule update --init`. With the official compiler and `blake3`, the message is `Undeclared identifier` then, and also if the import path is wrong.
 
 **After each change of commit, get the compiled parts again,** with `libs` below, or as [with only the official compiler](#with-only-the-official-compiler). Nothing tells you when they're too old. **`libs` doesn't replace a part that you downloaded by hand or built yourself.** Delete the library's `lib/` folder first, such as `jai-libs/bindings/zstd/lib`. Read the `CHANGELOG.md` of the libraries that you use, if they have one.
 

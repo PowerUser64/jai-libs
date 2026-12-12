@@ -97,6 +97,7 @@ poll_window :: (e: *Editor) {
             case X_BUTTON_PRESS;
                 b := x_event_button(*xe);
                 if b == 1      ev.kind = .PRESS;
+                else if b == 3 ev.kind = .MENU;
                 else if b == 4 { ev.kind = .WHEEL; ev.wheel = 1; }
                 else if b == 5 { ev.kind = .WHEEL; ev.wheel = -1; }
                 else continue;
