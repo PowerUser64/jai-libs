@@ -76,6 +76,7 @@ main :: () {
     cut_off(this, folder, "ends in the middle of a result",   passed = 2,    code = 0);
     cut_off(this, folder, "crashes",                          passed = 2,    code = -1);
     #if OS != .WINDOWS without_a_parent(this, folder);
+    #if OS != .WINDOWS not_programs(folder);
     #if OS == .LINUX   without_core_dumps(this, folder);
     print("DONE runner: % checks, % failed\n", checks, failures);
     if failures exit(1);
@@ -137,6 +138,38 @@ cut_off :: (this: string, folder: string, how: string, passed: int, code: int) {
         while process_is_there(id) && seconds_since_init() - start < 8 sleep_milliseconds(50);
         took := seconds_since_init() - start;
         check(took < 3, "a runner whose parent has ended ends too, and not after its test's time limit: it took % s", took);
+    }
+}
+
+#if OS != .WINDOWS {
+    // A file that's marked as a program and isn't one can't be started. On macOS a shell would run it if posix_spawnp were asked, and end with 0 for an empty one. Linux has never done that here, so only a Mac
+    // shows whether this would be noticed.
+    not_programs :: (folder: string) {
+        for string.["", "echo hello\n"] {
+            path := sprint("%/%/not a program %", get_working_directory(), folder, it_index);
+            if begins(folder, "/") path = sprint("%/not a program %", folder, it_index);
+            write_entire_file(path, it);
+            check(Posix.chmod(temp_c_string(path), 0x1ed) == 0, "% is marked as a program", path);     // 0755
+            job: Job;
+            job.timeout_s = 10;
+            job.output_file = sprint("%-out", path);
+            job.error_file  = sprint("%-err", path);
+            write_entire_file(job.output_file, "");
+            write_entire_file(job.error_file, "");
+            array_add(*job.command, path);
+            ended := run_test_program(job);
+            check(ended.how == .NOT_STARTED && !ended.output.count, "a file with \"%\" in it isn't started: %", it, ended);
+        }
+        // But a name is still looked for.
+        job: Job;
+        job.timeout_s = 10;
+        job.output_file = sprint("%/name-out", folder);
+        job.error_file  = sprint("%/name-err", folder);
+        write_entire_file(job.output_file, "");
+        write_entire_file(job.error_file, "");
+        array_add(*job.command, "true");
+        ended := run_test_program(job);
+        check(ended.how == .EXITED && !ended.code, "a name without a slash is found in PATH: %", ended);
     }
 }
 
