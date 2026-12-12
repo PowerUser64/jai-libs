@@ -69,17 +69,17 @@ AssertCallbackFcn :: #type (condition: *u8, fileName: *u8, lineNumber: s32) -> s
 LogCallbackFcn :: #type (message: *u8) -> void #c_call;
 // This allows the user to override the allocation functions. These should be set during application
 // startup.
-SetAllocator :: (allocFcn: *AllocCallbackFcn, freeFcn: *FreeCallbackFcn) -> void #c_call #foreign box2d_lib "b2SetAllocator";
+SetAllocator :: (allocFcn: AllocCallbackFcn, freeFcn: FreeCallbackFcn) -> void #c_call #foreign box2d_lib "b2SetAllocator";
 // Returns the total bytes allocated by Box2D
 GetByteCount :: () -> u64 #c_call #foreign box2d_lib "b2GetByteCount";
 // Override the default assert function
 //
 // - assertFcn: a non-null assert callback
-SetAssertCallback :: (assertFcn: *AssertCallbackFcn) -> void #c_call #foreign box2d_lib "b2SetAssertCallback";
+SetAssertCallback :: (assertFcn: AssertCallbackFcn) -> void #c_call #foreign box2d_lib "b2SetAssertCallback";
 // Override the default log function
 //
 // - logFcn: a non-null log callback
-SetLogCallback :: (logFcn: *LogCallbackFcn) -> void #c_call #foreign box2d_lib "b2SetLogCallback";
+SetLogCallback :: (logFcn: LogCallbackFcn) -> void #c_call #foreign box2d_lib "b2SetLogCallback";
 // Version numbering scheme. See https://semver.org/
 Version :: struct {
 // Significant changes
@@ -626,12 +626,12 @@ TreeQueryCallbackFcn :: #type (proxyId: s32, userData: u64, _context: *void) -> 
 // supplied AABB.
 //
 // Returns performance data
-DynamicTree_OverlapAABB :: (tree: *DynamicTree, aabb: AABB, maskBits: u64, callback: *TreeQueryCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_OverlapAABB";
+DynamicTree_OverlapAABB :: (tree: *DynamicTree, aabb: AABB, maskBits: u64, callback: TreeQueryCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_OverlapAABB";
 // Query an AABB for overlapping proxies. The callback is called for each proxy that overlaps the
 // supplied AABB. No filtering is performed.
 //
 // Returns performance data
-DynamicTree_OverlapAABBAll :: (tree: *DynamicTree, aabb: AABB, callback: *TreeQueryCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_OverlapAABBAll";
+DynamicTree_OverlapAABBAll :: (tree: *DynamicTree, aabb: AABB, callback: TreeQueryCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_OverlapAABBAll";
 // This function receives clipped ray cast input for a proxy. The function returns the new ray
 // fraction.
 // - return a value of 0 to terminate the ray cast
@@ -652,7 +652,7 @@ TreeRayCastCallbackFcn :: #type (input: *RayCastInput, proxyId: s32, userData: u
 // - context: user context that is passed to the callback
 //
 // Returns performance data
-DynamicTree_CastRay :: (tree: *DynamicTree, input: *RayCastInput, maskBits: u64, callback: *TreeRayCastCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_CastRay";
+DynamicTree_CastRay :: (tree: *DynamicTree, input: *RayCastInput, maskBits: u64, callback: TreeRayCastCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_CastRay";
 // Input for casting an AABB through a dynamic tree
 BoxCastInput :: struct {
 // The AABB to cast, in the tree's frame.
@@ -679,7 +679,7 @@ TreeBoxCastCallbackFcn :: #type (input: *BoxCastInput, proxyId: s32, userData: u
 // - context: user context that is passed to the callback
 //
 // Returns performance data
-DynamicTree_CastBox :: (tree: *DynamicTree, input: *BoxCastInput, maskBits: u64, callback: *TreeBoxCastCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_CastBox";
+DynamicTree_CastBox :: (tree: *DynamicTree, input: *BoxCastInput, maskBits: u64, callback: TreeBoxCastCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_CastBox";
 // Get the height of the binary tree.
 DynamicTree_GetHeight :: (tree: *DynamicTree) -> s32 #c_call #foreign box2d_lib "b2DynamicTree_GetHeight";
 // Get the ratio of the sum of the internal node areas to the root area.
@@ -832,7 +832,7 @@ TaskCallbackFcn :: #type (taskContext: *void) -> void #c_call;
 // within the callback and there is no need to call b2FinishTaskCallbackFcn.
 //
 // ingroup world
-EnqueueTaskCallbackFcn :: #type (task: *TaskCallbackFcn, taskContext: *void, userContext: *void) -> *void #c_call;
+EnqueueTaskCallbackFcn :: #type (task: TaskCallbackFcn, taskContext: *void, userContext: *void) -> *void #c_call;
 // Finishes a user task object that wraps a Box2D task.
 //
 // ingroup world
@@ -921,9 +921,9 @@ WorldDef :: struct {
 // Maximum linear speed. Usually meters per second.
  maximumLinearSpeed: float32;
 // Optional mixing callback for friction. The default uses sqrt(frictionA * frictionB).
- frictionCallback: *FrictionCallbackFcn;
+ frictionCallback: FrictionCallbackFcn;
 // Optional mixing callback for restitution. The default uses max(restitutionA, restitutionB).
- restitutionCallback: *RestitutionCallbackFcn;
+ restitutionCallback: RestitutionCallbackFcn;
 // Can bodies go to sleep to improve performance
  enableSleep: bool;
 // Enable continuous collision
@@ -936,9 +936,9 @@ WorldDef :: struct {
 // scheduler with a worker count greater than 1.
  workerCount: s32;
 // Function to spawn tasks
- enqueueTask: *EnqueueTaskCallbackFcn;
+ enqueueTask: EnqueueTaskCallbackFcn;
 // Function to finish a task
- finishTask: *FinishTaskCallbackFcn;
+ finishTask: FinishTaskCallbackFcn;
 // User context that is provided to enqueueTask and finishTask
  userTaskContext: *void;
 // User data
@@ -957,12 +957,19 @@ DefaultWorldDef :: () -> WorldDef #c_call #foreign box2d_lib "b2DefaultWorldDef"
 //
 // ingroup body
 BodyType :: enum u32 {
+// zero mass, zero velocity, may be manually moved
  staticBody :: cast(u32) (0);
  b2_staticBody :: staticBody;
+
+// zero mass, velocity set by user, moved by solver
  kinematicBody :: cast(u32) (1);
  b2_kinematicBody :: kinematicBody;
+
+// positive mass, velocity determined by forces, moved by solver
  dynamicBody :: cast(u32) (2);
  b2_dynamicBody :: dynamicBody;
+
+// number of body types
  bodyTypeCount :: cast(u32) (3);
  b2_bodyTypeCount :: bodyTypeCount;
 }
@@ -1110,16 +1117,27 @@ DefaultQueryFilter :: () -> QueryFilter #c_call #foreign box2d_lib "b2DefaultQue
 //
 // ingroup shape
 ShapeType :: enum u32 {
+// A circle with an offset
  circleShape :: cast(u32) (0);
  b2_circleShape :: circleShape;
+
+// A capsule is an extruded circle
  capsuleShape :: cast(u32) (1);
  b2_capsuleShape :: capsuleShape;
+
+// A line segment
  segmentShape :: cast(u32) (2);
  b2_segmentShape :: segmentShape;
+
+// A convex polygon
  polygonShape :: cast(u32) (3);
  b2_polygonShape :: polygonShape;
+
+// A line segment owned by a chain shape
  chainSegmentShape :: cast(u32) (4);
  b2_chainSegmentShape :: chainSegmentShape;
+
+// The number of shape types
  shapeTypeCount :: cast(u32) (5);
  b2_shapeTypeCount :: shapeTypeCount;
 }
@@ -2171,6 +2189,7 @@ HexColor :: enum u32 {
  b2_colorYellow :: colorYellow;
  colorYellowGreen :: cast(u32) (10145074);
  b2_colorYellowGreen :: colorYellowGreen;
+
  colorBox2DRed :: cast(u32) (14430514);
  b2_colorBox2DRed :: colorBox2DRed;
  colorBox2DBlue :: cast(u32) (3190463);
@@ -2345,10 +2364,10 @@ World_GetJointEvents :: (worldId: WorldId) -> JointEvents #c_call #foreign box2d
 // Overlap test for all shapes that *potentially* overlap the provided AABB. The AABB is relative to
 // the origin, which keeps the test precise far from the world origin in large world mode. Near the
 // origin pass b2Pos_zero and a world AABB.
-World_OverlapAABB :: (worldId: WorldId, origin: Pos, aabb: AABB, filter: QueryFilter, fcn: *OverlapResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_OverlapAABB";
+World_OverlapAABB :: (worldId: WorldId, origin: Pos, aabb: AABB, filter: QueryFilter, fcn: OverlapResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_OverlapAABB";
 // Overlap test for all shapes that overlap the provided shape proxy. The proxy points are relative
 // to the origin. Near the origin pass b2Pos_zero and world points.
-World_OverlapShape :: (worldId: WorldId, origin: Pos, proxy: *ShapeProxy, filter: QueryFilter, fcn: *OverlapResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_OverlapShape";
+World_OverlapShape :: (worldId: WorldId, origin: Pos, proxy: *ShapeProxy, filter: QueryFilter, fcn: OverlapResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_OverlapShape";
 // Cast a ray into the world to collect shapes in the path of the ray. Your callback function
 // controls whether you get the closest point, any point, or n-points.
 //
@@ -2362,7 +2381,7 @@ World_OverlapShape :: (worldId: WorldId, origin: Pos, proxy: *ShapeProxy, filter
 // - context: A user context that is passed along to the callback function
 //
 // Returns traversal performance counters
-World_CastRay :: (worldId: WorldId, origin: Pos, translation: Vec2, filter: QueryFilter, fcn: *CastResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_CastRay";
+World_CastRay :: (worldId: WorldId, origin: Pos, translation: Vec2, filter: QueryFilter, fcn: CastResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_CastRay";
 // Cast a ray into the world to collect the closest hit. This is a convenience function. Ignores
 // initial overlap. This is less general than b2World_CastRay() and does not allow for custom
 // filtering.
@@ -2371,7 +2390,7 @@ World_CastRayClosest :: (worldId: WorldId, origin: Pos, translation: Vec2, filte
 // point. The proxy points are relative to the origin. Callback points are world positions.
 //
 // See also: b2World_CastRay
-World_CastShape :: (worldId: WorldId, origin: Pos, proxy: *ShapeProxy, translation: Vec2, filter: QueryFilter, fcn: *CastResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_CastShape";
+World_CastShape :: (worldId: WorldId, origin: Pos, proxy: *ShapeProxy, translation: Vec2, filter: QueryFilter, fcn: CastResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_CastShape";
 // Cast a capsule mover through the world. This is a special shape cast that handles sliding along
 // other shapes while reducing clipping. The mover capsule is relative to the origin. Near the
 // origin pass b2Pos_zero and a world capsule. Returns the translation fraction at the first hit.
@@ -2379,7 +2398,7 @@ World_CastMover :: (worldId: WorldId, origin: Pos, mover: *Capsule, translation:
 // Collide a capsule mover with the world, gathering collision planes that can be fed to
 // b2SolvePlanes. Useful for kinematic character movement. The mover capsule and the resulting
 // planes are relative to the origin.
-World_CollideMover :: (worldId: WorldId, origin: Pos, mover: *Capsule, filter: QueryFilter, fcn: *PlaneResultCallbackFcn, _context: *void) -> void #c_call #foreign box2d_lib "b2World_CollideMover";
+World_CollideMover :: (worldId: WorldId, origin: Pos, mover: *Capsule, filter: QueryFilter, fcn: PlaneResultCallbackFcn, _context: *void) -> void #c_call #foreign box2d_lib "b2World_CollideMover";
 // Enable/disable sleep. If your application does not need sleeping, you can gain some performance
 // by disabling sleep completely at the world level.
 //
@@ -2422,9 +2441,9 @@ World_SetHitEventThreshold :: (worldId: WorldId, value: float32) -> void #c_call
 // Get the hit event speed threshold. Usually in meters per second.
 World_GetHitEventThreshold :: (worldId: WorldId) -> float32 #c_call #foreign box2d_lib "b2World_GetHitEventThreshold";
 // Register the custom filter callback. This is optional.
-World_SetCustomFilterCallback :: (worldId: WorldId, fcn: *CustomFilterCallbackFcn, _context: *void) -> void #c_call #foreign box2d_lib "b2World_SetCustomFilterCallback";
+World_SetCustomFilterCallback :: (worldId: WorldId, fcn: CustomFilterCallbackFcn, _context: *void) -> void #c_call #foreign box2d_lib "b2World_SetCustomFilterCallback";
 // Register the pre-solve and pre-continuous callbacks. This is optional.
-World_SetPreSolveCallback :: (worldId: WorldId, preSolveFcn: *PreSolveCallbackFcn, preContinuousFcn: *PreContinuousCallbackFcn, _context: *void) -> void #c_call #foreign box2d_lib "b2World_SetPreSolveCallback";
+World_SetPreSolveCallback :: (worldId: WorldId, preSolveFcn: PreSolveCallbackFcn, preContinuousFcn: PreContinuousCallbackFcn, _context: *void) -> void #c_call #foreign box2d_lib "b2World_SetPreSolveCallback";
 // Set the gravity vector for the entire world. Box2D has no concept of an up direction and this is
 // left as a decision for the application. Usually in m/s^2.
 //
@@ -2477,9 +2496,9 @@ World_SetUserData :: (worldId: WorldId, userData: *void) -> void #c_call #foreig
 // Get the user data pointer.
 World_GetUserData :: (worldId: WorldId) -> *void #c_call #foreign box2d_lib "b2World_GetUserData";
 // Set the friction callback. Passing NULL resets to default.
-World_SetFrictionCallback :: (worldId: WorldId, callback: *FrictionCallbackFcn) -> void #c_call #foreign box2d_lib "b2World_SetFrictionCallback";
+World_SetFrictionCallback :: (worldId: WorldId, callback: FrictionCallbackFcn) -> void #c_call #foreign box2d_lib "b2World_SetFrictionCallback";
 // Set the restitution callback. Passing NULL resets to default.
-World_SetRestitutionCallback :: (worldId: WorldId, callback: *RestitutionCallbackFcn) -> void #c_call #foreign box2d_lib "b2World_SetRestitutionCallback";
+World_SetRestitutionCallback :: (worldId: WorldId, callback: RestitutionCallbackFcn) -> void #c_call #foreign box2d_lib "b2World_SetRestitutionCallback";
 // Set the worker count. Must be in the range [1, B2_MAX_WORKERS]
 World_SetWorkerCount :: (worldId: WorldId, count: s32) -> void #c_call #foreign box2d_lib "b2World_SetWorkerCount";
 // Get the worker count.
@@ -3465,635 +3484,111 @@ Replay_GetBodyCount :: (player: *Replay) -> s32 #c_call #foreign box2d_lib "b2Re
 Replay_GetBodyId :: (player: *Replay, index: s32) -> BodyId #c_call #foreign box2d_lib "b2Replay_GetBodyId";
 
 #scope_file
-#assert(size_of(Version) == 12);
-#assert(align_of(Version) == 4);
-#assert(offset_of(Version, "major") == 0);
-#assert(offset_of(Version, "minor") == 4);
-#assert(offset_of(Version, "revision") == 8);
-#assert(size_of(Vec2) == 8);
-#assert(align_of(Vec2) == 4);
-#assert(offset_of(Vec2, "x") == 0);
-#assert(offset_of(Vec2, "y") == 4);
-#assert(size_of(CosSin) == 8);
-#assert(align_of(CosSin) == 4);
-#assert(offset_of(CosSin, "cosine") == 0);
-#assert(offset_of(CosSin, "sine") == 4);
-#assert(size_of(Rot) == 8);
-#assert(align_of(Rot) == 4);
-#assert(offset_of(Rot, "c") == 0);
-#assert(offset_of(Rot, "s") == 4);
-#assert(size_of(Transform) == 16);
-#assert(align_of(Transform) == 4);
-#assert(offset_of(Transform, "p") == 0);
-#assert(offset_of(Transform, "q") == 8);
-#assert(size_of(Mat22) == 16);
-#assert(align_of(Mat22) == 4);
-#assert(offset_of(Mat22, "cx") == 0);
-#assert(offset_of(Mat22, "cy") == 8);
-#assert(size_of(AABB) == 16);
-#assert(align_of(AABB) == 4);
-#assert(offset_of(AABB, "lowerBound") == 0);
-#assert(offset_of(AABB, "upperBound") == 8);
-#assert(size_of(Plane) == 12);
-#assert(align_of(Plane) == 4);
-#assert(offset_of(Plane, "normal") == 0);
-#assert(offset_of(Plane, "offset") == 8);
-#assert(size_of(SimplexCache) == 8);
-#assert(align_of(SimplexCache) == 2);
-#assert(offset_of(SimplexCache, "count") == 0);
-#assert(offset_of(SimplexCache, "indexA") == 2);
-#assert(offset_of(SimplexCache, "indexB") == 5);
-#assert(size_of(Hull) == 68);
-#assert(align_of(Hull) == 4);
-#assert(offset_of(Hull, "points") == 0);
-#assert(offset_of(Hull, "count") == 64);
-#assert(size_of(RayCastInput) == 20);
-#assert(align_of(RayCastInput) == 4);
-#assert(offset_of(RayCastInput, "origin") == 0);
-#assert(offset_of(RayCastInput, "translation") == 8);
-#assert(offset_of(RayCastInput, "maxFraction") == 16);
-#assert(size_of(ShapeProxy) == 72);
-#assert(align_of(ShapeProxy) == 4);
-#assert(offset_of(ShapeProxy, "points") == 0);
-#assert(offset_of(ShapeProxy, "count") == 64);
-#assert(offset_of(ShapeProxy, "radius") == 68);
-#assert(size_of(ShapeCastInput) == 88);
-#assert(align_of(ShapeCastInput) == 4);
-#assert(offset_of(ShapeCastInput, "proxy") == 0);
-#assert(offset_of(ShapeCastInput, "translation") == 72);
-#assert(offset_of(ShapeCastInput, "maxFraction") == 80);
-#assert(offset_of(ShapeCastInput, "canEncroach") == 84);
-#assert(size_of(CastOutput) == 28);
-#assert(align_of(CastOutput) == 4);
-#assert(offset_of(CastOutput, "normal") == 0);
-#assert(offset_of(CastOutput, "point") == 8);
-#assert(offset_of(CastOutput, "fraction") == 16);
-#assert(offset_of(CastOutput, "iterations") == 20);
-#assert(offset_of(CastOutput, "hit") == 24);
-#assert(size_of(MassData) == 16);
-#assert(align_of(MassData) == 4);
-#assert(offset_of(MassData, "mass") == 0);
-#assert(offset_of(MassData, "center") == 4);
-#assert(offset_of(MassData, "rotationalInertia") == 12);
-#assert(size_of(Circle) == 12);
-#assert(align_of(Circle) == 4);
-#assert(offset_of(Circle, "center") == 0);
-#assert(offset_of(Circle, "radius") == 8);
-#assert(size_of(Capsule) == 20);
-#assert(align_of(Capsule) == 4);
-#assert(offset_of(Capsule, "center1") == 0);
-#assert(offset_of(Capsule, "center2") == 8);
-#assert(offset_of(Capsule, "radius") == 16);
-#assert(size_of(Polygon) == 144);
-#assert(align_of(Polygon) == 4);
-#assert(offset_of(Polygon, "vertices") == 0);
-#assert(offset_of(Polygon, "normals") == 64);
-#assert(offset_of(Polygon, "centroid") == 128);
-#assert(offset_of(Polygon, "radius") == 136);
-#assert(offset_of(Polygon, "count") == 140);
-#assert(size_of(Segment) == 16);
-#assert(align_of(Segment) == 4);
-#assert(offset_of(Segment, "point1") == 0);
-#assert(offset_of(Segment, "point2") == 8);
-#assert(size_of(ChainSegment) == 36);
-#assert(align_of(ChainSegment) == 4);
-#assert(offset_of(ChainSegment, "ghost1") == 0);
-#assert(offset_of(ChainSegment, "segment") == 8);
-#assert(offset_of(ChainSegment, "ghost2") == 24);
-#assert(offset_of(ChainSegment, "chainId") == 32);
-#assert(size_of(SegmentDistanceResult) == 28);
-#assert(align_of(SegmentDistanceResult) == 4);
-#assert(offset_of(SegmentDistanceResult, "closest1") == 0);
-#assert(offset_of(SegmentDistanceResult, "closest2") == 8);
-#assert(offset_of(SegmentDistanceResult, "fraction1") == 16);
-#assert(offset_of(SegmentDistanceResult, "fraction2") == 20);
-#assert(offset_of(SegmentDistanceResult, "distanceSquared") == 24);
-#assert(size_of(DistanceInput) == 164);
-#assert(align_of(DistanceInput) == 4);
-#assert(offset_of(DistanceInput, "proxyA") == 0);
-#assert(offset_of(DistanceInput, "proxyB") == 72);
-#assert(offset_of(DistanceInput, "transform") == 144);
-#assert(offset_of(DistanceInput, "useRadii") == 160);
-#assert(size_of(DistanceOutput) == 36);
-#assert(align_of(DistanceOutput) == 4);
-#assert(offset_of(DistanceOutput, "pointA") == 0);
-#assert(offset_of(DistanceOutput, "pointB") == 8);
-#assert(offset_of(DistanceOutput, "normal") == 16);
-#assert(offset_of(DistanceOutput, "distance") == 24);
-#assert(offset_of(DistanceOutput, "iterations") == 28);
-#assert(offset_of(DistanceOutput, "simplexCount") == 32);
-#assert(size_of(SimplexVertex) == 36);
-#assert(align_of(SimplexVertex) == 4);
-#assert(offset_of(SimplexVertex, "wA") == 0);
-#assert(offset_of(SimplexVertex, "wB") == 8);
-#assert(offset_of(SimplexVertex, "w") == 16);
-#assert(offset_of(SimplexVertex, "a") == 24);
-#assert(offset_of(SimplexVertex, "indexA") == 28);
-#assert(offset_of(SimplexVertex, "indexB") == 32);
-#assert(size_of(Simplex) == 112);
-#assert(align_of(Simplex) == 4);
-#assert(offset_of(Simplex, "v1") == 0);
-#assert(offset_of(Simplex, "v2") == 36);
-#assert(offset_of(Simplex, "v3") == 72);
-#assert(offset_of(Simplex, "count") == 108);
-#assert(size_of(ShapeCastPairInput) == 176);
-#assert(align_of(ShapeCastPairInput) == 4);
-#assert(offset_of(ShapeCastPairInput, "proxyA") == 0);
-#assert(offset_of(ShapeCastPairInput, "proxyB") == 72);
-#assert(offset_of(ShapeCastPairInput, "transform") == 144);
-#assert(offset_of(ShapeCastPairInput, "translationB") == 160);
-#assert(offset_of(ShapeCastPairInput, "maxFraction") == 168);
-#assert(offset_of(ShapeCastPairInput, "canEncroach") == 172);
-#assert(size_of(Sweep) == 40);
-#assert(align_of(Sweep) == 4);
-#assert(offset_of(Sweep, "localCenter") == 0);
-#assert(offset_of(Sweep, "c1") == 8);
-#assert(offset_of(Sweep, "c2") == 16);
-#assert(offset_of(Sweep, "q1") == 24);
-#assert(offset_of(Sweep, "q2") == 32);
-#assert(size_of(TOIInput) == 228);
-#assert(align_of(TOIInput) == 4);
-#assert(offset_of(TOIInput, "proxyA") == 0);
-#assert(offset_of(TOIInput, "proxyB") == 72);
-#assert(offset_of(TOIInput, "sweepA") == 144);
-#assert(offset_of(TOIInput, "sweepB") == 184);
-#assert(offset_of(TOIInput, "maxFraction") == 224);
-#assert(size_of(TOIOutput) == 24);
-#assert(align_of(TOIOutput) == 4);
-#assert(offset_of(TOIOutput, "state") == 0);
-#assert(offset_of(TOIOutput, "point") == 4);
-#assert(offset_of(TOIOutput, "normal") == 12);
-#assert(offset_of(TOIOutput, "fraction") == 20);
-#assert(size_of(ManifoldPoint) == 44);
-#assert(align_of(ManifoldPoint) == 4);
-#assert(offset_of(ManifoldPoint, "anchorA") == 0);
-#assert(offset_of(ManifoldPoint, "anchorB") == 8);
-#assert(offset_of(ManifoldPoint, "separation") == 16);
-#assert(offset_of(ManifoldPoint, "normalImpulse") == 20);
-#assert(offset_of(ManifoldPoint, "tangentImpulse") == 24);
-#assert(offset_of(ManifoldPoint, "totalNormalImpulse") == 28);
-#assert(offset_of(ManifoldPoint, "normalVelocity") == 32);
-#assert(offset_of(ManifoldPoint, "baseSeparation") == 36);
-#assert(offset_of(ManifoldPoint, "id") == 40);
-#assert(offset_of(ManifoldPoint, "persisted") == 42);
-#assert(size_of(Manifold) == 104);
-#assert(align_of(Manifold) == 4);
-#assert(offset_of(Manifold, "normal") == 0);
-#assert(offset_of(Manifold, "rollingImpulse") == 8);
-#assert(offset_of(Manifold, "points") == 12);
-#assert(offset_of(Manifold, "pointCount") == 100);
-#assert(size_of(LocalManifoldPoint) == 16);
-#assert(align_of(LocalManifoldPoint) == 4);
-#assert(offset_of(LocalManifoldPoint, "point") == 0);
-#assert(offset_of(LocalManifoldPoint, "separation") == 8);
-#assert(offset_of(LocalManifoldPoint, "id") == 12);
-#assert(size_of(LocalManifold) == 44);
-#assert(align_of(LocalManifold) == 4);
-#assert(offset_of(LocalManifold, "normal") == 0);
-#assert(offset_of(LocalManifold, "points") == 8);
-#assert(offset_of(LocalManifold, "pointCount") == 40);
-#assert(size_of(TreeStats) == 8);
-#assert(align_of(TreeStats) == 4);
-#assert(offset_of(TreeStats, "nodeVisits") == 0);
-#assert(offset_of(TreeStats, "leafVisits") == 4);
-#assert(size_of(BoxCastInput) == 28);
-#assert(align_of(BoxCastInput) == 4);
-#assert(offset_of(BoxCastInput, "box") == 0);
-#assert(offset_of(BoxCastInput, "translation") == 16);
-#assert(offset_of(BoxCastInput, "maxFraction") == 24);
-#assert(size_of(PlaneResult) == 24);
-#assert(align_of(PlaneResult) == 4);
-#assert(offset_of(PlaneResult, "plane") == 0);
-#assert(offset_of(PlaneResult, "point") == 12);
-#assert(offset_of(PlaneResult, "hit") == 20);
-#assert(size_of(CollisionPlane) == 24);
-#assert(align_of(CollisionPlane) == 4);
-#assert(offset_of(CollisionPlane, "plane") == 0);
-#assert(offset_of(CollisionPlane, "pushLimit") == 12);
-#assert(offset_of(CollisionPlane, "push") == 16);
-#assert(offset_of(CollisionPlane, "clipVelocity") == 20);
-#assert(size_of(PlaneSolverResult) == 12);
-#assert(align_of(PlaneSolverResult) == 4);
-#assert(offset_of(PlaneSolverResult, "delta") == 0);
-#assert(offset_of(PlaneSolverResult, "iterationCount") == 8);
-#assert(size_of(WorldId) == 4);
-#assert(align_of(WorldId) == 2);
-#assert(offset_of(WorldId, "index1") == 0);
-#assert(offset_of(WorldId, "generation") == 2);
-#assert(size_of(BodyId) == 8);
-#assert(align_of(BodyId) == 4);
-#assert(offset_of(BodyId, "index1") == 0);
-#assert(offset_of(BodyId, "world0") == 4);
-#assert(offset_of(BodyId, "generation") == 6);
-#assert(size_of(ShapeId) == 8);
-#assert(align_of(ShapeId) == 4);
-#assert(offset_of(ShapeId, "index1") == 0);
-#assert(offset_of(ShapeId, "world0") == 4);
-#assert(offset_of(ShapeId, "generation") == 6);
-#assert(size_of(ChainId) == 8);
-#assert(align_of(ChainId) == 4);
-#assert(offset_of(ChainId, "index1") == 0);
-#assert(offset_of(ChainId, "world0") == 4);
-#assert(offset_of(ChainId, "generation") == 6);
-#assert(size_of(JointId) == 8);
-#assert(align_of(JointId) == 4);
-#assert(offset_of(JointId, "index1") == 0);
-#assert(offset_of(JointId, "world0") == 4);
-#assert(offset_of(JointId, "generation") == 6);
-#assert(size_of(ContactId) == 12);
-#assert(align_of(ContactId) == 4);
-#assert(offset_of(ContactId, "index1") == 0);
-#assert(offset_of(ContactId, "world0") == 4);
-#assert(offset_of(ContactId, "padding") == 6);
-#assert(offset_of(ContactId, "generation") == 8);
-#assert(size_of(RayResult) == 40);
-#assert(align_of(RayResult) == 4);
-#assert(offset_of(RayResult, "shapeId") == 0);
-#assert(offset_of(RayResult, "point") == 8);
-#assert(offset_of(RayResult, "normal") == 16);
-#assert(offset_of(RayResult, "fraction") == 24);
-#assert(offset_of(RayResult, "nodeVisits") == 28);
-#assert(offset_of(RayResult, "leafVisits") == 32);
-#assert(offset_of(RayResult, "hit") == 36);
-#assert(size_of(Capacity) == 24);
-#assert(align_of(Capacity) == 4);
-#assert(offset_of(Capacity, "staticShapeCount") == 0);
-#assert(offset_of(Capacity, "dynamicShapeCount") == 4);
-#assert(offset_of(Capacity, "staticBodyCount") == 8);
-#assert(offset_of(Capacity, "dynamicBodyCount") == 12);
-#assert(offset_of(Capacity, "contactCount") == 16);
-#assert(offset_of(Capacity, "arenaByteCount") == 20);
-#assert(size_of(WorldDef) == 128);
-#assert(align_of(WorldDef) == 8);
-#assert(offset_of(WorldDef, "gravity") == 0);
-#assert(offset_of(WorldDef, "restitutionThreshold") == 8);
-#assert(offset_of(WorldDef, "restitutionIterations") == 12);
-#assert(offset_of(WorldDef, "enableRestitutionPropagation") == 16);
-#assert(offset_of(WorldDef, "hitEventThreshold") == 20);
-#assert(offset_of(WorldDef, "contactHertz") == 24);
-#assert(offset_of(WorldDef, "contactDampingRatio") == 28);
-#assert(offset_of(WorldDef, "contactSpeed") == 32);
-#assert(offset_of(WorldDef, "maximumLinearSpeed") == 36);
-#assert(offset_of(WorldDef, "frictionCallback") == 40);
-#assert(offset_of(WorldDef, "restitutionCallback") == 48);
-#assert(offset_of(WorldDef, "enableSleep") == 56);
-#assert(offset_of(WorldDef, "enableContinuous") == 57);
-#assert(offset_of(WorldDef, "workerCount") == 60);
-#assert(offset_of(WorldDef, "enqueueTask") == 64);
-#assert(offset_of(WorldDef, "finishTask") == 72);
-#assert(offset_of(WorldDef, "userTaskContext") == 80);
-#assert(offset_of(WorldDef, "userData") == 88);
-#assert(offset_of(WorldDef, "capacity") == 96);
-#assert(offset_of(WorldDef, "internalValue") == 120);
-#assert(size_of(MotionLocks) == 3);
-#assert(align_of(MotionLocks) == 1);
-#assert(offset_of(MotionLocks, "linearX") == 0);
-#assert(offset_of(MotionLocks, "linearY") == 1);
-#assert(offset_of(MotionLocks, "angularZ") == 2);
-#assert(size_of(BodyDef) == 88);
-#assert(align_of(BodyDef) == 8);
-#assert(offset_of(BodyDef, "type") == 0);
-#assert(offset_of(BodyDef, "position") == 4);
-#assert(offset_of(BodyDef, "rotation") == 12);
-#assert(offset_of(BodyDef, "linearVelocity") == 20);
-#assert(offset_of(BodyDef, "angularVelocity") == 28);
-#assert(offset_of(BodyDef, "linearDamping") == 32);
-#assert(offset_of(BodyDef, "angularDamping") == 36);
-#assert(offset_of(BodyDef, "gravityScale") == 40);
-#assert(offset_of(BodyDef, "sleepThreshold") == 44);
-#assert(offset_of(BodyDef, "safetyFactor") == 48);
-#assert(offset_of(BodyDef, "name") == 56);
-#assert(offset_of(BodyDef, "userData") == 64);
-#assert(offset_of(BodyDef, "motionLocks") == 72);
-#assert(offset_of(BodyDef, "enableSleep") == 75);
-#assert(offset_of(BodyDef, "isAwake") == 76);
-#assert(offset_of(BodyDef, "isBullet") == 77);
-#assert(offset_of(BodyDef, "isEnabled") == 78);
-#assert(offset_of(BodyDef, "allowFastRotation") == 79);
-#assert(offset_of(BodyDef, "enableContactRecycling") == 80);
-#assert(offset_of(BodyDef, "internalValue") == 84);
-#assert(size_of(Filter) == 24);
-#assert(align_of(Filter) == 8);
-#assert(offset_of(Filter, "categoryBits") == 0);
-#assert(offset_of(Filter, "maskBits") == 8);
-#assert(offset_of(Filter, "groupIndex") == 16);
-#assert(size_of(QueryFilter) == 16);
-#assert(align_of(QueryFilter) == 8);
-#assert(offset_of(QueryFilter, "categoryBits") == 0);
-#assert(offset_of(QueryFilter, "maskBits") == 8);
-#assert(size_of(SurfaceMaterial) == 32);
-#assert(align_of(SurfaceMaterial) == 8);
-#assert(offset_of(SurfaceMaterial, "friction") == 0);
-#assert(offset_of(SurfaceMaterial, "restitution") == 4);
-#assert(offset_of(SurfaceMaterial, "rollingResistance") == 8);
-#assert(offset_of(SurfaceMaterial, "tangentSpeed") == 12);
-#assert(offset_of(SurfaceMaterial, "userMaterialId") == 16);
-#assert(offset_of(SurfaceMaterial, "customColor") == 24);
-#assert(size_of(ShapeDef) == 88);
-#assert(align_of(ShapeDef) == 8);
-#assert(offset_of(ShapeDef, "userData") == 0);
-#assert(offset_of(ShapeDef, "material") == 8);
-#assert(offset_of(ShapeDef, "density") == 40);
-#assert(offset_of(ShapeDef, "filter") == 48);
-#assert(offset_of(ShapeDef, "enableCustomFiltering") == 72);
-#assert(offset_of(ShapeDef, "isSensor") == 73);
-#assert(offset_of(ShapeDef, "enableSensorEvents") == 74);
-#assert(offset_of(ShapeDef, "enableContactEvents") == 75);
-#assert(offset_of(ShapeDef, "enableHitEvents") == 76);
-#assert(offset_of(ShapeDef, "enablePreSolveEvents") == 77);
-#assert(offset_of(ShapeDef, "invokeContactCreation") == 78);
-#assert(offset_of(ShapeDef, "updateBodyMass") == 79);
-#assert(offset_of(ShapeDef, "internalValue") == 80);
-#assert(size_of(ChainDef) == 88);
-#assert(align_of(ChainDef) == 8);
-#assert(offset_of(ChainDef, "userData") == 0);
-#assert(offset_of(ChainDef, "points") == 8);
-#assert(offset_of(ChainDef, "pointCount") == 16);
-#assert(offset_of(ChainDef, "ghost1") == 20);
-#assert(offset_of(ChainDef, "ghost2") == 28);
-#assert(offset_of(ChainDef, "materials") == 40);
-#assert(offset_of(ChainDef, "materialCount") == 48);
-#assert(offset_of(ChainDef, "filter") == 56);
-#assert(offset_of(ChainDef, "isLoop") == 80);
-#assert(offset_of(ChainDef, "enableSensorEvents") == 81);
-#assert(offset_of(ChainDef, "internalValue") == 84);
-#assert(size_of(Profile) == 92);
-#assert(align_of(Profile) == 4);
-#assert(offset_of(Profile, "step") == 0);
-#assert(offset_of(Profile, "pairs") == 4);
-#assert(offset_of(Profile, "collide") == 8);
-#assert(offset_of(Profile, "solve") == 12);
-#assert(offset_of(Profile, "solverSetup") == 16);
-#assert(offset_of(Profile, "constraints") == 20);
-#assert(offset_of(Profile, "prepareConstraints") == 24);
-#assert(offset_of(Profile, "integrateVelocities") == 28);
-#assert(offset_of(Profile, "warmStart") == 32);
-#assert(offset_of(Profile, "solveImpulses") == 36);
-#assert(offset_of(Profile, "integratePositions") == 40);
-#assert(offset_of(Profile, "relaxImpulses") == 44);
-#assert(offset_of(Profile, "restitution") == 48);
-#assert(offset_of(Profile, "storeImpulses") == 52);
-#assert(offset_of(Profile, "splitIslands") == 56);
-#assert(offset_of(Profile, "transforms") == 60);
-#assert(offset_of(Profile, "sensorHits") == 64);
-#assert(offset_of(Profile, "jointEvents") == 68);
-#assert(offset_of(Profile, "hitEvents") == 72);
-#assert(offset_of(Profile, "refit") == 76);
-#assert(offset_of(Profile, "bullets") == 80);
-#assert(offset_of(Profile, "sleepIslands") == 84);
-#assert(offset_of(Profile, "sensors") == 88);
-#assert(size_of(Counters) == 152);
-#assert(align_of(Counters) == 8);
-#assert(offset_of(Counters, "byteCount") == 0);
-#assert(offset_of(Counters, "bodyCount") == 8);
-#assert(offset_of(Counters, "shapeCount") == 12);
-#assert(offset_of(Counters, "contactCount") == 16);
-#assert(offset_of(Counters, "jointCount") == 20);
-#assert(offset_of(Counters, "islandCount") == 24);
-#assert(offset_of(Counters, "stackUsed") == 28);
-#assert(offset_of(Counters, "staticTreeHeight") == 32);
-#assert(offset_of(Counters, "treeHeight") == 36);
-#assert(offset_of(Counters, "taskCount") == 40);
-#assert(offset_of(Counters, "colorCounts") == 44);
-#assert(offset_of(Counters, "awakeContactCount") == 140);
-#assert(offset_of(Counters, "recycledContactCount") == 144);
-#assert(size_of(JointDef) == 80);
-#assert(align_of(JointDef) == 8);
-#assert(offset_of(JointDef, "userData") == 0);
-#assert(offset_of(JointDef, "bodyIdA") == 8);
-#assert(offset_of(JointDef, "bodyIdB") == 16);
-#assert(offset_of(JointDef, "localFrameA") == 24);
-#assert(offset_of(JointDef, "localFrameB") == 40);
-#assert(offset_of(JointDef, "forceThreshold") == 56);
-#assert(offset_of(JointDef, "torqueThreshold") == 60);
-#assert(offset_of(JointDef, "constraintHertz") == 64);
-#assert(offset_of(JointDef, "constraintDampingRatio") == 68);
-#assert(offset_of(JointDef, "drawScale") == 72);
-#assert(offset_of(JointDef, "collideConnected") == 76);
-#assert(size_of(DistanceJointDef) == 136);
-#assert(align_of(DistanceJointDef) == 8);
-#assert(offset_of(DistanceJointDef, "base") == 0);
-#assert(offset_of(DistanceJointDef, "length") == 80);
-#assert(offset_of(DistanceJointDef, "enableSpring") == 84);
-#assert(offset_of(DistanceJointDef, "lowerSpringForce") == 88);
-#assert(offset_of(DistanceJointDef, "upperSpringForce") == 92);
-#assert(offset_of(DistanceJointDef, "hertz") == 96);
-#assert(offset_of(DistanceJointDef, "dampingRatio") == 100);
-#assert(offset_of(DistanceJointDef, "enableLimit") == 104);
-#assert(offset_of(DistanceJointDef, "minLength") == 108);
-#assert(offset_of(DistanceJointDef, "maxLength") == 112);
-#assert(offset_of(DistanceJointDef, "enableMotor") == 116);
-#assert(offset_of(DistanceJointDef, "maxMotorForce") == 120);
-#assert(offset_of(DistanceJointDef, "motorSpeed") == 124);
-#assert(offset_of(DistanceJointDef, "internalValue") == 128);
-#assert(size_of(FilterJointDef) == 88);
-#assert(align_of(FilterJointDef) == 8);
-#assert(offset_of(FilterJointDef, "base") == 0);
-#assert(offset_of(FilterJointDef, "internalValue") == 80);
-#assert(size_of(MotorJointDef) == 128);
-#assert(align_of(MotorJointDef) == 8);
-#assert(offset_of(MotorJointDef, "base") == 0);
-#assert(offset_of(MotorJointDef, "linearVelocity") == 80);
-#assert(offset_of(MotorJointDef, "maxVelocityForce") == 88);
-#assert(offset_of(MotorJointDef, "angularVelocity") == 92);
-#assert(offset_of(MotorJointDef, "maxVelocityTorque") == 96);
-#assert(offset_of(MotorJointDef, "linearHertz") == 100);
-#assert(offset_of(MotorJointDef, "linearDampingRatio") == 104);
-#assert(offset_of(MotorJointDef, "maxSpringForce") == 108);
-#assert(offset_of(MotorJointDef, "angularHertz") == 112);
-#assert(offset_of(MotorJointDef, "angularDampingRatio") == 116);
-#assert(offset_of(MotorJointDef, "maxSpringTorque") == 120);
-#assert(offset_of(MotorJointDef, "internalValue") == 124);
-#assert(size_of(MoverJointDef) == 104);
-#assert(align_of(MoverJointDef) == 8);
-#assert(offset_of(MoverJointDef, "base") == 0);
-#assert(offset_of(MoverJointDef, "linearVelocity") == 80);
-#assert(offset_of(MoverJointDef, "maxVelocityForce") == 88);
-#assert(offset_of(MoverJointDef, "internalValue") == 96);
-#assert(size_of(PogoJointDef) == 120);
-#assert(align_of(PogoJointDef) == 8);
-#assert(offset_of(PogoJointDef, "base") == 0);
-#assert(offset_of(PogoJointDef, "normal") == 80);
-#assert(offset_of(PogoJointDef, "hertz") == 88);
-#assert(offset_of(PogoJointDef, "dampingRatio") == 92);
-#assert(offset_of(PogoJointDef, "restLength") == 96);
-#assert(offset_of(PogoJointDef, "maxTensionForce") == 100);
-#assert(offset_of(PogoJointDef, "maxCompressionForce") == 104);
-#assert(offset_of(PogoJointDef, "impulse") == 108);
-#assert(offset_of(PogoJointDef, "velocity") == 112);
-#assert(offset_of(PogoJointDef, "internalValue") == 116);
-#assert(size_of(PrismaticJointDef) == 128);
-#assert(align_of(PrismaticJointDef) == 8);
-#assert(offset_of(PrismaticJointDef, "base") == 0);
-#assert(offset_of(PrismaticJointDef, "enableSpring") == 80);
-#assert(offset_of(PrismaticJointDef, "hertz") == 84);
-#assert(offset_of(PrismaticJointDef, "dampingRatio") == 88);
-#assert(offset_of(PrismaticJointDef, "targetTranslation") == 92);
-#assert(offset_of(PrismaticJointDef, "enableLimit") == 96);
-#assert(offset_of(PrismaticJointDef, "lowerTranslation") == 100);
-#assert(offset_of(PrismaticJointDef, "upperTranslation") == 104);
-#assert(offset_of(PrismaticJointDef, "enableMotor") == 108);
-#assert(offset_of(PrismaticJointDef, "maxMotorForce") == 112);
-#assert(offset_of(PrismaticJointDef, "motorSpeed") == 116);
-#assert(offset_of(PrismaticJointDef, "internalValue") == 120);
-#assert(size_of(RevoluteJointDef) == 128);
-#assert(align_of(RevoluteJointDef) == 8);
-#assert(offset_of(RevoluteJointDef, "base") == 0);
-#assert(offset_of(RevoluteJointDef, "targetAngle") == 80);
-#assert(offset_of(RevoluteJointDef, "enableSpring") == 84);
-#assert(offset_of(RevoluteJointDef, "hertz") == 88);
-#assert(offset_of(RevoluteJointDef, "dampingRatio") == 92);
-#assert(offset_of(RevoluteJointDef, "enableLimit") == 96);
-#assert(offset_of(RevoluteJointDef, "lowerAngle") == 100);
-#assert(offset_of(RevoluteJointDef, "upperAngle") == 104);
-#assert(offset_of(RevoluteJointDef, "enableMotor") == 108);
-#assert(offset_of(RevoluteJointDef, "maxMotorTorque") == 112);
-#assert(offset_of(RevoluteJointDef, "motorSpeed") == 116);
-#assert(offset_of(RevoluteJointDef, "internalValue") == 120);
-#assert(size_of(WeldJointDef) == 104);
-#assert(align_of(WeldJointDef) == 8);
-#assert(offset_of(WeldJointDef, "base") == 0);
-#assert(offset_of(WeldJointDef, "linearHertz") == 80);
-#assert(offset_of(WeldJointDef, "angularHertz") == 84);
-#assert(offset_of(WeldJointDef, "linearDampingRatio") == 88);
-#assert(offset_of(WeldJointDef, "angularDampingRatio") == 92);
-#assert(offset_of(WeldJointDef, "internalValue") == 96);
-#assert(size_of(WheelJointDef) == 120);
-#assert(align_of(WheelJointDef) == 8);
-#assert(offset_of(WheelJointDef, "base") == 0);
-#assert(offset_of(WheelJointDef, "enableSpring") == 80);
-#assert(offset_of(WheelJointDef, "hertz") == 84);
-#assert(offset_of(WheelJointDef, "dampingRatio") == 88);
-#assert(offset_of(WheelJointDef, "enableLimit") == 92);
-#assert(offset_of(WheelJointDef, "lowerTranslation") == 96);
-#assert(offset_of(WheelJointDef, "upperTranslation") == 100);
-#assert(offset_of(WheelJointDef, "enableMotor") == 104);
-#assert(offset_of(WheelJointDef, "maxMotorTorque") == 108);
-#assert(offset_of(WheelJointDef, "motorSpeed") == 112);
-#assert(offset_of(WheelJointDef, "internalValue") == 116);
-#assert(size_of(ExplosionDef) == 32);
-#assert(align_of(ExplosionDef) == 8);
-#assert(offset_of(ExplosionDef, "maskBits") == 0);
-#assert(offset_of(ExplosionDef, "position") == 8);
-#assert(offset_of(ExplosionDef, "radius") == 16);
-#assert(offset_of(ExplosionDef, "falloff") == 20);
-#assert(offset_of(ExplosionDef, "impulsePerLength") == 24);
-#assert(size_of(SensorBeginTouchEvent) == 16);
-#assert(align_of(SensorBeginTouchEvent) == 4);
-#assert(offset_of(SensorBeginTouchEvent, "sensorShapeId") == 0);
-#assert(offset_of(SensorBeginTouchEvent, "visitorShapeId") == 8);
-#assert(size_of(SensorEndTouchEvent) == 16);
-#assert(align_of(SensorEndTouchEvent) == 4);
-#assert(offset_of(SensorEndTouchEvent, "sensorShapeId") == 0);
-#assert(offset_of(SensorEndTouchEvent, "visitorShapeId") == 8);
-#assert(size_of(SensorEvents) == 24);
-#assert(align_of(SensorEvents) == 8);
-#assert(offset_of(SensorEvents, "beginEvents") == 0);
-#assert(offset_of(SensorEvents, "endEvents") == 8);
-#assert(offset_of(SensorEvents, "beginCount") == 16);
-#assert(offset_of(SensorEvents, "endCount") == 20);
-#assert(size_of(ContactBeginTouchEvent) == 28);
-#assert(align_of(ContactBeginTouchEvent) == 4);
-#assert(offset_of(ContactBeginTouchEvent, "shapeIdA") == 0);
-#assert(offset_of(ContactBeginTouchEvent, "shapeIdB") == 8);
-#assert(offset_of(ContactBeginTouchEvent, "contactId") == 16);
-#assert(size_of(ContactEndTouchEvent) == 28);
-#assert(align_of(ContactEndTouchEvent) == 4);
-#assert(offset_of(ContactEndTouchEvent, "shapeIdA") == 0);
-#assert(offset_of(ContactEndTouchEvent, "shapeIdB") == 8);
-#assert(offset_of(ContactEndTouchEvent, "contactId") == 16);
-#assert(size_of(ContactHitEvent) == 48);
-#assert(align_of(ContactHitEvent) == 4);
-#assert(offset_of(ContactHitEvent, "shapeIdA") == 0);
-#assert(offset_of(ContactHitEvent, "shapeIdB") == 8);
-#assert(offset_of(ContactHitEvent, "contactId") == 16);
-#assert(offset_of(ContactHitEvent, "point") == 28);
-#assert(offset_of(ContactHitEvent, "normal") == 36);
-#assert(offset_of(ContactHitEvent, "approachSpeed") == 44);
-#assert(size_of(ContactEvents) == 40);
-#assert(align_of(ContactEvents) == 8);
-#assert(offset_of(ContactEvents, "beginEvents") == 0);
-#assert(offset_of(ContactEvents, "endEvents") == 8);
-#assert(offset_of(ContactEvents, "hitEvents") == 16);
-#assert(offset_of(ContactEvents, "beginCount") == 24);
-#assert(offset_of(ContactEvents, "endCount") == 28);
-#assert(offset_of(ContactEvents, "hitCount") == 32);
-#assert(size_of(BodyMoveEvent) == 40);
-#assert(align_of(BodyMoveEvent) == 8);
-#assert(offset_of(BodyMoveEvent, "userData") == 0);
-#assert(offset_of(BodyMoveEvent, "transform") == 8);
-#assert(offset_of(BodyMoveEvent, "bodyId") == 24);
-#assert(offset_of(BodyMoveEvent, "fellAsleep") == 32);
-#assert(size_of(BodyEvents) == 16);
-#assert(align_of(BodyEvents) == 8);
-#assert(offset_of(BodyEvents, "moveEvents") == 0);
-#assert(offset_of(BodyEvents, "moveCount") == 8);
-#assert(size_of(JointEvent) == 16);
-#assert(align_of(JointEvent) == 8);
-#assert(offset_of(JointEvent, "jointId") == 0);
-#assert(offset_of(JointEvent, "userData") == 8);
-#assert(size_of(JointEvents) == 16);
-#assert(align_of(JointEvents) == 8);
-#assert(offset_of(JointEvents, "jointEvents") == 0);
-#assert(offset_of(JointEvents, "count") == 8);
-#assert(size_of(ContactData) == 132);
-#assert(align_of(ContactData) == 4);
-#assert(offset_of(ContactData, "contactId") == 0);
-#assert(offset_of(ContactData, "shapeIdA") == 12);
-#assert(offset_of(ContactData, "shapeIdB") == 20);
-#assert(offset_of(ContactData, "manifold") == 28);
-#assert(size_of(DebugDraw) == 128);
-#assert(align_of(DebugDraw) == 8);
-#assert(offset_of(DebugDraw, "DrawPolygonFcn") == 0);
-#assert(offset_of(DebugDraw, "DrawSolidPolygonFcn") == 8);
-#assert(offset_of(DebugDraw, "DrawCircleFcn") == 16);
-#assert(offset_of(DebugDraw, "DrawSolidCircleFcn") == 24);
-#assert(offset_of(DebugDraw, "DrawSolidCapsuleFcn") == 32);
-#assert(offset_of(DebugDraw, "DrawLineFcn") == 40);
-#assert(offset_of(DebugDraw, "DrawTransformFcn") == 48);
-#assert(offset_of(DebugDraw, "DrawPointFcn") == 56);
-#assert(offset_of(DebugDraw, "DrawStringFcn") == 64);
-#assert(offset_of(DebugDraw, "DrawBoundsFcn") == 72);
-#assert(offset_of(DebugDraw, "drawingBounds") == 80);
-#assert(offset_of(DebugDraw, "forceScale") == 96);
-#assert(offset_of(DebugDraw, "jointScale") == 100);
-#assert(offset_of(DebugDraw, "drawContacts") == 104);
-#assert(offset_of(DebugDraw, "drawAnchorA") == 105);
-#assert(offset_of(DebugDraw, "drawShapes") == 106);
-#assert(offset_of(DebugDraw, "drawChainNormals") == 107);
-#assert(offset_of(DebugDraw, "drawJoints") == 108);
-#assert(offset_of(DebugDraw, "drawJointExtras") == 109);
-#assert(offset_of(DebugDraw, "drawBounds") == 110);
-#assert(offset_of(DebugDraw, "drawMass") == 111);
-#assert(offset_of(DebugDraw, "drawBodyNames") == 112);
-#assert(offset_of(DebugDraw, "drawGraphColors") == 113);
-#assert(offset_of(DebugDraw, "drawContactFeatures") == 114);
-#assert(offset_of(DebugDraw, "drawContactNormals") == 115);
-#assert(offset_of(DebugDraw, "drawContactForces") == 116);
-#assert(offset_of(DebugDraw, "drawFrictionForces") == 117);
-#assert(offset_of(DebugDraw, "drawIslands") == 118);
-#assert(offset_of(DebugDraw, "_context") == 120);
-#assert(size_of(ReplayInfo) == 36);
-#assert(align_of(ReplayInfo) == 4);
-#assert(offset_of(ReplayInfo, "frameCount") == 0);
-#assert(offset_of(ReplayInfo, "workerCount") == 4);
-#assert(offset_of(ReplayInfo, "timeStep") == 8);
-#assert(offset_of(ReplayInfo, "subStepCount") == 12);
-#assert(offset_of(ReplayInfo, "lengthScale") == 16);
-#assert(offset_of(ReplayInfo, "bounds") == 20);
-#assert(size_of(ReplayQueryInfo) == 64);
-#assert(align_of(ReplayQueryInfo) == 8);
-#assert(offset_of(ReplayQueryInfo, "type") == 0);
-#assert(offset_of(ReplayQueryInfo, "filter") == 8);
-#assert(offset_of(ReplayQueryInfo, "aabb") == 24);
-#assert(offset_of(ReplayQueryInfo, "origin") == 40);
-#assert(offset_of(ReplayQueryInfo, "translation") == 48);
-#assert(offset_of(ReplayQueryInfo, "hitCount") == 56);
-#assert(size_of(ReplayQueryHit) == 28);
-#assert(align_of(ReplayQueryHit) == 4);
-#assert(offset_of(ReplayQueryHit, "shapeId") == 0);
-#assert(offset_of(ReplayQueryHit, "point") == 8);
-#assert(offset_of(ReplayQueryHit, "normal") == 16);
-#assert(offset_of(ReplayQueryHit, "fraction") == 24);
+#run check_layout(type_info(Layout_Of(Version)), 12, 4, string.["major", "minor", "revision"], int.[0, 4, 8]);
+#run check_layout(type_info(Layout_Of(Vec2)), 8, 4, string.["x", "y"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(CosSin)), 8, 4, string.["cosine", "sine"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(Rot)), 8, 4, string.["c", "s"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(Transform)), 16, 4, string.["p", "q"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(Mat22)), 16, 4, string.["cx", "cy"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(AABB)), 16, 4, string.["lowerBound", "upperBound"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(Plane)), 12, 4, string.["normal", "offset"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(SimplexCache)), 8, 2, string.["count", "indexA", "indexB"], int.[0, 2, 5]);
+#run check_layout(type_info(Layout_Of(Hull)), 68, 4, string.["points", "count"], int.[0, 64]);
+#run check_layout(type_info(Layout_Of(RayCastInput)), 20, 4, string.["origin", "translation", "maxFraction"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(ShapeProxy)), 72, 4, string.["points", "count", "radius"], int.[0, 64, 68]);
+#run check_layout(type_info(Layout_Of(ShapeCastInput)), 88, 4, string.["proxy", "translation", "maxFraction", "canEncroach"], int.[0, 72, 80, 84]);
+#run check_layout(type_info(Layout_Of(CastOutput)), 28, 4, string.["normal", "point", "fraction", "iterations", "hit"], int.[0, 8, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(MassData)), 16, 4, string.["mass", "center", "rotationalInertia"], int.[0, 4, 12]);
+#run check_layout(type_info(Layout_Of(Circle)), 12, 4, string.["center", "radius"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(Capsule)), 20, 4, string.["center1", "center2", "radius"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(Polygon)), 144, 4, string.["vertices", "normals", "centroid", "radius", "count"], int.[0, 64, 128, 136, 140]);
+#run check_layout(type_info(Layout_Of(Segment)), 16, 4, string.["point1", "point2"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(ChainSegment)), 36, 4, string.["ghost1", "segment", "ghost2", "chainId"], int.[0, 8, 24, 32]);
+#run check_layout(type_info(Layout_Of(SegmentDistanceResult)), 28, 4, string.["closest1", "closest2", "fraction1", "fraction2", "distanceSquared"], int.[0, 8, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(DistanceInput)), 164, 4, string.["proxyA", "proxyB", "transform", "useRadii"], int.[0, 72, 144, 160]);
+#run check_layout(type_info(Layout_Of(DistanceOutput)), 36, 4, string.["pointA", "pointB", "normal", "distance", "iterations", "simplexCount"], int.[0, 8, 16, 24, 28, 32]);
+#run check_layout(type_info(Layout_Of(SimplexVertex)), 36, 4, string.["wA", "wB", "w", "a", "indexA", "indexB"], int.[0, 8, 16, 24, 28, 32]);
+#run check_layout(type_info(Layout_Of(Simplex)), 112, 4, string.["v1", "v2", "v3", "count"], int.[0, 36, 72, 108]);
+#run check_layout(type_info(Layout_Of(ShapeCastPairInput)), 176, 4, string.["proxyA", "proxyB", "transform", "translationB", "maxFraction", "canEncroach"], int.[0, 72, 144, 160, 168, 172]);
+#run check_layout(type_info(Layout_Of(Sweep)), 40, 4, string.["localCenter", "c1", "c2", "q1", "q2"], int.[0, 8, 16, 24, 32]);
+#run check_layout(type_info(Layout_Of(TOIInput)), 228, 4, string.["proxyA", "proxyB", "sweepA", "sweepB", "maxFraction"], int.[0, 72, 144, 184, 224]);
+#run check_layout(type_info(Layout_Of(TOIOutput)), 24, 4, string.["state", "point", "normal", "fraction"], int.[0, 4, 12, 20]);
+#run check_layout(type_info(Layout_Of(ManifoldPoint)), 44, 4, string.["anchorA", "anchorB", "separation", "normalImpulse", "tangentImpulse", "totalNormalImpulse", "normalVelocity", "baseSeparation", "id", "persisted"], int.[0, 8, 16, 20, 24, 28, 32, 36, 40, 42]);
+#run check_layout(type_info(Layout_Of(Manifold)), 104, 4, string.["normal", "rollingImpulse", "points", "pointCount"], int.[0, 8, 12, 100]);
+#run check_layout(type_info(Layout_Of(LocalManifoldPoint)), 16, 4, string.["point", "separation", "id"], int.[0, 8, 12]);
+#run check_layout(type_info(Layout_Of(LocalManifold)), 44, 4, string.["normal", "points", "pointCount"], int.[0, 8, 40]);
+#run check_layout(type_info(Layout_Of(TreeStats)), 8, 4, string.["nodeVisits", "leafVisits"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(BoxCastInput)), 28, 4, string.["box", "translation", "maxFraction"], int.[0, 16, 24]);
+#run check_layout(type_info(Layout_Of(PlaneResult)), 24, 4, string.["plane", "point", "hit"], int.[0, 12, 20]);
+#run check_layout(type_info(Layout_Of(CollisionPlane)), 24, 4, string.["plane", "pushLimit", "push", "clipVelocity"], int.[0, 12, 16, 20]);
+#run check_layout(type_info(Layout_Of(PlaneSolverResult)), 12, 4, string.["delta", "iterationCount"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(WorldId)), 4, 2, string.["index1", "generation"], int.[0, 2]);
+#run check_layout(type_info(Layout_Of(BodyId)), 8, 4, string.["index1", "world0", "generation"], int.[0, 4, 6]);
+#run check_layout(type_info(Layout_Of(ShapeId)), 8, 4, string.["index1", "world0", "generation"], int.[0, 4, 6]);
+#run check_layout(type_info(Layout_Of(ChainId)), 8, 4, string.["index1", "world0", "generation"], int.[0, 4, 6]);
+#run check_layout(type_info(Layout_Of(JointId)), 8, 4, string.["index1", "world0", "generation"], int.[0, 4, 6]);
+#run check_layout(type_info(Layout_Of(ContactId)), 12, 4, string.["index1", "world0", "padding", "generation"], int.[0, 4, 6, 8]);
+#run check_layout(type_info(Layout_Of(RayResult)), 40, 4, string.["shapeId", "point", "normal", "fraction", "nodeVisits", "leafVisits", "hit"], int.[0, 8, 16, 24, 28, 32, 36]);
+#run check_layout(type_info(Layout_Of(Capacity)), 24, 4, string.["staticShapeCount", "dynamicShapeCount", "staticBodyCount", "dynamicBodyCount", "contactCount", "arenaByteCount"], int.[0, 4, 8, 12, 16, 20]);
+#run check_layout(type_info(Layout_Of(WorldDef)), 128, 8, string.["gravity", "restitutionThreshold", "restitutionIterations", "enableRestitutionPropagation", "hitEventThreshold", "contactHertz", "contactDampingRatio", "contactSpeed", "maximumLinearSpeed", "frictionCallback", "restitutionCallback", "enableSleep", "enableContinuous", "workerCount", "enqueueTask", "finishTask", "userTaskContext", "userData", "capacity", "internalValue"], int.[0, 8, 12, 16, 20, 24, 28, 32, 36, 40, 48, 56, 57, 60, 64, 72, 80, 88, 96, 120]);
+#run check_layout(type_info(Layout_Of(MotionLocks)), 3, 1, string.["linearX", "linearY", "angularZ"], int.[0, 1, 2]);
+#run check_layout(type_info(Layout_Of(BodyDef)), 88, 8, string.["type", "position", "rotation", "linearVelocity", "angularVelocity", "linearDamping", "angularDamping", "gravityScale", "sleepThreshold", "safetyFactor", "name", "userData", "motionLocks", "enableSleep", "isAwake", "isBullet", "isEnabled", "allowFastRotation", "enableContactRecycling", "internalValue"], int.[0, 4, 12, 20, 28, 32, 36, 40, 44, 48, 56, 64, 72, 75, 76, 77, 78, 79, 80, 84]);
+#run check_layout(type_info(Layout_Of(Filter)), 24, 8, string.["categoryBits", "maskBits", "groupIndex"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(QueryFilter)), 16, 8, string.["categoryBits", "maskBits"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(SurfaceMaterial)), 32, 8, string.["friction", "restitution", "rollingResistance", "tangentSpeed", "userMaterialId", "customColor"], int.[0, 4, 8, 12, 16, 24]);
+#run check_layout(type_info(Layout_Of(ShapeDef)), 88, 8, string.["userData", "material", "density", "filter", "enableCustomFiltering", "isSensor", "enableSensorEvents", "enableContactEvents", "enableHitEvents", "enablePreSolveEvents", "invokeContactCreation", "updateBodyMass", "internalValue"], int.[0, 8, 40, 48, 72, 73, 74, 75, 76, 77, 78, 79, 80]);
+#run check_layout(type_info(Layout_Of(ChainDef)), 88, 8, string.["userData", "points", "pointCount", "ghost1", "ghost2", "materials", "materialCount", "filter", "isLoop", "enableSensorEvents", "internalValue"], int.[0, 8, 16, 20, 28, 40, 48, 56, 80, 81, 84]);
+#run check_layout(type_info(Layout_Of(Profile)), 92, 4, string.["step", "pairs", "collide", "solve", "solverSetup", "constraints", "prepareConstraints", "integrateVelocities", "warmStart", "solveImpulses", "integratePositions", "relaxImpulses", "restitution", "storeImpulses", "splitIslands", "transforms", "sensorHits", "jointEvents", "hitEvents", "refit", "bullets", "sleepIslands", "sensors"], int.[0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88]);
+#run check_layout(type_info(Layout_Of(Counters)), 152, 8, string.["byteCount", "bodyCount", "shapeCount", "contactCount", "jointCount", "islandCount", "stackUsed", "staticTreeHeight", "treeHeight", "taskCount", "colorCounts", "awakeContactCount", "recycledContactCount"], int.[0, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 140, 144]);
+#run check_layout(type_info(Layout_Of(JointDef)), 80, 8, string.["userData", "bodyIdA", "bodyIdB", "localFrameA", "localFrameB", "forceThreshold", "torqueThreshold", "constraintHertz", "constraintDampingRatio", "drawScale", "collideConnected"], int.[0, 8, 16, 24, 40, 56, 60, 64, 68, 72, 76]);
+#run check_layout(type_info(Layout_Of(DistanceJointDef)), 136, 8, string.["base", "length", "enableSpring", "lowerSpringForce", "upperSpringForce", "hertz", "dampingRatio", "enableLimit", "minLength", "maxLength", "enableMotor", "maxMotorForce", "motorSpeed", "internalValue"], int.[0, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124, 128]);
+#run check_layout(type_info(Layout_Of(FilterJointDef)), 88, 8, string.["base", "internalValue"], int.[0, 80]);
+#run check_layout(type_info(Layout_Of(MotorJointDef)), 128, 8, string.["base", "linearVelocity", "maxVelocityForce", "angularVelocity", "maxVelocityTorque", "linearHertz", "linearDampingRatio", "maxSpringForce", "angularHertz", "angularDampingRatio", "maxSpringTorque", "internalValue"], int.[0, 80, 88, 92, 96, 100, 104, 108, 112, 116, 120, 124]);
+#run check_layout(type_info(Layout_Of(MoverJointDef)), 104, 8, string.["base", "linearVelocity", "maxVelocityForce", "internalValue"], int.[0, 80, 88, 96]);
+#run check_layout(type_info(Layout_Of(PogoJointDef)), 120, 8, string.["base", "normal", "hertz", "dampingRatio", "restLength", "maxTensionForce", "maxCompressionForce", "impulse", "velocity", "internalValue"], int.[0, 80, 88, 92, 96, 100, 104, 108, 112, 116]);
+#run check_layout(type_info(Layout_Of(PrismaticJointDef)), 128, 8, string.["base", "enableSpring", "hertz", "dampingRatio", "targetTranslation", "enableLimit", "lowerTranslation", "upperTranslation", "enableMotor", "maxMotorForce", "motorSpeed", "internalValue"], int.[0, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120]);
+#run check_layout(type_info(Layout_Of(RevoluteJointDef)), 128, 8, string.["base", "targetAngle", "enableSpring", "hertz", "dampingRatio", "enableLimit", "lowerAngle", "upperAngle", "enableMotor", "maxMotorTorque", "motorSpeed", "internalValue"], int.[0, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120]);
+#run check_layout(type_info(Layout_Of(WeldJointDef)), 104, 8, string.["base", "linearHertz", "angularHertz", "linearDampingRatio", "angularDampingRatio", "internalValue"], int.[0, 80, 84, 88, 92, 96]);
+#run check_layout(type_info(Layout_Of(WheelJointDef)), 120, 8, string.["base", "enableSpring", "hertz", "dampingRatio", "enableLimit", "lowerTranslation", "upperTranslation", "enableMotor", "maxMotorTorque", "motorSpeed", "internalValue"], int.[0, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116]);
+#run check_layout(type_info(Layout_Of(ExplosionDef)), 32, 8, string.["maskBits", "position", "radius", "falloff", "impulsePerLength"], int.[0, 8, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(SensorBeginTouchEvent)), 16, 4, string.["sensorShapeId", "visitorShapeId"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(SensorEndTouchEvent)), 16, 4, string.["sensorShapeId", "visitorShapeId"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(SensorEvents)), 24, 8, string.["beginEvents", "endEvents", "beginCount", "endCount"], int.[0, 8, 16, 20]);
+#run check_layout(type_info(Layout_Of(ContactBeginTouchEvent)), 28, 4, string.["shapeIdA", "shapeIdB", "contactId"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(ContactEndTouchEvent)), 28, 4, string.["shapeIdA", "shapeIdB", "contactId"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(ContactHitEvent)), 48, 4, string.["shapeIdA", "shapeIdB", "contactId", "point", "normal", "approachSpeed"], int.[0, 8, 16, 28, 36, 44]);
+#run check_layout(type_info(Layout_Of(ContactEvents)), 40, 8, string.["beginEvents", "endEvents", "hitEvents", "beginCount", "endCount", "hitCount"], int.[0, 8, 16, 24, 28, 32]);
+#run check_layout(type_info(Layout_Of(BodyMoveEvent)), 40, 8, string.["userData", "transform", "bodyId", "fellAsleep"], int.[0, 8, 24, 32]);
+#run check_layout(type_info(Layout_Of(BodyEvents)), 16, 8, string.["moveEvents", "moveCount"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(JointEvent)), 16, 8, string.["jointId", "userData"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(JointEvents)), 16, 8, string.["jointEvents", "count"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(ContactData)), 132, 4, string.["contactId", "shapeIdA", "shapeIdB", "manifold"], int.[0, 12, 20, 28]);
+#run check_layout(type_info(Layout_Of(DebugDraw)), 128, 8, string.["DrawPolygonFcn", "DrawSolidPolygonFcn", "DrawCircleFcn", "DrawSolidCircleFcn", "DrawSolidCapsuleFcn", "DrawLineFcn", "DrawTransformFcn", "DrawPointFcn", "DrawStringFcn", "DrawBoundsFcn", "drawingBounds", "forceScale", "jointScale", "drawContacts", "drawAnchorA", "drawShapes", "drawChainNormals", "drawJoints", "drawJointExtras", "drawBounds", "drawMass", "drawBodyNames", "drawGraphColors", "drawContactFeatures", "drawContactNormals", "drawContactForces", "drawFrictionForces", "drawIslands", "_context"], int.[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 96, 100, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 120]);
+#run check_layout(type_info(Layout_Of(ReplayInfo)), 36, 4, string.["frameCount", "workerCount", "timeStep", "subStepCount", "lengthScale", "bounds"], int.[0, 4, 8, 12, 16, 20]);
+#run check_layout(type_info(Layout_Of(ReplayQueryInfo)), 64, 8, string.["type", "filter", "aabb", "origin", "translation", "hitCount"], int.[0, 8, 24, 40, 48, 56]);
+#run check_layout(type_info(Layout_Of(ReplayQueryHit)), 28, 4, string.["shapeId", "point", "normal", "fraction"], int.[0, 8, 16, 24]);
 #scope_file
 #load "link.jai";
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";

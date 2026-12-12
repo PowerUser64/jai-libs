@@ -461,8 +461,8 @@ audio_ports_extension := C.clap_plugin_audio_ports.{
 
 note_ports_extension := C.clap_plugin_note_ports.{
     count = (plugin: *C.clap_plugin, is_input: bool) -> u32 #c_call {
-        if is_input return ifx takes_notes() then 1 else 0;
-        return ifx sends_notes() then 1 else 0;
+        if is_input return cast(u32) (ifx takes_notes() then 1 else 0);
+        return cast(u32) (ifx sends_notes() then 1 else 0);
     },
     get = (plugin: *C.clap_plugin, index: u32, is_input: bool, info: *C.clap_note_port_info) -> bool #c_call {
         has := ifx is_input then takes_notes() else sends_notes();

@@ -2523,68 +2523,42 @@ PassBuilderOptionsSetInlinerThreshold :: (Options: PassBuilderOptionsRef, Thresh
 DisposePassBuilderOptions :: (Options: PassBuilderOptionsRef) -> void #c_call #foreign llvm_faust_lib "LLVMDisposePassBuilderOptions";
 
 #scope_file
-#assert(size_of(OpInfoSymbol1) == 24);
-#assert(align_of(OpInfoSymbol1) == 8);
-#assert(offset_of(OpInfoSymbol1, "Present") == 0);
-#assert(offset_of(OpInfoSymbol1, "Name") == 8);
-#assert(offset_of(OpInfoSymbol1, "Value") == 16);
-#assert(size_of(OpInfo1) == 64);
-#assert(align_of(OpInfo1) == 8);
-#assert(offset_of(OpInfo1, "AddSymbol") == 0);
-#assert(offset_of(OpInfo1, "SubtractSymbol") == 24);
-#assert(offset_of(OpInfo1, "Value") == 48);
-#assert(offset_of(OpInfo1, "VariantKind") == 56);
-#assert(size_of(MCJITCompilerOptions) == 24);
-#assert(align_of(MCJITCompilerOptions) == 8);
-#assert(offset_of(MCJITCompilerOptions, "OptLevel") == 0);
-#assert(offset_of(MCJITCompilerOptions, "CodeModel") == 4);
-#assert(offset_of(MCJITCompilerOptions, "NoFramePointerElim") == 8);
-#assert(offset_of(MCJITCompilerOptions, "EnableFastISel") == 12);
-#assert(offset_of(MCJITCompilerOptions, "MCJMM") == 16);
-#assert(size_of(JITSymbolFlags) == 2);
-#assert(align_of(JITSymbolFlags) == 1);
-#assert(offset_of(JITSymbolFlags, "GenericFlags") == 0);
-#assert(offset_of(JITSymbolFlags, "TargetFlags") == 1);
-#assert(size_of(JITEvaluatedSymbol) == 16);
-#assert(align_of(JITEvaluatedSymbol) == 8);
-#assert(offset_of(JITEvaluatedSymbol, "Address") == 0);
-#assert(offset_of(JITEvaluatedSymbol, "Flags") == 8);
-#assert(size_of(OrcCSymbolFlagsMapPair) == 16);
-#assert(align_of(OrcCSymbolFlagsMapPair) == 8);
-#assert(offset_of(OrcCSymbolFlagsMapPair, "Name") == 0);
-#assert(offset_of(OrcCSymbolFlagsMapPair, "Flags") == 8);
-#assert(size_of(OrcCSymbolMapPair) == 24);
-#assert(align_of(OrcCSymbolMapPair) == 8);
-#assert(offset_of(OrcCSymbolMapPair, "Name") == 0);
-#assert(offset_of(OrcCSymbolMapPair, "Sym") == 8);
-#assert(size_of(OrcCSymbolAliasMapEntry) == 16);
-#assert(align_of(OrcCSymbolAliasMapEntry) == 8);
-#assert(offset_of(OrcCSymbolAliasMapEntry, "Name") == 0);
-#assert(offset_of(OrcCSymbolAliasMapEntry, "Flags") == 8);
-#assert(size_of(OrcCSymbolAliasMapPair) == 24);
-#assert(align_of(OrcCSymbolAliasMapPair) == 8);
-#assert(offset_of(OrcCSymbolAliasMapPair, "Name") == 0);
-#assert(offset_of(OrcCSymbolAliasMapPair, "Entry") == 8);
-#assert(size_of(OrcCSymbolsList) == 16);
-#assert(align_of(OrcCSymbolsList) == 8);
-#assert(offset_of(OrcCSymbolsList, "Symbols") == 0);
-#assert(offset_of(OrcCSymbolsList, "Length") == 8);
-#assert(size_of(OrcCDependenceMapPair) == 24);
-#assert(align_of(OrcCDependenceMapPair) == 8);
-#assert(offset_of(OrcCDependenceMapPair, "JD") == 0);
-#assert(offset_of(OrcCDependenceMapPair, "Names") == 8);
-#assert(size_of(OrcCSymbolDependenceGroup) == 32);
-#assert(align_of(OrcCSymbolDependenceGroup) == 8);
-#assert(offset_of(OrcCSymbolDependenceGroup, "Symbols") == 0);
-#assert(offset_of(OrcCSymbolDependenceGroup, "Dependencies") == 16);
-#assert(offset_of(OrcCSymbolDependenceGroup, "NumDependencies") == 24);
-#assert(size_of(OrcCJITDylibSearchOrderElement) == 16);
-#assert(align_of(OrcCJITDylibSearchOrderElement) == 8);
-#assert(offset_of(OrcCJITDylibSearchOrderElement, "JD") == 0);
-#assert(offset_of(OrcCJITDylibSearchOrderElement, "JDLookupFlags") == 8);
-#assert(size_of(OrcCLookupSetElement) == 16);
-#assert(align_of(OrcCLookupSetElement) == 8);
-#assert(offset_of(OrcCLookupSetElement, "Name") == 0);
-#assert(offset_of(OrcCLookupSetElement, "LookupFlags") == 8);
+#run check_layout(type_info(Layout_Of(OpInfoSymbol1)), 24, 8, string.["Present", "Name", "Value"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(OpInfo1)), 64, 8, string.["AddSymbol", "SubtractSymbol", "Value", "VariantKind"], int.[0, 24, 48, 56]);
+#run check_layout(type_info(Layout_Of(MCJITCompilerOptions)), 24, 8, string.["OptLevel", "CodeModel", "NoFramePointerElim", "EnableFastISel", "MCJMM"], int.[0, 4, 8, 12, 16]);
+#run check_layout(type_info(Layout_Of(JITSymbolFlags)), 2, 1, string.["GenericFlags", "TargetFlags"], int.[0, 1]);
+#run check_layout(type_info(Layout_Of(JITEvaluatedSymbol)), 16, 8, string.["Address", "Flags"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(OrcCSymbolFlagsMapPair)), 16, 8, string.["Name", "Flags"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(OrcCSymbolMapPair)), 24, 8, string.["Name", "Sym"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(OrcCSymbolAliasMapEntry)), 16, 8, string.["Name", "Flags"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(OrcCSymbolAliasMapPair)), 24, 8, string.["Name", "Entry"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(OrcCSymbolsList)), 16, 8, string.["Symbols", "Length"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(OrcCDependenceMapPair)), 24, 8, string.["JD", "Names"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(OrcCSymbolDependenceGroup)), 32, 8, string.["Symbols", "Dependencies", "NumDependencies"], int.[0, 16, 24]);
+#run check_layout(type_info(Layout_Of(OrcCJITDylibSearchOrderElement)), 16, 8, string.["JD", "JDLookupFlags"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(OrcCLookupSetElement)), 16, 8, string.["Name", "LookupFlags"], int.[0, 8]);
 #scope_file
 #load "link.jai";
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";

@@ -840,6 +840,7 @@ language :: u32;
 language_enum :: enum u32 {
  DONT_KNOW :: cast(u32) (0);
  KBTS_LANGUAGE_DONT_KNOW :: DONT_KNOW;
+
  A_HMAO :: cast(u32) (541347144);
  KBTS_LANGUAGE_A_HMAO :: A_HMAO;
  AARI :: cast(u32) (541676097);
@@ -2209,22 +2210,37 @@ language_enum :: enum u32 {
 }
 break_flags :: u32;
 break_flags_enum :: enum u32 {
+// Direction changes from left-to-right to right-to-left, or vice versa.
  DIRECTION :: cast(u32) (1);
  KBTS_BREAK_FLAG_DIRECTION :: DIRECTION;
+// Script changes. Note that some characters, such as digits, are used in multiple scripts and, as
+// such, will not produce script breaks.
  SCRIPT :: cast(u32) (2);
  KBTS_BREAK_FLAG_SCRIPT :: SCRIPT;
+// Graphemes are "visual units". They may be composed of more than one codepoint. They are used as
+// interaction boundaries in graphical interfaces, e.g. moving the caret.
  GRAPHEME :: cast(u32) (4);
  KBTS_BREAK_FLAG_GRAPHEME :: GRAPHEME;
+// In most scripts, words are broken up by whitespace, but Unicode word breaking has better script
+// coverage and also handles some special cases that a simple stateless loop cannot handle.
  WORD :: cast(u32) (8);
  KBTS_BREAK_FLAG_WORD :: WORD;
+// By default, you are not allowed to break a line. Soft line breaks allow for line breaking, but
+// do not require it. This is useful for when you are doing line wrapping.
  LINE_SOFT :: cast(u32) (16);
  KBTS_BREAK_FLAG_LINE_SOFT :: LINE_SOFT;
+// Hard line breaks are required. They signal the end of a paragraph. (In Unicode, there is no
+// meaningful distinction between a line and a paragraph. a paragraph is pretty much just a line of
+// text that can wrap.)
  LINE_HARD :: cast(u32) (32);
  KBTS_BREAK_FLAG_LINE_HARD :: LINE_HARD;
+// Used for manual segmentation in the context.
  MANUAL :: cast(u32) (64);
  KBTS_BREAK_FLAG_MANUAL :: MANUAL;
+
  PARAGRAPH_DIRECTION :: cast(u32) (128);
  KBTS_BREAK_FLAG_PARAGRAPH_DIRECTION :: PARAGRAPH_DIRECTION;
+
  LINE :: cast(u32) (48);
  KBTS_BREAK_FLAG_LINE :: LINE;
  ANY :: cast(u32) (63);
@@ -2239,12 +2255,19 @@ break_flags_enum :: enum u32 {
 //   As such, normal and loose styles currently behave the same.
 japanese_line_break_style :: u8;
 japanese_line_break_style_enum :: enum u32 {
+// The Unicode standard does not define what strict style is used for. Supposedly, it is used for
+// anything that does not fall into the other two categories of text.
  STRICT :: cast(u32) (0);
  KBTS_JAPANESE_LINE_BREAK_STYLE_STRICT :: STRICT;
+
+// Normal style is used for books and documents.
  NORMAL :: cast(u32) (1);
  KBTS_JAPANESE_LINE_BREAK_STYLE_NORMAL :: NORMAL;
+
+// Loose style is used for newspapers, and (I assume) any other narrow column format.
  LOOSE :: cast(u32) (2);
  KBTS_JAPANESE_LINE_BREAK_STYLE_LOOSE :: LOOSE;
+
  COUNT :: cast(u32) (3);
  KBTS_JAPANESE_LINE_BREAK_STYLE_COUNT :: COUNT;
 }
@@ -2254,6 +2277,8 @@ break_state_flags_enum :: enum u32 {
  KBTS_BREAK_STATE_FLAG_STARTED :: STARTED;
  END :: cast(u32) (2);
  KBTS_BREAK_STATE_FLAG_END :: END;
+
+// Bidirectional flags
  SAW_R_AFTER_L :: cast(u32) (8);
  KBTS_BREAK_STATE_FLAG_SAW_R_AFTER_L :: SAW_R_AFTER_L;
  SAW_AL_AFTER_LR :: cast(u32) (16);
@@ -2265,6 +2290,7 @@ shape_context_flags :: u32;
 shape_context_flags_enum :: enum u32 {
  NONE :: cast(u32) (0);
  KBTS_SHAPE_CONTEXT_FLAG_NONE :: NONE;
+
  FONT_PRIORITY_BOTTOM_TO_TOP :: cast(u32) (1); // Prioritize fonts that are pushed earlier, instead of the default which prioritizes fonts that are pushed later.
  KBTS_SHAPE_CONTEXT_FLAG_FONT_PRIORITY_BOTTOM_TO_TOP :: FONT_PRIORITY_BOTTOM_TO_TOP;
 }
@@ -2272,10 +2298,12 @@ text_format :: u32;
 text_format_enum :: enum u32 {
  NONE :: cast(u32) (0);
  KBTS_TEXT_FORMAT_NONE :: NONE;
+
  UTF32 :: cast(u32) (1);
  KBTS_TEXT_FORMAT_UTF32 :: UTF32;
  UTF8 :: cast(u32) (2);
  KBTS_TEXT_FORMAT_UTF8 :: UTF8;
+
  COUNT :: cast(u32) (3);
  KBTS_TEXT_FORMAT_COUNT :: COUNT;
 }
@@ -2287,6 +2315,7 @@ direction_enum :: enum u32 {
  KBTS_DIRECTION_LTR :: LTR;
  RTL :: cast(u32) (2);
  KBTS_DIRECTION_RTL :: RTL;
+
  COUNT :: cast(u32) (3);
  KBTS_DIRECTION_COUNT :: COUNT;
 }
@@ -2296,6 +2325,7 @@ orientation_enum :: enum u32 {
  KBTS_ORIENTATION_HORIZONTAL :: HORIZONTAL;
  VERTICAL :: cast(u32) (1);
  KBTS_ORIENTATION_VERTICAL :: VERTICAL;
+
  COUNT :: cast(u32) (2);
  KBTS_ORIENTATION_COUNT :: COUNT;
 }
@@ -2320,6 +2350,7 @@ shape_error_enum :: enum u32 {
  KBTS_SHAPE_ERROR_OUT_OF_MEMORY :: OUT_OF_MEMORY;
  GENERATED_TOO_MANY_GLYPHS :: cast(u32) (4);
  KBTS_SHAPE_ERROR_GENERATED_TOO_MANY_GLYPHS :: GENERATED_TOO_MANY_GLYPHS;
+
  COUNT :: cast(u32) (5);
  KBTS_SHAPE_ERROR_COUNT :: COUNT;
 }
@@ -2331,6 +2362,7 @@ allocator_op_kind_enum :: enum u32 {
  KBTS_ALLOCATOR_OP_KIND_ALLOCATE :: ALLOCATE;
  FREE :: cast(u32) (2);
  KBTS_ALLOCATOR_OP_KIND_FREE :: FREE;
+
  COUNT :: cast(u32) (3);
  KBTS_ALLOCATOR_OP_KIND_COUNT :: COUNT;
 }
@@ -2372,6 +2404,7 @@ blob_table_id_enum :: enum u32 {
  KBTS_BLOB_TABLE_ID_HVAR :: HVAR;
  VVAR :: cast(u32) (17);
  KBTS_BLOB_TABLE_ID_VVAR :: VVAR;
+
  COUNT :: cast(u32) (18);
  KBTS_BLOB_TABLE_ID_COUNT :: COUNT;
 }
@@ -2389,6 +2422,7 @@ load_font_error_enum :: enum u32 {
  KBTS_LOAD_FONT_ERROR_COULD_NOT_OPEN_FILE :: COULD_NOT_OPEN_FILE;
  READ_ERROR :: cast(u32) (5);
  KBTS_LOAD_FONT_ERROR_READ_ERROR :: READ_ERROR;
+
  COUNT :: cast(u32) (6);
  KBTS_LOAD_FONT_ERROR_COUNT :: COUNT;
 }
@@ -2400,6 +2434,7 @@ version_enum :: enum u32 {
  KBTS_VERSION_2_0 :: _2_0;
  _2_28 :: cast(u32) (2); // Variable fonts
  KBTS_VERSION_2_28 :: _2_28;
+
  CURRENT :: cast(u32) (2);
  KBTS_VERSION_CURRENT :: CURRENT;
 }
@@ -2411,6 +2446,7 @@ blob_version_enum :: enum u32 {
  KBTS_BLOB_VERSION_INITIAL :: INITIAL;
  REMOVED_SUBTABLE_INFOS_ALIGNED_TABLES :: cast(u32) (2);
  KBTS_BLOB_VERSION_REMOVED_SUBTABLE_INFOS_ALIGNED_TABLES :: REMOVED_SUBTABLE_INFOS_ALIGNED_TABLES;
+
  CURRENT :: cast(u32) (2);
  KBTS_BLOB_VERSION_CURRENT :: CURRENT;
 }
@@ -2418,6 +2454,7 @@ font_style_flags :: u32;
 font_style_flags_enum :: enum u32 {
  NONE :: cast(u32) (0);
  KBTS_FONT_STYLE_FLAG_NONE :: NONE;
+
  REGULAR :: cast(u32) (1);
  KBTS_FONT_STYLE_FLAG_REGULAR :: REGULAR;
  ITALIC :: cast(u32) (2);
@@ -2429,6 +2466,7 @@ font_weight :: u32;
 font_weight_enum :: enum u32 {
  UNKNOWN :: cast(u32) (0);
  KBTS_FONT_WEIGHT_UNKNOWN :: UNKNOWN;
+
  THIN :: cast(u32) (1);
  KBTS_FONT_WEIGHT_THIN :: THIN;
  EXTRA_LIGHT :: cast(u32) (2);
@@ -2447,6 +2485,7 @@ font_weight_enum :: enum u32 {
  KBTS_FONT_WEIGHT_EXTRA_BOLD :: EXTRA_BOLD;
  BLACK :: cast(u32) (9);
  KBTS_FONT_WEIGHT_BLACK :: BLACK;
+
  COUNT :: cast(u32) (10);
  KBTS_FONT_WEIGHT_COUNT :: COUNT;
 }
@@ -2454,6 +2493,7 @@ font_width :: u32;
 font_width_enum :: enum u32 {
  UNKNOWN :: cast(u32) (0);
  KBTS_FONT_WIDTH_UNKNOWN :: UNKNOWN;
+
  ULTRA_CONDENSED :: cast(u32) (1);
  KBTS_FONT_WIDTH_ULTRA_CONDENSED :: ULTRA_CONDENSED;
  EXTRA_CONDENSED :: cast(u32) (2);
@@ -2472,11 +2512,13 @@ font_width_enum :: enum u32 {
  KBTS_FONT_WIDTH_EXTRA_EXPANDED :: EXTRA_EXPANDED;
  ULTRA_EXPANDED :: cast(u32) (9);
  KBTS_FONT_WIDTH_ULTRA_EXPANDED :: ULTRA_EXPANDED;
+
  COUNT :: cast(u32) (10);
  KBTS_FONT_WIDTH_COUNT :: COUNT;
 }
 glyph_flags :: u32;
 glyph_flags_enum :: enum u32 {
+// These feature flags must coincide with kbts_joining_feature _and_ KBTS_FEATURE_FLAG!
  ISOL :: cast(u32) (1);
  KBTS_GLYPH_FLAG_ISOL :: ISOL;
  FINA :: cast(u32) (2);
@@ -2491,6 +2533,8 @@ glyph_flags_enum :: enum u32 {
  KBTS_GLYPH_FLAG_MED2 :: MED2;
  INIT :: cast(u32) (64);
  KBTS_GLYPH_FLAG_INIT :: INIT;
+
+// These feature flags must coincide with FEATURE_FLAG!
  LJMO :: cast(u32) (128);
  KBTS_GLYPH_FLAG_LJMO :: LJMO;
  VJMO :: cast(u32) (256);
@@ -2517,6 +2561,8 @@ glyph_flags_enum :: enum u32 {
  KBTS_GLYPH_FLAG_DNOM :: DNOM;
  CFAR :: cast(u32) (524288);
  KBTS_GLYPH_FLAG_CFAR :: CFAR;
+
+// These can be anything.
  DO_NOT_DECOMPOSE :: cast(u32) (1048576);
  KBTS_GLYPH_FLAG_DO_NOT_DECOMPOSE :: DO_NOT_DECOMPOSE;
  FIRST_IN_MULTIPLE_SUBSTITUTION :: cast(u32) (2097152);
@@ -2529,10 +2575,12 @@ glyph_flags_enum :: enum u32 {
  KBTS_GLYPH_FLAG_GENERATED_BY_GSUB :: GENERATED_BY_GSUB;
  USED_IN_GPOS :: cast(u32) (33554432);
  KBTS_GLYPH_FLAG_USED_IN_GPOS :: USED_IN_GPOS;
+
  STCH_ENDPOINT :: cast(u32) (67108864);
  KBTS_GLYPH_FLAG_STCH_ENDPOINT :: STCH_ENDPOINT;
  STCH_EXTENSION :: cast(u32) (134217728);
  KBTS_GLYPH_FLAG_STCH_EXTENSION :: STCH_EXTENSION;
+
  LIGATURE :: cast(u32) (268435456);
  KBTS_GLYPH_FLAG_LIGATURE :: LIGATURE;
  MULTIPLE_SUBSTITUTION :: cast(u32) (536870912);
@@ -2542,6 +2590,8 @@ joining_feature :: u8;
 joining_feature_enum :: enum u32 {
  NONE :: cast(u32) (0);
  KBTS_JOINING_FEATURE_NONE :: NONE;
+
+// These must correspond with glyph_flags and FEATURE_IDs.
  ISOL :: cast(u32) (1);
  KBTS_JOINING_FEATURE_ISOL :: ISOL;
  FINA :: cast(u32) (2);
@@ -2556,6 +2606,7 @@ joining_feature_enum :: enum u32 {
  KBTS_JOINING_FEATURE_MED2 :: MED2;
  INIT :: cast(u32) (7);
  KBTS_JOINING_FEATURE_INIT :: INIT;
+
  COUNT :: cast(u32) (8);
  KBTS_JOINING_FEATURE_COUNT :: COUNT;
 }
@@ -2565,6 +2616,7 @@ user_id_generation_mode_enum :: enum u32 {
  KBTS_USER_ID_GENERATION_MODE_CODEPOINT_INDEX :: CODEPOINT_INDEX;
  SOURCE_INDEX :: cast(u32) (1);
  KBTS_USER_ID_GENERATION_MODE_SOURCE_INDEX :: SOURCE_INDEX;
+
  COUNT :: cast(u32) (2);
  KBTS_USER_ID_GENERATION_MODE_COUNT :: COUNT;
 }
@@ -2572,6 +2624,7 @@ break_config_flags :: u32;
 break_config_flags_enum :: enum u32 {
  NONE :: cast(u32) (0);
  KBTS_BREAK_CONFIG_FLAG_NONE :: NONE;
+
  END_OF_TEXT_GENERATES_HARD_LINE_BREAK :: cast(u32) (1);
  KBTS_BREAK_CONFIG_FLAG_END_OF_TEXT_GENERATES_HARD_LINE_BREAK :: END_OF_TEXT_GENERATES_HARD_LINE_BREAK;
 }
@@ -2579,6 +2632,7 @@ decode_utf16_flags :: u32;
 decode_utf16_flags_enum :: enum u32 {
  NONE :: cast(u32) (0);
  KBTS_DECODE_UTF16_FLAG_NONE :: NONE;
+
  BIG_ENDIAN :: cast(u32) (1);
  KBTS_DECODE_UTF16_FLAG_BIG_ENDIAN :: BIG_ENDIAN;
 }
@@ -2610,8 +2664,11 @@ font_info_string_id_enum :: enum u32 {
  KBTS_FONT_INFO_STRING_ID_TYPOGRAPHIC_FAMILY :: TYPOGRAPHIC_FAMILY;
  TYPOGRAPHIC_SUBFAMILY :: cast(u32) (12);
  KBTS_FONT_INFO_STRING_ID_TYPOGRAPHIC_SUBFAMILY :: TYPOGRAPHIC_SUBFAMILY;
+
+// This is kept for legacy purposes so that the layout of kbts_font_info does not change.
  COUNT0 :: cast(u32) (13);
  KBTS_FONT_INFO_STRING_ID_COUNT0 :: COUNT0;
+
  DESCRIPTION :: cast(u32) (13);
  KBTS_FONT_INFO_STRING_ID_DESCRIPTION :: DESCRIPTION;
  VENDOR_URL :: cast(u32) (14);
@@ -2640,6 +2697,7 @@ font_info_string_id_enum :: enum u32 {
  KBTS_FONT_INFO_STRING_ID_VARIATIONS_POSTSCRIPT_NAME_PREFIX :: VARIATIONS_POSTSCRIPT_NAME_PREFIX;
  RESERVED :: cast(u32) (26);
  KBTS_FONT_INFO_STRING_ID_RESERVED :: RESERVED;
+
  COUNT1 :: cast(u32) (27);
  KBTS_FONT_INFO_STRING_ID_COUNT1 :: COUNT1;
 }
@@ -2692,6 +2750,7 @@ unicode_flag_enum :: enum u32 {
  KBTS_UNICODE_FLAG_NON_SPACING_MARK :: NON_SPACING_MARK;
  RECOMPOSITION_RHS :: cast(u32) (128);
  KBTS_UNICODE_FLAG_RECOMPOSITION_RHS :: RECOMPOSITION_RHS;
+
  MIRRORED :: cast(u32) (12);
  KBTS_UNICODE_FLAG_MIRRORED :: MIRRORED;
 }
@@ -2848,14 +2907,20 @@ line_break_class_enum :: enum u32 {
  KBTS_LINE_BREAK_CLASS_VI :: VI;
  RI :: cast(u32) (61); // 61
  KBTS_LINE_BREAK_CLASS_RI :: RI;
+
  COUNT :: cast(u32) (62); // 62
  KBTS_LINE_BREAK_CLASS_COUNT :: COUNT;
+
  CM :: cast(u32) (63); // 63
  KBTS_LINE_BREAK_CLASS_CM :: CM;
  ZWJ :: cast(u32) (64); // 64
  KBTS_LINE_BREAK_CLASS_ZWJ :: ZWJ;
+
+// CJ resolves to either NS or ID depending on the (Japanese) line break style. NS is strict line
+// breaking, used for long lines. ID is normal line breaking, used for normal body text. 65
  CJ :: cast(u32) (65);
  KBTS_LINE_BREAK_CLASS_CJ :: CJ;
+
  SOT :: cast(u32) (66); // 66
  KBTS_LINE_BREAK_CLASS_SOT :: SOT;
  EOT :: cast(u32) (67); // 67
@@ -2906,6 +2971,7 @@ word_break_class_enum :: enum u32 {
  KBTS_WORD_BREAK_CLASS_ENL :: ENL;
  WSS :: cast(u32) (20);
  KBTS_WORD_BREAK_CLASS_WSS :: WSS;
+
  SOT :: cast(u32) (21);
  KBTS_WORD_BREAK_CLASS_SOT :: SOT;
 }
@@ -2946,6 +3012,7 @@ shaper_enum :: enum u32 {
  KBTS_SHAPER_TIBETAN :: TIBETAN;
  USE :: cast(u32) (8);
  KBTS_SHAPER_USE :: USE;
+
  COUNT :: cast(u32) (9);
  KBTS_SHAPER_COUNT :: COUNT;
 }
@@ -4245,7 +4312,7 @@ blob_header :: struct {
  Tables: [18] blob_table;
 }
 font :: struct {
- Allocator: *allocator_function #align 8;
+ Allocator: allocator_function #align 8;
  AllocatorData: *void;
  Blob: *blob_header;
  Cmap: *u16;
@@ -4427,7 +4494,7 @@ arena_block_header :: struct {
  Next: *arena_block_header;
 }
 arena :: struct {
- Allocator: *allocator_function #align 8;
+ Allocator: allocator_function #align 8;
  AllocatorData: *void;
  BlockSentinel: arena_block_header;
  FreeBlockSentinel: arena_block_header;
@@ -4482,12 +4549,12 @@ variation_instance_info :: struct {
 }
 // Context API The context can do everything for you. It is pretty convenient!
 SizeOfShapeContext :: () -> s32 #c_call #foreign kbtextshape_lib "kbts_SizeOfShapeContext";
-PlaceShapeContext2 :: (Allocator: *allocator_function, AllocatorData: *void, Memory: *void, Flags: shape_context_flags) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_PlaceShapeContext2";
-PlaceShapeContext :: (Allocator: *allocator_function, AllocatorData: *void, Memory: *void) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_PlaceShapeContext";
+PlaceShapeContext2 :: (Allocator: allocator_function, AllocatorData: *void, Memory: *void, Flags: shape_context_flags) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_PlaceShapeContext2";
+PlaceShapeContext :: (Allocator: allocator_function, AllocatorData: *void, Memory: *void) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_PlaceShapeContext";
 PlaceShapeContextFixedMemory2 :: (Memory: *void, Size: s32, Flags: shape_context_flags) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_PlaceShapeContextFixedMemory2";
 PlaceShapeContextFixedMemory :: (Memory: *void, Size: s32) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_PlaceShapeContextFixedMemory";
-CreateShapeContext2 :: (Allocator: *allocator_function, AllocatorData: *void, Flags: shape_context_flags) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_CreateShapeContext2";
-CreateShapeContext :: (Allocator: *allocator_function, AllocatorData: *void) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_CreateShapeContext";
+CreateShapeContext2 :: (Allocator: allocator_function, AllocatorData: *void, Flags: shape_context_flags) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_CreateShapeContext2";
+CreateShapeContext :: (Allocator: allocator_function, AllocatorData: *void) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_CreateShapeContext";
 DestroyShapeContext :: (Context: *shape_context) -> void #c_call #foreign kbtextshape_lib "kbts_DestroyShapeContext";
 ShapePushFontFromFile2 :: (Context: *shape_context, FileName: *u8, FontIndex: s32, Variations: *variation, VariationCount: s32, ContextFontHandle: *u32) -> *font #c_call #foreign kbtextshape_lib "kbts_ShapePushFontFromFile2";
 ShapePushFontFromFile :: (Context: *shape_context, FileName: *u8, FontIndex: s32) -> *font #c_call #foreign kbtextshape_lib "kbts_ShapePushFontFromFile";
@@ -4525,9 +4592,9 @@ ShapePopGlobalVariation :: (Context: *shape_context, Tag: u32) -> s32 #c_call #f
 // Direct API
 ShapeDirect2 :: (Scratchpad: *shape_scratchpad, Storage: *glyph_storage, RunDirection: direction, VariationVectorNormalized: *s16, Output: *glyph_iterator) -> shape_error #c_call #foreign kbtextshape_lib "kbts_ShapeDirect2";
 ShapeDirect :: (Scratchpad: *shape_scratchpad, Storage: *glyph_storage, RunDirection: direction, Output: *glyph_iterator) -> shape_error #c_call #foreign kbtextshape_lib "kbts_ShapeDirect";
-FontFromFile :: (FileName: *u8, FontIndex: s32, Allocator: *allocator_function, AllocatorData: *void, FileData: **void, FileSize: *s32) -> font #c_call #foreign kbtextshape_lib "kbts_FontFromFile";
+FontFromFile :: (FileName: *u8, FontIndex: s32, Allocator: allocator_function, AllocatorData: *void, FileData: **void, FileSize: *s32) -> font #c_call #foreign kbtextshape_lib "kbts_FontFromFile";
 FontCount :: (FileData: *void, FileSize: s32) -> s32 #c_call #foreign kbtextshape_lib "kbts_FontCount";
-FontFromMemory :: (FileData: *void, FileSize: s32, FontIndex: s32, Allocator: *allocator_function, AllocatorData: *void) -> font #c_call #foreign kbtextshape_lib "kbts_FontFromMemory";
+FontFromMemory :: (FileData: *void, FileSize: s32, FontIndex: s32, Allocator: allocator_function, AllocatorData: *void) -> font #c_call #foreign kbtextshape_lib "kbts_FontFromMemory";
 FreeFont :: (Font: *font) -> void #c_call #foreign kbtextshape_lib "kbts_FreeFont";
 FontIsValid :: (Font: *font) -> s32 #c_call #foreign kbtextshape_lib "kbts_FontIsValid";
 LoadFont :: (Font: *font, State: *load_font_state, FontData: *void, FontDataSize: s32, FontIndex: s32, ScratchSize_: *s32, OutputSize_: *s32) -> load_font_error #c_call #foreign kbtextshape_lib "kbts_LoadFont";
@@ -4544,12 +4611,12 @@ SizeOfShapeConfig2 :: (Font: *font, Script: script, Language: language, Variatio
 SizeOfShapeConfig :: (Font: *font, Script: script, Language: language) -> s32 #c_call #foreign kbtextshape_lib "kbts_SizeOfShapeConfig";
 PlaceShapeConfig2 :: (Font: *font, Script: script, Language: language, VariationVector: *float32, Memory: *void, Uid: *uid) -> *shape_config #c_call #foreign kbtextshape_lib "kbts_PlaceShapeConfig2";
 PlaceShapeConfig :: (Font: *font, Script: script, Language: language, Memory: *void) -> *shape_config #c_call #foreign kbtextshape_lib "kbts_PlaceShapeConfig";
-CreateShapeConfig2 :: (Font: *font, Script: script, Language: language, VariationVector: *float32, Allocator: *allocator_function, AllocatorData: *void, Uid: *uid) -> *shape_config #c_call #foreign kbtextshape_lib "kbts_CreateShapeConfig2";
-CreateShapeConfig :: (Font: *font, Script: script, Language: language, Allocator: *allocator_function, AllocatorData: *void) -> *shape_config #c_call #foreign kbtextshape_lib "kbts_CreateShapeConfig";
+CreateShapeConfig2 :: (Font: *font, Script: script, Language: language, VariationVector: *float32, Allocator: allocator_function, AllocatorData: *void, Uid: *uid) -> *shape_config #c_call #foreign kbtextshape_lib "kbts_CreateShapeConfig2";
+CreateShapeConfig :: (Font: *font, Script: script, Language: language, Allocator: allocator_function, AllocatorData: *void) -> *shape_config #c_call #foreign kbtextshape_lib "kbts_CreateShapeConfig";
 ShapeConfigUid :: (Config: *shape_config, Uid: *uid) -> void #c_call #foreign kbtextshape_lib "kbts_ShapeConfigUid";
 DestroyShapeConfig :: (Config: *shape_config) -> void #c_call #foreign kbtextshape_lib "kbts_DestroyShapeConfig";
 // A glyph_storage holds and recycles glyph data.
-InitializeGlyphStorage :: (Storage: *glyph_storage, Allocator: *allocator_function, AllocatorData: *void) -> s32 #c_call #foreign kbtextshape_lib "kbts_InitializeGlyphStorage";
+InitializeGlyphStorage :: (Storage: *glyph_storage, Allocator: allocator_function, AllocatorData: *void) -> s32 #c_call #foreign kbtextshape_lib "kbts_InitializeGlyphStorage";
 InitializeGlyphStorageFixedMemory :: (Storage: *glyph_storage, Memory: *void, MemorySize: s32) -> s32 #c_call #foreign kbtextshape_lib "kbts_InitializeGlyphStorageFixedMemory";
 PushGlyph :: (Storage: *glyph_storage, Font: *font, Codepoint: s32, Config: *glyph_config, UserId: s32) -> *glyph #c_call #foreign kbtextshape_lib "kbts_PushGlyph";
 ClearActiveGlyphs :: (Storage: *glyph_storage) -> void #c_call #foreign kbtextshape_lib "kbts_ClearActiveGlyphs";
@@ -4561,15 +4628,15 @@ ActiveGlyphIterator :: (Storage: *glyph_storage) -> glyph_iterator #c_call #fore
 // by multiple glyphs.
 SizeOfGlyphConfig :: (ShapeConfig: *shape_config, Overrides: *feature_override, OverrideCount: s32) -> s32 #c_call #foreign kbtextshape_lib "kbts_SizeOfGlyphConfig";
 PlaceGlyphConfig :: (ShapeConfig: *shape_config, Overrides: *feature_override, OverrideCount: s32, Memory: *void) -> *glyph_config #c_call #foreign kbtextshape_lib "kbts_PlaceGlyphConfig";
-CreateGlyphConfig :: (ShapeConfig: *shape_config, Overrides: *feature_override, OverrideCount: s32, Allocator: *allocator_function, AllocatorData: *void) -> *glyph_config #c_call #foreign kbtextshape_lib "kbts_CreateGlyphConfig";
+CreateGlyphConfig :: (ShapeConfig: *shape_config, Overrides: *feature_override, OverrideCount: s32, Allocator: allocator_function, AllocatorData: *void) -> *glyph_config #c_call #foreign kbtextshape_lib "kbts_CreateGlyphConfig";
 DestroyGlyphConfig :: (Config: *glyph_config) -> void #c_call #foreign kbtextshape_lib "kbts_DestroyGlyphConfig";
 // A shape_scratchpad holds all transient runtime shaping data. While the shape_config is immutable
 // and can be trivially shared among threads, a shape_scratchpad is mutable and needs to be
 // per-thread.
 SizeOfShapeScratchpad :: (Config: *shape_config) -> u64 #c_call #foreign kbtextshape_lib "kbts_SizeOfShapeScratchpad";
-PlaceShapeScratchpad :: (Config: *shape_config, Memory: *void, Allocator: *allocator_function, AllocatorData: *void) -> *shape_scratchpad #c_call #foreign kbtextshape_lib "kbts_PlaceShapeScratchpad";
+PlaceShapeScratchpad :: (Config: *shape_config, Memory: *void, Allocator: allocator_function, AllocatorData: *void) -> *shape_scratchpad #c_call #foreign kbtextshape_lib "kbts_PlaceShapeScratchpad";
 PlaceShapeScratchpadFixedMemory :: (Config: *shape_config, Memory: *void, Size: s32) -> *shape_scratchpad #c_call #foreign kbtextshape_lib "kbts_PlaceShapeScratchpadFixedMemory";
-CreateShapeScratchpad :: (Config: *shape_config, Allocator: *allocator_function, AllocatorData: *void) -> *shape_scratchpad #c_call #foreign kbtextshape_lib "kbts_CreateShapeScratchpad";
+CreateShapeScratchpad :: (Config: *shape_config, Allocator: allocator_function, AllocatorData: *void) -> *shape_scratchpad #c_call #foreign kbtextshape_lib "kbts_CreateShapeScratchpad";
 DestroyShapeScratchpad :: (Scratchpad: *shape_scratchpad) -> void #c_call #foreign kbtextshape_lib "kbts_DestroyShapeScratchpad";
 // Glyph iterator
 GlyphIteratorNext :: (It: *glyph_iterator, Glyph: **glyph) -> s32 #c_call #foreign kbtextshape_lib "kbts_GlyphIteratorNext";
@@ -4599,305 +4666,62 @@ ScriptIsComplex :: (Script: script) -> s32 #c_call #foreign kbtextshape_lib "kbt
 ScriptTagToScript :: (Tag: script_tag) -> script #c_call #foreign kbtextshape_lib "kbts_ScriptTagToScript";
 
 #scope_file
-#assert(size_of(glyph) == 112);
-#assert(align_of(glyph) == 8);
-#assert(offset_of(glyph, "Prev") == 0);
-#assert(offset_of(glyph, "Next") == 8);
-#assert(offset_of(glyph, "Codepoint") == 16);
-#assert(offset_of(glyph, "Id") == 20);
-#assert(offset_of(glyph, "Uid") == 22);
-#assert(offset_of(glyph, "UserIdOrCodepointIndex") == 24);
-#assert(offset_of(glyph, "OffsetX") == 28);
-#assert(offset_of(glyph, "OffsetY") == 32);
-#assert(offset_of(glyph, "AdvanceX") == 36);
-#assert(offset_of(glyph, "AdvanceY") == 40);
-#assert(offset_of(glyph, "AttachGlyph") == 48);
-#assert(offset_of(glyph, "Config") == 56);
-#assert(offset_of(glyph, "Classes") == 64);
-#assert(offset_of(glyph, "Flags") == 68);
-#assert(offset_of(glyph, "ParentInfo") == 72);
-#assert(offset_of(glyph, "Bucketed") == 80);
-#assert(offset_of(glyph, "SortKey") == 88);
-#assert(offset_of(glyph, "SortKeyInterval") == 92);
-#assert(offset_of(glyph, "BucketedBucketIndex") == 96);
-#assert(offset_of(glyph, "LigatureUid") == 98);
-#assert(offset_of(glyph, "LigatureComponentIndexPlusOne") == 100);
-#assert(offset_of(glyph, "LigatureComponentCount") == 102);
-#assert(offset_of(glyph, "JoiningFeature") == 104);
-#assert(offset_of(glyph, "JoiningType") == 105);
-#assert(offset_of(glyph, "UnicodeFlags") == 106);
-#assert(offset_of(glyph, "SyllabicClass") == 107);
-#assert(offset_of(glyph, "SyllabicPosition") == 108);
-#assert(offset_of(glyph, "UseClass") == 109);
-#assert(offset_of(glyph, "CombiningClass") == 110);
-#assert(offset_of(glyph, "MarkOrdering") == 111);
-#assert(size_of(glyph_storage) == 288);
-#assert(align_of(glyph_storage) == 8);
-#assert(offset_of(glyph_storage, "Arena") == 0);
-#assert(offset_of(glyph_storage, "GlyphSentinel") == 56);
-#assert(offset_of(glyph_storage, "FreeGlyphSentinel") == 168);
-#assert(offset_of(glyph_storage, "Error") == 280);
-#assert(size_of(allocator_op_allocate) == 16);
-#assert(align_of(allocator_op_allocate) == 8);
-#assert(offset_of(allocator_op_allocate, "Pointer") == 0);
-#assert(offset_of(allocator_op_allocate, "Size") == 8);
-#assert(size_of(allocator_op_free) == 8);
-#assert(align_of(allocator_op_free) == 8);
-#assert(offset_of(allocator_op_free, "Pointer") == 0);
-#assert(size_of(allocator_op) == 24);
-#assert(align_of(allocator_op) == 8);
-#assert(offset_of(allocator_op, "Kind") == 0);
-#assert(size_of(blob_table) == 8);
-#assert(align_of(blob_table) == 4);
-#assert(offset_of(blob_table, "OffsetFromStartOfFile") == 0);
-#assert(offset_of(blob_table, "Length") == 4);
-#assert(size_of(load_font_state) == 184);
-#assert(align_of(load_font_state) == 8);
-#assert(offset_of(load_font_state, "FontData") == 0);
-#assert(offset_of(load_font_state, "FontDataSize") == 8);
-#assert(offset_of(load_font_state, "Tables") == 12);
-#assert(offset_of(load_font_state, "LookupCount") == 156);
-#assert(offset_of(load_font_state, "LookupSubtableCount") == 160);
-#assert(offset_of(load_font_state, "GlyphCount") == 164);
-#assert(offset_of(load_font_state, "ScratchSize") == 168);
-#assert(offset_of(load_font_state, "GlyphLookupMatrixSizeInBytes") == 172);
-#assert(offset_of(load_font_state, "GlyphLookupSubtableMatrixSizeInBytes") == 176);
-#assert(offset_of(load_font_state, "TotalSize") == 180);
-#assert(size_of(blob_header) == 184);
-#assert(align_of(blob_header) == 4);
-#assert(offset_of(blob_header, "Magic") == 0);
-#assert(offset_of(blob_header, "Version") == 4);
-#assert(offset_of(blob_header, "LookupCount") == 8);
-#assert(offset_of(blob_header, "LookupSubtableCount") == 12);
-#assert(offset_of(blob_header, "GlyphCount") == 16);
-#assert(offset_of(blob_header, "GposLookupIndexOffset") == 20);
-#assert(offset_of(blob_header, "GlyphLookupMatrixOffsetFromStartOfFile") == 24);
-#assert(offset_of(blob_header, "GlyphLookupSubtableMatrixOffsetFromStartOfFile") == 28);
-#assert(offset_of(blob_header, "LookupSubtableIndexOffsetsOffsetFromStartOfFile") == 32);
-#assert(offset_of(blob_header, "SubtableInfosOffsetFromStartOfFile") == 36);
-#assert(offset_of(blob_header, "Tables") == 40);
-#assert(size_of(font) == 72);
-#assert(align_of(font) == 8);
-#assert(offset_of(font, "Allocator") == 0);
-#assert(offset_of(font, "AllocatorData") == 8);
-#assert(offset_of(font, "Blob") == 16);
-#assert(offset_of(font, "Cmap") == 24);
-#assert(offset_of(font, "Cmap14") == 32);
-#assert(offset_of(font, "ShapingTables") == 40);
-#assert(offset_of(font, "UserData") == 56);
-#assert(offset_of(font, "Error") == 64);
-#assert(size_of(font_info) == 144);
-#assert(align_of(font_info) == 8);
-#assert(offset_of(font_info, "Strings") == 0);
-#assert(offset_of(font_info, "StringLengths") == 104);
-#assert(offset_of(font_info, "StyleFlags") == 132);
-#assert(offset_of(font_info, "Weight") == 136);
-#assert(offset_of(font_info, "Width") == 140);
-#assert(size_of(font_info2) == 152);
-#assert(align_of(font_info2) == 8);
-#assert(offset_of(font_info2, "Size") == 0);
-#assert(offset_of(font_info2, "Strings") == 8);
-#assert(offset_of(font_info2, "StringLengths") == 112);
-#assert(offset_of(font_info2, "StyleFlags") == 140);
-#assert(offset_of(font_info2, "Weight") == 144);
-#assert(offset_of(font_info2, "Width") == 148);
-#assert(size_of(font_info2_1) == 168);
-#assert(align_of(font_info2_1) == 8);
-#assert(offset_of(font_info2_1, "Base") == 0);
-#assert(offset_of(font_info2_1, "UnitsPerEm") == 152);
-#assert(offset_of(font_info2_1, "XMin") == 154);
-#assert(offset_of(font_info2_1, "YMin") == 156);
-#assert(offset_of(font_info2_1, "XMax") == 158);
-#assert(offset_of(font_info2_1, "YMax") == 160);
-#assert(offset_of(font_info2_1, "Ascent") == 162);
-#assert(offset_of(font_info2_1, "Descent") == 164);
-#assert(offset_of(font_info2_1, "LineGap") == 166);
-#assert(size_of(font_info2_2) == 176);
-#assert(align_of(font_info2_2) == 8);
-#assert(offset_of(font_info2_2, "Base") == 0);
-#assert(offset_of(font_info2_2, "UnitsPerEm") == 152);
-#assert(offset_of(font_info2_2, "XMin") == 154);
-#assert(offset_of(font_info2_2, "YMin") == 156);
-#assert(offset_of(font_info2_2, "XMax") == 158);
-#assert(offset_of(font_info2_2, "YMax") == 160);
-#assert(offset_of(font_info2_2, "Ascent") == 162);
-#assert(offset_of(font_info2_2, "Descent") == 164);
-#assert(offset_of(font_info2_2, "LineGap") == 166);
-#assert(offset_of(font_info2_2, "CapitalHeight") == 168);
-#assert(size_of(feature_override) == 8);
-#assert(align_of(feature_override) == 4);
-#assert(offset_of(feature_override, "Tag") == 0);
-#assert(offset_of(feature_override, "Value") == 4);
-#assert(size_of(variation) == 8);
-#assert(align_of(variation) == 4);
-#assert(offset_of(variation, "Tag") == 0);
-#assert(offset_of(variation, "Value") == 4);
-#assert(size_of(break_info) == 20);
-#assert(align_of(break_info) == 4);
-#assert(offset_of(break_info, "Position") == 0);
-#assert(offset_of(break_info, "Flags") == 4);
-#assert(offset_of(break_info, "Direction") == 8);
-#assert(offset_of(break_info, "ParagraphDirection") == 12);
-#assert(offset_of(break_info, "Script") == 16);
-#assert(size_of(bracket) == 12);
-#assert(align_of(bracket) == 4);
-#assert(offset_of(bracket, "Codepoint") == 0);
-#assert(offset_of(bracket, "Position") == 4);
-#assert(offset_of(bracket, "Direction") == 8);
-#assert(offset_of(bracket, "Script") == 9);
-#assert(size_of(break_state) == 1072);
-#assert(align_of(break_state) == 8);
-#assert(offset_of(break_state, "Breaks") == 0);
-#assert(offset_of(break_state, "BreakCount") == 160);
-#assert(offset_of(break_state, "ParagraphDirection") == 164);
-#assert(offset_of(break_state, "UserParagraphDirection") == 168);
-#assert(offset_of(break_state, "CurrentPosition") == 172);
-#assert(offset_of(break_state, "ParagraphStartPosition") == 176);
-#assert(offset_of(break_state, "LastScriptBreakPosition") == 180);
-#assert(offset_of(break_state, "LastDirectionBreakPosition") == 184);
-#assert(offset_of(break_state, "LastScriptBreakScript") == 188);
-#assert(offset_of(break_state, "LastDirectionBreakDirection") == 189);
-#assert(offset_of(break_state, "ScriptPositionOffset") == 190);
-#assert(offset_of(break_state, "ScriptCount") == 192);
-#assert(offset_of(break_state, "ScriptSet") == 196);
-#assert(offset_of(break_state, "Brackets") == 220);
-#assert(offset_of(break_state, "BracketCount") == 988);
-#assert(offset_of(break_state, "Flags") == 992);
-#assert(offset_of(break_state, "FlagState") == 996);
-#assert(offset_of(break_state, "PositionOffset2") == 1000);
-#assert(offset_of(break_state, "PositionOffset3") == 1002);
-#assert(offset_of(break_state, "WordBreakHistory") == 1004);
-#assert(offset_of(break_state, "WordBreaks") == 1008);
-#assert(offset_of(break_state, "WordUnbreaks") == 1010);
-#assert(offset_of(break_state, "WordBreak2PositionOffset") == 1012);
-#assert(offset_of(break_state, "LineBreaks") == 1016);
-#assert(offset_of(break_state, "LineUnbreaksAsync") == 1024);
-#assert(offset_of(break_state, "LineUnbreaks") == 1032);
-#assert(offset_of(break_state, "LineBreakHistory") == 1040);
-#assert(offset_of(break_state, "LineBreak2PositionOffset") == 1044);
-#assert(offset_of(break_state, "LineBreak3PositionOffset") == 1046);
-#assert(offset_of(break_state, "LastDirection") == 1048);
-#assert(offset_of(break_state, "BidirectionalClass2") == 1049);
-#assert(offset_of(break_state, "BidirectionalClass1") == 1050);
-#assert(offset_of(break_state, "Bidirectional1PositionOffset") == 1052);
-#assert(offset_of(break_state, "Bidirectional2PositionOffset") == 1054);
-#assert(offset_of(break_state, "JapaneseLineBreakStyle") == 1056);
-#assert(offset_of(break_state, "ConfigFlags") == 1060);
-#assert(offset_of(break_state, "GraphemeBreakState") == 1064);
-#assert(offset_of(break_state, "LastLineBreakClass") == 1065);
-#assert(offset_of(break_state, "LastWordBreakClass") == 1066);
-#assert(offset_of(break_state, "LastWordBreakClassIncludingIgnored") == 1067);
-#assert(size_of(decode) == 12);
-#assert(align_of(decode) == 4);
-#assert(offset_of(decode, "Codepoint") == 0);
-#assert(offset_of(decode, "SourceCharactersConsumed") == 4);
-#assert(offset_of(decode, "Valid") == 8);
-#assert(size_of(encode_utf8) == 12);
-#assert(align_of(encode_utf8) == 4);
-#assert(offset_of(encode_utf8, "Encoded") == 0);
-#assert(offset_of(encode_utf8, "EncodedLength") == 4);
-#assert(offset_of(encode_utf8, "Valid") == 8);
-#assert(size_of(glyph_classes) == 4);
-#assert(align_of(glyph_classes) == 2);
-#assert(offset_of(glyph_classes, "Class") == 0);
-#assert(offset_of(glyph_classes, "MarkAttachmentClass") == 2);
-#assert(size_of(shape_codepoint) == 48);
-#assert(align_of(shape_codepoint) == 8);
-#assert(offset_of(shape_codepoint, "Font") == 0);
-#assert(offset_of(shape_codepoint, "FeatureOverrides") == 8);
-#assert(offset_of(shape_codepoint, "FeatureOverrideCount") == 16);
-#assert(offset_of(shape_codepoint, "Codepoint") == 20);
-#assert(offset_of(shape_codepoint, "UserId") == 24);
-#assert(offset_of(shape_codepoint, "BreakFlags") == 28);
-#assert(offset_of(shape_codepoint, "Script") == 32);
-#assert(offset_of(shape_codepoint, "Direction") == 36);
-#assert(offset_of(shape_codepoint, "ParagraphDirection") == 40);
-#assert(size_of(shape_codepoint2) == 64);
-#assert(align_of(shape_codepoint2) == 8);
-#assert(offset_of(shape_codepoint2, "Size") == 0);
-#assert(offset_of(shape_codepoint2, "Padding0") == 4);
-#assert(offset_of(shape_codepoint2, "Font") == 8);
-#assert(offset_of(shape_codepoint2, "VariationVector") == 16);
-#assert(offset_of(shape_codepoint2, "FeatureOverrides") == 24);
-#assert(offset_of(shape_codepoint2, "FeatureOverrideCount") == 32);
-#assert(offset_of(shape_codepoint2, "Codepoint") == 36);
-#assert(offset_of(shape_codepoint2, "UserId") == 40);
-#assert(offset_of(shape_codepoint2, "BreakFlags") == 44);
-#assert(offset_of(shape_codepoint2, "Script") == 48);
-#assert(offset_of(shape_codepoint2, "Direction") == 52);
-#assert(offset_of(shape_codepoint2, "ParagraphDirection") == 56);
-#assert(size_of(shape_codepoint_iterator) == 40);
-#assert(align_of(shape_codepoint_iterator) == 8);
-#assert(offset_of(shape_codepoint_iterator, "Codepoint") == 0);
-#assert(offset_of(shape_codepoint_iterator, "Context") == 8);
-#assert(offset_of(shape_codepoint_iterator, "EndBlockIndex") == 16);
-#assert(offset_of(shape_codepoint_iterator, "OnePastLastCodepointIndex") == 20);
-#assert(offset_of(shape_codepoint_iterator, "BlockIndex") == 24);
-#assert(offset_of(shape_codepoint_iterator, "CodepointIndex") == 28);
-#assert(offset_of(shape_codepoint_iterator, "CurrentBlockCodepointCount") == 32);
-#assert(offset_of(shape_codepoint_iterator, "FlatCodepointIndex") == 36);
-#assert(size_of(glyph_iterator) == 32);
-#assert(align_of(glyph_iterator) == 8);
-#assert(offset_of(glyph_iterator, "GlyphStorage") == 0);
-#assert(offset_of(glyph_iterator, "CurrentGlyph") == 8);
-#assert(offset_of(glyph_iterator, "LastAdvanceX") == 16);
-#assert(offset_of(glyph_iterator, "X") == 20);
-#assert(offset_of(glyph_iterator, "Y") == 24);
-#assert(size_of(arena_block_header) == 16);
-#assert(align_of(arena_block_header) == 8);
-#assert(offset_of(arena_block_header, "Prev") == 0);
-#assert(offset_of(arena_block_header, "Next") == 8);
-#assert(size_of(arena) == 56);
-#assert(align_of(arena) == 8);
-#assert(offset_of(arena, "Allocator") == 0);
-#assert(offset_of(arena, "AllocatorData") == 8);
-#assert(offset_of(arena, "BlockSentinel") == 16);
-#assert(offset_of(arena, "FreeBlockSentinel") == 32);
-#assert(offset_of(arena, "Error") == 48);
-#assert(size_of(glyph_parent) == 8);
-#assert(align_of(glyph_parent) == 4);
-#assert(offset_of(glyph_parent, "Codepoint") == 0);
-#assert(offset_of(glyph_parent, "Codepoint1") == 4);
-#assert(size_of(font_coverage_test) == 176);
-#assert(align_of(font_coverage_test) == 8);
-#assert(offset_of(font_coverage_test, "Font") == 0);
-#assert(offset_of(font_coverage_test, "BaseCodepoint") == 8);
-#assert(offset_of(font_coverage_test, "CurrentBaseError") == 12);
-#assert(offset_of(font_coverage_test, "Error") == 16);
-#assert(offset_of(font_coverage_test, "BaseParents") == 20);
-#assert(offset_of(font_coverage_test, "BaseParentCount") == 172);
-#assert(size_of(run) == 56);
-#assert(align_of(run) == 8);
-#assert(offset_of(run, "Font") == 0);
-#assert(offset_of(run, "Script") == 8);
-#assert(offset_of(run, "ParagraphDirection") == 12);
-#assert(offset_of(run, "Direction") == 16);
-#assert(offset_of(run, "Flags") == 20);
-#assert(offset_of(run, "Glyphs") == 24);
-#assert(size_of(run2) == 64);
-#assert(align_of(run2) == 8);
-#assert(offset_of(run2, "Font") == 0);
-#assert(offset_of(run2, "Script") == 8);
-#assert(offset_of(run2, "ParagraphDirection") == 12);
-#assert(offset_of(run2, "Direction") == 16);
-#assert(offset_of(run2, "Flags") == 20);
-#assert(offset_of(run2, "Glyphs") == 24);
-#assert(offset_of(run2, "VariationVector") == 56);
-#assert(size_of(uid) == 16);
-#assert(align_of(uid) == 4);
-#assert(offset_of(uid, "Data") == 0);
-#assert(size_of(variation_axis_info) == 20);
-#assert(align_of(variation_axis_info) == 4);
-#assert(offset_of(variation_axis_info, "Tag") == 0);
-#assert(offset_of(variation_axis_info, "MinimumValue") == 4);
-#assert(offset_of(variation_axis_info, "DefaultValue") == 8);
-#assert(offset_of(variation_axis_info, "MaximumValue") == 12);
-#assert(offset_of(variation_axis_info, "Flags") == 16);
-#assert(offset_of(variation_axis_info, "NameStringId") == 18);
-#assert(size_of(variation_instance_info) == 8);
-#assert(align_of(variation_instance_info) == 4);
-#assert(offset_of(variation_instance_info, "SubfamilyNameStringId") == 0);
-#assert(offset_of(variation_instance_info, "PostscriptNameStringId") == 2);
-#assert(offset_of(variation_instance_info, "Flags") == 4);
+#run check_layout(type_info(Layout_Of(glyph)), 112, 8, string.["Prev", "Next", "Codepoint", "Id", "Uid", "UserIdOrCodepointIndex", "OffsetX", "OffsetY", "AdvanceX", "AdvanceY", "AttachGlyph", "Config", "Classes", "Flags", "ParentInfo", "Bucketed", "SortKey", "SortKeyInterval", "BucketedBucketIndex", "LigatureUid", "LigatureComponentIndexPlusOne", "LigatureComponentCount", "JoiningFeature", "JoiningType", "UnicodeFlags", "SyllabicClass", "SyllabicPosition", "UseClass", "CombiningClass", "MarkOrdering"], int.[0, 8, 16, 20, 22, 24, 28, 32, 36, 40, 48, 56, 64, 68, 72, 80, 88, 92, 96, 98, 100, 102, 104, 105, 106, 107, 108, 109, 110, 111]);
+#run check_layout(type_info(Layout_Of(glyph_storage)), 288, 8, string.["Arena", "GlyphSentinel", "FreeGlyphSentinel", "Error"], int.[0, 56, 168, 280]);
+#run check_layout(type_info(Layout_Of(allocator_op_allocate)), 16, 8, string.["Pointer", "Size"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(allocator_op_free)), 8, 8, string.["Pointer"], int.[0]);
+#run check_layout(type_info(Layout_Of(allocator_op)), 24, 8, string.["Kind"], int.[0]);
+#run check_layout(type_info(Layout_Of(blob_table)), 8, 4, string.["OffsetFromStartOfFile", "Length"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(load_font_state)), 184, 8, string.["FontData", "FontDataSize", "Tables", "LookupCount", "LookupSubtableCount", "GlyphCount", "ScratchSize", "GlyphLookupMatrixSizeInBytes", "GlyphLookupSubtableMatrixSizeInBytes", "TotalSize"], int.[0, 8, 12, 156, 160, 164, 168, 172, 176, 180]);
+#run check_layout(type_info(Layout_Of(blob_header)), 184, 4, string.["Magic", "Version", "LookupCount", "LookupSubtableCount", "GlyphCount", "GposLookupIndexOffset", "GlyphLookupMatrixOffsetFromStartOfFile", "GlyphLookupSubtableMatrixOffsetFromStartOfFile", "LookupSubtableIndexOffsetsOffsetFromStartOfFile", "SubtableInfosOffsetFromStartOfFile", "Tables"], int.[0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40]);
+#run check_layout(type_info(Layout_Of(font)), 72, 8, string.["Allocator", "AllocatorData", "Blob", "Cmap", "Cmap14", "ShapingTables", "UserData", "Error"], int.[0, 8, 16, 24, 32, 40, 56, 64]);
+#run check_layout(type_info(Layout_Of(font_info)), 144, 8, string.["Strings", "StringLengths", "StyleFlags", "Weight", "Width"], int.[0, 104, 132, 136, 140]);
+#run check_layout(type_info(Layout_Of(font_info2)), 152, 8, string.["Size", "Strings", "StringLengths", "StyleFlags", "Weight", "Width"], int.[0, 8, 112, 140, 144, 148]);
+#run check_layout(type_info(Layout_Of(font_info2_1)), 168, 8, string.["Base", "UnitsPerEm", "XMin", "YMin", "XMax", "YMax", "Ascent", "Descent", "LineGap"], int.[0, 152, 154, 156, 158, 160, 162, 164, 166]);
+#run check_layout(type_info(Layout_Of(font_info2_2)), 176, 8, string.["Base", "UnitsPerEm", "XMin", "YMin", "XMax", "YMax", "Ascent", "Descent", "LineGap", "CapitalHeight"], int.[0, 152, 154, 156, 158, 160, 162, 164, 166, 168]);
+#run check_layout(type_info(Layout_Of(feature_override)), 8, 4, string.["Tag", "Value"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(variation)), 8, 4, string.["Tag", "Value"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(break_info)), 20, 4, string.["Position", "Flags", "Direction", "ParagraphDirection", "Script"], int.[0, 4, 8, 12, 16]);
+#run check_layout(type_info(Layout_Of(bracket)), 12, 4, string.["Codepoint", "Position", "Direction", "Script"], int.[0, 4, 8, 9]);
+#run check_layout(type_info(Layout_Of(break_state)), 1072, 8, string.["Breaks", "BreakCount", "ParagraphDirection", "UserParagraphDirection", "CurrentPosition", "ParagraphStartPosition", "LastScriptBreakPosition", "LastDirectionBreakPosition", "LastScriptBreakScript", "LastDirectionBreakDirection", "ScriptPositionOffset", "ScriptCount", "ScriptSet", "Brackets", "BracketCount", "Flags", "FlagState", "PositionOffset2", "PositionOffset3", "WordBreakHistory", "WordBreaks", "WordUnbreaks", "WordBreak2PositionOffset", "LineBreaks", "LineUnbreaksAsync", "LineUnbreaks", "LineBreakHistory", "LineBreak2PositionOffset", "LineBreak3PositionOffset", "LastDirection", "BidirectionalClass2", "BidirectionalClass1", "Bidirectional1PositionOffset", "Bidirectional2PositionOffset", "JapaneseLineBreakStyle", "ConfigFlags", "GraphemeBreakState", "LastLineBreakClass", "LastWordBreakClass", "LastWordBreakClassIncludingIgnored"], int.[0, 160, 164, 168, 172, 176, 180, 184, 188, 189, 190, 192, 196, 220, 988, 992, 996, 1000, 1002, 1004, 1008, 1010, 1012, 1016, 1024, 1032, 1040, 1044, 1046, 1048, 1049, 1050, 1052, 1054, 1056, 1060, 1064, 1065, 1066, 1067]);
+#run check_layout(type_info(Layout_Of(decode)), 12, 4, string.["Codepoint", "SourceCharactersConsumed", "Valid"], int.[0, 4, 8]);
+#run check_layout(type_info(Layout_Of(encode_utf8)), 12, 4, string.["Encoded", "EncodedLength", "Valid"], int.[0, 4, 8]);
+#run check_layout(type_info(Layout_Of(glyph_classes)), 4, 2, string.["Class", "MarkAttachmentClass"], int.[0, 2]);
+#run check_layout(type_info(Layout_Of(shape_codepoint)), 48, 8, string.["Font", "FeatureOverrides", "FeatureOverrideCount", "Codepoint", "UserId", "BreakFlags", "Script", "Direction", "ParagraphDirection"], int.[0, 8, 16, 20, 24, 28, 32, 36, 40]);
+#run check_layout(type_info(Layout_Of(shape_codepoint2)), 64, 8, string.["Size", "Padding0", "Font", "VariationVector", "FeatureOverrides", "FeatureOverrideCount", "Codepoint", "UserId", "BreakFlags", "Script", "Direction", "ParagraphDirection"], int.[0, 4, 8, 16, 24, 32, 36, 40, 44, 48, 52, 56]);
+#run check_layout(type_info(Layout_Of(shape_codepoint_iterator)), 40, 8, string.["Codepoint", "Context", "EndBlockIndex", "OnePastLastCodepointIndex", "BlockIndex", "CodepointIndex", "CurrentBlockCodepointCount", "FlatCodepointIndex"], int.[0, 8, 16, 20, 24, 28, 32, 36]);
+#run check_layout(type_info(Layout_Of(glyph_iterator)), 32, 8, string.["GlyphStorage", "CurrentGlyph", "LastAdvanceX", "X", "Y"], int.[0, 8, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(arena_block_header)), 16, 8, string.["Prev", "Next"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(arena)), 56, 8, string.["Allocator", "AllocatorData", "BlockSentinel", "FreeBlockSentinel", "Error"], int.[0, 8, 16, 32, 48]);
+#run check_layout(type_info(Layout_Of(glyph_parent)), 8, 4, string.["Codepoint", "Codepoint1"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(font_coverage_test)), 176, 8, string.["Font", "BaseCodepoint", "CurrentBaseError", "Error", "BaseParents", "BaseParentCount"], int.[0, 8, 12, 16, 20, 172]);
+#run check_layout(type_info(Layout_Of(run)), 56, 8, string.["Font", "Script", "ParagraphDirection", "Direction", "Flags", "Glyphs"], int.[0, 8, 12, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(run2)), 64, 8, string.["Font", "Script", "ParagraphDirection", "Direction", "Flags", "Glyphs", "VariationVector"], int.[0, 8, 12, 16, 20, 24, 56]);
+#run check_layout(type_info(Layout_Of(uid)), 16, 4, string.["Data"], int.[0]);
+#run check_layout(type_info(Layout_Of(variation_axis_info)), 20, 4, string.["Tag", "MinimumValue", "DefaultValue", "MaximumValue", "Flags", "NameStringId"], int.[0, 4, 8, 12, 16, 18]);
+#run check_layout(type_info(Layout_Of(variation_instance_info)), 8, 4, string.["SubfamilyNameStringId", "PostscriptNameStringId", "Flags"], int.[0, 2, 4]);
 #scope_file
 #load "link.jai";
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";

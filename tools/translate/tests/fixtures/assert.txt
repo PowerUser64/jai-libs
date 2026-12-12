@@ -1,0 +1,59 @@
+// before: the probe is diff_assert_parens_jacket_form; after: diff_assert_parens_official_form, and diff_assert_message_jacket_form at file scope
+#import "Basic";
+
+#assert(size_of(u32) == 4, "u32 is four bytes");
+#assert (size_of(u16) == 2, "a blank before the parenthesis");
+#assert(size_of(u8) == 1,"no blank after the comma");
+#assert((1 + 1) * 2 == 4, "starts with a parenthesis of its own, and has (one, two) in the text");
+#assert(max(1, 2) == 2, "commas in the condition");
+#assert(
+    size_of(u64) == 8 &&   // a comment, with a comma
+    size_of(u32) == 4,
+    "over several lines"
+);
+#if OS == .WINDOWS  #assert(size_of(*void) == 8, "in a branch that may not be compiled");
+main :: () {
+    #assert(type_of(1) == s64, "in a procedure");
+    if false #assert(true, "é"); else print("#assert(1, \"in a string\")\n");
+}
+
+// Nothing to do:
+#assert size_of(u32) == 4 "accepted form";
+#assert(size_of(u32) == 4);
+#assert(size_of(u32) == 4) "the message after the parentheses";
+#assert(max(1, 2) == 2);
+// #assert(false, "in a comment");
+/* #assert(false, "in a comment /* in a comment */ still"); */
+TEXT :: #string END
+#assert(false, "in a here-string");
+END
+---- after ----
+// before: the probe is diff_assert_parens_jacket_form; after: diff_assert_parens_official_form, and diff_assert_message_jacket_form at file scope
+#import "Basic";
+
+#assert size_of(u32) == 4 "u32 is four bytes";
+#assert size_of(u16) == 2 "a blank before the parenthesis";
+#assert size_of(u8) == 1 "no blank after the comma";
+#assert (1 + 1) * 2 == 4 "starts with a parenthesis of its own, and has (one, two) in the text";
+#assert max(1, 2) == 2 "commas in the condition";
+#assert
+    size_of(u64) == 8 &&   // a comment, with a comma
+    size_of(u32) == 4
+    "over several lines"
+;
+#if OS == .WINDOWS  #assert size_of(*void) == 8 "in a branch that may not be compiled";
+main :: () {
+    #assert type_of(1) == s64 "in a procedure";
+    if false #assert true "é"; else print("#assert(1, \"in a string\")\n");
+}
+
+// Nothing to do:
+#assert size_of(u32) == 4 "accepted form";
+#assert(size_of(u32) == 4);
+#assert(size_of(u32) == 4) "the message after the parentheses";
+#assert(max(1, 2) == 2);
+// #assert(false, "in a comment");
+/* #assert(false, "in a comment /* in a comment */ still"); */
+TEXT :: #string END
+#assert(false, "in a here-string");
+END

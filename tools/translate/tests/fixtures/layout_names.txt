@@ -1,0 +1,39 @@
+// The file ends in the scope others see, and has a name of the helper's already.
+Pair :: struct { a: u8; b: s32; }
+#scope_file
+#assert(offset_of(Pair, "b") == 4);
+#scope_export
+check_layout :: 1;
+main :: () { }
+---- after ----
+// The file ends in the scope others see, and has a name of the helper's already.
+Pair :: struct { a: u8; b: s32; }
+#scope_file
+#run check_layout_2(type_info(Layout_Of_2(Pair)), -1, -1, string.["b"], int.[4]);
+#scope_export
+check_layout :: 1;
+main :: () { }
+#scope_file
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout_2 :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout_2 is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of_2 :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";

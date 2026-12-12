@@ -8,6 +8,7 @@
 #import "String";
 #import "File";
 #import "Bindings_Generator";
+Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
@@ -27,6 +28,7 @@ main :: () {
     if !generate_bindings(o, "c/module.jai") exit(1);
     fix_ternaries("c/module.jai");
     fix_constants("c/module.jai");
+    Translate.translate_generated_file("c/module.jai");
 }
 
 // The generator copies C's `?:` in macro constants, which Jai spells `ifx`. zstd has one, ZSTD_HASHLOG_MAX; any other

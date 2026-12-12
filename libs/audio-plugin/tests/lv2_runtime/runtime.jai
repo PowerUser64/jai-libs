@@ -15,7 +15,7 @@ Runtime :: struct {
     }
 
     runtime_params :: () -> [] Param_Info {
-        LEVEL :: #run offset_of(Runtime, "level");
+        LEVEL :: #run start_of(type_info(Runtime), "level");
         runtime_list[0] = .{id = 10, name = "Level", unit = "dB", kind = .FLOAT64, offset = LEVEL, min = 0, max = 4, default_value = 0.5, flags = .AUTOMATABLE};
         return runtime_list;
     }
@@ -24,3 +24,10 @@ Runtime :: struct {
 runtime_list: [1] Param_Info;
 
 #insert #run export_plugin(Runtime, .{formats = .[.LV2]});
+
+// Where a struct's member starts. The official compiler has no offset_of.
+start_of :: (info: *Type_Info_Struct, field: string) -> int {
+    for info.members if it.name == field return it.offset_in_bytes;
+    assert(false, "% has no member %", info.name, field);
+    return 0;
+}

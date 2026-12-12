@@ -430,7 +430,7 @@ tts_config_from_folder :: (folder: string, prefer_int8 := true) -> Tts_Config, e
 
 // ---- Advanced: reaching the C API --------------------------------------------------------------------------------
 
-// The C form of a config, for use with `C :: #import "sherpa-onnx/c";`. Its strings are temporary.
+// The C form of a config, for use with [Sherpa_C]. Its strings are temporary.
 to_c :: (config: Offline_Recognizer_Config) -> C.OfflineRecognizerConfig {
     c: C.OfflineRecognizerConfig;
     fill(*c, config);
