@@ -681,7 +681,7 @@ provide_archive_now :: (b: Binding, force: bool, prebuilt_only: bool) -> bool {
                 array_add(*failed, tprint("% archive", b.name));
                 return false;
             }
-            print("ok    % archive present, built here, so there's no checksum to check it against\n", b.name);
+            print("ok    % archive present, built here or unpacked by hand, so nothing says which version it is, and it's kept. To have the published one, delete %\n", b.name, from_anywhere(archive_path(b)));
             passed += 1;
             return true;
         }
