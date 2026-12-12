@@ -1231,8 +1231,9 @@ def tests():
     shutil.rmtree(folder / "tests")
     write(folder / "module.jai", "OUTCOMES :: 1;\n")   # without the examples
     write(folder / "jai-libs.toml", 'version = "1"\n')
-    write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\npasses :: () { expect(true); } @test\n')
-    passes("only passing tests", build("test", name))
+    write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\n#import "File";\n#import "Extensions/Environment";\n'
+          'passes :: () { push_allocator(temp); path := environment_variable("JAI_LIBS_BUILT"); text, ok := read_entire_file(path); expect(path.count > 0 && ok && !text.count); } @test\n#import "Basic";\n')
+    passes("only passing tests, which are told that nothing was built for them", build("test", name))
     check([p.name for p in (folder / ".build").iterdir()] == ["run.lock"], "then only the lock's file stays", list((folder / ".build").iterdir()))
     write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\npasses :: () { expect(nonsense); } @test\n')
     ran = build("test", name)

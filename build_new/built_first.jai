@@ -4,18 +4,21 @@
 //     tests_need = ["tests/probe/build", "tests/probe/allocates"]
 //
 // A script writes its own files, beside itself, and they stay there for the next run. So a test that only looked whether its plugin is there could take yesterday's for it. That's why two files say what this
-// run has built. The variable JAI_LIBS_BUILT has the path of the first, and is empty without any:
+// run has built. The variable JAI_LIBS_BUILT has the path of the first:
 //
 //     <path>            a line for each that was built: its name in the manifest, a tab, and its program, or nothing for a script
-//     <path>.started    empty, and written before the first was built: what a script wrote in this run is at least as new
+//     <path>.started    empty, and written before the first was built: what a script wrote in this run is at least as new. For a bundle look at the binary in it, as a script writes over files and the folder's
+//                       own time stays
+//
+// It's set for every test, also when nothing is listed, with an empty file then. So a test that finds it unset is being run by something else, such as `jacket test`, and only then may it build what it needs by
+// itself. If it could be empty here, a name that's missing in a manifest would have a test start a compiler, and nobody would notice.
 
 BUILT_VARIABLE :: "JAI_LIBS_BUILT";
 
 // One that can't be built is a failure by itself, and isn't in the list, so the tests that need it fail too.
 build_what_tests_need :: (l: Library, rules: Import_Rules) {
-    set_environment(BUILT_VARIABLE, "");
-    if !l.tests_need.count return;
     LIST :: "built";
+    set_environment(BUILT_VARIABLE, path_of(this_run, LIST));   // whatever happens: without the file, a test that needs something fails
     problem := write_file(this_run, tprint("%.started", LIST), "");
     built: [..] string;
     if !problem.count for l.tests_need {
@@ -39,6 +42,5 @@ build_what_tests_need :: (l: Library, rules: Import_Rules) {
         pass(what);
     }
     if !problem.count problem = write_file(this_run, LIST, ifx built.count then tprint("%\n", joined(built, "\n")) else "");
-    if problem.count { fail(tprint("what the tests of % need", l.name), problem); return; }
-    set_environment(BUILT_VARIABLE, path_of(this_run, LIST));
+    if problem.count fail(tprint("what the tests of % need", l.name), problem);
 }
