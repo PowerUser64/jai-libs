@@ -161,6 +161,25 @@ L_jai_image_info:
 ASM, name, version_imp, view_imp);
 }
 
+// The same class as an object file for the linker, or "" if it couldn't be made, having reported an error. `cc` assembles it,
+// which is there wherever a Mac can link at all. For the official compiler: it has run nowhere yet. Runs at compile time.
+view_factory_object :: (info: Plugin_Info, version_imp: string, view_imp: string) -> string {
+    Process :: #import "Process";
+    o := get_build_options();
+    dir := ifx o.intermediate_path then o.intermediate_path else o.output_path;
+    source := tprint("%/au_view_factory.s", dir);
+    object := tprint("%/au_view_factory.o", dir);
+    if !write_entire_file(source, view_factory_asm(info, version_imp, view_imp)) {
+        compiler_report(tprint("audio-plugin: couldn't write %", source));
+        return "";
+    }
+    #if CPU == .ARM64 arch :: "arm64"; else arch :: "x86_64";
+    result, out, err := Process.run_command("cc", "-c", "-arch", arch, "-o", object, source, capture_and_return_output = true);
+    if result.type == .EXITED && result.exit_code == 0 return object;
+    compiler_report(tprint("audio-plugin: cc couldn't assemble the Audio Unit's view factory (it comes with Xcode's command line tools):\n%\n%", out, err));
+    return "";
+}
+
 // interfaceVersion, the IMP the class above names.
 factory_interface_version :: (self: *void, _cmd: *void) -> u32 #c_call { return 0; }
 

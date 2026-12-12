@@ -342,32 +342,32 @@ from_clap :: (header: *C.clap_event_header) -> Plugin_Event, bool {
     e: Plugin_Event;
     if !header || header.space_id != C.CLAP_CORE_EVENT_SPACE_ID return e, false;
     e.time = cast(s32) header.time;
-    if header.type == {
-        case xx C.CLAP_EVENT.NOTE_ON;     #through;
-        case xx C.CLAP_EVENT.NOTE_OFF;    #through;
-        case xx C.CLAP_EVENT.NOTE_CHOKE;  #through;
-        case xx C.CLAP_EVENT.NOTE_END;
+    if cast(C.CLAP_EVENT) header.type == {
+        case .NOTE_ON;     #through;
+        case .NOTE_OFF;    #through;
+        case .NOTE_CHOKE;  #through;
+        case .NOTE_END;
             n := cast(*C.clap_event_note) header;
             if header.type == xx C.CLAP_EVENT.NOTE_ON      e.kind = .NOTE_ON;
             else if header.type == xx C.CLAP_EVENT.NOTE_OFF e.kind = .NOTE_OFF;
             else if header.type == xx C.CLAP_EVENT.NOTE_CHOKE e.kind = .NOTE_CHOKE;
             else e.kind = .NOTE_END;
             e.note = .{n.note_id, n.port_index, n.channel, n.key, n.velocity};
-        case xx C.CLAP_EVENT.NOTE_EXPRESSION;
+        case .NOTE_EXPRESSION;
             n := cast(*C.clap_event_note_expression) header;
             if n.expression_id < 0 || n.expression_id > xx Note_Expression.PRESSURE return e, false;
             e.kind = .NOTE_EXPRESSION;
             e.expression = cast(Note_Expression) n.expression_id;
             e.note = .{n.note_id, n.port_index, n.channel, n.key, 0};
             e.value = n.value;
-        case xx C.CLAP_EVENT.PARAM_VALUE;
+        case .PARAM_VALUE;
             v := cast(*C.clap_event_param_value) header;
             index := listed_param(v.param_id);
             if index < 0 return e, false;
             e.kind = .PARAM;
             e.param_index = cast(s32) index;
             e.value = v.value;
-        case xx C.CLAP_EVENT.MIDI;
+        case .MIDI;
             m := cast(*C.clap_event_midi) header;
             e.kind = .MIDI;
             e.midi = m.data;
@@ -461,8 +461,8 @@ audio_ports_extension := C.clap_plugin_audio_ports.{
 
 note_ports_extension := C.clap_plugin_note_ports.{
     count = (plugin: *C.clap_plugin, is_input: bool) -> u32 #c_call {
-        if is_input return ifx takes_notes() then 1 else 0;
-        return ifx sends_notes() then 1 else 0;
+        if is_input return cast(u32) (ifx takes_notes() then 1 else 0);
+        return cast(u32) (ifx sends_notes() then 1 else 0);
     },
     get = (plugin: *C.clap_plugin, index: u32, is_input: bool, info: *C.clap_note_port_info) -> bool #c_call {
         has := ifx is_input then takes_notes() else sends_notes();

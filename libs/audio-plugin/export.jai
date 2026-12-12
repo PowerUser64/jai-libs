@@ -73,7 +73,7 @@ export_plugin :: ($T: Type, options: Export_Options = .{}) -> string {
             // Audio Units exist only on macOS; elsewhere .AU is skipped, so one formats list builds everywhere.
             case .AU;   #if OS == .MACOS print_to_builder(*b, "#load \"%au/export_au.jai\";\n", here);
             case .STANDALONE;   // above
-            case;       print_to_builder(*b, "#assert(false, \"audio-plugin.export_plugin: there's no % adapter yet; CLAP, VST3, LV2 and AU have one\");\n", format);
+            case;       print_to_builder(*b, "#assert false \"audio-plugin.export_plugin: there's no % adapter yet; CLAP, VST3, LV2 and AU have one\";\n", format);
         }
     }
     return builder_to_string(*b);

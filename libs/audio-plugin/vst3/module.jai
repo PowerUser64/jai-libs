@@ -837,16 +837,16 @@ sort_pending :: (pending: [] Pending) {
 from_vst3 :: (e: *Vst3.Event) -> Plugin_Event, bool {
     result: Plugin_Event;
     result.time = e.sampleOffset;
-    if e.type == {
-        case cast(u16) Vst3.Event_EventTypes.kNoteOnEvent;
+    if cast(Vst3.Event_EventTypes) e.type == {
+        case .kNoteOnEvent;
             n := e.noteOn;
             result.kind = .NOTE_ON;
             result.note = .{n.noteId, cast(s16) e.busIndex, n.channel, n.pitch, n.velocity};
-        case cast(u16) Vst3.Event_EventTypes.kNoteOffEvent;
+        case .kNoteOffEvent;
             n := e.noteOff;
             result.kind = .NOTE_OFF;
             result.note = .{n.noteId, cast(s16) e.busIndex, n.channel, n.pitch, n.velocity};
-        case cast(u16) Vst3.Event_EventTypes.kPolyPressureEvent;
+        case .kPolyPressureEvent;
             n := e.polyPressure;
             result.kind = .NOTE_EXPRESSION;
             result.expression = .PRESSURE;

@@ -334,7 +334,7 @@ param_scale_error :: (p: Param_Info) -> string {
     if p.flags & .STEPPED || p.kind == .INT || p.kind == .BOOL || p.kind == .ENUM
         return tprint("scale=% is for continuous (float) parameters; a stepped one is always linear", to_lower_copy(tprint("%", p.scale)));
     if p.scale == .LOG && !(p.min > 0) return tprint("scale=log needs min above 0, and min is %", preset_number(p.min));
-    if p.scale == .SKEW && !(p.centre > p.min && p.centre < p.max) return tprint("scale=skew needs centre= strictly between min % and max %, and centre is %", preset_number(p.min), preset_number(p.max), preset_number(p.centre));
+    if p.scale == .SKEW && (!(p.centre == p.centre) || p.centre <= p.min || p.centre >= p.max) return tprint("scale=skew needs centre= strictly between min % and max %, and centre is %", preset_number(p.min), preset_number(p.max), preset_number(p.centre));
     return "";
 }
 

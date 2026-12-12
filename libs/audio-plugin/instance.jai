@@ -337,10 +337,8 @@ with_main_context :: (body: Code) #expand {
         __storage: Temporary_Storage_Paged_Alloc;
         __storage.data = __page.data;
         __storage.size = __page.count;
-        __storage.original_data = __page.data;
-        __storage.original_size = __page.count;
         __storage.overflow_allocator = context.allocator;
-        context.temporary_storage = *__storage.base;
+        context.temporary_storage = cast(*Temporary_Storage) *__storage;
         defer reset_temporary_storage();
         #insert body;
     }
@@ -360,10 +358,8 @@ with_audio_context :: (instance: *Plugin_Instance, body: Code) #expand {
         __storage: Temporary_Storage_Paged_Alloc;
         __storage.data = __page.data;
         __storage.size = __page.count;
-        __storage.original_data = __page.data;
-        __storage.original_size = __page.count;
         __storage.overflow_allocator = context.allocator;
-        context.temporary_storage = *__storage.base;
+        context.temporary_storage = cast(*Temporary_Storage) *__storage;
         defer reset_temporary_storage();
         #insert body;
     }

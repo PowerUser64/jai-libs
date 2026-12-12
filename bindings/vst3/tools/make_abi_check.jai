@@ -319,7 +319,7 @@ check_methods :: (out: *[..] string, $V: Type) {
         if same for 1..vp.argument_types.count-1 if vp.argument_types[it] != mp.argument_types[it] same = false;
         if same for vp.return_types if it != mp.return_types[it_index] same = false;
         if same && mp.argument_types[0] != type_info(*Methods_Owner) same = false;
-        if !same array_add(out, tprint("%.%: % against %", vi.name, v.name, cast(Type) m.type, cast(Type) v.type));
+        if !same array_add(out, tprint("%.%: % against %", vi.name, v.name, m.type.type, v.type.type));
     }
 }
 

@@ -14,6 +14,8 @@
 // For VST3, `<name>.vst3`: a bundle folder on every platform, with Contents/Resources/moduleinfo.json.
 // For STANDALONE, `<name>` (`<name>.exe` on Windows): the plugin as a program of its own, on the audio devices, from
 // a second compile of the source as an executable (see audio-plugin/standalone). It needs bindings/miniaudio.
+//
+// Building again writes over the files it names, and deletes no folder: what else is in a bundle stays. See bundle.jai.
 
 #import "Basic";
 #import "Compiler";
@@ -21,6 +23,8 @@
 #import "File_Utilities";
 #import "String";
 #import "Process";
+
+#load "bundle.jai";     // putting files into a bundle
 
 Plugin_Build :: struct {
     source: string;                     // the file that calls export_plugin, relative to the build script
@@ -49,21 +53,19 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     o.output_type = .DYNAMIC_LIBRARY;
     o.output_path = intermediate;
     o.intermediate_path = intermediate;
-    #if OS == .WINDOWS      o.output_executable_name = b.name;                 // .dll is appended
-    else #if OS == .MACOS   o.output_executable_name = tprint("%.dylib", b.name);
-    else                    o.output_executable_name = tprint("%.so", b.name);
+    o.output_executable_name = library_name(b.name);
     if b.optimized set_optimization(*o, .OPTIMIZED);
     imports: [..] string;
     array_add(*imports, ..o.import_path);
-    array_add(*imports, libs, bindings);
+    array_add(*imports, libs);
+    if file_exists(bindings) array_add(*imports, bindings);     // not there when everything is in one folder
     for b.import_dirs array_add(*imports, join_path(here, it));
     o.import_path = imports;
-    if b.link_args {
-        link: [..] string;
-        array_add(*link, ..o.additional_linker_arguments);
-        array_add(*link, ..b.link_args);
-        o.additional_linker_arguments = link;
-    }
+    link: [..] string;
+    array_add(*link, ..o.additional_linker_arguments);
+    array_add(*link, ..b.link_args);
+    if !limit_exports(intermediate, *link) return false;
+    o.additional_linker_arguments = link;
     set_build_options(o, w);
 
     // Each format's export file leaves <format>.format here while compiling: see note_exported_format. The AU export
@@ -77,27 +79,15 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     if file_exists(tprint("%/AUViewClass.txt", intermediate)) file_delete(tprint("%/AUViewClass.txt", intermediate));
     for string.["LV2_RUNTIME.txt", "manifest.ttl", tprint("%.ttl", b.name)] if file_exists(tprint("%/%", intermediate, it)) file_delete(tprint("%/%", intermediate, it));
 
-    compiler_begin_intercept(w);
-    add_build_file(join_path(here, b.source), w);
-    failed := false;
-    while true {
-        message := compiler_wait_for_message();
-        if message.kind == .COMPLETE {
-            failed = (cast(*Message_Complete) message).error_code != .NONE;
-            break;
-        }
-    }
-    compiler_end_intercept(w);
-    if failed { print("build_plugin: % didn't compile\n", b.source); return false; }
+    library := tprint("%/%", intermediate, library_file(b.name));
+    if file_exists(library) file_delete(library);       // so that an old one isn't taken for this build's
 
-    #if OS == .WINDOWS      library := tprint("%/%.dll", intermediate, b.name);
-    else #if OS == .MACOS   library := tprint("%/%.dylib", intermediate, b.name);
-    else                    library := tprint("%/%.so", intermediate, b.name);
+    if !compile(w, join_path(here, b.source)) { print("build_plugin: % didn't compile\n", b.source); return false; }
     if !file_exists(library) { print("build_plugin: the compiler said it built %, but it isn't there\n", library); return false; }
 
     wrote := 0;
     if file_exists(tprint("%/CLAP.format", intermediate)) {
-        if !package(library, join_path(output_dir, tprint("%.clap", b.name)), b) return false;
+        if !package(library, output_dir, tprint("%.clap", b.name), b) return false;
         wrote += 1;
     }
     if file_exists(tprint("%/VST3.format", intermediate)) {
@@ -125,7 +115,7 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
         if !has_class { print("build_plugin: % exports AU, but wrote no AUViewClass.txt\n", b.source); return false; }
         component_class := copy_string(view_class,, temp);
         component_class[16] = #char "C";     // "JaiAUViewFactory_..." to "JaiAUViewFactoryC..."
-        if !package(library, join_path(output_dir, tprint("%.component", b.name)), b, extra, ".component", view_class, component_class) return false;
+        if !package(library, output_dir, tprint("%.component", b.name), b, extra, ".component", view_class, component_class) return false;
         wrote += 1;
     }
     if file_exists(tprint("%/STANDALONE.format", intermediate)) {
@@ -136,16 +126,64 @@ build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     // Every editor draws its text in Noto Sans, built into the plugin from libs/font, whose license (SIL OFL 1.1)
     // must go with it: copied into <name>-licenses/ beside the plugin.
     licenses := join_path(output_dir, tprint("%-licenses", b.name));
-    make_directory_if_it_does_not_exist(licenses);
-    if !copy_file(tprint("%/font/data/OFL.txt", libs), tprint("%/NotoSans-OFL.txt", licenses)) {
-        print("build_plugin: couldn't copy libs/font/data/OFL.txt into %\n", licenses);
-        return false;
-    }
+    if !put_file(licenses, "NotoSans-OFL.txt", tprint("%/font/data/OFL.txt", libs)) return false;
     print("build_plugin: wrote %/NotoSans-OFL.txt\n", licenses);
     return true;
 }
 
 #scope_file
+
+// The library's name as the compiler is told it, and the file that then gets built. The official compiler adds the ending
+// itself, on every system. Jacket adds it on Windows only.
+library_name :: (name: string) -> string {
+    #if #exists(BUILD_OS) {
+        #if OS != .WINDOWS return library_file(name);
+    }
+    return name;
+}
+
+library_file :: (name: string) -> string {
+    #if OS == .WINDOWS      return tprint("%.dll", name);
+    else #if OS == .MACOS   return tprint("%.dylib", name);
+    else                    return tprint("%.so", name);
+}
+
+// The official compiler's libraries also export its run-time support (`__jai_runtime_init` and `__jai_runtime_fini`), and what
+// else isn't known. On Linux that would mean that two plugins, or a plugin and its host, could find each other's. So there the
+// linker, lld, is told what to export: every format's entry points. It takes a pattern for a symbol that isn't there.
+limit_exports :: (intermediate: string, link: *[..] string) -> bool {
+    #if #exists(BUILD_OS) {
+        return true;    // Jacket exports what's marked #program_export, and nothing else
+    } else {
+        #if OS != .LINUX return true;
+        path := tprint("%/exports.map", intermediate);
+        if !write_entire_file(path, LINUX_EXPORTS) { print("build_plugin: couldn't write %\n", path); return false; }
+        array_add(link, tprint("--version-script='%'", path));      // the command goes through a shell
+        return true;
+    }
+}
+
+LINUX_EXPORTS :: #string END
+{
+    global: clap_entry*; GetPluginFactory*; ModuleEntry*; ModuleExit*; lv2_descriptor*; lv2ui_descriptor*; audio_plugin_lv2_ttl*;
+    local: *;
+};
+END
+
+// Compiles `file` in workspace `w`, whose options are set. Whether it worked.
+compile :: (w: Workspace, file: string) -> bool {
+    compiler_begin_intercept(w);
+    add_build_file(file, w);
+    ok := false;
+    while true {
+        message := compiler_wait_for_message();
+        if message.workspace != w || message.kind != .COMPLETE continue;
+        ok = (cast(*Message_Complete) message).error_code == .NONE;
+        break;
+    }
+    compiler_end_intercept(w);
+    return ok;
+}
 
 // Compiles the source again, as an executable whose `main` is audio-plugin/standalone's: `<name>` in `output_dir`.
 build_standalone :: (b: Plugin_Build, here: string, output_dir: string, intermediate: string, imports: [] string) -> bool {
@@ -165,18 +203,7 @@ build_standalone :: (b: Plugin_Build, here: string, output_dir: string, intermed
         o.additional_linker_arguments = link;
     }
     set_build_options(o, w);
-    compiler_begin_intercept(w);
-    add_build_file(join_path(here, b.source), w);
-    failed := false;
-    while true {
-        message := compiler_wait_for_message();
-        if message.kind == .COMPLETE {
-            failed = (cast(*Message_Complete) message).error_code != .NONE;
-            break;
-        }
-    }
-    compiler_end_intercept(w);
-    if failed { print("build_plugin: % didn't compile as a standalone program\n", b.source); return false; }
+    if !compile(w, join_path(here, b.source)) { print("build_plugin: % didn't compile as a standalone program\n", b.source); return false; }
     #if OS == .WINDOWS exe := join_path(output_dir, tprint("%.exe", b.name));
     else               exe := join_path(output_dir, b.name);
     if !file_exists(exe) { print("build_plugin: the compiler said it built %, but it isn't there\n", exe); return false; }
@@ -184,16 +211,16 @@ build_standalone :: (b: Plugin_Build, here: string, output_dir: string, intermed
     return true;
 }
 
-// Writes the library as `path`: a bundle on macOS, a renamed copy elsewhere.
-package :: (library: string, path: string, b: Plugin_Build, extra := "", id_suffix := "", rename_from := "", rename_to := "") -> bool {
+// Writes the library as `file` in `output_dir`: a bundle on macOS, a renamed copy elsewhere.
+package :: (library: string, output_dir: string, file: string, b: Plugin_Build, extra := "", id_suffix := "", rename_from := "", rename_to := "") -> bool {
+    path := join_path(output_dir, file);
     #if OS == .MACOS {
         bundle_id := ifx b.bundle_id then b.bundle_id else tprint("org.jai-libs.%", b.name);
         if !write_bundle(path, library, b.name, tprint("%1%2", bundle_id, id_suffix), b.version, extra) return false;
         if rename_from && !rename_in_binary(tprint("%/Contents/MacOS/%", path, b.name), rename_from, rename_to) return false;
         if !sign(path) return false;
     } else {
-        if file_exists(path) file_delete(path);
-        if !copy_file(library, path) { print("build_plugin: couldn't copy % to %\n", library, path); return false; }
+        if !put_file(output_dir, file, library, any_folder = true) return false;
     }
     print("build_plugin: wrote %\n", path);
     return true;
@@ -226,19 +253,15 @@ join_path :: (a: string, b: string) -> string {
 // A .vst3 bundle, on every platform: name.vst3/Contents/<x86_64-linux, aarch64-linux, x86_64-win>/name.<so, vst3>,
 // or on macOS Contents/MacOS/name with Info.plist and PkgInfo; and Contents/Resources/moduleinfo.json.
 write_vst3_bundle :: (bundle: string, library: string, moduleinfo: string, name: string, bundle_id: string, version: string) -> bool {
-    if file_exists(bundle) delete_directory_tree(bundle);
     #if OS == .MACOS {
         if !write_bundle(bundle, library, name, bundle_id, version, "") return false;
     } else {
-        #if OS == .WINDOWS      binary := tprint("%/Contents/x86_64-win/%.vst3", bundle, name);
-        else #if CPU == .ARM64  binary := tprint("%/Contents/aarch64-linux/%.so", bundle, name);
-        else                    binary := tprint("%/Contents/x86_64-linux/%.so", bundle, name);
-        make_directory_if_it_does_not_exist(path_strip_filename(binary), recursive = true);
-        if !copy_file(library, binary) { print("build_plugin: couldn't copy % to %\n", library, binary); return false; }
+        #if OS == .WINDOWS      binary := tprint("Contents/x86_64-win/%.vst3", name);
+        else #if CPU == .ARM64  binary := tprint("Contents/aarch64-linux/%.so", name);
+        else                    binary := tprint("Contents/x86_64-linux/%.so", name);
+        if !put_file(bundle, binary, library) return false;
     }
-    resources := tprint("%/Contents/Resources", bundle);
-    make_directory_if_it_does_not_exist(resources, recursive = true);
-    if !copy_file(moduleinfo, tprint("%/moduleinfo.json", resources)) { print("build_plugin: couldn't copy % into %\n", moduleinfo, bundle); return false; }
+    if !put_file(bundle, "Contents/Resources/moduleinfo.json", moduleinfo) return false;
     #if OS == .MACOS if !sign(bundle) return false;     // last, so the signature covers moduleinfo.json
     return true;
 }
@@ -250,14 +273,13 @@ write_lv2_bundle :: (bundle: string, library: string, intermediate: string, b: P
     binary := path_filename(library);
     runtime := tprint("%/LV2_RUNTIME.txt", intermediate);
     if file_exists(runtime) && !write_lv2_ttl_from_library(library, intermediate, binary, b.name) return false;
-    if file_exists(bundle) delete_directory_tree(bundle);
-    make_directory_if_it_does_not_exist(bundle, recursive = true);
-    if !copy_file(library, tprint("%/%", bundle, binary)) { print("build_plugin: couldn't copy % into %\n", library, bundle); return false; }
+    if !put_file(bundle, binary, library) return false;
     for string.["manifest.ttl", tprint("%.ttl", b.name)] {
-        if !copy_file(tprint("%/%", intermediate, it), tprint("%/%", bundle, it)) { print("build_plugin: the LV2 export wrote no %\n", it); return false; }
+        if !file_exists(tprint("%/%", intermediate, it)) { print("build_plugin: the LV2 export wrote no %\n", it); return false; }
+        if !put_file(bundle, it, tprint("%/%", intermediate, it)) return false;
     }
     // The editor's font license goes inside the bundle too, since hosts and users copy an .lv2 folder as a whole.
-    if !copy_file(tprint("%../../font/data/OFL.txt", #filepath), tprint("%/NotoSans-OFL.txt", bundle)) { print("build_plugin: couldn't copy the font's OFL.txt into %\n", bundle); return false; }
+    if !put_file(bundle, "NotoSans-OFL.txt", tprint("%../../font/data/OFL.txt", #filepath)) return false;
     #if OS == .MACOS {
         result, out, err := run_command("codesign", "--force", "--sign", "-", tprint("%/%", bundle, binary), capture_and_return_output = true);
         if result.type != .EXITED || result.exit_code != 0 { print("build_plugin: codesign failed:\n%\n%\n", out, err); return false; }
@@ -282,9 +304,17 @@ main :: () {
 JAI, replace(tprint("%../", #filepath), "\\", "/"), replace(library, "\\", "/"), replace(intermediate, "\\", "/"), binary, name);
     if !write_entire_file(source, program) return false;
     #if OS == .WINDOWS exe := tprint("%/lv2_ttl.exe", intermediate); else exe := tprint("%/lv2_ttl", intermediate);
-    result, out, err := run_command("jaic", source, "-exe", exe, capture_and_return_output = true);
-    if result.type != .EXITED || result.exit_code != 0 { print("build_plugin: building % failed:\n%\n%\n", source, out, err); return false; }
-    result, out, err = run_command(exe, capture_and_return_output = true);
+    if file_exists(exe) file_delete(exe);
+    w := compiler_create_workspace(tprint("% LV2 ports", name));
+    o := get_build_options(w);
+    o.output_type = .EXECUTABLE;
+    o.output_path = intermediate;
+    o.intermediate_path = tprint("%/lv2_ttl_objects", intermediate);
+    make_directory_if_it_does_not_exist(o.intermediate_path, recursive = true);
+    o.output_executable_name = "lv2_ttl";   // .exe is appended on Windows
+    set_build_options(o, w);
+    if !compile(w, source) || !file_exists(exe) { print("build_plugin: building % failed\n", source); return false; }
+    result, out, err := run_command(exe, capture_and_return_output = true);
     if result.type != .EXITED || result.exit_code != 0 { print("build_plugin: % failed:\n%\n%\n", exe, out, err); return false; }
     return true;
 }
@@ -292,10 +322,7 @@ JAI, replace(tprint("%../", #filepath), "\\", "/"), replace(library, "\\", "/"),
 // A macOS bundle: name.clap or name.component, /Contents/{Info.plist, PkgInfo, MacOS/name}. `extra` goes
 // into Info.plist's dictionary.
 write_bundle :: (bundle: string, library: string, name: string, bundle_id: string, version: string, extra: string) -> bool {
-    if file_exists(bundle) delete_directory_tree(bundle);
-    macos := tprint("%/Contents/MacOS", bundle);
-    make_directory_if_it_does_not_exist(macos, recursive = true);
-    if !copy_file(library, tprint("%/%", macos, name)) { print("build_plugin: couldn't copy % into %\n", library, bundle); return false; }
+    if !put_file(bundle, tprint("Contents/MacOS/%", name), library) return false;
     plist := tprint(#string XML
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -322,9 +349,7 @@ write_bundle :: (bundle: string, library: string, name: string, bundle_id: strin
 %4</dict>
 </plist>
 XML, xml_escape(name), xml_escape(bundle_id), xml_escape(version), extra);
-    if !write_entire_file(tprint("%/Contents/Info.plist", bundle), plist) return false;
-    if !write_entire_file(tprint("%/Contents/PkgInfo", bundle), "BNDL????") return false;
-    return true;
+    return put_text(bundle, "Contents/Info.plist", plist) && put_text(bundle, "Contents/PkgInfo", "BNDL????");
 }
 
 // An ad-hoc signature over the whole bundle, which arm64 Macs require before loading code, and which seals Info.plist.
