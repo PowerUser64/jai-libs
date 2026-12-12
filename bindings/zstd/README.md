@@ -119,7 +119,7 @@ pack :: (text: string) -> string {
 }
 ```
 
-Without that file, `#run` gives a clear error, and can't silently load a system `libzstd`, which may be another version. `tools/make_shared.jai` makes the file for the host. Only linux-x64 has been run, and only there is the file published. Nothing in this module calls back from C, so the known problem with callbacks into `#run` doesn't arise.
+Without that file, `#run` gives a clear error, and can't silently load a system `libzstd`, which may be another version. With a Jacket that you built from source, calling the raw `C.ZSTD_compress` in `#run` can abort the compiler. This module's own `compress` works there. `tools/make_shared.jai` makes the file for the host. Only linux-x64 has been run, and only there is the file published. Nothing in this module calls back from C, so the known problem with callbacks into `#run` doesn't arise.
 
 ## How it's built
 
