@@ -76,3 +76,21 @@ interpolated_sql_can_be_checked_too :: (t: *Test) {
     expect_equal(err.kind, Sqlite_Error_Kind.NONE);
     expect_equal(rows[0].n, 30);
 } @test
+
+// ---- What check_migrations lets pass ----
+
+Migrated :: struct @table(indexed) @unique(guid,feed) @index(feed,title) @not_strict {
+    id: s64; @primary_key
+    guid: string;
+    feed: s64;
+    title: string; @index(by_title)
+    short: string; @unique
+}
+#run check_migrations(Type.[Migrated], Orm_Migration.[.{1, "0001.sql", #string SQL
+    create table indexed(id integer primary key, guid text not null, feed integer not null, title text not null, short text not null unique, unique (guid, feed));
+    create index by_title on indexed(title);
+    create index indexed_feed_title_idx on indexed(feed, title);
+    -- Neither can be said in a model.
+    create index some on indexed(title) where feed = 1;
+    create index by_lower on indexed(lower(title), feed);
+SQL}]);

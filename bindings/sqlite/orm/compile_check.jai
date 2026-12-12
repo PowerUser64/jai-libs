@@ -53,7 +53,8 @@ check_sql :: (schema: [] Type, sql: string, loc := #caller_location) {
 }
 
 // Replays migrations on an empty database while compiling, and reports where the result differs from the models, so a
-// model and its migrations can't drift apart unnoticed.
+// model and its migrations can't drift apart unnoticed. It compares columns, keys, foreign keys, unique constraints and indexes. An
+// index that a model can't declare, with a WHERE or on an expression, may be in the migrations alone.
 //
 // ```jai
 // #import "Basic";
@@ -392,13 +393,16 @@ migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration, loc := #ca
     }
     for ordered_schema(schema, #code,null) {
         table := table_name(it);
+        quoted_table := replace(table, "'", "''",, temp);
+        indexes := single_text(models, tprint("SELECT group_concat(quote(name)) FROM pragma_index_list('%') WHERE origin = 'c'", quoted_table));
         for query: DESCRIBE_TABLE {
-            sql := replace(query, "%TABLE%", replace(table, "'", "''",, temp),, temp);
+            sql := replace(query, "%TABLE%", quoted_table,, temp);
+            sql = replace(sql, "%INDEXES%", indexes,, temp);
             want := single_text(models, sql);
             have := single_text(replayed, sql);
             if want != have {
-                if !have return tprint("the models have a table % that the migrations never create", table);
-                return tprint("the migrations and the model disagree about table %: the migrations give [%], and the model wants [%]", table, have, want);
+                if !have && it_index == 0 return tprint("the models have a table % that the migrations never create", table);
+                return tprint("the migrations and the model disagree about table %: the migrations give %, and the model wants %", table, ifx have then tprint("[%]", have) else "nothing like it", ifx want then tprint("[%]", want) else "none");
             }
         }
         for vector: vector_members(cast(*Type_Info_Struct) it) {
@@ -420,7 +424,18 @@ migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration, loc := #ca
 DESCRIBE_TABLE :: string.[
     "SELECT group_concat(name || ' ' || upper(type) || ' ' || CASE WHEN pk AND NOT EXISTS (SELECT 1 FROM pragma_index_list('%TABLE%') WHERE origin = 'pk') THEN 0 ELSE \"notnull\" END || ' ' || coalesce(dflt_value, '-') || ' ' || pk, ', ') FROM (SELECT * FROM pragma_table_info('%TABLE%') ORDER BY name)",
     "SELECT group_concat(\"from\" || '>' || \"table\" || '.' || coalesce(\"to\", '') || ' ' || on_update || ' ' || on_delete, ', ') FROM (SELECT * FROM pragma_foreign_key_list('%TABLE%') ORDER BY \"from\")",
-    "SELECT group_concat(name, ', ') FROM (SELECT name FROM pragma_index_list('%TABLE%') WHERE origin = 'c' ORDER BY name)",
+    // Unique constraints. The columns in order, as the planner compares them.
+    "SELECT group_concat(columns, ', ') FROM (SELECT 'UNIQUE(' || (SELECT group_concat(name, ', ') FROM (SELECT name FROM pragma_index_info(il.name) ORDER BY seqno)) || ')' AS columns FROM pragma_index_list('%TABLE%') AS il WHERE origin = 'u' ORDER BY columns)",
+    // Indexes. A model can't say one with a WHERE, or on an expression, so those are the migrations' own unless the model has that name.
+    #string SQL
+        SELECT group_concat(definition, ', ') FROM (
+            SELECT il.name || ' ' || CASE il."unique" WHEN 1 THEN 'UNIQUE' ELSE '' END || '('
+                || (SELECT group_concat(coalesce(name, 'an expression'), ', ') FROM (SELECT name FROM pragma_index_info(il.name) ORDER BY seqno))
+                || ')' || CASE il.partial WHEN 1 THEN ' WHERE ...' ELSE '' END AS definition
+            FROM pragma_index_list('%TABLE%') AS il
+            WHERE il.origin = 'c' AND (il.name IN (%INDEXES%) OR il."unique" OR NOT (il.partial OR EXISTS (SELECT 1 FROM pragma_index_info(il.name) WHERE cid = -2)))
+            ORDER BY il.name)
+    SQL,
     "SELECT 'strict=' || strict || ' without_rowid=' || wr FROM pragma_table_list('%TABLE%')",
 ];
 
