@@ -4,7 +4,6 @@
 // The command is for #run, so it runs there, on a small repository made under .build. Each test looks at what came of it.
 #load "../command.jai";
 #import "Extensions/Testing";
-#import "Process";
 
 Result :: struct {
     report_only, wrote, wrote_again, copied, copied_again, copied_inside, bad_option, no_such: s32;   // exit codes
@@ -179,24 +178,46 @@ what_a_program_writes_goes_to_the_build_folder :: (t: *Test) {
     expect_equal(RESULT.left_by_output, "y");
 } @test
 
-// For the others it would fail too, or worse: see gather_facts. And its library isn't taken for fine.
+// For the others it would fail too, or worse: see compile_for_each. A real one that fails would fail these tests too, as a compiler that rejected a program ends with an
+// error whatever the metaprogram does. So what compiles here is a stand-in.
 a_program_that_fails_here_is_not_compiled_for_other_systems :: (t: *Test) {
-    #if OS != .WINDOWS {
-        // In a process of its own: one that had a failing program ends with a failure.
-        folder := Translate.normalized_path(tprint("%../.build/command/fails", #filepath),, temp);
-        library := tprint("%/libs/Fails", folder);
-        make_directory_if_it_does_not_exist(library, recursive = true);
-        make_directory_if_it_does_not_exist(tprint("%/bindings", folder));
-        assert(write_entire_file(tprint("%/build.jai", folder), "main :: () { }\n"));
-        assert(write_entire_file(tprint("%/module.jai", library), "f: float32 = missing;\ng :: () { }\n"));
-        result, output := run_command("jaic", tprint("%../translate.jai", #filepath), "-", "-quiet", "-report", tprint("%.txt", folder), folder, capture_and_return_output = true,, temp);
-        report := read_entire_file(tprint("%.txt", folder),, temp);
-        count := 0;
-        for split(report, "\n",, temp) if begins_with(it, "failed\t") count += 1;
-        expect_equal(count, 1, report);
-        expect(contains(report, "library\tFails\tunknown\tunknown\n"), report);
-        expect_equal(result.exit_code, 1, output);
+    push_allocator(temp);
+    Compiles :: struct { fails_on: [] Operating_System_Tag; asked: [..] Operating_System_Tag; }
+    stand_in :: (target: Translate.Target, c: *Compiles) -> bool {
+        array_add(*c.asked, target.os);
+        for c.fails_on if it == target.os return false;
+        return true;
     }
+    here: Translate.Target;
+    others: [..] Translate.Target;
+    for Translate.DEFAULT_TARGETS if it.os == OS here = it; else array_add(*others, it);
+    expect_equal(others.count, 2);
+
+    fails_here := Compiles.{fails_on = .[OS]};
+    expect_equal(Translate.compile_for_each(Translate.DEFAULT_TARGETS, *fails_here, stand_in), 0);
+    expect(fails_here.asked.count == 1 && fails_here.asked[0] == OS, tprint("%", fails_here.asked));
+
+    fails_elsewhere := Compiles.{fails_on = .[others[0].os]};
+    systems := Translate.compile_for_each(Translate.DEFAULT_TARGETS, *fails_elsewhere, stand_in);
+    expect(fails_elsewhere.asked.count == 3 && fails_elsewhere.asked[0] == OS, tprint("%", fails_elsewhere.asked));
+    fine: Compiles;
+    expect_equal(systems, Translate.compile_for_each(.[here, others[1]], *fine, stand_in), "all but the one that failed");
+    expect(systems != 0 && systems != Translate.compile_for_each(Translate.DEFAULT_TARGETS, *fine, stand_in));
+} @test
+
+// And its library isn't taken for fine.
+the_library_of_a_program_that_fails_is_unknown :: (t: *Test) {
+    push_allocator(temp);
+    path := "/somewhere/libs/Fails/module.jai";
+    text := "f: float32 = missing;\ng :: () { }\n";
+    report: Report;
+    note_file(*report, path, text, Translate.translate_text(text, path));
+    fine := report_text(*report);
+    expect(contains(fine, "library\tFails\tnothing_found\tnothing_found\n"), fine);
+    note_failed(*report, tprint("% for %", path, OS));
+    failed := report_text(*report);
+    expect(contains(failed, "library\tFails\tunknown\tunknown\n"), failed);
+    expect(contains(failed, tprint("failed\t% for %\n", path, OS)), failed);
 } @test
 
 // Compiling a build program would run it, and end this one when it calls `exit`.
@@ -257,58 +278,59 @@ a_written_file_keeps_its_link_and_mode :: (t: *Test) {
     expect(!RESULT.part_left);
 } @test
 
+// write_generated_from exits with 1 for any problem that this returns, and does nothing else.
 a_generator_that_fails_leaves_the_file :: (t: *Test) {
-    #if OS != .WINDOWS {
-        folder := tprint("%../.build/command/generator", #filepath);
-        program := tprint("Translate :: #import,dir \"%\";\n#import \"Basic\";\n#import \"File\";\nmain :: () { set_working_directory(#filepath); write_entire_file(Translate.raw_output(), get_command_line_arguments()[1]); Translate.write_generated_from(\"module.jai\", Translate.raw_output()); }\n",
-            path_in(folder, tprint("%..", #filepath)));
-        assert(make_directory_if_it_does_not_exist(folder, recursive = true) && write_entire_file(tprint("%/generate.jai", folder), program));
-        path := tprint("%/module.jai", folder);
-        assert(write_entire_file(path, "committed :: 1;\n"));
-        generate :: (folder: string, text: string) -> int, string {
-            result, output := run_command("jaic", tprint("%/generate.jai", folder), "-interp", "--", text, capture_and_return_output = true,, temp);
-            return result.exit_code, output;
-        }
-        code, output := generate(folder, "f: () #c_call #align 16;\n");
-        expect_equal(code, 1, output);
-        expect_equal(read_entire_file(path,, temp), "committed :: 1;\n", output);
-        code, output = generate(folder, "f: () #c_call #align 8;\n");
-        expect_equal(code, 0, output);
-        expect_equal(read_entire_file(path,, temp), "f: () #c_call;\n", output);
-    }
+    push_allocator(temp);
+    folder := Translate.normalized_path(tprint("%../.build/command/generator", #filepath));
+    assert(make_directory_if_it_does_not_exist(folder, recursive = true));
+    path, raw := tprint("%/module.jai", folder), tprint("%/generated.jai", folder);
+    assert(write_entire_file(path, "committed :: 1;\n"));
+
+    assert(write_entire_file(raw, "f: () #c_call #align 16;\n"));
+    problem := Translate.try_to_write_generated_from(path, raw);
+    expect(contains(problem, "module.jai:1: "), problem);
+    expect_equal(read_entire_file(path), "committed :: 1;\n");
+
+    problem = Translate.try_to_write_generated_from(path, tprint("%/nothing.jai", folder));
+    expect(contains(problem, "nothing.jai: can't be read"), problem);
+    expect_equal(read_entire_file(path), "committed :: 1;\n");
+
+    assert(write_entire_file(raw, "f: () #c_call #align 8;\n"));
+    expect_equal(Translate.try_to_write_generated_from(path, raw), "");
+    expect_equal(read_entire_file(path), "f: () #c_call;\n");
 } @test
 
-// The compiler runs this in the folder of translate.jai, wherever it was started.
+// The compiler runs translate.jai in its own folder, wherever it was started, so only PWD says where that was. The workflow runs the command once with a relative path.
 relative_paths_are_from_where_it_was_started :: (t: *Test) {
-    #if OS != .WINDOWS {
-        folder := tprint("%../.build/command/relative", #filepath);
-        from_here := path_in(folder, tprint("%../translate.jai", #filepath));
-        run :: (script: string) -> code: int, output: string {
-            result, output := run_command("sh", "-c", script, capture_and_return_output = true,, temp);
-            return result.exit_code, output;
-        }
-        path := tprint("%/in/module.jai", folder);
-        assert(make_directory_if_it_does_not_exist(tprint("%/in", folder), recursive = true) && write_entire_file(path, MODULE));
-        code, output := run(tprint("cd '%1' && jaic '%2' - -text_only -write in", folder, from_here));
-        expect_equal(code, 0, output);
-        expect_equal(read_entire_file(path,, temp), MODULE_AFTER, output);
+    push_allocator(temp);
+    folder := Translate.normalized_path(tprint("%../.build/command/relative", #filepath));
+    assert(make_directory_if_it_does_not_exist(tprint("%/in", folder), recursive = true));
+    folder = real_path(folder);
+    source := path_in(folder, Translate.normalized_path(tprint("%../translate.jai", #filepath)));
+    started :: (source: string) -> [] string { return array_copy(string.["jaic", source, "-", "-text_only", "-write", "in"]); }
 
-        assert(write_entire_file(path, MODULE));
-        code, output = run(tprint("cd '%1/in' && jaic '../%2' - -text_only -write .", folder, from_here));
-        expect_equal(code, 0, output);
-        expect_equal(read_entire_file(path,, temp), MODULE_AFTER, output);
+    path, error := absolute_from("in", folder, started(source));
+    expect_equal(path, tprint("%/in", folder), error);
+    path, error = absolute_from(".", tprint("%/in", folder), started(tprint("../%", source)));
+    expect_equal(path, tprint("%/in", folder), error);
+    path, error = absolute_from("in", folder, started(Translate.normalized_path(tprint("%../translate.jai", #filepath))));
+    expect_equal(path, tprint("%/in", folder), error);
 
-        assert(write_entire_file(path, MODULE));
-        #if OS == .LINUX {
-            code, output = run(tprint("cd '%1' && PWD=/usr exec env PWD=/usr jaic '%2' - -text_only -write in", folder, from_here));
-            expect_equal(code, 2, output);
-            expect(contains(output, "started elsewhere"), output);
-        }
-        code, output = run(tprint("cd '%1' && exec env -u PWD jaic '%2' - -text_only -write in", folder, from_here));
-        expect_equal(code, 2, output);
-        expect(contains(output, "in is relative"), output);
-        expect_equal(read_entire_file(path,, temp), MODULE);
+    #if OS == .LINUX {
+        // Something started it in another folder, and left PWD as it was.
+        path, error = absolute_from("in", "/usr", started(source));
+        expect(!path && contains(error, "started elsewhere"), tprint("% %", path, error));
+        path, error = absolute_from("in", folder, .[]);
+        expect(!path && contains(error, "can't be read"), tprint("% %", path, error));
+        words := command_line();
+        expect(words.count > 0 && words[0] == get_command_line_arguments()[0], tprint("%", words));
     }
+    for string.["", "in", tprint("%/nowhere", folder)] {
+        path, error = absolute_from("in", it, started(source));
+        expect(!path && contains(error, "in is relative, and PWD doesn't say where"), tprint("% %", path, error));
+    }
+    path, error = absolute_from(tprint("%/in", folder), "", .[]);
+    expect_equal(path, tprint("%/in", folder), "a whole path needs no PWD");
 } @test
 
 a_big_job_is_refused_until_asked_for :: (t: *Test) {

@@ -1,0 +1,20 @@
+== staffpad-timestretch
+Stretcher
+Time_And_Pitch
+available_output
+deinit
+feed
+finish
+init
+latency_samples
+latency_samples_for_stretch_ratio
+output_frames
+process_pitch_shift
+pull
+push
+reset
+retrieve
+samples_to_next_hop
+set_factors
+set_ratio
+stretch

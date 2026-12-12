@@ -5,9 +5,9 @@ name: midi
 on:
   push:
     branches: [trunk, "ci/midi"]
-    paths: ["libs/midi/**", "libs/audio-plugin/*.jai", "libs/dsp/*.jai", ".github/workflows/midi.yml", ".github/actions/**"]
+    paths: ["libs/midi/**", "libs/testkit/**", "libs/audio-plugin/*.jai", "libs/dsp/*.jai", ".github/workflows/midi.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/midi/**", "libs/audio-plugin/*.jai", "libs/dsp/*.jai", ".github/workflows/midi.yml", ".github/actions/**"]
+    paths: ["libs/midi/**", "libs/testkit/**", "libs/audio-plugin/*.jai", "libs/dsp/*.jai", ".github/workflows/midi.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

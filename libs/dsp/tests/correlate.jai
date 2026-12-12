@@ -59,7 +59,7 @@ find_lag_finds_known_shifts :: (t: *Test) {
         for i: 0..n - 1 if i - shift >= 0 && i - shift < n y[i] = x[i - shift];
         lag, refined := find_lag(x, y);
         expect(lag == shift, tprint("shift %: found %", shift, lag));
-        expect(abs(refined - shift) < 0.5, tprint("shift %: refined %", shift, refined));
+        if !assert_that(abs(refined - shift), less_than(0.5)) print("shift %: refined %\n", shift, refined);
         limited := find_lag(x, y, max_lag = 100);
         if abs(shift) <= 100 expect(limited == shift);
         else expect(abs(limited) <= 100);
@@ -73,5 +73,5 @@ find_lag_finds_known_shifts :: (t: *Test) {
     }
     lag, refined := find_lag(pulse, later);
     expect(lag == 5 || lag == 6);
-    expect(abs(refined - 5.5) < 0.05, tprint("refined %", refined));
+    if !assert_that(abs(refined - 5.5), less_than(0.05)) print("refined %\n", refined);
 } @test
