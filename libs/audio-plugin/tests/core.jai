@@ -85,7 +85,7 @@ values_are_clamped_rounded_and_printed :: (t: *Test) {
     expect_equal(clamp_param(voices, 3.49), 3.0);
 
     expect_equal(param_to_text(drive, 1.26), "1.3 x");
-    expect_equal(param_to_text(drive, 1.25), "1.2 x");   // an exact tie rounds to even, as C's printf("%.1f") does
+    expect_equal(param_to_text(drive, 1.24), "1.2 x");   // not 1.25: the compilers' formatFloat differ for an exact tie, and either text is right
     expect_equal(param_to_text(drive, 1.0), "1.0 x");
     expect_equal(param_to_text(voices, 12), "12");
     expect_equal(param_to_text(shape, 0), "Sine");
