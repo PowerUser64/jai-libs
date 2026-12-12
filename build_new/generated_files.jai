@@ -48,6 +48,50 @@ judge_file :: (name: string, old: *string, new: *string, listed: [] string) -> r
     return true, "";
 }
 
+// Git gives names that end with a zero byte each.
+names_from_git :: (text: string) -> [..] string {
+    names: [..] string;
+    for parts_of(text, 0) if it.count array_add(*names, copy_string(it));
+    return names;
+}
+
+// Those of `names` that a generator gets, or writes: in its library, in the tools, or among the headers of a library that it needs. `needed` are the folders of those.
+for_this_generator :: (names: [] string, library: string, needed: [] string) -> [..] string {
+    these: [..] string;
+    for name: names {
+        if begins(name, tprint("%/", library)) {
+            inside := from(name, library.count + 1);
+            first := inside;
+            slash := find_byte(inside, #char "/");
+            if slash >= 0 first = cut(inside, 0, slash);
+            if slash < 0 || !has(NOT_FOR_GENERATORS, first) array_add(*these, name);
+        } else if begins(name, "tools/") && ends(name, ".jai") && !begins(name, "tools/translate/tests/") array_add(*these, name);
+        else for needed if it != library && begins(name, tprint("%/vendor/", it)) { array_add(*these, name); break; }
+    }
+    return these;
+}
+
+// What files were compared with, for the results, when they turned out to be the same. A check fails when git doesn't have a file that the generator gets, as it would be missing everywhere else.
+what_was_compared :: (why_not: string, untracked: [] string, changed: [] string, only_check: bool) -> text: string, problem: string {
+    if why_not.count return tprint("the same as what's in this folder. Whether git has that isn't known: %", why_not), "";
+    if untracked.count && only_check return "", tprint("git doesn't have %, so it can't come out the same from what's in git. Add it, or delete it", joined(untracked, ", "));
+    if untracked.count || changed.count {
+        all: [..] string;
+        array_add(*all, ..changed);
+        array_add(*all, ..untracked);
+        return tprint("the same as what's in this folder, which isn't what's in the last commit: %", joined(all, ", ")), "";
+    }
+    return "the same as what's in git", "";
+}
+
+// The names that are in one list only.
+in_one_only :: (a: [] string, b: [] string) -> [..] string {
+    names: [..] string;
+    for a if !has(b, it) array_add(*names, it);
+    for b if !has(a, it) array_add(*names, it);
+    return names;
+}
+
 // What generated_tool.jai printed.
 Comparison :: struct {
     replaced, problems, others: [..] string;   // what follows REPLACE and PROBLEM, and every other line

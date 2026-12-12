@@ -6,6 +6,7 @@
 // The generator works on a copy of the library in this run's own folder, where its generated files are missing. So one that writes nothing, writes somewhere else in the library or leaves another file
 // behind is noticed, and the library is as it was if anything goes wrong. Then, before anything is replaced:
 //
+//   - the repository has to be as it was, going by git, as a generator could write somewhere with an absolute path. Where git isn't there the result says so;
 //   - every file of the copy is compared with the library's, and those of the archives, the needed headers and the tools with the repository's (generated_tool.jai, which is compiled, as it reads megabytes);
 //   - the raw module has no name that users couldn't reach or that's a reserved word on the official compiler (tools/raw_module.jai);
 //   - the raw module is type-checked as a program of its own. When it's only imported, the compiler looks at what's used and no more, so a mistake in it can stay hidden.
@@ -29,15 +30,35 @@ generate_library :: (l: *Library, options: Provide_Options, only_check: bool) {
 
     problem := copy_for_generator(l, files_it_writes(script));
     if problem.count { fail(what, problem); return; }
+    before := ask_git();
     problem = run_generator(l.folder, COPY);
     if problem.count { fail(what, problem); return; }
+    // It works in a copy, but could have an absolute path.
+    if !before.why_not.count {
+        after := ask_git();
+        if after.why_not.count { fail(what, tprint("git can't say any more whether it changed something outside its copy: %", after.why_not)); return; }
+        if before.differences != after.differences || before.untracked.count != after.untracked.count || in_one_only(before.untracked, after.untracked).count {
+            others := in_one_only(before.changed, after.changed);
+            array_add(*others, ..in_one_only(before.untracked, after.untracked));
+            if !others.count array_add(*others, ..after.changed);
+            fail(what, tprint("something changed in the repository while its generator ran, which may only write in its copy: %. Nothing was replaced", joined(others, ", ")));
+            return;
+        }
+    }
     replaced, problems, compared := compare_generated(l);
     if !compared { fail(what, "what came out couldn't be compared: see above"); return; }
     for problems fail(what, it);
 
     if !raw_module_compiles(l) { fail(what, tprint("% came out of the generator with mistakes: see the compiler's messages above", RAW_MODULE)); return; }
     if problems.count return;
-    if !replaced.count { pass(tprint("%: the same as what's in git", what)); return; }
+    if !replaced.count {
+        needed: [..] string;
+        for linked_with(l, on_windows = OS == .WINDOWS) { n := find_library(it); if n array_add(*needed, n.folder); }
+        text, not_in_git := what_was_compared(before.why_not, for_this_generator(before.untracked, l.folder, needed), for_this_generator(before.changed, l.folder, needed), only_check);
+        if not_in_git.count fail(what, not_in_git);
+        else                pass(tprint("%: %", what, text));
+        return;
+    }
     if !text_is_comparable() {
         pass(tprint("%: they come out and compile. Not compared any further and not replaced, as the ones in git are made with Jacket on linux-x64", what));
         return;

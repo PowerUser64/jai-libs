@@ -60,6 +60,7 @@ else               #load "build_new/owned_posix.jai";
 #load "build_new/combined.jai";
 #load "build_new/rejections.jai";
 #load "build_new/generator.jai";
+#load "build_new/git_state.jai";
 #load "build_new/generate.jai";
 
 #run,stallable build();

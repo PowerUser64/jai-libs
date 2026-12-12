@@ -1499,7 +1499,7 @@ def generating():
         if not WINDOWS: check(raw.stat().st_mode & 0o777 == 0o666 & ~current_umask(), "with the permissions of any new file")
         before = raw.stat().st_mtime_ns, raw.stat().st_ino
         for words in ([], ["check"]):
-            passes(f"generate {words} with nothing to do", build("generate", "made", *words), "the same as what's in git")
+            passes(f"generate {words} with nothing to do", build("generate", "made", *words), "the same as what's in this folder", "Whether git has that isn't known")
             check((raw.stat().st_mtime_ns, raw.stat().st_ino) == before and cleared(), "the file wasn't written")
     else:
         passes("on another platform it's tried, and not compared", ran, "they come out and compile", "linux-x64")
