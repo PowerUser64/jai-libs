@@ -78,7 +78,7 @@ os_read_stoppable :: (fd: Fd, buffer: *u8, count: int, stop: *bool) -> int, erro
         if stop {
             if stop.* return -1, "";
             // A poll that fails, for whatever it says is the reason, is tried again: one that was interrupted has nothing to say.
-            if c_poll(*item, 1, POLL_TICK_MS) <= 0 continue;
+            if wait_for(*item, POLL_TICK_MS) <= 0 continue;
         }
         n := c_read(fd, buffer, cast(u64) count);
         if n >= 0 return n, "";
@@ -86,7 +86,7 @@ os_read_stoppable :: (fd: Fd, buffer: *u8, count: int, stop: *bool) -> int, erro
         if code == EINTR continue;
         if code == EAGAIN {
             // Someone made this handle non-blocking: it's shared with other programs. Or another reader was faster.
-            if !stop c_poll(*item, 1, -1);
+            if !stop wait_for(*item, -1);
             continue;
         }
         if failed_before return -1, os_error_text(code);
@@ -123,16 +123,17 @@ os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> Os_Wri
             next = min(next, at_once);
             if stop.* return .STOPPED, "";
             item.revents = 0;
-            if c_poll(*item, 1, POLL_TICK_MS) <= 0 continue;
+            if wait_for(*item, POLL_TICK_MS) <= 0 continue;
         }
         n := c_write(fd, data + done, cast(u64) next);
         if n >= 0 { done += n; was_ready = false; continue; }
         code := errno();
         if code == EINTR continue;
+        if code == EPIPE return .READER_GONE, "";
         if code != EAGAIN && was_ready return .FAILED, os_error_text(code);
         if stop && stop.* return .STOPPED, "";
         item.revents = 0;
-        was_ready = c_poll(*item, 1, POLL_TICK_MS) > 0;
+        was_ready = wait_for(*item, POLL_TICK_MS) > 0;
         if was_ready && (item.revents & POLLNVAL) return .FAILED, "it isn't open";
         if was_ready && (item.revents & (POLLERR | POLLHUP)) return .READER_GONE, "";
     }
@@ -151,6 +152,32 @@ room_when_ready :: (fd: Fd) -> int {
     // A terminal that has been stopped with Ctrl-S. On macOS poll can't be asked about one.
     #if OS == .LINUX { if c_isatty(fd) == 1 return 256; }
     return 0;
+}
+
+// As poll, for one handle. On macOS, poll looks only at how much a named pipe holds (vnode_readable_data_count in its kernel), so it never says
+// that the last writer has gone, and calls it ready to write to with a single byte of room. select knows both. It doesn't say why it's ready, which
+// the read or the write then shows.
+wait_for :: (item: *Poll_Fd, timeout_ms: s32) -> s32 {
+    #if OS == .MACOS { if item.fd < 1024 && is_named_pipe(item.fd) return wait_by_select(item, timeout_ms); }
+    return c_poll(item, 1, timeout_ms);
+}
+
+#if OS == .MACOS {
+    wait_by_select :: (item: *Poll_Fd, timeout_ms: s32) -> s32 {
+        Timeval :: struct { seconds: s64; microseconds: s64; }     // the second is an s32 and padding there
+        set: [32] u32;
+        set[item.fd / 32] = cast(u32) 1 << cast(u32) (item.fd % 32);
+        time := Timeval.{timeout_ms / 1000, (timeout_ms % 1000) * 1000};
+        limit := *time;
+        if timeout_ms < 0 limit = null;
+        item.revents = 0;
+        ready: s32;
+        if item.events & POLLOUT ready = c_select(item.fd + 1, null, set.data, null, limit);
+        else                     ready = c_select(item.fd + 1, set.data, null, null, limit);
+        if ready > 0 item.revents = item.events;
+        return ready;
+    }
+    c_select :: (count: s32, reading: *void, writing: *void, other: *void, limit: *void) -> s32 #foreign libc "select";
 }
 
 // Unblocks a thread in os_read_stoppable: nothing to do here, since those wake up by themselves.
@@ -250,14 +277,15 @@ os_give_away :: (fd: Fd) { clear_nonblocking(fd); }
     }
     c_tee :: (from: s32, to: s32, count: u64, flags: u32) -> s64 #foreign libc "tee";
 } else {
-    // There, poll says at once that there's an end to read if nobody has it open, and waits if someone has. (Someone who
-    // opens it and closes it again between two looks, writing nothing, isn't seen.)
+    // Nothing there tells by looking: for poll and select, one that nobody has ever opened for writing is like one with a silent writer. A read tells.
+    // With nothing in the pipe it gives 0 if nobody has it open for writing, and fails if somebody has, as `fd` doesn't wait. And if something is
+    // written just before it, it fails too, for there's no memory at address 1, and leaves what was written (fifo_read and soreceive in its kernel).
+    // (Someone who opens the pipe and closes it again between two looks, writing nothing, isn't seen.)
     os_has_writer :: (fd: Fd, probe: [2] Fd) -> bool {
-        item := Poll_Fd.{fd = fd, events = POLLIN};
-        if c_poll(*item, 1, 0) == 0 return true;
         FIONREAD :: 0x4004_667f;
         count: s32;
-        return c_ioctl(fd, FIONREAD, *count) == 0 && count > 0;
+        if c_ioctl(fd, FIONREAD, *count) == 0 && count > 0 return true;
+        return c_read(fd, cast(*void) 1, 1) != 0;
     }
     os_open_probe :: (probe: *[2] Fd) -> error: string { return ""; }
     c_ioctl :: (fd: s32, request: u64, arguments: ..Any) -> s32 #foreign libc "ioctl";
@@ -270,7 +298,7 @@ os_nobody_writes :: (fd: Fd) -> bool {
 }
 
 os_nobody_reads :: (fd: Fd) -> bool {
-    item := Poll_Fd.{fd = fd};
+    item := Poll_Fd.{fd = fd, events = POLLOUT};      // asked for nothing, macOS says nothing
     return c_poll(*item, 1, 0) > 0 && (item.revents & (POLLERR | POLLHUP)) != 0;
 }
 
@@ -750,6 +778,7 @@ S_IFMT :: 0xf000;
 S_IFIFO :: 0x1000;
 S_IFSOCK :: 0xc000;
 EMFILE :: 24;
+EPIPE :: 32;
 ENFILE :: 23;
 POLLIN :: 0x1;
 POLLOUT :: 0x4;

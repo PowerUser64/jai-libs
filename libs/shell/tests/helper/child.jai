@@ -567,6 +567,7 @@ copy_input :: (limit: int) {
     child_raise :: (signal: s32) -> s32 #foreign child_libc "raise";
     child_waitpid :: (id: s32, status: *s32, options: s32) -> s32 #foreign child_libc "waitpid";
 
+    never_stop: bool;
     piping: bool;
     piper :: (thread: *Thread) -> s64 {
         while piping { r, w, e := os_pipe(); os_close(*r); os_close(*w); reset_temporary_storage(); }
@@ -727,6 +728,51 @@ copy_input :: (limit: int) {
                 Child_POSIX.sigaction(CHLD, *default_one, null);
                 result, error := run(cmd(args[0], "exit", "0"));
                 out(tprint("% [%]\n", result.status, error));
+            case "who-has-a-named-pipe";
+                // What the waiting for a named pipe is made of, one by one. Each is asked three times, as it is while waiting, and nothing may get lost by that.
+                check :: (what: string, got: bool, want := true) { out(tprint("% %\n", what, ifx got == want then "ok" else "WRONG")); }
+                asked :: (fd: Fd, probe: [2] Fd) -> bool, bool, bool { a := os_has_writer(fd, probe); b := os_has_writer(fd, probe); c := os_has_writer(fd, probe); return a, b, c; }
+                probe: [2] Fd;
+                error := os_open_probe(*probe);
+                reading, read_error, named := os_open_read(rest[0]);
+                check("opened for reading with nobody there:", !error && !read_error && named);
+                a, b, c := asked(reading, probe);
+                check("nobody has ever opened it for writing:", !a && !b && !c);
+                writing, write_error, nobody := os_open_for_reader(rest[0]);
+                check("opened for writing, as it has a reader:", !write_error && !nobody);
+                a, b, c = asked(reading, probe);
+                check("a writer that says nothing:", a && b && c);
+                os_write_all(writing, "abc".data, 3);
+                a, b, c = asked(reading, probe);
+                check("a writer that has written:", a && b && c);
+                os_close(*writing);
+                a, b, c = asked(reading, probe);
+                check("written, and gone:", a && b && c);
+                buffer: [16] u8;
+                n := os_read_stoppable(reading, buffer.data, 16, *never_stop);
+                check("all of it is still there:", n == 3 && string.{3, buffer.data} == "abc");
+                n = os_read_stoppable(reading, buffer.data, 16, *never_stop);
+                check("and then its end:", n == 0);
+                // A stage that waits for a writer with nothing to say sees it go.
+                writing, write_error, nobody = os_open_for_reader(rest[0]);
+                closer :: (thread: *Thread) -> s64 { sleep_milliseconds(300); os_close(cast(*Fd) thread.data); return 0; }
+                thread: Thread;
+                thread_init(*thread, closer);
+                thread.data = *writing;
+                thread_start(*thread);
+                began := current_time_monotonic();
+                n = os_read_stoppable(reading, buffer.data, 16, *never_stop);
+                took := to_milliseconds(current_time_monotonic() - began);
+                check(tprint("the end comes when the writer goes (after % ms):", took), n == 0 && took >= 200 && took < 5000);
+                thread_is_done(*thread, -1);
+                // And one that writes sees its reader go.
+                writing, write_error, nobody = os_open_for_reader(rest[0]);
+                os_no_sigpipe(writing);
+                child_signal(13, cast(*void) 1);
+                os_close(*reading);
+                written := os_write_all_stoppable(writing, "x".data, 1, *never_stop);
+                check(tprint("the reader has gone (%):", written), written == .READER_GONE);
+                out("all asked\n");
             case "what-may-be-signalled";
                 for s32.[-5, -1, 0, 1, 2, 12345] out(tprint("% ", can_be_a_job(it)));
             case "open-descriptors";

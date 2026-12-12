@@ -44,10 +44,9 @@ The examples and tests run in CI natively and under `-interp`, on Jacket 0.45.0 
 | linux-x64, linux-arm64 | 127 | 3, which are Windows-only |
 | windows-x64 | 88 | 29, using Unix tools or behaviour; `tests/processes.jai` and `tests/failures.jai` cover most of the same there |
 
-That's [run 48941207107](https://github.com/PowerUser64/jai-libs/actions/runs/48941207107). **macOS last ran an earlier state of 0.2.0**
-([run 48893834330](https://github.com/PowerUser64/jai-libs/actions/runs/48893834330), all five platforms), from before failures of reads,
-writes and pipes became errors and named pipes worked as they do now. What has changed since, `tests/failures.jai` included, is only
-compile-checked there.
+That's [run 48948216312](https://github.com/PowerUser64/jai-libs/actions/runs/48948216312), from before the last changes for macOS. **On macOS, arm64 and
+x64, 118 of 125 tests passed in it, natively. The other seven were about named pipes and about a timeout while text is written to a command.** The code
+for both has been changed since, by what Apple's kernel source says, and hasn't run on macOS yet. Nor has any of this version in the interpreter there.
 
 The process layer runs against a real child process on every platform, including `CreateProcessW`, command-line quoting,
 `.cmd` files and PATHEXT on Windows. See [Differences between platforms](#differences-between-platforms).
@@ -463,7 +462,8 @@ A relative program path given along with `c.dir` isn't read the same way everywh
 
 ## Breaking changes
 
-No outside users yet, so these were made without a transition. From 0.1.0, the first release:
+**Changed after 0.1.0:** it's a smaller library, built around `cmd()`, and most programs written for 0.1.0 have to change. No outside users were known,
+so there's no transition.
 
 - **Everything that reads or changes files, this program's folder or environment, or the clock is gone,** the guarded `rm`
   included. [What to use instead](#what-to-use-instead) has a replacement for each.
@@ -472,6 +472,7 @@ No outside users yet, so these were made without a transition. From 0.1.0, the f
   reported even if its reader had gone.
 - `output` leaves a `\r` at the end that isn't part of a `\r\n`, as a shell does.
 - `Shell_Status` has `UNKNOWN`, and with SIGCHLD ignored nothing starts.
+- `shell_options.exit_on_error` doesn't end the program for a job that `close` killed.
 - `start` gives an error when nothing could be started, rather than a job that `wait` reports on.
 - `sort -n` compares exactly. `glob_match`'s `*`, `?` and `[...]` don't match `/`, as its comment always said.
 - `grep` and `sed` with `regex = true` use uniform (RE2's rules) and not Jacket's `Extensions/Regex` (Rust's). Over 420,000 random patterns and texts,

@@ -648,6 +648,16 @@ nothing_but_a_job_is_signalled :: (t: *Test) {
     free(text);
 } @test @only(.LINUX,.MACOS)
 
+what_is_known_of_a_named_pipe :: (t: *Test) {
+    child := build_child(t);
+    c := cmd(child, "who-has-a-named-pipe", make_pipe(scratch(t), "pipe"));
+    c.timeout_ms = 20_000;
+    text, error := output(c);
+    expect_equal(error, "");
+    expect(!contains(text, "WRONG") && ends_with(text, "all asked"), text);
+    free(text);
+} @test @only(.LINUX,.MACOS) @timeout(60)
+
 // A program has the named pipe itself, so nothing is read on its behalf, and what it leaves is there for the next.
 readers_of_a_named_pipe_in_turn :: (t: *Test) {
     child := build_child(t);

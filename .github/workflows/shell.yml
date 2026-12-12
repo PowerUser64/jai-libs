@@ -47,4 +47,5 @@ jobs:
       - name: Run the tests
         run: jacket test
       - name: Run the tests in the interpreter
+        if: ${{ !cancelled() }}      # also if the step before failed, so that one run says all
         run: jacket test --interp
