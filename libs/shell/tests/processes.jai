@@ -357,6 +357,14 @@ finding_programs :: (t: *Test) {
         result, error = run(c);
         expect_equal(result.status, Shell_Status.NOT_STARTED);
         expect(contains(error, "no `child` on PATH"), error);
+        // Nor by an empty entry, which means the current folder in a shell.
+        separator := ifx OS == .WINDOWS then ";" else ":";
+        for string.["", separator, tprint("%1%2", separator, missing), tprint("%1%2", missing, separator), tprint("%1%2%2%1", missing, separator)] {
+            c = cmd("child", "args", "found");
+            set_env(*c, "PATH", it);
+            result, error = run(c);
+            expect_equal(result.status, Shell_Status.NOT_STARTED, it);
+        }
     }
     // The first folder on PATH wins, and an empty entry isn't the current folder.
     second := tprint("%/second", dir);
@@ -586,19 +594,6 @@ jobs :: (t: *Test) {
     close(*job);
     expect(!is_running(*job));
 } @test @timeout(60)
-
-// Whether a heartbeat file from the child's `beat` command is growing, and how to wait for one to start.
-wait_for_beat :: (path: string) {
-    began := current_time_monotonic();
-    while size_of_file(path) == 0 && to_milliseconds(current_time_monotonic() - began) < 30000 sleep_milliseconds(10);
-    expect(size_of_file(path) > 0, tprint("% never started beating", path));
-}
-
-is_beating :: (path: string) -> bool {
-    before := size_of_file(path);
-    sleep_milliseconds(500);
-    return size_of_file(path) != before;
-}
 
 kill_reaches_the_whole_tree :: (t: *Test) {
     child := build_child(t);
@@ -1423,6 +1418,12 @@ windows_batch_files :: (t: *Test) {
     expect_equal(error, "");
     expect_equal(result.exit_code, 9);
     expect_equal(trim(result.output), "\"a b\" \"x&y\" \"(z)^\"");
+    free_result(*result);
+    // cmd.exe splits arguments at a form feed as well, unless they're quoted.
+    c = cmd(batch, "a\x0Cb", "c");
+    c.check = false;
+    result, error = capture(c);
+    expect_equal(trim(result.output), "\"a\x0Cb\" c");
     free_result(*result);
     // Found on PATH with PATHEXT too.
     c = cmd("show args", "byname");

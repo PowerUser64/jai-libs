@@ -20,6 +20,7 @@
 #import "File_Utilities";
 #import "Sort";
 
+#load "locks.jai";
 #load "command.jai";
 #load "filters.jai";
 #load "text.jai";

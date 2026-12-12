@@ -4,7 +4,10 @@
 #scope_module
 
 Fd :: s32;
-Os_Process :: struct { pid: s32; }
+Os_Process :: struct {
+    pid: s32;
+    lost: s32;     // its number, once something else in this program has collected it. From then on it can be anyone's
+}
 Os_Group :: struct { id: s32; }    // a process group; 0 until the first process has started
 INVALID_FD :: cast(Fd) -1;
 PATH_LIST_SEPARATOR :: #char ":";
@@ -13,13 +16,24 @@ os_stdin  :: () -> Fd { return 0; }
 os_stdout :: () -> Fd { return 1; }
 os_stderr :: () -> Fd { return 2; }
 
+os_this_process :: () -> s32 { return c_getpid(); }
+
 // Whether this program has the descriptor: it may have been started without some of its standard ones.
 os_is_open :: (fd: Fd) -> bool { return c_fcntl(fd, F_GETFD) >= 0; }
 
 os_pipe :: () -> read_end: Fd, write_end: Fd, error: string {
     fds: [2] s32;
-    if c_pipe(*fds) != 0 return INVALID_FD, INVALID_FD, tprint("can't make a pipe: %", os_error_text());
-    for fds c_fcntl(it, F_SETFD, cast(s32) FD_CLOEXEC);
+    // Without a moment at which a process that another thread starts could be given them: it would keep the pipe open.
+    #if OS == .LINUX {
+        if c_pipe2(*fds, O_CLOEXEC) != 0 return INVALID_FD, INVALID_FD, tprint("can't make a pipe: %", os_error_text());
+    } else {
+        take_lock(*starting_or_piping);
+        made := c_pipe(*fds) == 0;
+        reason := ifx made then "" else os_error_text();
+        if made for fds c_fcntl(it, F_SETFD, cast(s32) FD_CLOEXEC);
+        give_lock(*starting_or_piping);
+        if !made return INVALID_FD, INVALID_FD, tprint("can't make a pipe: %", reason);
+    }
     read_end, read_error := above_standard(fds[0]);
     write_end, write_error := above_standard(fds[1]);
     if read_error || write_error {
@@ -97,8 +111,16 @@ os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> Os_Wri
     done := 0;
     item := Poll_Fd.{fd = fd, events = POLLOUT};
     was_ready := false;
+    // A pipe end of this program's own doesn't block. This program's stdout isn't its own to set, and a write there lasts until somebody has
+    // read. So it's only written to when there's room, and no more than there's sure to be room for.
+    at_most := ifx stop then room_when_ready(fd, count) else count;
     while done < count {
-        n := c_write(fd, data + done, cast(u64) (count - done));
+        if at_most < count {
+            if stop.* return .STOPPED, "";
+            item.revents = 0;
+            if c_poll(*item, 1, POLL_TICK_MS) <= 0 continue;
+        }
+        n := c_write(fd, data + done, cast(u64) min(count - done, at_most));
         if n >= 0 { done += n; was_ready = false; continue; }
         code := errno();
         if code == EINTR continue;
@@ -110,6 +132,20 @@ os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> Os_Wri
         if was_ready && (item.revents & (POLLERR | POLLHUP)) return .READER_GONE, "";
     }
     return .ALL, "";
+}
+
+// How much can be written to a handle that blocks, without waiting, once poll says that it's ready: `count` if it never waits for a
+// reader, or if it doesn't block. (Someone else who writes to the same pipe just then can still take the room.)
+room_when_ready :: (fd: Fd, count: int) -> int {
+    flags := c_fcntl(fd, F_GETFL);
+    if flags < 0 || (flags & O_NONBLOCK) return count;
+    info: POSIX.stat_t;
+    if POSIX.fstat(fd, *info) != 0 return count;
+    kind := info.st_mode & S_IFMT;
+    if kind == S_IFIFO || kind == S_IFSOCK return min(count, PIPE_ROOM);
+    // A terminal that has been stopped with Ctrl-S. On macOS poll can't be asked about one.
+    #if OS == .LINUX { if c_isatty(fd) == 1 return min(count, 256); }
+    return count;
 }
 
 // Unblocks a thread in os_read_stoppable: nothing to do here, since those wake up by themselves.
@@ -146,8 +182,9 @@ os_open_write :: (path: string, append: bool) -> Fd, error: string, nobody_reads
     if append flags |= O_APPEND; else flags |= O_TRUNC;
     fd := c_open(temp_c_string(path), flags, cast(s32) 438);   // 0666, less the umask
     if fd < 0 {
-        reason := os_error_text();
-        if may_write_named_pipe(path) return INVALID_FD, "", true;
+        code := errno();
+        reason := os_error_text(code);
+        if !out_of_descriptors(code) && may_write_named_pipe(path) return INVALID_FD, "", true;
         return INVALID_FD, tprint("can't open % for writing: %", path, reason), false;
     }
     high, error := above_standard(fd);
@@ -159,6 +196,8 @@ is_named_pipe :: (fd: Fd) -> bool {
     info: POSIX.stat_t;
     return POSIX.fstat(fd, *info) == 0 && (info.st_mode & S_IFMT) == S_IFIFO;
 }
+
+out_of_descriptors :: (code: s32) -> bool { return code == EMFILE || code == ENFILE; }
 
 // Not by errno, which would be ENXIO: see os_write_all_stoppable.
 may_write_named_pipe :: (path: string) -> bool {
@@ -180,8 +219,9 @@ os_open_for_reader :: (path: string) -> Fd, error: string, nobody_reads: bool {
         high, error := above_standard(fd);
         return high, error, false;
     }
-    reason := os_error_text();
-    if may_write_named_pipe(path) return INVALID_FD, "", true;
+    code := errno();
+    reason := os_error_text(code);
+    if !out_of_descriptors(code) && may_write_named_pipe(path) return INVALID_FD, "", true;
     return INVALID_FD, tprint("can't open % for writing: %", path, reason), false;
 }
 
@@ -278,6 +318,8 @@ os_spawn :: (program: string, argv: [] string, environment: [] string, use_envir
     note(c_posix_spawnattr_setsigmask(*attributes, *empty));
     note(c_posix_spawnattr_setsigdefault(*attributes, *defaults));
     flags: s16 = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;
+    // A group whose first process somebody else has collected can't be joined: its number may be another's.
+    if group && group.id > 0 && !is_our_child(group.id) os_group_close(group);
     if group {
         // Done by the system before the child runs, so no process it starts can be missed. A zombie first stage
         // still names the group, since it isn't reaped until `wait`.
@@ -310,7 +352,10 @@ os_spawn :: (program: string, argv: [] string, environment: [] string, use_envir
     pid: s32;
     signals: Sigset;
     if group begin_starting(*signals);
-    code := c_posix_spawn(*pid, temp_c_string(program), *actions, *attributes, c_argv.data, envp);
+    path := temp_c_string(program);
+    #if OS != .LINUX take_lock(*starting_or_piping);
+    code := c_posix_spawn(*pid, path, *actions, *attributes, c_argv.data, envp);
+    #if OS != .LINUX give_lock(*starting_or_piping);
     if group {
         if code == 0 && group.id == 0 {
             group.id = pid;
@@ -319,7 +364,7 @@ os_spawn :: (program: string, argv: [] string, environment: [] string, use_envir
         end_starting(*signals);
     }
     if code != 0 return .{}, os_error_text(code);
-    return .{pid}, "";
+    return .{pid = pid}, "";
 }
 
 os_group_create :: (group: *Os_Group) {
@@ -327,15 +372,43 @@ os_group_create :: (group: *Os_Group) {
 }
 
 // What's signalled has to be something this program started. 0 would be its own group, and -1 everything there is, whatever put a 1 there.
-// Called in a signal handler too.
+// These are called in a signal handler too.
 can_be_a_job :: (id: s32) -> bool #no_context { return id > 1; }
+
+// Whether the number is that of a process which this one started and nobody has collected, so that it can't be anyone else's: also one that
+// has ended, and not one that the process this one was forked from started. A group is named by such a process, its first.
+is_our_child :: (id: s32) -> bool #no_context {
+    if !can_be_a_job(id) return false;
+    info: [128] u8;
+    return c_waitid(P_PID, cast(u32) id, info.data, WEXITED | WNOHANG | WNOWAIT) == 0;
+}
+
+// All signals go through this one. Nothing else here calls kill.
+send_signal :: (id: s32, to_group: bool, signal: s32) -> bool #no_context {
+    if !is_our_child(id) return false;
+    c_kill(ifx to_group then -id else id, signal);
+    return true;
+}
+
+// What's wrong with starting anything, or "". If SIGCHLD is ignored, the system throws away how a process ended, and its number is free at once.
+// It isn't set to its default here: an ignored signal stays ignored, for whoever wanted that.
+os_cannot_have_children :: () -> string {
+    current: POSIX.sigaction_t;
+    if POSIX.sigaction(SIGCHLD, null, *current) != 0 return "";
+    if cast(*void) current.sa_handler != cast(*void) 1 && !(current.sa_flags & SA_NOCLDWAIT) return "";
+    return "no command can be started while this program ignores SIGCHLD, since the system then throws away how it ended. This program or whoever started it has set that: give SIGCHLD its default action first (the README of shell shows how)";
+}
+
+// Once the process that names the group is lost, so is the group.
+os_group_look_for_loss :: (group: *Os_Group, process: Os_Process) {
+    if process.lost && group.id == process.lost os_group_close(group);
+}
 
 // Whether there was a group to signal. SIGCONT because a stopped process (one that tried to read the terminal from
 // this background group) doesn't act on SIGTERM until it's running again.
 os_group_kill :: (group: *Os_Group, force: bool) -> bool {
-    if !can_be_a_job(group.id) return false;
-    c_kill(-group.id, cast(s32) ifx force then SIGKILL else SIGTERM);
-    if !force c_kill(-group.id, SIGCONT);
+    if !send_signal(group.id, true, cast(s32) ifx force then SIGKILL else SIGTERM) return false;
+    if !force send_signal(group.id, true, SIGCONT);
     return true;
 }
 
@@ -357,9 +430,8 @@ os_has_terminal :: () -> bool {
 
 // Passes on what this program's own handler caught, as a terminal would have: the signal, and SIGCONT for one stopped.
 os_group_interrupt :: (group: *Os_Group) {
-    if !can_be_a_job(group.id) return;
-    c_kill(-group.id, SIGINT);
-    c_kill(-group.id, SIGCONT);
+    send_signal(group.id, true, SIGINT);
+    send_signal(group.id, true, SIGCONT);
 }
 
 Os_End :: enum u8 { RUNNING; ENDED; NEEDS_TERMINAL; }
@@ -374,7 +446,7 @@ os_wait_end :: (process: *Os_Process, timeout_ms: int, watch_stops: bool) -> Os_
         while true {
             info: [128] u8;
             if c_waitid(P_PID, cast(u32) process.pid, info.data, WEXITED | WNOWAIT) == 0 return .ENDED;
-            if errno() != EINTR return .ENDED;
+            if is_lost(process) return .ENDED;      // else it was only interrupted
         }
     }
     began := current_time_monotonic();
@@ -384,7 +456,7 @@ os_wait_end :: (process: *Os_Process, timeout_ms: int, watch_stops: bool) -> Os_
     while true {
         info: [128] u8;   // a siginfo_t: its first field is si_signo, left at 0 when nothing has happened yet
         if c_waitid(P_PID, cast(u32) process.pid, info.data, options) != 0 {
-            if errno() != EINTR return .ENDED;
+            if is_lost(process) return .ENDED;      // else it was only interrupted
         } else if (cast(*s32) info.data).* != 0 {
             if (cast(*s32) (info.data + 8)).* != CLD_STOPPED return .ENDED;
             stopped_by := (cast(*s32) (info.data + SIGINFO_STATUS_OFFSET)).*;
@@ -397,8 +469,18 @@ os_wait_end :: (process: *Os_Process, timeout_ms: int, watch_stops: bool) -> Os_
     return .RUNNING;
 }
 
+// After a wait that failed: whether that's because the process isn't there to be waited for. The system is asked again, rather than errno:
+// see os_write_all_stoppable.
+is_lost :: (process: *Os_Process) -> bool {
+    if is_our_child(process.pid) return false;
+    process.lost = process.pid;
+    process.pid = 0;
+    return true;
+}
+
 Os_Wait :: struct {
     done: bool;
+    lost: bool;        // somebody else has collected it
     exited: bool;      // else killed by a signal
     exit_code: int;
     signal: int;
@@ -406,13 +488,14 @@ Os_Wait :: struct {
 
 // Waits up to `timeout_ms` (-1: for ever) for the process to end.
 os_wait :: (process: *Os_Process, timeout_ms: int) -> Os_Wait {
+    if process.lost return .{done = true, lost = true};
     if process.pid <= 0 return .{done = true, exited = true, exit_code = -1};
     status: s32;
     if timeout_ms < 0 {
         while true {
             got := c_waitpid(process.pid, *status, 0);
             if got == process.pid break;
-            if got < 0 && errno() != EINTR return .{done = true, exited = true, exit_code = -1};
+            if got < 0 && is_lost(process) return .{done = true, lost = true};
         }
     } else {
         start := current_time_monotonic();
@@ -420,7 +503,7 @@ os_wait :: (process: *Os_Process, timeout_ms: int) -> Os_Wait {
         while true {
             got := c_waitpid(process.pid, *status, WNOHANG);
             if got == process.pid break;
-            if got < 0 && errno() != EINTR return .{done = true, exited = true, exit_code = -1};
+            if got < 0 && is_lost(process) return .{done = true, lost = true};
             if to_milliseconds(current_time_monotonic() - start) >= timeout_ms return .{};
             sleep_milliseconds(cast(s32) nap);
             if nap < 10 nap += 1;
@@ -433,7 +516,7 @@ os_wait :: (process: *Os_Process, timeout_ms: int) -> Os_Wait {
 }
 
 os_kill :: (process: *Os_Process, force: bool) {
-    if can_be_a_job(process.pid) c_kill(process.pid, cast(s32) ifx force then SIGKILL else SIGTERM);
+    send_signal(process.pid, false, cast(s32) ifx force then SIGKILL else SIGTERM);
 }
 
 os_get_env :: (name: string) -> string, found: bool {
@@ -478,14 +561,16 @@ libc :: #system_library "libc";
 // terminal, so these pass one on, as GNU timeout does for the same reason. A slot is written with one atomic store, and
 // when more groups than slots exist at once the rest just miss a forwarded signal.
 live_groups: [1024] s32;
-signals_forwarded: s32;
 
 remember_group :: (id: s32) {
     for *live_groups if it.* == 0 && compare_and_swap(it, 0, id) return;
 }
 
+// Once this returns, no handler has the number in its hands any more either, so the process can be collected. (If one has begun, this program is
+// about to end, and that's waited for. A handler on this very thread has ended already.)
 forget_group :: (id: s32) {
-    for *live_groups if it.* == id { it.* = 0; return; }
+    for *live_groups if compare_and_swap(it, id, 0) break;
+    while !compare_and_swap(*passing_on, 0, 0) sleep_milliseconds(1);
 }
 
 default_action: POSIX.sigaction_t;   // all zero: SIG_DFL
@@ -495,6 +580,9 @@ default_action: POSIX.sigaction_t;   // all zero: SIG_DFL
 // signals that are passed on until the group is in the list, and a handler on another thread waits for that.
 starting: s32;      // how many are being started
 ending: s32;        // a handler has begun: what's started now might not be in the list when it looks
+passing_on: s32;    // how many handlers are looking at the list
+set_up_in: s32;     // the process that the handlers and the list are for: a process forked from it has copies of both, and none of its jobs
+starting_or_piping: s32;    // a lock, where a pipe's ends can't be made so that no new process gets them
 
 begin_starting :: (saved: *Sigset) {
     held: Sigset;
@@ -524,28 +612,41 @@ FORWARDED :: s32.[SIGHUP, SIGINT, SIGQUIT, SIGTERM];
 // doesn't act on the signal until it's running. The system would see to that when this program's end orphans its group,
 // but not if a subreaper in the same session takes it over.
 forward_signal :: (signal: s32) #c_call {
+    if set_up_in == c_getpid() pass_on_to_jobs(signal);
+    POSIX.sigaction(signal, *default_action, null);
+    c_raise(signal);
+}
+
+pass_on_to_jobs :: (signal: s32) #no_context {
     compare_and_swap(*ending, 0, 1);
     // Never on a thread that's starting one. Starting takes a moment, and no longer than this in any case.
     tries := 0;
     while tries < 5000 && !compare_and_swap(*starting, 0, 0) { c_poll(null, 0, 1); tries += 1; }
+    while true { n := passing_on; if compare_and_swap(*passing_on, n, n + 1) break; }
     i := 0;
     while i < live_groups.count {
         id := live_groups[i];
-        if can_be_a_job(id) { c_kill(-id, signal); c_kill(-id, SIGCONT); }
+        if send_signal(id, true, signal) send_signal(id, true, SIGCONT);
         i += 1;
     }
-    POSIX.sigaction(signal, *default_action, null);
-    c_raise(signal);
+    while true { n := passing_on; if compare_and_swap(*passing_on, n, n - 1) break; }
 }
 
 // Only signals still at their default action, and those are the only ones written to: a program with its own handler
 // has its own plan, and an ignored signal (nohup) should stay ignored. No job starts before they're in place, on any thread.
 forward_signals_once :: () {
-    NOT_YET :: 0; BEING_SET :: 1; SET :: 2;
-    if !compare_and_swap(*signals_forwarded, NOT_YET, BEING_SET) {
-        while !compare_and_swap(*signals_forwarded, SET, SET) sleep_milliseconds(1);
-        return;
+    me := c_getpid();
+    while true {
+        seen := set_up_in;
+        if seen == me return;
+        if seen == -me { sleep_milliseconds(1); continue; }      // another thread is at it
+        if compare_and_swap(*set_up_in, seen, -me) break;
     }
+    // In a process that was forked from one with jobs, these are that one's.
+    for *live_groups it.* = 0;
+    starting = 0;
+    ending = 0;
+    passing_on = 0;
     action: POSIX.sigaction_t;
     action.sa_handler = cast(type_of(action.sa_handler)) forward_signal;
     for signal: FORWARDED {
@@ -553,7 +654,7 @@ forward_signals_once :: () {
         if POSIX.sigaction(signal, null, *current) != 0 continue;
         if cast(*void) current.sa_handler == null POSIX.sigaction(signal, *action, null);
     }
-    compare_and_swap(*signals_forwarded, BEING_SET, SET);
+    compare_and_swap(*set_up_in, -me, me);
 }
 
 #if OS == .MACOS {
@@ -572,6 +673,9 @@ forward_signals_once :: () {
     EINTR :: 4;
     EAGAIN :: 35;
     SIGCONT :: 19;
+    SIGCHLD :: 20;
+    SA_NOCLDWAIT :: 0x20;
+    PIPE_ROOM :: 512;
     SIGTTIN :: 21;
     SIGTTOU :: 22;
     WNOWAIT :: 0x20;
@@ -593,6 +697,10 @@ forward_signals_once :: () {
     EINTR :: 4;
     EAGAIN :: 11;
     SIGCONT :: 18;
+    SIGCHLD :: 17;
+    SA_NOCLDWAIT :: 2;
+    PIPE_ROOM :: 4096;      // PIPE_BUF
+    c_pipe2 :: (fds: *[2] s32, flags: s32) -> s32 #foreign libc "pipe2";
     SIGTTIN :: 21;
     SIGTTOU :: 22;
     WNOWAIT :: 0x0100_0000;
@@ -622,6 +730,9 @@ X_OK :: 1;
 W_OK :: 2;
 S_IFMT :: 0xf000;
 S_IFIFO :: 0x1000;
+S_IFSOCK :: 0xc000;
+EMFILE :: 24;
+ENFILE :: 23;
 POLLIN :: 0x1;
 POLLOUT :: 0x4;
 POLLERR :: 0x8;
@@ -645,6 +756,7 @@ c_waitpid :: (pid: s32, status: *s32, options: s32) -> s32 #foreign libc "waitpi
 c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc "kill";
 c_waitid :: (id_type: s32, id: u32, info: *void, options: s32) -> s32 #foreign libc "waitid";
 c_poll :: (items: *Poll_Fd, count: Nfds, timeout_ms: s32) -> s32 #foreign libc "poll";
+c_getpid :: () -> s32 #foreign libc "getpid";
 c_raise :: (signal: s32) -> s32 #foreign libc "raise";
 c_getenv :: (name: *u8) -> *u8 #foreign libc "getenv";
 c_isatty :: (fd: s32) -> s32 #foreign libc "isatty";

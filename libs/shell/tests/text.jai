@@ -175,6 +175,7 @@ details_of_stages_and_sorting :: (t: *Test) {
     expect_equal(s, string.["01", "1", "1.0", "2"]);
     free_lines(*s);
     expect_equal(command_text(cmd("a b", "it's", "", "$x")), "'a b' 'it'\\''s' '' '$x'");
+    expect_equal(command_text(cmd("ls", "~", "~/x", "*", "?.c", "[a]", "a=b/c.d")), "ls '~' '~/x' '*' '?.c' '[a]' a=b/c.d");
 } @test
 
 sorting_numbers :: (t: *Test) {

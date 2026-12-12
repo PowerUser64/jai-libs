@@ -34,6 +34,19 @@ make_pipe :: (dir: string, name: string) -> string {
     }
 }
 
+// Whether a heartbeat file from the child's `beat` command is growing, and how to wait for one to start.
+wait_for_beat :: (path: string) {
+    began := current_time_monotonic();
+    while size_of_file(path) == 0 && to_milliseconds(current_time_monotonic() - began) < 30000 sleep_milliseconds(10);
+    expect(size_of_file(path) > 0, tprint("% never started beating", path));
+}
+
+is_beating :: (path: string) -> bool {
+    before := size_of_file(path);
+    sleep_milliseconds(500);
+    return size_of_file(path) != before;
+}
+
 // Waits so many millionths of a second without giving up the processor.
 spin :: (microseconds: int) {
     seconds := cast(float64) microseconds / 1_000_000.0;

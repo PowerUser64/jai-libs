@@ -24,19 +24,28 @@ os_close :: (fd: *Fd) {
     fd.* = INVALID_FD;
 }
 
+// A process can't be copied here, so nobody has to ask whose a job is.
+os_this_process :: () -> s32 { return 1; }
+os_cannot_have_children :: () -> string { return ""; }
+os_group_look_for_loss :: (group: *Os_Group, process: Os_Process) {}
+
 // Whether this program has the handle: it may have been started without some of its standard ones.
 os_is_open :: (fd: Fd) -> bool { return fd != INVALID_FD; }
 
 // -1 with an error, 0 at the end. -1 without one when os_interrupt_io ended it.
 os_read :: (fd: Fd, buffer: *u8, count: int) -> int, error: string {
     got: u32;
-    if !ReadFile(fd, buffer, cast(u32) min(count, 0x40000000), *got, null) {
-        code := GetLastError();
-        if code == ERROR_BROKEN_PIPE || code == ERROR_HANDLE_EOF return 0, "";
-        if code == ERROR_OPERATION_ABORTED return -1, "";
-        return -1, os_error_text(cast(s32) code);
+    while true {
+        if !ReadFile(fd, buffer, cast(u32) min(count, 0x40000000), *got, null) {
+            code := GetLastError();
+            if code == ERROR_BROKEN_PIPE || code == ERROR_HANDLE_EOF return 0, "";
+            if code == ERROR_OPERATION_ABORTED return -1, "";
+            return -1, os_error_text(cast(s32) code);
+        }
+        // Somebody can write nothing to a pipe, and that's read as nothing. A pipe's end is an error, above.
+        if got > 0 || true return got, "";
     }
-    return got, "";
+    return 0, "";
 }
 
 // As os_read. The stop flag isn't looked at: ReadFile is ended from outside, by os_interrupt_io.
@@ -259,6 +268,7 @@ os_wait_end :: (process: *Os_Process, timeout_ms: int, watch_stops: bool) -> Os_
 Os_Wait :: struct {
     done: bool;
     exited: bool;
+    lost: bool;        // never, here
     exit_code: int;
     signal: int;
 }
@@ -480,6 +490,8 @@ GetEnvironmentVariableW :: (name: *u16, buffer: *u16, size: u32) -> u32 #foreign
 GetEnvironmentStringsW :: () -> *u16 #foreign kernel32;
 FreeEnvironmentStringsW :: (block: *u16) -> s32 #foreign kernel32;
 GetConsoleMode :: (h: *void, mode: *u32) -> s32 #foreign kernel32;
+FILE_TYPE_PIPE :: 3;
+GetFileType :: (h: *void) -> u32 #foreign kernel32;
 GetFileAttributesW :: (path: *u16) -> u32 #foreign kernel32;
 MultiByteToWideChar :: (code_page: u32, flags: u32, text: *u8, count: s32, result: *u16, size: s32) -> s32 #foreign kernel32;
 WideCharToMultiByte :: (code_page: u32, flags: u32, text: *u16, count: s32, result: *u8, size: s32, default_char: *u8, used_default: *s32) -> s32 #foreign kernel32;

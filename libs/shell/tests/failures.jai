@@ -4,6 +4,7 @@
 #import "String";
 #import "File";
 #import "File_Utilities";
+#import "Thread";
 #import "Extensions/Testing";
 #import "shell";
 #import,dir "helper";
@@ -424,6 +425,212 @@ what_is_only_catching_up :: (t: *Test) {
     expect_equal(error, "");
     expect(!contains(text, "WRONG") && ends_with(text, "all asked"), text);
     free(text);
+} @test
+
+// ---- Whose processes are signalled, and who collects them ----
+
+a_forked_process_leaves_its_parents_jobs_alone :: (t: *Test) {
+    child := build_child(t);
+    dir := scratch(t);
+    beat := inside(tprint("%/beat", dir));
+    c := cmd(child, "forked", beat);
+    c.timeout_ms = 30_000;
+    began := current_time_monotonic();
+    text, error := output(c);
+    expect_equal(error, "");
+    expect_equal(text, "step 1: ended 15, the job is running true\nfalse false UNKNOWN [this job belongs to the process that this one was forked from]\nstep 2: ended 0, the job is running true\nstep 3: ended 15, the job is running true");
+    free(text);
+    // What it started itself would hold this program's pipe for 20 s.
+    expect(to_milliseconds(current_time_monotonic() - began) < 12_000, "the forked process's own job didn't get its signal");
+    size := size_of_file(beat);
+    sleep_milliseconds(500);
+    expect_equal(size_of_file(beat), size, "the forked process's own job went on");
+} @test @only(.LINUX,.MACOS) @timeout(60)
+
+what_somebody_else_collected :: (t: *Test) {
+    child := build_child(t);
+    text, error := output(cmd(child, "collected-elsewhere"));
+    expect_equal(error, "");
+    // Ours before, and not after: no group either, and how it ended isn't known, whatever `check` says.
+    expect_equal(text, "true false false 0 UNKNOWN [said]\ntrue false false 0 UNKNOWN [said]");
+    free(text);
+    // A stage that's started afterwards, as its named pipe had nobody at the other end, can't join the group, and gets one of its own.
+    pipe := make_pipe(scratch(t), "pipe");
+    text, error = output(cmd(child, "started-after-the-first-was-collected", pipe));
+    expect_equal(error, "");
+    expect_equal(text, "UNKNOWN EXITED [late\n]");
+    free(text);
+} @test @only(.LINUX,.MACOS) @timeout(60)
+
+with_sigchld_ignored_nothing_is_started :: (t: *Test) {
+    child := build_child(t);
+    text, error := output(cmd(child, "sigchld"));
+    expect_equal(error, "");
+    expect_equal(text, "NOT_STARTED true\na b []\nNOT_STARTED true\na b []\nEXITED []");
+    free(text);
+} @test @only(.LINUX,.MACOS) @timeout(60)
+
+pipes_do_not_leak_while_threads_make_them :: (t: *Test) {
+    child := build_child(t);
+    text, error := output(cmd(child, "pipes-and-starts"));
+    expect_equal(error, "");
+    expect_equal(text, "0 of 300");
+    free(text);
+} @test @only(.LINUX,.MACOS) @timeout(60)
+
+// ---- Several threads ----
+
+Killer :: struct { job: *Shell_Job; running: bool; second: string; }
+
+a_job_is_killed_while_another_thread_waits :: (t: *Test) {
+    child := build_child(t);
+    killer :: (thread: *Thread) -> s64 {
+        k := cast(*Killer) thread.data;
+        sleep_milliseconds(300);
+        k.running = is_running(k.job);
+        _, error := wait(k.job);
+        k.second = copy_string(error);
+        kill(k.job, force = true);
+        return 0;
+    }
+    for foreground: bool.[false, true] for captured: bool.[false, true] {
+        c := cmd(child, "sleep", "20000");
+        c.foreground = foreground;
+        job, error := start(c, capture_output = captured);
+        expect_equal(error, "");
+        k := Killer.{job = *job};
+        thread: Thread;
+        thread_init(*thread, killer);
+        thread.data = *k;
+        thread_start(*thread);
+        began := current_time_monotonic();
+        result, wait_error := wait(*job);
+        expect(to_milliseconds(current_time_monotonic() - began) < 10_000, "the kill did nothing");
+        #if OS == .WINDOWS { expect_equal(result.exit_code, 1); } else { expect_equal(result.signal, 9); }
+        free_result(*result);
+        thread_is_done(*thread, -1);
+        thread_deinit(*thread);
+        expect(k.running, "it was running, and waited for");
+        expect(contains(k.second, "another thread is waiting"), k.second);
+        free(k.second);
+        kill(*job);      // it's over, so nothing
+        expect(!is_running(*job));
+    }
+} @test @timeout(120)
+
+a_kill_comes_while_another_thread_only_reads :: (t: *Test) {
+    child := build_child(t);
+    dir := scratch(t);
+    // The program has ended, and what it left behind, in a group of its own, holds the pipe for 9 s.
+    beat := inside(tprint("%/beat", dir));
+    job, error := start(cmd(child, "leave-behind-holding-stdout", beat, "9000", inside(tprint("%/pid", dir))), capture_output = true);
+    expect_equal(error, "");
+    wait_for_beat(beat);
+    killer :: (thread: *Thread) -> s64 { sleep_milliseconds(500); kill(cast(*Shell_Job) thread.data); return 0; }
+    thread: Thread;
+    thread_init(*thread, killer);
+    thread.data = *job;
+    thread_start(*thread);
+    began := current_time_monotonic();
+    result, wait_error := wait(*job);
+    free_result(*result);
+    expect(to_milliseconds(current_time_monotonic() - began) < 5000, "the kill made no difference");
+    thread_is_done(*thread, -1);
+    thread_deinit(*thread);
+} @test @timeout(60)
+
+asking_does_not_change_what_others_see :: (t: *Test) {
+    child := build_child(t);
+    text, error := output(cmd(child, "asking-on-a-thread"));
+    expect_equal(error, "");
+    expect_equal(text, "true true");
+    free(text);
+    // `check` is about whether a failure is an error. Asking whether it succeeds is asking that.
+    c := cmd(child, "exit", "3");
+    c.check = false;
+    expect(!succeeds(c), "a failure passed for a success");
+    c.ok_exit_codes = .[3];
+    expect(succeeds(c));
+    c.argv[2] = "0";
+    expect(succeeds(c), "0 is always a success");
+} @test @timeout(60)
+
+an_error_outlives_the_callers_temporary_storage :: (t: *Test) {
+    child := build_child(t);
+    text, error := output(cmd(child, "partly-started"));
+    expect_equal(error, "");
+    expect_equal(text, "`jai-shell-surely-no-such-program` (stage 2 of 2): no `jai-shell-surely-no-such-program` on PATH");
+    free(text);
+} @test
+
+// ---- Pipes that somebody doesn't read, or writes nothing to ----
+
+a_timeout_ends_a_stage_that_nobody_reads :: (t: *Test) {
+    child := build_child(t);
+    said := inside(tprint("%/said", scratch(t)));
+    // The second program has the first one's stdout, and doesn't read it.
+    began := current_time_monotonic();
+    _, error := run(cmd(child, "stage-to-my-stdout", said) | cmd(child, "sleep", "8000"));
+    expect_equal(error, "");
+    expect_equal(read_text(said), "TIMED_OUT in time");
+} @test @timeout(60)
+
+writing_nothing_is_not_the_end :: (t: *Test) {
+    child := build_child(t);
+    text, error := output(cmd(child, "nothing-in-between"));
+    expect_equal(error, "");
+    expect_equal(text, "one two");
+    free(text);
+    text, error = output(cmd(child, "nothing-in-between") | map_lines(same_line));
+    expect_equal(error, "");
+    expect_equal(text, "one two");
+    free(text);
+} @test
+
+what_output_takes_off_the_end :: (t: *Test) {
+    child := build_child(t);
+    check :: (child: string, given: string, want: string, loc := #caller_location) {
+        c := cmd(child, "cat");
+        c.stdin = from_text(given);
+        text, error := output(c);
+        expect_equal(error, "", loc = loc);
+        expect_equal(text, want, loc = loc);
+        free(text);
+    }
+    check(child, "x\r", "x\r");         // as in a shell
+    check(child, "x\n\n", "x");
+    check(child, "x\r\n\r\n", "x");     // line ends of Windows are line ends
+    check(child, "x\r\r\n", "x\r");
+    check(child, "\n", "");
+} @test
+
+stderr_to_this_programs_stdout :: (t: *Test) {
+    child := build_child(t);
+    c := cmd(child, "both-to-my-stdout");
+    c.stderr = CAPTURE;
+    result, error := capture(c);
+    expect_equal(error, "");
+    expect_equal(result.output, "to-out\nto-err\n");
+    expect_equal(result.stderr, "");
+    free_result(*result);
+} @test
+
+utf_8_and_utf_16 :: (t: *Test) {
+    child := build_child(t);
+    text, error := output(cmd(child, "utf-8"));
+    expect_equal(error, "");
+    expect_equal(text, "all asked");
+    free(text);
+    #if OS == .WINDOWS {
+        fails_with(to_pipeline(cmd(child, "args", "\xFF")), "isn't valid UTF-8");
+        // 20,000 characters of three bytes each are within what Windows allows.
+        long := talloc_string(60_000);
+        for 0..19_999 memcpy(long.data + it * 3, "日".data, 3);
+        text, error = output(cmd(child, "args", long));
+        expect_equal(error, "");
+        expect_equal(text.count, 60_002);
+        free(text);
+    }
 } @test
 
 // Asked of the procedure that decides it, and never tried.

@@ -160,6 +160,61 @@ main :: () {
             p.kind = .OPENER;
             check("what starts a process:", only_catching_up(*p, 0), true);
             out("all asked\n");
+        case "partly-started";
+            // The caller's temporary storage is gone by the time it waits.
+            c := cmd(args[0], "exit", "5");
+            codes := NewArray(1, int,, temp);
+            codes[0] = 5;
+            c.ok_exit_codes = codes;
+            job, error := start(c | cmd("jai-shell-surely-no-such-program"));
+            if error fail(error);
+            reset_temporary_storage();
+            for 1..20_000 tprint("something else % ", it);
+            result, wait_error := wait(*job);
+            out(tprint("%\n", wait_error));
+        case "asking-on-a-thread";
+            // `set -e` is for the whole program. What's asked about on one thread doesn't change it for the others.
+            shell_options.exit_on_error = true;
+            asker :: (thread: *Thread) -> s64 { succeeds(cmd((cast(*string) thread.data).*, "sleep", "600")); return 0; }
+            thread: Thread;
+            thread_init(*thread, asker);
+            thread.data = *args[0];
+            thread_start(*thread);
+            sleep_milliseconds(200);
+            meanwhile := shell_options.exit_on_error;
+            thread_is_done(*thread, -1);
+            out(tprint("% %\n", meanwhile, shell_options.exit_on_error));
+        case "both-to-my-stdout";
+            c := cmd(args[0], "both");
+            c.stderr = TO_STDOUT;
+            result, error := run(c);
+            if error fail(error);
+        case "stage-to-my-stdout";
+            // A Jai stage writes to this program's stdout, and nobody reads that.
+            endless :: (input: *Shell_Reader, output: *Shell_Writer, data: *int) -> string { while write(output, "y\n") {} return ""; }
+            nothing: int;
+            p := to_pipeline(stage(endless, *nothing, "endless"));
+            p.timeout_ms = 300;
+            began := current_time_monotonic();
+            result, error := run(p);
+            write_entire_file(rest[0], tprint("% %", result.status, ifx to_milliseconds(current_time_monotonic() - began) < 4000 then "in time" else "late"));
+        case "nothing-in-between";
+            // A write of no bytes isn't the end of anything.
+            out("one ");
+            write_nothing();
+            sleep_milliseconds(200);
+            out("two\n");
+        case "utf-8";
+            check :: (what: string, got: bool) { if !got out(tprint("WRONG %\n", what)); }
+            for string.["", "plain", "é", "日本", "😀", "\xF4\x8F\xBF\xBF", "\xED\x9F\xBF", "\xE0\xA0\x80"] check(tprint("% is valid", it_index), is_utf8(it));
+            for string.["\xFF", "\x80", "a\xC3", "\xC0\xAF", "\xE0\x9F\x80", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xE6\x97", "\xF0\x9F\x98", "\xC3(", "\xF5\x80\x80\x80"] check(tprint("% isn't valid", it_index), !is_utf8(it));
+            check("units", utf16_units("aé日😀") == 5 && utf16_units("") == 0);
+            stage: Shell_Stage;
+            stage.command = cmd("x", "ok", "\xFF");
+            check("an argument", contains(not_utf8(stage), "argument 2"));
+            stage.command = cmd("x", "é");
+            check("none", not_utf8(stage) == "");
+            out("all asked\n");
         case "leave-behind-holding-stdout";
             // The same with stdout, which the test captures. The first thing written is this process's number.
             #if OS != .WINDOWS write_entire_file(rest[2], tprint("%", child_getpid()));
@@ -426,6 +481,8 @@ beat :: (path: string, ms: s32) {
     c_getpid_any :: () -> s32 { return 0; }
 }
 
+file_is_there :: (path: string) -> bool { text, ok := read_entire_file(path, log_errors = false); if !ok return false; n := text.count; free(text); return n > 0; }
+
 number :: (s: string) -> s32 {
     n, ok := string_to_int(s);
     if !ok fail(tprint("not a number: %", s));
@@ -465,6 +522,8 @@ copy_input :: (limit: int) {
     WriteFile :: (h: *void, buffer: *void, count: u32, wrote: *u32, overlapped: *void) -> s32 #foreign kernel32;
     TerminateProcess :: (h: *void, code: u32) -> s32 #foreign kernel32;
 
+    write_nothing :: () { wrote: u32; WriteFile(GetStdHandle(cast,no_check(u32) -11), "".data, 0, *wrote, null); }
+
     read_input :: (buffer: *u8, count: int) -> int {
         got: u32;
         if !ReadFile(GetStdHandle(cast,no_check(u32) -10), buffer, cast(u32) count, *got, null) return 0;
@@ -485,13 +544,24 @@ copy_input :: (limit: int) {
     child_libc :: #system_library "libc";
     child_read :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign child_libc "read";
     child_write :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign child_libc "write";
+    write_nothing :: () { child_write(1, "".data, 0); }
+    child_fork :: () -> s32 #foreign child_libc "fork";
+    child_exit :: (code: s32) #foreign child_libc "_exit";
+    child_raise :: (signal: s32) -> s32 #foreign child_libc "raise";
+    child_waitpid :: (id: s32, status: *s32, options: s32) -> s32 #foreign child_libc "waitpid";
+
+    piping: bool;
+    piper :: (thread: *Thread) -> s64 {
+        while piping { r, w, e := os_pipe(); os_close(*r); os_close(*w); reset_temporary_storage(); }
+        return 0;
+    }
     child_getpgrp :: () -> s32 #foreign child_libc "getpgrp";
     child_getpid :: () -> s32 #foreign child_libc "getpid";
     child_kill :: (pid: s32, signal: s32) -> s32 #foreign child_libc "kill";
     child_signal :: (signal: s32, handler: *void) -> *void #foreign child_libc "signal";
     child_getrlimit :: (what: s32, limit: *[2] u64) -> s32 #foreign child_libc "getrlimit";
     child_setrlimit :: (what: s32, limit: *[2] u64) -> s32 #foreign child_libc "setrlimit";
-    #if OS == .MACOS { RLIMIT_NOFILE :: 8; SA_SIGINFO :: 0x40; } else { RLIMIT_NOFILE :: 7; SA_SIGINFO :: 4; }
+    #if OS == .MACOS { RLIMIT_NOFILE :: 8; SA_SIGINFO :: 0x40; CHLD :: 20; NOCLDWAIT :: 0x20; } else { RLIMIT_NOFILE :: 7; SA_SIGINFO :: 4; CHLD :: 17; NOCLDWAIT :: 2; }
     child_fcntl_get :: (fd: s32, command: s32) -> s32 #foreign child_libc "fcntl";
     child_sigaddset :: (set: *[128] u8, signal: s32) -> s32 #foreign child_libc "sigaddset";
     child_pthread_sigmask :: (how: s32, set: *[128] u8, old: *void) -> s32 #foreign child_libc "pthread_sigmask";
@@ -544,6 +614,102 @@ copy_input :: (limit: int) {
                 if !error && (result.output != "to-out\n" || result.stderr != "to-err\n") out(tprint("both, with %: [%] [%]\n", room, result.output, result.stderr));
                 }
                 out(tprint("% %\n", worked > 5, failed > 3));
+            case "pipes-and-starts";
+                // Other threads make pipes all the time. None of the programs started meanwhile gets an end of one.
+                usual, _ := output(cmd(args[0], "open-descriptors"));
+                piping = true;
+                threads: [4] Thread;
+                for *threads { thread_init(it, piper); thread_start(it); }
+                leaked := 0;
+                for 1..300 {
+                    text, error := output(cmd(args[0], "open-descriptors"));
+                    if error || text != usual leaked += 1;
+                    free(text);
+                }
+                piping = false;
+                for *threads thread_is_done(it, -1);
+                out(tprint("% of 300\n", leaked));
+            case "forked";
+                // A process forked from this one has copies of the handlers, the list and the job, and the job isn't its own. It's alive
+                // throughout, and this program's, so what's signalled by mistake is nobody else's.
+                for s32.[1, 2, 3, 15] child_signal(it, null);
+                job, error := start(cmd(args[0], "sleep", "20000"));
+                if error fail(error);
+                for step: 1..3 {
+                    id := child_fork();
+                    if id == 0 {
+                        if step == 1 child_raise(15);
+                        if step == 2 {
+                            mine := is_our_child(job.state.group.id);
+                            running := is_running(*job);
+                            kill(*job, force = true);
+                            result, wait_error := wait(*job);
+                            out(tprint("% % % [%]\n", mine, running, result.status, wait_error));
+                        }
+                        if step == 3 {
+                            // Its own job does get its signal.
+                            own, own_error := start(cmd(args[0], "beat", rest[0], "20000"));
+                            if own_error fail(own_error);
+                            while !file_is_there(rest[0]) sleep_milliseconds(5);
+                            child_raise(15);
+                        }
+                        child_exit(0);
+                    }
+                    status: s32;
+                    child_waitpid(id, *status, 0);
+                    sleep_milliseconds(100);
+                    out(tprint("step %: ended %, the job is running %\n", step, status & 0x7f, is_running(*job)));
+                }
+                close(*job);
+            case "collected-elsewhere";
+                // As a program that waits for any child does. Nothing is signalled here: only the decision is asked for.
+                for checked: bool.[true, false] {
+                    c := cmd(args[0], "exit", "0");
+                    c.check = checked;
+                    job, error := start(c);
+                    if error fail(error);
+                    id := job.state.group.id;
+                    before := is_our_child(id);
+                    status: s32;
+                    child_waitpid(-1, *status, 0);
+                    after := is_our_child(id);
+                    running := is_running(*job);
+                    group := job.state.group.id;
+                    result, wait_error := wait(*job);
+                    out(tprint("% % % % % [%]\n", before, after, running, group, result.status, ifx contains(wait_error, "something else in this program had collected it") then "said" else wait_error));
+                }
+            case "started-after-the-first-was-collected";
+                last := cmd(args[0], "cat");
+                last.stdin = from_file(rest[0]);
+                first := cmd(args[0], "exit", "0");
+                job, error := start(first | last, capture_output = true);
+                if error fail(error);
+                status: s32;
+                child_waitpid(-1, *status, 0);
+                _, error = run(cmd("sh", "-c", "echo late > \"$0\"", rest[0]));
+                if error fail(error);
+                sleep_milliseconds(200);     // it's started before anyone here looks at the first
+                result, wait_error := wait(*job);
+                out(tprint("% % [%]\n", result.stages[0].status, result.stages[1].status, result.output));
+            case "sigchld";
+                action: Child_POSIX.sigaction_t;
+                default_one: Child_POSIX.sigaction_t;
+                for way: 1..2 {
+                    action = default_one;
+                    if way == 1 action.sa_handler = cast(type_of(action.sa_handler)) cast(*void) 1;
+                    else action.sa_flags = NOCLDWAIT;
+                    Child_POSIX.sigaction(CHLD, *action, null);
+                    result, error := run(cmd(args[0], "exit", "0"));
+                    out(tprint("% %\n", result.status, contains(error, "ignores SIGCHLD")));
+                    // With no process there's nothing to wait for.
+                    p := to_pipeline(sort());
+                    p.stdin = from_text("b\na\n");
+                    text, sort_error := output(p);
+                    out(tprint("% [%]\n", replace(text, "\n", " ",, temp), sort_error));
+                }
+                Child_POSIX.sigaction(CHLD, *default_one, null);
+                result, error := run(cmd(args[0], "exit", "0"));
+                out(tprint("% [%]\n", result.status, error));
             case "what-may-be-signalled";
                 for s32.[-5, -1, 0, 1, 2, 12345] out(tprint("% ", can_be_a_job(it)));
             case "open-descriptors";

@@ -178,7 +178,7 @@ temporary storage.
   `clear_env`, `stdin`, `stdout`, `stderr`, `check` (default true), `ok_exit_codes`, `timeout_ms`.
 - `system_shell("ls *.txt | wc -l")` is the opt-in way to use shell syntax (`/bin/sh -c`, or `cmd.exe /d /s /c`, which
   gets the text untouched). Never build it from untrusted text.
-- Running: `run(c) -> Shell_Result, error`, `output(c) -> string, error` (trailing newlines trimmed, like `$(...)`),
+- Running: `run(c) -> Shell_Result, error`, `output(c) -> string, error` (without the line ends at its end, like `$(...)`; a `\r\n` is one, and a `\r` by itself isn't),
   `lines(c)`, `capture(c)` (exact bytes and the result), and `succeeds(c) -> bool` for `if`.
 - Jobs: `start(c, capture_output = false) -> Shell_Job, error`, then `wait(*job)`, `is_running`, `kill(*job, force)`,
   `wait_all(jobs)` and `close(*job)` (kill, wait, release; safe twice). `start`'s error says that nothing could be started;
@@ -203,7 +203,8 @@ as Python's `capture_output` does: if the command leaves a daemon holding the pi
 `timeout_ms`, which also ends the daemon, or don't capture. The same goes for stdout through `output` and `capture`,
 as with `$(...)`. A `Shell_Pipeline` has its own `stdin`, `stdout` and `timeout_ms`
 for its ends. A command's own redirection wins over the pipe, as in a shell: `a > f | b` gives `b` an empty input.
-`from_text` is written by a thread, so any size works.
+`from_text` is written by a thread, so any size works. `wait` and `run` wait until it has all been read or nobody can read it any more. So a
+daemon that keeps that stdin open, unread, holds them up, if the text is more than a pipe takes (64 KiB on Linux).
 
 A **named pipe** (`mkfifo`) works as in a shell: its program is started once someone has the other end, and gets the named pipe
 itself, so it reads what it wants and leaves the rest to the next reader. The rest of the pipeline doesn't wait for that, so one
@@ -230,13 +231,14 @@ on Windows. A plain `run` has no need and stays in this program's group.
   this program for SIGINT, SIGQUIT, SIGHUP and SIGTERM, for each one still at its default action. It passes the signal on
   and SIGCONT, to those groups, then takes the default action. A signal that comes while a job is being started waits the
   moment that takes, so the job gets it too. **That's its cost:** a library holds a process-wide signal disposition
-  for the rest of the program, runs in a signal handler (only `poll`, `kill`, `sigaction` and `raise`), and a handler the program
+  for the rest of the program, runs in a signal handler (only `getpid`, `waitid`, `poll`, `kill`, `sigaction` and `raise`), and a handler the program
   installs later replaces it, without warning, ending the forwarding. It remembers at most 1024 groups at once; jobs
   beyond that miss a forwarded signal. Handlers already set, and ignored signals, are never written to.
 - **Your own handler:** with `catch_interrupts` from `Extensions/Io`, `wait` and `run` send the job SIGINT when they see
   the flag rise, and return its error like any other, so `defer`s run. `defer close(*job)` ends jobs you aren't waiting
   on. A later command isn't stopped by a flag still set from before it started. With any other handler of yours, nothing
-  here knows of the signal: call `kill(*job)` yourself.
+  here knows of the signal: have the handler set a flag, and call `kill(*job)` from a thread that looks at it. It may be called while another
+  thread is in `wait(*job)`, with that same `Shell_Job` and not a copy. Don't call it in the handler itself.
 - **The terminal:** a process outside the foreground group is stopped by the system if it reads the terminal or changes
   its modes. So a job with no `stdin` of its own, when this program's stdin is a terminal, reads nothing, as `command &`
   does in a shell script. One of this program's own children stopped for using the terminal (`stty`, `sudo`'s password,
@@ -250,7 +252,22 @@ on Windows. A plain `run` has no need and stays in this program's group.
   what's written after that is lost. On Windows nothing escapes, because job objects nest, unless a process was created
   to break away from its job.
 - **Not a stranger:** a job's processes aren't collected until the end of `wait`, so the number naming its group can't be
-  reused while a signal might still go to it.
+  reused while a signal might still go to it. Before each signal the system is asked whether the process is still this program's and
+  uncollected, and if not, nothing is sent.
+- **Somebody else collects them:** if this program calls `waitpid` for any child, or a library in it does, that can take away how a command
+  ended. Its status is then `UNKNOWN`, which is an error whatever `check` says, and what the job left running isn't signalled any more. In the
+  instant between the question and the signal, such a call on another thread could still free the number. So don't do that in a program with
+  jobs: wait for your own processes by their numbers.
+- **SIGCHLD ignored:** the system then collects every process by itself, so no command can be started, and the error says so. A program can have
+  that from whoever started it. Give the signal its default action first:
+
+  ```jai
+  POSIX :: #import "POSIX";
+  default_action: POSIX.sigaction_t;                           // all zero
+  POSIX.sigaction(POSIX.SIGCHLD, *default_action, null);
+  ```
+- **`fork`:** a process forked from this one, without an exec, has none of its jobs. There, `kill` and `close` do nothing to them, `is_running` is
+  false and `wait` gives an error. It can start its own.
 - **A timeout needs someone looking:** for a `start`ed job it's acted on by `wait` and `is_running`, whichever comes first
   after it has passed. Nothing watches a job that's never asked about, and one that had ended by itself when someone first
   looks didn't time out, however late that is. If the timeout ended any of it, the status is `TIMED_OUT`; stages that had
@@ -258,7 +275,7 @@ on Windows. A plain `run` has no need and stays in this program's group.
 - **How exact:** it's acted on within 10 ms or so. On Windows it can be 50 ms more if all processes have ended and something
   they left behind holds a pipe, and 200 ms if that goes on writing: whether a pipe has a writer can't be told there, only whether
   data still comes.
-- A timeout also bounds Jai stages blocked on a pipe or on this program's stdin. A stage busy in its own procedure can't
+- A timeout also bounds Jai stages blocked on a pipe, or on this program's stdin or stdout. They're given 1 s more, as after a kill. A stage busy in its own procedure can't
   be stopped from outside and is waited for.
 
 ### Pipelines and Jai stages
@@ -270,7 +287,8 @@ in well under a second, in constant memory, except `sort` and `tail`, which must
 
 - `filter_lines(keep)`, `map_lines(change)` and `each_line(use, *data)` take a procedure, optionally with typed data.
   `stage(proc, *data)` gives a procedure the raw `Shell_Reader` (`read_line`, `read_chunk`, `read_all`) and
-  `Shell_Writer` (`write`, `write_line`).
+  `Shell_Writer` (`write`, `write_line`). `read_line`, and so every stage that works on lines, takes a `\r` before the `\n` off, on every
+  platform, and what's written ends in `\n`. `read_chunk` gives what's there.
 - The text commands are stages too: `grep(pattern, regex, ignore_case, invert, line_numbers)`, `head(n)`, `tail(n)`,
   `sort(numeric, reverse, unique)`, `uniq(count)`, `wc()`, `cut(fields, delimiter)`, `tr(from, to)`, `tr_delete`,
   and `sed(pattern, replacement, regex, all)`.
@@ -419,7 +437,7 @@ Each of these has its own assertion per platform in `tests/processes.jai`.
 | A crash | status `SIGNALED`, with `signal` set | status `EXITED`, with the exception's code as `exit_code`; the error says "crashed with status 0xc0000005" |
 | Environment names | case-sensitive | case-insensitive: the later `set_env` replaces the earlier one |
 | `system_shell` | `/bin/sh -c` syntax | `cmd.exe` syntax, so scripts usually differ |
-| Text from `output` | as written | as written, so a program writing `\r\n` has it between lines; `lines` and `read_line` take it off |
+| Text from `output` | as written | as written, so a program writing `\r\n`, as most do there, has it between lines. `lines` and `read_line` take it off, on every platform |
 | `.bat`, `.cmd` | not applicable | run through `cmd.exe`, with the refusals above |
 | Program lookup | the execute bit | on PATH, the extension must be in PATHEXT, and may be left out of the name. A path to an existing file is run whatever its extension, and the system says if it isn't a program |
 
@@ -446,6 +464,8 @@ No outside users yet, so these were made without a transition. From 0.1.0, the f
 - `script_start` and the launcher for scripts, `jai-script`, are gone: they existed to start `jaic`, and nothing here starts a compiler.
 - A Jai stage whose read or write failed fails the pipeline; before, that was a success. An error a stage returns is
   reported even if its reader had gone.
+- `output` leaves a `\r` at the end that isn't part of a `\r\n`, as a shell does.
+- `Shell_Status` has `UNKNOWN`, and with SIGCHLD ignored nothing starts.
 - `start` gives an error when nothing could be started, rather than a job that `wait` reports on.
 - `sort -n` compares exactly. `glob_match`'s `*`, `?` and `[...]` don't match `/`, as its comment always said.
 - `grep` and `sed` with `regex = true` use uniform (RE2's rules) and not Jacket's `Extensions/Regex` (Rust's). Over 420,000 random patterns and texts,

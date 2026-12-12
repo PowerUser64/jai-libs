@@ -50,7 +50,7 @@ Shell_Command :: struct {
     stdout: Shell_Redirect;
     stderr: Shell_Redirect;
     check := true;                     // a failure is an error; false accepts any exit code (still an error if it can't start)
-    ok_exit_codes: [] int;             // exit codes that count as success; empty means only 0
+    ok_exit_codes: [] int;             // exit codes that count as success beside 0, which always does
     timeout_ms := -1;                  // killed after this long, which is an error; -1 waits for ever
     foreground: bool;                  // with [start] or `timeout_ms`: stay in this program's process group, see [kill]
     script: bool;                      // from [system_shell]: the last argument is text for cmd.exe (Windows)
@@ -95,6 +95,7 @@ Shell_Status :: enum u8 {
     TIMED_OUT;     // killed after its `timeout_ms`
     NEEDS_TERMINAL;   // stopped by the system for using the terminal from a process group of its own, then killed
     NOT_STARTED;   // the program wasn't found or couldn't be started
+    UNKNOWN;       // it ended, and something else in this program had collected it, so how isn't known (Linux, macOS)
 }
 
 // What [run], [capture] and [wait] report. `output` is the captured standard output, and `stderr` what stages with
@@ -228,7 +229,7 @@ run :: (p: Shell_Pipeline) -> Shell_Result, error: string {
 }
 run :: (c: Shell_Command) -> Shell_Result, error: string { r, e := run(to_pipeline(c)); return r, e; }
 
-// Runs and returns standard output, without the trailing newlines (as `$(...)` does), from `context.allocator`.
+// Runs and returns standard output, without the line ends at its end (as `$(...)` does), from `context.allocator`.
 // What was captured is returned even when `error` isn't empty.
 //
 // ```jai
@@ -240,7 +241,10 @@ output :: (p: Shell_Pipeline) -> string, error: string {
     result, error := capture(p);
     free(result.stderr);
     text := result.output;
-    while text && (text[text.count-1] == #char "\n" || text[text.count-1] == #char "\r") text.count -= 1;
+    while text && text[text.count-1] == #char "\n" {
+        text.count -= 1;
+        if text && text[text.count-1] == #char "\r" text.count -= 1;
+    }
     return text, error;
 }
 output :: (c: Shell_Command) -> string, error: string { s, e := output(to_pipeline(c)); return s, e; }
@@ -265,12 +269,12 @@ capture :: (c: Shell_Command) -> Shell_Result, error: string { r, e := capture(t
 // Whether it ran and succeeded, for `if` tests: `if succeeds(cmd("git", "diff", "--quiet")) ...`. Failure isn't an
 // error here, nor is a program that can't be started (that's `false` too).
 succeeds :: (p: Shell_Pipeline) -> bool {
-    saved := shell_options.exit_on_error;
-    shell_options.exit_on_error = false;
-    defer shell_options.exit_on_error = saved;
-    result, error := run(p);
+    // Not by way of shell_options, which every thread sees.
+    job, error := launch(p, false);
+    if error return false;
+    result, wait_error := wait_unreported(*job);
     free_result(*result);
-    return !error;
+    return !wait_error;
 }
 succeeds :: (c: Shell_Command) -> bool { c2 := c; c2.check = true; return succeeds(to_pipeline(c2)); }
 
@@ -302,8 +306,11 @@ start :: (c: Shell_Command, capture_output := false) -> Shell_Job, error: string
 
 // Whether any of its processes or filters is still going.
 is_running :: (job: *Shell_Job) -> bool {
+    take_lock(*jobs_lock);
+    defer give_lock(*jobs_lock);
     s := job.state;
-    if !s return false;
+    if !s || s.process != os_this_process() return false;
+    if s.waited_for return true;      // another thread is in [wait], and sees to the rest
     check_deadline(s);
     // What escaped the kill can hold a pipe open, as in [wait].
     if s.timed_out && elapsed_ms(s) >= s.timed_out_at + KILL_GRACE_MS for s.pumps {
@@ -320,10 +327,15 @@ is_running :: (job: *Shell_Job) -> bool {
 //
 // A job from [start], or anything with a `timeout_ms`, runs in a process group of its own so this can reach all of it.
 // "Killing and timeouts" in the README has what follows from that: signals, and the terminal.
+//
+// Any thread may call it, also while another is in [wait] with the same `job` (not a copy of it).
 kill :: (job: *Shell_Job, force := false) {
-    if !job.state return;
-    job.state.killed = true;
-    stop_processes(job.state, force);
+    take_lock(*jobs_lock);
+    defer give_lock(*jobs_lock);
+    s := job.state;
+    if !s || s.process != os_this_process() return;
+    s.killed = true;
+    stop_processes(s, force);
 }
 
 // Waits for the job to end and releases it; then reports as [run] does. Safe on a zero or finished job.
@@ -331,17 +343,34 @@ kill :: (job: *Shell_Job, force := false) {
 // That means the end of its processes and of the pipes it reads. Captured output and `stderr = CAPTURE` are read to
 // their end, so a daemon left behind holding one (`sh -c "server &"`) holds this up until it ends, as `$(server &)` does
 // in a shell and `subprocess.run(capture_output=True)` does in Python. `timeout_ms` is the bound, and otherwise leave
-// the daemon's output uncaptured: handles that aren't captured aren't waited for.
+// the daemon's output uncaptured. Text given with [from_text] is waited for as well, until it has been read or nobody can read it any more. Other
+// handles aren't waited for.
+//
+// One thread at a time. Another can [kill] the job meanwhile.
 wait :: (job: *Shell_Job) -> Shell_Result, error: string {
+    result, error := wait_unreported(job);
+    return result, report(error);
+}
+
+#scope_module
+
+wait_unreported :: (job: *Shell_Job) -> Shell_Result, error: string {
+    take_lock(*jobs_lock);
     s := job.state;
+    taken := s && s.waited_for;
+    foreign := s && s.process != os_this_process();
+    if foreign job.state = null;        // its threads are only in the other process, so there's nothing to wait for or to free
+    else if s s.waited_for = true;
+    give_lock(*jobs_lock);
     if !s return .{}, "";
-    job.state = null;
+    if foreign return .{status = .UNKNOWN}, "this job belongs to the process that this one was forked from";
+    if taken return .{status = .UNKNOWN}, "another thread is waiting for this job already";
     push_allocator(s.allocator);
 
     // Every process is left unreaped until the end, so the number naming its group can't be given to another process
     // while anything here may still signal that group.
     if !s.grouped && s.timeout_ms < 0 && !s.has_openings {
-        for *s.processes if !it.finished os_wait_end(*it.process, -1, false);
+        for *s.processes if !it.finished process_state(s, it, -1, false);
     } else {
         // Blocking would do, but for what only a look can see: a timeout, this program's Ctrl-C, a stopped process,
         // which may be any stage.
@@ -372,6 +401,9 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
     }
 
     join_pumps(s);
+    take_lock(*jobs_lock);
+    job.state = null;       // a kill on another thread finds nothing from here on
+    give_lock(*jobs_lock);
     os_group_close(*s.group);
     // Only now can a number be reused: nothing can signal the group any more, the forwarding handler included.
     assert(os_group_is_closed(*s.group), "a group has to be forgotten before its processes are collected");
@@ -401,6 +433,9 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
             // One that was waiting for a named pipe when its time was up says so.
             r.status = ifx it.timed_out then .TIMED_OUT else .NOT_STARTED;
             r.error = copy_string(it.start_error,, temp);
+        } else if it.wait.lost && !it.timed_out {
+            r.status = .UNKNOWN;
+            r.error = "it ended, and something else in this program had collected it (waitpid for any child, or SIGCHLD ignored), so how isn't known";
         } else if needed_terminal && !it.wait.exited {
             r.status = .NEEDS_TERMINAL;
         } else if it.timed_out {
@@ -493,15 +528,19 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
     result.stages = stages;
 
     for s.pumps { if it.error free(it.error); free_buffers(*it.builder); if it.kind == .FILTER free_opening(it.opening); free(it); }
-    for s.processes { free(it.display); if it.opening { free(it.start_error); free_opening(it.opening); } }
+    for s.processes { free(it.display); free(it.start_error); array_free(it.ok_codes); free_opening(it.opening); }
     if s.has_openings destroy(*s.lock);
     array_free(s.processes);
     array_free(s.pumps);
     free(s);
 
     if !failures return result, "";
-    return result, report(join(..failures, "; ",, temp));
+    return result, join(..failures, "; ",, temp);
 }
+
+jobs_lock: s32;     // for the `state` of every Shell_Job, and what [kill] does with it
+
+#scope_export
 
 // Waits for every job, in order, and returns the first error, if any.
 wait_all :: (jobs: [] Shell_Job) -> error: string {
@@ -514,11 +553,10 @@ wait_all :: (jobs: [] Shell_Job) -> error: string {
     return first;
 }
 
-// Kills the job if it's still running, waits for it and releases it. Safe twice.
+// Kills the job if it's still running, waits for it and releases it. Safe twice. If another thread is in [wait], that one releases it.
 close :: (job: *Shell_Job) {
-    if !job.state return;
     kill(job, true);
-    result, error := wait(job);
+    result, error := wait_unreported(job);
     free_result(*result);
 }
 
@@ -578,8 +616,8 @@ Process_Entry :: struct {
     stage: int;
     display: string;
     check: bool;
-    ok_codes: [] int;
-    start_error: string;   // temporary, unless `opening`
+    ok_codes: [..] int;
+    start_error: string;   // this and `ok_codes` from the job's allocator
     opening: *Opening;     // it wasn't started with the others: an OPENER sets `process` or `start_error`, under the job's lock
     finished: bool;        // collected, or never started
     ended: bool;           // seen to have ended, not yet collected
@@ -599,6 +637,9 @@ Job_State :: struct {
     allocator: Allocator;
     group: Os_Group;
     grouped: bool;
+    background: bool;        // from [start]: another thread can kill it
+    process: s32;            // whose job it is: not that of a process forked from it
+    waited_for: bool;        // a thread is in [wait]
     killed: bool;
     timed_out: bool;         // the time was up and something was still going: it was told to stop
     timed_out_at: int;       // in ms from the start
@@ -633,7 +674,16 @@ look_at :: (s: *Job_State, p: *Process_Entry, watch_stops: bool) -> Os_End {
         unlock(*s.lock);
         if waiting return .RUNNING;
     }
-    return os_wait_end(*p.process, 0, watch_stops);
+    return process_state(s, p, 0, watch_stops);
+}
+
+// If it turns out that somebody else has collected the process, its number can be anyone's from then on.
+process_state :: (s: *Job_State, p: *Process_Entry, timeout_ms: int, watch_stops: bool) -> Os_End {
+    state := os_wait_end(*p.process, timeout_ms, watch_stops);
+    if s.has_openings lock(*s.lock);       // one may be being started, in this group
+    os_group_look_for_loss(*s.group, p.process);
+    if s.has_openings unlock(*s.lock);
+    return state;
 }
 
 // Whether any process or thread of the job hasn't ended.
@@ -706,10 +756,11 @@ join_pumps :: (s: *Job_State) {
     for pump: s.pumps {
         while true {
             now := elapsed_ms(s);
+            if give_up_at < 0 && s.killed give_up_at = now + KILL_GRACE_MS;      // by another thread, meanwhile
             wait_ms := -1;
             if give_up_at >= 0 wait_ms = max(0, give_up_at - now);
             else if s.timeout_ms >= 0 wait_ms = ifx now < s.timeout_ms then s.timeout_ms - now else PROCESS_LOOK_MS;
-            if s.grouped wait_ms = ifx wait_ms < 0 then PROCESS_LOOK_MS else min(wait_ms, PROCESS_LOOK_MS);
+            if s.grouped || s.background wait_ms = ifx wait_ms < 0 then PROCESS_LOOK_MS else min(wait_ms, PROCESS_LOOK_MS);
             if thread_is_done(*pump.thread, cast(s32) min(wait_ms, 1_000_000_000)) break;
             pass_on_interrupt(s);
             if give_up_at < 0 {
@@ -755,7 +806,8 @@ describe_failure :: (r: Shell_Stage_Result, index: int, count: int, timeout_ms: 
     where := ifx count > 1 then tprint(" (stage % of %)", index + 1, count) else "";
     what: string;
     if r.status == {
-        case .NOT_STARTED; return tprint("`%`%: %", r.command, where, r.error);
+        case .NOT_STARTED; #through;
+        case .UNKNOWN; return tprint("`%`%: %", r.command, where, r.error);
         case .TIMED_OUT; what = ifx r.error then tprint("timed out after % ms: %", timeout_ms, r.error) else tprint("timed out after % ms and was killed", timeout_ms);
         case .NEEDS_TERMINAL; what = "was stopped by the system for using the terminal, which a process group of its own can't, and was killed: give it another stdin, or set `foreground`";
         case .SIGNALED; what = tprint("was killed by signal %", r.signal);
@@ -989,6 +1041,45 @@ check_stage :: (stage: Shell_Stage) -> string {
     if has_nul(c.dir) return tprint("`%`: the folder's name holds a NUL byte", command_text(c));
     for Shell_Redirect.[c.stdin, c.stdout, c.stderr] if it.kind != .TEXT && has_nul(it.value) return tprint("`%`: a redirection's path holds a NUL byte", command_text(c));
     return "";
+}
+
+// Where text becomes UTF-16 (Windows), what isn't UTF-8 would be replaced by something else.
+not_utf8 :: (stage: Shell_Stage) -> string {
+    if stage.is_filter return "";
+    c := stage.command;
+    for c.argv if !is_utf8(it) return tprint("`%`: % isn't valid UTF-8, so Windows can't be given it", command_text(c), ifx it_index then tprint("argument %", it_index) else "the program's name");
+    for c.env if !is_utf8(it.name) || !is_utf8(it.value) return tprint("`%`: the environment variable % isn't valid UTF-8, so Windows can't be given it", command_text(c), it.name);
+    if !is_utf8(c.dir) return tprint("`%`: the folder's name isn't valid UTF-8", command_text(c));
+    for Shell_Redirect.[c.stdin, c.stdout, c.stderr] if it.kind != .TEXT && !is_utf8(it.value) return tprint("`%`: a redirection's path isn't valid UTF-8", command_text(c));
+    return "";
+}
+
+is_utf8 :: (s: string) -> bool {
+    i := 0;
+    while i < s.count {
+        c := s[i];
+        more := 0;
+        // What the second byte can be: no longer form than needed, no half of a pair, nothing past U+10FFFF.
+        least: u8 = 0x80;
+        most: u8 = 0xBF;
+        if c < 0x80 { i += 1; continue; }
+        else if c >= 0xC2 && c <= 0xDF more = 1;
+        else if c >= 0xE0 && c <= 0xEF { more = 2; if c == 0xE0 least = 0xA0; if c == 0xED most = 0x9F; }
+        else if c >= 0xF0 && c <= 0xF4 { more = 3; if c == 0xF0 least = 0x90; if c == 0xF4 most = 0x8F; }
+        else return false;
+        if i + more >= s.count return false;
+        if s[i + 1] < least || s[i + 1] > most return false;
+        for 2..more if (s[i + it] & 0xC0) != 0x80 return false;
+        i += more + 1;
+    }
+    return true;
+}
+
+// How long valid UTF-8 is in UTF-16, which is what Windows counts.
+utf16_units :: (s: string) -> int {
+    n := 0;
+    for c: cast([] u8) s { if (c & 0xC0) != 0x80 n += 1; if c >= 0xF0 n += 1; }
+    return n;
 }
 
 printable :: (s: string) -> string { return replace(s, "\0", "\\0",, temp); }
@@ -1246,6 +1337,11 @@ connect :: (p: Shell_Pipeline, s: *Job_State, capture_stdout: bool, ends: [] Sta
 launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shell_Job, error: string {
     if !p.stages return .{}, "an empty pipeline";
     for p.stages { error := check_stage(it); if error return .{}, error; }
+    for p.stages if !it.is_filter {
+        problem := os_cannot_have_children();
+        if problem return .{}, problem;
+        break;
+    }
     for Shell_Redirect.[p.stdin, p.stdout] if it.kind != .TEXT for c: cast([] u8) it.value if c == 0 return .{}, "a redirection's path holds a NUL byte";
 
     s := New(Job_State);
@@ -1254,6 +1350,8 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
     s.pumps.allocator = context.allocator;
     s.stage_count = p.stages.count;
     s.start_time = current_time_monotonic();
+    s.background = background;
+    s.process = os_this_process();
     s.timeout_ms = p.timeout_ms;
     for p.stages if !it.is_filter && it.command.timeout_ms >= 0 {
         if s.timeout_ms < 0 || it.command.timeout_ms < s.timeout_ms s.timeout_ms = it.command.timeout_ms;
@@ -1293,7 +1391,7 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
         entry.stage = i;
         entry.display = copy_string(command_text(c));
         entry.check = c.check;
-        entry.ok_codes = c.ok_exit_codes;
+        for c.ok_exit_codes array_add(*entry.ok_codes, it);
         entry.tail = e.tail;
 
         opener: *Pump;
@@ -1305,7 +1403,7 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
             error := e.error;
             if !error entry.process, error = start_process(s, e, c.argv, c.dir, c.script);
             if error {
-                entry.start_error = error;
+                entry.start_error = copy_string(error);
                 entry.finished = true;
             }
         }
