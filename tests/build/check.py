@@ -1539,7 +1539,18 @@ def imports():
         if sys.platform == "linux": refuses("an example that ends well and leaves something running", ran, "something it started was still running")
         else: passes("the same on macOS, where the runner only ends it", ran)
     limit.write_text(text)
-    for name in ("base", "middle"): shutil.rmtree(repo / "libs" / name)
+    # An archive that isn't here, on purpose: comparing real libraries can't show this where every archive is. `absent` is what an example's folder needs, and the library doesn't.
+    absent = repo / "libs" / "absent"
+    write(absent / "jai-libs.toml", 'version = "1"\narchive = "absent"\n')
+    write(absent / "module.jai", '#run { C :: #import "Compiler"; C.compiler_report("absent\'s own message"); }\nABSENT :: 1;\n')
+    write(repo / "libs" / "middle" / "module.jai", "middle :: () -> int { return 1; }\n")
+    write(repo / "libs" / "middle" / "examples" / "hello.jai", "main :: () {}\n")
+    write(repo / "libs" / "middle" / "examples" / "more" / "jai-libs.toml", 'needs = ["middle", "absent"]\nrun = ["more"]\n')
+    write(repo / "libs" / "middle" / "examples" / "more" / "more.jai", '#import "Basic";\n#import "absent";\nmain :: () { print("%\\n", ABSENT); }\n')
+    ran = build("imports", "middle")
+    refuses("`imports` of an example whose folder needs an archive that isn't here", ran, "FAIL imports of libs/middle/examples/more: it needs archives that aren't here: absent. Run:", "- libs absent", "PASS imports of libs/middle/examples/hello.jai", never=["absent's own message", "GET "])
+    check(not (absent / "lib").exists(), "and it fetched nothing")
+    for name in ("base", "middle", "absent"): shutil.rmtree(repo / "libs" / name)
 
 # ---- Generated bindings ----
 
