@@ -212,6 +212,7 @@ main :: () {
         else merge_linux(objects, merged, work, platform);
         archive_objects(.[merged], output);
         if linux check_glibc_symbols(output);
+        if platform == "linux-x64" check_needs_no_libgcc(output);
     }
 
     if !file_exists(output) die("% was not written", output);
@@ -234,6 +235,8 @@ MBEDTLS_USER_CONFIG :: #string END
 // Written by bindings/git2/tools/build_libs.jai.
 #define MBEDTLS_THREADING_C
 #define MBEDTLS_THREADING_PTHREAD
+// Divides big numbers without the compiler's 128-bit division, which is a call into libgcc. See check_needs_no_libgcc.
+#define MBEDTLS_NO_UDBL_DIVISION
 END
 
 // How many files each group has in this version, so a change upstream stops the build rather than going unseen.
