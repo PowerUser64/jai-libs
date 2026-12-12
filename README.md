@@ -31,7 +31,7 @@ The Official compiler column says how a library did when it was last tried on th
 - ❌ **Not yet:** it, or most of it, didn't compile. What stopped it has been changed since, and that hasn't been tried there yet.
 - ❔ **Not tried:** nothing of it has run there.
 
-[docs/OFFICIAL_STATUS.md](docs/OFFICIAL_STATUS.md) has the details for each library.
+[docs/OFFICIAL_STATUS.md](docs/OFFICIAL_STATUS.md) has the details for each library. `tools/official_status/status.sh -write` writes that page.
 
 All of these libraries are new: the first commit is from 5 December 2026, nobody outside the project has used them as far as we know, and their APIs can still change.
 
