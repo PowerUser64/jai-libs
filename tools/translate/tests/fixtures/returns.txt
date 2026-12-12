@@ -256,7 +256,7 @@ differs :: (x: $T) -> a: int, b: string = "none" {
 more_than_wanted :: () -> int, int { result, result_2 := failing(); return result, result_2; }
 
 // In #run and in a lambda given as an argument.
-AT_COMPILE_TIME, WITH_TEXT :: #run -> (int, string) { result, result_2 := pair(); return result, result_2; };
+AT_COMPILE_TIME, WITH_TEXT :: #run -> (int, string) { forwarded_result, forwarded_result_2 := pair(); return forwarded_result, forwarded_result_2; };
 call :: (f: () -> (int, string)) -> int { n, s := f(); return n; }
 
 // The macro's caller may want one value or several.

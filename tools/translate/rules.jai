@@ -771,7 +771,8 @@ rule_return :: (t: *Translator, at: int) {
     outermost := frame;
     for t.stack if it.kind == .PROCEDURE && it.procedure { outermost = *it; break; }
     first, last := outermost.procedure.parameters, s.match[outermost.open];
-    hidden_readers := !facts_are_complete(t) || !was_checked(t.facts, s.tokens[at]) || may_read_names_later(t, first, last);
+    // `first` is the `->` of a `#run`, whose code the compiler shows only for the system it runs on.
+    hidden_readers := is(s, first, "->") || !facts_are_complete(t) || !was_checked(t.facts, s.tokens[at]) || may_read_names_later(t, first, last);
     for 0..count-1 {
         name := p.return_names[it];
         if !name name = name_for(s, p, it);
