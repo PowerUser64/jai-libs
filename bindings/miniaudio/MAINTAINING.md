@@ -52,14 +52,14 @@ Jacket's standard library had nothing that records or calls back on the audio th
 
 ## Trying it on real hardware
 
-On 2026-12-11, `check_hardware` ran on real speakers and a real microphone on Linux x64. The tone was heard, and it printed `OK`. A first try printed `NOT HEARD`, because of the microphone.
+`check_hardware` ran on real speakers and a real microphone on Linux x64: the tone was heard, and it printed `OK`. It can print `NOT HEARD` because of the microphone, as it did there at first.
 
 CI's machines have no sound devices, so WASAPI, Core Audio and JACK have never opened one.
 
 | Try | Look for |
 |---|---|
-| `examples/check_hardware.bin out-loud` | `OK`: it plays a quiet tone and finds it in what the microphone hears |
-| `examples/list_devices.bin` | All devices, with the right default |
-| `examples/sine.bin out-loud` | A clean tone of 440 Hz |
-| `examples/record.bin 5`, then play `record.wav` | What was said |
+| `.build/check_hardware out-loud` | `OK`: it plays a quiet tone and finds it in what the microphone hears |
+| `.build/list_devices` | All devices, with the right default |
+| `.build/sine out-loud` | A clean tone of 440 Hz |
+| `.build/record 5`, then play `record.wav` | What was said |
 | Short periods, `exclusive`, and unplugging a device | The real latency, and errors instead of crashes |
