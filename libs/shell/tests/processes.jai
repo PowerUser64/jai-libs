@@ -1237,11 +1237,12 @@ PY
     } @test @timeout(120)
 
     a_signal_while_other_threads_start_jobs :: (t: *Test) {
-        ROUNDS :: 60;
+        ROUNDS :: 180;
         child := build_child(t);
         dir := scratch(t);
         // Many times over, at moments all over the first 12 ms, with the threads in the middle of it: what's started between the
-        // handler's look at the list and this program's end is missed once in six tries or so.
+        // handler's look at the list and this program's end is a matter of chance each time. (With 60 rounds, a library without the wait for
+        // that got through one run in six.)
         started, missed := 0;
         for 1..ROUNDS {
             folder := tprint("%/%", dir, it);

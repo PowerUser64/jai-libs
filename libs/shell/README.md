@@ -41,12 +41,13 @@ The examples and tests run in CI natively and under `-interp`, on Jacket 0.45.0 
 
 | Platform | Tests run (each mode) | Skipped |
 |---|---|---|
-| linux-x64, linux-arm64 | 100 | 4: 3 are Windows-only, and an example that's a fragment |
-| windows-x64 | 76 | 17, using Unix tools or behaviour; `tests/processes.jai` and `tests/failures.jai` cover most of the same there |
+| linux-x64, linux-arm64 | 115 | 4: 3 are Windows-only, and an example that's a fragment |
+| windows-x64 | 80 | 26, using Unix tools or behaviour; `tests/processes.jai` and `tests/failures.jai` cover most of the same there |
 
-That's [run 48906165945](https://github.com/PowerUser64/jai-libs/actions/runs/48906165945). **macOS last ran an earlier state of 0.2.0**
+That's [run 48930985410](https://github.com/PowerUser64/jai-libs/actions/runs/48930985410). **macOS last ran an earlier state of 0.2.0**
 ([run 48893834330](https://github.com/PowerUser64/jai-libs/actions/runs/48893834330), all five platforms), from before failures of reads,
-writes and pipes became errors. What has changed since, `tests/failures.jai` included, is only compile-checked there.
+writes and pipes became errors and named pipes worked as they do now. What has changed since, `tests/failures.jai` included, is only
+compile-checked there.
 
 The process layer runs against a real child process on every platform, including `CreateProcessW`, command-line quoting,
 `.cmd` files and PATHEXT on Windows. See [Differences between platforms](#differences-between-platforms).
@@ -338,11 +339,11 @@ Each one runs with no arguments and cleans up after itself.
 - **Scripts** (`interp/tests/scripts.jai`): `script_start` and the launcher, with real scripts under the interpreter.
 - **Failures** (`tests/failures.jai`): `/dev/full`, a folder as input, few descriptors (set in the test's own child), standard
   handles closed at the start, NULs, timeouts, descriptors given back, `exit_on_error`, `trace`, `die`, `prompt`, colours and
-  signals. The tests were checked with 113 mutations of the library, of which seven survive. Three change nothing but speed at most:
-  the child's signal mask, which was empty already, how `tail` clamps, and looking at a long line again. The others need a
-  moment that no test can choose: `errno` lost under `-interp` just after an interrupted read, a thread that's late to read what
-  was written in time, a process that ends by itself while it's being killed, and a job started on another thread after a signal
-  has been passed on and before this program is gone.
+  signals, named pipes, and what's only catching up after a timeout. The tests were checked with 133 mutations of the library on Linux, of which seven
+  survive. Three change nothing but speed at most: the child's signal mask, which was empty already, how `tail` clamps, and looking at a
+  long line again. One matters only on macOS (SIGPIPE on a named pipe). The others need a moment that no test can choose: `errno` lost
+  under `-interp` just after an interrupted read, a process that ends by itself while it's being killed, and a kill in the instant between
+  someone's coming to a named pipe and the start of its program.
 - **Windows only:** `sort`, `findstr` and `cmd` from the system, `.cmd` files (arguments, exit code, PATHEXT lookup, and the
   refusal of `%`, `"` and line breaks).
 - **Linux and macOS only** (`tests/posix.jai`), because they use tools Windows doesn't have: the same behaviours as
