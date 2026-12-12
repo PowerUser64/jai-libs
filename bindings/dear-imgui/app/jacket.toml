@@ -1,0 +1,6 @@
+# For `jacket test` here. On Linux it needs libX11's and libGL's development packages, and an X server: xvfb-run -a jacket test
+[project]
+import-path = ["../..", "../../../libs"]
+
+[test]
+paths = ["."]

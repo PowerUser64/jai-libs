@@ -1,0 +1,8 @@
+# Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
+archive = "dear-imgui"
+run = ["hello", "picture"]
+# examples/tool.jai needs libGL and libX11 to link on Linux, so the workflow builds it, after installing them.
+compile = []
+version = "1.93.1-1"
+license = "MIT"
+license_files = ["vendor/licenses/imgui-LICENSE", "vendor/licenses/dear_bindings-LICENSE"]

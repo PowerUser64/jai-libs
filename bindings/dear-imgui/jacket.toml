@@ -1,0 +1,7 @@
+[project]
+entry = "examples/hello.jai"
+import-path = ["..", "../../libs"] # ../../libs for testkit and font, which the tests use
+
+[test]
+# Not ".": with it, jacket test skips the modules nested inside. app/ has tests of its own, as it needs a screen and OpenGL.
+paths = ["../dear-imgui", "../dear-imgui/software"]
