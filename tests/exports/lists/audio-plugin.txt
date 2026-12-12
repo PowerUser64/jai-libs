@@ -1,0 +1,710 @@
+== audio-plugin
+AUDIO_FLOAT_FLAGS
+Audio_Allocation_Policy
+Block_Runner
+Event_Output
+Export_Options
+Exported_Item
+FLUSH_TO_ZERO_FLAGS
+LN10
+MAX_CHANNELS
+Note_Expression
+Param_Flags
+Param_Info
+Param_Kind
+Param_Scale
+Param_Value
+Plugin_Class
+Plugin_Event
+Plugin_Event_Kind
+Plugin_Format
+Plugin_Info
+Plugin_Instance
+Plugin_Kind
+Plugin_Note
+Plugin_Preset
+Plugin_Saved_State
+Plugin_Transport
+Preset_Info
+Process_Block
+STATE_ENTRY_SIZE
+STATE_FORMAT
+STATE_FORMAT_EXTRA
+STATE_HEADER_SIZE
+STATE_MAGIC
+activate
+advance
+amplitude_to_db
+audio_allocation_policy (a variable)
+beat_at
+begin_block
+begin_request_batch
+check_info
+clamp_param
+collect_from
+collect_group
+collect_params
+collect_presets
+create_instance
+current_latency
+db_to_amplitude
+deactivate
+decode_state
+deliver
+deliver_event
+destroy_instance
+encode_state
+end_request_batch
+export_plugin
+exported_data_asm
+exported_pointer
+exported_u32
+find_param
+find_preset
+finish_block
+float_mode
+free_plugin_struct
+holds_params
+is_number
+is_sample_rate
+is_tempo
+join_runtime_params
+latency_changed
+library_base_name
+load_preset
+load_state
+make_plugin_class
+new_plugin_struct
+note_exported_format
+param_from_normalized
+param_id
+param_scale_error
+param_to_normalized
+param_to_text
+param_value
+plugin_heap
+plugin_latency
+preset_number
+preset_sets
+preset_uri_name
+preset_value
+ramp_value
+read_param
+report_latency
+request_param
+reset
+save_state
+saved_value
+send_event
+set_float_mode
+set_saved_value
+tail_samples
+text_to_param
+transport_at_position
+with_audio_context
+with_main_context
+write_param
+== audio-plugin/au
+AU_FACTORY_NAME
+Au_Codes
+C (a module)
+PRIVATE_PROPERTY_PLUGIN
+au_codes
+cocoa_view_info
+compile_folder
+factory (a variable)
+factory_interface_version
+factory_view
+view_factory_asm
+view_factory_class_name
+view_factory_object
+write_component_entry
+== audio-plugin/build
+Plugin_Build
+build_plugin
+== audio-plugin/clap
+C (a module)
+Clap_Gui
+GUI_API
+GUI_TIMER_MS
+Gui_Slot
+PRESET_PROVIDER_SUFFIX
+Preset_Provider
+after_host_loaded_preset
+clap_entry_asm
+editor_begin
+editor_end
+editor_perform
+editor_preset_chosen
+editor_resized
+editor_value
+entry_deinit
+entry_get_factory
+entry_init
+gui_create
+gui_destroy
+gui_extension (a variable)
+gui_set_parent
+host_to_logical
+is_our_preset_location
+logical_to_host
+make_preset_descriptor
+mark_edit
+preset_discovery_factory (a variable)
+preset_load_extension (a variable)
+preset_names (a variable)
+preset_provider_descriptor (a variable)
+preset_provider_destroy
+preset_provider_get_metadata
+preset_provider_init
+push_gesture
+send_gui_edits
+timer_extension (a variable)
+== audio-plugin/gui
+BeginPaint windows
+CANVAS_BITMAP_INFO macos
+CELL_H
+CELL_W
+CGColorSpaceCreateDeviceRGB macos
+CGColorSpaceRelease macos
+CGContextDrawImage macos
+CGDataProviderCreateWithData macos
+CGDataProviderRelease macos
+CGImageCreate macos
+CGImageRelease macos
+Canvas
+ClientToScreen windows
+Color
+CreateWindowExW windows
+DIB_RGB_COLORS windows
+DOUBLE_CLICK_MS
+DRAG_PIXELS
+DefWindowProcW windows
+DestroyWindow windows
+DispatchMessageW windows
+Editor
+Editor_Host
+EndPaint windows
+FONT8X8
+FONT_FIRST
+FONT_LAST
+FONT_SIZE
+GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS windows
+GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT windows
+GROUP_H
+GWLP_USERDATA windows
+GW_CHILD windows
+GetClientRect windows
+GetMessageTime windows
+GetModuleHandleExW windows
+GetModuleHandleW windows
+GetParent windows
+GetProcAddress windows
+GetWindow windows
+GetWindowLongPtrW windows
+HDC windows
+HEADER_H
+HINSTANCE windows
+HWND windows
+IDC_ARROW windows
+InvalidateRect windows
+KNOB_SIZE
+KillTimer windows
+LoadCursorW windows
+MAX_COLUMNS
+MK_LBUTTON windows
+NS_Point macos
+NS_Rect macos
+NS_Size macos
+Native_Window
+PADDING
+PM_REMOVE windows
+PRESET_BAR_H
+PRESET_BUTTON_W
+PRESET_CONTROL_H
+PRESET_EDITOR_MIN_W
+PRESET_ROW_H
+PeekMessageW windows
+Preset_List
+RegisterClassExW windows
+ReleaseCapture windows
+SRCCOPY windows
+SWP_NOMOVE windows
+SWP_NOZORDER windows
+SW_HIDE windows
+SW_SHOW windows
+Scale_Source
+ScreenToClient windows
+SendMessageW windows
+SetCapture windows
+SetTimer windows
+SetWindowLongPtrW windows
+SetWindowPos windows
+ShowWindow windows
+StretchDIBits windows
+TOGGLE_H
+TOGGLE_W
+Theme
+TranslateMessage windows
+UI_TEXT_BASELINE
+UI_TEXT_SIZE
+Ui
+Ui_Event
+Ui_Event_Kind
+Ui_Text_Style
+UnregisterClassW windows
+UpdateWindow windows
+WHEEL_STEP
+WM_DESTROY windows
+WM_DPICHANGED windows
+WM_DPICHANGED_AFTERPARENT windows
+WM_ERASEBKGND windows
+WM_LBUTTONDOWN windows
+WM_LBUTTONUP windows
+WM_MOUSEMOVE windows
+WM_MOUSEWHEEL windows
+WM_PAINT windows
+WM_TIMER windows
+WS_CHILD windows
+WS_CLIPSIBLINGS windows
+WS_OVERLAPPEDWINDOW windows
+WS_VISIBLE windows
+W_BITMAPINFO windows
+W_BITMAPINFOHEADER windows
+W_MSG windows
+W_PAINTSTRUCT windows
+W_POINT windows
+W_RECT windows
+W_WNDCLASSEXW windows
+X11 linux
+X11_Scale_Inputs
+X_BUTTON_PRESS linux
+X_BUTTON_PRESS_MASK linux
+X_BUTTON_RELEASE linux
+X_BUTTON_RELEASE_MASK linux
+X_EXPOSE linux
+X_EXPOSURE_MASK linux
+X_Event linux
+X_KEY_PRESS linux
+X_MOTION_NOTIFY linux
+X_POINTER_MOTION_MASK linux
+X_PROPERTY_CHANGE_MASK linux
+X_PROPERTY_NOTIFY linux
+X_PROP_MODE_REPLACE linux
+X_XA_STRING linux
+X_ZPIXMAP linux
+appkit macos
+apply_preset
+backing_scale_of macos
+begin_pass
+blend
+class_addIvar macos
+class_addMethod macos
+class_addProtocol macos
+class_conformsToProtocol macos
+class_getInstanceVariable macos
+clear
+close_window
+cls macos
+core_graphics macos
+create_editor
+current_preset
+decode_qoi
+destroy_editor
+det_atan2
+det_cos
+det_sin
+detect_system_scale
+detect_x11_scale
+draw_arc
+draw_font_text
+draw_line
+draw_text
+editor_can_resize
+editor_logical_size
+encode_png
+encode_qoi
+end_drag
+end_pass
+fill_circle
+fill_rect
+fill_rect_l
+fill_rounded_rect
+fit_editor_size
+free_canvas
+gdi32 windows
+generic_editor
+generic_group_height
+generic_group_layout
+has_groups
+instance_editor_size
+kernel32 windows
+knob
+label
+label_centered
+label_width
+load_x11 linux
+lparam_x windows
+lparam_y windows
+make_canvas
+make_detached_view macos
+make_editor_canvas
+make_lparam windows
+make_x_event linux
+mouse_in
+normalized
+objc_allocateClassPair macos
+objc_allocateProtocol macos
+objc_getClass macos
+objc_getProtocol macos
+objc_lib macos
+objc_lookUpClass macos
+objc_msgSend macos
+objc_registerClassPair macos
+objc_registerProtocol macos
+object_getClass macos
+object_getIvar macos
+object_setIvar macos
+open_window
+param_index
+physical_size
+plain
+poll_window
+preset_selector
+protocol_addMethodDescription macos
+render
+request_redraw
+resize_window
+rgb
+scale_from_dpi
+scheduled_timer macos
+sel macos
+sel_registerName macos
+send macos
+send_bool macos
+send_convert_point macos
+send_f64 macos
+send_point macos
+send_rect macos
+send_s8 macos
+send_size macos
+set_editor_scale
+set_editor_size
+set_host_scale
+set_param
+show_window
+slider
+system_scale_changed
+text_scale
+text_width
+toggle
+use_system_scale
+user32 windows
+values_changed
+visible_params
+wide windows
+x11 (a variable) linux
+x_event_atom linux
+x_event_button linux
+x_event_time linux
+x_event_window linux
+x_event_x linux
+x_event_y linux
+xft_dpi_from_resources
+xft_dpi_from_xsettings
+== audio-plugin/host
+AU (a module) macos
+Au_Component macos
+Au_Editor macos
+Au_Factory_Preset macos
+Au_Instance macos
+Au_Instance_State macos
+BeginPaint windows
+C (a module)
+CANVAS_BITMAP_INFO macos
+CGColorSpaceCreateDeviceRGB macos
+CGColorSpaceRelease macos
+CGContextDrawImage macos
+CGDataProviderCreateWithData macos
+CGDataProviderRelease macos
+CGImageCreate macos
+CGImageRelease macos
+Clap_Instance
+Clap_Instance_State
+Clap_Library
+Clap_Listed_Preset
+Clap_Plugin_Description
+Clap_Preset_Listing
+ClientToScreen windows
+CreateWindowExW windows
+DIB_RGB_COLORS windows
+DefWindowProcW windows
+DestroyWindow windows
+DispatchMessageW windows
+EndPaint windows
+GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS windows
+GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT windows
+GWLP_USERDATA windows
+GW_CHILD windows
+GetClientRect windows
+GetMessageTime windows
+GetModuleHandleExW windows
+GetModuleHandleW windows
+GetParent windows
+GetProcAddress windows
+GetWindow windows
+GetWindowLongPtrW windows
+HDC windows
+HINSTANCE windows
+HWND windows
+Host_Editor_Window
+Host_Param
+Host_Transport
+IDC_ARROW windows
+InvalidateRect windows
+KillTimer windows
+LoadCursorW windows
+Lv2_Host_Plugin
+Lv2_Host_Port
+Lv2_Host_State
+Lv2_Library
+Lv2_Midi
+MK_LBUTTON windows
+Mouse
+NS_Point macos
+NS_Rect macos
+NS_Size macos
+PM_REMOVE windows
+PeekMessageW windows
+Queued_Event
+Queued_Point
+Received_Event
+RegisterClassExW windows
+ReleaseCapture windows
+SRCCOPY windows
+SWP_NOMOVE windows
+SWP_NOZORDER windows
+SW_HIDE windows
+SW_SHOW windows
+ScreenToClient windows
+SendMessageW windows
+SetCapture windows
+SetTimer windows
+SetWindowLongPtrW windows
+SetWindowPos windows
+Shared_Library
+ShowWindow windows
+StretchDIBits windows
+TranslateMessage windows
+UnregisterClassW windows
+UpdateWindow windows
+Vst3_Class_Description
+Vst3_Instance
+Vst3_Instance_State
+Vst3_Library
+Vst3_Param
+WM_DESTROY windows
+WM_DPICHANGED windows
+WM_DPICHANGED_AFTERPARENT windows
+WM_ERASEBKGND windows
+WM_LBUTTONDOWN windows
+WM_LBUTTONUP windows
+WM_MOUSEMOVE windows
+WM_MOUSEWHEEL windows
+WM_PAINT windows
+WM_TIMER windows
+WS_CHILD windows
+WS_CLIPSIBLINGS windows
+WS_OVERLAPPEDWINDOW windows
+WS_VISIBLE windows
+W_BITMAPINFO windows
+W_BITMAPINFOHEADER windows
+W_MSG windows
+W_PAINTSTRUCT windows
+W_POINT windows
+W_RECT windows
+W_WNDCLASSEXW windows
+X11 linux
+X_BUTTON_PRESS linux
+X_BUTTON_PRESS_MASK linux
+X_BUTTON_RELEASE linux
+X_BUTTON_RELEASE_MASK linux
+X_EXPOSE linux
+X_EXPOSURE_MASK linux
+X_Event linux
+X_KEY_PRESS linux
+X_MOTION_NOTIFY linux
+X_POINTER_MOTION_MASK linux
+X_PROPERTY_CHANGE_MASK linux
+X_PROPERTY_NOTIFY linux
+X_PROP_MODE_REPLACE linux
+X_XA_STRING linux
+X_ZPIXMAP linux
+Xsettings_Manager linux
+activate_sidechain
+appkit macos
+clap_preset_metadata
+clap_preset_provider_made
+clap_presets_refuse_location
+clap_transport
+class_addIvar macos
+class_addMethod macos
+class_addProtocol macos
+class_conformsToProtocol macos
+class_getInstanceVariable macos
+class_info_name macos
+close
+close_editor
+close_host_window linux
+cls macos
+control
+core_graphics macos
+create_lv2_plugin
+create_plugin
+editor_view_scales macos
+ensure_application macos
+factory_presets (a variable) macos
+find_editor_child linux
+find_param
+find_port
+find_symbol
+flush_params
+gdi32 windows
+get_x_resources linux
+gui_extension (a variable)
+host_application_ready macos
+host_class_registered windows
+host_gui (a variable)
+host_parent_proc windows
+host_timer_support (a variable)
+kept_display linux
+kernel32 windows
+latency
+list_clap_presets
+load_clap_preset
+load_state
+load_x11 linux
+lparam_x windows
+lparam_y windows
+make_lparam windows
+make_ns_mouse_event macos
+make_x_event linux
+midi_assignment
+normalized_to_plain
+objc_allocateClassPair macos
+objc_allocateProtocol macos
+objc_getClass macos
+objc_getProtocol macos
+objc_lib macos
+objc_lookUpClass macos
+objc_msgSend macos
+objc_msgSend_stret macos
+objc_registerClassPair macos
+objc_registerProtocol macos
+object_getClass macos
+object_getIvar macos
+object_setIvar macos
+open_au macos
+open_au_editor macos
+open_clap
+open_editor
+open_host_window linux
+open_lv2
+open_shared_library
+open_vst3
+param_normalized
+param_value
+plain_to_normalized
+present_preset macos
+process
+protocol_addMethodDescription macos
+ramp_param macos
+read_au_component macos
+resources_display linux
+restart
+restore_lv2_state
+run_loop_for macos
+run_timers
+save_lv2_state
+save_state
+scheduled_timer macos
+sel macos
+sel_registerName macos
+send macos
+send_bool macos
+send_convert_point macos
+send_f64 macos
+send_frame_height macos
+send_lv2_midi
+send_midi
+send_mouse
+send_note
+send_point macos
+send_rect macos
+send_s8 macos
+send_size macos
+send_transport
+set_control
+set_param
+set_param_now macos
+set_present_preset macos
+set_transport
+set_x_resources linux
+set_xsettings linux
+start_xsettings_manager linux
+stop_xsettings_manager linux
+text_to_value
+user32 windows
+value_strings macos
+value_to_text
+wide windows
+x11 (a variable) linux
+x_event_atom linux
+x_event_button linux
+x_event_time linux
+x_event_window linux
+x_event_x linux
+x_event_y linux
+x_window_size linux
+== audio-plugin/lv2
+LV2_UI_CLASS
+Lv2_Port
+Lv2_Port_Kind
+Lv2_Ui
+TTL_PREFIXES
+TTL_PRESET_PREFIX
+entry
+idle_interface (a variable)
+lv2_manifest_ttl
+lv2_plugin_ttl
+lv2_plugin_uri
+lv2_ports
+lv2_preset_uri
+lv2_ui_uri
+lv2_version
+ttl_iri
+ui_descriptor (a variable)
+ui_entry
+write_lv2_ttl
+== audio-plugin/standalone
+Standalone_Options
+Timed_Event
+parse_midi
+parse_options
+run_standalone
+standalone_main
+usage
+== audio-plugin/vst3
+FEATURE_WORDS
+VIEW_PLATFORM
+Vst3_View
+create_view
+get_plugin_factory
+module_entry
+module_exit
+scale_vtable (a variable)
+timer_vtable (a variable)
+view_vtable (a variable)
+vst3_class_id
+vst3_moduleinfo
+vst3_subcategories
