@@ -812,6 +812,35 @@ an_ape_tag_in_an_mp3_stays_in_step :: (t: *Test) {
     expect(find_bytes(saved, "+004,+004,N") > 0, "mp3gain's item is gone");
 } @test
 
+// Two tags one after the other, or zeros behind one. Less than a kilobyte, as TagLib looks no further if there's no name.
+a_flac_behind_other_things_can_be_saved :: (t: *Test) {
+    push_allocator(temp);
+    flac := flac_file(.["TITLE=Old"]);
+    frames: [..] u8;
+    id3_text_utf8(*frames, "TALB", "From ID3v2");
+    for which: 0..2 {
+        data: [..] u8;
+        put_bytes(*data, id3_tag(frames));
+        if which == 1 put_bytes(*data, id3_tag(frames, 300));
+        if which == 2 put_zeros(*data, 500);
+        put_bytes(*data, flac);
+        file, error := open_tag_memory(data);
+        defer close(*file);
+        require(expect_ok(error));
+        expect_equal(file.format, Taglib_Format.FLAC);
+        expect_ok(set_title(*file, "A new title that is longer"));
+        error = save(*file);
+        if !expect(error.kind == .NONE, tprint("case %: %", which, error_text(error))) continue;
+        saved := bytes(file);
+        start := find_bytes(saved, "fLaC");
+        require(expect(start > 0));
+        _, audio := read_flac(t, view(saved, start, saved.count - start));
+        _, old_audio := read_flac(t, flac);
+        expect(same(view(saved, start + audio, saved.count - start - audio), view(flac, old_audio, flac.count - old_audio)), tprint("case %: the audio changed", which));
+        expect_equal(tags(file).title, "A new title that is longer");
+    }
+} @test
+
 an_mp3_with_only_an_ape_tag_keeps_all_of_it :: (t: *Test) {
     push_allocator(temp);
     data: [..] u8;
