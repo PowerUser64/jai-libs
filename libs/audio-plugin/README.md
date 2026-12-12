@@ -386,7 +386,7 @@ On macOS, the `.clap` bundle's executable is a dynamic library, not an `MH_BUNDL
 
 ## Audio Units
 
-`.AU` in `formats` (`export_plugin(Gain, .{formats = .[.CLAP, .AU]})`) makes the same library an Audio Unit (version 2) on macOS, through [au/](au/module.jai), which uses [bindings/audio-unit](../../bindings/audio-unit/README.md). Elsewhere `.AU` is skipped, by design, so one formats list builds on every platform. On macOS `build_plugin` also writes `<name>.component`, a bundle whose Info.plist has the AudioComponents entry, and signs every bundle ad hoc with `codesign --sign -`, which arm64 Macs need before loading code. `libs/audio-plugin` then needs `bindings/audio-unit` beside it.
+`.AU` in `formats` (`export_plugin(Gain, .{formats = .[.CLAP, .AU]})`) makes the same library an Audio Unit (version 2) on macOS, through [au/](au/module.jai), which uses [bindings/audio-unit](../../bindings/audio-unit/README.md). Elsewhere `.AU` is skipped, by design, so one formats list builds on every platform. On macOS `build_plugin` also writes `<name>.component`, a bundle whose Info.plist has the AudioComponents entry, and signs every bundle ad hoc with `codesign --sign -`, which arm64 Macs need before loading code. `libs/audio-plugin` then needs `bindings/audio-unit` beside it, newer than its 0.1.0: with an older one the build stops and says so.
 
 **Codes**, derived from Plugin_Info so they don't change while `id` and `vendor` don't (`au_codes` in au/module.jai):
 - type: `aumu` for an INSTRUMENT, `aumi` for a NOTE_EFFECT, `aumf` for an effect with `note_input`, else `aufx`;

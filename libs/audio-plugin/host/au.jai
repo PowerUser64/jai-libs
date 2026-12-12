@@ -5,6 +5,9 @@
 AU :: #import "audio-unit/c";
 #import "audio-unit";
 
+// As in au/parts.jai.
+#assert #run type_info(AU.HostCallbackInfo).members[1].type.type == .PROCEDURE "audio-plugin: the audio-unit library that this build found is too old. audio-plugin needs one newer than 0.1.0: get the current audio-unit from https://github.com/PowerUser64/jai-libs and put it in the old one's place.";
+
 // What a .component's Info.plist says about its first AudioComponents entry.
 Au_Component :: struct {
     type: string;

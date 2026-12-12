@@ -8,6 +8,10 @@
 #import "audio-plugin";
 C :: #import "audio-unit/c";
 
+// audio-unit 0.1.0 has HostCallbackInfo's procedures as *void, and lacks what else this needs. Asked by type_info, and not by `#exists(C.name)`, which
+// nobody has tried on the official compiler for a name in a module.
+#assert #run type_info(C.HostCallbackInfo).members[1].type.type == .PROCEDURE "audio-plugin: the audio-unit library that this build found is too old. audio-plugin needs one newer than 0.1.0: get the current audio-unit from https://github.com/PowerUser64/jai-libs and put it in the old one's place.";
+
 // The main input, and the sidechain.
 MAX_INPUTS :: 2;
 
