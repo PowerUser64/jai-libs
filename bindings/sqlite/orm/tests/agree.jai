@@ -806,3 +806,158 @@ constants_in_dynamic_filters :: (t: *Test) {
     page := select(db, Plain, order_by = #code it.n, limit = 1, offset = 1); defer free_rows(page);
     expect(page.count == 1 && page[0].n == 5);
 } @test
+
+// An Orm_Json may hold anything, and no update leaves a row of it that can't be read.
+updates_from_any_json :: (t: *Test) {
+    Hue :: enum u8 { RED; GREEN :: 5; }
+    Loose :: struct @table(loose) @not_strict { id: s64; @primary_key small: u8; n: s64; hue: Hue; named: Hue; @as_text on: bool; d: float64; text: string; maybe: Orm_Nullable(u8); perm: Perm; at: Apollo_Time; x: Orm_Json; @json }
+    db := memory_db(); defer close(*db);
+    create_table(db, Loose);
+    START: Loose; START.small = 1; START.on = true; START.text = "t"; START.perm = .READ;
+    with :: (db: Sqlite_Db, row: Loose, json: string) {
+        exec(db, "delete from loose");
+        given := row;
+        given.x = parse_json(json,, temp);
+        insert_id(db, given);
+    }
+    readable :: (t: *Test, db: Sqlite_Db, loc := #caller_location) {
+        rows, e := select(db, Loose); defer free_rows(rows);
+        expect_equal(e.kind, Sqlite_Error_Kind.NONE, e.message, loc = loc);
+        expect_equal(rows.count, 1, loc = loc);
+    }
+    refused :: (t: *Test, db: Sqlite_Db, n: int, e: Sqlite_Error, message: string, loc := #caller_location) {
+        expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH, e.message, loc = loc);
+        expect(contains(e.message, message), e.message, loc = loc);
+        expect_equal(n, 0, loc = loc);
+        readable(t, db, loc);
+    }
+    for bad: string.["300", "-1", "1.5", "\"a\"", "\"5\"", "[1]", "{}", "1e300"] {
+        with(db, START, tprint("{\"v\":%}", bad));
+        { n, e := update_all(db, Loose, #code it.small = it.x.v);                         refused(t, db, n, e, "loose.small: the value "); }
+        { n, e := update_all(db, Loose, #code it.maybe = it.x.v);                         refused(t, db, n, e, "loose.maybe: the value "); }
+        { n, e := update_all(db, Loose, #code it.small = min(it.x.v));                    expect(e.kind != .NONE); readable(t, db); }
+        { n, e := update_all(db, Loose, #code it.small = abs(it.x.v) + 300);              refused(t, db, n, e, "loose.small: the value "); }
+        { n, e := update_all(db, Loose, #code it.small = coalesce(it.x.v, 5));            refused(t, db, n, e, "loose.small: the value "); }
+        { n, e := update_all(db, Loose, #code it.perm = it.x.v);                          refused(t, db, n, e, "loose.perm: the value "); }
+        { n, e := update_all(db, Loose, #code it.on = it.x.v);                            refused(t, db, n, e, "loose.on: the value "); }
+        { n, e := update_all(db, Loose, #code it.hue = it.x.v);                           refused(t, db, n, e, "loose.hue: the value "); }
+        { n, e := update_all(db, Loose, #code it.hue = coalesce(it.x.v, it.hue));         refused(t, db, n, e, "loose.hue: the value "); }
+        { n, e := update_all(db, Loose, #code it.hue = coalesce(it.hue, it.x.v));         expect_equal(n, 1, e.message); readable(t, db); }
+        { n, e := update_all(db, Loose, #code it.named = it.x.v);                         refused(t, db, n, e, "loose.named: the value "); }
+        { n, e := update_all(db, Loose, #code it.text = it.x.v);                          expect_equal(n, 1, e.message); readable(t, db); }
+        with(db, START, bad);
+        { n, e := update_all(db, Loose, #code it.small = it.x);                           refused(t, db, n, e, "loose.small: the value "); }
+        given := START; given.id = select_value(db, s64, Loose, #code it.id);
+        given.x = parse_json(bad,, temp);
+        { row, e := upsert(db, given, #code it.id, set = #code it.small = it.x);          refused(t, db, 0, e, "loose.small: the value "); }
+    }
+    for bad: string.["\"a\"", "[1]", "1.5", "1e300"] {
+        with(db, START, tprint("{\"v\":%}", bad));
+        { n, e := update_all(db, Loose, #code it.n = it.x.v);                             refused(t, db, n, e, "loose.n: the value "); }
+        { n, e := update_all(db, Loose, #code it.at = it.x.v);                            refused(t, db, n, e, "loose.at: the value "); }
+        if bad[0] == #char "1" continue;
+        { n, e := update_all(db, Loose, #code it.d = it.x.v);                             refused(t, db, n, e, "loose.d: the value "); }
+    }
+    with(db, START, "{\"v\":1}");
+    { n, e := update_all(db, Loose, #code it.small = it.x.none);                          expect(e.kind != .NONE); readable(t, db); }    // NULL
+
+    // What fits goes in.
+    with(db, START, "{\"v\":255,\"hue\":5,\"name\":\"GREEN\",\"on\":false,\"d\":2,\"text\":\"it's\",\"p\":3}");
+    { n, e := update_all(db, Loose, #code { it.small = it.x.v; it.n = it.x.v; it.hue = it.x.hue; it.named = it.x.name; it.on = it.x.on; it.d = it.x.d; it.text = it.x.text; it.maybe = it.x.none; it.perm = it.x.p; it.at = it.x.v; }); expect_equal(n, 1, e.message); }
+    rows := select(db, Loose); defer free_rows(rows);
+    if expect_equal(rows.count, 1) {
+        r := rows[0];
+        expect(r.small == 255 && r.n == 255 && r.hue == .GREEN && r.named == .GREEN && !r.on && r.d == 2 && r.text == "it's" && !r.maybe.has_value && r.perm == cast(Perm) 3);
+    }
+
+    // A part of an Orm_Json is still JSON, in an Orm_Json.
+    for part: string.["\"a\"", "\"5\"", "5", "true", "[1,\"b\"]", "{\"a\":1}"] {
+        with(db, START, tprint("{\"v\":%}", part));
+        { n, e := update_all(db, Loose, #code it.x = it.x.v);                             expect_equal(n, 1, e.message); }
+        readable(t, db);
+        expect_equal(raw_text(db, "select x from loose"), part);
+    }
+} @test
+
+// In a UTF-16 database every ASCII letter has a zero byte.
+texts_in_a_utf16_database :: (t: *Test) {
+    Wide :: struct @table(wide) { id: s64; @primary_key text: string; inside: struct { text: string; }; @json }
+    for encoding: string.["UTF-8", "UTF-16le", "UTF-16be"] {
+        db := memory_db(); defer close(*db);
+        exec(db, tprint("pragma encoding = '%'", encoding));
+        create_table(db, Wide);
+        insert_id(db, Wide.{text = "é bc", inside = .{"x"}});
+        insert_id(db, Wide.{text = "", inside = .{"😀"}});
+        expect_equal(raw_text(db, "pragma encoding"), encoding);
+        { n, e := count(db, Wide, #code length(it.text) == 4 && length(it.inside.text) == 1); expect_equal(n, 1, e.message); }
+        { n, e := count(db, Wide, #code length(it.text) == 0 && length(it.inside.text) == 1); expect_equal(n, 1, e.message); }
+        { n, e := count(db, Wide, #code contains_text(it.text, "BC"));                        expect_equal(n, 1, e.message); }
+        { n, e := update_all(db, Wide, #code it.id = length(it.text) + 300);                   expect_equal(n, 2, e.message); }
+        for zero: string.["a\0bc", "\0", "ab\0"] {
+            id := insert_id(db, Wide.{text = zero});
+            { n, e := count(db, Wide, #code length(it.text) < 2);                             expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); expect(contains(e.message, "a text with a zero byte"), e.message); }
+            delete_by_id(db, Wide, id);
+        }
+    }
+} @test
+
+// What `&` leaves of a u64's bits under a small mask is a number like any other.
+masks_of_a_u64 :: (t: *Test) {
+    Masked :: struct @table(masked) { id: s64; @primary_key n: s64; small: u8; u: u64; @u64_bits text: string; j: struct { b: u8; s: s8; }; @json }
+    db := memory_db(); defer close(*db);
+    create_table(db, Masked);
+    TOP : u64 : 0xffff_ffff_ffff_fffe;
+    insert_id(db, Masked.{n = 2, small = 2, u = 2,   text = "ab", j = .{2, 2}});
+    insert_id(db, Masked.{n = -2, small = 6, u = TOP, text = "ab", j = .{6, -2}});
+    { n, e := count(db, Masked, #code (it.u & 3) > 1);                       expect_equal(n, 2, e.message); }
+    { n, e := count(db, Masked, #code (it.u & 7) > 2);                       expect_equal(n, 1, e.message); }
+    { n, e := count(db, Masked, #code (7 & it.u) - 8 < 0);                   expect_equal(n, 2, e.message); }
+    { n, e := count(db, Masked, #code (it.u & it.small) == it.small);        expect_equal(n, 2, e.message); }
+    { n, e := count(db, Masked, #code (it.u & 0x7fff_ffff_ffff_ffff) > 2);   expect_equal(n, 1, e.message); }
+    { n, e := count(db, Masked, #code it.n == it.u & 7);                     expect_equal(n, 1, e.message); }
+    { n, e := count(db, Masked, #code it.u == length(it.text));              expect_equal(n, 1, e.message); }
+    { n, e := count(db, Masked, #code it.u == it.j.b);                       expect_equal(n, 1, e.message); }
+    { n, e := count(db, Masked, #code it.u == (it.n & 7));                   expect_equal(n, 1, e.message); }
+    { n, e := count(db, Masked, #code it.u == coalesce(it.j.b, 5));          expect_equal(n, 1, e.message); }
+    minus := -2; big := TOP;
+    { n, e := count(db, Masked, #code (it.u & 7) == minus);                  expect_equal(n, 0, e.message); }
+    { n, e := count(db, Masked, #code (it.u & 7) < big);                     expect_equal(n, 2, e.message); }
+    { n, e := select_values(db, s64, Masked, #code it.u & 7, order_by = #code it.u & 7); defer array_free(n); expect(n.count == 2 && n[0] == 2 && n[1] == 6, e.message); }
+    { n, e := update_all(db, Masked, #code it.n = it.u & 0xff);              expect_equal(n, 2, e.message); }
+    expect_equal(raw_text(db, "select group_concat(n) from (select n from masked order by id)"), "2,254");
+    exec(db, "update masked set u = 9223372036854775807");
+    { n, e := update_all(db, Masked, #code it.u += 1);                       expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); expect(contains(e.message, "is outside SQLite's integers"), e.message); }
+} @test
+
+// SQLite takes a NaN for NULL, which no `!=` is true of.
+a_nan_in_a_filter_is_an_error :: (t: *Test) {
+    Measured :: struct @table(measured) { id: s64; @primary_key d: float64; f: float32; n: s64; maybe: Orm_Nullable(float64); v: struct { d: float64; f: float32; }; @json }
+    db := memory_db(); defer close(*db);
+    create_table(db, Measured);
+    insert_id(db, Measured.{d = 1, f = 1});
+    zero: float64; zero32: float32;
+    nan := zero / zero; nan32 := zero32 / zero32;
+    given: Orm_Nullable(float64); given.has_value = true; given.value = nan;
+    is_error :: (t: *Test, n: int, e: Sqlite_Error, loc := #caller_location) {
+        expect_equal(n, 0, loc = loc);
+        expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH, loc = loc);
+        expect(contains(e.message, "NaN"), e.message, loc = loc);
+    }
+    { n, e := count(db, Measured, #code it.d != nan);                        is_error(t, n, e); }
+    { n, e := count(db, Measured, #code !(it.d < nan));                      is_error(t, n, e); }
+    { n, e := count(db, Measured, #code it.f != nan32);                      is_error(t, n, e); }
+    { n, e := count(db, Measured, #code it.v.d != nan);                      is_error(t, n, e); }
+    { n, e := count(db, Measured, #code it.v.f != nan32);                    is_error(t, n, e); }
+    { n, e := count(db, Measured, #code it.d + nan != 1);                    is_error(t, n, e); }
+    { n, e := count(db, Measured, #code is_same(it.maybe, given));           is_error(t, n, e); }
+    { n, e := count(db, Measured, #code not_in(it.d, float64.[1, nan]));     is_error(t, n, e); }
+    { n, e := count(db, Measured, #code not_in(it.f, float32.[nan32]));      is_error(t, n, e); }
+    { n, e := delete_where(db, Measured, #code it.d != nan);                 is_error(t, n, e); }
+    Cols: Orm_Columns(Measured);
+    { n, e := count_dynamic(db, Measured, Cols.d != nan);                    expect_equal(n, 0); expect(contains(e.message, "NaN"), e.message); }
+    { n, e := count_dynamic(db, Measured, Cols.f < nan32);                   expect_equal(n, 0); expect(contains(e.message, "NaN"), e.message); }
+    // An assignment is as an insert: NULL.
+    { n, e := update_all(db, Measured, #code it.maybe = nan);                expect_equal(n, 1, e.message); }
+    { n, e := count(db, Measured, #code it.maybe == null);                   expect_equal(n, 1, e.message); }
+    { n, e := count(db, Measured, #code it.d == 1);                          expect_equal(n, 1, e.message); }
+} @test

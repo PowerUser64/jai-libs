@@ -30,6 +30,8 @@ Operand :: struct {
     huge_literal: bool;        // An integer of 2^63 or more, which SQLite has no integer for.
     bits: bool;                // An integer that stands for its bits, such as `it.n & mask`, so that 2^64-1 and -1 are the same.
     unsigned_bits: bool;       // Such an integer that comes from a u64 column, so one below zero in SQLite is 2^63 or more.
+    never_negative: bool;      // An integer that is never below zero, such as `it.n & 7`, so as a number and as bits it's the same.
+    any_json: string;          // It comes from an Orm_Json, so whatever its class says, it may be anything. Its JSON, where `text` is its value.
     derived: bool;             // Not `column` itself but made from it, as in `coalesce(it.state, x)`: an enum stored in the same way.
     json: *Model_Column;       // For a value inside a @json column: what it is.
     single: Single;            // For a float32: what SQLite has of it.
@@ -333,6 +335,7 @@ json_operand :: (json: string, sql_path: string, found: *Type_Info, enums: Json.
         probe.value_type = type_info(Json.Orm_Json);
         out.kind = .ANY;
         out.json = probe;
+        out.any_json = tprint("(% -> '%')", json, sql_path);
         return out;
     }
     probe.type = found;
@@ -347,6 +350,7 @@ json_operand :: (json: string, sql_path: string, found: *Type_Info, enums: Json.
     if probe.class == .NONE return out;
     if probe.class == .ID out.text = tprint("(% ->> '%.value')", json, sql_path);    // A struct there, with that member.
     out.json = probe;
+    out.never_negative = probe.class == .INT && is_small_unsigned(found);
     // An enum's values depend on its type, and it's stored by name unless a note says otherwise.
     probe.json_enums = enums;
     probe.as_text = probe.class == .ENUM && enums != .NUMBERS;
@@ -691,6 +695,11 @@ walk_arithmetic :: (w: *Filter_Walk, b: *Code_Binary_Operator, integers_only: bo
     out.json = ifx left.json then left.json else right.json;    // A sum of such a value is as hard to compare.
     out.bits = by_bits || b.operator_type == .SHIFT_LEFT || holds_bits(*left) || holds_bits(*right);
     out.unsigned_bits = left.unsigned_bits || right.unsigned_bits;
+    if b.operator_type == #char "&" && (is_never_negative(*left) || is_never_negative(*right)) {    // The top bit is gone, so it's a number like any other.
+        out.never_negative = true;
+        out.bits = false;
+        out.unsigned_bits = false;
+    }
     out.text = tprint("(% % %)", left.text, operator_text(b.operator_type), right.text);
     out.node = b;
     return out;
@@ -712,6 +721,8 @@ walk_unary :: (w: *Filter_Walk, u: *Code_Unary_Operator) -> Operand {
             if out.bits && inner.kind == .PARAMETER w.parameters[inner.parameter].use = .BITS;
             out.column = null;
             out.is_number = false;
+            out.never_negative = false;
+            out.derived = true;
             out.text = tprint("(% %)", ifx u.operator_type == #char "-" then "-" else "~", inner.text);
             out.node = u;
             return out;
@@ -795,7 +806,7 @@ need_order :: (w: *Filter_Walk, a: *Operand, node: *Code_Node, compared := false
 
 // Beside a u64's bits: could this be a number below zero, which has the bits of a large one?
 may_be_negative :: (o: *Operand) -> bool {
-    if o.unsigned_bits return false;
+    if o.unsigned_bits || o.never_negative return false;
     if o.class == .FLOAT return true;
     if o.class == .ID {    // The key of a row, which may be a u64 itself.
         if !o.column || !o.column.target return true;
@@ -805,6 +816,19 @@ may_be_negative :: (o: *Operand) -> bool {
     if o.bits || !o.column return !o.bits;
     low := integer_range(o.column.value_type);
     return low < 0;
+}
+
+// Of an integer: can it be no number below zero, and no bits of one of 2^63 or more?
+is_never_negative :: (o: *Operand) -> bool {
+    if o.never_negative return true;
+    if o.kind != .VALUE || o.class != .INT return false;
+    if o.integer_literal return !o.huge_literal && o.number >= 0;
+    return o.column && !o.derived && !o.json && is_small_unsigned(o.column.value_type);
+}
+
+is_small_unsigned :: (t: *Type_Info) -> bool {
+    low := integer_range(t);
+    return low == 0;
 }
 
 unsigned_bits_problem :: (o: *Operand, so: string) -> string {
@@ -959,7 +983,9 @@ unsafe_in_json :: (a: *Operand, b: *Operand) -> string {
 
 // An enum that is stored in JSON as its number, which may be 2^63 or more. Its names are no trouble.
 huge_enum_in_json :: (o: *Operand) -> bool {
-    return o.json && (o.class == .FLAGS || (o.class == .ENUM && !o.json.as_text)) && has_top_bit(o.json.value_type);
+    if !o.json || (o.class != .FLAGS && o.class != .ENUM) return false;
+    which := ifx o.json.value_type == type_info(Json.Orm_Json) then o.column else o.json;    // After `coalesce(it.data.x, it.size)` the column says which enum.
+    return (o.class == .FLAGS || !which.as_text) && has_top_bit(which.value_type);
 }
 
 huge_enum_problem :: (o: *Operand) -> string {
@@ -1172,6 +1198,7 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             out: Operand;
             out.kind = .VALUE;
             out.class = .INT;
+            out.never_negative = true;
             out.text = tprint("%(%)", name, inner.text);
             if name == "length" && inner.class != .BLOB && (inner.kind != .ANY || inner.json) out.text = checked_length(inner.text, display_text(call));
             out.node = call;
@@ -1215,7 +1242,9 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             out := ifx left.kind == .VALUE || right.kind == .PARAMETER then left else right;
             if left.kind == .VALUE && right.kind != .PARAMETER && right.kind != .NULL && is_written_out(left.node) out = right;
             no_longer_the_column(*out);
-            if !out.json out.json = right.json;
+            // Either may be what is given, so of two in JSON the one that needs more care: a u64, then what may be anything.
+            out.json = ifx left.json then left.json else right.json;
+            if left.json && right.json && !is_u64(left.json.value_type) && (is_u64(right.json.value_type) || right.any_json) out.json = right.json;
             out.bits = holds_bits(*left) || holds_bits(*right);
             out.unsigned_bits = left.unsigned_bits || right.unsigned_bits;
             out.single = ifx left.kind == .VALUE && !left.is_number then left.single else right.single;
@@ -1226,6 +1255,8 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
                 if one.kind == .PARAMETER w.parameters[one.parameter].must_fit = true;
                 if one.kind == .PARAMETER && !out.bits w.parameters[one.parameter].use = .COUNTED;    // It may be what is stored.
             }
+            out.never_negative = is_never_negative(*left) && is_never_negative(*right);
+            if !out.any_json out.any_json = ifx left.any_json then left.any_json else right.any_json;
             out.text = tprint("coalesce(%, %)", left.text, right.text);
             out.node = call;
             return out;
@@ -1262,10 +1293,10 @@ contains_text_sql :: (text: string, part: string) -> string {
 }
 
 // SQLite's length stops at a zero byte. Nothing in SQL counts on from there, so a text with one is an error. One that is as long in bytes has none,
-// which saves most rows the search.
+// which saves most rows the search, but not in a UTF-16 database. `instr` compares texts as UTF-8 in both.
 checked_length :: (text: string, label: string) -> string {
     message := replace(tprint("%: a text with a zero byte, where its length ends for SQLite. Use a [] u8, or sql()", label), "'", "''",, temp);
-    return tprint("(SELECT CASE WHEN length(orm_x) <> octet_length(orm_x) AND instr(CAST(orm_x AS BLOB), x'00') THEN json_extract('{}', 'orm: ' || substr('%', 1 + 0 * length(orm_x))) ELSE length(orm_x) END FROM (SELECT % AS orm_x))", message, text);
+    return tprint("(SELECT CASE WHEN length(orm_x) <> octet_length(orm_x) AND instr(orm_x, char(0)) THEN json_extract('{}', 'orm: ' || substr('%', 1 + 0 * length(orm_x))) ELSE length(orm_x) END FROM (SELECT % AS orm_x))", message, text);
 }
 
 no_longer_the_column :: (o: *Operand) {
@@ -1719,7 +1750,8 @@ json_assignment :: (w: *Filter_Walk, target: Operand, assign: *Code_Binary_Opera
     if mentions_it(assign.right) || sql_call_name(assign.right) {
         value := walk(w, assign.right);
         if w.problem return "";
-        if value.kind == .ANY return value.text;    // sql(...): the writer's own.
+        if value.kind == .ANY && !value.any_json return value.text;    // sql(...): the writer's own.
+        if value.any_json && !value.derived && target.column.value_type == type_info(Json.Orm_Json) return value.any_json;    // Not its value: that of "a" is a, which isn't JSON.
         if value.class == .JSON && value.column && value.column.value_type == target.column.value_type && (target.column.nullable || !value.column.nullable) return value.text;
         fail(w, assign.right, tprint("%.% is JSON, so it can be set to a value from your code or to another @json column of its type, and `%` is neither", w.info.name, target.column.member, display_text(assign.right)));
         return "";
@@ -1831,7 +1863,10 @@ walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
         text := value.text;
         if compound text = tprint("(% % %)", target.text, compound, value.text);
         if target.single == .EXACT && (compound || (value.kind == .VALUE && value.single != .EXACT && !value.is_number)) text = rounded_to_single(text);
-        if needs_a_look(*target, *value, compound.count > 0) text = checked_for_member(text, target.column, tprint("%.%", table_name(type_of_info(w.info)), target.column.name));
+        if value.any_json && !compound {
+            text = checked_any_json(w, *target, text, statement);
+            if w.problem return "";
+        } else if needs_a_look(*target, *value, compound.count > 0) text = checked_for_member(text, target.column, tprint("%.%", table_name(type_of_info(w.info)), target.column.name));
         print_to_builder(*b, "% = %", target.text, text);
     }
     return builder_to_string(*b);
@@ -1864,13 +1899,56 @@ needs_a_look :: (target: *Operand, value: *Operand, compound: bool) -> bool {
     return least < low || most > high;
 }
 
-// SQLite has no way to raise an error in an UPDATE but a function that fails, and the path of a JSON function is in its message: see with_sql.
 checked_for_member :: (text: string, c: *Model_Column, label: string) -> string {
     low, high := stored_range(c);
     outside := "orm_x <> CAST(orm_x AS INTEGER)";
     if low != S64_MIN || high != S64_MAX outside = tprint("% OR orm_x < % OR orm_x > %", outside, low, high);
+    why := tprint("does not fit in a %", type_text(c.value_type));
+    if c.class == .INT && is_u64(c.value_type) why = "is outside SQLite''s integers, which it counts with for a u64 stored as its bits too";
+    return error_where(text, outside, label, why);
+}
+
+// SQLite has no way to raise an error in an UPDATE but a function that fails, and the path of a JSON function is in its message: see with_sql.
+// `why` is SQL text already.
+error_where :: (text: string, bad: string, label: string, why: string) -> string {
     message := replace(tprint("%: the value ", label), "'", "''",, temp);
-    return tprint("(SELECT CASE WHEN % THEN json_extract('{}', 'orm: %' || orm_x || ' does not fit in a %') ELSE orm_x END FROM (SELECT % AS orm_x))", outside, message, type_text(c.value_type), text);
+    return tprint("(SELECT CASE WHEN % THEN json_extract('{}', 'orm: %' || orm_x || ' %') ELSE orm_x END FROM (SELECT % AS orm_x))", bad, message, why, text);
+}
+
+// What an Orm_Json holds, for a column: it may be any number or text, and the row has to be readable afterwards. NULL is the column's own matter.
+checked_any_json :: (w: *Filter_Walk, target: *Operand, text: string, statement: *Code_Node) -> string {
+    c := target.column;
+    bad := "";
+    if c.class == {
+        case .TEXT; return text;    // Of a number or an object, its text.
+        case .FLOAT; bad = "typeof(orm_x) NOT IN ('integer', 'real', 'null')";
+        case .INT; #through;
+        case .FLAGS; #through;
+        case .ID;
+            if c.class == .ID && c.sql_type == "TEXT" return text;
+            low, high := stored_range(c);
+            bad = "typeof(orm_x) NOT IN ('integer', 'real', 'null') OR orm_x <> CAST(orm_x AS INTEGER)";
+            if low != S64_MIN || high != S64_MAX bad = tprint("% OR orm_x < % OR orm_x > %", bad, low, high);
+        case .BOOL; bad = "orm_x NOT IN (0, 1)";
+        case .ENUM;
+            b: String_Builder;
+            append(*b, "orm_x NOT IN (");
+            info := enum_info(c.value_type);
+            for info.names {
+                if it_index append(*b, ", ");
+                if c.as_text print_to_builder(*b, "'%'", it);
+                else         print_to_builder(*b, "%", info.values[it_index]);
+            }
+            append(*b, ")");
+            bad = builder_to_string(*b);
+        case .SPECIAL;
+            if c.value_type == type_info(Apollo_Time) bad = "typeof(orm_x) NOT IN ('integer', 'real', 'null') OR orm_x <> CAST(orm_x AS INTEGER)";
+    }
+    if !bad {
+        fail(w, statement, tprint("%.% is a %, and what an Orm_Json holds can't be checked to be one. Read it, and set the column to a value from your code, or use sql(\"...\")", w.info.name, c.member, type_text(c.value_type)));
+        return "";
+    }
+    return error_where(text, bad, tprint("%.%", table_name(type_of_info(w.info)), c.name), tprint("does not fit in a %", type_text(c.value_type)));
 }
 
 // What a column of this member may hold. Of enum_flags, what their integer may.
@@ -2040,7 +2118,7 @@ append_bind :: (b: *String_Builder, w: *Filter_Walk, p: Filter_Parameter, index:
     if p.binding == {
         case .VALUE;
             if p.single == .JSON || (p.single == .EXACT && p.use == .ASSIGNED) {
-                print_to_builder(b, "if !err.kind err = bind_single(s, %1, P%2, .%3);\n", position, index, p.single);
+                print_to_builder(b, "if !err.kind err = bind_single(s, %1, P%2, .%3, %4, %5);\n", position, index, p.single, p.use == .ASSIGNED, quoted(display_text(p.node)));
                 return;
             }
             if p.column && p.column.inside_json && (p.expected == .ENUM || p.expected == .FLAGS) {
@@ -2104,19 +2182,42 @@ is_signed_integer :: (t: *Type_Info) -> bool {
 }
 
 // A number beside a float32: as the float that one is stored as.
-bind_single :: (s: Sqlite_Stmt, index: int, value: $V, $single: Single) -> Sqlite_Error {
+bind_single :: (s: Sqlite_Stmt, index: int, value: $V, $single: Single, $assigned: bool, label: string) -> Sqlite_Error {
     SHAPE :: #run shape_of(type_info(V));
     #if SHAPE == .NULLABLE {
-        if value.has_value return bind_single(s, index, value.value, single);
+        if value.has_value return bind_single(s, index, value.value, single, assigned, label);
     } else #if SHAPE == .VARIANT {
         Base :: #run base_type(type_info(V));
-        return bind_single(s, index, cast(Base) value, single);
+        return bind_single(s, index, cast(Base) value, single, assigned, label);
     } else #if V == float32 && single == .JSON {
+        #if !assigned { if is_not_a_number(value) return nan_error(label); }
         return bind(s, index, Json.float32_in_json(value));
     } else #if SHAPE == .FLOAT || SHAPE == .INT {
+        #if !assigned { if is_not_a_number(value) return nan_error(label); }
         return bind(s, index, cast(float64) cast(float32) value);
     }
     return bind_value(s, index, value);
+}
+
+// SQLite has no NaN, and takes one for NULL. Beside a NULL `!=` and `!(a < b)` aren't true, as they are with a NaN. In an assignment it's NULL, as in an insert.
+is_not_a_number :: (value: $V) -> bool {
+    SHAPE :: #run shape_of(type_info(V));
+    #if SHAPE == .FLOAT {
+        if !(value == value) return true;
+        return false;
+    } else #if SHAPE == .VARIANT {
+        Base :: #run base_type(type_info(V));
+        return is_not_a_number(cast(Base) value);
+    } else #if SHAPE == .NULLABLE {
+        if value.has_value return is_not_a_number(value.value);
+        return false;
+    } else {
+        return false;
+    }
+}
+
+nan_error :: (label: string) -> Sqlite_Error {
+    return orm_error(.MISMATCH, tprint("`%` is NaN, which SQLite has no number for, so nothing can be compared or worked out with it", label));
 }
 
 // An enum that is stored in JSON as its number. One of 2^63 or more has a name if [has_top_bit] saw it, and is refused while compiling.
@@ -2185,6 +2286,8 @@ bind_number :: (s: Sqlite_Stmt, index: int, value: $V, $use: Integer_Use, $low: 
             number := cast(s64) value;
             if number < low || number > high return orm_error(.MISMATCH, tprint("%: the value % does not fit in the member, which goes from % to %", label, value, low, high));
         }
+    } else #if SHAPE == .FLOAT && use != .ASSIGNED {
+        if is_not_a_number(value) return nan_error(label);
     }
     return bind_value(s, index, value);
 }
@@ -2195,6 +2298,7 @@ bind_list :: (s: Sqlite_Stmt, index: int, list: $L, $by_bits: bool, $in_json: bo
     b.allocator = temp;
     append(*b, "[");
     for list {
+        if is_not_a_number(it) return nan_error("a list");
         if it_index append(*b, ",");
         #if in_json {
             UNSIGNED_ENUM :: #run is_unsigned_enum(type_info(type_of(it)));

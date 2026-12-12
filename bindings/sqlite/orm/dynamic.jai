@@ -330,7 +330,8 @@ check_dynamic_constant :: ($value: $V, operator_name: string) {
         bits := cast,no_check(s64) value;
         // On the official compiler 2^63 is below zero here: see check_constant in filter.jai. There a negative constant has to come in a variable.
         #if #exists(BUILD_OS) { #if value < 0 return; }
-        if bits < 0 compiler_report(tprint("sqlite/orm: a column % a constant of 2^63 or more, %. No s64 is that large, and here it would be %. The comparison is in the program's code that this was made for", operator_name, cast,no_check(u64) bits, bits));
+        as_written := cast,no_check(u64) bits;
+        if bits < 0 compiler_report(tprint("sqlite/orm: a column % a constant of 2^63 or more, %. No s64 is that large, and here it would be %. The comparison is in the program's code that this was made for", operator_name, as_written, bits));
     }
 }
 
@@ -342,6 +343,7 @@ compare :: (a: Orm_Col($T, $V), op: string, b: V) -> Orm_Expr(T) {
     out: Orm_Expr(T);
     if a.as_json out.problem = json_column_compared(a.name);
     else if op[0] == #char ">" || (op[0] == #char "<" && op != "<>") out.problem = no_order_problem(a);
+    if is_not_a_number(b) out.problem = nan_error(tprint("what % is compared with", a.name)).message;
     out.sql = tprint("(% % ?)", sql_name(a.name), op);
     out.values = NewArray(1, Sqlite_Value,, temp);
     out.values[0] = to_sqlite_value(b);
