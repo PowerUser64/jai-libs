@@ -136,7 +136,7 @@ User :: struct @table(users) {
 SCHEMA :: Type.[Org, User];
 #run check_model(User);        // Optional: every ORM call checks anyway.
 err := create_tables(db, SCHEMA);    // Parents first, in one transaction.
-SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
+SQL :: #run create_table_sql(User);  // The table's text. schema_sql(SCHEMA) has the indexes too, for a migration file.
 ```
 
 | Note | On | Meaning |
@@ -148,8 +148,8 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@unique(a,b)` | struct | Composite unique constraint |
 | `@index`, `@index(name)` | member | The same name on several members makes one composite index |
 | `@index(a,b)` | struct | Composite index |
-| `@default` | member | The column's default is the member's initializer, as `insert` stores it: `name: string = "no name"; @default`. Not for `@json`, codecs or an empty `Orm_Nullable` |
-| `@default(sql)` | member | The same, written out. It must agree with the initializer, or the build stops. With the official compiler it can't hold a space |
+| `@default` | member | The column's default is the member's initializer, as `insert` stores it: `name: string = "no name"; @default`. Not for `@json`, codecs or an empty `Orm_Nullable`: write those out |
+| `@default(sql)` | member | The same, written out, as in `@default(5)`, or `@default('{"size":3}')` for a `@json` member. Of numbers, texts, bools, enums and `Apollo_Time` it must agree with the initializer, or the build stops. With the official compiler it can't hold a space |
 | `@db_default(expr)` | member | An SQL expression. The database owns this column: `insert` and `update` leave it out, and `insert` reads it back |
 | `@references(table.column)` | member | A foreign key on a plain value. Prefer `Orm_Id(T)`, which is checked |
 | `@on_delete(x)`, `@on_update(x)` | member | `cascade`, `restrict`, `set_null`, `set_default`, `no_action` |
@@ -487,6 +487,8 @@ for transaction(db, *err) {
 if err.kind print("not saved: %\n", err.message);
 ```
 
+To leave it from a loop inside, give it a name: `for tx: transaction(db, *err)`, and `break tx;`.
+
 A statement's failure doesn't end a transaction by itself: check each one and `break`, as above, or what came before it still commits.
 
 So a body that drops the error of an ORM write doesn't compile:
@@ -652,7 +654,7 @@ A plan is for the schema it was made from. If that has changed since, `apply_pla
 
 Everything else goes into a migration that you've read. `plan_as_sql` has the statements for a renamed or dropped column and a changed index. SQLite itself changes the indexes, triggers and views that name a renamed column, and refuses to drop one that they use.
 
-It compares what SQLite stores, not what your program means by it. A `u8` that was an `s64`, seconds that become milliseconds, or an enum whose numbers are given out anew are no change to it. It doesn't change or drop a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints, but for one that [it made itself by mistake](#breaking-changes).
+It compares what SQLite stores, not what your program means by it. A `u8` that was an `s64`, seconds that become milliseconds, or an enum whose numbers are given out anew are no change to it. Nor is an integer that becomes a `bool`: 5 reads as true then, and `it.on == true` doesn't find it. It doesn't change or drop a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints, but for one that [it made itself by mistake](#breaking-changes).
 
 #### Making a table again
 
@@ -696,7 +698,7 @@ ALTER TABLE customers DROP COLUMN level;
 ALTER TABLE customers RENAME COLUMN level_name TO level;
 ```
 
-A number without a name becomes NULL there, and the migration fails. `check_schema` still finds the `DEFAULT ''`. If you need it to pass, make the table again as above, and convert in its `SELECT`.
+A number without a name becomes NULL there, and the migration fails. If the old column has an index, the `DROP COLUMN` fails: `DROP INDEX` before it, and make the index again at the end. `check_schema` still finds the `DEFAULT ''`. If you need it to pass, make the table again as above, and convert in its `SELECT`.
 
 **A reference to another key,** as when `teams` gets an `id` and `players.team` was its code. Make both tables again, and join them by the old key. Copied as they are, the old keys can be taken for other rows' new ones:
 
