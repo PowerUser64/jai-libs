@@ -84,7 +84,7 @@ presets_become_values_in_parameter_order :: (t: *Test) {
     // Left out: the defaults. Named: their values, an enum by its number, a bool as 0 or 1, a group's by its order.
     expect_values(class.presets[0].values, .[0, 0, 4, 0, 0.5, 0.5, 0.125, 0]);
     half := class.presets[1].values;
-    expect(abs(half[0] - -6.0206) < 1.0e-5, tprint("%", half[0]));
+    expect(below(abs(half[0] - -6.0206), 1.0e-5), tprint("%", half[0]));
     expect_values(array_view(half, 1, 7), .[1, 4, 0, 0.5, 0.5, 0.125, 0]);
     expect_values(class.presets[2].values, .[0, 0, 9, 1, 0.25, 1, 0.125, 0]);
     expect_equal(FC.find_preset(class.presets, "Band"), 2);
@@ -117,10 +117,10 @@ a_loaded_preset_reaches_the_hook_before_the_blocks_first_sample :: (t: *Test) {
 
     expect(FC.load_preset(instance, 1));
     // The main thread reads the new values at once; the struct is the audio thread's, and waits for the block.
-    expect(abs(FC.param_value(instance, xx Tester_Index.GAIN) - -6.0206) < 1.0e-5);
+    expect(below(abs(FC.param_value(instance, xx Tester_Index.GAIN) - -6.0206), 1.0e-5));
     expect_equal(s.gain_db, 0.0);
     output := run_block(instance);
-    expect(abs(output - 0.5) < 1.0e-5, tprint("the first block after the preset gives %, want 0.5: the hook must have run first", output));
+    expect(below(abs(output - 0.5), 1.0e-5), tprint("the first block after the preset gives %, want 0.5: the hook must have run first", output));
     expect_equal(s.mode, Tester_Mode.HARD);
     // Every parameter it sets is heard of, once: six, not the meter nor the bypass.
     expect_equal(s.heard, 6);
@@ -419,7 +419,7 @@ the_preset_arrows_and_wheel_move_through_presets :: (t: *Test) {
     expect_equal(current_preset(*s.e.ui), 0);
     click(s.e, NEXT_X, BAR_Y);
     expect_equal(current_preset(*s.e.ui), 1);
-    expect(abs(current_value(*s, .GAIN) - -6.0206) < 1.0e-5);
+    expect(below(abs(current_value(*s, .GAIN) - -6.0206), 1.0e-5));
     expect_equal(s.log.chosen, 1);
     click(s.e, NEXT_X, BAR_Y);
     expect_equal(current_preset(*s.e.ui), 2);
@@ -502,8 +502,8 @@ the_preset_list_opens_applies_and_covers_what_is_under_it :: (t: *Test) {
     expect_equal(s.log.chosen, 1);
     expect_equal(s.e.ui.active, -1);
     expect_equal(s.log.begins[GAIN], 1);    // the preset's gesture, and none from the knob under the row
-    expect(abs(current_value(*s, .GAIN) - -6.0206) < 1.0e-5, "the row applied its preset");
-    expect(gain_before != current_value(*s, .GAIN));
+    expect(below(abs(current_value(*s, .GAIN) - -6.0206), 1.0e-5), "the row applied its preset");
+    expect(!(gain_before == current_value(*s, .GAIN)));
 
     // A press elsewhere closes it, and doesn't reach the knob it's over.
     click(s.e, NAME_X, BAR_Y);
@@ -627,10 +627,10 @@ applying_a_preset_ends_a_drag :: (t: *Test) {
     apply_preset(*s.e.ui, 1);
     expect_equal(s.log.open[GAIN], 0);
     expect_equal(s.e.ui.active, -1);
-    expect(abs(current_value(*s, .GAIN) - -6.0206) < 1.0e-5);
+    expect(below(abs(current_value(*s, .GAIN) - -6.0206), 1.0e-5));
     // The rest of that drag moves nothing, and its release ends nothing more.
     mouse(s.e, .MOVE, 60, 40);
-    expect(abs(current_value(*s, .GAIN) - -6.0206) < 1.0e-5, "the old drag overwrote the preset");
+    expect(below(abs(current_value(*s, .GAIN) - -6.0206), 1.0e-5), "the old drag overwrote the preset");
     mouse(s.e, .RELEASE, 60, 40);
     expect_equal(s.log.begins[GAIN], s.log.ends[GAIN]);
     expect(s.log.order_ok);
@@ -648,7 +648,7 @@ a_preset_the_host_loads_ends_a_drag_at_the_next_pass :: (t: *Test) {
     expect(values_changed(s.e), "the window must know to draw");
     mouse(s.e, .MOVE, 60, 40);
     expect_equal(s.log.open[GAIN], 0);
-    expect(abs(current_value(*s, .GAIN) - -6.0206) < 1.0e-5, "the drag overwrote the host's preset");
+    expect(below(abs(current_value(*s, .GAIN) - -6.0206), 1.0e-5), "the drag overwrote the host's preset");
     mouse(s.e, .RELEASE, 60, 40);
     expect_equal(s.log.begins[GAIN], s.log.ends[GAIN]);
     expect(s.log.order_ok);
@@ -797,7 +797,7 @@ clap_loads_a_preset_and_tells_the_host :: () {
     mode := plugin.params[find_param(plugin, "Mode")].id;
     expect(load_clap_preset(plugin, PRESET_KIND_PLUGIN, null, "Half"));
     value := param_value(plugin, gain);
-    expect(abs(value - -6.0206) < 1.0e-5, tprint("get_value says %", value));
+    expect(below(abs(value - -6.0206), 1.0e-5), tprint("get_value says %", value));
     expect_equal(param_value(plugin, mode), 1.0);
     expect_equal(plugin.rescans, 1);
     // VALUES, as only values changed: ALL would have a host rescan the parameters' info too, which CLAP allows only
@@ -811,9 +811,9 @@ clap_loads_a_preset_and_tells_the_host :: () {
     // The next process, with an automation point in the same block: the preset comes first, at sample 0.
     set_param(plugin, gain, -20, time = 8);
     expect(process(plugin, .[input, input], .[left, right]));
-    expect(abs(left[0] - 0.5) < 1.0e-5, tprint("the preset gives %, want 0.5", left[0]));
-    expect(abs(left[7] - 0.5) < 1.0e-5, tprint("% before the point", left[7]));
-    expect(abs(left[8] - 0.1) < 1.0e-5, tprint("% after the point", left[8]));
+    expect(below(abs(left[0] - 0.5), 1.0e-5), tprint("the preset gives %, want 0.5", left[0]));
+    expect(below(abs(left[7] - 0.5), 1.0e-5), tprint("% before the point", left[7]));
+    expect(below(abs(left[8] - 0.1), 1.0e-5), tprint("% after the point", left[8]));
     // A host's rescan is how it hears of a load it asked for: the plugin sends no gesture about it.
     expect_equal(plugin.received.count, 0);
 
@@ -834,7 +834,7 @@ clap_loads_a_preset_and_tells_the_host :: () {
     plugin.plugin.activate(plugin.plugin, 48000, 1, 64);
     plugin.plugin.start_processing(plugin.plugin);
     expect(process(plugin, .[input, input], .[left, right]));
-    expect(abs(left[0] - 0.1) < 1.0e-5, tprint("after activating: %", left[0]));
+    expect(below(abs(left[0] - 0.1), 1.0e-5), tprint("after activating: %", left[0]));
 }
 
 clap_refuses_what_it_has_not_got :: () {
@@ -1003,7 +1003,7 @@ clap_selector_sends_gestures_and_tells_the_host :: () {
             tprint("%: % begins, % values, % ends; want % of each", it.name, heard.begins[it_index], heard.values[it_index], heard.ends[it_index], want));
     }
     expect_equal(heard.out_of_order, 0);
-    expect(abs(heard.last[gain] - -6.0206) < 1.0e-5, tprint("% to the host", heard.last[gain]));
+    expect(below(abs(heard.last[gain] - -6.0206), 1.0e-5), tprint("% to the host", heard.last[gain]));
     expect_equal(heard.last[mode], 1.0);
     expect_equal(plugin.presets_loaded, 1);
     expect_equal(to_string(plugin.last_preset_key.data), "Half");
@@ -1015,7 +1015,7 @@ clap_selector_sends_gestures_and_tells_the_host :: () {
     left := NewArray(16, float,, temp);
     right := NewArray(16, float,, temp);
     expect(process(plugin, .[input, input], .[left, right]));
-    expect(abs(left[0] - 0.5) < 1.0e-5, tprint("%", left[0]));
+    expect(below(abs(left[0] - 0.5), 1.0e-5), tprint("%", left[0]));
 
     // The list, through the window: open it, take the fourth row (y 58 + 3 * 18 + 9 = 121), "Quiet".
     press(plugin, 200, 48, 2000);
@@ -1026,7 +1026,7 @@ clap_selector_sends_gestures_and_tells_the_host :: () {
     expect_equal(to_string(plugin.last_preset_key.data), "Quiet");
     expect_equal(param_value(plugin, plugin.params[gain].id), -20.0);
     expect(process(plugin, .[input, input], .[left, right]));
-    expect(abs(left[0] - 0.1) < 1.0e-5, tprint("%", left[0]));
+    expect(below(abs(left[0] - 0.1), 1.0e-5), tprint("%", left[0]));
 }
 
 clap_host_load_interrupts_a_drag :: () {
@@ -1053,7 +1053,7 @@ clap_host_load_interrupts_a_drag :: () {
 
     // The host loads a preset while the mouse is down.
     expect(load_clap_preset(plugin, PRESET_KIND_PLUGIN, null, "Half"));
-    expect(abs(param_value(plugin, id) - -6.0206) < 1.0e-5);
+    expect(below(abs(param_value(plugin, id) - -6.0206), 1.0e-5));
     expect_equal(plugin.rescans, 1);
     #if OS == .LINUX run_timers(plugin, 2, 0);
     #if OS == .WINDOWS run_timers(plugin, 8, 10);
@@ -1062,12 +1062,12 @@ clap_host_load_interrupts_a_drag :: () {
     collect(*heard, plugin);
     // Its gesture ends, with the preset's value: nothing hangs open in the host, and it doesn't hold the old drag's value.
     expect_equal(heard.ends[gain], heard.begins[gain]);
-    expect(abs(heard.last[gain] - -6.0206) < 1.0e-5, tprint("the host's last value is %", heard.last[gain]));
+    expect(below(abs(heard.last[gain] - -6.0206), 1.0e-5), tprint("the host's last value is %", heard.last[gain]));
 
     // The rest of the drag does nothing. Release ends nothing more.
     send_mouse(plugin, .MOVE, 60, 40, 1020);
     #if OS == .LINUX run_timers(plugin, 1, 0);
-    expect(abs(param_value(plugin, id) - -6.0206) < 1.0e-5, tprint("the old drag overwrote the preset: %", param_value(plugin, id)));
+    expect(below(abs(param_value(plugin, id) - -6.0206), 1.0e-5), tprint("the old drag overwrote the preset: %", param_value(plugin, id)));
     release(plugin, 60, 40, 1030);
     flush_params(plugin);
     collect(*heard, plugin);
@@ -1095,7 +1095,7 @@ clap_preset_from_the_editor_while_processing :: () {
     collect(*heard, plugin);
     gain := find_param(plugin, "Gain");
     expect(heard.begins[gain] == 1 && heard.values[gain] == 1 && heard.ends[gain] == 1, tprint("% % %", heard.begins[gain], heard.values[gain], heard.ends[gain]));
-    expect(abs(left[0] - 0.5) < 1.0e-5, tprint("%", left[0]));
+    expect(below(abs(left[0] - 0.5), 1.0e-5), tprint("%", left[0]));
 }
 
 clap_many_parameters_from_the_editor :: () {
@@ -1225,9 +1225,10 @@ lv2_names_and_values_read_back_as_clap_has_them :: () {
 // advertises, within the range, and VST3 normalizes them to exactly 0 and 1. (LV2's ends, read as floats, are checked
 // against CLAP's in lv2_names_and_values_read_back_as_clap_has_them, and with lilv in CI.)
 float_range_ends_hold_in_every_format :: () {
-    MIN :: cast(float64) cast(float32) 0.7;     // each field starts at its end, too
-    MAX :: cast(float64) cast(float32) 0.33333334;
-    expect(MIN < 0.7 && MAX > 0.33333334, "both ends must be ones a float can't hold");
+    // 0.7 and 0.33333334 as floats; each field starts at its end, too. Written out, as a float32 constant converted to float64 may keep its literal's own value on the official compiler.
+    MIN: float64 : 0.699999988079071044921875;
+    MAX: float64 : 0.3333333432674407958984375;
+    expect(below(MIN, 0.7) && above(MAX, 0.33333334), "both ends must be ones a float can't hold");
 
     clap, error := open_clap(plugin_path("tests/features/presets/names/Names.clap"));
     expect_equal(error, "");
@@ -1469,9 +1470,9 @@ au_lists_and_loads_presets :: () {
     expect_equal(name, "Half");
     expect_equal(class_info_name(unit), "Half");
     value := param_value(unit, gain);
-    expect(abs(value - -6.0206) < 1.0e-4, tprint("%", value));
+    expect(below(abs(value - -6.0206), 1.0e-4), tprint("%", value));
     expect_equal(process(unit, .[input, input], .[left, right]), 0);
-    expect(abs(left[0] - 0.5) < 1.0e-5, tprint("the first sample after the preset: %", left[0]));
+    expect(below(abs(left[0] - 0.5), 1.0e-5), tprint("the first sample after the preset: %", left[0]));
 
     // Out of range: refused, and nothing moves.
     kAudioUnitErr_InvalidPropertyValue :: -10851;
@@ -1485,7 +1486,7 @@ au_lists_and_loads_presets :: () {
     expect_equal(set_present_preset(unit, 3), 0);
     expect_equal(param_value(unit, unit.params[find_param(unit, "Steps")].id), 16.0);
     expect_equal(load_state(unit, saved), 0);
-    expect(abs(param_value(unit, gain) - -6.0206) < 1.0e-4);
+    expect(below(abs(param_value(unit, gain) - -6.0206), 1.0e-4));
 }
 
 au_many_parameters_load_whole :: () {
@@ -1522,7 +1523,7 @@ au_editor_interrupted_by_a_preset :: () {
     send_mouse(editor, .MOVE, 60, 40, 1020);
     send_mouse(editor, .RELEASE, 60, 40, 1030);
     value := param_value(unit, gain);
-    expect(abs(value - -6.0206) < 1.0e-4, tprint("the old drag overwrote the preset: %", value));
+    expect(below(abs(value - -6.0206), 1.0e-4), tprint("the old drag overwrote the preset: %", value));
 
     // The editor's own selector: next is "Bright Band", and the host's present preset follows.
     send_mouse(editor, .PRESS, 400, 48, 2000);

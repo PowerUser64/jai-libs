@@ -73,7 +73,7 @@ export_plugin :: ($T: Type, options: Export_Options = .{}) -> string {
             // Audio Units exist only on macOS; elsewhere .AU is skipped, so one formats list builds everywhere.
             case .AU;   #if OS == .MACOS print_to_builder(*b, "#load \"%au/export_au.jai\";\n", here);
             case .STANDALONE;   // above
-            case;       print_to_builder(*b, "#assert(false, \"audio-plugin.export_plugin: there's no % adapter yet; CLAP, VST3, LV2 and AU have one\");\n", format);
+            case;       print_to_builder(*b, "#assert false \"audio-plugin.export_plugin: there's no % adapter yet; CLAP, VST3, LV2 and AU have one\";\n", format);
         }
     }
     return builder_to_string(*b);
@@ -159,6 +159,17 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
         }
     }
     return c;
+}
+
+// The library's name without its ending, from [Build_Options.output_executable_name], which has one for Jacket on Linux and macOS and
+// none otherwise. Only the system's own ending goes: the name may have dots of its own.
+library_base_name :: (name: string) -> string {
+    #if OS == .WINDOWS      ENDING :: ".dll";
+    else #if OS == .MACOS   ENDING :: ".dylib";
+    else                    ENDING :: ".so";
+    result := name;
+    if name.count > ENDING.count && ends_with(name, ENDING) result.count -= ENDING.count;
+    return result;
 }
 
 // At compile time, in a plugin's own build: leaves `<format>.format` beside the shared library, which tells
