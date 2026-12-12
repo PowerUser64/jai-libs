@@ -45,6 +45,9 @@ main :: () {
 }
 
 die :: (format: string, args: ..Any) {
+    // Windows doesn't delete a folder that's held.
+    for * holding release_folder(it);
+    holding.count = 0;
     if give_up_on.library.count {
         unpacking := give_up_on;
         give_up_on = .{};
@@ -113,6 +116,7 @@ fetch :: (name: string, holder: int, base_given: string) {
     if made.count die("%", made);
     held, not_held := hold_folder(unpacking);
     if not_held.count die("%", not_held);
+    array_add(*holding, held);
     aside := held.path;      // for curl and tar. They can't be sent elsewhere by a link in its place: see owned.jai
 
     PACKED :: "package";
@@ -127,7 +131,8 @@ fetch :: (name: string, holder: int, base_given: string) {
     problem := make_folders(unpacking, FILES);
     if problem.count die("%", problem);
     new_files := unpack(unpacking, aside, PACKED, p, names);
-    release_folder(*held);
+    for * holding release_folder(it);
+    holding.count = 0;
     if kind_of(unpacking) != .FOLDER || kind_of(unpacking, FILES) != .FOLDER die("% isn't the folder that it was when % was unpacked, so something else is changing it", path_of(unpacking), p.asset);
 
     b: String_Builder;
@@ -157,6 +162,7 @@ fetch :: (name: string, holder: int, base_given: string) {
 FILES :: "files";        // what tar fills, in the folder of an unpacking
 
 give_up_on: Owned;       // what die clears first, when it's set
+holding: [..] Held_Folder;   // what it lets go of before that: the folders that curl and tar write in
 
 // The build that started this may be gone, and another may have taken its lock over. Then nothing here is this program's to change.
 must_hold_lock :: (l: Library, holder: int) {
@@ -295,8 +301,8 @@ unpack :: (unpacking: Owned, aside: string, packed: string, p: Package, wanted: 
     inside := cut(p.inside, 0, p.inside.count - 1);
     into, not_held := hold_folder(unpacking, FILES);
     if not_held.count die("%", not_held);
+    array_add(*holding, into);
     run_tar(aside, "-x", "-m", "--no-same-owner", "--no-same-permissions", "-f", packed, "-C", into.path, inside);
-    release_folder(*into);
     // From the folder that tar was given down, as a link could be on the way too.
     found: [..] string;
     collect_files(path_of(unpacking, FILES), "", *found);

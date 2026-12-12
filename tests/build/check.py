@@ -391,26 +391,15 @@ def outside():
             write(kept, "kept")
         check(True in swapped and False in swapped, f"links were swapped in before and inside: {swapped}")
         unharmed("a link swapped in", was)
-    # A link that's put in a program's folder before the compiler writes there. On Linux the compiler has the folder itself, so it can't be sent elsewhere.
+    # A link that takes the place of a program's folder while it's compiled: the test file's own compile-time code puts it there, so it's always in time. On Linux the compiler has the
+    # folder itself, so it can't be sent elsewhere.
     if sys.platform == "linux":
         fresh()
         write(marker_folder / "tests", "mine"); write(marker_folder / "i" / "mine.txt", "mine")
         with_those = snapshot(marker_folder)
-        swapped = said = 0
-        for i in range(8):
-            stop = threading.Event()
-            def swap():
-                nonlocal swapped
-                while not stop.is_set():
-                    for p in (x / ".build").glob("r-*/p1-*"):
-                        try: p.rename(f"{p}-was"); p.symlink_to(marker_folder); swapped += 1; return
-                        except OSError: pass
-            thread = threading.Thread(target=swap); thread.start()
-            ran = build("test", "x")
-            stop.set(); thread.join()
-            said += ran.code != 0 and "something else is changing it" in ran.out
-            check(snapshot(marker_folder) == with_those, f"round {i}: the compiler wrote nothing where the link leads", snapshot(marker_folder))
-        check(swapped > 0 and said > 0, f"a link took the place of a program's folder {swapped} times, {said} of them in time to be seen", ran.out)
+        write(x / "tests" / "t.jai", '#import "jai_libs_testing";\n#import "Process";\n#run swap();\nswap :: () { run_command("sh", "-c", "for p in .build/r-*/p1-*; do mv \\"$p\\" \\"$p-was\\" && ln -s \'' + str(marker_folder) + '\' \\"$p\\" && echo x >> swapped; done"); }\na :: () { expect(true); } @test\n')
+        refuses("a link put in the place of a program's folder while it's compiled", build("test", "x"), "something else is changing it")
+        check((x / "swapped").exists() and snapshot(marker_folder) == with_those, "the compiler wrote nothing where the link leads", snapshot(marker_folder))
         shutil.rmtree(marker_folder / "i"); (marker_folder / "tests").unlink()
 
     # A library that can't be written, with its archive there.

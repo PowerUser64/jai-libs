@@ -117,7 +117,7 @@ build_and_run :: (what: string, r: Compile_Request, rules: Import_Rules, run_in:
     result, output, error, timed_out := run_command(program.path, working_directory = run_in, capture_and_return_output = true, timeout_ms = EXAMPLE_TIME_LIMIT_S * 1000);
     if !timed_out && result.type == .EXITED && result.exit_code == 0 { pass(tprint("%: builds and runs", what)); return; }
     print("---- what it printed ----\n%\n---- standard error ----\n%\n", output, error);
-    if timed_out && result.type == .EXITED   fail(what, tprint("it ended, but something it started still held its output after % s", EXAMPLE_TIME_LIMIT_S));
+    if timed_out && result.type == .EXITED && result.exit_code == 0 fail(what, tprint("it ended, but something it started still held its output after % s", EXAMPLE_TIME_LIMIT_S));
     else if timed_out                        fail(what, tprint("it hung or is too slow: killed after % s", EXAMPLE_TIME_LIMIT_S));
     else if result.type == .FAILED_TO_LAUNCH fail(what, "it was built, and couldn't be started");
     else if result.type != .EXITED           fail(what, tprint("it was ended by signal %", result.signal));
