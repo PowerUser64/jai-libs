@@ -719,9 +719,26 @@ leaks_and_skips :: (t: *Test) { p := alloc(10); skip(t, "with memory"); } @test
 leaks_in_a_subtest :: (t: *Test) { run(t, "leaks", (t: *Test) { p := alloc(77); }); } @test
 subtests_keep_nothing :: (t: *Test) { for 1..50 run(t, tprint("number %", it), (t: *Test) { p := alloc(7); cleanup(t, (p: *void) { free(p); }, p); }); } @test
 checks_that_fail_keep_nothing :: () { for 1..3 expect(false, tprint("number %", it)); } @test
+keeps_track_of_thousands :: () {
+    // Many at once, so that they share places in the table, and then gone in another order than they came.
+    blocks: [6000] *void;
+    for * blocks it.* = alloc(8);
+    for 0..5999 if it % 3 == 1 free(blocks[it]);
+    for 0..5999 if it % 3 == 1 blocks[it] = alloc(24);
+    i := 5999;
+    while i >= 0 { if i % 2 == 0 free(blocks[i]); i -= 1; }
+    for 0..5999 if it % 2 == 1 free(blocks[it]);
+} @test
 threads_share_it :: () {
-    threads: [4] Thread;
-    for * threads { thread_init(it, (t: *Thread) -> s64 { for 1..2000 { p := alloc(16); free(p); } return 0; }); thread_start(it); }
+    threads: [8] Thread;
+    for * threads {
+        thread_init(it, (t: *Thread) -> s64 {
+            blocks: [300] *void;
+            for round: 1..60 { for * blocks it.* = alloc(16); for blocks free(it); }
+            return 0;
+        });
+        thread_start(it);
+    }
     for * threads { while !thread_is_done(it) sleep_milliseconds(1); thread_deinit(it); }
 } @test
 '''
@@ -835,7 +852,7 @@ leaves_something_running :: (t: *Test) {
 '''
 
 PASSED = ("passes takes_a_test is_quick_enough should_and_does should_and_crashes subtests cleans_up_in_order has_its_own_new_folder has_its_own_new_folder_too "
-          "told_by_the_compiler not_by_the_compiler keeps_nothing leaves_anothers_alone has_one_of_its_own frees_in_a_cleanup subtests_keep_nothing threads_share_it "
+          "told_by_the_compiler not_by_the_compiler keeps_nothing leaves_anothers_alone has_one_of_its_own frees_in_a_cleanup subtests_keep_nothing threads_share_it keeps_track_of_thousands "
           "near the_same leaves_something_running").split()
 SKIPPED = {"skips": "on purpose", "told_by_the_compiler_to_skip": "there", "frees_in_a_defer_after_a_skip": "with memory"}
 FAILED = {

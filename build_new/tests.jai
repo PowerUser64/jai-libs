@@ -16,6 +16,12 @@
 // A program with an expected output is a test as well: a file in tests/, or in a folder below it, with a .stdout, .stderr or .exit beside it. It's built by
 // itself and run, and what it printed is compared. Those that must not compile are for `rejections`. What only the old build's `jacket test` does is listed as LATER.
 
+// One at a time, for now. In parallel it would be `test <library> jobs=4`, and everything a test has is its own already: its process, its folder, its process group and its
+// mark. What's missing is a way to look at several programs without waiting for one, which nobody has tried in #run on the official compiler. If it works (probe run_parallel), run_test is
+// split in two: one part starts a test with create_process, and the other ends it, as it does now. A loop between them keeps up to `jobs` going, reads what they print, and stops those that
+// are out of time. If it doesn't, a small compiled program does the same with a thread for each test, as the archive tool does what's too slow here (probe thread_run_command).
+// Either way @slow tests start first, @serial ones run last and alone, and results are told in name order, so that two runs say the same.
+
 // Tests that start a compiler themselves, so they can't run in a build that mustn't: library, test, why.
 STARTS_A_COMPILER :: string.[
     "faust", "compile_time_use_says_why_it_cannot_work",    "it starts the compiler, to see programs rejected",
