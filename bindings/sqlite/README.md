@@ -148,7 +148,7 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@unique(a,b)` | struct | Composite unique constraint |
 | `@index`, `@index(name)` | member | The same name on several members makes one composite index |
 | `@index(a,b)` | struct | Composite index |
-| `@default(sql)` | member | A literal default. It must agree with the Jai initializer, or the build stops |
+| `@default(sql)` | member | A literal default. It must agree with the Jai initializer, or the build stops. With the official compiler it can't hold a space |
 | `@db_default(expr)` | member | An SQL expression. The database owns this column: `insert` and `update` leave it out, and `insert` reads it back |
 | `@references(table.column)` | member | A foreign key on a plain value. Prefer `Orm_Id(T)`, which is checked |
 | `@on_delete(x)`, `@on_update(x)` | member | `cascade`, `restrict`, `set_null`, `set_default`, `no_action` |
@@ -210,7 +210,7 @@ It stores structs, with everything in them, fixed arrays, `[] T`, `[..] T`, stri
 
 | Note | On | Meaning |
 |---|---|---|
-| `@json(rename=x)` | member | Its key. Quote a name with a comma or a space: `rename="a, b"` |
+| `@json(rename=x)` | member | Its key. Quote a name with a comma or a space, as a JSON string: `rename="a, b"`. For the official compiler, write each space as `\u0020`: a note ends at a space there |
 | `@json(alias=x)` | member | One more key to read it from. Repeatable |
 | `@json(default)` | member, struct | May be missing, and then keeps its initializer. Without it, a missing key is an error, so give it to a member you add to a struct that's already stored |
 | `@json(skip)`, `skip_serializing`, `skip_deserializing` | member | Left out both ways, when writing, or when reading |
@@ -494,6 +494,8 @@ The writes are `insert`, `insert_id`, `upsert`, `insert_many`, `insert_or_ignore
 Your own procedures are left alone, even with the same names: `update(*state, dt)` is fine, since the check also looks for a database as the first argument. A procedure of yours named like an ORM write and taking a `Sqlite_Db` first is treated as one. A test fails if a public procedure taking a database is in neither the list of writes nor the list of those that don't write, so a new one can't be forgotten.
 
 #### What the check can't see
+
+**With the official compiler, nothing is checked:** its syntax tree doesn't say what a name in the body was declared as. A warning says so when you build. Look at the error of every write yourself.
 
 It reads the body as written. It's a check for a common mistake, and doesn't prove a transaction is right.
 
@@ -973,7 +975,7 @@ sum := query_value(db, int, "select add_up(2, 3)");
 | `blob_open(db, table, column, rowid, writable = false) -> Sqlite_Blob, err` | `close(*stream)`, safe twice |
 | `blob_size`, `blob_read(stream, out, offset)`, `blob_write(stream, data, offset)` | Size is fixed; make room with `bind_zeroblob` |
 
-The raw C API is in `Sqlite_C`, without SQLite's prefix: `Sqlite_C.db_status(db.handle, ...)`, `Sqlite_C.CONSTRAINT_UNIQUE`. `db.handle`, `stmt.handle` and `blob.handle` pass straight to it.
+The raw C API is in `Sqlite_C`, without SQLite's prefix: `Sqlite_C.db_status(db.handle, ...)`, `Sqlite_C.CONSTRAINT_UNIQUE`. `db.handle`, `stmt.handle` and `blob.handle` pass straight to it. `SQLITE_STATIC` and `SQLITE_TRANSIENT` are procedures there, `Sqlite_C.TRANSIENT()`. They were constants up to 3.54.1-1, which the official compiler doesn't take, so code that uses them has to add the `()`.
 
 `#import "sqlite/c"` also finds these declarations. With Jacket its types are the same ones. With the official compiler they aren't, and the handles don't pass to them, so use `Sqlite_C`.
 
