@@ -54,6 +54,9 @@ print_nothing :: (args: ..Any) { }
 Inner :: struct { deep: int; }
 Outer :: struct { n: int; using in: Inner; ratio: float32; }
 global := 3;
+by_statement :: (x: float32, s: *Outer) -> bool { using s; return n > x; }
+by_parameter :: (x: float32, using s: *Outer) -> bool { return n > x; }
+inner_loop :: (x: float32, a: [] int, f: [] float32) { for f for a if it > x return; for a for f if it > x return; }
 loops :: (x: float32, a: [] int, f: [] float32, s: *Outer, using p: *Outer) -> int {
     count := 0;
     for a { if it > x  count += 1; if it_index > x  count += 10; m := it; if m > x  count += 100; }
@@ -153,6 +156,9 @@ print_nothing :: (args: ..Any) { }
 Inner :: struct { deep: int; }
 Outer :: struct { n: int; using in: Inner; ratio: float32; }
 global := 3;
+by_statement :: (x: float32, s: *Outer) -> bool { using s; return cast(float32) n > x; }
+by_parameter :: (x: float32, using s: *Outer) -> bool { return cast(float32) n > x; }
+inner_loop :: (x: float32, a: [] int, f: [] float32) { for f for a if cast(float32) it > x return; for a for f if it > x return; }
 loops :: (x: float32, a: [] int, f: [] float32, s: *Outer, using p: *Outer) -> int {
     count := 0;
     for a { if cast(float32) it > x  count += 1; if cast(float32) it_index > x  count += 10; m := it; if cast(float32) m > x  count += 100; }

@@ -1,0 +1,47 @@
+// What looks like something that's reported, and isn't. Mutations showed that no other fixture has these.
+// A member or an inner parameter of the parameter's name
+of_a_module :: (state: module.state) { }
+of_an_inner :: (callback: (callback: int) -> int) { }
+of_itself :: (state: *state) { }   // problem: REJECTED NAMED_LIKE_TYPE
+
+// An import under an #if that asks for no name, and one that does
+#if OS == .WINDOWS { #import "Windows"; } else { #import "POSIX"; }
+#if #exists(SOMETHING) { } else { #import "Atomics"; }   // problem: UNPROBED EXISTS_IMPORT
+
+// Asking whether there's such a name
+HAS_ALIGN :: #exists(align_of);
+aligned :: () -> int { return align_of(int); }   // problem: MISSING JACKET_ONLY
+
+// The processor's kind doesn't make it unclear for which systems the code is, and a flag does
+#if CPU == .X64 { for_the_processor :: #system_library "m"; }
+#if FLAG && OS == .LINUX { with_a_flag :: #system_library "m"; }   // problem: UNDECIDED LIBRARY_NAME
+#if (FLAG || OS == .WINDOWS) && CPU == .X64 { } else { with_a_flag_inside :: #system_library "m"; }   // problem: UNDECIDED LIBRARY_NAME
+
+// Only users of the module see a name that a standard module has too
+Complex :: struct { re, im: float64; }   // problem: UNDECIDED SHARED_NAME
+#scope_file
+Complex :: struct { re, im: float32; }
+---- after ----
+// What looks like something that's reported, and isn't. Mutations showed that no other fixture has these.
+// A member or an inner parameter of the parameter's name
+of_a_module :: (state: module.state) { }
+of_an_inner :: (callback: (callback: int) -> int) { }
+of_itself :: (state: *state) { }   // problem: REJECTED NAMED_LIKE_TYPE
+
+// An import under an #if that asks for no name, and one that does
+#if OS == .WINDOWS { #import "Windows"; } else { #import "POSIX"; }
+#if #exists(SOMETHING) { } else { #import "Atomics"; }   // problem: UNPROBED EXISTS_IMPORT
+
+// Asking whether there's such a name
+HAS_ALIGN :: #exists(align_of);
+aligned :: () -> int { return align_of(int); }   // problem: MISSING JACKET_ONLY
+
+// The processor's kind doesn't make it unclear for which systems the code is, and a flag does
+#if CPU == .X64 { for_the_processor :: #system_library "libm"; }
+#if FLAG && OS == .LINUX { with_a_flag :: #system_library "m"; }   // problem: UNDECIDED LIBRARY_NAME
+#if (FLAG || OS == .WINDOWS) && CPU == .X64 { } else { with_a_flag_inside :: #system_library "m"; }   // problem: UNDECIDED LIBRARY_NAME
+
+// Only users of the module see a name that a standard module has too
+Complex :: struct { re, im: float64; }   // problem: UNDECIDED SHARED_NAME
+#scope_file
+Complex :: struct { re, im: float32; }

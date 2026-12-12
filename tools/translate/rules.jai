@@ -1936,7 +1936,6 @@ has_code :: (t: *Translator) -> bool {
     for s.tokens {
         if is(s, it_index, "{") && t.braces[it_index] == .PROCEDURE return true;
         if is(s, it_index, "=") && kind_of(s, it_index + 1) != .NUMBER return true;
-        if is(s, it_index, ".{") && is(s, it_index + 1, "}") return true;
     }
     return false;
 }
