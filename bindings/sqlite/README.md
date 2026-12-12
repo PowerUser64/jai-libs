@@ -641,6 +641,8 @@ err = check_schema(db, SCHEMA);                           // An error unless the
 
 A rebuild follows SQLite's twelve-step procedure, and `foreign_keys = OFF` comes **before** `BEGIN`, since it does nothing inside a transaction and dropping the old table would otherwise cascade away every child row. The tests show both ways of losing them, and the way that doesn't. Indexes and triggers come back, as does `AUTOINCREMENT`, with the last id it gave out, views keep working, `foreign_key_check` runs before the commit, and foreign keys are restored even on failure. A conversion that can't succeed, like NULLs into `NOT NULL` or text into a `STRICT` blob, fails with the data as it was. It refuses to run inside an open transaction.
 
+What a model can't say goes with the old table: a `CHECK` of yours, a `COLLATE` and generated columns. The plan's note says which the table has, so read it before you allow a `REBUILD`.
+
 The planner doesn't notice a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints, but for one that [it made itself by mistake](#breaking-changes). A trigger that uses a dropped column makes the rebuild fail safely, and you'd rewrite it by hand.
 
 ### Limits
@@ -709,6 +711,7 @@ There are no outside users yet, but code from before these should know:
 - **A `#type,distinct` of `u64` needs `@u64_bits`,** as a `u64` does, or the build stops. It was stored as its bits without a word. The note changes nothing in the table.
 - **Two [codecs](#codecs) of different types can't be compared,** nor one after `coalesce` with a value of another type. No rows matched, or with `!=`, all.
 - **`make_json` and `json_put` are macros,** to see a constant of 2^63 or more before it turns into a negative number. They can't be passed as procedures.
+- **An index with a `WHERE` isn't the model's,** even with its name and columns, so `check_schema` fails for it and `plan_schema` has a `CHANGE_INDEX` that makes it one of all rows. Give your own another name to keep it.
 - **`Orm_Col` has new members, `as_text` and `as_json`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
 
 ### What it costs

@@ -213,6 +213,7 @@ Live_Index :: struct {
     is_unique: int;
     origin: string;
     columns: string;
+    partial: int;             // It has a WHERE, which no model's index has.
     sql: Orm_Nullable(string);
 }
 
@@ -224,7 +225,7 @@ COLUMNS_SQL :: #string SQL
 SQL;
 KEYS_SQL :: "SELECT \"from\" AS from_, \"table\" AS table_, \"to\" AS to_, on_update, on_delete FROM pragma_foreign_key_list(?) ORDER BY id, seq";
 INDEXES_SQL :: #string SQL
-    SELECT il.name, il."unique" AS is_unique, il.origin,
+    SELECT il.name, il."unique" AS is_unique, il.origin, il.partial,
            coalesce((SELECT group_concat(ii.name) FROM (SELECT name FROM pragma_index_info(il.name) ORDER BY seqno) AS ii), '') AS columns,
            (SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = il.name) AS sql
     FROM pragma_index_list(?) AS il ORDER BY il.name
@@ -237,6 +238,9 @@ Live_Table :: struct {
     strict: int;
     without_rowid: int;
     autoincrement: bool;
+    checks: int;              // How many CHECK it has,
+    collations: int;          // and how many COLLATE.
+    generated: string;        // Its generated columns, which aren't in `columns`.
 }
 
 read_live_table :: (db: Sqlite_Db, table: string) -> Live_Table, Sqlite_Error {
@@ -260,12 +264,18 @@ read_live_table :: (db: Sqlite_Db, table: string) -> Live_Table, Sqlite_Error {
     definitions, err = fetch(db, Stored_Sql, "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ? AND sql IS NOT NULL", table);
     if err.kind return out, err;
     // A table can have it without being in sqlite_sequence, where it only appears with its first row.
-    if definitions.count out.autoincrement = sql_has_word(definitions[0].sql, "AUTOINCREMENT");
-    return out, .{};
+    if definitions.count {
+        out.autoincrement = count_word(definitions[0].sql, "AUTOINCREMENT") > 0;
+        out.checks = count_word(definitions[0].sql, "CHECK");
+        out.collations = count_word(definitions[0].sql, "COLLATE");
+    }
+    out.generated, err = query_value(db, string, "SELECT coalesce(group_concat(name, ', '), '') FROM pragma_table_xinfo(?) WHERE hidden IN (2, 3)", table);
+    return out, err;
 }
 
-// Is this word in the SQL, outside quotes and comments? For keywords that can't be a name.
-sql_has_word :: (sql: string, word: string) -> bool {
+// How often this word is in the SQL, outside quotes and comments. For keywords that can't be a name.
+count_word :: (sql: string, word: string) -> int {
+    count := 0;
     i := 0;
     while i < sql.count {
         c := sql[i];
@@ -283,12 +293,12 @@ sql_has_word :: (sql: string, word: string) -> bool {
         } else if is_word_character(c) {
             start := i;
             while i < sql.count && is_word_character(sql[i]) i += 1;
-            if equal_ignoring_case(slice(sql, start, i - start), word) return true;
+            if equal_ignoring_case(slice(sql, start, i - start), word) count += 1;
         } else {
             i += 1;
         }
     }
-    return false;
+    return count;
 }
 
 add_step :: (steps: *[..] Plan_Step, kind: Plan_Step_Kind, table: string, column: string, sql: string, note: string, loses_data := false) {
@@ -541,6 +551,10 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
 
     if rebuild_reasons.count {
         if live.autoincrement && !is_rowid_key(want) array_add(*rebuild_reasons, "it loses AUTOINCREMENT, which needs an integer key");
+        // What a model can't say goes with the old table.
+        if live.checks > want.checks         array_add(*rebuild_reasons, "it loses a CHECK that the model doesn't have");
+        if live.collations > want.collations array_add(*rebuild_reasons, "it loses a COLLATE");
+        if live.generated                    array_add(*rebuild_reasons, tprint("it loses the generated columns %", live.generated));
         script := rebuild_script(db, model, live, want, renames);
         lost_text := ifx lost.count then tprint(". Drops %, losing its data", join(..lost, ", ",, temp)) else "";
         add_step(steps, .REBUILD, table, "", script, tprint("%1: %2%3", table, join(..rebuild_reasons, "; ",, temp), lost_text), loses_data = lost.count > 0);
@@ -569,7 +583,7 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
         for * live.indexes if it.name == wanted.name have = it;
         if !have {
             add_step(steps, .CREATE_INDEX, table, "", wanted.sql.value, "");
-        } else if have.columns != mapped_columns(wanted.columns, renames) || have.is_unique != wanted.is_unique {
+        } else if have.columns != mapped_columns(wanted.columns, renames) || have.is_unique != wanted.is_unique || have.partial {
             add_step(steps, .CHANGE_INDEX, table, "", tprint("DROP INDEX %;\n%", sql_name(wanted.name), wanted.sql.value), tprint("index % changes", wanted.name));
         }
     }

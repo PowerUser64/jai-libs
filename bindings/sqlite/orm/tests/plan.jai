@@ -411,6 +411,52 @@ a_rebuild_keeps_autoincrement_and_its_counter :: (t: *Test) {
     expect(contains(raw_text(db, "select sql from sqlite_schema where name = 'numbered'"), "PRIMARY KEY AUTOINCREMENT"));
 } @test
 
+// A rule that a model can't say is gone after a rebuild, so the plan says so.
+a_rebuild_says_what_it_loses :: (t: *Test) {
+    Rule_And_Note :: struct { table: string; part: string; }
+    for Rule_And_Note.[
+        .{"create table numbered(id integer primary key, body text not null check (body <> 'check'))",                           "; it loses a CHECK that the model doesn't have"},
+        .{"create table numbered(id integer primary key, body text collate nocase not null)",                                    "; it loses a COLLATE"},
+        .{"create table numbered(id integer primary key, body text not null, n int as (length(body)), m int as (id + 1) stored)", "; it loses the generated columns n, m"},
+        .{"create table numbered(id integer primary key, body text not null default 'check collate' /* check */)",               ""},
+    ] {
+        db := memory_db(); defer close(*db);
+        expect_equal(exec(db, it.table).kind, Sqlite_Error_Kind.NONE);
+        plan, err := plan_schema(db, Type.[Numbered2]); defer free_plan(*plan);
+        expect_equal(kinds_of(plan), "REBUILD", err.message);
+        note := plan.steps[0].note;
+        if it.part expect(ends_with(note, it.part), note);
+        else       expect(!contains(note, "it loses"), note);
+        expect_equal(apply_plan(db, plan, allow = .REBUILD).kind, Sqlite_Error_Kind.NONE);
+    }
+    // The checks that the model has itself aren't lost.
+    Checked :: struct @table(checked) { id: s64; @primary_key data: Orm_Json; @json hash: [4] u8; }
+    db := memory_db(); defer close(*db);
+    create_table(db, Checked);
+    made := raw_text(db, "select sql from sqlite_schema where name = 'checked'");
+    expect(contains(made, "CHECK"), made);
+    exec(db, "drop table checked");
+    exec(db, replace(made, "STRICT", "",, temp));
+    plan, _ := plan_schema(db, Type.[Checked]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "REBUILD");
+    expect(!contains(plan.steps[0].note, "it loses"), plan.steps[0].note);
+} @test
+
+// One with a WHERE has only some rows, so a unique one lets duplicates in.
+an_index_of_some_rows_is_not_the_models :: (t: *Test) {
+    Tagged :: struct @table(tagged) { id: s64; @primary_key name: string; @index(tagged_by_name) }
+    db := memory_db(); defer close(*db);
+    create_table(db, Tagged);
+    expect_equal(check_schema(db, Type.[Tagged]).kind, Sqlite_Error_Kind.NONE);
+    exec(db, "drop index tagged_by_name; create index tagged_by_name on tagged(name) where id > 5; create index my_own on tagged(name) where id > 5");
+    expect(check_schema(db, Type.[Tagged]).kind != .NONE);
+    plan, err := plan_schema(db, Type.[Tagged]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "CHANGE_INDEX", err.message);
+    apply_plan(db, plan, allow = .ADDITIVE);
+    expect_equal(check_schema(db, Type.[Tagged]).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema where type = 'index' and sql like '%where%'"), 1);
+} @test
+
 a_rebuild_adds_no_autoincrement :: (t: *Test) {
     db := memory_db(); defer close(*db);
     exec(db, "create table numbered(id integer primary key, body text not null default 'autoincrement' -- autoincrement\n)");
