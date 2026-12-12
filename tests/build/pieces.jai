@@ -283,6 +283,7 @@ verdicts :: () {
     list: [1] Ended;
     told: [1] bool;
     check(read_ended(text_of_ended(0, lost), list, told) && told[0] && list[0].how == .LOST, "one that's lost comes back from the runner as that");
+    for bool.[true, false] check(why_untold(lost, it) == "how the test runner ended was lost", "a runner that's lost itself: %", why_untold(lost, it));
 }
 
 main :: () {}

@@ -89,7 +89,7 @@ class Ran:
 def build(command, library, *words, env={}, cwd=None, before=()):
     args = [*before, compiler, str(repo / "build_new.jai"), "-", command, library, *words]
     p = subprocess.run(args, env=environment(**env), cwd=cwd or scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
-    example = next((f"-in-{w[3:]}" for w in words if w.startswith("in=")), "")   # its results have a name of their own
+    example = next((f"-in-{w[3:]}" for w in words if w.startswith("in=") and w[3:]), "")   # its results have a name of their own
     return Ran(p.returncode, p.stdout.decode(errors="replace"), command, library + example)
 
 BASE = "base=" + releases.as_uri()
@@ -1593,6 +1593,8 @@ def imports():
     write(more / "made.jai", 'main :: () {}\n')
     write(more / "tests" / "t.jai", '#import "jai_libs_testing";\n#import "File_Utilities";\n#import "base";\nworks :: () { expect(BASE == 1); } @test\nruns_in_its_own_folder :: () { expect(file_exists("made.jai")); } @test\n')
     passes("the tests of an example folder", build("test", "middle", "in=tested"), "PASS needed by the tests: libs/middle/examples/tested/made", "PASS test middle/tested.works", "PASS test middle/tested.runs_in_its_own_folder", "DONE test middle-in-tested: 4 passed")
+    # A workflow's empty variable mustn't run other tests than were meant.
+    for word in ("in=", "only="): refuses(f"`{word}` with nothing after it", build("test", "middle", word), f"`{word}` needs", never=["PASS test"])
     shutil.rmtree(more)
     # An archive that isn't here, on purpose: comparing real libraries can't show this where every archive is. `absent` is what an example's folder needs, and the library doesn't.
     absent = repo / "libs" / "absent"
