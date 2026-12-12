@@ -58,17 +58,18 @@ not_of :: (a: Orm_Expr($T)) -> Orm_Expr(T) {
     return out;
 }
 
-// All of them, or any of them. With none, the result is no condition, which `select_dynamic` refuses: an empty list of
-// conditions shouldn't quietly match every row.
+// True when all of `conditions` are. With none, the result is no condition. It adds nothing to others, and alone `select_dynamic`
+// refuses it: an empty list of conditions shouldn't quietly match every row.
 all_of :: (conditions: ..Orm_Expr($T)) -> Orm_Expr(T) {
     out: Orm_Expr(T);
     for conditions out = ifx it_index then out & it else it;
     return out;
 } @UseResult
 
-// True when any of `conditions` is. With none, no rows.
+// True when any of `conditions` is. With none, no row matches, alone or joined to others, as with an empty list in [is_in].
 any_of :: (conditions: ..Orm_Expr($T)) -> Orm_Expr(T) {
     out: Orm_Expr(T);
+    if !conditions.count out.sql = "(0)";
     for conditions out = ifx it_index then out | it else it;
     return out;
 } @UseResult

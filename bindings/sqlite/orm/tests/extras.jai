@@ -73,6 +73,26 @@ an_empty_dynamic_filter_must_say_so :: (t: *Test) {
     expect_equal(all.count, 3);
 } @test
 
+// None of no conditions is true, so no row. Joined to another condition it used to add nothing, which is every row of that.
+any_of_no_conditions_is_no_row :: (t: *Test) {
+    db := users_db(); defer close(*db);
+    Users: Orm_Columns(Plain_User);
+    none: [] Orm_Expr(Plain_User);
+    matching :: (db: Sqlite_Db, q: Orm_Expr(Plain_User), loc := #caller_location) -> int {
+        rows, err := select_dynamic(db, Plain_User, q); defer free_rows(rows);
+        expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message, loc = loc);
+        n, err2 := count_dynamic(db, Plain_User, q);
+        expect_equal(n, rows.count, err2.message, loc = loc);
+        return n;
+    }
+    expect_equal(matching(db, any_of(..none)), 0);
+    expect_equal(matching(db, every_row(Plain_User) & any_of(..none)), 0);
+    expect_equal(matching(db, (Users.age > 0) & any_of(..none)), 0);
+    expect_equal(matching(db, (Users.id == 1) | any_of(..none)), 1);
+    expect_equal(matching(db, not_of(any_of(..none))), 3);
+    expect_equal(matching(db, (Users.id == 1) & all_of(..none)), 1);
+} @test
+
 dynamic_values_cannot_inject :: (t: *Test) {
     db := users_db(); defer close(*db);
     Users: Orm_Columns(Plain_User);
