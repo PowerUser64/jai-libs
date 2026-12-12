@@ -70,6 +70,26 @@ penalties_and_min_p_pick_as_upstream :: (t: *Test) {
     expect_picks(got, PENALIZED_PICKS, "penalized");
 } @test
 
+// How many steps the usual chain has with these penalties, and whether the first one is theirs.
+chain_with :: (repeat: float32, frequency: float32, presence: float32) -> steps: int, penalizes: bool {
+    sampler := make_sampler(.{repeat_penalty = repeat, frequency_penalty = frequency, presence_penalty = presence});
+    defer close(*sampler);
+    first := C.llama_sampler_name(C.llama_sampler_chain_get(sampler.handle, 0));
+    return C.llama_sampler_chain_n(sampler.handle), to_string(first) == "penalties";
+}
+
+// A penalty that's a NaN isn't the one that does nothing, so llama.cpp gets it, as it would from C.
+a_penalty_is_left_out_only_if_it_does_nothing :: (t: *Test) {
+    bits: u32 = 0x7fc0_0000;
+    nan := (cast(*float32) *bits).*;
+    usual, penalizes := chain_with(1, 0, 0);
+    expect(!penalizes, "no penalties");
+    for float32.[1.5, nan] for place: 0..2 {
+        steps, there := chain_with(ifx place == 0 then it else 1, ifx place == 1 then it else 0, ifx place == 2 then it else 0);
+        expect(there && steps == usual + 1, tprint("% as penalty %: % steps, and % without", it, place, steps, usual));
+    }
+} @test
+
 // The chain above has min-p 0.02 after top-k 20 and top-p 0.9, where it removes nothing, so it can't show min-p is there.
 // Here min-p 0.3 is the only filter, and keeps only the logits within ln(1/0.3) = 1.20 of the largest: 10 of the 64.
 min_p_removes_candidates_as_upstream :: (t: *Test) {

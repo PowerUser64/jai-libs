@@ -132,7 +132,7 @@ init :: (s: *Stretcher, channels := 1, ratio: float64 = 1.0, pitch: float64 = 1.
     s.ratio = ratio;
     s.pitch = pitch;
     // Upstream decides this when the stretcher is made: a pitch of exactly 1 needs no formant correction.
-    s.core.shift_formants = preserve_formants && pitch != 1;
+    s.core.shift_formants = preserve_formants && pitch != 1; // no NaN: check_ratios refuses it
     s.pass_through = is_pass_through(ratio, pitch);
     if !s.pass_through start_stretching(s);
     return true, "";
@@ -158,7 +158,7 @@ set_ratio :: (s: *Stretcher, ratio: float64, pitch: float64 = 1.0) -> ok: bool, 
     s.ratio = ratio;
     s.pitch = pitch;
     // Upstream's wrapper leaves formants off if the pitch started at 1, which reads as an oversight, so this doesn't.
-    if pitch != 1 && s.preserve_formants s.core.shift_formants = true;
+    if pitch != 1 && s.preserve_formants s.core.shift_formants = true; // no NaN: check_ratios refuses it
     if s.pass_through {
         if is_pass_through(ratio, pitch) return true, "";
         // What's waiting was going to be copied, and now goes in as the first feed.

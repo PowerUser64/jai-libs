@@ -57,7 +57,7 @@ main :: () {
         if it_index > 100 && it_index < out.count - 100 worst = max(worst, abs(cast(float64) it - expected));
     }
     same := streamed.count == out.count;
-    for streamed if same && it != out[it_index] same = false;
+    for streamed if same && !(it == out[it_index]) same = false;
     print("largest difference from the ideal tone: % dB below the tone\n", -20 * log(worst / 0.5) / log(10.0));
     print("streaming gives the same samples: %\n", same);
     if worst > 1.0e-4 || !same || out.count != OUTPUT_RATE exit(1);

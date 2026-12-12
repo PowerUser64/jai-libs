@@ -807,7 +807,7 @@ default_mismatch :: (info: *Type_Info_Struct, c: Model_Column) -> string {
         case .FLOAT;
             expected := ifx t.runtime_size == 4 then cast(float64) (cast(*float32) a.value_pointer).* else (cast(*float64) a.value_pointer).*;
             parsed, ok := string_to_float64(c.default_sql);
-            if !ok || parsed != expected return tprint("%.%: initializer is % but @default says %", info.name, c.member, expected, c.default_sql);
+            if !ok || !(parsed == expected) return tprint("%.%: initializer is % but @default says %", info.name, c.member, expected, c.default_sql);
         case .STRING;
             value := (cast(*string) a.value_pointer).*;
             quoted := tprint("'%'", replace(value, "'", "''",, temp));

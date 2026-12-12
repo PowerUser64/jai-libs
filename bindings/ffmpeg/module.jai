@@ -2541,7 +2541,7 @@ write_audio_frame :: (writer: *Media_Writer, stream: *Media_Output_Stream, frame
         if frame.pts != MEDIA_NO_TIMESTAMP && frame.time_base.num {
             first := C.av_rescale_q(frame.pts, frame.time_base, encoder.time_base);
             first -= C.av_rescale_q(seconds_to_timestamp(writer.start_seconds), C.AV_TIME_BASE_Q, encoder.time_base);
-            if writer.start_seconds != 0 && first < 0 {
+            if !(writer.start_seconds == 0) && first < 0 {     // not !=, which is false with a NaN beside && on the official compiler
                 // Before the start of the clip. Wholly, and it isn't wanted. In part, and it starts the clip without that part.
                 skip := C.av_rescale_q_rnd(-first, encoder.time_base, .{ 1, frame.sample_rate }, .AV_ROUND_NEAR_INF);
                 if skip >= frame.nb_samples return .{};

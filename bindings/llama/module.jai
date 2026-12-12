@@ -410,7 +410,8 @@ make_sampler :: (options := Llama_Sampler_Options.{}) -> Llama_Sampler {
     if options.temperature <= 0 {
         array_add(*steps, .{kind = .GREEDY});
     } else {
-        if options.repeat_penalty != 1 || options.frequency_penalty != 0 || options.presence_penalty != 0
+        // Not !=, which is false with a NaN beside || on the official compiler: llama.cpp would never see it.
+        if !(options.repeat_penalty == 1) || !(options.frequency_penalty == 0) || !(options.presence_penalty == 0)
             array_add(*steps, .{kind = .PENALTIES, count = options.repeat_last, value = xx options.repeat_penalty, frequency = xx options.frequency_penalty, presence = xx options.presence_penalty});
         if options.top_k > 0 array_add(*steps, .{kind = .TOP_K, count = options.top_k});
         if options.top_p < 1 array_add(*steps, .{kind = .TOP_P, value = xx options.top_p});

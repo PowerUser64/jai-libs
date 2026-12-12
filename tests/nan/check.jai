@@ -9,7 +9,8 @@
 //     a < b, and <=, > and >=   true with a NaN as a value or an argument, beside && and ||, and under `!`. Right as the whole condition of an if, while or ifx. So `expect(error < 0.01)`
 //                               can't fail with a NaN, and `assert_that(error, less_than(0.01))` can. Right too: `x == x && x < 1`, and `x == x && abs(x - 2) < 1`.
 //     a == b                    true with a NaN as a whole condition. Right as a value or an argument, and as `!(a == b)`.
-//     a != b                    false with a NaN as a value or an argument. Right as a whole condition. Write `!(a == b)` elsewhere.
+//     a != b                    false with a NaN as a value or an argument, and beside && and ||, in a condition too (round 12). Right as a whole condition. Write `!(a == b)` elsewhere.
+//                               **Looked for in the libraries' own code too,** and in the examples that are one file: there a NaN would be taken for the number it's compared with.
 //
 // On every compiler:
 //
@@ -17,7 +18,7 @@
 //                                        `= true`, `= false` and `+=`.
 //     worst = max(worst, error);         loses a NaN, or everything before it. testkit's `max_or_nan` and `min_or_nan` keep it.
 //
-// Where no NaN can come, the line says so and why, as `// no NaN: a count`. That's accepted for the last two, and for `if a == b`.
+// Where no NaN can come, the line says so and why, as `// no NaN: a count`. That's accepted for the last two, and for `if a == b` and `a != b`.
 //
 // What it doesn't see:
 //
@@ -28,7 +29,7 @@
 //     - What's called in another way than by its plain name: a helper in a module with a name, `Helper.check(x)`, a procedure in a struct, and a lambda in a local variable. `B.max(worst, x)` too.
 //     - What a macro or an #insert of a string makes.
 //     - Floats of a distinct type, and an overloaded `<`.
-//     - `a == b` and `a != b` of two different operands beside && or ||, on the official compiler: not known. It reports != there, and not ==.
+//     - In a library's own code, all but `!=`, and `!=` in a procedure with $T that neither the library nor its tests use, and outside procedures. The raw C modules, libs/uniform/upstream.
 //     - A check made by a procedure that a macro's or a module's code outside the tests calls.
 #import "Basic";
 #import "Compiler";
@@ -59,7 +60,7 @@ root: string;
     set_build_options_dc(.{do_output = false});
     root = tprint("%/../..", trim_right(path_strip_filename(#filepath), "/"));
     wanted := get_build_options().compile_time_command_line;
-    if !wanted.count && !fixtures_are_right() exit(1);
+    if !wanted.count && (!fixtures_are_right() || !example_library_is_right()) exit(1);
     excused.count = 0;      // without those of the fixtures
     total, libraries := 0;
     for group: string.["bindings", "libs", "ports"] for names_in(tprint("%/%", root, group)) {
@@ -71,7 +72,11 @@ root: string;
         if !ok { print("%: its tests don't compile\n", it); exit(1); }
         for f: found print("%: a NaN passes at %, in % (% tests)\n", it, f.place, f.tests[0], f.tests.count);
         total += found.count;
+        add_files_of(folder);
     }
+    if modules && !look_at_library_code() { print("the libraries' own code doesn't compile\n"); exit(1); }
+    for in_library print("%: a NaN is taken for another number\n", it);
+    total += in_library.count;
     programs := 0;
     for PROGRAMS {
         if it_index % 2 || (wanted.count && !array_find(wanted, it)) continue;
@@ -109,6 +114,24 @@ fixtures_are_right :: () -> bool {
     return wrong == 0 && expected >= 10;
 }
 
+// example_library/module.jai says on each line whether it should be found.
+example_library_is_right :: () -> bool {
+    file := tprint("%/tests/nan/example_library/module.jai", root);
+    array_add(*modules, file);
+    if !look_at_library_code() { print("FAILED: the example library doesn't compile\n"); return false; }
+    wrong, expected := 0;
+    for line: split(read_entire_file(file), "\n") {
+        should := ends_with(trim_right(line, "\r"), "// FOUND");
+        expected += cast(int) should;
+        is_found := array_find(in_library, tprint("tests/nan/example_library/module.jai:%", it_index + 1));
+        if is_found != should { wrong += 1; print("example library, line %: %\n", it_index + 1, ifx should then "not found" else "found, and it's right"); }
+    }
+    print("%: % lines of the example library, % wrong\n", ifx wrong then "FAILED" else "ok", expected, wrong);
+    modules.count = 0;
+    in_library.count = 0;
+    return wrong == 0 && expected >= 8;
+}
+
 names_in :: (folder: string) -> [..] string {
     names: [..] string;
     visit_files(folder, false, *names, (info: *File_Visit_Info, names: *[..] string) {
@@ -117,12 +140,14 @@ names_in :: (folder: string) -> [..] string {
     return names;
 }
 
+has_main :: (text: string) -> bool { return contains(text, "\nmain ::") || begins_with(text, "main ::"); }
+
 files_with_tests :: (folder: string) -> [..] string {
     files: [..] string;
     for file_list(tprint("%/tests", folder)) {
         if !ends_with(it, ".jai") continue;
         text := read_entire_file(it);
-        if !contains(text, "\nmain ::") && !begins_with(text, "main ::") array_add(*files, it);
+        if !has_main(text) array_add(*files, it);
     }
     return files;
 }
@@ -151,6 +176,7 @@ blind_tests :: (files: [] string, program := false) -> [..] Blind, ok: bool {
         if message.kind != .TYPECHECKED continue;
         for (cast(*Message_Typechecked) message).procedure_bodies {
             header := it.expression.header;
+            if !program && in_library_code(header) look_for_not_equal(it.subexpressions);
             if !in_tests(header) continue;
             p := array_add(*procedures);
             p.name = copy_string(header.name);
@@ -177,6 +203,88 @@ blind_tests :: (files: [] string, program := false) -> [..] Blind, ok: bool {
         array_add_if_unique(*f.tests, p.name);
     }
     return found, true;
+}
+
+in_library: [..] string;        // places of != in the library's own code
+
+modules, examples: [..] string;     // files of the libraries asked for
+
+add_files_of :: (folder: string) {
+    modules_of(folder, *modules);
+    for file_list(tprint("%/examples", folder)) if ends_with(it, ".jai") && has_main(read_entire_file(it)) array_add(*examples, copy_string(it));
+}
+
+modules_of :: (folder: string, modules: *[..] string) {
+    if file_exists(tprint("%/module.jai", folder)) array_add(modules, copy_string(tprint("%/module.jai", folder)));
+    for names_in(folder) if !array_find(string.["c", "tests", "examples", "tools", "vendor", "upstream", "benches", "target", "lib", "data", ".build"], it) modules_of(tprint("%/%", folder, it), modules);
+}
+
+// All the modules, for each system, and the examples for this one, whether something uses a procedure or not. What has a $T is seen where it's used, as in the tests. It's one program for each
+// system, which imports each file under a name of its own: the compiler keeps the memory of every workspace, and one for each library took over 34 GB.
+look_at_library_code :: () -> bool {
+    for system: Operating_System_Tag.[.LINUX, .WINDOWS, .MACOS] {
+        b: String_Builder;
+        for modules print_to_builder(*b, "Module_% :: #import,file \"%\";\n", it_index, it);
+        if system == OS for examples print_to_builder(*b, "Example_% :: #import,file \"%\";\n", it_index, it);
+        append(*b, "main :: () {}\n");
+        w := compiler_create_workspace("nan library");
+        o := get_build_options(w);
+        o.output_type = .NO_OUTPUT;
+        o.dead_code_elimination = .NONE;
+        o.compile_time_command_line = .[];
+        o.os_target = system;
+        paths: [..] string;
+        for string.["bindings", "libs", "ports"] array_add(*paths, tprint("%/%", root, it));
+        array_add(*paths, ..o.import_path);
+        o.import_path = paths;
+        set_build_options(o, w);
+        compiler_begin_intercept(w);
+        add_build_string(builder_to_string(*b), w);
+        good := false;
+        while true {
+            message := compiler_wait_for_message();
+            if message.workspace != w continue;
+            if message.kind == .COMPLETE { good = (cast(*Message_Complete) message).error_code == .NONE; break; }
+            if message.kind == .TYPECHECKED for (cast(*Message_Typechecked) message).procedure_bodies
+                if in_library_code(it.expression.header) look_for_not_equal(it.subexpressions);
+        }
+        compiler_end_intercept(w);
+        if !good { print("for %:\n", system); return false; }
+    }
+    return true;
+}
+
+in_library_code :: (n: *Code_Node) -> bool {
+    if !n.enclosing_load return false;
+    path := below_root(n.enclosing_load.fully_pathed_filename);
+    if path == "tests/nan/example_library/module.jai" return true;
+    if !begins_with(path, "bindings/") && !begins_with(path, "libs/") && !begins_with(path, "ports/") return false;
+    for LEFT_OUT if contains(path, tprint("/%/", it)) return false;
+    for string.["/c/", "/tests/", "/upstream/"] if contains(path, it) return false;
+    return true;
+}
+
+// "libs/dsp/module.jai", or "" for a file that isn't in this repository.
+below_root :: (file: string) -> string {
+    path := with_slashes(get_absolute_path(file));
+    start := tprint("%/", with_slashes(get_absolute_path(root)));
+    if !begins_with(path, start) return "";
+    return advance(path, start.count);
+}
+
+look_for_not_equal :: (nodes: [] *Code_Node) {
+    whole: [..] *Code_Node;
+    for nodes {
+        if it.kind == .IF    array_add(*whole, (cast(*Code_If) it).condition);
+        if it.kind == .WHILE array_add(*whole, (cast(*Code_While) it).condition);
+    }
+    for nodes if it.kind == .BINARY_OPERATOR {
+        b := cast(*Code_Binary_Operator) it;
+        if operator_to_string(b.operator_type) != "!=" || !(is_float(b.left) || is_float(b.right)) || array_find(whole, it) continue;
+        if !can_be_nan(b.left, .[]) && !can_be_nan(b.right, .[]) continue;
+        if is_excused(it) continue;
+        array_add_if_unique(*in_library, copy_string(tprint("%:%", below_root(it.enclosing_load.fully_pathed_filename), it.l0)));
+    }
 }
 
 in_tests :: (n: *Code_Node) -> bool {
@@ -243,7 +351,7 @@ look :: (p: *Procedure, nodes: [] *Code_Node) {
         if (op == "==" || op == "!=") && (is_float(b.left) || is_float(b.right)) && (can_be_nan(b.left, .[]) || can_be_nan(b.right, .[])) {
             is_whole := array_find(whole, it);
             if op == "==" &&  is_whole && !is_excused(it) add_place(p, it);
-            if op == "!=" && !is_whole add_place(p, it);
+            if op == "!=" && !is_whole && !is_excused(it) add_place(p, it);
         }
     }
 }
