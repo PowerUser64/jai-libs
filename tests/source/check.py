@@ -4,7 +4,7 @@
 
 It works in a copy of the parts of this repository that it needs, made in that folder, with a made-up library in it. Linux and macOS, and Windows from a Visual Studio prompt.
 """
-import re, shutil, subprocess, sys, zipfile, hashlib
+import hashlib, io, shutil, subprocess, sys, tarfile, zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -92,6 +92,26 @@ good = (lib / ARCHIVE).read_bytes()
 script(out_of(unpack % ("0" * 64)))
 refuses("sources that aren't what they should be", ["libs", "made", "force", "offline"], "ended with exit code 1", "sha256 mismatch")
 check((lib / ARCHIVE).read_bytes() == good and (downloads / "made.zip").exists(), "then the archive and the download stay")
+
+def packed(*entries):
+    """made.tar.gz in .build/downloads, of (name, text, or None for a link to x)."""
+    with tarfile.open(downloads / "made.tar.gz", "w:gz") as t:
+        for name, text in entries:
+            i = tarfile.TarInfo(name)
+            if text is None: i.type, i.linkname = tarfile.SYMTYPE, "x"; t.addfile(i)
+            else: i.size = len(text); t.addfile(i, io.BytesIO(text))
+    return hashlib.sha256((downloads / "made.tar.gz").read_bytes()).hexdigest()
+
+SOURCE = ("made-1/from_tar.c", b"int from_tar(void) { return 3; }\n")
+untar = unpack.replace("made.zip", "made.tar.gz").replace("from_zip", "from_tar")
+looks = '\n    print("a link: %\\n", file_exists(".build/made-1/link"));'
+script(out_of(untar % packed(SOURCE, ("made-1/\u8fd9", b"x"), ("made-1/link", None)) + looks))
+passes("sources with a name that isn't ASCII, and a link, which is left out", ["libs", "made", "force", "offline"], "built from source", "a link: false")
+good = (lib / ARCHIVE).read_bytes()
+for bad in ("../out.txt", "made-1/../../out.txt", "/out.txt", "made-1\\350\\out.txt", "made-1/a\\b", "C:/out.txt"):
+    script(out_of(untar % packed(SOURCE, (bad, b"x"))))
+    refuses(f"sources with {bad}", ["libs", "made", "force", "offline"], "unsafe path in archive")
+    check((lib / ARCHIVE).read_bytes() == good and not list(TOP.rglob("out.txt")), f"{bad} isn't unpacked, and the archive stays")
 
 # Killed while the new files moved in: what was there comes back.
 lib.rename(made / "lib" / f"{PLATFORM}.before-build")

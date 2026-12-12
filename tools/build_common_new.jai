@@ -85,15 +85,27 @@ fetch_and_unpack :: (url: string, sha256: string, cache_file: string, dest: stri
     for names {
         check_path_in_archive(it);
         detail := details[it_index];
-        if detail && (detail[0] == #char "l" || detail[0] == #char "h") print_to_builder(*links, "%\n", trim_right(it, "\r"));
+        if !detail || (detail[0] != #char "l" && detail[0] != #char "h") continue;
+        // In the list of what's left out, it wouldn't match.
+        if contains(it, "\\") die("% holds a link with a name that can't be left out: %", cache_file, it);
+        print_to_builder(*links, "%\n", trim_right(it, "\r"));
     }
     left_out := tprint("%.links", cache_file);
     if !write_entire_file(left_out, builder_to_string(*links)) die("cannot write %", left_out);
     Fetching.run_tar(here, "-x", "-m", "--no-same-owner", "--no-same-permissions", "-X", left_out, "-f", cache_file, "-C", dest);
 }
 
+// tar prints a byte of a letter that isn't ASCII as \350, and a backslash that's in a name as two.
 check_path_in_archive :: (name: string) {
-    unsafe := begins_with(name, "/") || contains(name, ":") || contains(name, "\\");
+    unsafe := begins_with(name, "/") || contains(name, ":");
+    i := 0;
+    while i < name.count {
+        if name[i] != #char "\\" { i += 1; continue; }
+        is_byte := i + 3 < name.count && (name[i+1] == #char "2" || name[i+1] == #char "3");
+        if is_byte for 2..3 if name[i+it] < #char "0" || name[i+it] > #char "7" is_byte = false;
+        if !is_byte { unsafe = true; break; }
+        i += 4;
+    }
     for part: split(name, "/") if part == ".." unsafe = true;
     if unsafe die("unsafe path in archive: %", name);
 }
