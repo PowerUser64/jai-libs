@@ -42,7 +42,9 @@ You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jai
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | `jaic path/to/jai-libs/build.jai -interp -- libs zstd` downloads the compiled library. Compile with `-import_dir path/to/jai-libs/bindings` |
 | A [package](https://github.com/PowerUser64/jai-libs/releases?q=zstd&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `zstd/`, or put `zstd/` into `modules/` beside your program |
-| Jacket's dependencies | `jacket dep add https://github.com/PowerUser64/jai-libs --name zstd --module bindings/zstd --min-release-age 0`, then `jaic modules/zstd/build.jai -interp -- libs zstd` |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name zstd --module bindings/zstd --min-release-age 0`, then `jaic modules/zstd/build.jai -interp -- libs zstd` |
+
+`--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
 ## API
 
@@ -103,28 +105,16 @@ Run them from this folder, such as `jaic examples/hello.jai -import_dir .. -exe 
 
 All of `zstd.h`, `zdict.h` and `zstd_errors.h`, with the advanced parts, is in `zstd/c`. Handles pass straight to it:
 
-```jai
+```jai,ignore
 C :: #import "zstd/c";
 C.ZSTD_CCtx_setParameter(compressor.handle, .targetCBlockSize, 4096);
 ```
-
-<details>
-<summary>Changes to it since the package 1.6.0-1</summary>
-
-- `C.ZSTD_EndDirective.continue` is now `._continue`, as `continue` is a reserved word. `.ZSTD_e_continue` works as before.
-- `C.ZSTD_MAGICNUMBER`, `C.ZSTD_MAGIC_DICTIONARY` and `C.ZSTD_MAGIC_SKIPPABLE_MASK` are `u32`, as in C. **Arithmetic with them wraps at 32 bits, without an error.** Write `(cast(int) C.ZSTD_MAGICNUMBER) << 8`, and `~cast(int) C.ZSTD_MAGIC_SKIPPABLE_MASK` for a 64-bit mask.
-- `C.ZSTD_HASHLOG_MAX` and `C.ZSTD_LDM_HASHLOG_MAX` are `s32`, as in C. They need a cast to go into a `u32`, and **shifting them can overflow:** write `(cast(int) C.ZSTD_HASHLOG_MAX) << 30`.
-- Other constants, such as `C.ZSTD_WINDOWLOG_MAX`, no longer have the type `s32`. To pass one to an `s32` parameter through a variable, write `x: s32 = C.ZSTD_WINDOWLOG_MAX;`.
-- Experimental parameters, such as `C.ZSTD_c_format`, need no cast.
-- `C.ZSTD_STATIC_LINKING_ONLY` and `C.ZDICT_STATIC_LINKING_ONLY` are gone. The advanced API is always there.
-
-</details>
 
 ## Using it at compile time
 
 On Linux x64, `#run` can call everything here, for example to compress a file that the program embeds. The program still links zstd statically.
 
-```jai
+```jai,ignore
 ASSET  :: #run read_entire_file("asset.txt");
 PACKED :: #run pack(ASSET);   // at run time: decompress(cast([] u8) PACKED)
 
@@ -139,7 +129,7 @@ It needs `lib/linux-x64/libzstd.so`, which comes with the compiled library. With
 
 ## Testing
 
-The tests and examples pass in CI on all five platforms, except that the compile-time test runs only on Linux x64. They compare with the `zstd` program: the same bytes for the same input and settings, frames that it made, and upstream's own test frames, damaged ones included. [MAINTAINING.md](MAINTAINING.md) has the details, and says how to build the library from source.
+The tests and examples pass in CI on all five platforms, except that the compile-time test runs only on Linux x64. They compare with the `zstd` program: the same bytes for the same input and settings, frames that it made, and upstream's own test frames, damaged ones included. [MAINTAINING.md](MAINTAINING.md) has the details, and says how to build the library from source. [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
 
 ## License
 

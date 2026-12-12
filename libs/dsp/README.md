@@ -49,7 +49,9 @@ You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jai
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | Compile with `-import_dir path/to/jai-libs/libs` |
 | A [package](https://github.com/PowerUser64/jai-libs/releases?q=dsp&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `dsp/`, or put `dsp/` into `modules/` beside your program |
-| Jacket's dependencies | `jacket dep add https://github.com/PowerUser64/jai-libs --name dsp --module libs/dsp --min-release-age 0` |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name dsp --module libs/dsp --min-release-age 0` |
+
+`--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
 ## Filters
 
@@ -70,7 +72,7 @@ Types that take a sample type, such as `Biquad(T)`, work in `float32` and `float
 
 **Changing a filter while it runs:** putting new coefficients in at once makes a click. `process_ramped` moves them in a straight line across the block:
 
-```jai
+```jai,ignore
 new_design := design_butterworth(4, new_cutoff, rate = 48000);
 process_ramped(*filter, input, output, new_design);
 ```
@@ -84,12 +86,11 @@ process_ramped(*filter, input, output, new_design);
 
 - **Large jumps:** a `Sos_Filter` whose coefficients are stepped far can reach infinity. Ramped, an order-4 Chebyshev that jumps between 20 Hz and 20 kHz every 64 samples still peaks near 300 times its input, and an order-8 one near 100,000 times. For a cutoff that sweeps the whole range, use an `Svf`.
 - **Frequencies too high:** if a design fails, as at half the sample rate or above, `process_ramped` keeps a `Sos_Filter` as it was. A `Biquad` would ramp to passing the signal through, so keep the frequency given to `design_rbj` under half the rate.
-- **Changed after 0.2.0:** `design_rbj` gives an error for an infinite `q`, such as `rbj_q_from_bandwidth` gives for 0 octaves. In 0.2.0 and before, it returns a filter that rings for ever.
 - **K-weighting** for loudness (ITU-R BS.1770) is two `bilinear_biquad`s: see `tests/golden/k_weighting.jai` [in the repository](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/dsp/tests/golden/k_weighting.jai).
 
 ## Spectra and features
 
-```jai
+```jai,ignore
 plan := make_real_fft_plan(float32, 1024);
 defer close(*plan);
 fft_forward(*plan, frame, bins);   // 1024 samples to 513 bins
@@ -198,7 +199,7 @@ Run them from this folder, such as `jaic examples/eq.jai -import_dir .. -exe .bu
 | [analytic_envelope](examples/analytic_envelope.jai) | An envelope, and the delay between two copies of a signal |
 | [log_mel](examples/log_mel.jai) | Whisper's log-mel spectrogram, and MFCCs |
 
-To change the library, see [MAINTAINING.md](MAINTAINING.md).
+To change the library, see [MAINTAINING.md](MAINTAINING.md). [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
 
 ## License
 
