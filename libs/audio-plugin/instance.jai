@@ -40,6 +40,8 @@ Param_Value :: struct {
     current: u64;       // the value the audio thread last applied, for the main thread to read
     requested: u64;     // a value the main thread set, waiting for the audio thread
     has_request: u32;   // 1 while `requested` waits
+    offset: u64;        // what the host's modulation adds, for all voices: written by the audio thread. See modulation.jai
+    base: float64;      // the value without it, which only the audio thread uses; `current` can be ahead of it
 }
 
 // One instance of a plugin. Adapters hold it; authors never see it.
@@ -78,7 +80,8 @@ create_instance :: (class: *Plugin_Class) -> *Plugin_Instance {
     // A field's default is its initializer already; a run-time parameter's place starts at zero, so set them all.
     for class.params {
         write_param(instance.user, it, it.default_value);
-        publish(*instance.values[it_index], read_param(instance.user, it));
+        instance.values[it_index].base = read_param(instance.user, it);
+        publish(*instance.values[it_index], instance.values[it_index].base);
     }
     for class.params if it.flags & .READ_ONLY instance.has_read_only = true;
     instance.allocator_state.instance = instance;
@@ -126,6 +129,7 @@ plugin_latency :: (instance: *Plugin_Instance, sample_rate: float64) -> int {
 deactivate :: (instance: *Plugin_Instance) {
     if !instance.active return;
     instance.active = false;
+    clear_modulation(instance);
     if instance.class.deactivate instance.class.deactivate(instance.user);
     push_allocator(heap());
     array_free(instance.zeros);
@@ -208,7 +212,7 @@ latency_changed :: (instance: *Plugin_Instance) -> bool #no_context {
     return pending >= 0 && pending != instance.latency;
 } @UseResult
 
-// The parameter's current value: what the audio thread last applied, or what the main thread last asked for.
+// The parameter's current value, without modulation: what the audio thread last applied, or what the main thread last asked for.
 param_value :: (instance: *Plugin_Instance, index: int) -> float64 #no_context {
     return from_bits(atomic_load(*instance.values[index].current));
 } @UseResult
@@ -271,7 +275,8 @@ advance :: (runner: *Block_Runner, time: int) {
     if runner.block.steady_time >= 0 runner.block.steady_time += b.frames;
     runner.done = end;
 }
-// Applies one event at the point the block has reached: a PARAM to the struct, then the author's event hook.
+
+// Applies one event at the point the block has reached: a PARAM or a PARAM_MOD to the struct, then the author's event hook.
 deliver :: (runner: *Block_Runner, event: *Plugin_Event) {
     // For the author's hook, a stretch with no samples at this point, so send_event lands here.
     b := *runner.block;
@@ -308,20 +313,35 @@ finish_block :: (runner: *Block_Runner) {
 // what the author's hook may send events through: with no block, it gets one that takes none.
 deliver_event :: (instance: *Plugin_Instance, event: *Plugin_Event, block: *Process_Block = null) {
     value := event.value;
-    if event.kind == .PARAM {
+    kind := event.kind;
+    if kind == .PARAM {
         if event.param_index < 0 || event.param_index >= instance.class.params.count return;
         if !(value == value) return;    // a NaN is no change, in every format
         param := instance.class.params[event.param_index];
         value = clamp_param(param, value);
-        write_param(instance.user, param, value);
         atomic_store(*instance.values[event.param_index].current, to_bits(value));
+        instance.values[event.param_index].base = value;
+        value = apply_value(instance, event.param_index);
+    }
+    if kind == .PARAM_MOD {
+        if event.param_index < 0 || event.param_index >= instance.class.params.count return;
+        param := instance.class.params[event.param_index];
+        if !(param.flags & .MODULATABLE) || !(value == value) return;       // a NaN is no change here either
+        value = clamp(value, param.min - param.max, param.max - param.min);     // more than the whole range does nothing more
+        if !(param.flags & .PER_VOICE) || names_every_note(event.note) {
+            // For all voices: a change of the parameter's value as the plugin sees it, and of nothing else.
+            atomic_store(*instance.values[event.param_index].offset, to_bits(value));
+            value = apply_value(instance, event.param_index);
+            kind = .PARAM;
+        }
     }
     if instance.class.handle_event {
         e := event.*;
+        e.kind = kind;
         e.time = 0;
         // What a host sends stays in the ranges events.jai gives. Without a number for its velocity a note comes with 0, since
-        // losing a note off would leave it sounding; an expression without one is dropped. A parameter's value is the clamped one
-        // that was just written.
+        // losing a note off would leave it sounding; an expression without one is dropped. A parameter's value is the one
+        // that was just written to the struct.
         e.note.velocity = ifx is_number(e.note.velocity) then clamp(e.note.velocity, 0, 1) else 0.0;
         if e.kind == .NOTE_EXPRESSION {
             if !is_number(value) return;
@@ -338,8 +358,9 @@ deliver_event :: (instance: *Plugin_Instance, event: *Plugin_Event, block: *Proc
     }
 }
 
-// Clears the plugin's sound, such as delay lines and voices, as if processing started again.
+// Clears the plugin's sound, such as delay lines and voices, and the host's modulation, as if processing started again.
 reset :: (instance: *Plugin_Instance) {
+    clear_modulation(instance);
     if instance.class.reset instance.class.reset(instance.user);
 }
 
@@ -401,10 +422,10 @@ apply_requests :: (instance: *Plugin_Instance, block: *Process_Block = null) {
     for * slot: instance.values {
         if !atomic_exchange(*slot.has_request, 0) continue;
         v := from_bits(atomic_load(*slot.requested));
-        param := instance.class.params[it_index];
-        write_param(instance.user, param, v);
+        slot.base = v;
+        heard := apply_value(instance, it_index);
         if block && instance.class.handle_event {
-            e := Plugin_Event.{kind = .PARAM, param_index = cast(s32) it_index, value = v};
+            e := Plugin_Event.{kind = .PARAM, param_index = cast(s32) it_index, value = heard};
             instance.class.handle_event(instance.user, *e, block);
         }
     }

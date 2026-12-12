@@ -367,6 +367,14 @@ from_clap :: (header: *C.clap_event_header) -> Plugin_Event, bool {
             e.kind = .PARAM;
             e.param_index = cast(s32) index;
             e.value = v.value;
+        case .PARAM_MOD;
+            v := cast(*C.clap_event_param_mod) header;
+            index := listed_param(v.param_id);
+            if index < 0 return e, false;
+            e.kind = .PARAM_MOD;
+            e.param_index = cast(s32) index;
+            e.note = .{v.note_id, v.port_index, v.channel, v.key, 0};
+            e.value = v.amount;
         case .MIDI;
             m := cast(*C.clap_event_midi) header;
             e.kind = .MIDI;
@@ -514,6 +522,8 @@ params_get_info :: (plugin: *C.clap_plugin, index: u32, info: *C.clap_param_info
     if param.flags & .READ_ONLY   flags |= xx C.CLAP_PARAM.IS_READONLY;
     if param.flags & .BYPASS      flags |= xx C.CLAP_PARAM.IS_BYPASS;
     if param.flags & .ENUM        flags |= xx C.CLAP_PARAM.IS_ENUM;
+    if param.flags & .MODULATABLE flags |= xx C.CLAP_PARAM.IS_MODULATABLE;
+    if param.flags & .PER_VOICE   flags |= (cast(u32) C.CLAP_PARAM.IS_MODULATABLE_PER_NOTE_ID) | (cast(u32) C.CLAP_PARAM.IS_MODULATABLE_PER_KEY) | (cast(u32) C.CLAP_PARAM.IS_MODULATABLE_PER_CHANNEL) | (cast(u32) C.CLAP_PARAM.IS_MODULATABLE_PER_PORT);
     info.flags = flags;
     info.cookie = null;
     clap_write_string(info.name, param.name);
@@ -556,9 +566,9 @@ params_flush :: (plugin: *C.clap_plugin, in: *C.clap_input_events, out: *C.clap_
         for 0..count - 1 {
             header := in.get(in, cast(u32) it);
             event, ok := from_clap(header);
-            if !ok || event.kind != .PARAM continue;
+            if !ok || (event.kind != .PARAM && event.kind != .PARAM_MOD) continue;
             if p.instance.active deliver_event(p.instance, *event);
-            else request_param(p.instance, event.param_index, event.value);
+            else if event.kind == .PARAM request_param(p.instance, event.param_index, event.value);     // modulation starts with processing
         }
     });
 }

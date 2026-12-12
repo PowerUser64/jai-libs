@@ -7,8 +7,9 @@ Plugin_Event_Kind :: enum u8 {
     NOTE_CHOKE;         // stop the note at once, with no release
     NOTE_END;           // sent by an instrument when a voice has finished sounding
     NOTE_EXPRESSION;    // a per-note change: see [Note_Expression]
-    PARAM;              // a parameter's new value; applied to the struct before the author's hook sees it
+    PARAM;              // a parameter's new value, modulation included; applied to the struct before the author's hook sees it
     MIDI;               // a MIDI 1.0 message of up to three bytes
+    PARAM_MOD;          // a host's offset to a `per_voice` parameter, for the notes that `note` names: see modulation.jai
 }
 
 // Which per-note change a NOTE_EXPRESSION is, as in CLAP.
@@ -35,10 +36,10 @@ Plugin_Event :: struct {
     kind: Plugin_Event_Kind;
     time: s32;              // the sample of the block it happens at
 
-    note: Plugin_Note;          // NOTE_ON, NOTE_OFF, NOTE_CHOKE, NOTE_END, NOTE_EXPRESSION
+    note: Plugin_Note;          // NOTE_ON, NOTE_OFF, NOTE_CHOKE, NOTE_END, NOTE_EXPRESSION, PARAM_MOD
     expression: Note_Expression; // NOTE_EXPRESSION
-    value: float64;             // NOTE_EXPRESSION, PARAM: its new value
-    param_index: s32 = -1;      // PARAM: which of the plugin's parameters, by index
+    value: float64;             // NOTE_EXPRESSION, PARAM: its new value. PARAM_MOD: the offset
+    param_index: s32 = -1;      // PARAM, PARAM_MOD: which of the plugin's parameters, by index
     midi: [3] u8;               // MIDI
     midi_port: u16;             // MIDI
 }

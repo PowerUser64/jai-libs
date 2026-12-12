@@ -91,6 +91,18 @@ check_info :: (info: Plugin_Info) {
     for info.features assert(it.count > 0 && !contains(it, " "), "audio-plugin: % has feature \"%\"; features are single words such as \"utility\"", info.id, it);
 }
 
+// Stops the build for a `per_voice` parameter in a plugin that has no voices, or nothing that hears of a voice's offset.
+check_per_voice :: (params: [] Param_Info, info: Plugin_Info, has_event: bool) {
+    count := 0;
+    for params {
+        if !(it.flags & .PER_VOICE) continue;
+        assert(has_event, "audio-plugin: % is marked per_voice, so the plugin needs an `event` procedure, which gets each voice's offset as a PARAM_MOD", it.field);
+        assert(info.note_input || info.kind == .INSTRUMENT || info.kind == .NOTE_EFFECT, "audio-plugin: % is marked per_voice, and % takes no notes; set note_input, or kind = .INSTRUMENT", it.field, info.name);
+        count += 1;
+    }
+    assert(count <= MAX_VOICE_OFFSETS, "audio-plugin: % has % per_voice parameters; a Voice_Modulation holds %", info.name, count, MAX_VOICE_OFFSETS);
+}
+
 // The heap that instances and authors' structs come from: the default heap, whatever `context.allocator` is.
 plugin_heap :: () -> Allocator {
     return heap();
@@ -113,6 +125,7 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
     #assert #exists(T.process) "audio-plugin.make_plugin_class: the plugin needs process :: (plugin: *T, block: *Process_Block) inside its struct";
     PARAMS :: #run collect_params(T);
     #run check_info(T.INFO);
+    #run check_per_voice(PARAMS, T.INFO, #exists(T.event));
     c: Plugin_Class;
     c.info = T.INFO;
     c.params = PARAMS;
