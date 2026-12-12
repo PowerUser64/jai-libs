@@ -339,7 +339,7 @@ walk_constant :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
                 } else {
                     out.class = .INT;
                     out.integer_literal = true;
-                    out.huge_literal = literal._s64 < 0;    // A minus is an operator of its own.
+                    out.huge_literal = literal._s64 < 0 && !begins_with(expression_text(node), "-");
                     out.text = tprint("%", literal._s64);
                 }
                 return out;
