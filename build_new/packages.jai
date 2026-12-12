@@ -54,6 +54,11 @@ published_checksum :: (l: Library, p: Package) -> checksum: string, has_list: bo
     return "", true;
 }
 
+// What's said about an archive that has no stamp, `marker` being the path of that one file. It names no folder: what audio-plugin fetches is among its examples, which are somebody's source files.
+not_fetched :: (marker: string) -> string {
+    return tprint("% wasn't fetched, so nothing can check it, and nothing replaces it. To have it fetched, delete that one file", marker);
+}
+
 is_checksum :: (s: string) -> bool {
     if s.count != 64 return false;
     for i: 0..s.count-1 if !((s[i] >= #char "0" && s[i] <= #char "9") || (s[i] >= #char "a" && s[i] <= #char "f")) return false;
