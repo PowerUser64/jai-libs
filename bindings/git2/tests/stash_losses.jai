@@ -6,6 +6,8 @@
 #import "String";
 #import "Extensions/Testing";
 #import "git2";
+StashThread :: #import "Thread";
+StashC :: #import "git2/c";
 #import,dir "support";
 
 stash_repo :: (t: *Test, name: string, ignore_case: bool) -> Git_Repository, path: string {
@@ -284,7 +286,7 @@ a_file_thats_out_of_the_index_isnt_lost :: (t: *Test) {
         write_file(t, repo, file, "committed\n");
         commit_all(t, repo, "Base\n");
         write_file(t, repo, "g.txt", "in an older stash\n");
-        _, error := stash_save(repo, ADA);
+        older, error := stash_save(repo, ADA);
         expect(error.code == .OK, error_text(error));
 
         take_out_of_index(repo, file);
@@ -302,7 +304,8 @@ a_file_thats_out_of_the_index_isnt_lost :: (t: *Test) {
             after := disk_and_index(repo, path);
             expect(after == before, tprint("%:\n%\nbefore:\n%", what, after, before));
             expect_equal(stash_count(repo), 1);
-            // The older one is still the one that it was.
+            // The older one is the newest again, also for `git`, which goes by this file.
+            expect_equal(read_file(t, tprint("%/.git/refs/stash", path)), tprint("%\n", to_hex(older)));
             expect_equal(stash_drop(repo).code, Git_Error_Code.OK);
             expect_equal(stash_count(repo), 0);
             continue;
@@ -530,4 +533,170 @@ a_repository_in_the_working_tree_is_left_there :: (t: *Test) {
     expect(error.code == .OK, error_text(error));
     expect_equal(read_file(t, tprint("%/inner/x", path)), "only here\n");
     expect(!file_exists(tprint("%/new", path)));
+} @test
+
+// ---- Files that Git is told not to look at
+
+// As `git update-index --skip-worktree` or `--assume-unchanged`.
+mark :: (repo: Git_Repository, path: string, skip_worktree: bool) {
+    index: *StashC.git_index;
+    expect(StashC.git_repository_index(*index, repo.handle) == 0);
+    defer StashC.git_index_free(index);
+    expect(StashC.git_index_read(index, 1) == 0);
+    entry := StashC.git_index_get_bypath(index, temp_c_string(path), 0).*;
+    if skip_worktree entry.flags_extended |= cast(u16) StashC.GIT_IDXENTRY_SKIP_WORKTREE; else entry.flags |= cast(u16) StashC.GIT_IDXENTRY_VALID;
+    expect(StashC.git_index_add(index, *entry) == 0);
+    expect(StashC.git_index_write(index) == 0);
+    entry = StashC.git_index_get_bypath(index, temp_c_string(path), 0).*;
+    expect((entry.flags_extended & cast(u16) StashC.GIT_IDXENTRY_SKIP_WORKTREE) != 0 || (entry.flags & cast(u16) StashC.GIT_IDXENTRY_VALID) != 0, "it isn't marked");
+}
+
+// Local settings in a tracked file. Neither a stash nor what discards all changes takes them away.
+edits_in_a_marked_file_arent_lost :: (t: *Test) {
+    pin_temp_dir(t);
+    Action :: enum { STASH; STASH_PATH; STASH_OTHER_PATH; RESET; CHECKOUT; }
+    for skip_worktree: bool.[true, false] for edited: bool.[true, false] for action: cast(Action) 0..Action.CHECKOUT for way: 0..WAYS.count - 1 {
+        if action != .STASH && way > 1 continue;
+        repo, path := stash_repo(t, tprint("marked-%-%-%-%", skip_worktree, edited, action, way), false);
+        defer close(*repo);
+        write_file(t, repo, "config", "committed\n");
+        commit_all(t, repo, "Base\n");
+        mark(repo, "config", skip_worktree);
+        if edited write_file(t, repo, "config", "only here\n");
+        write_file(t, repo, "g.txt", "changed\n");
+        before := disk_and_index(repo, path);
+        options := WAYS[way];
+        error: Git_Error;
+        if action == {
+            case .STASH; _, error = stash_save(repo, ADA, options);
+            case .STASH_PATH;
+                options.paths = .["g.txt", "config"];
+                if !edited continue; // Nothing to stash in one of them.
+                _, error = stash_save(repo, ADA, options);
+            case .STASH_OTHER_PATH;
+                options.paths = .["g.txt"];
+                _, error = stash_save(repo, ADA, options);
+            case .RESET; error = reset(repo, head_id(repo), .HARD);
+            case .CHECKOUT; error = checkout_head(repo, .{ strategy = .FORCE });
+        }
+        what := tprint("skip-worktree %, edited %, %, %: %", skip_worktree, edited, action, options, error_text(error));
+        refused := edited && action != .STASH_OTHER_PATH;
+        if !skip_worktree && (action == .RESET || action == .CHECKOUT) refused = false; // `git` discards them too.
+        if refused {
+            expect(error.code == .CONFLICT && contains(error.message, "'config'"), what);
+            expect(disk_and_index(repo, path) == before, what);
+            expect_equal(stash_count(repo), 0);
+            continue;
+        }
+        expect(error.code == .OK, what);
+        if !edited expect_equal(read_file(t, tprint("%/config", path)), "committed\n");
+        if action == .STASH_OTHER_PATH && edited expect_equal(read_file(t, tprint("%/config", path)), "only here\n");
+        expect_equal(read_file(t, tprint("%/g.txt", path)), "g\n");
+    }
+} @test
+
+// libgit2 doesn't write to a marked file, says that it has applied the stash, and drops it.
+a_stash_that_changes_a_marked_file_is_kept :: (t: *Test) {
+    pin_temp_dir(t);
+    for skip_worktree: bool.[true, false] for pop: bool.[true, false] for same: bool.[true, false] {
+        repo, path := stash_repo(t, tprint("marked-pop-%-%-%", skip_worktree, pop, same), false);
+        defer close(*repo);
+        write_file(t, repo, "config", "committed\n");
+        commit_all(t, repo, "Base\n");
+        write_file(t, repo, "config", "from the stash\n");
+        _, error := stash_save(repo, ADA);
+        expect(error.code == .OK, error_text(error));
+        mark(repo, "config", skip_worktree);
+        if same write_file(t, repo, "config", "from the stash\n");
+        before := disk_and_index(repo, path);
+        error = ifx pop then stash_pop(repo) else stash_apply(repo);
+        what := tprint("skip-worktree %, pop %, the same on disk %: %", skip_worktree, pop, same, error_text(error));
+        expect(error.code == (ifx same then Git_Error_Code.OK else .CONFLICT), what);
+        expect(disk_and_index(repo, path) == before, what);
+        expect_equal(stash_count(repo), ifx same && pop then 0 else 1);
+    }
+} @test
+
+// The stash has what's staged in a marked file, so it isn't refused if that's what's on disk.
+a_staged_edit_in_a_marked_file_is_stashed :: (t: *Test) {
+    pin_temp_dir(t);
+    for skip_worktree: bool.[true, false] {
+        repo, path := stash_repo(t, tprint("marked-staged-%", skip_worktree), false);
+        defer close(*repo);
+        write_file(t, repo, "config", "committed\n");
+        commit_all(t, repo, "Base\n");
+        write_file(t, repo, "config", "staged\n");
+        index := open_index(repo);
+        expect_equal(add_path(*index, "config").code, Git_Error_Code.OK);
+        expect_equal(write(*index).code, Git_Error_Code.OK);
+        close(*index);
+        mark(repo, "config", skip_worktree);
+        id, error := stash_save(repo, ADA);
+        expect(error.code == .OK, tprint("skip-worktree %: %", skip_worktree, error_text(error)));
+        expect(in_stash(repo, id, "config", "staged\n"));
+    }
+} @test
+
+// Somebody else makes a stash after ours is in the list, and before it's refused. Ours goes, and not the other.
+only_the_refused_stash_is_taken_back :: (t: *Test) {
+    pin_temp_dir(t);
+    for earlier: 0..1 {
+        repo, path := stash_repo(t, tprint("taken-back-%", earlier), false);
+        defer close(*repo);
+        // Out of the index, ignored, and so large that comparing it takes a while.
+        write_file(t, repo, "local", "committed\n");
+        write_file(t, repo, "theirs", "committed\n");
+        commit_all(t, repo, "Base\n");
+        if earlier {
+            write_file(t, repo, "g.txt", "earlier\n");
+            _, error := stash_save(repo, ADA, .{ message = "earlier" });
+            expect(error.code == .OK, error_text(error));
+        }
+        take_out_of_index(repo, "local");
+        write_file(t, repo, ".git/info/exclude", "local\n");
+        large := alloc_string(64 * 1024 * 1024);
+        defer free(large);
+        memset(large.data, #char "x", large.count);
+        write_file(t, repo, "local", large);
+        write_file(t, repo, "theirs", "their edit\n");
+
+        Other :: struct { path: string; list_before: string; error: Git_Error_Code; }
+        other: Other;
+        other.path = path;
+        list := tprint("%/.git/refs/stash", path);
+        if earlier other.list_before = read_file(t, list);
+        other.error = .ERROR;
+        thread: StashThread.Thread;
+        expect(StashThread.thread_init(*thread, (thread: *StashThread.Thread) -> s64 {
+            other := cast(*Other) thread.data;
+            for 1..20000 {
+                now, found := read_entire_file(tprint("%/.git/refs/stash", other.path), log_errors = false,, temp);
+                if found && now.count >= 40 && now != other.list_before {
+                    repo := open_repository(other.path);
+                    _, error := stash_save(repo, ADA, .{ message = "theirs", paths = .["theirs"] });
+                    other.error = error.code;
+                    close(*repo);
+                    break;
+                }
+                reset_temporary_storage();
+                sleep_milliseconds(1);
+            }
+            return 0;
+        }));
+        thread.data = *other;
+        StashThread.thread_start(*thread);
+        _, error := stash_save(repo, ADA, .{ message = "ours" });
+        // Ours is refused in any case. If theirs was too late, the list is the same.
+        expect(error.code == .CONFLICT && !contains(error.message, "couldn't be removed"), error_text(error));
+        while !StashThread.thread_is_done(*thread, 1000) {}
+        StashThread.thread_deinit(*thread);
+        if other.error == .OK {
+            names: [..] string;
+            names.allocator = temp;
+            for stashes(repo) array_add(*names, copy_string(it.message,, temp));
+            expect(names.count == 1 + earlier, tprint("%", names));
+            if names.count expect(contains(names[0], "theirs"), tprint("%", names));
+            if names.count > 1 expect(contains(names[1], "earlier"), tprint("%", names));
+        } else expect(stash_count(repo) == earlier, tprint("theirs: %", other.error));
+    }
 } @test
