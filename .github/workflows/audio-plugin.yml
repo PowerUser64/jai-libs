@@ -4,9 +4,9 @@ name: audio-plugin
 on:
   push:
     branches: [trunk, "ci/audio-plugin", "ci/au", "ci/vst3-adapter", "ci/plugin-examples", "ci/plugin-gui", "ci/demo-staffpad", "ci/demo-faust-llvm"]
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "tests/build_plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "tests/build_plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -60,6 +60,9 @@ jobs:
       - name: Run the tests, with the test host, under Xvfb
         if: runner.os == 'Linux'
         run: xvfb-run -a jacket test
+      - name: Build small plugins as an author does
+        working-directory: tests/build_plugin
+        run: jacket test
       # The Faust reverb's ahead-of-time archives against libfaust's own JIT and interpreter, sample for sample
       # (tests/faust_aot_check). bindings/faust's archive is fetched as audio-plugin-faust-jit.yml does; the reverb
       # plugin doesn't link it.

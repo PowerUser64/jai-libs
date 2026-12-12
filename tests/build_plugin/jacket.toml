@@ -1,0 +1,5 @@
+[project]
+import-path = ["../../libs", "../../bindings"]
+
+[test]
+paths = ["."]
