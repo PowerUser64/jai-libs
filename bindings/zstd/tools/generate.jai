@@ -31,24 +31,21 @@ main :: () {
     Translate.translate_generated_file("c/module.jai");
 }
 
-// The generator copies C's `?:` in macro constants, which Jai spells `ifx`. zstd has one, ZSTD_HASHLOG_MAX; any other
-// stops this script, so that a new one is looked at rather than broken.
+// C's `?:` in macro constants is `ifx` in Jai. zstd has one whose type matters, ZSTD_HASHLOG_MAX. A `?:` that the generator leaves as it
+// is stops this script, so that it's looked at rather than broken.
 fix_ternaries :: (path: string) {
     text, ok := read_entire_file(path);
     if !ok {
         print("cannot read %\n", path);
         exit(1);
     }
-    FROM :: "ZSTD_HASHLOG_MAX :: (ZSTD_WINDOWLOG_MAX < 30) ? ZSTD_WINDOWLOG_MAX : 30;";
-    FROM_045 :: "ZSTD_HASHLOG_MAX :: ifx (ZSTD_WINDOWLOG_MAX < 30) then ZSTD_WINDOWLOG_MAX else 30;";   // 0.45.0's generator writes the ifx itself
-    // An int in C. Without a cast, two whole numbers in an ifx have another type on the official compiler.
-    TO :: "ZSTD_HASHLOG_MAX :: cast(s32) (ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30);";
-    if !contains(text, FROM) && !contains(text, FROM_045) {
-        print("expected ZSTD_HASHLOG_MAX with a choice between two numbers\n");
+    FROM :: "ZSTD_HASHLOG_MAX :: ifx (ZSTD_WINDOWLOG_MAX < 30) then ZSTD_WINDOWLOG_MAX else 30;";
+    if !contains(text, FROM) {
+        print("expected \"%\" in the output\n", FROM);
         exit(1);
     }
-    text = replace(text, FROM, TO);
-    text = replace(text, FROM_045, TO);
+    // An int in C. Without a cast, an ifx of two whole numbers may have another type on the official compiler.
+    text = replace(text, FROM, "ZSTD_HASHLOG_MAX :: cast(s32) (ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30);");
     for line: split(text, "\n") {
         code := line;
         comment := find_index_from_left(code, "//");
