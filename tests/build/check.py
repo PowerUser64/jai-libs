@@ -719,7 +719,12 @@ def kill(p):
     else:
         # Not waited for yet, so its ID is its own, and started as the leader of a session: see own_group.
         own = {0, 1, os.getpid(), os.getppid(), os.getpgrp(), os.getpgid(os.getppid())}
-        if p.returncode is None and p.pid not in own and os.getpgid(p.pid) == p.pid: os.killpg(p.pid, signal.SIGKILL)
+        try: group = os.getpgid(p.pid)
+        except ProcessLookupError: group = None   # macOS says so of one that has ended by itself and isn't waited for yet. Linux still knows its group
+        if group is None:
+            try: p.wait(timeout=10)
+            except subprocess.TimeoutExpired: check(False, f"nothing was signalled: {p.pid} has no group, and doesn't end"); sys.exit(1)
+        elif p.returncode is None and p.pid not in own and group == p.pid: os.killpg(p.pid, signal.SIGKILL)
         else: check(False, f"nothing was signalled: {p.pid} doesn't lead a group that this script made")
     p.wait()
 
