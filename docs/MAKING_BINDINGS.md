@@ -134,6 +134,9 @@ Run it with `jaic tools/generate.jai -interp`. Calling it from `#run` failed in 
 | `long` and `wchar_t` differ on Windows | Generate per platform or patch those fields, with Windows-only layout asserts |
 | Headers under `/usr/include` are treated as system headers and omitted | Vendor the headers |
 | `va_list` functions are stripped | Wrap in C, or use a `*void` parameter in callbacks and test on each platform |
+| `SomeFcn*`, where the header has `typedef void SomeFcn(...)` (a function type, not a pointer), was written as `*SomeFcn` before 0.45.0 | It's `SomeFcn` in Jai. Someone who follows `*SomeFcn` passes a pointer to a variable, and C jumps into it. Check with the header, and don't hide it with `xx` in the wrapper |
+
+Never edit `c/module.jai` by hand: change `tools/generate.jai`. The `generated` workflow fails when the committed file isn't what the generator writes. To see for yourself, run `jaic tools/check_generated.jai -interp -- <lib>` from the repo root.
 
 ## 5. Write the API
 
@@ -142,9 +145,7 @@ This is what makes it a binding worth using. `module.jai` loads the generated co
 ```jai
 #import "Basic";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai"; // C, the generated code
 
 Thing :: struct { handle: *C.thing; }
 
@@ -305,15 +306,10 @@ The test for every decision: would someone who didn't know this wraps C guess it
 ### Layout of the raw API
 
 - The generated code goes in `<lib>/c/module.jai`, with `link.jai` beside it.
-- `C` is private:
-
-  ```jai
-  #scope_module
-  C :: #import,file "c/module.jai";
-  #scope_export
-  ```
+- `module.jai` says `#load "raw.jai";`, which imports that module as `C`, privately. Copy the file from another binding and change the name in it, nothing else: `tests/raw_modules` compares them all.
 
 - Users who want raw calls import it under the name they choose: `C :: #import "sqlite/c";`. It's the same module, so `db.handle` passes straight to it. Say so at the top of `module.jai`.
+- **The raw module.** On Jacket, a module is the same however it's imported. The official compiler takes `#import "sqlite/c"` and `#import,file "c/module.jai"` for two modules with types of their own, so a program's raw call can't take the library's handle. On Jacket `raw.jai` imports by file. On the official compiler it imports by name if the first `sqlite/c` on the import path is this library's own folder, with links resolved, and by file otherwise and when it can't tell. Of seven forms tried on the official compiler (round 9, linux-x64), only a search of the import path gave one module to a program that uses an import path and to one that imports the library by its folder. With an import path that holds it, write `#import "sqlite/c"`; with the library imported by folder, `#import,dir "deps/sqlite/c"`.
 - Public signatures don't name `C.*` types, except in an advanced section marked as such.
 - Don't put raw names at the top level, because they'd show up in plain imports.
 

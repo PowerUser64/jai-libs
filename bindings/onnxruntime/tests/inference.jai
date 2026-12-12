@@ -176,8 +176,8 @@ runs_every_element_type :: (t: *Test) {
         require_equal(c.count, 4);
         for c expect_equal(it, a[it_index] != b[it_index]);
     }
-    // float16: Add, with values whose sums are exact in half precision.
-    {
+    // float16: Add, with values whose sums are exact in half precision. Jacket has the type, and the official compiler doesn't.
+    #if #exists(float16) {
         session, error := open_session(binary_model("Add", .FLOAT16, .FLOAT16, .[4]));
         defer close(*session);
         require(error.kind == .NONE, error_text(error));
@@ -238,6 +238,7 @@ runs_every_element_type :: (t: *Test) {
     }
 } @test
 
+#if #exists(float16) {
 converts_between_types :: (t: *Test) {
     // Cast float32 to float16 rounds to nearest even. Expected bits from Python's struct 'e' (IEEE half).
     session, error := open_session(unary_model("Cast", .FLOAT, .FLOAT16, .[4], .[.{ name = "to", i = cast(int) Ort_Element_Type.FLOAT16 }]));
@@ -256,6 +257,7 @@ converts_between_types :: (t: *Test) {
     expect_equal(cast,force(u16) y[2], 0x7c00); // infinity
     expect_equal(cast,force(u16) y[3], 0x868e);
 } @test
+}
 
 copies_when_asked :: (t: *Test) {
     session, error := open_session(add_model());

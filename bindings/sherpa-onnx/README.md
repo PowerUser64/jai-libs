@@ -222,7 +222,7 @@ Piper voices no longer use espeak-ng in this version of sherpa-onnx, so they nee
 | `open_resampler(from, to)`, `resample(r, samples, flush = false)` | Changing the sample rate, with a `Sherpa_Resampler` |
 | `sherpa_version()`, `sherpa_onnxruntime_version()`, `sherpa_git_sha1()` | |
 
-The raw C API is in `Sherpa_C`, with `SherpaOnnx` stripped from its names, for example `Sherpa_C.CreateOfflineRecognizer`. `x.handle` passes straight to it. (`#import "sherpa-onnx/c"` finds the same declarations, but with the official compiler its types are different ones.) Punctuation, audio tagging, diarization, denoising, source separation, language identification, forced alignment and diacritization are reachable that way; `to_c(config)` converts the configs above for it.
+The raw C API is in `Sherpa_C`, with `SherpaOnnx` stripped from its names, for example `Sherpa_C.CreateOfflineRecognizer`. `x.handle` passes straight to it. (`#import "sherpa-onnx/c"` is the same module, if the import path has this binding.) Punctuation, audio tagging, diarization, denoising, source separation, language identification, forced alignment and diacritization are reachable that way; `to_c(config)` converts the configs above for it.
 
 ### Using it at compile time
 

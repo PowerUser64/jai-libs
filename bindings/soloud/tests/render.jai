@@ -616,7 +616,7 @@ lofi_quantizes :: (t: *Test) {
     defer array_free(samples);
     wav := wav_from_samples(samples);
     defer close(*wav);
-    filter := make_lofi_filter(RATE, 2); // 2 bits: at most a handful of distinct levels
+    filter := make_lofi_filter(cast(float32) RATE, 2); // 2 bits: at most a handful of distinct levels
     defer close(*filter);
     set_filter(wav, 0, filter);
     play(engine, wav, volume = 1, pan = -1);

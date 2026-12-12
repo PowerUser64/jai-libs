@@ -17,7 +17,7 @@ sin_cos :: (x: float32) -> sin: float32, cos: float32 #no_context {
 
     d := cast(float64) x;
     magnitude := ifx d < 0 then -d else d;
-    if !(magnitude < 1.0e9) return x - x, x - x; // NaN, like sinf(infinity)
+    if !(magnitude == magnitude && magnitude < 1.0e9) return x - x, x - x; // NaN, like sinf(infinity)
 
     v := d * TWO_OVER_PI;
     ki := cast(int) (v + (ifx v < 0 then -0.5 else 0.5));
@@ -168,7 +168,8 @@ next :: (m: *Mt19937) -> u32 #no_context {
 
 uniform_float :: (m: *Mt19937, low: float32, high: float32) -> float32 #no_context {
     while true {
-        canonical := (cast(float32) next(m)) / 4294967296.0;
+        // Divided by 2^32 in two steps, each exact: the official compiler makes `/ 4294967296.0` a float64.
+        canonical := (cast(float32) next(m)) / 65536 / 65536;
         if canonical < 1 return canonical * (high - low) + low;
     }
     return 0;

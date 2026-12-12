@@ -22,7 +22,7 @@ main :: () {
     }
 
     osc: Poly_Blep_Oscillator;
-    init(*osc, RATE, 220, .SAW);
+    init(*osc, cast(float64) RATE, 220, .SAW);
     hiss: Pink_Noise;
     init(*hiss, seed = 1);
     gain := db_to_amplitude(-12.0);
@@ -61,7 +61,7 @@ main :: () {
     assert(ok && format.nChannels == 2 && format.nSamplesPerSec == RATE && format.wBitsPerSample == 16);
     assert(samples.count == pcm.count * 2);
     level: Envelope_Follower;
-    init(*level, RATE, attack_ms = 1, release_ms = 300);
+    init(*level, cast(float64) RATE, attack_ms = 1, release_ms = 300);
     peak: float;
     for left peak = max(peak, tick(*level, it));
     print("wrote % (% frames, % bytes), peak level % dB\n", path, frames, bytes.count, formatFloat(amplitude_to_db(peak), trailing_width = 1));

@@ -4,7 +4,7 @@
 #import "sqlite";
 #import "sqlite/orm";
 
-Status :: enum u8 { ACTIVE; BANNED = 5; }
+Status :: enum u8 { ACTIVE; BANNED :: 5; }
 
 Org :: struct @table(orgs) {
     id:   s64;    @primary_key

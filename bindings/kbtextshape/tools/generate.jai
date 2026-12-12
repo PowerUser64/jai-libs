@@ -6,6 +6,7 @@
 #import "File";
 #import "String";
 #import "Bindings_Generator";
+#load "../../../tools/reserved_names.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 // `kbts_break` would become `break`, a keyword.
@@ -31,8 +32,10 @@ main :: () {
     array_add(*o.strip_prefixes, "KBTS_");
     o.visitor = visitor;
     o.footer = "#scope_file\n#load \"link.jai\";\n";
-    if !generate_bindings(o, "c/module.jai") exit(1);
-    Translate.translate_generated_file("c/module.jai");
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
+    rename_reserved_names_in_file(raw);
+    Translate.write_generated_from("c/module.jai", raw);
     write_public_enums();
 }
 

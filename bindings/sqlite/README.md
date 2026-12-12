@@ -975,6 +975,8 @@ The raw C API is in `Sqlite_C`, without SQLite's prefix: `Sqlite_C.db_status(db.
 
 `#import "sqlite/c"` also finds these declarations. With Jacket its types are the same ones. With the official compiler they aren't, and the handles don't pass to them, so use `Sqlite_C`.
 
+**Changed after 3.54.1-1:** `C.io_methods_1` and `C.file.io_methods` are `C.io_methods`, as in C.
+
 `for` over `rows` (and the ORM's `each` and `transaction`) needs a plain `#import`, or a local `using`, as a named import doesn't reach the iterator.
 
 ### Callbacks and context

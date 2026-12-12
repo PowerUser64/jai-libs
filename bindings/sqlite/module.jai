@@ -30,9 +30,7 @@
 //
 // The raw C API is in [Sqlite_C], without SQLite's prefix: `Sqlite_C.libversion()`, `Sqlite_C.db_status(db.handle, ...)`.
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // The raw C API. The handles of this module pass straight to it.
 // It's the module used here, imported again under a name for users. Importing it from outside, by another path, gives other

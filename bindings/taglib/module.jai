@@ -32,9 +32,7 @@
 #import "Basic";
 #import "String";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // What went wrong, for callers who branch on it.
 Taglib_Error_Kind :: enum u8 {

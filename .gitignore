@@ -42,3 +42,5 @@ target/
 *.actual
 # What the Windows linker leaves beside a program, such as tools/fetch.bin
 *.exp
+# Compiled Python
+__pycache__/

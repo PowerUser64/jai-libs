@@ -12,6 +12,9 @@
     "over several lines"
 );
 #if OS == .WINDOWS  #assert(size_of(*void) == 8, "in a branch that may not be compiled");
+TEXT_END :: #string END
+ENDING isn't the end. #assert(true, "still text");
+END
 main :: () {
     #assert(type_of(1) == s64, "in a procedure");
     if false #assert(true, "é"); else print("#assert(1, \"in a string\")\n");
@@ -42,6 +45,9 @@ END
     "over several lines"
 ;
 #if OS == .WINDOWS  #assert size_of(*void) == 8 "in a branch that may not be compiled";
+TEXT_END :: #string END
+ENDING isn't the end. #assert(true, "still text");
+END
 main :: () {
     #assert type_of(1) == s64 "in a procedure";
     if false #assert true "é"; else print("#assert(1, \"in a string\")\n");

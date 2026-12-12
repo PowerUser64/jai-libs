@@ -1,7 +1,8 @@
 # translate
 
-Turns Jai that Jacket accepts into Jai that the official compiler accepts too, by editing the source text in place. Comments and layout stay. Every result still
-compiles on Jacket, so there is one source for both compilers.
+Turns Jai that Jacket accepts into Jai that the official compiler accepts too, by editing the source text in place. Comments and layout stay. The result is meant to
+compile on Jacket too and do the same there, so that there's one source for both compilers. The fixtures are compiled before and after to check that, and so was what has been
+translated in this repository. The command doesn't compile its results: run the tests of what you translate.
 
 It runs on Jacket only. Nobody here can run the official compiler. What it accepts is known from reports: small programs ("probes", and from round 6 whole
 libraries) that a beta user's agent runs there. "Round 7, question ifx_literals" in a comment means such a program and its result.
@@ -13,6 +14,14 @@ jaic tools/translate/translate.jai - -output ../out .          # a whole transla
 cd tools/translate && jacket test                              # its tests
 ```
 
+A relative path is taken from where you start the command. The compiler runs the program in `tools/translate`, so only the variable `PWD` says where that was. Shells other than
+`cmd` and PowerShell set it. Where it's missing or can't be right, a relative path is refused: give the whole one.
+
+Files are written whole or not at all. With `-output`, the copy is made as `<folder>.translate-part` and gets its name when it's complete. If a run fails, delete that folder yourself.
+
+The probes in `tests/official/` hold rejected forms on purpose. `kept.txt` lists them, with the rules that would change each, and they're left as they are. One that no longer holds
+what its line says makes the exit code 1.
+
 `translate.jai` lists the options and exit codes. `report.jai` describes the report's lines.
 
 In a program:
@@ -20,7 +29,11 @@ In a program:
 ```jai
 Translate :: #import,dir "../../../tools/translate";
 t := Translate.translate_text(text, "c/module.jai");         // t.text, t.changes, t.problems
-Translate.translate_generated_file("c/module.jai");          // for a generator: exits with 1 if anything is left
+
+// For a generator. The committed file is only written when all of it could be translated; otherwise this exits with 1.
+raw := Translate.raw_output();                               // .build/generated.jai
+if !generate_bindings(o, raw) exit(1);
+Translate.write_generated_from("c/module.jai", raw);         // or write_generated("c/module.jai", text)
 ```
 
 ## Compiling a file runs its `#run`
@@ -28,6 +41,9 @@ Translate.translate_generated_file("c/module.jai");          // for a generator:
 To ask the compiler, the command compiles your programs and modules without output. That runs their compile-time code, with whatever that does. Running it over
 `libs/audio-plugin` left a `moduleinfo.json` in `tools/translate`, because a plugin's `#run` writes one in the working folder. So without `-write` the command itself
 writes nothing, but code it compiles may. Use `-text_only` for code you don't trust, and look at `git status` afterwards.
+
+A program that fails on this system isn't compiled for the others. Such a library is `unknown` in the report. Besides the missing facts, there's another reason: compiling two libraries that read files
+in a `#run` behind an `#if` for another system ended Jacket 0.45.0 itself. Then there's no report at all, so a script has to take a missing report for `unknown`, whatever the exit code.
 
 Programs that build other programs (`#run,stallable`, or `compile_time_command_line`) aren't compiled, since they would do their work, or call `exit` and end the
 translator. They're listed as `failed` in the report.
@@ -71,15 +87,24 @@ types in a concrete body.
 | Missing or wrong | What we do |
 | --- | --- |
 | Nothing for a `#if` branch that isn't taken | compile for three systems; elsewhere use the text if it settles the question, else report `UNDECIDED` |
-| Nothing for `#assert`, `#run`, `#load`, `#import`, `#library` outside a procedure | those rules use tokens |
+| Nothing for `#assert`, `#run`, `#load`, `#import` outside a procedure | those rules use tokens |
 | `#assert(a, "b")` and `#assert a "b"` give the same node | tokens |
 | A call's `resolved_procedure_expression` is the **first overload**, whichever is called, in concrete code too | how many values a call returns comes from `procedure_expression.type`, which is right. Whose `New` is called is believed only if the program has no procedure of that name |
 | `B.New(...)` through a named import has no resolved procedure | `whose_procedure` looks for the file's only `B :: #import "Basic";` |
+| An integer where a float is wanted gets the float's type on its node | its declaration has its own. `nature_of` works out what an expression is by itself |
 | A polymorphic procedure's own body has no types, or guesses; its instances are right, but they're only the ones this program makes | everything from a polymorphic body or struct is marked unknown, and stays so |
 | Code in strings (`#insert` of text, templates, `add_build_string`) | not looked at. `left_out` in the report says so |
 | A module imported by another is checked only where it's used | each file is compiled as part of a program of its own |
+| A library (`m :: #system_library "m";`) is a declaration of a PLACEHOLDER | enough to say for which systems it was compiled, under a condition such as `#if WIN` |
 | A program that fails to compile gives what was checked before the error, perhaps nothing | listed as `failed`; the rules fall back on the text |
+| What holds for one system may not for another: `Word` can be a `u32` on one of them | facts count only where a program with the file compiled for every system that the code is for (`facts_are_complete`). Otherwise, and with `-host_only`, it's `UNDECIDED` |
 | A failed workspace makes the whole compile exit with 1, and can't be reset | accepted: the command finishes its work first |
+
+### The names of new variables
+
+`return f();` becomes `count, ok := f(); return count, ok;`, with the names of the results. But a `defer`, a macro, inserted text or the body of a loop may read a variable of such a name
+afterwards, and would then get the new one. Where the procedure has any of those, or the compiler couldn't say, the variables are called `forwarded_count` and so on. If the file has such a name
+already, the place is reported and stays.
 
 ## Adding a rule
 
@@ -87,14 +112,15 @@ The `ifx` rule (`IFX_LITERALS`) as the example. `return ifx yes then 2 else 0;` 
 
 1. **Evidence.** Find the probe or library run that shows the official compiler's answer, and one that shows the replacement works on both. Use only the generated
    sections of a report, never its notes. No evidence, no edit: such a form is reported as `UNPROBED`, or left alone. Here: "Number signedness mismatch. Type wanted: u8; type
-   given: s64." (round 7, question ifx_literals), and `cast(s32) ifx ...` in sherpa-onnx's `config.jai`, which type-checks there.
+   given: s64." (round 7, question ifx_literals), and `(ifx m.detach then cast(u32) 2 else 0)` in midi's `ump.jai`, which passes there (round 8).
 2. **Name it** in the enum `Rule`, with a comment: before, after, evidence, and whether it uses tokens or the compiler, and why.
-3. **Tokens or facts?** Use tokens if the text alone settles it. Here it doesn't: the same `ifx` in a place that wants an `s64` is fine. So `facts.jai` notes the type of each
-   `ifx` (`note_node`, table `ifxes`), and `ifx_type` reads it.
+3. **Tokens or facts?** Use tokens if the text alone settles it. Here it doesn't: the same `ifx` in a place that wants an `s64` is fine. And whether `lower` in `ifx c then lower else 0`
+   is a constant is for the compiler to say. So `facts.jai` notes the type of each `ifx` between constants (`note_node`, table `ifxes`), and `ifx_type` reads it.
 4. **The undecided case.** Without facts for a place, report `UNDECIDED`. That also makes `wanted_facts` ask for the program to be compiled. A rule that stays silent without
-   facts makes `nothing_found` untrue.
-5. **The edit.** Change as little as possible: insert `cast(u8) (` and `)`, so comments in between survive. Edits may nest but not overlap. Think of what stands around it: here, an
-   `ifx` that has a cast already, one inside another, and the right side of a shift.
+   facts makes `nothing_found` untrue. If the text gives no reason to report a place, but the compiler might, set `asks_compiler` instead: then the program is compiled and nothing is said. That has a price in memory
+   and time, so only where something could come of it.
+5. **The edit.** Change as little as possible: insert `cast(u8) ` before the value, so comments around it survive. Edits may nest but not overlap. Think of what stands around it: here, an
+   `ifx` that has a cast already, one inside another, the right side of a shift, and `1 << 9`, which needs parentheses for its cast.
 6. **Call it** from `apply_rules`, in the `case` for its token.
 7. **Fixtures.** Add `fixtures/<name>.txt`: the text before, a line `---- after ----`, the text after. Mark what is reported with `// problem: <kind> <rule>` on its line. Put in what must stay
    untouched, with the same form in a string and a comment. Add an `#assert #run check()` that gives the same answer before and after. Then add the name to `FIXTURES` in `translation.jai`. Each fixture
@@ -120,28 +146,55 @@ conversion took 31 GB. So the command refuses more than 40 programs without `-la
 
 | Run | Memory | Time |
 | --- | --- | --- |
-| one library | 0.3 to 2.7 GB | 0.2 to 10 s |
-| every library, one process each, one after another | 2.7 GB at most | about a minute |
+| one library | 0.3 to 6 GB, sqlite 12 GB | 0.2 to 30 s |
+| every library, one process each, one after another | 12 GB at most | 5 minutes |
 | `-text_only` over the repository | 0.3 GB | 8 to 25 s |
-| the tests | 6.5 GB | 35 s |
+| the tests | 8 GB | 30 s |
 
-Name a library or two at a time. The report's `with_uses` needs the libraries that a library imports in the same run, and says `unknown` without them.
+Code with floats in it is always compiled, since only the types show where an integer is given for a float. Name a library or two at a time, and of sqlite one folder. audio-plugin has more than 40 programs: name its folders one by one, or only what users import (3.7 GB), as `tools/official_status` does. The report's `with_uses` needs the libraries that a library imports in the same run, and says `unknown` without them.
 
 ## What the official compiler does differently
 
 Each rule's comment in `rules.jai` has the evidence for its difference. Also shown, with no rule here:
 
-- **NaN, in compiled code** (round 8, probes `nan_*`, for float32 and float64). With `x` a NaN, `x != x` is false as a value, though `if x != x` is taken. `x == x` is false both ways, so
-  `!(x == x)` is right on both compilers. `x < x`, `x <= x`, `x > x` and `x >= x` are true as values; nothing is known to replace those. In `#run` all of them are right (probes `nan_compared_in_run_*`).
-  A rule is planned: `x != x` becomes `!(x == x)` where `x` has no side effects. The orderings are to be left alone.
+- **NaN, in compiled code** (linux-x64; round 8, probes `nan_*`, and round 9, probes `nan_condition_*`). With `x` a NaN:
+
+  | | |
+  | --- | --- |
+  | `x != x` | false as a value, though `if x != x` is taken |
+  | `x == x` | false however it's used, so `!(x == x)` is right |
+  | `x > 0` and the other ordered ones, alone as the condition of `if`, `while` or `ifx` | right |
+  | the same as a value, beside `&&` or `\|\|`, or after `!` | comes out true: `if x > 0 && yes` is taken, `if !(x > 0)` isn't |
+
+  In `#run` all of them are right. The rule `NAN_COMPARISON` writes `!(x == x)` for `x != x`, also beside `&&` and after `!`, where the compiler says that `x` is a float. Elsewhere, as in a polymorphic procedure, it's reported. **Ordered comparisons are neither changed nor reported.** Most never see a NaN, and a report of every
+  `x > 0 && y` would hide the rest. Each report says so in a `left_out` line. A check that refuses a NaN, as `if !(ratio > 0) return error;`, has to be found and written differently by hand: soxr's fails there for that reason. So is
+  `x != y` left alone where only one of them is a NaN, which no probe has asked about.
 - `#insert,scope(call) "name"` as an expression, without a semicolon in the text: "Semicolon expected after expression" (round 6). With one, `"name;"`, it works (round 7, probes `insert_scope_call_semicolon` and
   `insert_scope_exists_semicolon`). The ORM builds such code in strings.
 - A module reached by name and by `#import,file` is two modules, with two sets of types (round 6, question same_module_twice).
+- `ifx` between two `#foreign` procedures: "Internal compiler error" (round 9, sodium/tests/dispatch.jai:63).
+- `canonical := (cast(float32) n) / 4294967296.0;` is a float64 (round 9, staffpad-timestretch/math.jai:172). Other long numbers, as `/ 32768.0`, pass, so what makes the difference isn't known.
 - What `#run` prints before `exit` can be lost (round 6, probes `exit_*`).
 
-Whole libraries that pass there (round 8): sherpa-onnx, midi and blake3, in what the round's kit has. ebur128 fails one test, of NaN, for the reason above.
+Whole libraries that passed there in round 8: sherpa-onnx, midi and blake3. ebur128 failed one test, of NaN, for the reason above. In round 9 whisper, llama, opus, taglib, font, lv2, clap and ebur128 passed, with what could be tested there. That was the code in the round's kits, which isn't the same as
+on this branch: none of these libraries has been run there as it is here.
 
 Passed there, so they need no rule (round 7): slash imports such as `#import "library/c"`, `\%` in a format string, `(cast(*Type) *info).*`, and `#import "Extensions/Testing"` when a module of ours
 has that name.
 
-`nothing_found` in a report means that no rule found a reason why a library wouldn't work. Only a run on the official compiler shows that it does.
+In a report, `not_translated_yet` is a library whose only findings are edits that weren't written, because the command only showed them. A file that can't be read, or isn't read as Jai, makes its library
+`unknown`. `nothing_found` means that no rule found a reason why a library wouldn't work.
+**It isn't proof that it works**: only a run on the official compiler is. The report and the command say so too.
+
+## Known misses
+
+These forms are rejected there, or come out wrong, and no rule finds them. Each `left_out` line of a report names one.
+
+- Ordered comparisons with a NaN (above), and `(x) != x` or `(x + 1) != x + 1`, where only one side has brackets.
+- An integer where a float is wanted, if it's a loop variable or a member that comes through `using`; as the default of a member or a parameter; in a literal at file level; and in a file with neither `float` nor a decimal number, since such
+  a file isn't compiled for this.
+- `.{}` for a fixed array as a global, a constant or a default, or inside another literal.
+- A member, a local variable or a result with the name of its type. For parameters it's reported.
+- A name that one of our modules shares with a standard one: `Complex`, with `#import "Math"` beside `#import "dsp"` (round 9).
+- What stopped realtime and staffpad-timestretch in round 9. In realtime, a name declared under `#if #exists(BUILD_OS) && ...` couldn't be resolved, and then `Allocator` wasn't found either. In staffpad-timestretch, a float64 was
+  given where a float32 is wanted.

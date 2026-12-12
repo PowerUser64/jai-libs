@@ -5,7 +5,7 @@
 //     jaic tools/official_status/status.jai - -digest <folder>   # print the digest of a library's code, for rounds.txt
 //
 // It runs tools/translate on one library after another, each in a process of its own (5.3 GB for sqlite, the largest), which asks Jacket's compiler. That needs the
-// archives of the libraries in NEEDS_ARCHIVE: `jaic build.jai -interp -- libs ffmpeg git2 sherpa-onnx sqlite zstd`. The rest comes from facts.txt and rounds.txt.
+// archive of every library that has one: `jaic build.jai -interp -- libs`. The rest comes from facts.txt and rounds.txt.
 //
 // Line numbers aren't on the page, so moving code doesn't make the check fail.
 #import "Basic";
@@ -17,8 +17,6 @@
 #import "String";
 #import "System";
 #load "../sha256.jai";
-
-NEEDS_ARCHIVE :: string.["ffmpeg", "git2", "sherpa-onnx", "sqlite", "zstd"];
 
 #run,stallable {
     set_build_options_dc(.{do_output = false});
@@ -85,7 +83,7 @@ make_page :: (write: bool) {
 
 // Runs tools/translate on one library, and keeps what it says about the code that users import.
 ask :: (library: *Library) {
-    if array_find(NEEDS_ARCHIVE, library.name) && !file_exists(tprint("%/lib", library.folder)) fail("% has no lib/: its archive is needed to ask the compiler", library.name);
+    if contains(read_entire_file(tprint("%/jai-libs.toml", library.folder)), "\narchive") && !file_exists(tprint("%/lib", library.folder)) fail("% has no lib/: its archive is needed to ask the compiler", library.name);
     folder := tprint("%/tools/official_status/.build", root);
     make_directory_if_it_does_not_exist(folder, recursive = true);
     report := tprint("%/%.report", folder, library.name);
@@ -93,19 +91,32 @@ ask :: (library: *Library) {
     stray := tprint("%/tools/translate/moduleinfo.json", root);   // audio-plugin's #run writes it in the working folder
     had_stray := file_exists(stray);
     defer if !had_stray && file_exists(stray) file_delete(stray);
-    result, out, err := run_command(get_path_of_running_executable(), tprint("%/tools/translate/translate.jai", root), "-", "-quiet", "-no_problems", "-report", report, library.folder,
+    // Not the tests and examples: they aren't on the page, and of audio-plugin's there are more than the translator compiles in one process.
+    command: [..] string;
+    array_add(*command, get_path_of_running_executable(), tprint("%/tools/translate/translate.jai", root), "-", "-quiet", "-no_problems", "-report", report);
+    for imported_files(library.folder) array_add(*command, tprint("%/%", library.folder, it));
+    result, out, err := run_command(..command,
         working_directory = folder, capture_and_return_output = true);
     text, ok := read_entire_file(report, log_errors = false);
-    if !ok { fail("tools/translate wrote no report for %: exit code %\n%", library.name, result.exit_code, err); return; }   // it can end early with 0
+    if !ok {
+        // The compiler can end while it compiles a program, also with 0. Then nothing is known about the library, and the others are still looked at.
+        print("tools/translate wrote no report for %: exit code %\n%\n", library.name, result.exit_code, err);
+        add_problem(library, false, "`tools/translate` ended before it could say anything about it", "nobody yet");
+        return;
+    }
     asked, found := false, false;
     for split(text, "\n") {
         f := split(it, "\t");
         if f[0] == "asked" && f[1] == "compiler" asked = true;
         if f[0] == "library" && f[1] == library.name found = true;
         if f[0] == "uses" && f[1] == library.name array_add(*library.uses, f[2]);
-        if f[0] != "left" || f[1] != library.name || f[2] != "module" continue;
-        who := "nobody yet";
-        for w: facts if w[0] == "who" && w[1] == library.name && contains(f[6], w[2]) { who = w[3]; who_used[it_index] = true; }
+        // `pending` is what tools/translate could write by itself, and hasn't been written. Without it, a library whose verdict is `not_translated_yet` looks as if nothing was found.
+        pending := f[0] == "pending";
+        if (f[0] != "left" && !pending) || f[1] != library.name || f[2] != "module" continue;
+        text_of_it := ifx pending then f[5] else f[6];
+        who := ifx pending then "`tools/translate -write`" else "nobody yet";
+        for w: facts if w[0] == "who" && w[1] == library.name && contains(text_of_it, w[2]) { who = w[3]; who_used[it_index] = true; }
+        if pending { add_problem(library, true, pending_message(f[3]), who); continue; }
         message := short_message(f[6]);
         if library.name == "sqlite" && begins_with(f[5], "orm/") message = sprint("ORM only: %", message);
         add_problem(library, f[3] == "known", message, who);
@@ -113,9 +124,19 @@ ask :: (library: *Library) {
     if !asked || !found fail("tools/translate's report for % isn't one: asked=% found=%", library.name, asked, found);
 }
 
+pending_message :: (rule: string) -> string {
+    if rule == {
+        case "ENUM_VALUE";       return "enum members are written with `=`, which is refused there";
+        case "IFX_LITERALS";     return "an `ifx` between whole numbers where another type is wanted";
+        case "INTEGER_TO_FLOAT"; return "a whole number is given where a float is wanted";
+    }
+    return sprint("a form that `tools/translate` can change (%)", rule);
+}
+
 // Without the source's numbering, and what follows from the type of place.
 short_message :: (message: string) -> string {
-    if contains(message, "an ifx between integer literals") return "an `ifx` between whole numbers, whose type may be another there";
+    if contains(message, "an ifx between integer constants") return "an `ifx` between whole numbers, whose type may be another there";
+    if contains(message, "has the name of its type") return "a parameter has the name of its own type, as in `_context: *_context`";
     found, left := split_from_left(message, " (entr");
     return ifx found then left else message;
 }
@@ -145,18 +166,17 @@ read_fields :: (name: string) -> [..] Fields {
     for split(replace(text, "\r\n", "\n"), "\n") if it.count && it[0] != #char "#" {
         fields: Fields;
         for split(it, "\t") array_add(*fields, it);
-        wanted := ifx fields[0] == "fact" then 7 else ifx fields[0] == "who" then 4 else ifx fields[0] == "round" then 13 else ifx fields[0] == "since" then 4 else 0;
+        wanted := ifx fields[0] == "fact" then 7 else ifx fields[0] == "who" then 4 else ifx fields[0] == "round" then 13 else ifx fields[0] == "since" then 5 else 0;
         if fields.count != wanted fail("%: % fields, not %: %", name, fields.count, wanted, it);
         else array_add(*result, fields);
     }
     return result;
 }
 
-// The .jai files that users import: names and contents, whatever the line ends. Lines that are only a comment, empty lines and the message about a missing archive don't count.
-digest :: (folder: string) -> string {
-    files := file_list(folder, recursive = true, follow_directory_symlinks = false);
+// The .jai files that users import, relative to the folder.
+imported_files :: (folder: string) -> [] string {
     relative: [..] string;
-    for files {
+    for file_list(folder, recursive = true, follow_directory_symlinks = false) {
         path := replace(it, "\\", "/");
         rest := slice(path, folder.count + 1, path.count - folder.count - 1);
         if !ends_with(rest, ".jai") continue;
@@ -164,9 +184,15 @@ digest :: (folder: string) -> string {
         for split(rest, "/") if array_find(string.["tests", "tools", "examples", "benches", "lib", "target"], it) || begins_with(it, ".") skip = true;
         if !skip array_add(*relative, rest);
     }
+    return quick_sort(relative, compare_strings);
+}
+
+// Of what users import: names and contents, whatever the line ends. Lines that are only a comment, empty lines and the message about a missing archive don't count.
+digest :: (folder: string) -> string {
+    relative := imported_files(folder);
     if !relative.count { compiler_report(tprint("status.jai: no code found in %. Give an absolute path", folder)); return ""; }
     b: String_Builder;
-    for path: quick_sort(relative, compare_strings) {
+    for path: relative {
         text, ok := read_entire_file(tprint("%/%", folder, path));
         print_to_builder(*b, "%\n", path);
         for split(replace(text, "\r\n", "\n"), "\n") {
@@ -214,9 +240,15 @@ page_text :: () -> string {
             evidence = sprint("Round %, %. Tests: % passed, % failed, % skipped. %. Archive: %", r[2], r[4], r[6], r[7], r[8], r[12], r[11]);
             now := digest(library.folder);
             if now != r[9] {
-                if standing == .WORKS standing = .CHANGED;
                 why := "The code has changed since";
-                for rounds if it[0] == "since" && it[1] == library.name && it[2] == now { why = it[3]; since_used[it_index] = true; }
+                only_comments := false;
+                for rounds if it[0] == "since" && it[1] == library.name && it[2] == now {
+                    if it[3] != "code" && it[3] != "comments" fail("rounds.txt: % since is % and has to be code or comments", library.name, it[3]);
+                    only_comments = it[3] == "comments";
+                    why = it[4];
+                    since_used[it_index] = true;
+                }
+                if standing == .WORKS && !only_comments standing = .CHANGED;
                 evidence = sprint("%. **%**", evidence, why);
             }
         }

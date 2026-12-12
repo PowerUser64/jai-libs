@@ -17,6 +17,11 @@ REALTIME_CACHE_LINE :: 128;
 // order and which a probe found in it (one thread, 8-byte integers, linux-x64). `order` is the weakest order that is correct at each call, so a stronger one is
 // correct too, and Jacket's plain atomics are SEQ_CST, the strongest. What order the official compiler's have is not
 // documented where we can read it: see "Memory orderings" in the README. BUILD_OS is a name only Jacket declares.
+//
+// Atomics is imported here and not inside the #if, where only the second half needs it: an import there that adds names to this scope could add BUILD_OS, so the
+// official compiler can't settle the #exists. That's how we read its errors from round 9 ("blocked by an inserter that could not complete").
+#import "Atomics";
+
 #if #exists(BUILD_OS) && REALTIME_TEST_MUTANT != VARIANT_PLAIN_ATOMICS {
     atomic_load_order :: (pointer: *$T, order: s64) -> T #intrinsic;
     atomic_store_order :: (pointer: *$T, value: T, order: s64) #intrinsic;
@@ -25,7 +30,6 @@ REALTIME_CACHE_LINE :: 128;
     atomic_compare_exchange_order :: (pointer: *$T, expected: T, value: T, orders: s64) -> (bool, T) #intrinsic;
     ORDERED_ATOMICS :: true;
 } else {
-    #import "Atomics";
     ORDERED_ATOMICS :: false;
     atomic_load_order :: inline (pointer: *$T, order: s64) -> T { return atomic_load(pointer); }
     atomic_store_order :: inline (pointer: *$T, value: T, order: s64) { atomic_store(pointer, value); }
