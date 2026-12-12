@@ -690,7 +690,7 @@ NoteExpressionTypeIDs :: enum u32 {
  kMidi2NoteOffAttributeStart :: cast(u32) (204000);
  kMidi2NoteOffOrchestralArticulation :: cast(u32) (204016);
  kMidi2NoteOffAttributeEnd :: cast(u32) (204255);
- kInvalidTypeID :: cast(u32) (4294967295);
+ kInvalidTypeID :: cast(u32) (0xffffffff);
 }
 // ----------------------------------------------------------------------------------------------------------------------
 // Source: "pluginterfaces/vst/ivstnoteexpression.h", line 182
@@ -715,7 +715,7 @@ PhysicalUITypeIDs :: enum u32 {
  kPUIYMovement :: cast(u32) (1);
  kPUIPressure :: cast(u32) (2);
  kPUITypeCount :: cast(u32) (3);
- kInvalidPUITypeID :: cast(u32) (4294967295);
+ kInvalidPUITypeID :: cast(u32) (0xffffffff);
 }
 // ----------------------------------------------------------------------------------------------------------------------
 // Source: "pluginterfaces/base/ipluginbase.h", line 65
@@ -1418,8 +1418,8 @@ INoteExpressionControllerVtbl :: struct {
 // methods defined in "Steinberg_Vst_INoteExpressionController":
  getNoteExpressionCount: (thisInterface: *void, busIndex: int32, channel: int16) -> int32 #c_call;
  getNoteExpressionInfo: (thisInterface: *void, busIndex: int32, channel: int16, noteExpressionIndex: int32, info: *NoteExpressionTypeInfo) -> tresult #c_call;
- getNoteExpressionStringByValue: (thisInterface: *void, busIndex: int32, channel: int16, id: NoteExpressionTypeID, valueNormalized: NoteExpressionValue, string_: *String128) -> tresult #c_call;
- getNoteExpressionValueByString: (thisInterface: *void, busIndex: int32, channel: int16, id: NoteExpressionTypeID, string_: *TChar, valueNormalized: *NoteExpressionValue) -> tresult #c_call;
+ getNoteExpressionStringByValue: (thisInterface: *void, busIndex: int32, channel: int16, id: NoteExpressionTypeID, valueNormalized: NoteExpressionValue, _string: *String128) -> tresult #c_call;
+ getNoteExpressionValueByString: (thisInterface: *void, busIndex: int32, channel: int16, id: NoteExpressionTypeID, _string: *TChar, valueNormalized: *NoteExpressionValue) -> tresult #c_call;
 }
 // ----------------------------------------------------------------------------------------------------------------------
 // Source: "pluginterfaces/vst/ivstnoteexpression.h", line 294
@@ -1450,7 +1450,7 @@ IPluginBaseVtbl :: struct {
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods defined in "Steinberg_IPluginBase":
- initialize: (thisInterface: *void, context_: *FUnknown) -> tresult #c_call;
+ initialize: (thisInterface: *void, _context: *FUnknown) -> tresult #c_call;
  terminate: (thisInterface: *void) -> tresult #c_call;
 }
 // ----------------------------------------------------------------------------------------------------------------------
@@ -1497,7 +1497,7 @@ IPluginFactory3Vtbl :: struct {
  getClassInfo2: (thisInterface: *void, index: int32, info: *PClassInfo2) -> tresult #c_call;
 // methods defined in "Steinberg_IPluginFactory3":
  getClassInfoUnicode: (thisInterface: *void, index: int32, info: *PClassInfoW) -> tresult #c_call;
- setHostContext: (thisInterface: *void, context_: *FUnknown) -> tresult #c_call;
+ setHostContext: (thisInterface: *void, _context: *FUnknown) -> tresult #c_call;
 }
 // ----------------------------------------------------------------------------------------------------------------------
 // Source: "pluginterfaces/vst/ivstcomponent.h", line 158
@@ -1507,7 +1507,7 @@ IComponentVtbl :: struct {
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods derived from "Steinberg_IPluginBase":
- initialize: (thisInterface: *void, context_: *FUnknown) -> tresult #c_call;
+ initialize: (thisInterface: *void, _context: *FUnknown) -> tresult #c_call;
  terminate: (thisInterface: *void) -> tresult #c_call;
 // methods defined in "Steinberg_Vst_IComponent":
  getControllerClassId: (thisInterface: *void, classId: *TUID) -> tresult #c_call;
@@ -1532,8 +1532,8 @@ IAttributeListVtbl :: struct {
  getInt: (thisInterface: *void, id: IAttributeList_AttrID, value: *int64) -> tresult #c_call;
  setFloat: (thisInterface: *void, id: IAttributeList_AttrID, value: float64) -> tresult #c_call;
  getFloat: (thisInterface: *void, id: IAttributeList_AttrID, value: *float64) -> tresult #c_call;
- setString: (thisInterface: *void, id: IAttributeList_AttrID, string_: *TChar) -> tresult #c_call;
- getString: (thisInterface: *void, id: IAttributeList_AttrID, string_: *TChar, sizeInBytes: uint32) -> tresult #c_call;
+ setString: (thisInterface: *void, id: IAttributeList_AttrID, _string: *TChar) -> tresult #c_call;
+ getString: (thisInterface: *void, id: IAttributeList_AttrID, _string: *TChar, sizeInBytes: uint32) -> tresult #c_call;
  setBinary: (thisInterface: *void, id: IAttributeList_AttrID, data: *void, sizeInBytes: uint32) -> tresult #c_call;
  getBinary: (thisInterface: *void, id: IAttributeList_AttrID, data: **void, sizeInBytes: *uint32) -> tresult #c_call;
 }
@@ -1614,7 +1614,7 @@ IEditControllerVtbl :: struct {
  addRef: (thisInterface: *void) -> uint32 #c_call;
  release: (thisInterface: *void) -> uint32 #c_call;
 // methods derived from "Steinberg_IPluginBase":
- initialize: (thisInterface: *void, context_: *FUnknown) -> tresult #c_call;
+ initialize: (thisInterface: *void, _context: *FUnknown) -> tresult #c_call;
  terminate: (thisInterface: *void) -> tresult #c_call;
 // methods defined in "Steinberg_Vst_IEditController":
  setComponentState: (thisInterface: *void, state: *IBStream) -> tresult #c_call;
@@ -1622,8 +1622,8 @@ IEditControllerVtbl :: struct {
  getState: (thisInterface: *void, state: *IBStream) -> tresult #c_call;
  getParameterCount: (thisInterface: *void) -> int32 #c_call;
  getParameterInfo: (thisInterface: *void, paramIndex: int32, info: *ParameterInfo) -> tresult #c_call;
- getParamStringByValue: (thisInterface: *void, id: ParamID, valueNormalized: ParamValue, string_: *String128) -> tresult #c_call;
- getParamValueByString: (thisInterface: *void, id: ParamID, string_: *TChar, valueNormalized: *ParamValue) -> tresult #c_call;
+ getParamStringByValue: (thisInterface: *void, id: ParamID, valueNormalized: ParamValue, _string: *String128) -> tresult #c_call;
+ getParamValueByString: (thisInterface: *void, id: ParamID, _string: *TChar, valueNormalized: *ParamValue) -> tresult #c_call;
  normalizedParamToPlain: (thisInterface: *void, id: ParamID, valueNormalized: ParamValue) -> ParamValue #c_call;
  plainParamToNormalized: (thisInterface: *void, id: ParamID, plainValue: ParamValue) -> ParamValue #c_call;
  getParamNormalized: (thisInterface: *void, id: ParamID) -> ParamValue #c_call;

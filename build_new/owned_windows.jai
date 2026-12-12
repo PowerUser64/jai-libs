@@ -117,6 +117,29 @@ remove_folder_in :: (folder: *Open_Folder, name: string) -> bool {
     return false;
 }
 
+Lock_Handle :: struct { handle: *void; }   // never closed while the run goes on
+
+// Opens a file that nobody else may open meanwhile. Windows closes it when the process ends.
+lock_in :: (folder: *Open_Folder, name: string) -> Lock_Handle, Got {
+    h: Lock_Handle;
+    READ_AND_WRITE :: 0xC000_0000;
+    OPEN_OR_MAKE :: 4;
+    THE_LINK_ITSELF :: 0x20_0000;
+    handle := CreateFileW(wide(tprint("%/%", folder.path, name)), READ_AND_WRITE, 0, null, OPEN_OR_MAKE, THE_LINK_ITSELF, null);
+    if handle == INVALID {
+        SHARING_VIOLATION :: 32;
+        return h, ifx GetLastError() == SHARING_VIOLATION then Got.TAKEN else .CAN_NOT;
+    }
+    h.handle = handle;
+    return h, .HELD;
+}
+
+unlock :: (h: Lock_Handle) { if h.handle CloseHandle(h.handle); }
+
+// Nothing here goes by permissions, but for read-only files: see remove_file_in.
+allow_all :: (folder: *Open_Folder) {}
+allow_all_in :: (folder: *Open_Folder, name: string) -> bool { return false; }
+
 random_bytes :: (bytes: [] u8) -> bool { return RtlGenRandom(bytes.data, cast(u32) bytes.count) != 0; }
 
 #scope_file

@@ -280,6 +280,11 @@ C :: #import "git2/c";
 count := C.git_repository_is_shallow(repo.handle);
 ```
 
+**Changed after 1.9.7-3:** constants that are older names for others, such as `C.GIT_OBJ_COMMIT`, `C.GIT_REF_OID`, `C.GITERR_OS` and `C.GIT_CREDTYPE_SSH_KEY`, no longer have the type `s32`.
+
+- They pass where the enum is wanted, so a cast such as `xx C.GIT_OBJ_COMMIT` can go. It also still works.
+- A variable made from one is an `s64`, and no longer passes to an `s32` parameter: write `x: s32 = C.GITERR_OS;`, not `x := C.GITERR_OS;`.
+
 `git_libgit2_opts`, which is variadic, isn't usable from Jai on every platform (Apple's arm64 passes variadic arguments differently), so [tools/git2_jai.c](tools/git2_jai.c), compiled into the archive, wraps the options this module uses with fixed arguments: `C.git2_jai_set_ssl_cert_locations` and the like.
 
 ### Compile time
