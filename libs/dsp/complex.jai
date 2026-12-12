@@ -107,9 +107,9 @@ abs_squared :: inline (z: Dsp_Complex($T)) -> T {
     return z.re * z.re + z.im * z.im;
 } @UseResult
 
-// The argument of `z` in radians, from -π to π, as `atan2(im, re)`.
+// The argument of `z` in radians, from -π to π, as C's `atan2(im, re)`. Computed in float64, within one unit in the last place.
 phase :: (z: Dsp_Complex($T)) -> T {
-    return cast(T) atan2(cast(float64) z.im, cast(float64) z.re);
+    return cast(T) atan2_f64(cast(float64) z.im, cast(float64) z.re);
 } @UseResult
 
 // `e^(i angle)`: the point on the unit circle at `angle` radians. Computed in float64.

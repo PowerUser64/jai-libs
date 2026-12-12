@@ -115,7 +115,7 @@ hz_to_mel :: (hz: float64, htk := false) -> float64 {
 
 // The inverse of [hz_to_mel].
 mel_to_hz :: (mel: float64, htk := false) -> float64 {
-    if htk return 700 * (pow(10, mel / 2595) - 1);
+    if htk return 700 * (pow_f64(10, mel / 2595) - 1);
     F_SP :: cast(float64) 200 / 3;
     MIN_LOG_HZ :: cast(float64) 1000;
     MIN_LOG_MEL :: MIN_LOG_HZ / F_SP;

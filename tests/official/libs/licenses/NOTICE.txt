@@ -1,6 +1,6 @@
 What this kit contains, and under which terms
 
-jai-libs itself (run_libs.jai, testing/, questions/, selftest/, csrc/, libs/): MIT, see jai-libs-LICENSE and jai-libs-NOTICE.
+jai-libs itself (run_libs.jai, testing/, questions/, steps/, selftest/, csrc/, libs/): MIT, see jai-libs-LICENSE and jai-libs-NOTICE.
 
 libs/font/data/NotoSans-Regular.ttf: Noto Sans, SIL Open Font License 1.1, whose text is beside it in OFL.txt. The plugins that the kit builds
 hold it.
@@ -20,6 +20,11 @@ libs/blake3/vendor/licenses/.
 
 sources/ebur128/: libebur128's C code, unchanged: MIT, with queue.h under BSD-3-Clause and parts from R128Scan. Texts in
 libs/ebur128/vendor/licenses/.
+
+sources/sqlite/: SQLite's amalgamation, unchanged: public domain. libs/sqlite/vendor/licenses/ has its statement.
+
+libs/sqlite/orm/json/floats.jai has two procedures ported from Drachennest and fast_float, under the Boost Software License 1.0. Texts in
+libs/sqlite/vendor/licenses/.
 
 models/silero_vad_v5.onnx: Silero VAD v5, MIT (silero-vad-LICENSE). It is files/silero_vad.onnx at tag v5.0 of
 https://github.com/snakers4/silero-vad, byte for byte; the LICENSE file there at that tag is the MIT license.

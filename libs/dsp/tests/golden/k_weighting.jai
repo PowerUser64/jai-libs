@@ -5,11 +5,10 @@
 // highpass, each prewarped at its own frequency.
 k_weighting :: (rate: float64) -> pre: Biquad_Coefficients, rlb: Biquad_Coefficients {
     f0: float64 = 1681.974450955533;
-    gain: float64 = 3.999843853973347;
     q: float64 = 0.7071752369554196;
     w0 := TAU64 * f0;
-    vh := pow(cast(float64) 10, gain / 20);
-    vb := pow(vh, 0.4996667741545416);
+    vh: float64 = 1.5848647011308556; // 10^(3.999843853973347 / 20), worked out by tools/oracle/pow.py's power()
+    vb: float64 = 1.2587209302325617; // vh^0.4996667741545416
     pre := bilinear_biquad(.[vh, vb * w0 / q, w0 * w0], .[1, w0 / q, w0 * w0], rate, prewarp = f0);
     f1: float64 = 38.13547087602444;
     q1: float64 = 0.5003270373238773;
