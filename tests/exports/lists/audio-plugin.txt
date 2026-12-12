@@ -74,6 +74,7 @@ is_tempo
 join_runtime_params
 latency_changed
 library_base_name
+limit_per_voice
 load_preset
 load_state
 make_plugin_class
