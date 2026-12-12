@@ -65,7 +65,7 @@ You need [Jacket](https://github.com/matteopolak/jacket), an independent compile
 
 | Call | What it does |
 |---|---|
-| `Shaper`, `add_font(*s, bytes, index = 0)`, `add_font_file(*s, path, index = 0)`, `close(*s)` | A list of fonts in order of preference. A zero value is ready. The bytes may go after the call |
+| `Shaper`, `add_font(*s, bytes, index = 0)`, `add_font_file(*s, path, index = 0)`, `close(*s)` | A list of fonts in order of preference. A zero value is ready. The bytes may go after the call. `add_font` returns the font's index, for `set_variation` and `run.font_index` |
 | `shape(*s, text, options)`, `free_shaped_text(*shaped)` | Shapes a text |
 | `set_variation(*s, font_index, "wght", 700)` | Sets an axis of a variable font |
 | `total_advance(glyphs)` | The width, in font units |
@@ -81,7 +81,7 @@ You need [Jacket](https://github.com/matteopolak/jacket), an independent compile
 | `direction` | The paragraph's |
 | `language` | For letters that differ by language |
 | `script` | The whole text is one run in this script, in `direction` or the script's own. Only fonts still split it |
-| `features` | `Feature`s such as `.{tag = "liga", value = 0}`, for all of the text or from byte `start` to `end`. The last one for a tag wins |
+| `features` | `Feature`s such as `.{tag = "liga", value = 0}`, for all of the text or from byte `start` to `end`, which must fall between characters. The last one for a tag wins |
 
 | `Shaped_Text` | What's in it |
 |---|---|
