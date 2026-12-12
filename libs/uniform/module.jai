@@ -40,10 +40,14 @@ Uniform_Options :: struct {
     dot_all: bool; // `.` also matches a line break.
     swap_greed: bool; // `x*` takes as little as it can, and `x*?` as much.
 
-    // How many instructions the pattern may compile to, at most 100,000. A search looks at up to this many for each byte of text, so lower it to
-    // bound the time that a pattern from someone else can take. A letter takes one, `\pL` about 1,100, and `x{100}` a hundred
+    // How many instructions the pattern may compile to, at most 100,000. The time of a search grows with them, for each byte of text, so
+    // lower it to bound the time that a pattern from someone else can take. A letter takes one, `\pL` about 1,500, and `x{100}` a hundred
     // times what `x` does.
     max_instructions := 100_000;
+
+    // How much work compiling may be, in steps of at most about 5 ns. With fewer instructions allowed, the most is lower too: 10 million, and 400 for
+    // each. For bounding the time that many patterns take together, with [Uniform_Regex].`compile_steps`.
+    max_compile_steps := 50_000_000;
 }
 
 // What's wrong with a pattern, for callers who branch on it.
@@ -70,7 +74,8 @@ error_text :: (error: Uniform_Error) -> string {
 Uniform_Regex :: struct {
     group_count: int; // Groups in parentheses, not counting group 0, the whole match.
     names: [] string; // Each group's name, or "", by its number: `names[0]` is "".
-    instructions: int; // How large the program is: what `max_instructions` limits, and what a search's worst time grows with.
+    instructions: int; // That it took to compile the pattern: what `max_instructions` limits. The program left for searching is mostly smaller. The most we've seen is 1.7 times as many.
+    compile_steps: int; // The work that was: what `max_compile_steps` limits.
     compiled: Engine.Regexp;
 }
 
@@ -96,13 +101,14 @@ compile_regex :: (pattern: string, options := Uniform_Options.{}) -> Uniform_Reg
     if options.swap_greed flags |= .NonGreedy;
 
     re: Uniform_Regex;
-    compiled, ok, status := Engine.compile(pattern, flags, options.max_instructions);
+    compiled, ok, status := Engine.compile(pattern, flags, options.max_instructions, options.max_compile_steps);
     if !ok return re, make_error(pattern, status);
 
     re.compiled = compiled;
     re.group_count = compiled.num_capture_groups;
     re.names = compiled.names;
-    re.instructions = compiled.prog.inst.count;
+    re.instructions = compiled.instructions;
+    re.compile_steps = compiled.steps;
     return re, .{};
 } @Opens
 
@@ -376,7 +382,7 @@ group_of :: (re: *Uniform_Regex, name: string) -> int {
 
 make_error :: (pattern: string, status: Engine.Status) -> Uniform_Error {
     error: Uniform_Error;
-    error.kind = ifx status.code == .TooLarge || status.code == .TooNested then Uniform_Error_Kind.TOO_LARGE else .SYNTAX;
+    error.kind = ifx status.code == .TooLarge || status.code == .TooMuchWork || status.code == .TooNested then Uniform_Error_Kind.TOO_LARGE else .SYNTAX;
     where := status.error_arg;
     if where.data error.position = where.data - pattern.data;
 
@@ -397,6 +403,7 @@ make_error :: (pattern: string, status: Engine.Status) -> Uniform_Error {
         case .BadUTF8; error.message = "not UTF-8";
         case .BadNamedCapture; error.message = tprint("bad name of a group: %", where);
         case .TooLarge; error.message = "the pattern is too large";
+        case .TooMuchWork; error.message = "the pattern takes too much work to compile";
         case .TooNested; error.message = "more than 1000 parentheses within each other";
     }
     return error;

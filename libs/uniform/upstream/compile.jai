@@ -3,12 +3,14 @@ Regexp :: struct {
 	prefix_foldcase: bool;	// jai-libs: suffix_regexp was here. The tree goes with the pool
 	prog: *Prog;
 	num_capture_groups: int;
+	instructions: int;		// jai-libs: that it compiled to, which is what max_instructions limits. prog has fewer or more, after flatten
+	steps: int;				// jai-libs: that compiling took
 	names: [] string;		// jai-libs: each group's name, or "", by its number
 	allocator: Allocator;	// jai-libs: of all this. There was the pool, with everything that compiling took: 30 MB for a large pattern, 64 KB for a small one
 }
 
 uninit :: (re: *Regexp) {
-	// jai-libs: see allocator
+	// jai-libs { see allocator
 	if !re.prog		return;
 	push_allocator(re.allocator);
 	free(re.prefix);
@@ -17,22 +19,24 @@ uninit :: (re: *Regexp) {
 	array_free(re.prog.inst);
 	free(re.prog);
 	re.* = .{};
+	// jai-libs }
 }
 
 // jai-libs: returns why it failed instead of logging it, frees what compiling took, also when it fails, and takes the limit on the program's
-// size. The result has its own copies of what it needs. status.error_arg is part of the given pattern.
-compile :: (pattern: string, parse_flags := ParseFlags.LikePerl, max_instructions := MAX_INSTRUCTIONS) -> Regexp, success: bool, status: Status {
+// size. The result has its own copies of what it needs. status.error_arg is part of the given pattern. (jai-libs)
+compile :: (pattern: string, parse_flags := ParseFlags.LikePerl, max_instructions := MAX_INSTRUCTIONS, max_steps := MAX_STEPS) -> Regexp, success: bool, status: Status {	// jai-libs
 	regexp: Regexp;
 	if pattern.count > MAX_PATTERN	return regexp, false, make_status(.TooLarge, pattern);	// jai-libs 20
 
-	entire_regexp, status, pool := parse(pattern, parse_flags, max_instructions);	// jai-libs 18
-	defer uninit(*pool);
-	if status.code != .Success	return regexp, false, status;
+	entire_regexp, status, pool := parse(pattern, parse_flags, max_instructions, max_steps);	// jai-libs 18
+	defer uninit(*pool);	// jai-libs
+	if status.code != .Success	return regexp, false, status;	// jai-libs
 	#if REGEXP_DEBUG	print("Parsed: \"%\"\n", to_string(entire_regexp));
 
 	prefix, prefix_foldcase, suffix_regexp := required_prefix(entire_regexp, *pool);	// jai-libs 18
-	#if REGEXP_DEBUG	print("Split: \"%\" (foldcase: %) + \"%\"\n", prefix, prefix_foldcase, to_string(suffix_regexp));
+	#if REGEXP_DEBUG	print("Split: \"%\" (foldcase: %) + \"%\"\n", prefix, prefix_foldcase, to_string(suffix_regexp));	// jai-libs
 
+	// jai-libs {
 	prog: *Prog;	// jai-libs 18, 19
 	{
 		push_allocator(pool_allocator_proc, pool.pool);
@@ -40,12 +44,15 @@ compile :: (pattern: string, parse_flags := ParseFlags.LikePerl, max_instruction
 		prog = compile(suffix_regexp, *pool, max_instructions = max_instructions);
 	}
 	// Each thread of the matcher holds every group's position, and there can be a thread for every instruction.
-	if !prog || over(pool.budget) || prog.inst.count * (regexp.num_capture_groups + 1) > MAX_THREAD_MEMORY {
+	if over(pool.budget)	return .{}, false, over_status(pool.budget, pattern);
+	if !prog || prog.inst.count * (regexp.num_capture_groups + 1) > MAX_THREAD_MEMORY {
 		return .{}, false, make_status(.TooLarge, pattern);
 	}
 	#if REGEXP_DEBUG	print("Compiled suffix:\n%\n", to_string(prog));	// jai-libs 18, and from here what outlives the pool
 
 	regexp.allocator = context.allocator;
+	regexp.instructions = pool.budget.instructions;
+	regexp.steps = pool.budget.steps;
 	regexp.prefix = copy_string(prefix);
 	regexp.prefix_foldcase = prefix_foldcase;
 	regexp.names = group_names(suffix_regexp, regexp.num_capture_groups, *pool);
@@ -59,6 +66,7 @@ compile :: (pattern: string, parse_flags := ParseFlags.LikePerl, max_instruction
 	regexp.prog.list_heads = no_heads;
 
 	// jai-libs: num_capture_groups was counted here, after compiling
+	// jai-libs }
 // 	// @ToDo: For one-pass NFA
 // 	// is_one_pass = compute_is_one_pass(prog);
 
@@ -330,11 +338,13 @@ alloc_inst :: (using comp: *Compiler, n: int) -> int {
 	}
 
 	// jai-libs: reserved just this, so each instruction copied all the others. In a pool, which keeps the copies, 99,000
-	// instructions took over 30 GB. The same in get_or_add_preds.
-	if inst.count + n > inst.allocated		array_reserve(*inst, max(inst.count + n, 2 * inst.allocated));
+	// instructions took over 30 GB. The same in get_or_add_preds. (jai-libs)
+	if inst.count + n > inst.allocated		array_reserve(*inst, max(inst.count + n, 2 * inst.allocated));	// jai-libs
 	memset(inst.data + inst.count, 0, n * size_of(type_of(inst[0])));
 	id := inst.count;
 	inst.count += n;
+	prog.budget.instructions = max(prog.budget.instructions, inst.count);	// jai-libs
+	charge(prog.budget, n * STEPS_PER_INSTRUCTION);	// jai-libs
 	return id;
 }
 
@@ -395,22 +405,23 @@ alt :: (using comp: *Compiler, a: Frag, b: Frag) -> Frag {
 // (and out_ moves forward), then the operator is non-greedy.
 
 // jai-libs: star and plus are as in a later RE2. Before, (|a)* took the 'a' first: plus was a star entered elsewhere.
-// Given a fragment a, returns a fragment for a+ or a+? (if nongreedy)
-plus :: (using comp: *Compiler, a: Frag, nongreedy: bool) -> Frag {
+// Given a fragment a, returns a fragment for a+ or a+? (if nongreedy) (jai-libs)
+plus :: (using comp: *Compiler, a: Frag, nongreedy: bool) -> Frag {	// jai-libs
 	id := alloc_inst(comp, 1);
 	if id <	0	return no_match();
 	pl: PatchList;	// jai-libs 13
 	if nongreedy {
 		init_alt(*inst[id], 0, a.begin);	// jai-libs 13
-		pl = make_patch_list(id << 1);
+		pl = make_patch_list(id << 1);	// jai-libs
 	} else {
 		init_alt(*inst[id], a.begin, 0);	// jai-libs 13
-		pl = make_patch_list((id << 1) | 1);
+		pl = make_patch_list((id << 1) | 1);	// jai-libs
 	}
 	patch(*inst, a.end, id);	// jai-libs 13
-	return make_frag(a.begin, pl, a.nullable);
+	return make_frag(a.begin, pl, a.nullable);	// jai-libs
 }
 
+// jai-libs {
 // Given a fragment a, returns a fragment for a* or a*? (if nongreedy)
 star :: (using comp: *Compiler, a: Frag, nongreedy: bool) -> Frag {	// jai-libs 13
 	// When the subexpression is nullable, one Alt isn't enough to guarantee
@@ -421,6 +432,7 @@ star :: (using comp: *Compiler, a: Frag, nongreedy: bool) -> Frag {	// jai-libs 
 	f := plus(comp, a, nongreedy);
 	if failed	return no_match();
 	return make_frag(inst.count - 1, f.end, true);	// the Alt that plus just made
+// jai-libs }
 }
 
 // Given a fragment for a, returns a fragment for a? or a?? (if nongreedy)
@@ -523,9 +535,9 @@ uncached_rune_byte_suffix :: (using comp: *Compiler, lo: u8, hi: u8, foldcase: b
 }
 
 make_rune_cache_key :: (lo: u8, hi: u8, foldcase: bool, next: int) -> u64 {
-  return ((cast(u64)next) << 17) |
+  return ((cast(u64)next) << 17) |	// jai-libs
          ((cast(u64)lo)  <<  9) |	// jai-libs: the casts had no parentheses of their own, and shifted before
-         ((cast(u64)hi)  <<  1) |	// widening: different byte ranges got the same key, so classes matched wrong characters
+         ((cast(u64)hi)  <<  1) |	// widening: different byte ranges got the same key, so classes matched wrong characters (jai-libs)
          (cast(u64)foldcase);
 }
 
@@ -805,6 +817,7 @@ compiler_short_visit :: (using comp: *Compiler, re: *Regexp_Node, f: Frag) -> Fr
 }
 
 compiler_pre_visit :: (using comp: *Compiler, re: *Regexp_Node, f: Frag) -> Frag, stop: bool {
+	charge(prog.budget, STEPS_PER_VISIT);	// jai-libs
 	return .{}, failed;
 }
 
@@ -973,9 +986,9 @@ is_anchor_start :: (re: *Regexp_Node, pool: *Regexp_Pool, depth: int) -> *Regexp
 				sub, sub_start := is_anchor_start(re.subs[0], pool, depth + 1);
 				if sub_start {
 					// jai-libs: kept the anchor in the program
-					subs := array_copy(re.subs);
-					subs[0] = sub;
-					return new_concat(pool, subs, re.parse_flags), true;
+					subs := array_copy(re.subs);	// jai-libs
+					subs[0] = sub;	// jai-libs
+					return new_concat(pool, subs, re.parse_flags), true;	// jai-libs
 				}
 			}
 		case .Capture;
@@ -1005,9 +1018,9 @@ is_anchor_end :: (re: *Regexp_Node, pool: *Regexp_Pool, depth: int) -> *Regexp_N
 				sub, sub_end := is_anchor_end(re.subs[re.subs.count - 1], pool, depth + 1);
 				if sub_end {
 					// jai-libs: kept the anchor in the program
-					subs := array_copy(re.subs);
-					subs[subs.count - 1] = sub;
-					return new_concat(pool, subs, re.parse_flags), true;
+					subs := array_copy(re.subs);	// jai-libs
+					subs[subs.count - 1] = sub;	// jai-libs
+					return new_concat(pool, subs, re.parse_flags), true;	// jai-libs
 				}
 			}
 		case .Capture;
