@@ -2,6 +2,7 @@
 # has a SKIP line for each. Paths that end in / are folders. A path of "." is the library itself.
 # With a + in front, it's a folder that tests or examples use, and it stays.
 # The kit's check of itself fails for a file or a library that's in neither run_libs.jai's list nor this one, and for a line here that's about nothing.
++ dsp tests/golden/ what the tests expect
 + dsp tests/fft_golden/ used by tests/fft.jai
 + dsp tests/synth_helpers/ used by several tests
 dsp benches/ it measures speed

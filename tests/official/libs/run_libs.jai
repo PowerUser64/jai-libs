@@ -105,7 +105,7 @@ list_libraries :: () {
     l = add("chromaprint", "c", "hello -compare", "api compile_time fingerprinting vectors", "pcm");
     l = add("kbtextshape", "c", "hello wrap", "api compile_time golden harfbuzz raw_callbacks", "golden harfbuzz");
     l = add("dsp", "jai", "hello eq filter_response tone delay spectrum convolve_reverb_ir log_mel analytic_envelope compressor oversampled_drive spectral_gate",
-        "basics convert convolve correlate delay dynamics features fft filter_design hilbert levels noise oscillator oversample realtime smooth spectral window automation filter", "filter_design");
+        "basics convert convolve correlate delay dynamics features fft filter_design hilbert levels noise oscillator oversample realtime smooth spectral window automation filter atan2", "filter_design");
     l = add("font", "jai", "hello render_text", "cache golden kerning layout raster tables", "common");
     l = add("realtime", "jai", "hello producer_consumer", "pool queue ring seqlock triple_buffer");
     plain: Example;
