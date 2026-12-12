@@ -1,4 +1,5 @@
-// Doesn't compile, on purpose: a readonly parameter. tests/presets.jai checks the message.
+// test: compile_fail("preset "Meter" sets meter, which is readonly")
+// A readonly parameter.
 #import "audio-plugin";
 Bad :: struct {
     INFO :: Plugin_Info.{id = "org.jai-libs.test.bad", name = "Bad", vendor = "jai-libs"};

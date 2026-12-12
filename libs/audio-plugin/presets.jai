@@ -13,7 +13,7 @@
 // }
 // ```
 //
-// See the README's Presets section for what each format does with them.
+// See Presets in STATE_AND_PRESETS.md for what each format does with them.
 
 // One preset of a plugin `T`: its name and `T`'s fields as this preset has them.
 Plugin_Preset :: struct (T: Type) {
@@ -29,7 +29,7 @@ Preset_Info :: struct {
 
 // The presets in `T.PRESETS`, checked. Runs at compile time: a build stops, naming the preset and the field, for an empty
 // or repeated name, a value outside its parameter's range, or a preset that sets anything a preset can't: a `readonly`
-// parameter, the `bypass` parameter, or a field that isn't a parameter (a preset is parameters only; see the README).
+// parameter, the `bypass` parameter, or a field that isn't a parameter (a preset is parameters only; see STATE_AND_PRESETS.md).
 collect_presets :: ($T: Type) -> [] Preset_Info {
     first: type_of(T.PRESETS[0]);
     #assert type_of(first.values) == T "audio-plugin: PRESETS must be a list of Plugin_Preset(T), with T the plugin's own struct";

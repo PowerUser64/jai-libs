@@ -12,7 +12,7 @@ Jai bindings for [kb_text_shape](https://github.com/JimmyLefevre/kb) 2.33 by Jim
 
 **Use 2.33-2 or later.** 2.33-1 can write outside its memory with some texts. It also breaks up many emoji, and gets mixed directions wrong: [details](CHANGELOG.md#233-2).
 
-**Khmer text can crash it** with ordinary fonts: a fix is being made.
+**Khmer text can crash it** with ordinary fonts.
 
 This shapes a text in two scripts, with two fonts. Any TrueType or OpenType fonts will do:
 

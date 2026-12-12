@@ -358,6 +358,34 @@ defaults_outlive_temporary_storage :: (t: *Test) {
     expect_equal(exec(db, KEPT_SQL).kind, Sqlite_Error_Kind.NONE);
 } @test
 
+// Through the ORM, which puts the SQL after some messages.
+a_restricted_delete_is_a_foreign_key :: (t: *Test) {
+    Shelf :: struct @table(shelves) { id: s64; @primary_key }
+    Book  :: struct @table(books)   { id: s64; @primary_key shelf: Orm_Id(Shelf); @on_delete(restrict) }
+    db := open_database(":memory:"); defer close(*db);
+    create_tables(db, Type.[Shelf, Book]);
+    shelf := insert_id(db, Shelf.{});
+    insert_id(db, Book.{shelf = shelf});
+    expect_equal(failed_constraint(delete_by_id(db, Shelf, shelf.value)), Sqlite_Constraint.FOREIGN_KEY);
+    { _, e := delete_where(db, Shelf, #code it.id == 1); expect_equal(failed_constraint(e), Sqlite_Constraint.FOREIGN_KEY); }
+    { _, e := delete_all(db, Shelf);                     expect_equal(failed_constraint(e), Sqlite_Constraint.FOREIGN_KEY); }
+    expect_equal(raw_int(db, "select count(*) from shelves"), 1);
+} @test
+
+// A text becomes JSON only with its quotes.
+a_string_becomes_json_as_the_page_says :: (t: *Test) {
+    Plain :: struct @table(notes) { id: s64; @primary_key c: string; }
+    Json_ :: struct @table(notes) { id: s64; @primary_key c: string; @json }
+    db := memory_db(); defer close(*db);
+    create_table(db, Plain);
+    insert_id(db, Plain.{c = "it's \"so\""});
+    expect_equal(check_schema(db, Type.[Json_]).kind, Sqlite_Error_Kind.NONE);
+    { row, found, e := find(db, Json_, 1); defer free_row(*row); expect(e.kind != .NONE); }
+    exec(db, "UPDATE notes SET c = json_quote(c)");
+    row, found, e := find(db, Json_, 1); defer free_row(*row);
+    expect_equal(row.c, "it's \"so\"", e.message);
+} @test
+
 // `@default` alone is the initializer, as `insert` stores it, spaces and all.
 a_default_without_a_value_is_the_initializer :: (t: *Test) {
     db := memory_db(); defer close(*db);

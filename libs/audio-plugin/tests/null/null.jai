@@ -1,5 +1,5 @@
 // A plugin for one measurement: it writes silence and never reads its input, so whatever time clap-validator's
-// process-audio-denormals test measures with it is the validator's own. See the README's section on that test.
+// process-audio-denormals test measures with it is the validator's own. See MAINTAINING.md on that test.
 #import "audio-plugin";
 
 Null :: struct {

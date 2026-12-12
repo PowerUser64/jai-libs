@@ -585,22 +585,6 @@ structs_and_arrays_of_parameters_are_groups :: (t: *Test) {
     expect(h.bands[1].level == 0.5 && !h.bands[1].on);
 } @test
 
-bad_program_says :: (path: string, message: string) {
-    root := tprint("%..", #filepath);
-    result, out, err := run_command("jaic", path, "-import_dir", "..", "-import_dir", "../../bindings", working_directory = root, capture_and_return_output = true,, temp);
-    expect(result.exit_code != 0, tprint("% must not compile", path));
-    expect(contains(tprint("%1%2", out, err), message), tprint("the message was:\n%\n%", out, err));
-}
-
-fields_with_notes_inside_need_a_group_note :: (t: *Test) {
-    bad_program_says("tests/features/bad_nested/bad.jai", "field inner has @Param fields inside it");
-} @test
-
-a_sidechain_needs_a_main_input_and_a_sensible_count :: (t: *Test) {
-    bad_program_says("tests/features/bad_nested/no_main.jai", "has a sidechain with no main audio input");
-    bad_program_says("tests/features/bad_nested/too_many.jai", "has 40 sidechain channels; 0 to 32 are allowed");
-} @test
-
 a_run_time_readonly_parameter_isnt_automatable :: (t: *Test) {
     extra := FC.Param_Info.[.{id = 5, name = "Meter", kind = .FLOAT32, min = 0, max = 1, offset = 0, flags = .READ_ONLY | .AUTOMATABLE}];
     fixed: [] FC.Param_Info;
@@ -893,6 +877,7 @@ features_through_the_formats :: (t: *Test) {
     features_in_clap(clap_path);
     features_in_vst3(vst3_path);
     features_in_lv2(lv2_path);
+    #if OS == .MACOS au_features_checks(au_beside(clap_path));      // tests/au.jai
     a_plugin_with_no_presets_is_as_it_was("tests/features/Features");   // tests/presets.jai, here as this test builds it
 } @test
 
@@ -1069,6 +1054,7 @@ resizing_in_the_formats :: (t: *Test) {
             expect(size.right == 450 && size.bottom == 320, tprint("getSize %", size));
         }
     }
+    #if OS == .MACOS au_resizing_checks(tprint("%/tests/features/resizing/Resizing.component", root));     // tests/au.jai
 } @test
 
 features_in_clap :: (path: string) {

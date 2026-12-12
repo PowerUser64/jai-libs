@@ -12,6 +12,7 @@
 #import "audio-plugin";
 #import "audio-unit";
 #import "audio-plugin/gui";
+#import,file "parts.jai";
 C :: #import "audio-unit/c";
 
 // What an Audio Unit is called to the system.
@@ -118,7 +119,10 @@ factory :: (description: *void, get_class: () -> *Plugin_Class #c_call) -> *void
     with_main_context(#code {
         p = New(Au_Plugin,, plugin_heap());
         p.interface = .{Open = au_open, Close = au_close, Lookup = au_lookup};
-        p.in_channels = cast(u32) class.info.audio_inputs;
+        count, channels := input_elements(class.info);
+        p.input_count = count;
+        for channels p.inputs[it_index].channels = it;
+        p.in_channels = channels[0];
         p.out_channels = cast(u32) class.info.audio_outputs;
         p.in_place = ifx p.in_channels == p.out_channels then cast(u32) 1 else 0;
     });
@@ -152,10 +156,10 @@ Au_Plugin :: struct {
     initialized: bool;
     sample_rate: float64 = 44100;
     max_frames: u32 = 1156;
-    in_channels: u32;
+    inputs: [MAX_INPUTS] Au_Input;  // the main one, then the sidechain
+    input_count: int;
+    in_channels: u32;               // the main input's
     out_channels: u32;
-    render_callback: C.AURenderCallbackStruct;
-    connection: C.AudioUnitConnection;
     listeners: [MAX_LISTENERS] Listener;
     notifies: [8] Notify;
     bypass: u32;
@@ -169,7 +173,6 @@ Au_Plugin :: struct {
     events: [MAX_EVENTS] Plugin_Event; // for the next render, in time order
     event_count: int;
 
-    input_storage: [] float;         // in_channels * max_frames, for pulling input
     output_storage: [] float;        // out_channels * max_frames, for outputs the host leaves to us
 }
 
@@ -234,7 +237,7 @@ au_initialize :: (self: *void) -> C.OSStatus #c_call {
     with_main_context(#code {
         activate(p.instance, p.sample_rate, p.max_frames);
         push_allocator(plugin_heap());
-        p.input_storage = NewArray(p.in_channels * p.max_frames, float);
+        for * p.inputs it.storage = NewArray(it.channels * p.max_frames, float);
         p.output_storage = NewArray(p.out_channels * p.max_frames, float);
     });
     p.event_count = 0;
@@ -253,9 +256,8 @@ uninitialize :: (p: *Au_Plugin) {
     p.initialized = false;
     deactivate(p.instance);
     push_allocator(plugin_heap());
-    array_free(p.input_storage);
+    for * p.inputs { array_free(it.storage); it.storage = .[]; }
     array_free(p.output_storage);
-    p.input_storage = .[];
     p.output_storage = .[];
 }
 
@@ -421,21 +423,14 @@ au_render :: (self: *void, flags: *C.AudioUnitRenderActionFlags, time: *C.AudioT
     inputs: [MAX_CHANNELS] *float;
     outputs: [MAX_CHANNELS] *float;
     if p.in_channels > 0 {
-        // Room for an AudioBufferList of up to MAX_CHANNELS buffers.
-        storage: [8 + MAX_CHANNELS * size_of(C.AudioBuffer)] u8 #align 8;
-        list := cast(*C.AudioBufferList) storage.data;
-        list.mNumberBuffers = p.in_channels;
-        buffers := list.mBuffers.data;
-        for 0..cast(int) p.in_channels - 1 {
-            buffers[it] = .{1, frames * 4, p.input_storage.data + it * cast(int) p.max_frames};
-        }
-        pull: C.AudioUnitRenderActionFlags;
-        status: C.OSStatus;
-        if p.render_callback.inputProc      status = p.render_callback.inputProc(p.render_callback.inputProcRefCon, *pull, time, 0, frames, list);
-        else if p.connection.sourceAudioUnit status = C.AudioUnitRender(p.connection.sourceAudioUnit, *pull, time, p.connection.sourceOutputNumber, frames, list);
-        else return C.kAudioUnitErr_NoConnection;
+        status := pull_input(*p.inputs[0], 0, time, frames, p.max_frames, inputs, C.AudioUnitRender);
         if status != C.noErr return status;
-        for 0..cast(int) p.in_channels - 1 inputs[it] = cast(*float) buffers[it].mData;
+    }
+    // A sidechain that gives nothing, or fails, is one that isn't connected: the main signal goes on without it.
+    sidechain: [MAX_CHANNELS] *float;
+    sidechain_count := 0;
+    if p.input_count > 1 && pull_input(*p.inputs[1], 1, time, frames, p.max_frames, sidechain, C.AudioUnitRender) == C.noErr {
+        sidechain_count = cast(int) p.inputs[1].channels;
     }
     out_buffers := io.mBuffers.data;
     for 0..cast(int) p.out_channels - 1 {
@@ -455,9 +450,10 @@ au_render :: (self: *void, flags: *C.AudioUnitRenderActionFlags, time: *C.AudioT
         p.event_count = 0;
     } else {
         instance := p.instance;
+        transport := transport_from_host(*p.host_callbacks, p.sample_rate);
         with_audio_context(instance, #code {
-            steady := ifx time && (time.mFlags & 1) then cast(s64) time.mSampleTime else -1;
-            runner := begin_block(instance, frames, array_view(inputs, 0, p.in_channels), array_view(outputs, 0, p.out_channels), null, steady);
+            steady := ifx time && (time.mFlags & C.kAudioTimeStampSampleTimeValid) then cast(s64) time.mSampleTime else -1;
+            runner := begin_block(instance, frames, array_view(inputs, 0, p.in_channels), array_view(outputs, 0, p.out_channels), null, steady, array_view(sidechain, 0, sidechain_count), transport);
             for 0..p.event_count - 1 {
                 e := *p.events[it];
                 advance(*runner, e.time);
@@ -488,6 +484,7 @@ property_info :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSc
             return .{size_of(C.CFPropertyListRef), true, 0};
         case C.kAudioUnitProperty_MakeConnection;
             if scope != I || p.in_channels == 0 return bad_scope;
+            if element >= p.input_count return .{status = C.kAudioUnitErr_InvalidElement};
             return .{size_of(C.AudioUnitConnection), true, 0};
         case C.kAudioUnitProperty_SampleRate;
             if !has_element(p, scope, element) return bad_element(scope);
@@ -504,6 +501,10 @@ property_info :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSc
             return .{size_of(C.AudioStreamBasicDescription), true, 0};
         case C.kAudioUnitProperty_ElementCount;
             return .{size_of(u32), false, 0};
+        case C.kAudioUnitProperty_ElementName;
+            if scope != I && scope != O return bad_scope;
+            if !has_element(p, scope, element) return bad_element(scope);
+            return .{size_of(C.CFStringRef), false, 0};
         case C.kAudioUnitProperty_Latency; #through;
         case C.kAudioUnitProperty_TailTime;
             if scope != G return bad_scope;
@@ -528,7 +529,7 @@ property_info :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSc
             return .{size_of(C.OSStatus), false, 0};
         case C.kAudioUnitProperty_SetRenderCallback;
             if scope != I || p.in_channels == 0 return bad_scope;
-            if element != 0 return .{status = C.kAudioUnitErr_InvalidElement};
+            if element >= p.input_count return .{status = C.kAudioUnitErr_InvalidElement};
             return .{size_of(C.AURenderCallbackStruct), true, 0};
         case C.kAudioUnitProperty_HostCallbacks;
             if scope != G return bad_scope;
@@ -567,7 +568,7 @@ property_info :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSc
 
 has_element :: (p: *Au_Plugin, scope: C.AudioUnitScope, element: C.AudioUnitElement) -> bool #no_context {
     if scope == C.kAudioUnitScope_Global return element == 0;
-    if scope == C.kAudioUnitScope_Input return element == 0 && p.in_channels > 0;
+    if scope == C.kAudioUnitScope_Input return element < p.input_count;
     if scope == C.kAudioUnitScope_Output return element == 0;
     return false;
 }
@@ -611,7 +612,9 @@ get_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
             case C.kAudioUnitProperty_ClassInfo;
                 (cast(*C.CFPropertyListRef) data).* = class_info(p);
             case C.kAudioUnitProperty_MakeConnection;
-                (cast(*C.AudioUnitConnection) data).* = p.connection;
+                connection: C.AudioUnitConnection;
+                if p.inputs[element].source == .UNIT connection = p.inputs[element].connection;
+                (cast(*C.AudioUnitConnection) data).* = connection;
             case C.kAudioUnitProperty_SampleRate;
                 (cast(*float64) data).* = p.sample_rate;
             case C.kAudioUnitProperty_ParameterList;
@@ -623,13 +626,17 @@ get_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
             case C.kAudioUnitProperty_ParameterInfo;
                 parameter_info(class.params[param_index(element)], cast(*C.AudioUnitParameterInfo) data);
             case C.kAudioUnitProperty_StreamFormat;
-                channels := ifx scope == C.kAudioUnitScope_Input then p.in_channels else p.out_channels;
+                channels := ifx scope == C.kAudioUnitScope_Input then p.inputs[element].channels else p.out_channels;
                 (cast(*C.AudioStreamBasicDescription) data).* = stream_format(p, channels);
             case C.kAudioUnitProperty_ElementCount;
                 count: u32 = 1;
-                if scope == C.kAudioUnitScope_Input count = ifx p.in_channels > 0 then cast(u32) 1 else 0;
+                if scope == C.kAudioUnitScope_Input count = cast(u32) p.input_count;
                 if scope > C.kAudioUnitScope_Output count = 0;
                 (cast(*u32) data).* = count;
+            case C.kAudioUnitProperty_ElementName;    // the host releases it
+                name := "Output";
+                if scope == C.kAudioUnitScope_Input name = ifx element == 1 then "Sidechain" else "Input";
+                (cast(*C.CFStringRef) data).* = cf_string(name);
             case C.kAudioUnitProperty_Latency;
                 // In seconds: the value from activation once initialized, else at the rate set now.
                 (cast(*float64) data).* = (cast(float64) plugin_latency(p.instance, p.sample_rate)) / p.sample_rate;
@@ -652,7 +659,9 @@ get_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
                 (cast(*C.OSStatus) data).* = p.last_error;
                 p.last_error = 0;
             case C.kAudioUnitProperty_SetRenderCallback;
-                (cast(*C.AURenderCallbackStruct) data).* = p.render_callback;
+                callback: C.AURenderCallbackStruct;
+                if p.inputs[element].source == .CALLBACK callback = p.inputs[element].callback;
+                (cast(*C.AURenderCallbackStruct) data).* = callback;
             case C.kAudioUnitProperty_HostCallbacks;
                 (cast(*C.HostCallbackInfo) data).* = p.host_callbacks;
             case C.kAudioUnitProperty_InPlaceProcessing;
@@ -695,14 +704,21 @@ au_set_property :: (self: *void, id: C.AudioUnitPropertyID, scope: C.AudioUnitSc
     info := property_info(p, id, scope, element);
     if info.status != C.noErr return info.status;
     if !info.writable return C.kAudioUnitErr_PropertyNotWritable;
-    // A null SetRenderCallback or MakeConnection clears it.
-    if !data && id != C.kAudioUnitProperty_SetRenderCallback && id != C.kAudioUnitProperty_MakeConnection return C.kAudio_ParamError;
-    if data && size < info.size return C.kAudio_ParamError;
+    // A null SetRenderCallback, MakeConnection or HostCallbacks clears it.
+    if !data && id != C.kAudioUnitProperty_SetRenderCallback && id != C.kAudioUnitProperty_MakeConnection && id != C.kAudioUnitProperty_HostCallbacks return C.kAudio_ParamError;
+    // A host built before macOS had all of HostCallbackInfo gives a shorter one.
+    if data && size < info.size && id != C.kAudioUnitProperty_HostCallbacks return C.kAudio_ParamError;
     status: C.OSStatus;
+    rate := p.sample_rate;
     with_main_context(#code { status = set_property(p, id, scope, element, data, size); });
-    if status == C.noErr property_changed(p, id, scope, element);
+    // A connection says itself which input it's for, and may bring another sample rate.
+    at := element;
+    if data && id == C.kAudioUnitProperty_MakeConnection at = (cast(*C.AudioUnitConnection) data).destInputNumber;
+    new_rate := id == C.kAudioUnitProperty_MakeConnection && rate != p.sample_rate;
+    if status == C.noErr property_changed(p, id, scope, at);
+    if status == C.noErr && new_rate property_changed(p, C.kAudioUnitProperty_StreamFormat, scope, at);
     // A plugin's latency in seconds can follow its sample rate.
-    if status == C.noErr && class.latency && (id == C.kAudioUnitProperty_SampleRate || id == C.kAudioUnitProperty_StreamFormat) {
+    if status == C.noErr && class.latency && (id == C.kAudioUnitProperty_SampleRate || id == C.kAudioUnitProperty_StreamFormat || new_rate) {
         property_changed(p, C.kAudioUnitProperty_Latency, C.kAudioUnitScope_Global, 0);
     }
     return status;
@@ -713,8 +729,20 @@ set_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
             case C.kAudioUnitProperty_ClassInfo;
                 return set_class_info(p, (cast(*C.CFPropertyListRef) data).*);
             case C.kAudioUnitProperty_MakeConnection;
-                if data { p.connection = (cast(*C.AudioUnitConnection) data).*; p.render_callback = .{}; }
-                else p.connection = .{};
+                // The connection itself says which input it's for, which Apple's own base class goes by too.
+                c := cast(*C.AudioUnitConnection) data;
+                at := ifx c then c.destInputNumber else element;
+                if at >= p.input_count return C.kAudioUnitErr_InvalidElement;
+                if c && c.sourceAudioUnit {
+                    // The input takes the source's format, as in Apple's base class, or refuses the connection: one with other channels would
+                    // only fail at each render.
+                    format: C.AudioStreamBasicDescription;
+                    bytes: u32 = size_of(C.AudioStreamBasicDescription);
+                    status := C.AudioUnitGetProperty(c.sourceAudioUnit, C.kAudioUnitProperty_StreamFormat, C.kAudioUnitScope_Output, c.sourceOutputNumber, *format, *bytes);
+                    if status == C.noErr status = set_property(p, C.kAudioUnitProperty_StreamFormat, C.kAudioUnitScope_Input, at, *format, bytes);
+                    if status != C.noErr return status;
+                }
+                set_connection(*p.inputs[at], c);
             case C.kAudioUnitProperty_SampleRate;
                 rate := (cast(*float64) data).*;
                 if !is_sample_rate(rate) return C.kAudioUnitErr_InvalidPropertyValue;
@@ -722,7 +750,7 @@ set_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
                 p.sample_rate = rate;
             case C.kAudioUnitProperty_StreamFormat;
                 f := cast(*C.AudioStreamBasicDescription) data;
-                channels := ifx scope == C.kAudioUnitScope_Input then p.in_channels else p.out_channels;
+                channels := ifx scope == C.kAudioUnitScope_Input then p.inputs[element].channels else p.out_channels;
                 wanted := C.kAudioFormatFlagIsFloat | C.kAudioFormatFlagIsNonInterleaved;
                 if f.mFormatID != C.kAudioFormatLinearPCM || (f.mFormatFlags & wanted) != wanted || f.mBitsPerChannel != 32 || f.mChannelsPerFrame != channels || !is_sample_rate(f.mSampleRate) {
                     return C.kAudioUnitErr_FormatNotSupported;
@@ -737,11 +765,9 @@ set_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
             case C.kAudioUnitProperty_BypassEffect;
                 p.bypass = ifx (cast(*u32) data).* then cast(u32) 1 else 0;
             case C.kAudioUnitProperty_SetRenderCallback;
-                if data { p.render_callback = (cast(*C.AURenderCallbackStruct) data).*; p.connection = .{}; }
-                else p.render_callback = .{};
+                set_callback(*p.inputs[element], cast(*C.AURenderCallbackStruct) data);
             case C.kAudioUnitProperty_HostCallbacks;
-                p.host_callbacks = .{};
-                memcpy(*p.host_callbacks, data, min(cast(int) size, size_of(C.HostCallbackInfo)));
+                p.host_callbacks = read_host_callbacks(data, size);
             case C.kAudioUnitProperty_InPlaceProcessing;
                 p.in_place = (cast(*u32) data).*;
             case C.kAudioUnitProperty_ShouldAllocateBuffer;

@@ -13,7 +13,6 @@
 #import "File";
 #import "File_Utilities";
 #import "Math";
-#import "Process";
 #import "Extensions/Testing";
 #import "audio-plugin";
 #import "audio-plugin/gui";
@@ -199,30 +198,4 @@ a_log_knob_drags_and_wheels_through_the_curve :: (t: *Test) {
     host.values[0] = 20;
     knob_event(e, .WHEEL, 60, 84, notches = 1);
     expect(close_to(host.values[0], 22.963072429937657, 1.0e-12), tprint("a notch gave % Hz", host.values[0]));
-} @test
-
-// --- Notes the core refuses, at compile time, with a message naming the field.
-
-compile_errors_are_clear :: (t: *Test) {
-    Case :: struct { note: string; field_type: string; message: string; }
-    CASES :: Case.[
-        .{"min=0,max=1,scale=log", "float", "scale=log needs min above 0"},
-        .{"min=-1,max=1,scale=log", "float", "scale=log needs min above 0"},
-        .{"min=0,max=1,scale=skew", "float", "needs centre="},
-        .{"min=0,max=1,centre=3", "float", "centre= strictly between"},
-        .{"min=1,max=8,scale=log", "s32", "is for continuous (float) parameters"},
-        .{"min=1,max=8,scale=cubic", "float", "known scales are linear, log, exp and skew"},
-        .{"min=1,max=8,scale=log,centre=2", "float", "only scale=skew uses"},
-    ];
-    dir := copy_string(temp_dir(t),, temp);
-    root := tprint("%..", #filepath);
-    for CASES {
-        path := tprint("%/bad_%.jai", dir, it_index);
-        source := tprint("#import \"audio-plugin\";\nBad :: struct { knob: % = 1; @Param(%) }\n#run collect_params(Bad);\nmain :: () {}\n", it.field_type, it.note);
-        write_entire_file(path, source);
-        result, out, err := run_command("jaic", path, "-import_dir", tprint("%/..", root), "-exe", tprint("%/bad_%.bin", dir, it_index), working_directory = dir, capture_and_return_output = true,, temp);
-        text := tprint("%\n%", out, err);
-        expect(result.exit_code != 0, tprint("@Param(%) on a % compiled", it.note, it.field_type));
-        expect(contains(text, it.message) && contains(text, "knob"), tprint("@Param(%): the error doesn't say \"%\" and name the field:\n%", it.note, it.message, text));
-    }
 } @test

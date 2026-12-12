@@ -1,4 +1,5 @@
-// Doesn't compile, on purpose: a value of the wrong type. tests/presets.jai checks the message.
+// test: compile_fail("expected `float32`, found `string`")
+// A value of the wrong type.
 #import "audio-plugin";
 Bad :: struct {
     INFO :: Plugin_Info.{id = "org.jai-libs.test.bad", name = "Bad", vendor = "jai-libs"};

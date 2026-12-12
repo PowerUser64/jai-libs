@@ -1,4 +1,5 @@
-// Doesn't compile, on purpose: a value outside its range. tests/presets.jai checks the message.
+// test: compile_fail("preset "Loud" sets gain_db to 100, outside its range -60 to 24")
+// A value outside its range.
 #import "audio-plugin";
 Bad :: struct {
     INFO :: Plugin_Info.{id = "org.jai-libs.test.bad", name = "Bad", vendor = "jai-libs"};

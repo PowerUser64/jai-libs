@@ -10,7 +10,7 @@
 //
 // The plugin runs on miniaudio's audio thread, inside the same core as in every format (audio-plugin's
 // begin_block/advance/finish_block, with its audio-thread allocator and flush-to-zero), and the editor on the main
-// thread, as in a host. See the README's "Standalone" section. Tested by tests/standalone.jai, in CI on every platform
+// thread, as in a host. See STANDALONE.md. Tested by tests/standalone.jai, in CI on every platform
 // through .github/workflows/audio-plugin-standalone.yml.
 
 #import "Basic";

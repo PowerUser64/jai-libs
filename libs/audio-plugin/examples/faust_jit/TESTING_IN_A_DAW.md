@@ -1,6 +1,6 @@
 # Trying Faust JIT in a DAW
 
-Nobody has done this yet. If you do, please report what happens, with the host, its version and the platform, at [jai-libs' issues](https://github.com/PowerUser64/jai-libs/issues). To build the plugin, see [README.md](README.md). Where to put it is in [audio-plugin's README](../../README.md#testing-in-a-daw), with FaustJit in place of Gain. On macOS, run `killall -9 AudioComponentRegistrar` after copying the `.component`, and `auval -v aufx 9z6c Jail` should pass.
+Nobody has done this yet. If you do, please report what happens, with the host, its version and the platform, at [jai-libs' issues](https://github.com/PowerUser64/jai-libs/issues). To build the plugin, see [README.md](README.md). Where to put it is in [audio-plugin's page on testing in a DAW](../../TESTING_IN_A_DAW.md), with FaustJit in place of Gain. On macOS, run `killall -9 AudioComponentRegistrar` after copying the `.component`, and `auval -v aufx 9z6c Jail` should pass.
 
 | Try | What should happen |
 |---|---|
