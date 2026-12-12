@@ -100,7 +100,12 @@ ask :: (library: *Library) {
     result, out, err := run_command(..command,
         working_directory = folder, capture_and_return_output = true);
     text, ok := read_entire_file(report, log_errors = false);
-    if !ok { fail("tools/translate wrote no report for %: exit code %\n%", library.name, result.exit_code, err); return; }   // it can end early with 0
+    if !ok {
+        // The compiler can end while it compiles a program, also with 0. Then nothing is known about the library, and the others are still looked at.
+        print("tools/translate wrote no report for %: exit code %\n%\n", library.name, result.exit_code, err);
+        add_problem(library, false, "`tools/translate` ended before it could say anything about it", "nobody yet");
+        return;
+    }
     asked, found := false, false;
     for split(text, "\n") {
         f := split(it, "\t");

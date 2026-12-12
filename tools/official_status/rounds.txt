@@ -44,7 +44,7 @@ since	onnxruntime	547fcf753509ea51	code	The round's code also named `libm` for t
 since	sodium	384e80d43d5a0b2d	code	Since then some constants in the raw module have C's types
 since	soloud	35571bd65a3fe2a3	code	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there
 since	tree-sitter	2e46e7ff652b3ef0	code	Since then enums in the raw module have more names
-since	vst3	34b1a4b36ef5ec65	code	Since then some parameters in the raw module have other names
+since	vst3	053b7e982b0b84dc	code	Since then some parameters in the raw module have other names, and `owner_of` finds members that come through `using`
 since	whisper	77578f8040edcc80	code	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there. One C type has another place in the raw module
 since	zstd	9c8c83d6026403fa	code	Since then constants in the raw module have C's types, and `continue` is `_continue`
 since	clap	00a797cb329ee24b	comments	Since then only comments have changed

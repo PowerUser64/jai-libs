@@ -42,6 +42,9 @@ To ask the compiler, the command compiles your programs and modules without outp
 `libs/audio-plugin` left a `moduleinfo.json` in `tools/translate`, because a plugin's `#run` writes one in the working folder. So without `-write` the command itself
 writes nothing, but code it compiles may. Use `-text_only` for code you don't trust, and look at `git status` afterwards.
 
+A program that fails on this system isn't compiled for the others. Such a library is `unknown` in the report. Besides the missing facts, there's another reason: compiling two libraries that read files
+in a `#run` behind an `#if` for another system ended Jacket 0.45.0 itself. Then there's no report at all, so a script has to take a missing report for `unknown`, whatever the exit code.
+
 Programs that build other programs (`#run,stallable`, or `compile_time_command_line`) aren't compiled, since they would do their work, or call `exit` and end the
 translator. They're listed as `failed` in the report.
 
@@ -146,9 +149,9 @@ conversion took 31 GB. So the command refuses more than 40 programs without `-la
 | one library | 0.3 to 6 GB, sqlite 12 GB | 0.2 to 30 s |
 | every library, one process each, one after another | 12 GB at most | 5 minutes |
 | `-text_only` over the repository | 0.3 GB | 8 to 25 s |
-| the tests | 7 GB | 25 s |
+| the tests | 8 GB | 30 s |
 
-Code with floats in it is always compiled, since only the types show where an integer is given for a float. Name a library or two at a time, and of sqlite one folder. The report's `with_uses` needs the libraries that a library imports in the same run, and says `unknown` without them.
+Code with floats in it is always compiled, since only the types show where an integer is given for a float. Name a library or two at a time, and of sqlite one folder. audio-plugin has more than 40 programs: name its folders one by one, or only what users import (3.7 GB), as `tools/official_status` does. The report's `with_uses` needs the libraries that a library imports in the same run, and says `unknown` without them.
 
 ## What the official compiler does differently
 

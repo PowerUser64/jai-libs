@@ -83,7 +83,14 @@ gather_facts :: (facts: *Facts, programs: [] Program, targets: [] Target, import
         if !needed continue;
         compiled := 0;
         loaded: [..] *File_Facts;
-        for targets if gather_from(facts, program, it, import_path, *loaded) compiled |= system_of(it.os);
+        // This system first. A program that fails here is left at that: it wouldn't tell enough about the others, and Jacket 0.45.0 can end the whole process when it compiles
+        // such a one for another system (two libraries that read files in a `#run` behind an `#if`).
+        host_failed := false;
+        for targets if it.os == OS {
+            if gather_from(facts, program, it, import_path, *loaded) compiled |= system_of(it.os);
+            else host_failed = true;
+        }
+        if !host_failed for targets if it.os != OS && gather_from(facts, program, it, import_path, *loaded) compiled |= system_of(it.os);
         for loaded it.known |= compiled;
     }
 }

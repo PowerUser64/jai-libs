@@ -179,6 +179,26 @@ what_a_program_writes_goes_to_the_build_folder :: (t: *Test) {
     expect_equal(RESULT.left_by_output, "y");
 } @test
 
+// For the others it would fail too, or worse: see gather_facts. And its library isn't taken for fine.
+a_program_that_fails_here_is_not_compiled_for_other_systems :: (t: *Test) {
+    #if OS != .WINDOWS {
+        // In a process of its own: one that had a failing program ends with a failure.
+        folder := Translate.normalized_path(tprint("%../.build/command/fails", #filepath),, temp);
+        library := tprint("%/libs/Fails", folder);
+        make_directory_if_it_does_not_exist(library, recursive = true);
+        make_directory_if_it_does_not_exist(tprint("%/bindings", folder));
+        assert(write_entire_file(tprint("%/build.jai", folder), "main :: () { }\n"));
+        assert(write_entire_file(tprint("%/module.jai", library), "f: float32 = missing;\ng :: () { }\n"));
+        result, output := run_command("jaic", tprint("%../translate.jai", #filepath), "-", "-quiet", "-report", tprint("%.txt", folder), folder, capture_and_return_output = true,, temp);
+        report := read_entire_file(tprint("%.txt", folder),, temp);
+        count := 0;
+        for split(report, "\n",, temp) if begins_with(it, "failed\t") count += 1;
+        expect_equal(count, 1, report);
+        expect(contains(report, "library\tFails\tunknown\tunknown\n"), report);
+        expect_equal(result.exit_code, 1, output);
+    }
+} @test
+
 // Compiling a build program would run it, and end this one when it calls `exit`.
 a_build_program_is_not_run :: (t: *Test) {
     expect(contains(RESULT.build_report, "failed\t") && contains(RESULT.build_report, "it builds other programs in #run"), RESULT.build_report);

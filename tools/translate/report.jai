@@ -8,7 +8,8 @@
 //         with_uses: the same, counting the libraries of this repository it imports there too.
 //     uses    <name> <other library>              one that the code users import imports
 //     left    <name> <where> <certainty> <rule> <path>:<line> <message>
-//         rule: `not_read` for a file that can't be read, or not as Jai. Nothing is known about it, so its library is `unknown`.
+//         rule: `not_read` for a file that can't be read, or not as Jai, and `not_compiled` for a `failed` program. Too little is known about them, so a library with one is
+//         `unknown`.
 //         where: `module` for the code that users import, or `tests`, `tools` or `examples`. certainty: `known` or `unknown`.
 //     pending <name> <where> <rule> <path>:<line> <message>       what would be translated. Only without -write and -output
 //     failed  <program>                           wasn't compiled, or didn't compile, so the compiler said less about it
@@ -73,13 +74,7 @@ note_file :: (report: *Report, path: string, text: string, t: Translate.Translat
         library.name = name;
         array_add(*report.libraries, library);
     }
-    place := "module";
-    for split(rest, "/",, temp) {
-        if it == "tests" || it == "benches" place = "tests";
-        else if it == "tools" || it == "examples" place = it;
-        else continue;
-        break;
-    }
+    place := place_of(rest);
     if !t.ok array_add(*library.left, .{copy_string(place), false, "not_read", copy_string(rest), t.error});
     for t.problems array_add(*library.left, .{copy_string(place), Translate.is_known(it.kind), sprint("%", it.rule), sprint("%:%", rest, it.line), it.message});
     if report.only_shown for t.changes array_add(*library.pending, .{copy_string(place), true, sprint("%", it.rule), sprint("%:%", rest, it.line), it.message});
@@ -88,6 +83,27 @@ note_file :: (report: *Report, path: string, text: string, t: Translate.Translat
         module := ifx found then first else it;
         if module != name array_add_if_unique(*library.uses, module);
     }
+}
+
+// "module" for the code that users import.
+place_of :: (rest: string) -> string {
+    for split(rest, "/",, temp) {
+        if it == "tests" || it == "benches" return "tests";
+        if it == "tools"    return "tools";
+        if it == "examples" return "examples";
+    }
+    return "module";
+}
+
+// `failed` is the program's path, and for which system or why after a blank. What a rule needs the compiler for wasn't looked at in it, so its library isn't known to be fine.
+note_failed :: (report: *Report, failed: string) {
+    array_add(*report.failed, failed);
+    end := find_index_from_left(failed, ".jai");
+    if end < 0 return;
+    path, why := slice(failed, 0, end + 4), slice(failed, end + 5, failed.count - end - 5);
+    name, rest := library_of(path);
+    library := find_library(report, name);
+    if library array_add(*library.left, .{copy_string(place_of(rest)), false, "not_compiled", copy_string(rest), sprint("the compiler couldn't be asked about this program (%)", why)});
 }
 
 // `.../bindings/zstd/tests/api.jai` is `tests/api.jai` in zstd. `-` is for what isn't in a library.

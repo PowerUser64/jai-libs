@@ -132,7 +132,7 @@ run_command_line :: (arguments: [] string) -> s32 {
     print("%\n", ifx total then "" else " nothing found");
     if text_only print("translate: with -text_only, what needs types wasn't decided. Its report has the list\n");
     for not_compiled array_add(*facts.failed, tprint("% (it builds other programs in #run, so it wasn't compiled)", it));
-    for facts.failed { print("translate: didn't compile, so less is known about it: %\n", it); array_add(*report.failed, it); }
+    for facts.failed { print("translate: didn't compile, so less is known about it: %\n", it); note_failed(*report, it); }
     if !total && !facts.failed print("translate: that isn't proof that it works on the official compiler: only a run there is. The README lists known misses\n");
     if report_path && !Translate.write_safely(report_path, report_text(*report)) { print("%: can't be written\n", report_path); unwritten += 1; }
     if output {
