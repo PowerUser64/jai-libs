@@ -10,14 +10,14 @@ The archive is built from a changed copy of the header, and `vendor/include/` ha
 |---|---|---|
 | **Graphemes in emoji** | A boundary after the second joiner, as in 👨‍👩‍👧 | None, as UAX #29's GB11 says. This is upstream's open pull request [#114](https://github.com/JimmyLefevre/kb/pull/114), by Kelimion |
 | **Lines in emoji** | A line could break inside, with two joiners or with one and U+FE0F | None, as UAX #14's LB8a says. This change is ours |
-| **Memory while finding breaks** | Some valid text made it write past a buffer, over other parts of its own state. A boundary was then missing, and the direction could be nonsense. It's `find_breaks`, `shape` and `guess_text_properties` that go through this | There's room for every text, and it looks before it writes. This change is ours |
+| **Memory while finding breaks** | Some valid text made it write past a buffer, over its own state and, depending on the build, beyond it. A boundary was then missing, and the direction could be nonsense. It's `find_breaks`, `shape` and `guess_text_properties` that go through this | There's room for every text, if the breaks are taken after each character, as this module does, and it looks before it writes. Who calls `C` and doesn't take them can lose breaks, but nothing is overwritten. This change is ours |
 | **Characters of classes over 31 in Indic text** | A shift that C leaves undefined | None. No glyph changed in 165,480 short texts. This change is ours |
 
 Of the 5,225 emoji in Unicode 17's `emoji-test.txt`, 1,555 get a break inside with kb_text_shape itself. None do here, and `tests/unicode.jai` checks them all.
 
 ## What this module does itself
 
-These are in Jai, so they need no other archive. kb_text_shape's own answers, through `C`, are as before.
+These are in Jai, so they need no other archive. kb_text_shape's own answers, through `C`, are as upstream's, but for the changes above.
 
 - **Directions.** `shape` and `find_breaks` follow Unicode's Bidirectional Algorithm ([bidi.jai](bidi.jai)). kb_text_shape decides in one pass, and the rules need to look ahead: in Unicode 17's `BidiCharacterTest.txt`, it gives a wrong direction in 35,673 of the 91,605 cases without explicit controls, and it ignores the controls.
 - **Fonts with an explicit `script`.** kb_text_shape chooses no font then. With two fonts and `script = .HEBREW`, "שלום" came out as four missing glyphs if the first font had no Hebrew.

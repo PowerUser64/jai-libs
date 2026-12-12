@@ -126,13 +126,13 @@ kb_text_shape's own documentation lists these:
 | Arabic fonts for Windows 3.1, Thai and Lao fonts with private characters, the feature `stch` | No |
 | Explicit direction controls | Not in the raw C API. This module follows them |
 
-### Newer characters
+### Unicode's own tests
 
-Its tables are older than Unicode 17. So of Unicode 17's own tests, 9 of 766 for characters, 2 of 1,944 for words and 154 of 19,338 for lines come out wrong, most of them for that reason:
+Of Unicode 17's own tests, 9 of 766 for characters, 2 of 1,944 for words and 154 of 19,338 for lines come out wrong:
 
 - Conjuncts in Myanmar, Balinese and Khmer count as two characters.
 - A line may break before a Thai or Myanmar vowel sign that follows another script, and after a hyphen that starts a Hebrew word.
-- U+2701 still joins to the next character.
+- After a zero-width joiner, U+2701 still counts as an emoji, and joins to what's before it.
 
 ## Differences from HarfBuzz
 
@@ -157,7 +157,7 @@ Run them from this folder, such as `jaic examples/hello.jai -import_dir .. -exe 
 
 ## The raw C API
 
-`C :: #import "kbtextshape/c"` has all of kb_text_shape.h, without `kbts_` in front. `shaper.handle` and `*font.raw` pass straight to it. Its answers are kb_text_shape's own, without what [this module does itself](UPSTREAM.md#what-this-module-does-itself).
+`C :: #import "kbtextshape/c"` has all of kb_text_shape.h, without `kbts_` in front. `shaper.handle` and `*font.raw` pass straight to it. It has [the changes in the C code](UPSTREAM.md#changes-in-the-c-code), and not what [this module does itself](UPSTREAM.md#what-this-module-does-itself), such as directions.
 
 ## Using it at compile time
 

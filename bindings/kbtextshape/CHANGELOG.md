@@ -6,15 +6,16 @@ Only what can break a program, newest first. Versions are those of the packages.
 
 **What was wrong up to 2.33-1:**
 
-- **Memory:** with some valid text, kb_text_shape wrote past a buffer while it looked for breaks, over other parts of its own state. No crash from it is known, and it isn't shown that there can't be one.
+- **Memory:** with some valid text, kb_text_shape wrote past a buffer while it looked for breaks. In the linux-x64 package, with the texts we tried, that changed only its own state, and the last boundary was missing. Another build of the same code wrote outside it, further away the longer the text. So treat it as memory corruption that a text can cause. No crash of a package is known.
 - **Emoji:** 1,555 of the 5,225 emoji of Unicode 17 got a break inside.
-- **Directions:** brackets and punctuation between left-to-right and right-to-left text often got the wrong one, in 35,673 of 91,605 of Unicode's hard test cases, and explicit direction controls were ignored.
+- **Directions:** brackets, punctuation and spaces between left-to-right and right-to-left text often got the wrong one, in 35,673 of the 91,605 of Unicode's hard test cases that have no explicit controls. Explicit controls were ignored.
 - **An explicit `script` with several fonts** didn't choose between them, so characters could be missing.
 - **A script that goes on for more than 32767 bytes** without a line break lost its start.
 
 ### Texts can come out differently
 
 - Text that mixes directions, or has right-to-left letters and punctuation, splits into other runs. Brackets, punctuation and spaces between the directions, or at the end, can have another direction, and brackets that turn around have the other glyph.
+- `find_breaks` no longer lets a line break inside an emoji, or before a closing quotation mark at the end of a text.
 - If you placed the runs by `direction`, use `visual_order`.
 - `find_breaks` gives a `.DIRECTION` break at the start of every paragraph, and its `direction` is never `.DONT_KNOW`: text without letters is left to right, as Unicode says.
 - A run of a text with right-to-left characters that has no direction of its own is never `.DONT_KNOW` either.
