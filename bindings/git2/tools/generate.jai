@@ -48,13 +48,14 @@ main :: () {
     o.generate_compile_time_struct_checks = false;
     o.try_to_preserve_comments = false;
     o.footer = FOOTER;
-    if !generate_bindings(o, OUTPUT) exit(1);
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
     {
-        text, ok := read_entire_file(OUTPUT);
+        text, ok := read_entire_file(raw);
         if !ok exit(1);
         // The one constant in these headers that isn't the same everywhere: it separates paths as PATH does.
         text = expect_replace(text, "GIT_PATH_LIST_SEPARATOR :: 58;", "#if OS == .WINDOWS GIT_PATH_LIST_SEPARATOR :: #char \";\"; else GIT_PATH_LIST_SEPARATOR :: #char \":\";");
-        if !write_entire_file(OUTPUT, Translate.translate_generated(text, OUTPUT)) exit(1);
+        Translate.write_generated(OUTPUT, text);
     }
     print("wrote %\n", OUTPUT);
 }

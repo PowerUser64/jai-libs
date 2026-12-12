@@ -24,6 +24,22 @@ main :: () {
     else { libc :: #system_library "c"; }
 }
 
+// What the condition says about the system isn't in its text: the compiler saw where each was compiled.
+#if WIN m1 :: #system_library "m";
+else    m2 :: #system_library "m";
+#if NIX { m3 :: #system_library "m"; #if CPU != .CUSTOM { p3 :: #system_library,link_always "pthread"; } } else { m4 :: #library,system "c"; }
+#if (OS) == .WINDOWS { n1 :: #system_library "m"; } else { n2 :: #system_library "m"; }
+#if ifx OS == .WINDOWS then true else false { n3 :: #system_library "m"; } else { n4 :: #system_library "m"; }
+#if OS == { case .WINDOWS; n5 :: #system_library "m"; case; n6 :: #system_library "m"; }   // problem: PROBABLY_MISSING JACKET_ONLY
+#if NIX { } else #if OS != .MACOS { m5 :: #system_library "m"; }
+#if OS == .MACOS { } else #if NIX { m6 :: #system_library "m"; }
+#if NEVER { m7 :: #system_library "m"; }   // problem: UNDECIDED LIBRARY_NAME
+#if OS == .LINUX && !WIN { m8 :: #system_library "m"; z8 :: #system_library "z"; }   // problem: UNPROBED LIBRARY_NAME
+m9 :: #system_library "m";
+WIN :: OS == .WINDOWS;
+NIX :: OS != .WINDOWS;
+NEVER :: false;
+
 // Nothing to do:
 versioned :: #system_library "libstdc++.so.6";
 // m2 :: #system_library "m";
@@ -54,6 +70,22 @@ main :: () {
     #if OS == .WINDOWS { kernel32 :: #system_library "kernel32"; }
     else { libc :: #system_library "libc"; }
 }
+
+// What the condition says about the system isn't in its text: the compiler saw where each was compiled.
+#if WIN m1 :: #system_library "m";
+else    m2 :: #system_library "libm";
+#if NIX { m3 :: #system_library "libm"; #if CPU != .CUSTOM { p3 :: #system_library,link_always "libpthread"; } } else { m4 :: #library,system "c"; }
+#if (OS) == .WINDOWS { n1 :: #system_library "m"; } else { n2 :: #system_library "libm"; }
+#if ifx OS == .WINDOWS then true else false { n3 :: #system_library "m"; } else { n4 :: #system_library "libm"; }
+#if OS == { case .WINDOWS; n5 :: #system_library "m"; case; n6 :: #system_library "libm"; }   // problem: PROBABLY_MISSING JACKET_ONLY
+#if NIX { } else #if OS != .MACOS { m5 :: #system_library "m"; }
+#if OS == .MACOS { } else #if NIX { m6 :: #system_library "libm"; }
+#if NEVER { m7 :: #system_library "m"; }   // problem: UNDECIDED LIBRARY_NAME
+#if OS == .LINUX && !WIN { m8 :: #system_library "libm"; z8 :: #system_library "z"; }   // problem: UNPROBED LIBRARY_NAME
+m9 :: #system_library "libm";
+WIN :: OS == .WINDOWS;
+NIX :: OS != .WINDOWS;
+NEVER :: false;
 
 // Nothing to do:
 versioned :: #system_library "libstdc++.so.6";
