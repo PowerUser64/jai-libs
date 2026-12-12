@@ -208,7 +208,7 @@ modulation_is_heard_and_changes_no_value :: () {
     flush_params(plugin, queued = true);
     expect(process(plugin, .[input, input], .[out, right]));
     expect(heard(out, input, 0, 256, 0.5), tprint("after a flush: % of %", out[100], input[100]));
-    // It doesn't outlast a stop, or a reset.
+    // It doesn't outlast a stop. It does a reset, which leaves values alone.
     send_modulation(plugin, GAIN_PARAM, -6.0206);
     expect(process(plugin, .[input, input], .[out, right]));
     restart(plugin);
@@ -218,10 +218,11 @@ modulation_is_heard_and_changes_no_value :: () {
     expect(process(plugin, .[input, input], .[out, right]));
     plugin.plugin.reset(plugin.plugin);
     expect(process(plugin, .[input, input], .[out, right]));
-    expect(heard(out, input, 0, 256, 0.5), tprint("after a reset: % of %", out[100], input[100]));
+    expect(heard(out, input, 0, 256, 0.25), tprint("after a reset: % of %", out[100], input[100]));
+    send_modulation(plugin, GAIN_PARAM, 0);
     // Another event space's event of the same number, and an id that isn't there.
     send_modulation(plugin, GAIN_PARAM, -6.0206);
-    plugin.state.queued[0].header.space_id = 77;
+    plugin.state.queued[1].header.space_id = 77;
     send_modulation(plugin, 12345, -6.0206);
     expect(process(plugin, .[input, input], .[out, right]));
     expect(heard(out, input, 0, 256, 0.5), tprint("events for others: % of %", out[100], input[100]));

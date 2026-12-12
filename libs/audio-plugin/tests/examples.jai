@@ -348,6 +348,15 @@ synth_is_modulated_by_note :: () {
     check(plugin, "new notes", -5, -5);
     send_modulation(plugin, gain, 0);
     check(plugin, "none for all", -12, -12);
+    // All notes of port 0, before they start.
+    send_note(plugin, 69, 0, on = false, note_id = 3);
+    send_note(plugin, 81, 0, on = false, note_id = 4, channel = 3);
+    send_modulation(plugin, gain, -9, port = 0, time = 1);
+    render_synth(plugin, BLOCK);
+    send_note(plugin, 69, 1, note_id = 3);
+    send_note(plugin, 81, 1, note_id = 4, channel = 3);
+    check(plugin, "-9 for port 0, and later notes", -21, -21);
+    send_modulation(plugin, gain, 0);
 
     // The filter: two octaves below A5, at A4's key less 12, a two-pole lowpass takes about 24 dB of it. The other note stays.
     send_modulation(plugin, cutoff, 57 - 136, note_id = 4);
@@ -418,6 +427,19 @@ synth_says_how_many_voices_it_has :: () {
     expect_equal(plugin.voice_info_changes, 1);
     count, capacity, ok = voice_info(plugin);
     expect(ok && count == 3 && capacity == 16, tprint("% of %", count, capacity));
+    // Changed while the plugin isn't active: the host hears of it as it's activated, once. Without a change it hears nothing.
+    restart(plugin);
+    expect_equal(plugin.voice_info_changes, 1);
+    plugin.plugin.stop_processing(plugin.plugin);
+    plugin.plugin.deactivate(plugin.plugin);
+    set_param(plugin, param(plugin, "Voices"), 5);
+    flush_params(plugin, queued = true);
+    expect(plugin.plugin.activate(plugin.plugin, SR, 1, BLOCK) && plugin.plugin.start_processing(plugin.plugin));
+    expect_equal(plugin.voice_info_changes, 2);
+    count, capacity, ok = voice_info(plugin);
+    expect(ok && count == 5, tprint("% of %", count, capacity));
+    render_synth(plugin, BLOCK);
+    expect(plugin.callback_requests == 1 && plugin.voice_info_changes == 2, tprint("told again: % %", plugin.callback_requests, plugin.voice_info_changes));
 }
 
 // The same DSP through the other formats' hosts, at their defaults: the lowpass -3.01 dB at its cutoff, the synth's

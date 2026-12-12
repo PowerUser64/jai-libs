@@ -11,7 +11,8 @@
 // The offset is in the parameter's own unit, whatever its scale: CLAP's hosts add it to the plain value. For a cutoff in Hz an LFO of 1000
 // is a lot at 200 Hz and little at 10,000. A cutoff in semitones, as in examples/synth, moves by as much everywhere.
 //
-// It ends when processing is reset or stopped, and isn't saved.
+// It ends when the plugin is deactivated, and isn't saved. A reset clears the sound and leaves it, as it leaves the values: a host that only sends
+// changes has no reason to say it again.
 //
 // **For one voice.** With `@Param(per_voice)`, a plugin that takes notes also gets offsets for single notes, as PARAM_MOD events in its
 // `event` hook. Keep a [Voice_Modulation] in each voice, and read the parameter through it:
@@ -78,9 +79,9 @@ add_offset :: (param: *Param_Info, value: float64, offset: float64) -> float64 #
     return v;
 }
 
-// Whether an event for these notes is for every note there is.
+// Whether an event for these notes is for every note there is. Port 0 is the only one that a plugin has.
 names_every_note :: (n: Plugin_Note) -> bool #no_context {
-    return n.note_id < 0 && n.port < 0 && n.channel < 0 && n.key < 0;
+    return n.note_id < 0 && n.port <= 0 && n.channel < 0 && n.key < 0;
 }
 
 // Writes what should be heard of parameter `index` to its field, and gives it. On the audio thread, or the main one while inactive.
@@ -92,17 +93,8 @@ apply_value :: (instance: *Plugin_Instance, index: int) -> float64 {
     return heard;
 }
 
-// Takes every offset away, so the fields hold the values again. The author's hook hears of those that had one, as of any change.
+// Takes every offset away, so the fields hold the values again. On the main thread, once the plugin no longer plays. `activate` is where it works
+// things out from them again, so the hook isn't told.
 clear_modulation :: (instance: *Plugin_Instance) {
-    for * slot: instance.values {
-        if !atomic_exchange(*slot.offset, 0) continue;
-        heard := apply_value(instance, it_index);
-        if instance.class.handle_event {
-            e := Plugin_Event.{kind = .PARAM, param_index = cast(s32) it_index, value = heard};
-            none: Process_Block;
-            none.sample_rate = instance.sample_rate;
-            none.instance = instance;
-            instance.class.handle_event(instance.user, *e, *none);
-        }
-    }
+    for * slot: instance.values if atomic_exchange(*slot.offset, 0) apply_value(instance, it_index);
 }

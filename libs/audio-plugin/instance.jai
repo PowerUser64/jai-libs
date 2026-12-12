@@ -359,9 +359,8 @@ deliver_event :: (instance: *Plugin_Instance, event: *Plugin_Event, block: *Proc
     }
 }
 
-// Clears the plugin's sound, such as delay lines and voices, and the host's modulation, as if processing started again.
+// Clears the plugin's sound, such as delay lines and voices, as if processing started again. Values and the host's modulation stay.
 reset :: (instance: *Plugin_Instance) {
-    clear_modulation(instance);
     if instance.class.reset instance.class.reset(instance.user);
 }
 

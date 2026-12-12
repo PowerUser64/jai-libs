@@ -66,10 +66,24 @@ which_parameters_can_be_modulated :: (t: *Test) {
         .{id = 1, name = "Float", kind = .FLOAT32, max = 1, flags = .AUTOMATABLE | .MODULATABLE},
         .{id = 2, name = "Int", kind = .INT, size = 4, signed = true, max = 1, flags = .AUTOMATABLE | .MODULATABLE | .PER_VOICE},
         .{id = 3, name = "Meter", kind = .FLOAT32, max = 1, flags = .READ_ONLY | .MODULATABLE},
-        .{id = 4, name = "Plain", kind = .FLOAT32, max = 1, flags = .AUTOMATABLE},
+        .{id = 4, name = "Plain", kind = .FLOAT32, max = 1, flags = .AUTOMATABLE | .PER_VOICE},
     ];
     joined := join_runtime_params(.[], extra, 64, "test");
     for bool.[true, false, false, false] expect(((joined[it_index].flags & M) != 0) == it && !(joined[it_index].flags & .PER_VOICE), tprint("%: %", joined[it_index].name, joined[it_index].flags));
+    // Per voice needs a hook and notes, and there's a most.
+    note := Plugin_Info.{name = "t", note_input = true};
+    per_voice :: (count: int, info: Plugin_Info, has_event: bool) -> int {
+        params := NewArray(count, Param_Info,, temp);
+        for * params { it.name = "P"; it.flags = .MODULATABLE | .PER_VOICE; }
+        limit_per_voice(params, info, has_event);
+        n := 0;
+        for params { if it.flags & .PER_VOICE n += 1; expect((it.flags & .MODULATABLE) != 0); }
+        return n;
+    }
+    expect_equal(per_voice(3, note, true), 3);
+    expect_equal(per_voice(3, note, false), 0);
+    expect_equal(per_voice(3, .{name = "t"}, true), 0);
+    expect_equal(per_voice(20, note, true), MAX_VOICE_OFFSETS);
 } @test
 
 an_offset_is_added_at_its_sample_and_to_nothing_else :: (t: *Test) {
@@ -149,22 +163,18 @@ offsets_that_arent_usable :: (t: *Test) {
     expect(m.level == 0.25 && m.told[m.told_count - 1].kind == .PARAM, tprint("%", m.level));
 } @test
 
-a_reset_and_a_stop_take_offsets_away :: (t: *Test) {
+a_stop_takes_offsets_away_and_a_reset_doesnt :: (t: *Test) {
     class := make_plugin_class(Modulated);
     instance, m := open_modulated(*class);
     defer destroy_instance(instance);
     run_block(instance, .[mod(LEVEL, 0.25)]);
     told := m.told_count;
     with_audio_context(instance, #code { reset(instance); });
-    expect(m.resets == 1 && m.level_at_reset == 0.5, tprint("the plugin's reset sees %", m.level_at_reset));
-    expect(m.told_count == told + 1 && m.told[told].kind == .PARAM && m.told[told].value == 0.5, "the hook isn't told that the offset is gone");
-    expect(run_block(instance, .[]).left[0] == 0.5 && param_offset(instance, LEVEL) == 0, "the offset is still there");
-    with_audio_context(instance, #code { reset(instance); });
-    expect_equal(m.told_count, told + 1);       // nothing to tell
+    expect(m.resets == 1 && m.level_at_reset == 0.75, tprint("the plugin's reset sees %", m.level_at_reset));
+    expect(run_block(instance, .[]).left[0] == 0.75 && m.told_count == told, "a reset changed the offset");
 
-    run_block(instance, .[mod(LEVEL, 0.25)]);
     deactivate(instance);
-    expect(m.level == 0.5 && param_value(instance, LEVEL) == 0.5, tprint("stopped: %", m.level));
+    expect(m.level == 0.5 && param_value(instance, LEVEL) == 0.5 && param_offset(instance, LEVEL) == 0, tprint("stopped: %", m.level));
     activate(instance, 48000, 64);
     expect(m.level_at_activate == 0.5, tprint("activate sees %", m.level_at_activate));
     expect_equal(run_block(instance, .[]).left[0], 0.5);
@@ -175,7 +185,7 @@ an_offset_for_notes_goes_to_the_hook :: (t: *Test) {
     instance, m := open_modulated(*class);
     defer destroy_instance(instance);
     zero := 0.0;
-    notes := Plugin_Note.[.{7, -1, -1, -1, 0}, .{-1, 0, -1, -1, 0}, .{-1, -1, 3, -1, 0}, .{-1, -1, -1, 60, 0}, .{0, 0, 0, 0, 0}];
+    notes := Plugin_Note.[.{7, -1, -1, -1, 0}, .{-1, 0, 3, -1, 0}, .{-1, -1, 3, -1, 0}, .{-1, -1, -1, 60, 0}, .{0, 0, 0, 0, 0}];
     for notes {
         told := m.told_count;
         r := run_block(instance, .[mod(CUTOFF, 100, 5, it)]);
@@ -185,6 +195,10 @@ an_offset_for_notes_goes_to_the_hook :: (t: *Test) {
         expect(e.note.note_id == it.note_id && e.note.port == it.port && e.note.channel == it.channel && e.note.key == it.key, tprint("% became %", it, e.note));
         expect(r.right[63] == 1000 && param_offset(instance, CUTOFF) == 0, tprint("an offset for % moved the field to %", it, r.right[63]));
     }
+    // Every note of port 0 is every note: the plugin has no other port. So notes that start later have it too.
+    r := run_block(instance, .[mod(CUTOFF, 100, 0, .{-1, 0, -1, -1, 0})]);
+    expect(r.right[0] == 1100 && m.told[m.told_count - 1].kind == .PARAM, tprint("all of port 0: %, and the hook was told %", r.right[0], m.told[m.told_count - 1]));
+    run_block(instance, .[mod(CUTOFF, 0)]);
     told := m.told_count;
     run_block(instance, .[mod(CUTOFF, zero / zero, 0, notes[0])]);
     expect_equal(m.told_count, told);

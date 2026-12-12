@@ -310,6 +310,7 @@ join_runtime_params :: (fixed: [] Param_Info, extra: [] Param_Info, struct_size:
         if p.kind == .ENUM p.flags |= .ENUM;
         if p.flags & .READ_ONLY p.flags &= ~.AUTOMATABLE;
         if p.flags & (.STEPPED | .READ_ONLY) p.flags &= ~(.MODULATABLE | .PER_VOICE);
+        if !(p.flags & .MODULATABLE) p.flags &= ~.PER_VOICE;
         if p.kind == .FLOAT32 p.size = 4;
         if p.kind == .FLOAT64 p.size = 8;
         if p.kind == .BOOL p.size = 1;

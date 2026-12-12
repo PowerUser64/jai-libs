@@ -125,7 +125,7 @@ Clap_Plugin :: struct {
     host_preset_load: *C.clap_host_preset_load;
     told_latency: int = -1;     // what the host last heard, after an activation
     host_voice_info: *C.clap_host_voice_info;
-    seen_voices: int;           // how many voices the plugin used at the last block; audio thread only
+    seen_voices: int;           // how many voices the plugin used at the last block or activation, or 0 before the first
     voices_changed: u32;        // 1 from when that changed until the main thread has told the host
     gui: Clap_Gui;
 }
@@ -201,7 +201,12 @@ plugin_activate :: (plugin: *C.clap_plugin, sample_rate: float64, min_frames: u3
     now := p.instance.latency;
     if class.latency && p.told_latency >= 0 && now != p.told_latency && p.host_latency && p.host_latency.changed p.host_latency.changed(p.host);
     p.told_latency = now;
-    if class.voice_count with_main_context(#code { p.seen_voices, _ = voices(p.instance); });
+    if class.voice_count {
+        before := p.seen_voices;
+        with_main_context(#code { p.seen_voices, _ = voices(p.instance); });
+        // It may have changed while nothing was processed. This is the main thread, so the host hears of it at once.
+        if before && before != p.seen_voices && p.host_voice_info && p.host_voice_info.changed p.host_voice_info.changed(p.host);
+    }
     return true;
 }
 

@@ -103,6 +103,21 @@ check_per_voice :: (params: [] Param_Info, info: Plugin_Info, has_event: bool) {
     assert(count <= MAX_VOICE_OFFSETS, "audio-plugin: % has % per_voice parameters; a Voice_Modulation holds %", info.name, count, MAX_VOICE_OFFSETS);
 }
 
+// The same for parameters from `runtime_params`, when it's too late to stop a build: those that can't be per voice are for all voices only, and
+// standard error says why. The fixed ones come first, and have been checked.
+limit_per_voice :: (params: [] Param_Info, info: Plugin_Info, has_event: bool) {
+    takes_notes := info.note_input || info.kind == .INSTRUMENT || info.kind == .NOTE_EFFECT;
+    count := 0;
+    for * params {
+        if !(it.flags & .PER_VOICE) continue;
+        count += 1;
+        why := ifx !has_event then "the plugin has no `event` procedure" else ifx !takes_notes then "the plugin takes no notes" else ifx count > MAX_VOICE_OFFSETS then tprint("% is the most", MAX_VOICE_OFFSETS) else "";
+        if !why continue;
+        it.flags &= ~.PER_VOICE;
+        print("audio-plugin: % can't have \"%\" per voice: %\n", info.name, it.name, why, to_standard_error = true);
+    }
+}
+
 // The heap that instances and authors' structs come from: the default heap, whatever `context.allocator` is.
 plugin_heap :: () -> Allocator {
     return heap();
@@ -134,6 +149,7 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
         extra: [] Param_Info;
         with_main_context(#code { extra = T.runtime_params(); });
         c.params = join_runtime_params(PARAMS, extra, size_of(T), T.INFO.name);
+        limit_per_voice(c.params, T.INFO, #exists(T.event));
     }
     #if #exists(T.PRESETS) {
         PRESETS_LIST :: #run collect_presets(T);
