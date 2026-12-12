@@ -8,8 +8,8 @@ Run these from this folder. On Windows, use a Visual Studio prompt.
 |---|---|---|
 | `jacket test` | Runs the tests, with BLAKE3's official test vectors | Jacket and a linker |
 | `jaic tools/build_libs.jai -interp -- force` | Downloads BLAKE3's source, checks it, builds the archive, and refreshes `vendor/include` | A C compiler |
-| `jaic tools/generate.jai -interp` | Writes `c/module.jai` from the header | libclang and `llvm-nm` |
-| `jaic tools/make_shared.jai -interp` | Makes the shared library for `#run`, on Linux | A C compiler |
+| `jaic tools/generate.jai -interp` | Writes `c/module.jai` from the header | libclang, `llvm-nm`, a C compiler, and the archive in `lib/` |
+| `jaic tools/make_shared.jai -interp` | Makes the shared library for `#run`, on Linux | Zig, or `cc` with `-- local`, for this machine only |
 
 **On linux-x64,** packages after 1.8.9-2 also link without libgcc, as the official Jai compiler links: the archive has its own `__popcountdi2`.
 

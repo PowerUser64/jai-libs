@@ -10,7 +10,7 @@ Run them from this folder.
 |---|---|---|
 | `jacket test` | Runs the tests | Jacket and a linker |
 | `jaic tools/build_libs.jai -interp -- force` | Builds the archive from source | `cc` and `ar` on Linux, Xcode Command Line Tools on macOS, a Visual Studio prompt with `/std:c17` on Windows |
-| `jaic tools/generate.jai -interp` | Writes `c/module.jai` from `vendor/include/box2d/box2d.h` | libclang |
+| `jaic tools/generate.jai -interp` | Writes `c/module.jai` from `vendor/include/box2d/box2d.h` | libclang, `llvm-nm`, a C compiler, and the archive in `lib/` |
 
 ## How it's built
 
