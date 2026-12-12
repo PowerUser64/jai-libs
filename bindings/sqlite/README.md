@@ -13,7 +13,7 @@ Full-text search (FTS5) and SQLite's JSON functions are built in.
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
 | **License** | Public domain, with two procedures under the Boost license: [details](#license) |
-| **At run time** | Linux: the C library, glibc 2.33 or newer. macOS and Windows: parts of the system |
+| **At run time** | Linux: the C library, glibc 2.28 or newer. macOS and Windows: parts of the system |
 | **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
@@ -176,7 +176,7 @@ A member of a model with `@vector` is kept in a table of its own, and `nearest_m
 | `u64` of 2^63 or more | SQLite has no such integers. `@u64_bits` stores the bits |
 | SQL checked while compiling | Not on Windows or in cross builds, where a warning says so. Not shown to have run on macOS |
 | Loading SQLite extensions | Not in this build |
-| Linux with glibc 2.33 | Needs `-link_arg -lpthread`, probably. Untested |
+| Linux with a glibc older than 2.34 | Needs `-link_arg -lpthread`, probably. Untested |
 | The official compiler: a named constant below zero in a filter, `find`, `delete_by_id` or `sql_condition` | Stops the build. Write the number, or use a variable |
 | The official compiler: columns whose names aren't ASCII | Name them in the SQL, as in `select 名前 as name` |
 
