@@ -146,7 +146,7 @@ descriptors_are_given_back :: (t: *Test) {
         a.stderr = append_to(inside(tprint("%/b", dir)));
         _, error := run(z | a);
         expect_equal(error, "");
-        expect_equal(trim(read_text(tprint("%/a", dir))), usual);
+        expect_equal(trim(read_text(tprint("%/a", dir))), trim(usual));   // whoever started the tests may have left some
         free(usual);
         // What a redirection makes isn't a program.
         expect(!succeeds(cmd("test", "-x", tprint("%/a", dir))));
