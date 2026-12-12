@@ -126,6 +126,12 @@ failed_constraint :: (error: Sqlite_Error) -> Sqlite_Constraint {
     // SQLite's extended constraint codes are CONSTRAINT | (n << 8), and the enum holds n.
     n := error.code >> 8;
     if n < 1 || n > xx Sqlite_Constraint.DATATYPE return .NONE;
+    // SQLite does ON DELETE RESTRICT and ON UPDATE RESTRICT by a trigger of its own, so its number says TRIGGER, and only the text which. After it the ORM
+    // may have put the SQL.
+    if n == xx Sqlite_Constraint.TRIGGER {
+        if error.message == "FOREIGN KEY constraint failed" return .FOREIGN_KEY;
+        if begins_with(error.message, "FOREIGN KEY constraint failed (in: ") return .FOREIGN_KEY;
+    }
     return cast(Sqlite_Constraint) n;
 } @UseResult
 
