@@ -17,6 +17,7 @@
 #import "Process";
 #import "faust";
 #import "audio-plugin/host";
+#load "../helper/near.jai";
 
 TOLERANCE :: 1.0e-5;
 SR :: 48000;
@@ -63,11 +64,12 @@ main :: () {
         peak, worst: float64;
         at := -1;
         for 0..FRAMES - 1 {
-            peak = max(peak, abs(cast(float64) l[it]), abs(cast(float64) r[it]));
-            d := max(abs(cast(float64) plugin_l[it] - l[it]), abs(cast(float64) plugin_r[it] - r[it]));
-            if d > worst { worst = d; at = it; }
+            peak = worse(peak, worse(abs(cast(float64) l[it]), abs(cast(float64) r[it])));
+            now := worse(worst, worse(abs(cast(float64) plugin_l[it] - l[it]), abs(cast(float64) plugin_r[it] - r[it])));
+            if now > worst at = it;
+            worst = now;
         }
-        good := worst <= TOLERANCE * peak;
+        good := below(worst, TOLERANCE * peak);
         print("faust_aot_check: Reverb.clap against libfaust's %: largest difference % at sample % (% of the peak %): %\n",
               backend, formatFloat(worst, mode = .SCIENTIFIC), at, formatFloat(worst / peak, mode = .SCIENTIFIC), peak, ifx good then "ok" else "FAILED");
         if !good failed = true;

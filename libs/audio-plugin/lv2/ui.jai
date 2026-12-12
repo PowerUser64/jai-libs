@@ -35,7 +35,9 @@ ui_descriptor := Lv2.UI_Descriptor.{
         if format != 0 || size != 4 || !buffer || port >= cast(u32) ports.count return;
         index := ports[port].param;
         if index < 0 return;
-        with_main_context(#code { u.values[index] = clamp_param(class.params[index], (cast(*float32) buffer).*); });
+        value := (cast(*float32) buffer).*;
+        if !(value == value) return;        // a NaN is no change
+        with_main_context(#code { u.values[index] = clamp_param(class.params[index], value); });
     },
     extension_data = (uri: *u8) -> *void #c_call {
         if c_string_is(uri, Lv2.UI__idleInterface) return *idle_interface;

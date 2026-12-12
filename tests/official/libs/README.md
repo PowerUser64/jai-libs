@@ -11,8 +11,9 @@ run, and whether each of its tests passes. It needs no network and no Jacket.
 | `ebur128` | A small C binding with enums, macros over `for`, and polymorphic procedures with `#modify` |
 | `blake3` | The smallest C binding |
 | `sqlite` | One large C file, and an ORM that does most of its work while compiling: type info and notes into code, filters from syntax trees, a JSON reader and writer |
+| `audio-plugin` | Plugins for audio programs: shared libraries, exported data, calls from C on any thread. With it `dsp`, `font`, `clap`, `vst3` and `lv2` |
 
-The first four ran on the official compiler in rounds 6, 7 and 8 (below). sqlite hasn't run there yet. What has changed since has run on Jacket only.
+The first four ran on the official compiler in rounds 6, 7 and 8 (below). sqlite hasn't run there yet. The plugin stage ran there in round 11, from the kit of ci/round-11. What has changed since has run on Jacket only.
 
 ## Put the kit together
 
@@ -37,6 +38,7 @@ it: that changes one byte, which it checks, and `archives/FROM.txt` says so. The
 ```sh
 jai run_libs.jai                      # everything; Jacket's compiler is called jaic
 jai run_libs.jai - midi blake3        # only these libraries
+jai run_libs.jai - audio-plugin       # only the questions and the plugin stage
 jai run_libs.jai - keep               # keep the programs built
 ```
 
@@ -87,6 +89,30 @@ compiled from a place under `.out/` where the kit has made it.
 sherpa-onnx's stages are these lines: 1 is `module`; 2 is `example hello`, with `question glibc_version` and `archive`; 3 is `tests/basic.jai` and
 `tests/api.jai`; 4 is `example transcribe_file`, `example vad` and `tests/models.jai`; 5 is the other examples. Its layout checks are the `check_layout` lines in `c/module.jai`, with sizes, alignments and offsets from a C compiler: a wrong layout is a
 `module sherpa-onnx/c` failure, at `check_layout`.
+
+## The plugin stage
+
+`plugin.jai`, for Linux x64. It opens no window and plays no sound. Each step works without the ones before it where it can, and the order is from small to large:
+
+| Line | What it does | A FAIL means |
+| --- | --- | --- |
+| `question ...` | Eight language forms that the plugins depend on and no probe has shown to work: the comment at the top of each says where they're used | That form. Read these first: a later failure may be one of them |
+| `module x` | Type-checks `dsp`, `font`, `clap`, `vst3`, `lv2` and audio-plugin's own modules, each alone | As for the libraries above. Polymorphic procedures aren't checked before something uses them |
+| `tests/core.jai` | The gain plugin inside one program, with no shared library | The core: the `@Param` note, the block's walk, the contexts for calls from C, the CPU's floating-point mode |
+| `library clap`, `vst3`, `lv2` | Builds a shared library with that format alone, straight from the source, and reads from the file what it exports | It didn't compile, link, or export the entry points. The `INFO` line counts what else it exports, without naming it |
+| `tests/entry.jai` | Loads those with `dlopen` and calls the entry points as a C host does. Nothing of audio-plugin is in that program | The library itself |
+| `build_plugin` | Runs the example's own `build.jai`, for `Gain.clap`, `Gain.vst3` and `Gain.lv2` in one library, and reads what they export | Building bundles. If linking failed, it tries again without the list of what to export that `build_plugin` gives the linker there, to tell the two apart |
+| `build_plugin, named "Gain 1.0"` | The same plugin under a name with a dot in it | Something takes the dot for the start of the library's ending, and a file's own text names a file that isn't there |
+| `tests/clap.jai`, `vst3.jai`, `lv2.jai` | The library's own test host loads each, checks the parameter, and that a ramp comes out at half its level at -6.0206 dB, from the right sample on (in LV2, from the right run on), and that the state is saved as the documented bytes and loaded again | The adapter, or the test host |
+
+If `build_plugin` fails, the last step uses bundles put together from the libraries of the step before, and an `INFO` line says so.
+
+**What's known about linking a shared library there.** Rounds 6 and 7 built four, of a few lines each, loaded them with `dlopen`, and called what they export. The reports don't show the linker's command, which they left out, so these aren't known:
+
+- which start files it gets. Programs get `crt1.o`, `crti.o` and `crtn.o` (round 2). Here the plugins pass, and pluginval takes the VST3, with `crti.o` and `crtn.o`, and with none. With `crt1.o` too, a library
+  asks for a `main`, and loads only in a program that lets others see its own. The kit's programs do, as that compiler links with `-export-dynamic`, and pluginval doesn't. So the lines `needs no main` look for it.
+- which names besides the exported ones other libraries can see. The official Runtime_Support marks `__jai_runtime_init` and `__jai_runtime_fini` for export. If all of a library's procedures could be seen, a host written in Jai could lend its own to the plugin.
+- whether the list of what to export, `--version-script`, reaches lld as it's written. Other linker arguments do, in public code.
 
 **sqlite** is four modules, each with a heading of its own, in the order in which they build on each other:
 
@@ -192,6 +218,9 @@ that `assemble.sh` now leaves out.)
 | ebur128 | 43 | 0 | 1 |
 | blake3 | 30 | 0 | 0 |
 | generator | 25 | 0 | 0 |
+
+The plugin stage came after that run. With it, the kit without models gives 244 PASS, 0 FAIL, 20 SKIP on the release. The questions and the stage also pass on the source build, and linked with lld as above: 8 questions and 53 lines of the stage are
+new, and what needs a model skips. Broken on purpose, a gain 0.1% too high fails its sound tests, LV2 without its state one, an entry point under another name 7 lines, and with `build_plugin` broken the rest still runs.
 
 Tests run, against `jacket test` for the same library:
 

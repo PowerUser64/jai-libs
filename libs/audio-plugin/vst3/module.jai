@@ -654,7 +654,7 @@ processor_methods :: () -> Vst3_Methods(Vst3.IAudioProcessorVtbl, Vst3.IAudioPro
     };
     m.setupProcessing = (this: *Vst3.IAudioProcessor, setup: *Vst3.ProcessSetup) -> Vst3.tresult #c_call {
         p := owner_of(this, Vst3_Plugin, "processor");
-        if !setup || setup.sampleRate <= 0 || setup.maxSamplesPerBlock <= 0 return Vst3.kInvalidArgument;
+        if !setup || !is_sample_rate(setup.sampleRate) || setup.maxSamplesPerBlock <= 0 return Vst3.kInvalidArgument;
         if setup.symbolicSampleSize != cast(s32) Vst3.SymbolicSampleSizes.kSample32 return Vst3.kResultFalse;
         p.sample_rate = setup.sampleRate;
         p.max_frames = setup.maxSamplesPerBlock;
@@ -703,7 +703,7 @@ plugin_process :: (this: *Vst3.IAudioProcessor, data: *Vst3.ProcessData) -> Vst3
                     for 0..points - 1 {
                         offset: s32;
                         value: float64;
-                        if queue.lpVtbl.getPoint(queue, it, *offset, *value) != Vst3.kResultOk continue;
+                        if queue.lpVtbl.getPoint(queue, it, *offset, *value) != Vst3.kResultOk || !is_number(value) continue;
                         set_midi_value(p, id, value);
                         add_pending(p, *count, .{kind = .MIDI, time = offset, midi = midi_from_param(id, value)});
                     }
@@ -715,7 +715,8 @@ plugin_process :: (this: *Vst3.IAudioProcessor, data: *Vst3.ProcessData) -> Vst3
                 for 0..points - 1 {
                     offset: s32;
                     value: float64;
-                    if queue.lpVtbl.getPoint(queue, it, *offset, *value) != Vst3.kResultOk continue;
+                    // A NaN is no change; to_plain would make it the range's minimum.
+                    if queue.lpVtbl.getPoint(queue, it, *offset, *value) != Vst3.kResultOk || !(value == value) continue;
                     add_pending(p, *count, .{kind = .PARAM, time = offset, param_index = cast(s32) index, value = to_plain(class.params[index], value)});
                 }
             }
@@ -771,19 +772,19 @@ transport_from_vst3 :: (c: *Vst3.ProcessContext) -> Plugin_Transport {
     result.playing = has(c.state, .kPlaying);
     result.recording = has(c.state, .kRecording);
     result.looping = has(c.state, .kCycleActive);
-    result.has_tempo = has(c.state, .kTempoValid);
-    result.has_beats = has(c.state, .kProjectTimeMusicValid);
+    result.has_tempo = has(c.state, .kTempoValid) && is_tempo(c.tempo);
+    result.has_beats = has(c.state, .kProjectTimeMusicValid) && is_number(c.projectTimeMusic);
     result.has_time_signature = has(c.state, .kTimeSigValid);
     if result.has_tempo result.tempo = c.tempo;
     if result.has_beats result.beats = c.projectTimeMusic;
-    result.has_bar = has(c.state, .kBarPositionValid);
+    result.has_bar = has(c.state, .kBarPositionValid) && is_number(c.barPositionMusic);
     if result.has_bar result.bar_start = c.barPositionMusic;
-    result.has_loop = has(c.state, .kCycleValid);
+    result.has_loop = has(c.state, .kCycleValid) && is_number(c.cycleStartMusic) && is_number(c.cycleEndMusic);
     if result.has_loop {
         result.loop_start = c.cycleStartMusic;
         result.loop_end = c.cycleEndMusic;
     }
-    if c.sampleRate > 0 {
+    if is_sample_rate(c.sampleRate) {
         result.has_seconds = true;
         result.seconds = c.projectTimeSamples / c.sampleRate;
     }
@@ -837,16 +838,16 @@ sort_pending :: (pending: [] Pending) {
 from_vst3 :: (e: *Vst3.Event) -> Plugin_Event, bool {
     result: Plugin_Event;
     result.time = e.sampleOffset;
-    if e.type == {
-        case cast(u16) Vst3.Event_EventTypes.kNoteOnEvent;
+    if cast(Vst3.Event_EventTypes) e.type == {
+        case .kNoteOnEvent;
             n := e.noteOn;
             result.kind = .NOTE_ON;
             result.note = .{n.noteId, cast(s16) e.busIndex, n.channel, n.pitch, n.velocity};
-        case cast(u16) Vst3.Event_EventTypes.kNoteOffEvent;
+        case .kNoteOffEvent;
             n := e.noteOff;
             result.kind = .NOTE_OFF;
             result.note = .{n.noteId, cast(s16) e.busIndex, n.channel, n.pitch, n.velocity};
-        case cast(u16) Vst3.Event_EventTypes.kPolyPressureEvent;
+        case .kPolyPressureEvent;
             n := e.polyPressure;
             result.kind = .NOTE_EXPRESSION;
             result.expression = .PRESSURE;
@@ -961,7 +962,7 @@ controller_methods :: () -> Vst3_Methods(Vst3.IEditControllerVtbl, Vst3.IEditCon
             ok := false;
             with_main_context(#code {
                 value, parsed := string_to_float64(read_utf16(text,, temp));
-                if parsed { normalized.* = clamp(value, 0, 1); ok = true; }
+                if parsed && is_number(value) { normalized.* = clamp(value, 0, 1); ok = true; }
             });
             return ifx ok then Vst3.kResultOk else Vst3.kResultFalse;
         }
@@ -1000,11 +1001,12 @@ controller_methods :: () -> Vst3_Methods(Vst3.IEditControllerVtbl, Vst3.IEditCon
     m.setParamNormalized = (this: *Vst3.IEditController, id: Vst3.ParamID, normalized: float64) -> Vst3.tresult #c_call {
         p := owner_of(this, Vst3_Plugin, "controller");
         if class.info.midi_controllers && is_midi_param(id) {
+            if !is_number(normalized) return Vst3.kInvalidArgument;
             set_midi_value(p, id, normalized);
             return Vst3.kResultOk;
         }
         index := index_of(id);
-        if index < 0 return Vst3.kInvalidArgument;
+        if index < 0 || !(normalized == normalized) return Vst3.kInvalidArgument;
         with_main_context(#code { request_param(p.instance, index, to_plain(class.params[index], normalized)); });
         tell_host_of_latency(p);
         return Vst3.kResultOk;
@@ -1048,7 +1050,16 @@ requirements_methods :: () -> Vst3_Methods(Vst3.IProcessContextRequirementsVtbl,
     // The core's steady time is VST3's continuous time.
     m.getProcessContextRequirements = (this: *Vst3.IProcessContextRequirements) -> u32 #c_call {
         F :: Vst3.IProcessContextRequirements_Flags;
-        return cast(u32) F.kNeedContinousTimeSamples | cast(u32) F.kNeedProjectTimeMusic | cast(u32) F.kNeedBarPositionMusic | cast(u32) F.kNeedCycleMusic | cast(u32) F.kNeedTempo | cast(u32) F.kNeedTimeSignature | cast(u32) F.kNeedTransportState;
+        // One at a time: `cast(u32) A | cast(u32) B` with enum members doesn't compile on the official compiler (round 10).
+        needs: u32;
+        needs |= cast(u32) F.kNeedContinousTimeSamples;
+        needs |= cast(u32) F.kNeedProjectTimeMusic;
+        needs |= cast(u32) F.kNeedBarPositionMusic;
+        needs |= cast(u32) F.kNeedCycleMusic;
+        needs |= cast(u32) F.kNeedTempo;
+        needs |= cast(u32) F.kNeedTimeSignature;
+        needs |= cast(u32) F.kNeedTransportState;
+        return needs;
     };
     return m;
 }

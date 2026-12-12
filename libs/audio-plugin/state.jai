@@ -54,7 +54,7 @@ saved_value :: (saved: *Plugin_Saved_State, id: u32) -> value: float64, found: b
         if get_u32(saved.entries, at) != id continue;
         bits := get_u64(saved.entries, at + 4);
         value := (cast(*float64) *bits).*;
-        return value, is_finite_value(value);
+        return value, is_number(value);
     }
     return 0, false;
 }
@@ -123,7 +123,7 @@ decode_state :: (class: *Plugin_Class, bytes: [] u8, values: [] float64, saved: 
         if index < 0 continue;
         bits := get_u64(bytes, at + 4);
         value := (cast(*float64) *bits).*;
-        if !is_finite_value(value) continue;    // that one keeps what it had; the rest of the session still loads
+        if !is_number(value) continue;    // that one keeps what it had; the rest of the session still loads
         values[index] = clamp_param(class.params[index], value);
     }
     if saved {
@@ -142,8 +142,6 @@ decode_state :: (class: *Plugin_Class, bytes: [] u8, values: [] float64, saved: 
 }
 
 #scope_file
-
-is_finite_value :: (v: float64) -> bool #no_context { return v - v == 0; }
 
 put_u32 :: (out: *[..] u8, value: u32) {
     for 0..3 array_add(out, cast(u8) ((value >> (8 * it)) & 0xFF));

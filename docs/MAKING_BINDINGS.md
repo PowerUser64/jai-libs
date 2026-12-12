@@ -218,7 +218,24 @@ On 2026-12-10 a test called `rm(home, recursive = true, force = true)`, trusting
 
 ## 7. Write the README
 
-Quick start first, with a program someone can paste. Then what you need, the API, how to regenerate, and the wrapped library's license. Only claim what has been run: list which platforms ran and which were only compile-checked.
+It's for someone who knows some Jai and has never heard of this repository. It says what's the case for somebody who uses the library today, in the present tense: "Windows is untested", not "it was tried only on Linux". Leave out how we got here, plans, dates, CI run numbers and branches. Aim for at most 150 lines, 200 for a large library, and 100 for one that has only types. [zstd's](../bindings/zstd/README.md) is the model, and [dsp's](../libs/dsp/README.md) for a large one. The sections, in this order, without those that have nothing to say:
+
+| Section | What's in it |
+|---|---|
+| `# name` | What it does and for whom, in two to four sentences, and the table of platforms, license, what it needs at run time, and status |
+| Quick start | A complete program that has been run, and the command |
+| Install | The same text in every README, but for the names |
+| API | A table of calls. A large library has a section for each area |
+| Good to know | Untrusted input, errors, memory, threads |
+| Limits | What's missing, known bugs, and what isn't tested |
+| Examples | A table |
+| The raw C API, Using it at compile time | |
+| Testing | Which platforms the tests run on and what they compare with. Only claim what has been run |
+| License | What a program that's distributed has to come with |
+
+- **Other pages,** beside the README: `MAINTAINING.md` says how the library is built, generated and checked. `CHANGELOG.md` lists the changes that can break a program, under "After <version of the last package>", newest first. Long reference material gets a page with its own name.
+- **Links** out of the library's folder are absolute (`https://github.com/PowerUser64/jai-libs/...`), because a package holds only the folder, without `tools/` and `tests/`.
+- **Code:** a block that starts with `jai` is a complete program, and one that starts with `jai,ignore` is a part of one.
 
 ## 8. Add it to the repository
 
@@ -247,7 +264,9 @@ Quick start first, with a program someone can paste. Then what you need, the API
 2. Add `.github/workflows/mylib.yml`, modelled on [blake3.yml](../.github/workflows/blake3.yml). Its paths are its own folder, `tools/**` and the shared workflow files, not `build.jai`: the integration workflow runs `build.jai` over every library on all five platforms whenever `build.jai` or any `jai-libs.toml` changes.
 3. Use it in [tests/integration/all_bindings.jai](../tests/integration/all_bindings.jai) and [tests/demo/demo.jai](../tests/demo/demo.jai), which catch symbol clashes. In the integration test, write `test_mylib`, whose checks' messages begin with `mylib: `, and call it from `main` with `run("mylib", test_mylib)`. It fails if a library with an archive, or one in `libs/`, has no such test.
 4. Add it to both tables in [README.md](../README.md): the libraries table, and the licenses table with its license.
-5. Publish: set `version` in `jai-libs.toml` and `VERSION` in `tools/fetch.jai`, push, then `gh workflow run publish-prebuilts.yml -f lib=mylib -f version=<version> --ref <your branch>`. For a library with an archive it builds on all five platforms from an empty `lib/`, and tests what it built. Then it makes the release's files (`mylib-<platform>.tar.gz`, `mylib-windows-x64.zip`, `mylib-<version>.json`, `SHA256SUMS`, and `mylib-<version>-source.tar.gz` when the manifest has `source`), uploads them to a draft `mylib-<version>`, checks the draft and publishes it, commits `tools/prebuilts.sha256`, and updates the package index. A library with nothing compiled gets `mylib-any.tar.gz` and `.zip`. Add `-f test=true` and a version like `1.2.3-test1` for a trial, which is a prerelease, stays out of the index and commits nothing. To try a build without publishing anything, pass `-f mode=build`, and `-f platforms=linux` to leave out macOS and Windows: the packed files and their checksums are the run's artifacts. A version can be published only once, since releases can be immutable, so use `<version>-1` for a rebuild. Also add the library to `tests/packages/all_libraries.jai` and `tests/packages/programs.jai`. A copyleft library lists upstream's archives in `source = ["<url>#<sha256>"]`.
+5. Publish: set `version` in `jai-libs.toml` and `VERSION` in `tools/fetch.jai`, push, then `gh workflow run publish-prebuilts.yml -f lib=mylib -f version=<version> -f mode=release --ref <your branch>`. Without `mode=release` it only builds, tests and packs, which is worth doing first. Raise one library's version at a time, and pull after each release, which commits its checksums: the index and consumer checks fail while a manifest names a version that isn't published. For a library with an archive it builds on all five platforms from an empty `lib/`, and tests what it built. Then it makes the release's files (`mylib-<platform>.tar.gz`, `mylib-windows-x64.zip`, `mylib-<version>.json`, `SHA256SUMS`, and `mylib-<version>-source.tar.gz` when the manifest has `source`), uploads them to a draft `mylib-<version>`, checks the draft and publishes it, commits `tools/prebuilts.sha256`, and updates the package index. A library with nothing compiled gets `mylib-any.tar.gz` and `.zip`. Add `-f test=true` to that and a version like `1.2.3-test1` for a trial, which is a prerelease, stays out of the index and commits nothing. Publish a version only once, and use `<version>-1` for a rebuild: people have the first one's checksums. The workflow refuses a version that exists, and the repository's immutable releases setting is on, so a tag that was published can't be used again even when its release is deleted. Also add the library to `tests/packages/all_libraries.jai` and `tests/packages/programs.jai`. A copyleft library lists upstream's archives in `source = ["<url>#<sha256>"]`.
+
+   To publish a library again, raise its version on a branch made for releases, in a clone with nothing else on that branch: `.github/release/raise_version.sh <library> <new version> reuse|build|none`. It changes the manifest, `fetch.jai`, a constant such as `MIDI_VERSION`, the README's links to the release and the status page's line about the archive, commits and pushes, and prints the commands that try and publish it. If it stops halfway, run the same command again. It refuses a version that isn't the next one, a binding's version that its `tools/build_libs.jai` doesn't build, and audio-plugin, which is published by hand. Never raise a version anywhere else: until that version is out, the script refuses every other library. With several to publish, do one after another on the same branch, and merge the branch to trunk once, at the end.
 
    audio-plugin's examples' DSP isn't built by that workflow: `tools/faust_aot.jai` makes it on one machine. To publish it, put the files in a folder as they sit under `examples/` and run `tools/package.jai` once per platform with that folder, then upload the results the same way.
 
@@ -542,11 +561,7 @@ Use only the second list (program parameters), so every importer shares one set 
 
 ### Getting it into a project
 
-Every README shows, in this order:
-
-1. Copy `bindings/<lib>/` into `modules/` beside your program. It needs nothing else.
-2. `jaic main.jai -import_dir path/to/jai-libs/bindings`.
-3. `jacket dep add <repo> --name <lib> --module bindings/<lib>`, then `jacket run`.
+Every README has the Install section of [zstd's](../bindings/zstd/README.md#install), with the library's own name and folder. For a library without an archive, the steps that download one are left out. The steps for Jacket need `--min-release-age 0`: without it, `jacket dep add` refuses this repository, whose tags it can't read as versions.
 
 ## Ports
 

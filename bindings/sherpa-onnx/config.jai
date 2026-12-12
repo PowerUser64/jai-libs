@@ -264,9 +264,11 @@ Speaker_Embedding_Config :: struct {
 // is, because nothing could tell them from strings you assign yourself in order to free them: open the recognizer, which
 // copies what it keeps, before the next `reset_temporary_storage`. On failure `error` says what was missing.
 //
-// `prefer_int8` picks quantized `.int8.onnx` files when a folder has both: smaller and quicker, slightly less accurate.
+// When a folder has a model both in 32-bit floats and quantized (`.int8.onnx`), they take the floats, and the quantized one
+// with `prefer_int8 = true`. With only one of the two, they take that. Quantized models are smaller and quicker, but what
+// they give can depend on the processor: a streaming one has lost words on one computer and not on others. See the README.
 
-offline_config_from_folder :: (folder: string, prefer_int8 := true) -> Offline_Recognizer_Config, error: string {
+offline_config_from_folder :: (folder: string, prefer_int8 := false) -> Offline_Recognizer_Config, error: string {
     c: Offline_Recognizer_Config;
     d := scan(folder, prefer_int8);
     if !d.names.count return c, tprint("cannot read the model folder %", folder);
@@ -318,7 +320,7 @@ offline_config_from_folder :: (folder: string, prefer_int8 := true) -> Offline_R
     return c, "";
 }
 
-online_config_from_folder :: (folder: string, prefer_int8 := true) -> Online_Recognizer_Config, error: string {
+online_config_from_folder :: (folder: string, prefer_int8 := false) -> Online_Recognizer_Config, error: string {
     c: Online_Recognizer_Config;
     d := scan(folder, prefer_int8);
     if !d.names.count return c, tprint("cannot read the model folder %", folder);
@@ -347,7 +349,7 @@ online_config_from_folder :: (folder: string, prefer_int8 := true) -> Online_Rec
 }
 
 // `keywords_file` is set when the folder has a keywords.txt. Keywords are written as model tokens; see the README.
-keyword_config_from_folder :: (folder: string, prefer_int8 := true) -> Keyword_Spotter_Config, error: string {
+keyword_config_from_folder :: (folder: string, prefer_int8 := false) -> Keyword_Spotter_Config, error: string {
     c: Keyword_Spotter_Config;
     online, error := online_config_from_folder(folder, prefer_int8);
     if error return c, error;
@@ -371,7 +373,7 @@ vad_config_from_file :: (model: string) -> Vad_Config {
 
 // Recognizes VITS and Piper, Kokoro, Kitten, Supertonic and Pocket folders. Rule FSTs and FARs in the folder are used.
 // Piper voices from upstream's tts-models release need a phoneme lexicon such as lexicon-en-us.txt beside the model.
-tts_config_from_folder :: (folder: string, prefer_int8 := true) -> Tts_Config, error: string {
+tts_config_from_folder :: (folder: string, prefer_int8 := false) -> Tts_Config, error: string {
     c: Tts_Config;
     d := scan(folder, prefer_int8);
     if !d.names.count return c, tprint("cannot read the model folder %", folder);

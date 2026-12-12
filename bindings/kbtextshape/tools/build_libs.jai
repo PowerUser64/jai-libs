@@ -50,5 +50,7 @@ main :: () {
     else array_add(*flags, "-DNDEBUG");
     objects := compile_c(.[source], tprint("%/obj", work), flags);
     archive_objects(objects, output);
+    // The official Jai compiler doesn't link the C compiler's own runtime library.
+    if host_platform() == "linux-x64" check_needs_no_libgcc(output);
     print("wrote %\n", output);
 }

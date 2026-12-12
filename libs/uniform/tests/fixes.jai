@@ -1,4 +1,4 @@
-// One test for each thing that was wrong in upstream's code at 9059cd1, in the order of the list in README.md. Each fails there.
+// One test for each thing that was wrong in upstream's code at 9059cd1, in the order of the list in MAINTAINING.md. Each fails there.
 #import "Basic";
 #import "Extensions/Testing";
 #import "String";
