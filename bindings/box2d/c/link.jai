@@ -37,5 +37,5 @@ else TARGET_ARCHIVE :: "";
     if OS == .WINDOWS && CPU == .X64 host = "windows-x64/box2d.lib";
     if host != TARGET_ARCHIVE return;
     if file_exists(tprint("%../lib/%", #filepath, TARGET_ARCHIVE)) return;
-    compiler_report(tprint("box2d: the archive for this platform isn't here (%../lib/%). In a clone or submodule of jai-libs, get it with:\n    jaic \"%../../../build.jai\" -interp -- libs box2d", #filepath, TARGET_ARCHIVE, #filepath));
+    compiler_report(tprint("box2d: the archive for this platform isn't here (%../lib/%). A package holds one platform's archive, and the others are at https://github.com/PowerUser64/jai-libs/releases. In a clone or submodule of jai-libs, get it with:\n    jaic \"%../../../build.jai\" -interp -- libs box2d", #filepath, TARGET_ARCHIVE, #filepath));
 }

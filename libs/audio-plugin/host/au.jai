@@ -395,7 +395,7 @@ open_au_editor :: (instance: Au_Instance) -> Au_Editor, error: string {
 send_mouse :: (editor: Au_Editor, what: Mouse, x: int, y: int, time_ms: u64 = 0) {
     if !editor.view || what == .WHEEL_UP || what == .WHEEL_DOWN return;
     p := NS_Point.{cast(float64) x, send_frame_height(editor.view) - y};
-    type: u64 = ifx what == .PRESS then 1 else ifx what == .RELEASE then 2 else 6;
+    type: u64 = cast(u64) (ifx what == .PRESS then 1 else ifx what == .RELEASE then 2 else 6);
     e := make_ns_mouse_event(editor.window, type, p, time_ms / 1000.0);
     selector := ifx what == .PRESS then "mouseDown:" else ifx what == .RELEASE then "mouseUp:" else "mouseDragged:";
     send(editor.view, selector, e);

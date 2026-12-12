@@ -83,7 +83,7 @@ tick :: inline (s: *Smoother($T)) -> T {
 
 // Whether the value is still moving towards the target.
 is_smoothing :: (s: Smoother($T)) -> bool {
-    return s.current != s.target;
+    return !(s.current == s.target);
 } @UseResult
 
 // Fills `output` with the next `output.count` values.

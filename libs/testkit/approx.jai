@@ -52,7 +52,7 @@ closeness_ok :: (c: Testkit_Closeness) -> bool {
 // assert(ulp_distance(1.0, 1.0 + 1.0 / (1 << 23)) == 1);
 // ```
 ulp_distance :: (a: float32, b: float32) -> s64 {
-    if a != a || b != b return S64_MAX; // jailint: allow(float_equality) NaN test
+    if !(a == a) || !(b == b) return S64_MAX; // jailint: allow(float_equality) NaN test
     return abs(ordered_bits(a) - ordered_bits(b));
 } @UseResult
 
@@ -63,7 +63,7 @@ ulp_distance :: (a: float32, b: float32) -> s64 {
 // assert(ulp_distance(one, one + 2.0 / (cast(float64) (1 << 52))) == 2);
 // ```
 ulp_distance :: (a: float64, b: float64) -> s64 {
-    if a != a || b != b return S64_MAX; // jailint: allow(float_equality) NaN test
+    if !(a == a) || !(b == b) return S64_MAX; // jailint: allow(float_equality) NaN test
     x := ordered_bits(a);
     y := ordered_bits(b);
     if (x >= 0) == (y >= 0) return abs(x - y);
@@ -220,8 +220,8 @@ ordered_bits :: (x: float64) -> s64 {
 
 element_close :: (got: $T, want: T, tolerance: Testkit_Tolerance) -> bool {
     if got == want return true; // jailint: allow(float_equality) exactly equal is always close
-    nan_got := got != got;      // jailint: allow(float_equality) NaN test
-    nan_want := want != want;   // jailint: allow(float_equality) NaN test
+    nan_got := !(got == got);   // jailint: allow(float_equality) NaN test
+    nan_want := !(want == want); // jailint: allow(float_equality) NaN test
     if nan_got || nan_want return tolerance.nans_match && nan_got && nan_want;
 
     // An infinity that isn't equal is no finite distance from anything (and the bound below could overflow to one).
@@ -235,13 +235,13 @@ element_close :: (got: $T, want: T, tolerance: Testkit_Tolerance) -> bool {
 }
 
 is_infinite :: (x: $T) -> bool {
-    return x - x != x - x; // jailint: allow(float_equality) inf - inf is NaN; NaN was ruled out before
+    return !(x - x == x - x); // jailint: allow(float_equality) inf - inf is NaN; NaN was ruled out before
 }
 
 element_error :: (got: $T, want: T) -> float64 {
     if got == want return 0; // jailint: allow(float_equality) also covers equal infinities
     difference := abs(cast(float64) got - cast(float64) want);
-    if difference != difference return FLOAT64_INFINITY; // jailint: allow(float_equality) NaN test
+    if !(difference == difference) return FLOAT64_INFINITY; // jailint: allow(float_equality) NaN test
     return difference;
 }
 

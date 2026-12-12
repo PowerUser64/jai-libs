@@ -45,7 +45,7 @@ Ran :: struct { code: s32; out: string; }
 run_program :: (args: ..string) -> Ran {
     result, out, err := run_command(..args, capture_and_return_output = true,, temp);
     code: s32 = ifx result.type == .EXITED then result.exit_code else -1;
-    if result.type != .EXITED return .{code, tprint("% didn't run to an exit: %\n%1%2", args[0], result, out, err)};
+    if result.type != .EXITED return .{code, tprint("% didn't run to an exit: %\n%3%4", args[0], result, out, err)};
     return .{code, tprint("%1%2", out, err)};
 }
 

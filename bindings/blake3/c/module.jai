@@ -36,19 +36,30 @@ hasher_finalize_seek :: (self: *hasher, seek: u64, out: *u8, out_len: u64) -> vo
 hasher_reset :: (self: *hasher) -> void #c_call #foreign blake3_lib "blake3_hasher_reset";
 
 #scope_file
-#assert(size_of(chunk_state) == 112);
-#assert(align_of(chunk_state) == 8);
-#assert(offset_of(chunk_state, "cv") == 0);
-#assert(offset_of(chunk_state, "chunk_counter") == 32);
-#assert(offset_of(chunk_state, "buf") == 40);
-#assert(offset_of(chunk_state, "buf_len") == 104);
-#assert(offset_of(chunk_state, "blocks_compressed") == 105);
-#assert(offset_of(chunk_state, "flags") == 106);
-#assert(size_of(hasher) == 1912);
-#assert(align_of(hasher) == 8);
-#assert(offset_of(hasher, "key") == 0);
-#assert(offset_of(hasher, "chunk") == 32);
-#assert(offset_of(hasher, "cv_stack_len") == 144);
-#assert(offset_of(hasher, "cv_stack") == 145);
+#run check_layout(type_info(Layout_Of(chunk_state)), 112, 8, string.["cv", "chunk_counter", "buf", "buf_len", "blocks_compressed", "flags"], int.[0, 32, 40, 104, 105, 106]);
+#run check_layout(type_info(Layout_Of(hasher)), 1912, 8, string.["key", "chunk", "cv_stack_len", "cv_stack"], int.[0, 32, 144, 145]);
 #scope_file
 #load "link.jai";
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";

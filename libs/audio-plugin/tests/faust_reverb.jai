@@ -398,7 +398,7 @@ reverb_tail_ends_clean :: () {
 
 is_clean :: (x: float) -> bool {
     a := abs(x);
-    if a != a || a > FLOAT32_MAX return false;      // NaN, infinity
+    if !(a == a) || a > FLOAT32_MAX return false;      // NaN, infinity
     return a == 0 || a >= FLOAT32_MIN;               // FLOAT32_MIN: the smallest normal float
 }
 

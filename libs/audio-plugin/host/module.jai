@@ -389,10 +389,10 @@ process :: (instance: Clap_Instance, inputs: [] [] float, outputs: [] [] float, 
     p.steady_time = instance.steady_time;
     p.frames_count = cast(u32) n;
     p.audio_inputs = ifx inputs.count then in_buffers.data else null;
-    p.audio_inputs_count = ifx sidechain.count then 2 else ifx inputs.count then 1 else 0;
+    p.audio_inputs_count = cast(u32) (ifx sidechain.count then 2 else ifx inputs.count then 1 else 0);
     if state.has_transport p.transport = *state.transport;
     p.audio_outputs = ifx outputs.count then *out_buffer else null;
-    p.audio_outputs_count = ifx outputs.count then 1 else 0;
+    p.audio_outputs_count = cast(u32) (ifx outputs.count then 1 else 0);
     p.in_events = *in_events;
     p.out_events = *out_events;
     status := instance.plugin.process(instance.plugin, *p);

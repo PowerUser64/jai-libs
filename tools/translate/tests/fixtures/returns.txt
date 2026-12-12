@@ -1,0 +1,263 @@
+// before: diff_return_forward_jacket_form; after: diff_return_forward_official_form
+#import "Basic";
+
+Some_Error :: struct { code: int; }
+pair :: () -> int, string { return 7, "seven"; }
+checked :: (x: int) -> int, bool { return x, true; }
+failing :: () -> int, int, Some_Error { return 1, 2, .{3}; }
+one :: () -> int { return 7; }
+generic :: (x: $T) -> T, string { return x, "generic"; }
+
+plain :: () -> int, string {
+    return pair();   // a comment stays
+}
+named :: () -> count: int, text: string {
+    return /* so does this */ pair();
+}
+by_type :: () -> int, bool { return checked(1); }
+three :: () -> int, int, Some_Error { return failing(); }
+collides :: (result: int) -> int, ok: bool {
+    ok := result > 1;
+    if ok return checked(result);
+    return checked(
+        result + 1);
+}
+without_braces :: (n: int) -> n: int, ok: bool {
+    if n == 1  return checked(1); else return checked(2);
+}
+cases :: (n: int) -> int, ok: bool {
+    if n == {
+        case 1; return checked(1);
+        case 2;
+            return checked(2);
+    }
+    for 1..n return checked(it);
+    { return checked(3); }
+}
+after_literal :: (e: Some_Error) -> int, ok: bool {
+    if e.code == Some_Error.{1}.code { }
+    return checked(1);
+}
+static_branches :: () -> int, string {
+    #if OS == .WINDOWS { return pair(); }
+    else #if OS == .LINUX return pair();
+    return pair();
+}
+never_instantiated :: (x: $T) -> T, string { return generic(x); }
+in_macro :: () -> int, string #expand { return pair(); }
+through_variable :: () -> int, string {
+    f := () -> int, string { return pair(); };
+    return f();
+}
+nested :: () -> int, string {
+    inner :: () -> int, string { return pair(); }
+    return inner();
+}
+Methods :: struct { method :: () -> int, string { return pair(); } }
+of_member :: () -> int, string { return Methods.method(); }
+
+// With defaults, the compiler has to say how many values the call gives.
+defaults :: (x: int) -> value: int, text: string = "none" {
+    if x == 1 return pair();
+    if x == 2 return one();
+    return 5;
+}
+by_variable :: () -> a: int, b: string = "none" {
+    f := pair;
+    return f();
+}
+// One value for a number and two for a text, so it can't be written for both.
+overloaded :: (x: int) -> int { return x; }
+overloaded :: (x: string) -> int, string { return x.count, x; }
+not_instantiated :: (x: $T) -> a: int, b: string = "none" {
+    return overloaded(x);   // problem: UNDECIDED RETURN_FORWARD
+}
+chosen :: (one: bool) -> a: int, b: string = "none" {
+    if one return overloaded(5);
+    return overloaded("text");
+}
+differs :: (x: $T) -> a: int, b: string = "none" {
+    return overloaded(x);   // problem: UNDECIDED RETURN_FORWARD
+}
+more_than_wanted :: () -> int, int { return failing(); }
+
+// In #run and in a lambda given as an argument.
+AT_COMPILE_TIME, WITH_TEXT :: #run -> (int, string) { return pair(); };
+call :: (f: () -> (int, string)) -> int { n, s := f(); return n; }
+
+// The macro's caller may want one value or several.
+from_caller :: () #expand { `return pair(); }   // problem: REJECTED RETURN_FORWARD
+
+// Nothing to do:
+returns_one :: () -> int { return one(); }
+first_of_two :: () -> int { return pair(); }
+already :: () -> int, string { n, s := pair(); return n, s; }
+single_inside :: () -> int, bool {
+    inner :: () -> int { return one(); }
+    return inner(), true;
+}
+text_only :: () -> string, bool { return "return pair();", true; }   // return pair();
+
+check :: () -> bool {
+    a, b := collides(5);        assert(a == 5 && b);
+    a, b = collides(1);         assert(a == 2 && b);
+    a, b = without_braces(1);   assert(a == 1 && b);
+    a, b = without_braces(9);   assert(a == 2 && b);
+    a, b = cases(1);            assert(a == 1 && b);
+    a, b = cases(2);            assert(a == 2 && b);
+    a, b = cases(0);            assert(a == 3 && b);
+    a, b = cases(4);            assert(a == 1 && b);
+    c, d := defaults(1);        assert(c == 7 && d == "seven");
+    c, d = defaults(2);         assert(c == 7 && d == "none");
+    c, d = static_branches();   assert(c == 7 && d == "seven");
+    c, d = through_variable();  assert(c == 7 && d == "seven");
+    c, d = nested();            assert(c == 7 && d == "seven");
+    c, d = by_variable();       assert(c == 7 && d == "seven");
+    c, d = chosen(true);        assert(c == 5 && d == "none");
+    c, d = chosen(false);       assert(c == 4 && d == "text");
+    c, d = differs(5);          assert(c == 5 && d == "none");
+    c, d = differs("text");     assert(c == 4 && d == "text");
+    e, f, g := three();         assert(e == 1 && f == 2 && g.code == 3);
+    e, f = more_than_wanted();  assert(e == 1 && f == 2);
+    assert(call(() -> (int, string) { return pair(); }) == 7);
+    return true;
+}
+#assert #run check();
+main :: () { }
+---- after ----
+// before: diff_return_forward_jacket_form; after: diff_return_forward_official_form
+#import "Basic";
+
+Some_Error :: struct { code: int; }
+pair :: () -> int, string { return 7, "seven"; }
+checked :: (x: int) -> int, bool { return x, true; }
+failing :: () -> int, int, Some_Error { return 1, 2, .{3}; }
+one :: () -> int { return 7; }
+generic :: (x: $T) -> T, string { return x, "generic"; }
+
+plain :: () -> int, string {
+    result, result_2 := pair();
+    return result, result_2;   // a comment stays
+}
+named :: () -> count: int, text: string {
+    count, text := /* so does this */ pair();
+    return count, text;
+}
+by_type :: () -> int, bool { result, ok := checked(1); return result, ok; }
+three :: () -> int, int, Some_Error { result, result_2, error := failing(); return result, result_2, error; }
+collides :: (result: int) -> int, ok: bool {
+    ok := result > 1;
+    if ok { the_result, the_ok := checked(result); return the_result, the_ok; }
+    the_result, the_ok := checked(
+        result + 1);
+    return the_result, the_ok;
+}
+without_braces :: (n: int) -> n: int, ok: bool {
+    if n == 1  { the_n, ok := checked(1); return the_n, ok; } else { the_n, ok := checked(2); return the_n, ok; }
+}
+cases :: (n: int) -> int, ok: bool {
+    if n == {
+        case 1; result, ok := checked(1); return result, ok;
+        case 2;
+            result, ok := checked(2);
+            return result, ok;
+    }
+    for 1..n { result, ok := checked(it); return result, ok; }
+    { result, ok := checked(3); return result, ok; }
+}
+after_literal :: (e: Some_Error) -> int, ok: bool {
+    if e.code == Some_Error.{1}.code { }
+    result, ok := checked(1);
+    return result, ok;
+}
+static_branches :: () -> int, string {
+    #if OS == .WINDOWS { { result, result_2 := pair(); return result, result_2; } }
+    else #if OS == .LINUX { { result, result_2 := pair(); return result, result_2; } }
+    result, result_2 := pair();
+    return result, result_2;
+}
+never_instantiated :: (x: $T) -> T, string { result, result_2 := generic(x); return result, result_2; }
+in_macro :: () -> int, string #expand { result, result_2 := pair(); return result, result_2; }
+through_variable :: () -> int, string {
+    f := () -> int, string { result, result_2 := pair(); return result, result_2; };
+    result, result_2 := f();
+    return result, result_2;
+}
+nested :: () -> int, string {
+    inner :: () -> int, string { result, result_2 := pair(); return result, result_2; }
+    result, result_2 := inner();
+    return result, result_2;
+}
+Methods :: struct { method :: () -> int, string { result, result_2 := pair(); return result, result_2; } }
+of_member :: () -> int, string { result, result_2 := Methods.method(); return result, result_2; }
+
+// With defaults, the compiler has to say how many values the call gives.
+defaults :: (x: int) -> value: int, text: string = "none" {
+    if x == 1 { value, text := pair(); return value, text; }
+    if x == 2 return one();
+    return 5;
+}
+by_variable :: () -> a: int, b: string = "none" {
+    f := pair;
+    a, b := f();
+    return a, b;
+}
+// One value for a number and two for a text, so it can't be written for both.
+overloaded :: (x: int) -> int { return x; }
+overloaded :: (x: string) -> int, string { return x.count, x; }
+not_instantiated :: (x: $T) -> a: int, b: string = "none" {
+    return overloaded(x);   // problem: UNDECIDED RETURN_FORWARD
+}
+chosen :: (one: bool) -> a: int, b: string = "none" {
+    if one return overloaded(5);
+    a, b := overloaded("text");
+    return a, b;
+}
+differs :: (x: $T) -> a: int, b: string = "none" {
+    return overloaded(x);   // problem: UNDECIDED RETURN_FORWARD
+}
+more_than_wanted :: () -> int, int { result, result_2 := failing(); return result, result_2; }
+
+// In #run and in a lambda given as an argument.
+AT_COMPILE_TIME, WITH_TEXT :: #run -> (int, string) { result, result_2 := pair(); return result, result_2; };
+call :: (f: () -> (int, string)) -> int { n, s := f(); return n; }
+
+// The macro's caller may want one value or several.
+from_caller :: () #expand { return,invoker pair(); }   // problem: REJECTED RETURN_FORWARD
+
+// Nothing to do:
+returns_one :: () -> int { return one(); }
+first_of_two :: () -> int { return pair(); }
+already :: () -> int, string { n, s := pair(); return n, s; }
+single_inside :: () -> int, bool {
+    inner :: () -> int { return one(); }
+    return inner(), true;
+}
+text_only :: () -> string, bool { return "return pair();", true; }   // return pair();
+
+check :: () -> bool {
+    a, b := collides(5);        assert(a == 5 && b);
+    a, b = collides(1);         assert(a == 2 && b);
+    a, b = without_braces(1);   assert(a == 1 && b);
+    a, b = without_braces(9);   assert(a == 2 && b);
+    a, b = cases(1);            assert(a == 1 && b);
+    a, b = cases(2);            assert(a == 2 && b);
+    a, b = cases(0);            assert(a == 3 && b);
+    a, b = cases(4);            assert(a == 1 && b);
+    c, d := defaults(1);        assert(c == 7 && d == "seven");
+    c, d = defaults(2);         assert(c == 7 && d == "none");
+    c, d = static_branches();   assert(c == 7 && d == "seven");
+    c, d = through_variable();  assert(c == 7 && d == "seven");
+    c, d = nested();            assert(c == 7 && d == "seven");
+    c, d = by_variable();       assert(c == 7 && d == "seven");
+    c, d = chosen(true);        assert(c == 5 && d == "none");
+    c, d = chosen(false);       assert(c == 4 && d == "text");
+    c, d = differs(5);          assert(c == 5 && d == "none");
+    c, d = differs("text");     assert(c == 4 && d == "text");
+    e, f, g := three();         assert(e == 1 && f == 2 && g.code == 3);
+    e, f = more_than_wanted();  assert(e == 1 && f == 2);
+    assert(call(() -> (int, string) { result, result_2 := pair(); return result, result_2; }) == 7);
+    return true;
+}
+#assert #run check();
+main :: () { }

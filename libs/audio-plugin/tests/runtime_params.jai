@@ -18,8 +18,8 @@ Runtime :: struct {
     }
 
     runtime_params :: () -> [] Param_Info {
-        SLOTS :: #run offset_of(Runtime, "slots");
-        SWITCH :: #run offset_of(Runtime, "switch_slot");
+        SLOTS :: #run start_of(type_info(Runtime), "slots");
+        SWITCH :: #run start_of(type_info(Runtime), "switch_slot");
         runtime_list[0] = .{id = 10, name = "Level", kind = .FLOAT64, offset = SLOTS, min = 0, max = 4, default_value = 0.5, flags = .AUTOMATABLE};
         runtime_list[1] = .{id = RUNTIME_GAIN_ID, name = "Taken", kind = .FLOAT64, offset = SLOTS + 8, min = 0, max = 1};    // gain's id
         runtime_list[2] = .{id = 12, name = "Outside", kind = .FLOAT64, offset = size_of(Runtime) - 4, min = 0, max = 1};
@@ -118,3 +118,10 @@ a_float_runtime_param_beyond_a_float_is_left_out :: (t: *Test) {
     joined := join_runtime_params(.[], .[wide], size_of(Runtime), "Runtime");
     expect_equal(joined.count, 1, "a float64 holds 1e39");
 } @test
+
+// Where a struct's member starts. The official compiler has no offset_of.
+start_of :: (info: *Type_Info_Struct, field: string) -> int {
+    for info.members if it.name == field return it.offset_in_bytes;
+    assert(false, "% has no member %", info.name, field);
+    return 0;
+}

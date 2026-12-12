@@ -1,0 +1,2 @@
+# The #string probes compare exact bytes: keep line endings LF on every checkout.
+*.jai text eol=lf

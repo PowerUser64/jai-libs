@@ -1,0 +1,108 @@
+// What Jacket's Bindings_Generator writes; before: question layout_directives of round 6
+Config :: struct {
+    model: *u8 #align 8;
+    count: s32;
+    rate: float32;
+    name: *u8;
+}
+Empty :: struct { }
+Small :: struct { a: u8; b: u16; inner: struct { x: u8; } }
+Either :: union { a: u8; b: u64; }
+Plain :: struct { a: u64; }
+With_Using :: struct { a: u64; using anonymous_0: union { b: u8; c: u32; } }
+main :: () { }
+#scope_file
+#assert(size_of(Config) == 24);
+#assert(align_of(Config) == 8);
+#assert(offset_of(Config, "model") == 0);
+#assert(offset_of(Config, "count") == 8);
+#assert(offset_of(Config, "rate") == 12);
+#assert(offset_of(Config, "name") == 16);
+#assert(size_of(Plain) == 8);
+#assert(size_of(Small) == 6);
+#assert(align_of(Small) == 2);
+#assert(offset_of(Small, "b") == 2);
+#assert align_of(Either) == 8;
+#assert offset_of(Either, "b") == 0;
+#assert(size_of(With_Using) == 16);
+#assert(offset_of(With_Using, "anonymous_0") == 8);
+
+#if OS != .WINDOWS #assert(size_of(Small.inner) == 1);
+#assert(align_of(Small) == 2);
+#if OS != .WINDOWS #assert(offset_of(Small, "a") == 0);
+#if OS != .WINDOWS #assert(offset_of(Small, "inner") == 4);
+#if OS == .WINDOWS {
+    #assert(size_of(Small) == 6);
+    #assert(offset_of(Small, "a") == 0);
+}
+// A comment between two checks stays.
+#assert(align_of(Empty) == 1);   // and this one
+#assert(offset_of(Small, "a") == 0);
+
+// Left alone:
+#assert(size_of(Config) == 24);
+#assert(offset_of(Config, "count") == 8) "with a message";      // problem: MISSING JACKET_ONLY
+#assert(offset_of(Config, "count") < 9);                        // problem: MISSING JACKET_ONLY
+ALIGNMENT :: align_of(Config);                                  // problem: MISSING JACKET_ONLY
+// #assert(align_of(Config) == 9);
+TEXT :: "#assert(align_of(Config) == 9);";
+---- after ----
+// What Jacket's Bindings_Generator writes; before: question layout_directives of round 6
+Config :: struct {
+    model: *u8 #align 8;
+    count: s32;
+    rate: float32;
+    name: *u8;
+}
+Empty :: struct { }
+Small :: struct { a: u8; b: u16; inner: struct { x: u8; } }
+Either :: union { a: u8; b: u64; }
+Plain :: struct { a: u64; }
+With_Using :: struct { a: u64; using anonymous_0: union { b: u8; c: u32; } }
+main :: () { }
+#scope_file
+#run check_layout(type_info(Layout_Of(Config)), 24, 8, string.["model", "count", "rate", "name"], int.[0, 8, 12, 16]);
+#assert(size_of(Plain) == 8);
+#run check_layout(type_info(Layout_Of(Small)), 6, 2, string.["b"], int.[2]);
+#run check_layout(type_info(Layout_Of(Either)), -1, 8, string.["b"], int.[0]);
+#run check_layout(type_info(Layout_Of(With_Using)), 16, -1, string.["anonymous_0"], int.[8]);
+#if OS != .WINDOWS #assert(size_of(Small.inner) == 1);
+#run check_layout(type_info(Layout_Of(Small)), -1, 2, string.[], int.[]);
+#if OS != .WINDOWS { #run check_layout(type_info(Layout_Of(Small)), -1, -1, string.["a", "inner"], int.[0, 4]); }
+#if OS == .WINDOWS {
+    #run check_layout(type_info(Layout_Of(Small)), 6, -1, string.["a"], int.[0]);
+}
+// A comment between two checks stays.
+#run check_layout(type_info(Layout_Of(Empty)), -1, 1, string.[], int.[]);   // and this one
+#run check_layout(type_info(Layout_Of(Small)), -1, -1, string.["a"], int.[0]);
+
+// Left alone:
+#assert(size_of(Config) == 24);
+#assert(offset_of(Config, "count") == 8) "with a message";      // problem: MISSING JACKET_ONLY
+#assert(offset_of(Config, "count") < 9);                        // problem: MISSING JACKET_ONLY
+ALIGNMENT :: align_of(Config);                                  // problem: MISSING JACKET_ONLY
+// #assert(align_of(Config) == 9);
+TEXT :: "#assert(align_of(Config) == 9);";
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";

@@ -2356,99 +2356,42 @@ ZDICT_trainFromBuffer_legacy :: (dictBuffer: *void, dictBufferCapacity: u64, sam
 ZDICT_addEntropyTablesFromBuffer :: (dictBuffer: *void, dictContentSize: u64, dictBufferCapacity: u64, samplesBuffer: *void, samplesSizes: *u64, nbSamples: u32) -> u64 #c_call #foreign zstd_lib;
 
 #scope_file
-#assert(size_of(ZSTD_FrameHeader) == 48);
-#assert(align_of(ZSTD_FrameHeader) == 8);
-#assert(offset_of(ZSTD_FrameHeader, "frameContentSize") == 0);
-#assert(offset_of(ZSTD_FrameHeader, "windowSize") == 8);
-#assert(offset_of(ZSTD_FrameHeader, "blockSizeMax") == 16);
-#assert(offset_of(ZSTD_FrameHeader, "frameType") == 20);
-#assert(offset_of(ZSTD_FrameHeader, "headerSize") == 24);
-#assert(offset_of(ZSTD_FrameHeader, "dictID") == 28);
-#assert(offset_of(ZSTD_FrameHeader, "checksumFlag") == 32);
-#assert(offset_of(ZSTD_FrameHeader, "_reserved1") == 36);
-#assert(offset_of(ZSTD_FrameHeader, "_reserved2") == 40);
-#assert(size_of(ZSTD_bounds) == 16);
-#assert(align_of(ZSTD_bounds) == 8);
-#assert(offset_of(ZSTD_bounds, "error") == 0);
-#assert(offset_of(ZSTD_bounds, "lowerBound") == 8);
-#assert(offset_of(ZSTD_bounds, "upperBound") == 12);
-#assert(size_of(ZSTD_inBuffer_s) == 24);
-#assert(align_of(ZSTD_inBuffer_s) == 8);
-#assert(offset_of(ZSTD_inBuffer_s, "src") == 0);
-#assert(offset_of(ZSTD_inBuffer_s, "size") == 8);
-#assert(offset_of(ZSTD_inBuffer_s, "pos") == 16);
-#assert(size_of(ZSTD_outBuffer_s) == 24);
-#assert(align_of(ZSTD_outBuffer_s) == 8);
-#assert(offset_of(ZSTD_outBuffer_s, "dst") == 0);
-#assert(offset_of(ZSTD_outBuffer_s, "size") == 8);
-#assert(offset_of(ZSTD_outBuffer_s, "pos") == 16);
-#assert(size_of(ZSTD_Sequence) == 16);
-#assert(align_of(ZSTD_Sequence) == 4);
-#assert(offset_of(ZSTD_Sequence, "offset") == 0);
-#assert(offset_of(ZSTD_Sequence, "litLength") == 4);
-#assert(offset_of(ZSTD_Sequence, "matchLength") == 8);
-#assert(offset_of(ZSTD_Sequence, "rep") == 12);
-#assert(size_of(ZSTD_compressionParameters) == 28);
-#assert(align_of(ZSTD_compressionParameters) == 4);
-#assert(offset_of(ZSTD_compressionParameters, "windowLog") == 0);
-#assert(offset_of(ZSTD_compressionParameters, "chainLog") == 4);
-#assert(offset_of(ZSTD_compressionParameters, "hashLog") == 8);
-#assert(offset_of(ZSTD_compressionParameters, "searchLog") == 12);
-#assert(offset_of(ZSTD_compressionParameters, "minMatch") == 16);
-#assert(offset_of(ZSTD_compressionParameters, "targetLength") == 20);
-#assert(offset_of(ZSTD_compressionParameters, "strategy") == 24);
-#assert(size_of(ZSTD_frameParameters) == 12);
-#assert(align_of(ZSTD_frameParameters) == 4);
-#assert(offset_of(ZSTD_frameParameters, "contentSizeFlag") == 0);
-#assert(offset_of(ZSTD_frameParameters, "checksumFlag") == 4);
-#assert(offset_of(ZSTD_frameParameters, "noDictIDFlag") == 8);
-#assert(size_of(ZSTD_parameters) == 40);
-#assert(align_of(ZSTD_parameters) == 4);
-#assert(offset_of(ZSTD_parameters, "cParams") == 0);
-#assert(offset_of(ZSTD_parameters, "fParams") == 28);
-#assert(size_of(ZSTD_customMem) == 24);
-#assert(align_of(ZSTD_customMem) == 8);
-#assert(offset_of(ZSTD_customMem, "customAlloc") == 0);
-#assert(offset_of(ZSTD_customMem, "customFree") == 8);
-#assert(offset_of(ZSTD_customMem, "opaque") == 16);
-#assert(size_of(ZSTD_frameProgression) == 40);
-#assert(align_of(ZSTD_frameProgression) == 8);
-#assert(offset_of(ZSTD_frameProgression, "ingested") == 0);
-#assert(offset_of(ZSTD_frameProgression, "consumed") == 8);
-#assert(offset_of(ZSTD_frameProgression, "produced") == 16);
-#assert(offset_of(ZSTD_frameProgression, "flushed") == 24);
-#assert(offset_of(ZSTD_frameProgression, "currentJobID") == 32);
-#assert(offset_of(ZSTD_frameProgression, "nbActiveWorkers") == 36);
-#assert(size_of(ZDICT_params_t) == 12);
-#assert(align_of(ZDICT_params_t) == 4);
-#assert(offset_of(ZDICT_params_t, "compressionLevel") == 0);
-#assert(offset_of(ZDICT_params_t, "notificationLevel") == 4);
-#assert(offset_of(ZDICT_params_t, "dictID") == 8);
-#assert(size_of(ZDICT_cover_params_t) == 48);
-#assert(align_of(ZDICT_cover_params_t) == 8);
-#assert(offset_of(ZDICT_cover_params_t, "k") == 0);
-#assert(offset_of(ZDICT_cover_params_t, "d") == 4);
-#assert(offset_of(ZDICT_cover_params_t, "steps") == 8);
-#assert(offset_of(ZDICT_cover_params_t, "nbThreads") == 12);
-#assert(offset_of(ZDICT_cover_params_t, "splitPoint") == 16);
-#assert(offset_of(ZDICT_cover_params_t, "shrinkDict") == 24);
-#assert(offset_of(ZDICT_cover_params_t, "shrinkDictMaxRegression") == 28);
-#assert(offset_of(ZDICT_cover_params_t, "zParams") == 32);
-#assert(size_of(ZDICT_fastCover_params_t) == 56);
-#assert(align_of(ZDICT_fastCover_params_t) == 8);
-#assert(offset_of(ZDICT_fastCover_params_t, "k") == 0);
-#assert(offset_of(ZDICT_fastCover_params_t, "d") == 4);
-#assert(offset_of(ZDICT_fastCover_params_t, "f") == 8);
-#assert(offset_of(ZDICT_fastCover_params_t, "steps") == 12);
-#assert(offset_of(ZDICT_fastCover_params_t, "nbThreads") == 16);
-#assert(offset_of(ZDICT_fastCover_params_t, "splitPoint") == 24);
-#assert(offset_of(ZDICT_fastCover_params_t, "accel") == 32);
-#assert(offset_of(ZDICT_fastCover_params_t, "shrinkDict") == 36);
-#assert(offset_of(ZDICT_fastCover_params_t, "shrinkDictMaxRegression") == 40);
-#assert(offset_of(ZDICT_fastCover_params_t, "zParams") == 44);
-#assert(size_of(ZDICT_legacy_params_t) == 16);
-#assert(align_of(ZDICT_legacy_params_t) == 4);
-#assert(offset_of(ZDICT_legacy_params_t, "selectivityLevel") == 0);
-#assert(offset_of(ZDICT_legacy_params_t, "zParams") == 4);
+#run check_layout(type_info(Layout_Of(ZSTD_FrameHeader)), 48, 8, string.["frameContentSize", "windowSize", "blockSizeMax", "frameType", "headerSize", "dictID", "checksumFlag", "_reserved1", "_reserved2"], int.[0, 8, 16, 20, 24, 28, 32, 36, 40]);
+#run check_layout(type_info(Layout_Of(ZSTD_bounds)), 16, 8, string.["error", "lowerBound", "upperBound"], int.[0, 8, 12]);
+#run check_layout(type_info(Layout_Of(ZSTD_inBuffer_s)), 24, 8, string.["src", "size", "pos"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(ZSTD_outBuffer_s)), 24, 8, string.["dst", "size", "pos"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(ZSTD_Sequence)), 16, 4, string.["offset", "litLength", "matchLength", "rep"], int.[0, 4, 8, 12]);
+#run check_layout(type_info(Layout_Of(ZSTD_compressionParameters)), 28, 4, string.["windowLog", "chainLog", "hashLog", "searchLog", "minMatch", "targetLength", "strategy"], int.[0, 4, 8, 12, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(ZSTD_frameParameters)), 12, 4, string.["contentSizeFlag", "checksumFlag", "noDictIDFlag"], int.[0, 4, 8]);
+#run check_layout(type_info(Layout_Of(ZSTD_parameters)), 40, 4, string.["cParams", "fParams"], int.[0, 28]);
+#run check_layout(type_info(Layout_Of(ZSTD_customMem)), 24, 8, string.["customAlloc", "customFree", "opaque"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(ZSTD_frameProgression)), 40, 8, string.["ingested", "consumed", "produced", "flushed", "currentJobID", "nbActiveWorkers"], int.[0, 8, 16, 24, 32, 36]);
+#run check_layout(type_info(Layout_Of(ZDICT_params_t)), 12, 4, string.["compressionLevel", "notificationLevel", "dictID"], int.[0, 4, 8]);
+#run check_layout(type_info(Layout_Of(ZDICT_cover_params_t)), 48, 8, string.["k", "d", "steps", "nbThreads", "splitPoint", "shrinkDict", "shrinkDictMaxRegression", "zParams"], int.[0, 4, 8, 12, 16, 24, 28, 32]);
+#run check_layout(type_info(Layout_Of(ZDICT_fastCover_params_t)), 56, 8, string.["k", "d", "f", "steps", "nbThreads", "splitPoint", "accel", "shrinkDict", "shrinkDictMaxRegression", "zParams"], int.[0, 4, 8, 12, 16, 24, 32, 36, 40, 44]);
+#run check_layout(type_info(Layout_Of(ZDICT_legacy_params_t)), 16, 4, string.["selectivityLevel", "zParams"], int.[0, 4]);
 #scope_file
 #load "link.jai";
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";
