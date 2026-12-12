@@ -973,7 +973,7 @@ sum := query_value(db, int, "select add_up(2, 3)");
 
 The raw C API is in `Sqlite_C`, without SQLite's prefix: `Sqlite_C.db_status(db.handle, ...)`, `Sqlite_C.CONSTRAINT_UNIQUE`. `db.handle`, `stmt.handle` and `blob.handle` pass straight to it.
 
-`#import "sqlite/c"` also finds these declarations. With Jacket its types are the same ones. With the official compiler they aren't, and the handles don't pass to them, so use `Sqlite_C`.
+`#import "sqlite/c"` is the same module, if the import path has this binding. If you import the binding by its folder, use `Sqlite_C`, or `#import,dir "<folder>/c"`.
 
 **Changed after 3.54.1-1:** `C.io_methods_1` and `C.file.io_methods` are `C.io_methods`, as in C.
 
