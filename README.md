@@ -1,0 +1,1 @@
+Anchor for release kbtextshape-2.33-2 of jai-libs. It holds no source: the release's assets are the point.
