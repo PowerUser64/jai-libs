@@ -1,5 +1,6 @@
 # What a library's line about its archive in tools/official_status/facts.txt becomes when its version is raised with a new archive. Fields are separated by tabs.
-# Read by raise_version.py. Once a library is released, its row is used up: delete it then.
+# Read by raise_version.py, which refuses to reuse the old archive of a library with a row here. Once a library is released, its row is used up: delete it then, or it
+# can never reuse an archive again.
 #
 # <library> known|unknown <what stands in the way> <who or what removes it>    the line says this from then on
 # <library> gone <what has to be true for that> -                             the line is deleted. raise_version.py prints the condition: a person has to look

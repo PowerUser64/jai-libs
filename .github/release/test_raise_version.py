@@ -63,12 +63,12 @@ def everything(root):
     return {os.path.relpath(p, root): read(root, os.path.relpath(p, root)) for p in glob.glob(f"{root}/**/*", recursive=True) if os.path.isfile(p)}
 
 
-def raise_in(root, library, new, how):
+def raise_in(root, library, new, how, rows=R.ROWS):
     global tried
     tried += 1
     before = everything(root)
     try:
-        folder, old, out, facts = R.changes(root, library, new, how)
+        folder, old, out, facts = R.changes(root, library, new, how, rows)
     except R.Refused as e:
         check(False, f"{library} can't be raised to {new} ({how}): {e}")
         return
@@ -111,6 +111,9 @@ def main():
                 with open(f"{root}/{path}", "w", encoding="utf-8", newline="") as f:
                     f.write(text)
 
+        none = f"{root}/no_rows.txt"
+        with open(none, "w") as f:
+            pass
         last = []
         for path in libraries:
             folder, manifest = os.path.dirname(path), start[path]
@@ -118,6 +121,11 @@ def main():
             has_archive = bool(re.search(r"^archive *=", manifest, re.M))
             on_version = any(r.startswith(f"fact\t{library}\t") and "\tjai-libs.toml\t" in r for r in start["tools/official_status/facts.txt"].split("\n"))
             for how in ("reuse", "build") if has_archive else ("none",):
+                if how == "reuse" and library in rows:
+                    refuses(root, "the old archive where a new one is needed", library, again(old), how)
+                    raise_in(root, library, again(old), how, none)  # when its row is gone: the line stays as it is, for the new version
+                    reset()
+                    continue
                 if how == "build" and on_version and library not in rows:
                     refuses(root, "a fact without words for a new archive", library, again(old), how)
                     continue

@@ -15,6 +15,9 @@ PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 CONSTANT = re.compile(r'^([A-Z][A-Z0-9_]*_VERSION(?:_TEXT)?) :: "([^"]*)";', re.M)
 
 
+ROWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "raised_facts.txt")
+
+
 class Refused(Exception):
     pass
 
@@ -33,7 +36,7 @@ def version_in(manifest):
     return found[0]
 
 
-def changes(root, library, new, how):
+def changes(root, library, new, how, rows=ROWS):
     """{path: new text} for everything that has to change, and whether the facts did. Writes nothing."""
     if not PLAIN.match(library) or not PLAIN.match(new):
         raise Refused(f"not a library and a version: {library} {new}")
@@ -57,6 +60,8 @@ def changes(root, library, new, how):
     has_archive = re.search(r"^archive *=", manifest, re.M) is not None
     if has_archive != (how in ("reuse", "build")) or how not in ("reuse", "build", "none"):
         raise Refused(f"{library} has {'an archive: reuse or build' if has_archive else 'no archive: none'}, not {how}")
+    if how == "reuse" and rows_about(library, rows):
+        raise Refused(f"{library}'s next package needs a new archive, as raised_facts.txt has a row for it and its README promises what the old one hasn't: use build")
     line = re.search(r'^version *= *"[^"]*"$', manifest, re.M)
     out[f"{folder}/jai-libs.toml"] = manifest[: line.start()] + f'version = "{new}"' + manifest[line.end() :]
     if os.path.isfile(f"{root}/{folder}/tools/fetch.jai"):
@@ -93,7 +98,7 @@ def changes(root, library, new, how):
                 facts = True
                 fields[4] = fields[4].replace(f'version = "{old}"', f'version = "{new}"')
                 if how == "build":
-                    kind, words, who = after_building(library)
+                    kind, words, who = after_building(library, rows)
                     if kind == "gone":
                         print(f"{library}: the status page's line about the archive goes, as long as {words}")
                         continue
@@ -105,10 +110,13 @@ def changes(root, library, new, how):
     return folder, old, out, facts
 
 
-def after_building(library):
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "raised_facts.txt"), encoding="utf-8") as f:
-        rows = [r.split("\t") for r in f.read().split("\n") if r and not r.startswith("#")]
-    found = [r for r in rows if r[0] == library]
+def rows_about(library, path):
+    with open(path, encoding="utf-8") as f:
+        return [r for r in (x.split("\t") for x in f.read().split("\n") if x and not x.startswith("#")) if r[0] == library]
+
+
+def after_building(library, path):
+    found = rows_about(library, path)
     if len(found) != 1 or len(found[0]) != 4 or found[0][1] not in ("known", "unknown", "gone"):
         raise Refused(f"facts.txt has a line about {library}'s archive, and raised_facts.txt doesn't say what it becomes with a new one")
     return found[0][1:]
