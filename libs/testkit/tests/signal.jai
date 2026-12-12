@@ -131,9 +131,10 @@ a_fraction_of_a_sample :: (t: *Test) {
 snr_of_a_known_error :: (t: *Test) {
     reference := NewArray(1000, float64,, temp);
     got := NewArray(1000, float64,, temp);
+    noise: float64 = 0.01;  // not a literal in the ifx, which is a float32 on the official compiler
     for 0..999 {
         reference[it] = ifx it % 2 then 1.0 else -1.0;
-        got[it] = reference[it] + (ifx it % 3 then 0.01 else -0.01);
+        got[it] = reference[it] + (ifx it % 3 then noise else -noise);
     }
     // Signal energy 1000, noise energy 1000 * 1e-4: 40 dB.
     expect_close(signal_snr_db(got, reference), 40, .{ absolute = 1.0e-9 });
