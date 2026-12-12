@@ -1,5 +1,6 @@
 // Approximate comparison, checked against values worked out by hand from IEEE 754: neighbouring floats, the
 // boundaries of each tolerance, NaN and infinity, and the worst element a comparison reports.
+#import "Basic";
 #import "Math";
 #import "String";
 #import "Extensions/Testing";
