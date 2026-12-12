@@ -17,7 +17,7 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 
 **Look at a library's [status](#libraries) first:** taglib and shell aren't ready for use, and git2's package can lose files.
 
-- **You need** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler), and [without Jacket](#with-only-the-official-compiler).
+- **You need** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler), which needs [other steps](#with-only-the-official-compiler).
 - **For Jai:** strings, slices, `defer` and readable errors. The raw C API is there too.
 - **All in one program:** the libraries link statically, and all of them together.
 - **Five platforms:** Linux x64 and ARM64, macOS ARM64 and x64, Windows x64.
@@ -267,7 +267,9 @@ The submodule's commit fixes each library's version. `git submodule add` takes t
 | Update to the newest | `git submodule update --remote jai-libs` |
 | Keep what you chose | `git add jai-libs`, and commit |
 
-After each change of commit, get the compiled parts again, with `libs` below, or as you did [with only the official compiler](#with-only-the-official-compiler). Read the `CHANGELOG.md` of the libraries that you use, if they have one.
+If the compiler doesn't find a module such as `blake3`, the folder `jai-libs/` may be empty: run `git submodule update --init`.
+
+**After each change of commit, get the compiled parts again,** with `libs` below, or as [with only the official compiler](#with-only-the-official-compiler). Nothing tells you when they're too old. Read the `CHANGELOG.md` of the libraries that you use, if they have one.
 
 ```sh
 jaic jai-libs/build.jai -interp -- <command> [library...] [option...]
