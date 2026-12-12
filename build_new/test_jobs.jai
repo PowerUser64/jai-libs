@@ -107,6 +107,21 @@ why_untold :: (runner: Ended, understood: bool) -> string {
     return ifx understood then "the test runner didn't say" else "what the test runner said isn't understood";
 }
 
+// What's wrong with how a program ended that should have ended with exit code 0 in time, or "".
+how_it_failed :: (e: Ended, timeout_s: int) -> string {
+    if e.timed_out           return tprint("it was stopped after % s, with what it had started", timeout_s);
+    if e.how == .NOT_STARTED return "it was built, and couldn't be started";
+    if e.how == .SIGNALED    return tprint("it was ended by signal %", e.code);
+    if e.code                return tprint("it ended with exit code %", exit_code_text(e.code));
+    return "";
+}
+
+// Windows' are addresses of a kind, such as c0000005, so they're shown in hexadecimal when large.
+exit_code_text :: (code: s32) -> string {
+    if code >= 0 && code < 1000 return tprint("%", code);
+    return tprint("0x%", formatInt(cast,no_check(u32) code, base = 16));
+}
+
 #scope_file
 
 next_field :: (left: *string) -> field: string, ok: bool {

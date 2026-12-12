@@ -79,13 +79,11 @@ run_generator :: (library: string, beside: string) -> problem: string {
         variable, before, problem := let_it_find_libclang(program.path);
         if problem.count return problem;
         defer if variable.count set_environment(variable, before);
-        result, output, error, timed_out := run_command(program.path, working_directory = r.run_in, capture_and_return_output = true, timeout_ms = GENERATOR_TIME_LIMIT_S * 1000);
-        if !timed_out && result.type == .EXITED && result.exit_code == 0 return "";
-        print("---- what it printed ----\n%\n---- standard error ----\n%\n", output, error);
-        if timed_out return tprint("it was stopped after % s", GENERATOR_TIME_LIMIT_S);
-        if result.type == .FAILED_TO_LAUNCH return "it was built, and couldn't be started";
-        if result.type != .EXITED return tprint("it was ended by signal %", result.signal);
-        return tprint("it ended with exit code %", result.exit_code);
+        ended, unknown := run_by_itself("generator", r.run_in, GENERATOR_TIME_LIMIT_S, program.path);
+        if unknown.count return tprint("how it ended isn't known: %", unknown);
+        why := how_it_failed(ended, GENERATOR_TIME_LIMIT_S);
+        if why.count print("---- what it printed ----\n%\n---- standard error ----\n%\n", ended.output, ended.error);
+        return why;
     }
     // A script that stops itself with exit stops this whole run, with nothing but the results file to say where it was.
     runner := tprint("%/run_generator.jai", beside);

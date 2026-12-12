@@ -192,29 +192,59 @@ starts_a_compiler :: (l: Library, t: Found_Test) -> string {
     return "";
 }
 
-runner: Program;
-runner_tried: bool;
-
 // Runs those that have a folder, and sets how each ended. `problem` says why the rest has nothing.
 run_planned :: (folder: string, program: string, planned: [] Planned) -> problem: string {
     jobs: [..] Job;
     who: [..] *Planned;
     for slow: bool.[true, false] for * planned if it.number.count && !it.plan.problem.count && it.plan.slow == slow {
-        job: Job;
+        job, problem := new_job(it.number, it.plan.timeout_s, program, it.name, it.mark, it.files, repository);
+        if problem.count return problem;
         job.alone = it.plan.alone;
-        job.timeout_s = it.plan.timeout_s;
-        for kind: string.["stdout", "stderr"] {
-            name := tprint("%-%.txt", it.number, kind);
-            problem := write_file(this_run, name, "");
-            if problem.count return problem;
-            if kind == "stdout" job.output_file = path_of(this_run, name);
-            else                job.error_file  = path_of(this_run, name);
-        }
-        array_add(*job.command, program, it.name, it.mark, it.files, repository);
         array_add(*jobs, job);
         array_add(*who, it);
     }
     if !jobs.count return "";
+    keep_results_so_far(tprint("running % tests of %", jobs.count, folder));
+    results, told, problem := run_in_runner(copy_string(from_anywhere(folder)), jobs);
+    for who if it_index < told.count { it.ended = results[it_index]; it.told = told[it_index]; }
+    return problem;
+}
+
+// A job whose output goes to files in this run's folder, whose names begin with `name`.
+new_job :: (name: string, timeout_s: int, command: ..string) -> Job, problem: string {
+    job: Job;
+    job.timeout_s = timeout_s;
+    for kind: string.["stdout", "stderr"] {
+        file := tprint("%-%.txt", name, kind);
+        problem := write_file(this_run, file, "");
+        if problem.count return job, problem;
+        if kind == "stdout" job.output_file = path_of(this_run, file);
+        else                job.error_file  = path_of(this_run, file);
+    }
+    array_add(*job.command, ..command);
+    return job, "";
+}
+
+// Runs one program in `folder`, an absolute path, with a time limit that ends what it started too. `problem` is for how it ended not being known.
+run_by_itself :: (name: string, folder: string, timeout_s: int, command: ..string) -> Ended, problem: string {
+    nothing: Ended;
+    job, problem := new_job(name, timeout_s, ..command);
+    if problem.count return nothing, problem;
+    jobs: [..] Job;
+    array_add(*jobs, job);
+    results, told, why := run_in_runner(folder, jobs);
+    if !told.count || !told[0] return nothing, why;
+    return results[0], "";
+}
+
+runner: Program;
+runner_tried: bool;
+job_lists := 0;
+
+// `told` says which have a result, and `problem` why the others have none. Both are empty if nothing was run.
+run_in_runner :: (folder: string, jobs: [] Job) -> results: [] Ended, told: [] bool, problem: string {
+    results: [] Ended;
+    told: [] bool;
     if !runner_tried {
         runner_tried = true;
         r: Compile_Request;
@@ -224,19 +254,18 @@ run_planned :: (folder: string, program: string, planned: [] Planned) -> problem
         r.name   = "test_runner";
         runner = compile(r);
     }
-    if !runner.ok return "the test runner didn't compile";
-    list := tprint("%-jobs.txt", who[0].number);
+    if !runner.ok return results, told, "the test runner didn't compile";
+    job_lists += 1;
+    list := tprint("jobs-%.txt", job_lists);
     problem := write_file(this_run, list, text_of_jobs(jobs));
-    if problem.count return problem;
-    keep_results_so_far(tprint("running % tests of %", jobs.count, folder));
+    if problem.count return results, told, problem;
 
-    result, output, error := run_command(runner.path, path_of(this_run, list), tprint("%", tests_at_once), working_directory = copy_string(from_anywhere(folder)), capture_and_return_output = true);
-    results := NewArray(jobs.count, Ended);
-    told := NewArray(jobs.count, bool);
+    result, output, error := run_command(runner.path, path_of(this_run, list), tprint("%", tests_at_once), working_directory = folder, capture_and_return_output = true);
+    results = NewArray(jobs.count, Ended);
+    told = NewArray(jobs.count, bool);
     understood := read_ended(output, results, told);
-    for who { it.ended = results[it_index]; it.told = told[it_index]; }
     if error.count print("%\n", error);
-    return why_untold(ended_of(result), understood);
+    return results, told, why_untold(ended_of(result), understood);
 }
 
 ended_of :: (result: Process_Result) -> Ended {
@@ -274,12 +303,6 @@ judge :: (p: *Planned) {
     }
     show_output(p.name, p.number, p.files, ended.output, ended.error);
     fail(p.what, why);
-}
-
-// Windows' are addresses of a kind, such as c0000005, so they're shown in hexadecimal when large.
-exit_code_text :: (code: s32) -> string {
-    if code >= 0 && code < 1000 return tprint("%", code);
-    return tprint("0x%", formatInt(cast,no_check(u32) code, base = 16));
 }
 
 // Whether one of the test's failures has `text` in its message. What the test prints itself has no mark, so it doesn't count.

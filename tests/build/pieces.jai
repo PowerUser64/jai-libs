@@ -108,6 +108,16 @@ ended_texts :: () {
         results, told = .{}, .{};
         check(!read_ended(it, results, told), "this isn't a result: \"%\"", it);
     }
+    good: Ended;
+    good.how = .EXITED;
+    nothing: Ended;
+    check(how_it_failed(good, 120) == "" && how_it_failed(nothing, 120) == "it was built, and couldn't be started" && how_it_failed(one, 120) == "it ended with exit code 0xc0000005", "how a program failed: %", how_it_failed(one, 120));
+    check(how_it_failed(two, 120) == "it was stopped after 120 s, with what it had started", "one that's out of time: %", how_it_failed(two, 120));
+    good.timed_out = true;
+    check(how_it_failed(good, 120).count > 0, "that's a failure, however it ended");
+    two.timed_out = false;
+    check(how_it_failed(two, 120) == "it was ended by signal 9", "one that was ended by a signal");
+
     results, told = .{}, .{};
     first := text_of_ended(1, two);
     check(!read_ended(cut(text, 0, first.count + 20), results, told) && told[1] && !told[0], "a runner that was stopped: what it had told counts");

@@ -111,16 +111,10 @@ compare_generated :: (l: *Library) -> replaced: [..] string, problems: [..] stri
     tool := compile(r);
     if !tool.ok return replaced, problems, false;
     result, output, error := run_command(tool.path, copy_string(from_anywhere(l.folder)), path_of(this_run, tprint("%/%", COPY, l.folder)), working_directory = repository, capture_and_return_output = true);
-    ended := false;
-    for lines_of(output) {
-        if begins(it, "REPLACE ")      array_add(*replaced, copy_string(from(it, 8)));
-        else if begins(it, "PROBLEM ") array_add(*problems, copy_string(from(it, 8)));
-        else if it == "END"            ended = true;
-        else if it.count               print("%\n", it);
-    }
-    if result.type == .EXITED && result.exit_code == 0 && ended return replaced, problems, true;
-    print("%\n", error);
-    return replaced, problems, false;
+    said := read_comparison(output, result.type == .EXITED && result.exit_code == 0);
+    for said.others print("%\n", it);
+    if !said.whole print("%\n", error);
+    return said.replaced, said.problems, said.whole;
 }
 
 raw_module_compiles :: (l: *Library) -> bool {

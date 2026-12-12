@@ -9,6 +9,23 @@ may_be_generated :: (name: string) -> bool { return name == RAW_MODULE || (find_
 // Whether a generator's file, going by its name and what's in it. A file other than the raw module has to say so itself.
 is_generated :: (name: string, text: string) -> bool { return name == RAW_MODULE || (may_be_generated(name) && begins(text, GENERATED_MARK)); }
 
+// What generated_tool.jai printed.
+Comparison :: struct {
+    replaced, problems, others: [..] string;   // what follows REPLACE and PROBLEM, and every other line
+    whole: bool;                               // it got to its end. Otherwise nothing else here may be relied on
+}
+
+read_comparison :: (text: string, ended_well: bool) -> Comparison {
+    c: Comparison;
+    for lines_of(text) {
+        if begins(it, "REPLACE ")      array_add(*c.replaced, copy_string(from(it, 8)));
+        else if begins(it, "PROBLEM ") array_add(*c.problems, copy_string(from(it, 8)));
+        else if it == "END"            c.whole = ended_well;
+        else if it.count               array_add(*c.others, copy_string(it));
+    }
+    return c;
+}
+
 NOT_ON_WINDOWS :: "// Not on Windows: ";
 
 // Why a generator isn't run on this platform, as a line of its own says it, or "". Most run everywhere.
