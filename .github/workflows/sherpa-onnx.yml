@@ -15,4 +15,7 @@ jobs:
     with:
       lib: sherpa-onnx
       # Every model the tests use. Not `tts`, whose lexicon has no stated license: see tools/fetch_model.jai.
-      models: offline online keywords vad speaker whisper voice
+      models: offline online online-fp32 vad speaker whisper voice
+      # The keyword model was trained on data with terms of its own. To take it out: these two lines, and tests/keywords.jai.
+      model_apart: keywords
+      model_apart_folder: sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01

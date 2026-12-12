@@ -601,6 +601,9 @@ Keyword_Spotter :: struct {
 }
 
 // A detected keyword. Release it with [free_result]. `keyword` is empty when none has been detected.
+//
+// `timestamps` are not times in your audio. They count from the last [reset], or the stream's start, and any silence you
+// added counts. sherpa-onnx also resets by itself after 1.5 seconds of silence, and doesn't say so.
 Keyword_Result :: struct {
     keyword: string;
     tokens: [] string;

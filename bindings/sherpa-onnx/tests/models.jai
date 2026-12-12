@@ -1,10 +1,10 @@
 // Real inference against small models. Each test skips itself, saying so, if its model is not there. Get them with
 //   jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model all
-// Set SHERPA_ONNX_MODELS to use a folder other than models/. With JAI_LIBS_REQUIRE_MODELS set, as in CI, a missing model is
+// Set SHERPA_ONNX_MODELS to use a folder other than models/. With JAI_LIBS_REQUIRE_TEST_MODELS set, as in CI, a missing model is
 // a failure, so that a run can't pass by skipping.
 //
-// Expected transcripts: test_wavs/trans.txt, which ships with the models, for the offline model. For the streaming model,
-// the output of upstream's own release binary (bin/sherpa-onnx) on this clip, including its one wrong word at the end.
+// Expected transcripts: test_wavs/trans.txt, which ships with the models. For exact comparisons of the streaming model, the
+// output of upstream's own release binary (bin/sherpa-onnx), with the words it gets wrong.
 #import "Basic";
 #import "Math";
 #import "String";
@@ -12,69 +12,59 @@
 #import "Extensions/Testing";
 #import "sherpa-onnx";
 
-ONLINE_DIR :: "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17";
-OFFLINE_DIR :: "sherpa-onnx-zipformer-small-en-2023-06-26";
-KWS_DIR :: "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01";
-PIPER_DIR :: "vits-piper-en_US-kristin-medium";
-SPEAKER :: "nemo_en_speakerverification_speakernet.onnx";
-VAD_FILE :: "silero_vad_v5.onnx";
-
 TRANSCRIPT_0 :: "AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND THERE THE SQUALID QUARTER OF THE BROTHELS";
 STREAMING_0 :: "AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND THERE THE SQUALID QUARTER OF THE BROFFELS";
 
-model_path :: (name: string) -> string {
-    root := environment_variable("SHERPA_ONNX_MODELS");
-    if !root root = tprint("%../models", #filepath);
-    return tprint("%/%", root, name);
-}
-
-// The folder with the recordings: the streaming model's, or the offline model's, which has the same files.
-clips_path :: () -> string {
-    clips := model_path(ONLINE_DIR);
-    if !file_exists(clips) clips = model_path(OFFLINE_DIR);
-    return clips;
-}
-
-// Ends the test if `path` isn't there.
-need_model :: (t: *Test, path: string) #expand {
-    if !file_exists(path) {
-        if environment_variable("JAI_LIBS_REQUIRE_MODELS") require(false, tprint("no model at %, and JAI_LIBS_REQUIRE_MODELS is set", path));
-        skip(t, tprint("no model at %; fetch models with tools/fetch_model.jai", path));
-    }
-}
-
-// The voice, with the tests' own lexicon, which has the words they say. Less random than the voice's own setting, which
-// changes how each word is said from one call to the next.
+// The voice, with the tests' own lexicon, which has the words they say, and with no randomness. By default a voice says each
+// word a little differently every time, so a recognizer mishears one now and then, and a test of the words would fail by
+// chance: 8 of 60 times with this sentence, with upstream's own programs. The C API takes 0 for "the default", so this is a
+// number too small to change anything: upstream's program gives the same file for 1e-20 as for 0.
+// [the_default_voice_is_random_but_sound] uses the default.
 voice_config :: (folder: string) -> Tts_Config, error: string {
     config, error := tts_config_from_folder(folder);
     config.model.vits.lexicon = tprint("%/lexicon.txt", #filepath);
-    config.model.vits.noise_scale = 0.3;
-    config.model.vits.noise_scale_w = 0.3;
+    config.model.vits.noise_scale = 1.0e-20;
+    config.model.vits.noise_scale_w = 1.0e-20;
     return config, error;
 }
 
-// The value of an environment variable, or "" if it isn't set. In temporary storage on Windows.
-#if OS == .WINDOWS {
-    Windows_Utf8 :: #import "Windows_Utf8";
-    kernel32 :: #system_library "kernel32";
-    GetEnvironmentVariableW :: (name: *u16, buffer: *u16, size: u32) -> u32 #foreign kernel32;
-
-    environment_variable :: (name: string) -> string {
-        buffer: [4096] u16;
-        wide := Windows_Utf8.utf8_to_wide(name,, temp);
-        count := GetEnvironmentVariableW(wide, buffer.data, buffer.count);
-        if count == 0 || count >= buffer.count return "";
-        value := Windows_Utf8.wide_to_utf8(buffer.data, cast(s32) count,, temp);
-        return value;
+// What's said in a clip, by test_wavs/trans.txt, which upstream publishes with the models.
+published :: (clips: string, name: string) -> string {
+    text, ok := read_entire_file(tprint("%/test_wavs/trans.txt", clips),, temp);
+    if !ok return "";
+    for split(text, "\n",, temp) {
+        if begins_with(it, tprint("%.wav ", name)) return trim(slice(it, name.count + 5, it.count - name.count - 5));
     }
-} else {
-    Posix :: #import "POSIX";
+    return "";
+}
 
-    environment_variable :: (name: string) -> string {
-        value := Posix.getenv(temp_c_string(name));
-        if !value return "";
-        return to_string(value);
+// The letters alone, as capitals: "for ever" and "FOREVER" are the same, and so are texts with and without punctuation.
+letters :: (text: string) -> string {
+    out: [..] u8;
+    out.allocator = temp;
+    for 0..text.count - 1 {
+        c := text[it];
+        if c >= #char "a" && c <= #char "z" c -= 32;
+        if c >= #char "A" && c <= #char "Z" array_add(*out, c);
     }
+    return .{ out.count, out.data };
+}
+
+all_but_last_word :: (text: string) -> string {
+    last := find_index_from_right(text, #char " ");
+    if last < 0 return "";
+    return slice(text, 0, last);
+}
+
+// The streaming model in 32-bit floats, for exact comparisons: see "Against the published transcripts" below.
+exact_online_config :: (t: *Test) -> Online_Recognizer_Config #expand {
+    folder := model_path(ONLINE_DIR);
+    need_model(t, folder);
+    need_model(t, tprint("%/encoder-epoch-99-avg-1.onnx", folder));
+    config, config_error := online_config_from_folder(folder, prefer_int8 = false);
+    require(config_error == "");
+    require(ends_with(config.model_config.transducer.encoder, "encoder-epoch-99-avg-1.onnx"));
+    return config;
 }
 
 offline_transcribes_exactly :: (t: *Test) {
@@ -101,10 +91,10 @@ offline_transcribes_exactly :: (t: *Test) {
     expect_equal(result.text, TRANSCRIPT_0);
     expect(result.tokens.count > 10);
     expect_equal(result.timestamps.count, result.tokens.count);
-    for 1..result.timestamps.count - 1 expect(result.timestamps[it] >= result.timestamps[it - 1]);
+    for 1..result.timestamps.count - 1 expect(within(result.timestamps[it] - result.timestamps[it - 1], 1, 1));
     last := result.timestamps[result.timestamps.count - 1];
     seconds := cast(float32) wave.samples.count / cast(float32) wave.sample_rate;
-    expect(last > 0.5 * seconds && last <= seconds, tprint("last token at % of %", last, seconds));
+    expect(within(last, 0.75 * seconds, 0.25 * seconds), tprint("last token at % of %", last, seconds));
     expect(contains(result.json, "\"text\""));
 } @test
 
@@ -136,7 +126,9 @@ offline_handles_other_rates_and_batches :: (t: *Test) {
     expect(contains(heard_second, "HESTER PRYNNE"), heard_second);
 } @test
 
-streaming_matches_upstream_and_calls_back :: (t: *Test) {
+// With the int8 model. Its last word isn't compared: the model mishears it, and how depends on the computer (BROFFELS on
+// one, BROFFALS on another, with the same files). streaming_matches_upstream_on_every_clip has the exact comparison.
+streaming_hears_what_is_said_and_calls_back :: (t: *Test) {
     folder := model_path(ONLINE_DIR);
     need_model(t, folder);
     config, config_error := online_config_from_folder(folder);
@@ -160,10 +152,10 @@ streaming_matches_upstream_and_calls_back :: (t: *Test) {
         if text.count < seen.longest && !is_final seen.longest = -1000000; // partial results only ever grow here
         seen.longest = max(seen.longest, text.count);
     },, temp);
-    expect_equal(text, STREAMING_0);
+    expect_equal(all_but_last_word(text), all_but_last_word(TRANSCRIPT_0));
     expect(seen.partials > 3, tprint("% partial results", seen.partials));
     expect_equal(seen.finals, 1);
-    expect(seen.longest == STREAMING_0.count, tprint("longest partial %", seen.longest));
+    expect(seen.longest == text.count, tprint("longest partial %", seen.longest));
 
     // One chunk or many, the words are the same.
     stream := create_stream(recognizer);
@@ -172,7 +164,7 @@ streaming_matches_upstream_and_calls_back :: (t: *Test) {
     accept_waveform(stream, wave.samples, wave.sample_rate);
     input_finished(stream, wave.sample_rate);
     decode_ready(recognizer, stream);
-    expect_equal(stream_result(recognizer, stream,, temp).text, STREAMING_0);
+    expect_equal(stream_result(recognizer, stream,, temp).text, text);
 } @test
 
 voice_activity_finds_the_speech :: (t: *Test) {
@@ -207,44 +199,6 @@ voice_activity_finds_the_speech :: (t: *Test) {
     quiet := NewArray(3 * 16000, float32);
     defer array_free(quiet);
     expect_equal(find_speech(vad, quiet,, temp).count, 0);
-} @test
-
-keywords_are_spotted_in_the_right_clips :: (t: *Test) {
-    folder := model_path(KWS_DIR);
-    need_model(t, folder);
-    clips := clips_path();
-    need_model(t, clips);
-    config, config_error := keyword_config_from_folder(folder);
-    require(config_error == "");
-    config.keywords_buf = "▁ L IGHT ▁UP @LIGHT_UP\n▁LOVE LY ▁CHI L D @LOVELY_CHILD\n";
-    config.keywords_file = "";
-    spotter, error := open_keyword_spotter(config);
-    defer close(*spotter);
-    require(error == "");
-
-    Found :: struct {
-        names: [..] string;
-    }
-    note :: (found: *Found, hit: Keyword_Result) {
-        array_add(*found.names, copy_temporary_string(hit.keyword));
-    }
-
-    first := read_wave(tprint("%/test_wavs/0.wav", clips));
-    second := read_wave(tprint("%/test_wavs/1.wav", clips));
-    defer close(*first);
-    defer close(*second);
-
-    a: Found;
-    a.names.allocator = temp;
-    expect_equal(spot_keywords(spotter, first.samples, first.sample_rate, *a, note), 1);
-    require(a.names.count == 1);
-    expect_equal(a.names[0], "LIGHT_UP");
-
-    b: Found;
-    b.names.allocator = temp;
-    expect_equal(spot_keywords(spotter, second.samples, second.sample_rate, *b, note), 1);
-    require(b.names.count == 1);
-    expect_equal(b.names[0], "LOVELY_CHILD");
 } @test
 
 speakers_are_told_apart :: (t: *Test) {
@@ -310,10 +264,10 @@ text_to_speech_round_trips_through_recognition :: (t: *Test) {
     require(generate_error == "");
     expect_equal(audio.sample_rate, 22050);
     seconds := cast(float32) audio.samples.count / 22050;
-    expect(seconds > 1 && seconds < 6, tprint("% seconds of speech", seconds));
+    expect(within(seconds, 3.5, 2.5), tprint("% seconds of speech", seconds));
     expect(progress.calls >= 1);
     expect_equal(progress.samples, audio.samples.count);
-    expect(abs(progress.last - 1) < 0.01, tprint("progress ended at %", progress.last));
+    expect(within(progress.last, 1, 0.01), tprint("progress ended at %", progress.last));
 
     config_ears := offline_config_from_folder(ears);
     recognizer, recognizer_error := open_recognizer(config_ears);
@@ -554,45 +508,6 @@ segments_free_under_any_allocator :: (t: *Test) {
     reset(vad);
 } @test
 
-keyword_results_free_under_any_allocator :: (t: *Test) {
-    folder := model_path(KWS_DIR);
-    need_model(t, folder);
-    clips := clips_path();
-    need_model(t, clips);
-    config := keyword_config_from_folder(folder);
-    config.keywords_buf = "▁ L IGHT ▁UP @LIGHT_UP\n";
-    config.keywords_file = "";
-    spotter, error := open_keyword_spotter(config);
-    defer close(*spotter);
-    require(error == "");
-    wave := read_wave(tprint("%/test_wavs/0.wav", clips));
-    defer close(*wave);
-
-    a: Counts;
-    b: Counts;
-    stream := create_stream(spotter);
-    defer close(*stream);
-    require(accept_waveform(stream, wave.samples, wave.sample_rate) == "");
-    require(input_finished(stream, wave.sample_rate) == "");
-    detected := false;
-    while is_ready(spotter, stream) {
-        require(decode(spotter, stream) == "");
-        found := stream_result(spotter, stream,, Allocator.{ counting, *a });
-        if found.keyword detected = true;
-        free_result(*found,, Allocator.{ counting, *b });
-        expect_equal(a.live, 0);
-        if detected break;
-    }
-    expect(detected);
-    expect_equal(b.frees, 0);
-
-    no_keywords := config;
-    no_keywords.keywords_buf = "";
-    silent, no_keywords_error := open_keyword_spotter(no_keywords);
-    defer close(*silent);
-    expect(contains(no_keywords_error, "no keywords"), no_keywords_error);
-} @test
-
 embedding_failures_say_why :: (t: *Test) {
     model := model_path(SPEAKER);
     need_model(t, model);
@@ -627,4 +542,275 @@ text_to_speech_failures_say_why :: (t: *Test) {
     defer close(*wrong);
     expect(contains(no_speaker, "speaker 99"), no_speaker);
     expect_equal(wrong.samples.count, 0);
+} @test
+
+// ---- Against the published transcripts, and upstream's own programs ----
+//
+// "Upstream's program" is one from sherpa-onnx-v2.0.3-linux-x64-shared.tar.bz2, its release (SHA-256 615b1bf0...), run on these
+// clips with these models, one clip to a run, at its defaults unless it says so here. Its times have steps of 0.04 s.
+//
+// Exact comparisons of streaming use the model's encoder and joiner in 32-bit floats, fetch_model's `online-fp32`. The int8
+// ones gave BROFFALS for BROFFELS on GitHub's linux-x64 runner (run 48943051679), and not on its ARM and Windows runners. That it
+// comes from the CPU is inferred, not shown. They also give other text for clips decoded together: streaming 0.wav together with
+// 1.wav loses its first three words with them, and none with these.
+
+offline_matches_the_published_transcripts :: (t: *Test) {
+    folder := model_path(OFFLINE_DIR);
+    need_model(t, folder);
+    for method: string.["greedy_search", "modified_beam_search"] {
+        config := offline_config_from_folder(folder);
+        config.decoding_method = method;
+        recognizer, error := open_recognizer(config);
+        defer close(*recognizer);
+        require(error == "");
+        for name: string.["0", "1", "8k"] {
+            said := published(folder, name);
+            require(said.count > 60);
+            wave := read_wave(tprint("%/test_wavs/%.wav", folder, name));
+            defer close(*wave);
+            heard := transcribe(recognizer, wave,, temp);
+            expect(letters(heard) == letters(said), tprint("% heard %.wav as: %", method, name, heard));
+        }
+    }
+} @test
+
+// Hotwords can only be seen to work where they change something, so this one asks for a wrong word. Upstream's program, with
+// the same hotword and score, writes it too.
+offline_hotwords_change_what_is_written :: (t: *Test) {
+    folder := model_path(OFFLINE_DIR);
+    need_model(t, folder);
+    config := offline_config_from_folder(folder);
+    config.decoding_method = "modified_beam_search";
+    config.hotwords_score = 4;
+    recognizer, error := open_recognizer(config);
+    defer close(*recognizer);
+    require(error == "");
+    wave := read_wave(tprint("%/test_wavs/0.wav", folder));
+    defer close(*wave);
+    expect_equal(transcribe(recognizer, wave,, temp), TRANSCRIPT_0);
+
+    stream, stream_error := create_stream(recognizer, "▁B RO FF EL S");
+    defer close(*stream);
+    require(stream_error == "");
+    require(accept_waveform(*stream, wave.samples, wave.sample_rate) == "");
+    require(decode(recognizer, stream) == "");
+    expect_equal(stream_result(stream,, temp).text, STREAMING_0);
+} @test
+
+whisper_matches_the_published_transcripts :: (t: *Test) {
+    folder := model_path("sherpa-onnx-whisper-tiny.en");
+    need_model(t, folder);
+    clips := clips_path();
+    need_model(t, clips);
+    config, config_error := offline_config_from_folder(folder);
+    require(config_error == "");
+    recognizer, error := open_recognizer(config);
+    defer close(*recognizer);
+    require(error == "");
+    for name: string.["0", "1"] {
+        wave := read_wave(tprint("%/test_wavs/%.wav", clips, name));
+        defer close(*wave);
+        heard := transcribe(recognizer, wave,, temp);
+        // Whisper writes American English.
+        said := replace(published(clips, name), "DISHONOURED", "DISHONORED",, temp);
+        require(said.count > 60);
+        expect(letters(heard) == letters(said), tprint("heard %.wav as: %", name, heard));
+    }
+} @test
+
+// Upstream's program heard 1.wav without its first word, and 8k.wav from the second letter on.
+STREAMING_1 :: "AS A DIRECT CONSEQUENCE OF THE SIN WHICH MAN THUS PUNISHED HAD GIVEN HER A LOVELY CHILD WHOSE PLACE WAS ON THAT SAME DISHONORED BOSOM TO CONNECT HER PARENT FOREVER WITH THE RACE AND DESCENT OF MORTALS AND TO BE FINALLY A BLESSED SOUL IN HEAVEN";
+STREAMING_8K :: "T THESE THOUGHTS AFFECTED HESTER PRYNNE LESS WITH HOPE THAN APPREHENSION";
+
+streaming_matches_upstream_on_every_clip :: (t: *Test) {
+    config := exact_online_config(t);
+    folder := model_path(ONLINE_DIR);
+    recognizer, error := open_recognizer(config);
+    defer close(*recognizer);
+    require(error == "");
+    names := string.["0", "1", "8k"];
+    texts := string.[STREAMING_0, STREAMING_1, STREAMING_8K];
+    for names {
+        wave := read_wave(tprint("%/test_wavs/%.wav", folder, it));
+        defer close(*wave);
+        stream, stream_error := create_stream(recognizer);
+        defer close(*stream);
+        require(stream_error == "");
+        require(accept_silence(stream, wave.sample_rate) == "");
+        require(accept_waveform(stream, wave.samples, wave.sample_rate) == "");
+        require(input_finished(stream, wave.sample_rate) == "");
+        require(decode_ready(recognizer, stream) == "");
+        result := stream_result(recognizer, stream,, temp);
+        expect_equal(result.text, texts[it_index]);
+        if it_index == 0 expect_times(result.timestamps, STREAMING_0_TIMES, 0.09);
+    }
+} @test
+
+STREAMING_0_TIMES :: float32.[1.28, 1.52, 1.64, 1.72, 2.00, 2.24, 2.28, 2.40, 2.56, 2.68, 2.80, 2.84, 3.00, 3.12, 3.16, 3.24, 3.40, 3.60, 3.88, 4.16, 4.24, 4.36, 4.64, 4.92, 5.12, 5.16, 5.36, 5.48, 5.76, 5.80, 5.84, 5.88, 6.08, 6.20, 6.44, 6.48, 6.60, 6.68, 6.96];
+
+// The three clips decoded side by side, with a stream that has no audio among them, which `decode` has to leave out.
+streaming_batch_matches_upstream :: (t: *Test) {
+    config := exact_online_config(t);
+    folder := model_path(ONLINE_DIR);
+    recognizer, error := open_recognizer(config);
+    defer close(*recognizer);
+    require(error == "");
+    names := string.["0", "", "1", "8k"];
+    texts := string.[STREAMING_0, "", STREAMING_1, STREAMING_8K];
+
+    streams: [4] Online_Stream;
+    defer for *streams close(it);
+    for names {
+        stream_error: string;
+        streams[it_index], stream_error = create_stream(recognizer);
+        require(stream_error == "");
+        if !it continue;
+        wave := read_wave(tprint("%/test_wavs/%.wav", folder, it));
+        defer close(*wave);
+        require(accept_silence(streams[it_index], wave.sample_rate) == "");
+        require(accept_waveform(streams[it_index], wave.samples, wave.sample_rate) == "");
+        require(input_finished(streams[it_index], wave.sample_rate) == "");
+    }
+    // The longest clip needs the most steps. If every step served every stream, the others are done by then too.
+    while is_ready(recognizer, streams[2]) require(decode(recognizer, streams) == "");
+    for streams {
+        expect(!is_ready(recognizer, it), tprint("stream % was left behind", it_index));
+        expect_equal(stream_result(recognizer, it,, temp).text, texts[it_index]);
+    }
+} @test
+
+// Two clips with three seconds of silence between: one utterance ends there, and the next begins with nothing of the first.
+streaming_tells_utterances_apart :: (t: *Test) {
+    config := exact_online_config(t);
+    folder := model_path(ONLINE_DIR);
+    recognizer, error := open_recognizer(config);
+    defer close(*recognizer);
+    require(error == "");
+    first := read_wave(tprint("%/test_wavs/0.wav", folder));
+    second := read_wave(tprint("%/test_wavs/1.wav", folder));
+    defer close(*first);
+    defer close(*second);
+    require(first.sample_rate == 16000 && second.sample_rate == 16000);
+    gap := 3 * 16000;
+    audio := NewArray(first.samples.count + gap + second.samples.count, float32);
+    defer array_free(audio);
+    memcpy(audio.data, first.samples.data, first.samples.count * size_of(float32));
+    memcpy(audio.data + first.samples.count + gap, second.samples.data, second.samples.count * size_of(float32));
+
+    Finals :: struct {
+        texts: [..] string;
+    }
+    finals: Finals;
+    finals.texts.allocator = temp;
+    all := transcribe_streaming(recognizer, audio, 16000, *finals, (finals: *Finals, text: string, is_final: bool) {
+        if is_final && text array_add(*finals.texts, copy_string(text,, temp));
+    },, temp);
+    require(finals.texts.count == 2);
+    expect_equal(finals.texts[0], STREAMING_0);
+    // After the first utterance it hears the second one's first word too, which it misses in the clip alone. So this is
+    // against what's said, in the model's American spelling.
+    said := replace(published(folder, "1"), "DISHONOURED", "DISHONORED",, temp);
+    require(said.count > 60);
+    expect(letters(finals.texts[1]) == letters(said), finals.texts[1]);
+    expect_equal(all, tprint("% %", finals.texts[0], finals.texts[1]));
+} @test
+
+// With beam search and no hotwords, upstream's program hears BRAFFLS. With this hotword, it hears what's said.
+streaming_hotwords_correct_a_word :: (t: *Test) {
+    config := exact_online_config(t);
+    folder := model_path(ONLINE_DIR);
+    config.decoding_method = "modified_beam_search";
+    config.hotwords_score = 6;
+    recognizer, error := open_recognizer(config);
+    defer close(*recognizer);
+    require(error == "");
+    wave := read_wave(tprint("%/test_wavs/0.wav", folder));
+    defer close(*wave);
+
+    hear :: (recognizer: Online_Recognizer, stream: Online_Stream, wave: Sherpa_Wave) -> string {
+        accept_silence(stream, wave.sample_rate);
+        accept_waveform(stream, wave.samples, wave.sample_rate);
+        input_finished(stream, wave.sample_rate);
+        decode_ready(recognizer, stream);
+        text := stream_result(recognizer, stream,, temp).text;
+        return text;
+    }
+    plain, plain_error := create_stream(recognizer);
+    defer close(*plain);
+    require(plain_error == "");
+    expect_equal(hear(recognizer, plain, wave), "AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND THERE THE SQUALID QUARTER OF THE BRAFFLS");
+
+    helped, helped_error := create_stream(recognizer, "▁B RO TH EL S");
+    defer close(*helped);
+    require(helped_error == "");
+    expect_equal(hear(recognizer, helped, wave), published(folder, "0"));
+} @test
+
+// Upstream's sherpa-onnx-vad said 0.574 to 6.624 for 0.wav, and 0.318 to 16.704 for 1.wav.
+voice_activity_matches_upstream :: (t: *Test) {
+    model := model_path(VAD_FILE);
+    need_model(t, model);
+    clips := clips_path();
+    need_model(t, clips);
+    vad, error := open_vad(vad_config_from_file(model));
+    defer close(*vad);
+    require(error == "");
+
+    names := string.["0", "1"];
+    starts := float32.[0.574, 0.318];
+    ends := float32.[6.624, 16.704];
+    for names {
+        wave := read_wave(tprint("%/test_wavs/%.wav", clips, it));
+        defer close(*wave);
+        segments := find_speech(vad, wave.samples,, temp);
+        require(segments.count == 1);
+        from := cast(float32) segments[0].start / 16000;
+        to := cast(float32) (segments[0].start + segments[0].samples.count) / 16000;
+        expect(within(from, starts[it_index], 0.05), tprint("%.wav: speech from %, not %", it, from, starts[it_index]));
+        expect(within(to, ends[it_index], 0.05), tprint("%.wav: speech to %, not %", it, to, ends[it_index]));
+        // What it hands back is that part of the clip.
+        expect(memcmp(segments[0].samples.data, wave.samples.data + segments[0].start, (segments[0].samples.count - 1600) * size_of(float32)) == 0);
+    }
+
+    // Live: quiet, then speech, then quiet again.
+    quiet := NewArray(2 * 16000, float32);
+    defer array_free(quiet);
+    speech := read_wave(tprint("%/test_wavs/0.wav", clips));
+    defer close(*speech);
+    part := speech.samples;
+    part.count = 3 * 16000;
+    require(accept_waveform(vad, quiet) == "");
+    expect(!is_speech(vad));
+    require(accept_waveform(vad, part) == "");
+    expect(is_speech(vad));
+    require(accept_waveform(vad, quiet) == "");
+    expect(!is_speech(vad));
+    reset(vad);
+} @test
+
+// The voice at its own settings, which are random: what holds each time is that it's speech of a sensible length and level.
+the_default_voice_is_random_but_sound :: (t: *Test) {
+    voice := model_path(PIPER_DIR);
+    need_model(t, voice);
+    config := voice_config(voice);
+    config.model.vits.noise_scale = 0;
+    config.model.vits.noise_scale_w = 0;
+    tts, error := open_tts(config);
+    defer close(*tts);
+    require(error == "");
+    audio, generate_error := generate(tts, "The quick brown fox jumps over the lazy dog.");
+    defer close(*audio);
+    require(generate_error == "");
+    seconds := cast(float32) audio.samples.count / 22050;
+    expect(within(seconds, 3, 1.5), tprint("% seconds", seconds));
+
+    wrong := 0;
+    sum: float64;
+    for audio.samples {
+        if !within(it, 0, 1.01) wrong += 1; // A NaN or an infinity is also outside.
+        else sum += cast(float64) it * it;
+    }
+    expect_equal(wrong, 0);
+    level := cast(float32) sqrt(sum / cast(float64) audio.samples.count);
+    expect(within(level, 0.15, 0.14), tprint("level %", level));
 } @test

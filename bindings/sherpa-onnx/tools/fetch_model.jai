@@ -2,7 +2,7 @@
 //   jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model all   (quick; hashing is slow when interpreted)
 //   jaic tools/fetch_model.jai -interp -- offline                                 (works too)
 //
-// The names are: offline, online, keywords, vad, speaker, whisper, voice, tts, amy, all. Run it with no name for the list.
+// The names are: offline, online, online-fp32, keywords, vad, speaker, whisper, voice, tts, amy, all. Run it with no name for the list.
 // `dir=<path>` puts them somewhere other than models/.
 //
 // Upstream publishes whole models only as .tar.bz2, which Jai's archive reader cannot unpack, so these are the same
@@ -11,16 +11,24 @@
 // hashes are those of the files in upstream's official archive.
 //
 // Licenses, as their own sources state them. CI gets only what's stated clearly:
-//   offline, online   Apache-2.0: the Hugging Face repositories' cards
-//   keywords          Apache-2.0: README.md in upstream's archive, sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+//   offline, online*  Apache-2.0: the Hugging Face repositories' cards
+//   keywords          Apache-2.0: README.md in upstream's archive, sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01. It
+//                     was trained on GigaSpeech, whose terms say: "Researcher shall use the Database only for non-commercial
+//                     research and educational purposes", huggingface.co/datasets/speechcolab/gigaspeech
 //   vad               MIT: github.com/snakers4/silero-vad
 //   speaker           NeMo's, Apache-2.0: catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/speakerverification_speakernet
 //   whisper           MIT, "code and model weights": github.com/openai/whisper
 //   voice             Public domain recordings from LibriVox, trained from scratch: MODEL_CARD. The one who trained it calls
 //                     the voice public domain too: brycebeattie.com/files/tts. Copies are in rhasspy/piper-voices, MIT
-//   tts               The same voice. Its lexicon's license isn't stated; the file says it's made from CMUdict and an "en_list".
-//                     So the tests have a small one of their own, tests/lexicon.txt, and CI gets `voice`
+//   tts               The same voice. Its lexicon's license isn't stated. The file says it's made from CMUdict and an "en_list",
+//                     very probably espeak-ng's, which is GPL version 3 or later: 187 of the 190 phrases in that file
+//                     (espeak-ng 1.52.0, dictsource/en_list) are in this one. So the tests have a small one of
+//                     their own, tests/lexicon.txt, and CI gets `voice`
 //   amy               Not stated ("See URL"), and tuned from a voice that is CC BY-NC-SA: huggingface.co/rhasspy/piper-voices
+//
+// What the others were trained on, as their makers say: offline and online on LibriSpeech, CC BY 4.0 (openslr.org/12). speaker on
+// VoxCeleb 1 and 2, whose page states a license only for its metadata, CC BY-SA 4.0, and on MUSAN, CC BY 4.0 (openslr.org/17).
+// whisper on audio "collected from the internet". vad on "huge corpora" that aren't named.
 #load "../../../tools/build_common.jai";
 
 Remote :: struct {
@@ -58,6 +66,10 @@ MODELS :: Model.[
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/test_wavs/8k.wav", "f6f3c8b33e2534cdc154fe773ad2750f1f6a2ca5096179cdf037ae782456613e", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/test_wavs/8k.wav" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/test_wavs/trans.txt", "b9ac44e7b794abb1a2d5faf0005e98a665971e7ac2ed15435832cc34edaa9100", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/test_wavs/trans.txt" },
     ] },
+    .{ "online-fp32", "90 MB, the same model's encoder and joiner in 32-bit floats, beside `online`: exact tests use them", .[
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/encoder-epoch-99-avg-1.onnx", "f77a22f4ff94604e1afb2aeb13504d7699363528c047c97d3436087c95c9b659", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/encoder-epoch-99-avg-1.onnx" },
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/joiner-epoch-99-avg-1.onnx", "343e17dffa4f386ca206e00d3c406908f68f473c3d35968d6c3cddd5b8559a94", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/joiner-epoch-99-avg-1.onnx" },
+    ] },
     .{ "keywords", "6 MB, zipformer keyword spotter, English", .[
         .{ "https://huggingface.co/mobilebytesensei/sherpa-onnx-kws-zipformer-gigaspeech-3.3M/resolve/e8ca74a794ce66e38a100e7c60c0214189ff4100/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx", "1e721676515bcd42a186979733981213c66c80db680e1cc582dfedf3be76e678", "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx" },
         .{ "https://huggingface.co/mobilebytesensei/sherpa-onnx-kws-zipformer-gigaspeech-3.3M/resolve/e8ca74a794ce66e38a100e7c60c0214189ff4100/decoder-epoch-12-avg-2-chunk-16-left-64.onnx", "f61ebd3eed3773a44d088d53dfae92dbb6aec4839f4dcaee2d402414741663a3", "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/decoder-epoch-12-avg-2-chunk-16-left-64.onnx" },
@@ -80,7 +92,7 @@ MODELS :: Model.[
         .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/tokens.txt", "ef3a7e4a8d1af0c9d4dc45aaae1a6242ebe24a7ed6f3d025a49eb29682784c6d", "vits-piper-en_US-kristin-medium/tokens.txt" },
         .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/MODEL_CARD", "8c181b1d5f7d8152b914faab941fcbe6b8f0495e63e5189d6f27b8c68c8393fc", "vits-piper-en_US-kristin-medium/MODEL_CARD" },
     ] },
-    .{ "tts", "70 MB, the same voice with upstream's English lexicon", .[
+    .{ "tts", "70 MB, the same voice with upstream's English lexicon, whose license isn't stated", .[
         .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/en_US-kristin-medium.onnx", "f9a5c375c70ddc33ccdb3969c76a4d7cc5255ac08119a312b0034a1d07041be6", "vits-piper-en_US-kristin-medium/en_US-kristin-medium.onnx" },
         .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/tokens.txt", "ef3a7e4a8d1af0c9d4dc45aaae1a6242ebe24a7ed6f3d025a49eb29682784c6d", "vits-piper-en_US-kristin-medium/tokens.txt" },
         .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/MODEL_CARD", "8c181b1d5f7d8152b914faab941fcbe6b8f0495e63e5189d6f27b8c68c8393fc", "vits-piper-en_US-kristin-medium/MODEL_CARD" },
