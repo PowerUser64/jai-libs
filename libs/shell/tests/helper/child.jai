@@ -474,6 +474,9 @@ copy_input :: (limit: int) {
                     if !error && result.output == "[x]\n" worked += 1;
                     else if error && result.output == "" failed += 1;
                     else out(tprint("with %: [%] [%]\n", room, result.output, error));
+                // One Jai stage, which reads this program's own stdin: that's "not this", once.
+                result, error = capture(to_pipeline(sort()));
+                if ifx error then result.output != "" else result.output != "" && result.output != "not this\n" out(tprint("a stage, with %: [%] [%]\n", room, result.output, error));
                 // One program, with both its outputs captured.
                 c := cmd(args[0], "both");
                 c.stderr = CAPTURE;

@@ -346,6 +346,129 @@ timeouts_of_jobs_and_stages :: (t: *Test) {
     }
 } @test @timeout(90)
 
+a_job_that_ended_in_time_did_not_time_out :: (t: *Test) {
+    child := build_child(t);
+    // However late anyone asks, and whoever asks first.
+    for ask: bool.[true, false] {
+        c := cmd(child, "args", "done");
+        c.timeout_ms = 1000;
+        p := to_pipeline(sort());
+        p.stdin = from_text("b\na\n");
+        p.timeout_ms = 1000;
+        jobs: [3] Shell_Job;
+        error: string;
+        jobs[0], error = start(c, capture_output = true);
+        expect_equal(error, "");
+        jobs[1], error = start(p, capture_output = true);
+        expect_equal(error, "");
+        jobs[2], error = start(c | sort() | cmd(child, "cat"), capture_output = true);
+        expect_equal(error, "");
+        sleep_milliseconds(1600);
+        for *jobs {
+            if ask expect(!is_running(it), "it had ended long ago");
+            result, wait_error := wait(it);
+            expect_equal(wait_error, "");
+            expect_equal(result.status, Shell_Status.EXITED);
+            expect_equal(result.exit_code, 0);
+            expect_equal(result.output, ifx it_index == 1 then "a\nb\n" else "[done]\n");
+            free_result(*result);
+        }
+    }
+    // If the timeout ended any of it, that's how it ended, whatever the last stage had done by itself.
+    p := cmd(child, "sleep", "20000") | cmd(child, "exit", "3");
+    p.timeout_ms = 700;
+    result := fails_with(p, "(stage 1 of 2) timed out after 700 ms");
+    expect_equal(result.status, Shell_Status.TIMED_OUT);
+    expect_equal(result.stages[1].exit_code, 3);
+} @test @timeout(60)
+
+named_pipes :: (t: *Test) {
+    child := build_child(t);
+    dir := scratch(t);
+    pipe := inside(tprint("%/pipe", dir));
+    _, error := run(cmd("mkfifo", pipe));
+    expect_equal(error, "");
+    quick :: (p: Shell_Pipeline) -> Shell_Pipeline { q := p; q.timeout_ms = 20_000; return q; }
+    check :: (p: Shell_Pipeline, want: string, loc := #caller_location) {
+        text, error := output(quick(p));
+        expect_equal(error, "", loc = loc);
+        expect_equal(text, want, loc = loc);
+        free(text);
+    }
+    // Opening one waits for its other end, which here is a stage that hasn't started: first as input, then as output.
+    reader := cmd("cat");
+    reader.stdin = from_file(pipe);
+    check(cmd("sh", "-c", "echo through > \"$0\"", pipe) | reader, "through");
+    writer := cmd("echo", "through");
+    for Shell_Redirect.[to_file(pipe), append_to(pipe)] {
+        writer.stdout = it;
+        check(writer | cmd("cat", pipe), "through");
+    }
+    // To and from Jai stages, and more than any pipe holds.
+    big := talloc_string(3_000_000);
+    memset(big.data, #char "x", big.count);
+    p := to_pipeline(map_lines(same_line));
+    p.stdin = from_text(big);
+    p.stdout = to_file(pipe);
+    job: Shell_Job;
+    job, error = start(quick(p));
+    expect_equal(error, "");
+    q := tr("x", "y") | cmd(child, "count");
+    q.stdin = from_file(pipe);
+    check(q, "3000001 1");
+    result, wait_error := wait(*job);
+    expect_equal(wait_error, "");
+    // With someone there already, the program writes to it itself, and can wait for room as ever.
+    job, error = start(cmd("sh", "-c", "(sleep 0.5; wc -c) < \"$0\"", pipe), capture_output = true);
+    expect_equal(error, "");
+    sleep_milliseconds(300);
+    c_out := cmd(child, "gen", "20000");
+    c_out.stdout = to_file(pipe);
+    check(to_pipeline(c_out), "");
+    result, wait_error = wait(*job);
+    expect_equal(trim(result.output), "1000000");
+    free_result(*result);
+    // Someone who keeps it open doesn't hold up a program that has read enough.
+    job, error = start(cmd("sh", "-c", "exec > \"$0\"; echo one; echo two; sleep 15", pipe));
+    expect_equal(error, "");
+    first := cmd("head", "-n", "1");
+    first.stdin = from_file(pipe);
+    began := current_time_monotonic();
+    check(to_pipeline(first), "one");
+    expect(to_milliseconds(current_time_monotonic() - began) < 8000, "it waited for the other writer");
+    close(*job);
+    // One that nobody ever opens: starting comes back, and a timeout or a close ends it.
+    for *Shell_Redirect.[to_file(pipe), from_file(pipe)] {
+        c := cmd(child, "cat");
+        if it.kind == .WRITE_FILE { c = cmd(child, "args", "x"); c.stdout = it.*; }
+        else c.stdin = it.*;
+        began = current_time_monotonic();
+        job, error = start(c);
+        expect_equal(error, "");
+        close(*job);
+        c.timeout_ms = 300;
+        result = fails_with(to_pipeline(c), "timed out after 300 ms");
+        expect_equal(result.status, Shell_Status.TIMED_OUT);
+        expect(to_milliseconds(current_time_monotonic() - began) < 12_000);
+    }
+    // It's still there and still a named pipe, and no ordinary file has taken its place.
+    expect(succeeds(cmd("test", "-p", pipe)));
+    // What can't be opened at all is refused before anything starts.
+    c := cmd("sh", "-c", ": > \"$0\"", inside(tprint("%/started", dir)));
+    c.stdin = from_file(tprint("%/missing", dir));
+    fails_with(to_pipeline(c), "can't open");
+    expect(!file_exists(tprint("%/started", dir)));
+} @test @only(.LINUX,.MACOS) @timeout(120)
+
+text_that_cannot_be_read :: (t: *Test) {
+    child := build_child(t);
+    // The write to the program's stdin fails, for an address with nothing at it. The program itself does well.
+    c := cmd(child, "cat");
+    c.stdin = from_text(string.{10, cast(*u8) 4096});
+    result := fails_with(to_pipeline(c), "writing its input failed");
+    expect_equal(result.exit_code, 1);
+} @test
+
 starting_nothing_is_an_error :: (t: *Test) {
     child := build_child(t);
     job, error := start(cmd("jai-shell-surely-no-such-program"));
@@ -406,6 +529,9 @@ whose_stdin_and_which_path :: (t: *Test) {
     expect_equal(error, "");
     unset_env(*c, "PATH");
     fails_with(to_pipeline(c), "on PATH");
+    // Nor is a folder a program by its path.
+    expect_equal(which(dir), "");
+    fails_with(to_pipeline(cmd(dir)), "doesn't exist or isn't executable");
     // A folder of the program's name isn't the program.
     make_folder(tprint("%/first/child.exe", dir));
     make_folder(tprint("%/first/child", dir));

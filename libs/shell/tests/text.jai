@@ -281,6 +281,9 @@ patterns_and_paths :: (t: *Test) {
         expect_equal(glob_match(it.pattern, it.name), it.want, tprint("% on %", it.pattern, it.name));
     #if OS != .WINDOWS {
         expect(glob_match("\\*", "*") && !glob_match("\\*", "x"));
+        // In a set too, where it makes a character of what would end it or make a range.
+        expect(glob_match("[\\]]", "]") && glob_match("[a\\]]x", "]x") && !glob_match("[\\]]", "\\"));
+        expect(glob_match("[a\\-c]", "-") && !glob_match("[a\\-c]", "b") && glob_match("[a-\\c]", "b"));
     }
     // The time for this one doubled with each star.
     name := talloc_string(200);
@@ -332,8 +335,17 @@ regular_expressions :: (t: *Test) {
 // What the README shows: a procedure of the caller's own around cmd, with a check of its own, and one as a stage.
 // `echo` stands in for git.
 a_command_of_the_callers_own :: (t: *Test) {
+    is_version :: (text: string) -> bool {
+        if !begins_with(text, "v") return false;
+        parts := split(slice(text, 1, text.count - 1), ".",, temp);
+        for parts {
+            if !it return false;
+            for c: cast([] u8) it if c < #char "0" || c > #char "9" return false;
+        }
+        return parts.count == 3;
+    }
     tag_release :: (git: string, version: string) -> string, error: string {
-        if !glob_match("v[0-9]*.[0-9]*.[0-9]*", version) return "", tprint("% isn't a version like v1.2.3", version);
+        if !is_version(version) return "", tprint("\"%\" isn't a version like v1.2.3", version);
         text, error := output(cmd(git, "tag", "-a", version, "-m", tprint("Release %", version)));
         return text, error;
     }
@@ -341,7 +353,7 @@ a_command_of_the_callers_own :: (t: *Test) {
     expect_equal(tag_error, "");
     expect_equal(tagged, "tag -a v1.20.3 -m Release v1.20.3");
     free(tagged);
-    for string.["", "1.2.3", "--delete", "v1.2"] { _, e := tag_release("echo", it); expect(contains(e, "isn't a version"), it); }
+    for string.["", "v", "v1.2", "v1..3", "v1.2.3.4", "1.2.3", "--delete", "v1.2.3 x; y", "v1.2.3\n"] { _, e := tag_release("echo", it); expect(contains(e, "isn't a version"), it); }
 
     total_of :: (input: *Shell_Reader, output: *Shell_Writer, factor: *int) -> error: string {
         total := 0;

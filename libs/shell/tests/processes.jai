@@ -879,6 +879,9 @@ a_real_git_repository :: (t: *Test) {
         // Never another repository, such as the one this test's folder is in, whatever went wrong before.
         set_env(*c, "GIT_DIR", inside(tprint("%/.git", repo)));
         set_env(*c, "GIT_WORK_TREE", inside(repo));
+        // Nor anyone's settings: they can hold hooks, and signing, which asks for a passphrase in a window.
+        for string.["HOME", "XDG_CONFIG_HOME"] set_env(*c, it, shell_dirname(repo));
+        set_env(*c, "GIT_CONFIG_NOSYSTEM", "1");
         for string.["GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"] set_env(*c, it, "a b@example.com");
         c.stderr = CAPTURE;
         text, error := output(c);
@@ -903,6 +906,9 @@ a_real_git_repository :: (t: *Test) {
     c := cmd("git", "show", "HEAD:big.txt");
     c.dir = repo;
     set_env(*c, "GIT_DIR", tprint("%/.git", repo));
+    set_env(*c, "HOME", dir);
+    set_env(*c, "XDG_CONFIG_HOME", dir);
+    set_env(*c, "GIT_CONFIG_NOSYSTEM", "1");
     c.stderr = CAPTURE;
     first, error := output(c | head(1));
     expect_equal(error, "");

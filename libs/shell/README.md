@@ -93,9 +93,19 @@ main :: () {
 Anything missing is a few lines: a procedure that builds a command, with the checks you want ([examples/own_commands.jai](examples/own_commands.jai)):
 
 ```jai
-// `git tag`, only for something that looks like a version.
+// `git tag`, only for a version.
+is_version :: (text: string) -> bool {
+    if !begins_with(text, "v") return false;
+    parts := split(slice(text, 1, text.count - 1), ".",, temp);
+    for parts {
+        if !it return false;
+        for c: cast([] u8) it if c < #char "0" || c > #char "9" return false;
+    }
+    return parts.count == 3;
+}
+
 tag_release :: (version: string) -> error: string {
-    if !glob_match("v[0-9]*.[0-9]*.[0-9]*", version) return tprint("% isn't a version like v1.2.3", version);
+    if !is_version(version) return tprint("\"%\" isn't a version like v1.2.3", version);
     c := cmd("git", "tag", "-a", version, "-m", tprint("Release %", version));
     if dry_run { print("would run: %\n", command_text(c)); return ""; }
     _, error := run(c);
@@ -208,6 +218,11 @@ as with `$(...)`. A `Shell_Pipeline` has its own `stdin`, `stdout` and `timeout_
 for its ends. A command's own redirection wins over the pipe, as in a shell: `a > f | b` gives `b` an empty input.
 `from_text` is written by a thread, so any size works.
 
+A **named pipe** (`mkfifo`) works as a file here, with a difference from a shell: there, opening it waits for the other end, so
+the program doesn't start before that. Here it starts at once, and a thread moves the data as soon as someone is there. So one
+stage may write to the named pipe that another reads, and a timeout or a `close` ends the waiting. On macOS, a writer that opens
+it and closes it again at once, having written nothing, can go unnoticed, and then only the next one ends the input.
+
 ### Killing and timeouts
 
 `kill`, `close` and `timeout_ms` end a whole process tree: `npm run x`, `make`, `sh -c`, a `.cmd` file and whatever those
@@ -218,7 +233,8 @@ on Windows. A plain `run` has no need and stays in this program's group.
 
 - **Ctrl-C:** the terminal signals only its foreground group. So the first `start` or `timeout_ms` installs a handler in
   this program for SIGINT, SIGQUIT, SIGHUP and SIGTERM, for each one still at its default action. It passes the signal on
-  and SIGCONT, to those groups, then takes the default action. **That's its cost:** a library holds a process-wide signal disposition
+  and SIGCONT, to those groups, then takes the default action. A signal that comes while a job is being started waits the
+  moment that takes, so the job gets it too. **That's its cost:** a library holds a process-wide signal disposition
   for the rest of the program, runs in a signal handler (only `kill`, `sigaction` and `raise`), and a handler the program
   installs later replaces it, without warning, ending the forwarding. It remembers at most 1024 groups at once; jobs
   beyond that miss a forwarded signal. Handlers already set, and ignored signals, are never written to.
@@ -241,8 +257,9 @@ on Windows. A plain `run` has no need and stays in this program's group.
 - **Not a stranger:** a job's processes aren't collected until the end of `wait`, so the number naming its group can't be
   reused while a signal might still go to it.
 - **A timeout needs someone looking:** for a `start`ed job it's acted on by `wait` and `is_running`, whichever comes first
-  after it has passed. Nothing watches a job that's never asked about. Stages that had ended by then keep their own status;
-  if all had, and only something they left behind held a pipe, the error says that.
+  after it has passed. Nothing watches a job that's never asked about, and one that had ended by itself when someone first
+  looks didn't time out, however late that is. If the timeout ended any of it, the status is `TIMED_OUT`; stages that had
+  ended by then keep their own. If all had, and only something they left behind held a pipe, the error says that.
 - A timeout also bounds Jai stages blocked on a pipe or on this program's stdin. A stage busy in its own procedure can't
   be stopped from outside and is waited for.
 
@@ -309,8 +326,11 @@ Each one runs with no arguments and cleans up after itself.
 - **Scripts** (`interp/tests/scripts.jai`): `script_start` and the launcher, with real scripts under the interpreter.
 - **Failures** (`tests/failures.jai`): `/dev/full`, a folder as input, few descriptors (set in the test's own child), standard
   handles closed at the start, NULs, timeouts, descriptors given back, `exit_on_error`, `trace`, `die`, `prompt`, colours and
-  signals. The tests were checked with 95 mutations of the library. The seven that survive change nothing, only its speed, or
-  what it does after a failure that no test can bring about, such as a write to its own healthy pipe.
+  signals. The tests were checked with 113 mutations of the library, of which seven survive. Three change nothing but speed at most:
+  the child's signal mask, which was empty already, how `tail` clamps, and looking at a long line again. The others need a
+  moment that no test can choose: `errno` lost under `-interp` just after an interrupted read, a thread that's late to read what
+  was written in time, a process that ends by itself while it's being killed, and a job started on another thread after a signal
+  has been passed on and before this program is gone.
 - **Windows only:** `sort`, `findstr` and `cmd` from the system, `.cmd` files (arguments, exit code, PATHEXT lookup, and the
   refusal of `%`, `"` and line breaks).
 - **Linux and macOS only** (`tests/posix.jai`), because they use tools Windows doesn't have: the same behaviours as

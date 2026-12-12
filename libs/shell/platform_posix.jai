@@ -48,35 +48,34 @@ os_close :: (fd: *Fd) {
 // -1 with an error, 0 at the end. A failed read is tried once more whatever errno says, since under `jaic -interp` errno may
 // be another call's by now (see os_write_all_stoppable): one that was only interrupted then works, and a real failure fails again.
 os_read :: (fd: Fd, buffer: *u8, count: int) -> int, error: string {
+    n, error := os_read_stoppable(fd, buffer, count, null);
+    return n, error;
+}
+
+// As os_read, but ends (with -1 and no error) once `stop` is set. It waits in poll, so it never blocks in read and the check
+// comes around often enough for someone waiting on a kill.
+os_read_stoppable :: (fd: Fd, buffer: *u8, count: int, stop: *bool) -> int, error: string {
     failed_before := false;
+    item := Poll_Fd.{fd = fd, events = POLLIN};
     while true {
+        if stop {
+            if stop.* return -1, "";
+            // A poll that fails, for whatever it says is the reason, is tried again: one that was interrupted has nothing to say.
+            if c_poll(*item, 1, POLL_TICK_MS) <= 0 continue;
+        }
         n := c_read(fd, buffer, cast(u64) count);
         if n >= 0 return n, "";
         code := errno();
         if code == EINTR continue;
         if code == EAGAIN {
-            // Someone made this handle non-blocking: it's shared with other programs.
-            item := Poll_Fd.{fd = fd, events = POLLIN};
-            c_poll(*item, 1, -1);
+            // Someone made this handle non-blocking: it's shared with other programs. Or another reader was faster.
+            if !stop c_poll(*item, 1, -1);
             continue;
         }
         if failed_before return -1, os_error_text(code);
         failed_before = true;
     }
     return -1, "";
-}
-
-// As os_read, but ends (with -1 and no error) once `stop` is set. It waits in poll, so it never blocks in read and the check
-// comes around often enough for someone waiting on a kill.
-os_read_stoppable :: (fd: Fd, buffer: *u8, count: int, stop: *bool) -> int, error: string {
-    item := Poll_Fd.{fd = fd, events = POLLIN};
-    while stop {
-        if stop.* return -1, "";
-        // A poll that fails, for whatever it says is the reason, is tried again: one that was interrupted has nothing to say.
-        if c_poll(*item, 1, POLL_TICK_MS) > 0 break;
-    }
-    n, error := os_read(fd, buffer, count);
-    return n, error;
 }
 
 // For the write end of a pipe only this program holds, written with os_write_all_stoppable. Never for a handle shared
@@ -129,27 +128,122 @@ os_write_all :: (fd: Fd, data: *u8, count: int) -> bool {
     return true;
 }
 
-os_open_read :: (path: string) -> Fd, error: string {
-    fd := c_open(temp_c_string(path), O_RDONLY | O_CLOEXEC);
-    if fd < 0 return INVALID_FD, tprint("can't open % for reading: %", path, os_error_text());
+// Neither of these waits, which opening a named pipe does until someone opens its other end. O_NONBLOCK is for that, and is
+// taken off again: what's behind it would be shared with the program that gets it.
+os_open_read :: (path: string) -> Fd, error: string, named_pipe: bool {
+    fd := c_open(temp_c_string(path), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if fd < 0 return INVALID_FD, tprint("can't open % for reading: %", path, os_error_text()), false;
     high, error := above_standard(fd);
-    return high, error;
+    if error return high, error, false;
+    if is_named_pipe(high) return high, "", true;
+    clear_nonblocking(high);
+    return high, "", false;
 }
 
-os_open_write :: (path: string, append: bool) -> Fd, error: string {
-    flags: s32 = O_WRONLY | O_CREAT | O_CLOEXEC;
+// `nobody_reads`: it's a named pipe that can't be opened yet, and there's no error.
+os_open_write :: (path: string, append: bool) -> Fd, error: string, nobody_reads: bool {
+    flags: s32 = O_WRONLY | O_CREAT | O_CLOEXEC | O_NONBLOCK;
     if append flags |= O_APPEND; else flags |= O_TRUNC;
     fd := c_open(temp_c_string(path), flags, cast(s32) 438);   // 0666, less the umask
-    if fd < 0 return INVALID_FD, tprint("can't open % for writing: %", path, os_error_text());
+    if fd < 0 {
+        reason := os_error_text();
+        if may_write_named_pipe(path) return INVALID_FD, "", true;
+        return INVALID_FD, tprint("can't open % for writing: %", path, reason), false;
+    }
     high, error := above_standard(fd);
-    return high, error;
+    if !error clear_nonblocking(high);
+    return high, error, false;
+}
+
+is_named_pipe :: (fd: Fd) -> bool {
+    info: POSIX.stat_t;
+    return POSIX.fstat(fd, *info) == 0 && (info.st_mode & S_IFMT) == S_IFIFO;
+}
+
+// Not by errno, which would be ENXIO: see os_write_all_stoppable.
+may_write_named_pipe :: (path: string) -> bool {
+    info: POSIX.stat_t;
+    if POSIX.stat(temp_c_string(path), *info) != 0 || (info.st_mode & S_IFMT) != S_IFIFO return false;
+    return c_access(temp_c_string(path), W_OK) == 0;
+}
+
+clear_nonblocking :: (fd: Fd) {
+    flags := c_fcntl(fd, F_GETFL);
+    if flags >= 0 c_fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+}
+
+// Moves data from or to a named pipe, between it and the pipe of a stage, until either side has gone or `stop` is set. With
+// `path`, that's the named pipe to write to, opened here as soon as it has a reader.
+os_relay :: (input: *Fd, output: *Fd, path: string, stop: *bool) -> error: string {
+    if path {
+        while true {
+            if stop.* return "";
+            // Without O_CREAT: if it's been removed, an ordinary file isn't wanted in its place.
+            fd := c_open(temp_c_string(path), O_WRONLY | O_CLOEXEC | O_NONBLOCK);
+            if fd >= 0 {
+                error: string;
+                output.*, error = above_standard(fd);
+                if error return error;
+                break;
+            }
+            reason := os_error_text();
+            if !may_write_named_pipe(path) return tprint("can't open % for writing: %", path, reason);
+            sleep_milliseconds(FIFO_TICK_MS);
+            reset_temporary_storage();
+        }
+        os_prepare_stoppable_write(output.*);
+        os_no_sigpipe(output.*);
+    } else {
+        os_no_sigpipe(output.*);
+        os_prepare_stoppable_write(output.*);
+        #if OS == .MACOS {
+            // There, reading one that nobody has opened for writing yet gives the end of the data. Being able to wait, or
+            // data, shows that someone has. (One who opens and closes it at once, writing nothing, can go unseen.)
+            while true {
+                if stop.* || reader_has_gone(output.*) return "";
+                item := Poll_Fd.{fd = input.*, events = POLLIN};
+                if c_poll(*item, 1, 0) == 0 break;
+                first: u8;
+                n := c_read(input.*, *first, 1);
+                if n > 0 {
+                    written, error := os_write_all_stoppable(output.*, *first, 1, stop);
+                    if written != .ALL return error;
+                    break;
+                }
+                sleep_milliseconds(FIFO_TICK_MS);
+            }
+        }
+    }
+    buffer: [65536] u8;
+    while true {
+        // Both ends are watched: a program that stopped reading (`head`) has no use for a pipe that others keep open.
+        items := Poll_Fd.[.{fd = input.*, events = POLLIN}, .{fd = output.*}];
+        if stop.* return "";
+        if c_poll(items.data, 2, POLL_TICK_MS) <= 0 continue;
+        if items[1].revents & (POLLERR | POLLHUP | POLLNVAL) return "";
+        if !items[0].revents continue;
+        n, read_error := os_read_stoppable(input.*, buffer.data, buffer.count, stop);
+        if read_error return tprint("reading a named pipe failed: %", read_error);
+        if n <= 0 return "";
+        written, error := os_write_all_stoppable(output.*, buffer.data, n, stop);
+        if written == .FAILED return tprint("passing on what a named pipe gave or takes failed: %", error);
+        if written != .ALL return "";
+    }
+    return "";
+}
+
+#if OS == .MACOS {
+    reader_has_gone :: (fd: Fd) -> bool {
+        item := Poll_Fd.{fd = fd};
+        return c_poll(*item, 1, 0) > 0 && (item.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0;
+    }
 }
 
 os_open_null :: (for_writing: bool) -> Fd, error: string {
     fd: Fd;
     error: string;
-    if for_writing fd, error = os_open_write("/dev/null", false);
-    else           fd, error = os_open_read("/dev/null");
+    if for_writing fd, error, _ = os_open_write("/dev/null", false);
+    else           fd, error, _ = os_open_read("/dev/null");
     return fd, error;
 }
 
@@ -531,6 +625,10 @@ WEXITED :: 4;
 P_PID :: 1;
 CLD_STOPPED :: 5;
 X_OK :: 1;
+W_OK :: 2;
+S_IFMT :: 0xf000;
+S_IFIFO :: 0x1000;
+FIFO_TICK_MS :: 5;
 POLLIN :: 0x1;
 POLLOUT :: 0x4;
 POLLERR :: 0x8;

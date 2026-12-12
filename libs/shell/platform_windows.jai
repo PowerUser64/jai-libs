@@ -81,24 +81,27 @@ os_write_all :: (fd: Fd, data: *u8, count: int) -> bool {
     return true;
 }
 
-os_open_read :: (path: string) -> Fd, error: string {
+// Opening a pipe never waits here, so these never ask for a relay.
+os_open_read :: (path: string) -> Fd, error: string, named_pipe: bool {
     h := CreateFileW(wide(path), GENERIC_READ, FILE_SHARE_ALL, null, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, null);
-    if h == INVALID_HANDLE return INVALID_FD, tprint("can't open % for reading: %", path, os_error_text());
-    return h, "";
+    if h == INVALID_HANDLE return INVALID_FD, tprint("can't open % for reading: %", path, os_error_text()), false;
+    return h, "", false;
 }
 
-os_open_write :: (path: string, append: bool) -> Fd, error: string {
+os_open_write :: (path: string, append: bool) -> Fd, error: string, nobody_reads: bool {
     access: u32 = ifx append then FILE_APPEND_DATA | SYNCHRONIZE else GENERIC_WRITE;
     h := CreateFileW(wide(path), access, FILE_SHARE_ALL, null, ifx append then OPEN_ALWAYS else CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, null);
-    if h == INVALID_HANDLE return INVALID_FD, tprint("can't open % for writing: %", path, os_error_text());
-    return h, "";
+    if h == INVALID_HANDLE return INVALID_FD, tprint("can't open % for writing: %", path, os_error_text()), false;
+    return h, "", false;
 }
+
+os_relay :: (input: *Fd, output: *Fd, path: string, stop: *bool) -> error: string { return ""; }
 
 os_open_null :: (for_writing: bool) -> Fd, error: string {
     fd: Fd;
     error: string;
-    if for_writing fd, error = os_open_write("NUL", false);
-    else           fd, error = os_open_read("NUL");
+    if for_writing fd, error, _ = os_open_write("NUL", false);
+    else           fd, error, _ = os_open_read("NUL");
     return fd, error;
 }
 

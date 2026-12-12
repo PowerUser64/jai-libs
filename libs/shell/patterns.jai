@@ -2,7 +2,7 @@
 // Globs, braces and paths as text. Nothing here looks at a file system.
 
 // Whether `name` matches a glob: `*` (any run), `?` (one byte), `[abc]`, `[a-z]`, `[!abc]` or `[^abc]`, none of which match
-// "/", and `\` to take the next character literally (on Unix). A leading "." must be matched explicitly, as in a shell.
+// "/", and `\` to take the next character literally, inside `[...]` too (on Unix). A leading "." must be matched explicitly, as in a shell.
 //
 // ```jai
 // assert(glob_match("*.jai", "module.jai") && !glob_match("*.jai", ".hidden.jai"));
@@ -91,24 +91,22 @@ match_one :: (p: string, pi: int, c: u8) -> bool, after: int {
     if p[pi] == #char "?" return c != #char "/", pi + 1;
     if p[pi] == #char "[" {
         negate := pi + 1 < p.count && (p[pi + 1] == #char "!" || p[pi + 1] == #char "^");
-        start := pi + 1 + cast(int) negate;
-        end := start;
-        if end < p.count && p[end] == #char "]" end += 1;        // first, it's one of the set
-        while end < p.count && p[end] != #char "]" end += 1;
-        if end < p.count {
-            found := false;
-            j := start;
-            while j < end {
-                if j + 2 < end && p[j + 1] == #char "-" {
-                    if c >= p[j] && c <= p[j + 2] found = true;
-                    j += 3;
-                } else {
-                    if c == p[j] found = true;
-                    j += 1;
-                }
-            }
-            return found != negate && c != #char "/", end + 1;
+        // One character of the set, and where the next begins.
+        in_set :: (p: string, at: int) -> u8, after: int {
+            #if OS != .WINDOWS { if p[at] == #char "\\" && at + 1 < p.count return p[at + 1], at + 2; }
+            return p[at], at + 1;
         }
+        found := false;
+        j := pi + 1 + cast(int) negate;
+        start := j;
+        while j < p.count && (p[j] != #char "]" || j == start) {     // first, it's one of the set
+            lo, after := in_set(p, j);
+            hi := lo;
+            if after + 1 < p.count && p[after] == #char "-" && p[after + 1] != #char "]" hi, after = in_set(p, after + 1);
+            if c >= lo && c <= hi found = true;
+            j = after;
+        }
+        if j < p.count return found != negate && c != #char "/", j + 1;
         // An unclosed "[" is itself.
     }
     #if OS != .WINDOWS {

@@ -7,9 +7,19 @@
 
 dry_run := true;
 
-// `git tag`, only for something that looks like a version.
+// `git tag`, only for a version.
+is_version :: (text: string) -> bool {
+    if !begins_with(text, "v") return false;
+    parts := split(slice(text, 1, text.count - 1), ".",, temp);
+    for parts {
+        if !it return false;
+        for c: cast([] u8) it if c < #char "0" || c > #char "9" return false;
+    }
+    return parts.count == 3;
+}
+
 tag_release :: (version: string) -> error: string {
-    if !glob_match("v[0-9]*.[0-9]*.[0-9]*", version) return tprint("% isn't a version like v1.2.3", version);
+    if !is_version(version) return tprint("\"%\" isn't a version like v1.2.3", version);
     c := cmd("git", "tag", "-a", version, "-m", tprint("Release %", version));
     if dry_run { print("would run: %\n", command_text(c)); return ""; }
     _, error := run(c);
@@ -30,7 +40,7 @@ number_lines :: (input: *Shell_Reader, output: *Shell_Writer, first: *int) -> er
 }
 
 main :: () {
-    for string.["v1.2.3", "1.2.3", "--delete"] {
+    for string.["v1.2.3", "v1.2.3 x; y", "--delete"] {
         error := tag_release(it);
         if error print("refused: %\n", error);
     }
