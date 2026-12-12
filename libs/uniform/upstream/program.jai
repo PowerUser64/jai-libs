@@ -692,7 +692,7 @@ flatten :: (using prog: *Prog) {
 		if over(budget)		return;	// jai-libs
 		if it.index != start_unanchored && it.index != start {
 			mark_dominator(prog, it.index, *rootmap, predmap, preds_list, *reachable, *stk);
-			charge(budget, reachable.count);	// jai-libs: quadratic for a{0,50000}, which a{0,3}a{0,3}... becomes
+			charge(budget, STEPS_PER_REACHED * reachable.count);	// jai-libs: quadratic for a{0,50000}, which a{0,3}a{0,3}... becomes
 		}
 	}
 
@@ -707,11 +707,12 @@ flatten :: (using prog: *Prog) {
 		if over(budget)		return;	// jai-libs
 		flatmap[it.value] = flat.count;
 		emit_list(prog, it.index, *rootmap, *flat, *reachable, *stk);
-		charge(budget, reachable.count);	// jai-libs
+		charge(budget, STEPS_PER_REACHED * reachable.count);	// jai-libs
 		set_last(*flat[flat.count - 1]);
 		// We have the bounds of the "list", so this is the
 		// most convenient point at which to compute hints.
 		compute_hints(prog, *flat, flatmap[it.value], flat.count);
+		charge(budget, (flat.count - flatmap[it.value]) * STEPS_PER_FLAT_INSTRUCTION);	// jai-libs
 	}
 
 	list_count = flatmap.count;

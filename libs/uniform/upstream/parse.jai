@@ -69,7 +69,7 @@ Regexp_Node :: struct {
 	using args: union {
 		struct {  // Repeat
 			max: s32;	// jai-libs: s16 overflowed in do_coalesce: a{1000}a{1000}...
-			min: s32;
+			min: s32;	// jai-libs
 		}
 		struct {  // Capture
 			cap: s32;
@@ -161,9 +161,9 @@ Regexp_Pool :: struct {
 	budget: *Budget;	// jai-libs
 }
 
-init :: (pool: *Regexp_Pool, max_instructions: int) {	// jai-libs: max_instructions, and the budget between pool and allocator
-	pool.budget = make_budget(max_instructions);
-	push_allocator(budget_allocator_proc, pool.budget);
+init :: (pool: *Regexp_Pool, max_instructions: int, max_steps: int) {	// jai-libs: the limits, and the budget between pool and allocator
+	pool.budget = make_budget(max_instructions, max_steps);	// jai-libs
+	push_allocator(budget_allocator_proc, pool.budget);	// jai-libs
 	pool.pool = New(Pool);
 	set_allocators(pool.pool);
 	#if REGEXP_DEBUG	pool.pool.overwrite_memory = true;
@@ -172,7 +172,7 @@ init :: (pool: *Regexp_Pool, max_instructions: int) {	// jai-libs: max_instructi
 }
 
 uninit :: (pool: *Regexp_Pool) {
-	// jai-libs: freed with whatever allocator was current
+	// jai-libs { freed with whatever allocator was current
 	if !pool.budget	return;
 	budget := pool.budget;
 	{
@@ -183,11 +183,13 @@ uninit :: (pool: *Regexp_Pool) {
 	pool.* = .{};
 	push_allocator(budget.under);
 	free(budget);
+	// jai-libs }
 }
 
 #scope_module
 
 new_regexp :: (pool: *Regexp_Pool, op: RegexpOp, flags: ParseFlags) -> *Regexp_Node {
+	charge(pool.budget, STEPS_PER_NODE);	// jai-libs
 	re := find_and_occupy_empty_slot(*pool.bucket);
 	// Need to clear, in case we re-use a bucket slot
 	// @ToDo, @Speed: This is unnecessary when its a fresh slot. Find a better way
@@ -199,7 +201,7 @@ new_regexp :: (pool: *Regexp_Pool, op: RegexpOp, flags: ParseFlags) -> *Regexp_N
 
 remove_regexp :: (pool: *Regexp_Pool, re: *Regexp_Node) {
 	// jai-libs: does nothing. It searched the whole bucket array for the node, which made parsing quadratic, and
-	// nodes are still referenced after it in places. The pool frees everything at the end.
+	// nodes are still referenced after it in places. The pool frees everything at the end. (jai-libs)
 }
 
 // Tests equality of all top-level structure but not subregexps.
@@ -406,15 +408,18 @@ StatusCode :: enum {
 	BadNamedCapture;    // bad named capture
 
 	TooLarge;           // jai-libs: the pattern, or what it compiles to, is over the limits. See budget.jai
+	TooMuchWork;        // jai-libs: compiling it takes more steps than allowed
 	TooNested;          // jai-libs: more than MAX_NESTING parentheses within each other
 };
 
+// jai-libs {
 Status :: struct {	// jai-libs 18: moved here, to be exported
 	code: StatusCode;
 	error_arg: string;
 }
 
 #scope_module
+// jai-libs }
 
 // Regular expression parse state.
 // The list of parsed regexps so far is maintained as a vector of
@@ -479,19 +484,20 @@ rep :: (ps: *ParseState, op: RegexpOp, t: *string, lastunary: string) -> isunary
 // Parses the regular expression given by s,
 // returning the corresponding Regexp_Node tree.
 // Returns null on error.
-parse :: (s: string, global_flags: ParseFlags = .NoParseFlags, max_instructions := MAX_INSTRUCTIONS) -> *Regexp_Node, status: Status, pool: Regexp_Pool {	// jai-libs: max_instructions
+parse :: (s: string, global_flags: ParseFlags = .NoParseFlags, max_instructions := MAX_INSTRUCTIONS, max_steps := MAX_STEPS) -> *Regexp_Node, status: Status, pool: Regexp_Pool {	// jai-libs: the limits
 	ps: ParseState;
 	ps.whole_regexp = s;
 	ps.flags = global_flags;
 
-	init(*ps.pool, max_instructions);	// jai-libs: max_instructions
+	init(*ps.pool, max_instructions, max_steps);	// jai-libs: the limits
 	push_allocator(pool_allocator_proc, ps.pool.pool);
 
 	lastunary: string;
 	t := s;
 	while t.count {
 		isunary: string;
-		if over(ps.pool.budget)		return null, make_status(.TooLarge, s), ps.pool;	// jai-libs
+		charge(ps.pool.budget, STEPS_PER_TOKEN);	// jai-libs
+		if over(ps.pool.budget)		return null, over_status(ps.pool.budget, s), ps.pool;	// jai-libs
 		if ps.depth > MAX_NESTING	return null, make_status(.TooNested, t), ps.pool;	// jai-libs
 		if t[0] == {
 			case; {
@@ -663,9 +669,9 @@ parse :: (s: string, global_flags: ParseFlags = .NoParseFlags, max_instructions 
 		}
 		lastunary = isunary;	// jai-libs: was done only after \p, so a** was accepted
 	}
-	if over(ps.pool.budget)		return null, make_status(.TooLarge, s), ps.pool;	// jai-libs
+	if over(ps.pool.budget)		return null, over_status(ps.pool.budget, s), ps.pool;	// jai-libs
 	finished := do_finish(*ps);	// jai-libs: first, since it sets ps.status
-	return finished, ps.status, ps.pool;
+	return finished, ps.status, ps.pool;	// jai-libs
 }
 
 new_literal_string :: (pool: *Regexp_Pool, runes: [] Rune, flags: ParseFlags) -> *Regexp_Node {
@@ -1305,7 +1311,7 @@ push_repeat_op :: (using ps: *ParseState, op: RegexpOp, s: string, nongreedy: bo
 	return true;
 }
 
-// jai-libs: ported from RE2's RepetitionWalker, which was here as a comment.
+// jai-libs { ported from RE2's RepetitionWalker, which was here as a comment.
 // Reports whether the repetition regexp is valid.
 // Valid means that the combination of the top-level repetition
 // and any inner repetitions does not exceed n copies of the
@@ -1334,6 +1340,7 @@ repetition_is_valid :: (re: *Regexp_Node, n: int) -> bool {
 	left, stopped := walk(null, re, n, Walk(*void, int).{pre_visit = pre, post_visit = post});
 	return left > 0 && !stopped;
 }
+// jai-libs }
 
 // Pushes a repetition regexp onto the stack.
 // A valid argument for the operator must already be on the stack.
@@ -1357,11 +1364,13 @@ push_repetition :: (using ps: *ParseState, min: int, max: int, s: string, nongre
 	re.simple = compute_simple(re);
 	stacktop = re;
 	if min >= 2 || max >= 2 {
+		// jai-libs {
 		if !repetition_is_valid(stacktop, MAX_REPEAT) {	// jai-libs 4
 			status.code = .RepeatSize;
 			status.error_arg = s;
 			return false;
 		}
+		// jai-libs }
 	}
 
 	return true;
@@ -1995,6 +2004,7 @@ do_collapse :: (using ps: *ParseState, op: RegexpOp) {
 	if stacktop != null && stacktop.down == next		return;
 
 	// Construct op (alternation or concatenation), flattening op of op.
+	charge(ps.pool.budget, n);	// jai-libs
 	subs: [..] *Regexp_Node;
 	array_reserve(*subs, n);
 	subs.count = n;
@@ -2073,9 +2083,9 @@ maybe_concat_string :: (ps: *ParseState, r: Rune, flags: ParseFlags) -> bool {
 		rune := re2.rune;
 		re2.op = .LiteralString;
 		// jai-libs: only count and data were cleared, so a node reused from a longer string kept its old capacity with
-		// no memory behind it.
-		empty: [..] Rune;
-		re2.runes = empty;
+		// no memory behind it. (jai-libs)
+		empty: [..] Rune;	// jai-libs
+		re2.runes = empty;	// jai-libs
 		add_rune_to_string(re2, rune);
 	}
 
@@ -2083,6 +2093,7 @@ maybe_concat_string :: (ps: *ParseState, r: Rune, flags: ParseFlags) -> bool {
 	if (re1.op == .Literal) {
 		add_rune_to_string(re2, re1.rune);
 	} else {
+		charge(ps.pool.budget, 2 * re1.runes.count);	// jai-libs: the same text again at each level of (?:a(?:b(?:c
 		for re1.runes {
 			add_rune_to_string(re2, it);
 		}
@@ -2147,7 +2158,7 @@ maybe_parse_repetition :: (sp: *string) -> lo: int, hi: int, success: bool {
 	advance(*s);
 
 	// jai-libs: parse_integer, as RE2. to_integer takes signs and spaces, so a{-1} crashed.
-	lo, success := parse_integer(*s);
+	lo, success := parse_integer(*s);	// jai-libs
 	if !success		return 0, 0, false;
 	if !s.count		return 0, 0, false;	// jai-libs 10
 
@@ -2253,8 +2264,8 @@ parse_escape :: (s: *string, rune_max: s32) -> r: Rune, status: Status, success:
 			// consume up to three octal digits; already have one.
 			code := c - #char "0";
 			for 1..2 {	// jai-libs: \0 at the end was refused, and \01 there read past it
-				if !s.count || (s.*)[0] < #char "0" || (s.*)[0] > #char "7"	break;
-				code = code * 8 + (s.*)[0] - #char "0";
+				if !s.count || (s.*)[0] < #char "0" || (s.*)[0] > #char "7"	break;	// jai-libs
+				code = code * 8 + (s.*)[0] - #char "0";	// jai-libs
 				advance(s); // digit	(jai-libs 8)
 			}
 			if code > rune_max		return 0, bad_escape(begin, s), false;
@@ -2298,7 +2309,7 @@ parse_escape :: (s: *string, rune_max: s32) -> r: Rune, status: Status, success:
 				if !len			return 0, status, false;
 				hc0, success0 := hex_value(c);
 				hc1, success1 := hex_value(c1);	// jai-libs: was c, and success1 inverted below, so \x41 was refused
-				if !success0 || !success1	return 0, bad_escape(begin, s), false;
+				if !success0 || !success1	return 0, bad_escape(begin, s), false;	// jai-libs
 				return cast(Rune)(hc0 * 16 + hc1), status, true;
 			}
 
@@ -2664,7 +2675,7 @@ parse_char_class :: (using ps: *ParseState, s: *string) -> *Regexp_Node, status:
 		}
 		first = false;
 		charge(ps.pool.budget, re.char_class);	// jai-libs
-		if over(ps.pool.budget)		return null, make_status(.TooLarge, whole_class), false;	// jai-libs
+		if over(ps.pool.budget)		return null, over_status(ps.pool.budget, whole_class), false;	// jai-libs
 
 		// Look for [:alnum:] etc.
 		if s.count > 2 && (s.*)[0] == #char "[" && (s.*)[1] == #char ":" {
@@ -2771,7 +2782,7 @@ parse_perl_flags :: (using ps: *ParseState, s: *string) -> Status, success: bool
 	// In both the open source world (via Code Search) and the
 	// Google source tree, (?P<expr>name) is the dominant form,
 	// so that's the one we implement.  One is enough.
-	// jai-libs: RE2 now takes (?<name>expr) too, and names look-around as what it is, and so does this.
+	// jai-libs { RE2 now takes (?<name>expr) too, and names look-around as what it is, and so does this.
 	lookbehind := t.count > 1 && t[0] == #char "<" && (t[1] == #char "=" || t[1] == #char "!");
 	if lookbehind || (t.count > 0 && (t[0] == #char "=" || t[0] == #char "!")) {
 		return make_status(.BadPerlOp, slice(s.*, 0, ifx lookbehind then 4 else 3)), false;
@@ -2781,6 +2792,7 @@ parse_perl_flags :: (using ps: *ParseState, s: *string) -> Status, success: bool
 	if t.count > 1 && t[0] == #char "<"							opening = 1;
 	if opening {
 		advance(*t, opening);
+	// jai-libs }
 		// Pull out name.
 		end := find_index_from_left(t, #char ">");
 		if end == -1 {
