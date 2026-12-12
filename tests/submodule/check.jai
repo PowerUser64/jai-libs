@@ -1,6 +1,7 @@
 // Tests using this repository as a submodule of someone else's project, on the platform it runs on, and `offline`:
-//   jaic check.jai -interp -- <empty scratch folder>
-// Give an absolute path: -interp starts in this file's folder. It needs git, and a network, as it fetches sqlite and zstd.
+//   jaic tests/submodule/check.jai -exe .build/submodule_check && .build/submodule_check <empty scratch folder> [new]
+// With `new` it asks build_new.jai, which takes build.jai's place later, and leaves out what asks for `force`, kills a build or fills a disk: tests/build/check.py has
+// most of that for the new one, and the rest needs building from source, which isn't in it yet. Give an absolute path. It needs git, and a network, as it fetches sqlite and zstd.
 // The submodule comes from this checkout's HEAD commit, so commit what you want tested. On Linux it also runs `offline` where
 // no connection is possible, with `unshare`, and shows that the same command without `offline` tries one.
 // It fails on a new script that can reach the network without going through the guard: see network_search.jai,
@@ -55,6 +56,32 @@ entry = ["main.jai"]
 import-path = ["jai-libs/bindings", "jai-libs/libs"]
 END
 
+new_build := false;
+
+// The only place that knows how the build is started, but for the shell scripts in failed_builds_cost_nothing and killed_fetch_stays_ignored, which are about the old one.
+build_command :: (build: string, args: ..string) -> [] string {
+    command: [..] string;
+    array_add(*command, "jaic", build);
+    if new_build array_add(*command, "-");
+    else         array_add(*command, "-interp", "--");
+    array_add(*command, ..args);
+    return command;
+}
+
+// What comes before the command that gets an archive, when there's no network.
+with_a_network :: () -> string { return ifx new_build then "With a network, Run: " else "With a network, run:"; }
+
+// In the submodule of a project.
+build_in :: (project: string) -> string { return tprint("%/jai-libs/%", project, ifx new_build then "build_new.jai" else "build.jai"); }
+
+// Where no connection is possible.
+no_network :: (command: [] string) -> [] string {
+    all: [..] string;
+    array_add(*all, "unshare", "-rn");
+    array_add(*all, ..command);
+    return all;
+}
+
 // A command that must fail, saying all of `says` and none of `never`.
 refuses :: (what: string, cwd: string, args: [] string, says: [] string, never: [] string = .[]) -> Ran {
     ran := run(cwd, ..args);
@@ -75,7 +102,7 @@ prints_42 :: (what: string, cwd: string) {
 command_from_message :: (output: string) -> [] string {
     for line: split(output, "\n") {
         text := trim(line);
-        if !begins_with(text, "jaic ") || !contains(text, "build.jai\" -interp -- libs sqlite") continue;
+        if !begins_with(text, "jaic ") || !(contains(text, "build.jai\" -interp -- libs sqlite") || contains(text, "build.jai\" - libs sqlite")) continue;
         words: [..] string;
         for piece, index: split(text, "\"") {
             if index % 2 == 1 array_add(*words, piece);   // inside quotes
@@ -142,16 +169,16 @@ teammate_route :: (project: string, teammate: string) {
     passes("git commit", project, "git", "-c", "user.name=check", "-c", "user.email=check@example.com", "commit", "-q", "-m", "Use jai-libs");
     passes("a teammate clones", path_strip_filename(teammate), "git", "clone", "-q", project, teammate);
     passes("git submodule update --init", teammate, "git", "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q");
-    passes("the teammate's libs", teammate, "jaic", "jai-libs/build.jai", "-interp", "--", "libs", "sqlite");
+    passes("the teammate's libs", teammate, ..build_command(ifx new_build then "jai-libs/build_new.jai" else "jai-libs/build.jai", "libs", "sqlite"));
     passes("the teammate's build", teammate, "jaic", "main.jai", "-import_dir", "jai-libs/bindings", "-exe", "main");
     prints_42("the teammate's program", teammate);
 }
 
 offline_route :: (project: string) {
-    build := tprint("%/jai-libs/build.jai", project);
+    build := build_in(project);
     libs :: (build: string, extra: ..string) -> [] string {
         args: [..] string;
-        array_add(*args, "jaic", build, "-interp", "--", "libs", "sqlite");
+        array_add(*args, ..build_command(build, "libs", "sqlite"));
         array_add(*args, ..extra);
         return args;
     }
@@ -164,29 +191,31 @@ offline_route :: (project: string) {
     check(contains(ran.output, "matches its checksums"), "it checked the checksums", ran.output);
     passes("offline and prebuilt-only, with the archive here", project, ..libs(build, "offline", "prebuilt-only"));
 
-    // A rebuild needs upstream's source, which isn't here.
-    refuses("offline and force, with no source here", project, libs(build, "offline", "force"), .["sqlite", "offline", "With a network, run:"], .["GET http"]);
-    check(file_exists(archive) && file_exists(tprint("%/.prebuilt.sha256", folder)), "that left the archive and its record in place");
-    passes("and it still counts as fetched", project, ..libs(build, "offline", "prebuilt-only"));
+    if !new_build {
+        // A rebuild needs upstream's source, which isn't here.
+        refuses("offline and force, with no source here", project, libs(build, "offline", "force"), .["sqlite", "offline", with_a_network()], .["GET http"]);
+        check(file_exists(archive) && file_exists(tprint("%/.prebuilt.sha256", folder)), "that left the archive and its record in place");
+        passes("and it still counts as fetched", project, ..libs(build, "offline", "prebuilt-only"));
+    }
 
     write_entire_file(archive, tprint("%x", good));
-    refuses("offline, with a damaged archive", project, libs(build, "offline"), .["doesn't match its checksums", "With a network, run:"], .["GET http"]);
+    refuses("offline, with a damaged archive", project, libs(build, "offline"), .[ifx new_build then "doesn't match its checksum, " else "doesn't match its checksums", with_a_network()], .["GET http"]);
     check(file_exists(archive), "that left the damaged archive where it was");
     write_entire_file(archive, good);
 
     moved := tprint("%.moved", folder);
     file_move(folder, moved);
     no_guess := string.["GET http", "ALL "];
-    refuses("offline, with no archive", project, libs(build, "offline"), .["sqlite", "offline", "With a network, run:"], no_guess);
+    refuses("offline, with no archive", project, libs(build, "offline"), .["sqlite", "offline", with_a_network()], no_guess);
     check(!file_exists(archive), "that downloaded nothing");
-    refuses("offline and prebuilt-only, with no archive", project, libs(build, "offline", "prebuilt-only"), .["sqlite: its archive isn't here", "With a network, run:"], no_guess);
+    refuses("offline and prebuilt-only, with no archive", project, libs(build, "offline", "prebuilt-only"), .[ifx new_build then "archive of sqlite: it isn't here" else "sqlite: its archive isn't here", with_a_network()], no_guess);
     check(!file_exists(archive), "that downloaded nothing");
 
     // The variable alone does the same, for build.jai and for a script run by hand.
     // Set and not empty means offline, whatever the value.
     for string.["1", "0"] {
         set_offline_variable(it);
-        refuses(tprint("JAI_LIBS_OFFLINE=%, with no archive", it), project, libs(build), .["sqlite", "offline", "With a network, run:"], no_guess);
+        refuses(tprint("JAI_LIBS_OFFLINE=%, with no archive", it), project, libs(build), .["sqlite", "offline", with_a_network()], no_guess);
         refuses(tprint("JAI_LIBS_OFFLINE=%, on a fetch script run by hand", it), project, .["jaic", "jai-libs/bindings/sqlite/tools/fetch.jai", "-interp"], .["offline, so not downloading"], no_guess);
         check(!file_exists(archive), "those downloaded nothing");
     }
@@ -197,14 +226,16 @@ offline_route :: (project: string) {
     unset_offline_variable();
     delete_directory_tree(folder);
 
-    // A damaged download can't be got again offline, so it stays.
-    zstd := tprint("%/jai-libs/bindings/zstd", project);
-    make_directory_if_it_does_not_exist(tprint("%/.build", zstd));
-    source_file := tprint("%/.build/zstd-%.tar.gz", zstd, "1.6.0");
-    write_entire_file(source_file, "not much of an archive");
-    refuses("offline, with a damaged download", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["sha256 mismatch"]);
-    check(file_exists(source_file), "that kept the damaged download");
-    file_delete(source_file);
+    if !new_build {
+        // A damaged download can't be got again offline, so it stays.
+        zstd := tprint("%/jai-libs/bindings/zstd", project);
+        make_directory_if_it_does_not_exist(tprint("%/.build", zstd));
+        source_file := tprint("%/.build/zstd-%.tar.gz", zstd, "1.6.0");
+        write_entire_file(source_file, "not much of an archive");
+        refuses("offline, with a damaged download", project, build_command(build, "libs", "zstd", "force", "offline"), .["sha256 mismatch"]);
+        check(file_exists(source_file), "that kept the damaged download");
+        file_delete(source_file);
+    }
 
     file_move(moved, folder);
 }
@@ -212,22 +243,22 @@ offline_route :: (project: string) {
 // A build from source that fails, or claims to work and doesn't, or is killed, costs nothing. The real build scripts are swapped
 // for ones that behave so; every platform runs this, needing no compiler.
 failed_builds_cost_nothing :: (project: string) {
-    build := tprint("%/jai-libs/build.jai", project);
+    build := build_in(project);
     zstd := tprint("%/jai-libs/bindings/zstd", project);
     script := tprint("%/tools/build_libs.jai", zstd);
     folder := tprint("%/lib/%", zstd, HOST);
     archive := tprint("%/%", folder, ZSTD_ARCHIVE);
     stamp := tprint("%/.prebuilt.sha256", folder);
-    force := string.["jaic", build, "-interp", "--", "libs", "zstd", "force"];
+    force := build_command(build, "libs", "zstd", "force");
     is_as_fetched :: (what: string, project: string, build: string, archive: string, good: string, stamp: string) {
         now := read_entire_file(archive, log_errors = false);
         check(now == good, tprint("% left the archive as it was", what));
         check(file_exists(stamp), tprint("% left its record", what));
-        ran := passes(tprint("after that, % is accepted offline", what), project, "jaic", build, "-interp", "--", "libs", "zstd", "prebuilt-only", "offline");
+        ran := passes(tprint("after that, % is accepted offline", what), project, ..build_command(build, "libs", "zstd", "prebuilt-only", "offline"));
         check(contains(ran.output, "matches its checksums"), tprint("after that, % still matches", what), ran.output);
     }
 
-    passes("getting zstd", project, "jaic", build, "-interp", "--", "libs", "zstd");
+    passes("getting zstd", project, ..build_command(build, "libs", "zstd"));
     good := read_entire_file(archive);
     if !good { fail("no zstd archive"); return; }
 
@@ -249,7 +280,7 @@ failed_builds_cost_nothing :: (project: string) {
     kept := tprint("%.before-build", folder);
     check(copy_directory(folder, kept), "a copy aside");
     file_delete(archive);
-    ran_after := passes("the run after a killed build", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    ran_after := passes("the run after a killed build", project, ..build_command(build, "libs", "zstd", "offline"));
     check(contains(ran_after.output, "didn't finish"), "it says so", ran_after.output);
     check(!file_exists(kept), "it leaves nothing aside");
     is_as_fetched("a good archive", project, build, archive, good, stamp);
@@ -265,7 +296,7 @@ failed_builds_cost_nothing :: (project: string) {
         write_entire_file(tprint("%/%", folder, it), "left by the build");
     }
     make_directory_if_it_does_not_exist(tprint("%/empty", folder));
-    fetched_after := passes("the run after a fetch following a killed build", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    fetched_after := passes("the run after a fetch following a killed build", project, ..build_command(build, "libs", "zstd", "offline"));
     check(contains(fetched_after.output, "keeping that"), "it keeps the good archive", fetched_after.output);
     check(!file_exists(kept), "it leaves nothing aside");
     for leftovers check(!file_exists(tprint("%/%", folder, it)), tprint("it removes %, which the fetch didn't list", it), fetched_after.output);
@@ -277,7 +308,7 @@ failed_builds_cost_nothing :: (project: string) {
     done := tprint("%.after-build", folder);
     make_directory_if_it_does_not_exist(done);
     write_entire_file(tprint("%/old", done), "what was there before");
-    finished := passes("the run after a build killed as it cleaned up", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    finished := passes("the run after a build killed as it cleaned up", project, ..build_command(build, "libs", "zstd", "offline"));
     check(contains(finished.output, "had finished"), "it says the build had finished", finished.output);
     check(!file_exists(done), "it removes what was there before");
     is_as_fetched("a good archive", project, build, archive, good, stamp);
@@ -285,7 +316,7 @@ failed_builds_cost_nothing :: (project: string) {
     // The same, but with an archive built here aside: that can't be fetched again, so it's the user's to choose.
     make_directory_if_it_does_not_exist(kept);
     write_entire_file(tprint("%/%", kept, ZSTD_ARCHIVE), "built here");
-    refuses("a good archive, with one built here aside", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["what was there before", ".before-build", "Keep it", "go back"]);
+    refuses("a good archive, with one built here aside", project, build_command(build, "libs", "zstd", "offline"), .["what was there before", ".before-build", "Keep it", "go back"]);
     check(read_entire_file(tprint("%/%", kept, ZSTD_ARCHIVE), log_errors = false) == "built here", "that keeps the one aside");
     delete_directory_tree(kept);
 
@@ -293,38 +324,38 @@ failed_builds_cost_nothing :: (project: string) {
     make_directory_if_it_does_not_exist(kept);
     check(file_delete(stamp), "no record of a fetch");
     write_entire_file(archive, "part");
-    never_built := refuses("the run after a build was killed with an archive here", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["can't be checked", ".before-build", "Keep it", "go back"], .["built here"]);
+    never_built := refuses("the run after a build was killed with an archive here", project, build_command(build, "libs", "zstd", "offline"), .["can't be checked", ".before-build", "Keep it", "go back"], .["built here"]);
     check(read_entire_file(archive, log_errors = false) == "part" && file_exists(kept), "that deletes nothing", never_built.output);
 
     // Choosing to keep it counts, as the user said so.
     delete_directory_tree(kept);
-    kept_it := passes("the run after choosing to keep it", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    kept_it := passes("the run after choosing to keep it", project, ..build_command(build, "libs", "zstd", "offline"));
     check(contains(kept_it.output, "built here"), "it's then called built here", kept_it.output);
     check(delete_directory_tree(folder) && file_move(backup, folder), "putting the good archive back");
 
     // A build that finds what was aside gone says so, rather than that it's still there, and leaves what's here.
     write_entire_file(script, tprint("%write_entire_file(OUT, \"made by something else\"); delete_directory_tree(tprint(\"lib/%.before-build\")); exit(1); }\n", prelude, HOST));
     check(copy_directory(folder, backup), "keeping the good archive");
-    aside_gone := refuses("a failed build with nothing aside any more", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["is gone"], .["still in"]);
+    aside_gone := refuses("a failed build with nothing aside any more", project, build_command(build, "libs", "zstd", "force", "offline"), .["is gone"], .["still in"]);
     check(read_entire_file(archive, log_errors = false) == "made by something else", "it leaves what's here", aside_gone.output);
     check(delete_directory_tree(folder) && file_move(backup, folder), "putting the good archive back");
 
     // Two at once: the second says so, and touches nothing. Paths in the message work from anywhere.
     lock := tprint("%.lock", folder);
     make_directory_if_it_does_not_exist(lock);
-    refuses("a run while another holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["my project", "jai-libs/bindings/zstd/lib/", ".lock", "another"]);
+    refuses("a run while another holds the lock", project, build_command(build, "libs", "zstd", "force", "offline"), .["my project", "jai-libs/bindings/zstd/lib/", ".lock", "another"]);
     check(read_entire_file(archive, log_errors = false) == good && file_exists(stamp), "that changed nothing");
 
     // The holder is alive, by its ID: this program.
     #if OS == .WINDOWS here := GetCurrentProcessId();
     else here := Posix.getpid();
     write_entire_file(tprint("%/pid", lock), tprint("%\n", here));
-    refuses("a run while a live process holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["another", tprint("process %", here), "my project", "jai-libs/bindings/zstd/lib/"]);
+    refuses("a run while a live process holds the lock", project, build_command(build, "libs", "zstd", "force", "offline"), .["another", tprint("process %", here), "my project", "jai-libs/bindings/zstd/lib/"]);
     check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
 
     // The holder is gone: no system uses an ID this high.
     write_entire_file(tprint("%/pid", lock), "2147483644\n");
-    gone := passes("a run after the holder of the lock has gone", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    gone := passes("a run after the holder of the lock has gone", project, ..build_command(build, "libs", "zstd", "offline"));
     check(contains(gone.output, "taking it over"), "it says so", gone.output);
     check(!file_exists(lock), "it leaves no lock");
     is_as_fetched("a good archive", project, build, archive, good, stamp);
@@ -332,18 +363,18 @@ failed_builds_cost_nothing :: (project: string) {
     // A lock from another machine or container: its ID means nothing here, so it isn't taken over, though no such process exists here.
     make_directory_if_it_does_not_exist(lock);
     write_entire_file(tprint("%/pid", lock), "2147483644\nsome other machine\n");
-    refuses("a run while another machine holds the lock", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["some other machine", "delete the folder", "my project"], .["taking it over"]);
+    refuses("a run while another machine holds the lock", project, build_command(build, "libs", "zstd", "force", "offline"), .["some other machine", "delete the folder", "my project"], .["taking it over"]);
     check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
 
     // A process ID no system could have is a bad lock, not a crash.
     write_entire_file(tprint("%/pid", lock), "99999999999\n");
-    refuses("a lock naming an impossible process", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["names no process", "delete the folder"], .["at build.jai"]);
+    refuses("a lock naming an impossible process", project, build_command(build, "libs", "zstd", "force", "offline"), .["names no process", "delete the folder"], .["at build.jai"]);
     check(delete_directory_tree(lock), "removing that lock");
 
     // Really killed, part way through a build, as Ctrl-C does: the next run needs nothing done first. The script waits, so it's still building then.
     write_entire_file(script, tprint("%sleep_milliseconds(15000); exit(1); }\n", prelude));
     process: Process;
-    started := create_process(*process, "jaic", build, "-interp", "--", "libs", "zstd", "force", "offline", working_directory = project, capture_and_return_output = true);
+    started := create_process(*process, ..build_command(build, "libs", "zstd", "force", "offline"), working_directory = project, capture_and_return_output = true);
     check(started, "starting a build to kill");
     machine := "";
     if started {
@@ -358,7 +389,7 @@ failed_builds_cost_nothing :: (project: string) {
         kill_process(*process);
         get_process_result(*process);
         deinit(*process);
-        after := passes("the run after that", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+        after := passes("the run after that", project, ..build_command(build, "libs", "zstd", "offline"));
         check(contains(after.output, "taking it over") && contains(after.output, "didn't finish"), "it needs nothing deleted by hand", after.output);
         check(!file_exists(lock) && !file_exists(kept), "it leaves no lock, and nothing aside");
         is_as_fetched("a good archive", project, build, archive, good, stamp);
@@ -366,7 +397,7 @@ failed_builds_cost_nothing :: (project: string) {
 
     // Killed after writing an archive: nothing says if it's finished, so the next run takes the lock over, deletes nothing, and says what to do.
     write_entire_file(script, tprint("%write_entire_file(OUT, \"part\"); sleep_milliseconds(15000); exit(1); }\n", prelude));
-    started = create_process(*process, "jaic", build, "-interp", "--", "libs", "zstd", "force", "offline", working_directory = project, capture_and_return_output = true);
+    started = create_process(*process, ..build_command(build, "libs", "zstd", "force", "offline"), working_directory = project, capture_and_return_output = true);
     check(started, "starting a build that writes, to kill");
     if started {
         waited := 0;
@@ -375,7 +406,7 @@ failed_builds_cost_nothing :: (project: string) {
         kill_process(*process);
         get_process_result(*process);
         deinit(*process);
-        after := refuses("the run after a build killed after writing", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["taking it over", "can't be checked", "half written", "Keep it", "go back", ".before-build"], .["built here"]);
+        after := refuses("the run after a build killed after writing", project, build_command(build, "libs", "zstd", "offline"), .["taking it over", "can't be checked", "half written", "Keep it", "go back", ".before-build"], .["built here"]);
         check(read_entire_file(archive, log_errors = false) == "part" && file_exists(kept), "it deletes nothing", after.output);
         check(!file_exists(lock), "it leaves no lock");
         // Going back, as the message says.
@@ -389,7 +420,7 @@ failed_builds_cost_nothing :: (project: string) {
     if machine {
         make_directory_if_it_does_not_exist(lock);
         write_entire_file(tprint("%/pid", lock), tprint("2147483644\n%\n", machine));
-        same := passes("a run after a process on this machine left a lock", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+        same := passes("a run after a process on this machine left a lock", project, ..build_command(build, "libs", "zstd", "offline"));
         check(contains(same.output, "taking it over"), "it takes that over", same.output);
         check(contains(machine, " machine "), "a lock names the machine ID", machine);
         #if OS == .LINUX {
@@ -404,7 +435,7 @@ failed_builds_cost_nothing :: (project: string) {
             other := tprint("% machine %0%", before_id, ifx after_id[0] == #char "0" then "1" else "0", slice(after_id, 1, after_id.count - 1));
             make_directory_if_it_does_not_exist(lock);
             write_entire_file(tprint("%/pid", lock), tprint("2147483644\n%\n", other));
-            refuses("a run after a lock from another machine ID", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["delete the folder", "another machine"], .["taking it over"]);
+            refuses("a run after a lock from another machine ID", project, build_command(build, "libs", "zstd", "force", "offline"), .["delete the folder", "another machine"], .["taking it over"]);
             check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
             delete_directory_tree(lock);
         }
@@ -415,10 +446,10 @@ failed_builds_cost_nothing :: (project: string) {
                 make_directory_if_it_does_not_exist(lock);
                 write_entire_file(tprint("%/pid", lock), tprint("4000000\n% boot 11111111-2222-3333-4444-555555555555\n", before));
                 // Written during this boot, it may be a live owner's on a cloned machine or in a sandbox sharing this one's IDs.
-                refuses("a run after a lock naming another boot, written since this one began", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .["process 4000000", "delete the folder"], .["taking it over"]);
+                refuses("a run after a lock naming another boot, written since this one began", project, build_command(build, "libs", "zstd", "force", "offline"), .["process 4000000", "delete the folder"], .["taking it over"]);
                 check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
                 passes("dating the lock to 2000", project, "touch", "-t", "200001010000", tprint("%/pid", lock));
-                restarted := passes("a run after a lock from before a restart", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+                restarted := passes("a run after a lock from before a restart", project, ..build_command(build, "libs", "zstd", "offline"));
                 check(contains(restarted.output, "before it restarted, so taking it over"), "it takes that over, saying why", restarted.output);
                 check(!file_exists(lock), "it leaves no lock");
                 is_as_fetched("a good archive", project, build, archive, good, stamp);
@@ -427,10 +458,10 @@ failed_builds_cost_nothing :: (project: string) {
                 #if OS == .WINDOWS here_now := GetCurrentProcessId(); else here_now := Posix.getpid();
                 make_directory_if_it_does_not_exist(lock);
                 write_entire_file(tprint("%/pid", lock), tprint("%\n% boot 00000000-0000-0000-0000-000000000000\n", here_now, before));
-                refuses("a run after a lock naming a live ID and another boot, written since this one began", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force", "offline"], .[tprint("process %", here_now), "delete the folder"], .["taking it over"]);
+                refuses("a run after a lock naming a live ID and another boot, written since this one began", project, build_command(build, "libs", "zstd", "force", "offline"), .[tprint("process %", here_now), "delete the folder"], .["taking it over"]);
                 check(file_exists(lock) && read_entire_file(archive, log_errors = false) == good, "that changed nothing");
                 passes("dating the lock to 2000", project, "touch", "-t", "200001010000", tprint("%/pid", lock));
-                live := passes("a run after a lock from before a restart naming a live ID", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+                live := passes("a run after a lock from before a restart naming a live ID", project, ..build_command(build, "libs", "zstd", "offline"));
                 check(contains(live.output, "before it restarted"), "it takes that over", live.output);
                 check(!file_exists(lock), "it leaves no lock");
                 // No machine ID, or systemd's "uninitialized" before a first boot finishes, the same on every computer then: the
@@ -465,7 +496,7 @@ END;
     #if OS == .LINUX {
         write_entire_file(script, tprint("%sleep_milliseconds(15000); exit(1); }\n", prelude));
         holder: Process;
-        holding := create_process(*holder, "jaic", build, "-interp", "--", "libs", "zstd", "force", "offline", working_directory = project, capture_and_return_output = true);
+        holding := create_process(*holder, ..build_command(build, "libs", "zstd", "force", "offline"), working_directory = project, capture_and_return_output = true);
         check(holding, "starting a build that holds the lock");
         if holding {
             waited := 0;
@@ -486,7 +517,7 @@ END;
             kill_process(*holder);
             get_process_result(*holder);
             deinit(*holder);
-            after := passes("the run after that owner is killed", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+            after := passes("the run after that owner is killed", project, ..build_command(build, "libs", "zstd", "offline"));
             check(contains(after.output, "taking it over") && contains(after.output, "didn't finish"), "then it's taken over", after.output);
             is_as_fetched("a good archive", project, build, archive, good, stamp);
         }
@@ -518,7 +549,7 @@ END;
     #if OS != .WINDOWS if Posix.geteuid() != 0 {
         library_lib := path_strip_filename(folder);
         passes("making lib/ read-only", project, "chmod", "555", library_lib);
-        read_only := run(project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+        read_only := run(project, ..build_command(build, "libs", "zstd", "offline"));
         passes("making it writable", project, "chmod", "755", library_lib);
         check(read_only.ok && !contains(read_only.output, "another"), "a read-only lib/ with its archive here is fine", read_only.output);
     }
@@ -531,20 +562,20 @@ END;
     check(!file_exists(lock), "it leaves no lock");
     // A shared build from the old code would give `#run` different results from the program.
     for string.["libzstd.so"] check(!file_exists(tprint("%/%", folder, it)), tprint("it keeps no % from before", it));
-    ran := passes("what it built counts offline", project, "jaic", build, "-interp", "--", "libs", "zstd", "offline");
+    ran := passes("what it built counts offline", project, ..build_command(build, "libs", "zstd", "offline"));
     check(contains(ran.output, "built here"), "and is called built here", ran.output);
-    refuses("but not as prebuilt", project, .["jaic", build, "-interp", "--", "libs", "zstd", "prebuilt-only", "offline"], .["wasn't fetched"]);
+    refuses("but not as prebuilt", project, build_command(build, "libs", "zstd", "prebuilt-only", "offline"), .["wasn't fetched"]);
 
     passes("putting the script back", zstd, "git", "checkout", "--", "tools/build_libs.jai");
     delete_directory_tree(folder);
-    passes("getting zstd again", project, "jaic", build, "-interp", "--", "libs", "zstd");
+    passes("getting zstd again", project, ..build_command(build, "libs", "zstd"));
 }
 
 // A full disk: a filesystem too small for the archive, in a mount namespace. Nothing partial is ever accepted, and an
 // older archive already there stays as it was. Linux only: `unshare` again.
 disk_full :: (project: string) {
     #if OS == .LINUX {
-        build := tprint("%/jai-libs/build.jai", project);
+        build := build_in(project);
         lib := tprint("%/jai-libs/bindings/zstd/lib", project);
         folder := tprint("%/%", lib, HOST);
         total := 0;
@@ -577,7 +608,7 @@ END;
 // A cleanup that can't finish is an error, not a success that the next run then has to guess about. Not on Windows: chmod.
 cleanup_fails :: (project: string) {
     #if OS != .WINDOWS {
-        build := tprint("%/jai-libs/build.jai", project);
+        build := build_in(project);
         zstd := tprint("%/jai-libs/bindings/zstd", project);
         folder := tprint("%/lib/%", zstd, HOST);
         kept := tprint("%.after-build", folder);
@@ -587,12 +618,12 @@ cleanup_fails :: (project: string) {
         make_directory_if_it_does_not_exist(stuck);
         write_entire_file(tprint("%/file", stuck), "x");
         passes("making a folder in the library's lib read-only", project, "chmod", "555", stuck);
-        refuses("a build whose cleanup fails", project, .["jaic", build, "-interp", "--", "libs", "zstd", "force"], .[".after-build", "Delete that"], .["ALL "]);
+        refuses("a build whose cleanup fails", project, build_command(build, "libs", "zstd", "force"), .[".after-build", "Delete that"], .["ALL "]);
         passes("making it writable", project, "chmod", "-R", "u+w", kept);
         delete_directory_tree(kept);
         delete_directory_tree(folder);
         passes("putting the script back", zstd, "git", "checkout", "--", "tools/build_libs.jai");
-        passes("getting zstd again", project, "jaic", build, "-interp", "--", "libs", "zstd");
+        passes("getting zstd again", project, ..build_command(build, "libs", "zstd"));
     }
 }
 
@@ -611,7 +642,7 @@ killed_fetch_stays_ignored :: (project: string) {
 // Killed while unpacking: a file size limit stops the program in the middle of writing the archive. Windows has no such limit.
 killed_while_unpacking :: (project: string) {
     #if OS != .WINDOWS {
-        build := tprint("%/jai-libs/build.jai", project);
+        build := build_in(project);
         zstd := tprint("%/jai-libs/bindings/zstd", project);
         folder := tprint("%/lib/%", zstd, HOST);
         archive := tprint("%/%", folder, ZSTD_ARCHIVE);
@@ -626,8 +657,8 @@ killed_while_unpacking :: (project: string) {
         limited := run(zstd, "bash", "-c", tprint("ulimit -f %; exec tools/fetch.bin", limit_kb));
         check(!limited.ok, "a size limit kills the fetch while it writes the archive", limited.output);
         check(!file_exists(archive) || read_entire_file(archive) == whole, "no partial archive is in place");
-        refuses("after that, offline doesn't accept what's here", project, .["jaic", build, "-interp", "--", "libs", "zstd", "offline"], .["With a network, run:"]);
-        passes("a run with a network repairs it", project, "jaic", build, "-interp", "--", "libs", "zstd");
+        refuses("after that, offline doesn't accept what's here", project, build_command(build, "libs", "zstd", "offline"), .[with_a_network()]);
+        passes("a run with a network repairs it", project, ..build_command(build, "libs", "zstd"));
         check(read_entire_file(archive) == whole, "with the whole archive");
     }
 }
@@ -637,18 +668,24 @@ no_network_route :: (project: string) {
     #if OS != .LINUX return;
     probe := run(project, "unshare", "-rn", "true");
     if !probe.ok { fail("unshare -rn isn't allowed here, so nothing was tried with no network:\n%", probe.output); return; }
-    build := tprint("%/jai-libs/build.jai", project);
-    passes("no network: libs offline", project, "unshare", "-rn", "jaic", build, "-interp", "--", "libs", "sqlite", "zstd", "offline");
-    passes("no network: examples offline", project, "unshare", "-rn", "jaic", build, "-interp", "--", "examples", "sqlite", "zstd", "offline");
-    passes("no network: test offline", project, "unshare", "-rn", "jaic", build, "-interp", "--", "test", "sqlite", "zstd", "offline");
+    build := build_in(project);
+    if new_build passes("getting zstd", project, ..build_command(build, "libs", "zstd"));   // the old build has it from before
+    passes("no network: libs offline", project, ..no_network(build_command(build, "libs", "sqlite", "zstd", "offline")));
+    if new_build for string.["sqlite", "zstd"] {   // one library a run
+        passes(tprint("no network: examples % offline", it), project, ..no_network(build_command(build, "examples", it, "offline")));
+        passes(tprint("no network: test % offline", it), project, ..no_network(build_command(build, "test", it, "offline")));
+    } else {
+        passes("no network: examples offline", project, ..no_network(build_command(build, "examples", "sqlite", "zstd", "offline")));
+        passes("no network: test offline", project, ..no_network(build_command(build, "test", "sqlite", "zstd", "offline")));
+    }
     passes("no network: the program", project, "unshare", "-rn", tprint("%/%", project, PROGRAM));
 
     folder := tprint("%/jai-libs/bindings/sqlite/lib/%", project, HOST);
     moved := tprint("%.moved", folder);
     file_move(folder, moved);
-    refuses("no network: offline with no archive", project, .["unshare", "-rn", "jaic", build, "-interp", "--", "libs", "sqlite", "offline"], .["sqlite", "offline", "With a network, run:"], .["GET http"]);
+    refuses("no network: offline with no archive", project, no_network(build_command(build, "libs", "sqlite", "offline")), .["sqlite", "offline", with_a_network()], .["GET http"]);
     // This one is the control: without `offline` the same command tries, and only the namespace stops it.
-    refuses("no network: without offline it tries to connect", project, .["unshare", "-rn", "jaic", build, "-interp", "--", "libs", "sqlite"], .["GET https://"], .["offline, so not"]);
+    refuses("no network: without offline it tries to connect", project, no_network(build_command(build, "libs", "sqlite")), .["GET https://"], .["offline, so not"]);
     file_move(moved, folder);
 }
 
@@ -656,6 +693,7 @@ main :: () {
     args := get_command_line_arguments();
     if args.count < 2 { print("give an empty scratch folder\n"); exit(2); }
     scratch := args[1];
+    new_build = args.count > 2 && args[2] == "new";
     set_working_directory(tprint("%../..", #filepath));
     repo := copy_string(get_working_directory());
     project := tprint("%/my project", scratch);
@@ -668,11 +706,13 @@ main :: () {
     if !failures {
         teammate_route(project, teammate);
         offline_route(project);
-        failed_builds_cost_nothing(project);
-        killed_while_unpacking(project);
-        disk_full(project);
-        cleanup_fails(project);
-        killed_fetch_stays_ignored(project);
+        if !new_build {
+            failed_builds_cost_nothing(project);
+            killed_while_unpacking(project);
+            disk_full(project);
+            cleanup_fails(project);
+            killed_fetch_stays_ignored(project);
+        }
         no_network_route(project);
         end := passes("git status at the end", tprint("%/jai-libs", project), "git", "status", "--porcelain");
         check(trim(end.output) == "", "the submodule is clean at the end", end.output);
