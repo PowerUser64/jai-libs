@@ -27,5 +27,5 @@ main :: () {
     if !ok exit(1);
     // A C declaration `f()` says nothing about its parameters and arrives as variadic; upstream means `f(void)`.
     text := replace(builder_to_string(*builder), "(varargs_0: ..Any)", "()");
-    if !write_entire_file("c/module.jai", Translate.translate_generated(text, "c/module.jai")) exit(1);
+    Translate.write_generated("c/module.jai", text);
 }

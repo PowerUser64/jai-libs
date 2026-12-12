@@ -35,9 +35,7 @@
 #import "Basic";
 #import "String";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 #scope_file
 #import "File_Utilities";

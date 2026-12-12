@@ -145,9 +145,7 @@ This is what makes it a binding worth using. `module.jai` loads the generated co
 ```jai
 #import "Basic";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai"; // C, the generated code
 
 Thing :: struct { handle: *C.thing; }
 
@@ -308,15 +306,10 @@ The test for every decision: would someone who didn't know this wraps C guess it
 ### Layout of the raw API
 
 - The generated code goes in `<lib>/c/module.jai`, with `link.jai` beside it.
-- `C` is private:
-
-  ```jai
-  #scope_module
-  C :: #import,file "c/module.jai";
-  #scope_export
-  ```
+- `module.jai` says `#load "raw.jai";`, which imports that module as `C`, privately. Copy the file from another binding and change the name in it, nothing else: `tests/raw_modules` compares them all.
 
 - Users who want raw calls import it under the name they choose: `C :: #import "sqlite/c";`. It's the same module, so `db.handle` passes straight to it. Say so at the top of `module.jai`.
+- **The raw module.** On Jacket, a module is the same however it's imported. The official compiler takes `#import "sqlite/c"` and `#import,file "c/module.jai"` for two modules with types of their own, so a program's raw call can't take the library's handle. On Jacket `raw.jai` imports by file. On the official compiler it imports by name if the first `sqlite/c` on the import path is this library's own folder, with links resolved, and by file otherwise and when it can't tell. Of seven forms tried on the official compiler (round 9, linux-x64), only a search of the import path gave one module to a program that uses an import path and to one that imports the library by its folder. With an import path that holds it, write `#import "sqlite/c"`; with the library imported by folder, `#import,dir "deps/sqlite/c"`.
 - Public signatures don't name `C.*` types, except in an advanced section marked as such.
 - Don't put raw names at the top level, because they'd show up in plain imports.
 

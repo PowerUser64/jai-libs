@@ -23,7 +23,8 @@ main :: () {
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/clap/all.h");
     o.strip_flags = 0;   // keep the static inline helpers in the output, so they can be found and removed below
-    if !generate_bindings(o, "c/module.jai") exit(1);
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
 
     // The string ids, by name, from every header.
     ids: [..] [2] string;
@@ -49,7 +50,7 @@ main :: () {
         }
     }
 
-    generated := read_entire_file("c/module.jai");
+    generated := read_entire_file(raw);
     lines := split(generated, "\n");
     out: String_Builder;
     replaced := 0;
@@ -83,9 +84,9 @@ main :: () {
         append(*out, line);
         if it_index < lines.count - 1 append(*out, "\n");
     }
-    result := Translate.translate_generated(builder_to_string(*out), "c/module.jai");
-    if contains(result, "__UnknownLib") || contains(result, "#elsewhere") { print("generate: a foreign declaration is left in c/module.jai\n"); exit(1); }
-    if !write_entire_file("c/module.jai", result) exit(1);
+    result := builder_to_string(*out);
+    if contains(result, "__UnknownLib") || contains(result, "#elsewhere") { print("generate: a foreign declaration is left\n"); exit(1); }
+    Translate.write_generated("c/module.jai", result);
     print("generate: % string ids made constants, % declarations removed\n", replaced, removed);
 }
 

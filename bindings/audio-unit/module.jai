@@ -15,9 +15,7 @@
 
 #import "Basic";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // A four-character code as Apple stores it: "aufx" is 0x61756678, first character in the high byte. `text` must be
 // exactly four ASCII characters.

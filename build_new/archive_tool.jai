@@ -28,6 +28,7 @@
 #if OS == .WINDOWS #load "owned_windows.jai";
 else               #load "owned_posix.jai";
 #load "install.jai";
+#load "signals.jai";
 #load "lock.jai";
 #load "../tools/sha256.jai";
 

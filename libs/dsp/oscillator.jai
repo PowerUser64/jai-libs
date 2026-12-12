@@ -45,7 +45,7 @@ Poly_Blep_Oscillator :: struct(T: Type = float32) {
 
 // Starts an oscillator at `phase`, from 0 up to 1, with a frequency in Hz. See [set_frequency] for the range.
 init :: (osc: *Poly_Blep_Oscillator, sample_rate: float64, frequency: float64, waveform := Dsp_Waveform.SINE, phase: float64 = 0) {
-    assert(sample_rate > 0, "dsp.init: the oscillator's sample rate must be above 0, not %", sample_rate);
+    assert(sample_rate == sample_rate && sample_rate > 0, "dsp.init: the oscillator's sample rate must be above 0, not %", sample_rate);
     osc.sample_rate = sample_rate;
     osc.waveform = waveform;
     set_frequency(osc, frequency);
