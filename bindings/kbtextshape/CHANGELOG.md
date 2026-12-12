@@ -32,6 +32,6 @@ Only what can break a program, newest first. Versions are those of the packages.
 
 The allocator procedure itself doesn't change: none of its parameters is a callback. Nor does code that passes `null`, or uses only this module's own procedures.
 
-**The size of `C.break_state`** is 1552 bytes instead of 1072. The archive and the module have to be of the same version, as always. Nothing to change in your program unless it stores the state's size or bytes.
+**`C.break_state` is larger.** The archive and the module have to be of the same version, as always. Nothing to change in your program unless it stores the state's size or bytes.
 
 **One name.** The feature tag `case` is `._case` in the raw module, because `case` is a reserved word that the official Jai compiler doesn't take as a name. C's own name, `.KBTS_FEATURE_TAG_case`, works as before. Either prints `_case`. The features you give to this module's own procedures are text, such as `"case"`, and don't change.
