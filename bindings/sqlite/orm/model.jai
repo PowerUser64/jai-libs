@@ -158,7 +158,7 @@ model_problem :: (T: Type) -> string {
             }
         }
         if it.class == .INT && is_u64(it.value_type) && !note_present(it.notes, "u64_bits") {
-            return tprint("%.%: SQLite integers are signed, so a u64 is stored as its bit pattern and compares wrongly in SQL. Add @u64_bits to accept that, or use s64", info.name, it.member);
+            return tprint("%.%: SQLite integers are signed, so a u64 is stored as its bit pattern, and one of 2^63 or more is a negative number there. Use s64, or add @u64_bits to have it compared with == and != but not ordered or added up", info.name, it.member);
         }
         if note_present(it.notes, "as_text") && it.class != .ENUM && it.class != .FLAGS {
             return tprint("%.%: @as_text needs an enum member", info.name, it.member);

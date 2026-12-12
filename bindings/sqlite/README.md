@@ -159,7 +159,7 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@as_text` | enum member | Store the name rather than the number. Renaming a value is then a data migration |
 | `@as_blob` | `[N] int or float` member | A little-endian blob with a length check |
 | `@json` | member | JSON text with a `json_valid` check. Filters can reach inside it. See [JSON columns](#json-columns) |
-| `@u64_bits` | `u64` member | Accept storing the bit pattern. Without it, a `u64` is a compile error, since SQL would see 2^64-1 as -1 |
+| `@u64_bits` | `u64` member | Store the bit pattern: SQLite has 2^64-1 as -1. Such a column works with `==`, `!=`, `in`, `&`, `\|` and `~`. Its order, and counting with it, would be wrong from 2^63 on, so that stops the build. To order by it: `order_by = #code .[sql("%(it.n) < 0"), sql("%(it.n)")]`. Without the note, a `u64` is a compile error |
 | `@renamed_from(old)` | member | Tells the planner this is a rename. Renames are never guessed |
 | `@vector(N,cos)`, `@vector(N,l2)` | `[N] float32` member | Stored in a vec1 table of its own and searchable with `nearest_models`: see [Vector members](#vector-members). Add `,none` for an index of `none`. Works inside `using` and `@flatten` structs |
 | `@vector_filter` | member of a model with `@vector` | A copy of the column in each vector table, so that `nearest_models` filters on it during the search: see [Filters during the search](#filters-during-the-search) |
@@ -712,6 +712,7 @@ There are no outside users yet, but code from before these should know:
 - **A `#type,distinct` of `u64` needs `@u64_bits`,** as a `u64` does, or the build stops. It was stored as its bits without a word. The note changes nothing in the table.
 - **Two [codecs](#codecs) of different types can't be compared,** nor one after `coalesce` with a value of another type. No rows matched, or with `!=`, all.
 - **`make_json` and `json_put` are macros,** to see a constant of 2^63 or more before it turns into a negative number. They can't be passed as procedures.
+- **A `@u64_bits` column can't be ordered or counted with any more:** `<`, `between`, `min`, `max`, `order_by`, `sum`, `avg`, `abs`, `+`, `-`, `*`, `/`, `%` and `>>` stop the build, and in a dynamic filter `<` and `sorted` are errors. They took a number of 2^63 or more for a negative one, in a `delete_where` too. For a number that never gets there, use an `s64`: what is stored is the same, so only the member's type changes. `it.n += 1`, `-=` and `*=` in an `update_where` work as before.
 - **A `@default` without a value used to do nothing.** It's the initializer now, so a table made before has no default there. `plan_schema` makes it again.
 - **An index with a `WHERE` isn't the model's,** even with its name and columns, so `check_schema` fails for it and `plan_schema` has a `CHANGE_INDEX` that makes it one of all rows. Give your own another name to keep it.
 - **`Orm_Col` has new members, `as_text` and `as_json`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.

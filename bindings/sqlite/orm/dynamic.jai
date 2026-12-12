@@ -335,11 +335,19 @@ compare :: (a: Orm_Col($T, $V), op: string, b: V) -> Orm_Expr(T) {
 
 // Why SQLite's order isn't the values' own, or "".
 no_order_problem :: (a: Orm_Col($T, $V)) -> string {
+    #if #run is_integer_of_bits(type_info(V)) return tprint("\"%\" is a u64 stored as its bits, which are a negative number in SQLite from 2^63 on, so its order would be wrong. Use sql_condition, or for an order set `order` yourself, as in `q.order = \"% < 0, %\"`", a.name, a.name, a.name);
     #if #run is_enum_type(type_info(V)) {
         if a.as_text return tprint("\"%\" is an enum stored by its name, so SQLite would order it by the alphabet. Store it as a number, or use sql_condition", a.name);
         #if #run has_top_bit(type_info(V)) return tprint("\"%\" has a value of 2^63 or more, which SQLite has as a negative number, so its order would be wrong. Use sql_condition", a.name);
     }
     return "";
+}
+
+// [is_u64] takes anything, and this only an integer: an enum has its own problem.
+is_integer_of_bits :: (t: *Type_Info) -> bool {
+    base := t;
+    while base.type == .VARIANT base = (cast(*Type_Info_Variant) base).variant_of;
+    return base.type == .INTEGER && is_u64(base);
 }
 
 combine :: (a: Orm_Expr($T), op: string, b: Orm_Expr(T)) -> Orm_Expr(T) {

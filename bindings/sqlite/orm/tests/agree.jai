@@ -408,11 +408,39 @@ enums_with_the_top_bit :: (t: *Test) {
     raw: u64 = 0x8000_0000_0000_0000;
     agree(t, db, rows, #code (it.bits & top) == top);
     agree_as(t, db, rows, #code (it.bits & raw) == raw, #code (it.bits & .TOP) == .TOP);
-    // Between a column of bits and a number, a parameter has its bits too.
-    Counted :: struct @table(counted) { id: s64; @primary_key u: u64; @u64_bits }
+    Counted :: struct @table(counted) { id: s64; @primary_key u: u64; @u64_bits v: u64; @u64_bits small: u64; @u64_bits }
     create_table(db, Counted);
-    insert_id(db, Counted.{u = raw});
-    { n, e := count(db, Counted, #code between(raw, it.u, 0xffff_ffff_ffff_ffff)); expect_equal(n, 1, e.message); }
+    numbers := u64.[0, 1, 0x7fff_ffff_ffff_ffff, raw, raw + 1, 0xffff_ffff_ffff_ffff, 5];
+    for numbers insert_id(db, Counted.{u = it, v = ifx it_index % 2 then it else 5, small = 3});
+    for x: numbers {
+        same, differ, both := 0;
+        for numbers {
+            if it == x same += 1; else differ += 1;
+            if (it & x) == x both += 1;
+        }
+        { n, e := count(db, Counted, #code it.u == x);                     expect_equal(n, same, e.message); }
+        { n, e := count(db, Counted, #code it.u != x);                     expect_equal(n, differ, e.message); }
+        { n, e := count(db, Counted, #code (it.u & x) == x);               expect_equal(n, both, e.message); }
+        { n, e := count(db, Counted, #code in(it.u, u64.[x]));             expect_equal(n, same, e.message); }
+        { n, e := count(db, Counted, #code coalesce(it.u, x) == x);        expect_equal(n, same, e.message); }
+        { n, e := count(db, Counted, #code is_same(it.u, some(x)));        expect_equal(n, same, e.message); }
+        { n, e := count(db, Counted, #code (it.u | it.small) == (x | 3));  bits := 0; for numbers if (it | 3) == (x | 3) bits += 1; expect_equal(n, bits, e.message); }
+    }
+    // The order that the messages write out.
+    ups := select_values(db, u64, Counted, #code it.u, order_by = #code .[sql("%(it.u) < 0"), sql("%(it.u)")]); defer free_values(ups);
+    for i: 1..ups.count - 1 expect(ups[i - 1] < ups[i], tprint("% before %", ups[i - 1], ups[i]));
+    downs := select(db, Counted, order_by = #code .[sql("%(it.u) < 0"), sql("%(it.u)")], descending = true); defer free_rows(downs);
+    for i: 1..downs.count - 1 expect(downs[i - 1].u > downs[i].u, tprint("% after %", downs[i - 1].u, downs[i].u));
+    Counts: Orm_Columns(Counted);
+    q := every_row(Counted);
+    q.order = "u < 0, u";
+    rows_dynamic, e := select_dynamic(db, Counted, q); defer free_rows(rows_dynamic);
+    for i: 1..rows_dynamic.count - 1 expect(rows_dynamic[i - 1].u < rows_dynamic[i].u);
+    for Orm_Expr(Counted).[Counts.u > 5, Counts.u <= 5, sorted(every_row(Counted), Counts.u)] {
+        n, problem := count_dynamic(db, Counted, it);
+        expect(contains(problem.message, "is a u64 stored as its bits"), problem.message);
+    }
+    { n, e := count_dynamic(db, Counted, Counts.u == raw); expect_equal(n, 1, e.message); }
     // What is made from one is still one, with its bits, and can be null if it says so.
     agree_as(t, db, rows, #code coalesce(it.bits, .A) == .TOP,       #code it.bits == .TOP);
     agree_as(t, db, rows, #code coalesce(it.bits, top) == top,       #code it.bits == .TOP);
