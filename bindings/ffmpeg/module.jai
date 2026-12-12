@@ -2080,11 +2080,11 @@ decode_subtitle_packet :: (media: *Media_File, decoder: *C.AVCodecContext, packe
         else if rect.ass append_plain_text(*media.subtitle_text, ass_event_text(to_string(rect.ass)));
     }
     time_base := media.streams[packet.stream_index].time_base;
-    start := ifx decoded.pts != MEDIA_NO_TIMESTAMP then decoded.pts * 1.0 / C.AV_TIME_BASE else to_seconds(packet.pts, time_base);
+    start := ifx decoded.pts != MEDIA_NO_TIMESTAMP then (cast(float64) decoded.pts) / C.AV_TIME_BASE else to_seconds(packet.pts, time_base);
     cue: Media_Subtitle;
-    cue.start_seconds = start + decoded.start_display_time / 1000.0;
+    cue.start_seconds = start + (cast(float64) decoded.start_display_time) / 1000;
     cue.end_seconds = cue.start_seconds;
-    if decoded.end_display_time != U32_MAX cue.end_seconds = start + decoded.end_display_time / 1000.0;
+    if decoded.end_display_time != U32_MAX cue.end_seconds = start + (cast(float64) decoded.end_display_time) / 1000;
     cue.text = to_string(media.subtitle_text.data, media.subtitle_text.count);
     return cue, true;
 }

@@ -41,7 +41,7 @@ def problems(old_text, new_text, scripts):
     parts = shared.split("// ---- Compiling", 1)
     if len(parts) != 2: found.append(f"{NEW}: no shared part")
     else:
-        for part in (parts[0].strip(), ("// ---- Compiling" + parts[1]).split("// ---- Other libraries")[0].strip()):
+        for part in (parts[0].strip(), ("// ---- Compiling" + parts[1]).split("// ---- Paths in what's compiled")[0].strip()):
             if part not in old_text: found.append(f"the shared part of {NEW} that starts with {part.splitlines()[0]!r} isn't in {OLD}")
     for name, text in scripts.items():
         code = without_comments(text)

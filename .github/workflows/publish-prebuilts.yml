@@ -202,6 +202,15 @@ jobs:
         run: jaic build.jai -interp -- examples ${{ inputs.lib }}
       - name: Run the tests against it
         run: jaic build.jai -interp -- test ${{ inputs.lib }}
+      # git2's tests make no TLS connection, and on Linux the archive has its own TLS. This talks to servers on 127.0.0.1 only, with a trusted,
+      # a self-signed and an expired certificate.
+      - name: Check HTTPS and certificates against it (git2)
+        if: inputs.lib == 'git2' && runner.os == 'Linux'
+        timeout-minutes: 5
+        working-directory: bindings/git2
+        run: |
+          jaic examples/clone_https.jai -import_dir .. -exe examples/clone_https.exe
+          python3 tests/tls/serve.py ./examples/clone_https.exe local
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.lib }}-${{ matrix.plat }}

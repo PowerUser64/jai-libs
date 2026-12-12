@@ -117,7 +117,7 @@ provide_this :: (l: Library, options: Provide_Options) -> good: string, problem:
     stamp, stamped := stamped_package(folder);
     here := file_exists(marker);
     if here && !stamped {
-        if options.prebuilt_only return "", tprint("% wasn't fetched, so nothing can check it. Delete % to fetch one", marker, folder);
+        if options.prebuilt_only return "", not_fetched(marker);
         return "here, and built here, so there's no checksum to check it against", "";
     }
     why := "it isn't here";

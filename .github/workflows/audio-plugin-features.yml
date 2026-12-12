@@ -132,12 +132,20 @@ jobs:
           jaic tests/features/presets/build.jai -import_dir ..
           jaic tests/features/presets/many/build.jai -import_dir ..
           jaic tests/features/presets/names/build.jai -import_dir ..
+      # Every test of the file, by its path, so a new one is run without another line here. jacket fails if it finds none.
       - name: Run tests/presets.jai
         if: runner.os != 'Linux'
-        run: jacket test preset
+        run: jacket test -E "file(tests/presets.jai)"
       - name: Run tests/presets.jai under Xvfb
         if: runner.os == 'Linux'
-        run: xvfb-run -a jacket test preset
+        run: xvfb-run -a jacket test -E "file(tests/presets.jai)"
+      # One that lost its @test, say, would go unnoticed above. The names are the same on every platform.
+      - name: Every test procedure in tests/presets.jai is one that jacket runs
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          grep -oE '^[A-Za-z0-9_]+ :: \(t: \*Test\)' tests/presets.jai | cut -d' ' -f1 | sort > written.txt
+          jacket test --list -E "file(tests/presets.jai)" | sed -n 's/: test$//p' | sort > listed.txt
+          diff written.txt listed.txt
       # Whether AudioComponentRegister worked in the test's process or it fell back to an installed copy.
       - name: Say how the AU tests found their units
         if: ${{ !cancelled() && runner.os == 'macOS' }}
