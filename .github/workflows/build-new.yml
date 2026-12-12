@@ -7,7 +7,7 @@ name: build-new
 on:
   push:
     branches: [trunk, "ci/build-port", "ci/build-port-2", "ci/build-port-signals", "ci/build-port-3", "ci/build-switch", "ci/fetch-retry", "ci/nan-tests", "ci/build-nested-tests"]
-    paths: ["build_new.jai", "build_new/**", "tests/build/**", "tests/integration/**", "tests/demo/**", "tests/*.jai", "tools/sha256.jai", "tools/raw_module.jai", "tools/reserved_names.jai", "tools/generator.jai", "tools/translate/**", ".github/workflows/build-new.yml", ".github/actions/**", "!**.md"]
+    paths: ["build_new.jai", "build_new/**", "tests/build/**", "tests/integration/**", "tests/demo/**", "tests/*.jai", "tests/jacket/**", "tests/submodule/self_signed/**", "tools/sha256.jai", "tools/raw_module.jai", "tools/reserved_names.jai", "tools/generator.jai", "tools/translate/**", ".github/workflows/build-new.yml", ".github/actions/**", "!**.md"]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
