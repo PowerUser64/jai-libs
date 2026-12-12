@@ -251,27 +251,20 @@ JAI);
         expect_equal(count_of(bytes_of(tprint("%/Mine.component/Contents/MacOS/Mine", out)), in_library), 0);
         expect_equal(count_of(bytes_of(tprint("%/Mine.clap/Contents/MacOS/Mine", out)), in_library), 1);
 
-        // One file in each place where codesign wants a program, in the bundle that's signed last.
-        for string.["Contents/notes.txt", "Contents/MacOS/notes.txt"] {
-            notes := tprint("%/Mine.component/%", out, it);
-            write_entire_file(inside(notes), "in the way");
-            // The refusal is only right while codesign itself refuses.
-            result, _, err := run_command("codesign", "--force", "--sign", "-", inside(tprint("%/Mine.component", out)), capture_and_return_output = true,, temp);
-            expect(result.exit_code != 0, tprint("codesign signs a bundle with %: %", it, err));
-            before: [3] string;
-            for bundles before[it_index] = bytes_of(tprint("%/%/Contents/MacOS/Mine", out, it));
-            write_plugin(root, "Mine", "0.75");
-            code, said = run_build(root);
-            expect(code != 0, tprint("the build took %:\n%", it, said));
-            expect(contains(said, tprint("Mine.component/% would keep codesign from signing", it)), said);
-            for bundles expect(bytes_of(tprint("%/%/Contents/MacOS/Mine", out, it)) == before[it_index], tprint("% changed", it));
-            expect_equal(bytes_of(notes), "in the way");
-            file_delete(inside(notes));
-        }
+        // Where codesign wants a program, in the bundle that's signed last. tests/bundle.jai has the other places, and asks codesign.
+        before: [3] string;
+        for bundles before[it_index] = bytes_of(tprint("%/%/Contents/MacOS/Mine", out, it));
+        notes := tprint("%/Mine.component/Contents/notes.txt", out);
+        write_entire_file(inside(notes), "in the way");
+        write_plugin(root, "Mine", "0.75");
         code, said = run_build(root);
-        expect_equal(code, 0, said);
+        expect(code != 0, tprint("the build took a file in Contents:\n%", said));
+        expect(contains(said, "Mine.component/Contents/notes.txt would keep codesign from signing"), said);
+        for bundles expect(bytes_of(tprint("%/%/Contents/MacOS/Mine", out, it)) == before[it_index], tprint("% changed", it));
+        expect_equal(bytes_of(notes), "in the way");
+        file_delete(inside(notes));
         for bundles is_signed(tprint("%/%", out, it));
-    } @test
+    } @test @timeout(300)       // three whole builds, of up to 33 s each on CI's Intel Macs while other tests run: 99 s, and Jacket's own limit is 120
 
     is_signed :: (path: string, loc := #caller_location) {
         result, out, err := run_command("codesign", "--verify", "--strict", "--verbose=2", path, capture_and_return_output = true,, temp);

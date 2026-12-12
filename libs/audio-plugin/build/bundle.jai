@@ -20,6 +20,8 @@
 #import "Basic";
 #import "File";
 #import "File_Utilities";
+#import "Process";
+#import "String";
 #import "System";
 
 Path_Kind :: enum u8 {
@@ -197,31 +199,61 @@ for_the_shell :: (argument: string) -> string {
     return builder_to_string(*b,, temp);
 }
 
-// Why codesign wouldn't sign the macOS bundle `bundle` once it's built, or "" if nothing is known against it. Right in Contents, and in
-// Contents/MacOS, codesign takes every file for a program, and refuses the whole bundle if one of them has no signature of its own.
-// `binary` is the bundle's own program, which gets its signature with the bundle. `is_signed` says whether a file has one.
-signing_problem :: (bundle: string, binary: string, is_signed: (path: string) -> bool) -> problem: string {
-    // What codesign's own rules leave out, or take as a plain file, right in Contents.
-    PLAIN :: string.["Info.plist", "PkgInfo", "version.plist", "embedded.provisionprofile", "CodeResources"];
+// Why codesign wouldn't sign the macOS bundle `bundle` once it's built, or "" if nothing here is against it. `binary` is the bundle's own
+// program in Contents/MacOS, which the build replaces. `has_signature` says whether a file or a nested bundle has a signature, and
+// `same_file` whether two paths lead to one file: on most Macs' disks, names that differ in case or in how an accent is written do.
+//
+// These are codesign's default rules, from Apple's published Security sources (BundleDiskRep::setup and defaultResourceRules,
+// ResourceBuilder::scan):
+// - beside Contents there's nothing, but for a few files of Finder's and the system's;
+// - right in Contents, and anywhere in its folders for programs, a file has a signature of its own, and so has a folder with a dot in
+//   its name, which is taken for a bundle. See [takes_programs];
+// - a link is sealed as a link, except beside Contents, or with the name .DS_Store.
+// What codesign also refuses, and this doesn't look for: attributes that Finder put on a file (a colour, an old resource fork), and `._`
+// files, which depend on the disk.
+signing_problem :: (bundle: string, binary: string, has_signature: (path: string) -> bool, same_file: (a: string, b: string) -> bool) -> problem: string {
     if path_kind(bundle) != .FOLDER return "";
-    for folder: string.["Contents", "Contents/MacOS"] {
-        path := tprint("%1/%2", bundle, folder);
-        if path_kind(path) != .FOLDER continue;
-        names: [..] string;
-        names.allocator = temp;
-        visit_files(path, false, *names, (info: *File_Visit_Info, names: *[..] string) {
-            array_add(names, copy_string(info.short_name,, temp));
-        }, visit_files = true, visit_directories = false, follow_directory_symlinks = false);
-        for name: names {
-            if name == ".DS_Store" continue;
-            if folder == "Contents" { for PLAIN if it == name continue name; }
-            else if name == binary continue;
-            file := tprint("%1/%2", path, name);
-            if path_kind(file) != .FILE || is_signed(file) continue;
-            return tprint("% would keep codesign from signing the bundle: it takes every file there for a program, and this one isn't signed. Move it to Contents/Resources, or out of the bundle", file);
-        }
+    for name: names_in(bundle) {
+        if name == "Contents" || begins_with(name, "._") continue;
+        path := tprint("%1/%2", bundle, name);
+        if path_kind(path) == .FILE && (name == ".DS_Store" || name == ".LSOverride" || name == "Icon\r" || name == ".SoftwareDepot.tracking") continue;
+        return tprint("% would keep codesign from signing the bundle: only Contents may be there. Move it to Contents/Resources, or out of the bundle", path);
     }
-    return "";
+    contents := tprint("%/Contents", bundle);
+    if path_kind(contents) != .FOLDER return "";
+    return problem_in_contents(contents, "", tprint("%1/MacOS/%2", contents, binary), has_signature, same_file);
+}
+
+// Whether codesign takes the file or folder at `inside`, a path in Contents such as "MacOS/helper", for a program.
+takes_programs :: (inside: string) -> bool {
+    // Debug information may lie beside its program.
+    if ends_with(inside, ".dSYM") || contains(inside, ".dSYM/") return false;
+    if path_filename(inside) == ".DS_Store" return false;
+    if !contains(inside, "/") {
+        for string.["Info.plist", "PkgInfo", "version.plist", "embedded.provisionprofile", "CodeResources", "_CodeSignature", "_MASReceipt"] if inside == it return false;
+        return true;
+    }
+    for string.["Frameworks/", "SharedFrameworks/", "PlugIns/", "Plug-ins/", "XPCServices/", "Helpers/", "MacOS/",
+        "Library/Automator/", "Library/Spotlight/", "Library/LoginItems/"] if begins_with(inside, it) return true;
+    return false;
+}
+
+#if OS != .WINDOWS {
+    // Whether both are there and are one file.
+    is_same_file :: (a: string, b: string) -> bool {
+        Posix :: #import "POSIX";
+        x, y: Posix.stat_t;
+        if Posix.stat(temp_c_string(a), *x) != 0 || Posix.stat(temp_c_string(b), *y) != 0 return false;
+        return x.st_dev == y.st_dev && x.st_ino == y.st_ino;
+    }
+}
+
+#if OS == .MACOS {
+    // Whether a file or a bundle has a signature. It needn't hold: codesign only notes it when it signs the bundle around it.
+    codesign_finds_signature :: (path: string) -> bool {
+        result := run_command("codesign", "--display", path, capture_and_return_output = true);
+        return result.type == .EXITED && result.exit_code == 0;
+    }
 }
 
 // Replaces the one NUL-terminated `from` in `bytes` with `to`, of the same length. What's before it may be anything: the linker puts
@@ -244,6 +276,44 @@ rename_string :: (bytes: string, from: string, to: string) -> problem: string {
 }
 
 #scope_file
+
+// The names in a folder, in temporary storage.
+names_in :: (folder: string) -> [] string {
+    names: [..] string;
+    names.allocator = temp;
+    visit_files(folder, false, *names, (info: *File_Visit_Info, names: *[..] string) {
+        if info.short_name == "." || info.short_name == ".." return;
+        array_add(names, copy_string(info.short_name,, temp));
+    }, visit_files = true, visit_directories = true, follow_directory_symlinks = false);
+    return names;
+}
+
+// [signing_problem] for `folder`, a path in `contents` that's empty or ends with a `/`.
+problem_in_contents :: (contents: string, folder: string, program: string, has_signature: (path: string) -> bool, same_file: (a: string, b: string) -> bool) -> problem: string {
+    for name: names_in(tprint("%1/%2", contents, folder)) {
+        if begins_with(name, "._") continue;
+        inside := tprint("%1%2", folder, name);
+        path := tprint("%1/%2", contents, inside);
+        kind := path_kind(path);
+        if kind == .LINK && name == ".DS_Store" return tprint("% is a link, and codesign signs no bundle with a link of that name", path);
+        if kind != .FILE && kind != .FOLDER continue;
+        is_program := takes_programs(inside);
+        if kind == .FOLDER && !(is_program && contains(name, ".")) {
+            // Only where there are programs further in.
+            if takes_programs(tprint("%/x", inside)) || inside == "Library" {
+                problem := problem_in_contents(contents, tprint("%/", inside), program, has_signature, same_file);
+                if problem return problem;
+            }
+            continue;
+        }
+        if !is_program continue;
+        if folder == "MacOS/" && same_file(path, program) continue;
+        if has_signature(path) continue;
+        what := ifx kind == .FOLDER then "every folder there with a dot in its name for a bundle" else "every file there for a program";
+        return tprint("% would keep codesign from signing the bundle: it takes %, and this one isn't signed. Move it to Contents/Resources, or out of the bundle", path, what);
+    }
+    return "";
+}
 
 first_bytes :: (text: string, count: int) -> string {
     result := text;

@@ -238,36 +238,156 @@ all_or_none_of_the_files_are_written :: (t: *Test) {
     } @test
 }
 
-// On a Mac, codesign says which files are signed. Here the test does: those whose text is "signed".
+// What someone may have put into a bundle, and whether codesign signs a bundle with it, by Apple's published sources. The first test
+// asks signing_problem about each, on every system, and the second asks codesign, on a Mac.
+Place :: struct {
+    path: string;
+    kind: enum u8 { FILE; SIGNED; BROKEN; FOLDER; BUNDLE; LINK; };      // BROKEN: a signed program that was changed. BUNDLE: a signed one
+    signs: bool;
+}
+PLACES :: Place.[
+    .{"Contents/.DS_Store", .FILE, true}, .{"Contents/MacOS/.DS_Store", .FILE, true}, .{"Contents/version.plist", .FILE, true},
+    .{"Contents/embedded.provisionprofile", .FILE, true}, .{"Contents/Resources/notes.txt", .FILE, true}, .{"Contents/Resources/a.b/notes.txt", .FILE, true},
+    .{"Contents/x86_64-linux/Gain.so", .FILE, true}, .{"Contents/other/old.bak/notes.txt", .FILE, true}, .{"Contents/MacOS/Gain.dSYM/Contents/notes.txt", .FILE, true},
+    .{"Contents/empty", .FOLDER, true}, .{"Contents/MacOS/empty", .FOLDER, true}, .{"Contents/Library/notes.txt", .FILE, true}, .{".DS_Store", .FILE, true},
+    .{"Contents/notes.txt", .FILE, false}, .{"Contents/Gain", .FILE, false}, .{"Contents/.hidden", .FILE, false}, .{"Contents/two words", .FILE, false},
+    .{"Contents/MacOS/notes.txt", .FILE, false}, .{"Contents/MacOS/Info.plist", .FILE, false}, .{"Contents/MacOS/sub/notes.txt", .FILE, false}, .{"Contents/MacOS/sub/Gain", .FILE, false},
+    .{"Contents/Frameworks/notes.txt", .FILE, false}, .{"Contents/SharedFrameworks/notes.txt", .FILE, false}, .{"Contents/PlugIns/notes.txt", .FILE, false},
+    .{"Contents/Plug-ins/notes.txt", .FILE, false}, .{"Contents/XPCServices/notes.txt", .FILE, false}, .{"Contents/Helpers/a/b/notes.txt", .FILE, false},
+    .{"Contents/Library/Automator/notes.txt", .FILE, false}, .{"Contents/Library/Spotlight/notes.txt", .FILE, false}, .{"Contents/Library/LoginItems/notes.txt", .FILE, false},
+    .{"Contents/old.bak", .FOLDER, false}, .{"Contents/MacOS/old.bak", .FOLDER, false}, .{"Contents/Frameworks/a/old.bak", .FOLDER, false},
+    .{"notes.txt", .FILE, false}, .{"notes", .FOLDER, false},
+    .{"Contents/helper", .SIGNED, true}, .{"Contents/MacOS/helper", .SIGNED, true}, .{"Contents/Frameworks/a/helper", .SIGNED, true}, .{"helper", .SIGNED, false},
+    .{"Contents/MacOS/helper", .BROKEN, true}, .{"Contents/Helpers/Helper.app", .BUNDLE, true},
+];
+// A link there is sealed as a link, even where a file would have to be a program.
+LINKS :: Place.[
+    .{"Contents/link.txt", .LINK, true}, .{"Contents/MacOS/link.txt", .LINK, true}, .{"Contents/Frameworks/a/link", .LINK, true},
+    .{"link.txt", .LINK, false}, .{"Contents/MacOS/.DS_Store", .LINK, false},
+];
+
+// `signed` and `broken` are the bytes of a signed program, and of one whose signature doesn't hold. The bundles' own program is `signed` too.
+make_place :: (bundle: string, place: Place, signed: string, broken: string) {
+    make_small_bundle(bundle, "Gain", signed);
+    path := tprint("%/%", bundle, place.path);
+    if #complete place.kind == {
+        case .FILE;   write_in_folder(path, "plain");
+        case .SIGNED; write_in_folder(path, signed);
+        case .BROKEN; write_in_folder(path, broken);
+        case .FOLDER; make_directory_if_it_does_not_exist(inside(path), recursive = true);
+        case .BUNDLE; make_small_bundle(path, "Helper", signed);
+        case .LINK;
+            #if OS != .WINDOWS {
+                folder := path_strip_filename(path);
+                folder.count -= 1;
+                if folder != bundle make_directory_if_it_does_not_exist(inside(folder), recursive = true);
+                // To a file that is there, so that following the link would show a file.
+                expect(symlink(temp_c_string(tprint("%/Contents/Info.plist", bundle)), temp_c_string(inside(path))) == 0, tprint("no link at %", path));
+            }
+    }
+}
+
+make_small_bundle :: (bundle: string, name: string, program: string) {
+    binary := tprint("%1/Contents/MacOS/%2", bundle, name);
+    write_in_folder(binary, program);
+    #if OS == .MACOS chmod(temp_c_string(inside(binary)), 0x1ed);      // 755
+    write_in_folder(tprint("%/Contents/PkgInfo", bundle), "BNDL????");
+    write_in_folder(tprint("%/Contents/Info.plist", bundle), tprint(#string XML
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>%1</string>
+<key>CFBundleIdentifier</key><string>org.jai-libs.test.%1</string>
+<key>CFBundlePackageType</key><string>BNDL</string>
+</dict></plist>
+XML, name));
+}
+
+write_in_folder :: (file: string, text: string) {
+    folder := path_strip_filename(file);
+    folder.count -= 1;      // its `/`
+    make_directory_if_it_does_not_exist(inside(folder), recursive = true);
+    expect(write_entire_file(inside(file), text), tprint("couldn't write %", file));
+}
+
 what_keeps_a_bundle_from_being_signed :: (t: *Test) {
     dir := scratch(t);
-    bundle := tprint("%/Gain.clap", dir);
-    is_signed :: (path: string) -> bool { return text_of(path) == "signed"; }
-    expect_equal(signing_problem(bundle, "Gain", is_signed), "");       // not built yet
-    write :: (bundle: string, path: string, text := "plain") {
-        file := tprint("%/%", bundle, path);
-        folder := path_strip_filename(file);
-        folder.count -= 1;      // its `/`
-        make_directory_if_it_does_not_exist(inside(folder), recursive = true);
-        write_entire_file(inside(file), text);
+    // A file is signed if its text says so, and a bundle if its program is.
+    has_signature :: (path: string) -> bool {
+        if path_kind(path) == .FOLDER return text_of(tprint("%/Contents/MacOS/Helper", path)) == "signed";
+        text := text_of(path);
+        return text == "signed" || text == "broken";
     }
-    // What a build leaves, what codesign passes over or seals as it is, and a program that somebody signed.
-    for string.["Contents/MacOS/Gain", "Contents/Info.plist", "Contents/PkgInfo", "Contents/.DS_Store", "Contents/_CodeSignature/CodeResources",
-        "Contents/Resources/moduleinfo.json", "Contents/Resources/notes.txt", "Contents/x86_64-linux/Gain.so"] write(bundle, it);
-    write(bundle, "Contents/MacOS/helper", "signed");
-    write(bundle, "Contents/libextra.dylib", "signed");
-    expect_equal(signing_problem(bundle, "Gain", is_signed), "");
+    same_name :: (a: string, b: string) -> bool { return a == b; }
+    expect_equal(signing_problem(tprint("%/none.clap", dir), "Gain", has_signature, same_name), "");       // not built yet
+    check :: (dir: string, n: int, place: Place) {
+        bundle := tprint("%/%/Gain.clap", dir, n);
+        make_place(bundle, place, "signed", "broken");
+        // The bundle's own program has no signature before it's signed.
+        write_entire_file(inside(tprint("%/Contents/MacOS/Gain", bundle)), "new");
+        problem := signing_problem(bundle, "Gain", has_signature, same_name);
+        if place.signs expect_equal(problem, "", place.path);
+        else           expect(contains(problem, tprint("%/%", bundle, place.path)), tprint("% (%): \"%\"", place.path, place.kind, problem));
+    }
+    for PLACES check(dir, it_index, it);
+    #if OS != .WINDOWS for LINKS check(dir, PLACES.count + it_index, it);
 
-    // The program's name means nothing outside Contents/MacOS, nor Info.plist's in it.
-    for string.["Contents/notes.txt", "Contents/Gain", "Contents/MacOS/notes.txt", "Contents/MacOS/Info.plist"] {
-        write(bundle, it);
-        problem := signing_problem(bundle, "Gain", is_signed);
-        expect(contains(problem, tprint("Gain.clap/% would keep codesign", it)), tprint("%: \"%\"", it, problem));
-        expect_equal(text_of(tprint("%/%", bundle, it)), "plain");
-        file_delete(inside(tprint("%/%", bundle, it)));
-    }
-    expect_equal(signing_problem(bundle, "Gain", is_signed), "");
+    // On most Macs' disks "gain", of an older build, is the file that the new "Gain" replaces. Elsewhere it's another file.
+    bundle := tprint("%/case/Gain.clap", dir);
+    make_small_bundle(bundle, "gain", "old");
+    ignoring_case :: (a: string, b: string) -> bool { return equal_nocase(a, b); }
+    expect_equal(signing_problem(bundle, "Gain", has_signature, ignoring_case), "");
+    expect(contains(signing_problem(bundle, "Gain", has_signature, same_name), "MacOS/gain would keep"), "\"gain\" was taken for \"Gain\"");
 } @test
+
+#if OS != .WINDOWS {
+    two_names_of_one_file :: (t: *Test) {
+        dir := scratch(t);
+        a, b, c := tprint("%/a", dir), tprint("%/b", dir), tprint("%/c", dir);
+        write_entire_file(inside(a), "same");
+        write_entire_file(inside(b), "same");
+        expect(symlink(temp_c_string(a), temp_c_string(inside(c))) == 0, "no link");
+        expect(is_same_file(a, a) && is_same_file(a, c), "one file was taken for two");
+        expect(!is_same_file(a, b), "two files were taken for one");
+        none := tprint("%/none", dir);
+        expect(!is_same_file(a, none) && !is_same_file(none, a) && !is_same_file(none, none), "a file that isn't there was taken for one");
+    } @test
+}
+
+#if OS == .MACOS {
+    chmod :: (path: *u8, mode: u16) -> s32 #foreign test_libc;
+
+    // codesign itself about the same places, with a small program of the system's. This compiles nothing.
+    codesign_agrees_about_what_it_signs :: (t: *Test) {
+        dir := scratch(t);
+        signed := text_of("/usr/bin/true");
+        require(signed.count > 0, "no /usr/bin/true");
+        // A changed program: its signature is there and doesn't hold.
+        broken := replace(signed, "/usr/lib/dyld", "/usr/lib/dylD",, temp);
+        one := tprint("%/one", dir);
+        write_entire_file(inside(one), broken);
+        expect(codesign_finds_signature(one), "codesign shows no signature of a changed program");
+        result := run_command("codesign", "--verify", one, capture_and_return_output = true,, temp);
+        expect(result.exit_code != 0, "the changed program's signature holds");
+
+        check :: (dir: string, n: int, place: Place, signed: string, broken: string) {
+            bundle := tprint("%/%/Gain.clap", dir, n);
+            make_place(bundle, place, signed, broken);
+            problem := signing_problem(bundle, "Gain", codesign_finds_signature, is_same_file);
+            result, out, err := run_command("codesign", "--force", "--sign", "-", inside(bundle), capture_and_return_output = true,, temp);
+            expect((result.exit_code == 0) == place.signs, tprint("% (%): codesign ends with %, and it should % the bundle:\n%", place.path, place.kind, result.exit_code, ifx place.signs then "sign" else "refuse", err));
+            expect((problem == "") == place.signs, tprint("% (%): signing_problem says \"%\"", place.path, place.kind, problem));
+        }
+        for PLACES check(dir, it_index, it, signed, broken);
+        for LINKS  check(dir, PLACES.count + it_index, it, signed, broken);
+
+        // The disk's own idea of one name: where "gain" is "Gain", it's no stranger.
+        bundle := tprint("%/case/Gain.clap", dir);
+        make_small_bundle(bundle, "gain", "old");
+        one_name := file_exists(tprint("%/Contents/MacOS/Gain", bundle));
+        problem := signing_problem(bundle, "Gain", codesign_finds_signature, is_same_file);
+        expect((problem == "") == one_name, tprint("one name: %, \"%\"", one_name, problem));
+    } @test @timeout(300)
+}
 
 a_string_in_a_library_is_renamed_once :: (t: *Test) {
     renamed :: (text: string) -> string, problem: string {

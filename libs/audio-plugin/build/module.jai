@@ -17,7 +17,8 @@
 //
 // Building again writes over the files it names, and deletes no folder: what else is in a bundle stays. See bundle.jai. What
 // can't be built or written is a compile error, and no file of the last build has changed then, unless a disk was full, a file in
-// use, or, on Windows, a folder closed to this user.
+// use, or, on Windows, a folder closed to this user, or codesign refused a bundle for something that signing_problem in bundle.jai
+// doesn't look for: it names what it knows of.
 
 #import "Basic";
 #import "Compiler";
@@ -181,7 +182,7 @@ build :: (b: Plugin_Build, here: string) -> problem: string {
     array_add(*wrote, tprint("%/NotoSans-OFL.txt", licenses));
 
     #if OS == .MACOS for sign {
-        problem = signing_problem(it, b.name, has_signature);
+        problem = signing_problem(it, b.name, codesign_finds_signature, is_same_file);
         if problem return problem;
     }
     problem = put_files(files);
@@ -369,12 +370,6 @@ sign_ad_hoc :: (path: string) -> problem: string {
     if result.type == .EXITED && result.exit_code == 0 return "";
     if result.type != .EXITED return tprint("couldn't run codesign to sign % (it comes with Xcode's command line tools)", path);
     return tprint("codesign --sign - % failed:\n%\n%", path, out, err);
-}
-
-// Whether the file has a signature of its own that holds, as codesign wants of the programs in a bundle.
-has_signature :: (path: string) -> bool {
-    result := run_command("codesign", "--verify", path, capture_and_return_output = true);
-    return result.type == .EXITED && result.exit_code == 0;
 }
 
 xml_escape :: (s: string) -> string {
