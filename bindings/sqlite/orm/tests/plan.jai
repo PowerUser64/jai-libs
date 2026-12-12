@@ -310,17 +310,17 @@ an_index_of_some_rows_is_not_the_models :: (t: *Test) {
     expect_equal(raw_int(db, "select count(*) from sqlite_schema where type = 'index' and sql like '%where%'"), 1);
 } @test
 
-// ---- What apply_plan refuses, and the README's way to do it ----
+// ---- What apply_plan refuses, and the way that MIGRATIONS.md has ----
 
 #import "File";
 
-// The first ```sql block after some text of the README, or "" where there's no README.
+// The first ```sql block after some text of MIGRATIONS.md, or "" where it isn't there.
 readme_sql :: (after: string) -> string {
-    text, ok := read_entire_file(tprint("%../../README.md", #filepath), log_errors = false);
+    text, ok := read_entire_file(tprint("%../../MIGRATIONS.md", #filepath), log_errors = false);
     if !ok return "";
     text = replace(text, "\r", "");
     start := find_index_from_left(text, after);
-    assert(start >= 0, "the README has no `%`", after);
+    assert(start >= 0, "MIGRATIONS.md has no `%`", after);
     start = find_index_from_left(text, "```sql", start);
     start = find_index_from_left(text, "\n", start) + 1;
     end := find_index_from_left(text, "```", start);
@@ -345,8 +345,8 @@ Play_By_Id   :: struct @table(players) { id: s64; @primary_key name: string; tea
 
 // The table has children, an index of some rows, a trigger, a view and a full-text index on its rowids, with a hole in them.
 a_table_is_made_again_as_the_readme_says :: (t: *Test) {
-    RECIPE :: #run readme_sql("#### Making a table again");
-    #if !RECIPE { skip(t, "no README here"); } else {
+    RECIPE :: #run readme_sql("## Making a table again");
+    #if !RECIPE { skip(t, "no MIGRATIONS.md here"); } else {
         Account  :: struct @table(accounts) { id: s64; @primary_key email: string; nick: string; }
         Account2 :: struct @table(accounts) { id: s64; @primary_key email: string; nick: Orm_Nullable(string); }
         Session  :: struct @table(sessions) { id: s64; @primary_key account: Orm_Id(Account); @on_delete(cascade) }
@@ -397,7 +397,7 @@ SQL);
 // The ids of deleted rows aren't given out again.
 a_counter_is_kept_as_the_readme_says :: (t: *Test) {
     COUNTER :: #run readme_sql("**If it has `AUTOINCREMENT`**");
-    #if !COUNTER { skip(t, "no README here"); } else {
+    #if !COUNTER { skip(t, "no MIGRATIONS.md here"); } else {
         for rows: 0..2 {
             db := memory_db(); defer close(*db);
             exec(db, "create table accounts(id integer primary key autoincrement, email text not null); insert into accounts(email) values ('a'), ('b'), ('c'), ('d')");
@@ -416,7 +416,7 @@ a_counter_is_kept_as_the_readme_says :: (t: *Test) {
 // An enum by its number became one by its name, and no select could read the table.
 an_enum_changes_its_form_as_the_readme_says :: (t: *Test) {
     STEPS :: #run readme_sql("**A column that changes its type.**");
-    #if !STEPS { skip(t, "no README here"); } else {
+    #if !STEPS { skip(t, "no MIGRATIONS.md here"); } else {
         db := memory_db(); defer close(*db);
         create_table(db, Level_By_Number);
         insert_many(db, Level_By_Number.[.{level = .HIGH}, .{level = .LOW}]);
@@ -433,7 +433,7 @@ an_enum_changes_its_form_as_the_readme_says :: (t: *Test) {
 // The codes are numbers too, so that the players would be in other teams, and every foreign key would hold.
 a_reference_gets_another_key_as_the_readme_says :: (t: *Test) {
     STEPS :: #run readme_sql("**A reference to another key,**");
-    #if !STEPS { skip(t, "no README here"); } else {
+    #if !STEPS { skip(t, "no MIGRATIONS.md here"); } else {
         db := memory_db(); defer close(*db);
         create_tables(db, Type.[Team_By_Code, Play_By_Code]);
         insert_many(db, Team_By_Code.[.{"2", "Reds"}, .{"1", "Blues"}]);
