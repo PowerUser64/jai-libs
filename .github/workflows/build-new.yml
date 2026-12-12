@@ -41,27 +41,40 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      # Each step goes on after another has failed: one run should show all that's wrong on a machine.
+      - name: The systems' constants, against this machine's headers
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: python3 -I tests/build/constants.py "${{ runner.temp }}/constants"
       - name: Only owned.jai changes the disk
+        if: ${{ !cancelled() }}
         run: ${{ matrix.python }} -I tests/build/writes.py
       - name: What may be asked of it, deciding only
+        if: ${{ !cancelled() }}
         run: jaic tests/build/owned.jai
       - name: Writing, moving and deleting, in a new folder of the runner's temporary one
+        if: ${{ !cancelled() }}
         run: jaic tests/build/owned.jai - real "${{ runner.temp }}"
       - name: What may be signalled, deciding only
+        if: ${{ !cancelled() }}
         run: jaic tests/build/signals.jai
       - name: What's read and decided about tests
+        if: ${{ !cancelled() }}
         run: jaic tests/build/pieces.jai
       - name: Which tests run at the same time, as a program with threads
+        if: ${{ !cancelled() }}
         run: jaic tests/build/threads.jai -exe tests/build/threads.exe
-      - run: ./tests/build/threads.exe
+      - if: ${{ !cancelled() }}
+        run: ./tests/build/threads.exe
       - name: A test runner that's cut off, or whose parent ends
+        if: ${{ !cancelled() }}
         run: jaic tests/build/runner.jai -exe tests/build/runner.exe
-      - run: ./tests/build/runner.exe "${{ runner.temp }}/runner"
+      - if: ${{ !cancelled() }}
+        run: ./tests/build/runner.exe "${{ runner.temp }}/runner"
       - name: llvm-nm on PATH, which the generators need
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: command -v llvm-nm || sudo ln -s "$(ls /usr/bin/llvm-nm-* /usr/lib/llvm-*/bin/llvm-nm 2>/dev/null | sort -V | tail -1)" /usr/local/bin/llvm-nm
       - name: The same on macOS, from Xcode
-        if: runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: command -v llvm-nm || { sudo mkdir -p /usr/local/bin && sudo ln -s "$(xcrun -f llvm-nm)" /usr/local/bin/llvm-nm; }
       - name: Downloads, locks, old builds, and every way a test can end
         if: ${{ !cancelled() }}
