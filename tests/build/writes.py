@@ -35,7 +35,7 @@ C = set("""
 POSIX = {"errno", "ESRCH", "getpid"}
 # Only these two files may start or end a process in another way than run_command. SIGNALS is how signals.jai may look at and signal processes, each call word for word: see signals_of.
 SIGNALS, SPAWNS, RUNNER = "build_new/signals.jai", "build_new/test_process.jai", {"build_new/test_runner.jai", "build_new/test_threads.jai", "build_new/watch_parent.jai"}
-ONLY_IN = {SIGNALS: set("kill getpid getppid getpgid waitid".split()),
+ONLY_IN = {SIGNALS: set("kill getpid getppid getpgid waitid sigaction".split()),
            SPAWNS: {"getrlimit", "setrlimit", "lseek", "read", "waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawnp", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen _file_actions_adddup2 attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
 STARTS_PROGRAMS = {"build_new/archive_tool.jai", SPAWNS, "build_new/start.jai"}   # run_command in #run can hang for ever on Jacket: see start.jai, the only one of these that's in the build itself
 # What the test runner does with its threads. It's a program of its own.
@@ -104,6 +104,7 @@ def signals_of(name, c, bare):
         found += [f"{name}: names {m[0]}, which ends processes: only {SIGNALS} may" for m in re.finditer(sends, c)]
         if "send_kill" in c: found.append(f"{name}: names send_kill, which is only for {SIGNALS}")
         return found
+    if len(re.findall(r"\bc_sigaction\b(?!\s*::)", c)) != c.count("c_sigaction(CHILD_ENDED, null, now.data)"): found.append(f"{name}: does more with sigaction than to ask")
     left = c
     for whole, count in (('c_kill    :: (target: s32, signal: s32) -> s32 #foreign libc_for_signals ""', 1), ("if c_kill(cast(s32) id, 0) == 0 return true;", 1), ("send_kill :: (target: s32) { c_kill(target, 9); }", 1),
                          ("        target, why_not := signal_target(what, own_ids());\n        if why_not.count return why_not;\n        send_kill(cast(s32) target);\n", 1)):
@@ -142,7 +143,7 @@ def try_itself(good):
     for line in ('stop :: (p: s32, s: s32) -> s32 #foreign libc_for_disk "kill";', 'stop :: (p: s32, s: s32) -> s32 #foreign libc_for_disk "killpg";', 'stop :: (p: *void, s: u32) -> s32 #foreign kernel32_for_disk "TerminateProcess";'):
         files = dict(good); files["build_new/disk.jai"] += "\n" + line + "\n"
         if not any("declares the C procedure" in p for p in problems(files)): missed.append(line)
-    for a, b in (("c_kill(target, 9);", "c_kill(-1, 9);"), ("c_kill(cast(s32) id, 0)", "c_kill(cast(s32) id, 15)"), ("        if why_not.count return why_not;\n        send_kill", "        send_kill"), ("\n#scope_file\n", "\nplanted :: () { send_kill(-1); }\n#scope_file\n")):
+    for a, b in (("c_sigaction(CHILD_ENDED, null, now.data)", "c_sigaction(CHILD_ENDED, now.data, null)"), ("c_kill(target, 9);", "c_kill(-1, 9);"), ("c_kill(cast(s32) id, 0)", "c_kill(cast(s32) id, 15)"), ("        if why_not.count return why_not;\n        send_kill", "        send_kill"), ("\n#scope_file\n", "\nplanted :: () { send_kill(-1); }\n#scope_file\n")):
         files = dict(good)
         if a not in files[SIGNALS]: missed.append(f"{a} isn't in {SIGNALS}"); continue
         files[SIGNALS] = files[SIGNALS].replace(a, b, 1)

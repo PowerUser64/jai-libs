@@ -158,6 +158,7 @@ start_in_own_group :: (job: Job) -> Started {
     problems |= c_sigemptyset(signals.data);
     problems |= c_posix_spawnattr_setsigmask(attributes.data, signals.data);
     problems |= c_sigaddset(signals.data, BROKEN_PIPE);
+    problems |= c_sigaddset(signals.data, CHILD_ENDED);     // the runner signals only if it has the default: see signals.jai
     problems |= c_posix_spawnattr_setsigdefault(attributes.data, signals.data);
     problems |= c_posix_spawnattr_setpgroup(attributes.data, 0);   // its own ID
     problems |= c_posix_spawnattr_setflags(attributes.data, NEW_GROUP | USUAL_SIGNALS | SIGNAL_MASK | NOTHING_ELSE_OPEN);
