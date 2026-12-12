@@ -326,48 +326,6 @@ istft :: (frames: Dsp_Frames(Complex64), options := Stft_Options.{}, length := -
     return inverse_of_frames(frames.data, frames.count, frames.width, options, length);
 } @UseResult
 
-// Two procedures above, and one here that takes the frames' parts: the official compiler doesn't match a Dsp_Frames(Complex64) with a parameter
-// of type `Dsp_Frames(Dsp_Complex(T))` ("Type wanted: Dsp_Frames; type given: Dsp_Complex(T=float64)", round 10).
-inverse_of_frames :: (data: [] Dsp_Complex($T), frame_count: int, width: int, options: Stft_Options, length: int) -> [] T {
-    n := options.n_fft;
-    hop := options.hop;
-    assert(frame_count == 0 || width == n / 2 + 1, "dsp.istft: the frames have % bins; n_fft % needs %", width, n, n / 2 + 1);
-    total := ifx frame_count then n + hop * (frame_count - 1) else 0;
-    y := NewArray(total, T);
-    defer array_free(y);
-    norm := NewArray(total, T);
-    defer array_free(norm);
-
-    s: Stft(T);
-    init(*s, options);
-    defer close(*s);
-    samples := NewArray(n, T, false);
-    defer array_free(samples);
-    for t: 0..frame_count - 1 {
-        bins: [] Dsp_Complex(T);
-        bins.data = data.data + t * width;
-        bins.count = width;
-        inverse_frame(*s, bins, samples);
-        start := t * hop;
-        for i: 0..n - 1 {
-            y[start + i] += samples[i];
-            norm[start + i] += s.window[i] * s.window[i];
-        }
-    }
-    // librosa divides wherever the squared-window sum is above the type's smallest normal number.
-    tiny :: #run smallest_normal(T);
-    for i: 0..total - 1 if norm[i] > tiny y[i] /= norm[i];
-
-    start := ifx options.center then n / 2 else 0;
-    count: int;
-    if length >= 0 count = length;
-    else count = max(0, total - start - (ifx options.center then n / 2 else 0));
-    result := NewArray(count, T);
-    available := min(count, max(0, total - start));
-    if available > 0 memcpy(result.data, y.data + start, available * size_of(T));
-    return result;
-}
-
 // |STFT|^power of `x`: power 2 (the default) gives power, 1 magnitude. Allocates the result from
 // `context.allocator`.
 spectrogram :: (x: [] $T, options := Stft_Options.{}, power: float64 = 2) -> Dsp_Frames(T) #modify {
@@ -497,6 +455,48 @@ welch_psd :: (x: [] $T, rate: float64, options := Welch_Options.{}) -> frequenci
 }
 
 #scope_module
+
+// What both [istft]s share. It takes the frames' parts: the official compiler doesn't match a Dsp_Frames(Complex64) with a parameter
+// of type `Dsp_Frames(Dsp_Complex(T))` ("Type wanted: Dsp_Frames; type given: Dsp_Complex(T=float64)", round 10).
+inverse_of_frames :: (data: [] Dsp_Complex($T), frame_count: int, width: int, options: Stft_Options, length: int) -> [] T {
+    n := options.n_fft;
+    hop := options.hop;
+    assert(frame_count == 0 || width == n / 2 + 1, "dsp.istft: the frames have % bins; n_fft % needs %", width, n, n / 2 + 1);
+    total := ifx frame_count then n + hop * (frame_count - 1) else 0;
+    y := NewArray(total, T);
+    defer array_free(y);
+    norm := NewArray(total, T);
+    defer array_free(norm);
+
+    s: Stft(T);
+    init(*s, options);
+    defer close(*s);
+    samples := NewArray(n, T, false);
+    defer array_free(samples);
+    for t: 0..frame_count - 1 {
+        bins: [] Dsp_Complex(T);
+        bins.data = data.data + t * width;
+        bins.count = width;
+        inverse_frame(*s, bins, samples);
+        start := t * hop;
+        for i: 0..n - 1 {
+            y[start + i] += samples[i];
+            norm[start + i] += s.window[i] * s.window[i];
+        }
+    }
+    // librosa divides wherever the squared-window sum is above the type's smallest normal number.
+    tiny :: #run smallest_normal(T);
+    for i: 0..total - 1 if norm[i] > tiny y[i] /= norm[i];
+
+    start := ifx options.center then n / 2 else 0;
+    count: int;
+    if length >= 0 count = length;
+    else count = max(0, total - start - (ifx options.center then n / 2 else 0));
+    result := NewArray(count, T);
+    available := min(count, max(0, total - start));
+    if available > 0 memcpy(result.data, y.data + start, available * size_of(T));
+    return result;
+}
 
 // The analysis window of an STFT: `window_length` points of `options.window`, centred in n_fft, as librosa pads it.
 stft_window :: ($T: Type, options: Stft_Options) -> [] T {
