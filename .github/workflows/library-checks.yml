@@ -4,9 +4,9 @@ name: library-checks
 on:
   push:
     branches: [trunk, "ci/next", "ci/nan-tests"]
-    paths: ["tests/exports/**", "tests/nan/**", "bindings/**/*.jai", "libs/**/*.jai", "ports/**/*.jai", "*/*/jai-libs.toml", ".github/workflows/library-checks.yml", ".github/actions/**"]
+    paths: ["tests/exports/**", "tests/nan/**", "tests/integration/**", "tests/demo/**", "tests/*.jai", "bindings/**/*.jai", "libs/**/*.jai", "ports/**/*.jai", "*/*/jai-libs.toml", ".github/workflows/library-checks.yml", ".github/actions/**"]
   pull_request:
-    paths: ["tests/exports/**", "tests/nan/**", "bindings/**/*.jai", "libs/**/*.jai", "ports/**/*.jai", "*/*/jai-libs.toml", ".github/workflows/library-checks.yml", ".github/actions/**"]
+    paths: ["tests/exports/**", "tests/nan/**", "tests/integration/**", "tests/demo/**", "tests/*.jai", "bindings/**/*.jai", "libs/**/*.jai", "ports/**/*.jai", "*/*/jai-libs.toml", ".github/workflows/library-checks.yml", ".github/actions/**"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -22,6 +22,6 @@ jobs:
         run: jaic build.jai -interp -- libs prebuilt-only
       - name: Each library's public names are the listed ones
         run: jaic tests/exports/check.jai
-      - name: No test that a NaN would pass on the official compiler
+      - name: No test that a NaN would pass
         if: ${{ !cancelled() }}
         run: jaic tests/nan/check.jai

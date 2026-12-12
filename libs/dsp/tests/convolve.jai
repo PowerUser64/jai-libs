@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 #import,dir "fft_golden";
 
@@ -81,7 +82,7 @@ partitioned_convolver_matches_direct_convolution :: (t: *Test) {
         worst: float64;
         for i: 0..n - 1 {
             want := ifx i >= block then reference[i - block] else 0;
-            worst = max(worst, abs(cast(float64) y[i] - want));
+            worst = max_or_nan(worst, abs(cast(float64) y[i] - want));
         }
         if !assert_that(worst, less_than(2.0e-5)) print("block %: worst error %\n", block, worst);
         // After reset the convolver gives the same output again, in place this time.

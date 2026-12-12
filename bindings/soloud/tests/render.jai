@@ -6,6 +6,7 @@
 #import "File";
 #import "String";
 #import "Extensions/Testing";
+#import "testkit";
 #import "soloud";
 
 RATE :: 44100;
@@ -41,7 +42,7 @@ rms :: (samples: [] float32, channels: int, channel: int, first := 0, last := -1
 
 peak :: (samples: [] float32) -> float64 {
     p: float64;
-    for samples p = max(p, abs(cast(float64) it));
+    for samples p = max_or_nan(p, abs(cast(float64) it));
     return p;
 }
 
@@ -67,7 +68,7 @@ frequency_of :: (samples: [] float32, channels: int, channel: int, rate: int = R
 worst_difference :: (out: [] float32, input: [] float32, gain: float64) -> float64 {
     worst: float64;
     frames := min(out.count / 2 - 1, input.count);
-    for i: 0..frames - 1 worst = max(worst, abs(cast(float64) out[(i + 1) * 2] - gain * cast(float64) input[i]));
+    for i: 0..frames - 1 worst = max_or_nan(worst, abs(cast(float64) out[(i + 1) * 2] - gain * cast(float64) input[i]));
     return worst;
 }
 
@@ -328,7 +329,7 @@ offline_mixing_leaves_denormals_alone :: (t: *Test) {
     // SoLoud sets flush-to-zero in the mixing thread unless told not to. Here that thread is the caller's.
     tiny: float32 = 1.0e-30;
     tiny *= 1.0e-10;
-    expect(tiny != 0);
+    assert_that(abs(tiny), greater_than(0));
 } @test
 
 // ---- Voices -----------------------------------------------------------------------------------------------------------
@@ -599,7 +600,7 @@ echo_repeats_an_impulse :: (t: *Test) {
     window_peak :: (out: [] float32, seconds: float64) -> float64 {
         center := cast(int) (seconds * RATE) + 100;
         p: float64;
-        for i: max(center - 90, 0)..center + 90 p = max(p, abs(cast(float64) out[i * 2]));
+        for i: max(center - 90, 0)..center + 90 p = max_or_nan(p, abs(cast(float64) out[i * 2]));
         return p;
     }
     expect(near(window_peak(out, 0), 1, 0.01));

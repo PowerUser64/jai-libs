@@ -31,7 +31,7 @@ output_length_is_the_ratio_rounded :: (t: *Test) {
         input := make_noise(float32, frames, channels);
         defer array_free(input);
         exact := frames * c.to / c.from;
-        if exact - floor(exact) == 0.5 continue;
+        if exact - floor(exact) == 0.5 continue; // no NaN: made of counts and rates
         expected := cast(int) floor(exact + 0.5);
         out, error := resample(input, c.from, c.to, channels);
         defer array_free(out);
@@ -191,8 +191,8 @@ types_convert_at_full_scale :: (t: *Test) {
     expect_equal(process(*r, input, *out), "");
     expect_equal(flush(*r, *out), "");
     expect_equal(out.count, 3675);
-    for i: 1000..2500 if abs(out[i] - 0.5) > 1.0e-5 {
-        expect(false, tprint("s16 16384 became % as float64, not 0.5", out[i]));
+    for i: 1000..2500 if !assert_that(abs(out[i] - 0.5), at_most(1.0e-5)) {
+        print("s16 16384 became % as float64, not 0.5\n", out[i]);
         break;
     }
     expect_equal(clips(r), 0);

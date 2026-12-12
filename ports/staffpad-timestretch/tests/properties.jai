@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "staffpad-timestretch";
 
 mono :: (signal: Signal, frames := ONE_SECOND) -> [] float32 {
@@ -166,7 +167,7 @@ core_at_ratio_one_returns_the_input_delayed :: (t: *Test) {
     }
     delay := latency_samples(*s) + 1; // found by searching; the nominal figure is one short for this feed pattern
     worst: float64 = 0;
-    for i: 8192..out.count - 8192 worst = max(worst, abs(cast(float64) out[i] - (16.0 / 17.0) * cast(float64) input[i - delay]));
+    for i: 8192..out.count - 8192 worst = max_or_nan(worst, abs(cast(float64) out[i] - (16.0 / 17.0) * cast(float64) input[i - delay]));
     if !assert_that(worst, less_than(1.0e-5)) print("worst %\n", worst);
 } @test
 
@@ -318,7 +319,7 @@ identical_channels_stay_identical :: (t: *Test) {
         // With no side signal, stereo is the mono path.
         single := stretch(input, setting);
         worst: float64 = 0;
-        for i: 0..single.count - 1 worst = max(worst, abs(cast(float64) left[i] - single[i]));
+        for i: 0..single.count - 1 worst = max_or_nan(worst, abs(cast(float64) left[i] - single[i]));
         if !assert_that(worst, less_than(1.0e-6)) print("ratio %: mono and stereo differ by %\n", setting, worst);
     }
 } @test

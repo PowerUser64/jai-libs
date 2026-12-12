@@ -31,6 +31,24 @@ blind_guard_in_an_or :: (t: *Test)   { x := measured(); expect((x == x || t != n
 blind_nan_limit :: (t: *Test)        { x := measured(); expect(x == x && abs(x - 1) < NOT_A_NUMBER); } @test
 blind_nan_written_out :: (t: *Test) { x := measured(); expect(x == x && x < 0h7ff80000_00000000); } @test
 blind_other_call :: (t: *Test)       { x := measured(); expect(x == x && sqrt(x - 2) < 2); } @test
+blind_whole_equal :: (t: *Test)      { if measured() == 1 return; expect(false); } @test
+blind_whole_itself :: (t: *Test)     { x := measured(); if x == x return; expect(false); } @test
+blind_ifx_equal :: (t: *Test)        { expect(ifx measured() == 1 then true else false); } @test
+blind_not_equal :: (t: *Test)        { expect(!(measured() != 1)); } @test
+blind_not_equal_beside :: (t: *Test) { same := true; if same && measured() != 1 same = false; expect(same); } @test
+blind_if_greater :: (t: *Test)       { if measured() > 2 expect(false); } @test
+blind_if_less :: (t: *Test)          { if 2 < measured() { print("off"); fail(t); } } @test
+blind_if_either :: (t: *Test)        { x := measured(); if x > 2 || x < 0 expect(false); } @test
+blind_if_in_a_loop :: (t: *Test)     { for 1..3 if abs(measured() - 1) > 0.5 { expect(false, "off"); break; } } @test
+blind_if_returns :: (t: *Test)       { expect(is_small_unless_more(measured())); } @test
+blind_if_counts :: (t: *Test)        { wrong := 0; if abs(measured() - 1) > 0.5 wrong += 1; expect_equal(wrong, 0); } @test
+blind_if_remembers :: (t: *Test)     { wrong := false; if 0.5 < abs(measured() - 1) wrong = true; expect(!wrong); } @test
+blind_if_found_another :: (t: *Test) { x := measured(); y := x + 1; if !(y == y) || x > 2 expect(false); } @test
+blind_max :: (t: *Test)              { worst: float64; for 1..3 worst = max(worst, measured()); assert_that(worst, less_than(2)); } @test
+blind_min :: (t: *Test)              { low: float64; for 1..3 low = min(measured(), low); assert_that(low, at_least(0)); } @test
+blind_without_a_reason :: (t: *Test) {
+    if measured() == 1 return; // no NaN: 
+} @test
 blind_required :: (t: *Test)         { require(measured() < 2); } @test
 
 sees_assert_that :: (t: *Test)       { assert_that(measured(), less_than(2)); } @test
@@ -42,6 +60,16 @@ sees_guarded :: (t: *Test)           { x := measured(); expect(x == x && x > 0 &
 sees_guarded_in_abs :: (t: *Test)    { x := measured(); expect(x == x && abs(x - 1) <= 0.5); } @test
 sees_guarded_turned_round :: (t: *Test) { x := measured(); expect(x == x && abs(1.5 - x) <= 0.5 && -x < 1); } @test
 sees_guarded_whole_number :: (t: *Test) { x := measured(); n := 3; expect(x == x && x < n); } @test
+sees_whole_not_equal :: (t: *Test)   { if measured() != 1 expect(false); } @test
+sees_not_of_equal :: (t: *Test)      { same := true; if same && !(measured() == 1) same = false; expect(same); } @test
+sees_excused :: (t: *Test) {
+    if measured() == 1 return; // no NaN: it's 1
+} @test
+sees_if_found :: (t: *Test)          { x := measured(); if !(x == x) || x > 2 || x < 0 expect(false); } @test
+sees_if_greater_is_right :: (t: *Test) { if measured() > 2 expect(true); } @test
+sees_crossings :: (t: *Test)         { n := 0; for 1..3 if measured() > 2 n += 1; expect_equal(n, 0); } @test
+sees_max_of_whole_numbers :: (t: *Test) { n := 0; for 1..3 n = max(n, it); expect_equal(n, 3); } @test
+sees_another_of_that_name :: (t: *Test) { is_small := true; expect(is_small); } @test
 sees_whole_numbers :: (t: *Test)     { n := 1; expect(n < 2 && n >= 0); } @test
 sees_helper :: (t: *Test)            { expect(is_small_or_fails(measured())); } @test
 sees_choice_of_signal :: (t: *Test)  { sum := 0.0; for 1..9 if measured() * it < 4 && it != 3 sum += 1; assert_that(sum, at_least(0)); } @test
@@ -49,4 +77,5 @@ sees_choice_of_signal :: (t: *Test)  { sum := 0.0; for 1..9 if measured() * it <
 check_level :: (x: float64) { expect(x > 0); }
 check_twice :: (x: float64) { check_level(x); check_level(x); }
 is_small :: (x: float64) -> bool { return x < 2; }
+is_small_unless_more :: (x: float64) -> bool { if x > 2 return false; return true; }
 is_small_or_fails :: (x: float64) -> bool { if x < 2 return true; return false; }

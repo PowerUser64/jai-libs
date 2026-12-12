@@ -160,6 +160,31 @@ describe_tolerance :: (tolerance: Testkit_Tolerance) -> string {
     return builder_to_string(*builder,, temp);
 }
 
+// The larger of two floats, or a NaN if either is one. For the worst of many errors: `max` loses a NaN that isn't the last.
+//
+// ```jai
+// #import "Math";
+// worst: float64;
+// for float64.[0.5, -2, 1] worst = max_or_nan(worst, abs(it));
+// assert(worst == 2);
+// ```
+max_or_nan :: (a: $T, b: T) -> T {
+    #assert(T == float32 || T == float64) "max_or_nan takes float32 or float64";
+    if is_nan(a) return a;
+    if is_nan(b) return b;
+    if a > b return a;
+    return b;
+} @UseResult
+
+// The smaller of two floats, or a NaN if either is one. See [max_or_nan].
+min_or_nan :: (a: $T, b: T) -> T {
+    #assert(T == float32 || T == float64) "min_or_nan takes float32 or float64";
+    if is_nan(a) return a;
+    if is_nan(b) return b;
+    if a < b return a;
+    return b;
+} @UseResult
+
 // Checks that `got` is within `tolerance` of `want`, reporting both, the error and the tolerance when it isn't.
 //
 // ```jai
@@ -220,7 +245,7 @@ ordered_bits :: (x: float64) -> s64 {
     return bits;
 }
 
-// By the bits, as whole numbers. What a comparison of floats says of a NaN on the official compiler depends on where it's written, and for `if a == b` it hasn't been shown: entry 49 of
+// By the bits, as whole numbers. What a comparison of floats says of a NaN on the official compiler depends on where it's written, and `if a == b` is true with one: entry 49 of
 // docs/OFFICIAL_JAI_COMPATIBILITY.md. So here a NaN is looked for before any comparison.
 is_nan :: (x: float64) -> bool {
     y := x;
@@ -238,7 +263,7 @@ element_close :: (got: $T, want: T, tolerance: Testkit_Tolerance) -> bool {
     nan_got := is_nan(got);
     nan_want := is_nan(want);
     if nan_got || nan_want return tolerance.nans_match && nan_got && nan_want;
-    if got == want return true; // jailint: allow(float_equality) exactly equal is always close
+    if got == want return true; // jailint: allow(float_equality) exactly equal is always close // no NaN: looked for before
 
     // An infinity that isn't equal is no finite distance from anything (and the bound below could overflow to one).
     if is_infinite(got) || is_infinite(want) return false;
@@ -253,15 +278,15 @@ element_close :: (got: $T, want: T, tolerance: Testkit_Tolerance) -> bool {
 
 element_error :: (got: $T, want: T) -> float64 {
     if is_nan(got) || is_nan(want) return FLOAT64_INFINITY;
-    if got == want return 0; // jailint: allow(float_equality) also covers equal infinities
+    if got == want return 0; // jailint: allow(float_equality) also covers equal infinities // no NaN: looked for before
     return abs(cast(float64) got - cast(float64) want);
 }
 
 relative_error :: (got: $T, want: T, error: float64) -> float64 {
-    if error == 0 return 0;
+    if error == 0 return 0; // no NaN: looked for before
     magnitude := abs(cast(float64) want);
     if is_nan(magnitude) return magnitude;
-    if magnitude == 0 return FLOAT64_INFINITY;
+    if magnitude == 0 return FLOAT64_INFINITY; // no NaN: looked for before
     return error / magnitude;
 }
 

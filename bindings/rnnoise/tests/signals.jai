@@ -5,6 +5,7 @@
 // every platform, and the inputs the oracle saw are the inputs the tests make.
 
 #import "Basic";
+#import "testkit";
 #import "Math";
 
 SR :: 48000;
@@ -106,7 +107,7 @@ speech_like :: (count: int) -> [] float64 {
         result[i] = out * envelope;
     }
     peak: float64 = 0;
-    for result peak = max(peak, abs(it));
+    for result peak = max_or_nan(peak, abs(it));
     for *result it.* *= 0.3 / peak;
     return result;
 }

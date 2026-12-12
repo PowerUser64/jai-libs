@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 
 // From tools/oracle/oversample.py (SciPy).
@@ -118,7 +119,7 @@ click_db :: (y: [] float32) -> float64 {
     peak: float64;
     for y {
         h := tick(*f, it);
-        if it_index > 4800 && abs(h) > peak peak = abs(h);
+        if it_index > 4800 peak = max_or_nan(peak, cast(float64) abs(h));
     }
     return 20 * log(peak / 0.5 + 1.0e-12) / log(cast(float64) 10);
 }
@@ -842,11 +843,11 @@ ramps_stay_bounded :: (t: *Test) {
         process(*noise, x);
         f := ifx block & 1 then 20000.0 else 20.0;
         process_ramped(*b, x, y, design_rbj(.LOWPASS, f, RATE, q));
-        for y worst_b = max(worst_b, abs(it));
+        for y worst_b = max_or_nan(worst_b, abs(it));
         process_ramped(*s, x, y, f, q);
-        for y worst_s = max(worst_s, abs(it));
+        for y worst_s = max_or_nan(worst_s, abs(it));
         process_ramped(*c, x, y, design_chebyshev1(4, 1, f, RATE));
-        for y worst_c = max(worst_c, abs(it));
+        for y worst_c = max_or_nan(worst_c, abs(it));
         set_coefficients(*stepped, design_chebyshev1(4, 1, f, RATE));
         process(*stepped, x, y);
         for y if !(it == it && abs(it) < 1000) worst_stepped = 1;

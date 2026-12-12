@@ -1,7 +1,8 @@
-// Checks of numbers that a NaN fails, on both compilers: `assert_that(error, less_than(0.01))`. They have the names and the meaning of those in Jacket's `Extensions/Testing`.
+// Checks of numbers that a NaN fails, on both compilers: `assert_that(error, less_than(0.01))`. They have the names of those in Jacket's `Extensions/Testing`, and
+// the meaning, except for whole numbers: they're compared as float64s here, so above 2^53 two that differ can count as equal. Use expect_equal, or `expect(a < b)`, which is right for whole numbers.
 //
 // `expect(error < 0.01)` doesn't do for floats: on the official compiler a comparison with a NaN by <, <=, > or >= is true as an argument (rounds 8 and 9). It's right as the whole
-// condition of an `if`, so each comparison here is one. Whether `if a == b` is right there with a NaN hasn't been shown, so is_nan asks the bits.
+// condition of an `if`, so each comparison here is one. `if a == b` is true there with a NaN (round 11), so is_nan asks the bits.
 
 // What [assert_that] wants of a number. Made by [less_than], [at_most], [greater_than] and [at_least].
 Matcher :: struct {

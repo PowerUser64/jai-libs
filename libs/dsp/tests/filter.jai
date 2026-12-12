@@ -5,6 +5,7 @@
 #import "Math";
 #import "Random";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 
 biquad_matches_the_difference_equation :: (t: *Test) {
@@ -150,7 +151,7 @@ filtfilt_has_zero_phase :: (t: *Test) {
     one := sosfilt(sos, x);
     defer array_free(one);
     worst: float64;
-    for 1000..2999 worst = max(worst, abs(one[it] - g * x[it]));
+    for 1000..2999 worst = max_or_nan(worst, abs(one[it] - g * x[it]));
     assert_that(worst, greater_than(0.1));
 } @test
 
@@ -207,10 +208,10 @@ svf_stays_bounded_under_fast_cutoff_sweeps :: (t: *Test) {
         x := random_get_within_range(-1, 1);
         set_cutoff(*s, fc);
         y := tick(*s, x);
-        svf_peak = max(svf_peak, abs(cast(float64) y));
+        svf_peak = max_or_nan(svf_peak, abs(cast(float64) y));
         set_coefficients(*b, design_rbj(.LOWPASS, fc, rate, q));
         z := tick(*b, x);
-        if !is_nan(z) biquad_peak = max(biquad_peak, abs(cast(float64) z));
+        if !is_nan(z) biquad_peak = max_or_nan(biquad_peak, abs(cast(float64) z));
         else biquad_peak = FLOAT64_INFINITY;
     }
     log("peak under the sweep: Svf %, direct-form Biquad %", svf_peak, biquad_peak);
@@ -255,7 +256,7 @@ dc_blocker_removes_dc :: (t: *Test) {
     peak, mean: float64;
     for n: 48000..48000 + 4799 {
         y := tick(*d, 0.5 + 0.25 * sin(TAU64 * 1000 * n / 48000));
-        peak = max(peak, abs(y));
+        peak = max_or_nan(peak, abs(y));
         mean += y / 4800;
     }
     expect_near(mean, 0, 1.0e-4);

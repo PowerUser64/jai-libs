@@ -502,7 +502,7 @@ expect_same_output :: (t: *Test, a: Faust_Factory, b: Faust_Factory, tolerance: 
     out_x, out_y: [256] float32;
     expect(compute(*x, .[input], .[out_x]));
     expect(compute(*y, .[input], .[out_y]));
-    for 0..255 if abs(out_x[it] - out_y[it]) > tolerance expect(false, tprint("sample %: % vs %", it, out_x[it], out_y[it]));
+    for 0..255 if !assert_that(abs(out_x[it] - out_y[it]), at_most(tolerance)) print("sample %: % vs %\n", it, out_x[it], out_y[it]);
 }
 
 SAVED_SOURCE :: "import(\"stdfaust.lib\"); process = fi.lowpass(2, hslider(\"cut\", 1000, 20, 8000, 1));";
@@ -592,7 +592,7 @@ interpreter_matches_llvm :: (t: *Test) {
     expect(compute(*b, .[input], .[out_b]));
     // Two compilers: the same order of operations but not always the same rounding.
     for out_a { if !assert_that(abs(it - out_b[it_index]), less_than(1.0e-5)) print("sample %: % vs %\n", it_index, it, out_b[it_index]); }
-    expect(out_a[1000] != 0);
+    assert_that(abs(out_a[1000]), greater_than(0));
 } @test
 
 // ---- Standard library -------------------------------------------------------------------------------------------------

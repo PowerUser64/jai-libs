@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 
 // Every sample comes back exactly `delay` writes later, for each delay up to the maximum, and delays past it clamp.
@@ -119,8 +120,8 @@ delay_modulated_reads_follow_the_delay :: (t: *Test) {
         d := 10 + 20 * cast(float64) n / 2000;
         if n < 40 continue;
         want := sin(W * (n - d));
-        worst_linear = max(worst_linear, abs(read_linear(*line, d) - want));
-        worst_cubic = max(worst_cubic, abs(read_cubic(*line, d) - want));
+        worst_linear = max_or_nan(worst_linear, abs(read_linear(*line, d) - want));
+        worst_cubic = max_or_nan(worst_cubic, abs(read_cubic(*line, d) - want));
     }
     // Linear's error is at most w²/8 for a unit sine, cubic's about w⁴ · 3/128.
     if !assert_that(worst_linear, less_than(W * W / 8 + 1.0e-12)) print("linear's worst error %\n", worst_linear);

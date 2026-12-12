@@ -427,7 +427,7 @@ surround_keeps_each_channel :: (t: *Test) {
         defer array_free(x);
         tail := array_view(x, 4800, 38400);
         expect_near(db(amplitude_at(tail, tones[c], 48000)), db(0.3), 1, );
-        for other: tones if other != tones[c] && other > 100 && c != 5
+        for other: tones if !(other == tones[c]) && other > 100 && c != 5
             if !assert_that(amplitude_at(tail, other, 48000), less_than(0.03)) print("channel % has % Hz in it\n", c, other);
     }
 } @test

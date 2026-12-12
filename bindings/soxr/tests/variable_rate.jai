@@ -127,6 +127,6 @@ reset_returns_to_one :: (t: *Test) {
     expect_equal(flush(*fresh, *expected), "");
     expect_equal(again.count, expected.count);
     differs := again.count != expected.count;
-    for again if !differs && it != expected[it_index] differs = true;
+    for again if !differs && !(it == expected[it_index]) differs = true;
     expect(!differs, "a reset variable-rate resampler gave different output from a new one");
 } @test

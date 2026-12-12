@@ -8,6 +8,9 @@
 // A name is public if a program that imports only that module has it. All words of the library's own files are tried, so nothing has to be declared in a particular way to be
 // found. What a module imports without a name doesn't become public through it. Each is tried for Linux, Windows and macOS. The raw C modules, `x/c`, are left out: they're
 // generated, and meant to be public as a whole.
+//
+// What it passes over: a name that isn't written as one word in the library's files, as when #insert puts it together; one that every program has already, or that's in KEYWORDS below;
+// another overload of a name that's listed, and operators; members of a struct or an enum; and what a name is or means, beyond "a module" and "a variable".
 #import "Basic";
 #import "Compiler";
 #import "File";

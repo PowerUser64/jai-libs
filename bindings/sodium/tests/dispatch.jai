@@ -42,7 +42,7 @@ fastest_of_each :: (fs: [3] Chacha20_Stream, buffers: [3] [] u8, rounds := 15) -
         for f, index: fs {
             start := seconds_since_init();
             f(buffers[index].data, cast(u64) buffers[index].count, nonce.data, key.data);
-            best[index] = min(best[index], seconds_since_init() - start);
+            best[index] = min(best[index], seconds_since_init() - start); // no NaN: the clock
         }
     }
     return best;

@@ -28,7 +28,8 @@ already have `..`), and `libs/testkit/**` to the paths of its workflow, so a cha
 passes, so equal infinities match; NaN matches nothing unless `nans_match`. `expect_close` and `require_close` check one
 float; `expect_all_close` and `require_all_close` check slices, and a failure says how many elements were beyond
 tolerance, and the worst one's index, values, absolute and relative error and ULPs. `compare_close` returns the same
-facts as a `Testkit_Closeness` without reporting; `ulp_distance` and `is_close` are the pieces.
+facts as a `Testkit_Closeness` without reporting; `ulp_distance` and `is_close` are the pieces. `max_or_nan` and
+`min_or_nan` are for `worst = max_or_nan(worst, error)`: with `max`, a NaN in the middle is lost, and the check passes.
 
 **Golden files** (`golden.jai`). `expect_golden_text` (line endings ignored, line diff on failure),
 `expect_golden_bytes`, and `expect_golden_floats` (raw little-endian float32 or float64, as NumPy's `tofile` writes,

@@ -2,6 +2,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "chromaprint";
 
 identical_input_gives_identical_output :: (t: *Test) {
@@ -154,11 +155,11 @@ unrelated_audio_scores_low :: (t: *Test) {
     for i: 0..SONGS - 1 {
         for j: i + 1..SONGS - 1 {
             score := similarity(prints[i].raw, prints[j].raw);
-            highest = max(highest, score);
+            highest = max_or_nan(highest, score);
             if !assert_that(score, less_than(CHROMAPRINT_MATCH_SCORE)) print("songs % and %: score %\n", i, j, score);
         }
         score := similarity(prints[i].raw, noise_print.raw);
-        highest = max(highest, score);
+        highest = max_or_nan(highest, score);
         if !assert_that(score, less_than(CHROMAPRINT_MATCH_SCORE)) print("song % and noise: score %\n", i, score);
     }
     print("highest score between unrelated audio: %\n", highest);

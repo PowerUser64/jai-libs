@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "String";
 #import "dsp";
 
@@ -234,10 +235,10 @@ oversampler_delivers_its_attenuation :: (t: *Test) {
             f := it_index / cast(float64) BASE; // In cycles per base-rate sample
             level := abs(it) / factor;
             nearest := floor(f + 0.5);
-            if nearest == 0 {
-                if f <= edge worst_ripple = max(worst_ripple, abs(level - 1));
+            if nearest == 0 { // no NaN: made of a count
+                if f <= edge worst_ripple = max_or_nan(worst_ripple, abs(level - 1));
             } else if abs(f - nearest) <= edge {
-                worst_image = max(worst_image, level);
+                worst_image = max_or_nan(worst_image, level);
             }
         }
         limit := pow(cast(float64) 10, -attenuation_db / 20);
@@ -334,7 +335,7 @@ oversampler_rejects_aliases :: (t: *Test) {
             reset(*os);
             downsample(*os, high, y);
             peak: float64;
-            for i: 1024..2047 peak = max(peak, abs(y[i]));
+            for i: 1024..2047 peak = max_or_nan(peak, abs(y[i]));
             if !assert_that(peak, at_most(1.05 * limit)) print("factor %, % of the high rate: % dB\n", factor, f, 20 * log(peak) / log(cast(float64) 10));
         }
     }

@@ -60,6 +60,7 @@ Testkit :: #import "testkit";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../../bindings/ffmpeg/examples/sample.jai";
 #load "../loudness_match.jai";
+#load "../number_checks.jai";
 
 checks := 0;
 failures := 0;
@@ -181,8 +182,8 @@ test_sherpa :: () {
     defer Sherpa.close(*wave);
     check(wave.samples.count == N && wave.sample_rate == 16000, "sherpa-onnx: wave shape");
     largest: float32;
-    for wave.samples largest = max(largest, abs(it - samples[it_index]));
-    check(largest < 0.001, "sherpa-onnx: samples within 16-bit rounding");
+    for wave.samples largest = Testkit.max_or_nan(largest, abs(it - samples[it_index]));
+    check(is_below(largest, 0.001), "sherpa-onnx: samples within 16-bit rounding");
 }
 
 // sherpa-onnx's neural networks run in this process beside onnxruntime's, ggml's and everyone's C++ runtimes: Silero's
@@ -202,7 +203,7 @@ hears_the_address :: (detector: Sherpa.Vad) -> bool, heard: string {
     for segments {
         if same && (it.start != EXPECTED[it_index * 2] || it.samples.count != EXPECTED[it_index * 2 + 1]) same = false;
         // Each segment holds the recording's own samples.
-        if same && (address.samples[it.start + 1000] != it.samples[1000] || it.samples[1000] == 0) same = false;
+        if same && (!(address.samples[it.start + 1000] == it.samples[1000]) || it.samples[1000] == 0) same = false;
         print_to_builder(*heard, "% + %, ", it.start, it.samples.count);
     }
     return same, tprint("%1%2", builder_to_string(*heard,, temp), error);
@@ -273,12 +274,12 @@ test_ffmpeg :: () {
                 blue  := (x + y) & 255;
                 off += abs(row[x] - (16 + (65.481 * red + 128.553 * green + 24.966 * blue) / 255));
             }
-            worst_row = max(worst_row, off / WIDTH);
+            worst_row = Testkit.max_or_nan(worst_row, off / WIDTH);
         }
         count += 1;
     }
     check(count == 50, tprint("ffmpeg: decoded % video frames, expected 2 s at 25 fps", count));
-    check(count && worst_row < 5, tprint("ffmpeg: every row of every decoded picture is the one drawn (the worst is off by % of 219 levels on average)", worst_row));
+    check(count && is_below(worst_row, 5), tprint("ffmpeg: every row of every decoded picture is the one drawn (the worst is off by % of 219 levels on average)", worst_row));
 
     db := Sqlite.open_sqlite(":memory:");
     defer Sqlite.close(*db);
@@ -322,10 +323,10 @@ test_faust :: () {
     peak: float32;
     crossings := 0;
     for samples {
-        peak = max(peak, abs(it));
+        peak = Testkit.max_or_nan(peak, abs(it));
         if it_index && (samples[it_index - 1] < 0) != (it < 0) crossings += 1;
     }
-    check(peak > 0.99 && peak <= 1.001, "faust: oscillator peak near 1");
+    check(is_above(peak, 0.99) && is_at_most(peak, 1.001), "faust: oscillator peak near 1");
     check(abs(crossings - 880) <= 2, tprint("faust: one second at 440 Hz has about 880 zero crossings (%)", crossings));
 
     path := tprint("%.tone.wav", HERE);
@@ -340,8 +341,8 @@ test_faust :: () {
     for frame: audio_frames(*media) if frame.sample_format == .S16 array_add(*decoded, ..audio_samples(frame, s16));
     check(decoded.count == RATE, tprint("ffmpeg: decoded % 16-bit samples, expected %", decoded.count, RATE));
     sine_error: float64;
-    for samples sine_error = max(sine_error, abs(it - sin(TAU64 * 440 * it_index / RATE)));
-    check(sine_error < 0.001, tprint("faust: every sample is the sine's (within %)", sine_error));
+    for samples sine_error = Testkit.max_or_nan(sine_error, abs(it - sin(TAU64 * 440 * it_index / RATE)));
+    check(is_below(sine_error, 0.001), tprint("faust: every sample is the sine's (within %)", sine_error));
     // sherpa-onnx writes 16 bits as x * 32767, truncated.
     written := NewArray(RATE, s16,, temp);
     for samples written[it_index] = cast(s16) (clamp(it, -1, 1) * 32767);
@@ -373,9 +374,9 @@ test_soloud :: () {
     SECONDS :: 21230.0 / 11025;
     EIGHTHS :: float64.[0.1238, 0.0734, 0.1701, 0.1052, 0.0077, 0.1575, 0.1410, 0.1721];
     // render_until_finished stops at the end of a block, so it can be up to one early or late.
-    check(abs(spoken.count - SECONDS * 48000) <= 2048, tprint("soloud: % s of speech, as upstream's synthesizer makes", spoken.count / 48000.0));
+    check(is_at_most(abs(spoken.count - SECONDS * 48000), 2048), tprint("soloud: % s of speech, as upstream's synthesizer makes", spoken.count / 48000.0));
     match := loudness_match(spoken, cast(int) (SECONDS * 48000), EIGHTHS);
-    check(match > 0.995, tprint("soloud: each eighth of it as loud as upstream's (cosine %)", match));
+    check(is_above(match, 0.995), tprint("soloud: each eighth of it as loud as upstream's (cosine %)", match));
 }
 
 // Chromaprint matches a recording to a quieter copy of itself, and tells it apart from a different tone.
@@ -407,8 +408,8 @@ test_chromaprint :: () {
     defer Print.free_fingerprint(*c);
     same := Print.similarity(a.raw, b.raw);
     different := Print.similarity(a.raw, c.raw);
-    check(same > 0.95, tprint("chromaprint: a quieter copy matches (%)", same));
-    check(different < same - 0.1, tprint("chromaprint: a different tone scores lower (%)", different));
+    check(is_above(same, 0.95), tprint("chromaprint: a quieter copy matches (%)", same));
+    check(is_below(different, same - 0.1), tprint("chromaprint: a different tone scores lower (%)", different));
 }
 
 // soxr: a sine resampled to a new rate is the same sine, sampled there.
@@ -419,8 +420,8 @@ test_soxr :: () {
     defer array_free(out);
     check(error == "" && out.count == 48000, "soxr: one second at 48 kHz");
     worst: float64;
-    for i: 4800..43199 worst = max(worst, abs(out[i] - 0.5 * sin(TAU64 * 1000 * i / 48000.0)));
-    check(worst < 1.0e-4, "soxr: the analytic sine at the new rate");
+    for i: 4800..43199 worst = Testkit.max_or_nan(worst, abs(out[i] - 0.5 * sin(TAU64 * 1000 * i / 48000.0)));
+    check(is_below(worst, 1.0e-4), "soxr: the analytic sine at the new rate");
 }
 
 // ebur128: EBU Tech 3341's first two cases, a 1 kHz stereo sine at -23 and -33 dBFS.
@@ -433,8 +434,8 @@ test_ebur128 :: () {
         check(error.kind == .NONE, "ebur128: measure");
         return summary.integrated;
     }
-    check(abs(measure(-23) - -23) < 0.1, "ebur128: EBU Tech 3341 case 1 is -23 LUFS");
-    check(abs(measure(-33) - -33) < 0.1, "ebur128: 10 dB quieter is -33 LUFS");
+    check(is_below(abs(measure(-23) - -23), 0.1), "ebur128: EBU Tech 3341 case 1 is -23 LUFS");
+    check(is_below(abs(measure(-33) - -33), 0.1), "ebur128: 10 dB quieter is -33 LUFS");
 }
 
 // zstd: a frame made by the zstd program (printf 'Hello, zstd!' > f && zstd -19 --check f).
@@ -455,7 +456,7 @@ test_box2d :: () {
     Box2d.create_shape(body, Box2d.B2_Circle.{radius = 0.5});
     for 1..60 Box2d.step(world, 1.0 / 60, 4);
     // 100 - g/2 - g*h/2 with h = 1/240
-    check(abs(Box2d.position(body).y - 94.97917) < 0.001, "box2d: free fall after one second");
+    check(is_below(abs(Box2d.position(body).y - 94.97917), 0.001), "box2d: free fall after one second");
 }
 
 // tree-sitter: a query finds the two parameters of a C function.
@@ -523,7 +524,7 @@ test_onnxruntime :: () {
     check(!error.kind && outputs.count == 1, "onnxruntime: run");
     if error.kind || !outputs.count return;
     y:, error = Ort.tensor_data(outputs[0], float32);
-    check(!error.kind && y.count == 4 && abs(y[0] - 2.35) < 1.0e-5 && abs(y[1] - 3.8) < 1.0e-5 && abs(y[2] - 2.1) < 1.0e-5 && abs(y[3] - 0.05) < 1.0e-5, "onnxruntime: Y = X W + b");
+    check(!error.kind && y.count == 4 && is_below(abs(y[0] - 2.35), 1.0e-5) && is_below(abs(y[1] - 3.8), 1.0e-5) && is_below(abs(y[2] - 2.1), 1.0e-5) && is_below(abs(y[3] - 0.05), 1.0e-5), "onnxruntime: Y = X W + b");
 }
 
 ORT_LINEAR :: u8.[
@@ -607,8 +608,8 @@ test_miniaudio :: () {
     defer Audio.free_decoded_audio(*decoded);
     check(!wav_error && decode_error.kind == .NONE && decoded.frames == N && decoded.channels == 1 && decoded.sample_rate == 16000, "miniaudio: decodes sherpa-onnx's WAV");
     worst: float64;
-    for decoded.samples worst = max(worst, abs(it - tone[it_index]));
-    check(decoded.samples.count == N && worst < 2.0 / 32768, tprint("miniaudio: within 16-bit rounding of the sine (% LSB)", worst * 32768));
+    for decoded.samples worst = Testkit.max_or_nan(worst, abs(it - tone[it_index]));
+    check(decoded.samples.count == N && is_below(worst, 2.0 / 32768), tprint("miniaudio: within 16-bit rounding of the sine (% LSB)", worst * 32768));
 }
 
 // kbtextshape: what HarfBuzz 15.0.0 gives for the same text and font (bindings/kbtextshape/tests/golden.jai). Then the
@@ -699,7 +700,7 @@ test_opus :: () {
         array_add(*decoded, ..out);
     }
     delay := Testkit.signal_delay(array_view(input, 4800, 9600), array_view(decoded, 4800, 9600 + 600), 600);
-    check(delay.samples == 312 && delay.correlation > 0.9, tprint("testkit: the decoder lags by the lookahead (% samples, correlation %)", delay.samples, delay.correlation));
+    check(delay.samples == 312 && is_above(delay.correlation, 0.9), tprint("testkit: the decoder lags by the lookahead (% samples, correlation %)", delay.samples, delay.correlation));
 
     if !faust_tone.count { check(false, "opus: no tone from Faust"); return; }
     path := tprint("%.tone.opus", HERE);
@@ -720,10 +721,10 @@ test_opus :: () {
     // Pre-skip took out the encoder's delay exactly. The tone repeats every 109 samples, so look within 40 either way.
     if heard.count == RATE {
         lag := Testkit.signal_delay(array_view(faust_tone, 4800, 24000), array_view(heard, 4800, 24000), 40);
-        check(lag.samples == 0 && lag.correlation > 0.99, tprint("testkit: no lag between Faust's tone and FFmpeg's decoding (% samples, correlation %)", lag.samples, lag.correlation));
+        check(lag.samples == 0 && is_above(lag.correlation, 0.99), tprint("testkit: no lag between Faust's tone and FFmpeg's decoding (% samples, correlation %)", lag.samples, lag.correlation));
     }
     frequency, amplitude := Testkit.signal_dominant_frequency(heard, RATE);
-    check(abs(frequency - 440) < 0.5 && amplitude > 0.9 && amplitude < 1.1, tprint("testkit: FFmpeg's decoding is 440 Hz at about 1 (% Hz, %)", frequency, amplitude));
+    check(is_below(abs(frequency - 440), 0.5) && is_above(amplitude, 0.9) && is_below(amplitude, 1.1), tprint("testkit: FFmpeg's decoding is 440 Hz at about 1 (% Hz, %)", frequency, amplitude));
 }
 
 // rnnoise: the built-in model is upstream's (size and FNV-1a of dump_weights_blob's output, tests/golden), and it
@@ -755,7 +756,7 @@ test_rnnoise :: () {
         return sum / (x.count - x.count / 2);
     }
     drop := 10 * log(power(noisy) / power(out)) / log(10.0);
-    check(drop >= 25, tprint("rnnoise: a steady tone in noise comes out at least 25 dB down (% dB)", drop));
+    check(is_at_least(drop, 25), tprint("rnnoise: a steady tone in noise comes out at least 25 dB down (% dB)", drop));
 }
 
 // ggml: a matrix product worked out by hand, on the CPU backend that whisper and llama share.
@@ -911,16 +912,16 @@ test_audio_plugin :: () {
 // dsp: Faust's 440 Hz oscillator, one second long, is one bin of a real FFT, with half the length as its magnitude.
 test_dsp :: () {
     print("      dsp %\n", Dsp.dsp_version());
-    check(abs(Dsp.db_to_amplitude(-20.0) - 0.1) < 1.0e-12, "dsp: -20 dB is 0.1");
+    check(is_below(abs(Dsp.db_to_amplitude(-20.0) - 0.1), 1.0e-12), "dsp: -20 dB is 0.1");
     if !faust_tone.count { check(false, "dsp: no tone from Faust"); return; }
     spectrum := Dsp.rfft(faust_tone);
     defer array_free(spectrum);
     peak := 0;
     for spectrum if Dsp.abs(it) > Dsp.abs(spectrum[peak]) peak = it_index;
     magnitude := Dsp.abs(spectrum[440]) / (faust_tone.count / 2);
-    check(spectrum.count == 24001 && peak == 440 && abs(magnitude - 1) < 0.01, tprint("dsp: the spectrum peaks at 440 Hz with magnitude 1 (bin %, %)", peak, magnitude));
+    check(spectrum.count == 24001 && peak == 440 && is_below(abs(magnitude - 1), 0.01), tprint("dsp: the spectrum peaks at 440 Hz with magnitude 1 (bin %, %)", peak, magnitude));
     frequency, amplitude := Testkit.signal_dominant_frequency(faust_tone, 48000);
-    check(abs(frequency - 440) < 0.05 && abs(amplitude - 1) < 0.01, tprint("testkit: the same tone measures 440 Hz at 1 (% Hz, %)", frequency, amplitude));
+    check(is_below(abs(frequency - 440), 0.05) && is_below(abs(amplitude - 1), 0.01), tprint("testkit: the same tone measures 440 Hz at 1 (% Hz, %)", frequency, amplitude));
 }
 
 // uniform: a date's groups, rearranged, and a pattern it refuses.

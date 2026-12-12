@@ -3,6 +3,7 @@
 #import "String";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "ggml";
 C :: #import "ggml/c";
 
@@ -227,14 +228,14 @@ every_cpu_variant_multiplies_quantized_weights :: (t: *Test) {
                     base = got;
                     base_name = variant.name;
                     worst := 0.0;
-                    for got worst = max(worst, abs(it - exact[it_index]));
+                    for got worst = max_or_nan(worst, abs(it - exact[it_index]));
                     // Q4_0 keeps 4 bits a weight; the sums are of 256 terms of size up to 0.5.
                     limit := ifx type == .Q4_0 then 0.5 else 0.05;
                     if !assert_that(worst, less_than(limit)) print("% % % rows %: off the exact product by %\n", variant.name, type, buffer_name, N, worst);
                     continue;
                 }
                 worst := 0.0;
-                for got worst = max(worst, abs(it - base[it_index]));
+                for got worst = max_or_nan(worst, abs(it - base[it_index]));
                 if !assert_that(worst, less_than(0.01)) print("% % in % rows %: differs from % by %\n", variant.name, type, buffer_name, N, base_name, worst);
             }
         }

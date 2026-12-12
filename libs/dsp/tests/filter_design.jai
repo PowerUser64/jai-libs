@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 
 #load "golden/filters.jai";
@@ -25,9 +26,9 @@ iir_sections_match_scipy :: (t: *Test) {
             want := float64.[row[0], row[1], row[2], row[4], row[5]];
             for j: 0..4 {
                 e := abs(got[j] - want[j]) / ifx j < 3 then scale_b else scale_a;
-                worst = max(worst, e);
-                if e > 1.0e-9 {
-                    expect(false, tprint("%: section % coefficient % is %, SciPy has %", name, it_index, j, got[j], want[j]));
+                worst = max_or_nan(worst, e);
+                if !assert_that(e, at_most(1.0e-9)) {
+                    print("%: section % coefficient % is %, SciPy has %\n", name, it_index, j, got[j], want[j]);
                     break s;
                 }
             }
@@ -42,7 +43,7 @@ iir_impulse_responses_match_scipy :: (t: *Test) {
         sos := design_golden(c);
         name := tprint("%(%) % order % at % Hz", c.family, c.param, c.kind, c.order, c.rate);
         peak: float64 = 0.0;
-        for c.impulse peak = max(peak, abs(it));
+        for c.impulse peak = max_or_nan(peak, abs(it));
         f64: Sos_Filter(float64);
         f32: Sos_Filter(float32);
         init(*f64, sos);
@@ -51,15 +52,15 @@ iir_impulse_responses_match_scipy :: (t: *Test) {
             x := ifx i == 0 then 1.0 else 0.0;
             e64 := abs(tick(*f64, x) - want) / peak;
             e32 := abs(cast(float64) tick(*f32, cast(float32) x) - want) / peak;
-            worst64 = max(worst64, e64);
-            worst32 = max(worst32, e32);
-            if e64 > 1.0e-9 {
-                expect(false, tprint("%: float64 sample % off by % of the peak", name, i, e64));
+            worst64 = max_or_nan(worst64, e64);
+            worst32 = max_or_nan(worst32, e32);
+            if !assert_that(e64, at_most(1.0e-9)) {
+                print("%: float64 sample % off by % of the peak\n", name, i, e64);
                 break;
             }
             // float32 coefficients move the poles of these filters by up to about 1e-7; the response follows.
-            if e32 > 1.0e-4 {
-                expect(false, tprint("%: float32 sample % off by % of the peak", name, i, e32));
+            if !assert_that(e32, at_most(1.0e-4)) {
+                print("%: float32 sample % off by % of the peak\n", name, i, e32);
                 break;
             }
         }
@@ -254,8 +255,8 @@ fir_matches_scipy_firwin :: (t: *Test) {
         name := tprint("% taps %", c.taps, c.kind);
         if !expect(!error, tprint("%: %", name, error)) continue;
         if !expect_equal(h.count, c.h.count, name) continue;
-        for c.h if abs(h[it_index] - it) > 1.0e-12 {
-            expect(false, tprint("%: tap % is %, SciPy has %", name, it_index, h[it_index], it));
+        for c.h if !assert_that(abs(h[it_index] - it), at_most(1.0e-12)) {
+            print("%: tap % is %, SciPy has %\n", name, it_index, h[it_index], it);
             break;
         }
     }

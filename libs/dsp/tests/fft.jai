@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 #import,dir "fft_golden";
 
@@ -36,13 +37,13 @@ fill_test_signal :: (x: [] Dsp_Complex($T), seed: u64) {
 
 max_error :: (a: [] Dsp_Complex($T), b: [] Complex64) -> float64 {
     worst: float64 = 0;
-    for a worst = max(worst, abs(Complex64.{ cast(float64) it.re, cast(float64) it.im } - b[it_index]));
+    for a worst = max_or_nan(worst, abs(Complex64.{ cast(float64) it.re, cast(float64) it.im } - b[it_index]));
     return worst;
 }
 
 peak_of :: (a: [] Complex64) -> float64 {
     m: float64 = 0;
-    for a m = max(m, abs(it));
+    for a m = max_or_nan(m, abs(it));
     return m;
 }
 
@@ -135,7 +136,7 @@ fft_bluestein_and_large_sizes_round_trip :: (t: *Test) {
         fft_forward(*plan, x, y);
         fft_inverse(*plan, y);
         worst: float64 = 0;
-        for y worst = max(worst, cast(float64) abs(it - x[it_index]));
+        for y worst = max_or_nan(worst, cast(float64) abs(it - x[it_index]));
         if !assert_that(worst, less_than(1.0e-5)) print("float32 n %: round trip error %\n", n, worst);
     }
 } @test
@@ -203,7 +204,7 @@ rfft_round_trips :: (t: *Test) {
         y := NewArray(n, float64,, temp);
         fft_inverse(*plan, bins, y);
         worst: float64 = 0;
-        for y worst = max(worst, abs(it - x[it_index]));
+        for y worst = max_or_nan(worst, abs(it - x[it_index]));
         if !assert_that(worst, less_than(1.0e-13)) print("n %: error %\n", n, worst);
     }
 } @test

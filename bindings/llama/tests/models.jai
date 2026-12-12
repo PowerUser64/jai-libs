@@ -10,6 +10,7 @@
 #import "File_Utilities";
 #import "Extensions/Environment";
 #import "Extensions/Testing";
+#import "testkit";
 #import "ggml";
 #import "llama";
 
@@ -228,7 +229,7 @@ embeds_as_upstream :: (t: *Test) {
     require(error.kind == .NONE, error_text(error));
     require(e.count == EMBEDDING.count, tprint("% values", e.count));
     worst: float64 = 0;
-    for e worst = max(worst, abs(cast(float64) it - EMBEDDING[it_index]));
+    for e worst = max_or_nan(worst, abs(cast(float64) it - EMBEDDING[it_index]));
     // This input sits on a rounding tie (see golden.jai), so CPU variants and compilers land on either side of it. Upstream's
     // own builds differ from this value by up to 0.0023. The strict comparison is agrees_with_upstream_to_rounding, below.
     if !assert_that(worst, less_than(0.005)) print("largest difference from upstream %\n", worst);
@@ -269,7 +270,7 @@ agrees_with_upstream_to_rounding :: (t: *Test) {
         require(error.kind == .NONE, error_text(error));
         require(e.count == want.count, tprint("% values for %", e.count, text));
         worst: float64 = 0;
-        for e worst = max(worst, abs(cast(float64) it - want[it_index]));
+        for e worst = max_or_nan(worst, abs(cast(float64) it - want[it_index]));
         if !assert_that(worst, less_than(1.0e-4), loc = loc) print("largest difference from upstream on \"%\": %\n", text, worst);
     }
     check(*ctx, "Hello", EMBEDDING_HELLO);

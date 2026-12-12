@@ -177,7 +177,7 @@ resampling_changes_rate_and_keeps_pitch :: (t: *Test) {
     expect(abs(zero_crossings(collected) - 880) <= 4, tprint("% crossings", zero_crossings(collected)));
     // Amplitude stays near 0.8 in the middle of the signal.
     peak: float32;
-    for 4000..12000 peak = max(peak, abs(collected[it]));
+    for 4000..12000 peak = max_or_nan(peak, abs(collected[it]));
     expect_near(peak, 0.8, 0.02);
 } @test
 

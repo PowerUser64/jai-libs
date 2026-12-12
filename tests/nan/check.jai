@@ -1,30 +1,49 @@
-// Would any test pass on the official compiler if what it measures were a NaN? There an ordered comparison with a NaN is true as a value or an argument, inside && and ||
-// and before `!` makes it false: entry 49 of docs/OFFICIAL_JAI_COMPATIBILITY.md. So `expect(error < 0.01)` can't fail with a NaN, and `assert_that(error, less_than(0.01))`
-// can. From the repository's root, with Jacket and the libraries' archives (`jaic build.jai -interp -- libs`):
+// Would any test pass if what it measures were a NaN? From the repository's root, with Jacket and the libraries' archives (`jaic build.jai -interp -- libs`):
 //
-//     jaic tests/nan/check.jai                  every library, and first this check on its own fixtures
-//     jaic tests/nan/check.jai - dsp soxr       these
+//     jaic tests/nan/check.jai                  every library, tests/integration and tests/demo, and first this check on its own fixtures
+//     jaic tests/nan/check.jai - dsp demo       these
 //
-// It asks the compiler for the type of each comparison, and names each place in the tests, or in testkit, where one of floats is true with a NaN
-// and a test gets there. The whole condition of an `if`, `while` or `ifx` is right there. So is `x == x && x < 1`, and `x == x && abs(x - 2) < 1`. What's part of a longer condition of an `if` or `while` isn't
-// taken for a check, as tests choose their signals so. It doesn't see a NaN that's lost before a check, as `max` may lose one.
+// It asks the compiler for the type of each comparison, and names each place in the tests, or in testkit, that a test gets to, where one of floats goes wrong.
+// On the official compiler, by entry 49 of docs/OFFICIAL_JAI_COMPATIBILITY.md (rounds 8 to 11):
 //
-// Not shown on the official compiler: that `==` is right with a NaN as the whole condition of an `if`, or as part of one. Round 8 showed `x == x` and `!(x == x)` as values only. So the
-// guards in `if x == x && x < 1` and `if !(x == x) return` are taken for right here without proof, and `if a == b` isn't looked at. Round 10's failure suggests that it's true with a NaN.
+//     a < b, and <=, > and >=   true with a NaN as a value or an argument, beside && and ||, and under `!`. Right as the whole condition of an if, while or ifx. So `expect(error < 0.01)`
+//                               can't fail with a NaN, and `assert_that(error, less_than(0.01))` can. Right too: `x == x && x < 1`, and `x == x && abs(x - 2) < 1`.
+//     a == b                    true with a NaN as a whole condition. Right as a value or an argument, and as `!(a == b)`.
+//     a != b                    false with a NaN as a value or an argument. Right as a whole condition. Write `!(a == b)` elsewhere.
+//
+// On every compiler:
+//
+//     if error > 0.01 expect(false);     a NaN isn't greater. Also with `fail`, `require`, `check` and `return false`, and, for `if abs(...) > limit` only, with `= true`, `= false` and `+=`.
+//     worst = max(worst, error);         loses a NaN, or everything before it. testkit's `max_or_nan` and `min_or_nan` keep it.
+//
+// Where no NaN can come, the line says so and why, as `// no NaN: a count`. That's accepted for the last two, and for `if a == b`.
+//
+// What it doesn't see:
+//
+//     - An ordered comparison in a longer condition of an `if` or `while`, except as above: tests choose their signals so.
+//     - A NaN that's lost in another way, as in `if x > highest highest = x;`, in a sum that leaves it out, or in a library's own code.
+//     - `if x > limit wrong += 1;` without `abs`, as crossings and such are counted so.
+//     - `a == b` and `a != b` of two different operands beside && or ||, on the official compiler: not known. It reports != there, and not ==.
+//     - A check made by a procedure that a macro's or a module's code outside the tests calls.
 #import "Basic";
 #import "Compiler";
 #import "File";
 #import "File_Utilities";
+#import "Hash_Table";
 #import "String";
 
 // Not looked at, and why: libs/shell is paused. audio-plugin's tests are changed on ci/plugin-nan-tests: take it out of here when that's merged.
 LEFT_OUT :: string.["shell", "audio-plugin"];
 
+// Programs that check many libraries together, without tests: what main gets to is looked at.
+PROGRAMS :: string.["integration", "tests/integration/all_bindings.jai", "demo", "tests/demo/demo.jai"];
+
 Procedure :: struct {
     name: string;
+    at: string;                             // where it's declared: see place_of
     is_test: bool;
     places: [..] string;                    // of comparisons that a NaN passes, its own and those of what it uses
-    uses: [..] *Code_Declaration;
+    uses: [..] string;                      // places of declarations
 }
 
 Blind :: struct { place: string; tests: [..] string; }
@@ -36,6 +55,7 @@ root: string;
     root = tprint("%/../..", trim_right(path_strip_filename(#filepath), "/"));
     wanted := get_build_options().compile_time_command_line;
     if !wanted.count && !fixtures_are_right() exit(1);
+    excused.count = 0;      // without those of the fixtures
     total, libraries := 0;
     for group: string.["bindings", "libs", "ports"] for names_in(tprint("%/%", root, group)) {
         folder := tprint("%/%/%", root, group, it);
@@ -47,8 +67,19 @@ root: string;
         for f: found print("%: a NaN passes at %, in % (% tests)\n", it, f.place, f.tests[0], f.tests.count);
         total += found.count;
     }
-    if libraries < ifx wanted.count then wanted.count else 30 { print("only % libraries found\n", libraries); exit(1); }
-    print("%: % libraries, % places where a NaN would pass on the official compiler\n", ifx total then "FAILED" else "OK", libraries, total);
+    programs := 0;
+    for PROGRAMS {
+        if it_index % 2 || (wanted.count && !array_find(wanted, it)) continue;
+        programs += 1;
+        file: [1] string;
+        file[0] = tprint("%/%", root, PROGRAMS[it_index + 1]);
+        found, ok := blind_tests(file, program = true);
+        if !ok { print("%: it doesn't compile\n", it); exit(1); }
+        for f: found print("%: a NaN passes at %\n", it, f.place);
+        total += found.count;
+    }
+    if libraries + programs < ifx wanted.count then wanted.count else 30 { print("only % libraries and programs found\n", libraries + programs); exit(1); }
+    print("%: % libraries and % programs, % places where a NaN would pass. % places say that none can come\n", ifx total then "FAILED" else "OK", libraries, programs, total, excused.count);
     if total exit(1);
 }
 
@@ -91,7 +122,7 @@ files_with_tests :: (folder: string) -> [..] string {
     return files;
 }
 
-blind_tests :: (files: [] string) -> [..] Blind, ok: bool {
+blind_tests :: (files: [] string, program := false) -> [..] Blind, ok: bool {
     found: [..] Blind;
     if !files.count return found, true;
     w := compiler_create_workspace("nan");
@@ -118,6 +149,8 @@ blind_tests :: (files: [] string) -> [..] Blind, ok: bool {
             if !in_tests(header) continue;
             p := array_add(*procedures);
             p.name = copy_string(header.name);
+            p.at = place_of(header, header.name);
+            p.is_test = program && header.name == "main";
             for header.notes if it.text == "test" p.is_test = true;
             look(p, it.subexpressions);
         }
@@ -129,7 +162,7 @@ blind_tests :: (files: [] string) -> [..] Blind, ok: bool {
     changed := true;
     while changed {
         changed = false;
-        for * p: procedures for q: procedures if q.places.count && !q.is_test && uses(p, q.name)
+        for * p: procedures for q: procedures if q.places.count && !q.is_test && array_find(p.uses, q.at)
             for q.places if !array_find(p.places, it) { array_add(*p.places, it); changed = true; }
     }
     for p: procedures if p.is_test for place: p.places {
@@ -153,26 +186,161 @@ with_slashes :: (path: string) -> string {
     return r;
 }
 
-uses :: (p: *Procedure, name: string) -> bool {
-    for p.uses if it.name == name return true;
-    return false;
+// A procedure and a name that refers to it have this in common. By name only, a local variable would do for a procedure elsewhere.
+place_of :: (n: *Code_Node, name: string) -> string {
+    if !n.enclosing_load return "";
+    return copy_string(tprint("%:%:%", with_slashes(n.enclosing_load.fully_pathed_filename), n.l0, name));
 }
 
+excused: [..] string;       // places whose line says "no NaN:"
+
+// Whether the line that the comparison is on says that no NaN can come there.
+is_excused :: (n: *Code_Node) -> bool {
+    path := n.enclosing_load.fully_pathed_filename;
+    known, text := table_find(*sources, path);
+    if !known { text = read_entire_file(path); table_add(*sources, copy_string(path), text); }
+    line: s32 = 1;
+    start := 0;
+    for i: 0..text.count-1 {
+        if line == n.l0 { start = i; break; }
+        if text[i] == #char "\n" line += 1;
+    }
+    end := start;
+    while end < text.count && text[end] != #char "\n" end += 1;
+    the_line := string.{end - start, text.data + start};
+    at := find_index_from_left(the_line, "// no NaN: ");
+    if at < 0 || at + "// no NaN: ".count >= the_line.count return false;
+    array_add_if_unique(*excused, copy_string(tprint("%:%", path, n.l0)));
+    return true;
+}
+
+sources: Table(string, string);
+
 look :: (p: *Procedure, nodes: [] *Code_Node) {
-    fine: [..] *Code_Node;
+    fine, whole: [..] *Code_Node;
     for nodes {
-        if it.kind == .IF    add_parts(*fine, (cast(*Code_If) it).condition);
-        if it.kind == .WHILE add_parts(*fine, (cast(*Code_While) it).condition);
+        condition: *Code_Node;
+        if it.kind == .IF    condition = (cast(*Code_If) it).condition;
+        if it.kind == .WHILE condition = (cast(*Code_While) it).condition;
+        if condition { add_parts(*fine, condition); array_add(*whole, condition); }
+        if it.kind == .IF look_at_failure(p, cast(*Code_If) it);
         if it.kind == .BINARY_OPERATOR add_guarded(*fine, cast(*Code_Binary_Operator) it);
         if it.kind == .IDENT {
             d := (cast(*Code_Ident) it).resolved_declaration;
-            if d && in_tests(d) array_add(*p.uses, d);
+            if d && in_tests(d) array_add(*p.uses, place_of(d, d.name));
         }
     }
-    for nodes if is_ordered_float(it) && !array_find(fine, it) {
-        path := with_slashes(it.enclosing_load.fully_pathed_filename);
-        array_add_if_unique(*p.places, copy_string(tprint("%:%", path_filename(path), it.l0)));
+    for nodes if it.kind == .BINARY_OPERATOR {
+        b := cast(*Code_Binary_Operator) it;
+        op := operator_to_string(b.operator_type);
+        if is_ordered_float(it) && !array_find(fine, it) add_place(p, it);
+        if op == "=" && keeps_the_larger(b) && !is_excused(it) add_place(p, it);
+        if (op == "==" || op == "!=") && (is_float(b.left) || is_float(b.right)) && (can_be_nan(b.left, .[]) || can_be_nan(b.right, .[])) {
+            is_whole := array_find(whole, it);
+            if op == "==" &&  is_whole && !is_excused(it) add_place(p, it);
+            if op == "!=" && !is_whole add_place(p, it);
+        }
     }
+}
+
+add_place :: (p: *Procedure, n: *Code_Node) {
+    path := with_slashes(n.enclosing_load.fully_pathed_filename);
+    array_add_if_unique(*p.places, copy_string(tprint("%:%", path_filename(path), n.l0)));
+}
+
+// `worst = max(worst, x)`, or with min, of floats.
+keeps_the_larger :: (b: *Code_Binary_Operator) -> bool {
+    if !b.right || b.right.kind != .PROCEDURE_CALL || !(is_float(b.left) || is_float(b.right)) return false;
+    call := cast(*Code_Procedure_Call) b.right;
+    name := name_of(call.procedure_expression);
+    if name != "max" && name != "min" return false;
+    for call.arguments_unsorted if can_be_nan(it.expression, .[]) return true;
+    return false;
+}
+
+// `if x > limit expect(false)`.
+look_at_failure :: (p: *Procedure, i: *Code_If) {
+    if i.if_flags & (.IS_IFX | .IS_SWITCH_STATEMENT | .IS_STATIC) return;
+    fails, counts := body_fails(i.then_block);
+    if !fails && !counts return;
+    guarded: [..] string;
+    missed: [..] *Code_Node;
+    add_missed(*missed, *guarded, i.condition, only_of_abs = !fails);
+    for missed if !is_excused(it) add_place(p, it);
+}
+
+// The ordered comparisons whose being false is what lets the test go on. In `!(x == x) || x > 1` and `is_nan(x) || x > 1` a NaN has been found before.
+add_missed :: (missed: *[..] *Code_Node, guarded: *[..] string, n: *Code_Node, only_of_abs: bool) {
+    if !n return;
+    if is_ordered_float(n) {
+        b := cast(*Code_Binary_Operator) n;
+        if !can_be_nan(b.left, guarded.*) && !can_be_nan(b.right, guarded.*) return;
+        if only_of_abs {
+            op := operator_to_string(b.operator_type);
+            larger := ifx op == ">" || op == ">=" then b.left else b.right;
+            if !is_call_of_abs(larger) return;
+        }
+        array_add(missed, n);
+        return;
+    }
+    if n.kind == .BINARY_OPERATOR {
+        b := cast(*Code_Binary_Operator) n;
+        op := operator_to_string(b.operator_type);
+        if op != "&&" && op != "||" return;
+        add_missed(missed, guarded, b.left, only_of_abs);
+        if op == "||" add_found_nans(guarded, b.left);
+        add_missed(missed, guarded, b.right, only_of_abs);
+    }
+}
+
+add_found_nans :: (guarded: *[..] string, n: *Code_Node) {
+    if !n return;
+    if n.kind == .UNARY_OPERATOR && operator_to_string((cast(*Code_Unary_Operator) n).operator_type) == "!" add_guards(guarded, (cast(*Code_Unary_Operator) n).subexpression);
+    if n.kind == .PROCEDURE_CALL {
+        call := cast(*Code_Procedure_Call) n;
+        if name_of(call.procedure_expression) == "is_nan" && call.arguments_unsorted.count == 1 {
+            name := name_of(call.arguments_unsorted[0].expression);
+            if name array_add(guarded, name);
+        }
+    }
+    if n.kind == .BINARY_OPERATOR && operator_to_string((cast(*Code_Binary_Operator) n).operator_type) == "||" {
+        add_found_nans(guarded, (cast(*Code_Binary_Operator) n).left);
+        add_found_nans(guarded, (cast(*Code_Binary_Operator) n).right);
+    }
+}
+
+is_call_of_abs :: (n: *Code_Node) -> bool {
+    return n && n.kind == .PROCEDURE_CALL && name_of((cast(*Code_Procedure_Call) n).procedure_expression) == "abs";
+}
+
+// Whether it says that the test fails, or only writes down something that may mean so.
+body_fails :: (s: *Code_Node) -> fails: bool, counts: bool {
+    if !s return false, false;
+    fails, counts := false;
+    if s.kind == .BLOCK for (cast(*Code_Block) s).statements {
+        f, c := body_fails(it);
+        fails |= f;
+        counts |= c;
+    }
+    if s.kind == .PROCEDURE_CALL {
+        call := cast(*Code_Procedure_Call) s;
+        name := name_of(call.procedure_expression);
+        if name == "fail" fails = true;
+        if (name == "expect" || name == "require" || name == "check") && call.arguments_unsorted.count fails = is_false(call.arguments_unsorted[0].expression);
+    }
+    if s.kind == .RETURN for (cast(*Code_Return) s).arguments_unsorted if is_false(it.expression) fails = true;
+    if s.kind == .BINARY_OPERATOR {
+        b := cast(*Code_Binary_Operator) s;
+        op := operator_to_string(b.operator_type);
+        counts = op == "+=" || (op == "=" && b.right && b.right.type && b.right.type.type == .BOOL);
+    }
+    return fails, counts;
+}
+
+is_false :: (n: *Code_Node) -> bool {
+    if !n || n.kind != .LITERAL return false;
+    l := cast(*Code_Literal) n;
+    return l.value_type == .BOOLEAN && l._u64 == 0;
 }
 
 is_ordered_float :: (n: *Code_Node) -> bool {

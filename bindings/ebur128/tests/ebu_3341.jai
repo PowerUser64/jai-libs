@@ -93,10 +93,10 @@ case_9_short_term_is_steady :: (t: *Test) {
     for readings(*meter, samples) {
         if it.seconds < 3 continue;
         count += 1;
-        low = min(low, it.short_term);
-        high = max(high, it.short_term);
-        momentary_low = min(momentary_low, it.momentary);
-        momentary_high = max(momentary_high, it.momentary);
+        low = min_or_nan(low, it.short_term);
+        high = max_or_nan(high, it.short_term);
+        momentary_low = min_or_nan(momentary_low, it.momentary);
+        momentary_high = max_or_nan(momentary_high, it.momentary);
     }
     expect_kind(meter.error, .NONE);
     expect_equal(count, 571); // 3.0 s to 60.0 s, ten a second
@@ -122,7 +122,7 @@ highest_short_term :: (offset: float64, interval_ms: int) -> float64 {
     meter := open_loudness_meter(2, RATE, .SHORT_TERM);
     defer close(*meter);
     highest: float64 = -FLOAT64_INFINITY;
-    for readings(*meter, samples, interval_ms) highest = max(highest, it.short_term);
+    for readings(*meter, samples, interval_ms) highest = max_or_nan(highest, it.short_term);
     return highest;
 }
 
@@ -135,8 +135,8 @@ case_12_momentary_is_steady :: (t: *Test) {
     low, high := cast(float64) FLOAT64_INFINITY, cast(float64) -FLOAT64_INFINITY;
     for readings(*meter, samples, interval_ms = 20) {
         if it.seconds < 0.4 continue;
-        low = min(low, it.momentary);
-        high = max(high, it.momentary);
+        low = min_or_nan(low, it.momentary);
+        high = max_or_nan(high, it.momentary);
     }
     expect_near(low, -23, TOLERANCE);
     expect_near(high, -23, TOLERANCE);
@@ -154,16 +154,16 @@ case_13_momentary_maximum :: (t: *Test) {
         meter := open_loudness_meter(2, RATE, .MOMENTARY);
         defer close(*meter);
         highest: float64 = -FLOAT64_INFINITY;
-        for readings(*meter, samples, interval_ms = 10) highest = max(highest, it.momentary);
+        for readings(*meter, samples, interval_ms = 10) highest = max_or_nan(highest, it.momentary);
         expect_near(highest, -23, TOLERANCE);
         // Read every 100 ms, a burst 50 ms off the grid is missed by over half a LU.
-        if offset == 0 {
+        if offset == 0 { // no NaN: one of the numbers above
             late := tone(.[.{ 0.55, SILENCE }, .{ 0.4, -23 }, .{ 0.5, SILENCE }]);
             defer array_free(late);
             coarse := open_loudness_meter(2, RATE, .MOMENTARY);
             defer close(*coarse);
             missed: float64 = -FLOAT64_INFINITY;
-            for readings(*coarse, late, interval_ms = 100) missed = max(missed, it.momentary);
+            for readings(*coarse, late, interval_ms = 100) missed = max_or_nan(missed, it.momentary);
             assert_that(missed, less_than(-23.5));
         }
     }
@@ -185,7 +185,7 @@ expect_true_peak :: (amplitude: float64, fraction: float64, phase: float64, want
 
     // The sample peak is the largest sample, computed here independently.
     largest: float64;
-    for samples largest = max(largest, abs(it));
+    for samples largest = max_or_nan(largest, abs(it));
     expect_near(sample_peak(meter, 0), largest, 1.0e-12, loc = loc);
 }
 

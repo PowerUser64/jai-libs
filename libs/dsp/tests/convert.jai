@@ -2,6 +2,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 
 // Full scale, past it, the smallest steps, a half step, NaN and the infinities.
@@ -160,8 +161,8 @@ convert_tpdf_dither :: (t: *Test) {
         v := tick(*dither);
         sum += v;
         sum2 += v * v;
-        low = min(low, v);
-        high = max(high, v);
+        low = min_or_nan(low, v);
+        high = max_or_nan(high, v);
     }
     assert_that(low, greater_than(-1)); assert_that(high, less_than(1));
     if !assert_that(abs(sum / N), less_than(0.005)) || !assert_that(abs(sum2 / N - 1.0 / 6), less_than(0.005)) print("dither mean %, variance %\n", sum / N, sum2 / N);

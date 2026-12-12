@@ -76,7 +76,7 @@ a_circle_of_curves_covers_the_circles_area :: (t: *Test) {
     for y: 0..17 for x : 0..19 {
         want := disc_area_in_pixel(cx, cy, r, x, y);
         got := cast(float64) bitmap.pixels[y * 20 + x] / 255;
-        worst = max(worst, abs(got - want));
+        worst = max_or_nan(worst, abs(got - want));
         total += got;
     }
     if !assert_that(worst, at_most(sqrt(2.0) / 64 + 0.5 / 255 + 0.0002 * r)) print("worst pixel off by % of 255\n", worst * 255);
@@ -145,7 +145,7 @@ coverage_matches_freetype :: (t: *Test) {
         }
         mean := cast(float64) total / max(edges, 1);
         if !assert_that(worst, at_most(24)) || !assert_that(mean, at_most(6)) print("% glyph % at %/64: worst %, mean % over % edge pixels\n", e.font, e.glyph, e.ppem64, worst, mean, edges);
-        worst_mean = max(worst_mean, mean);
+        worst_mean = max_or_nan(worst_mean, mean);
         worst_all = max(worst_all, worst);
         count += 1;
     }

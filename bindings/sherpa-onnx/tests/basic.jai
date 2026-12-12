@@ -4,6 +4,7 @@
 #import "Math";
 #import "String";
 #import "Extensions/Testing";
+#import "testkit";
 #import "sherpa-onnx";
 
 reports_the_pinned_versions :: (t: *Test) {
@@ -94,7 +95,7 @@ wav_round_trip_through_a_file :: (t: *Test) {
     expect_equal(wave.sample_rate, rate);
     require(wave.samples.count == tone.count);
     worst: float32;
-    for tone worst = max(worst, abs(wave.samples[it_index] - it));
+    for tone worst = max_or_nan(worst, abs(wave.samples[it_index] - it));
     if !assert_that(worst, less_than(2.0 / 32768)) print("worst sample error %\n", worst);
 } @test
 
@@ -384,7 +385,7 @@ resampling_keeps_the_pitch :: (t: *Test) {
     expect(abs(crossings - 440) <= 2, tprint("% cycles in a second", crossings));
 
     peak: float32;
-    for out peak = max(peak, abs(it));
+    for out peak = max_or_nan(peak, abs(it));
     if !assert_that(abs(peak - 0.5), less_than(0.05)) print("peak %\n", peak);
 
     bad, bad_error := open_resampler(0, 8000);

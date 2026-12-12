@@ -47,6 +47,7 @@ signal_rms :: (x: [] $T) -> float64 {
     if !x.count return 0;
     sum: float64;
     for x sum += cast(float64) it * cast(float64) it;
+    if is_nan(sum) return sum;      // before sqrt: it isn't known what that gives for a NaN on the official compiler
     return sqrt(sum / cast(float64) x.count);
 } @UseResult
 
@@ -216,10 +217,11 @@ signal_delay :: (reference: [] $T, delayed: [] $U, max_lag: s64) -> Testkit_Dela
     energy_a, energy_b: float64;
     for reference energy_a += cast(float64) it * cast(float64) it;
     for delayed energy_b += cast(float64) it * cast(float64) it;
-    scale := sqrt(energy_a * energy_b);
+    energy := energy_a * energy_b;
 
     best: Testkit_Delay;
-    if is_nan(scale) { best.fractional = scale; best.correlation = scale; return best; }
+    if is_nan(energy) { best.fractional = energy; best.correlation = energy; return best; }
+    scale := sqrt(energy);
     best_sum: float64 = -FLOAT64_INFINITY;
     for lag: -max_lag..max_lag {
         sum := correlation_at(reference, delayed, lag);
@@ -258,8 +260,8 @@ signal_snr_db :: (got: [] $T, reference: [] $U) -> float64 {
         noise += d * d;
     }
     if is_nan(noise) return noise;
-    if noise == 0 return FLOAT64_INFINITY;
-    if signal == 0 return -FLOAT64_INFINITY;
+    if noise == 0 return FLOAT64_INFINITY; // no NaN: looked for above
+    if signal == 0 return -FLOAT64_INFINITY; // no NaN: there'd be one in `noise` too
     return 10 * log(signal / noise) / LOG_10;
 } @UseResult
 

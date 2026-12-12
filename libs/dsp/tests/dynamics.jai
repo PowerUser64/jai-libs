@@ -2,6 +2,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 
 // A step from 0 to 1 reaches 1 - 1/e after the attack time, and the fall back to 0 reaches 1/e of where it started
@@ -45,8 +46,8 @@ follower_levels_on_a_sine :: (t: *Test) {
     // The last cycle, 48 samples.
     low, high, mean: float64 = 1, 0, 0;
     for i: x.count - 48..x.count - 1 {
-        low = min(low, peaks[i]);
-        high = max(high, peaks[i]);
+        low = min_or_nan(low, peaks[i]);
+        high = max_or_nan(high, peaks[i]);
         mean += levels[i] / 48;
     }
     if !assert_that(high, at_most(0.5)) || !assert_that(low, greater_than(0.49)) print("peak follower from % to %\n", low, high);
@@ -107,8 +108,8 @@ follower_rms_window_stays_within_its_ripple :: (t: *Test) {
         for n: 0..239999 {
             level := tick(*f, 0.5 * sin(TAU64 * frequency * n / RATE));
             if n > 192000 {
-                lowest = min(lowest, level);
-                highest = max(highest, level);
+                lowest = min_or_nan(lowest, level);
+                highest = max_or_nan(highest, level);
             }
         }
         name := tprint("window % ms, % Hz, %/% ms", window_ms, frequency, times[0], times[1]);

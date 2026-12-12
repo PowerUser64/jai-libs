@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "String";
 #import "dsp";
 #import,dir "fft_golden";
@@ -66,7 +67,7 @@ istft_reconstructs_the_signal :: (t: *Test) {
         y := istft(s, options, length = n);
         defer array_free(y);
         worst: float64;
-        for y worst = max(worst, abs(cast(float64) it - x[it_index]));
+        for y worst = max_or_nan(worst, abs(cast(float64) it - x[it_index]));
         if !assert_that(worst, less_than(1.0e-5)) print("% hop %: error %\n", options.n_fft, options.hop, worst);
     }
 } @test
@@ -205,7 +206,7 @@ stream_analyze_matches_stft :: (t: *Test) {
             first_sample := (frame + 1) * 64 - (256 - 64);
             if first_sample >= 0 {
                 row := want[first_sample / 64];
-                for s.bins if abs(row[it_index] - it) > 1.0e-3 expect(false, tprint("frame %, bin %", frame, it_index));
+                for s.bins if !assert_that(abs(row[it_index] - it), at_most(1.0e-3)) print("frame %, bin %\n", frame, it_index);
                 checked += 1;
             }
             frame += 1;
@@ -232,7 +233,7 @@ stream_filters :: (t: *Test) {
     worst: float32;
     for 4096..x.count - 1 {
         want := cast(float32) sin(TAU64 * 40.0 / N * (it - late));
-        worst = max(worst, abs(y[it] - want));
+        worst = max_or_nan(worst, abs(y[it] - want));
     }
     if !assert_that(worst, less_than(1.0e-4)) print("the tone left behind is off by %\n", worst);
 
@@ -241,7 +242,7 @@ stream_filters :: (t: *Test) {
         for *s.bins it.* = it.* * 0.5;
     });
     worst = 0;
-    for 4096..x.count - 1 worst = max(worst, abs(y[it] - 0.5 * x[it - late]));
+    for 4096..x.count - 1 worst = max_or_nan(worst, abs(y[it] - 0.5 * x[it - late]));
     if !assert_that(worst, less_than(1.0e-4)) print("half the signal is off by %\n", worst);
 
     // No allocation, once made
@@ -405,7 +406,7 @@ stream_accepts_only_what_reconstructs :: (t: *Test) {
                     process(*s, x, y, #code {});
                     late := stream_latency(s);
                     worst: T;
-                    for k: late..x.count - 1 worst = max(worst, abs(y[k] - x[k - late]));
+                    for k: late..x.count - 1 worst = max_or_nan(worst, abs(y[k] - x[k - late]));
                     close(*s);
                     // Input peak is 1. Rounding is a few epsilon, times the gain, and it builds up over overlapping frames.
                     bound := cast(T) (epsilon * (4 * (gain + 1) + 16 * sqrt(cast(float64) n / hop)));
@@ -444,7 +445,7 @@ stream_accepts_only_what_reconstructs :: (t: *Test) {
         for *s.bins if it_index % 2 it.* = .{};
     });
     peak: float;
-    for y peak = max(peak, abs(it));
+    for y peak = max_or_nan(peak, abs(it));
     log("gated peak %, gain %", peak, gain);
     if !assert_that(peak, less_than(2 * gain)) print("gated peak %, gain %\n", peak, gain);
     if !assert_that(peak, greater_than(0.5 * gain)) print("gated peak %, gain %: the gain isn't saying much\n", peak, gain);

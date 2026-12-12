@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 #import,dir "synth_helpers";
 
@@ -52,8 +53,8 @@ noise_white_statistics :: (t: *Test) {
         x := tick(*noise);
         sum += x;
         sum2 += x * x;
-        low = min(low, x);
-        high = max(high, x);
+        low = min_or_nan(low, x);
+        high = max_or_nan(high, x);
     }
     mean := sum / N;
     variance := sum2 / N - mean * mean;
@@ -89,7 +90,7 @@ noise_pink_falls_3_db_an_octave :: (t: *Test) {
     peak: float64;
     for pink {
         sum2 += it * it;
-        peak = max(peak, abs(it));
+        peak = max_or_nan(peak, abs(it));
     }
     rms := sqrt(sum2 / pink.count);
     print("    pink RMS %, peak %\n", rms, peak);
@@ -129,7 +130,7 @@ noise_pink_is_kelletts_impulse_response :: (t: *Test) {
         for n: 0..N - 1 {
             want: float64;
             for k: 0..n want += h[k] * white[n - k];
-            worst = max(worst, abs(pink[n] - want));
+            worst = max_or_nan(worst, abs(pink[n] - want));
         }
         if !assert_that(worst, less_than(1.0e-12)) print("seed %: pink differs from the response by up to %\n", seed, worst);
     }

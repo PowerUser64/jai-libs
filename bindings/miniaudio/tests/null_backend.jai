@@ -92,8 +92,8 @@ rate_distances :: (points: [] Rate_Point, rate: float64, started_s: float64, now
     ahead := -FLOAT64_MAX;
     behind := FLOAT64_MAX;
     for points {
-        ahead = max(ahead, it.frames_before - rate * (it.at_s - started_s));
-        if it.at_s >= tail_from behind = min(behind, rate * (it.at_s - first) + lead - it.frames_before);
+        ahead = max(ahead, it.frames_before - rate * (it.at_s - started_s)); // no NaN: counts and the clock
+        if it.at_s >= tail_from behind = min(behind, rate * (it.at_s - first) + lead - it.frames_before); // no NaN: counts and the clock
     }
     return ahead, behind;
 }
@@ -175,7 +175,7 @@ made_up_run :: (points: *[..] Rate_Point, seconds: float64, speed: float64, stal
     while true {
         due := (max(k - 1, 0) * PERIOD) / (RATE * speed);
         at := due;
-        if stall_at >= 0 && due >= stall_at at = max(due, stall_at + stall_for);
+        if stall_at >= 0 && due >= stall_at at = max(due, stall_at + stall_for); // no NaN: given numbers
         if at > seconds break;
         // A stop arriving in the burst after the stall cuts the run there: the stall's last call is the last.
         if stop_in_burst && stall_at >= 0 && due >= stall_at && due > stall_at + 0.5 * stall_for break;

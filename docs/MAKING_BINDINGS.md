@@ -191,7 +191,7 @@ opens_and_closes :: (t: *Test) {
 - Cover error paths, not only success.
 - Don't use the network or commit media. Generate data in the test, and have anything needing a large download skip itself with a clear message.
 
-Compare floats with `assert_that(error, less_than(0.01))`, `at_most`, `greater_than`, `at_least` or `expect_near`, and not with `expect(error < 0.01)`: on the official compiler that one can't fail with a NaN. `tests/nan` says where a test does it. A limit written as a sum of plain numbers is a float32, so write `at_most(cast(float64) 1 + 1.0e-12)`.
+Compare floats with `assert_that(error, less_than(0.01))`, `at_most`, `greater_than`, `at_least` or `expect_near`, and not with `expect(error < 0.01)`: on the official compiler that one can't fail with a NaN. `tests/nan` says where a test does it. Nor with `if error > 0.01 expect(false)`, which a NaN passes everywhere, and for the worst of many use testkit's `max_or_nan`, as `max` loses a NaN. Where none can come, `if a == b` may stay with `// no NaN: why` on its line. A limit written as a sum of plain numbers is a float32, so write `at_most(cast(float64) 1 + 1.0e-12)`.
 
 For float comparisons, golden files, oracle data, a test folder, skips and audio measurements, use [libs/testkit](../libs/testkit/README.md) rather than writing them again: add `"../../libs"` to `import-path` in the binding's `jacket.toml`, `libs/testkit/**` to its workflow's paths, and `#import "testkit";` beside `Extensions/Testing`. In particular:
 

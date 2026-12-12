@@ -6,6 +6,7 @@
 #import "File";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 
 // The values of the golden array `name`, in temporary storage. Fails the test if it's missing.
 golden :: (name: string, loc := #caller_location) -> [] float64 {
@@ -66,7 +67,7 @@ expect_close :: (got: [] Dsp_Complex($T), want: [] Complex64, rtol: float64, ato
 // The largest |x| of an array, for tolerances relative to a whole spectrum.
 peak :: (x: [] float64) -> float64 {
     m: float64 = 0;
-    for x m = max(m, abs(it));
+    for x m = max_or_nan(m, abs(it));
     return m;
 }
 
