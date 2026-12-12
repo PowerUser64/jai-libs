@@ -136,7 +136,7 @@ Linked with every other binding in this repository in one program, on linux-x64:
 | macOS | Xcode Command Line Tools |
 | Windows | A Visual Studio prompt (`cl`, `lib`) |
 
-The published Linux archives (about 140 KB each) were built with Zig for a glibc 2.28 floor. `tools/build_libs.jai` has a cross-build mode for that; see the top of that file. A plain build with GCC on the host works too, and fails if anything from a C++ runtime is left over.
+The published Linux archives (about 140 KB each) are built with GCC on Ubuntu 22.04, and link with glibc 2.17 too. `tools/build_libs.jai` also has a mode for cross-building with Zig: see the top of that file. The build fails if anything from a C++ runtime is left over.
 
 ```sh
 jaic tools/build_libs.jai -interp -- force     # the archive
