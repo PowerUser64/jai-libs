@@ -37,8 +37,8 @@
 #import "Hash_Table";
 #import "String";
 
-// Not looked at, and why: libs/shell is paused. audio-plugin's tests are changed on ci/plugin-nan-tests: take it out of here when that's merged.
-LEFT_OUT :: string.["shell", "audio-plugin"];
+// Not looked at, and why: audio-plugin's tests are changed on ci/plugin-nan-tests: take it out of here when that's merged.
+LEFT_OUT :: string.["audio-plugin"];
 
 // Programs that check many libraries together, without tests: what main gets to is looked at.
 PROGRAMS :: string.["integration", "tests/integration/all_bindings.jai", "demo", "tests/demo/demo.jai"];
