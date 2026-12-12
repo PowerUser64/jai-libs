@@ -5,7 +5,7 @@ name: integration
 on:
   push:
     branches: [trunk]
-    paths: ["build.jai", "*/*/jai-libs.toml", "tests/**", "tools/**", ".github/workflows/integration.yml", ".github/actions/**"]
+    paths: ["build.jai", "*/*/jai-libs.toml", "tests/**", "tools/**", ".github/workflows/integration.yml", ".github/sherpa-models/**", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -74,12 +74,10 @@ jobs:
             bindings/llama/models
           key: ${{ steps.models.outputs.cache-primary-key }}
           enableCrossOsArchive: true
-      # Silero's voice detector (MIT), 2 MB from upstream's GitHub release, so not worth a cache.
-      - name: Fetch sherpa-onnx's voice detection model
-        working-directory: bindings/sherpa-onnx
-        run: jaic tools/fetch_model.jai -exe .build/fetch_model.exe && ./.build/fetch_model.exe vad
+      # For the integration test, the demo, and sherpa-onnx's own tests. The keyword model isn't here, so its tests skip.
+      - uses: ./.github/sherpa-models
       - name: Run everything
-        env: {JAI_LIBS_REQUIRE_MODELS: 1}   # the integration test fails, rather than skips, if a model isn't there
+        env: {JAI_LIBS_REQUIRE_MODELS: 1}   # the integration test and the demo fail, rather than skip, if a model isn't there
         # audio-plugin's editor tests open real windows: on Linux they need a display, so everything runs under Xvfb there.
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic build.jai -interp
       # After that run every library's archive is here. lld refuses one that asks for an executable stack.

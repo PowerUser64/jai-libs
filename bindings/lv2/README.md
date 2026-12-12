@@ -1,8 +1,12 @@
-# lv2 for Jai
+# lv2
 
-Bindings for the [LV2](https://lv2plug.in) plugin standard's C headers, version 1.18.10: every struct, function type, enum and URI of the core and its extensions (atom, URID, MIDI, state, options, buf-size, UI, worker, log, time, patch, parameters, units, port properties and groups, presets, morph, resize-port, data-access, instance-access, and the deprecated event and uri-map), as Jai declarations. Also, in Jai, what the headers have as `static inline` C: walking and writing atom sequences, finding a host's feature, a MIDI message's type. The headers hold only types and constants, so there's no library to link and nothing to build.
+Jai declarations for the C headers of [LV2](https://lv2plug.in) 1.18.10, the open standard for audio plugins: every struct, function type, enum and URI of the core and its extensions. It also has the headers' inline helpers in Jai, for atom sequences, features and MIDI. Use it to write an LV2 host or your own adapter for plugins. To write a plugin, [audio-plugin](https://github.com/PowerUser64/jai-libs/tree/trunk/libs/audio-plugin) is easier, and is built on this.
 
-This is the layer a plugin or host is written on, not a plugin framework: [libs/audio-plugin](../../libs/audio-plugin/README.md#lv2) uses it for its LV2 adapter. LV2 keeps most of what a plugin is in Turtle (RDF) files beside the binary; this module has nothing for reading or writing Turtle.
+| Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
+|---|---|
+| **License** | ISC, with MIT for the binding: [details](#license) |
+| **At run time** | Nothing. LV2 is only types and constants, so there's nothing to link |
+| **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
 
@@ -11,90 +15,79 @@ This is the layer a plugin or host is written on, not a plugin framework: [libs/
 #import "lv2";
 
 main :: () {
-    print("%\n", Lv2.ATOM__Sequence);            // http://lv2plug.in/ns/ext/atom#Sequence
+    print("%\n", Lv2.ATOM__Sequence);   // http://lv2plug.in/ns/ext/atom#Sequence
 
     // A MIDI sequence, as a host puts on an atom port: write it, then walk it.
-    MIDI_EVENT :: 7;                             // what the host's URID map gave for Lv2.MIDI__MidiEvent
+    MIDI_EVENT :: 7;   // What the host's URID map gives for Lv2.MIDI__MidiEvent.
     buffer: [256] u8 #align 8;
     writer := begin_sequence(buffer.data, buffer.count, unit = 0);
     append_event(*writer, 10, MIDI_EVENT, u8.[0x90, 60, 100]);
     for event: sequence_events(writer.sequence) {
         bytes := atom_body(*event.body);
-        print("frame %: %\n", event.time.frames, midi_message_type(bytes[0]));   // frame 10: NOTE_ON
+        type := midi_message_type(bytes[0]);
+        print("frame %: %\n", event.time.frames, type);   // frame 10: NOTE_ON
     }
 }
 ```
+
+[Install it](#install), save this as `main.jai`, and run:
 
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
 
-From here, [examples/hello.jai](examples/hello.jai) writes a small amplifier's `LV2_Descriptor` in Jai and runs it the way a host does, through its procedures:
+## Install
 
-```sh
-jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin
-jacket test
-```
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
-## Getting it into a project
+| From | Steps |
+|---|---|
+| A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | Compile with `-import_dir path/to/jai-libs/bindings` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=lv2&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `lv2/`, or put `lv2/` into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name lv2 --module bindings/lv2 --min-release-age 0`. Then `jacket run`, or compile with `-import_dir modules/lv2/bindings` |
 
-1. Copy this folder, `bindings/lv2/`, into `modules/` beside your program. It needs nothing else.
-2. Or point at it: `jaic main.jai -import_dir path/to/jai-libs/bindings`.
-3. Or with Jacket: `jacket dep add <this repository> --name lv2 --module bindings/lv2`, then `jacket run`.
-
-## What you need
-
-Jacket. No archive, no foreign code: nothing else at build or run time. It works in `-interp` and `#run` too. A plugin built on it needs a host to load it; one to try with is in [Testing in a DAW](../../libs/audio-plugin/README.md#lv2-in-a-daw).
+`--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
 ## API
 
-Everything from `#import "lv2"`; the doc comments in [module.jai](module.jai) have the details.
+[module.jai](module.jai) documents the helpers. `Lv2` holds all the headers, and is also `#import "lv2/c"`.
 
-| | |
+| Name in `Lv2` | What it is |
 |---|---|
-| `Lv2` | All of the headers. Names lose `LV2_`, and `LV2UI_` becomes `UI_`: `Lv2.Descriptor`, `Lv2.Feature`, `Lv2.Atom_Sequence`, `Lv2.URID_Map`, `Lv2.State_Interface`, `Lv2.UI_Descriptor`; URIs likewise: `Lv2.ATOM__Sequence`, `Lv2.MIDI__MidiEvent`, `Lv2.UI__X11UI`, `Lv2.BUF_SIZE__maxBlockLength`. Enum members lose their shared prefix: `Lv2.Midi_Message_Type.NOTE_ON`, `Lv2.State_Status.SUCCESS`. Also `#import "lv2/c"` |
-| `sequence_events(seq)` | For `for`: each `*Lv2.Atom_Event` of a sequence, in order (C's `LV2_ATOM_SEQUENCE_FOREACH`). Stops at an event that claims more than the sequence holds |
-| `begin_sequence(buffer, bytes, unit)`, `append_event(*w, frames, type, data)`, `set_sequence_type(*w, urid)` | Writing a sequence into a buffer, such as an output port's (C's `lv2_atom_sequence_append_event`); padding is zeroed; a full sequence refuses the event |
-| `atom_body(atom)`, `atom_pad_size(size)` | `LV2_ATOM_BODY`, `lv2_atom_pad_size` |
-| `find_feature(features, uri) -> data, found` | A feature's data from the host's null-terminated list (`lv2_features_data`) |
-| `midi_message_type(status)` | `lv2_midi_message_type`, from the status byte |
+| `Lv2.Descriptor`, `Lv2.Feature`, `Lv2.URID_Map`, `Lv2.UI_Descriptor`, ... | C's types without `LV2_`. `LV2UI_` becomes `UI_` |
+| `Lv2.ATOM__Sequence`, `Lv2.MIDI__MidiEvent`, `Lv2.UI__X11UI`, ... | URIs, as Jai strings that end in a zero, so `.data` can go into an `Lv2.Feature` |
+| `Lv2.Midi_Message_Type.NOTE_ON`, `Lv2.State_Status.SUCCESS`, ... | Enums |
 
-Things worth knowing:
+| Call | What it does |
+|---|---|
+| `for sequence_events(seq)` | Goes through the events of an atom sequence. It stops at an event that claims more than the sequence holds |
+| `begin_sequence(buffer, bytes, unit)`, `append_event(*w, frames, type, data)`, `set_sequence_type(*w, urid)` | Writes a sequence into a buffer, such as an output port's. A full one refuses the event |
+| `atom_body(atom)`, `atom_pad_size(size)` | An atom's data, and its size with padding |
+| `find_feature(features, uri)` | A feature from the host's list, and whether it was there |
+| `midi_message_type(status)` | The kind of MIDI message |
 
-- **Exports aren't declared.** `lv2_descriptor`, `lv2ui_descriptor` and `lv2_lib_descriptor` are prototypes for a plugin to define, so they aren't here; the function types are (`Lv2.Descriptor_Function`, `Lv2.UI_DescriptorFunction`). Define yours with `#program_export "lv2_descriptor"` in your program's own files.
-- **Strings.** URIs are Jai string constants; their `.data` is zero-terminated, so `Lv2.URID__map.data` can go in an `Lv2.Feature`. Fields such as `Feature.URI` are `*u8`, C strings.
-- **Log.** `Lv2.Log_Log`'s `printf` is a C variadic and `vprintf` takes a `va_list`, which differs between platforms, so both are `*void` here.
-- **`context`** fields (in `Atom_Property_Body` and `Options_Option`) are `_context`.
-- **Layout.** No `#pragma pack`, `long` or `wchar_t` anywhere, and `size_t` is 64 bits on every platform here, so every struct is the same on all five.
-- **Threads.** Hosts call a plugin's `run` on the audio thread and the rest on others, and `#c_call` procedures have no context: `push_context` before calling what needs one.
+## Good to know
 
-## Tests
+- **Threads and context:** a host calls a plugin's `run` on the audio thread and the rest on others. These procedures are `#c_call` and have no context, so use `push_context` before calling ordinary Jai code.
+- **A plugin's exports** (`lv2_descriptor`, `lv2ui_descriptor` and `lv2_lib_descriptor`) aren't declared. Define yours with `#program_export "lv2_descriptor"` in the program's own files. Their types are `Lv2.Descriptor_Function` and `Lv2.UI_DescriptorFunction`.
+- **Names:** fields called `context` in C are `_context`.
+- **Compile time:** everything works in `#run` too.
 
-`jacket test` runs:
+## Limits
 
-- **The ABI check** ([tests/abi.jai](tests/abi.jai)). [tests/abi/abi_dump.c](tests/abi/abi_dump.c) prints a C compiler's view of the headers, 764 lines: the size, alignment and field offsets of all 48 structs, the size of 27 typedefs, the size and every value of the 9 enums, the 4 numeric constants and all 436 URIs. The binding must print the same table, [reference.txt](tests/abi/reference.txt), which is gcc's output on Linux x64; clang's there, `zig cc -target aarch64-linux-gnu` run under QEMU and `zig cc -target x86_64-windows-gnu` run under Wine printed the same, line for line. In CI, [tools/check_abi.jai](tools/check_abi.jai) builds it with each platform's own compiler (MSVC on Windows) and must get the same table. A few rows are checked against values known without the headers: an atom header is 8 bytes, an event 16, a descriptor 64; note on is 144; the URIs of the specification.
-- **Atoms** ([tests/atoms.jai](tests/atoms.jai)): a two-event sequence against its bytes laid out by hand from the atom specification (with padding zeroed and nothing written past it), a sequence read back in order, a full sequence refusing more and an exactly full one taking its last event, a walk stopping at an event that claims too much, features found and not found, MIDI types and padding.
-- The doc example in module.jai.
+| Not available | Instead |
+|---|---|
+| Reading or writing Turtle (`.ttl`), the files beside a plugin that describe it | Write them yourself, or use [audio-plugin](https://github.com/PowerUser64/jai-libs/tree/trunk/libs/audio-plugin), which makes them |
+| `printf` and `vprintf` of `Lv2.Log_Log`, as typed procedures | They're `*void`, as C's variable arguments differ between platforms |
 
-What the ABI check can't see: the parameter types of function pointers, which have no size or offset in C. They come from Bindings_Generator's reading of the headers and were reviewed by hand; the LV2 adapter in libs/audio-plugin calls them from real hosts in CI.
+## Examples
 
-## Where it has run
+[hello](examples/hello.jai) writes a small amplifier plugin and runs it as a host does: `jaic examples/hello.jai -import_dir .. -exe .build/hello && .build/hello`.
 
-Locally on linux-x64, with Jacket 0.44.0 and with Jacket built from a source checkout: the 9 tests passed, none skipped, and the example ran natively and under `-interp`; on Jacket 0.45.0, the 9 tests pass too. CI (`lv2.yml`) runs the same and the ABI check with each platform's own C compiler: on all five in run 47658857766, on Jacket 0.44.0, where every compiler agreed with the reference on all its lines. Trunk pushes now run `lv2.yml` on Linux and Windows only. The tests and example ran on all five on Jacket 0.45.0 in integration run 48505388574, which doesn't include the ABI check.
+## Testing
 
-## Regenerating
-
-[vendor/include/lv2](vendor/include/lv2) holds the headers from [lv2/lv2](https://github.com/lv2/lv2) at tag `v1.18.10`, commit `0bcde338db1c63bbc503b4d1f6d7b55ed43154af` (the `include/lv2` folder, unchanged), plus `all.h`, written here, which includes the 23 headers with types. To move to another version, replace them, then:
-
-```sh
-jaic tools/generate.jai -interp           # c/module.jai, with libclang, as Bindings_Generator needs
-jaic tools/make_abi_check.jai -interp     # tests/abi/abi_dump.c and tests/abi/dump.jai
-jaic tools/check_abi.jai -interp -- write # tests/abi/reference.txt, from cc
-jacket test
-```
-
-[tools/generate.jai](tools/generate.jai) says what it fixes in the generator's output, and fails if any of it is left: URIs that join macros, which the generator drops, are written from the headers' text (all 436; the 23 it did emit are checked equal); prototypes and inline helpers are removed; the log's variadics become `*void`.
+The tests compare every struct, number and URI with what a C compiler gets from the same headers, and atom sequences with bytes laid out by hand. They and the example pass in CI on all five platforms. The types of procedures' parameters can't be compared that way. They're checked only by reading them, and audio-plugin's LV2 plugins call them in real hosts in CI. [MAINTAINING.md](MAINTAINING.md) has the details.
 
 ## License
 
-This folder is MIT, like the rest of the repository. The vendored headers are LV2's, under the ISC license in [vendor/licenses/lv2-COPYING.txt](vendor/licenses/lv2-COPYING.txt) (the repository's `COPYING` at the tag above: "Copyright 2006-2012 Steve Harris, David Robillard. Copyright 2000-2002 Richard W.E. Furse, Paul Barton-Davis, Stefan Westerfeld."); each of the 30 headers says `SPDX-License-Identifier: ISC`. ISC asks that the copyright and permission notice go with copies, which that file does.
+The headers are LV2's, under the ISC license. A program that you distribute must come with its text, [lv2-COPYING.txt](vendor/licenses/lv2-COPYING.txt). The binding's own code is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE).

@@ -1,0 +1,19 @@
+# The words the text to speech tests say, as Piper's phonemes: word || phonemes. Written for these tests.
+# For any other text, get upstream's lexicon: tools/fetch_model.jai tts
+the || ð ə
+quick || k w ˈ ɪ k
+brown || b ɹ ˈ a ʊ n
+fox || f ˈ ɑ ː k s
+jumps || d ʒ ˈ ʌ m p s
+over || ˈ o ʊ v ɚ
+lazy || l ˈ e ɪ z i
+dog || d ˈ ɑ ː ɡ
+one || w ˈ ʌ n
+sentence || s ˈ ɛ n t ə n s
+here || h ˈ ɪ ɹ
+then || ð ˈ ɛ n
+another || ɐ n ˈ ʌ ð ɚ
+and || æ n d
+more || m ˈ ɔ ː ɹ
+hello || h ə l ˈ o ʊ
+there || ð ˈ ɛ ɹ

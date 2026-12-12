@@ -3,7 +3,7 @@
 //
 // Elementary functions and the random generator the algorithm needs, in plain Jai so that every target gives the same
 // bits: native builds on any OS, `-interp` and `#run`. C libraries round these slightly differently, so upstream's
-// output already varies by a few units in the last place between platforms; see README.md for the measured effect.
+// output already varies by a few units in the last place between platforms; see AGREEMENT.md for the measured effect.
 //
 // Each float32 function works in float64 and rounds once at the end, so the results are correctly rounded nearly
 // always. They're meant for the ranges this algorithm uses: angles within a few turns.
