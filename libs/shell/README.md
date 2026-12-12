@@ -41,14 +41,12 @@ The examples and tests run in CI natively and under `-interp`, on Jacket 0.45.0 
 
 | Platform | Tests run (each mode) | Skipped |
 |---|---|---|
-| linux-x64, linux-arm64 | 80 | 3, Windows-only |
-| windows-x64 | 61 | 11, using Unix tools; `tests/processes.jai` covers most of the same behaviours there |
+| linux-x64, linux-arm64 | 100 | 4: 3 are Windows-only, and an example that's a fragment |
+| windows-x64 | 76 | 17, using Unix tools or behaviour; `tests/processes.jai` and `tests/failures.jai` cover most of the same there |
 
-That's [run 48892419172](https://github.com/PowerUser64/jai-libs/actions/runs/48892419172). It was before
-`script_start` and the launcher moved to `shell/interp`, whose tests have run only on linux-x64. **macOS hasn't run version 0.2.0**,
-only compile checks. Before it, the process layer passed there
-([run 48472755417](https://github.com/PowerUser64/jai-libs/actions/runs/48472755417)), except that `a_job_and_the_terminal` failed
-on macos-x64 under `-interp`; the fix for that hasn't run on macOS either.
+That's [run 48906165945](https://github.com/PowerUser64/jai-libs/actions/runs/48906165945). **macOS last ran an earlier state of 0.2.0**
+([run 48893834330](https://github.com/PowerUser64/jai-libs/actions/runs/48893834330), all five platforms), from before failures of reads,
+writes and pipes became errors. What has changed since, `tests/failures.jai` included, is only compile-checked there.
 
 The process layer runs against a real child process on every platform, including `CreateProcessW`, command-line quoting,
 `.cmd` files and PATHEXT on Windows. See [Differences between platforms](#differences-between-platforms).
