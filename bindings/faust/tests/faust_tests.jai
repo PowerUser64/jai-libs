@@ -621,6 +621,17 @@ every_embedded_library_is_importable :: (t: *Test) {
     }
 } @test
 
+the_dx7_preset_file_is_left_out :: (t: *Test) {
+    names := faust_embedded_libraries(,, temp);
+    expect_equal(names.count, 50);
+    for names {
+        expect(!contains(it, "dx7presets"), it);
+        expect(!contains(faust_embedded_library(it), "dx7_BRASS1(freq"), it);
+    }
+    expect_equal(faust_embedded_library("dx7presets/dx7_brass.syx.lib"), "");
+    expect_equal(faust_embedded_library("dx7_brass.syx.lib"), "");
+} @test
+
 a_library_in_a_subfolder_finds_its_neighbours :: (t: *Test) {
     // stdfaust.lib's `dx` is dx7/dx7.lib, whose operator.lib imports pitchenv.lib by bare name.
     factory, error := compile_factory("import(\"stdfaust.lib\"); process = dx.fdbkscalef(0);", backend = .INTERPRETER);

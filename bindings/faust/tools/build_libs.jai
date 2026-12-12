@@ -48,6 +48,15 @@ PREFIX :: "lfaust_";
 // Folders of Faust's libraries/ that hold .lib files nobody can import from a default install.
 SKIPPED_LIBRARY_FOLDERS :: string.["old", "unsupported", "embedded", "tests", "docs", "doc", "scripts", "resources", "licenses", "modalmodels", "install", "arch", "formalisation"];
 
+// Files of Faust's libraries/ that we don't pass on: presets of Yamaha's DX7, and the library made from them. They state no
+// license. Nothing imports them, and building doesn't need them. `source_without` in jai-libs.toml leaves them out of the source
+// archive too. The text is in each file, and the check after the build looks for it.
+Left_Out_File :: struct { name: string; text: string; }
+LEFT_OUT_FILES :: Left_Out_File.[
+    .{ "dx7presets/brass.syx", "BRASS 1   " },
+    .{ "dx7presets/dx7_brass.syx.lib", "dx7_BRASS1(freq" },
+];
+
 main :: () {
     root := tprint("%..", #filepath);
     set_working_directory(root);
@@ -108,10 +117,12 @@ main :: () {
     // Always fresh: the patch below and CMake's glob must both see exactly what this script says.
     remove_tree(source);
     unpack(source_cache, source_parent);
+    leave_files_out(source);
     add_our_sources(source, root);
 
     // ---- Build ---------------------------------------------------------------------------------------------------
     libfaust := configure_and_build(source, tprint("%/build-%", work, platform), llvm_tree, platform, gcc11, jobs);
+    check_files_are_left_out(libfaust);
 
     // ---- Merge ---------------------------------------------------------------------------------------------------
     make_directory_if_it_does_not_exist(tprint("lib/%", platform), recursive = true);
@@ -174,6 +185,27 @@ remove_tree :: (path: string) {
     if !is_directory(path) return;
     #if OS == .WINDOWS run("cmd", "/c", "rmdir", "/s", "/q", path);
     else run("/bin/rm", "-rf", path);
+}
+
+// Stops if one of them isn't there or has other text than before: then upstream changed it, and somebody has to look.
+leave_files_out :: (source: string) {
+    for LEFT_OUT_FILES {
+        path := tprint("%/libraries/%", source, it.name);
+        text, ok := read_entire_file(path);
+        if !ok die("% isn't there any more: look at what upstream changed, and at LEFT_OUT_FILES", path);
+        if !contains(text, it.text) die("% doesn't have the text \"%\" any more: look at LEFT_OUT_FILES", path, it.text);
+        free(text);
+        if !file_delete(path) die("cannot delete %", path);
+    }
+}
+
+// The library files are in the archive as they are, so their text and names can be looked for.
+check_files_are_left_out :: (archive: string) {
+    bytes, ok := read_entire_file(archive);
+    if !ok die("cannot read %", archive);
+    defer free(bytes);
+    if !contains(bytes, "stdfaust.lib") die("% doesn't have the names of Faust's libraries in it, so this check finds nothing", archive);
+    for LEFT_OUT_FILES if contains(bytes, it.text) || contains(bytes, it.name) die("% has % in it, which has to be left out", archive, it.name);
 }
 
 // Adds to the unpacked source: the shim, the standard library as data, and the one upstream change, which is a

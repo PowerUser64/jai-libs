@@ -35,6 +35,7 @@ Library :: struct {
     windows_needs: [..] string;
     shared: [..] string;
     source: [..] string;
+    source_without: [..] string;   // paths in the one archive of `source`
     license_files: [..] string;
     gpl: bool;        // ports/: labelled in its file name
 }
@@ -65,6 +66,7 @@ read_library :: (name: string) -> Library {
         many(*doc, "windows_needs", *lib.windows_needs);
         many(*doc, "shared", *lib.shared);
         many(*doc, "source", *lib.source);
+        many(*doc, "source_without", *lib.source_without);
         many(*doc, "license_files", *lib.license_files);
         if !lib.version die("%/jai-libs.toml has no version", folder);
         if !lib.license die("%/jai-libs.toml has no license", folder);
@@ -200,14 +202,70 @@ pack_zip :: (out: string, name: string, staged: string, top: string) {
     check_size(tprint("%/%.zip", out, name));
 }
 
-// Upstream's exact archives, checked against the manifest, with how this was built and the license texts.
+// Takes the files that aren't passed on out of upstream's archive, and returns the new one's path. Everything else in it stays as it
+// is, byte for byte. GNU tar's --delete isn't used: on faust's archive it damaged other entries and said nothing.
+take_out_of_source :: (path: string, without: [] string) -> string {
+    if !ends_with(path, ".tar.gz") die("source_without is only for a .tar.gz, not %", path);
+    run("gzip", "-d", path);
+    tar := slice(path, 0, path.count - 3);
+    bytes, ok := read_entire_file(tar);
+    if !ok die("cannot read %", tar);
+    file_delete(tar);
+
+    BLOCK :: 512;
+    field :: (header: string, at: s64, count: s64) -> string {
+        s := slice(header, at, count);
+        end := find_index_from_left(s, #char "\0");
+        return ifx end < 0 then s else slice(s, 0, end);
+    }
+    changed := tprint("%-changed.tar", slice(tar, 0, tar.count - 4));
+    out, opened := file_open(changed, for_writing = true);
+    if !opened die("cannot write %", changed);
+    taken := 0;
+    start := 0;      // where this entry begins, with the extra headers that belong to it
+    at := 0;
+    while at + BLOCK <= bytes.count {
+        header := slice(bytes, at, BLOCK);
+        if header[0] == 0 break;      // the end: empty blocks
+        size := 0;
+        for trim(field(header, 124, 12)) {
+            if it < #char "0" || it > #char "7" die("%: an entry's size isn't an octal number", tar);
+            size = size * 8 + (it - #char "0");
+        }
+        at += BLOCK + (size + BLOCK - 1) / BLOCK * BLOCK;
+        if at > bytes.count die("% ends inside an entry", tar);
+        kind := header[156];
+        if kind == #char "x" || kind == #char "L" || kind == #char "K" continue;      // about the next entry
+        name := field(header, 0, 100);
+        prefix := field(header, 345, 155);
+        if prefix name = tprint("%/%", prefix, name);
+        if array_find(without, name) taken += 1;
+        else if !file_write(*out, slice(bytes, start, at - start)) die("cannot write %", changed);
+        start = at;
+    }
+    if start != at die("% ends with a header and no entry", tar);
+    if !file_write(*out, slice(bytes, at, bytes.count - at)) die("cannot write %", changed);
+    file_close(*out);
+    free(bytes);
+    if taken != without.count die("% of the % files in source_without are in %", taken, without.count, tar);
+
+    listed, names := run_command("tar", "-tf", changed, capture_and_return_output = true);
+    if listed.type != .EXITED || listed.exit_code != 0 die("tar can't read %", changed);
+    for split(names, "\n") if array_find(without, it) die("% still has %", changed, it);
+    run("gzip", "-n", "-9", changed);
+    return tprint("%.gz", changed);
+}
+
+// Upstream's archives, checked against the manifest, with how this was built and the license texts.
 make_source :: (out: string, lib: *Library, work: string) {
     if !lib.source.count die("% lists no source", lib.name);
     top := tprint("%-%-source", lib.name, lib.version);
     root := tprint("%/%", work, top);
     make_directory_if_it_does_not_exist(tprint("%/upstream", root), recursive = true);
     b: String_Builder;
-    print_to_builder(*b, "The source of % % as jai-libs builds it.\n\nupstream/ holds upstream's archives, byte for byte:\n", lib.name, lib.version);
+    if lib.source_without.count && lib.source.count != 1 die("%: source_without needs exactly one source", lib.name);
+    as_it_is := ifx lib.source_without.count then "upstream's archive, changed as said below" else "upstream's archives, byte for byte";
+    print_to_builder(*b, "The source of % % as jai-libs builds it.\n\nupstream/ holds %:\n", lib.name, lib.version, as_it_is);
     for entry: lib.source {
         found, url, sha := split_from_left(entry, #char "#");
         if !found die("% source should be <url>#<sha256>: %", lib.name, entry);
@@ -218,7 +276,12 @@ make_source :: (out: string, lib: *Library, work: string) {
         if !ok die("cannot read %", path);
         actual := sha256_hex(cast([] u8) bytes);
         if actual != sha die("sha256 mismatch for %: expected %, got %", url, sha, actual);
-        print_to_builder(*b, "    %  from %, sha256 %\n", file, url, sha);
+        if lib.source_without.count {
+            changed := take_out_of_source(path, lib.source_without);
+            print_to_builder(*b, "    %, made from % (sha256 %)\n\nThese files of upstream's are missing from it, and everything else is as upstream has it:\n", path_filename(changed), url, sha);
+            for lib.source_without print_to_builder(*b, "    %\n", it);
+            append(*b, "We don't pass them on: the library's pages say why. Building doesn't need them: the build script downloads upstream's archive, and deletes them before it builds.\n");
+        } else print_to_builder(*b, "    %  from %, sha256 %\n", file, url, sha);
     }
     append(*b, "\nbuild/ holds this repository's build script, with any patches and shims, for that version. To rebuild, run it from a clone of jai-libs at this release:\n    jaic tools/build_libs.jai -interp -- force\n\nlicenses/ holds the license texts.\n");
     for tracked_files(tprint("%/tools", lib.folder)) {

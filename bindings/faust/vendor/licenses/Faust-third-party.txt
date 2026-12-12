@@ -2,7 +2,7 @@ The licenses of code in libfaust 2.95.5 that isn't under the compiler's own LGPL
 
 1. The library files
 
-libfaust holds the text of 51 of Faust's library files, so that a program can import them. Each is there whole, with its notices. Most declare a license for each
+libfaust holds the text of 50 of Faust's library files, so that a program can import them. Each is there whole, with its notices. Most declare a license for each
 function, with its copyright line. These are the licenses they declare or state, and where the text is: in this folder, or in ../ for LICENSE-faust.txt.
 
   STK-4.3                              STK-4.3.md
@@ -35,8 +35,6 @@ Some things have no license to name, or no clear one. This is what we found by s
   - In files that otherwise declare a license for each function, these declare none: clip, _clip, softclipEnv, _wavefold and the helpers Rsqrt, Rlog, Rtan, Racos,
     Rasin, Racosh, Rcosh, Rsinh and Ratanh in aanl.lib; _ScaleCurve, ScaleLevel, ScaleVelocity, ScaleRate, scaleoutlevel and q24_to_linear in dx7/env.lib;
     _lfoRateTable and _lfoRateTableApprox in dx7/lfo.lib; and some helpers in filters.lib and wdmodels.lib.
-  - dx7presets/dx7_brass.syx.lib, made from a preset file for Yamaha's DX7, states no license and no copyright. It will be left out of
-    a later version of this package.
 
 2. The compiler
 

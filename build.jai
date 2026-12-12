@@ -89,6 +89,7 @@ Binding :: struct {
 //     version = "1.2.3-1"                 # the release this library is published as: tag <folder name>-<version>
 //     license = "MIT"                     # for the package index
 //     source = ["<url>#<sha256>"]         # copyleft libraries: upstream's archives, attached to each release
+//     source_without = ["<path>"]         # files that aren't passed on: they're taken out of the archive in `source`, which has to be one .tar.gz
 //     license_files = ["vendor/licenses/x"]  # with an archive: every upstream license text its compiled code needs
 //
 // one key per line, each value a quoted string or a list of them, `#` starting a comment. Ports are never on the
@@ -183,6 +184,7 @@ parse_manifest :: (text: string) -> Binding, error: string {
             case "version";       // read by tools/package.jai and publish-prebuilts.yml
             case "license";       // the same
             case "source";        // the same
+            case "source_without"; // the same
             case "license_files"; // the same: the upstream license texts its package must hold
             case; return b, tprint("unknown key %", key);
         }
