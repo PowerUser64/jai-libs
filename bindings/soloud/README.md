@@ -5,10 +5,12 @@ Jai bindings for [SoLoud](https://github.com/jarikomppa/soloud), an audio engine
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
 | **License** | zlib, with bundled parts under others that ask for nothing more: [details](#license) |
-| **At run time** | The system's audio libraries, if there are any: [details](#what-it-needs-on-each-platform) |
+| **At run time** | On Linux the C library, glibc 2.33 or newer, on Windows the Visual C++ runtime, and the system's audio libraries, if there are any: [details](#what-it-needs-on-each-platform) |
 | **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
+
+**Use a version after e82fd32-1.** With some settings, e82fd32-1 can crash, hang, or write outside its memory, and its 3D sound is wrong: [details](CHANGELOG.md#after-e82fd32-1).
 
 This says a sentence through the default device, or does nothing audible if there isn't one:
 
@@ -122,7 +124,7 @@ mix(engine, buffer);
 |---|---|---|
 | Linux | miniaudio | PulseAudio, ALSA or JACK, which are loaded when a device is opened. Without them, that's an error |
 | macOS | CoreAudio | AudioToolbox and CoreFoundation, which are part of it |
-| Windows | WASAPI, WinMM | ole32 and winmm, which are part of it |
+| Windows | WASAPI, WinMM | ole32 and winmm, which are part of it, and the Visual C++ runtime |
 
 No development packages are needed.
 
@@ -140,7 +142,7 @@ No development packages are needed.
 | Sources that move with the listener | The listener's velocity shifts their pitch too. Set their Doppler factor to 0 |
 | A minimum distance of 0, with `INVERSE` or `EXPONENTIAL` | Silent everywhere but at the listener's own place, as the formulas say |
 | A maximum distance below the minimum, or a rolloff below zero | Can make a source louder than it is |
-| Panning in 3D | Gentle: a source straight to the right is still heard a little on the left, and one behind you is quieter than one in front |
+| Panning in 3D | Gentle: a source straight to the right is still heard a little on the left, one behind you is quieter than one in front, and one at your own place is as loud as half of one on each side |
 | A filter with a parameter of NaN | Silent until you set it anew |
 | Openmpt, and sources, colliders and attenuators of your own | Not available |
 | Songs for `Ay` | Can't be loaded. `C.Ay_create` is only in the raw API |

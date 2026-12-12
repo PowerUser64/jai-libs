@@ -9,5 +9,3 @@ What this library changes in SoLoud at commit `e82fd32`. With these changes, SoL
 | **`set_3d_distance_delay` with `play_3d_clocked`** | The delay is measured from the origin | From the listener, as with `play_3d` |
 | **`LINEAR` with equal limits, or a minimum of 0 and a source at the listener's own place** | Comes out at full level | A gain of 1 |
 | **Stability** | Some settings can crash or hang the mixer, or make it write outside its memory | They don't |
-
-[The README's limits](README.md#limits) say what happens with many voices, high speeds, and NaN.
