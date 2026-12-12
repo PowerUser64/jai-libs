@@ -7,6 +7,7 @@
 # libraries, the most wanted first, and what each needs of the others. What isn't in the repository is downloaded and checked against checksums the commit pins:
 #   the published static archives      <library>/tools/prebuilts.sha256
 #   whisper's model and recording      bindings/whisper/tools/fetch_model.jai
+#   three of sherpa-onnx's models      bindings/sherpa-onnx/tools/fetch_model.jai
 # rebuilt_archives.txt names the archives that differ from the published ones, and aren't published yet. They come from the --rebuilt folder, as
 # <folder>/<library>/lib<library>.a, and are checked against that file too. FROM.txt and NOTICE.txt say so for each.
 # sources.txt names the libraries that come from another commit than the kit's. left_out.txt names every test file and example that isn't tried, with the reason: they're taken
@@ -161,6 +162,34 @@ if [ $models = yes ]; then
         echo; echo "models/whisper/jfk.wav: samples/jfk.wav of whisper.cpp 1.9.6: 11 seconds of John F. Kennedy's inaugural address of 1961, a work of the US government"
         echo; echo "The licenses of the model were checked at those pages on 2026-12-11. llama has no model here: the page of the small ones it's tested with names no license."
     } >> "$notice"
+
+    # sherpa-onnx's, in the same way. Not its models for keywords (only somebody who re-hosts them states a license), speakers and text to speech (their pages state none).
+    for model in vad offline online; do
+        show bindings/sherpa-onnx/tools/fetch_model.jai | sed -n "/^    \\.{ \"$model\",/,/^    \\] },/p" | sed -n 's/^        \.{ "\(.*\)", "\([0-9a-f]\{64\}\)", "\(.*\)" },$/\1 \2 \3/p' > "$work/files"
+        [ -s "$work/files" ] || die "sherpa-onnx's fetch_model.jai has no model named $model"
+        while read -r url sum path; do
+            mkdir -p "$kit/models/sherpa-onnx/$(dirname "$path")"
+            cp "$(fetch "$url" "$sum")" "$kit/models/sherpa-onnx/$path"
+        done < "$work/files"
+    done
+    cat >> "$notice" <<'END'
+
+models/sherpa-onnx/silero_vad_v5.onnx: Silero VAD v5, MIT (silero-vad-LICENSE). It is files/silero_vad.onnx at tag v5.0 of https://github.com/snakers4/silero-vad,
+byte for byte; the LICENSE file there at that tag is the MIT license.
+
+models/sherpa-onnx/sherpa-onnx-zipformer-small-en-2023-06-26/ (*.onnx, tokens.txt): Apache-2.0, as its page says:
+https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26 (license: apache-2.0). The text is libs/sherpa-onnx/vendor/licenses/sherpa-onnx-LICENSE.
+
+models/sherpa-onnx/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/ (*.onnx, tokens.txt): Apache-2.0, as its page says:
+https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17 (license: apache-2.0). The text is the same.
+
+models/sherpa-onnx/*/test_wavs/: three recordings and their transcripts from LibriSpeech, a corpus of read English speech prepared by Vassil Panayotov with the assistance
+of Daniel Povey, from LibriVox audiobooks. CC BY 4.0, as https://www.openslr.org/12 says; the license is at https://creativecommons.org/licenses/by/4.0/. They come from
+the models' pages: 0.wav is recording 1089-134686-0001, 1.wav is 1221-135766-0001 and 8k.wav is 1221-135766-0002. They have been converted to WAV, and 8k.wav to 8000 Hz.
+
+The licenses of these were checked at those pages on 2026-12-11. sherpa-onnx's models for keywords, speakers and text to speech aren't here: no page of their makers that
+can be read states a license.
+END
 fi
 command rm -f "$kit/openai-whisper-license.sha256" "$kit/rebuilt_archives.txt"
 echo "$folders" > "$kit/FOLDERS.txt"

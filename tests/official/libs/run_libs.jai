@@ -52,6 +52,10 @@ Library :: struct {
 
 TINY_EN :: "models/ggml-tiny.en.bin";
 JFK     :: "models/jfk.wav";
+OFFLINE_MODEL :: "models/sherpa-onnx-zipformer-small-en-2023-06-26";
+ONLINE_MODEL  :: "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17";
+CLIP          :: "models/sherpa-onnx-zipformer-small-en-2023-06-26/test_wavs/0.wav";
+CLIP_TEXT     :: "AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND THERE THE SQUALID QUARTER OF THE BROTHELS";
 
 libraries: [..] Library;
 
@@ -126,7 +130,14 @@ list_libraries :: () {
     l = add("midi", "jai", "hello dump_smf write_melody", "messages mpe notes smf ump");
     l = add("testkit", "jai", "hello", "approx files golden signal timing");
     l = add("audio-unit", "types", "hello", "api layout_values");
-    l = add("sherpa-onnx", "c", "hello -transcribe_file -vad -streaming -keywords -speaker_id -tts", "basic api linking compile_time models", "counting");
+    l = add("sherpa-onnx", "c", "hello transcribe_file vad streaming -keywords -speaker_id -tts", "basic api linking compile_time models", "counting");
+    l.models = true;
+    l.examples[1].arguments = string_list(OFFLINE_MODEL, CLIP);
+    l.examples[1].expected = CLIP_TEXT;
+    l.examples[2].arguments = string_list("models/silero_vad_v5.onnx", OFFLINE_MODEL, CLIP);
+    l.examples[2].expected = "YELLOW LAMPS";
+    l.examples[3].arguments = string_list(ONLINE_MODEL, CLIP);
+    l.examples[3].expected = "YELLOW LAMPS";
     l = add("ffmpeg", "c", "hello generate decode_raw probe transcode", "basics compile_time conventions processing raw_callbacks real_tasks roundtrip", "common");
     l.as_it_is = true;
     l.examples[1].arguments = string_list(">sample.mkv");  // each makes what the next one reads
