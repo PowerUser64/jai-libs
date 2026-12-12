@@ -60,7 +60,6 @@
 #include "id3v2tag.h"
 #include "shortenfile.h"
 #include "matroskafile.h"
-#include "ebmlutils.h"
 
 // After TagLib's headers, so that none of windows.h's macros can reach them.
 #ifdef _WIN32
@@ -74,19 +73,6 @@
 #endif
 
 using namespace TagLib;
-
-// TagLib 2.3.2 writes a size of 127, 16383 or 2097151 in as few bytes as hold the number, and such a size means "unknown"
-// in Matroska (RFC 8794, 6.2): the element isn't found, or takes in what follows it. tools/build_libs.jai gives TagLib's
-// function another name, and this one is used instead. Later versions of TagLib have this corrected.
-ByteVector EBML::renderVINT(uint64_t number, int minSizeLength)
-{
-    int bytes = std::max(minSizeLength, 1);
-    while (bytes < 8 && number >= ((uint64_t) 1 << (7 * bytes)) - 1) bytes++;
-    number |= (uint64_t) 1 << (7 * bytes);
-    ByteVector result((unsigned int) bytes, 0);
-    for (int i = bytes - 1; i >= 0; i--, number >>= 8) result[i] = (char) (number & 0xff);
-    return result;
-}
 
 struct taglib_shim_file {
     EditStream *stream = nullptr;

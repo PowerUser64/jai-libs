@@ -113,7 +113,7 @@ main :: () {
     }
 
     sources := taglib_sources(source);
-    array_add(*sources, "tools/taglib_shim.cpp");
+    array_add(*sources, "tools/taglib_shim.cpp", "tools/render_vint.cpp");
     print("% sources\n", sources.count);
 
     objects_dir := tprint("%/obj-%", work, platform);
@@ -208,7 +208,7 @@ compile_all :: (sources: [] string, out_dir: string, flags: [] string, windows: 
         args: [..] string;
         array_add(*args, ..compiler);
         array_add(*args, ..flags);
-        // taglib_shim.cpp has a corrected one under the old name.
+        // tools/render_vint.cpp has a corrected one under the old name.
         if ends_with(src, "/ebmlutils.cpp") array_add(*args, ifx windows then "/DrenderVINT=renderVINT_of_taglib" else "-DrenderVINT=renderVINT_of_taglib");
         if windows array_add(*args, tprint("/Fo%", object));
         else array_add(*args, "-o", object);
@@ -265,7 +265,7 @@ test_writing :: (objects: [] string, objects_dir: string, flags: [] string, wind
         if windows array_add(*linking, "/nologo", tprint("/Fe%", program));
         else array_add(*linking, "-o", program);
         array_add(*linking, test_object);
-        for objects array_add(*linking, it); // With the shim, which has a function that TagLib's objects need
+        for objects array_add(*linking, it);
         run(..linking);
         run(program, ifx name == "edit_stream_test" then objects_dir else "tests/files.jai");
     }
