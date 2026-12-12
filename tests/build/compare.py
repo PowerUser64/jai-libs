@@ -39,7 +39,7 @@ def new_build(command, library, *words):
     if not ok:
         wrong.append(f"{command} {library}")
         print(p.stdout.decode(errors="replace"), flush=True)
-    return lines, took
+    return lines, took, p.stdout.decode(errors="replace")
 
 def key(library, name):
     """The old runner says orm::name, and the new one sqlite/orm.name."""
@@ -84,7 +84,7 @@ def program_key(library, folder, path):
 
 def compare(library):
     for command in ("libs", "imports", "examples"): new_build(command, library)
-    lines, new_took = new_build("test", library)
+    lines, new_took, printed = new_build("test", library)
     new = {}
     for line in lines:
         m = re.match(r"(PASS|FAIL|SKIP|LATER) test ([\w/-]+)\.(\w+)", line)
@@ -101,12 +101,13 @@ def compare(library):
     start = time.time()
     p = subprocess.run([jacket, "test", "--format", "json"], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     old_took = time.time() - start
-    old, kinds = {}, Counter()
+    old, kinds, told = {}, Counter(), {}
     for line in p.stdout.decode(errors="replace").splitlines():
         if not line.startswith("{"): continue
         e = json.loads(line)
         if e.get("type") != "test" or e["event"] in ("started", "slow"): continue
         kinds[e["kind"]] += 1
+        if e["event"] not in ("passed", "skipped", "ignored"): told[e["name"]] = f"{e.get('failures')}\n---- standard output ----\n{e.get('stdout')}\n---- standard error ----\n{e.get('stderr')}"
         if e["kind"] in ("test", "golden", "compile_fail"): old[key(library, e["name"])] = e["event"]
         if e["kind"] == "doc": old["doc", f"{Path(e['file']).resolve().relative_to(REPO).as_posix()}:{e['line']}"] = "skipped" if e["event"] == "ignored" else e["event"]
     more = [k for k, v in new.items() if k[0] == "doc" and k not in old and v == "passed"]
@@ -119,6 +120,9 @@ def compare(library):
     if not ok:
         wrong.append(f"{library} compared")
         print(f"old, new: {differ}\n{p.stderr.decode(errors='replace')[-3000:]}", flush=True)
+        # What each failed test printed, so that one that fails once in a while can be understood afterwards. A run of the new build that failed has been printed already.
+        for name, text in told.items(): print(f"======== the old build's {name}\n{text[-8000:]}", flush=True)
+        if any(v == "failed" for v in new.values()) and f"test {library}" not in wrong: print(f"======== the new build\n{printed[-20000:]}", flush=True)
 
 for library in sys.argv[1:]: compare(library)
 if started.exists(): wrong.append("a compiler was started: " + started.read_text())
