@@ -1,7 +1,7 @@
 // Checks of numbers that a NaN fails, on both compilers: `assert_that(error, less_than(0.01))`. They have the names and the meaning of those in Jacket's `Extensions/Testing`.
 //
 // `expect(error < 0.01)` doesn't do for floats: on the official compiler a comparison with a NaN by <, <=, > or >= is true as an argument (rounds 8 and 9). It's right as the whole
-// condition of an `if`, so each comparison here is one.
+// condition of an `if`, so each comparison here is one. Whether `if a == b` is right there with a NaN hasn't been shown, so is_nan asks the bits.
 
 // What [assert_that] wants of a number. Made by [less_than], [at_most], [greater_than] and [at_least].
 Matcher :: struct {
@@ -29,4 +29,13 @@ assert_that :: (value: $T, matcher: Matcher, loc := #caller_location) -> bool {
     }
     if !holds record_failure(tprint("got %, expected % %", v, words, limit), loc);
     return holds;
+}
+
+#scope_module
+
+// By its bits, as whole numbers: no comparison of floats.
+is_nan :: (x: float64) -> bool {
+    value := x;
+    bits := (cast(*u64) *value).*;
+    return (bits & 0x7fff_ffff_ffff_ffff) > 0x7ff0_0000_0000_0000;
 }

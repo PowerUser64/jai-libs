@@ -8,6 +8,9 @@
 // It asks the compiler for the type of each comparison, and names each place in the tests, or in testkit, where one of floats is true with a NaN
 // and a test gets there. The whole condition of an `if`, `while` or `ifx` is right there. So is `x == x && x < 1`, and `x == x && abs(x - 2) < 1`. What's part of a longer condition of an `if` or `while` isn't
 // taken for a check, as tests choose their signals so. It doesn't see a NaN that's lost before a check, as `max` may lose one.
+//
+// Not shown on the official compiler: that `==` is right with a NaN as the whole condition of an `if`, or as part of one. Round 8 showed `x == x` and `!(x == x)` as values only. So the
+// guards in `if x == x && x < 1` and `if !(x == x) return` are taken for right here without proof, and `if a == b` isn't looked at. Round 10's failure suggests that it's true with a NaN.
 #import "Basic";
 #import "Compiler";
 #import "File";

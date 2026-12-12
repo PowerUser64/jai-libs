@@ -784,6 +784,8 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
   `if !(x > 0)` isn't taken for a NaN.
 - **Instead, to refuse a NaN:** `if !(x == x && x > 0)`. A test that says `expect(a < b)` hands over a value, so a NaN passes it too.
   Write `assert_that(a, less_than(b))`, or `at_most`, `greater_than`, `at_least`. `tests/nan` finds tests that don't, in CI.
+- **Not shown:** `==` as the whole condition of an `if`, or as part of one, with a NaN on either side. No probe has asked it. What failed in round 10 suggests that `if a == b` is true then. If so, `if !(x == x && x > 0)`
+  may not refuse a NaN either. Where it matters, look at the bits: `(bits & 0x7fff_ffff_ffff_ffff) > 0x7ff0_0000_0000_0000` for a float64.
 
 ### 50. A struct member with the name of the argument in its type: AVOID
 
