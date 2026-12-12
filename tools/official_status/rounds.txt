@@ -61,6 +61,4 @@ round	audio-plugin	10	2026-12-12	linux-x64	2845347	12	6	0	9acd59d697c8d2c9	partl
 round	staffpad-timestretch	10	2026-12-12	linux-x64	2845347	21	1	0	61a954115febb741	partly	none	`hello` and `streaming` ran, and `stretch_wav` didn't compile. The failure is the comparison with Audacity bit for bit: 56 of 60 outputs differ, and each is as loud as Audacity's to within 0.2%
 round	ebur128	10	2026-12-12	linux-x64	2845347	38	0	1	ff1caf5054cd13ef	partly	the published one	`hello` and `normalize` ran, and nothing failed. **Its main job wasn't checked in a way that can be relied on:** 29 of the passed tests, with every check that a sound's integrated loudness or loudness range is the right number, couldn't have seen a NaN. Skipped: measuring at compile time, which needs a shared library
 since	vst3	7c430fc849593b9c	code	`owner_of` finds a member that comes from a `using` now, which it didn't in round 10's code
-since	zstd	803a32d07e64dd94	code	An `#import` that nothing used is gone since
-since	dsp	5bf76d50f7962ffc	code	What ran had inline assembly for the CPU's floating-point mode, from ci/plugin-official, which isn't here yet
 since	audio-plugin	2d6add1d4d7bc855	code	What ran is ci/plugin-official's code, which isn't here yet
