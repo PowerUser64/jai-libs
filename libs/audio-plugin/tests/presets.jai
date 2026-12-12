@@ -1225,8 +1225,9 @@ lv2_names_and_values_read_back_as_clap_has_them :: () {
 // advertises, within the range, and VST3 normalizes them to exactly 0 and 1. (LV2's ends, read as floats, are checked
 // against CLAP's in lv2_names_and_values_read_back_as_clap_has_them, and with lilv in CI.)
 float_range_ends_hold_in_every_format :: () {
-    MIN :: cast(float64) cast(float32) 0.7;     // each field starts at its end, too
-    MAX :: cast(float64) cast(float32) 0.33333334;
+    // 0.7 and 0.33333334 as floats; each field starts at its end, too. Written out, as a float32 constant converted to float64 may keep its literal's own value on the official compiler.
+    MIN: float64 : 0.699999988079071044921875;
+    MAX: float64 : 0.3333333432674407958984375;
     expect(MIN < 0.7 && MAX > 0.33333334, "both ends must be ones a float can't hold");
 
     clap, error := open_clap(plugin_path("tests/features/presets/names/Names.clap"));

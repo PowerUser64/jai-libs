@@ -95,8 +95,11 @@ a_float_runtime_param_takes_the_floats_its_place_holds :: (t: *Test) {
     joined := join_runtime_params(.[], .[edge], size_of(Runtime), "Runtime");
     expect_equal(joined.count, 1, "a default at the end of its range is in it");
     if joined.count != 1 return;
-    expect_equal(joined[0].min, cast(float64) cast(float32) 0.7);
-    expect_equal(joined[0].max, cast(float64) cast(float32) 1.3);
+    // Written out, as a float32 constant converted to float64 may keep its literal's own value on the official compiler.
+    MIN: float64 : 0.699999988079071044921875;
+    MAX: float64 : 1.2999999523162841796875;
+    expect_equal(joined[0].min, MIN);
+    expect_equal(joined[0].max, MAX);
     expect_equal(joined[0].default_value, joined[0].max);
     expect(joined[0].min < 0.7 && joined[0].max < 1.3, "neither end is one a float holds");
 } @test
