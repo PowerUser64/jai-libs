@@ -1411,9 +1411,19 @@ check_parameter :: (actual: *Type_Info, T: Type, column_member: string, expected
     if problem compiler_report(file, line, character, problem);
 }
 
+// `-5`, or a cast: what says itself that it's a negative number.
+says_its_sign :: (node: *Code_Node) -> bool {
+    if node.kind == .CAST return true;
+    if node.kind == .UNARY_OPERATOR return (cast(*Code_Unary_Operator) node).operator_type == #char "-";
+    return node.kind == .LITERAL && begins_with(expression_text(node), "-");
+}
+
 // An untyped constant, of which all that's left is its bits. `signed`: it's written as `~5`, which is -6 where an s64 is wanted.
-check_constant :: (value: s64, below_zero: bool, why: string, signed: bool, file: string, line: int, character: int, text: string, context_text: string) {
-    if value >= 0 || below_zero || signed return;
+check_constant :: (value: s64, below_zero: bool, why: string, signed: bool, says_its_sign: bool, file: string, line: int, character: int, text: string, context_text: string) {
+    if value >= 0 || signed return;
+    // On the official compiler, 2^63 is below zero here (probe constant_too_large, official compiler probe report, round 11, 2026-12-12, linux-x64).
+    // So there, a constant that doesn't say that it's negative is taken for one that's too large.
+    #if #exists(BUILD_OS) { if below_zero return; } else { if says_its_sign return; }
     place := ifx context_text then tprint("In `%`, ", context_text) else "";
     number := cast,no_check(u64) value;
     hint := ifx value >= -0x8000_0000 then tprint(". If % is what is meant, write that, or cast(s64)", value) else "";
@@ -1861,7 +1871,7 @@ append_parameter :: (b: *String_Builder, p: Filter_Parameter, index: int, w: *Fi
         if p.json_type why = "SQLite has no integers of 2^63 or more, so a value inside JSON can't be compared with one: what it found would be wrong";
         if stored_json why = tprint("`%` is a %, so it can't be one", p.column.member, type_text(p.column.value_type));
         print_to_builder(b, "#if type_of(%3%1) == s64 { #if is_constant(#insert,scope(call) %2) { #run check_constant(cast,no_check(s64) (#insert,scope(call) %2), (#insert,scope(call) %2) < 0, ", index, value, given);
-        print_to_builder(b, "%, %, %, %, %, %, %); } }\n", quoted(why), is_signed_complement(p), quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)), quoted(p.context_text));
+        print_to_builder(b, "%, %, %, %, %, %, %, %); } }\n", quoted(why), is_signed_complement(p), says_its_sign(p.node), quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)), quoted(p.context_text));
     }
     column_member := ifx p.column then p.column.member else "";
     if p.column && p.column.inside_json column_member = "";    // Not a column of its own.
