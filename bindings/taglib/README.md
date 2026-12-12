@@ -144,6 +144,7 @@ TagLib's own file stream doesn't check whether a write worked: on a full disk, a
 - **A write that fails later,** for any reason: everything already done is undone, and `save` fails. Should undoing fail as well, the error says that the file may be damaged.
 - **What TagLib got wrong:** before anything is written, the result is opened again and has to hold the same texts and pictures. [tools/layout_check.h](tools/layout_check.h) then looks at it without TagLib: all of the audio has to be there, byte for byte, and where the file says it is, and the structure around it has to be sound, in every format.
 - **What's too large for a format,** such as a picture over 16 MB in a FLAC or a title of 40,000 letters in a WMA, is `.REJECTED`, with nothing written.
+- **Tags that were there before** stay as they were: a track "A1" in an MP3, and the order of several composers in a WMA. A file that has only an ID3v1 tag gets its format's main one, with what was in the old one.
 - **The wrong extension:** the contents decide. An M4A called `.mp3` is an MP4, and a picture called `.mp3` is `.UNSUPPORTED_FORMAT`.
 - **A file that something else has changed, replaced or deleted** since it was opened isn't written to. Open it again then.
 
@@ -156,6 +157,7 @@ Other limits:
 - **Full disks** were tried on tmpfs. On file systems that write changed data to a new place (btrfs, ZFS, APFS), a full disk was not tried.
 - **MP4 files of nearly 4 GB** whose tables have 32 bits are refused if the tags would move the audio past 4 GB.
 - **WAV and AIFF files** are refused with `.INVALID_FILE` if they don't say how long their audio is, as when a recorder has crashed, or if they end with something that isn't a chunk, such as an ID3v1 tag.
+- **M4A files with a tag whose own name has a colon in it,** such as `PERFORMER:GUITAR`, are `.REJECTED` until that tag is removed, as TagLib can't write it.
 - **An Ogg file that's already damaged,** with something else between its pages, can play worse after a save. All of its audio is kept, but TagLib numbers only the pages before the damage anew.
 
 Some faults of TagLib 2.3.2 are worked around in [tools/taglib_shim.cpp](tools/taglib_shim.cpp), where each is described. The worst: saving an MP4 twice through one handle broke it, fragmented MP4s with absolute positions lost their audio, and tags were put into the middle of a Matroska file with FLAC in it. Some titles and pictures gave Matroska files a size that means "unknown".

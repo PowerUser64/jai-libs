@@ -258,18 +258,47 @@ bool contents_match(File *file, IOStream *stream)
     return true; // The others check for themselves.
 }
 
+// Copies what's in an ID3v1 tag into the format's main one, where that has nothing. TagLib does so when it saves an MP3, and
+// then deletes a track "A1" or a date "May 1999" in the main tag, as they aren't numbers to it. And it gives WavPack, Monkey's
+// Audio, Musepack and TrueAudio files with only an ID3v1 tag no other, so that a title is cut to 30 letters.
+void fill_from_id3v1(Tag *main, const Tag *old)
+{
+    if (!main || !old || old->isEmpty()) return;
+    const PropertyMap has = main->properties();
+    if (!has.contains("TITLE") && !old->title().isEmpty()) main->setTitle(old->title());
+    if (!has.contains("ARTIST") && !old->artist().isEmpty()) main->setArtist(old->artist());
+    if (!has.contains("ALBUM") && !old->album().isEmpty()) main->setAlbum(old->album());
+    if (!has.contains("COMMENT") && !old->comment().isEmpty()) main->setComment(old->comment());
+    if (!has.contains("GENRE") && !old->genre().isEmpty()) main->setGenre(old->genre());
+    if (!has.contains("DATE") && old->year()) main->setYear(old->year());
+    if (!has.contains("TRACKNUMBER") && old->track()) main->setTrack(old->track());
+}
+
+// Has every file have its format's main tag, with all that's in the file.
+FileRef *with_main_tag(FileRef *ref)
+{
+    File *file = ref->file();
+    if (!file || !file->isValid()) return ref;
+    if (auto *f = dynamic_cast<MPEG::File *>(file)) fill_from_id3v1(f->ID3v2Tag(true), f->hasID3v1Tag() ? f->ID3v1Tag() : nullptr);
+    if (auto *f = dynamic_cast<TrueAudio::File *>(file)) fill_from_id3v1(f->ID3v2Tag(true), f->hasID3v1Tag() ? f->ID3v1Tag() : nullptr);
+    if (auto *f = dynamic_cast<APE::File *>(file)) fill_from_id3v1(f->APETag(true), f->hasID3v1Tag() ? f->ID3v1Tag() : nullptr);
+    if (auto *f = dynamic_cast<MPC::File *>(file)) fill_from_id3v1(f->APETag(true), f->hasID3v1Tag() ? f->ID3v1Tag() : nullptr);
+    if (auto *f = dynamic_cast<WavPack::File *>(file)) fill_from_id3v1(f->APETag(true), f->hasID3v1Tag() ? f->ID3v1Tag() : nullptr);
+    return ref;
+}
+
 // What TagLib makes of the stream, with the format's name if its first bytes leave no doubt. The file may be null or
 // invalid. The stream stays the caller's.
 FileRef *open_ref(EditStream *stream, bool read_audio, AudioProperties::ReadStyle style, const char **name)
 {
-    if (File *certain = open_by_signature(stream, read_audio, style, name)) return new FileRef(certain);
+    if (File *certain = open_by_signature(stream, read_audio, style, name)) return with_main_tag(new FileRef(certain));
     auto *ref = new FileRef(stream, read_audio, style);
     File *file = ref->file();
-    if (!file || !file->isValid() || contents_match(file, stream)) return ref;
+    if (!file || !file->isValid() || contents_match(file, stream)) return with_main_tag(ref);
     delete ref;
     stream->name_hidden = true;
     stream->seek(0);
-    return new FileRef(stream, read_audio, style);
+    return with_main_tag(new FileRef(stream, read_audio, style));
 }
 
 // Parses an open stream into a new handle, which takes the stream, or fails and deletes it.
@@ -383,9 +412,44 @@ Wanted wanted(const FileRef *ref)
     return w;
 }
 
-// The first of the tags that TagLib couldn't write, in words, or "".
-std::string missing(const Wanted &want, const Wanted &got)
+// TagLib writes the first of an attribute's values to one place in a WMA's header and the others to another, and reads the
+// places in their order in the file. If the second one comes first, the values change their order with every save. So the
+// last one goes to the front then.
+void keep_order_in_asf(EditStream *stream, ASF::File *file)
 {
+    View v{stream, false};
+    int64_t extended = -1, extension = -1, end = std::min((int64_t) v.number(16, 8, false), v.length());
+    for (int64_t at = 30; at + 24 <= end;) {
+        int64_t size = (int64_t) v.number(at + 16, 8, false);
+        if (v.is(at, "\x40\xA4\xD0\xD2")) extended = at;
+        if (v.is(at, "\xB5\x03\xBF\x5F")) extension = at;
+        if (size < 24 || size > end - at) break;
+        at += size;
+    }
+    if (extension < 0 || (extended >= 0 && extended < extension)) return;
+    for (auto &entry : file->tag()->attributeListMap()) {
+        ASF::AttributeList &list = entry.second;
+        if (list.size() < 2) continue;
+        bool plain = true;
+        for (const auto &a : list) plain = plain && a.type() != ASF::Attribute::GuidType && a.dataSize() <= 65535 && !a.language() && !a.stream();
+        if (!plain) continue;
+        ASF::AttributeList turned;
+        turned.append(list.back());
+        for (unsigned int i = 0; i + 1 < list.size(); i++) turned.append(list[i]);
+        list = turned;
+    }
+}
+
+// The first of the tags that TagLib couldn't write, in words, or "".
+std::string missing(const Wanted &want, const Wanted &got, bool any_order)
+{
+    auto same = [&](StringList a, StringList b) {
+        if (any_order) {
+            a.sort();
+            b.sort();
+        }
+        return a == b;
+    };
     static const char *const NAMES[] = {"title", "artist", "album", "comment", "genre"};
     for (int i = 0; i < 5; i++) {
         String a = want.texts[i].stripWhiteSpace(), b = got.texts[i].stripWhiteSpace();
@@ -393,7 +457,7 @@ std::string missing(const Wanted &want, const Wanted &got)
         if (i == 4 ? a.isEmpty() != b.isEmpty() : a != b) return std::string("the ") + NAMES[i];
     }
     for (const auto &[key, values] : want.properties)
-        if (key != "GENRE" && got.properties.value(key) != values && !values.toString("").stripWhiteSpace().isEmpty()) return to_utf8(key);
+        if (key != "GENRE" && !same(got.properties.value(key), values) && !values.toString("").stripWhiteSpace().isEmpty()) return to_utf8(key);
     std::multiset<std::string> pictures;
     auto data = [](const VariantMap &m) {
         ByteVector d = m.value("data").toByteVector();
@@ -596,7 +660,16 @@ static int try_save(taglib_shim_file *f, const Wanted &want)
         if (!problem.empty()) return fail(TAGLIB_SHIM_INVALID_FILE, "nothing was written, because " + problem);
     }
     if (auto *dsdiff = dynamic_cast<DSDIFF::File *>(file)) drop_what_diin_cannot_hold(dsdiff);
-    if (!file->save()) return fail(TAGLIB_SHIM_IO, "TagLib couldn't save the file, so nothing was written");
+    if (auto *asf = dynamic_cast<ASF::File *>(file)) keep_order_in_asf(f->stream, asf);
+    bool saved;
+    if (auto *mpeg = dynamic_cast<MPEG::File *>(file)) {
+        // As TagLib would do by itself, without copying from ID3v1 to ID3v2: see fill_from_id3v1.
+        Tag::duplicate(mpeg->ID3v2Tag(true), mpeg->ID3v1Tag(true), false);
+        saved = mpeg->save(MPEG::File::AllTags, File::StripOthers, ID3v2::v4, File::DoNotDuplicate);
+    } else {
+        saved = file->save();
+    }
+    if (!saved) return fail(TAGLIB_SHIM_IO, "TagLib couldn't save the file, so nothing was written");
     if (f->format == TAGLIB_SHIM_FORMAT_MP4) update_fragments(f->stream);
     if (dynamic_cast<Ogg::File *>(file)) number_ogg_pages(f->stream);
 
@@ -609,9 +682,9 @@ static int try_save(taglib_shim_file *f, const Wanted &want)
     std::string problem = check_layout(f->stream, again->file(), riff);
     if (!problem.empty()) return fail(TAGLIB_SHIM_IO, "nothing was written, because " + problem);
     // TagLib reports success when a text has no room, or when it found nowhere to put a tag.
-    std::string what = missing(want, wanted(again.get()));
+    std::string what = missing(want, wanted(again.get()), f->format == TAGLIB_SHIM_FORMAT_ASF);
     if (!what.empty())
-        return fail(TAGLIB_SHIM_REJECTED, "nothing was written, because TagLib couldn't write " + what + ": it may be too large for this format, or the file is damaged or cut off");
+        return fail(TAGLIB_SHIM_REJECTED, "nothing was written, because TagLib couldn't write " + what + ": it may be too large for this format or have a name that TagLib can't write, or the file is damaged or cut off");
     std::string why;
     if (!f->stream->commit(&why)) return fail(TAGLIB_SHIM_IO, "the file wasn't saved: " + why);
     delete f->ref;

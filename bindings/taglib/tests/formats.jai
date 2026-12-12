@@ -830,6 +830,91 @@ dsdiff_has_no_mangled_text :: (t: *Test) {
     expect_equal(tags(file).title, "☃");
 } @test
 
+// TagLib would delete these, as they aren't numbers to it, when it saves the ID3v1 tag.
+a_track_that_is_no_number_stays :: (t: *Test) {
+    push_allocator(temp);
+    frames: [..] u8;
+    id3_text_utf8(*frames, "TIT2", "Old");
+    id3_text_utf8(*frames, "TRCK", "A1");
+    data: [..] u8;
+    put_bytes(*data, id3_tag(frames));
+    put_bytes(*data, mp3_audio());
+    file, error := open_tag_memory(data);
+    defer close(*file);
+    require(expect_ok(error));
+    for 1..2 {
+        expect_ok(set_title(*file, tprint("New %", it)));
+        expect_ok(save(*file));
+    }
+    saved, _, ok := read_id3v24(t, bytes(file));
+    require(ok);
+    track := find_frame(saved, "TRCK");
+    if expect(track != null, "the track is gone") {
+        _, values := text_frame_values(track);
+        expect_equal(values, string.["A1"]);
+    }
+    expect_ok(set_property(*file, "TRACKNUMBER", "0"));
+    expect_ok(save(*file));
+    expect_equal(property(file, "TRACKNUMBER"), string.["0"]);
+    // Two comments, which TagLib keeps in a frame of another kind, and the first one in the ID3v1 tag too.
+    expect_ok(set_property(*file, "COMMENT", "one", "two"));
+    expect_ok(save(*file));
+    expect_equal(property(file, "COMMENT"), string.["one", "two"]);
+} @test
+
+several_values_in_a_wma_keep_their_order :: (t: *Test) {
+    push_allocator(temp);
+    file, error := open_tag_memory(from_base64(WMA_WMA));
+    defer close(*file);
+    require(expect_ok(error));
+    composers := string.["Clara", "Dmitri", "Ana"];
+    expect_ok(set_property(*file, "COMPOSER", ..composers));
+    for 1..3 {
+        expect_ok(set_title(*file, tprint("Title %", it)));
+        expect_ok(save(*file));
+        again := open_tag_memory(bytes(file));
+        defer close(*again);
+        expect_equal(property(again, "COMPOSER"), composers, tprint("after save %", it));
+    }
+} @test
+
+// Files whose only tag is ID3v1, which has room for 30 letters of Latin-1.
+an_old_tag_gets_a_main_one_beside_it :: (t: *Test) {
+    push_allocator(temp);
+    id3v1: [..] u8;
+    put_text(*id3v1, "TAG");
+    put_text(*id3v1, "Old title");
+    put_zeros(*id3v1, 21);
+    put_zeros(*id3v1, 30);
+    put_text(*id3v1, "Old album");
+    put_zeros(*id3v1, 21);
+    put_text(*id3v1, "1999");
+    put_zeros(*id3v1, 30);
+    put_u8(*id3v1, 8); // Jazz
+    long := "A title of more than thirty letters, and 曲 among them";
+    for f: AUDIO_FILES if f.format == .WAVPACK || f.format == .APE || f.format == .MPC || f.format == .TRUE_AUDIO {
+        before, ok := read_contents(t, f.format, from_base64(f.base64));
+        if !expect(ok, f.name) continue;
+        data: [..] u8;
+        put_bytes(*data, before.audio);
+        put_bytes(*data, id3v1);
+        file, error := open_tag_memory(data);
+        defer close(*file);
+        if !expect(error.kind == .NONE, describe(f, error_text(error))) continue;
+        expect_equal(tags(file).title, "Old title", f.name);
+        expect_ok(set_title(*file, long));
+        expect_ok(set_pictures(*file, .[.{data = fake_png(80)}]));
+        error = save(*file);
+        if !expect(error.kind == .NONE, describe(f, error_text(error))) continue;
+        after, after_ok := read_contents(t, f.format, bytes(file));
+        expect(after_ok && same(after.audio, before.audio), describe(f, "the audio changed"));
+        expect_equal(texts_named(after, "TITLE"), string.[long], f.name);
+        expect_equal(texts_named(after, "ALBUM"), string.["Old album"], f.name);
+        expect_equal(texts_named(after, "DATE"), string.["1999"], f.name);
+        expect_equal(after.pictures.count, 1, f.name);
+    }
+} @test
+
 adding_a_picture_keeps_what_flac_says_of_the_others :: (t: *Test) {
     push_allocator(temp);
     flac := flac_file(.["TITLE=x"]);

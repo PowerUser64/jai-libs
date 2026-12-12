@@ -385,11 +385,15 @@ struct OggPage {
     std::string lacing;
 };
 
-// The pages from the start on. `end` is where they stop: the file's end, or something that isn't a page.
+// The pages from the first one on. `end` is where they stop: the file's end, or something that isn't a page.
 std::vector<OggPage> ogg_pages(const View &v, int64_t *end)
 {
     std::vector<OggPage> pages;
     int64_t at = 0;
+    if (!v.is(0, "OggS")) { // Something else may come before them.
+        int found = v.read(0, 1 << 20).find("OggS");
+        if (found > 0) at = found;
+    }
     for (;;) {
         ByteVector head = v.read(at, 27 + 255);
         if (head.size() < 27 || !head.startsWith("OggS")) break;
@@ -465,6 +469,7 @@ std::string check_ogg(const Compared &c)
         if (p.granule != 0 && p.granule != -1) return AUDIO_LOST;
         replaced.push_back(p);
     }
+    if (!was.empty() && was[0].at > 0 && c.kept.whole(0, was[0].at) != 0) return BROKEN;
     int64_t rest = c.was.length() - was_end;
     if (rest > 0 && c.kept.whole(was_end, rest) < 0) {
         // TagLib numbers a page that was cut off like the others.
@@ -632,8 +637,10 @@ std::string check_tagged(const Compared &c)
 
 std::string check_dsf(const Compared &c)
 {
-    int64_t tag = (int64_t) c.was.number(20, 8, false), end = tag && tag < c.was.length() ? tag : c.was.length();
+    int64_t tag = (int64_t) c.was.number(20, 8, false), said = (int64_t) c.was.number(12, 8, false);
+    int64_t end = std::min(tag ? tag : said, c.was.length()); // What comes after that isn't DSF's.
     if (end > 28 && c.kept.whole(28, end - 28) != 28) return AUDIO_LOST;
+    if (said != c.was.length()) return "";
     tag = (int64_t) c.now.number(20, 8, false);
     if ((int64_t) c.now.number(12, 8, false) != c.now.length()) return BROKEN;
     return !tag || id3v2_size(c.now, tag) == c.now.length() - tag ? "" : BROKEN;
