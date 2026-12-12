@@ -117,7 +117,8 @@ jit_target :: (target: string) -> string {
         // XGETBV is an illegal instruction without OSXSAVE.
         if X64.check_feature(info.feature_leaves, .OSXSAVE) {
             high, low, index: u32;
-            #asm { xgetbv high, low, index; }
+            // The official compiler wants the registers named: XGETBV reads ECX and writes EDX and EAX.
+            #asm XSAVE { high === d; low === a; index === c; xgetbv high, low, index; }
             xcr0 = ((cast(u64) high) << 32) | low;
         }
         return faust_x86_features(info.feature_leaves, xcr0);
