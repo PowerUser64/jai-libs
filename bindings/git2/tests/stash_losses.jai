@@ -12,6 +12,8 @@ stash_repo :: (t: *Test, name: string, ignore_case: bool) -> Git_Repository, pat
     repo, path := new_repository(t, name);
     config := open_config(repo, .LOCAL);
     expect_equal(set_bool(config, "core.ignorecase", ignore_case).code, Git_Error_Code.OK);
+    // Off on Windows by default, and then libgit2 takes a file where a link was for a link.
+    expect_equal(set_bool(config, "core.symlinks", true).code, Git_Error_Code.OK);
     close(*config);
     close(*repo);
     repo = open_repository(path); // The index asks when it's opened.

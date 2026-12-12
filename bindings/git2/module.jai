@@ -5859,13 +5859,14 @@ look_on_disk :: (top: string, path: string) -> On_Disk {
     return ifx !exists then On_Disk.NOTHING else ifx is_folder then .FOLDER else .FILE;
 }
 
-// Whether the file or link at `path` has the content of `id`: as it would be committed, or just as it is.
-has_content :: (repo: Git_Repository, top: string, path: string, there: On_Disk, id: *C.git_oid) -> bool {
+// Whether the file or link at `path` has the content of `id`: as it would be committed, or just as it is. Where a link can't be read, it
+// has if `id` is one's too.
+has_content :: (repo: Git_Repository, top: string, path: string, there: On_Disk, id: *C.git_oid, of_link := false) -> bool {
     actual: C.git_oid;
     same :: () -> bool #expand { return memcmp(*`actual, `id, size_of(C.git_oid)) == 0; }
     if there == .LINK {
         target, ok := link_target(tprint("%1%2", top, path));
-        if !ok return OS == .WINDOWS; // It can't be read there.
+        if !ok return OS == .WINDOWS && of_link;
         return C.git_odb_hash(*actual, target.data, cast(u64) target.count, .BLOB) == 0 && same();
     }
     c_path := temp_c_string(path);
@@ -5931,7 +5932,7 @@ left_out_of_stash :: (repo: Git_Repository, stash: Git_Oid, target: Git_Oid, opt
             entry: *C.git_tree_entry;
             if C.git_tree_entry_bypath(*entry, it, temp_c_string(path)) != 0 continue;
             defer C.git_tree_entry_free(entry);
-            if C.git_tree_entry_type(entry) == .BLOB && has_content(looking.repo, looking.top, path, there, C.git_tree_entry_id(entry)) return true;
+            if C.git_tree_entry_type(entry) == .BLOB && has_content(looking.repo, looking.top, path, there, C.git_tree_entry_id(entry), C.git_tree_entry_filemode(entry) == .LINK) return true;
         }
         return false;
     }
