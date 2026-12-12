@@ -23,16 +23,24 @@ TSDecodeFunction :: #type (bytes: *u8, length: u32, code_point: *s32) -> u32 #c_
 // Deprecated alias to be removed in ABI 16
 DecodeFunction :: TSDecodeFunction;
 TSInputEncoding :: enum u32 {
- TSInputEncodingUTF8 :: cast(u32) (0);
- TSInputEncodingUTF16LE :: cast(u32) (1);
- TSInputEncodingUTF16BE :: cast(u32) (2);
- TSInputEncodingCustom :: cast(u32) (3);
+ UTF8 :: cast(u32) (0);
+ TSInputEncodingUTF8 :: UTF8;
+ UTF16LE :: cast(u32) (1);
+ TSInputEncodingUTF16LE :: UTF16LE;
+ UTF16BE :: cast(u32) (2);
+ TSInputEncodingUTF16BE :: UTF16BE;
+ Custom :: cast(u32) (3);
+ TSInputEncodingCustom :: Custom;
 }
 TSSymbolType :: enum u32 {
- TSSymbolTypeRegular :: cast(u32) (0);
- TSSymbolTypeAnonymous :: cast(u32) (1);
- TSSymbolTypeSupertype :: cast(u32) (2);
- TSSymbolTypeAuxiliary :: cast(u32) (3);
+ Regular :: cast(u32) (0);
+ TSSymbolTypeRegular :: Regular;
+ Anonymous :: cast(u32) (1);
+ TSSymbolTypeAnonymous :: Anonymous;
+ Supertype :: cast(u32) (2);
+ TSSymbolTypeSupertype :: Supertype;
+ Auxiliary :: cast(u32) (3);
+ TSSymbolTypeAuxiliary :: Auxiliary;
 }
 TSPoint :: struct {
  row: u32 #align 4;
@@ -60,8 +68,10 @@ TSParseOptions :: struct {
  progress_callback: (state: *TSParseState) -> bool #c_call;
 }
 TSLogType :: enum u32 {
- TSLogTypeParse :: cast(u32) (0);
- TSLogTypeLex :: cast(u32) (1);
+ Parse :: cast(u32) (0);
+ TSLogTypeParse :: Parse;
+ Lex :: cast(u32) (1);
+ TSLogTypeLex :: Lex;
 }
 TSLogger :: struct {
  payload: *void #align 8;
@@ -95,11 +105,16 @@ TSQueryCapture :: struct {
  index: u32;
 }
 TSQuantifier :: enum u32 {
- TSQuantifierZero :: cast(u32) (0); // must match the array initialization value
- TSQuantifierZeroOrOne :: cast(u32) (1);
- TSQuantifierZeroOrMore :: cast(u32) (2);
- TSQuantifierOne :: cast(u32) (3);
- TSQuantifierOneOrMore :: cast(u32) (4);
+ Zero :: cast(u32) (0); // must match the array initialization value
+ TSQuantifierZero :: Zero;
+ ZeroOrOne :: cast(u32) (1);
+ TSQuantifierZeroOrOne :: ZeroOrOne;
+ ZeroOrMore :: cast(u32) (2);
+ TSQuantifierZeroOrMore :: ZeroOrMore;
+ One :: cast(u32) (3);
+ TSQuantifierOne :: One;
+ OneOrMore :: cast(u32) (4);
+ TSQuantifierOneOrMore :: OneOrMore;
 }
 TSQueryMatch :: struct {
  id: u32 #align 8;
@@ -108,22 +123,32 @@ TSQueryMatch :: struct {
  captures: *TSQueryCapture;
 }
 TSQueryPredicateStepType :: enum u32 {
- TSQueryPredicateStepTypeDone :: cast(u32) (0);
- TSQueryPredicateStepTypeCapture :: cast(u32) (1);
- TSQueryPredicateStepTypeString :: cast(u32) (2);
+ Done :: cast(u32) (0);
+ TSQueryPredicateStepTypeDone :: Done;
+ Capture :: cast(u32) (1);
+ TSQueryPredicateStepTypeCapture :: Capture;
+ String :: cast(u32) (2);
+ TSQueryPredicateStepTypeString :: String;
 }
 TSQueryPredicateStep :: struct {
  type: TSQueryPredicateStepType #align 4;
  value_id: u32;
 }
 TSQueryError :: enum u32 {
- TSQueryErrorNone :: cast(u32) (0);
- TSQueryErrorSyntax :: cast(u32) (1);
- TSQueryErrorNodeType :: cast(u32) (2);
- TSQueryErrorField :: cast(u32) (3);
- TSQueryErrorCapture :: cast(u32) (4);
- TSQueryErrorStructure :: cast(u32) (5);
- TSQueryErrorLanguage :: cast(u32) (6);
+ None :: cast(u32) (0);
+ TSQueryErrorNone :: None;
+ Syntax :: cast(u32) (1);
+ TSQueryErrorSyntax :: Syntax;
+ NodeType :: cast(u32) (2);
+ TSQueryErrorNodeType :: NodeType;
+ Field :: cast(u32) (3);
+ TSQueryErrorField :: Field;
+ Capture :: cast(u32) (4);
+ TSQueryErrorCapture :: Capture;
+ Structure :: cast(u32) (5);
+ TSQueryErrorStructure :: Structure;
+ Language :: cast(u32) (6);
+ TSQueryErrorLanguage :: Language;
 }
 TSQueryCursorState :: struct {
  payload: *void #align 8;
@@ -792,11 +817,16 @@ wasm_engine_t :: struct {} // Native incomplete type; pointers only.
 TSWasmEngine :: wasm_engine_t;
 TSWasmStore :: struct {} // Native incomplete type; pointers only.
 TSWasmErrorKind :: enum u32 {
- TSWasmErrorKindNone :: cast(u32) (0);
- TSWasmErrorKindParse :: cast(u32) (1);
- TSWasmErrorKindCompile :: cast(u32) (2);
- TSWasmErrorKindInstantiate :: cast(u32) (3);
- TSWasmErrorKindAllocate :: cast(u32) (4);
+ None :: cast(u32) (0);
+ TSWasmErrorKindNone :: None;
+ Parse :: cast(u32) (1);
+ TSWasmErrorKindParse :: Parse;
+ Compile :: cast(u32) (2);
+ TSWasmErrorKindCompile :: Compile;
+ Instantiate :: cast(u32) (3);
+ TSWasmErrorKindInstantiate :: Instantiate;
+ Allocate :: cast(u32) (4);
+ TSWasmErrorKindAllocate :: Allocate;
 }
 TSWasmError :: struct {
  kind: TSWasmErrorKind #align 8;
