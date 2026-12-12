@@ -84,6 +84,13 @@ a_patch_without_a_mode_keeps_the_files :: (t: *Test) {
         options: Git_Apply_Options;
         if by_hunk options.only_hunks = .[0];
         error := apply(repo, diff, location, options);
+        if OS == .WINDOWS && location == .BOTH && executable {
+            // No file on disk is executable there, and libgit2 finds that it isn't the staged one, with any patch: see the README.
+            expect(error.code == .APPLY_FAIL && contains(error.message, "does not match index"), tprint("case %: %", number, error_text(error)));
+            expect(staged_mode(repo, "run.sh") == .BLOB_EXECUTABLE);
+            expect_equal(read_file(t, tprint("%/run.sh", path)), "run\n");
+            continue;
+        }
         expect(error.code == .OK, tprint("case %, %, %: %", number, executable, location, error_text(error)));
         wanted := ifx c.keeps then executable else c.executable;
         if location != .WORKDIR expect(staged_mode(repo, c.path) == (ifx wanted then Git_File_Mode.BLOB_EXECUTABLE else .BLOB), tprint("case %, %, %: staged as %", number, executable, location, staged_mode(repo, c.path)));
