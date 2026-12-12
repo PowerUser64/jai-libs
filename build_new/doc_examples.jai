@@ -1,4 +1,4 @@
-// The examples in a library's doc comments, which `test` runs too. One is a block that starts with "// ```jai" and ends with "// ```", in a .jai file of the library or of a module inside it, such as
+// The examples in a library's doc comments, which `test` runs too. One is a block of comment lines that starts with "// ```jai" and ends with "// ```", in a .jai file of the library or of a module inside it, such as
 // sqlite's orm/. Examples of the raw modules in c/ aren't ours.
 //
 //     ```jai             is built and run. It must end well, as a test does, but may leak memory
@@ -17,31 +17,48 @@ Doc_Example :: struct {
     problem: string;
 }
 
-// The examples in the text of a file.
+// The examples in the text of a file. What looks like one and can't be taken has a problem, so that none is left out without a word.
 doc_examples_in :: (text: string) -> [..] Doc_Example {
     all: [..] Doc_Example;
     current: Doc_Example;
     inside, counts := false;
+    marks, spaces: int;      // of the opening fence: its backticks, and the spaces before them
     for lines_of(text) {
-        is_comment := begins(it, "//");
-        line := ifx is_comment then (ifx begins(it, "// ") then from(it, 3) else from(it, 2)) else "";
+        comment, is_comment := comment_text(it);
+        line := trimmed(comment);
         if inside {
-            if is_comment && trimmed(line) != "```" { array_add(*current.code, line); continue; }
+            ends_it := is_comment && backticks_at_start(line) == line.count && line.count >= marks;
+            if is_comment && !ends_it { array_add(*current.code, without_spaces(comment, spaces)); continue; }
             if !is_comment current.problem = "its comment ends before it does";
             if counts array_add(*all, current);
             inside = false;
             continue;
         }
-        if !is_comment || !begins(line, "```") continue;
+        if !is_comment {
+            // In a block comment, or in a text: there's no telling, so somebody has to look.
+            if is_jai(language_of(trimmed(it))) {
+                e: Doc_Example;
+                e.line = it_index + 1;
+                e.problem = "only examples in lines that begin with // are read";
+                array_add(*all, e);
+            }
+            continue;
+        }
+        marks = backticks_at_start(line);
+        if marks < 3 continue;
         inside = true;
+        spaces = 0;
+        while spaces < comment.count && comment[spaces] == #char " " spaces += 1;
         current = .{};
         current.line = it_index + 1;
-        words := parts_of(from(line, 3), #char ",");
-        counts = words.count > 0 && trimmed(words[0]) == "jai";
+        words := words_of_fence(from(line, marks));
+        language := ifx words.count then words[0] else "";
+        counts = is_jai(language);
+        if language != "jai"  current.problem = tprint("its language is written \"%\", and `jacket test` and this build look for \"jai\"", language);
+        else if marks != 3    current.problem = tprint("it begins with % backticks, and not with three", marks);
         for words if it_index {
-            option := trimmed(it);
-            if option != "no_run" && option != "ignore" current.problem = tprint("this build doesn't know `%` after ```jai", option);
-            array_add(*current.options, option);
+            if it != "no_run" && it != "ignore" current.problem = tprint("this build doesn't know `%` after ```jai", it);
+            array_add(*current.options, it);
         }
     }
     if inside && counts { current.problem = "the file ends before it does"; array_add(*all, current); }
@@ -82,6 +99,44 @@ text_of_doc_program :: (names: [] string, runs: [] bool) -> string {
 }
 
 #scope_file
+
+// What's after the slashes of a line that's a comment, as "//", "///" or with blanks before them.
+comment_text :: (line: string) -> text: string, is_comment: bool {
+    l := trimmed(line);
+    if !begins(l, "//") return "", false;
+    while l.count && l[0] == #char "/" l = from(l, 1);
+    return l, true;
+}
+
+backticks_at_start :: (text: string) -> int {
+    count := 0;
+    while count < text.count && text[count] == #char "`" count += 1;
+    return count;
+}
+
+// At most `most` of those that it begins with.
+without_spaces :: (text: string, most: int) -> string {
+    count := 0;
+    while count < text.count && count < most && text[count] == #char " " count += 1;
+    return from(text, count);
+}
+
+// "jai,no_run ignore" has three.
+words_of_fence :: (text: string) -> [..] string {
+    words: [..] string;
+    for parts_of(text, #char ",") for part: parts_of(it, #char " ") if trimmed(part).count array_add(*words, trimmed(part));
+    return words;
+}
+
+// The first word of a line that begins with at least three backticks or tildes.
+language_of :: (line: string) -> string {
+    marks := backticks_at_start(line);
+    if marks < 3 return "";
+    words := words_of_fence(from(line, marks));
+    return ifx words.count then words[0] else "";
+}
+
+is_jai :: (language: string) -> bool { return language == "jai" || language == "Jai" || language == "JAI"; }
 
 is_for_file_level :: (line: string) -> bool { return begins(trimmed(line), "#import") || begins(trimmed(line), "#load"); }
 

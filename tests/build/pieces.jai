@@ -152,7 +152,7 @@ EXAMPLES :: #string END
 // ```
 f :: () { x := "// ```jai"; }
     // ```jai
-    // not at the start of a line
+    //     not at the start of a line
     // ```
 // ```jai,frobnicate
 // e();
@@ -168,14 +168,33 @@ examples :: () {
     all := doc_examples_in(EXAMPLES);
     lines: [..] int;
     for all array_add(*lines, it.line);
-    wanted := int.[3, 14, 20, 27, 30, 33];
+    wanted := int.[3, 14, 20, 24, 27, 30, 33];
     same := lines.count == wanted.count;
     if same for wanted if lines[it_index] != it same = false;
     check(same, "where the examples are: %", lines);
     if !same return;
     check(all[0].code.count == 3 && all[0].code[0] == "a := one();" && all[0].code[1] == "" && all[0].code[2] == "    indented := 2;" && !all[0].options.count && !all[0].problem.count, "the first: %", all[0]);
     check(all[1].options.count == 1 && all[1].options[0] == "no_run" && all[2].options[0] == "ignore" && !all[1].problem.count && !all[2].problem.count, "what comes after jai");
-    check(holds(all[3].problem, "`frobnicate`") && holds(all[4].problem, "its comment ends") && holds(all[5].problem, "the file ends"), "what's wrong with the others: %, %, %", all[3].problem, all[4].problem, all[5].problem);
+    check(all[3].code.count == 1 && all[3].code[0] == "    not at the start of a line" && !all[3].problem.count, "an indented comment: %", all[3]);
+    check(holds(all[4].problem, "`frobnicate`") && holds(all[5].problem, "its comment ends") && holds(all[6].problem, "the file ends"), "what's wrong with the others: %, %, %", all[4].problem, all[5].problem, all[6].problem);
+
+    // Each of these is taken, with `x();` as its code. `jacket test` takes them too.
+    for string.["// ```jai\n// x();\n// ```\n", "//```jai\n//x();\n//```\n", "//   ```jai\n//   x();\n//   ```\n", "/// ```jai\n/// x();\n/// ```\n", "// ``` jai\n// x();\n// ```\n", "    // ```jai\n    // x();\n    // ```\n", "\t// ```jai\r\n\t// x();\r\n\t// ```\r\n"] {
+        e := doc_examples_in(it);
+        check(e.count == 1 && !e[0].problem.count && e[0].code.count == 1 && e[0].code[0] == "x();" && !e[0].options.count, "\"%\": %", it, e);
+    }
+    for string.["// ```jai no_run\n// x();\n// ```", "// ```jai,no_run\n// x();\n// ```", "// ```jai , no_run\n// x();\n// ```"] {
+        e := doc_examples_in(it);
+        check(e.count == 1 && !e[0].problem.count && e[0].options.count == 1 && e[0].options[0] == "no_run", "\"%\": %", it, e);
+    }
+    // And each of these has a problem, and its line.
+    for string.["\n// ````jai\n// x();\n// ````\n", "\n/*\n```jai\nx();\n```\n*/\n", "\n// ```Jai\n// x();\n// ```\n", "\n// ```jai no_run frobnicate\n// x();\n// ```\n"] {
+        e := doc_examples_in(it);
+        check(e.count == 1 && e[0].problem.count > 0 && e[0].line == (ifx begins(it, "\n/*") then 3 else 2), "\"%\" is told: %", it, e);
+    }
+    // What's shown inside a longer fence isn't an example, nor are other languages.
+    for string.["// ````text\n// ```jai\n// x();\n// ```\n// ````\n", "// ```c\n// x();\n// ```\n", "// ```\n// x();\n// ```\n", "// ```jaiscript\n// x();\n// ```\n", "x := 1;   // ```jai\n// y\n// ```\n// z\n"]
+        check(!doc_examples_in(it).count, "\"%\" is none: %", it, doc_examples_in(it));
     check(doc_examples_in("").count == 0 && doc_examples_in("// ```jai\r\n// x();\r\n// ```\r\n")[0].code[0] == "x();", "no text, and Windows' line ends");
 
     // Each line stays where it was, so that the compiler's messages name it.
