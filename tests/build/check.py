@@ -1682,6 +1682,11 @@ def generating():
     good = ""
     was = fresh(raw_text="OLD :: 1;\n")
     ran = build("generate", "made", "check")
+    if os.environ.get("NO_GENERATOR_HERE"):   # by xcodes.sh, on a Mac whose Xcodes all have a libclang that's too old. When it works one day, this fails
+        refuses("no generator can run with this Xcode", ran, "FAIL generated files of made: no generator can run with this Xcode: its libclang has no ", "1 failed")
+        untouched("a generator that can't run", was)
+        shutil.rmtree(made)
+        return
     if comparable:
         refuses("what's in git isn't what comes out", ran, "new: ", "MADE_SIZE", "made_point", "1 gone: OLD", "it isn't what the generator writes", "without `check`")
         untouched("a check", was)
