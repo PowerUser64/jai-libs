@@ -36,6 +36,12 @@ main :: () {
     o.visitor = omit_host_constants;
     if !generate_bindings(o, "c/module.jai") exit(1);
     add_short_enum_names("c/module.jai");
+    rename_parameters("c/module.jai", .[
+        .["(ContextRef: ContextRef,", "(Context: ContextRef,"], .[", Linkage: Linkage)", ", TheLinkage: Linkage)"], .[", UnnamedAddr: UnnamedAddr)", ", TheUnnamedAddr: UnnamedAddr)"],
+        .[", ChecksumKind: ChecksumKind,", ", TheChecksumKind: ChecksumKind,"], .[", CodeModel: CodeModel)", ", TheCodeModel: CodeModel)"],
+        // A field keeps its name, which users write, and its type gets a second one.
+        .["\n CodeModel: CodeModel;", "\n CodeModel: CodeModel_Type;"], .["\nCodeModel :: enum", "\nCodeModel_Type :: CodeModel;\nCodeModel :: enum"],
+    ]);
     Translate.translate_generated_file("c/module.jai");
 }
 
@@ -79,4 +85,22 @@ add_short_enum_names :: (path: string) {
         exit(1);
     }
     write_entire_file(path, builder_to_string(*out));
+}
+
+// The official Jai compiler refuses a parameter with the name of its own type, `device: *device`: "Attempt to use a value inside its own declaration" (round 9). So those
+// get another name. The order of the parameters, and what C is called with, don't change.
+rename_parameters :: (path: string, renames: [] [2] string) {
+    text, ok := read_entire_file(path);
+    if !ok {
+        print("cannot read %\n", path);
+        exit(1);
+    }
+    for renames {
+        if !contains(text, it[0]) {
+            print("expected \"%\" in the output\n", it[0]);
+            exit(1);
+        }
+        text = replace(text, it[0], it[1]);
+    }
+    if !write_entire_file(path, text) exit(1);
 }

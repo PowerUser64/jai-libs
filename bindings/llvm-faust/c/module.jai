@@ -95,10 +95,10 @@ ViewFunctionCFG :: (Fn: ValueRef) -> void #c_call #foreign llvm_faust_lib "LLVMV
 ViewFunctionCFGOnly :: (Fn: ValueRef) -> void #c_call #foreign llvm_faust_lib "LLVMViewFunctionCFGOnly";
 ParseBitcode :: (MemBuf: MemoryBufferRef, OutModule: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseBitcode";
 ParseBitcode2 :: (MemBuf: MemoryBufferRef, OutModule: *ModuleRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseBitcode2";
-ParseBitcodeInContext :: (ContextRef: ContextRef, MemBuf: MemoryBufferRef, OutModule: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseBitcodeInContext";
-ParseBitcodeInContext2 :: (ContextRef: ContextRef, MemBuf: MemoryBufferRef, OutModule: *ModuleRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseBitcodeInContext2";
-GetBitcodeModuleInContext :: (ContextRef: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMGetBitcodeModuleInContext";
-GetBitcodeModuleInContext2 :: (ContextRef: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMGetBitcodeModuleInContext2";
+ParseBitcodeInContext :: (Context: ContextRef, MemBuf: MemoryBufferRef, OutModule: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseBitcodeInContext";
+ParseBitcodeInContext2 :: (Context: ContextRef, MemBuf: MemoryBufferRef, OutModule: *ModuleRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseBitcodeInContext2";
+GetBitcodeModuleInContext :: (Context: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMGetBitcodeModuleInContext";
+GetBitcodeModuleInContext2 :: (Context: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMGetBitcodeModuleInContext2";
 GetBitcodeModule :: (MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMGetBitcodeModule";
 GetBitcodeModule2 :: (MemBuf: MemoryBufferRef, OutM: *ModuleRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMGetBitcodeModule2";
 WriteBitcodeToFile :: (M: ModuleRef, Path: *u8) -> s32 #c_call #foreign llvm_faust_lib "LLVMWriteBitcodeToFile";
@@ -1173,7 +1173,7 @@ ConstInlineAsm :: (Ty: TypeRef, AsmString: *u8, Constraints: *u8, HasSideEffects
 GetGlobalParent :: (Global: ValueRef) -> ModuleRef #c_call #foreign llvm_faust_lib "LLVMGetGlobalParent";
 IsDeclaration :: (Global: ValueRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMIsDeclaration";
 GetLinkage :: (Global: ValueRef) -> Linkage #c_call #foreign llvm_faust_lib "LLVMGetLinkage";
-SetLinkage :: (Global: ValueRef, Linkage: Linkage) -> void #c_call #foreign llvm_faust_lib "LLVMSetLinkage";
+SetLinkage :: (Global: ValueRef, TheLinkage: Linkage) -> void #c_call #foreign llvm_faust_lib "LLVMSetLinkage";
 GetSection :: (Global: ValueRef) -> *u8 #c_call #foreign llvm_faust_lib "LLVMGetSection";
 SetSection :: (Global: ValueRef, Section: *u8) -> void #c_call #foreign llvm_faust_lib "LLVMSetSection";
 GetVisibility :: (Global: ValueRef) -> Visibility #c_call #foreign llvm_faust_lib "LLVMGetVisibility";
@@ -1181,7 +1181,7 @@ SetVisibility :: (Global: ValueRef, Viz: Visibility) -> void #c_call #foreign ll
 GetDLLStorageClass :: (Global: ValueRef) -> DLLStorageClass #c_call #foreign llvm_faust_lib "LLVMGetDLLStorageClass";
 SetDLLStorageClass :: (Global: ValueRef, Class: DLLStorageClass) -> void #c_call #foreign llvm_faust_lib "LLVMSetDLLStorageClass";
 GetUnnamedAddress :: (Global: ValueRef) -> UnnamedAddr #c_call #foreign llvm_faust_lib "LLVMGetUnnamedAddress";
-SetUnnamedAddress :: (Global: ValueRef, UnnamedAddr: UnnamedAddr) -> void #c_call #foreign llvm_faust_lib "LLVMSetUnnamedAddress";
+SetUnnamedAddress :: (Global: ValueRef, TheUnnamedAddr: UnnamedAddr) -> void #c_call #foreign llvm_faust_lib "LLVMSetUnnamedAddress";
 GlobalGetValueType :: (Global: ValueRef) -> TypeRef #c_call #foreign llvm_faust_lib "LLVMGlobalGetValueType";
 HasUnnamedAddr :: (Global: ValueRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMHasUnnamedAddr";
 SetUnnamedAddr :: (Global: ValueRef, HasUnnamedAddr: Bool) -> void #c_call #foreign llvm_faust_lib "LLVMSetUnnamedAddr";
@@ -1973,7 +1973,7 @@ DIBuilderFinalize :: (Builder: DIBuilderRef) -> void #c_call #foreign llvm_faust
 DIBuilderFinalizeSubprogram :: (Builder: DIBuilderRef, Subprogram: MetadataRef) -> void #c_call #foreign llvm_faust_lib "LLVMDIBuilderFinalizeSubprogram";
 DIBuilderCreateCompileUnit :: (Builder: DIBuilderRef, Lang: DWARFSourceLanguage, FileRef: MetadataRef, Producer: *u8, ProducerLen: u64, isOptimized: Bool, Flags: *u8, FlagsLen: u64, RuntimeVer: u32, SplitName: *u8, SplitNameLen: u64, Kind: DWARFEmissionKind, DWOId: u32, SplitDebugInlining: Bool, DebugInfoForProfiling: Bool, SysRoot: *u8, SysRootLen: u64, SDK: *u8, SDKLen: u64) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateCompileUnit";
 DIBuilderCreateFile :: (Builder: DIBuilderRef, Filename: *u8, FilenameLen: u64, Directory: *u8, DirectoryLen: u64) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateFile";
-DIBuilderCreateFileWithChecksum :: (Builder: DIBuilderRef, Filename: *u8, FilenameLen: u64, Directory: *u8, DirectoryLen: u64, ChecksumKind: ChecksumKind, Checksum: *u8, ChecksumLen: u64, Source: *u8, SourceLen: u64) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateFileWithChecksum";
+DIBuilderCreateFileWithChecksum :: (Builder: DIBuilderRef, Filename: *u8, FilenameLen: u64, Directory: *u8, DirectoryLen: u64, TheChecksumKind: ChecksumKind, Checksum: *u8, ChecksumLen: u64, Source: *u8, SourceLen: u64) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateFileWithChecksum";
 DIBuilderCreateModule :: (Builder: DIBuilderRef, ParentScope: MetadataRef, Name: *u8, NameLen: u64, ConfigMacros: *u8, ConfigMacrosLen: u64, IncludePath: *u8, IncludePathLen: u64, APINotesFile: *u8, APINotesFileLen: u64) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateModule";
 DIBuilderCreateNameSpace :: (Builder: DIBuilderRef, ParentScope: MetadataRef, Name: *u8, NameLen: u64, ExportSymbols: Bool) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateNameSpace";
 DIBuilderCreateFunction :: (Builder: DIBuilderRef, Scope: MetadataRef, Name: *u8, NameLen: u64, LinkageName: *u8, LinkageNameLen: u64, File: MetadataRef, LineNo: u32, Ty: MetadataRef, IsLocalToUnit: Bool, IsDefinition: Bool, ScopeLine: u32, Flags: DIFlags, IsOptimized: Bool) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateFunction";
@@ -2181,6 +2181,7 @@ RelocMode :: enum u32 {
  RelocROPI_RWPI :: cast(u32) (6);
  LLVMRelocROPI_RWPI :: RelocROPI_RWPI;
 }
+CodeModel_Type :: CodeModel;
 CodeModel :: enum u32 {
  Default :: cast(u32) (0);
  CodeModelDefault :: Default;
@@ -2234,9 +2235,9 @@ TargetMachineOptionsSetFeatures :: (Options: TargetMachineOptionsRef, Features: 
 TargetMachineOptionsSetABI :: (Options: TargetMachineOptionsRef, ABI: *u8) -> void #c_call #foreign llvm_faust_lib "LLVMTargetMachineOptionsSetABI";
 TargetMachineOptionsSetCodeGenOptLevel :: (Options: TargetMachineOptionsRef, Level: CodeGenOptLevel) -> void #c_call #foreign llvm_faust_lib "LLVMTargetMachineOptionsSetCodeGenOptLevel";
 TargetMachineOptionsSetRelocMode :: (Options: TargetMachineOptionsRef, Reloc: RelocMode) -> void #c_call #foreign llvm_faust_lib "LLVMTargetMachineOptionsSetRelocMode";
-TargetMachineOptionsSetCodeModel :: (Options: TargetMachineOptionsRef, CodeModel: CodeModel) -> void #c_call #foreign llvm_faust_lib "LLVMTargetMachineOptionsSetCodeModel";
+TargetMachineOptionsSetCodeModel :: (Options: TargetMachineOptionsRef, TheCodeModel: CodeModel) -> void #c_call #foreign llvm_faust_lib "LLVMTargetMachineOptionsSetCodeModel";
 CreateTargetMachineWithOptions :: (T: TargetRef, Triple: *u8, Options: TargetMachineOptionsRef) -> TargetMachineRef #c_call #foreign llvm_faust_lib "LLVMCreateTargetMachineWithOptions";
-CreateTargetMachine :: (T: TargetRef, Triple: *u8, CPU: *u8, Features: *u8, Level: CodeGenOptLevel, Reloc: RelocMode, CodeModel: CodeModel) -> TargetMachineRef #c_call #foreign llvm_faust_lib "LLVMCreateTargetMachine";
+CreateTargetMachine :: (T: TargetRef, Triple: *u8, CPU: *u8, Features: *u8, Level: CodeGenOptLevel, Reloc: RelocMode, TheCodeModel: CodeModel) -> TargetMachineRef #c_call #foreign llvm_faust_lib "LLVMCreateTargetMachine";
 DisposeTargetMachine :: (T: TargetMachineRef) -> void #c_call #foreign llvm_faust_lib "LLVMDisposeTargetMachine";
 GetTargetMachineTarget :: (T: TargetMachineRef) -> TargetRef #c_call #foreign llvm_faust_lib "LLVMGetTargetMachineTarget";
 GetTargetMachineTriple :: (T: TargetMachineRef) -> *u8 #c_call #foreign llvm_faust_lib "LLVMGetTargetMachineTriple";
@@ -2265,7 +2266,7 @@ OpaqueMCJITMemoryManager :: struct {} // Native incomplete type; pointers only.
 MCJITMemoryManagerRef :: *OpaqueMCJITMemoryManager;
 MCJITCompilerOptions :: struct {
  OptLevel: u32 #align 8;
- CodeModel: CodeModel;
+ CodeModel: CodeModel_Type;
  NoFramePointerElim: Bool;
  EnableFastISel: Bool;
  MCJMM: MCJITMemoryManagerRef;
@@ -2310,8 +2311,8 @@ CreateGDBRegistrationListener :: () -> JITEventListenerRef #c_call #foreign llvm
 CreateIntelJITEventListener :: () -> JITEventListenerRef #c_call #foreign llvm_faust_lib "LLVMCreateIntelJITEventListener";
 CreateOProfileJITEventListener :: () -> JITEventListenerRef #c_call #foreign llvm_faust_lib "LLVMCreateOProfileJITEventListener";
 CreatePerfJITEventListener :: () -> JITEventListenerRef #c_call #foreign llvm_faust_lib "LLVMCreatePerfJITEventListener";
-ParseIRInContext :: (ContextRef: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseIRInContext";
-ParseIRInContext2 :: (ContextRef: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseIRInContext2";
+ParseIRInContext :: (Context: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseIRInContext";
+ParseIRInContext2 :: (Context: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseIRInContext2";
 OrcJITTargetAddress :: u64;
 OrcExecutorAddress :: u64;
 JITSymbolGenericFlags :: enum u32 {
