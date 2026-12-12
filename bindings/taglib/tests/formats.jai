@@ -342,6 +342,175 @@ audio_that_claims_too_much_gets_its_size :: (t: *Test) {
     expect_equal(texts_named(c, "TITLE"), string.["Found"]);
 } @test
 
+// No sizes at all, a tag of another kind after the last chunk, and odd audio without its padding byte.
+a_wav_that_cannot_be_added_to_is_left_alone :: (t: *Test) {
+    push_allocator(temp);
+    plain := wav_file();
+    for which: 0..2 {
+        data: [..] u8;
+        put_bytes(*data, plain);
+        if which == {
+            case 0; for 40..43 data[it] = 0; // The audio's size, as a recorder leaves it that has crashed
+            case 1;
+                put_text(*data, "TAG");
+                put_text(*data, "Some title");
+                put_zeros(*data, 115);
+            case 2;
+                data.count -= 1;
+                for 40..43 data[it] = 0;
+                data[40] = cast,no_check(u8) (data.count - 44);
+                data[41] = cast,no_check(u8) ((data.count - 44) >> 8);
+                put_text(*data, "cue ");
+                put_le32(*data, 4);
+                put_le32(*data, 0x0101_0101);
+        }
+        file, error := open_tag_memory(data);
+        defer close(*file);
+        require(expect_ok(error));
+        expect_ok(set_title(*file, "Title"));
+        error = save(*file);
+        if error.kind {
+            expect_kind(error, .INVALID_FILE);
+            expect(same(bytes(file), data), tprint("case %: a failed save changed it", which));
+        } else {
+            expect(which == 2, tprint("case %: saved", which));
+            saved := bytes(file);
+            expect(same(view(saved, 12, data.count - 12), view(data, 12, data.count - 12)), "what was there changed");
+        }
+    }
+} @test
+
+// A size of 127, 16383 or 2097151 means "unknown" in Matroska if it's written in as few bytes as hold it, and TagLib 2.3.2
+// does. The lengths here lead to such sizes at every level.
+matroska_has_no_unknown_sizes :: (t: *Test) {
+    push_allocator(temp);
+    f := *AUDIO_FILES[0];
+    for * AUDIO_FILES if it.name == "opus.mka" f = it;
+    original := from_base64(f.base64);
+    before := read_contents(t, .MATROSKA, original);
+    letters: [200] u8;
+    for * letters it.* = #char "x";
+    for length: 1..200 {
+        file, error := open_tag_memory(original);
+        defer close(*file);
+        require(expect_ok(error));
+        title := string.{length, letters.data};
+        expect_ok(set_title(*file, title));
+        expect_ok(save(*file));
+        c, ok := read_contents(t, .MATROSKA, bytes(file));
+        if !expect(ok && same(c.audio, before.audio), tprint("a title of % letters", length)) break;
+        expect_equal(texts_named(c, "TITLE"), string.[title]);
+    }
+    for size: int.[16383 - 60, 16383, 2097151] {
+        file := open_tag_memory(original);
+        defer close(*file);
+        picture := fake_png(size);
+        expect_ok(set_pictures(*file, .[.{data = picture, mime_type = "image/png"}]));
+        expect_ok(save(*file));
+        c, ok := read_contents(t, .MATROSKA, bytes(file));
+        expect(ok && c.pictures.count == 1 && same(c.pictures[0], picture), tprint("a picture of % bytes", size));
+    }
+} @test
+
+ogg_page :: (b: *[..] u8, serial: int, number: int, flags: int, data: [] u8) {
+    start := b.count;
+    put_text(b, "OggS");
+    put_u8(b, 0);
+    put_u8(b, flags);
+    put_zeros(b, 8);
+    put_le32(b, serial);
+    put_le32(b, number);
+    put_le32(b, 0);
+    put_u8(b, 1);
+    put_u8(b, data.count);
+    put_bytes(b, data);
+    crc := ogg_crc(view(b.*, start, b.count - start));
+    for 0..3 b.data[start + 22 + it] = cast,no_check(u8) ((crc >> (8 * it)) & 0xFF);
+}
+
+// As in a video: a second stream, whose pages lie between those of the audio and have numbers of their own.
+two_streams_in_an_ogg_keep_their_page_numbers :: (t: *Test) {
+    push_allocator(temp);
+    OTHER :: 0x1234;
+    opus := from_base64(OPUS_OPUS);
+    data: [..] u8;
+    at, pages := 0;
+    while at < opus.count {
+        size := 27 + cast(int) opus[at + 26];
+        for 0..cast(int) opus[at + 26] - 1 size += opus[at + 27 + it];
+        put_bytes(*data, view(opus, at, size));
+        at += size;
+        ogg_page(*data, OTHER, pages, ifx !pages then 2 else ifx at == opus.count then 4 else 0, cast([] u8) "something else");
+        pages += 1;
+    }
+    file, error := open_tag_memory(data);
+    defer close(*file);
+    require(expect_ok(error));
+    expect_ok(set_pictures(*file, .[.{data = fake_png(150_000), mime_type = "image/png"}])); // Several pages more
+    for 0..1 {
+        expect_ok(save(*file));
+        saved := bytes(file);
+        // Apart again, and each read as a file of its own.
+        numbers: [2] int;
+        own: [..] u8;
+        at = 0;
+        while at < saved.count {
+            size := 27 + cast(int) saved[at + 26];
+            for i: 0..cast(int) saved[at + 26] - 1 size += saved[at + 27 + i];
+            page := view(saved, at, size);
+            which := ifx get_le32(page, 14) == OTHER then 1 else 0;
+            expect_equal(get_le32(page, 18), numbers[which], tprint("page number in stream %", which));
+            expect_equal(ogg_crc(page), get_le32(page, 22), "checksum");
+            numbers[which] += 1;
+            if !which put_bytes(*own, page);
+            at += size;
+        }
+        expect_equal(numbers[1], pages, "the other stream's pages");
+        before := read_contents(t, .OGG_OPUS, opus);
+        after, ok := read_contents(t, .OGG_OPUS, own);
+        expect(ok && same(before.audio, after.audio), "the audio changed");
+        expect_ok(remove_pictures(*file));
+    }
+} @test
+
+// FFmpeg writes positions of 8 bytes into the index at a fragmented file's end. Here they have 4, which is allowed too.
+an_index_of_fragments_with_short_numbers_stays_right :: (t: *Test) {
+    push_allocator(temp);
+    original := from_base64(FRAGMENTS_M4A);
+    index := find_bytes(original, "tfra") - 4;
+    end := index + get_be32(original, index);
+    require(expect(original[index + 8] == 1, "the index has short numbers already"));
+    sizes := get_be32(original, index + 16);
+    rest := ((sizes >> 4) & 3) + ((sizes >> 2) & 3) + (sizes & 3) + 3;
+    count := get_be32(original, index + 20);
+    data: [..] u8;
+    put_bytes(*data, view(original, 0, index));
+    put_be32(*data, 24 + count * (8 + rest));
+    put_text(*data, "tfra");
+    put_be32(*data, 0);
+    put_bytes(*data, view(original, index + 12, 12));
+    for 0..count - 1 {
+        entry := index + 24 + it * (16 + rest);
+        put_be32(*data, get_be32(original, entry + 4));
+        put_be32(*data, get_be32(original, entry + 12));
+        put_bytes(*data, view(original, entry + 16, rest));
+    }
+    put_bytes(*data, view(original, end, original.count - end));
+    mfra := find_bytes(data, "mfra") - 4;
+    size := data.count - mfra;
+    for 0..3 data[mfra + it] = cast,no_check(u8) ((size >> (24 - 8 * it)) & 0xFF);
+
+    before, before_ok := read_contents(t, .MP4, data); // Which checks the index
+    require(expect(before_ok && count > 1));
+    file, error := open_tag_memory(data);
+    defer close(*file);
+    require(expect_ok(error));
+    expect_ok(set_pictures(*file, .[.{data = fake_png(3000), mime_type = "image/png"}]));
+    expect_ok(save(*file));
+    after, ok := read_contents(t, .MP4, bytes(file));
+    expect(ok && same(before.audio, after.audio), "the audio changed");
+} @test
+
 // ---- Saves that fail ------------------------------------------------------------------------------------------------
 
 every_format_refuses_to_save_a_read_only_file :: (t: *Test) {
@@ -413,6 +582,154 @@ no_room_to_grow_leaves_the_file_as_it_was :: (t: *Test) {
             expect(after_ok && same(after.audio, before.audio), describe(f, "the audio changed"));
             expect_equal(texts_named(after, "TITLE"), string.["Longer than what is there"], f.name);
         }
+    }
+} @test
+
+// After a save that failed for want of room, other and bigger tags are set through the same handle.
+a_failed_save_leaves_nothing_behind :: (t: *Test) {
+    #if OS == .WINDOWS {
+        skip(t, "Windows has no limit on the size of a file that a test can set");
+    } else {
+        dir := test_dir(t);
+        push_allocator(temp);
+        signal(SIGXFSZ, cast(*void) SIG_IGN);
+        old: File_Limit;
+        require(getrlimit(RLIMIT_FSIZE, *old) == 0);
+        for f: AUDIO_FILES if f.format != .SHORTEN {
+            path := tprint("%/%", dir, f.name);
+            original := from_base64(f.base64);
+            before := read_contents(t, f.format, original);
+            require(write_bytes(path, original));
+            file, error := open_tag_file(path);
+            defer close(*file);
+            if !expect(error.kind == .NONE, describe(f, error_text(error))) continue;
+            expect_ok(set_title(*file, "First"));
+            expect_ok(set_year(*file, 2024));
+            expect_ok(set_pictures(*file, .[.{data = fake_png(5000), mime_type = "image/png"}]));
+            limit := old;
+            limit.current = xx (original.count + 700);
+            setrlimit(RLIMIT_FSIZE, *limit);
+            error = save(*file);
+            setrlimit(RLIMIT_FSIZE, *old);
+            expect(error.kind == .IO, describe(f, error_text(error)));
+            expect_equal(tags(file).title, "First", describe(f, "the changes are still in the handle"));
+
+            big := fake_png(90_000);
+            expect_ok(set_title(*file, "Second"));
+            expect_ok(set_pictures(*file, .[.{data = big, mime_type = "image/png"}]));
+            error = save(*file);
+            if !expect(error.kind == .NONE, describe(f, error_text(error))) continue;
+            after, ok := read_contents(t, f.format, read_bytes(path));
+            expect(ok && same(after.audio, before.audio), describe(f, "the audio changed"));
+            expect_equal(texts_named(after, "TITLE"), string.["Second"], f.name);
+            expect_equal(tags(file).year, 2024, f.name);
+            expect(after.pictures.count == 1 && same(after.pictures[0], big), describe(f, "the picture"));
+        }
+    }
+} @test
+
+// TagLib leaves out what's too big for FLAC, or cuts it down, and says that all went well.
+what_is_too_big_is_refused_and_can_be_made_smaller :: (t: *Test) {
+    push_allocator(temp);
+    flac := flac_file(.["TITLE=Old"]);
+    file, error := open_tag_memory(flac);
+    defer close(*file);
+    require(expect_ok(error));
+    small := fake_png(300);
+    expect_ok(set_pictures(*file, .[.{data = small, mime_type = "image/png"}]));
+    expect_ok(save(*file));
+    with_picture := bytes(file);
+    expect_ok(set_pictures(*file, .[.{data = fake_png(17_000_000), mime_type = "image/png"}]));
+    error = save(*file);
+    expect_kind(error, .REJECTED);
+    expect(contains(error.message, "a picture: it may be too large"), error.message);
+    expect(same(bytes(file), with_picture), "a refused save changed the file");
+    expect_ok(set_pictures(*file, .[.{data = fake_png(400), mime_type = "image/png"}]));
+    expect_ok(save(*file));
+    expect(same(pictures(file)[0].data, fake_png(400)), "the smaller picture");
+
+    wma := open_tag_memory(from_base64(WMA_WMA));
+    defer close(*wma);
+    long := "é";
+    for 1..16 long = join(long, long); // 65536 letters, and ASF's sizes have 16 bits.
+    expect_ok(set_title(*wma, long));
+    error = save(*wma);
+    expect_kind(error, .REJECTED);
+    expect(contains(error.message, "the title: it may be too large"), error.message);
+    expect(same(bytes(wma), from_base64(WMA_WMA)), "a refused save changed the file");
+    expect_ok(set_title(*wma, "Shorter"));
+    expect_ok(save(*wma));
+    c, ok := read_contents(t, .ASF, bytes(wma));
+    expect(ok);
+    expect_equal(texts_named(c, "TITLE"), string.["Shorter"]);
+} @test
+
+// An MP4 whose audio is just below 4 GB, and whose table of positions has 32 bits. The file has a hole of 4 GB, which takes
+// no room on a disk of Linux or macOS.
+positions_past_4_gb_are_refused :: (t: *Test) {
+    #if OS == .WINDOWS {
+        skip(t, "a file with a hole takes its full size on Windows");
+    } else {
+        path := tprint("%/big.m4a", test_dir(t));
+        push_allocator(temp);
+        original := from_base64(AAC_M4A); // moov, then the audio
+        moov := find_bytes(original, "moov") - 4;
+        after_moov := moov + get_be32(original, moov);
+        table := find_bytes(original, "stco");
+        last := get_be32(original, table + 8 + 4 * (get_be32(original, table + 8) - 1) + 4);
+        gap := 0xFFFF_FFFF - 5000 - last; // A "free" box
+        for 0..get_be32(original, table + 8) - 1 {
+            at := table + 12 + it * 4;
+            place := get_be32(original, at) + gap;
+            for i: 0..3 original[at + i] = cast,no_check(u8) ((place >> (24 - 8 * i)) & 0xFF);
+        }
+        head: [..] u8;
+        put_bytes(*head, view(original, 0, after_moov));
+        put_be32(*head, 1);
+        put_text(*head, "free");
+        put_be32(*head, gap >> 32);
+        put_be32(*head, gap & 0xFFFF_FFFF);
+        out, opened := file_open(path, for_writing = true);
+        require(expect(opened));
+        file_write(*out, head.data, head.count);
+        file_set_position(out, after_moov + gap);
+        file_write(*out, original.data + after_moov, original.count - after_moov);
+        file_close(*out);
+
+        file, error := open_tag_file(path);
+        defer close(*file);
+        require(expect_ok(error));
+        expect_ok(set_title(*file, "Fits"));
+        expect_ok(save(*file));
+        expect_ok(set_pictures(*file, .[.{data = fake_png(70_000), mime_type = "image/png"}]));
+        error = save(*file);
+        expect_kind(error, .IO);
+        expect(contains(error.message, "past 4 GB"), error.message);
+    }
+} @test
+
+// Many programs save by putting a new file in the old one's place. What's written to the old one is lost.
+a_file_that_was_replaced_is_left_alone :: (t: *Test) {
+    #if OS == .WINDOWS {
+        skip(t, "Windows lets nobody replace the file while it's open");
+    } else {
+        dir := test_dir(t);
+        push_allocator(temp);
+        path := tprint("%/song.flac", dir);
+        require(write_bytes(path, flac_file(.["TITLE=Old"])));
+        file, error := open_tag_file(path);
+        defer close(*file);
+        require(expect_ok(error));
+        theirs := flac_file(.["TITLE=Theirs"]);
+        require(write_bytes(tprint("%/new", dir), theirs));
+        require(file_move(tprint("%/new", dir), path));
+        expect_ok(set_title(*file, "Mine"));
+        error = save(*file);
+        expect_kind(error, .IO);
+        expect(contains(error.message, "replaced"), error.message);
+        expect(same(read_bytes(path), theirs), "the other program's file changed");
+        file_delete(path);
+        expect_kind(save(*file), .IO);
     }
 } @test
 

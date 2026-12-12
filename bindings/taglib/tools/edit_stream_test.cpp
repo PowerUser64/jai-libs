@@ -227,7 +227,73 @@ int main(int argc, char **argv)
         write_file(path, "0123456789, and more");
         check(!stream.commit(&why) && read_file(path) == "0123456789, and more", "wrote over somebody else's change", -1);
     }
+    {
+        // One that leaves the size as it is. The time is set, as two changes can come within one tick of the clock.
+        write_file(path, "0123456789");
+        EditStream stream(native);
+        stream.insert(ByteVector("tag"), 0, 0);
+        write_file(path, "9876543210");
+        struct timespec times[2] = {{1000000000, 0}, {1000000000, 0}};
+        check(utimensat(AT_FDCWD, path.c_str(), times, 0) == 0, "can't set a file's time", -1);
+        check(!stream.commit(&why) && read_file(path) == "9876543210", "wrote over a change that kept the size", -1);
+    }
+    {
+        // Another file in its place, as many programs save
+        write_file(path, "0123456789");
+        EditStream stream(native);
+        stream.insert(ByteVector("tag"), 0, 0);
+        write_file(path + ".new", "new contents");
+        check(rename((path + ".new").c_str(), path.c_str()) == 0, "can't rename a file", -1);
+        check(!stream.commit(&why) && read_file(path) == "new contents", "took a replaced file for its own", -1);
+        check(why.find("replaced") != std::string::npos, why.c_str(), -1);
+    }
 #endif
+    // Signals interrupt reading and writing, and it still works.
+    for (int round = 0; round < 50; round++) {
+        std::string model = some_bytes(2000);
+        write_file(path, model);
+        interrupted = true;
+        {
+            EditStream stream(native);
+            for (int i = 0; i < 4; i++) edit(stream, model);
+            check_reads(stream, model, round);
+            check(stream.commit(&why), "an interrupted write was taken for a failure", round);
+        }
+        interrupted = false;
+        check(read_file(path) == model, "an interrupted save wrote something else", round);
+    }
+    // The system says only at the end that something wasn't written.
+    {
+        write_file(path, "0123456789");
+        EditStream stream(native);
+        stream.insert(ByteVector("a tag"), 0, 3);
+        syncs_until_failure = 0;
+        check(!stream.commit(&why) && read_file(path) == "0123456789", "a failed fsync was taken for success", -1);
+        syncs_until_failure = -1;
+        check(stream.commit(&why) && read_file(path) == "a tag3456789", "no save after a failed fsync", -1);
+    }
+    // TagLib takes a read that fails for the end of the file, so nothing may be written after one.
+    {
+        write_file(path, "0123456789");
+        EditStream stream(native);
+        reads_fail = true;
+        check(stream.readBlock(5).isEmpty(), "a read should have failed", -1);
+        reads_fail = false;
+        stream.insert(ByteVector("a tag"), 0, 0);
+        check(!stream.commit(&why) && read_file(path) == "0123456789", "wrote after a failed read", -1);
+        stream.rollback();
+        stream.insert(ByteVector("a tag"), 0, 0);
+        check(stream.commit(&why) && read_file(path) == "a tag0123456789", "no save after a failed read and a rollback", -1);
+    }
+    // Forgetting the changes
+    {
+        std::string original = some_bytes(3000), model = original;
+        write_file(path, original);
+        EditStream stream(native);
+        for (int i = 0; i < 20; i++) edit(stream, model);
+        stream.rollback();
+        check_reads(stream, original, -1);
+    }
     // Nothing to save: nothing is written.
     {
         EditStream stream(native);

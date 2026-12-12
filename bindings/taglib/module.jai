@@ -43,7 +43,7 @@ Taglib_Error_Kind :: enum u8 {
     UNSUPPORTED_FORMAT; // Not a format TagLib reads
     INVALID_FILE; // A format TagLib reads, but damaged or truncated
     READ_ONLY; // Saving a file this program may read but not write, or a Shorten file, which TagLib can't write
-    REJECTED; // The format can't hold that property or picture, or all of the pictures
+    REJECTED; // The format can't hold that property or picture, or all of the pictures, or something is too large for it
     NOT_AVAILABLE; // No such data here, such as audio properties for a file opened with `.NONE`
     IO; // Reading or writing failed otherwise, as on a full disk, or the path is a folder
     INVALID_ARGUMENT; // An empty key, a negative number, a string holding a zero byte
@@ -161,11 +161,19 @@ close :: (file: *Taglib_File) {
 // with [open_tag_memory]. Which tags get written depends on the format: an MP3 gets ID3v2.4, keeping any ID3v1 or APE
 // tag already there in step; a WAV gets both RIFF INFO and ID3v2.
 //
-// Either it succeeds, or it fails and the file is as it was: with `.READ_ONLY` when the file could only be opened for
-// reading, and with `.IO` when there's no room on the disk, when writing fails in any other way, when something else has
-// changed the file since it was opened, or when TagLib can't read back what it was about to write. After a full disk,
-// `save` can be called again once there's room. Two things can still break a file: a crash or a power cut while it's being
-// written, and a disk that fails and then won't take back what was there. `message` says "THE FILE IS DAMAGED" then.
+// Either it succeeds, or it fails and the file is as it was:
+// - `.READ_ONLY`: the file could only be opened for reading.
+// - `.REJECTED`: something has no room in this format, such as a picture over 16 MB in a FLAC. `message` says what.
+// - `.INVALID_FILE`: a WAV or AIFF that tags can't be added to, as it doesn't say how long its audio is, or ends with
+//   something that isn't a chunk.
+// - `.IO`: there's no room on the disk, writing failed in another way, something else has changed or replaced the file
+//   since it was opened, or TagLib would have broken it.
+//
+// The changes are still in `file` after a failure, so `save` can be called again, once there's room or with a shorter text.
+// If the file has changed, it has to be opened again.
+//
+// Two things can still break a file: a crash or a power cut while it's being written, and a disk that fails and then won't
+// take back what was there. `message` says "THE FILE MAY BE DAMAGED" then.
 save :: (file: *Taglib_File) -> Taglib_Error {
     if !file.handle return not_open("save");
     return check("save", C.taglib_shim_save(file.handle));

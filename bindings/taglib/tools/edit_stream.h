@@ -6,7 +6,7 @@
 // into the file, in this order:
 //   1. The room that the file grows by is written with zeros. If that fails, the file is cut back, and is as it was.
 //   2. What moves is moved, what's new is written, and every write is checked. If one fails, all of it is undone.
-// After a failed commit the pieces are still here, so saving again, once there is room, works.
+// After a failed commit, `rollback` forgets the changes, so that the next save starts from what's in the file.
 //
 // The file is changed in place, so its links, owner, permissions and attributes stay. The price: if the computer stops
 // while a file is being written, that file can be left broken, as with TagLib's own stream.
@@ -45,6 +45,20 @@
 static int64_t writes_until_failure = -1; // -1: none fails. Counts down, and the one at 0 writes half and then fails.
 static int64_t failures_in_a_row = 1;     // How many fail then, those of the undo among them
 static bool sizes_fail = false;           // Setting the file's size fails as well, as when the drive is gone
+static bool reads_fail = false;
+static int64_t syncs_until_failure = -1;
+static bool interrupted = false;          // Every other read and write is interrupted by a signal before it does anything.
+#  ifndef _WIN32
+static bool interrupt()
+{
+    static bool now = false;
+    now = interrupted && !now;
+    if (now) errno = EINTR;
+    return now;
+}
+#    define pread(...) (interrupt() ? -1 : ::pread(__VA_ARGS__))
+#    define pwrite(...) (interrupt() ? -1 : ::pwrite(__VA_ARGS__))
+#  endif
 #endif
 
 namespace {
@@ -65,7 +79,12 @@ public:
         int64_t size = 0;
         int64_t seconds = 0;
         int64_t fraction = 0;
-        bool operator==(const Stamp &o) const { return size == o.size && seconds == o.seconds && fraction == o.fraction; }
+        uint64_t device = 0;
+        uint64_t node = 0;
+        bool operator==(const Stamp &o) const
+        {
+            return size == o.size && seconds == o.seconds && fraction == o.fraction && device == o.device && node == o.node;
+        }
     };
 
     RawFile() = default;
@@ -108,9 +127,12 @@ public:
     {
         LARGE_INTEGER size;
         if (!GetFileSizeEx(handle, &size)) return failed();
-        *out = Stamp{size.QuadPart, 0, 0}; // Nothing else can write to it meanwhile, and the time is set late
+        *out = Stamp{size.QuadPart, 0, 0, 0, 0}; // Nothing else can write to it meanwhile, and the time is set late
         return true;
     }
+
+    // Whether this file is still the one at `path`. Windows lets nobody delete or rename it while it's open here.
+    bool is_at(const Path &) { return true; }
 
     bool set_size(int64_t size)
     {
@@ -142,12 +164,16 @@ public:
     {
         struct stat info;
         if (fstat(fd, &info) != 0) return failed();
-#  ifdef __APPLE__
-        *out = Stamp{info.st_size, info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec};
-#  else
-        *out = Stamp{info.st_size, info.st_mtim.tv_sec, info.st_mtim.tv_nsec};
-#  endif
+        *out = stamp_of(info);
         return true;
+    }
+
+    // Whether this file is still the one at `path`. Many programs save by putting a new file in the old one's place, and
+    // what's written to the old one then is gone when it's closed.
+    bool is_at(const Path &path)
+    {
+        struct stat here, there;
+        return fstat(fd, &here) == 0 && ::stat(path.c_str(), &there) == 0 && here.st_dev == there.st_dev && here.st_ino == there.st_ino;
     }
 
     bool set_size(int64_t size)
@@ -187,6 +213,17 @@ public:
     }
 
 private:
+#ifndef _WIN32
+    static Stamp stamp_of(const struct stat &info)
+    {
+#  ifdef __APPLE__
+        return Stamp{info.st_size, info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec, (uint64_t) info.st_dev, (uint64_t) info.st_ino};
+#  else
+        return Stamp{info.st_size, info.st_mtim.tv_sec, info.st_mtim.tv_nsec, (uint64_t) info.st_dev, (uint64_t) info.st_ino};
+#  endif
+    }
+#endif
+
     bool failed()
     {
 #ifdef _WIN32
@@ -201,6 +238,10 @@ private:
     {
         count = std::min<int64_t>(count, 1 << 30);
 #ifdef EDIT_STREAM_TEST
+        if (!write && reads_fail) {
+            error = 5;
+            return -1;
+        }
         static int64_t still_failing = 0;
         if (write && writes_until_failure >= 0 && writes_until_failure-- == 0) still_failing = failures_in_a_row;
         else if (writes_until_failure >= 0) still_failing = 0;
@@ -333,27 +374,61 @@ public:
     // Whether reading the file ever failed. TagLib takes that for the end of the file, so it mustn't save.
     bool read_failed = false;
 
-    // Where the byte at `old_place` in what was there at the last commit is now, or -1 if it has been replaced.
-    int64_t moved_to(int64_t old_place) const
+    // A stretch of what was there at the last commit, `source`, that is at `start` now.
+    struct Stretch {
+        int64_t source;
+        int64_t start;
+        int64_t length;
+    };
+
+    // All of them, in order.
+    std::vector<Stretch> kept() const
     {
-        for (const Piece &p : pieces)
-            if (p.source >= 0 && old_place >= p.source && old_place < p.source + p.length) return p.start + (old_place - p.source);
-        return -1;
+        std::vector<Stretch> result;
+        for (const Piece &p : pieces) {
+            if (p.source < 0) continue;
+            if (!result.empty() && result.back().source + result.back().length == p.source && result.back().start + result.back().length == p.start)
+                result.back().length += p.length;
+            else
+                result.push_back({p.source, p.start, p.length});
+        }
+        return result;
     }
 
-    // Whether these bytes are as they were at the last commit, though they may have moved.
-    bool untouched(int64_t at, int64_t count) const
+    int64_t old_length() const { return size; }
+    int64_t read_old(int64_t at, char *to, int64_t count)
     {
-        for (const Piece &p : pieces)
-            if (at >= p.start && at < p.end()) return p.source >= 0 && at + count <= p.end();
-        return false;
+        if (!in_memory) return read_file(at, to, count);
+        memcpy(to, memory.data() + at, (size_t) count);
+        return count;
+    }
+    int64_t read_new(int64_t at, char *to, int64_t count) { return read_logical(at, to, count); }
+
+    // Forgets every change since the last commit.
+    void rollback()
+    {
+        reset();
+        position = 0;
+        read_failed = false;
+    }
+
+    // False if the file isn't what it was at the last commit, or isn't at its path any more, or if an earlier commit damaged it.
+    bool can_commit(std::string *why)
+    {
+        if (in_memory) return true;
+        if (unusable) return explain(why, "an earlier save failed and couldn't be undone, so nothing was written; open the file again");
+        RawFile::Stamp now;
+        if (!file.stamp(&now)) return explain(why, file.error_text());
+        if (!(now == stamp)) return explain(why, "the file has changed since it was opened, so nothing was written; open it again");
+        if (!file.is_at(path)) return explain(why, "the file has been moved, deleted or replaced since it was opened, so nothing was written; open it again");
+        return true;
     }
 
     // Puts the changes into the file, or says why that failed. See the top of this file.
     bool commit(std::string *why)
     {
-        if (unusable) return explain(why, "an earlier save failed and couldn't be undone, so nothing was written; open the file again");
-        if (read_failed) return explain(why, "reading the file failed: " + file.error_text());
+        if (!can_commit(why)) return false;
+        if (read_failed) return explain(why, "reading the file failed: " + read_error());
         int64_t new_size = length();
         if (pieces.empty() ? size == 0 : pieces.size() == 1 && pieces[0].source == 0 && new_size == size) return true;
         if (in_memory) {
@@ -364,10 +439,6 @@ public:
             reset();
             return true;
         }
-
-        RawFile::Stamp now;
-        if (!file.stamp(&now)) return explain(why, file.error_text());
-        if (!(now == stamp)) return explain(why, "the file has changed since it was opened, so nothing was written; open it again");
 
         // What's about to be overwritten and isn't anywhere in the new contents: kept, to be able to undo.
         std::vector<std::pair<int64_t, std::string>> lost;
@@ -381,34 +452,42 @@ public:
         };
         for (const Piece &p : pieces) {
             if (p.source < 0) continue;
-            if (!keep(p.source)) return explain(why, "reading the file failed: " + file.error_text());
+            if (!keep(p.source)) return explain(why, "reading the file failed: " + read_error());
             at = p.source + p.length;
         }
-        if (!keep(size)) return explain(why, "reading the file failed: " + file.error_text());
+        if (!keep(size)) return explain(why, "reading the file failed: " + read_error());
+
+        // Everything that needs memory comes before the first write, as running out of it later would leave half a save.
+        std::vector<Move> moves;
+        size_t steps = 0;
+        for (const Piece &p : pieces)
+            if (p.source >= 0 && p.source != p.start) steps += (size_t) ((p.length + CHUNK - 1) / CHUNK);
+        moves.reserve(steps);
 
         // The room it grows by, before anything that's there is touched. Zeros, as a size alone needn't reserve any.
         std::string buffer((size_t) CHUNK, '\0');
         for (int64_t to = size; to < new_size; to += CHUNK) {
             if (file.write_at(to, buffer.data(), std::min<int64_t>(CHUNK, new_size - to))) continue;
-            std::string text = file.error_text();
+            RawFile::Code code = file.error;
             bool back = set_size(size);
+            file.error = code;
             unusable = !back;
             file.stamp(&stamp);
-            return explain(why, text + (back ? "; the file is as it was" : "; the file is as it was, with zeros after it"));
+            return explain(why, file.error_text() + (back ? "; the file is as it was" : "; the file is as it was, with zeros after it"));
         }
 
-        std::vector<Move> moves;
-        if (write_pieces(&moves, &buffer) && (new_size >= size || set_size(new_size)) && file.sync()) {
+        if (write_pieces(&moves, &buffer) && (new_size >= size || set_size(new_size)) && sync()) {
             size = new_size;
             file.stamp(&stamp);
             reset();
             return true;
         }
-        std::string text = file.error_text();
+        RawFile::Code code = file.error;
         bool back = undo(moves, lost, &buffer);
         unusable = !back;
+        file.error = code;
         file.stamp(&stamp);
-        return explain(why, text + (back ? "; the file is as it was" : "; and then it couldn't be put back, so THE FILE IS DAMAGED"));
+        return explain(why, file.error_text() + (back ? "; the file is as it was" : "; and putting it back failed too, so THE FILE MAY BE DAMAGED"));
     }
 
 private:
@@ -441,6 +520,9 @@ private:
     std::vector<Piece> pieces;
     std::string block; // What's in the file from block_start on. TagLib reads in small steps, back and forth.
     int64_t block_start = -1;
+
+    // A read that comes back short without an error: the file ended early.
+    std::string read_error() const { return file.error ? file.error_text() : "it's shorter than when it was opened"; }
 
     static bool explain(std::string *why, const std::string &text)
     {
@@ -617,7 +699,15 @@ private:
             ok = file.read_at(m.to, &(*buffer)[0], m.count) == m.count && file.write_at(m.from, buffer->data(), m.count) && ok;
         }
         for (const auto &[at, bytes] : lost) ok = file.write_at(at, bytes.data(), (int64_t) bytes.size()) && ok;
-        return set_size(size) && file.sync() && ok;
+        return set_size(size) && sync() && ok;
+    }
+
+    bool sync()
+    {
+#ifdef EDIT_STREAM_TEST
+        if (syncs_until_failure >= 0 && syncs_until_failure-- == 0) return false;
+#endif
+        return file.sync();
     }
 
     bool set_size(int64_t to)

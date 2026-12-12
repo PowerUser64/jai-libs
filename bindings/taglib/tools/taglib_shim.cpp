@@ -7,6 +7,7 @@
 // leaves.
 #include "taglib_shim.h"
 #include "edit_stream.h"
+#include "layout_check.h"
 
 #include <cerrno>
 #include <cstring>
@@ -59,6 +60,7 @@
 #include "id3v2tag.h"
 #include "shortenfile.h"
 #include "matroskafile.h"
+#include "ebmlutils.h"
 
 // After TagLib's headers, so that none of windows.h's macros can reach them.
 #ifdef _WIN32
@@ -73,10 +75,23 @@
 
 using namespace TagLib;
 
+// TagLib 2.3.2 writes a size of 127, 16383 or 2097151 in as few bytes as hold the number, and such a size means "unknown"
+// in Matroska (RFC 8794, 6.2): the element isn't found, or takes in what follows it. tools/build_libs.jai gives TagLib's
+// function another name, and this one is used instead. Later versions of TagLib have this corrected.
+ByteVector EBML::renderVINT(uint64_t number, int minSizeLength)
+{
+    int bytes = std::max(minSizeLength, 1);
+    while (bytes < 8 && number >= ((uint64_t) 1 << (7 * bytes)) - 1) bytes++;
+    number |= (uint64_t) 1 << (7 * bytes);
+    ByteVector result((unsigned int) bytes, 0);
+    for (int i = bytes - 1; i >= 0; i--, number >>= 8) result[i] = (char) (number & 0xff);
+    return result;
+}
+
 struct taglib_shim_file {
     EditStream *stream = nullptr;
     bool in_memory = false;
-    bool broken = false;                // TagLib stopped in the middle of saving, so what it holds can't be trusted.
+    bool broken = false;                // Saving failed, and then the file couldn't be read again.
     FileRef *ref = nullptr;
     int32_t format = TAGLIB_SHIM_FORMAT_UNKNOWN;
     int32_t style = TAGLIB_SHIM_READ_AVERAGE;
@@ -317,23 +332,25 @@ int finish_open(EditStream *stream, bool in_memory, int32_t style, const std::st
 // A WAV or AIFF can say that its audio goes on past the end of the file: it's been cut off, or its program couldn't go
 // back to fill in the size, as when FFmpeg writes to a pipe. TagLib reads what's there, and puts its tags after it without
 // correcting the size, so that they're inside the audio: no program finds them, and they're heard as noise. This writes
-// the size that TagLib goes by.
-void correct_last_chunk(EditStream *stream, bool big_endian)
+// the size that TagLib goes by. It returns what's wrong, or "", with files that TagLib can't add to:
+// - The size is 0, with audio after it. The tags would come before the audio, and nothing would find that again.
+// - Something else goes on past the end. It's a chunk that was cut off, or not a chunk: an ID3v1 tag after the last one
+//   looks like a chunk called "TAGS".
+std::string correct_last_chunk(EditStream *stream, const RiffShape &shape)
 {
-    stream->seek(0);
-    const ByteVector form = stream->readBlock(4);
-    if (form != "RIFF" && form != "FORM") return; // RF64 and BW64 keep their sizes elsewhere.
-    for (int64_t at = 12; at + 8 <= stream->length();) {
-        stream->seek(at + 4);
-        int64_t size = stream->readBlock(4).toUInt(big_endian);
-        int64_t left = stream->length() - at - 8;
-        if (size > left) {
-            stream->seek(at + 4);
-            stream->writeBlock(ByteVector::fromUInt((unsigned int) left, big_endian));
-            return;
-        }
-        at += 8 + size + (size & 1);
+    View v{stream, false};
+    bool big = v.is(0, "FORM");
+    if (shape.chunks.empty() || (!big && !v.is(0, "RIFF"))) return ""; // RF64 and BW64 keep their sizes elsewhere.
+    const RiffChunk &last = shape.chunks.back();
+    bool audio = last.name == (big ? "SSND" : "data");
+    if (audio && last.size <= (big ? 8 : 0) && shape.end < v.length())
+        return "the file doesn't say how long its audio is, as if its program had crashed, and the tags would end up before the audio";
+    if ((int64_t) v.number(last.at - 4, 4, big) > last.size) {
+        if (!audio && !is_riff_tag(v, last)) return "the file ends with something that isn't a whole chunk, and the tags would end up inside it";
+        stream->seek(last.at - 4);
+        stream->writeBlock(ByteVector::fromUInt((unsigned int) last.size, big));
     }
+    return "";
 }
 
 // Other programs keep a WMA's second artist and those after it as "Author" attributes. TagLib doesn't show those, and
@@ -353,112 +370,111 @@ void drop_what_diin_cannot_hold(DSDIFF::File *file)
     if (!diin->artist().isLatin1()) diin->setArtist(String());
 }
 
-// Opens what TagLib has just written, before it goes into the file, and goes on with that. False if it isn't the same
-// format with the same texts: TagLib reports success when it found nowhere to put a tag, as in an Ogg file that ends
-// after its first page. And it can't be trusted to save twice: what TagLib 2.3.2 remembers of an MP4 or a Matroska file
-// is wrong after some saves, and the next one breaks the file.
-bool reads_back(taglib_shim_file *f)
-{
-    const char *name = nullptr;
-    std::unique_ptr<FileRef> again(open_ref(f->stream, f->style != TAGLIB_SHIM_READ_NONE, read_style(f->style), &name));
-    Tag *tag = f->ref->tag();
-    File *file = again->file();
-    bool ok = file && file->isValid() && format_of(file) == f->format;
-    if (ok && tag) {
-        auto there = [](const String &text) { return !text.stripWhiteSpace().isEmpty(); };
-        Tag *read = again->tag();
-        ok = read && there(read->title()) == there(tag->title()) && there(read->artist()) == there(tag->artist()) &&
-             there(read->album()) == there(tag->album()) && there(read->comment()) == there(tag->comment()) &&
-             there(read->genre()) == there(tag->genre());
-    }
-    if (!ok) return false;
-    delete f->ref;
-    f->ref = again.release();
-    return true;
-}
-
-// A box in an MP4: where its contents start, and where it ends.
-struct Box {
-    ByteVector type;
-    int64_t contents = 0;
-    int64_t end = 0;
+// What the tags hold, for comparing it with what's been written, and for setting it again after a save that failed.
+struct Wanted {
+    String texts[5];
+    unsigned int year = 0;
+    unsigned int track = 0;
+    PropertyMap properties;
+    List<VariantMap> pictures;
 };
 
-// The boxes from `at` to `end`.
-std::vector<Box> boxes(EditStream *stream, int64_t at, int64_t end)
+Wanted wanted(const FileRef *ref)
 {
-    std::vector<Box> result;
-    while (at + 8 <= end) {
-        stream->seek(at);
-        ByteVector head = stream->readBlock(16);
-        if (head.size() < 8) break;
-        int64_t size = head.toUInt(0U);
-        int64_t header = 8;
-        if (size == 1 && head.size() == 16) {
-            size = head.toLongLong(8U);
-            header = 16;
-        } else if (size == 0) {
-            size = end - at;
-        }
-        if (size < header || size > end - at) break;
-        result.push_back({head.mid(4, 4), at + header, at + size});
-        at += size;
+    Wanted w;
+    if (Tag *tag = ref->tag()) {
+        w.texts[0] = tag->title();
+        w.texts[1] = tag->artist();
+        w.texts[2] = tag->album();
+        w.texts[3] = tag->comment();
+        w.texts[4] = tag->genre();
+        w.year = tag->year();
+        w.track = tag->track();
     }
-    return result;
+    w.properties = ref->properties();
+    w.properties.removeEmpty();
+    w.pictures = ref->complexProperties("PICTURE");
+    return w;
 }
 
-// Updates a place in the file that's stored in the file itself, unless TagLib has already. False if it can't be told
-// where that is now.
-bool update_place(EditStream *stream, int64_t at, int bytes)
+// The first of the tags that TagLib couldn't write, in words, or "".
+std::string missing(const Wanted &want, const Wanted &got)
 {
-    if (!stream->untouched(at, bytes)) return true;
-    stream->seek(at);
-    ByteVector data = stream->readBlock(bytes);
-    if (data.size() != (unsigned int) bytes) return false;
-    int64_t place = bytes == 8 ? data.toLongLong(0U) : data.toUInt(0U);
-    int64_t now = stream->moved_to(place);
-    if (now < 0 || (bytes == 4 && now > 0xffffffffLL)) return false;
-    if (now == place) return true;
-    stream->seek(at);
-    stream->writeBlock(bytes == 8 ? ByteVector::fromLongLong(now) : ByteVector::fromUInt((unsigned int) now));
-    return true;
+    static const char *const NAMES[] = {"title", "artist", "album", "comment", "genre"};
+    for (int i = 0; i < 5; i++) {
+        String a = want.texts[i].stripWhiteSpace(), b = got.texts[i].stripWhiteSpace();
+        // A genre can be a number, which is read as its name.
+        if (i == 4 ? a.isEmpty() != b.isEmpty() : a != b) return std::string("the ") + NAMES[i];
+    }
+    for (const auto &[key, values] : want.properties)
+        if (key != "GENRE" && got.properties.value(key) != values && !values.toString("").stripWhiteSpace().isEmpty()) return to_utf8(key);
+    std::multiset<std::string> pictures;
+    auto data = [](const VariantMap &m) {
+        ByteVector d = m.value("data").toByteVector();
+        return std::string(d.data(), d.size());
+    };
+    for (const VariantMap &m : got.pictures) pictures.insert(data(m));
+    for (const VariantMap &m : want.pictures) {
+        auto it = pictures.find(data(m));
+        if (it == pictures.end()) return "a picture";
+        pictures.erase(it);
+    }
+    return "";
 }
 
 // A fragmented MP4 can say in each fragment where in the file its audio is, and once more in an index at the end.
 // TagLib 2.3.2 corrects that for the first fragment only, when a tag before them changes its size, and the audio of the
-// others is lost. This does the rest.
-// False if it can't, and then the file mustn't be written.
-bool update_fragments(EditStream *stream)
+// others is lost. This does the rest. check_mp4 looks at the result.
+void update_fragments(EditStream *stream)
 {
-    for (const Box &top : boxes(stream, 0, stream->length())) {
-        if (top.type == "moof") {
-            for (const Box &traf : boxes(stream, top.contents, top.end)) {
-                if (traf.type != "traf") continue;
-                for (const Box &tfhd : boxes(stream, traf.contents, traf.end)) {
-                    // Version, 3 bytes of flags, the track, and if flag 1 is set, the place.
-                    if (tfhd.type != "tfhd" || tfhd.end - tfhd.contents < 16) continue;
-                    stream->seek(tfhd.contents);
-                    if (stream->readBlock(4).toUInt(0U) & 1 && !update_place(stream, tfhd.contents + 8, 8)) return false;
-                }
-            }
-        } else if (top.type == "mfra") {
-            for (const Box &tfra : boxes(stream, top.contents, top.end)) {
-                // Version and flags, the track, the sizes of three numbers, and how many entries: a time, a place, and
-                // the three numbers.
-                if (tfra.type != "tfra" || tfra.end - tfra.contents < 16) continue;
-                stream->seek(tfra.contents);
-                ByteVector head = stream->readBlock(16);
-                if (head.size() != 16) continue;
-                int wide = head[0] == 1 ? 8 : 4;
-                unsigned int sizes = head.toUInt(8U);
-                int64_t entry = 2 * wide + ((sizes >> 4) & 3) + 1 + ((sizes >> 2) & 3) + 1 + (sizes & 3) + 1;
-                int64_t at = tfra.contents + 16;
-                for (unsigned int left = head.toUInt(12U); left > 0 && at + entry <= tfra.end; left--, at += entry)
-                    if (!update_place(stream, at + wide, wide)) return false;
-            }
-        }
+    View now{stream, false};
+    Kept kept(stream);
+    for (const auto &[at, bytes] : fragment_places(now)) {
+        if (!kept.untouched(at, bytes)) continue; // TagLib has.
+        int64_t place = (int64_t) now.number(at, bytes), there = kept.place(place);
+        if (there < 0 || there == place || (bytes == 4 && there > 0xffffffffLL)) continue;
+        stream->seek(at);
+        stream->writeBlock(bytes == 8 ? ByteVector::fromLongLong(there) : ByteVector::fromUInt((unsigned int) there));
     }
-    return true;
+}
+
+// When the comments take more or fewer pages than before, TagLib 2.3.2 adds the difference to the numbers of all pages that
+// follow, until the first stream ends. Where video or other audio lies between, each stream has numbers of its own, and
+// those of the others are then wrong. This sets them all: the others have their old numbers, and the comments' own stream
+// the old ones and the difference.
+void number_ogg_pages(EditStream *stream)
+{
+    View was{stream, true}, now{stream, false};
+    Kept kept(stream);
+    int64_t end;
+    std::map<int64_t, const OggPage *> old_at; // By where they are now
+    const std::vector<OggPage> old_pages = ogg_pages(was, &end);
+    for (const OggPage &p : old_pages) {
+        int64_t there = kept.whole(p.at, 18);
+        if (there >= 0) old_at[there] = &p;
+    }
+    const std::vector<OggPage> pages = ogg_pages(now, &end);
+    int64_t difference = (int64_t) pages.size() - (int64_t) old_pages.size(), serial = -1;
+    if (!difference) return;
+    for (const OggPage &p : pages)
+        if (!old_at.count(p.at)) serial = p.serial;
+    bool ended = false, begun = false;
+    for (const OggPage &p : pages) {
+        auto it = old_at.find(p.at);
+        begun = begun || it == old_at.end();
+        if (it == old_at.end()) continue;
+        int64_t number = it->second->number;
+        if (p.serial == serial && begun && !ended) {
+            number += difference;
+            ended = now.number(p.at + 5, 1) & 4;
+        }
+        if (number == p.number) continue;
+        stream->seek(p.at + 18);
+        stream->writeBlock(ByteVector::fromUInt((unsigned int) number, false));
+        uint32_t sum = ogg_checksum(now.read(p.at, p.end - p.at));
+        stream->seek(p.at + 22);
+        stream->writeBlock(ByteVector::fromUInt(sum, false));
+    }
 }
 
 // Throws from a separate C++ function, as TagLib would.
@@ -581,27 +597,91 @@ int32_t taglib_shim_read_only(const taglib_shim_file *f)
     return usable(f) && (f->ref->file()->readOnly() || f->format == TAGLIB_SHIM_FORMAT_SHORTEN) ? 1 : 0;
 }
 
+static PropertyMap set_map(taglib_shim_file *f, const PropertyMap &before, const PropertyMap &after);
+
+// Has TagLib save into the stream, looks at what it made of the file, and only then puts it there.
+static int try_save(taglib_shim_file *f, const Wanted &want)
+{
+    File *file = f->ref->file();
+    RiffShape riff;
+    if (auto *r = dynamic_cast<RIFF::File *>(file)) {
+        riff = RiffAccess::shape(r);
+        std::string problem = correct_last_chunk(f->stream, riff);
+        if (!problem.empty()) return fail(TAGLIB_SHIM_INVALID_FILE, "nothing was written, because " + problem);
+    }
+    if (auto *dsdiff = dynamic_cast<DSDIFF::File *>(file)) drop_what_diin_cannot_hold(dsdiff);
+    if (!file->save()) return fail(TAGLIB_SHIM_IO, "TagLib couldn't save the file, so nothing was written");
+    if (f->format == TAGLIB_SHIM_FORMAT_MP4) update_fragments(f->stream);
+    if (dynamic_cast<Ogg::File *>(file)) number_ogg_pages(f->stream);
+
+    // From here on it's a new parse that's used. TagLib can't be trusted to save twice: what 2.3.2 remembers of an MP4 or
+    // a Matroska file is wrong after some saves, and the next one breaks the file.
+    const char *name = nullptr;
+    std::unique_ptr<FileRef> again(open_ref(f->stream, f->style != TAGLIB_SHIM_READ_NONE, read_style(f->style), &name));
+    if (!again->file() || !again->file()->isValid() || format_of(again->file()) != f->format)
+        return fail(TAGLIB_SHIM_IO, "TagLib would have broken the file, so nothing was written: it couldn't open the result");
+    std::string problem = check_layout(f->stream, again->file(), riff);
+    if (!problem.empty()) return fail(TAGLIB_SHIM_IO, "nothing was written, because " + problem);
+    // TagLib reports success when a text has no room, or when it found nowhere to put a tag.
+    std::string what = missing(want, wanted(again.get()));
+    if (!what.empty())
+        return fail(TAGLIB_SHIM_REJECTED, "nothing was written, because TagLib couldn't write " + what + ": it may be too large for this format, or the file is damaged or cut off");
+    std::string why;
+    if (!f->stream->commit(&why)) return fail(TAGLIB_SHIM_IO, "the file wasn't saved: " + why);
+    delete f->ref;
+    f->ref = again.release();
+    return ok();
+}
+
+// After a save that failed: back to what's in the file, with the changes set again. So the next save starts anew, with
+// nothing left of this one, and works once there's room, or with a shorter text.
+static void start_again(taglib_shim_file *f, const Wanted &want)
+{
+    f->broken = true;
+    f->stream->rollback();
+    const char *name = nullptr;
+    std::unique_ptr<FileRef> again(open_ref(f->stream, f->style != TAGLIB_SHIM_READ_NONE, read_style(f->style), &name));
+    if (!again->file() || !again->file()->isValid() || format_of(again->file()) != f->format) return;
+    delete f->ref;
+    f->ref = again.release();
+    Wanted is = wanted(f->ref);
+    if (is.properties != want.properties) set_map(f, f->ref->properties(), want.properties);
+    if (Tag *tag = f->ref->tag()) {
+        if (tag->title() != want.texts[0]) tag->setTitle(want.texts[0]);
+        if (tag->artist() != want.texts[1]) tag->setArtist(want.texts[1]);
+        if (tag->album() != want.texts[2]) tag->setAlbum(want.texts[2]);
+        if (tag->comment() != want.texts[3]) tag->setComment(want.texts[3]);
+        if (tag->genre() != want.texts[4]) tag->setGenre(want.texts[4]);
+        if (tag->year() != want.year) tag->setYear(want.year);
+        if (tag->track() != want.track) tag->setTrack(want.track);
+    }
+    if (!(is.pictures == want.pictures)) f->ref->setComplexProperties("PICTURE", want.pictures);
+    f->broken = false;
+}
+
 int taglib_shim_save(taglib_shim_file *f)
 {
     if (!usable(f)) return not_open();
     return guarded([&]() -> int {
-        File *file = f->ref->file();
-        if (file->readOnly()) return fail(TAGLIB_SHIM_READ_ONLY, "the file was opened read-only, so it can't be saved");
+        if (f->stream->readOnly()) return fail(TAGLIB_SHIM_READ_ONLY, "the file was opened read-only, so it can't be saved");
         if (f->format == TAGLIB_SHIM_FORMAT_SHORTEN) return fail(TAGLIB_SHIM_READ_ONLY, "TagLib reads Shorten files and can't write them");
-        if (f->broken) return fail(TAGLIB_SHIM_IO, "an earlier save failed inside TagLib, so nothing was written; open the file again");
-        // TagLib's changes go no further than the stream, until it's done with all of them.
-        f->broken = true;
-        if (f->format == TAGLIB_SHIM_FORMAT_WAV || f->format == TAGLIB_SHIM_FORMAT_AIFF)
-            correct_last_chunk(f->stream, f->format == TAGLIB_SHIM_FORMAT_AIFF);
-        if (auto *dsdiff = dynamic_cast<DSDIFF::File *>(file)) drop_what_diin_cannot_hold(dsdiff);
-        if (!file->save()) return fail(TAGLIB_SHIM_IO, "TagLib couldn't save the file, so nothing was written");
-        if (f->format == TAGLIB_SHIM_FORMAT_MP4 && !update_fragments(f->stream))
-            return fail(TAGLIB_SHIM_IO, "a fragment of this MP4 says that its audio is somewhere that can't be followed, so nothing was written");
-        if (!reads_back(f)) return fail(TAGLIB_SHIM_IO, "TagLib couldn't read back what it was about to write, so nothing was written: the file may be damaged or cut off");
-        f->broken = false;
         std::string why;
-        if (!f->stream->commit(&why)) return fail(TAGLIB_SHIM_IO, "the file wasn't saved: " + why);
-        return ok();
+        if (!f->stream->can_commit(&why)) return fail(TAGLIB_SHIM_IO, "the file wasn't saved: " + why);
+        const Wanted want = wanted(f->ref);
+        if (f->broken) start_again(f, want);
+        if (f->broken) return fail(TAGLIB_SHIM_IO, "the file couldn't be read again after an earlier save failed, so nothing was written");
+        int code;
+        std::string message;
+        try {
+            code = try_save(f, want);
+            if (code == TAGLIB_SHIM_OK) return code;
+            message = last_message;
+        } catch (...) {
+            start_again(f, want);
+            throw;
+        }
+        start_again(f, want);
+        return fail(code, message);
     });
 }
 

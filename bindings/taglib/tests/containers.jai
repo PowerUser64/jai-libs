@@ -558,6 +558,8 @@ read_ebml :: (t: *Test, b: [] u8, from: int, to: int) -> [..] Ebml, ok: bool {
         size := cast(int) b[at] & ((0x80 >> (length - 1)) - 1);
         at += 1;
         for 2..length { size = (size << 8) | b[at]; at += 1; }
+        // All ones means that it isn't known, which TagLib has no reason to write.
+        if !expect(size != (1 << (7 * length)) - 1, tprint("EBML element % has an unknown size", formatInt(e.id, base = 16))) return list, false;
         if !expect(at + size <= to, tprint("EBML element % runs past its parent", formatInt(e.id, base = 16))) return list, false;
         e.data = view(b, at, size);
         e.start = at;
