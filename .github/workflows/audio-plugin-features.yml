@@ -117,7 +117,6 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    env: {XVFB: "${{ startsWith(matrix.plat, 'linux') && 'xvfb-run -a' || '' }}"}
     defaults:
       run:
         shell: ${{ matrix.shell }}
@@ -133,29 +132,20 @@ jobs:
           jaic tests/features/presets/build.jai -import_dir ..
           jaic tests/features/presets/many/build.jai -import_dir ..
           jaic tests/features/presets/names/build.jai -import_dir ..
-      # tests/presets.jai, each test by its whole name and in a step of its own, so that one that's gone fails the job: with
-      # several names, jacket is content if it finds any, and PowerShell goes on after a command that fails. A new test there
-      # needs a line here; audio-plugin.yml runs them all anyway.
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact presets_become_values_in_parameter_order"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact a_loaded_preset_reaches_the_hook_before_the_blocks_first_sample"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact a_preset_leaves_meters_and_bypass_alone"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact a_preset_batch_lands_in_one_block"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact an_inactive_instance_takes_a_preset_at_once"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact presets_during_processing_arrive_whole"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact a_bad_preset_stops_the_build"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact the_generic_editor_has_a_selector_only_with_presets"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact a_narrow_plugin_widens_for_its_preset_selector"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact the_preset_arrows_and_wheel_move_through_presets"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact a_preset_from_the_editor_is_whole_gestures_for_what_changes"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact a_moved_knob_leaves_the_preset_and_the_arrows_go_on_from_there"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact the_preset_list_opens_applies_and_covers_what_is_under_it"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact a_long_preset_list_scrolls_within_the_window"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact the_preset_selector_is_drawn"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact applying_a_preset_ends_a_drag"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact a_preset_the_host_loads_ends_a_drag_at_the_next_pass"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact a_preset_changing_nothing_still_ends_a_drag"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact no_presets_no_selector"}
-      - {if: "${{ !cancelled() }}", run: "${{ env.XVFB }} jacket test --exact presets_through_the_formats"}
+      # Every test of the file, by its path, so a new one is run without another line here. jacket fails if it finds none.
+      - name: Run tests/presets.jai
+        if: runner.os != 'Linux'
+        run: jacket test -E "file(tests/presets.jai)"
+      - name: Run tests/presets.jai under Xvfb
+        if: runner.os == 'Linux'
+        run: xvfb-run -a jacket test -E "file(tests/presets.jai)"
+      # One that lost its @test, say, would go unnoticed above. The names are the same on every platform.
+      - name: Every test procedure in tests/presets.jai is one that jacket runs
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          grep -oE '^[A-Za-z0-9_]+ :: \(t: \*Test\)' tests/presets.jai | cut -d' ' -f1 | sort > written.txt
+          jacket test --list -E "file(tests/presets.jai)" | sed -n 's/: test$//p' | sort > listed.txt
+          diff written.txt listed.txt
       # Whether AudioComponentRegister worked in the test's process or it fell back to an installed copy.
       - name: Say how the AU tests found their units
         if: ${{ !cancelled() && runner.os == 'macOS' }}
