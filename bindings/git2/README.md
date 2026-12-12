@@ -283,15 +283,16 @@ Looking for links and bad names before writing costs time. On the Linux kernel's
 
 - **`apply` deletes a file that isn't what the patch removes,** from the working tree, the index or both. If somebody has changed the file since the patch was made, the change is gone.
 - **`apply` with `.WORKDIR` or `.BOTH` writes over an ignored file** where the patch adds a file or renames one to. Ignored files are often local settings that are in no commit.
+- **`apply` with `.WORKDIR` or `.BOTH` deletes a folder with everything in it** where the patch makes a file, if the folder is ignored. Where `core.ignorecase` is on, as by default on Windows and macOS, it also deletes untracked and ignored files in a folder that the patch turns into a file.
 - **`apply` with `.INDEX` replaces what's staged** at a path that the patch adds, or renames or copies a file to.
 - **`apply` deletes the file that a patch copies from** (`git diff -C`), with `.WORKDIR` and `.BOTH`. The content is in the copy.
 - **On disks that ignore case, as on Windows and macOS, `apply` deletes a file** where the patch needs a folder of that name.
 - **`stash_save` can leave out an edit, and then reset the file,** if the edit keeps the file's size and was made within the same few milliseconds as the checkout before it. After `merge`, `cherry_pick`, `revert`, a rebase step, `apply`, `reset(.MIXED)` and `read_tree`, such an edit goes unseen, and the next checkout can write over it.
 - **`apply` makes an executable file one that isn't,** if the patch doesn't say its mode. That loses no content.
 
-`git` refuses the first three, and so does this now. What that means for your code:
+`git` does none of this: it refuses the patches that would lose something, copies files without deleting them, stashes the edit and keeps the mode. Now this does the same, except that it refuses most patches that copy. What that means for your code:
 
-- `apply` fails where it returned `.OK` before: with `.APPLY_FAIL` if a file or what's staged isn't what the patch needs, and with `.CONFLICT` if there's a file in the way on disk. Nothing is changed then. Check its error, if you didn't.
+- `apply` fails where it returned `.OK` before: with `.APPLY_FAIL` if a file or what's staged isn't what the patch needs, and with `.CONFLICT` if there's a file in the way on disk, or a folder with other files in it. Nothing is changed then. Check its error, if you didn't.
 - Patches that copy a file are refused in most cases: make them without `-C`.
 - A patch with no files in it does nothing. With `.INDEX` it used to write the index, and with that what you'd staged: call `write`.
 - If `apply` fails with `.INDEX` or `.BOTH`, the `Git_Index` is as it was before. It used to keep half of the patch, which the next `write` saved.

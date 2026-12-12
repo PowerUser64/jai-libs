@@ -6343,10 +6343,13 @@ check_arrival :: (check: *Apply_Check, number: int, path: string) -> s32 {
 // - One that's ignored is written over.
 // - One where the patch needs a folder is deleted, where `core.ignorecase` is on. Elsewhere that fails, but for a rename only after the
 //   old file is gone.
+// - A folder where the patch makes a file is deleted with all that's in it, if that's ignored. Where `core.ignorecase` is on, also what
+//   isn't tracked, if the patch takes away a file from there. Elsewhere that fails, after the patch's file is gone.
 // - One whose name is the same to the disk, but not to libgit2, is written over: "readme.txt" for "README.txt", if the disk ignores case
 //   and `core.ignorecase` is off.
 //
-// `git` looks on disk before it writes anything, and refuses any file there that the patch doesn't delete or rename away.
+// `git` looks on disk before it writes anything, and refuses any file there that the patch doesn't delete or rename away, and a folder
+// that isn't empty by then. This sees that at once.
 check_arrival_on_disk :: (check: *Apply_Check, number: int, path: string) -> s32 {
     auto_release_temp();
     index: *C.git_index;
@@ -6356,11 +6359,17 @@ check_arrival_on_disk :: (check: *Apply_Check, number: int, path: string) -> s32
     ignore_case := (C.git_index_caps(index) & cast(s32) C.GIT_INDEXCAP_IGNORE_CASE) != 0;
     top := to_string(C.git_repository_workdir(check.repo.handle));
 
-    is_file :: (top: string, path: string) -> bool {
+    On_Disk :: enum { NOTHING; FILE; FOLDER; }
+    look :: (top: string, path: string) -> On_Disk {
         on_disk := tprint("%1%2", top, path);
-        if link_state(on_disk) != .NOT_LINK return false; // Nothing there, or a link, which the guards see to.
+        if link_state(on_disk) != .NOT_LINK return .NOTHING; // Or a link, which the guards see to.
         is_folder, exists := is_directory(on_disk);
-        return exists && !is_folder;
+        return ifx !exists then On_Disk.NOTHING else ifx is_folder then .FOLDER else .FILE;
+    }
+    // Its folder has files of its own, and what becomes of them is as it was.
+    is_submodule :: (index: *C.git_index, path: string) -> bool {
+        entry := C.git_index_get_bypath(index, temp_c_string(path), 0);
+        return entry && entry.mode == cast(u32) Git_File_Mode.COMMIT;
     }
     refuse :: (check: *Apply_Check, number: int, why: string) -> s32 {
         check.path = to_string(C.git_diff_get_delta(check.diff, cast(u64) number).new_file.path);
@@ -6369,10 +6378,34 @@ check_arrival_on_disk :: (check: *Apply_Check, number: int, path: string) -> s32
         return xx Git_Error_Code.CONFLICT;
     }
 
-    if is_file(top, path) && !leaves(check, path, ignore_case, number) return refuse(check, number, "already exists in working directory");
+    there := look(top, path);
+    if there == .FILE && !leaves(check, path, ignore_case, number) return refuse(check, number, "already exists in working directory");
+    if there == .FOLDER && !is_submodule(index, path) {
+        Looking :: struct {
+            check: *Apply_Check;
+            top: string;
+            ignore_case: bool;
+            stays: bool; // Something does.
+        }
+        looking := Looking.{ check, top, ignore_case, false };
+        listed := visit_files(tprint("%1%2", top, path), true, *looking, (info: *File_Visit_Info, looking: *Looking) {
+            if looking.stays return;
+            name := info.full_name;
+            name.data += looking.top.count;
+            name.count -= looking.top.count;
+            if info.is_directory && !info.is_symlink {
+                // A folder goes with the last file that the patch takes from it. An empty one stays, and makes the checkout fail halfway.
+                // Where case is ignored, it's removed.
+                if !looking.ignore_case && !takes_from(looking.check, name) looking.stays = true;
+                return;
+            }
+            if !leaves(looking.check, name, looking.ignore_case) looking.stays = true;
+        }, visit_files = true, visit_directories = true, visit_symlinks = true, follow_directory_symlinks = false);
+        if !listed || looking.stays return refuse(check, number, "there's a folder with other files in it");
+    }
     for 1..path.count - 1 if path[it] == #char "/" {
         above := string.{ it, path.data };
-        if is_file(top, above) && !leaves(check, above, ignore_case) return refuse(check, number, "there's a file where it needs a folder");
+        if look(top, above) == .FILE && !leaves(check, above, ignore_case) return refuse(check, number, "there's a file where it needs a folder");
     }
     return 0;
 }
@@ -6397,6 +6430,17 @@ leaves :: (check: *Apply_Check, path: string, ignore_case: bool, number := -1) -
         }
     }
     return last == .LEFT;
+}
+
+// Whether the patch deletes a file somewhere in `folder`, or renames one away.
+takes_from :: (check: *Apply_Check, folder: string) -> bool {
+    for 0..cast(int) C.git_diff_num_deltas(check.diff) - 1 {
+        delta := C.git_diff_get_delta(check.diff, cast(u64) it);
+        if delta.status != .DELETED && delta.status != .RENAMED continue;
+        path := to_string(delta.old_file.path);
+        if path.count > folder.count && path[folder.count] == #char "/" && has_prefix(path, folder) return true;
+    }
+    return false;
 }
 
 // The file that a patch of text deletes: all the lines it removes. False if it says that any stay.
