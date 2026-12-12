@@ -125,6 +125,53 @@ view_size_after :: (e: *Editor, old_w: float64, old_h: float64, new_w: float64, 
     return side(e.asked_width, e.width, old_w, new_w, e.settled), side(e.asked_height, e.height, old_h, new_h, e.settled);
 }
 
+// Whether a host may resize this editor by scaling what's in it: any without EDITOR_LIMITS, where sizes are pixels. On macOS they're points.
+editor_scales_with_window :: (class: *Plugin_Class) -> bool #no_context {
+    #if OS == .MACOS return false;
+    return !editor_can_resize(class);
+}
+
+// The largest size in pixels within `w` by `h` that has the editor's shape, and the scale it means. What it gives, it gives again for
+// itself: a host that asks twice gets one answer.
+fit_window_size :: (class: *Plugin_Class, w: int, h: int) -> width: int, height: int, scale: float64 {
+    lw, lh := editor_logical_size(class);
+    // The longer side decides in whole pixels, and the other follows from it.
+    long, short := lw, lh;
+    long_max, short_max := w, h;
+    if lh > lw { long, short = lh, lw; long_max, short_max = h, w; }
+    n := clamp(long_max, cast(int) ceil(long * MIN_EDITOR_SCALE), cast(int) floor(long * MAX_EDITOR_SCALE));
+    smallest := cast(int) ceil(long * MIN_EDITOR_SCALE);
+    while n > smallest && cast(int) floor(short * (cast(float64) n / long) + 0.5) > short_max n -= 1;
+    scale := cast(float64) n / long;
+    other := cast(int) floor(short * scale + 0.5);
+    if lh > lw return other, n, scale;
+    return n, other, scale;
+}
+
+// The same for an open editor, whose own size is always one that it can have: at a scale such as 109/96 both sides are rounded by themselves,
+// and the size may not be the one that its longer side gives.
+fit_window_size :: (e: *Editor, w: int, h: int) -> width: int, height: int, scale: float64 {
+    pw, ph := physical_size(e);
+    if w == pw && h == ph return w, h, e.scale;
+    width, height, scale := fit_window_size(e.class, w, h);
+    return width, height, scale;
+}
+
+// The host gave the window this size in pixels: the contents scale to it, until the host says another scale or the user chooses one. Whether
+// the editor could take exactly this size.
+take_window_size :: (e: *Editor, w: int, h: int) -> exact: bool {
+    fw, fh, scale := fit_window_size(e, w, h);
+    pw, ph := physical_size(e);
+    if fw != pw || fh != ph {
+        e.window_sized = true;
+        e.scale_source = .WINDOW;
+        set_editor_scale(e, scale);
+        render(e);
+        resize_window(e);
+    }
+    return fw == w && fh == h;
+}
+
 // Draws the generic editor into `ui`'s canvas, handling this pass's input.
 generic_editor :: (ui: *Ui, class: *Plugin_Class) {
     w, h := editor_logical_size(class);
@@ -174,7 +221,11 @@ Editor :: struct {
     canvas: Canvas;
     scale: float64 = 1;
     scale_source: Scale_Source;     // who said the scale: see scale.jai
-    resized: (data: *void);         // optional: the system's scale changed the size; ask the host (ui.host.data)
+    host_scale: float64;            // what the host said, or 0
+    window_sized: bool;             // the scale is the window's size: see [take_window_size]
+    has_choice: bool;               // the user chose a scale in this editor, which then holds for it whatever the file says
+    choice: float64;                // that one, or 0 for Automatic
+    resized: (data: *void);         // optional: the scale changed the size; ask the host (ui.host.data)
     rendered: (data: *void);        // optional: called after each pass, on the main thread (ui.host.data)
     width: int;             // logical
     height: int;
@@ -216,9 +267,12 @@ destroy_editor :: (e: *Editor) {
     free(e);
 }
 
+MIN_EDITOR_SCALE :: 0.5;
+MAX_EDITOR_SCALE :: 4.0;
+
 // Changes the scale, which resizes the canvas: a host calls this for a HiDPI screen.
 set_editor_scale :: (e: *Editor, scale: float64) {
-    e.scale = clamp(scale, 0.5, 4.0);
+    e.scale = clamp(scale, MIN_EDITOR_SCALE, MAX_EDITOR_SCALE);
     if !e.width {
         e.width, e.height = instance_editor_size(e.instance);
         e.known_width, e.known_height = e.width, e.height;
@@ -265,6 +319,7 @@ render :: (e: *Editor, event: *Ui_Event = null) {
     if e.class.editor e.class.editor(e.instance.user, *e.ui);
     else generic_editor(*e.ui, e.class);
     end_pass(*e.ui);
+    #if OS != .MACOS if scale_menu_pass(e) return;      // a scale was chosen, and the editor drawn at it
     for * e.shown it.* = e.ui.host.value(e.ui.host.data, it_index);
     e.dirty = e.ui.redraw_again;
     if e.rendered e.rendered(e.ui.host.data);

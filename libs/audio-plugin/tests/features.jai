@@ -887,7 +887,7 @@ find_named :: (params: [] $T, name: string) -> u32 {
 feature_transport :: Host_Transport.{playing = true, looping = true, tempo = 90, beats = 12.5, seconds = 8.3333, bar_start = 12, loop_start = 8, loop_end = 16, numerator = 6, denominator = 8};
 
 features_through_the_formats :: (t: *Test) {
-    building_test = t.name;
+    begin_building(t);
     keep_an_x_connection();
     clap_path, vst3_path, lv2_path := feature_paths();
     features_in_clap(clap_path);
@@ -914,7 +914,7 @@ keep_an_x_connection :: () {
 
 // Every edit of a preset over 104 parameters arrives, in pairs. 256 used to be the most, for all gestures at once.
 a_burst_of_any_size_reaches_a_clap_host_whole :: (t: *Test) {
-    building_test = t.name;
+    begin_building(t);
     keep_an_x_connection();
     root := tprint("%..", #filepath);
     build("tests/features/storm/build.jai", "tests/features/storm/Storm.clap");
@@ -951,7 +951,7 @@ a_burst_of_any_size_reaches_a_clap_host_whole :: (t: *Test) {
 } @test
 
 a_parameter_in_the_midi_range_stops_the_factory :: (t: *Test) {
-    building_test = t.name;
+    begin_building(t);
     root := tprint("%..", #filepath);
     build("tests/features/clash/build.jai", "tests/features/clash/Clash.vst3");
     library, error := open_vst3(tprint("%/tests/features/clash/Clash.vst3", root));
@@ -960,7 +960,7 @@ a_parameter_in_the_midi_range_stops_the_factory :: (t: *Test) {
 } @test
 
 resizing_in_the_formats :: (t: *Test) {
-    building_test = t.name;
+    begin_building(t);
     keep_an_x_connection();
     root := tprint("%..", #filepath);
     build("tests/features/resizing/build.jai", "tests/features/resizing/Resizing.clap");

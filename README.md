@@ -133,7 +133,7 @@ Libraries written in Jai, in [libs/](libs/):
 
 | Library | Status | Official | Notes | What it is |
 |---|:---:|:---:|---|---|
-| [audio-plugin](libs/audio-plugin/) | 🟡 | ⚠️ | Plugins pass the formats' validators and load in one real DAW (Bitwig on Linux). Other DAWs are untested. Editors don't follow the screen's scale everywhere yet. | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
+| [audio-plugin](libs/audio-plugin/) | 🟡 | ⚠️ | Plugins pass the formats' validators and load in one real DAW (Bitwig on Linux). Other DAWs are untested. On some Linux desktops editors come up small, and their menu has a choice of size, which is untested in DAWs. | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
 | [dsp](libs/dsp/) | 🟢 | ✅ | - | Signal processing: FFT, filters, convolution, STFT and mel features, oscillators, delay lines |
 | [font](libs/font/) | 🟢 | ✅ | - | TrueType parsing, rasterizing and layout; bundles Noto Sans |
 | [midi](libs/midi/) | 🟢 | ✅ | - | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |

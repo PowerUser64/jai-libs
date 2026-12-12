@@ -348,6 +348,51 @@ a_view_takes_the_nearest_size_and_comes_back :: (t: *Test) {
     saved(e, 360, 260);
 } @test
 
+// The size in points and the scale are two things: a change of one leaves the other, and what's remembered of it, alone.
+a_scale_leaves_the_size_alone :: (t: *Test) {
+    nothing := (data: *void, index: int) {};
+    host := Editor_Host.{null, nothing, (data: *void, index: int, value: float64) {}, nothing, (data: *void, index: int) -> float64 { return 0; }};
+    {
+        class := Parts_Core.make_plugin_class(Au_Resizing);
+        instance := Parts_Core.create_instance(*class);
+        defer Parts_Core.destroy_instance(instance);
+        e := create_editor(instance, host, 1);
+        defer destroy_editor(e);
+        e.resized = (data: *void) { times_asked += 1; };
+        times_asked = 0;
+        take_view_size(e, 350, 250);                // while the host sets its window up
+        set_editor_scale(e, 1.5);
+        render(e);
+        expect(e.width == 350 && e.height == 250 && e.canvas.width == 525 && e.canvas.height == 375, tprint("% x %, canvas % x %", e.width, e.height, e.canvas.width, e.canvas.height));
+        expect(instance.editor_width == 0 && instance.editor_height == 0, "a change of scale saved the size");
+        e.settled = true;
+        w, h := view_size_after(e, 400, 300, 500, 350);
+        expect(w == 450 && h == 300, tprint("follows to % x %", w, h));
+        expect(times_asked == 0, tprint("the size was asked for % times", times_asked));
+    }
+    #if OS != .MACOS {
+        // An editor with no limits scales with its window, in pixels. That's no new size in points.
+        class := Parts_Core.make_plugin_class(Au_One_Size);
+        instance := Parts_Core.create_instance(*class);
+        defer Parts_Core.destroy_instance(instance);
+        e := create_editor(instance, host, 1);
+        defer destroy_editor(e);
+        e.resized = (data: *void) { times_asked += 1; };
+        times_asked = 0;
+        render(e);
+        expect(take_window_size(e, 600, 400), "twice its size is a size that it can have");
+        expect(e.scale == 2 && e.width == 300 && e.height == 200 && e.canvas.width == 600, tprint("scale %, % x %, canvas %", e.scale, e.width, e.height, e.canvas.width));
+        expect(!values_changed(e) && instance.editor_width == 0 && times_asked == 0, tprint("saved %, asked % times", instance.editor_width, times_asked));
+    }
+} @test
+
+Au_One_Size :: struct {
+    INFO :: Parts_Core.Plugin_Info.{id = "org.jai-libs.test.au-one-size", name = "One size", vendor = "jai-libs"};
+    EDITOR_SIZE :: int.[300, 200];
+    process :: (s: *Au_One_Size, block: *Parts_Core.Process_Block) {}
+    editor :: (s: *Au_One_Size, ui: *Ui) { clear(ui.canvas, ui.theme.background); }
+}
+
 times_asked: int;
 
 Au_Resizing :: struct {
