@@ -66,7 +66,12 @@ Target :: struct {
 // Compiles each program, or module (its module.jai), for each target, without output, and collects what the rules ask.
 // `import_path` is added to this workspace's own. One that fails to compile is in `facts.failed`, and fails this whole compile at
 // its end, as a failed workspace always does, though whatever this metaprogram does with the facts still happens.
+// What a program's #run writes without a whole path, or where its output goes, lands in PROGRAMS_FOLDER.
 gather_facts :: (facts: *Facts, programs: [] Program, targets: [] Target, import_path: [] string) {
+    make_directory_if_it_does_not_exist(PROGRAMS_FOLDER, recursive = true);
+    working_folder := get_working_directory();
+    set_working_directory(PROGRAMS_FOLDER);
+    defer set_working_directory(working_folder);
     for program: programs {
         needed := program.only_for.count == 0;
         for program.only_for { f := find_file(facts, it); if !f || !f.systems needed = true; }
@@ -77,6 +82,8 @@ gather_facts :: (facts: *Facts, programs: [] Program, targets: [] Target, import
         for loaded it.known |= compiled;
     }
 }
+
+PROGRAMS_FOLDER :: #run normalized_path(tprint("%.build/programs", #filepath));
 
 // The standard targets: the systems this repository supports, with macOS standing for arm64 too.
 DEFAULT_TARGETS :: Target.[.{.LINUX, .X64}, .{.WINDOWS, .X64}, .{.MACOS, .ARM64}];
@@ -99,6 +106,7 @@ gather_from :: (facts: *Facts, program: Program, target: Target, import_path: []
     w := Compiler.compiler_create_workspace("translate");
     options := Compiler.get_build_options();
     options.output_type = .NO_OUTPUT;
+    options.output_path = PROGRAMS_FOLDER;
     options.text_output_flags = 0;
     options.compile_time_command_line = .[];   // these words are for this metaprogram, not for one it compiles
     options.os_target = target.os;

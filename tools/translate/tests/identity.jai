@@ -6,6 +6,9 @@
 #import "File_Utilities";
 #import "Extensions/Testing";
 
+STILL_WITH_ENUM_VALUES :: string.["bindings/chromaprint/module.jai", "bindings/llvm-faust/module.jai", "bindings/sqlite/examples/orm.jai", "bindings/sqlite/orm/tests/fail_support/models.jai",
+    "bindings/sqlite/orm/tests/helpers.jai", "bindings/sqlite/orm/tests/realworld.jai", "bindings/sqlite/tests/basics.jai"];
+
 every_file_of_the_repository_comes_out_unchanged :: (t: *Test) {
     root := tprint("%../../..", #filepath);
     kept, kept_error := read_kept(,, temp);
@@ -29,8 +32,8 @@ every_file_of_the_repository_comes_out_unchanged :: (t: *Test) {
             // Only what kept.txt names may have something left to translate, and just that.
             allowed := false;
             for kept if it.path == within allowed = true;
-            // The libraries still have `=` in enums (round 9). Other work is replacing it, and then this line can go.
-            if !allowed { allowed = true; for result.changes if it.rule != .ENUM_VALUE allowed = false; }
+            // Until ci/official-round9 is merged, where these have `::`. Then the list goes.
+            if array_find(STILL_WITH_ENUM_VALUES, within) { allowed = true; for result.changes if it.rule != .ENUM_VALUE allowed = false; }
             expect(allowed, tprint("%: something to translate: %", path, result.changes[0].message));
         }
     }

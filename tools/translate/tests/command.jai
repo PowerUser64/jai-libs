@@ -28,6 +28,8 @@ Result :: struct {
     kept_first: string;
     one_system: string;
     shared_test: string;
+    left_by_run, left_by_output: string;
+    probes_without_line, lines_for_nothing: [] string;
     one_system_code: s32;
     kept_code, kept_changed_code: s32;
     too_many: s32;
@@ -144,6 +146,12 @@ kept_files_are_kept :: (t: *Test) {
     expect_equal(RESULT.kept_changed_code, 1, "a kept file that doesn't hold what its line says");
 } @test
 
+// The identity test sees what the text alone gives away. For the probes where it doesn't, the compiler is asked here: without its line in kept.txt, each has an edit.
+every_probe_that_would_change_has_its_line :: (t: *Test) {
+    for RESULT.probes_without_line expect(false, tprint("% would be translated, and isn't in kept.txt", it));
+    for RESULT.lines_for_nothing expect(false, tprint("%: without its line in kept.txt, nothing would be noticed", it));
+} @test
+
 only_probes_may_be_kept :: (t: *Test) {
     push_allocator(temp);
     kept, error := read_kept();
@@ -163,6 +171,12 @@ facts_of_one_system_are_not_enough :: (t: *Test) {
 // A tool loads a file that the tests share. It's still compiled with them.
 tests_are_one_program_with_what_they_share :: (t: *Test) {
     expect_equal(RESULT.shared_test, "f :: (c: bool) -> u8 { return (ifx c then cast(u8) 1 else 2) + shared(); }\n");
+} @test
+
+// audio-plugin's #run writes moduleinfo.json, which was committed twice from where the translator is.
+what_a_program_writes_goes_to_the_build_folder :: (t: *Test) {
+    expect_equal(RESULT.left_by_run, "x");
+    expect_equal(RESULT.left_by_output, "y");
 } @test
 
 // Compiling a build program would run it, and end this one when it calls `exit`.
@@ -314,6 +328,33 @@ path_in :: (folder: string, path: string) -> string {
     }
 }
 
+// Only the probes where a rule of kept.txt can't decide by the text are compiled: all of them would take much memory.
+check_probes :: (kept: [] Kept) -> without_line: [..] string, for_nothing: [..] string {
+    without_line, for_nothing: [..] string;
+    root := repository_root();
+    if !is_directory(tprint("%/tests/official", root)) return without_line, for_nothing;
+    files, asked, texts: [..] string;
+    collect_files(tprint("%/tests/official", root), *files);
+    for path: files {
+        text := read_entire_file(path);
+        t := Translate.translate_text(text);
+        undecided := false;
+        for problem: t.problems if problem.kind == .UNDECIDED for kept if contains(it.rules, tprint("%", problem.rule)) undecided = true;
+        if undecided && has_main(text) { array_add(*asked, path); array_add(*texts, text); }
+    }
+    not_compiled: [..] string;
+    facts: Translate.Facts;
+    Translate.gather_facts(*facts, programs_of(asked, texts, *not_compiled), Translate.DEFAULT_TARGETS, .[tprint("%/bindings", root), tprint("%/libs", root)]);
+    changed: [..] string;
+    for path: files {
+        t := Translate.translate_text(read_entire_file(path), path, .{facts = *facts});
+        if t.edits array_add(*changed, slice(path, root.count + 1, path.count - root.count - 1));
+    }
+    for path: changed { found := false; for kept if it.path == path found = true; if !found array_add(*without_line, path); }
+    for kept if !array_find(changed, it.path) array_add(*for_nothing, it.path);
+    return without_line, for_nothing;
+}
+
 run_commands :: () -> Result {
     r: Result;
     base := tprint("%../.build/command", #filepath);
@@ -388,6 +429,8 @@ run_commands :: () -> Result {
     put(probe, "main :: () { }\n");
     r.kept_changed_code = run_command_line(.["-quiet", "-text_only", "-write", probe]);
 
+    r.probes_without_line, r.lines_for_nothing = check_probes(read_kept());
+
     put(tprint("%/one/main.jai", base), ONE_SYSTEM);
     r.one_system_code = run_command_line(.["-quiet", "-no_problems", "-host_only", "-write", tprint("%/one", base)]);
     r.one_system = get(tprint("%/one/main.jai", base));
@@ -397,6 +440,12 @@ run_commands :: () -> Result {
     put(tprint("%/shared/tools/tool.jai", base), "#load \"../tests/b.jai\";\nmain :: () { shared(); }\n");
     run_command_line(.["-quiet", "-no_problems", "-write", tprint("%/shared", base)]);
     r.shared_test = get(tprint("%/shared/tests/a.jai", base));
+
+    put(tprint("%/writes/main.jai", base), "#import \"File\";\n#import \"Basic\";\nCompiler :: #import \"Compiler\";\nf: float32 = 1;\nmain :: () { f = 2.5; }\n#run write_entire_file(\"left_by_run.txt\", \"x\");\n#run write_entire_file(tprint(\"%/left_by_output.txt\", Compiler.get_build_options().output_path), \"y\");\n");
+    left := string.[tprint("%/left_by_run.txt", Translate.PROGRAMS_FOLDER), tprint("%/left_by_output.txt", Translate.PROGRAMS_FOLDER)];
+    for left file_delete(it);
+    run_command_line(.["-quiet", "-no_problems", "-host_only", tprint("%/writes", base)]);
+    r.left_by_run, r.left_by_output = get(left[0]), get(left[1]);
 
     put(tprint("%/build/build.jai", base), "#import \"Basic\";\nf :: (w: u32, c: bool) -> u32 { return w | (ifx c then 2 else 0); }\n#load \"steps.jai\";\nmain :: () { }\n");
     put(tprint("%/build/steps.jai", base), "#run,stallable { exit(0); }\n");   // the file that does it isn't the one that is compiled

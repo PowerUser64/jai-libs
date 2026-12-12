@@ -434,7 +434,7 @@ programs_of :: (files: [] string, texts: [] string, not_compiled: *[..] string) 
     return programs;
 }
 
-has_main :: (text: string) -> bool { return begins_with(text, "main ::") || contains(text, "\nmain ::"); }
+has_main :: (text: string) -> bool { return contains(text, "main") && Translate.declares_main(text); }
 
 // Two folders up from this file.
 repository_root :: () -> string {
