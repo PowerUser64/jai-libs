@@ -48,7 +48,7 @@ Bindings, in [bindings/](bindings/):
 | [onnxruntime](bindings/onnxruntime/) | 🟢 | - | ONNX Runtime (CPU): running ONNX models |
 | [opus](bindings/opus/) | 🟢 | - | Opus codec, with opusfile and libogg for `.opus` files |
 | [rnnoise](bindings/rnnoise/) | 🟢 | - | RNNoise noise suppression for voice |
-| [sherpa-onnx](bindings/sherpa-onnx/) | 🟡 | Streaming, text to speech and keywords [were tried only on Linux](bindings/sherpa-onnx/README.md#what-has-been-run). Tests with models don't run in CI. | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
+| [sherpa-onnx](bindings/sherpa-onnx/) | 🟢 | Tested with real models, [a few kinds of them](bindings/sherpa-onnx/README.md#configs). Int8 models [can lose words on some computers](bindings/sherpa-onnx/README.md#int8-models), so they aren't the default here. In the packages up to 2.0.3-8 they are. | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
 | [sodium](bindings/sodium/) | 🟢 | - | libsodium encryption, signatures, key exchange and password hashing |
 | [soloud](bindings/soloud/) | 🟡 | Two bugs of SoLoud's own: 3D distance gain is applied twice, and the [Doppler effect is reversed](bindings/soloud/README.md). | SoLoud sound playback, mixing and synthesis |
 | [soxr](bindings/soxr/) | 🟢 | - | libsoxr sample-rate conversion |
@@ -115,7 +115,7 @@ How each library did when it was last tried on the official Jai compiler. That w
 | [realtime](libs/realtime/) | ✅ | Ten million numbers passed between threads in order. The published package is too old. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech wasn't tried. |
 | [shell](libs/shell/) | ❔ | This version wasn't tried. Of its replacement, all 58 tests that were tried passed. |
-| [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it. Text to speech, keywords and speaker identification compile, but weren't run. |
+| [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it, with int8 models preferred, unlike here. Text to speech, keywords and speaker identification compile, but weren't run. |
 | [sodium](bindings/sodium/) | ✅ | Matches published test vectors. |
 | [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. No real audio device was opened. |
 | [soxr](bindings/soxr/) | ✅ | Resamples correctly between five pairs of rates. The published package is too old. |

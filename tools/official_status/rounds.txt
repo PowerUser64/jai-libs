@@ -142,3 +142,4 @@ since	dsp	b338e666cf80903b	code	What ran sets the floating-point mode with inlin
 since	audio-plugin	2d6add1d4d7bc855	code	What ran has changes for that compiler that aren't here yet
 since	git2	065101cb42662142	code	Fixes to stashes, patches and other operations have come since, and haven't been tried there
 since	sqlite	43b6ffd1c89a0956	code	What ran has changes from ci/round13-sqlite, which aren't here yet, and without which nothing of sqlite compiles there
+since	sherpa-onnx	a8476e36dc14da43	code	What ran takes a folder's int8 model by default, where the code here takes the one in 32-bit floats if there is one. Nothing else has changed but comments
