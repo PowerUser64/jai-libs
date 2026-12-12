@@ -321,6 +321,24 @@ an_index_without_a_checksum_is_loaded_after_an_operation :: (t: *Test) {
     }
 } @test
 
+// An apply that fails halfway puts f.txt's entry back as it was, and not as one just read, which nothing would look at.
+an_edit_is_seen_after_an_apply_that_failed_halfway :: (t: *Test) {
+    pin_temp_dir(t);
+    c := recent_case(t, "recent-failed");
+    defer close(*c.repo);
+    index := open_index(c.repo);
+    defer close(*index);
+    N_ADDED_AND_DELETED :: "diff --git a/n.txt b/n.txt\nnew file mode 100644\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+n\ndiff --git a/n.txt b/n.txt\ndeleted file mode 100644\n--- a/n.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-n\n";
+    F_REMOVED :: "diff --git a/f.txt b/f.txt\ndeleted file mode 100644\n--- a/f.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-one\n";
+    time := C.git_index_get_bypath(index.handle, "f.txt".data, 0).mtime;
+    error := apply_text(c.repo, join(F_REMOVED, N_ADDED_AND_DELETED,, temp), .INDEX);
+    expect(error.code == .NOT_FOUND, error_text(error));
+    edit_f(t, c);
+    expect(C.git_index_get_bypath(index.handle, "f.txt".data, 0).mtime.seconds == time.seconds);
+    expect_equal(write(*index).code, Git_Error_Code.OK);
+    expect_edit_seen(t, *c, "an apply that failed");
+} @test
+
 // Another handle, as another process would, has written the index since this one read it. Most operations then
 // load the file halfway, and staging a patch writes over it.
 an_edit_is_seen_when_another_process_wrote_the_index :: (t: *Test) {

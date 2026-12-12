@@ -157,7 +157,7 @@ Things worth knowing:
     - While the index has conflicts, `.WORKDIR` and `.BOTH` refuse patches with `.CONFLICT`, where `git apply` takes those for other files.
     - A patch that adds the same new file twice leaves both contents in it, one after the other. `git apply` leaves the second.
     - With `.WORKDIR`, a patch that adds a file where the same patch has just changed, copied or made one is applied, where `git apply` refuses with "already exists in working directory". One that adds a file where there is one on disk, and then deletes it, is refused with `.CONFLICT`, where `git apply` accepts it.
-    - **With `.INDEX`, a patch that adds a file and deletes it again fails with `.NOT_FOUND`,** and so does a diff in which the raw `git_diff_find_similar` has found two renames of one file. `git apply --cached` accepts both. The index file isn't written, but the `Git_Index` in memory has by then lost files that the patch removes: call `read(*index, force = true)` before you `write` it.
+    - With `.INDEX`, a patch that adds a file and deletes it again fails with `.NOT_FOUND`, and so does a diff in which the raw `git_diff_find_similar` has found two renames of one file. `git apply --cached` accepts both. Nothing changes, in the file or in the `Git_Index`.
     - A patch's text that adds or deletes an empty file, with nothing after its header, isn't read by `parse_patch`. A diff made here of the same change can be applied.
     - Patches to symbolic links and submodules haven't been compared with `git apply`.
 - **Binary files in a diff.** A diff doesn't read files, so a delta's `binary` is `.UNKNOWN` until something has (`open_patch`, `patch_text`, `diff_stats`, `find_renames`); `is_binary(patch)` always knows.

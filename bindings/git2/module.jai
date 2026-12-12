@@ -6076,8 +6076,66 @@ raw_apply :: (proof: Guard_Passed, repo: Git_Repository, diff: *C.git_diff, loca
     opts.delta_cb = look_inside_apply;
     if look.hunk_cb opts.hunk_cb = look_inside_apply_hunk;
     opts.payload = *look;
+    staged: [] Staged_At;
+    if location == .INDEX staged = remember_staged(repo, diff);
     if !proof.passed return GUARD_REFUSED;
-    return C.git_apply(repo.handle, diff, cast(C.git_apply_location_t) location, opts);
+    code := C.git_apply(repo.handle, diff, cast(C.git_apply_location_t) location, opts);
+    if code < 0 && location == .INDEX {
+        if !check.why refusal.* = make_error(code, "apply"); // Putting things back has errors of its own.
+        put_staged_back(repo, staged);
+    }
+    return code;
+}
+
+// What's staged at a path of a patch, if anything. With `.INDEX`, git_apply changes the index in memory one file after the other and
+// then writes it, and if either fails, leaves it as far as it got. Reading the file again would drop what the caller has staged and
+// not written. It changes nothing but the entries at the patch's own paths, after `check_arrival`, so those are put back.
+Staged_At :: struct {
+    path: string;
+    found: bool;
+    entry: C.git_index_entry;
+}
+
+remember_staged :: (repo: Git_Repository, diff: *C.git_diff) -> [] Staged_At {
+    index: *C.git_index;
+    if C.git_repository_index(*index, repo.handle) < 0 return .[]; // git_apply fails too.
+    defer C.git_index_free(index);
+    count := cast(int) C.git_diff_num_deltas(diff);
+    staged := NewArray(count * 2, Staged_At,, temp);
+    for i: 0..count - 1 {
+        delta := C.git_diff_get_delta(diff, cast(u64) i);
+        staged[i * 2].path = to_string(delta.old_file.path);
+        staged[i * 2 + 1].path = to_string(delta.new_file.path);
+    }
+    for * staged {
+        entry := C.git_index_get_bypath(index, it.path.data, 0);
+        it.found = entry != null;
+        if entry it.entry = entry.*;
+        it.entry.path = it.path.data; // The entry's own goes when it does.
+    }
+    return staged;
+}
+
+put_staged_back :: (repo: Git_Repository, staged: [] Staged_At) {
+    index: *C.git_index;
+    if C.git_repository_index(*index, repo.handle) < 0 return;
+    defer C.git_index_free(index);
+    as_it_was := true; // Most patches that fail do before anything's changed.
+    for * staged {
+        now := C.git_index_get_bypath(index, it.path.data, 0);
+        if (now != null) != it.found as_it_was = false;
+        if !now || !it.found continue;
+        entry := now.*;
+        entry.path = it.entry.path;
+        if memcmp(*entry, *it.entry, size_of(C.git_index_entry)) != 0 as_it_was = false;
+    }
+    if as_it_was return;
+    // First all that's there now, as a file may be where a folder was.
+    for staged if C.git_index_get_bypath(index, it.path.data, 0) C.git_index_remove(index, it.path.data, 0);
+    for * staged if it.found && C.git_index_add(index, *it.entry) == 0 {
+        // libgit2 marks what it adds as just read, which the caller's entry may not be.
+        C.git_index_get_bypath(index, it.path.data, 0).flags_extended = it.entry.flags_extended;
+    }
 }
 
 // git_apply (libgit2 1.9.7) applies a deletion without comparing the file with what the patch removes, so it deletes whatever is at
