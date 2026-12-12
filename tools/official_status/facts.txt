@@ -11,7 +11,6 @@ who	shell	delete_directory_tree	ci/shell-cmd
 who	audio-plugin	@Module_Asm	ci/plugin-official
 who	audio-plugin	delete_directory_tree	ci/plugin-official
 who	testkit	Extensions/Testing	ci/build-port-2
-fact	blake3	known	jai-libs.toml	version = "1.8.9-2"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	a new package: building the archive adds the procedure now, and that works there (rounds 11 and 14)
 fact	box2d	known	jai-libs.toml	version = "3.2.0-1"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	a new package: building the archive adds the procedure now, and that works there (rounds 11 and 14)
 fact	kbtextshape	known	jai-libs.toml	version = "2.33-1"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link (inferred from the archive: blake3's and box2d's failed there for it)	a new package: building the archive adds the procedure now
 fact	audio-plugin	known	vst3/module.jai	return cast(u32) F.kNeedContinousTimeSamples | cast(u32)	a line that joins flags, `cast(u32) A \| cast(u32) B`, is refused there (round 11, probes `joined_flags_*`), so there's no VST3	ci/plugin-next: it works there (rounds 11 to 14)

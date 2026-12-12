@@ -93,7 +93,7 @@ How each library did when it was last tried on the official Jai compiler. That w
 |---|:---:|---|
 | [audio-plugin](libs/audio-plugin/) | ⚠️ | The gain example works as CLAP, VST3 and LV2, with changes that aren't merged yet. No window was opened, and no real DAW tried it. |
 | [audio-unit](bindings/audio-unit/) | ⚠️ | Only its declarations were checked, on Linux. It waits for a trial on a Mac. |
-| [blake3](bindings/blake3/) | ⚠️ | Everything passed, with the archive that is to be released next. The published one doesn't link there. |
+| [blake3](bindings/blake3/) | ✅ | Hashes match the published test vectors. Packages up to 1.8.9-2 don't link there. |
 | [box2d](bindings/box2d/) | ⚠️ | Everything passed, with the archive that is to be released next. The published one doesn't link there. |
 | [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. The published package is too old. |
 | [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. The published package is too old. |
