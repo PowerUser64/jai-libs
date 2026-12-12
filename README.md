@@ -161,7 +161,7 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [opus](bindings/opus/) | ✅ | Encodes and decodes. Together with ffmpeg, it works with an unpublished ffmpeg package. |
 | [realtime](libs/realtime/) | ✅ | Ten million numbers pass between threads in order. The package is too old. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech is untested. |
-| [shell](libs/shell/) | ✅ | Commands, pipes, redirection, timeouts and the text commands work. Ending whole process trees, named pipes, and the newest changes to jobs, `fork`, SIGCHLD and threads are untested. |
+| [shell](libs/shell/) | ✅ | Commands, pipes, redirection, timeouts and the text commands work. Ending whole process trees, named pipes, `fork`, an ignored SIGCHLD, and several threads with one job are untested. |
 | [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it, with int8 models. **The 32-bit models, which are the default here, are untested,** and so are text to speech, keywords and speaker identification, which compile. |
 | [sodium](bindings/sodium/) | ✅ | Matches published test vectors. |
 | [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. Real audio devices are untested. |
