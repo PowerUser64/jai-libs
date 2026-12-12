@@ -42,7 +42,7 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
        text := "Hello, zstd! Hello, zstd! Hello, zstd! Hello, zstd!";
        packed, error := compress(text, level = 19);
        if error.kind { print("%\n", error_text(error)); exit(1); }
-       print("% bytes -> % bytes\n", text.count, packed.count);   // 51 bytes -> 29 bytes
+       print("% bytes -> % bytes\n", text.count, packed.count);
    }
    ```
 
@@ -51,6 +51,8 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
    ```sh
    jaic main.jai -import_dir jai-libs/bindings -exe main && ./main
    ```
+
+   It prints `51 bytes -> 29 bytes`.
 
 For the libraries in `libs/`, add `-import_dir jai-libs/libs`. Leave out `ports/` unless you want the GPL port. Your program holds only what it imports.
 
@@ -158,7 +160,7 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [realtime](libs/realtime/) | ✅ | Ten million numbers pass between threads in order. The package is too old. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech is untested. |
 | [shell](libs/shell/) | ❔ | Untested. |
-| [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it, with int8 models, which aren't the default here. Text to speech, keywords and speaker identification compile, and are untested. |
+| [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it, with int8 models. **The 32-bit models, which are the default here, are untested,** and so are text to speech, keywords and speaker identification, which compile. |
 | [sodium](bindings/sodium/) | ✅ | Matches published test vectors. |
 | [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. Real audio devices are untested. |
 | [soxr](bindings/soxr/) | ✅ | Resamples correctly between five pairs of rates. The package is too old. |
