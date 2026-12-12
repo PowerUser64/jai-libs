@@ -40,6 +40,9 @@ else #if OS == .MACOS && CPU == .X64 soloud_lib :: #library,no_dll "../lib/macos
 else #if OS == .WINDOWS && CPU == .X64 soloud_lib :: #library,no_dll "../lib/windows-x64/soloud";
 else #assert false "soloud: no prebuilt library for this OS and CPU";
 
+// The archive calls the C math library. Jacket links it anyway, and the official compiler links only what is named.
+#if OS == .LINUX soloud_m :: #system_library,link_always "libm";
+
 // What the archive needs from the system. No audio development package: on Linux, miniaudio dlopens ALSA, PulseAudio or
 // JACK when a real device is asked for, and these names are all parts of the OS on the other two.
 #if OS == .LINUX {
