@@ -102,7 +102,7 @@ else TARGET_DSP :: "";
     if OS == .WINDOWS && CPU == .X64   host = "windows-x64/%1_faust.lib";
     if host != TARGET_DSP return;
     if file_exists(tprint("%3lib/%3", #filepath, TARGET_DSP)) return;
-    compiler_report(tprint("audio-plugin: the compiled DSP for this example isn't here (%3lib/%3). In a clone or submodule of jai-libs, get it with:\n    jaic <path to jai-libs>/build.jai -interp -- libs audio-plugin", #filepath, TARGET_DSP));
+    compiler_report(tprint("audio-plugin: the compiled DSP for this example isn't here (%3lib/%3). A package holds one platform's compiled DSP, and the others are at https://github.com/PowerUser64/jai-libs/releases. In a clone or submodule of jai-libs, get it with:\n    jaic <path to jai-libs>/build.jai -interp -- libs audio-plugin", #filepath, TARGET_DSP));
 }
 JAI, name, example, "%");   // %3: a percent sign for the format strings in it
     make_directory_if_it_does_not_exist("faust");

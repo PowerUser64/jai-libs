@@ -55,6 +55,9 @@ main :: () {
     text = replace(text, ", context: *void", ", _context: *void");
     // An extern global loses #elsewhere and would silently read 0.
     fix_extern(*text, "lengthUnitsPerMeter: float32;", "lengthUnitsPerMeter: float32 #elsewhere box2d_lib \"b2_lengthUnitsPerMeter\";");
+    // C's `{0}` zeroes every member: the null ids and the empty simplex cache. With one value for several members it's an
+    // error once a compiler looks at the constant.
+    text = replace(text, " : .{0};", " : .{};");
     text = tprint("#import \"Math\";\n\n%", text);
     Translate.write_generated("c/module.jai", text);
 }

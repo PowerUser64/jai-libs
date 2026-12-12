@@ -144,8 +144,8 @@ write_note :: (dest: string, lib: *Library, platform: string) {
     b: String_Builder;
     print_to_builder(*b, "% %, from https://github.com/PowerUser64/jai-libs\nLicense: %\n\n", lib.name, lib.version, lib.license);
     if platform == "any" append(*b, "Written in Jai or types only, so this works on every platform jai-libs supports.\n\n");
-    else print_to_builder(*b, "For %. Static archives are included, so a linker is all you need beside Jacket.\n\n", platform);
-    print_to_builder(*b, "Copy this folder into your modules folder and `#import \"%\";`, or use `jaic main.jai -import_dir <the folder holding it>`.\n", lib.name);
+    else print_to_builder(*b, "For %. Static archives are included, so a linker is all you need beside the compiler.\n\n", platform);
+    print_to_builder(*b, "Copy this folder into your modules folder and `#import \"%\";`, or use `jaic main.jai -import_dir <the folder holding it>`.\njaic is Jacket's compiler. Whether this library works with the official Jai compiler: https://github.com/PowerUser64/jai-libs/blob/trunk/docs/OFFICIAL_STATUS.md\n", lib.name);
     needs := lib.needs;
     if needs.count print_to_builder(*b, "It imports these, which you need beside it: %.\n", join(..needs, ", "));
     write_what_examples_need(*b, lib);
@@ -187,7 +187,11 @@ check_size :: (path: string) {
 }
 
 pack_tar :: (out: string, name: string, staged: string, top: string) {
-    run("tar", "czf", tprint("%/%.tar.gz", out, name), "-C", staged, top);
+    // Owner 0 and no names: without this, each file carries the name of whoever packed it. GNU tar spells this one way and bsdtar,
+    // macOS's and Windows's, another. zip's -X leaves the owner out below.
+    result, version, error := run_command("tar", "--version", capture_and_return_output = true);
+    if contains(version, "GNU tar") run("tar", "--owner=0", "--group=0", "--numeric-owner", "-czf", tprint("%/%.tar.gz", out, name), "-C", staged, top);
+    else run("tar", "--uid", "0", "--gid", "0", "--uname", "", "--gname", "", "-czf", tprint("%/%.tar.gz", out, name), "-C", staged, top);
     check_size(tprint("%/%.tar.gz", out, name));
 }
 

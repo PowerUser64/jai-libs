@@ -28,6 +28,7 @@ main :: () {
     raw := Translate.raw_output();
     if !generate_bindings(o, raw) exit(1);
     fix_ternaries(raw);
+    fix_constants(raw);
     Translate.write_generated_from("c/module.jai", raw);
 }
 
@@ -52,4 +53,22 @@ fix_ternaries :: (path: string) {
         }
     }
     write_entire_file(path, text);
+}
+
+// Two constants that are errors once a compiler looks at them, which Jacket does only where they're used.
+// ZSTD_SRCSIZEHINT_MAX is C's INT_MAX, written as S32_MAX, which is in Math. ZSTD_defaultCMem has two null procedures and a
+// null pointer, written as zeros.
+fix_constants :: (path: string) {
+    text, ok := read_entire_file(path);
+    if !ok {
+        print("cannot read %\n", path);
+        exit(1);
+    }
+    FROM :: "ZSTD_defaultCMem: ZSTD_customMem : .{(0), (0), (0)};";
+    if !contains(text, FROM) {
+        print("expected \"%\" in the output\n", FROM);
+        exit(1);
+    }
+    text = replace(text, FROM, "ZSTD_defaultCMem: ZSTD_customMem : .{};");
+    write_entire_file(path, tprint("#import \"Math\";\n\n%", text));
 }
