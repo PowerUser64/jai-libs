@@ -22,6 +22,9 @@
 //   P12 `return with a backtick: write  return,invoker  (deprecated, and to be removed: round 6, question return_backtick)
 //   P13 tprint, print, sprint, log or print_to_builder with a literal format string that has more % than there are arguments. `%%` is two
 //       of them, not a percent sign (round 6, probe ws_memory: an error for tprint; Jacket only warns)
+//   P14 enum_flags without a type, and an enum without one in a folder `c`, where the raw modules are. It compiles on both, with
+//       other sizes: Jacket 0.45.0 gives enum_flags 4 bytes and an enum 8. That enum_flags has 8 on the official compiler is inferred, from
+//       the memory uniform's programs took there (round 12). A struct shared with C would have other offsets, with no message.
 //
 // Two more differences need types, so only tools/translate finds them: `x | (ifx c then 2 else 0)` beside anything but an s64, and a cast to Type
 // from a *Type_Info.
@@ -247,9 +250,10 @@ PATTERN_NAMES :: string.[
     "offset_of and align_of are Jacket's: read type_info(T).members, or what comes after a byte in a struct",
     "a backticked return: write  return,invoker",
     "a format string with more % than arguments (%% is two of them)",
+    "an enum without a type, whose size may differ on the official compiler: name it, as in  enum_flags u32",
 ];
 
-PATTERN_COUNT :: 13;
+PATTERN_COUNT :: 14;
 
 JACKET_NAMES :: string.["BUILD_OS", "BUILD_CPU", "black_box"];
 JACKET_NOTES :: string.["Interpolates", "Module_Asm"];
@@ -298,6 +302,20 @@ is_library_code :: (path: string) -> bool {
     if path == "build.jai" return false;
     for split(path, "/") if is_one_of(it, .["tests", "tools", "examples", "benches"]) return false;
     return true;
+}
+
+// Whether the file is in a folder `c`, as the raw modules are.
+is_raw_module :: (path: string) -> bool {
+    folders := split(path, "/",, temp);
+    for 0..folders.count - 2 if folders[it] == "c" return true;
+    return false;
+}
+
+// Whether the body follows `enum` or `enum_flags` at `i`, with nothing between but directives such as #specified.
+enum_has_no_type :: (t: [] Token, i: int) -> bool {
+    j := i + 1;
+    while j < t.count && t[j].kind == .DIRECTIVE j += 1;
+    return j < t.count && t[j].kind == .PUNCT && t[j].text == "{";
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -623,6 +641,7 @@ scan :: (path: string, tokens: [] Token, findings: *[..] Finding, file_os := OS_
             if called && (tok.text == "offset_of" || tok.text == "align_of") add(tok.line, 11);
             if tok.text == "return" && i > 0 && t[i-1].kind == .PUNCT && t[i-1].text == "`" add(tok.line, 12);
             if too_few_arguments(t, i) add(tok.line, 13);
+            if (tok.text == "enum_flags" || (tok.text == "enum" && is_raw_module(path))) && enum_has_no_type(t, i) add(tok.line, 14);
             if tok.text == "return" {
                 proc := nearest_proc();
                 if proc.kind == .PROC && proc.nret >= 2 {
@@ -1047,7 +1066,7 @@ read_allowed :: () -> [..] Allowed, ok: bool {
         if l.count == 0 || begins_with(l, "#") continue;
         fields := split(l, "\t");
         if fields.count != 3 || !begins_with(fields[1], "P") {
-            print("%:%: expected three fields separated by tabs: path, pattern (P1-P13), source line\n", file, n + 1);
+            print("%:%: expected three fields separated by tabs: path, pattern (P1-P14), source line\n", file, n + 1);
             good = false;
             continue;
         }
@@ -1090,7 +1109,7 @@ run_check :: (root: string) -> int {
     }
     print("official-forms: % .jai files, % findings, % of them listed in allowed.txt\n", files.count, findings.count, kept);
     if reported > 0 || failed {
-        print("official-forms: FAILED. These forms compile on Jacket but not on the official compiler; see the top of .github/official-forms/check.jai.\n");
+        print("official-forms: FAILED. These forms compile on Jacket, and on the official compiler they don't or mean something else; see the top of .github/official-forms/check.jai.\n");
         return 1;
     }
     print("official-forms: OK\n");
@@ -1141,8 +1160,8 @@ run_self_test :: () -> int {
 
     per: [PATTERN_COUNT + 1] int;
     for expected per[it.pattern] += 1;
-    print("self-test: % files, % expected findings (P1 % P2 % P3 % P4 % P5 % P6 % P7 % P8 % P9 % P10 % P11 % P12 % P13 %), % findings, % failures\n",
-        files.count, expected.count, per[1], per[2], per[3], per[4], per[5], per[6], per[7], per[8], per[9], per[10], per[11], per[12], per[13], findings.count, failures);
+    print("self-test: % files, % expected findings (P1 % P2 % P3 % P4 % P5 % P6 % P7 % P8 % P9 % P10 % P11 % P12 % P13 % P14 %), % findings, % failures\n",
+        files.count, expected.count, per[1], per[2], per[3], per[4], per[5], per[6], per[7], per[8], per[9], per[10], per[11], per[12], per[13], per[14], findings.count, failures);
     for p: 1..PATTERN_COUNT if per[p] == 0 { print("self-test: the fixtures have no case of P%\n", p); failures += 1; }
     if failures > 0 { print("self-test: FAILED\n"); return 1; }
     print("self-test: OK\n");
