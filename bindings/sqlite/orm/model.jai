@@ -794,8 +794,23 @@ default_mismatch :: (info: *Type_Info_Struct, c: Model_Column) -> string {
     a.type = c.value_type;
     a.value_pointer = buffer.data + c.offset;
     t := c.value_type;
+    if t == type_info(Apollo_Time) {
+        time := (cast(*Apollo_Time) a.value_pointer).*;
+        text := tprint("%", to_milliseconds(time - APOLLO_TIME_FOR_JAN_1_1970));
+        if text == c.default_sql return "";
+        hint := ifx c.default_sql == "0" then ". For 1970, write `= APOLLO_TIME_FOR_JAN_1_1970` in the struct. An Apollo_Time without an initializer is the moon landing" else "";
+        return tprint("%.%: initializer is % in milliseconds since 1970, as `insert` stores it, but @default says %", info.name, c.member, text, tprint("%1%2", c.default_sql, hint));
+    }
     while t.type == .VARIANT t = (cast(*Type_Info_Variant) t).variant_of;
     if t.type == {
+        case .ENUM;
+            enum_type := cast(*Type_Info_Enum) t;
+            a.type = enum_type.internal_type;
+            expected := tprint("%", a);
+            if c.as_text {
+                for enum_type.values if tprint("%", it) == expected { expected = tprint("'%'", enum_type.names[it_index]); break; }
+            }
+            if expected != c.default_sql return tprint("%.%: initializer is stored as % but @default says %", info.name, c.member, expected, c.default_sql);
         case .INTEGER;
             text := tprint("%", a);
             if text != c.default_sql return tprint("%.%: initializer is % but @default says %", info.name, c.member, text, c.default_sql);

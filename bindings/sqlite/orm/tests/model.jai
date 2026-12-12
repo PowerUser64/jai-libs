@@ -255,3 +255,22 @@ ids_of_a_table_keep_type_safety_and_key_columns_follow_notes :: (t: *Test) {
     Pointing :: struct @table(pt) { id: s64; @primary_key r: Orm_Id(Renamed_Key); }
     expect_equal(create_table_sql(Pointing,, temp), "CREATE TABLE IF NOT EXISTS \"pt\" (\"id\" INTEGER PRIMARY KEY, \"r\" INTEGER NOT NULL REFERENCES \"rk\"(\"the_key\")) STRICT");
 } @test
+
+Timed :: struct @table(timed) {
+    id: s64; @primary_key
+    since: Apollo_Time = APOLLO_TIME_FOR_JAN_1_1970; @default(0)
+    landing: Apollo_Time;                            @default(-14182941000)
+    side: Timed_Side = .RIGHT;                       @default(1)
+    named: Timed_Side = .RIGHT;                      @as_text @default('RIGHT')
+}
+Timed_Side :: enum u8 { LEFT; RIGHT; }
+
+// A row made in SQL and one made by `insert` have the same defaults.
+defaults_of_times_and_enums_agree_with_the_initializer :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Timed);
+    insert_id(db, Timed.{});
+    exec(db, "insert into timed(id) values (2)");
+    expect_equal(raw_int(db, "select count(*) from (select distinct since, landing, side, named from timed)"), 1);
+    expect_equal(raw_int(db, "select since from timed where id = 1"), 0);
+} @test

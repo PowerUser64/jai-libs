@@ -684,6 +684,7 @@ There are no outside users yet, but code from before these should know:
   - Its bits are still used with a `@u64_bits` column, with `&` and `|`, and in raw SQL, as in `sql("%(it.n) = %big")` and `fetch`.
   - To find what was written wrongly, look for negative numbers where there should be none. `select id, n from t where n < 0` has them all, but only you can tell them from others.
 - **A [codec](#codecs) that kept the string its `sql_decode` was given** had it point into freed memory as soon as the row was read, and an `update` of that row stored the garbage. It's copied now, and yours to free. A codec that made its own copy works as before. Rows that were damaged stay so: look for values your `sql_decode` wouldn't accept.
+- **A `@default` on an `Apollo_Time` or an enum has to agree with its initializer** too, or the build stops. It wasn't checked, so `last_sync: Apollo_Time; @default(0)` stored 1969-07-20 through `insert`, which is what an `Apollo_Time` of 0 is, and 1970 through SQL. The table is right either way. `select count(*) from t where c = -14182941000` counts the rows that `insert` gave no time. If they should have the default, `update t set c = 0 where c = -14182941000`.
 - **`Orm_Col` has new members, `as_text` and `as_json`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
 
 ### What it costs
