@@ -9,6 +9,10 @@
 # gets a new version such as 1.2.3-1. Its tag points at a new commit with no parents and no source, so that it pins no
 # history, and nothing depends on any commit's hash.
 #
+# With `reuse`, the archives aren't built: they're taken from an earlier release of the same library, whose checksums must be the ones committed in
+# tools/prebuilts.sha256, and tested here as built ones are. That's for a version in which only the Jai code, the README or the licenses changed. Whether the
+# archive's source, build script and flags are unchanged since that release is for a person to check first: nothing here does.
+#
 # mode=build is for trying a build before that: it builds, tests and packs the same way, publishes nothing, and no job in it can write to the
 # repository. The files stay with the run for 7 days.
 #
@@ -29,6 +33,10 @@ on:
         type: choice
         options: [all, linux]
         default: all
+      reuse:
+        description: "Take the archives from this published version instead of building them, such as 1.2.3-1. Empty builds them"
+        type: string
+        default: ""
       test:
         description: "A trial: marks the release a prerelease and commits nothing. Name the version so it's clearly one, such as 1.2.3-test1"
         type: boolean
@@ -86,7 +94,7 @@ jobs:
       # recompiles only what changed. Our own compile_c uses it through JAI_LIBS_CCACHE, and CMake-based builds through
       # its launcher variables. Windows' MSVC builds don't use it.
       - name: Install ccache (Linux)
-        if: runner.os == 'Linux'
+        if: ${{ !inputs.reuse && runner.os == 'Linux' }}
         run: sudo apt-get install -y ccache
       # Not from Homebrew: it no longer builds bottles for Intel macOS, so on newer macos-15-intel images `brew install
       # ccache` builds it and its dependencies, llvm among them, from source, for hours (run 48473526548). This is
@@ -95,7 +103,7 @@ jobs:
       # `minisign -P RWQX7yXbBedVfI4PNx6FLdFXu9GHUFsr28s4BVGxm4BeybtnX3P06saF -Vm` (the key on ccache.dev/download.html
       # and in ccache.dev/minisign.pub). To bump the version, verify the new file the same way and pin its hash.
       - name: Install ccache (macOS)
-        if: runner.os == 'macOS'
+        if: ${{ !inputs.reuse && runner.os == 'macOS' }}
         env:
           CCACHE_VERSION: 4.14.4
           CCACHE_SHA256: de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72
@@ -114,13 +122,13 @@ jobs:
       # Keyed by platform name, with "/" around it: lib and platform names hold no "/", so one platform's prefix can't
       # match another's (with the runner name, macos-15- matched macos-15-intel- and ubuntu-22.04- matched -arm-).
       - name: Restore the compiler cache
-        if: runner.os != 'Windows'
+        if: ${{ !inputs.reuse && runner.os != 'Windows' }}
         uses: actions/cache/restore@v4
         with:
           path: .ccache
           key: ccache/${{ inputs.lib }}/${{ matrix.plat }}/${{ github.run_id }}
           restore-keys: ccache/${{ inputs.lib }}/${{ matrix.plat }}/
-      # Everything published must be built in this run, so nothing that was already in lib/ can get into a release.
+      # Everything published must be built in this run, or come from a checked release, so nothing that was already in lib/ can get into a release.
       - name: Start from an empty lib folder
         shell: bash
         run: |
@@ -133,6 +141,7 @@ jobs:
           touch "$RUNNER_TEMP/build-started"
           sleep 2
       - name: Build the archive
+        if: ${{ !inputs.reuse }}
         working-directory: bindings/${{ inputs.lib }}
         env:
           JAI_LIBS_CCACHE: ${{ runner.os != 'Windows' && '1' || '' }}
@@ -145,11 +154,36 @@ jobs:
           jaic tools/build_libs.jai -interp -- force
           ${{ runner.os != 'Windows' && 'ccache --show-stats || true' || '' }}
       - name: Save the compiler cache
-        if: ${{ always() && runner.os != 'Windows' }}
+        if: ${{ always() && !inputs.reuse && runner.os != 'Windows' }}
         uses: actions/cache/save@v4
         with:
           path: .ccache
           key: ccache/${{ inputs.lib }}/${{ matrix.plat }}/${{ github.run_id }}
+      # The release's own checksum file names its version, so one of another release stops this. `touch`, as the check below wants files from this run.
+      - name: Or take it from an earlier release
+        if: ${{ inputs.reuse }}
+        shell: bash
+        env:
+          LIB: ${{ inputs.lib }}
+          PLAT: ${{ matrix.plat }}
+          REUSE: ${{ inputs.reuse }}
+        run: |
+          sums="$PWD/bindings/$LIB/tools/prebuilts.sha256"
+          grep -qF "  $LIB-$REUSE.json" "$sums" || { echo "::error::tools/prebuilts.sha256 isn't that of $LIB $REUSE."; exit 1; }
+          asset="$LIB-$PLAT.tar.gz"
+          [ "$PLAT" != windows-x64 ] || asset="$LIB-$PLAT.zip"
+          line=$(tr -d '\r' < "$sums" | awk -v name="$asset" '$2 == name')
+          [ -n "$line" ] || { echo "::error::No checksum for $asset."; exit 1; }
+          mkdir "$RUNNER_TEMP/reuse"
+          to="$PWD/bindings/$LIB/lib"
+          cd "$RUNNER_TEMP/reuse"
+          curl -fsSL --retry 3 -o "$asset" "https://github.com/$GITHUB_REPOSITORY/releases/download/$LIB-$REUSE/$asset"
+          if command -v sha256sum >/dev/null; then echo "$line" | sha256sum -c -; else echo "$line" | shasum -a 256 -c -; fi
+          if [ "$PLAT" = windows-x64 ]; then unzip -q "$asset"; else tar -xzf "$asset"; fi
+          [ -n "$(ls "$LIB/lib/$PLAT")" ] || { echo "::error::$asset has no compiled files."; exit 1; }
+          mkdir -p "$to"
+          cp -R "$LIB/lib/$PLAT" "$to/"
+          find "$to/$PLAT" -type f -exec touch {} +
       # A .so for `#run`, for libraries declaring shared = ["<platform>"] in jai-libs.toml. zig gives it a low glibc floor.
       - name: See whether this platform publishes a shared build
         id: shared
@@ -158,13 +192,18 @@ jobs:
           if grep -E '^shared *=' "bindings/${{ inputs.lib }}/jai-libs.toml" | grep -qF '"${{ matrix.plat }}"'; then
             echo "wanted=true" >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.shared.outputs.wanted == 'true'
+      - if: ${{ !inputs.reuse && steps.shared.outputs.wanted == 'true' }}
         uses: mlugg/setup-zig@v2
         with: {version: 0.14.1}
       - name: Build the shared library
-        if: steps.shared.outputs.wanted == 'true'
+        if: ${{ !inputs.reuse && steps.shared.outputs.wanted == 'true' }}
         working-directory: bindings/${{ inputs.lib }}
         run: jaic tools/make_shared.jai -interp
+      # A reused release has one if it was published with one.
+      - name: Check that a reused archive came with its shared library
+        if: ${{ inputs.reuse && steps.shared.outputs.wanted == 'true' }}
+        shell: bash
+        run: ls "bindings/${{ inputs.lib }}/lib/${{ matrix.plat }}"/*.so
       - name: Check that everything in lib is from this run
         shell: bash
         run: |
