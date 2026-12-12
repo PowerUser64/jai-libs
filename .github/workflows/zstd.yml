@@ -2,9 +2,9 @@ name: zstd
 on:
   push:
     branches: [trunk, "ci/zstd"]
-    paths: ["bindings/zstd/**", "tools/**", ".github/workflows/zstd.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/zstd/**", "tools/**", ".github/workflows/zstd.yml", ".github/workflows/_binding.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
   pull_request:
-    paths: ["bindings/zstd/**", "tools/**", ".github/workflows/zstd.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/zstd/**", "tools/**", ".github/workflows/zstd.yml", ".github/workflows/_binding.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

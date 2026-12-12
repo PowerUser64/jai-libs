@@ -21,7 +21,7 @@ name: index
 on:
   push:
     branches: [trunk]
-    paths: ["*/*/tools/prebuilts.sha256", "*/*/jai-libs.toml", ".github/workflows/index.yml", ".github/index/**", "tests/packages/**"]
+    paths: ["*/*/tools/prebuilts.sha256", "*/*/jai-libs.toml", ".github/workflows/index.yml", ".github/index/**", "tests/packages/**", "!**.md"]
   workflow_dispatch:
     inputs:
       check:

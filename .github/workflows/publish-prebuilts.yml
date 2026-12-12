@@ -489,4 +489,4 @@ jobs:
             gh workflow run index.yml --ref "${{ github.ref_name }}" -f check=none -f publish=false
           fi
           # After the index, so that a failure to start this leaves that started.
-          if [ "$HAS_ARCHIVE" = true ]; then gh workflow run consumer.yml --ref "${{ github.ref_name }}"; fi
+          if [ "$HAS_ARCHIVE" = true ]; then gh workflow run consumer.yml --ref "${{ github.ref_name }}" -f platforms=no-macos -f long=true; fi

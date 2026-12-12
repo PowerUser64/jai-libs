@@ -4,9 +4,9 @@ name: packages-fit
 on:
   push:
     branches: [trunk, "ci/packages-fit"]
-    paths: [".github/index/**", "tests/packages/fit.jai", "tools/package.jai", ".github/workflows/packages-fit.yml", ".github/actions/**"]
+    paths: [".github/index/**", "tests/packages/fit.jai", "tools/package.jai", ".github/workflows/packages-fit.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: [".github/index/**", "tests/packages/fit.jai", "tools/package.jai", ".github/workflows/packages-fit.yml", ".github/actions/**"]
+    paths: [".github/index/**", "tests/packages/fit.jai", "tools/package.jai", ".github/workflows/packages-fit.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch:
 permissions:
   contents: read

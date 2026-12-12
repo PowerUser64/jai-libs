@@ -3,7 +3,7 @@ name: platforms-check
 on:
   push:
     branches: [trunk, "ci/macos-trunk"]
-    paths: [".github/workflows/**"]
+    paths: [".github/workflows/**", ".github/macs-daily/**", "!**.md"]
   workflow_dispatch:
 jobs:
   case:
@@ -21,6 +21,8 @@ jobs:
           - {case: "branch push", event: "push", ref: "ci/x", message: "A change", full: "unset", expect: "linux-x64 linux-arm64"}
           - {case: "branch push with the switch off", event: "push", ref: "ci/x", message: "A change", full: "true", expect: "linux-x64 linux-arm64"}
           - {case: "branch push with [all platforms]", event: "push", ref: "ci/x", message: "A change [all platforms]", full: "unset", expect: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
+          - {case: "daily run with something to test", event: "schedule", ref: "trunk", message: "none", full: "unset", macs: "true", expect: "macos-arm64 macos-x64"}
+          - {case: "daily run with nothing to test", event: "schedule", ref: "trunk", message: "none", full: "unset", macs: "false", expect: "none"}
           - {case: "pull request", event: "pull_request", ref: "1/merge", message: "none", full: "unset", expect: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
     uses: ./.github/workflows/_platforms.yml
     with:
@@ -29,7 +31,15 @@ jobs:
       test_message: ${{ matrix.message }}
       test_platforms: ${{ matrix.platforms }}
       test_full: ${{ matrix.full }}
+      test_macs: ${{ format('{0}', matrix.macs) }}
       test_expect: ${{ matrix.expect }}
+
+  daily-decision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -I .github/macs-daily/decide_test.py
 
   every-workflow-uses-it:
     runs-on: ubuntu-latest
@@ -41,7 +51,7 @@ jobs:
         run: |
           cd .github/workflows
           # Not in a line that's only a comment: that can't choose a runner.
-          if grep -lE '^ *([^ #].*)?macos-15' *.yml | grep -vxE '_platforms.yml|platforms-check.yml|integration.yml|consumer.yml|publish-prebuilts.yml|index.yml'; then
+          if grep -lE '^ *([^ #].*)?macos-15' *.yml | grep -vxE '_platforms.yml|platforms-check.yml|publish-prebuilts.yml|index.yml'; then
             echo "::error::Those workflows list their own platforms. Use _platforms.yml: see docs/MAKING_BINDINGS.md."
             exit 1
           fi
