@@ -374,7 +374,7 @@ SQL);
         expect(contains(err.message, "apply_plan only adds, and the plan has REBUILD on accounts"), err.message);
         // What the plan writes fails as it is, so it isn't taken for a migration that has run.
         _, unwritten := migrate(db, Orm_Migration.[.{1, "0001.sql", plan_as_sql(plan)}]);
-        expect(contains(unwritten.message, "accounts is yours to write"), unwritten.message);
+        expect(contains(unwritten.message, "this_part_is_yours_to_write"), unwritten.message);
         expect_equal(raw_int(db, "select count(*) from orm_migrations"), 0);
 
         run_readme(t, db, RECIPE);
@@ -597,6 +597,31 @@ names_stay_in_their_comments :: (t: *Test) {
     expect_equal(check_schema(db, Type.[Acct1]).kind, Sqlite_Error_Kind.NONE);
 } @test
 
+// CREATE INDEX IF NOT EXISTS did nothing then, and the plan said ok.
+an_index_whose_name_is_taken_adds_nothing :: (t: *Test) {
+    Other :: struct @table(others) { id: s64; @primary_key n: int; @index(by_n) }
+    db := memory_db(); defer close(*db);
+    create_table(db, Acct1);
+    exec(db, "create index by_n on accounts(email)");
+    plan, _ := plan_schema(db, Type.[Acct1, Other]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "CREATE_TABLE CREATE_INDEX");
+    err := apply_plan(db, plan);
+    expect(err.kind != .NONE && contains(err.message, "by_n") && contains(err.message, "Nothing was changed"), err.message);
+    expect_equal(raw_int(db, "select count(*) from sqlite_schema where name = 'others'"), 0);
+} @test
+
+// It would have got the column in place of the real one.
+a_temporary_table_made_after_the_plan_is_noticed :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Acct1);
+    plan, _ := plan_schema(db, Type.[Acct2]); defer free_plan(*plan);
+    exec(db, "create temp table accounts(id integer primary key, email text not null) strict");
+    expect_equal(apply_plan(db, plan).kind, Sqlite_Error_Kind.SCHEMA);
+    exec(db, "drop table temp.accounts");
+    expect_equal(apply_plan(db, plan).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(check_schema(db, Type.[Acct2]).kind, Sqlite_Error_Kind.NONE);
+} @test
+
 a_plan_inside_a_transaction_is_refused :: (t: *Test) {
     db := memory_db(); defer close(*db);
     create_table(db, Acct1);
@@ -631,6 +656,13 @@ a_column_that_a_view_or_trigger_would_notice_is_blocked :: (t: *Test) {
         .{"create view v as select email, (select age from ages) from accounts",                                                   "view v"},
         .{"create trigger tr after insert on ages begin insert into accounts values (null, 'x'); end",                             "trigger tr"},
         .{"create trigger tr after insert on accounts begin insert into ages select \"AGE\" from ages; end",                       "trigger tr"},
+        .{"create view v as select email from accounts natural join ages",                                                        "view v"},
+        .{"create view v as select email from main.accounts NATURAL LEFT JOIN ages",                                              "view v"},
+        .{"create trigger tr after insert on ages begin delete from ages where age in accounts; end",                              "trigger tr"},
+        .{"create trigger tr after insert on ages begin delete from ages where age in main.[Accounts]; end",                       "trigger tr"},
+        .{"create trigger tr after insert on accounts begin insert into ages (age) values (new.id); update accounts set email = 'y' where accounts.id = new.id; delete from accounts where id = 9; end", "trigger tr"},
+        .{"create trigger tr after insert on accounts begin update accounts set email = 'y' where accounts.id = new.id; delete from accounts where id = 9; end", ""},
+        .{"create view v as select a.email, accounts.id from accounts, ages join (accounts as a) on a.id = accounts.id",            ""},
         .{"create view v as select count(*), email, id * 2 from accounts /* * age */ where email <> 'x'",                          ""},
         .{"create view v as select * from ages",                                                                                   ""},
         .{"create trigger tr after insert on ages begin insert into accounts (email) values ('x'); end",                           ""},
@@ -656,7 +688,7 @@ a_column_that_a_view_or_trigger_would_notice_is_blocked :: (t: *Test) {
 // A file that plans wrote up to 3.54.1-1 turns this on, and one that failed left it on.
 a_migration_that_fails_leaves_the_connection_as_it_was :: (t: *Test) {
     db := memory_db(); defer close(*db);
-    _, err := migrate(db, Orm_Migration.[.{1, "0001.sql", "PRAGMA legacy_alter_table = ON;\nselect nothing;"}]);
+    _, err := migrate(db, Orm_Migration.[.{1, "0001.sql", "PRAGMA Legacy_Alter_Table = ON;\nselect nothing;"}]);
     expect_equal(err.kind, Sqlite_Error_Kind.ERROR);
     expect_equal(raw_int(db, "PRAGMA legacy_alter_table"), 0);
 } @test

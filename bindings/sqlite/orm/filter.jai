@@ -287,6 +287,21 @@ holds_a_u64 :: (column: *Model_Column) -> bool {
     return column.class == .ID && is_id_of_bits(column.value_type);
 }
 
+// `it.v.key.value`, the s64 in an Orm_Id, which has the bits of a u64 key.
+is_inside_an_id_of_bits :: (type: *Type_Info, steps: [] Json.Json_Path_Step) -> bool {
+    if !steps.count return false;
+    outer := steps;
+    outer.count -= 1;
+    t := type;
+    if outer.count {
+        _, found, _, problem := Json.json_sql_path(type, outer);
+        if problem return false;
+        t = found;
+    }
+    while t && t.type == .VARIANT t = (cast(*Type_Info_Variant) t).variant_of;
+    return t && is_poly(t, type_info(Orm_Id(Orm_Nullable(int)))) && is_id_of_bits(t);
+}
+
 is_id_of_bits :: (id: *Type_Info) -> bool {
     if id_key_type(id).type == .STRING return false;
     return is_u64(single_key(id_target(id)).value_type);
@@ -328,6 +343,7 @@ walk_into_json :: (w: *Filter_Walk, node: *Code_Node) -> Operand, is_inside: boo
     path := display_text(node);
     if begins_with(path, "it.") path = slice(path, 3, path.count - 3);
     out := json_operand(column_text(w, column), sql_path, found, enums, path, node);
+    if is_inside_an_id_of_bits(column.value_type, inside) out.unsigned_bits = true;
     if out.json return out, true;
     return fail(w, node, tprint("`%` is a %, which a filter cannot compare", path, type_text(found))), true;
 }
@@ -1852,7 +1868,7 @@ walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
             return "";
         }
         if value.unsigned_bits && value.kind == .VALUE && !value.column && !value.derived {
-            fail(w, statement, unsigned_bits_problem(*value, "this would store what a mask leaves of it"));
+            fail(w, statement, unsigned_bits_problem(*value, "what this stores could be another number"));
             return "";
         }
         if value.kind == .NULL {

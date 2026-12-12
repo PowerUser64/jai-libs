@@ -832,11 +832,12 @@ constants_in_dynamic_filters :: (t: *Test) {
     { c, e := count_dynamic(db, Plain, 5 == Cols.n);                            expect_equal(c, 1, e.message); }
     { c, e := count_dynamic(db, Plain, Cols.n > LAST);                          expect_equal(c, 1, e.message); }
     #if #exists(BUILD_OS) { { c, e := count_dynamic(db, Plain, Cols.u == ALL);    expect_equal(c, 1, e.message); } }
-    { c, e := count_dynamic(db, Plain, sql_condition(Plain, "n = ?", LAST));    expect_equal(c, 1, e.message); }
-    { c, e := count_dynamic(db, Plain, sql_condition(Plain, "n = ? or n = ?", n, 5)); expect_equal(c, 2, e.message); }
+    // Each condition on a line of its own: written into the call, its `n` was undeclared on the official compiler (trial report, round 15, 2026-12-12, linux-x64).
+    { q := sql_condition(Plain, "n = ?", LAST);          c, e := count_dynamic(db, Plain, q); expect_equal(c, 1, e.message); }
+    { q := sql_condition(Plain, "n = ? or n = ?", n, 5); c, e := count_dynamic(db, Plain, q); expect_equal(c, 2, e.message); }
     all: u64 = ALL;
     { c, e := count_dynamic(db, Plain, Cols.u == all);                          expect_equal(c, 1, e.message); }
-    { c, e := count_dynamic(db, Plain, sql_condition(Plain, "u = ?", all));     expect_equal(c, 1, e.message); }
+    { q := sql_condition(Plain, "u = ?", all);           c, e := count_dynamic(db, Plain, q); expect_equal(c, 1, e.message); }
     #if #exists(BUILD_OS) { { c, e := count_dynamic(db, Plain, sql_condition(Plain, "u = ?", cast(u64) ALL)); expect_equal(c, 1, e.message); } }
     rows := select_dynamic(db, Plain, limited(sorted(every_row(Plain), Cols.n), 1, offset = 1)); defer free_rows(rows);
     expect(rows.count == 1 && rows[0].n == 5);
@@ -999,6 +1000,8 @@ ids_of_a_u64_key_are_its_bits :: (t: *Test) {
     { n, e := count(db, Pointing, #code in(it.key, type_of(five).[five, last])); expect_equal(n, 2, e.message); }
     { n, e := count(db, Pointing, #code in(it.key, u64.[5, ALL]));             expect_equal(n, 2, e.message); }
     { n, e := count(db, Pointing, #code it.v.key == last);                     expect_equal(n, 1, e.message); }
+    { n, e := count(db, Pointing, #code it.v.key.value == 5);                  expect_equal(n, 1, e.message); }
+    { n, e := count(db, Pointing, #code it.v.key.value == minus);              expect_equal(n, 0, e.message); }
     { n, e := count(db, Pointing, #code it.maybe != null);                     expect_equal(n, 1, e.message); }
     { n, e := update_all(db, Pointing, #code { it.maybe = it.key; it.key = last; }); expect_equal(n, 2, e.message); }
     expect_equal(raw_text(db, "select group_concat(maybe || ',' || key, ' ') from (select * from pointing order by id)"), "5,-1 -1,-1");

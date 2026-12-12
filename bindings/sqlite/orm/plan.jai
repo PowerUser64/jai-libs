@@ -111,7 +111,7 @@ plan_as_sql :: (plan: Schema_Plan) -> string {
     for plan.steps {
         if it.note print_to_builder(*b, "-- %: %\n", it.kind, replace(it.note, "\n", "\n-- ",, temp));
         if it.sql print_to_builder(*b, "%;\n", it.sql);
-        else      print_to_builder(*b, "SELECT %;    -- Fails until your own statements are here. See Migrations in the README.\n", sql_name(tprint("% is yours to write", it.table)));
+        else      append(*b, "SELECT this_part_is_yours_to_write;    -- Fails until your own statements are here. See Migrations in the README.\n");
     }
     return builder_to_string(*b,, temp);
 } @UseResult
@@ -346,8 +346,8 @@ default_needs_rebuild :: (value: string) -> bool {
     return !ok || rest.count > 0;
 }
 
-// The view or trigger that a new column of this table could change: one that takes all columns, that has the column's name in it, or that inserts without
-// naming the columns. By its words alone, so this may name one that wouldn't. "" if there's none.
+// The view or trigger that a new column of this table could change: one that names the table, and isn't sure not to notice. It would with a `*`, the column's
+// name, NATURAL, an insert without the columns' names, and the table in a place that isn't known here, as in `x IN u`. "" if there's none.
 who_would_notice :: (db: Sqlite_Db, table: string, column: string) -> string, Sqlite_Error {
     Definition :: struct { name: string; sql: string; }
     definitions, err := query_all(db, Definition, "SELECT type || ' ' || name AS name, sql FROM (SELECT * FROM sqlite_schema UNION ALL SELECT * FROM sqlite_temp_schema) WHERE type IN ('view', 'trigger') AND sql IS NOT NULL ORDER BY type, name",, temp);
@@ -356,12 +356,22 @@ who_would_notice :: (db: Sqlite_Db, table: string, column: string) -> string, Sq
         words := sql_words(definition.sql);
         mentions, notices := false;
         for words {
-            before := ifx it_index then words[it_index - 1] else "";
+            // The word before it, and before the schema's name if it has one.
+            at := it_index - 1;
+            if at >= 1 && words[at] == "." at -= 2;
+            before := ifx at >= 0 then words[at] else "";
             after  := ifx it_index + 1 < words.count then words[it_index + 1] else "";
-            if equal_ignoring_case(it, table) mentions = true;
-            if equal_ignoring_case(it, column) notices = true;
-            if it == "*" && (before == "," || before == "." || equal_ignoring_case(before, "select") || equal_ignoring_case(before, "distinct") || equal_ignoring_case(before, "all")) notices = true;
-            if equal_ignoring_case(before, "into") && equal_ignoring_case(it, table) && after != "(" notices = true;
+            is :: (word: string, choices: ..string) -> bool { for choices if equal_ignoring_case(word, it) return true; return false; }
+            if is(it, table) {
+                mentions = true;
+                if after != "." && !is(before, "from", "join", "update", "into", "on", ",", "(") notices = true;
+                if is(before, "into") && after != "(" notices = true;
+            }
+            if is(it, column, "natural") notices = true;
+            if it == "*" {
+                direct := ifx it_index then words[it_index - 1] else "";
+                if is(direct, ",", ".", "select", "distinct", "all", "returning") notices = true;
+            }
         }
         if mentions && notices return definition.name, .{};
     }
@@ -479,7 +489,14 @@ plan_models :: (db: Sqlite_Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_E
             if strangers.count note = tprint("a new table, without rows. The database has tables without a model: %. If % is one of them under another name, rename that one instead, as no plan guesses it: ALTER TABLE % RENAME TO %", join(..strangers, ", ",, temp), model.table, sql_name(strangers[0]), sql_name(model.table));
             add_step(*steps, .CREATE_TABLE, model.table, "", model.create_sql, note);
             statements := split(model.index_sql, ";\n",, temp);
-            for statements if it add_step(*steps, .CREATE_INDEX, model.table, "", it, "");
+            for statements if it {
+                // Not with IF NOT EXISTS, which does nothing where another table has an index of that name.
+                MAYBE :: "INDEX IF NOT EXISTS ";
+                sql := it;
+                at := find_index_from_left(sql, MAYBE);
+                if at >= 0 && at <= "CREATE UNIQUE ".count sql = tprint("%1INDEX %2", slice(sql, 0, at), slice(sql, at + MAYBE.count, sql.count - at - MAYBE.count));
+                add_step(*steps, .CREATE_INDEX, model.table, "", sql, "");
+            }
         } else {
             err = plan_table(*steps, db, shadow, model, models);
             if err.kind {
@@ -529,9 +546,9 @@ plan_models :: (db: Sqlite_Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_E
     return plan, .{};
 }
 
-// Of all that's in the schema, as its text: SQLite's own counter is the same in two databases with as many changes.
+// Of all that's in the schema, with this connection's temporary tables, which hide others. As its text: SQLite's own counter is the same in two databases with as many changes.
 schema_digest :: (db: Sqlite_Db) -> string, Sqlite_Error {
-    text, err := query_value(db, string, "SELECT coalesce(group_concat(type || char(31) || name || char(31) || coalesce(sql, ''), char(30)), '') FROM (SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_stat%' ORDER BY type, name)",, temp);
+    text, err := query_value(db, string, "SELECT coalesce(group_concat(type || char(31) || name || char(31) || coalesce(sql, ''), char(30)), '') FROM (SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_stat%' UNION ALL SELECT 'temp ' || type, name, sql FROM sqlite_temp_schema ORDER BY 1, 2)",, temp);
     if err.kind return "", err;
     return migration_digest(text), .{};
 }

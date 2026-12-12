@@ -228,6 +228,145 @@ Racer :: struct { path: string; list: [] Orm_Migration; applied: int; error: Sql
 
 #import "Thread";
 
+// ---- Dropping a table that others refer to ----
+
+Buyer    :: struct @table(buyers)    { id: s64; @primary_key name: string; }
+Purchase :: struct @table(purchases) { id: s64; @primary_key buyer: Orm_Id(Buyer); @on_delete(cascade) }
+Item_Of  :: struct @table(items_of)  { id: s64; @primary_key purchase: Orm_Id(Purchase); @on_delete(cascade) }
+
+// 300 buyers, 900 purchases and 1,800 items.
+shop_db :: () -> Orm_Database {
+    db := open_database(":memory:");
+    create_tables(db, Type.[Buyer, Purchase, Item_Of]);
+    err := exec(db, #string SQL
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)  INSERT INTO buyers    SELECT i, 'b' || i FROM n;
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 900)  INSERT INTO purchases SELECT i, i % 300 + 1 FROM n;
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1800) INSERT INTO items_of  SELECT i, i % 900 + 1 FROM n;
+SQL);
+    assert(err.kind == .NONE, err.message);
+    return db;
+}
+
+shop_rows :: (db: Orm_Database) -> string {
+    return raw_text(db, "select (select count(*) from buyers) || ' ' || (select count(*) from purchases) || ' ' || (select count(*) from items_of)");
+}
+
+BUYERS_AGAIN :: #string SQL
+CREATE TABLE buyers_new (id INTEGER PRIMARY KEY, name TEXT) STRICT;
+INSERT INTO buyers_new (rowid, name) SELECT rowid, name FROM buyers;
+DROP TABLE buyers;
+ALTER TABLE buyers_new RENAME TO buyers;
+SQL;
+
+// Each of these deleted all purchases and items, and everything said ok.
+a_mistake_in_the_line_at_the_top_deletes_nothing :: (t: *Test) {
+    Case :: struct { top: string; error: string; }
+    for Case.[
+        .{"",                                                   "dropping buyers while foreign keys are on would delete or change the rows of purchases"},
+        .{"-- Buyers may have no name.\n",                      "dropping buyers while foreign keys are on"},
+        .{"-- orm: foreign_keys_off\n",                         "unknown option `foreign_keys_off`"},
+        .{"-- orm: foreign-key-off\n",                          "unknown option `foreign-key-off`"},
+        .{"-- orm foreign-keys-off\n",                          "isn't written as an option is"},
+        .{"-- ORM: foreign-keys-off\n",                         "isn't written as an option is"},
+        .{"-- foreign-keys-off\n",                              "isn't written as an option is"},
+        .{"-- Foreign Keys Off\n",                              "isn't written as an option is"},
+        .{"-- orm: foreign-keys-off, no-transactions\n",        "unknown option `no-transactions`"},
+        .{"-- orm: foreign-keys-off no-transaction\n",          "can't go together"},
+        .{"SELECT 1;\n-- orm: foreign-keys-off\n",              "only read at the top of the file"},
+        .{"/* Buyers. */\n-- orm: foreign-keys-off\n",          "only read at the top of the file"},
+    ] {
+        db := shop_db(); defer close(*db);
+        applied, err := migrate(db, Orm_Migration.[.{1, "0001.sql", tprint("%1%2", it.top, BUYERS_AGAIN)}]);
+        expect(err.kind != .NONE && applied == 0, it.top);
+        expect(begins_with(err.message, "migration 0001.sql: ") && contains(err.message, it.error), err.message);
+        expect_equal(shop_rows(db), "300 900 1800", it.top);
+        expect_equal(raw_int(db, "select count(*) from orm_migrations"), 0);
+        expect_equal(raw_int(db, "select count(*) from sqlite_schema where name = 'buyers_new'"), 0);
+        expect_equal(raw_int(db, "pragma foreign_keys"), 1);
+    }
+    // Where it's read.
+    for string.["-- orm: foreign-keys-off\n", "--orm:foreign-keys-off\r\n", "\n\n  -- orm: foreign-keys-off\n", "-- Buyers may have no name.\n--\n-- orm: foreign-keys-off\n", "\xEF\xBB\xBF-- orm: foreign-keys-off\n", "-- Ormolu clocks, with foreign keys off.\n-- orm: foreign-keys-off\n"] {
+        db := shop_db(); defer close(*db);
+        applied, err := migrate(db, Orm_Migration.[.{1, "0001.sql", tprint("%1%2", it, BUYERS_AGAIN)}]);
+        expect_equal(err.kind, Sqlite_Error_Kind.NONE, tprint("% (%)", err.message, it));
+        expect_equal(shop_rows(db), "300 900 1800", it);
+    }
+} @test
+
+// However it's written, and whatever else the file does. What nothing refers to can go.
+only_a_table_that_others_refer_to_is_kept :: (t: *Test) {
+    KEPT :: "while foreign keys are on would delete or change the rows of";
+    Case :: struct { sql: string; error: string; }
+    for Case.[
+        .{"drop table buyers",                                                                                                    KEPT},
+        .{"DROP TABLE IF EXISTS \"Buyers\"",                                                                                      KEPT},
+        .{"drop/**/table main.[buyers];",                                                                                         KEPT},
+        .{"-- gone\ndrop table `main`.`BUYERS`",                                                                                 KEPT},
+        .{"create table x(i int); insert into x values (1); drop table purchases; drop table buyers",                             "rows of items_of"},
+        .{"drop table items_of; drop table purchases; drop table buyers",                                                         ""},
+        .{"drop table items_of",                                                                                                  ""},
+        .{"drop table if exists no_such",                                                                                         ""},
+        .{"create table tree(id integer primary key, up int references tree(id) on delete cascade); insert into tree values (1, null), (2, 1); drop table tree", ""},
+        .{"create table log(n int); create trigger tr after delete on items_of begin insert into log values (old.id); end; drop table items_of", ""},
+        .{"create table leaf(id integer primary key, b int references buyers); drop table leaf",                                   ""},
+        .{"create table base(id integer primary key); create table leaf(b int references base on delete set null); insert into base values (1); insert into leaf values (1); drop table base", "rows of leaf"},
+        .{"create temp table buyers(id int); drop table temp.buyers",                                                             ""},
+        .{"create table words(t text); insert into words values ('drop table buyers'), ('x; drop table buyers;'); explain drop table buyers; alter table words add column u; alter table words drop column u", ""},
+        .{";;; -- drop table buyers\n",                                                                                          ""},
+    ] {
+        for top: string.["", "-- orm: no-transaction\n"] {
+            db := shop_db(); defer close(*db);
+            applied, err := migrate(db, Orm_Migration.[.{1, "0001.sql", tprint("%1%2", top, it.sql)}]);
+            if it.error {
+                expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT, it.sql);
+                expect(contains(err.message, it.error), err.message);
+                expect_equal(raw_int(db, "select count(*) from buyers"), 300);
+                expect_equal(raw_int(db, "select count(*) from purchases"), 900);
+                if !top expect_equal(shop_rows(db), "300 900 1800");
+            } else {
+                expect_equal(err.kind, Sqlite_Error_Kind.NONE, tprint("% (%)", err.message, it.sql));
+                expect_equal(applied, 1);
+            }
+        }
+    }
+    // With them off, as open_sqlite leaves them, a drop takes nothing else with it. The program chose that.
+    db := shop_db(); defer close(*db);
+    exec(db, "pragma foreign_keys = off");
+    _, err := migrate(db, Orm_Migration.[.{1, "0001.sql", "drop table buyers"}]);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(raw_int(db, "select count(*) from purchases"), 900);
+} @test
+
+// With the line, what doesn't hold afterwards is found before the commit.
+a_table_made_again_without_some_rows_is_undone :: (t: *Test) {
+    db := shop_db(); defer close(*db);
+    _, err := migrate(db, Orm_Migration.[.{1, "0001.sql", tprint("-- orm: foreign-keys-off\n%", replace(BUYERS_AGAIN, "FROM buyers;", "FROM buyers WHERE id <> 7;",, temp))}]);
+    expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
+    expect(contains(err.message, "break a foreign key"), err.message);
+    expect_equal(shop_rows(db), "300 900 1800");
+    expect_equal(raw_int(db, "pragma foreign_keys"), 1);
+} @test
+
+// A file that has run isn't looked at again, as it can't be changed any more.
+an_old_file_with_a_mistake_at_its_top_still_counts :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    OLD :: "-- orm: foreign_keys_off\ncreate table old(x int)";
+    migration_status(db, Orm_Migration.[],, temp);
+    exec(db, "insert into orm_migrations (version, name, digest) values (1, '0001.sql', ?)", migration_digest_of(OLD));
+    applied, err := migrate(db, Orm_Migration.[.{1, "0001.sql", OLD}, .{2, "0002.sql", "create table new(x int)"}]);
+    expect_equal(applied, 1, err.message);
+} @test
+
+// The ledger's own, from a database that has run the same file.
+migration_digest_of :: (sql: string) -> string {
+    h: u64 = 14695981039346656037;
+    for i: 0..sql.count - 1 {
+        h ^= sql[i];
+        h = cast,no_check(u64) (h * 1099511628211);
+    }
+    return tprint("%", formatInt(h, base = 16, minimum_digits = 16));
+}
+
 // It says that it waited, and how long.
 a_locked_database_is_reported_with_the_wait :: (t: *Test) {
     path := test_file(t, "locked.db"); defer remove_test_file(path);

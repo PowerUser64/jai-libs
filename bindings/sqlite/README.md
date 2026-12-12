@@ -614,7 +614,7 @@ states, err2 := migration_status(db, MIGRATIONS);         // PENDING, APPLIED, M
 
 Each file runs in one `BEGIN IMMEDIATE`, and rolls back whole on failure, along with any code given for it (below). They're forward-only, with no down files. A ledger table, `orm_migrations`, records a digest of each, and `migrate` refuses to start if a file changed after it ran (`migration 0002_age.sql was edited after it ran`), if one this program doesn't have has run, or if a new one sorts before one that has. Racing connections each take the lock and look again, so a migration runs once. The others wait for their busy timeout, 5 seconds unless you gave `open_database` another, and then fail with `.BUSY`, having changed nothing. A migration of many rows, or a busy disk, can take longer: give `busy_milliseconds = 60000` where that may be. A bad file name or repeated number is a compile error.
 
-`-- orm: foreign-keys-off` as a file's first line turns foreign keys off around its transaction, which is what a table rebuild needs, and checks them before committing. `-- orm: no-transaction` runs it outside a transaction, where a failure may leave it half done.
+`-- orm: foreign-keys-off` among the comments at the top of a file turns foreign keys off around its transaction, which is what it takes to [make a table again](#making-a-table-again), and checks them before committing. Without it, dropping a table that another one refers to is an error, and nothing is changed: SQLite would delete the other's rows, or empty their references. A line of this kind that isn't read, for where it is or how it's written, is an error too. `-- orm: no-transaction` runs it outside a transaction, where a failure may leave it half done.
 
 Some changes need your program, such as filling a new column by a rule that isn't SQL. Give the code to `migrate`, and it runs in that migration's transaction, after its SQL:
 
@@ -646,7 +646,7 @@ text := plan_as_sql(plan);                                // Or a migration file
 err = check_schema(db, SCHEMA);                           // An error unless they match. Cheap enough for startup.
 ```
 
-**`apply_plan` only adds:** tables, columns and indexes, in one transaction. A plan with anything else in it changes nothing. It's never run for you: there's no automatic sync at startup. A column isn't added where a view or a trigger might notice it, such as one with `select *`. A unique index over rows that have duplicates fails, and then nothing is added. It can't look at the SQL in your programs: in `owner IN (SELECT owner FROM u)`, the inner `owner` is the outer table's until `u` gets a column of that name. Write `u.owner`.
+**`apply_plan` only adds:** tables, columns and indexes, in one transaction. A plan with anything else in it changes nothing. It's never run for you: there's no automatic sync at startup. A column isn't added where a view or a trigger might notice it, such as one with `select *`. It goes by the words of those that name the table, so it may stop for a harmless one: write the `ALTER TABLE` from the plan's note in a migration then. What fails, such as an index whose name another table has, adds nothing. It can't look at the SQL in your programs: in `owner IN (SELECT owner FROM u)`, the inner `owner` is the outer table's until `u` gets a column of that name. Write `u.owner`.
 
 A plan is for the schema it was made from. If that has changed since, `apply_plan` changes nothing. Make a new plan.
 
@@ -672,11 +672,12 @@ CREATE TRIGGER accounts_logged AFTER INSERT ON accounts BEGIN INSERT INTO log (w
 PRAGMA legacy_alter_table = OFF;
 ```
 
-- **The first line** keeps the rows of other tables: with foreign keys on, dropping the old table would delete those with `on_delete(cascade)`. They're checked before the commit.
+- **The line at the top** keeps the rows of other tables: with foreign keys on, dropping the old table would delete those with `on_delete(cascade)`. They're checked before the commit. Several tables can be made again in one file. This guard is `migrate`'s: if you run the SQL yourself, with `exec` or the `sqlite3` program, nothing checks that line.
 - **`legacy_alter_table`** keeps views and references as they are, while the table has another name.
 - **The new table** is the one in the plan, under another name, with what the model can't say: your own `CHECK` and `COLLATE`, generated columns, a foreign key of several columns, `DEFERRABLE` and `ON CONFLICT`. `SELECT sql FROM sqlite_schema WHERE name = 'accounts'` shows the old one, so go through it word by word. Leave generated columns out of the `INSERT`.
 - **`rowid` is copied by name,** as a full-text index and anything else that holds rowids would point at other rows otherwise. An integer key is the rowid, so leave it out beside it. A table `WITHOUT ROWID` has none.
 - **Indexes and triggers go with the old table.** `SELECT sql FROM sqlite_schema WHERE tbl_name = 'accounts' AND type IN ('index', 'trigger')` shows them all, with their `WHERE`, `COLLATE` and `DESC`. Those of a `@vector` member are among them. A `TEMP` trigger belongs to one connection and isn't: make it again where you made it.
+- **The statistics of `ANALYZE`** for the table go too. Run it again if you use it.
 - **If it has `AUTOINCREMENT`**, keep the word, and carry the last id over before the `DROP TABLE`:
 
   ```sql
@@ -725,9 +726,11 @@ ALTER TABLE "clients" RENAME TO "customers";
 - A foreign key from an `Orm_Id(T)` needs `T` to have a one-column integer or text key. Composite foreign keys are raw SQL.
 - `@vector` models need an integer key.
 - `@as_text` enums can't be used with `in`.
+- `coalesce(it.owner, id)` with an `Orm_Id` of your own stops the build. Write `it.owner == id || it.owner == null`, or `sql("...")`.
 - A filter that needs a subquery or a join is raw SQL, through `fetch` or `sql("...")`, or `sql_condition` when building one at run time. So is a `GROUP BY`: `fetch` into a struct with a member per result column, and `fetch_checked` checks that while compiling.
 - Full-text search is SQL too: create the FTS5 table and its triggers in a migration, and read through `fetch`, or `sql("%(it.id) in (select rowid from notes_fts where body match %q)")`. Quote a user's words as FTS5 strings, or a word like `AND` is an operator.
 - The `for` iterators `each` and `transaction` need a plain import, or a local `using`. Every other name stays out of your way: types carry the `Orm_` prefix, so a program can declare its own `Id`, `Nullable`, `Database` or `Migration`.
+- With the official compiler, write a `sql_condition` with variables of your own on a line before the call that takes it, `q := sql_condition(T, "n = ?", n);`. Written into the call, the build can stop with "Undeclared identifier".
 - **With the official compiler, a named constant below zero stops the build** in a filter, `find`, `delete_by_id` or `sql_condition`, as `LAST :: -1` can't be told from a constant of 2^63 or more there. Write the number itself, or use a variable. In a dynamic filter, use a variable.
 
 Compile errors land on your line, except one kind: a mistake **inside** a parameter expression that isn't an unknown name, such as `it.id > foo("x")` where `foo` takes an int. That one is reported in `<#insert at .../crud.jai>`, with your expression quoted and `foo`'s declaration as a note.
