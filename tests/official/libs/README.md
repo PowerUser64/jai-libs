@@ -202,6 +202,9 @@ that `assemble.sh` now leaves out.)
 | blake3 | 30 | 0 | 0 |
 | generator | 25 | 0 | 0 |
 
+The plugin stage came after that run. With it, the kit without models gives 234 PASS, 0 FAIL, 20 SKIP on both toolchains and linked with lld as above: 8 questions and 43 lines of the stage are
+new, and what needs a model skips. Broken on purpose, a gain 0.1% too high fails 6 of its tests, an entry point under another name 7 lines, and with `build_plugin` broken the rest still runs.
+
 Tests run, against `jacket test` for the same library:
 
 | | `jacket test` | Here | Difference |
