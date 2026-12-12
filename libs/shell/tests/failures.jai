@@ -61,7 +61,11 @@ what_a_stage_returns_is_reported :: (t: *Test) {
     // Even if the reader has gone: it chose to call that an error.
     fails_with(stage(complain, *nothing, "complain") | cmd(child, "head", "2"), "`complain` (stage 1 of 2) failed: my own words");
     // The built-in ones don't.
-    text, error := output(map_lines(same_line) | head(1));
+    // (Given nothing to read: without it the first stage reads the tests' own stdin, which may never end.)
+    short := map_lines(same_line) | head(1);
+    short.stdin = NULL_DEVICE;
+    text, error := output(short);
+    expect_equal(error, "");
     free(text);
     p := map_lines(same_line) | cmd(child, "head", "2");
     big := talloc_string(2_000_000);
@@ -90,16 +94,12 @@ standard_handles_closed_at_the_start :: (t: *Test) {
     for string.["<&-", ">&-", "2>&-", "<&- >&-", "<&- >&- 2>&-"] {
         answers := inside(tprint("%/answers%", dir, it_index));
         c := cmd("sh", "-c", tprint("\"$0\" capture-three-ways \"$1\" %", it), child, answers);
+        c.stdin = NULL_DEVICE;       // where it isn't closed, or it would be the tests' own, which may never end
         c.stdout = NULL_DEVICE;
         c.stderr = NULL_DEVICE;
         _, error := run(c);
         expect_equal(error, "");
-        got := read_text(answers);
-        // Its own stdin is the tests', which may hold anything, unless it's closed: then there's nothing to count.
-        want := "[[x]] []\n[text] []\n[to-out] [to-err] []\n[]\n";
-        if begins_with(it, "<") want = tprint("%[0 0] []\n[] []\n", want);
-        else if got.count > want.count got.count = want.count;
-        expect_equal(got, want, it);
+        expect_equal(read_text(answers), "[[x]] []\n[text] []\n[to-out] [to-err] []\n[]\n[0 0] []\n[] []\n", it);
     }
 } @test @only(.LINUX,.MACOS) @timeout(60)
 
