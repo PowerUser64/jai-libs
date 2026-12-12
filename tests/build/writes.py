@@ -31,13 +31,17 @@ C = set("""
     GetFileAttributesW GetLastError CreateFileW GetFinalPathNameByHandleW CloseHandle GetEnvironmentVariableW SetEnvironmentVariableW GetCurrentProcessId OpenProcess GetExitCodeProcess GetComputerNameA
     RegGetValueA
 """.split())
-POSIX = {"errno", "ESRCH", "getpid", "kill"}
-STARTS_PROGRAMS = {"build_new/archives.jai", "build_new/archive_tool.jai", "build_new/tests.jai", "build_new/programs.jai", "build_new/examples.jai"}
+POSIX = {"errno", "ESRCH", "getpid"}
+# Only these two files may start or end a process in another way than run_command. SIGNALS is how signals.jai may look at and signal processes, each call word for word: see signals_of.
+SIGNALS, SPAWNS = "build_new/signals.jai", "build_new/test_process.jai"
+ONLY_IN = {SIGNALS: set("kill getpid getppid getpgid waitid".split()),
+           SPAWNS: {"waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawn", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
+STARTS_PROGRAMS = {"build_new/archives.jai", "build_new/archive_tool.jai", SPAWNS, "build_new/programs.jai", "build_new/examples.jai"}
 WORDS = {"if", "for", "while", "return", "case", "then", "else", "ifx", "defer", "push_context"}
 
 # The test module runs in the tests, not in the build. It may do this more: make the test's own folder, and say in which process it is.
 IN_TESTS = {"proc", "write_entire_file", "make_directory_if_it_does_not_exist", "compare_and_swap", "atomic_exchange", "memset", "type_info", "talloc_string", "abs", "array_resize", "type_info_to_string"}
-TEST_C = {"setpgid", "getpid", "CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject", "GetCurrentProcess"}
+TEST_C = {"prctl", "CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject", "GetCurrentProcess"}
 
 def code_of(text):
     """Without comments, here-strings, strings and #char."""
@@ -55,6 +59,7 @@ def problems(files):
         if name in OWNED: continue
         in_tests = name.startswith("build_new/testing/")
         allowed, allowed_c = STANDARD | (IN_TESTS if in_tests else set()), C | (TEST_C if in_tests else set())
+        allowed_c = allowed_c | ONLY_IN.get(name, set())
         bare = re.sub(r"//[^\n]*", "", files[name])
         declared = list(re.finditer(r'(\w+)\s*::\s*(?:\([^;{]*?)#foreign\s*\w*\s*(?:"([^"]*)")?', bare))
         for m in declared:
@@ -70,7 +75,11 @@ def problems(files):
                 if name not in STARTS_PROGRAMS or called == "create_process": found.append(f"{name}:{line}: starts a program")
             elif called not in allowed and called not in everywhere and called not in declared_foreign(files[name], files) and not is_field(called, code):
                 found.append(f"{name}:{line}: calls {called}, which isn't known to change nothing")
-        for m in re.finditer(r"#asm\b|#bytes\b|\bsyscall\b|#insert\b|#elsewhere\b|#intrinsic\b", c): found.append(f"{name}: {m[0]}")
+        for m in re.finditer(r"#asm\b|#bytes\b|\bsyscall\b|#insert\b|#elsewhere\b|#intrinsic\b", c):
+            # A variable, and no procedure: what a program that's started gets as its environment.
+            if m[0] == "#elsewhere" and name == SPAWNS and c.count("#elsewhere") == 1 and "environ: **u8 #elsewhere libc_for_tests;" in c: continue
+            found.append(f"{name}: {m[0]}")
+        found += signals_of(name, c, bare)
         for m in re.finditer(r"\bPosix\.(\w+)", c):
             if m[1] not in POSIX: found.append(f"{name}: names Posix.{m[1]}")
         for m in re.finditer(r'(\w+)?\s*(?:::)?\s*#import\s*(?:,\w+\s*)?"(POSIX|System|Windows\w*)"', bare):
@@ -82,6 +91,22 @@ def problems(files):
         # fopen only reads here, and CreateFileW only looks at attributes. Anything but the plain form is found.
         if len(re.findall(r"\bc_fopen\b(?!\s*::)", c)) != len(re.findall(r'c_fopen\((?:temp_c_string\((?:path|"[^"]*")\)), temp_c_string\("r"\)\)', bare)): found.append(f"{name}: opens a file in another way than to read it")
         if len(re.findall(r"\bCreateFileW\b(?!\s*::)", c)) != len(re.findall(r"CreateFileW\(w, 0, ", c)): found.append(f"{name}: opens a file for more than its attributes")
+    return found
+
+def signals_of(name, c, bare):
+    """A signal is sent in one place. The other call asks with signal 0, which is none. Everything that could send one has to be named here to be found, so C procedures are checked by the list above too."""
+    found = []
+    sends = r"\b(?:c_)?(?:kill|killpg|tkill|tgkill|raise|sigqueue|pthread_kill|pidfd_send_signal|kill_process|TerminateProcess|TerminateJobObject|GenerateConsoleCtrlEvent)\b"
+    if name != SIGNALS:
+        found += [f"{name}: names {m[0]}, which ends processes: only {SIGNALS} may" for m in re.finditer(sends, c)]
+        if "send_kill" in c: found.append(f"{name}: names send_kill, which is only for {SIGNALS}")
+        return found
+    left = c
+    for whole, count in (('c_kill    :: (target: s32, signal: s32) -> s32 #foreign libc_for_signals ""', 1), ("if c_kill(cast(s32) id, 0) == 0 return true;", 1), ("send_kill :: (target: s32) { c_kill(target, 9); }", 1),
+                         ("    target, why_not := signal_target(p.*, own_ids());\n    if why_not.count return why_not;\n    send_kill(cast(s32) target);\n", 1)):
+        if left.count(whole) != count: found.append(f"{name}: should have this {count} times: {whole.strip()}")
+        left = left.replace(whole, "")
+    if re.search(sends + r"|\bsend_kill\b", left): found.append(f"{name}: sends a signal in another way than the one that's been looked at")
     return found
 
 def declared_foreign(text, files):
@@ -107,6 +132,18 @@ def try_itself(good):
                        'planted :: (p: *u8) -> s32\n    #foreign some_libc "unlink";': "unlink", 'a :: (p: *u8) -> *u8 #foreign x "getenv"; b :: (p: *u8) -> s32 #foreign x "unlink";': "unlink", "unlink :: (p: *u8) -> s32 #elsewhere some_libc;": "#elsewhere"}.items():
         files = dict(good); files["build_new/disk.jai"] += "\n" + line + "\n"
         if not any(says in p for p in problems(files)): missed.append(line)
+    for line, says in {"Posix.kill(-1, 9);": "kill", "kill_process(*p);": "kill_process", "c_kill(-1, 9);": "c_kill", "send_kill(-1);": "send_kill", "x := send_kill; x(-1);": "send_kill", "raise(9);": "raise"}.items():
+        for place in ("build_new/tests.jai", SPAWNS, "build_new/lock.jai"):
+            files = dict(good); files[place] += f"\nplanted :: () {{ {line} }}\n"
+            if not any(says in p for p in problems(files)): missed.append(f"{line} in {place}")
+    for line in ('stop :: (p: s32, s: s32) -> s32 #foreign libc_for_disk "kill";', 'stop :: (p: s32, s: s32) -> s32 #foreign libc_for_disk "killpg";', 'stop :: (p: *void, s: u32) -> s32 #foreign kernel32_for_disk "TerminateProcess";'):
+        files = dict(good); files["build_new/disk.jai"] += "\n" + line + "\n"
+        if not any("declares the C procedure" in p for p in problems(files)): missed.append(line)
+    for a, b in (("c_kill(target, 9);", "c_kill(-1, 9);"), ("c_kill(cast(s32) id, 0)", "c_kill(cast(s32) id, 15)"), ("    if why_not.count return why_not;\n    send_kill", "    send_kill"), ("\n#scope_file\n", "\nplanted :: () { send_kill(-1); }\n#scope_file\n")):
+        files = dict(good)
+        if a not in files[SIGNALS]: missed.append(f"{a} isn't in {SIGNALS}"); continue
+        files[SIGNALS] = files[SIGNALS].replace(a, b, 1)
+        if not any(p.startswith(SIGNALS) for p in problems(files)): missed.append(f"{b} in {SIGNALS}")
     files = dict(good); files["build_new/results.jai"] += '\nplanted :: () { print("file_delete(x)"); }  // file_delete(x)\n'
     if problems(files) != problems(good): missed.append("text and comments aren't code")
     return missed

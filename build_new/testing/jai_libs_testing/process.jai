@@ -1,15 +1,16 @@
-// What makes a timeout end everything that a test started, and not only the test. build_new.jai can only stop the process that it started itself, so
-// the test's process gathers its own:
+// How a test and what it starts end together, and when the build does.
 //
-//   - on Linux and macOS it leads a process group, which whatever it starts is in too, and writes its ID to a file. The build sends that group a signal;
-//   - on Windows it's in a job that ends every process in it once nobody holds it open, and only this process does. So they go when it does,
-//     however it ends.
+//   - On Linux and macOS the build starts the test as the leader of a process group, and ends that group when the test has ended or is out of time (build_new/test_process.jai). Nothing to do here
+//     for that. On Linux the system is asked to end the test when the build's process ends, as a Ctrl-C or a kill doesn't reach a group of its own. What the test had started goes on then.
+//     macOS has nothing as simple: there a test goes on until it ends by itself, as with `jacket test` on both.
+//   - On Windows the test puts itself in a job that ends every process in it once nobody holds it open, and only this process does. So they go when it does, however it ends. It's a new job without
+//     a name, so nothing is in it but this process and what that starts from here on.
 //
 // A child that makes a group or session of its own gets away, as it would from a terminal.
 
 #scope_module
 
-lead_own_processes :: (process_file: string) {
+end_with_the_build :: () {
     #if OS == .WINDOWS {
         job := CreateJobObjectW(null, null);
         if !job return;
@@ -19,8 +20,10 @@ lead_own_processes :: (process_file: string) {
         EXTENDED_LIMITS :: 9;
         // The job stays open until the process ends: that's the point of it.
         if SetInformationJobObject(job, EXTENDED_LIMITS, limits.data, size_of(type_of(limits))) AssignProcessToJobObject(job, GetCurrentProcess());
-    } else {
-        if c_setpgid(0, 0) == 0 write_entire_file(process_file, tprint("%\n", c_getpid()));
+    } else #if OS == .LINUX {
+        WHEN_THE_PARENT_ENDS :: 1;   // PR_SET_PDEATHSIG: for this process only
+        KILL :: 9;
+        c_prctl(WHEN_THE_PARENT_ENDS, KILL, 0, 0, 0);
     }
 }
 
@@ -32,8 +35,7 @@ lead_own_processes :: (process_file: string) {
     SetInformationJobObject  :: (job: *void, kind: s32, information: *void, size: u32) -> s32 #foreign kernel32_for_jobs;
     AssignProcessToJobObject :: (job: *void, process: *void) -> s32 #foreign kernel32_for_jobs;
     GetCurrentProcess        :: () -> *void #foreign kernel32_for_jobs;
-} else {
-    libc_for_groups :: #system_library "libc";
-    c_setpgid :: (process: s32, group: s32) -> s32 #foreign libc_for_groups "setpgid";
-    c_getpid  :: () -> s32 #foreign libc_for_groups "getpid";
+} else #if OS == .LINUX {
+    libc_for_prctl :: #system_library "libc";
+    c_prctl :: (what: s32, a: u64, b: u64, c: u64, d: u64) -> s32 #foreign libc_for_prctl "prctl";
 }

@@ -146,17 +146,16 @@ at_compile_time :: () -> bool { return reported != null; }
 
 // ---- For the program that build_new.jai makes of the tests ----
 
-// Reads the program's arguments: the test's name, a word that marks result lines as ours, the test's folder, the repository, and a file to say in which
-// process this is. Returns the name.
+// Reads the program's arguments: the test's name, a word that marks result lines as ours, the test's folder and the repository. Returns the name.
 testing_begin :: () -> string {
     words := get_command_line_arguments();
-    if words.count != 6 { print("usage: <program> <test> <mark> <folder> <repository> <process file>\n"); exit(2); }
+    if words.count != 5 { print("usage: <program> <test> <mark> <folder> <repository>\n"); exit(2); }
     own_allocator = context.allocator;
     mark = copy_string(tprint("@@test % ", words[2]));
     top.name = copy_string(words[1]);
     top.temp_dir = copy_string(words[3]);
     repository = copy_string(words[4]);
-    lead_own_processes(words[5]);
+    end_with_the_build();
     return top.name;
 }
 
