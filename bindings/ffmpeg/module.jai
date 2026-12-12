@@ -812,7 +812,7 @@ frame_at :: (media: *Media_File, stream_index: int, seconds: float64) -> Media_F
             if media.last_error.kind return .{}, media.last_error;
             return .{}, to_ffmpeg_error(AVERROR_EOF, tprint("finding a frame at % s", seconds));
         }
-        margin = max(1, margin * 2);
+        margin = max(margin * 2, 1);
     }
     return .{}, .{};
 }
