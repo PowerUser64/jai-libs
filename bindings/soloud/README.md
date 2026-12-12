@@ -140,6 +140,8 @@ No development packages are needed.
 | An inaudible, looping voice that keeps its place, with nothing to play after its loop point | Stays silent |
 | `seek` before the start or past the end | Goes to the start or the end |
 | A loop point below 0 | Loops the whole sound |
+| A loop point late in a long MP3 stream | Each loop can take longer than the sound that's due, which you hear as a gap: 90 ms in a 3-minute file that loops from 160 s. Use Ogg, FLAC or WAV, or load it into memory |
+| A stream that loops only its last few samples | Can take far longer than it lasts. Load it into memory |
 | Sources that move with the listener | The listener's velocity shifts their pitch too. Set their Doppler factor to 0 |
 | A minimum distance of 0, with `INVERSE` or `EXPONENTIAL` | Silent everywhere but at the listener's own place, as the formulas say |
 | A maximum distance below the minimum, or a rolloff below zero | Can make a source louder than it is |

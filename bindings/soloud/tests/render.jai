@@ -1536,6 +1536,11 @@ compressed_streams_loop_and_seek_like_sounds_in_memory :: (t: *Test) {
             if wrong print("  %, loop from frame %, speed %: % of % samples are wrong\n", name, loop, speed, wrong, looping.count);
             expect(wrong == 0);
         }
+        // A loop point past the end, at 1 s: once through, then nothing, not even the last sample again.
+        past := play_one(stream, RATE, 1);
+        defer array_free(past);
+        expect(rms(past, 2, 0, 0, RATE / 5) > 0.01);
+        expect(rms(past, 2, 0, RATE * 2 / 5) == 0);
         set_looping(wav, false);
         set_looping(stream, false);
         for to: int.[0, 1, 1000, 5000, 5001, 10000] {
@@ -1597,6 +1602,26 @@ a_loop_point_plays_the_samples_after_it :: (t: *Test) {
         defer array_free(long);
         expect(near(worst_difference(out, long, CENTER), 0, 0.0001));
     }
+} @test
+
+the_position_stays_in_the_loop :: (t: *Test) {
+    engine := exact_engine();
+    defer close(*engine);
+    samples := scattered(4410);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer close(*wav);
+    set_looping(wav);
+    set_loop_point(wav, 0.05);
+    voice := play(engine, wav);
+    block: [BLOCK * 2] float32;
+    for 1..40 {
+        mix(engine, block);
+        // The sound is 0.1 s long, and the position goes on in whole blocks.
+        position := stream_position(voice);
+        expect(position >= 2048.0 / RATE - 0.0001 && position <= 0.1 + 2048.0 / RATE);
+    }
+    expect(loop_count(voice) > 30);
 } @test
 
 // An inaudible voice that keeps its place is looped by other code. When it's heard again, it must be at the right place.
