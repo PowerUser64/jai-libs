@@ -26,27 +26,23 @@ main :: () {
     for ours {
         old, read := read_entire_file(tprint("%/%", library, it));
         if !read { print("PROBLEM %/% can't be read\n", library, it); continue; }
-        generated := is_generated(it, old);
-        path := tprint("%/%", copy, it);
-        if !has(theirs, it) { print("PROBLEM its generator %\n", tprint(ifx generated then "doesn't write %" else "deletes %", it)); continue; }
-        new, new_read := read_entire_file(path);
-        if !new_read { print("PROBLEM % can't be read\n", path); continue; }
-        if generated check_generated_text(it, new);
-        if old == new continue;
-        if !generated { print("PROBLEM its generator changes %, which isn't generated\n", it); continue; }
-        show_difference(it, old, new);
-        print("REPLACE %\n", it);
+        new: string;
+        there := has(theirs, it);
+        if there {
+            new, read = read_entire_file(tprint("%/%", copy, it));
+            if !read { print("PROBLEM %/% can't be read\n", copy, it); continue; }
+        }
+        replace, problem := judge_file(it, *old, ifx there then *new else null);
+        if problem.count print("PROBLEM %\n", problem);
+        if there && is_generated(it, old) check_generated_text(it, new);
+        if replace { show_difference(it, old, new); print("REPLACE %\n", it); }
     }
     for theirs if !has(ours, it) {
-        if it == RAW_MODULE {
-            new, new_read := read_entire_file(tprint("%/%", copy, it));
-            if !new_read { print("PROBLEM %/% can't be read\n", copy, it); continue; }
-            check_generated_text(it, new);
-            print("% is new, with % declarations\nREPLACE %\n", it, declarations(new).count, it);
-            continue;
-        }
-        if may_be_generated(it) print("PROBLEM its generator writes %, which isn't in the library. If it belongs there, make it first, with this line in it: % Don't edit.\n", it, GENERATED_MARK);
-        else                    print("PROBLEM its generator leaves % behind. A file that it only needs as it runs goes in .build\n", it);
+        new, read := read_entire_file(tprint("%/%", copy, it));
+        if !read { print("PROBLEM %/% can't be read\n", copy, it); continue; }
+        replace, problem := judge_file(it, null, *new);
+        if problem.count print("PROBLEM %\n", problem);
+        if replace { check_generated_text(it, new); print("% is new, with % declarations\nREPLACE %\n", it, declarations(new).count, it); }
     }
     print("END\n");
 }
