@@ -211,12 +211,13 @@ jobs:
           # With its asset named here, gh makes a draft, uploads and publishes that same release, by its id.
           gh release create "$TAG" draft/index.json -R "$GITHUB_REPOSITORY" --latest --target "$anchor" --title "Package index $TAG" \
             --notes "Every library in jai-libs: each platform's URL, SHA-256 and size, with license and dependencies. Stable URL: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json"
-          for attempt in 1 2 3 4 5 6; do
+          # Ten minutes. GitHub goes on serving the old one for a while: for index-11 that was more than two minutes, when this waited two and failed (run 48957272998).
+          for attempt in $(seq 30); do
             sleep 20
             if curl -fsSL -o stable.json "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json" && cmp stable.json draft/index.json; then
               echo "The stable URL serves $TAG"
               exit 0
             fi
           done
-          echo "::error::releases/latest/download/index.json doesn't serve $TAG"
+          echo "::error::$TAG is published, so don't publish it again. Only the address is late: after ten minutes releases/latest/download/index.json doesn't serve it"
           exit 1
