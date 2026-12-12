@@ -79,7 +79,9 @@ You need [Jacket](https://github.com/matteopolak/jacket), an independent compile
 | Choices for these | `Llvm_Int_Predicate` (`.SLE`), `Llvm_Real_Predicate` (`.OLT`), `Llvm_Linkage` (`.INTERNAL`), `Llvm_Code_Gen_Opt` (`.AGGRESSIVE`), `Llvm_Reloc_Mode` (`.PIC`), `Llvm_Code_Model` (`.SMALL`) |
 | Errors of the raw C API | `llvm_take_error`, `llvm_take_message` |
 
-Compiled code finds the C library's functions by itself. For your own `#c_call` procedures, use `jit_define_symbol`. **On Linux,** it also finds what LLVM calls where a processor has no instruction, such as dividing 128-bit integers: `llvm_jit_create` gives it the archive's own copies of those. A procedure of the same name in your module comes first. **On Windows** there are none, so `jit_lookup` gives an error for such code. If you give it a procedure of your own there for 128-bit integers, such as `__udivti3`, **it has to have the form that LLVM calls, or the results are wrong without an error:** it gets the addresses of both numbers, and returns the result in `xmm0`. In LLVM's language that's `define <2 x i64> @__udivti3(ptr %a, ptr %b)`. On macOS, nobody has tried which of them the system has.
+Compiled code finds the C library's functions by itself. For your own `#c_call` procedures, use `jit_define_symbol`. **On Linux,** it also finds what LLVM calls where a processor has no instruction, such as dividing 128-bit integers: `llvm_jit_create` provides those. If your module or `jit_define_symbol` has a procedure of the same name, that one is used.
+
+**On Windows,** this library doesn't bring them. So `jit_lookup` gives an error for code that divides 128-bit integers, for example, unless your module has the procedure, such as `__udivti3`. **It has to have the form that LLVM calls there, or the results are wrong without an error:** it gets the addresses of both numbers, and returns the result in `xmm0`. In LLVM's language that's `define <2 x i64> @__udivti3(ptr %a, ptr %b)`. On macOS, nobody has tried which of them the system has.
 
 ## Who owns what
 
