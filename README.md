@@ -137,7 +137,7 @@ The libraries are new and have no users outside this project that we know of. Th
 | Status | Meaning |
 |:---:|---|
 | ⭐ | **Recommended:** as 🟢, and proven beyond its own tests, such as in trial programs, by an independent check or on the official compiler |
-| 🟢 | **Ready to use:** what it offers is tested against independently known results on all five platforms, and no known problem is serious |
+| 🟢 | **Ready to use:** what it offers is tested against independently known results, on all five platforms unless the note says otherwise, and no known problem is serious |
 | 🟡 | **Use with care:** it works, but is thinly tested for what it does, lacks important parts, has a known problem that you may meet, or will change in a way that breaks programs |
 | 🔴 | **Don't use it yet:** it can lose data, give wrong results or fail in ordinary use, or it's about to be replaced |
 
@@ -151,7 +151,7 @@ Bindings, in [bindings/](bindings/):
 | [blake3](bindings/blake3/) | 🟢 | ✅ | - | BLAKE3 hashing, MACs and key derivation |
 | [box2d](bindings/box2d/) | 🟢 | ✅ | - | Box2D 2D rigid-body physics |
 | [chromaprint](bindings/chromaprint/) | 🟢 | ✅ | - | Chromaprint audio fingerprinting |
-| [clap](bindings/clap/) | 🟢 | ✅ | - | CLAP plugin API, as Jai types |
+| [clap](bindings/clap/) | 🟢 | ✅ | The types of procedures' parameters are checked only by reading. | CLAP plugin API, as Jai types |
 | [ebur128](bindings/ebur128/) | 🟢 | ✅ | - | libebur128 loudness, loudness range and true peak (EBU R 128) |
 | [faust](bindings/faust/) | 🟢 | ⚠️ | - | Faust: compiling and running Faust audio programs |
 | [ffmpeg](bindings/ffmpeg/) | ⭐ | ⚠️ | Doesn't encode H.264, HEVC, VP8, VP9 or AV1. The package has wrong callback types in its raw C API. | FFmpeg decoding, encoding, muxing, scaling and resampling |
@@ -160,19 +160,19 @@ Bindings, in [bindings/](bindings/):
 | [kbtextshape](bindings/kbtextshape/) | 🟡 | ⚠️ | Some punctuation and joined emoji come out wrong, [as upstream](bindings/kbtextshape/README.md#upstreams-limits). The package has wrong callback types in its raw C API. | kb_text_shape text shaping for every script |
 | [llama](bindings/llama/) | 🟢 | ✅ | - | llama.cpp: running LLMs on the CPU |
 | [llvm-faust](bindings/llvm-faust/) | 🟢 | ⚠️ | - | LLVM, as used by libfaust: IR, object files and JIT |
-| [lv2](bindings/lv2/) | 🟢 | ✅ | - | LV2 plugin API, as Jai types |
+| [lv2](bindings/lv2/) | 🟢 | ✅ | The types of procedures' parameters are checked only by reading. | LV2 plugin API, as Jai types |
 | [miniaudio](bindings/miniaudio/) | 🟡 | ✅ | Plays and records on Linux. Windows and macOS sound systems are untested. | miniaudio audio devices: playback, capture and decoding |
 | [onnxruntime](bindings/onnxruntime/) | 🟢 | ✅ | - | ONNX Runtime (CPU): running ONNX models |
-| [opus](bindings/opus/) | 🟢 | ✅ | - | Opus codec, with opusfile and libogg for `.opus` files |
-| [rnnoise](bindings/rnnoise/) | 🟢 | ✅ | - | RNNoise noise suppression for voice |
-| [sherpa-onnx](bindings/sherpa-onnx/) | 🟢 | ✅ | Int8 models [can lose words on some computers](bindings/sherpa-onnx/README.md#int8-models). Packages up to 2.0.3-8 prefer them, and the code here doesn't. Only [some kinds of model](bindings/sherpa-onnx/README.md#configs) are tested. | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
+| [opus](bindings/opus/) | 🟢 | ✅ | The RFC's test vectors haven't run on macOS. | Opus codec, with opusfile and libogg for `.opus` files |
+| [rnnoise](bindings/rnnoise/) | 🟢 | ✅ | On Windows, the sound is compared only with stored results, and with none on some newer processors. | RNNoise noise suppression for voice |
+| [sherpa-onnx](bindings/sherpa-onnx/) | 🟢 | ✅ | Int8 models [can lose words on some computers](bindings/sherpa-onnx/README.md#int8-models). Packages up to 2.0.3-8 prefer them, and the code here doesn't. Only [some kinds of model](bindings/sherpa-onnx/README.md#configs) are tested. On macOS, the 32-bit models for whole recordings are untested. | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
 | [sodium](bindings/sodium/) | 🟢 | ✅ | - | libsodium encryption, signatures, key exchange and password hashing |
 | [soloud](bindings/soloud/) | 🟡 | ✅ | 3D distance gain is applied twice, and the [Doppler effect is reversed](bindings/soloud/README.md). Both are SoLoud's own bugs. | SoLoud sound playback, mixing and synthesis |
 | [soxr](bindings/soxr/) | 🟢 | ✅ | - | libsoxr sample-rate conversion |
 | [sqlite](bindings/sqlite/) | 🟡 | ⚠️ | SQLite itself is solid. **Don't use the ORM yet for data you can't lose:** [known problems](bindings/sqlite/README.md#known-problems). | SQLite, with an ORM, full-text search and user functions |
 | [taglib](bindings/taglib/) | 🔴 | ✅ | **Saving can destroy a file's audio**, so [work on copies](bindings/taglib/README.md#quick-start). Only MP3, WAV and FLAC are tested. | TagLib audio metadata reading and writing |
 | [tree-sitter](bindings/tree-sitter/) | 🟢 | ✅ | - | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars |
-| [vst3](bindings/vst3/) | 🟢 | ✅ | - | VST3 C API, as Jai types |
+| [vst3](bindings/vst3/) | 🟢 | ✅ | The types of procedures' parameters are checked only by reading. | VST3 C API, as Jai types |
 | [whisper](bindings/whisper/) | 🟢 | ✅ | - | whisper.cpp speech to text |
 | [zstd](bindings/zstd/) | 🟢 | ✅ | - | Zstandard compression |
 
