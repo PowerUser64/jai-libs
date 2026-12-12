@@ -561,6 +561,37 @@ Prepared, not yet run on the official compiler. Round 8 tried `!=` as an `if` co
 | `nan_condition_ifx_while` | is an ordered comparison with a NaN false as the condition of ifx and of while? | PASS |  |
 | `nan_condition_not` | is `if !(x > 0)` taken for a NaN? This is how the libraries refuse one in a setting. | PASS |  |
 
+### Round 11: Math, and float constants
+
+Each `math_<procedure>_<type>` prints the bits of some results, and how many units in the last place each is from the right answer, worked out by `math_values.py` with 80 digits. They print INFO, as they ask for sizes. On Jacket 0.45.0 the release and the source build give the same.
+
+| Probe | Question | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- |
+| `math_acos_float32` | how far is `acos` from the right answer, for float32? | INFO: 8 of 8 are the nearest, the farthest is 0 units off |  |
+| `math_acos_float64` | how far is `acos` from the right answer, for float64? | INFO: 6 of 8 are the nearest, the farthest is 1 units off |  |
+| `math_asin_float32` | how far is `asin` from the right answer, for float32? | INFO: 8 of 8 are the nearest, the farthest is 0 units off |  |
+| `math_asin_float64` | how far is `asin` from the right answer, for float64? | INFO: 6 of 8 are the nearest, the farthest is 1 units off |  |
+| `math_atan2_float32` | how far is `atan2` from the right answer, for float32? | INFO: 32 of 32 are the nearest, the farthest is 0 units off |  |
+| `math_atan2_float64` | how far is `atan2` from the right answer, for float64? | INFO: 29 of 32 are the nearest, the farthest is 2 units off |  |
+| `math_atan_float32` | how far is `atan` from the right answer, for float32? | INFO: 11 of 11 are the nearest, the farthest is 0 units off |  |
+| `math_atan_float64` | how far is `atan` from the right answer, for float64? | INFO: 9 of 11 are the nearest, the farthest is 2 units off |  |
+| `math_cos_float32` | how far is `cos` from the right answer, for float32? | INFO: 19 of 19 are the nearest, the farthest is 0 units off |  |
+| `math_cos_float64` | how far is `cos` from the right answer, for float64? | INFO: 19 of 19 are the nearest, the farthest is 0 units off |  |
+| `math_exp_float32` | how far is `exp` from the right answer, for float32? | INFO: 20 of 20 are the nearest, the farthest is 0 units off |  |
+| `math_exp_float64` | how far is `exp` from the right answer, for float64? | INFO: 12 of 20 are the nearest, the farthest is 2 units off |  |
+| `math_float32_constants` | does a float32 constant converted to float64 keep its literal's own value? | INFO: the float32's, every way |  |
+| `math_literals` | which type do float literals have, and are fractions of literals worked out in float32? | INFO: float64, and no |  |
+| `math_log_float32` | how far is `log` from the right answer, for float32? | INFO: 15 of 15 are the nearest, the farthest is 0 units off |  |
+| `math_log_float64` | how far is `log` from the right answer, for float64? | INFO: 14 of 17 are the nearest, the farthest is 1 units off |  |
+| `math_pow_float32` | how far is `pow` from the right answer, for float32? | INFO: 37 of 37 are the nearest, the farthest is 0 units off |  |
+| `math_pow_float64` | how far is `pow` from the right answer, for float64? | INFO: 27 of 39 are the nearest, the farthest is 341619 units off |  |
+| `math_sin_float32` | how far is `sin` from the right answer, for float32? | INFO: 19 of 19 are the nearest, the farthest is 0 units off |  |
+| `math_sin_float64` | how far is `sin` from the right answer, for float64? | INFO: 19 of 19 are the nearest, the farthest is 0 units off |  |
+| `math_sqrt_float32` | how far is `sqrt` from the right answer, for float32? | INFO: 10 of 10 are the nearest, the farthest is 0 units off |  |
+| `math_sqrt_float64` | how far is `sqrt` from the right answer, for float64? | INFO: 11 of 11 are the nearest, the farthest is 0 units off |  |
+| `math_tan_float32` | how far is `tan` from the right answer, for float32? | INFO: 15 of 19 are the nearest, the farthest is 1 units off |  |
+| `math_tan_float64` | how far is `tan` from the right answer, for float64? | INFO: 15 of 19 are the nearest, the farthest is 1 units off |  |
+
 ## Reading the results
 
 - A probe that prints `NOLINE` with a non-zero compile exit didn't compile. With `- verbose`, the message usually says

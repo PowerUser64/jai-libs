@@ -220,6 +220,31 @@ list_probes :: (here: string) {
     add("nan_condition_if");
     add("nan_condition_ifx_while");
     add("nan_condition_not");
+    // Round 11: how exact Math's procedures are, and what type and value float constants have.
+    add("math_acos_float32");
+    add("math_acos_float64");
+    add("math_asin_float32");
+    add("math_asin_float64");
+    add("math_atan2_float32");
+    add("math_atan2_float64");
+    add("math_atan_float32");
+    add("math_atan_float64");
+    add("math_cos_float32");
+    add("math_cos_float64");
+    add("math_exp_float32");
+    add("math_exp_float64");
+    add("math_float32_constants");
+    add("math_literals");
+    add("math_log_float32");
+    add("math_log_float64");
+    add("math_pow_float32");
+    add("math_pow_float64");
+    add("math_sin_float32");
+    add("math_sin_float64");
+    add("math_sqrt_float32");
+    add("math_sqrt_float64");
+    add("math_tan_float32");
+    add("math_tan_float64");
     // Patterns the repository uses a lot.
     add("os_cpu");
     add("load_relative");
