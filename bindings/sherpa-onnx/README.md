@@ -2,7 +2,7 @@
 
 Jai bindings for [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.3, for speech on your own computer, without a network: speech recognition of files and live audio, text to speech, finding speech in audio, spotting keywords, and telling speakers apart. You give it samples and get text or samples back. It reads and writes WAV files, and has no code for audio devices: [miniaudio](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/miniaudio) is for those.
 
-Everything is linked statically. Programs have about 37 MB on Linux, as ONNX Runtime 1.28.2 is inside them, and nothing else has to be installed: no Python, CMake or C++ compiler.
+Everything is linked statically, ONNX Runtime 1.28.2 too, so programs have about 37 MB on Linux. Besides a Jai compiler and its linker, you don't need Python, CMake or a C++ compiler. On Windows, you also need [the onnxruntime package](#onnx-runtime-on-windows).
 
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
@@ -245,8 +245,8 @@ On Linux, `#run` can call this module, as in `VERSION :: #run sherpa_version();`
 
 ## Testing
 
-The tests pass in CI on all five platforms with real models: recognition, streaming, Whisper, hotwords, keywords, voice activity, speakers and text to speech. On macOS, that was with int8 models for offline recognition. CI runs only the example `hello` and compiles the others, which are tried by hand on Linux x64, with int8 models where there's a choice. [MAINTAINING.md](MAINTAINING.md) says how to run the tests and how the library is built. [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
+The tests pass in CI on Linux and Windows with real models: recognition, streaming, Whisper, hotwords, keywords, voice activity, speakers and text to speech. On macOS they passed with the int8 model for offline recognition, and haven't run since the 32-bit floats became the default. CI runs only the example `hello` and compiles the others, which are tried by hand on Linux x64, with int8 models where there's a choice. [MAINTAINING.md](MAINTAINING.md) says how to run the tests and how the library is built. [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
 
 ## License
 
-sherpa-onnx is under the Apache License 2.0, and ONNX Runtime under the MIT License. The compiled library also has third-party parts under their own licenses, such as Eigen under the MPL 2.0, and on Linux libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception. **A program that you distribute must come with the texts** in [vendor/licenses](vendor/licenses). Models have licenses of their own: see [MODELS.md](MODELS.md). The binding's own code is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE).
+sherpa-onnx is under the Apache License 2.0, and ONNX Runtime under the MIT License. The compiled library also has third-party parts under their own licenses, such as Eigen under the MPL 2.0, and on Linux libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception. **A program that you distribute must come with the texts** in [vendor/licenses](vendor/licenses), and on Windows also with the onnxruntime package's. Models have licenses of their own: see [MODELS.md](MODELS.md). The binding's own code is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE).

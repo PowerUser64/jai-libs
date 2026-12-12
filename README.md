@@ -154,7 +154,7 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [llvm-faust](bindings/llvm-faust/) | ⚠️ | Works with an unpublished package and one unmerged line of code. |
 | [lv2](bindings/lv2/) | ✅ | Sizes, offsets and bytes are C's. The package is too old. |
 | [midi](libs/midi/) | ✅ | Messages and files are right byte for byte. The package is too old. |
-| [miniaudio](bindings/miniaudio/) | ✅ | Plays and records on null devices. Real audio devices are untested, and so is the newest code, which closes a device. The package is too old. |
+| [miniaudio](bindings/miniaudio/) | ✅ | Plays and records on null devices. Real audio devices are untested, and so is the newest change, to closing a PulseAudio device. The package is too old. |
 | [onnxruntime](bindings/onnxruntime/) | ✅ | Runs ONNX's own operator tests, but for one that needs `float16`. |
 | [opus](bindings/opus/) | ✅ | Encodes and decodes. Together with ffmpeg, it works with an unpublished ffmpeg package. |
 | [realtime](libs/realtime/) | ✅ | Ten million numbers pass between threads in order. The package is too old. |
