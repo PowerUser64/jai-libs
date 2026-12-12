@@ -203,11 +203,11 @@ keep :: (command: *[..] string, name: string) {
 // `env` says that it couldn't find a program with this exit code.
 NOT_FOUND :: 127;
 
-// Waits between tries when a connection fails, so three tries in all.
+// Waits between tries when a download may be tried again, so three tries in all.
 RETRY_WAITS_S :: int.[2, 8];
 
 // Downloads to one side, so that being stopped can't leave part of a file under the name that's used. A failed connection is tried
-// again, since one can be lost on the way; an answer from the server isn't, whatever it says, and neither is a certificate that doesn't check out.
+// again, since one can be lost on the way, and so is an answer of 502, 503 or 504. Any other answer isn't, and neither is a certificate that doesn't check out.
 download :: (url: string, unpacking: Owned, aside: string, name: string, only_https: bool) {
     print("GET %\n", url);
     part := copy_string(tprint("%.part", name));
@@ -224,16 +224,17 @@ download :: (url: string, unpacking: Owned, aside: string, name: string, only_ht
         }
         why := one_line(error);
         if result.type != .EXITED die("GET %: curl was stopped: %", url, why);
-        if attempt == RETRY_WAITS_S.count || !is_lost_connection(result.exit_code) die("GET %: %", url, why);
+        if attempt == RETRY_WAITS_S.count || !(is_lost_connection(result.exit_code) || is_passing_answer(result.exit_code, output)) die("GET %: %", url, why);
         print("GET %: %, trying again in % s\n", url, why, RETRY_WAITS_S[attempt]);
         sleep_milliseconds(cast(s32) (RETRY_WAITS_S[attempt] * 1000));
     }
 }
 
 // -q must come first: it ignores the user's own settings, which could turn checks off. A redirect may only lead to https, and not for ever.
+// The file goes to --output, so all that curl prints to its standard output is the last answer's status, for is_passing_answer.
 curl_arguments :: (url: string, to: string, only_https: bool) -> [..] string {
     a: [..] string;
-    array_add(*a, "-q", "--fail", "--location", "--max-redirs", "10", "--silent", "--show-error", "--connect-timeout", "30", "--speed-limit", "1", "--speed-time", "300");
+    array_add(*a, "-q", "--fail", "--location", "--max-redirs", "10", "--silent", "--show-error", "--connect-timeout", "30", "--speed-limit", "1", "--speed-time", "300", "--write-out", "%{http_code}");
     if only_https array_add(*a, "--proto", "=https");
     array_add(*a, "--proto-redir", "=https", "--output", to, url);
     return a;
@@ -256,6 +257,12 @@ is_lost_connection :: (code: s32) -> bool {
         92,  // an HTTP/2 stream broke
     ] if code == it return true;
     return false;
+}
+
+// Whether curl stopped for an answer (22) that says a server behind this one didn't answer, which passes: bad gateway, service
+// unavailable, gateway timeout.
+is_passing_answer :: (code: s32, status: string) -> bool {
+    return code == 22 && (status == "502" || status == "503" || status == "504");
 }
 
 run_tar :: (folder: string, args: ..string) -> string {

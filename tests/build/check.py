@@ -433,6 +433,44 @@ def programs_in_the_way(**scripts):
         (folder / name).chmod(0o755)
     return {"PATH": os.pathsep.join([str(folder), environment()["PATH"]])}
 
+def server_answers():
+    """Which of a server's answers are tried again: 502, 503 and 504, three times in all, and no other."""
+    release(USUAL)
+    data = (releases / "tiny-1.0" / ASSET).read_bytes()
+    asked, answers = [], []
+    class Answer(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            answer = answers[min(len(asked), len(answers) - 1)]   # the last one, from then on
+            asked.append(self.path)
+            body = answer if isinstance(answer, bytes) else b"an error page"
+            self.send_response(200 if isinstance(answer, bytes) else answer); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    def get(*those):
+        clear()
+        asked.clear(); answers[:] = those
+        return libs(f"base=http://127.0.0.1:{server.server_address[1]}")
+    def times(want, ran): check(len(asked) == want, f"it asked {len(asked)} times, want {want}", ran.out)
+    for status in (502, 503, 504):
+        ran = get(status, status, data)
+        passes(f"a {status} twice, then the package", ran, "fetched, and matches its checksums")
+        times(3, ran)
+        check(installed() and nothing_left(), "it's all in place, and nothing else is", list((tiny / "lib").rglob("*")))
+        ran = get(status)
+        refuses(f"a {status} each time", ran, "GET http", f"error: {status}", "trying again in 2 s", "trying again in 8 s")
+        times(3, ran)
+        check([p.name for p in (tiny / "lib").iterdir()] == [HOST] and not list(lib.iterdir()), "that installed nothing, and left nothing beside it", list((tiny / "lib").rglob("*")))
+    for status in (400, 403, 404, 429, 500, 501, 505):
+        ran = get(status)
+        refuses(f"a {status}", ran, "GET http", f"error: {status}", never=["trying again"])
+        times(1, ran)
+    ran = get(504, data[:len(data) // 2])
+    refuses("a 504, then another package", ran, "isn't the package")
+    times(2, ran)
+    server.shutdown()
+    clear()
+
 def changes_under_way():
     """Another process changes things while the archive is fetched. Programs in the way of the real ones do it at the worst moment."""
     if WINDOWS: return   # the system's programs are started by their full paths there
@@ -493,7 +531,7 @@ def changes_under_way():
     told = scratch / "told"
     clear()
     ran = build("libs", "tiny", env=programs_in_the_way(curl=f'printf "%s\\n" "$@" > "{told}"\nenv > "{told}.env"\nexit 22\n') | {"CURL_HOME": str(scratch), "https_proxy": "http://127.0.0.1:1", "SOMETHING": "else"})
-    refuses("the usual release host, with a downloader that gives up", ran, "GET https://github.com/PowerUser64/jai-libs/releases/download/tiny-1.0/")
+    refuses("the usual release host, with a downloader that gives up", ran, "GET https://github.com/PowerUser64/jai-libs/releases/download/tiny-1.0/", never=["trying again"])
     words = told.read_text().splitlines()
     after = {w: words[i + 1] for i, w in enumerate(words[:-1])}
     check(words[0] == "-q", "the user's own settings are turned off, first of all", words)
@@ -1351,7 +1389,7 @@ def refusals():
 make_repository()
 make_shims()
 wanted = [a for a in sys.argv[3:] if a != "--net"]
-PARTS = (fetching, bad_packages, outside, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, signals, job, rejections, imports, refusals)
+PARTS = (fetching, bad_packages, outside, server_answers, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, signals, job, rejections, imports, refusals)
 if set(wanted) - {p.__name__ for p in PARTS}: sys.exit(f"the parts are {[p.__name__ for p in PARTS]}")
 for part in PARTS:
     if wanted and part.__name__ not in wanted: continue

@@ -61,19 +61,26 @@ die_if_offline :: (what: string, fix: string) {
     if is_offline() die("offline, so not %1, since JAI_LIBS_OFFLINE is set. %2", what, fix);
 }
 
-// Waits between tries when a connection fails, so three tries in all. See tests/submodule/download.jai.
+// Waits between tries when a download may be tried again, so three tries in all. See tests/submodule/download.jai.
 DOWNLOAD_RETRY_WAITS_S :: int.[2, 8];
 
+// What a server says when one behind it didn't answer, which passes: bad gateway, service unavailable, gateway timeout.
+is_passing_status :: (status: int) -> bool { return status == 502 || status == 503 || status == 504; }
+
 // Downloads `url` to `dest`. Follows redirects, has no size limit, streams to disk. A failed connection is tried again, since one
-// can be lost on the way; an answer from the server isn't, whatever it says, and neither is a certificate that doesn't check out.
+// can be lost on the way, and so is an answer of 502, 503 or 504. Any other answer isn't, and neither is a certificate that
+// doesn't check out.
 download :: (url: string, dest: string) {
     die_if_offline(tprint("downloading %", url), tprint("With a network, run this again without it, or put that file at % yourself, in %.", dest, get_working_directory()));
     print("GET %\n", url);
     client: Client;
     response, failure := send(*client, .{method = .GET, url = url, timeout = 0, max_response_size = 16 << 30});
     for wait: DOWNLOAD_RETRY_WAITS_S {
-        if failure.kind != .TRANSPORT && failure.kind != .TIMED_OUT break;
-        print("GET %: %, trying again in % s\n", url, error_text(failure), wait);
+        why: string;
+        if failure.kind == .TRANSPORT || failure.kind == .TIMED_OUT why = error_text(failure);
+        else if failure.kind == .NONE && is_passing_status(xx response.status) { why = tprint("HTTP %", response.status); close(*response); }
+        else break;
+        print("GET %: %, trying again in % s\n", url, why, wait);
         sleep_milliseconds(cast(s32) (wait * 1000));
         response, failure = send(*client, .{method = .GET, url = url, timeout = 0, max_response_size = 16 << 30});
     }

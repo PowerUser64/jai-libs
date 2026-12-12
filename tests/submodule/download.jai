@@ -1,4 +1,5 @@
-// What tools/build_common.jai's `download` tries again, and what it doesn't: a failed connection, and nothing else. A
+// What tools/build_common.jai's `download` tries again, and what it doesn't: a failed connection, an answer of 502, 503 or
+// 504, and nothing else. A
 // server on this machine (loopback only, nothing here reaches a network) stands in for the release host, and each case
 // runs in a process of its own, since `download` ends its process on failure. It counts the connections, so a retry
 // that shouldn't happen shows up. From the repository's root:
@@ -14,13 +15,14 @@ Net :: #import "Socket";
 #load "../../tools/build_common.jai";
 
 BODY :: "hello";
-Answer :: enum { BODY; SERVER_ERROR; }
+ALWAYS :: 100;   // more than it ever asks
 
 Server :: struct {
     listener: Net.Socket;
     port: u16;
     close_first: int;       // connections to close unanswered, as a failed connection
-    answer: Answer;
+    status: int;            // what it answers instead of the file,
+    status_first: int;      // to this many connections after those
     connections: s64;
     stop: s64;
 }
@@ -42,9 +44,9 @@ serve :: (thread: *Thread) -> s64 {
             have += got;
             if contains(string.{have, request.data}, "\r\n\r\n") break;
         }
-        reply := ifx server.answer == .BODY
+        reply := ifx n >= server.close_first + server.status_first
             then tprint("HTTP/1.1 200 OK\r\nContent-Length: %\r\nConnection: close\r\n\r\n%", BODY.count, BODY)
-            else "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            else tprint("HTTP/1.1 % Refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", server.status);
         Net.send(client, reply.data, xx reply.count, cast(Net.MSG) 0);
         Net.close_and_reset(*client);
     }
@@ -61,10 +63,11 @@ check :: (ok: bool, what: string, output := "") {
 
 // Runs one case against a new server: this program again, in `mode`. The exit code, what it printed, and how many
 // connections it made.
-run_case :: (mode: string, dest: string, close_first := 0, answer := Answer.BODY) -> code: s32, output: string, connections: s64 {
+run_case :: (mode: string, dest: string, close_first := 0, status := 0, status_first := 0) -> code: s32, output: string, connections: s64 {
     server: Server;
     server.close_first = close_first;
-    server.answer = answer;
+    server.status = status;
+    server.status_first = status_first;
     server.listener = Net.socket(Net.AF_INET, .SOCK_STREAM, .TCP);
     if Net.bind(server.listener, "127.0.0.1", 0) != 0 || Net.listen(server.listener, 8) != 0 die("can't listen on loopback");
     Net.set_blocking(server.listener, false);
@@ -132,11 +135,38 @@ main :: () {
     check(contains(output, "error: GET"), "the error names the request", output);
     check(!file_exists(dest), "no file");
 
-    // An answer isn't a failed connection: it isn't asked again, even a 500.
+    // A server behind the one that answers was away, then wasn't: it gets there, whole.
+    for status: int.[502, 503, 504] {
+        clear();
+        code, output, connections = run_case("get", dest, status = status, status_first = 2);
+        check(code == 0, tprint("a % twice, then the file, so it succeeds", status), output);
+        check(connections == 3, tprint("connections: %, want 3", connections), output);
+        check(count_of(output, tprint("HTTP %, trying again", status)) == 2, "it said so, twice", output);
+        body, read_ok = read_entire_file(dest, log_errors = false);
+        check(read_ok && body == BODY, "the file arrived", body);
+
+        // It stays away: it gives up after three, and says what the answer was.
+        clear();
+        code, output, connections = run_case("get", dest, status = status, status_first = ALWAYS);
+        check(code != 0 && contains(output, "error: GET") && contains(output, tprint("HTTP %\n", status)), tprint("a % three times is a failure", status), output);
+        check(connections == 3, tprint("gave up after % connections, want 3", connections), output);
+        check(!file_exists(dest), "no file");
+    }
+
+    // Failed connections and such answers count together.
     clear();
-    code, output, connections = run_case("get", dest, answer = .SERVER_ERROR);
-    check(code != 0 && contains(output, "HTTP 500"), "a 500 is a failure", output);
-    check(connections == 1, tprint("connections: %, want 1", connections), output);
+    code, output, connections = run_case("get", dest, close_first = 1, status = 504, status_first = ALWAYS);
+    check(code != 0 && contains(output, "HTTP 504"), "a failed connection, then a 504 each time, is a failure", output);
+    check(connections == 3, tprint("gave up after % connections, want 3", connections), output);
+
+    // Any other answer is final, even a 500.
+    for status: int.[400, 403, 404, 429, 500, 501, 505] {
+        clear();
+        code, output, connections = run_case("get", dest, status = status, status_first = ALWAYS);
+        check(code != 0 && contains(output, tprint("HTTP %", status)), tprint("a % is a failure", status), output);
+        check(connections == 1, tprint("connections: %, want 1", connections), output);
+        check(!file_exists(dest), "no file");
+    }
 
     // A retry can't hide a checksum failure: after one failed connection the file arrives, doesn't match, and that ends it.
     clear();
@@ -144,6 +174,10 @@ main :: () {
     check(code != 0 && contains(output, "sha256 mismatch"), "the wrong checksum is a failure", output);
     check(connections == 2, tprint("connections: %, want 2: the mismatch fetches nothing again", connections), output);
     check(!file_exists(dest), "the file that didn't match is gone");
+    clear();
+    code, output, connections = run_case("wrong_sum", dest, status = 504, status_first = 1);
+    check(code != 0 && contains(output, "sha256 mismatch"), "nor can one after a 504", output);
+    check(connections == 2, tprint("connections: %, want 2", connections), output);
 
     // Offline never connects, so there's nothing to try again.
     clear();
