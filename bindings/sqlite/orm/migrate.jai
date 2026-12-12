@@ -214,8 +214,9 @@ migration_options :: (sql: string) -> Migration_Options, problem: string {
     return out, "";
 }
 
-// Is it meant as one? It begins with `orm`, or it's nothing but an option's name in some spelling.
+// Is it meant as one? It begins with `orm:`, or it's nothing but an option's name in some spelling. `-- ORM: see ticket 12` is a comment like any other.
 is_option_line :: (comment: string) -> bool {
+    if begins_with(comment, "orm:") return true;
     letters: String_Builder;
     letters.allocator = temp;
     for 0..comment.count - 1 {
@@ -223,11 +224,9 @@ is_option_line :: (comment: string) -> bool {
         if c >= #char "a" && c <= #char "z" append(*letters, c);
     }
     word := builder_to_string(*letters,, temp);
-    if word == "foreignkeysoff" || word == "foreignkeyoff" || word == "notransaction" || word == "notransactions" return true;
-    if !begins_with(word, "orm") return false;
-    if comment.count <= 3 return true;
-    after := to_lower(comment[3]);
-    return after < #char "a" || after > #char "z";    // Not `-- Ormolu clocks`.
+    if begins_with(word, "orm") word = slice(word, 3, word.count - 3);
+    for string.["foreignkeysoff", "foreignkeyoff", "foreignkeys", "noforeignkeys", "notransaction", "notransactions"] if word == it return true;
+    return false;
 }
 
 // Runs the statements one by one. While foreign keys are on, dropping a table deletes the rows of others that refer to it, or their references, without a word.
@@ -244,7 +243,7 @@ run_statements :: (db: Sqlite_Db, sql: string) -> Sqlite_Error {
             if !text return .{};    // What is left holds no statement.
             continue;               // Only a comment, or a semicolon.
         }
-        err = refuse_dropping_a_parent(db, text);
+        err = refuse_dropping_a_parent(db, s, text);
         if err.kind return err;
         err = exec(s);
         if err.kind return err;
@@ -252,15 +251,37 @@ run_statements :: (db: Sqlite_Db, sql: string) -> Sqlite_Error {
     return .{};
 }
 
-refuse_dropping_a_parent :: (db: Sqlite_Db, statement: string) -> Sqlite_Error {
+// A statement may come with semicolons, spaces and comments in front, and EXPLAIN only takes the last two.
+without_what_comes_before :: (statement: string) -> string {
+    text := statement;
+    while text {
+        if text[0] == #char ";" || text[0] <= #char " " {
+            text = slice(text, 1, text.count - 1);
+        } else if begins_with(text, "--") {
+            end := find_index_from_left(text, #char "\n");
+            if end < 0 return "";
+            text = slice(text, end + 1, text.count - end - 1);
+        } else if begins_with(text, "/*") {
+            end := find_index_from_left(text, "*/", 2);
+            if end < 0 return "";
+            text = slice(text, end + 2, text.count - end - 2);
+        } else {
+            break;
+        }
+    }
+    return text;
+}
+
+refuse_dropping_a_parent :: (db: Sqlite_Db, prepared: Sqlite_Stmt, statement: string) -> Sqlite_Error {
     if !contains(to_lower_copy(statement,, temp), "drop") return .{};
+    if C.stmt_isexplain(prepared.handle) != 0 return .{};    // It runs nothing.
     on, err := query_value(db, int, "PRAGMA foreign_keys");
     if err.kind || !on return err;
     // SQLite says itself which table a statement drops, however its name is written. An authorizer would too, but the program may have its own, and
     // there's no way to put that back.
     Operation :: struct { opcode: string; p1: int; p4: string; }
-    s, explain_error := prepare(db, tprint("EXPLAIN %", statement));
-    if explain_error.kind return .{};    // It's an EXPLAIN already, which runs nothing.
+    s, explain_error := prepare(db, tprint("EXPLAIN %", without_what_comes_before(statement)));
+    if explain_error.kind return orm_error(.ERROR, tprint("SQLite didn't say whether this drops a table that others refer to, so it wasn't run: % (%)", explain_error.message, statement));
     defer close(*s);
     dropped: [..] Operation;
     dropped.allocator = temp;
@@ -270,13 +291,21 @@ refuse_dropping_a_parent :: (db: Sqlite_Db, statement: string) -> Sqlite_Error {
     }
     if s.error.kind return s.error;
     for dropped {
+        dropped_name := it.p4;
         schema: string;
         schema, err = query_value(db, string, "SELECT name FROM pragma_database_list WHERE seq = ?", it.p1,, temp);
         if err.kind return err;
-        child: string;
-        child, err = query_value(db, string, tprint("SELECT coalesce((SELECT s.name FROM %.sqlite_schema AS s, pragma_foreign_key_list(s.name, ?1) AS k WHERE s.type = 'table' AND k.\"table\" = ?2 COLLATE NOCASE AND s.name <> ?2 COLLATE NOCASE ORDER BY s.name LIMIT 1), '')", sql_name(schema)), schema, it.p4,, temp);
+        Reference :: struct { child: string; from_: string; }
+        references: [] Reference;
+        references, err = query_all(db, Reference, tprint("SELECT s.name AS child, k.\"from\" AS from_ FROM %.sqlite_schema AS s, pragma_foreign_key_list(s.name, ?1) AS k WHERE s.type = 'table' AND k.\"table\" = ?2 COLLATE NOCASE AND s.name <> ?2 COLLATE NOCASE ORDER BY s.name", sql_name(schema)), schema, it.p4,, temp);
         if err.kind return err;
-        if child return orm_error(.CONSTRAINT, tprint("dropping % while foreign keys are on would delete or change the rows of %, which refer to it. To make the table again, put this line at the top of the file: -- orm: foreign-keys-off. If both tables are to go, drop % first", it.p4, child, child));
+        for references {
+            // Where no row refers to it, nothing can be lost, and a new database gets past the old files that nobody can change any more.
+            refers: int;
+            refers, err = query_value(db, int, tprint("SELECT EXISTS (SELECT 1 FROM %.% WHERE % IS NOT NULL)", sql_name(schema), sql_name(it.child), sql_name(it.from_)));
+            if err.kind return err;
+            if refers return orm_error(.CONSTRAINT, tprint("dropping % while foreign keys are on would delete or change the rows of %, which refer to it. To make the table again, put this line at the top of the file: -- orm: foreign-keys-off. If both tables are to go, drop % first", dropped_name, it.child, it.child));
+        }
     }
     return .{};
 }

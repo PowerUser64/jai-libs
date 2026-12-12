@@ -285,7 +285,7 @@ a_mistake_in_the_line_at_the_top_deletes_nothing :: (t: *Test) {
         expect_equal(raw_int(db, "pragma foreign_keys"), 1);
     }
     // Where it's read.
-    for string.["-- orm: foreign-keys-off\n", "--orm:foreign-keys-off\r\n", "\n\n  -- orm: foreign-keys-off\n", "-- Buyers may have no name.\n--\n-- orm: foreign-keys-off\n", "\xEF\xBB\xBF-- orm: foreign-keys-off\n", "-- Ormolu clocks, with foreign keys off.\n-- orm: foreign-keys-off\n"] {
+    for string.["-- orm: foreign-keys-off\n", "--orm:foreign-keys-off\r\n", "\n\n  -- orm: foreign-keys-off\n", "-- Buyers may have no name.\n--\n-- orm: foreign-keys-off\n", "\xEF\xBB\xBF-- orm: foreign-keys-off\n", "-- Ormolu clocks, with foreign keys off.\n-- orm: foreign-keys-off\n", "-- ORM: see ticket 12\n-- Orm models were changed here\n-- orm: foreign-keys-off\n"] {
         db := shop_db(); defer close(*db);
         applied, err := migrate(db, Orm_Migration.[.{1, "0001.sql", tprint("%1%2", it, BUYERS_AGAIN)}]);
         expect_equal(err.kind, Sqlite_Error_Kind.NONE, tprint("% (%)", err.message, it));
@@ -303,6 +303,13 @@ only_a_table_that_others_refer_to_is_kept :: (t: *Test) {
         .{"drop/**/table main.[buyers];",                                                                                         KEPT},
         .{"-- gone\ndrop table `main`.`BUYERS`",                                                                                 KEPT},
         .{"create table x(i int); insert into x values (1); drop table purchases; drop table buyers",                             "rows of items_of"},
+        .{"create table z(a int);; drop table buyers",                                                                            KEPT},
+        .{"; drop table buyers",                                                                                                  KEPT},
+        .{";;\n ; /* ; */ ; -- ;\n ; drop table buyers",                                                                          KEPT},
+        .{"create trigger tr after insert on items_of begin select 1; end;; drop table buyers",                                    KEPT},
+        .{"\f\t;/**/;drop table buyers;;",                                                                                        KEPT},
+        .{"delete from items_of; delete from purchases; drop table buyers",                                                       ""},
+        .{"update purchases set id = id; delete from purchases; ; drop table buyers",                                              ""},
         .{"drop table items_of; drop table purchases; drop table buyers",                                                         ""},
         .{"drop table items_of",                                                                                                  ""},
         .{"drop table if exists no_such",                                                                                         ""},
@@ -310,6 +317,7 @@ only_a_table_that_others_refer_to_is_kept :: (t: *Test) {
         .{"create table log(n int); create trigger tr after delete on items_of begin insert into log values (old.id); end; drop table items_of", ""},
         .{"create table leaf(id integer primary key, b int references buyers); drop table leaf",                                   ""},
         .{"create table base(id integer primary key); create table leaf(b int references base on delete set null); insert into base values (1); insert into leaf values (1); drop table base", "rows of leaf"},
+        .{"create table Base(id integer primary key); create table leaf(b int references BASE on delete cascade); insert into base values (1); insert into leaf values (1); drop table base", "rows of leaf"},
         .{"create temp table buyers(id int); drop table temp.buyers",                                                             ""},
         .{"create table words(t text); insert into words values ('drop table buyers'), ('x; drop table buyers;'); explain drop table buyers; alter table words add column u; alter table words drop column u", ""},
         .{";;; -- drop table buyers\n",                                                                                          ""},
@@ -345,6 +353,29 @@ a_table_made_again_without_some_rows_is_undone :: (t: *Test) {
     expect(contains(err.message, "break a foreign key"), err.message);
     expect_equal(shop_rows(db), "300 900 1800");
     expect_equal(raw_int(db, "pragma foreign_keys"), 1);
+} @test
+
+// Nobody can change the old files of a program, and a new database runs them all. It has no rows that could be lost.
+a_new_database_gets_past_old_files :: (t: *Test) {
+    OLD :: Orm_Migration.[
+        .{1, "0001.sql", "create table parent(id integer primary key); create table child(id integer primary key, parent int references parent on delete cascade);"},
+        .{2, "0002.sql", "-- ORM: see ticket 12\ndrop table parent; create table parent(id integer primary key, name text);"},
+    ];
+    db := open_database(":memory:"); defer close(*db);
+    applied, err := migrate(db, OLD);
+    expect_equal(applied, 2, err.message);
+    // With a row that refers to nothing, and then with one that does.
+    other := open_database(":memory:"); defer close(*other);
+    migrate(other, Orm_Migration.[OLD[0]]);
+    exec(other, "insert into parent values (1); insert into child values (1, null), (2, 1)");
+    applied, err = migrate(other, OLD);
+    expect_equal(applied, 0);
+    expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
+    expect_equal(raw_int(other, "select count(*) from child"), 2);
+    exec(other, "update child set parent = null");
+    applied, err = migrate(other, OLD);
+    expect_equal(applied, 1, err.message);
+    expect_equal(raw_int(other, "select count(*) from child"), 2);
 } @test
 
 // A file that has run isn't looked at again, as it can't be changed any more.
