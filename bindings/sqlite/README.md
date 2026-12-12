@@ -616,7 +616,7 @@ err = check_schema(db, SCHEMA);                           // An error unless the
 
 `apply_plan` runs the whole plan in one transaction, or changes nothing. It's never run for you: there's no automatic sync at startup.
 
-A rebuild follows SQLite's twelve-step procedure, and `foreign_keys = OFF` comes **before** `BEGIN`, since it does nothing inside a transaction and dropping the old table would otherwise cascade away every child row. The tests show both ways of losing them, and the way that doesn't. Indexes and triggers come back, views keep working, `foreign_key_check` runs before the commit, and foreign keys are restored even on failure. A conversion that can't succeed, like NULLs into `NOT NULL` or text into a `STRICT` blob, fails with the data as it was. It refuses to run inside an open transaction.
+A rebuild follows SQLite's twelve-step procedure, and `foreign_keys = OFF` comes **before** `BEGIN`, since it does nothing inside a transaction and dropping the old table would otherwise cascade away every child row. The tests show both ways of losing them, and the way that doesn't. Indexes and triggers come back, as does `AUTOINCREMENT`, with the last id it gave out, views keep working, `foreign_key_check` runs before the commit, and foreign keys are restored even on failure. A conversion that can't succeed, like NULLs into `NOT NULL` or text into a `STRICT` blob, fails with the data as it was. It refuses to run inside an open transaction.
 
 The planner doesn't notice a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints. A trigger that uses a dropped column makes the rebuild fail safely, and you'd rewrite it by hand.
 
@@ -659,6 +659,7 @@ There are no outside users yet, but code from before these should know:
 - **A comparison of a whole `@json` column used to compare its text,** so `==` with a text or an enum never matched, and `!=` always did, in a `delete_where` too. It compares the value now, and one with a struct or an array doesn't compile. In a dynamic filter it's an error, for which there is `sql_condition`.
 - **A `[N] T` column with `@json` had a check for the size of a blob,** so that inserts failed unless the text happened to be as long. A table made then still has it: make a new one with `create_table_sql(T, name = "new")`, copy the rows over, drop the old one and rename.
 - **Storing infinity through `@json` is an error.** It used to store `null`, and then the row couldn't be read.
+- **A rebuild used to drop `AUTOINCREMENT`,** and `plan_schema` asked for one whenever an integer key was also `NOT NULL`, which Room writes. A table that lost it gives the ids of deleted rows to new ones. `select name, sql from sqlite_schema where type = 'table'` shows which have it. To give it back, create the table again with it in a migration, copy the rows, and put the highest id ever used into `sqlite_sequence`. If nothing recorded that id, use one safely above it.
 - **`Orm_Col` has new members, `as_text` and `as_json`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
 
 ### What it costs

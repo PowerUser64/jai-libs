@@ -418,7 +418,7 @@ migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration, loc := #ca
 }
 
 DESCRIBE_TABLE :: string.[
-    "SELECT group_concat(name || ' ' || upper(type) || ' ' || \"notnull\" || ' ' || coalesce(dflt_value, '-') || ' ' || pk, ', ') FROM (SELECT * FROM pragma_table_info('%TABLE%') ORDER BY name)",
+    "SELECT group_concat(name || ' ' || upper(type) || ' ' || CASE WHEN pk AND NOT EXISTS (SELECT 1 FROM pragma_index_list('%TABLE%') WHERE origin = 'pk') THEN 0 ELSE \"notnull\" END || ' ' || coalesce(dflt_value, '-') || ' ' || pk, ', ') FROM (SELECT * FROM pragma_table_info('%TABLE%') ORDER BY name)",
     "SELECT group_concat(\"from\" || '>' || \"table\" || '.' || coalesce(\"to\", '') || ' ' || on_update || ' ' || on_delete, ', ') FROM (SELECT * FROM pragma_foreign_key_list('%TABLE%') ORDER BY \"from\")",
     "SELECT group_concat(name, ', ') FROM (SELECT name FROM pragma_index_list('%TABLE%') WHERE origin = 'c' ORDER BY name)",
     "SELECT 'strict=' || strict || ' without_rowid=' || wr FROM pragma_table_list('%TABLE%')",

@@ -360,3 +360,66 @@ check_schema_names_the_first_difference :: (t: *Test) {
     expect(contains(err.message, "the database differs from the models in 3 place(s)"), err.message);
     expect(contains(err.message, "accounts.age"), err.message);
 } @test
+
+// ---- AUTOINCREMENT ----
+
+Numbered1 :: struct @table(numbered) @not_strict { id: s64; @primary_key body: string; }
+Numbered2 :: struct @table(numbered) { key: s64; @primary_key @renamed_from(id) body: string; @unique }
+Numbered_By_Text :: struct @table(numbered) { id: string; @primary_key body: string; }
+
+#run check_migrations(Type.[Numbered1], Orm_Migration.[.{1, "0001.sql", "create table numbered(id integer primary key autoincrement not null, body text not null)"}]);
+
+// An integer key is never NULL, so NOT NULL on it is no difference, and no reason to rebuild.
+not_null_on_a_rowid_key_is_no_change :: (t: *Test) {
+    for string.["integer primary key autoincrement not null", "integer not null primary key", "integer primary key"] {
+        db := memory_db(); defer close(*db);
+        exec(db, tprint("create table numbered(id %, body text not null)", it));
+        plan, err := plan_schema(db, Type.[Numbered1]); defer free_plan(*plan);
+        expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+        expect_equal(kinds_of(plan), "", it);
+    }
+    // Of any other key it is one: this one can hold NULL.
+    db := memory_db(); defer close(*db);
+    exec(db, "create table numbered(id text primary key, body text not null)");
+    plan, err := plan_schema(db, Type.[Numbered_By_Text]); defer free_plan(*plan);
+    expect(contains(plan.steps[0].note, "id becomes NOT NULL"), plan.steps[0].note);
+} @test
+
+// Without it, the id of a deleted row is given to the next one, and whatever still has the old id means the new row.
+a_rebuild_keeps_autoincrement_and_its_counter :: (t: *Test) {
+    for rows: 0..2 {
+        db := memory_db(); defer close(*db);
+        exec(db, "create table numbered(\"id\" integer /* autoincrement? */ primary key AutoIncrement not null, body text not null)");
+        exec(db, "insert into numbered(body) values ('a'), ('b'), ('c'), ('d')");
+        exec(db, "delete from numbered where id > ?", rows);
+        plan, err := plan_schema(db, Type.[Numbered2]); defer free_plan(*plan);
+        expect_equal(kinds_of(plan), "REBUILD", err.message);
+        err = apply_plan(db, plan, allow = .REBUILD);
+        expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+        expect_equal(raw_int(db, "select count(*) from numbered"), rows);
+        id, err2 := insert_id(db, Numbered2.{body = "new"});
+        expect_equal(id.value, 5, err2.message);
+        expect_equal(raw_text(db, "select group_concat(name || seq) from sqlite_sequence"), "numbered5");
+        again, _ := plan_schema(db, Type.[Numbered2]); defer free_plan(*again);
+        expect_equal(kinds_of(again), "");
+    }
+    // A table that never had a row has no counter yet.
+    db := memory_db(); defer close(*db);
+    exec(db, "create table numbered(id integer primary key autoincrement, body text not null)");
+    plan, _ := plan_schema(db, Type.[Numbered2]); defer free_plan(*plan);
+    expect_equal(apply_plan(db, plan, allow = .REBUILD).kind, Sqlite_Error_Kind.NONE);
+    expect(contains(raw_text(db, "select sql from sqlite_schema where name = 'numbered'"), "PRIMARY KEY AUTOINCREMENT"));
+} @test
+
+a_rebuild_adds_no_autoincrement :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    exec(db, "create table numbered(id integer primary key, body text not null default 'autoincrement' -- autoincrement\n)");
+    plan, _ := plan_schema(db, Type.[Numbered2]); defer free_plan(*plan);
+    expect(!contains(plan.steps[0].sql, "AUTOINCREMENT"), plan.steps[0].sql);
+    // A key of another kind can't have it, and the plan says so.
+    other := memory_db(); defer close(*other);
+    exec(other, "create table numbered(id integer primary key autoincrement, body text not null)");
+    plan2, _ := plan_schema(other, Type.[Numbered_By_Text]); defer free_plan(*plan2);
+    expect(contains(plan2.steps[0].note, "it loses AUTOINCREMENT"), plan2.steps[0].note);
+    expect(!contains(plan2.steps[0].sql, "AUTOINCREMENT"), plan2.steps[0].sql);
+} @test

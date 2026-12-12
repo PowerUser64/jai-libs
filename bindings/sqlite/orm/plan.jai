@@ -212,7 +212,12 @@ Live_Index :: struct {
     sql: Orm_Nullable(string);
 }
 
-COLUMNS_SQL :: "SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info(?) ORDER BY cid";
+// An integer key that is the rowid is never NULL, whether its definition says NOT NULL or not, so that says nothing here. Any other key has
+// an index of origin 'pk'.
+COLUMNS_SQL :: #string SQL
+    SELECT name, type, CASE WHEN pk AND NOT EXISTS (SELECT 1 FROM pragma_index_list(?1) WHERE origin = 'pk') THEN 0 ELSE "notnull" END AS "notnull", dflt_value, pk
+    FROM pragma_table_info(?1) ORDER BY cid
+SQL;
 KEYS_SQL :: "SELECT \"from\" AS from_, \"table\" AS table_, \"to\" AS to_, on_update, on_delete FROM pragma_foreign_key_list(?) ORDER BY id, seq";
 INDEXES_SQL :: #string SQL
     SELECT il.name, il."unique" AS is_unique, il.origin,
@@ -227,6 +232,7 @@ Live_Table :: struct {
     indexes: [] Live_Index;
     strict: int;
     without_rowid: int;
+    autoincrement: bool;
 }
 
 read_live_table :: (db: Sqlite_Db, table: string) -> Live_Table, Sqlite_Error {
@@ -246,7 +252,39 @@ read_live_table :: (db: Sqlite_Db, table: string) -> Live_Table, Sqlite_Error {
         out.strict = options[0].strict;
         out.without_rowid = options[0].wr;
     }
+    definitions: [] Stored_Sql;
+    definitions, err = fetch(db, Stored_Sql, "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ? AND sql IS NOT NULL", table);
+    if err.kind return out, err;
+    // A table can have it without being in sqlite_sequence, where it only appears with its first row.
+    if definitions.count out.autoincrement = sql_has_word(definitions[0].sql, "AUTOINCREMENT");
     return out, .{};
+}
+
+// Is this word in the SQL, outside quotes and comments? For keywords that can't be a name.
+sql_has_word :: (sql: string, word: string) -> bool {
+    i := 0;
+    while i < sql.count {
+        c := sql[i];
+        if c == #char "'" || c == #char "\"" || c == #char "`" || c == #char "[" {
+            end := ifx c == #char "[" then #char "]" else c;
+            i += 1;
+            while i < sql.count && sql[i] != end i += 1;
+            i += 1;
+        } else if c == #char "-" && i + 1 < sql.count && sql[i + 1] == #char "-" {
+            while i < sql.count && sql[i] != #char "\n" i += 1;
+        } else if c == #char "/" && i + 1 < sql.count && sql[i + 1] == #char "*" {
+            i += 2;
+            while i + 1 < sql.count && !(sql[i] == #char "*" && sql[i + 1] == #char "/") i += 1;
+            i += 2;
+        } else if is_word_character(c) {
+            start := i;
+            while i < sql.count && is_word_character(sql[i]) i += 1;
+            if equal_ignoring_case(slice(sql, start, i - start), word) return true;
+        } else {
+            i += 1;
+        }
+    }
+    return false;
 }
 
 add_step :: (steps: *[..] Plan_Step, kind: Plan_Step_Kind, table: string, column: string, sql: string, note: string, loses_data := false) {
@@ -296,6 +334,12 @@ in_unique_constraint :: (indexes: [] Live_Index, column: string) -> bool {
         for split(it.columns, ",",, temp) if it == column return true;
     }
     return false;
+}
+
+// Is the key the rowid? Then it's one integer, and has no index.
+is_rowid_key :: (table: Live_Table) -> bool {
+    for table.indexes if it.origin == "pk" return false;
+    return true;
 }
 
 has_key_on :: (keys: [] Live_Key, column: string) -> bool {
@@ -475,6 +519,7 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
     if blocked return .{};
 
     if rebuild_reasons.count {
+        if live.autoincrement && !is_rowid_key(want) array_add(*rebuild_reasons, "it loses AUTOINCREMENT, which needs an integer key");
         script := rebuild_script(db, model, live, want, renames);
         lost_text := ifx lost.count then tprint(". Drops %, losing its data", join(..lost, ", ",, temp)) else "";
         add_step(steps, .REBUILD, table, "", script, tprint("%1: %2%3", table, join(..rebuild_reasons, "; ",, temp), lost_text), loses_data = lost.count > 0);
@@ -604,8 +649,28 @@ rebuild_script :: (db: Sqlite_Db, model: Schema_Model, live: Live_Table, want: L
     b: String_Builder;
     b.allocator = temp;
     append(*b, "PRAGMA legacy_alter_table = ON;\n");
-    print_to_builder(*b, "%;\n", model.rebuild_sql);
+    rebuild_sql := model.rebuild_sql;
+    keeps_counter := false;
+    if live.autoincrement {
+        // A model can't say AUTOINCREMENT, so it stays as it was. Without it, the ids of deleted rows would be given out again.
+        for want.columns if it.pk {
+            key := tprint("% INTEGER PRIMARY KEY", sql_name(it.name));
+            at := find_index_from_left(rebuild_sql, key);
+            if at < 0 || !is_rowid_key(want) break;
+            after := at + key.count;
+            rebuild_sql = tprint("%1 AUTOINCREMENT%2", slice(rebuild_sql, 0, after), slice(rebuild_sql, after, rebuild_sql.count - after));
+            keeps_counter = true;
+        }
+    }
+    print_to_builder(*b, "%;\n", rebuild_sql);
     print_to_builder(*b, "INSERT INTO % (%) SELECT % FROM %;\n", fresh, builder_to_string(*columns,, temp), builder_to_string(*sources,, temp), table);
+    if keeps_counter {
+        // The last id given out, which may be of a row that is gone.
+        old_name := replace(model.table, "'", "''",, temp);
+        new_name := tprint("orm_new_%", old_name);
+        print_to_builder(*b, "DELETE FROM sqlite_sequence WHERE name = '%';\n", new_name);
+        print_to_builder(*b, "INSERT INTO sqlite_sequence (name, seq) SELECT '%', seq FROM sqlite_sequence WHERE name = '%';\n", new_name, old_name);
+    }
     print_to_builder(*b, "DROP TABLE %;\n", table);
     print_to_builder(*b, "ALTER TABLE % RENAME TO %;\n", fresh, table);
     // The model's indexes, then the table's other indexes and triggers as they were: DROP TABLE removed them all.
