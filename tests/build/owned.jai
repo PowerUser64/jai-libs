@@ -252,6 +252,8 @@ releases :: () {
     check(version_of_release(l, tprint("%1  tree-sitter-linux-x64.tar.gz\r\n%1  tree-sitter-0.27.2-2.json\r\n", SUM)) == "0.27.2-2", "the same version in both, in any order");
     check(version_of_release(l, tprint("%1  tree-sitter-linux-x64.tar.gz\n", SUM)) == "0.27.2-2" && version_of_release(l, "") == "0.27.2-2", "without such a line it's the manifest's");
     for string.["other-1.0.json", "tree-sitter-.json", "tree-sitter-../../x.json", "tree-sitter-a/b.json"] check(version_of_release(l, tprint("%  %\n", SUM, it)) == "0.27.2-2", "% isn't one", it);
+    neither, two := version_of_release(l, tprint("%1  tree-sitter-0.27.2-1.json\n%1  tree-sitter-0.27.2-2.json\n", SUM));
+    check(neither == "" && holds(two, "0.27.2-1 and 0.27.2-2"), "checksums of two releases are a problem: %", two);
     check(version_of_release(l, "tree-sitter-0.1.json\n") == "0.27.2-2", "nor is a line without a checksum");
 }
 

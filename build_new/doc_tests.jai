@@ -58,7 +58,7 @@ test_doc_examples :: (l: Library) -> int {
         else if !(ifx runs[it_index] then program.ok else checked.ok) fail(s.what, "it compiles, but not in one program with the others");
         else if !runs[it_index]                     pass(tprint("%: type-checked", s.what));
         else if it.plan.problem.count               fail(s.what, it.plan.problem);
-        else if !it.told                            fail(s.what, tprint("how it ended isn't known: %", runner_problem));
+        else if !it.told                            fail(s.what, unknown_end(runner_problem));
         else                                        judge(it);
     }
     return sources.count;

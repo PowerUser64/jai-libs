@@ -164,7 +164,7 @@ run_tests :: (l: Library, folder: string, prefix: string, program: Program) {
     for * planned {
         if it.plan.problem.count          fail(it.what, it.plan.problem);
         else if it.plan.skip_reason.count skip(it.what, it.plan.skip_reason);
-        else if !it.told                  fail(it.what, tprint("how it ended isn't known: %", problem));
+        else if !it.told                  fail(it.what, unknown_end(problem));
         else                              judge(it);
     }
 }
@@ -258,62 +258,13 @@ ended_of :: (result: Process_Result) -> Ended {
 }
 
 judge :: (p: *Planned) {
-    ended := p.ended;
-    if ended.note.count print("note  %: %\n", p.what, ended.note);
-    outcome, text := read_outcome(ended.output, p.mark);
-    exited_well := ended.how == .EXITED && ended.code == 0;
-
-    why := "";
-    if ended.timed_out why = tprint("timed out after % s", p.plan.timeout_s);
-    else if outcome == "fail" why = text;
-    else if ended.how == .NOT_STARTED why = "its program couldn't be started";
-    else if ended.how == .SIGNALED    why = tprint("ended by signal % without a result", ended.code);
-    else if !exited_well              why = tprint("ended with exit code % %", exit_code_text(ended.code), ifx outcome.count then "after its result" else "without a result");
-    else if !outcome.count            why = "its program ended early, with exit code 0 and without a result";
-
-    expected := p.plan.expected_text;
-    if p.plan.must_fail && !ended.timed_out && ended.how != .NOT_STARTED && why.count && (outcome == "fail" || !exited_well) {
-        if !expected.count || holds(ended.error, expected) || failure_says(ended.output, p.mark, expected) { pass(p.what); return; }
-        why = tprint("it failed, as it should, but without saying \"%\": %", expected, why);
-    } else if p.plan.must_fail && !why.count && outcome != "skip" why = "it should fail, and didn't";
-
-    if !why.count {
-        if outcome == "skip" skip(p.what, text);
-        else                 pass(p.what);
-        return;
+    if p.ended.note.count print("note  %: %\n", p.what, p.ended.note);
+    verdict, text := verdict_of(p.plan, p.ended, p.mark);
+    if verdict == {
+        case .PASS; pass(p.what);
+        case .SKIP; skip(p.what, text);
+        case .FAIL;
+            show_output(p.name, p.number, p.files, p.ended.output, p.ended.error);
+            fail(p.what, text);
     }
-    show_output(p.name, p.number, p.files, ended.output, ended.error);
-    fail(p.what, why);
-}
-
-// Whether one of the test's failures has `text` in its message. What the test prints itself has no mark, so it doesn't count.
-failure_says :: (output: string, mark: string, text: string) -> bool {
-    start := tprint("@@test % check failed at ", mark);
-    for lines_of(output) if begins(it, start) {
-        place_and_message := from(it, start.count);
-        colon := find(place_and_message, ": ");    // after the file's name, line and column
-        if colon >= 0 && holds(from(place_and_message, colon + 2), text) return true;
-    }
-    return false;
-}
-
-// The last result line with this run's mark: "pass", "skip" or "fail", and what comes after it.
-read_outcome :: (output: string, mark: string) -> outcome: string, text: string {
-    start := tprint("@@test % ", mark);
-    found := "";
-    for lines_of(output) if begins(it, start) && !begins(it, tprint("%check failed at", start)) found = trimmed(from(it, start.count));
-    space := find_byte(found, #char " ");
-    if space < 0 return found, "";
-    outcome := cut(found, 0, space);
-    text := trimmed(from(found, space + 1));
-    if outcome == "fail" {
-        // "<count> <the first failure>"
-        space = find_byte(text, #char " ");
-        if space > 0 {
-            count := cut(text, 0, space);
-            text = trimmed(from(text, space + 1));
-            if count != "1" text = tprint("% (the first of % failed checks)", text, count);
-        }
-    }
-    return outcome, text;
 }

@@ -80,7 +80,7 @@ run_generator :: (library: string, beside: string) -> problem: string {
         if problem.count return problem;
         defer if variable.count set_environment(variable, before);
         ended, unknown := run_by_itself("generator", r.run_in, GENERATOR_TIME_LIMIT_S, program.path);
-        if unknown.count return tprint("how it ended isn't known: %", unknown);
+        if unknown.count return unknown_end(unknown);
         why := how_it_failed(ended, GENERATOR_TIME_LIMIT_S);
         if why.count print("---- what it printed ----\n%\n---- standard error ----\n%\n", ended.output, ended.error);
         return why;

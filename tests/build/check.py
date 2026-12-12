@@ -57,7 +57,7 @@ def make_repository():
     (repo / "tools").mkdir()
     for name in ("sha256.jai", "raw_module.jai", "reserved_names.jai", "generator.jai"): shutil.copy(HERE / "tools" / name, repo / "tools")
     shutil.copytree(HERE / "tools" / "translate", repo / "tools" / "translate")
-    write(tiny / "jai-libs.toml", 'archive = "tiny"\nversion = "1.0"\n')
+    write(tiny / "jai-libs.toml", 'archive = "tiny"\nversion = "9.9"\n')   # ahead of what's released, as it is while somebody works on the next one
     write(tiny / "module.jai", "TINY :: 1;\n")
 
 shims = scratch / "shims"
@@ -139,7 +139,7 @@ USUAL = [("tiny", None), ("tiny/module.jai", b"not used"), (INSIDE + ARCHIVE, GO
 def release(entries, listed=None, version="1.0"):
     data = package(entries)
     write(releases / f"tiny-{version}" / ASSET, data)
-    write(tiny / "tools" / "prebuilts.sha256", f"{listed or hashlib.sha256(data).hexdigest()}  {ASSET}\n{'0' * 64}  tiny-another-platform.tar.gz\n")
+    write(tiny / "tools" / "prebuilts.sha256", f"{listed or hashlib.sha256(data).hexdigest()}  {ASSET}\n{'0' * 64}  tiny-another-platform.tar.gz\n{'0' * 64}  tiny-{version}.json\n")
 
 def clear():
     if (tiny / "lib").exists() or (tiny / "lib").is_symlink():
@@ -1006,6 +1006,38 @@ def results_of(ran):
         if m: found[m[2]] = (m[1], m[3] or "")
     return found
 
+# Examples in doc comments: one that's right, one that doesn't compile, one that fails, one that's only type-checked, one that ends early, one to skip, and one that can't be taken. They begin at line 4.
+DOCS = """// ```jai
+// assert(OUTCOMES == 1);
+// ```
+A :: 1;
+// ```jai
+// assert(nothing_is_called_this == 1);
+// ```
+B :: 1;
+// ```jai
+// assert(OUTCOMES == 2);
+// ```
+C :: 1;
+// ```jai no_run
+// assert(OUTCOMES == 2);
+// ```
+D :: 1;
+// ```jai
+// exit(0);
+// ```
+E :: 1;
+// ```jai,ignore
+// nonsense
+// ```
+F :: 1;
+// ````jai
+// assert(OUTCOMES == 1);
+// ````
+G :: 1;
+"""
+DOC_RESULTS = [("PASS", 4, ""), ("FAIL", 8, "it doesn't compile"), ("FAIL", 12, "without a result"), ("PASS", 16, "type-checked"), ("FAIL", 20, "ended early"), ("SKIP", 24, "it says ignore"), ("FAIL", 28, "4 backticks")]
+
 PROGRAMS_PASSED = ["with_output", "with_code", "either_output", "below/deeper", "below/and/deeper", "told_to_wait"]
 PROGRAMS_FAILED = {"wrong_output": 'its stdout isn\'t as expected, first at line 2: "b", not "c"', "wrong_error": "its stderr isn't as expected", "wrong_code": "ended with exit code 3, not 0",
                    "no_last_line_end": "its stdout isn't as expected", "one_line_end_too_many": "its stdout isn't as expected", "slow": "timed out after 1 s", "strange": "doesn't know only(.LINUX)", "no_program": "it doesn't compile"}
@@ -1061,7 +1093,7 @@ def tests():
     name = "outcomes"
     folder = repo / "libs" / name
     write(folder / "jai-libs.toml", 'version = "1"\n')
-    write(folder / "module.jai", "OUTCOMES :: 1;\nsomeone_elses :: () { p: *int; p.* = 1; } @test\n")
+    write(folder / "module.jai", "OUTCOMES :: 1;\nsomeone_elses :: () { p: *int; p.* = 1; } @test\n#import \"Basic\";\n" + DOCS)
     write(folder / "tests" / "outcomes.jai", OUTCOMES)
     programs(folder)
     write(folder / "tests" / "compile_fail" / "bad.jai", "main :: () { nonsense; }\n")
@@ -1076,8 +1108,11 @@ def tests():
     check(ran.code != 0 and ran.done, "with failures, it gets to the end and the compiler exits with an error", ran.out)
     for n, text in PROGRAMS_FAILED.items():
         check(any(line.startswith(f"FAIL program libs/outcomes/tests/{n}.jai: ") and text in line for line in ran.results.splitlines()), f"{n}: FAIL {text}", ran.results)
+    docs = re.findall(r"(?m)^(PASS|FAIL|SKIP) doc example libs/outcomes/module\.jai:(\d+)(?:: (.*))?$", ran.results)
+    check([(kind, int(line)) for kind, line, _ in docs] == [(kind, line) for kind, line, _ in DOC_RESULTS] and all(wanted in text for (_, _, text), (_, _, wanted) in zip(docs, DOC_RESULTS)), "examples in doc comments, of every kind", docs)
+    check("outcomes-module-line-8.jai:9" in ran.out, "what doesn't compile is named with its own line", ran.out)
     for n in PROGRAMS_PASSED: check(f"PASS program libs/outcomes/tests/{n}.jai" in ran.results.splitlines(), f"{n}: PASS", ran.results)
-    check(f"DONE test {name}: {len(PASSED) + len(PROGRAMS_PASSED)} passed, {len(FAILED) + len(PROGRAMS_FAILED)} failed, {len(SKIPPED)} skipped, 0 not possible here yet" in ran.results, "it counts them all", ran.results[-300:])
+    check(f"DONE test {name}: {len(PASSED) + len(PROGRAMS_PASSED) + 2} passed, {len(FAILED) + len(PROGRAMS_FAILED) + 4} failed, {len(SKIPPED) + 1} skipped, 0 not possible here yet" in ran.results, "it counts them all", ran.results[-300:])
     check("THIS MUST NOT BE PRINTED" not in ran.out and "CLEANED UP" in ran.out and "IT WENT ON" in ran.out, "`require` ends a test, after its cleanups, and in a subtest only that")
     if JACKET: against_jacket(folder, found)
     listed = ran.out[ran.out.rindex(" failed:\n"):]
@@ -1088,6 +1123,7 @@ def tests():
     check(not list(runs[0].glob("t/late*")), "what a test left running is stopped, when it passes and when it times out", list(runs[0].glob("t/late*")))
 
     shutil.rmtree(folder / "tests")
+    write(folder / "module.jai", "OUTCOMES :: 1;\n")   # without the examples
     write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\npasses :: () { expect(true); } @test\n')
     passes("only passing tests", build("test", name))
     check([p.name for p in (folder / ".build").iterdir()] == ["run.lock"], "then only the lock's file stays", list((folder / ".build").iterdir()))

@@ -39,7 +39,7 @@ run_test_program :: (job: Job) -> Ended {
         // Before it's reaped. If it's still running this ends it, and otherwise only what it left.
         why_not := end_started(*started);
         if why_not.count ended.note = tprint("what the test may have left running goes on: %", why_not);
-        if why_not.count && state == .RUNNING { ended.how = .SIGNALED; return ended; }   // waiting for it could take for ever
+        if why_not.count && state == .RUNNING { ended.how = .LOST; return ended; }   // waiting for it could take for ever
         status: s32;
         INTERRUPTED :: 4;
         while c_waitpid(cast(s32) started.id, *status, 0) < 0 && Posix.errno() == INTERRUPTED {}
@@ -47,7 +47,7 @@ run_test_program :: (job: Job) -> Ended {
         signal := status & 0x7f;
         ended.how = ifx signal then .SIGNALED else .EXITED;
         ended.code = ifx signal then signal else (status >> 8) & 0xff;
-        if state == .NOT_OURS { ended.how = .SIGNALED; ended.code = 0; }   // somebody else reaped it, and how it ended is lost
+        if state == .NOT_OURS { ended.how = .LOST; ended.code = 0; }   // somebody else reaped it
         ended.output = text_printed(job.output_file);
         ended.error  = text_printed(job.error_file);
     }

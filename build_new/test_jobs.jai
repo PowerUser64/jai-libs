@@ -8,7 +8,7 @@ Job :: struct {
 }
 
 Ended :: struct {
-    how: enum { NOT_STARTED; EXITED; SIGNALED; };
+    how: enum { NOT_STARTED; EXITED; SIGNALED; LOST; };   // LOST: somebody else took its exit code, or it couldn't be ended
     code: s32;            // the exit code, or the signal
     timed_out: bool;
     output, error: string;
@@ -79,12 +79,13 @@ read_ended :: (text: string, results: [] Ended, told: [] bool) -> ok: bool {
         }
         left = from(left, line_end + 1);
         number := numbers[0];
-        if number >= results.count || told[number] || numbers[1] > 2 || numbers[3] > 1 return false;
+        if number >= results.count || told[number] || numbers[1] > 3 || numbers[3] > 1 return false;
         e := *results[number];
         if numbers[1] == {
             case 0; e.how = .NOT_STARTED;
             case 1; e.how = .EXITED;
             case 2; e.how = .SIGNALED;
+            case 3; e.how = .LOST;
         }
         e.code = cast,no_check(s32) numbers[2];
         e.timed_out = numbers[3] == 1;
@@ -126,6 +127,7 @@ how_it_failed :: (e: Ended, timeout_s: int) -> string {
     if e.timed_out           return tprint("it was stopped after % s, with what it had started", timeout_s);
     if e.how == .NOT_STARTED return "it was built, and couldn't be started";
     if e.how == .SIGNALED    return tprint("it was ended by signal %", e.code);
+    if e.how == .LOST        return "how it ended was lost";
     if e.code                return tprint("it ended with exit code %", exit_code_text(e.code));
     return "";
 }

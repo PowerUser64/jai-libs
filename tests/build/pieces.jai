@@ -11,6 +11,7 @@
 #load "../../build_new/program_header.jai";
 #load "../../build_new/test_notes.jai";
 #load "../../build_new/test_jobs.jai";
+#load "../../build_new/test_verdict.jai";
 #load "../../build_new/doc_examples.jai";
 
 #run {
@@ -20,6 +21,7 @@
     job_texts();
     ended_texts();
     examples();
+    verdicts();
     print("DONE pieces: % checks, % failed\n", checks, failures);
     if failures compiler_report("checks failed");
 }
@@ -212,6 +214,58 @@ examples :: () {
     program := text_of_doc_program(string.["a.jai", "", "c.jai"], bool.[true, true, false]);
     check(holds(program, "Doc_0 :: #import,file \"a.jai\";") && holds(program, "if name == \"0\" Jai_Libs_Testing.testing_example(Doc_0.jai_libs_example);") && !holds(program, "Doc_1"), "the program with them: %", program);
     check(holds(program, "if name == \"not run\" Doc_2.jai_libs_example(null);") && !holds(program, "name == \"2\""), "one that's only type-checked is named in it, and never run: %", program);
+}
+
+Verdict_Case :: struct { note: string; how: string; code: s32; output, error: string; wanted: Verdict; says: string; }   // `how` is exited, signalled, not started, lost or timed out
+
+SAID_PASS :: "printed\n@@test 7-1 pass\n";
+SAID_FAIL :: "@@test 7-1 check failed at t.jai:3:4: too large\n@@test 7-1 fail 1 too large\n";
+
+VERDICT_CASES :: Verdict_Case.[
+    .{"", "exited",       0, SAID_PASS, "", .PASS, ""},
+    .{"", "exited",       0, "@@test 7-1 skip no model\n", "", .SKIP, "no model"},
+    .{"", "exited",       1, SAID_FAIL, "", .FAIL, "too large"},
+    .{"", "exited",       0, SAID_FAIL, "", .FAIL, "too large"},
+    .{"", "exited",       0, "@@test 8-1 pass\n", "", .FAIL, "ended early"},             // another run's mark
+    .{"", "exited",       0, "", "",        .FAIL, "ended early"},
+    .{"", "exited",       3, SAID_PASS, "", .FAIL, "exit code 3 after its result"},
+    .{"", "signalled",   11, "", "",        .FAIL, "ended by signal 11"},
+    .{"", "timed out",    9, SAID_PASS, "", .FAIL, "timed out after 120 s"},
+    .{"", "not started",  0, "", "",        .FAIL, "couldn't be started"},
+    .{"", "lost",         0, SAID_PASS, "", .FAIL, "how it ended isn't known"},
+    .{"should_fail", "exited",      1, SAID_FAIL, "", .PASS, ""},
+    .{"should_fail", "signalled",  11, "", "",        .PASS, ""},
+    .{"should_fail", "exited",      0, SAID_PASS, "", .FAIL, "it should fail, and didn't"},
+    .{"should_fail", "exited",      0, "", "",        .FAIL, "ended early"},
+    .{"should_fail", "timed out",   9, "", "",        .FAIL, "timed out"},
+    .{"should_fail", "not started", 0, "", "",        .FAIL, "couldn't be started"},
+    .{"should_fail", "lost",        0, "", "",        .FAIL, "how it ended isn't known"},   // which counted as a crash once, and passed
+    .{"should_fail(\"large\")", "exited",    1, SAID_FAIL, "", .PASS, ""},
+    .{"should_fail(\"small\")", "exited",    1, SAID_FAIL, "", .FAIL, "without saying \"small\""},
+    .{"should_fail(\"small\")", "signalled", 6, "small\n", "", .FAIL, "without saying"},    // it only printed it
+    .{"should_fail(\"small\")", "signalled", 6, "", "too small\n", .PASS, ""},
+    .{"should_fail(\"small\")", "lost",      0, "", "too small\n", .FAIL, "isn't known"},
+];
+
+verdicts :: () {
+    for VERDICT_CASES {
+        e: Ended;
+        e.code = it.code;
+        e.output = it.output;
+        e.error = it.error;
+        e.timed_out = it.how == "timed out";
+        if it.how == { case "exited"; e.how = .EXITED; case "signalled"; e.how = .SIGNALED; case "timed out"; e.how = .SIGNALED; case "not started"; e.how = .NOT_STARTED; case "lost"; e.how = .LOST; }
+        notes: [..] string;
+        if it.note.count array_add(*notes, it.note);
+        verdict, text := verdict_of(read_notes(notes, "LINUX"), e, "7-1");
+        check(verdict == it.wanted && holds(text, it.says), "case %, @% and %: % \"%\"", it_index, it.note, it.how, verdict, text);
+    }
+    check(unknown_end("the test runner didn't say") == "how it ended isn't known: the test runner didn't say", "one that the runner never told of");
+    lost: Ended;
+    lost.how = .LOST;
+    list: [1] Ended;
+    told: [1] bool;
+    check(read_ended(text_of_ended(0, lost), list, told) && told[0] && list[0].how == .LOST, "one that's lost comes back from the runner as that");
 }
 
 main :: () {}
