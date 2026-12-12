@@ -176,7 +176,7 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 74 | Forms that audio-plugin depends on | OK (trial) | `libs/audio-plugin`, `bindings/vst3` |
 | 75 | What a build and its test programs can do | mostly OK (probes); looking at several programs in turn: no answer yet | `build_new.jai` |
 | 76 | The type of a number with a point | It depends on the number (probes): `0.1` is a `float32`, and `2147483648.0` and `0.12345678` are `float64` | staffpad-timestretch |
-| 77 | `sqrt` of infinity, of a negative number and of -0 | AVOID (probes: a NaN, 0 and 0) | not searched for |
+| 77 | `sqrt` of infinity, of a negative number and of -0 | AVOID (probes: a NaN, 0 and 0) | dsp `rbj_q_from_slope`: changed on `ci/round12-singles` |
 | 78 | `cast,force` between a float and an integer | AVOID (trial, inferred: it converts the number) | dsp `filter_design.jai`, llvm-faust's tests |
 | 79 | `NAME :: #ifx ...` outside a procedure | AVOID (trial) | the tests of git2 and shell |
 | 80 | `#run` in a procedure's arguments or results | AVOID (trial) | sqlite/orm |
@@ -936,9 +936,10 @@ and pass their tests. dsp (55 to 57) compiles but for what's in 69 and one line 
 All **verified (official compiler library trial report, round 11, 2026-12-12, linux-x64)** by the compiler's message, unless it says otherwise. What to write instead hasn't run there, unless it says so.
 
 - **77. `sqrt` outside the positive numbers.** **Verified (official compiler probe report round 11, 2026-12-12, linux-x64; probes `math_sqrt_float32` and `math_sqrt_float64`):** `sqrt(infinity)` is a NaN, `sqrt(-1)` is 0, and `sqrt(-0.0)` is 0 with the other sign. C gives infinity, a NaN and -0. A NaN comes out as a NaN. Both sizes do it.
-  **Instead:** ask for the sign and for infinity before the call. Code that finds a negative number by its root being a NaN finds nothing there. Nobody has searched these libraries for that.
+  **Instead:** ask for the sign and for infinity before the call. Code that finds a negative number by its root being a NaN finds nothing there. The libraries but shell were searched. One relied on it, dsp's `rbj_q_from_slope`: with a slope that isn't possible,
+  `design_rbj` would return a filter that rings for ever, and no error (inferred, and seen on Jacket with such a `sqrt`). It's changed on `ci/round12-singles`, and that hasn't run there.
 - **78. `cast,force` between a float and an integer.** `cast,force(u32) f`, of a `float32` that a compiled procedure returned for 0.1, is 0, where its bits are 0x3DCCCCCD (llvm-faust's `tests/builders.jai:300`: "got 0, expected 1036831949"). `cast,force(u64)` of -0.0 isn't 0x8000000000000000 either (line 173).
-  **Inferred (round 11):** it converts the number, as a plain cast does. On Jacket it takes the bits. **Instead:** `(cast(*u32) *f).*`, with `f` in a variable: OK there (probes `nan_*`).
+  **Inferred (round 11):** it converts the number, as a plain cast does. On Jacket it takes the bits. **Instead:** `(cast(*u32) *f).*`, with `f` in a variable: OK there (probes `nan_*`). dsp's `signbit` is changed that way on `ci/round12-singles`. No filter was wrong, as the designs use both roots.
 - **79. `#ifx` outside a procedure.** `NAME :: #ifx OS == .WINDOWS then "git.exe" else "git";`: "Internal compiler error: '#ifx' is not yet supported in non-imperative scopes." **Instead:** `#if OS == .WINDOWS NAME :: "git.exe"; else NAME :: "git";`, which the libraries have in many places that compile there.
 - **80. `#run` among arguments or results.** `id_of :: (row: $T) -> Orm_Id(T, #run orm_key_type(T))`: "#run and #assert are not currently supported inside argument or return blocks. We may enable this in the future if implementation details allow."
 - **81. Notes with a space.** `@json(rename="my key")`: "Newline in string constant!", on the line after. `@default('a default')`: "Semicolon expected after expression", at `default'`. The probe `note_quoted_text` says the first too. **Inferred (round 11):** a note ends at the first space, also inside quotes

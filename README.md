@@ -119,7 +119,7 @@ This says what happened on the official compiler the last time each was tried, w
 - **llvm-faust:** it compiled code and ran it, with an archive that wasn't published then. Two tests failed, because of how they read a number.
 - **opus:** the library's own tests passed. The test that uses it together with ffmpeg didn't compile.
 - **testkit:** one test failed, because of a number in the test.
-- **uniform:** its answers were right. One test failed, which says that memory may stay allocated after a very large pattern is closed.
+- **uniform:** its answers were right. One test failed, because of how it counted memory.
 
 ❌, where little or nothing compiled:
 
