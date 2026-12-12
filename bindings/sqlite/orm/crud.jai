@@ -882,6 +882,8 @@ append_column_bind :: (b: *String_Builder, T: Type, c: Model_Column, position: i
         print_to_builder(b, "err = bind_json(s, %, value.%, %); if err.kind return err;\n", position, c.member, quoted(label_of(T, c)));
     } else if auto_key {
         print_to_builder(b, "if value.% == 0 err = bind(s, %, SQL_NULL); else err = bind_value(s, %, value.%);\nif err.kind return err;\n", c.member, position, position, c.member);
+    } else if c.class == .ENUM && !c.as_text {
+        print_to_builder(b, "err = bind_enum_number(s, %, value.%, %); if err.kind return err;\n", position, c.member, quoted(label_of(T, c)));
     } else {
         print_to_builder(b, "err = %(s, %, value.%); if err.kind return err;\n", binder, position, c.member);
     }

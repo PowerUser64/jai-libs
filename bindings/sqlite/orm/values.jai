@@ -215,6 +215,21 @@ bind_enum_text :: (s: Sqlite_Stmt, index: int, value: $V) -> Sqlite_Error {
     }
 }
 
+// An enum for a column of its numbers. One without a name couldn't be read again: see read_value.
+bind_enum_number :: (s: Sqlite_Stmt, index: int, value: $V, label: string) -> Sqlite_Error {
+    SHAPE :: #run shape_of(type_info(V));
+    #if SHAPE == .NULLABLE {
+        if value.has_value return bind_enum_number(s, index, value.value, label);
+    } else #if SHAPE == .VARIANT {
+        Base :: #run base_type(type_info(V));
+        return bind_enum_number(s, index, cast(Base) value, label);
+    } else #if SHAPE == .ENUM {
+        raw: s64 = cast,no_check(s64) value;
+        if !enum_has_value(type_info(V), raw) return orm_error(.MISMATCH, tprint("%: % is not a value of %, so the row couldn't be read again", label, raw, V));
+    }
+    return bind_value(s, index, value);
+}
+
 // An enum for a comparison with one inside JSON, where it's stored by name.
 bind_json_enum :: (s: Sqlite_Stmt, index: int, value: $V, $enums: Json.Json_Enums) -> Sqlite_Error {
     #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
@@ -240,12 +255,17 @@ orm_error :: (code: Sqlite_Error_Kind, message: string) -> Sqlite_Error {
 // Adds the SQL to a message, for failures to prepare or run a generated statement.
 with_sql :: (err: Sqlite_Error, sql: string) -> Sqlite_Error {
     if !err.kind || err.kind == .DONE return err;
-    // What the ORM's own SQL found: see checked_for_member.
-    OWN :: "bad JSON path: 'orm: ";
-    if begins_with(err.message, OWN) return orm_error(.MISMATCH, replace(slice(err.message, OWN.count, err.message.count - OWN.count - 1), "''", "'",, temp));
-    out := err;
+    out := without_path_error(err);
+    if out.message != err.message return out;
     out.message = tprint("% (in: %)", err.message, sql);
     return out;
+}
+
+// What the ORM's own SQL found, without the words around it: see error_where.
+without_path_error :: (err: Sqlite_Error) -> Sqlite_Error {
+    OWN :: "bad JSON path: 'orm: ";
+    if !begins_with(err.message, OWN) return err;
+    return orm_error(.MISMATCH, replace(slice(err.message, OWN.count, err.message.count - OWN.count - 1), "''", "'",, temp));
 }
 
 // A string or [] u8, seen as bytes: they share a layout. In place, so one procedure serves every member.

@@ -159,7 +159,7 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@as_text` | enum member | Store the name rather than the number. Renaming a value is then a data migration |
 | `@as_blob` | `[N] int or float` member | A little-endian blob with a length check |
 | `@json` | member | JSON text with a `json_valid` check. Filters can reach inside it. See [JSON columns](#json-columns) |
-| `@u64_bits` | `u64` member | Store the bit pattern: SQLite has 2^64-1 as -1. Such a column works with `==`, `!=`, `in`, `&`, `\|` and `~`. Its order, and counting with it, would be wrong from 2^63 on, so that stops the build. What is left under a mask that can't have the top bit is a number like any other: `(it.n & 7) > 1`. The mask has to be written as a number, or be a small unsigned member: of a constant with a name, or a variable, the filter doesn't know the value. `it.n += 1` in an update works, but not from below 2^63 to it or past it, or back, which is an error. To order by it: `order_by = #code .[sql("%(it.n) < 0"), sql("%(it.n)")]`. Without the note, a `u64` is a compile error |
+| `@u64_bits` | `u64` member | **Use an `s64` unless you need all 64 bits,** as for a hash or a set of flags: SQLite has no integers of 2^63 or more. With the note the bits are stored, and 2^64-1 is -1 in SQLite. A filter can compare such a column with `==`, `!=` and `in`, also under a mask, as in `(it.flags & 4) != 0`, and an update can set it. Anything else stops the build: count in your code, or write `sql("...")`. Without the note, a `u64` is a compile error |
 | `@renamed_from(old)` | member | Tells the planner this is a rename. Renames are never guessed |
 | `@vector(N,cos)`, `@vector(N,l2)` | `[N] float32` member | Stored in a vec1 table of its own and searchable with `nearest_models`: see [Vector members](#vector-members). Add `,none` for an index of `none`. Works inside `using` and `@flatten` structs |
 | `@vector_filter` | member of a model with `@vector` | A copy of the column in each vector table, so that `nearest_models` filters on it during the search: see [Filters during the search](#filters-during-the-search) |
@@ -171,7 +171,7 @@ Member types:
 | Jai | Stored | Notes |
 |---|---|---|
 | Integers, `bool` | INTEGER | A value too big for the member is an error when read |
-| `float64`, `float32` | REAL | NaN is NULL to SQLite, so it fails `NOT NULL`, and a filter given one is an error. Infinity works |
+| `float64`, `float32` | REAL | **Prefer `float64`,** which SQLite has itself. A `float32` is stored as the `float64` equal to it, so in SQL 0.1 is 0.10000000149011612, and what an update works out is rounded in SQL. NaN is NULL to SQLite, so it fails `NOT NULL`, and a filter given one is an error. Infinity works |
 | `string`, `[] u8` | TEXT, BLOB | Embedded NUL round-trips. Empty isn't NULL |
 | `[N] u8` | BLOB | Length checked by a `CHECK` and on read |
 | `enum`, `enum_flags` | INTEGER, or TEXT with `@as_text` | A number or name that isn't in a plain enum is an error when read |
@@ -253,7 +253,7 @@ Options combine with commas. An option that isn't in the table, or that is for a
 
 ### JSON of any shape
 
-An `Orm_Json` holds whatever JSON is there, as a `@json` column or anywhere inside one. Its zero value is `null`. In an update, what it holds can be given to a column, as in `it.small = it.data.n`: a value that the member can't hold is an error, and for a blob or a codec the build stops. `it.data = it.data.part` stores that part. To count with a text, as in `it.n = it.data.n + 1` where it holds "a", is an error in an update. In a filter, and after `coalesce` in an update too, as in `coalesce(it.data.n, 5) + 1`, SQLite takes it for 0, or for the number it starts with, so look at what is there first: `sql("json_type(%(it.data), '$.n') = 'integer'")`.
+An `Orm_Json` holds whatever JSON is there, as a `@json` column or anywhere inside one. Its zero value is `null`. In an update, what it holds can be given to a column, as in `it.small = it.data.n`: a value that the member can't hold is an error, and for a blob or a codec the build stops. `it.data = it.data.part` stores that part. **A filter or an update can't count with it:** `it.data.n + 1`, `abs`, `sum` and the like stop the build, as it may hold a text, and SQLite counts with one as 0. Read the rows and count in your code, or keep the number in a `@json` struct or a column of its own.
 
 ```jai
 Event :: struct @table(events) {
@@ -497,6 +497,8 @@ the rest still commits. Check it: `value, e := insert_id(...); if e.kind { err =
 doesn't matter, say so: `unchecked_write(insert_id(...))`.
 ```
 
+**The check is a help, not a promise.** It follows names through the text of the body, so it can miss a write: [what it can't see](#what-the-check-cant-see) lists what's known. With the official compiler it doesn't run at all.
+
 The writes are `insert`, `insert_id`, `upsert`, `insert_many`, `insert_or_ignore`, `update`, `update_where`, `update_all`, `delete`, `delete_by_id`, `delete_where`, `delete_all`, `create_table`, `create_tables`, `migrate` and `apply_plan`, anywhere in the body, including nested blocks, loops and `defer`.
 
 | In a body | |
@@ -610,7 +612,7 @@ applied, err := migrate(db, MIGRATIONS);                  // Runs what's new, in
 states, err2 := migration_status(db, MIGRATIONS);         // PENDING, APPLIED, MODIFIED, MISSING, OUT_OF_ORDER.
 ```
 
-Each file runs in one `BEGIN IMMEDIATE`, and rolls back whole on failure, along with any code given for it (below). They're forward-only, with no down files. A ledger table, `orm_migrations`, records a digest of each, and `migrate` refuses to start if a file changed after it ran (`migration 0002_age.sql was edited after it ran`), if one this program doesn't have has run, or if a new one sorts before one that has. Racing connections each take the lock and look again, so a migration runs once. A bad file name or repeated number is a compile error.
+Each file runs in one `BEGIN IMMEDIATE`, and rolls back whole on failure, along with any code given for it (below). They're forward-only, with no down files. A ledger table, `orm_migrations`, records a digest of each, and `migrate` refuses to start if a file changed after it ran (`migration 0002_age.sql was edited after it ran`), if one this program doesn't have has run, or if a new one sorts before one that has. Racing connections each take the lock and look again, so a migration runs once. The others wait for their busy timeout, 5 seconds unless you gave `open_database` another, and then fail with `.BUSY`, having changed nothing. A migration of many rows, or a busy disk, can take longer: give `busy_milliseconds = 60000` where that may be. A bad file name or repeated number is a compile error.
 
 `-- orm: foreign-keys-off` as a file's first line turns foreign keys off around its transaction, which is what a table rebuild needs, and checks them before committing. `-- orm: no-transaction` runs it outside a transaction, where a failure may leave it half done.
 
@@ -624,6 +626,8 @@ applied, err := migrate(db, MIGRATIONS, code = Orm_Migration_Code.[.{3, fill_sor
 
 Migration 3 still needs its numbered file, which marks its place in the order and may be only a comment. The digest covers the file, so changing the procedure later isn't noticed. Keep such a procedure working against the schema as of its migration: it shouldn't use the models, which describe the latest one. `check_migrations` replays the SQL alone.
 
+**Back up the database before you change the schema of one with data you need.** `backup(source, destination)` copies it while it's in use. No database of anybody else has been through this yet.
+
 **The planner writes those files for you.** It compares models with a live database, and changes nothing:
 
 ```jai
@@ -633,7 +637,7 @@ for plan.steps print("% %\n  %\n", it.kind, it.note, it.sql);
 //   ADD_COLUMN    ALTER TABLE "accounts" ADD COLUMN "age" INTEGER NOT NULL DEFAULT 18
 //   RENAME_COLUMN from mail. ALTER TABLE "accounts" RENAME COLUMN "mail" TO "email"
 //   DROP_COLUMN   column bio would be dropped, losing its data
-//   REBUILD       accounts: email changes type from TEXT to BLOB
+//   REBUILD       accounts: email becomes nullable
 //   BLOCKED       nick is NOT NULL with no @default, so existing rows would have no value
 
 text := plan_as_sql(plan);                                // A migration file. Review it, and commit it.
@@ -644,9 +648,43 @@ err = check_schema(db, SCHEMA);                           // An error unless the
 
 `apply_plan` runs the whole plan in one transaction, or changes nothing. It's never run for you: there's no automatic sync at startup.
 
-A rebuild follows SQLite's twelve-step procedure, and `foreign_keys = OFF` comes **before** `BEGIN`, since it does nothing inside a transaction and dropping the old table would otherwise cascade away every child row. The tests show both ways of losing them, and the way that doesn't. Indexes and triggers come back, as does `AUTOINCREMENT`, with the last id it gave out, views keep working, `foreign_key_check` runs before the commit, and foreign keys are restored even on failure. A conversion that can't succeed, like NULLs into `NOT NULL` or text into a `STRICT` blob, fails with the data as it was. It refuses to run inside an open transaction.
+A rebuild follows SQLite's twelve-step procedure, and `foreign_keys = OFF` comes **before** `BEGIN`, since it does nothing inside a transaction and dropping the old table would otherwise cascade away every child row. The tests show both ways of losing them, and the way that doesn't. Indexes and triggers come back, as does `AUTOINCREMENT`, with the last id it gave out, views keep working, `foreign_key_check` runs before the commit, and foreign keys are restored even on failure. The copy is compared with the old table before that goes, so every kept value is as it was. What can't be copied, like NULLs into `NOT NULL`, fails with the data as it was. It refuses to run inside an open transaction.
 
 What a model can't say goes with the old table: a `CHECK` of yours, a `COLLATE` and generated columns. The plan's note says which the table has, so read it before you allow a `REBUILD`.
+
+#### What a plan doesn't do
+
+A plan copies values. It never makes other ones of them, so these are `BLOCKED`, and you write the migration:
+
+- **A column that changes its type,** but for INTEGER and REAL, whose numbers have to stay equal. An enum that gets `@as_text`, or loses it, is one. Add a column, fill it, and give it the old one's name:
+
+  ```sql
+  ALTER TABLE customers ADD COLUMN level_name TEXT NOT NULL DEFAULT '';
+  UPDATE customers SET level_name = CASE level WHEN 0 THEN 'LOW' WHEN 1 THEN 'HIGH' END;
+  ALTER TABLE customers DROP COLUMN level;
+  ALTER TABLE customers RENAME COLUMN level_name TO level;
+  ```
+
+  A number without a name becomes NULL there, and fails. A plan afterwards takes the `DEFAULT ''` away.
+- **A reference to another key,** as when `teams` gets an `id` and `players.team` was its code. Make both tables again, and join them by the old key:
+
+  ```sql
+  -- orm: foreign-keys-off
+  CREATE TABLE new_teams (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL) STRICT;
+  INSERT INTO new_teams (code, name) SELECT code, name FROM teams;
+  CREATE TABLE new_players (id INTEGER PRIMARY KEY, name TEXT NOT NULL, team INTEGER NOT NULL REFERENCES new_teams(id) ON DELETE CASCADE) STRICT;
+  INSERT INTO new_players (id, name, team) SELECT p.id, p.name, t.id FROM players AS p LEFT JOIN new_teams AS t ON t.code = p.team;
+  DROP TABLE players;
+  DROP TABLE teams;
+  ALTER TABLE new_teams RENAME TO teams;
+  ALTER TABLE new_players RENAME TO players;
+  ```
+
+  Indexes and triggers go with the old tables, so write them again. `check_schema(db, SCHEMA)` says what's missing.
+
+It compares what SQLite stores, not what your program means by it. A `u8` that was an `s64`, seconds that become milliseconds, or an enum whose numbers are given out anew are no change to it.
+
+A plan is for the schema it was made from. If that has changed since, `apply_plan` changes nothing, and a migration file made from it stops at a table that has other columns. Make a new plan.
 
 The planner doesn't notice a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints, but for one that [it made itself by mistake](#breaking-changes). A trigger that uses a dropped column makes the rebuild fail safely, and you'd rewrite it by hand.
 
@@ -656,7 +694,6 @@ The planner doesn't notice a table removed from your models, leaves alone indexe
 - A foreign key from an `Orm_Id(T)` needs `T` to have a one-column integer or text key. Composite foreign keys are raw SQL.
 - `@vector` models need an integer key.
 - `@as_text` enums can't be used with `in`.
-- An enum value that has no name is stored by an update in a column of numbers, as in `it.size = x` with such an `x`, and then the row can't be read. Check a value that comes from outside first.
 - A filter that needs a subquery or a join is raw SQL, through `fetch` or `sql("...")`, or `sql_condition` when building one at run time. So is a `GROUP BY`: `fetch` into a struct with a member per result column, and `fetch_checked` checks that while compiling.
 - Full-text search is SQL too: create the FTS5 table and its triggers in a migration, and read through `fetch`, or `sql("%(it.id) in (select rowid from notes_fts where body match %q)")`. Quote a user's words as FTS5 strings, or a word like `AND` is an operator.
 - The `for` iterators `each` and `transaction` need a plain import, or a local `using`. Every other name stays out of your way: types carry the `Orm_` prefix, so a program can declare its own `Id`, `Nullable`, `Database` or `Migration`.
@@ -719,11 +756,13 @@ Compile errors land on your line, except one kind: a mistake **inside** a parame
 - **A `#type,distinct` of `u64` needs `@u64_bits`,** as a `u64` does, or the build stops. It was stored as its bits without a word. The note changes nothing in the table.
 - **Two [codecs](#codecs) of different types can't be compared,** nor one after `coalesce` with a value of another type. No rows matched, or with `!=`, all.
 - **`find` by key, `delete_by_id`, `limited` and `some` are macros,** to see a constant of 2^63 or more before it turns into a negative number. `delete_by_id(db, T, 0xffff_ffff_ffff_ffff)` deleted the row with the id -1. They can't be passed as procedures.
-- **A `@u64_bits` column can't be ordered or counted with any more:** `<`, `between`, `min`, `max`, `order_by`, `sum`, `avg`, `abs`, `+`, `-`, `*`, `/`, `%` and `>>` stop the build, and in a dynamic filter `<` and `sorted` are errors. They took a number of 2^63 or more for a negative one, in a `delete_where` too. For a number that never gets there, use an `s64`: what is stored is the same, so only the member's type changes. `it.n += 1`, `-=` and `*=` in an `update_where` work as long as they don't cross 2^63, which is an error. A mask that can't have the top bit makes a number of it, as in `(it.n & 7) > 1`.
+- **A `@u64_bits` column can't be ordered or counted with any more:** `<`, `between`, `min`, `max`, `order_by`, `sum`, `avg`, `abs`, `+`, `-`, `*`, `/`, `%` and `>>` stop the build, and in a dynamic filter `<` and `sorted` are errors. They took a number of 2^63 or more for a negative one, in a `delete_where` too. For a number that never gets there, use an `s64`: what is stored is the same, so only the member's type changes. `it.n += 1`, `|`, `~`, `<<` and an order under a mask, `(it.n & 7) > 1`, stop the build too. `(it.n & 4) != 0` works.
 - **An update that gives a number the member can't hold is an error.** `it.small += 10` stored 260 in a `u8`, and then every `select` with that row failed. To find such rows: `select id from t where small not between 0 and 255`.
+- **An enum value without a name isn't stored in a column of numbers.** `insert_id` and `update_where` took it, and then the row couldn't be read. An enum whose values start at 1 needs one before the row is inserted.
+- **`apply_plan` refuses more.** A column that changes its type, such as an enum that gets `@as_text`, and a reference to another key are `BLOCKED`. Their values were copied as they were, so rows could belong to other parents, or not be readable. A plan made before the schema changed isn't applied, as it dropped a column that had come since. See [what a plan doesn't do](#what-a-plan-doesnt-do).
 - **A NaN given to a filter is an error.** It's NULL to SQLite, so `it.d != x` and `!(it.d < x)` found no rows with one, where Jai has them true for each.
 - **`length` of a text with a zero byte is an error.** It was the length up to there.
-- **A `@u64_bits` column can't be compared with a signed or a float column,** or set from one: 2^64-1 was equal to -1. With another `u64`, a `length`, a smaller unsigned member, in JSON too, or the `Orm_Id` of a `u64` key it works.
+- **A `@u64_bits` column can't be compared with a signed or a float column,** or set from one: 2^64-1 was equal to -1. With another `u64`, a smaller unsigned member or the `Orm_Id` of a `u64` key it works.
 - **A negative number is no `u64`.** With a `u64` key or a `@u64_bits` column, `find(db, T, n)`, `delete_by_id(db, T, n)` and `it.n == n` with an `n` of -1 found, or deleted, the row with 2^64-1, which has the same bits. A variable below zero finds none now, writing one is an error, and a constant stops the build. Where you keep such a key in an `s64` for its bits, give `cast,no_check(u64) n`. An `Orm_Id` has the bits of its row's key, and works as before.
 - **A `@default` without a value used to do nothing.** It's the initializer now, so a table made before has no default there. `plan_schema` makes it again.
 - **An index with a `WHERE` isn't the model's,** even with its name and columns, so `check_schema` fails for it and `plan_schema` has a `CHANGE_INDEX` that makes it one of all rows. Give your own another name to keep it.

@@ -82,7 +82,8 @@ load_migrations :: (folder: string, loc := #caller_location) -> [] Orm_Migration
 // missing from the list, or a new one sorts before a recorded one, since those mean this database and this program
 // disagree about history: `allow_modified` and `allow_out_of_order` override.
 //
-// Two connections can race: each takes the write lock and looks again, so a migration runs once. Set a busy timeout.
+// Two connections can race: each takes the write lock and looks again, so a migration runs once. The others wait as long as their busy timeout, and then fail with
+// `.BUSY`, having changed nothing. A migration of many rows, or a busy disk, can take longer than the 5 seconds of `open_database`: see its `busy_milliseconds`.
 //
 // `code` gives procedures to run with a migration, after its SQL and before it's recorded, so a failure undoes both and
 // it runs again next time. A numbered file still marks the place: one holding only a comment is fine, and its digest
@@ -227,7 +228,7 @@ run_migrations :: (db: Sqlite_Db, migrations: [] Orm_Migration, allow_modified: 
     }
 
     states, err := migration_states(db, migrations,, temp);
-    if err.kind return 0, err;
+    if err.kind return 0, with_wait(db, err);
     for states {
         if it.status == {
             case .MODIFIED;
@@ -243,13 +244,23 @@ run_migrations :: (db: Sqlite_Db, migrations: [] Orm_Migration, allow_modified: 
     for m: migrations {
         ran, failure := run_one_migration(db, m, code);
         if failure.kind {
-            out := failure;
-            out.message = tprint("migration %: %", m.name, failure.message);
+            out := with_wait(db, without_path_error(failure));
+            out.message = tprint("migration %: %", m.name, out.message);
             return applied, out;
         }
         if ran applied += 1;
     }
     return applied, .{};
+}
+
+// "database is locked" doesn't say that it waited, nor how long.
+with_wait :: (db: Sqlite_Db, err: Sqlite_Error) -> Sqlite_Error {
+    if err.kind != .BUSY return err;
+    waited, problem := query_value(db, int, "PRAGMA busy_timeout");
+    if problem.kind return err;
+    out := err;
+    out.message = tprint("% by another connection for longer than the busy timeout, % ms. It may be migrating, or the disk may be busy. Try again, or wait longer: busy_milliseconds in open_database", err.message, waited);
+    return out;
 }
 
 run_migration_code :: (db: Sqlite_Db, m: Orm_Migration, code: [] Orm_Migration_Code) -> Sqlite_Error {

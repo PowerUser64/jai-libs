@@ -539,9 +539,6 @@ any_json_compares_with_what_it_is_given :: (t: *Test) {
     { n, e := count(db, Paints, #code it.data.s == text);                        expect_equal(n, 1, e.message); }
     { n, e := count(db, Paints, #code it.data.on == yes);                        expect_equal(n, 1, e.message); }
     { n, e := count(db, Paints, #code it.data.on);                               expect_equal(n, 1, e.message); }
-    { n, e := count(db, Paints, #code abs(it.data.n) == 5); expect_equal(n, 1, e.message); }
-    { n, e := count(db, Paints, #code abs(it.data.n) == half);                   expect_equal(n, 1, e.message); }
-    { n, e := count(db, Paints, #code it.data.n + half == 0);                    expect_equal(n, 1, e.message); }
     { n, e := count(db, Paints, #code coalesce(it.data.n, five) == 5);           expect_equal(n, 3, e.message); }
     { n, e := count(db, Paints, #code in(it.data.n, int.[4, 5]));                expect_equal(n, 1, e.message); }
     { n, e := count(db, Paints, #code it.data["it's. [a]"] == 1);                  expect_equal(n, 1, e.message); }

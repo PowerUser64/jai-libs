@@ -207,22 +207,187 @@ unique_and_expression_defaults_need_a_rebuild :: (t: *Test) {
     expect_equal(raw_int(db, "select count(*) from accounts"), 2);
 } @test
 
-a_rebuild_that_cannot_convert_fails_safely :: (t: *Test) {
+a_column_that_changes_its_type_is_refused :: (t: *Test) {
     db := memory_db(); defer close(*db);
     create_table(db, Acct1);
     exec(db, "insert into accounts(email) values ('text, not a blob')");
     plan, _ := plan_schema(db, Type.[Acct_Type_Changed]); defer free_plan(*plan);
-    expect_equal(plan.steps[0].kind, Plan_Step_Kind.REBUILD);
+    expect_equal(kinds_of(plan), "BLOCKED");
     expect(contains(plan.steps[0].note, "email changes type from TEXT to BLOB"), plan.steps[0].note);
     err := apply_plan(db, plan, allow = .REBUILD);
     expect_equal(err.kind, Sqlite_Error_Kind.CONSTRAINT);
-    expect(contains(err.message, "cannot store TEXT value in BLOB column"), err.message);
     expect(contains(err.message, "Nothing was changed"), err.message);
     expect(!in_transaction(db));
     expect_equal(raw_text(db, "select email from accounts"), "text, not a blob");
     expect_equal(raw_text(db, "select type from pragma_table_info('accounts') where name = 'email'"), "TEXT");
+} @test
+
+// What the copy holds is compared with what it's of, before that goes.
+numbers_stay_equal_or_the_rebuild_stops :: (t: *Test) {
+    Whole :: struct @table(numbers) { id: s64; @primary_key n: s64; }
+    Real  :: struct @table(numbers) { id: s64; @primary_key n: float64; }
+    db := memory_db(); defer close(*db);
+    create_table(db, Whole);
+    exec(db, "insert into numbers(n) values (5), (-7), (5)");
+    plan, _ := plan_schema(db, Type.[Real]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "REBUILD");
+    expect_equal(apply_plan(db, plan, allow = .REBUILD).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_text(db, "select group_concat(n || typeof(n)) from numbers"), "5.0real,-7.0real,5.0real");
+
+    exec(db, "drop table numbers");
+    create_table(db, Whole);
+    exec(db, "insert into numbers(n) values (9007199254740993)");    // No float64 is this.
+    plan2, _ := plan_schema(db, Type.[Real]); defer free_plan(*plan2);
+    err := apply_plan(db, plan2, allow = .REBUILD);
+    expect(contains(err.message, "the copy of numbers has other values. Nothing was changed"), err.message);
+    expect_equal(raw_text(db, "select n || typeof(n) from numbers"), "9007199254740993integer");
     expect_equal(raw_int(db, "select count(*) from sqlite_schema where name like 'orm_new%'"), 0);
     expect_equal(raw_int(db, "PRAGMA legacy_alter_table"), 0);
+    expect(!in_transaction(db));
+} @test
+
+// An enum by its number became one by its name, and no select could read the table.
+an_enum_that_changes_its_form_is_refused :: (t: *Test) {
+    Level :: enum u8 { LOW; HIGH; }
+    By_Number :: struct @table(customers) { id: s64; @primary_key level: Level; }
+    By_Name   :: struct @table(customers) { id: s64; @primary_key level: Level; @as_text }
+    db := memory_db(); defer close(*db);
+    create_table(db, By_Number);
+    insert_many(db, By_Number.[.{level = .HIGH}, .{level = .LOW}]);
+    plan, _ := plan_schema(db, Type.[By_Name]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "BLOCKED");
+    // As the README says.
+    err := exec(db, #string SQL
+ALTER TABLE customers ADD COLUMN level_name TEXT NOT NULL DEFAULT '';
+UPDATE customers SET level_name = CASE level WHEN 0 THEN 'LOW' WHEN 1 THEN 'HIGH' END;
+ALTER TABLE customers DROP COLUMN level;
+ALTER TABLE customers RENAME COLUMN level_name TO level;
+SQL);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    rows, e := select(db, By_Name, order_by = #code it.id); defer free_rows(rows);
+    expect(rows.count == 2 && rows[0].level == .HIGH && rows[1].level == .LOW, e.message);
+    back, _ := plan_schema(db, Type.[By_Number]); defer free_plan(*back);
+    expect(contains(kinds_of(back), "BLOCKED"), kinds_of(back));
+} @test
+
+Team_By_Code :: struct @table(teams)   { code: string; @primary_key name: string; }
+Play_By_Code :: struct @table(players) { id: s64; @primary_key name: string; team: Orm_Id(Team_By_Code, string); @on_delete(cascade) }
+Team_By_Id   :: struct @table(teams)   { id: s64; @primary_key code: string; @unique name: string; }
+Play_By_Id   :: struct @table(players) { id: s64; @primary_key name: string; team: Orm_Id(Team_By_Id); @on_delete(cascade) }
+
+// The codes are numbers too, so that the players would be in other teams, and every foreign key would hold.
+a_reference_to_another_key_is_refused :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_tables(db, Type.[Team_By_Code, Play_By_Code]);
+    insert_many(db, Team_By_Code.[.{"2", "Reds"}, .{"1", "Blues"}]);
+    insert_many(db, Play_By_Code.[.{name = "Ann", team = .{"2"}}, .{name = "Bob", team = .{"1"}}]);
+    plan, _ := plan_schema(db, Type.[Team_By_Id, Play_By_Id]); defer free_plan(*plan);
+    noted := false;
+    for plan.steps if contains(it.note, "team refers to teams.id now, and its values are from teams.code") noted = true;
+    expect(noted, plan_as_sql(plan));
+    expect_equal(apply_plan(db, plan, allow = .ADDITIVE | .REBUILD | .DROP_COLUMN).kind, Sqlite_Error_Kind.CONSTRAINT);
+    expect_equal(raw_text(db, "select group_concat(team) from (select team from players order by name)"), "2,1");
+
+    // As the README says, as a migration.
+    applied, err := migrate(db, Orm_Migration.[.{1, "0001_team_ids.sql", #string SQL
+-- orm: foreign-keys-off
+CREATE TABLE new_teams (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL) STRICT;
+INSERT INTO new_teams (code, name) SELECT code, name FROM teams;
+CREATE TABLE new_players (id INTEGER PRIMARY KEY, name TEXT NOT NULL, team INTEGER NOT NULL REFERENCES new_teams(id) ON DELETE CASCADE) STRICT;
+INSERT INTO new_players (id, name, team) SELECT p.id, p.name, t.id FROM players AS p LEFT JOIN new_teams AS t ON t.code = p.team;
+DROP TABLE players;
+DROP TABLE teams;
+ALTER TABLE new_teams RENAME TO teams;
+ALTER TABLE new_players RENAME TO players;
+SQL}]);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(raw_text(db, "select group_concat(p.name || t.name) from (select * from players order by name) as p join teams as t on t.id = p.team"), "AnnReds,BobBlues");
+    after, _ := plan_schema(db, Type.[Team_By_Id, Play_By_Id]); defer free_plan(*after);
+    expect_equal(kinds_of(after), "");
+} @test
+
+// The same column type, and the keys of another table.
+a_reference_to_another_table_is_refused :: (t: *Test) {
+    Cat  :: struct @table(cats) { id: s64; @primary_key }
+    Dog  :: struct @table(dogs) { id: s64; @primary_key }
+    Toy  :: struct @table(toys) { id: s64; @primary_key owner: Orm_Id(Cat); }
+    Toy2 :: struct @table(toys) { id: s64; @primary_key owner: Orm_Id(Dog); }
+    db := memory_db(); defer close(*db);
+    create_tables(db, Type.[Cat, Dog, Toy]);
+    exec(db, "insert into cats values (1); insert into dogs values (1); insert into toys values (1, 1)");
+    plan, _ := plan_schema(db, Type.[Cat, Dog, Toy2]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "BLOCKED");
+    expect(contains(plan.steps[0].note, "owner refers to dogs.id now, and its values are from cats.id"), plan.steps[0].note);
+} @test
+
+// A table that the models don't know may refer to the primary key, whichever that is.
+a_key_that_another_table_means_without_naming_it :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Team_By_Code);
+    exec(db, "insert into teams values ('2', 'Reds'), ('1', 'Blues'); create table fans(name text, team text references teams); insert into fans values ('Zoe', '2')");
+    plan, _ := plan_schema(db, Type.[Team_By_Id]); defer free_plan(*plan);
+    expect(contains(plan_as_sql(plan), "fans refers to the primary key without naming it"), plan_as_sql(plan));
+    expect(contains(kinds_of(plan), "BLOCKED"));
+    exec(db, "drop table fans");
+    alone, _ := plan_schema(db, Type.[Team_By_Id]); defer free_plan(*alone);
+    expect_equal(kinds_of(alone), "REBUILD");
+    expect_equal(apply_plan(db, alone, allow = .REBUILD).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_text(db, "select group_concat(code || name) from (select * from teams order by code)"), "1Blues,2Reds");
+} @test
+
+// The key keeps its values under another name.
+a_renamed_key_keeps_its_references :: (t: *Test) {
+    Slug :: struct @table(teams)   { slug: string; @primary_key @renamed_from(code)
+                                     name: string; }
+    Play :: struct @table(players) { id: s64; @primary_key name: string; team: Orm_Id(Slug, string); @on_delete(cascade) }
+    db := memory_db(); defer close(*db);
+    create_tables(db, Type.[Team_By_Code, Play_By_Code]);
+    insert_many(db, Team_By_Code.[.{"2", "Reds"}, .{"1", "Blues"}]);
+    insert_many(db, Play_By_Code.[.{name = "Ann", team = .{"2"}}, .{name = "Bob", team = .{"1"}}]);
+    plan, _ := plan_schema(db, Type.[Slug, Play]); defer free_plan(*plan);
+    expect(!contains(kinds_of(plan), "BLOCKED"), plan_as_sql(plan));
+    err := apply_plan(db, plan, allow = .RENAME | .REBUILD);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(raw_text(db, "select group_concat(p.name || t.name) from (select * from players order by name) as p join teams as t on t.slug = p.team"), "AnnReds,BobBlues");
+    expect_equal(check_schema(db, Type.[Slug, Play]).kind, Sqlite_Error_Kind.NONE);
+} @test
+
+// A column that came after the plan went with the old table, without .DROP_COLUMN.
+a_plan_that_is_out_of_date_changes_nothing :: (t: *Test) {
+    Once :: struct @table(things) { id: s64; @primary_key name: string; }
+    Then :: struct @table(things) { id: s64; @primary_key name: Orm_Nullable(string); }
+    db := memory_db(); defer close(*db);
+    create_table(db, Once);
+    insert_id(db, Once.{name = "x"});
+    plan, _ := plan_schema(db, Type.[Then]); defer free_plan(*plan);
+    file := copy_string(plan_as_sql(plan),, temp);
+    exec(db, "alter table things add column precious text; update things set precious = 'gold'");
+    err := apply_plan(db, plan, allow = .REBUILD);
+    expect_equal(err.kind, Sqlite_Error_Kind.SCHEMA);
+    expect(contains(err.message, "the schema has changed since this plan was made"), err.message);
+    expect_equal(raw_text(db, "select precious from things"), "gold");
+    expect(!in_transaction(db));
+    // Nor does the plan as a migration.
+    _, e := migrate(db, Orm_Migration.[.{1, "0001_things.sql", file}]);
+    expect(contains(e.message, "migration 0001_things.sql: things has other columns than when this was written, id, name"), e.message);
+    expect_equal(raw_text(db, "select precious from things"), "gold");
+    // A new plan says what it would drop.
+    again, _ := plan_schema(db, Type.[Then]); defer free_plan(*again);
+    expect(again.steps[0].loses_data);
+    expect_equal(apply_plan(db, again, allow = .REBUILD).kind, Sqlite_Error_Kind.CONSTRAINT);
+} @test
+
+// Other names of the same types, as other programs write them.
+types_under_other_names_are_copied :: (t: *Test) {
+    Old :: struct @table(adopted) { id: s64; @primary_key name: string; on: bool; n: s64; }
+    db := memory_db(); defer close(*db);
+    exec(db, "create table adopted(id integer primary key, name varchar(20) not null, 'on' boolean not null, n bigint not null); insert into adopted values (1, '007', 1, 5)");
+    plan, _ := plan_schema(db, Type.[Old]); defer free_plan(*plan);
+    expect_equal(kinds_of(plan), "REBUILD");
+    err := apply_plan(db, plan, allow = .REBUILD);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    row := find(db, Old, 1); defer free_row(*row);
+    expect(row.name == "007" && row.on && row.n == 5);
 } @test
 
 tightening_to_not_null_with_nulls_in_place_fails_safely :: (t: *Test) {
@@ -366,6 +531,7 @@ check_schema_names_the_first_difference :: (t: *Test) {
 Numbered1 :: struct @table(numbered) @not_strict { id: s64; @primary_key body: string; }
 Numbered2 :: struct @table(numbered) { key: s64; @primary_key @renamed_from(id) body: string; @unique }
 Numbered_By_Text :: struct @table(numbered) { id: string; @primary_key body: string; }
+Numbered_Rowless :: struct @table(numbered) @without_rowid { id: s64; @primary_key body: string; }
 
 #run check_migrations(Type.[Numbered1], Orm_Migration.[.{1, "0001.sql", "create table numbered(id integer primary key autoincrement not null, body text not null)"}]);
 
@@ -466,7 +632,7 @@ a_rebuild_adds_no_autoincrement :: (t: *Test) {
     // A key of another kind can't have it, and the plan says so.
     other := memory_db(); defer close(*other);
     exec(other, "create table numbered(id integer primary key autoincrement, body text not null)");
-    plan2, _ := plan_schema(other, Type.[Numbered_By_Text]); defer free_plan(*plan2);
+    plan2, _ := plan_schema(other, Type.[Numbered_Rowless]); defer free_plan(*plan2);
     expect(contains(plan2.steps[0].note, "it loses AUTOINCREMENT"), plan2.steps[0].note);
     expect(!contains(plan2.steps[0].sql, "AUTOINCREMENT"), plan2.steps[0].sql);
 } @test

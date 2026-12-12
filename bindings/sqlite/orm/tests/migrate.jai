@@ -228,6 +228,21 @@ Racer :: struct { path: string; list: [] Orm_Migration; applied: int; error: Sql
 
 #import "Thread";
 
+// It says that it waited, and how long.
+a_locked_database_is_reported_with_the_wait :: (t: *Test) {
+    path := test_file(t, "locked.db"); defer remove_test_file(path);
+    list := Orm_Migration.[.{1, "0001.sql", "create table r(x int);"}];
+    holder := open_sqlite(path); defer close(*holder);
+    exec(holder, "create table other(x int); begin immediate");
+    db := open_database(path, busy_milliseconds = 20); defer close(*db);
+    applied, err := migrate(db, list);
+    expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
+    expect(contains(err.message, "database is locked by another connection for longer than the busy timeout, 20 ms"), err.message);
+    exec(holder, "commit");
+    applied, err = migrate(db, list);
+    expect_equal(applied, 1, err.message);
+} @test
+
 racing_migrators_each_migration_runs_once :: (t: *Test) {
     path := test_file(t, "race.db");
     defer remove_test_file(path);

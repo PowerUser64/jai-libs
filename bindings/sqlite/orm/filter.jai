@@ -30,8 +30,6 @@ Operand :: struct {
     huge_literal: bool;        // An integer of 2^63 or more, which SQLite has no integer for.
     bits: bool;                // An integer that stands for its bits, such as `it.n & mask`, so that 2^64-1 and -1 are the same.
     unsigned_bits: bool;       // Such an integer that comes from a u64 column, so one below zero in SQLite is 2^63 or more.
-    never_negative: bool;      // An integer that is never below zero, such as `it.n & 7`, so as a number and as bits it's the same.
-    was_unsigned: bool;        // It comes from a u64 column by a mask, so what `~`, `<<` or `|` makes of it are a u64's bits again.
     any_json: string;          // It comes from an Orm_Json, so whatever its class says, it may be anything. Its JSON, where `text` is its value.
     derived: bool;             // Not `column` itself but made from it, as in `coalesce(it.state, x)`: an enum stored in the same way.
     json: *Model_Column;       // For a value inside a @json column: what it is.
@@ -91,7 +89,6 @@ Filter_Walk :: struct {
     problem: string;
     problem_node: *Code_Node;
     allow_excluded: bool;
-    assigning: bool;           // In what an update stores.
     table_prefix: string;      // Put before each column, as `"docs".`.
     vector_alias: string;      // Put before a @vector_filter column instead, to read the vector table's copy: `v.`.
     allow_vector_sets: bool;   // Whether an assignment may set a @vector member, as update_where's may.
@@ -352,7 +349,6 @@ json_operand :: (json: string, sql_path: string, found: *Type_Info, enums: Json.
     if probe.class == .NONE return out;
     if probe.class == .ID out.text = tprint("(% ->> '%.value')", json, sql_path);    // A struct there, with that member.
     out.json = probe;
-    out.never_negative = probe.class == .INT && is_small_unsigned(found);
     // An enum's values depend on its type, and it's stored by name unless a note says otherwise.
     probe.json_enums = enums;
     probe.as_text = probe.class == .ENUM && enums != .NUMBERS;
@@ -687,7 +683,7 @@ walk_arithmetic :: (w: *Filter_Walk, b: *Code_Binary_Operator, integers_only: bo
             return fail(w, one.node, huge_literal_problem(one.node, display_text(other.node)));
         }
     }
-    if !by_bits && b.operator_type != .SHIFT_LEFT && (left.unsigned_bits || right.unsigned_bits) {
+    if b.operator_type != #char "&" && (left.unsigned_bits || right.unsigned_bits) {
         return fail(w, b, unsigned_bits_problem(ifx left.unsigned_bits then *left else *right, "what this gives would be wrong"));
     }
     json_problem := unsafe_in_json(*left, *right);
@@ -705,15 +701,6 @@ walk_arithmetic :: (w: *Filter_Walk, b: *Code_Binary_Operator, integers_only: bo
     out.json = ifx left.json then left.json else right.json;    // A sum of such a value is as hard to compare.
     out.bits = by_bits || b.operator_type == .SHIFT_LEFT || holds_bits(*left) || holds_bits(*right);
     out.unsigned_bits = left.unsigned_bits || right.unsigned_bits;
-    out.was_unsigned = out.unsigned_bits || left.was_unsigned || (right.was_unsigned && b.operator_type != .SHIFT_LEFT && b.operator_type != .SHIFT_RIGHT);
-    one, other := is_never_negative(*left), is_never_negative(*right);
-    if (b.operator_type == #char "&" && (one || other)) || (b.operator_type == #char "|" && one && other) {    // Without the top bit it's a number like any other.
-        out.never_negative = true;
-        out.bits = false;
-        out.unsigned_bits = false;
-    } else if by_bits || b.operator_type == .SHIFT_LEFT {
-        out.unsigned_bits = out.was_unsigned;
-    }
     out.text = tprint("(% % %)", left.text, operator_text(b.operator_type), right.text);
     out.node = b;
     return out;
@@ -730,13 +717,12 @@ walk_unary :: (w: *Filter_Walk, u: *Code_Unary_Operator) -> Operand {
         case #char "~";
             if !need_number(w, *inner, u.operator_type == #char "~", u) return .{kind = .BAD};
             if counts_wrongly(*inner) return fail(w, u, counting_problem(*inner));
+            if inner.unsigned_bits return fail(w, u, unsigned_bits_problem(*inner, "what this gives would be wrong"));
             out := inner;
             out.bits = holds_bits(*inner) || u.operator_type == #char "~";
             if out.bits && inner.kind == .PARAMETER w.parameters[inner.parameter].use = .BITS;
             out.column = null;
             out.is_number = false;
-            out.never_negative = false;
-            if u.operator_type == #char "~" && out.was_unsigned out.unsigned_bits = true;
             out.derived = true;
             out.text = tprint("(% %)", ifx u.operator_type == #char "-" then "-" else "~", inner.text);
             out.node = u;
@@ -759,10 +745,11 @@ need_condition :: (w: *Filter_Walk, a: *Operand, word: string) -> bool {
 
 need_number :: (w: *Filter_Walk, a: *Operand, integers_only: bool, node: *Code_Node) -> bool {
     if !as_scalar(w, a) return false;
-    if a.kind == .ANY {
-        need_number_in_json(w, a);
-        return true;
+    if a.any_json {
+        fail(w, node, any_json_counted_problem(a));
+        return false;
     }
+    if a.kind == .ANY return true;
     if a.kind == .PARAMETER {
         p := *w.parameters[a.parameter];
         p.numeric = true;
@@ -776,20 +763,19 @@ need_number :: (w: *Filter_Walk, a: *Operand, integers_only: bool, node: *Code_N
     return false;
 }
 
-// SQLite counts with a text as 0, or as the number it starts with. What would be stored then is an error, if it comes from an Orm_Json.
-need_number_in_json :: (w: *Filter_Walk, a: *Operand) {
-    if !w.assigning || !a.any_json return;
-    a.text = error_where(a.text, "typeof(orm_x) NOT IN ('integer', 'real', 'null')", display_text(a.node), "is no number to count with");
-    a.derived = true;
+// SQLite counts with a text as 0, or as the number it starts with, and an Orm_Json may hold one.
+any_json_counted_problem :: (a: *Operand) -> string {
+    return tprint("`%` comes from an Orm_Json, which may hold a text, and SQLite counts with one as 0. Read the rows and count in your code, keep the number in a @json struct or a column of its own, or use sql(\"...\")", display_text(a.node));
 }
 
 // For sum, avg and abs, which take anything that is stored as a number. Of text, SQLite would make a 0.
 need_stored_number :: (w: *Filter_Walk, a: *Operand, node: *Code_Node, name: string) -> bool {
     if !as_scalar(w, a) return false;
-    if a.kind == .ANY {
-        need_number_in_json(w, a);
-        return true;
+    if a.any_json {
+        fail(w, node, any_json_counted_problem(a));
+        return false;
     }
+    if a.kind == .ANY return true;
     if counts_wrongly(a) {
         fail(w, node, counting_problem(a));
         return false;
@@ -834,7 +820,7 @@ need_order :: (w: *Filter_Walk, a: *Operand, node: *Code_Node, compared := false
 
 // Beside a u64's bits: could this be a number below zero, which has the bits of a large one?
 may_be_negative :: (o: *Operand) -> bool {
-    if o.unsigned_bits || o.never_negative return false;
+    if o.unsigned_bits return false;
     if o.class == .FLOAT return true;
     if o.class == .ID {    // The key of a row, which may be a u64 itself.
         if !o.column || !o.column.target return true;
@@ -846,21 +832,8 @@ may_be_negative :: (o: *Operand) -> bool {
     return low < 0;
 }
 
-// Of an integer: can it be no number below zero, and no bits of one of 2^63 or more?
-is_never_negative :: (o: *Operand) -> bool {
-    if o.never_negative return true;
-    if o.kind != .VALUE || o.class != .INT return false;
-    if o.integer_literal return !o.huge_literal && o.number >= 0;
-    return o.column && !o.derived && !o.json && is_small_unsigned(o.column.value_type);
-}
-
-is_small_unsigned :: (t: *Type_Info) -> bool {
-    low := integer_range(t);
-    return low == 0;
-}
-
 unsigned_bits_problem :: (o: *Operand, so: string) -> string {
-    return tprint("`%` is a u64 stored as its bits, which are a negative number in SQLite from 2^63 on, so %. Compare it with == and !=, make it an s64, or use sql(\"...\")", display_text(o.node), so);
+    return tprint("`%` is a u64 stored as its bits, which are a negative number in SQLite from 2^63 on, so %. It can be compared with == and !=, alone or with a mask, as in (it.flags & 4) != 0. For more, make it an s64, count in your code, or use sql(\"...\")", display_text(o.node), so);
 }
 
 // A number that is written here, beside a float32. One that a float32 is written as, such as 0.1, or that is one, such as 16777216, becomes
@@ -1226,7 +1199,6 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             out: Operand;
             out.kind = .VALUE;
             out.class = .INT;
-            out.never_negative = true;
             out.text = tprint("%(%)", name, inner.text);
             if name == "length" && inner.class != .BLOB && (inner.kind != .ANY || inner.json) out.text = checked_length(inner.text, display_text(call));
             out.node = call;
@@ -1283,8 +1255,6 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
                 if one.kind == .PARAMETER w.parameters[one.parameter].must_fit = true;
                 if one.kind == .PARAMETER && !out.bits w.parameters[one.parameter].use = .COUNTED;    // It may be what is stored.
             }
-            out.never_negative = is_never_negative(*left) && is_never_negative(*right);
-            out.was_unsigned = left.was_unsigned || right.was_unsigned;
             if !out.any_json out.any_json = ifx left.any_json then left.any_json else right.any_json;
             out.text = tprint("coalesce(%, %)", left.text, right.text);
             out.node = call;
@@ -1858,22 +1828,26 @@ walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
             print_to_builder(*b, "% = %", target.text, value);
             continue;
         }
-        if compound == "/" && target.unsigned_bits {
+        if compound && target.unsigned_bits {
             fail(w, statement, unsigned_bits_problem(*target, "what this gives would be wrong"));
             return "";
         }
-        w.assigning = true;
         value := walk(w, assign.right);
-        if compound && value.kind == .ANY need_number_in_json(w, *value);
-        w.assigning = false;
         if w.problem return "";
+        if compound && value.any_json {
+            fail(w, statement, any_json_counted_problem(*value));
+            return "";
+        }
+        if value.unsigned_bits && value.kind == .VALUE && !value.column && !value.derived {
+            fail(w, statement, unsigned_bits_problem(*value, "this would store what a mask leaves of it"));
+            return "";
+        }
         if value.kind == .NULL {
             if !target.column.nullable {
                 fail(w, statement, tprint("%.% is not Orm_Nullable, so it cannot be set to null", w.info.name, target.column.member));
                 return "";
             }
         } else {
-            if compound target.unsigned_bits = false;    // `it.n += -5` is right in bits.
             if !unify(w, *target, *value, statement) return "";
             if value.kind == .PARAMETER {
                 p := *w.parameters[value.parameter];
@@ -1937,7 +1911,6 @@ checked_for_member :: (text: string, c: *Model_Column, label: string) -> string 
     outside := "orm_x <> CAST(orm_x AS INTEGER)";
     if low != S64_MIN || high != S64_MAX outside = tprint("% OR orm_x < % OR orm_x > %", outside, low, high);
     why := tprint("does not fit in a %", type_text(c.value_type));
-    if c.class == .INT && is_u64(c.value_type) why = "is outside SQLite''s integers, which it counts with for a u64 stored as its bits too";
     return error_where(text, outside, label, why);
 }
 
@@ -2165,6 +2138,10 @@ append_bind :: (b: *String_Builder, w: *Filter_Walk, p: Filter_Parameter, index:
             if p.expected == .FLAGS && p.must_fit {
                 low, high := stored_range(p.column);
                 print_to_builder(b, "if !err.kind err = bind_number(s, %1, P%2, .ASSIGNED, %3, %4, %5);\n", position, index, integer_text(low), high, quoted(tprint("%.%", table_name(type_of_info(w.info)), p.column.name)));
+                return;
+            }
+            if p.expected == .ENUM && p.must_fit {
+                print_to_builder(b, "if !err.kind err = bind_enum_number(s, %1, P%2, %3);\n", position, index, quoted(tprint("%.%", table_name(type_of_info(w.info)), p.column.name)));
                 return;
             }
             if p.use == .BITS || (p.expected != .INT && p.expected != .FLOAT && p.expected != .ID) {
