@@ -319,7 +319,8 @@ Where the answers come from:
 - **A NaN isn't always refused there.** `if x > 0` is right, but `if !(x > 0)` isn't taken for a NaN, and comparisons beside `&&` and `||` are true for one (round 9, probes
   `nan_condition_*`). `if !(x == x && x > 0)` does refuse one: soxr has it, and its test passes in round 10.
 - **Some passed tests couldn't have seen a NaN.** The trial's own `expect_near` is true for one there, which the trial found out in round 10, by testing itself. In rounds 8 and 9 comparisons like `expect(a < b)` were too.
-  In round 10 that's 86 of 627 passed tests. They ran, and nothing suggests that any value was a NaN, but they aren't counted as evidence that their numbers were right.
+  Others fail only for `if error > limit`, which is false for a NaN on any compiler. In round 10 that's at least 92 of 627 passed tests. In 13 more, a NaN could have got lost in `max` or `min` before the check: nobody has asked how that compiler's take one.
+  They ran, and nothing suggests that any value was a NaN, but the 92 aren't counted as evidence that their numbers were right.
   So a library is only said to work if its main job is checked in a way that a NaN can't pass. Its line says how.
 - Not looked at: code that a library builds as text, unless a line says so.
 

@@ -88,7 +88,7 @@ The library trial ran again in rounds 7 and 8, cited the same way, with the inte
 Round 9 had both parts again, with the integrity check passed and no version: 25 libraries, cited as **official compiler library trial report, round 9, 2026-12-12, linux-x64**, and four probes, cited as **official compiler probe report round 9, 2026-12-12, linux-x64**.
 
 Round 10 had both parts, with the integrity check passed and no version: 25 libraries, cited as **official compiler library trial report, round 10, 2026-12-12, linux-x64**, and ten probes, cited as **official compiler probe report round 10, 2026-12-12, linux-x64**.
-**The trial's check of itself failed:** three of its own tests had the wrong outcome, because its `expect_near` takes a NaN there (entry 49). So 86 of its 627 passed tests say only that they ran. Nothing below rests on them.
+**The trial's check of itself failed:** three of its own tests had the wrong outcome, because its `expect_near` takes a NaN there (entry 49). So at least 92 of its 627 passed tests say only that they ran: see [OFFICIAL_STATUS.md](OFFICIAL_STATUS.md).
 Where an entry says **inferred (round 10)**, the report shows a number or a place, and the cause comes from our code and from runs on Jacket.
 
 ### What works there
@@ -148,7 +148,7 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 46 | Object files' folder, `.build/` | Make it first (probe, trial) | nested workspaces, read-only sources |
 | 47 | Taking every procedure noted `@test` for a test of ours | AVOID (trial) | test discovery |
 | 48 | Backticks in macros (`` `return ``) | AVOID: deprecated (trial: the compiler's own warning); `return,invoker` is its replacement | none on trunk |
-| 49 | Comparisons with a NaN | AVOID `x != x` as a value, and relying on `<`, `<=`, `>`, `>=` being false (probe). `!(x == x)` as a value and `if !(x == x && x > 0)` are OK. AVOID `if a == b` alone: probably taken (inferred) | changed, and the trial's own `expect_near` isn't yet |
+| 49 | Comparisons with a NaN | AVOID `x != x` as a value, and relying on `<`, `<=`, `>`, `>=` being false (probe). `!(x == x)` as a value and `if !(x == x && x > 0)` are OK. AVOID `if a == b` alone: probably taken (inferred). Write `same := a == b; if same` | changed, and the trial's own `expect_near` isn't yet |
 | 50 | A struct member `name: type_of(name)`, for an argument `name` | AVOID (trial: "circular dependencies") | sherpa-onnx, whisper, llama: changed on `ci/sherpa-official` |
 | 51 | Linking a static archive | OK (trial), if it doesn't ask for an executable stack | sherpa-onnx's linux-x64 archive up to 2.0.3-5 did |
 | 52 | Enum members written with `=` | AVOID (trial): `NAME :: 1;` | chromaprint, llvm-faust: changed |
@@ -160,18 +160,19 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 58 | An `#import` without a name inside `#if #exists(NAME)` | AVOID (trial, inferred) | realtime: changed |
 | 59 | `#elsewhere` data from a library under another name | AVOID (trial: internal compiler error) | sodium's tests: changed |
 | 60 | C archives that need libgcc | AVOID (trial: undefined `__popcountdi2`) | blake3, box2d, kbtextshape: new archives needed; git2, ffmpeg, faust, llvm-faust: not done |
-| 64 | A constant made with `ifx` | AVOID (trial: "not constant") | zstd |
+| 64 | A constant made with `ifx`, with a cast around it | AVOID (trial: "not constant"; which of the two it is isn't known) | zstd |
 | 65 | An integer constant as an argument that isn't an `s64` | AVOID (trial) | soloud's tests |
 | 66 | `String_Builder.initialized` | AVOID (trial: no such member) | kbtextshape's tests |
 | 67 | A `float32` constant cast to `float64` | AVOID relying on its being rounded (inferred) | staffpad-timestretch |
 | 68 | `pow` and `atan2` of `float64`, to their last digits | AVOID relying on it (inferred) | dsp |
-| 69 | `Outer(Inner(T))` as a parameter's type, with `T` given later in the list | AVOID (trial) | dsp |
+| 69 | `Outer(Inner(T))` as a parameter's type, with `T` given later in the list | AVOID (trial: one call; the cause is inferred) | dsp |
 | 70 | `cast(u32) E.A \| cast(u32) E.B` | UNKNOWN: two such lines don't compile (trial: only the places) | audio-plugin |
 | 71 | A member with the name of its own type, `CodeModel: CodeModel;` | AVOID (trial: "circular dependencies"); through a second name OK (trial) | llvm-faust has the second name |
 | 72 | Parameters of `#foreign` procedures called `Type` or `it` | OK (trial) | llvm-faust, git2 |
 | 73 | The import path in `#run` | OK (trial): `-import_dir` folders are in `Build_Options.import_path` | the bindings' `raw.jai` |
 | 74 | Forms that audio-plugin depends on | OK (trial) | `libs/audio-plugin`, `bindings/vst3` |
-| 75 | What a build in `#run` can do | mostly OK (probes); starting several programs and looking at each in turn doesn't work as tried | `build_new.jai` |
+| 75 | What a build and its test programs can do | mostly OK (probes); starting several programs and looking at each in turn doesn't work as tried | `build_new.jai` |
+| 76 | A `float32` divided by `2147483648.0` | AVOID (trial: it's a `float64`) | staffpad-timestretch |
 
 ## The command line
 
@@ -806,6 +807,8 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
   - To test for a NaN as a value, `!(x == x)`.
   - To refuse one in a condition, `if !(x == x && x > 0)`.
   - In a value (returned, assigned, or an argument, as in `assert(x > 0)`), `x == x && x > 0`. UNKNOWN in that form: round 8 has shown `x == x` as a value, and round 10 the same words under `!` in an `if`.
+  - To ask whether two numbers are equal, where one could be a NaN: `same := a == b;` and then `if same`. That `a == b` is false as a value is shown for `x == x` (round 8, probes `nan_*`), and by the trial's test of itself that compares a NaN with 1.0 (round 10: `expect_equal`
+    returns such a value, and its test `nan_equal` isn't among the three that were wrong, as we infer which those were). That `if same` then goes by that value is how a `bool` works, and no probe has asked for the two together.
   - UNKNOWN: `if x == x`, and `if x == x && x > 0` without the `!`.
   - A test that says `expect(a < b)` hands over a value, so a NaN passes it.
 
@@ -825,7 +828,7 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
 ### 52 to 60. What round 9's libraries showed
 
 All **verified (official compiler library trial report, round 9, 2026-12-12, linux-x64)** by the compiler's message, unless it says otherwise. The forms to use instead come from code that has compiled there, except where marked. **The changed libraries ran there in round 10 (official compiler library trial report, round 10, 2026-12-12, linux-x64):** chromaprint (52), onnxruntime (53), vst3 (54), box2d (55), realtime (58) and sodium (59) type-check
-and pass their tests. dsp (55 to 57) compiles but for what's in 69 and one line of its tests. soloud's `tests/render.jai` still doesn't compile (65). With `__popcountdi2` in their own archives, blake3, box2d and kbtextshape link (60).
+and pass their tests. dsp (55 to 57) compiles but for what's in 69 and one line of its tests. soloud's `tests/render.jai` still doesn't compile (65). With `__popcountdi2` in their own archives, blake3, box2d and kbtextshape link (60). kbtextshape's published archive never got as far as linking there. It asks for the same procedure, so we infer that it doesn't link.
 
 - **52. Enum members with `=`.** `TEST1 = 0;` in an enum: "Loose data assignments are not currently supported at global scope." Write `TEST1 :: 0;`.
 - **53. `float16`:** "Undeclared identifier 'float16'."
@@ -839,11 +842,11 @@ and pass their tests. dsp (55 to 57) compiles but for what's in 69 and one line 
 - **59.** With `sodium_lib :: C.sodium_lib;`, data declared `#elsewhere sodium_lib "symbol"`: "Internal compiler error: library_ident on this procedure did not resolve to a library!" **Inferred:** it's the second name. With a library declared in the same file it works (round 2, `diff_elsewhere_data`).
 - **60. libgcc isn't linked.** GCC calls `__popcountdi2` for `__builtin_popcountll`, so programs with blake3 or box2d don't link. With our own definition added to the archive they do. `libm` isn't linked either, unless it's named.
 
-### 64 to 75. What round 10 showed
+### 64 to 76. What round 10 showed
 
-(61 to 63 are on `ci/plugin-official`.) All **verified (official compiler library trial report, round 10, 2026-12-12, linux-x64)** by the compiler's message or a passed question, unless it says otherwise. What to write instead hasn't run there, unless it says so.
+(61 to 63 are on `ci/round-10` and `ci/round-11-faust`.) All **verified (official compiler library trial report, round 10, 2026-12-12, linux-x64)** by the compiler's message or a passed question, unless it says otherwise. What to write instead hasn't run there, unless it says so.
 
-- **64. A constant made with `ifx`.** `ZSTD_HASHLOG_MAX :: cast(s32) (ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30);` gives "Declaration claims to be constant, but uses an expression that is not constant." The report doesn't show whether it's the `ifx` or the cast
+- **64. A constant made with `ifx` and a cast.** `ZSTD_HASHLOG_MAX :: cast(s32) (ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30);` gives "Declaration claims to be constant, but uses an expression that is not constant." The report doesn't show whether it's the `ifx` or the cast
   around it. Everything else in zstd waits for this line.
 - **65. Integer constants as arguments.** With `RATE :: 44100;`, `wav_bytes(pcm, 1, RATE)`, whose third parameter is a `u32`, gives "Number signedness mismatch. Type wanted: u32; type given: s64." The report names one of four such calls. Entry 55 has the same with a `float32`.
   A cast at the call, or a constant with a type, would do.
@@ -857,22 +860,30 @@ and pass their tests. dsp (55 to 57) compiles but for what's in 69 and one line 
   - `atan2` of `float64`, with a negative second number: off by more than 1e-9 and less than 5e-7. Of 31 phases in one test, 9 are such, and 9 checks fail. In another, all 16. A pi rounded to `float32` would explain the size.
   - No probe has asked yet. `log(0)` isn't 0 there: dsp's check that 0 is below -1e30 dB passes.
 - **69. A type inside a type, with its parameter given later.** `inverse_of_frames :: (frames: Dsp_Frames(Dsp_Complex(T)), options: Stft_Options, length: int, $T: Type)`, called with a `Dsp_Frames(Complex64)` and `float64`: "Type mismatch. Type wanted: Dsp_Frames; type given: Dsp_Complex(T=float64)".
-  In round 9 a call of `frames: Dsp_Frames(Dsp_Complex($T))` didn't compile either.
-- **70. Flags cast one by one.** `cast(u32) F.a | cast(u32) F.b | ...` is at both places where audio-plugin doesn't compile by itself. The report has no message for them.
+  In round 9 a call of `frames: Dsp_Frames(Dsp_Complex($T))` didn't compile either, and that report has no message.
+  - **Inferred:** a parameter of type `Outer(Inner(T))` isn't matched with an argument whose type has another polymorphic struct inside.
+  - **Instead:** give the procedure the struct's parts, as `data: [] Dsp_Complex($T), frame_count: int, width: int`. `ci/round10-fixes` does. It has run on Jacket only.
+- **70. Flags cast one by one.** `cast(u32) F.a | cast(u32) F.b | ...` is at both places where audio-plugin didn't compile by itself, `vst3/module.jai:1051` and `host/module.jai:434`. Only the first stops the VST3 plugin. The report has no message for them, so **that it's this form is inferred**. Instead: `flags: u32;`
+  and `flags |= cast(u32) F.a;` for each. That hasn't run there.
 - **71. A member with its type's name.** `CodeModel: CodeModel;` gives "The program contains circular dependencies", for the declaration of `CodeModel` (question `member_named_as_its_type`). With `CodeModel_Type :: CodeModel;` and `CodeModel: CodeModel_Type;` it works (question `member_of_an_alias`, which ran).
 - **72. `Type` and `it`** as names of parameters of `#foreign` procedures are fine (question `foreign_parameter_names`, which ran).
 - **73. The import path in `#run`.** `get_build_options().import_path` holds both folders given with `-import_dir`, as absolute paths (question `import_path_in_run`). Jacket 0.45.0 shows neither.
 - **74. audio-plugin's forms.** These ran and passed: atomics in a `#c_call` procedure without a context, a macro that pushes a context and inserts the caller's code in it, a `#load` in inserted text, members made from text in a polymorphic struct, `stmxcsr` and `ldmxcsr` in
   inline assembly and as intrinsics, `#exists` of a struct's own names, and arrays and strings inside structs that `#run` returns (questions `atomics_without_context`, `code_in_pushed_context`, `insert_load`, `methods_from_text`, `mxcsr_asm`, `mxcsr_intrinsic`,
   `plugin_struct_members`, `run_returns_nested`).
-- **75. For a build in `#run`. Verified (official compiler probe report round 10, 2026-12-12, linux-x64):**
-  - These work, declared with `#foreign`: `openat` and the other calls that name something in an open folder, and `flock` (`run_openat`); `readlink`, `realpath`, `symlink` and `unlink` (`run_links`).
+- **75. For a build. Verified (official compiler probe report round 10, 2026-12-12, linux-x64):**
+  - In `#run`, declared with `#foreign`: `openat` and the other calls that name something in an open folder, and `flock`, work (`run_openat`). So do `readlink`, `realpath`, `symlink` and `unlink` (`run_links`).
   - A workspace can write to an open folder named as `/proc/<pid>/fd/<n>` (`ws_output_to_open_folder`).
-  - A program can lead a process group, and be ended with what it started (`process_group`).
-  - A compiled program can call `run_command` from four threads at once (`thread_run_command`: 4 of 4 right in about a second).
-  - An allocator of our own sees a test's allocations, and `context.stack_trace` names the line (`tracking_allocator`). `return,invoker` through two macros ends the right procedure (`return_invoker_nested`).
+  - In a compiled program, not in `#run`:
+    - It can lead a process group, and a group can be ended with what it started (`process_group`).
+    - It can call `run_command` from four threads at once (`thread_run_command`: 4 of 4 right in about a second).
+    - An allocator of our own sees a test's allocations, and `context.stack_trace` names the line (`tracking_allocator`).
+    - `return,invoker` through two macros ends the right procedure (`return_invoker_nested`).
   - **Starting four programs with `create_process` in `#run`, and looking at each in turn, didn't work as tried** (`run_parallel`). For at least one, all 100,000 bytes of each stream arrived, and its end was never seen. Inferred from the probe's code: it prints such a line only for a
     program that didn't end as it should, so its verdict was FAIL. The driver keeps only a probe's last line, and that was this one. Whether `kill_process` works there isn't known. Parallel tests should go through a compiled runner, as in `thread_run_command`.
+- **76. A `float32` divided by a long literal.** `value = (cast(float32) (cast(*s32) p).*) / 2147483648.0;`, with `value: float32`, gives "Loss of information (trying to fit 64 bits into 32 bits). Can't do this without an explicit cast. Type wanted: float32; type given: float64." (staffpad-timestretch's
+  `examples/stretch_wav.jai:114`.) Round 9 had the same with `/ 4294967296.0`. `/ 32768.0` is fine, and so is `/ 8388608.0` two lines before this one, as no error names it. What makes the difference isn't known.
+  Instead: divide twice by numbers that are exact, `/ 65536 / 32768`. `ci/round10-fixes` does. That hasn't run there.
 
 ## A list of claimed differences, checked
 

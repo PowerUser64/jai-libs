@@ -26,9 +26,9 @@ The Status column says whether to use a library yet:
 
 The Official compiler column says how a library did when it was last tried on the official Jai compiler, which has been on Linux x64 only. It's about the code in this repository. Published packages can be older:
 
-- ✅ **Works:** its tests and examples ran without a failure, and its main job was checked there against known results. Some tests were skipped, and some number checks couldn't have noticed a NaN. Two of these libraries, sherpa-onnx and vst3, have changed a little since.
-- ⚠️ **Partly:** some of it ran, and something failed, didn't compile, wasn't tried or wasn't checked well enough.
-- ❌ **Not yet:** it, or most of it, didn't compile.
+- ✅ **Works:** everything that was tried there passed, and it did its main job there, checked against known results. Some tests were skipped, some number checks couldn't have noticed a NaN, and what wasn't tried is listed below for the libraries where it matters. Two of them, sherpa-onnx and vst3, have changed a little since.
+- ⚠️ **Partly:** some of it ran, but something failed or didn't compile, or its main job wasn't tried or wasn't checked well enough.
+- ❌ **Not yet:** it, or most of it, didn't compile. Where that has been changed since, the change hasn't been tried there yet.
 - ❔ **Not tried:** nothing of it has run there.
 
 [docs/OFFICIAL_STATUS.md](docs/OFFICIAL_STATUS.md) has the details for each library.
@@ -101,20 +101,27 @@ Ports to Jai, in [ports/](ports/):
 - **taglib:** only MP3, WAV and FLAC files are tested, and it writes to your files.
 - **testkit:** it will change when the new build system takes over the tests.
 
-### Why some are ⚠️ or ❌
+### Why some are ⚠️ or ❌, and what ✅ leaves out
 
-On the official compiler, in the last round each was in:
+This says what happened on the official compiler the last time each was tried. Changes made since haven't been tried there.
 
-- **audio-plugin:** what ran has changes that aren't merged yet. With them the gain example works as an LV2 plugin. As CLAP it was built, and then most tests ended without a result. The VST3 part doesn't compile.
-- **blake3** and **box2d:** everything passed, with archives that aren't published yet. The published ones don't link there. That's the only reason.
-- **dsp:** most of it works. `istft` doesn't compile, and some numbers are less exact there than they should be.
-- **ebur128:** nothing failed, but the checks of its loudness readings couldn't have noticed a NaN there, so they don't show that the readings are right.
-- **kbtextshape:** it needs an archive that isn't published yet, and most of its tests didn't compile, because of one line that is refused there.
-- **llama:** no model was loaded.
-- **soloud:** the tests of its sound didn't compile, because of one line that is refused there.
-- **staffpad-timestretch:** it runs, but its output isn't bit for bit what Audacity's is, and one example doesn't compile.
-- **tree-sitter:** its queries didn't compile in round 9. They've been changed since, and weren't tried in round 10.
-- **zstd:** one line of its raw C module doesn't compile there, and everything needs that module.
+⚠️ and ❌:
+
+- **audio-plugin:** in round 10, with changes that weren't merged then, the gain example worked as an LV2 plugin. As CLAP it was built, and then most tests ended without a result. The VST3 part didn't compile.
+- **blake3** and **box2d:** in round 10 everything passed, with archives that weren't published then. The archives published before that didn't link there. That's the only reason.
+- **dsp:** in round 10 most of it worked. `istft` didn't compile, and some tests failed because `pow` and `atan2` seem to be less exact there.
+- **ebur128:** in round 10 nothing failed, but the checks of its loudness readings couldn't have noticed a NaN, so they don't show that the readings were right.
+- **kbtextshape:** in round 10 most of its tests didn't compile, because of one line in them. It ran with an archive that wasn't published then.
+- **llama:** in round 10 no model was loaded. Running one is its main job, so this isn't only a limit, as for the libraries with ✅ below.
+- **soloud:** in round 10 the tests of its sound didn't compile, because of one line in them.
+- **staffpad-timestretch:** in round 10 it ran, but its output wasn't bit for bit what Audacity's is, and one example didn't compile.
+- **tree-sitter:** in round 9 its queries didn't compile. It wasn't in round 10.
+- **zstd:** in round 10 one line of its raw C module didn't compile, and everything needs that module.
+
+✅, with parts that weren't tried:
+
+- **miniaudio:** no real audio device was opened. It played and recorded on null devices, which are part of miniaudio.
+- **sherpa-onnx:** it transcribed a recording exactly and found the speech in one. Text to speech, keyword spotting, streaming recognition and speaker identification compiled, but weren't run.
 
 Published packages can be older than this table. Those of box2d, kbtextshape and ffmpeg still have wrong callback types in their raw C modules, and uniform has no package yet.
 
