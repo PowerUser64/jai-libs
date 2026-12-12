@@ -16,7 +16,7 @@ OLD, NEW = "tools/build_common.jai", "tools/build_common_new.jai"
 # For the old build's tools/fetch.jai and its own downloads.
 ONLY_OLD = {"PREBUILT_BASE", "fetch_prebuilt", "replace_file", "DOWNLOAD_RETRY_WAITS_S", "is_passing_status"}
 # environment_variable comes from a module in the old one.
-ONLY_NEW = {"Fetching", "environment_variable", "DOWNLOADED", "check_path_in_archive"}
+ONLY_NEW = {"Fetching", "environment_variable", "DOWNLOADED", "ORIGINAL", "check_path_in_archive"}
 SHARED_FROM = "// ---- Shared with tools/build_common.jai"
 
 def without_comments(text): return re.sub(r'"(?:\\.|[^"\\\n])*"|//[^\n]*', lambda m: "" if m[0].startswith("//") else m[0], text)

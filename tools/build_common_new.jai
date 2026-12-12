@@ -110,6 +110,24 @@ check_path_in_archive :: (name: string) {
     if unsafe die("unsafe path in archive: %", name);
 }
 
+// ---- Paths in what's compiled ----------------------------------------------------------------------------------
+
+// A flag for a build that gives its compiler absolute paths, as CMake does, or "". Objects can hold them (__FILE__), and a path in this copy has a name in it that's another each time.
+// With the flag, GCC and Clang write the path that the file has in the repository, so the archive comes out the same each time, and the same as the old build's. Not with ccache, which makes the paths
+// relative itself (CCACHE_BASEDIR) and would find nothing again with a flag that's always new. MSVC has no such flag.
+path_map_flag :: () -> string {
+    #if OS == .WINDOWS return "";
+    else {
+        if environment_variable("JAI_LIBS_CCACHE") == "1" return "";
+        top := tprint("%..", BUILD_COMMON_FOLDER);
+        original, ok := read_entire_file(tprint("%/%", top, ORIGINAL));
+        if !ok die("% isn't here, and build_new.jai writes it", ORIGINAL);
+        return tprint("-ffile-prefix-map=%=%", get_absolute_path(top), original);
+    }
+}
+
+ORIGINAL :: "original.txt";   // the path of the repository that this is a copy of
+
 // ---- Other libraries ------------------------------------------------------------------------------------------
 
 // build_new.jai has provided what the library needs, so this only looks.

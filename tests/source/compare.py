@@ -9,6 +9,11 @@ It wants a checkout that nothing else uses: it deletes these libraries' lib/ and
 
 The same files must come out, and the same bytes in them. Where the bytes differ, the old build runs again: if it gives the first bytes again, the difference is the new build's, and an error. If it
 doesn't, what it can't help changing is left out of the comparison, and it's said what: the times in an archive and, on Windows, in an object. Then every member must have the same name, place and bytes.
+
+On Windows an object can also hold the folder that it was made in, and MSVC has no flag against that. If a member differs where two old builds agree, the old build runs once more, in a copy of the
+repository in a folder whose path is as long as that of the new build's copy. With the one random name in the path made the same in both, and MSVC's hash of the path in names without a namespace (A0x and
+8 digits), every member must have the same bytes as that one's: SAME BUT FOR THE FOLDER.
+
 If even that differs between two old builds, members' names and the symbols that each defines and wants must be the same, and it says SYMBOLS ONLY.
 
 It also fails if the new build changed a file that's in git, which the old one didn't.
@@ -91,6 +96,26 @@ def timeless(name, body):
 def describe(data):
     return [(n, hashlib.sha256(timeless(n, b)).hexdigest()) for n, b in members(data)]
 
+def moved(name, folder):
+    """The old build in a copy of the repository, in a folder with a path as long as the new build's. build_new.jai clears it, as a run that was stopped."""
+    top = folder / ".build" / ("r-" + "0" * 16) / "s1"
+    for f in subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True, check=True).stdout.decode().split("\0"):
+        if f and (REPO / f).is_file(): (top / f).parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(REPO / f, top / f)
+    for lib in REPO.glob("bindings/*/lib"):
+        if lib.parent != folder: shutil.copytree(lib, top / lib.relative_to(REPO), dirs_exist_ok=True)
+    there = top / "bindings" / name
+    (there / ".build").mkdir(exist_ok=True)
+    for p in (folder / ".build").iterdir():
+        if p.is_file() and p.name != "run.lock": shutil.copyfile(p, there / ".build" / p.name)
+    if not run(f"{name}-old-moved.log", "jaic", "tools/build_libs.jai", "-interp", "--", "force", *options, cwd=there): return None
+    found = {p.relative_to(there / "lib" / HOST).as_posix(): p.read_bytes() for p in (there / "lib" / HOST).rglob("*") if p.is_file()}
+    shutil.rmtree(top.parent)
+    return found
+
+def placeless(data):
+    """As describe, without what differs between two folders with paths of the same length."""
+    return [(re.sub(r"r-[0-9a-f]{16}", "r-", n), hashlib.sha256(re.sub(rb"A0x[0-9a-f]{8}", b"A0x", re.sub(rb"r-[0-9a-f]{16}", b"r-", timeless(n, b)))).hexdigest()) for n, b in members(data)]
+
 def symbols(path):
     tool = ["dumpbin", "/nologo", "/symbols", str(path)] if WINDOWS else ["nm", "-A", str(path)]
     text = subprocess.run(tool, capture_output=True, check=True).stdout.decode(errors="replace")
@@ -119,6 +144,12 @@ def compare(name, folder):
         if a == b: print(f"SAME BUT FOR TIMES {name}: {f}, {len(a)} members"); continue
         theirs = [n for (n, x), (_, y) in zip(a, c) if x != y]
         ours = [n for (n, x), (_, y) in zip(a, b) if x != y]
+        if set(ours) - set(theirs) and WINDOWS:
+            there = moved(name, folder)
+            if there is None: return "the old build failed in another folder"
+            x, y = placeless(new[f]), placeless(there[f])
+            if x == y: print(f"SAME BUT FOR THE FOLDER {name}: {f}, {len(x)} members. {len(ours)} hold the folder they were made in, such as {ours[:3]}"); continue
+            return f"{f}: members that differ from the old build's in a folder with a path as long: {[n for (n, p), (_, q) in zip(x, y) if p != q][:20]}"
         if set(ours) - set(theirs): return f"{f}: members that two old builds have the same, and the new one doesn't: {sorted(set(ours) - set(theirs))[:20]}"
         if symbols(out / f"{name}-old" / f) != symbols(out / f"{name}-new" / f): return f"{f}: other symbols"
         print(f"SYMBOLS ONLY {name}: {f}: {len(a)} members with the same names and symbols. Two old builds differ in {len(theirs)} of them, such as {theirs[:3]}, and old and new in {len(ours)}")

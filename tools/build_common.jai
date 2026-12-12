@@ -353,6 +353,11 @@ compare_versions :: (a: string, b: string) -> int {
     return 0;
 }
 
+// ---- Paths in what's compiled ----------------------------------------------------------------------------------
+
+// A flag for a build that gives its compiler absolute paths, as CMake does, or "": build_new.jai's copy needs one. See the other file.
+path_map_flag :: () -> string { return ""; }
+
 // ---- Other libraries ------------------------------------------------------------------------------------------
 
 // The archive of another library of this repository: kept if it's here, else downloaded, else built. A script's working folder is its library's.

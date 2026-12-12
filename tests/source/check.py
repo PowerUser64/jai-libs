@@ -113,6 +113,17 @@ for bad in ("../out.txt", "made-1/../../out.txt", "/out.txt", "made-1\\350\\out.
     refuses(f"sources with {bad}", ["libs", "made", "force", "offline"], "unsafe path in archive")
     check((lib / ARCHIVE).read_bytes() == good and not list(TOP.rglob("out.txt")), f"{bad} isn't unpacked, and the archive stays")
 
+# A build that gives its compiler absolute paths: the archive has the path in the repository, so it's the same each time. MSVC has no flag for it.
+if not WINDOWS:
+    (made / "tools" / "file.c").write_text("const char *made_file(void) { return __FILE__; }\n")
+    archives = []
+    for _ in range(2):
+        script(out_of('    archive_objects(compile_c(.[tprint("%/tools/file.c", get_working_directory())], ".build/obj", .[path_map_flag()]), OUT);'))
+        passes("a build with absolute paths", ["libs", "made", "force", "offline"])
+        archives.append((lib / ARCHIVE).read_bytes())
+    check(archives[0] == archives[1] and str(made.resolve() / "tools" / "file.c").encode() in archives[0] and b"/.build/r-" not in archives[0], "its archive names the repository's folder, and is the same twice")
+good = (lib / ARCHIVE).read_bytes()
+
 # Killed while the new files moved in: what was there comes back.
 lib.rename(made / "lib" / f"{PLATFORM}.before-build")
 lib.mkdir()

@@ -131,6 +131,8 @@ copy_for_script :: (l: Library, first: [] string, with_archive := false) -> copy
         problem = copy_into_run(this_run, tprint("%/%", copy, ifx name == OUR_HELPERS then SCRIPT_HELPERS else name), from_anywhere(name));
         if problem.count return copy, problem;
     }
+    problem = write_file(this_run, tprint("%/original.txt", copy), repository);   // for path_map_flag
+    if problem.count return copy, problem;
     if with_archive problem = copy_into_run(this_run, tprint("%/%", copy, archive_path(l)), from_anywhere(archive_path(l)));
     if problem.count return copy, problem;
 

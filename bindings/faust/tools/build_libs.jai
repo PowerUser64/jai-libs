@@ -285,6 +285,10 @@ configure_and_build :: (source: string, build: string, llvm_tree: string, platfo
     // don't, and the wide path doesn't compile. The rest is CMake's default, which this setting replaces.
     #if OS == .WINDOWS array_add(*args, "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /GR /EHsc /D_MBCS");
 
+    // Faust's assertions have __FILE__ in them.
+    map := path_map_flag();
+    if map array_add(*args, tprint("-DCMAKE_C_FLAGS=%", map), tprint("-DCMAKE_CXX_FLAGS=%", map));
+
     if gcc11 {
         triple := ifx platform == "linux-arm64" then "aarch64-linux-gnu" else "x86_64-linux-gnu";
         // zig emits debug info unless told otherwise, which is 15 times the size of the code here.
