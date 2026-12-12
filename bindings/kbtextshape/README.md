@@ -2,6 +2,8 @@
 
 Bindings for [kb_text_shape](https://github.com/JimmyLefevre/kb) 2.33 by Jimmy Lefevre, a single-header C library for Unicode text segmentation and OpenType shaping: it turns a UTF-8 string and your fonts into glyph IDs and positions, the job HarfBuzz does, including ligatures, kerning, Arabic joining, Indic reordering, mark positioning, emoji sequences, bidirectional runs and font fallback. It reads the fonts' OpenType tables itself. It doesn't rasterize, and it doesn't lay out paragraphs. Linked statically, with nothing but libc.
 
+**Don't use it yet for text from people you don't trust:** the compiled part can write outside its memory with some texts. The next package, 2.33-2, fixes that.
+
 ## Quick start
 
 The archive isn't in git. From the root of this repository, `jaic build.jai -interp -- libs kbtextshape` downloads and checks it, into `lib/`. A [package](../../README.md#packages) already has it.
