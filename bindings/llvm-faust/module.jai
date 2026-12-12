@@ -47,6 +47,7 @@
 #import "Basic";
 
 #load "raw.jai";
+#scope_export
 
 // The context in which types, constants and modules live. Not safe to share between threads. Get one from
 // [llvm_context_create], or borrow `jit.llvm_context`.
@@ -69,87 +70,87 @@ Llvm_Error :: C.ErrorRef;
 
 // How a global links against other modules. See LLVM's language reference for each.
 Llvm_Linkage :: enum u32 {
-    EXTERNAL = 0;
-    AVAILABLE_EXTERNALLY = 1;
-    LINK_ONCE_ANY = 2;
-    LINK_ONCE_ODR = 3;
-    LINK_ONCE_ODR_AUTO_HIDE = 4;
-    WEAK_ANY = 5;
-    WEAK_ODR = 6;
-    APPENDING = 7;
-    INTERNAL = 8;
-    PRIVATE = 9;
-    DLL_IMPORT = 10;
-    DLL_EXPORT = 11;
-    EXTERNAL_WEAK = 12;
-    GHOST = 13;
-    COMMON = 14;
-    LINKER_PRIVATE = 15;
-    LINKER_PRIVATE_WEAK = 16;
+    EXTERNAL :: 0;
+    AVAILABLE_EXTERNALLY :: 1;
+    LINK_ONCE_ANY :: 2;
+    LINK_ONCE_ODR :: 3;
+    LINK_ONCE_ODR_AUTO_HIDE :: 4;
+    WEAK_ANY :: 5;
+    WEAK_ODR :: 6;
+    APPENDING :: 7;
+    INTERNAL :: 8;
+    PRIVATE :: 9;
+    DLL_IMPORT :: 10;
+    DLL_EXPORT :: 11;
+    EXTERNAL_WEAK :: 12;
+    GHOST :: 13;
+    COMMON :: 14;
+    LINKER_PRIVATE :: 15;
+    LINKER_PRIVATE_WEAK :: 16;
 }
 
 // An integer comparison for [build_icmp]: `U` is unsigned, `S` signed.
 Llvm_Int_Predicate :: enum u32 {
-    EQ = 32;
-    NE = 33;
-    UGT = 34;
-    UGE = 35;
-    ULT = 36;
-    ULE = 37;
-    SGT = 38;
-    SGE = 39;
-    SLT = 40;
-    SLE = 41;
+    EQ :: 32;
+    NE :: 33;
+    UGT :: 34;
+    UGE :: 35;
+    ULT :: 36;
+    ULE :: 37;
+    SGT :: 38;
+    SGE :: 39;
+    SLT :: 40;
+    SLE :: 41;
 }
 
 // A float comparison for [build_fcmp]: `O` is false if either side is NaN, `U` is true. `ORD` and `UNO` test for NaN.
 Llvm_Real_Predicate :: enum u32 {
-    FALSE = 0;
-    OEQ = 1;
-    OGT = 2;
-    OGE = 3;
-    OLT = 4;
-    OLE = 5;
-    ONE = 6;
-    ORD = 7;
-    UNO = 8;
-    UEQ = 9;
-    UGT = 10;
-    UGE = 11;
-    ULT = 12;
-    ULE = 13;
-    UNE = 14;
-    TRUE = 15;
+    FALSE :: 0;
+    OEQ :: 1;
+    OGT :: 2;
+    OGE :: 3;
+    OLT :: 4;
+    OLE :: 5;
+    ONE :: 6;
+    ORD :: 7;
+    UNO :: 8;
+    UEQ :: 9;
+    UGT :: 10;
+    UGE :: 11;
+    ULT :: 12;
+    ULE :: 13;
+    UNE :: 14;
+    TRUE :: 15;
 }
 
 // How hard the code generator works.
 Llvm_Code_Gen_Opt :: enum u32 {
-    NONE = 0;
-    LESS = 1;
-    DEFAULT = 2;
-    AGGRESSIVE = 3;
+    NONE :: 0;
+    LESS :: 1;
+    DEFAULT :: 2;
+    AGGRESSIVE :: 3;
 }
 
 // The kind of relocations generated code uses.
 Llvm_Reloc_Mode :: enum u32 {
-    DEFAULT = 0;
-    STATIC = 1;
-    PIC = 2;
-    DYNAMIC_NO_PIC = 3;
-    ROPI = 4;
-    RWPI = 5;
-    ROPI_RWPI = 6;
+    DEFAULT :: 0;
+    STATIC :: 1;
+    PIC :: 2;
+    DYNAMIC_NO_PIC :: 3;
+    ROPI :: 4;
+    RWPI :: 5;
+    ROPI_RWPI :: 6;
 }
 
 // The size of program generated code assumes.
 Llvm_Code_Model :: enum u32 {
-    DEFAULT = 0;
-    JIT_DEFAULT = 1;
-    TINY = 2;
-    SMALL = 3;
-    KERNEL = 4;
-    MEDIUM = 5;
-    LARGE = 6;
+    DEFAULT :: 0;
+    JIT_DEFAULT :: 1;
+    TINY :: 2;
+    SMALL :: 3;
+    KERNEL :: 4;
+    MEDIUM :: 5;
+    LARGE :: 6;
 }
 
 // LLVM's version.

@@ -28,6 +28,7 @@
 
 #scope_module
 #load "raw.jai";
+#scope_export
 Regex :: #import "Extensions/Regex";
 Atomics :: #import "Atomics";
 
