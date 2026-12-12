@@ -52,7 +52,7 @@ closeness_ok :: (c: Testkit_Closeness) -> bool {
 // assert(ulp_distance(1.0, 1.0 + 1.0 / (1 << 23)) == 1);
 // ```
 ulp_distance :: (a: float32, b: float32) -> s64 {
-    if !(a == a) || !(b == b) return S64_MAX; // jailint: allow(float_equality) NaN test
+    if is_nan(a) || is_nan(b) return S64_MAX;
     return abs(ordered_bits(a) - ordered_bits(b));
 } @UseResult
 
@@ -63,7 +63,7 @@ ulp_distance :: (a: float32, b: float32) -> s64 {
 // assert(ulp_distance(one, one + 2.0 / (cast(float64) (1 << 52))) == 2);
 // ```
 ulp_distance :: (a: float64, b: float64) -> s64 {
-    if !(a == a) || !(b == b) return S64_MAX; // jailint: allow(float_equality) NaN test
+    if is_nan(a) || is_nan(b) return S64_MAX;
     x := ordered_bits(a);
     y := ordered_bits(b);
     if (x >= 0) == (y >= 0) return abs(x - y);
@@ -220,36 +220,47 @@ ordered_bits :: (x: float64) -> s64 {
     return bits;
 }
 
+// By the bits, as whole numbers. What a comparison of floats says of a NaN on the official compiler depends on where it's written, and for `if a == b` it hasn't been shown: entry 49 of
+// docs/OFFICIAL_JAI_COMPATIBILITY.md. So here a NaN is looked for before any comparison.
+is_nan :: (x: float64) -> bool {
+    y := x;
+    bits := (cast(*u64) *y).*;
+    return (bits & 0x7fff_ffff_ffff_ffff) > 0x7ff0_0000_0000_0000;
+}
+
+is_infinite :: (x: float64) -> bool {
+    y := x;
+    bits := (cast(*u64) *y).*;
+    return (bits & 0x7fff_ffff_ffff_ffff) == 0x7ff0_0000_0000_0000;
+}
+
 element_close :: (got: $T, want: T, tolerance: Testkit_Tolerance) -> bool {
-    if got == want return true; // jailint: allow(float_equality) exactly equal is always close
-    nan_got := !(got == got);   // jailint: allow(float_equality) NaN test
-    nan_want := !(want == want); // jailint: allow(float_equality) NaN test
+    nan_got := is_nan(got);
+    nan_want := is_nan(want);
     if nan_got || nan_want return tolerance.nans_match && nan_got && nan_want;
+    if got == want return true; // jailint: allow(float_equality) exactly equal is always close
 
     // An infinity that isn't equal is no finite distance from anything (and the bound below could overflow to one).
     if is_infinite(got) || is_infinite(want) return false;
 
     difference := abs(cast(float64) got - cast(float64) want);
-    if difference <= tolerance.absolute + tolerance.relative * abs(cast(float64) want) return true;
+    bound := tolerance.absolute + tolerance.relative * abs(cast(float64) want);
+    if !is_nan(bound) { if difference <= bound return true; }
     if tolerance.ulps > 0 && ulp_distance(got, want) <= tolerance.ulps return true;
 
     return false;
 }
 
-is_infinite :: (x: $T) -> bool {
-    return !(x - x == x - x); // jailint: allow(float_equality) inf - inf is NaN; NaN was ruled out before
-}
-
 element_error :: (got: $T, want: T) -> float64 {
+    if is_nan(got) || is_nan(want) return FLOAT64_INFINITY;
     if got == want return 0; // jailint: allow(float_equality) also covers equal infinities
-    difference := abs(cast(float64) got - cast(float64) want);
-    if !(difference == difference) return FLOAT64_INFINITY; // jailint: allow(float_equality) NaN test
-    return difference;
+    return abs(cast(float64) got - cast(float64) want);
 }
 
 relative_error :: (got: $T, want: T, error: float64) -> float64 {
     if error == 0 return 0;
     magnitude := abs(cast(float64) want);
+    if is_nan(magnitude) return magnitude;
     if magnitude == 0 return FLOAT64_INFINITY;
     return error / magnitude;
 }

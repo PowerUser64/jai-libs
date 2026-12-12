@@ -110,6 +110,44 @@ a_failing_element_is_worse_than_any_passing_one :: (t: *Test) {
     expect_equal(c.worst_relative, FLOAT64_INFINITY); // want is 0
 } @test
 
+zero: float64;
+made_nan :: () -> float64 { return zero / zero; }   // while the test runs
+
+a_nan_on_either_side_is_close_to_nothing :: (t: *Test) {
+    nan := made_nan();
+    small := cast(float32) nan;
+    one: float32 = 1;
+    for Testkit_Tolerance.[.{}, .{ absolute = 1.0e300 }, .{ relative = 1.0e300 }, .{ ulps = S64_MAX - 1 }] {
+        expect(!is_close(nan, 1.0, it));
+        expect(!is_close(1.0, nan, it));
+        expect(!is_close(-nan, 0.0, it));
+        expect(!is_close(nan, nan, it));
+        expect(!is_close(small, one, it));
+        expect(!is_close(one, small, it));
+        expect(!is_close(small, small, it));
+    }
+    expect(!is_close(1.0, nan, .{ nans_match = true }));
+    expect(is_close(small, small, .{ nans_match = true }));
+    expect_equal(ulp_distance(nan, 1.0), S64_MAX);
+    expect_equal(ulp_distance(1.0, nan), S64_MAX);
+    expect_equal(ulp_distance(small, one), S64_MAX);
+    expect_equal(ulp_distance(one, small), S64_MAX);
+} @test
+
+a_nan_as_the_tolerance_allows_only_equality :: (t: *Test) {
+    expect(!is_close(1.0, 2.0, .{ absolute = made_nan() }));
+    expect(!is_close(1.0, 2.0, .{ relative = made_nan() }));
+    expect(is_close(2.0, 2.0, .{ absolute = made_nan() }));
+} @test
+
+a_wanted_nan_is_the_worst_too :: (t: *Test) {
+    c := compare_close(float64.[1, 2, 10], float64.[1, made_nan(), 3], .{ absolute = 0.5 });
+    expect_equal(c.beyond, 2);
+    expect_equal(c.worst_index, 1);
+    expect_equal(c.worst_error, FLOAT64_INFINITY);
+    expect_equal(float_census(float64.[c.worst_relative]).nans, 1);
+} @test
+
 nan_is_the_worst :: (t: *Test) {
     c := compare_close(float32.[1, FLOAT32_NAN, 10], float32.[1, 2, 3], .{ absolute = 0.5 });
     expect_equal(c.beyond, 2);

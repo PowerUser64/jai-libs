@@ -66,6 +66,8 @@ reads a folder override such as `SHERPA_ONNX_MODELS`.
 | `float_census`, `expect_all_finite`, `expect_no_denormals` | NaNs, infinities and denormals, by their bits |
 | `signal_sine`, `signal_channel` | a test tone; one channel of interleaved audio |
 
+A NaN in a signal makes each measurement of it a NaN (of a delay, `fractional` and `correlation`), so that no check of one passes.
+
 These are written from their definitions, in float64, with no FFT and no code from `libs/dsp`, so **the tests of
 `libs/dsp` can use them as an independent oracle**. They favour clarity over speed: the dominant frequency costs
 samples times bins (it uses the middle 8192 samples of a longer signal), the delay samples times lags.
