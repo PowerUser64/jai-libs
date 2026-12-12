@@ -433,6 +433,10 @@ speaker_manager_with_made_up_embeddings :: (t: *Test) {
     expect_equal(matches[1].name, "bob");
     if !assert_that(abs(matches[0].score - 0.8), less_than(0.01)) print("score %\n", matches[0].score);
 
+    // Its cosine with alice is 0.8, and that's what the threshold is compared with.
+    expect(verify_speaker(m, "alice", between, 0.75));
+    expect(!verify_speaker(m, "alice", between, 0.85));
+
     samples: [2][] float32;
     samples[0] = alice;
     samples[1] = alice_close;

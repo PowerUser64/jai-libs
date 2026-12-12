@@ -92,6 +92,8 @@ offline_transcribes_exactly :: (t: *Test) {
     expect(result.tokens.count > 10);
     expect_equal(result.timestamps.count, result.tokens.count);
     for 1..result.timestamps.count - 1 assert_that(result.timestamps[it], at_least(result.timestamps[it - 1]));
+    // Upstream's program, on this clip alone.
+    expect_times(result.timestamps, float32.[0.00, 0.64, 0.76, 0.84, 1.08, 1.36, 1.44, 1.56, 1.72, 1.84, 1.96, 2.04, 2.20, 2.32, 2.36, 2.44, 2.60, 2.76, 3.04, 3.24, 3.40, 3.52, 3.72, 4.04, 4.20, 4.28, 4.48, 4.64, 4.80, 4.84, 4.96, 5.00, 5.28, 5.40, 5.52, 5.60, 5.76, 5.92, 6.08], 0.09);
     last := result.timestamps[result.timestamps.count - 1];
     seconds := cast(float32) wave.samples.count / cast(float32) wave.sample_rate;
     if !assert_that(last, greater_than(0.5 * seconds)) || !assert_that(last, at_most(seconds)) print("last token at % of %\n", last, seconds);
@@ -143,19 +145,41 @@ streaming_hears_what_is_said_and_calls_back :: (t: *Test) {
     Seen :: struct {
         partials: int;
         finals: int;
-        longest: int;
+        texts: [..] string;
     }
     seen: Seen;
+    seen.texts.allocator = temp;
     text := transcribe_streaming(recognizer, wave.samples, wave.sample_rate, *seen, (seen: *Seen, text: string, is_final: bool) {
         if is_final seen.finals += 1;
         else seen.partials += 1;
-        if text.count < seen.longest && !is_final seen.longest = -1000000; // partial results only ever grow here
-        seen.longest = max(seen.longest, text.count);
+        if !is_final array_add(*seen.texts, copy_string(text,, temp));
     },, temp);
     expect_equal(all_but_last_word(text), all_but_last_word(TRANSCRIPT_0));
     expect(seen.partials > 3, tprint("% partial results", seen.partials));
     expect_equal(seen.finals, 1);
-    expect(seen.longest == text.count, tprint("longest partial %", seen.longest));
+
+    // The partial texts are what the stream says after each tenth of a second, when it has changed, and only ever grow.
+    by_hand := create_stream(recognizer);
+    defer close(*by_hand);
+    accept_silence(by_hand, wave.sample_rate);
+    step := wave.sample_rate / 10;
+    at, changes := 0, 0;
+    before := "";
+    while at < wave.samples.count {
+        piece := wave.samples;
+        piece.data += at;
+        piece.count = min(step, wave.samples.count - at);
+        at += piece.count;
+        accept_waveform(by_hand, piece, wave.sample_rate);
+        decode_ready(recognizer, by_hand);
+        now := stream_result(recognizer, by_hand,, temp).text;
+        if now == before continue;
+        expect(begins_with(now, before), tprint("\"%\" became \"%\"", before, now));
+        before = now;
+        if changes < seen.texts.count expect_equal(seen.texts[changes], now);
+        changes += 1;
+    }
+    expect_equal(seen.texts.count, changes);
 
     // One chunk or many, the words are the same.
     stream := create_stream(recognizer);
@@ -223,6 +247,14 @@ speakers_are_told_apart :: (t: *Test) {
     two_again := embed(extractor, tprint("%/test_wavs/8k.wav", clips));
     require(one.count == dim && two.count == dim && two_again.count == dim);
 
+    // Every 16th value that upstream's C example gives for 0.wav and 1.wav, with its release's library (2.0.3, linux-x64). The
+    // largest of all is 0.27 and 0.30.
+    UPSTREAM_ONE :: float32.[-0.061014, 0.090433, 0.016230, 0.096870, 0.055973, -0.024997, 0.029543, -0.013528, -0.086615, 0.085934, -0.123046, -0.059707, -0.001996, 0.070167, 0.137272, -0.070269];
+    UPSTREAM_TWO :: float32.[-0.053113, 0.050245, 0.021420, -0.033401, -0.075186, -0.026528, 0.100210, 0.045832, -0.011155, 0.013102, -0.082913, 0.009959, -0.129723, 0.049119, -0.108822, -0.149874];
+    require(dim == 256);
+    for UPSTREAM_ONE expect(within(one[it_index * 16], it, 0.002), tprint("value % is %, not %", it_index * 16, one[it_index * 16], it));
+    for UPSTREAM_TWO expect(within(two[it_index * 16], it, 0.002), tprint("value % is %, not %", it_index * 16, two[it_index * 16], it));
+
     manager := open_speaker_manager(dim);
     defer close(*manager);
     expect_equal(add_speaker(manager, "speaker-1089", one), "");
@@ -252,11 +284,13 @@ text_to_speech_round_trips_through_recognition :: (t: *Test) {
         calls: int;
         samples: int;
         last: float32;
+        heard: [..] float32;
     }
     progress: Progress;
     audio, generate_error := generate(tts, SENTENCE, *progress, (p: *Progress, chunk: [] float32, done: float32) -> bool {
         p.calls += 1;
         p.samples += chunk.count;
+        for chunk array_add(*p.heard, it);
         p.last = done;
         return true;
     });
@@ -267,6 +301,9 @@ text_to_speech_round_trips_through_recognition :: (t: *Test) {
     if !assert_that(seconds, greater_than(1)) || !assert_that(seconds, less_than(6)) print("% seconds of speech\n", seconds);
     expect(progress.calls >= 1);
     expect_equal(progress.samples, audio.samples.count);
+    require(progress.heard.count == audio.samples.count);
+    expect(memcmp(progress.heard.data, audio.samples.data, audio.samples.count * size_of(float32)) == 0);
+    array_free(progress.heard);
     if !assert_that(abs(progress.last - 1), less_than(0.01)) print("progress ended at %\n", progress.last);
 
     config_ears := offline_config_from_folder(ears);
@@ -643,6 +680,9 @@ streaming_matches_upstream_on_every_clip :: (t: *Test) {
         result := stream_result(recognizer, stream,, temp);
         expect_equal(result.text, texts[it_index]);
         if it_index == 0 expect_times(result.timestamps, STREAMING_0_TIMES, 0.09);
+        // Upstream prints each word's beginning as a space, so its tokens make the text.
+        expect_equal(result.tokens.count, result.timestamps.count);
+        expect_equal(trim(join(..result.tokens,, temp)), texts[it_index]);
     }
 } @test
 

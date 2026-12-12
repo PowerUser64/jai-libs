@@ -5,7 +5,7 @@ name: integration
 on:
   push:
     branches: [trunk]
-    paths: ["build.jai", "*/*/jai-libs.toml", "tests/**", "tools/**", ".github/workflows/integration.yml", ".github/actions/**"]
+    paths: ["build.jai", "*/*/jai-libs.toml", "tests/**", "tools/**", ".github/workflows/integration.yml", ".github/sherpa-models/**", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

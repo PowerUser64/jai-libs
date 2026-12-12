@@ -1,5 +1,6 @@
-# Puts sherpa-onnx's models into its models/ folder, from the cache or with its tools/fetch_model.jai, which checks every file's
-# SHA-256 either way and downloads only what's missing or damaged. Needs the setup action first. sherpa-onnx.yml, integration.yml and
+# Puts sherpa-onnx's models into its models/ folder, from the cache or with its tools/fetch_model.jai, which checks the
+# SHA-256 of every file it downloads, of those from the cache too, and downloads only what's missing or damaged. (keywords.txt it writes
+# itself, if it isn't there, and doesn't check.) Needs the setup action first. sherpa-onnx.yml, integration.yml and
 # onnxruntime.yml use it. It isn't in .github/actions, since a change there starts every library's workflow.
 #
 # One cache entry serves every platform and all three. Its key is the checksum of fetch_model.jai and of this file, which has the list.

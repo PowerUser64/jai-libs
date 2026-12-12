@@ -100,6 +100,7 @@ keywords_and_their_times_match_upstream :: (t: *Test) {
     Hit :: struct {
         name: string;
         times: [] float32;
+        start: float32;
     }
     spot :: (spotter: Keyword_Spotter, path: string, keywords: string) -> [] Hit {
         hits: [..] Hit;
@@ -114,7 +115,7 @@ keywords_and_their_times_match_upstream :: (t: *Test) {
             decode(spotter, stream);
             found := stream_result(spotter, stream,, temp);
             if found.keyword {
-                array_add(*hits, .{ found.keyword, found.timestamps });
+                array_add(*hits, .{ found.keyword, found.timestamps, found.start_time });
                 reset(spotter, stream);
             }
         }
@@ -125,6 +126,7 @@ keywords_and_their_times_match_upstream :: (t: *Test) {
     require(first.count == 1);
     expect_equal(first[0].name, "LIGHT_UP");
     expect_times(first[0].times, float32.[3.04, 3.08, 3.12, 3.16], 0.09);
+    expect(within(first[0].start, 0, 0.0001)); // Upstream's program prints 0 too.
 
     second := spot(spotter, tprint("%/test_wavs/1.wav", clips), KEYWORDS);
     require(second.count == 2);
@@ -141,4 +143,15 @@ keywords_and_their_times_match_upstream :: (t: *Test) {
     count, spot_error := spot_keywords(spotter, wave.samples, wave.sample_rate, *nothing, (n: *Nothing, found: Keyword_Result) {});
     expect_equal(spot_error, "");
     expect_equal(count, 0);
+
+    // And with them, given to the one call that does it all.
+    names: [..] string;
+    names.allocator = temp;
+    count, spot_error = spot_keywords(spotter, wave.samples, wave.sample_rate, *names, (names: *[..] string, found: Keyword_Result) {
+        array_add(names, copy_string(found.keyword,, temp));
+    }, keywords = KEYWORDS);
+    expect_equal(spot_error, "");
+    require(count == 2 && names.count == 2);
+    expect_equal(names[0], "LOVELY_CHILD");
+    expect_equal(names[1], "FOREVER");
 } @test
