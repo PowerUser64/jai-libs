@@ -9,7 +9,7 @@ Run them from this folder.
 | Command | What it does | Needs |
 |---|---|---|
 | `jacket test` | Runs the tests | Jacket and a linker |
-| `jaic tools/build_libs.jai -interp -- force` | Builds the archive from source | `cc`, or `cl` from a Visual Studio prompt |
+| `jaic tools/build_libs.jai -interp -- force` | Builds the archive from source | `cc` and `ar` on Linux, Xcode Command Line Tools on macOS, a Visual Studio prompt on Windows |
 | `jaic tools/make_shared.jai -interp` | Makes the shared library for `#run`, on Linux | Zig, or `cc` with `-- local`, for this machine only |
 | `jaic tools/generate.jai -interp` | Writes `c/module.jai` from the headers in `vendor/include/` | libclang, `llvm-nm`, a C compiler, and the archive in `lib/` |
 
