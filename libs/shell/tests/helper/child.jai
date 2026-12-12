@@ -200,7 +200,9 @@ main :: () {
             write_entire_file(rest[0], tprint("% %", result.status, ifx to_milliseconds(current_time_monotonic() - began) < 4000 then "in time" else "late"));
         case "nothing-in-between";
             // A write of no bytes isn't the end of anything.
+            // With pauses, so that the reader is waiting each time: on Windows that's when it's given nothing.
             out("one ");
+            sleep_milliseconds(200);
             write_nothing();
             sleep_milliseconds(200);
             out("two\n");

@@ -162,7 +162,7 @@ os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_en
         }
     }
     command_line := builder_to_string(*builder,, temp);
-    if command_line.count >= 32767 return .{}, "the command line is longer than Windows allows (32767 characters)";
+    if utf16_units(command_line) >= 32767 return .{}, "the command line is longer than Windows allows (32767 characters)";
 
     env_block: *u16;
     flags: u32 = CREATE_UNICODE_ENVIRONMENT;
@@ -388,7 +388,7 @@ append_windows_quoted :: (builder: *String_Builder, s: string, for_cmd := false)
     needs := s.count == 0;
     for c: cast([] u8) s {
         if c == #char " " || c == #char "\t" || c == #char "\n" || c == 11 || c == #char "\"" needs = true;
-        if for_cmd && (c == #char "&" || c == #char "|" || c == #char "<" || c == #char ">" || c == #char "^" || c == #char "(" || c == #char ")" || c == #char "," || c == #char ";" || c == #char "=" || c == #char "!") needs = true;
+        if for_cmd && (c == #char "&" || c == #char "|" || c == #char "<" || c == #char ">" || c == #char "^" || c == #char "(" || c == #char ")" || c == #char "," || c == #char ";" || c == #char "=" || c == #char "!" || c == 12 || c >= 0x80) needs = true;    // a form feed, and U+00A0, which is past ASCII
     }
     if !needs { append(builder, s); return; }
     append(builder, "\"");

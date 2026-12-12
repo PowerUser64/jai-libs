@@ -1337,6 +1337,7 @@ connect :: (p: Shell_Pipeline, s: *Job_State, capture_stdout: bool, ends: [] Sta
 launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shell_Job, error: string {
     if !p.stages return .{}, "an empty pipeline";
     for p.stages { error := check_stage(it); if error return .{}, error; }
+    #if OS == .WINDOWS { for p.stages { error := not_utf8(it); if error return .{}, error; } }
     for p.stages if !it.is_filter {
         problem := os_cannot_have_children();
         if problem return .{}, problem;
