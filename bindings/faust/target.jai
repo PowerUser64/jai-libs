@@ -113,7 +113,8 @@ jit_target :: (target: string) -> string {
 #if CPU == .X64 {
     this_machines_features :: () -> Faust_X86_Features {
         // LLVM says whether the OS saves the AVX and AVX-512 state: it has read XCR0, and leaves "+avx" and "+avx512f" out
-        // without it. XGETBV in an #asm block compiles on the official compiler and gives 0 there.
+        // without it. That's simpler than XGETBV in an #asm block, where the official compiler has rules of its own for the
+        // registers' variables. What XGETBV gives there isn't known.
         text := C.LLVMGetHostCPUFeatures();
         defer C.LLVMDisposeMessage(text);
         xcr0: u64;
