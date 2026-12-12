@@ -75,7 +75,7 @@ Bindings, in [bindings/](bindings/):
 |---|:---:|---|---|
 | [audio-unit](bindings/audio-unit/) | 🟡 | Covers what plugins need, and no more. Not all of it is compared with Apple's SDK. | Apple's Audio Unit v2 C API, the parts plugins need (macOS) |
 | [blake3](bindings/blake3/) | 🟢 | - | BLAKE3 hashing, MACs and key derivation |
-| [box2d](bindings/box2d/) | 🟢 | The package has wrong callback types in its raw C API. | Box2D 2D rigid-body physics |
+| [box2d](bindings/box2d/) | 🟢 | - | Box2D 2D rigid-body physics |
 | [chromaprint](bindings/chromaprint/) | 🟢 | - | Chromaprint audio fingerprinting |
 | [clap](bindings/clap/) | 🟢 | - | CLAP plugin API, as Jai types |
 | [ebur128](bindings/ebur128/) | 🟢 | - | libebur128 loudness, loudness range and true peak (EBU R 128) |
@@ -139,7 +139,7 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [audio-plugin](libs/audio-plugin/) | ⚠️ | The gain example works as CLAP, VST3 and LV2, with unmerged changes. Other plugins, editor windows and real DAWs are untested. |
 | [audio-unit](bindings/audio-unit/) | ⚠️ | Its declarations compile. Untested on macOS, where Audio Units run. |
 | [blake3](bindings/blake3/) | ✅ | Hashes match the published test vectors. Packages up to 1.8.9-2 don't link. |
-| [box2d](bindings/box2d/) | ⚠️ | Works with an unpublished package. The published one doesn't link. |
+| [box2d](bindings/box2d/) | ✅ | Positions and speeds are those that the laws of motion give. Packages up to 3.2.0-1 don't link. |
 | [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. The package is too old. |
 | [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. The package is too old. |
 | [dsp](libs/dsp/) | ✅ | All examples and tests give the right results, with another way of setting the CPU's mode for tiny numbers. The way in this repository is untested. |

@@ -11,7 +11,6 @@ who	shell	delete_directory_tree	ci/shell-cmd
 who	audio-plugin	@Module_Asm	ci/plugin-official
 who	audio-plugin	delete_directory_tree	ci/plugin-official
 who	testkit	Extensions/Testing	ci/build-port-2
-fact	box2d	unknown	jai-libs.toml	version = "3.2.0-2"	the archive is new. The one that CI built before linked and ran there in round 14: SHA-256 54c105bad6c2198a705c0cb90b11669cc1516ae06f2471db5fc6a95c6fb5470f. The released one hasn't been compared with it	whoever releases it, by comparing: the line goes if it's the same
 fact	kbtextshape	known	jai-libs.toml	version = "2.33-1"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link (inferred from the archive: blake3's and box2d's failed there for it)	a new package: building the archive adds the procedure now
 fact	audio-plugin	known	vst3/module.jai	return cast(u32) F.kNeedContinousTimeSamples | cast(u32)	a line that joins flags, `cast(u32) A \| cast(u32) B`, is refused there (round 11, probes `joined_flags_*`), so there's no VST3	ci/plugin-next: it works there (rounds 11 to 14)
 fact	audio-plugin	unknown	host/module.jai	clap_transport ::	5 of 6 tests of a CLAP plugin ended without a result in round 10, and nobody knows why	ci/plugin-next: it works there (rounds 11 to 14)
