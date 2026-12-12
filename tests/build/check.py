@@ -1436,6 +1436,29 @@ def imports():
     limit.write_text(text)
     for name in ("base", "middle"): shutil.rmtree(repo / "libs" / name)
 
+def modules_inside():
+    """Tests of modules inside a library, at any depth: sqlite has orm, and orm has json."""
+    folder, base = repo / "libs" / "deep", repo / "libs" / "base"
+    write(base / "jai-libs.toml", 'version = "1"\n'); write(base / "module.jai", "BASE :: 1;\n")
+    write(folder / "jai-libs.toml", 'version = "1"\n')
+    TEST = '#import "Extensions/Testing";\n{0} :: (t: *Test) {{ expect({1}); }} @test\n'
+    places = {"": "at_the_top", "one/two": "two_down", "one/two/three": "three_down", "plain/four": "below_a_folder_that_is_no_module"}
+    for place in (*places, "one", "c", "tests/helper"): write(folder / place / "module.jai", "HERE :: 1;\n")
+    for place, name in (*places.items(), ("c", "in_the_raw_module"), ("tests/helper", "in_a_module_for_tests")): write(folder / place / "tests" / "t.jai", TEST.format(name, "true"))
+    def tests_of(ran): return {line for line in ran.results.splitlines() if " test " in line and not line.startswith(("DONE", "LATER"))}
+    ran = build("test", "deep")
+    check(ran.code == 0 and tests_of(ran) == {f"PASS test {('deep/' + place).rstrip('/')}.{name}" for place, name in places.items()}, "the tests of modules inside are found at any depth, by their own names, and no others", ran.results)
+    write(folder / "one/two/three/tests/t.jai", TEST.format("three_down", "false"))
+    ran = build("test", "deep")
+    check(ran.code != 0 and any(line.startswith("FAIL test deep/one/two/three.three_down") for line in ran.results.splitlines()), "one that fails there fails the build", ran.results)
+    passes("their imports are checked", build("imports", "deep"), "imports of the tests of libs/deep/one/two/three")
+    write(folder / "one/two/three/tests/t.jai", '#import "base";\n' + TEST.format("three_down", "BASE == 1"))
+    refuses("a library that only a test three levels down imports", build("imports", "deep"), "brings in base, which libs/deep/jai-libs.toml doesn't list")
+    write(folder / "one/two/three/tests/compile_fail/bad.jai", '// test: compile_fail("unknown identifier `nonsense`")\nmain :: () { nonsense; }\n')
+    ran = build("rejections", "deep")
+    check("1 rejected for reasons still to be checked" in ran.results, "programs that must not compile are found there too", ran.out)
+    for name in (folder, base): shutil.rmtree(name)
+
 def refusals():
     for name in ("shell", "one", "two"):
         write(repo / "libs" / name / "jai-libs.toml", 'version = "1"\nrun = ["hello"]\n')
@@ -1452,7 +1475,7 @@ def refusals():
 make_repository()
 make_shims()
 wanted = [a for a in sys.argv[3:] if a != "--net"]
-PARTS = (fetching, bad_packages, outside, server_answers, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, signals, job, rejections, imports, refusals)
+PARTS = (fetching, bad_packages, outside, server_answers, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, signals, job, rejections, imports, modules_inside, refusals)
 if set(wanted) - {p.__name__ for p in PARTS}: sys.exit(f"the parts are {[p.__name__ for p in PARTS]}")
 for part in PARTS:
     if wanted and part.__name__ not in wanted: continue
