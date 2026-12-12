@@ -5083,12 +5083,12 @@ unsigned_seconds :: (time: C.git_index_time) -> s64 {
 }
 
 same_time :: (time: C.git_index_time, seconds: s64, nanoseconds: s64) -> bool {
-    return unsigned_seconds(time) == seconds && cast(s64) time.nanoseconds == nanoseconds;
+    return unsigned_seconds(time) == seconds && (cast(s64) time.nanoseconds) == nanoseconds;
 }
 
 is_older :: (time: C.git_index_time, seconds: s64, nanoseconds: s64) -> bool {
     own := unsigned_seconds(time);
-    return own < seconds || (own == seconds && cast(s64) time.nanoseconds < nanoseconds);
+    return own < seconds || (own == seconds && (cast(s64) time.nanoseconds) < nanoseconds);
 }
 
 // When the index file was written; 0, which nothing is older than, if it never was.
@@ -6364,7 +6364,7 @@ removed_contents :: (patch: *C.git_patch) -> string, whole: bool {
         for number: 0..C.git_patch_num_lines_in_hunk(patch, cast(u64) hunk) - 1 {
             line: *C.git_diff_line;
             if C.git_patch_get_line_in_hunk(*line, patch, cast(u64) hunk, cast(u64) number) < 0 return "", false;
-            if cast(Git_Line_Origin) line.origin == {
+            if (cast(Git_Line_Origin) line.origin) == {
                 case .DELETION;
                     append(*text, last);
                     last = .{ cast(int) line.content_len, line.content };

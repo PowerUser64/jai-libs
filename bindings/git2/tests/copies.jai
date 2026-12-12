@@ -135,7 +135,7 @@ copies_libgit2_finds_are_refused_too :: (t: *Test) {
         expect(C.git_diff_tree_to_tree(*diff.handle, repo.handle, before.handle, after.handle, *options) == 0);
         find: C.git_diff_find_options;
         C.git_diff_find_options_init(*find, C.GIT_DIFF_FIND_OPTIONS_VERSION);
-        find.flags = cast(u32) C.git_diff_find_t.FIND_COPIES | cast(u32) C.git_diff_find_t.FIND_COPIES_FROM_UNMODIFIED | cast(u32) C.git_diff_find_t.FIND_REMOVE_UNMODIFIED;
+        find.flags = (cast(u32) C.git_diff_find_t.FIND_COPIES) | (cast(u32) C.git_diff_find_t.FIND_COPIES_FROM_UNMODIFIED) | (cast(u32) C.git_diff_find_t.FIND_REMOVE_UNMODIFIED);
         expect(C.git_diff_find_similar(diff.handle, *find) == 0);
         expect_equal(delta_count(diff), 1);
 

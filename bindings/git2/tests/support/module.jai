@@ -285,7 +285,7 @@ set_file_time :: (t: *Test, path: string, time: Apollo_Time, of_link := false) {
         CloseHandle :: (file: *void) -> s32 #foreign kernel32;
         // FILE_WRITE_ATTRIBUTES, every kind of sharing, OPEN_EXISTING.
         file := CreateFileA(temp_c_string(path), 0x100, 7, null, 3, 0, null);
-        if cast(s64) file != -1 {
+        if (cast(s64) file) != -1 {
             written := cast(u64) (since_1970 / 100 + 116444736000000000); // Since 1601.
             ok = SetFileTime(file, null, null, *written) != 0;
             CloseHandle(file);
