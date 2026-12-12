@@ -544,7 +544,7 @@ Prefs :: struct {
     theme: string;
     windows: [] Window;
     main: Window;
-    odd: int; @json(rename="my key")
+    odd: int; @json(rename="my\u0020key")
 }
 
 problems_name_their_place :: (t: *Test) {
@@ -716,7 +716,7 @@ rename_all_has_eight_rules :: (t: *Test) {
 Noted :: struct {
     id: int = 3;        @json(alias=number,alias=nr)
     secret: string = "s"; @json(skip)
-    size: int = 12;     @json(default,rename="text size")
+    size: int = 12;     @json(default,rename="text\u0020size")
     tags: [] string;    @json(skip_serializing_if=empty)
     zoom: float64;      @json(skip_serializing_if=zero)
     out: int = 1;       @json(skip_deserializing)
