@@ -33,7 +33,7 @@ main :: () {
 }
 ```
 
-**Saving can destroy a file's audio in this version, while `save` reports success:** when the tags grow and the disk has no room for that; in fragmented MP4/M4A files that store absolute positions, with any amount of room; and in some files whose extension is wrong, such as an M4A named .mp3. Work on copies until the next version.
+**Saving can destroy a file's audio in this version, while `save` reports success:** when the tags grow and the disk has no room for that; in fragmented MP4/M4A files that store absolute positions, with any amount of room; and in some files whose extension is wrong, such as an M4A named .mp3. Don't call `save` twice on one open MP4 or Matroska file. Close it and open it again. Work on copies until the next version.
 
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
