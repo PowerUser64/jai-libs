@@ -21,13 +21,6 @@
 // compiles for that: a thread for each test that runs, as #run on the official compiler isn't known to be able to look at several programs (probes run_parallel and thread_run_command).
 // Results are told in name order, so that two runs say the same, and only when all in a folder have ended.
 
-// Tests that start a compiler themselves, so they can't run in a build that mustn't: library, test, why.
-STARTS_A_COMPILER :: string.[
-    "faust", "compile_time_use_says_why_it_cannot_work",    "it starts the compiler, to see programs rejected",
-    "faust", "plain_imports_leave_the_generic_names_alone", "it starts the compiler, to see programs accepted",
-    "faust", "a_missing_archive_says_what_to_run",          "it starts the compiler, to see a program rejected",
-];
-
 test_library :: (l: Library) {
     what := tprint("tests of %", l.name);
     if archive_missing(l) { fail(what, tprint("its archive isn't here. %", how_to_get_archive(l))); return; }
@@ -161,7 +154,7 @@ run_tests :: (l: Library, folder: string, prefix: string, program: Program) {
         p.name = t.name;
         p.what = copy_string(tprint("test %.%", prefix, t.name));
         p.plan = read_notes(t.notes, THIS_SYSTEM);
-        if !p.plan.problem.count && !p.plan.skip_reason.count && !starts_a_compiler(l, t).count {
+        if !p.plan.problem.count && !p.plan.skip_reason.count {
             p.number, p.files, p.plan.problem = next_folder();
             p.mark = copy_string(tprint("%-%", this_process(), tests_run));
         }
@@ -169,10 +162,8 @@ run_tests :: (l: Library, folder: string, prefix: string, program: Program) {
     }
     problem := run_planned(folder, program.path, planned);
     for * planned {
-        later := starts_a_compiler(l, program.tests[it_index]);
         if it.plan.problem.count          fail(it.what, it.plan.problem);
         else if it.plan.skip_reason.count skip(it.what, it.plan.skip_reason);
-        else if later.count               not_yet(it.what, later, 1);
         else if !it.told                  fail(it.what, tprint("how it ended isn't known: %", problem));
         else                              judge(it);
     }
@@ -181,16 +172,6 @@ run_tests :: (l: Library, folder: string, prefix: string, program: Program) {
 #if OS == .WINDOWS    THIS_SYSTEM :: "WINDOWS";
 else #if OS == .MACOS THIS_SYSTEM :: "MACOS";
 else                  THIS_SYSTEM :: "LINUX";
-
-// Why a test can't run in a build that mustn't start a compiler, or "".
-starts_a_compiler :: (l: Library, t: Found_Test) -> string {
-    i := 0;
-    while i + 2 < STARTS_A_COMPILER.count {
-        if STARTS_A_COMPILER[i] == l.name && STARTS_A_COMPILER[i+1] == t.name return STARTS_A_COMPILER[i+2];
-        i += 3;
-    }
-    return "";
-}
 
 // Runs those that have a folder, and sets how each ended. `problem` says why the rest has nothing.
 run_planned :: (folder: string, program: string, planned: [] Planned) -> problem: string {

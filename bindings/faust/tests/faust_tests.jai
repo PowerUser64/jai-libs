@@ -1259,66 +1259,16 @@ null_programs_are_an_error :: (t: *Test) {
     expect(contains(null_box, "null"), null_box);
 } @test
 
-// ---- What a plain import gives, and compile-time use -------------------------------------------------------------------
+// ---- What's said when the archive is missing ----------------------------------------------------------------------------
+// What a plain import gives, and compile-time use, are programs of their own: compile_fail/ and programs/.
 
-// Asks jaic about a small program using this copy of the module: -check, so nothing is linked. `dir` is a copy of
-// temp_dir(t), taken first thing in the test: on 0.44.0 that string is in temporary storage, and the next tprint overwrites it.
-jaic_check :: (dir: string, source: string, import_dir := "") -> launched: bool, passed: bool, output: string {
-    push_allocator(temp);
-    path := tprint("%/check_me.jai", dir);
-    expect(write_entire_file(path, source), path);
-    folder := ifx import_dir then import_dir else tprint("%../..", #filepath);
-    result, output, errors, _ := run_command("jaic", path, "-import_dir", folder, "-check", capture_and_return_output = true);
-    if result.type == .FAILED_TO_LAUNCH return false, false, "";
-    return true, result.type == .EXITED && result.exit_code == 0, tprint("%\n%", output, errors);
-}
+#load "../c/missing.jai";
 
-compile_time_use_says_why_it_cannot_work :: (t: *Test) {
-    dir := copy_string(temp_dir(t));
-    defer free(dir);
-    PROGRAM :: "#import \"Basic\";\n#import \"faust\";\n%\nmain :: () {}\n";
-
-    launched, passed, output := jaic_check(dir, tprint(PROGRAM, "main_time :: () { print(\"%\", faust_version()); }"));
-    if !launched skip(t, "jaic isn't on PATH");
-    expect(passed, output); // The same call is fine at run time, so what's below is about `#run`.
-
-    for string.["#run faust_version();", "#run compile_dsp(\"process = _;\");", "#run { faust_lib_context(); }"] {
-        _, refused, message := jaic_check(dir, tprint(PROGRAM, it));
-        expect(!refused, it);
-        expect(contains(message, "libfaust can't run at compile time"), message);
-    }
-} @test
-
-plain_imports_leave_the_generic_names_alone :: (t: *Test) {
-    dir := copy_string(temp_dir(t));
-    defer free(dir);
-    launched, passed, output := jaic_check(dir, "#import \"faust\";\n#assert !#exists(C) && !#exists(version);\nmain :: () {}\n");
-    if !launched skip(t, "jaic isn't on PATH");
-    expect(passed, output);
-
-    _, raw_compiled, _ := jaic_check(dir, "#import \"faust\";\nmain :: () { x := C.FAUSTVERSION; }\n");
-    expect(!raw_compiled, "C reached through a plain import");
-
-    _, reached, reach_output := jaic_check(dir, "#import \"faust\";\nC :: #import \"faust/c\";\nmain :: () { faust_lib_context(); s := C.CsigInput(0); compile_factory_from_signals(\"x\", .[s]); }\n");
-    expect(reached, reach_output);
-} @test
-
-a_missing_archive_says_what_to_run :: (t: *Test) {
-    dir := copy_string(temp_dir(t));
-    defer free(dir);
-    push_allocator(temp);
-
-    copy := tprint("%/no_archive/faust", dir);
-    make_directory_if_it_does_not_exist(tprint("%/c", copy), recursive = true);
-    expect(copy_file(tprint("%../module.jai", #filepath), tprint("%/module.jai", copy)));
-    expect(copy_file(tprint("%../target.jai", #filepath), tprint("%/target.jai", copy)));
-    expect(copy_file(tprint("%../raw.jai", #filepath), tprint("%/raw.jai", copy)));
-    expect(copy_file(tprint("%../c/module.jai", #filepath), tprint("%/c/module.jai", copy)));
-    expect(copy_file(tprint("%../c/link.jai", #filepath), tprint("%/c/link.jai", copy)));
-
-    launched, passed, output := jaic_check(dir, "#import \"faust\";\nmain :: () {}\n", tprint("%/no_archive", dir));
-    if !launched skip(t, "jaic isn't on PATH");
-    expect(!passed);
-    expect(contains(output, "the archive for this platform isn't here"), output);
-    expect(contains(output, "tools/fetch.jai"), output);
+a_missing_archive_says_what_to_run :: () {
+    ARCHIVE :: "linux-x64/libfaust.a";
+    message := missing_archive(ARCHIVE, ARCHIVE, "/a b/faust/c/", there = false);
+    expect(begins_with(message, "faust: the archive for this platform isn't here (/a b/faust/c/../lib/linux-x64/libfaust.a)"), message);
+    expect(contains(message, "jaic \"/a b/faust/c/../tools/fetch.jai\""), message);
+    expect(missing_archive(ARCHIVE, ARCHIVE, "/a b/faust/c/", there = true) == "");
+    expect(missing_archive("macos-arm64/libfaust.a", ARCHIVE, "/a b/faust/c/", there = false) == "", "a check for another machine needs no archive");
 } @test
