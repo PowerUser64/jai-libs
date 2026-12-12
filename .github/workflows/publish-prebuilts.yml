@@ -96,6 +96,8 @@ jobs:
           manifest=$(ls bindings/"$LIB"/jai-libs.toml libs/"$LIB"/jai-libs.toml ports/"$LIB"/jai-libs.toml 2>/dev/null | head -1)
           [ -n "$manifest" ] || { echo "::error::No library named $LIB."; exit 1; }
           if grep -qE '^archive *=' "$manifest"; then echo "has_archive=true" >> "$GITHUB_OUTPUT"; else echo "has_archive=false" >> "$GITHUB_OUTPUT"; fi
+          # For the release's notes. Here too, so that a row of the README that would be untrue stops a trial, and not only the release.
+          python3 -I .github/release/official_note.py README.md "$LIB"
 
   build:
     needs: plan
@@ -455,8 +457,9 @@ jobs:
           anchor=$(gh api "repos/$GITHUB_REPOSITORY/git/commits" -f "message=Anchor for release $tag" -f "tree=$tree" --jq .sha)
           prerelease=""
           [ "$TEST" != true ] || prerelease=--prerelease
+          official=$(python3 -I .github/release/official_note.py README.md "$LIB")
           gh release create "$tag" --draft $prerelease --latest=false --target "$anchor" --title "$LIB $VERSION" \
-            --notes "$LIB $VERSION. One file per platform: .tar.gz for Linux and macOS, .zip for Windows, each holding $LIB/ with its compiled files, ready to drop into a modules folder. See PACKAGE.txt inside for the license and what it needs. All libraries are listed in https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json."
+            --notes "$LIB $VERSION. One file per platform: .tar.gz for Linux and macOS, .zip for Windows, each holding $LIB/ with its compiled files, ready to drop into a modules folder. See PACKAGE.txt inside for the license and what it needs. All libraries are listed in https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json. $official"
           gh release upload "$tag" assets/*
           # Check what GitHub holds before anyone can have it. A draft that fails here can be deleted, and the version used again.
           mkdir check
