@@ -127,6 +127,8 @@ pack :: (text: string) -> string {
 
 It needs `lib/linux-x64/libzstd.so`, which comes with the compiled library. Without it, such a call gives an error: a `libzstd` of the system's is never loaded instead.
 
+With a Jacket that you built from source, calling the raw `C.ZSTD_compress` in `#run` can abort the compiler. This module's own `compress` works there.
+
 ## Testing
 
 The tests and examples pass in CI on all five platforms, except that the compile-time test runs only on Linux x64. They compare with the `zstd` program: the same bytes for the same input and settings, frames that it made, and upstream's own test frames, damaged ones included. [MAINTAINING.md](MAINTAINING.md) has the details, and says how to build the library from source. [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
