@@ -9,6 +9,7 @@
 #import "String";
 #import "Extensions/Testing";
 #import "faust";
+Raw_Faust :: #import "faust/c";
 X64 :: #import "Machine_X64";
 
 Leaves :: [X64.x86_Feature_Leaf.NUMBER] u32;
@@ -132,6 +133,20 @@ the_default_target_runs_here :: (t: *Test) {
     print("  this machine: % runs %\n", faust_machine_target(,, temp), target);
     #if CPU != .X64 expect_equal(target, faust_machine_target(,, temp));
 } @test
+
+// A machine that LLVM sees AVX2 and the rest of level 3 on mustn't be taken for one without: that's slower, and silent.
+#if CPU == .X64 {
+    avx_is_used_where_llvm_sees_it :: (t: *Test) {
+        text := Raw_Faust.LLVMGetHostCPUFeatures();
+        defer Raw_Faust.LLVMDisposeMessage(text);
+        features := split(to_string(text), ",",, temp);
+        found := 0;
+        for string.["+avx", "+avx2", "+bmi", "+bmi2", "+f16c", "+fma", "+lzcnt", "+movbe"] if array_find(features, it) found += 1;
+        if found < 8 { skip(t, "this machine has no AVX2, or lacks something else of x86-64-v3"); return; }
+        target := faust_runnable_target(,, temp);
+        expect(!ends_with(target, ":x86-64") && !ends_with(target, ":x86-64-v2"), target);
+    } @test
+}
 
 a_given_target_overrides_the_choice :: (t: *Test) {
     machine := faust_machine_target(,, temp);
