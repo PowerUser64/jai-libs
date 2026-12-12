@@ -17,6 +17,8 @@ Filters (filter_design.jai, filter.jai, smooth.jai, tools/oracle/filters.py):
 - atan2.jai: P. T. P. Tang, "Table-lookup algorithms for elementary functions and their error analysis", IEEE Symposium
   on Computer Arithmetic, 1991, for the approach, with Dekker's and Knuth's exact sums and products. Written for dsp from
   the addition theorem and the Taylor series of atan, with no code copied; the numbers come from tools/oracle/atan2.py.
+- pow.jai: the same paper and the same sums and products. Written for dsp from the laws of logarithms and the Taylor
+  series of log and exp, with no code copied; the numbers come from tools/oracle/pow.py.
 - PolyBLEP: V. Välimäki and A. Huovilainen, "Antialiasing oscillators in subtractive synthesis", IEEE Signal
   Processing Magazine, 2007. PolyBLAMP: F. Esqueda, V. Välimäki and S. Bilbao, "Rounding corners with BLAMP", DAFx
   2016. Written from the papers' definitions (oscillator.jai).

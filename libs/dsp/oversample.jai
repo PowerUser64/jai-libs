@@ -188,7 +188,7 @@ make_halfband :: (q: *Halfband_Stage($T), rate: float64, edge: float64, attenuat
     // A hair over, since the grid can miss a peak by a little; and more in float32, since rounding between stages, near
     // -135 dB, adds to what each stage leaves.
     margin_db := ifx T == float32 then 0.5 else 0.01;
-    wanted := pow(cast(float64) 10, -(attenuation_db + margin_db) / 20);
+    wanted := pow_f64(10, -(attenuation_db + margin_db) / 20);
     half: int;
     h: [] float64;
     defer array_free(h);

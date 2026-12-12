@@ -79,12 +79,15 @@ process_ramped(*f, input, output, design_butterworth(4, new_cutoff, rate = 48000
 - Phases come from dsp's own `atan2` (`atan2.jai`, private to the module), also in `phase` of a complex number: within 0.51 units
   in the last place of the angle, and the same bits on every platform and in `#run`. The response
   that it's given still depends on `Math`'s `sin` and `cos`.
+- Powers come from dsp's own `pow` (`pow.jai`, private to the module): decibels, the designs' gains and orders, HTK's mel scale
+  and `spectrogram`'s powers. Within 0.52 units in the last place, and the same bits on every platform and in `#run`.
 - Denormals: filters decaying towards silence produce them, and on x64 they're slow. Flush them to zero around the
   audio callback.
 
 Golden data in `tests/golden/filters.jai` comes from `tools/oracle/filters.py`, and `tools/oracle/oversample.py` prints
 what's in `tests/oversample.jai` and `tests/automation.jai` (SciPy; maintainer-only, needs
-`uv venv` and `uv pip install scipy numpy`). `tools/oracle/atan2.py` writes `tests/golden/atan2.jai` and needs only Python. Examples: `examples/eq.jai` (a three-band EQ, measured against its
+`uv venv` and `uv pip install scipy numpy`). `tools/oracle/atan2.py` and `tools/oracle/pow.py` write
+`atan2.jai`, `pow.jai` and `svf.jai` in `tests/golden/` and need only Python. Examples: `examples/eq.jai` (a three-band EQ, measured against its
 design) and `examples/filter_response.jai` (four filter families as a table and a text plot).
 
 ## Design

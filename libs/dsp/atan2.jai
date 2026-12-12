@@ -3,7 +3,7 @@
 //
 // The method is table lookup with a correction, as in P. T. P. Tang, "Table-lookup algorithms for elementary functions
 // and their error analysis" (1991), with the exact sums and products of T. J. Dekker (1971) and D. E. Knuth that
-// filter_design.jai has. Written for this library from the identity below, with no code copied:
+// double_double.jai has. Written for this library from the identity below, with no code copied:
 //
 //     atan(b/a) = atan(c) + atan((b - c a) / (a + c b)),   c = i/16, the nearest to b/a
 //

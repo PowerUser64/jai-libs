@@ -100,7 +100,7 @@ design_rbj :: (kind: Dsp_Filter_Kind, frequency: float64, rate: float64, q: floa
     w0 := TAU64 * frequency / rate;
     cw := cos(w0);
     alpha := sin(w0) / (2 * q);
-    A := pow(cast(float64) 10, gain_db / 40);
+    A := pow_f64(10, gain_db / 40);
     b0, b1, b2, a0, a1, a2: float64;
     if kind == {
         case .LOWPASS;
@@ -176,7 +176,7 @@ rbj_q_from_bandwidth :: (octaves: float64, frequency: float64, rate: float64) ->
 // The Q of a `.LOW_SHELF` or `.HIGH_SHELF` with shelf slope `slope` (1 is the steepest without overshoot) and gain
 // `gain_db`, by the cookbook's formula.
 rbj_q_from_slope :: (slope: float64, gain_db: float64) -> float64 {
-    A := pow(cast(float64) 10, gain_db / 40);
+    A := pow_f64(10, gain_db / 40);
     return 1 / sqrt((A + 1 / A) * (1 / slope - 1) + 2);
 } @UseResult
 
@@ -229,7 +229,7 @@ design_chebyshev1 :: (order: int, ripple_db: float64, cutoff: float64, rate: flo
     if error return .{}, error;
     if !(ripple_db == ripple_db && ripple_db > 0) return .{}, "dsp.design_chebyshev1: ripple_db must be positive";
     zpk: Zpk;
-    eps := sqrt(pow(cast(float64) 10, 0.1 * ripple_db) - 1);
+    eps := sqrt(pow_f64(10, 0.1 * ripple_db) - 1);
     mu := asinh_f64(1 / eps) / order;
     for 0..order - 1 {
         theta := PI64 * cast(float64) (-order + 1 + 2 * it) / (2 * order);
@@ -250,7 +250,7 @@ design_chebyshev2 :: (order: int, attenuation_db: float64, cutoff: float64, rate
     if error return .{}, error;
     if !(attenuation_db == attenuation_db && attenuation_db > 0) return .{}, "dsp.design_chebyshev2: attenuation_db must be positive";
     zpk: Zpk;
-    de := 1 / sqrt(pow(cast(float64) 10, 0.1 * attenuation_db) - 1);
+    de := 1 / sqrt(pow_f64(10, 0.1 * attenuation_db) - 1);
     mu := asinh_f64(1 / de) / order;
     for 0..order - 1 {
         m := -order + 1 + 2 * it;
@@ -287,7 +287,7 @@ design_bessel :: (order: int, cutoff: float64, rate: float64, kind := Dsp_Filter
 kaiser_beta :: (attenuation_db: float64) -> float64 {
     a := attenuation_db;
     if a > 50 return 0.1102 * (a - 8.7);
-    if a > 21 return 0.5842 * pow(a - 21, 0.4) + 0.07886 * (a - 21);
+    if a > 21 return 0.5842 * pow_f64(a - 21, 0.4) + 0.07886 * (a - 21);
     return 0;
 } @UseResult
 
@@ -645,7 +645,7 @@ digital_sos :: (prototype: Zpk, cutoff: float64, rate: float64, kind: Dsp_Filter
             wo := warp(cutoff, rate);
             for 0..a.zero_count - 1 add_zero(*t, scale(a.zeros[it], wo));
             for 0..a.pole_count - 1 add_pole(*t, scale(a.poles[it], wo));
-            t.k = a.k * pow(wo, cast(float64) degree);
+            t.k = a.k * pow_f64(wo, cast(float64) degree);
         case .HIGHPASS;
             wo := warp(cutoff, rate);
             for 0..a.zero_count - 1 add_zero(*t, div(.{ wo, 0 }, a.zeros[it]));
@@ -673,7 +673,7 @@ digital_sos :: (prototype: Zpk, cutoff: float64, rate: float64, kind: Dsp_Filter
                 add_pole(*t, sub(p, csqrt(sub(mul(p, p), .{ wo * wo, 0 }))));
             }
             for 1..degree add_zero(*t, .{ 0, 0 });
-            t.k = a.k * pow(bw, cast(float64) degree);
+            t.k = a.k * pow_f64(bw, cast(float64) degree);
         case .BANDSTOP;
             w1, w2 := warp(cutoff, rate), warp(upper, rate);
             bw := w2 - w1;
@@ -988,16 +988,16 @@ bessel_prototype :: (n: int, norm: Bessel_Norm) -> Zpk, ok: bool {
     log10_a_last -= n * log10_f64(2.0);
     if norm == {
         case .PHASE;
-            f := pow(cast(float64) 10, -log10_a_last / n);
+            f := pow_f64(10, -log10_a_last / n);
             for 0..n - 1 zpk.poles[it] = scale(zpk.poles[it], f);
             zpk.k = 1;
         case .DELAY;
-            zpk.k = pow(cast(float64) 10, log10_a_last);
+            zpk.k = pow_f64(10, log10_a_last);
         case .MAGNITUDE;
-            k := pow(cast(float64) 10, log10_a_last);
+            k := pow_f64(10, log10_a_last);
             w := bessel_magnitude_cutoff(zpk, k);
             for 0..n - 1 zpk.poles[it] = scale(zpk.poles[it], 1 / w);
-            zpk.k = pow(w, -cast(float64) n) * k;
+            zpk.k = pow_f64(w, -cast(float64) n) * k;
     }
     return zpk, true;
 }
@@ -1018,34 +1018,7 @@ bessel_polynomial :: (n: int, x: Zc) -> Zc, Zc {
     return y1, d1;
 }
 
-#scope_module // For atan2.jai too
-
-// Double-double numbers (Dekker, Knuth): an unevaluated sum hi + lo, good to about 32 digits.
-Dd :: struct {
-    hi, lo: float64;
-}
-
-two_sum :: (a: float64, b: float64) -> Dd {
-    s := a + b;
-    v := s - a;
-    return .{ s, (a - (s - v)) + (b - v) };
-}
-
-two_product :: (a: float64, b: float64) -> Dd {
-    p := a * b;
-    ah, al := split(a);
-    bh, bl := split(b);
-    return .{ p, ((ah * bh - p) + ah * bl + al * bh) + al * bl };
-}
-
-#scope_file
-
-split :: (a: float64) -> float64, float64 {
-    c := 134217729.0 * a; // 2^27 + 1
-    hi := c - (c - a);
-    return hi, a - hi;
-}
-
+// Double-double arithmetic, with Dd, two_sum and two_product from double_double.jai.
 dd_add :: (a: Dd, b: Dd) -> Dd {
     s := two_sum(a.hi, b.hi);
     t := two_sum(a.lo, b.lo);
