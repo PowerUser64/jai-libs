@@ -1,4 +1,5 @@
-// Doesn't compile, on purpose: a default that isn't a number a parameter can hold. tests/presets.jai checks the message.
+// test: compile_fail("x starts at inf, which isn't a number a parameter can hold")
+// A default that isn't a number a parameter can hold.
 #import "Math";
 #import "audio-plugin";
 Bad :: struct {

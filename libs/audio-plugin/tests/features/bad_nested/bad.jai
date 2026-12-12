@@ -1,4 +1,5 @@
-// Doesn't compile, on purpose: @Param fields in a struct field with no note. tests/features.jai checks the message.
+// test: compile_fail("field inner has @Param fields inside it")
+// @Param fields in a struct field with no note.
 #import "audio-plugin";
 Inner :: struct { level: float; @Param }
 Bad :: struct {

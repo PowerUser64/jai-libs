@@ -1,4 +1,5 @@
-// Doesn't compile, on purpose: more sidechain channels than a port may have. tests/features.jai checks the message.
+// test: compile_fail("has 40 sidechain channels; 0 to 32 are allowed")
+// More sidechain channels than a port may have.
 #import "audio-plugin";
 Bad :: struct {
     INFO :: Plugin_Info.{id = "org.jai-libs.test.bad", name = "Bad", vendor = "jai-libs", sidechain_inputs = 40};

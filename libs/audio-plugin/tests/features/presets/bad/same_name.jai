@@ -1,4 +1,5 @@
-// Doesn't compile, on purpose: two presets with one name. tests/presets.jai checks the message.
+// test: compile_fail("has two presets named "Twin"")
+// Two presets with one name.
 #import "audio-plugin";
 Bad :: struct {
     INFO :: Plugin_Info.{id = "org.jai-libs.test.bad", name = "Bad", vendor = "jai-libs"};
