@@ -107,7 +107,7 @@ Bindings, in [bindings/](bindings/):
 | [clap](bindings/clap/) | 🟢 | ✅ | - | CLAP plugin API, as Jai types |
 | [ebur128](bindings/ebur128/) | 🟢 | ✅ | - | libebur128 loudness, loudness range and true peak (EBU R 128) |
 | [faust](bindings/faust/) | 🟢 | ⚠️ | - | Faust: compiling and running Faust audio programs |
-| [ffmpeg](bindings/ffmpeg/) | 🟢 | ⚠️ | Doesn't encode H.264, HEVC, VP8, VP9 or AV1. The package has wrong callback types in its raw C API. | FFmpeg decoding, encoding, muxing, scaling and resampling |
+| [ffmpeg](bindings/ffmpeg/) | 🟢 | ✅ | Doesn't encode H.264, HEVC, VP8, VP9 or AV1. | FFmpeg decoding, encoding, muxing, scaling and resampling |
 | [ggml](bindings/ggml/) | 🟢 | ✅ | - | ggml tensor library, shared by whisper and llama |
 | [git2](bindings/git2/) | 🟡 | ⚠️ | **The package can lose files,** and the code in this repository in fewer cases: [details](bindings/git2/README.md#what-can-lose-files). | libgit2: Git repositories, history, diffs, clone, fetch and push |
 | [kbtextshape](bindings/kbtextshape/) | 🔴 | ⚠️ | **Don't use packages before 2.33-2:** they can write outside their memory with some texts, seen on Windows. Some punctuation and joined emoji come out wrong, [as upstream](bindings/kbtextshape/README.md#upstreams-limits). The package has wrong callback types in its raw C API. | kb_text_shape text shaping for every script |
@@ -167,12 +167,12 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [audio-unit](bindings/audio-unit/) | ⚠️ | Its declarations compile. Untested on macOS, where Audio Units run. |
 | [blake3](bindings/blake3/) | ✅ | Hashes match the published test vectors. Packages up to 1.8.9-2 don't link. |
 | [box2d](bindings/box2d/) | ✅ | Positions and speeds are those that the laws of motion give. Packages up to 3.2.0-1 don't link. |
-| [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. The package is too old. |
+| [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. Packages up to 1.6.2-1 don't compile. |
 | [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. Packages up to 1.2.11 don't compile. |
 | [dsp](libs/dsp/) | ✅ | All examples and tests give the right results. Packages up to 0.2.0 don't compile. |
 | [ebur128](bindings/ebur128/) | ✅ | 19 of the EBU's test cases pass. The others need the EBU's files or a meter's display. Packages up to 1.2.6-1 don't compile. |
 | [faust](bindings/faust/) | ⚠️ | Works with an unpublished package and one unmerged line of code. |
-| [ffmpeg](bindings/ffmpeg/) | ⚠️ | Works with an unpublished package. |
+| [ffmpeg](bindings/ffmpeg/) | ✅ | Sound and pictures come back exactly from lossless files. Packages up to 9.1-2 don't compile. |
 | [font](libs/font/) | ✅ | Draws the same pixels as FreeType and the stored images. |
 | [ggml](bindings/ggml/) | ✅ | Matrix products are exactly right. |
 | [git2](bindings/git2/) | ⚠️ | What's tested works, with an unpublished package. SSH, HTTPS, symbolic links and much of applying patches are untested. |
@@ -181,9 +181,9 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [llvm-faust](bindings/llvm-faust/) | ⚠️ | Works with unmerged code and the package that belongs to it. |
 | [lv2](bindings/lv2/) | ✅ | Sizes, offsets and bytes are C's. Packages up to 1.18.10 don't compile. |
 | [midi](libs/midi/) | ✅ | Messages and files are right byte for byte. Packages up to 0.1.0 don't compile. |
-| [miniaudio](bindings/miniaudio/) | ✅ | Plays and records on null devices. Real audio devices are untested, and so are the newest changes, to closing a PulseAudio device and to errors. The package is too old. |
+| [miniaudio](bindings/miniaudio/) | ✅ | Plays and records on null devices. Real audio devices are untested, and so are the newest changes, to closing a PulseAudio device and to errors. Packages up to 0.11.26-1 don't compile. |
 | [onnxruntime](bindings/onnxruntime/) | ✅ | Runs ONNX's own operator tests, but for one that needs `float16`. |
-| [opus](bindings/opus/) | ✅ | Encodes and decodes. Together with ffmpeg, it works with an unpublished ffmpeg package. |
+| [opus](bindings/opus/) | ✅ | Encodes and decodes. Together with ffmpeg, it needs ffmpeg 9.1-3 or later. |
 | [realtime](libs/realtime/) | ✅ | Ten million numbers pass between threads in order. Packages up to 0.1.0 don't compile. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech is untested. |
 | [shell](libs/shell/) | ✅ | Commands, pipes, redirection, timeouts and the text commands work. Ending whole process trees, named pipes, `fork`, an ignored SIGCHLD, and several threads with one job are untested. |
