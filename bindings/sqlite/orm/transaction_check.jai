@@ -67,6 +67,16 @@ Assignment :: struct {
     name: *Code_Node;
 }
 
+transactions_unchecked_said := false;
+
+// The check goes by what each name in the body was declared as, and the official compiler leaves that out of the syntax tree (probe nodes_body,
+// official compiler probe report, round 11, 2026-12-12, linux-x64). So there it would find nothing, or the wrong things.
+say_transactions_are_unchecked :: () {
+    if transactions_unchecked_said return;
+    transactions_unchecked_said = true;
+    compiler_report("sqlite/orm: with this compiler, nothing checks that the body of a `for transaction` looks at the error of each write. If one fails unseen, the rest still commits.", mode = .WARNING);
+}
+
 check_transaction_body :: (body: Code) {
     _, nodes := compiler_get_nodes(body);
     check_nodes = nodes;
