@@ -10,7 +10,7 @@ JAI_LIBS_OFFLINE is tried too. A server on this machine, on loopback, gives some
 Nothing outside the scratch folder is written, and what must survive is a file of its own there. On PATH, `jaic` and `jacket` are programs that leave a note, so a build that starts them is found out. On
 Windows, where a script can't stand in for a program, the folders that hold them aren't on PATH.
 """
-import hashlib, http.server, io, json, os, random, re, shutil, signal, subprocess, sys, tarfile, threading, time, zipfile
+import hashlib, http.server, io, json, os, random, re, shutil, signal, ssl, subprocess, sys, tarfile, threading, time, zipfile
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
@@ -447,10 +447,10 @@ def server_answers():
             self.send_response(200 if isinstance(answer, bytes) else answer); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    def get(*those):
+    def get(*those, **more):
         clear()
         asked.clear(); answers[:] = those
-        return libs(f"base=http://127.0.0.1:{server.server_address[1]}")
+        return libs(f"base=http://127.0.0.1:{server.server_address[1]}", **more)
     def times(want, ran): check(len(asked) == want, f"it asked {len(asked)} times, want {want}", ran.out)
     for status in (502, 503, 504):
         ran = get(status, status, data)
@@ -468,6 +468,37 @@ def server_answers():
     ran = get(504, data[:len(data) // 2])
     refuses("a 504, then another package", ran, "isn't the package")
     times(2, ran)
+    # Some curls end with 56 for an error over HTTP/2, which is a lost connection's. The answer decides, whatever the exit code.
+    if not WINDOWS:   # the system's curl is started by its full path there
+        for code in (56, 0):
+            other = programs_in_the_way(curl=f'{shutil.which("curl")} "$@"\nr=$?\n[ $r = 22 ] && exit {code}\nexit $r\n')
+            for status, want in ((404, 1), (500, 1), (503, 3)):
+                ran = get(status, env=other)
+                refuses(f"a {status} from a curl that ends with {code} then", ran, "GET http", f"{status}")
+                times(want, ran)
+    server.shutdown()
+
+    # A certificate that nobody signed.
+    files = HERE / "tests" / "submodule" / "self_signed"
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(files / "certificate.pem", files / "key.pem")
+    class Secure(http.server.ThreadingHTTPServer):
+        def get_request(self):
+            connection, address = super().get_request()
+            connections.append(address)
+            connection.settimeout(10)
+            try: return context.wrap_socket(connection, server_side=True), address
+            except OSError: connection.close(); raise
+    connections = []
+    server = Secure(("127.0.0.1", 0), Answer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"base=https://127.0.0.1:{server.server_address[1]}"
+    clear(); asked.clear(); answers[:] = [data]
+    ran = libs(base)
+    refuses("a certificate that nobody signed", ran, "GET https", never=["trying again"])
+    check(len(connections) == 1 and not asked, f"it connected {len(connections)} times, want 1, and asked for nothing", ran.out)
+    if not WINDOWS:   # curl uses the system's certificates there
+        passes("the same server, once its certificate is trusted", libs(base, env={"CURL_CA_BUNDLE": str(files / "certificate.pem")}), "fetched")
     server.shutdown()
     clear()
 
