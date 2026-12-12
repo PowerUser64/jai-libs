@@ -10,9 +10,9 @@ name: audio-plugin-lv2
 on:
   push:
     branches: [trunk, "ci/lv2"]
-    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/lv2/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-lv2.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

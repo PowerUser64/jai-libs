@@ -2,9 +2,9 @@
 name: versions
 on:
   push:
-    paths: ["*/*/jai-libs.toml", "*/*/module.jai", "*/*/tools/fetch.jai", "tests/versions/**", ".github/workflows/versions.yml"]
+    paths: ["*/*/jai-libs.toml", "*/*/module.jai", "*/*/tools/fetch.jai", "tests/versions/**", ".github/workflows/versions.yml", "!**.md"]
   pull_request:
-    paths: ["*/*/jai-libs.toml", "*/*/module.jai", "*/*/tools/fetch.jai", "tests/versions/**", ".github/workflows/versions.yml"]
+    paths: ["*/*/jai-libs.toml", "*/*/module.jai", "*/*/tools/fetch.jai", "tests/versions/**", ".github/workflows/versions.yml", "!**.md"]
   workflow_dispatch:
 jobs:
   check:

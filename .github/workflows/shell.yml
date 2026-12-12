@@ -5,9 +5,9 @@ name: shell
 on:
   push:
     branches: [trunk, "ci/shell", "ci/shell-platforms"]
-    paths: ["libs/shell/**", ".github/workflows/shell.yml", ".github/actions/**"]
+    paths: ["libs/shell/**", ".github/workflows/shell.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["libs/shell/**", ".github/workflows/shell.yml", ".github/actions/**"]
+    paths: ["libs/shell/**", ".github/workflows/shell.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
