@@ -904,7 +904,7 @@ apply_plan_undoes_itself_when_its_commit_fails :: (t: *Test) {
     defer free_plan(*plan);
     expect_equal(plan_err.kind, Sqlite_Error_Kind.NONE);
     b := block_commits(path);
-    err := apply_plan(db, plan, allow = .ADDITIVE);
+    err := apply_plan(db, plan);
     expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
     unblock_commits(*b);
     expect_nothing_left_open(t, db, path);

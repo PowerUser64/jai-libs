@@ -296,6 +296,9 @@ run_one_migration :: (db: Sqlite_Db, m: Orm_Migration, code: [] Orm_Migration_Co
     }
     defer if restore_foreign_keys exec(db, "PRAGMA foreign_keys = ON");
 
+    // A file may turn it on to make a table again, as those that plans wrote up to 3.54.1-1 do, and one that fails doesn't turn it off.
+    defer if contains(m.sql, "legacy_alter_table") exec(db, "PRAGMA legacy_alter_table = OFF");
+
     err := exec(db, "BEGIN IMMEDIATE");
     if err.kind return false, err;
     defer if in_transaction(db) exec(db, "ROLLBACK");

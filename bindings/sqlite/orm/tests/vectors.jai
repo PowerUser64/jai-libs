@@ -342,7 +342,7 @@ the_planner_leaves_vec1_alone :: (t: *Test) {
     defer free_plan(*plan2);
     expect(err2.kind == .NONE && plan2.steps.count == 1 && plan2.steps[0].kind == .CREATE_TABLE, tprint("%", plan2.steps));
     expect(check_schema(db, VEC_SCHEMA).kind != .NONE, "check_schema notices");
-    expect_equal(apply_plan(db, plan2, .ADDITIVE).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(apply_plan(db, plan2).kind, Sqlite_Error_Kind.NONE);
     expect_equal(check_schema(db, VEC_SCHEMA).kind, Sqlite_Error_Kind.NONE);
 
     // A fresh database gets the model's table and its vector tables.
@@ -351,34 +351,10 @@ the_planner_leaves_vec1_alone :: (t: *Test) {
     plan3, err3 := plan_schema(empty, VEC_SCHEMA);
     defer free_plan(*plan3);
     expect_equal(err3.kind, Sqlite_Error_Kind.NONE);
-    expect_equal(apply_plan(empty, plan3, .ADDITIVE).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(apply_plan(empty, plan3).kind, Sqlite_Error_Kind.NONE);
     expect_equal(check_schema(empty, VEC_SCHEMA).kind, Sqlite_Error_Kind.NONE);
     expect_equal(insert_id(empty, doc(*f, "after a plan", 2024)).value, 1);
     expect_equal(raw_int(empty, "select count(*) from vec_docs_embedding"), 1);
-} @test
-
-Vec_Doc_Wider :: struct @table(vec_docs) {
-    id:        s64;          @primary_key
-    title:     string;
-    year:      float64;      // Was an int: a rebuild.
-    embedding: [8] float32;  @vector(8,cos)
-}
-
-a_rebuild_keeps_vectors_and_triggers :: (t: *Test) {
-    db := vec_db();
-    defer close(*db);
-    f := Floats.{11};
-    original := doc(*f, "kept", 2024);
-    id := insert_id(db, original);
-    plan, err := plan_schema(db, Type.[Vec_Doc_Wider]);
-    defer free_plan(*plan);
-    expect(err.kind == .NONE && plan.steps.count == 1 && plan.steps[0].kind == .REBUILD, tprint("% %", err.message, plan.steps));
-    expect_equal(apply_plan(db, plan, .ADDITIVE | .REBUILD).kind, Sqlite_Error_Kind.NONE);
-    row, found := find(db, Vec_Doc_Wider, id.value);
-    defer free_row(*row);
-    expect(found && same_floats(row.embedding, original.embedding), "the vector survives the rebuild");
-    expect_equal(delete(db, row).kind, Sqlite_Error_Kind.NONE);
-    expect_equal(raw_int(db, "select count(*) from vec_docs_embedding"), 0);    // The delete trigger came back.
 } @test
 
 zero_connections_fail_clearly_with_vectors :: (t: *Test) {

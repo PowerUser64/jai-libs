@@ -277,8 +277,19 @@ column_operand :: (w: *Filter_Walk, column: *Model_Column, node: *Code_Node) -> 
     out.text = column_text(w, column);
     out.node = node;
     if column.class == .FLOAT && is_float32(column.value_type) out.single = .EXACT;
-    if column.class == .INT && is_u64(column.value_type) out.unsigned_bits = true;
+    if holds_a_u64(column) out.unsigned_bits = true;
     return out;
+}
+
+// Is it a u64, or the Orm_Id of a row whose key is one, which has the key's bits?
+holds_a_u64 :: (column: *Model_Column) -> bool {
+    if column.class == .INT return is_u64(column.value_type);
+    return column.class == .ID && is_id_of_bits(column.value_type);
+}
+
+is_id_of_bits :: (id: *Type_Info) -> bool {
+    if id_key_type(id).type == .STRING return false;
+    return is_u64(single_key(id_target(id)).value_type);
 }
 
 // A column as SQL, with the walk's prefix.
@@ -352,6 +363,7 @@ json_operand :: (json: string, sql_path: string, found: *Type_Info, enums: Json.
     // An enum's values depend on its type, and it's stored by name unless a note says otherwise.
     probe.json_enums = enums;
     probe.as_text = probe.class == .ENUM && enums != .NUMBERS;
+    if probe.class == .ID out.unsigned_bits = is_id_of_bits(found);
     if probe.class == .ENUM || probe.class == .FLAGS || probe.class == .ID out.column = probe;
     if probe.class == .FLOAT && is_float32(found) out.single = .JSON;
     return out;
@@ -948,7 +960,7 @@ unify :: (w: *Filter_Walk, a: *Operand, b: *Operand, node: *Code_Node) -> bool {
 
 // Does this integer stand for its bits, as in a @u64_bits column?
 holds_bits :: (o: *Operand) -> bool {
-    return o.bits || (o.column && (o.class == .FLAGS || is_u64(o.column.value_type)));
+    return o.bits || o.unsigned_bits || (o.column && (o.class == .FLAGS || is_u64(o.column.value_type)));
 }
 
 huge_literal_problem :: (literal: *Code_Node, other: string) -> string {
@@ -1834,6 +1846,7 @@ walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
         }
         value := walk(w, assign.right);
         if w.problem return "";
+        if compound && !as_scalar(w, *value) return "";    // So that a whole Orm_Json column says that it's one.
         if compound && value.any_json {
             fail(w, statement, any_json_counted_problem(*value));
             return "";

@@ -99,7 +99,7 @@ Three promises hold everywhere:
 
 | | |
 |---|---|
-| `open_database(path, cache_capacity = 128, foreign_keys = true, wal = false, busy_milliseconds = 5000) -> Orm_Database, err` | A `Sqlite_Db` plus a statement cache, with foreign keys on. `close(*db)`, safe twice |
+| `open_database(path, cache_capacity = 128, foreign_keys = true, wal = false, busy_milliseconds = 5000) -> Orm_Database, err` | A `Sqlite_Db` plus a statement cache, with foreign keys on. `close(*db)`, safe twice. **Give `wal = true` when several connections or programs share a file** on a local disk: readers and a writer don't wait for each other then |
 | `configure(db, foreign_keys = true, wal = false, busy_milliseconds = 5000)` | The same settings for a plain `Sqlite_Db`. `open_sqlite` leaves SQLite's defaults, where foreign keys aren't enforced |
 | `clear_statement_cache(db)` | `db.cache.prepares` and `db.cache.hits` show what it's doing |
 
@@ -628,65 +628,96 @@ Migration 3 still needs its numbered file, which marks its place in the order an
 
 **Back up the database before you change the schema of one with data you need.** `backup(source, destination)` copies it while it's in use. No database of anybody else has been through this yet.
 
-**The planner writes those files for you.** It compares models with a live database, and changes nothing:
+**A plan says what the database lacks.** It compares the models with a live database, and changes nothing:
 
 ```jai
 plan, err := plan_schema(db, SCHEMA);
 defer free_plan(*plan);
 for plan.steps print("% %\n  %\n", it.kind, it.note, it.sql);
 //   ADD_COLUMN    ALTER TABLE "accounts" ADD COLUMN "age" INTEGER NOT NULL DEFAULT 18
+//   CREATE_INDEX  CREATE INDEX IF NOT EXISTS "accounts_age_idx" ON "accounts"("age")
 //   RENAME_COLUMN from mail. ALTER TABLE "accounts" RENAME COLUMN "mail" TO "email"
 //   DROP_COLUMN   column bio would be dropped, losing its data
-//   REBUILD       accounts: email becomes nullable
+//   REBUILD       accounts: nick becomes nullable. It has index accounts_by_nick
 //   BLOCKED       nick is NOT NULL with no @default, so existing rows would have no value
 
-text := plan_as_sql(plan);                                // A migration file. Review it, and commit it.
-err = apply_plan(db, plan, allow = .ADDITIVE);            // Or apply it. `allow` has no default: the risk is on this line.
-err = apply_plan(db, plan, allow = .ADDITIVE | .RENAME | .DROP_COLUMN | .REBUILD);
+err = apply_plan(db, plan);                               // Adds tables, columns and indexes.
+text := plan_as_sql(plan);                                // Or a migration file. Review it, and commit it.
 err = check_schema(db, SCHEMA);                           // An error unless they match. Cheap enough for startup.
 ```
 
-`apply_plan` runs the whole plan in one transaction, or changes nothing. It's never run for you: there's no automatic sync at startup.
+**`apply_plan` only adds:** tables, columns and indexes, in one transaction. A plan with anything else in it changes nothing. It's never run for you: there's no automatic sync at startup. A column isn't added where a view or a trigger might notice it, such as one with `select *`. A unique index over rows that have duplicates fails, and then nothing is added. It can't look at the SQL in your programs: in `owner IN (SELECT owner FROM u)`, the inner `owner` is the outer table's until `u` gets a column of that name. Write `u.owner`.
 
-A rebuild follows SQLite's twelve-step procedure, and `foreign_keys = OFF` comes **before** `BEGIN`, since it does nothing inside a transaction and dropping the old table would otherwise cascade away every child row. The tests show both ways of losing them, and the way that doesn't. Indexes and triggers come back, as does `AUTOINCREMENT`, with the last id it gave out, views keep working, `foreign_key_check` runs before the commit, and foreign keys are restored even on failure. The copy is compared with the old table before that goes, so every kept value is as it was. What can't be copied, like NULLs into `NOT NULL`, fails with the data as it was. It refuses to run inside an open transaction.
+A plan is for the schema it was made from. If that has changed since, `apply_plan` changes nothing. Make a new plan.
 
-What a model can't say goes with the old table: a `CHECK` of yours, a `COLLATE` and generated columns. The plan's note says which the table has, so read it before you allow a `REBUILD`.
+Everything else goes into a migration that you've read. `plan_as_sql` has the statements for a renamed or dropped column and a changed index. SQLite itself changes the indexes, triggers and views that name a renamed column, and refuses to drop one that they use.
 
-#### What a plan doesn't do
+It compares what SQLite stores, not what your program means by it. A `u8` that was an `s64`, seconds that become milliseconds, or an enum whose numbers are given out anew are no change to it. It doesn't change or drop a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints, but for one that [it made itself by mistake](#breaking-changes).
 
-A plan copies values. It never makes other ones of them, so these are `BLOCKED`, and you write the migration:
+#### Making a table again
 
-- **A column that changes its type,** but for INTEGER and REAL, whose numbers have to stay equal. An enum that gets `@as_text`, or loses it, is one. Add a column, fill it, and give it the old one's name:
+SQLite can't change a column's type, `NOT NULL` or default in place, nor a key or a unique constraint. The table has to be made again, and its rows copied. A plan says `REBUILD` then, with the reasons, the model's table, and the indexes and triggers that go with the old one. The rest is yours to write. The file that `plan_as_sql` makes fails until you've written it.
+
+Here `nick` becomes nullable, in a table with an index, a trigger, a view, a full-text index (FTS5) and other tables that refer to it:
+
+```sql
+-- orm: foreign-keys-off
+PRAGMA legacy_alter_table = ON;
+CREATE TABLE accounts_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, nick TEXT) STRICT;
+INSERT INTO accounts_new (rowid, email, nick) SELECT rowid, email, nick FROM accounts;
+DROP TABLE accounts;
+ALTER TABLE accounts_new RENAME TO accounts;
+CREATE INDEX accounts_nicked ON accounts(email COLLATE NOCASE DESC) WHERE nick <> '';
+CREATE TRIGGER accounts_logged AFTER INSERT ON accounts BEGIN INSERT INTO log (what) VALUES (new.email); END;
+PRAGMA legacy_alter_table = OFF;
+```
+
+- **The first line** keeps the rows of other tables: with foreign keys on, dropping the old table would delete those with `on_delete(cascade)`. They're checked before the commit.
+- **`legacy_alter_table`** keeps views and references as they are, while the table has another name.
+- **The new table** is the one in the plan, under another name, with what the model can't say: your own `CHECK` and `COLLATE`, generated columns, a foreign key of several columns, `DEFERRABLE` and `ON CONFLICT`. `SELECT sql FROM sqlite_schema WHERE name = 'accounts'` shows the old one, so go through it word by word. Leave generated columns out of the `INSERT`.
+- **`rowid` is copied by name,** as a full-text index and anything else that holds rowids would point at other rows otherwise. An integer key is the rowid, so leave it out beside it. A table `WITHOUT ROWID` has none.
+- **Indexes and triggers go with the old table.** `SELECT sql FROM sqlite_schema WHERE tbl_name = 'accounts' AND type IN ('index', 'trigger')` shows them all, with their `WHERE`, `COLLATE` and `DESC`. Those of a `@vector` member are among them. A `TEMP` trigger belongs to one connection and isn't: make it again where you made it.
+- **If it has `AUTOINCREMENT`**, keep the word, and carry the last id over before the `DROP TABLE`:
 
   ```sql
-  ALTER TABLE customers ADD COLUMN level_name TEXT NOT NULL DEFAULT '';
-  UPDATE customers SET level_name = CASE level WHEN 0 THEN 'LOW' WHEN 1 THEN 'HIGH' END;
-  ALTER TABLE customers DROP COLUMN level;
-  ALTER TABLE customers RENAME COLUMN level_name TO level;
+  DELETE FROM sqlite_sequence WHERE name = 'accounts_new';
+  INSERT INTO sqlite_sequence (name, seq) SELECT 'accounts_new', seq FROM sqlite_sequence WHERE name = 'accounts';
   ```
 
-  A number without a name becomes NULL there, and fails. A plan afterwards takes the `DEFAULT ''` away.
-- **A reference to another key,** as when `teams` gets an `id` and `players.team` was its code. Make both tables again, and join them by the old key:
+Try it on a copy of the database first, and compare the rows. A migration that fails changes nothing.
 
-  ```sql
-  -- orm: foreign-keys-off
-  CREATE TABLE new_teams (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL) STRICT;
-  INSERT INTO new_teams (code, name) SELECT code, name FROM teams;
-  CREATE TABLE new_players (id INTEGER PRIMARY KEY, name TEXT NOT NULL, team INTEGER NOT NULL REFERENCES new_teams(id) ON DELETE CASCADE) STRICT;
-  INSERT INTO new_players (id, name, team) SELECT p.id, p.name, t.id FROM players AS p LEFT JOIN new_teams AS t ON t.code = p.team;
-  DROP TABLE players;
-  DROP TABLE teams;
-  ALTER TABLE new_teams RENAME TO teams;
-  ALTER TABLE new_players RENAME TO players;
-  ```
+**A column that changes its type.** A copy would keep the old values under the new type. So add a column, fill it, and give it the old one's name. Here an enum gets `@as_text`:
 
-  Indexes and triggers go with the old tables, so write them again. `check_schema(db, SCHEMA)` says what's missing.
+```sql
+ALTER TABLE customers ADD COLUMN level_name TEXT NOT NULL DEFAULT '';
+UPDATE customers SET level_name = CASE level WHEN 0 THEN 'LOW' WHEN 1 THEN 'HIGH' END;
+ALTER TABLE customers DROP COLUMN level;
+ALTER TABLE customers RENAME COLUMN level_name TO level;
+```
 
-It compares what SQLite stores, not what your program means by it. A `u8` that was an `s64`, seconds that become milliseconds, or an enum whose numbers are given out anew are no change to it.
+A number without a name becomes NULL there, and the migration fails. `check_schema` still finds the `DEFAULT ''`. If you need it to pass, make the table again as above, and convert in its `SELECT`.
 
-A plan is for the schema it was made from. If that has changed since, `apply_plan` changes nothing, and a migration file made from it stops at a table that has other columns. Make a new plan.
+**A reference to another key,** as when `teams` gets an `id` and `players.team` was its code. Make both tables again, and join them by the old key. Copied as they are, the old keys can be taken for other rows' new ones:
 
-The planner doesn't notice a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints, but for one that [it made itself by mistake](#breaking-changes). A trigger that uses a dropped column makes the rebuild fail safely, and you'd rewrite it by hand.
+```sql
+-- orm: foreign-keys-off
+CREATE TABLE new_teams (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL) STRICT;
+INSERT INTO new_teams (code, name) SELECT code, name FROM teams;
+CREATE TABLE new_players (id INTEGER PRIMARY KEY, name TEXT NOT NULL, team INTEGER NOT NULL REFERENCES new_teams(id) ON DELETE CASCADE) STRICT;
+INSERT INTO new_players (id, name, team) SELECT p.id, p.name, t.id FROM players AS p LEFT JOIN new_teams AS t ON t.code = p.team;
+DROP TABLE players;
+DROP TABLE teams;
+ALTER TABLE new_teams RENAME TO teams;
+ALTER TABLE new_players RENAME TO players;
+```
+
+This one has no views, indexes or triggers to keep. With some, drop them first and make them again at the end.
+
+**A table that gets another name.** A struct with another `@table` is a new table to a plan, without rows, and the old one stays as it is. The plan's note lists the tables without a model. `check_schema` fails before the new table is made, and not after. So rename it in a migration before any plan makes the new one. References to it follow:
+
+```sql
+ALTER TABLE "clients" RENAME TO "customers";
+```
 
 ### Limits
 
@@ -729,15 +760,7 @@ Compile errors land on your line, except one kind: a mistake **inside** a parame
 - **A comparison of a whole `@json` column used to compare its text,** so `==` with a text or an enum never matched, and `!=` always did, in a `delete_where` too. It compares the value now, and one with a struct or an array doesn't compile. In a dynamic filter it's an error, for which there is `sql_condition`.
 - **`rename_all` that gives two values of an enum one name stops the build,** as `lowercase` does with `Dark` and `DARK`. It stored that name for both, and read the first for either. Rows that had the second can't be told from the others. To go on, use another rule or `as_number`, after changing what is stored: `update t set c = json_set(c, '$.mode', 'DARK') where id in (...)`.
 - **`coalesce`, `min` and `max` of an enum stored by its name** compare with the name. They compared with the number, so `coalesce(it.mode, a) == b` never matched, and an `update_where` that set such a column to one stored a number as text, which can't be read.
-- **A `[N] T` column with `@json` had a check for the size of a blob,** so that inserts failed unless the text happened to be as long. A table made then still has it. Nothing changes it by itself, but `plan_schema` and `check_schema` see it now. Let the planner make the table again, which keeps its rows, the rows of other tables that point at it, its indexes, triggers and views:
-
-  ```jai
-  plan, err := plan_schema(db, SCHEMA);                // REBUILD, for each such table.
-  defer free_plan(*plan);
-  if !err.kind err = apply_plan(db, plan, allow = .REBUILD);
-  ```
-
-  Look at the plan first, as it may have other steps, and commit `plan_as_sql(plan)` as a migration if you use those. Don't drop the old table by hand: foreign keys are on, and rows that point at it with `on_delete(cascade)` go with it.
+- **A `[N] T` column with `@json` had a check for the size of a blob,** so that inserts failed unless the text happened to be as long. A table made then still has it. Nothing changes it by itself, but `plan_schema` and `check_schema` see it now. [Make the table again](#making-a-table-again): the plan has it without that check.
 - **Storing infinity through `@json` is an error.** It used to store `null`, and then the row couldn't be read.
 - **A rebuild used to drop `AUTOINCREMENT`,** and `plan_schema` asked for one whenever an integer key was also `NOT NULL`, which Room writes. A table that lost it gives the ids of deleted rows to new ones. `select name, sql from sqlite_schema where type = 'table'` shows which have it. To give it back, create the table again with it in a migration, copy the rows, and put the highest id ever used into `sqlite_sequence`. If nothing recorded that id, use one safely above it.
 - **A `u64` of 2^63 or more used to be compared and written as the negative number with its bits,** so `delete_by_id(db, T, big)` could delete the row with the id -1, and a list of them never matched a `@u64_bits` column. Now:
@@ -756,10 +779,12 @@ Compile errors land on your line, except one kind: a mistake **inside** a parame
 - **A `#type,distinct` of `u64` needs `@u64_bits`,** as a `u64` does, or the build stops. It was stored as its bits without a word. The note changes nothing in the table.
 - **Two [codecs](#codecs) of different types can't be compared,** nor one after `coalesce` with a value of another type. No rows matched, or with `!=`, all.
 - **`find` by key, `delete_by_id`, `limited` and `some` are macros,** to see a constant of 2^63 or more before it turns into a negative number. `delete_by_id(db, T, 0xffff_ffff_ffff_ffff)` deleted the row with the id -1. They can't be passed as procedures.
-- **A `@u64_bits` column can't be ordered or counted with any more:** `<`, `between`, `min`, `max`, `order_by`, `sum`, `avg`, `abs`, `+`, `-`, `*`, `/`, `%` and `>>` stop the build, and in a dynamic filter `<` and `sorted` are errors. They took a number of 2^63 or more for a negative one, in a `delete_where` too. For a number that never gets there, use an `s64`: what is stored is the same, so only the member's type changes. `it.n += 1`, `|`, `~`, `<<` and an order under a mask, `(it.n & 7) > 1`, stop the build too. `(it.n & 4) != 0` works.
+- **A `@u64_bits` column can't be ordered or counted with any more:** `<`, `between`, `min`, `max`, `order_by`, `sum`, `avg`, `abs`, `+`, `-`, `*`, `/`, `%` and `>>` stop the build, and in a dynamic filter `<` and `sorted` are errors. They took a number of 2^63 or more for a negative one, in a `delete_where` too. For a number that never gets there, use an `s64`: what is stored is the same, so only the member's type changes. `it.n += 1`, `|`, `~`, `<<` and an order under a mask, `(it.n & 7) > 1`, stop the build too. `(it.n & 4) != 0` works. The same goes for an `Orm_Id` of a row whose key is a `u64`, which has the key's bits: `delete_where(db, T, #code it.key < 5)` deleted the row with 2^64-1.
 - **An update that gives a number the member can't hold is an error.** `it.small += 10` stored 260 in a `u8`, and then every `select` with that row failed. To find such rows: `select id from t where small not between 0 and 255`.
 - **An enum value without a name isn't stored in a column of numbers.** `insert_id` and `update_where` took it, and then the row couldn't be read. An enum whose values start at 1 needs one before the row is inserted.
-- **`apply_plan` refuses more.** A column that changes its type, such as an enum that gets `@as_text`, and a reference to another key are `BLOCKED`. Their values were copied as they were, so rows could belong to other parents, or not be readable. A plan made before the schema changed isn't applied, as it dropped a column that had come since. See [what a plan doesn't do](#what-a-plan-doesnt-do).
+- **`apply_plan` only adds tables, columns and indexes,** and has no `allow` any more: write `apply_plan(db, plan)`. It also renamed and dropped columns and made tables again, and that could lose or change data without a word. Rows could belong to other parents after a key changed, an enum that got `@as_text` couldn't be read, hand-made indexes lost their `WHERE`, rowids changed under a full-text index, and a plan that was out of date dropped a column that had come since. Such steps are for a [migration](#making-a-table-again) now. If you used `.REBUILD` with 3.54.1-1, compare what it made with a backup.
+- **A migration file that `plan_as_sql` wrote for a `REBUILD` with 3.54.1-1** has the same faults. One that has run stays as it is, or `migrate` refuses to start. If it hasn't run on a database with data you need, make sure of that first.
+- **`@renamed_from` is refused where it can't be told what was renamed:** when the table or the model has both columns, as in a swap. Take the note out once the rename is done.
 - **A NaN given to a filter is an error.** It's NULL to SQLite, so `it.d != x` and `!(it.d < x)` found no rows with one, where Jai has them true for each.
 - **`length` of a text with a zero byte is an error.** It was the length up to there.
 - **A `@u64_bits` column can't be compared with a signed or a float column,** or set from one: 2^64-1 was equal to -1. With another `u64`, a smaller unsigned member or the `Orm_Id` of a `u64` key it works.

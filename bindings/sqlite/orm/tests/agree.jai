@@ -977,6 +977,37 @@ masks_of_a_u64 :: (t: *Test) {
     expect_equal(raw_text(db, "select group_concat(v || ',' || u, ' ') from (select * from masked order by id)"), "2,-2 -2,-2");
 } @test
 
+// An Orm_Id has the bits of its row's key. In an order or a sum it was a negative number, and `delete_where(it.key < 5)` took the row with 2^64-1.
+ids_of_a_u64_key_are_its_bits :: (t: *Test) {
+    Wide_Row :: struct @table(wide_rows) { id: u64; @primary_key @u64_bits name: string; }
+    Pointing :: struct @table(pointing)  { id: s64; @primary_key key: Orm_Id(Wide_Row); maybe: Orm_Nullable(Orm_Id(Wide_Row)); n: s64; v: struct { key: Orm_Id(Wide_Row); }; @json }
+    db := memory_db(); defer close(*db);
+    create_tables(db, Type.[Wide_Row, Pointing]);
+    ALL : u64 : 0xffff_ffff_ffff_ffff;
+    five := insert_id(db, Wide_Row.{id = 5, name = "five"});
+    last := insert_id(db, Wide_Row.{id = ALL, name = "last"});
+    insert_id(db, Pointing.{key = five, v = .{five}});
+    insert_id(db, Pointing.{key = last, maybe = some(five), v = .{last}});
+    wide: u64 = ALL;
+    minus := -1;
+    { n, e := count(db, Pointing, #code it.key == last);                       expect_equal(n, 1, e.message); }
+    { n, e := count(db, Pointing, #code it.key != last);                       expect_equal(n, 1, e.message); }
+    { n, e := count(db, Pointing, #code it.key == wide);                       expect_equal(n, 1, e.message); }
+    { n, e := count(db, Pointing, #code it.key == 5);                          expect_equal(n, 1, e.message); }
+    { n, e := count(db, Pointing, #code it.key == minus);                      expect_equal(n, 0, e.message); }
+    { n, e := count(db, Pointing, #code it.key.value == minus);                expect_equal(n, 0, e.message); }
+    { n, e := count(db, Pointing, #code in(it.key, type_of(five).[five, last])); expect_equal(n, 2, e.message); }
+    { n, e := count(db, Pointing, #code in(it.key, u64.[5, ALL]));             expect_equal(n, 2, e.message); }
+    { n, e := count(db, Pointing, #code it.v.key == last);                     expect_equal(n, 1, e.message); }
+    { n, e := count(db, Pointing, #code it.maybe != null);                     expect_equal(n, 1, e.message); }
+    { n, e := update_all(db, Pointing, #code { it.maybe = it.key; it.key = last; }); expect_equal(n, 2, e.message); }
+    expect_equal(raw_text(db, "select group_concat(maybe || ',' || key, ' ') from (select * from pointing order by id)"), "5,-1 -1,-1");
+    Cols: Orm_Columns(Pointing);
+    { n, e := count_dynamic(db, Pointing, Cols.key == last);                   expect_equal(n, 2, e.message); }
+    { n, e := count_dynamic(db, Pointing, Cols.key < last);                    expect_equal(e.kind, Sqlite_Error_Kind.MISUSE); }
+    { rows, e := select_dynamic(db, Pointing, sorted(every_row(Pointing), Cols.key)); expect_equal(e.kind, Sqlite_Error_Kind.MISUSE); }
+} @test
+
 // SQLite takes a NaN for NULL, which no `!=` is true of.
 a_nan_in_a_filter_is_an_error :: (t: *Test) {
     Measured :: struct @table(measured) { id: s64; @primary_key d: float64; f: float32; n: s64; maybe: Orm_Nullable(float64); v: struct { d: float64; f: float32; }; @json }

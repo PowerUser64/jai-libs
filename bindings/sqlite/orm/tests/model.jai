@@ -392,7 +392,7 @@ a_default_may_change_its_form :: (t: *Test) {
     insert_id(db, Before.{});
     plan, err := plan_schema(db, Type.[After]); defer free_plan(*plan);
     expect_equal(plan.steps.count, 1, err.message);
-    expect_equal(apply_plan(db, plan, allow = .ADDITIVE).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(apply_plan(db, plan).kind, Sqlite_Error_Kind.NONE);
     expect_equal(raw_text(db, "select more from forms"), "a b");
     expect_equal(check_schema(db, Type.[After]).kind, Sqlite_Error_Kind.NONE);
     // Another number is still another default.

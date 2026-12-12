@@ -369,6 +369,7 @@ no_order_problem :: (a: Orm_Col($T, $V)) -> string {
 
 // [is_u64] takes anything, and this only an integer: an enum has its own problem.
 is_integer_of_bits :: (t: *Type_Info) -> bool {
+    if is_poly(t, type_info(Orm_Id(Orm_Nullable(int)))) return is_id_of_bits(t);
     base := t;
     while base.type == .VARIANT base = (cast(*Type_Info_Variant) base).variant_of;
     return base.type == .INTEGER && is_u64(base);

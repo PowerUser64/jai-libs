@@ -1,26 +1,24 @@
-// Comparing models with a live database, and bringing it into line when you say so. Nothing here runs by itself: a plan
-// is a value you look at, apply, or write out as a migration file.
+// Comparing models with a live database, and adding to it what it lacks when you say so. Nothing here runs by itself: a plan
+// is a value you look at, apply, or write out as a migration file. It only ever adds: what could lose or change data is for
+// a migration that you've read.
 
 #scope_export
 
 // What a [Plan_Step] does.
 Plan_Step_Kind :: enum u8 {
+    // What [apply_plan] does.
     CREATE_TABLE;
     CREATE_INDEX;
-    CHANGE_INDEX;      // An index of the same name now has other columns.
     ADD_COLUMN;
+
+    // What is for a migration. `sql` has the statement.
     RENAME_COLUMN;     // Declared with @renamed_from. Renames are never guessed.
     DROP_COLUMN;       // Loses data.
-    REBUILD;           // The table is recreated and its rows copied: SQLite's twelve-step procedure.
-    BLOCKED;           // Can't be done by any plan; `note` says why.
-}
+    CHANGE_INDEX;      // An index of the same name now has other columns.
 
-// What `apply_plan` may do. Tables, indexes, and columns that are nullable or have a default are ADDITIVE.
-Plan_Allow :: enum_flags u8 {
-    ADDITIVE;
-    RENAME;
-    DROP_COLUMN;
-    REBUILD;
+    // What you have to write. `note` says why.
+    REBUILD;           // The table has to be made again and its rows copied: see Migrations in the README.
+    BLOCKED;           // The model has to say more.
 }
 
 // One change in a [Schema_Plan]. Its strings belong to the plan.
@@ -28,7 +26,7 @@ Plan_Step :: struct {
     kind: Plan_Step_Kind;
     table: string;
     column: string;
-    sql: string;         // Empty when BLOCKED.
+    sql: string;         // Empty for a REBUILD and when BLOCKED.
     note: string;
     loses_data: bool;
 }
@@ -37,7 +35,7 @@ Plan_Step :: struct {
 Schema_Plan :: struct {
     steps: [] Plan_Step;
     allocator: Allocator;
-    schema_version: int;    // Of the database it was made from: SQLite counts each change of its schema.
+    schema: string;    // A digest of the schema it was made from.
 }
 
 // Compares models with the database and returns what would bring it into line, changing nothing. An empty plan means
@@ -71,14 +69,10 @@ plan_schema :: (db: $D, $schema: [] Type, $call := #caller_code) -> Schema_Plan,
     return plan, err;
 } @UseResult
 
-// Applies a plan, or nothing: if any step isn't allowed or is BLOCKED, it says which and changes nothing. There is no
-// default for `allow`, so the risk is written at the call. Everything runs in one transaction. A REBUILD turns foreign
-// keys off around that transaction, which is the only way to keep child rows from being cascaded away, checks them
-// before committing, and restores them afterwards. It refuses to run inside an open transaction.
+// Adds what the database lacks: tables, columns and indexes, all in one transaction, or nothing. A plan with anything else in it changes nothing, and
+// the error names the first such step: write a migration for it, for which [plan_as_sql] has the text. It refuses to run inside an open transaction.
 //
-// A plan is for the schema it was made from. If that has changed since, by anyone, this changes nothing, and you make a new plan. A REBUILD is a copy: each
-// kept column is stored as it was, and the rows are compared before the old table goes. What would make other values of them, such as a number that
-// becomes text or a reference to another key, is BLOCKED: see Migrations in the README for how to do it.
+// A plan is for the schema it was made from. If that has changed since, by anyone, or it's another database's, this changes nothing.
 //
 // ```jai
 // #import "Basic";
@@ -96,19 +90,17 @@ plan_schema :: (db: $D, $schema: [] Type, $call := #caller_code) -> Schema_Plan,
 //     defer close(*db);
 //     plan, err := plan_schema(db, Type.[User]);
 //     defer free_plan(*plan);
-//     assert(apply_plan(db, plan, allow = .ADDITIVE).kind == .NONE);
+//     assert(apply_plan(db, plan).kind == .NONE);
 //     assert(check_schema(db, Type.[User]).kind == .NONE);
 // }
 // ```
-//
-// A plan with more in it names what it may do: `allow = .ADDITIVE | .RENAME | .DROP_COLUMN | .REBUILD`.
-apply_plan :: (db: $D, plan: Schema_Plan, allow: Plan_Allow) -> Sqlite_Error
+apply_plan :: (db: $D, plan: Schema_Plan) -> Sqlite_Error
 #modify { ok, message := orm_db_modify(D); return ok, message; } {
-    return apply_steps(orm_db(db), plan, allow);
+    return apply_steps(orm_db(db), plan);
 }
 
-// The plan as the text of a migration file, for review and for [migrate]. BLOCKED steps become comments, since a plan
-// that has them can't run as it stands. In temporary storage.
+// The plan as the text of a migration file, for review and for [migrate]. Where a table has to be made again, or the model has to say more, it has the
+// reasons, and a statement that fails until you've written your own in its place. In temporary storage.
 plan_as_sql :: (plan: Schema_Plan) -> string {
     b: String_Builder;
     b.allocator = temp;
@@ -117,8 +109,9 @@ plan_as_sql :: (plan: Schema_Plan) -> string {
         break;
     }
     for plan.steps {
-        if it.note print_to_builder(*b, "-- %: %\n", it.kind, it.note);
+        if it.note print_to_builder(*b, "-- %: %\n", it.kind, replace(it.note, "\n", "\n-- ",, temp));
         if it.sql print_to_builder(*b, "%;\n", it.sql);
+        else      print_to_builder(*b, "SELECT %;    -- Fails until your own statements are here. See Migrations in the README.\n", sql_name(tprint("% is yours to write", it.table)));
     }
     return builder_to_string(*b,, temp);
 } @UseResult
@@ -134,6 +127,7 @@ free_plan :: (plan: *Schema_Plan) {
         free(it.note);
     }
     array_free(plan.steps);
+    free(plan.schema);
     plan.* = .{};
 }
 
@@ -147,7 +141,7 @@ check_schema :: (db: $D, $schema: [] Type, $call := #caller_code) -> Sqlite_Erro
     if !plan.steps.count return .{};
     first := plan.steps[0];
     what := ifx first.column then tprint("%.%", first.table, first.column) else first.table;
-    return orm_error(.SCHEMA, tprint("the database differs from the models in % place(s). First: % %. %", plan.steps.count, first.kind, what, first.note));
+    return orm_error(.SCHEMA, tprint("the database differs from the models in % place(s). First: % %. %", plan.steps.count, first.kind, what, ifx first.note then first.note else first.sql));
 }
 
 #scope_module
@@ -157,7 +151,6 @@ Column_Rename :: struct { from: string; to: string; }
 Schema_Model :: struct {
     table: string;
     create_sql: string;     // CREATE TABLE "table".
-    rebuild_sql: string;    // The same, as "orm_new_table".
     index_sql: string;
     renames: [] Column_Rename;
     json_arrays: [] string;      // @json columns that are fixed arrays: see [has_blob_check].
@@ -177,7 +170,6 @@ schema_models :: (schema: [] Type, call: Code) -> [] Schema_Model {
         m: Schema_Model;
         m.table = table_name(it);
         m.create_sql = create_table_sql(it, if_not_exists = false);
-        m.rebuild_sql = create_table_sql(it, if_not_exists = false, name = tprint("orm_new_%", m.table));
         m.index_sql = create_indexes_sql(it);
         m.vectors_sql = create_vectors_sql(it);
         vector_tables: [..] string;
@@ -354,44 +346,62 @@ default_needs_rebuild :: (value: string) -> bool {
     return !ok || rest.count > 0;
 }
 
-// Is what a column of one declared type holds the same in one of the other? `VARCHAR(20)` is TEXT to SQLite, and BOOLEAN a number. Numbers stay equal as INTEGER
-// or REAL, or the copy stops: rebuild_script compares them.
-stored_alike :: (from: string, to: string) -> bool {
-    is_number :: (affinity: string) -> bool { return affinity == "INTEGER" || affinity == "REAL" || affinity == "NUMERIC"; }
-    a, b := affinity(from), affinity(to);
-    return a == b || (is_number(a) && is_number(b));
+// The view or trigger that a new column of this table could change: one that takes all columns, that has the column's name in it, or that inserts without
+// naming the columns. By its words alone, so this may name one that wouldn't. "" if there's none.
+who_would_notice :: (db: Sqlite_Db, table: string, column: string) -> string, Sqlite_Error {
+    Definition :: struct { name: string; sql: string; }
+    definitions, err := query_all(db, Definition, "SELECT type || ' ' || name AS name, sql FROM (SELECT * FROM sqlite_schema UNION ALL SELECT * FROM sqlite_temp_schema) WHERE type IN ('view', 'trigger') AND sql IS NOT NULL ORDER BY type, name",, temp);
+    if err.kind return "", err;
+    for definition: definitions {
+        words := sql_words(definition.sql);
+        mentions, notices := false;
+        for words {
+            before := ifx it_index then words[it_index - 1] else "";
+            after  := ifx it_index + 1 < words.count then words[it_index + 1] else "";
+            if equal_ignoring_case(it, table) mentions = true;
+            if equal_ignoring_case(it, column) notices = true;
+            if it == "*" && (before == "," || before == "." || equal_ignoring_case(before, "select") || equal_ignoring_case(before, "distinct") || equal_ignoring_case(before, "all")) notices = true;
+            if equal_ignoring_case(before, "into") && equal_ignoring_case(it, table) && after != "(" notices = true;
+        }
+        if mentions && notices return definition.name, .{};
+    }
+    return "", .{};
 }
 
-// By SQLite's own rules, in its order: https://sqlite.org/datatype3.html#determination_of_column_affinity
-affinity :: (type: string) -> string {
-    upper := to_upper_copy(type,, temp);
-    has :: (text: string, part: string) -> bool { return contains(text, part); }
-    if has(upper, "INT") return "INTEGER";
-    if has(upper, "CHAR") || has(upper, "CLOB") || has(upper, "TEXT") return "TEXT";
-    if has(upper, "BLOB") || !upper return "BLOB";
-    if has(upper, "REAL") || has(upper, "FLOA") || has(upper, "DOUB") return "REAL";
-    return "NUMERIC";
-}
-
-// The column that a live foreign key refers to. One that names none means the primary key.
-referenced_column :: (db: Sqlite_Db, key: Live_Key) -> string, Sqlite_Error {
-    if key.to_.has_value return key.to_.value, .{};
-    name, err := query_value(db, string, "SELECT coalesce((SELECT group_concat(name) FROM pragma_table_info(?) WHERE pk), '')", key.table_,, temp);
-    return name, err;
-}
-
-// The names of the primary key's columns in their order, as they're called after the renames.
-key_columns_of :: (columns: [] Live_Column, renames: [] Column_Rename) -> string {
-    b: String_Builder;
-    b.allocator = temp;
-    for place: 1..columns.count {
-        for columns if it.pk == place {
-            name := it.name;
-            for renames if it.from == name name = it.to;
-            print_to_builder(*b, "%,", to_lower_copy(name,, temp));
+// The words and signs of some SQL, without comments and without the quotes around names. A text is one word. In temporary storage.
+sql_words :: (sql: string) -> [..] string {
+    out: [..] string;
+    out.allocator = temp;
+    i := 0;
+    while i < sql.count {
+        c := sql[i];
+        start := i;
+        if c == #char "'" || c == #char "\"" || c == #char "`" || c == #char "[" {
+            end := ifx c == #char "[" then #char "]" else c;
+            i += 1;
+            while i < sql.count && sql[i] != end i += 1;
+            array_add(*out, slice(sql, start + 1, i - start - 1));
+            i += 1;
+        } else if c == #char "-" && i + 1 < sql.count && sql[i + 1] == #char "-" {
+            while i < sql.count && sql[i] != #char "\n" i += 1;
+        } else if c == #char "/" && i + 1 < sql.count && sql[i + 1] == #char "*" {
+            i += 2;
+            while i + 1 < sql.count && !(sql[i] == #char "*" && sql[i + 1] == #char "/") i += 1;
+            i += 2;
+        } else if is_name_byte(c) {
+            while i < sql.count && is_name_byte(sql[i]) i += 1;
+            array_add(*out, slice(sql, start, i - start));
+        } else {
+            i += 1;
+            if c > #char " " array_add(*out, slice(sql, start, 1));
         }
     }
-    return builder_to_string(*b,, temp);
+    return out;
+}
+
+// [is_word_character] without the dot.
+is_name_byte :: (c: u8) -> bool {
+    return c >= 128 || (c != #char "." && is_word_character(c));
 }
 
 // Does a member of a unique constraint, in the wanted table, include this column?
@@ -401,12 +411,6 @@ in_unique_constraint :: (indexes: [] Live_Index, column: string) -> bool {
         for split(it.columns, ",",, temp) if it == column return true;
     }
     return false;
-}
-
-// Is the key the rowid? Then it's one integer, and has no index.
-is_rowid_key :: (table: Live_Table) -> bool {
-    for table.indexes if it.origin == "pk" return false;
-    return true;
 }
 
 has_key_on :: (keys: [] Live_Key, column: string) -> bool {
@@ -423,8 +427,8 @@ has_blob_check :: (table_sql: string, column: string) -> bool {
 plan_models :: (db: Sqlite_Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_Error {
     plan: Schema_Plan;
     steps: [..] Plan_Step;
-    version, version_error := query_value(db, int, "PRAGMA schema_version");
-    if version_error.kind return plan, version_error;
+    before, before_error := schema_digest(db);
+    if before_error.kind return plan, before_error;
 
     // The models, in a database of their own: SQLite tells us what they mean, in the same words it uses for the real one.
     shadow, err := open_sqlite(":memory:");
@@ -440,7 +444,30 @@ plan_models :: (db: Sqlite_Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_E
         }
     }
 
+    // Tables that no model has: one of them may be a new model's under its old name.
+    strangers: [..] string;
+    strangers.allocator = temp;
+    tables: [] Stored_Sql;
+    tables, err = query_all(db, Stored_Sql, "SELECT name AS sql FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name <> 'orm_migrations' ORDER BY name",, temp);
+    if err.kind return plan, err;
+    for tables {
+        known := false;
+        for model: models if equal_ignoring_case(model.table, it.sql) known = true;
+        if !known array_add(*strangers, it.sql);
+    }
+
     for model: models {
+        // SQLite would take that one for the table, here and in every statement.
+        temporary: int;
+        temporary, err = query_value(db, int, "SELECT count(*) FROM sqlite_temp_schema WHERE type IN ('table', 'view') AND name = ? COLLATE NOCASE", model.table);
+        if err.kind {
+            free_steps(*steps);
+            return plan, err;
+        }
+        if temporary {
+            add_step(*steps, .BLOCKED, model.table, "", "", "this connection has a temporary table or view of the same name, which hides it. Drop that one, or plan on another connection");
+            continue;
+        }
         exists: int;
         exists, err = query_value(db, int, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", model.table);
         if err.kind {
@@ -448,7 +475,9 @@ plan_models :: (db: Sqlite_Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_E
             return plan, err;
         }
         if !exists {
-            add_step(*steps, .CREATE_TABLE, model.table, "", model.create_sql, "");
+            note := "";
+            if strangers.count note = tprint("a new table, without rows. The database has tables without a model: %. If % is one of them under another name, rename that one instead, as no plan guesses it: ALTER TABLE % RENAME TO %", join(..strangers, ", ",, temp), model.table, sql_name(strangers[0]), sql_name(model.table));
+            add_step(*steps, .CREATE_TABLE, model.table, "", model.create_sql, note);
             statements := split(model.index_sql, ";\n",, temp);
             for statements if it add_step(*steps, .CREATE_INDEX, model.table, "", it, "");
         } else {
@@ -487,17 +516,24 @@ plan_models :: (db: Sqlite_Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_E
             add_step(*steps, .CREATE_TABLE, model.table, "", trim_right(model.vectors_sql, ";\n"), "the vec1 tables of its @vector members, and their triggers");
         }
     }
-    now: int;
-    now, err = query_value(db, int, "PRAGMA schema_version");
-    if !err.kind && now != version err = orm_error(.SCHEMA, "the schema was changed while this looked at it. Try again");
+    now: string;
+    now, err = schema_digest(db);
+    if !err.kind && now != before err = orm_error(.SCHEMA, "the schema was changed while this looked at it. Try again");
     if err.kind {
         free_steps(*steps);
         return plan, err;
     }
     plan.steps = steps;
     plan.allocator = context.allocator;
-    plan.schema_version = version;
+    plan.schema = copy_string(before);
     return plan, .{};
+}
+
+// Of all that's in the schema, as its text: SQLite's own counter is the same in two databases with as many changes.
+schema_digest :: (db: Sqlite_Db) -> string, Sqlite_Error {
+    text, err := query_value(db, string, "SELECT coalesce(group_concat(type || char(31) || name || char(31) || coalesce(sql, ''), char(30)), '') FROM (SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_stat%' ORDER BY type, name)",, temp);
+    if err.kind return "", err;
+    return migration_digest(text), .{};
 }
 
 free_steps :: (steps: *[..] Plan_Step) {
@@ -530,12 +566,21 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
     // Declared renames first, so those columns aren't seen as one dropped and one added.
     for model.renames {
         rename := it;
-        if find_live_column(live.columns, rename.to) continue;       // Already done: a note left in the model is fine.
-        if !find_live_column(live.columns, rename.from) continue;
+        if !find_live_column(live.columns, rename.from) continue;    // Already done: a note left in the model is fine.
+        why := "";
+        if find_live_column(live.columns, rename.to) why = "the table has both";
+        else if find_live_column(want.columns, rename.from) why = "the model has both";
+        for other: model.renames if other.to != rename.to && equal_ignoring_case(other.from, rename.from) why = "another column says the same";
+        if why {
+            add_step(steps, .BLOCKED, table, rename.to, "", tprint("% is @renamed_from(%), and %, so a plan can't tell which is which. If the rename is done, take the note out. If not, write it in a migration of its own first", rename.to, rename.from, why));
+            blocked = true;
+            continue;
+        }
         array_add(*renames, rename);
     }
+    if blocked return .{};
     renamed_to :: (renames: [] Column_Rename, name: string) -> string {
-        for renames if it.from == name return it.to;
+        for renames if equal_ignoring_case(it.from, name) return it.to;
         return name;
     }
 
@@ -548,11 +593,6 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
             continue;
         }
         if !equal_ignoring_case(have.type, column.type) {
-            if !stored_alike(have.type, column.type) {
-                add_step(steps, .BLOCKED, table, column.name, "", tprint("% changes type from % to %, and a copy can't tell what its values become. See Migrations in the README for the steps", column.name, have.type, column.type));
-                blocked = true;
-                continue;
-            }
             array_add(*rebuild_reasons, tprint("% changes type from % to %", column.name, have.type, column.type));
         }
         if have.notnull != column.notnull {
@@ -562,29 +602,6 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
             array_add(*rebuild_reasons, tprint("% changes default", column.name));
         }
         if have.pk != column.pk array_add(*rebuild_reasons, tprint("% changes in the primary key", column.name));
-    }
-
-    // A reference that points to another table or column holds keys of the old one. Copied, they'd be taken for keys of the new one.
-    for l: live.keys {
-        for w: want.keys {
-            if w.from_ != renamed_to(renames, l.from_) continue;
-            was:, err = referenced_column(db, l);
-            if err.kind return err;
-            for m: models if equal_ignoring_case(m.table, l.table_) for m.renames if it.from == was was = it.to;
-            if equal_ignoring_case(l.table_, w.table_) && equal_ignoring_case(was, w.to_.value) continue;
-            add_step(steps, .BLOCKED, table, w.from_, "", tprint("% refers to %.% now, and its values are from %.%. See Migrations in the README for the steps", w.from_, w.table_, w.to_.value, l.table_, was));
-            blocked = true;
-        }
-    }
-    // One that names no column means the primary key, whichever that is.
-    if key_columns_of(live.columns, renames) != key_columns_of(want.columns, .[]) {
-        others: [] Stored_Sql;
-        others, err = query_all(db, Stored_Sql, "SELECT DISTINCT s.name AS sql FROM sqlite_schema AS s, pragma_foreign_key_list(s.name) AS k WHERE s.type = 'table' AND k.\"table\" = ? COLLATE NOCASE AND k.\"to\" IS NULL", table,, temp);
-        if err.kind return err;
-        if others.count {
-            add_step(steps, .BLOCKED, table, "", "", tprint("its primary key changes, and % refers to the primary key without naming it, so its values would be taken for other rows. See Migrations in the README for the steps", others[0].sql));
-            blocked = true;
-        }
     }
 
     droppable: [..] string;
@@ -619,8 +636,24 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
         }
     }
 
-    // Foreign keys, compared as whole rows.
-    if !same_keys(live.keys, want.keys, renames) array_add(*rebuild_reasons, "its foreign keys change");
+    // Foreign keys, compared as whole rows. One of a column that is added comes with it, where SQLite can add that in place: see below.
+    kept_keys: [..] Live_Key;
+    kept_keys.allocator = temp;
+    for key: want.keys {
+        added := false;
+        for additions if it.name == key.from_ added = true;
+        if !added array_add(*kept_keys, key);
+    }
+    if !same_keys(live.keys, kept_keys, renames, models) array_add(*rebuild_reasons, "its foreign keys change");
+    // Copied as they are, its values would be taken for keys of the new one.
+    for l: live.keys {
+        for w: kept_keys {
+            if !equal_ignoring_case(w.from_, renamed_to(renames, l.from_)) || !w.to_.has_value || !l.to_.has_value continue;
+            was := after_renames(models, l.table_, l.to_.value);
+            if equal_ignoring_case(l.table_, w.table_) && equal_ignoring_case(was, w.to_.value) continue;
+            array_add(*rebuild_reasons, tprint("% refers to %.% now, AND ITS VALUES ARE FROM %.%", w.from_, w.table_, w.to_.value, l.table_, was));
+        }
+    }
 
     // Unique constraints come from the table's definition, so changing them takes a rebuild.
     if !same_unique_constraints(live.indexes, want.indexes, renames) array_add(*rebuild_reasons, "its unique constraints change");
@@ -636,6 +669,13 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
             blocked = true;
             continue;
         }
+        user, problem := who_would_notice(db, table, it.name);
+        if problem.kind return problem;
+        if user {
+            add_step(steps, .BLOCKED, table, it.name, "", tprint("the new column % would change what the % means, or stop it. Look at that, and write the migration: ALTER TABLE % ADD COLUMN %", it.name, user, sql_name(table), column_definition_from(model.create_sql, it.name)));
+            blocked = true;
+            continue;
+        }
         if it.pk array_add(*rebuild_reasons, tprint("% is added to the primary key", it.name));
         else if it.dflt_value.has_value && default_needs_rebuild(it.dflt_value.value) array_add(*rebuild_reasons, tprint("% is added with an expression default", it.name));
         else if in_unique_constraint(want.indexes, it.name) array_add(*rebuild_reasons, tprint("% is added with a UNIQUE constraint", it.name));
@@ -644,14 +684,23 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
     if blocked return .{};
 
     if rebuild_reasons.count {
-        if live.autoincrement && !is_rowid_key(want) array_add(*rebuild_reasons, "it loses AUTOINCREMENT, which needs an integer key");
-        // What a model can't say goes with the old table.
-        if live.checks - old_checks > want.checks       array_add(*rebuild_reasons, "it loses a CHECK that the model doesn't have");
-        if live.collations > want.collations array_add(*rebuild_reasons, "it loses a COLLATE");
-        if live.generated                    array_add(*rebuild_reasons, tprint("it loses the generated columns %", live.generated));
-        script := rebuild_script(db, model, live, want, renames);
-        lost_text := ifx lost.count then tprint(". Drops %, losing its data", join(..lost, ", ",, temp)) else "";
-        add_step(steps, .REBUILD, table, "", script, tprint("%1: %2%3", table, join(..rebuild_reasons, "; ",, temp), lost_text), loses_data = lost.count > 0);
+        note: String_Builder;
+        note.allocator = temp;
+        print_to_builder(*note, "%: %", table, join(..rebuild_reasons, "; ",, temp));
+        if lost.count print_to_builder(*note, ". The model doesn't have %", join(..lost, ", ",, temp));
+        // What hangs on it, and goes with the old table.
+        objects: [] Stored_Sql;
+        objects, err = query_all(db, Stored_Sql, "SELECT type || ' ' || name AS sql FROM sqlite_schema WHERE tbl_name = ? COLLATE NOCASE AND type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY type, name", table,, temp);
+        if err.kind return err;
+        if objects.count append(*note, ". It has");
+        for objects print_to_builder(*note, "%1%2", ifx it_index then ", " else " ", it.sql);
+        if live.autoincrement append(*note, ". It has AUTOINCREMENT");
+        if live.checks - old_checks > want.checks append(*note, ". It has a CHECK that the model doesn't have");
+        if live.collations > want.collations append(*note, ". It has a COLLATE");
+        if live.generated print_to_builder(*note, ". It has the generated columns %", live.generated);
+        print_to_builder(*note, ".\nThe model's table: %", replace(model.create_sql, "\n", " ",, temp));
+        if model.index_sql print_to_builder(*note, "\n%", model.index_sql);
+        add_step(steps, .REBUILD, table, "", "", trim_right(builder_to_string(*note,, temp), "\n"), loses_data = lost.count > 0);
         return .{};
     }
 
@@ -694,14 +743,23 @@ mapped_columns :: (columns: string, renames: [] Column_Rename) -> string {
     return join(..parts, ",",, temp);
 }
 
-same_keys :: (live: [] Live_Key, want: [] Live_Key, renames: [] Column_Rename) -> bool {
+// The name of a column once the renames of its table's model are done. SQLite changes the references to it by itself.
+after_renames :: (models: [] Schema_Model, table: string, column: string) -> string {
+    for m: models if equal_ignoring_case(m.table, table) for m.renames if equal_ignoring_case(it.from, column) return it.to;
+    return column;
+}
+
+same_keys :: (live: [] Live_Key, want: [] Live_Key, renames: [] Column_Rename, models: [] Schema_Model) -> bool {
     if live.count != want.count return false;
     for w: want {
         from := w.from_;
         for renames if it.to == from from = it.from;
         found := false;
         for l: live {
-            if l.from_ == from && equal_ignoring_case(l.table_, w.table_) && same_default(l.to_, w.to_) && l.on_update == w.on_update && l.on_delete == w.on_delete found = true;
+            to := l.to_;
+            if to.has_value to.value = after_renames(models, l.table_, to.value);
+            same_column := to.has_value == w.to_.has_value && (!to.has_value || equal_ignoring_case(to.value, w.to_.value));
+            if equal_ignoring_case(l.from_, from) && equal_ignoring_case(l.table_, w.table_) && same_column && l.on_update == w.on_update && l.on_delete == w.on_delete found = true;
         }
         if !found return false;
     }
@@ -752,171 +810,37 @@ column_definition_from :: (create_sql: string, column: string) -> string {
     return sql_name(column);
 }
 
-// SQLite's twelve steps, minus the parts around the transaction, which [apply_steps] and [migrate] do.
-rebuild_script :: (db: Sqlite_Db, model: Schema_Model, live: Live_Table, want: Live_Table, renames: [] Column_Rename) -> string {
-    table := sql_name(model.table);
-    fresh := sql_name(tprint("orm_new_%", model.table));
-
-    columns: String_Builder;
-    columns.allocator = temp;
-    sources: String_Builder;
-    sources.allocator = temp;
-    copied := 0;
-    for column: want.columns {
-        from := column.name;
-        for renames if it.to == column.name from = it.from;
-        if !find_live_column(live.columns, from) continue;
-        if copied {
-            append(*columns, ", ");
-            append(*sources, ", ");
-        }
-        append(*columns, sql_name(column.name));
-        append(*sources, sql_name(from));
-        copied += 1;
-    }
-
-    b: String_Builder;
-    b.allocator = temp;
-    append(*b, "PRAGMA legacy_alter_table = ON;\n");
-    // Only the columns that were there when the plan was made are copied, so one that has come since would go without a word. In a migration file too.
-    names := "SELECT coalesce(group_concat(name, ', '), '') FROM (SELECT name FROM pragma_table_xinfo(%) ORDER BY name)";
-    text_of :: (name: string) -> string { return tprint("'%'", replace(name, "'", "''",, temp)); }
-    known, known_error := query_value(db, string, tprint(names, text_of(model.table)),, temp);
-    print_to_builder(*b, "%;\n", stop_unless(tprint("(%) = %", tprint(names, text_of(model.table)), text_of(known)), tprint("% has other columns than when this was written, %", model.table, known)));
-    rebuild_sql := model.rebuild_sql;
-    keeps_counter := false;
-    if live.autoincrement {
-        // A model can't say AUTOINCREMENT, so it stays as it was. Without it, the ids of deleted rows would be given out again.
-        for want.columns if it.pk {
-            key := tprint("% INTEGER PRIMARY KEY", sql_name(it.name));
-            at := find_index_from_left(rebuild_sql, key);
-            if at < 0 || !is_rowid_key(want) break;
-            after := at + key.count;
-            rebuild_sql = tprint("%1 AUTOINCREMENT%2", slice(rebuild_sql, 0, after), slice(rebuild_sql, after, rebuild_sql.count - after));
-            keeps_counter = true;
-        }
-    }
-    print_to_builder(*b, "%;\n", rebuild_sql);
-    kept := builder_to_string(*columns,, temp);
-    were := builder_to_string(*sources,, temp);
-    print_to_builder(*b, "INSERT INTO % (%) SELECT % FROM %;\n", fresh, kept, were, table);
-    // Before the old table goes: the same rows?
-    print_to_builder(*b, "%;\n", stop_unless(tprint("(SELECT count(*) FROM %) = (SELECT count(*) FROM %)", fresh, table), tprint("the copy of % has another number of rows", model.table)));
-    if copied print_to_builder(*b, "%;\n", stop_unless(tprint("NOT EXISTS (SELECT % FROM % EXCEPT SELECT % FROM %)", were, table, kept, fresh), tprint("the copy of % has other values", model.table)));
-    if keeps_counter {
-        // The last id given out, which may be of a row that is gone.
-        old_name := replace(model.table, "'", "''",, temp);
-        new_name := tprint("orm_new_%", old_name);
-        print_to_builder(*b, "DELETE FROM sqlite_sequence WHERE name = '%';\n", new_name);
-        print_to_builder(*b, "INSERT INTO sqlite_sequence (name, seq) SELECT '%', seq FROM sqlite_sequence WHERE name = '%';\n", new_name, old_name);
-    }
-    print_to_builder(*b, "DROP TABLE %;\n", table);
-    print_to_builder(*b, "ALTER TABLE % RENAME TO %;\n", fresh, table);
-    // The model's indexes, then the table's other indexes and triggers as they were: DROP TABLE removed them all.
-    if model.index_sql append(*b, model.index_sql);
-    for index: live.indexes {
-        if index.origin != "c" || !index.sql.has_value continue;
-        if contains(model.index_sql, sql_name(index.name)) continue;
-        // One on a column that's going away goes with it, and one on a renamed column is written again. Otherwise it is
-        // recreated as it was, expressions and all. If an expression names a column that's gone, the plan fails safely.
-        missing := false;
-        renamed := false;
-        parts: [] string;
-        if index.columns parts = split(index.columns, ",",, temp);
-        for * part: parts {
-            for renames if it.from == part.* {
-                part.* = it.to;
-                renamed = true;
-            }
-            if !find_live_column(want.columns, part.*) missing = true;
-        }
-        if missing continue;
-        if renamed {
-            print_to_builder(*b, "CREATE %1INDEX %2 ON %3 (", ifx index.is_unique then "UNIQUE " else "", sql_name(index.name), table);
-            for parts {
-                if it_index append(*b, ", ");
-                append(*b, sql_name(it));
-            }
-            append(*b, ");\n");
-        } else {
-            print_to_builder(*b, "%;\n", index.sql.value);
-        }
-    }
-    triggers, err := query_all(db, Stored_Sql, "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = ? AND sql IS NOT NULL", model.table,, temp);
-    if !err.kind for triggers print_to_builder(*b, "%;\n", it.sql);
-    append(*b, "PRAGMA legacy_alter_table = OFF");
-    return builder_to_string(*b,, temp);
-}
-
 Stored_Sql :: struct { sql: string; }
 
-// A statement that fails unless this is true. SQL has no other way outside a trigger: see error_where.
-stop_unless :: (condition: string, message: string) -> string {
-    return tprint("SELECT CASE WHEN % THEN 1 ELSE json_extract('{}', 'orm: %') END", condition, replace(message, "'", "''",, temp));
+is_addition :: (kind: Plan_Step_Kind) -> bool {
+    return kind == .CREATE_TABLE || kind == .CREATE_INDEX || kind == .ADD_COLUMN;
 }
 
-allowed_by :: (step: Plan_Step, allow: Plan_Allow) -> bool {
-    if step.kind == {
-        case .CREATE_TABLE; #through;
-        case .CREATE_INDEX; #through;
-        case .CHANGE_INDEX; #through;
-        case .ADD_COLUMN;
-            return (allow & .ADDITIVE) != 0;
-        case .RENAME_COLUMN;
-            return (allow & .RENAME) != 0;
-        case .DROP_COLUMN;
-            return (allow & .DROP_COLUMN) != 0;
-        case .REBUILD;
-            if !(allow & .REBUILD) return false;
-            return !step.loses_data || (allow & .DROP_COLUMN) != 0;
-    }
-    return false;
-}
-
-apply_steps :: (db: Sqlite_Db, plan: Schema_Plan, allow: Plan_Allow) -> Sqlite_Error {
-    has_rebuild := false;
-    for plan.steps {
-        if it.kind == .BLOCKED return orm_error(.CONSTRAINT, tprint("apply_plan: blocked on %.%: %. Nothing was changed", it.table, it.column, it.note));
-        if !allowed_by(it, allow) {
-            return orm_error(.CONSTRAINT, tprint("apply_plan: % on % is not allowed by %. Nothing was changed. %", it.kind, it.table, allow, it.note));
-        }
-        if it.kind == .REBUILD has_rebuild = true;
+apply_steps :: (db: Sqlite_Db, plan: Schema_Plan) -> Sqlite_Error {
+    for plan.steps if !is_addition(it.kind) {
+        place := ifx it.column then tprint("%.%", it.table, it.column) else it.table;
+        return orm_error(.CONSTRAINT, tprint("apply_plan only adds, and the plan has % on %: %. Nothing was changed. Write a migration: plan_as_sql(plan) has the text", it.kind, place, ifx it.note then it.note else it.sql));
     }
     if !plan.steps.count return .{};
-    if in_transaction(db) return orm_error(.MISUSE, "apply_plan: a transaction is open. A plan runs in its own, and can't turn foreign keys off inside one");
-
-    restore_foreign_keys := false;
-    if has_rebuild {
-        was_on, err := query_value(db, int, "PRAGMA foreign_keys");
-        if err.kind return err;
-        restore_foreign_keys = was_on != 0;
-        err = exec(db, "PRAGMA foreign_keys = OFF");
-        if err.kind return err;
-    }
-    defer if restore_foreign_keys exec(db, "PRAGMA foreign_keys = ON");
-    defer if has_rebuild exec(db, "PRAGMA legacy_alter_table = OFF");
+    if in_transaction(db) return orm_error(.MISUSE, "apply_plan: a transaction is open. A plan runs in its own");
 
     err := exec(db, "BEGIN IMMEDIATE");
     if err.kind return err;
     defer if in_transaction(db) exec(db, "ROLLBACK");
 
     // Under the write lock, so nobody changes it any more.
-    version: int;
-    version, err = query_value(db, int, "PRAGMA schema_version");
+    now: string;
+    now, err = schema_digest(db);
     if err.kind return err;
-    if version != plan.schema_version return orm_error(.SCHEMA, "apply_plan: the schema has changed since this plan was made, so it may say too little. Nothing was changed. Make a new plan, and look at it");
+    if now != plan.schema return orm_error(.SCHEMA, "apply_plan: this isn't the schema that the plan was made from. Nothing was changed. Make a new plan, and look at it");
 
     for plan.steps {
         err = exec(db, it.sql);
         if err.kind {
-            out := without_path_error(err);
-            out.message = tprint("apply_plan: % on %: %. Nothing was changed", it.kind, it.table, out.message);
+            out := err;
+            out.message = tprint("apply_plan: % on %: %. Nothing was changed (in: %)", it.kind, it.table, err.message, it.sql);
             return out;
         }
-    }
-    if has_rebuild {
-        err = check_foreign_keys(db);
-        if err.kind return err;
     }
     return exec(db, "COMMIT");
 }

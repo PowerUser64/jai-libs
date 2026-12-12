@@ -243,6 +243,61 @@ a_locked_database_is_reported_with_the_wait :: (t: *Test) {
     expect_equal(applied, 1, err.message);
 } @test
 
+// SQLite doesn't wait when it turns on write-ahead logging, so open_database does.
+opening_with_wal_waits_for_the_lock :: (t: *Test) {
+    path := test_file(t, "wal_wait.db"); defer remove_test_file(path);
+    holder := open_sqlite(path); defer close(*holder);
+    exec(holder, "create table other(x int); begin immediate");
+    early, err := open_database(path, wal = true, busy_milliseconds = 30); defer close(*early);
+    expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
+    expect(contains(err.message, "for longer than the busy timeout, 30 ms, while turning on write-ahead logging"), err.message);
+
+    thread: Thread;
+    release :: (thread: *Thread) -> s64 {
+        sleep_milliseconds(150);
+        exec((cast(*Sqlite_Db) thread.data).*, "commit");
+        return 0;
+    }
+    thread_init(*thread, release);
+    thread.data = *holder;
+    thread_start(*thread);
+    db, e := open_database(path, wal = true, busy_milliseconds = 60000); defer close(*db);
+    while !thread_is_done(*thread) sleep_milliseconds(1);
+    thread_deinit(*thread);
+    expect_equal(e.kind, Sqlite_Error_Kind.NONE, e.message);
+    expect_equal(query_value(db, string, "pragma journal_mode",, temp), "wal");
+} @test
+
+// All of them open a new file together.
+racing_openers_all_get_wal :: (t: *Test) {
+    Opener :: struct { path: string; error: Sqlite_Error_Kind; message: string; }
+    open_it :: (thread: *Thread) -> s64 {
+        o := cast(*Opener) thread.data;
+        db, err := open_database(o.path, wal = true, busy_milliseconds = 60000);
+        o.error = err.kind;
+        o.message = copy_string(err.message,, temp);
+        close(*db);
+        return 0;
+    }
+    path := test_file(t, "openers.db");
+    for round: 1..10 {
+        defer remove_test_file(path);
+        openers: [8] Opener;
+        threads: [8] Thread;
+        for * openers {
+            it.path = path;
+            thread_init(*threads[it_index], open_it);
+            threads[it_index].data = it;
+            thread_start(*threads[it_index]);
+        }
+        for * threads {
+            while !thread_is_done(it) sleep_milliseconds(1);
+            thread_deinit(it);
+        }
+        for openers expect_equal(it.error, Sqlite_Error_Kind.NONE, it.message);
+    }
+} @test
+
 racing_migrators_each_migration_runs_once :: (t: *Test) {
     path := test_file(t, "race.db");
     defer remove_test_file(path);

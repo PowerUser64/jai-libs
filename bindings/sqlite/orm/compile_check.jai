@@ -259,6 +259,25 @@ c_string_to_text :: (p: *u8) -> string {
     return to_string(p);
 }
 
+// The SQL of a schema, worked out once: each checked call asks for it, and for 200 models that's most of what the check takes.
+kept_schema_sql :: (schema: [] Type) -> string {
+    for known: compile_time_schemas {
+        if known.types.count != schema.count continue;
+        same := true;
+        for schema if it != known.types[it_index] { same = false; break; }
+        if same return known.sql;
+    }
+    push_allocator(context.default_allocator);    // Kept: see columns_for_checks.
+    entry: Compile_Time_Schema;
+    entry.types = array_copy(schema);
+    entry.sql = schema_sql(schema);
+    array_add(*compile_time_schemas, entry);
+    return entry.sql;
+}
+
+Compile_Time_Schema :: struct { types: [] Type; sql: string; }
+compile_time_schemas: [..] Compile_Time_Schema;
+
 // The DDL of a schema in a connection of its own. "" and no problem means a new one; a broken schema is a problem.
 schema_connection :: (ddl: string) -> db: *void, problem: string {
     for compile_time_connections if it.ddl == ddl return it.db, it.problem;
@@ -283,7 +302,7 @@ compile_time_problem :: (schema: [] Type, sql: string, row: *Type_Info_Struct, a
         return "", false;
     }
     if vectors_unavailable(schema, loc) return "", false;
-    ddl := schema_sql(schema);
+    ddl := kept_schema_sql(schema);
     db, schema_problem := schema_connection(ddl);
     if schema_problem return schema_problem, true;
 
@@ -413,7 +432,7 @@ migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration, loc := #ca
     models: *void;
     sqlite.open_(temp_c_string(name), *models);
     defer sqlite.close_(models);
-    ddl := schema_sql(schema);
+    ddl := kept_schema_sql(schema);
     if sqlite.exec_(models, temp_c_string(ddl), null, null, null) != 0 {
         return tprint("the schema's own DDL fails: %", c_string_to_text(sqlite.errmsg_(models)));
     }
