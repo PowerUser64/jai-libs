@@ -242,7 +242,7 @@ racing_migrators_each_migration_runs_once :: (t: *Test) {
         racer := cast(*Racer) thread.data;
         db := open_sqlite(racer.path);
         defer close(*db);
-        busy_timeout(db, 10000);
+        busy_timeout(db, 60000);    // Each commit waits for the disk, and on a busy machine ten seconds were not enough for all four.
         applied, err := migrate(db, racer.list);
         racer.applied = applied;
         racer.error = err.kind;

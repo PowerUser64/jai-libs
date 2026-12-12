@@ -253,7 +253,7 @@ Options combine with commas. An option that isn't in the table, or that is for a
 
 ### JSON of any shape
 
-An `Orm_Json` holds whatever JSON is there, as a `@json` column or anywhere inside one. Its zero value is `null`. In an update, what it holds can be given to a column, as in `it.small = it.data.n`: a value that the member can't hold is an error, and for a blob or a codec the build stops. `it.data = it.data.part` stores that part. To count with a text, as in `it.n = it.data.n + 1` where it holds "a", is an error in an update. In a filter SQLite takes it for 0, or for the number it starts with, so look at what is there first: `sql("json_type(%(it.data), '$.n') = 'integer'")`.
+An `Orm_Json` holds whatever JSON is there, as a `@json` column or anywhere inside one. Its zero value is `null`. In an update, what it holds can be given to a column, as in `it.small = it.data.n`: a value that the member can't hold is an error, and for a blob or a codec the build stops. `it.data = it.data.part` stores that part. To count with a text, as in `it.n = it.data.n + 1` where it holds "a", is an error in an update. In a filter, and after `coalesce` in an update too, as in `coalesce(it.data.n, 5) + 1`, SQLite takes it for 0, or for the number it starts with, so look at what is there first: `sql("json_type(%(it.data), '$.n') = 'integer'")`.
 
 ```jai
 Event :: struct @table(events) {
@@ -656,6 +656,7 @@ The planner doesn't notice a table removed from your models, leaves alone indexe
 - A foreign key from an `Orm_Id(T)` needs `T` to have a one-column integer or text key. Composite foreign keys are raw SQL.
 - `@vector` models need an integer key.
 - `@as_text` enums can't be used with `in`.
+- An enum value that has no name is stored by an update in a column of numbers, as in `it.size = x` with such an `x`, and then the row can't be read. Check a value that comes from outside first.
 - A filter that needs a subquery or a join is raw SQL, through `fetch` or `sql("...")`, or `sql_condition` when building one at run time. So is a `GROUP BY`: `fetch` into a struct with a member per result column, and `fetch_checked` checks that while compiling.
 - Full-text search is SQL too: create the FTS5 table and its triggers in a migration, and read through `fetch`, or `sql("%(it.id) in (select rowid from notes_fts where body match %q)")`. Quote a user's words as FTS5 strings, or a word like `AND` is an operator.
 - The `for` iterators `each` and `transaction` need a plain import, or a local `using`. Every other name stays out of your way: types carry the `Orm_` prefix, so a program can declare its own `Id`, `Nullable`, `Database` or `Migration`.
