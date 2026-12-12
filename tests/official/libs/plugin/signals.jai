@@ -16,13 +16,14 @@ ramp :: (frames: int) -> [] float {
     return r;
 }
 
-// The largest difference between `output` and `input` times `factor`, from sample `first` up to `end`. A NaN is far off: the official
-// compiler's comparisons would let it through (probes nan_*).
+// The largest difference between `output` and `input` times `factor`, from sample `first` up to `end`. A NaN is far off. It's found by its
+// bits, as the official compiler's comparisons let it through (probes nan_*).
 off_by :: (input: [] float, output: [] float, factor: float64, first := 0, end := -1) -> float64 {
     last := ifx end < 0 then input.count else end;
     worst: float64 = 0;
     for i: first..last - 1 {
-        if !(output[i] == output[i]) return 1000;
+        bits := (cast(*u32) *output[i]).*;
+        if (bits & 0x7fff_ffff) > 0x7f80_0000 return 1000;
         worst = max(worst, abs(cast(float64) output[i] - cast(float64) input[i] * factor));
     }
     return worst;

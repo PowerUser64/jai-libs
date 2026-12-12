@@ -9,6 +9,8 @@
 #   whisper's model and recording      bindings/whisper/tools/fetch_model.jai
 # rebuilt_archives.txt names the archives that differ from the published ones, and aren't published yet. They come from the --rebuilt folder, as
 # <folder>/<library>/lib<library>.a, and are checked against that file too. FROM.txt and NOTICE.txt say so for each.
+# sources.txt names the libraries that come from another commit than the kit's. left_out.txt names every test file and example that isn't tried, with the reason: they're taken
+# out here. A library folder that's neither in libraries.txt nor there stops this script, and the kit's check of itself compares all the files once more (INVENTORY.txt).
 # Downloads are kept in KIT_CACHE (default: ${TMPDIR:-/tmp}/jai-libs-kit-cache), named by checksum.
 #
 # Rounds 6 to 8, with sherpa-onnx and the bindings generator, came from this script at 37cc3e2 and 5e15280.
@@ -28,6 +30,9 @@ cache=${KIT_CACHE:-${TMPDIR:-/tmp}/jai-libs-kit-cache}; mkdir -p "$cache"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 
 show() { git -C "$repo" show "$commit:$1"; }
+# The commit that a library comes from, and one of its files.
+source_of() { local c; c=$(show tests/official/libs/sources.txt | awk -v l="$1" '$1 == l { print $2 }'); echo "${c:-$commit}"; }
+show_of() { git -C "$repo" show "$(source_of "$1"):$1/$2"; }
 # fetch <url> <sha256>: prints the path of the checked download.
 fetch() {
     local file="$cache/$2"
@@ -38,7 +43,7 @@ fetch() {
     fi
     echo "$file"
 }
-manifest() { show "$1/jai-libs.toml" | sed -n "s/^$2 *= *\"\\(.*\\)\".*/\\1/p"; }
+manifest() { show_of "$1" jai-libs.toml | sed -n "s/^$2 *= *\"\\(.*\\)\".*/\\1/p"; }
 
 # 1. The kit's own files. Of the questions, the ones still open, and the two that the kit itself uses.
 git -C "$repo" archive "$commit" tests/official/libs .github/exec-stack | tar -x -C "$work"
@@ -75,25 +80,44 @@ notice="$kit/licenses/NOTICE.txt"
 
 # 2. The libraries: modules, examples, tests and licenses, without what only maintainers or Jacket use. And their archives.
 [ -s "$kit/libraries.txt" ] || die "no libraries.txt in $commit"
-for lib in $(cut -d' ' -f1 "$kit/libraries.txt") libs/testkit; do
-    name=$(basename "$lib"); from="$work/$lib"
-    git -C "$repo" archive "$commit" "$lib" | tar -x -C "$work"
-    # audio-plugin is tried by plugin.jai, with its gain example and the kit's own tests.
-    if [ "$name" = audio-plugin ]; then
-        mv "$from/examples/gain" "$work/gain"; command rm -rf "$from/examples" "$from/au" "$from/standalone" "$from/tests"
-    fi
-    command rm -rf "$from/tools" "$from/vendor/include" "$from/tests/compile_fail" "$from/tests/mutants" "$from/tests/with_ffmpeg.jai" "$from/benches" \
-        "$from/jacket.toml" "$from/jai-libs.toml" "$from/.gitignore" "$from/README.md"
-    # Example programs in folders of their own belong to Jacket's project tool, or need a library that isn't here.
-    if [ -d "$from/examples" ]; then find "$from/examples" -mindepth 1 -maxdepth 1 -type d -exec rm -r {} +; fi
-    if [ "$name" = audio-plugin ]; then mkdir "$from/examples"; mv "$work/gain" "$from/examples/gain"; fi
+folders=$(git -C "$repo" ls-tree -d --name-only "$commit" bindings/ libs/ ports/)
+tried=$(cut -d' ' -f1 "$kit/libraries.txt" | cut -d/ -f1,2 | sort -u)
+for lib in $folders; do
+    grep -qx "$lib" <<< "$tried" || grep -q "^$(basename "$lib") \. ." "$kit/left_out.txt" || die "$lib has no entry in libraries.txt, and left_out.txt doesn't say why"
+done
+for lib in $tried; do
+    grep -qx "$lib" <<< "$folders" || die "libraries.txt names $lib, which isn't a folder of the repository"
+    name=$(basename "$lib"); from="$work/$lib"; source=$(source_of "$lib")
+    git -C "$repo" cat-file -e "$source^{commit}" || die "$lib comes from $source, which isn't in this clone"
+    git -C "$repo" archive "$source" "$lib" | tar -x -C "$work"
+    # Every file or folder in a folder called tests, examples or benches, as <library or module> <path in it>.
+    (cd "$work" && cd "$(dirname "$lib")" && find "$name" \( -name tests -o -name examples -o -name benches \) -type d -prune | sort | while read -r d; do
+        module=$(dirname "$d")
+        for f in "$d"/*; do
+            path=${f#"$module"/}
+            if [ -d "$f" ]; then find "$f" -name '*.jai' -o -name '*.py' -o -name '*.c' | grep -q . || continue; path=$path/
+            else case "$f" in *.jai|*.py|*.c) ;; *) continue;; esac; fi
+            echo "$module $path"
+        done
+    done) >> "$kit/INVENTORY.txt"
+    # What isn't tried, with its file beside it if it has one.
+    while read -r module path reason; do
+        case "$module" in "$name"|"$name"/*) ;; *) continue;; esac
+        [ -e "$work/$(dirname "$lib")/$module/$path" ] || die "left_out.txt has $module $path, which isn't there"
+        command rm -rf "${work:?}/$(dirname "$lib")/$module/$path"
+    done < <(grep -vE '^(#|\+|$)' "$kit/left_out.txt")
+    command rm -rf "$from/tools" "$from/vendor/include" "$from/jacket.toml" "$from/jai-libs.toml" "$from/.gitignore" "$from/README.md"
     cp -R "$from" "$kit/libs/$name"
-    version=$(manifest "$lib" version)
     { echo; echo "libs/$name: $(manifest "$lib" license)"; } >> "$notice"
-    if show "$lib/jai-libs.toml" | grep -q '^archive *='; then
+    [ "$source" = "$commit" ] || echo "libs/$name comes from commit $source, branch $(awk -v l="$lib" '$1 == l { print $3 }' "$kit/sources.txt")" >> "$kit/archives/FROM.txt"
+    if show_of "$lib" jai-libs.toml | grep -q '^archive *='; then
         library=$name/lib/linux-x64/lib$name.a
+        [ "$name" != sqlite ] || library=sqlite/lib/linux-x64/libsqlite3.a
         mkdir -p "$work/unpacked"
-        sum=$(show "$lib/tools/prebuilts.sha256" | sed -n "s/^\\([0-9a-f]*\\)  $name-linux-x64.tar.gz\$/\\1/p")
+        # The release that the checksums are of. A library's next version may reuse an archive, before it's out itself.
+        version=$(show_of "$lib" tools/prebuilts.sha256 | sed -n "s/^[0-9a-f]*  $name-\\(.*\\)\\.json\$/\\1/p")
+        [ -n "$version" ] || die "$lib/tools/prebuilts.sha256 doesn't say which version it's of"
+        sum=$(show_of "$lib" tools/prebuilts.sha256 | sed -n "s/^\\([0-9a-f]*\\)  $name-linux-x64.tar.gz\$/\\1/p")
         [ -n "$sum" ] || die "$name has no published linux-x64 archive"
         new=$(show tests/official/libs/rebuilt_archives.txt | sed -n "s/^\\([0-9a-f]\\{64\\}\\)  $name  .*/\\1/p")
         if [ -n "$new" ]; then
@@ -132,6 +156,7 @@ if [ $models = yes ]; then
     } >> "$notice"
 fi
 command rm -f "$kit/openai-whisper-license.sha256" "$kit/rebuilt_archives.txt"
+echo "$folders" > "$kit/FOLDERS.txt"
 
 # 4. Nothing from this machine, no stray build output, and the checksums.
 find "$kit" -type f -exec chmod 644 {} +

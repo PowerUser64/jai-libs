@@ -94,9 +94,10 @@ list_libraries :: () {
     l = add("llama", "c", "hello -generate -chat -embed", "api linking models sampler", "golden", "ggml");
     l = add("zstd", "c", "hello streaming dictionary", "api compile_time dictionary vectors", "data vectors");
     l = add("sodium", "c", "hello encrypt_file public_key", "api compile_time dispatch tamper vectors");
-    l = add("opus", "c", "hello encode_wav decode_file", "codec compile_time ogg raw_ogg vectors", "signals opus_compare");
+    l = add("opus", "c", "hello encode_wav decode_file", "codec compile_time ogg raw_ogg vectors with_ffmpeg", "signals opus_compare", "ffmpeg");
     l = add("soxr", "c", "hello realtime", "api planar signal streaming variable_rate", "streaming signal", "testkit");
-    l = add("rnnoise", "c", "hello", "api oracle quality speech streaming", "signals oracle");
+    l = add("rnnoise", "c", "hello", "api oracle quality speech streaming", "signals oracle", "soxr");
+    add_program(l, "rnnoise/examples/resample/resample");
     l = add("miniaudio", "c", "-list_devices sine -record", "decode loopback null_backend");
     l = add("soloud", "c", "hello render_to_wav -play_tone", "api compile_time render", "api");
     l = add("taglib", "c", "hello -show_tags", "api id3v2 riff_flac", "media id3v2", "testkit");
@@ -148,7 +149,7 @@ list_libraries :: () {
     add_program(l, "sqlite/orm/tests/query_holes/baked_constant", golden = true);
     add_program(l, "sqlite/examples/orm");
 
-    l = add("shell", "jai", "-log_grep -own_commands", "commands posix text", "", "uniform");
+    l = add("shell", "jai", "-log_grep -own_commands", "commands posix text sh_only", "", "uniform");
 }
 
 add_program :: (l: *Library, path: string, golden := false) { array_add(*l.programs, .{path, golden}); }
@@ -233,6 +234,7 @@ run_libs :: () {
         begin("kit");
         say_how_imports_are_found();
         check_the_kit();
+        check_the_lists();
     } else if plugin {
         begin(PLUGIN);
         try_the_plugin();
@@ -606,6 +608,70 @@ say_how_imports_are_found :: () {
     else               info("test module: the test files run unchanged, with `#import \"Extensions/Testing\"` for ours");
 }
 
+// Nothing of the repository is missing silently: each library folder has an entry or a reason, and so has each of its test files and examples.
+check_the_lists :: () {
+    problems: [..] string;
+    entries: [..] string;
+    for lines_of(read_entire_file(tprint("%libraries.txt", here))) {
+        words := words_of(it);
+        name := cut(words[0], find(words[0], "/") + 1, words[0].count - find(words[0], "/") - 1);
+        array_add(*entries, name);
+        known := name == PLUGIN;
+        for l: libraries if l.name == name {
+            known = true;
+            for l.needs if !has(words, it) array_add(*problems, tprint("% needs %, and libraries.txt doesn't say so", name, it));
+        }
+        if !known array_add(*problems, tprint("run_libs.jai has no entry for %", name));
+    }
+    for l: libraries if !has(entries, l.name) array_add(*problems, tprint("libraries.txt lacks %", l.name));
+
+    reasons: [..] string;   // "<library or module> <path>"
+    for line: lines_of(read_entire_file(tprint("%left_out.txt", here))) {
+        if line[0] == #char "#" continue;
+        words := words_of(line);
+        first := ifx words[0] == "+" then 1 else 0;
+        if words.count < first + 3 { array_add(*problems, tprint("a line of left_out.txt has no reason: %", line)); continue; }
+        array_add(*reasons, tprint("% %", words[first], words[first + 1]));
+    }
+    folders := lines_of(read_entire_file(tprint("%FOLDERS.txt", here)));
+    for folders {
+        name := cut(it, find(it, "/") + 1, it.count - find(it, "/") - 1);
+        if !has(entries, name) && !has(reasons, tprint("% .", name)) array_add(*problems, tprint("% has neither an entry nor a reason", it));
+    }
+    files := lines_of(read_entire_file(tprint("%INVENTORY.txt", here)));
+    for files {
+        words := words_of(it);
+        if words.count != 2 { array_add(*problems, tprint("a line of INVENTORY.txt is odd: %", it)); continue; }
+        if !is_tried(words[0], words[1]) && !is_given_a_reason(reasons, words[0], words[1]) array_add(*problems, tprint("% % is neither tried nor given a reason", words[0], words[1]));
+    }
+    if problems.count || folders.count < 20 || files.count < 200
+        fail("kit check: the lists of what's tried: % folders, % files, % problems, first: %", folders.count, files.count, problems.count, ifx problems.count then problems[0] else "too few");
+    else pass("kit check: each of the repository's % libraries, and of their % test files and examples, is tried or has a reason", folders.count, files.count);
+    for problems if it_index > 0 && it_index < 30 info("kit check: and: %", it);
+}
+
+is_tried :: (name: string, path: string) -> bool {
+    for * l: libraries {
+        if l.name == name {
+            for l.tests    if path == tprint("tests/%.jai", it) return true;
+            for l.shared   if path == tprint("tests/%.jai", it) return true;
+            for l.examples if path == tprint("%.jai", it.file) return true;
+        }
+        for l.programs if begins(tprint("%.jai", it.path), tprint("%/%", name, path)) return true;
+    }
+    return false;
+}
+
+is_given_a_reason :: (reasons: [] string, name: string, path: string) -> bool {
+    whole := tprint("%/%", name, path);
+    for reasons {
+        words := words_of(it);
+        given := tprint("%/%", words[0], words[1]);
+        if whole == given || (given[given.count-1] == #char "/" && begins(whole, given)) return true;
+    }
+    return false;
+}
+
 check_the_kit :: () {
     make_stage("selftest", tprint("%selftest", here));
     results, problem, outcomes_built := run_test_file("selftest", "outcomes");
@@ -680,6 +746,7 @@ try_library :: (l: *Library) {
     } else if top != l.name {
         for * other: libraries if other.name == top && other.archive.count make_archive(other, tprint("%/%", stage, top));
     }
+    if file_exists(tprint("%extra/%", here, l.name)) copy_folder(tprint("%extra/%", here, l.name), tprint("%/tests", root));  // tests of the kit's own
     say_what_is_left_out(l.name);
 
     // Type checking alone: nothing is linked.

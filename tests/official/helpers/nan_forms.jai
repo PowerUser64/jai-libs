@@ -1,5 +1,5 @@
 // What the nan_form_* probes share. Each asks one form of comparison: the file that loads this has ID, FORM (an expression of x and y) and WANTED (a digit for each of PAIRS: what
-// IEEE 754 says). The form is used as the condition of an if, a while and an ifx, as an argument and as a value, for float64 and float32, in a program built without optimization
+// IEEE 754 says). The form is used as the condition of an if, a while and an ifx, as an argument, as a value and in `if ... return`, as guards have it, for float64 and float32, in a program built without optimization
 // and in an optimized one. The program writes the numbers' bits while it runs, so that nothing can be worked out when compiling, and answers with integers that it sets in the branch taken.
 #import "Basic";
 #import "Compiler";
@@ -12,6 +12,10 @@ PAIRS :: string.["nan,1", "1,nan", "nan,nan", "1,1", "1,2", "-1,1"];
 PROGRAM :: #string END
 #import "Basic";
 take :: (b: bool) -> int { if b return 1; return 0; }
+leave_early :: (x: $T, y: T) -> int {
+    if FORM return 1;
+    return 0;
+}
 ask :: (x: $T, y: T) {
     by_if, by_while, by_ifx, by_argument, by_value: int;
     if FORM by_if = 1;
@@ -20,7 +24,7 @@ ask :: (x: $T, y: T) {
     by_argument = take(FORM);
     value := FORM;
     if value by_value = 1;
-    print("%1%2%3%4%5 ", by_if, by_while, by_ifx, by_argument, by_value);
+    print("%1%2%3%4%5%6 ", by_if, by_while, by_ifx, by_argument, by_value, leave_early(x, y));
 }
 bits64: [4] u64;
 bits32: [4] u32;
@@ -42,7 +46,7 @@ main :: () {
 }
 END
 
-USES :: string.["if", "while", "ifx", "argument", "value"];
+USES :: string.["if", "while", "ifx", "argument", "value", "return"];
 
 ask_form :: () {
     dir := scratch_dir();

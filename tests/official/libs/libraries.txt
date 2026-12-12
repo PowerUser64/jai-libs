@@ -7,9 +7,9 @@ bindings/whisper ggml
 bindings/llama ggml
 bindings/zstd
 bindings/sodium
-bindings/opus
+bindings/opus ffmpeg
 bindings/soxr testkit
-bindings/rnnoise
+bindings/rnnoise soxr
 bindings/miniaudio
 bindings/soloud
 bindings/taglib testkit
@@ -25,3 +25,16 @@ bindings/clap
 libs/audio-plugin dsp font clap vst3 lv2
 ports/staffpad-timestretch
 bindings/ebur128
+libs/uniform
+bindings/tree-sitter uniform
+libs/midi
+libs/testkit
+bindings/audio-unit
+bindings/sherpa-onnx
+bindings/ffmpeg
+bindings/git2
+bindings/sqlite
+bindings/sqlite/vector
+bindings/sqlite/orm/json
+bindings/sqlite/orm
+libs/shell uniform

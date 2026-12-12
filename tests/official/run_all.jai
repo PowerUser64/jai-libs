@@ -446,7 +446,8 @@ run_all :: () {
         print("% [compile %, exe %, run %]\n", line, compile_text, ifx built.count then "yes" else "no", run_text);
 
         // What it said beside its verdict. Indented, so that nothing takes these lines for verdicts.
-        for said if it_index != verdict print("    said: %\n", it);
+        // The verbose run, whose report follows the other's, leaves them out.
+        if !verbose for said if it_index != verdict print("    said: %\n", it);
 
         // A FAIL from a probe that starts a child compiler may come with the child's messages.
         if verbose && (compile_timed_out || compiled.exit_code != 0 || begins(line, "NOLINE ") || begins(line, "FAIL ")) {
