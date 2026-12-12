@@ -425,6 +425,15 @@ what_is_only_catching_up :: (t: *Test) {
     free(text);
 } @test
 
+// Asked of the procedure that decides it, and never tried.
+nothing_but_a_job_is_signalled :: (t: *Test) {
+    child := build_child(t);
+    text, error := output(cmd(child, "what-may-be-signalled"));
+    expect_equal(error, "");
+    expect_equal(trim(text), "false false false false true true");
+    free(text);
+} @test @only(.LINUX,.MACOS)
+
 make_pipe :: (dir: string, name: string) -> string {
     path := inside(tprint("%/%", dir, name));
     _, error := run(cmd("mkfifo", path));

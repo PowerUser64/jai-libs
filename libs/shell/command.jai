@@ -648,7 +648,7 @@ still_going :: (s: *Job_State) -> bool {
 check_deadline :: (s: *Job_State) {
     if s.timeout_ms < 0 || s.timed_out return;
     now := elapsed_ms(s);
-    if now < s.timeout_ms || !still_going(s) return;
+    if now < s.timeout_ms return;
     for *s.processes if !it.finished && !it.ended && look_at(s, it, false) != .ENDED { it.timed_out = true; s.timed_out = true; }
     if !s.timed_out {
         // A thread that has only to read the last of what's there, or to see that nobody reads on, is this program being slow.

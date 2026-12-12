@@ -89,7 +89,8 @@ os_open_read :: (path: string) -> Fd, error: string, named_pipe: bool {
 }
 
 os_open_write :: (path: string, append: bool) -> Fd, error: string, nobody_reads: bool {
-    access: u32 = ifx append then FILE_APPEND_DATA | SYNCHRONIZE else GENERIC_WRITE;
+    access: u32 = GENERIC_WRITE;
+    if append access = FILE_APPEND_DATA | SYNCHRONIZE;
     h := CreateFileW(wide(path), access, FILE_SHARE_ALL, null, ifx append then OPEN_ALWAYS else CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, null);
     if h == INVALID_HANDLE return INVALID_FD, tprint("can't open % for writing: %", path, os_error_text()), false;
     return h, "", false;
