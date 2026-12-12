@@ -3,7 +3,7 @@
 //
 // Written by hand from Apple's public documentation, not generated: the headers come only with Apple's SDKs, whose
 // license doesn't allow them to be redistributed here. tools/layout.jai checks every declaration below against the real
-// headers on a Mac (see the README); keep this file in its plain form, one declaration or struct field per line, which
+// headers on a Mac (see MAINTAINING.md); keep this file in its plain form, one declaration or struct field per line, which
 // that tool reads: it stops at a line it can't check. A type marked `// in C: ...` has no name there, since it's an
 // anonymous part of another type, and the note says where it is.
 //

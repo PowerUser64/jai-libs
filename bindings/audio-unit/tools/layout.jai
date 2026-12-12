@@ -223,7 +223,7 @@ give_up :: (line: string) {
 
 HEADER :: #string JAI
 // What the headers of the macOS SDK say about every declaration in c/module.jai, written by tools/layout.jai. Don't edit:
-// CI writes it again on macos-arm64 and macos-x64 and fails if it differs. The README says what a Mac has confirmed so far.
+// CI writes it again on macos-arm64 and macos-x64 and fails if it differs. MAINTAINING.md names the last run on Macs.
 // % structs and unions, % fields, % other types, % constants, % procedures, % global variables.
 #import "Basic";
 #import "Extensions/Testing";
