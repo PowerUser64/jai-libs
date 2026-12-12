@@ -166,7 +166,7 @@ y := read_cubic(*line, 1234.5);   // or read, read_linear, read_allpass
 - **On the audio thread** you can also redesign a filter: `design_rbj` and the IIR `design_...` procedures don't allocate. Don't call an `Oversampler`'s `init` there: it takes about 1 ms with the defaults, and 160 ms with a passband of 0.999.
 - **Threads:** a plan or a convolver has scratch space, so use one per thread.
 - **Denormals:** a filter that fades to silence makes numbers that are slow on x64. Wrap the audio callback in `with_denormals_flushed`. It needs compiled code: it doesn't work in `#run` or with `-interp`.
-- **Impossible requests fail:** an `Oversampler` or `Stft_Stream` whose settings can't be met gives an error from `init`. An `Stft_Stream` that's only for `analyze` can have any window and hop, with `init(*s, options, analysis_only = true)`.
+- **Impossible requests:** an `Oversampler`'s `init` returns an error. **An `Stft_Stream`'s stops the program with an assertion,** if its window and hop can't give the input back. For `analyze` alone, `init(*s, options, analysis_only = true)` takes any window, and any hop up to `n_fft`.
 
 ## Accuracy and speed
 
