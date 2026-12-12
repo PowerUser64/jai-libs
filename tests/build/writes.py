@@ -36,7 +36,7 @@ POSIX = {"errno", "ESRCH", "getpid"}
 # Only these two files may start or end a process in another way than run_command. SIGNALS is how signals.jai may look at and signal processes, each call word for word: see signals_of.
 SIGNALS, SPAWNS, RUNNER = "build_new/signals.jai", "build_new/test_process.jai", {"build_new/test_runner.jai", "build_new/test_threads.jai"}
 ONLY_IN = {SIGNALS: set("kill getpid getppid getpgid waitid".split()),
-           SPAWNS: {"waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawn", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
+           SPAWNS: {"getrlimit", "setrlimit", "waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawn", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
 STARTS_PROGRAMS = {"build_new/archives.jai", "build_new/archive_tool.jai", "build_new/tests.jai", SPAWNS, "build_new/programs.jai", "build_new/examples.jai", "build_new/generate.jai", "build_new/git_state.jai", "build_new/combined.jai"}
 # What the test runner does with its threads. It's a program of its own.
 IN_RUNNER = set("write_string init lock unlock thread_init thread_start thread_is_done get_number_of_processors reset_temporary_storage Thread".split())

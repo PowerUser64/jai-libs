@@ -65,6 +65,18 @@ text_printed :: (path: string) -> string {
     return ifx ok then text else "(a file that can't be read)";
 }
 
+#if OS == .LINUX {
+    // A test that crashes, as some do on purpose, isn't over until the system has stored its memory, which can take seconds and look like a time limit. So what this program starts from here on has none stored.
+    // The limit is 1 byte and not 0: where dumps go to a program, as systemd has it, the system ignores 0 and makes none for 1. Where they go to a file, 1 is too little for any. A test can raise it for itself.
+    no_core_dumps :: () {
+        CORE :: 4;          // RLIMIT_CORE
+        limits: [2] u64;    // for now, and the most that it can be raised to
+        if c_getrlimit(CORE, limits.data) != 0 || limits[1] < 1 return;
+        limits[0] = 1;
+        c_setrlimit(CORE, limits.data);
+    }
+}
+
 // Whether a group whose leader has ended has others in it, also after the time that something takes to end that was about to.
 others_stay_in_group :: (group: int) -> bool {
     #if OS == .LINUX {
@@ -140,6 +152,7 @@ start_in_own_group :: (job: Job) -> Started {
     array_add(*arguments, null);
     defer array_free(arguments);
 
+    #if OS == .LINUX no_core_dumps();
     id: s32;
     if c_posix_spawn(*id, arguments[0], actions.data, attributes.data, arguments.data, this_environment()) return started;
     started.id = id;
@@ -157,6 +170,8 @@ else             environ: **u8 #elsewhere libc_for_tests;
     c_fopen_for_stat  :: (path: *u8, mode: *u8) -> *void #foreign libc_for_tests "fopen";
     c_fread_for_stat  :: (data: *void, size: u64, count: u64, file: *void) -> u64 #foreign libc_for_tests "fread";
     c_fclose_for_stat :: (file: *void) -> s32 #foreign libc_for_tests "fclose";
+    c_getrlimit       :: (what: s32, limits: *u64) -> s32 #foreign libc_for_tests "getrlimit";
+    c_setrlimit       :: (what: s32, limits: *u64) -> s32 #foreign libc_for_tests "setrlimit";
 }
 c_posix_spawn                      :: (id: *s32, path: *u8, actions: *void, attributes: *void, arguments: **u8, environment: **u8) -> s32 #foreign libc_for_tests "posix_spawn";
 c_posix_spawn_file_actions_init    :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_init";
