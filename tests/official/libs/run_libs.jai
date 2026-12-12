@@ -25,13 +25,19 @@ WORKER :: "@@lib ";  // lines a child prints for us start with this
 
 Example :: struct {
     file: string;          // in the library's folder, without its ending
-    arguments: [] string;  // paths in the staged library's folder; none means run it plainly
+    arguments: [] string;  // paths in the staged library's folder, with ">" in front of one that it writes; none means run it plainly
     expected: string;      // text its output must hold
     compile_only: bool;    // it needs something the kit doesn't have, or would use a real device
 }
 
+// A program beside the examples, named by its path under .out/stage/.
+Program :: struct {
+    path: string;          // without ".jai"
+    golden: bool;          // it must print exactly what is in the file beside it that ends in ".stdout"
+}
+
 Library :: struct {
-    name: string;
+    name: string;          // its folder in libs/, or a module inside one, such as "sqlite/orm": see top_of
     raw: bool;             // has a c/ module of its own
     archive: string;       // the static archive's path in the library, without its ending; "" if it has none
     needs: [] string;      // other libraries that its code or its tests import
@@ -39,8 +45,8 @@ Library :: struct {
     examples: [..] Example;
     tests: [] string;
     shared: [] string;     // files in tests/ that the others need beside them
-    left_out: [] string;   // tests that aren't run
-    left_out_why: string;
+    steps: bool;           // has programs in steps/<its name, / as _>/, from the simplest on. They run before its tests
+    programs: [..] Program;
     as_it_is: bool;        // its archive isn't repaired with csrc/crt_extras.c: whether it links by itself is the question
 }
 
@@ -51,7 +57,7 @@ libraries: [..] Library;
 
 // In the order to try them: the most wanted first. libraries.txt has the same order.
 list_libraries :: () {
-    add :: (name: string, kind: string, examples: string, tests: string, shared := "", needs := "", left_out := "") -> *Library {
+    add :: (name: string, kind: string, examples: string, tests: string, shared := "", needs := "") -> *Library {
         l: Library;
         l.name = name;
         l.raw = kind != "jai";
@@ -59,8 +65,6 @@ list_libraries :: () {
         l.needs = words_of(needs);
         l.tests = words_of(tests);
         l.shared = words_of(shared);
-        l.left_out = words_of(left_out);
-        l.left_out_why = "it would open a real audio device";
         for words_of(examples) {  // an example after "-" is only compiled
             e: Example;
             e.file = tprint("examples/%", it);
@@ -72,9 +76,7 @@ list_libraries :: () {
     }
     l := add("llvm-faust", "c", "hello loop emit_object", "basics builders ownership");
     l.as_it_is = true;
-    l = add("faust", "c", "", "faust_tests jit_target", "", "",
-        "compile_time_use_says_why_it_cannot_work plain_imports_leave_the_generic_names_alone a_missing_archive_says_what_to_run");
-    l.left_out_why = "it starts Jacket's compiler";
+    l = add("faust", "c", "", "faust_tests jit_target");
     l.as_it_is = true;
     for string.["tests/exceptions", "examples/hello", "examples/params", "examples/sine_wav"] {  // the first is the smallest that throws
         e: Example;
@@ -95,8 +97,8 @@ list_libraries :: () {
     l = add("opus", "c", "hello encode_wav decode_file", "codec compile_time ogg raw_ogg vectors", "signals opus_compare");
     l = add("soxr", "c", "hello realtime", "api planar signal streaming variable_rate", "streaming signal", "testkit");
     l = add("rnnoise", "c", "hello", "api oracle quality speech streaming", "signals oracle");
-    l = add("miniaudio", "c", "-list_devices sine -record", "decode loopback null_backend", "", "", "default_backend_opens_or_fails_clearly");
-    l = add("soloud", "c", "hello render_to_wav -play_tone", "api compile_time render", "api", "", "init_or_null_always_ends_up_with_an_engine");
+    l = add("miniaudio", "c", "-list_devices sine -record", "decode loopback null_backend");
+    l = add("soloud", "c", "hello render_to_wav -play_tone", "api compile_time render", "api");
     l = add("taglib", "c", "hello -show_tags", "api id3v2 riff_flac", "media id3v2", "testkit");
     l = add("box2d", "c", "hello queries", "api casts_and_movers determinism physics raw_callbacks");
     l = add("chromaprint", "c", "hello -compare", "api compile_time fingerprinting vectors", "pcm");
@@ -117,6 +119,44 @@ list_libraries :: () {
     l = add("clap", "types", "hello", "api layout_values");
     l = add("staffpad-timestretch", "jai", "hello streaming -stretch_wav", "oracle properties", "cases golden");
     l = add("ebur128", "c", "hello normalize", "api compile_time ebu_3341 ebu_3342", "signals");
+
+    l = add("uniform", "jai", "hello", "api cases fixes safety");
+    l = add("tree-sitter", "c", "hello incremental queries", "compile_time corpus edits nodes queries syntax_errors", "", "uniform");
+    l = add("midi", "jai", "hello dump_smf write_melody", "messages mpe notes smf ump");
+    l = add("testkit", "jai", "hello", "approx files golden signal timing");
+    l = add("audio-unit", "types", "hello", "api layout_values");
+    l = add("sherpa-onnx", "c", "hello -transcribe_file -vad -streaming -keywords -speaker_id -tts", "basic api linking compile_time models", "counting");
+    l = add("ffmpeg", "c", "hello generate decode_raw probe transcode", "basics compile_time conventions processing raw_callbacks real_tasks roundtrip", "common");
+    l.as_it_is = true;
+    l.examples[1].arguments = string_list(">sample.mkv");  // each makes what the next one reads
+    l.examples[2].arguments = string_list("sample.mkv", ">sample.yuv");
+    l.examples[3].arguments = string_list("sample.mkv");
+    l.examples[4].arguments = string_list("sample.mkv", ">sample.mp4");
+    l = add("git2", "c", "-hello -history -sync -workflows -clone_https", "api blame_config merging objects remote repository workflows");
+    l.as_it_is = true;
+
+    // SQLite: the binding, the ORM's JSON code, which needs no database, and the ORM, each in a process of its own. The ORM's steps go from a model's SQL to filters, so
+    // that a failure in one hides nothing before it.
+    l = add("sqlite", "c", "hello notes vectors", "basics errors conventions files ownership functions callbacks vectors compile_time");
+    l.archive = "lib/linux-x64/libsqlite3";
+    l = add("sqlite/vector", "jai", "", "");
+    l = add("sqlite/orm/json", "jai", "", "json", "random");
+    l = add("sqlite/orm", "jai", "", "model values fetch crud cache migrate plan filter relations extras transaction transaction_check ownership compile_check realworld", "helpers");
+    l.steps = true;
+    add_program(l, "sqlite/orm/tests/query_holes/by_jacket", golden = true);
+    add_program(l, "sqlite/orm/tests/query_holes/by_the_orm", golden = true);
+    add_program(l, "sqlite/orm/tests/query_holes/baked_constant", golden = true);
+    add_program(l, "sqlite/examples/orm");
+
+    l = add("shell", "jai", "-log_grep -own_commands", "commands posix text", "", "uniform");
+}
+
+add_program :: (l: *Library, path: string, golden := false) { array_add(*l.programs, .{path, golden}); }
+
+// "sqlite" of "sqlite/orm": the folder of libs/ that a module is in, with its archive.
+top_of :: (name: string) -> string {
+    for i: 0..name.count-1 if name[i] == #char "/" return cut(name, 0, i);
+    return name;
 }
 
 string_list :: (items: ..string) -> [] string { return array_copy(items); }
@@ -139,7 +179,6 @@ compiler: string;
 testing_missing := false; // the compiler said that `#import "Extensions/Testing"` finds nothing, or found another module than ours
 keep_programs := false;
 test_timeout_ms: s32 = RUN_TIMEOUT_MS;
-left_out_why: string;      // of the library being tried
 message_files := 0;
 
 passed, failed, skipped, unasked: int;
@@ -353,7 +392,7 @@ first_place :: (text: string) -> string {
         while end < line.count && line[end] >= #char "0" && line[end] <= #char "9" end += 1;
         if end == colon + 5 continue;
         path := cut(line, 0, colon + 4);
-        for folder: string.["stage/", "questions/"] {
+        for folder: string.["stage/", "questions/", "steps/"] {
             at := find(path, folder);
             if at < 0 || (at > 0 && path[at-1] != #char "/") continue;
             inside := cut(path, at, path.count - at);
@@ -383,21 +422,52 @@ is_name_byte :: (c: u8) -> bool {
 
 // ---- Running what was built ----
 
+// What programs take for the user's home folder and for temporary files is a folder of ours from the first program on: none of them may read or write the user's. The compiler
+// gets the same from then on, which it doesn't need. git2's and shell's tests run only if a shell started from here sees them (home_is_ours).
+home_set := false;
+home_is_ours := false;
+
+#if OS != .WINDOWS {
+    kit_libc :: #system_library "libc";
+    kit_setenv :: (name: *u8, value: *u8, overwrite: s32) -> s32 #foreign kit_libc "setenv";
+}
+
+point_home_into_the_kit :: () {
+    if home_set return;
+    home_set = true;
+    #if OS != .WINDOWS {
+        home := tprint("%/home", out);
+        temporary := tprint("%/temporary", out);
+        make_folder(home);
+        make_folder(temporary);
+        for string.["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"] kit_setenv(temp_c_string(it), temp_c_string(home), 1);
+        kit_setenv("TMPDIR".data, temp_c_string(temporary), 1);
+        seen, output, error, timed_out := run_command("sh", "-c", "printf '%s\n%s\n' \"$HOME\" \"$TMPDIR\"", working_directory = out, capture_and_return_output = true, timeout_ms = 10_000);
+        home_is_ours = !timed_out && seen.exit_code == 0 && output == tprint("%\n%\n", home, temporary);
+        if !home_is_ours info("kit: HOME and TMPDIR couldn't be set for the programs");
+    }
+}
+
 Run :: struct {
     ok: bool;        // exit code 0
     timed_out: bool;
     ended: string;   // how it ended, if not
     output: string;  // both streams
+    printed: string; // standard output
+    errors: string;  // standard error
 }
 
 run_program :: (label: string, program: string, arguments: ..string, folder := "", timeout_ms: s32 = RUN_TIMEOUT_MS) -> Run {
     result: Run;
+    point_home_into_the_kit();
     command: [..] string;
     array_add(*command, program);
     array_add(*command, ..arguments);
     process, output, error, timed_out := run_command(..command, working_directory = ifx folder.count then folder else work_folder(tprint("% run", label)),
         capture_and_return_output = true, timeout_ms = timeout_ms);
     result.output = tprint("%\n%", output, error);
+    result.printed = output;
+    result.errors = error;
     result.timed_out = timed_out;
     result.ok = !timed_out && process.exit_code == 0 && process.signal == 0;
     if timed_out           result.ended = tprint("timed out after % s", timeout_ms / 1000);
@@ -405,6 +475,32 @@ run_program :: (label: string, program: string, arguments: ..string, folder := "
     else                   result.ended = tprint("exit %", process.exit_code);
     return result;
 }
+
+// What a test's program said that ended without a result, for the report: how it ended, then its standard error and its output, each with the first lines and more of the last,
+// as that's where it stopped.
+NO_RESULT_FIRST :: 10;
+NO_RESULT_LAST  :: 50;
+
+save_no_result :: (label: string, ran: Run) {
+    no_results += 1;
+    b: String_Builder;
+    print_to_builder(*b, "%: %\n", label, ran.ended);
+    for 0..1 {
+        lines := lines_of(ifx it == 0 then ran.errors else ran.printed);
+        print_to_builder(*b, "  %, % lines:\n", ifx it == 0 then "standard error" else "standard output", lines.count);
+        for lines {
+            if it_index == NO_RESULT_FIRST && lines.count > NO_RESULT_FIRST + NO_RESULT_LAST print_to_builder(*b, "    ... % lines left out\n", lines.count - NO_RESULT_FIRST - NO_RESULT_LAST);
+            if it_index >= NO_RESULT_FIRST && it_index < lines.count - NO_RESULT_LAST continue;
+            shown := it;
+            if shown.count > 400 shown.count = 400;
+            print_to_builder(*b, "    %\n", shown);
+        }
+    }
+    make_folder(tprint("%/no_result", out));
+    write_entire_file(tprint("%/no_result/%-%.txt", out, formatInt(no_results, minimum_digits = 3), flat(label)), builder_to_string(*b));
+}
+
+no_results := 0;
 
 discard_program :: (program: string) {
     if program.count && !keep_programs file_delete(program);  // sherpa-onnx's are 40 MB each
@@ -567,21 +663,24 @@ check_the_kit :: () {
 
 try_library :: (l: *Library) {
     root := tprint("%/%", stage, l.name);
-    left_out_why = l.left_out_why;
+    top := top_of(l.name);
     if !file_exists(tprint("%libs/%", here, l.name)) { fail("%: its folder isn't in the kit", l.name); return; }
     for l.needs {
         if !file_exists(tprint("%libs/%", here, it)) { fail("%: it needs %, which isn't in the kit", l.name, it); continue; }
         make_stage(it, tprint("%libs/%", here, it));
         for * other: libraries if other.name == it && other.archive.count make_archive(other, tprint("%/%", stage, it));
     }
-    make_stage(l.name, tprint("%libs/%", here, l.name));
+    make_stage(top, tprint("%libs/%", here, top));
     if l.models && file_exists(tprint("%models/%", here, l.name)) copy_folder(tprint("%models/%", here, l.name), tprint("%/models", root));
     has_archive := true;
     if l.archive.count {
         has_archive = false;
         #if OS == .LINUX && CPU == .X64 has_archive = make_archive(l, root);
         else fail("% archive: this kit is for Linux x64", l.name);
+    } else if top != l.name {
+        for * other: libraries if other.name == top && other.archive.count make_archive(other, tprint("%/%", stage, top));
     }
+    say_what_is_left_out(l.name);
 
     // Type checking alone: nothing is linked.
     if l.raw {
@@ -611,19 +710,24 @@ try_library :: (l: *Library) {
         missing := false;
         for a: e.arguments {
             path := tprint("%/%", root, a);
-            if !file_exists(path) missing = true;
+            if a[0] == #char ">" path = tprint("%/%", root, cut(a, 1, a.count - 1));
+            else if !file_exists(path) missing = true;
             array_add(*arguments, path);
         }
         if missing { skipped_step("%: compiles and links; its model isn't in the kit", label); continue; }
         ran := run_program(label, built.program, ..arguments, folder = root);
         if !ran.ok {
             save_messages(tprint("% run", label), ran.output);
+            save_no_result(label, ran);
             fail("%: built, but running it failed (%)", label, ran.ended);
         } else if e.expected.count && !contains(ran.output, e.expected) {
             save_messages(tprint("% run", label), ran.output);
             fail("%: ran, but its output lacks \"%\"", label, e.expected);
         } else pass("%: ran%", label, ifx e.expected.count then tprint(", and its output holds \"%\"", e.expected) else ", exit 0");
     }
+
+    if l.steps try_steps(l);
+    for l.programs try_program(it);
 
     // The files of a tests/ folder are one program: they use each other's names and imports. If that program doesn't compile, each file is tried
     // with only the ones it can't do without, so that one error doesn't hide the rest.
@@ -633,13 +737,13 @@ try_library :: (l: *Library) {
     every := false;
     if !file_by_file && files.count > 1 {
         label := tprint("% tests", l.name);
-        results, problem, built := run_test_file(l.name, files[0], files, l.left_out, everything = true);
+        results, problem, built := run_test_file(l.name, files[0], files, everything = true);
         if problem.count && l.archive.count && !extras_tried && needs_extras(built.output) {
             fail("%: %", label, problem);
             extras_tried = true;
             if try_with_extras(l, root) {
                 label = tprint("%, with csrc/crt_extras.c", label);
-                results, problem, built = run_test_file(l.name, files[0], files, l.left_out, everything = true);
+                results, problem, built = run_test_file(l.name, files[0], files, everything = true);
             }
         }
         every = !problem.count;
@@ -651,13 +755,13 @@ try_library :: (l: *Library) {
     }
     if !every for l.tests {
         file := tprint("% tests/%.jai", l.name, it);
-        results, problem, built := run_test_file(l.name, it, l.shared, l.left_out);
+        results, problem, built := run_test_file(l.name, it, l.shared);
         if l.archive.count && !extras_tried && needs_extras(built.output) {
             fail("%: %", file, problem);
             extras_tried = true;
             if try_with_extras(l, root) {
                 file = tprint("%, with csrc/crt_extras.c", file);
-                results, problem, built = run_test_file(l.name, it, l.shared, l.left_out);
+                results, problem, built = run_test_file(l.name, it, l.shared);
             }
         }
         if uses_raw(l, tprint("tests/%", it)) {
@@ -678,6 +782,106 @@ joined :: (names: [] string) -> string {
     b: String_Builder;
     for names print_to_builder(*b, " %", it);
     return builder_to_string(*b);
+}
+
+// left_out.txt: the test files and examples of the repository that aren't in the kit, each with the reason. assemble.sh takes them away, and stops if a file is neither tried
+// nor in that list.
+say_what_is_left_out :: (name: string) {
+    for line: lines_of(read_entire_file(tprint("%left_out.txt", here))) {
+        if line[0] == #char "#" continue;
+        words := words_of(line);
+        if words.count < 3 || words[0] != name continue;
+        at := words[0].count + 1 + words[1].count + 1;
+        skipped_step("% %: not in the kit: %", name, words[1], cut(line, at, line.count - at));
+    }
+}
+
+// Each step is a program of its own that prints `PASS <its name>`, or says what was wrong.
+try_steps :: (l: *Library) {
+    folder := tprint("%steps/%", here, flat(l.name));
+    names := files_in(folder, ".jai");
+    if !names.count fail("%: its steps aren't in the kit", l.name);
+    for names {
+        id := cut(it, 0, it.count - 4);
+        label := tprint("% step %", l.name, id);
+        // In a folder of its own that can be written to, as the questions are.
+        make_folder(tprint("%/steps", out));
+        own := tprint("%/steps/%", out, flat(label));
+        make_folder(own);
+        copy_file_to(tprint("%/%", folder, it), tprint("%/%", own, it));
+        built := compile(label, "step", tprint("%/%", own, it), "-import_dir", stage, "-output_path", work_folder(label), "-exe", "step");
+        if !built.ok { fail("%: %", label, built.reason); continue; }
+        ran := run_program(label, built.program);
+        discard_program(built.program);
+        if ran.ok && contains(ran.output, tprint("PASS %", id)) { pass("%", label); continue; }
+        save_messages(tprint("% run", label), ran.output);
+        said := "";
+        for lines_of(ran.output) if begins(it, "FAIL ") said = cut(it, 5, it.count - 5);
+        if said.count fail("%: %", label, said);
+        else        { fail("%: built, but running it failed (%)", label, ran.ended); save_no_result(label, ran); }
+    }
+}
+
+try_program :: (p: Program) {
+    built := compile(p.path, "program", tprint("%/%.jai", stage, p.path), "-import_dir", stage, "-output_path", work_folder(p.path), "-exe", "program");
+    if !built.ok { fail("%: %", p.path, built.reason); return; }
+    ran := run_program(p.path, built.program);
+    discard_program(built.program);
+    if !ran.ok {
+        save_messages(tprint("% run", p.path), ran.output);
+        save_no_result(p.path, ran);
+        fail("%: built, but running it failed (%)", p.path, ran.ended);
+        return;
+    }
+    if !p.golden { pass("%: ran, exit 0", p.path); return; }
+    wanted := lines_of(read_entire_file(tprint("%/%.stdout", stage, p.path)));
+    got := lines_of(ran.output);
+    if !wanted.count { fail("%: the file with what it must print isn't in the kit", p.path); return; }
+    for wanted {
+        if it_index < got.count && got[it_index] == it continue;
+        save_messages(tprint("% run", p.path), ran.output);
+        fail("%: line % of its output isn't \"%\"", p.path, it_index + 1, it);
+        return;
+    }
+    if got.count != wanted.count { fail("%: it printed % lines, not %", p.path, got.count, wanted.count); return; }
+    pass("%: ran, and printed the % lines it should", p.path, wanted.count);
+}
+
+// chosen_tests.txt: which tests of a library run, where not all do. A line "[library]", and under it
+//     run: names            these, and no others. Where there's no such line, all run but those left out
+//     out <reason>: names   these don't, for this reason
+// So with a `run:` line, a test that's new in the library isn't run here before somebody has looked at it.
+Choice :: struct {
+    only: bool;             // there's a `run:` line
+    run: [..] string;
+    out: [..] string;       // name, reason, name, reason, ...
+}
+
+choice_of :: (library: string) -> Choice {
+    c: Choice;
+    mine := false;
+    for line: lines_of(read_entire_file(tprint("%chosen_tests.txt", here))) {
+        if begins(line, "[") { mine = line == tprint("[%]", library); continue; }
+        if !mine || begins(line, "#") continue;
+        at := find(line, ": ");
+        if at < 0 { fail("kit: a line of chosen_tests.txt has no names: %", line); continue; }
+        names := words_of(cut(line, at + 2, line.count - at - 2));
+        if begins(line, "run: ") { c.only = true; for names array_add(*c.run, it); }
+        else if begins(line, "out ") for names array_add(*c.out, it, cut(line, 4, at - 4));
+        else fail("kit: chosen_tests.txt has a line this driver doesn't know: %", line);
+    }
+    return c;
+}
+
+// Why a test isn't run, or "". `problem` if chosen_tests.txt says neither.
+why_left_out :: (c: *Choice, name: string) -> why: string, problem: bool {
+    i := 0;
+    while i + 1 < c.out.count {
+        if c.out[i] == name return c.out[i+1], false;
+        i += 2;
+    }
+    if !c.only || has(c.run, name) return "", false;
+    return "not run: it's new, and chosen_tests.txt doesn't say whether it's safe here", true;
 }
 
 report_results :: (label: string, results: [] Test_Result) {
@@ -848,7 +1052,7 @@ Test_Result :: struct {
 
 // Builds tests/<file>.jai of a staged library with a main program that runs the @test procedure named on its command line, and
 // runs each one in a process of its own. Returns a problem if it doesn't build.
-run_test_file :: (library: string, file: string, shared: [] string = .[], left_out: [] string = .[], everything := false) -> [] Test_Result, problem: string, built: Compile {
+run_test_file :: (library: string, file: string, shared: [] string = .[], everything := false) -> [] Test_Result, problem: string, built: Compile {
     results: [..] Test_Result;
     label := ifx everything then tprint("% tests", library) else tprint("% tests/%.jai", library, file);
     source := tprint("%/%/tests/%.jai", stage, library, file);
@@ -865,18 +1069,30 @@ run_test_file :: (library: string, file: string, shared: [] string = .[], left_o
     }
     if !built.ok return results, built.reason, built;
     if !done { save_messages(label, built.output); return results, "the build stopped early", built; }
-    if !names.count return results, "", built;
     program := tprint("%/tests_program", dir);
     if !file_exists(program) program = tprint("%.exe", program);
-    if !file_exists(program) return results, "compiled, but no program was written", built;
+    if names.count && !file_exists(program) return results, "compiled, but no program was written", built;
     sort_names(names);
 
+    for lines_of(built.output) if begins(it, "@@lib apart ") {  // <name> <its note>
+        r: Test_Result;
+        rest := cut(it, 12, it.count - 12);
+        r.name = c_name(rest);
+        r.outcome = .SKIP;
+        r.text = "left out: only Jacket's runner has tests noted so";
+        if contains(rest, " compile_time") r.text = "left out: it has to run in the compiler (@compile_time), and here tests run in a program";
+        if contains(rest, " should_fail")  r.text = "left out: it has to end by an assertion (@should_fail), which only Jacket's runner expects";
+        array_add(*results, r);
+    }
+
+    choice := choice_of(library);
     hung := 0;
     for names {
         r: Test_Result;
         r.name = it;
         if hung == MAX_HUNG_TESTS { r.outcome = .SKIP; r.text = tprint("not run: % tests of this program before it didn't end", hung); array_add(*results, r); continue; }
-        if has(left_out, it) { r.outcome = .SKIP; r.text = tprint("left out: %", left_out_why); array_add(*results, r); continue; }
+        why, problem := why_left_out(*choice, it);
+        if why.count { r.outcome = ifx problem then Outcome.FAIL else .SKIP; r.text = ifx problem then why else tprint("left out: %", why); array_add(*results, r); continue; }
         test_label := tprint("% %", label, it);
         // The test makes this folder if it wants one.
         ran := run_program(test_label, program, it, tprint("%/files", work_folder(tprint("% run", test_label))), timeout_ms = test_timeout_ms);
@@ -897,9 +1113,12 @@ run_test_file :: (library: string, file: string, shared: [] string = .[], left_o
         } else {
             r.outcome = .FAIL;
             if line.count r.text = tprint("its checks passed, and then its program %", ran.ended);
-            else          r.text = tprint("its program gave no result (%)", ran.ended);
+            else          r.text = tprint("its program gave no result (%)", ran.ended);  // and what it said is in the report
         }
-        if r.outcome == .FAIL && library != "selftest" save_messages(test_label, ran.output);
+        if r.outcome == .FAIL && library != "selftest" {
+            save_messages(test_label, ran.output);
+            if !line.count save_no_result(test_label, ran);
+        }
         array_add(*results, r);
     }
     discard_program(program);
@@ -965,7 +1184,7 @@ names_declared_in :: (path: string) -> [] string {
 // With `declared`, the names to take tests from, prints each @test procedure's name among them, and adds a main that calls them once everything else has been checked.
 wait_for_result :: (w: Workspace, declared: [] string = .[]) -> string {
     tests := declared.count > 0;
-    Found :: struct { name: string; takes_test: bool; }
+    Found :: struct { name: string; takes_test: bool; apart: string; }
     found: [..] Found;
     added := false;
     while true {
@@ -979,9 +1198,9 @@ wait_for_result :: (w: Workspace, declared: [] string = .[]) -> string {
                 header := it.expression;
                 is_test := false;
                 for note: header.notes if note.text == "test" is_test = true;
-                // A test that has to end by an assertion: only Jacket's runner expects that.
-                for note: header.notes if begins(note.text, "should_fail") is_test = false;
-                for note: header.notes if note.text == "compile_time" is_test = false;  // it has to run in the compiler, and here tests run in a program
+                apart := "";  // noted for something that only Jacket's runner does: named, and not run
+                for note: header.notes if begins(note.text, "should_fail") apart = "should_fail";
+                for note: header.notes if note.text == "compile_time"      apart = "compile_time";
                 // Other modules have procedures noted @test too, the official compiler's own among them.
                 if !is_test || !has(declared, header.name) continue;
                 known := false;
@@ -990,6 +1209,7 @@ wait_for_result :: (w: Workspace, declared: [] string = .[]) -> string {
                 f: Found;
                 f.name = copy_string(header.name);
                 f.takes_test = header.arguments.count > 0;
+                f.apart = apart;
                 array_add(*found, f);
             }
           case .PHASE;
@@ -1002,7 +1222,7 @@ wait_for_result :: (w: Workspace, declared: [] string = .[]) -> string {
                 else                        append(*b, "Trial_Testing :: #import \"Extensions/Testing\";\n");
                 append(*b, "#scope_export\nmain :: () {\n    words := Trial_Basic.get_command_line_arguments();\n");
                 append(*b, "    Trial_Testing.testing_begin(words[2]);\n    t: Trial_Testing.Test;\n");
-                for found {
+                for found if !it.apart.count {
                     print_to_builder(*b, "    if words[1] == \"%\" { ", it.name);
                     if it.takes_test print_to_builder(*b, "%(*t); }\n", it.name);
                     else             print_to_builder(*b, "%(); }\n", it.name);
@@ -1011,7 +1231,10 @@ wait_for_result :: (w: Workspace, declared: [] string = .[]) -> string {
                 add_build_string(builder_to_string(*b), w);
             }
           case .COMPLETE;
-            for found print("%test %\n", WORKER, it.name);
+            for found {
+                if it.apart.count print("%apart % %\n", WORKER, it.name, it.apart);
+                else              print("%test %\n", WORKER, it.name);
+            }
             complete := cast(*Message_Complete) message;
             if complete.error_code == .NONE return "NONE";
             return "FAILED";

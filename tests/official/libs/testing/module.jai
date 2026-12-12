@@ -153,6 +153,11 @@ temp_dir :: (t: *Test, loc := #caller_location) -> string {
     return scratch;
 }
 
+// Calls `body` with `data` when the test ends, the last one given first.
+cleanup :: (t: *Test, body: (data: *void), data: *void = null) {
+    array_add(*cleanups, .{body, data});
+}
+
 // ---- For the generated main program ----
 
 // Call before the test. `folder` is what [temp_dir] gives.
@@ -162,6 +167,11 @@ testing_begin :: (folder: string) {
 
 // Prints the result and ends the process: exit code 0 if every check passed, 1 if not.
 testing_finish :: () {
+    while cleanups.count {
+        last := cleanups[cleanups.count-1];
+        cleanups.count -= 1;
+        last.body(last.data);
+    }
     // Which checks this test went through. When the kit's check of itself fails for one of them, that says which results are in doubt.
     print("\n%", USED);
     if uses & .CONDITION print(" expect");
@@ -184,6 +194,8 @@ USED   :: "@@lib used";
 Uses :: enum_flags u32 { CONDITION; EQUAL; NEAR; THAT; }
 uses: Uses;
 
+Cleanup :: struct { body: (data: *void); data: *void; }
+cleanups: [..] Cleanup;
 failures: int;
 first_failure: string;
 scratch: string;

@@ -309,6 +309,8 @@ list_probes :: (here: string) {
     add("nan_form_not_guarded");
     add("nan_form_less");
     add("nan_is_number_optimized");
+    // Round 11 too: the new build's test runner, as it is.
+    add("test_runner_process");
 }
 
 #run run_all();
