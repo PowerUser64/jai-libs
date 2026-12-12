@@ -36,6 +36,7 @@ URL :: "https://github.com/libgit2/libgit2/archive/refs/tags/v1.9.7.tar.gz";
 SHA256 :: "1a4fbe7589e814777ae76b64734ad80f4ecad22cd33a22682a2aaea4ae5375e7";
 
 // Linux only. The 3.6 long-term-support branch: libgit2 1.9 is written against mbedTLS 2 and 3, not 4.
+// When updating, look again at what MBEDTLS_NO_UDBL_DIVISION does to timing: see "Maintainers" in README.md.
 MBEDTLS_VERSION :: "3.6.8";
 MBEDTLS_URL :: "https://github.com/Mbed-TLS/mbedtls/archive/refs/tags/mbedtls-3.6.8.tar.gz";
 MBEDTLS_SHA256 :: "245c192db137c25224b02f72c06f77144d1f2f29823648a022e20fc159b45260";
