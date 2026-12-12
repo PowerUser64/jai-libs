@@ -4,18 +4,27 @@
 #import "File_Utilities";
 #import "String";
 
-// Copies the license texts of these libraries of the repository into `folder`, beside the font's, which build_plugin puts there: the files that
-// `license_files` in the library's jai-libs.toml names, or if it names none, all in its vendor/licenses. So a text that's added there comes along
-// by itself. This repository's own license goes there as jai-libs-LICENSE. False, with a message, if one can't be copied or has no text at all.
+// Copies the license texts of these libraries into `folder`, beside the font's, which build_plugin puts there: all files in a library's
+// vendor/licenses, and those in its vendor folder whose names begin with LICENSE. So a text that's added there comes along by itself. This
+// repository's own license goes there as jai-libs-LICENSE. False, with a message, if one can't be copied or a library has no text at all.
+//
+// In the repository, the libraries are in bindings/. With packages, they're in folders beside audio-plugin, which has the LICENSE itself.
 copy_license_texts :: (folder: string, libraries: ..string) -> bool {
-    root := tprint("%../../..", path_strip_filename(#filepath));
-    if !copy_text(tprint("%/LICENSE", root), tprint("%/jai-libs-LICENSE", folder)) return false;
+    audio_plugin := tprint("%..", path_strip_filename(#filepath));
+    root := tprint("%/../..", audio_plugin);
+    own := tprint("%/LICENSE", audio_plugin);
+    if !file_exists(own) own = tprint("%/LICENSE", root);
+    if !copy_text(own, tprint("%/jai-libs-LICENSE", folder)) return false;
     names: [..] string;     // two libraries must not write one file
     for library: libraries {
-        home := tprint("%/bindings/%", root, library);
-        texts := license_files_of(home);
+        home := tprint("%/../%", audio_plugin, library);
+        if !is_directory(home) home = tprint("%/bindings/%", root, library);
+        texts: [..] string;
+        licenses := tprint("%/vendor/licenses", home);
+        if is_directory(licenses) array_add(*texts, ..file_list(licenses));
+        if is_directory(tprint("%/vendor", home)) for file_list(tprint("%/vendor", home)) if begins_with(path_filename(it), "LICENSE") array_add(*texts, it);
         if !texts {
-            print("% has no license texts\n", home);
+            print("no license texts found in %/vendor\n", home);
             return false;
         }
         for texts {
@@ -32,19 +41,6 @@ copy_license_texts :: (folder: string, libraries: ..string) -> bool {
 }
 
 #scope_file
-
-license_files_of :: (home: string) -> [] string {
-    files: [..] string;
-    manifest, ok := read_entire_file(tprint("%/jai-libs.toml", home));
-    if !ok return files;
-    for line: split(manifest, "\n") {
-        if !begins_with(line, "license_files") continue;
-        // license_files = ["a", "b"]: the texts are between the quotes.
-        for split(line, "\"") if it_index % 2 array_add(*files, tprint("%/%", home, it));
-    }
-    if !files array_add(*files, ..file_list(tprint("%/vendor/licenses", home)));
-    return files;
-}
 
 copy_text :: (from: string, to: string) -> bool {
     if !copy_file(from, to) {

@@ -29,7 +29,7 @@ FRAMES :: 48000;
 denoise_plugin :: (t: *Test) {
     delete_license_texts(tprint("%/Denoise-licenses", here()));
     build();
-    expect_license_texts(tprint("%/Denoise-licenses", here()), "rnnoise", "clap", "vst3");
+    expect_license_texts(tprint("%/Denoise-licenses", here()), .["rnnoise"], .["bindings/clap/vendor/licenses/CLAP-LICENSE", "bindings/vst3/vendor/licenses/vst3_c_api-LICENSE.txt"]);
     clap_checks();
     vst3_checks();
     #if OS == .MACOS au_checks();

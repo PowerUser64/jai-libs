@@ -33,7 +33,7 @@ faust_jit :: (t: *Test) {
     print_the_cpu();
     delete_license_texts(tprint("%/FaustJit-licenses", here()));
     build_plugin_and_cases();
-    expect_license_texts(tprint("%/FaustJit-licenses", here()), "faust", "clap", "vst3");
+    expect_license_texts(tprint("%/FaustJit-licenses", here()), .["faust"], .["bindings/clap/vendor/licenses/CLAP-LICENSE", "bindings/vst3/vendor/licenses/vst3_c_api-LICENSE.txt"]);
     the_default_program_has_its_controls_as_parameters();
     the_default_program_filters_as_its_formula_says();
     a_program_beside_the_plugin_is_compiled_when_it_loads();
