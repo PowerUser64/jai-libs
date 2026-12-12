@@ -112,7 +112,7 @@ Rule :: enum u8 {
     RESERVED_NAME;
 
     // A parameter named like its type, `(_context: *_context)`: reported. Round 9, miniaudio/c/module.jai:76: "Attempt to use a value inside its own declaration." Another name
-    // is for a person or a generator to choose: calls may name the argument. By tokens.
+    // is for a person or a generator to choose: calls may name the argument. A member, a variable in a procedure or a result like that is reported as not tried. By tokens.
     NAMED_LIKE_TYPE;
 
     // `#modify` on a struct that can refuse its arguments: reported. Round 9, dsp/complex.jai:14: where an overload's parameter is `Complex(T)` and T doesn't suit, the compile ends with "#modify
@@ -129,6 +129,19 @@ Rule :: enum u8 {
     // `.{}` for an array of a fixed size: reported. Round 9, vst3/module.jai:87: "Unary struct literals only cast to array views". A variable without a value
     // is empty too. By the compiler.
     ARRAY_LITERAL;
+
+    // A number with eight digits or more in float32 arithmetic, `x / 4294967296.0`: reported. Round 9, staffpad-timestretch/math.jai:172: the result is a float64 there, which doesn't become
+    // the float32 that is wanted. The libraries that passed have numbers of at most six digits there, as 48000.0, or cast the result, as `cast(float32) (x / 2147483648.0)`, so where between them the limit is
+    // isn't known. By the compiler for what is a float32, and tokens for the digits.
+    LONG_NUMBER;
+
+    // `#if #exists(NAME) { ... } else { #import "Atomics"; }` at file level, where the import brings names into the scope that is asked about: reported. Round 9, realtime/atomics.jai:20: "blocked by
+    // an inserter that could not complete", and then nothing from Basic was found in the module. That the import is the reason is how the message was read. No probe has shown it. By tokens.
+    EXISTS_IMPORT;
+
+    // A name that users of a module see, and that one of the standard modules there has too: reported. Round 9, dsp/examples/filter_response.jai: "Redeclaration of 'Complex'", with `#import "Math"` beside
+    // `#import "dsp"`. By tokens. Only for the names that a round has shown.
+    SHARED_NAME;
 
     // Modules, names, notes and operators that only Jacket has: reported. Entries 16, 20, 23, 24, 26, 27, 28 and 29.
     JACKET_ONLY;
@@ -267,8 +280,11 @@ apply_rules :: (t: *Translator) {
                 starts = started;
                 i += 1;
                 continue;
-            case .STRING; #through;
             case .NUMBER;
+                rule_long_number(t, i);
+                i += 1;
+                continue;
+            case .STRING;
                 i += 1;
                 continue;
         }
@@ -291,6 +307,7 @@ apply_rules :: (t: *Translator) {
                 maybe, surely, strange = systems_of(s, i + 1, body);
                 if strange unsure = true;
                 check_static_switch(t, i, body);
+                rule_exists_import(t, i, body);
             }
             os := current_os(t) & maybe & ~excluded;
             surely |= excluded;
@@ -376,6 +393,7 @@ apply_rules :: (t: *Translator) {
         }
 
         rule_integer_to_float(t, i);
+        if started rule_declaration(t, i);
         if token.text == {
             case "enum"; #through;
             case "enum_flags"; rule_enum(t, i);
@@ -1137,13 +1155,18 @@ rule_nan :: (t: *Translator, at: int) {
     s := t.syntax;
     from, left_calls  := operand_start(s, at);
     to,   right_calls := operand_end(s, at);
-    if from == at || to == at + 1 || at - from != to - at - 1 return;
-    for 0..at-from-1 {
-        a, b := *s.tokens[from + it], *s.tokens[at + 1 + it];
+    if from == at || to == at + 1 return;
+    // Without brackets around the whole of one: `(x + 1) != x + 1`.
+    a0, a1, b0, b1 := from, at, at + 1, to;
+    while is(s, a0, "(") && s.match[a0] == a1 - 1 { a0 += 1; a1 -= 1; }
+    while is(s, b0, "(") && s.match[b0] == b1 - 1 { b0 += 1; b1 -= 1; }
+    if a0 == a1 || a1 - a0 != b1 - b0 return;
+    for 0..a1-a0-1 {
+        a, b := *s.tokens[a0 + it], *s.tokens[b0 + it];
         if a.kind != b.kind || a.text != b.text return;
     }
     // A pointer or a literal isn't a NaN.
-    if is(s, from, "*") || at - from == 1 && kind_of(s, from) != .WORD return;
+    if is(s, a0, "*") || a1 - a0 == 1 && kind_of(s, a0) != .WORD return;
     first := from;
     while is(s, first, "(") first += 1;   // where the compiler says the comparison starts
     type := Compared.UNKNOWN;
@@ -1389,6 +1412,7 @@ read_returns :: (t: *Translator, open: int, arrow: int) {
             if is(s, at + 1, ":=") || find_outside_brackets(s, at, next, "=") < next p.has_defaults = true;
         }
         array_add(*p.return_names, name);
+        if name && is_in_own_type(s, at, next) not_tried_like_type(t, at, "result");
         at = next + 1;
     }
     p.return_count = p.return_names.count;
@@ -1647,7 +1671,10 @@ check_members :: (t: *Translator, open: int) {
     s := t.syntax;
     i := open + 1;
     while i < s.match[open] {
-        if kind_of(s, i) == .WORD && (is(s, i - 1, "{") || is(s, i - 1, ";") || is(s, i - 1, "}") || is(s, i - 1, ",") || kind_of(s, i - 1) == .NOTE) && (is(s, i + 1, ":") || is(s, i + 1, "::") || is(s, i + 1, ":=")) check_reserved(t, i);
+        if kind_of(s, i) == .WORD && (is(s, i - 1, "{") || is(s, i - 1, ";") || is(s, i - 1, "}") || is(s, i - 1, ",") || kind_of(s, i - 1) == .NOTE) && (is(s, i + 1, ":") || is(s, i + 1, "::") || is(s, i + 1, ":=")) {
+            check_reserved(t, i);
+            if is_in_own_type(s, i, s.match[open]) not_tried_like_type(t, i, "member");
+        }
         i = ifx opens_here(s, i) then s.match[i] + 1 else i + 1;
     }
 }
@@ -1678,6 +1705,75 @@ rule_named_like_type :: (t: *Translator, open: int) {
         }
         from = to + 1;
     }
+}
+
+// The end of a type that starts at `from`: before the value, the next member or the end.
+type_end :: (s: *Syntax, from: int, limit: int) -> int { return find_outside_brackets(s, from, limit, "=", ";", ":", ",", "{"); }
+
+// Is the name of the declaration at `at` in its own type, not as a member of something, nor as the name of a parameter?
+is_in_own_type :: (s: *Syntax, at: int, limit: int) -> bool {
+    if !is(s, at + 1, ":") return false;
+    for i: at+2..type_end(s, at + 2, limit)-1 {
+        if is(s, i - 2, "type_of") && is(s, i - 1, "(") continue;   // CIRCULAR_TYPE_OF
+        if kind_of(s, i) == .WORD && s.tokens[i].text == s.tokens[at].text && !is(s, i - 1, ".") && !is(s, i + 1, ":") && !is(s, i + 1, ":=") return true;
+    }
+    return false;
+}
+
+// At the start of a statement.
+rule_declaration :: (t: *Translator, at: int) {
+    s := t.syntax;
+    frame := *t.stack[t.stack.count - 1];
+    if nearest_procedure(t).kind == .PROCEDURE && frame.kind != .STRUCT && is_in_own_type(s, at, s.tokens.count) not_tried_like_type(t, at, "variable");
+    if frame.kind == .FILE && t.scope != "#scope_file" && t.scope != "#scope_module" && is(s, at + 1, "::") {
+        for SHARED_NAMES if it == s.tokens[at].text {
+            problem(t, .UNDECIDED, .SHARED_NAME, at, tprint("% is also in a standard module of the official compiler (Math): a program that imports both doesn't compile there", it));
+        }
+    }
+}
+
+SHARED_NAMES :: string.["Complex"];
+
+not_tried_like_type :: (t: *Translator, at: int, what: string) {
+    problem(t, .UNPROBED, .NAMED_LIKE_TYPE, at, tprint("the % % has the name of its type: the official compiler rejects that for a parameter, and no probe has tried this", what, t.syntax.tokens[at].text));
+}
+
+rule_exists_import :: (t: *Translator, at: int, body: int) {
+    s := t.syntax;
+    if nearest_procedure(t).kind == .PROCEDURE || !is(s, body, "{") return;
+    asks := false;
+    for i: at..body-1 if is(s, i, "#exists") asks = true;
+    if !asks return;
+    // Through all the branches.
+    i := body;
+    while is(s, i, "{") {
+        for k: i+1..s.match[i]-1 {
+            if !is(s, k, "#import") || is(s, k - 1, "::") || is(s, k - 1, ":") continue;
+            problem(t, .UNPROBED, .EXISTS_IMPORT, k, "an import without a name under an #if with #exists: it could bring the name that is asked about, and then the official compiler can't settle either. Import it outside, or give it a name");
+            return;
+        }
+        i = s.match[i] + 1;
+        if !is(s, i, "else") return;
+        i += 1;
+        if is(s, i, "#if") i = condition_end(s, i + 1);
+    }
+}
+
+rule_long_number :: (t: *Translator, at: int) {
+    text := t.syntax.tokens[at].text;
+    if !t.facts || count_digits(text) < 8 || !is_in_float32_arithmetic(t.facts, t.syntax.tokens[at]) return;
+    problem(t, .UNPROBED, .LONG_NUMBER, at, tprint("% in float32 arithmetic: with that many digits it's a float64 on the official compiler, and so is the result. Cast the number or the result", text));
+}
+
+// Without zeros in front, and without the exponent.
+count_digits :: (text: string) -> int {
+    if begins_with(text, "0x") || begins_with(text, "0b") || begins_with(text, "0h") return 0;
+    count := 0;
+    for text {
+        if it == #char "e" || it == #char "E" break;
+        if is_digit(it) && (count || it != #char "0") count += 1;
+    }
+    return count;
 }
 
 rule_struct_modify :: (t: *Translator, at: int) {
@@ -1718,19 +1814,27 @@ rule_array_literal :: (t: *Translator, at: int) {
     }
 }
 
-// Is there code with floats in it, or with a `.{}`? Then only the compiler can say whether one of these rules has something to do.
+// Could a float be wanted somewhere in it, or an array where there's a `.{}`? Then only the compiler can say whether one of these rules has something to do. Not for declarations alone, as in a
+// raw module. What it imports or loads may have floats without the file naming one.
 may_mix_numbers :: (t: *Translator) -> bool {
     s := t.syntax;
     code, numbers := false;
     for s.tokens {
         if is(s, it_index, "{") && t.braces[it_index] == .PROCEDURE code = true;
+        if is(s, it_index, "=") && kind_of(s, it_index + 1) != .NUMBER code = true;
         if it.kind == .NUMBER && !is_integer(it.text) numbers = true;
         if it.kind == .WORD && (it.text == "float" || it.text == "float32" || it.text == "float64") numbers = true;
-        if is(s, it_index, ".{") && is(s, it_index + 1, "}") && (is(s, it_index - 1, "=") || is(s, it_index - 1, "return")) numbers = true;
+        if is(s, it_index, ".{") && is(s, it_index + 1, "}") return true;
+        if is(s, it_index, "#load") numbers = true;
+        if is(s, it_index, "#import") && !(kind_of(s, it_index + 1) == .STRING && array_find(WITHOUT_FLOATS, s.tokens[it_index + 1].text)) numbers = true;
         if code && numbers return true;
     }
     return false;
 }
+
+// Standard modules where nothing takes or holds a float32.
+WITHOUT_FLOATS :: string.["\"Basic\"", "\"String\"", "\"File\"", "\"File_Utilities\"", "\"Compiler\"", "\"Process\"", "\"Hash_Table\"", "\"Sort\"", "\"System\"", "\"POSIX\"", "\"Thread\"",
+    "\"Atomics\"", "\"Extensions/Testing\"", "\"Extensions/Environment\""];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // JACKET_ONLY

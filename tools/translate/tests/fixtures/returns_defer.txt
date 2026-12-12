@@ -20,13 +20,14 @@ Ring :: struct { n: int; }
 for_expansion :: (ring: *Ring, body: Code, flags: For_Flags) #expand { `it, `it_index := ring.n; `defer array_add(*seen, `result); #insert body; }
 looped :: () -> int, bool { r := Ring.{1}; for r { if it > 0 return p(3); } return 0, false; }
 aliased :: () -> int, bool { f :: leave_one; f(); return p(3); }
+texted :: () -> int, bool { #insert "defer array_add(*seen, result);"; return p(3); }
 // Nothing here can read them.
 plain :: (x: int) -> int, bool { y := p(x); return p(y); }
 
 check :: () -> bool {
     macro(); text(); global(); hidden();
-    nested(); plain(1); looped(); aliased();
-    wanted := int.[5, 0, 6, 7, 7, 7, 7, 7];
+    nested(); plain(1); looped(); aliased(); texted();
+    wanted := int.[5, 0, 6, 7, 7, 7, 7, 7, 7];
     if seen.count != wanted.count return false;
     for wanted if seen[it_index] != it return false;
     return true;
@@ -58,13 +59,14 @@ Ring :: struct { n: int; }
 for_expansion :: (ring: *Ring, body: Code, flags: For_Flags) #expand { `it, `it_index := ring.n; `defer array_add(*seen, `result); #insert body; }
 looped :: () -> int, bool { r := Ring.{1}; for r { if it > 0 { forwarded_result, forwarded_ok := p(3); return forwarded_result, forwarded_ok; } } return 0, false; }
 aliased :: () -> int, bool { f :: leave_one; f(); forwarded_result, forwarded_ok := p(3); return forwarded_result, forwarded_ok; }
+texted :: () -> int, bool { #insert "defer array_add(*seen, result);"; forwarded_result, forwarded_ok := p(3); return forwarded_result, forwarded_ok; }
 // Nothing here can read them.
 plain :: (x: int) -> int, bool { y := p(x); result, ok := p(y); return result, ok; }
 
 check :: () -> bool {
     macro(); text(); global(); hidden();
-    nested(); plain(1); looped(); aliased();
-    wanted := int.[5, 0, 6, 7, 7, 7, 7, 7];
+    nested(); plain(1); looped(); aliased(); texted();
+    wanted := int.[5, 0, 6, 7, 7, 7, 7, 7, 7];
     if seen.count != wanted.count return false;
     for wanted if seen[it_index] != it return false;
     return true;

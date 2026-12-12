@@ -44,6 +44,7 @@ File_Facts :: struct {
     libraries: Table(s64, int);     // by the place of the name: the systems for which a declaration such as `m :: #system_library "m";` was compiled
     numbers: Table(s64, Number);    // by the place where an integer starts that Jacket turns into a float by itself, and the official compiler doesn't
     polymorphic: [..] Places;       // the bodies of polymorphic procedures and structs: what is known about a place in them is from some instances
+    long_numbers: Table(s64, bool);     // by place: each number with a decimal point in float32 arithmetic whose result isn't cast
     array_literals: Table(s64, bool);   // by place: each `.{}` for an array that isn't a view
     type_casts: Table(s64, bool);   // by the place of a cast to Type: whether it's from a pointer
 }
@@ -72,7 +73,8 @@ Target :: struct {
 // `import_path` is added to this workspace's own. One that fails to compile is in `facts.failed`, and fails this whole compile at
 // its end, as a failed workspace always does, though whatever this metaprogram does with the facts still happens.
 // What a program's #run writes without a whole path, or where its output goes, lands in PROGRAMS_FOLDER.
-gather_facts :: (facts: *Facts, programs: [] Program, targets: [] Target, import_path: [] string) {
+// With `memory`, in bytes: once this process has taken more, the programs that are left are in `facts.failed` too. Only known on Linux.
+gather_facts :: (facts: *Facts, programs: [] Program, targets: [] Target, import_path: [] string, memory := 0) {
     make_directory_if_it_does_not_exist(PROGRAMS_FOLDER, recursive = true);
     working_folder := get_working_directory();
     set_working_directory(PROGRAMS_FOLDER);
@@ -81,6 +83,10 @@ gather_facts :: (facts: *Facts, programs: [] Program, targets: [] Target, import
         needed := program.only_for.count == 0;
         for program.only_for { f := find_file(facts, it); if !f || !f.systems needed = true; }
         if !needed continue;
+        if memory && memory_taken() > memory {
+            array_add(*facts.failed, sprint("% (it wasn't compiled, since this run has taken % GB of memory already: name fewer files at a time)", program.files[0], memory_taken() >> 30));
+            continue;
+        }
         compiled := 0;
         loaded: [..] *File_Facts;
         // This system first. A program that fails here is left at that: it wouldn't tell enough about the others, and Jacket 0.45.0 can end the whole process when it compiles
@@ -93,6 +99,21 @@ gather_facts :: (facts: *Facts, programs: [] Program, targets: [] Target, import
         if !host_failed for targets if it.os != OS && gather_from(facts, program, it, import_path, *loaded) compiled |= system_of(it.os);
         for loaded it.known |= compiled;
     }
+}
+
+// 0 where it isn't known.
+memory_taken :: () -> int {
+    #if OS == .LINUX {
+        // "VmRSS:	  123456 kB" is a line of it. The file has no size, so read_entire_file would read nothing.
+        text: [4096] u8;
+        file := Posix.open("/proc/self/status", Posix.O_RDONLY);
+        if file < 0 return 0;
+        defer Posix.close(file);
+        count := Posix.read(file, text.data, text.count);
+        found, _, rest := split_from_left(string.{max(count, 0), text.data}, "VmRSS:");
+        if found return string_to_int(trim_left(rest)) * 1024;
+    }
+    return 0;
 }
 
 PROGRAMS_FOLDER :: #run normalized_path(tprint("%.build/programs", #filepath));
@@ -157,15 +178,28 @@ gather_from :: (facts: *Facts, program: Program, target: Target, import_path: []
         }
         if message.kind == .TYPECHECKED {
             checked := cast(*Compiler.Message_Typechecked) message;
-            for checked.procedure_headers note_header(facts, it.expression);
-            for checked.declarations { note_constant(facts, it.expression); note_library(facts, it.expression, system); note_numbers(facts, it.expression, system); }
+            for checked.declarations {
+                note_constant(facts, it.expression);
+                note_library(facts, it.expression, system);
+                note_numbers(facts, it.expression, system);
+                for node: it.subexpressions note_numbers(facts, node, system);
+            }
+            for checked.procedure_headers {
+                note_header(facts, it.expression);
+                for node: it.expression.arguments note_numbers(facts, node, system);   // default values
+                for node: it.subexpressions note_numbers(facts, node, system);
+            }
             for checked.structs for node: it.subexpressions if node.kind == .DECLARATION note_constant(facts, cast(*Compiler.Code_Declaration) node);
             for checked.procedure_bodies {
                 polymorphic := (it.expression.header.procedure_flags & .POLYMORPHIC) != 0;
                 if polymorphic note_polymorphic(facts, it.expression);
+                names := names_in(it.expression, it.subexpressions);
+                undeclared = *names;
+                defer undeclared = null;
                 for node: it.subexpressions { note_node(facts, node, polymorphic); note_numbers(facts, node, system); }
             }
             // The bodies in a struct come by themselves, but not as polymorphic when it's the struct that is.
+            for checked.structs for node: it.subexpressions note_numbers(facts, node, system);   // defaults of members
             for checked.structs if it.expression.arguments_block {
                 note_polymorphic(facts, it.expression);
                 for node: it.subexpressions note_node(facts, node, true);
@@ -234,6 +268,8 @@ integer_to_float :: (facts: *Facts, f: *File_Facts, token: Token, systems: int) 
     if found && number.member && !table_find_pointer(*facts.integers, number.member) return number, false;   // not an integer
     return number, found;
 }
+
+is_in_float32_arithmetic :: (f: *File_Facts, token: Token) -> bool { return table_find_pointer(*f.long_numbers, place(token.line, token.column)) != null; }
 
 is_array_literal :: (f: *File_Facts, token: Token) -> bool { return table_find_pointer(*f.array_literals, place(token.line, token.column)) != null; }
 
@@ -497,6 +533,8 @@ note_numbers :: (facts: *Facts, node: *Compiler.Code_Node, system: int) {
         case .DECLARATION;
             declaration := cast(*Compiler.Code_Declaration) node;
             if declaration.type_inst note_wanted(facts, declaration.expression, system);
+            else note_long_numbers(facts, declaration.expression);
+            if declaration.type_inst note_default(facts, declaration.expression, declaration.type_inst.result, system);
         case .BINARY_OPERATOR;
             binary := cast(*Compiler.Code_Binary_Operator) node;
             sign := Compiler.operator_to_string(binary.operator_type);
@@ -529,6 +567,7 @@ Integer_Part :: struct { node: *Compiler.Code_Node; number: Number; }
 
 note_wanted :: (facts: *Facts, node: *Compiler.Code_Node, system: int, compared := false) {
     if !node || !is_float(node.type) || !node.enclosing_load return;
+    if !compared note_long_numbers(facts, node);
     // An s64 does become a float64: soxr/examples/hello.jai:18 passes there with one as an argument (round 9). But in a comparison, Jacket's float64 may be a float32 there.
     if !compared && node.type.runtime_size == 8 return;
     parts: [..] Integer_Part;
@@ -548,6 +587,53 @@ note_wanted :: (facts: *Facts, node: *Compiler.Code_Node, system: int, compared 
     }
 }
 
+// The default value of a member or a parameter. There the compiler shows what each part is by itself, so an integer is one where `wanted` is a float.
+note_default :: (facts: *Facts, node: *Compiler.Code_Node, wanted: *Type_Info, system: int) {
+    if !node || !wanted || !node.enclosing_load return;
+    f := find_file(facts, node.enclosing_load.fully_pathed_filename);
+    if !f return;
+    key := place(node.l0, node.c0);
+    if node.kind == .LITERAL {
+        literal := cast(*Compiler.Code_Literal) node;
+        if literal.value_type == .STRUCT && literal.struct_literal_info && !literal.type {
+            arguments := literal.struct_literal_info.arguments;
+            if wanted.type == .ARRAY && !arguments.count && (cast(*Type_Info_Array) wanted).array_type != .VIEW table_set(*f.array_literals, key, true);
+            if wanted.type != .STRUCT return;
+            info := cast(*Type_Info_Struct) wanted;
+            for arguments {
+                if it.kind == .BINARY_OPERATOR && cast(s32) (cast(*Compiler.Code_Binary_Operator) it).operator_type == #char "=" {
+                    named := cast(*Compiler.Code_Binary_Operator) it;
+                    if named.left && named.left.kind == .IDENT note_default(facts, named.right, member_type(info, (cast(*Compiler.Code_Ident) named.left).name), system);
+                } else if it_index < info.members.count note_default(facts, it, info.members[it_index].type, system);
+            }
+        }
+        if literal.value_type == .ARRAY && literal.array_literal_info && wanted.type == .ARRAY {
+            for literal.array_literal_info.array_members note_default(facts, it, (cast(*Type_Info_Array) wanted).element_type, system);
+        }
+        return;
+    }
+    if number_type(wanted) != "float32" || !is_integer_type(node.type) || is_constant_number(node) return;
+    number: Number;
+    number.type = "float32";
+    number.systems = system;
+    number.form = ifx node.kind == .IDENT || node.kind == .PROCEDURE_CALL || node.kind == .CAST || is_member(node) then .SIMPLE else .COMPOUND;
+    found, before := table_find(*f.numbers, key);
+    number.systems |= before.systems;
+    if found && before.type != number.type number.type = "differs";
+    table_set(*f.numbers, key, number);
+}
+
+is_member :: (node: *Compiler.Code_Node) -> bool { return node.kind == .BINARY_OPERATOR && cast(s32) (cast(*Compiler.Code_Binary_Operator) node).operator_type == #char "."; }
+
+// `3`, `-3` or `1 + 2`: no name in it, so it becomes what is wanted.
+is_constant_number :: (node: *Compiler.Code_Node) -> bool {
+    if !node return false;
+    if node.kind == .LITERAL return true;
+    if node.kind == .UNARY_OPERATOR return is_constant_number((cast(*Compiler.Code_Unary_Operator) node).subexpression);
+    if node.kind != .BINARY_OPERATOR || is_member(node) return false;
+    return is_constant_number((cast(*Compiler.Code_Binary_Operator) node).left) && is_constant_number((cast(*Compiler.Code_Binary_Operator) node).right);
+}
+
 // Adds the integers in it that Jacket turns into floats.
 nature_of :: (node: *Compiler.Code_Node, parts: *[..] Integer_Part) -> Nature {
     if !node || !is_float(node.type) return .OTHER;
@@ -560,7 +646,11 @@ nature_of :: (node: *Compiler.Code_Node, parts: *[..] Integer_Part) -> Nature {
             return ifx (cast(*Compiler.Code_Literal) node).value_flags & .FLOAT then Nature.FLOAT else .PLAIN;
         case .IDENT;
             declaration := (cast(*Compiler.Code_Ident) node).resolved_declaration;
-            if !declaration return .OTHER;
+            if !declaration {
+                type := type_without_declaration(cast(*Compiler.Code_Ident) node);
+                if is_integer_type(type) return integer(.SIMPLE);
+                return ifx is_float(type) then Nature.FLOAT else .OTHER;
+            }
             type := declaration.type;
             if declaration.type_inst && declaration.type_inst.result type = declaration.type_inst.result;
             constant := (declaration.flags & .IS_CONSTANT) != 0;
@@ -603,8 +693,9 @@ nature_of :: (node: *Compiler.Code_Node, parts: *[..] Integer_Part) -> Nature {
                 if type && type.type == .POINTER type = (cast(*Type_Info_Pointer) type).pointer_to;
                 if type && (type.type == .ARRAY || type.type == .STRING) return integer(.SIMPLE);   // `count`
                 if type && type.type == .STRUCT && !is_namespace(binary.left) {
-                    for (cast(*Type_Info_Struct) type).members if it.name == name return ifx is_integer_type(it.type) then integer(.SIMPLE) else .FLOAT;
-                    return .OTHER;
+                    member := member_type(cast(*Type_Info_Struct) type, name);
+                    if is_integer_type(member) return integer(.SIMPLE);
+                    return ifx is_float(member) then Nature.FLOAT else .OTHER;
                 }
                 if is_namespace(binary.left) return integer(.SIMPLE, copy_string(name));
                 return .OTHER;
@@ -623,4 +714,100 @@ nature_of :: (node: *Compiler.Code_Node, parts: *[..] Integer_Part) -> Nature {
             return .INTEGER;   // also `xx a * 3`: beside a plain number, it stays an integer
     }
     return .OTHER;
+}
+
+// ---- Numbers that are a float64 there ----
+
+// In `a * 4294967296.0`, where `a` is a float32 and nothing casts the result. The rule looks at how the number is written.
+note_long_numbers :: (facts: *Facts, node: *Compiler.Code_Node) {
+    if !node || number_type(node.type) != "float32" || node.kind != .BINARY_OPERATOR return;
+    binary := cast(*Compiler.Code_Binary_Operator) node;
+    sign := Compiler.operator_to_string(binary.operator_type);
+    if sign != "+" && sign != "-" && sign != "*" && sign != "/" return;
+    note_long_side(facts, binary.left);
+    note_long_side(facts, binary.right);
+}
+
+note_long_side :: (facts: *Facts, node: *Compiler.Code_Node) {
+    if !node return;
+    if node.kind != .LITERAL { note_long_numbers(facts, node); return; }
+    if !node.enclosing_load || !((cast(*Compiler.Code_Literal) node).value_flags & .FLOAT) return;
+    f := find_file(facts, node.enclosing_load.fully_pathed_filename);
+    if f table_set(*f.long_numbers, place(node.l0, node.c0), true);
+}
+
+// ---- Names that the compiler shows without their declaration ----
+
+// `it`, and what comes through `using`, in the body that is being looked at.
+Names :: struct {
+    loops: [..] *Compiler.Code_For;
+    used: [..] *Type_Info_Struct;
+}
+
+undeclared: *Names;
+
+names_in :: (body: *Compiler.Code_Procedure_Body, nodes: [] *Compiler.Code_Node) -> Names {
+    names: Names;
+    names.loops.allocator = temp;
+    names.used.allocator = temp;
+    add :: (names: *Names, node: *Compiler.Code_Using, header: *Compiler.Code_Procedure_Header = null) {
+        type := ifx node.expression then node.expression.type else null;
+        if header && node.expression && node.expression.kind == .IDENT for header.arguments if it.name == (cast(*Compiler.Code_Ident) node.expression).name {
+            type = it.type;
+            if it.type_inst && it.type_inst.result type = it.type_inst.result;
+        }
+        if type && type.type == .POINTER type = (cast(*Type_Info_Pointer) type).pointer_to;
+        if type && type.type == .STRUCT array_add(*names.used, cast(*Type_Info_Struct) type);
+    }
+    for nodes {
+        if it.kind == .FOR array_add(*names.loops, cast(*Compiler.Code_For) it);
+        if it.kind == .USING add(*names, cast(*Compiler.Code_Using) it);
+    }
+    if body.header for body.header.parameter_usings add(*names, it, body.header);
+    return names;
+}
+
+it_name    :: (loop: *Compiler.Code_For) -> string { return ifx loop.ident_it && loop.ident_it.name then loop.ident_it.name else "it"; }
+index_name :: (loop: *Compiler.Code_For) -> string { return ifx loop.ident_it_index && loop.ident_it_index.name then loop.ident_it_index.name else "it_index"; }
+
+// Null if it isn't clear.
+type_without_declaration :: (node: *Compiler.Code_Ident) -> *Type_Info {
+    if !undeclared return null;
+    at := place(node.l0, node.c0);
+    innermost: *Compiler.Code_For;
+    for undeclared.loops {
+        if at < place(it.l0, it.c0) || at > place(it.l1, it.c1) continue;
+        if node.name != it_name(it) && node.name != index_name(it) continue;
+        if !innermost || place(it.l0, it.c0) > place(innermost.l0, innermost.c0) innermost = it;
+    }
+    if innermost {
+        if innermost.macro_expansion_procedure_call || !innermost.iteration_expression return null;   // a for_expansion can make them anything
+        type := innermost.iteration_expression.type;
+        index := node.name == index_name(innermost);
+        if innermost.iteration_expression_right return ifx index then null else type;
+        if !type || type.type != .ARRAY return null;
+        if index return type_info(s64);
+        return ifx innermost.for_flags & .POINTER then null else (cast(*Type_Info_Array) type).element_type;
+    }
+    found: *Type_Info;
+    for undeclared.used {
+        member := member_type(it, node.name);
+        if !member continue;
+        if found && found != member return null;
+        found = member;
+    }
+    return found;
+}
+
+// Also of a member that comes through a `using` in the struct.
+member_type :: (info: *Type_Info_Struct, name: string) -> *Type_Info {
+    for info.members if it.name == name return it.type;
+    for info.members if it.flags & .USING {
+        type := it.type;
+        if type && type.type == .POINTER type = (cast(*Type_Info_Pointer) type).pointer_to;
+        if !type || type.type != .STRUCT continue;
+        found := member_type(cast(*Type_Info_Struct) type, name);
+        if found return found;
+    }
+    return null;
 }

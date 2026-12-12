@@ -142,16 +142,17 @@ The `ifx` rule (`IFX_LITERALS`) as the example. `return ifx yes then 2 else 0;` 
 ## Memory and time
 
 A workspace takes 100 to 300 MB, which isn't given back before the process ends, and each program is compiled three times. One process over the whole repository before its first
-conversion took 31 GB. So the command refuses more than 40 programs without `-large`.
+conversion took 31 GB. So the command refuses more than 40 programs without `-large`. On Linux it also stops compiling once it has taken 6 GB, what users import first: the programs that are left are
+listed as `failed`, and count as not known. With `-large` there's no such bound, and sqlite with all its tests took 23 GB.
 
 | Run | Memory | Time |
 | --- | --- | --- |
-| one library | 0.3 to 6 GB, sqlite 12 GB | 0.2 to 30 s |
-| every library, one process each, one after another | 12 GB at most | 5 minutes |
+| one library | 0.3 to 6.5 GB, sqlite 8 GB, with some programs left out | 0.2 to 50 s |
+| every library, one process each, one after another | 8 GB at most | 5 to 15 minutes |
 | `-text_only` over the repository | 0.3 GB | 8 to 25 s |
 | the tests | 8 GB | 30 s |
 
-Code with floats in it is always compiled, since only the types show where an integer is given for a float. Name a library or two at a time, and of sqlite one folder. audio-plugin has more than 40 programs: name its folders one by one, or only what users import (3.7 GB), as `tools/official_status` does. The report's `with_uses` needs the libraries that a library imports in the same run, and says `unknown` without them.
+Nearly all code is compiled now, since only the types show where an integer is given for a float, and a file can hold floats without naming them. Name a library or two at a time, and of sqlite one folder. audio-plugin has more than 40 programs: name its folders one by one, or only what users import (3.7 GB), as `tools/official_status` does. The report's `with_uses` needs the libraries that a library imports in the same run, and says `unknown` without them.
 
 ## What the official compiler does differently
 
@@ -172,8 +173,6 @@ Each rule's comment in `rules.jai` has the evidence for its difference. Also sho
 - `#insert,scope(call) "name"` as an expression, without a semicolon in the text: "Semicolon expected after expression" (round 6). With one, `"name;"`, it works (round 7, probes `insert_scope_call_semicolon` and
   `insert_scope_exists_semicolon`). The ORM builds such code in strings.
 - A module reached by name and by `#import,file` is two modules, with two sets of types (round 6, question same_module_twice).
-- `ifx` between two `#foreign` procedures: "Internal compiler error" (round 9, sodium/tests/dispatch.jai:63).
-- `canonical := (cast(float32) n) / 4294967296.0;` is a float64 (round 9, staffpad-timestretch/math.jai:172). Other long numbers, as `/ 32768.0`, pass, so what makes the difference isn't known.
 - What `#run` prints before `exit` can be lost (round 6, probes `exit_*`).
 
 Whole libraries that passed there in round 8: sherpa-onnx, midi and blake3. ebur128 failed one test, of NaN, for the reason above. In round 9 whisper, llama, opus, taglib, font, lv2, clap and ebur128 passed, with what could be tested there. That was the code in the round's kits, which isn't the same as
@@ -188,13 +187,11 @@ In a report, `not_translated_yet` is a library whose only findings are edits tha
 
 ## Known misses
 
-These forms are rejected there, or come out wrong, and no rule finds them. Each `left_out` line of a report names one.
+These are wrong there, and no rule finds them. Each `left_out` line of a report names one.
 
-- Ordered comparisons with a NaN (above), and `(x) != x` or `(x + 1) != x + 1`, where only one side has brackets.
-- An integer where a float is wanted, if it's a loop variable or a member that comes through `using`; as the default of a member or a parameter; in a literal at file level; and in a file with neither `float` nor a decimal number, since such
-  a file isn't compiled for this.
-- `.{}` for a fixed array as a global, a constant or a default, or inside another literal.
-- A member, a local variable or a result with the name of its type. For parameters it's reported.
-- A name that one of our modules shares with a standard one: `Complex`, with `#import "Math"` beside `#import "dsp"` (round 9).
-- What stopped realtime and staffpad-timestretch in round 9. In realtime, a name declared under `#if #exists(BUILD_OS) && ...` couldn't be resolved, and then `Allocator` wasn't found either. In staffpad-timestretch, a float64 was
-  given where a float32 is wanted.
+- Ordered comparisons with a NaN (above).
+- A name that one of our modules shares with a standard one there, other than `Complex` (round 9, dsp beside Math). We can't see which names that compiler's modules have.
+- Linking: an archive that needs something from the C compiler's runtime library, as `__popcountdi2` in blake3 and box2d (round 9).
+- An `ifx` between two C procedures, which stops that compiler with an internal error (round 9, sodium).
+
+A rule exists only for what somebody has seen. Every round so far has shown a difference that nobody had thought of.

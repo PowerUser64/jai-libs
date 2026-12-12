@@ -50,6 +50,41 @@ check :: () -> bool {
 print_nothing :: (args: ..Any) { }
 #assert #run check();
 
+// Names that the compiler shows without their declaration: loops, and what comes through `using`.
+Inner :: struct { deep: int; }
+Outer :: struct { n: int; using in: Inner; ratio: float32; }
+global := 3;
+loops :: (x: float32, a: [] int, f: [] float32, s: *Outer, using p: *Outer) -> int {
+    count := 0;
+    for a { if it > x  count += 1; if it_index > x  count += 10; m := it; if m > x  count += 100; }
+    for 0..3 if it > x  count += 1000;
+    for v, i: a if v > x && i > x  count += 10000;
+    for a for f if it > x && it_index > x  count += 100000;
+    for f if it > x  count += 1;       // nothing to do
+    for * a if it.* > x  count += 1;
+    if s.n > x || s.deep > x || n > x || deep > x || global > x || ratio > x  count += 1000000;
+    { using s; if n > x  count += 1; }
+    return count;
+}
+#assert #run loops(1.5, .[1, 2, 3], .[0.5, 1, 2], *(Outer.{n = 2}), *(Outer.{n = 2})) == 1312216;
+Defaults :: struct { b: float32 = RATE; v: Vector2 = .{RATE, 1}; w: Vector2 = .{y = RATE}; n: int = RATE; f: float32 = 3; g: float32 = -3; }
+with_default :: (x: float32 = RATE, y: float64 = RATE, n: int = RATE) -> float64 { return x + y + n; }
+#assert #run with_default() == 132303;
+#assert #run defaults();
+defaults :: () -> bool { d: Defaults; return d.b == RATE && d.v.x == RATE && d.w.y == RATE && d.n == RATE && d.f == 3 && d.g == -3; }
+at_file_level := Vector2.{RATE, 1};
+in_a_constant : Vector2 : .{x = RATE};
+listed := float32.[RATE, 2];
+
+// staffpad-timestretch/math.jai:172, and what passed in opus and whisper
+long_number :: (x: float32) -> float32, float64 {
+    y := x / 4294967296.0;                     // problem: UNPROBED LONG_NUMBER
+    z := cast(float32) (x / 4294967296.0);
+    w := x / 48000.0 + x * 0.0001234;
+    d := cast(float64) x / 4294967296.0;
+    return (y + z + w) * 16777216.0, d;        // problem: UNPROBED LONG_NUMBER
+}
+
 compound :: (i: int, b: bool, f: float32) {
     c := i * 2 > f;                         // problem: REJECTED INTEGER_TO_FLOAT
     c = f < (i << 2);                       // problem: REJECTED INTEGER_TO_FLOAT
@@ -113,6 +148,41 @@ check :: () -> bool {
 }
 print_nothing :: (args: ..Any) { }
 #assert #run check();
+
+// Names that the compiler shows without their declaration: loops, and what comes through `using`.
+Inner :: struct { deep: int; }
+Outer :: struct { n: int; using in: Inner; ratio: float32; }
+global := 3;
+loops :: (x: float32, a: [] int, f: [] float32, s: *Outer, using p: *Outer) -> int {
+    count := 0;
+    for a { if cast(float32) it > x  count += 1; if cast(float32) it_index > x  count += 10; m := it; if cast(float32) m > x  count += 100; }
+    for 0..3 if cast(float32) it > x  count += 1000;
+    for v, i: a if cast(float32) v > x && cast(float32) i > x  count += 10000;
+    for a for f if it > x && cast(float32) it_index > x  count += 100000;
+    for f if it > x  count += 1;       // nothing to do
+    for * a if cast(float32) it.* > x  count += 1;
+    if cast(float32) s.n > x || cast(float32) s.deep > x || cast(float32) n > x || cast(float32) deep > x || cast(float32) global > x || ratio > x  count += 1000000;
+    { using s; if cast(float32) n > x  count += 1; }
+    return count;
+}
+#assert #run loops(1.5, .[1, 2, 3], .[0.5, 1, 2], *(Outer.{n = 2}), *(Outer.{n = 2})) == 1312216;
+Defaults :: struct { b: float32 = cast(float32) RATE; v: Vector2 = .{cast(float32) RATE, 1}; w: Vector2 = .{y = cast(float32) RATE}; n: int = RATE; f: float32 = 3; g: float32 = -3; }
+with_default :: (x: float32 = cast(float32) RATE, y: float64 = RATE, n: int = RATE) -> float64 { return x + y + n; }
+#assert #run with_default() == 132303;
+#assert #run defaults();
+defaults :: () -> bool { d: Defaults; return d.b == cast(float32) RATE && d.v.x == cast(float32) RATE && d.w.y == cast(float32) RATE && d.n == RATE && d.f == 3 && d.g == -3; }
+at_file_level := Vector2.{cast(float32) RATE, 1};
+in_a_constant : Vector2 : .{x = cast(float32) RATE};
+listed := float32.[cast(float32) RATE, 2];
+
+// staffpad-timestretch/math.jai:172, and what passed in opus and whisper
+long_number :: (x: float32) -> float32, float64 {
+    y := x / 4294967296.0;                     // problem: UNPROBED LONG_NUMBER
+    z := cast(float32) (x / 4294967296.0);
+    w := x / 48000.0 + x * 0.0001234;
+    d := cast(float64) x / 4294967296.0;
+    return (y + z + w) * 16777216.0, d;        // problem: UNPROBED LONG_NUMBER
+}
 
 compound :: (i: int, b: bool, f: float32) {
     c := i * 2 > f;                         // problem: REJECTED INTEGER_TO_FLOAT

@@ -23,6 +23,9 @@ check :: () -> bool {
     r7 := cast(float) nan != cast(float) nan;
     r8 := (nan * 2 + a[i - 1]) != (nan * 2 + a[i - 1]);
     r9 := cast,no_check(float) nan != cast,no_check(float) nan;
+    r14 := (nan) != nan;
+    r15 := nan + 1 != (nan + 1);
+    if !r14 || !r15 return false;
     count := 0;
     if nan != nan  count += 1;
     if nan != nan { count += 1; }
@@ -82,6 +85,9 @@ check :: () -> bool {
     r7 := !(cast(float) nan == cast(float) nan);
     r8 := !((nan * 2 + a[i - 1]) == (nan * 2 + a[i - 1]));
     r9 := !(cast,no_check(float) nan == cast,no_check(float) nan);
+    r14 := !((nan) == nan);
+    r15 := !(nan + 1 == (nan + 1));
+    if !r14 || !r15 return false;
     count := 0;
     if !(nan == nan)  count += 1;
     if !(nan == nan) { count += 1; }

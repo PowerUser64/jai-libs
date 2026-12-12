@@ -14,7 +14,7 @@
 //     -no_problems      don't print the problems one by one
 //     -text_only        don't ask the compiler: faster, needs no archives, and leaves more undecided
 //     -host_only        ask the compiler only about this system, not all of them
-//     -large            compile more than 40 programs in this one process. Each takes up to 0.3 GB for each system, given back only at the end
+//     -large            compile more than 40 programs in this one process, and go on after 6 GB. Each takes up to 0.3 GB for each system, given back only at the end
 //
 // In a folder it skips what starts with `.`, folders named `target`, and the jacket submodule, as .github/official-forms/check.jai does.
 // With -output those are left out of the copy too, except that what starts with `.` is copied unchanged if git could have it: not .git, .build or .cache.

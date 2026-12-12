@@ -34,12 +34,29 @@ Callback :: #type (n: int, hasher: **hasher) -> int #c_call;          // problem
 fine :: (h: *hasher, user: (h: int) -> int, size: Holder) { hasher: int; }
 limit :: 3;
 default :: (n: int, limit := limit) { }                               // problem: UNPROBED NAMED_LIKE_TYPE
+Holds :: struct { hasher: *hasher; other: *hasher; }                   // problem: UNPROBED NAMED_LIKE_TYPE
+gives :: () -> hasher: *hasher, ok: bool { return null, true; }       // problem: UNPROBED NAMED_LIKE_TYPE
+inside :: () { hasher: hasher; hasher.x = 3; }                        // problem: UNPROBED NAMED_LIKE_TYPE
+// dsp/examples/filter_response.jai
+Complex :: struct { re, im: float32; }                                // problem: UNDECIDED SHARED_NAME
+#scope_file
+Real :: struct { Complex :: 1; }
+#scope_export
+// realtime/atomics.jai:20
+#if #exists(nobody) && OS != .WINDOWS { atomics_1 :: 1; } else { #import "Atomics"; }   // problem: UNPROBED EXISTS_IMPORT
+#if #exists(nobody_2) { atomics_2 :: 1; } else { Named_Atomics :: #import "Atomics"; }
 // dsp/complex.jai:14
 Picky :: struct (T: Type) #modify { return T == float32, "no"; } { x: T; }       // problem: UNDECIDED STRUCT_MODIFY
 Easy :: struct (T: Type) #modify { T = float64; return true; } { x: T; }
 // vst3/module.jai:87
 Id :: [16] u8;
 id :: () -> Id, bool { return .{}, false; }                           // problem: REJECTED ARRAY_LITERAL
+id_global: Id = .{};                                                  // problem: REJECTED ARRAY_LITERAL
+ID_CONSTANT : [4] int : .{};                                          // problem: REJECTED ARRAY_LITERAL
+With_Id :: struct { a: Id = .{}; b: int; }                            // problem: REJECTED ARRAY_LITERAL
+take_id :: (id: Id = .{}) { }                                         // problem: REJECTED ARRAY_LITERAL
+nested_id :: () -> With_Id { return .{.{}, 1}; }                      // problem: REJECTED ARRAY_LITERAL
+pass_id :: () { take_id(.{}); }                                       // problem: REJECTED ARRAY_LITERAL
 view :: () -> [] u8, Holder { return .{}, .{}; }
 list :: () { a: [4] int = .{}; b: [2] int = .[0, 1]; c: [2] int; }   // problem: REJECTED ARRAY_LITERAL
 // onnxruntime/module.jai:760
@@ -83,12 +100,29 @@ Callback :: #type (n: int, hasher: **hasher) -> int #c_call;          // problem
 fine :: (h: *hasher, user: (h: int) -> int, size: Holder) { hasher: int; }
 limit :: 3;
 default :: (n: int, limit := limit) { }                               // problem: UNPROBED NAMED_LIKE_TYPE
+Holds :: struct { hasher: *hasher; other: *hasher; }                   // problem: UNPROBED NAMED_LIKE_TYPE
+gives :: () -> hasher: *hasher, ok: bool { return null, true; }       // problem: UNPROBED NAMED_LIKE_TYPE
+inside :: () { hasher: hasher; hasher.x = 3; }                        // problem: UNPROBED NAMED_LIKE_TYPE
+// dsp/examples/filter_response.jai
+Complex :: struct { re, im: float32; }                                // problem: UNDECIDED SHARED_NAME
+#scope_file
+Real :: struct { Complex :: 1; }
+#scope_export
+// realtime/atomics.jai:20
+#if #exists(nobody) && OS != .WINDOWS { atomics_1 :: 1; } else { #import "Atomics"; }   // problem: UNPROBED EXISTS_IMPORT
+#if #exists(nobody_2) { atomics_2 :: 1; } else { Named_Atomics :: #import "Atomics"; }
 // dsp/complex.jai:14
 Picky :: struct (T: Type) #modify { return T == float32, "no"; } { x: T; }       // problem: UNDECIDED STRUCT_MODIFY
 Easy :: struct (T: Type) #modify { T = float64; return true; } { x: T; }
 // vst3/module.jai:87
 Id :: [16] u8;
 id :: () -> Id, bool { return .{}, false; }                           // problem: REJECTED ARRAY_LITERAL
+id_global: Id = .{};                                                  // problem: REJECTED ARRAY_LITERAL
+ID_CONSTANT : [4] int : .{};                                          // problem: REJECTED ARRAY_LITERAL
+With_Id :: struct { a: Id = .{}; b: int; }                            // problem: REJECTED ARRAY_LITERAL
+take_id :: (id: Id = .{}) { }                                         // problem: REJECTED ARRAY_LITERAL
+nested_id :: () -> With_Id { return .{.{}, 1}; }                      // problem: REJECTED ARRAY_LITERAL
+pass_id :: () { take_id(.{}); }                                       // problem: REJECTED ARRAY_LITERAL
 view :: () -> [] u8, Holder { return .{}, .{}; }
 list :: () { a: [4] int = .{}; b: [2] int = .[0, 1]; c: [2] int; }   // problem: REJECTED ARRAY_LITERAL
 // onnxruntime/module.jai:760

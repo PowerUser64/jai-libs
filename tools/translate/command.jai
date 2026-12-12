@@ -13,6 +13,9 @@ Environment :: #import "Extensions/Environment";
 // A compile takes 100 to 300 MB that isn't given back until this process ends: the whole repository before its conversion by hand took 31 GB.
 MOST_PROGRAMS :: 40;
 
+// How much it may take before it stops compiling more, without -large: a build server has little more than 8 GB. The last program can add 1 to 2.
+MOST_MEMORY :: 6 * 1024 * 1024 * 1024;
+
 run_command_line :: (arguments: [] string) -> s32 {
     write, quiet, no_problems, text_only, host_only, large := false;
     output, part, report_path: string;
@@ -81,7 +84,8 @@ run_command_line :: (arguments: [] string) -> s32 {
             print("translate: the compiler would have to compile % programs for % systems, at up to 0.3 GB of memory each. Name fewer folders at a time, or add -large\n", programs.count, targets.count);
             return 2;
         }
-        Translate.gather_facts(*facts, programs, targets, .[tprint("%/bindings", root), tprint("%/libs", root), tprint("%/ports", root)]);
+        Translate.gather_facts(*facts, programs, targets, .[tprint("%/bindings", root), tprint("%/libs", root), tprint("%/ports", root)],
+            memory = ifx large then 0 else MOST_MEMORY);
     }
 
     if output && !copy_folder(named[0], part) { print("translate: % isn't complete\n", part); return 3; }
@@ -430,9 +434,15 @@ programs_of :: (files: [] string, texts: [] string, not_compiled: *[..] string) 
         }
         array_add(*for_systems, program);
     }
-    for test_programs if test_wanted[it_index] array_add(*programs, it);
-    array_add(*programs, ..for_systems);
-    return programs;
+    // What users import first, in case the memory doesn't last.
+    sorted: [..] Translate.Program;
+    for imported: bool.[true, false] for programs {
+        _, rest := library_of(it.files[0]);
+        if (place_of(rest) == "module") == imported array_add(*sorted, it);
+    }
+    for test_programs if test_wanted[it_index] array_add(*sorted, it);
+    array_add(*sorted, ..for_systems);
+    return sorted;
 }
 
 has_main :: (text: string) -> bool { return contains(text, "main") && Translate.declares_main(text); }

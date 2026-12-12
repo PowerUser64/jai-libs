@@ -29,6 +29,8 @@ Result :: struct {
     one_system: string;
     shared_test: string;
     left_by_run, left_by_output: string;
+    not_for_memory: [] string;
+    memory: int;
     probes_without_line, lines_for_nothing: [] string;
     one_system_code: s32;
     kept_code, kept_changed_code: s32;
@@ -177,6 +179,15 @@ tests_are_one_program_with_what_they_share :: (t: *Test) {
 what_a_program_writes_goes_to_the_build_folder :: (t: *Test) {
     expect_equal(RESULT.left_by_run, "x");
     expect_equal(RESULT.left_by_output, "y");
+} @test
+
+// The rest is said not to be compiled, and nothing fails.
+memory_is_bounded :: (t: *Test) {
+    #if OS == .LINUX {
+        expect(RESULT.memory > 100_000_000 && RESULT.memory < 64_000_000_000, tprint("%", RESULT.memory));
+        expect_equal(RESULT.not_for_memory.count, 2);
+        for RESULT.not_for_memory expect(contains(it, "taken") && contains(it, ".jai ("), it);
+    }
 } @test
 
 // For the others it would fail too, or worse: see gather_facts. And its library isn't taken for fine.
@@ -475,6 +486,14 @@ run_commands :: () -> Result {
     for left file_delete(it);
     run_command_line(.["-quiet", "-no_problems", "-host_only", tprint("%/writes", base)]);
     r.left_by_run, r.left_by_output = get(left[0]), get(left[1]);
+
+    enough: Translate.Facts;
+    two: [2] Translate.Program;
+    array_add(*two[0].files, one);
+    array_add(*two[1].files, one);
+    r.memory = Translate.memory_taken();
+    Translate.gather_facts(*enough, two, Translate.DEFAULT_TARGETS, .[], memory = 1);
+    r.not_for_memory = enough.failed;
 
     put(tprint("%/build/build.jai", base), "#import \"Basic\";\nf :: (w: u32, c: bool) -> u32 { return w | (ifx c then 2 else 0); }\n#load \"steps.jai\";\nmain :: () { }\n");
     put(tprint("%/build/steps.jai", base), "#run,stallable { exit(0); }\n");   // the file that does it isn't the one that is compiled
