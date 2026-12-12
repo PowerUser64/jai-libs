@@ -3750,32 +3750,6 @@ stash_save :: (repo: Git_Repository, stasher: Git_Signature, options := Git_Stas
     return id, .{};
 }
 
-// Removes this stash from the list, wherever it is by now, and no other. As libgit2's git_stash_drop does, but that goes by number, and
-// another process may have made a stash since: here it's looked for while the list is locked. False if it isn't there or can't be removed.
-take_back_stash :: (repo: Git_Repository, id: *Git_Oid) -> bool {
-    LIST :: "refs/stash";
-    change: *C.git_transaction;
-    if C.git_transaction_new(*change, repo.handle) < 0 return false;
-    defer C.git_transaction_free(change);
-    if C.git_transaction_lock_ref(change, LIST) < 0 return false;
-    log: *C.git_reflog;
-    if C.git_reflog_read(*log, repo.handle, LIST) < 0 return false;
-    defer C.git_reflog_free(log);
-    count := cast(int) C.git_reflog_entrycount(log);
-    for 0..count - 1 {
-        if memcmp(C.git_reflog_entry_id_new(C.git_reflog_entry_byindex(log, cast(u64) it)), id, size_of(Git_Oid)) != 0 continue;
-        if C.git_reflog_drop(log, cast(u64) it, 1) < 0 || C.git_transaction_set_reflog(change, LIST, log) < 0 return false;
-        if count == 1 {
-            if C.git_transaction_remove(change, LIST) < 0 return false;
-        } else if it == 0 {
-            newest := C.git_reflog_entry_id_new(C.git_reflog_entry_byindex(log, 0));
-            if C.git_transaction_set_target(change, LIST, newest, null, null) < 0 return false;
-        }
-        return C.git_transaction_commit(change) == 0;
-    }
-    return false;
-}
-
 // What a stash will leave the files as: HEAD, or with `keep_index` what's staged.
 stash_reset_target :: (repo: Git_Repository, keep_index: bool) -> Git_Oid, Git_Error {
     if keep_index {
@@ -6041,6 +6015,32 @@ left_out_of_stash :: (repo: Git_Repository, stash: Git_Oid, target: Git_Oid, opt
         if lost return copy_temporary_string(lost), .{};
     }
     return "", .{};
+}
+
+// Removes this stash from the list, wherever it is by now, and no other. As libgit2's git_stash_drop does, but that goes by number, and
+// another process may have made a stash since: here it's looked for while the list is locked. False if it isn't there or can't be removed.
+take_back_stash :: (repo: Git_Repository, id: *Git_Oid) -> bool {
+    LIST :: "refs/stash";
+    change: *C.git_transaction;
+    if C.git_transaction_new(*change, repo.handle) < 0 return false;
+    defer C.git_transaction_free(change);
+    if C.git_transaction_lock_ref(change, LIST) < 0 return false;
+    log: *C.git_reflog;
+    if C.git_reflog_read(*log, repo.handle, LIST) < 0 return false;
+    defer C.git_reflog_free(log);
+    count := cast(int) C.git_reflog_entrycount(log);
+    for 0..count - 1 {
+        if memcmp(C.git_reflog_entry_id_new(C.git_reflog_entry_byindex(log, cast(u64) it)), id, size_of(Git_Oid)) != 0 continue;
+        if C.git_reflog_drop(log, cast(u64) it, 1) < 0 || C.git_transaction_set_reflog(change, LIST, log) < 0 return false;
+        if count == 1 {
+            if C.git_transaction_remove(change, LIST) < 0 return false;
+        } else if it == 0 {
+            newest := C.git_reflog_entry_id_new(C.git_reflog_entry_byindex(log, 0));
+            if C.git_transaction_set_target(change, LIST, newest, null, null) < 0 return false;
+        }
+        return C.git_transaction_commit(change) == 0;
+    }
+    return false;
 }
 
 // What's in no commit and isn't staged, at a path where applying a stash writes a file, or above or below one. "" if nothing. A file that
