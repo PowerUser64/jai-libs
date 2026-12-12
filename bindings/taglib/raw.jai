@@ -1,27 +1,59 @@
 // The raw C API, as C: see "The raw module" in docs/MAKING_BINDINGS.md. This file is the same in every binding but for the name.
 //
-// A program that writes `#import "taglib/c"` must get the same module as this library, or handles don't pass between them. The official
-// compiler takes a module imported by name and by file for two, so this imports it by name where a program can: where the import path has
-// it, and it's this library's own rather than another version's. Elsewhere, as when a program imports this library by its folder, by file.
+// A program that writes `#import "taglib/c"` must get the same module as this library, or handles don't pass between them. On Jacket (which has
+// BUILD_OS) a folder is one module however it's imported, so this imports it by file. The official compiler takes a module imported by name and
+// by file for two. So there this goes by name if the name leads to this library's own folder, and by file otherwise, and whenever that isn't sure.
 #scope_module
-#if RAW_MODULE_BY_NAME C :: #import "taglib/c";
+#if #exists(BUILD_OS) C :: #import,file "c/module.jai";
+else #if #run raw_module_by_name_is_this_one("taglib/c") C :: #import "taglib/c";
 else C :: #import,file "c/module.jai";
 
 #scope_file
-// A constant, and not `#if #run` above: with that, Jacket 0.45.0 couldn't compile a program that imports a second library inside an #if of its own.
-RAW_MODULE_BY_NAME :: #run raw_module_is_on_the_import_path("taglib/c");
-
 Raw_Basic    :: #import "Basic";
 Raw_Compiler :: #import "Compiler";
-Raw_File     :: #import "File";
+Raw_Files    :: #import "File_Utilities";
 
-// The first folder of the import path that has it is the one the compiler takes.
-raw_module_is_on_the_import_path :: (name: string) -> bool {
+// The compiler takes the first folder of the import path that has the name, as a file or as a folder.
+raw_module_by_name_is_this_one :: (name: string) -> bool {
+    #if IS_CROSS_COMPILING return false;  // what's below calls the target's C library
+    ours := raw_real_path(Raw_Basic.tprint("%c", #filepath));
+    if !ours.count return false;
     for Raw_Compiler.get_build_options().import_path {
-        theirs, found := Raw_File.read_entire_file(Raw_Basic.tprint("%/%/module.jai", it, name), log_errors = false);
-        if !found continue;
-        ours, here := Raw_File.read_entire_file(Raw_Basic.tprint("%c/module.jai", #filepath));
-        return here && theirs == ours;
+        theirs := Raw_Basic.tprint("%/%", it, name);
+        if Raw_Files.file_exists(Raw_Basic.tprint("%.jai", theirs)) return false;
+        real := raw_real_path(theirs);
+        if real.count return real == ours;
     }
     return false;
+}
+
+// The folder's absolute path with links resolved, or "" if it isn't there. On Windows links stay, so a folder reached through one counts as another.
+#if OS == .WINDOWS {
+    raw_kernel32 :: #system_library "kernel32";
+    raw_full_path :: (path: *u8, size: u32, full: *u8, name: **u8) -> u32 #c_call #foreign raw_kernel32 "GetFullPathNameA";
+    raw_real_path :: (path: string) -> string {
+        if !Raw_Files.file_exists(Raw_Basic.tprint("%/module.jai", path)) return "";
+        space: [4096] u8;
+        count := raw_full_path(Raw_Basic.temp_c_string(path), xx space.count, space.data, null);
+        if count >= space.count return "";
+        for * space if it.* >= #char "A" && it.* <= #char "Z" it.* += 32;
+        return raw_text(space.data, count);
+    }
+} else {
+    raw_libc :: #system_library "libc";
+    raw_realpath :: (path: *u8, resolved: *u8) -> *u8 #c_call #foreign raw_libc "realpath";
+    raw_real_path :: (path: string) -> string {
+        space: [4096] u8;
+        if raw_realpath(Raw_Basic.temp_c_string(path), space.data) == null return "";
+        count := 0;
+        while space[count] != 0 count += 1;
+        return raw_text(space.data, count);
+    }
+}
+
+raw_text :: (data: *u8, count: int) -> string {
+    text: string;
+    text.data = data;
+    text.count = count;
+    return Raw_Basic.copy_string(text);
 }

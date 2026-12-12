@@ -2,9 +2,10 @@
 // module" in docs/MAKING_BINDINGS.md. From the repository's root, with blake3's and zstd's archives there (`jaic build.jai -interp -- libs blake3 zstd`):
 //   jaic tests/raw_modules/check.jai -interp
 //
-// On Jacket a module is the same by name and by file, so nothing here could fail if a program simply imported both. What makes the difference
-// visible is a second copy of the raw module, first on the import path: then by name and by file are two modules, as they always are on the official
-// compiler. Each check with such a copy is also made with the old form, `C :: #import,file "c/module.jai";`, and must fail.
+// On Jacket raw.jai always imports by file. The libraries as they are get a few checks here. The rest is about the other branch, for the official compiler, with copies of
+// the libraries in which raw.jai takes that branch, and says while compiling which way it went. On Jacket a module is the same by name and by file if it's the same
+// folder, so whether a program compiles says little about that. Where the right way is by name, a copy that always imports by file is tried too, and must be caught.
+// An arrangement that worked when every binding imported by file has to go on working.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -16,6 +17,7 @@ checks := 0;
 root: string;
 work: string;
 last_output: string; // what the last program or its compiler said, for a check that fails
+last_way: string;    // "name" or "file", as the last library compiled said
 
 note :: (text: string) -> string {
     last_output = copy_string(trim(text));
@@ -50,6 +52,9 @@ build_and_run :: (program: string, cwd: string, import_path: ..string) -> output
     array_add(*command, "jaic", tprint("%/tests/raw_modules/compile.jai", root), "-", program, out);
     array_add(*command, ..import_path);
     compiled, said, errors := run_command(..command, working_directory = cwd, capture_and_return_output = true);
+    last_way = "";
+    if contains(said, "raw module by name") last_way = "name";
+    if contains(said, "raw module by file") last_way = ifx last_way.count then "both" else "file";
     if compiled.exit_code != 0 || !file_exists(exe) return note(tprint("%\n%", said, errors)), false;
     ran, printed, more := run_command(exe, working_directory = cwd, capture_and_return_output = true);
     return note(tprint("% %", printed, more)), ran.exit_code == 0;
@@ -105,50 +110,135 @@ copy_tree :: (from: string, to: string) {
     if made.exit_code != 0 { print("can't copy %: %\n", from, err); exit(1); }
 }
 
+ON_JACKET    :: "#if #exists(BUILD_OS) C";
+SAYS_THE_WAY :: "\n#run Raw_Basic.print(\"raw module by %1\\n\", ifx raw_module_by_name_is_this_one(\"NAME/c\") then \"name\" else \"file\");\n";
+
+// A copy of the library in <folder>/<name>, which says the way, with its own raw.jai or the form that always goes by file.
+copy_library :: (name: string, folder: string, by_file := false) {
+    make_directory_if_it_does_not_exist(folder, recursive = true);
+    copy_tree(tprint("%/bindings/%", root, name), tprint("%/%", folder, name));
+    raw := tprint("%/%/raw.jai", folder, name);
+    text := text_of(raw);
+    if !contains(text, ON_JACKET) { print("%: raw.jai has no \"%\"\n", name, ON_JACKET); exit(1); }
+    text = replace(text, ON_JACKET, "#if false C");
+    if by_file text = replace(text, "if real.count return real == ours;", "if real.count return false;");
+    write(raw, tprint("%1%2", text, replace(SAYS_THE_WAY, "NAME", name)));
+}
+
+link :: (target: string, path: string) {
+    made, out, err := run_command("ln", "-s", target, path, capture_and_return_output = true);
+    if made.exit_code != 0 { print("can't link %: %\n", path, err); exit(1); }
+}
+
 try_library :: (name: string, program: string, alone: string) {
-    bindings := tprint("%/bindings", root);
-    by_name  := tprint("#import \"%\";", name);
+    at :: (path: string) -> string { return tprint("%/%", work, path); }
     raw_name := tprint("#import \"%/c\";", name);
-    passes := tprint("%/app/%_passes.jai", work, name);
-    write(passes, filled(program, by_name, raw_name));
+    passes := at(tprint("app/%_passes.jai", name));
+    write(passes, filled(program, tprint("#import \"%\";", name), raw_name));
+    program_alone := at(tprint("app/%_alone.jai", name));
+    write(program_alone, filled(alone, tprint("#import \"%\";", name)));
 
-    said, ok := build_and_run(passes, work, bindings);
-    check(ok && contains(said, "true"), "%: by name, its handle passes to the program's own \"%/c\"", name, name);
+    // The library as it is.
+    said, ok := build_and_run(passes, work, tprint("%/bindings", root));
+    check(ok && contains(said, "true"), "%: its handle passes to the program's own \"%/c\"", name, name);
 
-    // As the official compiler sees it: the module by name isn't the one by file.
-    copy := tprint("%/a copy", work);
-    make_directory_if_it_does_not_exist(tprint("%/%", copy, name), recursive = true);
-    copy_tree(tprint("%/%/c", bindings, name), tprint("%/%/c", copy, name));
-    copy_tree(tprint("%/%/lib", bindings, name), tprint("%/%/lib", copy, name));
-    said, ok = build_and_run(passes, work, copy, bindings);
-    check(ok && contains(said, "true"), "%: the same where by name and by file are two modules", name);
-    said, ok = build_and_run(passes, tprint("%/app", work), "../a copy", bindings);
-    check(ok && contains(said, "true"), "%: the same with a relative import path with a space in it", name);
+    copy_library(name, at("the libraries"));
+    copy_library(name, at("old/the libraries"), by_file = true);
+    libraries := at("the libraries");
 
-    // The old form, in the same place, must fail, or the two checks above show nothing.
-    old := tprint("%/old", work);
-    make_directory_if_it_does_not_exist(old, recursive = true);
-    copy_tree(tprint("%/%", bindings, name), tprint("%/%", old, name));
-    write(tprint("%/%/raw.jai", old, name), "#scope_module\nC :: #import,file \"c/module.jai\";\n");
-    said, ok = build_and_run(passes, work, copy, old);
-    check(!ok && contains(said, "does not match") , "%: with `C :: #import,file` instead, the handle doesn't pass", name);
+    // Links: to the library, and to its raw module alone.
+    for string.["", "old/"] {
+        links := at(tprint("%links to libraries", it));
+        raw_links := at(tprint("%links to raw modules/%", it, name));
+        make_directory_if_it_does_not_exist(links, recursive = true);
+        make_directory_if_it_does_not_exist(raw_links, recursive = true);
+        link(at(tprint("%the libraries/%", it, name)), tprint("%/%", links, name));
+        link(at(tprint("%the libraries/%/c", it, name)), tprint("%/c", raw_links));
+    }
 
-    // By folder, with no import path that has it.
-    deps := tprint("%/app/deps", work);
-    make_directory_if_it_does_not_exist(deps, recursive = true);
-    copy_tree(tprint("%/%", bindings, name), tprint("%/%", deps, name));
-    folder := tprint("%/app/%_folder.jai", work, name);
+    // By name. A relative folder of the import path is taken from the folder of the file that the compiler was started with, here tests/raw_modules.
+    By_Name :: struct { what: string; folders: [] string; relative: bool; }
+    cases := By_Name.[
+        .{"its handle passes to the program's own", .["the libraries"], false},
+        .{"the same with a relative import path with a space in it", .["the libraries"], true},
+        .{"the same with the library reached through a link", .["links to libraries"], false},
+        .{"the same with its raw module also reached through a link, first on the import path", .["links to raw modules", "the libraries"], false},
+    ];
+    for c: cases {
+        for old: string.["", "old/"] {
+            folders: [..] string;
+            for c.folders array_add(*folders, ifx c.relative then tprint("../../.build/raw_modules/%1%2", old, it) else at(tprint("%1%2", old, it)));
+            said, ok := build_and_run(passes, work, ..folders);
+            right := ok && contains(said, "true") && last_way == "name";
+            if !old.count  check(right, "%: by name: %", name, c.what);
+            else           check(!right && last_way == "file", "%: and the form that always goes by file is caught there", name);
+        }
+    }
+
+    // By file: wherever the name leads to something else, or to nothing.
+    deps := at("app/deps");
+    copy_library(name, deps);
+    folder := at(tprint("app/%_folder.jai", name));
     write(folder, filled(program, tprint("#import,dir \"deps/%\";", name), tprint("#import,dir \"deps/%/c\";", name)));
-    said, ok = build_and_run(folder, work);
-    check(ok && contains(said, "true"), "%: imported by folder, its handle passes to the program's own \"deps/%/c\"", name, name);
+    by_file :: (name: string, what: string, program: string, folders: ..string) {
+        said, ok := build_and_run(program, work, ..folders);
+        check(ok && contains(said, "true") && last_way == "file", "%: by file: %", name, what);
+    }
+    by_file(name, "imported by folder, its handle passes to the program's own import by folder", folder);
+    by_file(name, "the same with an identical copy on the import path", folder, libraries);
 
-    // Another version's raw module, ahead of the library on the import path: the library must keep its own, and not be built from two versions.
-    other := tprint("%/another version", work);
+    other := at("another version");
     write(tprint("%/%/c/module.jai", other, name), "VERSION_NUMBER :: 0;\n");
-    program_alone := tprint("%/app/%_alone.jai", work, name);
-    write(program_alone, filled(alone, by_name));
-    said, ok = build_and_run(program_alone, work, other, bindings);
-    check(ok && contains(said, "true"), "%: another version's raw module on the import path isn't taken", name);
+    by_file(name, "another version's raw module is first on the import path", program_alone, other, libraries);
+
+    one_file := at("a file");
+    write(tprint("%/%/c.jai", one_file, name), "VERSION_NUMBER :: 0;\n");
+    by_file(name, "a file c.jai is first on the import path", program_alone, one_file, libraries);
+    both := at("a file beside the raw module");
+    copy_library(name, both);
+    write(tprint("%/%/c.jai", both, name), "VERSION_NUMBER :: 0;\n");
+    by_file(name, "a file c.jai is beside the folder c", program_alone, both);
+
+    empty := at("an empty folder");
+    make_directory_if_it_does_not_exist(tprint("%/%/c", empty, name), recursive = true);
+    by_file(name, "an empty folder c is first on the import path", program_alone, empty, libraries);
+
+    // A copy of the raw module alone, first on the import path, is another module on both compilers. The library keeps its own, so it works, and the program's handle doesn't pass.
+    copy := at("a copy");
+    make_directory_if_it_does_not_exist(tprint("%/%", copy, name), recursive = true);
+    copy_tree(tprint("%/bindings/%/c", root, name), tprint("%/%/c", copy, name));
+    copy_tree(tprint("%/bindings/%/lib", root, name), tprint("%/%/lib", copy, name));
+    by_file(name, "a copy of the raw module is first on the import path", program_alone, copy, libraries);
+    said, ok = build_and_run(passes, work, copy, libraries);
+    check(!ok && contains(said, "does not match") && last_way == "file", "%: and there its handle doesn't pass to the copy, as before", name);
+}
+
+// Two libraries in one program, for this system and for another, built by a metaprogram. A raw.jai that read files in #run broke the first on Jacket 0.45.0, and the
+// second ended the compiler.
+TWO_LIBRARIES :: #string END
+#import "Basic";
+Blake3 :: #import "blake3";
+Zstd :: #import "zstd";
+Raw_Blake3 :: #import "blake3/c";
+main :: () {
+    h: Blake3.Hasher;
+    Raw_Blake3.hasher_update(*h.state, "".data, 0);
+    c := Zstd.open_compressor();
+    defer Zstd.close(*c);
+    print("%\n", c.handle != null);
+}
+END
+
+try_two :: () {
+    program := tprint("%/app/two.jai", work);
+    write(program, TWO_LIBRARIES);
+    said, ok := build_and_run(program, work, tprint("%/bindings", root));
+    check(ok && contains(said, "true"), "two libraries in one program");
+    for string.["linux", "windows", "macos"] {
+        compiled, out, errors := run_command("jaic", tprint("%/tests/raw_modules/compile.jai", root), "-", program, tprint("%/out", work), tprint("target=%", it), tprint("%/bindings", root), working_directory = work, capture_and_return_output = true);
+        note(tprint("%\n%", out, errors));
+        check(compiled.exit_code == 0, "two libraries in one program, type-checked for %", it);
+    }
 }
 
 // What a release asset holds, in a modules folder with nothing else.
@@ -199,6 +289,7 @@ main :: () {
     check_files();
     try_library("blake3", BLAKE3_PROGRAM, BLAKE3_ALONE);
     try_library("zstd", ZSTD_PROGRAM, ZSTD_ALONE);
+    try_two();
     #if OS != .WINDOWS try_package();
     print("%, % checks, % failures\n", ifx failures then "FAILED" else "OK", checks, failures);
     if failures exit(1);
