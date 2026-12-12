@@ -42,12 +42,7 @@ made_json :: (value: $T) -> Orm_Json, problem: string {
 // in the caller's scope.
 constant_check_code :: (type: *Type_Info, call: Code, procedure: string, parameter: string, position: int, from := "Json.") -> string {
     if type != type_info(s64) return "";
-    root := compiler_get_nodes(call);
-    if !root || root.kind != .PROCEDURE_CALL return "";
-    argument: *Code_Node;
-    for (cast(*Code_Procedure_Call) root).arguments_unsorted {
-        if ifx it.name then it.name.name == parameter else it_index == position argument = it.expression;
-    }
+    argument := argument_of(call, parameter, position);
     if !argument || argument.kind == .UNARY_OPERATOR && (cast(*Code_Unary_Operator) argument).operator_type == #char "~" return "";    // `~5` is -6.
     b: String_Builder;
     Print.print_expression(*b, argument);
@@ -56,6 +51,17 @@ constant_check_code :: (type: *Type_Info, call: Code, procedure: string, paramet
     print_to_builder(*b, "#if is_constant(#insert,scope(call) %1) { #run %4check_json_constant(cast,no_check(s64) (#insert,scope(call) %1), (#insert,scope(call) %1) < 0, %2, %3, ", quoted_jai(tprint("%;", text)), quoted_jai(text), quoted_jai(procedure), from);
     print_to_builder(*b, "%, %, %); }\n", quoted_jai(location.fully_pathed_filename), location.line_number, location.character_number);
     return builder_to_string(*b);
+}
+
+// What a call gives for a parameter, by its name or its place. Null if it can't be seen.
+argument_of :: (call: Code, parameter: string, position: int) -> *Code_Node {
+    root := compiler_get_nodes(call);
+    if !root || root.kind != .PROCEDURE_CALL return null;
+    argument: *Code_Node;
+    for (cast(*Code_Procedure_Call) root).arguments_unsorted {
+        if ifx it.name then it.name.name == parameter else it_index == position argument = it.expression;
+    }
+    return argument;
 }
 
 check_json_constant :: (value: s64, below_zero: bool, text: string, procedure: string, file: string, line: int, character: int) {

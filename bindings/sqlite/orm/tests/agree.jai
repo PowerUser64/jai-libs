@@ -556,6 +556,56 @@ keys_that_are_constants :: (t: *Test) {
     expect_equal(count(db, Keyed), 3);
     expect_equal(delete_by_id(db, Keyed, LAST).kind, Sqlite_Error_Kind.NONE);
     expect_equal(raw_text(db, "select group_concat(id) from (select id from keyed order by id)"), "-2,5");
+    // A variable below zero is no u64, though one has its bits.
+    n := -1;
+    small: s32 = -1;
+    { row, found := find(db, Hashed, n);            expect(!found); }
+    { row, found := find(db, Hashed, small);        expect(!found); }
+    { row, found := find(db, Hashed, key = n);      expect(!found); }
+    { row, found := find(db, Hashed, 5);            expect(found && row.n == 50); }
+    expect_equal(delete_by_id(db, Hashed, n).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(count(db, Hashed), 2);
+    big: u64 = ALL;
+    { row, found := find(db, Hashed, big);          expect(found && row.n == 10); }
+    // But an Orm_Id of such a row has its bits.
+    id := id_of(Hashed.{id = ALL});
+    { row, found := find(db, id);                   expect(found && row.n == 10); }
+    { row, found := find(db, Hashed, id);           expect(found && row.n == 10); }
+    { c, e := count(db, Hashed, #code it.id == id); expect_equal(c, 1, e.message); }
     expect_equal(delete_by_id(db, Hashed, ALL).kind, Sqlite_Error_Kind.NONE);
     expect_equal(count(db, Hashed), 1);
+} @test
+
+// The same in filters and in what is written.
+numbers_below_zero_are_no_u64 :: (t: *Test) {
+    Wide :: struct @table(wide) { id: s64; @primary_key u: u64; @u64_bits maybe: Orm_Nullable(u64); @u64_bits }
+    ALL :: 0xffff_ffff_ffff_ffff;
+    Signed :: #type,distinct s64;
+    db := memory_db(); defer close(*db);
+    create_table(db, Wide);
+    exec(db, "insert into wide values (1, -1, -1), (2, 5, 5), (3, -2, null)");
+    n := -1;
+    tiny: s8 = -1;
+    distinct_one: Signed = xx n;
+    five := 5;
+    { c, e := count(db, Wide, #code it.u == n);                      expect_equal(c, 0, e.message); }
+    { c, e := count(db, Wide, #code it.u != n);                      expect_equal(c, 3, e.message); }
+    { c, e := count(db, Wide, #code it.u == tiny);                   expect_equal(c, 0, e.message); }
+    { c, e := count(db, Wide, #code it.u == distinct_one);           expect_equal(c, 0, e.message); }
+    { c, e := count(db, Wide, #code it.u == five);                   expect_equal(c, 1, e.message); }
+    { c, e := count(db, Wide, #code it.u == ALL);                    expect_equal(c, 1, e.message); }
+    { c, e := count(db, Wide, #code it.u == cast(u64) ALL);          expect_equal(c, 1, e.message); }
+    { c, e := count(db, Wide, #code it.u == ~0);                     expect_equal(c, 1, e.message); }
+    { c, e := count(db, Wide, #code is_same(it.maybe, some(n)));     expect_equal(c, 0, e.message); }
+    { c, e := count(db, Wide, #code is_same(it.maybe, some(five)));  expect_equal(c, 1, e.message); }
+    { c, e := count(db, Wide, #code in(it.u, s64.[-1, 5]));          expect_equal(c, 1, e.message); }
+    { c, e := count(db, Wide, #code not_in(it.u, s64.[-1, 5]));      expect_equal(c, 2, e.message); }
+    { c, e := count(db, Wide, #code (it.u & n) == it.u);             expect_equal(c, 3, e.message); }    // All bits, as `&` wants them.
+    // What may be given back or stored is an error.
+    { c, e := count(db, Wide, #code coalesce(it.maybe, n) == ALL);   expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); }
+    { c, e := update_all(db, Wide, #code it.u = n);                  expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); expect(contains(e.message, "a u64 is never below zero"), e.message); }
+    { c, e := update_where(db, Wide, #code it.u += -1, #code it.id == 2); expect_equal(c, 1, e.message); }
+    { c, e := update_where(db, Wide, #code it.u += n, #code it.id == 2);  expect_equal(c, 1, e.message); }
+    expect_equal(raw_int(db, "select u from wide where id = 2"), 3);
+    expect_equal(raw_int(db, "select count(*) from wide where id <> 2 and u < 0"), 2);
 } @test

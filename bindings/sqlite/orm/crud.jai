@@ -226,18 +226,18 @@ find :: (db: $D, $T: Type, key: $K, $call := #caller_code) -> T, found: bool, Sq
 }
 #expand {
     #insert #run key_constant_check(T, K, call, "find");
-    row, found, last := find_row(orm_conn(db), T, key);
+    row, found, last := find_row(orm_conn(db), T, key, KEY_HAS_ITS_BITS);
     return row, found, last;
 } @UseResult
 
 #scope_module
 
-find_row :: (conn: Orm_Conn, $T: Type, key: $K) -> T, found: bool, Sqlite_Error {
+find_row :: (conn: Orm_Conn, $T: Type, key: $K, $has_its_bits: bool) -> T, found: bool, Sqlite_Error {
     SQL :: #run find_sql(T);
     s, err := orm_prepare(conn, SQL);
     if err.kind return no_row(T), false, err;
     defer orm_release(*s);
-    err = bind_number(s, 1, key, #run key_use(T), S64_MIN, S64_MAX, "");
+    err = bind_lookup_key(s, key, #run key_use(T), has_its_bits);
     if err.kind return no_row(T), false, err;
     has_row:, err = step(s.stmt);
     if err.kind return no_row(T), false, with_sql(err, SQL);
@@ -249,10 +249,23 @@ find_row :: (conn: Orm_Conn, $T: Type, key: $K) -> T, found: bool, Sqlite_Error 
     return out, true, .{};
 }
 
-// An untyped constant of 2^63 or more is a negative s64 by the time it gets to a procedure, and so another row's key. A key that is bits has it right.
+bind_lookup_key :: (s: Orm_Stmt, key: $K, $use: Integer_Use, $has_its_bits: bool) -> Sqlite_Error {
+    #if use == .BITS return bind_for_bits(s, 1, key, false, has_its_bits, "");
+    else             return bind_number(s, 1, key, use, S64_MIN, S64_MAX, "");
+}
+
+// An untyped constant of 2^63 or more is a negative s64 by the time it gets to a procedure, and so another row's key. For a u64 key its bits are
+// right, and one below zero isn't. Declares KEY_HAS_ITS_BITS, whether a negative s64 is such a constant.
 key_constant_check :: (T: Type, K: Type, call: Code, procedure: string) -> string {
-    if key_use(T) == .BITS return "";
-    return Json.constant_check_code(cast(*Type_Info) K, call, procedure, "key", 2);
+    NO :: "KEY_HAS_ITS_BITS :: false;\n";
+    if key_use(T) != .BITS return join(NO, Json.constant_check_code(cast(*Type_Info) K, call, procedure, "key", 2));
+    argument := Json.argument_of(call, "key", 2);
+    if K != s64 || !argument return NO;
+    b: String_Builder;
+    location := make_location(argument);
+    print_to_builder(*b, "KEY_HAS_ITS_BITS :: is_constant(#insert,scope(call) %1);\n#if KEY_HAS_ITS_BITS { #run check_not_below_zero((#insert,scope(call) %1) < 0, ", quoted(tprint("%;", expression_text(argument))));
+    print_to_builder(*b, "%, %, %, %); }\n", quoted(location.fully_pathed_filename), location.line_number, location.character_number, quoted(display_text(argument)));
+    return builder_to_string(*b);
 }
 
 #scope_export
@@ -260,7 +273,7 @@ key_constant_check :: (T: Type, K: Type, call: Code, procedure: string) -> strin
 // The row an Orm_Id points at: `org, found, err := find(db, user.org);`.
 find :: (db: $D, id: Orm_Id($T, $K)) -> T, found: bool, Sqlite_Error
 #modify { ok, message := orm_model_modify(T, D); return ok, message; } {
-    a, b, c := find_row(orm_conn(db), T, id.value);
+    a, b, c := find_row(orm_conn(db), T, id.value, true);    // An Orm_Id has the bits of a u64.
     return a, b, c;
 } @UseResult
 
@@ -326,17 +339,17 @@ delete_by_id :: (db: $D, $T: Type, key: $K, $call := #caller_code) -> Sqlite_Err
 }
 #expand {
     #insert #run key_constant_check(T, K, call, "delete_by_id");
-    return delete_row(orm_conn(db), T, key);
+    return delete_row(orm_conn(db), T, key, KEY_HAS_ITS_BITS);
 }
 
 #scope_module
 
-delete_row :: (conn: Orm_Conn, $T: Type, key: $K) -> Sqlite_Error {
+delete_row :: (conn: Orm_Conn, $T: Type, key: $K, $has_its_bits: bool) -> Sqlite_Error {
     SQL :: #run delete_sql(T);
     s, err := orm_prepare(conn, SQL);
     if err.kind return err;
     defer orm_release(*s);
-    err = bind_number(s, 1, key, #run key_use(T), S64_MIN, S64_MAX, "");
+    err = bind_lookup_key(s, key, #run key_use(T), has_its_bits);
     if err.kind return err;
     return orm_run(*s);
 }

@@ -69,6 +69,8 @@ Filter_Parameter :: struct {
     binding: Parameter_Binding;
     expected: Value_Class;
     use: Integer_Use;
+    unsigned: bool;         // Compared with a u64's bits, or written to them, so one below zero isn't any of them, though it has bits.
+    must_fit: bool;         // For that: it may be stored or given back, so one below zero is an error.
     numeric: bool;          // Any number will do, for arithmetic. For text: any bytes, for a length.
     column: *Model_Column;
     nullable_allowed: bool;
@@ -856,6 +858,10 @@ unify :: (w: *Filter_Walk, a: *Operand, b: *Operand, node: *Code_Node) -> bool {
     for side: 0..1 {
         one   := ifx side == 0 then a else b;
         other := ifx side == 0 then b else a;
+        if other.unsigned_bits && one.integer_literal && !one.huge_literal && one.number < 0 {
+            fail(w, node, tprint("`%` is below zero, and `%` is a u64, so it can't be one", display_text(one.node), display_text(other.node)));
+            return false;
+        }
         if one.huge_literal && other.kind != .PARAMETER && other.kind != .NULL && !holds_bits(other) {
             fail(w, node, huge_literal_problem(one.node, display_text(other.node)));
             return false;
@@ -1000,6 +1006,8 @@ expect_like :: (w: *Filter_Walk, parameter: *Operand, other: *Operand) {
     p.column = other.column;
     p.single = other.single;
     if holds_bits(other) p.use = .BITS;
+    p.unsigned = other.unsigned_bits;
+    if w.vector_alias && other.unsigned_bits p.must_fit = true;    // vec1 takes a float for another number.
     else if w.vector_alias && other.column && note_present(other.column.notes, "vector_filter") p.use = .COUNTED;    // vec1 takes such a float for another number.
     if other.json p.json_type = other.json.value_type;
     if other.column && other.column.as_text p.binding = .ENUM_TEXT;
@@ -1196,6 +1204,7 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             for side: 0..1 {
                 one := ifx side == 0 then left else right;
                 if one.kind == .PARAMETER w.parameters[one.parameter].stays_single = true;
+                if one.kind == .PARAMETER w.parameters[one.parameter].must_fit = true;
                 if one.kind == .PARAMETER && !out.bits w.parameters[one.parameter].use = .COUNTED;    // It may be what is stored.
             }
             out.text = tprint("coalesce(%, %)", left.text, right.text);
@@ -1444,6 +1453,10 @@ check_constant :: (value: s64, below_zero: bool, why: string, signed: bool, file
     number := cast,no_check(u64) value;
     hint := ifx value >= -0x8000_0000 then tprint(". If % is what is meant, write that, or cast(s64)", value) else "";
     compiler_report(file, line, character, tprint("%1`%2` is %3, and %4%5", place, text, number, why, hint));
+}
+
+check_not_below_zero :: (below_zero: bool, file: string, line: int, character: int, text: string) {
+    if below_zero compiler_report(file, line, character, tprint("`%` is below zero, and this is compared with a u64 or written to one, so it can't be one. For its bits, use a u64: cast,no_check(u64)", text));
 }
 
 parameter_problem :: (actual: *Type_Info, column: *Model_Column, expected: Value_Class, numeric: bool, nullable_allowed: bool, list: bool, text: string, context_text: string, json: *Type_Info, single: Single, stays_single: bool) -> string {
@@ -1759,10 +1772,12 @@ walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
                 return "";
             }
         } else {
+            if compound target.unsigned_bits = false;    // `it.n += -5` is right in bits.
             if !unify(w, *target, *value, statement) return "";
             if value.kind == .PARAMETER {
                 p := *w.parameters[value.parameter];
                 p.nullable_allowed = true;
+                p.must_fit = true;
                 if p.use != .BITS p.use = ifx compound then Integer_Use.COUNTED else .ASSIGNED;
             }
             if value.is_number && target.single == .EXACT value.text = float_literal_sql(cast(float64) cast(float32) value.number);
@@ -1893,6 +1908,10 @@ append_parameter :: (b: *String_Builder, p: Filter_Parameter, index: int, w: *Fi
         print_to_builder(b, "#if type_of(%3%1) == s64 { #if is_constant(#insert,scope(call) %2) { #run check_constant(cast,no_check(s64) (#insert,scope(call) %2), (#insert,scope(call) %2) < 0, ", index, value, given);
         print_to_builder(b, "%, %, %, %, %, %, %); } }\n", quoted(why), is_signed_complement(p), quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)), quoted(p.context_text));
     }
+    if p.unsigned && p.binding != .LIST {
+        print_to_builder(b, "IS_CONSTANT_%1 :: is_constant(#insert,scope(call) %2);\n#if IS_CONSTANT_%1 && type_of(P%1) == s64 { #run check_not_below_zero((#insert,scope(call) %2) < 0, ", index, value);
+        print_to_builder(b, "%, %, %, %); }\n", quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)));
+    }
     column_member := ifx p.column then p.column.member else "";
     if p.column && p.column.inside_json column_member = "";    // Not a column of its own.
     print_to_builder(b, "#run check_parameter(type_info(type_of(%1)), T, %2, .%3, %4, %5, %6, %7, %8, %9, ",
@@ -1911,6 +1930,10 @@ append_bind :: (b: *String_Builder, w: *Filter_Walk, p: Filter_Parameter, index:
                 print_to_builder(b, "if !err.kind err = bind_enum_in_json(s, %1, P%2, %3);\n", position, index, quoted(display_text(p.node)));
                 return;
             }
+            if p.unsigned {
+                print_to_builder(b, "if !err.kind err = bind_for_bits(s, %1, P%2, %3, IS_CONSTANT_%2, %4);\n", position, index, p.must_fit, quoted(display_text(p.node)));
+                return;
+            }
             if p.use == .BITS || (p.expected != .INT && p.expected != .FLOAT && p.expected != .ID) {
                 print_to_builder(b, "if !err.kind err = bind_value(s, %1, P%2);\n", position, index);
                 return;
@@ -1923,12 +1946,39 @@ append_bind :: (b: *String_Builder, w: *Filter_Walk, p: Filter_Parameter, index:
                 if p.expected == .INT low, high = integer_range(p.column.value_type);
             }
             print_to_builder(b, "if !err.kind err = bind_number(s, %1, P%2, .%3, %4, %5, %6);\n", position, index, p.use, integer_text(low), high, quoted(label));
-        case .LIST;      print_to_builder(b, "if !err.kind err = bind_list(s, %1, P%2, %3, %4);\n", position, index, p.use == .BITS, p.json_type != null);
+        case .LIST;      print_to_builder(b, "if !err.kind err = bind_list(s, %1, P%2, %3, %4, %5);\n", position, index, p.use == .BITS, p.json_type != null, p.unsigned);
         case .ENUM_TEXT;
             if p.column && p.column.inside_json print_to_builder(b, "if !err.kind err = bind_json_enum(s, %1, P%2, .%3);\n", position, index, p.column.json_enums);
             else                                print_to_builder(b, "if !err.kind err = bind_enum_text(s, %1, P%2);\n", position, index);
         case .JSON;      print_to_builder(b, "if !err.kind err = bind_json(s, %1, P%2, %3);\n", position, index, quoted(tprint("%.%", table_name(type_of_info(w.info)), p.column.name)));
     }
+}
+
+// An integer for a u64's bits. A constant has them right by now: an untyped one of 2^63 or more is the negative s64 of its bits, and one
+// below zero was refused. A variable below zero is no u64, and -0.5 is what no integer equals.
+bind_for_bits :: (s: Sqlite_Stmt, index: int, value: $V, $must_fit: bool, $constant: bool, label: string) -> Sqlite_Error {
+    SHAPE :: #run shape_of(type_info(V));
+    #if SHAPE == .NULLABLE {
+        if value.has_value return bind_for_bits(s, index, value.value, must_fit, constant, label);
+    } else #if (SHAPE == .INT || SHAPE == .VARIANT) && !constant {
+        if is_below_zero(value) {
+            #if must_fit return orm_error(.MISMATCH, tprint("`%` is %, and a u64 is never below zero", label, value));
+            return bind(s, index, -0.5);
+        }
+    }
+    return bind_value(s, index, value);
+}
+
+is_below_zero :: (value: $V) -> bool {
+    SIGNED :: #run is_signed_integer(type_info(V));
+    #if SIGNED return (cast(s64) value) < 0;
+    else       return false;
+}
+
+is_signed_integer :: (t: *Type_Info) -> bool {
+    base := t;
+    while base.type == .VARIANT base = (cast(*Type_Info_Variant) base).variant_of;
+    return base.type == .INTEGER && (cast(*Type_Info_Integer) base).signed;
 }
 
 // A number beside a float32: as the float that one is stored as.
@@ -2018,13 +2068,14 @@ bind_number :: (s: Sqlite_Stmt, index: int, value: $V, $use: Integer_Use, $low: 
 }
 
 // An array as JSON, for `IN (SELECT value FROM json_each(?))`: one parameter however long the list is.
-bind_list :: (s: Sqlite_Stmt, index: int, list: $L, $by_bits: bool, $in_json: bool) -> Sqlite_Error {
+bind_list :: (s: Sqlite_Stmt, index: int, list: $L, $by_bits: bool, $in_json: bool, $unsigned: bool) -> Sqlite_Error {
     b: String_Builder;
     b.allocator = temp;
     append(*b, "[");
     for list {
         if it_index append(*b, ",");
         #if in_json if is_huge_enum(it) return huge_enum_error("a list", cast,no_check(u64) it);
+        #if unsigned { if is_below_zero(it) { append(*b, "-0.5"); continue; } }    // As in bind_for_bits.
         append_json_value(*b, it, by_bits, in_json);
     }
     append(*b, "]");
