@@ -33,7 +33,7 @@ Entry :: struct { name: string; is_folder: bool; }  // a link to a folder may be
     c_fopen    :: (path: *u8, mode: *u8) -> *void #foreign libc_for_disk "fopen";
     c_fread    :: (data: *void, size: u64, count: u64, file: *void) -> u64 #foreign libc_for_disk "fread";
     c_fclose   :: (file: *void) -> s32 #foreign libc_for_disk "fclose";
-    Posix :: #import "POSIX";  // mkdir, getpid, kill and errno, whose use in #run is known to work on both compilers
+    Posix :: #import "POSIX";  // getpid and errno, whose use in #run is known to work on both compilers
 }
 
 PATH_SPACE :: 32 * 1024;
@@ -142,27 +142,6 @@ environment :: (name: string) -> string {
         if !value return "";
         return copy_string(to_string(value));
     }
-}
-
-// Ends every process in the group that a test made for itself and what it started. `process_file` is what the test wrote: see testing/.../process.jai. Nothing to do on
-// Windows, where they go with the test. It's called as soon as the test has ended, so that its number can hardly have gone to another group.
-stop_group :: (process_file: string) {
-    #if OS != .WINDOWS {
-        if !file_exists(process_file) return;
-        text, ok := read_entire_file(process_file);
-        group := ifx ok then group_to_stop(text, this_process()) else 0;
-        if group {
-            KILL :: 9;
-            Posix.kill(cast(s32) -group, KILL);
-        }
-    }
-}
-
-// The group named in a test's file, or 0 for anything that it can't be. A signal to group 0 or 1 would reach this build, or every process there is.
-group_to_stop :: (text: string, this: int) -> int {
-    id := whole_number(trimmed(text));
-    if id <= 1 || id > 0x7fff_ffff || id == this return 0;
-    return id;
 }
 
 // For this process and what it starts.

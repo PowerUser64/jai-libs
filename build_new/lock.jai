@@ -115,8 +115,7 @@ process_is_alive :: (id: int) -> bool {
         code: u32;
         return GetExitCodeProcess(process, *code) == 0 || code == STILL_ACTIVE;
     } else {
-        if Posix.kill(cast(s32) id, 0) == 0 return true;
-        return Posix.errno() != Posix.ESRCH;
+        return process_is_there(id);
     }
 }
 
