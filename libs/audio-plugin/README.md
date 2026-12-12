@@ -292,7 +292,7 @@ Found in Jacket 0.44.0, both the release and the source checkout, with the evide
 
 ## The official Jai compiler
 
-**A part of this library has run there, on linux-x64:** the gain example, built as CLAP, VST3 and LV2 with `build_plugin` and loaded by the test host, and the tests of the core and of the editors without a window. [docs/OFFICIAL_STATUS.md](../../docs/OFFICIAL_STATUS.md) has the latest results. Other plugins, editors in a window, and Windows and macOS haven't been tried there. The trial is in `tests/official/libs/`. Where the compilers need different code, `#if #exists(BUILD_OS)` chooses, since only Jacket has that name:
+**A part of this library has run there, on linux-x64:** the gain example, built as CLAP, VST3 and LV2 with `build_plugin` and loaded by the test host, and the tests of the core and of the editors without a window. A plugin in a project of its own, with jai-libs as a submodule and the `build.jai` from [Quick start](#quick-start), worked as CLAP (its name, parameters, sound and saved state) and as VST3. **A plugin with Faust code that's compiled ahead of time,** as the lowpass and the reverb have, was built there and couldn't be loaded, for want of libm. Its name is in the generated file now, and that hasn't been tried there yet. [docs/OFFICIAL_STATUS.md](../../docs/OFFICIAL_STATUS.md) has the latest results. Other plugins, editors in a window, and Windows and macOS haven't been tried there. The trial is in `tests/official/libs/`. Where the compilers need different code, `#if #exists(BUILD_OS)` chooses, since only Jacket has that name:
 
 | What | Jacket | The official compiler |
 |---|---|---|
