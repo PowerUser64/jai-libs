@@ -29,6 +29,7 @@ else               #load "../../build_new/owned_posix.jai";
     manifests();
     which_ones();
     releases();
+    needed_archives();
     messages();
     words := get_build_options().compile_time_command_line;
     if words.count == 2 && words[0] == "real" really(words[1]);
@@ -241,6 +242,15 @@ manifests :: () {
     check(joined(linked_with(l, true), " ") == "a-b only-there llvm-faust", "what's linked on Windows: %", joined(linked_with(l, true), " "));
     check(joined(linked_with(l, false), " ") == "a-b llvm-faust", "and elsewhere: %", joined(linked_with(l, false), " "));
     for string.["needs = [\"a/b\"]", "archive = \"a/b\"", "version = \"1/2\"", "run = \"a", "run = [\"a\"", "frob = \"a\""] { l, problem = parse_manifest(it); check(problem.count > 0, "%", it); }
+}
+
+needed_archives :: () {
+    before := libraries.count;
+    defer libraries.count = before;
+    for string.["no_such_archive", "pure"] { l: Library; l.name = it; l.folder = tprint("bindings/%", it); if it != "pure" l.archive = it; array_add(*libraries, l); }
+    missing := without_archive(string.["pure", "no_such_archive", "no library"]);
+    check(joined(missing, " ") == "no_such_archive", "only a library that has an archive can miss it: %", missing);
+    check(holds(needs_archives(string.["a", "b"]), "aren't here: a, b. ") && ends(needs_archives(string.["a", "b"]), " - libs a b"), "what to do about it: %", needs_archives(string.["a", "b"]));
 }
 
 releases :: () {

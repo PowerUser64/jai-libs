@@ -174,6 +174,17 @@ linked_with :: (l: Library, on_windows: bool) -> [..] string {
     return with_needs(names);
 }
 
+// Those of the named libraries whose archive isn't here.
+without_archive :: (names: [] string) -> [..] string {
+    missing: [..] string;
+    for names { l := find_library(it); if l && archive_missing(l) array_add(*missing, it); }
+    return missing;
+}
+
+needs_archives :: (names: [] string) -> string {
+    return tprint("it needs archives that aren't here: %. Run: <your Jai compiler> \"%/build_new.jai\" - libs %", joined(names, ", "), repository, joined(names, " "));
+}
+
 // The named libraries, what they need, what those need, and so on.
 with_needs :: (names: [] string) -> [..] string {
     all: [..] string;

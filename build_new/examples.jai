@@ -36,8 +36,13 @@ build_examples :: (l: Library, options: Provide_Options) {
 check_imports :: (l: Library) {
     if archive_missing(l) print("note  % has no archive here, so what its modules say about that may fail the check\n", l.name);
     for string_list: ([] string).[l.run, l.compile] for string_list check_one(tprint("imports of %/examples/%.jai", l.folder, it), example_program(l, it), rules_for_library(l, tests = false));
-    for example: l.example_folders for string_list: ([] string).[example.run, example.compile] for string_list
-        check_one(tprint("imports of %/%.jai", example.folder, it), folder_example_program(example, it), rules_for_example_folder(example));
+    for example: l.example_folders {
+        // This writes nothing, so it doesn't fetch them, as `examples` does. Without them an example doesn't compile, whatever it imports.
+        missing := without_archive(with_needs(example.needs));
+        if missing.count { fail(tprint("imports of %", example.folder), needs_archives(missing)); continue; }
+        for string_list: ([] string).[example.run, example.compile] for string_list
+            check_one(tprint("imports of %/%.jai", example.folder, it), folder_example_program(example, it), rules_for_example_folder(example));
+    }
 
     folders: [..] string;
     array_add(*folders, l.folder);

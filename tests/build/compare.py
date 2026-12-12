@@ -2,7 +2,7 @@
 
     python3 -I tests/build/compare.py <library>...
 
-For each library: `libs` (which downloads), `imports`, `examples` and `test`, each in a run of its own that must exit with 0 and end its results file with a DONE line.
+For each library: `libs` (which downloads), `examples`, `imports` and `test`, each in a run of its own that must exit with 0 and end its results file with a DONE line.
 A binding with a generator also does `generate <library> check`.
 `rejections` follows for a library with programs that must not compile, in parts, each part's reasons checked by check_rejections.
 Then `jacket test`, as the old build runs it. Every @test procedure and every such program must be in both, with the same result, but for those the new
@@ -83,7 +83,7 @@ def program_key(library, folder, path):
     return root.strip("/"), rest
 
 def compare(library):
-    for command in ("libs", "imports", "examples"): new_build(command, library)
+    for command in ("libs", "examples", "imports"): new_build(command, library)   # `examples` fetches what their folders need, and `imports` doesn't
     lines, new_took, printed = new_build("test", library)
     new = {}
     for line in lines:
