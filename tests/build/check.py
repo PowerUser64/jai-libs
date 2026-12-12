@@ -1439,6 +1439,14 @@ def rejections():
     ran, results = run()
     check(ran.code != 0 and "0 failed" in results.read_text() and "2 rejected for reasons still to be checked" in results.read_text(), "two programs are rejected", ran.out)
     right("each for its own reason", results, 2)
+    # The other forms of a text, with the same output: the reader takes the text from the file.
+    two = (bad / "two.jai").read_text()
+    def says(text): write(bad / "two.jai", two.replace('"unknown identifier `nonsense`"', f'"{text}"'))
+    for text in ("error[unknown-identifier]: unknown identifier `nonsense`", "error[unknown-identifier]: unknown", "two.jai:2:14: error[unknown-identifier]: unknown identifier `nonsense`"):
+        says(text); right(f"a text such as {text}", results, 2)
+    for text in ("error[call-mismatch]: unknown identifier `nonsense`", "error[unknown-identifier]: unknown identifier `sense`", "two.jai:3:14: error[unknown-identifier]: unknown identifier `nonsense`", "one.jai:2:14: error[unknown-identifier]: unknown"):
+        says(text); wrong(f"not {text}", results, "the compiler should say")
+    write(bad / "two.jai", two)
     whole = log.read_text()
     for part in ("1/2", "2/2"):
         ran, part_results = run(part)

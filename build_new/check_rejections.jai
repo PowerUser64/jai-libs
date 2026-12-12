@@ -90,12 +90,13 @@ check_reason :: (repository: string, name: string, parts: [] Part) -> problem: s
     if !found       return "it isn't in the output";
     if !found.ended return "its part of the output doesn't end: the rest was lost";
     kind := ifx h.must_not_compile then "rror" else "arning";
-    // The text can be a whole line of the compiler's, as in `bad.jai:4:6: error[mismatch]: ...`. Then the error has to be at that place too.
+    // The text can be a whole line of the compiler's, as in `bad.jai:4:6: error[mismatch]: ...`. Then the error has to be at that place too. Or it begins with the code, as in `error[mismatch]: ...`, and the
+    // place doesn't matter.
     wanted, _, has_place := message_of(want, kind);
     if !has_place wanted, _, has_place = message_of(tprint("%:", want), kind);   // up to the code, with no message
     for messages_in(found.text, kind) {
         if !has_place && holds(it.text, want) return "";
-        if has_place && wanted.place.count && is_at(it.place, wanted.place) && it.what == wanted.what && holds(it.text, wanted.text) return "";
+        if has_place && (!wanted.place.count || is_at(it.place, wanted.place)) && it.what == wanted.what && holds(it.text, wanted.text) return "";
     }
     return tprint("the compiler should say \"%1\", and said:\n%2", want, found.text);
 }
