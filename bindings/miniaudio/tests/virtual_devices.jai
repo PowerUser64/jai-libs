@@ -2,7 +2,8 @@
 // played has to come back with the right pitch and level, through miniaudio, the system's client library and the server.
 //
 // Skipped unless tests/virtual/run.sh started this, which makes the server and the devices, and sets MINIAUDIO_VIRTUAL. CI does that.
-// Before it opens a device, each test checks that it's one of those two by name, so that nothing here can be heard.
+// Before anything else, each test proves that it talks to that server and to no other, such as the one of a desktop: see `open_pulse`. Without the
+// proof it fails, and has opened nothing and changed nothing.
 #import "Basic";
 #import "File";
 #import "Math";
@@ -131,27 +132,51 @@ Devices :: struct {
     sinks, sources: [] Miniaudio_Device_Info;
 }
 
-// Two null sinks with their monitors and a silent source, and nothing else: with any other device there, this isn't the server from run.sh.
+// The only place where run.sh's server listens, in the folder that it made.
+virtual_server :: () -> string { return tprint("unix:%/run/pulse/native", virtual_folder()); }
+
+// The secret that run.sh made for this run, or "".
+virtual_secret :: () -> string {
+    text, ok := read_entire_file(tprint("%/secret", virtual_folder()), log_errors = false,, temp);
+    if !ok || text.count != 32 return "";
+    return text;
+}
+
+// Connects to run.sh's server, and proves that it is:
+// - PULSE_SERVER names the socket in run.sh's own folder. libpulse then tries no other. This is checked before it connects.
+// - A sink of the server is named after the secret in that folder, which only the server from there can know.
+// - All devices are of the kind that's made there.
 open_pulse :: (t: *Test) -> Devices, bool {
     p: Devices;
+    secret := virtual_secret();
+    if !expect(secret != "", "no secret in MINIAUDIO_VIRTUAL: nothing is connected to") return p, false;
+    if !expect(environment_variable("PULSE_SERVER") == virtual_server(), "PULSE_SERVER isn't run.sh's: nothing is connected to") return p, false;
     error: Miniaudio_Error;
     p.audio, error = open_miniaudio(.PULSEAUDIO);
     if !expect(error.kind == .NONE, error_text(error)) return p, false;
-    e1, e2: Miniaudio_Error;
-    p.sinks, e1 = playback_devices(*p.audio);
-    p.sources, e2 = capture_devices(*p.audio);
-    expect(e1.kind == .NONE, error_text(e1));
-    expect(e2.kind == .NONE, error_text(e2));
-    ours := true;
+    listed := list_devices(t, *p);
+    if !listed return p, false;
+    ours := find_virtual(p.sinks, tprint("jai-libs-proof-%", secret)) != null;
     for p.sinks if !Str.begins_with(it.name, "jai-libs-") ours = false;
     for p.sources if !Str.begins_with(it.name, "jai-libs-") && !Str.begins_with(it.name, "Monitor of jai-libs-") ours = false;
     if !find_virtual(p.sinks, SINK) || !find_virtual(p.sinks, OTHER_SINK) ours = false;
     if !find_virtual(p.sources, SILENCE) ours = false;
     if !find_virtual(p.sources, MONITOR) || !find_virtual(p.sources, OTHER_MONITOR) ours = false;
+    if !expect(ours, "this isn't run.sh's server: nothing is opened") return p, false;
+    return p, true;
+}
+
+// The devices as they are now, instead of those from before.
+list_devices :: (t: *Test, p: *Devices) -> bool {
+    free_devices(p.sinks);
+    free_devices(p.sources);
+    p.sinks, p.sources = .[], .[];
+    e1, e2: Miniaudio_Error;
+    p.sinks, e1 = playback_devices(*p.audio);
+    p.sources, e2 = capture_devices(*p.audio);
     for p.sinks log(t, "sink \"%\"%", it.name, ifx it.is_default then ", the default" else "");
     for p.sources log(t, "source \"%\"%", it.name, ifx it.is_default then ", the default" else "");
-    if !expect(ours, "other devices than run.sh's: nothing is opened") return p, false;
-    return p, true;
+    return expect(e1.kind == .NONE, error_text(e1)) && expect(e2.kind == .NONE, error_text(e2));
 }
 
 close_devices :: (p: *Devices) {
@@ -263,8 +288,9 @@ pulseaudio_lists_devices :: (t: *Test) {
     expect(find_virtual(p.sinks, SINK).is_default);
     expect(!find_virtual(p.sinks, OTHER_SINK).is_default);
     expect(find_virtual(p.sources, SILENCE).is_default);
-    for source: p.sources {
-        formats, error := native_formats(*p.audio, .CAPTURE, *source);
+    // Not all that are listed: another test takes one away, and it can be gone by now.
+    for string.[MONITOR, OTHER_MONITOR, SILENCE] {
+        formats, error := native_formats(*p.audio, .CAPTURE, find_virtual(p.sources, it));
         defer array_free(formats);
         expect(error.kind == .NONE, error_text(error));
         expect_equal(formats.count, 1);
@@ -321,12 +347,19 @@ pulseaudio_refuses_what_isnt_there :: (t: *Test) {
 // closed.
 pulseaudio_device_goes_away :: (t: *Test) {
     if !virtual_folder() skip(t, "not started by tests/virtual/run.sh");
-    result, module := run_command("pactl", "load-module", "module-null-sink", "sink_name=jai_libs_unplugged", "sink_properties=device.description=jai-libs-unplugged", capture_and_return_output = true,, temp);
-    require(result.type == .EXITED && result.exit_code == 0, "pactl couldn't make a sink");
-    number := Str.trim(module);
     p, ok := open_pulse(t);
     defer close_devices(*p);
     require(ok);
+    // Only now that the server is known, and with its address, so that pactl can't go anywhere else either.
+    server := copy_string(tprint("--server=%", virtual_server()));
+    defer free(server);
+    result, module := run_command("pactl", server, "load-module", "module-null-sink", "sink_name=jai_libs_unplugged", "sink_properties=device.description=jai-libs-unplugged", capture_and_return_output = true,, temp);
+    require(result.type == .EXITED && result.exit_code == 0, "pactl couldn't make a sink");
+    number := copy_string(Str.trim(module));
+    defer free(number);
+    plugged := true;
+    defer if plugged run_command("pactl", server, "unload-module", number);
+    require(list_devices(t, *p));
     sink := find_virtual(p.sinks, "jai-libs-unplugged");
     require(sink != null, "the new sink isn't listed");
     tone := Tone.{frequencies = .[1000, 1000], levels = .[0.1, 0.1], rate = VIRTUAL_RATE};
@@ -337,7 +370,8 @@ pulseaudio_device_goes_away :: (t: *Test) {
     require(error.kind == .NONE, error_text(error));
     require(wait_for(*tone.calls, 10), "it never played");
 
-    result = run_command("pactl", "unload-module", number);
+    result = run_command("pactl", server, "unload-module", number);
+    plugged = false;
     expect(result.type == .EXITED && result.exit_code == 0, "pactl couldn't take the sink away");
     sleep_milliseconds(500);
     calls := tone.calls;
@@ -367,6 +401,9 @@ alsa_plays_and_records_exactly :: (t: *Test) {
     folder := virtual_folder();
     if !folder skip(t, "not started by tests/virtual/run.sh");
     require(environment_variable("ALSA_CONFIG_PATH") == tprint("%/alsa.conf", folder), "ALSA would use the system's devices");
+    config, config_ok := read_entire_file(tprint("%/alsa.conf", folder), log_errors = false,, temp);
+    secret := virtual_secret();
+    require(config_ok && secret != "" && Str.contains(config, secret), "this isn't run.sh's ALSA configuration");
 
     Ramp :: struct { frames: s64; wrong: s64; silent: s64; }
     ramp :: (frame: s64) -> s16 { return cast(s16) ((frame % 20000) + 1); }
@@ -445,11 +482,22 @@ alsa_plays_and_records_exactly :: (t: *Test) {
 // ---- A cable ---------------------------------------------------------------------------------------------------------
 
 // A playback device and a recording device that gives back what's played: on Windows and macOS a driver that CI installs when it's asked to
-// (see .github/virtual-cable/), and on Linux a sink of run.sh's. The names of its two ends are in MINIAUDIO_CABLE_SINK and MINIAUDIO_CABLE_SOURCE, or how
-// they begin, as WinMM cuts names off. Nothing else is opened. With each backend, one after another, as they share the cable.
-#if OS == .WINDOWS      CABLE_BACKENDS :: Miniaudio_Backend.[.WASAPI, .DSOUND, .WINMM];
-else #if OS == .MACOS   CABLE_BACKENDS :: Miniaudio_Backend.[.COREAUDIO];
-else                    CABLE_BACKENDS :: Miniaudio_Backend.[.PULSEAUDIO];
+// (see .github/virtual-cable/), and on Linux a sink of run.sh's. Only with MINIAUDIO_CABLE set. The names of its ends are here and not in the
+// environment, so that nothing that can be heard is ever opened. They're how the names begin, as WinMM cuts them off after 31 characters. With each
+// backend, one after another, as they share the cable.
+#if OS == .WINDOWS {
+    CABLE_BACKENDS :: Miniaudio_Backend.[.WASAPI, .DSOUND, .WINMM];
+    CABLE_SINK   :: "Speakers (VB-Audio Virtual Cabl"; // VB-CABLE
+    CABLE_SOURCE :: "CABLE Output (VB-Audio Virtual ";
+} else #if OS == .MACOS {
+    CABLE_BACKENDS :: Miniaudio_Backend.[.COREAUDIO];
+    CABLE_SINK   :: "jai-libs-cable 2ch"; // BlackHole, built under this name
+    CABLE_SOURCE :: "jai-libs-cable 2ch";
+} else {
+    CABLE_BACKENDS :: Miniaudio_Backend.[.PULSEAUDIO];
+    CABLE_SINK   :: "jai-libs-cable";
+    CABLE_SOURCE :: "Monitor of jai-libs-cable";
+}
 
 Cable :: struct {
     backend: Miniaudio_Backend;
@@ -460,23 +508,19 @@ Cable :: struct {
 open_cable :: (t: *Test, backend: Miniaudio_Backend) -> Cable, bool {
     c: Cable;
     c.backend = backend;
-    error: Miniaudio_Error;
-    c.devices.audio, error = open_miniaudio(backend);
-    if !expect(error.kind == .NONE, error_text(error)) return c, false;
-    e1, e2: Miniaudio_Error;
-    c.devices.sinks, e1 = playback_devices(*c.devices.audio);
-    c.devices.sources, e2 = capture_devices(*c.devices.audio);
-    expect(e1.kind == .NONE, error_text(e1));
-    expect(e2.kind == .NONE, error_text(e2));
-    sink, source := environment_variable("MINIAUDIO_CABLE_SINK"), environment_variable("MINIAUDIO_CABLE_SOURCE");
-    for * c.devices.sinks {
-        log(t, "sink \"%\"%", it.name, ifx it.is_default then ", the default" else "");
-        if Str.begins_with(it.name, sink) c.sink = it;
+    #if OS == .LINUX {
+        // The server has to be run.sh's, as for the other tests.
+        ours: bool;
+        c.devices, ours = open_pulse(t);
+        if !ours return c, false;
+    } else {
+        error: Miniaudio_Error;
+        c.devices.audio, error = open_miniaudio(backend);
+        if !expect(error.kind == .NONE, error_text(error)) return c, false;
+        if !list_devices(t, *c.devices) return c, false;
     }
-    for * c.devices.sources {
-        log(t, "source \"%\"%", it.name, ifx it.is_default then ", the default" else "");
-        if Str.begins_with(it.name, source) c.source = it;
-    }
+    for * c.devices.sinks if Str.begins_with(it.name, CABLE_SINK) c.sink = it;
+    for * c.devices.sources if Str.begins_with(it.name, CABLE_SOURCE) c.source = it;
     if !expect(c.sink != null && c.source != null, "an end of the cable isn't listed: nothing is opened") return c, false;
     return c, true;
 }
@@ -502,7 +546,7 @@ check_playing_keeps_time :: (t: *Test, c: *Cable) {
 }
 
 a_cable_gives_back_what_is_played :: (t: *Test) {
-    if !environment_variable("MINIAUDIO_CABLE_SINK") || !environment_variable("MINIAUDIO_CABLE_SOURCE") skip(t, "no virtual cable");
+    if !environment_variable("MINIAUDIO_CABLE") skip(t, "no virtual cable");
     for backend: CABLE_BACKENDS {
         c, ok := open_cable(t, backend);
         defer close_devices(*c.devices);

@@ -63,7 +63,7 @@ jobs:
       - name: Play and record through the cable
         timeout-minutes: 8
         working-directory: bindings/miniaudio
-        env: {MINIAUDIO_CABLE_SINK: "CABLE Input", MINIAUDIO_CABLE_SOURCE: "CABLE Output"}
+        env: {MINIAUDIO_CABLE: "yes"}
         run: |
           jacket test --no-capture --exact a_cable_gives_back_what_is_played 2>&1 | Tee-Object out.txt
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -113,7 +113,7 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 8
         working-directory: bindings/miniaudio
-        env: {MINIAUDIO_CABLE_SINK: "jai-libs-cable 2ch", MINIAUDIO_CABLE_SOURCE: "jai-libs-cable 2ch"}
+        env: {MINIAUDIO_CABLE: "yes"}
         run: |
           jacket test --no-capture --exact a_cable_gives_back_what_is_played 2>&1 | tee out.txt
           grep -qE 'PASS .* a_cable_gives_back_what_is_played' out.txt || { echo "::error::the test didn't pass"; exit 1; }
