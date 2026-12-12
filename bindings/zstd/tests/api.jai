@@ -397,3 +397,16 @@ errors_print_readably :: (t: *Test) {
     printed := tprint("%", error);
     expect(contains(printed, "CORRUPTED"), printed);
 } @test
+
+// The experimental parameters are other names for enum members in C. Until 1.6.0-1 they were typed s32 here, so that this needed a cast.
+raw_experimental_parameters_need_no_cast :: (t: *Test) {
+    cctx := C.ZSTD_createCCtx();
+    defer C.ZSTD_freeCCtx(cctx);
+    expect(C.ZSTD_isError(C.ZSTD_CCtx_setParameter(cctx, C.ZSTD_c_format, 1)) == 0);
+    value: s32;
+    expect(C.ZSTD_isError(C.ZSTD_CCtx_getParameter(cctx, C.ZSTD_c_format, *value)) == 0);
+    expect_equal(value, 1);
+} @test
+
+// `continue` is a reserved word, so the raw module calls it `_continue`. C's name is there too.
+#assert C.ZSTD_EndDirective._continue == .ZSTD_e_continue && cast(u32) C.ZSTD_EndDirective._continue == 0;

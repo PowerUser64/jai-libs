@@ -78,6 +78,8 @@ Jacket and a platform linker, as for [ggml](../ggml/README.md#what-you-need): on
 
 **The raw C API**: `C :: #import "whisper/c";`, whisper.h plus three calls of this binding (`whisper_jai_*`) that take pointers where whisper.h passes big structs by value.
 
+**Changed after 1.9.6:** `C.ggml_tensor.ggml_backend_buffer` is `C.ggml_backend_buffer`, as in C.
+
 ## How it was checked
 
 Against upstream's own `whisper-cli`, built in a scratch folder from the same release with its bundled ggml (identical to ggml 1.0.0) and `GGML_CPU_ALL_VARIANTS`, with the same model, recording and 4 threads ([tests/golden.jai](tests/golden.jai) has its output and the commands):

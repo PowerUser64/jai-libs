@@ -104,6 +104,8 @@ Things worth knowing:
 
 The allocator procedure itself doesn't change: none of its parameters is a callback. Nor does code that passes `null`, or uses only this module's own procedures.
 
+**Changed after 2.33-1: one name.** The feature tag `case` is `._case` in the raw module, because `case` is a reserved word that the official Jai compiler doesn't take as a name. C's own name, `.KBTS_FEATURE_TAG_case`, works as before. The features you give to this module's own procedures are text, such as `"case"`, and don't change.
+
 ### Upstream's limits
 
 From kb_text_shape's own documentation: no hinting; no explicit bidi controls (U+202A to U+202E, U+2066 to U+2069 are ignored); no shaping for Zawgyi, the Syriac abbreviation mark, or (probably) Egyptian hieroglyphs; no dictionary-based word breaks for CJK; Indic fonts must use the v2 shaping model (`dev2`, not `deva`); no Windows 3.1 Arabic fonts or Thai/Lao PUA fonts; no `stch`. Vertical text isn't offered by its shaping API.

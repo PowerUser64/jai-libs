@@ -8,6 +8,7 @@
 #import "String";
 #import "File";
 #import "Bindings_Generator";
+#load "../../../tools/reserved_names.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 main :: () {
@@ -24,26 +25,29 @@ main :: () {
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/zstd.h", "vendor/include/zdict.h", "vendor/include/zstd_errors.h");
     array_add(*o.extra_clang_arguments, "-DZSTD_STATIC_LINKING_ONLY", "-DZDICT_STATIC_LINKING_ONLY");
-    o.footer = "#scope_file\n#import \"Math\"; // S32_MAX\n#load \"link.jai\";\n";
+    o.footer = "#scope_file\n#load \"link.jai\";\n";
     if !generate_bindings(o, "c/module.jai") exit(1);
     fix_ternaries("c/module.jai");
     fix_constants("c/module.jai");
+    rename_reserved_names_in_file("c/module.jai");
     Translate.translate_generated_file("c/module.jai");
 }
 
-// The generator copies C's `?:` in macro constants, which Jai spells `ifx`. zstd has one, ZSTD_HASHLOG_MAX; any other
-// stops this script, so that a new one is looked at rather than broken.
+// C's `?:` in macro constants is `ifx` in Jai. zstd has one whose type matters, ZSTD_HASHLOG_MAX. A `?:` that the generator leaves as it
+// is stops this script, so that it's looked at rather than broken.
 fix_ternaries :: (path: string) {
     text, ok := read_entire_file(path);
     if !ok {
         print("cannot read %\n", path);
         exit(1);
     }
-    FROM :: "ZSTD_HASHLOG_MAX :: (ZSTD_WINDOWLOG_MAX < 30) ? ZSTD_WINDOWLOG_MAX : 30;";
-    TO :: "ZSTD_HASHLOG_MAX :: ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30;";
-    text = replace(text, FROM, TO);
-    // C's null procedures come out as integers.
-    text = replace(text, "ZSTD_defaultCMem: ZSTD_customMem : .{(0), (0), (0)};", "ZSTD_defaultCMem: ZSTD_customMem : .{};");
+    FROM :: "ZSTD_HASHLOG_MAX :: ifx (ZSTD_WINDOWLOG_MAX < 30) then ZSTD_WINDOWLOG_MAX else 30;";
+    if !contains(text, FROM) {
+        print("expected \"%\" in the output\n", FROM);
+        exit(1);
+    }
+    // An int in C. Without a cast, an ifx of two whole numbers may have another type on the official compiler.
+    text = replace(text, FROM, "ZSTD_HASHLOG_MAX :: cast(s32) (ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30);");
     for line: split(text, "\n") {
         code := line;
         comment := find_index_from_left(code, "//");

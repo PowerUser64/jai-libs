@@ -132,6 +132,11 @@ JIT-compiled code finds libc by itself; for your own `#c_call` procedures use `j
 
 The C API isn't visible from a plain import. Write `C :: #import "llvm-faust/c";`, which is the module this one uses, so handles pass straight to it. LLVM's prefix is dropped: `LLVMBuildFreeze` is `C.BuildFreeze`. `C` covers Core, Analysis, BitReader, BitWriter, Comdat, DebugInfo, Disassembler, Error, ErrorHandling, ExecutionEngine (MCJIT), IRReader, LLJIT, LLJITUtils, Linker, Object, Orc, OrcEE, Support, Target, TargetMachine and PassBuilder. `lto.h` isn't bound, since upstream ships libLTO only as a shared library.
 
+**Changed after 23.1.3-3,** in the raw module:
+
+- Parameters that had the name of their own type have another: `ContextRef` is `Context`, and `Linkage`, `UnnamedAddr`, `ChecksumKind` and `CodeModel` have `The` in front. Only calls that name them have to change: `C.SetLinkage(g, Linkage = l)` is `C.SetLinkage(g, TheLinkage = l)`.
+- Some enum values print a shorter name: `C.AtomicOrdering.AtomicOrderingAcquire` prints `Acquire`. Both names work in code.
+
 Importing plainly is safe alongside other libraries: types are prefixed `Llvm_`, anything callable with no arguments is prefixed `llvm_`, and the rest overloads on its first parameter.
 
 ## C++ runtime

@@ -96,6 +96,11 @@ shared: [32] u8;
 C.crypto_scalarmult(shared.data, my_secret.data, their_public.data);
 ```
 
+**Changed after 1.0.22-1:**
+
+- The limits `C.crypto_pwhash_PASSWD_MAX` and `C.crypto_pwhash_OPSLIMIT_MAX`, their `argon2i` and `argon2id` versions, and `C.crypto_pwhash_scryptsalsa208sha256_OPSLIMIT_MAX` are `u32`, as in C. They were plain numbers. **Arithmetic with them wraps at 32 bits,** so `C.crypto_pwhash_PASSWD_MAX + 1` is 0, without an error: write `cast(int) C.crypto_pwhash_PASSWD_MAX + 1`.
+- `C._sodium_alloc_init` and `C._sodium_runtime_get_cpu_features` are gone. They're internal to libsodium, and `sodium_init` calls what they did. `C.sodium_runtime_has_avx2` and the others like it say what the CPU has.
+
 ### Using it at compile time
 
 With `lib/linux-x64/libsodium.so` in place, which comes with the published archive, compile-time code can hash: `HASH :: #run blake2b("...")` works, and the final program still links the static archive, with no shared library at run time. Without that file, `#run` gives a clear error, and can't silently load a system `libsodium`, which may be another version. `tools/make_shared.jai` makes the file for the host. Only linux-x64 has one.

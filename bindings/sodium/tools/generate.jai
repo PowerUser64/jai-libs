@@ -56,11 +56,41 @@ main :: () {
     {
         text, ok := read_entire_file(OUTPUT);
         if !ok exit(1);
-        if !write_entire_file(OUTPUT, Translate.translate_generated(text, OUTPUT)) exit(1);
+        if !write_entire_file(OUTPUT, Translate.translate_generated(type_constants(text), OUTPUT)) exit(1);
     }
     if found_globals != EXTERN_GLOBALS.count {
         print("error: expected % extern globals, found %; check the headers\n", EXTERN_GLOBALS.count, found_globals);
         exit(1);
     }
     print("wrote %\n", OUTPUT);
+}
+
+// Limits that are unsigned in C and that the generator writes without a type. A variable made from one would be an s64, which a u64 parameter doesn't take.
+UNSIGNED_CONSTANTS :: string.[
+    "u64 crypto_aead_chacha20poly1305_IETF_MESSAGEBYTES_MAX", "u64 crypto_stream_chacha20_IETF_MESSAGEBYTES_MAX", "u64 crypto_pwhash_BYTES_MAX",
+    "u64 crypto_pwhash_argon2i_MEMLIMIT_MAX", "u64 crypto_pwhash_argon2id_MEMLIMIT_MAX",
+    "u32 crypto_box_curve25519xsalsa20poly1305_ZEROBYTES", "u32 crypto_secretbox_xsalsa20poly1305_ZEROBYTES",
+];
+
+type_constants :: (text: string) -> string {
+    lines := split(text, "\n");
+    for constant: UNSIGNED_CONSTANTS {
+        type := slice(constant, 0, 3);
+        name := slice(constant, 4, constant.count - 4);
+        done := false;
+        for * line: lines {
+            found, left, rest := split_from_left(line.*, " :: ");
+            if !found || left != name continue;
+            end := find_index_from_left(rest, ";");
+            if end <= 0 || !is_digit(rest[0]) break;
+            line.* = tprint("% :: cast(%) (%)%", name, type, slice(rest, 0, end), slice(rest, end, rest.count - end));
+            done = true;
+            break;
+        }
+        if !done {
+            print("expected % as a plain number in the output\n", name);
+            exit(1);
+        }
+    }
+    return join(..lines, separator = "\n");
 }
