@@ -135,8 +135,14 @@ for lib in $tried; do
             notice_text="archives/$name-linux-x64.tar.gz is from https://github.com/PowerUser64/jai-libs/releases/tag/$name-$version"
         fi
         python3 "$work/.github/exec-stack/check.py" "$work/unpacked/$library" > /dev/null || die "$library asks for an executable stack"
-        tar -c --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 --mode=644 -C "$work/unpacked" "$library" | gzip -9n > "$kit/archives/$name-linux-x64.tar.gz"
-        echo "$(sha256sum "$work/unpacked/$library" | cut -d' ' -f1)  $library, $from_text" >> "$kit/archives/FROM.txt"
+        # Packing the large ones takes a minute each, so what was packed is kept beside the downloads, by the library's checksum.
+        packed="$cache/packed-$(sha256sum "$work/unpacked/$library" | cut -d' ' -f1).tar.gz"
+        if ! [ -f "$packed" ] || [ "$(tar -xzOf "$packed" "$library" | sha256sum | cut -d' ' -f1)" != "$(sha256sum "$work/unpacked/$library" | cut -d' ' -f1)" ]; then
+            tar -c --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 --mode=644 -C "$work/unpacked" "$library" | gzip -9n > "$packed.part" && mv "$packed.part" "$packed"
+        fi
+        cp "$packed" "$kit/archives/$name-linux-x64.tar.gz"
+        command rm "$work/unpacked/$library"
+        echo "$(tar -xzOf "$packed" "$library" | sha256sum | cut -d' ' -f1)  $library, $from_text" >> "$kit/archives/FROM.txt"
         echo "    $notice_text" >> "$notice"
     fi
     (cd "$kit" && find "libs/$name" -type f | grep -iE 'licen|copying|notice|OFL' | sort | sed 's/^/    /') >> "$notice" || true
