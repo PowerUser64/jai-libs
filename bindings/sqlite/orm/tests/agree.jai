@@ -1,0 +1,489 @@
+// A filter has to find the rows that the same expression is true for in Jai, whatever a column's value looks like in SQLite: as JSON, as a
+// name, as the bits of a u64, or as a float64 that is a float32.
+
+Agree_Size  :: enum u8 { SMALL :: 3; LARGE :: 1; MIDDLE :: 2; }                // Neither the names nor the order here are the numbers' order.
+Agree_Top   :: enum u64 { NONE; ONE; TOP :: 0x8000_0000_0000_0000; ALL :: 0xffff_ffff_ffff_ffff; }
+Agree_Bits  :: enum_flags u64 { A; B; TOP :: 0x8000_0000_0000_0000; }
+Agree_Ratio :: #type,distinct float32;
+
+Agree_Inside :: struct {
+    f: float32;
+    g: float32;
+    d: float64;
+    n: s64;
+    size: Agree_Size;
+    number: Agree_Size; @json(as_number)
+    top: Agree_Top;
+    text: string;
+    on: bool;
+}
+
+Agree :: struct @table(agrees) {
+    id: s64; @primary_key
+    f: float32;
+    g: float32;
+    ratio: Agree_Ratio;
+    d: float64;
+    n: s64;
+    small: s8;
+    size: Agree_Size;
+    top: Agree_Top;
+    bits: Agree_Bits;
+    text: string;
+    on: bool;
+
+    v: Agree_Inside;         @json
+    js_f: float32;           @json
+    js_d: float64;           @json
+    js_n: s64;               @json
+    js_text: string;         @json
+    js_on: bool;             @json
+    js_small: u8;            @json
+    js_size: Agree_Size;     @json
+}
+
+AGREE_FLOATS  :: float32.[0, 0.1, -0.1, 0.2, 0.3, 1.5, -3, 16777216, 4294967296, 1.0e-30, 3.4e38, 0.33333334, 1.1920929e-7];
+AGREE_NUMBERS :: s64.[0, 9, 10, 100, -1, -10, 5, 0x7fff_ffff_ffff_ffff, -0x7fff_ffff_ffff_ffff, 16777217];
+AGREE_TEXTS   :: string.["", "abc", "ab", "Z", "a", "\"", "10", "9", "true", "null", "\\n", "a\nb"];
+
+agree_rows :: () -> [] Agree {
+    rows := NewArray(60, Agree,, temp);
+    for * rows {
+        i := it_index;
+        it.id = i + 1;
+        it.f = AGREE_FLOATS[i % AGREE_FLOATS.count];
+        it.g = AGREE_FLOATS[(i / 2) % AGREE_FLOATS.count];
+        it.ratio = xx it.f;
+        it.d = ifx i % 3 then cast(float64) it.f else 0.1;
+        it.n = AGREE_NUMBERS[i % AGREE_NUMBERS.count];
+        it.small = cast(s8) (i * 4 - 120);
+        it.size = Agree_Size.[.SMALL, .LARGE, .MIDDLE][i % 3];
+        it.top = Agree_Top.[.NONE, .ONE, .TOP, .ALL][i % 4];
+        it.bits = Agree_Bits.[0, .A, .TOP, .A | .TOP, .B][i % 5];
+        it.text = AGREE_TEXTS[i % AGREE_TEXTS.count];
+        it.on = i % 2 == 0;
+        it.v = .{it.f, it.g, it.d, it.n, it.size, it.size, it.top, it.text, it.on};
+        it.js_f = it.f;
+        it.js_d = it.d;
+        it.js_n = it.n;
+        it.js_text = it.text;
+        it.js_on = it.on;
+        it.js_small = cast(u8) (i * 4);
+        it.js_size = it.size;
+    }
+    return rows;
+}
+
+agree_db :: (rows: [] Agree) -> Sqlite_Db {
+    db := memory_db();
+    create_table(db, Agree);
+    err := insert_many(db, rows);
+    assert(err.kind == .NONE, "%", err.message);
+    return db;
+}
+
+// What is after `#code`, for #insert.
+#import "Compiler";
+#import "Sort";
+Print :: #import "Program_Print";
+inside_code :: (code: Code) -> Code {
+    node := compiler_get_nodes(code);
+    while node.kind == .DIRECTIVE_CODE node = (cast(*Code_Directive_Code) node).expression;
+    return compiler_get_code(node);
+}
+
+// The call, for the test's own scope, where the filter's names are.
+count_code :: (filter: Code) -> string {
+    b: String_Builder;
+    Print.print_expression(*b, compiler_get_nodes(inside_code(filter)));
+    return tprint("count(db, Agree, #code %);", builder_to_string(*b));
+}
+
+// How many rows `filter` finds, and for how many of them it's true in Jai.
+agree :: (t: *Test, db: Sqlite_Db, rows: [] Agree, $filter: Code, loc := #caller_location, call := #caller_code) #expand {
+    CONDITION :: #run inside_code(filter);
+    expected := 0;
+    for rows {
+        holds: bool = #insert CONDITION;
+        if holds expected += 1;
+    }
+    found, err := #insert,scope(call) #run count_code(filter);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message, loc = loc);
+    expect_equal(found, expected, filter_sql(Agree, filter), loc = loc);
+}
+
+// With the Jai for it, where that is written differently.
+agree_as :: (t: *Test, db: Sqlite_Db, rows: [] Agree, $filter: Code, $jai: Code, loc := #caller_location, call := #caller_code) #expand {
+    CONDITION :: #run inside_code(jai);
+    expected := 0;
+    for rows {
+        holds: bool = #insert CONDITION;
+        if holds expected += 1;
+    }
+    found, err := #insert,scope(call) #run count_code(filter);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message, loc = loc);
+    expect_equal(found, expected, filter_sql(Agree, filter), loc = loc);
+}
+
+// The first row of an order, and the last, by what is in them.
+agree_order :: (t: *Test, db: Sqlite_Db, rows: [] Agree, $value: Code, loc := #caller_location, call := #caller_code) #expand {
+    VALUE :: #run inside_code(value);
+    sorted_rows, err := select(db, Agree, order_by = value);
+    defer free_rows(sorted_rows);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message, loc = loc);
+    expect_equal(sorted_rows.count, rows.count, loc = loc);
+    for i: 1..sorted_rows.count - 1 {
+        it := sorted_rows[i - 1];
+        before := #insert VALUE;
+        it = sorted_rows[i];
+        after := #insert VALUE;
+        if !expect(before <= after, tprint("% before %", before, after), loc = loc) break;
+    }
+}
+
+values_in_json_compare_as_in_jai :: (t: *Test) {
+    rows := agree_rows();
+    db := agree_db(rows); defer close(*db);
+    for x: AGREE_NUMBERS {
+        agree(t, db, rows, #code it.js_n == x);
+        agree(t, db, rows, #code it.js_n < x);
+        agree(t, db, rows, #code it.v.n >= x);
+        agree(t, db, rows, #code it.js_n != x && it.n != x);
+        agree_as(t, db, rows, #code between(it.js_n, 5, x), #code it.js_n >= 5 && it.js_n <= x);
+        agree_as(t, db, rows, #code in(it.js_n, s64.[7, x]), #code it.js_n == 7 || it.js_n == x);
+    }
+    for x: AGREE_TEXTS {
+        agree(t, db, rows, #code it.js_text == x);
+        agree(t, db, rows, #code it.v.text != x);
+        agree_as(t, db, rows, #code length(it.js_text) > length(x), #code it.js_text.count > x.count);
+        agree_as(t, db, rows, #code length(it.v.text) == length(x), #code it.v.text.count == x.count);
+        agree_as(t, db, rows, #code coalesce(it.js_text, "?") == x, #code it.js_text == x);
+        agree_as(t, db, rows, #code contains_text(it.js_text, x), #code !x || contains(to_lower_copy(it.js_text,, temp), to_lower_copy(x,, temp)));
+        agree_as(t, db, rows, #code it.js_text == sql("%x"), #code it.js_text == x);
+        agree_as(t, db, rows, #code sql("%x") != it.js_text, #code it.js_text != x);
+    }
+    agree(t, db, rows, #code it.js_on);
+    agree(t, db, rows, #code it.js_on == it.on && it.v.on);
+    agree(t, db, rows, #code it.js_small > 100);
+    agree_as(t, db, rows, #code it.js_small + it.small > 10, #code cast(s64) it.js_small + it.small > 10);
+    agree(t, db, rows, #code it.js_size == .LARGE || it.v.size == .SMALL);
+    agree_as(t, db, rows, #code abs(it.js_n + 1) == 9, #code it.js_n == 8 || it.js_n == -10);
+} @test
+
+// A float32 is the same one in a column, in JSON and in the program.
+float32_compares_as_in_jai :: (t: *Test) {
+    rows := agree_rows();
+    db := agree_db(rows); defer close(*db);
+    for x: AGREE_FLOATS {
+        agree(t, db, rows, #code it.f == x);
+        agree(t, db, rows, #code it.v.f == x);
+        agree(t, db, rows, #code it.js_f == x);
+        agree(t, db, rows, #code it.f < x);
+        agree(t, db, rows, #code it.v.f < x);
+        agree(t, db, rows, #code it.v.f <= x);
+        agree(t, db, rows, #code it.v.f >= x);
+        agree(t, db, rows, #code it.js_f > x);
+        agree(t, db, rows, #code it.js_f != x);
+        agree(t, db, rows, #code -it.v.f == x);
+        agree(t, db, rows, #code -it.f == x);
+        agree_as(t, db, rows, #code in(it.v.f, float32.[7, x]),                #code it.f == 7 || it.f == x);
+        agree_as(t, db, rows, #code not_in(it.js_f, float32.[x]),              #code it.f != x);
+        agree_as(t, db, rows, #code in(it.f, float32.[7, x]),                  #code it.f == 7 || it.f == x);
+        agree_as(t, db, rows, #code between(it.v.f, x, 2),                     #code it.f >= x && it.f <= 2);
+        agree_as(t, db, rows, #code between(x, it.v.f, it.v.g),                #code x >= it.f && x <= it.g);
+        agree_as(t, db, rows, #code between(x, it.v.f, 2),                     #code x >= it.f && x <= 2);
+        agree_as(t, db, rows, #code between(x, 0.1, it.v.f),                   #code x >= 0.1 && x <= it.f);
+        agree_as(t, db, rows, #code between(x, it.f, 2),                       #code x >= it.f && x <= 2);
+        agree_as(t, db, rows, #code abs(it.v.f) == x,                          #code ifx it.f < 0 then -it.f == x else it.f == x);
+        agree_as(t, db, rows, #code abs(it.f) == x,                            #code ifx it.f < 0 then -it.f == x else it.f == x);
+        agree_as(t, db, rows, #code coalesce(it.v.f, x) == x,                  #code it.f == x);
+        agree_as(t, db, rows, #code coalesce(it.f, x) == x,                    #code it.f == x);
+        agree_as(t, db, rows, #code coalesce(x, it.v.f) == x,                  #code true);
+        agree_as(t, db, rows, #code coalesce(x, it.f) == it.f,                 #code it.f == x);
+        agree_as(t, db, rows, #code is_same(it.v.f, some(x)),                  #code it.f == x);
+        y: Agree_Ratio = xx x;
+        agree(t, db, rows, #code it.ratio == y);
+        wide := cast(float64) x;
+        agree_as(t, db, rows, #code it.f == wide,                              #code cast(float64) it.f == wide);
+        agree_as(t, db, rows, #code it.d == wide,                              #code it.d == wide);
+        agree_as(t, db, rows, #code it.js_d == wide,                           #code it.d == wide);
+    }
+    // A number written in the filter is a float32 too.
+    TENTH :: 0.1;
+    agree(t, db, rows, #code it.f == 0.1);
+    agree(t, db, rows, #code it.f <= 0.1);
+    agree(t, db, rows, #code it.f == -0.1);
+    agree(t, db, rows, #code it.v.f == 0.1);
+    agree_as(t, db, rows, #code it.v.f == 0.10000000149011612, #code it.f == 0.1);
+    agree(t, db, rows, #code it.f == 0.10000000149011612);
+    agree(t, db, rows, #code it.f > 0.10000000149);
+    agree(t, db, rows, #code it.f < 0.3333333333);
+    agree(t, db, rows, #code it.v.f == -0.1);
+    agree(t, db, rows, #code it.js_f > 0.1);
+    agree(t, db, rows, #code it.js_f == 16777216);
+    agree(t, db, rows, #code it.js_f == 4294967296);
+    agree(t, db, rows, #code it.js_f == TENTH && it.f == TENTH);
+    agree_as(t, db, rows, #code it.d == 0.1, #code it.d == 0.1);
+    agree_as(t, db, rows, #code coalesce(it.f, 0.2) == 0.1, #code it.f == 0.1);
+    agree_as(t, db, rows, #code coalesce(0.2, it.v.f) == 0.2, #code true);
+    agree_as(t, db, rows, #code is_same(it.f, 0.1), #code it.f == 0.1);
+    agree_as(t, db, rows, #code coalesce(it.f, it.d) == 0.1, #code cast(float64) it.f == cast(float64) 0.1);    // A float64, as one of them is.
+    small: u16 = 3;
+    agree_as(t, db, rows, #code it.v.f < small, #code it.f < 3);
+    agree_as(t, db, rows, #code it.f < small,   #code it.f < 3);
+    // With each other.
+    agree(t, db, rows, #code it.v.f == it.js_f);
+    agree(t, db, rows, #code it.v.f == it.v.g);
+    agree(t, db, rows, #code it.f < it.g);
+    agree(t, db, rows, #code it.v.f < it.v.g);
+} @test
+
+// Any float32 at all, the smallest and largest too, and its neighbours.
+every_kind_of_float32 :: (t: *Test) {
+    Floats :: struct @table(floats) { id: s64; @primary_key plain: float32; inside: struct { f: float32; }; @json }
+    db := memory_db(); defer close(*db);
+    create_table(db, Floats);
+    seed: u64 = 88172645463325252;
+    values: [..] float32;
+    values.allocator = temp;
+    while values.count < 600 {
+        seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+        bits := cast(u32) (seed & 0x7fff_ffff);
+        if values.count % 3 == 0 bits &= 0x007f_ffff;                        // Below the normal ones.
+        if bits >= 0x7f80_0000 - 2 continue;                                 // Infinity and NaN.
+        for 0..1 { value := (cast(*float32) *bits).*; array_add(*values, value); bits += 1; }
+    }
+    rows := NewArray(values.count, Floats,, temp);
+    for values rows[it_index] = .{it_index + 1, it, .{it}};
+    expect_equal(insert_many(db, rows).kind, Sqlite_Error_Kind.NONE);
+    for x: values {
+        if it_index % 7 continue;
+        same, less: int;
+        for values { if it == x same += 1; if it < x less += 1; }
+        { n, e := count(db, Floats, #code it.plain == x);    if !expect_equal(n, same, e.message) break; }
+        { n, e := count(db, Floats, #code it.inside.f == x); if !expect_equal(n, same, tprint("%", x)) break; }
+        { n, e := count(db, Floats, #code it.inside.f < x);  if !expect_equal(n, less, tprint("%", x)) break; }
+        { n, e := count(db, Floats, #code in(it.inside.f, float32.[x])); if !expect_equal(n, same, tprint("%", x)) break; }
+    }
+} @test
+
+// What update_where leaves in a float32 column is a float32: the one that Jai would have put there.
+float32_columns_hold_float32 :: (t: *Test) {
+    rows := agree_rows();
+    db := agree_db(rows); defer close(*db);
+    stored_single :: (t: *Test, db: Sqlite_Db, expected: (Agree) -> float32, loc := #caller_location) {
+        found, err := select(db, Agree, order_by = #code it.id);
+        defer free_rows(found);
+        expect_equal(err.kind, Sqlite_Error_Kind.NONE, loc = loc);
+        for found {
+            // Raw, since reading one rounds it.
+            stored, e := query_value(db, float64, "select f from agrees where id = ?", it.id);
+            expect_equal(e.kind, Sqlite_Error_Kind.NONE, loc = loc);
+            if !expect_equal(stored, cast(float64) expected(it), tprint("row %", it.id), loc = loc) break;
+        }
+    }
+    third: float64 = 1.0 / 3.0;
+    half: float32 = 0.3;
+    LESS :: #code it.g < 1.0e30;
+    { n, e := update_where(db, Agree, #code it.f = 0.1, LESS);       expect(n > 0, e.message); stored_single(t, db, (r: Agree) -> float32 { return ifx r.g < 1.0e30 then cast(float32) 0.1 else r.f; }); }
+    { n, e := update_all(db, Agree, #code it.f = 16777217);          expect(n > 0, e.message); stored_single(t, db, (r: Agree) -> float32 { return 16777216; }); }
+    { n, e := update_all(db, Agree, #code it.f = third);             expect(n > 0, e.message); stored_single(t, db, (r: Agree) -> float32 { return cast(float32) (cast(float64) 1.0 / 3.0); }); }
+    { n, e := update_all(db, Agree, #code it.f = it.d);              expect(n > 0, e.message); stored_single(t, db, (r: Agree) -> float32 { return cast(float32) r.d; }); }
+    { n, e := update_all(db, Agree, #code it.f = it.g);              expect(n > 0, e.message); stored_single(t, db, (r: Agree) -> float32 { return r.g; }); }
+    { n, e := update_where(db, Agree, #code it.f = it.g / 3, LESS);  expect(n > 0, e.message); stored_single(t, db, (r: Agree) -> float32 { return ifx r.g < 1.0e30 then cast(float32) (cast(float64) r.g / 3.0) else r.g; }); }
+    { n, e := update_where(db, Agree, #code { it.f = 0.5; it.n = 1; }, LESS); expect(n > 0, e.message); }
+    { n, e := update_where(db, Agree, #code it.f += half, LESS);     expect(n > 0, e.message); stored_single(t, db, (r: Agree) -> float32 { return ifx r.g < 1.0e30 then cast(float32) (0.5 + cast(float64) cast(float32) 0.3) else r.g; }); }
+    { n, e := update_where(db, Agree, #code it.f *= 0.1, LESS);      expect(n > 0, e.message); }
+    expect_equal(raw_int(db, "select count(distinct f) from agrees where g < 1e30"), 1);
+    expected: float32 = (cast(float32) 0.5 + cast(float32) 0.3) * cast(float32) 0.1;
+    { n, e := count(db, Agree, #code it.f == expected);              expect(n > 40, e.message); }
+    zero := 0.0;
+    infinity: float64 = 1 / zero;
+    { n, e := update_where(db, Agree, #code it.f = infinity, #code it.id == 2); expect_equal(n, 1, e.message); }
+    { n, e := update_where(db, Agree, #code it.f = it.f + 1, #code it.id == 2); expect_equal(n, 1, e.message); }
+    { n, e := count(db, Agree, #code it.f == infinity);                         expect_equal(n, 1, e.message); }
+    // In the `set` of an upsert too, where `excluded` is the row that was given.
+    given: Agree;
+    given.id = 1;
+    given.g = 0.3;
+    given.js_text = "given";
+    given.js_n = 77;
+    stored, err := upsert(db, given, #code it.id, set = #code { it.f = excluded(it.g) / 3; it.text = excluded(it.js_text); it.n = excluded(it.js_n); });
+    defer free_row(*stored);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    wanted := given.g / 3;
+    { n, e := count(db, Agree, #code it.f == wanted && it.id == 1);  expect_equal(n, 1, e.message); }
+    expect_equal(stored.text, "given");
+    expect_equal(stored.n, 77);
+} @test
+
+orders_are_those_of_the_values :: (t: *Test) {
+    rows := agree_rows();
+    db := agree_db(rows); defer close(*db);
+    agree_order(t, db, rows, #code it.js_n);
+    agree_order(t, db, rows, #code it.v.n);
+    agree_order(t, db, rows, #code it.js_f);
+    agree_order(t, db, rows, #code it.v.f);
+    agree_order(t, db, rows, #code it.f);
+    agree_order(t, db, rows, #code it.js_small);
+    agree_order(t, db, rows, #code it.size);
+    agree_order(t, db, rows, #code it.v.number);
+    agree_order(t, db, rows, #code -it.small);
+    texts, err := select_values(db, string, Agree, #code it.js_text, order_by = #code it.js_text); defer free_values(texts);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(texts.count, rows.count);
+    for i: 1..texts.count - 1 expect(compare_strings(texts[i - 1], texts[i]) <= 0, texts[i]);
+} @test
+
+functions_of_json_columns_take_their_values :: (t: *Test) {
+    rows := agree_rows();
+    db := agree_db(rows); defer close(*db);
+    largest, least: s64;
+    largest_text := "";
+    sum, on: int;
+    for rows {
+        largest = max(largest, it.js_n);
+        least = min(least, it.js_n);
+        if compare_strings(it.js_text, largest_text) > 0 largest_text = it.js_text;
+        sum += it.js_small;
+        if it.js_on on += 1;
+    }
+    { v, e := select_value(db, s64, Agree, #code max(it.js_n));        expect_equal(v, largest, e.message); }
+    { v, e := select_value(db, s64, Agree, #code min(it.js_n));        expect_equal(v, least, e.message); }
+    { v, e := select_value(db, string, Agree, #code max(it.js_text));  defer free(v); expect_equal(v, largest_text, e.message); }
+    { v, e := select_value(db, int, Agree, #code sum(it.js_small));    expect_equal(v, sum, e.message); }
+    { v, e := select_value(db, int, Agree, #code sum(it.js_on));       expect_equal(v, on, e.message); }
+    { v, e := select_value(db, float64, Agree, #code avg(it.js_on));   expect_equal(v, 0.5, e.message); }
+    { v, e := select_value(db, float64, Agree, #code avg(it.size));    expect_equal(v, 2.0, e.message); }
+    { v, e := select_value(db, float64, Agree, #code avg(it.v.number)); expect_equal(v, 2.0, e.message); }
+    wide: float64 = 0.1;    // A sum is a float64, whatever it's of.
+    { v, e := select_value(db, bool, Agree, #code sum(it.js_f) > wide && avg(it.v.f) > wide, #code it.f > 1); expect(v, e.message); }
+    { v, e := select_value(db, float32, Agree, #code max(it.js_f));    expect_equal(v, 3.4e38, e.message); }
+    { v, e := select_value(db, bool, Agree, #code it.js_on, #code it.id == 1);      expect_equal(v, true, e.message); }
+    { v, e := select_value(db, string, Agree, #code it.js_size, #code it.id == 1);  defer free(v); expect_equal(v, "SMALL", e.message); }
+    { v, e := select_value(db, string, Agree, #code it.v, #code it.id == 1);        defer free(v); expect(begins_with(v, "{\"f\":0.0,"), v); }    // Its JSON, as it's no single value.
+    values, err := select_values(db, string, Agree, #code it.js_text, #code it.id <= 12, order_by = #code it.id); defer free_values(values);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    for values expect_equal(it, AGREE_TEXTS[it_index]);
+} @test
+
+Agree_Cents :: struct { value: s64;     SQL_TYPE :: "INTEGER"; sql_encode :: (c: Agree_Cents) -> s64 { return c.value; }     sql_decode :: (raw: s64) -> Agree_Cents { return .{raw}; } }
+Agree_Grams :: struct { value: float64; SQL_TYPE :: "REAL";    sql_encode :: (g: Agree_Grams) -> float64 { return g.value; } sql_decode :: (raw: float64) -> Agree_Grams { return .{raw}; } }
+
+// A custom type counts as what it's stored as, and stays what it is.
+codecs_in_functions :: (t: *Test) {
+    Parcel :: struct @table(parcels) { id: s64; @primary_key price: Agree_Cents; weight: Agree_Grams; }
+    db := memory_db(); defer close(*db);
+    create_table(db, Parcel);
+    for 1..3 insert_id(db, Parcel.{price = .{it * 10}, weight = .{it + 0.5}});
+    { v, e := select_value(db, Agree_Cents, Parcel, #code sum(it.price));   expect_equal(v.value, 60, e.message); }
+    { v, e := select_value(db, Agree_Grams, Parcel, #code sum(it.weight));  expect_equal(v.value, 7.5, e.message); }
+    { v, e := select_value(db, float64, Parcel, #code avg(it.price));       expect_equal(v, 20.0, e.message); }
+    { v, e := select_value(db, Agree_Cents, Parcel, #code max(it.price));   expect_equal(v.value, 30, e.message); }
+    x := Agree_Cents.{20};
+    { n, e := count(db, Parcel, #code coalesce(it.price, x) > x);           expect_equal(n, 1, e.message); }
+    { n, e := count(db, Parcel, #code abs(it.price) == x);                  expect_equal(n, 1, e.message); }
+} @test
+
+// 2^63 and more in an enum is a negative number in a column, and a name in JSON. Both are told from the others.
+enums_with_the_top_bit :: (t: *Test) {
+    rows := agree_rows();
+    db := agree_db(rows); defer close(*db);
+    agree(t, db, rows, #code it.top == .TOP);
+    agree(t, db, rows, #code it.top != .TOP);
+    agree(t, db, rows, #code it.v.top == .TOP);
+    agree(t, db, rows, #code it.v.top != .ALL);
+    agree(t, db, rows, #code (it.bits & .TOP) != 0);
+    agree(t, db, rows, #code (it.bits & .TOP) == .TOP);
+    agree(t, db, rows, #code (it.bits & (Agree_Bits.TOP | Agree_Bits.A)) == .A);
+    for x: Agree_Top.[.NONE, .TOP, .ALL] {
+        agree(t, db, rows, #code it.top == x);
+        agree(t, db, rows, #code it.v.top != x);
+        agree_as(t, db, rows, #code in(it.top, Agree_Top.[x]), #code it.top == x);
+    }
+    top := Agree_Bits.TOP;
+    raw: u64 = 0x8000_0000_0000_0000;
+    agree(t, db, rows, #code (it.bits & top) == top);
+    agree_as(t, db, rows, #code (it.bits & raw) == raw, #code (it.bits & .TOP) == .TOP);
+    // What is made from one is still one, with its bits, and can be null if it says so.
+    agree_as(t, db, rows, #code coalesce(it.bits, .A) == .TOP,       #code it.bits == .TOP);
+    agree_as(t, db, rows, #code coalesce(it.bits, top) == top,       #code it.bits == .TOP);
+    agree_as(t, db, rows, #code coalesce(it.top, .ONE) == null,      #code false);
+    agree_as(t, db, rows, #code coalesce(it.size, .LARGE) != null,   #code true);
+    // One without a name is a number in JSON, which SQLite can't hold.
+    unnamed := cast,no_check(Agree_Top) cast(u64) 0xf000_0000_0000_0000;
+    { n, e := count(db, Agree, #code it.v.top != unnamed); expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); }
+    // Nor where none of the names is that large, so that the build can't tell.
+    Plain  :: enum u64 { A; B; }
+    Plains :: enum_flags u64 { A; B; }
+    Loose  :: struct @table(loose) { id: s64; @primary_key v: struct { e: Plain; @json(as_number)
+        f: Plains; }; @json }
+    create_table(db, Loose);
+    large := cast,no_check(Plain) cast(u64) 0x8000_0000_0000_0000;
+    flags := cast,no_check(Plains) cast(u64) 0x8000_0000_0000_0001;
+    row: Loose;
+    row.v.e = large;
+    insert_id(db, row);
+    refused :: (t: *Test, n: int, e: Sqlite_Error, loc := #caller_location) {
+        expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH, loc = loc);
+        expect(contains(e.message, "which can't be compared with what is in JSON"), e.message, loc = loc);
+    }
+    { n, e := delete_where(db, Loose, #code it.v.e != large);               refused(t, n, e); }
+    { n, e := count(db, Loose, #code is_same(it.v.e, some(large)));         refused(t, n, e); }
+    { n, e := count(db, Loose, #code it.v.f == flags);                      refused(t, n, e); }
+    { n, e := count(db, Loose, #code not_in(it.v.e, Plain.[large]));        refused(t, n, e); }
+    { n, e := count(db, Loose, #code in(it.v.f, Plains.[.A, flags]));       refused(t, n, e); }
+    { n, e := count(db, Loose, #code it.v.e != .A && it.v.f == 0);          expect_equal(n, 1, e.message); }
+} @test
+
+// The same for filters built while running, which say so when they run.
+dynamic_orders_that_would_be_wrong_are_errors :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    Named :: struct @table(named) { id: s64; @primary_key size: Agree_Size; @as_text number: Agree_Size; top: Agree_Top; n: s64; @json }
+    create_table(db, Named);
+    insert_id(db, Named.{size = .SMALL, number = .SMALL, top = .TOP, n = 9});
+    insert_id(db, Named.{size = .LARGE, number = .LARGE, top = .NONE, n = 10});
+    Cols: Orm_Columns(Named);
+    refused :: (t: *Test, db: Sqlite_Db, q: Orm_Expr($T), part: string, loc := #caller_location) {
+        rows, err := select_dynamic(db, T, q); defer free_rows(rows);
+        expect_equal(err.kind, Sqlite_Error_Kind.MISUSE, loc = loc);
+        expect(contains(err.message, part), err.message, loc = loc);
+    }
+    refused(t, db, sorted(every_row(Named), Cols.n), "has another order than its value");
+    refused(t, db, sorted(every_row(Named), Cols.size), "by the alphabet");
+    refused(t, db, sorted(every_row(Named), Cols.top), "2^63 or more");
+    refused(t, db, Cols.size > .LARGE, "by the alphabet");
+    refused(t, db, Cols.size <= .LARGE, "by the alphabet");
+    refused(t, db, Cols.top < .TOP, "2^63 or more");
+    { n, e := count_dynamic(db, Named, Cols.size != .LARGE);  expect_equal(n, 1, e.message); }
+    { n, e := count_dynamic(db, Named, Cols.number > .LARGE); expect_equal(n, 1, e.message); }
+    { n, e := count_dynamic(db, Named, Cols.top == .TOP);     expect_equal(n, 1, e.message); }
+    q := every_row(Named);
+    q.order = "n ->> '$'";    // As the message says.
+    rows, err := select_dynamic(db, Named, q); defer free_rows(rows);
+    expect_equal(rows[0].n, 9, err.message);
+} @test
+
+// `~0` is -1 where an s64 is wanted, and 0xffff_ffff_ffff_ffff is the same bits without being that.
+complements_are_signed :: (t: *Test) {
+    rows := agree_rows();
+    db := agree_db(rows); defer close(*db);
+    agree(t, db, rows, #code it.n > ~0);
+    agree(t, db, rows, #code it.v.n > ~0);
+    agree(t, db, rows, #code it.js_n == ~9);
+    { n, e := update_where(db, Agree, #code { it.js_n = ~5; it.n = ~5; }, #code it.id == 1); expect_equal(n, 1, e.message); }
+    { n, e := count(db, Agree, #code it.js_n == -6 && it.n == -6); expect_equal(n, 1, e.message); }
+    value, problem := make_json(~5,, temp);
+    expect_equal(value.text, "-6", problem);
+    value, problem = make_json(cast(u64) 0xffff_ffff_ffff_ffff,, temp);
+    expect_equal(value.text, "18446744073709551615", problem);
+    FIVE_BELOW :: -5;
+    value, problem = make_json(FIVE_BELOW,, temp);
+    expect_equal(value.text, "-5", problem);
+    value, problem = make_json(-5,, temp);
+    expect_equal(value.text, "-5", problem);
+    object, _ := parse_json("{}",, temp);
+    expect_equal(json_put(*object, "a", ~5), "");
+    expect_equal(json_put(value = *object, path = "b", new = cast(u64) 0xffff_ffff_ffff_ffff), "");
+    expect_equal(json_to_string(object), "{\"a\":-6,\"b\":18446744073709551615}");
+} @test

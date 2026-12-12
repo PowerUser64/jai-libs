@@ -19,7 +19,15 @@ Orm_Json_Kind :: enum u8 { NULL; BOOL; NUMBER; STRING; ARRAY; OBJECT; }
 
 // Any value that a `@json` member can have, as an [Orm_Json]. `problem` says why it can't be, and is "" if it can: infinity has
 // no form in JSON. It comes from `context.allocator`: free it with `free_row`, or write `,, temp` at the call.
-make_json :: (value: $T) -> Orm_Json, problem: string {
+make_json :: (value: $T, $call := #caller_code) -> Orm_Json, problem: string #expand {
+    #insert #run constant_check_code(type_info(T), call, "make_json", "value", 0);
+    made, why := made_json(value);
+    return made, why;
+}
+
+#scope_module
+
+made_json :: (value: $T) -> Orm_Json, problem: string {
     copy := value;
     text, problem := json_text(*copy);
     out: Orm_Json;
@@ -27,6 +35,34 @@ make_json :: (value: $T) -> Orm_Json, problem: string {
     out, problem = parse_json(text);
     return out, problem;
 }
+
+// An untyped constant of 2^63 or more is a negative s64 by the time it gets here. Before that it isn't below zero, so that's where to look:
+// in the caller's scope.
+constant_check_code :: (type: *Type_Info, call: Code, procedure: string, parameter: string, position: int) -> string {
+    if type != type_info(s64) return "";
+    root := compiler_get_nodes(call);
+    if !root || root.kind != .PROCEDURE_CALL return "";
+    argument: *Code_Node;
+    for (cast(*Code_Procedure_Call) root).arguments_unsorted {
+        if ifx it.name then it.name.name == parameter else it_index == position argument = it.expression;
+    }
+    if !argument || argument.kind == .UNARY_OPERATOR && (cast(*Code_Unary_Operator) argument).operator_type == #char "~" return "";    // `~5` is -6.
+    b: String_Builder;
+    Print.print_expression(*b, argument);
+    text := builder_to_string(*b);
+    location := make_location(argument);
+    print_to_builder(*b, "#if is_constant(#insert,scope(call) %1) { #run check_json_constant(cast,no_check(s64) (#insert,scope(call) %1), (#insert,scope(call) %1) < 0, %2, %3, ", quoted_jai(tprint("%;", text)), quoted_jai(text), quoted_jai(procedure));
+    print_to_builder(*b, "%, %, %); }\n", quoted_jai(location.fully_pathed_filename), location.line_number, location.character_number);
+    return builder_to_string(*b);
+}
+
+check_json_constant :: (value: s64, below_zero: bool, text: string, procedure: string, file: string, line: int, character: int) {
+    if value >= 0 || below_zero return;
+    number := cast,no_check(u64) value;
+    compiler_report(file, line, character, tprint("%: `%` is %, which is 2^63 or more, and a constant without a type gets here as the s64 %. Write cast(u64) %, or % if that is what is meant", procedure, text, number, value, text, value));
+}
+
+#scope_export
 
 // JSON text as an [Orm_Json]. `problem` says what is wrong with it and where, and is "" if nothing is. It comes from
 // `context.allocator`: free it with `free_row`, or write `,, temp` at the call.
@@ -85,7 +121,15 @@ json_as :: (value: Orm_Json, $T: Type) -> T, problem: string {
 // an [Orm_Json], which is copied. Returns what is in the way, or "".
 //
 // It allocates and frees as the value does: in temporary storage for a value that is borrowed, such as the row of an `each`.
-json_put :: (value: *Orm_Json, path: string, new: $T) -> problem: string {
+json_put :: (value: *Orm_Json, path: string, new: $T, $call := #caller_code) -> problem: string #expand {
+    #insert #run constant_check_code(type_info(T), call, "json_put", "new", 2);
+    why := put_json(value, path, new);
+    return why;
+}
+
+#scope_module
+
+put_json :: (value: *Orm_Json, path: string, new: $T) -> problem: string {
     if !path return "json_put: the path is empty. Assign the value itself";
     copy := new;
     text, problem := json_text(*copy);
@@ -95,6 +139,8 @@ json_put :: (value: *Orm_Json, path: string, new: $T) -> problem: string {
     if problem return problem;
     return put_at(value, path, *read);
 }
+
+#scope_export
 
 // Takes out what is at `path`, and frees it. Of an object, every member of that name. Returns whether there was any.
 json_drop :: (value: *Orm_Json, path: string) -> bool {

@@ -365,7 +365,8 @@ arguments_after_sql :: (call: Code, sql: string, T: Type) -> int {
     last := ifx has_schema then first else first + 1;
     for i: first..last {
         if i >= unnamed.count || last_name(expression_text(unnamed[i])) != last_name(tprint("%", T)) continue;
-        return unnamed.count - i - (ifx has_sql then 1 else 2);
+        after := unnamed.count - i - 1;
+        return ifx has_sql then after else after - 1;
     }
     return -1;
 }

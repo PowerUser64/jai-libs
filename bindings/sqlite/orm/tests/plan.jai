@@ -483,6 +483,29 @@ an_old_json_array_is_made_again_as_the_readme_says :: (t: *Test) {
     }
 } @test
 
+// The old check by its other form, for a member that may be null, and under the name the column had.
+an_old_json_array_is_found_in_every_form :: (t: *Test) {
+    Crate :: struct @table(crates) { id: s64; @primary_key amounts: Orm_Nullable([3] int); @json @renamed_from(numbers) }
+    for string.[
+        "create table crates (\"id\" INTEGER PRIMARY KEY, \"amounts\" TEXT CHECK (\"amounts\" IS NULL OR json_valid(\"amounts\")) CHECK (\"amounts\" IS NULL OR length(\"amounts\") = 24)) STRICT",
+        "create table crates (\"id\" INTEGER PRIMARY KEY, \"numbers\" TEXT CHECK (\"numbers\" IS NULL OR json_valid(\"numbers\")) CHECK (\"numbers\" IS NULL OR length(\"numbers\") = 24)) STRICT",
+    ] {
+        db := memory_db(); defer close(*db);
+        expect_equal(exec(db, it).kind, Sqlite_Error_Kind.NONE);
+        exec(db, "insert into crates values (1, '[11111111,22222222,3333]')");
+        expect_equal(raw_int(db, "select count(*) from crates"), 1);
+        plan, err := plan_schema(db, Type.[Crate]); defer free_plan(*plan);
+        expect(contains(kinds_of(plan), "REBUILD"), kinds_of(plan));
+        err = apply_plan(db, plan, allow = .REBUILD | .RENAME);
+        expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+        _, e := insert_id(db, Crate.{});
+        expect_equal(e.kind, Sqlite_Error_Kind.NONE);
+        n, e2 := update_all(db, Crate, #code it.amounts = int.[1, 2, 3]);
+        expect_equal(n, 2, e2.message);
+        expect_equal(raw_text(db, "select amounts from crates where id = 1"), "[1,2,3]");
+    }
+} @test
+
 // A check of the user's own is none of the planner's business, nor is a blob's.
 other_checks_are_left_alone :: (t: *Test) {
     db := memory_db(); defer close(*db);

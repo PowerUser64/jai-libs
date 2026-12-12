@@ -224,6 +224,7 @@ bind_json_enum :: (s: Sqlite_Stmt, index: int, value: $V, $enums: Json.Json_Enum
         info := type_info(V);
         raw: s64 = cast,no_check(s64) value;
         for info.values if it == raw return bind(s, index, Json.json_enum_name(info.names[it_index], enums,, temp));
+        if is_huge_enum(value) return huge_enum_error("an enum", cast,no_check(u64) value);
         return bind(s, index, raw);    // One without a name is stored as its number.
     }
 }

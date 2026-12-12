@@ -156,7 +156,7 @@ model_problem :: (T: Type) -> string {
                 return tprint("%.% and %.% are both named \"%\" in SQL", info.name, it.member, info.name, other.member, it.name);
             }
         }
-        if it.value_type == type_info(u64) && !note_present(it.notes, "u64_bits") {
+        if it.class == .INT && is_u64(it.value_type) && !note_present(it.notes, "u64_bits") {
             return tprint("%.%: SQLite integers are signed, so a u64 is stored as its bit pattern and compares wrongly in SQL. Add @u64_bits to accept that, or use s64", info.name, it.member);
         }
         if note_present(it.notes, "as_text") && it.class != .ENUM && it.class != .FLAGS {

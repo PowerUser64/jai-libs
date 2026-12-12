@@ -52,6 +52,16 @@ json_read :: (text: string, out: *$T, name := "") -> problem: string {
     return tprint("%: % (at byte %)", describe_place(text, r.problem_at, name), r.problem, r.problem_at);
 }
 
+// What a float32 is once it has been in JSON, where it's written as its shortest decimal, and is read by something that only has float64:
+// 0.1 is 0.1 then, and not 0.10000000149011612. Two float32 in order are still in order.
+float32_in_json :: (value: float32) -> float64 {
+    copy := value;
+    text, problem := json_text(*copy);
+    out: float64 = cast(float64) value;
+    if !problem json_read(text, *out);    // Infinity has no text, and stays what it is.
+    return out;
+}
+
 #load "value.jai";
 #load "table.jai";
 #load "notes.jai";
@@ -66,4 +76,5 @@ json_read :: (text: string, out: *$T, name := "") -> problem: string {
 #import "String";
 #import "Compiler";
 #import "Hash_Table";
+Print :: #import "Program_Print";
 #import "sqlite";    // For copy_row and free_row.

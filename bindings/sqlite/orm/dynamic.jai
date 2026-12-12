@@ -184,6 +184,10 @@ matches :: (a: Orm_Col($T, string), pattern: string) -> Orm_Expr(T) {
 // The same condition, with its rows in this order.
 sorted :: (q: Orm_Expr($T), by: Orm_Col(T, $V), direction := Orm_Sort_Direction.ASC) -> Orm_Expr(T) {
     out := q;
+    if !out.problem {
+        if by.as_json out.problem = tprint("\"%\" is a @json column, and its text has another order than its value. Set `order` yourself, as in `q.order = \"% ->> '$'\"`", by.name, by.name);
+        else out.problem = no_order_problem(by);
+    }
     term := tprint("%1%2", sql_name(by.name), ifx direction == .DESC then " DESC" else "");
     out.order = ifx q.order then tprint("%, %", q.order, term) else term;
     return out;
@@ -315,6 +319,7 @@ json_column_compared :: (name: string) -> string {
 compare :: (a: Orm_Col($T, $V), op: string, b: V) -> Orm_Expr(T) {
     out: Orm_Expr(T);
     if a.as_json out.problem = json_column_compared(a.name);
+    else if op[0] == #char ">" || (op[0] == #char "<" && op != "<>") out.problem = no_order_problem(a);
     out.sql = tprint("(% % ?)", sql_name(a.name), op);
     out.values = NewArray(1, Sqlite_Value,, temp);
     out.values[0] = to_sqlite_value(b);
@@ -326,6 +331,15 @@ compare :: (a: Orm_Col($T, $V), op: string, b: V) -> Orm_Expr(T) {
         }
     }
     return out;
+}
+
+// Why SQLite's order isn't the values' own, or "".
+no_order_problem :: (a: Orm_Col($T, $V)) -> string {
+    #if #run is_enum_type(type_info(V)) {
+        if a.as_text return tprint("\"%\" is an enum stored by its name, so SQLite would order it by the alphabet. Store it as a number, or use sql_condition", a.name);
+        #if #run has_top_bit(type_info(V)) return tprint("\"%\" has a value of 2^63 or more, which SQLite has as a negative number, so its order would be wrong. Use sql_condition", a.name);
+    }
+    return "";
 }
 
 combine :: (a: Orm_Expr($T), op: string, b: Orm_Expr(T)) -> Orm_Expr(T) {

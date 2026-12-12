@@ -1169,6 +1169,7 @@ aggregate_code :: (T: Type, what: string, where: Code, call: Code) -> string {
 select_value_code :: (T: Type, expression: Code, where: Code, call: Code) -> string {
     w := new_table_walk(T);
     what := walk(*w, code_root(expression));
+    read_operand(*w, *what);
     condition := walk_filter(*w, where, "", "");
     if w.problem {
         report_walk(*w, call);
@@ -1182,6 +1183,7 @@ select_value_code :: (T: Type, expression: Code, where: Code, call: Code) -> str
 select_values_code :: (T: Type, expression: Code, where: Code, order_by: Code, descending: bool, call: Code) -> string {
     w := new_table_walk(T);
     what := walk(*w, code_root(expression));
+    read_operand(*w, *what);
     condition := walk_filter(*w, where, "", "");
     order := walk_order(*w, order_by, descending);
     if w.problem {
@@ -1289,7 +1291,7 @@ upsert_code :: (T: Type, conflict: Code, set: Code, call: Code) -> string {
     for terms {
         operand := walk_column(*w, it);
         if w.problem break;
-        if !operand.column {
+        if !operand.column || operand.json {
             fail(*w, it, "upsert: the conflict target must be columns");
             break;
         }

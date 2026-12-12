@@ -243,8 +243,9 @@ Options combine with commas. An option that isn't in the table, or that is for a
 
 - **What can't be read is an error** that names the place: `profiles.prefs: the JSON could not be read as a Prefs: prefs.fontSize: expected an integer, not a string (at byte 12)`. Reading is strict: no comments, trailing commas or bad UTF-8, no key of the struct twice, and at most 256 levels. Keys the struct doesn't have are passed over, repeated or not, unless it's `deny_unknown_fields`.
 - **Every finite float comes back to the bit,** except that `skip_serializing_if=zero` leaves out -0 too, which reads back as 0. NaN is stored as `null`, and `null` reads as NaN where a float belongs. JSON has no infinity, so storing one is an error.
-- **In a filter, a value inside the JSON is compared as it's stored there:** an enum by the name its note gives it, and an `Orm_Id` by its key. A column that is one number, text, bool or enum, such as `count: u8; @json`, is compared by that value. A larger one can't be compared whole.
-- **A `u64` inside JSON keeps all its values, but SQLite has no integers of 2^63 or more,** so a filter that could find the wrong rows doesn't compile: a `u64` parameter or list, a literal or a constant of 2^63 or more, two `u64` with each other, counting with one, as in `it.prefs.size + 1` or `it.prefs.size & 2`, and `enum_flags` with a value of 2^63. Compare with an `s64`, as in `it.prefs.size > cast(s64) size`, which is right whatever is stored.
+- **In a filter, a value inside the JSON is compared as it's stored there:** an enum by the name its note gives it, and an `Orm_Id` by its key. A column that is one number, text, bool or enum, such as `count: u8; @json`, is that value wherever it stands in a filter, an order or a `select_value`. A larger one can't be compared or ordered whole, and `select_value(db, string, T, #code it.prefs)` gives its JSON text. In `sql("...")`, `%(it.count)` is the column, so its JSON text.
+- **A `float32` inside JSON is stored as its shortest decimal, such as 0.1,** where a `float32` column has 0.10000000149011612. So a filter compares it with a `float32`, whole numbers of at most 16 bits, and literals that are one, and with nothing else: not with a `float64`, nor with a column that isn't a `float32` inside JSON too. `it.prefs.scale * 2` and sums count with the decimals.
+- **A `u64` inside JSON keeps all its values, but SQLite has no integers of 2^63 or more,** so a filter that could find the wrong rows doesn't compile: a `u64` parameter or list, a literal or a constant of 2^63 or more, two `u64` with each other, counting with one, as in `it.prefs.size + 1` or `it.prefs.size & 2`, ordering by one, `min` and `max`, and `enum_flags`, or an enum with `as_number`, with a value of 2^63 or more. Compare with an `s64`, as in `it.prefs.size > cast(s64) size`, which is right whatever is stored.
 - **`update_where` and the `set` of an `upsert` store a whole `@json` column as JSON,** from a value in your code or another `@json` column of the same type. To change a part of it in place, use `sql("json_set(...)")`.
 - **What's in a union,** which only a `skip` member can be, is neither copied with the row nor freed.
 - **Bytes in a string that aren't UTF-8** are stored as U+FFFD, since JSON can't hold them. Use a `[] u8` column for those.
@@ -274,7 +275,7 @@ It's a struct to look at and change: `kind` (`.NULL`, `.BOOL`, `.NUMBER`, `.STRI
 | Example | What it does |
 |---|---|
 | `data, problem := parse_json("{\"tries\": 2}");` | JSON text as a value. `problem` is "", or says what's wrong and where |
-| `data := make_json(prefs);` | Anything a `@json` member can be as a value: a string, a number, a struct |
+| `data := make_json(prefs);` | Anything a `@json` member can be as a value: a string, a number, a struct. A constant of 2^63 or more needs its type: `make_json(cast(u64) TOP)` |
 | `text := json_to_string(data);` | Its JSON text, in temporary storage |
 | `item := json_find(*data, "windows[2].title");` | A pointer to what's there, to read or change, or null. Quote a key with anything but letters, digits and underscores, as JSON does: `"\"my key\".size"` |
 | `tries, problem := json_as(item.*, int);` | A value as a type of your own, by the rules and notes above |
@@ -373,8 +374,9 @@ stored, err = upsert(db, tally, #code it.word, set = #code it.n += 1);
 | `contains_text(it.title, typed)` | `LIKE`, with any `%` and `_` in `typed` escaped, so it only finds that text. For what a user typed |
 | `in(it.age, ages)`, `not_in(...)` | One bound JSON array, so any length works, and an empty one is false |
 | `between(x, a, b)` | `BETWEEN` |
-| `lower`, `upper`, `length`, `abs`, `coalesce(a, b)` | SQL's own |
-| `count()`, `sum`, `avg`, `min`, `max` | For `select_value` |
+| `lower`, `upper`, `abs`, `coalesce(a, b)` | SQL's own |
+| `length(it.email)` | Of text, its characters, not its bytes. Of a `[] u8`, its bytes. Of anything else, the build stops |
+| `count()`, `sum`, `avg`, `min`, `max` | For `select_value`. `sum` and `avg` need something stored as a number, where a `bool` is 0 or 1 |
 | `sql("%(it.age) * 2 > %min")` | An escape hatch: raw SQL, with `%(it.col)` a column, `%name` or `%(expr)` a bound value, and `%%` a percent sign |
 
 `order_by` takes `#code it.age`, `#code desc(it.age)`, or `#code .[it.state, desc(it.id)]`.
@@ -384,7 +386,9 @@ The compiler can't see inside `#code`, so the ORM checks it, and reports on your
 Things to know:
 
 - **`it` in a filter always means the row.** Inside `for`, copy the loop's `it` to a local first, or name the loop variable.
-- **A float32 parameter is a compile error,** since `f := 0.1` would compare as 0.100000001 and match nothing. Write `f: float64 = 0.1` or `cast(float64) f`. A literal in the filter is exact.
+- **A float32 parameter is a compile error, except beside a `float32` member,** since `f := 0.1` would compare as 0.100000001 and match nothing. Write `f: float64 = 0.1` or `cast(float64) f`. A literal in the filter is exact, and beside a `float32` member it's a float32, so `it.ratio == 0.1` finds 0.1.
+- **What would find the wrong rows stops the build,** and the message says what to write instead. SQLite orders what is stored, so an enum that is stored by its name can't be compared with `<`, ordered by, or given to `between`, `min` and `max`: that order would be the alphabet's. Nor can an enum or `enum_flags` with a value of 2^63 or more, which is a negative number there. An order that you do want so is `sql("%(it.state)")`.
+- **A constant without a type is checked too:** `it.n == TOP` with `TOP :: 0x8000_0000_0000_0000` stops the build, as it would be compared as a negative number.
 - **A `Orm_Nullable` parameter with `==` is a compile error,** since `= NULL` matches nothing, so an empty one would never find a row. Use `is_same`, or compare `.value`.
 - **The names in the table above are SQL in a filter,** even with no column in them. To call your own `lower`, put the result in a local.
 - **`,,` right after a `#code` goes inside the `#code`,** which loses the filter. Parentheses fix it: `select(db, User, (#code it.age > 3),, temp)`. The ORM stops the build with that advice if you forget.
@@ -692,13 +696,19 @@ There are no outside users yet, but code from before these should know:
 - **A `u64` of 2^63 or more used to be compared and written as the negative number with its bits,** so `delete_by_id(db, T, big)` could delete the row with the id -1, and a list of them never matched a `@u64_bits` column. Now:
   - In a comparison it's the number it is: no integer equals it, and all are less. In a sum, or on a `@vector_filter` column, it's an error.
   - Written to an `s64` column with `update_where`, or the `set` of an `upsert`, it's an error that names the column. So is any number that doesn't fit the member, such as 300 in a `u8`, which used to be stored and left a row that couldn't be read.
-  - A literal that doesn't fit stops the build.
+  - A literal or a constant that doesn't fit stops the build.
   - Its bits are still used with a `@u64_bits` column, with `&` and `|`, and in raw SQL, as in `sql("%(it.n) = %big")` and `fetch`.
   - To find what was written wrongly, look for negative numbers where there should be none. `select id, n from t where n < 0` has them all, but only you can tell them from others.
 - **A [codec](#codecs) that kept the string its `sql_decode` was given** had it point into freed memory as soon as the row was read, and an `update` of that row stored the garbage. It's copied now, and yours to free. A codec that made its own copy works as before. Rows that were damaged stay so: look for values your `sql_decode` wouldn't accept.
 - **A `@default` on an `Apollo_Time` or an enum has to agree with its initializer** too, or the build stops. It wasn't checked, so `last_sync: Apollo_Time; @default(0)` stored 1969-07-20 through `insert`, which is what an `Apollo_Time` of 0 is, and 1970 through SQL. The table is right either way. `select count(*) from t where c = -14182941000` counts the rows that `insert` gave no time. If they should have the default, `update t set c = 0 where c = -14182941000`.
 - **`any_of()` of no conditions matches no row,** as its comment always said. Alone it was `.MISUSE`, and joined to another condition it added nothing: `q & any_of(..tags)` gave every row of `q` when `tags` was empty. Where no tags should mean any tag, write `if tags.count q = q & any_of(..tags);`.
 - **`check_migrations` compares unique constraints,** and what an index is on, where it only looked at the names of indexes. A model and migrations that passed may not now, and then the database is as the migrations made it: without the constraint, `insert_or_ignore` has stored duplicates, and an `upsert` on it fails. Look for them with `select a, b, count(*) from t group by a, b having count(*) > 1`, and add a migration that removes them and then rebuilds the table, which `plan_as_sql` writes. An index with a `WHERE`, or on an expression, may now be in the migrations alone.
+- **A whole `@json` column used to be its JSON text in an order, `length`, `abs`, `sum`, `avg`, `min`, `max` and `select_value`.** So 10 came before 9, a text was two characters longer for its quotes, and `delete_where(db, T, #code length(it.name) > 4)` deleted "abc" too. It's the value now, or the build stops. `select_values(db, string, T, #code it.name)` gives a text without its quotes: take the `parse_json` out, if you had one. A dynamic filter `sorted` by one is an error.
+- **`length` of a number, an enum or an array of numbers,** `sum`, `avg` and `abs` of text or of an enum that is stored by its name, and [orders that aren't the values' own](#filters) stop the build. They gave the number of digits or bytes, 0, and the alphabet's order. In a dynamic filter, `<` and `sorted` on such an enum are errors.
+- **A `float32` column could get a number that no float32 is,** from `it.ratio = 0.1`, `it.ratio = it.ratio / 3` and the like in `update_where` and `upsert`, so `it.ratio == x` didn't find the row, not even with the `x` that was read from it. What is stored is rounded now. To put older rows right: `update t set ratio = ratio * 536870913.0 - (ratio * 536870913.0 - ratio)`, which leaves a float32 as it is. And `it.ratio == 0.1` never found one.
+- **A `#type,distinct` of `u64` needs `@u64_bits`,** as a `u64` does, or the build stops. It was stored as its bits without a word. The note changes nothing in the table.
+- **Two [codecs](#codecs) of different types can't be compared,** nor one after `coalesce` with a value of another type. No rows matched, or with `!=`, all.
+- **`make_json` and `json_put` are macros,** to see a constant of 2^63 or more before it turns into a negative number. They can't be passed as procedures.
 - **`Orm_Col` has new members, `as_text` and `as_json`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
 
 ### What it costs
