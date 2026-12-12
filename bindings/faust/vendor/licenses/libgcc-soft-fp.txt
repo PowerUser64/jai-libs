@@ -2,7 +2,8 @@ Files in GCC's libgcc that are under other terms than the rest, from its source 
 
 libgcc is under the GPL with the GCC Runtime Library Exception (libstdc++-COPYING3 and libstdc++-COPYING.RUNTIME). Its arithmetic for 128-bit and 16-bit floating
 point numbers, in libgcc/soft-fp, comes from the GNU C Library and is under the LGPL 2.1 or later, with a permission of its own. This is the notice in addtf3.c. The
-other files there have the same, with other years and contributors. The LGPL's text is in LICENSE-faust.txt.
+other files there have the same, with other years and contributors. These files are in both archives: addtf3, divtf3, eqtf2, extenddftf2, extendsftf2, fixtfdi, fixtfsi, fixtfti, fixunstfdi, fixunstfsi, fixunstfti, floatditf, floatsitf, floattitf, floatunditf, floatunsitf, floatuntitf, getf2, letf2, multf3, negtf2, subtf3, trunctfdf2, trunctfsf2, unordtf2. Only in linux-x64's: extendxftf2, trunctfxf2. Only in linux-arm64's: extendhftf2, fixhfti, fixunshfti, floattihf, floatuntihf, trunctfhf2.
+The LGPL's text is in LICENSE-faust.txt.
 
 /* Software floating-point emulation.
    Return a + b

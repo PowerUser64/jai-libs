@@ -2,7 +2,7 @@
 archive = "taglib"
 run = ["hello"]
 compile = ["show_tags"]
-version = "2.3.2-1"
-license = "MPL-1.1 chosen, from MPL-1.1 or LGPL-2.1; utfcpp BSL-1.0; libstdc++ and libgcc on Linux, GPL-3.0 with the GCC Runtime Library Exception"
+version = "2.3.2-2"
+license = "MPL-1.1 chosen, from MPL-1.1 or LGPL-2.1; utfcpp BSL-1.0; libstdc++ and libgcc on Linux, GPL-3.0 with the GCC Runtime Library Exception; in them parts under LGPL-2.1-or-later (linux-arm64) and GPL-2.0-or-later, each with a permission to link"
 source = ["https://github.com/taglib/taglib/releases/download/v2.3.2/taglib-2.3.2.tar.gz#3ca2d8afaa7f1cf7f6ed10e511ebc368bfacd6dcaa3dbfa690b89e502e8963dc", "https://github.com/nemtrif/utfcpp/archive/refs/tags/v4.2.0.tar.gz#54a8e96ea835a7359e8e53d03e30e9833d51350cc4615ff53f8449ef19ee46ab"]
-license_files = ["vendor/licenses/TagLib-COPYING.LGPL", "vendor/licenses/TagLib-COPYING.MPL", "vendor/licenses/utfcpp-LICENSE", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/libstdc++-more-notices.txt"]
+license_files = ["vendor/licenses/TagLib-COPYING.LGPL", "vendor/licenses/TagLib-COPYING.MPL", "vendor/licenses/utfcpp-LICENSE", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/libstdc++-more-notices.txt", "vendor/licenses/libgcc-soft-fp.txt"]
