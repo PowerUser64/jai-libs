@@ -3,7 +3,7 @@ name: platforms-check
 on:
   push:
     branches: [trunk, "ci/macos-trunk"]
-    paths: [".github/workflows/**", ".github/macs-daily/**", "!**.md"]
+    paths: [".github/workflows/**", ".github/macs-daily/**", ".github/mac-names/**", "!**.md"]
   workflow_dispatch:
 jobs:
   case:
@@ -46,12 +46,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-        with: {sparse-checkout: .github/workflows, filter: "blob:none"}
-      - name: Only the workflows that always run all five may name a macOS runner
-        run: |
-          cd .github/workflows
-          # Not in a line that's only a comment: that can't choose a runner.
-          if grep -lE '^ *([^ #].*)?macos-15' *.yml | grep -vxE '_platforms.yml|platforms-check.yml|publish-prebuilts.yml|index.yml'; then
-            echo "::error::Those workflows list their own platforms. Use _platforms.yml: see docs/MAKING_BINDINGS.md."
-            exit 1
-          fi
+        with: {sparse-checkout: .github, filter: "blob:none"}
+      - name: Only the workflows that always run all five may name a macOS runner, and single lines that check.py lists
+        run: python3 -I .github/mac-names/check.py
+      - name: That check finds what it should
+        if: ${{ !cancelled() }}
+        run: python3 -I .github/mac-names/check_test.py
