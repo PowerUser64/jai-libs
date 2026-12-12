@@ -135,7 +135,7 @@ The C API isn't visible from a plain import. Write `C :: #import "llvm-faust/c";
 **Changed after 23.1.3-3,** in the raw module:
 
 - Parameters that had the name of their own type have another: `ContextRef` is `Context`, and `Linkage`, `UnnamedAddr`, `ChecksumKind` and `CodeModel` have `The` in front. Only calls that name them have to change: `C.SetLinkage(g, Linkage = l)` is `C.SetLinkage(g, TheLinkage = l)`.
-- Some enum values print a shorter name: `C.AtomicOrdering.AtomicOrderingAcquire` prints `Acquire`. Both names work in code.
+- Some enum values print a shorter name: `C.AtomicOrdering.AtomicOrderingAcquire` prints `Acquire`. Both names work in code, and `enum_names` lists both, so it isn't a count of the values.
 
 Importing plainly is safe alongside other libraries: types are prefixed `Llvm_`, anything callable with no arguments is prefixed `llvm_`, and the rest overloads on its first parameter.
 

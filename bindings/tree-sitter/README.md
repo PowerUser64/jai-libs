@@ -132,7 +132,7 @@ C :: #import "tree-sitter/c";
 symbol := C.ts_node_grammar_symbol(node.raw);
 ```
 
-**Changed after 0.27.2-1:** enum values of the raw module print a shorter name: `C.TSQuantifier.TSQuantifierZeroOrOne` prints `ZeroOrOne`. Both names work in code.
+**Changed after 0.27.2-1:** enum values of the raw module print a shorter name: `C.TSQuantifier.TSQuantifierZeroOrOne` prints `ZeroOrOne`. Both names work in code, and `enum_names` lists both, so it isn't a count of the values.
 
 The bundled grammars are there as `C.tree_sitter_json()` and so on, and `C.ts_current_free` frees what api.h says to `free`.
 

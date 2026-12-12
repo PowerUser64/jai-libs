@@ -14860,6 +14860,7 @@ AVCodecInternal :: struct {} // Native incomplete type; pointers only.
 #run check_layout(type_info(Layout_Of(AVOptionArrayDef)), 24, 8, string.["def", "size_min", "size_max", "sep"], int.[0, 8, 12, 16]);
 #run check_layout(type_info(Layout_Of(AVOption)), 64, 8, string.["name", "help", "offset", "type", "default_val", "min", "max", "flags", "unit"], int.[0, 8, 16, 20, 24, 32, 40, 48, 56]);
 #run check_layout(type_info(Layout_Of(AVOptionRange)), 48, 8, string.["str", "value_min", "value_max", "component_min", "component_max", "is_range"], int.[0, 8, 16, 24, 32, 40]);
+#scope_export
 // `unsigned long` is 32 bits on Windows, which moves AVIOContext's later fields. See tools/generate.jai.
 #if OS == .WINDOWS C_ulong :: u32; else C_ulong :: u64;
 #if OS == .WINDOWS {

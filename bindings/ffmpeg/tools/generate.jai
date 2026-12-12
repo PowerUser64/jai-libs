@@ -35,6 +35,7 @@ main :: () {
     for HEADERS array_add(*o.source_files, tprint("vendor/include/%", it));
     o.visitor = visit;
     o.footer = #string END
+#scope_export
 // `unsigned long` is 32 bits on Windows, which moves AVIOContext's later fields. See tools/generate.jai.
 #if OS == .WINDOWS C_ulong :: u32; else C_ulong :: u64;
 #if OS == .WINDOWS {

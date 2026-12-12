@@ -27,6 +27,7 @@ visitor :: (decl: *Declaration, parent: *Declaration) -> Declaration_Visit_Resul
 found_globals := 0;
 
 FOOTER :: #string END
+#scope_export
 randombytes_internal_implementation: randombytes_implementation #elsewhere sodium_lib;
 randombytes_sysrandom_implementation: randombytes_implementation #elsewhere sodium_lib;
 

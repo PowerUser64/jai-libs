@@ -1171,6 +1171,7 @@ crypto_stream_salsa208_xor :: (c: *u8, m: *u8, mlen: u64, n: *u8, k: *u8) -> s32
 crypto_stream_salsa208_keygen :: (k: *u8) -> void #c_call #foreign sodium_lib;
 
 #scope_file
+#scope_export
 randombytes_internal_implementation: randombytes_implementation #elsewhere sodium_lib;
 randombytes_sysrandom_implementation: randombytes_implementation #elsewhere sodium_lib;
 
