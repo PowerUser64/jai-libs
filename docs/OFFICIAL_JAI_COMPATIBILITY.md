@@ -144,7 +144,7 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 39 | `cast(Type) info` from a `*Type_Info` | AVOID (trial: "Invalid cast.") | not counted |
 | 40 | `%%` for a percent sign in a format string | AVOID (probe) | not counted |
 | 41 | `#exists(NAME)` of an unknown name | OK (probe: false) | see entry |
-| 42 | `#program_export` on a variable; on a struct of C procedures | OK (probe); UNKNOWN | `libs/audio-plugin/exported_data.jai` |
+| 42 | `#program_export` on a variable; on a struct of C procedures | OK (probes), if it's a variable: a constant's procedures are null | `libs/audio-plugin/clap/export_clap.jai` |
 | 43 | `#insert,scope(call) "name"` with no semicolon in the text | AVOID (probe) | sqlite/orm `filter.jai` |
 | 44 | Plain `atomic_store` and `atomic_load` as sequentially consistent | AVOID (probe: they aren't) | `libs/realtime` doesn't rely on it |
 | 45 | Output printed in `#run` before `exit(N)` | AVOID relying on it (probe: lost) | the build never calls `exit` |
@@ -163,6 +163,9 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 58 | An `#import` without a name inside `#if #exists(NAME)`, or inside an `#if` that asks a `#run` of the same file | AVOID (trials; why is inferred) | realtime and opus's tests: changed |
 | 59 | `#elsewhere` data from a library under another name | AVOID (trial: internal compiler error) | sodium's tests: changed |
 | 60 | C archives that need libgcc | AVOID (trial: undefined `__popcountdi2`) | blake3, box2d, kbtextshape: new archives needed; git2, ffmpeg, faust, llvm-faust: not done |
+| 61 | Notes with `@Module_Asm` (module assembly) | AVOID: Jacket's own | `libs/audio-plugin`, behind `#if #exists(BUILD_OS)` |
+| 62 | The ending of `output_executable_name` | Differs: the official compiler appends it, for libraries too | `libs/audio-plugin/build/module.jai` |
+| 63 | Deleting a folder with what's in it | AVOID: no known way on both, and not needed for writing bundles | `libs/audio-plugin/build/bundle.jai` |
 | 64 | A constant made with `ifx`, with a cast around it | AVOID (trial: "not constant"; which of the two it is isn't known) | zstd: changed |
 | 65 | An integer constant as an argument that isn't an `s64` | AVOID (trial) | soloud's tests: changed |
 | 66 | `String_Builder.initialized` | AVOID (trial: no such member) | kbtextshape's tests: changed |
@@ -760,7 +763,9 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
 
 - **Official, verified (probe `exported_data_symbol`, official compiler probe report round 6, 2026-12-11, linux-x64):** a shared library's `#program_export` variable is found with `dlsym` and holds its value.
 - **Jacket:** accepts the directive on a variable and ignores it; `libs/audio-plugin/exported_data.jai` uses module assembly instead.
-- **UNKNOWN:** a struct that holds `#c_call` procedures, which is what CLAP's `clap_entry` is. Round 7's probes `exported_struct_*`.
+- **Official, verified (official compiler probe report round 7, 2026-12-11, linux-x64; probes `exported_struct_*`):** a variable that holds a struct of `#c_call` procedures is found and its procedures work, also when a procedure
+  fills it in. With a constant (`::`), the struct is found and its procedures are null.
+- **Both:** `#if #exists(BUILD_OS)` with module assembly on Jacket, and a variable otherwise (`libs/audio-plugin/clap/export_clap.jai`; a host loaded such a library there in round 11).
 
 ### 43. `#insert,scope(call)` of text with no semicolon: AVOID
 
@@ -866,9 +871,27 @@ and pass their tests. dsp (55 to 57) compiles but for what's in 69 and one line 
 - **59.** With `sodium_lib :: C.sodium_lib;`, data declared `#elsewhere sodium_lib "symbol"`: "Internal compiler error: library_ident on this procedure did not resolve to a library!" **Inferred:** it's the second name. With a library declared in the same file it works (round 2, `diff_elsewhere_data`).
 - **60. libgcc isn't linked.** GCC calls `__popcountdi2` for `__builtin_popcountll`, so programs with blake3 or box2d don't link. With our own definition added to the archive they do. `libm` isn't linked either, unless it's named.
 
+### 61. Module assembly: AVOID
+
+- **Evidence:** audit row 189, `@Module_Asm`, is `none`. `libs/audio-plugin` uses it for exported data (entry 42), and on macOS for the metadata of an Objective-C class.
+- **Instead:** for data, entry 42. For the class, the same text goes through the system's assembler, and the linker gets the object with `set_build_options_dc(.{append_linker_arguments = ...})`, which public code for the
+  official compiler uses (audit: several corpus files). UNKNOWN whether it works for this: it needs a Mac.
+
+### 62. The name of what's built: differs
+
+- **Official, inferred (public code):** the CLAP plugins of a 2026 workshop, [jatinchowdhury18/ccrma-clap-workshop-2026](https://github.com/jatinchowdhury18/ccrma-clap-workshop-2026), set `output_executable_name` to a name with no
+  ending and then rename `<name>.so`, `.dylib` or `.dll`. The probes `exported_*` gave names with an ending and looked under several, so they don't say which came out.
+- **Jacket:** appends `.dll` on Windows, and nothing elsewhere.
+- **Instead:** choose with `#if #exists(BUILD_OS)`, as `libs/audio-plugin/build/module.jai` does.
+
+### 63. Writing a folder anew: overwrite its files
+
+- `delete_directory_tree` isn't there (entry 26), and a wrong path given to such a procedure costs more than it's worth. `libs/audio-plugin/build/bundle.jai` writes a bundle's files one by one over what was there. It deletes only
+  the single file it's about to write, and goes through no link.
+
 ### 64 to 76. What round 10 showed
 
-(61 to 63 are on `ci/round-10` and `ci/round-11-faust`.) All **verified (official compiler library trial report, round 10, 2026-12-12, linux-x64)** by the compiler's message or a passed question, unless it says otherwise. What to write instead ran there in round 11 (official compiler library trial report, round 11, 2026-12-12, linux-x64) for 64 (`ZSTD_HASHLOG_MAX: s32 : 30;`), 65 (`cast(u32) RATE`), 66, 69, 70 and 76, for 70 with a change to audio-plugin that isn't merged.
+All **verified (official compiler library trial report, round 10, 2026-12-12, linux-x64)** by the compiler's message or a passed question, unless it says otherwise. What to write instead ran there in round 11 (official compiler library trial report, round 11, 2026-12-12, linux-x64) for 64 (`ZSTD_HASHLOG_MAX: s32 : 30;`), 65 (`cast(u32) RATE`), 66, 69, 70 and 76, for 70 with a change to audio-plugin that isn't merged.
 
 - **64. A constant made with `ifx` and a cast.** `ZSTD_HASHLOG_MAX :: cast(s32) (ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30);` gives "Declaration claims to be constant, but uses an expression that is not constant." The report doesn't show whether it's the `ifx` or the cast
   around it. Written as the number, `ZSTD_HASHLOG_MAX: s32 : 30;`, it compiles, and all of zstd passes (round 11).
@@ -1025,7 +1048,6 @@ variable (42), an empty folder's deletion (our own `#foreign` `rmdir` works in `
 | --- | --- |
 | Why `Jai_Lexer`'s `eat_token` fails on `#import "Basic";` (27) | Not needed if build.jai drops `Jai_Lexer`. |
 | `#insert,scope(call)` with text (43) | Round 7 probes `insert_scope_call_*` and `insert_scope_exists_*` (not yet run there). |
-| `#program_export` on a struct that holds C procedures (42) | Round 7 probes `exported_struct_*` (not yet run there). |
 | A `Type` from a `*Type_Info` (39); `\%` (40) | Round 7 probes `type_from_type_info`, `print_percent`. |
 | What a cast takes in, for `&`, `^`, `>>`, `%`, `+` and `*` (70); where `exp` gives up (68); how `max` and `min` take a NaN; `x == y` beside `&&` (49) | Probes for round 12. |
 | Whether `#run` can look at several programs in turn (75) | `run_parallel`, corrected, in round 12. |
