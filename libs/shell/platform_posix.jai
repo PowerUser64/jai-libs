@@ -326,10 +326,14 @@ os_group_create :: (group: *Os_Group) {
     forward_signals_once();
 }
 
+// What's signalled has to be something this program started. 0 would be its own group, and -1 everything there is, whatever put a 1 there.
+// Called in a signal handler too.
+can_be_a_job :: (id: s32) -> bool #no_context { return id > 1; }
+
 // Whether there was a group to signal. SIGCONT because a stopped process (one that tried to read the terminal from
 // this background group) doesn't act on SIGTERM until it's running again.
 os_group_kill :: (group: *Os_Group, force: bool) -> bool {
-    if group.id <= 0 return false;
+    if !can_be_a_job(group.id) return false;
     c_kill(-group.id, cast(s32) ifx force then SIGKILL else SIGTERM);
     if !force c_kill(-group.id, SIGCONT);
     return true;
@@ -353,7 +357,7 @@ os_has_terminal :: () -> bool {
 
 // Passes on what this program's own handler caught, as a terminal would have: the signal, and SIGCONT for one stopped.
 os_group_interrupt :: (group: *Os_Group) {
-    if group.id <= 0 return;
+    if !can_be_a_job(group.id) return;
     c_kill(-group.id, SIGINT);
     c_kill(-group.id, SIGCONT);
 }
@@ -429,7 +433,7 @@ os_wait :: (process: *Os_Process, timeout_ms: int) -> Os_Wait {
 }
 
 os_kill :: (process: *Os_Process, force: bool) {
-    if process.pid > 0 c_kill(process.pid, cast(s32) ifx force then SIGKILL else SIGTERM);
+    if can_be_a_job(process.pid) c_kill(process.pid, cast(s32) ifx force then SIGKILL else SIGTERM);
 }
 
 os_get_env :: (name: string) -> string, found: bool {
@@ -527,7 +531,7 @@ forward_signal :: (signal: s32) #c_call {
     i := 0;
     while i < live_groups.count {
         id := live_groups[i];
-        if id > 0 { c_kill(-id, signal); c_kill(-id, SIGCONT); }
+        if can_be_a_job(id) { c_kill(-id, signal); c_kill(-id, SIGCONT); }
         i += 1;
     }
     POSIX.sigaction(signal, *default_action, null);

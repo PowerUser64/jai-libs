@@ -530,6 +530,8 @@ copy_input :: (limit: int) {
                 if !error && (result.output != "to-out\n" || result.stderr != "to-err\n") out(tprint("both, with %: [%] [%]\n", room, result.output, result.stderr));
                 }
                 out(tprint("% %\n", worked > 5, failed > 3));
+            case "what-may-be-signalled";
+                for s32.[-5, -1, 0, 1, 2, 12345] out(tprint("% ", can_be_a_job(it)));
             case "open-descriptors";
                 // Those beside the standard ones.
                 for 3..255 if c_fcntl_get(cast(s32) it, 1) >= 0 out(tprint("% ", it));
