@@ -34,6 +34,8 @@ main :: () {
     objects := compile_c(sources, tprint("%/obj", work), flags);
 
     archive_objects(objects, output);
+    // The official Jai compiler doesn't link the C compiler's own runtime library.
+    if host_platform() == "linux-x64" check_needs_no_libgcc(output);
 
     make_directory_if_it_does_not_exist("vendor/include", recursive = true);
     copy_file(tprint("%/blake3.h", c), "vendor/include/blake3.h");

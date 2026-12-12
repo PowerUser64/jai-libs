@@ -99,7 +99,7 @@ greedy_tokens_match_whisper_cli :: (t: *Test) {
             w := want[i];
             expect(g.id == w.id && g.text == w.text, tprint("segment % token %: % \"%\", expected % \"%\"", s, i, g.id, g.text, w.id, w.text));
             // The JSON prints probabilities to six digits; other CPU variants may differ in the last ones.
-            expect(abs(g.probability - w.p) < 0.002, tprint("segment % token % \"%\": p %, expected %", s, i, g.text, g.probability, w.p));
+            if !assert_that(abs(g.probability - w.p), less_than(0.002)) print("segment % token % \"%\": p %, expected %\n", s, i, g.text, g.probability, w.p);
             expect(g.start_ms == w.start_ms && g.end_ms == w.end_ms, tprint("segment % token % \"%\": % to % ms, expected % to %", s, i, g.text, g.start_ms, g.end_ms, w.start_ms, w.end_ms));
             expect_equal(token_text(f.whisper, g.id), g.text);
         }

@@ -44,7 +44,7 @@ disc_area_in_pixel :: (cx: float64, cy: float64, r: float64, px: int, py: int) -
     x0 := cast(float64) px;
     chord :: (x: float64, cx: float64, cy: float64, r: float64, py: int) -> float64 {
         dx := x - cx;
-        if abs(dx) >= r return 0;
+        if abs(dx) >= r return 0; // no NaN: a pixel and the circle given
         h := sqrt(r * r - dx * dx);
         return max(cast(float64) 0, min(cy + h, py + 1.0) - max(cy - h, cast(float64) py));
     }
@@ -76,11 +76,11 @@ a_circle_of_curves_covers_the_circles_area :: (t: *Test) {
     for y: 0..17 for x : 0..19 {
         want := disc_area_in_pixel(cx, cy, r, x, y);
         got := cast(float64) bitmap.pixels[y * 20 + x] / 255;
-        worst = max(worst, abs(got - want));
+        worst = max_or_nan(worst, abs(got - want));
         total += got;
     }
-    expect(worst <= sqrt(2.0) / 64 + 0.5 / 255 + 0.0002 * r, tprint("worst pixel off by % of 255", worst * 255));
-    expect(total <= PI64 * r * r && PI64 * r * r - total <= TAU64 * r / 64, tprint("area %, the disc's %", total, PI64 * r * r));
+    if !assert_that(worst, at_most(sqrt(2.0) / 64 + 0.5 / 255 + 0.0002 * r)) print("worst pixel off by % of 255\n", worst * 255);
+    if !assert_that(total, at_most(PI64 * r * r)) || !assert_that(PI64 * r * r - total, at_most(TAU64 * r / 64)) print("area %, the disc's %\n", total, PI64 * r * r);
 } @test
 
 synthetic_glyphs_cover_their_areas :: (t: *Test) {
@@ -93,7 +93,7 @@ synthetic_glyphs_cover_their_areas :: (t: *Test) {
     expect(b.left == 2 && b.top == 13 && b.width == 14 && b.height == 13, tprint("% % % %", b.left, b.top, b.width, b.height));
     sum := 0;
     for b.pixels sum += it;
-    expect(abs(sum - 12.8 * 12.8 * 255) <= cast(float64) b.pixels.count / 2, tprint("sum %", sum));
+    if !assert_that(abs(sum - 12.8 * 12.8 * 255), at_most(cast(float64) b.pixels.count / 2)) print("sum %\n", sum);
     expect(b.pixels[5 * b.width + 5] == 255);
     // The ring is the outer circle less the inner: pi (300^2 - 150^2) units, scaled.
     ring := render_glyph(*face, glyph_index(*face, #char "Q"), 40, 0.25);
@@ -102,7 +102,7 @@ synthetic_glyphs_cover_their_areas :: (t: *Test) {
     want := PI64 * (300 * 300 - 150 * 150) * s * s;
     got: float64 = 0;
     for ring.pixels got += cast(float64) it / 255;
-    expect(abs(got - want) <= 0.005 * want, tprint("ring area %, want %", got, want));
+    if !assert_that(abs(got - want), at_most(0.005 * want)) print("ring area %, want %\n", got, want);
     expect(ring.pixels[(ring.height / 2) * ring.width + ring.width / 2] == 0, "the ring's hole is empty");
 } @test
 
@@ -144,8 +144,8 @@ coverage_matches_freetype :: (t: *Test) {
             total += d;
         }
         mean := cast(float64) total / max(edges, 1);
-        expect(worst <= 24 && mean <= 6, tprint("% glyph % at %/64: worst %, mean % over % edge pixels", e.font, e.glyph, e.ppem64, worst, mean, edges));
-        worst_mean = max(worst_mean, mean);
+        if !assert_that(worst, at_most(24)) || !assert_that(mean, at_most(6)) print("% glyph % at %/64: worst %, mean % over % edge pixels\n", e.font, e.glyph, e.ppem64, worst, mean, edges);
+        worst_mean = max_or_nan(worst_mean, mean);
         worst_all = max(worst_all, worst);
         count += 1;
     }

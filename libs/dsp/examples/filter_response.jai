@@ -56,6 +56,13 @@ main :: () {
     print("         100 Hz%1%2\n", repeat(" ", WIDTH - 15), "20 kHz");
     print("b Butterworth, 1 Chebyshev I, 2 Chebyshev II, e Bessel\n");
 
+    // A shelf is made from a slope and a gain, here while the program runs, as when a user turns a knob. Its gain is half of that, in dB, at its frequency.
+    shelf, error := design_rbj(.LOW_SHELF, CUTOFF, RATE, rbj_q_from_slope(0.7, -7.5), gain_db = -7.5);
+    if error || abs(magnitude_db(shelf, CUTOFF, RATE) + 3.75) > 1.0e-9 {
+        print("A shelf of -7.5 dB has % dB at its frequency, not -3.75 %\n", magnitude_db(shelf, CUTOFF, RATE), error);
+        exit(1);
+    }
+
     // The defining property of a Butterworth filter: half power at the cutoff.
     db := magnitude_db(families[0].sos, CUTOFF, RATE);
     if abs(db + 3.0103) > 1.0e-4 {

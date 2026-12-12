@@ -19,3 +19,6 @@ report_path :: (root: string, library: string) -> string { return tprint("%/tool
 
 // What's there from when ask.jai starts until it has the answer. The compiler can end while it compiles a program, also with 0.
 NOT_DONE :: "asking\n";
+
+// The last line of a report that's whole.
+END_OF_REPORT :: "end\n";

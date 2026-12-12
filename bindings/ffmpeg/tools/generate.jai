@@ -79,6 +79,8 @@ END;
         exit(1);
     }
     text = expect_replace(text, "\nAV_TIME_BASE ::", "\n// Undefined timestamp value.\nAV_NOPTS_VALUE :: cast(s64) (-9223372036854775807 - 1);\nAV_TIME_BASE ::");
+    // The official compiler hasn't been seen to take `*struct { ... }` as a member's type, so this one gets a name.
+    text = name_tile_offsets(text);
     // A header's comment names a section of an ASS file in brackets, which `jacket doc` would read as a doc link.
     text = expect_replace(text, "plus the [Events] line and", "plus the `[Events]` line and");
     Translate.write_generated("c/module.jai", text);
@@ -101,6 +103,24 @@ type_channel_masks :: (text: string) -> string {
         exit(1);
     }
     return builder_to_string(*out);
+}
+
+name_tile_offsets :: (text: string) -> string {
+    MEMBER :: "\n offsets: *struct {";
+    begins := find_index_from_left(text, "\nAVStreamGroupTileGrid :: struct {");
+    starts := ifx begins < 0 then -1 else find_index_from_left(text, MEMBER, begins);
+    ends := ifx starts < 0 then -1 else find_index_from_left(text, "\n };", starts);
+    // The first "}" at the start of a line ends the grid, so a member after it is another struct's.
+    grid_ends := ifx ends < 0 then -1 else find_index_from_left(text, "\n}", begins);
+    if grid_ends < ends || ends < 0 {
+        print("generate.jai: AVStreamGroupTileGrid's offsets aren't as expected\n");
+        exit(1);
+    }
+    body := slice(text, starts + MEMBER.count, ends - starts - MEMBER.count);
+    after_member := ends + "\n };".count;
+    after_grid := grid_ends + "\n}".count;
+    return join(slice(text, 0, starts), "\n offsets: *AVStreamGroupTileGrid_Offset;", slice(text, after_member, after_grid - after_member),
+        "\nAVStreamGroupTileGrid_Offset :: struct {", body, "\n}", slice(text, after_grid, text.count - after_grid));
 }
 
 expect_replace :: (text: string, old: string, new: string) -> string {

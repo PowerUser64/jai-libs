@@ -5,6 +5,7 @@
 #import "Math";
 #import "Random";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 
 biquad_matches_the_difference_equation :: (t: *Test) {
@@ -79,7 +80,7 @@ set_coefficients_keeps_the_state :: (t: *Test) {
     // And unlike starting again.
     fresh: Sos_Filter(float64);
     init(*fresh, b);
-    expect(abs(tick(*fresh, 0) - tick(*running, 0)) > 1.0e-6);
+    assert_that(abs(tick(*fresh, 0) - tick(*running, 0)), greater_than(1.0e-6));
 } @test
 
 lfilter_matches_scipy :: (t: *Test) {
@@ -150,8 +151,8 @@ filtfilt_has_zero_phase :: (t: *Test) {
     one := sosfilt(sos, x);
     defer array_free(one);
     worst: float64;
-    for 1000..2999 worst = max(worst, abs(one[it] - g * x[it]));
-    expect(worst > 0.1);
+    for 1000..2999 worst = max_or_nan(worst, abs(one[it] - g * x[it]));
+    assert_that(worst, greater_than(0.1));
 } @test
 
 svf_matches_rbj :: (t: *Test) {
@@ -207,15 +208,15 @@ svf_stays_bounded_under_fast_cutoff_sweeps :: (t: *Test) {
         x := random_get_within_range(-1, 1);
         set_cutoff(*s, fc);
         y := tick(*s, x);
-        svf_peak = max(svf_peak, abs(cast(float64) y));
+        svf_peak = max_or_nan(svf_peak, abs(cast(float64) y));
         set_coefficients(*b, design_rbj(.LOWPASS, fc, rate, q));
         z := tick(*b, x);
-        if !is_nan(z) biquad_peak = max(biquad_peak, abs(cast(float64) z));
+        if !is_nan(z) biquad_peak = max_or_nan(biquad_peak, abs(cast(float64) z));
         else biquad_peak = FLOAT64_INFINITY;
     }
     log("peak under the sweep: Svf %, direct-form Biquad %", svf_peak, biquad_peak);
-    expect(svf_peak < 4 * q, tprint("the Svf's output reached %", svf_peak));
-    expect(biquad_peak > 4 * q, tprint("the Biquad's output stayed within %: the sweep doesn't stress the filters", biquad_peak));
+    if !assert_that(svf_peak, less_than(4 * q)) print("the Svf's output reached %\n", svf_peak);
+    if !assert_that(biquad_peak, greater_than(4 * q)) print("the Biquad's output stayed within %: the sweep doesn't stress the filters\n", biquad_peak);
 
     // Swept through a buffer of cutoffs, the same.
     input, output, cutoff: [512] float32;
@@ -224,7 +225,7 @@ svf_stays_bounded_under_fast_cutoff_sweeps :: (t: *Test) {
         cutoff[i] = cast(float32) (ifx i % 2 then 19000 else 30);
     }
     process(*s, input, output, cutoff);
-    for output expect(abs(it) < 4 * q);
+    for output assert_that(abs(it), less_than(4 * q));
 } @test
 
 one_pole_is_3db_down_at_its_cutoff :: (t: *Test) {
@@ -255,7 +256,7 @@ dc_blocker_removes_dc :: (t: *Test) {
     peak, mean: float64;
     for n: 48000..48000 + 4799 {
         y := tick(*d, 0.5 + 0.25 * sin(TAU64 * 1000 * n / 48000));
-        peak = max(peak, abs(y));
+        peak = max_or_nan(peak, abs(y));
         mean += y / 4800;
     }
     expect_near(mean, 0, 1.0e-4);

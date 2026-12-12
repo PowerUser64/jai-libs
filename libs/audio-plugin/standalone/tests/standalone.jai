@@ -14,6 +14,7 @@
 #import "Extensions/Testing";
 #import "audio-plugin";
 #import "audio-plugin/standalone";
+#load "../../tests/helper/near.jai";
 
 #if OS == .WINDOWS EXE :: ".exe"; else EXE :: "";
 
@@ -42,8 +43,9 @@ build :: (name: string, program: string) -> string {
 
 Ran :: struct { code: s32; out: string; }
 
+// The longest run asked for is 3.3 s, so one that goes on for 60 is stopped, and fails.
 run_program :: (args: ..string) -> Ran {
-    result, out, err := run_command(..args, capture_and_return_output = true,, temp);
+    result, out, err := run_command(..args, capture_and_return_output = true, timeout_ms = 60_000,, temp);
     code: s32 = ifx result.type == .EXITED then result.exit_code else -1;
     if result.type != .EXITED return .{code, tprint("% didn't run to an exit: %\n%3%4", args[0], result, out, err)};
     return .{code, tprint("%1%2", out, err)};
@@ -111,7 +113,7 @@ check_halved :: (t: *Test, input: [] float, output: [] float, input_frames: int,
     first_wrong := -1;
     for i: 0..input.count - 1 {
         want := input[i] * 0.49999999501;
-        if abs(output[i] - want) > 1.0e-6 { wrong += 1; if first_wrong < 0 first_wrong = i; }
+        if !below(abs(output[i] - want), 1.0e-6) { wrong += 1; if first_wrong < 0 first_wrong = i; }
     }
     expect_equal(wrong, 0, tprint("first wrong sample %: % for %", first_wrong, ifx first_wrong >= 0 then output[first_wrong] else 0, ifx first_wrong >= 0 then input[first_wrong] * 0.5 else 0));
     // Then silence, once the file has run out.
@@ -171,6 +173,10 @@ bad_input_is_refused :: (t: *Test) {
     expect_equal(run_program(gain, "--set", "Volume=3").code, 2);
     expect_equal(run_program(gain, "--set", "Gain=loud").code, 2);
     expect_equal(run_program(gain, "--backend", "nonesuch").code, 2);
+    for string.["nan", "-nan", "inf", "-inf", "1e999", "0", "-1", "soon"] {
+        refused := run_program(gain, "--backend", "null", "--no-gui", "--seconds", it);
+        if !expect(refused.code == 2 && contains(refused.out, "--seconds takes a positive number"), tprint("--seconds %: % %", it, refused.code, refused.out)) break;     // one that's taken runs until it's stopped
+    }
     missing := run_program(gain, "--backend", "null", "--no-gui", "--input-file", tprint("%/none.wav", dir), "--seconds", "0.1");
     expect_equal(missing.code, 1);
     expect(contains(missing.out, "FILE"), missing.out);

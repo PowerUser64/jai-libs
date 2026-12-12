@@ -6,7 +6,7 @@
 #import "sherpa-onnx";
 
 report :: (user: *void, found: Keyword_Result) {
-    print("% at about % seconds\n", found.keyword, ifx found.timestamps.count then found.timestamps[0] else 0);
+    print("%\n", found.keyword);
 }
 
 main :: () {

@@ -95,6 +95,19 @@ Three promises hold everywhere:
 - **Raw SQL is always available.** `Orm_Database` is a `Sqlite_Db`, so `exec`, `prepare` and `query_all` work on it, and every SQL string the ORM runs can be seen with `to_sql`, `filter_sql` and `create_table_sql`.
 - **Errors are values.** Everything that can fail returns a `Sqlite_Error` last, with a message naming the table, column and SQL where they apply, as in `users.nick: the value is NULL, but the member is not Orm_Nullable`. No row found is not an error: `find` returns `found`.
 
+### Known problems
+
+In the published version, 3.54.1-1, and here. Fixes are written and not merged yet:
+
+- **An update can leave a row that can't be read any more:** `it.small += 10` on a `u8` of 250 stores 260, and every later `select` that reads that row fails. `select id from t where small not between 0 and 255` finds such rows.
+- **A `u64` of 2^63 or more** is compared and written as the negative number with its bits. So a filter can match the wrong rows, and `delete_by_id(db, T, big)` can delete the row with the id -1.
+- **A rebuild of a table** by `plan_schema` and `apply_plan` drops `AUTOINCREMENT`. The table then gives the ids of deleted rows to new ones.
+- **A whole `@json` column that holds one value** is its JSON text in an order, `length`, `sum`, `min`, `max` and the like. So 10 comes before 9, a text is two characters longer for its quotes, and `delete_where(db, T, #code length(it.name) > 4)` deletes "abc" too.
+- **A `float32` column** can get a number from `it.ratio = 0.1` in `update_where` and `upsert` that no `float32` is. `it.ratio == x` doesn't find that row then.
+- **`any_of()` of an empty list,** joined to another condition, adds nothing: `q & any_of(..none)` gives every row of `q`. That's here only. In the published version it's an SQL error.
+
+SQLite itself and the [binding's own API](#the-bindings-api) don't have these.
+
 ### Connections
 
 | | |

@@ -38,6 +38,7 @@ libraries: [..] *Library;
 facts, rounds: [..] Fields;
 who_used, since_used: [..] bool;
 failures: int;
+writing: bool;   // the page, not only checking it
 
 fail :: (format: string, args: ..Any) { print("FAIL "); print(format, ..args); print("\n"); failures += 1; }
 
@@ -62,6 +63,7 @@ make_page :: (write: bool) {
         }
     }
     if libraries.count < 30 fail("only % libraries found", libraries.count);
+    writing = write;
     newest := newest_code();
     for libraries read_report(it, newest);
     for facts if it[0] == "fact" add_fact(it);
@@ -72,7 +74,9 @@ make_page :: (write: bool) {
     page := page_text();
     for rounds if it[0] == "since" && !since_used[it_index] fail("rounds.txt: the line about % says what differs from the round in code that isn't there any more", it[1]);
     if write {
-        if !write_entire_file(path, page) fail("can't write %", path);
+        // With a failure, it could say more than is known.
+        if failures print("The page is left as it was\n");
+        else if !write_entire_file(path, page) fail("can't write %", path);
     } else {
         old, ok := read_entire_file(path, log_errors = false);
         if !ok fail("no docs/OFFICIAL_STATUS.md");
@@ -111,10 +115,12 @@ read_report :: (library: *Library, newest: Newest) {
     if time < newest.time { fail("what was asked about % is older than %: run tools/official_status/status.sh", library.name, newest.path); return; }
     if text == NOT_DONE {
         // Then nothing is known about the library, and the others are still looked at.
-        print("tools/translate wrote no report for %: see what ask.jai printed\n", library.name);
+        if writing fail("tools/translate wrote no report for %: see what ask.jai printed. The page would say that nothing is known", library.name);
+        else print("tools/translate wrote no report for %: see what ask.jai printed\n", library.name);
         add_problem(library, false, "`tools/translate` ended before it could say anything about it", "nobody yet");
         return;
     }
+    if !ends_with(text, tprint("\n%", END_OF_REPORT)) { fail("what was asked about % is cut off: run tools/official_status/status.sh", library.name); return; }
     asked, found := false, false;
     for split(text, "\n") {
         f := split(it, "\t");
@@ -314,8 +320,8 @@ Where the answers come from:
 - **What stands in the way** is what those reports show, what `tools/translate` finds in the code that users import, and what people have found besides.
 - It's about the code in this repository, not about released packages, which can be older. The exception is sherpa-onnx's package from 2.0.3-6 on.
 - **Comparisons with a NaN can come out wrong there.** Alone as a condition, `x == y` is true with one. As a value, `<`, `>` and the like are true, and `x != y` is false. Beside `&&` and `||`, `<`, `>` and the like are true too.
-  `!(x == x)` and `!(x == x && x > 0)` are right alone as a condition and as a value. Most forms beside `&&` and `||` haven't been asked. Entry 49 of [OFFICIAL_JAI_COMPATIBILITY.md](OFFICIAL_JAI_COMPATIBILITY.md) has the table. It's the compiler's, so it's true of any code.
-- **Some passed tests couldn't have seen a NaN.** In round 11 the trial's checks look at a number's bits, and its check of itself passed. What's left is tests that fail only for `if error > limit`, which is false for a NaN on any
+  Beside them, `x != y` is false, and `x == y` is right. `!(x == x)` and `!(x == x && x > 0)` are right alone as a condition and as a value, and `!(x == x)` after `||` too. Entry 49 of [OFFICIAL_JAI_COMPATIBILITY.md](OFFICIAL_JAI_COMPATIBILITY.md) has the table. It's the compiler's, so it's true of any code.
+- **Some passed tests couldn't have seen a NaN.** Since round 11 the trial's checks look at a number's bits, and its check of itself passes. What's left is tests that fail only for `if error > limit`, which is false for a NaN on any
   compiler: at least 9, counted on the libraries' lines. Others keep the largest error with `max` or `min`, and nobody has asked how that compiler's take a NaN.
   A library is only said to work if its main job is checked in a way that a NaN can't pass. Its line says how. In rounds 8 to 10, whose lines are older, the checks within a tolerance took a NaN too.
 - Not looked at: code that a library builds as text, unless a line says so.

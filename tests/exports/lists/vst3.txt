@@ -1,0 +1,19 @@
+== vst3
+Tuid
+VST3_AUDIO_EFFECT_CLASS
+VST3_COMPONENT_CONTROLLER_CLASS
+Vst3
+Vst3_Methods
+iid_of
+make_tuid
+owner_of
+read_c_string
+read_utf16
+to_utf16
+tuid_equal
+tuid_from_text
+tuid_to_text
+tuid_words
+vtable
+write_c_string
+write_utf16

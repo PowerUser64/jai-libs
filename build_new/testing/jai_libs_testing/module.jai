@@ -10,7 +10,7 @@
 // in, so its `defer`s run; in a subtest they end the subtest only. A test that leaks memory fails, as does one that frees what isn't its own:
 // see memory.jai.
 //
-// What it doesn't do, and Jacket's `Extensions/Testing` does: cases, properties, snapshots and matchers.
+// What it doesn't do, and Jacket's `Extensions/Testing` does: cases, properties, snapshots, and matchers other than those in numbers.jai.
 
 #import "Basic";
 #import "Math";
@@ -18,6 +18,7 @@
 #import "Atomics";
 #load "memory.jai";
 #load "process.jai";
+#load "numbers.jai";
 
 // The running test or subtest.
 Test :: struct {
@@ -56,9 +57,14 @@ expect_equal :: (got: $T, want: $U, message := "", loc := #caller_location) -> b
     return same;
 }
 
-// Checks that `got` is within `tolerance` of `want`. NaN is near nothing.
+// Checks that `got` is within `tolerance` of `want`. NaN is near nothing, and, as in Jacket's, nor is infinity.
 expect_near :: (got: float64, want: float64, tolerance: float64, loc := #caller_location) -> bool {
-    near := got == want || abs(got - want) <= tolerance;
+    // A NaN is looked for by its bits, before any comparison of floats: see numbers.jai.
+    near := false;
+    difference := abs(got - want);      // a NaN if either is, and for two equal infinities
+    if !is_nan(difference) && !is_nan(tolerance) {
+        if difference <= tolerance near = true;
+    }
     if !near record_failure(tprint("got %, expected % within %", got, want, tolerance), loc);
     return near;
 }
@@ -301,7 +307,12 @@ values_equal :: (a: *void, a_type: *Type_Info, b: *void, b_type: *Type_Info) -> 
     b_info := without_wrapping(b_type);
 
     if is_number(a_info) && is_number(b_info) {
-        if a_info.type == .FLOAT && b_info.type == .FLOAT return read_float(a, a_info) == read_float(b, b_info);
+        if a_info.type == .FLOAT && b_info.type == .FLOAT {
+            x := read_float(a, a_info);
+            y := read_float(b, b_info);
+            if is_nan(x) || is_nan(y) return false;
+            return x == y;
+        }
         // As Jacket's module has it. Made floats, 9007199254740993 and 9007199254740992.0 would be equal.
         if a_info.type == .FLOAT || b_info.type == .FLOAT return false;
         a_bits, a_negative := read_integer(a, cast(*Type_Info_Integer) a_info);

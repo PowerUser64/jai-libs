@@ -75,6 +75,7 @@ Host_Transport :: struct {
     numerator: s32;
     denominator: s32;
     no_bar: bool;           // VST3's context: leave kBarPositionValid off, with bar_start still in its field
+    context_rate: float64;  // VST3's context: says this is the sample rate, if not 0
     no_cycle: bool;         // VST3's context: leave kCycleValid off, with the loop still in its fields
 }
 
@@ -431,7 +432,12 @@ send_transport :: (instance: Clap_Instance, t: Host_Transport, time := 0) {
 clap_transport :: (t: Host_Transport) -> C.clap_event_transport {
     fixed :: (x: float64) -> s64 { return cast(s64) floor(x * C.CLAP_BEATTIME_FACTOR + 0.5); }
     c: C.clap_event_transport;
-    flags := cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_TEMPO | cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_BEATS_TIMELINE | cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_SECONDS_TIMELINE | cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
+    // One at a time: `cast(u32) A | cast(u32) B` with enum members doesn't compile on the official compiler (round 10).
+    flags: u32;
+    flags |= cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_TEMPO;
+    flags |= cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_BEATS_TIMELINE;
+    flags |= cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_SECONDS_TIMELINE;
+    flags |= cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
     if t.playing flags |= cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_IS_PLAYING;
     if t.recording flags |= cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_IS_RECORDING;
     if t.looping flags |= cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_IS_LOOP_ACTIVE;

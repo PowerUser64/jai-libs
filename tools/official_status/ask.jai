@@ -27,4 +27,6 @@
     for imported_files(folder) array_add(*arguments, tprint("%/%", folder, it));
     code := run_command_line(arguments);
     if code > 1 exit(code);   // 1 only says that something was found
+    text, ok := read_entire_file(report);
+    if !ok || !write_entire_file(report, tprint("%1%2", text, END_OF_REPORT)) compiler_report(tprint("can't write %", report));
 }
