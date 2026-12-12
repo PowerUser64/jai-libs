@@ -19,19 +19,17 @@
 #import "Basic";
 #import "Math";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // Which of Chromaprint's fingerprint recipes to use. Fingerprints only compare within one algorithm. AcoustID uses
 // `.TEST2`, the default everywhere here. `.TEST4` is `.TEST2` with leading silence removed. They also differ in how
 // much audio they need, up to the seven seconds of `.TEST3`: see [delay_ms].
 Chromaprint_Algorithm :: enum s32 {
-    TEST1 = 0;
-    TEST2 = 1;
-    TEST3 = 2;
-    TEST4 = 3;
-    TEST5 = 4;
+    TEST1 :: 0;
+    TEST2 :: 1;
+    TEST3 :: 2;
+    TEST4 :: 3;
+    TEST5 :: 4;
 }
 
 // The form of an encoded fingerprint. `.BASE64` is URL-safe text, which is what AcoustID takes. `.BINARY` is the same

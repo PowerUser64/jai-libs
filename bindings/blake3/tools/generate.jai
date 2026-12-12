@@ -20,6 +20,7 @@ main :: () {
     array_add(*o.strip_prefixes, "blake3_");
     array_add(*o.strip_prefixes, "BLAKE3_");
     o.footer = "#scope_file\n#load \"link.jai\";\n";
-    if !generate_bindings(o, "c/module.jai") exit(1);
-    Translate.translate_generated_file("c/module.jai");
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
+    Translate.write_generated_from("c/module.jai", raw);
 }

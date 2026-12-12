@@ -170,28 +170,22 @@ run_test :: (l: Library, folder: string, what: string, program: string, t: Found
 
     number, files, problem := next_folder();
     if problem.count { fail(what, tprint("can't make its temporary folder: %", problem)); return; }
-    process_file := tprint("%-process", files);
     mark := tprint("%-%", this_process(), tests_run);
-    result, output, error, timed_out := run_command(program, t.name, mark, files, repository, process_file,
-        working_directory = from_anywhere(folder), capture_and_return_output = true,
-        timeout_ms = ifx timeout_s then timeout_s * 1000 else -1);
-    // What it left running goes too, before anything else is compiled, run or deleted: see owned.jai.
-    stop_group(process_file);
-    outcome, text := read_outcome(output, mark);
-    exited_well := result.type == .EXITED && result.exit_code == 0;
+    // What it left running is ended too, before anything else is compiled, run or deleted: see owned.jai.
+    ended := run_test_program(number, copy_string(from_anywhere(folder)), timeout_s, string.[program, t.name, mark, files, repository]);
+    outcome, text := read_outcome(ended.output, mark);
+    exited_well := ended.how == .EXITED && ended.code == 0;
 
     why := "";
-    if timed_out {
-        if exited_well why = tprint("it ended, but something it started still held its output after % s", timeout_s);
-        else           why = tprint("timed out after % s", timeout_s);
-    } else if outcome == "fail" why = text;
-    else if result.type == .FAILED_TO_LAUNCH why = "its program couldn't be started";
-    else if result.type != .EXITED           why = tprint("ended by signal % without a result", result.signal);
-    else if !exited_well                     why = tprint("ended with exit code % %", exit_code_text(result.exit_code), ifx outcome.count then "after its result" else "without a result");
-    else if !outcome.count                   why = "its program ended early, with exit code 0 and without a result";
+    if ended.timed_out why = tprint("timed out after % s", timeout_s);
+    else if outcome == "fail" why = text;
+    else if ended.how == .NOT_STARTED why = "its program couldn't be started";
+    else if ended.how == .SIGNALED    why = tprint("ended by signal % without a result", ended.code);
+    else if !exited_well              why = tprint("ended with exit code % %", exit_code_text(ended.code), ifx outcome.count then "after its result" else "without a result");
+    else if !outcome.count            why = "its program ended early, with exit code 0 and without a result";
 
-    if must_fail && !timed_out && result.type != .FAILED_TO_LAUNCH && why.count && (outcome == "fail" || !exited_well) {
-        if !expected_text.count || holds(error, expected_text) || failure_says(output, mark, expected_text) { pass(what); return; }
+    if must_fail && !ended.timed_out && ended.how != .NOT_STARTED && why.count && (outcome == "fail" || !exited_well) {
+        if !expected_text.count || holds(ended.error, expected_text) || failure_says(ended.output, mark, expected_text) { pass(what); return; }
         why = tprint("it failed, as it should, but without saying \"%\": %", expected_text, why);
     } else if must_fail && !why.count && outcome != "skip" why = "it should fail, and didn't";
 
@@ -200,7 +194,7 @@ run_test :: (l: Library, folder: string, what: string, program: string, t: Found
         else                 pass(what);
         return;
     }
-    show_output(t.name, number, files, output, error);
+    show_output(t.name, number, files, ended.output, ended.error);
     fail(what, why);
 }
 

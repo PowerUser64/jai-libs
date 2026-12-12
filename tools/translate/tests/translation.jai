@@ -9,7 +9,7 @@
 #import "File_Utilities";
 #import "Extensions/Testing";
 
-FIXTURES :: string.["assert", "returns", "returns_by_text", "align", "scopes", "new", "new_of_its_own", "libraries", "ifx", "invoker", "formats", "circular", "layout", "layout_names", "layout_again", "problems_by_text"];
+FIXTURES :: string.["assert", "returns", "returns_by_text", "returns_defer", "returns_defer_by_text", "returns_operator", "align", "scopes", "new", "new_of_its_own", "libraries", "ifx", "ifx_limits", "invoker", "formats", "circular", "nan", "numbers", "members", "layout", "layout_names", "layout_again", "layout_types", "problems_by_text"];
 
 // Empty: as it should be.
 OUTCOMES :: #run,stallable run_fixtures();
@@ -67,7 +67,13 @@ ask :: (facts: *Translate.Facts, path: string, text: string) -> *Translate.Facts
     write_entire_file(path, text);
     program: Translate.Program;
     array_add(*program.files, path);
-    Translate.gather_facts(facts, .[program], Translate.DEFAULT_TARGETS, .[]);
+    // Where nothing depends on the system, one is enough to compile. The facts are then the others' too.
+    if contains(text, "OS ") Translate.gather_facts(facts, .[program], Translate.DEFAULT_TARGETS, .[]);
+    else {
+        Translate.gather_facts(facts, .[program], .[.{OS, CPU}], .[]);
+        for facts.files if it.known it.known = Translate.OS_WINDOWS | Translate.OS_LINUX | Translate.OS_MACOS;
+        for facts.files it.systems = it.known;
+    }
     return facts;
 }
 

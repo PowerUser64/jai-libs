@@ -29,15 +29,15 @@ main :: () {
     o.generate_compile_time_struct_checks = false;
     array_add(*o.extra_clang_arguments, "-std=c2x"); // so `f()` in the header means no arguments, not C89 "unspecified"
     o.footer = "#scope_file\n#load \"link.jai\";\n";
-    if !generate_bindings(o, "c/module.jai") exit(1);
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
 
     // Parameters named after Jai keywords don't compile, so they get an underscore.
-    text, ok := read_entire_file("c/module.jai");
+    text, ok := read_entire_file(raw);
     if !ok exit(1);
     for keyword: string.["context", "type_info", "type_of", "size_of", "is_constant", "initializer_of", "cast", "it", "defer", "using", "operator", "inline", "null"] {
         text = replace(text, tprint("(%: ", keyword), tprint("(_%: ", keyword));
         text = replace(text, tprint(", %: ", keyword), tprint(", _%: ", keyword));
     }
-    text = Translate.translate_generated(text, "c/module.jai");
-    if !write_entire_file("c/module.jai", text) exit(1);
+    Translate.write_generated("c/module.jai", text);
 }

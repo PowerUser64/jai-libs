@@ -39,12 +39,14 @@
 #if OS == .WINDOWS #load "build_new/owned_windows.jai";
 else               #load "build_new/owned_posix.jai";
 #load "build_new/install.jai";
+#load "build_new/signals.jai";
 #load "build_new/lock.jai";
 #load "build_new/results.jai";
 #load "build_new/compile.jai";
 #load "build_new/imports.jai";
 #load "build_new/archives.jai";
 #load "build_new/examples.jai";
+#load "build_new/test_process.jai";
 #load "build_new/tests.jai";
 #load "build_new/program_header.jai";
 #load "build_new/programs.jai";

@@ -23,6 +23,7 @@ main :: () {
     o.try_to_preserve_comments = false; // the header's documentation lives upstream; it would be 5,000 lines here
     array_add(*o.extra_clang_arguments, "-std=c2x"); // so `f()` in the header means no arguments, not C89 "unspecified"
     o.footer = "#scope_file\n#load \"link.jai\";\n";
-    if !generate_bindings(o, "c/module.jai") exit(1);
-    Translate.translate_generated_file("c/module.jai");
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
+    Translate.write_generated_from("c/module.jai", raw);
 }

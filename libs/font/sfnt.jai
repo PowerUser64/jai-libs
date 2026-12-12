@@ -312,7 +312,7 @@ line_metrics :: (face: *Font_Face, size: float64) -> ascender: s64, descender: s
 // A size in pixels per em, as 1/64 pixels. The only floating-point step: one multiply and a rounding, which give the
 // same result everywhere.
 font_size_to_ppem64 :: (size: float64) -> s64 {
-    if !(size > 0) return 0;
+    if !(size == size && size > 0) return 0;
     return cast(s64) floor(size * 64 + 0.5);
 }
 

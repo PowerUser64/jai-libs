@@ -6,7 +6,7 @@
 name: build-new
 on:
   push:
-    branches: [trunk, "ci/build-port", "ci/build-port-2", "ci/build-port-3"]
+    branches: [trunk, "ci/build-port", "ci/build-port-2", "ci/build-port-signals", "ci/build-port-3"]
     paths: ["build_new.jai", "build_new/**", "tests/build/**", "tools/sha256.jai", "tools/raw_module.jai", "tools/reserved_names.jai", "tools/generator.jai", ".github/workflows/build-new.yml"]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -34,6 +34,8 @@ jobs:
         run: jaic tests/build/owned.jai
       - name: Writing, moving and deleting, in a new folder of the runner's temporary one
         run: jaic tests/build/owned.jai - real "${{ runner.temp }}"
+      - name: What may be signalled, deciding only
+        run: jaic tests/build/signals.jai
       - name: Reading the first line of a test that's a program
         run: jaic tests/build/pieces.jai
       - name: llvm-nm on PATH, which the generators need

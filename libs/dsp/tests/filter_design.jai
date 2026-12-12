@@ -344,6 +344,22 @@ sos_iterates_its_sections :: (t: *Test) {
     expect_near(total, 1496, 0); // sum of i^2 for 1..16
 } @test
 
+// Ordered comparisons with a NaN are true on the official compiler inside `!` and `&&`, so each check compares its value with itself first.
+refuses_nans :: (t: *Test) {
+    nan: float64 = 0;
+    nan /= nan;
+    expect(!(nan == nan));
+    _, e1 := design_rbj(.LOWPASS, 1000, nan);
+    _, e2 := design_rbj(.LOWPASS, nan, 48000);
+    _, e3 := design_rbj(.LOWPASS, 1000, 48000, nan);
+    expect_equal(e1, "dsp.design_rbj: rate must be positive");
+    expect_equal(e2, "dsp.design_rbj: frequency must lie between 0 and rate / 2");
+    expect_equal(e3, "dsp.design_rbj: q must be positive");
+    taps, beta := kaiser_order(60, transition = nan, rate = 48000);
+    expect_equal(taps, 0);
+    expect_equal(beta, 0.0);
+} @test
+
 #scope_file
 
 design_golden :: (c: Golden_Sos_Case) -> Sos, string {

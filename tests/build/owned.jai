@@ -18,6 +18,7 @@
 #if OS == .WINDOWS #load "../../build_new/owned_windows.jai";
 else               #load "../../build_new/owned_posix.jai";
 #load "../../build_new/install.jai";
+#load "../../build_new/signals.jai";
 #load "../../build_new/lock.jai";
 
 #run {
@@ -25,7 +26,6 @@ else               #load "../../build_new/owned_posix.jai";
     requests();
     names();
     generated_names();
-    groups();
     manifests();
     words := get_build_options().compile_time_command_line;
     if words.count == 2 && words[0] == "real" really(words[1]);
@@ -125,12 +125,6 @@ names :: () {
     for string.["/a/b", "/a/b/c", "/a/b/c/d"] check(is_in(it, "/a/b"), "% is in /a/b", it);
     for string.["/a", "/a/bc", "/", "/a/c/b", ""] check(!is_in(it, "/a/b"), "% isn't in /a/b", it);
     check(same_owner(5, "m", 5, "m") && !same_owner(5, "m", 6, "m") && !same_owner(5, "m", 5, "n"), "a lock's owner is its process and its machine");
-}
-
-// A signal to the wrong group would reach this build, or every process that the user has.
-groups :: () {
-    for string.["", "0", "1", "-1", "-5", " ", "x", "12 13", "12x", "1e3", "99999999999", "2147483648", "000", "001", "777"] check(group_to_stop(it, 777) == 0, "\"%\" names no group to stop", it);
-    check(group_to_stop("4321\n", 777) == 4321 && group_to_stop("2", 777) == 2 && group_to_stop("2147483647", 777) == 2147483647, "what a test writes");
 }
 
 manifests :: () {

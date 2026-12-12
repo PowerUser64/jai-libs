@@ -38,13 +38,14 @@ main :: () {
     append(*footer, "\n#scope_file\n#load \"link.jai\";\n");
     o.footer = builder_to_string(*footer);
 
-    if !generate_bindings(o, "c/module.jai") exit(1);
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
 
     // The generator turns an `extern` global into a plain Jai one that silently reads 0. api.h has none today: fail if
     // that changes, rather than let one through.
-    text, read := read_entire_file("c/module.jai");
+    text, read := read_entire_file(raw);
     if !read {
-        print("error: cannot read c/module.jai\n");
+        print("error: cannot read %\n", raw);
         exit(1);
     }
     // A parameter named `string` shadows the type and doesn't compile.
@@ -58,12 +59,11 @@ main :: () {
     // spans, drop the links.
     text = replace(text, "[`", "`");
     text = replace(text, "`]", "`");
-    write_entire_file("c/module.jai", text);
     for line: split(text, "\n") {
         if contains(line, "::") || !contains(line, ":") || contains(line, "#elsewhere") || begins_with(trim(line), "//") continue;
         if begins_with(line, " ") || begins_with(line, "\t") || begins_with(line, "}") continue;
-        print("error: c/module.jai has a top-level global, which the generator can't link: %\n", line);
+        print("error: the output has a top-level global, which the generator can't link: %\n", line);
         exit(1);
     }
-    Translate.translate_generated_file("c/module.jai");
+    Translate.write_generated("c/module.jai", text);
 }

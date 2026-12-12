@@ -1,6 +1,6 @@
 # tree-sitter for Jai
 
-Bindings for [tree-sitter](https://github.com/tree-sitter/tree-sitter) 0.27.2, the incremental parsing library: it turns source code into a concrete syntax tree, re-parses quickly after an edit and says which parts changed, and runs structural queries over the tree. Grammars for JSON, C, Python and Bash are built in, and any other grammar can be compiled into a small archive of its own with one command. Linked statically, C only, with no dependencies.
+Bindings for [tree-sitter](https://github.com/tree-sitter/tree-sitter) 0.27.2, the incremental parsing library: it turns source code into a concrete syntax tree, re-parses quickly after an edit and says which parts changed, and runs structural queries over the tree. Grammars for JSON, C, Python and Bash are built in, and any other grammar can be compiled into a small archive of its own with one command. Linked statically, C only, with no system dependencies.
 
 ## Quick start
 
@@ -43,9 +43,9 @@ jacket test
 
 ## Getting it into a project
 
-1. Copy this folder, `bindings/tree-sitter/`, into `modules/` beside your program. It needs nothing else.
+1. Copy this folder, `bindings/tree-sitter/`, and [`libs/uniform/`](../../libs/uniform/README.md), which evaluates `#match?`, into `modules/` beside your program. They need nothing else.
 2. Or point at it: `jaic main.jai -import_dir path/to/jai-libs/bindings`.
-3. Or with Jacket: `jacket dep add <this repository> --name tree-sitter --module bindings/tree-sitter`, then `jacket run`.
+3. Or with Jacket: `jacket dep add <this repository> --name tree-sitter --module bindings/tree-sitter`, and `--name uniform --module libs/uniform`, then `jacket run`.
 
 The module's name has a hyphen, and `#import "tree-sitter"` works as written.
 
@@ -104,7 +104,7 @@ Everything from `#import "tree-sitter"`. The doc comments in [module.jai](module
 | `descendant_for_bytes`, `named_descendant_for_bytes`, `descendant_for_points` | The smallest node covering a span |
 | `for children(node)`, `for named_children(node)`, `for walk(node)` | Children with `it_index`; every node below, as `.node`, `.depth` and `.field` |
 | `make_tree_cursor(node)`, `goto_first_child`, `goto_next_sibling`, `goto_parent`, `current_node`, `current_field_name`, `current_depth` | A cursor, by hand |
-| `compile_query(language, source)`, `close(*query)` | A `Ts_Query`, with `.capture_names` and `.pattern_count` |
+| `compile_query(language, source, options)`, `close(*query)` | A `Ts_Query`, with `.capture_names` and `.pattern_count`. `Ts_Query_Options` limits its regular expressions |
 | `for matches(*query, node)`, `for captures(*query, node)`, `capture(match, name)` | Matches (`.pattern`, `.captures`) or captures (`.node`, `.name`, `.index`, `.pattern`) |
 | `point_at(source, byte)`, `error_text(error)`, `==` on points and ranges | |
 
@@ -114,7 +114,7 @@ Things worth knowing:
 - **Nodes borrow from their tree.** A `Ts_Node` records the address of the `Ts_Tree` it came from and that tree's serial number. It lasts until that tree is closed or replaced, or the variable holding it moves. Using it after that fails an assertion that says so, then answers as a null node: it never reads freed memory. So take nodes from the variable you'll keep the tree in, and after replacing a tree with a re-parsed one, take new nodes.
 - **Points** count rows and columns from 0, and a column counts bytes, not characters: in `"é"`, the closing quote is at column 3.
 - **Text.** `text(node)` is a view into the tree's copy of its source, valid as long as the tree. After `edit`, and until the re-parse, the edited tree's nodes no longer line up with that copy: `text(node, new_source)` reads from the text you have.
-- **Predicates.** tree-sitter's C library leaves them to the caller, and this module evaluates `#eq?`, `#not-eq?`, `#match?`, `#not-match?` (with the `any-` forms for quantified captures), `#any-of?` and `#not-any-of?`. Regular expressions use `Extensions/Regex`, whose syntax is Rust's, as in tree-sitter's CLI. Directives ending in `!`, such as `#set!`, are accepted and change nothing. Any other predicate, `#is?` and `#is-not?` among them, makes `compile_query` fail with `.QUERY_PREDICATE` naming it, rather than be silently ignored.
+- **Predicates.** tree-sitter's C library leaves them to the caller, and this module evaluates `#eq?`, `#not-eq?`, `#match?`, `#not-match?` (with the `any-` forms for quantified captures), `#any-of?` and `#not-any-of?`. [Regular expressions](#regular-expressions) are RE2's. Directives ending in `!`, such as `#set!`, are accepted and change nothing. Any other predicate, `#is?` and `#is-not?` among them, makes `compile_query` fail with `.QUERY_PREDICATE` naming it, rather than be silently ignored.
 - **Quantified captures.** Without anchors, `(argument_list (identifier)+ @a)` gives a match for each run of nodes as well as the longest, as tree-sitter does everywhere; in some grammars anonymous separators between the nodes split the runs.
 - **Loops.** `for` over `children`, `walk`, `matches` and `captures` needs a plain `#import "tree-sitter"` (a local `using` works too). `break` and `continue` work. A match's `captures` slice lasts until the loop moves on; nodes last as their tree does. If a query loop can't run (a closed query, a null node), it runs no times and sets `query.error`, which every loop clears first.
 - **The zero value fails clearly**: a zero `Ts_Parser`, `Ts_Tree`, `Ts_Query` or `Ts_Language` gives `.NOT_OPEN`, and a zero `Ts_Node` is a null node with empty answers. `close` is safe twice and on anything that failed.
@@ -122,6 +122,20 @@ Things worth knowing:
 - **Threads.** One parser per thread, and one thread at a time for a tree: tree-sitter says trees aren't thread-safe, and to give each thread a copy with `ts_tree_copy` (in the raw API). Separate parsers and trees may work on separate threads. A query too is for one thread at a time, as its loops set `query.error`.
 - **Logging.** tree-sitter prints nothing unless asked, and this module never asks or logs.
 - **Not wrapped**: parsing from a callback (`TSInput`), UTF-16 input, included ranges, parse progress callbacks and timeouts, lookahead iterators and Wasm grammars (the archive is built without Wasm). All but Wasm are in the raw API.
+
+### Regular expressions
+
+`#match?` and its relatives search a node's text with [libs/uniform](../../libs/uniform/README.md), whose syntax is RE2's. tree-sitter's CLI uses Rust's, which is nearly the same. Until version 0.27.2-1 of this binding so did this module, through Jacket's `Extensions/Regex`. What differs:
+
+- **`\d`, `\w`, `\s` and `\b` are about ASCII only**, as they are in JavaScript, and so in web-tree-sitter. `^\w+$` no longer matches `é`, or `^\d+$` an Arabic digit. Write `[\pL\d_]` or `\p{Nd}` to mean those.
+- **Refused now:** the `x` flag, a class within a class (`[a-z&&[^b]]`), long names of categories (`\p{Letter}`; write `\pL`), and one repetition after another (`a**`).
+- **`[[a]` is a class of `[` and `a`**, where Rust refused it.
+- **Errors** are `.QUERY_PREDICATE`. The offset is now that of the predicate itself, where it was that of the first one of its name in the query. The text of the reason is new, and says where in the expression it is.
+- **Expressions are limited**, so that a query from someone else can't crash or fill memory: each to 10,000 instructions of `libs/uniform`, and all of a query's together to 100,000, which keep 800 KB. Over that, the error says which option to raise: `compile_query(language, source, .{ max_regex_instructions = 50_000, max_total_regex_instructions = 500_000 })`. Of the 352 expressions below, the largest takes 5,001, a list of a few hundred words, and a whole file at most 10,576. A letter takes one instruction and `\pL` about 1,100. See [Patterns from someone else](../../libs/uniform/README.md#patterns-from-someone-else).
+- **A query can still be slow on purpose.** A search takes at most the expression's instructions times the length of the node's text: at 10,000 instructions that's about 0.2 ms per byte, and a query can ask it of many nodes. Lower the limits if you run queries that you don't trust on long texts.
+- **Speed:** one search takes a few hundred nanoseconds instead of about ten. In whole queries that hardly shows: 900,787 captures took 0.7 s before and after.
+
+Checked on the 352 expressions in the `#match?` predicates of 178 query files, from 19 grammar repositories and the Helix and nvim-treesitter editors. Each was tried on 34,642 texts with both engines. The same 13, which use look-around or Vim's syntax, are refused by both. Four of the others gave another answer, for 28 of the 11.7 million pairs, all with `\d` or `\w` and a character beyond ASCII. The captures of 35 query files for ten languages, over their own source files, were the same.
 
 ### The raw C API
 
@@ -191,5 +205,6 @@ The generator keeps upstream's names, adds the bundled grammars' functions and `
 | tree-sitter-c | MIT, (c) 2014 Max Brunsfeld |
 | tree-sitter-python | MIT, (c) 2016 Max Brunsfeld |
 | tree-sitter-bash | MIT, (c) 2017 Max Brunsfeld |
+| [libs/uniform](../../libs/uniform/README.md#license), for `#match?` | MIT, (c) 2020 Raphael Luba, and BSD-3-Clause, (c) 2009 The RE2 Authors, with notices by Lucent and Unicode, in its `licenses/` |
 
-Each as its repository's `LICENSE` says; the texts are in [vendor/licenses/](vendor/licenses/), and cover the corpus files in `tests/corpus/` too. All are permissive. A program you distribute with this binding linked in should carry the notices of the runtime and of the grammars it uses. A grammar you build with `tools/build_grammar.jai` keeps its own license.
+Each as its repository's `LICENSE` says; the texts are in [vendor/licenses/](vendor/licenses/), and cover the corpus files in `tests/corpus/` too. All are permissive. A program you distribute with this binding linked in should carry the notices of the runtime, of uniform and of the grammars it uses. A grammar you build with `tools/build_grammar.jai` keeps its own license.
