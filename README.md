@@ -26,10 +26,10 @@ The Status column says whether to use a library yet:
 
 The Official compiler column says how a library did when it was last tried on the official Jai compiler, which has been on Linux x64 only:
 
-- **Works:** its tests and examples ran without a failure, though some tests were skipped, and some number checks couldn't have noticed a NaN there. Most of these libraries have changed a little since.
-- **Partly:** some of it ran, and something failed, didn't compile or wasn't tried.
-- **Not yet:** it, or most of it, didn't compile. What stopped it has been changed since, and that hasn't been tried there yet.
-- **Not tried:** nothing of it has run there.
+- ✅ **Works:** its tests and examples ran without a failure, though some tests were skipped, and some number checks couldn't have noticed a NaN there. Most of these libraries have changed a little since.
+- ⚠️ **Partly:** some of it ran, and something failed, didn't compile or wasn't tried.
+- ❌ **Not yet:** it, or most of it, didn't compile. What stopped it has been changed since, and that hasn't been tried there yet.
+- ❔ **Not tried:** nothing of it has run there.
 
 [docs/OFFICIAL_STATUS.md](docs/OFFICIAL_STATUS.md) has the details for each library.
 
@@ -38,54 +38,54 @@ All of these libraries are new: the first commit is from 5 December 2026, nobody
 Bindings, in [bindings/](bindings/):
 
 | Library | Status | Official compiler | What it is |
-|---|:---:|---|---|
-| [audio-unit](bindings/audio-unit/) | 🟡 | Not tried | Apple's Audio Unit v2 C API, the parts plugins need (macOS) |
-| [blake3](bindings/blake3/) | 🟢 | Partly | BLAKE3 hashing, MACs and key derivation |
-| [box2d](bindings/box2d/) | 🟢 | Partly | Box2D 2D rigid-body physics |
-| [chromaprint](bindings/chromaprint/) | 🟢 | Not yet | Chromaprint audio fingerprinting |
-| [clap](bindings/clap/) | 🟢 | Works | CLAP plugin API, as Jai types |
-| [ebur128](bindings/ebur128/) | 🟢 | Works | libebur128 loudness, loudness range and true peak (EBU R 128) |
-| [faust](bindings/faust/) | 🟢 | Not tried | Faust: compiling and running Faust audio programs |
-| [ffmpeg](bindings/ffmpeg/) | ⭐ | Not tried | FFmpeg decoding, encoding, muxing, scaling and resampling |
-| [ggml](bindings/ggml/) | 🟢 | Works | ggml tensor library, shared by whisper and llama |
-| [git2](bindings/git2/) | 🟡 | Not tried | libgit2: Git repositories, history, diffs, clone, fetch and push |
-| [kbtextshape](bindings/kbtextshape/) | 🟡 | Not yet | kb_text_shape text shaping for every script |
-| [llama](bindings/llama/) | 🟢 | Partly | llama.cpp: running LLMs on the CPU |
-| [llvm-faust](bindings/llvm-faust/) | 🟢 | Not tried | LLVM, as used by libfaust: IR, object files and JIT |
-| [lv2](bindings/lv2/) | 🟢 | Works | LV2 plugin API, as Jai types |
-| [miniaudio](bindings/miniaudio/) | 🟡 | Not yet | miniaudio audio devices: playback, capture and decoding |
-| [onnxruntime](bindings/onnxruntime/) | 🟢 | Not yet | ONNX Runtime (CPU): running ONNX models |
-| [opus](bindings/opus/) | 🟢 | Works | Opus codec, with opusfile and libogg for `.opus` files |
-| [rnnoise](bindings/rnnoise/) | 🟢 | Works | RNNoise noise suppression for voice |
-| [sherpa-onnx](bindings/sherpa-onnx/) | 🟡 | Works | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
-| [sodium](bindings/sodium/) | 🟢 | Partly | libsodium encryption, signatures, key exchange and password hashing |
-| [soloud](bindings/soloud/) | 🟡 | Partly | SoLoud sound playback, mixing and synthesis |
-| [soxr](bindings/soxr/) | 🟢 | Partly | libsoxr sample-rate conversion |
-| [sqlite](bindings/sqlite/) | 🟡 | Not tried | SQLite, with an ORM, full-text search and user functions |
-| [taglib](bindings/taglib/) | 🟡 | Works | TagLib audio metadata reading and writing |
-| [tree-sitter](bindings/tree-sitter/) | 🟢 | Partly | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars |
-| [vst3](bindings/vst3/) | 🟢 | Partly | VST3 C API, as Jai types |
-| [whisper](bindings/whisper/) | 🟢 | Works | whisper.cpp speech to text |
-| [zstd](bindings/zstd/) | 🟢 | Not yet | Zstandard compression |
+|---|:---:|:---:|---|
+| [audio-unit](bindings/audio-unit/) | 🟡 | ❔ | Apple's Audio Unit v2 C API, the parts plugins need (macOS) |
+| [blake3](bindings/blake3/) | 🟢 | ⚠️ | BLAKE3 hashing, MACs and key derivation |
+| [box2d](bindings/box2d/) | 🟢 | ⚠️ | Box2D 2D rigid-body physics |
+| [chromaprint](bindings/chromaprint/) | 🟢 | ❌ | Chromaprint audio fingerprinting |
+| [clap](bindings/clap/) | 🟢 | ✅ | CLAP plugin API, as Jai types |
+| [ebur128](bindings/ebur128/) | 🟢 | ✅ | libebur128 loudness, loudness range and true peak (EBU R 128) |
+| [faust](bindings/faust/) | 🟢 | ❔ | Faust: compiling and running Faust audio programs |
+| [ffmpeg](bindings/ffmpeg/) | ⭐ | ❔ | FFmpeg decoding, encoding, muxing, scaling and resampling |
+| [ggml](bindings/ggml/) | 🟢 | ✅ | ggml tensor library, shared by whisper and llama |
+| [git2](bindings/git2/) | 🟡 | ❔ | libgit2: Git repositories, history, diffs, clone, fetch and push |
+| [kbtextshape](bindings/kbtextshape/) | 🟡 | ❌ | kb_text_shape text shaping for every script |
+| [llama](bindings/llama/) | 🟢 | ⚠️ | llama.cpp: running LLMs on the CPU |
+| [llvm-faust](bindings/llvm-faust/) | 🟢 | ❔ | LLVM, as used by libfaust: IR, object files and JIT |
+| [lv2](bindings/lv2/) | 🟢 | ✅ | LV2 plugin API, as Jai types |
+| [miniaudio](bindings/miniaudio/) | 🟡 | ❌ | miniaudio audio devices: playback, capture and decoding |
+| [onnxruntime](bindings/onnxruntime/) | 🟢 | ❌ | ONNX Runtime (CPU): running ONNX models |
+| [opus](bindings/opus/) | 🟢 | ✅ | Opus codec, with opusfile and libogg for `.opus` files |
+| [rnnoise](bindings/rnnoise/) | 🟢 | ✅ | RNNoise noise suppression for voice |
+| [sherpa-onnx](bindings/sherpa-onnx/) | 🟡 | ✅ | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
+| [sodium](bindings/sodium/) | 🟢 | ⚠️ | libsodium encryption, signatures, key exchange and password hashing |
+| [soloud](bindings/soloud/) | 🟡 | ⚠️ | SoLoud sound playback, mixing and synthesis |
+| [soxr](bindings/soxr/) | 🟢 | ⚠️ | libsoxr sample-rate conversion |
+| [sqlite](bindings/sqlite/) | 🟡 | ❔ | SQLite, with an ORM, full-text search and user functions |
+| [taglib](bindings/taglib/) | 🟡 | ✅ | TagLib audio metadata reading and writing |
+| [tree-sitter](bindings/tree-sitter/) | 🟢 | ⚠️ | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars |
+| [vst3](bindings/vst3/) | 🟢 | ⚠️ | VST3 C API, as Jai types |
+| [whisper](bindings/whisper/) | 🟢 | ✅ | whisper.cpp speech to text |
+| [zstd](bindings/zstd/) | 🟢 | ❌ | Zstandard compression |
 
 Libraries written in Jai, in [libs/](libs/):
 
 | Library | Status | Official compiler | What it is |
-|---|:---:|---|---|
-| [audio-plugin](libs/audio-plugin/) | 🟡 | Not tried | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
-| [dsp](libs/dsp/) | 🟢 | Not yet | Signal processing: FFT, filters, convolution, STFT and mel features, oscillators, delay lines |
-| [font](libs/font/) | 🟢 | Works | TrueType parsing, rasterizing and layout; bundles Noto Sans |
-| [midi](libs/midi/) | 🟢 | Works | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |
-| [realtime](libs/realtime/) | 🟢 | Not yet | Lock-free building blocks for audio threads |
-| [shell](libs/shell/) | 🔴 | Not tried | Shell-script-like programs: commands, pipes, redirection and globbing |
-| [testkit](libs/testkit/) | 🟡 | Not tried | Shared test helpers |
-| [uniform](libs/uniform/) | 🟢 | Not tried | Regular expressions in linear time, from rluba/uniform, a port of RE2 |
+|---|:---:|:---:|---|
+| [audio-plugin](libs/audio-plugin/) | 🟡 | ❔ | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
+| [dsp](libs/dsp/) | 🟢 | ❌ | Signal processing: FFT, filters, convolution, STFT and mel features, oscillators, delay lines |
+| [font](libs/font/) | 🟢 | ✅ | TrueType parsing, rasterizing and layout; bundles Noto Sans |
+| [midi](libs/midi/) | 🟢 | ✅ | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |
+| [realtime](libs/realtime/) | 🟢 | ❌ | Lock-free building blocks for audio threads |
+| [shell](libs/shell/) | 🔴 | ❔ | Shell-script-like programs: commands, pipes, redirection and globbing |
+| [testkit](libs/testkit/) | 🟡 | ❔ | Shared test helpers |
+| [uniform](libs/uniform/) | 🟢 | ❔ | Regular expressions in linear time, from rluba/uniform, a port of RE2 |
 
 Ports to Jai, in [ports/](ports/):
 
 | Library | Status | Official compiler | What it is |
-|---|:---:|---|---|
-| [staffpad-timestretch](ports/staffpad-timestretch/) | 🟢 | Not yet | StaffPad's time stretching and pitch shifting, from Audacity |
+|---|:---:|:---:|---|
+| [staffpad-timestretch](ports/staffpad-timestretch/) | 🟢 | ❌ | StaffPad's time stretching and pitch shifting, from Audacity |
 
 ### Why some are 🟡 or 🔴
 
