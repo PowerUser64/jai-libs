@@ -507,7 +507,7 @@ Archives are always fetched, so a module checks for its archive at compile time 
     PLATFORM := "linux-x64";   // from your OS and CPU, as in link.jai
     path := tprint("%lib/%/libthing.a", #filepath, PLATFORM);
     if file_exists(path) return;
-    compiler_report(tprint("thing: the archive for % isn't here. In a clone or submodule of jai-libs, get it with:\n    jaic \"%../../build.jai\" -interp -- libs thing", PLATFORM, #filepath));
+    compiler_report(tprint("thing: the archive for % isn't here. A package holds one platform's archive, and the others are at https://github.com/PowerUser64/jai-libs/releases. In a clone or submodule of jai-libs, get it with:\n    jaic \"%../../build.jai\" -interp -- libs thing", PLATFORM, #filepath));
 }
 ```
 

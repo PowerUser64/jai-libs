@@ -5,6 +5,7 @@
 // The header uses only fixed-width types, floats and pointers, so one generated file is right for all five platforms.
 #import "Basic";
 #import "Bindings_Generator";
+Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
@@ -24,4 +25,5 @@ main :: () {
     array_add(*o.extra_clang_arguments, "-std=c2x"); // so `f()` in the header means no arguments, not C89 "unspecified"
     o.footer = "#scope_file\n#load \"link.jai\";\n";
     if !generate_bindings(o, "c/module.jai") exit(1);
+    Translate.translate_generated_file("c/module.jai");
 }

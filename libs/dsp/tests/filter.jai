@@ -310,5 +310,5 @@ measured_gain_db :: (f: *$F, frequency: float64, rate: float64) -> float64 {
 }
 
 is_nan :: (x: float32) -> bool {
-    return x != x;
+    return !(x == x);
 }

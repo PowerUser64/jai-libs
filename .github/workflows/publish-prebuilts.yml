@@ -9,6 +9,9 @@
 # gets a new version such as 1.2.3-1. Its tag points at a new commit with no parents and no source, so that it pins no
 # history, and nothing depends on any commit's hash.
 #
+# mode=build is for trying a build before that: it builds, tests and packs the same way, publishes nothing, and no job in it can write to the
+# repository. The files stay with the run for 7 days.
+#
 # Linux builds on the oldest runners there are, which sets the glibc floor. Windows steps use pwsh: see _binding.yml.
 name: publish-prebuilts
 on:
@@ -17,18 +20,23 @@ on:
       lib: {description: "Library name: its folder under bindings/, libs/ or ports/", type: string, required: true}
       version: {description: "Library version; the release tag is <lib>-<version>", type: string, required: true}
       mode:
-        description: Only release remains. Archives are no longer committed; this stays so older commands keep working
+        description: "release publishes. build only builds, tests and packs, and leaves the files and their checksums as this run's artifacts"
         type: choice
-        options: [release]
+        options: [release, build]
         default: release
+      platforms:
+        description: "Only for mode=build: linux leaves out macOS and Windows"
+        type: choice
+        options: [all, linux]
+        default: all
       test:
         description: "A trial: marks the release a prerelease and commits nothing. Name the version so it's clearly one, such as 1.2.3-test1"
         type: boolean
         default: false
 
+# Only the publish job can write, and it runs only for mode=release.
 permissions:
-  contents: write
-  actions: write  # to start the consumer check once archives are out
+  contents: read
 
 jobs:
   # Whether this library has an archive to build. audio-plugin's examples' DSP is made by hand: see docs/MAKING_BINDINGS.md.
@@ -36,12 +44,23 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       has_archive: ${{ steps.plan.outputs.has_archive }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
       - id: plan
         env:
           LIB: ${{ inputs.lib }}
+          MODE: ${{ inputs.mode }}
+          PLATFORMS: ${{ inputs.platforms }}
         run: |
+          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
+          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          case "$MODE/$PLATFORMS" in
+            release/all|release/|build/all) matrix="[$linux,$others]" ;;
+            build/linux) matrix="[$linux]" ;;
+            *) echo "::error::No such combination: mode '$MODE', platforms '$PLATFORMS'. A release is always for all platforms."; exit 1 ;;
+          esac
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           manifest=$(ls bindings/"$LIB"/jai-libs.toml libs/"$LIB"/jai-libs.toml ports/"$LIB"/jai-libs.toml 2>/dev/null | head -1)
           [ -n "$manifest" ] || { echo "::error::No library named $LIB."; exit 1; }
           if grep -qE '^archive *=' "$manifest"; then echo "has_archive=true" >> "$GITHUB_OUTPUT"; else echo "has_archive=false" >> "$GITHUB_OUTPUT"; fi
@@ -52,12 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-22.04,     plat: linux-x64,   shell: bash}
-          - {os: ubuntu-22.04-arm, plat: linux-arm64, shell: bash}
-          - {os: macos-15,         plat: macos-arm64, shell: bash}
-          - {os: macos-15-intel,   plat: macos-x64,   shell: bash}
-          - {os: windows-2025,     plat: windows-x64, shell: pwsh}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     defaults:
@@ -161,6 +175,9 @@ jobs:
             exit 1
           fi
           ls -l "bindings/${{ inputs.lib }}/lib/${{ matrix.plat }}"
+      - name: Check that the archive doesn't ask for an executable stack
+        if: runner.os == 'Linux'
+        run: python3 .github/exec-stack/check.py "bindings/${{ inputs.lib }}/lib/${{ matrix.plat }}"/*.a
       - name: Show which glibc symbols the archive needs
         if: runner.os == 'Linux'
         run: |
@@ -181,9 +198,48 @@ jobs:
           retention-days: 7
           compression-level: 1
 
+  # mode=build: packs what was built as a release would, checks the packing, and keeps it with its checksums for 7 days.
+  pack:
+    needs: [plan, build]
+    if: ${{ inputs.mode == 'build' && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    env:
+      LIB: ${{ inputs.lib }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v4
+        with: {path: artifacts, pattern: "${{ inputs.lib }}-*"}
+      - name: Pack
+        run: |
+          mkdir -p .build
+          jaic tools/package.jai -exe .build/package
+          (cd artifacts && find . -type f | sort | xargs sha256sum) | tee UNPACKED.sha256
+          for folder in artifacts/*; do
+            .build/package assets "$LIB" "${folder#artifacts/$LIB-}" "$folder"
+          done
+          for file in assets/*.tar.gz; do
+            owners=$(tar -tv --numeric-owner -zf "$file" | awk '{ print $2 }' | sort -u)
+            names=$(tar -tvzf "$file" | awk '{ print $2 }' | sort -u)
+            echo "$file: owner $owners, by name $names"
+            [ "$owners" = 0/0 ] && { [ "$names" = 0/0 ] || [ "$names" = root/root ]; } || { echo "::error::$file names an owner"; exit 1; }
+          done
+          (cd assets && sha256sum * | tee ../SHA256SUMS)
+          mv SHA256SUMS UNPACKED.sha256 assets/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packed-${{ inputs.lib }}
+          path: assets
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
   publish:
     needs: [plan, build]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    if: ${{ inputs.mode == 'release' && !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    permissions:
+      contents: write
+      actions: write  # to start the consumer check once archives are out
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}

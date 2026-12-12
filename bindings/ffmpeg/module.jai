@@ -2120,7 +2120,7 @@ append_plain_text :: (out: *[..] u8, text: string) {
         if c == #char "\\" && i + 1 < text.count {
             next := text[i + 1];
             if next == #char "N" || next == #char "n" || next == #char "h" {
-                array_add(out, ifx next == #char "h" then #char " " else #char "\n");
+                array_add(out, cast(u8) (ifx next == #char "h" then #char " " else #char "\n"));
                 i += 2;
                 continue;
             }

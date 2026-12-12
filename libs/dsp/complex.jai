@@ -97,7 +97,7 @@ abs :: (z: Dsp_Complex($T)) -> T {
     y := abs(z.im);
     big := ifx x > y then x else y;
     small := ifx x > y then y else x;
-    if big == 0 || big - big != 0 return big + small; // zero, infinite or NaN
+    if big == 0 || !(big - big == 0) return big + small; // zero, infinite or NaN
     r := small / big;
     return big * sqrt(1 + r * r);
 } @UseResult

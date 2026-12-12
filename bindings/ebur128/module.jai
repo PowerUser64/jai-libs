@@ -14,13 +14,17 @@
 // Memory: libebur128 allocates its own state with `malloc`, not `context.allocator`, and [close] frees it. Nothing this
 // module returns needs freeing, apart from what [measure_loudness]'s summary says.
 //
-// The raw C API stays out of plain imports. To reach it, write `C :: #import "ebur128/c";`, which is the module this one
-// uses, so `meter.handle` passes straight to it.
+// The raw C API is in [Ebur128_C], the only name it adds to a plain import. `meter.handle` passes straight to it.
 
 #import "Basic";
 #import "Math";
 
 #load "raw.jai";
+
+// The raw C API. `meter.handle` passes straight to it.
+// The same module again, under a name for users. Importing it from outside, by another path, gives other types on the
+// official compiler.
+Ebur128_C :: #import,file "c/module.jai";
 
 // What a [Loudness_Meter] measures, chosen when it's opened. Each costs time and memory, so ask for what you'll read.
 // Some imply others, as in libebur128: every meter has `.MOMENTARY`, `.RANGE` brings `.SHORT_TERM`, and `.TRUE_PEAK`
@@ -168,7 +172,8 @@ close :: (m: *Loudness_Meter) {
 // ```
 measure_loudness :: (samples: [] $T, channels: int, sample_rate: int) -> Loudness_Summary, Loudness_Error
 #modify {
-    return sample_type_modify(T, "measure_loudness");
+    ok, message := sample_type_modify(T, "measure_loudness");
+    return ok, message;
 } {
     result, error := measure_any(samples, channels, sample_rate);
     return result, error;
@@ -196,7 +201,8 @@ Loudness_Summary :: struct {
 // ```
 add_frames :: (m: *Loudness_Meter, samples: [] $T) -> Loudness_Error
 #modify {
-    return sample_type_modify(T, "add_frames");
+    ok, message := sample_type_modify(T, "add_frames");
+    return ok, message;
 } {
     if !m.handle return not_open("add_frames");
     if samples.count % m.channels {
@@ -479,7 +485,8 @@ Loudness_Reading :: struct {
 // ```
 readings :: (m: *Loudness_Meter, samples: [] $T, interval_ms := 100) -> Loudness_Readings(T)
 #modify {
-    return sample_type_modify(T, "readings");
+    ok, message := sample_type_modify(T, "readings");
+    return ok, message;
 } {
     return .{ meter = m, samples = samples, interval_ms = interval_ms };
 }

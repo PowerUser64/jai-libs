@@ -1,0 +1,25 @@
+// before: question return_backtick; after: question return_invoker, and what libs/midi/smf.jai does
+#import "Basic";
+stop_if_negative :: (n: int) #expand { if n < 0 `return "negative"; }
+leave :: () #expand { `return; }
+describe :: (n: int) -> string { stop_if_negative(n); return "fine"; }
+quiet :: () { leave(); assert(false); }
+newer :: (n: int) #expand { if n < 0 return,invoker "negative"; }
+other :: () #expand { `name := "`return"; }   // `return
+pair :: () -> int, string { return 7, "seven"; }
+both :: () #expand { return,invoker pair(); }   // problem: REJECTED RETURN_FORWARD
+main :: () { }
+#assert #run describe(-1) == "negative" && #run describe(1) == "fine";
+---- after ----
+// before: question return_backtick; after: question return_invoker, and what libs/midi/smf.jai does
+#import "Basic";
+stop_if_negative :: (n: int) #expand { if n < 0 return,invoker "negative"; }
+leave :: () #expand { return,invoker; }
+describe :: (n: int) -> string { stop_if_negative(n); return "fine"; }
+quiet :: () { leave(); assert(false); }
+newer :: (n: int) #expand { if n < 0 return,invoker "negative"; }
+other :: () #expand { `name := "`return"; }   // `return
+pair :: () -> int, string { return 7, "seven"; }
+both :: () #expand { return,invoker pair(); }   // problem: REJECTED RETURN_FORWARD
+main :: () { }
+#assert #run describe(-1) == "negative" && #run describe(1) == "fine";

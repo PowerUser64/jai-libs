@@ -1,0 +1,34 @@
+# tools/translate: the translator from what Jacket accepts to what the official Jai compiler accepts too. Pure Jai, so like midi it tests directly.
+# A push to ci/translator runs Linux only unless its commit message holds [all platforms], as _binding.yml does.
+name: translate
+on:
+  push:
+    branches: [trunk, "ci/translator"]
+    paths: ["tools/translate/**", ".github/workflows/translate.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["tools/translate/**", ".github/workflows/translate.yml", ".github/actions/**"]
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    uses: ./.github/workflows/_platforms.yml
+
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+        working-directory: tools/translate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Run the tests
+        run: jacket test

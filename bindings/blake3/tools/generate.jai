@@ -3,6 +3,7 @@
 // Needs a C compiler and llvm-nm on PATH, and a built lib/<host>/ (see tools/build_libs.jai).
 #import "Basic";
 #import "Bindings_Generator";
+Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
@@ -21,4 +22,5 @@ main :: () {
     array_add(*o.strip_prefixes, "BLAKE3_");
     o.footer = "#scope_file\n#load \"link.jai\";\n";
     if !generate_bindings(o, "c/module.jai") exit(1);
+    Translate.translate_generated_file("c/module.jai");
 }

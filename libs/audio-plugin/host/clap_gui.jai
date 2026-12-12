@@ -228,7 +228,7 @@ send_mouse :: (instance: Clap_Instance, what: Mouse, x: int, y: int, time_ms: u6
             case .WHEEL_DOWN;
                 p := W_POINT.{cast(s32) x, cast(s32) y};
                 ClientToScreen(w.child, *p);
-                delta: u64 = ifx what == .WHEEL_UP then 120 else 0xFF88;   // -120 as a 16-bit word
+                delta: u64 = cast(u64) (ifx what == .WHEEL_UP then 120 else 0xFF88);   // -120 as a 16-bit word
                 SendMessageW(w.child, WM_MOUSEWHEEL, delta << 16, make_lparam(p.x, p.y));
         }
     } else #if OS == .MACOS {
@@ -241,7 +241,7 @@ send_mouse :: (instance: Clap_Instance, what: Mouse, x: int, y: int, time_ms: u6
             // No public way to make a scroll event with a delta; the wheel is checked on Linux and Windows.
             return;
         }
-        type: u64 = ifx what == .PRESS then 1 else ifx what == .RELEASE then 2 else 6;   // NSEventTypeLeftMouseDown, Up, Dragged
+        type: u64 = cast(u64) (ifx what == .PRESS then 1 else ifx what == .RELEASE then 2 else 6);   // NSEventTypeLeftMouseDown, Up, Dragged
         e := make_ns_mouse_event(w.window, type, p, time_ms / 1000.0);
         selector := ifx what == .PRESS then "mouseDown:" else ifx what == .RELEASE then "mouseUp:" else "mouseDragged:";
         send(w.child, selector, e);

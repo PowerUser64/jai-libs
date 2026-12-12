@@ -200,7 +200,6 @@ Miniaudio_Device_Info :: struct {
 Miniaudio_Device_Id :: struct {
     bytes: [256] u8;
 }
-#assert align_of(Miniaudio_Device_Id) == 1; // list_devices relies on it
 
 // A format a device takes as it is, without miniaudio converting. Zero in a field means anything.
 Miniaudio_Native_Format :: struct {
@@ -419,6 +418,11 @@ free_decoded_audio :: (audio: *Decoded_Audio) {
 }
 
 #scope_file
+
+// list_devices relies on this alignment being 1: then, and only then, nothing is added around an ID that comes after a byte.
+// (The official compiler has no align_of.)
+Device_Id_After_A_Byte :: struct { byte: u8; id: Miniaudio_Device_Id; }
+#assert size_of(Device_Id_After_A_Byte) == size_of(Miniaudio_Device_Id) + 1;
 
 // What the C side's callback gets: everything needed to call the Jai procedure, in memory that doesn't move.
 Callback_Box :: struct {

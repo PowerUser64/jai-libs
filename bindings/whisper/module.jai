@@ -245,18 +245,19 @@ transcribe :: (whisper: *Whisper, samples: [] float32, options: Transcribe_Optio
     Thunk :: struct {
         caller: *#Context;
         user: *T;
-        on_progress: type_of(on_progress);
-        on_segment: type_of(on_segment);
-        should_abort: type_of(should_abort);
+        // Not the arguments' own names: the official compiler takes the name in type_of for the member itself.
+        progress_call: type_of(on_progress);
+        segment_call: type_of(on_segment);
+        abort_call: type_of(should_abort);
         aborted: bool;
         allocator: Allocator;
     }
-    thunk := Thunk.{caller = *context, user = user, on_progress = on_progress, on_segment = on_segment, should_abort = should_abort};
+    thunk := Thunk.{caller = *context, user = user, progress_call = on_progress, segment_call = on_segment, abort_call = should_abort};
     thunk.allocator = context.allocator;
 
     progress :: (ctx: *C.whisper_context, state: *C.whisper_state, percent: s32, data: *void) #c_call {
         t := cast(*Thunk) data;
-        push_context t.caller.* { t.on_progress(t.user, percent); }
+        push_context t.caller.* { t.progress_call(t.user, percent); }
     }
     segment :: (ctx: *C.whisper_context, state: *C.whisper_state, n_new: s32, data: *void) #c_call {
         t := cast(*Thunk) data;
@@ -264,7 +265,7 @@ transcribe :: (whisper: *Whisper, samples: [] float32, options: Transcribe_Optio
             total := C.whisper_full_n_segments_from_state(state);
             for i: total - n_new..total - 1 {
                 s := read_segment(ctx, state, i,, temp);
-                t.on_segment(t.user, s);
+                t.segment_call(t.user, s);
             }
         }
     }
@@ -272,7 +273,7 @@ transcribe :: (whisper: *Whisper, samples: [] float32, options: Transcribe_Optio
         t := cast(*Thunk) data;
         if t.aborted return false;
         stop := false;
-        push_context t.caller.* { stop = t.should_abort(t.user); }
+        push_context t.caller.* { stop = t.abort_call(t.user); }
         if stop t.aborted = true;
         return !stop;
     }
@@ -280,7 +281,7 @@ transcribe :: (whisper: *Whisper, samples: [] float32, options: Transcribe_Optio
         t := cast(*Thunk) data;
         if t.aborted return true;
         stop := false;
-        with_fresh_context(#code { stop = t.should_abort(t.user); });
+        with_fresh_context(#code { stop = t.abort_call(t.user); });
         if stop t.aborted = true;
         return stop;
     }

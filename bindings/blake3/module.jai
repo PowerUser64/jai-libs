@@ -10,12 +10,16 @@
 // Memory: BLAKE3 allocates nothing, neither from `malloc` nor `context.allocator`, and neither does this module, except
 // for the temporary text from [to_hex].
 //
-// The raw C API stays out of plain imports. To reach it, write `C :: #import "blake3/c";`, which is the module this one
-// uses, so `h.state` passes straight to it.
+// The raw C API is in [Blake3_C], the only name it adds to a plain import. `h.state` passes straight to it.
 
 #import "Basic";
 
 #load "raw.jai";
+
+// The raw C API. `h.state` passes straight to it.
+// The same module again, under a name for users. Importing it from outside, by another path, gives other types on the
+// official compiler.
+Blake3_C :: #import,file "c/module.jai";
 
 // The size of a [Blake3_Key], in bytes.
 BLAKE3_KEY_LEN :: C.KEY_LEN;

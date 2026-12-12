@@ -49,7 +49,7 @@ atan2_f32 :: (y: float32, x: float32) -> float32 #no_context {
         0.78539816339744828,
     ];
 
-    if x != x || y != y return x + y;
+    if !(x == x) || !(y == y) return x + y;
 
     y_bits := (cast(*u32) *y).*;
     x_bits := (cast(*u32) *x).*;
@@ -87,7 +87,7 @@ atan2_f32 :: (y: float32, x: float32) -> float32 #no_context {
 }
 
 exp2_f32 :: (x: float32) -> float32 #no_context {
-    if x != x return x;
+    if !(x == x) return x;
     if x >= 128 {
         infinity: u32 = 0x7f80_0000;
         return (cast(*float32) *infinity).*;

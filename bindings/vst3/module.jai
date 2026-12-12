@@ -294,10 +294,17 @@ vtable :: (methods: Vst3_Methods($V, $T)) -> V {
 // The `Outer` object whose field `field` is at `inner`: for an object with several interfaces, the object from an
 // interface's `this`. `owner_of(this, My_Plugin, "processor")` for a `processor: Vst3.IAudioProcessor` field.
 owner_of :: (inner: *$I, $Outer: Type, $field: string) -> *Outer #no_context {
-    return cast(*Outer) ((cast(*u8) inner) - #run offset_of(Outer, field));
+    return cast(*Outer) ((cast(*u8) inner) - #run start_of(type_info(Outer), field));
 } @UseResult
 
 #scope_file
+
+// Where a struct's member starts. The official compiler has no offset_of.
+start_of :: (info: *Type_Info_Struct, field: string) -> int {
+    for info.members if it.name == field return it.offset_in_bytes;
+    assert(false, "vst3.owner_of: % has no member %", info.name, field);
+    return 0;
+}
 
 hex8 :: (v: u32) -> string {
     DIGITS :: "0123456789ABCDEF";
@@ -388,6 +395,10 @@ print_type :: (b: *String_Builder, t: *Type_Info) {
             print_type(b, a.element_type);
         case .STRUCT; print_to_builder(b, "C.%", (cast(*Type_Info_Struct) t).name);
         case .ENUM; print_to_builder(b, "C.%", (cast(*Type_Info_Enum) t).name);
-        case; print_to_builder(b, "%", cast(Type) t);
+        // By hand: the official compiler has no cast from a Type_Info to its Type.
+        case .INTEGER; print_to_builder(b, "%1%2", ifx (cast(*Type_Info_Integer) t).signed then "s" else "u", t.runtime_size * 8);
+        case .FLOAT; print_to_builder(b, "float%", t.runtime_size * 8);
+        case .BOOL; append(b, "bool");
+        case; assert(false, "vst3: a method's signature has a type this can't write: %", t.type);
     }
 }
