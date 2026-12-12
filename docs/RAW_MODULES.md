@@ -1,6 +1,11 @@
 # One raw module per binding, on both compilers
 
-Status: a proposal, 2026-12-11. No binding has been changed to follow it.
+Status: decided on 2026-12-12, after round 9, and not as this page proposed. A binding imports its raw module by name if the import path holds it, and by file otherwise. On the
+official compiler that's one module for the library and the program, and importing a binding by its folder keeps working too: questions `raw_find_passes_type`,
+`raw_find_by_folder` and `raw_find_by_folder_passes_type`, and blake3's and ggml's tests, all pass there. By name alone, as proposed below, importing by folder fails there as it does on Jacket
+(`raw_name_by_folder`). `raw.jai` in each binding does it: see "The raw module" in
+[MAKING_BINDINGS.md](MAKING_BINDINGS.md). It has changed in two ways that haven't run on the official compiler: it goes by name only if the module found is the binding's own, byte for byte, and
+the choice is a constant rather than `#if #run`. What follows is the proposal as it was.
 
 ## The problem
 

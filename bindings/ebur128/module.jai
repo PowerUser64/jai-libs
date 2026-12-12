@@ -22,9 +22,8 @@
 #load "raw.jai";
 
 // The raw C API. `meter.handle` passes straight to it.
-// The same module again, under a name for users. Importing it from outside, by another path, gives other types on the
-// official compiler.
-Ebur128_C :: #import,file "c/module.jai";
+// The same module as `#import "ebur128/c"`, where that can be found: see raw.jai.
+Ebur128_C :: C;
 
 // What a [Loudness_Meter] measures, chosen when it's opened. Each costs time and memory, so ask for what you'll read.
 // Some imply others, as in libebur128: every meter has `.MOMENTARY`, `.RANGE` brings `.SHORT_TERM`, and `.TRUE_PEAK`

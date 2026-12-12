@@ -192,7 +192,9 @@ check_files :: () {
 main :: () {
     root = copy_string(get_absolute_path(tprint("%../..", #filepath)));
     work = copy_string(tprint("%/.build/raw_modules", root));
-    if file_exists(work) delete_directory(work);
+    // A copy left from an earlier run could differ from the library, and then it's right not to take it.
+    if file_exists(work) delete_directory_tree(work);
+    if file_exists(work) { print("can't delete %\n", work); exit(1); }
     make_directory_if_it_does_not_exist(work, recursive = true);
     check_files();
     try_library("blake3", BLAKE3_PROGRAM, BLAKE3_ALONE);
