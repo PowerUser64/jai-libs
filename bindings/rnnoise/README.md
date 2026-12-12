@@ -4,7 +4,7 @@ Bindings for [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) 0.2, Xiph's noise s
 
 ## Quick start
 
-Get the archive for your platform into `lib/`. It's published on this repository's release `rnnoise-0.2` and checked against `tools/prebuilts.sha256`; nothing compiled is committed. From the repository's root:
+Get the archive for your platform into `lib/`. It's published on this repository's release `rnnoise-0.2-2` and checked against `tools/prebuilts.sha256`; nothing compiled is committed. From the repository's root:
 
 ```sh
 jaic build.jai -interp -- libs rnnoise
@@ -106,7 +106,7 @@ Things worth knowing:
 | windows-x64 | No upstream build: only the committed golden data, see the gap under [Tests](#tests) |
 | linux-x64 | Also run locally on both 0.45.0 toolchains, and in one program with every other binding, including opus |
 
-The archives are published by the `publish-prebuilts` workflow (mode `release`) to this repository's release `rnnoise-0.2`.
+The archives are published by the `publish-prebuilts` workflow (mode `release`) to this repository's release `rnnoise-0.2-2`.
 
 ## Maintainers
 
@@ -129,4 +129,4 @@ Floating-point contraction is off (`-ffp-contract=off`, `/fp:precise`), in the a
 
 ## License
 
-RNNoise is BSD-3-Clause: copyright Jean-Marc Valin, Amazon, Mozilla, the Xiph.Org Foundation and Mark Borgerding (the KISS FFT); see [vendor/licenses/rnnoise-COPYING](vendor/licenses/rnnoise-COPYING), which must go with binaries built with it. The model's weights carry no license of their own: they are in the release tarball, which `COPYING` covers, and upstream's README says they were trained only on the public datasets it lists (speech from OpenSLR and others, noise from DEMAND and Xiph's own). The binding's own code, including `tools/rnnoise_jai.c` and `tools/include/os_support.h`, is MIT, as the rest of this repository.
+RNNoise is BSD-3-Clause: copyright Jean-Marc Valin, Amazon, Mozilla, the Xiph.Org Foundation and Mark Borgerding (the KISS FFT); see [vendor/licenses/rnnoise-COPYING](vendor/licenses/rnnoise-COPYING). Some files have others' copyright lines, with the same terms, and those are in [rnnoise-more-copyrights.txt](vendor/licenses/rnnoise-more-copyrights.txt). Both must go with binaries built with it. The model's weights carry no license of their own: they are in the release tarball, which `COPYING` covers, and upstream's README says they were trained only on the public datasets it lists (speech from OpenSLR and others, noise from DEMAND and Xiph's own). The binding's own code, including `tools/rnnoise_jai.c` and `tools/include/os_support.h`, is MIT, as the rest of this repository.
