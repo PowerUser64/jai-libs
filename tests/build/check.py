@@ -682,6 +682,7 @@ def killed_at_any_moment():
     good = snapshot(lib)
     chance = random.Random(7)
     ended = {"whole": 0, "older": 0, "none": 0}
+    by_hand = 0
     for i in range(40):
         clear()
         # From nothing every other time: an archive left with no record would pass as one that was built here.
@@ -694,12 +695,20 @@ def killed_at_any_moment():
         there = (lib / ARCHIVE).read_bytes() if (lib / ARCHIVE).exists() else None
         if there not in (None, b"older", GOOD): check(False, "killed, it left an archive that's neither the old one nor the new", there[:100])
         ended["none" if there is None else "older" if there == b"older" else "whole"] += 1
+        lock = tiny / "lib" / f"{HOST}.lock"
+        nameless = lock.exists() and not (lock / "pid").exists()
         ran = libs()
+        if nameless:
+            # Killed in the millisecond between making the lock's folder and writing in it whose it is. Nothing can tell that from a run that's just starting, so it's the user's to delete.
+            if ran.code == 0 or "names no process" not in ran.out or "delete the folder" not in ran.out: check(False, f"a lock that a kill left with no name in it ({i})", ran.out); return
+            shutil.rmtree(lock)
+            by_hand += 1
+            ran = libs()
         if WINDOWS and ran.code == 0 and ran.done and not nothing_left() and stop_suspended(): ran = libs()
         if not (ran.code == 0 and ran.done and snapshot(lib) == good and nothing_left()):
             check(False, f"the run after a kill ({i})", ran.out + str(list((tiny / "lib").rglob("*"))))
             return
-    check(True, f"killed 40 times, it left the old archive, the new one or none, and the next run put it right: {ended}")
+    check(True, f"killed 40 times, it left the old archive, the new one or none, and the next run put it right: {ended}. Locks to delete by hand first: {by_hand}")
     if WINDOWS:
         left = tiny / ".build" / "r-0123456789abcdef" / "p1-0123456789abcdef" / "archive_tool.exe"
         left.parent.mkdir(parents=True)
