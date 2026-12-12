@@ -161,6 +161,17 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
     return c;
 }
 
+// The library's name without its ending, from [Build_Options.output_executable_name], which has one for Jacket on Linux and macOS and
+// none otherwise. Only the system's own ending goes: the name may have dots of its own.
+library_base_name :: (name: string) -> string {
+    #if OS == .WINDOWS      ENDING :: ".dll";
+    else #if OS == .MACOS   ENDING :: ".dylib";
+    else                    ENDING :: ".so";
+    result := name;
+    if name.count > ENDING.count && ends_with(name, ENDING) result.count -= ENDING.count;
+    return result;
+}
+
 // At compile time, in a plugin's own build: leaves `<format>.format` beside the shared library, which tells
 // build_plugin to package it for that format. Each `<format>/export_<format>.jai` calls it.
 note_exported_format :: (format: string) {

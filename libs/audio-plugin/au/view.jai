@@ -161,12 +161,12 @@ L_jai_image_info:
 ASM, name, version_imp, view_imp);
 }
 
-// The same class as an object file for the linker, or "" if it couldn't be made, having reported an error. `cc` assembles it,
+// The same class as an object file for the linker. "" if nothing is being linked, or if it couldn't be made, having reported an error. `cc` assembles it,
 // which is there wherever a Mac can link at all. For the official compiler: it has run nowhere yet. Runs at compile time.
 view_factory_object :: (info: Plugin_Info, version_imp: string, view_imp: string) -> string {
     Process :: #import "Process";
-    o := get_build_options();
-    dir := ifx o.intermediate_path then o.intermediate_path else o.output_path;
+    dir := compile_folder();
+    if !dir return "";
     source := tprint("%/au_view_factory.s", dir);
     object := tprint("%/au_view_factory.o", dir);
     if !write_entire_file(source, view_factory_asm(info, version_imp, view_imp)) {

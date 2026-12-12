@@ -5,6 +5,7 @@
 #import "File";
 #import "File_Utilities";
 #import "String";
+#import "Process";
 #import "Extensions/Testing";
 #load "../build/bundle.jai";
 #load "../../shell/tests/helper/scratch.jai";
@@ -17,6 +18,46 @@ made_up_kind :: (path: string) -> Path_Kind {
 }
 
 BINARY :: "Contents/x86_64-linux/Gain.so";
+
+put :: (folder: string, inside: string, source: string, any_folder := false) -> bool {
+    files: [1] Put;
+    files[0] = .{folder = folder, inside = inside, source = source, any_folder = any_folder};
+    return put_files(files) == "";
+}
+
+what_a_plugin_can_be_called :: (t: *Test) {
+    for string.["Gain", "Gain 1.0", "a.b.c", ".hidden", "..two", "Gäin ♪", "A & B", "x$(y)", "Ga%in %1", "-o"] expect_equal(name_problem(it), "");
+    #if OS != .WINDOWS for string.["Bob's \"Gain\"", "a:b", "what?"] expect_equal(name_problem(it), "");
+    for string.["", ".", "..", "../esc", "../../esc", "a/b", "/a", "a/", "a\\b", "..\\esc", "two\nlines", "a\0b", "tab\t"] expect(name_problem(it) != "", tprint("\"%\" was taken", it));
+    #if OS == .WINDOWS for string.["C:x", "a:b", "a?", "a*", "a\"b", "a<b", "a|b"] expect(name_problem(it) != "", tprint("\"%\" was taken", it));
+} @test
+
+// The words a shell makes of it, whatever is in the path.
+paths_survive_a_shell :: (t: *Test) {
+    expect_equal(for_the_shell("--version-script=/a/b-c_d.map"), "--version-script=/a/b-c_d.map");
+    expect_equal(for_the_shell("/a b"), "'/a b'");
+    #if OS != .WINDOWS {
+        for string.["/plain", "/a b", "/Bob's Gain", "/it's $HOME `x` \\ \"q\"", "/a'b'c", "/$x;y&z", "/tab\tnew\nline", "/Gäin ♪"] {
+            result, out := run_command("sh", "-c", join("printf %s --x=", for_the_shell(it),, temp), capture_and_return_output = true,, temp);
+            expect_equal(out, tprint("--x=%", it));
+        }
+    }
+} @test
+
+one_process_at_a_time_holds_a_lock :: (t: *Test) {
+    path := inside(tprint("%/lock", scratch(t)));
+    first, busy := lock(path);
+    expect(!busy && first.handle >= 0, "the first couldn't have it");
+    second, busy_2 := lock(path);
+    expect(busy_2 && second.handle < 0, "two have it");
+    unlock(second);
+    _, still := lock(path);
+    expect(still, "the one that was refused let it go");
+    unlock(first);
+    third, busy_3 := lock(path);
+    expect(!busy_3 && third.handle >= 0, "it wasn't let go");
+    unlock(third);
+} @test
 
 what_a_build_refuses_to_write :: (t: *Test) {
     refused :: (files: [] Made_Up, says: string, file := BINARY, any_folder := false, loc := #caller_location) {
@@ -52,14 +93,16 @@ files_go_into_a_bundle_and_others_stay :: (t: *Test) {
     write_entire_file(inside(source), "first");
     bundle := tprint("%/Gain.vst3", dir);
     binary := tprint("%/%", bundle, BINARY);
-    expect(put_file(inside(bundle), BINARY, source));
+    expect(put(inside(bundle), BINARY, source));
     expect_equal(text_of(binary), "first");
 
     // A later build replaces its own files, and only those.
     write_entire_file(inside(tprint("%/Contents/notes.txt", bundle)), "mine");
     write_entire_file(inside(source), "second, and longer");
-    expect(put_file(inside(bundle), BINARY, source));
-    expect(put_text(inside(bundle), "Contents/Info.plist", "a list"));
+    expect(put(inside(bundle), BINARY, source));
+    text: [1] Put;
+    text[0] = .{folder = inside(bundle), inside = "Contents/Info.plist", text = "a list"};
+    expect_equal(put_files(text), "");
     expect_equal(text_of(binary), "second, and longer");
     expect_equal(text_of(tprint("%/Contents/notes.txt", bundle)), "mine");
     expect_equal(text_of(tprint("%/Contents/Info.plist", bundle)), "a list");
@@ -68,17 +111,41 @@ files_go_into_a_bundle_and_others_stay :: (t: *Test) {
     expect_equal(path_kind(tprint("%/no such file", bundle)), Path_Kind.MISSING);
 
     // A single file, beside others in the output folder.
-    expect(put_file(inside(tprint("%/out", dir)), "Gain.clap", source, any_folder = true));
+    expect(put(inside(tprint("%/out", dir)), "Gain.clap", source, any_folder = true));
     expect_equal(text_of(tprint("%/out/Gain.clap", dir)), "second, and longer");
 
     // A source that isn't there costs nothing.
-    expect(!put_file(inside(bundle), BINARY, tprint("%/nothing here", dir)));
+    expect(!put(inside(bundle), BINARY, tprint("%/nothing here", dir)));
     expect_equal(text_of(binary), "second, and longer");
     // A folder where a file goes, and what's in it stays.
     make_directory_if_it_does_not_exist(inside(tprint("%/Other.vst3/Contents/x86_64-linux/Gain.so", dir)), recursive = true);
     write_entire_file(inside(tprint("%/Other.vst3/%/kept.txt", dir, BINARY)), "kept");
-    expect(!put_file(inside(tprint("%/Other.vst3", dir)), BINARY, source));
+    expect(!put(inside(tprint("%/Other.vst3", dir)), BINARY, source));
     expect_equal(text_of(tprint("%/Other.vst3/%/kept.txt", dir, BINARY)), "kept");
+} @test
+
+// One refusal among several files, and nothing is written: what's there stays one version.
+all_or_none_of_the_files_are_written :: (t: *Test) {
+    dir := scratch(t);
+    source := tprint("%/source.so", dir);
+    write_entire_file(inside(source), "new");
+    write_entire_file(inside(tprint("%/Gain.clap", dir)), "old");
+    write_entire_file(inside(tprint("%/Gain.vst3", dir)), "a file where the folder goes");
+    files: [3] Put;
+    files[0] = .{folder = dir, inside = "Gain.clap", source = source, any_folder = true};
+    files[1] = .{folder = inside(tprint("%/Gain.vst3", dir)), inside = BINARY, source = source};
+    files[2] = .{folder = inside(tprint("%/Gain.lv2", dir)), inside = "Gain.so", source = source};
+    expect(contains(put_files(files), "Gain.vst3 is a file"));
+    expect_equal(text_of(tprint("%/Gain.clap", dir)), "old");
+    expect_equal(path_kind(tprint("%/Gain.lv2", dir)), Path_Kind.MISSING);
+    // The same for a source that isn't there, though it's the last.
+    files[1].folder = inside(tprint("%/Other.vst3", dir));
+    files[2].source = tprint("%/nothing here", dir);
+    expect(contains(put_files(files), "there's no"));
+    expect_equal(text_of(tprint("%/Gain.clap", dir)), "old");
+    files[2].source = source;
+    expect_equal(put_files(files), "");
+    expect_equal(text_of(tprint("%/Gain.clap", dir)), "new");
 } @test
 
 #if OS != .WINDOWS {
@@ -101,34 +168,34 @@ files_go_into_a_bundle_and_others_stay :: (t: *Test) {
         // The bundle itself, each folder inside it, and a link that points nowhere.
         link(elsewhere, tprint("%/A.vst3", dir));
         expect_equal(path_kind(tprint("%/A.vst3", dir)), Path_Kind.LINK);
-        expect(!put_file(inside(tprint("%/A.vst3", dir)), BINARY, source));
+        expect(!put(inside(tprint("%/A.vst3", dir)), BINARY, source));
         unharmed(elsewhere);
 
         make_directory_if_it_does_not_exist(inside(tprint("%/B.vst3", dir)));
         link(elsewhere, tprint("%/B.vst3/Contents", dir));
-        expect(!put_file(inside(tprint("%/B.vst3", dir)), BINARY, source));
+        expect(!put(inside(tprint("%/B.vst3", dir)), BINARY, source));
         unharmed(elsewhere);
 
         make_directory_if_it_does_not_exist(inside(tprint("%/C.vst3/Contents", dir)), recursive = true);
         link(elsewhere, tprint("%/C.vst3/Contents/x86_64-linux", dir));
-        expect(!put_file(inside(tprint("%/C.vst3", dir)), BINARY, source));
+        expect(!put(inside(tprint("%/C.vst3", dir)), BINARY, source));
         unharmed(elsewhere);
 
         link(tprint("%/nowhere", dir), tprint("%/D.vst3", dir));
         expect_equal(path_kind(tprint("%/D.vst3", dir)), Path_Kind.LINK);
-        expect(!put_file(inside(tprint("%/D.vst3", dir)), BINARY, source));
+        expect(!put(inside(tprint("%/D.vst3", dir)), BINARY, source));
         expect(!file_exists(tprint("%/nowhere", dir)));
 
         // In the file's own place, the link goes, and what it points at stays. The same for one that points nowhere.
         make_directory_if_it_does_not_exist(inside(tprint("%/E.vst3/Contents/x86_64-linux", dir)), recursive = true);
         link(tprint("%/Gain.so", elsewhere), tprint("%/E.vst3/%", dir, BINARY));
-        expect(put_file(inside(tprint("%/E.vst3", dir)), BINARY, source));
+        expect(put(inside(tprint("%/E.vst3", dir)), BINARY, source));
         expect_equal(path_kind(tprint("%/E.vst3/%", dir, BINARY)), Path_Kind.FILE);
         expect_equal(text_of(tprint("%/E.vst3/%", dir, BINARY)), "new");
         unharmed(elsewhere);
 
         link(tprint("%/nowhere", dir), tprint("%/Gain.clap", dir));
-        expect(put_file(dir, "Gain.clap", source, any_folder = true));
+        expect(put(dir, "Gain.clap", source, any_folder = true));
         expect_equal(path_kind(tprint("%/Gain.clap", dir)), Path_Kind.FILE);
         expect(!file_exists(tprint("%/nowhere", dir)));
     } @test

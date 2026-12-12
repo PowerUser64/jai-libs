@@ -31,7 +31,6 @@ __audio_plugin_lv2ui_descriptor :: (index: u32) -> *void #c_call { return __Audi
 
 #run {
     __Compiler :: #import "Compiler";
-    __String :: #import "String";
     __Basic :: #import "Basic";
     __File :: #import "File";
     o := __Compiler.get_build_options();
@@ -43,9 +42,7 @@ __audio_plugin_lv2ui_descriptor :: (index: u32) -> *void #c_call { return __Audi
         #if OS == .MACOS binary = __Basic.tprint("%.dylib", binary);
         #if OS == .LINUX binary = __Basic.tprint("%.so", binary);
     }
-    name := binary;
-    dot := __String.find_index_from_right(name, ".");
-    if dot > 0 name.count = dot;
+    name := __Audio_Plugin.library_base_name(binary);
     #if #exists(__AUDIO_PLUGIN_TYPE.runtime_params) {
         __File.write_entire_file(__Basic.tprint("%/LV2_RUNTIME.txt", o.output_path), binary);
     } else {
