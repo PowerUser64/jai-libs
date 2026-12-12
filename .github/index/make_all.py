@@ -1,14 +1,17 @@
 # Makes one archive for each platform with the latest version of every library: jai-libs-<platform>.tar.gz, or .zip for Windows. Each holds one folder, `modules`.
 # Nothing is built. The files are those of the published packages, which verify_index.py downloaded and checked, byte for byte. The same packages give the same archives.
 # The library that's kept apart for its license (the GPL port) isn't in it, and its README says where it is. With WITH_GPL = True below, it's in a folder of its own, `modules-gpl`, beside
-# `modules`, so that no program gets it without naming that folder. That line is all that has to change: the README, the lists and the test know both.
+# `modules`, so that no program gets it without naming that folder. The download's own texts and the test know both. Two pages say
+# that it isn't in the download, and have to change with that line: README.md under "Packages", and step 5 in section 8 of docs/MAKING_BINDINGS.md.
 #     make_all.py <index.json> <the folder from verify_index.py> <new folder>
 # The new folder gets <platform>/<archive>, sources/ with the source archives of the libraries that have one, and all.json with the checksums and sizes, for publish.py.
 import concurrent.futures, gzip, hashlib, io, json, os, shutil, sys, tarfile, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLATFORMS = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "windows-x64"]
-WITH_GPL = False or os.environ.get("TEST_WITH_GPL") == "1"   # the variable is for publish_test.py
+WITH_GPL = False
+if os.environ.get("TEST_WITH_GPL"):   # only publish_test.py sets it, as it tries both
+    WITH_GPL = os.environ["TEST_WITH_GPL"] == "yes"
 LIMIT = 2**31 - 1   # GitHub takes files under 2 GiB
 DATE = (2020, 1, 1, 0, 0, 0)   # any, but always the same. Zip files can't have one before 1980
 SECONDS = 1577836800           # the same date

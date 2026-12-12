@@ -146,13 +146,13 @@ def packages(root, change=None):
     return libraries
 
 
-def run(root, script, *args, fail="", stable="", gpl=""):
+def run(root, script, *args, fail="", stable="", gpl="no"):
     env = dict(os.environ, PATH=f"{root}/bin:{os.environ['PATH']}", GH_ROOT=root, FAIL=fail, PUBLISH_WAIT="0", TEST_WITH_GPL=gpl, PUBLISH_STABLE=stable or f"file://{root}/stable.json", TMPDIR=root)
     r = subprocess.run([sys.executable, "-I", f"{HERE}/{script}", *args], env=env, capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
 
 
-def make(root, out="all", gpl=""):
+def make(root, out="all", gpl="no"):
     return run(root, "make_all.py", f"{root}/index.json", f"{root}/packages", f"{root}/{out}", gpl=gpl)
 
 
@@ -186,7 +186,7 @@ with tempfile.TemporaryDirectory() as root:
     check("the source archive", list(result["sources"]) == ["soxr"] and result["sources"]["soxr"]["sha256"] == sha(f"{root}/packages/soxr-2-1-source.tar.gz") == sha(f"{root}/all/sources/soxr-2-1-source.tar.gz"))
     make(root, "again")
     check("the same packages give the same archives", all(sha(f"{root}/all/{p}/{result['platforms'][p]['file']}") == sha(f"{root}/again/{p}/{result['platforms'][p]['file']}") for p in PLATFORMS))
-    code, said = make(root, "with_gpl", gpl="1")
+    code, said = make(root, "with_gpl", gpl="yes")
     without, both = (read(f"{root}/{out}/linux-x64/jai-libs-linux-x64.tar.gz") for out in ("all", "with_gpl"))
     check("with the GPL port: it's in a folder of its own, and nothing else is there", code == 0 and {k for k in both if not k.startswith("modules/")} == {f"modules-gpl/{path}" for path in read(f"{root}/packages/gpl-any.tar.gz")}
           and {k for k in both if k.startswith("modules/")} == set(without), said)
