@@ -87,7 +87,7 @@ Bindings, in [bindings/](bindings/):
 | [llama](bindings/llama/) | 🟢 | - | llama.cpp: running LLMs on the CPU |
 | [llvm-faust](bindings/llvm-faust/) | 🟢 | - | LLVM, as used by libfaust: IR, object files and JIT |
 | [lv2](bindings/lv2/) | 🟢 | - | LV2 plugin API, as Jai types |
-| [miniaudio](bindings/miniaudio/) | 🟢 | Plays and records through each system's own audio, into virtual devices. Real hardware was tried only on Linux. JACK is untested. | miniaudio audio devices: playback, capture and decoding |
+| [miniaudio](bindings/miniaudio/) | 🟢 | Plays and records through each system's own audio, into virtual devices. Real hardware was tried only on Linux. One device for both at once, and JACK, are untested there. | miniaudio audio devices: playback, capture and decoding |
 | [onnxruntime](bindings/onnxruntime/) | 🟢 | - | ONNX Runtime (CPU): running ONNX models |
 | [opus](bindings/opus/) | 🟢 | - | Opus codec, with opusfile and libogg for `.opus` files |
 | [rnnoise](bindings/rnnoise/) | 🟢 | - | RNNoise noise suppression for voice |
