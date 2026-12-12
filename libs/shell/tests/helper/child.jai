@@ -13,6 +13,8 @@ WRITE_FAILED :: 7;
 main :: () {
     args := get_command_line_arguments();
     if args.count < 2 fail("no command");
+    // Nothing of a test that was given up goes on for long: the system ends this process then, and only this one. No test needs one for as long.
+    #if OS != .WINDOWS child_alarm(60);
     rest := array_view(args, 2);
     if args[1] == {
         case "args";
@@ -485,6 +487,7 @@ copy_input :: (limit: int) {
     child_libc :: #system_library "libc";
     child_read :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign child_libc "read";
     child_write :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign child_libc "write";
+    child_alarm :: (seconds: u32) -> u32 #foreign child_libc "alarm";
     child_getpgrp :: () -> s32 #foreign child_libc "getpgrp";
     child_getpid :: () -> s32 #foreign child_libc "getpid";
     child_kill :: (pid: s32, signal: s32) -> s32 #foreign child_libc "kill";
