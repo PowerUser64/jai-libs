@@ -877,7 +877,7 @@ updates_from_any_json :: (t: *Test) {
         { n, e := update_all(db, Loose, #code it.small = it.x.v);                         refused(t, db, n, e, "loose.small: the value "); }
         { n, e := update_all(db, Loose, #code it.maybe = it.x.v);                         refused(t, db, n, e, "loose.maybe: the value "); }
         { n, e := update_all(db, Loose, #code it.small = min(it.x.v));                    expect(e.kind != .NONE); readable(t, db); }
-        { n, e := update_all(db, Loose, #code it.small = abs(it.x.v) + 300);              refused(t, db, n, e, "loose.small: the value "); }
+        { n, e := update_all(db, Loose, #code it.small = abs(it.x.v) + 300);              refused(t, db, n, e, ": the value "); }
         { n, e := update_all(db, Loose, #code it.small = coalesce(it.x.v, 5));            refused(t, db, n, e, "loose.small: the value "); }
         { n, e := update_all(db, Loose, #code it.perm = it.x.v);                          refused(t, db, n, e, "loose.perm: the value "); }
         { n, e := update_all(db, Loose, #code it.on = it.x.v);                            refused(t, db, n, e, "loose.on: the value "); }
@@ -910,6 +910,30 @@ updates_from_any_json :: (t: *Test) {
         r := rows[0];
         expect(r.small == 255 && r.n == 255 && r.hue == .GREEN && r.named == .GREEN && !r.on && r.d == 2 && r.text == "it's" && !r.maybe.has_value && r.perm == cast(Perm) 3);
     }
+
+    // SQLite counts with a text as 0. In what is stored that's an error.
+    for bad: string.["\"a\"", "\"5\"", "[1]", "{}"] {
+        with(db, START, tprint("{\"v\":%}", bad));
+        { n, e := update_all(db, Loose, #code it.d = -it.x.v);                            refused(t, db, n, e, "is no number to count with"); }
+        { n, e := update_all(db, Loose, #code it.d = it.x.v + 1);                         refused(t, db, n, e, "is no number to count with"); }
+        { n, e := update_all(db, Loose, #code it.d = 2 * abs(it.x.v));                    refused(t, db, n, e, "is no number to count with"); }
+        { n, e := update_all(db, Loose, #code it.d += it.x.v);                            refused(t, db, n, e, "is no number to count with"); }
+    }
+    with(db, START, "{\"v\":1.5}");
+    { n, e := update_all(db, Loose, #code it.d = it.x.v * 2 - 1);                         expect_equal(n, 1, e.message); }
+    { n, e := update_all(db, Loose, #code it.d += it.x.v);                                expect_equal(n, 1, e.message); }
+    { n, e := count(db, Loose, #code it.d == 3.5);                                        expect_equal(n, 1, e.message); }
+
+    // An enum without a name is stored in JSON as its number.
+    Nameless :: struct @table(nameless) { id: s64; @primary_key named: Hue; @as_text number: Hue; v: struct { hue: Hue; n: Hue; @json(as_number)
+    }; @json }
+    create_table(db, Nameless);
+    insert_id(db, Nameless.{v = .{xx 77, xx 77}});
+    { n, e := update_all(db, Nameless, #code it.named = it.v.hue);                        expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); expect(contains(e.message, "nameless.named: the value 77"), e.message); }
+    { n, e := update_all(db, Nameless, #code it.number = it.v.n);                         expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); expect(contains(e.message, "nameless.number: the value 77"), e.message); }
+    exec(db, "update nameless set v = '{\"hue\":\"GREEN\",\"n\":5}'");
+    { n, e := update_all(db, Nameless, #code { it.named = it.v.hue; it.number = it.v.n; });  expect_equal(n, 1, e.message); }
+    { n, e := count(db, Nameless, #code it.named == .GREEN && it.number == .GREEN);          expect_equal(n, 1, e.message); }
 
     // A part of an Orm_Json is still JSON, in an Orm_Json.
     for part: string.["\"a\"", "\"5\"", "5", "true", "[1,\"b\"]", "{\"a\":1}"] {
@@ -960,6 +984,13 @@ masks_of_a_u64 :: (t: *Test) {
     { n, e := count(db, Masked, #code it.u == it.j.b);                       expect_equal(n, 1, e.message); }
     { n, e := count(db, Masked, #code it.u == (it.n & 7));                   expect_equal(n, 1, e.message); }
     { n, e := count(db, Masked, #code it.u == coalesce(it.j.b, 5));          expect_equal(n, 1, e.message); }
+    // What `~`, `<<` and `|` make of it are a u64's bits again.
+    others: u64 = 0xffff_ffff_ffff_fffd;
+    high: u64 = 0x8000_0000_0000_0000;
+    { n, e := count(db, Masked, #code ~(it.u & 7) == others);                expect_equal(n, 1, e.message); }
+    { n, e := count(db, Masked, #code ((it.u & 7) << 62) == high);           expect_equal(n, 2, e.message); }
+    { n, e := count(db, Masked, #code ((it.u & 3) | 4) > 5);                 expect_equal(n, 2, e.message); }
+    { n, e := count(db, Masked, #code (~(it.u & 7) & 7) == 5);               expect_equal(n, 1, e.message); }
     minus := -2; big := TOP;
     { n, e := count(db, Masked, #code (it.u & 7) == minus);                  expect_equal(n, 0, e.message); }
     { n, e := count(db, Masked, #code (it.u & 7) < big);                     expect_equal(n, 2, e.message); }
@@ -994,6 +1025,12 @@ a_nan_in_a_filter_is_an_error :: (t: *Test) {
     { n, e := count(db, Measured, #code not_in(it.d, float64.[1, nan]));     is_error(t, n, e); }
     { n, e := count(db, Measured, #code not_in(it.f, float32.[nan32]));      is_error(t, n, e); }
     { n, e := delete_where(db, Measured, #code it.d != nan);                 is_error(t, n, e); }
+    Loose_Number :: struct @table(loose_numbers) { id: s64; @primary_key x: Orm_Json; @json }
+    create_table(db, Loose_Number);
+    insert_id(db, Loose_Number.{x = parse_json("1.5",, temp)});
+    { n, e := count(db, Loose_Number, #code it.x != nan);                    is_error(t, n, e); }
+    { n, e := count(db, Loose_Number, #code is_same(it.x.a, given));          is_error(t, n, e); }
+    { n, e := count(db, Loose_Number, #code it.x == 1.5);                    expect_equal(n, 1, e.message); }
     Cols: Orm_Columns(Measured);
     { n, e := count_dynamic(db, Measured, Cols.d != nan);                    expect_equal(n, 0); expect(contains(e.message, "NaN"), e.message); }
     { n, e := count_dynamic(db, Measured, Cols.f < nan32);                   expect_equal(n, 0); expect(contains(e.message, "NaN"), e.message); }

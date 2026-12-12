@@ -115,7 +115,7 @@ vector_members :: (info: *Type_Info_Struct) -> [] Vector_Member {
     if #compile_time {
         for compile_time_vectors if it.info == info return it.members;
     }
-    allocator := ifx #compile_time then context.allocator else temp;
+    allocator := ifx #compile_time then context.default_allocator else temp;    // Kept: see columns_for_checks.
     out: [..] Vector_Member;
     out.allocator = allocator;
     add_vector_members(*out, info, table_name(type_of_info(info)), "", "", true, allocator);
@@ -123,6 +123,7 @@ vector_members :: (info: *Type_Info_Struct) -> [] Vector_Member {
         entry: type_of(compile_time_vectors[0]);
         entry.info = info;
         entry.members = out;
+        push_allocator(allocator);
         array_add(*compile_time_vectors, entry);
     }
     return out;

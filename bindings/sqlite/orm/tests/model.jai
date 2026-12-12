@@ -332,6 +332,25 @@ KEPT_SQL :: #run -> string {
     return copy_string(create_table_sql(Kept));
 };
 
+// Nor in the allocator of whoever asked first, which is `temp` here. For JSON: kept/json_kept_in_temp.jai.
+Kept_Group :: struct { first: int; second: string; }
+Kept_Once  :: struct @table(kept_once)  { id: s64; @primary_key g: Kept_Group; @flatten }
+Kept_Twice :: struct @table(kept_twice) { id: s64; @primary_key h: Kept_Group; @flatten k: Kept_Group; @flatten }
+KEPT_ONCE_SQL :: #run -> string {
+    mark := get_temporary_storage_mark();
+    schema_sql(Type.[Kept_Once],, temp);
+    set_temporary_storage_mark(mark);
+    schema_sql(Type.[Kept_Twice],, temp);
+    return copy_string(create_table_sql(Kept_Once));
+};
+
+what_is_kept_outlives_the_callers_allocator :: (t: *Test) {
+    expect_equal(KEPT_ONCE_SQL, "CREATE TABLE IF NOT EXISTS \"kept_once\" (\"id\" INTEGER PRIMARY KEY, \"g_first\" INTEGER NOT NULL, \"g_second\" TEXT NOT NULL) STRICT");
+    columns := model_columns(Kept,, temp);
+    expect_equal(columns[1].default_sql, "'it''s a default'");
+    expect_equal(columns[2].default_sql, "-5");
+} @test
+
 defaults_outlive_temporary_storage :: (t: *Test) {
     expect_equal(KEPT_SQL, create_table_sql(Kept,, temp));
     for string.["'it''s a default'", "DEFAULT -5", "DEFAULT 1.5", "x'0102FF'", "'maybe so'"] expect(contains(to_upper_copy(KEPT_SQL,, temp), to_upper_copy(it,, temp)), it);
