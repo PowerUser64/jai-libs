@@ -1050,7 +1050,16 @@ requirements_methods :: () -> Vst3_Methods(Vst3.IProcessContextRequirementsVtbl,
     // The core's steady time is VST3's continuous time.
     m.getProcessContextRequirements = (this: *Vst3.IProcessContextRequirements) -> u32 #c_call {
         F :: Vst3.IProcessContextRequirements_Flags;
-        return cast(u32) F.kNeedContinousTimeSamples | cast(u32) F.kNeedProjectTimeMusic | cast(u32) F.kNeedBarPositionMusic | cast(u32) F.kNeedCycleMusic | cast(u32) F.kNeedTempo | cast(u32) F.kNeedTimeSignature | cast(u32) F.kNeedTransportState;
+        // One at a time: `cast(u32) A | cast(u32) B` with enum members doesn't compile on the official compiler (round 10).
+        needs: u32;
+        needs |= cast(u32) F.kNeedContinousTimeSamples;
+        needs |= cast(u32) F.kNeedProjectTimeMusic;
+        needs |= cast(u32) F.kNeedBarPositionMusic;
+        needs |= cast(u32) F.kNeedCycleMusic;
+        needs |= cast(u32) F.kNeedTempo;
+        needs |= cast(u32) F.kNeedTimeSignature;
+        needs |= cast(u32) F.kNeedTransportState;
+        return needs;
     };
     return m;
 }
