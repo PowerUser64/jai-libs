@@ -516,6 +516,14 @@ int64_t id3v2_size(const View &v, int64_t at)
     return 10 + (h[5] & 0x10 ? 10 : 0) + (h[6] << 21 | h[7] << 14 | h[8] << 7 | h[9]);
 }
 
+// ID3v2 tags that follow each other. TagLib takes them for one, and writes a new one over all of them.
+int64_t id3v2_tags_size(const View &v)
+{
+    int64_t at = 0;
+    while (int64_t size = id3v2_size(v, at)) at += size;
+    return at;
+}
+
 struct FlacShape {
     int64_t start = -1;
     int64_t audio = -1;
@@ -526,7 +534,7 @@ FlacShape flac_shape(const View &v)
 {
     FlacShape f;
     // Behind a tag, as TagLib looks for it: more tags, zeros or something else may come first.
-    int64_t at = id3v2_size(v, 0);
+    int64_t at = id3v2_tags_size(v);
     while (!v.is(at, "fLaC")) {
         int found = v.read(at, 1 << 20).find("fLaC");
         if (found < 0 && at + (1 << 20) >= v.length()) return f;
@@ -554,7 +562,7 @@ std::string check_flac(const Compared &c)
     int64_t end = c.was.length();
     if (end - was.audio >= 128 && c.was.is(end - 128, "TAG")) end -= 128;
     if (end > was.audio && c.kept.whole(was.audio, end - was.audio) != now.audio) return AUDIO_LOST;
-    int64_t tag = id3v2_size(c.was, 0);
+    int64_t tag = id3v2_tags_size(c.was);
     if (was.start > tag && c.kept.whole(tag, was.start - tag) < 0) return BROKEN;
     return was.blocks == now.blocks ? "" : BROKEN;
 }
