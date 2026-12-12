@@ -37,6 +37,7 @@ File_Facts :: struct {
     ifxes: Table(s64, string);      // by the place of an `ifx` between integer constants that have no type of their own: the type Jacket gives it. "differs" in a polymorphic body, "other" for
                                     // what isn't a number, and "" for an `ifx` between anything else
     ifx_members: Table(s64, [] string);   // by the same place: the X of each `E.X` or `Module.X` in it, for which the compiler says only that it's a constant
+    libraries: Table(s64, int);     // by the place of the name: the systems for which a declaration such as `m :: #system_library "m";` was compiled
     type_casts: Table(s64, bool);   // by the place of a cast to Type: whether it's from a pointer
 }
 
@@ -120,7 +121,7 @@ gather_from :: (facts: *Facts, program: Program, target: Target, import_path: []
         if message.kind == .TYPECHECKED {
             checked := cast(*Compiler.Message_Typechecked) message;
             for checked.procedure_headers note_header(facts, it.expression);
-            for checked.declarations note_constant(facts, it.expression);
+            for checked.declarations { note_constant(facts, it.expression); note_library(facts, it.expression, system); }
             for checked.structs for node: it.subexpressions if node.kind == .DECLARATION note_constant(facts, cast(*Compiler.Code_Declaration) node);
             for checked.procedure_bodies {
                 polymorphic := (it.expression.header.procedure_flags & .POLYMORPHIC) != 0;
@@ -175,6 +176,11 @@ ifx_type :: (facts: *Facts, f: *File_Facts, token: Token) -> known: bool, type: 
         if seen && !is_s64 return true, "";
     }
     return found, type;
+}
+
+library_systems :: (f: *File_Facts, token: Token) -> int {
+    _, systems := table_find(*f.libraries, place(token.line, token.column));
+    return systems;
 }
 
 cast_to_type :: (f: *File_Facts, token: Token) -> known: bool, from_pointer: bool {
@@ -234,6 +240,17 @@ collect_members :: (node: *Compiler.Code_Node, names: *[..] string) {
             collect_members(value_in((cast(*Compiler.Code_If) node).then_block), names);
             collect_members(value_in((cast(*Compiler.Code_If) node).else_block), names);
     }
+}
+
+// The compiler shows a library as a PLACEHOLDER.
+note_library :: (facts: *Facts, declaration: *Compiler.Code_Declaration, system: int) {
+    if !declaration.expression || !declaration.enclosing_load return;
+    if declaration.expression.kind != .PLACEHOLDER && declaration.expression.kind != .DIRECTIVE_LIBRARY return;
+    f := find_file(facts, declaration.enclosing_load.fully_pathed_filename);
+    if !f return;
+    key := place(declaration.l0, declaration.c0);
+    _, before := table_find(*f.libraries, key);
+    table_set(*f.libraries, key, before | system);
 }
 
 note_header :: (facts: *Facts, header: *Compiler.Code_Procedure_Header) {

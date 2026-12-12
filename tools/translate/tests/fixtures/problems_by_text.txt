@@ -19,6 +19,7 @@ log_c :: (format: *u8, args: ..Any) #c_call { }                   // problem: RE
 log_c2 :: (level: s32, args: .. *u8) -> s32 #c_call { return 0; } // problem: REJECTED C_CALL_VARARGS
 Logger :: #type (format: *u8, args: ..Any) #c_call;               // problem: REJECTED C_CALL_VARARGS
 takes :: (log: (format: *u8, args: ..Any) #c_call, n: int) { }    // problem: REJECTED C_CALL_VARARGS
+logs: [2] (args: ..Any) #c_call;                                  // problem: REJECTED C_CALL_VARARGS
 snprintf :: (buffer: *u8, size: u64, format: *u8, args: ..Any) -> s32 #foreign crt;
 printf_c :: (format: *u8, args: ..Any) -> s32 #c_call #foreign crt "printf";
 vlog :: (format: *u8, args: ..Any) { }
@@ -32,9 +33,16 @@ main :: () {
     d := #jaic_type long_double;       // problem: PROBABLY_MISSING JACKET_ONLY
     #if a == { case 1; b(); }          // problem: PROBABLY_MISSING JACKET_ONLY
     if a == { case 1; b(); }
+    x <<= ifx a then 2 else 0; x = x << (ifx a then 2 else 0) >> (ifx a then 1 else 3); x >>= (ifx a then 1 else 2);   // how far: any integer does
+    f = ifx a then 0h3f80_0000 else 0h0;
+    y = ifx a 5 else 6;                // problem: UNDECIDED IFX_LITERALS
+    y = ifx a == b 5 else N;           // problem: UNDECIDED IFX_LITERALS
+    y = ifx a b else 6;
+    #if HAS_M { m :: #system_library "m"; } else { m :: #system_library "libm"; }   // problem: UNDECIDED LIBRARY_NAME
     black_box(a);                      // the program's own
     New(Pair, initialized = false);    // problem: UNDECIDED NEW_INITIALIZED
 }
+in_code :: () -> int, int { insert_it(#code { return two(); }); return 1, 2; }   // problem: UNDECIDED RETURN_FORWARD
 black_box :: (x: int) { }
 atomic_load_order :: (p: *$T, order: s64) -> T #intrinsic;   // problem: PROBABLY_MISSING JACKET_ONLY
 ASM :: "text"; @Module_Asm
@@ -70,6 +78,7 @@ log_c :: (format: *u8, args: ..Any) #c_call { }                   // problem: RE
 log_c2 :: (level: s32, args: .. *u8) -> s32 #c_call { return 0; } // problem: REJECTED C_CALL_VARARGS
 Logger :: #type (format: *u8, args: ..Any) #c_call;               // problem: REJECTED C_CALL_VARARGS
 takes :: (log: (format: *u8, args: ..Any) #c_call, n: int) { }    // problem: REJECTED C_CALL_VARARGS
+logs: [2] (args: ..Any) #c_call;                                  // problem: REJECTED C_CALL_VARARGS
 snprintf :: (buffer: *u8, size: u64, format: *u8, args: ..Any) -> s32 #foreign crt;
 printf_c :: (format: *u8, args: ..Any) -> s32 #c_call #foreign crt "printf";
 vlog :: (format: *u8, args: ..Any) { }
@@ -83,9 +92,16 @@ main :: () {
     d := #jaic_type long_double;       // problem: PROBABLY_MISSING JACKET_ONLY
     #if a == { case 1; b(); }          // problem: PROBABLY_MISSING JACKET_ONLY
     if a == { case 1; b(); }
+    x <<= ifx a then 2 else 0; x = x << (ifx a then 2 else 0) >> (ifx a then 1 else 3); x >>= (ifx a then 1 else 2);   // how far: any integer does
+    f = ifx a then 0h3f80_0000 else 0h0;
+    y = ifx a 5 else 6;                // problem: UNDECIDED IFX_LITERALS
+    y = ifx a == b 5 else N;           // problem: UNDECIDED IFX_LITERALS
+    y = ifx a b else 6;
+    #if HAS_M { m :: #system_library "m"; } else { m :: #system_library "libm"; }   // problem: UNDECIDED LIBRARY_NAME
     black_box(a);                      // the program's own
     New(Pair, initialized = false);    // problem: UNDECIDED NEW_INITIALIZED
 }
+in_code :: () -> int, int { insert_it(#code { return two(); }); return 1, 2; }   // problem: UNDECIDED RETURN_FORWARD
 black_box :: (x: int) { }
 atomic_load_order :: (p: *$T, order: s64) -> T #intrinsic;   // problem: PROBABLY_MISSING JACKET_ONLY
 ASM :: "text"; @Module_Asm

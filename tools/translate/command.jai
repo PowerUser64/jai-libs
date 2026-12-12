@@ -52,7 +52,7 @@ run_command_line :: (arguments: [] string) -> s32 {
     }
     if output {
         if write || named.count != 1 || !is_directory(named[0]) { print("translate: -output takes one folder, and not -write\n"); return 2; }
-        if is_inside(output, named[0]) || is_inside(named[0], output) { print("translate: the output folder and the folder to translate can't hold each other\n"); return 2; }
+        if is_inside(output, named[0]) { print("translate: the output folder can't be in the folder to translate\n"); return 2; }
         if file_exists(output) || is_directory(output) { print("translate: % is there already: name a new folder\n", output); return 2; }
         // The copy is made under another name, and gets its own only when it's complete.
         part = tprint("%.translate-part", output);

@@ -56,6 +56,23 @@ nested :: () -> int, string {
 Methods :: struct { method :: () -> int, string { return pair(); } }
 of_member :: () -> int, string { return Methods.method(); }
 
+// The names that a macro takes from its caller count too.
+uses_callers :: () -> int, bool #expand { `result += 1; return checked(4); }
+outer_has_it :: () -> int, ok: bool {
+    result :: 5;
+    inner :: () -> int, ok: bool { return checked(6); }
+    n, ok := inner();
+    return n + result, ok;
+}
+operator == :: (a: Some_Error, b: Some_Error) -> bool { return a.code == b.code; }
+if_literal :: (e: Some_Error) -> int, ok: bool { if e == Some_Error.{1} return checked(7); return 0, false; }
+// On Jacket this returns from in_code. Whether from there or from the macro, the same has to be right, so the counts have to agree.
+insert_it :: (code: Code) -> int, int, Some_Error #expand { #insert code; }
+in_code :: () -> int, int {
+    a, b, c := insert_it(#code { return failing(); });   // problem: UNDECIDED RETURN_FORWARD
+    return a + c.code, b;
+}
+
 // With defaults, the compiler has to say how many values the call gives.
 defaults :: (x: int) -> value: int, text: string = "none" {
     if x == 1 return pair();
@@ -118,6 +135,9 @@ check :: () -> bool {
     c, d = differs(5);          assert(c == 5 && d == "none");
     c, d = differs("text");     assert(c == 4 && d == "text");
     e, f, g := three();         assert(e == 1 && f == 2 && g.code == 3);
+    a, b = outer_has_it();      assert(a == 11 && b);
+    a, b = if_literal(.{1});    assert(a == 7 && b);
+    e, f = in_code();           assert(e == 1 && f == 2);
     e, f = more_than_wanted();  assert(e == 1 && f == 2);
     assert(call(() -> (int, string) { return pair(); }) == 7);
     return true;
@@ -191,6 +211,23 @@ nested :: () -> int, string {
 Methods :: struct { method :: () -> int, string { result, result_2 := pair(); return result, result_2; } }
 of_member :: () -> int, string { result, result_2 := Methods.method(); return result, result_2; }
 
+// The names that a macro takes from its caller count too.
+uses_callers :: () -> int, bool #expand { `result += 1; the_result, ok := checked(4); return the_result, ok; }
+outer_has_it :: () -> int, ok: bool {
+    result :: 5;
+    inner :: () -> int, ok: bool { the_result, the_ok := checked(6); return the_result, the_ok; }
+    n, ok := inner();
+    return n + result, ok;
+}
+operator == :: (a: Some_Error, b: Some_Error) -> bool { return a.code == b.code; }
+if_literal :: (e: Some_Error) -> int, ok: bool { if e == Some_Error.{1} { result, ok := checked(7); return result, ok; } return 0, false; }
+// On Jacket this returns from in_code. Whether from there or from the macro, the same has to be right, so the counts have to agree.
+insert_it :: (code: Code) -> int, int, Some_Error #expand { #insert code; }
+in_code :: () -> int, int {
+    a, b, c := insert_it(#code { return failing(); });   // problem: UNDECIDED RETURN_FORWARD
+    return a + c.code, b;
+}
+
 // With defaults, the compiler has to say how many values the call gives.
 defaults :: (x: int) -> value: int, text: string = "none" {
     if x == 1 { value, text := pair(); return value, text; }
@@ -255,6 +292,9 @@ check :: () -> bool {
     c, d = differs(5);          assert(c == 5 && d == "none");
     c, d = differs("text");     assert(c == 4 && d == "text");
     e, f, g := three();         assert(e == 1 && f == 2 && g.code == 3);
+    a, b = outer_has_it();      assert(a == 11 && b);
+    a, b = if_literal(.{1});    assert(a == 7 && b);
+    e, f = in_code();           assert(e == 1 && f == 2);
     e, f = more_than_wanted();  assert(e == 1 && f == 2);
     assert(call(() -> (int, string) { forwarded_result, forwarded_result_2 := pair(); return forwarded_result, forwarded_result_2; }) == 7);
     return true;

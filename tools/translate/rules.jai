@@ -189,6 +189,9 @@ Frame :: struct {
     statement_os: int;       // the systems of a running #if statement without braces, at this level
     statement_surely: int;
     in_statement_if: bool;
+    unsure: bool;            // under a condition that may hold for fewer systems than its text says: it has more in it than OS and CPU
+    statement_unsure: bool;
+    chain_unsure: bool;      // STATIC_IF: is that so for a condition of its own chain, not only around it?
 }
 
 Procedure :: struct {
@@ -216,6 +219,7 @@ apply_rules :: (t: *Translator) {
 
     chain_depth := -1;   // the level at which an #if chain just ended, which an `else` may continue
     chain_surely := 0;
+    chain_unsure := false;
     starts := true;      // does this token start a statement?
 
     i := 0;
@@ -246,6 +250,7 @@ apply_rules :: (t: *Translator) {
         continues := started && is(s, i, "else") && chain_depth == depth;
         if started && (is(s, i, "#if") || continues) {
             excluded := ifx continues then chain_surely else 0;
+            unsure := continues && chain_unsure;
             if continues { chain_depth = -1; i += 1; }
             maybe, surely := OS_ALL, OS_ALL;
             body := i;
@@ -253,12 +258,15 @@ apply_rules :: (t: *Translator) {
                 body = condition_end(s, i + 1);
                 maybe, surely = systems_of(s, i + 1, body);
                 check_static_switch(t, i, body);
+                if !is_about_systems(s, i + 1, body) unsure = true;
             }
             os := current_os(t) & maybe & ~excluded;
             surely |= excluded;
             if is(s, body, "{") {
                 t.braces[body] = ifx is(s, i, "#if") && holds_only_on_jacket(s, i + 1, body) then Brace.JACKET_IF else .STATIC_IF;
                 push(t, body, os, surely);
+                t.stack[t.stack.count - 1].unsure |= unsure;
+                t.stack[t.stack.count - 1].chain_unsure = unsure;
                 starts = true;
                 i = body + 1;
                 continue;
@@ -268,6 +276,7 @@ apply_rules :: (t: *Translator) {
             frame.in_statement_if = true;
             frame.statement_os = os;
             frame.statement_surely = surely;
+            frame.statement_unsure = unsure;
             t.guarded = body;
             starts = true;
             i = body;
@@ -283,16 +292,16 @@ apply_rules :: (t: *Translator) {
                 case "}";
                     closed := pop(*t.stack);
                     was_literal := closed.kind == .LITERAL;
-                    if closed.kind == .STATIC_IF { chain_depth = t.stack.count - 1; chain_surely = closed.surely; }
+                    if closed.kind == .STATIC_IF { chain_depth = t.stack.count - 1; chain_surely = closed.surely; chain_unsure = closed.chain_unsure; }
                     if !was_literal {
                         // The end of a block also ends a statement under an #if without braces, as `#if X f :: () { }`.
                         frame := *t.stack[t.stack.count - 1];
-                        if frame.in_statement_if && closed.kind != .STATIC_IF { end_statement_if(frame); chain_depth = t.stack.count - 1; chain_surely = frame.statement_surely; }
+                        if frame.in_statement_if && closed.kind != .STATIC_IF { end_statement_if(frame); chain_depth = t.stack.count - 1; chain_surely = frame.statement_surely; chain_unsure = frame.statement_unsure; }
                         starts = true;
                     }
                 case ";";
                     frame := *t.stack[depth];
-                    if frame.in_statement_if { end_statement_if(frame); chain_depth = depth; chain_surely = frame.statement_surely; }
+                    if frame.in_statement_if { end_statement_if(frame); chain_depth = depth; chain_surely = frame.statement_surely; chain_unsure = frame.statement_unsure; }
                     starts = true;
                 case "(";
                     if may_be_parameters(s, i) read_procedure(t, i);
@@ -356,6 +365,11 @@ current_os :: (t: *Translator) -> int {
     return ifx frame.in_statement_if then frame.os & frame.statement_os else frame.os;
 }
 
+is_unsure :: (t: *Translator) -> bool {
+    frame := *t.stack[t.stack.count - 1];
+    return frame.unsure || frame.in_statement_if && frame.statement_unsure;
+}
+
 // Did the compiler check this code for every system it can be compiled for? If one wasn't asked about, or its compile failed, the types there may be others.
 facts_are_complete :: (t: *Translator) -> bool {
     if !t.facts return false;
@@ -364,7 +378,7 @@ facts_are_complete :: (t: *Translator) -> bool {
 
 push :: (t: *Translator, open: int, os: int, surely: int) {
     parent := *t.stack[t.stack.count - 1];
-    frame := Frame.{kind = .BLOCK, open = open, os = os, in_macro = parent.in_macro, jacket_only = parent.jacket_only, surely = surely};
+    frame := Frame.{kind = .BLOCK, open = open, os = os, in_macro = parent.in_macro, jacket_only = parent.jacket_only, surely = surely, unsure = is_unsure(t)};
     if is(t.syntax, open, ".{") frame.kind = .LITERAL;
     else if t.braces[open] == {
         case .STATIC_IF; frame.kind = .STATIC_IF;
@@ -703,16 +717,16 @@ rule_return :: (t: *Translator, at: int) {
         if !p.has_defaults problem(t, .REJECTED, .RETURN_FORWARD, at, "forwards several values from something that isn't a plain call: destructure it, then return them");
         return;
     }
+    if in_code(t) && values != p.return_count {
+        problem(t, .UNDECIDED, .RETURN_FORWARD, at, "in #code, which may be inserted in another procedure, and the call isn't known to give as many values as the one around it returns");
+        return;
+    }
     if !values {
         if p.has_defaults {
             problem(t, .UNDECIDED, .RETURN_FORWARD, at, "may forward several values: the procedure's defaults allow either, and the compiler didn't say what the call returns");
             return;
         }
         values = p.return_count;
-    }
-    if in_code(t) && values != p.return_count {
-        problem(t, .UNDECIDED, .RETURN_FORWARD, at, "in #code, and the procedure around it doesn't return as many values as the call");
-        return;
     }
     count := min(values, p.return_count);
 
@@ -907,6 +921,10 @@ rule_ifx :: (t: *Translator, at: int) {
         problem(t, .UNPROBED, .IFX_LITERALS, at, tprint("an ifx between integer constants is an s64 on the official compiler, which may not become the % type that is wanted here", ifx type == "distinct" then "distinct" else type));
         return;
     }
+    if is_without_then(s, at) {
+        problem(t, .UNDECIDED, .IFX_LITERALS, at, tprint("an ifx between integer constants is an s64 on the official compiler, and % here on Jacket: this one has no `then`, and casts are only put in one that has", type));
+        return;
+    }
     cast_values(t, arms, type);
     changed(t, .IFX_LITERALS, at, tprint("an ifx between integer constants -> its values cast to %", type));
 }
@@ -956,16 +974,20 @@ cast_value :: (t: *Translator, from: int, to: int, type: string) {
 }
 
 // Tokens. `second` is 0 without an `else`.
-Ifx_Arms :: struct { first, first_end, second, end: int; }
+Ifx_Arms :: struct { first, first_end, second, end: int; without_then: bool; }
 
 read_ifx :: (s: *Syntax, at: int) -> Ifx_Arms {
     arms: Ifx_Arms;
     i := at + 1;
+    value := 0;   // where the value starts in `ifx c 5 else 6`: two operands in a row
     while i < s.tokens.count && !is(s, i, "then") {
-        if closes_here(s, i) || is(s, i, ";") || is(s, i, "else") { arms.first = i; arms.first_end = i; arms.end = i; return arms; }   // without a `then`: nothing here reads that
+        if closes_here(s, i) || is(s, i, ";") || is(s, i, ",") || is(s, i, "else") { arms.without_then = true; break; }
+        if !value && i > at + 1 && ends_operand(s, i - 1) && (kind_of(s, i) == .WORD || kind_of(s, i) == .NUMBER || is(s, i, "#char")) value = i;
+        if value && is(s, i, "ifx") { arms.without_then = true; break; }   // its `then` is its own
         i = ifx opens_here(s, i) then s.match[i] + 1 else i + 1;
     }
     arms.first = i + 1;
+    if arms.without_then arms.first = ifx value then value else at + 1;   // `ifx a else b` has the condition's own value
     arms.first_end = arm_end(s, arms.first);
     arms.end = arms.first_end;
     if is(s, arms.first_end, "else") {
@@ -973,6 +995,12 @@ read_ifx :: (s: *Syntax, at: int) -> Ifx_Arms {
         arms.end = arm_end(s, arms.second);
     }
     return arms;
+}
+
+// This one or one that is a value of it.
+is_without_then :: (s: *Syntax, at: int) -> bool {
+    arms := read_ifx(s, at);
+    return arms.without_then || is(s, arms.first, "ifx") && is_without_then(s, arms.first) || arms.second && is(s, arms.second, "ifx") && is_without_then(s, arms.second);
 }
 
 arm_end :: (s: *Syntax, from: int) -> int {
@@ -1255,7 +1283,13 @@ arguments_of :: (text: string) -> int {
 // A `(` that may open a parameter list, as opposed to a call or an expression in parentheses.
 may_be_parameters :: (s: *Syntax, i: int) -> bool {
     return is(s, i - 1, "::") || is(s, i - 1, ":=") || is(s, i - 1, "=") || is(s, i - 1, ":") || is(s, i - 1, ",") || is(s, i - 1, "(") || is(s, i - 1, "#type")
-        || is(s, i - 1, "return") || is(s, i - 1, "inline") || is(s, i - 1, "no_inline");
+        || is(s, i - 1, "return") || is(s, i - 1, "inline") || is(s, i - 1, "no_inline")
+        || (is(s, i - 1, "]") || is(s, i - 1, "*")) && is_signature(s, s.match[i] + 1);
+}
+
+// `[4] (x: int) -> int` or `*() #c_call`: after a call or a product, as in `a[4] (x)`, none of these can follow.
+is_signature :: (s: *Syntax, after: int) -> bool {
+    return is(s, after, "->") || is(s, after, "#c_call") || is(s, after, "#no_context") || is(s, after, "#align");
 }
 
 read_procedure :: (t: *Translator, open: int) {
@@ -1498,6 +1532,18 @@ rule_library_name :: (t: *Translator, at: int) {
     if !base || begins_with(base, "lib") return;
     os := current_os(t);
     if !(os & (OS_LINUX | OS_MACOS)) return;
+    if is_unsure(t) {
+        // `#if WIN { ... }`: the text doesn't say for which systems this is, but where the compiler saw it does.
+        seen := 0;
+        if facts_are_complete(t) && is(s, at - 1, "::") seen = library_systems(t.facts, s.tokens[at - 2]);
+        if !seen {
+            t.result.asks_compiler = true;
+            problem(t, .UNDECIDED, .LIBRARY_NAME, at, tprint("the system library \"%\" without its \"lib\", which the official compiler needs on Linux and macOS: the condition around it doesn't say which systems it's for", name));
+            return;
+        }
+        os &= seen;
+        if !(os & (OS_LINUX | OS_MACOS)) return;
+    }
 
     for LIBRARY_NAMES if it == name {
         edit(t, .LIBRARY_NAME, s.tokens[i].start + 1, s.tokens[i].start + 1, "lib");
@@ -1628,6 +1674,18 @@ holds_only_on_jacket :: (s: *Syntax, from: int, to: int) -> bool {
     if !(is(s, from, "#exists") && is(s, from + 1, "(") && is(s, from + 2, "BUILD_OS") && is(s, from + 3, ")")) return false;
     if from + 4 == to return true;
     return is(s, from + 4, "&&") && find_outside_brackets(s, from + 4, to, "||") == to;
+}
+
+// Is it made of OS and CPU alone? `#exists(BUILD_OS)` counts too: see above.
+is_about_systems :: (s: *Syntax, from: int, to: int) -> bool {
+    i := from;
+    while i < to {
+        if is(s, i, "#exists") && is(s, i + 1, "(") && is(s, i + 2, "BUILD_OS") { i = s.match[i + 1] + 1; continue; }
+        if kind_of(s, i) == .WORD && !is(s, i - 1, ".") && !is(s, i, "OS") && !is(s, i, "CPU") return false;
+        if kind_of(s, i) == .DIRECTIVE return false;
+        i += 1;
+    }
+    return true;
 }
 
 // Where the condition starting at `from` ends: at its `{`, or where the statement it guards starts.

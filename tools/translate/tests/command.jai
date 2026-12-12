@@ -217,6 +217,27 @@ a_written_file_keeps_its_link_and_mode :: (t: *Test) {
     expect(!RESULT.part_left);
 } @test
 
+a_generator_that_fails_leaves_the_file :: (t: *Test) {
+    #if OS != .WINDOWS {
+        folder := tprint("%../.build/command/generator", #filepath);
+        program := tprint("Translate :: #import,dir \"%\";\n#import \"Basic\";\n#import \"File\";\nmain :: () { set_working_directory(#filepath); write_entire_file(Translate.raw_output(), get_command_line_arguments()[1]); Translate.write_generated_from(\"module.jai\", Translate.raw_output()); }\n",
+            path_in(folder, tprint("%..", #filepath)));
+        assert(make_directory_if_it_does_not_exist(folder, recursive = true) && write_entire_file(tprint("%/generate.jai", folder), program));
+        path := tprint("%/module.jai", folder);
+        assert(write_entire_file(path, "committed :: 1;\n"));
+        generate :: (folder: string, text: string) -> int, string {
+            result, output := run_command("jaic", tprint("%/generate.jai", folder), "-interp", "--", text, capture_and_return_output = true,, temp);
+            return result.exit_code, output;
+        }
+        code, output := generate(folder, "f: () #c_call #align 16;\n");
+        expect_equal(code, 1, output);
+        expect_equal(read_entire_file(path,, temp), "committed :: 1;\n", output);
+        code, output = generate(folder, "f: () #c_call #align 8;\n");
+        expect_equal(code, 0, output);
+        expect_equal(read_entire_file(path,, temp), "f: () #c_call;\n", output);
+    }
+} @test
+
 // The compiler runs this in the folder of translate.jai, wherever it was started.
 relative_paths_are_from_where_it_was_started :: (t: *Test) {
     #if OS != .WINDOWS {
@@ -365,7 +386,8 @@ run_commands :: () -> Result {
     r.one_system_code = run_command_line(.["-quiet", "-no_problems", "-host_only", "-write", tprint("%/one", base)]);
     r.one_system = get(tprint("%/one/main.jai", base));
 
-    put(tprint("%/build/build.jai", base), "#import \"Basic\";\nf :: (w: u32, c: bool) -> u32 { return w | (ifx c then 2 else 0); }\n#run,stallable { exit(0); }\nmain :: () { }\n");
+    put(tprint("%/build/build.jai", base), "#import \"Basic\";\nf :: (w: u32, c: bool) -> u32 { return w | (ifx c then 2 else 0); }\n#load \"steps.jai\";\nmain :: () { }\n");
+    put(tprint("%/build/steps.jai", base), "#run,stallable { exit(0); }\n");   // the file that does it isn't the one that is compiled
     run_command_line(.["-quiet", "-no_problems", "-report", tprint("%/build.txt", base), tprint("%/build", base)]);
     r.build_report = get(tprint("%/build.txt", base));
 
