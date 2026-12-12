@@ -315,6 +315,30 @@ Initial_Top :: enum u64 { ONE; TOP :: 0x8000_0000_0000_0000; }
     } @test
 }
 
+// What the ORM keeps of a model for the whole compile mustn't be in temporary storage, which anything that runs in between may release and use again.
+Kept :: struct @table(kept) {
+    id:    s64;                        @primary_key
+    text:  string = "it's a default";  @default
+    n:     int = -5;                   @default
+    half:  float64 = 1.5;              @default
+    bytes: [3] u8 = .[1, 2, 255];      @default
+    maybe: Orm_Nullable(string) = .{"maybe so", true}; @default
+}
+KEPT_SQL :: #run -> string {
+    mark := get_temporary_storage_mark();
+    check_model(Kept);
+    set_temporary_storage_mark(mark);
+    for 1..500 tprint("%", "################################################################");
+    return copy_string(create_table_sql(Kept));
+};
+
+defaults_outlive_temporary_storage :: (t: *Test) {
+    expect_equal(KEPT_SQL, create_table_sql(Kept,, temp));
+    for string.["'it''s a default'", "DEFAULT -5", "DEFAULT 1.5", "x'0102FF'", "'maybe so'"] expect(contains(to_upper_copy(KEPT_SQL,, temp), to_upper_copy(it,, temp)), it);
+    db := memory_db(); defer close(*db);
+    expect_equal(exec(db, KEPT_SQL).kind, Sqlite_Error_Kind.NONE);
+} @test
+
 // `@default` alone is the initializer, as `insert` stores it, spaces and all.
 a_default_without_a_value_is_the_initializer :: (t: *Test) {
     db := memory_db(); defer close(*db);

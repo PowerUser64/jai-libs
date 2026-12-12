@@ -780,13 +780,16 @@ filters_know_how_json_stores_enums_and_ids :: (t: *Test) {
     { n, e := count(db, Nightly, #code between(it.nights.big, -1, 4)); expect_equal(n, 1, e.message); }
 } @test
 
+Number_Or_Text :: union { a: int; b: string; }
+five_in_a_union :: () -> Number_Or_Text { u: Number_Or_Text; u.a = 5;           return u; }
+
 With_Union :: struct @table(with_union) {
     id: s64; @primary_key
     v: struct {
         x: int;
         name: string = "n"; @json(skip)
-        u: union { a: int = 5; b: string; }; @json(skip)
-        live: union { b: string = "a literal"; a: int; }; @json(skip)
+        u:    Number_Or_Text = #run five_in_a_union(); @json(skip)
+        live: Number_Or_Text; @json(skip)
     }; @json
 }
 
@@ -794,11 +797,15 @@ With_Union :: struct @table(with_union) {
 a_skipped_union_is_left_alone :: (t: *Test) {
     db := memory_db(); defer close(*db);
     create_table(db, With_Union);
+    // What `union { a: int = 5; b: string; }` starts as may differ from compiler to compiler (round 14 gave 0). So what comes back from the ORM is
+    // compared with a value that was never there.
     row: With_Union;
+    expect_equal(row.v.u.a, 5, "before the ORM has seen it");
     row.v.x = 1;
     stored, err := insert(db, row);
     expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
     expect_equal(stored.v.u.a, 5);
+    stored.v.live.b = "a literal";    // Copied or freed, it would be trouble.
     expect_equal(stored.v.name, "n");
     copy := copy_row(stored);
     free_row(*stored);

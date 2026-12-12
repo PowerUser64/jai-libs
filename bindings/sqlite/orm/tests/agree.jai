@@ -133,6 +133,12 @@ order_text :: (value: Code, call: Code) -> string {
 END, code_text(value), place_text(call), "\"% before %\"");
 }
 
+// For `#code`, as `ifx` isn't printed back as it was written on the official compiler (official compiler trial report, round 14, 2026-12-12, linux-x64).
+magnitude :: (x: float32) -> float32 {
+    if x < 0 return -x;
+    return x;
+}
+
 agreed :: (t: *Test, found: int, expected: int, err: Sqlite_Error, sql: string, line: int) {
     place := #location();
     place.line_number = line;
@@ -214,8 +220,8 @@ float32_compares_as_in_jai :: (t: *Test) {
         agree_as(t, db, rows, #code between(x, it.v.f, 2),                     #code x >= it.f && x <= 2);
         agree_as(t, db, rows, #code between(x, 0.1, it.v.f),                   #code x >= 0.1 && x <= it.f);
         agree_as(t, db, rows, #code between(x, it.f, 2),                       #code x >= it.f && x <= 2);
-        agree_as(t, db, rows, #code abs(it.v.f) == x,                          #code ifx it.f < 0 then -it.f == x else it.f == x);
-        agree_as(t, db, rows, #code abs(it.f) == x,                            #code ifx it.f < 0 then -it.f == x else it.f == x);
+        agree_as(t, db, rows, #code abs(it.v.f) == x,                          #code magnitude(it.f) == x);
+        agree_as(t, db, rows, #code abs(it.f) == x,                            #code magnitude(it.f) == x);
         agree_as(t, db, rows, #code coalesce(it.v.f, x) == x,                  #code it.f == x);
         agree_as(t, db, rows, #code coalesce(it.f, x) == x,                    #code it.f == x);
         agree_as(t, db, rows, #code coalesce(x, it.v.f) == x,                  #code true);
@@ -562,6 +568,8 @@ keys_that_are_constants :: (t: *Test) {
     #if #exists(BUILD_OS) LAST :: -1; else LAST := -1;    // See FIVE_BELOW.
     TOP  :: 0x8000_0000_0000_0000;
     ALL  :: 0xffff_ffff_ffff_ffff;
+    all: u64 = ALL;
+    top: u64 = TOP;
     db := memory_db(); defer close(*db);
     create_table(db, Keyed);
     create_table(db, Hashed);
@@ -570,10 +578,16 @@ keys_that_are_constants :: (t: *Test) {
     { row, found := find(db, Keyed, LAST);          expect(found && row.n == 10); }
     { row, found := find(db, Keyed, -2);            expect(found && row.n == 20); }
     { row, found := find(db, Keyed, 5);             expect(found && row.n == 50); }
-    { row, found := find(db, Keyed, cast(u64) ALL); expect(!found); }
-    { row, found := find(db, Hashed, ALL);          expect(found && row.n == 10); }    // Its bits are the key.
-    { row, found := find(db, Hashed, TOP);          expect(!found); }
-    expect_equal(delete_by_id(db, Keyed, cast(u64) ALL).kind, Sqlite_Error_Kind.NONE);
+    { row, found := find(db, Keyed, all);           expect(!found); }
+    #if #exists(BUILD_OS) { { row, found := find(db, Keyed, cast(u64) ALL); expect(!found); } }
+    // Its bits are the key. Without a type such a constant is refused on the official compiler, as one below zero is: see FIVE_BELOW.
+    #if #exists(BUILD_OS) {
+        { row, found := find(db, Hashed, ALL);      expect(found && row.n == 10); }
+        { row, found := find(db, Hashed, TOP);      expect(!found); }
+    }
+    { row, found := find(db, Hashed, all);          expect(found && row.n == 10); }
+    { row, found := find(db, Hashed, top);          expect(!found); }
+    expect_equal(delete_by_id(db, Keyed, all).kind, Sqlite_Error_Kind.NONE);
     expect_equal(count(db, Keyed), 3);
     expect_equal(delete_by_id(db, Keyed, LAST).kind, Sqlite_Error_Kind.NONE);
     expect_equal(raw_text(db, "select group_concat(id) from (select id from keyed order by id)"), "-2,5");
@@ -593,7 +607,8 @@ keys_that_are_constants :: (t: *Test) {
     { row, found := find(db, id);                   expect(found && row.n == 10); }
     { row, found := find(db, Hashed, id);           expect(found && row.n == 10); }
     { c, e := count(db, Hashed, #code it.id == id); expect_equal(c, 1, e.message); }
-    expect_equal(delete_by_id(db, Hashed, ALL).kind, Sqlite_Error_Kind.NONE);
+    #if #exists(BUILD_OS) expect_equal(delete_by_id(db, Hashed, ALL).kind, Sqlite_Error_Kind.NONE);
+    else                  expect_equal(delete_by_id(db, Hashed, all).kind, Sqlite_Error_Kind.NONE);
     expect_equal(count(db, Hashed), 1);
 } @test
 
@@ -601,6 +616,7 @@ keys_that_are_constants :: (t: *Test) {
 numbers_below_zero_are_no_u64 :: (t: *Test) {
     Wide :: struct @table(wide) { id: s64; @primary_key u: u64; @u64_bits maybe: Orm_Nullable(u64); @u64_bits }
     ALL :: 0xffff_ffff_ffff_ffff;
+    all: u64 = ALL;
     Signed :: #type,distinct s64;
     db := memory_db(); defer close(*db);
     create_table(db, Wide);
@@ -614,16 +630,17 @@ numbers_below_zero_are_no_u64 :: (t: *Test) {
     { c, e := count(db, Wide, #code it.u == tiny);                   expect_equal(c, 0, e.message); }
     { c, e := count(db, Wide, #code it.u == distinct_one);           expect_equal(c, 0, e.message); }
     { c, e := count(db, Wide, #code it.u == five);                   expect_equal(c, 1, e.message); }
-    #if #exists(BUILD_OS) { c, e := count(db, Wide, #code it.u == ALL);  expect_equal(c, 1, e.message); }
-    { c, e := count(db, Wide, #code it.u == cast(u64) ALL);          expect_equal(c, 1, e.message); }
-    { c, e := count(db, Wide, #code it.u == ~0);                     expect_equal(c, 1, e.message); }
+    #if #exists(BUILD_OS) { { c, e := count(db, Wide, #code it.u == ALL);  expect_equal(c, 1, e.message); } }
+    #if #exists(BUILD_OS) { { c, e := count(db, Wide, #code it.u == cast(u64) ALL); expect_equal(c, 1, e.message); } }
+    #if #exists(BUILD_OS) { { c, e := count(db, Wide, #code it.u == ~0);    expect_equal(c, 1, e.message); } }
+    { c, e := count(db, Wide, #code it.u == all);                    expect_equal(c, 1, e.message); }
     { c, e := count(db, Wide, #code is_same(it.maybe, some(n)));     expect_equal(c, 0, e.message); }
     { c, e := count(db, Wide, #code is_same(it.maybe, some(five)));  expect_equal(c, 1, e.message); }
     { c, e := count(db, Wide, #code in(it.u, s64.[-1, 5]));          expect_equal(c, 1, e.message); }
     { c, e := count(db, Wide, #code not_in(it.u, s64.[-1, 5]));      expect_equal(c, 2, e.message); }
     { c, e := count(db, Wide, #code (it.u & n) == it.u);             expect_equal(c, 3, e.message); }    // All bits, as `&` wants them.
     // What may be given back or stored is an error.
-    { c, e := count(db, Wide, #code coalesce(it.maybe, n) == ALL);   expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); }
+    { c, e := count(db, Wide, #code coalesce(it.maybe, n) == all);   expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); }
     { c, e := update_all(db, Wide, #code it.u = n);                  expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); expect(contains(e.message, "a u64 is never below zero"), e.message); }
     { c, e := update_where(db, Wide, #code it.u += -1, #code it.id == 2); expect_equal(c, 1, e.message); }
     { c, e := update_where(db, Wide, #code it.u += n, #code it.id == 2);  expect_equal(c, 1, e.message); }
@@ -814,14 +831,17 @@ constants_in_dynamic_filters :: (t: *Test) {
     Cols: Orm_Columns(Plain);
     n := -1;
     { c, e := count_dynamic(db, Plain, Cols.n == LAST);                         expect_equal(c, 1, e.message); }
-    { c, e := count_dynamic(db, Plain, Cols.n == -1);                           expect_equal(c, 1, e.message); }
+    #if #exists(BUILD_OS) { { c, e := count_dynamic(db, Plain, Cols.n == -1);     expect_equal(c, 1, e.message); } }
     { c, e := count_dynamic(db, Plain, Cols.n == n);                            expect_equal(c, 1, e.message); }
     { c, e := count_dynamic(db, Plain, 5 == Cols.n);                            expect_equal(c, 1, e.message); }
     { c, e := count_dynamic(db, Plain, Cols.n > LAST);                          expect_equal(c, 1, e.message); }
-    { c, e := count_dynamic(db, Plain, Cols.u == ALL);                          expect_equal(c, 1, e.message); }
+    #if #exists(BUILD_OS) { { c, e := count_dynamic(db, Plain, Cols.u == ALL);    expect_equal(c, 1, e.message); } }
     { c, e := count_dynamic(db, Plain, sql_condition(Plain, "n = ?", LAST));    expect_equal(c, 1, e.message); }
     { c, e := count_dynamic(db, Plain, sql_condition(Plain, "n = ? or n = ?", n, 5)); expect_equal(c, 2, e.message); }
-    { c, e := count_dynamic(db, Plain, sql_condition(Plain, "u = ?", cast(u64) ALL)); expect_equal(c, 1, e.message); }
+    all: u64 = ALL;
+    { c, e := count_dynamic(db, Plain, Cols.u == all);                          expect_equal(c, 1, e.message); }
+    { c, e := count_dynamic(db, Plain, sql_condition(Plain, "u = ?", all));     expect_equal(c, 1, e.message); }
+    #if #exists(BUILD_OS) { { c, e := count_dynamic(db, Plain, sql_condition(Plain, "u = ?", cast(u64) ALL)); expect_equal(c, 1, e.message); } }
     rows := select_dynamic(db, Plain, limited(sorted(every_row(Plain), Cols.n), 1, offset = 1)); defer free_rows(rows);
     expect(rows.count == 1 && rows[0].n == 5);
     page := select(db, Plain, order_by = #code it.n, limit = 1, offset = 1); defer free_rows(page);
