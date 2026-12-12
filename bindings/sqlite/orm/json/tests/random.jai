@@ -1,6 +1,9 @@
 // Random values and random JSON, for json.jai and compare.jai. Every run has the same ones.
 
 Ours :: #import,dir "..";
+Orm_Json :: Ours.Orm_Json;
+#import "Hash_Table";
+#import "sqlite";
 
 Random :: struct { state: u64; }
 
@@ -81,7 +84,116 @@ append_character :: (b: *String_Builder, code: u32) {
     for 0..count - 1 append(b, bytes[it]);
 }
 
+// A number as JSON has them, of any size, in any spelling.
+random_number :: (r: *Random) -> string {
+    if one_in(r, 3) return tprint("%", cast,no_check(s64) next(r) >> below(r, 64));
+    b: String_Builder;
+    b.allocator = temp;
+    if one_in(r, 3) append(*b, "-");
+    if one_in(r, 4) append(*b, "0"); else {
+        append(*b, #char "1" + cast(u8) below(r, 9));
+        for 1..below(r, 30) append(*b, #char "0" + cast(u8) below(r, 10));
+    }
+    if one_in(r, 2) {
+        append(*b, ".");
+        for 0..below(r, 12) append(*b, #char "0" + cast(u8) below(r, 10));
+    }
+    if one_in(r, 3) print_to_builder(*b, "%1%2%3", ifx one_in(r, 2) then "e" else "E", string.["", "+", "-"][below(r, 3)], below(r, 500));
+    return builder_to_string(*b,, temp);
+}
+
+random_key :: (r: *Random) -> string {
+    return ifx one_in(r, 12) then "" else ifx one_in(r, 6) then random_text(r) else tprint("k%", below(r, 12));
+}
+
+// Text that is UTF-8, so that it comes back as it was.
+random_text :: (r: *Random) -> string {
+    while true {
+        text := random_string(r);
+        good := true;
+        i := 0;
+        while i < text.count {
+            length := 1;
+            if text[i] >= 0x80 {
+                length = 0;
+                if text[i] >= 0xc2 && text[i] < 0xe0 length = 2;
+                if text[i] >= 0xe0 && text[i] < 0xf0 length = 3;
+                if text[i] >= 0xf0 && text[i] < 0xf5 length = 4;
+                for 1..length - 1 if i + it >= text.count || (text[i + it] & 0xc0) != 0x80 length = 0;
+                if length == 3 && ((text[i] == 0xe0 && text[i + 1] < 0xa0) || (text[i] == 0xed && text[i + 1] >= 0xa0)) length = 0;
+                if length == 4 && ((text[i] == 0xf0 && text[i + 1] < 0x90) || (text[i] == 0xf4 && text[i + 1] >= 0x90)) length = 0;
+            }
+            if !length good = false;
+            i += max(length, 1);
+        }
+        if good return text;
+    }
+    return "";
+}
+
+// Any JSON. Members of the same name happen.
+random_json :: (r: *Random, depth := 0) -> Orm_Json {
+    out: Orm_Json;
+    out.items.allocator = temp;
+    if below(r, ifx depth > 4 then 4 else 7) == {
+        case 0; out.kind = .NULL;
+        case 1; out.kind = .BOOL;   out.boolean = one_in(r, 2);
+        case 2; out.kind = .NUMBER; out.text = random_number(r);
+        case 3; out.kind = .STRING; out.text = random_text(r);
+        case 4; #through;
+        case 5;
+            out.kind = .OBJECT;
+            for 1..below(r, 5) {
+                item := random_json(r, depth + 1);
+                item.key = random_key(r);
+                array_add(*out.items, item);
+            }
+        case 6;
+            out.kind = .ARRAY;
+            for 1..below(r, 5) array_add(*out.items, random_json(r, depth + 1));
+    }
+    return out;
+}
+
+// The tables that random structs can have. How a table is laid out is its own business, so type info is no help with them.
+Pair :: struct { a: int; b: string; }
+TABLE_TYPES :: string.["int", "string", "float64", "bool", "[] string", "Orm_Json", "Pair", "Table(string, int)"];
+
+#insert #run -> string {
+    b: String_Builder;
+    append(*b, "fill_table :: (r: *Random, type: *Type_Info, p: *void) -> bool {\n");
+    for TABLE_TYPES print_to_builder(*b, "    if type == type_info(Table(string, %1)) { fill_one_table(r, cast(*Table(string, %1)) p); return true; }\n", it);
+    append(*b, "    return false;\n}\nsame_table :: (type: *Type_Info, a: *void, b: *void) -> is_table: bool, same: bool {\n");
+    for TABLE_TYPES print_to_builder(*b, "    if type == type_info(Table(string, %1)) return true, same_tables(cast(*Table(string, %1)) a, cast(*Table(string, %1)) b);\n", it);
+    append(*b, "    return false, false;\n}\n");
+    return builder_to_string(*b);
+};
+
+fill_one_table :: (r: *Random, table: *Table(string, $V)) {
+    push_allocator(temp);
+    table.* = .{};
+    for 1..below(r, ifx one_in(r, 20) then 60 else 6) {
+        value: V;
+        fill(r, type_info(V), *value, 3);
+        table_set(table, ifx one_in(r, 8) then random_text(r) else tprint("key%", below(r, 1000)), value);
+    }
+}
+
+same_tables :: (a: *Table(string, $V), b: *Table(string, V)) -> bool {
+    if a.count != b.count return false;
+    for * value, key: a {
+        other := table_find_pointer(b, key);
+        if !other || !same(type_info(V), value, other) return false;
+    }
+    return true;
+}
+
 fill :: (r: *Random, type: *Type_Info, p: *void, depth := 0) {
+    if type == type_info(Orm_Json) {
+        (cast(*Orm_Json) p).* = random_json(r, depth);
+        return;
+    }
+    if fill_table(r, type, p) return;
     if type.type == {
         case .BOOL; (cast(*bool) p).* = one_in(r, 2);
         case .INTEGER;
@@ -136,6 +248,8 @@ fill :: (r: *Random, type: *Type_Info, p: *void, depth := 0) {
 
 // Whether two values are the same, floats by their bits. Any NaN is the same as another.
 same :: (type: *Type_Info, a: *void, b: *void) -> bool {
+    is_table, equal := same_table(type, a, b);
+    if is_table return equal;
     if type.type == {
         case .STRING; return (cast(*string) a).* == (cast(*string) b).*;
         case .FLOAT;

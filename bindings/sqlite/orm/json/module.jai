@@ -13,10 +13,11 @@
 //   - A number reads as an enum, since that is what a value without a name is written as.
 //   - A member left out by `skip_serializing_if` reads as empty or zero, with or without `default`.
 //   - A `#type,distinct` or `#type,isa` is stored as its base. That didn't compile there.
+//   - A `Table`'s keys are written in order. There they come in the table's, which depends on how it was filled.
 //   - Values nested deeper than JSON_MAX_DEPTH can't be written, as they couldn't be read.
 //
 // The files: `notes.jai` reads types and notes while compiling, `write.jai` and `read.jai` are the two directions,
-// `floats.jai` turns floats to and from decimal, and `powers.jai` is its table.
+// `value.jai` is `Orm_Json`, which holds any JSON, and `table.jai` is for `Table(string, T)`. `floats.jai` turns floats to and from decimal, and `powers.jai` is its table.
 
 // How deep arrays and objects may nest.
 JSON_MAX_DEPTH :: 256;
@@ -51,6 +52,8 @@ json_read :: (text: string, out: *$T, name := "") -> problem: string {
     return tprint("%: % (at byte %)", describe_place(text, r.problem_at, name), r.problem, r.problem_at);
 }
 
+#load "value.jai";
+#load "table.jai";
 #load "notes.jai";
 #load "write.jai";
 #load "read.jai";
@@ -62,3 +65,5 @@ json_read :: (text: string, out: *$T, name := "") -> problem: string {
 #import "Basic";
 #import "String";
 #import "Compiler";
+#import "Hash_Table";
+#import "sqlite";    // For copy_row and free_row.

@@ -883,7 +883,7 @@ query_all :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> [] T, Sqlite
 copy_row :: (row: $T) -> T
 #modify { return struct_modify(T, "copy_row"); } {
     out := row;
-    own(type_info(T), *out);
+    own_any(*out);
     return out;
 } @UseResult
 
@@ -892,7 +892,7 @@ copy_row :: (row: $T) -> T
 // struct holding anything else. Call it under the allocator the row was made with.
 free_row :: (row: *$T)
 #modify { return struct_modify(T, "free_row"); } {
-    free_owned(type_info(T), row);
+    free_any(row);
 }
 
 // Frees rows from [query_all] or a `sqlite/orm` call, and the array. Call it under the allocator they were made with.
@@ -1159,6 +1159,7 @@ backup :: (source: Sqlite_Db, destination: Sqlite_Db) -> Sqlite_Error {
 
 #import "Basic";
 #import "String";
+#import "Hash_Table";
 
 make_error :: (handle: *C.sqlite3, rc: s32) -> Sqlite_Error {
     e: Sqlite_Error;
@@ -1380,6 +1381,143 @@ free_owned :: (type: *Type_Info, p: *void) {
             view.count = 0;
             view.data = null;
     }
+}
+
+// [own] and [free_owned] for types with a `Table` with text for keys somewhere in them, as `@json` members in `sqlite/orm` can have. How
+// a table is laid out is the Hash_Table module's business, so these go through its procedures, which takes the type while
+// compiling. Anything without a table goes to the two above.
+own_any :: (p: *$T) {
+    #if #run !has_table(type_info(T)) {
+        own(type_info(T), p);
+    } else #if #run is_string_table(type_info(T)) {
+        owned: T;
+        for * value, key: p {
+            copy := value.*;
+            own_any(*copy);
+            table_add(*owned, ifx key then copy_string(key) else "", copy);    // A key that is in there twice stays so, and both are freed.
+        }
+        p.* = owned;
+    } else {
+        INFO :: #run type_info(T).type;
+        #if INFO == .STRUCT {
+            #insert #run each_member_code(type_info(T), "own_any");
+        } else #if INFO == .VARIANT {
+            Base :: #run type_inside(type_info(T));
+            own_any(cast(*Base) p);
+        } else {
+            Item :: #run type_inside(type_info(T));
+            #if #run is_fixed_array(type_info(T)) {
+                items := cast(*Item) p;
+                for 0..p.count - 1 own_any(items + it);
+            } else {
+                from := p.data;
+                p.data = null;
+                if p.count {
+                    p.data = cast(*Item) alloc(p.count * size_of(Item));
+                    memcpy(p.data, from, p.count * size_of(Item));
+                    for 0..p.count - 1 own_any(p.data + it);
+                }
+                #if #run is_resizable_array(type_info(T)) {
+                    p.allocated = p.count;
+                    p.allocator = context.allocator;
+                }
+            }
+        }
+    }
+}
+
+free_any :: (p: *$T) {
+    #if #run !has_table(type_info(T)) {
+        free_owned(type_info(T), p);
+    } else #if #run is_string_table(type_info(T)) {
+        for * value, key: p {
+            free_any(value);
+            if key free(key.data);
+        }
+        deinit(p);
+        p.* = .{};
+    } else {
+        INFO :: #run type_info(T).type;
+        #if INFO == .STRUCT {
+            #insert #run each_member_code(type_info(T), "free_any");
+        } else #if INFO == .VARIANT {
+            Base :: #run type_inside(type_info(T));
+            free_any(cast(*Base) p);
+        } else {
+            Item :: #run type_inside(type_info(T));
+            #if #run is_fixed_array(type_info(T)) {
+                items := cast(*Item) p;
+                for 0..p.count - 1 free_any(items + it);
+            } else {
+                for 0..p.count - 1 free_any(p.data + it);
+                #if #run is_resizable_array(type_info(T)) {
+                    if p.data {
+                        if p.allocator.proc push_allocator(p.allocator);
+                        free(p.data);
+                    }
+                    empty: T;
+                    p.* = empty;
+                } else {
+                    if p.data free(p.data);
+                    p.count = 0;
+                    p.data = null;
+                }
+            }
+        }
+    }
+}
+
+each_member_code :: (info: *Type_Info_Struct, procedure: string) -> string {
+    if has_own_codec(info) return "";
+    b: String_Builder;
+    for * info.members if !is_ignored(it) print_to_builder(*b, "%(*p.%);\n", procedure, it.name);
+    return builder_to_string(*b);
+}
+
+is_string_table :: (type: *Type_Info) -> bool {
+    if type.type != .STRUCT return false;
+    info := cast(*Type_Info_Struct) type;
+    source := type_info(Table(string, int)).polymorph_source_struct;
+    if !source || info.polymorph_source_struct != source return false;
+    key := (cast(**Type_Info) *info.constant_storage[info.specified_parameters[0].offset_into_constant_storage]).*;
+    return key == type_info(string);
+}
+
+has_table :: (type: *Type_Info) -> bool {
+    seen: [..] *Type_Info;
+    defer array_free(seen);
+    return has_table_inside(type, *seen);
+}
+
+has_table_inside :: (type: *Type_Info, seen: *[..] *Type_Info) -> bool {
+    if type.type == {
+        case .VARIANT; return has_table_inside((cast(*Type_Info_Variant) type).variant_of, seen);
+        case .ARRAY;   return has_table_inside((cast(*Type_Info_Array) type).element_type, seen);
+        case .STRUCT;
+            if is_string_table(type) return true;
+            if array_find(seen.*, type) return false;
+            array_add(seen, type);
+            info := cast(*Type_Info_Struct) type;
+            if has_own_codec(info) || is_union(info) return false;
+            for * info.members if !is_ignored(it) && has_table_inside(it.type, seen) return true;
+    }
+    return false;
+}
+
+is_fixed_array :: (type: *Type_Info) -> bool {
+    return type.type == .ARRAY && (cast(*Type_Info_Array) type).array_type == .FIXED;
+}
+
+is_resizable_array :: (type: *Type_Info) -> bool {
+    return type.type == .ARRAY && (cast(*Type_Info_Array) type).array_type == .RESIZABLE;
+}
+
+// What a distinct type is of, or an array's items are.
+type_inside :: (type: *Type_Info) -> Type {
+    inside: *Type_Info;
+    if type.type == .VARIANT inside = (cast(*Type_Info_Variant) type).variant_of;
+    else                     inside = (cast(*Type_Info_Array) type).element_type;
+    return (cast(*Type) *inside).*;
 }
 
 // A byte for empty values to point at, because a null pointer would bind NULL instead.

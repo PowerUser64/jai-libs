@@ -8,43 +8,88 @@ json_problem :: (type: *Type_Info, name: string) -> string {
     return type_problem(type, name, *visiting);
 }
 
-// The path SQLite's `->>` takes to a member of a stored value, such as `$.font_size` for "font_size", and the member's type.
-// `enums` says how an enum there is stored. Otherwise `problem` says why there is no such place.
-json_sql_path :: (type: *Type_Info, path: string) -> sql: string, found: *Type_Info, enums: Json_Enums, problem: string {
+// One step into a stored value, as a filter writes it: `.name`, `["key"]` or `[2]`.
+Json_Path_Step :: struct {
+    name: string;
+    kind: enum u8 { NAME; KEY; INDEX; };
+    index: int;
+}
+
+// The path SQLite's `->>` takes to a place in a stored value, such as `$.font_size` for `.font_size`, and the type of what is there.
+// No type means that it can be anything: the place is inside an [Orm_Json]. `enums` says how an enum there is
+// stored. Otherwise `problem` says why there is no such place.
+json_sql_path :: (type: *Type_Info, steps: [] Json_Path_Step) -> sql: string, found: *Type_Info, enums: Json_Enums, problem: string {
     b: String_Builder;
     append(*b, "$");
     t := type;
     enums := Json_Enums.NAMES;
-    rest := path;
-    while rest {
-        if t.type != .STRUCT return "", null, .NAMES, tprint("`%` is not a struct, so it has no field `%`", type_name(t), first_part(rest));
+    i := 0;
+    while i < steps.count {
+        step := steps[i];
+        if t t = without_variants(t);
+        if !t || t == type_info(Orm_Json) {
+            t = null;
+            if step.kind == .INDEX print_to_builder(*b, "[%]", step.index);
+            else {
+                if !can_name_key(step.name) return "", null, .NAMES, tprint("\"%\" is a key that SQLite's paths can't name", step.name);
+                append_sql_key(*b, step.name);
+            }
+            i += 1;
+            continue;
+        }
+        if is_table(t) {
+            if step.kind != .KEY return "", null, .NAMES, tprint("% is a table, so write its key in brackets: [\"%\"]", type_name(t), ifx step.kind == .NAME then step.name else "key");
+            if !can_name_key(step.name) return "", null, .NAMES, tprint("\"%\" is a key that SQLite's paths can't name", step.name);
+            append_sql_key(*b, step.name);
+            _, t = table_types(t);
+            i += 1;
+            continue;
+        }
+        if t.type == .ARRAY {
+            if step.kind != .INDEX return "", null, .NAMES, tprint("`%` is an array, so it has no field `%`", type_name(t), step.name);
+            print_to_builder(*b, "[%]", step.index);
+            t = (cast(*Type_Info_Array) t).element_type;
+            i += 1;
+            continue;
+        }
+        if t.type != .STRUCT || step.kind != .NAME {
+            if step.kind == .INDEX return "", null, .NAMES, tprint("`%` is not an array, so it has no item %", type_name(t), step.index);
+            if step.kind == .KEY   return "", null, .NAMES, tprint("`%` is not a table, so it has no key \"%\"", type_name(t), step.name);
+            return "", null, .NAMES, tprint("`%` is not a struct, so it has no field `%`", type_name(t), step.name);
+        }
+
         info := cast(*Type_Info_Struct) t;
         stored := stored_members(info);
         // A flattened member's path has more than one part.
         member: *Json_Member;
+        parts := 0;
         for * stored.members {
-            if rest == it.path || begins_with(rest, tprint("%.", it.path)) member = it;
+            names := split(it.path, ".");
+            if names.count > steps.count - i continue;
+            same := true;
+            for name, n: names if steps[i + n].kind != .NAME || steps[i + n].name != name same = false;
+            if !same continue;
+            member = it;
+            parts = names.count;
         }
         if !member {
-            part := first_part(rest);
             for info.members {
-                if it.name != part || (it.flags & .CONSTANT) continue;
-                if flattens(it) return "", null, .NAMES, tprint("%.% is `flatten`, so it isn't a value of its own. Name one of its members", type_name(t), part);
-                return "", null, .NAMES, tprint("%.% is left out by its @json note, so it isn't stored", type_name(t), part);
+                if it.name != step.name || (it.flags & .CONSTANT) continue;
+                if flattens(it) return "", null, .NAMES, tprint("%.% is `flatten`, so it isn't a value of its own. Name one of its members", type_name(t), step.name);
+                return "", null, .NAMES, tprint("%.% is left out by its @json note, so it isn't stored", type_name(t), step.name);
             }
-            return "", null, .NAMES, tprint("% has no field `%`", type_name(t), part);
+            return "", null, .NAMES, tprint("% has no field `%`", type_name(t), step.name);
         }
         if !member.writes return "", null, .NAMES, tprint("%.% is left out by its @json note, so it isn't stored", type_name(t), member.path);
-        key := member.keys[0];
-        for key if it == #char "\"" || it == #char "\\" || it < 0x20 {
-            return "", null, .NAMES, tprint("%.% has a key that SQLite's paths can't name", type_name(t), member.path);
+        if !stored.transparent {
+            if !can_name_key(member.keys[0]) return "", null, .NAMES, tprint("%.% has a key that SQLite's paths can't name", type_name(t), member.path);
+            append_sql_key(*b, member.keys[0]);
         }
-        if !stored.transparent append_sql_key(*b, key);
         t = member.type;
         enums = member.enums;
-        rest = slice(rest, member.path.count, rest.count - member.path.count);
-        if rest rest = slice(rest, 1, rest.count - 1);
+        i += parts;
     }
+    if t == type_info(Orm_Json) t = null;
     return builder_to_string(*b), t, enums, "";
 }
 
@@ -64,14 +109,16 @@ RULE_OF_STYLE :: string.["", "", "camelCase", "snake_case", "kebab-case", "Pasca
 
 enums_word :: (enums: Json_Enums) -> string { return tprint(".%", enums); }
 
-Json_Kind :: enum u8 { NONE; BOOL; INT; FLOAT; STRING; ENUM; FIXED; VIEW; RESIZABLE; STRUCT; VARIANT; }
+Json_Kind :: enum u8 { NONE; BOOL; INT; FLOAT; STRING; ENUM; FIXED; VIEW; RESIZABLE; STRUCT; VARIANT; ANYTHING; TABLE; }
 
 json_kind :: (t: *Type_Info) -> Json_Kind {
     if t.type == {
         case .BOOL;    return .BOOL;
         case .STRING;  return .STRING;
         case .ENUM;    return .ENUM;
-        case .STRUCT;  return .STRUCT;
+        case .STRUCT;
+            if t == type_info(Orm_Json) return .ANYTHING;
+            return ifx is_table(t) then Json_Kind.TABLE else .STRUCT;
         case .VARIANT; return .VARIANT;
         case .INTEGER; return ifx t.runtime_size <= 8 then Json_Kind.INT else .NONE;
         case .FLOAT;   return ifx t.runtime_size == 4 || t.runtime_size == 8 then Json_Kind.FLOAT else .NONE;
@@ -84,7 +131,7 @@ json_kind :: (t: *Type_Info) -> Json_Kind {
     return .NONE;
 }
 
-Json_Skip :: enum u8 { NEVER; EMPTY; ZERO; }
+Json_Skip :: enum u8 { NEVER; EMPTY; ZERO; NULL; }
 
 // A member of a struct that is a member of its JSON object too, with `flatten` worked out.
 Json_Member :: struct {
@@ -135,7 +182,7 @@ Json_Struct_Options :: struct {
     transparent: bool;
 }
 
-MEMBER_OPTIONS :: "rename=, alias=, default, skip, skip_serializing, skip_deserializing, skip_serializing_if=empty, skip_serializing_if=zero, flatten, as_number, and rename_all= for the names of an enum";
+MEMBER_OPTIONS :: "rename=, alias=, default, skip, skip_serializing, skip_deserializing, skip_serializing_if=empty, skip_serializing_if=zero, skip_serializing_if=null, flatten, as_number, and rename_all= for the names of an enum";
 STRUCT_OPTIONS :: "rename_all=, default, deny_unknown_fields and transparent";
 RENAME_RULES   :: string.["camelCase", "snake_case", "kebab-case", "PascalCase", "SCREAMING_SNAKE_CASE", "SCREAMING-KEBAB-CASE", "lowercase", "UPPERCASE"];
 
@@ -256,8 +303,9 @@ add_members :: (out: *Json_Members, info: *Type_Info_Struct, prefix: string, off
                     case "skip_serializing_if";
                         if      it.value == "empty" member.skip_if = .EMPTY;
                         else if it.value == "zero"  member.skip_if = .ZERO;
+                        else if it.value == "null"  member.skip_if = .NULL;
                         else {
-                            out.problem = tprint("%: @json(skip_serializing_if=%) isn't supported. The choices are empty and zero", place, it.value);
+                            out.problem = tprint("%: @json(skip_serializing_if=%) isn't supported. The choices are empty, zero and null", place, it.value);
                             return;
                         }
                     case;
@@ -306,12 +354,16 @@ add_members :: (out: *Json_Members, info: *Type_Info_Struct, prefix: string, off
         if as_number member.enums = .NUMBERS;
         else for RULE_OF_STYLE if enum_rule && it == enum_rule member.enums = cast(Json_Enums) it_index;
         base := without_variants(m.type);
-        if member.skip_if == .EMPTY && base.type != .STRING && base.type != .ARRAY {
-            out.problem = tprint("%: @json(skip_serializing_if=empty) is for a string or an array, and this is %", place, describe_type(m.type));
+        if member.skip_if == .EMPTY && base.type != .STRING && base.type != .ARRAY && !is_table(base) {
+            out.problem = tprint("%: @json(skip_serializing_if=empty) is for a string, an array or a table, and this is %", place, describe_type(m.type));
             return;
         }
         if member.skip_if == .ZERO && base.type != .INTEGER && base.type != .FLOAT && base.type != .BOOL && base.type != .ENUM {
             out.problem = tprint("%: @json(skip_serializing_if=zero) is for a number, a bool or an enum, and this is %", place, describe_type(m.type));
+            return;
+        }
+        if member.skip_if == .NULL && base != type_info(Orm_Json) {
+            out.problem = tprint("%: @json(skip_serializing_if=null) is for an Orm_Json, and this is %", place, describe_type(m.type));
             return;
         }
         // A fixed array is never empty, unless it always is.
@@ -336,11 +388,14 @@ check_skipped_initializers :: (out: *Json_Members) {
     out.info.initializer(value.data);
     for out.members {
         if it.skip_if == .NEVER || !it.reads continue;
-        // Of a string or an array, only the count says whether it's empty.
-        size := ifx it.skip_if == .EMPTY then size_of(int) else it.type.runtime_size;
+        if is_table(without_variants(it.type)) continue;    // There's no way to write one that isn't empty.
+        // Of a string or an array, only the count says whether it's empty, and of an Orm_Json, the kind.
+        size := it.type.runtime_size;
+        if it.skip_if == .EMPTY size = size_of(int);
+        if it.skip_if == .NULL  size = size_of(Orm_Json_Kind);
         for byte: 0..size - 1 {
             if !value[it.offset + byte] continue;
-            what := ifx it.skip_if == .EMPTY then "empty" else "zero";
+            what := ifx it.skip_if == .EMPTY then "empty" else ifx it.skip_if == .NULL then "null" else "zero";
             out.problem = tprint("%.%: @json(skip_serializing_if=%) needs an initializer that is % too, or a value left out would read as something else", struct_name(out.info), it.path, what, what);
             return;
         }
@@ -396,12 +451,18 @@ type_problem :: (type: *Type_Info, name: string, visiting: *[..] *Type_Info) -> 
         case .STRUCT;
             info := cast(*Type_Info_Struct) type;
             if type == xx type_info(Apollo_Time) return tprint("%: @json can't store an Apollo_Time. Keep it in a column of its own, or store an s64", name);
+            if type == type_info(Orm_Json) return "";
+            if is_table(type) {
+                key, value := table_types(type);
+                if key != type_info(string) return tprint("%: @json stores a Table whose keys are strings, and these are %", name, type_name(key));
+                return type_problem(value, tprint("%[\"\"]", name), visiting);
+            }
             if array_find(visiting.*, type) return "";
             array_add(visiting, type);
             if info.textual_flags & .UNION return tprint("%: @json can't store a union, since nothing says which member is live", name);
             // These would compile as plain structs, but Jacket's module stores them in a form of their own.
             polymorphic := info.specified_parameters.count > 0;
-            if info.name == "Json_Value" || (polymorphic && (info.name == "Json_Maybe" || info.name == "Variant" || info.name == "Table")) {
+            if info.name == "Json_Value" || (polymorphic && (info.name == "Json_Maybe" || info.name == "Variant")) {
                 return tprint("%: @json can't store %", name, with_article(type_name(type)));
             }
             stored := stored_members(info);
@@ -441,6 +502,7 @@ memory_problem :: (info: *Type_Info_Struct, name: string, stored: Json_Members) 
 }
 
 owns_memory :: (type: *Type_Info) -> bool {
+    if is_table(type) return true;
     if type.type == {
         case .STRING;  return true;
         case .VARIANT; return owns_memory((cast(*Type_Info_Variant) type).variant_of);
@@ -457,7 +519,11 @@ owns_memory :: (type: *Type_Info) -> bool {
 
 holds_enum :: (type: *Type_Info) -> bool {
     t := without_variants(type);
-    while t.type == .ARRAY t = without_variants((cast(*Type_Info_Array) t).element_type);
+    while t.type == .ARRAY || is_table(t) {
+        inner: *Type_Info;
+        if t.type == .ARRAY inner = (cast(*Type_Info_Array) t).element_type; else _, inner = table_types(t);
+        t = without_variants(inner);
+    }
     return t.type == .ENUM;
 }
 
@@ -505,9 +571,9 @@ describe_type :: (t: *Type_Info) -> string {
     return with_article(name);
 }
 
-first_part :: (path: string) -> string {
-    i := find_index_from_left(path, #char ".");
-    return ifx i < 0 then path else slice(path, 0, i);
+can_name_key :: (key: string) -> bool {
+    for key if it == #char "\"" || it == #char "\\" || it < 0x20 return false;
+    return true;
 }
 
 // A key in SQLite's path language, inside the '...' of an SQL string.

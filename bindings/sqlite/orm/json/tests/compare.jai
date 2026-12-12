@@ -6,7 +6,6 @@
 #import "Basic";
 #import "String";
 #import "Math";
-#import "Hash_Table";
 #import "Extensions/Variant";
 #import "Extensions/Testing";
 Old :: #import "Extensions/Json";
@@ -23,7 +22,7 @@ Flags_64  :: enum_flags u64 { LOW; HIGH :: 0x8000_0000_0000_0000; }
 Maybe :: struct(T: Type) { value: T; has_value: bool; }
 
 // Types with a form of their own there, which would go out as plain structs here if nothing stopped them.
-Old_Types :: Type.[Old.Json_Value, Old.Json_Maybe(int), Table(string, int), Variant(struct { a: int; b: string; })];
+Old_Types :: Type.[Old.Json_Value, Old.Json_Maybe(int), Variant(struct { a: int; b: string; })];
 
 its_own_types_are_refused :: (t: *Test) {
     PROBLEMS :: #run -> int {
@@ -238,3 +237,135 @@ compare_float_text :: (t: *Test, $F: Type, text: string) -> bool {
     fail(t, tprint("%: % % against % %", text, ours, problem, theirs, error.message));
     return false;
 }
+
+// ---- Values of any kind, and tables --------------------------------------------------------------------------------
+
+RICH_TYPES :: 40;
+
+// Structs with them in, each twice: R0 with Orm_Json and V0 with that module's Json_Value.
+#insert #run -> string {
+    r := Random.{77};
+    b: String_Builder;
+    for index: 0..RICH_TYPES - 1 {
+        members: [..] string;
+        for 0..1 + below(*r, 5) {
+            type: string;
+            if below(*r, 8) == {
+                case 0; #through;
+                case 1; #through;
+                case 2; type = "Orm_Json";
+                case 3; #through;
+                case 4; #through;
+                case 5; type = tprint("Table(string, %)", TABLE_TYPES[below(*r, TABLE_TYPES.count)]);
+                case 6; type = ifx index then tprint("R%", below(*r, index)) else "int";
+                case 7; type = string.["int", "string", "float64", "Shade"][below(*r, 4)];
+            }
+            if one_in(*r, 4) && find_index_from_left(type, #char "(") < 0 type = tprint("% %", string.["[]", "[..]", "[2]"][below(*r, 3)], type);
+            note := "";
+            if type == "Orm_Json" && one_in(*r, 3) note = " @json(skip_serializing_if=null,default)";
+            if begins_with(type, "Table") && one_in(*r, 3) note = " @json(skip_serializing_if=empty,default)";
+            if one_in(*r, 8) && !note note = " @json(default)";
+            array_add(*members, tprint("    m%1: %2;%3\n", it, type, note));
+        }
+        ours := join(..members);
+        print_to_builder(*b, "R%1 :: struct {\n%2}\n", index, ours);
+        theirs := replace(ours, "Orm_Json", "Old.Json_Value");
+        theirs = replace(theirs, ": R", ": V");
+        theirs = replace(theirs, "] R", "] V");
+        print_to_builder(*b, "V%1 :: struct {\n%2}\n", index, theirs);
+    }
+    return builder_to_string(*b);
+};
+
+// Writes random values of `Mine`, has the other module read and write them as `Theirs`, and reads that again. The same text, then, but for the
+// order of a table's keys, which is the table's own there.
+compare_rich :: (t: *Test, $Mine: Type, $Theirs: Type, r: *Random, counts: *[4] int) -> bool {
+    TABLES :: #run find_index_from_left(type_names_in(type_info(Mine)), "Table") >= 0;
+    for 1..VALUES / 2 {
+        mark := get_temporary_storage_mark();
+        defer set_temporary_storage_mark(mark);
+        value: Mine;
+        fill(r, type_info(Mine), *value);
+        text, problem := Ours.json_text(*value);
+        if problem { fail(t, tprint("%: %", Mine, problem)); return false; }
+        if !agree_rich(t, Mine, Theirs, text, counts, !TABLES) return false;
+        back: Mine;
+        problem = Ours.json_read(text, *back);
+        rewritten := "";
+        if !problem rewritten, problem = Ours.json_text(*back);    // Not the value: bytes that aren't UTF-8 are replaced.
+        if problem || rewritten != text { fail(t, tprint("%: % comes back different. %", Mine, text, problem)); return false; }
+        for 1..DAMAGE if !agree_rich(t, Mine, Theirs, damaged(r, text), counts, false) return false;
+    }
+    return true;
+}
+
+agree_rich :: (t: *Test, $Mine: Type, $Theirs: Type, text: string, counts: *[4] int, same_text: bool) -> bool {
+    theirs, error := Old.from_json(Theirs, text,, temp);
+    ours: Mine;
+    problem := Ours.json_read(text, *ours);
+    if error.kind != .NONE {
+        if problem { counts.*[1] += 1; return true; }
+        counts.*[2] += 1;
+        for string.["expected a number, found null", "expected a string, found a number"] if contains(error.message, it) return true;
+        fail(t, tprint("%: ours read what theirs refused: %\n%", Mine, text, error.message));
+        return false;
+    }
+    counts.*[0] += 1;
+    if problem { fail(t, tprint("%: ours can't read %\n%", Mine, text, problem)); return false; }
+    again := Old.to_json(theirs,, temp);
+    if same_text && again != text { fail(t, tprint("%: theirs writes\n%\nfor ours\n%", Mine, again, text)); return false; }
+    from_theirs: Mine;
+    problem = Ours.json_read(again, *from_theirs);
+    if problem || !same(type_info(Mine), *ours, *from_theirs) {
+        // In Jacket 0.45.0, a table's key with an escape in it is overwritten by the next such key inside its value:
+        // {"\\u0061bc":{"\\u006b5":1}} as a Table(string, Json_Value) comes back as {"k5c":{"k5":1}}.
+        if keys_with_escapes(text) > 1 {
+            counts.*[3] += 1;
+            return true;
+        }
+        fail(t, tprint("%: different values from %\ntheirs writes %\n%", Mine, text, again, problem));
+        return false;
+    }
+    return true;
+}
+
+keys_with_escapes :: (text: string) -> int {
+    count := 0;
+    i := 0;
+    while i < text.count {
+        if text[i] != #char "\"" { i += 1; continue; }
+        escapes := false;
+        i += 1;
+        while i < text.count && text[i] != #char "\"" {
+            if text[i] == #char "\\" { escapes = true; i += 1; }
+            i += 1;
+        }
+        i += 1;
+        while i < text.count && text[i] <= 0x20 i += 1;
+        if escapes && i < text.count && text[i] == #char ":" count += 1;
+    }
+    return count;
+}
+
+// The names of every type in this one.
+type_names_in :: (type: *Type_Info, depth := 0) -> string {
+    name := tprint("%", (cast(*Type) *type).*);
+    if depth > 6 || name == "Orm_Json" return name;
+    if type.type == .ARRAY return type_names_in((cast(*Type_Info_Array) type).element_type, depth + 1);
+    if type.type != .STRUCT || begins_with(name, "Table") return name;
+    for (cast(*Type_Info_Struct) type).members if !(it.flags & .CONSTANT) name = tprint("% %", name, type_names_in(it.type, depth + 1));
+    return name;
+}
+
+values_of_any_kind_and_tables_agree_with_jackets_module :: (t: *Test) {
+    r := Random.{5};
+    counts: [4] int;
+    #insert #run -> string {
+        b: String_Builder;
+        for 0..RICH_TYPES - 1 print_to_builder(*b, "if !compare_rich(t, R%1, V%1, *r, *counts) return;\n", it);
+        return builder_to_string(*b);
+    };
+    log(t, tprint("% read by both, % refused by both, % by ours alone, % where theirs mixed up a table's keys", counts[0], counts[1], counts[2], counts[3]));
+    expect(counts[3] * 20 < counts[0], "too many were let go for mixed up keys");
+    expect(counts[0] > RICH_TYPES * VALUES / 2 && counts[1] > RICH_TYPES * VALUES / 2, "too few of one kind");
+} @test

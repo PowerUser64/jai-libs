@@ -619,6 +619,54 @@ nesting_has_a_limit :: (t: *Test) {
     expect_equal(problem, "");
     expect_equal(problem_of([1000] Node, text), "");
     expect_equal(problem_of(Empty, tprint("{\"a\":%}", text)), "");
+    // The same for JSON of any shape, and for a table around it.
+    any: Orm_Json;
+    for level: 1..257 {
+        around: Orm_Json;
+        around.kind = ifx level & 1 then Ours.Orm_Json_Kind.ARRAY else .OBJECT;
+        around.items.allocator = temp;
+        array_add(*around.items, any);
+        any = around;
+        if level > 1 && level < 255 continue;
+        text, problem = Ours.json_text(*any);
+        expect_equal(problem.count > 0, level == 257, problem);
+        if !problem {
+            _, unread := Ours.parse_json(text,, temp);
+            expect_equal(unread, "");
+        }
+        table: Table(string, Orm_Json);
+        table.allocator = temp;
+        table_set(*table, "a", any);
+        text, problem = Ours.json_text(*table);
+        expect_equal(contains(problem, "nested deeper than 256 levels, so it couldn't be read back"), level >= 256, problem);
+    }
+    for string.["[", "{\"a\":"] {
+        close := ifx it == "[" then "]" else "}";
+        inside := tprint("{\"a\":%}", nested(254, it, close));
+        if it != "[" inside = replace(inside, "\"a\":}", "\"a\":1}",, temp);
+        _, unread := Ours.parse_json(inside,, temp);
+        expect_equal(unread, "");
+        table: Table(string, Orm_Json);
+        expect_equal(Ours.json_read(inside, *table), "");
+        for depth: int.[256, 100_000] {
+            _, unread := Ours.parse_json(tprint("{\"a\":%}", nested(depth, it, "")),, temp);
+            expect(contains(unread, "nested deeper than 256 levels"), unread);
+            expect(contains(Ours.json_read(tprint("{\"a\":%}", nested(depth, it, "")), *table), "nested deeper than 256 levels"));
+        }
+    }
+    // One that holds itself.
+    any.items[0] = any;
+    text, problem = Ours.json_text(*any);
+    expect(contains(problem, "nested deeper than 256 levels"));
+    many: Orm_Json;
+    many.kind = .ARRAY;
+    many.items.allocator = temp;
+    for 1..1000 array_add(*many.items, .{kind = ifx it & 1 then .ARRAY else .OBJECT});
+    text, problem = Ours.json_text(*many);
+    expect_equal(problem, "");
+    tables: [1000] Table(string, int);
+    text, problem = Ours.json_text(*tables);
+    expect_equal(problem, "");
     // A value that holds itself, twice over, ends too.
     loop: [2] Node;
     loop[0].kids = loop;
@@ -767,6 +815,304 @@ every_member_of_a_large_struct_counts :: (t: *Test) {
     for 0..129 expect(contains(problem_of(Many, tprint("{\"m%1\":1,\"m%1\":1}", it)), "is there twice"));
 } @test
 
+// ---- Any JSON ------------------------------------------------------------------------------------------------------
+
+any_json_is_kept_as_it_was_written :: (t: *Test) {
+    // Numbers keep every digit and their spelling, objects the order of their members and those with the same name.
+    for string.["null", "true", "false", "0", "-0", "-0.0", "1.50", "1e2", "1E+02", "0.1000", "9007199254740993", "123456789012345678901234567890",
+                "1e400", "-1.5E-400", "\"\"", "\"a\\n\"", "[]", "{}", "[1,[2,{\"x\":null}],true]", "{\"b\":1,\"a\":2}", "{\"a\":1,\"a\":[2]}", "{\"\":{\"\":1}}"] {
+        value := value_of(t, Orm_Json, it);
+        expect_equal(Ours.json_to_string(value), it);
+        expect_equal(text_of(value), it);
+    }
+    expect_equal(Ours.json_to_string(value_of(t, Orm_Json, " { \"\\u0061\" : [ 1 , \"\\u00e9\\/\" ] } ")), "{\"a\":[1,\"é/\"]}");
+    expect_equal(Ours.json_to_string(.{}), "null");
+    for string.["", "nul", "[1,]", "{\"a\"}", "01", "1.", "-", "\"\\ud83d\"", "[1] 2", "\"\xff\"", "{\"a\":1,}"] expect(problem_of(Orm_Json, it).count > 0, it);
+    expect_equal(problem_of(Orm_Json, "{\"a\":[1,tru]}"), "it.a[1]: expected `true` (at byte 8)");
+
+    b: String_Builder;
+    b.allocator = temp;
+    for 1..256 append(*b, "[");
+    for 1..256 append(*b, "]");
+    deep := builder_to_string(*b,, temp);
+    expect_equal(Ours.json_to_string(value_of(t, Orm_Json, deep)), deep);
+    expect(contains(problem_of(Orm_Json, tprint("[%]", deep)), "nested deeper than 256 levels"));
+} @test
+
+any_json_is_looked_into_by_paths :: (t: *Test) {
+    value := value_of(t, Orm_Json, "{\"user\":{\"name\":\"Ada\",\"my key\":[10,{\"x\":1.5}],\"\":7},\"a\":1,\"a\":2,\"é.[\":3}");
+    at :: (value: *Orm_Json, path: string) -> string {
+        found := Ours.json_find(value, path);
+        return ifx found then Ours.json_to_string(found.*) else "nothing";
+    }
+    expect_equal(at(*value, "user.name"), "\"Ada\"");
+    expect_equal(at(*value, "user.\"my key\"[0]"), "10");
+    expect_equal(at(*value, "user.\"my key\"[1].x"), "1.5");
+    expect_equal(at(*value, "user.\"\""), "7");
+    expect_equal(at(*value, "\"\\u00e9.[\""), "3");
+    expect_equal(at(*value, "a"), "1");    // The first, as SQLite's ->> has it.
+    expect(Ours.json_find(*value, "") == *value);
+    for string.["b", "user.name.x", "user[0]", "user.\"my key\"[2]", "user.\"my key\"[-1]", "user.\"my key\"[", "user.\"my key\"[0", "user.\"my key\"[0]x", "user.", ".user", "user..name",
+                "user.\"my key", "[0]", "[99999999999999999999]", "user.\"my key\"[99999999999999999999]", "user.\"my key\"[18446744073709551616]", "user.\"my key\"[]",
+                "user.\"my key\".\"\"", "user.\"my key", "user.\"a\\"] {
+        expect_equal(at(*value, it), "nothing", it);
+    }
+} @test
+
+any_json_to_and_from_types :: (t: *Test) {
+    made, problem := Ours.make_json(Prefs.{font_size = 3, theme = "x", odd = 9});
+    defer free_row(*made);
+    expect_equal(problem, "");
+    expect_equal(made.kind, Ours.Orm_Json_Kind.OBJECT);
+    expect_equal(Ours.json_find(*made, "font_size").text, "3");
+
+    prefs, back := Ours.json_as(made, Prefs);
+    defer free_row(*prefs);
+    expect_equal(back, "");
+    expect_equal(prefs.theme, "x");
+    expect_equal(prefs.odd, 9);
+    number, wrong := Ours.json_as(made, int);
+    expect_equal(wrong, "the value: expected an integer, not an object (at byte 0)");
+    huge := value_of(t, Orm_Json, "9007199254740993");
+    as_int, fine := Ours.json_as(huge, int);
+    expect(!fine && as_int == 9007199254740993);
+    as_small, too_big := Ours.json_as(huge, s32);
+    expect_equal(too_big, "the value: 9007199254740993 doesn't fit in a s32 (at byte 0)");
+
+    words, no_words := Ours.make_json(string.["a", "b"]);
+    expect_equal(Ours.json_to_string(words), "[\"a\",\"b\"]");
+    free_row(*words);
+    zero := 0.0;
+    none, infinite := Ours.make_json(1 / zero);
+    expect(contains(infinite, "infinity has no form in JSON") && none.kind == .NULL);
+    parsed, bad := Ours.parse_json("[1,");
+    expect(bad.count > 0 && parsed.kind == .NULL && !parsed.items.count);
+
+    // One put together by hand, and only then by someone who got it wrong.
+    for string.["", "abc", "01", "1 ", " 1", "1,2", "0x1", "1.", ".5", "1e", "--1", "\"1\"", "+1", "NaN"] {
+        hand := Orm_Json.{kind = .NUMBER, text = it};
+        _, refused := Ours.json_text(*hand, "it");
+        expect_equal(refused, tprint("it: `%` isn't a number", it));
+        expect_equal(Ours.json_to_string(hand), "");
+    }
+} @test
+
+// The test runner fails this on a leak or a wrong free, so it also proves what is freed.
+any_json_can_be_changed :: (t: *Test) {
+    value: Orm_Json;
+    put :: (t: *Test, value: *Orm_Json, path: string, new: $T, wanted: string, loc := #caller_location) {
+        before := Ours.json_to_string(value.*);
+        problem := Ours.json_put(value, path, new);
+        expect_equal(ifx problem then problem else Ours.json_to_string(value.*), wanted, loc = loc);
+        if problem expect_equal(Ours.json_to_string(value.*), before, loc = loc);    // Nothing half done.
+    }
+    put(t, *value, "theme", "dark", "{\"theme\":\"dark\"}");
+    put(t, *value, "theme", "light", "{\"theme\":\"light\"}");
+    put(t, *value, "a.b.\"c d\"", 1.5, "{\"theme\":\"light\",\"a\":{\"b\":{\"c d\":1.5}}}");
+    put(t, *value, "a.b", int.[1, 2], "{\"theme\":\"light\",\"a\":{\"b\":[1,2]}}");
+    put(t, *value, "a.b[2]", true, "{\"theme\":\"light\",\"a\":{\"b\":[1,2,true]}}");
+    put(t, *value, "a.b[0]", Point.{7, "y"}, "{\"theme\":\"light\",\"a\":{\"b\":[{\"x\":7,\"y\":\"y\"},2,true]}}");
+    put(t, *value, "a.b[0].x", "seven", "{\"theme\":\"light\",\"a\":{\"b\":[{\"x\":\"seven\",\"y\":\"y\"},2,true]}}");
+    put(t, *value, "a.b[4]", 1, "json_put: the array at `a.b` has only 3 items");
+    put(t, *value, "a.b.c", 1, "json_put: `a.b` isn't an object");
+    put(t, *value, "theme.x", 1, "json_put: `theme` isn't an object");
+    put(t, *value, "new[0]", 1, "json_put: there is no array at `new`");
+    put(t, *value, "new.er[0].x", 1, "json_put: there is no array at `new.er`");
+    put(t, *value, "a[0]", 1, "json_put: there is no array at `a`");
+    put(t, *value, "a..b", 1, "json_put: `a..b` isn't a path");
+    put(t, *value, "", 1, "json_put: the path is empty. Assign the value itself");
+    zero := 0.0;
+    expect(contains(Ours.json_put(*value, "theme", 1 / zero), "infinity"));
+
+    // Part of itself, which is copied before anything is freed.
+    put(t, *value, "a", Ours.json_find(*value, "a.b[0]").*, "{\"theme\":\"light\",\"a\":{\"x\":\"seven\",\"y\":\"y\"}}");
+
+    expect(Ours.json_drop(*value, "a.x"));
+    expect_equal(Ours.json_to_string(value), "{\"theme\":\"light\",\"a\":{\"y\":\"y\"}}");
+    for string.["a.x", "b", "", "a.y.z", "a[0]", "a."] expect(!Ours.json_drop(*value, it), it);
+    expect(Ours.json_drop(*value, "theme"));
+    expect(Ours.json_drop(*value, "a"));
+    expect_equal(Ours.json_to_string(value), "{}");
+    free_row(*value);
+
+    // Every member of the name goes, and an array closes up.
+    twice, _ := Ours.parse_json("{\"a\":\"1\",\"b\":[\"x\",\"y\",\"z\"],\"a\":\"2\"}");
+    expect(Ours.json_drop(*twice, "a"));
+    expect(Ours.json_drop(*twice, "b[1]"));
+    expect_equal(Ours.json_to_string(twice), "{\"b\":[\"x\",\"z\"]}");
+    copy := copy_row(twice);
+    free_row(*twice);
+    free_row(*twice);
+    expect_equal(copy.items[0].items[1].text, "z");
+    free_row(*copy);
+
+    // What is borrowed is changed in temporary storage, and freeing nothing of it is right.
+    borrowed := value_of(t, Orm_Json, "{\"a\":\"x\",\"b\":[]}");
+    expect_equal(Ours.json_put(*borrowed, "a", "a longer text"), "");
+    expect_equal(Ours.json_put(*borrowed, "b[0]", "y"), "");
+    expect_equal(Ours.json_put(*borrowed, "c.d", "y"), "");
+    expect(Ours.json_drop(*borrowed, "b[0]"));
+    expect_equal(Ours.json_to_string(borrowed), "{\"a\":\"a longer text\",\"b\":[],\"c\":{\"d\":\"y\"}}");
+
+    // The value's own allocator counts, not the one around the call.
+    owned, _ := Ours.parse_json("{\"a\":[\"x\"]}");
+    {
+        push_allocator(temp);
+        expect_equal(Ours.json_put(*owned, "a[1]", "y"), "");
+        expect_equal(Ours.json_put(*owned, "b", "z"), "");
+        expect(Ours.json_drop(*owned, "a[0]"));
+    }
+    reset_temporary_storage();
+    for 1..64 talloc(4096);
+    expect_equal(Ours.json_to_string(owned), "{\"a\":[\"y\"],\"b\":\"z\"}");
+    free_row(*owned);
+} @test
+
+Open_Ended :: struct {
+    id: int;
+    extra: Orm_Json; @json(skip_serializing_if=null)
+    more: [] Orm_Json;
+}
+
+any_json_as_a_member :: (t: *Test) {
+    value := value_of(t, Open_Ended, "{\"id\":1,\"more\":[null,{\"a\":[1.10]}]}");
+    expect_equal(value.extra.kind, Ours.Orm_Json_Kind.NULL);
+    expect_equal(text_of(value), "{\"id\":1,\"more\":[null,{\"a\":[1.10]}]}");
+    value.extra = value_of(t, Orm_Json, "false");
+    expect_equal(text_of(value), "{\"id\":1,\"extra\":false,\"more\":[null,{\"a\":[1.10]}]}");
+    expect_equal(Ours.json_read("{\"id\":1,\"more\":[]}", *value), "");
+    expect_equal(value.extra.kind, Ours.Orm_Json_Kind.NULL);    // Left out, so null, whatever was there.
+} @test
+
+// ---- Tables --------------------------------------------------------------------------------------------------------
+
+Tables :: struct {
+    numbers: Table(string, int);
+    sizes: Table(string, Size);    @json(skip_serializing_if=empty)
+    nested: Table(string, Table(string, [] string));
+    modes: Table(string, Mode);    @json(as_number,default)
+    any: Table(string, Orm_Json);
+}
+
+tables_are_objects_in_the_order_of_their_keys :: (t: *Test) {
+    push_allocator(temp);
+    a, b: Table(string, int);
+    names := string.["zeta", "alpha", "Beta", "", "é", "a b", "x10", "x9", "x", "\"q\"", "alphabet", "\n"];
+    for names table_set(*a, it, it_index);
+    for i: 0..500 table_set(*b, tprint("gone%", i), i);    // A larger table, with another order inside.
+    for i: 0..500 table_remove(*b, tprint("gone%", i));
+    i := names.count;
+    while i {
+        i -= 1;
+        table_set(*b, names[i], i);
+    }
+    wanted := "{\"\":3,\"\\n\":11,\"\\\"q\\\"\":9,\"Beta\":2,\"a b\":5,\"alpha\":1,\"alphabet\":10,\"x\":8,\"x10\":6,\"x9\":7,\"zeta\":0,\"é\":4}";
+    expect_equal(text_of(a), wanted);
+    expect_equal(text_of(b), wanted);
+    back := value_of(t, Table(string, int), wanted);
+    expect(same_tables(*a, *back));
+    empty: Table(string, int);
+    expect_equal(text_of(empty), "{}");
+    expect_equal(value_of(t, Table(string, int), "{}").count, 0);
+    // `table_add` can put a key in twice, and it goes out once.
+    table_add(*a, "zeta", 100);
+    expect_equal(text_of(a).count, text_of(b).count + ifx table_find_pointer(*a, "zeta").* == 100 then 2 else 0);
+    // Of members with the same name the last counts.
+    last := value_of(t, Table(string, int), "{\"a\":1,\"b\":5,\"\\u0061\":2}");
+    expect_equal(last.count, 2);
+    expect_equal(table_find_pointer(*last, "a").*, 2);
+
+    large: Table(string, int);
+    for 0..20_000 table_set(*large, tprint("%", (it * 7919) % 20_011), it);
+    text := text_of(large);
+    again := value_of(t, Table(string, int), text);
+    expect(same_tables(*large, *again));
+    expect_equal(text_of(again), text);
+} @test
+
+tables_of_every_kind_of_value :: (t: *Test) {
+    TEXT :: "{\"numbers\":{\"a\":-1},\"sizes\":{\"s\":{\"WIDTH\":1,\"HEIGHT\":2}},\"nested\":{\"\":{},\"x\":{\"y\":[\"1\",\"2\"]}},\"modes\":{\"m\":5},\"any\":{\"q\":[1.0,null]}}";
+    value := value_of(t, Tables, TEXT);
+    expect_equal(text_of(value), TEXT);
+    expect_equal(table_find_pointer(table_find_pointer(*value.nested, "x"), "y").*[1], "2");
+    expect_equal(table_find_pointer(*value.modes, "m").*, Mode.DARK);
+    none := value_of(t, Tables, "{\"numbers\":{},\"nested\":{},\"any\":{}}");
+    expect_equal(none.sizes.count, 0);
+    expect_equal(text_of(none), "{\"numbers\":{},\"nested\":{},\"modes\":{},\"any\":{}}");
+
+    expect_equal(problem_of(Tables, "{\"numbers\":{\"a\":1,\"b\":\"x\"}}"), "it.numbers.b: expected an integer, not a string (at byte 22)");
+    expect_equal(problem_of(Tables, "{\"numbers\":[]}"), "it.numbers: expected an object, not an array (at byte 11)");
+    expect_equal(problem_of(Tables, "{\"numbers\":null}"), "it.numbers: expected an object, not null (at byte 11)");
+    expect_equal(problem_of(Tables, "{\"nested\":{\"x\":{\"y\":[1]}}}"), "it.nested.x.y[0]: expected a string, not a number (at byte 21)");
+    expect_equal(problem_of(Table(string, int), "{\"a\":1,}"), "it: expected a key in quotes, not `}` (at byte 7)");
+
+    // Each has its defaults.
+    tolerant := value_of(t, Table(string, Tolerant), "{\"a\":{},\"b\":{\"a\":6}}");
+    expect_equal(table_find_pointer(*tolerant, "a").a, 5);
+    expect_equal(table_find_pointer(*tolerant, "b").b, "b");
+} @test
+
+// The test runner fails this on a leak or a wrong free.
+tables_are_copied_and_freed_with_what_they_hold :: (t: *Test) {
+    Row :: struct { id: int; tables: Tables; list: [] Table(string, string); fixed: [2] Table(string, int); grown: [..] Table(string, [] u8); plain: string; }
+    row: Row;
+    row.tables = value_of(t, Tables, "{\"numbers\":{\"a\":-1,\"\":4},\"sizes\":{\"s\":{\"WIDTH\":1,\"HEIGHT\":2}},\"nested\":{\"\":{},\"x\":{\"y\":[\"1\",\"2\"]}},\"modes\":{},\"any\":{\"q\":[1.0,\"z\"]}}");
+    row.list = value_of(t, [] Table(string, string), "[{\"a\":\"b\",\"c\":\"\"},{}]");
+    row.fixed = value_of(t, [2] Table(string, int), "[{\"a\":1},{\"b\":2}]");
+    row.grown = value_of(t, [..] Table(string, [] u8), "[{\"a\":[1,2]}]");
+    row.plain = "a literal";
+    wanted := copy_string(text_of(row));
+    defer free(wanted);
+    copy := copy_row(row);
+    reset_temporary_storage();
+    for 1..64 memset(talloc(4096), 0xaa, 4096);
+    expect_equal(text_of(copy), wanted);
+
+    // It grows in the allocator it was copied with, whatever is around.
+    {
+        push_allocator(temp);
+        for 0..200 table_set(*copy.tables.numbers, "", it);
+        for 0..40  table_set(*copy.fixed[0], "", it);
+    }
+    table_set(*copy.tables.numbers, copy_string("another"), 5);
+    expect_equal(copy.tables.numbers.count, 3);
+    again := copy_row(copy);
+    free_row(*copy);
+    expect_equal(copy.tables.numbers.count, 0);
+    free_row(*copy);
+    expect_equal(table_find_pointer(*again.tables.numbers, "another").*, 5);
+    expect_equal(table_find_pointer(*again.grown[0], "a").*[1], 2);
+    {
+        push_allocator(temp);
+        for 1..20 array_add(*again.grown, .{});
+    }
+    free_row(*again);
+} @test
+
+// A table of other keys is only for a member that's left out of the JSON. It's copied as the struct it is, and a union not at all.
+odd_neighbours_of_a_table_are_copied :: (t: *Test) {
+    Row :: struct {
+        table: Table(string, string);
+        by_number: Table(int, int);
+        either: union { table: Table(string, string); number: int; };
+        twice: Table(string, string);
+    }
+    row: Row;
+    row.by_number.allocator = temp;
+    row.twice.allocator = temp;
+    table_set(*row.by_number, 5, 6);
+    row.either.number = 77;
+    table_add(*row.twice, "a", "1");
+    table_add(*row.twice, "a", "1");
+    copy := copy_row(row);
+    expect_equal(copy.either.number, 77);
+    expect_equal(table_find_pointer(*copy.by_number, 5).*, 6);
+    expect_equal(copy.twice.count, 2);
+    expect_equal(table_find_pointer(*copy.twice, "a").*, "1");
+    free_row(*copy);
+    expect_equal(copy.either.number, 77);
+} @test
+
 // ---- What can't be stored ------------------------------------------------------------------------------------------
 
 Union :: union { a: int; b: float; }
@@ -794,6 +1140,10 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
     expect_equal(text_of(Never_Empty.{}), "{\"pair\":[0,0]}");
     expect_equal(problem_of(Never_Empty, "{}"), "it: \"pair\" is missing (at byte 1)");
     check(t, Quaternion, "");
+    check(t, Orm_Json, "");
+    check(t, Tables, "");
+    check(t, Table(int, string), "User.prefs: @json stores a Table whose keys are strings, and these are s64");
+    check(t, Table(string, *int), "User.prefs[\"\"]: @json can't store a pointer (*s64)");
     check(t, *int, "User.prefs: @json can't store a pointer (*s64)");
     check(t, [] *int, "User.prefs[]: @json can't store a pointer (*s64)");
     check(t, () -> int, "User.prefs: @json can't store a procedure (procedure () -> s64)");
@@ -808,7 +1158,7 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
     check(t, One_Of_Two, "User.prefs: One_Of_Two: @json(transparent) needs a struct with exactly one member, stored both ways");
     check(t, Nameless, "User.prefs: Nameless.(a member without a name): @json stores members by name. Give it one");
 
-    MEMBER :: "On a member, the options are rename=, alias=, default, skip, skip_serializing, skip_deserializing, skip_serializing_if=empty, skip_serializing_if=zero, flatten, as_number, and rename_all= for the names of an enum";
+    MEMBER :: "On a member, the options are rename=, alias=, default, skip, skip_serializing, skip_deserializing, skip_serializing_if=empty, skip_serializing_if=zero, skip_serializing_if=null, flatten, as_number, and rename_all= for the names of an enum";
     STRUCT :: "On a struct, the options are rename_all=, default, deny_unknown_fields and transparent";
     #insert -> string {
         Case :: struct { body: string; problem: string; }
@@ -823,9 +1173,11 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
             .{"{ a: Mode; @json(rename_all=Camel)\n }", "S.a: @json(rename_all=Camel): the rules are camelCase, snake_case, kebab-case, PascalCase, SCREAMING_SNAKE_CASE, SCREAMING-KEBAB-CASE, lowercase, UPPERCASE"},
             .{"{ a: Mode; @json(rename_all=camelCase,rename_all=camelCase)\n }", "S.a: @json(rename_all=) twice"},
             .{"{ a: int; @json(default,renam=b)\n }", "S.a: the option `renam` of @json isn't supported. %MEMBER"},
-            .{"{ a: int; @json(skip_serializing_if=null)\n }", "S.a: @json(skip_serializing_if=null) isn't supported. The choices are empty and zero"},
-            .{"{ a: int; @json(skip_serializing_if)\n }", "S.a: @json(skip_serializing_if=) isn't supported. The choices are empty and zero"},
-            .{"{ a: int; @json(skip_serializing_if=empty)\n }", "S.a: @json(skip_serializing_if=empty) is for a string or an array, and this is a s64"},
+            .{"{ a: int; @json(skip_serializing_if=null)\n }", "S.a: @json(skip_serializing_if=null) is for an Orm_Json, and this is a s64"},
+            .{"{ a: int; @json(skip_serializing_if=never)\n }", "S.a: @json(skip_serializing_if=never) isn't supported. The choices are empty, zero and null"},
+            .{"{ a: Orm_Json = .{kind = .BOOL}; @json(skip_serializing_if=null)\n }", "S.a: @json(skip_serializing_if=null) needs an initializer that is null too, or a value left out would read as something else"},
+            .{"{ a: int; @json(skip_serializing_if)\n }", "S.a: @json(skip_serializing_if=) isn't supported. The choices are empty, zero and null"},
+            .{"{ a: int; @json(skip_serializing_if=empty)\n }", "S.a: @json(skip_serializing_if=empty) is for a string, an array or a table, and this is a s64"},
             .{"{ a: string; @json(skip_serializing_if=zero)\n }", "S.a: @json(skip_serializing_if=zero) is for a number, a bool or an enum, and this is a string"},
             .{"{ a: string = \"x\"; @json(skip_serializing_if=empty)\n }", "S.a: @json(skip_serializing_if=empty) needs an initializer that is empty too, or a value left out would read as something else"},
             .{"{ a: int = 256; @json(skip_serializing_if=zero)\n }", "S.a: @json(skip_serializing_if=zero) needs an initializer that is zero too, or a value left out would read as something else"},
@@ -865,7 +1217,40 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
     };
 } @test
 
+// `a.b`, `["key"]` and `[2]`, as a filter writes them.
+steps_in :: (path: string) -> [] Ours.Json_Path_Step {
+    steps: [..] Ours.Json_Path_Step;
+    i := 0;
+    while i < path.count {
+        step: Ours.Json_Path_Step;
+        if path[i] == #char "[" {
+            end := i;
+            while path[end] != #char "]" end += 1;
+            inside := slice(path, i + 1, end - i - 1);
+            if inside[0] == #char "'" {
+                step.kind = .KEY;
+                step.name = slice(inside, 1, inside.count - 2);
+            } else {
+                step.kind = .INDEX;
+                step.index = string_to_int(inside);
+            }
+            i = end + 1;
+        } else {
+            if path[i] == #char "." i += 1;
+            end := i;
+            while end < path.count && path[end] != #char "." && path[end] != #char "[" end += 1;
+            step.name = slice(path, i, end - i);
+            i = end;
+        }
+        array_add(*steps, step);
+    }
+    return steps;
+}
+
 Stored :: struct {
+    extra: Orm_Json;
+    limits: Table(string, Size);
+    rows: [] [2] int;
     font: int;          @json(rename=font-size)
     quote: int;         @json(rename="it's")
     mode: Mode;
@@ -884,8 +1269,8 @@ Stored :: struct {
 paths_into_stored_json :: (t: *Test) {
     check :: (t: *Test, $path: string, wanted: string, number := false, loc := #caller_location) {
         ANSWER :: #run -> string {
-            sql, found, enums, problem := Ours.json_sql_path(type_info(Stored), path);
-            return ifx problem then problem else tprint("%1%2", sql, ifx enums == .NUMBERS then " by number" else "");
+            sql, found, enums, problem := Ours.json_sql_path(type_info(Stored), steps_in(path));
+            return ifx problem then problem else tprint("%1%2%3", sql, ifx enums == .NUMBERS then " by number" else "", ifx found then "" else " of any type");
         };
         expect_equal(ANSWER, tprint("%1%2", wanted, ifx number then " by number" else ""), loc = loc);
     }
@@ -904,6 +1289,18 @@ paths_into_stored_json :: (t: *Test) {
     check(t, "ninth", "$.\"9th\"");
     check(t, "night", "$.night");
     check(t, "nope", "Stored has no field `nope`");
+    check(t, "extra", "$.extra of any type");
+    check(t, "extra.a b.c", "$.extra.\"a b\".c of any type");
+    check(t, "extra['it s'][3].x", "$.extra.\"it s\"[3].x of any type");
+    check(t, "extra['']", "$.extra.\"\" of any type");
+    check(t, "extra['a\"b']", "\"a\"b\" is a key that SQLite's paths can't name");
+    check(t, "limits['cpu'].width", "$.limits.cpu.WIDTH");
+    check(t, "limits['the cpu'].width", "$.limits.\"the cpu\".WIDTH");
+    check(t, "limits.cpu", "Table(Key_Type=string, Value_Type=Size) is a table, so write its key in brackets: [\"cpu\"]");
+    check(t, "rows[2][1]", "$.rows[2][1]");
+    check(t, "rows.count", "`[] [2] s64` is an array, so it has no field `count`");
+    check(t, "font[1]", "`s64` is not an array, so it has no item 1");
+    check(t, "font['x']", "`s64` is not a table, so it has no key \"x\"");
     check(t, "font.x", "`s64` is not a struct, so it has no field `x`");
 } @test
 
@@ -919,6 +1316,9 @@ Everything :: struct {
     noted: Noted;
     box: Box;
     many: [2] Tolerant;
+    any: Orm_Json;
+    anys: Table(string, Orm_Json);
+    numbers: Table(string, int);
 }
 
 FUZZ :: 20_000;

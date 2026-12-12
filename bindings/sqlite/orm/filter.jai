@@ -190,7 +190,7 @@ walk :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
     if node.kind == {
         case .BINARY_OPERATOR;
             b := cast(*Code_Binary_Operator) node;
-            if b.operator_type == #char "." return walk_column(w, node);
+            if b.operator_type == #char "." || b.operator_type == .ARRAY_SUBSCRIPT return walk_column(w, node);
             return walk_binary(w, b);
         case .UNARY_OPERATOR;
             return walk_unary(w, cast(*Code_Unary_Operator) node);
@@ -204,7 +204,11 @@ walk :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
 
 walk_column :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
     path := it_path(node);
-    if !path return fail(w, node, tprint("`%` has no SQL form", display_text(node)));
+    if !path {
+        inside, is_inside := walk_into_json(w, node);
+        if is_inside return inside;
+        return fail(w, node, tprint("`%` has no SQL form", display_text(node)));
+    }
 
     column := find_column(w, path);
     if column return column_operand(w, column, node);
@@ -221,11 +225,8 @@ walk_column :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
         }
     }
 
-    // A path into a JSON column.
-    for * w.columns {
-        if !it.as_json || !begins_with(path, tprint("%.", it.member)) continue;
-        return json_path_operand(w, it, slice(path, it.member.count + 1, path.count - it.member.count - 1), node);
-    }
+    inside, is_inside := walk_into_json(w, node);
+    if is_inside return inside;
 
     if find_vector_member(w.info, path) {
         return fail(w, node, tprint("%.% is a @vector member, kept in a vec1 table of its own, so a filter can't compare it. Search it with nearest_models", w.info.name, path));
@@ -256,28 +257,60 @@ column_text :: (w: *Filter_Walk, column: *Model_Column) -> string {
     return tprint("%1%2", w.table_prefix, sql_name(column.name));
 }
 
-// it.prefs.font_size on a @json member. The type of the path comes from the member's struct, and its keys from the notes there.
-json_path_operand :: (w: *Filter_Walk, column: *Model_Column, path: string, node: *Code_Node) -> Operand {
-    sql_path, found, enums, problem := Json.json_sql_path(column.value_type, path);
-    if problem return fail(w, node, problem);
-    out := json_operand(w, column, sql_path, found, enums, tprint("%.%", column.member, path), node);
-    if !out.json return fail(w, node, tprint("`%` is a %, which a filter cannot compare", path, type_text(found)));
-    return out;
+// `it.prefs.font_size`, `it.limits["cpu"]` or `it.sizes[0]` on a @json member. The type of what is there comes from the member's, and its
+// keys from the notes there. False if the column isn't such a member.
+walk_into_json :: (w: *Filter_Walk, node: *Code_Node) -> Operand, is_inside: bool {
+    steps: [..] Json.Json_Path_Step;
+    bad_index := steps_from_it(*steps, node);
+    column: *Model_Column;
+    used := 0;
+    for * w.columns {
+        if !it.as_json continue;
+        for name: string.[it.member, it.short] {
+            names := split(name, ".");
+            if names.count >= steps.count continue;
+            same := true;
+            for part, i: names if steps[i].kind != .NAME || steps[i].name != part same = false;
+            if !same continue;
+            column = it;
+            used = names.count;
+        }
+    }
+    if !column return .{}, false;
+    if bad_index return fail(w, bad_index, tprint("`%` has to be a number or a text written here. For anything else, use sql(\"...\")", display_text(bad_index))), true;
+
+    inside: [] Json.Json_Path_Step;
+    inside.data = steps.data + used;
+    inside.count = steps.count - used;
+    sql_path, found, enums, problem := Json.json_sql_path(column.value_type, inside);
+    if problem return fail(w, node, problem), true;
+    path := display_text(node);
+    if begins_with(path, "it.") path = slice(path, 3, path.count - 3);
+    out := json_operand(w, column, sql_path, found, enums, path, node);
+    if out.json return out, true;
+    return fail(w, node, tprint("`%` is a %, which a filter cannot compare", path, type_text(found))), true;
 }
 
-// What is at `sql_path` in a @json column. Without `json` if a filter can't compare such a type.
+// What is at `sql_path` in a @json column. Without a type for `found` it's inside an Orm_Json, and can be anything. Without `json` in the
+// result, it's a type that a filter can't compare.
 json_operand :: (w: *Filter_Walk, column: *Model_Column, sql_path: string, found: *Type_Info, enums: Json.Json_Enums, member: string, node: *Code_Node) -> Operand {
     probe := New(Model_Column);
     probe.member = member;
-    probe.type = found;
-    probe.value_type = found;
     probe.inside_json = true;
-    classify(probe);
     out: Operand;
-    out.kind = .VALUE;
-    out.class = probe.class;
     out.text = tprint("(% ->> '%')", column_text(w, column), sql_path);
     out.node = node;
+    if !found || found == type_info(Json.Orm_Json) {
+        probe.value_type = type_info(Json.Orm_Json);
+        out.kind = .ANY;
+        out.json = probe;
+        return out;
+    }
+    probe.type = found;
+    probe.value_type = found;
+    classify(probe);
+    out.kind = .VALUE;
+    out.class = probe.class;
     if probe.class == .BLOB || probe.class == .SPECIAL {    // Inside JSON these are an array and an object.
         out.class = .NONE;
         return out;
@@ -290,6 +323,40 @@ json_operand :: (w: *Filter_Walk, column: *Model_Column, sql_path: string, found
     probe.as_text = probe.class == .ENUM && enums != .NUMBERS;
     if probe.class == .ENUM || probe.class == .FLAGS || probe.class == .ID out.column = probe;
     return out;
+}
+
+// `.prefs`, `.limits` and `["cpu"]` from `it.prefs.limits["cpu"]`. None if it doesn't start at `it`. Returns an index that isn't a literal.
+steps_from_it :: (steps: *[..] Json.Json_Path_Step, node: *Code_Node) -> bad_index: *Code_Node {
+    if !node || node.kind != .BINARY_OPERATOR return null;
+    b := cast(*Code_Binary_Operator) node;
+    bad: *Code_Node;
+    step: Json.Json_Path_Step;
+    if b.operator_type == #char "." {
+        if !b.right || b.right.kind != .IDENT return null;
+        step.name = (cast(*Code_Ident) b.right).name;
+    } else if b.operator_type == .ARRAY_SUBSCRIPT {
+        literal := cast(*Code_Literal) b.right;
+        if b.right.kind == .LITERAL && literal.value_type == .STRING {
+            step.kind = .KEY;
+            step.name = literal._string;
+        } else if b.right.kind == .LITERAL && literal.value_type == .NUMBER && !(literal.value_flags & .FLOAT) && literal._s64 >= 0 {
+            step.kind = .INDEX;
+            step.index = literal._s64;
+        } else {
+            step.kind = .INDEX;
+            bad = b.right;
+        }
+    } else {
+        return null;
+    }
+    if !is_it(b.left) {
+        before := steps.count;
+        earlier := steps_from_it(steps, b.left);
+        if steps.count == before return null;
+        if earlier bad = earlier;
+    }
+    array_add(steps, step);
+    return bad;
 }
 
 // A whole @json column in a comparison. If it holds one number, text, bool or enum, that's what is compared, as it can be told from the
@@ -634,7 +701,7 @@ class_text :: (class: Value_Class) -> string {
 // Two sides of a comparison must be comparable. Fills in what a parameter or `.NAME` should be from the other side.
 unify :: (w: *Filter_Walk, a: *Operand, b: *Operand, node: *Code_Node) -> bool {
     if w.problem return false;
-    if a.kind == .ANY || b.kind == .ANY return true;
+    if (a.kind == .ANY && !a.json) || (b.kind == .ANY && !b.json) return true;    // sql(...)
     if !as_scalar(w, a) || !as_scalar(w, b) return false;
     json_problem := unsafe_in_json(a, b);
     if json_problem {
@@ -648,6 +715,8 @@ unify :: (w: *Filter_Walk, a: *Operand, b: *Operand, node: *Code_Node) -> bool {
     if a.kind == .ENUM_LITERAL return resolve_enum_literal(w, a, b);
     if b.kind == .ENUM_LITERAL return resolve_enum_literal(w, b, a);
     if a.kind == .NULL || b.kind == .NULL return true;
+    if a.kind == .ANY && b.kind != .PARAMETER return true;
+    if b.kind == .ANY && a.kind != .PARAMETER return true;
 
     if a.kind == .PARAMETER && b.kind == .PARAMETER return true;
     if a.kind == .PARAMETER { expect_like(w, a, b); return true; }
@@ -672,8 +741,9 @@ unsafe_in_json :: (a: *Operand, b: *Operand) -> string {
         if !one.json continue;
         what := display_text(one.node);
         if other.huge_literal return tprint("SQLite has no integers of 2^63 or more, so `%` can't be compared with one: what it found would be wrong", what);
-        if is_u64(one.json.value_type) && ((other.json && is_u64(other.json.value_type)) || (other.column && is_u64(other.column.value_type))) {
-            return tprint("`%` and `%` are u64, and SQLite can't compare values of 2^63 or more inside JSON: what it found would be wrong", what, display_text(other.node));
+        if (is_u64(one.json.value_type) || one.json.value_type == type_info(Json.Orm_Json)) && ((other.json && is_u64(other.json.value_type)) || (other.column && is_u64(other.column.value_type))) {
+verb := ifx is_u64(one.json.value_type) then "are" else "can be";
+            return tprint("`%` and `%` % u64, and SQLite can't compare values of 2^63 or more inside JSON: what it found would be wrong", what, display_text(other.node), verb);
         }
         if one.class == .FLAGS && has_top_bit(one.json.value_type) {
             return tprint("`%` is enum_flags with a value of 2^63, and SQLite can't take such a number from JSON apart: what it found would be wrong", what);
@@ -810,7 +880,7 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             if left.class == .FLAGS && left.json && has_top_bit(left.json.value_type) {
                 return fail(w, call, tprint("`%` is enum_flags with a value of 2^63, and SQLite can't take such a number from JSON apart: what it found would be wrong", display_text(left.node)));
             }
-            if left.kind == .VALUE expect_like(w, *right, *left);
+            if left.kind == .VALUE || left.json expect_like(w, *right, *left);
             p := *w.parameters[right.parameter];
             if p.binding == .ENUM_TEXT return fail(w, call, tprint("%: a list of @as_text enums is not supported. Use `||`, or raw SQL", name));
             p.binding = .LIST;
@@ -865,7 +935,7 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             inner := walk(w, args[0].expression);
             if w.problem return .{kind = .BAD};
             out := inner;
-            out.kind = .VALUE;
+            if !inner.json || inner.kind != .ANY out.kind = .VALUE;    // What's in an Orm_Json is still anything.
             out.column = null;
             if name == "avg" out.class = .FLOAT;
             out.text = tprint("%(%)", name, inner.text);
@@ -877,7 +947,7 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             left := walk(w, args[0].expression);
             right := walk(w, args[1].expression);
             if !unify(w, *left, *right, call) return .{kind = .BAD};
-            out := ifx left.kind == .VALUE then left else right;
+            out := ifx left.kind == .VALUE || right.kind == .PARAMETER then left else right;
             out.column = null;
             if !out.json out.json = right.json;
             out.text = tprint("coalesce(%, %)", left.text, right.text);
@@ -1099,7 +1169,7 @@ parameter_problem :: (actual: *Type_Info, column: *Model_Column, expected: Value
     }
 
     wanted := expected;
-    if expected == .NONE return "";
+    if expected == .NONE && !json return "";
 
     described := ifx column then tprint("`%` (%)", column.member, type_text(column.value_type)) else class_text(expected);
 
@@ -1122,6 +1192,13 @@ parameter_problem :: (actual: *Type_Info, column: *Model_Column, expected: Value
             if a == json || base.type == (ifx text_key then Type_Info_Tag.STRING else .INTEGER) return "";
             return mismatch(text, a, type_text(json));
         }
+    }
+
+    if expected == .NONE {
+        // A value in an Orm_Json, which can be anything. What an enum is there, its name or its number, isn't known.
+        if base.type == .INTEGER || base.type == .BOOL || base.type == .STRING return "";
+        if base.type == .FLOAT return ifx base.runtime_size == 4 then float32_message(text) else "";
+        return tprint("`%` is a %, and a value in an Orm_Json is compared with a number, a text or a bool", text, type_text(a));
     }
 
     // A column of a special type wants that exact type.

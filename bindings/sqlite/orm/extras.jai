@@ -378,6 +378,52 @@ passes_arguments :: (root: *Code_Node, sql: string) -> bool {
     return unnamed > 3;
 }
 
+#scope_export
+
+// Any JSON, for a `@json` member, or a part of one, whose shape the program doesn't know. The zero value is `null`.
+//
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// Event :: struct @table(events) {
+//     id:   s64;      @primary_key
+//     data: Orm_Json; @json
+// }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_table(db, Event);
+//
+//     data, problem := parse_json("{\"user\": {\"name\": \"Ada\"}, \"tries\": 2}");
+//     defer free_row(*data);
+//     assert(!problem);
+//     json_put(*data, "user.city", "London");
+//     stored, err := insert(db, Event.{data = data});
+//     defer free_row(*stored);
+//
+//     name := json_find(*stored.data, "user.name");
+//     assert(name && name.text == "Ada");
+//     tries := json_as(json_find(*stored.data, "tries").*, int);
+//     assert(tries == 2);
+//     n := count(db, Event, #code it.data.user.city == "London");
+//     assert(n == 1);
+// }
+// ```
+Orm_Json :: Json.Orm_Json;
+Orm_Json_Kind :: Json.Orm_Json_Kind;
+make_json      :: Json.make_json;
+parse_json     :: Json.parse_json;
+json_to_string :: Json.json_to_string;
+json_find      :: Json.json_find;
+json_as        :: Json.json_as;
+json_put       :: Json.json_put;
+json_drop      :: Json.json_drop;
+
+#scope_module
+
 // ---- @json ---------------------------------------------------------------------------------------------------------
 
 // A @json member decodes into temporary storage, as the nearest thing to borrowing, so an `each` loop leaves no garbage.

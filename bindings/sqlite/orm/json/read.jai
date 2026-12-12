@@ -101,6 +101,10 @@ read_value :: (r: *Json_Reader, out: *$T, $enums: Json_Enums) -> bool {
     } else #if KIND == .VARIANT {
         Base :: #run variant_base(type_info(T));
         return read_value(r, cast(*Base) out, enums);
+    } else #if KIND == .ANYTHING {
+        return read_any(r, out);
+    } else #if KIND == .TABLE {
+        return read_table(r, out, enums);
     } else #if KIND == .STRUCT {
         #insert #run struct_reader_code(type_info(T));
     } else {
@@ -204,7 +208,7 @@ struct_reader_code :: (info: *Type_Info_Struct) -> string {
     }
     for m, i: read {
         if m.skip_if == .NEVER continue;
-        // Left out because it was empty or zero.
+        // Left out because it was empty, zero or null.
         print_to_builder(*b, "if !(seen[%] & 0x%) memset(*out.%, 0, size_of(type_of(out.%)));\n", i / 64, formatInt((cast(u64) 1) << (i % 64), base = 16), m.path, m.path);
     }
     append(*b, "return true;\n");

@@ -316,6 +316,239 @@ json_paths_follow_the_notes :: (t: *Test) {
     expect_equal(n, 1);
 } @test
 
+// ---- Any JSON, and tables, in @json members ----
+
+Limit :: struct @json(rename_all=camelCase) { max_count: int; mode: Side; }
+Settings :: struct {
+    extra: Orm_Json;
+    limits: Table(string, Limit);
+    sizes: [] [2] int;
+    tags: Table(string, string);
+}
+Service :: struct @table(services) {
+    id: s64; @primary_key
+    settings: Settings; @json
+    data: Orm_Json; @json
+    maybe: Orm_Nullable(Orm_Json); @json
+    labels: Table(string, int); @json
+}
+
+SERVICE_SQL :: #string END
+insert into services(id, settings, data, maybe, labels) values
+    (1, '{"extra":{"user":{"name":"Ada"},"size":12,"on":true},"limits":{"cpu":{"maxCount":4,"mode":"RIGHT"}},"sizes":[[1,2],[3,4]],"tags":{"the key":"x"}}',
+        '{"a":[1,{"b":"deep"}],"n":1.50}', null, '{"z":1,"a":2}'),
+    (2, '{"extra":null,"limits":{},"sizes":[],"tags":{}}', '"just text"', 'null', '{}');
+END;
+
+services_db :: () -> Sqlite_Db {
+    db := memory_db();
+    err := create_table(db, Service);
+    assert(err.kind == .NONE, "%", err.message);
+    err = exec(db, SERVICE_SQL);
+    assert(err.kind == .NONE, "%", err.message);
+    return db;
+}
+
+any_json_and_tables_are_read_copied_and_written :: (t: *Test) {
+    db := services_db(); defer close(*db);
+    service, found, err := find(db, Service, 1);
+    expect(found, err.message);
+    reset_temporary_storage();
+    for 1..64 memset(talloc(4096), 0xaa, 4096);
+    expect_equal(json_find(*service.settings.extra, "user.name").text, "Ada");
+    expect_equal(json_find(*service.data, "n").text, "1.50");
+    expect_equal(table_find_pointer(*service.settings.limits, "cpu").max_count, 4);
+    expect_equal(table_find_pointer(*service.labels, "a").*, 2);
+    expect(!service.maybe.has_value);
+
+    expect_equal(json_put(*service.settings.extra, "user.city", "London"), "");
+    expect(json_drop(*service.data, "a[0]"));
+    table_set(*service.labels, copy_string("m"), 3);
+    expect_equal(update(db, service).kind, Sqlite_Error_Kind.NONE);
+    free_row(*service);
+    expect_equal(raw_text(db, "select data from services where id = 1"), "{\"a\":[{\"b\":\"deep\"}],\"n\":1.50}");
+    expect_equal(raw_text(db, "select labels from services where id = 1"), "{\"a\":2,\"m\":3,\"z\":1}");
+    expect_equal(raw_text(db, "select settings ->> '$.extra.user.city' from services where id = 1"), "London");
+
+    // A JSON null and no value at all are two things.
+    second, found2 := find(db, Service, 2); defer free_row(*second);
+    expect(found2 && second.maybe.has_value && second.maybe.value.kind == .NULL);
+    expect_equal(second.data.text, "just text");
+
+    rows, err2 := select(db, Service);
+    expect_equal(err2.kind, Sqlite_Error_Kind.NONE, err2.message);
+    expect_equal(rows.count, 2);
+    stored, err3 := insert(db, Service.{data = rows[0].data, settings = rows[0].settings});
+    expect_equal(err3.kind, Sqlite_Error_Kind.NONE, err3.message);
+    free_rows(rows);
+    expect_equal(json_find(*stored.data, "a[0].b").text, "deep");
+    free_row(*stored);
+
+    each_err: Sqlite_Error;
+    kept: Service;
+    for each(db, Service, #code it.id == 1, error = *each_err) {
+        json_put(*it.data, "n", 2);    // Borrowed, so in temporary storage.
+        kept = copy_row(it);
+    }
+    expect_equal(json_to_string(kept.data), "{\"a\":[{\"b\":\"deep\"}],\"n\":2}");
+    free_row(*kept);
+} @test
+
+filters_reach_into_any_json_tables_and_arrays :: (t: *Test) {
+    expect_equal(filter_sql(Service, #code it.settings.extra.user.name == "Ada"), "((\"settings\" ->> '$.extra.user.name') = 'Ada')");
+    expect_equal(filter_sql(Service, #code it.settings.limits["cpu"].max_count > 3), "((\"settings\" ->> '$.limits.cpu.maxCount') > 3)");
+    expect_equal(filter_sql(Service, #code it.settings.limits["cpu"].mode == .RIGHT), "((\"settings\" ->> '$.limits.cpu.mode') = 'RIGHT')");
+    expect_equal(filter_sql(Service, #code it.settings.tags["the key"] == "x"), "((\"settings\" ->> '$.tags.\"the key\"') = 'x')");
+    expect_equal(filter_sql(Service, #code it.settings.sizes[1][0] == 3), "((\"settings\" ->> '$.sizes[1][0]') = 3)");
+    expect_equal(filter_sql(Service, #code it.data.a[1]["b"] == null), "((\"data\" ->> '$.a[1].b') IS NULL)");
+
+    db := services_db(); defer close(*db);
+    matches_first :: (t: *Test, n: int, err: Sqlite_Error, loc := #caller_location) {
+        expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message, loc = loc);
+        expect_equal(n, 1, loc = loc);
+    }
+    size := 11;
+    name := "Ada";
+    right := Side.RIGHT;
+    { n, e := count(db, Service, #code it.settings.extra.size > size && it.settings.extra.user.name == name); matches_first(t, n, e); }
+    { n, e := count(db, Service, #code it.settings.extra.on == true); matches_first(t, n, e); }
+    { n, e := count(db, Service, #code it.settings.limits["cpu"].max_count + 1 == 5 && it.settings.limits["cpu"].mode == right); matches_first(t, n, e); }
+    { n, e := count(db, Service, #code it.settings.sizes[1][1] == 4); matches_first(t, n, e); }
+    { n, e := count(db, Service, #code it.data.a[1].b == "deep"); matches_first(t, n, e); }
+    { n, e := count(db, Service, #code it.labels["z"] == 1); matches_first(t, n, e); }
+    { n, e := count(db, Service, #code it.settings.limits["gpu"].max_count == null && it.id == 1); matches_first(t, n, e); }
+    { n, e := count(db, Service, #code in(it.settings.extra.size, int.[12, 13])); matches_first(t, n, e); }
+    rows, err := select(db, Service, order_by = #code desc(it.settings.extra.size), limit = 1); defer free_rows(rows);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(rows[0].id, 1);
+    best, err2 := select_value(db, Orm_Nullable(int), Service, #code max(it.labels["a"]));
+    expect_equal(err2.kind, Sqlite_Error_Kind.NONE);
+    expect_equal(best.value, 2);
+} @test
+
+// The names in a table follow its member's note, in what is stored and in filters.
+Paint :: enum u8 { DARK_RED; PALE_BLUE; }
+Paints :: struct @table(paints) {
+    id: s64; @primary_key
+    all: struct {
+        kebab: Table(string, Paint);      @json(rename_all=kebab-case)
+        numbers: Table(string, Paint);    @json(as_number)
+        none: Orm_Json;                   @json(skip_serializing_if=null)
+        empty: Table(string, int);        @json(skip_serializing_if=empty)
+    }; @json
+    data: Orm_Json; @json
+    counts: Table(string, int); @json
+    big: u64; @u64_bits
+}
+
+notes_on_tables_and_any_json :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Paints);
+    paints: Paints;
+    table_set(*paints.all.kebab, "a", .PALE_BLUE);
+    table_set(*paints.all.numbers, "a", .PALE_BLUE);
+    defer deinit(*paints.all.kebab);
+    defer deinit(*paints.all.numbers);
+    stored, err := insert(db, paints); defer free_row(*stored);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(raw_text(db, "select \"all\" from paints"), "{\"kebab\":{\"a\":\"pale-blue\"},\"numbers\":{\"a\":1}}");
+    expect_equal(table_find_pointer(*stored.all.kebab, "a").*, Paint.PALE_BLUE);
+    expect_equal(table_find_pointer(*stored.all.numbers, "a").*, Paint.PALE_BLUE);
+    pale := Paint.PALE_BLUE;
+    { n, e := count(db, Paints, #code it.all.kebab["a"] == .PALE_BLUE && it.all.numbers["a"] == .PALE_BLUE); expect_equal(n, 1, e.message); }
+    { n, e := count(db, Paints, #code it.all.kebab["a"] == pale && it.all.numbers["a"] == pale);             expect_equal(n, 1, e.message); }
+} @test
+
+any_json_and_tables_in_update_where_and_upsert :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Paints);
+    insert_id(db, Paints.{});
+    data := parse_json("{\"b\":1.50,\"a\":[null,\"x\"]}"); defer free_row(*data);
+    counts: Table(string, int); defer deinit(*counts);
+    table_set(*counts, "z", 1);
+    table_set(*counts, "it's", 2);
+    { n, e := update_where(db, Paints, #code { it.data = data; it.counts = counts; }, #code it.id == 1); expect_equal(n, 1, e.message); }
+    expect_equal(raw_text(db, "select data || counts from paints"), "{\"b\":1.50,\"a\":[null,\"x\"]}{\"it's\":2,\"z\":1}");
+    stored, err := upsert(db, Paints.{id = 1, data = make_json("s",, temp)}, #code it.id, set = #code { it.data = excluded(it.data); it.counts = counts; });
+    defer free_row(*stored);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(stored.data.text, "s");
+    expect_equal(stored.counts.count, 2);
+} @test
+
+// What is in an Orm_Json has no type, so a filter takes what is compared with it as it is.
+any_json_compares_with_what_it_is_given :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Paints);
+    for string.["5", "{\"n\":5,\"s\":\"5\",\"on\":true}", "\"text\"", "{\"n\":-2.5,\"it's. [a]\":1}"] {
+        e := exec(db, "insert into paints(\"all\", data, counts, big) values ('{}', ?, '{}', 0)", it);
+        expect_equal(e.kind, Sqlite_Error_Kind.NONE, e.message);
+    }
+    five := 5;
+    text := "5";
+    yes := true;
+    half: float64 = 2.5;
+    { n, e := count(db, Paints, #code it.data == five);                          expect_equal(n, 1, e.message); }
+    { n, e := count(db, Paints, #code it.data == "text");                        expect_equal(n, 1, e.message); }
+    { n, e := count(db, Paints, #code it.data.n == five);                        expect_equal(n, 1, e.message); }
+    { n, e := count(db, Paints, #code it.data.n == text);                        expect_equal(n, 0, e.message); }
+    { n, e := count(db, Paints, #code it.data.s == text);                        expect_equal(n, 1, e.message); }
+    { n, e := count(db, Paints, #code it.data.on == yes);                        expect_equal(n, 1, e.message); }
+    { n, e := count(db, Paints, #code it.data.on);                               expect_equal(n, 1, e.message); }
+    { n, e := count(db, Paints, #code abs(it.data.n) == 5); expect_equal(n, 1, e.message); }
+    { n, e := count(db, Paints, #code abs(it.data.n) == half);                   expect_equal(n, 1, e.message); }
+    { n, e := count(db, Paints, #code it.data.n + half == 0);                    expect_equal(n, 1, e.message); }
+    { n, e := count(db, Paints, #code coalesce(it.data.n, five) == 5);           expect_equal(n, 3, e.message); }
+    { n, e := count(db, Paints, #code in(it.data.n, int.[4, 5]));                expect_equal(n, 1, e.message); }
+    { n, e := count(db, Paints, #code it.data["it's. [a]"] == 1);                  expect_equal(n, 1, e.message); }
+    { n, e := count(db, Paints, #code between(it.data.n, -3, five));             expect_equal(n, 2, e.message); }
+} @test
+
+Document :: struct @table(documents) { id: s64; @primary_key data: Orm_Json; @json limits: Table(string, int); @json }
+
+// What the README says of them, line by line.
+any_json_and_tables_as_the_readme_has_them :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Document);
+    exec(db, "insert into documents values (1, ?, '{\"cpu\":4,\"cpu\":2}')", "{\"user\":{\"name\":\"Ada\"},\"tags\":[1.50],\"my key\":{\"size\":3},\"a\":1,\"a\":2}");
+    document := find(db, Document, 1);
+    defer free_row(*document);
+    data := *document.data;
+    name := json_find(data, "user.name");
+    expect(name && name.text == "Ada");
+    expect_equal(json_put(data, "user.city", "London"), "");
+    expect_equal(json_find(data, "\"my key\".size").text, "3");
+    expect_equal(json_find(data, "a").text, "1");
+    keys: String_Builder;
+    for data.items print_to_builder(*keys, "% ", it.key);
+    expect_equal(builder_to_string(*keys,, temp), "user tags my key a a ");
+    expect_equal(json_put(data, "tags[1]", Little.{7}), "");
+    expect_equal(json_put(data, "tags[3]", 1), "json_put: the array at `tags` has only 2 items");
+    expect_equal(json_put(data, "new.deep", data.*), "");
+    expect(json_drop(data, "new"));
+    expect_equal(json_to_string(data.*), "{\"user\":{\"name\":\"Ada\",\"city\":\"London\"},\"tags\":[1.50,{\"n\":7}],\"my key\":{\"size\":3},\"a\":1,\"a\":2}");
+    little, problem := json_as(json_find(data, "tags[1]").*, Little);
+    expect_equal(problem, "");
+    expect_equal(little.n, 7);
+    _, problem = json_as(json_find(data, "tags").*, Little);
+    expect(problem != "");
+
+    expect_equal(document.limits.count, 1);
+    expect_equal(table_find_pointer(*document.limits, "cpu").*, 2);
+    { n, e := count(db, Document, #code it.limits["cpu"] == 4 && it.data.a == 1 && it.data["my key"].size == 3 && it.data.none == null); expect_equal(n, 1, e.message); }
+    table_set(*document.limits, copy_string("memory"), 512);
+    update(db, document);
+    expect_equal(raw_text(db, "select limits from documents"), "{\"cpu\":2,\"memory\":512}");
+
+    made, problem2 := make_json("Ada"); defer free_row(*made);
+    expect(!problem2 && made.kind == .STRING && made.text == "Ada");
+    zero := 0.0;
+    _, problem2 = make_json(1 / zero);
+    expect(contains(problem2, "infinity"), problem2);
+    _, problem2 = parse_json("{\"a\":}");
+    expect(contains(problem2, "at byte 5"), problem2);
+} @test
+
 // ---- Whole @json columns, and what SQLite can't compare ----
 
 Little :: struct { n: int; }

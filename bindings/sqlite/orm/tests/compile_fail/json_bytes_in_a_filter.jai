@@ -1,4 +1,4 @@
-// test: compile_fail("`bytes` is a [] u8, which a filter cannot compare")
+// test: compile_fail("`prefs.bytes` is a [] u8, which a filter cannot compare")
 #load "../fail_support/models.jai";
 Mode :: enum u8 { A; B; }
 Bits :: enum_flags u64 { LOW; TOP :: 0x8000_0000_0000_0000; }

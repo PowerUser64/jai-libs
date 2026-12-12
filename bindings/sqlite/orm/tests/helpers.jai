@@ -6,6 +6,7 @@
 #import "sqlite";
 C :: #import "sqlite/c";
 #import "sqlite/orm";
+#import "Hash_Table";
 
 Status :: enum u8 { ACTIVE; BANNED = 5; }
 Perm :: enum_flags u8 { READ; WRITE; ADMIN; }

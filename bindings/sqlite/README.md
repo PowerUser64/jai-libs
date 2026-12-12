@@ -206,7 +206,7 @@ Profile :: struct @table(profiles) {
 }
 ```
 
-It stores structs, with everything in them, fixed arrays, `[] T`, `[..] T`, strings, integers, `float32`, `float64`, `bool`, enums by name, `enum_flags` by number, and a `#type,distinct` as its base. A `using` member is an object under its own name, and an `Orm_Nullable` inside the JSON is an object with `value` and `has_value`. Pointers, procedures, `Any`, `Type`, unions, hash tables, 128-bit integers and `Apollo_Time` stop the build, with the member's name.
+It stores structs, with everything in them, fixed arrays, `[] T`, `[..] T`, strings, integers, `float32`, `float64`, `bool`, enums by name, `enum_flags` by number, and a `#type,distinct` as its base. A `using` member is an object under its own name, and an `Orm_Nullable` inside the JSON is an object with `value` and `has_value`. A [`Table(string, T)`](#tables-in-json) is an object, and an [`Orm_Json`](#json-of-any-shape) is any JSON. Pointers, procedures, `Any`, `Type`, unions, tables with other keys, 128-bit integers and `Apollo_Time` stop the build, with the member's name.
 
 | Note | On | Meaning |
 |---|---|---|
@@ -214,9 +214,9 @@ It stores structs, with everything in them, fixed arrays, `[] T`, `[..] T`, stri
 | `@json(alias=x)` | member | One more key to read it from. Repeatable |
 | `@json(default)` | member, struct | May be missing, and then keeps its initializer. Without it, a missing key is an error, so give it to a member you add to a struct that's already stored |
 | `@json(skip)`, `skip_serializing`, `skip_deserializing` | member | Left out both ways, when writing, or when reading |
-| `@json(skip_serializing_if=empty)`, `=zero` | member | Left out when it's an empty string or array, or a zero, and reads back as that. A filter sees NULL |
-| `@json(as_number)` | enum member, or array of them | Stored as the number |
-| `@json(rename_all=rule)` | enum member, or array of them | The case of the enum's names: `DARK_MODE` as `dark-mode` with `kebab-case`. The rules are those below |
+| `@json(skip_serializing_if=empty)`, `=zero`, `=null` | member | Left out when it's an empty string, array or table, a zero, or an `Orm_Json` that is null, and reads back as that. A filter sees NULL |
+| `@json(as_number)` | enum member, or array or table of them | Stored as the number |
+| `@json(rename_all=rule)` | enum member, or array or table of them | The case of the enum's names: `DARK_MODE` as `dark-mode` with `kebab-case`. The rules are those below |
 | `@json(flatten)` | struct member | Its members go into the object around it |
 | `@json(rename_all=rule)` | struct | `camelCase`, `snake_case`, `kebab-case`, `PascalCase`, `SCREAMING_SNAKE_CASE`, `SCREAMING-KEBAB-CASE`, `lowercase` or `UPPERCASE` |
 | `@json(deny_unknown_fields)` | struct | An unknown key is an error. Otherwise it's passed over |
@@ -231,6 +231,67 @@ Options combine with commas. An option that isn't in the table, or that is for a
 - **`update_where` and the `set` of an `upsert` store a whole `@json` column as JSON,** from a value in your code or another `@json` column of the same type. To change a part of it in place, use `sql("json_set(...)")`.
 - **What's in a union,** which only a `skip` member can be, is neither copied with the row nor freed.
 - **Bytes in a string that aren't UTF-8** are stored as U+FFFD, since JSON can't hold them. Use a `[] u8` column for those.
+
+### JSON of any shape
+
+An `Orm_Json` holds whatever JSON is there, as a `@json` column or anywhere inside one. Its zero value is `null`.
+
+```jai
+Event :: struct @table(events) {
+    id:   s64;      @primary_key
+    data: Orm_Json; @json
+}
+
+event := find(db, Event, 1);
+defer free_row(*event);                             // Frees everything in it.
+name := json_find(*event.data, "user.name");        // Null if it isn't there.
+if name print("%\n", name.text);
+json_put(*event.data, "user.city", "London");
+update(db, event);
+
+rows := select(db, Event, #code it.data.user.city == "London" && it.data.tags[0] != null);
+```
+
+It's a struct to look at and change: `kind` (`.NULL`, `.BOOL`, `.NUMBER`, `.STRING`, `.ARRAY` or `.OBJECT`), `boolean`, `text` (a string, or a number's digits), and `items`, an array's items or an object's members, each with its `key`. So `for event.data.items print("% ", it.key);` lists the keys. These do the rest:
+
+| Example | What it does |
+|---|---|
+| `data, problem := parse_json("{\"tries\": 2}");` | JSON text as a value. `problem` is "", or says what's wrong and where |
+| `data := make_json(prefs);` | Anything a `@json` member can be as a value: a string, a number, a struct |
+| `text := json_to_string(data);` | Its JSON text, in temporary storage |
+| `item := json_find(*data, "windows[2].title");` | A pointer to what's there, to read or change, or null. Quote a key with anything but letters, digits and underscores, as JSON does: `"\"my key\".size"` |
+| `tries, problem := json_as(item.*, int);` | A value as a type of your own, by the rules and notes above |
+| `problem := json_put(*data, "user.city", "London");` | Puts anything `make_json` takes, or an `Orm_Json`, there, and frees what was. Makes the objects on the way. An index one past the end adds to an array |
+| `was_there := json_drop(*data, "user.city");` | Takes a member or an item out, and frees it |
+
+- **It's owned like the rest of a row.** `free_row(*event)` frees what's in it, and in an `each` it's borrowed. What `parse_json`, `make_json` and `json_as` return is yours: `free_row(*data)` frees that too, or write `parse_json(text,, temp)`. `json_put` copies what it's given, and allocates where the value is. If you change the members yourself, what you put there has to come from the same allocator as the rest.
+- **What was stored stays as it was:** the order of the keys, the same key twice, and the digits of every number, so `1.50` stays `1.50` and an integer of any length is kept. `json_find` and filters take the first of two members with the same key. Only spaces and the way a string is escaped can change.
+- **In a filter, write the path as if it were a struct,** with brackets for an item or a key that isn't a name: `it.data.tags[0]`, `it.data["my key"]`. The key or index has to be written there. What's found has no type, so it's compared as it's stored, and 5 isn't equal to `"5"`. It compares with numbers, text and bools. `== null` is for a JSON null and for nothing there at all. As for a `u64`, see above.
+
+### Tables in JSON
+
+A `Table(string, T)` from the `Hash_Table` module is an object with its keys, for any `T` that could be a `@json` member, another table too:
+
+```jai
+#import "Hash_Table";
+
+Service :: struct @table(services) {
+    id:     s64;                @primary_key
+    limits: Table(string, int); @json
+}
+
+service := find(db, Service, 1);
+defer free_row(*service);                                // Frees the table, its keys and its values.
+table_set(*service.limits, copy_string("memory"), 512);  // `free_row` will free the key, so it needs one of its own.
+update(db, service);
+
+rows := select(db, Service, #code it.limits["cpu"] > 3);
+```
+
+- **The keys are stored in the order of their bytes,** so the same content is always the same text. Jacket's own JSON module writes them in the order they happen to have in memory, which depends on the table's size and what went in first. A row that it wrote reads the same, but its text may change the next time it's stored. Reading and filters don't depend on the order.
+- **Of two members with the same key, the last one counts** when a row is read. A filter finds the first. A table is stored with each key once, so only JSON from elsewhere can have two.
+- **`table_remove` doesn't free the key or the value it takes out,** and `table_set` on a key that's there doesn't free the old value, or the key you gave it. That's how the module works, so free those yourself where they're strings or hold any.
+- **A table made by hand** is freed with the module's `deinit`, or with `free_row` if its keys and values are all allocated.
 
 ### Reading and writing
 
@@ -289,7 +350,7 @@ stored, err = upsert(db, tally, #code it.word, set = #code it.n += 1);
 | `it.org == user.org`, `it.org == 7` | An `Orm_Id` compares with the same `Orm_Id`, or an integer |
 | `it.created`, `it.stamps.created` | A member through `using` |
 | `it.home.city` | `"home_city"`, through `@flatten` |
-| `it.prefs.font_size > 10` | `("prefs" ->> '$.font_size' > 10)`, through `@json`, by the key its notes give it. An enum in there compares by name |
+| `it.prefs.font_size > 10`, `it.sizes[0] == 1`, `it.limits["cpu"] > 3` | `("prefs" ->> '$.font_size' > 10)`, through `@json`, by the key its notes give it. An index or a key in brackets has to be written there. An enum in there compares by name |
 | `like(a, b)`, `glob(a, b)` | `LIKE`, `GLOB` |
 | `in(it.age, ages)`, `not_in(...)` | One bound JSON array, so any length works, and an empty one is false |
 | `between(x, a, b)` | `BETWEEN` |
@@ -583,11 +644,11 @@ There are no outside users yet, but code from before these should know:
 - **`every_row(T) | x` is every row, and `every_row(T) & x` is `x`.** Both used to fail as SQL.
 - **An `Orm_Partial` can filter on columns it doesn't hold.** That used to stop the build. A column the table doesn't have still does.
 - **`insert_id` won't compile for a key the database makes** with `@db_default`, unless it's a rowid. It used to return an empty key.
-- **`@json` uses the ORM's own JSON code,** not Jacket's `Extensions/Json`. For the types and options above, what that stored still reads, and new text is the same. These no longer compile inside a `@json` member, and rows that hold them have to be rewritten by a program that still can read them:
-  - `Json_Value`. For JSON of any shape, keep a `string` column and use SQLite's JSON functions on it.
-  - `Table(string, T)`. Use an array of structs with a key and a value.
+- **`@json` uses the ORM's own JSON code,** not Jacket's `Extensions/Json`. For the types and options above, what that stored still reads, and new text is the same. These no longer compile inside a `@json` member, and unless it says otherwise, rows that hold them have to be rewritten by a program that still can read them:
+  - `Json_Value`. Use an [`Orm_Json`](#json-of-any-shape), which reads what was stored and writes the same text. So only the program has to change, not the rows.
+  - A `Table` with keys that aren't strings. `Table(string, T)` works as before, but with its [keys in order](#tables-in-json).
   - `@json(with=...)`, which is how `Time` and `Uuid` values went in as text. Store a `string`, or the struct itself.
-  - Pointers, `Variant`, `Json_Maybe`, `skip_serializing_if=null`, and `tag`, `content`, `untagged` and `tags`.
+  - Pointers, `Variant`, `Json_Maybe`, and `tag`, `content`, `untagged` and `tags`. `skip_serializing_if=null` is only for an `Orm_Json`.
   - Options that did nothing: any on the column itself, `as_number` and `rename_all` on a member that isn't an enum, `default=5`, any other option beside `transparent` or about the key of its member, and `@ignore`, which didn't keep a member out of the JSON. Write `@json(skip)`.
   - `skip_serializing_if` on a member whose initializer isn't empty or zero.
 - **`update_where` and the `set` of an `upsert` used to store the plain value in a `@json` column.** A text such as `5`, `true` or `null` went in without its quotes, a `bool` as 0 or 1, and an enum as its number. Other text failed the column's check. A row like that can't be read, but for the enum's. To put them right, with the column's name for `c`:
@@ -615,7 +676,7 @@ Measured on Linux x64 with release v0.44.0, best of 3, 8 members per model and 7
 | Raw SQL, 200 models | 0.21 s | 5.48 MB |
 | ORM, 200 models | 2.78 s | 9.83 MB |
 
-The JSON code is part of the ORM, and only compiles for the types a model marks `@json`. With 50 such models, a debug build takes 0.3 s and the program is 5.3 MB. Running, with 500,000 rows of 8 columns and an optimized build (`-o`): `each` takes 143 ms against `row_as` at 158 ms, with its checks. In an unoptimized build it's 340 ms against 649 ms. `insert_many` was within 2% of hand-written binds when optimized, and 31% slower unoptimized. 200,000 lookups took 43 ms through the cache and 330 ms without.
+The JSON code is part of the ORM, and only compiles for the types a model marks `@json`. With 50 such models, a debug build takes 0.3 s and the program is 5.4 MB. Running, with 500,000 rows of 8 columns and an optimized build (`-o`): `each` takes 143 ms against `row_as` at 158 ms, with its checks. In an unoptimized build it's 340 ms against 649 ms. `insert_many` was within 2% of hand-written binds when optimized, and 31% slower unoptimized. 200,000 lookups took 43 ms through the cache and 330 ms without.
 
 ### Vector members
 

@@ -52,6 +52,10 @@ write_value :: (w: *Json_Writer, value: *$T, $enums: Json_Enums) {
     } else #if KIND == .VARIANT {
         Base :: #run variant_base(type_info(T));
         write_value(w, cast(*Base) value, enums);
+    } else #if KIND == .ANYTHING {
+        write_any(w, value);
+    } else #if KIND == .TABLE {
+        write_table(w, value, enums);
     } else #if KIND == .STRUCT {
         #insert #run struct_writer_code(type_info(T));
     } else {
@@ -91,6 +95,7 @@ struct_writer_code :: (info: *Type_Info_Struct) -> string {
     some := false;    // Whether a member has surely been written already.
     for m: written {
         if m.skip_if == .EMPTY print_to_builder(*b, "if !is_empty(*value.%) ", m.path);
+        if m.skip_if == .NULL  print_to_builder(*b, "if value.%.kind != .NULL ", m.path);
         if m.skip_if == .ZERO  print_to_builder(*b, "if !is_zero(*value.%) ", m.path);
         append(*b, "{\n");
         before := ifx some then "," else ifx brace_with_key then "{" else "";
