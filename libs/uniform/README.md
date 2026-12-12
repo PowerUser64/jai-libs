@@ -90,17 +90,19 @@ any of these, the error is `TOO_LARGE`:
 |---|---|---|
 | The pattern | 256 KiB | |
 | Parentheses within each other | 1000, as in Go | Under 10 |
-| The program | 100,000 instructions, or `max_instructions` | Under 200 for 334 of the 352 expressions in highlighting queries, and 5,001 for the largest, a list of words. A letter takes one, `\pL` about 1,100, `^[\pL_][\pL\pN_]*$` 2,400 |
+| The program | 100,000 instructions, or `max_instructions` | Under 250 for nearly all of the 352 expressions in highlighting queries, and 5,553 for the largest, a list of words. A letter takes one, `\pL` about 1,500, `^[\pL_][\pL\pN_]*$` 3,128 |
 | Memory while compiling | 16 MB, and 480 bytes for each of `max_instructions`: 64 MB | 64 KB |
-| Work while compiling | 10 million steps, and 400 for each of `max_instructions`: 50 million, under half a second | |
+| Work while compiling | 10 million steps, and 400 for each of `max_instructions`: 50 million, or `max_compile_steps` if that's less. A step is at most about 5 ns, on an x64 desktop with `-o`: the most of 3,143 generated patterns | 700 for a letter, 15,000 for 13 words, 330,000 for `\pL`, and 880,000 for the largest of those expressions |
 | Groups times instructions | 4 million | |
 
-- **What's kept** is the program, 8 bytes for an instruction, and the names of the groups: a few hundred bytes for an ordinary pattern, and under 1 MB for the largest.
+- **What's kept** is the program, 8 bytes for an instruction, and the names of the groups: about 1 KB for an ordinary pattern, and about 1 MB for the largest.
 - **In the tests** the worst patterns we and an independent check found stay under 100 MB while they compile and search, and take at most 0.15 s to compile, optimized.
   Of 940 more shapes, generated, nested and repeated up to 100 KB, the worst took 68 MB, and 94 ms.
-- **A search** takes at most the number of instructions times the length of the text. That's linear in the text, but the largest patterns are slow:
+- **A search** takes a time that grows with the number of instructions times the length of the text. That's linear in the text, but the largest patterns are slow:
   with nearly 100,000 instructions all in use, about 2 ms per byte, and up to 10 ms when groups are asked for. That's half an hour or more for a megabyte. If others choose the pattern and the text is long,
-  lower `max_instructions`: the time falls with it. `re.instructions` says how large a compiled pattern is.
+  lower `max_instructions`: the time falls with it.
+- **Many patterns together:** add up `re.instructions` and `re.compile_steps`, and give each pattern what's left as its `max_compile_steps`. `bindings/tree-sitter` does that for the
+  expressions of a query.
 
 ## Speed
 
@@ -121,8 +123,8 @@ So compiling costs about the same, and searching is 10 to 80 times slower, less 
 
 ## What we changed
 
-`upstream/` holds uniform's files, with `jai-libs` beside each change, and the number from this list where it has one. `python3 tools/check_marks.py` lists any
-that hasn't. Its own build, readme, tests and their submodule are left out. `module.jai`
+`upstream/` holds uniform's files, with `jai-libs` on each line that's changed, or around it: `// jai-libs {` and `// jai-libs }`. With it is the number from this list, where it has one.
+`python3 tools/check_marks.py` finds any line without, and CI runs it. Its own build, readme, tests and their submodule are left out. `module.jai`
 is ours, and so are `upstream/search.jai`, the little it needs from inside, and `upstream/budget.jai`, the limits. To see every change to upstream's files:
 
 ```sh
