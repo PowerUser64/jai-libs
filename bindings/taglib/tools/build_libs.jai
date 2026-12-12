@@ -5,6 +5,7 @@
 // This replaces TagLib's CMake build: the sources are listed from the release tarball and compiled here, with the two
 // configuration headers CMake would generate written by this script. Nothing but a C++17 compiler is needed. No CMake,
 // and no zlib: TagLib then can't read the rare ID3v2 frames compressed with zlib, and reads everything else.
+// The stream that all reading and writing goes through is ours, tools/edit_stream.h, and it's tested here as well.
 //   Linux    c++ (GCC, whose libstdc++.a, libgcc_eh.a and libgcc.a go into the archive), ld, objcopy, ar.
 //   macOS    Xcode Command Line Tools. Programs link the system libc++.
 //   Windows  A Visual Studio prompt (cl, lib). Built with /MD, so programs need the Visual C++ runtime.
@@ -116,6 +117,7 @@ main :: () {
 
     objects_dir := tprint("%/obj-%", work, platform);
     objects := compile_all(sources, objects_dir, flags, windows);
+    if !option("target") test_edit_stream(objects, objects_dir, flags, windows);
 
     if windows {
         archive_objects(objects, output);
@@ -239,6 +241,29 @@ compile_all :: (sources: [] string, out_dir: string, flags: [] string, windows: 
     }
     if failures die("% sources failed to compile", failures);
     return objects;
+}
+
+// Builds and runs tools/edit_stream_test.cpp, which tests the stream that writes to people's files.
+test_edit_stream :: (objects: [] string, objects_dir: string, flags: [] string, windows: bool) {
+    program := tprint("%/edit_stream_test%", objects_dir, ifx windows then ".exe" else "");
+    test_object := tprint("%/edit_stream_test.%", objects_dir, ifx windows then "obj" else "o");
+    args: [..] string;
+    if windows array_add(*args, "cl");
+    else for split(option_or("cxx", "c++"), " ") if it.count array_add(*args, it);
+    linking: [..] string;
+    array_add(*linking, args[0]);
+    array_add(*args, ..flags);
+    if windows array_add(*args, tprint("/Fo%", test_object));
+    else array_add(*args, "-o", test_object);
+    array_add(*args, "tools/edit_stream_test.cpp");
+    run(..args);
+
+    if windows array_add(*linking, "/nologo", tprint("/Fe%", program));
+    else array_add(*linking, "-o", program);
+    array_add(*linking, test_object);
+    for objects if !contains(it, "taglib_shim.") array_add(*linking, it);
+    run(..linking);
+    run(program, objects_dir);
 }
 
 // Every function vendor/include/taglib_shim.h declares: the names before `(` that start with taglib_shim_.

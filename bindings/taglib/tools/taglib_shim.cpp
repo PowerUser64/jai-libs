@@ -1,13 +1,16 @@
 // The extern "C" layer this binding wraps, compiled into the archive by tools/build_libs.jai next to TagLib's own
 // sources. vendor/include/taglib_shim.h documents each function; this file only implements them.
 //
-// It uses TagLib's C++ API: FileRef over a stream it opens itself (a FileStream for a path, a ByteVectorStream for
-// bytes in memory), so that it can tell a missing file from an unreadable one, an unknown format from a damaged file,
-// and hand back the bytes of a file saved in memory. Strings cross as UTF-8 with a byte count. No exception leaves.
+// It uses TagLib's C++ API: FileRef over a stream of our own (edit_stream.h), so that it can tell a missing file from an
+// unreadable one and an unknown format from a damaged file, hand back the bytes of a file saved in memory, and write to
+// a file only once TagLib has finished, with every write checked. Strings cross as UTF-8 with a byte count. No exception
+// leaves.
 #include "taglib_shim.h"
+#include "edit_stream.h"
 
 #include <cerrno>
 #include <cstring>
+#include <memory>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -21,7 +24,6 @@
 #include "audioproperties.h"
 #include "tbytevector.h"
 #include "tbytevectorstream.h"
-#include "tfilestream.h"
 #include "tpicturetype.h"
 #include "tpropertymap.h"
 #include "tstring.h"
@@ -51,6 +53,10 @@
 #include "aiffproperties.h"
 #include "dsffile.h"
 #include "dsdifffile.h"
+#include "dsdiffdiintag.h"
+#include "apetag.h"
+#include "id3v1tag.h"
+#include "id3v2tag.h"
 #include "shortenfile.h"
 #include "matroskafile.h"
 
@@ -63,17 +69,17 @@
 #    define NOMINMAX
 #  endif
 #  include <windows.h>
-#else
-#  include <sys/stat.h>
 #endif
 
 using namespace TagLib;
 
 struct taglib_shim_file {
-    IOStream *stream = nullptr;
-    ByteVectorStream *memory = nullptr; // The same object as `stream` for a file opened from memory.
+    EditStream *stream = nullptr;
+    bool in_memory = false;
+    bool broken = false;                // TagLib stopped in the middle of saving, so what it holds can't be trusted.
     FileRef *ref = nullptr;
     int32_t format = TAGLIB_SHIM_FORMAT_UNKNOWN;
+    int32_t style = TAGLIB_SHIM_READ_AVERAGE;
     std::string text;                   // What taglib_shim_tag_text last returned.
 };
 
@@ -184,6 +190,27 @@ int32_t format_of(File *file)
     return TAGLIB_SHIM_FORMAT_UNKNOWN;
 }
 
+// A file whose first bytes leave no doubt, with its format's name, or null if they do. TagLib goes by the file name's
+// extension before this, and some of its own checks look for a signature anywhere in the first kilobyte: to them, a
+// Matroska file with FLAC in it is a FLAC file, which its tags were then written into the middle of.
+File *open_by_signature(IOStream *stream, bool read_audio, AudioProperties::ReadStyle style, const char **name)
+{
+    stream->seek(0);
+    const ByteVector head = stream->readBlock(16);
+    stream->seek(0);
+    const ByteVector type = head.mid(8, 4);
+    if (head.startsWith("\x1A\x45\xDF\xA3")) { *name = "Matroska"; return new Matroska::File(stream, read_audio, style); }
+    if (head == ByteVector("\x30\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C", 16)) { *name = "ASF"; return new ASF::File(stream, read_audio, style); }
+    if (head.mid(4, 4) == "ftyp") { *name = "MP4"; return new MP4::File(stream, read_audio, style); }
+    if ((head.startsWith("RIFF") || head.startsWith("RF64") || head.startsWith("BW64")) && type == "WAVE") { *name = "WAV"; return new RIFF::WAV::File(stream, read_audio, style); }
+    if (head.startsWith("FORM") && (type == "AIFF" || type == "AIFC")) { *name = "AIFF"; return new RIFF::AIFF::File(stream, read_audio, style); }
+    if (head.startsWith("DSD ")) { *name = "DSF"; return new DSF::File(stream, read_audio, style); }
+    if (head.startsWith("FRM8")) { *name = "DSDIFF"; return new DSDIFF::File(stream, read_audio, style); }
+    if (head.startsWith("ajkg")) { *name = "Shorten"; return new Shorten::File(stream, read_audio, style); }
+    if (head.startsWith("fLaC")) { *name = "FLAC"; return new FLAC::File(stream, read_audio, style); }
+    return nullptr;
+}
+
 // The name of the first format whose quick signature check accepts the stream, or null. FileRef drops a file that
 // passes this check but then fails to parse, and this tells that case apart from a format TagLib doesn't know.
 const char *signature_match(IOStream *stream)
@@ -209,16 +236,52 @@ const char *signature_match(IOStream *stream)
     return nullptr;
 }
 
+// Whether the contents look like the format that TagLib opened the file as. It goes by the name's extension first, and
+// its files for these formats take any contents at all: it would put an MP3's tags into a picture, or into an M4A,
+// whose audio then can't be found.
+bool contents_match(File *file, IOStream *stream)
+{
+    if (auto mpeg = dynamic_cast<MPEG::File *>(file)) {
+        // The check reads a kilobyte, and an MP3 may begin with more than that of something else. So it's only overruled
+        // by another format's signature, or if there's no MPEG frame and no tag in the whole file.
+        if (MPEG::File::isSupported(stream)) return true;
+        if (signature_match(stream)) return false;
+        return mpeg->hasID3v2Tag() || mpeg->hasID3v1Tag() || mpeg->hasAPETag() || mpeg->firstFrameOffset() >= 0;
+    }
+    if (dynamic_cast<APE::File *>(file)) return APE::File::isSupported(stream);
+    if (dynamic_cast<MPC::File *>(file)) return MPC::File::isSupported(stream);
+    if (dynamic_cast<WavPack::File *>(file)) return WavPack::File::isSupported(stream);
+    if (dynamic_cast<TrueAudio::File *>(file)) return TrueAudio::File::isSupported(stream);
+    if (dynamic_cast<RIFF::WAV::File *>(file)) return RIFF::WAV::File::isSupported(stream);
+    if (dynamic_cast<RIFF::AIFF::File *>(file)) return RIFF::AIFF::File::isSupported(stream);
+    return true; // The others check for themselves.
+}
+
+// What TagLib makes of the stream, with the format's name if its first bytes leave no doubt. The file may be null or
+// invalid. The stream stays the caller's.
+FileRef *open_ref(EditStream *stream, bool read_audio, AudioProperties::ReadStyle style, const char **name)
+{
+    if (File *certain = open_by_signature(stream, read_audio, style, name)) return new FileRef(certain);
+    auto *ref = new FileRef(stream, read_audio, style);
+    File *file = ref->file();
+    if (!file || !file->isValid() || contents_match(file, stream)) return ref;
+    delete ref;
+    stream->name_hidden = true;
+    stream->seek(0);
+    return new FileRef(stream, read_audio, style);
+}
+
 // Parses an open stream into a new handle, which takes the stream, or fails and deletes it.
-int finish_open(IOStream *stream, ByteVectorStream *memory, int32_t style, const std::string &what,
-                taglib_shim_file **out)
+int finish_open(EditStream *stream, bool in_memory, int32_t style, const std::string &what, taglib_shim_file **out)
 {
     taglib_shim_file *f = nullptr;
+    const char *name = nullptr;
     try {
         f = new taglib_shim_file;
         f->stream = stream;
-        f->memory = memory;
-        f->ref = new FileRef(stream, style != TAGLIB_SHIM_READ_NONE, read_style(style));
+        f->in_memory = in_memory;
+        f->style = style;
+        f->ref = open_ref(stream, style != TAGLIB_SHIM_READ_NONE, read_style(style), &name);
     } catch (...) {
         if (f) delete f->ref;
         delete f;
@@ -235,15 +298,167 @@ int finish_open(IOStream *stream, ByteVectorStream *memory, int32_t style, const
     // way, the contents decide between a damaged file and one that isn't audio TagLib knows, whatever its name.
     delete f->ref;
     f->ref = nullptr;
-    stream->clear();
     stream->seek(0);
-    const char *name = signature_match(stream);
+    if (!name) name = signature_match(stream);
     int code = name ? TAGLIB_SHIM_INVALID_FILE : TAGLIB_SHIM_UNSUPPORTED_FORMAT;
     std::string message = name ? what + " looks like " + name + " but can't be parsed: damaged or truncated"
                                : what + " is not in a format TagLib reads";
+    if (stream->read_failed) {
+        code = TAGLIB_SHIM_IO;
+        message = "can't read " + what + ": " + stream->file.error_text();
+    }
     delete f->stream;
     delete f;
     return fail(code, message);
+}
+
+// ---- What TagLib leaves undone when it saves -----------------------------------------------------------------------
+
+// A WAV or AIFF can say that its audio goes on past the end of the file: it's been cut off, or its program couldn't go
+// back to fill in the size, as when FFmpeg writes to a pipe. TagLib reads what's there, and puts its tags after it without
+// correcting the size, so that they're inside the audio: no program finds them, and they're heard as noise. This writes
+// the size that TagLib goes by.
+void correct_last_chunk(EditStream *stream, bool big_endian)
+{
+    stream->seek(0);
+    const ByteVector form = stream->readBlock(4);
+    if (form != "RIFF" && form != "FORM") return; // RF64 and BW64 keep their sizes elsewhere.
+    for (int64_t at = 12; at + 8 <= stream->length();) {
+        stream->seek(at + 4);
+        int64_t size = stream->readBlock(4).toUInt(big_endian);
+        int64_t left = stream->length() - at - 8;
+        if (size > left) {
+            stream->seek(at + 4);
+            stream->writeBlock(ByteVector::fromUInt((unsigned int) left, big_endian));
+            return;
+        }
+        at += 8 + size + (size & 1);
+    }
+}
+
+// Other programs keep a WMA's second artist and those after it as "Author" attributes. TagLib doesn't show those, and
+// leaves them as they are, next to a new artist.
+void forget_more_authors(ASF::File *file)
+{
+    file->tag()->removeItem("Author");
+}
+
+// The text in DSDIFF's own chunks is one byte a character. TagLib cuts others down to their lowest byte there, and the
+// ID3v2 tag beside them has it all.
+void drop_what_diin_cannot_hold(DSDIFF::File *file)
+{
+    DSDIFF::DIIN::Tag *diin = file->DIINTag();
+    if (!diin) return;
+    if (!diin->title().isLatin1()) diin->setTitle(String());
+    if (!diin->artist().isLatin1()) diin->setArtist(String());
+}
+
+// Opens what TagLib has just written, before it goes into the file, and goes on with that. False if it isn't the same
+// format with the same texts: TagLib reports success when it found nowhere to put a tag, as in an Ogg file that ends
+// after its first page. And it can't be trusted to save twice: what TagLib 2.3.2 remembers of an MP4 or a Matroska file
+// is wrong after some saves, and the next one breaks the file.
+bool reads_back(taglib_shim_file *f)
+{
+    const char *name = nullptr;
+    std::unique_ptr<FileRef> again(open_ref(f->stream, f->style != TAGLIB_SHIM_READ_NONE, read_style(f->style), &name));
+    Tag *tag = f->ref->tag();
+    File *file = again->file();
+    bool ok = file && file->isValid() && format_of(file) == f->format;
+    if (ok && tag) {
+        auto there = [](const String &text) { return !text.stripWhiteSpace().isEmpty(); };
+        Tag *read = again->tag();
+        ok = read && there(read->title()) == there(tag->title()) && there(read->artist()) == there(tag->artist()) &&
+             there(read->album()) == there(tag->album()) && there(read->comment()) == there(tag->comment()) &&
+             there(read->genre()) == there(tag->genre());
+    }
+    if (!ok) return false;
+    delete f->ref;
+    f->ref = again.release();
+    return true;
+}
+
+// A box in an MP4: where its contents start, and where it ends.
+struct Box {
+    ByteVector type;
+    int64_t contents = 0;
+    int64_t end = 0;
+};
+
+// The boxes from `at` to `end`.
+std::vector<Box> boxes(EditStream *stream, int64_t at, int64_t end)
+{
+    std::vector<Box> result;
+    while (at + 8 <= end) {
+        stream->seek(at);
+        ByteVector head = stream->readBlock(16);
+        if (head.size() < 8) break;
+        int64_t size = head.toUInt(0U);
+        int64_t header = 8;
+        if (size == 1 && head.size() == 16) {
+            size = head.toLongLong(8U);
+            header = 16;
+        } else if (size == 0) {
+            size = end - at;
+        }
+        if (size < header || size > end - at) break;
+        result.push_back({head.mid(4, 4), at + header, at + size});
+        at += size;
+    }
+    return result;
+}
+
+// Updates a place in the file that's stored in the file itself, unless TagLib has already. False if it can't be told
+// where that is now.
+bool update_place(EditStream *stream, int64_t at, int bytes)
+{
+    if (!stream->untouched(at, bytes)) return true;
+    stream->seek(at);
+    ByteVector data = stream->readBlock(bytes);
+    if (data.size() != (unsigned int) bytes) return false;
+    int64_t place = bytes == 8 ? data.toLongLong(0U) : data.toUInt(0U);
+    int64_t now = stream->moved_to(place);
+    if (now < 0 || (bytes == 4 && now > 0xffffffffLL)) return false;
+    if (now == place) return true;
+    stream->seek(at);
+    stream->writeBlock(bytes == 8 ? ByteVector::fromLongLong(now) : ByteVector::fromUInt((unsigned int) now));
+    return true;
+}
+
+// A fragmented MP4 can say in each fragment where in the file its audio is, and once more in an index at the end.
+// TagLib 2.3.2 corrects that for the first fragment only, when a tag before them changes its size, and the audio of the
+// others is lost. This does the rest.
+// False if it can't, and then the file mustn't be written.
+bool update_fragments(EditStream *stream)
+{
+    for (const Box &top : boxes(stream, 0, stream->length())) {
+        if (top.type == "moof") {
+            for (const Box &traf : boxes(stream, top.contents, top.end)) {
+                if (traf.type != "traf") continue;
+                for (const Box &tfhd : boxes(stream, traf.contents, traf.end)) {
+                    // Version, 3 bytes of flags, the track, and if flag 1 is set, the place.
+                    if (tfhd.type != "tfhd" || tfhd.end - tfhd.contents < 16) continue;
+                    stream->seek(tfhd.contents);
+                    if (stream->readBlock(4).toUInt(0U) & 1 && !update_place(stream, tfhd.contents + 8, 8)) return false;
+                }
+            }
+        } else if (top.type == "mfra") {
+            for (const Box &tfra : boxes(stream, top.contents, top.end)) {
+                // Version and flags, the track, the sizes of three numbers, and how many entries: a time, a place, and
+                // the three numbers.
+                if (tfra.type != "tfra" || tfra.end - tfra.contents < 16) continue;
+                stream->seek(tfra.contents);
+                ByteVector head = stream->readBlock(16);
+                if (head.size() != 16) continue;
+                int wide = head[0] == 1 ? 8 : 4;
+                unsigned int sizes = head.toUInt(8U);
+                int64_t entry = 2 * wide + ((sizes >> 4) & 3) + 1 + ((sizes >> 2) & 3) + 1 + (sizes & 3) + 1;
+                int64_t at = tfra.contents + 16;
+                for (unsigned int left = head.toUInt(12U); left > 0 && at + entry <= tfra.end; left--, at += entry)
+                    if (!update_place(stream, at + wide, wide)) return false;
+            }
+        }
+    }
+    return true;
 }
 
 // Throws from a separate C++ function, as TagLib would.
@@ -284,13 +499,15 @@ int taglib_shim_open_path(const char *path, int64_t path_length, int32_t style, 
         if (style < TAGLIB_SHIM_READ_NONE || style > TAGLIB_SHIM_READ_ACCURATE)
             return fail(TAGLIB_SHIM_INVALID_ARGUMENT, "unknown read style");
         std::string utf8(path, (size_t) path_length);
-        FileStream *stream = nullptr;
 #ifdef _WIN32
         int wide_length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), (int) utf8.size(), nullptr, 0);
         if (wide_length <= 0) return fail(TAGLIB_SHIM_INVALID_ARGUMENT, "the path isn't valid UTF-8");
-        std::wstring wide((size_t) wide_length, L'\0');
-        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), (int) utf8.size(), &wide[0], wide_length);
-        DWORD attributes = GetFileAttributesW(wide.c_str());
+        std::wstring native((size_t) wide_length, L'\0');
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), (int) utf8.size(), &native[0], wide_length);
+        // As TagLib's own stream does, for paths that are longer than Windows takes otherwise.
+        if (native.size() > MAX_PATH && native.compare(0, 4, L"\\\\?\\") != 0)
+            native = native.compare(0, 2, L"\\\\") == 0 ? L"\\\\?\\UNC\\" + native.substr(2) : L"\\\\?\\" + native;
+        DWORD attributes = GetFileAttributesW(native.c_str());
         if (attributes == INVALID_FILE_ATTRIBUTES) {
             DWORD error = GetLastError();
             if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND || error == ERROR_INVALID_NAME)
@@ -299,18 +516,8 @@ int taglib_shim_open_path(const char *path, int64_t path_length, int32_t style, 
             return fail(TAGLIB_SHIM_IO, "can't open " + utf8 + " (Windows error " + std::to_string(error) + ")");
         }
         if (attributes & FILE_ATTRIBUTE_DIRECTORY) return fail(TAGLIB_SHIM_IO, utf8 + " is a folder");
-        SetLastError(0);
-        stream = new FileStream(wide.c_str());
-        if (!stream->isOpen()) {
-            DWORD error = GetLastError();
-            delete stream;
-            if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
-                return fail(TAGLIB_SHIM_NOT_FOUND, "no such file: " + utf8);
-            if (error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION)
-                return fail(TAGLIB_SHIM_PERMISSION_DENIED, "permission denied: " + utf8);
-            return fail(TAGLIB_SHIM_IO, "can't open " + utf8 + " (Windows error " + std::to_string(error) + ")");
-        }
 #else
+        const std::string &native = utf8;
         struct stat info;
         if (stat(utf8.c_str(), &info) != 0) {
             int error = errno;
@@ -319,17 +526,24 @@ int taglib_shim_open_path(const char *path, int64_t path_length, int32_t style, 
             return fail(TAGLIB_SHIM_IO, "can't open " + utf8 + ": " + strerror(error));
         }
         if (S_ISDIR(info.st_mode)) return fail(TAGLIB_SHIM_IO, utf8 + " is a folder");
-        errno = 0;
-        stream = new FileStream(utf8.c_str());
+#endif
+        auto *stream = new EditStream(native);
         if (!stream->isOpen()) {
-            int error = errno;
+            auto error = stream->file.error;
+            std::string text = stream->file.error_text();
             delete stream;
+#ifdef _WIN32
+            if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+                return fail(TAGLIB_SHIM_NOT_FOUND, "no such file: " + utf8);
+            if (error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION)
+                return fail(TAGLIB_SHIM_PERMISSION_DENIED, "permission denied: " + utf8);
+#else
             if (error == ENOENT) return fail(TAGLIB_SHIM_NOT_FOUND, "no such file: " + utf8);
             if (error == EACCES || error == EPERM) return fail(TAGLIB_SHIM_PERMISSION_DENIED, "permission denied: " + utf8);
-            return fail(TAGLIB_SHIM_IO, "can't open " + utf8 + ": " + strerror(error));
-        }
 #endif
-        return finish_open(stream, nullptr, style, utf8, out);
+            return fail(TAGLIB_SHIM_IO, "can't open " + utf8 + ": " + text);
+        }
+        return finish_open(stream, false, style, utf8, out);
     });
 }
 
@@ -342,8 +556,7 @@ int taglib_shim_open_memory(const uint8_t *data, int64_t length, int32_t style, 
         if (length > 0xffffffffLL) return fail(TAGLIB_SHIM_INVALID_ARGUMENT, "more than 4 GB in memory");
         if (style < TAGLIB_SHIM_READ_NONE || style > TAGLIB_SHIM_READ_ACCURATE)
             return fail(TAGLIB_SHIM_INVALID_ARGUMENT, "unknown read style");
-        auto *stream = new ByteVectorStream(ByteVector((const char *) data, (unsigned int) length));
-        return finish_open(stream, stream, style, "the data", out);
+        return finish_open(new EditStream((const char *) data, (size_t) length), true, style, "the data", out);
     });
 }
 
@@ -365,7 +578,7 @@ int32_t taglib_shim_format(const taglib_shim_file *f)
 
 int32_t taglib_shim_read_only(const taglib_shim_file *f)
 {
-    return usable(f) && f->ref->file()->readOnly() ? 1 : 0;
+    return usable(f) && (f->ref->file()->readOnly() || f->format == TAGLIB_SHIM_FORMAT_SHORTEN) ? 1 : 0;
 }
 
 int taglib_shim_save(taglib_shim_file *f)
@@ -374,7 +587,20 @@ int taglib_shim_save(taglib_shim_file *f)
     return guarded([&]() -> int {
         File *file = f->ref->file();
         if (file->readOnly()) return fail(TAGLIB_SHIM_READ_ONLY, "the file was opened read-only, so it can't be saved");
-        if (!file->save()) return fail(TAGLIB_SHIM_IO, "TagLib couldn't save the file");
+        if (f->format == TAGLIB_SHIM_FORMAT_SHORTEN) return fail(TAGLIB_SHIM_READ_ONLY, "TagLib reads Shorten files and can't write them");
+        if (f->broken) return fail(TAGLIB_SHIM_IO, "an earlier save failed inside TagLib, so nothing was written; open the file again");
+        // TagLib's changes go no further than the stream, until it's done with all of them.
+        f->broken = true;
+        if (f->format == TAGLIB_SHIM_FORMAT_WAV || f->format == TAGLIB_SHIM_FORMAT_AIFF)
+            correct_last_chunk(f->stream, f->format == TAGLIB_SHIM_FORMAT_AIFF);
+        if (auto *dsdiff = dynamic_cast<DSDIFF::File *>(file)) drop_what_diin_cannot_hold(dsdiff);
+        if (!file->save()) return fail(TAGLIB_SHIM_IO, "TagLib couldn't save the file, so nothing was written");
+        if (f->format == TAGLIB_SHIM_FORMAT_MP4 && !update_fragments(f->stream))
+            return fail(TAGLIB_SHIM_IO, "a fragment of this MP4 says that its audio is somewhere that can't be followed, so nothing was written");
+        if (!reads_back(f)) return fail(TAGLIB_SHIM_IO, "TagLib couldn't read back what it was about to write, so nothing was written: the file may be damaged or cut off");
+        f->broken = false;
+        std::string why;
+        if (!f->stream->commit(&why)) return fail(TAGLIB_SHIM_IO, "the file wasn't saved: " + why);
         return ok();
     });
 }
@@ -384,10 +610,9 @@ int taglib_shim_memory_data(taglib_shim_file *f, const uint8_t **data, int64_t *
     if (data) *data = nullptr;
     if (length) *length = 0;
     if (!usable(f)) return not_open();
-    if (!f->memory) return fail(TAGLIB_SHIM_NOT_AVAILABLE, "the file was opened by path, not from memory");
-    ByteVector *bytes = f->memory->data();
-    if (data) *data = (const uint8_t *) bytes->data();
-    if (length) *length = (int64_t) bytes->size();
+    if (!f->in_memory) return fail(TAGLIB_SHIM_NOT_AVAILABLE, "the file was opened by path, not from memory");
+    if (data) *data = (const uint8_t *) f->stream->memory.data();
+    if (length) *length = (int64_t) f->stream->memory.size();
     return ok();
 }
 
@@ -426,7 +651,10 @@ int taglib_shim_set_tag_text(taglib_shim_file *f, int32_t field, const char *tex
         String value = from_utf8(text, length);
         switch (field) {
         case TAGLIB_SHIM_TITLE: tag->setTitle(value); break;
-        case TAGLIB_SHIM_ARTIST: tag->setArtist(value); break;
+        case TAGLIB_SHIM_ARTIST:
+            if (auto *asf = dynamic_cast<ASF::File *>(f->ref->file())) forget_more_authors(asf);
+            tag->setArtist(value);
+            break;
         case TAGLIB_SHIM_ALBUM: tag->setAlbum(value); break;
         case TAGLIB_SHIM_COMMENT: tag->setComment(value); break;
         default: tag->setGenre(value); break;
@@ -594,12 +822,52 @@ void taglib_shim_properties_free(taglib_shim_properties *p)
     delete p;
 }
 
+// Puts a new property map into the file, and returns what it can't hold. TagLib updates an MP3's ID3v2 and ID3v1 tags, a
+// FLAC's comments and a DSDIFF's ID3v2 tag, and would leave an old title in an APE tag, an ID3 tag in a FLAC or DSDIFF's
+// own chunks. Here those follow, in what they have: their other items, such as mp3gain's, stay.
+static PropertyMap set_map(taglib_shim_file *f, const PropertyMap &before, const PropertyMap &after)
+{
+    File *file = f->ref->file();
+    PropertyMap left;
+    if (auto *asf = dynamic_cast<ASF::File *>(file)) {
+        // These have one value there. TagLib joins several with a space, and then nobody can tell them apart.
+        PropertyMap joined = after;
+        for (const char *key : {"TITLE", "ARTIST", "COMMENT", "COPYRIGHT"})
+            if (joined[key].size() > 1) joined.replace(key, joined[key].toString(" / "));
+        joined.removeEmpty();
+        if (after.value("ARTIST") != before.value("ARTIST")) forget_more_authors(asf);
+        left = asf->setProperties(joined);
+    } else {
+        left = f->ref->setProperties(after);
+    }
+    auto follow = [&](Tag *tag) {
+        if (!tag || tag->isEmpty()) return;
+        PropertyMap own = tag->properties();
+        own.removeEmpty();
+        PropertyMap changed = own;
+        for (const auto &entry : own) {
+            if (after.contains(entry.first)) changed.replace(entry.first, after[entry.first]);
+            else if (before.contains(entry.first)) changed.erase(entry.first);
+        }
+        if (changed != own) tag->setProperties(changed);
+    };
+    if (auto *mpeg = dynamic_cast<MPEG::File *>(file)) {
+        if (mpeg->hasAPETag()) follow(mpeg->APETag());
+    } else if (auto *flac = dynamic_cast<FLAC::File *>(file)) {
+        if (flac->hasID3v2Tag()) follow(flac->ID3v2Tag());
+        if (flac->hasID3v1Tag()) follow(flac->ID3v1Tag());
+    } else if (auto *dsdiff = dynamic_cast<DSDIFF::File *>(file)) {
+        follow(dsdiff->DIINTag());
+    }
+    return left;
+}
+
 int taglib_shim_properties_write(taglib_shim_file *f, const taglib_shim_properties *p, taglib_shim_properties **rejected)
 {
     if (rejected) *rejected = nullptr;
     if (!usable(f)) return not_open();
     return guarded([&]() -> int {
-        PropertyMap left = f->ref->setProperties(to_map(p));
+        PropertyMap left = set_map(f, f->ref->properties(), to_map(p));
         if (left.isEmpty()) return ok();
         std::string keys;
         for (const auto &entry : left) {
@@ -623,7 +891,8 @@ int taglib_shim_set_property(taglib_shim_file *f, const char *key, int64_t key_l
         if (has_zero(values[i], value_lengths[i])) return fail(TAGLIB_SHIM_INVALID_ARGUMENT, "a value holds a zero byte");
     return guarded([&]() -> int {
         String name = from_utf8(key, key_length).upper();
-        PropertyMap map = f->ref->properties();
+        const PropertyMap before = f->ref->properties();
+        PropertyMap map = before;
         if (value_count == 0) {
             map.erase(name);
         } else {
@@ -631,7 +900,7 @@ int taglib_shim_set_property(taglib_shim_file *f, const char *key, int64_t key_l
             for (int64_t i = 0; i < value_count; i++) list.append(from_utf8(values[i], value_lengths[i]));
             map.replace(name, list);
         }
-        PropertyMap left = f->ref->setProperties(map);
+        PropertyMap left = set_map(f, before, map);
         if (left.contains(name)) return fail(TAGLIB_SHIM_REJECTED, "this format can't hold " + to_utf8(name));
         return ok();
     });
@@ -723,9 +992,14 @@ int taglib_shim_pictures_write(taglib_shim_file *f, const taglib_shim_pictures *
     return guarded([&]() -> int {
         List<VariantMap> value;
         if (list) {
+            // A picture that's there already keeps what this API doesn't show: its size in FLAC, its name in Matroska.
+            const List<VariantMap> before = f->ref->complexProperties("PICTURE");
             for (const shim_picture &p : list->items) {
+                const ByteVector data(p.data.data(), (unsigned int) p.data.size());
                 VariantMap m;
-                m.insert("data", ByteVector(p.data.data(), (unsigned int) p.data.size()));
+                for (const VariantMap &old : before)
+                    if (old.value("data").toByteVector() == data) m = old;
+                m.insert("data", data);
                 m.insert("mimeType", String(p.mime_type, String::UTF8));
                 m.insert("description", String(p.description, String::UTF8));
                 m.insert("pictureType", Utils::pictureTypeToString(p.type));
@@ -734,6 +1008,8 @@ int taglib_shim_pictures_write(taglib_shim_file *f, const taglib_shim_pictures *
         }
         if (!f->ref->setComplexProperties("PICTURE", value))
             return fail(TAGLIB_SHIM_REJECTED, "this format can't hold pictures");
+        if (f->ref->complexProperties("PICTURE").size() < value.size())
+            return fail(TAGLIB_SHIM_REJECTED, "this format can't hold all of these pictures: an APE tag has room for one of each type");
         return ok();
     });
 }

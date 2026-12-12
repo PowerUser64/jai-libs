@@ -98,7 +98,7 @@ Ports to Jai, in [ports/](ports/):
 - **shell:** it's being replaced by a smaller library for running commands and handling text. Programs written for this one will have to change.
 - **soloud:** two bugs of SoLoud's own remain: 3D distance gain is applied twice, and the Doppler effect is reversed.
 - **sqlite:** SQLite itself is solid. The ORM has known bugs, such as dropping `AUTOINCREMENT` when it rebuilds a table, and `u64` values of 2^63 or more that match the wrong rows. Fixes are being written, along with JSON code of its own.
-- **taglib:** only MP3, WAV and FLAC files are tested, and it writes to your files.
+- **taglib:** it writes to your files. All its formats are tested, and a save that fails leaves the file as it was, but a crash or a power cut in the middle of one can still break it.
 - **testkit:** it will change when the new build system takes over the tests.
 
 Published packages can be older than this table. Those of box2d, kbtextshape and ffmpeg still have wrong callback types in their raw C modules.

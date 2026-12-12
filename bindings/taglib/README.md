@@ -72,7 +72,7 @@ Everything from `#import "taglib"`. The doc comments in [module.jai](module.jai)
 | `open_tag_file(path, audio = .AVERAGE)` | Opens by path, UTF-8 on every platform. Opens for writing where allowed, otherwise read-only (`file.read_only`) |
 | `open_tag_memory(data, audio = .AVERAGE)` | Opens a copy of bytes in memory; `save` changes the copy, which `bytes(file)` returns |
 | `close(*file)` | Frees it, without saving. Safe twice, and on a zero or failed value |
-| `file.format` | `.MPEG`, `.FLAC`, `.OGG_VORBIS`, `.MP4`, `.WAV`, ...: what TagLib recognised |
+| `file.format` | `.MPEG`, `.FLAC`, `.OGG_VORBIS`, `.MP4`, `.WAV`, ...: what the file's contents are |
 | `tags(file)`, `free_tags(*t)` | The basic tag: `title`, `artist`, `album`, `comment`, `genre`, `year`, `track` |
 | `set_title`, `set_artist`, `set_album`, `set_comment`, `set_genre`, `set_year`, `set_track`, `set_tags` | Change the basic tag |
 | `properties(file)`, `free_properties(*map)` | Every property, as `it.key` and `it.values` in a `for` loop |
@@ -90,10 +90,11 @@ Things worth knowing:
 
 - **Errors** are a `Taglib_Error` returned last: `kind` to branch on, `message` in temporary storage, `error_text(error)` for one line. A missing file is `.NOT_FOUND`; one this program may not read is `.PERMISSION_DENIED`; one that isn't audio TagLib knows is `.UNSUPPORTED_FORMAT`, whatever its name; a known format that's damaged or truncated is `.INVALID_FILE`; saving a file that could only be opened for reading is `.READ_ONLY`. A zero or closed `Taglib_File` gives `.NOT_OPEN`. Errors never need freeing.
 - **Memory.** TagLib allocates its own state with C++ `new`, and `close` frees it. Everything this module returns is a copy from `context.allocator`, in one allocation per call, so `,, temp` works anywhere, and `free_tags`, `free_properties` or `array_free` releases it, even under another allocator.
-- **Keys** in the property map are upper case and case-insensitive: "TITLE", "ARTIST", "ALBUMARTIST", "TRACKNUMBER", "DATE", "COMPOSER", "LYRICS", "MUSICBRAINZ_TRACKID" and so on. TagLib maps them to each format's frames, atoms or fields, and keeps keys it has no mapping for where the format allows, as ID3v2 `TXXX` frames for example. `tags(file).artist` joins several artists as "Ann / Bo"; `property(file, "ARTIST")` gives them apart.
+- **Keys** in the property map are upper case and case-insensitive: "TITLE", "ARTIST", "ALBUMARTIST", "TRACKNUMBER", "DATE", "COMPOSER", "LYRICS", "MUSICBRAINZ_TRACKID" and so on. TagLib maps them to each format's frames, atoms or fields, and keeps keys it has no mapping for where the format allows, as ID3v2 `TXXX` frames for example. `tags(file).artist` joins several artists as "Ann / Bo", and in MP4 as "Ann, Bo"; `property(file, "ARTIST")` gives them apart.
 - **What `save` writes** is TagLib's default for the format. An MP3 gets an ID3v2.4 tag, with text in Latin-1 where it fits and UTF-8 otherwise, and an ID3v1 tag at the end as well, so older players see the basic fields. A WAV gets both RIFF INFO, in UTF-8, and an ID3v2 chunk. A tag left empty is removed.
+- **A save succeeds, or the file is as it was.** See [Writing to people's files](#writing-to-peoples-files).
 - **Paths** are UTF-8 everywhere. On Windows they're converted to UTF-16 for `CreateFileW`, so any file name works.
-- **Lenience.** TagLib reads what it can. A WAV cut short still opens, with whatever audio properties its header gives, rather than failing; a truncated FLAC or one with no metadata fails with `.INVALID_FILE`.
+- **Lenience.** TagLib reads what it can. A WAV cut short still opens, with whatever audio properties its header gives, rather than failing, and saving it corrects the size that its audio claims to have; a truncated FLAC or one with no metadata fails with `.INVALID_FILE`.
 - **Not included:** TagLib's tracker formats (MOD, S3M, IT, XM), for license reasons given below, and zlib, so the rare ID3v2 frames stored compressed come back empty. Everything else TagLib reads is here.
 - **Logging.** TagLib is built with `NDEBUG`, so its debug messages are compiled out and it prints nothing. This module logs nothing.
 - **Threads.** One `Taglib_File` per thread. Separate files may be used on separate threads.
@@ -115,6 +116,38 @@ There's nothing for ID3v2 frames or MP4 atoms as such beyond what the property m
 
 There's no shared build of the archive, so TagLib can't be called from `#run`. `,no_dll` keeps `#run` from silently loading a system `libtag` instead.
 
+## Formats
+
+| Format | Tag | Reads | Writes | What's different |
+|---|---|:---:|:---:|---|
+| MP3, MP2, AAC (ADTS) | ID3v2.4 and ID3v1, APEv2 if it's there | ✅ | ✅ | |
+| FLAC | Vorbis comments | ✅ | ✅ | |
+| Ogg Vorbis, Opus, Speex, Ogg FLAC | Vorbis comments | ✅ | ✅ | |
+| MP4: M4A with AAC or ALAC | iTunes' atoms | ✅ | ✅ | Pictures have no type or description. AAC's length includes the encoder's delay. A fragmented file's length is 0 |
+| WMA (ASF) | ASF's attributes | ✅ | ✅ | One artist, title and comment: several are joined with " / ". Keys that TagLib has no ASF name for are `.REJECTED` |
+| WAV | RIFF INFO and ID3v2.4 | ✅ | ✅ | |
+| AIFF, TrueAudio, DSF | ID3v2.4 | ✅ | ✅ | |
+| DSDIFF | ID3v2.4, and title and artist in its own chunks if they're Latin-1 | ✅ | ✅ | |
+| WavPack, Monkey's Audio, Musepack (SV7, SV8) | APEv2 | ✅ | ✅ | Pictures have no MIME type, and there's one of each picture type |
+| Matroska, WebM | Matroska's tags and attachments | ✅ | ✅ | Pictures have no type. TagLib doesn't take FFmpeg's `ALBUM` and `DATE` for `album` and `year`; they're in `properties(file)`. A title outside the tags, where FFmpeg puts it, can't be removed, only replaced |
+| Shorten | none | ✅ | ❌ | Audio properties only. `file.read_only` is true |
+
+All of them have the basic tag, the property map, pictures and audio properties, except Shorten.
+
+## Writing to people's files
+
+TagLib's own file stream doesn't check whether a write worked: on a full disk, a tag that grew could push the audio along and lose its end, and the save still reported success. Here TagLib writes through a stream of ours, [tools/edit_stream.h](tools/edit_stream.h), which notes the changes and puts them into the file once TagLib has finished:
+
+- **No room:** the room that the file grows by is written first. If there isn't enough, `save` fails with `.IO`, and the file is as it was. Once there's room, the same `save` works.
+- **A write that fails later,** for any reason: everything already done is undone, and `save` fails. Should undoing fail as well, the error says that the file is damaged.
+- **What TagLib got wrong:** what it's about to write is opened again first. If that isn't the same format with the same texts, nothing is written.
+- **The wrong extension:** the contents decide. An M4A called `.mp3` is an MP4, and a picture called `.mp3` is `.UNSUPPORTED_FORMAT`.
+- **A file that something else has changed** since it was opened isn't written to.
+
+The file is changed in place, so its links, owner, permissions and attributes stay. The price is that a crash or a power cut in the middle of a save can still break the file. Full disks were tried on tmpfs. On file systems that write changed data to a new place (btrfs, ZFS, APFS), a full disk was not tried.
+
+Some faults of TagLib 2.3.2 are worked around in [tools/taglib_shim.cpp](tools/taglib_shim.cpp), where each is described. The worst: saving an MP4 twice through one handle broke it, fragmented MP4s with absolute positions lost their audio, and tags were put into the middle of a Matroska file with FLAC in it.
+
 ## Platforms
 
 | Platform | Status |
@@ -126,7 +159,16 @@ There's no shared build of the archive, so TagLib can't be called from `#run`. `
 
 ## How it was checked
 
-All the media is made in the tests, byte by byte from the specifications, in [tests/media.jai](tests/media.jai): MPEG-1 Layer III frames of silence with a Xing header, ID3v2.4 tags, WAV files with LIST/INFO chunks, and FLAC files with STREAMINFO, VORBIS_COMMENT and one verbatim frame with its CRC-8 and CRC-16. Nothing is downloaded or committed.
+**All formats** are tested in [tests/formats.jai](tests/formats.jai), with 19 files of 0.1 to 5 KB in [tests/files.jai](tests/files.jai). [tools/test_files.py](tools/test_files.py) made them with FFmpeg and flac, or from the specifications where neither can write the format, and mutagen or FFmpeg tagged them. The Monkey's Audio and Shorten files are silence, and the Musepack, DSF and DSDIFF ones hold noise, so for Musepack only the headers and the framing are real.
+
+- **Reading:** the tags, the picture and the audio properties, against what went in.
+- **Writing:** a long title with letters from everywhere, several artists, a small and a 70 KB picture, then short tags, then none, and again, on disk, through a new handle each time and through one that stays open. [tests/containers.jai](tests/containers.jai) reads the result without TagLib. It checks sizes, Ogg's checksums and page numbers, and the places that MP4 and Matroska files store of their own parts, and that the audio is the same bytes as before.
+- **What must not happen:** wrong names, files cut off at 19 places, read-only files, no room to grow (a limit on file sizes, on Linux and macOS), and two handles on one file.
+- **The stream,** whenever the archive is built, on every platform: [tools/edit_stream_test.cpp](tools/edit_stream_test.cpp) makes every write of 800 saves fail in turn, and then the undo's writes too.
+- **By other programs,** by hand on linux-x64: `test_files.py check` had FFmpeg 9.1 and mutagen 1.48.1 read 54 files that this binding wrote. FFmpeg found the same audio packets at the same times, or for Monkey's Audio and Musepack, the bytes before the tag were the same, and the texts and pictures were what was written.
+- **A full disk,** by hand: a 1 MB tmpfs without room, with 19 files of 13 formats.
+
+MP3, WAV and FLAC have tests of their own besides. Their media is made in the tests, byte by byte from the specifications, in [tests/media.jai](tests/media.jai): MPEG-1 Layer III frames of silence with a Xing header, ID3v2.4 tags, WAV files with LIST/INFO chunks, and FLAC files with STREAMINFO, VORBIS_COMMENT and one verbatim frame with its CRC-8 and CRC-16. Nothing is downloaded.
 
 - **Reading:** tags written here, in UTF-8, UTF-16 with a byte order mark, and several values to a frame, read through TagLib: basic fields, the property map, `TXXX`, `APIC`, Vorbis comments, RIFF INFO.
 - **Writing:** what TagLib writes, parsed here and checked against the specifications: the ID3v2.4 header, syncsafe sizes, frame IDs and flags, text encodings, `COMM`'s language and description, `APIC`'s MIME type, picture type and data, the ID3v1 tag's fields and genre number, RIFF chunk sizes and padding and INFO's terminating zeros, FLAC's block headers, `VORBIS_COMMENT` and `PICTURE` layouts. The audio after the tags must come through byte for byte.
@@ -139,7 +181,7 @@ By hand, on linux-x64, the test files were also given to other tools: `flac -t` 
 
 ## Maintainers
 
-`tools/build_libs.jai` replaces TagLib's CMake: it downloads the release tarball and utfcpp 4.2.0 (header-only, needed to compile TagLib's `tstring.cpp`, and nowhere else) with pinned SHA-256s, writes the two configuration headers CMake would generate, and compiles TagLib's sources with the shim, eight at a time. It does nothing if the archive exists, unless given `-- force`.
+`tools/build_libs.jai` replaces TagLib's CMake: it downloads the release tarball and utfcpp 4.2.0 (header-only, needed to compile TagLib's `tstring.cpp`, and nowhere else) with pinned SHA-256s, writes the two configuration headers CMake would generate, and compiles TagLib's sources with the shim, eight at a time. It also builds and runs the test of the stream. It does nothing if the archive exists, unless given `-- force`.
 
 | Platform | Needs | Then |
 |---|---|---|
