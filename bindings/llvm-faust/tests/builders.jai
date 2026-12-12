@@ -3,6 +3,7 @@
 // that calls the wrong LLVM builder gives a wrong number.
 #import "Basic";
 #import "Math";
+#import "String";
 #import "Extensions/Testing";
 #import "llvm-faust";
 

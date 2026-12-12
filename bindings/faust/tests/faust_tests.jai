@@ -41,12 +41,12 @@ sine_formula_matches_jai_math :: (t: *Test) {
     expect(compute(*dsp, .[], .[out]));
     for out {
         want := sin(TAU64 * 440.0 * it_index / 48000.0);
-        expect(abs(cast(float64) it - want) < 1.0e-3, tprint("sample %: got %, want %", it_index, it, want));
+        if !assert_that(abs(cast(float64) it - want), less_than(1.0e-3)) print("sample %: got %, want %\n", it_index, it, want);
     }
     // The first samples, where nothing has had time to accumulate.
-    expect(abs(cast(float64) out[0]) < 1.0e-6);
-    expect(abs(cast(float64) out[1] - 0.0575640269) < 1.0e-6);
-    expect(abs(cast(float64) out[2] - 0.1149372) < 1.0e-6);
+    assert_that(abs(cast(float64) out[0]), less_than(1.0e-6));
+    assert_that(abs(cast(float64) out[1] - 0.0575640269), less_than(1.0e-6));
+    assert_that(abs(cast(float64) out[2] - 0.1149372), less_than(1.0e-6));
 } @test
 
 library_oscillator_matches_jai_math :: (t: *Test) {
@@ -57,7 +57,7 @@ library_oscillator_matches_jai_math :: (t: *Test) {
     expect(compute(*dsp, .[], .[out]));
     for out {
         want := sin(TAU64 * 440.0 * it_index / 48000.0);
-        expect(abs(cast(float64) it - want) < 2.0e-3, tprint("sample %: got %, want %", it_index, it, want));
+        if !assert_that(abs(cast(float64) it - want), less_than(2.0e-3)) print("sample %: got %, want %\n", it_index, it, want);
     }
     // Exactly 440 cycles in a second: count rising zero crossings.
     crossings := 0;
@@ -147,7 +147,7 @@ math_functions_run :: (t: *Test) {
         input := float32.[0.5, 0.5];
         out: [2] float32;
         expect(compute(*dsp, .[input], .[out]));
-        expect(abs(cast(float64) out[1] - it.want) < 1.0e-5, tprint("%: got %, want %", it.faust, out[1], it.want));
+        if !assert_that(abs(cast(float64) out[1] - it.want), less_than(1.0e-5)) print("%: got %, want %\n", it.faust, out[1], it.want);
     }
 } @test
 
@@ -591,7 +591,7 @@ interpreter_matches_llvm :: (t: *Test) {
     expect(compute(*a, .[input], .[out_a]));
     expect(compute(*b, .[input], .[out_b]));
     // Two compilers: the same order of operations but not always the same rounding.
-    for out_a expect(abs(it - out_b[it_index]) < 1.0e-5, tprint("sample %: % vs %", it_index, it, out_b[it_index]));
+    for out_a { if !assert_that(abs(it - out_b[it_index]), less_than(1.0e-5)) print("sample %: % vs %\n", it_index, it, out_b[it_index]); }
     expect(out_a[1000] != 0);
 } @test
 

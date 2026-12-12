@@ -47,6 +47,8 @@ else #assert false "faust: no prebuilt library for this OS and CPU";
     faust_dl :: #system_library,link_always "libdl";
     faust_pthread :: #system_library,link_always "libpthread";
     faust_rt :: #system_library,link_always "librt";
+    // The archive calls the C math library. Jacket links it anyway, and the official compiler links only what is named.
+    faust_m :: #system_library,link_always "libm";
 } else #if OS == .MACOS {
     faust_cxx :: #system_library,link_always "libc++";
 } else #if OS == .WINDOWS {
