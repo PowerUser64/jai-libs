@@ -6,9 +6,6 @@
 #import "shell";
 #import,dir "helper";
 
-// A script helper that changes this program's folder, so it has its own import: shell/interp.
-#assert !#exists(script_start);
-
 the_check_on_paths :: (t: *Test) {
     // What keeps the tests below in their own folder. It's only asked here; nothing is removed.
     dir := scratch(t);

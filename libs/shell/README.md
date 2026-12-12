@@ -52,10 +52,10 @@ compile-checked there.
 The process layer runs against a real child process on every platform, including `CreateProcessW`, command-line quoting,
 `.cmd` files and PATHEXT on Windows. See [Differences between platforms](#differences-between-platforms).
 
-**The official Jai compiler:** not tried. The module passes the repository's check for forms known to be rejected there
-(`.github/official-forms`). It needs nothing that only Jacket has. With Jacket it also looks at the Ctrl-C flag of `Extensions/Io` (`interrupts.jai`), and
-[`shell/interp`](#scripts-under-jaic--interp-jacket-only) is for Jacket alone. `tools/translate` finds nothing in the module that the
-official compiler is known to refuse. The tests need Jacket.
+**The official Jai compiler:** tried once, on linux-x64 (round 11, 2026-12-12). All of the module type-checked, both examples compiled and
+linked, and eight tests that start only `/bin/sh` passed. They aren't the ones here: these didn't compile there, for a form in their helper
+that has been changed since. The module needs nothing that only Jacket has. With Jacket it also looks at the Ctrl-C flag of `Extensions/Io`
+(`interrupts.jai`). The tests need a module with the procedures of Jacket's `Extensions/Testing`.
 
 ## Getting it
 
@@ -71,24 +71,9 @@ A file can be run as a script, with no build: `jaic script.jai -interp`, or `./s
 `#!/usr/bin/env -S jaic -interp` (Linux and macOS; `env -S` is in coreutils 8.30 and later). Everything in `shell` works
 there, pipelines, threads and jobs included. The official compiler has no such mode.
 
-Two things about it need help, and `#import "shell"` doesn't include that help, because it changes this program's working
-folder. It's a module of its own, in [interp/](interp/):
-
-```jai
-#import "shell/interp";      // beside #import "shell"; in a script that finds its copy by path: #import,dir "path/to/shell/interp";
-
-main :: () {
-    script_start();          // first
-}
-```
-
-- **The folder.** `jaic` changes to the script's folder before running it. `script_start()` goes back to where the script
-  was started, from `JAI_SHELL_START_DIR` (which the launcher sets) or else the shell's `PWD`. It does nothing in a native build.
-  PowerShell and `cmd.exe` set no `PWD`, so on Windows use the launcher.
-- **Arguments.** `jaic` takes a program's arguments only after `--` (`jaic script.jai -interp -- a b`), so `./script.jai a`
-  fails. The launcher fixes that: build it once, with `jaic interp/jai_script.jai -import_dir .. -o -exe ~/.local/bin/jai-script`,
-  and write `#!/usr/bin/env jai-script`, or run `jai-script script.jai a b`. It passes `-import_dir $JAI_LIBS` when that's
-  set. On Windows, a `.cmd` file holding `@jai-script "%~dpn0.jai" %*` next to the script works too.
+`jaic` changes to the script's folder before running it, so a relative path is taken from there and not from where the script was
+started. And it takes a program's arguments only after `--` (`jaic script.jai -interp -- a b`), so `./script.jai a b` fails. For a command
+that takes arguments, compile it.
 
 ## Commands of your own
 
@@ -351,13 +336,11 @@ Each one runs with no arguments and cleans up after itself.
 `jacket test` and `jacket test --interp`. They cover:
 
 - **Every platform, against a real process** (`tests/processes.jai`). `tests/helper/child.jai` is compiled along
-  with the tests, in a workspace of its own, so no test starts a compiler (but for the two of `interp/`, which is about nothing
-  else), and run as the child: exit codes, arguments with quotes, backslashes, shell syntax, line
+  with the tests, in a workspace of its own, so no test starts a compiler, and run as the child: exit codes, arguments with quotes, backslashes, shell syntax, line
   breaks and non-ASCII text arriving byte for byte, 50 MiB through four processes and a Jai stage, 10 MB captures,
   stdin from text, files and NUL, `>`, `>>`, `2>&1`, `1>&2`, per-command, inherited and cleared environments, the working
   directory, PATH lookup, pipefail, a reader that stops early, timeouts, kills, concurrent jobs, and pipe ends not
   leaking into other children.
-- **Scripts** (`interp/tests/scripts.jai`): `script_start` and the launcher, with real scripts under the interpreter.
 - **Failures** (`tests/failures.jai`): `/dev/full`, a folder as input, few descriptors (set in the test's own child), standard
   handles closed at the start, NULs, timeouts, descriptors given back, `exit_on_error`, `trace`, `die`, `prompt`, colours and
   signals, named pipes, and what's only catching up after a timeout. The tests were checked with 133 mutations of the library on Linux, of which seven
@@ -460,7 +443,7 @@ No outside users yet, so these were made without a transition. From 0.1.0, the f
 
 - **Everything that reads or changes files, this program's folder or environment, or the clock is gone,** the guarded `rm`
   included. [What to use instead](#what-to-use-instead) has a replacement for each.
-- `script_start` is in `shell/interp`, and the launcher is `interp/jai_script.jai`.
+- `script_start` and the launcher for scripts, `jai-script`, are gone: they existed to start `jaic`, and nothing here starts a compiler.
 - A Jai stage whose read or write failed fails the pipeline; before, that was a success. An error a stage returns is
   reported even if its reader had gone.
 - `start` gives an error when nothing could be started, rather than a job that `wait` reports on.

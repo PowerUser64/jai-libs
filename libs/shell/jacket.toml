@@ -3,5 +3,4 @@ entry = "examples/log_grep.jai"
 import-path = [".."]
 
 [test]
-# Not ".": with it, jacket test skips the module nested inside.
-paths = ["../shell", "../shell/interp"]
+paths = ["."]
