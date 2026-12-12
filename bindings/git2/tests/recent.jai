@@ -638,6 +638,50 @@ only_write_writes_the_index_file :: (t: *Test) {
     expect_equal(found, 1);
 } @test
 
+// What's looked at inside an operation is read in a context of its own, whose memory the test's allocator doesn't see. So this
+// asks malloc what's in use, which mustn't grow with the number of operations. Linux only: the code is the same elsewhere.
+#if OS == .LINUX {
+    Mallinfo :: struct {
+        arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost: s32;
+    }
+    mallinfo :: () -> Mallinfo #c_call #foreign libc;
+    libc :: #system_library "libc";
+
+    looking_inside_an_operation_leaks_nothing :: (t: *Test) {
+        pin_temp_dir(t);
+        c := recent_case(t, "recent-leak");
+        defer close(*c.repo);
+        head := head_id(c.repo);
+
+        round :: (t: *Test, c: Recent_Case, head: Git_Oid, after: After) {
+            auto_release_temp();
+            // Every file in the index file's tick, so that all of them are looked at.
+            for string.["f.txt", "g.txt", "main.txt"] set_file_time(t, tprint("%/%", c.path, it), c.time);
+            index := open_index(c.repo);
+            read(*index, force = true);
+            for string.["f.txt", "g.txt", "main.txt"] add_path(*index, it);
+            expect_equal(write(*index).code, Git_Error_Code.OK);
+            close(*index);
+            set_file_time(t, index_path(c), c.time);
+
+            error := do_after(t, c, after);
+            expect(error.code == .OK, tprint("%: %", after, error_text(error)));
+            error = reset(c.repo, head, .HARD);
+            expect(error.code == .OK, error_text(error));
+            cleanup_state(c.repo);
+        }
+
+        for after: After.[.MERGE, .CHERRY_PICK, .REVERT] {
+            for 1..5 round(t, c, head, after);
+            before := mallinfo().uordblks;
+            for 1..40 round(t, c, head, after);
+            growth := mallinfo().uordblks - before;
+            expect(growth < 4096, tprint("%: % bytes leaked in 40 rounds", after, growth));
+            print("%: malloc grew by % bytes over 40 rounds\n", after, growth);
+        }
+    } @test
+}
+
 // ---- Kinds of entries
 
 entries_keep_their_flags :: (t: *Test) {

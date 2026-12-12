@@ -4945,14 +4945,25 @@ forget_time :: (entry: *C.git_index_entry) {
 // For a checkout inside an operation that then writes the index: libgit2 calls it when all the files are written. `payload`
 // is the repository, which is there as long as a rebase keeps this.
 look_after_checkout :: (perfdata: *C.git_checkout_perfdata, payload: *void) #c_call {
+    // Not the caller's context, which may be gone: libgit2 keeps this for as long as the rebase is open. A new one has no
+    // temporary storage, and what's asked for then comes from the heap and is never freed, so this brings its own.
     new_context: #Context;
     push_context new_context {
+        page: [4096] u8 = ---;
+        storage: Temporary_Storage_Paged_Alloc;
+        storage.data = page.data;
+        storage.size = page.count;
+        storage.original_data = page.data;
+        storage.original_size = page.count;
+        storage.overflow_allocator = context.allocator;
+        context.temporary_storage = *storage.base;
+        defer reset_temporary_storage();
+
         index: *C.git_index;
         if C.git_repository_index(*index, cast(*C.git_repository) payload) == 0 {
             look_at_recent_files(index);
             C.git_index_free(index);
         }
-        reset_temporary_storage();
     }
 }
 
