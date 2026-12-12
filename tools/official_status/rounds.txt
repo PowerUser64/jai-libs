@@ -114,5 +114,5 @@ since	dsp	dd8940075bc41f3e	code	What ran sets the CPU's floating-point mode with
 since	audio-plugin	2d6add1d4d7bc855	code	What ran has changes for that compiler that aren't here yet
 since	testkit	d7a5304c73975a38	code	What ran looks for a NaN by its bits, from ci/nan-tests, which isn't here yet
 since	ffmpeg	2df654162856a0c6	code	What ran has changes from ci/round12-bindings, which aren't here yet. Without them nothing of ffmpeg compiles there
-since	git2	f6451e89c67fa391	code	The changes that ran are here now, and the refused line is written another way. That, and fixes to stashes, patches and other operations since, haven't been tried there
+since	git2	49f70ac30be20892	code	The changes that ran are here now, and the refused line is written another way. That, and fixes to stashes, patches and other operations since, haven't been tried there
 since	sqlite	43b6ffd1c89a0956	code	What ran has changes from ci/round12-sqlite, which aren't here yet, and without which nothing of sqlite compiles there. It had the raw module twice, and the code here has it once
