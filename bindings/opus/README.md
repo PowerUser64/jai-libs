@@ -142,7 +142,7 @@ A *writer* has none of that: an OpusHead packet, an OpusTags packet, then audio 
 | linux-x64, linux-arm64, windows-x64 | The `opus` workflow's `vectors` job also decodes the RFC 8251 test vectors (run 48503907263). It hasn't completed on macOS yet: its only macOS run was cancelled |
 | linux-x64 | Also ran locally on Jacket 0.45.0 with the test vectors, and `#run` from the published `.so` |
 
-The archives are published by the `publish-prebuilts` workflow (mode `release`) to this repository's release `opus-1.6.1`, about 0.6 to 1 MB each.
+The archives are published by the `publish-prebuilts` workflow (mode `release`) to this repository's release `opus-1.6.1-1`, about 0.6 to 1 MB each.
 
 ## How it was checked
 
