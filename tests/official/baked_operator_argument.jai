@@ -1,6 +1,7 @@
 // Question: may an operator take its right side baked if it's a constant, `$$b: V`, with V from the left side? And does it see there that a constant of
 // 2^63 or more isn't below zero? The ORM's dynamic filters look for such constants that way. (On Jacket: yes, and yes.)
 #import "Basic";
+#import "String";
 
 ID :: "baked_operator_argument";
 TOP :: 0x8000_0000_0000_0000;
