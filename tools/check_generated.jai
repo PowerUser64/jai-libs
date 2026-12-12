@@ -14,7 +14,7 @@
 #import "String";
 
 // Not regenerated yet: their committed files differ from what Jacket 0.45.0's generator writes. One that no longer differs must leave this list.
-PENDING :: string.["ffmpeg", "git2", "llvm-faust", "sqlite"];
+PENDING :: string.["ffmpeg", "git2", "sqlite"];
 
 File_Before :: struct { path: string; text: string; }
 
