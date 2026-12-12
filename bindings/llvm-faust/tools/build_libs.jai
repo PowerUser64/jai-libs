@@ -83,12 +83,18 @@ main :: () {
         if !libstdcxx libstdcxx = default_libstdcxx();
         print("embedding %\n", libstdcxx);
         merged := tprint("%/merged-%.a", work, platform);
-        merge_with_ar(merged, archives, libstdcxx);
+        // With the rest of GCC's runtime, so that a program links without the C compiler's own libraries, as with the official Jai compiler.
+        runtime := string.[libstdcxx, option("libgcc_eh=", ""), option("libgcc=", "")];
+        if !runtime[1] runtime[1] = compiler_file("libgcc_eh.a");
+        if !runtime[2] runtime[2] = compiler_file("libgcc.a");
+        print("embedding % and %\n", runtime[1], runtime[2]);
+        merge_with_ar(merged, archives, runtime);
         map := tprint("lib/%/cxx_runtime.map", platform);
-        write_rename_map(map, libstdcxx, merged);
+        write_rename_map(map, runtime, merged);
         rename_symbols(map, merged, output);
         file_delete(merged);
         warn_about_glibc_floor(output);
+        check_runtime_is_private(output, runtime);
     } else if is_windows {
         // The objects carry /DEFAULTLIB:msvcprt and MSVCRT and were built /MD, which is what jaic links with.
         args: [..] string;
@@ -147,40 +153,70 @@ upstream_archives :: (lib_dir: string, is_windows: bool) -> [] string {
     return names;
 }
 
-default_libstdcxx :: () -> string {
-    result, out := run_command("cc", "-print-file-name=libstdc++.a", capture_and_return_output = true);
+default_libstdcxx :: () -> string { return compiler_file("libstdc++.a"); }
+
+compiler_file :: (name: string) -> string {
+    result, out := run_command("cc", tprint("-print-file-name=%", name), capture_and_return_output = true);
     path := trim(out);
-    if result.exit_code != 0 || !file_exists(path) die("cc cannot find libstdc++.a (found '%'). Install g++ or pass libstdcxx=<file>", path);
+    if result.exit_code != 0 || !file_exists(path) die("cc cannot find % (found '%'). Install g++, or pass libstdcxx=, libgcc_eh= and libgcc=", name, path);
     return path;
 }
 
 // GNU ar's MRI script: `addlib` keeps every member, including same-named ones. libstdc++.a goes in under a name without
 // a `+`: on ubuntu-22.04 (binutils 2.38) `ar -M` exited 9 until this and the way ar is started changed together. The `+`
 // is a suspicion, not a finding, since the failing runs did not capture ar's error. `run` now shows it if this recurs.
-merge_with_ar :: (output: string, archives: [] string, libstdcxx: string) {
+merge_with_ar :: (output: string, archives: [] string, runtime: [] string) {
     if file_exists(output) file_delete(output);
-    runtime := tprint("%.runtime.a", output);
-    if !copy_file(libstdcxx, runtime) die("cannot copy %", libstdcxx);
-    defer file_delete(runtime);
     script: String_Builder;
     print_to_builder(*script, "create %\n", output);
     for archives print_to_builder(*script, "addlib %\n", it);
-    print_to_builder(*script, "addlib %\nsave\nend\n", runtime);
+    for runtime {
+        copy := tprint("%.runtime%.a", output, it_index);
+        if !copy_file(it, copy) die("cannot copy %", it);
+        print_to_builder(*script, "addlib %\n", copy);
+    }
+    append(*script, "save\nend\n");
     path := tprint("%.mri", output);
     if !write_entire_file(path, builder_to_string(*script)) die("cannot write %", path);
     defer file_delete(path);
     run("sh", "-c", tprint("ar -M < '%'", path));
+    for runtime file_delete(tprint("%.runtime%.a", output, it_index));
 }
 
+// Fails if a name of GCC's runtime is left without PREFIX, needed or defined. The unwinder has to be one copy for everything in the archive: LLVM's JIT tells it
+// about compiled code through __register_frame, and an exception thrown with one copy can't be handled by another.
+check_runtime_is_private :: (archive: string, runtime: [] string) {
+    names: Table(string, bool);
+    defer deinit(*names);
+    for runtime for defined_globals(it) table_set(*names, it, true);
+    if !table_find_pointer(*names, "_Unwind_RaiseException") || !table_find_pointer(*names, "__register_frame") die("no unwinder in %", runtime);
+    renamed_unwinder := false;
+    result, out := run_command("nm", "--format=posix", archive, capture_and_return_output = true);
+    if result.exit_code != 0 result, out = run_command("llvm-nm", "--format=posix", archive, capture_and_return_output = true);
+    if result.exit_code != 0 die("nm failed on %", archive);
+    for line: split(out, "\n") {
+        fields := split(line, " ");
+        if fields.count < 2 || fields[1].count != 1 continue;
+        kind := fields[1][0];
+        if kind >= #char "a" && kind <= #char "z" && kind != #char "w" && kind != #char "v" && kind != #char "u" continue;   // local
+        if table_find_pointer(*names, fields[0]) die("% has % without the prefix %", archive, fields[0], PREFIX);
+        if fields[0] == "_dl_find_object" die("% needs _dl_find_object, from glibc 2.35: embed GCC 11's libgcc_eh.a, as on ubuntu-22.04", archive);
+        if fields[0] == PREFIX_UNWIND && kind == #char "T" renamed_unwinder = true;
+    }
+    if !renamed_unwinder die("% doesn't define %", archive, PREFIX_UNWIND);
+    print("GCC's runtime is in the archive, and private to it\n");
+}
+PREFIX_UNWIND :: #run join(PREFIX, "_Unwind_RaiseException");
+
 // Which symbols get PREFIX:
-//   1. everything libstdc++.a defines, including the personality's `DW.ref.` indirection cell. That cell is a COMDAT
+//   1. everything libstdc++.a, libgcc_eh.a and libgcc.a define, including the personality's `DW.ref.` indirection cell. That cell is a COMDAT
 //      shared by every C++ object in a program, so leaving it would bind our frames to someone else's personality.
 //      Constructors and destructors also get their C5/D5 COMDAT group names: no symbol has such a name, so nm cannot
 //      list them, but a neighbour's group of the same name would otherwise replace ours and leave our renamed C1/C2
 //      symbols undefined.
 //   2. LLVM's few global C symbols that lack an LLVM-ish name, such as `Cleanup` and `EmbedDebug` (cl::opt globals).
 //      Debuggers look up __jit_debug_* by name, so those stay.
-write_rename_map :: (map_path: string, libstdcxx: string, merged: string) {
+write_rename_map :: (map_path: string, runtime: [] string, merged: string) {
     table: Table(string, bool);
     defer deinit(*table);
     lines: String_Builder;
@@ -190,7 +226,8 @@ write_rename_map :: (map_path: string, libstdcxx: string, merged: string) {
         print_to_builder(lines, "% %0%\n", name, PREFIX, name);
     }
     add("DW.ref.__gxx_personality_v0", *table, *lines);
-    for defined_globals(libstdcxx) {
+    add("DW.ref.__gcc_personality_v0", *table, *lines);
+    for library: runtime for defined_globals(library) {
         add(it, *table, *lines);
         for i: 0..it.count - 3 {
             c, digit, next := it[i], it[i + 1], it[i + 2];
