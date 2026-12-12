@@ -27,7 +27,7 @@ The Status column says whether to use a library yet:
 The Official compiler column says how a library did when it was last tried on the official Jai compiler, which has been on Linux x64 only. It's about the code in this repository. Published packages can be older:
 
 - ✅ **Works:** everything that was tried there passed, and it did its main job there, checked against known results. Some tests were skipped, some number checks couldn't have noticed a NaN, and what wasn't tried is listed below for the libraries where it matters.
-- ⚠️ **Partly:** some of it ran, but something failed or didn't compile, or its main job wasn't tried. Or everything passed, but only with a change or an archive that isn't out yet.
+- ⚠️ **Partly:** some of it ran, but something failed or didn't compile, or its main job wasn't tried. Or everything passed, but only with an archive that isn't out yet.
 - ❌ **Not yet:** it, or most of it, didn't compile. Where that has been changed since, the change hasn't been tried there yet.
 - ❔ **Not tried:** nothing of it has run there.
 
@@ -66,7 +66,7 @@ Bindings, in [bindings/](bindings/):
 | [tree-sitter](bindings/tree-sitter/) | 🟢 | ✅ | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars |
 | [vst3](bindings/vst3/) | 🟢 | ✅ | VST3 C API, as Jai types |
 | [whisper](bindings/whisper/) | 🟢 | ✅ | whisper.cpp speech to text |
-| [zstd](bindings/zstd/) | 🟢 | ⚠️ | Zstandard compression |
+| [zstd](bindings/zstd/) | 🟢 | ✅ | Zstandard compression |
 
 Libraries written in Jai, in [libs/](libs/):
 
@@ -85,7 +85,7 @@ Ports to Jai, in [ports/](ports/):
 
 | Library | Status | Official compiler | What it is |
 |---|:---:|:---:|---|
-| [staffpad-timestretch](ports/staffpad-timestretch/) | 🟢 | ⚠️ | StaffPad's time stretching and pitch shifting, from Audacity |
+| [staffpad-timestretch](ports/staffpad-timestretch/) | 🟢 | ✅ | StaffPad's time stretching and pitch shifting, from Audacity |
 
 ### Why some are 🟡 or 🔴
 
@@ -105,10 +105,9 @@ Ports to Jai, in [ports/](ports/):
 
 This says what happened on the official compiler the last time each was tried, which was round 11, on 2026-12-12. Changes made since haven't been tried there.
 
-⚠️, where everything passed, with something that wasn't out then:
+⚠️, where everything passed:
 
-- **blake3**, **box2d** and **kbtextshape:** with archives that weren't published then. Those published before don't link there, or probably don't.
-- **staffpad-timestretch** and **zstd:** with changes that weren't merged then.
+- **blake3**, **box2d** and **kbtextshape:** but with archives that weren't published then. Those published before don't link there, or probably don't.
 
 ⚠️, for another reason:
 
@@ -116,12 +115,12 @@ This says what happened on the official compiler the last time each was tried, w
 - **audio-unit:** Audio Units are for macOS, and it was tried on Linux, so only its declarations were checked.
 - **dsp:** with changes that weren't merged then, one test of 146 failed, by the last bit of a number.
 - **llama:** no model was loaded. Running one is its main job, so this isn't only a limit, as for the libraries with ✅ below.
-- **llvm-faust:** it compiled code and ran it, with an archive that wasn't published then. Two tests failed, because of how they read a number.
+- **llvm-faust:** it compiled code and ran it, with an archive that wasn't published then. Two tests failed, it seems because of how they read a number.
 - **opus:** the library's own tests passed. The test that uses it together with ffmpeg didn't compile.
 - **testkit:** one test failed, because of a number in the test.
 - **uniform:** its answers were right. One test failed, because of how it counted memory.
 
-❌, where little or nothing compiled:
+❌, where little or nothing compiled. What comes after the lines named here isn't known. All but sqlite were tried with archives that weren't published then, and those published before probably don't link there:
 
 - **faust:** because of one line of assembly.
 - **ffmpeg:** because of one number in its raw C module, which everything needs.
