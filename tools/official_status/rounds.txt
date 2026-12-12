@@ -4,8 +4,8 @@
 #     A library's last line counts. A test file that didn't compile has no tests in the counts.
 #     standing: `works` (all of it type-checks, and its tests and examples ran without a failure), `partly`, or `not` (it can't be imported, or most of it doesn't compile).
 #     digest: of the code users import, at the kit's commit: `jaic tools/official_status/status.jai - -digest <the library's folder at that commit, as an absolute path>`.
-# since <library> <digest now> <code or comments> <what differs from the round's code>
-#     For code whose digest is another now. `comments`: nothing else differs, so it still works. The check fails when that's no longer the code here.
+# since <library> <digest now> <what differs from the round's code>
+#     For code whose digest is another now. The check fails when that's no longer the code here.
 # No report of a whole library gave the compiler's version.
 round	sherpa-onnx	8	2026-12-11	linux-x64	5e15280	38	0	10	e4802719e021cc35	works	the published one of 2.0.3-5, with one byte changed	`hello`, `transcribe_file` and `vad` ran, and the clip's text was right. The other four examples were only linked. Skipped: what needs models that weren't there
 round	midi	8	2026-12-11	linux-x64	5e15280	38	0	0	ed62521275aa3f09	works	none	`hello`, `dump_smf` and `write_melody` ran

@@ -60,10 +60,11 @@ it gets to a check, as in `max`. The kit's check of itself has 11 tests of NaNs 
 | `x tests` | The files of `tests/` are one program, as Jacket has them. If that doesn't compile, each file is tried with only the ones it needs. |
 | `x tests: name` | That test failed: the place and the first failed check, or how its process ended. |
 
-**The raw module.** A program that writes `#import "zstd/c"` has to get the module that the library uses, or their types differ on the official compiler. Each binding's `raw.jai` imports it by name if the import path has the same file,
-and by file otherwise. The kit runs that as committed. The line `raw module` at the end of each library counts the programs that use it. The questions `raw_*` use the same file in a library of a few lines, which `assemble.sh` compares with the
-bindings' own: whether a handle passes to the program's import; with a relative import path; with a folder `modules` beside the program; imported by its folder; and that with another version on the import path. On Jacket the import path
-that a program can read lacks what `-import_dir` gave, so there it goes by file, and by file and by name are one module. Round 9 tried other forms, and one like this, which compared no files.
+**The raw module.** A program that writes `#import "zstd/c"` has to get the module that the library uses, or their types differ on the official compiler. There each binding's `raw.jai` imports it by name if the import path leads to the
+binding's own folder, and by file otherwise. On Jacket it always goes by file, where that's the same module. The kit runs it as committed. The line `raw module` at the end of each library counts the programs that use it. The questions
+`raw_*` have the same file in a library of a few lines, which `assemble.sh` compares with the bindings' own: whether a handle passes to the program's own import, with a relative import path, with a folder `modules` beside the program, and
+through a link; and the library imported by its folder, alone and with a copy, another version or a file `c.jai` on the import path. `raw_by_folder_and_on_the_path` is expected to fail there, and says what the choice costs
+([RAW_MODULES.md](../../../docs/RAW_MODULES.md)). `import_path_in_run` says whether `#run` sees the folders of `-import_dir`: if not, the library can't go by name. Round 9 tried a form like this one, which didn't compare folders.
 
 **Time.** A test gets 60 seconds, and 15 in the plugin stage. After two tests of a program that don't end, the rest of that program is skipped. A request's `run_libs.sh` limits each library as a whole.
 

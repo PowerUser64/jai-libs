@@ -691,8 +691,8 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
   same file, have different types: "Type mismatch. Type wanted: *Handle (...c/module.jai:1); type given: *Handle (...c/module.jai:1)." (question
   `same_module_twice`.) `#import,dir "../c"` from a test gave the same error in sherpa-onnx and blake3.
 - **Jacket:** one module, and `docs/MAKING_BINDINGS.md` tells users to rely on that.
-- **Instead:** import the raw module by name if the import path has it, and by file otherwise. **Verified (official compiler library trial report, round 9, 2026-12-12, linux-x64; questions `raw_find_*`, and blake3's and ggml's tests).** Every binding's
-  `raw.jai` does that. Of the other forms, by name alone stops a program that imports the binding by its folder, and `#import,dir "c"` is another module than the one by name. See [RAW_MODULES.md](RAW_MODULES.md).
+- **Instead:** import the raw module by name if the import path leads to the same folder, and by file otherwise. **Verified (official compiler library trial report, round 9, 2026-12-12, linux-x64; questions `raw_find_*`, and blake3's and ggml's tests).** Every binding's
+  `raw.jai` does that, on the official compiler only: Jacket goes by file. The comparison of folders hasn't run there. Of the other forms, by name alone stops a program that imports the binding by its folder, and `#import,dir "c"` is another module than the one by name. See [RAW_MODULES.md](RAW_MODULES.md).
 - **Verified (round 7, question `raw_module_alias`):** another name for the same constant, `Sherpa_C :: C;`, is the same module.
 
 ### 37. Module names with a slash: UNKNOWN, probably OK
