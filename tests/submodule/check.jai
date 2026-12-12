@@ -691,9 +691,9 @@ no_network_route :: (project: string) {
 
 main :: () {
     args := get_command_line_arguments();
-    if args.count < 2 { print("give an empty scratch folder\n"); exit(2); }
+    if args.count < 2 || args.count > 3 || (args.count == 3 && args[2] != "new") { print("usage: submodule_check <empty scratch folder> [new]\n"); exit(2); }
     scratch := args[1];
-    new_build = args.count > 2 && args[2] == "new";
+    new_build = args.count == 3;
     set_working_directory(tprint("%../..", #filepath));
     repo := copy_string(get_working_directory());
     project := tprint("%/my project", scratch);
