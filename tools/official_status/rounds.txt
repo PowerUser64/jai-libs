@@ -35,13 +35,13 @@ round	dsp	9	2026-12-12	linux-x64	5a58778	0	0	0	fa3b2090d925ffc0	not	none	`hello`
 round	realtime	9	2026-12-12	linux-x64	5a58778	0	0	0	3ee6ef48f08ffb86	not	none	The library can't be imported
 round	staffpad-timestretch	9	2026-12-12	linux-x64	5a58778	0	0	0	0efb26b57d10b562	not	none	No example or test file compiled
 since	box2d	4b3be8275e25b166	code	Since then callbacks in the raw module have the right type
-since	ggml	10e9e6ab9d66e4ef	code	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there. One C type has another place in the raw module
+since	ggml	6f740797e4dd94c8	code	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there. One C type has another place in the raw module
 since	kbtextshape	8c56c35fd737d550	code	Since then callbacks in the raw module have the right type, and `case` is `_case`
-since	llama	1826f3d21dc6dcca	code	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there. One C type has another place in the raw module
+since	llama	5c1035c9f75fd0b3	code	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there. One C type has another place in the raw module
 since	lv2	b4492a17d7faa578	code	Since then one constant in the raw module is written in another way, with the same value
 since	miniaudio	92541e4a233fb257	code	Since then parameters in the raw module have other names
 since	onnxruntime	547fcf753509ea51	code	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there. Enums in the raw module have more names
-since	sodium	31fc6797cb3d9f5e	code	Since then some constants in the raw module have C's types
+since	sodium	384e80d43d5a0b2d	code	Since then some constants in the raw module have C's types
 since	soloud	35571bd65a3fe2a3	code	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there
 since	tree-sitter	2e46e7ff652b3ef0	code	Since then enums in the raw module have more names
 since	vst3	34b1a4b36ef5ec65	code	Since then some parameters in the raw module have other names
@@ -49,3 +49,5 @@ since	whisper	77578f8040edcc80	code	The round's code also named `libm` for the l
 since	zstd	9c8c83d6026403fa	code	Since then constants in the raw module have C's types, and `continue` is `_continue`
 since	clap	00a797cb329ee24b	comments	Since then only comments have changed
 since	soxr	7a8c4cb5ebabc2ce	comments	Since then only comments have changed
+since	opus	6b689745aca53e92	code	Since then four structs in the raw module say `C_Long` for C's `long`, which is the same type on Linux
+since	rnnoise	90831835ca36b9c1	code	Since then the raw module also offers the name `FILE`
