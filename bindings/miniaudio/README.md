@@ -1,10 +1,20 @@
-# miniaudio for Jai
+# miniaudio
 
-Live audio in and out, with a Jai procedure called on the audio thread for every period: playback, capture and full-duplex devices on WASAPI (Windows), Core Audio (macOS), and PulseAudio, ALSA or JACK (Linux, which reaches PipeWire through its PulseAudio, ALSA or JACK service); device enumeration; latency settings; and decoding of WAV, FLAC and MP3. Built on [miniaudio](https://github.com/mackron/miniaudio) 0.11.26, statically linked.
+Jai bindings for [miniaudio](https://github.com/mackron/miniaudio) 0.11.26, for live audio in and out. A Jai procedure of yours is called on the audio thread for every piece of sound, to play it, record it, or both at once. It also decodes WAV, FLAC and MP3 files. For mixing sounds in a game, [soloud](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/soloud) does more by itself.
+
+**On Linux, playing and recording work:** on real hardware it was tried once, on Linux x64 on 2026-12-11, with [check_hardware](examples/check_hardware.jai), and CI tests it through PulseAudio and ALSA with virtual devices. **On macOS and Windows it has been tested only on devices that miniaudio simulates,** and no real device has been opened.
+
+| Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
+|---|---|
+| **License** | Public domain (Unlicense) or MIT-0, as you choose: [details](#license) |
+| **At run time** | The system's audio libraries, if there are any: [details](#what-it-needs-on-each-platform) |
+| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
 
 ## Quick start
 
-```jai
+This plays a second of A4 through the default device:
+
+```jai,no_run
 #import "Basic";
 #import "Math";
 #import "miniaudio";
@@ -21,11 +31,12 @@ play :: (sine: *Sine, output: [] float, input: [] float, frames: int) {
 }
 
 main :: () {
-    audio, error := open_miniaudio();      // the first audio system that starts here
+    audio, error := open_miniaudio();   // The first audio system that starts here.
     defer close(*audio);
 
     sine: Sine;
-    device, device_error := open_device(*audio, .{kind = .PLAYBACK, playback_channels = 2}, *sine, play);
+    config := Miniaudio_Device_Config.{kind = .PLAYBACK, playback_channels = 2};
+    device, device_error := open_device(*audio, config, *sine, play);
     defer close(*device);
     if device_error.kind != .NONE { print("%\n", error_text(device_error)); return; }
     sine.step = 2 * PI * 440 / device.sample_rate;
@@ -35,94 +46,99 @@ main :: () {
 }
 ```
 
-`jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main` plays a second of A4. [examples/sine.jai](examples/sine.jai) is the same, but plays into the null device unless given `out-loud`.
+```sh
+jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
+```
 
-## Getting it into a project
+## Install
 
-1. Copy `bindings/miniaudio/` into `modules/` beside your program. It needs nothing else.
-2. Or `jaic main.jai -import_dir path/to/jai-libs/bindings`.
-3. Or `jacket dep add https://github.com/PowerUser64/jai-libs --name miniaudio --module bindings/miniaudio`, then `jacket run`.
+You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
-## What you need
+| From | Steps |
+|---|---|
+| A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | `jaic path/to/jai-libs/build.jai -interp -- libs miniaudio` downloads the compiled library. Compile with `-import_dir path/to/jai-libs/bindings` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=miniaudio&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `miniaudio/`, or put `miniaudio/` into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name miniaudio --module bindings/miniaudio --min-release-age 0`, then `jaic modules/miniaudio/build.jai -interp -- libs miniaudio` |
 
-Jacket 0.45.0 and the platform's linker. Nothing else at link time on any platform:
+`--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
-| Platform | Linked | Loaded at run time |
+## API
+
+[module.jai](module.jai) documents each of these.
+
+| Call | What it does |
+|---|---|
+| `open_miniaudio(backends)`, `close(*audio)` | Starts an audio system: the best one, or the first of yours that works |
+| `playback_devices(*audio)`, `capture_devices(*audio)`, `free_devices`, `native_formats(*audio, kind, *info)` | The devices, and their formats |
+| `open_device(*audio, config, user, callback)`, `close(*device)` | Opens a device. Without `audio`, it starts an audio system of its own |
+| `start`, `stop`, `is_started` | |
+| `decode_audio_file(path, channels, sample_rate)`, `decode_audio(bytes, ...)`, `free_decoded_audio` | WAV, FLAC or MP3 as interleaved floats, in the channels and rate that you ask for |
+| `miniaudio_version()`, `backend_name(backend)`, `backend_enabled(backend)`, `error_text(error)` | |
+
+`Miniaudio_Device_Config`, where 0 means the device's own:
+
+| Field | Meaning |
+|---|---|
+| `kind` | `.PLAYBACK`, `.CAPTURE`, `.DUPLEX` for both, or `.LOOPBACK` for what the computer plays |
+| `sample_rate`, `playback_channels`, `capture_channels` | miniaudio converts to what the hardware uses |
+| `period_frames` or `period_ms`, `periods`, `profile` | How much sound at a time, and so the latency |
+| `playback_device`, `capture_device` | From the lists of devices |
+| `exclusive`, `clip`, `silence_output`, `fixed_size_callback`, `flush_denormals` | See `module.jai` |
+
+The opened `Miniaudio_Device` says what it settled on, such as `sample_rate`, `period_frames` and `playback_name`.
+
+**The callback** is `(user: *T, output: [] S, input: [] S, frames: int)`. `S` is `float`, `s16`, `s32` or `u8`, and sets the device's format. Samples are interleaved. `output` is empty when recording, and `input` when playing.
+
+## Good to know
+
+- **The callback runs on miniaudio's own thread,** so share data with it as with any other thread, for example through [realtime](https://github.com/PowerUser64/jai-libs/tree/trunk/libs/realtime). Don't wait or allocate in it. It has a context of its own, with 4 KB of temporary storage that's reset after each call, and the logger that was set at `open_device`.
+- **Without a sound card:** the backend `.NULL` plays into nothing and records silence, in real time. `.NULL_LOOPBACK` gives what a `.DUPLEX` device plays back as its input, for one device at a time. So programs and tests can run their audio code anywhere.
+- **Errors** are a `Miniaudio_Error`, with a `kind` to branch on and a message that names the procedure.
+- **Memory:** lists of devices and decoded audio come from `context.allocator`. miniaudio's own state comes from `malloc`, and `close` frees it. The names in a `Miniaudio_Device` are good until `close`. Closing twice is safe.
+- **Unplugging a device on PulseAudio:** a device that you chose from the list stops calling your callback then, but `is_started` stays true, as miniaudio doesn't notice. If it matters, watch whether the callback still runs. A default device moves to another by itself.
+- **Messages:** on Linux, the ALSA library may print `ALSA lib ...` while devices are looked for. That's harmless. miniaudio's own log isn't passed on.
+
+## What it needs on each platform
+
+| Platform | Linked | Loaded when an audio system starts |
 |---|---|---|
-| Linux | libc's `m`, `pthread`, `dl` | `libpulse`, `libasound` or `libjack`, with `dlopen`, when a context opens. None needs to be installed for the program to start; without them only the null backends work. No development packages needed |
-| macOS | CoreFoundation, CoreAudio, AudioToolbox: part of the OS | nothing (built with `MA_NO_RUNTIME_LINKING`, which Apple's notarization prefers) |
-| Windows | nothing | WASAPI's COM libraries, DirectSound, WinMM, by miniaudio itself |
+| Linux | The C library | PulseAudio, ALSA or JACK, also for PipeWire. A program starts without them, but then has only the null backends |
+| macOS | CoreFoundation, CoreAudio and AudioToolbox, which are part of it | Nothing |
+| Windows | Nothing | WASAPI, DirectSound or WinMM, which are part of it |
 
-`ldd` on a Linux program using it shows only libc and libm.
+No development packages are needed.
 
-## What the standard library has, and why this binding exists
+## Limits
 
-Jacket's stdlib was checked first (0.44.0, `stdlib/`):
-
-- **`Sound_Player`** plays mixed sound effects and streams: output only, through a queue it fills from its own update loop (`audio_output_submit` of 16-bit buffers, `backend.jai`), with no callback of yours on the audio thread, no capture and no duplex. It fixes the rate at 44100 on macOS and Windows and takes 2, 6 or 8 channels only. On Linux it links `libasound` at link time (`#library,system,link_always "asound"`), so a consumer needs ALSA's development library to link.
-- **`Extensions/Audio_Stream`** decodes WAV and Ogg Vorbis files. No devices.
-- **`SDL`** (SDL 2) and **`Extensions/SDL3`** have callback playback and capture, but bind the system's shared SDL (`#library,system "SDL2"`, `#system_library "SDL3"`), which every user would have to install. SDL3's capture and playback streams are separate devices with no shared clock, so it has no full-duplex callback.
-- **`Wav_File`** and **`stb_vorbis`** decode WAV and Vorbis. Nothing in the stdlib reads FLAC or MP3.
-
-So low-latency capture and duplex, with a callback, statically linked and needing nothing installed, needed a binding. miniaudio's decoders are kept for FLAC and MP3 (and WAV, which comes with them); Vorbis is left to the stdlib.
-
-## The API
-
-| | |
+| What | State |
 |---|---|
-| Context | `open_miniaudio(backends: ..Miniaudio_Backend)`, `close(*audio)`, `audio.backend` |
-| Devices | `playback_devices(*audio)`, `capture_devices(*audio)` (each `Miniaudio_Device_Info`: `name`, `is_default`, `id`), `free_devices`, `native_formats(*audio, kind, *info)` |
-| A device | `open_device(*audio, config, user, callback)`, or `open_device(config, user, callback)` on a context of its own; `start`, `stop`, `is_started`, `close` |
-| Its settings | `Miniaudio_Device_Config`: `kind` (`.PLAYBACK`, `.CAPTURE`, `.DUPLEX`, `.LOOPBACK`), `sample_rate`, `playback_channels`, `capture_channels`, `period_frames` or `period_ms`, `periods`, `profile` (`.LOW_LATENCY`, `.CONSERVATIVE`), `exclusive`, `playback_device`, `capture_device`, `clip`, `silence_output`, `fixed_size_callback`, `flush_denormals`. Zeros mean the device's own |
-| What it settled on | `Miniaudio_Device`: `backend`, `format`, `sample_rate`, `playback_channels`, `capture_channels`, `period_frames`, `periods`, `device_sample_rate`, `playback_name`, `capture_name` |
-| Decoding | `decode_audio_file(path, channels, sample_rate)`, `decode_audio(bytes, ...)`: WAV, FLAC, MP3 to interleaved float, converted to the channels and rate asked for; `free_decoded_audio` |
-| Other | `miniaudio_version()`, `backend_name(backend)`, `backend_enabled(backend)`, `error_text(error)` |
+| Real devices | Tried once, on Linux x64: a tone was played and recorded. Not on macOS or Windows |
+| Latency on real devices, exclusive mode, unplugging a real device | Not tested |
+| The backends WASAPI, DirectSound, WinMM, Core Audio and JACK | Not tested with any device |
+| PulseAudio or PipeWire without a default source, as with no microphone | miniaudio 0.11.26 can't give the formats of other sources, and calls an opened one "Capture Device". They record all the same |
+| Encoding, waveforms, and miniaudio's engine, node graph and resource manager | Not in this build |
+| Vorbis | Use the standard library's `stb_vorbis` |
+| `#run` | Not supported |
 
-**The callback** is `(user: *T, output: [] S, input: [] S, frames: int)`, where `S` is `float`, `s16`, `s32` or `u8` and picks the device's format; miniaudio converts to and from whatever the hardware uses. Samples are interleaved. `output` is empty for capture and `input` for playback. It runs on miniaudio's thread, in a new `#Context` with a 4 KB page of temporary storage, reset after each call, and the logger that was current at `open_device`. With `fixed_size_callback` (the default), every call is exactly one period.
+## Examples
 
-**Errors** are `Miniaudio_Error`: a `kind` to branch on (`NOT_OPEN`, `INVALID_ARGUMENT`, `NO_BACKEND`, `NO_DEVICE`, `FORMAT_NOT_SUPPORTED`, `DEVICE_KIND_NOT_SUPPORTED`, `SHARE_MODE_NOT_SUPPORTED`, `DEVICE_IN_USE`, `DEVICE_FAILED`, `FILE`, ...), miniaudio's `code`, and a `message` naming the procedure.
+Run them from this folder, such as `jaic examples/sine.jai -import_dir .. -exe examples/sine.bin && ./examples/sine.bin`.
 
-**Memory:** miniaudio allocates contexts, devices and decoded frames with `malloc`, and `close` frees them. Device lists and decoded audio are copied into `context.allocator`, so `,, temp` works. Names in `Miniaudio_Device` are borrowed until `close`.
-
-**The null backends.** `.NULL` is miniaudio's: it keeps real time with a timer, plays into nothing and captures silence. `.NULL_LOOPBACK` is this binding's (in [tools/shim/jai_miniaudio.c](tools/shim/jai_miniaudio.c)): miniaudio's null device with its read and write wrapped, so what a duplex device plays comes back as its input, a fixed number of frames later. One device at a time, duplex only. Both let a program or a test run its real audio path on a machine with no sound card.
-
-**`#run`:** not supported. There's no shared build, and audio devices call back on threads of their own, which compile-time code can't take.
-
-**Logging:** miniaudio's own log isn't forwarded. On Linux, libasound itself may print `ALSA lib ...` lines to stderr while miniaudio probes devices; they're harmless.
-
-**The raw API** is `C :: #import "miniaudio/c";`: the flat C API of [tools/shim/jai_miniaudio.h](tools/shim/jai_miniaudio.h), not miniaudio's own. miniaudio's structs hold every backend's state in unions, whose layout differs on each platform, so declarations generated from `miniaudio.h` would be right on one platform only. The shim's types are the same everywhere. Everything of miniaudio's is compiled `static` in the archive (`MA_API` is `static`), so its symbols can't clash with another copy of miniaudio in the same program (SoLoud's, for one, which is also hidden).
-
-**Changed after 0.11.26-1:** in the raw module, the parameters `_context` and `device` are `audio_context` and `audio_device`. Only calls that name them have to change: `C.device_close(device = d)` is `C.device_close(audio_device = d)`.
-
-## How it was checked
-
-`jacket test` (26 tests, no sound card needed) runs:
-
-- [tests/null_backend.jai](tests/null_backend.jai): a playback device at 44100 Hz, 3 channels, periods of 441 frames, 2 periods, reporting exactly that; every call exactly 441 frames; the rate judged on every call: never more than three periods ahead of the clock, and back within three periods of where a right device is (one period ahead of the clock since its first call) in the last quarter of the run, which goes on past 1 s, up to 10 s and half a second more, until it is. So a stalled runner, which only makes calls late, can't fail it, while a clock 3% fast or 4% slow does (measured: 25/25 and 15/15 runs failed, and 5% slow 40/40; 2% fast passes); that judgement is also checked on made-up runs; nothing more after `stop`; the callback's temporary storage working. Capture at 16 kHz in s16: silence, in 160-frame periods. Duplex: input and output in the same calls, with the right sample counts. Restarting. Enumeration by name and opening by id. miniaudio's defaults (48000 Hz, stereo, 480 frames low-latency, 4800 conservative). Zero values, double `close`, bad configs and backends, and `.LOOPBACK` refused by the null backend.
-- [tests/loopback.jai](tests/loopback.jai): through `.NULL_LOOPBACK`, a ramp of exact values (multiples of 1/4096) comes back sample for sample, on every channel, in float stereo, s16 mono and s32 with four channels, after exactly two periods (512, 960 and 256 frames); `clip` clamping 3.0 to 1.0 and not when off; a second device refused as in use.
-- [tests/decode.jai](tests/decode.jai): WAVs written in the test, decoded to x / 32768 exactly; mono to stereo; 8 kHz to 16 kHz; a file; junk, empty and missing files refused.
-- The doc examples in [module.jai](module.jai).
-
-A mutation, offsetting the output slice the callback gets by one sample, fails 5 of them.
-
-Locally on linux-x64 (both toolchains of the time: the 0.44.0 release and a source checkout), the tests passed, and enumeration on the real system lists ALSA's devices (this machine's PulseAudio server isn't running, so PulseAudio and JACK fail cleanly). Nothing was played out loud. In a copy of tests/integration/all_bindings.jai with miniaudio added, every binding linked and passed in one program, the loopback ramp included.
-
-### What only real hardware can show
-
-CI runners have no sound devices, so CI proves the API, the callback thread and context, timing on miniaudio's clock, the duplex path and format conversion, on all five platforms, with the null backends. It can't prove that WASAPI, Core Audio, PulseAudio, ALSA or JACK open a real device, the latency they actually reach, behaviour when a device is unplugged, or exclusive mode. To check by hand: `examples/list_devices.bin`, `examples/sine.bin out-loud` and `examples/record.bin 5`, then listen to `record.wav`.
-
-## Platforms
-
-| Platform | Status |
+| Example | What it shows |
 |---|---|
-| linux-x64 | Tests and examples ran here, and in CI |
-| linux-arm64, macos-arm64, macos-x64, windows-x64 | Archives built, and the examples and tests run against them, by publish-prebuilts run 47656138717 (all five green); then miniaudio.yml on all five (run 47657596553). On Jacket 0.45.0, the tests and examples ran on all five in integration run 48505388574 |
+| [sine](examples/sine.jai) | A tone, into the null device. With `out-loud`, through the speakers |
+| [list_devices](examples/list_devices.jai) | The devices of this computer |
+| [record](examples/record.jai) | Records for as many seconds as you say, into `record.wav` |
+| [check_hardware](examples/check_hardware.jai) | With `out-loud`, plays a quiet tone, records it, and says whether it was there |
 
-## Regenerating
+## The raw C API
 
-- `jaic tools/build_libs.jai -interp [-- force]` downloads miniaudio 0.11.26 (checked by SHA-256) and compiles `tools/shim/jai_miniaudio.c`, which includes it, into `lib/<platform>/`. Linux archives here were built with `zig cc -target <cpu>-linux-gnu.2.28` as `cc`, for a glibc 2.28 floor. Left out: the engine, node graph and resource manager (use bindings/soloud for high-level playback), encoding, and waveform generation.
-- `jaic tools/generate.jai -interp` regenerates `c/module.jai` from the shim's header.
+`C :: #import "miniaudio/c"` is a small C API of this binding's own, not miniaudio's, whose structs differ between platforms. It's in `tools/shim/jai_miniaudio.h` [in the repository](https://github.com/PowerUser64/jai-libs/blob/trunk/bindings/miniaudio/tools/shim/jai_miniaudio.h). miniaudio's own names are hidden, so it can't clash with another copy in the same program, such as SoLoud's.
+
+## Testing
+
+The tests play and record on simulated devices and check counts, timing and samples, exactly where they can. On Linux, more tests play through a real PulseAudio server and through ALSA, with virtual devices, and compare what comes back. If you try it on real hardware, [MAINTAINING.md](MAINTAINING.md#trying-it-on-real-hardware) says what's worth checking. It also says how to build the library from source. [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
 
 ## License
 
-miniaudio is in the public domain, or under MIT No Attribution, at your choice, as its `LICENSE` says (copied to [vendor/LICENSE-miniaudio](vendor/LICENSE-miniaudio)); the dr_wav, dr_flac and dr_mp3 code inside it is under the same terms. The shim and this binding are MIT, like the rest of the repository.
+miniaudio, with the decoders in it, is in the public domain, or under MIT No Attribution where that isn't possible, as you choose. Neither asks for anything. The text is in [LICENSE-miniaudio](vendor/LICENSE-miniaudio). The binding's own code is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE).

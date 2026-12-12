@@ -218,7 +218,7 @@ On 2026-12-10 a test called `rm(home, recursive = true, force = true)`, trusting
 
 ## 7. Write the README
 
-It's for someone who knows some Jai and has never heard of this repository. Leave out how we got here, CI run numbers and branches. Aim for at most 150 lines, 200 for a large library, and 100 for one that has only types. [zstd's](../bindings/zstd/README.md) is the model, and [dsp's](../libs/dsp/README.md) for a large one. The sections, in this order, without those that have nothing to say:
+It's for someone who knows some Jai and has never heard of this repository. It says what's the case for somebody who uses the library today, in the present tense: "Windows is untested", not "it was tried only on Linux". Leave out how we got here, plans, dates, CI run numbers and branches. Aim for at most 150 lines, 200 for a large library, and 100 for one that has only types. [zstd's](../bindings/zstd/README.md) is the model, and [dsp's](../libs/dsp/README.md) for a large one. The sections, in this order, without those that have nothing to say:
 
 | Section | What's in it |
 |---|---|
