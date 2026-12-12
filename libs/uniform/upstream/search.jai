@@ -49,13 +49,4 @@ group_names :: (re: *Regexp) -> [] string {
 	return names;
 }
 
-// How many bytes the character at pos takes, or 1 for anything invalid and at the end.
-rune_size :: (text: string, pos: int) -> int {
-	rest := text;
-	rest.data += pos;
-	rest.count -= pos;
-	rune, size := rune_from_string(rest);
-	return max(size, 1);
-}
-
 #import "Basic";

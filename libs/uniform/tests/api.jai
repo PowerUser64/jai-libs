@@ -57,6 +57,9 @@ bad_patterns :: (t: *Test) {
         .{ "x(?=a)", "SYNTAX at 1: not supported: (?=" },
         .{ "x(?P<a-b>c)", "SYNTAX at 1: bad name of a group: (?P<a-b>" },
         .{ "x\xff", "SYNTAX at 0: not UTF-8" },
+        .{ "\xc0\x80", "SYNTAX at 0: not UTF-8" }, // too many bytes for the character, as are the next two
+        .{ "\xe0\x80\x80", "SYNTAX at 0: not UTF-8" },
+        .{ "\xf0\x80\x80\x80", "SYNTAX at 0: not UTF-8" },
         .{ "(?:\\pL{100}){10}", "TOO_LARGE at 0: the pattern is too large" },
     ] {
         re, error := compile_regex(it.pattern);
@@ -121,6 +124,7 @@ replacements :: (t: *Test) {
         .{ "", "abc", "-", "-abc", "-a-b-c-" },
         .{ "", "é日", "-", "-é日", "-é-日-" },
         .{ "\\B", "é日", "-", "-é日", "-é-日-" },
+        .{ "\\B", "aé", "-", "aé-", "aé-" },
         .{ "x*", "abxc", "-", "-abxc", "-a-b-c-" },
         .{ "a*", "baac", "<$0>", "<>baac", "<>b<aa>c<>" },
         .{ "$", "ab", "!", "ab!", "ab!" },

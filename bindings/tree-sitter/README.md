@@ -131,7 +131,7 @@ Things worth knowing:
 - **Refused now:** the `x` flag, a class within a class (`[a-z&&[^b]]`), long names of categories (`\p{Letter}`; write `\pL`), and one repetition after another (`a**`).
 - **`[[a]` is a class of `[` and `a`**, where Rust refused it.
 - **Errors** are `.QUERY_PREDICATE` with the same offset. The text of the reason is new, and says where in the expression it is.
-- **Patterns are limited** to 256 KiB and 100,000 instructions, which makes it safe to load queries from others. See [Patterns from someone else](../../libs/uniform/README.md#patterns-from-someone-else).
+- **Patterns are limited** to 256 KiB and 100,000 instructions, so a query from someone else can't crash or fill memory. It can still be slow on purpose: time grows with the expression's size times the node's. See [Patterns from someone else](../../libs/uniform/README.md#patterns-from-someone-else).
 - **Speed:** one search takes a few hundred nanoseconds instead of about ten. In whole queries that hardly shows: 900,787 captures took 0.66 s before and after.
 
 Checked on the 352 expressions in the `#match?` predicates of 178 query files, from 19 grammar repositories and the Helix and nvim-treesitter editors. Each was tried on 34,642 texts with both engines. The same 13, which use look-around or Vim's syntax, are refused by both. Four of the others gave another answer, for 28 of the 11.7 million pairs, all with `\d` or `\w` and a character beyond ASCII. The captures of 35 query files for ten languages, over their own source files, were the same.

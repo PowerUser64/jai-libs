@@ -37,6 +37,7 @@ worst_patterns :: (t: *Test) {
         .{ "", "[", 250_000, "", true },
         .{ "", "a*", 130_000, "", false },
         .{ "", "(?i)", 65_000, "", false },
+        .{ "", "(?i)", 66_000, "", true }, // longer than a pattern may be, and nothing else
         .{ "", "[ab]", 65_000, "", false },
         .{ "", "x", 300_000, "", true }, // longer than a pattern may be
     ] {

@@ -114,8 +114,10 @@ empty_alternative_first :: (t: *Test) {
     expect_equal(span("(?:a|)*", "aaa"), "0,3");
 } @test
 
-// 14. A string literal made from a reused node had a capacity without memory.
+// 14. A string literal made from a reused node had a capacity without memory, and the next character was written to nowhere. The node of
+// "cd" is reused for the 1, which (?i) keeps out of "abcd", and then for "1234".
 adjacent_literal_groups :: (t: *Test) {
+    expect_equal(span("(?:ab)(?:cd)(?i)1234", "xabcd1234"), "1,9");
     expect_equal(span("(?:ab)(?:cd)efgh", "xabcdefgh"), "1,9");
     expect_equal(span("(?:abc)(?:defghijkl)mnop(?:qr)st", "abcdefghijklmnopqrst"), "0,20");
 } @test
@@ -125,6 +127,10 @@ merged_counts :: (t: *Test) {
     pattern: [..] u8;
     pattern.allocator = temp;
     for 1..33 for c: "a{1000}" array_add(*pattern, c); // 33,000: over 16 bits
+    expect_equal(span(cast(string) pattern, "aaa"), "-");
+    pattern.count = 0;
+    for 1..32 for c: "a{1000}" array_add(*pattern, c);
+    for 1..800 array_add(*pattern, #char "a"); // 32,800, with literal text
     expect_equal(span(cast(string) pattern, "aaa"), "-");
 } @test
 

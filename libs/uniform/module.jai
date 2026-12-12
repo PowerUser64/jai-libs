@@ -204,7 +204,7 @@ next_match :: (re: *Uniform_Regex, text: string, previous: Uniform_Match) -> Uni
         if !found break;
         inside_character := match.start > 0 && match.start < text.count && (text[match.start] & 0xC0) == 0x80;
         if match.start != match.end || (match.start != previous.end && !inside_character) return match;
-        pos = match.start + Engine.rune_size(text, match.start);
+        pos = match.start + 1;
     }
     return .{};
 }

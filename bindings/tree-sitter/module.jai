@@ -32,7 +32,7 @@ C :: #import,file "c/module.jai";
 // libs/uniform of this repository. In a clone, a program needs only bindings/ on its import path, so it's found from here. In a
 // package or a copy, it's beside this folder or elsewhere on the import path.
 #if #run file_exists(tprint("%../../libs/uniform/module.jai", #filepath)) Uniform :: #import,dir "../../libs/uniform";
-else                                                                      Uniform :: #import "uniform";
+else Uniform :: #import "uniform";
 Atomics :: #import "Atomics";
 
 trees_parsed: u64; // For Ts_Tree.serial

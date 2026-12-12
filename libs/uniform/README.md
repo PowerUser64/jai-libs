@@ -87,12 +87,25 @@ A pattern can come from a file or a person you don't trust. It gives a result or
 - A pattern is at most 256 KiB, and compiles to at most 100,000 instructions (or `max_instructions`). Past a limit, the error is `TOO_LARGE`.
 - In the tests, the worst patterns found hold under 200 MB while they compile and search.
 - A search takes at most the number of instructions times the length of the text. That's linear in the text, but the largest patterns are slow:
-  with 100,000 instructions alive, about 2 ms per byte. If others choose the pattern and the text is long, lower `max_instructions`.
+  with 100,000 instructions all in use, 10 to 30 ms per byte, which is hours for a megabyte. If others choose the pattern and the text is long,
+  lower `max_instructions`: the time falls with it.
 
 ## Speed
 
 The engine follows every way through the pattern at once, one byte at a time. RE2 does that only when its faster engines can't be used, and this
-port has none of those. See [Compared with Extensions/Regex](#compared-with-extensionsregex) for numbers.
+port has none of those. Against Jacket's `Extensions/Regex`, which has such engines, on an x64 desktop with `-o`:
+
+| | uniform | Extensions/Regex |
+|---|---|---|
+| Compile `^[A-Z][A-Z\d_]*$` | 2 µs | 48 µs |
+| Compile an alternation of 30 words | 32 µs | 13 µs |
+| Compile `\pL+` | 460 µs | 670 µs |
+| Compile each of 352 patterns from highlight queries, on average | 40 µs | 50 µs |
+| Search one word, the same 352 patterns, on average | 330 ns | 13 ns |
+| Search 1 MB for `(?i)error`, not found | 20 ms | 1.8 ms |
+| Search 1 MB for `[^a-z]\w+$`, not found | 100 ms | 1.2 ms |
+
+So compiling costs about the same, and searching is 10 to 80 times slower, less for an anchored pattern that fails at once. These are from one run on a busy machine, so take them roughly. That's fine for lines, words and file names, and slow for searching gigabytes.
 
 ## What we changed
 
@@ -105,7 +118,7 @@ git diff $(git log --format=%h --diff-filter=A -- libs/uniform/upstream/nfa.jai)
 
 Wrong at `9059cd1`, each with its test in [tests/fixes.jai](tests/fixes.jai) by this number, unless another file is named:
 
-1. `make_rune_cache_key` shifted two bytes before widening them, so classes of characters beyond ASCII could match others: `[\x{800}-\x{81f}\x{850}-\x{85f}]`
+1. `make_rune_cache_key` shifted two bytes before widening them. The first lost all its bits, so classes of characters beyond ASCII could match others: `[\x{800}-\x{81f}\x{850}-\x{85f}]`
    matched U+0840. This is Jacket's reading of `cast(u64)lo << 9`. If the official compiler casts first, it never had this, and the parentheses change nothing there.
 2. `^` searched in `x` failed an assertion, which ended the program.
 3. Compiling took memory quadratic in the number of instructions, within the limit of 100,000: over 4 GB for `{{99}{1000}*` (tests/safety.jai).
@@ -119,7 +132,7 @@ Wrong at `9059cd1`, each with its test in [tests/fixes.jai](tests/fixes.jai) by 
 11. `a**` was accepted, after which `**` in the middle of a pattern could mean anything.
 12. `(?i)[@-A]` didn't match `a`.
 13. `(?:|a)*` took the `a` first. RE2 fixed this after the port was made.
-14. `(?:ab)(?:cd)efgh` could write to memory it didn't have.
+14. `(?:ab)(?:cd)(?i)1234` crashed, writing to memory it didn't have.
 15. `a{1000}` repeated 33 times overflowed 16 bits.
 16. A group that took no part in a match, and an empty match at the end, had no usable position.
 17. `(?<name>...)` was refused. RE2 took only `(?P<name>...)` then.
@@ -136,8 +149,8 @@ for whether there's a match stops at the first sign of one.
 ## How it was checked
 
 - **RE2's exhaustive tests**, as recorded in Go's repository: 107,012 patterns and 11,433,768 searches, all the same. They aren't in this repository.
-- **RE2 itself** (google-re2 1.1.20261208): 60,000 random patterns, half of them junk that RE2 mostly refuses, each over three texts. The answers are the same,
-  groups included, but for patterns over our smaller limit on size, and groups named with letters beyond ASCII. 2,195 classes over every
+- **RE2 itself** (google-re2 1.1.20261208): 250,000 random patterns over three texts each: 90,000 well-formed ones, and 160,000 of junk, of which RE2 refuses most. The
+  answers are the same, groups included, but for 43 patterns: those over our smaller limit on size, such as `\pN{1000}`, and groups named with letters beyond ASCII. 2,195 classes over every
   Unicode character, all the same, with the tables of RE2's Unicode version in place of ours. Ours are the same as RE2's at Unicode 13.0, entry by entry.
 - **`Extensions/Regex`**, whose rules are Rust's: 95,720 replacements, all the same.
 - **In this repository**, `jacket test` compares 5,685 patterns and 383 classes with RE2's answers, recorded in `tests/data/`, and needs no RE2.
