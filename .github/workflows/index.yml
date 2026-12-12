@@ -11,7 +11,7 @@ name: index
 on:
   push:
     branches: [trunk, "ci/no-binaries"]
-    paths: [".github/workflows/index.yml", ".github/index/**", "tests/packages/**"]
+    paths: [".github/workflows/index.yml", ".github/index/**", "tests/packages/**", "!**.md"]
   workflow_dispatch:
     inputs:
       check:

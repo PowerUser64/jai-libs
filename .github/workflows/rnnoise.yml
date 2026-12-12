@@ -2,9 +2,9 @@ name: rnnoise
 on:
   push:
     branches: [trunk, "ci/rnnoise"]
-    paths: ["bindings/rnnoise/**", "libs/testkit/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+    paths: ["bindings/rnnoise/**", "libs/testkit/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
   pull_request:
-    paths: ["bindings/rnnoise/**", "libs/testkit/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+    paths: ["bindings/rnnoise/**", "libs/testkit/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
   workflow_dispatch:
     inputs:
       platforms: {description: "all, no-macos or linux", default: all}

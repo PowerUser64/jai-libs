@@ -4,9 +4,9 @@ name: translate
 on:
   push:
     branches: [trunk, "ci/translator"]
-    paths: ["tools/translate/**", ".github/workflows/translate.yml", ".github/actions/**"]
+    paths: ["tools/translate/**", ".github/workflows/translate.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["tools/translate/**", ".github/workflows/translate.yml", ".github/actions/**"]
+    paths: ["tools/translate/**", ".github/workflows/translate.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

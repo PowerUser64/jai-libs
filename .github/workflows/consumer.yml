@@ -12,7 +12,7 @@ name: consumer
 on:
   push:
     branches: [trunk]
-    paths: ["tests/submodule/**", "tests/example_deps/**", "*/*/examples/*/jai-libs.toml", "bindings/*/tools/build_libs.jai", "libs/*/tools/build_*.jai", "bindings/*/tools/prebuilts.sha256", "bindings/*/tools/fetch.jai", "libs/*/tools/prebuilts.sha256", "libs/*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/actions/**"]
+    paths: ["tests/submodule/**", "tests/example_deps/**", "*/*/examples/*/jai-libs.toml", "bindings/*/tools/build_libs.jai", "libs/*/tools/build_*.jai", "bindings/*/tools/prebuilts.sha256", "bindings/*/tools/fetch.jai", "libs/*/tools/prebuilts.sha256", "libs/*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch:
     inputs:
       platforms: {description: "all, no-macos or linux. Anything but all runs only the submodule and example-deps jobs", default: all}
