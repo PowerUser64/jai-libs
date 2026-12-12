@@ -361,7 +361,7 @@ Git_Repository :: struct {
 open_repository :: (path: string, search_parents := false) -> Git_Repository, Git_Error {
     ensure_initialized();
     repo: Git_Repository;
-    flags: u32 = ifx search_parents then 0 else cast(u32) C.git_repository_open_flag_t.NO_SEARCH;
+    flags: u32 = ifx search_parents then cast(u32) 0 else cast(u32) C.git_repository_open_flag_t.NO_SEARCH;
     code := C.git_repository_open_ext(*repo.handle, temp_c_string(path), flags, null);
     if code < 0 return .{}, make_error(code, "open_repository");
     return repo, .{};
@@ -4584,7 +4584,7 @@ progress_thunk :: (stats: *C.git_indexer_progress, payload: *void) -> s32 #c_cal
         keep_going = cb.progress_call(cb.progress_proc, cb.progress_user, p);
         if !keep_going state.cancelled = true;
     }
-    return ifx keep_going then 0 else cast(s32) Git_Error_Code.USER;
+    return ifx keep_going then cast(s32) 0 else cast(s32) Git_Error_Code.USER;
 }
 
 credentials_thunk :: (out: **C.git_credential, url: *u8, username_from_url: *u8, allowed_types: u32, payload: *void) -> s32 #c_call {

@@ -1129,7 +1129,7 @@ start_refusing_server :: (server: *Refusing_Server) {
     assert(server.listener != Socket.INVALID_SOCKET);
     assert(Socket.bind(server.listener, "127.0.0.1", 0) == 0);
     assert(Socket.listen(server.listener, 8) == 0);
-    length: Socket.socklen_t = size_of(Socket.sockaddr_in);
+    length := cast(Socket.socklen_t) size_of(Socket.sockaddr_in);
     assert(Socket.getsockname(server.listener, cast(*Socket.sockaddr) *server.address, *length) == 0);
     server.port = cast(int) Socket.ntohs(server.address.sin_port);
     server.thread.data = server;
@@ -1140,7 +1140,7 @@ start_refusing_server :: (server: *Refusing_Server) {
 stop_refusing_server :: (server: *Refusing_Server) {
     client := Socket.socket(Socket.AF_INET, .SOCK_STREAM, .TCP);
     defer Socket.close_and_reset(*client);
-    Socket.connect(client, cast(*Socket.sockaddr) *server.address, size_of(Socket.sockaddr_in));
+    Socket.connect(client, cast(*Socket.sockaddr) *server.address, cast(Socket.socklen_t) size_of(Socket.sockaddr_in));
     Socket.send(client, "STOP".data, 4, cast(Socket.MSG) 0);
     Thread.thread_is_done(*server.thread, -1);
     Thread.thread_deinit(*server.thread);
