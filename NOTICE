@@ -27,6 +27,9 @@ each library is under.
   them. These carry the terms of the Faust library functions they use, listed in the NOTICE beside each example.
 - jacket/, a submodule pointing at Jacket's source: AGPL-3.0-or-later with a runtime library exception, its standard
   library also available under MIT or Apache-2.0, as its own license files say.
+- Float conversion in bindings/sqlite/orm/json/floats.jai, which is ported from Drachennest (Copyright 2020 Alexander Bolz) and
+  fast_float (Copyright (c) 2021 The fast_float authors), both under the Boost Software License 1.0. The file says which parts, and the license texts are in
+  bindings/sqlite/vendor/licenses/.
 - Any other file with its own license header or notice.
 
 Nothing here is legal advice.

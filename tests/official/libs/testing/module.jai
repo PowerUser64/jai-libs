@@ -60,6 +60,11 @@ require_equal :: (got: $T, want: $U, loc := #caller_location) {
     if !expect_equal(got, want, "", loc) testing_finish();
 }
 
+// Records a failure, and carries on.
+fail :: (t: *Test, message := "", loc := #caller_location) {
+    record_failure(ifx message.count then message else "failed", loc);
+}
+
 // Ends the test as skipped, or as failed if a check has already failed.
 skip :: (t: *Test, reason := "") {
     if !failures {
