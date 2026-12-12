@@ -93,7 +93,7 @@ The compiler checks each procedure against the header, and `vtable` asserts that
 
 ## Testing
 
-The tests compare every struct, number, ID and text with what a C compiler gets from the same header, and use an object with two interfaces by COM's rules. They and the example pass in CI on all five platforms. The types of the procedures' parameters can't be compared that way. They were read by hand. [MAINTAINING.md](MAINTAINING.md) has the details, and [CHANGELOG.md](CHANGELOG.md) the changes that can break a program.
+The tests compare every struct, number, ID and text with what a C compiler gets from the same header, and use an object with two interfaces by COM's rules. They and the example pass in CI on all five platforms. The types of the procedures' parameters can't be compared that way. They're checked only by reading them. [MAINTAINING.md](MAINTAINING.md) has the details, and [CHANGELOG.md](CHANGELOG.md) the changes that can break a program.
 
 ## License
 
