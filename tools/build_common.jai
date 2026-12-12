@@ -258,6 +258,36 @@ archive_objects :: (objects: [] string, output: string) {
     run(..args);
 }
 
+// Dies if a finished archive needs something from the C compiler's own runtime library, libgcc. A C compiler adds that when it links, but the
+// official Jai compiler links with lld and doesn't. Asks the `cc` on this machine which names libgcc has, so it's for an archive of this machine's CPU.
+check_needs_no_libgcc :: (archive: string) {
+    names :: (args: ..string) -> [..] string {
+        result, out, err := run_command(..args, capture_and_return_output = true);
+        if result.type != .EXITED || result.exit_code != 0 die("% failed: %", args[0], err);
+        list: [..] string;
+        for line: split(out, "\n") {
+            // `name type [value size]` with -P, and `file[member]:` before each member.
+            found, name := split_from_left(line, " ");
+            if found && name array_add(*list, name);
+        }
+        return list;
+    }
+    result, libgcc := run_command("cc", "-print-libgcc-file-name", capture_and_return_output = true);
+    if result.type != .EXITED || result.exit_code != 0 die("cc -print-libgcc-file-name failed");
+    in_libgcc := names("nm", "-P", "--defined-only", trim(libgcc));
+    if in_libgcc.count < 50 die("only % names in %", in_libgcc.count, trim(libgcc));
+    in_archive := names("nm", "-P", "-g", "--defined-only", archive);
+    missing: [..] string;
+    for names("nm", "-P", "-u", archive) {
+        if array_find(in_libgcc, it) && !array_find(in_archive, it) array_add_if_unique(*missing, it);
+    }
+    if missing.count {
+        file_delete(archive); // so nothing goes on to use it
+        die("% needs % from libgcc, which the official Jai compiler doesn't link", archive, missing);
+    }
+    print("nothing needed from libgcc\n");
+}
+
 // ---- Shared builds for compile-time use ------------------------------------------------------------------------
 
 // The oldest glibc a published Linux `.so` may need. Ubuntu 22.04 has 2.35, and anything newer than the floor here stops

@@ -221,7 +221,7 @@ Only needed when upgrading FFmpeg, or for platforms without an archive. `tools/b
 
 | Platform | Needs |
 |---|---|
-| Linux | `bash`, `make`, a C compiler, `meson`, `ninja`, `pkg-config`, and `nasm` on x64 |
+| Linux | `bash`, `make`, a C compiler, `meson`, `ninja`, `pkg-config`, and `nasm` on x64. FFmpeg's own 128-bit arithmetic is used instead of the compiler's, and on x64 the script checks that nothing is needed from libgcc, which the official Jai compiler doesn't link |
 | macOS | Xcode Command Line Tools, `meson`, `ninja`, `pkg-config`, and `nasm` on x64 |
 | Windows | A Visual Studio developer prompt (`cl`, `link`, `lib`) and MSYS2 at `C:/msys64` (or `-- msys2=<dir>`) with `pacman -S make diffutils pkgconf mingw-w64-x86_64-nasm`, and `pip install meson ninja`. The result is MSVC-linkable, built with `--toolchain=msvc` and `/MD` |
 
