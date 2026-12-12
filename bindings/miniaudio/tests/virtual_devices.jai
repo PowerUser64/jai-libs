@@ -16,11 +16,13 @@ Str :: #import "String";
 
 VIRTUAL_RATE :: 48000;
 
-#if OS == .LINUX {
-    Posix :: #import "POSIX";
-    this_thread :: () -> u64 { return cast(u64) Posix.pthread_self(); }
+#if OS == .WINDOWS {
+    kernel32 :: #system_library "kernel32";
+    GetCurrentThreadId :: () -> u32 #foreign kernel32;
+    this_thread :: () -> u64 { return GetCurrentThreadId(); }
 } else {
-    this_thread :: () -> u64 { return 0; } // never asked: the tests are skipped
+    Posix :: #import "POSIX";
+    this_thread :: () -> u64 { return cast,no_check(u64) Posix.pthread_self(); }
 }
 
 virtual_folder :: () -> string { return environment_variable("MINIAUDIO_VIRTUAL"); }
@@ -29,7 +31,7 @@ Tone :: struct {
     frequencies: [2] float64; // one for each channel
     levels: [2] float64;
     rate: float64;
-    played: int;
+    played: s64;
     calls: s64;
     thread: u64;
 }
@@ -126,7 +128,7 @@ MONITOR :: "Monitor of jai-libs-test";
 OTHER_MONITOR :: "Monitor of jai-libs-other";
 SILENCE :: "jai-libs-silence"; // The default source. miniaudio 0.11.26 can't name any source without one.
 
-Pulse :: struct {
+Devices :: struct {
     audio: Miniaudio_Context;
     sinks, sources: [] Miniaudio_Device_Info;
 }
@@ -145,15 +147,15 @@ virtual_secret :: () -> string {
 // - PULSE_SERVER names the socket in run.sh's own folder. libpulse then tries no other. This is checked before it connects.
 // - A sink of the server is named after the secret in that folder, which only the server from there can know.
 // - All devices are of the kind that's made there.
-open_pulse :: (t: *Test) -> Pulse, bool {
-    p: Pulse;
+open_pulse :: (t: *Test) -> Devices, bool {
+    p: Devices;
     secret := virtual_secret();
     if !expect(secret != "", "no secret in MINIAUDIO_VIRTUAL: nothing is connected to") return p, false;
     if !expect(environment_variable("PULSE_SERVER") == virtual_server(), "PULSE_SERVER isn't run.sh's: nothing is connected to") return p, false;
     error: Miniaudio_Error;
     p.audio, error = open_miniaudio(.PULSEAUDIO);
     if !expect(error.kind == .NONE, error_text(error)) return p, false;
-    listed := list_pulse(t, *p);
+    listed := list_devices(t, *p);
     if !listed return p, false;
     ours := find_virtual(p.sinks, tprint("jai-libs-proof-%", secret)) != null;
     for p.sinks if !Str.begins_with(it.name, "jai-libs-") ours = false;
@@ -166,7 +168,7 @@ open_pulse :: (t: *Test) -> Pulse, bool {
 }
 
 // The devices as they are now, instead of those from before.
-list_pulse :: (t: *Test, p: *Pulse) -> bool {
+list_devices :: (t: *Test, p: *Devices) -> bool {
     free_devices(p.sinks);
     free_devices(p.sources);
     p.sinks, p.sources = .[], .[];
@@ -178,7 +180,7 @@ list_pulse :: (t: *Test, p: *Pulse) -> bool {
     return expect(e1.kind == .NONE, error_text(e1)) && expect(e2.kind == .NONE, error_text(e2));
 }
 
-close_pulse :: (p: *Pulse) {
+close_devices :: (p: *Devices) {
     free_devices(p.sinks);
     free_devices(p.sources);
     close(*p.audio);
@@ -193,9 +195,12 @@ wait_for :: (counter: *s64, at_least: s64) -> bool {
 }
 
 // Plays into `sink` while recording from `source` until there's a second of it, and checks each channel of what came back.
-check_round_trip :: (t: *Test, p: *Pulse, sink: string, source: string, play_rate: int, play_s16: bool, capture_rate: int, capture_s16: bool) {
+check_round_trip :: (t: *Test, p: *Devices, sink: string, source: string, play_rate: int, play_s16: bool, capture_rate: int, capture_s16: bool) {
     tone: Tone;
-    tone.frequencies = .[1000, 1500];
+    // Lower where the rate is converted, as each conversion by straight lines costs level, by the square of the pitch: see
+    // converting_the_rate_costs_level in decode.jai. With WinMM at such rates, several in a row took 1.1% off 1500 Hz. At half the pitch that's a
+    // quarter of it.
+    tone.frequencies = ifx play_rate == VIRTUAL_RATE && capture_rate == VIRTUAL_RATE then float64.[1000, 1500] else float64.[500, 750];
     tone.levels = .[0.5, 0.25];
     tone.rate = cast(float64) play_rate;
     tape: Tape;
@@ -215,7 +220,7 @@ check_round_trip :: (t: *Test, p: *Pulse, sink: string, source: string, play_rat
     defer close(*recorder);
     if !expect(e1.kind == .NONE, error_text(e1)) return;
     if !expect(e2.kind == .NONE, error_text(e2)) return;
-    expect_equal(player.backend, Miniaudio_Backend.PULSEAUDIO);
+    expect_equal(player.backend, p.audio.backend);
     expect_equal(player.playback_name, sink);
     expect_equal(recorder.capture_name, source);
     expect_equal(player.sample_rate, play_rate);
@@ -249,10 +254,39 @@ check_round_trip :: (t: *Test, p: *Pulse, sink: string, source: string, play_rat
     }
 }
 
+check_restarts :: (t: *Test, p: *Devices, sink: *Miniaudio_Device_Info) {
+    tone := Tone.{frequencies = .[1000, 1000], rate = VIRTUAL_RATE}; // silent, as the other tests play into the same sink at the same time
+    device, error := open_device(*p.audio, .{kind = .PLAYBACK, sample_rate = VIRTUAL_RATE, playback_channels = 2, period_ms = 10, playback_device = sink}, *tone, play_tone_f32);
+    defer close(*device);
+    if !expect(error.kind == .NONE, error_text(error)) return;
+    for 1..5 {
+        before := tone.calls;
+        error = start(*device);
+        expect(error.kind == .NONE, error_text(error));
+        expect(wait_for(*tone.calls, before + 10), tprint("round %: % calls in 5 s", it, tone.calls - before));
+        error = stop(*device);
+        expect(error.kind == .NONE, error_text(error));
+    }
+    expect(tone.thread != this_thread());
+}
+
+check_missing_device :: (t: *Test, p: *Devices, sink: *Miniaudio_Device_Info) {
+    tone: Tone;
+    gone := sink.*;
+    id := gone.id.*;
+    gone.id = *id;
+    id.bytes[0] = #char "x"; // of "jai_libs_test", for example
+    device, error := open_device(*p.audio, .{kind = .PLAYBACK, playback_device = *gone}, *tone, play_tone_f32);
+    defer close(*device);
+    expect(error.kind != .NONE, "a sink that isn't there was opened");
+    expect(device.handle == null);
+    expect(error.message.count > 0);
+}
+
 pulseaudio_lists_devices :: (t: *Test) {
     if !virtual_folder() skip(t, "not started by tests/virtual/run.sh");
     p, ok := open_pulse(t);
-    defer close_pulse(*p);
+    defer close_devices(*p);
     require(ok);
     expect_equal(p.audio.backend, Miniaudio_Backend.PULSEAUDIO);
     expect(find_virtual(p.sinks, SINK).is_default);
@@ -278,7 +312,7 @@ pulseaudio_lists_devices :: (t: *Test) {
 pulseaudio_plays_and_records :: (t: *Test) {
     if !virtual_folder() skip(t, "not started by tests/virtual/run.sh");
     p, ok := open_pulse(t);
-    defer close_pulse(*p);
+    defer close_devices(*p);
     require(ok);
     check_round_trip(t, *p, SINK, MONITOR, VIRTUAL_RATE, false, VIRTUAL_RATE, false);
 } @test
@@ -287,7 +321,7 @@ pulseaudio_plays_and_records :: (t: *Test) {
 pulseaudio_converts_formats_and_rates :: (t: *Test) {
     if !virtual_folder() skip(t, "not started by tests/virtual/run.sh");
     p, ok := open_pulse(t);
-    defer close_pulse(*p);
+    defer close_devices(*p);
     require(ok);
     check_round_trip(t, *p, OTHER_SINK, OTHER_MONITOR, 44100, true, 32000, true);
 } @test
@@ -295,39 +329,19 @@ pulseaudio_converts_formats_and_rates :: (t: *Test) {
 pulseaudio_starts_again_on_its_own_thread :: (t: *Test) {
     if !virtual_folder() skip(t, "not started by tests/virtual/run.sh");
     p, ok := open_pulse(t);
-    defer close_pulse(*p);
+    defer close_devices(*p);
     require(ok);
-    tone := Tone.{frequencies = .[1000, 1000], rate = VIRTUAL_RATE}; // silent, as the other tests play into the same sink at the same time
-    device, error := open_device(*p.audio, .{kind = .PLAYBACK, sample_rate = VIRTUAL_RATE, playback_channels = 2, period_ms = 10, playback_device = find_virtual(p.sinks, SINK)}, *tone, play_tone_f32);
-    defer close(*device);
-    require(error.kind == .NONE, error_text(error));
-    for 1..5 {
-        before := tone.calls;
-        error = start(*device);
-        expect(error.kind == .NONE, error_text(error));
-        expect(wait_for(*tone.calls, before + 10), tprint("round %: % calls in 5 s", it, tone.calls - before));
-        error = stop(*device);
-        expect(error.kind == .NONE, error_text(error));
-    }
-    expect(tone.thread != this_thread());
+    check_restarts(t, *p, find_virtual(p.sinks, SINK));
 } @test
 
 // Each way to fail has to be an error rather than a crash or a device that stays silent.
 pulseaudio_refuses_what_isnt_there :: (t: *Test) {
     if !virtual_folder() skip(t, "not started by tests/virtual/run.sh");
     p, ok := open_pulse(t);
-    defer close_pulse(*p);
+    defer close_devices(*p);
     require(ok);
+    check_missing_device(t, *p, find_virtual(p.sinks, SINK));
     tone: Tone;
-    gone := find_virtual(p.sinks, SINK).*;
-    id := gone.id.*;
-    gone.id = *id;
-    id.bytes[0] = #char "x"; // "xai_libs_test"
-    device, error := open_device(*p.audio, .{kind = .PLAYBACK, playback_device = *gone}, *tone, play_tone_f32);
-    defer close(*device);
-    expect(error.kind != .NONE, "a sink that isn't there was opened");
-    expect(device.handle == null);
-    expect(error.message.count > 0);
     loopback, loopback_error := open_device(*p.audio, .{kind = .LOOPBACK}, *tone, play_tone_f32);
     defer close(*loopback);
     expect_equal(loopback_error.kind, Miniaudio_Error_Kind.DEVICE_KIND_NOT_SUPPORTED);
@@ -338,7 +352,7 @@ pulseaudio_refuses_what_isnt_there :: (t: *Test) {
 pulseaudio_device_goes_away :: (t: *Test) {
     if !virtual_folder() skip(t, "not started by tests/virtual/run.sh");
     p, ok := open_pulse(t);
-    defer close_pulse(*p);
+    defer close_devices(*p);
     require(ok);
     // Only now that the server is known, and with its address, so that pactl can't go anywhere else either.
     server := copy_string(tprint("--server=%", virtual_server()));
@@ -349,7 +363,7 @@ pulseaudio_device_goes_away :: (t: *Test) {
     defer free(number);
     plugged := true;
     defer if plugged run_command("pactl", server, "unload-module", number);
-    require(list_pulse(t, *p));
+    require(list_devices(t, *p));
     sink := find_virtual(p.sinks, "jai-libs-unplugged");
     require(sink != null, "the new sink isn't listed");
     tone := Tone.{frequencies = .[1000, 1000], levels = .[0.1, 0.1], rate = VIRTUAL_RATE};
@@ -468,3 +482,111 @@ alsa_plays_and_records_exactly :: (t: *Test) {
     expect_equal(recorded.silent, 480); // the period that miniaudio holds to make every call one period
     expect_equal(recorded.wrong, 0);
 } @test
+
+// ---- A cable ---------------------------------------------------------------------------------------------------------
+
+// A playback device and a recording device that gives back what's played: on Windows and macOS a driver that CI installs when it's asked to
+// (see .github/virtual-cable/), and on Linux a sink of run.sh's. Only with MINIAUDIO_CABLE set. The names of its ends are here and not in the
+// environment, so that nothing that can be heard is ever opened. They're how the names begin, as WinMM cuts them off after 31 characters. With each
+// backend, one after another, as they share the cable.
+#if OS == .WINDOWS {
+    CABLE_BACKENDS :: Miniaudio_Backend.[.WASAPI, .DSOUND, .WINMM];
+    CABLE_SINK   :: "Speakers (VB-Audio Virtual Cabl"; // VB-CABLE
+    CABLE_SOURCE :: "CABLE Output (VB-Audio Virtual ";
+} else #if OS == .MACOS {
+    CABLE_BACKENDS :: Miniaudio_Backend.[.COREAUDIO];
+    CABLE_SINK   :: "jai-libs-cable 2ch"; // BlackHole, built under this name
+    CABLE_SOURCE :: "jai-libs-cable 2ch";
+} else {
+    CABLE_BACKENDS :: Miniaudio_Backend.[.PULSEAUDIO];
+    CABLE_SINK   :: "jai-libs-cable";
+    CABLE_SOURCE :: "Monitor of jai-libs-cable";
+}
+
+Cable :: struct {
+    backend: Miniaudio_Backend;
+    devices: Devices;
+    sink, source: *Miniaudio_Device_Info;
+}
+
+open_cable :: (t: *Test, backend: Miniaudio_Backend) -> Cable, bool {
+    c: Cable;
+    c.backend = backend;
+    #if OS == .LINUX {
+        // The server has to be run.sh's, as for the other tests.
+        ours: bool;
+        c.devices, ours = open_pulse(t);
+        if !ours return c, false;
+    } else {
+        // A cable of one's own can lead to speakers, so only on GitHub's machines.
+        if !expect(environment_variable("RUNNER_ENVIRONMENT") == "github-hosted", "not one of GitHub's machines: nothing is opened") return c, false;
+        error: Miniaudio_Error;
+        c.devices.audio, error = open_miniaudio(backend);
+        if !expect(error.kind == .NONE, error_text(error)) return c, false;
+        if !list_devices(t, *c.devices) return c, false;
+    }
+    for * c.devices.sinks if Str.begins_with(it.name, CABLE_SINK) c.sink = it;
+    for * c.devices.sources if Str.begins_with(it.name, CABLE_SOURCE) c.source = it;
+    if !expect(c.sink != null && c.source != null, "an end of the cable isn't listed: nothing is opened") return c, false;
+    return c, true;
+}
+
+// Playing alone, for systems that don't let a program record. The device asks for as much as it plays, at its own pace.
+check_playing_keeps_time :: (t: *Test, c: *Cable) {
+    tone := Tone.{frequencies = .[1000, 1500], levels = .[0.1, 0.1], rate = VIRTUAL_RATE};
+    device, error := open_device(*c.devices.audio, .{kind = .PLAYBACK, sample_rate = VIRTUAL_RATE, playback_channels = 2, period_ms = 10, playback_device = c.sink}, *tone, play_tone_f32);
+    defer close(*device);
+    if !expect(error.kind == .NONE, error_text(error)) return;
+    expect_equal(device.backend, c.backend);
+    error = start(*device);
+    expect(error.kind == .NONE, error_text(error));
+    // From the first second on, so that what's asked for at once at the start doesn't count.
+    if !expect(wait_for(*tone.played, VIRTUAL_RATE / 2), "half a second wasn't played in 5 s") return;
+    from, began := tone.played, seconds_since_init();
+    if !expect(wait_for(*tone.played, from + 2 * VIRTUAL_RATE), "two seconds weren't played in 5 s") return;
+    rate := (tone.played - from) / (seconds_since_init() - began);
+    error = stop(*device);
+    expect(error.kind == .NONE, error_text(error));
+    log(t, "% frames a second", rate);
+    expect_near(rate, VIRTUAL_RATE, 0.2 * VIRTUAL_RATE);
+}
+
+a_cable_gives_back_what_is_played :: (t: *Test) {
+    if environment_variable("MINIAUDIO_CABLE") != "yes" skip(t, "no virtual cable");
+    for backend: CABLE_BACKENDS {
+        c, ok := open_cable(t, backend);
+        defer close_devices(*c.devices);
+        if !ok continue;
+        run(t, tprint("%_playing_keeps_time", backend), (t: *Test, c: *Cable) { check_playing_keeps_time(t, c); }, *c);
+        run(t, tprint("%_starts_again", backend), (t: *Test, c: *Cable) { check_restarts(t, *c.devices, c.sink); }, *c);
+        run(t, tprint("%_refuses_what_isnt_there", backend), (t: *Test, c: *Cable) { check_missing_device(t, *c.devices, c.sink); }, *c);
+        // Last, as a system that doesn't let a program record may also keep it waiting.
+        run(t, tprint("%_round_trip", backend), (t: *Test, c: *Cable) {
+            check_round_trip(t, *c.devices, c.sink.name, c.source.name, VIRTUAL_RATE, false, VIRTUAL_RATE, false);
+        }, *c);
+        run(t, tprint("%_converts_formats_and_rates", backend), (t: *Test, c: *Cable) {
+            check_round_trip(t, *c.devices, c.sink.name, c.source.name, 44100, true, 32000, true);
+        }, *c);
+    }
+} @test
+
+#if OS == .WINDOWS {
+    // CI runs this before it allows recording. WASAPI says what's wrong, and the other two only that it failed.
+    recording_without_permission_is_a_clear_error :: (t: *Test) {
+        if environment_variable("MINIAUDIO_CABLE") != "refused" skip(t, "only where recording isn't allowed");
+        for backend: CABLE_BACKENDS {
+            c, ok := open_cable(t, backend);
+            defer close_devices(*c.devices);
+            if !ok continue;
+            tape: Tape;
+            device, error := open_device(*c.devices.audio, .{kind = .CAPTURE, capture_channels = 2, capture_device = c.source}, *tape, record_f32);
+            defer close(*device);
+            log(t, "%: %", backend, error_text(error));
+            expect(error.kind != .NONE && device.handle == null, "recording wasn't refused");
+            if backend == .WASAPI {
+                expect_equal(error.kind, Miniaudio_Error_Kind.DEVICE_FAILED);
+                expect(Str.contains(error.message, "Let desktop apps access your microphone"), error.message);
+            }
+        }
+    } @test
+}
