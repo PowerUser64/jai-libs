@@ -151,6 +151,7 @@ libfaust keeps one global compiler state (`gGlobal`) for each compile, and globa
 - `compile_dsp`, `compile_factory`, `create_dsp`, `close` and the other calls that use the factory tables can be made from any thread at any time. They take libfaust's global lock, so compiles run one at a time and block each other for as long as they take.
 - `compute`, `set_param` and `get_param` take no lock and don't allocate (up to 64 channels), so they can run on an audio thread while another thread compiles. One instance must be used by one thread at a time, as with any mutable object, apart from single `float32` parameter writes from a control thread.
 - There's no required order of calls and no init or shutdown call.
+- Don't cancel a thread that compiles, with `pthread_cancel`. libfaust could be left holding its lock, and on Linux its C++ frames belong to the archive's own copy of GCC's runtime, which the system's way of ending a thread doesn't know.
 - `faust_lib_context()` holds the global lock until the end of the block it's called in, and calls that would wipe the state being built in it return an error. Without it, `createLibContext` from one thread would corrupt a compile on another. Scopes don't nest; a second one on a thread fails an assertion. Building a factory from signals or boxes outside a scope returns an error.
 
 ```jai
@@ -179,6 +180,8 @@ libfaust is C++ that uses LLVM's C++ API, so it has to share a C++ runtime with 
 | Windows | MSVC, `/MD` | MSVCRT and msvcprt | `/DEFAULTLIB` directives in the objects |
 
 On Linux, libfaust's own symbols are also prefixed, with `lfaust_`, apart from its C API and anything with LLVM in its name, so its C++ classes (`Node`, `Tree`) and globals can't clash with those of another library. That renaming isn't done on macOS or Windows.
+
+If you build a plugin or another shared library with this, export only its own entry points, for example with a linker version script. Otherwise its `LLVM*` and `lfcxx_*` names are exported too, and where two plugins do that, one can end up calling into the other's copy.
 
 `LLVM*` and `llvm::` names stay global, so you can't link a *different* LLVM into the same program. You can import `llvm-faust` alongside this module: the objects are identical, so whichever archive comes first provides them.
 

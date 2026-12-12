@@ -47,3 +47,5 @@ else #assert false "llvm-faust: no prebuilt library for this OS and CPU";
     llvm_faust_ws2_32 :: #system_library,link_always "ws2_32";
     llvm_faust_ntdll :: #system_library,link_always "ntdll";
 }
+
+#load "runtime_helpers.jai";

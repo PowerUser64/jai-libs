@@ -1,0 +1,91 @@
+// Code that the JIT compiles and that calls GCC's runtime, for what a processor can't do in one instruction. The whole numbers were worked out in Python.
+#import "Basic";
+#import "String";
+#import "Extensions/Testing";
+#import "llvm-faust";
+
+// 128 bits as two halves, the low one first.
+Wide :: struct { low, high: u64; }
+
+wide_numbers_divide :: (t: *Test) {
+    a := Wide.{0x4674edea40003039, 0x4000000c9f2c9cd0};              // 2^126 + 10^30 + 12345
+    b := Wide.{0x3b9aca07, 0x0};                                               // 10^9 + 7
+    minus_a := Wide.{0xb98b1215bfffcfc7, 0xbffffff360d3632f};
+    expect_wide(t, "i128", "%z = udiv i128 %x, %y", "i128", a, b, .{0x5b0ec73106051d47, 0x112e0be98});
+    expect_wide(t, "i128", "%z = urem i128 %x, %y", "i128", a, b, .{0x130c5d48, 0x0});
+    expect_wide(t, "i128", "%z = sdiv i128 %x, %y", "i128", minus_a, b, .{0xa4f138cef9fae2b9, 0xfffffffeed1f4167});
+    expect_wide(t, "i128", "%z = srem i128 %x, %y", "i128", minus_a, b, .{0xffffffffecf3a2b8, 0xffffffffffffffff});
+} @test
+
+// A quadruple-precision number has 112 bits after its first. 1/3 is 1.0101... times 2^-2, so its bits are fives, and the last is rounded down.
+quadruple_precision_computes :: (t: *Test) {
+    one, two, three := Wide.{0, 0x3fff000000000000}, Wide.{0, 0x4000000000000000}, Wide.{0, 0x4000800000000000};
+    third := Wide.{0x5555555555555555, 0x3ffd555555555555};
+    tiny := Wide.{0, 0x3f9b000000000000};   // 2^-100, which 1 + 2^-100 keeps, and a double would lose
+    expect_wide(t, "fp128", "%z = fdiv fp128 %x, %y", "fp128", one, three, third);
+    expect_wide(t, "fp128", "%z = fmul fp128 %x, %y", "fp128", two, three, .{0, 0x4001800000000000});
+    expect_wide(t, "fp128", "%z = fadd fp128 %x, %y", "fp128", one, tiny, .{0x1000, 0x3fff000000000000});
+    expect_wide(t, "fp128", "%s = fadd fp128 %x, %y\n  %z = fsub fp128 %s, %x", "fp128", one, tiny, tiny);
+    expect_wide(t, "fp128", "%c = fcmp olt fp128 %x, %y\n  %z = zext i1 %c to i128", "i128", third, one, .{1, 0});
+    expect_wide(t, "fp128", "%d = fptrunc fp128 %x to double\n  %i = bitcast double %d to i64\n  %z = zext i64 %i to i128", "i128", third, one, .{0x3fd5555555555555, 0});
+    expect_wide(t, "i128", "%z = sitofp i128 %x to fp128", "fp128", .{~cast(u64) 2, ~cast(u64) 0}, one, .{0, 0xc000800000000000});   // -3
+} @test
+
+// GCC 11 has no procedures for these on x64, so the module brings its own.
+short_floats_round_once :: (t: *Test) {
+    // 1 + 2^-11 + 2^-40 is just above the middle between 1 and the next half, 1 + 2^-10. Rounding to a float first would lose the 2^-40, and the tie would go down to 1.
+    expect_half(t, "half", 0x3ff0020000001000, 0x3c01);
+    expect_half(t, "half", 0x3ff0020000000000, 0x3c00);   // the middle itself goes to the even one
+    expect_half(t, "half", 0x40effdffffffffff, 0x7bff);   // just under 65520: the largest half, 65504
+    expect_half(t, "half", 0x40effe0000000000, 0x7c00);   // 65520: infinity
+    expect_half(t, "half", 0xbe70000000000000, 0x8001);   // -2^-24, the smallest
+    // The same for bfloat, which has 7 bits after its first: the middle is 2^-8.
+    expect_half(t, "bfloat", 0x3ff0100000000001, 0x3f81);
+    expect_half(t, "bfloat", 0x3ff0100000000000, 0x3f80);
+} @test
+
+// A module's own procedure is taken, and not the archive's.
+a_programs_own_helper_is_used :: (t: *Test) {
+    own := "define i128 @__udivti3(i128 %a, i128 %b) {\n  ret i128 7\n}\n";
+    expect_wide(t, "i128", "%z = udiv i128 %x, %y", "i128", .{100, 1}, .{3, 1}, .{7, 0}, own);
+} @test
+
+// arm64's atomics can be calls, so that a program chooses the newer instructions at run time.
+arm64_atomics_out_of_line :: (t: *Test) {
+    #if CPU != .ARM64 || OS != .LINUX skip(t, "for arm64 on Linux");
+    expect_wide(t, "i64", "%o = atomicrmw add ptr %a, i64 %y acq_rel\n  %n = load i64, ptr %a\n  %p = cmpxchg ptr %a, i64 %n, i64 5 seq_cst seq_cst\n  %l = load i64, ptr %a\n  %w = zext i64 %l to i128\n  %h = zext i64 %n to i128\n  %s = shl i128 %h, 64\n  %z = or i128 %w, %s",
+                "i128", .{40, 0}, .{2, 0}, .{5, 42}, attributes = "\"target-features\"=\"+outline-atomics,-lse\"");
+} @test
+
+#scope_file
+
+Two_In :: #type (a: *void, b: *void, result: *void) -> void #c_call;
+
+// Compiles `body`, which has %x and %y, loaded from `a` and `b`, and makes %z.
+compute :: (t: *Test, type: string, body: string, result_type: string, a: *void, b: *void, result: *void, before := "", attributes := "") {
+    jit, error := llvm_jit_create();
+    require(error == "", error);
+    defer close(*jit);
+    text := join(before, "define void @f(ptr %a, ptr %b, ptr %r) ", attributes, " {\n  %x = load ", type, ", ptr %a, align 8\n  %y = load ", type, ", ptr %b, align 8\n  ", body,
+                 "\n  store ", result_type, " %z, ptr %r, align 8\n  ret void\n}\n",, temp);
+    m, parse_error := parse_ir(jit.llvm_context, text);
+    require(parse_error == "", parse_error);
+    require(jit_add_module(*jit, *m) == "");
+    f, lookup_error := jit_lookup(*jit, "f", Two_In);
+    require(lookup_error == "", lookup_error);
+    f(a, b, result);
+}
+
+expect_wide :: (t: *Test, type: string, body: string, result_type: string, a: Wide, b: Wide, want: Wide, before := "", attributes := "", loc := #caller_location) {
+    x, y, got := a, b, Wide.{};
+    compute(t, type, body, result_type, *x, *y, *got, before, attributes);
+    expect_equal(got.low, want.low, loc = loc);
+    expect_equal(got.high, want.high, loc = loc);
+}
+
+// `double_bits` as a double, made a half or bfloat.
+expect_half :: (t: *Test, type: string, double_bits: u64, want: u16, loc := #caller_location) {
+    x, got := double_bits, cast(u16) 0;
+    compute(t, "double", join("%z = fptrunc double %x to ", type,, temp), type, *x, *x, *got);
+    expect_equal(got, want, loc = loc);
+}

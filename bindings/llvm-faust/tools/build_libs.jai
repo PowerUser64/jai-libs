@@ -95,6 +95,7 @@ main :: () {
         file_delete(merged);
         warn_about_glibc_floor(output);
         check_runtime_is_private(output, runtime);
+        check_runtime_helpers(output, platform);
     } else if is_windows {
         // The objects carry /DEFAULTLIB:msvcprt and MSVCRT and were built /MD, which is what jaic links with.
         args: [..] string;
@@ -207,6 +208,31 @@ check_runtime_is_private :: (archive: string, runtime: [] string) {
     print("GCC's runtime is in the archive, and private to it\n");
 }
 PREFIX_UNWIND :: #run join(PREFIX, "_Unwind_RaiseException");
+
+// Fails if the archive hasn't every procedure of libgcc that c/runtime_helpers.jai gives to code compiled by the JIT. A program that uses the JIT wouldn't link.
+check_runtime_helpers :: (archive: string, platform: string) {
+    text, ok := read_entire_file("c/runtime_helpers.jai");
+    if !ok die("cannot read c/runtime_helpers.jai");
+    defined: Table(string, bool);
+    defer deinit(*defined);
+    for defined_globals(archive) table_set(*defined, it, true);
+    checked := 0;
+    other_cpu := false;
+    nested := false;
+    for line: split(text, "\n") {
+        // The last block has the declarations: first those for both processors, then x64's, then arm64's.
+        if begins_with(line, "    #if CPU == .X64 {") { nested = true; other_cpu = !ends_with(platform, "x64"); }
+        if nested && begins_with(line, "    } else {") other_cpu = ends_with(platform, "x64");
+        name := trim(line);
+        if !begins_with(name, PREFIX) || other_cpu continue;
+        found, symbol := split_from_left(name, " ");
+        if !found continue;
+        if !table_find_pointer(*defined, symbol) die("% hasn't %, which c/runtime_helpers.jai names", archive, symbol);
+        checked += 1;
+    }
+    if checked < 50 die("only % procedures found in c/runtime_helpers.jai", checked);
+    print("% procedures of libgcc are there for the JIT\n", checked);
+}
 
 // Which symbols get PREFIX:
 //   1. everything libstdc++.a, libgcc_eh.a and libgcc.a define, including the personality's `DW.ref.` indirection cell. That cell is a COMDAT
