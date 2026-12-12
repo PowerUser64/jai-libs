@@ -213,7 +213,7 @@ scale_methods :: () -> Vst3_Methods(Vst3.IPlugViewContentScaleSupportVtbl, Vst3.
     view_unknown(*m, "scale");
     m.setContentScaleFactor = (this: *Vst3.IPlugViewContentScaleSupport, factor: float32) -> Vst3.tresult #c_call {
         v := owner_of(this, Vst3_View, "scale");
-        if factor <= 0 return Vst3.kInvalidArgument;
+        if !is_number(factor) || factor <= 0 return Vst3.kInvalidArgument;
         with_main_context(#code {
             v.scale_factor = factor;
             v.host_scaled = true;

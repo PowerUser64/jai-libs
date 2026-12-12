@@ -65,8 +65,12 @@ finish_block
 float_mode
 free_plugin_struct
 holds_params
+is_number
+is_sample_rate
+is_tempo
 join_runtime_params
 latency_changed
+library_base_name
 load_preset
 load_state
 make_plugin_class
@@ -84,6 +88,7 @@ preset_number
 preset_sets
 preset_uri_name
 preset_value
+ramp_value
 read_param
 report_latency
 request_param
@@ -106,11 +111,13 @@ C (a module)
 PRIVATE_PROPERTY_PLUGIN
 au_codes
 cocoa_view_info
+compile_folder
 factory (a variable)
 factory_interface_version
 factory_view
 view_factory_asm
 view_factory_class_name
+view_factory_object
 write_component_entry
 == audio-plugin/build
 Plugin_Build

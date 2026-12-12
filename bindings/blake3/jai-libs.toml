@@ -3,6 +3,6 @@ archive = "blake3"
 run = ["hello"]
 compile = []
 shared = ["linux-x64"]
-version = "1.8.9-2"
+version = "1.8.9-3"
 license = "CC0-1.0, Apache-2.0 or Apache-2.0 with LLVM exception"
 license_files = ["vendor/licenses/BLAKE3-LICENSE_A2", "vendor/licenses/BLAKE3-LICENSE_A2LLVM", "vendor/licenses/BLAKE3-LICENSE_CC0"]

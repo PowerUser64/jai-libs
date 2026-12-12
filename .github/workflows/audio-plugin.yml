@@ -117,7 +117,7 @@ jobs:
         run: jaic tools/fetch_pluginval.jai -interp
       # The components are installed where the system looks, and the registrar restarted so it finds them at once.
       - name: Validate the Audio Units with auval
-        if: runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
           cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/faust_reverb/Reverb.component examples/synth/Synth.component tests/probe/Probe.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
@@ -178,3 +178,89 @@ jobs:
       - name: Validate the VST3 builds with Steinberg's validator
         if: ${{ !cancelled() }}
         run: jaic tools/run_vst3_validator.jai -interp
+      # What was built and validated above, for trying in a DAW. Only when somebody starts this workflow, so that pushes don't fill the storage. In a tar, as an
+      # artifact's own zip loses the files' permissions.
+      # The last four are the tests' own, which the tests built.
+      - name: Put together the plugins to try by hand
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          mkdir -p plugins/licenses
+          for p in examples/gain/Gain examples/synth/Synth examples/faust_lowpass/Lowpass examples/faust_reverb/Reverb tests/latency/Delay tests/features/Features tests/features/resizing/Resizing tests/features/presets/Presets; do
+            for format in clap vst3 component lv2; do
+              if [ -e "$p.$format" ]; then mkdir -p plugins/$format; cp -R "$p.$format" plugins/$format/; fi
+            done
+            test -e "plugins/clap/$(basename "$p").clap"
+            cp -R "$p-licenses" plugins/licenses/
+          done
+          cp ../../LICENSE plugins/licenses/jai-libs-LICENSE
+          cp ../../NOTICE plugins/licenses/jai-libs-NOTICE
+          cp examples/faust_lowpass/NOTICE plugins/licenses/Lowpass-licenses/Faust-libraries-NOTICE
+          cp examples/faust_reverb/NOTICE plugins/licenses/Reverb-licenses/Faust-libraries-NOTICE
+          echo "https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" > plugins/licenses/source.txt
+          tar -czf plugins.tar.gz plugins
+      - name: Keep them for two weeks
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v4
+        with: {name: "plugins-${{ matrix.plat }}", path: libs/audio-plugin/plugins.tar.gz, if-no-files-found: error, retention-days: 14, compression-level: 0}
+
+  # The official compiler's form of the Audio Unit's view factory (au/export_au.jai): `cc` assembles the class and the linker gets the object. Nobody
+  # can run that compiler on a Mac yet, so this has Jacket take that branch, in this job's own copy, and then opens and drags the
+  # editors through NSBundle as hosts do. It shows that such a class works, not that the official compiler builds one. Only where the
+  # matrix has macOS.
+  au-view-from-an-object:
+    needs: plan
+    if: contains(needs.plan.outputs.matrix, 'macos-arm64')
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: libs/audio-plugin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Get the archives audio-plugin imports
+        working-directory: .
+        run: jaic build.jai -interp -- libs audio-plugin
+      - name: Have Jacket take the official compiler's branch
+        run: |
+          perl -pi -e 's/^#if #exists\(BUILD_OS\) \{$/#if false {/' au/export_au.jai
+          git diff --stat -- au/export_au.jai
+          test "$(grep -c '^#if false {$' au/export_au.jai)" = 1
+      # The test host registers each Audio Unit in its own process, and falls back to the installed copy if it can't.
+      - name: Build and install the Audio Units
+        run: |
+          jaic examples/gain/build.jai -import_dir ..
+          jaic tests/features/presets/build.jai -import_dir ..
+          jaic tests/features/presets/many/build.jai -import_dir ..
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R examples/gain/Gain.component tests/features/presets/Presets.component tests/features/presets/many/Many.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+      # Also when the build failed: whether the object was linked (__objc_classlist is in the library), and where its name went. The byte
+      # before the name is the end of another section, which build_plugin once took for a NUL.
+      - name: What the linker made of the object
+        if: ${{ !cancelled() }}
+        run: |
+          xcrun ld -v 2>&1 | head -3 || true
+          nm examples/gain/.build/Gain/au_view_factory.o || true
+          nm examples/gain/.build/Gain/Gain.dylib | grep -i jai_ || true
+          otool -l examples/gain/.build/Gain/Gain.dylib | awk '$1 == "sectname" { s = $2 } $1 == "segname" { g = $2 } $1 == "addr" { a = $2 } $1 == "size" { print g "," s, a, $2 }' || true
+          perl -0777 -ne 'while (/JaiAUViewFactory[_C]\w*/g) { printf "0x%x %s, before it: %s, after it: %s\n", $-[0], $&, unpack("H*", substr($_, $-[0] > 8 ? $-[0] - 8 : 0, 8)), unpack("H*", substr($_, $+[0], 4)) }' examples/gain/.build/Gain/Gain.dylib || true
+      - name: The class came from the object, and is in the component under its own name
+        run: |
+          nm examples/gain/.build/Gain/au_view_factory.o | grep l_jai_class
+          otool -ov examples/gain/Gain.component/Contents/MacOS/Gain > classes.txt
+          grep JaiAUViewFactoryC classes.txt
+          grep uiViewForAudioUnit:withSize: classes.txt
+      # One at a time: with several names, jacket is content if one of them matches.
+      - name: Open and drag the editors, with the test host
+        run: |
+          jacket test --exact gain_in_every_format
+          jacket test --exact presets_through_the_formats
+          jacket test --exact a_signed_bundle_can_be_built_again
+      - name: The tests built it that way too
+        run: nm examples/gain/.build/Gain/au_view_factory.o | grep l_jai_class
+      - name: Validate it with auval
+        run: |
+          auval -v aufx zamn Jail | tee auval-gain.txt
+          grep -q "AU VALIDATION SUCCEEDED" auval-gain.txt
