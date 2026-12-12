@@ -501,10 +501,20 @@ check_the_kit :: () {
     wrong: [..] string;
     ok_names   := string.["right_expectations", "right_comparisons"];
     skip_names := string.["skips"];
-    fail_names := string.["wrong_number", "wrong_sign", "wrong_string", "wrong_enum", "wrong_array", "wrong_length", "wrong_struct",
-        "wrong_near", "wrong_condition", "fails_then_passes", "required_stops_the_test", "crashes", "asserts",
-        "nan_near", "nan_near_a_nan", "number_near_nan", "nan_tolerance", "nan_equal", "nan_less_than", "nan_at_most", "nan_greater_than", "nan_at_least", "nan_limit", "nan32_less_than",
-        "equal_less_than", "above_at_most", "equal_greater_than", "below_at_least"];
+    // The tests that must fail, by the check that each is of.
+    Group :: struct { check: string; names: [] string; wrong: int; }
+    groups := Group.[
+        .{"expect", string.["wrong_condition", "fails_then_passes"], 0},
+        .{"expect_equal", string.["wrong_number", "wrong_sign", "wrong_string", "wrong_enum", "wrong_array", "wrong_length", "wrong_struct",
+            "nan_equal", "nan_equal_a_nan", "nan_equal_in_an_array", "nan32_equal"], 0},
+        .{"expect_near", string.["wrong_near", "nan_near", "nan_near_a_nan", "number_near_nan", "nan_tolerance", "infinity_near_a_number", "infinity_near_its_negative"], 0},
+        .{"assert_that", string.["nan_less_than", "nan_at_most", "nan_greater_than", "nan_at_least", "nan_limit", "nan32_less_than",
+            "equal_less_than", "above_at_most", "equal_greater_than", "below_at_least"], 0},
+    ];
+    fail_names: [..] string;
+    for groups array_add(*fail_names, ..it.names);
+    array_add(*fail_names, "required_stops_the_test", "crashes", "asserts");
+    everything := false;  // a wrong outcome that's no single check's
     for results {
         if it.name == "nan_in_a_condition" {
             info("kit check: `expect(a < b)` with a NaN % here", ifx it.outcome == .FAIL then "fails, as it should" else "passes");
@@ -514,13 +524,23 @@ check_the_kit :: () {
         if has(ok_names, it.name)   expected = .PASS;
         if has(skip_names, it.name) expected = .SKIP;
         if has(fail_names, it.name) expected = .FAIL;
-        if it.outcome != expected array_add(*wrong, it.name);
+        if it.outcome != expected {
+            array_add(*wrong, it.name);
+            one_check := false;
+            for * g: groups if has(g.names, it.name) { g.wrong += 1; one_check = true; }
+            if !one_check everything = true;
+        }
         if it.name == "wrong_number" info("kit check: a wrong expectation is reported as \"%\"", it.text);
     }
     total := ok_names.count + skip_names.count + fail_names.count + 1;  // and nan_in_a_condition
-    if wrong.count             fail("kit check: % of its own tests had the wrong outcome, first %: don't trust the results below", wrong.count, wrong[0]);
+    if wrong.count             fail("kit check: % of its own tests had the wrong outcome:%: don't trust every result below", wrong.count, joined(wrong));
     else if results.count != total fail("kit check: found % of its own tests, expected %", results.count, total);
     else pass("kit check: % tests ended as they should: % passed, % failed, % skipped", total - 1, ok_names.count, fail_names.count, skip_names.count);
+
+    // run_libs.sh counts the passes that this puts in doubt, by the USED lines of each library.
+    if results.count != total everything = true;
+    if everything info("kit check: in doubt: every result");
+    else for groups if it.wrong info("kit check: in doubt: each PASS of a test that went through %", it.check);
 
     ignored, broken, broken_built := run_test_file("selftest", "does_not_compile");
     if broken.count pass("kit check: a test file with a type error is reported: %", broken);
@@ -637,9 +657,15 @@ try_library :: (l: *Library) {
     }
 }
 
+joined :: (names: [] string) -> string {
+    b: String_Builder;
+    for names print_to_builder(*b, " %", it);
+    return builder_to_string(*b);
+}
+
 report_results :: (label: string, results: [] Test_Result) {
     for r: results {
-        if r.outcome == .PASS      pass("%: %", label, r.name);
+        if r.outcome == .PASS { pass("%: %", label, r.name); report("USED", "%: %:%", label, r.name, r.used); }
         else if r.outcome == .SKIP skipped_step("%: %: %", label, r.name, r.text);
         else                       fail("%: %: %", label, r.name, r.text);
     }
@@ -800,6 +826,7 @@ Test_Result :: struct {
     name: string;
     outcome: Outcome;
     text: string;
+    used: string;   // which of the testing module's checks it went through
 }
 
 // Builds tests/<file>.jai of a staged library with a main program that runs the @test procedure named on its command line, and
@@ -838,7 +865,10 @@ run_test_file :: (library: string, file: string, shared: [] string = .[], left_o
         ran := run_program(test_label, program, it, tprint("%/files", work_folder(tprint("% run", test_label))), timeout_ms = test_timeout_ms);
         if ran.timed_out hung += 1;
         line := "";
-        for text: lines_of(ran.output) if begins(text, "@@lib result ") line = cut(text, 13, text.count - 13);
+        for text: lines_of(ran.output) {
+            if begins(text, "@@lib result ") line   = cut(text, 13, text.count - 13);
+            if begins(text, "@@lib used")    r.used = cut(text, 10, text.count - 10);
+        }
         if begins(line, "pass") && ran.ok        r.outcome = .PASS;
         else if begins(line, "skip ") && ran.ok { r.outcome = .SKIP; r.text = cut(line, 5, line.count - 5); }
         else if begins(line, "fail ") {

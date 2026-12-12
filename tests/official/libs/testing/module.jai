@@ -24,6 +24,7 @@ JAI_LIBS_TESTING :: "jai-libs tests/official/libs/testing";
 
 // Checks `condition`. Returns it.
 expect :: (condition: bool, message := "", loc := #caller_location) -> bool {
+    uses |= .CONDITION;
     if !condition {
         if message.count record_failure(message, loc);
         else             record_failure("the condition is false", loc);
@@ -34,6 +35,7 @@ expect :: (condition: bool, message := "", loc := #caller_location) -> bool {
 // Checks that two values are equal: numbers by value whatever their types, strings by bytes, arrays and structs by what's in
 // them, pointers by address. Returns whether they are.
 expect_equal :: (got: $T, want: $U, message := "", loc := #caller_location) -> bool {
+    uses |= .EQUAL;
     g := got;
     w := want;
     same := values_equal(*g, type_info(T), *w, type_info(U));
@@ -47,13 +49,17 @@ expect_equal :: (got: $T, want: $U, message := "", loc := #caller_location) -> b
 
 // Checks that `got` is within `tolerance` of `want`. NaN is near nothing.
 expect_near :: (got: float64, want: float64, tolerance: float64, loc := #caller_location) -> bool {
-    // Each comparison is the whole condition of an `if`. As values, and inside && and ||, comparisons with a NaN are true on the official
-    // compiler (rounds 8 and 9), and this let every NaN through until round 10.
+    uses |= .NEAR;
+    // A NaN is found by its bits, with integers, before any comparison of floats. On the official compiler `a < b` with a NaN is true as a value and inside && and ||
+    // (rounds 8 and 9), and `if a == b`, which this had in round 10, is most likely true too: the probes nan_form_* ask. Below there's no NaN but the difference of
+    // two infinities of one sign, which are near each other whatever the last comparison says.
     near := false;
-    if got == want near = true;
-    difference := got - want;
-    if difference < 0 difference = -difference;
-    if difference <= tolerance near = true;
+    if !is_nan(got) && !is_nan(want) && !is_nan(tolerance) {
+        near = got == want;
+        difference := got - want;
+        if difference < 0 difference = -difference;
+        if difference <= tolerance near = true;
+    }
     if !near record_failure(tprint("got %, expected % within %", got, want, tolerance), loc);
     return near;
 }
@@ -74,7 +80,8 @@ at_least     :: (limit: $T) -> Matcher { return .{.AT_LEAST, number_of(limit)}; 
 assert_that :: (value: $T, matcher: Matcher, loc := #caller_location) -> bool {
     v := number_of(value);
     limit := matcher.limit;
-    holds := false;  // as in expect_near
+    uses |= .THAT;
+    holds := false;
     words := "";
     if matcher.kind == {
         case .LESS;     words = "less than";    if v < limit  holds = true;
@@ -82,6 +89,8 @@ assert_that :: (value: $T, matcher: Matcher, loc := #caller_location) -> bool {
         case .GREATER;  words = "greater than"; if v > limit  holds = true;
         case .AT_LEAST; words = "at least";     if v >= limit holds = true;
     }
+    if is_nan(v)     holds = false;  // by its bits, as in expect_near
+    if is_nan(limit) holds = false;
     if !holds record_failure(tprint("got %, expected % %", v, words, limit), loc);
     return holds;
 }
@@ -150,6 +159,12 @@ testing_begin :: (folder: string) {
 
 // Prints the result and ends the process: exit code 0 if every check passed, 1 if not.
 testing_finish :: () {
+    // Which checks this test went through. When the kit's check of itself fails for one of them, that says which results are in doubt.
+    print("\n%", USED);
+    if uses & .CONDITION print(" expect");
+    if uses & .EQUAL     print(" expect_equal");
+    if uses & .NEAR      print(" expect_near");
+    if uses & .THAT      print(" assert_that");
     if failures {
         print("\n%fail % %\n", RESULT, failures, first_failure);
         exit(1);
@@ -161,6 +176,10 @@ testing_finish :: () {
 #scope_file
 
 RESULT :: "@@lib result ";
+USED   :: "@@lib used";
+
+Uses :: enum_flags u32 { CONDITION; EQUAL; NEAR; THAT; }
+uses: Uses;
 
 failures: int;
 first_failure: string;
@@ -194,7 +213,12 @@ values_equal :: (a: *void, a_type: *Type_Info, b: *void, b_type: *Type_Info) -> 
     b_info := without_wrapping(b_type);
 
     if is_number(a_info) && is_number(b_info) {
-        if a_info.type == .FLOAT || b_info.type == .FLOAT return read_float(a, a_info) == read_float(b, b_info);
+        if a_info.type == .FLOAT || b_info.type == .FLOAT {
+            a_float := read_float(a, a_info);
+            b_float := read_float(b, b_info);
+            if is_nan(a_float) || is_nan(b_float) return false;  // a NaN equals nothing
+            return a_float == b_float;
+        }
         a_bits, a_negative := read_integer(a, cast(*Type_Info_Integer) a_info);
         b_bits, b_negative := read_integer(b, cast(*Type_Info_Integer) b_info);
         return a_bits == b_bits && a_negative == b_negative;
@@ -258,6 +282,13 @@ number_of :: (value: $T) -> float64 {
     info := without_wrapping(type_info(T));
     assert(is_number(info), "this isn't a number");
     return read_float(*v, info);
+}
+
+// By the bits, with integers alone: the exponent is all ones, and the fraction isn't zero.
+is_nan :: (x: float64) -> bool {
+    y := x;
+    bits := (cast(*u64) *y).*;
+    return (bits & 0x7fff_ffff_ffff_ffff) > 0x7ff0_0000_0000_0000;
 }
 
 read_float :: (p: *void, info: *Type_Info) -> float64 {

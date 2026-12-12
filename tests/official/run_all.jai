@@ -299,6 +299,16 @@ list_probes :: (here: string) {
     add("process_group");
     add("tracking_allocator");
     add("return_invoker_nested");
+    // Round 11: comparisons with a NaN, a form each.
+    add("nan_form_equal");
+    add("nan_form_not_equal");
+    add("nan_form_not_of_equal");
+    add("nan_form_itself");
+    add("nan_form_not_itself");
+    add("nan_form_guarded");
+    add("nan_form_not_guarded");
+    add("nan_form_less");
+    add("nan_is_number_optimized");
 }
 
 #run run_all();
@@ -334,6 +344,8 @@ run_all :: () {
     for probes if is_wanted(it.id, wanted) selected += 1;
     print("=== jai-libs official probes: % of % probes, host OS=% CPU=% ===\n", selected, probes.count, OS, CPU);
 
+    check_driver();
+
     pass, fail, info, noline: int;
     start := seconds_since_init();
     for probe: probes {
@@ -353,9 +365,10 @@ run_all :: () {
 
         compiled, compile_out, compile_err, compile_timed_out := run_command(..command, working_directory = out_dir,
             capture_and_return_output = true, timeout_ms = COMPILE_TIMEOUT_MS);
-        line := last_probe_line(compile_out, probe.id);
-        err_line := last_probe_line(compile_err, probe.id);
-        if !line.count line = err_line;
+        // Everything the probe said, in order: its lines among the compiler's, and all that its program printed.
+        said: [..] string;
+        take_probe_lines(*said, compile_out, probe.id);
+        take_probe_lines(*said, compile_err, probe.id);
 
         built := "";
         if file_exists(exe) built = exe;
@@ -365,16 +378,23 @@ run_all :: () {
         if built.count {
             ran, run_out, run_err, run_timed_out := run_command(built, working_directory = out_dir,
                 capture_and_return_output = true, timeout_ms = RUN_TIMEOUT_MS);
-            run_line := last_probe_line(run_out, probe.id);
-            if !run_line.count run_line = last_probe_line(run_err, probe.id);
-            if run_line.count line = run_line;  // what the program printed replaces what the compile printed
+            before := said.count;
+            take_all_lines(*said, run_out);
+            take_probe_lines(*said, run_err, probe.id);
+            answered := false;
+            for i: before..said.count-1 if is_probe_line(said[i], probe.id) answered = true;
             if run_timed_out             run_text = "timeout";
             else if ran.signal != 0      run_text = tprint("signal %", ran.signal);
             else                         run_text = tprint("%", ran.exit_code);
             program_failed := run_timed_out || ran.signal != 0 || ran.exit_code != 0;
-            if program_failed && !run_line.count
-                line = tprint("FAIL %: the program ended (%) without printing its line", probe.id, run_text);
+            if program_failed && !answered
+                array_add(*said, tprint("FAIL %: the program ended (%) without printing its line", probe.id, run_text));
+            else if run_timed_out || ran.signal != 0
+                array_add(*said, tprint("FAIL %: the program printed its line, and then ended badly (%)", probe.id, run_text));
         }
+        verdict := verdict_of(said, probe.id);
+        line := "";
+        if verdict >= 0 line = said[verdict];
 
         if !line.count {
             line = tprint("NOLINE %: no line printed", probe.id);
@@ -398,6 +418,9 @@ run_all :: () {
         compile_text := ifx compile_timed_out then "timeout" else tprint("%", compiled.exit_code);
         print("% [compile %, exe %, run %]\n", line, compile_text, ifx built.count then "yes" else "no", run_text);
 
+        // What it said beside its verdict. Indented, so that nothing takes these lines for verdicts.
+        for said if it_index != verdict print("    said: %\n", it);
+
         // A FAIL from a probe that starts a child compiler may come with the child's messages.
         if verbose && (compile_timed_out || compiled.exit_code != 0 || begins(line, "NOLINE ") || begins(line, "FAIL ")) {
             print("    --- compiler messages for % (copyrighted or private text: redact as you see fit) ---\n", probe.id);
@@ -416,9 +439,67 @@ is_wanted :: (id: string, wanted: [] string) -> bool {
     return false;
 }
 
-// The last line in text that is "PASS <id>", "FAIL <id>: ..." or "INFO <id>: ...". Nothing else is ever printed.
-last_probe_line :: (text: string, id: string) -> string {
-    found := "";
+// Which of a probe's lines is its verdict, wherever it stands: the first FAIL, else the first PASS, else the last INFO. -1 if it has none.
+// Many probes first print a FAIL that says they stopped early, for the case that they do: it counts only if nothing comes after it.
+// Until round 10 the verdict was the last line, so run_parallel's INFO lines hid its FAIL.
+verdict_of :: (said: [] string, id: string) -> int {
+    pass  := -1;
+    info  := -1;
+    early := -1;
+    for said if is_probe_line(it, id) {
+        if begins(it, "FAIL ") {
+            if !says_it_stopped(it) return it_index;
+            early = it_index;
+        }
+        if begins(it, "PASS ") && pass < 0 pass = it_index;
+        if begins(it, "INFO ") info = it_index;
+    }
+    if pass >= 0 return pass;
+    if info >= 0 return info;
+    return early;
+}
+
+says_it_stopped :: (line: string) -> bool {
+    return contains(line, ": stopped during ") || contains(line, "(a later line replaces this one)");
+}
+
+// Whether verdict_of finds each verdict, with lines before and after it. A report without "driver check: ok" says nothing.
+check_driver :: () {
+    Case :: struct { text: string; verdict: string; lines: int; }
+    cases := Case.[
+        .{"FAIL x: wrong\nINFO x: more\nINFO x: and more\n", "FAIL x: wrong", 3},  // run_parallel in round 10: it counted as INFO
+        .{"INFO x: first\nPASS x\nplain text\n",            "PASS x", 3},
+        .{"PASS x\nFAIL x: later\n",                         "FAIL x: later", 2},
+        .{"FAIL x: first\nPASS x\n",                         "FAIL x: first", 2},
+        .{"INFO x: 3",                                        "INFO x: 3", 1},
+        .{"FAIL x: stopped before reporting (a later line replaces this one)\nINFO x: 3\n", "INFO x: 3", 2},
+        .{"FAIL x: stopped during this\nFAIL x: wrong\nINFO x: 3\n", "FAIL x: wrong", 3},
+        .{"FAIL x: stopped during this\nFAIL x: stopped during that\n", "FAIL x: stopped during that", 2},
+        .{"PASS xy\nFAIL y: another's\nPASSx\n",             "", 3},
+    ];
+    wrong := 0;
+    for cases {
+        said: [..] string;
+        take_all_lines(*said, it.text);
+        at := verdict_of(said, "x");
+        found := "";
+        if at >= 0 found = said[at];
+        if found != it.verdict || said.count != it.lines {
+            wrong += 1;
+            print("DRIVER CHECK FAILED, case %: \"%\" from % lines. Don't trust the results below\n", it_index + 1, found, said.count);
+        }
+    }
+    if !wrong print("driver check: ok, % cases\n", cases.count);
+}
+
+// Adds the lines that are "PASS <id>", "FAIL <id>: ..." or "INFO <id>: ...". Nothing else is taken from the compiler's output.
+take_probe_lines :: (said: *[..] string, text: string, id: string) {
+    lines: [..] string;
+    take_all_lines(*lines, text);
+    for lines if is_probe_line(it, id) array_add(said, it);
+}
+
+take_all_lines :: (said: *[..] string, text: string) {
     rest := text;
     while rest.count {
         end := 0;
@@ -427,12 +508,11 @@ last_probe_line :: (text: string, id: string) -> string {
         line.data = rest.data;
         line.count = end;
         while line.count && (line[line.count-1] == #char "\r" || line[line.count-1] == #char " ") line.count -= 1;
-        if is_probe_line(line, id) found = line;
+        if line.count array_add(said, line);
         if end >= rest.count break;
         rest.data += end + 1;
         rest.count -= end + 1;
     }
-    return found;
 }
 
 is_probe_line :: (line: string, id: string) -> bool {

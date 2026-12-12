@@ -38,7 +38,12 @@ nan_near :: (t: *Test)            { expect_near(not_a_number(), 1, 1000); } @tes
 nan_near_a_nan :: (t: *Test)      { expect_near(not_a_number(), not_a_number(), 1000); } @test
 number_near_nan :: (t: *Test)     { expect_near(1, not_a_number(), 1000); } @test
 nan_tolerance :: (t: *Test)       { expect_near(1, 2, not_a_number()); } @test
+infinity_near_a_number :: (t: *Test)      { expect_near(FLOAT64_INFINITY, 1, 1000); } @test
+infinity_near_its_negative :: (t: *Test)  { expect_near(FLOAT64_INFINITY, -FLOAT64_INFINITY, 1000); } @test
 nan_equal :: (t: *Test)           { expect_equal(not_a_number(), 1.0); } @test
+nan_equal_a_nan :: (t: *Test)     { expect_equal(not_a_number(), not_a_number()); } @test
+nan_equal_in_an_array :: (t: *Test) { expect_equal(float64.[1, not_a_number()], float64.[1, 2]); } @test
+nan32_equal :: (t: *Test)         { x := cast(float32) not_a_number(); expect_equal(x, cast(float32) 1); } @test
 nan_less_than :: (t: *Test)       { assert_that(not_a_number(), less_than(1)); } @test
 nan_at_most :: (t: *Test)         { assert_that(not_a_number(), at_most(1)); } @test
 nan_greater_than :: (t: *Test)    { assert_that(not_a_number(), greater_than(1)); } @test
