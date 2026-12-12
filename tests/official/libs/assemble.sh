@@ -50,7 +50,12 @@ cp -R "$work/tests/official/libs/." "$kit/"
 command rm "$kit/assemble.sh"
 # The questions that still have something to say: the kit itself uses both answers. The others were answered in round 7.
 for question in "$kit"/questions/*.jai; do
-    case "$(basename "$question" .jai)" in glibc_version|import_testing) ;; *) command rm "$question" ;; esac
+    case "$(basename "$question" .jai)" in
+        glibc_version|import_testing) ;;
+        # The plugin stage's.
+        atomics_without_context|code_in_pushed_context|insert_load|methods_from_text|mxcsr_asm|mxcsr_intrinsic|plugin_struct_members|run_returns_nested) ;;
+        *) command rm "$question" ;;
+    esac
 done
 show LICENSE > "$kit/licenses/jai-libs-LICENSE"
 show NOTICE > "$kit/licenses/jai-libs-NOTICE"
@@ -62,6 +67,16 @@ for lib in bindings/sherpa-onnx libs/midi bindings/ebur128 bindings/blake3; do
     mkdir -p "$kit/libs/$name"
     command rm -rf "$from/tools" "$from/vendor/include" "$from/tests/compile_fail" "$from/examples/audio_plugin_events" \
         "$from/jacket.toml" "$from/jai-libs.toml" "$from/.gitignore" "$from/README.md"
+    cp -R "$from/." "$kit/libs/$name/"
+done
+
+# The plugin stage: audio-plugin, with its gain example, and what it imports.
+for lib in libs/audio-plugin libs/dsp libs/font bindings/clap bindings/vst3 bindings/lv2; do
+    git -C "$repo" archive "$commit" "$lib" | tar -x -C "$work"
+    name=$(basename "$lib"); from="$work/$lib"
+    mkdir -p "$kit/libs/$name"
+    [ "$name" != audio-plugin ] || { mv "$from/examples/gain" "$work/gain"; command rm -rf "$from/examples" "$from/au" "$from/standalone"; mkdir "$from/examples"; mv "$work/gain" "$from/examples/gain"; }
+    command rm -rf "$from/tools" "$from/tests" "$from/benches" "$from/vendor/include" "$from/jacket.toml" "$from/jai-libs.toml" "$from/.gitignore" "$from/README.md"
     cp -R "$from/." "$kit/libs/$name/"
 done
 

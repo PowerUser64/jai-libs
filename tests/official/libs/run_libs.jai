@@ -16,6 +16,7 @@
 #import "System";
 
 #load "generator.jai";
+#load "plugin.jai";
 
 COMPILE_TIMEOUT_MS :: 300_000;
 RUN_TIMEOUT_MS     :: 120_000;
@@ -134,11 +135,13 @@ run_libs :: () {
     if words.count == 4 && words[0] == "worker-module" { worker_module(words[1], words[2], words[3]); return; }
     if words.count == 4 && words[0] == "worker-tests"  { worker_tests(words[1], words[2], words[3]); return; }
 
+    if plugin_worker(words) return;
+
     list_libraries();
     wanted: [..] string;
     for words {
         if it == "keep" { keep_programs = true; continue; }
-        known := false;
+        known := it == PLUGIN;
         for l: libraries if l.name == it known = true;
         if known array_add(*wanted, it);
         else print("note: no library named \"%\" in this kit\n", it);
@@ -168,6 +171,11 @@ run_libs :: () {
         if wanted.count && !has(wanted, it.name) continue;
         begin(it.name);
         try_library(it);
+    }
+
+    if !wanted.count || has(wanted, PLUGIN) {
+        begin(PLUGIN);
+        try_the_plugin();
     }
 
     generate := !wanted.count;

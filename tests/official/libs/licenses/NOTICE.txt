@@ -2,6 +2,12 @@ What this kit contains, and under which terms
 
 jai-libs itself (run_libs.jai, testing/, questions/, selftest/, csrc/, libs/): MIT, see jai-libs-LICENSE and jai-libs-NOTICE.
 
+libs/font/data/NotoSans-Regular.ttf: Noto Sans, SIL Open Font License 1.1, whose text is beside it in OFL.txt. The plugins that the kit builds
+hold it.
+
+libs/clap/c/, libs/vst3/c/ and libs/lv2/c/: declarations made from the headers of CLAP (MIT), Steinberg's VST3 C API (BSD-3-Clause) and LV2 (ISC). Texts in
+libs/*/vendor/.
+
 archives/sherpa-onnx-linux-x64.tar.gz: jai-libs' published static library of sherpa-onnx 2.0.3 with ONNX Runtime, packed on
 its own. If the published one asks for an executable stack, that mark is cleared, which changes one byte and no code (archives/FROM.txt
 says so, with the checksums). It's from
