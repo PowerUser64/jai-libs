@@ -1563,10 +1563,17 @@ def generating():
     was = fresh(options="nonsense;")
     refuses("a generator that doesn't compile", build("generate", "made"), "doesn't compile")
     untouched("it", was)
-    was = fresh(f'make_directory_if_it_does_not_exist(".build"); write_entire_file(".build/input.h", "x"); make_directory_if_it_does_not_exist("lib"); write_entire_file("lib/{ARCHIVE}", "spoilt"); text := read_entire_file("lib/{HOST}/kept.txt"); if text != "kept" exit(4); write_entire_file("lib/{HOST}/kept.txt", "spoilt");')
-    write(lib.parent.parent.parent / "made" / "lib" / HOST / "kept.txt", "kept"); was = in_git()
-    passes("what it only needs as it runs goes in .build", build("generate", "made"))
-    untouched("a generator finds what's in lib/, and spoils only its copy", was)
+    was = fresh('make_directory_if_it_does_not_exist(".build"); write_entire_file(".build/input.h", "x"); text := read_entire_file("lib/%s/kept.txt"); if text != "kept" exit(4);' % HOST)
+    kept = made / "lib" / HOST / "kept.txt"
+    write(kept, "kept"); was = in_git()
+    passes("a generator finds what's in lib/, and what it only needs as it runs goes in .build", build("generate", "made"))
+    untouched("such a generator", was)
+    # Everything in its copy that isn't its to write, in one run.
+    was = fresh(f'make_directory_if_it_does_not_exist("tests"); write_entire_file("tests/values.jai", "x"); make_directory_if_it_does_not_exist("examples"); write_entire_file("examples/e.jai", "x"); '
+                f'write_entire_file("lib/{HOST}/new.txt", "x"); write_entire_file("lib/{HOST}/kept.txt", "spoilt"); write_entire_file("../../tools/generator.jai", "spoilt");')
+    write(kept, "kept"); was = in_git()
+    refuses("a generator that writes where it mustn't", build("generate", "made"), "leaves tests/values.jai behind", "leaves examples/e.jai behind", f"leaves bindings/made/lib/{HOST}/new.txt behind", f"changes bindings/made/lib/{HOST}/kept.txt", "changes tools/generator.jai")
+    untouched("the library, as it only spoilt its copy", was)
     fresh(); script.unlink(); was = in_git()
     refuses("a library with no generator", build("generate", "made"), "no tools/generate.jai")
     untouched("it", was)

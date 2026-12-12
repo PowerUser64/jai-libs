@@ -6,7 +6,7 @@
 // The generator works on a copy of the library in this run's own folder, where its generated files are missing. So one that writes nothing, writes somewhere else in the library or leaves another file
 // behind is noticed, and the library is as it was if anything goes wrong. Then, before anything is replaced:
 //
-//   - every file of the copy is compared with the library's (generated_tool.jai, which is compiled, as it reads megabytes);
+//   - every file of the copy is compared with the library's, and those of the archives, the needed headers and the tools with the repository's (generated_tool.jai, which is compiled, as it reads megabytes);
 //   - the raw module has no name that users couldn't reach or that's a reserved word on the official compiler (tools/raw_module.jai);
 //   - the raw module is type-checked as a program of its own. When it's only imported, the compiler looks at what's used and no more, so a mistake in it can stay hidden.
 //
@@ -110,7 +110,7 @@ compare_generated :: (l: *Library) -> replaced: [..] string, problems: [..] stri
     r.name   = "generated_tool";
     tool := compile(r);
     if !tool.ok return replaced, problems, false;
-    result, output, error := run_command(tool.path, copy_string(from_anywhere(l.folder)), path_of(this_run, tprint("%/%", COPY, l.folder)), working_directory = repository, capture_and_return_output = true);
+    result, output, error := run_command(tool.path, repository, path_of(this_run, COPY), l.folder, working_directory = repository, capture_and_return_output = true);
     said := read_comparison(output, result.type == .EXITED && result.exit_code == 0);
     for said.others print("%\n", it);
     if !said.whole print("%\n", error);

@@ -76,10 +76,18 @@ why_not_run :: (script: string, on_windows: bool) -> string {
 // What a generator neither reads nor writes, in a library's folder.
 NOT_FOR_GENERATORS :: string.["lib", ".build", "target", "tests", "examples", "benches"];
 
-// The files in a library's folder, or in a copy of it, as paths in it. `problem` is for a link to a folder, as what it leads to isn't the library's.
+// The files in a library's folder that its generator gets, as paths in it. `problem` is for a link to a folder, as what it leads to isn't the library's.
 library_files :: (folder: string) -> files: [..] string, problem: string {
     files: [..] string;
     problem := add_files_below(folder, "", *files, NOT_FOR_GENERATORS);
+    return files, problem;
+}
+
+// All files in the copy of a library after its generator has run, but for .build, where it may leave what it likes, and lib/, which is compared by itself. It got none of tests/ and the like, so a file there
+// is one that it made.
+files_after_generator :: (folder: string) -> files: [..] string, problem: string {
+    files: [..] string;
+    problem := add_files_below(folder, "", *files, string.[".build", "lib"]);
     return files, problem;
 }
 

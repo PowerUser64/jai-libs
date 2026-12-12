@@ -1,6 +1,6 @@
 // Compares a library with the copy of it that its generator has worked in, for build_new/generate.jai, which compiles this. It only reads, and is compiled because it reads megabytes.
 //
-//     generated_tool <the library's folder> <the copy's folder>
+//     generated_tool <the repository> <the copy's folder> <the library, such as bindings/zstd>
 //
 // Prints one line for each thing that the build has to know, and others for people:
 //     REPLACE <file>     a generated file that isn't what the library has
@@ -17,10 +17,10 @@
 
 main :: () {
     args := get_command_line_arguments();
-    if args.count != 3 { print("usage: generated_tool <library> <copy>\n"); exit(2); }
-    library, copy := args[1], args[2];
+    if args.count != 4 { print("usage: generated_tool <repository> <copy> <library>\n"); exit(2); }
+    library, copy := copy_string(tprint("%/%", args[1], args[3])), copy_string(tprint("%/%", args[2], args[3]));
     ours, ours_problem := library_files(library);
-    theirs, theirs_problem := library_files(copy);
+    theirs, theirs_problem := files_after_generator(copy);
     if ours_problem.count   print("PROBLEM %\n", ours_problem);
     if theirs_problem.count print("PROBLEM its generator made a link: %\n", theirs_problem);
     script := read_entire_file(tprint("%/tools/generate.jai", library));
@@ -47,7 +47,29 @@ main :: () {
         if problem.count print("PROBLEM %\n", problem);
         if replace { check_generated_text(it, new); print("% is new, with % declarations\nREPLACE %\n", it, declarations(new).count, it); }
     }
+    compare_the_rest(args[1], args[2], args[3]);
     print("END\n");
+}
+
+// The generator was given more than its library: the archives, the headers of what it needs, and the repository's tools. Those must be as they were, and nothing new beside them.
+compare_the_rest :: (repository: string, copy: string, library: string) {
+    files: [..] string;
+    problem := add_files_below(copy, "", *files);
+    if problem.count print("PROBLEM its generator made a link: %\n", problem);
+    of_library, its_archives := tprint("%/", library), tprint("%/lib/", library);
+    for files {
+        if begins(it, of_library) && !begins(it, its_archives) continue;    // which main has looked at
+        if holds(it, "/.build/") continue;
+        a, a_read := read_entire_file(tprint("%/%", copy, it));
+        there := file_exists(tprint("%/%", repository, it));
+        b, b_read := "", true;
+        if there b, b_read = read_entire_file(tprint("%/%", repository, it));
+        if !a_read || !b_read { print("PROBLEM % can't be read\n", it); continue; }
+        if !there      print("PROBLEM its generator leaves % behind, outside what it may write\n", it);
+        else if a != b print("PROBLEM its generator changes %, outside what it may write\n", it);
+        free(a);
+        if there free(b);
+    }
 }
 
 check_generated_text :: (name: string, text: string) {
