@@ -2,6 +2,6 @@
 archive = "miniaudio"
 run = ["list_devices", "sine"]
 compile = ["record", "check_hardware"]
-version = "0.11.26-1"
+version = "0.11.26-2"
 license = "Unlicense or MIT-0"
 license_files = ["vendor/LICENSE-miniaudio"]
