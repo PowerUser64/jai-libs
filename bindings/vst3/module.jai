@@ -82,7 +82,8 @@ tuid_to_text :: (id: Tuid) -> string {
 
 // Reads an ID written by [tuid_to_text]: 32 hex digits, either case. `ok` is false for anything else.
 tuid_from_text :: (text: string) -> Tuid, ok: bool {
-    if text.count != 32 return .{}, false;
+    none: Tuid;
+    if text.count != 32 return none, false;
     words: [4] u32;
     for i: 0..31 {
         c := text[i];
@@ -90,7 +91,7 @@ tuid_from_text :: (text: string) -> Tuid, ok: bool {
         if c >= #char "0" && c <= #char "9" digit = c - #char "0";
         else if c >= #char "a" && c <= #char "f" digit = c - #char "a" + 10;
         else if c >= #char "A" && c <= #char "F" digit = c - #char "A" + 10;
-        else return .{}, false;
+        else return none, false;
         words[i / 8] = (words[i / 8] << 4) | digit;
     }
     return make_tuid(words[0], words[1], words[2], words[3]), true;

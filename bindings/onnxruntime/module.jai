@@ -757,7 +757,7 @@ wrapper_error :: (kind: Ort_Error_Kind, message: string) -> Ort_Error {
 element_type_of :: (T: Type) -> Ort_Element_Type {
     if T == float32 return .FLOAT;
     if T == float64 return .DOUBLE;
-    if T == float16 return .FLOAT16;
+    #if #exists(float16) { if T == float16 return .FLOAT16; } // Jacket has the type, and the official compiler doesn't.
     if T == s8 return .INT8;
     if T == u8 return .UINT8;
     if T == s16 return .INT16;

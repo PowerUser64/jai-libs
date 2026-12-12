@@ -9,7 +9,7 @@ C :: #import "sqlite/c";
 
 Status :: enum u8 { ACTIVE; BANNED = 5; }
 Perm :: enum_flags u8 { READ; WRITE; ADMIN; }
-Color :: enum s32 { RED = 1; GREEN = 2; }
+Color :: enum s32 { RED :: 1; GREEN = 2; }
 
 Org :: struct @table(orgs) {
     id:   s64;    @primary_key
