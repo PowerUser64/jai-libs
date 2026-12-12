@@ -1,6 +1,7 @@
 [project]
-entry = "examples/find_large_files.jai"
+entry = "examples/log_grep.jai"
 import-path = [".."]
 
 [test]
-paths = ["."]
+# Not ".": with it, jacket test skips the module nested inside.
+paths = ["../shell", "../shell/interp"]

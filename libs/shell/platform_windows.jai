@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The Windows side: processes with CreateProcessW, anonymous pipes, files, the environment and the working directory.
+// The Windows side: processes with CreateProcessW, anonymous pipes, redirection and the environment.
 // Declared here rather than taken from the stdlib's Windows module, whose types differ between Jacket releases.
 #scope_module
 
@@ -24,23 +24,43 @@ os_close :: (fd: *Fd) {
     fd.* = INVALID_FD;
 }
 
-os_read :: (fd: Fd, buffer: *u8, count: int) -> int {
+// Whether this program has the handle: it may have been started without some of its standard ones.
+os_is_open :: (fd: Fd) -> bool { return fd != INVALID_FD; }
+
+// -1 with an error, 0 at the end. -1 without one when os_interrupt_io ended it.
+os_read :: (fd: Fd, buffer: *u8, count: int) -> int, error: string {
     got: u32;
     if !ReadFile(fd, buffer, cast(u32) min(count, 0x40000000), *got, null) {
         code := GetLastError();
-        if code == ERROR_BROKEN_PIPE || code == ERROR_HANDLE_EOF return 0;
-        return -1;
+        if code == ERROR_BROKEN_PIPE || code == ERROR_HANDLE_EOF return 0, "";
+        if code == ERROR_OPERATION_ABORTED return -1, "";
+        return -1, os_error_text(cast(s32) code);
     }
-    return got;
+    return got, "";
 }
 
 // As os_read. The stop flag isn't looked at: ReadFile is ended from outside, by os_interrupt_io.
-os_read_stoppable :: (fd: Fd, buffer: *u8, count: int, stop: *bool) -> int {
-    return os_read(fd, buffer, count);
+os_read_stoppable :: (fd: Fd, buffer: *u8, count: int, stop: *bool) -> int, error: string {
+    n, error := os_read(fd, buffer, count);
+    return n, error;
 }
 
-os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> bool {
-    return os_write_all(fd, data, count);
+Os_Written :: enum u8 { ALL; READER_GONE; STOPPED; FAILED; }
+
+// WriteFile is ended from outside too.
+os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> Os_Written, error: string {
+    done := 0;
+    while done < count {
+        wrote: u32;
+        if !WriteFile(fd, data + done, cast(u32) min(count - done, 0x40000000), *wrote, null) {
+            code := GetLastError();
+            if code == ERROR_BROKEN_PIPE || code == ERROR_NO_DATA return .READER_GONE, "";
+            if code == ERROR_OPERATION_ABORTED return .STOPPED, "";
+            return .FAILED, os_error_text(cast(s32) code);
+        }
+        done += wrote;
+    }
+    return .ALL, "";
 }
 
 os_prepare_stoppable_write :: (fd: Fd) {}
@@ -61,24 +81,36 @@ os_write_all :: (fd: Fd, data: *u8, count: int) -> bool {
     return true;
 }
 
-os_open_read :: (path: string) -> Fd, error: string {
+// Opening a pipe never waits here, so these never say that nobody's at its other end.
+os_open_read :: (path: string) -> Fd, error: string, named_pipe: bool {
     h := CreateFileW(wide(path), GENERIC_READ, FILE_SHARE_ALL, null, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, null);
-    if h == INVALID_HANDLE return INVALID_FD, tprint("can't open % for reading: %", path, os_error_text());
-    return h, "";
+    if h == INVALID_HANDLE return INVALID_FD, tprint("can't open % for reading: %", path, os_error_text()), false;
+    return h, "", false;
 }
 
-os_open_write :: (path: string, append: bool) -> Fd, error: string {
-    access: u32 = ifx append then FILE_APPEND_DATA | SYNCHRONIZE else GENERIC_WRITE;
-    h := CreateFileW(wide(path), access, FILE_SHARE_ALL, null, ifx append then OPEN_ALWAYS else CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, null);
-    if h == INVALID_HANDLE return INVALID_FD, tprint("can't open % for writing: %", path, os_error_text());
-    return h, "";
+os_open_write :: (path: string, append: bool) -> Fd, error: string, nobody_reads: bool {
+    access: u32 = GENERIC_WRITE;
+    if append access = FILE_APPEND_DATA | SYNCHRONIZE;
+    h := CreateFileW(wide(path), access, FILE_SHARE_ALL, null, cast(u32) (ifx append then OPEN_ALWAYS else CREATE_ALWAYS), FILE_ATTRIBUTE_NORMAL, null);
+    if h == INVALID_HANDLE return INVALID_FD, tprint("can't open % for writing: %", path, os_error_text()), false;
+    return h, "", false;
 }
+
+os_open_for_reader :: (path: string) -> Fd, error: string, nobody_reads: bool {
+    fd, error, _ := os_open_write(path, true);
+    return fd, error, false;
+}
+os_has_writer :: (fd: Fd, probe: [2] Fd) -> bool { return true; }
+os_open_probe :: (probe: *[2] Fd) -> error: string { return ""; }
+os_give_away :: (fd: Fd) {}
+
+os_nobody_reads :: (fd: Fd) -> bool { return false; }
 
 os_open_null :: (for_writing: bool) -> Fd, error: string {
     fd: Fd;
     error: string;
-    if for_writing fd, error = os_open_write("NUL", false);
-    else           fd, error = os_open_read("NUL");
+    if for_writing fd, error, _ = os_open_write("NUL", false);
+    else           fd, error, _ = os_open_read("NUL");
     return fd, error;
 }
 
@@ -91,7 +123,8 @@ os_no_sigpipe :: (fd: Fd) {}
 // itself (see [system_shell]): it follows `/c` in one pair of quotes, untouched, since cmd doesn't use the C runtime's rules.
 // With a `group`, it runs in that job object from its first instruction: it starts suspended until it's been assigned.
 os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_environment: bool, directory: string, stdin: Fd, stdout: Fd, stderr: Fd, script := false, group: *Os_Group = null) -> Os_Process, error: string {
-    program := to_backslashes(program_in);
+    // Windows drops dots and spaces at the end, so "x.cmd." is the batch file x.cmd and has to be seen as one here.
+    program := trim_right(to_backslashes(program_in), ". ");
     builder: String_Builder;
     builder.allocator = temp;
     lower := to_lower_copy(program,, temp);
@@ -135,7 +168,6 @@ os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_en
 
     // The child inherits private duplicates, and only those (PROC_THREAD_ATTRIBUTE_HANDLE_LIST), so a pipe end being set
     // up for another stage or job can't leak into it, and spawns on other threads never see a shared handle's flags change.
-    // A handle that can't be duplicated (this program started without it) leaves the child without one.
     this_process := GetCurrentProcess();
     child_handles: [3] Fd;
     inherited: [3] Fd;
@@ -145,7 +177,7 @@ os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_en
     for h, i: parent_handles {
         if !h continue;
         duplicate: *void;
-        if !DuplicateHandle(this_process, h, this_process, *duplicate, 0, 1, DUPLICATE_SAME_ACCESS) continue;
+        if !DuplicateHandle(this_process, h, this_process, *duplicate, 0, 1, DUPLICATE_SAME_ACCESS) return .{}, tprint("DuplicateHandle: %", os_error_text());
         child_handles[i] = duplicate;
         inherited[inherited_count] = duplicate;
         inherited_count += 1;
@@ -224,15 +256,6 @@ os_wait_end :: (process: *Os_Process, timeout_ms: int, watch_stops: bool) -> Os_
     return ifx WaitForSingleObject(process.handle, wait) == 0 then .ENDED else .RUNNING;
 }
 
-os_is_fifo :: (path: string) -> bool { return false; }
-os_chmod_like :: (from: string, to: string) {}
-os_mkfifo_like :: (from: string, to: string) -> error: string { return "named pipes aren't copied on Windows"; }
-
-os_mkdir_for_copy :: (from: string, to: string) -> error: string, restore_mode: u32 {
-    if !CreateDirectoryW(wide(to), null) return tprint("cp %: can't create %: %", from, to, os_error_text()), 0;
-    return "", 0;
-}
-
 Os_Wait :: struct {
     done: bool;
     exited: bool;
@@ -255,14 +278,6 @@ os_kill :: (process: *Os_Process, force: bool) {
     if process.handle TerminateProcess(process.handle, 1);
 }
 
-os_set_env :: (name: string, value: string) -> bool {
-    return SetEnvironmentVariableW(wide(name), wide(value)) != 0;
-}
-
-os_unset_env :: (name: string) -> bool {
-    return SetEnvironmentVariableW(wide(name), null) != 0;
-}
-
 os_get_env :: (name: string) -> string, found: bool {
     buffer: [32768] u16;
     SetLastError(0);   // an empty variable also returns 0, and leaves the last error alone
@@ -271,11 +286,11 @@ os_get_env :: (name: string) -> string, found: bool {
     return narrow(buffer.data, n), true;
 }
 
-os_env_list :: () -> [..] string {
+os_env_list :: () -> [..] string, error: string {
     result: [..] string;
     result.allocator = temp;
     block := GetEnvironmentStringsW();
-    if !block return result;
+    if !block return result, "can't read this program's environment";
     cursor := block;
     while cursor.* {
         n := 0;
@@ -285,18 +300,7 @@ os_env_list :: () -> [..] string {
         cursor += n + 1;
     }
     FreeEnvironmentStringsW(block);
-    return result;
-}
-
-os_cwd :: () -> string {
-    buffer: [32768] u16;
-    n := GetCurrentDirectoryW(buffer.count, buffer.data);
-    return narrow(buffer.data, n);
-}
-
-os_chdir :: (path: string) -> error: string {
-    if !SetCurrentDirectoryW(wide(path)) return tprint("cd %: %", path, os_error_text());
-    return "";
+    return result, "";
 }
 
 os_is_tty :: (fd: Fd) -> bool {
@@ -304,84 +308,11 @@ os_is_tty :: (fd: Fd) -> bool {
     return fd && GetConsoleMode(fd, *mode) != 0;
 }
 
-os_symlink :: (target: string, link: string) -> error: string {
-    flags: u32 = SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
-    // A relative target is relative to the link's folder, as on Unix.
-    resolved := target;
-    if !is_absolute_path(target) {
-        slash := max(find_index_from_right(link, #char "/"), find_index_from_right(link, #char "\\"));
-        if slash >= 0 resolved = tprint("%/%", slice(link, 0, slash), target);
-    }
-    attributes := GetFileAttributesW(wide(resolved));
-    if attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) flags |= SYMBOLIC_LINK_FLAG_DIRECTORY;
-    if !CreateSymbolicLinkW(wide(link), wide(to_backslashes(target)), flags) return tprint("ln -s % %: %", target, link, os_error_text());
-    return "";
-}
-
-// A symbolic link or a junction. Other reparse points (cloud-storage placeholders, app execution aliases, dedup and
-// the like) are ordinary files and folders, whose tag is only found through FindFirstFileW.
-os_read_link :: (path: string) -> string, is_link: bool {
-    trimmed := trim_right(path, "/\\");
-    if !trimmed trimmed = path;
-    attributes := GetFileAttributesW(wide(trimmed));
-    if attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_REPARSE_POINT) return "", false;
-    data: Find_Data;
-    h := FindFirstFileW(wide(trimmed), *data);
-    if h == INVALID_HANDLE return "", false;
-    FindClose(h);
-    if data.reparse_tag != IO_REPARSE_TAG_SYMLINK && data.reparse_tag != IO_REPARSE_TAG_MOUNT_POINT return "", false;
-    return reparse_target(trimmed, data.reparse_tag), true;
-}
-
-// What a link points to, as it was given (its "print name"), or "" if it can't be read.
-reparse_target :: (path: string, tag: u32) -> string {
-    h := CreateFileW(wide(path), 0, FILE_SHARE_ALL, null, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, null);
-    if h == INVALID_HANDLE return "";
-    defer CloseHandle(h);
-    buffer := talloc(16 * 1024);
-    returned: u32;
-    if !DeviceIoControl(h, FSCTL_GET_REPARSE_POINT, null, 0, buffer, 16 * 1024, *returned, null) return "";
-    // A tag and two sizes, then the offsets and lengths of the two names, then a flags word for symbolic links only.
-    fields := cast(*u16) (cast(*u8) buffer + 8);
-    print_offset, print_length := fields[2], fields[3];
-    names := cast(*u8) buffer + 16 + (ifx tag == IO_REPARSE_TAG_SYMLINK then 4 else 0);
-    return to_forward_slashes(narrow(cast(*u16) (names + print_offset), print_length / 2));
-}
-
-
-// Clears the read-only flag, which keeps a file from being deleted on Windows (git's objects carry it).
-os_make_deletable :: (path: string) {
-    w := wide(path);
-    attributes := GetFileAttributesW(w);
-    if attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_READONLY) return;
-    attributes &= ~FILE_ATTRIBUTE_READONLY;
-    if attributes == 0 attributes = FILE_ATTRIBUTE_NORMAL;
-    SetFileAttributesW(w, attributes);
-}
-
-// Windows has only a read-only flag: a mode without the owner's write bit sets it, any other clears it.
-os_chmod :: (path: string, mode: u32) -> error: string {
-    w := wide(path);
-    attributes := GetFileAttributesW(w);
-    if attributes == INVALID_FILE_ATTRIBUTES return tprint("chmod %: %", path, os_error_text());
-    if mode & 0x80 attributes &= ~FILE_ATTRIBUTE_READONLY;
-    else attributes |= FILE_ATTRIBUTE_READONLY;
-    if attributes == 0 attributes = FILE_ATTRIBUTE_NORMAL;
-    if !SetFileAttributesW(w, attributes) return tprint("chmod %: %", path, os_error_text());
-    return "";
-}
-
-os_realpath :: (path: string) -> string, error: string {
-    h := CreateFileW(wide(path), 0, FILE_SHARE_ALL, null, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, null);
-    if h == INVALID_HANDLE return "", tprint("realpath %: %", path, os_error_text());
-    defer CloseHandle(h);
-    buffer: [32768] u16;
-    n := GetFinalPathNameByHandleW(h, buffer.data, buffer.count, 0);
-    if n == 0 || n >= buffer.count return "", tprint("realpath %: %", path, os_error_text());
-    result := narrow(buffer.data, n);
-    if begins_with(result, "\\\\?\\UNC\\") result = tprint("\\\\%", slice(result, 8, result.count - 8));
-    else if begins_with(result, "\\\\?\\") result = slice(result, 4, result.count - 4);
-    return to_forward_slashes(result), "";
+// Not a folder, nor a stream within a file ("x.cmd::$DATA"), whose name would hide what the file is.
+os_is_plain_file :: (path: string) -> bool {
+    if contains(shell_basename(path), ":") return false;
+    attributes := GetFileAttributesW(wide(path));
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 
 os_is_executable :: (path: string) -> bool {
@@ -402,48 +333,6 @@ os_executable_suffixes :: () -> [] string {
     return result;
 }
 
-os_temp_base :: () -> string {
-    buffer: [1024] u16;
-    n := GetTempPathW(buffer.count, buffer.data);
-    return trim_right(to_forward_slashes(narrow(buffer.data, n)), "/");
-}
-
-os_make_temp_dir :: (prefix: string) -> string, error: string {
-    base := os_temp_base();
-    seed := cast(u64) GetTickCount64() ^ ((cast(u64) GetCurrentProcessId()) << 20);
-    for 1..100 {
-        seed = seed * 6364136223846793005 + 1442695040888963407;
-        path := tprint("%/%0%", base, prefix, formatInt(seed >> 24, base = 36));
-        if CreateDirectoryW(wide(path), null) return path, "";
-        if GetLastError() != ERROR_ALREADY_EXISTS return "", tprint("mkdir %: %", path, os_error_text());
-    }
-    return "", "couldn't make a temporary folder";
-}
-
-os_home :: () -> string {
-    value, found := os_get_env("USERPROFILE");
-    return to_forward_slashes(value);
-}
-
-os_set_modification_time_to_now :: (path: string) -> bool {
-    h := CreateFileW(wide(path), FILE_WRITE_ATTRIBUTES, FILE_SHARE_ALL, null, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, null);
-    if h == INVALID_HANDLE return false;
-    defer CloseHandle(h);
-    now: u64;
-    GetSystemTimeAsFileTime(*now);
-    return SetFileTime(h, null, *now, *now) != 0;
-}
-
-os_local_time :: (unix_seconds: s64) -> [8] int {
-    utc := cast(u64) ((unix_seconds + 11644473600) * 10000000);
-    local: u64;
-    FileTimeToLocalFileTime(*utc, *local);
-    st: System_Time;
-    FileTimeToSystemTime(*local, *st);
-    offset := (cast(s64) local - cast(s64) utc) / 10000000;
-    return .[st.year, st.month, st.day, st.hour, st.minute, st.second, st.day_of_week, offset];
-}
-
 os_error_text :: (code: s32 = -1) -> string {
     if code < 0 code = cast(s32) GetLastError();
     if code == {
@@ -451,10 +340,11 @@ os_error_text :: (code: s32 = -1) -> string {
         case 3;   return "the path doesn't exist";
         case 5;   return "access is denied";
         case 32;  return "the file is in use by another process";
+        case 112; return "the disk is full";
         case 145; return "the folder isn't empty";
         case 183; return "it already exists";
         case 193; return "not a valid Windows program";
-        case 1314; return "this needs a privilege the program doesn't hold (for symbolic links: Developer Mode or an administrator)";
+        case 1314; return "this needs a privilege the program doesn't hold (an administrator may)";
     }
     return tprint("Windows error %", code);
 }
@@ -474,12 +364,6 @@ narrow :: (s: *u16, count: int) -> string {
     n := WideCharToMultiByte(CP_UTF8, 0, s, cast(s32) count, null, 0, null, null);
     result := talloc_string(n);
     WideCharToMultiByte(CP_UTF8, 0, s, cast(s32) count, result.data, n, null, null);
-    return result;
-}
-
-to_forward_slashes :: (s: string) -> string {
-    result := copy_string(s,, temp);
-    for 0..result.count-1 if result[it] == #char "\\" result[it] = #char "/";
     return result;
 }
 
@@ -514,11 +398,6 @@ append_windows_quoted :: (builder: *String_Builder, s: string, for_cmd := false)
 
 valid_or_null :: (h: *void) -> *void { return ifx h == INVALID_HANDLE then null else h; }
 
-is_absolute_path :: (p: string) -> bool {
-    if p.count >= 2 && p[1] == #char ":" return true;
-    return p.count >= 1 && (p[0] == #char "/" || p[0] == #char "\\");
-}
-
 Startup_Info :: struct {
     cb: u32;
     lpReserved: *u16;
@@ -545,23 +424,8 @@ Process_Information :: struct {
     dwThreadId: u32;
 }
 
-Find_Data :: struct {
-    attributes: u32;
-    times: [6] u32;          // three FILETIMEs, aligned to 4 here
-    size_high, size_low: u32;
-    reparse_tag: u32;
-    reserved: u32;
-    name: [260] u16;
-    short_name: [14] u16;
-}
-#assert size_of(Find_Data) == 592;
-
-System_Time :: struct { year, month, day_of_week, day, hour, minute, second, milliseconds: u16; }
-
 INVALID_HANDLE :: cast(*void) -1;
 CREATE_SUSPENDED :: 0x4;
-IO_REPARSE_TAG_MOUNT_POINT :: 0xA000_0003;
-IO_REPARSE_TAG_SYMLINK :: 0xA000_000C;
 INVALID_FILE_ATTRIBUTES :: 0xffff_ffff;
 STD_INPUT  :: cast,no_check(u32) -10;
 STD_OUTPUT :: cast,no_check(u32) -11;
@@ -569,29 +433,22 @@ STD_ERROR  :: cast,no_check(u32) -12;
 GENERIC_READ :: 0x8000_0000;
 GENERIC_WRITE :: 0x4000_0000;
 FILE_APPEND_DATA :: 0x4;
-FILE_WRITE_ATTRIBUTES :: 0x100;
 SYNCHRONIZE :: 0x0010_0000;
 FILE_SHARE_ALL :: 0x7;
 CREATE_ALWAYS :: 2;
 OPEN_EXISTING :: 3;
 OPEN_ALWAYS :: 4;
-FILE_ATTRIBUTE_READONLY :: 0x1;
 FILE_ATTRIBUTE_DIRECTORY :: 0x10;
 FILE_ATTRIBUTE_NORMAL :: 0x80;
-FILE_ATTRIBUTE_REPARSE_POINT :: 0x400;
-FILE_FLAG_BACKUP_SEMANTICS :: 0x0200_0000;
-FILE_FLAG_OPEN_REPARSE_POINT :: 0x0020_0000;
-FSCTL_GET_REPARSE_POINT :: 0x0009_00A8;
 DUPLICATE_SAME_ACCESS :: 0x2;
 STARTF_USESTDHANDLES :: 0x100;
 CREATE_UNICODE_ENVIRONMENT :: 0x400;
 EXTENDED_STARTUPINFO_PRESENT :: 0x80000;
 PROC_THREAD_ATTRIBUTE_HANDLE_LIST :: 0x20002;
-SYMBOLIC_LINK_FLAG_DIRECTORY :: 0x1;
-SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE :: 0x2;
 ERROR_HANDLE_EOF :: 38;
 ERROR_BROKEN_PIPE :: 109;
-ERROR_ALREADY_EXISTS :: 183;
+ERROR_NO_DATA :: 232;              // the reader of a pipe has gone
+ERROR_OPERATION_ABORTED :: 995;
 ERROR_ENVVAR_NOT_FOUND :: 203;
 CP_UTF8 :: 65001;
 
@@ -619,27 +476,10 @@ AssignProcessToJobObject :: (job: *void, process: *void) -> s32 #foreign kernel3
 TerminateJobObject :: (job: *void, code: u32) -> s32 #foreign kernel32;
 ResumeThread :: (thread: *void) -> u32 #foreign kernel32;
 CancelSynchronousIo :: (thread: *void) -> s32 #foreign kernel32;
-FindFirstFileW :: (path: *u16, data: *Find_Data) -> *void #foreign kernel32;
-FindClose :: (h: *void) -> s32 #foreign kernel32;
-DeviceIoControl :: (h: *void, code: u32, input: *void, input_size: u32, output: *void, output_size: u32, returned: *u32, overlapped: *void) -> s32 #foreign kernel32;
-SetEnvironmentVariableW :: (name: *u16, value: *u16) -> s32 #foreign kernel32;
 GetEnvironmentVariableW :: (name: *u16, buffer: *u16, size: u32) -> u32 #foreign kernel32;
 GetEnvironmentStringsW :: () -> *u16 #foreign kernel32;
 FreeEnvironmentStringsW :: (block: *u16) -> s32 #foreign kernel32;
-GetCurrentDirectoryW :: (size: u32, buffer: *u16) -> u32 #foreign kernel32;
-SetCurrentDirectoryW :: (path: *u16) -> s32 #foreign kernel32;
 GetConsoleMode :: (h: *void, mode: *u32) -> s32 #foreign kernel32;
-CreateSymbolicLinkW :: (link: *u16, target: *u16, flags: u32) -> u8 #foreign kernel32;
 GetFileAttributesW :: (path: *u16) -> u32 #foreign kernel32;
-SetFileAttributesW :: (path: *u16, attributes: u32) -> s32 #foreign kernel32;
-GetFinalPathNameByHandleW :: (h: *void, buffer: *u16, size: u32, flags: u32) -> u32 #foreign kernel32;
-GetTempPathW :: (size: u32, buffer: *u16) -> u32 #foreign kernel32;
-CreateDirectoryW :: (path: *u16, security: *void) -> s32 #foreign kernel32;
-GetTickCount64 :: () -> u64 #foreign kernel32;
-GetCurrentProcessId :: () -> u32 #foreign kernel32;
-GetSystemTimeAsFileTime :: (time: *u64) #foreign kernel32;
-SetFileTime :: (h: *void, created: *u64, accessed: *u64, written: *u64) -> s32 #foreign kernel32;
-FileTimeToLocalFileTime :: (utc: *u64, local: *u64) -> s32 #foreign kernel32;
-FileTimeToSystemTime :: (time: *u64, system: *System_Time) -> s32 #foreign kernel32;
 MultiByteToWideChar :: (code_page: u32, flags: u32, text: *u8, count: s32, result: *u16, size: s32) -> s32 #foreign kernel32;
 WideCharToMultiByte :: (code_page: u32, flags: u32, text: *u16, count: s32, result: *u8, size: s32, default_char: *u8, used_default: *s32) -> s32 #foreign kernel32;

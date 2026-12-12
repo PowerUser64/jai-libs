@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Jai stages in a pipeline: readers and writers over pipes, line helpers, and the text built-ins as stages.
+// Jai stages in a pipeline: readers and writers over pipes, line helpers, and the text commands as stages.
 
 // The input of a filter stage. [read_line] and [read_chunk] return views into its buffer, valid until the next read.
 Shell_Reader :: struct {
@@ -7,16 +7,19 @@ Shell_Reader :: struct {
     data: [..] u8;
     start: int;
     scanned: int;   // bytes after `start` known to hold no newline
-    eof: bool;
+    eof: bool;      // nothing more will come; at the end of the input, or because of `error`
+    error: string;  // why reading failed, or ""; the stage then fails, whatever it returns
     stop: *bool;    // set when the job gives up on its pipes (a timeout or a kill); reads then end
 }
 
-// The output of a filter stage, buffered. `closed` turns true when the next stage stopped reading (as `head` does);
-// a filter should then stop, which isn't an error.
+// The output of a filter stage, buffered. `closed` turns true when nothing more can be written, and a filter should then
+// stop. If that's because the next stage stopped reading (as `head` does), it isn't an error, so return "". If a write
+// failed, as on a full disk, `error` says why, and the stage fails whatever it returns.
 Shell_Writer :: struct {
     fd: Fd;
     buffer: [..] u8;
     closed: bool;
+    error: string;
     stop: *bool;
 }
 
@@ -89,7 +92,11 @@ write_line :: (w: *Shell_Writer, text: string) -> bool {
 
 flush :: (w: *Shell_Writer) -> bool {
     if w.closed return false;
-    if w.buffer.count && !os_write_all_stoppable(w.fd, w.buffer.data, w.buffer.count, w.stop) w.closed = true;
+    if w.buffer.count {
+        written, error := os_write_all_stoppable(w.fd, w.buffer.data, w.buffer.count, w.stop);
+        if written != .ALL w.closed = true;
+        if written == .FAILED w.error = copy_string(error);    // not temporary: stages reset that storage
+    }
     w.buffer.count = 0;
     return !w.closed;
 }
@@ -128,24 +135,17 @@ each_line :: (use: (line: string, data: *$T), data: *T) -> Shell_Filter {
     return .{proc = run_each_line, name = "each_line", user_proc = cast(*void) use, data = data};
 }
 
-// A stage running any procedure over the reader and writer. Return an error to fail the stage.
+// A stage running any procedure over the reader and writer. Return an error to fail the stage, and the pipeline with it.
 stage :: (proc: (input: *Shell_Reader, output: *Shell_Writer, data: *$T) -> error: string, data: *T, name := "stage") -> Shell_Filter {
     return .{proc = run_stage, name = name, user_proc = cast(*void) proc, data = data};
 }
 
-// `tee`: passes its input on unchanged and also writes it to `path` (appending with `append`).
-tee :: (path: string, append := false) -> Shell_Filter {
-    params := New(Tee_Params,, temp);
-    params.* = .{path, append};
-    return .{proc = run_tee, name = tprint("tee %", path), data = params};
-}
-
-// The text built-ins as stages: the same options as their forms on `[] string` in text.jai.
+// The text commands as stages: the same options as their forms on `[] string` in text.jai.
 
 grep :: (pattern: string, regex := false, ignore_case := false, invert := false, line_numbers := false) -> Shell_Filter {
     params := New(Grep_Params,, temp);
     params.* = .{pattern, regex, ignore_case, invert, line_numbers};
-    return .{proc = run_grep, name = tprint("grep %", pattern), data = params};
+    return .{proc = run_grep, name = tprint("grep %", shown_pattern(pattern)), data = params};
 }
 
 head :: (count: int) -> Shell_Filter {
@@ -195,12 +195,11 @@ tr_delete :: (chars: string) -> Shell_Filter {
 sed :: (pattern: string, replacement: string, regex := false, all := true) -> Shell_Filter {
     params := New(Sed_Params,, temp);
     params.* = .{pattern, replacement, regex, all};
-    return .{proc = run_sed, name = tprint("sed %", pattern), data = params};
+    return .{proc = run_sed, name = tprint("sed %", shown_pattern(pattern)), data = params};
 }
 
 #scope_module
 
-Tee_Params :: struct { path: string; append: bool; }
 Grep_Params :: struct { pattern: string; regex: bool; ignore_case: bool; invert: bool; line_numbers: bool; }
 Sort_Params :: struct { numeric: bool; reverse: bool; unique: bool; }
 Cut_Params :: struct { fields: [] int; delimiter: string; }
@@ -215,8 +214,12 @@ fill :: (r: *Shell_Reader) {
         r.start = 0;
     }
     array_reserve(*r.data, r.data.count + 65536);
-    n := os_read_stoppable(r.fd, r.data.data + r.data.count, 65536, r.stop);
-    if n <= 0 { r.eof = true; return; }
+    n, error := os_read_stoppable(r.fd, r.data.data + r.data.count, 65536, r.stop);
+    if n <= 0 {
+        r.eof = true;
+        if error r.error = copy_string(error);
+        return;
+    }
     r.data.count += n;
 }
 
@@ -280,25 +283,9 @@ run_stage :: (input: *Shell_Reader, output: *Shell_Writer, f: *Shell_Filter) -> 
     return proc(input, output, f.data);
 }
 
-run_tee :: (input: *Shell_Reader, output: *Shell_Writer, f: *Shell_Filter) -> string {
-    params := cast(*Tee_Params) f.data;
-    fd, error := os_open_write(params.path, params.append);
-    if error return error;
-    defer os_close(*fd);
-    file_ok := true;
-    while true {
-        chunk, ok := read_chunk(input);
-        if !ok break;
-        if file_ok && !os_write_all(fd, chunk.data, chunk.count) file_ok = false;
-        write(output, chunk);   // keep copying to the file even if the next stage stopped
-    }
-    if !file_ok return tprint("writing % failed", params.path);
-    return "";
-}
-
 Line_Matcher :: struct {
     params: Grep_Params;
-    re: Regex.Regex;
+    re: Line_Regex;
     lowered: string;
 }
 
@@ -306,12 +293,9 @@ make_matcher :: (params: Grep_Params) -> Line_Matcher, error: string {
     m: Line_Matcher;
     m.params = params;
     if params.regex {
-        options: Regex.Options;
-        options.case_insensitive = params.ignore_case;
-        ok: bool;
-        error: Regex.Error;
-        m.re, ok, error = Regex.compile(params.pattern, options);
-        if !ok return m, tprint("bad regular expression %", params.pattern);
+        error: string;
+        m.re, error = compile_regex(params.pattern, params.ignore_case);
+        if error return m, error;
     } else if params.ignore_case {
         m.lowered = to_lower_copy(params.pattern);
     }
@@ -319,15 +303,15 @@ make_matcher :: (params: Grep_Params) -> Line_Matcher, error: string {
 }
 
 free_matcher :: (m: *Line_Matcher) {
-    if m.params.regex Regex.free_regex(*m.re);
+    if m.params.regex free_line_regex(*m.re);
     free(m.lowered);
 }
 
 matches :: (m: *Line_Matcher, line: string) -> bool {
     found: bool;
-    if m.params.regex found = Regex.is_match(*m.re, line);
+    if m.params.regex found = regex_matches(*m.re, line);
     else if m.params.ignore_case found = contains_nocase(line, m.lowered);
-    else found = contains(line, m.params.pattern);
+    else found = !m.params.pattern || contains(line, m.params.pattern);   // an empty pattern is in every line
     return found != m.params.invert;
 }
 

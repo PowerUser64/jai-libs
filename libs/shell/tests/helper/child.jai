@@ -1,10 +1,11 @@
-// A small program for tests/processes.jai to run as a real child process, built by the tests with jaic, so the same
-// checks run on every platform with no outside tools. Its standard handles are used directly, unbuffered, so a closed
-// pipe is seen at the very write that hits it. The first argument says what to do.
+// A small program for tests/processes.jai to run as a real child process. helper/build_child.jai compiles it along with the
+// tests, so the same checks run on every platform with no outside tools. Its standard handles are used directly, unbuffered, so a
+// closed pipe is seen at the very write that hits it. The first argument says what to do.
 #import "Basic";
 #import "String";
-#import,dir "../..";
-Io :: #import "Extensions/Io";
+#import "File";
+#import "System";
+#load "../../module.jai";   // as part of this program, for what it reads of its environment and for its Io
 #if OS != .WINDOWS POSIX :: #import "POSIX";
 
 WRITE_FAILED :: 7;
@@ -54,11 +55,16 @@ main :: () {
             }
             out(tprint("% %\n", bytes, newlines));
         case "env";
-            for rest out(tprint("%=%\n", it, ifx has_env(it) then env(it) else "<unset>"));
+            for rest {
+                value, found := os_get_env(it);
+                out(tprint("%=%\n", it, ifx found then value else "<unset>"));
+            }
         case "env-all";
-            for shell_env() out(tprint("%\n", it));
+            for os_env_list() out(tprint("%\n", it));
         case "cwd";
-            out(tprint("%\n", shell_cwd()));
+            out(tprint("%\n", get_working_directory()));
+        case "program";
+            out(tprint("%\n", get_path_of_running_executable()));
         case "sleep";
             sleep_milliseconds(cast(s32) number(rest[0]));
         case "stderr-of-a-child";
@@ -95,7 +101,7 @@ main :: () {
             c.stdin = ifx rest.count > 4 then INHERIT else NULL_DEVICE;
             c.stdout = INHERIT;
             c.stderr = INHERIT;
-            #if OS != .WINDOWS { if rest.count > 2 write_file(rest[2], tprint("%", c_getpid())); }
+            #if OS != .WINDOWS { if rest.count > 2 write_entire_file(rest[2], tprint("%", c_getpid())); }
             job, error := start(c);
             if error fail(error);
             sleep_milliseconds(60000);
@@ -107,9 +113,54 @@ main :: () {
             c.stderr = INHERIT;
             job, error := start(c);
             if error fail(error);
+        case "catching-up";
+            // What counts as only catching up once the time is up: see [only_catching_up]. Each answer with what it should be.
+            check :: (what: string, got: bool, want: bool) { out(tprint("% %\n", what, ifx got == want then "ok" else "WRONG")); }
+            p: Pump;
+            idle :: (thread: *Thread) -> s64 { sleep_milliseconds(60_000); return 0; }
+            thread_init(*p.thread, idle);
+            thread_start(*p.thread);
+            for Pump_Kind.[.COLLECT, .TEE_TAIL] {
+                p.kind = it;
+                #if OS == .WINDOWS {
+                    // By what it reads, at so many ms past the time.
+                    p.reads, p.reads_seen, p.reads_seen_at = 0;
+                    check("at once:", only_catching_up(*p, 0), true);
+                    check("nothing read for 60 ms:", only_catching_up(*p, 60), false);
+                    p.reads += 1;
+                    check("something read:", only_catching_up(*p, 100), true);
+                    check("and a little later:", only_catching_up(*p, 140), true);
+                    check("nothing more since:", only_catching_up(*p, 160), false);
+                    p.reads += 1;
+                    check("still reading after 300 ms:", only_catching_up(*p, 300), false);
+                } else {
+                    write_end: Fd;
+                    p.input, write_end = os_pipe();
+                    check("empty, with a writer:", only_catching_up(*p, 0), false);
+                    os_write_all(write_end, "x".data, 1);
+                    check("holding data, with a writer:", only_catching_up(*p, 0), false);
+                    os_close(*write_end);
+                    check("holding data, no writer:", only_catching_up(*p, 1000), true);
+                    buffer: [4] u8;
+                    os_read(p.input, buffer.data, 4);
+                    check("empty, no writer:", only_catching_up(*p, 1000), true);
+                    os_close(*p.input);
+                }
+            }
+            p.kind = .FEED;
+            read_end: Fd;
+            read_end, p.output = os_pipe();
+            check("feeding a reader:", only_catching_up(*p, 0), false);
+            os_close(*read_end);
+            check("feeding nobody:", only_catching_up(*p, 0), OS != .WINDOWS);
+            p.kind = .FILTER;
+            check("a Jai stage:", only_catching_up(*p, 0), false);
+            p.kind = .OPENER;
+            check("what starts a process:", only_catching_up(*p, 0), true);
+            out("all asked\n");
         case "leave-behind-holding-stdout";
             // The same with stdout, which the test captures. The first thing written is this process's number.
-            #if OS != .WINDOWS write_file(rest[2], tprint("%", c_getpid()));
+            #if OS != .WINDOWS write_entire_file(rest[2], tprint("%", c_getpid()));
             c := cmd(args[0], "beat", rest[0], rest[1]);
             c.stdin = NULL_DEVICE;
             job, error := start(c);
@@ -118,7 +169,7 @@ main :: () {
             // Writes to stderr some time from now, and only then says it's still alive. A closed stderr would end it first.
             sleep_milliseconds(number(rest[1]));
             err("late\n");
-            write_file(rest[0], "alive");
+            write_entire_file(rest[0], "alive");
         case "daemon-writing-to-stderr";
             // Ends at once, leaving the above behind.
             c := cmd(args[0], "late-stderr", rest[0], rest[1]);
@@ -137,6 +188,7 @@ main :: () {
             c := cmd(args[0], "sleep", "20000");
             if rest[0] == "stopped" c = cmd("sh", "-c", "kill -STOP $$");
             if rest[0] == "draining" c = cmd("sh", "-c", "\"$0\" sleep-taking-interrupts 20000 & exit 0", args[0]);
+            if rest[0] == "named-pipe" c.stdin = from_file(rest[1]);     // which nobody ever writes to
             result: Shell_Result;
             error: string;
             began := current_time_monotonic();
@@ -187,7 +239,7 @@ main :: () {
         case "stopped-job-then-signalled";
             // A job stopped, and this program signalled, with a subreaper taking the job over when this ends.
             #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
-            write_file(rest[1], tprint("%", c_getpid_any()));
+            write_entire_file(rest[1], tprint("%", c_getpid_any()));
             c := cmd("sh", "-c", tprint("echo $$ > '%'; kill -STOP $$", rest[0]));
             c.stdin = NULL_DEVICE;
             job, error := start(c);
@@ -251,7 +303,7 @@ main :: () {
                 if error fail(error);
                 wait(*job);
             }
-            write_file(rest[2], tprint("%", c_getpid_any()));
+            write_entire_file(rest[2], tprint("%", c_getpid_any()));
             c := cmd(args[0], "beat", rest[0], rest[1]);
             c.stdin = NULL_DEVICE;
             job, error := start(c);
@@ -260,18 +312,65 @@ main :: () {
         case "stop-in-a-job";
             // Its job stops itself, as something held by a debugger is, and says where it is; this then waits to be signalled.
             #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
-            write_file(rest[1], tprint("%", c_getpid_any()));
+            write_entire_file(rest[1], tprint("%", c_getpid_any()));
             c := cmd("sh", "-c", tprint("echo $$ > '%'; kill -STOP $$", rest[0]));
             c.stdin = NULL_DEVICE;
             job, error := start(c);
             if error fail(error);
             sleep_milliseconds(60000);
-        case "cp-under-umask";
-            #if OS != .WINDOWS {
-                c_umask(cast(u32) string_to_int(rest[0], 8));
-                error := cp(rest[1], rest[2], recursive = true);
-                if error fail(error);
+        case "lines-to-stderr";
+            // `n` numbered lines, and a failure.
+            for 1..number(rest[0]) err(tprint("line %\n", it));
+            exit(4);
+        case "exit-on-error";
+            // `set -e`: what's asked about may fail, and what's run may not.
+            shell_options.exit_on_error = true;
+            out(tprint("asked: %\n", succeeds(cmd(args[0], "exit", "1"))));
+            run(cmd(args[0], "exit", "3"));
+            out("still here\n");
+        case "trace";
+            shell_options.trace = true;
+            run(cmd(args[0], "args", "a b") | map_lines((line: string) -> string { return line; }));
+        case "die";
+            die("the reason", number(rest[0]));
+        case "echo";
+            echo("one", "two  words", "", "end");
+            echo();
+        case "prompt";
+            for 1..3 {
+                answer, ok := prompt(tprint("question %? ", it));
+                out(tprint("[%] %\n", answer, ok));
             }
+        case "colored";
+            out(tprint("%|%|%", colored("red", .RED), colored("err", .BOLD, .STDERR), is_terminal(.STDOUT)));
+        case "job-reading-stdin";
+            // A job with no stdin of its own has this program's, when that's not a terminal.
+            job, error := start(cmd(args[0], "cat"), capture_output = true);
+            if error fail(error);
+            result, wait_error := wait(*job);
+            out(tprint("%[%]", result.output, wait_error));
+        case "capture-three-ways";
+            // For a program started with some of its standard handles closed. The answers go to a file.
+            b: String_Builder;
+            text, error := output(cmd(args[0], "args", "x"));
+            print_to_builder(*b, "[%] [%]\n", text, error);
+            c := cmd(args[0], "cat");
+            c.stdin = from_text("text");
+            text, error = output(c);
+            print_to_builder(*b, "[%] [%]\n", text, error);
+            c = cmd(args[0], "both");
+            c.stderr = CAPTURE;
+            result: Shell_Result;
+            result, error = capture(c | cmd(args[0], "cat") | sort());
+            print_to_builder(*b, "[%] [%] [%]\n", trim(result.output), trim(result.stderr), error);
+            // Nothing captured: it writes to this program's own two.
+            result, error = run(cmd(args[0], "both"));
+            print_to_builder(*b, "[%]\n", error);
+            text, error = output(cmd(args[0], "count"));
+            print_to_builder(*b, "[%] [%]\n", text, error);
+            text, error = output(to_pipeline(sort()));
+            print_to_builder(*b, "[%] [%]\n", text, error);
+            if !write_entire_file(rest[0], builder_to_string(*b)) exit(98);
         case "timeout-reading-stdin";
             // A Jai stage reading this program's stdin, which never ends, with a timeout on the pipeline.
             pass :: (line: string) -> string { return line; }
@@ -294,14 +393,17 @@ main :: () {
             if error fail(error);
             out(tprint("%\n", text));
         case;
+            #if OS != .WINDOWS { if unix_command(args, rest) return; }
             fail(tprint("unknown command %", args[1]));
     }
 }
 
 beat :: (path: string, ms: s32) {
     began := current_time_monotonic();
+    file, error := os_open_write(path, true);
+    if error fail(error);
     while to_milliseconds(current_time_monotonic() - began) < ms {
-        append_file(path, ".");
+        os_write_all(file, ".".data, 1);
         sleep_milliseconds(20);
     }
 }
@@ -329,7 +431,7 @@ out :: (text: string) {
 }
 
 err :: (text: string) {
-    write_handle(2, text);
+    if !write_handle(2, text) exit(WRITE_FAILED);
 }
 
 // Copies stdin to stdout, up to `limit` bytes if it isn't negative.
@@ -375,8 +477,79 @@ copy_input :: (limit: int) {
     c_getpgrp :: () -> s32 #foreign libc "getpgrp";
     c_getpid :: () -> s32 #foreign libc "getpid";
     c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc "kill";
-    c_umask :: (mask: u32) -> u32 #foreign libc "umask";
     c_signal :: (signal: s32, handler: *void) -> *void #foreign libc "signal";
+    c_getrlimit :: (what: s32, limit: *[2] u64) -> s32 #foreign libc "getrlimit";
+    c_setrlimit :: (what: s32, limit: *[2] u64) -> s32 #foreign libc "setrlimit";
+    RLIMIT_NOFILE :: #ifx OS == .MACOS then 8 else 7;
+    c_fcntl_get :: (fd: s32, command: s32) -> s32 #foreign libc "fcntl";
+    c_sigaddset :: (set: *[128] u8, signal: s32) -> s32 #foreign libc "sigaddset";
+    c_pthread_sigmask :: (how: s32, set: *[128] u8, old: *void) -> s32 #foreign libc "pthread_sigmask";
+
+    starter_program, starter_folder: string;
+    starter :: (thread: *Thread) -> s64 {
+        for 1..40 {
+            c := cmd(starter_program, "beat", tprint("%/%-%", starter_folder, thread.index, it), "20000");
+            c.stdin = NULL_DEVICE;
+            c.stdout = NULL_DEVICE;
+            c.stderr = NULL_DEVICE;
+            start(c);
+        }
+        return 0;
+    }
+
+    unix_command :: (args: [] string, rest: [] string) -> bool {
+        if args[1] == {
+            case "start-on-threads";
+                // Eight threads start jobs as fast as they can, and whichever thread the signal comes to isn't all of them.
+                for s32.[1, 2, 3, 15] c_signal(it, null);
+                starter_program, starter_folder = args[0], rest[0];
+                threads: [8] Thread;
+                for *threads { thread_init(it, starter, temporary_storage_size = 1_000_000); thread_start(it); }
+                write_entire_file(tprint("%/pid", rest[0]), tprint("%", c_getpid()));
+                sleep_milliseconds(30000);
+            case "few-descriptors";
+                // With room for fewer and fewer descriptors, a pipeline works or fails with an error. It never loses the data
+                // quietly, or reads this program's own stdin. The limit is this process's own.
+                worked, failed := 0;
+                for < room: 3..30 {
+                    limit: [2] u64;
+                    c_getrlimit(RLIMIT_NOFILE, *limit);
+                    limit[0] = cast(u64) room;
+                    c_setrlimit(RLIMIT_NOFILE, *limit);
+                    result, error := capture(cmd(args[0], "args", "x") | cmd(args[0], "cat") | sort() | cmd(args[0], "cat"));
+                    if !error && result.output == "[x]\n" worked += 1;
+                    else if error && result.output == "" failed += 1;
+                    else out(tprint("with %: [%] [%]\n", room, result.output, error));
+                // One Jai stage, which reads this program's own stdin: that's "not this", once.
+                result, error = capture(to_pipeline(sort()));
+                if ifx error then result.output != "" else result.output != "" && result.output != "not this\n" out(tprint("a stage, with %: [%] [%]\n", room, result.output, error));
+                // One program, with both its outputs captured.
+                c := cmd(args[0], "both");
+                c.stderr = CAPTURE;
+                result, error = capture(c);
+                if !error && (result.output != "to-out\n" || result.stderr != "to-err\n") out(tprint("both, with %: [%] [%]\n", room, result.output, result.stderr));
+                }
+                out(tprint("% %\n", worked > 5, failed > 3));
+            case "what-may-be-signalled";
+                for s32.[-5, -1, 0, 1, 2, 12345] out(tprint("% ", can_be_a_job(it)));
+            case "open-descriptors";
+                // Those beside the standard ones.
+                for 3..255 if c_fcntl_get(cast(s32) it, 1) >= 0 out(tprint("% ", it));
+                out("\n");
+            case "signals-set-aside";
+                // This program ignores SIGPIPE and has SIGTERM blocked. What it runs starts with neither.
+                c_signal(13, cast(*void) 1);
+                set: [128] u8;
+                c_sigaddset(*set, 15);
+                c_pthread_sigmask(cast(s32) ifx OS == .MACOS then 1 else 0, *set, null);
+                for string.["PIPE", "TERM"] {
+                    result, error := run(cmd("sh", "-c", tprint("kill -% $$; echo alive", it)));
+                    out(tprint("% %\n", result.status, result.signal));
+                }
+            case; return false;
+        }
+        return true;
+    }
 
     read_input :: (buffer: *u8, count: int) -> int {
         return c_read(0, buffer, cast(u64) count);
