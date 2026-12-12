@@ -1,103 +1,88 @@
 # testkit
 
-Shared helpers for this repository's tests, in pure Jai. It builds on the stdlib's `Extensions/Testing` and is used
-beside it: `expect`, `skip`, `run`, snapshots and `@bench` stay as they are, and testkit adds what the tests here kept
-writing for themselves.
+Helpers for tests that compare numbers, files and audio, used beside Jacket's `Extensions/Testing`. This repository's own tests are written with it. Use it for tolerances that report the worst value, files with expected results, data from NumPy, and measurements of signals. It's made for this repository's own tests first, so its calls can still change.
 
-```jai
+| Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
+|---|---|
+| **License** | MIT: [details](#license) |
+| **At run time** | Nothing but the C library. There's no C code to link |
+| **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
+
+## Quick start
+
+```jai,ignore
 #import "Basic";
 #import "Extensions/Testing";
 #import "testkit";
 
 resampling_keeps_the_pitch :: (t: *Test) {
-    dir := test_dir(t);                                  // first: see "Test folders" below
+    dir := test_dir(t);   // First: see "Good to know".
     out := resample_something(tprint("%/in.wav", dir));
-    expect_close(signal_dominant_frequency(out, 48000), 1000, .{ absolute = 0.01 });
+    frequency := signal_dominant_frequency(out, 48000);
+    expect_close(frequency, 1000, .{ absolute = 0.01 });
     expect_all_close(out, reference, .{ absolute = 1.0e-6, relative = 1.0e-5 });
     expect_golden_floats("golden/out.f32", out, .{ ulps = 4 });
 } @test
 ```
 
-To use it from a library's tests, add `../../libs` to `import-path` in that library's `jacket.toml` (bindings and ports
-already have `..`), and `libs/testkit/**` to the paths of its workflow, so a change here retests it.
+Run it with `jacket test`.
 
-## What's in it
+## Install
 
-**Approximate comparison** (`approx.jai`). `Testkit_Tolerance` has `absolute`, `relative` (of `want`; added to
-`absolute`, as NumPy's `allclose`) and `ulps` (counted in the element type), plus `nans_match`. Exact equality always
-passes, so equal infinities match; NaN matches nothing unless `nans_match`. `expect_close` and `require_close` check one
-float; `expect_all_close` and `require_all_close` check slices, and a failure says how many elements were beyond
-tolerance, and the worst one's index, values, absolute and relative error and ULPs. `compare_close` returns the same
-facts as a `Testkit_Closeness` without reporting; `ulp_distance` and `is_close` are the pieces. `max_or_nan` and
-`min_or_nan` are for `worst = max_or_nan(worst, error)`: with `max`, a NaN in the middle is lost, and the check passes.
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
-**Golden files** (`golden.jai`). `expect_golden_text` (line endings ignored, line diff on failure),
-`expect_golden_bytes`, and `expect_golden_floats` (raw little-endian float32 or float64, as NumPy's `tofile` writes,
-compared under a tolerance). Relative paths are relative to the test file. A missing or different golden fails and
-leaves the output in `<golden>.actual` beside it. A maintainer regenerates with `TESTKIT_UPDATE_GOLDEN=1 jacket test`,
-which rewrites only goldens that fail (float goldens still within tolerance are left alone). When `CI` is set too, the
-update is refused and the check fails, so CI never accepts its own output. The `check_golden_*` procedures do the same
-without reporting, for tests of your own.
-
-**Oracle data** (`files.jai`). `load_floats` / `save_floats` for raw float files, and `load_npy` / `parse_npy` for
-NumPy `.npy` files (versions 1 to 3, little-endian `<f4` or `<f8`, C order), converted to the type asked for. So a
-maintainer-only Python script can `numpy.save` its results and the tests read them with no Python.
-
-**Test folders** (`files.jai`). Jacket 0.44.0 and 0.45.0 make the name `temp_dir(t)` returns in temporary storage and then
-resets it before the test runs, so the name is overwritten by the test's first `tprint`. `test_dir(t)` copies the name
-out once, and later calls (and `temp_dir(t)` itself) return the copy; `test_path(t, name)` joins a name to it. Call
-either first in the test; if something already overwrote the name, the test fails and says so, rather than writing
-into a garbage path.
-
-**Skips** (`files.jai`). `skip_unless_exists(t, path, what, how_to_get)`, `skip_unless_model`, `skip_unless_archive`
-and `value := env_or_skip(t, "VARIABLE", what)` skip the rest of the test with one standard message,
-`needs <what> at <path>, which isn't there; <how to get it>`, built by `missing_message`. `env_or(name, fallback)`
-reads a folder override such as `SHERPA_ONNX_MODELS`.
-
-**Signal measurements** (`signal.jai`), for audio tests, on slices of any number type:
-
-| | |
+| From | Steps |
 |---|---|
-| `signal_dominant_frequency(x, rate, low, high)` | the strongest tone and its amplitude: every DFT bin evaluated directly (Goertzel) on a Hann-windowed, mean-removed signal, then refined to the spectral peak by golden-section search; well under 0.01 Hz for a steady tone |
-| `signal_zero_crossing_frequency(x, rate)` | from upward zero crossings placed by linear interpolation |
-| `signal_rms`, `signal_peak`, `signal_rms_db`, `signal_peak_db`, `level_db` | levels, in dB relative to 1 |
-| `signal_dc_offset` | the mean |
-| `signal_delay(reference, delayed, max_lag)` | the lag by cross-correlation, refined to a fraction of a sample, and the normalized correlation |
-| `signal_snr_db(got, reference)` | reference energy over the energy of the difference |
-| `float_census`, `expect_all_finite`, `expect_no_denormals` | NaNs, infinities and denormals, by their bits |
-| `signal_sine`, `signal_channel` | a test tone; one channel of interleaved audio |
+| A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | Compile with `-import_dir path/to/jai-libs/libs` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=testkit&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `testkit/`, or put `testkit/` into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name testkit --module libs/testkit --min-release-age 0`. Then `jacket run`, or compile with `-import_dir modules/testkit/libs` |
 
-A NaN in a signal makes each measurement of it a NaN (of a delay, `fractional` and `correlation`), so that no check of one passes.
+`--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
-These are written from their definitions, in float64, with no FFT and no code from `libs/dsp`, so **the tests of
-`libs/dsp` can use them as an independent oracle**. They favour clarity over speed: the dominant frequency costs
-samples times bins (it uses the middle 8192 samples of a longer signal), the delay samples times lags.
+## API
 
-**Timing** (`timing.jai`). `time_runs(n, proc, data)` gives the minimum, median and maximum of n runs in nanoseconds;
-`ns_per_item` divides. For a test that compares timings itself; `jacket bench` and `@bench` remain the way to report
-benchmarks.
+Each file documents what's in it.
 
-Names: types start with `Testkit_`, signal measurements with `signal_`, so testkit imports plainly beside `Math`, dsp
-and the bindings.
+| For | File | Calls |
+|---|---|---|
+| Numbers that are nearly equal | [approx.jai](approx.jai) | `expect_close`, `expect_all_close`, and `require_...`, which end the test. `compare_close`, `is_close` and `ulp_distance` report nothing |
+| The worst of many errors | [approx.jai](approx.jai) | `max_or_nan`, `min_or_nan`: `worst = max_or_nan(worst, error)` |
+| Files with expected results | [golden.jai](golden.jai) | `expect_golden_text`, `expect_golden_bytes`, `expect_golden_floats`, and `check_golden_...`, which report nothing |
+| Data from other programs | [files.jai](files.jai) | `load_floats`, `save_floats`, and `load_npy`, `parse_npy` for NumPy's files |
+| A folder for the test | [files.jai](files.jai) | `test_dir`, `test_path` |
+| Skipping without a file or variable | [files.jai](files.jai) | `skip_unless_exists`, `skip_unless_model`, `skip_unless_archive`, `env_or_skip`, `env_or` |
+| Timing | [timing.jai](timing.jai) | `time_runs`, `ns_per_item` |
 
-## Used by
+| Measuring a signal, in [signal.jai](signal.jai) | What it gives |
+|---|---|
+| `signal_dominant_frequency(x, rate, low, high)` | The strongest tone and its level, to well under 0.01 Hz for a steady one |
+| `signal_zero_crossing_frequency(x, rate)` | The frequency, from where it crosses zero |
+| `signal_rms`, `signal_peak`, `signal_rms_db`, `signal_peak_db`, `level_db`, `signal_dc_offset` | Levels, in decibels relative to 1, and the mean |
+| `signal_delay(reference, delayed, max_lag)` | The delay, to a fraction of a sample, and how alike they are |
+| `signal_snr_db(got, reference)` | The reference's energy over the error's |
+| `float_census`, `expect_all_finite`, `expect_no_denormals` | NaNs, infinities and denormals |
+| `signal_sine`, `signal_channel` | A test tone, and one channel of interleaved audio |
 
-- `bindings/soxr/tests`: `signal_zero_crossing_frequency`, `signal_rms`, `signal_peak` and `level_db` replace the
-  tests' own copies.
-- `bindings/taglib/tests`: `test_dir` replaces the `copy_string(temp_dir(t))` workaround.
+`Testkit_Tolerance` has these, and the first two are added, as NumPy's `allclose` does:
 
-Other tests with their own copies of these helpers (soloud, sherpa-onnx, faust, git2, ebur128, ffmpeg, onnxruntime,
-audio-plugin) can move over later.
+| Field | Allows |
+|---|---|
+| `absolute` | A difference |
+| `relative` | A difference, as a part of the expected value |
+| `ulps` | So many steps of the number's own type |
+| `nans_match` | A NaN where a NaN is expected. Otherwise a NaN matches nothing |
 
-## Tests
+## Good to know
 
-`jacket test` here: closed-form values for every helper (ULPs worked out from IEEE 754 bits, a sine's RMS, a pure
-delay, a known error energy), each mode of each golden check including a mismatched golden and an update refused in
-CI, `.npy` files built byte by byte from NumPy's format description, and committed goldens made by hand. Every helper
-has a mutation that the tests catch: a golden check that passes a mismatch, an update allowed in CI, a tolerance
-measured against `got`, a missed length difference, an unrefined frequency, a lost delay fraction, zero counted as a
-denormal, the folder name not copied.
+- **NaNs:** use `max_or_nan`, not `max`, to keep the worst error. `max` can lose a NaN, and then the check passes. The package 0.1.0 doesn't have `max_or_nan` and `min_or_nan` yet. A NaN in a signal makes each measurement of it a NaN, so that no check passes.
+- **Call `test_dir(t)` first in a test.** Jacket 0.44.0 and 0.45.0 give the name of the test's folder in temporary storage that the first `tprint` overwrites. If that has happened, the test fails and says so.
+- **Expected results that differ** fail the test and leave the output beside the file, as `<file>.actual`. `TESTKIT_UPDATE_GOLDEN=1 jacket test` replaces those that fail. **Look at what changed before you keep it.** When `CI` is set too, that's refused.
+- **Speed:** the measurements are simple, not fast. Finding a frequency takes the samples times the bins, over at most 8192 samples.
+
+## Testing
+
+The tests check every helper against values worked out by hand, and each can fail. They pass in CI on all five platforms. [MAINTAINING.md](MAINTAINING.md) has more.
 
 ## License
 
-MIT, as the rest of this repository. Written here; nothing is taken from other code.
+This library is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE). Nothing is taken from other code.
