@@ -1496,6 +1496,7 @@ add_path :: (index: *Git_Index, path: string) -> Git_Error {
     if !index.handle return not_open("add_path", "Git_Index");
     code := C.git_index_add_bypath(index.handle, temp_c_string(path));
     if code < 0 return make_error(code, "add_path");
+    check_again_if_recent(C.git_index_get_bypath(index.handle, temp_c_string(path), 0), recent_since());
     return .{};
 }
 
@@ -1506,6 +1507,8 @@ add_all :: (index: *Git_Index, paths: [] string = .[]) -> Git_Error {
     strings := to_c(paths);
     code := C.git_index_add_all(index.handle, *strings, 0, null, null);
     if code < 0 return make_error(code, "add_all");
+    since := recent_since();
+    for i: 0..cast(int) C.git_index_entrycount(index.handle) - 1 check_again_if_recent(C.git_index_get_byindex(index.handle, cast(u64) i), since);
     return .{};
 }
 
@@ -1534,6 +1537,7 @@ remove_path :: (index: *Git_Index, path: string) -> Git_Error {
 read_tree :: (index: *Git_Index, tree: Git_Tree) -> Git_Error {
     if !index.handle return not_open("read_tree", "Git_Index");
     if !tree.handle return not_open("read_tree", "Git_Tree");
+    look_at_recent_files(index.handle);
     code := C.git_index_read_tree(index.handle, tree.handle);
     if code < 0 return make_error(code, "read_tree");
     return .{};
@@ -1550,9 +1554,10 @@ read :: (index: *Git_Index, force := false) -> Git_Error {
     return .{};
 }
 
-// Saves the index to disk, so `git` and later opens see it.
+// Saves the index to disk, so `git` and later opens see it. A file edited since [add_path] or [add_all] shows as modified.
 write :: (index: *Git_Index) -> Git_Error {
     if !index.handle return not_open("write", "Git_Index");
+    look_at_recent_files(index.handle);
     code := C.git_index_write(index.handle);
     if code < 0 return make_error(code, "write");
     return .{};
@@ -2207,7 +2212,7 @@ apply :: (repo: Git_Repository, diff: Git_Diff, location: Git_Apply_Location, op
     opts.hunk_cb = keep_hunk;
     opts.payload = *filter;
     refusal: Git_Error;
-    code = raw_apply(proof, repo, chosen_diff, location, *opts, *refusal);
+    code = raw_apply(proof, repo, chosen_diff, location, *opts, *refusal, *filter.delta);
     if refusal.code != .OK return refusal;
     if code < 0 return make_error(code, "apply");
     return .{};
@@ -3086,6 +3091,7 @@ cherry_pick :: (repo: Git_Repository, id: Git_Oid, options := Git_Pick_Options.{
     opts.mainline = cast(u32) options.mainline;
     opts.merge_opts = to_c(options.merge);
     opts.checkout_opts = to_c_checkout(options.merge);
+    look_inside(*opts.checkout_opts, repo);
     code := raw_cherrypick(proof, repo, commit.handle, *opts);
     if code < 0 return make_error(code, "cherry_pick");
     return .{};
@@ -3116,6 +3122,7 @@ revert :: (repo: Git_Repository, id: Git_Oid, options := Git_Pick_Options.{}) ->
     opts.mainline = cast(u32) options.mainline;
     opts.merge_opts = to_c(options.merge);
     opts.checkout_opts = to_c_checkout(options.merge);
+    look_inside(*opts.checkout_opts, repo);
     code := raw_revert(proof, repo, commit.handle, *opts);
     if code < 0 return make_error(code, "revert");
     return .{};
@@ -3460,6 +3467,7 @@ start_rebase :: (repo: Git_Repository, upstream: Git_Oid, options := Git_Rebase_
         if code < 0 return .{}, make_error(code, "start_rebase");
     }
     opts := to_c(options);
+    look_inside(*opts.checkout_options, repo);
     rebase: Git_Rebase;
     code = raw_rebase_init(proof, *rebase.handle, repo, branch, upstream_commit, onto, *opts);
     if code < 0 return .{}, make_error(code, "start_rebase");
@@ -3473,6 +3481,7 @@ start_rebase :: (repo: Git_Repository, upstream: Git_Oid, options := Git_Rebase_
 open_rebase :: (repo: Git_Repository, options := Git_Rebase_Options.{}) -> Git_Rebase, Git_Error {
     if !repo.handle return .{}, not_open("open_rebase", "Git_Repository");
     opts := to_c(options);
+    look_inside(*opts.checkout_options, repo);
     rebase: Git_Rebase;
     code := C.git_rebase_open(*rebase.handle, repo.handle, *opts);
     if code < 0 return .{}, make_error(code, "open_rebase");
@@ -4487,8 +4496,8 @@ to_c :: (options: Git_Checkout_Options) -> C.git_checkout_options {
     opts: C.git_checkout_options;
     C.git_checkout_options_init(*opts, C.GIT_CHECKOUT_OPTIONS_VERSION);
     opts.checkout_strategy = cast(u32) options.strategy;
-    // libgit2 writes the index after a dry run too.
-    if options.strategy & .DRY_RUN opts.checkout_strategy |= cast(u32) Git_Checkout_Strategy.DONT_UPDATE_INDEX;
+    // libgit2 writes the index after a dry run too: a checkout unless told not to update it, and a merge unless told not to write it.
+    if options.strategy & .DRY_RUN opts.checkout_strategy |= cast(u32) (Git_Checkout_Strategy.DONT_UPDATE_INDEX | xx C.git_checkout_strategy_t.DONT_WRITE_INDEX);
     opts.paths = to_c(options.paths);
     return opts;
 }
@@ -4658,6 +4667,7 @@ merge_annotated :: (repo: Git_Repository, head: *C.git_annotated_commit, options
         if !proof.passed return proof.error;
     }
     checkout := to_c_checkout(options);
+    look_inside(*checkout, repo);
     heads := head;
     code = raw_merge(proof, repo, *heads, *opts, *checkout);
     if code < 0 return make_error(code, "merge");
@@ -4828,6 +4838,283 @@ append_patch_for_parsing :: (text: *String_Builder, patch: string, delta: *C.git
     rest.data += hunks_at;
     rest.count -= hunks_at;
     append(text, rest);
+}
+
+// ---- Files changed in the same moment as a checkout ----------------------------------------------------------------
+
+// The index remembers each file's size and times, and a file that still has them is taken as unchanged without being read.
+// A file written twice within one tick of the file system's clock (4 ms on many Linux kernels, 1 s on HFS+) can have both
+// the same and still differ. Git's rule for that: a file whose time isn't older than the index file's is read anyway. libgit2
+// 1.9.7 has the rule, but not everywhere, and an edit made right after a checkout was lost:
+//
+// - git_apply, git_merge, git_cherrypick, git_revert and git_rebase_next write the index without first looking at such
+//   files, as git_index_write does. The index file is then newer than they are, and the rule no longer applies.
+// - git_index_read_tree forgets how old the index is, so nothing that compares with it looks at them after that, nor does
+//   git_index_write. It's in a mixed git_reset too.
+// - git_stash_save compares files with a copy of the index that has no time of its own, so the rule is off.
+// - git_index_write doesn't look at what's been staged since the last one. `git add` can't be interrupted there; a program
+//   can change a file between [add_path] and [write].
+//
+// So `look_at_recent_files` reads them, as `git` does before it writes an index, and where one isn't what its entry says, the
+// entry forgets the file's time, and everything after that reads the file. An unchanged file's entry stays as it is.
+//
+// "Older" is by the nanosecond here, as in libgit2. Most builds of `git` go by whole seconds, when they look and when they compare.
+// So where a file was edited in its checkout's second, but in a later tick, this and libgit2 tell by its time, and needn't read it;
+// such a `git` can't, and takes the file as unchanged once the index file is from a later second.
+//
+// It changes the index in memory alone, and nothing in it that says what's staged. Nothing here writes the index file: another
+// process may be writing it, and only libgit2's operations hold its lock from reading it to writing it. They may also load it
+// again once they have the lock, if another process has changed it. So for those, this runs inside the operation, from a
+// callback libgit2 makes when it has the lock and has loaded the file.
+
+// `patch`, if given, is about to be written to the working tree, and the index not told: its files' entries forget too.
+look_at_recent_files :: (index: *C.git_index, patch: *C.git_diff = null) {
+    repo := C.git_index_owner(index);
+    if !repo || C.git_repository_is_bare(repo) == 1 || !C.git_index_path(index) return;
+    index_path := to_string(C.git_index_path(index));
+    seconds, nanoseconds, exists := index_file_time(index_path);
+    // If another process has written the file, the index in memory is from an older one, of an unknown time. An entry that's
+    // the same in the new file was looked at by whoever wrote that. The others have to be looked at here.
+    on_disk: *C.git_index;
+    changed := exists && index_file_changed(index, index_path);
+    if changed && C.git_index_open(*on_disk, temp_c_string(index_path)) < 0 on_disk = null;
+    defer if on_disk C.git_index_free(on_disk);
+
+    for i: 0..cast(int) C.git_index_entrycount(index) - 1 {
+        entry := C.git_index_get_byindex(index, cast(u64) i);
+        if !entry.mtime.seconds || (entry.flags_extended & JUST_READ) continue;
+        // Told not to look: `git update-index --assume-unchanged` and `--skip-worktree`.
+        if (entry.flags & ASSUME_UNCHANGED) || (entry.flags_extended & SKIP_WORKTREE) continue;
+        if is_older(entry.mtime, seconds, nanoseconds) {
+            if !changed continue;
+            if on_disk {
+                other := C.git_index_get_bypath(on_disk, entry.path, 0);
+                if other && same_time(other.mtime, unsigned_seconds(entry.mtime), cast(s64) entry.mtime.nanoseconds) && other.file_size == entry.file_size && memcmp(*other.id, *entry.id, size_of(C.git_oid)) == 0 continue;
+            }
+        }
+        mark := get_temporary_storage_mark();
+        if !is_as_staged(repo, entry) forget_time(entry);
+        set_temporary_storage_mark(mark);
+    }
+    if patch for i: 0..cast(int) C.git_diff_num_deltas(patch) - 1 {
+        delta := C.git_diff_get_delta(patch, cast(u64) i);
+        sides: [2] *u8;
+        sides[0], sides[1] = delta.old_file.path, delta.new_file.path;
+        for sides if it {
+            entry := C.git_index_get_bypath(index, it, 0);
+            if entry && entry.mtime.seconds && !is_older(entry.mtime, seconds, nanoseconds) forget_time(entry);
+        }
+    }
+}
+
+JUST_READ :: cast(u16) C.GIT_IDXENTRY_UPTODATE; // libgit2's mark, in memory, on what's been staged since the last write.
+ASSUME_UNCHANGED :: cast(u16) 0x8000; // GIT_INDEX_ENTRY_VALID
+SKIP_WORKTREE :: cast(u16) 0x4000; // GIT_INDEX_ENTRY_SKIP_WORKTREE
+
+// False if the file's content isn't the entry's. True where it's gone or another kind of thing, which everything sees.
+is_as_staged :: (repo: *C.git_repository, entry: *C.git_index_entry) -> bool {
+    kind := entry.mode & 0xf000;
+    if kind != 0x8000 && kind != 0xa000 return true; // A submodule.
+    path := tprint("%1%2", to_string(C.git_repository_workdir(repo)), to_string(entry.path));
+    state := link_state(path);
+    if state == .ABSENT return true;
+    id: C.git_oid;
+    if state == .LINK {
+        if kind != 0xa000 return true; // A file become a link is seen by that.
+        target, ok := link_target(path);
+        if !ok || C.git_odb_hash(*id, target.data, cast(u64) target.count, .BLOB) < 0 return false;
+    } else {
+        // Read whatever its size and time are now: whether libgit2 will see them as the entry's isn't for this to guess.
+        // Without filters for a link that's a file holding its target, where core.symlinks is off.
+        if C.git_repository_hashfile(*id, repo, entry.path, .BLOB, ifx kind == 0xa000 then "".data else null) < 0 return false;
+    }
+    return memcmp(*id, *entry.id, size_of(C.git_oid)) == 0;
+}
+
+// What the link at `path` says. False on Windows, where it's a question of more than one form.
+link_target :: (path: string) -> string, bool {
+    #if OS == .WINDOWS {
+        return "", false;
+    } else {
+        libc :: #system_library "libc";
+        readlink :: (path: *u8, buffer: *u8, size: u64) -> s64 #foreign libc;
+        buffer := NewArray(4096, u8, false,, temp);
+        count := readlink(temp_c_string(path), buffer.data, cast(u64) buffer.count);
+        if count < 0 || count == buffer.count return "", false;
+        return .{ count, buffer.data }, true;
+    }
+}
+
+// A time libgit2 finds equal to no file's: none has these nanoseconds in the first second of 1970 but by being given them. A `git`
+// built to compare whole seconds, as most are, does find it equal to a file whose time is in that second.
+forget_time :: (entry: *C.git_index_entry) {
+    entry.mtime = .{ seconds = 0, nanoseconds = 999_999_999 };
+}
+
+// For a checkout inside an operation that then writes the index: libgit2 calls it when all the files are written. `payload`
+// is the repository, which is there as long as a rebase keeps this.
+look_after_checkout :: (perfdata: *C.git_checkout_perfdata, payload: *void) #c_call {
+    // Not the caller's context, which may be gone: libgit2 keeps this for as long as the rebase is open. A new one has no
+    // temporary storage, and what's asked for then comes from the heap and is never freed, so this brings its own.
+    new_context: #Context;
+    push_context new_context {
+        page: [4096] u8 = ---;
+        storage: Temporary_Storage_Paged_Alloc;
+        storage.data = page.data;
+        storage.size = page.count;
+        storage.original_data = page.data;
+        storage.original_size = page.count;
+        storage.overflow_allocator = context.allocator;
+        context.temporary_storage = *storage.base;
+        defer reset_temporary_storage();
+
+        index: *C.git_index;
+        if C.git_repository_index(*index, cast(*C.git_repository) payload) == 0 {
+            look_at_recent_files(index);
+            C.git_index_free(index);
+        }
+    }
+}
+
+look_inside :: (checkout: *C.git_checkout_options, repo: Git_Repository) {
+    checkout.perfdata_cb = look_after_checkout;
+    checkout.perfdata_payload = repo.handle;
+}
+
+// git_apply has the index's lock when it calls back for the first file, and no callback after its checkout. That would load the
+// file if another process changed it, so it's loaded here, for this to last. `delta_cb` and the others are the caller's own.
+Apply_Look :: struct {
+    repo: Git_Repository;
+    patch: *C.git_diff;
+    location: Git_Apply_Location;
+    caller: *#Context;
+    looked: bool;
+    kept: Kept_Index;
+    delta_cb: C.git_apply_delta_cb;
+    hunk_cb: C.git_apply_hunk_cb;
+    payload: *void;
+}
+
+look_inside_apply :: (delta: *C.git_diff_delta, payload: *void) -> s32 #c_call {
+    look := cast(*Apply_Look) payload;
+    if !look.looked {
+        look.looked = true;
+        code: s32;
+        push_context look.caller.* {
+            index: *C.git_index;
+            code = C.git_repository_index(*index, look.repo.handle);
+            if code == 0 && look.location != .INDEX code = C.git_index_read(index, 0);
+            if code == 0 {
+                look_at_recent_files(index, ifx look.location == .WORKDIR then look.patch else null);
+                look.kept = keep_loaded(index);
+            }
+            if index C.git_index_free(index);
+        }
+        if code < 0 return code;
+    }
+    return ifx look.delta_cb then look.delta_cb(delta, look.payload) else cast(s32) 0;
+}
+
+look_inside_apply_hunk :: (hunk: *C.git_diff_hunk, payload: *void) -> s32 #c_call {
+    look := cast(*Apply_Look) payload;
+    return look.hunk_cb(hunk, look.payload);
+}
+
+// Only a file just written can keep its time through a change after [add_path], so those staged within RECENT_SECONDS of their
+// last change lose libgit2's mark, and [write] looks at them again.
+RECENT_SECONDS :: 3; // More than the coarsest clock of any file system: FAT's is 2 s.
+
+recent_since :: () -> s64 {
+    now, _ := to_index_time(current_time_consensus());
+    return now - RECENT_SECONDS;
+}
+
+check_again_if_recent :: (entry: *C.git_index_entry, since: s64) {
+    if !entry || !entry.mtime.seconds || is_older(entry.mtime, since, 0) return;
+    entry.flags_extended &= ~JUST_READ;
+}
+
+unsigned_seconds :: (time: C.git_index_time) -> s64 {
+    return cast(s64) cast,no_check(u32) time.seconds; // Kept in 32 bits, which last until 2106 as unsigned.
+}
+
+same_time :: (time: C.git_index_time, seconds: s64, nanoseconds: s64) -> bool {
+    return unsigned_seconds(time) == seconds && cast(s64) time.nanoseconds == nanoseconds;
+}
+
+is_older :: (time: C.git_index_time, seconds: s64, nanoseconds: s64) -> bool {
+    own := unsigned_seconds(time);
+    return own < seconds || (own == seconds && cast(s64) time.nanoseconds < nanoseconds);
+}
+
+// When the index file was written; 0, which nothing is older than, if it never was.
+index_file_time :: (path: string) -> seconds: s64, nanoseconds: s64, exists: bool {
+    written, exists := file_modtime(path);
+    if !exists return 0, 0, false;
+    seconds, nanoseconds := to_index_time(written);
+    return seconds, nanoseconds, true;
+}
+
+to_index_time :: (time: Apollo_Time) -> seconds: s64, nanoseconds: s64 {
+    BILLION :: 1_000_000_000;
+    since_1970 := to_nanoseconds(time - APOLLO_TIME_FOR_JAN_1_1970);
+    return since_1970 / BILLION, since_1970 % BILLION;
+}
+
+// With `index.skipHash`, which `feature.manyFiles` turns on, `git` writes zeros for the index file's checksum. libgit2 keeps the
+// real one in memory, so to it the file has always changed, and each time it looks it loads the file again and drops what
+// `look_at_recent_files` has marked. This gives the index in memory the file's zeros, so that libgit2 keeps it, for one
+// operation: another process's write with zeros isn't seen meanwhile. `let_go` puts the checksum back.
+Kept_Index :: struct {
+    index: *C.git_index; // Null if there's nothing to put back.
+    checksum: [20] u8;
+}
+
+keep_loaded :: (index: *C.git_index) -> Kept_Index {
+    kept: Kept_Index;
+    path := C.git_index_path(index);
+    if !path return kept;
+    on_disk, ok := file_checksum(to_string(path));
+    if !ok || !is_zero(on_disk) return kept;
+    in_memory := cast(*u8) C.git_index_checksum(index);
+    memcpy(kept.checksum.data, in_memory, kept.checksum.count);
+    memset(in_memory, 0, kept.checksum.count);
+    C.git_repository_index(*kept.index, C.git_index_owner(index)); // A reference of its own, until `let_go`.
+    return kept;
+}
+
+// If libgit2 has written the index since, it has that file's checksum already.
+let_go :: (kept: *Kept_Index) {
+    if !kept.index return;
+    in_memory := cast(*u8) C.git_index_checksum(kept.index);
+    now: [20] u8;
+    memcpy(now.data, in_memory, now.count);
+    if is_zero(now) memcpy(in_memory, kept.checksum.data, now.count);
+    C.git_index_free(kept.index);
+    kept.index = null;
+}
+
+is_zero :: (checksum: [20] u8) -> bool {
+    for checksum if it return false;
+    return true;
+}
+
+// The last 20 bytes of the index file.
+file_checksum :: (path: string) -> [20] u8, bool {
+    checksum: [20] u8;
+    file, opened := file_open(path, log_errors = false);
+    if !opened return checksum, false;
+    defer file_close(*file);
+    length := file_length(file);
+    if length < checksum.count || !file_set_position(file, length - checksum.count) return checksum, false;
+    ok, count := file_read(file, checksum.data, checksum.count);
+    return checksum, ok && count == checksum.count;
+}
+
+// Whether the index file isn't the one last loaded or written here: as git_index_read tells, by its last 20 bytes, its checksum.
+index_file_changed :: (index: *C.git_index, path: string) -> bool {
+    checksum, ok := file_checksum(path);
+    return !ok || memcmp(checksum.data, C.git_index_checksum(index), checksum.count) != 0;
 }
 
 // ---- The guard on everything that writes to the working tree --------------------------------------------------------
@@ -5667,6 +5954,13 @@ raw_reset :: (proof: *Guard_Passed, repo: Git_Repository, object: *C.git_object,
     C.git_checkout_options_init(*opts, C.GIT_CHECKOUT_OPTIONS_VERSION);
     moved := move_links_aside(proof, repo, *opts);
     defer put_links_back(*moved);
+    if proof.passed && kind == .MIXED { // A hard reset's checkout looks at them.
+        index: *C.git_index;
+        if C.git_repository_index(*index, repo.handle) == 0 {
+            look_at_recent_files(index);
+            C.git_index_free(index);
+        }
+    }
     if !proof.passed return GUARD_REFUSED;
     return C.git_reset(repo.handle, object, cast(C.git_reset_t) kind, *opts);
 }
@@ -5698,7 +5992,12 @@ raw_rebase_next :: (proof: Guard_Passed, out: **C.git_rebase_operation, rebase: 
     return C.git_rebase_next(out, rebase);
 }
 raw_stash_save :: (proof: Guard_Passed, out: *C.git_oid, repo: Git_Repository, opts: *C.git_stash_save_options) -> s32 {
+    // This only makes the stash's commits: [stash_save] has libgit2 write neither the index nor the working tree, and the reset it
+    // does itself comes after `let_go`, and loads the file.
+    kept: Kept_Index;
+    defer let_go(*kept);
     if !proof.passed return GUARD_REFUSED;
+    kept = look_before_stash(repo);
     return C.git_stash_save_with_opts(out, repo.handle, opts);
 }
 raw_stash_apply :: (proof: Guard_Passed, repo: Git_Repository, index: int, opts: *C.git_stash_apply_options) -> s32 {
@@ -5709,16 +6008,34 @@ raw_stash_pop :: (proof: Guard_Passed, repo: Git_Repository, index: int, opts: *
     if !proof.passed return GUARD_REFUSED;
     return C.git_stash_pop(repo.handle, cast(u64) index, opts);
 }
-// `refusal` is set if the patch deletes a file that isn't what it says: libgit2 would delete it.
-raw_apply :: (proof: Guard_Passed, repo: Git_Repository, diff: *C.git_diff, location: Git_Apply_Location, opts: *C.git_apply_options, refusal: *Git_Error) -> s32 {
+// `refusal` is set if the patch deletes a file that isn't what it says: libgit2 would delete it. `restart`, if given, is set to 0
+// when the callbacks in `opts` start over.
+raw_apply :: (proof: Guard_Passed, repo: Git_Repository, diff: *C.git_diff, location: Git_Apply_Location, opts: *C.git_apply_options, refusal: *Git_Error, restart: *int = null) -> s32 {
+    // Nothing to do. libgit2 would write the index all the same, without a callback to look at anything in.
+    if proof.passed && !C.git_diff_num_deltas(diff) return 0;
+    // The caller's callbacks are called by the check's, and those by the look's, once it has loaded the index.
     check := Apply_Check.{ repo = repo, diff = diff, location = location, caller = *context, delta_cb = opts.delta_cb, hunk_cb = opts.hunk_cb, payload = opts.payload };
+    defer if check.why refusal.* = .{ .APPLY_FAIL, .PATCH, tprint("git2.apply: %: %", check.path, check.why) };
     opts.delta_cb = check_delta;
     if check.hunk_cb opts.hunk_cb = check_hunk;
     opts.payload = *check;
+    look := Apply_Look.{ repo = repo, patch = diff, location = location, caller = *context, delta_cb = opts.delta_cb, hunk_cb = opts.hunk_cb, payload = opts.payload };
+    defer let_go(*look.kept);
+    if location != .INDEX && index_is_stale(repo) {
+        // Loading the index drops what the caller hasn't written. libgit2 does that only once the patch fits, so see to that first.
+        trying := opts.*;
+        trying.flags |= cast(u32) C.git_apply_flags_t.GIT_APPLY_CHECK;
+        if !proof.passed return GUARD_REFUSED;
+        code := C.git_apply(repo.handle, diff, cast(C.git_apply_location_t) location, *trying);
+        if code < 0 return code;
+        check.next = 0;
+        if restart restart.* = 0;
+    }
+    opts.delta_cb = look_inside_apply;
+    if look.hunk_cb opts.hunk_cb = look_inside_apply_hunk;
+    opts.payload = *look;
     if !proof.passed return GUARD_REFUSED;
-    code := C.git_apply(repo.handle, diff, cast(C.git_apply_location_t) location, opts);
-    if check.why refusal.* = .{ .APPLY_FAIL, .PATCH, tprint("git2.apply: %: %", check.path, check.why) };
-    return code;
+    return C.git_apply(repo.handle, diff, cast(C.git_apply_location_t) location, opts);
 }
 
 // git_apply (libgit2 1.9.7) applies a deletion without comparing the file with what the patch removes, so it deletes whatever is at
@@ -5838,6 +6155,24 @@ removed_contents :: (patch: *C.git_patch) -> string, whole: bool {
     }
     append(*text, last);
     return builder_to_string(*text,, temp), true;
+}
+
+index_is_stale :: (repo: Git_Repository) -> bool {
+    index: *C.git_index;
+    if C.git_repository_index(*index, repo.handle) < 0 return false;
+    defer C.git_index_free(index);
+    path := C.git_index_path(index);
+    return path && file_exists(to_string(path)) && index_file_changed(index, to_string(path));
+}
+
+// git_stash_save loads the index if another process has changed it, as soon as it knows there's a HEAD, and takes no lock.
+look_before_stash :: (repo: Git_Repository) -> Kept_Index {
+    index: *C.git_index;
+    if C.git_repository_head_unborn(repo.handle) != 0 || C.git_repository_index(*index, repo.handle) < 0 return .{};
+    defer C.git_index_free(index);
+    if C.git_index_read(index, 0) != 0 return .{};
+    look_at_recent_files(index);
+    return keep_loaded(index);
 }
 
 Submodule_Clone :: struct {
