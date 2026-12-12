@@ -32,3 +32,8 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Run the tests
         run: jacket test
+      # Windows' shells don't set PWD, so there it takes whole paths only.
+      - name: Run the command once, with a path relative to where it's started
+        if: runner.os != 'Windows'
+        working-directory: tools
+        run: jaic translate/translate.jai - -text_only -quiet translate/translate.jai

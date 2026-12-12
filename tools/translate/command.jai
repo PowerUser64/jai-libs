@@ -334,10 +334,15 @@ is_inside :: (path: string, folder: string) -> bool { return path == folder || b
 
 // A relative path is meant from where the command was started. By the time this runs, the working folder is this file's, and only PWD still says it.
 absolute :: (path: string) -> string, error: string {
+    whole, error := absolute_from(path, Environment.environment_variable("PWD"), command_line());
+    return whole, error;
+}
+
+absolute_from :: (path: string, pwd: string, command_line: [] string) -> string, error: string {
     p := replace(path, "\\", "/");
     if !is_absolute_path(p) {
-        started_in := replace(Environment.environment_variable("PWD"), "\\", "/");
-        refused := check_start(started_in);
+        started_in := replace(pwd, "\\", "/");
+        refused := check_start(started_in, command_line);
         if refused return "", tprint("% is relative, and %. Give its whole path", path, refused);
         p = tprint("%/%", started_in, p);
     }
@@ -350,22 +355,34 @@ is_absolute_path :: (path: string) -> bool { return begins_with(path, "/") || pa
 
 // Why PWD can't be used, or "". A program that starts this in another folder may have left the variable as it was: where the system tells the command line, the source file
 // in it has to be found from there.
-check_start :: (started_in: string) -> string {
+check_start :: (started_in: string, command_line: [] string) -> string {
     if !started_in || !is_absolute_path(started_in) || !is_directory(started_in) return "PWD doesn't say where this was started";
     #if OS == .LINUX {
-        // A file there has no size, so read_entire_file would read nothing.
-        line: [16384] u8;
-        file := Posix.open("/proc/self/cmdline", Posix.O_RDONLY);
-        if file < 0 return "/proc/self/cmdline can't be read";
-        defer Posix.close(file);
-        count := Posix.read(file, line.data, line.count);
-        for split(string.{max(count, 0), line.data}, "\0",, temp) {
+        if !command_line return "/proc/self/cmdline can't be read";
+        for command_line {
             if !ends_with(it, ".jai") continue;
             if !is_absolute_path(it) && !file_exists(tprint("%/%", started_in, it)) return tprint("PWD says %, and this was started elsewhere", started_in);
             break;
         }
     }
     return "";
+}
+
+// The compiler's own, with its name first. Only on Linux, and empty where it can't be read.
+command_line :: () -> [] string {
+    #if OS == .LINUX {
+        // A file there has no size, so read_entire_file would read nothing.
+        line: [16384] u8;
+        file := Posix.open("/proc/self/cmdline", Posix.O_RDONLY);
+        if file < 0 return .[];
+        defer Posix.close(file);
+        count := Posix.read(file, line.data, line.count);
+        if count <= 0 return .[];
+        words := split(string.{count, line.data}, "\0",, temp);
+        for * words it.* = copy_string(it.*,, temp);
+        return words;
+    }
+    return .[];
 }
 
 // What to compile, so that every file where it could matter is in some program. A file that others load goes with them. The test

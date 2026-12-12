@@ -136,11 +136,7 @@ wanted_facts :: (text: string, replacements: [] Replacement = .[]) -> Wanted {
 // compiler rejects, so a generator's output never gets worse unnoticed. `path` is only for the messages.
 translate_generated :: (text: string, path: string) -> string {
     t := translate_text(text, path);
-    left := what_is_left(t, path);
-    if left {
-        print("%", left);
-        exit(1);
-    }
+    stop_for(what_is_left(t, path));
     return t.text;
 }
 
@@ -151,15 +147,29 @@ raw_output :: () -> string {
 }
 
 // And this writes `text`, translated, to `path`. Exits with 1 if it can't be translated completely or written, and then `path` is as it was.
-write_generated :: (path: string, text: string) {
-    translated := translate_generated(text, path);
-    if !write_safely(path, translated) { print("%: can't be written\n", path); exit(1); }
+write_generated :: (path: string, text: string) { stop_for(try_to_write_generated(path, text)); }
+
+write_generated_from :: (path: string, from: string) { stop_for(try_to_write_generated_from(path, from)); }
+
+stop_for :: (problem: string) {
+    if !problem return;
+    print("%", problem);
+    exit(1);
 }
 
-write_generated_from :: (path: string, from: string) {
+// The same, returning what's to be printed where those exit, or "".
+try_to_write_generated :: (path: string, text: string) -> problem: string {
+    t := translate_text(text, path);
+    left := what_is_left(t, path);
+    if left return left;
+    if !write_safely(path, t.text) return tprint("%: can't be written\n", path);
+    return "";
+}
+
+try_to_write_generated_from :: (path: string, from: string) -> problem: string {
     text, ok := read_entire_file(from);
-    if !ok exit(1);
-    write_generated(path, text);
+    if !ok return tprint("%: can't be read\n", from);
+    return try_to_write_generated(path, text);
 }
 
 // Writes the whole text or nothing: beside the file first, and then in its place. The file keeps its mode, and a link stays one.
