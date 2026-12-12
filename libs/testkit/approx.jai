@@ -204,7 +204,8 @@ expect_close :: (got: float32, want: float32, tolerance: Testkit_Tolerance, mess
 }
 
 // Checks that two slices have the same length and every element is within tolerance. A failure reports how many
-// elements are beyond it, and the worst one's index, values and error.
+// elements are beyond it, and the worst one's index, values and error. Two slices without elements are close: check the
+// count too where there must be some.
 //
 // ```jai
 // expect_all_close(float32.[1, 2, 3], float32.[1, 2, 3.0000002], .{ ulps = 2 });
@@ -225,6 +226,11 @@ require_all_close :: (got: [] $T, want: [] T, tolerance: Testkit_Tolerance, mess
 
 // [expect_close], then returns from the calling procedure on a failure.
 require_close :: (got: float64, want: float64, tolerance: Testkit_Tolerance, message := "", loc := #caller_location) #expand {
+    if !expect_close(got, want, tolerance, message, loc) return,invoker;
+}
+
+// [require_close] for `float32`, with ULPs counted in `float32`.
+require_close :: (got: float32, want: float32, tolerance: Testkit_Tolerance, message := "", loc := #caller_location) #expand {
     if !expect_close(got, want, tolerance, message, loc) return,invoker;
 }
 
@@ -270,6 +276,11 @@ element_close :: (got: $T, want: T, tolerance: Testkit_Tolerance) -> bool {
 
     difference := abs(cast(float64) got - cast(float64) want);
     bound := tolerance.absolute + tolerance.relative * abs(cast(float64) want);
+    if is_infinite(difference) {
+        // Two large numbers of opposite signs. Their halves are no further apart than a float64 can say.
+        difference = abs(cast(float64) got / 2 - cast(float64) want / 2);
+        bound = tolerance.absolute / 2 + tolerance.relative * abs(cast(float64) want / 2);
+    }
     if !is_nan(bound) { if difference <= bound return true; }
     if tolerance.ulps > 0 && ulp_distance(got, want) <= tolerance.ulps return true;
 

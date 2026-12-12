@@ -7,6 +7,8 @@
 //
 // A NaN in a signal makes every measurement of it a NaN, so that no check of one passes: level, frequency, amplitude, signal-to-noise ratio, and a delay's `fractional` and
 // `correlation`. Frequencies look only at the samples that they use.
+//
+// An infinity in a signal makes its level infinite, and its frequency, amplitude and delay a NaN. The signal-to-noise ratio is -infinity or a NaN.
 
 // `count` samples of `amplitude * sin(2 pi frequency n / rate + phase)`, from `context.allocator`.
 //
@@ -115,7 +117,7 @@ signal_dominant_frequency :: (x: [] $T, rate: float64, low: float64 = 0, high: f
     if n < 4 return 0, 0;
 
     mean := signal_dc_offset(samples);
-    if is_nan(mean) return mean, mean;
+    if is_nan(mean) || is_infinite(mean) { nan := mean - mean; return nan, nan; }
     y := NewArray(n, float64,, temp);
     window_sum: float64;
     for i: 0..n - 1 {
@@ -178,7 +180,7 @@ signal_dominant_frequency :: (x: [] $T, rate: float64, low: float64 = 0, high: f
 signal_zero_crossing_frequency :: (x: [] $T, rate: float64) -> float64 {
     first, last: float64 = -1, -1;
     crossings := 0;
-    for x { v := cast(float64) it; if is_nan(v) return v; }
+    for x { v := cast(float64) it; if is_nan(v) || is_infinite(v) return v - v; }
     for n: 1..x.count - 1 {
         a := cast(float64) x[n - 1];
         b := cast(float64) x[n];
@@ -204,7 +206,8 @@ Testkit_Delay :: struct {
     correlation: float64;
 }
 
-// See [Testkit_Delay]. Cost: samples times (2 max_lag + 1). A silent signal gives a correlation of 0.
+// See [Testkit_Delay]. Cost: samples times (2 max_lag + 1). A silent signal gives a correlation of 0, and then the lag
+// means nothing. So check the correlation too.
 //
 // ```jai
 // #import "Math";
@@ -220,7 +223,7 @@ signal_delay :: (reference: [] $T, delayed: [] $U, max_lag: s64) -> Testkit_Dela
     energy := energy_a * energy_b;
 
     best: Testkit_Delay;
-    if is_nan(energy) { best.fractional = energy; best.correlation = energy; return best; }
+    if is_nan(energy) || is_infinite(energy) { nan := energy - energy; best.fractional = nan; best.correlation = nan; return best; }
     scale := sqrt(energy);
     best_sum: float64 = -FLOAT64_INFINITY;
     for lag: -max_lag..max_lag {
@@ -329,7 +332,8 @@ expect_all_finite :: (x: [] $T, message := "", loc := #caller_location) -> bool 
     return expect(false, ifx message then tprint("%: %", message, text) else text, loc);
 }
 
-// Checks that `x` holds no denormals, which are slow on many CPUs and a sign that something should flush to zero.
+// Checks that `x` holds no denormals, which are slow on many CPUs and a sign that something should flush to zero. It
+// says nothing of NaNs and infinities: that's [expect_all_finite].
 expect_no_denormals :: (x: [] $T, message := "", loc := #caller_location) -> bool {
     c := float_census(x);
     if !c.denormals return true;

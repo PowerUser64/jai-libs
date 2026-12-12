@@ -1,6 +1,6 @@
 # testkit
 
-Helpers for tests that compare numbers, files and audio, used beside Jacket's `Extensions/Testing`. This repository's own tests are written with it. Use it for tolerances that report the worst value, files with expected results, data from NumPy, and measurements of signals. It's made for this repository's own tests first, so its calls can still change.
+Helpers for tests that compare numbers, files and audio, used beside Jacket's `Extensions/Testing`. This repository's own tests are written with it. Use it for tolerances that report the worst value, files with expected results, data from NumPy, and measurements of signals. Names can still change: [CHANGELOG.md](CHANGELOG.md) has each change that can break a program.
 
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
@@ -50,7 +50,7 @@ Each file documents what's in it.
 | Files with expected results | [golden.jai](golden.jai) | `expect_golden_text`, `expect_golden_bytes`, `expect_golden_floats`, and `check_golden_...`, which report nothing |
 | Data from other programs | [files.jai](files.jai) | `load_floats`, `save_floats`, and `load_npy`, `parse_npy` for NumPy's files |
 | A folder for the test | [files.jai](files.jai) | `test_dir`, `test_path` |
-| Skipping without a file or variable | [files.jai](files.jai) | `skip_unless_exists`, `skip_unless_model`, `skip_unless_archive`, `env_or_skip`, `env_or` |
+| Skipping without a file or variable | [files.jai](files.jai) | `skip_unless_exists`, `env_or_skip`, `env_or`. `skip_unless_model` and `skip_unless_archive` are for this repository's own tests: they say "the model" and "the archive", as its libraries have them |
 | Timing | [timing.jai](timing.jai) | `time_runs`, `ns_per_item` |
 
 | Measuring a signal, in [signal.jai](signal.jai) | What it gives |
@@ -75,13 +75,16 @@ Each file documents what's in it.
 ## Good to know
 
 - **NaNs:** use `max_or_nan`, not `max`, to keep the worst error. `max` can lose a NaN, and then the check passes. The package 0.1.0 doesn't have `max_or_nan` and `min_or_nan` yet. A NaN in a signal makes each measurement of it a NaN, so that no check passes.
+- **Infinities:** one is close only to the same one. In a signal it makes the level infinite, and the frequency, amplitude and delay a NaN. The package 0.1.0 gives a made-up frequency instead.
+- **Nothing to compare:** two slices without elements are close, and nothing without elements has a NaN. If there must be some, check the count too. Slices of different lengths always fail.
+- **A delay** means nothing if its `correlation` is low or a NaN. With silence it's 0. Check both.
 - **Call `test_dir(t)` first in a test.** Jacket 0.44.0 and 0.45.0 give the name of the test's folder in temporary storage that the first `tprint` overwrites. If that has happened, the test fails and says so.
 - **Expected results that differ** fail the test and leave the output beside the file, as `<file>.actual`. `TESTKIT_UPDATE_GOLDEN=1 jacket test` replaces those that fail. **Look at what changed before you keep it.** When `CI` is set too, that's refused.
 - **Speed:** the measurements are simple, not fast. Finding a frequency takes the samples times the bins, over at most 8192 samples.
 
 ## Testing
 
-The tests check every helper against values worked out by hand, and each can fail. They pass in CI on all five platforms. [MAINTAINING.md](MAINTAINING.md) has more.
+The tests compare the helpers with values worked out by hand, and make every check fail a test and say why, with NaNs, infinities, and arrays that are empty or of different lengths. They pass in CI on all five platforms. [MAINTAINING.md](MAINTAINING.md) has more.
 
 ## License
 

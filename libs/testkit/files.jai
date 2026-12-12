@@ -83,12 +83,14 @@ skip_unless_exists :: (t: *Test, path: string, what: string, how_to_get := "") #
     if !file_exists(path) skip(t, missing_message(what, path, how_to_get));
 }
 
-// [skip_unless_exists] for a model file or folder.
+// [skip_unless_exists] for a model file or folder, calling it "the model". For this repository's own tests, whose models are fetched by a library's
+// tools/fetch_model.jai. Elsewhere, [skip_unless_exists] says the same with words of your own.
 skip_unless_model :: (t: *Test, path: string, how_to_get := "") #expand {
     if !file_exists(path) skip(t, missing_message("the model", path, how_to_get));
 }
 
-// [skip_unless_exists] for an archive or something unpacked from one, such as upstream's test data in `.build/`.
+// [skip_unless_exists] for an archive or something unpacked from one, calling it "the archive". For this repository's own tests, whose archives and
+// upstream's test data are in a library's `lib/` and `.build/`. Elsewhere, use [skip_unless_exists].
 skip_unless_archive :: (t: *Test, path: string, how_to_get := "") #expand {
     if !file_exists(path) skip(t, missing_message("the archive", path, how_to_get));
 }
@@ -165,11 +167,11 @@ parse_npy :: (bytes: [] u8, $T: Type) -> values: [] T, shape: [] s64, error: str
     major := bytes[6];
     header_length, start: s64;
     if major == 1 {
-        header_length = cast(s64) bytes[8] | (cast(s64) bytes[9] << 8);
+        header_length = little_endian(bytes, 8, 2);
         start = 10;
     } else if major == 2 || major == 3 {
         if bytes.count < 12 return .[], .[], "the .npy header is cut short";
-        header_length = cast(s64) bytes[8] | (cast(s64) bytes[9] << 8) | (cast(s64) bytes[10] << 16) | (cast(s64) bytes[11] << 24);
+        header_length = little_endian(bytes, 8, 4);
         start = 12;
     } else {
         return .[], .[], tprint(".npy version % isn't supported", major);
@@ -206,7 +208,11 @@ parse_npy :: (bytes: [] u8, $T: Type) -> values: [] T, shape: [] s64, error: str
     }
 
     total := 1;
-    for dims total *= it;
+    for dims if it == 0 total = 0;
+    if total for dims {
+        if total > S64_MAX / width / it return .[], .[], tprint("the .npy shape % has more values than there can be", shape_text);
+        total *= it;
+    }
 
     body := start + header_length;
     if bytes.count - body != total * width return .[], .[], tprint("the .npy should hold % values of % bytes after its header, but holds % bytes", total, width, bytes.count - body);
@@ -228,6 +234,16 @@ parse_npy :: (bytes: [] u8, $T: Type) -> values: [] T, shape: [] s64, error: str
 
 // Where test_dir keeps the name of the test's folder: never freed, so the tracking allocator sees nothing.
 pinned_name: [4096] u8;
+
+// `count` bytes from `at` on as a number, the lowest first.
+little_endian :: (bytes: [] u8, at: s64, count: s64) -> s64 {
+    value, unit := 0, 1;
+    for i: 0..count - 1 {
+        value += cast(s64) bytes[at + i] * unit;
+        unit *= 256;
+    }
+    return value;
+}
 
 // The text after `'key':` in a NumPy header dict, up to the next top-level comma or the closing brace, trimmed.
 dict_value :: (header: string, key: string) -> string {

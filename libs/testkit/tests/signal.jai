@@ -172,6 +172,30 @@ a_nan_in_a_signal_shows_in_every_measurement :: (t: *Test) {
     expect(is_a_nan(signal_peak(float32.[0.5, cast(float32) nan, 0.25])), "a float32's peak");
 } @test
 
+an_infinity_gives_no_frequency_and_no_delay :: (t: *Test) {
+    for infinity: float64.[FLOAT64_INFINITY, -FLOAT64_INFINITY] for at: s64.[0, 500, 999] {
+        clean := tone(1000, 1000, 0.5);
+        bad := tone(1000, 1000, 0.5);
+        bad[at] = infinity;
+        frequency, amplitude := signal_dominant_frequency(bad, RATE);
+        expect(is_a_nan(frequency) && is_a_nan(amplitude), "dominant frequency");
+        expect(is_a_nan(signal_zero_crossing_frequency(bad, RATE)), "zero crossings");
+        for swapped: 0..1 {
+            d := ifx swapped then signal_delay(bad, clean, 4) else signal_delay(clean, bad, 4);
+            expect(is_a_nan(d.fractional) && is_a_nan(d.correlation), "delay");
+        }
+        expect_equal(signal_rms(bad), FLOAT64_INFINITY);
+        expect_equal(signal_peak_db(bad), FLOAT64_INFINITY);
+        expect_equal(signal_dc_offset(bad), infinity);
+        expect_equal(signal_snr_db(bad, clean), -FLOAT64_INFINITY);
+        expect(is_a_nan(signal_snr_db(clean, bad)), "snr against a bad reference");
+    }
+    // Both at once.
+    both := float64.[FLOAT64_INFINITY, 1, 2, 3, 4, 5, -FLOAT64_INFINITY, 6];
+    frequency, _ := signal_dominant_frequency(both, RATE);
+    expect(is_a_nan(frequency), "dominant frequency of both");
+} @test
+
 floats_are_classed_by_their_bits :: (t: *Test) {
     smallest_normal32: u32 = 0x0080_0000;
     largest_denormal32: u32 = 0x007f_ffff;
