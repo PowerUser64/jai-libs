@@ -1,6 +1,6 @@
 // The adapter interface: [Plugin_Class] describes a plugin type with its procedures erased to `*void`, and
 // [Plugin_Instance] is one instance a host made. A format adapter calls only what's in this file, on the threads each
-// procedure names, and every format's adapter shares it. See the README for the whole contract.
+// procedure names, and every format's adapter shares it. See GUIDE.md for the whole contract.
 
 // A plugin type, made by [export_plugin] from the author's struct. Adapters read it and never change it.
 Plugin_Class :: struct {

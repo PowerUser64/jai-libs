@@ -304,7 +304,7 @@ a_mono_program_runs_on_each_channel :: () {
     right := sine(BLOCK * 3, 1000);
     out_l, out_r := run(plugin, left, right);
     for 0..left.count - 1 {
-        if out_l[it] != left[it] * 0.25 || out_r[it] != right[it] * 0.25 {
+        if !(out_l[it] == left[it] * 0.25) || !(out_r[it] == right[it] * 0.25) {
             expect(false, tprint("sample %: % and %, from % and %", it, out_l[it], out_r[it], left[it], right[it]));
             break;
         }
@@ -325,7 +325,7 @@ a_broken_program_is_reported_and_passes_sound_through :: () {
     right := sine(BLOCK * 2, 1000);
     out_l, out_r := run(plugin, left, right);
     for 0..left.count - 1 {
-        if out_l[it] != left[it] || out_r[it] != right[it] { expect(false, tprint("sample % isn't passed through", it)); break; }
+        if !(out_l[it] == left[it]) || !(out_r[it] == right[it]) { expect(false, tprint("sample % isn't passed through", it)); break; }
     }
     // A program that compiles again removes the stale error file: the comb case never has one.
     expect(!file_exists(tprint("%/FaustJit.error.txt", case_dir("comb"))));
