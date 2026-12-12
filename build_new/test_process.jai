@@ -54,16 +54,6 @@ run_test_program :: (job: Job) -> Ended {
     return ended;
 }
 
-// When the build is killed, or stopped with Ctrl-C, this program ends, and then so do the tests that it has started (testing/jai_libs_testing/process.jai). Only Linux can be asked for that. On Windows
-// the build's job does it.
-end_with_the_parent :: () {
-    #if OS == .LINUX {
-        WHEN_THE_PARENT_ENDS :: 1;   // PR_SET_PDEATHSIG: for this process only
-        KILL :: 9;
-        c_prctl(WHEN_THE_PARENT_ENDS, KILL, 0, 0, 0);
-    }
-}
-
 #if OS != .WINDOWS {
 
 #scope_file
@@ -124,7 +114,6 @@ else             this_environment :: () -> **u8 { return environ; }
 libc_for_tests :: #system_library "libc";
 #if OS == .MACOS c_NSGetEnviron :: () -> ***u8 #foreign libc_for_tests "_NSGetEnviron";
 else             environ: **u8 #elsewhere libc_for_tests;
-#if OS == .LINUX c_prctl :: (what: s32, a: u64, b: u64, c: u64, d: u64) -> s32 #foreign libc_for_tests "prctl";
 c_posix_spawn                      :: (id: *s32, path: *u8, actions: *void, attributes: *void, arguments: **u8, environment: **u8) -> s32 #foreign libc_for_tests "posix_spawn";
 c_posix_spawn_file_actions_init    :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_init";
 c_posix_spawn_file_actions_destroy :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_destroy";

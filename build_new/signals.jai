@@ -56,6 +56,9 @@ own_ids :: () -> Own_Ids {
     return own;
 }
 
+// This program's parent, by its ID. It's another one's when the parent has ended.
+parent_process :: () -> int { return c_getppid(); }
+
 // Ends a process that this program started, with its group. One that still runs is ended by its own ID as well, as it may have moved to another group since.
 end_started :: (p: *Started) -> why_not: string {
     state := Child_State.NOT_OURS;
