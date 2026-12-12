@@ -714,19 +714,19 @@ def own_group():
     return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
 
 def kill(p):
-    """All of it at once, as a closed terminal or a cancelled job does."""
+    """All of it at once, as a closed terminal or a cancelled job does. Says whether that ended it: it can have ended by itself just before."""
     if WINDOWS: subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         # Not waited for yet, so its ID is its own, and started as the leader of a session: see own_group.
         own = {0, 1, os.getpid(), os.getppid(), os.getpgrp(), os.getpgid(os.getppid())}
-        try: group = os.getpgid(p.pid)
-        except ProcessLookupError: group = None   # macOS says so of one that has ended by itself and isn't waited for yet. Linux still knows its group
-        if group is None:
-            try: p.wait(timeout=10)
-            except subprocess.TimeoutExpired: check(False, f"nothing was signalled: {p.pid} has no group, and doesn't end"); sys.exit(1)
-        elif p.returncode is None and p.pid not in own and group == p.pid: os.killpg(p.pid, signal.SIGKILL)
-        else: check(False, f"nothing was signalled: {p.pid} doesn't lead a group that this script made")
-    p.wait()
+        ours = p.returncode is None and p.pid not in own
+        try:
+            if ours and os.getpgid(p.pid) == p.pid: os.killpg(p.pid, signal.SIGKILL)
+            else: check(False, f"nothing was signalled: {p.pid} doesn't lead a group that this script made")
+        except (ProcessLookupError, PermissionError): pass   # macOS, for one that has ended and isn't waited for yet. It has to have: see the limit below
+    try: p.wait(timeout=10)
+    except subprocess.TimeoutExpired: sys.exit(f"{p.pid} goes on after it was to be killed")
+    return p.returncode != 0 if WINDOWS else p.returncode == -signal.SIGKILL
 
 def program_of(process):
     """Windows: the path of a process's program. PowerShell has none for one that never ran."""
@@ -764,15 +764,19 @@ def stop_suspended():
 
 def killed_at_any_moment():
     release(USUAL)
-    clear()
-    start = time.time()
-    libs()
-    usual = time.time() - start
+    took = []
+    for _ in range(3):
+        clear()
+        start = time.time()
+        libs()
+        took.append(time.time() - start)
+    usual = min(took)   # with a slow first run most builds would have ended by themselves before the kill
     good = snapshot(lib)
     chance = random.Random(7)
     ended = {"whole": 0, "older": 0, "none": 0}
-    by_hand = 0
-    for i in range(40):
+    by_hand = killed = 0
+    for i in range(120):
+        if killed == 40: break
         clear()
         # From nothing every other time: an archive left with no record would pass as one that was built here.
         if i % 2:
@@ -780,7 +784,8 @@ def killed_at_any_moment():
             write(lib / ".prebuilt.sha256", "1" * 64 + "\n" + hashlib.sha256(b"older").hexdigest() + "  " + ARCHIVE + "\n")
         p = subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "libs", "tiny", BASE], env=environment(), cwd=scratch, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **own_group())
         time.sleep(chance.uniform(0.3, 1.05) * usual)
-        kill(p)
+        if kill(p): killed += 1
+        elif p.returncode: check(False, f"a build that ended by itself before the kill ({i}) ended with {p.returncode}"); return
         there = (lib / ARCHIVE).read_bytes() if (lib / ARCHIVE).exists() else None
         if there not in (None, b"older", GOOD): check(False, "killed, it left an archive that's neither the old one nor the new", there[:100])
         ended["none" if there is None else "older" if there == b"older" else "whole"] += 1
@@ -797,7 +802,8 @@ def killed_at_any_moment():
         if not (ran.code == 0 and ran.done and snapshot(lib) == good and nothing_left()):
             check(False, f"the run after a kill ({i})", ran.out + str(list((tiny / "lib").rglob("*"))))
             return
-    check(True, f"killed 40 times, it left the old archive, the new one or none, and the next run put it right: {ended}. Locks to delete by hand first: {by_hand}")
+    check(killed == 40, f"40 builds were killed before they ended by themselves: {killed} of {sum(ended.values())}")
+    check(True, f"killed {killed} times, it left the old archive, the new one or none, and the next run put it right: {ended}. Locks to delete by hand first: {by_hand}")
     if WINDOWS:
         left = tiny / ".build" / "r-0123456789abcdef" / "p1-0123456789abcdef" / "archive_tool.exe"
         left.parent.mkdir(parents=True)
