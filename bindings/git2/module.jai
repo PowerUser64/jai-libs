@@ -6058,6 +6058,8 @@ raw_apply :: (proof: Guard_Passed, repo: Git_Repository, diff: *C.git_diff, loca
     // The caller's callbacks are called by the check's, and those by the look's, once it has loaded the index.
     check := Apply_Check.{ repo = repo, diff = diff, location = location, caller = *context, delta_cb = opts.delta_cb, hunk_cb = opts.hunk_cb, payload = opts.payload };
     defer if check.why refusal.* = .{ .APPLY_FAIL, .PATCH, tprint("git2.apply: %: %", check.path, check.why) };
+    check.given_modes.allocator = temp;
+    defer for check.given_modes it.new_file.mode = 0; // The diff is the caller's.
     opts.delta_cb = check_delta;
     if check.hunk_cb opts.hunk_cb = check_hunk;
     opts.payload = *check;
@@ -6149,6 +6151,9 @@ Apply_Check :: struct {
     path: string; // Of a deletion that doesn't fit, and why.
     why: string;
     next: int; // The delta the next call is for.
+    given_modes: [..] *C.git_diff_delta; // Those whose mode `check_delta` has filled in.
+    setting_read: bool;
+    ignores_modes: bool; // `core.fileMode` is off.
     delta_cb: C.git_apply_delta_cb; // The caller's own, like the two after it.
     hunk_cb: C.git_apply_hunk_cb;
     payload: *void;
@@ -6171,7 +6176,58 @@ check_delta :: (delta: *C.git_diff_delta, payload: *void) -> s32 #c_call {
         }
         if code < 0 return code;
     }
+    if !delta.new_file.mode && (delta.status == .MODIFIED || delta.status == .RENAMED || delta.status == .COPIED) push_context check.caller.* {
+        if is_executable(check, index) {
+            delta.new_file.mode = cast(u16) Git_File_Mode.BLOB_EXECUTABLE;
+            array_add(*check.given_modes, delta);
+        }
+    }
     return ifx check.delta_cb then check.delta_cb(delta, check.payload) else cast(s32) 0;
+}
+
+// Whether the file that a delta changes, renames or copies can be executed. A patch's text says so only in its "index" and mode lines,
+// which `git diff` leaves out where it renames or copies a file as it is, and other programs always do. git_apply then makes it
+// one that can't be. `git` keeps what the file is.
+is_executable :: (check: *Apply_Check, number: int) -> bool {
+    auto_release_temp();
+    path := C.git_diff_get_delta(check.diff, cast(u64) number).old_file.path;
+    // What the patch has made of it so far. A rename or copy is of the file as it was.
+    if C.git_diff_get_delta(check.diff, cast(u64) number).status == .MODIFIED {
+        made: u16;
+        for 0..number - 1 {
+            earlier := C.git_diff_get_delta(check.diff, cast(u64) it);
+            if earlier.status != .DELETED && earlier.new_file.mode && to_string(earlier.new_file.path) == to_string(path) made = earlier.new_file.mode;
+        }
+        if made return made == cast(u16) Git_File_Mode.BLOB_EXECUTABLE;
+    }
+    if check.location == .WORKDIR {
+        #if OS == .WINDOWS return false; // There's no such thing there.
+        else {
+            if !file_modes_count(check) return false; // As `git apply` has it, whatever is staged.
+            libc :: #system_library "libc";
+            access :: (path: *u8, mode: s32) -> s32 #foreign libc;
+            MAY_EXECUTE :: 1;
+            on_disk := tprint("%1%2", to_string(C.git_repository_workdir(check.repo.handle)), to_string(path));
+            return link_state(on_disk) == .NOT_LINK && access(temp_c_string(on_disk), MAY_EXECUTE) == 0;
+        }
+    }
+    index: *C.git_index;
+    if C.git_repository_index(*index, check.repo.handle) < 0 return false;
+    defer C.git_index_free(index);
+    entry := C.git_index_get_bypath(index, path, 0);
+    return entry && entry.mode == cast(u32) Git_File_Mode.BLOB_EXECUTABLE;
+}
+
+// `core.fileMode`: whether the executable bit of files on disk means anything.
+file_modes_count :: (check: *Apply_Check) -> bool {
+    if !check.setting_read {
+        config := open_config(check.repo);
+        defer close(*config);
+        value, error := get_bool(config, "core.filemode");
+        check.ignores_modes = error.code == .OK && !value;
+        check.setting_read = true;
+    }
+    return !check.ignores_modes;
 }
 
 check_hunk :: (hunk: *C.git_diff_hunk, payload: *void) -> s32 #c_call {
