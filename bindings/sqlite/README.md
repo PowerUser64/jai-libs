@@ -13,7 +13,7 @@ Full-text search (FTS5) and SQLite's JSON functions are built in.
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
 | **License** | Public domain, with two procedures under the Boost license: [details](#license) |
-| **At run time** | Linux: the C library, glibc 2.28 or newer. macOS and Windows: parts of the system |
+| **At run time** | Linux: the C library, glibc 2.33 or newer. macOS and Windows: parts of the system |
 | **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
@@ -118,11 +118,14 @@ Import `sqlite` and `sqlite/orm` plainly, as above, or with a local `using`: `fo
 
 **A failed statement doesn't end a transaction.** Look at each error and `break`, or what came before it still commits. The build stops if nothing looks at the error of an ORM write in a `for transaction`. That check is a help and not a promise: [it can't see everything](TRANSACTIONS.md#what-the-check-cant-see), such as raw SQL or a helper of yours that drops an error. With the official compiler it doesn't run at all.
 
+**It takes the write lock at the start,** so give `mode = .DEFERRED` to one that only reads.
+
 ### Migrations
 
 [MIGRATIONS.md](MIGRATIONS.md) says how to change the tables of a database that's in use: numbered SQL files that `migrate` runs once each, and `plan_schema`, which says what a database lacks.
 
 - **Back up the database first,** if you need its data: `backup(source, destination)` works while it's in use. No database outside this project has been through this yet.
+- **A migration can delete rows of other tables.** `migrate` refuses to drop a table that rows of another one refer to, and that's the only guard. `INSERT OR REPLACE`, `REPLACE INTO` and `UPDATE OR REPLACE` delete the row that they replace, and with it the rows that refer to it. A `DELETE` does as it says, and what a migration's own code does isn't looked at.
 - **`apply_plan` only adds** tables, columns and indexes. Anything else is for a migration that you write, and [making a table again](MIGRATIONS.md#making-a-table-again) has the steps.
 - **A plan compares what SQLite stores,** not what you mean by it. Seconds that become milliseconds are no change to it.
 
@@ -149,11 +152,15 @@ Import `sqlite` and `sqlite/orm` plainly, as above, or with a local `using`: `fo
 
 A program that doesn't enable it links none of it.
 
+### Vector members
+
+A member of a model with `@vector` is kept in a table of its own, and `nearest_models` searches it. [VECTORS.md](VECTORS.md#vector-members) says what each call does with it, and how to make such a table again [when its `@vector_filter` columns change](VECTORS.md#filters-during-the-search).
+
 ## Good to know
 
-- **Errors** are a `Sqlite_Error`, returned last, with a `kind` to branch on and a message with the table, column and SQL. `error_text(err)` gives one line. Nothing in it needs freeing. No row found isn't an error.
+- **Errors** are a `Sqlite_Error`, returned last, with a `kind` to branch on and a message with the table, column and SQL where they apply. `error_text(err)` gives one line. Nothing in it needs freeing. No row found isn't an error.
 - **Memory:** what you ask for comes from `context.allocator`, so `,, temp` works, and `free_rows`, `free_row` and the like free it. What's read in place, by `each`, `column` and `row_as`, is good until the next row. SQLite's own memory is its own. [The whole list](ORM.md#who-owns-what).
-- **Threads:** an `Orm_Database` belongs to one thread at a time. For several connections to one file on a local disk, give `wal = true`.
+- **Threads:** an `Orm_Database` belongs to one thread at a time. For several connections to one file on a local disk, give `wal = true`. With it, a power cut can undo the last transactions that were committed, but doesn't damage the file. `exec(db, "PRAGMA synchronous = FULL")` on each connection prevents that.
 - **Reads in the ORM are strict:** NULL or a number that doesn't fit the member is an error, and never a silent zero. In the binding, NULL reads as 0, false or empty: use `is_null` or `column_or` where that matters.
 - **Foreign keys** are enforced with `open_database`, and not with `open_sqlite`, as in SQLite itself.
 - **Tables are `STRICT`** unless the model says `@not_strict`. SQLite older than 3.37 can't open a file with such a table.
@@ -169,7 +176,7 @@ A program that doesn't enable it links none of it.
 | `u64` of 2^63 or more | SQLite has no such integers. `@u64_bits` stores the bits |
 | SQL checked while compiling | Not on Windows or in cross builds, where a warning says so. Not shown to have run on macOS |
 | Loading SQLite extensions | Not in this build |
-| Linux with a glibc older than 2.34 | Needs `-link_arg -lpthread`, probably. Untested |
+| Linux with glibc 2.33 | Needs `-link_arg -lpthread`, probably. Untested |
 | The official compiler: a named constant below zero in a filter, `find`, `delete_by_id` or `sql_condition` | Stops the build. Write the number, or use a variable |
 | The official compiler: columns whose names aren't ASCII | Name them in the SQL, as in `select 名前 as name` |
 
@@ -214,4 +221,4 @@ Each package is tested on all five platforms, and isn't published if a test fail
 
 ## License
 
-[SQLite](vendor/licenses/sqlite-public-domain.txt) and vec1 are in the public domain. Two procedures in the ORM's JSON code are ported from [Drachennest](https://github.com/abolz/Drachennest) and [fast_float](https://github.com/fastfloat/fast_float), under the [Boost Software License 1.0](vendor/licenses/fast_float-BSL-1.0.txt), which asks nothing of a compiled program. The binding's own code is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE).
+[SQLite](vendor/licenses/sqlite-public-domain.txt) and vec1 are in the public domain. Two procedures in the ORM's JSON code are ported from [Drachennest](https://github.com/abolz/Drachennest) and [fast_float](https://github.com/fastfloat/fast_float), under the Boost Software License 1.0 ([one text](vendor/licenses/drachennest-BSL-1.0.txt), [the other](vendor/licenses/fast_float-BSL-1.0.txt)), which asks nothing of a compiled program. The binding's own code is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE).

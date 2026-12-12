@@ -66,6 +66,8 @@ It reads the body as written. It's a check for a common mistake, and doesn't pro
 - **An error stored outside the body counts as passed on,** in a variable declared outside the block, a member or an element, as what happens after the block can't be seen. Only `break` and `return` stop the commit, so setting `err` without a `break` still commits what the body did.
 - A write followed at once by `break` is refused like any other, although the rollback makes the failure harmless. Check it anyway, or use `unchecked_write`.
 
+## The write lock
+
 `transaction` takes the write lock at the start, waiting up to the busy timeout. Inside another transaction it becomes a savepoint, so an inner `break` undoes only the inner body. A failed commit lands in `err`, and is rolled back.
 
 That's why it isn't SQLite's default. A deferred transaction that reads and then writes can't wait for the lock it needs: SQLite fails it at once with `.BUSY`, whatever the timeout, as its snapshot may be stale. With four threads doing that on one WAL file and a 5-second timeout, about 250 to 350 of 400 transactions failed from one run to the next, and none with the lock taken first. So for a transaction that only reads, and shouldn't hold up writers, say `mode = .DEFERRED`. On a connection under `PRAGMA query_only`, you must: the default gives `.READONLY`, as taking the write lock is what that pragma refuses.

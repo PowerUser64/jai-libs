@@ -14,7 +14,7 @@ jaic tools/make_shared.jai -interp    # rebuild the Linux shared library beside 
 
 `build_libs` does nothing if the archive exists; add `-- force` to rebuild. No upstream build system is involved: it runs the C compiler on the amalgamation directly. On Windows, run them from a Visual Studio developer prompt.
 
-The published Linux and macOS archives were cross-built with `zig cc`, which pins the glibc floor; CI and the plain command above don't need zig:
+The published archives are built by `publish-prebuilts`, on Ubuntu 22.04 for Linux. The shared library for `#run` is made with `zig cc`, for glibc 2.28. To cross-build an archive with zig:
 
 ```sh
 jaic tools/build_libs.jai -interp -- force zig=linux-x64     # or linux-arm64, macos-arm64, macos-x64
