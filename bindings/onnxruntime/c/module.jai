@@ -297,34 +297,54 @@ OrtAllocatorType :: enum s32 {
  OrtReadOnlyAllocator :: cast(s32) (2);
 }
 OrtMemType :: enum s32 {
- OrtMemTypeCPUInput :: cast(s32) (-2);
- OrtMemTypeCPUOutput :: cast(s32) (-1);
- OrtMemTypeCPU :: cast(s32) (-1);
- OrtMemTypeDefault :: cast(s32) (0);
+ CPUInput :: cast(s32) (-2);
+ OrtMemTypeCPUInput :: CPUInput;
+ CPUOutput :: cast(s32) (-1);
+ OrtMemTypeCPUOutput :: CPUOutput;
+ CPU :: cast(s32) (-1);
+ OrtMemTypeCPU :: CPU;
+ Default :: cast(s32) (0);
+ OrtMemTypeDefault :: Default;
 }
 OrtDeviceMemoryType :: enum u32 {
- OrtDeviceMemoryType_DEFAULT :: cast(u32) (0);
- OrtDeviceMemoryType_HOST_ACCESSIBLE :: cast(u32) (5);
+ DEFAULT :: cast(u32) (0);
+ OrtDeviceMemoryType_DEFAULT :: DEFAULT;
+ HOST_ACCESSIBLE :: cast(u32) (5);
+ OrtDeviceMemoryType_HOST_ACCESSIBLE :: HOST_ACCESSIBLE;
 }
 OrtMemoryInfoDeviceType :: enum u32 {
- OrtMemoryInfoDeviceType_CPU :: cast(u32) (0);
- OrtMemoryInfoDeviceType_GPU :: cast(u32) (1);
- OrtMemoryInfoDeviceType_FPGA :: cast(u32) (2);
- OrtMemoryInfoDeviceType_NPU :: cast(u32) (3);
+ CPU :: cast(u32) (0);
+ OrtMemoryInfoDeviceType_CPU :: CPU;
+ GPU :: cast(u32) (1);
+ OrtMemoryInfoDeviceType_GPU :: GPU;
+ FPGA :: cast(u32) (2);
+ OrtMemoryInfoDeviceType_FPGA :: FPGA;
+ NPU :: cast(u32) (3);
+ OrtMemoryInfoDeviceType_NPU :: NPU;
 }
 OrtHardwareDeviceType :: enum u32 {
- OrtHardwareDeviceType_CPU :: cast(u32) (0);
- OrtHardwareDeviceType_GPU :: cast(u32) (1);
- OrtHardwareDeviceType_NPU :: cast(u32) (2);
+ CPU :: cast(u32) (0);
+ OrtHardwareDeviceType_CPU :: CPU;
+ GPU :: cast(u32) (1);
+ OrtHardwareDeviceType_GPU :: GPU;
+ NPU :: cast(u32) (2);
+ OrtHardwareDeviceType_NPU :: NPU;
 }
 OrtExecutionProviderDevicePolicy :: enum u32 {
- OrtExecutionProviderDevicePolicy_DEFAULT :: cast(u32) (0);
- OrtExecutionProviderDevicePolicy_PREFER_CPU :: cast(u32) (1);
- OrtExecutionProviderDevicePolicy_PREFER_NPU :: cast(u32) (2);
- OrtExecutionProviderDevicePolicy_PREFER_GPU :: cast(u32) (3);
- OrtExecutionProviderDevicePolicy_MAX_PERFORMANCE :: cast(u32) (4);
- OrtExecutionProviderDevicePolicy_MAX_EFFICIENCY :: cast(u32) (5);
- OrtExecutionProviderDevicePolicy_MIN_OVERALL_POWER :: cast(u32) (6);
+ DEFAULT :: cast(u32) (0);
+ OrtExecutionProviderDevicePolicy_DEFAULT :: DEFAULT;
+ PREFER_CPU :: cast(u32) (1);
+ OrtExecutionProviderDevicePolicy_PREFER_CPU :: PREFER_CPU;
+ PREFER_NPU :: cast(u32) (2);
+ OrtExecutionProviderDevicePolicy_PREFER_NPU :: PREFER_NPU;
+ PREFER_GPU :: cast(u32) (3);
+ OrtExecutionProviderDevicePolicy_PREFER_GPU :: PREFER_GPU;
+ MAX_PERFORMANCE :: cast(u32) (4);
+ OrtExecutionProviderDevicePolicy_MAX_PERFORMANCE :: MAX_PERFORMANCE;
+ MAX_EFFICIENCY :: cast(u32) (5);
+ OrtExecutionProviderDevicePolicy_MAX_EFFICIENCY :: MAX_EFFICIENCY;
+ MIN_OVERALL_POWER :: cast(u32) (6);
+ OrtExecutionProviderDevicePolicy_MIN_OVERALL_POWER :: MIN_OVERALL_POWER;
 }
 OrtDeviceEpIncompatibilityReason :: enum s32 {
  NONE :: cast(s32) (0);
@@ -342,9 +362,12 @@ EpSelectionDelegate :: #type (ep_devices: **OrtEpDevice, num_devices: u64, model
 OrtWriteBufferFunc :: #type (state: *void, buffer: *void, buffer_num_bytes: u64) -> *OrtStatus #c_call;
 OrtGetInitializerLocationFunc :: #type (state: *void, initializer_name: *u8, initializer_value: *OrtValue, external_info: *OrtExternalInitializerInfo, new_external_info: **OrtExternalInitializerInfo) -> *OrtStatus #c_call;
 OrtCudnnConvAlgoSearch :: enum u32 {
- OrtCudnnConvAlgoSearchExhaustive :: cast(u32) (0);
- OrtCudnnConvAlgoSearchHeuristic :: cast(u32) (1);
- OrtCudnnConvAlgoSearchDefault :: cast(u32) (2);
+ Exhaustive :: cast(u32) (0);
+ OrtCudnnConvAlgoSearchExhaustive :: Exhaustive;
+ Heuristic :: cast(u32) (1);
+ OrtCudnnConvAlgoSearchHeuristic :: Heuristic;
+ Default :: cast(u32) (2);
+ OrtCudnnConvAlgoSearchDefault :: Default;
 }
 OrtCUDAProviderOptions :: struct {
  device_id: s32 #align 8;
@@ -1051,10 +1074,14 @@ OrtExternalTensorDescriptor :: struct {
  offset_bytes: u64;
 }
 OrtCompiledModelCompatibility :: enum u32 {
- OrtCompiledModelCompatibility_EP_NOT_APPLICABLE :: cast(u32) (0);
- OrtCompiledModelCompatibility_EP_SUPPORTED_OPTIMAL :: cast(u32) (1);
- OrtCompiledModelCompatibility_EP_SUPPORTED_PREFER_RECOMPILATION :: cast(u32) (2);
- OrtCompiledModelCompatibility_EP_UNSUPPORTED :: cast(u32) (3);
+ EP_NOT_APPLICABLE :: cast(u32) (0);
+ OrtCompiledModelCompatibility_EP_NOT_APPLICABLE :: EP_NOT_APPLICABLE;
+ EP_SUPPORTED_OPTIMAL :: cast(u32) (1);
+ OrtCompiledModelCompatibility_EP_SUPPORTED_OPTIMAL :: EP_SUPPORTED_OPTIMAL;
+ EP_SUPPORTED_PREFER_RECOMPILATION :: cast(u32) (2);
+ OrtCompiledModelCompatibility_EP_SUPPORTED_PREFER_RECOMPILATION :: EP_SUPPORTED_PREFER_RECOMPILATION;
+ EP_UNSUPPORTED :: cast(u32) (3);
+ OrtCompiledModelCompatibility_EP_UNSUPPORTED :: EP_UNSUPPORTED;
 }
 OrtEnvCreationOptions :: struct {
  version: u32 #align 8;
@@ -1074,9 +1101,14 @@ OrtCustomOpInputOutputCharacteristic :: enum u32 {
  INPUT_OUTPUT_VARIADIC :: VARIADIC;
 }
 OrtCompileApiFlags :: enum u32 {
- OrtCompileApiFlags_NONE :: cast(u32) (0);
- OrtCompileApiFlags_ERROR_IF_NO_NODES_COMPILED :: cast(u32) (1);
- OrtCompileApiFlags_ERROR_IF_OUTPUT_FILE_EXISTS :: cast(u32) (2);
+ NONE :: cast(u32) (0);
+ OrtCompileApiFlags_NONE :: NONE;
+
+ ERROR_IF_NO_NODES_COMPILED :: cast(u32) (1);
+ OrtCompileApiFlags_ERROR_IF_NO_NODES_COMPILED :: ERROR_IF_NO_NODES_COMPILED;
+
+ ERROR_IF_OUTPUT_FILE_EXISTS :: cast(u32) (2);
+ OrtCompileApiFlags_ERROR_IF_OUTPUT_FILE_EXISTS :: ERROR_IF_OUTPUT_FILE_EXISTS;
 }
 OrtEp :: struct {
  ort_version_supported: u32 #align 8;
@@ -1175,10 +1207,14 @@ OrtKernelDef :: struct {} // Native incomplete type; pointers only.
 OrtDataType :: struct {} // Native incomplete type; pointers only.
 OrtSharedPrePackedWeightCache :: struct {} // Native incomplete type; pointers only.
 OrtProfilingEventCategory :: enum u32 {
- OrtProfilingEventCategory_SESSION :: cast(u32) (0);
- OrtProfilingEventCategory_NODE :: cast(u32) (1);
- OrtProfilingEventCategory_KERNEL :: cast(u32) (2);
- OrtProfilingEventCategory_API :: cast(u32) (3);
+ SESSION :: cast(u32) (0);
+ OrtProfilingEventCategory_SESSION :: SESSION;
+ NODE :: cast(u32) (1);
+ OrtProfilingEventCategory_NODE :: NODE;
+ KERNEL :: cast(u32) (2);
+ OrtProfilingEventCategory_KERNEL :: KERNEL;
+ API :: cast(u32) (3);
+ OrtProfilingEventCategory_API :: API;
 }
 OrtEpProfilerImpl :: struct {
  ort_version_supported: u32 #align 8;
@@ -1218,8 +1254,10 @@ OrtScanKernelHelper :: struct {
  Transpose: (this_ptr: *OrtScanKernelHelper, permutation: *u64, num_permutation_elems: u64, input: *OrtValue, stream: *OrtSyncStream, output: *OrtValue) -> OrtStatusPtr #c_call;
 }
 OrtResourceCountKind :: enum u32 {
- OrtResourceCountKind_None :: cast(u32) (0);
- OrtResourceCountKind_TotalBytes :: cast(u32) (1);
+ None :: cast(u32) (0);
+ OrtResourceCountKind_None :: None;
+ TotalBytes :: cast(u32) (1);
+ OrtResourceCountKind_TotalBytes :: TotalBytes;
 }
 OrtResourceCount :: struct {
  kind: u32 #align 8;
@@ -1230,13 +1268,20 @@ OrtResourceCount :: struct {
  };
 }
 OrtEpDataLayout :: enum u32 {
- OrtEpDataLayout_NCHW :: cast(u32) (0);
- OrtEpDataLayout_NHWC :: cast(u32) (1);
- OrtEpDataLayout_Default :: cast(u32) (0);
+ NCHW :: cast(u32) (0);
+ OrtEpDataLayout_NCHW :: NCHW;
+ NHWC :: cast(u32) (1);
+ OrtEpDataLayout_NHWC :: NHWC;
+
+ Default :: cast(u32) (0);
+ OrtEpDataLayout_Default :: Default;
 }
 OrtGraphCaptureNodeAssignmentPolicy :: enum u32 {
- OrtGraphCaptureNodeAssignmentPolicy_ALL_NODES_ON_EP :: cast(u32) (0);
- OrtGraphCaptureNodeAssignmentPolicy_ALLOW_CPU_FOR_SHAPES :: cast(u32) (1);
+ ALL_NODES_ON_EP :: cast(u32) (0);
+ OrtGraphCaptureNodeAssignmentPolicy_ALL_NODES_ON_EP :: ALL_NODES_ON_EP;
+
+ ALLOW_CPU_FOR_SHAPES :: cast(u32) (1);
+ OrtGraphCaptureNodeAssignmentPolicy_ALLOW_CPU_FOR_SHAPES :: ALLOW_CPU_FOR_SHAPES;
 }
 CreateEpApiFactoriesFn :: #type (registered_name: *u8, ort_api_base: *OrtApiBase, default_logger: *OrtLogger, factories: **OrtEpFactory, max_factories: u64, num_factories: *u64) -> *OrtStatus #c_call;
 ReleaseEpApiFactoryFn :: #type (factory: *OrtEpFactory) -> *OrtStatus #c_call;
