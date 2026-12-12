@@ -40,9 +40,7 @@
 #import "Basic";
 #import "Math";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // ---- Values ---------------------------------------------------------------------------------------------------------
 
@@ -354,7 +352,7 @@ is_valid :: (world: B2_World) -> bool {
 // Fails on a closed world, a negative or non-finite time step, fewer than 1 sub-step, or when called from a callback.
 step :: (world: B2_World, time_step: float, sub_steps := 4) -> error: string {
     if !is_valid(world) return "box2d.step: the world is zero or closed";
-    if !(time_step >= 0 && time_step < FLOAT32_INFINITY) return tprint("box2d.step: the time step is %; it must be finite and not negative", time_step);
+    if !(time_step == time_step && time_step >= 0 && time_step < FLOAT32_INFINITY) return tprint("box2d.step: the time step is %; it must be finite and not negative", time_step);
     if sub_steps < 1 return tprint("box2d.step: sub_steps is %; it must be at least 1", sub_steps);
     state := world_state(world, "step");
     if state.stepping return "box2d.step: the world is already stepping (step was called from a callback)";
@@ -767,7 +765,7 @@ linear_damping :: (body: B2_Body) -> float {
 // Changes the damping of linear velocity. Must not be negative.
 set_linear_damping :: (body: B2_Body, damping: float) {
     check(body, "set_linear_damping");
-    assert(damping >= 0, "box2d.set_linear_damping: % is negative", damping);
+    assert(damping == damping && damping >= 0, "box2d.set_linear_damping: % is negative", damping);
     C.Body_SetLinearDamping(to_c(body), damping);
 }
 
@@ -780,7 +778,7 @@ angular_damping :: (body: B2_Body) -> float {
 // Changes the damping of angular velocity. Must not be negative.
 set_angular_damping :: (body: B2_Body, damping: float) {
     check(body, "set_angular_damping");
-    assert(damping >= 0, "box2d.set_angular_damping: % is negative", damping);
+    assert(damping == damping && damping >= 0, "box2d.set_angular_damping: % is negative", damping);
     C.Body_SetAngularDamping(to_c(body), damping);
 }
 
@@ -947,7 +945,7 @@ friction :: (shape: B2_Shape) -> float {
 // Changes the shape's friction. Must not be negative.
 set_friction :: (shape: B2_Shape, friction: float) {
     check_unlocked(shape, "set_friction");
-    assert(friction >= 0, "box2d.set_friction: % is negative", friction);
+    assert(friction == friction && friction >= 0, "box2d.set_friction: % is negative", friction);
     C.Shape_SetFriction(to_c(shape), friction);
 }
 
@@ -960,7 +958,7 @@ restitution :: (shape: B2_Shape) -> float {
 // Changes the shape's restitution. Must not be negative.
 set_restitution :: (shape: B2_Shape, restitution: float) {
     check_unlocked(shape, "set_restitution");
-    assert(restitution >= 0, "box2d.set_restitution: % is negative", restitution);
+    assert(restitution == restitution && restitution >= 0, "box2d.set_restitution: % is negative", restitution);
     C.Shape_SetRestitution(to_c(shape), restitution);
 }
 
@@ -973,7 +971,7 @@ density :: (shape: B2_Shape) -> float {
 // Changes the shape's density, by default recomputing its body's mass. Must not be negative.
 set_density :: (shape: B2_Shape, density: float, update_body_mass := true) {
     check_unlocked(shape, "set_density");
-    assert(density >= 0, "box2d.set_density: % is negative", density);
+    assert(density == density && density >= 0, "box2d.set_density: % is negative", density);
     C.Shape_SetDensity(to_c(shape), density, update_body_mass);
 }
 
@@ -1522,7 +1520,7 @@ enable_limit :: (j: B2_Revolute_Joint, on: bool) {
 // Sets the angle limits, in radians. `lower` must not exceed `upper`.
 set_limits :: (j: B2_Revolute_Joint, lower: float, upper: float) {
     check(j, "set_limits");
-    assert(lower <= upper, "box2d.set_limits: lower % is above upper %", lower, upper);
+    assert(lower == lower && upper == upper && lower <= upper, "box2d.set_limits: lower % is above upper %", lower, upper);
     C.RevoluteJoint_SetLimits(to_c(j), lower, upper);
 }
 
@@ -1581,7 +1579,7 @@ enable_limit :: (j: B2_Prismatic_Joint, on: bool) {
 // Sets the translation limits. `lower` must not exceed `upper`.
 set_limits :: (j: B2_Prismatic_Joint, lower: float, upper: float) {
     check(j, "set_limits");
-    assert(lower <= upper, "box2d.set_limits: lower % is above upper %", lower, upper);
+    assert(lower == lower && upper == upper && lower <= upper, "box2d.set_limits: lower % is above upper %", lower, upper);
     C.PrismaticJoint_SetLimits(to_c(j), lower, upper);
 }
 
@@ -1611,7 +1609,7 @@ rest_length :: (j: B2_Distance_Joint) -> float {
 // Changes the rest length. Must be positive.
 set_rest_length :: (j: B2_Distance_Joint, length: float) {
     check(j, "set_rest_length");
-    assert(length > 0, "box2d.set_rest_length: % isn't positive", length);
+    assert(length == length && length > 0, "box2d.set_rest_length: % isn't positive", length);
     C.DistanceJoint_SetRestLength(to_c(j), length);
 }
 
@@ -1637,7 +1635,7 @@ enable_limit :: (j: B2_Distance_Joint, on: bool) {
 // Sets the length limits. `min_length` must not exceed `max_length`.
 set_limits :: (j: B2_Distance_Joint, min_length: float, max_length: float) {
     check(j, "set_limits");
-    assert(min_length <= max_length, "box2d.set_limits: min % is above max %", min_length, max_length);
+    assert(min_length == min_length && max_length == max_length && min_length <= max_length, "box2d.set_limits: min % is above max %", min_length, max_length);
     C.DistanceJoint_SetLimits(to_c(j), min_length, max_length);
 }
 
@@ -1704,7 +1702,7 @@ enable_limit :: (j: B2_Wheel_Joint, on: bool) {
 // Sets the suspension's limits. `lower` must not exceed `upper`.
 set_limits :: (j: B2_Wheel_Joint, lower: float, upper: float) {
     check(j, "set_limits");
-    assert(lower <= upper, "box2d.set_limits: lower % is above upper %", lower, upper);
+    assert(lower == lower && upper == upper && lower <= upper, "box2d.set_limits: lower % is above upper %", lower, upper);
     C.WheelJoint_SetLimits(to_c(j), lower, upper);
 }
 
@@ -1767,7 +1765,7 @@ max_velocity_force :: (j: B2_Mover_Joint) -> Vector2 {
 // Sets the most force the mover may apply along x and along y. 0 leaves that axis free.
 set_max_velocity_force :: (j: B2_Mover_Joint, force: Vector2) {
     check(j, "set_max_velocity_force");
-    assert(force.x >= 0 && force.y >= 0, "box2d.set_max_velocity_force: the force % must not be negative", force);
+    assert(force.x == force.x && force.y == force.y && force.x >= 0 && force.y >= 0, "box2d.set_max_velocity_force: the force % must not be negative", force);
     C.MoverJoint_SetMaxVelocityForce(to_c(j), force);
 }
 
@@ -1786,7 +1784,7 @@ rest_length :: (j: B2_Pogo_Joint) -> float {
 // Changes the length the spring holds.
 set_rest_length :: (j: B2_Pogo_Joint, length: float) {
     check(j, "set_rest_length");
-    assert(length >= 0 && length < FLOAT32_INFINITY, "box2d.set_rest_length: the length % must be finite and not negative", length);
+    assert(length == length && length >= 0 && length < FLOAT32_INFINITY, "box2d.set_rest_length: the length % must be finite and not negative", length);
     C.PogoJoint_SetRestLength(to_c(j), length);
 }
 
@@ -1991,7 +1989,7 @@ cast_ray :: (world: B2_World, origin: Vector2, translation: Vector2, user: *$T, 
 // [overlap_shape].
 overlap_aabb :: (world: B2_World, aabb: B2_AABB, user: *$T, callback: (user: *T, shape: B2_Shape) -> bool, filter := B2_Query_Filter.{}) {
     check_unlocked(world, "overlap_aabb");
-    assert(aabb.lower_bound.x <= aabb.upper_bound.x && aabb.lower_bound.y <= aabb.upper_bound.y, "box2d.overlap_aabb: the box's lower bound is above its upper bound");
+    assert(in_order(aabb.lower_bound, aabb.upper_bound), "box2d.overlap_aabb: the box's lower bound is above its upper bound");
     Bound :: struct {
         f: type_of(callback);
         user: *T;
@@ -2151,7 +2149,7 @@ B2_Collision_Plane :: struct {
 // touches lets it move 0.005 m closer. The capsule's radius must be above 0.01 m.
 cast_mover :: (world: B2_World, mover: B2_Capsule, translation: Vector2, filter := B2_Query_Filter.{}) -> float {
     check_unlocked(world, "cast_mover");
-    assert(mover.radius > 2 * LINEAR_SLOP, "box2d.cast_mover: the capsule's radius % must be above %", mover.radius, 2 * LINEAR_SLOP);
+    assert(mover.radius == mover.radius && mover.radius > 2 * LINEAR_SLOP, "box2d.cast_mover: the capsule's radius % must be above %", mover.radius, 2 * LINEAR_SLOP);
     assert(finite(translation), "box2d.cast_mover: the translation % isn't finite", translation);
     return C.World_CastMover(to_c(world), .{}, cast(*C.Capsule) *mover, translation, to_c(filter));
 } @UseResult
@@ -2161,7 +2159,7 @@ cast_mover :: (world: B2_World, mover: B2_Capsule, translation: Vector2, filter 
 // thread, in this context.
 collide_mover :: (world: B2_World, mover: B2_Capsule, user: *$T, callback: (user: *T, shape: B2_Shape, plane: B2_Plane_Result) -> bool, filter := B2_Query_Filter.{}) {
     check_unlocked(world, "collide_mover");
-    assert(mover.radius >= 0, "box2d.collide_mover: the capsule's radius % is negative", mover.radius);
+    assert(mover.radius == mover.radius && mover.radius >= 0, "box2d.collide_mover: the capsule's radius % is negative", mover.radius);
     Bound :: struct {
         f: type_of(callback);
         user: *T;
@@ -2397,7 +2395,7 @@ B2_Draw_Options :: struct {
 // ```
 draw :: (world: B2_World, user: *$T, drawer: B2_Debug_Draw(T), options := B2_Draw_Options.{}) {
     check_unlocked(world, "draw");
-    assert(options.drawing_bounds.lower_bound.x <= options.drawing_bounds.upper_bound.x && options.drawing_bounds.lower_bound.y <= options.drawing_bounds.upper_bound.y,
+    assert(in_order(options.drawing_bounds.lower_bound, options.drawing_bounds.upper_bound),
            "box2d.draw: the drawing bounds' lower bound is above their upper bound");
     Bound :: struct {
         d: B2_Debug_Draw(T);
@@ -2594,7 +2592,7 @@ make_box :: (half_width: float, half_height: float, center: Vector2, rotation :=
 // A box with corners rounded by `radius`, which adds to its size.
 make_rounded_box :: (half_width: float, half_height: float, radius: float) -> B2_Polygon {
     check_extents(half_width, half_height, "make_rounded_box");
-    assert(radius >= 0, "box2d.make_rounded_box: the radius % is negative", radius);
+    assert(radius == radius && radius >= 0, "box2d.make_rounded_box: the radius % is negative", radius);
     return from_c(C.MakeRoundedBox(half_width, half_height, radius));
 } @UseResult
 
@@ -2615,7 +2613,7 @@ make_square :: (half_width: float) -> B2_Polygon {
 // ```
 make_polygon :: (points: [] Vector2, radius := 0.0) -> B2_Polygon, error: string {
     if points.count < 3 || points.count > 8 return .{}, tprint("box2d.make_polygon: % points; a polygon needs 3 to 8", points.count);
-    if !(radius >= 0) return .{}, tprint("box2d.make_polygon: the radius % is negative", radius);
+    if !(radius == radius && radius >= 0) return .{}, tprint("box2d.make_polygon: the radius % is negative", radius);
     for points if !finite(it) return .{}, tprint("box2d.make_polygon: point % is %", it_index, it);
     hull := C.ComputeHull(points.data, cast(s32) points.count);
     if hull.count == 0 return .{}, "box2d.make_polygon: the points have no hull: they're in a line, or too close together";
@@ -2626,14 +2624,14 @@ make_polygon :: (points: [] Vector2, radius := 0.0) -> B2_Polygon, error: string
 // circle, two a capsule. Fails for other counts or a negative radius.
 make_proxy :: (points: [] Vector2, radius := 0.0) -> B2_Shape_Proxy, error: string {
     if points.count < 1 || points.count > 8 return .{}, tprint("box2d.make_proxy: % points; a proxy needs 1 to 8", points.count);
-    if !(radius >= 0) return .{}, tprint("box2d.make_proxy: the radius % is negative", radius);
+    if !(radius == radius && radius >= 0) return .{}, tprint("box2d.make_proxy: the radius % is negative", radius);
     return from_c(C.MakeProxy(points.data, cast(s32) points.count, radius)), "";
 } @UseResult
 
 // A shape proxy made from 1 to 8 points in a frame of their own, placed at `position` and turned by `rotation`.
 make_proxy :: (points: [] Vector2, radius: float, position: Vector2, rotation := B2_Rot.{}) -> B2_Shape_Proxy, error: string {
     if points.count < 1 || points.count > 8 return .{}, tprint("box2d.make_proxy: % points; a proxy needs 1 to 8", points.count);
-    if !(radius >= 0) return .{}, tprint("box2d.make_proxy: the radius % is negative", radius);
+    if !(radius == radius && radius >= 0) return .{}, tprint("box2d.make_proxy: the radius % is negative", radius);
     return from_c(C.MakeOffsetProxy(points.data, cast(s32) points.count, radius, position, to_c(rotation))), "";
 } @UseResult
 
@@ -2786,7 +2784,7 @@ check_type :: (shape: B2_Shape, type: B2_Shape_Type, $name: string) {
 }
 
 check_extents :: (half_width: float, half_height: float, $name: string) {
-    assert(half_width > 0 && half_height > 0 && half_width < FLOAT32_INFINITY && half_height < FLOAT32_INFINITY,
+    assert(half_width == half_width && half_height == half_height && half_width > 0 && half_height > 0 && half_width < FLOAT32_INFINITY && half_height < FLOAT32_INFINITY,
            "box2d.%: half extents % and % must be positive and finite", name, half_width, half_height);
 }
 
@@ -2831,8 +2829,14 @@ make_joint :: (world: B2_World, def: $D, call: Code) -> B2_Joint, error: string 
     return from_c(id), "";
 }
 
+// Whether a box's bounds are the right way round. A NaN isn't in order with anything: see [finite].
+in_order :: (lower: Vector2, upper: Vector2) -> bool {
+    return lower.x == lower.x && lower.y == lower.y && upper.x == upper.x && upper.y == upper.y && lower.x <= upper.x && lower.y <= upper.y;
+}
+
 finite :: (v: Vector2) -> bool {
-    return v.x > -FLOAT32_INFINITY && v.x < FLOAT32_INFINITY && v.y > -FLOAT32_INFINITY && v.y < FLOAT32_INFINITY;
+    // Each compared with itself first: the official compiler takes a NaN for being in order with anything, inside `&&` and as a value (round 9).
+    return v.x == v.x && v.y == v.y && v.x > -FLOAT32_INFINITY && v.x < FLOAT32_INFINITY && v.y > -FLOAT32_INFINITY && v.y < FLOAT32_INFINITY;
 }
 
 view :: ($T: Type, data: *$U, count: s32) -> [] T {

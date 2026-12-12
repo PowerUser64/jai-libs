@@ -255,7 +255,25 @@ archive_objects :: (objects: [] string, output: string) {
     #if OS == .WINDOWS array_add(*args, "lib", "/nologo", tprint("/OUT:%", output));
     else array_add(*args, "ar", "rcs", output);
     array_add(*args, ..objects);
+    #if OS == .LINUX if needs_popcount(objects) {
+        compat := tprint("%compat_popcount.c", BUILD_COMMON_FOLDER);
+        // -fno-builtin and no loop idioms: GCC could otherwise see what this computes, and make it a call of itself.
+        array_add(*args, ..compile_c(.[compat], path_strip_filename(objects[0]), .["-fno-builtin", "-fno-tree-loop-distribute-patterns", "-O1"]));
+    }
     run(..args);
+}
+
+// tools/, since a script that loads this file has another #filepath.
+BUILD_COMMON_FOLDER :: #filepath;
+
+// Whether any of these objects calls the procedure that tools/compat_popcount.c has.
+needs_popcount :: (objects: [] string) -> bool {
+    args: [..] string;
+    array_add(*args, "nm", "-u");
+    array_add(*args, ..objects);
+    result, out, err := run_command(..args, capture_and_return_output = true);
+    if result.type != .EXITED || result.exit_code != 0 die("nm failed: %", err);
+    return contains(out, "__popcountdi2");
 }
 
 // ---- Shared builds for compile-time use ------------------------------------------------------------------------

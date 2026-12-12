@@ -23,17 +23,17 @@ Translate :: #import,dir "../../../tools/translate";   // the forms the official
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    make_directory_if_it_does_not_exist(".build");
     o: Generate_Bindings_Options;
     o.generate_library_declarations = false;
     o.alias_original_enum_names = false;
     o.strip_flags = 0;   // keep the static inline helpers in the output, so they can be found and removed below
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/lv2/all.h");
-    if !generate_bindings(o, ".build/generated.jai") exit(1);
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
 
     uris := uri_macros("vendor/include");
-    generated, ok := read_entire_file(".build/generated.jai");
+    generated, ok := read_entire_file(raw);
     if !ok exit(1);
 
     out: String_Builder;
@@ -88,8 +88,7 @@ main :: () {
         array_add(*names, name);
     }
     if uris.count < 300 { print("generate: only % URI macros; has the header layout changed?\n", uris.count); exit(1); }
-    result = Translate.translate_generated(result, "c/module.jai");
-    if !write_entire_file("c/module.jai", result) exit(1);
+    Translate.write_generated("c/module.jai", result);
     print("generate: % URIs (% also from Bindings_Generator, the same), % declarations removed, % top-level names\n", uris.count, checked, removed, names.count);
 }
 

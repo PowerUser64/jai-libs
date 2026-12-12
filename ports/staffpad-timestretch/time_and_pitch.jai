@@ -237,7 +237,7 @@ set_factors :: (t: *Time_And_Pitch, time: float64, pitch: float64) {
     t.pitch_factor = pitch;
     t.time_stretch = time * pitch;
 
-    t.overlap_a = OVERLAP;
+    t.overlap_a = cast(float64) OVERLAP;
     overlap_s := cast(float64) OVERLAP;
     if t.time_stretch > 1.0 t.overlap_a *= t.time_stretch;
     else overlap_s /= t.time_stretch;

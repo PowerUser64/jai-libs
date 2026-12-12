@@ -193,3 +193,13 @@ vtable_refuses_a_missing_method :: (t: *Test) {
     };
     vtable(methods); // release isn't set
 } @test @should_fail("FUnknownVtbl.release")
+
+// An interface that comes from a `using` is part of the object too.
+With_Base :: struct { name: string; using shared: struct { refs: u64; connection: Vst3.IConnectionPoint; } }
+
+an_owner_is_found_through_using :: (t: *Test) {
+    object: With_Base;
+    expect(owner_of(*object.connection, With_Base, "connection") == *object);
+    expect(owner_of(*object.refs, With_Base, "refs") == *object);
+    expect(owner_of(*object.shared, With_Base, "shared") == *object);
+} @test

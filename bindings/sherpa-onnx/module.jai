@@ -51,14 +51,11 @@
 // audio tagging, diarization, denoising, source separation, language identification, forced alignment and diacritization
 // are reachable there.
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // The raw C API. `x.handle` passes straight to it.
-// The same module again, under a name for users. Importing it from outside, by another path, gives other types on the
-// official compiler.
-Sherpa_C :: #import,file "c/module.jai";
+// The same module as `#import "sherpa-onnx/c"`, where that can be found: see raw.jai.
+Sherpa_C :: C;
 
 #load "config.jai";
 

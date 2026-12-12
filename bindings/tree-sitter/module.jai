@@ -27,8 +27,12 @@
 #import "String";
 
 #scope_module
-C :: #import,file "c/module.jai";
-Regex :: #import "Extensions/Regex";
+#load "raw.jai";
+#import "File_Utilities";
+// libs/uniform of this repository. In a clone, a program needs only bindings/ on its import path, so it's found from here. In a
+// package or a copy, it's beside this folder or elsewhere on the import path.
+#if #run file_exists(tprint("%../../libs/uniform/module.jai", #filepath)) Uniform :: #import,dir "../../libs/uniform";
+else Uniform :: #import "uniform";
 Atomics :: #import "Atomics";
 
 trees_parsed: u64; // For Ts_Tree.serial
@@ -859,10 +863,10 @@ current_depth :: (cursor: Ts_Tree_Cursor) -> int {
 //
 // These predicates are evaluated, filtering matches as tree-sitter's own tools do: `#eq?`, `#not-eq?`, `#any-eq?`,
 // `#any-not-eq?`, comparing a capture's text with a string or another capture; `#match?`, `#not-match?`,
-// `#any-match?`, `#any-not-match?`, with a regular expression in the syntax of `Extensions/Regex` (Rust's, which the
-// tree-sitter CLI uses too); and `#any-of?`, `#not-any-of?`. Directives ending in `!`, such as `#set!`, are accepted
+// `#any-match?`, `#any-not-match?`, with a regular expression in RE2's syntax, searched for anywhere in the text (see
+// "Regular expressions" in README.md, and libs/uniform); and `#any-of?`, `#not-any-of?`. Directives ending in `!`, such as `#set!`, are accepted
 // and change nothing. Any other predicate, `#is?` and `#is-not?` among them, makes [compile_query] fail with
-// `.QUERY_PREDICATE` rather than be silently ignored.
+// `.QUERY_PREDICATE` rather than be silently ignored. [Ts_Query_Options] limits how large the regular expressions may be.
 Ts_Query :: struct {
     handle: *C.TSQuery;
     language: Ts_Language;
@@ -871,6 +875,16 @@ Ts_Query :: struct {
     error: Ts_Error; // Set by a [matches] or [captures] loop that couldn't run, and cleared when one starts
     predicates: [][] Query_Predicate; // By pattern
     allocator: Allocator;
+}
+
+// What [compile_query] lets a query's regular expressions take. They bound what a query from someone else can do: the memory it keeps, 8 bytes
+// for an instruction, and the time of a search, which grows with the instructions times the length of the node's text. A letter takes an
+// instruction, `\pL` about 1,500, and `x{100}` a hundred times what `x` does. Of 352 expressions in highlighting queries, the largest takes 5,553 and
+// 880,000 steps to compile, and those of one file together 11,861 and 1.9 million at most.
+Ts_Query_Options :: struct {
+    max_regex_instructions := 10_000; // For each expression. libs/uniform takes at most 100,000.
+    max_total_regex_instructions := 100_000; // For all in the query together.
+    max_total_compile_steps := 50_000_000; // For compiling all of them, in steps of at most about 5 ns: 0.25 s.
 }
 
 // Compiles `source`, one or more patterns, for `language`. On failure the error's kind says what's wrong and `offset`
@@ -883,7 +897,7 @@ Ts_Query :: struct {
 // _, error = compile_query(language(.JSON), "(pair key: (strin))");
 // assert(error.kind == .QUERY_NODE_TYPE && error.offset == 12);
 // ```
-compile_query :: (language: Ts_Language, source: string) -> Ts_Query, Ts_Error {
+compile_query :: (language: Ts_Language, source: string, options := Ts_Query_Options.{}) -> Ts_Query, Ts_Error {
     if !language.handle return .{}, not_open("compile_query", "a zero language");
     if source.count > 0xFFFF_FFFF return .{}, .{ .INVALID_ARGUMENT, 0, "tree-sitter.compile_query: the query is over 4 GiB" };
     offset: u32;
@@ -902,7 +916,7 @@ compile_query :: (language: Ts_Language, source: string) -> Ts_Query, Ts_Error {
         name := C.ts_query_capture_name_for_id(handle, cast(u32) it_index, *length);
         it.* = .{ length, name };
     }
-    error := read_predicates(*q, source);
+    error := read_predicates(*q, source, options);
     if error.kind {
         close(*q);
         return .{}, error;
@@ -917,7 +931,7 @@ close :: (query: *Ts_Query) {
         push_allocator(query.allocator);
         for pattern: query.predicates {
             for *pattern {
-                if it.has_regex Regex.free_regex(*it.regex);
+                Uniform.close(*it.regex); // does nothing for the other kinds
                 array_free(it.values);
             }
             array_free(pattern);
@@ -1061,8 +1075,7 @@ Query_Predicate :: struct {
     other_capture := -1; // For #eq? against another capture
     literal: string; // For #eq? against a string, and the pattern of #match?
     values: [] string; // For #any-of?
-    regex: Regex.Regex;
-    has_regex: bool;
+    regex: Uniform.Uniform_Regex; // For #match?
 }
 
 not_open :: (procedure: string, what: string) -> Ts_Error {
@@ -1132,9 +1145,12 @@ query_error :: (source: string, offset: u32, kind: C.TSQueryError) -> Ts_Error {
 }
 
 // Reads every pattern's predicates, checking each, and compiling regular expressions once.
-read_predicates :: (q: *Ts_Query, source: string) -> Ts_Error {
+read_predicates :: (q: *Ts_Query, source: string, options: Ts_Query_Options) -> Ts_Error {
     q.predicates = NewArray(q.pattern_count, [] Query_Predicate);
+    regex_instructions := 0; // Of all so far
+    compile_steps := 0;
     for pattern: 0..q.pattern_count - 1 {
+        number := -1; // Of the predicate in its pattern, directives included
         step_count: u32;
         steps_raw := C.ts_query_predicates_for_pattern(q.handle, cast(u32) pattern, *step_count);
         steps: [] C.TSQueryPredicateStep = .{ step_count, steps_raw };
@@ -1146,7 +1162,9 @@ read_predicates :: (q: *Ts_Query, source: string) -> Ts_Error {
             args := array_view(steps, start, end - start);
             start = end + 1;
             if !args.count continue;
-            if args[0].type != .TSQueryPredicateStepTypeString return predicate_error(source, "", "a predicate must start with its name");
+            number += 1;
+            place := Predicate_Place.{ source, q.handle, pattern, number };
+            if args[0].type != .TSQueryPredicateStepTypeString return predicate_error(place, "", "a predicate must start with its name");
             name := string_value(q, args[0].value_id);
             args = array_view(args, 1, args.count - 1);
             if ends_with(name, "!") continue; // A directive: it attaches data, and filters nothing
@@ -1172,7 +1190,7 @@ read_predicates :: (q: *Ts_Query, source: string) -> Ts_Error {
                     p.kind = .EQ;
                     if args.count != 2 || args[0].type != .TSQueryPredicateStepTypeCapture {
                         q.predicates[pattern] = list;
-                        return predicate_error(source, name, "takes a capture, then a capture or a string");
+                        return predicate_error(place, name, "takes a capture, then a capture or a string");
                     }
                     p.capture = args[0].value_id;
                     if args[1].type == .TSQueryPredicateStepTypeCapture p.other_capture = args[1].value_id;
@@ -1181,22 +1199,32 @@ read_predicates :: (q: *Ts_Query, source: string) -> Ts_Error {
                     p.kind = .MATCH;
                     if args.count != 2 || args[0].type != .TSQueryPredicateStepTypeCapture || args[1].type != .TSQueryPredicateStepTypeString {
                         q.predicates[pattern] = list;
-                        return predicate_error(source, name, "takes a capture, then a regular expression as a string");
+                        return predicate_error(place, name, "takes a capture, then a regular expression as a string");
                     }
                     p.capture = args[0].value_id;
                     p.literal = string_value(q, args[1].value_id);
-                    regex, ok, regex_error := Regex.compile(p.literal);
-                    if !ok {
+                    regex, regex_error := Uniform.compile_regex(p.literal, .{ max_instructions = options.max_regex_instructions, max_compile_steps = options.max_total_compile_steps - compile_steps });
+                    regex_instructions += regex.instructions;
+                    compile_steps += regex.compile_steps;
+                    problem: string;
+                    if regex_error.kind == .TOO_LARGE {
+                        problem = tprint("has a regular expression that's too large: % (Ts_Query_Options.max_regex_instructions is %, and those before it took % of max_total_compile_steps, %)", regex_error.message, options.max_regex_instructions, compile_steps, options.max_total_compile_steps);
+                    } else if regex_error.kind != .NONE {
+                        problem = tprint("has a bad regular expression \"%\": % (at % in it)", p.literal, regex_error.message, regex_error.position);
+                    } else if regex_instructions > options.max_total_regex_instructions {
+                        problem = tprint("and those before it have regular expressions that are too large together (Ts_Query_Options.max_total_regex_instructions is %)", options.max_total_regex_instructions);
+                    }
+                    if problem {
+                        Uniform.close(*regex);
                         q.predicates[pattern] = list;
-                        return predicate_error(source, name, tprint("has a bad regular expression \"%\": %", p.literal, regex_error.message));
+                        return predicate_error(place, name, problem);
                     }
                     p.regex = regex;
-                    p.has_regex = true;
                 case "any-of?";
                     p.kind = .ANY_OF;
                     if args.count < 1 || args[0].type != .TSQueryPredicateStepTypeCapture {
                         q.predicates[pattern] = list;
-                        return predicate_error(source, name, "takes a capture, then strings");
+                        return predicate_error(place, name, "takes a capture, then strings");
                     }
                     p.capture = args[0].value_id;
                     p.values = NewArray(args.count - 1, string);
@@ -1204,13 +1232,13 @@ read_predicates :: (q: *Ts_Query, source: string) -> Ts_Error {
                         if args[i].type != .TSQueryPredicateStepTypeString {
                             array_free(p.values);
                             q.predicates[pattern] = list;
-                            return predicate_error(source, name, "takes a capture, then strings");
+                            return predicate_error(place, name, "takes a capture, then strings");
                         }
                         p.values[i - 1] = string_value(q, args[i].value_id);
                     }
                 case;
                     q.predicates[pattern] = list;
-                    return predicate_error(source, name, "isn't one this module evaluates: #eq?, #match?, #any-of? and their not- and any- forms are, and directives ending in ! are ignored");
+                    return predicate_error(place, name, "isn't one this module evaluates: #eq?, #match?, #any-of? and their not- and any- forms are, and directives ending in ! are ignored");
             }
             array_add(*list, p);
         }
@@ -1219,15 +1247,58 @@ read_predicates :: (q: *Ts_Query, source: string) -> Ts_Error {
     return .{};
 }
 
-// `name` is the predicate's name without its `#`. The offset is where `#name` first appears in the source.
-predicate_error :: (source: string, name: string, problem: string) -> Ts_Error {
-    at := 0;
-    if name {
-        found := find_index_from_left(source, tprint("#%", name));
-        if found >= 0 at = found;
-    }
-    p := point_at(source, at);
+// Which predicate an error is about: the `number`th of a pattern, in the order they're written.
+Predicate_Place :: struct {
+    source: string;
+    handle: *C.TSQuery;
+    pattern: int;
+    number: int;
+}
+
+// `name` is the predicate's name without its `#`. The offset is where the `#` is.
+predicate_error :: (place: Predicate_Place, name: string, problem: string) -> Ts_Error {
+    start := C.ts_query_start_byte_for_pattern(place.handle, cast(u32) place.pattern);
+    end := C.ts_query_end_byte_for_pattern(place.handle, cast(u32) place.pattern);
+    at := find_predicate(place.source, start, end, place.number);
+    if at < 0 at = start;
+    p := point_at(place.source, at);
     return .{ .QUERY_PREDICATE, at, tprint("tree-sitter.compile_query: #% % at line %, column % (offset %)", name, problem, p.row + 1, p.column + 1, at) };
+}
+
+// Where the `number`th `(#name` or `(.name` between `start` and `end` has its `#` or `.`, or -1. Those in comments and strings don't count.
+find_predicate :: (source: string, start: int, end: int, number: int) -> int {
+    // Past spaces and comments.
+    skip :: (source: string, i: int, end: int) -> int {
+        at := i;
+        while at < end {
+            if source[at] == #char ";" {
+                while at < end && source[at] != #char "\n" at += 1;
+            } else if source[at] != #char " " && source[at] != #char "\t" && source[at] != #char "\r" && source[at] != #char "\n" break;
+            else at += 1;
+        }
+        return at;
+    }
+    seen := 0;
+    i := skip(source, start, end);
+    while i < end {
+        c := source[i];
+        i += 1;
+        if c == #char "\"" {
+            while i < end && source[i] != #char "\"" {
+                if source[i] == #char "\\" i += 1;
+                i += 1;
+            }
+            i += 1;
+        } else if c == #char "(" {
+            i = skip(source, i, end);
+            if i + 1 < end && (source[i] == #char "#" || source[i] == #char ".") && is_alpha(source[i + 1]) {
+                if seen == number return i;
+                seen += 1;
+            }
+        }
+        i = skip(source, i, end);
+    }
+    return -1;
 }
 
 string_value :: (q: *Ts_Query, id: u32) -> string {
@@ -1279,7 +1350,7 @@ predicates_hold :: (q: *Ts_Query, m: C.TSQueryMatch, tree: *Ts_Tree) -> bool {
                         ok = node_text == p.literal;
                     }
                 case .MATCH;
-                    ok = Regex.is_match(*p.regex, node_text);
+                    ok = Uniform.matches(*p.regex, node_text);
                 case .ANY_OF;
                     ok = array_find(p.values, node_text);
             }

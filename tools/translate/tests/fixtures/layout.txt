@@ -38,9 +38,19 @@ main :: () { }
 // A comment between two checks stays.
 #assert(align_of(Empty) == 1);   // and this one
 #assert(offset_of(Small, "a") == 0);
+// Two sizes for one struct are two checks.
+#assert(size_of(Small) == 6);
+#assert(align_of(Small) == 2);
+#assert(size_of(Small) == 6);
+#assert(offset_of(Small, "b") == 2);
+// And two alignments.
+#assert(align_of(Small) == 2);
+#assert(align_of(Small) == 2);
+#assert(offset_of(Small, "a") == 0);
 
 // Left alone:
 #assert(size_of(Config) == 24);
+#if OS != .WINDOWS #assert(offset_of(Small, "b") == 2); else #assert(size_of(Small) == 6);   // problem: MISSING JACKET_ONLY
 #assert(offset_of(Config, "count") == 8) "with a message";      // problem: MISSING JACKET_ONLY
 #assert(offset_of(Config, "count") < 9);                        // problem: MISSING JACKET_ONLY
 ALIGNMENT :: align_of(Config);                                  // problem: MISSING JACKET_ONLY
@@ -75,9 +85,16 @@ main :: () { }
 // A comment between two checks stays.
 #run check_layout(type_info(Layout_Of(Empty)), -1, 1, string.[], int.[]);   // and this one
 #run check_layout(type_info(Layout_Of(Small)), -1, -1, string.["a"], int.[0]);
+// Two sizes for one struct are two checks.
+#run check_layout(type_info(Layout_Of(Small)), 6, 2, string.[], int.[]);
+#run check_layout(type_info(Layout_Of(Small)), 6, -1, string.["b"], int.[2]);
+// And two alignments.
+#run check_layout(type_info(Layout_Of(Small)), -1, 2, string.[], int.[]);
+#run check_layout(type_info(Layout_Of(Small)), -1, 2, string.["a"], int.[0]);
 
 // Left alone:
 #assert(size_of(Config) == 24);
+#if OS != .WINDOWS #assert(offset_of(Small, "b") == 2); else #assert(size_of(Small) == 6);   // problem: MISSING JACKET_ONLY
 #assert(offset_of(Config, "count") == 8) "with a message";      // problem: MISSING JACKET_ONLY
 #assert(offset_of(Config, "count") < 9);                        // problem: MISSING JACKET_ONLY
 ALIGNMENT :: align_of(Config);                                  // problem: MISSING JACKET_ONLY

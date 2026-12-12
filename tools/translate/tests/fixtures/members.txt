@@ -1,0 +1,97 @@
+// Round 9: chromaprint/module.jai:30
+#import "Basic";
+Kind :: enum s32 {
+    A = 3;
+    B;      // = 4
+    C =5; D=  6;   /* E = 7; */
+    @note
+    F = cast(s32) (1 << 4);
+    G :: 17;
+    #if OS == .WINDOWS { H = 18; } else { H = 19; }
+}
+Flags :: enum_flags u8 { X = 1; Y = 4; }
+Holder :: struct { Inner :: enum { ONE = 1; } kind: enum { TWO = 2; } = .TWO; x := 1; }
+#assert cast(int) Kind.B == 4 && cast(int) Kind.C == 5 && cast(int) Kind.D == 6 && cast(int) Kind.F == 16 && cast(int) Kind.G == 17 && cast(int) Kind.H >= 18;
+#assert cast(int) (Flags.X | .Y) == 5 && cast(int) Holder.Inner.ONE == 1;
+
+// zstd/c/module.jai:1046, kbtextshape/c/module.jai:3702
+Reserved :: enum u32 {
+    continue :: 1;      // problem: REJECTED RESERVED_NAME
+    case = 2;           // problem: REJECTED RESERVED_NAME
+    break;              // problem: UNPROBED RESERVED_NAME
+    it :: 3;
+    KEYWORD_continue :: continue;
+}
+Member :: struct {
+    interface: int;     // problem: UNPROBED RESERVED_NAME
+    type: int;
+    method :: () { while true { break; } for 1..2 { continue; } }
+}
+// miniaudio/c/module.jai:76
+hasher :: struct { x: int; hasher_2: *hasher; }
+close_it :: (hasher: *hasher) #c_call { }                             // problem: REJECTED NAMED_LIKE_TYPE
+Callback :: #type (n: int, hasher: **hasher) -> int #c_call;          // problem: REJECTED NAMED_LIKE_TYPE
+fine :: (h: *hasher, user: (h: int) -> int, size: Holder) { hasher: int; }
+limit :: 3;
+default :: (n: int, limit := limit) { }                               // problem: UNPROBED NAMED_LIKE_TYPE
+// dsp/complex.jai:14
+Picky :: struct (T: Type) #modify { return T == float32, "no"; } { x: T; }       // problem: UNDECIDED STRUCT_MODIFY
+Easy :: struct (T: Type) #modify { T = float64; return true; } { x: T; }
+// vst3/module.jai:87
+Id :: [16] u8;
+id :: () -> Id, bool { return .{}, false; }                           // problem: REJECTED ARRAY_LITERAL
+view :: () -> [] u8, Holder { return .{}, .{}; }
+list :: () { a: [4] int = .{}; b: [2] int = .[0, 1]; c: [2] int; }   // problem: REJECTED ARRAY_LITERAL
+// onnxruntime/module.jai:760
+is_half :: (T: Type) -> bool { return T == float16; }                 // problem: MISSING JACKET_ONLY
+#if #exists(float16) { is_half_2 :: (T: Type) -> bool { return T == float16; } }
+main :: () { p: Picky(float32); e: Easy(int); id(); view(); }
+---- after ----
+// Round 9: chromaprint/module.jai:30
+#import "Basic";
+Kind :: enum s32 {
+    A :: 3;
+    B;      // = 4
+    C ::5; D::  6;   /* E = 7; */
+    @note
+    F :: cast(s32) (1 << 4);
+    G :: 17;
+    #if OS == .WINDOWS { H :: 18; } else { H :: 19; }
+}
+Flags :: enum_flags u8 { X :: 1; Y :: 4; }
+Holder :: struct { Inner :: enum { ONE :: 1; } kind: enum { TWO :: 2; } = .TWO; x := 1; }
+#assert cast(int) Kind.B == 4 && cast(int) Kind.C == 5 && cast(int) Kind.D == 6 && cast(int) Kind.F == 16 && cast(int) Kind.G == 17 && cast(int) Kind.H >= 18;
+#assert cast(int) (Flags.X | .Y) == 5 && cast(int) Holder.Inner.ONE == 1;
+
+// zstd/c/module.jai:1046, kbtextshape/c/module.jai:3702
+Reserved :: enum u32 {
+    continue :: 1;      // problem: REJECTED RESERVED_NAME
+    case :: 2;           // problem: REJECTED RESERVED_NAME
+    break;              // problem: UNPROBED RESERVED_NAME
+    it :: 3;
+    KEYWORD_continue :: continue;
+}
+Member :: struct {
+    interface: int;     // problem: UNPROBED RESERVED_NAME
+    type: int;
+    method :: () { while true { break; } for 1..2 { continue; } }
+}
+// miniaudio/c/module.jai:76
+hasher :: struct { x: int; hasher_2: *hasher; }
+close_it :: (hasher: *hasher) #c_call { }                             // problem: REJECTED NAMED_LIKE_TYPE
+Callback :: #type (n: int, hasher: **hasher) -> int #c_call;          // problem: REJECTED NAMED_LIKE_TYPE
+fine :: (h: *hasher, user: (h: int) -> int, size: Holder) { hasher: int; }
+limit :: 3;
+default :: (n: int, limit := limit) { }                               // problem: UNPROBED NAMED_LIKE_TYPE
+// dsp/complex.jai:14
+Picky :: struct (T: Type) #modify { return T == float32, "no"; } { x: T; }       // problem: UNDECIDED STRUCT_MODIFY
+Easy :: struct (T: Type) #modify { T = float64; return true; } { x: T; }
+// vst3/module.jai:87
+Id :: [16] u8;
+id :: () -> Id, bool { return .{}, false; }                           // problem: REJECTED ARRAY_LITERAL
+view :: () -> [] u8, Holder { return .{}, .{}; }
+list :: () { a: [4] int = .{}; b: [2] int = .[0, 1]; c: [2] int; }   // problem: REJECTED ARRAY_LITERAL
+// onnxruntime/module.jai:760
+is_half :: (T: Type) -> bool { return T == float16; }                 // problem: MISSING JACKET_ONLY
+#if #exists(float16) { is_half_2 :: (T: Type) -> bool { return T == float16; } }
+main :: () { p: Picky(float32); e: Easy(int); id(); view(); }

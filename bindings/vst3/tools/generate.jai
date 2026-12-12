@@ -92,9 +92,10 @@ main :: () {
     array_add(*o.strip_prefixes, "Steinberg_Vst_");
     array_add(*o.strip_prefixes, "Steinberg_");
     o.alias_original_enum_names = false;
-    if !generate_bindings(o, "c/module.jai") exit(1);
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
 
-    generated, _ := read_entire_file("c/module.jai");
+    generated, _ := read_entire_file(raw);
     out: String_Builder;
     append(*out, patch(generated));
 
@@ -112,7 +113,7 @@ main :: () {
     append(*out, builder_to_string(*iids));
     append(*out, "\n");
     append(*out, builder_to_string(*strings));
-    write_entire_file("c/module.jai", Translate.translate_generated(builder_to_string(*out), "c/module.jai"));
+    Translate.write_generated("c/module.jai", builder_to_string(*out));
     print("c/module.jai: % IIDs, % result codes, % string constants added\n", iid_count, result_count, string_count);
 }
 
