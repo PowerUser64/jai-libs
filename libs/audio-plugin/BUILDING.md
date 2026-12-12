@@ -38,11 +38,11 @@ The work folder, `.build/<name>` in the output folder, follows the same rules fo
 
 ## The official Jai compiler
 
-**On Linux x64, plugins written in Jai work there.** The gain example, and another plugin with a level and a switch, build as CLAP, VST3 and LV2. Through the test host, their sound is right, and they save their state. The library's own tests of the core and of editors pass too.
+**On Linux x64, the gain example works there** as CLAP, VST3 and LV2: through the test host, its sound is right, and it saves its state. Another plugin, with a level and a switch, has the right name, parameters, sound and saved state as CLAP. As VST3 it opens and processes, and its LV2 is built but wasn't loaded. The library's own tests of the core and of editors pass too.
 
 | What | State with the official compiler |
 |---|---|
-| A plugin with code that Faust generated | Builds, but didn't load: `undefined symbol: tanf`, as the math library isn't linked |
+| A plugin with code that Faust generated | Builds, but didn't load: `undefined symbol: tanf`, as the math library isn't linked. The line `#if OS == .LINUX faust_dsp_m :: #system_library,link_always "libm";` in your copy of `faust/dsp.jai` should link it, but that's untested there |
 | Editor windows, real DAWs, the standalone program | Untested |
 | Windows and macOS | Untested |
 

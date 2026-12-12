@@ -88,7 +88,7 @@ The adapter gives each host call a context of its own, with its own temporary st
 
 ## Denormals
 
-Each audio-thread block runs with the CPU flushing denormals to zero (MXCSR FTZ and DAZ on x64, FPCR FZ on arm64, set through LLVM intrinsics in [dsp's float_mode.jai](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/dsp/float_mode.jai)), and the host's own mode is put back afterwards.
+Each audio-thread block runs with the CPU flushing denormals to zero (MXCSR FTZ and DAZ on x64, FPCR FZ on arm64, set through LLVM intrinsics on Jacket, and with inline assembly on the official compiler for x64, in [dsp's float_mode.jai](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/dsp/float_mode.jai)), and the host's own mode is put back afterwards.
 
 ## Numbers from a host that can't be used
 
