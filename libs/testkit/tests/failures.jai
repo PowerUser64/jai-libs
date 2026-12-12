@@ -141,6 +141,17 @@ a_folder_is_no_golden :: (t: *Test) {
     fail(t, tprint("refused_%_of_%", c.refused, c.asked));
 } @test @should_fail("refused_9_of_9")
 
+an_unclear_word_fails_equal_goldens_too :: (t: *Test) {
+    one := stored(t, "\0\0\x80\x3f", "one");
+    text := stored(t, "alpha\n", "text");
+    set_for_this_process("TESTKIT_UPDATE_GOLDEN", "no");
+    c: Count;
+    ask(*c, expect_golden_text(text, "alpha"), "the same text");
+    ask(*c, expect_golden_bytes(text, cast([] u8) "alpha\n"), "the same bytes");
+    ask(*c, expect_golden_floats(one, float32.[1], .{}), "the same float");
+    fail(t, tprint("refused_%_of_%", c.refused, c.asked));
+} @test @should_fail("refused_3_of_3")
+
 measurements_of_nothing :: (t: *Test) {
     c: Count;
     none: [] float64;
@@ -199,6 +210,18 @@ stored :: (t: *Test, contents: string, name := "stored") -> string {
     require_written := write_entire_file(path, contents);
     assert(require_written, "can't write the test's file");
     return path;
+}
+
+// Each test runs in a process of its own, so no other test sees it.
+#if OS == .WINDOWS {
+    Utf8_For_Failures :: #import "Windows_Utf8";
+    failures_kernel32 :: #system_library "kernel32";
+    failures_set_variable :: (name: *u16, value: *u16) -> s32 #foreign failures_kernel32 "SetEnvironmentVariableW";
+    set_for_this_process :: (name: string, value: string) { failures_set_variable(Utf8_For_Failures.utf8_to_wide(name,, temp), Utf8_For_Failures.utf8_to_wide(value,, temp)); }
+} else {
+    failures_libc :: #system_library "libc";
+    failures_setenv :: (name: *u8, value: *u8, overwrite: s32) -> s32 #foreign failures_libc "setenv";
+    set_for_this_process :: (name: string, value: string) { failures_setenv(temp_c_string(name), temp_c_string(value), 1); }
 }
 
 zero: float64;

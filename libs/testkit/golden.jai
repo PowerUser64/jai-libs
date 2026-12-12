@@ -137,7 +137,8 @@ expect_golden_text :: (path: string, got: string, message := "", loc := #caller_
     if ok return true;
 
     stored, found, unusable := read_golden(full, .CHECK);
-    if !found || unusable return expect(false, ifx message then tprint("%: %", message, why) else why, loc);
+    // The texts can be equal and the check have failed all the same, as with a word that isn't known.
+    if !found || unusable || normalized_text(got) == normalized_text(stored) return expect(false, ifx message then tprint("%: %", message, why) else why, loc);
 
     // The stdlib's string comparison gives the line diff.
     return expect_equal(normalized_text(got), normalized_text(stored), ifx message then tprint("%: %", message, why) else why, loc);
