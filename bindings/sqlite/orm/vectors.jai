@@ -63,7 +63,7 @@ Orm_Neighbor :: struct(T: Type) {
 // }
 // ```
 nearest_models :: (db: $D, $T: Type, $member: Code, query: [] float32, k := 10, $where: Code = ALL_ROWS, candidates := 0, nprobe: float64 = 0, $call := #caller_code) -> [] Orm_Neighbor(T), Sqlite_Error
-#modify { return orm_model_modify(T, D); }
+#modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
     #insert #run nearest_models_code(T, member, where, call);
@@ -118,7 +118,7 @@ vector_members :: (info: *Type_Info_Struct) -> [] Vector_Member {
     allocator := ifx #compile_time then context.allocator else temp;
     out: [..] Vector_Member;
     out.allocator = allocator;
-    add_vector_members(*out, info, table_name(xx info), "", "", true, allocator);
+    add_vector_members(*out, info, table_name(type_of_info(info)), "", "", true, allocator);
     if #compile_time {
         entry: type_of(compile_time_vectors[0]);
         entry.info = info;
@@ -163,8 +163,8 @@ add_vector_members :: (out: *[..] Vector_Member, info: *Type_Info_Struct, table:
 
 // The model a vector table belongs to: an Orm_Partial's parent, whose key and @vector_filter columns it uses.
 vector_owner :: (info: *Type_Info_Struct) -> *Type_Info_Struct {
-    if is_partial(xx info) {
-        parent := partial_parent(xx info);
+    if is_partial(type_of_info(info)) {
+        parent := partial_parent(type_of_info(info));
         return cast(*Type_Info_Struct) parent;
     }
     return info;
@@ -289,7 +289,7 @@ create_vectors_sql :: (T: Type) -> string {
     vectors := vector_members(info);
     if !vectors.count return "";
     owner := vector_owner(info);
-    table := sql_name(table_name(xx owner));
+    table := sql_name(table_name(type_of_info(owner)));
     key := sql_name(single_key(owner).name);
     filters := vector_filters(info);
     b: String_Builder;
@@ -399,7 +399,7 @@ write_vector_call :: (T: Type, vector: Vector_Member, rowid: string, value: stri
         append(*b, ") SELECT ?1, ?2");
         for filters print_to_builder(*b, ", %", sql_name(it.name));
         owner := vector_owner(info);
-        print_to_builder(*b, " FROM % WHERE % = ?1", sql_name(table_name(xx owner)), sql_name(single_key(owner).name));
+        print_to_builder(*b, " FROM % WHERE % = ?1", sql_name(table_name(type_of_info(owner))), sql_name(single_key(owner).name));
         insert = builder_to_string(*b,, temp);
     } else {
         insert = tprint("INSERT INTO %(rowid, vector) VALUES (?, ?)", name);

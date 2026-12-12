@@ -4,4 +4,4 @@ import-path = [".."]
 
 [test]
 # Not ".": with it, jacket test skips the modules nested inside.
-paths = ["../sqlite", "../sqlite/orm", "../sqlite/vector"]
+paths = ["../sqlite", "../sqlite/orm", "../sqlite/orm/json", "../sqlite/vector"]
