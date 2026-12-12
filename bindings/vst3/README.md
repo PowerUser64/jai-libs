@@ -6,7 +6,7 @@ Jai declarations for Steinberg's [VST3 C API](https://github.com/steinbergmedia/
 |---|---|
 | **License** | BSD-3-Clause, without a right to the name VST: [details](#license) |
 | **At run time** | Nothing. The API is only types and constants, so there's nothing to link |
-| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
+| **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
 

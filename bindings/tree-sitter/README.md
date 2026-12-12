@@ -6,7 +6,7 @@ Jai bindings for [tree-sitter](https://github.com/tree-sitter/tree-sitter) 0.27.
 |---|---|
 | **License** | MIT, with parts under BSD-3-Clause, ICU's and other permissive licenses: [details](#license) |
 | **At run time** | Nothing but the C library. tree-sitter is linked into your program |
-| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
+| **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
 

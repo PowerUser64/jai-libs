@@ -6,7 +6,7 @@ Jai bindings for [libsoxr](https://sourceforge.net/projects/soxr/) 0.1.3, the So
 |---|---|
 | **License** | **LGPL-2.1-or-later**, which asks something of programs that you distribute: [details](#license) |
 | **At run time** | Nothing but the C library (on Linux, glibc 2.28 or later). soxr is linked into your program |
-| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
+| **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
 

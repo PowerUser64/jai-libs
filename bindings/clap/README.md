@@ -6,7 +6,7 @@ Jai declarations for [CLAP](https://github.com/free-audio/clap) 1.2.11, the CLev
 |---|---|
 | **License** | MIT: [details](#license) |
 | **At run time** | Nothing. CLAP is only types and constants, so there's nothing to link |
-| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
+| **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
 

@@ -6,7 +6,7 @@ Jai bindings for [Zstandard](https://github.com/facebook/zstd) 1.6.0, the lossle
 |---|---|
 | **License** | BSD-3-Clause, with an MIT part: [details](#license) |
 | **At run time** | Nothing but the C library (on Linux, glibc 2.28 or later). zstd is linked into your program |
-| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
+| **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
 
