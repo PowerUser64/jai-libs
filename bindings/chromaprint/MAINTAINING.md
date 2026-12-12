@@ -36,7 +36,7 @@ Run them from this folder.
 **In the tests,** with audio made there:
 
 - Upstream's values from `test_api.cpp`, `test_simhash.cpp` and `test_fingerprint_compressor.cpp`. Its recordings aren't in the repository, so the test with `test_stereo_44100.raw` runs only after `tools/build_libs.jai` has unpacked the source, and says that it's skipped otherwise.
-- A fingerprint from `fpcalc` and upstream's build. In CI it comes out exactly on all five platforms. The test asks for that on Linux, and allows 1% of the bits elsewhere.
+- A fingerprint from `fpcalc` and upstream's build. In CI it comes out exactly on all five platforms. The test asks for that on Linux and Windows, and allows 1% of the bits on macOS.
 - Pieces from 1 sample up, also ones that split stereo frames, against one call. Repeated use, encoding there and back, errors, allocators, leaks and `#run`.
 
 One program links this with every other binding in the repository, without clashes.
