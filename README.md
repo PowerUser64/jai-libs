@@ -19,7 +19,7 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 
 - **You need** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler), which needs [other steps](#with-only-the-official-compiler).
 - **For Jai:** strings, slices, `defer` and readable errors. The raw C API is there too.
-- **All in one program:** the libraries link statically, and all of them together.
+- **All in one program:** the libraries link statically, and nearly all of them are tested together in one.
 - **Five platforms:** Linux x64 and ARM64, macOS ARM64 and x64, Windows x64.
 - **MIT for this repository's own code.** The wrapped libraries keep their own licenses, most of them permissive. FFmpeg, Faust, Chromaprint and soxr are LGPL, and `staffpad-timestretch` is GPL. See [Licenses](#licenses).
 
@@ -216,11 +216,11 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [box2d](bindings/box2d/) | ✅ | Positions and speeds are those that the laws of motion give. Packages up to 3.2.0-1 don't link. |
 | [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. The package is too old. |
 | [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. The package is too old. |
-| [dsp](libs/dsp/) | ✅ | All examples and tests give the right results. |
-| [ebur128](bindings/ebur128/) | ✅ | The EBU's test cases pass. The package is too old. |
+| [dsp](libs/dsp/) | ✅ | All examples and tests give the right results. The package is too old. |
+| [ebur128](bindings/ebur128/) | ✅ | The EBU's test cases that need no recordings pass. The package is too old. |
 | [faust](bindings/faust/) | ⚠️ | Works with an unpublished package and one unmerged line of code. |
 | [ffmpeg](bindings/ffmpeg/) | ⚠️ | Works with an unpublished package. |
-| [font](libs/font/) | ✅ | Draws the same pixels as FreeType and the stored images. |
+| [font](libs/font/) | ✅ | Draws nearly the same pixels as FreeType, and exactly those of the stored images. |
 | [ggml](bindings/ggml/) | ✅ | Matrix products are exactly right. |
 | [git2](bindings/git2/) | ⚠️ | What's tested works, with an unpublished package. SSH, HTTPS, symbolic links and the newest code are untested. |
 | [kbtextshape](bindings/kbtextshape/) | ⚠️ | Works with an unpublished package. The published one probably doesn't link. |
@@ -229,17 +229,17 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [lv2](bindings/lv2/) | ✅ | Sizes, offsets and bytes are C's. The package is too old. |
 | [midi](libs/midi/) | ✅ | Messages and files are right byte for byte. The package is too old. |
 | [miniaudio](bindings/miniaudio/) | ✅ | Plays and records on null devices. Real audio devices are untested, and so is the newest change, to closing a PulseAudio device. The package is too old. |
-| [onnxruntime](bindings/onnxruntime/) | ✅ | Runs ONNX's own operator tests, but for one that needs `float16`. |
+| [onnxruntime](bindings/onnxruntime/) | ✅ | Passes 7 of ONNX's operator tests. The eighth that's in this repository needs `float16`. |
 | [opus](bindings/opus/) | ✅ | Encodes and decodes. Together with ffmpeg, it works with an unpublished ffmpeg package. |
 | [realtime](libs/realtime/) | ✅ | Ten million numbers pass between threads in order. The package is too old. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech is untested. |
 | [shell](libs/shell/) | ❔ | Untested. |
 | [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it, with int8 models. **The 32-bit models, which are the default here, are untested,** and so are text to speech, keywords and speaker identification, which compile. |
 | [sodium](bindings/sodium/) | ✅ | Matches published test vectors. |
-| [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. Real audio devices are untested. |
+| [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. Real audio devices are untested. The package is too old. |
 | [soxr](bindings/soxr/) | ✅ | Resamples correctly between five pairs of rates. The package is too old. |
 | [sqlite](bindings/sqlite/) | ⚠️ | Needs unmerged changes to compile. With them, SQLite, vector search and nearly all of the ORM work. Constants below zero need a variable in some filters. |
-| [staffpad-timestretch](ports/staffpad-timestretch/) | ✅ | Its output is Audacity's, bit for bit. The package is too old. |
+| [staffpad-timestretch](ports/staffpad-timestretch/) | ✅ | Its output is Audacity's, bit for bit, if Audacity's code uses the same math functions. The package is too old. |
 | [taglib](bindings/taglib/) | ✅ | Reads and writes tags in MP3, WAV and FLAC files. |
 | [testkit](libs/testkit/) | ⚠️ | Works with a stand-in for Jacket's test module, which it needs. |
 | [tree-sitter](bindings/tree-sitter/) | ✅ | Parses as the grammars' own test files say. |
@@ -315,7 +315,7 @@ The submodule's commit fixes each library's version. `git submodule add` takes t
 | Update to the newest | `git submodule update --remote jai-libs` |
 | Keep what you chose | `git add jai-libs`, and commit |
 
-If the compiler doesn't find a module such as `blake3`, the folder `jai-libs/` may be empty: run `git submodule update --init`.
+If the compiler doesn't find a module such as `zstd`, the folder `jai-libs/` may be empty: run `git submodule update --init`. With the official compiler and `blake3`, the message is `Undeclared identifier` then, and also if the import path is wrong.
 
 **After each change of commit, get the compiled parts again,** with `libs` below, or as [with only the official compiler](#with-only-the-official-compiler). Nothing tells you when they're too old. **`libs` doesn't replace a part that you downloaded by hand or built yourself.** Delete the library's `lib/` folder first, such as `jai-libs/bindings/zstd/lib`. Read the `CHANGELOG.md` of the libraries that you use, if they have one.
 
