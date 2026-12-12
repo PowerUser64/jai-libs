@@ -1,5 +1,6 @@
 // Helpers for the synthesis tests: a plain O(N²) DFT, independent of the library's FFT, and spectra built on it.
 #import "Basic";
+#import "testkit";
 #import "Math";
 
 // |X[k]|² for k in 0..bins-1 of the DFT of `x`, X[k] = Σ x[n] e^(-2πikn/N). In temporary storage.
@@ -69,7 +70,7 @@ octave_slope_db :: (power: [] float64, first: int, octaves: int) -> slope: float
     }
     slope := num / den;
     worst: float64;
-    for xs worst = max(worst, abs(ys[it_index] - (my + slope * (it - mx))));
+    for xs worst = max_or_nan(worst, abs(ys[it_index] - (my + slope * (it - mx))));
     return slope, worst;
 }
 

@@ -1,0 +1,18 @@
+== soxr
+Soxr_Data_Type
+Soxr_Options
+Soxr_Phase
+Soxr_Quality
+Soxr_Resampler
+clips
+close
+delay
+engine
+flush
+open_resampler
+open_variable_resampler
+process
+resample
+reset
+set_io_ratio
+soxr_version

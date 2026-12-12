@@ -68,7 +68,7 @@ smoother_changes_are_sample_accurate :: (t: *Test) {
         buffer[i] = tick(*s);
     }
     for 0..39 expect_equal(buffer[it], 0.0);
-    expect(buffer[40] > 0);
+    assert_that(buffer[40], greater_than(0));
     expect_near(buffer[40], 1 - exp(-1 / cast(float64) 48), 1.0e-15);
 } @test
 
@@ -121,11 +121,11 @@ smoother_set_to_the_same_target_keeps_its_ramp :: (t: *Test) {
         set_target(*s, 1);
         value = tick(*s);
     }
-    expect(abs(value - 0.5) < 1.0e-4, tprint("% at 480 samples", value));
+    if !assert_that(abs(value - 0.5), less_than(1.0e-4)) print("% at 480 samples\n", value);
     // A different target does start a new ramp of the same length, from where it is.
     set_target(*s, 0);
     for 1..959 value = tick(*s);
-    expect(value > 0 && is_smoothing(s));
+    assert_that(value, greater_than(0)); expect(is_smoothing(s));
     expect_equal(tick(*s), cast(float) 0);
     expect(!is_smoothing(s));
 } @test

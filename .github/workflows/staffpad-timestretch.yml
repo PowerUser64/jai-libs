@@ -7,9 +7,9 @@ name: staffpad-timestretch
 on:
   push:
     branches: [trunk, "ci/demo-staffpad"]
-    paths: ["ports/staffpad-timestretch/**", ".github/workflows/staffpad-timestretch.yml", ".github/actions/**", "libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**"]
+    paths: ["ports/staffpad-timestretch/**", "libs/testkit/**", ".github/workflows/staffpad-timestretch.yml", ".github/actions/**", "libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**"]
   pull_request:
-    paths: ["ports/staffpad-timestretch/**", ".github/workflows/staffpad-timestretch.yml", ".github/actions/**", "libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**"]
+    paths: ["ports/staffpad-timestretch/**", "libs/testkit/**", ".github/workflows/staffpad-timestretch.yml", ".github/actions/**", "libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -89,13 +89,13 @@ jobs:
       # In the matrix's shell, which is PowerShell on Windows: Git's bash has its own link.exe before MSVC's on its PATH.
       - name: Get clap-validator 1ca4c22f
         if: ${{ !cancelled() }}
-        run: jaic ../../../../libs/audio-plugin/tools/fetch_validator.jai -interp
+        run: jaic ../../../../libs/audio-plugin/tools/fetch_validator.jai -exe .build/fetch_validator.exe && ./.build/fetch_validator.exe
       - name: Validate PitchShift.clap with clap-validator
         if: ${{ !cancelled() }}
-        run: jaic tools/validate.jai -interp -- clap
+        run: jaic tools/validate.jai -exe .build/validate.exe && ./.build/validate.exe clap
       - name: Get pluginval
         if: ${{ !cancelled() && matrix.plat != 'linux-arm64' }}
-        run: jaic ../../../../libs/audio-plugin/tools/fetch_pluginval.jai -interp
+        run: jaic ../../../../libs/audio-plugin/tools/fetch_pluginval.jai -exe .build/fetch_pluginval.exe && ./.build/fetch_pluginval.exe
       - name: Restore pluginval built from source
         if: ${{ !cancelled() && matrix.plat == 'linux-arm64' }}
         id: pluginval-cache
@@ -120,7 +120,7 @@ jobs:
       # .component on macOS.
       - name: Validate the VST3 and AU builds with pluginval
         if: ${{ !cancelled() }}
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic tools/validate.jai -interp -- pluginval
+        run: jaic tools/validate.jai -exe .build/validate.exe && ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}./.build/validate.exe pluginval
       - name: Restore Steinberg's validator
         if: ${{ !cancelled() }}
         id: vst3-validator-cache
@@ -133,10 +133,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libgtkmm-3.0-dev
       - name: Build Steinberg's validator from vst3sdk
         if: ${{ !cancelled() && steps.vst3-validator-cache.outputs.cache-hit != 'true' }}
-        run: jaic ../../../../libs/audio-plugin/tools/build_vst3_validator.jai -interp
+        run: jaic ../../../../libs/audio-plugin/tools/build_vst3_validator.jai -exe .build/build_vst3_validator.exe && ./.build/build_vst3_validator.exe
       - name: Validate PitchShift.vst3 with Steinberg's validator
         if: ${{ !cancelled() }}
-        run: jaic tools/validate.jai -interp -- vst3
+        run: jaic tools/validate.jai -exe .build/validate.exe && ./.build/validate.exe vst3
       # Subtype 151a is the FNV-1a hash of the plugin's id in base 36, and Jail the vendor's code (see libs/audio-plugin).
       - name: Validate the Audio Unit with auval
         if: ${{ !cancelled() && runner.os == 'macOS' }}

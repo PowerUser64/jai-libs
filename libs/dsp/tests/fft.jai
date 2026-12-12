@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 #import,dir "fft_golden";
 
@@ -37,13 +38,13 @@ fill_test_signal :: (x: [] Dsp_Complex($T), seed: u64) {
 
 max_error :: (a: [] Dsp_Complex($T), b: [] Complex64) -> float64 {
     worst: float64 = 0;
-    for a worst = max(worst, abs(Complex64.{ cast(float64) it.re, cast(float64) it.im } - b[it_index]));
+    for a worst = max_or_nan(worst, abs(Complex64.{ cast(float64) it.re, cast(float64) it.im } - b[it_index]));
     return worst;
 }
 
 peak_of :: (a: [] Complex64) -> float64 {
     m: float64 = 0;
-    for a m = max(m, abs(it));
+    for a m = max_or_nan(m, abs(it));
     return m;
 }
 
@@ -57,7 +58,7 @@ fft_impulse_gives_a_flat_spectrum :: (t: *Test) {
         x[0] = .{ 1, 0 };
         y := NewArray(n, Complex64,, temp);
         fft_forward(*plan, x, y);
-        for y expect(abs(it - Complex64.{ 1, 0 }) < 1.0e-14, tprint("n % bin %: %", n, it_index, it));
+        for y { if !assert_that(abs(it - Complex64.{ 1, 0 }), less_than(1.0e-14)) print("n % bin %: %\n", n, it_index, it); }
     }
 } @test
 
@@ -68,8 +69,8 @@ fft_constant_goes_to_dc :: (t: *Test) {
         x := NewArray(n, Complex32,, temp);
         for *x it.* = .{ 2, -1 };
         fft_forward(*plan, x);
-        expect(abs(x[0] - Complex32.{ 2.0 * n, cast(float32) -n }) < 1.0e-4 * n, tprint("n %: DC %", n, x[0]));
-        for k: 1..n - 1 expect(abs(x[k]) < 1.0e-4 * n, tprint("n % bin %: %", n, k, x[k]));
+        if !assert_that(abs(x[0] - Complex32.{ 2.0 * n, cast(float32) -n }), less_than(1.0e-4 * n)) print("n %: DC %\n", n, x[0]);
+        for k: 1..n - 1 { if !assert_that(abs(x[k]), less_than(1.0e-4 * n)) print("n % bin %: %\n", n, k, x[k]); }
     }
 } @test
 
@@ -83,7 +84,7 @@ fft_complex_exponential_is_one_bin :: (t: *Test) {
         fft_forward(*plan, x);
         for k: 0..n - 1 {
             want := ifx k == f then cast(float64) n else 0;
-            expect(abs(x[k] - Complex64.{ want, 0 }) < 1.0e-12 * n, tprint("n % bin %: %", n, k, x[k]));
+            if !assert_that(abs(x[k] - Complex64.{ want, 0 }), less_than(1.0e-12 * n)) print("n % bin %: %\n", n, k, x[k]);
         }
     }
 } @test
@@ -97,16 +98,16 @@ fft_matches_the_dft_for_every_size_to_128 :: (t: *Test) {
         plan := make_fft_plan(float64, n);
         defer close(*plan);
         fft_forward(*plan, x, got);
-        expect(max_error(got, want) <= 1.0e-13 * max(cast(float64) 1, peak_of(want)), tprint("n % forward: error %", n, max_error(got, want)));
+        if !assert_that(max_error(got, want), at_most(1.0e-13 * max(cast(float64) 1, peak_of(want)))) print("n % forward: error %\n", n, max_error(got, want));
         fft_inverse(*plan, got);
-        expect(max_error(got, x) <= 1.0e-14 * 8, tprint("n % round trip: error %", n, max_error(got, x)));
+        if !assert_that(max_error(got, x), at_most(1.0e-14 * 8)) print("n % round trip: error %\n", n, max_error(got, x));
 
         plan32 := make_fft_plan(float32, n);
         defer close(*plan32);
         x32 := NewArray(n, Complex32,, temp);
         for x x32[it_index] = .{ cast(float32) it.re, cast(float32) it.im };
         fft_forward(*plan32, x32);
-        expect(max_error(x32, want) <= 2.0e-6 * max(cast(float64) 1, peak_of(want)), tprint("n % float32: error %", n, max_error(x32, want)));
+        if !assert_that(max_error(x32, want), at_most(2.0e-6 * max(cast(float64) 1, peak_of(want)))) print("n % float32: error %\n", n, max_error(x32, want));
     }
 } @test
 
@@ -122,9 +123,9 @@ fft_bluestein_and_large_sizes_round_trip :: (t: *Test) {
         ex, ey: float64;
         for x ex += abs_squared(it);
         for y ey += abs_squared(it);
-        expect(abs(ex - ey / n) < 1.0e-12 * ex, tprint("n %: Parseval % vs %", n, ex, ey / n));
+        if !assert_that(abs(ex - ey / n), less_than(1.0e-12 * ex)) print("n %: Parseval % vs %\n", n, ex, ey / n);
         fft_inverse(*plan, y);
-        expect(max_error(y, x) < 1.0e-13, tprint("n %: round trip error %", n, max_error(y, x)));
+        if !assert_that(max_error(y, x), less_than(1.0e-13)) print("n %: round trip error %\n", n, max_error(y, x));
     }
     // float32: the survey's 1e-5 relative round trip.
     for n: int.[1000, 4096, 1009] {
@@ -136,8 +137,8 @@ fft_bluestein_and_large_sizes_round_trip :: (t: *Test) {
         fft_forward(*plan, x, y);
         fft_inverse(*plan, y);
         worst: float64 = 0;
-        for y worst = max(worst, cast(float64) abs(it - x[it_index]));
-        expect(worst < 1.0e-5, tprint("float32 n %: round trip error %", n, worst));
+        for y worst = max_or_nan(worst, cast(float64) abs(it - x[it_index]));
+        if !assert_that(worst, less_than(1.0e-5)) print("float32 n %: round trip error %\n", n, worst);
     }
 } @test
 
@@ -204,8 +205,8 @@ rfft_round_trips :: (t: *Test) {
         y := NewArray(n, float64,, temp);
         fft_inverse(*plan, bins, y);
         worst: float64 = 0;
-        for y worst = max(worst, abs(it - x[it_index]));
-        expect(worst < 1.0e-13, tprint("n %: error %", n, worst));
+        for y worst = max_or_nan(worst, abs(it - x[it_index]));
+        if !assert_that(worst, less_than(1.0e-13)) print("n %: error %\n", n, worst);
     }
 } @test
 
@@ -216,13 +217,13 @@ fft_one_shot_helpers_and_sizes :: (t: *Test) {
     expect(y[0] == Complex64.{ 10, 0 } && y[1] == Complex64.{ -2, 2 } && y[2] == Complex64.{ -2, 0 } && y[3] == Complex64.{ -2, -2 });
     z := ifft(y);
     defer array_free(z);
-    for z expect(abs(it - x[it_index]) < 1.0e-15);
+    for z assert_that(abs(it - x[it_index]), less_than(1.0e-15));
     r := rfft(float64.[1, 2, 3, 4]);
     defer array_free(r);
     expect(r.count == 3 && r[1] == Complex64.{ -2, 2 });
     back := irfft(r, 4);
     defer array_free(back);
-    expect(abs(back[3] - 4) < 1.0e-15);
+    assert_that(abs(back[3] - 4), less_than(1.0e-15));
     f := rfft_frequencies(float64, 8, 8000);
     defer array_free(f);
     expect(f.count == 5 && f[4] == 4000 && f[1] == 1000);
@@ -268,6 +269,6 @@ COMPILE_TIME_SPECTRUM :: #run compile_time_spectrum();
 
 fft_plans_work_in_run :: (t: *Test) {
     expect(COMPILE_TIME_SPECTRUM[0] == Complex64.{ 4, 0 });
-    expect(abs(COMPILE_TIME_SPECTRUM[2] - Complex64.{ 0, 0 }) < 1.0e-15);
-    expect(abs(COMPILE_TIME_SPECTRUM[1] - Complex64.{ 1, -1 - sqrt(cast(float64) 2) }) < 1.0e-14);
+    assert_that(abs(COMPILE_TIME_SPECTRUM[2] - Complex64.{ 0, 0 }), less_than(1.0e-15));
+    assert_that(abs(COMPILE_TIME_SPECTRUM[1] - Complex64.{ 1, -1 - sqrt(cast(float64) 2) }), less_than(1.0e-14));
 } @test

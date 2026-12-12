@@ -178,7 +178,7 @@ regular_expression_compile_time :: (t: *Test) {
         seconds := seconds_since_init() - start;
         expect_equal(error.kind, Ts_Error_Kind.QUERY_PREDICATE, it.expression);
         expect(contains(error.message, it.text), error.message);
-        expect(seconds < 5, tprint("% took % s", it.expression, seconds)); // about 0.1 s, optimized
+        if !assert_that(seconds, less_than(5)) print("% took % s\n", it.expression, seconds); // about 0.1 s, optimized
     }
     // The option raises it, and it's the total of all.
     source := many("[^\\\\PL\\\\pL]", 600);
