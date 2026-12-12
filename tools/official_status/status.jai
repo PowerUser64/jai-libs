@@ -316,12 +316,11 @@ Where the answers come from:
 - **What ran there** is from the generated parts of the reports of people who have the official compiler. Every one was on linux-x64. Nothing has run on Windows, macOS or ARM64.
 - **What stands in the way** is what those reports show, what `tools/translate` finds in the code that users import, and what people have found besides.
 - It's about the code in this repository, not about released packages, which can be older. The exception is sherpa-onnx's package from 2.0.3-6 on.
-- **A NaN isn't always refused there.** `if x > 0` is right, but `if !(x > 0)` isn't taken for a NaN, and comparisons beside `&&` and `||` are true for one (round 9, probes
-  `nan_condition_*`). `if !(x == x && x > 0)` does refuse one: soxr has it, and its test passes in round 10.
-- **Some passed tests couldn't have seen a NaN.** The trial's own `expect_near` is true for one there, which the trial found out in round 10, by testing itself. In rounds 8 and 9 comparisons like `expect(a < b)` were too.
-  Others fail only for `if error > limit`, which is false for a NaN on any compiler. In round 10 that's at least 92 of 627 passed tests. In 13 more, a NaN could have got lost in `max` or `min` before the check: nobody has asked how that compiler's take one.
-  They ran, and nothing suggests that any value was a NaN, but the 92 aren't counted as evidence that their numbers were right.
-  So a library is only said to work if its main job is checked in a way that a NaN can't pass. Its line says how.
+- **Comparisons with a NaN can come out wrong there.** Alone as a condition, `x == y` is true with one. As a value, or beside `&&` and `||`, `<`, `>` and the like are true, and `x != y` is false. `!(x == x)` and
+  `!(x == x && x > 0)` are right everywhere. Entry 49 of [OFFICIAL_JAI_COMPATIBILITY.md](OFFICIAL_JAI_COMPATIBILITY.md) has the table. It's the compiler's, so it's true of any code.
+- **Some passed tests couldn't have seen a NaN.** In round 11 the trial's checks look at a number's bits, and its check of itself passed. What's left is tests that fail only for `if error > limit`, which is false for a NaN on any
+  compiler: at least 9, counted on the libraries' lines. Others keep the largest error with `max` or `min`, and nobody has asked how that compiler's take a NaN.
+  A library is only said to work if its main job is checked in a way that a NaN can't pass. Its line says how. In rounds 8 to 10, whose lines are older, the checks within a tolerance took a NaN too.
 - Not looked at: code that a library builds as text, unless a line says so.
 
 | Standing | Libraries | Means |
