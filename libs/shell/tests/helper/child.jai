@@ -492,9 +492,8 @@ copy_input :: (limit: int) {
     child_getrlimit :: (what: s32, limit: *[2] u64) -> s32 #foreign child_libc "getrlimit";
     child_setrlimit :: (what: s32, limit: *[2] u64) -> s32 #foreign child_libc "setrlimit";
     #if OS == .MACOS { RLIMIT_NOFILE :: 8; SA_SIGINFO :: 0x40; } else { RLIMIT_NOFILE :: 7; SA_SIGINFO :: 4; }
-    child_fcntl_get :: (fd: s32, command: s32) -> s32 #foreign child_libc "fcntl";
-    child_sigaddset :: (set: *[128] u8, signal: s32) -> s32 #foreign child_libc "sigaddset";
-    child_pthread_sigmask :: (how: s32, set: *[128] u8, old: *void) -> s32 #foreign child_libc "pthread_sigmask";
+    // A C procedure that the library or a module of the compiler's declares as well has to have the same types here. So this isn't pthread_sigmask.
+    child_sigprocmask :: (how: s32, set: *void, old: *void) -> s32 #foreign child_libc "sigprocmask";
 
     starter_program, starter_folder: string;
     starter :: (thread: *Thread) -> s64 {
@@ -548,14 +547,16 @@ copy_input :: (limit: int) {
                 for s32.[-5, -1, 0, 1, 2, 12345] out(tprint("% ", can_be_a_job(it)));
             case "open-descriptors";
                 // Those beside the standard ones.
-                for 3..255 if child_fcntl_get(cast(s32) it, 1) >= 0 out(tprint("% ", it));
+                for 3..255 if os_is_open(cast(s32) it) out(tprint("% ", it));
                 out("\n");
             case "signals-set-aside";
                 // This program ignores SIGPIPE and has SIGTERM blocked. What it runs starts with neither.
                 child_signal(13, cast(*void) 1);
-                set: [128] u8;
-                child_sigaddset(*set, 15);
-                child_pthread_sigmask(cast(s32) ifx OS == .MACOS then 1 else 0, *set, null);
+                set: [16] u64;
+                set[0] = 1 << 14;         // signal 15's bit
+                block: s32 = 0;
+                #if OS == .MACOS { block = 1; }
+                child_sigprocmask(block, set.data, null);
                 for string.["PIPE", "TERM"] {
                     result, error := run(cmd("sh", "-c", tprint("kill -% $$; echo alive", it)));
                     out(tprint("% %\n", result.status, result.signal));

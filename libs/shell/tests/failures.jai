@@ -103,7 +103,8 @@ standard_handles_closed_at_the_start :: (t: *Test) {
 } @test @only(.LINUX,.MACOS) @timeout(60)
 
 #if OS != .WINDOWS {
-    c_fcntl :: (fd: s32, command: s32) -> s32 #foreign libc_for_failures "fcntl";
+    // With the types that the library and the compiler's POSIX give it.
+    c_fcntl :: (fd: s32, command: s32, arguments: ..Any) -> s32 #foreign libc_for_failures "fcntl";
     libc_for_failures :: #system_library "libc";
 }
 
