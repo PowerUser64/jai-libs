@@ -171,6 +171,7 @@ which_ones :: () {
         check(holds(names_of(it, "one", "two"), "refused: one library a run, and this names 2: one, two"), "% of two: %", it, names_of(it, "one", "two"));
         check(holds(names_of(it, "audio-plugin"), "refused: ") && holds(names_of(it, "audio-plugin"), "can't run here yet"), "% of audio-plugin: %", it, names_of(it, "audio-plugin"));
     }
+    for string.["integration", "demo"] check(names_of(it) == "" && holds(names_of(it, "one"), "takes no name"), "% of none, and of one: %", it, names_of(it, "one"));
     for string.["libs", "test"] check(holds(names_of(it, "shell"), "refused: shell is paused"), "% of the paused one: %", it, names_of(it, "shell"));
     check(holds(names_of("libs", "one", "shell"), "refused: shell is paused") && holds(names_of("libs", "three"), "refused: no library is called three"), "one that's refused stops all of it");
 }

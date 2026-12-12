@@ -197,6 +197,7 @@ which_libraries :: (command: string, names: [] string) -> these: [..] Library, r
         for libraries if !has(PAUSED, it.folder) array_add(*these, it);
         return these, ifx these.count then "" else "there are no libraries here";
     }
+    if command == "integration" || command == "demo" return these, ifx names.count then tprint("`%` uses every library, so it takes no name", command) else "";
     if !names.count return these, tprint("`%` needs the name of a library", command);
     if names.count > 1 && command != "libs"
         return these, tprint("one library a run, and this names %: %. Run it once for each: the compiler keeps the memory of every program until it ends", names.count, joined(names, ", "));

@@ -60,6 +60,7 @@ Testkit :: #import "testkit";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../../bindings/ffmpeg/examples/sample.jai";
 #load "../loudness_match.jai";
+#load "../repository.jai";
 
 checks := 0;
 failures := 0;
@@ -992,7 +993,7 @@ test_every_library :: () {
 
 main :: () {
     HERE = copy_string(path_strip_filename(get_path_of_running_executable()));
-    REPO = sprint("%../../", HERE);
+    REPO = repository_above(HERE);
     run("blake3", test_blake3);
     run("sqlite", test_sqlite);
     run("sqlite/vector", test_sqlite_vectors);
