@@ -141,7 +141,7 @@ A program that you distribute must come with the notices below, and say where Ei
 | On Linux: libstdc++'s name demangler | GPL-2.0-or-later, with a permission to link it | `libstdc++-more-notices.txt` |
 | On ARM64 Linux: arithmetic for 128-bit floats in libgcc | LGPL-2.1-or-later, with a permission to link it | `libgcc-soft-fp.txt`, `LGPL-2.1.txt` |
 
-Files without a link are in [vendor/licenses/](vendor/licenses/). **Packages up to 1.28.2-3 don't have the notices of the last two rows.** The parts in the table were found in the Linux archive's symbols. ThirdPartyNotices.txt also lists parts that a build for the CPU doesn't contain.
+Files without a link are in [vendor/licenses/](vendor/licenses/). **Packages up to 1.28.2-3 don't have the notices of the last two rows.** **Those up to 1.28.2-2 have only** `LICENSE-onnxruntime` and `ThirdPartyNotices.txt`. The parts in the table were found in the Linux archive's symbols. ThirdPartyNotices.txt also lists parts that a build for the CPU doesn't contain.
 
 **Eigen's source:** the MPL-2.0 asks that you tell the people who get your program how to get it. ONNX Runtime 1.28.2 uses [this one](https://github.com/eigen-mirror/eigen/archive/1d8b82b0740839c0de7f1242a3585e3390ff5f33/eigen-1d8b82b0740839c0de7f1242a3585e3390ff5f33.zip). Its thread pool has a changed copy of Eigen's, in `include/onnxruntime/core/platform/` of [ONNX Runtime's source](https://github.com/microsoft/onnxruntime/tree/v1.28.2).
 

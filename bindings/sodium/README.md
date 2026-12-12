@@ -87,6 +87,7 @@ You need [Jacket](https://github.com/matteopolak/jacket), an independent compile
 - **Wiping:** key pairs and session keys are plain values. Call `secure_zero(*pair)` when you're done. For a secret that lives long, use a guarded buffer, which is kept out of swap where the system allows it.
 - **`close`** wipes a stream's key, and a guarded buffer. It's safe twice. A stream that's zero or closed refuses to work.
 - **Memory:** results come from `context.allocator`.
+- **Password hashes** are the standard `$argon2id$v=19$...` text, so other programs with Argon2 can check them.
 - **Threads:** every procedure can be called from any thread. Use a stream or a hasher from one at a time.
 
 ## Limits
@@ -135,5 +136,7 @@ A program that you distribute must come with both files.
 |---|---|---|
 | libsodium, (c) 2013-2026 Frank Denis | ISC | [libsodium-LICENSE](vendor/licenses/libsodium-LICENSE) |
 | Parts of SHA-256, SHA-512 and scrypt, by Colin Percival and Alexander Peslyak | BSD-2-Clause | [libsodium-third-party.txt](vendor/licenses/libsodium-third-party.txt) |
+
+**Packages up to 1.0.22-1 don't have** `libsodium-third-party.txt`.
 
 The binding's own code is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE).

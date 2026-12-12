@@ -24,7 +24,7 @@ jaic tools/build_libs.jai -interp -- force target=linux-arm64 ld=ld.lld objcopy=
 `tools/build_libs.jai` replaces libsodium's autotools and MSVC projects. It downloads the release and checks its SHA-256, which is that of a file whose minisign signature was checked with libsodium's published key. It compiles every C file with the settings of upstream's `build.zig`, or of `builds/msvc` on Windows, and stops if the number of files isn't 1.0.22's.
 
 - **Names:** on Linux and macOS, only names that begin with `crypto_`, `randombytes_`, `sodium_` and `_sodium_` are global, which the build checks. So libsodium's BLAKE2, Argon2 and Curve25519 can't meet another library's.
-- **Sizes and glibc:** the archives have 0.5 to 1.1 MB. Those for Linux are built on Ubuntu 22.04 and need nothing newer than its glibc. Before glibc 2.34, programs also need libpthread. The shared library needs glibc 2.25.
+- **Sizes and glibc:** the archives have 0.5 to 1.1 MB. Those for Linux are built on Ubuntu 22.04, and link with glibc 2.25 and later. Before glibc 2.34, programs also need libpthread. The shared library needs glibc 2.25.
 - **Linux:** the build also checks that the result doesn't ask for an executable stack.
 - **Windows:** it's built for the `/MD` C runtime. Random numbers come from `advapi32.dll`.
 - **The generator** points two `extern` globals (`randombytes_sysrandom_implementation`, `randombytes_internal_implementation`) at the archive, and fails if their number changes.

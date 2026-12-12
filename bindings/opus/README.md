@@ -155,6 +155,8 @@ A program that you distribute must come with these notices, for example in its d
 | opusfile, by Xiph.Org | BSD-3-Clause | [opusfile-COPYING](vendor/licenses/opusfile-COPYING) |
 | libogg, by Xiph.Org | BSD-3-Clause | [libogg-COPYING](vendor/licenses/libogg-COPYING) |
 
+**Packages up to 1.6.1 don't have** `opus-more-copyrights.txt`.
+
 The binding's own code is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE).
 
 **Patents:** Opus is covered by patents, whose holders license them free of charge for implementing it: [Xiph.Org](https://datatracker.ietf.org/ipr/1524/), [Microsoft](https://datatracker.ietf.org/ipr/1914/) and [Broadcom](https://datatracker.ietf.org/ipr/1526/). Those licenses have conditions. Broadly, they end for anyone who makes a patent claim against Opus, and they cover use of the codec as specified. Read their terms for your case. In 2022, the company Vectis IP announced a pool of other patents for Opus, while Xiph.Org maintains that Opus is free of royalties. We haven't checked how that stands now. This is a summary, and not legal advice.

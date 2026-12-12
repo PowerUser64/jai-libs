@@ -102,6 +102,6 @@ The output is the same, bit for bit, as that of RNNoise's own program on Linux a
 
 ## License
 
-RNNoise is under the BSD-3-Clause license: copyright Jean-Marc Valin, Amazon, Mozilla, the Xiph.Org Foundation and Mark Borgerding. **A program that you distribute must come with both** [rnnoise-COPYING](vendor/licenses/rnnoise-COPYING) **and** [rnnoise-more-copyrights.txt](vendor/licenses/rnnoise-more-copyrights.txt), which has the copyright lines of more authors with the same terms.
+RNNoise is under the BSD-3-Clause license: copyright Jean-Marc Valin, Amazon, Mozilla, the Xiph.Org Foundation and Mark Borgerding. **A program that you distribute must come with both** [rnnoise-COPYING](vendor/licenses/rnnoise-COPYING) **and** [rnnoise-more-copyrights.txt](vendor/licenses/rnnoise-more-copyrights.txt), which has the copyright lines of more authors with the same terms. **Packages up to 0.2-1 don't have the second.**
 
 The model has no license of its own. It's part of RNNoise's release, which `COPYING` covers, and upstream says that it was trained only on the public recordings that it lists. The binding's own code is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE).
