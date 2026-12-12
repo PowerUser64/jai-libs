@@ -328,6 +328,14 @@ same_default :: (a: Orm_Nullable(string), b: Orm_Nullable(string)) -> bool {
     return !a.has_value || a.value == b.value;
 }
 
+// `1.5` and `1.50` are the same default for a REAL column, and no reason to make the table again.
+same_number :: (a: Orm_Nullable(string), b: Orm_Nullable(string)) -> bool {
+    if !a.has_value || !b.has_value return false;
+    x, x_ok, x_rest := string_to_float64(a.value);
+    y, y_ok, y_rest := string_to_float64(b.value);
+    return x_ok && y_ok && !x_rest && !y_rest && x == y;
+}
+
 // ALTER TABLE ADD COLUMN takes only a constant default. PRAGMA table_info gives an expression without its parentheses,
 // so this looks for what a constant can be: a number, a string, a blob, NULL, TRUE or FALSE.
 default_needs_rebuild :: (value: string) -> bool {
@@ -490,7 +498,7 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
         if have.notnull != column.notnull {
             array_add(*rebuild_reasons, tprint("% becomes %", column.name, ifx column.notnull then "NOT NULL" else "nullable"));
         }
-        if !same_default(have.dflt_value, column.dflt_value) {
+        if !same_default(have.dflt_value, column.dflt_value) && !(column.type == "REAL" && same_number(have.dflt_value, column.dflt_value)) {
             array_add(*rebuild_reasons, tprint("% changes default", column.name));
         }
         if have.pk != column.pk array_add(*rebuild_reasons, tprint("% changes in the primary key", column.name));
@@ -538,7 +546,7 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
     for additions {
         needs_value := it.notnull != 0 && !it.dflt_value.has_value && it.pk == 0;
         if needs_value {
-            add_step(steps, .BLOCKED, table, it.name, "", tprint("% is NOT NULL with no @default, so existing rows would have no value. Give it a default or make it Orm_Nullable", it.name));
+            add_step(steps, .BLOCKED, table, it.name, "", tprint("% is NOT NULL with no @default, so existing rows would have no value. Give it a @default or make it Orm_Nullable", it.name));
             blocked = true;
             continue;
         }

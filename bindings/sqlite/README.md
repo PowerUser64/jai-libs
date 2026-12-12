@@ -148,7 +148,8 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@unique(a,b)` | struct | Composite unique constraint |
 | `@index`, `@index(name)` | member | The same name on several members makes one composite index |
 | `@index(a,b)` | struct | Composite index |
-| `@default(sql)` | member | A literal default. It must agree with the Jai initializer, or the build stops |
+| `@default` | member | The column's default is the member's initializer, as `insert` stores it: `name: string = "no name"; @default`. Not for `@json`, codecs or an empty `Orm_Nullable` |
+| `@default(sql)` | member | The same, written out. It must agree with the initializer, or the build stops. With the official compiler it can't hold a space |
 | `@db_default(expr)` | member | An SQL expression. The database owns this column: `insert` and `update` leave it out, and `insert` reads it back |
 | `@references(table.column)` | member | A foreign key on a plain value. Prefer `Orm_Id(T)`, which is checked |
 | `@on_delete(x)`, `@on_update(x)` | member | `cascade`, `restrict`, `set_null`, `set_default`, `no_action` |
@@ -711,6 +712,7 @@ There are no outside users yet, but code from before these should know:
 - **A `#type,distinct` of `u64` needs `@u64_bits`,** as a `u64` does, or the build stops. It was stored as its bits without a word. The note changes nothing in the table.
 - **Two [codecs](#codecs) of different types can't be compared,** nor one after `coalesce` with a value of another type. No rows matched, or with `!=`, all.
 - **`make_json` and `json_put` are macros,** to see a constant of 2^63 or more before it turns into a negative number. They can't be passed as procedures.
+- **A `@default` without a value used to do nothing.** It's the initializer now, so a table made before has no default there. `plan_schema` makes it again.
 - **An index with a `WHERE` isn't the model's,** even with its name and columns, so `check_schema` fails for it and `plan_schema` has a `CHANGE_INDEX` that makes it one of all rows. Give your own another name to keep it.
 - **`Orm_Col` has new members, `as_text` and `as_json`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
 
