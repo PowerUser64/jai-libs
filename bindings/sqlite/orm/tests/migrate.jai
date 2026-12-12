@@ -285,7 +285,7 @@ a_mistake_in_the_line_at_the_top_deletes_nothing :: (t: *Test) {
         expect_equal(raw_int(db, "pragma foreign_keys"), 1);
     }
     // Where it's read.
-    for string.["-- orm: foreign-keys-off\n", "--orm:foreign-keys-off\r\n", "\n\n  -- orm: foreign-keys-off\n", "-- Buyers may have no name.\n--\n-- orm: foreign-keys-off\n", "\xEF\xBB\xBF-- orm: foreign-keys-off\n", "-- Ormolu clocks, with foreign keys off.\n-- orm: foreign-keys-off\n", "-- ORM: see ticket 12\n-- Orm models were changed here\n-- orm: foreign-keys-off\n"] {
+    for string.["-- orm: foreign-keys-off\n", "--orm:foreign-keys-off\r\n", "\n\n  -- orm: foreign-keys-off\n", "-- Buyers may have no name.\n--\n-- orm: foreign-keys-off\n", "\xEF\xBB\xBF-- orm: foreign-keys-off\n", "-- Ormolu clocks, with foreign keys off.\n-- orm: foreign-keys-off\n", "-- ORM: see ticket 12\n-- Orm models were changed here\n---- Foreign keys ----\n-- orm: foreign-keys-off\n"] {
         db := shop_db(); defer close(*db);
         applied, err := migrate(db, Orm_Migration.[.{1, "0001.sql", tprint("%1%2", it, BUYERS_AGAIN)}]);
         expect_equal(err.kind, Sqlite_Error_Kind.NONE, tprint("% (%)", err.message, it));
@@ -359,7 +359,7 @@ a_table_made_again_without_some_rows_is_undone :: (t: *Test) {
 a_new_database_gets_past_old_files :: (t: *Test) {
     OLD :: Orm_Migration.[
         .{1, "0001.sql", "create table parent(id integer primary key); create table child(id integer primary key, parent int references parent on delete cascade);"},
-        .{2, "0002.sql", "-- ORM: see ticket 12\ndrop table parent; create table parent(id integer primary key, name text);"},
+        .{2, "0002.sql", "-- ORM: see ticket 12\ndrop table parent;\n-- Foreign keys\ncreate table parent(id integer primary key, name text);"},
     ];
     db := open_database(":memory:"); defer close(*db);
     applied, err := migrate(db, OLD);
