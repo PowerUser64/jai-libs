@@ -12,6 +12,8 @@
 //         `unknown`.
 //         where: `module` for the code that users import, or `tests`, `tools` or `examples`. certainty: `known` or `unknown`.
 //     pending <name> <where> <rule> <path>:<line> <message>       what would be translated. Only without -write and -output
+//     values  <name> <where> <rule> <path>:<line> <message>        both compilers take it, and give another result for some values, such as a NaN. It doesn't change what `library` says:
+//         whether such a value can come there is for a person to say
 //     failed  <program>                           wasn't compiled, or didn't compile, so the compiler said less about it
 //
 // `nothing_found` means no rule found a reason why a library wouldn't work. A rule exists only for a difference somebody has seen, so it doesn't mean the library
@@ -27,7 +29,7 @@ Report :: struct {
 
 // What no rule looks at, on any run.
 NEVER_LOOKED_AT :: string.[
-    "ordered comparisons with a NaN, which come out true beside && and || and after ! (round 9)",
+    "whether a NaN can come to a comparison, or a value that Math's procedures get wrong there: the `values` lines are the places where it would matter",
     "linking: what an archive needs from the C compiler's runtime library (round 9, blake3 and box2d)",
     "an ifx between two C procedures (round 9, sodium)",
     "names that a module of ours and a standard one of theirs both have, other than Complex (round 9, dsp)",
@@ -43,6 +45,8 @@ NOT_DECIDED_BY_TEXT :: string.[
     "TYPE_CAST: what is cast to Type",
     "FORMAT_ARGUMENTS: whose tprint or print is called",
     "LIBRARY_NAME: which systems load a file",
+    "CAST_REACH, FORCED_FLOAT, FLOAT32_CONSTANT, FLOAT_IFX, MATH_PROCEDURE and INTEGER_CONSTANT: the types (those aren't reported at all)",
+    "CONSTANT_VALUE: what is a procedure type",
     "INTEGER_TO_FLOAT: where an integer is given and a float wanted (those aren't reported at all)",
     "LONG_NUMBER: what is a float32 (those aren't reported at all)",
     "NAN_COMPARISON: whether x in x != x is a float",
@@ -55,6 +59,7 @@ Library :: struct {
     uses: [..] string;
     left: [..] Left;
     pending: [..] Left;   // edits that weren't written. `known` means nothing here
+    values: [..] Left;    // what differs for some values. `known` means nothing here
 }
 
 Left :: struct {
@@ -75,7 +80,8 @@ note_file :: (report: *Report, path: string, text: string, t: Translate.Translat
     }
     place := place_of(rest);
     if !t.ok array_add(*library.left, .{copy_string(place), false, "not_read", copy_string(rest), t.error});
-    for t.problems array_add(*library.left, .{copy_string(place), Translate.is_known(it.kind), sprint("%", it.rule), sprint("%:%", rest, it.line), it.message});
+    for t.problems if it.kind == .SOME_VALUES array_add(*library.values, .{copy_string(place), true, sprint("%", it.rule), sprint("%:%", rest, it.line), it.message});
+    else array_add(*library.left, .{copy_string(place), Translate.is_known(it.kind), sprint("%", it.rule), sprint("%:%", rest, it.line), it.message});
     if report.only_shown for t.changes array_add(*library.pending, .{copy_string(place), true, sprint("%", it.rule), sprint("%:%", rest, it.line), it.message});
     if place == "module" for Translate.imported_modules(text) {
         found, first := split_from_left(it, "/");
@@ -172,6 +178,7 @@ report_text :: (report: *Report) -> string {
         print_to_builder(*b, "left\t%\t%\t%\t%\t%\t%\n", library.name, it.place, ifx it.known then "known" else "unknown", it.rule, it.at, it.message);
     }
     for library: report.libraries for library.pending print_to_builder(*b, "pending\t%\t%\t%\t%\t%\n", library.name, it.place, it.rule, it.at, it.message);
+    for library: report.libraries for library.values print_to_builder(*b, "values\t%\t%\t%\t%\t%\n", library.name, it.place, it.rule, it.at, it.message);
     for report.failed print_to_builder(*b, "failed\t%\n", it);
     return builder_to_string(*b);
 }

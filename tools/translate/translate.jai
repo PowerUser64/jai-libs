@@ -12,6 +12,7 @@
 //     -report <file>    write the report there (see report.jai for its lines)
 //     -quiet            print only the problems and the summary
 //     -no_problems      don't print the problems one by one
+//     -some_values      print also what both compilers take, and where they differ for some values, such as a NaN. There are many, and they don't change the exit code
 //     -text_only        don't ask the compiler: faster, needs no archives, and leaves more undecided
 //     -host_only        ask the compiler only about this system, not all of them
 //     -large            compile more than 40 programs in this one process, and go on after 6 GB. Each takes up to 0.3 GB for each system, given back only at the end

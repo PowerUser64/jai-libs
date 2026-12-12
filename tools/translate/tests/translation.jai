@@ -9,7 +9,7 @@
 #import "File_Utilities";
 #import "Extensions/Testing";
 
-FIXTURES :: string.["assert", "returns", "returns_by_text", "returns_defer", "returns_defer_by_text", "returns_operator", "align", "scopes", "new", "new_of_its_own", "libraries", "ifx", "ifx_limits", "invoker", "formats", "circular", "nan", "numbers", "members", "layout", "layout_names", "layout_again", "layout_types", "problems_by_text"];
+FIXTURES :: string.["assert", "returns", "returns_by_text", "returns_defer", "returns_defer_by_text", "returns_operator", "align", "scopes", "new", "new_of_its_own", "libraries", "ifx", "ifx_limits", "invoker", "formats", "circular", "nan", "numbers", "forms", "values", "members", "layout", "layout_names", "layout_again", "layout_types", "problems_by_text"];
 
 // Empty: as it should be.
 OUTCOMES :: #run,stallable run_fixtures();
@@ -88,7 +88,8 @@ problems_differ :: (name: string, text: string, problems: [] Translate.Problem) 
         wanted := ifx at >= 0 then trim(slice(line, at + 12, line.count - at - 12)) else "";
         if above >= 0 number = it_index;
         found := "";
-        for problems if it.line == number found = tprint("%1%2% %", found, ifx found then " and " else "", it.kind, it.rule);
+        // What differs for some values is for values.txt: nearly every comparison of floats is one.
+        for problems if it.line == number && (it.kind != .SOME_VALUES || begins_with(name, "values")) found = tprint("%1%2% %", found, ifx found then " and " else "", it.kind, it.rule);
         if above < 0 && it_index + 1 < split(text, "\n").count && contains(split(text, "\n")[it_index + 1], "// problem above: ") continue;
         if found != wanted print_to_builder(*b, "% line %: wanted \"%\", found \"%\"\n", name, number, wanted, found);
     }

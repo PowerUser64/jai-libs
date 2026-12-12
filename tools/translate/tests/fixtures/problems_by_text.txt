@@ -49,7 +49,7 @@ black_box :: (x: int) { }
 atomic_load_order :: (p: *$T, order: s64) -> T #intrinsic;   // problem: PROBABLY_MISSING JACKET_ONLY
 ASM :: "text"; @Module_Asm
 // problem above: PROBABLY_MISSING JACKET_ONLY
-other :: "text"; @Module_Asmodeus @Param(name=a b,min=1)
+other :: "text"; @Module_Asmodeus @Param(name=a b,min=1)   // problem: REJECTED NOTE_WITH_SPACE
 escapes :: "\e[0m \% \\"; // "
 CHAR :: #char "\"";
 TEXT :: "delete_directory_tree";   // delete_directory_tree BUILD_OS
@@ -110,7 +110,7 @@ black_box :: (x: int) { }
 atomic_load_order :: (p: *$T, order: s64) -> T #intrinsic;   // problem: PROBABLY_MISSING JACKET_ONLY
 ASM :: "text"; @Module_Asm
 // problem above: PROBABLY_MISSING JACKET_ONLY
-other :: "text"; @Module_Asmodeus @Param(name=a b,min=1)
+other :: "text"; @Module_Asmodeus @Param(name=a b,min=1)   // problem: REJECTED NOTE_WITH_SPACE
 escapes :: "\e[0m \% \\"; // "
 CHAR :: #char "\"";
 TEXT :: "delete_directory_tree";   // delete_directory_tree BUILD_OS

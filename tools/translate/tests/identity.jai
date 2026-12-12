@@ -37,7 +37,7 @@ every_file_of_the_repository_comes_out_unchanged :: (t: *Test) {
     expect(files > 900, tprint("only % files", files));
 } @test
 
-// Each with nothing to translate, though what it holds looks like it.
+// Each with nothing to translate, though what it holds looks like it. Two have a note with a space or a name that isn't ASCII, which is reported.
 difficult_texts_come_out_unchanged :: (t: *Test) {
     push_allocator(temp);
     CASES :: string.[
@@ -67,7 +67,8 @@ difficult_texts_come_out_unchanged :: (t: *Test) {
     for CASES {
         result := Translate.translate_text(it);
         expect(result.ok, tprint("case %: %", it_index, result.error));
-        expect(!result.edits && !result.changes && !result.problems, tprint("case %", it_index));
+        expect(!result.edits && !result.changes, tprint("case %", it_index));
+        for problem: result.problems expect(problem.rule == .NOTE_WITH_SPACE || problem.rule == .FOREIGN_NAME, tprint("case %: %", it_index, problem.message));
         expect(result.text.data == it.data && result.text.count == it.count, tprint("case %", it_index));
     }
 } @test

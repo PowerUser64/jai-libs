@@ -18,9 +18,13 @@ Facts :: struct {
     own: Table(string, bool);   // the names of the procedures in all these files
     constants: Table(string, bool);   // the constants in all these files and the structs in them, by name: whether one of that name is an s64
     integers: Table(string, bool);    // the names of all integer constants there, with a type of their own or not
+    float32_constants: Table(string, bool);   // the names of float32 constants that a float32 can't hold as they're written
+    settled: Table(string, bool);     // the names of integer constants without a type that a variable or a parameter has its type from
     macros: Table(string, bool);      // the names of all macros seen, the standard library's too
     operator_macros: bool;   // is there one outside the standard library? It's used without a name
     failed: [..] string;   // "file for target", for each program that didn't compile
+    last_load: *void;      // for file_of
+    last_file: *File_Facts;
 }
 
 // Files compiled together, each as if the first loaded it: one for a program or module, all of a folder's for its tests.
@@ -47,6 +51,8 @@ File_Facts :: struct {
     long_numbers: Table(s64, bool);     // by place: each number with a decimal point in float32 arithmetic whose result isn't cast
     array_literals: Table(s64, bool);   // by place: each `.{}` for an array that isn't a view
     type_casts: Table(s64, bool);   // by the place of a cast to Type: whether it's from a pointer
+    constant_pointers: Table(s64, Pointed);   // by the place of the name of a constant that is null with a cast: what to
+    values: Value_Facts;            // see values.jai
 }
 
 Compared :: enum u8 { UNKNOWN; FLOAT; NO_FLOAT; }
@@ -197,12 +203,13 @@ gather_from :: (facts: *Facts, program: Program, target: Target, import_path: []
                 note_constant(facts, it.expression);
                 note_library(facts, it.expression, system);
                 note_numbers(facts, it.expression, system);
-                for node: it.subexpressions note_numbers(facts, node, system);
+                note_values(facts, it.expression, system);
+                for node: it.subexpressions { note_numbers(facts, node, system); note_values(facts, node, system); }
             }
             for checked.procedure_headers {
                 note_header(facts, it.expression);
-                for node: it.expression.arguments note_numbers(facts, node, system);   // default values
-                for node: it.subexpressions note_numbers(facts, node, system);
+                for node: it.expression.arguments { note_numbers(facts, node, system); note_values(facts, node, system); }   // default values
+                for node: it.subexpressions { note_numbers(facts, node, system); note_values(facts, node, system); }
             }
             for checked.structs for node: it.subexpressions if node.kind == .DECLARATION note_constant(facts, cast(*Compiler.Code_Declaration) node);
             for checked.procedure_bodies {
@@ -211,10 +218,10 @@ gather_from :: (facts: *Facts, program: Program, target: Target, import_path: []
                 names := names_in(it.expression, it.subexpressions);
                 undeclared = *names;
                 defer undeclared = null;
-                for node: it.subexpressions { note_node(facts, node, polymorphic); note_numbers(facts, node, system); }
+                for node: it.subexpressions { note_node(facts, node, polymorphic); note_numbers(facts, node, system); note_values(facts, node, system); }
             }
             // The bodies in a struct come by themselves, but not as polymorphic when it's the struct that is.
-            for checked.structs for node: it.subexpressions note_numbers(facts, node, system);   // defaults of members
+            for checked.structs for node: it.subexpressions { note_numbers(facts, node, system); note_values(facts, node, system); }   // defaults of members
             for checked.structs if it.expression.arguments_block {
                 note_polymorphic(facts, it.expression);
                 for node: it.subexpressions note_node(facts, node, true);
@@ -302,7 +309,7 @@ cast_to_type :: (f: *File_Facts, token: Token) -> known: bool, from_pointer: boo
     return found, from_pointer;
 }
 
-#scope_file
+#scope_module
 
 Compiler :: #import "Compiler";
 
@@ -317,10 +324,21 @@ system_of :: (os: Operating_System_Tag) -> int {
 
 place :: (line: int, column: int) -> s64 { return line << 32 | column; }
 
+// The file that the node is in. Most nodes are in the same one as the node before, and comparing paths for each of them takes long.
+file_of :: (facts: *Facts, node: *Compiler.Code_Node) -> *File_Facts {
+    if !node.enclosing_load return null;
+    if facts.last_load != node.enclosing_load {
+        facts.last_load = node.enclosing_load;
+        facts.last_file = find_file(facts, node.enclosing_load.fully_pathed_filename);   // null for the standard library's
+    }
+    return facts.last_file;
+}
+
 add_file :: (facts: *Facts, path: string) -> *File_Facts {
     f := New(File_Facts);
     f.path = normalized_path(path);
     array_add(*facts.files, f);
+    facts.last_load = null;
     return f;
 }
 
@@ -332,6 +350,17 @@ note_constant :: (facts: *Facts, declaration: *Compiler.Code_Declaration) {
     if !(declaration.flags & .IS_CONSTANT) || !declaration.name return;
     type := declaration.type;
     if declaration.type_inst && declaration.type_inst.result type = declaration.type_inst.result;
+    if is_rounded_constant(declaration) && !table_find_pointer(*facts.float32_constants, declaration.name) table_add(*facts.float32_constants, copy_string(declaration.name), true);
+    if declaration.expression && declaration.expression.kind == .CAST && declaration.enclosing_load {
+        f := file_of(facts, declaration);
+        under := type;
+        while under && under.type == .VARIANT under = (cast(*Type_Info_Variant) under).variant_of;
+        pointed := Pointed.OTHER;
+        if !under pointed = .UNKNOWN;
+        else if under.type == .PROCEDURE pointed = .PROCEDURE;
+        else if under.type == .POINTER pointed = .POINTER;
+        if f table_set(*f.constant_pointers, place(declaration.l0, declaration.c0), pointed);
+    }
     if (is_integer_type(type) || !type && is_constant_integer(declaration.expression)) && !table_find_pointer(*facts.integers, declaration.name) table_add(*facts.integers, copy_string(declaration.name), true);
     if !type || type.type != .INTEGER return;
     is_s64 := number_type(type) == "s64";
@@ -361,7 +390,7 @@ collect_members :: (node: *Compiler.Code_Node, names: *[..] string) {
 note_library :: (facts: *Facts, declaration: *Compiler.Code_Declaration, system: int) {
     if !declaration.expression || !declaration.enclosing_load return;
     if declaration.expression.kind != .PLACEHOLDER && declaration.expression.kind != .DIRECTIVE_LIBRARY return;
-    f := find_file(facts, declaration.enclosing_load.fully_pathed_filename);
+    f := file_of(facts, declaration);
     if !f return;
     key := place(declaration.l0, declaration.c0);
     _, before := table_find(*f.libraries, key);
@@ -378,7 +407,7 @@ note_header :: (facts: *Facts, header: *Compiler.Code_Procedure_Header) {
 note_node :: (facts: *Facts, node: *Compiler.Code_Node, polymorphic: bool) {
     if node.kind != .RETURN && node.kind != .PROCEDURE_CALL && node.kind != .IF && node.kind != .CAST && node.kind != .BINARY_OPERATOR return;
     if !node.enclosing_load return;
-    f := find_file(facts, node.enclosing_load.fully_pathed_filename);
+    f := file_of(facts, node);
     if !f return;
     key := place(node.l0, node.c0);
 
@@ -535,7 +564,7 @@ Nature :: enum u8 {
 }
 
 note_polymorphic :: (facts: *Facts, node: *Compiler.Code_Node) {
-    f := ifx node.enclosing_load then find_file(facts, node.enclosing_load.fully_pathed_filename) else null;
+    f := file_of(facts, node);
     if !f return;
     from, to := place(node.l0, node.c0), place(node.l1, node.c1);
     for f.polymorphic if it.from == from && it.to == to return;   // another target or program has it too
@@ -574,7 +603,7 @@ note_numbers :: (facts: *Facts, node: *Compiler.Code_Node, system: int) {
                 // `name = value` comes as its own node, and is seen by itself.
                 for literal.struct_literal_info.arguments note_wanted(facts, it, system);
                 if !literal.struct_literal_info.arguments.count && literal.type && literal.type.type == .ARRAY && (cast(*Type_Info_Array) literal.type).array_type != .VIEW {
-                    f := ifx node.enclosing_load then find_file(facts, node.enclosing_load.fully_pathed_filename) else null;
+                    f := file_of(facts, node);
                     if f table_set(*f.array_literals, place(node.l0, node.c0), true);
                 }
             }
@@ -592,7 +621,7 @@ note_wanted :: (facts: *Facts, node: *Compiler.Code_Node, system: int, compared 
     parts: [..] Integer_Part;
     parts.allocator = temp;
     if nature_of(node, *parts) != .INTEGER return;
-    f := find_file(facts, node.enclosing_load.fully_pathed_filename);
+    f := file_of(facts, node);
     if !f return;
     for parts {
         number := it.number;
@@ -609,7 +638,7 @@ note_wanted :: (facts: *Facts, node: *Compiler.Code_Node, system: int, compared 
 // The default value of a member or a parameter. There the compiler shows what each part is by itself, so an integer is one where `wanted` is a float.
 note_default :: (facts: *Facts, node: *Compiler.Code_Node, wanted: *Type_Info, system: int) {
     if !node || !wanted || !node.enclosing_load return;
-    f := find_file(facts, node.enclosing_load.fully_pathed_filename);
+    f := file_of(facts, node);
     if !f return;
     key := place(node.l0, node.c0);
     if node.kind == .LITERAL {
@@ -751,7 +780,7 @@ note_long_side :: (facts: *Facts, node: *Compiler.Code_Node) {
     if !node return;
     if node.kind != .LITERAL { note_long_numbers(facts, node); return; }
     if !node.enclosing_load || !((cast(*Compiler.Code_Literal) node).value_flags & .FLOAT) return;
-    f := find_file(facts, node.enclosing_load.fully_pathed_filename);
+    f := file_of(facts, node);
     if f table_set(*f.long_numbers, place(node.l0, node.c0), true);
 }
 

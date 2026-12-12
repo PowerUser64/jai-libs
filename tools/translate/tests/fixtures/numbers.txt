@@ -78,11 +78,11 @@ listed := float32.[RATE, 2];
 
 // staffpad-timestretch/math.jai:172, and what passed in opus and whisper
 long_number :: (x: float32) -> float32, float64 {
-    y := x / 4294967296.0;                     // problem: UNPROBED LONG_NUMBER
+    y := x / 4294967296.0;                     // problem: REJECTED LONG_NUMBER
     z := cast(float32) (x / 4294967296.0);
     w := x / 48000.0 + x * 0.0001234;
     d := cast(float64) x / 4294967296.0;
-    return (y + z + w) * 16777216.0, d;        // problem: UNPROBED LONG_NUMBER
+    return (y + z + w) * 16777216.0, d;        // problem: REJECTED LONG_NUMBER
 }
 
 compound :: (i: int, b: bool, f: float32) {
@@ -177,11 +177,11 @@ listed := float32.[cast(float32) RATE, 2];
 
 // staffpad-timestretch/math.jai:172, and what passed in opus and whisper
 long_number :: (x: float32) -> float32, float64 {
-    y := x / 4294967296.0;                     // problem: UNPROBED LONG_NUMBER
+    y := x / 4294967296.0;                     // problem: REJECTED LONG_NUMBER
     z := cast(float32) (x / 4294967296.0);
     w := x / 48000.0 + x * 0.0001234;
     d := cast(float64) x / 4294967296.0;
-    return (y + z + w) * 16777216.0, d;        // problem: UNPROBED LONG_NUMBER
+    return (y + z + w) * 16777216.0, d;        // problem: REJECTED LONG_NUMBER
 }
 
 compound :: (i: int, b: bool, f: float32) {

@@ -290,12 +290,12 @@ S32_MAX :: 0x7fffffff;
 s32_max_e :: (c: bool) -> s32 { x: s32 = 1; x = x & (ifx c then cast(s32) 0x7fffffff else 1); return x; }
 S32_HALF :: 0x3fffffff;
 s32_half_e :: (c: bool) -> s32 { x: s32 = 1; x = x & (ifx c then cast(s32) 0x3fffffff else 1); return x; }
-S64_MIN :: -9223372036854775808;
-s64_min_a :: (c: bool) -> s64 { return ifx c then -9223372036854775808 else 0; }
-s64_min_b :: (c: bool) -> s64 { return ifx c then 0 else -9223372036854775808; }
+S64_MIN :: (-9223372036854775807 - 1);
+s64_min_a :: (c: bool) -> s64 { return ifx c then (-9223372036854775807 - 1) else 0; }
+s64_min_b :: (c: bool) -> s64 { return ifx c then 0 else (-9223372036854775807 - 1); }
 s64_min_c :: (c: bool) -> s64 { return ifx c then S64_MIN else 0; }
 s64_min_d :: (c: bool) -> s64 { return ifx c then 1 else S64_MIN; }
-s64_min_e :: (c: bool) -> s64 { x: s64 = 1; x = x & (ifx c then -9223372036854775808 else 1); return x; }
+s64_min_e :: (c: bool) -> s64 { x: s64 = 1; x = x & (ifx c then (-9223372036854775807 - 1) else 1); return x; }
 S64_MAX :: 0x7fffffffffffffff;
 s64_max_a :: (c: bool) -> s64 { return ifx c then 0x7fffffffffffffff else 0; }
 s64_max_b :: (c: bool) -> s64 { return ifx c then 0 else 0x7fffffffffffffff; }
@@ -378,10 +378,10 @@ limits_are_right :: () -> bool {
     if s32_min_e(true) != 0x0 || s32_min_e(false) != 0x1 return false;
     if s32_max_e(true) != 0x1 || s32_max_e(false) != 0x1 return false;
     if s32_half_e(true) != 0x1 || s32_half_e(false) != 0x1 return false;
-    if s64_min_a(true) != -9223372036854775808 || s64_min_a(false) != 0x0 return false;
-    if s64_min_b(true) != 0x0 || s64_min_b(false) != -9223372036854775808 return false;
-    if s64_min_c(true) != -9223372036854775808 || s64_min_c(false) != 0x0 return false;
-    if s64_min_d(true) != 0x1 || s64_min_d(false) != -9223372036854775808 return false;
+    if s64_min_a(true) != (-9223372036854775807 - 1) || s64_min_a(false) != 0x0 return false;
+    if s64_min_b(true) != 0x0 || s64_min_b(false) != (-9223372036854775807 - 1) return false;
+    if s64_min_c(true) != (-9223372036854775807 - 1) || s64_min_c(false) != 0x0 return false;
+    if s64_min_d(true) != 0x1 || s64_min_d(false) != (-9223372036854775807 - 1) return false;
     if s64_min_e(true) != 0x0 || s64_min_e(false) != 0x1 return false;
     if s64_max_a(true) != 0x7fffffffffffffff || s64_max_a(false) != 0x0 return false;
     if s64_max_b(true) != 0x0 || s64_max_b(false) != 0x7fffffffffffffff return false;

@@ -131,8 +131,8 @@ Rule :: enum u8 {
     ARRAY_LITERAL;
 
     // A number with eight digits or more in float32 arithmetic, `x / 4294967296.0`: reported. Round 9, staffpad-timestretch/math.jai:172: the result is a float64 there, which doesn't become
-    // the float32 that is wanted. The libraries that passed have numbers of at most six digits there, as 48000.0, or cast the result, as `cast(float32) (x / 2147483648.0)`, so where between them the limit is
-    // isn't known. By the compiler for what is a float32, and tokens for the digits.
+    // the float32 that is wanted. Round 11, probes math_literals*: `type_of` says float32 for 0.1, 8388608.0, 1.0e10 and 1.0e-12, and float64 for 0.12345678, 16777216.0, 1000000000.0 and those with more digits. That
+    // the number of digits is what counts is inferred. By the compiler for what is a float32, and tokens for the digits.
     LONG_NUMBER;
 
     // `#if #exists(NAME) { ... } else { #import "Atomics"; }` at file level, where the import brings names into the scope that is asked about: reported. Round 9, realtime/atomics.jai:20: "blocked by
@@ -142,6 +142,75 @@ Rule :: enum u8 {
     // A name that users of a module see, and that one of the standard modules there has too: reported. Round 9, dsp/examples/filter_response.jai: "Redeclaration of 'Complex'", with `#import "Math"` beside
     // `#import "dsp"`. By tokens. Only for the names that a round has shown.
     SHARED_NAME;
+
+    // `cast(u32) E.A | cast(u32) E.B` -> `(cast(u32) E.A) | cast(u32) E.B`. A cast takes in the `|` and `<<` that follow, on both compilers: there the enum then meets an integer. Round 11, probes
+    // joined_flags_*, and git2/module.jai:1690: "Type mismatch. Type wanted: transport_flags; type given: u32." The result passes there (same probes). The brackets change nothing as long as the integer
+    // has no more bits than the enum: if it may, it's reported.
+    // `cast(u8) a >> 8` and `cast(u8) a & 0x7F`, where the cast makes fewer bits, or a sign -> `cast(u8) (a >> 8)`. Jacket takes `>>`, `&` and `^` into the cast too. Whether the official compiler does wasn't
+    // asked, but with brackets there's only one way to read it.
+    // `cast(u64) a << 9` with a u8: the shift comes first, in 8 bits, on both (probe cast_before_shift gives 0). It's reported, as hardly anybody means that.
+    // By the compiler for the types, and tokens for the brackets.
+    CAST_REACH;
+
+    // `NAME :: #ifx WIN then "a" else "b";` outside a procedure -> `#if WIN { NAME :: "a"; } else { NAME :: "b"; }`. Round 11, git2/tests/support/module.jai:211: "Internal compiler error: '#ifx' is not
+    // yet supported in non-imperative scopes." The result is what many libraries have that compile there. Anything but such a constant is reported. By tokens.
+    STATIC_IFX;
+
+    // `#run` or `#assert` among the parameters or results of a procedure, as `-> Id(T, #run key_type(T))`: reported. Round 11, sqlite/orm/crud.jai:37: "#run and #assert are not currently supported inside
+    // argument or return blocks." Among a struct's parameters nobody has tried. By tokens.
+    RUN_IN_HEADER;
+
+    // A constant that isn't one there: reported. `STATIC :: cast(destructor_type) null;`, to a procedure type (round 11, sqlite/c/module.jai:356, and probe constant_procedure_minus_one), and
+    // `MAX :: cast(s32) (ifx A < 30 then A else 30);` (round 10, zstd/module.jai): "Declaration claims to be constant, but uses an expression that is not constant." Null of another pointer type, and an `ifx`
+    // without a cast, are reported as not tried. By tokens, and the compiler for what is a procedure type.
+    CONSTANT_VALUE;
+
+    // `@json(rename="my key")`: reported. Round 11, sqlite/orm/json/tests/json.jai:547 and probe note_quoted_text: "Newline in string constant!" A note ends at the first space. By tokens.
+    NOTE_WITH_SPACE;
+
+    // A name with letters that aren't ASCII: reported, once a file. Round 11, sqlite/tests/files.jai:175: "Unable to parse a statement here." By tokens.
+    FOREIGN_NAME;
+
+    // `-9223372036854775808` -> `(-9223372036854775807 - 1)`. Round 11, ffmpeg/c/module.jai:18: "the bounds check failed. Number must be in [-9223372036854775808, 9223372036854775807], but it was
+    // 9223372036854775808": the number is checked before its minus. By tokens.
+    SMALLEST_NUMBER;
+
+    // `for_expansion :: (e: Each($T), ...)`, by value, where the struct has parameters: reported. Round 11, probe code_struct_parameter: "Mismatching levels of indirection. Type wanted: Each(...); type given:
+    // *Each(...)". For a struct without parameters it's fine (midi, lv2, tree-sitter and uniform), and for one whose parameters aren't named in the list, as `(r: Loudness_Readings, ...)` (ebur128's
+    // tests/ebu_3341.jai). By tokens.
+    EXPANSION_BY_VALUE;
+
+    // `#if INFO.type == .STRUCT`, where INFO is a type's info: reported. Round 11, probe poly_recursive_insert: "Condition of #if is not constant". `KIND :: #run ...;` and `#if KIND == ...` work (probe
+    // poly_kind_from_run). `#if type_info(T).type` directly wasn't tried by itself, and is the same question. By tokens.
+    STATIC_TYPE_INFO;
+
+    // `#asm { xgetbv high, low, index; }`: reported. Round 11, faust/target.jai:120: "Form 'gpr, gpr, gpr' was provided, but expected 'gpr.d, gpr.a, gpr.c'." Other instructions that fix their registers are
+    // reported as not tried. By tokens.
+    FIXED_REGISTERS;
+
+    // A parameter of type `Outer(Inner(T))`: reported. Round 10, dsp: a call with such a one wasn't matched, "Type wanted: Dsp_Frames; type given: Dsp_Complex(T=float64)". That the type in the type is the
+    // reason is inferred. By tokens.
+    NESTED_PARAMETERS;
+
+    // `cast,force(u32) f`, between a float and an integer: reported. Round 11, llvm-faust/tests/builders.jai:300: it gives 0 for 0.1, so it converts the number, where Jacket takes the bits. `(cast(*u32) *f).*`
+    // takes the bits on both (probes nan_*), but needs a variable. By the compiler.
+    FORCED_FLOAT;
+
+    // A float32 constant that becomes a float64, as `N : float32 : 0.1; x: float64 = N;`: reported. Round 11, probe math_float32_constants: it's the float64 nearest to 0.1 there, and on Jacket the float32's
+    // value. Not where a float32 holds the number exactly, as 0.5. By the compiler.
+    FLOAT32_CONSTANT;
+
+    // `x + (ifx c then 0.01 else -0.01)` with a float64 x -> `(ifx c then cast(float64) 0.01 else cast(float64) -0.01)`. Round 11, probe math_literals*: an `ifx` of 1.0 and -1.0 is a float32. That it then keeps a
+    // float32's 0.01 is inferred, from a test of testkit's that is off by just that. A cast number is the nearest float64 (probe math_float32_constants). Not for numbers that a float32 holds. By the compiler.
+    FLOAT_IFX;
+
+    // Math's `pow`, `atan2`, `exp` and `sqrt` of float64s, and `sqrt` of float32s: reported, apart from the others. Round 11, probes math_*, with the numbers in entries 68 and 77. By the compiler.
+    MATH_PROCEDURE;
+
+    // `wav_bytes(pcm, 1, RATE)`, with `RATE :: 44100;` and a u32 parameter -> `cast(u32) RATE`, if somewhere `rate := RATE` or a parameter's default has its type from the constant. Round 10,
+    // soloud/tests/render.jai:912: "Number signedness mismatch. Type wanted: u32; type given: s64." The result compiled there in round 11. Why that constant, is inferred: many others become what is wanted
+    // there, as BLAKE3_OUT_LEN in blake3, MIDI_EVENT in lv2 and those of clap, font and opus, and RATE is the only one that such a declaration uses. By the compiler.
+    INTEGER_CONSTANT;
 
     // Modules, names, notes and operators that only Jacket has: reported. Entries 16, 20, 23, 24, 26, 27, 28 and 29.
     JACKET_ONLY;
@@ -213,6 +282,8 @@ Translator :: struct {
     declared_read: bool;
     declared: Table(string, bool);   // the names the file declares, and whether any is a constant. Read when first asked for
     skip_to: int;                // the layout checks before this token have been dealt with
+    headers_done: int;           // what stands before this token in parameters or results has been told
+    foreign_names: Table(string, bool);
     needs_layout_helper: bool;
     layout_check, layout_of, layout_basic: string;   // the helper's names
     scope: string;               // the last scope directive outside procedures. "" for none
@@ -259,6 +330,7 @@ apply_rules :: (t: *Translator) {
         array_free(t.braces);
         array_free(t.stack);
         deinit(*t.declared);
+        deinit(*t.foreign_names);
     }
 
     chain_depth := -1;   // the level at which an #if chain just ended, which an `else` may continue
@@ -273,15 +345,18 @@ apply_rules :: (t: *Translator) {
         started := starts;
         starts = false;
         depth := t.stack.count - 1;
+        rule_values(t, i);
 
         if token.kind == {
             case .NOTE;
                 check_missing_note(t, i);
+                rule_note_space(t, i);
                 starts = started;
                 i += 1;
                 continue;
             case .NUMBER;
                 rule_long_number(t, i);
+                rule_smallest(t, i);
                 i += 1;
                 continue;
             case .STRING;
@@ -308,6 +383,7 @@ apply_rules :: (t: *Translator) {
                 if strange unsure = true;
                 check_static_switch(t, i, body);
                 rule_exists_import(t, i, body);
+                rule_static_type_info(t, i + 1, body);
             }
             os := current_os(t) & maybe & ~excluded;
             surely |= excluded;
@@ -377,6 +453,8 @@ apply_rules :: (t: *Translator) {
                 case "#import";            check_import(t, i);
                 case "#load";              check_load(t, i);
                 case "#jaic_type";         problem(t, .PROBABLY_MISSING, .JACKET_ONLY, i, "#jaic_type is Jacket's own (entry 24)");
+                case "#ifx";               rule_static_ifx(t, i);
+                case "#asm";               rule_asm(t, i);
                 case "#code";
                     j := i + 1;
                     while is(s, j, ",") j += 2;
@@ -393,7 +471,8 @@ apply_rules :: (t: *Translator) {
         }
 
         rule_integer_to_float(t, i);
-        if started rule_declaration(t, i);
+        if started { rule_declaration(t, i); rule_constant(t, i); }
+        rule_foreign_name(t, i);
         if token.text == {
             case "enum"; #through;
             case "enum_flags"; rule_enum(t, i);
@@ -406,12 +485,13 @@ apply_rules :: (t: *Translator) {
             case "struct";   #through;
             case "union";    mark_struct(t, i);
             case "type_of";  rule_circular(t, i);
+            case "for_expansion"; rule_for_expansion(t, i);
             case;            rule_format(t, i); if !rule_replacement(t, i) check_missing_name(t, i);
         }
         i += 1;
     }
     if t.needs_layout_helper add_layout_helper(t);
-    if may_mix_numbers(t) t.result.asks_compiler = true;
+    if has_code(t) t.result.asks_compiler = true;
 }
 
 end_statement_if :: (frame: *Frame) { frame.in_statement_if = false; }
@@ -1366,10 +1446,11 @@ is_signature :: (s: *Syntax, after: int) -> bool {
 read_procedure :: (t: *Translator, open: int) {
     s := t.syntax;
     after := s.match[open] + 1;
-    if is(s, after, "->") { read_returns(t, open, after); return; }
+    if is(s, after, "->") { check_parameters(t, open); read_returns(t, open, after); return; }
     if is(s, after, "{") {
         // `(x) {` is a procedure only where a value is declared: elsewhere it's a condition, as in `if a == (b) {`.
         if is(s, open - 1, "::") || is(s, open - 1, ":=") || is(s, open - 1, "=") || is(s, open - 1, ":") {
+            check_parameters(t, open);
             p := New(Procedure);
             p.parameters = open;
             t.procedures[after] = p;
@@ -1378,10 +1459,16 @@ read_procedure :: (t: *Translator, open: int) {
         return;
     }
     if kind_of(s, after) == .DIRECTIVE {
+        check_parameters(t, open);
         p := New(Procedure);
         p.parameters = open;
         read_directives(t, p, after);
     }
+}
+
+check_parameters :: (t: *Translator, open: int) {
+    check_header(t, open + 1, t.syntax.match[open]);
+    rule_nested_parameters(t, open);
 }
 
 // From the `->` at `arrow`.
@@ -1402,6 +1489,7 @@ read_returns :: (t: *Translator, open: int, arrow: int) {
     }
     p.returns_from = from;
     p.returns_to = i;
+    check_header(t, from, i);
     if is(s, from, "(") && s.match[from] == i - 1 { p.returns_from = from + 1; p.returns_to = i - 1; }
     at := p.returns_from;
     while at < p.returns_to {
@@ -1503,7 +1591,7 @@ mark_struct :: (t: *Translator, at: int) {
     packed := false;
     i := at + 1;
     while i < s.tokens.count {
-        if is(s, i, "(") { i = s.match[i] + 1; continue; }
+        if is(s, i, "(") { check_header(t, i + 1, s.match[i], .UNPROBED, "among a struct's parameters"); i = s.match[i] + 1; continue; }
         if is(s, i, "#no_padding") packed = true;
         if is(s, i, "#modify") && is(s, i + 1, "{") { rule_struct_modify(t, i); t.braces[i + 1] = .PROCEDURE; i = s.match[i + 1] + 1; continue; }
         if is(s, i, "{") { if !is(s, at - 1, "#type") check_members(t, i); t.braces[i] = ifx packed then Brace.PACKED_STRUCT else .STRUCT; return; }
@@ -1673,7 +1761,10 @@ check_members :: (t: *Translator, open: int) {
     while i < s.match[open] {
         if kind_of(s, i) == .WORD && (is(s, i - 1, "{") || is(s, i - 1, ";") || is(s, i - 1, "}") || is(s, i - 1, ",") || kind_of(s, i - 1) == .NOTE) && (is(s, i + 1, ":") || is(s, i + 1, "::") || is(s, i + 1, ":=")) {
             check_reserved(t, i);
-            if is_in_own_type(s, i, s.match[open]) not_tried_like_type(t, i, "member");
+            if is_in_own_type(s, i, s.match[open]) {
+                if is(s, i + 2, s.tokens[i].text) && (is(s, i + 3, ";") || is(s, i + 3, "=")) problem(t, .REJECTED, .NAMED_LIKE_TYPE, i, tprint("the member % has the name of its type, which is a circular dependency there: a second name for the type, declared outside, works", s.tokens[i].text));
+                else not_tried_like_type(t, i, "member");
+            }
         }
         i = ifx opens_here(s, i) then s.match[i] + 1 else i + 1;
     }
@@ -1762,18 +1853,21 @@ rule_exists_import :: (t: *Translator, at: int, body: int) {
 rule_long_number :: (t: *Translator, at: int) {
     text := t.syntax.tokens[at].text;
     if !t.facts || count_digits(text) < 8 || !is_in_float32_arithmetic(t.facts, t.syntax.tokens[at]) return;
-    problem(t, .UNPROBED, .LONG_NUMBER, at, tprint("% in float32 arithmetic: with that many digits it's a float64 on the official compiler, and so is the result. Cast the number or the result", text));
+    problem(t, .REJECTED, .LONG_NUMBER, at, tprint("% in float32 arithmetic: with that many digits it's a float64 on the official compiler, and so is the result. Cast the number or the result", text));
 }
 
-// Without zeros in front, and without the exponent.
+// Without zeros in front, those at the end of the part after the point, and the exponent. 8388608.0 has seven, and is a float32 there; 0.12345678 and 16777216.0 have eight, and are float64s.
 count_digits :: (text: string) -> int {
     if begins_with(text, "0x") || begins_with(text, "0b") || begins_with(text, "0h") return 0;
-    count := 0;
+    count, zeros := 0;
+    after_point := false;
     for text {
         if it == #char "e" || it == #char "E" break;
+        if it == #char "." after_point = true;
         if is_digit(it) && (count || it != #char "0") count += 1;
+        if is_digit(it) && after_point && count zeros = ifx it == #char "0" then zeros + 1 else 0;
     }
-    return count;
+    return count - zeros;
 }
 
 rule_struct_modify :: (t: *Translator, at: int) {
@@ -1814,27 +1908,16 @@ rule_array_literal :: (t: *Translator, at: int) {
     }
 }
 
-// Could a float be wanted somewhere in it, or an array where there's a `.{}`? Then only the compiler can say whether one of these rules has something to do. Not for declarations alone, as in a
-// raw module. What it imports or loads may have floats without the file naming one.
-may_mix_numbers :: (t: *Translator) -> bool {
+// Does it hold anything but declarations? Then numbers may meet in it, and only the compiler can say how. Not for declarations alone, as in a raw module.
+has_code :: (t: *Translator) -> bool {
     s := t.syntax;
-    code, numbers := false;
     for s.tokens {
-        if is(s, it_index, "{") && t.braces[it_index] == .PROCEDURE code = true;
-        if is(s, it_index, "=") && kind_of(s, it_index + 1) != .NUMBER code = true;
-        if it.kind == .NUMBER && !is_integer(it.text) numbers = true;
-        if it.kind == .WORD && (it.text == "float" || it.text == "float32" || it.text == "float64") numbers = true;
+        if is(s, it_index, "{") && t.braces[it_index] == .PROCEDURE return true;
+        if is(s, it_index, "=") && kind_of(s, it_index + 1) != .NUMBER return true;
         if is(s, it_index, ".{") && is(s, it_index + 1, "}") return true;
-        if is(s, it_index, "#load") numbers = true;
-        if is(s, it_index, "#import") && !(kind_of(s, it_index + 1) == .STRING && array_find(WITHOUT_FLOATS, s.tokens[it_index + 1].text)) numbers = true;
-        if code && numbers return true;
     }
     return false;
 }
-
-// Standard modules where nothing takes or holds a float32.
-WITHOUT_FLOATS :: string.["\"Basic\"", "\"String\"", "\"File\"", "\"File_Utilities\"", "\"Compiler\"", "\"Process\"", "\"Hash_Table\"", "\"Sort\"", "\"System\"", "\"POSIX\"", "\"Thread\"",
-    "\"Atomics\"", "\"Extensions/Testing\"", "\"Extensions/Environment\""];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // JACKET_ONLY

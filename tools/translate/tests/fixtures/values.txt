@@ -1,0 +1,305 @@
+// What rounds 10 and 11 showed about the types and values of numbers, which only the compiler can tell. Each line with a problem or a change has the form of the place it was found at.
+#import "Basic";
+#import "Math";
+
+// git2/module.jai:1690 and probes joined_flags_*
+Flags :: enum u32 { A :: 1; B :: 2; C :: 4; }
+Wide  :: enum s64 { A :: 1; B :: 2; }
+BIT : u32 : 4;
+Low   :: enum u8 { A :: 1; B :: 2; }
+joined :: (more: u32) -> u32 {
+    flags := cast(u32) Flags.A | cast(u32) Flags.B | cast(u32) Flags.C;
+    flags |= cast(u32) Flags.A | cast(u32) Flags.B;
+    flags |= (cast(u32) Flags.A) | (cast(u32) Flags.B);
+    flags |= cast(u32) (Flags.A | Flags.B);
+    flags |= cast(u32) Low.A | cast(u32) Low.B;
+    flags |= cast(u32) Low.A | cast(u32) BIT;   // problem: REJECTED CAST_REACH
+    flags |= more | cast(u32) Flags.B;
+    flags |= cast(u32) Flags.A | .B;
+    return flags & cast(u32) ~Flags.C ^ cast(u32) Flags.A ^ 1;
+}
+// libs/midi/message.jai:146, libs/testkit/files.jai:168 and probe cast_before_shift
+shifted :: (a: u64, b: u8, c: s32, bytes: [] u8) -> u64 {
+    sum := 0;
+    sum += cast(u8) a >> 56;
+    sum += cast(u8) a & 0x7F;
+    sum += cast,trunc(u8) a ^ 0xFF00 | 1;   // the same on both, as `|` is known to be taken in: only the first sign counts
+    sum += cast(u32) c & 0xFF;
+    sum += cast(s64) b & 0x7F;       // makes no difference
+    sum += cast(s64) b >> 1;
+    sum += cast(u32) a / 256;        // not taken in
+    sum += (cast(u32) a) >> 8;
+    sum += cast(u32) (a >> 8);
+    sum += cast(int) bytes[0] | (cast(int) bytes[1] << 8);   // problem: SOME_VALUES CAST_REACH
+    sum += cast(int) bytes[0] | ((cast(int) bytes[1]) << 8);
+    sum += cast(u16) 1 << b;
+    return cast(u64) sum;
+}
+reach_of_any :: (a: $T) -> u8 { return cast,trunc(u8) a >> 8; }
+
+// llvm-faust/tests/builders.jai:300
+forced :: (f: float32, d: float64, n: u32, e: Flags) -> bool {
+    a := cast,force(u32) f;   // problem: REJECTED FORCED_FLOAT
+    b := cast,force(float32) n;   // problem: REJECTED FORCED_FLOAT
+    c := cast,no_check,force(u64) (d + 1);   // problem: REJECTED FORCED_FLOAT
+    g := (cast(*u32) *f).*;
+    h := cast,force(s32) n;
+    i := cast,trunc(u32) f;
+    return a == g && c > 0 && h > 0;
+}
+
+// staffpad-timestretch/math.jai and probe math_float32_constants
+TENTH : float32 : 0.1;
+TENTH_TOO :: cast(float32) 0.1;
+HALF : float32 : 0.5;
+THREE : float32 : 3;
+WRITTEN_OUT : float64 : 0.100000001490116119384765625;
+UNTYPED :: 0.1;
+Constants :: struct { TWENTIETH : float32 : 0.05; QUARTER : float32 : 0.25; OTHER :: 0.05; }
+take64 :: (a: float64) -> float64 { return a; }
+become_float64 :: (d: float64, f: float32) -> float64 {
+    x: float64 = TENTH;   // problem: REJECTED FLOAT32_CONSTANT
+    x += cast(float64) TENTH_TOO;   // problem: REJECTED FLOAT32_CONSTANT
+    x += d * TENTH;   // problem: REJECTED FLOAT32_CONSTANT
+    x += take64(-TENTH);   // problem: REJECTED FLOAT32_CONSTANT
+    x += cast(float64) (TENTH * 2);   // problem: REJECTED FLOAT32_CONSTANT
+    x += cast(float64) (cast(float32) 0.1);   // problem: REJECTED FLOAT32_CONSTANT
+    x += d * Constants.TWENTIETH;   // problem: REJECTED FLOAT32_CONSTANT
+    x += d * HALF + THREE + WRITTEN_OUT + UNTYPED + Constants.QUARTER + Constants.OTHER;
+    x += cast(float64) (f * TENTH);
+    variable := TENTH;
+    x += variable;
+    return x;
+}
+DOUBLE : float64 : TENTH;   // problem: REJECTED FLOAT32_CONSTANT
+
+// testkit's signal tests, and probes math_literals*
+between :: (even: bool, d: float64, f: float32) -> float64 {
+    x := d + (ifx even then 0.01 else -0.01);
+    x += take64(ifx even then 0.1 else 2);
+    x += d * (ifx even then 0.5 else -0.25);   // a float32 holds them
+    x += d + (ifx even then 0.123456789 else 0.1);
+    x += ifx even then d else 0.1;
+    y := f + (ifx even then 0.01 else -0.01);
+    z := ifx even then 0.01 else -0.01;
+    return x + y + z;
+}
+
+// Probes nan_form_*
+compared :: (a: float32, b: float32, d: float64, n: int, m: int) -> bool {
+    if a == b return true;   // problem: SOME_VALUES NAN_COMPARISON
+    while d == 1 return true;   // problem: SOME_VALUES NAN_COMPARISON
+    x := ifx a == 2 then 1 else 2;   // problem: SOME_VALUES NAN_COMPARISON
+    if a == a return true;   // problem: REJECTED NAN_COMPARISON
+    if a != b return true;
+    if a < b return true;
+    if n == m || n < m return true;
+    if !(a == a) return true;
+    same := a == b;
+    if a == a && a > 0 && b < 1 return same;
+    if !(a == a && a > 0) return true;
+    differs := a != b;   // problem: SOME_VALUES NAN_COMPARISON
+    less := a < b;   // problem: SOME_VALUES NAN_COMPARISON
+    if a > 0 && same return true;   // problem: SOME_VALUES NAN_COMPARISON
+    if !(a >= 0) return true;   // problem: SOME_VALUES NAN_COMPARISON
+    assert(d <= 1, "d");   // problem: SOME_VALUES NAN_COMPARISON
+    return less && differs && a > b;   // problem: SOME_VALUES NAN_COMPARISON
+}
+
+// Probes math_*
+mathematics :: (d: float64, f: float32) -> float64 {
+    x := pow(d, 3.0);   // problem: SOME_VALUES MATH_PROCEDURE
+    x += atan2(d, -1.0);   // problem: SOME_VALUES MATH_PROCEDURE
+    x += exp(d);   // problem: SOME_VALUES MATH_PROCEDURE
+    x += sqrt(d);   // problem: SOME_VALUES MATH_PROCEDURE
+    x += sqrt(f);   // problem: SOME_VALUES MATH_PROCEDURE
+    x += pow(f, f) + atan2(f, f) + exp(f) + sin(d) + log(d);
+    return x;
+}
+
+// soloud/tests/render.jai:912, and what passes in blake3, clap and lv2
+RATE :: 44100;
+LENGTH :: 32;
+#if OS == .WINDOWS { Word :: u32; } else { Word :: u64; }
+wav :: (channels: u16, rate: u32, where := #caller_location) -> u32 { return rate; }
+engine :: (rate := RATE) -> int { return rate; }
+integers :: () -> u32 {
+    x := wav(1, RATE);
+    x += wav(1, cast(u32) RATE);
+    x += wav(1, LENGTH);
+    y: u32 = RATE;
+    z: s64 = RATE;
+    w: Word = RATE;   // problem: UNDECIDED INTEGER_CONSTANT
+    return x + y + cast(u32) (engine(RATE) + z) + LENGTH;
+}
+
+// kbtextshape/tests/api.jai:240
+built :: () -> bool {
+    b: String_Builder;
+    defer free_buffers(*b);
+    return b.initialized;   // problem: MISSING JACKET_ONLY
+}
+
+check :: () -> bool {
+    if joined(8) == 0 return false;
+    if shifted(0x1234, 3, 5, u8.[1, 2]) == 0 return false;
+    if reach_of_any(cast(u32) 0x1234) != 0x12 return false;
+    return integers() != 0;
+}
+#assert #run check();
+
+
+main :: () { }
+---- after ----
+// What rounds 10 and 11 showed about the types and values of numbers, which only the compiler can tell. Each line with a problem or a change has the form of the place it was found at.
+#import "Basic";
+#import "Math";
+
+// git2/module.jai:1690 and probes joined_flags_*
+Flags :: enum u32 { A :: 1; B :: 2; C :: 4; }
+Wide  :: enum s64 { A :: 1; B :: 2; }
+BIT : u32 : 4;
+Low   :: enum u8 { A :: 1; B :: 2; }
+joined :: (more: u32) -> u32 {
+    flags := (cast(u32) Flags.A) | (cast(u32) Flags.B) | cast(u32) Flags.C;
+    flags |= (cast(u32) Flags.A) | cast(u32) Flags.B;
+    flags |= (cast(u32) Flags.A) | (cast(u32) Flags.B);
+    flags |= cast(u32) (Flags.A | Flags.B);
+    flags |= (cast(u32) Low.A) | cast(u32) Low.B;
+    flags |= cast(u32) Low.A | cast(u32) BIT;   // problem: REJECTED CAST_REACH
+    flags |= more | cast(u32) Flags.B;
+    flags |= cast(u32) Flags.A | .B;
+    return flags & (cast(u32) ~Flags.C) ^ cast(u32) Flags.A ^ 1;
+}
+// libs/midi/message.jai:146, libs/testkit/files.jai:168 and probe cast_before_shift
+shifted :: (a: u64, b: u8, c: s32, bytes: [] u8) -> u64 {
+    sum := 0;
+    sum += cast(u8) (a >> 56);
+    sum += cast(u8) (a & 0x7F);
+    sum += cast,trunc(u8) a ^ 0xFF00 | 1;   // the same on both, as `|` is known to be taken in: only the first sign counts
+    sum += cast(u32) c & 0xFF;
+    sum += cast(s64) b & 0x7F;       // makes no difference
+    sum += cast(s64) b >> 1;
+    sum += cast(u32) a / 256;        // not taken in
+    sum += (cast(u32) a) >> 8;
+    sum += cast(u32) (a >> 8);
+    sum += cast(int) bytes[0] | (cast(int) bytes[1] << 8);   // problem: SOME_VALUES CAST_REACH
+    sum += cast(int) bytes[0] | ((cast(int) bytes[1]) << 8);
+    sum += cast(u16) 1 << b;
+    return cast(u64) sum;
+}
+reach_of_any :: (a: $T) -> u8 { return cast,trunc(u8) (a >> 8); }
+
+// llvm-faust/tests/builders.jai:300
+forced :: (f: float32, d: float64, n: u32, e: Flags) -> bool {
+    a := cast,force(u32) f;   // problem: REJECTED FORCED_FLOAT
+    b := cast,force(float32) n;   // problem: REJECTED FORCED_FLOAT
+    c := cast,no_check,force(u64) (d + 1);   // problem: REJECTED FORCED_FLOAT
+    g := (cast(*u32) *f).*;
+    h := cast,force(s32) n;
+    i := cast,trunc(u32) f;
+    return a == g && c > 0 && h > 0;
+}
+
+// staffpad-timestretch/math.jai and probe math_float32_constants
+TENTH : float32 : 0.1;
+TENTH_TOO :: cast(float32) 0.1;
+HALF : float32 : 0.5;
+THREE : float32 : 3;
+WRITTEN_OUT : float64 : 0.100000001490116119384765625;
+UNTYPED :: 0.1;
+Constants :: struct { TWENTIETH : float32 : 0.05; QUARTER : float32 : 0.25; OTHER :: 0.05; }
+take64 :: (a: float64) -> float64 { return a; }
+become_float64 :: (d: float64, f: float32) -> float64 {
+    x: float64 = TENTH;   // problem: REJECTED FLOAT32_CONSTANT
+    x += cast(float64) TENTH_TOO;   // problem: REJECTED FLOAT32_CONSTANT
+    x += d * TENTH;   // problem: REJECTED FLOAT32_CONSTANT
+    x += take64(-TENTH);   // problem: REJECTED FLOAT32_CONSTANT
+    x += cast(float64) (TENTH * 2);   // problem: REJECTED FLOAT32_CONSTANT
+    x += cast(float64) (cast(float32) 0.1);   // problem: REJECTED FLOAT32_CONSTANT
+    x += d * Constants.TWENTIETH;   // problem: REJECTED FLOAT32_CONSTANT
+    x += d * HALF + THREE + WRITTEN_OUT + UNTYPED + Constants.QUARTER + Constants.OTHER;
+    x += cast(float64) (f * TENTH);
+    variable := TENTH;
+    x += variable;
+    return x;
+}
+DOUBLE : float64 : TENTH;   // problem: REJECTED FLOAT32_CONSTANT
+
+// testkit's signal tests, and probes math_literals*
+between :: (even: bool, d: float64, f: float32) -> float64 {
+    x := d + (ifx even then cast(float64) 0.01 else cast(float64) -0.01);
+    x += take64(ifx even then 0.1 else 2);
+    x += d * (ifx even then 0.5 else -0.25);   // a float32 holds them
+    x += d + (ifx even then 0.123456789 else 0.1);
+    x += ifx even then d else 0.1;
+    y := f + (ifx even then 0.01 else -0.01);
+    z := ifx even then 0.01 else -0.01;
+    return x + y + z;
+}
+
+// Probes nan_form_*
+compared :: (a: float32, b: float32, d: float64, n: int, m: int) -> bool {
+    if a == b return true;   // problem: SOME_VALUES NAN_COMPARISON
+    while d == 1 return true;   // problem: SOME_VALUES NAN_COMPARISON
+    x := ifx a == 2 then 1 else 2;   // problem: SOME_VALUES NAN_COMPARISON
+    if a == a return true;   // problem: REJECTED NAN_COMPARISON
+    if a != b return true;
+    if a < b return true;
+    if n == m || n < m return true;
+    if !(a == a) return true;
+    same := a == b;
+    if a == a && a > 0 && b < 1 return same;
+    if !(a == a && a > 0) return true;
+    differs := a != b;   // problem: SOME_VALUES NAN_COMPARISON
+    less := a < b;   // problem: SOME_VALUES NAN_COMPARISON
+    if a > 0 && same return true;   // problem: SOME_VALUES NAN_COMPARISON
+    if !(a >= 0) return true;   // problem: SOME_VALUES NAN_COMPARISON
+    assert(d <= 1, "d");   // problem: SOME_VALUES NAN_COMPARISON
+    return less && differs && a > b;   // problem: SOME_VALUES NAN_COMPARISON
+}
+
+// Probes math_*
+mathematics :: (d: float64, f: float32) -> float64 {
+    x := pow(d, 3.0);   // problem: SOME_VALUES MATH_PROCEDURE
+    x += atan2(d, -1.0);   // problem: SOME_VALUES MATH_PROCEDURE
+    x += exp(d);   // problem: SOME_VALUES MATH_PROCEDURE
+    x += sqrt(d);   // problem: SOME_VALUES MATH_PROCEDURE
+    x += sqrt(f);   // problem: SOME_VALUES MATH_PROCEDURE
+    x += pow(f, f) + atan2(f, f) + exp(f) + sin(d) + log(d);
+    return x;
+}
+
+// soloud/tests/render.jai:912, and what passes in blake3, clap and lv2
+RATE :: 44100;
+LENGTH :: 32;
+#if OS == .WINDOWS { Word :: u32; } else { Word :: u64; }
+wav :: (channels: u16, rate: u32, where := #caller_location) -> u32 { return rate; }
+engine :: (rate := RATE) -> int { return rate; }
+integers :: () -> u32 {
+    x := wav(1, cast(u32) RATE);
+    x += wav(1, cast(u32) RATE);
+    x += wav(1, LENGTH);
+    y: u32 = cast(u32) RATE;
+    z: s64 = RATE;
+    w: Word = RATE;   // problem: UNDECIDED INTEGER_CONSTANT
+    return x + y + cast(u32) (engine(RATE) + z) + LENGTH;
+}
+
+// kbtextshape/tests/api.jai:240
+built :: () -> bool {
+    b: String_Builder;
+    defer free_buffers(*b);
+    return b.initialized;   // problem: MISSING JACKET_ONLY
+}
+
+check :: () -> bool {
+    if joined(8) == 0 return false;
+    if shifted(0x1234, 3, 5, u8.[1, 2]) == 0 return false;
+    if reach_of_any(cast(u32) 0x1234) != 0x12 return false;
+    return integers() != 0;
+}
+#assert #run check();
+
+
+main :: () { }

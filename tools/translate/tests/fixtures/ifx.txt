@@ -76,7 +76,7 @@ main :: () {
 }
 take :: (x: u32, y: int) { }
 two_of :: (x: int, y: u8) { }
-CHOSEN :: ifx size_of(int) == 8 then NUMBER else 30;
+CHOSEN :: ifx size_of(int) == 8 then NUMBER else 30;   // problem: UNPROBED CONSTANT_VALUE
 own_type :: (x: $T, c: bool) -> u8 { return ifx c then Names.OWN_TYPE else 0; }   // nothing to do
 no_then :: (c: bool) -> u8 { return ifx c 5 else 6; }                  // problem: UNDECIDED IFX_LITERALS
 no_then_in :: (c: bool) -> u8 { return ifx c then ifx !c 1 else 2 else 3; }     // problem: UNDECIDED IFX_LITERALS
@@ -178,7 +178,7 @@ main :: () {
 }
 take :: (x: u32, y: int) { }
 two_of :: (x: int, y: u8) { }
-CHOSEN :: ifx size_of(int) == 8 then NUMBER else 30;
+CHOSEN :: ifx size_of(int) == 8 then NUMBER else 30;   // problem: UNPROBED CONSTANT_VALUE
 own_type :: (x: $T, c: bool) -> u8 { return ifx c then Names.OWN_TYPE else 0; }   // nothing to do
 no_then :: (c: bool) -> u8 { return ifx c 5 else 6; }                  // problem: UNDECIDED IFX_LITERALS
 no_then_in :: (c: bool) -> u8 { return ifx c then ifx !c 1 else 2 else 3; }     // problem: UNDECIDED IFX_LITERALS

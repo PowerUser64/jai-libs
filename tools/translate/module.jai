@@ -21,7 +21,9 @@
 
 #load "syntax.jai";
 #load "rules.jai";
+#load "forms.jai";
 #load "facts.jai";
+#load "values.jai";
 
 // One edit, described by its rule and the line it starts on, in the text given.
 Change :: struct {
@@ -51,6 +53,9 @@ Problem_Kind :: enum u8 {
     PROBABLY_MISSING;
     // No probe has asked about this form, so it is neither changed nor known to be fine.
     UNPROBED;
+    // Both compilers take it and agree, but for some values: a NaN, say. Whether one can come there is for a person to say. It's listed apart from the others: there are many, and most
+    // never see such a value.
+    SOME_VALUES;
 }
 
 Edit :: struct {
@@ -195,10 +200,12 @@ write_safely :: (path: string, text: string) -> bool {
 // Empty if the translation has nothing the official compiler rejects or may reject.
 what_is_left :: (t: Translation, path: string) -> string {
     if !t.ok return tprint("%: can't be read as Jai: %\n", path, t.error);
-    if !t.problems return "";
+    left := 0;
+    for t.problems if it.kind != .SOME_VALUES left += 1;
+    if !left return "";
     b: String_Builder;
-    for t.problems print_to_builder(*b, "%:%: % [%]\n", path, it.line, it.message, it.rule);
-    print_to_builder(*b, "%: % forms that the official Jai compiler doesn't accept, or may not, are left\n", path, t.problems.count);
+    for t.problems if it.kind != .SOME_VALUES print_to_builder(*b, "%:%: % [%]\n", path, it.line, it.message, it.rule);
+    print_to_builder(*b, "%: % forms that the official Jai compiler doesn't accept, or may not, are left\n", path, left);
     return builder_to_string(*b,, temp);
 }
 

@@ -1,0 +1,259 @@
+// What rounds 10 and 11 showed, as far as the text settles it. Each line with a problem or a change has the form of the place it was found at, and beside it what is right.
+#import "Basic";
+
+// git2/tests/support/module.jai:211
+PROGRAM :: #ifx OS == .WINDOWS then "git.exe" else "git";   // a comment
+TYPED : u32 : #ifx OS == .WINDOWS then 1 + 1 else 2;
+FIRST :: 1; SECOND :: #ifx PROGRAM.count > 100 then (1) else 2; THIRD :: 3;
+#if OS == .WINDOWS { UNDER_IF :: #ifx CPU == .X64 then 1 else 2; } else { UNDER_IF :: #ifx CPU == .X64 then 3 else 4; }
+IN_TWO :: #ifx OS == .WINDOWS then 1 else #ifx CPU == .X64 then 2 else 3;   // problem: REJECTED STATIC_IFX and REJECTED STATIC_IFX
+IN_A_SUM :: 1 + #ifx OS == .WINDOWS then 1 else 2;   // problem: REJECTED STATIC_IFX
+COMMENTED :: #ifx OS == .WINDOWS /* here */ then 1 else 2;   // problem: REJECTED STATIC_IFX
+a_variable := #ifx OS == .WINDOWS then 1 else 2;   // problem: REJECTED STATIC_IFX
+Holder :: struct { SIZE :: #ifx OS == .WINDOWS then 1 else 2; n: int; }   // problem: REJECTED STATIC_IFX
+in_a_procedure :: () -> int { INSIDE :: #ifx OS == .WINDOWS then 2 else 2; return #ifx OS == .WINDOWS then INSIDE else 2; }
+#if OS == .WINDOWS DECLARED :: "git.exe"; else DECLARED :: "git";
+
+// sqlite/orm/crud.jai:37 and model.jai:35
+Id :: struct (T: Type, Key: Type) { key: Key; }
+key_type :: (T: Type) -> Type { return int; }
+id_of :: (row: $T) -> Id(T, #run key_type(T)) { out: Id(T, #run key_type(T)); return out; }   // problem: REJECTED RUN_IN_HEADER
+default :: (n := #run twice(2)) -> int { return n; }   // problem: REJECTED RUN_IN_HEADER
+sized :: (a: [#run twice(2)] int, f: (b: [#run twice(2)] int) -> int = null) -> int { return a[0]; }   // problem: REJECTED RUN_IN_HEADER and REJECTED RUN_IN_HEADER
+Sized :: struct (N: int = #run twice(2)) { a: [N] int; }   // problem: UNPROBED RUN_IN_HEADER
+twice :: (n: int) -> int { return n * 2; }
+called :: () -> int { x: [#run twice(2)] int; return twice(#run twice(2)) + x[0] + (#run twice(1)); }
+Key_Of :: struct (T: Type) { Key :: #run key_type(T); }
+id_again :: (row: $T) -> Id(T, Key_Of(T).Key) { out: Id(T, Key_Of(T).Key); return out; }
+
+// sqlite/c/module.jai:356 and zstd/c/module.jai:76
+Destructor :: #type (p: *void) #c_call;
+Handle :: *void;
+Small :: #type,distinct u32;
+LIMIT :: 31;
+STATIC :: cast(Destructor) null;   // problem: REJECTED CONSTANT_VALUE
+STATIC_TOO :: cast((p: *void) #c_call) null;   // problem: REJECTED CONSTANT_VALUE
+BRACKETS :: (cast(Destructor) (null));   // problem: REJECTED CONSTANT_VALUE
+NO_HANDLE :: cast(Handle) null;   // problem: UNPROBED CONSTANT_VALUE
+NO_POINTER :: cast(*u8) null;   // problem: UNPROBED CONSTANT_VALUE
+MAXIMUM :: cast(s32) (ifx LIMIT < 30 then LIMIT else 30);   // problem: REJECTED CONSTANT_VALUE
+MAXIMUM_TOO : s32 : cast(s32) ifx LIMIT < 30 then LIMIT else 30;   // problem: REJECTED CONSTANT_VALUE
+PLAIN :: ifx LIMIT < 30 then LIMIT else 30;   // problem: UNPROBED CONSTANT_VALUE
+FINE :: cast(s32) LIMIT;
+FINE_TOO :: cast(Small) 3;
+FINE_AS_WELL: s32 : 30;
+static :: () -> Destructor { return null; }
+variables :: () { p := cast(Destructor) null; n := cast(s32) (ifx p then 1 else 2); }
+
+// sqlite/orm/json/tests/json.jai:547 and sqlite/tests/files.jai:175
+Row :: struct {
+    key: int; @json(rename="my key")   // problem: REJECTED NOTE_WITH_SPACE
+    size: int; @json(default,rename="text_size")
+    名前: string;   // problem: REJECTED FOREIGN_NAME
+    text := "名前";   // 名前
+    last: int; @default('a b') @primary_key   // problem: REJECTED NOTE_WITH_SPACE
+}
+name_of :: (row: Row) -> string { return row.名前; }
+café :: 1;   // problem: REJECTED FOREIGN_NAME
+
+// ffmpeg/c/module.jai:18
+NO_VALUE :: cast(s64) (-9223372036854775808);
+LOWEST : s64 : -9223372036854775808;
+lowest :: (n: s64) -> bool { return n == -9_223_372_036_854_775_808 && n < 0 - 9223372036854775807; }
+LOWEST_HEX :: -0x8000_0000_0000_0000;   // problem: UNPROBED SMALLEST_NUMBER
+HIGHEST : u64 : 9223372036854775808;
+down :: (n: u64) -> u64 { return n - 9223372036854775808; }
+LOWEST_S32 : s32 : -2147483648;
+NEARLY :: -9223372036854775807;
+
+// sqlite/orm/crud.jai:477, and ebur128/module.jai:503
+Each :: struct ($T: Type, $N: int) { n: int; }
+Readings :: struct (T: Type) { n: int; }
+Plain :: struct { n: int; }
+for_expansion :: (e: Each($T, $N), body: Code, flags: For_Flags) #expand { `it := e.n; `it_index := 0; #insert body; }   // problem: REJECTED EXPANSION_BY_VALUE
+for_expansion :: (e: *Each($T, $N), body: Code, flags: For_Flags) #expand { `it := e.n; `it_index := 0; #insert body; }
+for_expansion :: (e: Readings, body: Code, flags: For_Flags) #expand { `it := e.n; `it_index := 0; #insert body; }
+for_expansion :: (e: Plain, body: Code, flags: For_Flags) #expand { `it := e.n; `it_index := 0; #insert body; }
+
+// Probes poly_recursive_insert and poly_kind_from_run
+kind_of :: (value: $T) -> int {
+    INFO :: #run cast(*Type_Info) T;
+    KIND :: #run type_info(T).type;
+    #if INFO.type == .STRUCT return 1;   // problem: REJECTED STATIC_TYPE_INFO
+    #if type_info(T).type == .FLOAT return 2;   // problem: REJECTED STATIC_TYPE_INFO
+    #if (cast(*Type_Info) T).type == .BOOL { return 3; } else #if (cast(*Type_Info) T).runtime_size == 1 return 4;   // problem: REJECTED STATIC_TYPE_INFO and REJECTED STATIC_TYPE_INFO
+    #if KIND == .STRING return 5;
+    #if #run type_info(T).type == .ENUM return 6;
+    #if T == int return 7;
+    if type_info(T).runtime_size == 2 return 8;
+    return 0;
+}
+
+// faust/target.jai:120
+#if CPU == .X64 {
+    xcr0 :: () -> u32 {
+        high, low, index: u32;
+        #asm XSAVE { xgetbv high, low, index; }   // problem: REJECTED FIXED_REGISTERS
+        #asm XSAVE { high === d; low === a; index === c; xgetbv high, low, index; }
+        #asm { add low, 4; }
+        return low;
+    }
+}
+
+// dsp: istft, before and after
+Complex_Number :: struct (T: Type) { re, im: T; }
+Frames :: struct (T: Type) { data: [] T; width: int; }
+inverse :: (frames: Frames(Complex_Number(T)), length: int, $T: Type) -> int { return frames.width; }   // problem: UNDECIDED NESTED_PARAMETERS
+inverse_too :: (frames: *Frames(Complex_Number($T))) -> int { return frames.width; }   // problem: UNDECIDED NESTED_PARAMETERS
+inverse_parts :: (data: [] Complex_Number($T), width: int) -> int { return width; }
+inverse_of_one :: (frames: Frames(Complex_Number(float32))) -> int { return frames.width; }
+
+// llvm-faust: question member_named_as_its_type, and member_of_an_alias
+CodeModel :: enum u8 { SMALL; }
+CodeModel_Type :: CodeModel;
+Options_Of :: struct { CodeModel: CodeModel_Type; }
+
+TEXT :: #string END
+A :: #ifx x then 1 else 2; @json(a b) -9223372036854775808
+END
+
+check :: () -> bool {
+    if PROGRAM != "git" && PROGRAM != "git.exe" return false;
+    if TYPED != 2 || SECOND != 2 || FIRST != 1 || THIRD != 3 || in_a_procedure() != 2 return false;
+    if !lowest(NO_VALUE) || !lowest(LOWEST) || lowest(NEARLY) || down(HIGHEST) != 0 return false;
+    if kind_of(1) != 7 || kind_of("") != 5 || kind_of(1.5) != 2 || kind_of(Plain.{}) != 1 return false;
+    return called() == 10 && MAXIMUM == 30 && MAXIMUM_TOO == 30 && PLAIN == 30;
+}
+#assert #run check();
+#if OS == .WINDOWS { #assert UNDER_IF < 3; } else { #assert UNDER_IF > 2; }
+main :: () { }
+---- after ----
+// What rounds 10 and 11 showed, as far as the text settles it. Each line with a problem or a change has the form of the place it was found at, and beside it what is right.
+#import "Basic";
+
+// git2/tests/support/module.jai:211
+#if OS == .WINDOWS { PROGRAM :: "git.exe"; } else { PROGRAM :: "git"; }   // a comment
+#if OS == .WINDOWS { TYPED : u32 : 1 + 1; } else { TYPED : u32 : 2; }
+FIRST :: 1; #if PROGRAM.count > 100 { SECOND :: (1); } else { SECOND :: 2; } THIRD :: 3;
+#if OS == .WINDOWS { #if CPU == .X64 { UNDER_IF :: 1; } else { UNDER_IF :: 2; } } else { #if CPU == .X64 { UNDER_IF :: 3; } else { UNDER_IF :: 4; } }
+IN_TWO :: #ifx OS == .WINDOWS then 1 else #ifx CPU == .X64 then 2 else 3;   // problem: REJECTED STATIC_IFX and REJECTED STATIC_IFX
+IN_A_SUM :: 1 + #ifx OS == .WINDOWS then 1 else 2;   // problem: REJECTED STATIC_IFX
+COMMENTED :: #ifx OS == .WINDOWS /* here */ then 1 else 2;   // problem: REJECTED STATIC_IFX
+a_variable := #ifx OS == .WINDOWS then 1 else 2;   // problem: REJECTED STATIC_IFX
+Holder :: struct { SIZE :: #ifx OS == .WINDOWS then 1 else 2; n: int; }   // problem: REJECTED STATIC_IFX
+in_a_procedure :: () -> int { INSIDE :: #ifx OS == .WINDOWS then 2 else 2; return #ifx OS == .WINDOWS then INSIDE else 2; }
+#if OS == .WINDOWS DECLARED :: "git.exe"; else DECLARED :: "git";
+
+// sqlite/orm/crud.jai:37 and model.jai:35
+Id :: struct (T: Type, Key: Type) { key: Key; }
+key_type :: (T: Type) -> Type { return int; }
+id_of :: (row: $T) -> Id(T, #run key_type(T)) { out: Id(T, #run key_type(T)); return out; }   // problem: REJECTED RUN_IN_HEADER
+default :: (n := #run twice(2)) -> int { return n; }   // problem: REJECTED RUN_IN_HEADER
+sized :: (a: [#run twice(2)] int, f: (b: [#run twice(2)] int) -> int = null) -> int { return a[0]; }   // problem: REJECTED RUN_IN_HEADER and REJECTED RUN_IN_HEADER
+Sized :: struct (N: int = #run twice(2)) { a: [N] int; }   // problem: UNPROBED RUN_IN_HEADER
+twice :: (n: int) -> int { return n * 2; }
+called :: () -> int { x: [#run twice(2)] int; return twice(#run twice(2)) + x[0] + (#run twice(1)); }
+Key_Of :: struct (T: Type) { Key :: #run key_type(T); }
+id_again :: (row: $T) -> Id(T, Key_Of(T).Key) { out: Id(T, Key_Of(T).Key); return out; }
+
+// sqlite/c/module.jai:356 and zstd/c/module.jai:76
+Destructor :: #type (p: *void) #c_call;
+Handle :: *void;
+Small :: #type,distinct u32;
+LIMIT :: 31;
+STATIC :: cast(Destructor) null;   // problem: REJECTED CONSTANT_VALUE
+STATIC_TOO :: cast((p: *void) #c_call) null;   // problem: REJECTED CONSTANT_VALUE
+BRACKETS :: (cast(Destructor) (null));   // problem: REJECTED CONSTANT_VALUE
+NO_HANDLE :: cast(Handle) null;   // problem: UNPROBED CONSTANT_VALUE
+NO_POINTER :: cast(*u8) null;   // problem: UNPROBED CONSTANT_VALUE
+MAXIMUM :: cast(s32) (ifx LIMIT < 30 then LIMIT else 30);   // problem: REJECTED CONSTANT_VALUE
+MAXIMUM_TOO : s32 : cast(s32) ifx LIMIT < 30 then LIMIT else 30;   // problem: REJECTED CONSTANT_VALUE
+PLAIN :: ifx LIMIT < 30 then LIMIT else 30;   // problem: UNPROBED CONSTANT_VALUE
+FINE :: cast(s32) LIMIT;
+FINE_TOO :: cast(Small) 3;
+FINE_AS_WELL: s32 : 30;
+static :: () -> Destructor { return null; }
+variables :: () { p := cast(Destructor) null; n := cast(s32) (ifx p then 1 else 2); }
+
+// sqlite/orm/json/tests/json.jai:547 and sqlite/tests/files.jai:175
+Row :: struct {
+    key: int; @json(rename="my key")   // problem: REJECTED NOTE_WITH_SPACE
+    size: int; @json(default,rename="text_size")
+    名前: string;   // problem: REJECTED FOREIGN_NAME
+    text := "名前";   // 名前
+    last: int; @default('a b') @primary_key   // problem: REJECTED NOTE_WITH_SPACE
+}
+name_of :: (row: Row) -> string { return row.名前; }
+café :: 1;   // problem: REJECTED FOREIGN_NAME
+
+// ffmpeg/c/module.jai:18
+NO_VALUE :: cast(s64) (-9223372036854775807 - 1);
+LOWEST : s64 : (-9223372036854775807 - 1);
+lowest :: (n: s64) -> bool { return n == (-9223372036854775807 - 1) && n < 0 - 9223372036854775807; }
+LOWEST_HEX :: -0x8000_0000_0000_0000;   // problem: UNPROBED SMALLEST_NUMBER
+HIGHEST : u64 : 9223372036854775808;
+down :: (n: u64) -> u64 { return n - 9223372036854775808; }
+LOWEST_S32 : s32 : -2147483648;
+NEARLY :: -9223372036854775807;
+
+// sqlite/orm/crud.jai:477, and ebur128/module.jai:503
+Each :: struct ($T: Type, $N: int) { n: int; }
+Readings :: struct (T: Type) { n: int; }
+Plain :: struct { n: int; }
+for_expansion :: (e: Each($T, $N), body: Code, flags: For_Flags) #expand { `it := e.n; `it_index := 0; #insert body; }   // problem: REJECTED EXPANSION_BY_VALUE
+for_expansion :: (e: *Each($T, $N), body: Code, flags: For_Flags) #expand { `it := e.n; `it_index := 0; #insert body; }
+for_expansion :: (e: Readings, body: Code, flags: For_Flags) #expand { `it := e.n; `it_index := 0; #insert body; }
+for_expansion :: (e: Plain, body: Code, flags: For_Flags) #expand { `it := e.n; `it_index := 0; #insert body; }
+
+// Probes poly_recursive_insert and poly_kind_from_run
+kind_of :: (value: $T) -> int {
+    INFO :: #run cast(*Type_Info) T;
+    KIND :: #run type_info(T).type;
+    #if INFO.type == .STRUCT return 1;   // problem: REJECTED STATIC_TYPE_INFO
+    #if type_info(T).type == .FLOAT return 2;   // problem: REJECTED STATIC_TYPE_INFO
+    #if (cast(*Type_Info) T).type == .BOOL { return 3; } else #if (cast(*Type_Info) T).runtime_size == 1 return 4;   // problem: REJECTED STATIC_TYPE_INFO and REJECTED STATIC_TYPE_INFO
+    #if KIND == .STRING return 5;
+    #if #run type_info(T).type == .ENUM return 6;
+    #if T == int return 7;
+    if type_info(T).runtime_size == 2 return 8;
+    return 0;
+}
+
+// faust/target.jai:120
+#if CPU == .X64 {
+    xcr0 :: () -> u32 {
+        high, low, index: u32;
+        #asm XSAVE { xgetbv high, low, index; }   // problem: REJECTED FIXED_REGISTERS
+        #asm XSAVE { high === d; low === a; index === c; xgetbv high, low, index; }
+        #asm { add low, 4; }
+        return low;
+    }
+}
+
+// dsp: istft, before and after
+Complex_Number :: struct (T: Type) { re, im: T; }
+Frames :: struct (T: Type) { data: [] T; width: int; }
+inverse :: (frames: Frames(Complex_Number(T)), length: int, $T: Type) -> int { return frames.width; }   // problem: UNDECIDED NESTED_PARAMETERS
+inverse_too :: (frames: *Frames(Complex_Number($T))) -> int { return frames.width; }   // problem: UNDECIDED NESTED_PARAMETERS
+inverse_parts :: (data: [] Complex_Number($T), width: int) -> int { return width; }
+inverse_of_one :: (frames: Frames(Complex_Number(float32))) -> int { return frames.width; }
+
+// llvm-faust: question member_named_as_its_type, and member_of_an_alias
+CodeModel :: enum u8 { SMALL; }
+CodeModel_Type :: CodeModel;
+Options_Of :: struct { CodeModel: CodeModel_Type; }
+
+TEXT :: #string END
+A :: #ifx x then 1 else 2; @json(a b) -9223372036854775808
+END
+
+check :: () -> bool {
+    if PROGRAM != "git" && PROGRAM != "git.exe" return false;
+    if TYPED != 2 || SECOND != 2 || FIRST != 1 || THIRD != 3 || in_a_procedure() != 2 return false;
+    if !lowest(NO_VALUE) || !lowest(LOWEST) || lowest(NEARLY) || down(HIGHEST) != 0 return false;
+    if kind_of(1) != 7 || kind_of("") != 5 || kind_of(1.5) != 2 || kind_of(Plain.{}) != 1 return false;
+    return called() == 10 && MAXIMUM == 30 && MAXIMUM_TOO == 30 && PLAIN == 30;
+}
+#assert #run check();
+#if OS == .WINDOWS { #assert UNDER_IF < 3; } else { #assert UNDER_IF > 2; }
+main :: () { }

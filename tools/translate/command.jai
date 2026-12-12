@@ -17,7 +17,7 @@ MOST_PROGRAMS :: 40;
 MOST_MEMORY :: 6 * 1024 * 1024 * 1024;
 
 run_command_line :: (arguments: [] string) -> s32 {
-    write, quiet, no_problems, text_only, host_only, large := false;
+    write, quiet, no_problems, text_only, host_only, large, some_values := false;
     output, part, report_path: string;
     named: [..] string;
     i := 0;
@@ -31,6 +31,7 @@ run_command_line :: (arguments: [] string) -> s32 {
             case "-text_only";   text_only = true;
             case "-host_only";   host_only = true;
             case "-large";       large = true;
+            case "-some_values"; some_values = true;
             case "-output"; #through;
             case "-report";
                 if i >= arguments.count { print("translate: % needs a path\n", argument); return 2; }
@@ -117,7 +118,7 @@ run_command_line :: (arguments: [] string) -> s32 {
         for t.changes by_rule[it.rule] += 1;
         for t.problems by_kind[it.kind] += 1;
         if t.edits && !quiet print_differences(path, text, t);
-        if !no_problems for t.problems print("%:%: % (%): %\n", path, it.line, it.kind, it.rule, it.message);
+        if !no_problems for t.problems if it.kind != .SOME_VALUES || some_values print("%:%: % (%): %\n", path, it.line, it.kind, it.rule, it.message);
         if !t.edits continue;
         changed_files += 1;
         destination := "";
@@ -132,8 +133,10 @@ run_command_line :: (arguments: [] string) -> s32 {
     print("%\n", ifx total then "" else " nothing");
     print("translate: not translated:");
     total = 0;
-    for count, kind: by_kind if count { print(" % %", count, cast(Translate.Problem_Kind) kind); total += count; }
+    for count, kind: by_kind if count && kind != xx Translate.Problem_Kind.SOME_VALUES { print(" % %", count, cast(Translate.Problem_Kind) kind); total += count; }
     print("%\n", ifx total then "" else " nothing found");
+    differing := by_kind[Translate.Problem_Kind.SOME_VALUES];
+    if differing print("translate: % places give another result there for some values, such as a NaN. -some_values and the report list them\n", differing);
     if text_only print("translate: with -text_only, what needs types wasn't decided. Its report has the list\n");
     for not_compiled array_add(*facts.failed, tprint("% (it builds other programs in #run, so it wasn't compiled)", it));
     for facts.failed { print("translate: didn't compile, so less is known about it: %\n", it); note_failed(*report, it); }
