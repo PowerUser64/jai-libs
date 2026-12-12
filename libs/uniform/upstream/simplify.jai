@@ -396,8 +396,8 @@ concat2 :: (pool: *Regexp_Pool, re1: *Regexp_Node, re2: *Regexp_Node, parse_flag
 // but in the Regexp_Node* representation, both (x) are marked as $1.
 simplify_repeat :: (pool: *Regexp_Pool, re: *Regexp_Node, min: int, max: int, f: ParseFlags) -> *Regexp_Node {
 	// jai-libs: do_coalesce makes one repetition of a{1000}a{1000}..., which can ask for a hundred million copies. The caller sees that
-	// the budget is spent, and fails.
-	if !charge_copies(pool.budget, ifx max > min then max else min)		return new_regexp(pool, .NoMatch, f);
+	// the budget is spent, and fails. (jai-libs)
+	if !charge_copies(pool.budget, ifx max > min then max else min)		return new_regexp(pool, .NoMatch, f);	// jai-libs
 
 	// x{n,} means at least n matches of x.
 	if (max == -1) {

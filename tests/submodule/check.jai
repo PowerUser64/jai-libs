@@ -152,6 +152,8 @@ NETWORK_EXEMPTIONS :: string.[
     "libs/shell/tests/processes.jai", "text, text_error := output(cmd(\"npm\", \"--version\"));", "a version query only; no network",
     "tests/names/with_http.jai", "#import \"Extensions/Http\";", "names Http's types only; no_other_network_path checks that it calls nothing",
     "bindings/git2/tests/workflows.jai", "Socket :: #import \"Socket\";", "a server on 127.0.0.1 and the test's own connection to it; no_other_network_path checks that",
+    "build_new/owned.jai", "// Some programs write for the build at a path: the compiler, curl, tar, and the tests. They get a folder that was made just before, with a name that can't be guessed, and the build holds it", "a comment; archive_tool.jai is what starts curl, and it is in `want`",
+    "build_new/owned.jai", "// open while they work (hold_folder). On Linux the compiler, curl and tar are given the path of the open folder itself, /proc/<this process>/fd/<number>, and on Windows a held folder can't be renamed or", "a comment; archive_tool.jai is what starts curl, and it is in `want`",
 ];
 
 // `found` (network_scripts' list) less the files NETWORK_EXEMPTIONS lets off, failing for any exemption that no longer

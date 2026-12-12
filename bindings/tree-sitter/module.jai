@@ -878,12 +878,13 @@ Ts_Query :: struct {
 }
 
 // What [compile_query] lets a query's regular expressions take. They bound what a query from someone else can do: the memory it keeps, 8 bytes
-// for an instruction, and the time of a search, at most the instructions times the length of the node's text. A letter takes an
-// instruction, `\pL` about 1,100, and `x{100}` a hundred times what `x` does. Of 352 expressions in highlighting queries, the largest takes 5,001, and
-// those of one file together 10,576 at most.
+// for an instruction, and the time of a search, which grows with the instructions times the length of the node's text. A letter takes an
+// instruction, `\pL` about 1,500, and `x{100}` a hundred times what `x` does. Of 352 expressions in highlighting queries, the largest takes 5,553 and
+// 880,000 steps to compile, and those of one file together 11,861 and 1.9 million at most.
 Ts_Query_Options :: struct {
     max_regex_instructions := 10_000; // For each expression. libs/uniform takes at most 100,000.
     max_total_regex_instructions := 100_000; // For all in the query together.
+    max_total_compile_steps := 50_000_000; // For compiling all of them, in steps of at most about 5 ns: 0.25 s.
 }
 
 // Compiles `source`, one or more patterns, for `language`. On failure the error's kind says what's wrong and `offset`
@@ -1147,6 +1148,7 @@ query_error :: (source: string, offset: u32, kind: C.TSQueryError) -> Ts_Error {
 read_predicates :: (q: *Ts_Query, source: string, options: Ts_Query_Options) -> Ts_Error {
     q.predicates = NewArray(q.pattern_count, [] Query_Predicate);
     regex_instructions := 0; // Of all so far
+    compile_steps := 0;
     for pattern: 0..q.pattern_count - 1 {
         number := -1; // Of the predicate in its pattern, directives included
         step_count: u32;
@@ -1201,11 +1203,12 @@ read_predicates :: (q: *Ts_Query, source: string, options: Ts_Query_Options) -> 
                     }
                     p.capture = args[0].value_id;
                     p.literal = string_value(q, args[1].value_id);
-                    regex, regex_error := Uniform.compile_regex(p.literal, .{ max_instructions = options.max_regex_instructions });
+                    regex, regex_error := Uniform.compile_regex(p.literal, .{ max_instructions = options.max_regex_instructions, max_compile_steps = options.max_total_compile_steps - compile_steps });
                     regex_instructions += regex.instructions;
+                    compile_steps += regex.compile_steps;
                     problem: string;
                     if regex_error.kind == .TOO_LARGE {
-                        problem = tprint("has a regular expression that's too large: % (Ts_Query_Options.max_regex_instructions is %)", regex_error.message, options.max_regex_instructions);
+                        problem = tprint("has a regular expression that's too large: % (Ts_Query_Options.max_regex_instructions is %, and those before it took % of max_total_compile_steps, %)", regex_error.message, options.max_regex_instructions, compile_steps, options.max_total_compile_steps);
                     } else if regex_error.kind != .NONE {
                         problem = tprint("has a bad regular expression \"%\": % (at % in it)", p.literal, regex_error.message, regex_error.position);
                     } else if regex_instructions > options.max_total_regex_instructions {
