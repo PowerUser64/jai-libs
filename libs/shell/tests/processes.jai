@@ -4,8 +4,10 @@
 #import "Basic";
 #import "String";
 #import "File";
+#import "File_Utilities";
 #import "Extensions/Testing";
 #import "shell";
+#import,dir "helper";
 
 a_crash_is_reported_as_one :: (t: *Test) {
     child := build_child(t);
@@ -311,9 +313,6 @@ environment :: (t: *Test) {
     expect_equal(text, "JAI_SHELL_EMPTY=");
     free(text);
 } @test
-
-// Whether `folder`, however it's spelled, is the one `write_text(tprint("%/mark", ...))` marked.
-is_marked :: (folder: string) -> bool { return folder != "" && file_exists(tprint("%/mark", folder)); }
 
 working_directory :: (t: *Test) {
     child := build_child(t);
@@ -927,20 +926,9 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
 } @test @timeout(60)
 
 #if OS != .WINDOWS {
-    c_getpgrp :: () -> s32 #foreign libc "getpgrp";
-    c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc "kill";
-    libc :: #system_library "libc";
-
-    in_terminal :: (t: *Test, typed: string, allowed_seconds: int, program: ..string) -> string {
-        script := tprint("%helper/in_terminal.py", #filepath);
-        c := cmd("python3", "-I", script, typed, tprint("%", allowed_seconds));
-        add_args(*c, ..program);
-        text, error := output(c);
-        expect_equal(error, "");
-        result := copy_string(text,, temp);
-        free(text);
-        return result;
-    }
+    c_getpgrp :: () -> s32 #foreign libc_for_processes "getpgrp";
+    c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc_for_processes "kill";
+    libc_for_processes :: #system_library "libc";
 
     stderr_is_this_programs_own :: (t: *Test) {
         child := build_child(t);
@@ -1222,8 +1210,7 @@ PY
             began := current_time_monotonic();
             while size_of_file(pid_file) == 0 && to_milliseconds(current_time_monotonic() - began) < 30_000 {}
             pid := string_to_int(read_pid(pid_file));
-            spin := current_time_monotonic();
-            while to_microseconds(current_time_monotonic() - spin) < it * 20 {}
+            spin(it * 20);
             c_kill(cast(s32) pid, 2);
             wait(*job);
         }
@@ -1253,8 +1240,7 @@ PY
             began := current_time_monotonic();
             while size_of_file(pid_file) == 0 && to_milliseconds(current_time_monotonic() - began) < 30_000 sleep_milliseconds(1);
             pid := string_to_int(read_pid(pid_file));
-            spin := current_time_monotonic();
-            while to_microseconds(current_time_monotonic() - spin) < it * 7919 % 12_000 {}
+            spin(it * 7919 % 12_000);
             c_kill(cast(s32) pid, 2);
             result, _ := wait(*job);
             expect_equal(result.signal, 2);
@@ -1309,7 +1295,7 @@ pipes_do_not_leak_into_other_children :: (t: *Test) {
     expect_equal(error, "");
     sleepers: [4] Shell_Job;
     for *sleepers it.*, error = start(cmd(child, "sleep", "60000"));
-    defer for *sleepers close(it);
+    defer { for *sleepers close(it); }
     began := current_time_monotonic();
     result, wait_error := wait(*waiter);
     expect_equal(wait_error, "");
