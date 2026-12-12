@@ -29,6 +29,8 @@ wrong_enum :: (t: *Test)      { expect_equal(Color.GREEN, Color.RED); } @test
 wrong_array :: (t: *Test)     { expect_equal(int.[1, 2], int.[1, 3]); } @test
 wrong_length :: (t: *Test)    { expect_equal(int.[1, 2], int.[1, 2, 3]); } @test
 wrong_struct :: (t: *Test)    { expect_equal(Pair.{1, "x"}, Pair.{1, "y"}); } @test
+wrong_float :: (t: *Test)     { expect_equal(1.5, 1.25); } @test
+wrong_float32 :: (t: *Test)   { x: float32 = 1.5; expect_equal(x, cast(float32) 1.25); } @test
 wrong_near :: (t: *Test)      { expect_near(1.0, 1.2, 0.1); } @test
 
 // A NaN has to fail each check that's meant to catch one. `not_a_number` is made while the program runs.
