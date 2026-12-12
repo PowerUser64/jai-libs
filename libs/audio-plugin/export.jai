@@ -158,6 +158,7 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
             c.editor_max_height = T.EDITOR_LIMITS[3];
         }
     }
+    #if #exists(T.EDITOR_SCALE_MENU) c.no_scale_menu = !T.EDITOR_SCALE_MENU;
     return c;
 }
 

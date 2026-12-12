@@ -1,7 +1,10 @@
-// Where an editor's scale comes from. A host's explicit scale always wins: CLAP's gui.set_scale, VST3's
-// IPlugViewContentScaleSupport::setContentScaleFactor. Without one, the adapters ask the system when the editor is made, again when it opens in the
-// host's window, and whenever the platform says the scale changed while it's open; then they ask the host for the new
-// size (CLAP request_resize, VST3 IPlugFrame::resizeView).
+// Where an editor's scale comes from, in the order of [decide_scale]:
+// 1. The user's own choice, on Linux and Windows: user_scale.jai.
+// 2. The host's: CLAP's gui.set_scale, VST3's IPlugViewContentScaleSupport::setContentScaleFactor, LV2's ui:scaleFactor option.
+// 3. The system's, which the adapters ask when the editor is made, again when it opens in the host's window, and whenever the platform
+//    says the scale changed while it's open.
+// When the scale changes the size of an open editor, they ask the host for the new one (CLAP request_resize, VST3
+// IPlugFrame::resizeView, LV2 ui:resize). A host that resizes the window itself scales the contents: see [take_window_size].
 //
 // From the system:
 // - **X11** (Linux, and XWayland): [detect_x11_scale] on what the X server and environment say. The DPI is the
@@ -11,6 +14,8 @@
 //   scales its windows by the first and its text's DPI by the second; else, if `QT_SCALE_FACTOR` is set, by that, as
 //   Qt does on top of the screen's own factor. GTK's and Qt's aren't multiplied together: a desktop that exports both
 //   for its two toolkits means one scale. X11 has no per-monitor scale, so this is one value for every screen.
+//   If none of them says anything but 1, and no DPI is set at all, it's a guess from the monitor: [scale_from_monitor]. That's for desktops
+//   where the compositor leaves X11 windows alone and tells them nothing, as Hyprland does with force_zero_scaling.
 // - **Windows**: `GetDpiForWindow` of the host's window over 96, which is the DPI in that window's awareness
 //   context, so it's right whether the host is per-monitor aware, system aware (the system DPI) or unaware (96, and
 //   Windows stretches the host's whole window). Without a window yet, `GetDpiForSystem`.
@@ -28,8 +33,11 @@ Scale_Source :: enum u8 {
     XSETTINGS;      // X11: Xft/DPI from the XSETTINGS manager
     GDK_ENV;        // X11: GDK_SCALE and GDK_DPI_SCALE, on top of the DPI
     QT_ENV;         // X11: QT_SCALE_FACTOR, on top of the DPI
+    MONITOR;        // X11: a guess from the monitor's pixels and millimetres
     WINDOWS_DPI;    // Windows: GetDpiForWindow or GetDpiForSystem
     BACKING;        // macOS: backingScaleFactor
+    USER;           // the user's own choice: user_scale.jai
+    WINDOW;         // the size that the host, or the user dragging, gave the window
 }
 
 // What [detect_x11_scale] reads, so it can be given made-up values. Strings are as the system has them, "" for none.
@@ -39,7 +47,11 @@ X11_Scale_Inputs :: struct {
     gdk_scale: string;          // the environment's GDK_SCALE, GDK_DPI_SCALE and QT_SCALE_FACTOR
     gdk_dpi_scale: string;
     qt_scale_factor: string;
+    monitor: X11_Monitor;       // the one that the editor is on, or will be
 }
+
+// A monitor as RandR describes it: its size in pixels, and in millimetres, or 0.
+X11_Monitor :: struct { width: int; height: int; mm_width: int; mm_height: int; }
 
 // The scale X11 and the environment give, and which of them gave it. See the top of this file for the order.
 detect_x11_scale :: (in: X11_Scale_Inputs) -> scale: float64, source: Scale_Source {
@@ -48,16 +60,32 @@ detect_x11_scale :: (in: X11_Scale_Inputs) -> scale: float64, source: Scale_Sour
     if dpi <= 0 { dpi = xft_dpi_from_xsettings(in.xsettings); source = .XSETTINGS; }
     if dpi <= 0 { dpi = 96; source = .DEFAULT; }
     scale := dpi / 96;
+    // With no DPI set, a 1 from the environment says no more than nothing does: many Wayland desktops export GDK_SCALE=1.
+    guess := ifx source == .DEFAULT then scale_from_monitor(in.monitor) else 1.0;
     gdk_scale, has_gdk_scale := parse_whole_scale(in.gdk_scale);
     gdk_dpi, has_gdk_dpi := parse_scale(in.gdk_dpi_scale);
     if has_gdk_scale || has_gdk_dpi {
         if has_gdk_scale scale *= gdk_scale;
         if has_gdk_dpi scale *= gdk_dpi;
+        if scale == 1 && guess > 1 return guess, .MONITOR;
         return scale, .GDK_ENV;
     }
     qt, has_qt := parse_scale(in.qt_scale_factor);
-    if has_qt return scale * qt, .QT_ENV;
+    if has_qt && !(qt == 1 && guess > 1) return scale * qt, .QT_ENV;
+    if guess > 1 return guess, .MONITOR;
     return scale, source;
+}
+
+// A whole scale for a monitor: its dots per inch over 96, rounded, and at least 1. So 1 up to 143 dots per inch, which holds 1080p at 24
+// inches (92) and 1440p at 27 (109), and 2 for 4K at 27 (163). 1 as well if the size isn't known or can't be right. It's a guess, as the
+// right scale depends on the eyes and the distance: a user can choose another, see user_scale.jai.
+scale_from_monitor :: (m: X11_Monitor) -> float64 {
+    if m.width <= 0 || m.height <= 0 || m.mm_width <= 0 || m.mm_height <= 0 return 1;
+    x := m.width * 25.4 / m.mm_width;
+    y := m.height * 25.4 / m.mm_height;
+    // Some monitors and projectors give their shape, such as 160 by 90, or nonsense. Then the two differ much, or are far too high.
+    if x > y * 1.25 || y > x * 1.25 || x > 400 return 1;
+    return clamp(floor((x + y) / 2 / 96 + 0.5), 1, 4);
 }
 
 // The value of `Xft.dpi` in a resource manager string, or 0. A tight `Xft.dpi` wins over the loose `Xft*dpi`, which
@@ -142,7 +170,7 @@ scale_from_dpi :: (dpi: u32) -> float64 {
 detect_system_scale :: (parent: *void = null, e: *Editor = null) -> scale: float64, source: Scale_Source, system_read: bool {
     #if OS == .LINUX {
         if e && e.window.display {
-            s, source := detect_x11_scale(x11_scale_inputs(e.window.display));
+            s, source := detect_x11_scale(x11_scale_inputs(e.window.display, e.window.window));
             return s, source, true;
         }
         d: *void;
@@ -152,7 +180,7 @@ detect_system_scale :: (parent: *void = null, e: *Editor = null) -> scale: float
             return s, source, false;
         }
         defer x11.CloseDisplay(d);
-        s, source := detect_x11_scale(x11_scale_inputs(d));
+        s, source := detect_x11_scale(x11_scale_inputs(d, cast(u64) parent));
         return s, source, true;
     } else #if OS == .WINDOWS {
         return scale_from_dpi(windows_dpi(parent)), .WINDOWS_DPI, true;
@@ -165,17 +193,30 @@ detect_system_scale :: (parent: *void = null, e: *Editor = null) -> scale: float
     }
 }
 
-// The host's own scale: it wins over the system's from now on. An open window takes the new size; the host, having
-// said the scale, asks for the size itself.
-set_host_scale :: (e: *Editor, scale: float64) -> size_changed: bool {
-    e.scale_source = .HOST;
-    return apply_scale(e, scale);
+// The scale for an editor whose host said `host_scale`, or 0 if it said none, and who decided. See the top of this file for the order, and
+// [detect_system_scale] for `parent`, `e` and `system_read`.
+decide_scale :: (host_scale: float64, parent: *void = null, e: *Editor = null) -> scale: float64, source: Scale_Source, system_read: bool {
+    #if OS != .MACOS {
+        chosen := user_scale();
+        if chosen > 0 return chosen, .USER, true;
+    }
+    if host_scale > 0 return host_scale, .HOST, true;
+    s, source, read := detect_system_scale(parent, e);
+    return s, source, read;
 }
 
-// Takes the system's scale, unless the host gave one. Whether the editor's size in pixels changed.
+// The host's own scale: it wins over the system's from now on, and not over the user's choice. An open window takes the new size; the
+// host, having said the scale, asks for the size itself. Whether the size in pixels changed.
+set_host_scale :: (e: *Editor, scale: float64) -> size_changed: bool {
+    e.host_scale = scale;
+    e.window_sized = false;
+    return use_system_scale(e);
+}
+
+// Decides the scale again, and takes it. Whether the editor's size in pixels changed. A window that was resized keeps its size.
 use_system_scale :: (e: *Editor, parent: *void = null) -> size_changed: bool {
-    if e.scale_source == .HOST return false;
-    s, source := detect_system_scale(parent, e);
+    if e.window_sized return false;
+    s, source := decide_scale(e.host_scale, parent, e);
     e.scale_source = source;
     return apply_scale(e, s);
 }
@@ -212,7 +253,7 @@ xsettings_owner :: (d: *void) -> u64 {
 #scope_file
 
 apply_scale :: (e: *Editor, scale: float64) -> size_changed: bool {
-    if clamp(scale, 0.5, 4.0) == e.scale return false;
+    if clamp(scale, MIN_SCALE, MAX_SCALE) == e.scale return false;
     w, h := physical_size(e);
     set_editor_scale(e, scale);
     render(e);
@@ -222,6 +263,8 @@ apply_scale :: (e: *Editor, scale: float64) -> size_changed: bool {
     return nw != w || nh != h;
 }
 
+#scope_module
+
 // A positive number, all of `text`, or false.
 parse_scale :: (text: string) -> float64, bool {
     t := trim(text);
@@ -230,6 +273,8 @@ parse_scale :: (text: string) -> float64, bool {
     if !ok || rest.count || !(value == value && value > 0 && value <= 1000) return 0, false;
     return value, true;
 }
+
+#scope_file
 
 // A whole number of at least 1, all of `text`, or false: GTK's GDK_SCALE.
 parse_whole_scale :: (text: string) -> float64, bool {
@@ -255,7 +300,8 @@ parse_whole_scale :: (text: string) -> float64, bool {
     // What detect_x11_scale reads, from display `d`, in temporary storage. The resources are the root window's
     // RESOURCE_MANAGER property, read each time: XResourceManagerString is Xlib's copy of the same text, made when the
     // display opened, so it wouldn't follow a change (xrdb -merge) while the editor is open.
-    x11_scale_inputs :: (d: *void) -> X11_Scale_Inputs {
+    // `window` is the editor's own, or the one that it will open in, or 0.
+    x11_scale_inputs :: (d: *void, window: u64 = 0) -> X11_Scale_Inputs {
         in: X11_Scale_Inputs;
         in.resources = cast(string) x11_property(d, x11.RootWindow(d, 0), x11.InternAtom(d, "RESOURCE_MANAGER", 0));
         owner := xsettings_owner(d);
@@ -265,11 +311,66 @@ parse_whole_scale :: (text: string) -> float64, bool {
             x11.Sync(d, 0);
             x11.SetErrorHandler(old);
         }
+        in.monitor = x11_monitor_of(d, window);
         environment := environment_scale_inputs();
         in.gdk_scale = environment.gdk_scale;
         in.gdk_dpi_scale = environment.gdk_dpi_scale;
         in.qt_scale_factor = environment.qt_scale_factor;
         return in;
+    }
+
+    // RandR's list of monitors, from libXrandr, which is there wherever a desktop is. Without it, no monitor is known.
+    Xrandr_Monitor :: struct {
+        name: u64;
+        primary: s32;
+        automatic: s32;
+        noutput: s32;
+        x: s32; y: s32;
+        width: s32; height: s32;
+        mm_width: s32; mm_height: s32;
+        outputs: *u64;
+    }
+    #assert size_of(Xrandr_Monitor) == 56;
+    xrandr_tried: bool;
+    xrandr_get_monitors: (d: *void, window: u64, only_active: s32, count: *s32) -> *Xrandr_Monitor #c_call;
+    xrandr_free_monitors: (monitors: *Xrandr_Monitor) #c_call;
+
+    // The monitor that the middle of `window` is on. With no window, or one that's on none, the primary monitor, or else the first.
+    x11_monitor_of :: (d: *void, window: u64) -> X11_Monitor {
+        if !xrandr_tried {
+            xrandr_tried = true;
+            lib := Posix.dlopen("libXrandr.so.2", Posix.RTLD_NOW | Posix.RTLD_LOCAL);
+            if lib {
+                xrandr_get_monitors  = xx Posix.dlsym(lib, "XRRGetMonitors");
+                xrandr_free_monitors = xx Posix.dlsym(lib, "XRRFreeMonitors");
+            }
+        }
+        result: X11_Monitor;
+        if !xrandr_get_monitors || !xrandr_free_monitors return result;
+        root := x11.RootWindow(d, 0);
+        old := x11.SetErrorHandler(cast(*void) ignore_x_error);     // the window is the host's, and may be gone
+        defer { x11.Sync(d, 0); x11.SetErrorHandler(old); }
+        x, y: s32 = -1;
+        if window {
+            parent, child: u64;
+            wx, wy: s32;
+            w, h, border, depth: u32;
+            if x11.GetGeometry(d, window, *parent, *wx, *wy, *w, *h, *border, *depth)
+                if !x11.TranslateCoordinates(d, window, root, cast(s32) (w / 2), cast(s32) (h / 2), *x, *y, *child) { x = -1; y = -1; }
+        }
+        count: s32;
+        monitors := xrandr_get_monitors(d, root, 1, *count);
+        if !monitors return result;
+        best := -1;
+        for 0..count - 1 {
+            m := monitors + it;
+            on_it := x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height;
+            if on_it { best = it; break; }
+            if best < 0 || m.primary best = it;
+        }
+        if best >= 0 { m := monitors + best; result = .{m.width, m.height, m.mm_width, m.mm_height}; }
+        xrandr_free_monitors(monitors);
+        return result;
     }
 
     // The environment's part of what detect_x11_scale reads, with no X server's.

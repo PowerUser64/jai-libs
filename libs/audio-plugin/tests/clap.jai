@@ -43,6 +43,7 @@ PLUGIN_OWNERS :: Plugin_Owner.[
 // editors would take their scale from.
 gain_in_every_format :: (t: *Test) {
     building_test = t.name;
+    use_configuration(copy_string(temp_dir(t),, temp));     // the editors mustn't follow a scale that the person running this has chosen
     lists_the_gain_plugin();
     a_missing_plugin_is_an_error();
     gain_parameter_is_described();
