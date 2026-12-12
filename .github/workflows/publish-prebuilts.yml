@@ -4,8 +4,7 @@
 # the package index. For a library with an archive, it builds on every platform and runs the tests and examples against that
 # first, and nothing is published unless every platform passes. Compiled files never go in git.
 #
-# Treat a published release as final: people and the index have its checksums. GitHub doesn't enforce that here, as the
-# repository's immutable releases setting is off (2026-12-11), but this workflow works with it on as well. So the release is a
+# A published release is final: people and the index have its checksums, and the repository's immutable releases setting is on (since 2026-12-11). So the release is a
 # draft until its assets are in place and checked, this refuses a version that exists, and a rebuild gets a new one such as
 # 1.2.3-1. Its tag points at a new commit with no parents and no source, so that it pins no history, and nothing depends on any
 # commit's hash.
