@@ -270,28 +270,28 @@ init :: (s: *Svf($T), kind: Dsp_Filter_Kind, cutoff: float64, rate: float64, q: 
 // Changes the cutoff and keeps the state, so it may be called every sample. The cutoff is clamped to between 0.01 Hz
 // below and just under half the rate. Doesn't allocate.
 set_cutoff :: (s: *Svf($T), cutoff: float64) {
-    assert(s.rate > 0, "dsp.set_cutoff: call init on the Svf first");
+    assert(s.rate == s.rate && s.rate > 0, "dsp.set_cutoff: call init on the Svf first");
     s.cutoff = cutoff;
     store(s, svf_coefficients(T, s));
 }
 
 // Changes the Q and keeps the state. Doesn't allocate.
 set_q :: (s: *Svf($T), q: float64) {
-    assert(s.rate > 0, "dsp.set_q: call init on the Svf first");
+    assert(s.rate == s.rate && s.rate > 0, "dsp.set_q: call init on the Svf first");
     s.q = q;
     store(s, svf_coefficients(T, s));
 }
 
 // Changes the gain of a `.PEAKING` filter or a shelf and keeps the state. Doesn't allocate.
 set_gain_db :: (s: *Svf($T), gain_db: float64) {
-    assert(s.rate > 0, "dsp.set_gain_db: call init on the Svf first");
+    assert(s.rate == s.rate && s.rate > 0, "dsp.set_gain_db: call init on the Svf first");
     s.gain_db = gain_db;
     store(s, svf_coefficients(T, s));
 }
 
 // Changes the cutoff, Q and gain together and keeps the state. Doesn't allocate.
 set_parameters :: (s: *Svf($T), cutoff: float64, q: float64, gain_db: float64 = 0.0) {
-    assert(s.rate > 0, "dsp.set_parameters: call init on the Svf first");
+    assert(s.rate == s.rate && s.rate > 0, "dsp.set_parameters: call init on the Svf first");
     s.cutoff = cutoff;
     s.q = q;
     s.gain_db = gain_db;
@@ -302,7 +302,7 @@ set_parameters :: (s: *Svf($T), cutoff: float64, q: float64, gain_db: float64 = 
 // on the last sample, for changing it once a block without a click. `input` and `output` must be as long; they may be
 // the same. Doesn't allocate.
 process_ramped :: (s: *Svf($T), input: [] T, output: [] T, cutoff: float64, q: float64, gain_db: float64 = 0.0) {
-    assert(s.rate > 0, "dsp.process_ramped: call init on the Svf first");
+    assert(s.rate == s.rate && s.rate > 0, "dsp.process_ramped: call init on the Svf first");
     assert(input.count == output.count, "dsp.process_ramped: input and output differ in length");
     s.cutoff = cutoff;
     s.q = q;
@@ -402,7 +402,7 @@ init :: (p: *One_Pole($T), kind: Dsp_Filter_Kind, cutoff: float64, rate: float64
 
 // Changes the cutoff and keeps the state, so it may be called every sample. Doesn't allocate.
 set_cutoff :: (p: *One_Pole($T), cutoff: float64) {
-    assert(p.rate > 0, "dsp.set_cutoff: call init on the One_Pole first");
+    assert(p.rate == p.rate && p.rate > 0, "dsp.set_cutoff: call init on the One_Pole first");
     g := tan(PI64 * clamp(cutoff, 0.0, 0.4999 * p.rate) / p.rate);
     p.g = cast(T) (g / (1 + g));
 }

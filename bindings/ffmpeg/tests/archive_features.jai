@@ -352,7 +352,7 @@ write_hls :: (path: string, options: string, with_audio := false) -> Ffmpeg_Erro
             if samples_error.kind return samples_error;
             defer close(*samples);
             values := audio_samples(samples, float32);
-            for values values[it_index] = cast(float32) sine_sample(n * values.count + it_index, 440, HLS_SAMPLE_RATE, 0.5);
+            for values values[it_index] = cast(float32) sine_sample(n * values.count + it_index, 440, cast(float64) HLS_SAMPLE_RATE, 0.5);
             err = write_frame(*writer, audio, samples);
             if err.kind return err;
         }

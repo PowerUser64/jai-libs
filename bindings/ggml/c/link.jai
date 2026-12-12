@@ -31,6 +31,9 @@ else #if OS == .MACOS && CPU == .X64 ggml_lib :: #library,no_dll "../lib/macos-x
 else #if OS == .WINDOWS && CPU == .X64 ggml_lib :: #library,no_dll "../lib/windows-x64/ggml";
 else #assert false "ggml: no prebuilt library for this OS and CPU";
 
+// The archive calls the C math library. Jacket links it anyway, and the official compiler links only what is named.
+#if OS == .LINUX ggml_m :: #system_library,link_always "libm";
+
 // macOS: the C++ runtime is the system's. Linux needs nothing more: the C++ runtime is inside the archive, and dlopen and
 // threads are in glibc. Windows: advapi32, since the CPU backend reads the processor's name from the registry; the objects
 // name their other system libraries themselves.

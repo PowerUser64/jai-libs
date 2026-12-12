@@ -11,18 +11,11 @@ who	git2	ifx between	a look at the place: by reading, module.jai wants an s64 th
 who	audio-plugin	@Module_Asm	ci/plugin-official
 who	audio-plugin	delete_directory_tree	ci/plugin-official
 who	testkit	Extensions/Testing	ci/build-port-2
-fact	onnxruntime	known	module.jai	T == float16	`float16` doesn't exist there	nobody yet
+fact	onnxruntime	unknown	module.jai	T == float16	`float16` doesn't exist there. The code now uses it only where it does, and hasn't run there since	the next round
 fact	zstd	unknown	c/module.jai	 _continue :: cast(u32)	the name that stopped it in round 9 is another now, and nobody has seen what comes after it	the next round
 fact	kbtextshape	unknown	c/module.jai	 _case :: cast(u32)	the name that stopped it in round 9 is another now, and nobody has seen what comes after it	the next round
 fact	miniaudio	unknown	c/module.jai	context_close :: (audio_context: *_context)	the parameters that stopped it in round 9 have other names now, and nobody has seen what comes after them	the next round
-fact	chromaprint	known	module.jai	    TEST1 = 0;	enum members are written with `=`, which is refused there	nobody yet
-fact	dsp	known	complex.jai	Complex :: struct(T: Type) #modify {	`Complex` is also in that compiler's Math module, so a program that imports both doesn't compile. In the library itself, its `#modify` refuses a type it gets	nobody yet
-fact	realtime	known	pool.jai	    allocator: Allocator;	`Allocator`, `Allocator_Mode` and `Type` aren't found there	nobody yet
-fact	vst3	known	module.jai	if text.count != 32 return .{}, false;	`return .{}` for an array type is refused, in `tuid_from_text`. Programs that don't call it work	nobody yet
-fact	staffpad-timestretch	known	math.jai	(cast(float32) next(m)) / 4294967296.0	a random number is worked out as a float64 there, where a float32 is wanted	nobody yet
-fact	blake3	known	jai-libs.toml	version = "1.8.9-2"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	nobody yet: a new package
-fact	box2d	known	jai-libs.toml	version = "3.2.0-1"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	nobody yet: a new package
-fact	box2d	known	tests/api.jai	position = .{ xx it * 3, 0 }	a test: `xx it * 3` is an s64 where a float32 is wanted	nobody yet
-fact	soloud	known	tests/render.jai	make_lofi_filter(RATE, 2)	a test: a whole number is given where a float32 is wanted	nobody yet
-fact	sodium	known	tests/dispatch.jai	then chacha20_avx2 else chacha20_ssse3	a test: an `ifx` between two C procedures stops that compiler with an internal error	nobody yet
-fact	soxr	known	module.jai	if !(io_ratio > 0 && io_ratio <= r.max_io_ratio)	`set_io_ratio` takes a NaN there (see above)	nobody yet
+fact	dsp	unknown	complex.jai	Complex :: struct(T: Type) #modify {	`Complex` is also in that compiler's Math module, and its `#modify` refused a type it got. The type has another name and the operators are written differently now, and that hasn't run there	the next round
+fact	realtime	unknown	pool.jai	    allocator: Allocator;	`Allocator`, `Allocator_Mode` and `Type` weren't found there, we think because of an `#import` inside an `#if`. It has moved, and that hasn't run there	the next round
+fact	blake3	known	jai-libs.toml	version = "1.8.9-2"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	a new package: building the archive adds the procedure now
+fact	box2d	known	jai-libs.toml	version = "3.2.0-1"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	a new package: building the archive adds the procedure now

@@ -29,15 +29,15 @@ main :: () {
     for c: 0..channels - 1 {
         for f: 0..frames - 1 channel[f] = interleaved[f * channels + c] / 32768.0;
         at_48k := channel;
-        if rate != RNNOISE_SAMPLE_RATE {
-            resampled, error := resample(channel, rate, RNNOISE_SAMPLE_RATE);
+        if rate != cast(float64) RNNOISE_SAMPLE_RATE {
+            resampled, error := resample(channel, rate, cast(float64) RNNOISE_SAMPLE_RATE);
             if error fail("%", error);
             at_48k = resampled;
         }
         clean, error := rnnoise(at_48k);
         if error fail("%", error);
-        if rate != RNNOISE_SAMPLE_RATE {
-            back, back_error := resample(clean, RNNOISE_SAMPLE_RATE, rate);
+        if rate != cast(float64) RNNOISE_SAMPLE_RATE {
+            back, back_error := resample(clean, cast(float64) RNNOISE_SAMPLE_RATE, rate);
             if back_error fail("%", back_error);
             clean = back;
         }

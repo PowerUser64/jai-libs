@@ -115,16 +115,17 @@ comes_before :: (a: string, b: string) -> bool {
     return a.count < b.count;
 }
 
-// Forward slashes, and no "//" or "/./": how the two compilers' paths are compared. ".." stays.
+// Forward slashes, and no "//" or "/./": how the two compilers' paths are compared. ".." stays. So does a backslash anywhere but on Windows, where a folder can be called a\b: it's
+// another than b in a.
 with_plain_slashes :: (path: string) -> string {
     b: String_Builder;
     i := 0;
     last: u8 = 0;
     while i < path.count {
         c := path[i];
-        if c == #char "\\" c = #char "/";
+        #if OS == .WINDOWS if c == #char "\\" c = #char "/";
         if c == #char "/" && last == #char "/" { i += 1; continue; }
-        if c == #char "." && last == #char "/" && i + 1 < path.count && (path[i+1] == #char "/" || path[i+1] == #char "\\") {
+        if c == #char "." && last == #char "/" && i + 1 < path.count && (path[i+1] == #char "/" || (OS == .WINDOWS && path[i+1] == #char "\\")) {
             i += 2;
             continue;
         }

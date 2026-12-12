@@ -34,9 +34,7 @@
 #import "Basic";
 #import "Atomics";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // ---- Library ---------------------------------------------------------------------------------------------------
 

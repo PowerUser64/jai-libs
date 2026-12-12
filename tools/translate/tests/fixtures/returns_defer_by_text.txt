@@ -1,0 +1,9 @@
+// A file that has one of the new names already, if only in a string.
+p :: () -> int, bool { return 1, true; }
+text :: () -> int, bool { defer #insert "forwarded_result = 1;"; return p(); }   // problem: UNDECIDED RETURN_FORWARD
+other :: () -> count: int, bool { defer f(); return p(); }
+---- after ----
+// A file that has one of the new names already, if only in a string.
+p :: () -> int, bool { return 1, true; }
+text :: () -> int, bool { defer #insert "forwarded_result = 1;"; return p(); }   // problem: UNDECIDED RETURN_FORWARD
+other :: () -> count: int, bool { defer f(); forwarded_count, forwarded_ok := p(); return forwarded_count, forwarded_ok; }

@@ -19,8 +19,9 @@ NODE_TESTS :: string.[
 ];
 
 passes_onnx_node_tests :: (t: *Test) {
-    compared := 0;
+    compared, left_out := 0, 0;
     for name: NODE_TESTS {
+        #if !#exists(float16) if contains(name, "FLOAT16") { left_out += 1; continue; } // the official compiler has no such type
         folder := node_test_folder(name);
         session, error := open_session(tprint("%/model.onnx", folder));
         defer close(*session);
@@ -58,14 +59,15 @@ passes_onnx_node_tests :: (t: *Test) {
         }
         if expect_equal(outputs.count, session.outputs.count, name) compared += 1;
     }
-    expect_equal(compared, NODE_TESTS.count);
+    expect_equal(compared, NODE_TESTS.count - left_out);
 } @test
 
 make_tensor_from_proto :: (p: Proto_Tensor) -> Ort_Tensor {
     t: Ort_Tensor;
     if p.type == {
         case .FLOAT; t = make_tensor(raw_as(p, float32), p.dims, copy = true);
-        case .FLOAT16; t = make_tensor(raw_as(p, float16), p.dims, copy = true);
+        case .FLOAT16;
+            #if #exists(float16) t = make_tensor(raw_as(p, float16), p.dims, copy = true);
         case .INT64; t = make_tensor(raw_as(p, s64), p.dims, copy = true);
         case .INT32; t = make_tensor(raw_as(p, s32), p.dims, copy = true);
         case .BOOL; t = make_tensor(raw_as(p, bool), p.dims, copy = true);
@@ -83,10 +85,12 @@ compare :: (name: string, got: Ort_Tensor, want: Proto_Tensor) {
             if !expect_equal(g.count, w.count, name) return;
             for g expect(abs(it - w[it_index]) <= 1.0e-6 + 1.0e-5 * abs(w[it_index]), tprint("%: element %: % vs %", name, it_index, it, w[it_index]));
         case .FLOAT16;
-            g, error := tensor_data(got, float16);
-            w := raw_as(want, u16);
-            if !expect_equal(g.count, w.count, name) return;
-            for g expect_equal(cast,force(u16) it, w[it_index], name);
+            #if #exists(float16) {
+                g, error := tensor_data(got, float16);
+                w := raw_as(want, u16);
+                if !expect_equal(g.count, w.count, name) return;
+                for g expect_equal(cast,force(u16) it, w[it_index], name);
+            } else expect(false, "this compiler has no float16");
         case .INT64;
             g, error := tensor_data(got, s64);
             w := raw_as(want, s64);
