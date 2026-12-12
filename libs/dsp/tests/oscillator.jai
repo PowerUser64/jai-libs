@@ -112,7 +112,7 @@ oscillator_waveform_values :: (t: *Test) {
     expect_equal(tick(*osc), 1.0);
 } @test
 
-// The measurement the README quotes. A 5 kHz wave at 48 kHz repeats every 48 samples, so a 960-point DFT puts every
+// The measurement that ACCURACY.md quotes. A 5 kHz wave at 48 kHz repeats every 48 samples, so a 960-point DFT puts every
 // line, harmonic or alias, on a bin of 50 Hz. The true harmonics are 5, 10, 15 and 20 kHz; everything else is
 // aliasing. PolyBLEP's saw has 12.7 dB less alias power than the naive saw above Nyquist/2 (12 kHz), where the aliases
 // of harmonics just past Nyquist land and two-sample PolyBLEP helps least, and 34.5 dB less below it; the square

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Compares the port with Audacity's C++, case by case: jaic tools/compare.jai -o -exe .build/compare && .build/compare ORACLE_DIR WORK_DIR
-// Needs the binaries from tools/oracle/build.jai. See README.md for what the columns mean. Not needed to use the module.
+// Needs the binaries from tools/oracle/build.jai. See AGREEMENT.md for what the columns mean. Not needed to use the module.
 #import "Basic";
 #import "File";
 #import "Math";
