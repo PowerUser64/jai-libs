@@ -125,6 +125,22 @@ subtitles_give_times_and_plain_text :: (t: *Test) {
     expect(media.last_error.kind == .NONE, error_text(media.last_error));
 } @test
 
+// A float32 holds steps of 1/256 s there: 36000.123 would be 36000.125.
+subtitle_times_are_exact_after_ten_hours :: (t: *Test) {
+    path := write_text("late.srt", "1\n10:00:00,123 --> 10:00:01,457\nLate\n\n");
+    defer file_delete(path);
+    media, err := open_media(path);
+    require(err.code == 0, err.message);
+    defer close(*media);
+    count := 0;
+    for cue: subtitles(*media, 0) {
+        expect(abs(cue.start_seconds - 36000.123) < 0.00001, tprint("start %", cue.start_seconds));
+        expect(abs(cue.end_seconds - 36001.457) < 0.00001, tprint("end %", cue.end_seconds));
+        count += 1;
+    }
+    expect_equal(count, 1);
+} @test
+
 subtitles_write_srt_vtt_and_mov_text :: (t: *Test) {
     srt_path, vtt_path, mp4_path := temp_path("out.srt"), temp_path("out.vtt"), temp_path("subs.mp4");
     defer file_delete(srt_path);
