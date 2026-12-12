@@ -15,11 +15,13 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 | Games and fonts | [box2d](bindings/box2d/), [kbtextshape](bindings/kbtextshape/), [font](libs/font/) |
 | Scripts and tests | [shell](libs/shell/), [testkit](libs/testkit/) |
 
+**Look at a library's [status](#libraries) first:** taglib and shell aren't ready for use, and git2's package can lose files.
+
+- **You need** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler).
 - **For Jai:** strings, slices, `defer` and readable errors. The raw C API is there too.
 - **All in one program:** the libraries link statically, and all of them together.
 - **Five platforms:** Linux x64 and ARM64, macOS ARM64 and x64, Windows x64.
-- **Little to install:** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler).
-- **MIT,** with exceptions: FFmpeg, Faust, Chromaprint and soxr are LGPL, and `staffpad-timestretch` is GPL. See [Licenses](#licenses).
+- **MIT for this repository's own code.** The wrapped libraries keep their own licenses, most of them permissive. FFmpeg, Faust, Chromaprint and soxr are LGPL, and `staffpad-timestretch` is GPL. See [Licenses](#licenses).
 
 ## Quick start
 
@@ -56,7 +58,7 @@ Each library's page has an example, its API, and its limits. You can also use a 
 
 ## Libraries
 
-The libraries are new, and their APIs can still change.
+The libraries are new and have no users outside this project that we know of. Their APIs can still change.
 
 | Status | Meaning |
 |:---:|---|
@@ -76,7 +78,7 @@ Bindings, in [bindings/](bindings/):
 | [clap](bindings/clap/) | 🟢 | - | CLAP plugin API, as Jai types |
 | [ebur128](bindings/ebur128/) | 🟢 | - | libebur128 loudness, loudness range and true peak (EBU R 128) |
 | [faust](bindings/faust/) | 🟢 | - | Faust: compiling and running Faust audio programs |
-| [ffmpeg](bindings/ffmpeg/) | ⭐ | Doesn't encode H.264, HEVC or AV1. The package has wrong callback types in its raw C API. | FFmpeg decoding, encoding, muxing, scaling and resampling |
+| [ffmpeg](bindings/ffmpeg/) | ⭐ | Doesn't encode H.264, HEVC, VP8, VP9 or AV1. The package has wrong callback types in its raw C API. | FFmpeg decoding, encoding, muxing, scaling and resampling |
 | [ggml](bindings/ggml/) | 🟢 | - | ggml tensor library, shared by whisper and llama |
 | [git2](bindings/git2/) | 🟡 | **The package can lose files,** and the code in this repository in fewer cases: [details](bindings/git2/README.md#what-can-lose-files). | libgit2: Git repositories, history, diffs, clone, fetch and push |
 | [kbtextshape](bindings/kbtextshape/) | 🟡 | Some punctuation and joined emoji come out wrong, [as upstream](bindings/kbtextshape/README.md#upstreams-limits). The package has wrong callback types in its raw C API. | kb_text_shape text shaping for every script |
@@ -119,11 +121,11 @@ Ports to Jai, in [ports/](ports/):
 
 ## Official compiler
 
-How the libraries work with the official Jai compiler on Linux x64. Other platforms are untested there. The results are for the code in this repository, whose newest changes can be untested. "The package is too old" means that this code compiles there, and the published package doesn't.
+How the libraries work with the official Jai compiler on Linux x64. Other platforms are untested there. The results are for the code in this repository, whose newest changes can be untested. "The package is too old" means that it lacks the changes that make the library compile there, and "unmerged" that a change isn't in this repository.
 
 | Result | Meaning |
 |:---:|---|
-| ✅ | **Works:** it does its main job, with results checked against known ones, and all of its tests that run there pass. The notes say what's untested where it matters |
+| ✅ | **Works:** it does its main job, with results checked against known ones, and all tests run there pass. The notes say what's untested where it matters |
 | ⚠️ | **Partly:** a part fails or doesn't compile, its main job is untested, or it works only with a change or a package that isn't out |
 | ❌ | **Not yet:** most of it doesn't compile |
 | ❔ | **Untested** |
@@ -132,21 +134,21 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 
 | Library | Result | Notes |
 |---|:---:|---|
-| [audio-plugin](libs/audio-plugin/) | ⚠️ | CLAP, VST3 and LV2 plugins work with unmerged changes. Editor windows and real DAWs are untested. |
+| [audio-plugin](libs/audio-plugin/) | ⚠️ | The gain example works as CLAP, VST3 and LV2, with unmerged changes. Other plugins, editor windows and real DAWs are untested. |
 | [audio-unit](bindings/audio-unit/) | ⚠️ | Its declarations compile. Untested on macOS, where Audio Units run. |
 | [blake3](bindings/blake3/) | ⚠️ | Works with an unpublished package. The published one doesn't link. |
 | [box2d](bindings/box2d/) | ⚠️ | Works with an unpublished package. The published one doesn't link. |
 | [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. The package is too old. |
 | [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. The package is too old. |
-| [dsp](libs/dsp/) | ✅ | All tests give the right results. Only its way of setting the CPU's mode for tiny numbers is untested. |
+| [dsp](libs/dsp/) | ✅ | All examples and tests give the right results, with another way of setting the CPU's mode for tiny numbers. The way in this repository is untested. |
 | [ebur128](bindings/ebur128/) | ✅ | The EBU's test cases pass. The package is too old. |
 | [faust](bindings/faust/) | ⚠️ | Works with an unpublished package and one unmerged line of code. |
 | [ffmpeg](bindings/ffmpeg/) | ⚠️ | Works with an unpublished package. |
 | [font](libs/font/) | ✅ | Draws the same pixels as FreeType and the stored images. |
 | [ggml](bindings/ggml/) | ✅ | Matrix products are exactly right. |
-| [git2](bindings/git2/) | ⚠️ | Works with an unpublished package. SSH, HTTPS, symbolic links and the latest fixes are untested. |
+| [git2](bindings/git2/) | ⚠️ | What's tested works, with an unpublished package. SSH, HTTPS, symbolic links and the newest code are untested. |
 | [kbtextshape](bindings/kbtextshape/) | ⚠️ | Works with an unpublished package. The published one probably doesn't link. |
-| [llama](bindings/llama/) | ✅ | Text, tokens and embeddings are upstream's, with small models. Chat works. |
+| [llama](bindings/llama/) | ✅ | Text, tokens and embeddings are upstream's, with small models. Chat runs. |
 | [llvm-faust](bindings/llvm-faust/) | ⚠️ | Works with an unpublished package and one unmerged line of code. |
 | [lv2](bindings/lv2/) | ✅ | Sizes, offsets and bytes are C's. The package is too old. |
 | [midi](libs/midi/) | ✅ | Messages and files are right byte for byte. The package is too old. |
@@ -172,7 +174,7 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 
 ## Licenses
 
-What your program contains when you use a library. **LGPL** marks those that ask for their source, and for a way to link them again, when you distribute the program. Their source is in the same release as the package. Each library's page has the details. This is no legal advice.
+What your program contains when you use a library. **LGPL** marks those that ask for their source, and for a way to link them again, when you distribute the program. Their source is in the same release as the package. Each library's page has the details. This isn't legal advice.
 
 | Library | License of what you ship | Source in release |
 |---|---|---|
