@@ -12,6 +12,7 @@ joined :: (more: u32) -> u32 {
     flags |= cast(u32) Flags.A | cast(u32) Flags.B;
     flags |= (cast(u32) Flags.A) | (cast(u32) Flags.B);
     flags |= cast(u32) (Flags.A | Flags.B);
+    flags |= cast(u32) (Flags.A | cast(u32) Flags.B);   // problem: REJECTED CAST_REACH
     flags |= cast(u32) Low.A | cast(u32) Low.B;
     flags |= cast(u32) Low.A | cast(u32) BIT;   // problem: REJECTED CAST_REACH
     flags |= more | cast(u32) Flags.B;
@@ -29,6 +30,8 @@ shifted :: (a: u64, b: u8, c: s32, bytes: [] u8) -> u64 {
     sum += cast(s64) b >> 1;
     sum += cast(u32) a / 256;        // not taken in
     sum += (cast(u32) a) >> 8;
+    sum += cast(u32) a << 1;
+    sum += cast(u32) 1 << b;
     sum += cast(u32) (a >> 8);
     sum += cast(int) bytes[0] | (cast(int) bytes[1] << 8);   // problem: SOME_VALUES CAST_REACH
     sum += cast(int) bytes[0] | ((cast(int) bytes[1]) << 8);
@@ -121,6 +124,7 @@ mathematics :: (d: float64, f: float32) -> float64 {
 RATE :: 44100;
 LENGTH :: 32;
 #if OS == .WINDOWS { Word :: u32; } else { Word :: u64; }
+#if OS == .WINDOWS { Long :: u32; } else { Long :: s64; }
 wav :: (channels: u16, rate: u32, where := #caller_location) -> u32 { return rate; }
 engine :: (rate := RATE) -> int { return rate; }
 integers :: () -> u32 {
@@ -129,6 +133,7 @@ integers :: () -> u32 {
     x += wav(1, LENGTH);
     y: u32 = RATE;
     z: s64 = RATE;
+    v: Long = RATE;   // problem: UNDECIDED INTEGER_CONSTANT
     w: Word = RATE;   // problem: UNDECIDED INTEGER_CONSTANT
     return x + y + cast(u32) (engine(RATE) + z) + LENGTH;
 }
@@ -184,6 +189,7 @@ joined :: (more: u32) -> u32 {
     flags |= (cast(u32) Flags.A) | cast(u32) Flags.B;
     flags |= (cast(u32) Flags.A) | (cast(u32) Flags.B);
     flags |= cast(u32) (Flags.A | Flags.B);
+    flags |= cast(u32) (Flags.A | cast(u32) Flags.B);   // problem: REJECTED CAST_REACH
     flags |= (cast(u32) Low.A) | cast(u32) Low.B;
     flags |= cast(u32) Low.A | cast(u32) BIT;   // problem: REJECTED CAST_REACH
     flags |= more | cast(u32) Flags.B;
@@ -201,6 +207,8 @@ shifted :: (a: u64, b: u8, c: s32, bytes: [] u8) -> u64 {
     sum += cast(s64) b >> 1;
     sum += cast(u32) a / 256;        // not taken in
     sum += (cast(u32) a) >> 8;
+    sum += cast(u32) a << 1;
+    sum += cast(u32) 1 << b;
     sum += cast(u32) (a >> 8);
     sum += cast(int) bytes[0] | (cast(int) bytes[1] << 8);   // problem: SOME_VALUES CAST_REACH
     sum += cast(int) bytes[0] | ((cast(int) bytes[1]) << 8);
@@ -293,6 +301,7 @@ mathematics :: (d: float64, f: float32) -> float64 {
 RATE :: 44100;
 LENGTH :: 32;
 #if OS == .WINDOWS { Word :: u32; } else { Word :: u64; }
+#if OS == .WINDOWS { Long :: u32; } else { Long :: s64; }
 wav :: (channels: u16, rate: u32, where := #caller_location) -> u32 { return rate; }
 engine :: (rate := RATE) -> int { return rate; }
 integers :: () -> u32 {
@@ -301,6 +310,7 @@ integers :: () -> u32 {
     x += wav(1, LENGTH);
     y: u32 = cast(u32) RATE;
     z: s64 = RATE;
+    v: Long = RATE;   // problem: UNDECIDED INTEGER_CONSTANT
     w: Word = RATE;   // problem: UNDECIDED INTEGER_CONSTANT
     return x + y + cast(u32) (engine(RATE) + z) + LENGTH;
 }

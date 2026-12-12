@@ -42,6 +42,7 @@ Result :: struct {
     unwritten: string;
     linked: string;
     still_a_link, mode_kept, part_left: bool;
+    values_code: s32;
 }
 
 RESULT :: #run,stallable run_commands();
@@ -229,6 +230,25 @@ the_library_of_a_program_that_fails_is_unknown :: (t: *Test) {
     failed := report_text(*report);
     expect(contains(failed, "library\tFails\tunknown\tunknown\n"), failed);
     expect(contains(failed, tprint("failed\t% for %\n", path, OS)), failed);
+} @test
+
+// What differs only for some values is listed apart, and changes neither the verdict nor the exit code, and stops no generator.
+what_differs_for_some_values_is_no_verdict :: (t: *Test) {
+    push_allocator(temp);
+    expect_equal(RESULT.values_code, 0);
+    translation: Translate.Translation;
+    translation.ok = true;
+    array_add(*translation.problems, .{.SOME_VALUES, .MATH_PROCEDURE, 3, "pow"});
+    report: Report;
+    note_file(*report, "/somewhere/libs/Values/module.jai", "", translation);
+    text := report_text(*report);
+    expect(contains(text, "library\tValues\tnothing_found\tnothing_found\n"), text);
+    expect(contains(text, "values\tValues\tmodule\tMATH_PROCEDURE\tmodule.jai:3\tpow\n"), text);
+    expect(!contains(text, "left\tValues"), text);
+    expect_equal(Translate.what_is_left(translation, "module.jai"), "");
+    array_add(*translation.problems, .{.REJECTED, .FORCED_FLOAT, 4, "cast"});
+    left := Translate.what_is_left(translation, "module.jai");
+    expect(contains(left, "module.jai:4: cast") && !contains(left, "pow") && contains(left, ": 1 forms"), left);
 } @test
 
 // Compiling a build program would run it, and end this one when it calls `exit`.
@@ -496,6 +516,9 @@ run_commands :: () -> Result {
     put(tprint("%/one/main.jai", base), ONE_SYSTEM);
     r.one_system_code = run_command_line(.["-quiet", "-no_problems", "-host_only", "-write", tprint("%/one", base)]);
     r.one_system = get(tprint("%/one/main.jai", base));
+
+    put(tprint("%/values/main.jai", base), "f :: (a: float32) -> bool { return a < 1; }\nmain :: () { f(2); }\n");
+    r.values_code = run_command_line(.["-quiet", "-no_problems", "-host_only", tprint("%/values", base)]);
 
     put(tprint("%/shared/tests/a.jai", base), "f :: (c: bool) -> u8 { return (ifx c then 1 else 2) + shared(); }\n");
     put(tprint("%/shared/tests/b.jai", base), "shared :: () -> u8 { return 1; }\n");

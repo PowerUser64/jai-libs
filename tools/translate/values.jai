@@ -316,7 +316,7 @@ note_reach :: (v: *Value_Facts, key: s64, conversion: *Compiler.Code_Cast) {
         if other.kind == .CAST { inner_bits, inner_enum := bits_of(own_type((cast(*Compiler.Code_Cast) other).expression)); if inner_enum right_bits = inner_bits; }
         if left_enum && right_bits > left_bits reach.kind = .ENUM_LOSES;
         if right_enum reach.kind = .ENUM_LOSES;
-    } else if sign == "<<" && left_bits < bits && binary.left.kind != .LITERAL reach.kind = .NARROW;
+    } else if sign == "<<" && left_bits < bits reach.kind = .NARROW;
     found, before := table_find(*v.reaches, key);
     if found && before.kind != reach.kind reach.kind = .DIFFERS;
     note(v, *v.reaches, key, reach);
@@ -468,7 +468,11 @@ rule_cast_reach :: (t: *Translator, at: int, reach: Reach) {
     if !is(s, open, "(") return;
     operand := s.match[open] + 1;
     end := unary_end(s, operand);
-    if !is_bit_operator(s, end) return;   // the brackets are there
+    if !is_bit_operator(s, end) {
+        // With brackets around both, or a cast that takes both in itself.
+        if (reach.kind == .ENUM || reach.kind == .ENUM_LOSES) && is(s, operand, "(") problem(t, .REJECTED, .CAST_REACH, at, "an enum joined with an integer, which isn't taken there: cast the enum by itself, inside the brackets");
+        return;
+    }
     sign := s.tokens[end].text;
     if reach.kind == {
         case .SAME; return;

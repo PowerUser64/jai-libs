@@ -18,10 +18,9 @@ rule_static_ifx :: (t: *Translator, at: int) {
         first -= 1;
         while first > 0 && !is(s, first, ":") && !is(s, first, ";") && !is(s, first, "}") first -= 1;
         first -= 1;
-    } else plain = false;
+    }
     if plain plain = kind_of(s, first) == .WORD && (first == 0 || is(s, first - 1, ";") || is(s, first - 1, "}") || is(s, first - 1, "{") || kind_of(s, first - 1) == .NOTE);
-    // A value that is an `#ifx` itself, or a comment that would come twice or get lost.
-    if plain for at+1..arms.end-1 if is(s, it, "#ifx") || is(s, it, "ifx") plain = false;
+    // A comment would come twice or get lost.
     if plain {
         declaration := slice(s.text, s.tokens[first].start, s.tokens[arms.end].end - s.tokens[first].start);
         if contains(declaration, "//") || contains(declaration, "/*") plain = false;
@@ -268,10 +267,9 @@ rule_type_argument :: (t: *Translator, at: int) {
     if !is(s, at - 1, ")") return;
     open := s.match[at - 1];
     if !is(s, open - 1, "(") && !is(s, open - 1, ",") return;
-    // In a call, and not among parameters.
+    // In a call: a parameter has its name and a colon before its type.
     close := enclosing_close(s, at);
     if close >= s.tokens.count || !is(s, close, ")") || !(kind_of(s, s.match[close] - 1) == .WORD) || is_keyword(s, s.match[close] - 1) return;
-    if is(s, close + 1, "->") || is(s, close + 1, "{") return;
     comma := find_outside_brackets(s, at + 1, close, ",", "{", "=>", "=");
     if is(s, comma, ",") && comma < close problem(t, .REJECTED, .PROCEDURE_TYPE_ARGUMENT, at, "a procedure type as an argument before others: there what follows the comma is read as another result. Give the type a name");
 }

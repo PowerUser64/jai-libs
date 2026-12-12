@@ -80,7 +80,7 @@ listed := float32.[RATE, 2];
 long_number :: (x: float32) -> float32, float64 {
     y := x / 4294967296.0;                     // problem: REJECTED LONG_NUMBER
     z := cast(float32) (x / 4294967296.0);
-    w := x / 48000.0 + x * 0.0001234;
+    w := x / 48000.0 + x * 0.0001234 + x * 8388608.0;
     d := cast(float64) x / 4294967296.0;
     return (y + z + w) * 16777216.0, d;        // problem: REJECTED LONG_NUMBER
 }
@@ -179,7 +179,7 @@ listed := float32.[cast(float32) RATE, 2];
 long_number :: (x: float32) -> float32, float64 {
     y := x / 4294967296.0;                     // problem: REJECTED LONG_NUMBER
     z := cast(float32) (x / 4294967296.0);
-    w := x / 48000.0 + x * 0.0001234;
+    w := x / 48000.0 + x * 0.0001234 + x * 8388608.0;
     d := cast(float64) x / 4294967296.0;
     return (y + z + w) * 16777216.0, d;        // problem: REJECTED LONG_NUMBER
 }

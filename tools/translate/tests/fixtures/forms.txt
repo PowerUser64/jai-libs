@@ -11,6 +11,8 @@ IN_A_SUM :: 1 + #ifx OS == .WINDOWS then 1 else 2;   // problem: REJECTED STATIC
 COMMENTED :: #ifx OS == .WINDOWS /* here */ then 1 else 2;   // problem: REJECTED STATIC_IFX
 a_variable := #ifx OS == .WINDOWS then 1 else 2;   // problem: REJECTED STATIC_IFX
 Holder :: struct { SIZE :: #ifx OS == .WINDOWS then 1 else 2; n: int; }   // problem: REJECTED STATIC_IFX
+Holder_If :: struct { #if OS == .WINDOWS { SIZE :: #ifx CPU == .X64 then 1 else 2; } n: int; }   // problem: REJECTED STATIC_IFX
+#if CPU == .X64 UNDER_PLAIN_IF :: #ifx OS == .WINDOWS then 1 else 2;   // problem: REJECTED STATIC_IFX
 in_a_procedure :: () -> int { INSIDE :: #ifx OS == .WINDOWS then 2 else 2; return #ifx OS == .WINDOWS then INSIDE else 2; }
 #if OS == .WINDOWS DECLARED :: "git.exe"; else DECLARED :: "git";
 
@@ -29,12 +31,14 @@ id_again :: (row: $T) -> Id(T, Key_Of(T).Key) { out: Id(T, Key_Of(T).Key); retur
 // sqlite/c/module.jai:356 and zstd/c/module.jai:76
 Destructor :: #type (p: *void) #c_call;
 Handle :: *void;
+Own_Handle :: #type,distinct *void;
 Small :: #type,distinct u32;
 LIMIT :: 31;
 STATIC :: cast(Destructor) null;   // problem: REJECTED CONSTANT_VALUE
 STATIC_TOO :: cast((p: *void) #c_call) null;   // problem: REJECTED CONSTANT_VALUE
 BRACKETS :: (cast(Destructor) (null));   // problem: REJECTED CONSTANT_VALUE
 NO_HANDLE :: cast(Handle) null;   // problem: UNPROBED CONSTANT_VALUE
+NO_OWN_HANDLE :: cast(Own_Handle) null;   // problem: UNPROBED CONSTANT_VALUE
 NO_POINTER :: cast(*u8) null;   // problem: UNPROBED CONSTANT_VALUE
 MAXIMUM :: cast(s32) (ifx LIMIT < 30 then LIMIT else 30);   // problem: REJECTED CONSTANT_VALUE
 MAXIMUM_TOO : s32 : cast(s32) ifx LIMIT < 30 then LIMIT else 30;   // problem: REJECTED CONSTANT_VALUE
@@ -116,11 +120,13 @@ Options_Of :: struct { CodeModel: CodeModel_Type; }
 // git2/module.jai:4815 and sqlite/orm/json/tests/json.jai:1228: what round 12 showed
 Int_Getter :: #type () -> int;
 takes_type :: (T: Type, text: string, f: () -> int = null) -> int { return text.count; }
+calls :: (f: () -> int, text: string) -> int { return f(); }
 round_12 :: (c: u8) -> int {
     a := cast(string) .[c];   // problem: REJECTED CAST_OF_LIST
     b := cast([] u8) u8.[c];
     n := takes_type(() -> int, "text");   // problem: REJECTED PROCEDURE_TYPE_ARGUMENT
     n += takes_type(Int_Getter, "text");
+    n += calls(() -> int { return 1; }, "text");
     n += takes_type(int, "text", () -> int { return 1; });
     n += takes_type(int, f = () -> int { return 1; }, text = "text");
     return n + a.count + b.count;
@@ -154,6 +160,8 @@ IN_A_SUM :: 1 + #ifx OS == .WINDOWS then 1 else 2;   // problem: REJECTED STATIC
 COMMENTED :: #ifx OS == .WINDOWS /* here */ then 1 else 2;   // problem: REJECTED STATIC_IFX
 a_variable := #ifx OS == .WINDOWS then 1 else 2;   // problem: REJECTED STATIC_IFX
 Holder :: struct { SIZE :: #ifx OS == .WINDOWS then 1 else 2; n: int; }   // problem: REJECTED STATIC_IFX
+Holder_If :: struct { #if OS == .WINDOWS { SIZE :: #ifx CPU == .X64 then 1 else 2; } n: int; }   // problem: REJECTED STATIC_IFX
+#if CPU == .X64 UNDER_PLAIN_IF :: #ifx OS == .WINDOWS then 1 else 2;   // problem: REJECTED STATIC_IFX
 in_a_procedure :: () -> int { INSIDE :: #ifx OS == .WINDOWS then 2 else 2; return #ifx OS == .WINDOWS then INSIDE else 2; }
 #if OS == .WINDOWS DECLARED :: "git.exe"; else DECLARED :: "git";
 
@@ -172,12 +180,14 @@ id_again :: (row: $T) -> Id(T, Key_Of(T).Key) { out: Id(T, Key_Of(T).Key); retur
 // sqlite/c/module.jai:356 and zstd/c/module.jai:76
 Destructor :: #type (p: *void) #c_call;
 Handle :: *void;
+Own_Handle :: #type,distinct *void;
 Small :: #type,distinct u32;
 LIMIT :: 31;
 STATIC :: cast(Destructor) null;   // problem: REJECTED CONSTANT_VALUE
 STATIC_TOO :: cast((p: *void) #c_call) null;   // problem: REJECTED CONSTANT_VALUE
 BRACKETS :: (cast(Destructor) (null));   // problem: REJECTED CONSTANT_VALUE
 NO_HANDLE :: cast(Handle) null;   // problem: UNPROBED CONSTANT_VALUE
+NO_OWN_HANDLE :: cast(Own_Handle) null;   // problem: UNPROBED CONSTANT_VALUE
 NO_POINTER :: cast(*u8) null;   // problem: UNPROBED CONSTANT_VALUE
 MAXIMUM :: cast(s32) (ifx LIMIT < 30 then LIMIT else 30);   // problem: REJECTED CONSTANT_VALUE
 MAXIMUM_TOO : s32 : cast(s32) ifx LIMIT < 30 then LIMIT else 30;   // problem: REJECTED CONSTANT_VALUE
@@ -259,11 +269,13 @@ Options_Of :: struct { CodeModel: CodeModel_Type; }
 // git2/module.jai:4815 and sqlite/orm/json/tests/json.jai:1228: what round 12 showed
 Int_Getter :: #type () -> int;
 takes_type :: (T: Type, text: string, f: () -> int = null) -> int { return text.count; }
+calls :: (f: () -> int, text: string) -> int { return f(); }
 round_12 :: (c: u8) -> int {
     a := cast(string) .[c];   // problem: REJECTED CAST_OF_LIST
     b := cast([] u8) u8.[c];
     n := takes_type(() -> int, "text");   // problem: REJECTED PROCEDURE_TYPE_ARGUMENT
     n += takes_type(Int_Getter, "text");
+    n += calls(() -> int { return 1; }, "text");
     n += takes_type(int, "text", () -> int { return 1; });
     n += takes_type(int, f = () -> int { return 1; }, text = "text");
     return n + a.count + b.count;
