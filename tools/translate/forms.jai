@@ -252,3 +252,26 @@ is_parameter :: (s: *Syntax, open: int, name: string) -> bool {
     for open+1..s.match[open]-1 if is(s, it, "$") && is(s, it + 1, name) return true;
     return false;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// CAST_OF_LIST and PROCEDURE_TYPE_ARGUMENT
+
+// `cast(string) .[a]`. `at` is the `.[`.
+rule_cast_list :: (t: *Translator, at: int) {
+    s := t.syntax;
+    if is(s, at - 1, ")") && is_cast(s, s.match[at - 1]) problem(t, .REJECTED, .CAST_OF_LIST, at, "a cast of a list without a type, .[...]: there it has no type to begin with. Put the values in a variable first");
+}
+
+// `check(t, () -> int, "...")`. `at` is the `->`.
+rule_type_argument :: (t: *Translator, at: int) {
+    s := t.syntax;
+    if !is(s, at - 1, ")") return;
+    open := s.match[at - 1];
+    if !is(s, open - 1, "(") && !is(s, open - 1, ",") return;
+    // In a call, and not among parameters.
+    close := enclosing_close(s, at);
+    if close >= s.tokens.count || !is(s, close, ")") || !(kind_of(s, s.match[close] - 1) == .WORD) || is_keyword(s, s.match[close] - 1) return;
+    if is(s, close + 1, "->") || is(s, close + 1, "{") return;
+    comma := find_outside_brackets(s, at + 1, close, ",", "{", "=>", "=");
+    if is(s, comma, ",") && comma < close problem(t, .REJECTED, .PROCEDURE_TYPE_ARGUMENT, at, "a procedure type as an argument before others: there what follows the comma is read as another result. Give the type a name");
+}

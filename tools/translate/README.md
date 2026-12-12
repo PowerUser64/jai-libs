@@ -201,7 +201,8 @@ In a report, `not_translated_yet` is a library whose only findings are edits tha
 These are wrong there, and no rule finds them. Each `left_out` line of a report names one.
 
 - An integer that isn't a constant and a number in one `ifx`, as `ifx a < b then a else size` with an s64 and an s32. Nobody has seen what it does there.
-- `%`, `*` and `/` after a cast, if that compiler takes them into it, which nothing suggests. Jacket doesn't.
+- `#assert type_of(X)` or `#run f(type_of(X))` in inserted text, after `X := #insert ...` in the same text: "used before its declaration" (round 12, sqlite/orm).
+- An `enum_flags` without a type, which may have another size there (inferred from round 12; round 13 asks).
 - Text: where `formatFloat` rounds a number exactly between two (round 11, audio-plugin).
 - A name that one of our modules shares with a standard one there, other than `Complex` (round 9, dsp beside Math). We can't see which names that compiler's modules have.
 - Linking: an archive that needs something from the C compiler's runtime library, as `__popcountdi2` in blake3 and box2d (round 9).

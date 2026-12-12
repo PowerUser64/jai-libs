@@ -18,14 +18,14 @@ joined :: (more: u32) -> u32 {
     flags |= cast(u32) Flags.A | .B;
     return flags & cast(u32) ~Flags.C ^ cast(u32) Flags.A ^ 1;
 }
-// libs/midi/message.jai:146, libs/testkit/files.jai:168 and probe cast_before_shift
+// libs/testkit/files.jai:168 and probe cast_before_shift. The rest is read the same way on both (probe cast_reach)
 shifted :: (a: u64, b: u8, c: s32, bytes: [] u8) -> u64 {
     sum := 0;
     sum += cast(u8) a >> 56;
     sum += cast(u8) a & 0x7F;
-    sum += cast,trunc(u8) a ^ 0xFF00 | 1;   // the same on both, as `|` is known to be taken in: only the first sign counts
+    sum += cast,trunc(u8) a ^ 0xFF00 | 1;
     sum += cast(u32) c & 0xFF;
-    sum += cast(s64) b & 0x7F;       // makes no difference
+    sum += cast(s64) b & 0x7F;
     sum += cast(s64) b >> 1;
     sum += cast(u32) a / 256;        // not taken in
     sum += (cast(u32) a) >> 8;
@@ -140,6 +140,23 @@ built :: () -> bool {
     return b.initialized;   // problem: MISSING JACKET_ONLY
 }
 
+// ffmpeg/module.jai:815, sqlite/orm/tests/extras.jai:746 and sqlite/orm/transaction_check.jai:471: what round 12 showed
+Number_Or_Text :: union { n: int; text: string; }
+Base :: struct { n: int; }
+Derived :: struct { using #as base: Base; m: int; }
+round_12 :: (margin: float64, n: int, b: *Base, d: *Derived) -> bool {
+    x := max(1, margin * 2);   // problem: REJECTED MIXED_ARGUMENTS
+    x += max(1.0, margin * 2) + max(margin, 1) + max(1, n);
+    u: Number_Or_Text = .{n = 5};   // problem: REJECTED UNION_LITERAL
+    v := Number_Or_Text.{n = 5};   // problem: REJECTED UNION_LITERAL
+    w: Number_Or_Text;
+    w.n = 5;
+    s: Base = .{n = 5};
+    if d == b return true;   // problem: REJECTED OTHER_POINTER
+    if b == b || d == null || (cast(*Base) d) == b return true;
+    return x > 100;   // problem: SOME_VALUES NAN_COMPARISON
+}
+
 check :: () -> bool {
     if joined(8) == 0 return false;
     if shifted(0x1234, 3, 5, u8.[1, 2]) == 0 return false;
@@ -171,14 +188,14 @@ joined :: (more: u32) -> u32 {
     flags |= cast(u32) Flags.A | .B;
     return flags & (cast(u32) ~Flags.C) ^ cast(u32) Flags.A ^ 1;
 }
-// libs/midi/message.jai:146, libs/testkit/files.jai:168 and probe cast_before_shift
+// libs/testkit/files.jai:168 and probe cast_before_shift. The rest is read the same way on both (probe cast_reach)
 shifted :: (a: u64, b: u8, c: s32, bytes: [] u8) -> u64 {
     sum := 0;
-    sum += cast(u8) (a >> 56);
-    sum += cast(u8) (a & 0x7F);
-    sum += cast,trunc(u8) a ^ 0xFF00 | 1;   // the same on both, as `|` is known to be taken in: only the first sign counts
+    sum += cast(u8) a >> 56;
+    sum += cast(u8) a & 0x7F;
+    sum += cast,trunc(u8) a ^ 0xFF00 | 1;
     sum += cast(u32) c & 0xFF;
-    sum += cast(s64) b & 0x7F;       // makes no difference
+    sum += cast(s64) b & 0x7F;
     sum += cast(s64) b >> 1;
     sum += cast(u32) a / 256;        // not taken in
     sum += (cast(u32) a) >> 8;
@@ -188,7 +205,7 @@ shifted :: (a: u64, b: u8, c: s32, bytes: [] u8) -> u64 {
     sum += cast(u16) 1 << b;
     return cast(u64) sum;
 }
-reach_of_any :: (a: $T) -> u8 { return cast,trunc(u8) (a >> 8); }
+reach_of_any :: (a: $T) -> u8 { return cast,trunc(u8) a >> 8; }
 
 // llvm-faust/tests/builders.jai:300
 forced :: (f: float32, d: float64, n: u32, e: Flags) -> bool {
@@ -291,6 +308,23 @@ built :: () -> bool {
     b: String_Builder;
     defer free_buffers(*b);
     return b.initialized;   // problem: MISSING JACKET_ONLY
+}
+
+// ffmpeg/module.jai:815, sqlite/orm/tests/extras.jai:746 and sqlite/orm/transaction_check.jai:471: what round 12 showed
+Number_Or_Text :: union { n: int; text: string; }
+Base :: struct { n: int; }
+Derived :: struct { using #as base: Base; m: int; }
+round_12 :: (margin: float64, n: int, b: *Base, d: *Derived) -> bool {
+    x := max(1, margin * 2);   // problem: REJECTED MIXED_ARGUMENTS
+    x += max(1.0, margin * 2) + max(margin, 1) + max(1, n);
+    u: Number_Or_Text = .{n = 5};   // problem: REJECTED UNION_LITERAL
+    v := Number_Or_Text.{n = 5};   // problem: REJECTED UNION_LITERAL
+    w: Number_Or_Text;
+    w.n = 5;
+    s: Base = .{n = 5};
+    if d == b return true;   // problem: REJECTED OTHER_POINTER
+    if b == b || d == null || (cast(*Base) d) == b return true;
+    return x > 100;   // problem: SOME_VALUES NAN_COMPARISON
 }
 
 check :: () -> bool {

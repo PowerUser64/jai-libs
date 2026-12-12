@@ -113,6 +113,19 @@ CodeModel :: enum u8 { SMALL; }
 CodeModel_Type :: CodeModel;
 Options_Of :: struct { CodeModel: CodeModel_Type; }
 
+// git2/module.jai:4815 and sqlite/orm/json/tests/json.jai:1228: what round 12 showed
+Int_Getter :: #type () -> int;
+takes_type :: (T: Type, text: string, f: () -> int = null) -> int { return text.count; }
+round_12 :: (c: u8) -> int {
+    a := cast(string) .[c];   // problem: REJECTED CAST_OF_LIST
+    b := cast([] u8) u8.[c];
+    n := takes_type(() -> int, "text");   // problem: REJECTED PROCEDURE_TYPE_ARGUMENT
+    n += takes_type(Int_Getter, "text");
+    n += takes_type(int, "text", () -> int { return 1; });
+    n += takes_type(int, f = () -> int { return 1; }, text = "text");
+    return n + a.count + b.count;
+}
+
 TEXT :: #string END
 A :: #ifx x then 1 else 2; @json(a b) -9223372036854775808
 END
@@ -242,6 +255,19 @@ inverse_of_one :: (frames: Frames(Complex_Number(float32))) -> int { return fram
 CodeModel :: enum u8 { SMALL; }
 CodeModel_Type :: CodeModel;
 Options_Of :: struct { CodeModel: CodeModel_Type; }
+
+// git2/module.jai:4815 and sqlite/orm/json/tests/json.jai:1228: what round 12 showed
+Int_Getter :: #type () -> int;
+takes_type :: (T: Type, text: string, f: () -> int = null) -> int { return text.count; }
+round_12 :: (c: u8) -> int {
+    a := cast(string) .[c];   // problem: REJECTED CAST_OF_LIST
+    b := cast([] u8) u8.[c];
+    n := takes_type(() -> int, "text");   // problem: REJECTED PROCEDURE_TYPE_ARGUMENT
+    n += takes_type(Int_Getter, "text");
+    n += takes_type(int, "text", () -> int { return 1; });
+    n += takes_type(int, f = () -> int { return 1; }, text = "text");
+    return n + a.count + b.count;
+}
 
 TEXT :: #string END
 A :: #ifx x then 1 else 2; @json(a b) -9223372036854775808

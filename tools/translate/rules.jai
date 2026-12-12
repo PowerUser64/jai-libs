@@ -146,8 +146,7 @@ Rule :: enum u8 {
     // `cast(u32) E.A | cast(u32) E.B` -> `(cast(u32) E.A) | cast(u32) E.B`. A cast takes in the `|` and `<<` that follow, on both compilers: there the enum then meets an integer. Round 11, probes
     // joined_flags_*, and git2/module.jai:1690: "Type mismatch. Type wanted: transport_flags; type given: u32." The result passes there (same probes). The brackets change nothing as long as the integer
     // has no more bits than the enum: if it may, it's reported.
-    // `cast(u8) a >> 8` and `cast(u8) a & 0x7F`, where the cast makes fewer bits, or a sign -> `cast(u8) (a >> 8)`. Jacket takes `>>`, `&` and `^` into the cast too. Whether the official compiler does wasn't
-    // asked, but with brackets there's only one way to read it.
+    // `&`, `^`, `>>` and `<<` are taken in too, and `%`, `+`, `-`, `*` and `/` aren't, on both (round 12, probe cast_reach). So nothing else differs.
     // `cast(u64) a << 9` with a u8: the shift comes first, in 8 bits, on both (probe cast_before_shift gives 0). It's reported, as hardly anybody means that.
     // By the compiler for the types, and tokens for the brackets.
     CAST_REACH;
@@ -172,7 +171,7 @@ Rule :: enum u8 {
     FOREIGN_NAME;
 
     // `-9223372036854775808` -> `(-9223372036854775807 - 1)`. Round 11, ffmpeg/c/module.jai:18: "the bounds check failed. Number must be in [-9223372036854775808, 9223372036854775807], but it was
-    // 9223372036854775808": the number is checked before its minus. By tokens.
+    // 9223372036854775808": the number is checked before its minus. The result passes (round 12, probe lowest_s64_subtracted). By tokens.
     SMALLEST_NUMBER;
 
     // `for_expansion :: (e: Each($T), ...)`, by value, where the struct has parameters: reported. Round 11, probe code_struct_parameter: "Mismatching levels of indirection. Type wanted: Each(...); type given:
@@ -192,7 +191,7 @@ Rule :: enum u8 {
     // reason is inferred. By tokens.
     NESTED_PARAMETERS;
 
-    // `cast,force(u32) f`, between a float and an integer: reported. Round 11, llvm-faust/tests/builders.jai:300: it gives 0 for 0.1, so it converts the number, where Jacket takes the bits. `(cast(*u32) *f).*`
+    // `cast,force(u32) f`, between a float and an integer: reported. Round 11, llvm-faust/tests/builders.jai:300: it gives 0 for 0.1, where Jacket takes the bits. It converts the number (round 12, probe cast_force_float: 2 for 2.5). `(cast(*u32) *f).*`
     // takes the bits on both (probes nan_*), but needs a variable. By the compiler.
     FORCED_FLOAT;
 
@@ -211,6 +210,22 @@ Rule :: enum u8 {
     // soloud/tests/render.jai:912: "Number signedness mismatch. Type wanted: u32; type given: s64." The result compiled there in round 11. Why that constant, is inferred: many others become what is wanted
     // there, as BLAKE3_OUT_LEN in blake3, MIDI_EVENT in lv2 and those of clap, font and opus, and RATE is the only one that such a declaration uses. By the compiler.
     INTEGER_CONSTANT;
+
+    // `cast(string) .[c]`: reported. Round 12, git2/module.jai:4815: "Attempt to match a unary '.' literal, that is not a struct, to a struct type." By tokens.
+    CAST_OF_LIST;
+
+    // `check(t, () -> int, "...")`: reported. Round 12, sqlite/orm/json/tests/json.jai:1228: "In the Type slot of a declaration, we need a constant Type, but we got an expression of type 'string'". That the string is
+    // read as a second result is inferred. By tokens.
+    PROCEDURE_TYPE_ARGUMENT;
+
+    // `live: union { a: int; } = .{a = 5};`: reported. Round 12, sqlite/orm/tests/extras.jai:746: "Struct literals cannot be used to provide values for untagged unions." By the compiler.
+    UNION_LITERAL;
+
+    // `max(1, margin * 2)` with a float64: reported. Round 12, ffmpeg/module.jai:815: "Procedure call did not match any of the possible overloads", "(s64/literal, float64)". By the compiler.
+    MIXED_ARGUMENTS;
+
+    // `using_node == node`, a *Code_Using and a *Code_Node: reported. Round 12, sqlite/orm/transaction_check.jai:471: "Type wanted: *Code_Using; type given: *Code_Node". By the compiler.
+    OTHER_POINTER;
 
     // Modules, names, notes and operators that only Jacket has: reported. Entries 16, 20, 23, 24, 26, 27, 28 and 29.
     JACKET_ONLY;
@@ -433,6 +448,8 @@ apply_rules :: (t: *Translator) {
                 case "(";
                     if may_be_parameters(s, i) { rule_named_like_type(t, i); read_procedure(t, i); }
                 case "!="; rule_nan(t, i);
+                case ".["; rule_cast_list(t, i);
+                case "->"; rule_type_argument(t, i);
                 case "<<<="; #through;
                 case ">>>=";
                     problem(t, .PROBABLY_MISSING, .JACKET_ONLY, i, tprint("the operator % is Jacket's (entry 24)", token.text));

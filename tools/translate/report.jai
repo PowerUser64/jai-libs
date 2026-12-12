@@ -45,7 +45,7 @@ NOT_DECIDED_BY_TEXT :: string.[
     "TYPE_CAST: what is cast to Type",
     "FORMAT_ARGUMENTS: whose tprint or print is called",
     "LIBRARY_NAME: which systems load a file",
-    "CAST_REACH, FORCED_FLOAT, FLOAT32_CONSTANT, FLOAT_IFX, MATH_PROCEDURE and INTEGER_CONSTANT: the types (those aren't reported at all)",
+    "CAST_REACH, FORCED_FLOAT, FLOAT32_CONSTANT, FLOAT_IFX, MATH_PROCEDURE, INTEGER_CONSTANT, UNION_LITERAL, MIXED_ARGUMENTS and OTHER_POINTER: the types (those aren't reported at all)",
     "CONSTANT_VALUE: what is a procedure type",
     "INTEGER_TO_FLOAT: where an integer is given and a float wanted (those aren't reported at all)",
     "LONG_NUMBER: what is a float32 (those aren't reported at all)",

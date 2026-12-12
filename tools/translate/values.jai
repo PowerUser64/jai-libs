@@ -15,6 +15,9 @@ Value_Facts :: struct {
     comparisons: Table(s64, Comparison);    // by the place where a comparison of floats starts
     math: Table(s64, string);               // by the place of a call: the name of a procedure of Math's, and "sqrt32" for a float32's sqrt
     integers: Table(s64, Integer_Constant); // by the place of a constant that is an s64 there and something else here
+    union_literals: Table(s64, bool);       // by the place of a struct literal that is a union's value
+    mixed_arguments: Table(s64, string);    // by the place of a call of max, min or clamp: its name, if the first argument is a whole number and another a float
+    other_pointers: Table(s64, bool);       // by the place where a comparison starts of pointers to two different structs
     missing_members: Table(s64, string);    // by the place of an expression: a member that only Jacket's library has
 }
 
@@ -22,14 +25,12 @@ Pointed :: enum u8 { UNKNOWN; PROCEDURE; POINTER; OTHER; }
 
 Reach :: struct {
     kind: enum u8 {
-        SAME;        // the types are such that it makes no difference what the cast takes in
-        NUMBERS;     // it would make a difference
+        SAME;        // nothing to say
         NARROW;      // a shift in fewer bits than the cast has
         ENUM;        // an enum with an integer
         ENUM_LOSES;  // the same, where the integer may have more bits than the enum
         DIFFERS;     // not the same in all programs
     };
-    last: s64;       // the place where the expression ends
 }
 
 Comparison :: enum u8 {
@@ -123,6 +124,7 @@ note_values :: (facts: *Facts, node: *Compiler.Code_Node, system: int) {
                     if is_float(binary.left.type) && is_float(binary.right.type) && !table_find_pointer(*f.values.comparisons, key) note(v, *v.comparisons, key, ifx sign == "!=" then Comparison.UNEQUAL_VALUE else .ORDERED_VALUE);
                     #through;
                 case "==";
+                    if points_to_struct(binary.left) && points_to_struct(binary.right) && points_to_struct(binary.left) != points_to_struct(binary.right) note(v, *v.other_pointers, key, true);
                     note_integer(f, binary.left, .COMPARED, system);
                     note_integer(f, binary.right, .COMPARED, system);
                 case "="; note_integer(f, binary.right, .ASSIGNMENT, system);
@@ -154,6 +156,10 @@ note_values :: (facts: *Facts, node: *Compiler.Code_Node, system: int) {
             called := call.resolved_procedure_expression;
             if !called || called.kind != .PROCEDURE_HEADER || !called.enclosing_load || !is_standard(called.enclosing_load.fully_pathed_filename) return;
             name := (cast(*Compiler.Code_Procedure_Header) called).name;
+            arguments := call.arguments_unsorted;
+            if (name == "max" || name == "min" || name == "clamp") && is_float(node.type) && arguments.count > 1 && arguments[0].expression && arguments[0].expression.kind == .LITERAL && !is_point_number(arguments[0].expression) {
+                for arguments if it_index && it.expression && it.expression.kind != .LITERAL && is_float(own_type(it.expression)) note(v, *v.mixed_arguments, key, copy_string(name));
+            }
             if name == "sqrt" && is_float(node.type) || number_type(node.type) == "float64" && (name == "pow" || name == "atan2" || name == "exp") {
                 note(v, *v.math, key, ifx name == "sqrt" && look(node.type).runtime_size == 4 then "sqrt32" else copy_string(name));
             }
@@ -176,6 +182,7 @@ note_values :: (facts: *Facts, node: *Compiler.Code_Node, system: int) {
 
         case .LITERAL;
             literal := cast(*Compiler.Code_Literal) node;
+            if literal.value_type == .STRUCT && literal.type && look(literal.type).type == .STRUCT && ((cast(*Type_Info_Struct) look(literal.type)).textual_flags & .UNION) note(v, *v.union_literals, key, true);
             if literal.value_type == .STRUCT && literal.struct_literal_info for literal.struct_literal_info.arguments note_integer(f, it, .MEMBER, system);
             if literal.value_type == .ARRAY && literal.array_literal_info for literal.array_literal_info.array_members note_integer(f, it, .MEMBER, system);
     }
@@ -274,14 +281,18 @@ is_rounded_constant :: (declaration: *Compiler.Code_Declaration) -> bool {
     return true;
 }
 
-bits_of :: (type: *Type_Info) -> int, signed: bool, is_enum: bool {
-    if !look(type) return 0, false, false;
-    if look(type).type == .INTEGER return look(type).runtime_size * 8, (cast(*Type_Info_Integer) look(type)).signed, false;
-    if look(type).type == .ENUM {
-        internal := (cast(*Type_Info_Enum) look(type)).internal_type;
-        return look(type).runtime_size * 8, internal && internal.signed, true;
-    }
-    return 0, false, false;
+// The struct that the expression's own type points to, or null.
+points_to_struct :: (node: *Compiler.Code_Node) -> *Type_Info {
+    type := own_type(node);
+    if !type || look(type).type != .POINTER return null;
+    to := (cast(*Type_Info_Pointer) look(type)).pointer_to;
+    return ifx to && look(to).type == .STRUCT then to else null;
+}
+
+// 0 for what is neither an integer nor an enum.
+bits_of :: (type: *Type_Info) -> int, is_enum: bool {
+    if !type || look(type).type != .INTEGER && look(type).type != .ENUM return 0, false;
+    return look(type).runtime_size * 8, look(type).type == .ENUM;
 }
 
 note_reach :: (v: *Value_Facts, key: s64, conversion: *Compiler.Code_Cast) {
@@ -293,27 +304,19 @@ note_reach :: (v: *Value_Facts, key: s64, conversion: *Compiler.Code_Cast) {
     if !shift && sign != "|" && sign != "&" && sign != "^" return;
 
     reach: Reach;
-    reach.last = place(conversion.l1, conversion.c1);
-    bits, signed := bits_of(conversion.type);
-    left_bits, left_signed, left_enum := bits_of(own_type(binary.left));
-    right_bits, right_signed, right_enum := bits_of(own_type(binary.right));
+    bits := bits_of(conversion.type);
+    left_bits, left_enum := bits_of(own_type(binary.left));
+    right_bits, right_enum := bits_of(own_type(binary.right));
     if !bits || !left_bits return;
     plain_right := binary.right.kind == .LITERAL;
     if left_enum != right_enum && !shift && !plain_right {
         reach.kind = .ENUM;
         // `cast(u32) E.B` has no more bits than the enum has.
         other := ifx left_enum then binary.right else binary.left;
-        if other.kind == .CAST { inner_bits, _, inner_enum := bits_of(own_type((cast(*Compiler.Code_Cast) other).expression)); if inner_enum right_bits = inner_bits; }
+        if other.kind == .CAST { inner_bits, inner_enum := bits_of(own_type((cast(*Compiler.Code_Cast) other).expression)); if inner_enum right_bits = inner_bits; }
         if left_enum && right_bits > left_bits reach.kind = .ENUM_LOSES;
         if right_enum reach.kind = .ENUM_LOSES;
-    } else if left_enum && plain_right && !shift reach.kind = .SAME;
-    else if sign == "<<" reach.kind = ifx left_bits < bits && binary.left.kind != .LITERAL then .NARROW else .SAME;
-    else if binary.left.kind == .LITERAL reach.kind = .SAME;
-    else if sign != "|" {
-        // Nothing is lost where an unsigned number gets more bits.
-        loses := bits < left_bits || signed != left_signed && (left_signed || bits == left_bits);
-        if loses reach.kind = .NUMBERS;
-    }
+    } else if sign == "<<" && left_bits < bits && binary.left.kind != .LITERAL reach.kind = .NARROW;
     found, before := table_find(*v.reaches, key);
     if found && before.kind != reach.kind reach.kind = .DIFFERS;
     note(v, *v.reaches, key, reach);
@@ -438,6 +441,14 @@ rule_values :: (t: *Translator, at: int) {
         problem(t, .SOME_VALUES, .MATH_PROCEDURE, at, what);
     }
 
+    if table_find_pointer(*v.union_literals, key) && (is(s, at, ".{") || kind_of(s, at) == .WORD) problem(t, .REJECTED, .UNION_LITERAL, at, "a struct literal as the value of a union: declare a variable and set the member");
+
+    is_mixed, called := table_find(*v.mixed_arguments, key);
+    if is_mixed && !table_find_pointer(*t.all_facts.own, called)
+        problem(t, .REJECTED, .MIXED_ARGUMENTS, at, tprint("% of a whole number and a float matches none of its overloads there: write the number with a point, as 1.0", called));
+
+    if table_find_pointer(*v.other_pointers, key) problem(t, .REJECTED, .OTHER_POINTER, at, "pointers to two different structs are compared, which only Jacket takes where one is in the other with #as: cast one side");
+
     is_missing, member := table_find(*v.missing_members, key);
     if is_missing problem(t, .MISSING, .JACKET_ONLY, at, tprint("String_Builder has no member % there (entry 66): keep a bool of your own", member));
 
@@ -467,13 +478,7 @@ rule_cast_reach :: (t: *Translator, at: int, reach: Reach) {
         case .ENUM_LOSES;
             problem(t, .REJECTED, .CAST_REACH, at, tprint("the cast takes in both sides of the %, which are an enum and an integer: put brackets around the cast and the enum", sign));
         case .DIFFERS;
-            problem(t, .UNDECIDED, .CAST_REACH, at, tprint("the cast takes in both sides of the % here, and it isn't known whether it does there, or takes an enum with an integer: put brackets where they're meant", sign));
-        case .NUMBERS;
-            last := operand;
-            while last < s.tokens.count && place(s.tokens[last].line, s.tokens[last].column) < reach.last last += 1;
-            edit(t, .CAST_REACH, s.tokens[operand].start, s.tokens[operand].start, "(");
-            edit(t, .CAST_REACH, s.tokens[last - 1].end, s.tokens[last - 1].end, ")");
-            changed(t, .CAST_REACH, at, tprint("cast(T) a % b -> cast(T) (a % b), as Jacket reads it", sign, sign));
+            problem(t, .UNDECIDED, .CAST_REACH, at, tprint("the cast takes in both sides of the %, which may be an enum and an integer, depending on the program: put brackets where they're meant", sign));
     }
 }
 
