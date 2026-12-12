@@ -12,6 +12,11 @@ above :: (x: float64, limit: float64) -> bool {
     return false;
 }
 
+// a == b handed on, which is false with a NaN. `if a == b` by itself is true with one on the official compiler.
+equals :: (a: float64, b: float64) -> bool {
+    return a == b;
+}
+
 // The larger of the two, or a NaN if either is one: for the worst of many, which then stays a NaN.
 worse :: (a: $T, b: T) -> T {
     if !(a == a) return a;

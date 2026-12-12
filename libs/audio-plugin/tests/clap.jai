@@ -181,7 +181,7 @@ minus_six_db_halves_the_signal :: () {
 
     // At its default of 0 dB the output is the input, exactly.
     expect(process(plugin, .[left, right], .[out_left, out_right]));
-    for 0..255 if out_left[it] != left[it] || out_right[it] != right[it] { expect(false, tprint("0 dB changed sample %", it)); break; }
+    for 0..255 if !(out_left[it] == left[it]) || !(out_right[it] == right[it]) { expect(false, tprint("0 dB changed sample %", it)); break; }
 
     set_param(plugin, GAIN_PARAM, -6.0206);
     expect(process(plugin, .[left, right], .[out_left, out_right]));
@@ -418,9 +418,9 @@ denormals_flush_inside_the_plugin_only :: () {
     expect_equal(AP.float_mode() & AP.AUDIO_FLOAT_FLAGS, before & AP.AUDIO_FLOAT_FLAGS);
     expect(AP.AUDIO_FLOAT_FLAGS != 0);
     zeros := 0;
-    for output if it == 0 zeros += 1;
+    for output if equals(it, 0) zeros += 1;
     expect_equal(zeros, 64, "denormals came out of the plugin");
     // Here, with the host's mode, the same multiplication keeps the denormal.
     one := 1.0;
-    expect(tiny * cast(float) one != 0);
+    expect(above(abs(tiny * cast(float) one), 0));
 }

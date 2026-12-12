@@ -71,8 +71,8 @@ IMPULSE_AT :: 10;
 impulse_lands_at :: (out: [] float) -> int {
     at := -1;
     for out {
-        if it == 0 continue;
-        if it == 1 && at < 0 { at = it_index; continue; }
+        if equals(it, 0) continue;
+        if equals(it, 1) && at < 0 { at = it_index; continue; }
         return -2;
     }
     return at;
@@ -97,7 +97,7 @@ clap_reports_latency :: () {
         assert(plugin_error == "", "%", plugin_error);
         latency, ok := latency(plugin);
         expect(ok, "Delay.clap has no latency extension");
-        expected := ifx rate == 48000 then 48 else 44;
+        expected := ifx rate == 48000 then 48 else 44;      // no NaN: the loop's own rates
         expect_equal(latency, expected);
         input := impulse(256);
         output: [2] [] float;
@@ -126,7 +126,7 @@ vst3_reports_latency :: () {
         plugin, plugin_error := create_plugin(*library, library.classes[0].cid, rate, 256);
         defer close(*plugin);
         assert(plugin_error == "", "%", plugin_error);
-        expected := ifx rate == 48000 then 48 else 44;
+        expected := ifx rate == 48000 then 48 else 44;      // no NaN: the loop's own rates
         expect_equal(latency(plugin), expected);
         input := impulse(256);
         output: [2] [] float;
@@ -151,7 +151,7 @@ au_reports_latency :: () {
         unit, error := open_au(path, rate, 256);
         defer close(*unit);
         assert(error == "", "%", error);
-        expected := ifx rate == 48000 then 48 else 44;
+        expected := ifx rate == 48000 then 48 else 44;      // no NaN: the loop's own rates
         seconds, status := latency(unit);
         expect_equal(status, 0);
         // Seconds, so compare in samples: exact up to the division's rounding.

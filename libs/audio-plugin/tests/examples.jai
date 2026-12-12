@@ -221,7 +221,7 @@ synth_notes_start_and_stop_on_their_samples :: () {
     expect(silent_before, "the synth sounded before the note's sample");
     // The sine starts at phase 0 on sample 100, so sample 101 is sin(2 pi 440 / 48000).
     expect(out[100] == 0 && below(abs(out[101] - sin(TAU64 * 440 / SR)), 1.0e-6), tprint("samples 100 and 101 are % and %", out[100], out[101]));
-    expect(out[299] != 0, "the note stopped early");
+    expect(above(abs(out[299]), 0), "the note stopped early");
     silent_after := true;
     for 300..BLOCK - 1 if out[it] != 0 silent_after = false;
     expect(silent_after, "the synth sounded after the note off's sample");

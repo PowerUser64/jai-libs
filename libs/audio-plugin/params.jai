@@ -221,9 +221,11 @@ clamp_param :: (param: Param_Info, value: float64) -> float64 {
 ramp_value :: (param: Param_Info, start: float64, end: float64, fraction: float64) -> float64 #no_context {
     if fraction <= 0 return start;
     if fraction >= 1 return end;
+    if !(start == start) return start;
+    if !(end == end) return end;
     a, b := start, end;
-    if a == a && !is_number(a) a = ifx a > 0 then param.max else param.min;
-    if b == b && !is_number(b) b = ifx b > 0 then param.max else param.min;
+    if !is_number(a) a = ifx a > 0 then param.max else param.min;
+    if !is_number(b) b = ifx b > 0 then param.max else param.min;
     return a + (b - a) * fraction;
 } @UseResult
 

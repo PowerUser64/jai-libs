@@ -169,7 +169,7 @@ bitmap_text_renders_as_before :: (t: *Test) {
         defer { destroy_editor(e); destroy_instance(instance); }
         e.ui.text_style = .BITMAP;
         render(e);
-        expect_golden(e.canvas, ifx scale == 1 then "generic_editor_bitmap" else "generic_editor_2x_bitmap");
+        expect_golden(e.canvas, ifx scale == 1 then "generic_editor_bitmap" else "generic_editor_2x_bitmap");      // no NaN: the loop's own scales
     }
     custom := make_plugin_class(Custom_Tester);
     host: Fake_Host;
@@ -189,7 +189,8 @@ generic_editor_renders_at_one_and_a_half :: (t: *Test) {
     defer { destroy_editor(e); destroy_instance(instance); }
     render(e);
     expect_golden(e.canvas, "generic_editor_1_5x");
-    expect(label_width(*e.ui, "Gain") > 15 && label_width(*e.ui, "Gain") < 30, tprint("%", label_width(*e.ui, "Gain")));
+    width := label_width(*e.ui, "Gain");
+    expect(above(width, 15) && below(width, 30), tprint("%", width));
 } @test
 
 press :: (e: *Editor, x: float64, y: float64, time := 0) { ev := Ui_Event.{kind = .PRESS, x = x, y = y, time_ms = time}; render(e, *ev); }

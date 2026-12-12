@@ -127,7 +127,7 @@ custom_editor_renders_at_each_scale :: (t: *Test) {
         h := cast(int) floor(110 * scale + 0.5);
         expect(e.canvas.width == w && e.canvas.height == h, tprint("at % the canvas is % x %", scale, e.canvas.width, e.canvas.height));
         render(e);
-        expect_golden(e.canvas, ifx scale == 1.25 then "custom_editor_1_25x" else ifx scale == 1.5 then "custom_editor_1_5x" else "custom_editor_2x");
+        expect_golden(e.canvas, ifx scale == 1.25 then "custom_editor_1_25x" else ifx scale == 1.5 then "custom_editor_1_5x" else "custom_editor_2x");      // no NaN: the loop's own scales
     }
 } @test
 

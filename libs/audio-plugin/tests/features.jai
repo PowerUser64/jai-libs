@@ -361,13 +361,14 @@ a_ramp_keeps_the_end_that_is_a_number :: (t: *Test) {
         got := FC.ramp_value(param, start, end, fraction);
         expect(same_bits(got, want), tprint("% to %, at %: %, want %", start, end, fraction, got, want), loc = loc);
     }
-    for float64.[0, 1] value(param, -10, 10, it, ifx it == 0 then -10.0 else 10.0);
+    value(param, -10, 10, 0, -10);
+    value(param, -10, 10, 1, 10);
     value(param, -10, 10, 0.25, -5);
     // An ordinary ramp whose end is missed if the float32 ends are subtracted as float32.
     start: float32 = -29.969976;
     end: float32 = 6.423691;
     rounded := end - start;
-    expect(start + rounded != end, "these ends show nothing: float32 gets there too");
+    expect(!(start + rounded == end), "these ends show nothing: float32 gets there too");
     value(param, start, end, 1, end);
     value(param, 100, 0, 0.5, 50);              // beyond the range: the ramp keeps its slope, and is clamped later
     inf, minus_inf := not_a_number(2), not_a_number(3);
@@ -388,6 +389,18 @@ a_ramp_keeps_the_end_that_is_a_number :: (t: *Test) {
         between = FC.ramp_value(param, -20, nan, 0.5);
         expect(!(between == between), "a NaN at the end gives a value on the way");
     }
+} @test
+
+a_nan_fails_the_tests_own_comparisons :: (t: *Test) {
+    zero: float64 = 0;
+    nan := zero / zero;
+    expect(!below(nan, 1) && !below(1, nan) && !above(nan, 1) && !above(1, nan));
+    expect(below(1, 2) && !below(2, 2) && above(2, 1) && !above(2, 2));
+    expect(!equals(nan, nan) && !equals(nan, 0) && !equals(0, nan) && equals(2, 2) && !equals(1, 2));
+    expect(worse(1.0, 2.0) == 2 && worse(2.0, 1.0) == 2);
+    // A NaN stays, whatever comes after it.
+    worst := worse(worse(zero, nan), 1);
+    expect(!(worst == worst));
 } @test
 
 Event_Log :: struct {
@@ -435,7 +448,7 @@ the_event_hook_never_sees_a_nan :: (t: *Test) {
     }
     // Finite, but outside what events.jai says: the range's end.
     for float64.[1.0e300, -1.0e300] {
-        high := it > 0;
+        high := it_index == 0;
         l.count = 0;
         run_block(instance, events = .[.{kind = .NOTE_ON, note = .{key = 60, velocity = it}}]);
         expect(same_bits(l.events[0].note.velocity, ifx high then 1.0 else 0.0), tprint("%", l.events[0].note.velocity));
@@ -648,7 +661,8 @@ a_small_negative_value_has_no_minus_sign :: (t: *Test) {
     expect(FC.param_to_text(p, -6.0206) == "-6.02 dB");
     expect(FC.param_to_text(p, 0.001) == "0.00 dB");
     v, ok := FC.text_to_param(p, FC.param_to_text(p, -0.001));
-    expect(ok && v == 0 && 1 / v > 0, "reads back as positive zero");
+    expect(ok && v == 0, "doesn't read back as zero");
+    expect(same_bits(v, 0), "reads back as negative zero");
 } @test
 
 // ---- The editor: passes that keep coming, a group's headings, and controls of the plugin's own.

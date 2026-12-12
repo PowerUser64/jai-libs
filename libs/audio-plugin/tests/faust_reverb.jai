@@ -143,8 +143,8 @@ t60_range :: (f: float64, crossover: float64, damping: float64, t60dc: float64, 
     lo, hi: float64 = FLOAT64_MAX, 0;
     for edge: float64.[f / sqrt(2.0), f, f * sqrt(2.0)] for i: 0..7 {
         t := t60_of_loop(i, edge, crossover, damping, t60dc, t60m);
-        lo = min(lo, t);
-        hi = max(hi, t);
+        lo = -worse(-lo, -t);      // the smaller one
+        hi = worse(hi, t);
     }
     return lo, hi;
 }
@@ -248,7 +248,7 @@ reverb_is_dry_at_mix_0 :: () {
     left, right := noise(48000, 1), noise(48000, 2);
     out := run(plugin, left, right);
     same := true;
-    for 0..left.count - 1 if out.left[it] != left[it] || out.right[it] != right[it] { same = false; break; }
+    for 0..left.count - 1 if !(out.left[it] == left[it]) || !(out.right[it] == right[it]) { same = false; break; }
     expect(same, "at mix 0 the output isn't the input");
 }
 
@@ -267,12 +267,12 @@ reverb_has_no_dry_signal_at_mix_100 :: () {
     set_param(plugin, param(plugin, "Pre-delay"), 100);
     long := run(plugin, impulse(24000), impulse(24000));
     first := -1;
-    for short.left if it != 0 || short.right[it_index] != 0 { first = it_index; break; }
+    for short.left if !(it == 0) || !(short.right[it_index] == 0) { first = it_index; break; }
     // The first echo comes out of the diffusion allpasses, the longest of which is 0.031604 s, 1517 samples.
     expect(first > 0 && first <= 1517, tprint("pre-delay 20 ms: the wet output starts at sample %", first));
     silent := true;
     worst: float64;
-    for 0..3839 if long.left[it] != 0 || long.right[it] != 0 silent = false;
+    for 0..3839 if !(long.left[it] == 0) || !(long.right[it] == 0) silent = false;
     for 3840..23999 worst = worse(worst, worse(abs(cast(float64) long.left[it] - short.left[it - 3840]), abs(cast(float64) long.right[it] - short.right[it - 3840])));
     shifted := below(worst, STAYNORMAL_BOUND);
     expect(silent, "pre-delay 100 ms: the output isn't silent for the 80 ms input delay");
@@ -293,8 +293,8 @@ reverb_mix_changes_on_its_sample :: () {
     out := Stereo.{NewArray(BLOCK, float,, temp), NewArray(BLOCK, float,, temp)};
     expect(process(plugin, .[left, right], .[out.left, out.right]));
     dry_before, silent_after := true, true;
-    for 0..299 if out.left[it] != left[it] || out.right[it] != right[it] dry_before = false;
-    for 300..BLOCK - 1 if out.left[it] != 0 || out.right[it] != 0 silent_after = false;
+    for 0..299 if !(out.left[it] == left[it]) || !(out.right[it] == right[it]) dry_before = false;
+    for 300..BLOCK - 1 if !(out.left[it] == 0) || !(out.right[it] == 0) silent_after = false;
     expect(dry_before, "before the mix's change at sample 300 the output isn't the input");
     expect(silent_after, "after the mix's change to 100 at sample 300 the dry signal is still there");
 }
@@ -353,7 +353,7 @@ reverb_silence_in_is_silence_out :: () {
     exact, bounded, clean := true, true, true;
     peak: float64;
     for ch: [] float.[fresh.left, fresh.right] for ch {
-        if it_index < STAYNORMAL_FROM && it != 0 exact = false;
+        if it_index < STAYNORMAL_FROM && !(it == 0) exact = false;
         peak = worse(peak, abs(cast(float64) it));
         if !is_clean(it) clean = false;
     }
@@ -366,7 +366,7 @@ reverb_silence_in_is_silence_out :: () {
     reset_plugin(plugin);
     again := run(plugin, zeros, zeros);
     same := true;
-    for 0..zeros.count - 1 if again.left[it] != fresh.left[it] || again.right[it] != fresh.right[it] { same = false; break; }
+    for 0..zeros.count - 1 if !(again.left[it] == fresh.left[it]) || !(again.right[it] == fresh.right[it]) { same = false; break; }
     expect(same, "after sound and a reset, silence in doesn't give what it gave a fresh instance");
 }
 
@@ -398,8 +398,9 @@ reverb_tail_ends_clean :: () {
 
 is_clean :: (x: float) -> bool {
     a := abs(x);
-    if !(a == a) || a > FLOAT32_MAX return false;      // NaN, infinity
-    return a == 0 || a >= FLOAT32_MIN;               // FLOAT32_MIN: the smallest normal float
+    if !(a == a) return false;
+    // FLOAT32_MIN is the smallest normal float, and only infinity is above FLOAT32_MAX.
+    return equals(a, 0) || (!below(a, FLOAT32_MIN) && !above(a, FLOAT32_MAX));
 }
 
 reverb_reports_its_tail :: () {

@@ -126,7 +126,7 @@ lv2_gain_halves_and_splits_long_runs :: () {
     worst: float64 = 0;
     for input worst = worse(worst, worse(abs(left[it_index] - it * 0.49999999501), abs(right[it_index] - it * 0.49999999501)));
     expect(below(worst, 1.0e-6), tprint("-6.0206 dB is off by % over a split run", worst));
-    expect(left[299] != 0, "the end of a long run wasn't processed");
+    expect(above(abs(left[299]), 0), "the end of a long run wasn't processed");
     // In place, as hosts may: the input buffer is the output.
     a := ramp(100);
     b := ramp(100, 2);
@@ -261,7 +261,7 @@ lv2_delay_reports_latency :: () {
         process(plugin, .[input, input], .[out, out]);
         expect_equal(cast(int) control(plugin, "latency"), want);
         peak := -1;
-        for out if it == 1 peak = it_index;
+        for out if equals(it, 1) peak = it_index;
         expect_equal(peak, 10 + want);
     }
 }

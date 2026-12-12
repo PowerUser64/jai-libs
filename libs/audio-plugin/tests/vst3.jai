@@ -177,7 +177,7 @@ vst3_minus_six_db_halves_the_signal :: () {
     out_right := NewArray(256, float,, temp);
 
     expect(process(plugin, .[left, right], .[out_left, out_right]));
-    for 0..255 if out_left[it] != left[it] || out_right[it] != right[it] { expect(false, tprint("0 dB changed sample %", it)); break; }
+    for 0..255 if !(out_left[it] == left[it]) || !(out_right[it] == right[it]) { expect(false, tprint("0 dB changed sample %", it)); break; }
 
     set_param(plugin, VST3_GAIN_PARAM, MINUS_6_DB_NORMALIZED);
     expect(process(plugin, .[left, right], .[out_left, out_right]));

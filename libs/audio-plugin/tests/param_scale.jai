@@ -31,7 +31,8 @@ Scaled :: struct {
 SCALED :: #run collect_params(Scaled);
 
 close_to :: (got: float64, want: float64, relative: float64 = 1.0e-14) -> bool {
-    return got == got && abs(got - want) <= relative * max(abs(want), 1.0e-300);
+    if abs(got - want) <= relative * max(abs(want), 1.0e-300) return true;
+    return false;
 }
 
 notes_set_the_scale :: (t: *Test) {

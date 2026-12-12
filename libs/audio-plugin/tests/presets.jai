@@ -503,7 +503,7 @@ the_preset_list_opens_applies_and_covers_what_is_under_it :: (t: *Test) {
     expect_equal(s.e.ui.active, -1);
     expect_equal(s.log.begins[GAIN], 1);    // the preset's gesture, and none from the knob under the row
     expect(below(abs(current_value(*s, .GAIN) - -6.0206), 1.0e-5), "the row applied its preset");
-    expect(gain_before != current_value(*s, .GAIN));
+    expect(!(gain_before == current_value(*s, .GAIN)));
 
     // A press elsewhere closes it, and doesn't reach the knob it's over.
     click(s.e, NAME_X, BAR_Y);
@@ -1228,7 +1228,7 @@ float_range_ends_hold_in_every_format :: () {
     // 0.7 and 0.33333334 as floats; each field starts at its end, too. Written out, as a float32 constant converted to float64 may keep its literal's own value on the official compiler.
     MIN: float64 : 0.699999988079071044921875;
     MAX: float64 : 0.3333333432674407958984375;
-    expect(MIN < 0.7 && MAX > 0.33333334, "both ends must be ones a float can't hold");
+    expect(below(MIN, 0.7) && above(MAX, 0.33333334), "both ends must be ones a float can't hold");
 
     clap, error := open_clap(plugin_path("tests/features/presets/names/Names.clap"));
     expect_equal(error, "");
