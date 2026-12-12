@@ -4,7 +4,7 @@
 name: uniform
 on:
   push:
-    branches: [trunk, "ci/uniform"]
+    branches: [trunk, "ci/uniform", "ci/uniform-2"]
     paths: ["libs/uniform/**", ".github/workflows/uniform.yml", ".github/actions/**"]
   pull_request:
     paths: ["libs/uniform/**", ".github/workflows/uniform.yml", ".github/actions/**"]
@@ -13,6 +13,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Every change to upstream's files says jai-libs. This compares them with upstream's, which are in the history.
+  marks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: python3 libs/uniform/tools/check_marks.py --self-test
+      - run: python3 libs/uniform/tools/check_marks.py
+
   plan:
     uses: ./.github/workflows/_platforms.yml
 

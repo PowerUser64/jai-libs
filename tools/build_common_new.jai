@@ -25,25 +25,14 @@ die_if_offline :: (what: string, fix: string) {
     if is_offline() die("offline, so not %1, since JAI_LIBS_OFFLINE is set. %2", what, fix);
 }
 
-// Downloads `url` to `dest`. A failed connection is tried again, since one can be lost on the way, and so is an answer of 502, 503 or 504. Any other answer isn't:
-// archive_tool.jai decides, for both.
+// Downloads `url` to `dest`. What's tried again, get_with_curl in archive_tool.jai decides, for the published archives too.
 download :: (url: string, dest: string) {
     die_if_offline(tprint("downloading %", url), "With a network, run this again without it.");
-    print("GET %\n", url);
     folder := path_strip_filename(dest);
     if folder make_directory_if_it_does_not_exist(folder, recursive = true);
     // To one side until it's all here.
-    part := tprint("%.part", dest);
-    command := Fetching.start_with("curl");
-    array_add(*command, ..Fetching.curl_arguments(url, part, only_https = true));
-    for attempt: 0..Fetching.RETRY_WAITS_S.count {
-        result, out, err := run_command(..command, capture_and_return_output = true);
-        if result.type != .EXITED || result.exit_code == Fetching.NOT_FOUND die("can't start curl, or it was stopped. It downloads the sources: is it installed, and on PATH?");
-        if result.exit_code == 0 break;
-        if attempt == Fetching.RETRY_WAITS_S.count || !(Fetching.is_lost_connection(result.exit_code) || Fetching.is_passing_answer(result.exit_code, out)) die("GET %: %", url, trim(err));
-        print("GET %: %, trying again in % s\n", url, trim(err), Fetching.RETRY_WAITS_S[attempt]);
-        sleep_milliseconds(cast(s32) (Fetching.RETRY_WAITS_S[attempt] * 1000));
-    }
+    part := copy_string(tprint("%.part", dest));
+    Fetching.get_with_curl(url, part, only_https = true);
     if !file_exists(part) die("GET %: nothing was written", url);
     if file_exists(dest) && !file_delete(dest) die("cannot replace %", dest);
     if !file_move(part, dest) die("cannot move % to %", part, dest);

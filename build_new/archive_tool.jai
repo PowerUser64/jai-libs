@@ -228,32 +228,39 @@ NOT_FOUND :: 127;
 // Waits between tries when a download may be tried again, so three tries in all.
 RETRY_WAITS_S :: int.[2, 8];
 
-// Downloads to one side, so that being stopped can't leave part of a file under the name that's used. A failed connection is tried
-// again, since one can be lost on the way, and so is an answer of 502, 503 or 504. Any other answer isn't, and neither is a certificate that doesn't check out.
+// Downloads to one side, so that being stopped can't leave part of a file under the name that's used.
 download :: (url: string, unpacking: Owned, aside: string, name: string, only_https: bool) {
-    print("GET %\n", url);
     part := copy_string(tprint("%.part", name));
+    get_with_curl(url, tprint("%/%", aside, part), only_https);
+    if kind_of(unpacking, part) != .FILE die("GET %: nothing was written", url);
+    problem := move_file(unpacking, part, unpacking, name);
+    if problem.count die("%", problem);
+}
+
+// Returns only if it's all there, as far as curl can say. A connection that fails or breaks off is tried again, since one can be lost on the way, and so is an answer of 502, 503 or 504. Any
+// other answer isn't, and neither is a certificate that doesn't check out. tools/build_common_new.jai downloads with this too.
+get_with_curl :: (url: string, path: string, only_https: bool) {
+    print("GET %\n", url);
     command := start_with("curl");
-    array_add(*command, ..curl_arguments(url, tprint("%/%", aside, part), only_https));
+    array_add(*command, ..curl_arguments(url, path, only_https));
     for attempt: 0..RETRY_WAITS_S.count {
         result, output, error := run_command(..command, capture_and_return_output = true);
         if result.type == .FAILED_TO_LAUNCH || (result.type == .EXITED && result.exit_code == NOT_FOUND) die("can't start curl, which downloads the archives. Is it installed, and on PATH?");
-        if result.type == .EXITED && result.exit_code == 0 {
-            if kind_of(unpacking, part) != .FILE die("GET %: nothing was written", url);
-            problem := move_file(unpacking, part, unpacking, name);
-            if problem.count die("%", problem);
-            return;
-        }
+        status := whole_number(trimmed(output));   // 0 if no answer came, and -1 if curl didn't say
+        if result.type == .EXITED && result.exit_code == 0 && status < 400 return;
         why := one_line(error);
         if result.type != .EXITED die("GET %: curl was stopped: %", url, why);
-        if attempt == RETRY_WAITS_S.count || !(is_lost_connection(result.exit_code) || is_passing_answer(result.exit_code, output)) die("GET %: %", url, why);
+        if !why.count why = tprint("HTTP %", status);
+        // The answer decides, if it was an error. The exit code can't, as some curls end with another than 22 then, such as 56 over HTTP/2.
+        may_pass := ifx status >= 400 then is_passing_status(status) else is_lost_connection(result.exit_code);
+        if attempt == RETRY_WAITS_S.count || !may_pass die("GET %: %", url, why);
         print("GET %: %, trying again in % s\n", url, why, RETRY_WAITS_S[attempt]);
         sleep_milliseconds(cast(s32) (RETRY_WAITS_S[attempt] * 1000));
     }
 }
 
 // -q must come first: it ignores the user's own settings, which could turn checks off. A redirect may only lead to https, and not for ever.
-// The file goes to --output, so all that curl prints to its standard output is the last answer's status, for is_passing_answer.
+// The file goes to --output, so all that curl prints to its standard output is the last answer's status, which get_with_curl reads.
 curl_arguments :: (url: string, to: string, only_https: bool) -> [..] string {
     a: [..] string;
     array_add(*a, "-q", "--fail", "--location", "--max-redirs", "10", "--silent", "--show-error", "--connect-timeout", "30", "--speed-limit", "1", "--speed-time", "300", "--write-out", "%{http_code}");
@@ -262,7 +269,7 @@ curl_arguments :: (url: string, to: string, only_https: bool) -> [..] string {
     return a;
 }
 
-// Whether curl's exit code says that a connection failed or broke off, rather than that the server answered with an error (22), its
+// With no error for an answer, whether curl's exit code says that a connection failed or broke off, rather than that the server's
 // certificate is wrong (60), or the disk is full (23).
 is_lost_connection :: (code: s32) -> bool {
     for s32.[
@@ -281,11 +288,8 @@ is_lost_connection :: (code: s32) -> bool {
     return false;
 }
 
-// Whether curl stopped for an answer (22) that says a server behind this one didn't answer, which passes: bad gateway, service
-// unavailable, gateway timeout.
-is_passing_answer :: (code: s32, status: string) -> bool {
-    return code == 22 && (status == "502" || status == "503" || status == "504");
-}
+// What a server says when one behind it didn't answer, which passes: bad gateway, service unavailable, gateway timeout.
+is_passing_status :: (status: int) -> bool { return status == 502 || status == 503 || status == 504; }
 
 run_tar :: (folder: string, args: ..string) -> string {
     command := start_with("tar");

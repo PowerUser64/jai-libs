@@ -36,7 +36,7 @@ match :: (text: string, re: Regexp, re_anchor_in: Anchor = .UNANCHORED) -> match
 		}
 
 		subtext.data += re.prefix.count;	// jai-libs: slice gives no position for an empty rest
-		subtext.count -= re.prefix.count;
+		subtext.count -= re.prefix.count;	// jai-libs
 
 		// If there is a required prefix, the anchor must be at least Anchor_Start.
 		if re_anchor != .ANCHOR_BOTH {
@@ -70,7 +70,7 @@ match :: (text: string, re: Regexp, re_anchor_in: Anchor = .UNANCHORED) -> match
 	if re.prefix.count && matched {
 		// Prepend prefix to full match
 		submatches[0].data -= re.prefix.count;	// jai-libs 16
-		submatches[0].count += re.prefix.count;
+		submatches[0].count += re.prefix.count;	// jai-libs
 	}
 
 	return matched, submatches;

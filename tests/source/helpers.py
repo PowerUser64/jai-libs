@@ -14,7 +14,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent.parent
 OLD, NEW = "tools/build_common.jai", "tools/build_common_new.jai"
 # For the old build's tools/fetch.jai and its own downloads.
-ONLY_OLD = {"PREBUILT_BASE", "fetch_prebuilt", "replace_file", "DOWNLOAD_RETRY_WAITS_S", "is_passing_status"}
+ONLY_OLD = {"PREBUILT_BASE", "fetch_prebuilt", "replace_file", "DOWNLOAD_RETRY_WAITS_S", "is_passing_status", "download_silence_ms", "Io", "Download_Try", "try_download"}
 # environment_variable comes from a module in the old one.
 ONLY_NEW = {"Fetching", "environment_variable", "DOWNLOADED", "ORIGINAL", "check_path_in_archive"}
 SHARED_FROM = "// ---- Shared with tools/build_common.jai"
@@ -57,7 +57,7 @@ def try_itself(old, new, scripts):
         ("a name that only one has", old + "\nadded :: () {}\n", new, scripts), ("a name that only the new one has", old, new.replace(SHARED_FROM, "added :: 1;\n" + SHARED_FROM), scripts),
         ("another parameter", old, new.replace("download :: (url: string, dest", "download :: (url: string, to"), scripts),
         ("another default", old.replace("may_fail := false", "may_fail := true"), new, scripts), ("another -O", old, new.replace('"-O3"', '"-O2"'), scripts),
-        ("a compiler", old, new, {**scripts, some: scripts[some] + '\nx :: () { run("jaic", "y"); }'}), ("a Jacket module", old, new, {**scripts, some: scripts[some] + '\n#import "Extensions/Http";'}),
+        ("a compiler", old, new, {**scripts, some: scripts[some] + '\nx :: () { run("jaic", "y"); }'}), ("a Jacket module", old, new, {**scripts, some: scripts[some] + '\n#import "Extensions/Environment";'}),
         ("a name for fetching", old, new, {**scripts, some: scripts[some] + '\nx :: () { replace_file("a", "b"); }'})):
         if (a, b, c) == (old, new, scripts) or not problems(a, b, c): missed.append(what)
     return missed

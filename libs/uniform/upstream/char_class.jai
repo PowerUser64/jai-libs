@@ -63,7 +63,7 @@ make_range :: (lo: Rune, hi: Rune) -> RuneRange {
 
 add_range :: (using ccb: *CharClass, lo: Rune, hi: Rune) -> bool {
 	if hi < lo	 return false;
-	work += 100 + ranges.count / 16;	// jai-libs: it searches the class a few times, and can move all of it
+	work += 20;	// jai-libs
 
 	if lo <= #char "z" && hi >= #char "A" {
 		// Overlaps some alpha, maybe not all.
@@ -86,6 +86,7 @@ add_range :: (using ccb: *CharClass, lo: Rune, hi: Rune) -> bool {
 		if found && range.lo <= lo && hi <= range.hi	return false;
 	}
 
+	work += 80 + ranges.count / 16;	// jai-libs: it searches the class a few times, and can move all of it
 	// Look for a range abutting lo on the left.
 	// If it exists, take it out and increase our range.
 	if lo > 0 {
