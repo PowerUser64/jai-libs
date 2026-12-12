@@ -1320,6 +1320,7 @@ WRONG_NUMBERS = r'''
 #import "File";
 #import "File_Utilities";
 #import "Process";
+#import "String";
 #import "jai_libs_testing";
 libc :: #system_library "libc";
 getpid  :: () -> s32 #foreign libc;
@@ -1330,7 +1331,10 @@ TOLD :: "@TOLD@";
 spoil :: (t: *Test, number: s64) {
     write_entire_file(tprint("%/%", TOLD, t.name), tprint("% % %", getpid(), getpgid(0), getppid()));
     count := 0;
-    for file_list(tprint("%/../..", temp_dir(t)), recursive = true,, temp) if write_entire_file(it, tprint("%\\n", number)) count += 1;
+    // But for the tests' own program. macOS lets a test write to that while it runs, as Linux doesn't, and then no other test can be started.
+    arguments := get_command_line_arguments(,, temp);
+    program := path_filename(arguments[0]);
+    for file_list(tprint("%/../..", temp_dir(t)), recursive = true,, temp) if path_filename(it) != program && write_entire_file(it, tprint("%\\n", number)) count += 1;
     // And files with the names that a build might look for.
     for string.["process", "pid", "group"] for string.["", ".txt"] {
         write_entire_file(tprint("%-%1%2", temp_dir(t), it, it), tprint("%\\n", number));
