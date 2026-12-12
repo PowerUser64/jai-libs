@@ -147,7 +147,7 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | git2 | GPL-2.0 with a linking exception; parts under LGPL, BSD, zlib and MIT; mbedTLS on Linux Apache-2.0 | yes |
 | kbtextshape | zlib | |
 | llama | MIT, with ggml (MIT); libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
-| llvm-faust | Apache-2.0 with LLVM exception | |
+| llvm-faust | Apache-2.0 with LLVM exception, with BSD, Unicode and MIT parts; libstdc++ on Linux (GCC Runtime Library Exception) | |
 | lv2 | ISC | |
 | miniaudio | Unlicense or MIT-0 | |
 | onnxruntime | MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 (Eigen) parts | |
