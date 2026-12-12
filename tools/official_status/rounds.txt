@@ -34,9 +34,3 @@ round	kbtextshape	9	2026-12-12	linux-x64	5a58778	0	0	0	28f02928c3e945fe	not	the 
 round	dsp	9	2026-12-12	linux-x64	5a58778	0	0	0	fa3b2090d925ffc0	not	none	`hello` ran. No test file and no other example compiled
 round	realtime	9	2026-12-12	linux-x64	5a58778	0	0	0	3ee6ef48f08ffb86	not	none	The library can't be imported
 round	staffpad-timestretch	9	2026-12-12	linux-x64	5a58778	0	0	0	0efb26b57d10b562	not	none	No example or test file compiled
-since	ggml	b81f618ab8e73888	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there
-since	whisper	52a012c3817bf0f3	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there
-since	llama	83cc14af40a64d59	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there
-since	soloud	35571bd65a3fe2a3	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there
-since	onnxruntime	a948ded6393664af	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there
-since	zstd	1797fcfff536fab8	Since then only an import has moved
