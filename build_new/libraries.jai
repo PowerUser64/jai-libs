@@ -186,3 +186,27 @@ with_needs :: (names: [] string) -> [..] string {
     }
     return all;
 }
+
+// Libraries whose own code starts a compiler, so this can't build them yet.
+BUILT_WITH_A_COMPILER :: string.["libs/audio-plugin"];
+
+// The libraries that a command is for, when these were named, or why it's refused. `libs` takes any number, and none means all that aren't paused. Everything else takes one.
+which_libraries :: (command: string, names: [] string) -> these: [..] Library, refusal: string {
+    these: [..] Library;
+    if command == "libs" && !names.count {
+        for libraries if !has(PAUSED, it.folder) array_add(*these, it);
+        return these, ifx these.count then "" else "there are no libraries here";
+    }
+    if !names.count return these, tprint("`%` needs the name of a library", command);
+    if names.count > 1 && command != "libs"
+        return these, tprint("one library a run, and this names %: %. Run it once for each: the compiler keeps the memory of every program until it ends", names.count, joined(names, ", "));
+    for names {
+        l := find_library(it);
+        if !l return these, tprint("no library is called %", it);
+        if has(PAUSED, l.folder) return these, tprint("% is paused by the user, and this build doesn't touch it", l.name);
+        if has(BUILT_WITH_A_COMPILER, l.folder) && command != "libs"
+            return these, tprint("`% %` can't run here yet: its plugins are built by scripts that start the compiler. The old build does it", command, l.name);
+        array_add(*these, l);
+    }
+    return these, "";
+}

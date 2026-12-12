@@ -27,6 +27,7 @@ else               #load "../../build_new/owned_posix.jai";
     names();
     generated_names();
     manifests();
+    which_ones();
     words := get_build_options().compile_time_command_line;
     if words.count == 2 && words[0] == "real" really(words[1]);
     else if words.count check(false, "the words are: real <folder>");
@@ -147,6 +148,31 @@ manifests :: () {
     check(joined(linked_with(l, true), " ") == "a-b only-there llvm-faust", "what's linked on Windows: %", joined(linked_with(l, true), " "));
     check(joined(linked_with(l, false), " ") == "a-b llvm-faust", "and elsewhere: %", joined(linked_with(l, false), " "));
     for string.["needs = [\"a/b\"]", "archive = \"a/b\"", "version = \"1/2\"", "run = \"a", "run = [\"a\"", "frob = \"a\""] { l, problem = parse_manifest(it); check(problem.count > 0, "%", it); }
+}
+
+which_ones :: () {
+    before := libraries.count;
+    defer libraries.count = before;
+    for string.["bindings/one", "libs/two", "libs/audio-plugin", "libs/shell"] { l: Library; l.folder = it; l.name = file_name_of(it); array_add(*libraries, l); }
+    names_of :: (command: string, names: ..string) -> string {
+        these, refusal := which_libraries(command, names);
+        if refusal.count return tprint("refused: %", refusal);
+        all: [..] string;
+        for these array_add(*all, it.name);
+        return joined(all, " ");
+    }
+    // This test's folder has no libraries of its own, as find_libraries isn't called.
+    check(names_of("libs") == "one two audio-plugin", "libs without a name is for all but the paused one: %", names_of("libs"));
+    check(names_of("libs", "two", "one") == "two one", "or for those that are named: %", names_of("libs", "two", "one"));
+    check(names_of("libs", "audio-plugin") == "audio-plugin", "audio-plugin can be fetched: %", names_of("libs", "audio-plugin"));
+    for string.["test", "examples", "imports", "rejections", "generate"] {
+        check(names_of(it, "one") == "one", "% of one: %", it, names_of(it, "one"));
+        check(begins(names_of(it), "refused: ") && holds(names_of(it), "needs the name"), "% of none: %", it, names_of(it));
+        check(holds(names_of(it, "one", "two"), "refused: one library a run, and this names 2: one, two"), "% of two: %", it, names_of(it, "one", "two"));
+        check(holds(names_of(it, "audio-plugin"), "refused: ") && holds(names_of(it, "audio-plugin"), "can't run here yet"), "% of audio-plugin: %", it, names_of(it, "audio-plugin"));
+    }
+    for string.["libs", "test"] check(holds(names_of(it, "shell"), "refused: shell is paused"), "% of the paused one: %", it, names_of(it, "shell"));
+    check(holds(names_of("libs", "one", "shell"), "refused: shell is paused") && holds(names_of("libs", "three"), "refused: no library is called three"), "one that's refused stops all of it");
 }
 
 // ---- Really doing it, in a folder of this test's own ----
