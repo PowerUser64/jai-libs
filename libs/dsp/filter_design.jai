@@ -589,8 +589,10 @@ csqrt :: (z: Zc) -> Zc {
     return .{ abs(z.im) / (2 * t), im };
 }
 
+// By the bits, through a pointer: on the official compiler `cast,force(u64) x` converts the value.
 signbit :: (x: float64) -> bool {
-    return ((cast,force(u64) x) >> 63) != 0;
+    y := x;
+    return ((cast(*u64) *y).* >> 63) != 0;
 }
 
 is_real :: (z: Zc) -> bool {
