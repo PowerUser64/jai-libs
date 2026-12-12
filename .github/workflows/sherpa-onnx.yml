@@ -40,7 +40,7 @@ jobs:
           # Covers the committed archive and the checksums too, so publishing can never leave an older archive in use.
           key: sherpa-onnx-${{ matrix.os }}-${{ hashFiles('bindings/sherpa-onnx/tools/**', format('bindings/sherpa-onnx/lib/{0}/**', matrix.plat), 'tools/**') }}
       - uses: ./.github/actions/setup
-      # int8 models can give other text on other processors, so a difference has to be tied to one. What matters is VNNI.
+      # int8 models can give other text on other processors, so a difference has to be tied to one. What probably matters is VNNI.
       - name: Print the processor
         shell: bash
         run: |
