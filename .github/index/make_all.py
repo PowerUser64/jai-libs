@@ -1,12 +1,14 @@
 # Makes one archive for each platform with the latest version of every library: jai-libs-<platform>.tar.gz, or .zip for Windows. Each holds one folder, `modules`.
 # Nothing is built. The files are those of the published packages, which verify_index.py downloaded and checked, byte for byte. The same packages give the same archives.
-# Libraries that are kept apart for their license (the GPL port) aren't in it: its README says where they are.
+# The library that's kept apart for its license (the GPL port) isn't in it, and its README says where it is. With WITH_GPL = True below, it's in a folder of its own, `modules-gpl`, beside
+# `modules`, so that no program gets it without naming that folder. That line is all that has to change: the README, the lists and the test know both.
 #     make_all.py <index.json> <the folder from verify_index.py> <new folder>
 # The new folder gets <platform>/<archive>, sources/ with the source archives of the libraries that have one, and all.json with the checksums and sizes, for publish.py.
 import concurrent.futures, gzip, hashlib, io, json, os, shutil, sys, tarfile, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLATFORMS = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "windows-x64"]
+WITH_GPL = False or os.environ.get("TEST_WITH_GPL") == "1"   # the variable is for publish_test.py
 LIMIT = 2**31 - 1   # GitHub takes files under 2 GiB
 DATE = (2020, 1, 1, 0, 0, 0)   # any, but always the same. Zip files can't have one before 1980
 SECONDS = 1577836800           # the same date
@@ -35,17 +37,22 @@ def license_texts(name, files):
     return sorted(path for path in files if path.startswith(f"{name}/") and "examples" not in path.split("/") and not path.endswith(".jai") and is_text(path))
 
 
+GPL = "staffpad-timestretch is under the GPL. A program that uses it has to follow the GPL as a whole."
+GPL_OUT = "**Not in here:** " + GPL + " Get it from [its release]({url})."
+GPL_IN = "**In a folder of its own:** " + GPL + " So it's in `modules-gpl`, beside this folder, where no program finds it by itself. To use it, add `-import_dir modules-gpl`."
+
+
 def texts(platform, latest, versions, files, apart):
     windows = platform == "windows-x64"
     with open(os.path.join(HERE, "README_all.md"), encoding="utf-8") as f:
         readme = f.read()
     values = {
         "platform": platform,
-        "count": str(len(latest)),
+        "count": str(sum(not entry["kept_apart"] for entry in latest.values())),
         "linker": LINKERS[platform.split("-")[0]],
         "commands": "jaic main.jai -exe main.exe\n.\\main.exe" if windows else "jaic main.jai -exe main && ./main",
         "windows_note": " On Windows, sherpa-onnx also needs onnxruntime, which is in this folder: see its README." if windows else "",
-        "gpl_url": f"https://github.com/PowerUser64/jai-libs/releases/tag/{apart[0]}",
+        "gpl": GPL_IN if WITH_GPL else GPL_OUT.format(url=f"https://github.com/PowerUser64/jai-libs/releases/tag/{apart[0]}"),
     }
     for key, value in values.items():
         if f"{{{key}}}" not in readme:
@@ -67,7 +74,7 @@ def texts(platform, latest, versions, files, apart):
         if not found:
             sys.exit(f"{name} {versions[name]} has no license text for {platform}")
         source = entry.get("source", {}).get("file", "")
-        links = ", ".join("[" + path.split("/", 1)[1] + "](" + path + ")" for path in found)
+        links = ", ".join("[" + path.split("/", 1)[1] + "](" + ("../modules-gpl/" if entry["kept_apart"] else "") + path + ")" for path in found)
         licenses += f"| {name} | {entry['license']} | {links} | {source} |\n"
     return {"README.md": readme.encode(), "VERSIONS.md": table.encode(), "LICENSES.md": licenses.encode()}
 
@@ -101,7 +108,7 @@ def make(platform, libraries, packages, out):
         entry = library["versions"][library["latest"]]
         if entry["kept_apart"]:
             apart.append(f"{name}-{library['latest']}")
-        else:
+        if WITH_GPL or not entry["kept_apart"]:
             latest[name], versions[name] = entry, library["latest"]
     if len(apart) != 1:
         sys.exit(f"README_all.md is about one library that's kept apart, and there are {len(apart)}: {apart}")
@@ -117,7 +124,7 @@ def make(platform, libraries, packages, out):
                 sys.exit(f"{item['file']} has {path}, outside {name}/")
             files[path] = data
     files.update(texts(platform, latest, versions, files, apart))
-    files = {f"modules/{path}": data for path, data in files.items()}
+    files = {("modules-gpl/" if path.split("/")[0] in latest and latest[path.split("/")[0]]["kept_apart"] else "modules/") + path: data for path, data in files.items()}
     lower = {}
     for path in files:   # macOS and Windows take these for one file
         if lower.setdefault(path.lower(), path) != path:
@@ -145,7 +152,7 @@ def main():
             print(f"{item['file']}: {count} files, {item['size'] / 1e6:.0f} MB")
     for name, library in sorted(libraries.items()):
         entry = library["versions"][library["latest"]]
-        if "source" in entry and not entry["kept_apart"]:
+        if "source" in entry and (WITH_GPL or not entry["kept_apart"]):
             path = os.path.join(out, "sources", entry["source"]["file"])
             shutil.copyfile(os.path.join(packages, entry["source"]["file"]), path)
             result["sources"][name] = describe(path)

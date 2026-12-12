@@ -44,7 +44,7 @@ Your program contains only the libraries it imports. Jacket finds a `modules` fo
 
 Its folder has a `README.md` with a quick start, examples in `examples/`, and `PACKAGE.txt`.{windows_note}
 
-**Not in here:** staffpad-timestretch, which is under the GPL. A program that uses it has to follow the GPL as a whole. Get it from [its release]({gpl_url}).
+{gpl}
 
 ## Licenses
 

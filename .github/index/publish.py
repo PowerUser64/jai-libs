@@ -59,7 +59,7 @@ def notes(repo, index):
     rows = "".join(f"| {platform} | [{item['file']}]({item['url']}) | {item['size'] / 1e6:.0f} MB |\n" for platform, item in sorted(index["all"]["platforms"].items()))
     return (f"**All {count} libraries in one download**, each in its newest released version. Unpack it beside your `main.jai`, and read `modules/README.md`.\n\n"
             f"| Platform | File | Size |\n|---|---|---|\n{rows}\n"
-            "staffpad-timestretch isn't in it, as it's under the GPL: it has a release of its own. The `-source.tar.gz` files are the source of libraries under the LGPL and of some others. "
+            "staffpad-timestretch is under the GPL and kept apart: `modules/README.md` says where it is. The `-source.tar.gz` files are the source of libraries under the LGPL and of some others. "
             "`SHA256SUMS` has the checksum of every file.\n\n"
             f"`index.json` lists every version of every library: each platform's URL, SHA-256 and size, its license, what it needs, and whether it's known to work with the official compiler. "
             f"The newest is always at {latest}/index.json")
