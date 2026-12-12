@@ -6,7 +6,11 @@
 // [signal_channel] first.
 //
 // A NaN in a signal makes every measurement of it a NaN, so that no check of one passes: level, frequency, amplitude, signal-to-noise ratio, and a delay's `fractional` and
-// `correlation`. Frequencies look only at the samples that they use.
+// `correlation`.
+//
+// An infinity in a signal makes its level infinite, and its frequency, amplitude and delay a NaN. The signal-to-noise ratio is -infinity or a NaN.
+//
+// The level, offset and signal-to-noise ratio of no samples is a NaN too, so that a check of nothing doesn't pass.
 
 // `count` samples of `amplitude * sin(2 pi frequency n / rate + phase)`, from `context.allocator`.
 //
@@ -37,23 +41,24 @@ signal_channel :: (interleaved: [] $T, channels: s64, channel: s64) -> [] float6
     return result;
 }
 
-// The root mean square of `x`, or 0 for no samples.
+// The root mean square of `x`, or a NaN for no samples.
 //
 // ```jai
 // #import "Math";
 // assert(abs(signal_rms(float64.[1, -1, 1, -1]) - 1) < 1.0e-12);
 // ```
 signal_rms :: (x: [] $T) -> float64 {
-    if !x.count return 0;
     sum: float64;
+    if !x.count return sum / sum;
     for x sum += cast(float64) it * cast(float64) it;
     if is_nan(sum) return sum;      // before sqrt: it isn't known what that gives for a NaN on the official compiler
     return sqrt(sum / cast(float64) x.count);
 } @UseResult
 
-// The largest absolute value in `x`, or 0 for no samples.
+// The largest absolute value in `x`, or a NaN for no samples.
 signal_peak :: (x: [] $T) -> float64 {
     peak: float64;
+    if !x.count return peak / peak;
     for x {
         v := abs(cast(float64) it);
         if is_nan(v) return v;
@@ -62,10 +67,10 @@ signal_peak :: (x: [] $T) -> float64 {
     return peak;
 } @UseResult
 
-// The mean of `x`: its DC offset. 0 for no samples.
+// The mean of `x`: its DC offset. A NaN for no samples.
 signal_dc_offset :: (x: [] $T) -> float64 {
-    if !x.count return 0;
     sum: float64;
+    if !x.count return sum / sum;
     for x sum += cast(float64) it;
     return sum / cast(float64) x.count;
 } @UseResult
@@ -91,8 +96,13 @@ signal_peak_db :: (x: [] $T) -> float64 { return level_db(signal_peak(x)); } @Us
 // The frequency, in Hz, of the strongest sinusoid in `x` between `low` and `high` Hz (`high` < 0 means half of
 // `rate`), and its amplitude. The mean is removed and a Hann window applied; every DFT bin in the range is evaluated
 // directly (Goertzel), and the strongest one is then refined to the peak of the windowed spectrum by golden-section
-// search, which for a steady tone gives the frequency to far better than a bin. Returns 0, 0 for fewer than 4
-// samples or an empty range.
+// search, which for a steady tone gives the frequency to far better than a bin: measured, under 0.01 Hz
+// with more than 20 periods in the samples looked at, and as many below half of `rate`. With fewer it gets worse: up to
+// a 400th of a bin with 3 to 5 periods, and a whole bin with less than one. Returns 0, 0 for fewer than 4
+// samples, an empty range, and silence or a constant.
+//
+// Check the amplitude too: without a tone in the range, the frequency is that of whatever is strongest there, such as
+// the rest of a tone outside it.
 //
 // Cost: samples times bins. Longer signals use their middle `max_samples` samples (8192 by default: bins of about
 // 6 Hz at 48 kHz, before refining).
@@ -105,6 +115,7 @@ signal_peak_db :: (x: [] $T) -> float64 { return level_db(signal_peak(x)); } @Us
 // assert(abs(frequency - 1234.5) < 0.01 && abs(amplitude - 0.25) < 0.001);
 // ```
 signal_dominant_frequency :: (x: [] $T, rate: float64, low: float64 = 0, high: float64 = -1, max_samples := 8192) -> frequency: float64, amplitude: float64 {
+    for x { v := cast(float64) it; if is_nan(v) || is_infinite(v) { nan := v - v; return nan, nan; } }
     samples := x;
     if samples.count > max_samples {
         samples.data += (samples.count - max_samples) / 2;
@@ -115,12 +126,23 @@ signal_dominant_frequency :: (x: [] $T, rate: float64, low: float64 = 0, high: f
     if n < 4 return 0, 0;
 
     mean := signal_dc_offset(samples);
-    if is_nan(mean) return mean, mean;
+    if is_nan(mean) || is_infinite(mean) { nan := mean - mean; return nan, nan; }
+    // In parts of the largest distance from the mean, so that no power is too large or too small for a float64.
+    largest, scale: float64;
+    for samples {
+        v := cast(float64) it;
+        if abs(v) > largest largest = abs(v);
+        if abs(v - mean) > scale scale = abs(v - mean);
+    }
+    if is_infinite(scale) { nan := scale - scale; return nan, nan; }
+    // What's left of a constant is the mean's own rounding.
+    if scale <= 1.0e-12 * largest return 0, 0; // no NaN: looked for above, in the samples and the mean
+
     y := NewArray(n, float64,, temp);
     window_sum: float64;
     for i: 0..n - 1 {
         w := 0.5 - 0.5 * cos(TAU64 * cast(float64) i / cast(float64) n);
-        y[i] = (cast(float64) samples[i] - mean) * w;
+        y[i] = (cast(float64) samples[i] - mean) / scale * w;
         window_sum += w;
     }
 
@@ -161,7 +183,7 @@ signal_dominant_frequency :: (x: [] $T, rate: float64, low: float64 = 0, high: f
 
     bin := (a + b) / 2;
     power := goertzel_power(y, TAU64 * bin / cast(float64) n);
-    return bin * rate / cast(float64) n, 2 * sqrt(power) / window_sum;
+    return bin * rate / cast(float64) n, 2 * sqrt(power) / window_sum * scale;
 }
 
 // The frequency, in Hz, from the upward zero crossings of `x`, each placed by linear interpolation between the two
@@ -178,7 +200,7 @@ signal_dominant_frequency :: (x: [] $T, rate: float64, low: float64 = 0, high: f
 signal_zero_crossing_frequency :: (x: [] $T, rate: float64) -> float64 {
     first, last: float64 = -1, -1;
     crossings := 0;
-    for x { v := cast(float64) it; if is_nan(v) return v; }
+    for x { v := cast(float64) it; if is_nan(v) || is_infinite(v) return v - v; }
     for n: 1..x.count - 1 {
         a := cast(float64) x[n - 1];
         b := cast(float64) x[n];
@@ -204,7 +226,8 @@ Testkit_Delay :: struct {
     correlation: float64;
 }
 
-// See [Testkit_Delay]. Cost: samples times (2 max_lag + 1). A silent signal gives a correlation of 0.
+// See [Testkit_Delay]. Cost: samples times (2 max_lag + 1). A silent signal gives a correlation of 0, and then the lag
+// means nothing. So check the correlation too.
 //
 // ```jai
 // #import "Math";
@@ -220,7 +243,7 @@ signal_delay :: (reference: [] $T, delayed: [] $U, max_lag: s64) -> Testkit_Dela
     energy := energy_a * energy_b;
 
     best: Testkit_Delay;
-    if is_nan(energy) { best.fractional = energy; best.correlation = energy; return best; }
+    if is_nan(energy) || is_infinite(energy) { nan := energy - energy; best.fractional = nan; best.correlation = nan; return best; }
     scale := sqrt(energy);
     best_sum: float64 = -FLOAT64_INFINITY;
     for lag: -max_lag..max_lag {
@@ -244,7 +267,8 @@ signal_delay :: (reference: [] $T, delayed: [] $U, max_lag: s64) -> Testkit_Dela
 }
 
 // The signal-to-noise ratio of `got` against `reference`, in dB: the reference's energy over the energy of their
-// difference. +infinity when they are equal. The two must be the same length.
+// difference. +infinity when they are equal, and a NaN when there are no samples, or the energy is too large for a
+// float64. The two must be the same length.
 //
 // ```jai
 // #import "Math";
@@ -253,6 +277,7 @@ signal_delay :: (reference: [] $T, delayed: [] $U, max_lag: s64) -> Testkit_Dela
 signal_snr_db :: (got: [] $T, reference: [] $U) -> float64 {
     assert(got.count == reference.count, "signal_snr_db: got % samples and a reference of %", got.count, reference.count);
     signal, noise: float64;
+    if !reference.count return noise / noise;
     for reference {
         r := cast(float64) it;
         d := cast(float64) got[it_index] - r;
@@ -261,6 +286,7 @@ signal_snr_db :: (got: [] $T, reference: [] $U) -> float64 {
     }
     if is_nan(noise) return noise;
     if noise == 0 return FLOAT64_INFINITY; // no NaN: looked for above
+    if is_infinite(signal) return signal - signal;
     if signal == 0 return -FLOAT64_INFINITY; // no NaN: there'd be one in `noise` too
     return 10 * log(signal / noise) / LOG_10;
 } @UseResult
@@ -329,7 +355,8 @@ expect_all_finite :: (x: [] $T, message := "", loc := #caller_location) -> bool 
     return expect(false, ifx message then tprint("%: %", message, text) else text, loc);
 }
 
-// Checks that `x` holds no denormals, which are slow on many CPUs and a sign that something should flush to zero.
+// Checks that `x` holds no denormals, which are slow on many CPUs and a sign that something should flush to zero. It
+// says nothing of NaNs and infinities: that's [expect_all_finite].
 expect_no_denormals :: (x: [] $T, message := "", loc := #caller_location) -> bool {
     c := float_census(x);
     if !c.denormals return true;

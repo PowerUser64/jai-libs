@@ -70,12 +70,13 @@ summarize_timings :: (samples_ns: [] s64) -> Testkit_Timing {
     return result;
 }
 
-// Nanoseconds per item: `nanoseconds / items`, 0 for no items.
+// Nanoseconds per item: `nanoseconds / items`, or a NaN for no items.
 //
 // ```jai
 // assert(ns_per_item(1000, 8) == 125);
 // ```
 ns_per_item :: (nanoseconds: s64, items: s64) -> float64 {
-    if items <= 0 return 0;
+    nothing: float64;
+    if items <= 0 return nothing / nothing;
     return cast(float64) nanoseconds / cast(float64) items;
 } @UseResult

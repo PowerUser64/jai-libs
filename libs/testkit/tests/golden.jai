@@ -22,6 +22,11 @@ the_mode_comes_from_two_variables :: (t: *Test) {
     expect_equal(golden_mode_for("yes", "false"), Testkit_Golden_Mode.UPDATE);
     expect_equal(golden_mode_for("1", "true"), Testkit_Golden_Mode.REFUSED, "CI must never regenerate goldens");
     expect_equal(golden_mode_for("1", "1"), Testkit_Golden_Mode.REFUSED);
+    for string.["1", "yes", "YES", "true", "True"] expect_equal(golden_mode_for(it, ""), Testkit_Golden_Mode.UPDATE, it);
+    for string.["no", "No", "off", "False", "n", "2", " 1", "update"] {
+        expect_equal(golden_mode_for(it, ""), Testkit_Golden_Mode.UNCLEAR, it);
+        expect_equal(golden_mode_for(it, "true"), Testkit_Golden_Mode.UNCLEAR, it);
+    }
 } @test
 
 these_tests_dont_regenerate :: (t: *Test) {
@@ -77,6 +82,83 @@ bytes_in_every_mode :: (t: *Test) {
     expect_equal(read(path), "\x01\x02\x03\x04", "a refused update must not change the golden");
 } @test
 
+an_unclear_word_fails_every_check :: (t: *Test) {
+    path := test_path(t, "kept.txt");
+    expect(write_entire_file(path, "as it was\n"));
+    for string.["as it was\n", "something else"] {
+        ok, why := check_golden_text(path, it, .UNCLEAR);
+        expect(!ok && contains(why, "a word that isn't known"), why);
+        ok, why = check_golden_bytes(path, cast([] u8) it, .UNCLEAR);
+        expect(!ok && contains(why, "a word that isn't known"), why);
+    }
+    ok, why := check_golden_floats(path, float32.[1], .{}, .UNCLEAR);
+    expect(!ok && contains(why, "a word that isn't known"), why);
+    expect_equal(read(path), "as it was\n");
+    expect(!file_exists(tprint("%.actual", path)));
+} @test
+
+somebody_elses_file_is_not_deleted :: (t: *Test) {
+    path := test_path(t, "data.txt");
+    actual := tprint("%.actual", path);
+    expect(write_entire_file(path, "one\n"));
+    expect(write_entire_file(actual, "somebody's own"));
+    for Testkit_Golden_Mode.[.CHECK, .UPDATE, .REFUSED] {
+        ok, why := check_golden_text(path, "one", it);
+        expect(ok, why);
+        ok, why = check_golden_bytes(path, cast([] u8) "one\n", it);
+        expect(ok, why);
+    }
+    ok, why := check_golden_text(path, "two", .UPDATE);
+    expect(ok, why);
+    expect_equal(read(path), "two\n");
+    expect_equal(read(actual), "somebody's own");
+} @test
+
+a_folder_or_an_unreadable_file_is_not_a_golden :: (t: *Test) {
+    folder := tprint("%/folder", test_dir(t));
+    expect(make_directory_if_it_does_not_exist(folder));
+    for Testkit_Golden_Mode.[.CHECK, .UPDATE] {
+        ok, why := check_golden_bytes(folder, u8.[1], it);
+        expect(!ok && contains(why, "is a folder"), why);
+        expect(!file_exists(tprint("%.actual", folder)), "nothing is written beside a folder");
+    }
+    #if OS != .WINDOWS {
+        path := tprint("%/secret.txt", folder);
+        expect(write_entire_file(path, "one"));
+        test_chmod(temp_c_string(path), 0);
+        _, readable := read_entire_file(path, log_errors = false,, temp);
+        if !readable for Testkit_Golden_Mode.[.CHECK, .UPDATE] {   // the superuser reads it all the same
+            ok, why := check_golden_text(path, "two", it);
+            expect(!ok && contains(why, "can't be read"), why);
+        }
+        test_chmod(temp_c_string(path), 0x180);   // 0600
+        expect_equal(read(path), "one");
+    }
+} @test
+
+#if OS != .WINDOWS {
+    golden_test_libc :: #system_library "libc";
+    test_chmod :: (path: *u8, mode: u32) -> s32 #foreign golden_test_libc "chmod";
+}
+
+an_output_that_cant_be_left_is_said_to_be :: (t: *Test) {
+    file := test_path(t, "a_file");
+    expect(write_entire_file(file, "x"));
+    ok, why := check_golden_text(tprint("%/golden.txt", file), "two", .CHECK);   // its folder is a file
+    expect(!ok && contains(why, "couldn't be written"), why);
+} @test
+
+a_nan_isnt_written_as_a_golden :: (t: *Test) {
+    path := test_path(t, "nan.f32");
+    ok, why := check_golden_floats(path, float32.[1, FLOAT32_NAN], .{ absolute = 1 }, .UPDATE);
+    expect(!ok && contains(why, "has a NaN"), why);
+    expect(!file_exists(path));
+    ok, why = check_golden_floats(path, float32.[1, FLOAT32_NAN], .{ nans_match = true }, .UPDATE);
+    expect(ok, why);
+    ok, why = check_golden_floats(path, float32.[1, FLOAT32_NAN], .{ nans_match = true }, .CHECK);
+    expect(ok, why);
+} @test
+
 text_ignores_line_endings_only :: (t: *Test) {
     dir := test_dir(t);
     path := tprint("%/report.txt", dir);
@@ -92,6 +174,11 @@ text_ignores_line_endings_only :: (t: *Test) {
     ok, why = check_golden_text(path, "alpha\nBeta", .CHECK);
     expect(!ok, "a changed character must fail");
     expect(contains(why, "from line 2"), why);
+
+    for string.["alpha\n beta", "alpha \nbeta", "alpha\n\nbeta", "\nalpha\nbeta", "alpha beta", "alpha\nbeta "] {
+        ok, why = check_golden_text(path, it, .CHECK);
+        expect(!ok, tprint("spaces and empty lines count: \"%\"", it));
+    }
 
     ok, why = check_golden_text(path, "alpha\nBeta", .UPDATE);
     expect(ok, why);

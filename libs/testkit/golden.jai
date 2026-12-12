@@ -3,6 +3,9 @@
 // with TESTKIT_UPDATE_GOLDEN=1, which rewrites only those that fail; when CI is set too (GitHub Actions sets it), that
 // is refused and the check fails, so CI never accepts its own output.
 //
+// So the name `<golden>.actual` belongs to these checks: a check that fails writes over a file of that name. One that
+// passes leaves it.
+//
 // A relative path is relative to the folder of the test file the check is written in.
 
 // The environment variable that makes the golden checks write the goldens that fail, rather than fail.
@@ -13,10 +16,12 @@ Testkit_Golden_Mode :: enum u8 {
     CHECK;   // fail, and write `<golden>.actual`
     UPDATE;  // write the golden, and pass
     REFUSED; // asked to update in CI: fail, writing nothing
+    UNCLEAR; // the variable has a word that is neither a yes nor a no: every golden check fails, writing nothing
 }
 
-// The mode the environment asks for: UPDATE when TESTKIT_UPDATE_GOLDEN is set (to anything but "", "0" or "false"),
-// REFUSED when CI is set as well, else CHECK.
+// The mode the environment asks for. TESTKIT_UPDATE_GOLDEN is 1, yes or true, in small or capital letters: UPDATE, or
+// REFUSED when CI is set as well, to anything but 0 or false. It isn't set, or is empty, 0 or false: CHECK. With any
+// other word, such as no, it's UNCLEAR, as overwriting a file is nothing to guess about.
 golden_mode :: () -> Testkit_Golden_Mode {
     return golden_mode_for(environment_variable(GOLDEN_UPDATE_VARIABLE), environment_variable("CI"));
 }
@@ -28,9 +33,11 @@ golden_mode :: () -> Testkit_Golden_Mode {
 // assert(golden_mode_for("1", "") == .UPDATE);
 // assert(golden_mode_for("1", "true") == .REFUSED);
 // assert(golden_mode_for("0", "true") == .CHECK);
+// assert(golden_mode_for("no", "") == .UNCLEAR);
 // ```
 golden_mode_for :: (update: string, ci: string) -> Testkit_Golden_Mode {
     if !is_set(update) return .CHECK;
+    if !says_yes(update) return .UNCLEAR;
     if is_set(ci) return .REFUSED;
     return .UPDATE;
 } @UseResult
@@ -48,8 +55,9 @@ golden_path :: (path: string, loc := #caller_location) -> string {
 // Compares `got` with the golden file at `path` (absolute; see [golden_path]) byte for byte, acting on a difference as
 // `mode` says. Reports nothing: returns whether it passed and, if not, why, in temporary storage.
 check_golden_bytes :: (path: string, got: [] u8, mode: Testkit_Golden_Mode) -> ok: bool, message: string {
-    stored, found := read_entire_file(path, log_errors = false,, temp);
-    if found && bytes_equal(cast([] u8) stored, got) { ok, message := pass(path); return ok, message; }
+    stored, found, unusable := read_golden(path, mode);
+    if unusable return false, unusable;
+    if found && bytes_equal(cast([] u8) stored, got) return true, "";
 
     why := ifx found then describe_byte_difference(got, cast([] u8) stored) else "";
     ok, message := settle(path, cast(string) got, found, why, mode);
@@ -59,9 +67,10 @@ check_golden_bytes :: (path: string, got: [] u8, mode: Testkit_Golden_Mode) -> o
 // [check_golden_bytes] for text. Carriage returns and line breaks at the end are ignored on both sides, so a golden
 // checked out with another OS's line endings still matches.
 check_golden_text :: (path: string, got: string, mode: Testkit_Golden_Mode) -> ok: bool, message: string {
-    stored, found := read_entire_file(path, log_errors = false,, temp);
+    stored, found, unusable := read_golden(path, mode);
+    if unusable return false, unusable;
     mine := normalized_text(got);
-    if found && normalized_text(stored) == mine { ok, message := pass(path); return ok, message; }
+    if found && normalized_text(stored) == mine return true, "";
 
     why := "";
     if found {
@@ -77,7 +86,8 @@ check_golden_text :: (path: string, got: string, mode: Testkit_Golden_Mode) -> o
 // rewritten only when it is beyond tolerance, so regenerating doesn't churn goldens that still hold.
 check_golden_floats :: (path: string, got: [] $T, tolerance: Testkit_Tolerance, mode: Testkit_Golden_Mode) -> ok: bool, message: string {
     #assert(T == float32 || T == float64) "check_golden_floats takes float32 or float64";
-    stored, found := read_entire_file(path, log_errors = false,, temp);
+    stored, found, unusable := read_golden(path, mode);
+    if unusable return false, unusable;
     why := "";
 
     if found {
@@ -87,9 +97,13 @@ check_golden_floats :: (path: string, got: [] $T, tolerance: Testkit_Tolerance, 
             want := NewArray(stored.count / size_of(T), T,, temp);
             memcpy(want.data, stored.data, stored.count);
             c := compare_close(got, want, tolerance);
-            if closeness_ok(c) { ok, message := pass(path); return ok, message; }
+            if closeness_ok(c) return true, "";
             why = describe_closeness(c, tolerance);
         }
+    }
+
+    if mode == .UPDATE && !closeness_ok(compare_close(got, got, tolerance)) {
+        return false, tprint("the output for the golden % has a NaN, which would match nothing: it isn't written. A tolerance with nans_match allows it", path);
     }
 
     ok, message := settle(path, string.{ got.count * size_of(T), cast(*u8) got.data }, found, why, mode);
@@ -122,8 +136,9 @@ expect_golden_text :: (path: string, got: string, message := "", loc := #caller_
     ok, why := check_golden_text(full, got, golden_mode());
     if ok return true;
 
-    stored, found := read_entire_file(full, log_errors = false,, temp);
-    if !found return expect(false, ifx message then tprint("%: %", message, why) else why, loc);
+    stored, found, unusable := read_golden(full, .CHECK);
+    // The texts can be equal and the check have failed all the same, as with a word that isn't known.
+    if !found || unusable || normalized_text(got) == normalized_text(stored) return expect(false, ifx message then tprint("%: %", message, why) else why, loc);
 
     // The stdlib's string comparison gives the line diff.
     return expect_equal(normalized_text(got), normalized_text(stored), ifx message then tprint("%: %", message, why) else why, loc);
@@ -143,6 +158,12 @@ expect_golden_floats :: (path: string, got: [] $T, tolerance: Testkit_Tolerance,
 }
 
 #scope_module
+
+says_yes :: (value: string) -> bool {
+    small := copy_string(value,, temp);
+    for * small if it.* >= #char "A" && it.* <= #char "Z" it.* += 32;
+    return small == "1" || small == "yes" || small == "true";
+}
 
 is_set :: (value: string) -> bool {
     return value != "" && value != "0" && value != "false";
@@ -201,11 +222,14 @@ actual_path :: (path: string) -> string {
     return tprint("%.actual", path);
 }
 
-pass :: (path: string) -> bool, string {
-    // A golden that holds no longer needs the output that was left for review.
-    actual := actual_path(path);
-    if file_exists(actual) file_delete(actual);
-    return true, "";
+// What's in the golden at `path`, in temporary storage. `unusable` says why it can't be compared with anything: then it isn't overwritten either.
+read_golden :: (path: string, mode: Testkit_Golden_Mode) -> contents: string, found: bool, unusable: string {
+    if mode == .UNCLEAR return "", false, tprint("% is set to a word that isn't known. 1, yes or true writes the goldens that differ, and it's only checked if the variable is 0, false or not set", GOLDEN_UPDATE_VARIABLE);
+    if is_directory(path) return "", false, tprint("the golden % is a folder", path);
+    if !file_exists(path) return "", false, "";
+    contents, ok := read_entire_file(path, log_errors = false,, temp);
+    if !ok return "", false, tprint("the golden % is there, but can't be read", path);
+    return contents, true, "";
 }
 
 // What to do with a golden that is missing (`!found`) or differs (`why`).
@@ -218,13 +242,17 @@ settle :: (path: string, contents: string, found: bool, why: string, mode: Testk
 
     if mode == .UPDATE {
         if !make_folder_for(path) || !write_entire_file(path, contents) return false, tprint("%; can't write %", problem, path);
+        // The output that was left for review has become the golden. A file of that name with anything else in it stays.
         actual := actual_path(path);
-        if file_exists(actual) file_delete(actual);
+        if file_exists(actual) && !is_directory(actual) {
+            left, ok := read_entire_file(actual, log_errors = false,, temp);
+            if ok && left == contents file_delete(actual);
+        }
         return true, "";
     }
 
     actual := actual_path(path);
-    if make_folder_for(path) write_entire_file(actual, contents);
+    if !make_folder_for(path) || !write_entire_file(actual, contents) return false, tprint("%\nthe output couldn't be written to %", problem, actual);
     return false, tprint("%\nthe output is in %; check it, then `%=1 jacket test` writes it as the golden", problem, actual, GOLDEN_UPDATE_VARIABLE);
 }
 

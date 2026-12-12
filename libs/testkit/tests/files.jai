@@ -139,22 +139,26 @@ raw_floats_round_trip :: (t: *Test) {
     expect(!as_double, "12 bytes aren't a whole number of float64");
     _, nothing := load_floats(tprint("%/missing.f32", dir), float32);
     expect(!nothing);
+    _, from_folder := load_floats(dir, float32);
+    expect(!from_folder, "a folder has no floats");
+    _, from_no_name := load_floats("", float32);
+    expect(!from_no_name, "nor has no name");
 } @test
 
 // A version 1 .npy: the header padded with spaces and a newline so data starts at a multiple of 64.
-npy :: (descr: string, shape: string, data: string, fortran := "False", version: u8 = 1) -> [] u8 {
+npy :: (descr: string, shape: string, data: string, fortran := "False", version: u8 = 1, at_least := 0) -> [] u8 {
     dict := tprint("{'descr': '%', 'fortran_order': %, 'shape': %, }", descr, fortran, shape);
     prefix := ifx version == 1 then 10 else 12;
     padded := dict.count + 1;
-    while (prefix + padded) % 64 padded += 1;
+    while (prefix + padded) % 64 || padded < at_least padded += 1;
     builder: String_Builder;
     builder.allocator = temp;
     append(*builder, "\x93NUMPY");
     append(*builder, version);
     append(*builder, cast(u8) 0);
     append(*builder, cast(u8) (padded & 0xff));
-    append(*builder, cast(u8) (padded >> 8));
-    if version != 1 { append(*builder, cast(u8) 0); append(*builder, cast(u8) 0); }
+    append(*builder, cast(u8) ((padded >> 8) & 0xff));
+    if version != 1 { append(*builder, cast(u8) (padded >> 16)); append(*builder, cast(u8) 0); }
     append(*builder, dict);
     for 1..padded - dict.count - 1 append(*builder, " ");
     append(*builder, "\n");
@@ -185,6 +189,51 @@ npy_files_load :: (t: *Test) {
     expect_equal(single_error, "");
     expect_equal(singles, float32.[1, -2.5, 3.25]);
 
+    // A header whose length needs its second byte: 310 is 0x136. And its third: 70004 is 0x11174.
+    for version: u8.[1, 2] {
+        wide, wide_shape, wide_error := parse_npy(npy("<f8", "(6,)", doubles, version = version, at_least = 300), float64);
+        defer { array_free(wide); array_free(wide_shape); }
+        expect_equal(wide_error, "");
+        expect_equal(wide, float64.[1, 2, 3, 4, 5, 6]);
+    }
+    widest, widest_shape, widest_error := parse_npy(npy("<f8", "(6,)", doubles, version = 2, at_least = 70000), float64);
+    defer { array_free(widest); array_free(widest_shape); }
+    expect_equal(widest_error, "");
+    expect_equal(widest, float64.[1, 2, 3, 4, 5, 6]);
+
+    // No elements, whatever the other counts are.
+    for string.["(0,)", "(0, 4294967296, 4294967296)", "(4294967296, 4294967296, 0)"] {
+        nothing, nothing_shape, nothing_error := parse_npy(npy("<f8", it, ""), float64);
+        defer { array_free(nothing); array_free(nothing_shape); }
+        expect_equal(nothing_error, "", it);
+        expect_equal(nothing.count, 0, it);
+    }
+    // One number without dimensions.
+    one, one_shape, one_error := parse_npy(npy("<f8", "()", "\0\0\0\0\0\0\xf0\x3f"), float64);
+    defer { array_free(one); array_free(one_shape); }
+    expect_equal(one_error, "");
+    expect_equal(one, float64.[1]);
+    expect_equal(one_shape.count, 0);
+
+    // Python's other ways to write the header.
+    spaced := npy("<f8', 'x' : '", "( 2 , 3 )", doubles);
+    also, also_shape, also_error := parse_npy(spaced, float64);
+    defer { array_free(also); array_free(also_shape); }
+    expect_equal(also_error, "");
+    expect_equal(also_shape, s64.[2, 3]);
+    header := "{'descr' : '<f8', 'fortran_order' :False, 'shape': (1,) }\n";
+    b: String_Builder;
+    b.allocator = temp;
+    append(*b, "\x93NUMPY\x01\x00");
+    append(*b, cast(u8) header.count);
+    append(*b, cast(u8) 0);
+    append(*b, header);
+    append(*b, "\0\0\0\0\0\0\xf0\x3f");
+    wider, wider_shape, wider_error := parse_npy(cast([] u8) builder_to_string(*b,, temp), float64);
+    defer { array_free(wider); array_free(wider_shape); }
+    expect_equal(wider_error, "");
+    expect_equal(wider, float64.[1]);
+
     // From a file.
     path := tprint("%/a.npy", dir);
     expect(write_entire_file(path, cast(string) npy("<f8", "(1,)", "\0\0\0\0\0\0\xf0\x3f")));
@@ -195,6 +244,7 @@ npy_files_load :: (t: *Test) {
 } @test
 
 bad_npy_files_say_why :: (t: *Test) {
+    test_dir(t);   // before the files use temporary storage
     one := "\0\0\0\0\0\0\xf0\x3f";
     expect_error :: (bytes: [] u8, part: string, loc := #caller_location) {
         values, shape, error := parse_npy(bytes, float64);
@@ -207,7 +257,27 @@ bad_npy_files_say_why :: (t: *Test) {
     expect_error(npy("<i8", "(1,)", one), "not little-endian float32 or float64");
     expect_error(npy("<f8", "(1,)", one, fortran = "True"), "Fortran order");
     expect_error(npy("<f8", "(2,)", one), "should hold 2 values of 8 bytes");
+    expect_error(npy("<f8", "(0,)", one), "should hold 0 values of 8 bytes");
     expect_error(npy("<f8", "(1,)", one, version = 9), "version 9 isn't supported");
+    // Each product is 0 in 64 bits, as is the number of bytes of the last two.
+    expect_error(npy("<f8", "(4294967296, 4294967296)", ""), "more values than there can be");
+    expect_error(npy("<f8", "(4611686018427387904, 2, 2)", ""), "more values than there can be");
+    expect_error(npy("<f8", "(2305843009213693952,)", ""), "more values than there can be");
+    expect_error(npy("<f4", "(4611686018427387904,)", ""), "more values than there can be");
+    expect_error(npy("<f8", "(1, x)", one), "can't read the .npy shape");
+    expect_error(npy("<f8", "(99999999999999999999,)", one), "can't read the .npy shape");
+    cut := npy("<f8", "(1,)", one);
+    cut.count = 50;
+    expect_error(cut, "the .npy header is cut short");
+    cut = npy("<f8", "(1,)", one, version = 2);
+    cut.count = 11;
+    expect_error(cut, "the .npy header is cut short");
+    for string.["(2 3)", "(1)", "(1", "1,", "(,)", "(1,,)", "(1,) x", "(1, 1 1)"] expect_error(npy("<f8", it, one), "can't read the .npy shape");
+    no_colon := npy("<f8", "(1,)", one);
+    for * no_colon if it.* == #char ":" { it.* = #char " "; break; }   // the one after 'descr'
+    expect_error(no_colon, "holds no descr");
+    _, _, folder := load_npy(test_dir(t), float64);
+    expect(contains(folder, "which is a folder"), folder);
     _, _, missing := load_npy("/surely/not/here.npy", float64);
     expect(contains(missing, "can't read"), missing);
 } @test

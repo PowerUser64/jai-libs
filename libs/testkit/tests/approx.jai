@@ -73,6 +73,16 @@ nan_and_infinity :: (t: *Test) {
     expect(!is_close(inf, FLOAT64_MAX, .{ absolute = 1.0e300, relative = 1 }), "infinity is no finite distance from anything");
 } @test
 
+numbers_too_far_apart_for_a_float64 :: (t: *Test) {
+    // Their difference is twice the largest float64, which is infinity in one.
+    big := FLOAT64_MAX;
+    expect(!is_close(big, -big, .{ relative = 1.5 }));
+    expect(!is_close(-big, big, .{ absolute = big }));
+    expect(!is_close(-big, big, .{ absolute = big / 2, relative = 1.25 }));
+    expect(is_close(big, -big, .{ relative = 2 }));
+    expect(is_close(big, -big, .{ absolute = big, relative = 1 }));
+} @test
+
 comparison_reports_the_worst_element :: (t: *Test) {
     got := float64.[0, 1.05, 2, 2.7, 4.001];
     want := float64.[0, 1, 2, 3, 4];

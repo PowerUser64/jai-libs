@@ -91,7 +91,7 @@ The results are for the code in this repository, whose newest changes can be unt
 | [midi](libs/midi/) | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE | MIT | 🟢 | - | ✅ | Messages and files are right byte for byte. The package doesn't compile there. |
 | [realtime](libs/realtime/) | Lock-free building blocks for audio threads | MIT | 🟢 | - | ✅ | Ten million numbers pass between threads in order. The package doesn't compile there. |
 | [shell](libs/shell/) | Running programs: commands, pipes, redirection, timeouts and jobs, and text commands such as grep and sort | MIT | 🟢 | - | ✅ | Commands, pipes, redirection, timeouts and text commands work. Ending process trees, named pipes, `fork`, an ignored SIGCHLD and sharing a job between threads are untested. |
-| [testkit](libs/testkit/) | Shared test helpers | MIT | 🟡 | Made for this repository's own tests, so its API can change with them. | ⚠️ | Works with a stand-in for Jacket's test module, which it needs. |
+| [testkit](libs/testkit/) | Helpers for tests: numbers that are nearly equal, files with expected results, NumPy's files and measurements of audio | MIT | 🟢 | - | ⚠️ | Works with a stand-in for Jacket's test module, which it needs. |
 | [uniform](libs/uniform/) | Regular expressions in linear time, from rluba/uniform, a port of RE2 | MIT | 🟢 | - | ✅ | Its answers are RE2's. |
 
 ### Ports to Jai

@@ -18,7 +18,7 @@ summary_of_known_samples :: (t: *Test) {
 
     expect_equal(summarize_timings(s64.[]).runs, 0);
     expect_equal(ns_per_item(1000, 8), 125.0);
-    expect_equal(ns_per_item(1000, 0), 0.0);
+    expect_equal(float_census(float64.[ns_per_item(1000, 0)]).nans, 1);
 } @test
 
 Counter :: struct {

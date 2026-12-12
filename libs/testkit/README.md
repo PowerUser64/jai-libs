@@ -1,6 +1,6 @@
 # testkit
 
-Helpers for tests that compare numbers, files and audio, used beside Jacket's `Extensions/Testing`. This repository's own tests are written with it. Use it for tolerances that report the worst value, files with expected results, data from NumPy, and measurements of signals. It's made for this repository's own tests first, so its calls can still change.
+Helpers for tests that compare numbers, files and audio, used beside Jacket's `Extensions/Testing`. This repository's own tests are written with it. Use it for tolerances that report the worst value, files with expected results, data from NumPy, and measurements of signals. Names can still change: [CHANGELOG.md](CHANGELOG.md) has each change that can break a program.
 
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
@@ -50,12 +50,12 @@ Each file documents what's in it.
 | Files with expected results | [golden.jai](golden.jai) | `expect_golden_text`, `expect_golden_bytes`, `expect_golden_floats`, and `check_golden_...`, which report nothing |
 | Data from other programs | [files.jai](files.jai) | `load_floats`, `save_floats`, and `load_npy`, `parse_npy` for NumPy's files |
 | A folder for the test | [files.jai](files.jai) | `test_dir`, `test_path` |
-| Skipping without a file or variable | [files.jai](files.jai) | `skip_unless_exists`, `skip_unless_model`, `skip_unless_archive`, `env_or_skip`, `env_or` |
+| Skipping without a file or variable | [files.jai](files.jai) | `skip_unless_exists`, `env_or_skip`, `env_or`. `skip_unless_model` and `skip_unless_archive` are for this repository's own tests: they say "the model" and "the archive", as its libraries have them |
 | Timing | [timing.jai](timing.jai) | `time_runs`, `ns_per_item` |
 
 | Measuring a signal, in [signal.jai](signal.jai) | What it gives |
 |---|---|
-| `signal_dominant_frequency(x, rate, low, high)` | The strongest tone and its level, to well under 0.01 Hz for a steady one |
+| `signal_dominant_frequency(x, rate, low, high)` | The strongest tone and its amplitude: see [how exact](#good-to-know) |
 | `signal_zero_crossing_frequency(x, rate)` | The frequency, from where it crosses zero |
 | `signal_rms`, `signal_peak`, `signal_rms_db`, `signal_peak_db`, `level_db`, `signal_dc_offset` | Levels, in decibels relative to 1, and the mean |
 | `signal_delay(reference, delayed, max_lag)` | The delay, to a fraction of a sample, and how alike they are |
@@ -74,14 +74,20 @@ Each file documents what's in it.
 
 ## Good to know
 
-- **NaNs:** use `max_or_nan`, not `max`, to keep the worst error. `max` can lose a NaN, and then the check passes. The package 0.1.0 doesn't have `max_or_nan` and `min_or_nan` yet. A NaN in a signal makes each measurement of it a NaN, so that no check passes.
+- **NaNs:** use `max_or_nan`, not `max`, to keep the worst error. `max` can lose a NaN, and then the check passes. The package 0.1.0 doesn't have `max_or_nan` and `min_or_nan` yet. A NaN anywhere in a signal makes each measurement of it a NaN. `samples` of a delay is a whole number and can't be one, so check `correlation` too.
+- **How exact a frequency is:** `signal_dominant_frequency` was less than 0.01 Hz off for each of 856 steady tones with more than 20 periods in the samples looked at, the middle 8192 by default, and as far below half the sample rate. With fewer periods it gets worse. In a check with tones of all kinds, 158 of 620 were more than 0.01 Hz or 1 % of the amplitude off: 20 Hz in 1024 samples at 48 kHz, which isn't half a period, gave 23.4.
+- **Check the amplitude too.** If there's no tone in the range that you give, the frequency is that of whatever is strongest there. Silence gives 0 for both.
+- **Plain numbers:** in `expect_close(16777217, 16777216, .{})` both are taken as `float32`, where they're equal. Give one a type, as in `cast(float64) 16777217`. It's the same for `is_close` and `require_close`, and for named constants.
+- **Infinities:** one is close only to the same one. In a signal it makes the level infinite, and the frequency, amplitude and delay a NaN. The package 0.1.0 gives a made-up frequency instead.
+- **Nothing to compare:** two slices without elements are close, and `expect_all_finite` and `expect_no_denormals` pass without elements. If there must be some, check the count too. The level, offset and signal-to-noise ratio of no samples is a NaN, which fails `expect_close`, `expect_near` and `assert_that`. Slices of different lengths always fail.
+- **A delay** means nothing if its `correlation` is low or a NaN. With silence it's 0. Check both.
 - **Call `test_dir(t)` first in a test.** Jacket 0.44.0 and 0.45.0 give the name of the test's folder in temporary storage that the first `tprint` overwrites. If that has happened, the test fails and says so.
-- **Expected results that differ** fail the test and leave the output beside the file, as `<file>.actual`. `TESTKIT_UPDATE_GOLDEN=1 jacket test` replaces those that fail. **Look at what changed before you keep it.** When `CI` is set too, that's refused.
+- **Expected results that differ** fail the test and leave the output beside the file, as `<file>.actual`. **A file of yours with that name is overwritten then.** It stays when the check passes. `TESTKIT_UPDATE_GOLDEN=1 jacket test` replaces the expected results that fail, and deletes `<file>.actual` if it has just what was written. `yes` and `true` do the same. `0`, `false` or nothing only checks, and any other word fails every such check. **Look at what changed before you keep it.** When `CI` is set too, that's refused.
 - **Speed:** the measurements are simple, not fast. Finding a frequency takes the samples times the bins, over at most 8192 samples.
 
 ## Testing
 
-The tests check every helper against values worked out by hand, and each can fail. They pass in CI on all five platforms. [MAINTAINING.md](MAINTAINING.md) has more.
+The tests compare the helpers with values worked out by hand, and make every check fail a test and say why, with NaNs, infinities, and arrays that are empty or of different lengths. They pass in CI on all five platforms. [MAINTAINING.md](MAINTAINING.md) has more.
 
 ## License
 
