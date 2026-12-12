@@ -2,7 +2,7 @@
 //   jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model all   (quick; hashing is slow when interpreted)
 //   jaic tools/fetch_model.jai -interp -- offline                                 (works too)
 //
-// The names are: offline, online, online-fp32, keywords, vad, speaker, whisper, voice, tts, amy, all. Run it with no name for the list.
+// The names are: offline, online, online-fp32, keywords, vad, speaker, whisper, voice, tts, all. Run it with no name for the list.
 // `dir=<path>` puts them somewhere other than models/.
 //
 // Upstream publishes whole models only as .tar.bz2, which Jai's archive reader cannot unpack, so these are the same
@@ -24,7 +24,6 @@
 //                     very probably espeak-ng's, which is GPL version 3 or later: 187 of the 190 phrases in that file
 //                     (espeak-ng 1.52.0, dictsource/en_list) are in this one. So the tests have a small one of
 //                     their own, tests/lexicon.txt, and CI gets `voice`
-//   amy               Not stated ("See URL"), and tuned from a voice that is CC BY-NC-SA: huggingface.co/rhasspy/piper-voices
 //
 // What the others were trained on, as their makers say: offline and online on LibriSpeech, CC BY 4.0 (openslr.org/12). speaker on
 // VoxCeleb 1 and 2, whose page states a license only for its metadata, CC BY-SA 4.0, and on MUSAN, CC BY 4.0 (openslr.org/17).
@@ -98,11 +97,6 @@ MODELS :: Model.[
         .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/MODEL_CARD", "8c181b1d5f7d8152b914faab941fcbe6b8f0495e63e5189d6f27b8c68c8393fc", "vits-piper-en_US-kristin-medium/MODEL_CARD" },
         .{ "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt", "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a", "vits-piper-en_US-kristin-medium/lexicon-en-us.txt" },
     ] },
-    .{ "amy", "70 MB, another Piper voice, which tests/demo uses; its license isn't stated, so `all` leaves it out", .[
-        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-amy-low/resolve/76da6ca287517a49f58b943c4c4fdb0c1e94d61f/en_US-amy-low.onnx", "8275b02c37c4ce6483b26a91704807e6de0c3f0bf8068e5d3b3598ab0da4253e", "vits-piper-en_US-amy-low/en_US-amy-low.onnx" },
-        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-amy-low/resolve/76da6ca287517a49f58b943c4c4fdb0c1e94d61f/tokens.txt", "42d1a69ed2b91a51928a711aa228ed9f3dc021c6d359a3e9c4f37eb1d20f80bd", "vits-piper-en_US-amy-low/tokens.txt" },
-        .{ "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt", "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a", "vits-piper-en_US-amy-low/lexicon-en-us.txt" },
-    ] },
 ];
 
 // Upstream's keywords.txt for the example keywords, which the mirror leaves out. It names sounds, not spelling.
@@ -142,7 +136,7 @@ main :: () {
         if !known die("no model called %", name);
     }
     for model: MODELS {
-        wants := (array_find(wanted, "all") && model.name != "amy") || array_find(wanted, model.name);
+        wants := array_find(wanted, "all") || array_find(wanted, model.name);
         if !wants continue;
         print("-- % (%)\n", model.name, model.size);
         for model.files fetch_file(it, dir);

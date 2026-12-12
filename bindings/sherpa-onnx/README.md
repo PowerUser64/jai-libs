@@ -100,7 +100,7 @@ jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && examples/hello
 jacket test
 ```
 
-`jacket test` needs no network. Tests that need a model say so and skip themselves unless you have run `fetch_model all`; the rest always run. Set `SHERPA_ONNX_MODELS` to use a folder other than `models/`.
+`jacket test` needs no network. Tests that need a model say so and skip themselves unless you have run `fetch_model all`; the rest always run. Set `SHERPA_ONNX_MODELS` to use a folder other than `models/`. With `JAI_LIBS_REQUIRE_TEST_MODELS` set, as in CI, a missing model is a failure.
 
 ## What you need
 
@@ -180,7 +180,7 @@ Each config is a plain struct mirroring upstream's, with the same member names a
 | `tts_config_from_folder(folder, prefer_int8 = true)` | VITS and Piper, Kokoro, Kitten, Supertonic, Pocket, with rule FSTs |
 | `vad_config_from_file(path)` | Silero or TEN VAD |
 
-Only zipformer transducers and Piper have been run from a real folder. The other kinds are checked for picking the right files, not for running them.
+**Which kinds have been run:** zipformer transducers (offline, streaming and keywords), Whisper (`tiny.en`), Silero VAD, NeMo's SpeakerNet and Piper voices. The tests run these with real models. Every other kind that the table names, TEN VAD among them, is only checked for picking the right files, not for running them. The same goes for choosing among a model's speakers: both Piper voices tried here have one.
 
 ### Recognition
 
@@ -193,6 +193,8 @@ Only zipformer transducers and Piper have been run from a real folder. The other
 | `accept_silence`, `accept_waveform`, `is_ready`, `decode_ready`, `stream_result`, `is_endpoint`, `reset`, `input_finished` | Online, by hand, for live audio |
 
 For live audio, lead with `accept_silence` and end with `input_finished`, which adds silence of its own: streaming models can lose the first and last words otherwise. The same goes for upstream's own programs, which pad by the same amounts.
+
+**Decoding several streams at once with an int8 model can change the text.** `decode(recognizer, streams)` gives each clip what it gets alone with 32-bit float models. With the int8 ones, which the `*_config_from_folder` calls prefer, clips decoded together affect each other: the streaming model lost the first three words of one test clip when another was decoded with it. Pass `prefer_int8 = false`, or decode one stream at a time, where that matters. An int8 model can also give slightly different text on another computer: the last word of that clip, which the model mishears anyway, came out as BROFFELS on three and BROFFALS on a fourth.
 
 ### Text to speech, voice activity, keywords, speakers
 
@@ -208,9 +210,13 @@ For live audio, lead with `accept_silence` and end with `input_finished`, which 
 | `open_speaker_embedding_extractor`, `compute_embedding`, `dimension` | A vector describing a voice |
 | `open_speaker_manager`, `add_speaker`, `remove_speaker`, `has_speaker`, `all_speakers`, `search_speaker`, `best_speakers`, `verify_speaker` | Enrolling voices and looking them up |
 
+**A keyword's `timestamps` aren't times in your audio.** They count from the last `reset`, or the stream's start, and silence you added counts. `spot_keywords` resets after each keyword and begins with half a second of silence, and sherpa-onnx resets by itself after 1.5 seconds of silence without saying so. For live audio, take the time at which the keyword is reported.
+
 Keywords are written as the model's tokens, not as text, since the C API has no converter: `▁LOVE LY ▁CHI L D @LOVELY_CHILD`, one per line. Upstream's `sherpa-onnx-cli text2token` makes them. Keywords and hotwords that don't encode are skipped with a line on stderr, and aren't an error here, since sherpa-onnx doesn't report them.
 
-Piper voices no longer use espeak-ng in this version of sherpa-onnx, so they need a phoneme lexicon beside the model. `fetch_model tts` includes one, and `lexicon-en-us.txt` is in upstream's `tts-models` release.
+Piper voices no longer use espeak-ng in this version of sherpa-onnx, so they need a phoneme lexicon beside the model. `fetch_model tts` includes upstream's, `lexicon-en-us.txt` from its `tts-models` release (see [Models](#models) for its license). Words that aren't in the lexicon are left out, with a line on stderr, so a small one of your own works too: [tests/lexicon.txt](tests/lexicon.txt) has 17 words.
+
+A voice says the same text a little differently each time. `noise_scale` and `noise_scale_w` set by how much, and 0 means the default, as in the C API. For the same speech every time, set both to `1.0e-20`.
 
 ### Audio
 
@@ -240,12 +246,23 @@ Without one, `#run` calling into sherpa-onnx is a compile error rather than a si
 
 ## Models
 
-`tools/fetch_model.jai` takes `offline`, `online`, `keywords`, `vad`, `speaker`, `tts` or `all` (about 170 MB). Files are pinned by commit and checked by SHA-256.
+`tools/fetch_model.jai` takes these names, or `all` (about 360 MB). Files are pinned by commit or release and checked by SHA-256.
+
+| Name | Model | Size | License, as its makers state it | Trained on |
+|---|---|---|---|---|
+| `offline` | zipformer transducer, English | 28 MB | [Apache-2.0](https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26) | LibriSpeech, [CC BY 4.0](https://www.openslr.org/12/) |
+| `online`, `online-fp32` | streaming zipformer transducer, English; the second adds its encoder and joiner in 32-bit floats | 44 MB, 90 MB | [Apache-2.0](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17) | LibriSpeech, as above |
+| `whisper` | OpenAI's Whisper `tiny.en` | 104 MB | [MIT, "code and model weights"](https://github.com/openai/whisper#license) | Audio ["collected from the internet"](https://github.com/openai/whisper/blob/main/model-card.md) |
+| `keywords` | zipformer keyword spotter, English | 6 MB | Apache-2.0, in `README.md` of [upstream's archive](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models) | GigaSpeech, whose [terms](https://huggingface.co/datasets/speechcolab/gigaspeech) say "Researcher shall use the Database only for non-commercial research and educational purposes" |
+| `vad` | Silero VAD v5 | 2 MB | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) | "Huge corpora" that aren't named |
+| `speaker` | NeMo SpeakerNet | 22 MB | [NeMo's](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/speakerverification_speakernet), Apache-2.0 | VoxCeleb 1 and 2, which state a license only [for their metadata](https://www.robots.ox.ac.uk/~vgg/data/voxceleb/vox1.html), CC BY-SA 4.0; MUSAN, [CC BY 4.0](https://www.openslr.org/17/) |
+| `voice` | Piper's `en_US-kristin-medium`, without a lexicon | 64 MB | [Public domain](https://brycebeattie.com/files/tts/) | Recordings from LibriVox, public domain |
+| `tts` | The same voice with upstream's English lexicon | 70 MB | **The lexicon's isn't stated.** It's made from CMUdict and an "en_list", very probably espeak-ng's, which is GPL version 3 or later: 187 of that file's 190 phrases are in it | |
 
 Upstream publishes whole models only as `.tar.bz2`, which Jai's archive reader can't unpack, so this tool downloads the same models' individual files from Hugging Face and upstream's GitHub releases. Two consequences:
 
 - The keyword spotter's files are on a third-party Hugging Face mirror, because upstream's own needs a login. Their hashes are those of the files in upstream's official archive.
-- The Piper voice is the full 63 MB one. The 18 MB quantized one exists only inside a `.tar.bz2`.
+- The Piper voice is the full 64 MB one. The 21 MB quantized one exists only inside a `.tar.bz2`.
 
 For any other model, unpack upstream's `.tar.bz2` with `tar` and point a `*_config_from_folder` call at the folder. See upstream's [model list](https://k2-fsa.github.io/sherpa/onnx/).
 
