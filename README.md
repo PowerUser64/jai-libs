@@ -217,7 +217,7 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. The package is too old. |
 | [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. The package is too old. |
 | [dsp](libs/dsp/) | ✅ | All examples and tests give the right results. The package is too old. |
-| [ebur128](bindings/ebur128/) | ✅ | The EBU's test cases that need no recordings pass. The package is too old. |
+| [ebur128](bindings/ebur128/) | ✅ | 19 of the EBU's test cases pass. The others need the EBU's files or a meter's display. The package is too old. |
 | [faust](bindings/faust/) | ⚠️ | Works with an unpublished package and one unmerged line of code. |
 | [ffmpeg](bindings/ffmpeg/) | ⚠️ | Works with an unpublished package. |
 | [font](libs/font/) | ✅ | Draws nearly the same pixels as FreeType, and exactly those of the stored images. |
