@@ -253,7 +253,7 @@ xsettings_owner :: (d: *void) -> u64 {
 #scope_file
 
 apply_scale :: (e: *Editor, scale: float64) -> size_changed: bool {
-    if clamp(scale, MIN_SCALE, MAX_SCALE) == e.scale return false;
+    if clamp(scale, MIN_EDITOR_SCALE, MAX_EDITOR_SCALE) == e.scale return false;
     w, h := physical_size(e);
     set_editor_scale(e, scale);
     render(e);

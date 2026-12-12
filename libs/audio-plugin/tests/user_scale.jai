@@ -102,6 +102,12 @@ send :: (e: *Editor, kind: Ui_Event_Kind, x: float64, y: float64) { ev := Ui_Eve
         expect(e.width == 120 && e.height == 152, tprint("% x %", e.width, e.height));
         row :: (n: int) -> float64 { return (n + 0.5) * 152 / 9; }      // nine rows, as high as the editor
 
+        // The line that says who decided fits, for each of them.
+        for Scale_Source.[.DEFAULT, .HOST, .XFT_DPI, .XSETTINGS, .GDK_ENV, .QT_ENV, .MONITOR, .WINDOWS_DPI] {
+            text := tprint("Auto 300%1: %2", "%", scale_source_name(it));
+            expect(below(label_width(*e.ui, text), 112), tprint("\"%\" is % wide", text, label_width(*e.ui, text)));
+        }
+
         // On the knob, its name and its value it's the knob's: a right click does nothing there.
         for float64.[46, 75, 110] {
             send(e, .MENU, 60, it);
@@ -174,12 +180,12 @@ send :: (e: *Editor, kind: Ui_Event_Kind, x: float64, y: float64) { ev := Ui_Eve
                 // Every answer fits (or is the smallest), has the shape to within a pixel, and is the answer to itself.
                 iw, ih := w * 33, h * 17;
                 fw, fh, scale := fit_window_size(class, iw, ih);
-                expect(scale >= 0.5 && scale <= 4, tprint("% x %: scale %", iw, ih, scale));
-                smallest := scale < 0.51;
+                expect(!below(scale, 0.5) && !above(scale, 4) && scale == scale, tprint("% x %: scale %", iw, ih, scale));
+                smallest := below(scale, 0.51);
                 expect(smallest || (fw <= iw && fh <= ih), tprint("% x % gives % x %", iw, ih, fw, fh));
                 dw := fw - bw * scale;
                 dh := fh - bh * scale;
-                expect(abs(dw) <= 0.5001 && abs(dh) <= 0.5001, tprint("% x % gives % x %, at %", iw, ih, fw, fh, scale));
+                expect(below(abs(dw), 0.5001) && below(abs(dh), 0.5001), tprint("% x % gives % x %, at %", iw, ih, fw, fh, scale));
                 gw, gh := fit_window_size(class, fw, fh);
                 expect(gw == fw && gh == fh, tprint("% x % gives % x % for itself", fw, fh, gw, gh));
             }

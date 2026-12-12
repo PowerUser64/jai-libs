@@ -108,8 +108,8 @@ fit_window_size :: (class: *Plugin_Class, w: int, h: int) -> width: int, height:
     long, short := lw, lh;
     long_max, short_max := w, h;
     if lh > lw { long, short = lh, lw; long_max, short_max = h, w; }
-    n := clamp(long_max, cast(int) ceil(long * MIN_SCALE), cast(int) floor(long * MAX_SCALE));
-    smallest := cast(int) ceil(long * MIN_SCALE);
+    n := clamp(long_max, cast(int) ceil(long * MIN_EDITOR_SCALE), cast(int) floor(long * MAX_EDITOR_SCALE));
+    smallest := cast(int) ceil(long * MIN_EDITOR_SCALE);
     while n > smallest && cast(int) floor(short * (cast(float64) n / long) + 0.5) > short_max n -= 1;
     scale := cast(float64) n / long;
     other := cast(int) floor(short * scale + 0.5);
@@ -220,12 +220,12 @@ destroy_editor :: (e: *Editor) {
     free(e);
 }
 
-MIN_SCALE :: 0.5;
-MAX_SCALE :: 4.0;
+MIN_EDITOR_SCALE :: 0.5;
+MAX_EDITOR_SCALE :: 4.0;
 
 // Changes the scale, which resizes the canvas: a host calls this for a HiDPI screen.
 set_editor_scale :: (e: *Editor, scale: float64) {
-    e.scale = clamp(scale, MIN_SCALE, MAX_SCALE);
+    e.scale = clamp(scale, MIN_EDITOR_SCALE, MAX_EDITOR_SCALE);
     if !e.width e.width, e.height = instance_editor_size(e.instance);
     make_editor_canvas(e);
 }

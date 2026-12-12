@@ -21,13 +21,13 @@
 user_scale :: () -> float64 {
     #if OS == .MACOS return 0;
     tried, ok := parse_scale(environment_text("JAI_PLUGIN_SCALE"));
-    if ok && tried >= MIN_SCALE && tried <= MAX_SCALE return tried;
+    if ok && tried >= MIN_EDITOR_SCALE && tried <= MAX_EDITOR_SCALE return tried;
     path := user_scale_path();
     if !path return 0;
     text, read := read_entire_file(path, log_errors = false,, temp);
     if !read return 0;
     chosen, number := parse_scale(text);
-    if number && chosen >= MIN_SCALE && chosen <= MAX_SCALE return chosen;
+    if number && chosen >= MIN_EDITOR_SCALE && chosen <= MAX_EDITOR_SCALE return chosen;
     return 0;
 }
 
@@ -37,6 +37,23 @@ choose_user_scale :: (ui: *Ui, scale: float64) {
     ui.scale_menu.chosen = scale;
     ui.scale_menu.has_chosen = true;
     ui.redraw_again = true;
+}
+
+// Who said a scale, in a word that fits the smallest editor's menu.
+scale_source_name :: (source: Scale_Source) -> string {
+    if source == {
+        case .HOST;        return "host";
+        case .XFT_DPI;     return "Xft.dpi";
+        case .XSETTINGS;   return "settings";
+        case .GDK_ENV;     return "GTK";
+        case .QT_ENV;      return "Qt";
+        case .MONITOR;     return "monitor";
+        case .WINDOWS_DPI; return "Windows";
+        case .DEFAULT;     return "unknown";
+        case .USER;        return "chosen";
+        case .WINDOW;      return "window";
+    }
+    return "system";
 }
 
 // The file with the choice, in temporary storage, or "" if the environment doesn't say where.
@@ -140,28 +157,19 @@ scale_menu_pass :: (e: *Editor) -> chose: bool {
 scale_menu_layout :: (ui: *Ui) -> rows: int, columns: int, row_h: float64, column_w: float64 {
     rows := clamp(cast(int) floor(ui.height / 12.0), 1, SCALE_CHOICES.count);
     columns := (SCALE_CHOICES.count + rows - 1) / rows;
-    return rows, columns, min(18.0, cast(float64) ui.height / rows), min(116.0, cast(float64) ui.width / columns);
+    return rows, columns, min(18.0, cast(float64) ui.height / rows), min(120.0, cast(float64) ui.width / columns);
 }
 
 // "Auto 150%: host".
 automatic_text :: (e: *Editor) -> string {
-    scale: float64;
-    source: Scale_Source;
-    if e.host_scale > 0 { scale = e.host_scale; source = .HOST; }
-    else scale, source = detect_system_scale(native_parent(e), e);
-    who := "";
-    if source == {
-        case .DEFAULT;     who = "not known";
-        case .HOST;        who = "host";
-        case .XFT_DPI;     who = "Xft.dpi";
-        case .XSETTINGS;   who = "XSETTINGS";
-        case .GDK_ENV;     who = "GDK_SCALE";
-        case .QT_ENV;      who = "QT_SCALE_FACTOR";
-        case .MONITOR;     who = "monitor";
-        case .WINDOWS_DPI; who = "Windows";
-        case;              who = "system";
-    }
-    return tprint("Auto %1%2: %3", cast(int) floor(scale * 100 + 0.5), "%", who);
+    scale, source := decide_automatic_scale(e);
+    return tprint("Auto %1%2: %3", cast(int) floor(scale * 100 + 0.5), "%", scale_source_name(source));
+}
+
+decide_automatic_scale :: (e: *Editor) -> scale: float64, source: Scale_Source {
+    if e.host_scale > 0 return e.host_scale, .HOST;
+    s, source := detect_system_scale(native_parent(e), e);
+    return s, source;
 }
 
 // Writes the choice, or for 0 deletes it. Whether it worked.
