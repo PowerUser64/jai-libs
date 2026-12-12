@@ -609,3 +609,188 @@ numbers_below_zero_are_no_u64 :: (t: *Test) {
     expect_equal(raw_int(db, "select u from wide where id = 2"), 3);
     expect_equal(raw_int(db, "select count(*) from wide where id <> 2 and u < 0"), 2);
 } @test
+
+// Lists of every kind beside a value in JSON, which were once only tried with numbers.
+lists_beside_values_in_json :: (t: *Test) {
+    Listed :: struct @table(listed) { id: s64; @primary_key
+        v: struct { name: string; mail: Email; owner: Orm_Id(Org); key: Orm_Id(Word, string); size: Agree_Size; number: Agree_Size; @json(as_number)
+            n: s32; on: bool; f: float32; d: float64; flags: Perm; }; @json
+        any: Orm_Json; @json
+        text: string; @json }
+    Word :: struct @table(words) { word: string; @primary_key }
+    db := memory_db(); defer close(*db);
+    create_table(db, Listed);
+    row: Listed;
+    row.v = .{name = "ann", mail = "a@x", owner = .{7}, key = .{"k"}, size = .LARGE, number = .LARGE, n = 5, on = true, f = 0.1, d = 0.1, flags = .WRITE};
+    row.any = make_json("ann",, temp);
+    row.text = "ann";
+    insert_id(db, row);
+    names  := string.["bob", "ann"];
+    mails  := Email.["b@x", "a@x"];
+    owners := Orm_Id(Org).[.{6}, .{7}];
+    keys   := Orm_Id(Word, string).[.{"j"}, .{"k"}];
+    none: [] string;
+    one :: (t: *Test, n: int, e: Sqlite_Error, wanted := 1, loc := #caller_location) { expect_equal(n, wanted, e.message, loc = loc); }
+    { n, e := count(db, Listed, #code in(it.v.name, names));                      one(t, n, e); }
+    { n, e := count(db, Listed, #code in(it.v.mail, mails));                      one(t, n, e); }
+    { n, e := count(db, Listed, #code in(it.v.owner, owners));                    one(t, n, e); }
+    { n, e := count(db, Listed, #code in(it.v.key, keys));                        one(t, n, e); }
+    { n, e := count(db, Listed, #code in(it.v.number, Agree_Size.[.LARGE]));      one(t, n, e); }
+    { n, e := count(db, Listed, #code in(it.v.n, s64.[5, 6]));                    one(t, n, e); }
+    { n, e := count(db, Listed, #code in(it.v.on, bool.[true]));                  one(t, n, e); }
+    { n, e := count(db, Listed, #code in(it.v.f, float32.[0.1]));                 one(t, n, e); }
+    { n, e := count(db, Listed, #code in(it.v.d, float64.[0.1]));                 one(t, n, e); }
+    { n, e := count(db, Listed, #code in(it.v.flags, Perm.[.WRITE]));             one(t, n, e); }
+    { n, e := count(db, Listed, #code in(it.any, names));                         one(t, n, e); }
+    { n, e := count(db, Listed, #code in(it.text, names));                        one(t, n, e); }
+    { n, e := count(db, Listed, #code not_in(it.v.name, names));                  one(t, n, e, 0); }
+    { n, e := count(db, Listed, #code not_in(it.v.owner, Orm_Id(Org).[.{6}]));    one(t, n, e); }
+    { n, e := count(db, Listed, #code in(it.v.name, none));                       one(t, n, e, 0); }
+} @test
+
+// No update leaves a number that the member can't hold: such a row could never be read again.
+updates_store_what_the_members_hold :: (t: *Test) {
+    Held :: struct @table(held) { id: s64; @primary_key n: s64; byte: u8; short: s16; word: u32; maybe: Orm_Nullable(s8); perm: Perm; d: float64; f: float32; org: Orm_Id(Org); }
+    db := memory_db(); defer close(*db);
+    exec(db, "pragma foreign_keys = off");
+    create_table(db, Held);
+    START :: "insert into held values (1, 300, 250, 100, 5, 100, 1, 1.5, 0, 1), (2, 7, 3, 4, 5, null, 2, 2.0, 0, 2)";
+    exec(db, START);
+    refused :: (t: *Test, db: Sqlite_Db, n: int, e: Sqlite_Error, message: string, loc := #caller_location) {
+        expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH, e.message, loc = loc);
+        expect(contains(e.message, message), e.message, loc = loc);
+        expect_equal(n, 0, loc = loc);
+        rows, e2 := select(db, Held, order_by = #code it.id); defer free_rows(rows);
+        expect_equal(e2.kind, Sqlite_Error_Kind.NONE, e2.message, loc = loc);
+        if expect_equal(rows.count, 2, loc = loc) expect(rows[0].n == 300 && rows[0].byte == 250 && rows[1].byte == 3 && rows[0].perm == .READ, loc = loc);
+    }
+    ten := 10;
+    many := 300;
+    { n, e := update_all(db, Held, #code it.byte += ten);             refused(t, db, n, e, "held.byte: the value 260 does not fit in a u8"); }
+    { n, e := update_all(db, Held, #code it.byte += 10);              refused(t, db, n, e, "held.byte: the value 260"); }
+    { n, e := update_all(db, Held, #code it.byte -= 4);               refused(t, db, n, e, "held.byte: the value -1 does not fit in a u8"); }
+    { n, e := update_all(db, Held, #code it.byte *= 2);               refused(t, db, n, e, "held.byte: the value 500"); }
+    { n, e := update_all(db, Held, #code it.byte = it.n);             refused(t, db, n, e, "held.byte: the value 300"); }
+    { n, e := update_all(db, Held, #code it.byte = it.n - 50 + 6);    refused(t, db, n, e, "held.byte: the value 256"); }
+    { n, e := update_all(db, Held, #code it.byte = coalesce(it.maybe, it.n) + 200); refused(t, db, n, e, "held.byte: the value 300"); }
+    { n, e := update_all(db, Held, #code it.short = -it.n * 200);     refused(t, db, n, e, "held.short: the value -60000 does not fit in a s16"); }
+    { n, e := update_all(db, Held, #code it.word -= it.n);            refused(t, db, n, e, "held.word: the value -295 does not fit in a u32"); }
+    { n, e := update_all(db, Held, #code it.maybe += 100);            refused(t, db, n, e, "held.maybe: the value 200 does not fit in a s8"); }
+    { n, e := update_all(db, Held, #code it.n = it.d);                refused(t, db, n, e, "held.n: the value 1.5 does not fit in a s64"); }
+    { n, e := update_all(db, Held, #code it.n += 9223372036854775807); refused(t, db, n, e, "does not fit in a s64"); }
+    { n, e := update_all(db, Held, #code it.perm = it.perm | many);   refused(t, db, n, e, "held.perm: the value 301 does not fit in a Perm"); }
+    { n, e := update_all(db, Held, #code it.perm = many);             refused(t, db, n, e, "held.perm: the value 300 does not fit"); }
+    { n, e := update_all(db, Held, #code it.byte = many);             refused(t, db, n, e, "held.byte: the value 300 does not fit"); }
+    { n, e := update_where(db, Held, #code { it.short = 1; it.byte += ten; }, #code it.id == 1); refused(t, db, n, e, "held.byte: the value 260"); }
+    given: Held;
+    given.id = 1; given.n = 1000;
+    { row, e := upsert(db, given, #code it.id, set = #code it.byte = excluded(it.n));   refused(t, db, 0, e, "held.byte: the value 1000"); }
+    { row, e := upsert(db, given, #code it.id, set = #code it.byte += 10);              refused(t, db, 0, e, "held.byte: the value 260"); }
+
+    // And what fits goes in, with NULL as NULL.
+    { n, e := update_all(db, Held, #code { it.byte += 5; it.short = it.n * 100; it.maybe += 27; it.perm = it.perm | .ADMIN; it.n = it.byte; it.org = it.org; }); expect_equal(n, 2, e.message); }
+    expect_equal(raw_text(db, "select group_concat(byte || ',' || short || ',' || coalesce(maybe, 'null') || ',' || perm || ',' || n, ' ') from (select * from held order by id)"), "255,30000,127,5,250 8,700,null,6,3");
+    { n, e := update_where(db, Held, #code it.n = it.d, #code it.id == 2);      expect_equal(n, 1, e.message); }    // 2.0 is an integer.
+    expect_equal(raw_text(db, "select typeof(n) || n from held where id = 2"), "integer2");
+    // A float32 is infinity from where it is in Jai.
+    large: float64 = 1.0e39;
+    just:  float64 = 3.4028235e38;
+    zero := 0.0;
+    infinity: float64 = 1 / zero;
+    { n, e := update_all(db, Held, #code it.d = large);                         expect_equal(n, 2, e.message); }
+    { n, e := update_all(db, Held, #code it.f = -it.d);                         expect_equal(n, 2, e.message); }
+    { n, e := count(db, Held, #code it.f == infinity * -1);                     expect_equal(n, 2, e.message); }
+    { n, e := update_all(db, Held, #code it.d = just);                          expect_equal(n, 2, e.message); }
+    { n, e := update_all(db, Held, #code it.f = it.d * 1);                      expect_equal(n, 2, e.message); }
+    largest: float32 = cast(float32) just;
+    { n, e := count(db, Held, #code it.f == largest);                           expect_equal(n, 2, e.message); }
+} @test
+
+// `.NAME` first: it's stored as what it stands beside is.
+an_enum_value_first_in_coalesce :: (t: *Test) {
+    Pair :: struct @table(pairs) { id: s64; @primary_key number: Agree_Size; name: Orm_Nullable(Agree_Size); @as_text other: Agree_Size; @as_text }
+    db := memory_db(); defer close(*db);
+    create_table(db, Pair);
+    insert_id(db, Pair.{number = .LARGE, name = some(Agree_Size.LARGE), other = .LARGE});
+    insert_id(db, Pair.{number = .SMALL, other = .SMALL});
+    { n, e := count(db, Pair, #code coalesce(.LARGE, it.name) == it.other);       expect_equal(n, 1, e.message); }
+    { n, e := count(db, Pair, #code coalesce(.LARGE, it.name) == .LARGE);         expect_equal(n, 2, e.message); }
+    { n, e := count(db, Pair, #code coalesce(.LARGE, it.number) == it.number);    expect_equal(n, 1, e.message); }
+    wanted := Agree_Size.LARGE;
+    { n, e := count(db, Pair, #code coalesce(.LARGE, it.name) == wanted);         expect_equal(n, 2, e.message); }
+    { n, e := update_all(db, Pair, #code it.other = coalesce(.LARGE, it.name));   expect_equal(n, 2, e.message); }
+    expect_equal(raw_text(db, "select group_concat(distinct other) from pairs"), "LARGE");
+} @test
+
+// SQLite's own length and LIKE stop at a zero byte.
+texts_with_a_zero_byte :: (t: *Test) {
+    Zeros :: struct @table(zeros) { id: s64; @primary_key text: string; inside: struct { text: string; }; @json bytes: [] u8; }
+    db := memory_db(); defer close(*db);
+    create_table(db, Zeros);
+    insert_id(db, Zeros.{text = "éa bc", inside = .{"x"}});
+    { n, e := count(db, Zeros, #code length(it.text) == 5 && length(it.inside.text) == 1);  expect_equal(n, 1, e.message); }
+    { n, e := count(db, Zeros, #code contains_text(it.text, "A B"));                        expect_equal(n, 1, e.message); }
+    insert_id(db, Zeros.{text = "a\0bc", inside = .{"a\0bc"}, bytes = .[97, 0, 98]});
+    { n, e := count(db, Zeros, #code contains_text(it.text, "BC"));                         expect_equal(n, 2, e.message); }
+    { n, e := count(db, Zeros, #code contains_text(it.text, "\0b"));                       expect_equal(n, 1, e.message); }
+    { n, e := count(db, Zeros, #code contains_text(it.inside.text, "bc"));                  expect_equal(n, 1, e.message); }
+    { n, e := count(db, Zeros, #code it.text == "a\0bc");                                  expect_equal(n, 1, e.message); }
+    { n, e := count(db, Zeros, #code length(it.bytes) == 3);                                expect_equal(n, 1, e.message); }
+    { n, e := delete_where(db, Zeros, #code length(it.text) < 2);                           expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); expect(contains(e.message, "length(it.text): a text with a zero byte"), e.message); }
+    { n, e := count(db, Zeros, #code length(it.inside.text) < 2);                           expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); }
+    expect_equal(count(db, Zeros), 2);
+    Columns: Orm_Columns(Zeros);
+    { n, e := count_dynamic(db, Zeros, contains_text(Columns.text, "bc"));                  expect_equal(n, 2, e.message); }
+    for part: string.["%", "_", "\\"] { n, e := count(db, Zeros, #code contains_text(it.text, part)); expect_equal(n, 0, e.message); }
+} @test
+
+// A u64's bits go with other numbers that are never below zero, and with keys that are its bits.
+bits_beside_what_is_never_below_zero :: (t: *Test) {
+    Wide_Key  :: struct @table(wide_keys)  { id: u64; @primary_key @u64_bits name: string; }
+    Wide_Link :: struct @table(wide_links) { id: s64; @primary_key key: Orm_Id(Wide_Key); u: u64; @u64_bits v: u64; @u64_bits small: u8; }
+    ALL :: 0xffff_ffff_ffff_ffff;
+    db := memory_db(); defer close(*db);
+    create_tables(db, Type.[Wide_Key, Wide_Link]);
+    parents := Wide_Key.[.{ALL, "all"}, .{0x8000_0000_0000_0000, "top"}, .{5, "five"}];
+    for parents insert_id(db, it);
+    for parents insert_id(db, Wide_Link.{key = id_of(it), u = it.id, v = ALL, small = cast,no_check(u8) it.id});
+    insert_id(db, Wide_Link.{key = id_of(parents[0]), u = 7, v = 7, small = 7});
+    { n, e := count(db, Wide_Link, #code it.u == it.v);         expect_equal(n, 2, e.message); }
+    { n, e := count(db, Wide_Link, #code it.u == it.small);     expect_equal(n, 2, e.message); }
+    { n, e := count(db, Wide_Link, #code it.u == it.key);       expect_equal(n, 3, e.message); }
+    { n, e := update_all(db, Wide_Link, #code it.v = it.small); expect_equal(n, 4, e.message); }
+    // Relations go by such keys too.
+    children, e1 := load_many(db, parents, Wide_Link, order_by = #code it.id); defer free_loaded(*children);
+    expect_equal(e1.kind, Sqlite_Error_Kind.NONE, e1.message);
+    expect(children.groups[0].count == 2 && children.groups[1].count == 1 && children.groups[2].count == 1);
+    expect_equal(children.groups[1][0].u, cast(u64) 0x8000_0000_0000_0000);
+    links := select(db, Wide_Link, order_by = #code it.id); defer free_rows(links);
+    above, e2 := load_one(db, links, Wide_Key); defer free_loaded(*above);
+    expect_equal(e2.kind, Sqlite_Error_Kind.NONE, e2.message);
+    for string.["all", "top", "five", "all"] if expect(above.of[it_index] != null) expect_equal(above.of[it_index].name, it);
+} @test
+
+// A constant that goes through a dynamic filter. One of 2^63 or more doesn't compile.
+constants_in_dynamic_filters :: (t: *Test) {
+    Plain :: struct @table(plain) { id: s64; @primary_key n: s64; u: u64; @u64_bits }
+    LAST :: -1;
+    ALL  :: 0xffff_ffff_ffff_ffff;
+    db := memory_db(); defer close(*db);
+    create_table(db, Plain);
+    exec(db, "insert into plain values (1, -1, -1), (2, 5, 5)");
+    Cols: Orm_Columns(Plain);
+    n := -1;
+    { c, e := count_dynamic(db, Plain, Cols.n == LAST);                         expect_equal(c, 1, e.message); }
+    { c, e := count_dynamic(db, Plain, Cols.n == -1);                           expect_equal(c, 1, e.message); }
+    { c, e := count_dynamic(db, Plain, Cols.n == n);                            expect_equal(c, 1, e.message); }
+    { c, e := count_dynamic(db, Plain, 5 == Cols.n);                            expect_equal(c, 1, e.message); }
+    { c, e := count_dynamic(db, Plain, Cols.n > LAST);                          expect_equal(c, 1, e.message); }
+    { c, e := count_dynamic(db, Plain, Cols.u == ALL);                          expect_equal(c, 1, e.message); }
+    { c, e := count_dynamic(db, Plain, sql_condition(Plain, "n = ?", LAST));    expect_equal(c, 1, e.message); }
+    { c, e := count_dynamic(db, Plain, sql_condition(Plain, "n = ? or n = ?", n, 5)); expect_equal(c, 2, e.message); }
+    { c, e := count_dynamic(db, Plain, sql_condition(Plain, "u = ?", cast(u64) ALL)); expect_equal(c, 1, e.message); }
+    rows := select_dynamic(db, Plain, limited(sorted(every_row(Plain), Cols.n), 1, offset = 1)); defer free_rows(rows);
+    expect(rows.count == 1 && rows[0].n == 5);
+    page := select(db, Plain, order_by = #code it.n, limit = 1, offset = 1); defer free_rows(page);
+    expect(page.count == 1 && page[0].n == 5);
+} @test

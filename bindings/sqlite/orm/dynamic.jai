@@ -38,12 +38,13 @@ every_row :: ($T: Type) -> Orm_Expr(T) {
     return out;
 } @UseResult
 
-operator == :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) #symmetric { return compare(a, "=", b); }
-operator != :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) #symmetric { return compare(a, "<>", b); }
-operator <  :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, "<", b); }
-operator <= :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, "<=", b); }
-operator >  :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, ">", b); }
-operator >= :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, ">=", b); }
+// A constant on the right is seen as one, since an untyped one of 2^63 or more is about to become a negative s64.
+operator == :: (a: Orm_Col($T, $V), $$b: V) -> Orm_Expr(T) #symmetric { #if is_constant(b) { #run check_dynamic_constant(b, "=="); } return compare(a, "=", b); }
+operator != :: (a: Orm_Col($T, $V), $$b: V) -> Orm_Expr(T) #symmetric { #if is_constant(b) { #run check_dynamic_constant(b, "!="); } return compare(a, "<>", b); }
+operator <  :: (a: Orm_Col($T, $V), $$b: V) -> Orm_Expr(T) { #if is_constant(b) { #run check_dynamic_constant(b, "<"); } return compare(a, "<", b); }
+operator <= :: (a: Orm_Col($T, $V), $$b: V) -> Orm_Expr(T) { #if is_constant(b) { #run check_dynamic_constant(b, "<="); } return compare(a, "<=", b); }
+operator >  :: (a: Orm_Col($T, $V), $$b: V) -> Orm_Expr(T) { #if is_constant(b) { #run check_dynamic_constant(b, ">"); } return compare(a, ">", b); }
+operator >= :: (a: Orm_Col($T, $V), $$b: V) -> Orm_Expr(T) { #if is_constant(b) { #run check_dynamic_constant(b, ">="); } return compare(a, ">=", b); }
 
 operator & :: (a: Orm_Expr($T), b: Orm_Expr(T)) -> Orm_Expr(T) { return combine(a, "AND", b); }
 operator | :: (a: Orm_Expr($T), b: Orm_Expr(T)) -> Orm_Expr(T) { return combine(a, "OR", b); }
@@ -126,7 +127,14 @@ is_in :: (a: Orm_Col($T, $V), list: [] V) -> Orm_Expr(T) {
 //     assert(err.kind == .NONE && rows.count == 1);
 // }
 // ```
-sql_condition :: ($T: Type, text: string, args: ..Any) -> Orm_Expr(T) {
+sql_condition :: ($T: Type, text: string, args: ..Any, $call := #caller_code) -> Orm_Expr(T) #expand {
+    #insert #run Json.constants_check_code(call, "sql_condition", 2);
+    return condition_of_sql(T, text, ..args);
+} @UseResult
+
+#scope_module
+
+condition_of_sql :: ($T: Type, text: string, args: ..Any) -> Orm_Expr(T) {
     out: Orm_Expr(T);
     out.sql = tprint("(%)", text);
     named := named_parameter_in(text);
@@ -144,7 +152,9 @@ sql_condition :: ($T: Type, text: string, args: ..Any) -> Orm_Expr(T) {
         out.values[it_index] = value;
     }
     return out;
-} @UseResult
+}
+
+#scope_export
 
 // True for a row whose text has `part` somewhere in it, as typed: `%` and `_` in it are just characters, unlike in [matches].
 // Upper and lower case are the same for ASCII letters, as in `LIKE`. Every text contains "".
@@ -194,7 +204,9 @@ sorted :: (q: Orm_Expr($T), by: Orm_Col(T, $V), direction := Orm_Sort_Direction.
 } @UseResult
 
 // The same condition, taking at most `limit` rows after skipping `offset`.
-limited :: (q: Orm_Expr($T), limit: int, offset := 0) -> Orm_Expr(T) {
+limited :: (q: Orm_Expr($T), limit: int, offset := 0, $call := #caller_code) -> Orm_Expr(T) #expand {
+    #insert #run Json.constant_check_code(type_info(int), call, "limited", "limit", 1);
+    #insert #run Json.constant_check_code(type_info(int), call, "limited", "offset", 2);
     out := q;
     out.limit = limit;
     out.offset = offset;
@@ -310,6 +322,15 @@ value_type_name :: (T: Type, c: Model_Column) -> string {
     owner := ifx is_partial(T) then "T.T" else "T";
     if c.nullable return tprint("type_of(%.%.value)", owner, path);
     return tprint("type_of(%.%)", owner, path);
+}
+
+// Only an s64 can have got such a constant. It isn't below zero yet, though its bits are.
+check_dynamic_constant :: ($value: $V, operator_name: string) {
+    #if V == s64 {
+        bits := cast,no_check(s64) value;
+        #if value < 0 return;
+        if bits < 0 compiler_report(tprint("sqlite/orm: a column % a constant of 2^63 or more, %. No s64 is that large, and here it would be %. The comparison is in the program's code that this was made for", operator_name, cast,no_check(u64) bits, bits));
+    }
 }
 
 json_column_compared :: (name: string) -> string {

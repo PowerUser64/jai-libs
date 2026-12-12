@@ -451,7 +451,7 @@ select :: (db: $D, $T: Type, $where: Code = ALL_ROWS, $order_by: Code = NO_ORDER
 #modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
-    #insert #run select_code(T, where, order_by, descending, call, true);
+    #insert #run select_code(T, where, order_by, descending, call, 6);
     rows, last := collect_rows(*s, T, err);
     return rows, last;
 } @UseResult
@@ -462,7 +462,7 @@ find_where :: (db: $D, $T: Type, $where: Code, $order_by: Code = NO_ORDER, $desc
 #expand {
     conn := orm_conn(db);
     limit := 1;
-    #insert #run select_code(T, where, order_by, descending, call, true);
+    #insert #run select_code(T, where, order_by, descending, call, 5);
     row, found, last := first_row(*s, T, err);
     return row, found, last;
 } @UseResult
@@ -519,7 +519,7 @@ for_expansion :: (e: Each_Row($T, $where, $order_by, $descending, $call), body: 
     conn := e.conn;
     limit := e.limit;
     offset := e.offset;
-    #insert #run select_code(T, where, order_by, descending, call, true);
+    #insert #run select_code(T, where, order_by, descending, call, 7);
     defer orm_release(*s);
     it_index := -1;
     it: T;
@@ -1167,7 +1167,14 @@ select_sql_parts :: (w: *Filter_Walk, T: Type, where: Code, order_by: Code, desc
     return builder_to_string(*b);
 }
 
-select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Code, paged: bool) -> string {
+page_check_code :: (call: Code, offset_at: int) -> string {
+    return join(Json.constant_check_code(type_info(s64), call, "offset", "offset", offset_at),
+                Json.constant_check_code(type_info(s64), call, "limit", "limit", offset_at - 1));
+}
+
+// `offset_at` is where the call has its offset, with the limit before it, for what is given without a name.
+select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Code, offset_at: int) -> string {
+    paged := offset_at > 0;
     w := new_table_walk(T);
     sql := select_sql_parts(*w, T, where, order_by, descending, paged);
     if w.problem {
@@ -1176,6 +1183,7 @@ select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Co
     }
     b: String_Builder;
     append(*b, statement_code(*w, sql));
+    if paged append(*b, page_check_code(call, offset_at));
     if paged print_to_builder(*b, "if !err.kind err = bind(s, %, limit);\nif !err.kind err = bind(s, %, offset);\n", w.parameters.count + 1, w.parameters.count + 2);
     return builder_to_string(*b);
 }
@@ -1236,6 +1244,7 @@ select_values_code :: (T: Type, expression: Code, where: Code, order_by: Code, d
     sql = tprint("% LIMIT ? OFFSET ?", sql);
     b: String_Builder;
     append(*b, statement_code(*w, sql));
+    append(*b, page_check_code(call, 8));
     print_to_builder(*b, "if !err.kind err = bind(s, %, limit);\nif !err.kind err = bind(s, %, offset);\n", w.parameters.count + 1, w.parameters.count + 2);
     return builder_to_string(*b);
 }

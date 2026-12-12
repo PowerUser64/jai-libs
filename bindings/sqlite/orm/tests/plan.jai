@@ -394,6 +394,7 @@ a_rebuild_keeps_autoincrement_and_its_counter :: (t: *Test) {
         exec(db, "delete from numbered where id > ?", rows);
         plan, err := plan_schema(db, Type.[Numbered2]); defer free_plan(*plan);
         expect_equal(kinds_of(plan), "REBUILD", err.message);
+        expect(!contains(plan.steps[0].note, "loses"), plan.steps[0].note);
         err = apply_plan(db, plan, allow = .REBUILD);
         expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
         expect_equal(raw_int(db, "select count(*) from numbered"), rows);
@@ -542,6 +543,7 @@ an_old_json_array_is_found_in_every_form :: (t: *Test) {
         expect_equal(raw_int(db, "select count(*) from crates"), 1);
         plan, err := plan_schema(db, Type.[Crate]); defer free_plan(*plan);
         expect(contains(kinds_of(plan), "REBUILD"), kinds_of(plan));
+        for plan.steps expect(!contains(it.note, "loses a CHECK"), it.note);    // It's the ORM's own, by mistake.
         err = apply_plan(db, plan, allow = .REBUILD | .RENAME);
         expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
         _, e := insert_id(db, Crate.{});

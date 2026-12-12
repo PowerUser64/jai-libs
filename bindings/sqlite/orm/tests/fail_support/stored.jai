@@ -7,9 +7,15 @@ TOP :: 0x8000_0000_0000_0000;
 Size :: enum u8 { SMALL :: 3; LARGE :: 1; }
 Top  :: enum u64 { ONE :: 1; TOP :: 0x8000_0000_0000_0000; }
 Bits :: enum_flags u64 { A; TOP :: 0x8000_0000_0000_0000; }
+Small :: enum_flags u8 { A; B; }
+Org :: struct @table(orgs) { id: s64; @primary_key }
 Holder :: struct @table(holders) {
     id: s64; @primary_key
     n: s64;
+    small: u8;
+    org: Orm_Id(Org);
+    flags: Small;
+    maybe_n: Orm_Nullable(s64);
     u: u64; @u64_bits
     f: float32;
     d: float64;

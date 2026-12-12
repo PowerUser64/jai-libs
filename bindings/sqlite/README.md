@@ -347,6 +347,8 @@ stored, err = upsert(db, user, #code it.email);                                /
 stored, err = upsert(db, tally, #code it.word, set = #code it.n += 1);
 ```
 
+**What an update works out has to fit the member,** as `it.small += 10` may not in a `u8`, and `it.small = it.n`. If one row's number doesn't, the call is a `.MISMATCH` error that names the column and the number, and no row is changed.
+
 `update_where` and `delete_where` have no default filter, and refuse `#code true`, so a forgotten filter can't touch every row.
 
 `insert_or_ignore` is `ON CONFLICT DO NOTHING`: a missing foreign key or a failed `CHECK` is still an error, and undoes the call. For a key you generate yourself, `insert_id` returns your own string, not a copy. If the database makes a text key with `@db_default`, `insert_id` has no key to return and won't compile: use `insert`.
@@ -371,12 +373,12 @@ stored, err = upsert(db, tally, #code it.word, set = #code it.n += 1);
 | `it.created`, `it.stamps.created` | A member through `using` |
 | `it.home.city` | `"home_city"`, through `@flatten` |
 | `it.prefs.font_size > 10`, `it.sizes[0] == 1`, `it.limits["cpu"] > 3` | `("prefs" ->> '$.font_size' > 10)`, through `@json`, by the key its notes give it. An index or a key in brackets has to be written there. An enum in there compares by name |
-| `like(a, b)`, `glob(a, b)` | `LIKE`, `GLOB` |
-| `contains_text(it.title, typed)` | `LIKE`, with any `%` and `_` in `typed` escaped, so it only finds that text. For what a user typed |
+| `like(a, b)`, `glob(a, b)` | `LIKE`, `GLOB`. They stop at a zero byte in either |
+| `contains_text(it.title, typed)` | `instr(lower(it.title), lower(?)) > 0`: that text anywhere, `%` and `_` as themselves, with upper and lower case the same for ASCII letters. For what a user typed |
 | `in(it.age, ages)`, `not_in(...)` | One bound JSON array, so any length works, and an empty one is false |
 | `between(x, a, b)` | `BETWEEN` |
 | `lower`, `upper`, `abs`, `coalesce(a, b)` | SQL's own |
-| `length(it.email)` | Of text, its characters, not its bytes. Of a `[] u8`, its bytes. Of anything else, the build stops |
+| `length(it.email)` | Of text, its characters, not its bytes. A text with a zero byte is an error, since SQLite's length ends there. Of a `[] u8`, its bytes. Of anything else, the build stops |
 | `count()`, `sum`, `avg`, `min`, `max` | For `select_value`. `sum` and `avg` need something stored as a number, where a `bool` is 0 or 1 |
 | `sql("%(it.age) * 2 > %min")` | An escape hatch: raw SQL, with `%(it.col)` a column, `%name` or `%(expr)` a bound value, and `%%` a percent sign |
 
@@ -389,7 +391,7 @@ Things to know:
 - **`it` in a filter always means the row.** Inside `for`, copy the loop's `it` to a local first, or name the loop variable.
 - **A float32 parameter is a compile error, except beside a `float32` member,** since `f := 0.1` would compare as 0.100000001 and match nothing. Write `f: float64 = 0.1` or `cast(float64) f`. A literal in the filter is exact, and beside a `float32` member it's a float32, so `it.ratio == 0.1` finds 0.1.
 - **What would find the wrong rows stops the build,** and the message says what to write instead. SQLite orders what is stored, so an enum that is stored by its name can't be compared with `<`, ordered by, or given to `between`, `min` and `max`: that order would be the alphabet's. Nor can an enum or `enum_flags` with a value of 2^63 or more, which is a negative number there. An order that you do want so is `sql("%(it.state)")`.
-- **A constant without a type is checked too:** `it.n == TOP` with `TOP :: 0x8000_0000_0000_0000` stops the build, as it would be compared as a negative number.
+- **A constant without a type is checked too:** `it.n == TOP` with `TOP :: 0x8000_0000_0000_0000` stops the build, as it would be compared as a negative number. So do `find`, `delete_by_id`, `some`, `limit` and `offset`, and dynamic filters. In `s64.[TOP]`, `Orm_Id(User).{TOP}` and `x: s64 = TOP` Jacket makes it negative before the ORM sees it, and nothing can be said.
 - **A `Orm_Nullable` parameter with `==` is a compile error,** since `= NULL` matches nothing, so an empty one would never find a row. Use `is_same`, or compare `.value`.
 - **The names in the table above are SQL in a filter,** even with no column in them. To call your own `lower`, put the result in a local.
 - **`,,` right after a `#code` goes inside the `#code`,** which loses the filter. Parentheses fix it: `select(db, User, (#code it.age > 3),, temp)`. The ORM stops the build with that advice if you forget.
@@ -585,8 +587,6 @@ if tag     q = q & sql_condition(Doc, "id IN (SELECT doc FROM doc_tags WHERE tag
 
 `sql_condition` is raw SQL for what columns can't say, such as a condition on another table. Write plain `?`, one for each argument: the wrong number is `.RANGE`, and `?1` or `:name` is `.MISUSE`, as they can't survive being joined to other conditions. Arguments can be numbers, text, blobs, bools, `Orm_Id`, `Orm_Nullable`, `Apollo_Time` and distinct types of those; anything else is `.MISUSE` when the query runs. Its text is yours, so don't build it from what the user typed; their values go in as arguments.
 
-**A constant of 2^63 or more without a type finds wrong rows here:** in `Users.age == TOP`, with `TOP :: 0x8000_0000_0000_0000`, Jacket makes it a negative `s64` before the ORM sees it, as in `x: s64 = TOP`. `#code` filters, `find` and `delete_by_id` stop the build for one. The same goes for a value you give such a type yourself, as in `Orm_Id(User).{TOP}` and `s64.[TOP]`.
-
 ### Partial rows
 
 ```jai
@@ -713,8 +713,11 @@ There are no outside users yet, but code from before these should know:
 - **A `float32` column could get a number that no float32 is,** from `it.ratio = 0.1`, `it.ratio = it.ratio / 3` and the like in `update_where` and `upsert`, so `it.ratio == x` didn't find the row, not even with the `x` that was read from it. What is stored is rounded now. To put older rows right: `update t set ratio = ratio * 536870913.0 - (ratio * 536870913.0 - ratio)`, which leaves a float32 as it is. And `it.ratio == 0.1` never found one.
 - **A `#type,distinct` of `u64` needs `@u64_bits`,** as a `u64` does, or the build stops. It was stored as its bits without a word. The note changes nothing in the table.
 - **Two [codecs](#codecs) of different types can't be compared,** nor one after `coalesce` with a value of another type. No rows matched, or with `!=`, all.
-- **`make_json`, `json_put`, `find` by key and `delete_by_id` are macros,** to see a constant of 2^63 or more before it turns into a negative number. `delete_by_id(db, T, 0xffff_ffff_ffff_ffff)` deleted the row with the id -1. `some` is one too. They can't be passed as procedures.
+- **`make_json`, `json_put`, `find` by key, `delete_by_id`, `sql_condition` and `limited` are macros,** to see a constant of 2^63 or more before it turns into a negative number. `delete_by_id(db, T, 0xffff_ffff_ffff_ffff)` deleted the row with the id -1. `some` is one too. They can't be passed as procedures.
 - **A `@u64_bits` column can't be ordered or counted with any more:** `<`, `between`, `min`, `max`, `order_by`, `sum`, `avg`, `abs`, `+`, `-`, `*`, `/`, `%` and `>>` stop the build, and in a dynamic filter `<` and `sorted` are errors. They took a number of 2^63 or more for a negative one, in a `delete_where` too. For a number that never gets there, use an `s64`: what is stored is the same, so only the member's type changes. `it.n += 1`, `-=` and `*=` in an `update_where` work as before.
+- **An update that gives a number the member can't hold is an error.** `it.small += 10` stored 260 in a `u8`, and then every `select` with that row failed. To find such rows: `select id from t where small not between 0 and 255`.
+- **`contains_text` goes by `instr`** instead of `LIKE`, which didn't see what comes after a zero byte. `length` of a text with one is an error: it was the length up to there.
+- **A `@u64_bits` column can't be compared with a signed or a float column,** or set from one: 2^64-1 was equal to -1. With another `u64`, a smaller unsigned member or the `Orm_Id` of a `u64` key it works.
 - **A negative number is no `u64`.** With a `u64` key or a `@u64_bits` column, `find(db, T, n)`, `delete_by_id(db, T, n)` and `it.n == n` with an `n` of -1 found, or deleted, the row with 2^64-1, which has the same bits. A variable below zero finds none now, writing one is an error, and a constant stops the build. Where you keep such a key in an `s64` for its bits, give `cast,no_check(u64) n`. An `Orm_Id` has the bits of its row's key, and works as before.
 - **A `@default` without a value used to do nothing.** It's the initializer now, so a table made before has no default there. `plan_schema` makes it again.
 - **An index with a `WHERE` isn't the model's,** even with its name and columns, so `check_schema` fails for it and `plan_schema` has a `CHANGE_INDEX` that makes it one of all rows. Give your own another name to keep it.
@@ -1021,7 +1024,7 @@ sum := query_value(db, int, "select add_up(2, 3)");
 
 The raw C API is in `Sqlite_C`, without SQLite's prefix: `Sqlite_C.db_status(db.handle, ...)`, `Sqlite_C.CONSTRAINT_UNIQUE`. `db.handle`, `stmt.handle` and `blob.handle` pass straight to it.
 
-`#import "sqlite/c"` also finds these declarations. With Jacket its types are the same ones. With the official compiler they aren't, and the handles don't pass to them, so use `Sqlite_C`.
+`#import "sqlite/c"` is the same module, if the import path has this binding. If you import the binding by its folder, use `Sqlite_C`, or `#import,dir "<folder>/c"`.
 
 **Changed after 3.54.1-1:** `C.io_methods_1` and `C.file.io_methods` are `C.io_methods`, as in C.
 

@@ -53,6 +53,21 @@ constant_check_code :: (type: *Type_Info, call: Code, procedure: string, paramet
     return builder_to_string(*b);
 }
 
+// The same for every unnamed argument from a place on, as `..Any` takes them.
+constants_check_code :: (call: Code, procedure: string, from: int) -> string {
+    root := compiler_get_nodes(call);
+    if !root || root.kind != .PROCEDURE_CALL return "";
+    b: String_Builder;
+    for (cast(*Code_Procedure_Call) root).arguments_unsorted {
+        if it.name || it_index < from || it.expression.node_flags & .EXPRESSION_IS_SPREAD continue;
+        text: String_Builder;
+        Print.print_expression(*text, it.expression);
+        code := constant_check_code(type_info(s64), call, procedure, "", it_index);
+        if code print_to_builder(*b, "#if type_of(#insert,scope(call) %) == s64 { % }\n", quoted_jai(tprint("%;", builder_to_string(*text))), code);
+    }
+    return builder_to_string(*b);
+}
+
 // What a call gives for a parameter, by its name or its place. Null if it can't be seen.
 argument_of :: (call: Code, parameter: string, position: int) -> *Code_Node {
     root := compiler_get_nodes(call);
