@@ -3713,7 +3713,9 @@ stash_save :: (repo: Git_Repository, stasher: Git_Signature, options := Git_Stas
     }
     opts.flags |= cast(u32) C.git_stash_flags.KEEP_ALL;
     id: Git_Oid;
-    code := raw_stash_save(proof, c_oid(*id), repo, *opts);
+    refusal: Git_Error;
+    code := raw_stash_save(proof, c_oid(*id), repo, *opts, *refusal);
+    if refusal.code != .OK return .{}, refusal;
     if code < 0 return .{}, make_error(code, "stash_save");
     {
         reset_to: Git_Oid;
@@ -5880,6 +5882,16 @@ guard_stash :: (repo: Git_Repository, stash_index: int, what: string) -> Guard_P
     for 0..UNTRACKED - 1 if trees[it] scan_tree(*g, trees[it], .WRITTEN);
     scan_current(*g, .WRITTEN);
     if g.refusal.code == .OK scan_side_files(*g);
+    if g.refusal.code == .OK {
+        // Where `core.ignorecase` is on, libgit2 deletes untracked files in a folder that the stash makes a file. Elsewhere it fails.
+        // What the stash changes is against its own first parent: HEAD may have moved on. New files have a tree of their own.
+        writes := *C.git_tree.[trees[0], trees[UNTRACKED]];
+        for writes if it && trees[1] && g.refusal.code == .OK {
+            keeper, keep_error := file_kept_by_git(repo, it, what, false, trees[1]);
+            if keep_error.code != .OK g.refusal = keep_error;
+            else if keeper g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: the untracked '%' is in a folder that the stash makes a file: move it first", what, keeper) };
+        }
+    }
     return finish_guard(*g);
 }
 
@@ -6039,14 +6051,91 @@ raw_rebase_next :: (proof: Guard_Passed, out: **C.git_rebase_operation, rebase: 
     if !proof.passed return GUARD_REFUSED;
     return C.git_rebase_next(out, rebase);
 }
-raw_stash_save :: (proof: Guard_Passed, out: *C.git_oid, repo: Git_Repository, opts: *C.git_stash_save_options) -> s32 {
+// `refusal` is set if the stash would leave out a file's text.
+raw_stash_save :: (proof: Guard_Passed, out: *C.git_oid, repo: Git_Repository, opts: *C.git_stash_save_options, refusal: *Git_Error) -> s32 {
     // This only makes the stash's commits: [stash_save] has libgit2 write neither the index nor the working tree, and the reset it
     // does itself comes after `let_go`, and loads the file.
     kept: Kept_Index;
     defer let_go(*kept);
     if !proof.passed return GUARD_REFUSED;
     kept = look_before_stash(repo);
+    if opts.paths.count {
+        unstaged := removed_and_on_disk(repo, opts.paths);
+        if unstaged {
+            refusal.* = .{ .CONFLICT, .STASH, tprint("git2.stash_save: '%' is taken out of the index and still on disk, and the stash would lose it: stage it first", unstaged) };
+            return GUARD_REFUSED;
+        }
+    }
+    left_out := ifx !opts.paths.count then staged_as_another_kind(repo);
+    if left_out {
+        refusal.* = .{ .CONFLICT, .STASH, tprint("git2.stash_save: '%' is a symbolic link in HEAD or staged as one, but not both, and the stash would lose what's there now: commit or unstage it first", left_out) };
+        return GUARD_REFUSED;
+    }
+    if !proof.passed return GUARD_REFUSED;
     return C.git_stash_save_with_opts(out, repo.handle, opts);
+}
+
+// One of `paths` that HEAD has and the index doesn't, as after `git rm --cached`, with something there on disk: given paths,
+// git_stash_save (libgit2 1.9.7) takes it for deleted, and the reset that follows writes over it. `git` refuses such a path. "" if none.
+removed_and_on_disk :: (repo: Git_Repository, paths: C.git_strarray) -> string {
+    index: *C.git_index;
+    if C.git_repository_index(*index, repo.handle) < 0 return "";
+    defer C.git_index_free(index);
+    head := head_tree_or_null(repo);
+    if !head return "";
+    defer C.git_tree_free(head);
+    top := workdir(repo);
+    for 0..cast(int) paths.count - 1 {
+        path := paths.strings[it];
+        if C.git_index_get_bypath(index, path, 0) || link_state(tprint("%1%2", top, to_string(path))) == .ABSENT continue;
+        committed: *C.git_tree_entry;
+        if C.git_tree_entry_bypath(*committed, head, path) != 0 continue;
+        was_blob := C.git_tree_entry_type(committed) == .BLOB;
+        C.git_tree_entry_free(committed);
+        if was_blob return copy_temporary_string(to_string(path));
+    }
+    return "";
+}
+
+// A path that's a symbolic link in HEAD and staged as a file, or the other way round, with something there on disk. Where
+// `core.ignorecase` is on, git_stash_save (libgit2 1.9.7) loses what's on disk: it leaves out the path, or a file's text, and the reset
+// that follows makes it HEAD's again. "" if there's none. This only looks: at what's staged, at HEAD, and at what kind of thing is on disk.
+staged_as_another_kind :: (repo: Git_Repository) -> string {
+    index: *C.git_index;
+    if C.git_repository_index(*index, repo.handle) < 0 return ""; // git_stash_save fails too.
+    defer C.git_index_free(index);
+    if !(C.git_index_caps(index) & cast(s32) C.GIT_INDEXCAP_IGNORE_CASE) return "";
+    head := head_tree_or_null(repo);
+    if !head return "";
+    defer C.git_tree_free(head);
+    top := workdir(repo);
+    // Only what's staged can be of another kind.
+    opts: C.git_diff_options;
+    C.git_diff_options_init(*opts, C.GIT_DIFF_OPTIONS_VERSION);
+    staged: *C.git_diff;
+    if C.git_diff_tree_to_index(*staged, repo.handle, head, index, *opts) < 0 return "";
+    defer C.git_diff_free(staged);
+    for 0..cast(int) C.git_diff_num_deltas(staged) - 1 {
+        entry := C.git_index_get_bypath(index, C.git_diff_get_delta(staged, cast(u64) it).new_file.path, 0);
+        if !entry || entry.mode == cast(u32) Git_File_Mode.COMMIT continue;
+        committed: *C.git_tree_entry;
+        if C.git_tree_entry_bypath(*committed, head, entry.path) != 0 continue;
+        was_blob := C.git_tree_entry_type(committed) == .BLOB;
+        was_link := C.git_tree_entry_filemode(committed) == .LINK;
+        C.git_tree_entry_free(committed);
+        if !was_blob || was_link == (entry.mode == cast(u32) Git_File_Mode.LINK) continue;
+
+        path := to_string(entry.path);
+        on_disk := tprint("%1%2", top, path);
+        state := link_state(on_disk);
+        if state == .ABSENT continue;
+        if state == .NOT_LINK {
+            is_folder, exists := is_directory(on_disk);
+            if !exists || is_folder continue;
+        }
+        return copy_temporary_string(path);
+    }
+    return "";
 }
 raw_stash_apply :: (proof: Guard_Passed, repo: Git_Repository, index: int, opts: *C.git_stash_apply_options) -> s32 {
     if !proof.passed return GUARD_REFUSED;
@@ -6627,10 +6716,10 @@ default_remote_name :: (repo: Git_Repository) -> string {
 // and the target a file, and the folder on disk holds something HEAD doesn't, libgit2 fails partway through and `git`
 // deletes it. Refused either way, before anything changes. Without force, libgit2 sees the first itself, and the second only
 // partway, with other files changed. "" if none. In temporary storage.
-file_kept_by_git :: (repo: Git_Repository, target: *C.git_tree, what: string, forced: bool) -> string, Git_Error {
-    head := head_tree_or_null(repo);
+file_kept_by_git :: (repo: Git_Repository, target: *C.git_tree, what: string, forced: bool, from: *C.git_tree = null) -> string, Git_Error {
+    head := ifx from then from else head_tree_or_null(repo);
     if !head return "", .{};
-    defer C.git_tree_free(head);
+    defer if !from C.git_tree_free(head);
     opts: C.git_diff_options;
     C.git_diff_options_init(*opts, C.GIT_DIFF_OPTIONS_VERSION);
     diff: *C.git_diff;
