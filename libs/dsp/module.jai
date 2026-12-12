@@ -20,6 +20,7 @@ DSP_VERSION :: "0.1.0";
 dsp_version :: () -> string { return DSP_VERSION; } @UseResult
 
 #load "filter_design.jai"; // Loads filter.jai and smooth.jai too
+#load "atan2.jai";      // The angle of a point, private to the module
 #load "synth.jai";      // oscillators, noise, delay lines, followers, sample formats, decibels, denormals
 // dsp-fft: complex numbers, FFTs, windows, the Hilbert transform, convolution, correlation, STFTs and audio features.
 #load "complex.jai"; #load "fft.jai"; #load "window.jai"; #load "hilbert.jai"; #load "convolve.jai"; #load "correlate.jai"; #load "spectral.jai"; #load "features.jai"; #load "oversample.jai";
