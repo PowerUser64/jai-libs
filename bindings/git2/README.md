@@ -143,6 +143,9 @@ Things worth knowing:
     - A file found changed is marked in the index with a time of 0 seconds. To such a `git`, a file whose own time is then set to the start of 1970 looks unchanged.
     - With `index.skipHash` (`feature.manyFiles` turns it on), what another process stages while `stash_save` is making the stash isn't in it.
     - The raw `C` API has none of this.
+- **Where `apply` differs from `git apply`:**
+    - With `core.autocrlf` on, a patch that only renames a file committed with CRLF line endings keeps the endings the file has, where `git apply` rewrites them by that setting.
+    - If a patch changes a file and then deletes it, the file stays as changed, as with `git apply`, but that deletion isn't checked: where it doesn't fit, `git apply` refuses the whole patch, and this applies the rest and returns `.OK`.
 - **Binary files in a diff.** A diff doesn't read files, so a delta's `binary` is `.UNKNOWN` until something has (`open_patch`, `patch_text`, `diff_stats`, `find_renames`); `is_binary(patch)` always knows.
 - **Mirrors.** A bare `clone` puts branches under `refs/remotes/origin`, unlike `git clone --bare`. For a mirror, `init_repository` with `bare`, then `anonymous_remote` and `fetch(*remote, .["+refs/*:refs/*"])`.
 - **Threads.** A repository and anything from it belong to one thread at a time. Open the repository once per thread to use it from several.
