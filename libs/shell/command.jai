@@ -412,9 +412,14 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
     for s.pumps if it.kind == .FILTER {
         r := *stages[it.stage];
         r.command = it.filter.name;
-        r.status = ifx timed_out && it.timed_out && !s.processes then .TIMED_OUT else .EXITED;   // processes, if any, carry the timeout
-        r.exit_code = ifx it.error then 1 else 0;
         if it.error r.error = copy_string(it.error,, temp);
+        if it.held_up {
+            r.status = .TIMED_OUT;
+            if !r.error r.error = "it hadn't finished, being busy or with someone holding a pipe open that it reads or writes";
+        } else {
+            r.status = .EXITED;
+            r.exit_code = ifx it.error then 1 else 0;
+        }
     }
     // Moving a stage's data failed on this program's side: the stage may have done well, but what came of it is cut short.
     for s.pumps if it.kind != .FILTER && it.error {
@@ -474,7 +479,11 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
         result.signal = 0;
         told := false;
         for stages if it.status == .TIMED_OUT told = true;
-        if !told array_add(*failures, tprint("timed out after % ms: `%` had ended, but something it started held a pipe open, or a Jai stage was still busy", s.timeout_ms, stages[stages.count-1].command));
+        // All of it had ended, and only a thread that moves data was held up.
+        if !told for s.pumps if it.held_up {
+            array_add(*failures, tprint("timed out after % ms: `%` had ended, but something it started held a pipe open", s.timeout_ms, stages[it.stage].command));
+            break;
+        }
     }
     result.stages = stages;
 
@@ -553,7 +562,7 @@ Pump :: struct {
     called_off: bool;     // the launch failed after the thread was made, and a thread has to run to be released
     has_thread: bool;
     stop: bool;           // set by [join_pumps]: give up on the pipes
-    timed_out: bool;      // still busy when the time was up
+    held_up: bool;        // what the timeout ended the job for: see [check_deadline]
     stopped_early: bool;  // a filter that returned before the end of its input
 }
 
@@ -641,11 +650,10 @@ check_deadline :: (s: *Job_State) {
     for *s.processes if !it.finished && !it.ended && look_at(s, it, false) != .ENDED { it.timed_out = true; s.timed_out = true; }
     if !s.timed_out {
         // A thread that has only to read the last of what's there, or to see that nobody reads on, is this program being slow.
-        for s.pumps if !thread_is_done(*it.thread, 0) && !only_catching_up(it, now - s.timeout_ms) s.drain_timed_out = true;
+        for s.pumps if !thread_is_done(*it.thread, 0) && !only_catching_up(it, now - s.timeout_ms) { it.held_up = true; s.drain_timed_out = true; }
         if !s.drain_timed_out return;
         s.timed_out = true;
     }
-    for s.pumps if !thread_is_done(*it.thread, 0) it.timed_out = true;
     s.timed_out_at = now;
     stop_processes(s, true);
 }
@@ -804,9 +812,17 @@ pump_proc :: (thread: *Thread) -> s64 {
         case .FILTER;
             if p.opening {
                 came, opening_error := wait_for_others(p.job, p.opening);
-                if opening_error p.error = copy_string(opening_error);
-                if !came { close_opening(p.opening); if p.input_owned os_close(*p.input); if p.output_owned os_close(*p.output); return 0; }
-                if p.opening.ends.input.waits_for  { p.input, p.input_owned = p.opening.ends.input.fd, true; p.opening.ends.input.fd = INVALID_FD; p.opening.ends.input.owned = false; }
+                if !came {
+                    p.error = copy_string(ifx opening_error then opening_error else waited_for(p.opening));
+                    close_opening(p.opening);
+                    if p.input_owned os_close(*p.input);
+                    if p.output_owned os_close(*p.output);
+                    return 0;
+                }
+                if p.opening.ends.input.waits_for {
+                    p.input, p.input_owned = p.opening.ends.input.fd, true;
+                    p.opening.ends.input.fd = INVALID_FD; p.opening.ends.input.owned = false;
+                }
                 if p.opening.ends.output.waits_for {
                     p.output, p.output_owned = p.opening.ends.output.fd, true;
                     p.opening.ends.output.fd = INVALID_FD; p.opening.ends.output.owned = false;
@@ -872,6 +888,7 @@ Opening :: struct {
     argv: [..] string;
     directory: string;
     script: bool;
+    missing: *End;           // one of them that nobody was at the other end of, when last looked at
     probe: [2] Fd = Fd.[INVALID_FD, INVALID_FD];   // for os_has_writer
 }
 
@@ -1060,8 +1077,9 @@ open_and_start :: (p: *Pump) {
 }
 
 waited_for :: (o: *Opening) -> string {
-    if o.ends.input.waits_for return tprint("it was waiting for someone to write to the named pipe %", o.ends.input.path);
-    return tprint("it was waiting for someone to read the named pipe %", ifx o.ends.output.waits_for then o.ends.output.path else o.ends.err.path);
+    end := o.missing;
+    if !end for (*End).[*o.ends.err, *o.ends.output, *o.ends.input] if it.waits_for end = it;    // stopped before the first look
+    return tprint("it was waiting for someone to % the named pipe %", ifx end.waits_for == .WRITER then "write to" else "read", end.path);
 }
 
 // Waits until every named pipe has someone at its other end: true, and all ends are open. False if the job has been stopped, or with an error.
@@ -1077,14 +1095,14 @@ wait_for_others :: (s: *Job_State, o: *Opening) -> came: bool, error: string {
             if end.fd != INVALID_FD && end.waits_for != .WRITER continue;      // an ordinary one, or a writer's that's open by now
             if end.waits_for == .NOTHING continue;
             if end.waits_for == .WRITER {
-                if !os_has_writer(end.fd, o.probe) missing = true;
+                if !os_has_writer(end.fd, o.probe) { missing = true; o.missing = end; }
                 continue;
             }
             nobody_reads: bool;
             error: string;
             end.fd, error, nobody_reads = os_open_for_reader(end.path);
             if error return false, error;
-            if nobody_reads missing = true;
+            if nobody_reads { missing = true; o.missing = end; }
             else end.owned = true;
         }
         if missing sleep_milliseconds(OPENING_LOOK_MS);

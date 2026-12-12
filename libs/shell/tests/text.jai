@@ -4,6 +4,7 @@
 #import "Extensions/Testing";
 #import "shell";
 #load "helper/scratch.jai";   // for every file here: they make one program
+#load "helper/build_child.jai";
 
 // A script helper that changes this program's folder, so it has its own import: shell/interp.
 #assert !#exists(script_start);

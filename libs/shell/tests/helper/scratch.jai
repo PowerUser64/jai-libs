@@ -86,11 +86,13 @@ variable :: (name: string) -> string { return Environment.environment_variable(n
     set_variable :: (name: string, value: string) { SetEnvironmentVariableA(temp_c_string(name), temp_c_string(value)); }
     unset_variable :: (name: string) { SetEnvironmentVariableA(temp_c_string(name), null); }
     copy_program :: (from: string, to: string) -> bool { return copy_file(from, to); }
+    write_program :: (path: string, bytes: string) -> bool { return write_entire_file(path, bytes); }
 } else {
     set_variable :: (name: string, value: string) { setenv(temp_c_string(name), temp_c_string(value), 1); }
     unset_variable :: (name: string) { unsetenv(temp_c_string(name)); }
     // With its execute bit, which copy_file doesn't promise.
     copy_program :: (from: string, to: string) -> bool { return copy_file(from, to) && POSIX.chmod(temp_c_string(to), 0x1ed) == 0; }
+    write_program :: (path: string, bytes: string) -> bool { return write_entire_file(path, bytes) && POSIX.chmod(temp_c_string(path), 0x1ed) == 0; }
 }
 
 #scope_file
